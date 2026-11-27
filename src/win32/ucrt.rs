@@ -3296,6 +3296,14 @@ mod tests {
         let base = buffer.as_mut_ptr() as u64;
         assert_eq!(native_call("memset", base + 2, 0x1AB, 5), base + 2);
         assert_eq!(&buffer[0..8], &[0, 0, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0]);
+        // memcmp: the sign of the first difference, 0 for equal or none.
+        let a = b"abcdef".to_vec();
+        let b = b"abcxef".to_vec();
+        let (pa, pb) = (a.as_ptr() as u64, b.as_ptr() as u64);
+        assert_eq!(native_call("memcmp", pa, pb, 6) as i32, i32::from(b'd') - i32::from(b'x'));
+        assert_eq!(native_call("memcmp", pb, pa, 6) as i32, i32::from(b'x') - i32::from(b'd'));
+        assert_eq!(native_call("memcmp", pa, pb, 3) as i32, 0);
+        assert_eq!(native_call("memcmp", pa, pb, 0) as i32, 0);
         // Zero bytes: nothing moves.
         assert_eq!(native_call("memcpy", base, base + 8, 0), base);
     }
@@ -3415,6 +3423,24 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
             0xFC, // cld
             0xEB, 0x02, // jmp done
             0xF3, 0xA4, // forward: rep movsb
+            0x4C, 0x89, 0xCF, // done: mov rdi, r9
+            0x4C, 0x89, 0xD6, // mov rsi, r10
+            0xC3,
+        ],
+        // memcmp: repe cmpsb; the difference of the first bytes that
+        // differ (0 when none do, or for no bytes).
+        "memcmp" => &[
+            0x49, 0x89, 0xF9, // mov r9, rdi
+            0x49, 0x89, 0xF2, // mov r10, rsi
+            0x48, 0x89, 0xCE, // mov rsi, rcx
+            0x48, 0x89, 0xD7, // mov rdi, rdx
+            0x4C, 0x89, 0xC1, // mov rcx, r8
+            0x31, 0xC0, // xor eax, eax
+            0xF3, 0xA6, // repe cmpsb
+            0x74, 0x0A, // je done
+            0x0F, 0xB6, 0x46, 0xFF, // movzx eax, byte [rsi - 1]
+            0x0F, 0xB6, 0x57, 0xFF, // movzx edx, byte [rdi - 1]
+            0x29, 0xD0, // sub eax, edx
             0x4C, 0x89, 0xCF, // done: mov rdi, r9
             0x4C, 0x89, 0xD6, // mov rsi, r10
             0xC3,
