@@ -57,7 +57,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "IsDBCSLeadByteEx" | "TerminateThread" | "UnhookWindowsHook" | "WaitForInputIdle" => 2,
         "OpenEventA" | "OpenEventW" | "OpenProcess" | "CharNextExA" | "CoGetInterfaceAndReleaseStream" => 3,
         "FormatMessageA" => 7,
-        "CharPrevExA" => 4,
+        "CharPrevExA" | "OpenThreadToken" => 4,
         "WNetGetConnectionA" | "WNetGetConnectionW" | "QueryDosDeviceA" | "OpenProcessToken"
         | "LookupPrivilegeValueA" | "ModifyWorldTransform" => 3,
         "EqualSid" | "SetGraphicsMode" | "GetLogicalDriveStringsA" | "RegUnLoadKeyA" | "ExcludeUpdateRgn"
@@ -209,6 +209,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "OpenProcessToken" | "LookupPrivilegeValueA" | "GetTokenInformation"
         | "AdjustTokenPrivileges" | "AllocateAndInitializeSid" => {
             ctx.shared.borrow_mut().last_error = 120; // ERROR_CALL_NOT_IMPLEMENTED
+            0
+        }
+        // OpenThreadToken(thread, access, as self, &token): the thread
+        // impersonates no one (callers then take the process's token).
+        "OpenThreadToken" => {
+            ctx.shared.borrow_mut().last_error = 1008; // ERROR_NO_TOKEN
             0
         }
         "EqualSid" | "FreeSid" => 0,
@@ -529,8 +535,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "IsBadCodePtr" => 0,
         "GetSystemInfo" | "GetNativeSystemInfo" => {
             // SYSTEM_INFO in the process's layout: a Pentium for 32-bit
-            // programs, an x64 processor for 64-bit ones.
-            let (architecture, kind, level) = if memory.ptr_size() == 8 { (9, 8664, 6) } else { (0, 586, 5) };
+            // programs, an x64 processor for 64-bit ones, and for the
+            // machine itself (GetNativeSystemInfo) as WOW64 programs see it.
+            let wow64 = name == "GetNativeSystemInfo" && ctx.shared.borrow().needs_nt;
+            let (architecture, kind, level) = if memory.ptr_size() == 8 || wow64 { (9, 8664, 6) } else { (0, 586, 5) };
             let values = [architecture, 0, 0x1000, 0x1_0000, 0x7FFE_FFFF, 1, 1, kind, 0x1_0000, level, 0];
             crate::win32::x64::write_struct(memory, &crate::win32::x64::SYSTEM_INFO, args[0], &values);
             0
@@ -1059,6 +1067,13 @@ mod tests {
         fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
             None
         }
+    }
+
+    #[test]
+    fn threads_have_no_token_of_their_own() {
+        let ctx = ApiContext::default();
+        assert_eq!(dispatch(&ctx, &mut NoMemory, "OpenThreadToken", &[u32::MAX - 1, 8, 1, 0x100]).unwrap().value, 0);
+        assert_eq!(ctx.shared.borrow().last_error, 1008);
     }
 
     #[test]

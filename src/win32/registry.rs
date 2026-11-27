@@ -32,6 +32,7 @@ const MORE_DATA: u32 = 234;
 const NO_MORE_ITEMS: u32 = 259;
 
 const REG_SZ: u32 = 1;
+const REG_DWORD: u32 = 4;
 const REG_EXPAND_SZ: u32 = 2;
 const REG_MULTI_SZ: u32 = 7;
 
@@ -170,7 +171,34 @@ impl Registry {
         for root in ["HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes", "HKEY_USERS\\.DEFAULT"] {
             registry.root.create(&split(root));
         }
+        registry.seed_nt();
         registry
+    }
+
+    /// What Windows 10 keeps about itself, for programs told they run on
+    /// it (installers read the version here); hidden from Windows 95
+    /// programs (see `hidden_from`).
+    fn seed_nt(&mut self) {
+        let current = split(NT_CURRENT_VERSION);
+        self.root.create(&current);
+        let key = self.root.find_mut(&current).expect("created");
+        for (name, value) in [
+            ("CurrentVersion", "6.3"),
+            ("CurrentBuild", "19045"),
+            ("CurrentBuildNumber", "19045"),
+            ("ProductName", "Windows 10 Pro"),
+            ("EditionID", "Professional"),
+            ("InstallationType", "Client"),
+            ("DisplayVersion", "22H2"),
+            ("ReleaseId", "2009"),
+            ("SystemRoot", "C:\\WINDOWS"),
+            ("RegisteredOwner", "OTW"),
+        ] {
+            key.set_value(name, REG_SZ, sz(value.as_bytes()));
+        }
+        for (name, value) in [("CurrentMajorVersionNumber", 10u32), ("CurrentMinorVersionNumber", 0), ("UBR", 0)] {
+            key.set_value(name, REG_DWORD, value.to_le_bytes().to_vec());
+        }
     }
 
     /// What Windows 95 Setup leaves for programs to find.
@@ -223,6 +251,15 @@ impl Registry {
             self.save();
         }
     }
+}
+
+const NT_CURRENT_VERSION: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+
+/// Whether a key is one Windows 95 programs must not find: Windows NT's
+/// (many tell Windows NT from Windows 95 by it).
+fn hidden_from_95(path: &[String]) -> bool {
+    let nt = split(NT_CURRENT_VERSION);
+    path.len() >= 4 && path[..4].iter().zip(&nt).all(|(a, b)| a.eq_ignore_ascii_case(b))
 }
 
 fn with<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
@@ -633,7 +670,7 @@ fn visible(kind: u32, data: &[u8], wide: bool) -> Vec<u8> {
 }
 
 pub fn dispatch<M: GuestMemory + ?Sized>(
-    _ctx: &ApiContext,
+    ctx: &ApiContext,
     memory: &mut M,
     name: &str,
     args: &[u32],
@@ -644,6 +681,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     }
     let wide = name.ends_with('W');
     let base = name.strip_suffix('A').or_else(|| name.strip_suffix('W')).unwrap_or(name);
+    // Windows NT's own keys are not there for Windows 95 programs.
+    let windows_95 = { let shared = ctx.shared.borrow(); !shared.x64 && !shared.needs_nt };
+    if windows_95 && matches!(base, "RegOpenKey" | "RegOpenKeyEx") {
+        if let Some(mut path) = with(|r| r.path(args[0])) {
+            path.extend(split(&read_name(memory, args[1], wide)));
+            if hidden_from_95(&path) {
+                return Some(ApiOutcome::new(2, count)); // ERROR_FILE_NOT_FOUND
+            }
+        }
+    }
     let status = call(memory, base, wide, args);
     if std::env::var_os("OTW_TRACE_REGISTRY").is_some() {
         let sub = match base {
@@ -919,6 +966,25 @@ mod tests {
         assert!(text.contains("@=\"C:\\\\WINDOWS\\\\SYSTEM\\\\A \\\"B\\\".DLL\""));
         assert!(text.contains("\"Flags\"=dword:00001234"));
         assert_eq!(parse(&text), root);
+    }
+
+    #[test]
+    fn windows_nt_keys_are_for_nt_programs() {
+        let mut registry = Registry {
+            file: std::path::PathBuf::from("/nonexistent/REGISTRY.REG"),
+            root: Key::default(),
+            handles: HashMap::new(),
+            next_handle: 0x0C00_0010,
+            dirty: false,
+            saved: Instant::now(),
+        };
+        registry.seed_nt();
+        let key = registry.root.find(&split(NT_CURRENT_VERSION)).unwrap();
+        assert_eq!(key.value("currentbuildnumber").map(|v| v.data.clone()), Some(sz(b"19045")));
+        assert_eq!(key.value("CurrentMajorVersionNumber").map(|v| (v.kind, v.data.clone())), Some((REG_DWORD, 10u32.to_le_bytes().to_vec())));
+        assert!(hidden_from_95(&split("HKEY_LOCAL_MACHINE\\software\\Microsoft\\windows nt\\CurrentVersion")));
+        assert!(hidden_from_95(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT")));
+        assert!(!hidden_from_95(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion")));
     }
 
     #[test]

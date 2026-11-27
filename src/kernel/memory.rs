@@ -21,6 +21,29 @@ pub const NTDLL_HANDLE: u32 = 0xFFF0_0000;
 /// The size of NTDLL's image.
 pub const NTDLL_SIZE: u32 = 0x1_0000;
 
+/// Where Windows maps KUSER_SHARED_DATA, the page of system facts every
+/// process can read (installers read the Windows version from it).
+pub const SHARED_USER_DATA: u32 = 0x7FFE_0000;
+
+/// KUSER_SHARED_DATA for a Windows version: NtBuildNumber (0x260),
+/// NtProductType (0x264, a workstation) and that it is valid (0x268),
+/// NtMajorVersion and NtMinorVersion (0x26C, 0x270), the system root
+/// (0x30) and the physical page count (0x2E8).
+pub fn shared_user_data(major: u32, minor: u32, build: u32) -> Vec<u8> {
+    let mut page = vec![0u8; 0x1000];
+    let mut put = |offset: usize, value: u32| page[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    put(0x260, build);
+    put(0x264, 1);
+    put(0x26C, major);
+    put(0x270, minor);
+    put(0x2E8, 0x8_0000); // 2 GiB of 4 KiB pages
+    page[0x268] = 1;
+    for (i, unit) in "C:\\WINDOWS".encode_utf16().enumerate() {
+        page[0x30 + 2 * i..0x32 + 2 * i].copy_from_slice(&unit.to_le_bytes());
+    }
+    page
+}
+
 /// NTDLL's headers, for programs that read their own module list or look
 /// functions up in its export table (filled by `win32::nt::ntdll_exports`).
 pub fn ntdll_headers() -> Vec<u8> {
@@ -582,4 +605,23 @@ pub fn write_cstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, bytes: &[u8]
     buffer.extend_from_slice(bytes);
     buffer.push(0);
     memory.write_bytes(va, &buffer)
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn shared_user_data_says_the_version() {
+        let page = shared_user_data(6, 1, 7601);
+        let at = |offset: usize| u32::from_le_bytes(page[offset..offset + 4].try_into().unwrap());
+        assert_eq!((at(0x26C), at(0x270), at(0x260)), (6, 1, 7601));
+        assert_eq!(page[0x268], 1);
+        let root: Vec<u16> = page[0x30..0x44].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(String::from_utf16_lossy(&root), "C:\\WINDOWS");
+    }
 }

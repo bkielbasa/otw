@@ -1622,6 +1622,12 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         runner.reserve(memory::NTDLL_HANDLE as u64, memory::NTDLL_SIZE as u64);
         runner.write(memory::NTDLL_HANDLE as u64, &memory::ntdll_headers());
     }
+    // KUSER_SHARED_DATA, with the Windows version the program is told.
+    {
+        let version = otw_vm::win32::unicode::os_version(&vm.api_context());
+        runner.reserve(memory::SHARED_USER_DATA as u64, PAGE);
+        runner.write(memory::SHARED_USER_DATA as u64, &memory::shared_user_data(version.major, version.minor, version.build));
+    }
     // The first thread's information block (FS in 32-bit code, GS in
     // 64-bit), and its TLS.
     let tib = TIB_BASE as u64;

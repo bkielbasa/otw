@@ -208,6 +208,8 @@ enum P {
     Counted(usize, usize),
     /// An output buffer whose size in characters is in another argument.
     Out(usize, usize),
+    /// An output buffer of a size the function documents (MAX_PATH).
+    OutFixed(usize, u32),
 }
 
 /// What a W function becomes.
@@ -248,6 +250,8 @@ fn plan(name: &str) -> Option<Plan> {
         "FindFirstChangeNotificationW" => Native(3),
         "FindNextChangeNotification" | "FindCloseChangeNotification" => Native(1),
         "MoveFileW" => Wrap("MoveFileA", &[In(0), In(1)]),
+        // (directory, prefix, unique, buffer of MAX_PATH characters)
+        "GetTempFileNameW" => Wrap("GetTempFileNameA", &[In(0), In(1), OutFixed(3, 260)]),
         "CopyFileW" => Wrap("CopyFileA", &[In(0), In(1)]),
         "FindResourceW" => Wrap("FindResourceA", &[In(1), In(2)]),
         "GetDateFormatW" => Wrap("GetDateFormatA", &[In(3), Out(4, 5)]),
@@ -406,7 +410,7 @@ fn wrap<M: GuestMemory + ?Sized>(
     for param in params {
         // Parameters past the arguments the A function reads are absent.
         let highest = match *param {
-            P::In(index) => index,
+            P::In(index) | P::OutFixed(index, _) => index,
             P::Counted(index, length) | P::Out(index, length) => index.max(length),
         };
         if highest >= args.len() {
@@ -423,6 +427,12 @@ fn wrap<M: GuestMemory + ?Sized>(
                         read_wstr(memory, va)
                     };
                     a_args[index] = temps.bytes(ctx, memory, &wide_to_ansi(&units));
+                }
+            }
+            P::OutFixed(index, capacity) => {
+                if args[index] != 0 {
+                    a_args[index] = temps.zeroed(ctx, memory, capacity + 1);
+                    outputs.push((args[index], a_args[index], capacity));
                 }
             }
             P::Out(index, size) => {
@@ -1558,6 +1568,12 @@ mod tests {
     }
 
     #[test]
+    fn temporary_file_names_in_utf16() {
+        assert_eq!(arg_count("KERNEL32.dll", "GetTempFileNameW"), Some(4));
+        assert!(matches!(plan("GetTempFileNameW"), Some(Plan::Wrap("GetTempFileNameA", [P::In(0), P::In(1), P::OutFixed(3, 260)]))));
+    }
+
+    #[test]
     fn functions_7zip_file_manager_needs() {
         let ctx = ApiContext::default();
         let mut m = Flat(vec![0; 0x200]);
@@ -1676,16 +1692,14 @@ pub struct OsVersion {
     pub service_pack: u32,
 }
 
-/// Windows 95 (4.0.950) for 32-bit programs; Windows XP SP3 (5.1.2600)
-/// for those that need Windows NT (`needs_nt`). A 64-bit program cannot
-/// run on Windows 95, so it is told Windows 10 (10.0.19045), which current
-/// 64-bit programs require.
+/// Windows 95 (4.0.950) for 32-bit programs, and Windows 10 (10.0.19045)
+/// for those that need Windows NT (`needs_nt`: current installers refuse
+/// anything older) and for 64-bit programs (which cannot run on Windows 95
+/// and require it too).
 pub fn os_version(ctx: &ApiContext) -> OsVersion {
     let shared = ctx.shared.borrow();
-    if shared.x64 {
+    if shared.x64 || shared.needs_nt {
         OsVersion { major: 10, minor: 0, build: 19045, platform: 2, service_pack: 0 }
-    } else if shared.needs_nt {
-        OsVersion { major: 5, minor: 1, build: 2600, platform: 2, service_pack: 3 }
     } else {
         OsVersion { major: 4, minor: 0, build: 950, platform: 1, service_pack: 0 }
     }

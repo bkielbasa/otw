@@ -393,8 +393,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(1)
         }
+        // A 32-bit program told it runs on Windows 7 runs under WOW64 on a
+        // 64-bit Windows (OTW runs 64-bit programs): installers of 64-bit
+        // programs check.
         "IsWow64Process" => {
-            let _ = memory.write_u32(p(1), 0);
+            let wow64 = { let shared = ctx.shared.borrow(); !shared.x64 && shared.needs_nt };
+            let _ = memory.write_u32(p(1), u32::from(wow64));
             ok(1)
         }
         "SetThreadAffinityMask" => ok(1),

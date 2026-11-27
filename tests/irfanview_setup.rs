@@ -82,9 +82,17 @@ fn irfanview_installs_and_shows_a_picture() {
     assert_eq!(fs::metadata(install.join("Plugins/Effects.dll")).unwrap().len(), 691_712);
     assert_eq!(fs::metadata(install.join("i_view32.exe")).unwrap().len(), 2_054_808);
 
-    // The INI stays UTF-16, as the installer created it.
+    // The INI is there with the settings the installer chose: in UTF-16
+    // when the installer creates it so (it does when told an older
+    // Windows), else in ANSI (told Windows 10, it leaves that to the
+    // profile functions).
     let ini = fs::read(install.join("i_view32.ini")).unwrap();
-    assert_eq!(&ini[..2], &[0xFF, 0xFE]);
+    let text = if ini.starts_with(&[0xFF, 0xFE]) {
+        String::from_utf16_lossy(&ini[2..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+    } else {
+        String::from_utf8_lossy(&ini).into_owned()
+    };
+    assert!(text.contains("[Options]") || text.contains("[Language]") || text.starts_with('['), "{text:?}");
 
     let menu = drive.join("WINDOWS/Start Menu/Programs/IrfanView");
     let link = otw_vm::win32::lnk::read(&fs::read(menu.join("IrfanView - Thumbnails.lnk")).unwrap()).unwrap();

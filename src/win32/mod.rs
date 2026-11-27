@@ -734,7 +734,7 @@ pub struct SharedState {
     pub gui: GuiState,
     /// A 64-bit process (see [`x64`]).
     pub x64: bool,
-    /// A 32-bit program that needs Windows NT: told Windows XP
+    /// A 32-bit program that needs Windows NT: told Windows 10
     /// (`unicode::needs_nt`).
     pub needs_nt: bool,
     pub heap_next: u32,
@@ -1447,7 +1447,7 @@ pub fn api_set_host(dll: &str) -> Option<&'static str> {
 
 /// Functions of the NT layer (`nt`, written for 64-bit programs) that
 /// 32-bit programs call too: their arguments are all one slot wide.
-const NT_FOR_32_BIT: &[&str] = &["GetFileInformationByHandle", "CreateHardLinkW", "GlobalMemoryStatusEx"];
+const NT_FOR_32_BIT: &[&str] = &["GetFileInformationByHandle", "CreateHardLinkW", "GlobalMemoryStatusEx", "IsWow64Process"];
 
 /// Shared memory between processes (`ipc`: named sections in the paging
 /// file) for 32-bit programs too: 7-Zip's File Manager hands 7zG.exe the
@@ -2969,6 +2969,36 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::is_rust_backed_dll;
+
+    #[test]
+    fn nt_programs_run_under_wow64() {
+        struct One(std::collections::BTreeMap<u32, u8>);
+        impl super::GuestMemory for One {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                for (i, &b) in bytes.iter().enumerate() {
+                    self.0.insert(va + i as u32, b);
+                }
+                Some(())
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.write_bytes(va, &value.to_le_bytes())
+            }
+        }
+        let ctx = super::ApiContext::default();
+        let mut memory = One(Default::default());
+        let wow64 = |ctx: &super::ApiContext, memory: &mut One| {
+            super::nt::call(ctx, memory, "IsWow64Process", &[u32::MAX as u64, 0x100]);
+            super::GuestMemory::read_u32(memory, 0x100)
+        };
+        // A Windows 95 program: no WOW64.
+        assert_eq!(wow64(&ctx, &mut memory), Some(0));
+        ctx.shared.borrow_mut().needs_nt = true;
+        assert_eq!(wow64(&ctx, &mut memory), Some(1));
+        assert_eq!(super::arg_count("KERNEL32.dll", &super::ImportName::ByName("IsWow64Process".into())), Some(2));
+    }
 
     #[test]
     fn nt_functions_32_bit_programs_call() {
