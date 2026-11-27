@@ -2974,7 +2974,28 @@ pub fn def_dlg_proc<M: GuestMemory + ?Sized>(
             }
             0
         }
-        WM_ERASEBKGND => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        WM_ERASEBKGND => {
+            // As DefDlgProc: the brush the dialog answers WM_CTLCOLORDLG
+            // with (a wizard page that wants white, say), else the class's.
+            let brush = send(ctx, memory, hwnd, WM_CTLCOLORDLG, wparam, hwnd);
+            let window = ctx.shared.borrow().gui.window(hwnd).cloned();
+            match window {
+                Some(window) if brush != 0 => {
+                    let (cw, ch) = client_size(&window);
+                    let fill = {
+                        let shared = ctx.shared.borrow();
+                        let attrs = shared.gdi.dcs.get(&wparam).map(|dc| dc.attrs.clone()).unwrap_or_default();
+                        shared.gdi.fill_of(&attrs, brush)
+                    };
+                    gdi::with_dc(ctx, memory, wparam, |target, dctx| {
+                        let device = dctx.rect(0, 0, cw, ch);
+                        target.fill_rect(device, &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
+                    });
+                    1
+                }
+                _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            }
+        }
         0x0400 => make_long(1, 0x534B), // DM_GETDEFID
         0x0401 => 1,
         0x0028 => {

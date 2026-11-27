@@ -1450,6 +1450,13 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             .and_then(|host| otw_vm::platform::fs::read(host).ok())
             .and_then(|bytes| otw_vm::kernel::pe::PeImage::parse(bytes).ok())
             .is_some_and(|image| image.is64);
+        if options.detached {
+            // As if started from the desktop.
+            let path = String::from_utf8_lossy(path).into_owned();
+            let name = String::from(path.rsplit('\\').next().unwrap_or(&path));
+            crate::desktop::launch(&path, &name);
+            return Ok(0);
+        }
         let parent_pid = parent.shared.borrow().pid;
         let shares = options.inherit
             && match &options.handles {

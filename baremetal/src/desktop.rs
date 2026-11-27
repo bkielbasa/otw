@@ -125,7 +125,7 @@ pub fn run(system: &System) -> ! {
 
 /// Start a program the shell asked for, as a task of its own (the desktop
 /// goes on; several programs run side by side).
-fn launch(path: &str, name: &str) {
+pub fn launch(path: &str, name: &str) {
     // The shell names paths on drive C: from its root.
     let path = if path.starts_with('\\') { format!("C:{path}") } else { String::from(path) };
     let name = String::from(name);

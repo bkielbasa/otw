@@ -112,6 +112,10 @@ pub struct LaunchOptions {
     pub inherit: bool,
     /// Created suspended (its main thread waits for `ResumeThread`).
     pub suspended: bool,
+    /// Started by the shell for the program, not as its child (Explorer
+    /// asked to open it): it runs on its own, as a program started from
+    /// the desktop, and the caller goes on at once.
+    pub detached: bool,
 }
 
 /// A program's [`Launcher`], if it may start others.
@@ -314,6 +318,27 @@ pub struct GuestMessage {
     pub lparam: u32,
 }
 
+/// A message one thread sent to a window of another (SendMessage across
+/// threads): the receiving thread's message loop delivers it, while the
+/// sender waits for the result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SentMessage {
+    /// The sending thread.
+    pub from: u32,
+    pub hwnd: u32,
+    pub message: u32,
+    pub wparam: u32,
+    pub lparam: u32,
+    /// Sent with SendMessageW.
+    pub wide: bool,
+    /// The receiving thread is delivering it.
+    pub taken: bool,
+    /// What the window procedure returned, once delivered.
+    pub result: Option<u32>,
+    /// When it was sent (ticks).
+    pub since: u64,
+}
+
 /// An icon in the taskbar notification area (`NOTIFYICONDATA`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayIcon {
@@ -457,6 +482,11 @@ pub struct GuiState {
     pub focus_hwnd: u32,
     /// Messages posted with PostMessageA that the guest has not fetched yet.
     pub posted: VecDeque<GuestMessage>,
+    /// Messages sent to windows of another thread, not yet answered.
+    pub sent: Vec<SentMessage>,
+    /// The thread delivering a sent message itself (its receiver never
+    /// came to fetch it).
+    pub sending_here: u32,
     /// Raw host input waiting to be turned into messages.
     pub input: VecDeque<RawInput>,
     /// Last known cursor position in screen coordinates.
@@ -541,6 +571,8 @@ impl Default for GuiState {
             active_hwnd: 0,
             focus_hwnd: 0,
             posted: VecDeque::new(),
+            sent: Vec::new(),
+            sending_here: 0,
             input: VecDeque::new(),
             cursor: (0, 0),
             keys: vec![0; 256],
@@ -1729,6 +1761,14 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
     }
     if crate::win32::ole::arg_count(dll, name).is_some() {
         return crate::win32::ole::dispatch(ctx, memory, dll, name, args);
+    }
+    if let ImportName::ByName(text) = name {
+        // To a window of another thread: delivered by that thread.
+        if (text == "SendMessageA" || text == "SendMessageW") && args.len() >= 4 {
+            if let Some(value) = user::send_across_threads(ctx, memory, text.ends_with('W'), &args[..4]) {
+                return Some(ApiOutcome::new(value, 4));
+            }
+        }
     }
     if let ImportName::ByName(text) = name {
         if sync::arg_count(text).is_some() {

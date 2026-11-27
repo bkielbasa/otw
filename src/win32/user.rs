@@ -1209,6 +1209,140 @@ pub fn post(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam: u32) {
     crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
 }
 
+/// The wake-up key of a thread waiting for the answer to a message it sent
+/// to another thread (above every user-mode address, so no condition
+/// variable of the program's own has it).
+fn sent_wake_key(thread: u32) -> u32 {
+    0xFFFF_0000 | (thread & 0xFFFF)
+}
+
+/// How long a sender waits for the receiving thread to come and fetch its
+/// message before delivering it itself (a receiver that never pumps, or
+/// one that cannot run until the sender returns).
+const SEND_PATIENCE_MS: u64 = 5000;
+
+/// SendMessageA/W to a window of another thread: as on Windows, the window
+/// procedure runs on the window's own thread, when its message loop next
+/// looks for messages, while the sender waits. None when the window is the
+/// caller's own (or any thread's): the caller delivers it at once.
+pub fn send_across_threads<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    wide: bool,
+    args: &[u32],
+) -> Option<u32> {
+    let (hwnd, message, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+    let me = memory.current_thread();
+    {
+        let shared = ctx.shared.borrow();
+        if hwnd == 0xFFFF || shared.x64 || shared.gui.sending_here == me {
+            return None;
+        }
+        let owner = shared.gui.window(hwnd).map(|w| w.thread).unwrap_or(0);
+        if owner == 0 || owner == me {
+            return None;
+        }
+    }
+    let owner = ctx.shared.borrow().gui.window(hwnd).map(|w| w.thread).unwrap_or(0);
+    if crate::win32::sync::thread_ended(ctx, owner) {
+        return None;
+    }
+    loop {
+        // Messages other threads send to this one's windows meanwhile.
+        deliver_sent(ctx, memory);
+        let deliver_here = {
+            let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
+            let sent = &mut shared.gui.sent;
+            // The call is made again after the thread came off the CPU: its
+            // message is already on its way.
+            match sent.iter().position(|s| s.from == me && s.hwnd == hwnd && s.message == message) {
+                Some(index) => {
+                    let entry = sent[index];
+                    if let Some(result) = entry.result {
+                        sent.remove(index);
+                        return Some(result);
+                    }
+                    if !entry.taken && now.saturating_sub(entry.since) >= SEND_PATIENCE_MS {
+                        sent.remove(index);
+                        true
+                    } else {
+                        false
+                    }
+                }
+                None => {
+                    sent.push(crate::win32::SentMessage {
+                        from: me,
+                        hwnd,
+                        message,
+                        wparam,
+                        lparam,
+                        wide,
+                        taken: false,
+                        result: None,
+                        since: now,
+                    });
+                    drop(shared);
+                    crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+                    false
+                }
+            }
+        };
+        if deliver_here {
+            if std::env::var_os("OTW_TRACE_MSG").is_some() {
+                eprintln!("[msg] thread {owner} did not fetch {message:#x} for {hwnd:#x}: thread {me} delivers it");
+            }
+            ctx.shared.borrow_mut().gui.sending_here = me;
+            let name = if wide { "SendMessageW" } else { "SendMessageA" };
+            let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0)
+                .map(|o| o.value)
+                .unwrap_or(0);
+            ctx.shared.borrow_mut().gui.sending_here = 0;
+            return Some(result);
+        }
+        match crate::win32::sync::nap(ctx, memory, sent_wake_key(me), 20) {
+            // The call is made again when the thread is back on the CPU.
+            crate::win32::sync::Nap::OffCpu => return Some(0),
+            _ => continue,
+        }
+    }
+}
+
+/// Deliver the messages other threads sent to this thread's windows, and
+/// hand each sender its result. Returns whether any was delivered.
+pub fn deliver_sent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
+    let me = memory.current_thread();
+    let mut delivered = false;
+    loop {
+        let entry = {
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            let Some(index) = (0..gui.sent.len()).find(|&i| {
+                let s = gui.sent[i];
+                !s.taken && gui.window(s.hwnd).is_none_or(|w| w.thread == me)
+            }) else {
+                return delivered;
+            };
+            gui.sent[index].taken = true;
+            gui.sent[index]
+        };
+        let result = if is_window(ctx, entry.hwnd) {
+            let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
+            let args = [entry.hwnd, entry.message, entry.wparam, entry.lparam];
+            crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), &args, 0)
+                .map(|o| o.value)
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        if let Some(slot) = ctx.shared.borrow_mut().gui.sent.iter_mut().find(|s| s.from == entry.from && s.taken && s.result.is_none()) {
+            slot.result = Some(result);
+        }
+        crate::win32::sync::wake(ctx, sent_wake_key(entry.from), true);
+        delivered = true;
+    }
+}
+
 /// Call the hook chain of `kind` starting after `after` (0 = from the top).
 fn call_hooks<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
@@ -1342,10 +1476,14 @@ fn validate(gui: &mut GuiState, hwnd: u32, rect: Option<Rect>) {
 
 /// Windows in painting order: top-level windows bottom to top, each followed
 /// by its descendants (parents before children).
+/// The order windows get WM_PAINT in, as Windows picks them: a window
+/// before its children, and siblings from the top of the z-order down (so
+/// where siblings that do not clip each other overlap, the lower one paints
+/// last and shows: a dialog a program puts over controls of its parent).
 fn paint_order(gui: &GuiState) -> Vec<u32> {
     fn walk(gui: &GuiState, hwnd: u32, out: &mut Vec<u32>) {
         out.push(hwnd);
-        for child in children(gui, hwnd) {
+        for child in children(gui, hwnd).into_iter().rev() {
             walk(gui, child, out);
         }
     }
@@ -3297,6 +3435,7 @@ pub fn owned_by(gui: &GuiState, hwnd: u32, thread: u32) -> bool {
 /// timer or a window to paint).
 pub fn messages_for(gui: &GuiState, now: u64, thread: u32) -> bool {
     gui.posted.iter().chain(&gui.queue).any(|m| owned_by(gui, m.hwnd, thread))
+        || gui.sent.iter().any(|s| !s.taken && gui.window(s.hwnd).is_some_and(|w| w.thread == thread))
         || !gui.input.is_empty()
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread))
@@ -3331,6 +3470,8 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
     let thread = memory.current_thread();
     loop {
         advance_timed_script(ctx, memory);
+        // Messages other threads sent to this thread's windows come first.
+        deliver_sent(ctx, memory);
         if memory.stopping() {
             return Some(GuestMessage {
                 hwnd: 0,
@@ -3666,8 +3807,8 @@ pub fn dump_screenshot(ctx: &ApiContext) {
         let shared = ctx.shared.borrow();
         for w in &shared.gui.windows {
             eprintln!(
-                "[window] {:#x} class={:?} title={:?} parent={:#x} owner={:#x} rect=({},{} {}x{}) style={:#010x} ex={:#x} visible={} min={} max={} menu={:#x} proc={:#x} update={:?}",
-                w.hwnd, w.class, w.title, w.parent, w.owner, w.x, w.y, w.width, w.height, w.style, w.ex_style, w.visible, w.minimized, w.maximized, w.menu, w.wndproc, w.update.bounds()
+                "[window] {:#x} id={:#x} class={:?} title={:?} parent={:#x} owner={:#x} rect=({},{} {}x{}) style={:#010x} ex={:#x} visible={} min={} max={} menu={:#x} proc={:#x} update={:?}",
+                w.hwnd, w.id, w.class, w.title, w.parent, w.owner, w.x, w.y, w.width, w.height, w.style, w.ex_style, w.visible, w.minimized, w.maximized, w.menu, w.wndproc, w.update.bounds()
             );
         }
         for class in &shared.gui.classes {
@@ -6798,5 +6939,134 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
         // Monitors; all of the same colour format.
         80 | 81 => 1,
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::{GuestWindow, SentMessage};
+
+    /// Memory anywhere in the address space, as thread `.1` sees it.
+    #[derive(Default)]
+    struct Sparse(std::collections::BTreeMap<u32, u8>, u32);
+    impl GuestMemory for Sparse {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn current_thread(&self) -> u32 {
+            self.1
+        }
+    }
+
+    const PROGRESS_PROC: u32 = 0x7000_0100;
+    const PBM_SETPOS: u32 = 0x0402;
+    const PBM_GETPOS: u32 = 0x0408;
+
+    /// A context with a progress bar `hwnd` made by thread `thread`.
+    fn with_progress_bar(hwnd: u32, thread: u32) -> ApiContext {
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new([(PROGRESS_PROC, "OTW_ProgressProc".to_string())].into_iter().collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow {
+            hwnd,
+            thread,
+            class: "msctls_progress32".into(),
+            wndproc: PROGRESS_PROC,
+            width: 200,
+            height: 16,
+            extra: vec![0; 16],
+            ..Default::default()
+        });
+        ctx
+    }
+
+    fn sent(from: u32, hwnd: u32, message: u32, wparam: u32) -> SentMessage {
+        SentMessage { from, hwnd, message, wparam, lparam: 0, wide: false, taken: false, result: None, since: 0 }
+    }
+
+    #[test]
+    fn messages_to_own_windows_are_delivered_at_once() {
+        let ctx = with_progress_bar(0x300, 1);
+        let mut memory = Sparse(Default::default(), 1);
+        assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 5, 0]), None);
+        // Windows of any thread, and broadcasts, too.
+        ctx.shared.borrow_mut().gui.windows[0].thread = 0;
+        memory.1 = 2;
+        assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 5, 0]), None);
+        assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0xFFFF, PBM_SETPOS, 5, 0]), None);
+        assert!(ctx.shared.borrow().gui.sent.is_empty());
+    }
+
+    #[test]
+    fn the_window_thread_delivers_what_others_send() {
+        let ctx = with_progress_bar(0x300, 2);
+        ctx.shared.borrow_mut().gui.sent.push(sent(3, 0x300, PBM_SETPOS, 40));
+        {
+            let shared = ctx.shared.borrow();
+            assert!(messages_for(&shared.gui, 0, 2), "the window's thread is told");
+            assert!(!messages_for(&shared.gui, 0, 3), "the sender is not");
+        }
+        // Not by another thread.
+        let mut memory = Sparse(Default::default(), 3);
+        assert!(!deliver_sent(&ctx, &mut memory));
+        // By the window's own: the procedure ran there, the sender has the
+        // result.
+        memory.1 = 2;
+        assert!(deliver_sent(&ctx, &mut memory));
+        assert_eq!(progress_pos(&ctx, &mut memory), 40);
+        let entry = ctx.shared.borrow().gui.sent[0];
+        assert!(entry.taken);
+        assert_eq!(entry.result, Some(0), "PBM_SETPOS answers the old position");
+        assert!(!messages_for(&ctx.shared.borrow().gui, 0, 2));
+        assert!(!deliver_sent(&ctx, &mut memory), "each is delivered once");
+    }
+
+    fn progress_pos(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+        crate::win32::controls::progress_proc(ctx, memory, 0x300, PBM_GETPOS, 0, 0)
+    }
+
+    #[test]
+    fn the_sender_takes_its_answer_when_the_call_is_made_again() {
+        let ctx = with_progress_bar(0x300, 2);
+        let mut answered = sent(3, 0x300, PBM_SETPOS, 40);
+        answered.taken = true;
+        answered.result = Some(7);
+        ctx.shared.borrow_mut().gui.sent.push(answered);
+        let mut memory = Sparse(Default::default(), 3);
+        assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 40, 0]), Some(7));
+        assert!(ctx.shared.borrow().gui.sent.is_empty());
+    }
+
+    #[test]
+    fn messages_to_windows_of_ended_threads_are_delivered_at_once() {
+        let ctx = with_progress_bar(0x300, 2);
+        ctx.shared.borrow_mut().sync.objects.insert(0x500, crate::win32::sync::Object::Thread { id: 2, exit: Some(0) });
+        let mut memory = Sparse(Default::default(), 3);
+        assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 5, 0]), None);
+    }
+
+    #[test]
+    fn siblings_paint_from_the_top_down_after_their_parent() {
+        let mut gui = SharedState::default().gui;
+        let child = |hwnd, parent| GuestWindow { hwnd, parent, style: WS_CHILD, ..Default::default() };
+        // The window list runs from the bottom of the z-order up; a child
+        // made later goes to the bottom of its siblings.
+        gui.windows = vec![child(0x30, 0x10), child(0x20, 0x10), child(0x21, 0x20), GuestWindow { hwnd: 0x10, ..Default::default() }];
+        assert_eq!(paint_order(&gui), vec![0x10, 0x20, 0x21, 0x30]);
     }
 }

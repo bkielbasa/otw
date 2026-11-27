@@ -1,0 +1,70 @@
+//! The Notepad++ 8.9.9.1 installer (NSIS with Modern UI and InstallOptions)
+//! installs and finishes: its installing thread tells the wizard it is done
+//! with SendMessage, which must run on the wizard's own thread (the
+//! finish page, made then, gets its messages there), so the Next button
+//! turns into a working Finish button.
+//!
+//! The installer is not distributed with OTW. Put
+//! `npp.8.9.9.1.Installer.exe` in the repository root or in
+//! `binaries/apps/` to run this test.
+
+use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
+
+use otw_vm::{kernel::pe::PeImage, vm::Vm, win32::SharedState};
+
+const NAME: &str = "npp.8.9.9.1.Installer.exe";
+
+fn installer() -> Option<PathBuf> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let found = [root.join(NAME), root.join("binaries/apps").join(NAME)].into_iter().find(|path| path.is_file());
+    if found.is_none() {
+        eprintln!("skipping: {NAME} is not present");
+    }
+    found
+}
+
+#[test]
+fn notepadpp_installs_and_finish_closes_setup() {
+    let Some(setup) = installer() else {
+        return;
+    };
+    // A Finish button that does nothing leaves the installer waiting for
+    // good: fail rather than hang.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(900));
+        eprintln!("the installer did not finish in 15 minutes");
+        std::process::exit(1);
+    });
+    let drive = std::env::temp_dir().join(format!("otw-notepadpp-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&drive);
+    fs::create_dir_all(&drive).unwrap();
+    std::env::set_var("OTW_DRIVE_C", &drive);
+    std::env::set_var("OTW_IDLE_EXIT", "3");
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    // OK on the language box (Enter); Next, I Agree, Next, Next and Install
+    // (all at the same place); then the same button again until it is
+    // Finish and ends the installer. Clicks before that hit a disabled
+    // Next. "Run Notepad++" is unticked first, so as not to start it.
+    const BUTTON: &str = "m 643 516; d; u";
+    const RUN_BOX: &str = "m 438 332; d; u";
+    let mut script = format!("t 6; k 13; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}");
+    for _ in 0..120 {
+        script.push_str(&format!("; t 4; {RUN_BOX}; t 1; {BUTTON}"));
+    }
+    std::env::set_var("OTW_INPUT", script);
+
+    let image = PeImage::parse(fs::read(&setup).unwrap()).unwrap();
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    let vm = Vm::with_modules_shared(vec![(NAME.into(), image)], shared.clone(), NAME.into()).unwrap();
+    // NSIS reads its payload from its own file.
+    fs::copy(&setup, drive.join(NAME)).unwrap();
+    vm.set_program_path(format!("C:\\{NAME}").as_bytes());
+    assert_eq!(vm.run().expect("setup exits cleanly").exit_code, 0);
+    assert_eq!(shared.borrow().gui.idle_exits, 0, "Finish ended the installer, not the end of the script");
+
+    let install = drive.join("Program Files/Notepad++");
+    for file in ["notepad++.exe", "change.log", "langs.model.xml", "stylers.model.xml"] {
+        assert!(install.join(file).is_file(), "{file} was not installed");
+    }
+    let _ = fs::remove_dir_all(&drive);
+}

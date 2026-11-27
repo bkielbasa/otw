@@ -417,6 +417,31 @@ pub fn sleep_on<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: 
     !matches!(wait(ctx, memory, spec, timeout), Outcome::Timeout)
 }
 
+/// How [`nap`] ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nap {
+    Woken,
+    Timeout,
+    /// The thread came off the CPU: the API call is made again later.
+    OffCpu,
+}
+
+/// [`sleep_on`], telling a wake-up from the thread coming off the CPU.
+pub fn nap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: u32, timeout: u32) -> Nap {
+    let wake_count = ctx.shared.borrow().sync.wakes.get(&key).map(|w| w.all).unwrap_or(0);
+    let spec = Wait { wake_key: key, wake_count, ..Wait::default() };
+    match wait(ctx, memory, spec, timeout) {
+        Outcome::Signaled(_) => Nap::Woken,
+        Outcome::Timeout => Nap::Timeout,
+        Outcome::Suspended => Nap::OffCpu,
+    }
+}
+
+/// Whether thread `id` has ended.
+pub fn thread_ended(ctx: &ApiContext, id: u32) -> bool {
+    ctx.shared.borrow().sync.objects.values().any(|o| matches!(o, Object::Thread { id: t, exit: Some(_) } if *t == id))
+}
+
 fn section_free<M: GuestMemory + ?Sized>(memory: &mut M, section: u32, thread: u32) -> bool {
     let owner = memory.read_u32(section + crate::win32::native::CS_OWNER).unwrap_or(0);
     owner == 0 || owner == thread
@@ -765,11 +790,30 @@ fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, arg
     // Without one of its own, a child gets the parent's environment as it
     // now is.
     let environment = environment.or_else(|| Some(crate::win32::env::block(ctx)));
-    crate::win32::LaunchOptions { environment, handles, inherit: args[4] != 0, suspended: flags & 4 != 0 }
+    crate::win32::LaunchOptions { environment, handles, inherit: args[4] != 0, suspended: flags & 4 != 0, detached: false }
 }
 
 /// Whether ShellExecute starts `file` as a program (rather than opening
 /// it with one).
+/// `explorer.exe "C:\...\program.exe"`: installers start what they
+/// installed through Explorer (so that it does not inherit their rights).
+/// Explorer opens the program: its command line, quoted.
+fn through_explorer(application: &[u8], command_line: &[u8]) -> Option<Vec<u8>> {
+    let text = String::from_utf8_lossy(command_line);
+    let text = text.trim_start();
+    let (first, rest) = match text.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+        None => text.split_once(' ').unwrap_or((text, "")),
+    };
+    let first = if application.is_empty() { first.to_string() } else { String::from_utf8_lossy(application).into_owned() };
+    let base = first.rsplit(['\\', '/']).next().unwrap_or(&first).to_ascii_lowercase();
+    if base != "explorer.exe" && base != "explorer" {
+        return None;
+    }
+    let target = rest.trim().trim_matches('"');
+    (is_program(target.as_bytes()) && !target.contains('"')).then(|| format!("\"{target}\"").into_bytes())
+}
+
 pub(crate) fn is_program(file: &[u8]) -> bool {
     let text = String::from_utf8_lossy(file).trim().trim_matches('"').to_ascii_lowercase();
     text.ends_with(".exe") || text.ends_with(".com")
@@ -796,6 +840,7 @@ pub(crate) fn shell_start(ctx: &ApiContext, file: &[u8], parameters: &[u8], dire
         handles: None,
         inherit: false,
         suspended: false,
+        detached: false,
     };
     match launcher.start_with(ctx, &path, &command_line, &directory, options) {
         Ok(pid) => {
@@ -1407,9 +1452,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     crate::win32::read_cstr(memory, va)
                 }
             };
-            let application = read(memory, args[0]);
-            let command_line = read(memory, args[1]);
+            let mut application = read(memory, args[0]);
+            let mut command_line = read(memory, args[1]);
             let directory = read(memory, args[7]);
+            let explorer = through_explorer(&application, &command_line);
+            if let Some(program) = &explorer {
+                application.clear();
+                command_line = program.clone();
+            }
             let launcher = ctx.shared.borrow().launcher.0.clone();
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                 eprintln!(
@@ -1450,11 +1500,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             } else {
                 crate::win32::crt::absolute(ctx, &directory)
             };
-            let options = launch_options(ctx, memory, args, wide);
+            let mut options = launch_options(ctx, memory, args, wide);
+            options.detached = explorer.is_some();
             match launcher.start_with(ctx, &path, &command_line, &directory, options) {
                 Ok(pid) => {
-                    let process = create(ctx, None, Object::Process { pid, exit: None });
-                    let main_thread = create(ctx, None, Object::Process { pid, exit: None });
+                    // Explorer hands the program on and ends at once: an
+                    // installer that waits for it goes on.
+                    let exit = explorer.is_some().then_some(0);
+                    let process = create(ctx, None, Object::Process { pid, exit });
+                    let main_thread = create(ctx, None, Object::Process { pid, exit });
                     refresh_processes(ctx);
                     if args[9] != 0 {
                         crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, pid]);
@@ -1614,6 +1668,18 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::native::{SRW_EXCLUSIVE, SRW_READER, SRW_WAITERS};
+
+    #[test]
+    fn programs_started_through_explorer_start_themselves() {
+        let npp = br#""C:\WINDOWS\explorer.exe" "C:\Program Files\Notepad++\notepad++.exe""#;
+        assert_eq!(through_explorer(b"", npp).as_deref(), Some(br#""C:\Program Files\Notepad++\notepad++.exe""#.as_slice()));
+        assert_eq!(through_explorer(b"", br"explorer.exe C:\Tools\tool.exe").as_deref(), Some(br#""C:\Tools\tool.exe""#.as_slice()));
+        assert_eq!(through_explorer(br"C:\WINDOWS\EXPLORER.EXE", br#"explorer "C:\a b\x.exe""#).as_deref(), Some(br#""C:\a b\x.exe""#.as_slice()));
+        // Explorer alone, on a folder, or another program: as asked.
+        assert_eq!(through_explorer(b"", br"C:\WINDOWS\explorer.exe"), None);
+        assert_eq!(through_explorer(b"", br#"explorer.exe "C:\Program Files""#), None);
+        assert_eq!(through_explorer(b"", br#""C:\x\setup.exe" "C:\y\z.exe""#), None);
+    }
 
     #[test]
     fn shell_execute_starts_programs_only() {
