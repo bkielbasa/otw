@@ -86,6 +86,8 @@ pub fn run(system: &System) -> ! {
     let started = apic::now_us();
     let mut shell = Shell::new(Some(Volume::drive_c()), Vec::new());
     shell.set_screen(width as i32, height as i32);
+    // Programs' system prompts (the firewall's questions) are shown here.
+    otw_vm::win32::prompt::attach_host();
     log!("OTW kernel: shell ready in {} ms ({} ms since start)", (apic::now_us() - started) / 1000, crate::ms_since_start());
     for note in &system.notes {
         log!("OTW kernel: {note}");
@@ -209,6 +211,7 @@ impl Desktop {
             self.shell.show_message(&title, &text);
             self.dirty = true;
         }
+        self.dirty |= self.shell.poll_prompts();
         let running = !RUNNING.lock().unwrap().0.is_empty();
         if running && !self.had_programs {
             self.shell.focus_program();

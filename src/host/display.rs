@@ -602,6 +602,9 @@ impl GuiRuntime {
             .map(|program| (program.name.clone(), parse_path(&program.path)))
             .collect();
         let shell = Shell::new(Some(volume), programs);
+        // Programs' system prompts (the firewall's questions) are shown on
+        // this desktop.
+        crate::win32::prompt::attach_host();
         let session = Session::new();
         let app = GuestApp::new_with_shell(shared, shell, shell_only, session.clone());
         let host = Rc::new(RefCell::new(Host { event_loop, app }));
@@ -707,6 +710,9 @@ impl Host {
     /// Start programs the shell asked for and report the ones that ended.
     fn after_programs(&mut self) {
         let app = &mut self.app;
+        if app.shell.poll_prompts() {
+            app.needs_render = true;
+        }
         while let Some(request) = app.shell.take_launch() {
             let Some(volume) = app.shell.volume().cloned() else {
                 break;
