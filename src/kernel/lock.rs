@@ -180,6 +180,13 @@ impl BigLock {
         }
     }
 
+    /// Whether this host thread holds it (what everything touching the
+    /// process's state — not thread-safe — must check first).
+    pub fn held(&self) -> bool {
+        let owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
+        owner.thread == Some(std::thread::current().id()) && owner.depth > 0
+    }
+
     /// Say what the holder does now (`name` must live for good: a
     /// `&'static &'static str`), for the long-wait log.
     pub fn note_doing(&self, name: &'static &'static str) {
@@ -278,5 +285,67 @@ impl Drop for Hold {
             }
         });
         self.0.release();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_only_by_the_thread_that_took_it() {
+        let lock = BigLock::new();
+        assert!(!lock.held());
+        lock.acquire();
+        assert!(lock.held());
+        let other = lock.clone();
+        assert!(!std::thread::spawn(move || other.held()).join().unwrap());
+        lock.release();
+        assert!(!lock.held());
+    }
+
+    #[test]
+    fn not_held_while_program_code_runs() {
+        // Program code runs between `release_all` and `reacquire`: the
+        // process's state may not be looked at there (another thread of
+        // the process may be using it), and `held` says so.
+        let lock = BigLock::new();
+        lock.acquire();
+        lock.acquire();
+        let depth = lock.release_all();
+        assert_eq!(depth, 2);
+        assert!(!lock.held());
+        lock.reacquire(depth);
+        assert!(lock.held());
+        lock.release();
+        assert!(lock.held());
+        lock.release();
+        assert!(!lock.held());
+    }
+
+    #[test]
+    fn another_thread_enters_while_one_runs_program_code() {
+        // One thread's program code runs; another takes the lock meanwhile
+        // and the first, coming back, waits for it before going on.
+        let lock = BigLock::new();
+        let hold = Hold::new(&lock);
+        let depth = lock.release_all();
+        let other = lock.clone();
+        let (taken_tx, taken_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            other.acquire();
+            taken_tx.send(()).unwrap();
+            go_rx.recv().unwrap();
+            other.release();
+        });
+        taken_rx.recv().unwrap();
+        assert!(!lock.held());
+        go_tx.send(()).unwrap();
+        lock.reacquire(depth);
+        assert!(lock.held());
+        thread.join().unwrap();
+        drop(hold);
+        assert!(!lock.held());
     }
 }

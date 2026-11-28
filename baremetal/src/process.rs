@@ -431,6 +431,14 @@ impl Runner {
 
     /// Another process (or the desktop, at log off) ended this one.
     fn terminated(&self) -> bool {
+        // Its state is the subsystem's: only with the lock.
+        if !self.lock.held() {
+            static SAID: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+            if !SAID.swap(true, core::sync::atomic::Ordering::Relaxed) {
+                log!("OTW kernel: [lock] a process's state looked at without its lock");
+            }
+            return false;
+        }
         self.state.try_borrow().is_ok_and(|state| kobj::terminated(state.pid))
     }
 
@@ -456,25 +464,28 @@ impl Runner {
             }
             user::run(regs);
             let vector = regs.vector as u8;
+            if vector == arch::TIMER_VECTOR {
+                // Another task wanted this CPU.
+                crate::sched::yield_now();
+            }
+            // Nothing of the process's own (its state, its RefCells: not
+            // thread-safe) is touched before the lock is taken again:
+            // another thread of the process may be in the subsystem, in
+            // the middle of a `borrow_mut`.
+            {
+                let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[lock]")));
+                self.lock.reacquire(depth);
+            }
             // Ended from outside (TerminateProcess, its user logging off):
             // no more of its code runs.
             if self.terminated() {
-                self.lock.reacquire(depth);
                 let code = kobj::exit_code(self.state.try_borrow().map_or(0, |s| s.pid)).unwrap_or(0);
                 self.end(Ended::Exited(code));
                 return Stop::Ended;
             }
             if vector == arch::TIMER_VECTOR || vector == arch::WAKE_VECTOR {
-                // Another task wanted this CPU (or the program is ending).
-                if vector == arch::TIMER_VECTOR {
-                    crate::sched::yield_now();
-                }
-                self.lock.reacquire(depth);
+                // (Or the program is ending.)
                 continue;
-            }
-            {
-                let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[lock]")));
-                self.lock.reacquire(depth);
             }
             let _tag = (crate::profile::on() && regs.vector == 14).then(|| crate::sched::tagged(crate::profile::tag("[page fault]")));
             let stop = match regs.vector as u8 {
