@@ -278,16 +278,33 @@ static PROTECTION: AtomicU64 = AtomicU64::new(0);
 ///   and TSS) are all in kernel memory. So no `stac` anywhere.
 /// - `syscall` off (and `sysenter` with a null selector, a fault): system
 ///   calls come through `int 0x80` only.
+/// - NX: only the kernel's code may run in kernel memory (its data, the
+///   heap and stacks never; `paging::protect_kernel_memory`), and WP: the
+///   kernel's code and constants are read-only, to the kernel too.
+/// - UMIP: program code cannot learn where the kernel's tables are
+///   (`sgdt`, `sidt`, ... fault; `umip` answers the few old programs that
+///   ask with made-up values, as Windows and Linux do).
 pub fn protect_kernel(boot: bool) {
-    use crate::protection::{cr4_protection, efer_without_syscall, CR4_SMAP, CR4_SMEP};
-    write_msr(0xC000_0080, efer_without_syscall(read_msr(0xC000_0080)));
+    use crate::protection::{cr4_protection, efer_without_syscall, CPUID81_EDX_NX, CR0_WP, CR4_SMAP, CR4_SMEP, CR4_UMIP, EFER_NXE};
+    let has_nx = cpuid(0x8000_0000, 0)[0] >= 0x8000_0001 && cpuid(0x8000_0001, 0)[3] & CPUID81_EDX_NX != 0;
+    let nx = if boot { has_nx } else { crate::paging::nx() };
+    if nx && !has_nx {
+        crate::fatal("a CPU lacks the boot CPU's no-execute bit");
+    }
+    let efer = efer_without_syscall(read_msr(0xC000_0080));
+    write_msr(0xC000_0080, if nx { efer | EFER_NXE } else { efer });
     write_msr(0x174, 0);
-    let has = if cpuid(0, 0)[0] >= 7 { cr4_protection(cpuid(7, 0)[1]) } else { 0 };
+    let has = if cpuid(0, 0)[0] >= 7 {
+        let leaf = cpuid(7, 0);
+        cr4_protection(leaf[1], leaf[2])
+    } else {
+        0
+    };
     let bits = if boot { has } else { PROTECTION.load(Ordering::SeqCst) };
     if bits & !has != 0 {
         // CPUs of one machine are alike; were one not, its interrupt
         // entries could not run `clac`.
-        crate::fatal("a CPU lacks the boot CPU's SMEP or SMAP");
+        crate::fatal("a CPU lacks the boot CPU's SMEP, SMAP or UMIP");
     }
     if boot {
         PROTECTION.store(bits, Ordering::SeqCst);
@@ -295,12 +312,62 @@ pub fn protect_kernel(boot: bool) {
             // Before SMAP is on anywhere: entries from now on clear AC.
             unsafe { (&raw mut OTW_SMAP).write(1) };
         }
+        let (image, size, sections) = kernel_image();
+        crate::paging::protect_kernel_memory(image, size, &sections, nx);
+        // Check the result where it matters: the kernel's code, a constant,
+        // the heap.
+        let heap = Box::leak(Box::new(0u64)) as *const u64 as u64;
+        let code = crate::paging::kernel_access(protect_kernel as *const () as u64);
+        let constant = crate::paging::kernel_access(&VECTOR_STATE_SIZE as *const usize as u64);
+        let data = crate::paging::kernel_access(heap);
+        if code != Some((false, false)) || constant.is_none_or(|(w, _)| w) || data != Some((true, nx)) {
+            log!("OTW kernel: kernel pages not as meant: code {code:?}, constant {constant:?}, heap {data:?}");
+            crate::fatal("kernel memory protection");
+        }
     }
-    unsafe { asm!("mov {0}, cr4", "or {0}, {1}", "mov cr4, {0}", out(reg) _, in(reg) bits) };
+    unsafe {
+        asm!("mov {0}, cr4", "or {0}, {1}", "mov cr4, {0}", out(reg) _, in(reg) bits);
+        asm!("mov {0}, cr0", "or {0}, {1}", "mov cr0, {0}", out(reg) _, in(reg) CR0_WP);
+    }
     if boot {
-        let on = |bit: u64| if bits & bit != 0 { "on" } else { "not available" };
-        log!("OTW kernel: SMEP {}, SMAP {}; syscall off", on(CR4_SMEP), on(CR4_SMAP));
+        let on = |bit: bool| if bit { "on" } else { "not available" };
+        log!(
+            "OTW kernel: SMEP {}, SMAP {}, NX {}, UMIP {}, WP on; syscall off",
+            on(bits & CR4_SMEP != 0),
+            on(bits & CR4_SMAP != 0),
+            on(nx),
+            on(bits & CR4_UMIP != 0)
+        );
     }
+}
+
+/// The kernel image in memory: where, its size, and its sections
+/// (offset, size, kind), from its PE headers.
+fn kernel_image() -> (u64, u64, alloc::vec::Vec<(u64, u64, crate::protection::KernelPage)>) {
+    extern "C" {
+        static __ImageBase: u8;
+    }
+    let base = core::ptr::addr_of!(__ImageBase) as u64;
+    let u32_at = |a: u64| unsafe { core::ptr::read_unaligned(a as *const u32) };
+    let u16_at = |a: u64| unsafe { core::ptr::read_unaligned(a as *const u16) };
+    let pe = base + u32_at(base + 0x3C) as u64;
+    let count = u16_at(pe + 6) as u64;
+    let optional = pe + 24;
+    let alignment = u32_at(optional + 32) as u64;
+    let size = u32_at(optional + 56) as u64;
+    let first = optional + u16_at(pe + 20) as u64;
+    let mut sections = alloc::vec::Vec::new();
+    for i in 0..count.min(96) {
+        let header = first + i * 40;
+        let (virtual_size, offset) = (u32_at(header + 8) as u64, u32_at(header + 12) as u64);
+        sections.push((offset, virtual_size.div_ceil(4096) * 4096, crate::protection::section_page(u32_at(header + 36))));
+    }
+    if alignment % 4096 != 0 {
+        // Code and data may share pages: all of it stays writable and runs.
+        log!("OTW kernel: sections aligned to {alignment:#x}; the image stays writable and runnable");
+        sections = alloc::vec![(0, size, crate::protection::KernelPage::Mixed)];
+    }
+    (base, size.div_ceil(4096) * 4096, sections)
 }
 
 // Exceptions 8, 10-14, 17, 21, 29, 30 push an error code.

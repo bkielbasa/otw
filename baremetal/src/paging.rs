@@ -10,7 +10,9 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use crate::protection::{is_user_range, user_page_entry, PRESENT, SHARED, USER, WRITABLE};
+use core::sync::atomic::AtomicBool;
+
+use crate::protection::{is_user_range, kernel_page_bits, user_page_entry, KernelPage, NO_EXECUTE, PRESENT, SHARED, USER, WRITABLE};
 
 pub const DIRECT_BASE: u64 = 0xFFFF_8000_0000_0000;
 
@@ -28,6 +30,25 @@ static ROOT: AtomicU64 = AtomicU64::new(0);
 /// Frames for page tables before there is a heap: [next, end) physical.
 static BOOT_NEXT: AtomicU64 = AtomicU64::new(0);
 static BOOT_END: AtomicU64 = AtomicU64::new(0);
+/// The end of what `take_over` mapped (physical, 2 MiB aligned).
+static MAPPED_END: AtomicU64 = AtomicU64::new(0);
+/// Whether the kernel's pages carry the no-execute bit (EFER.NXE is on
+/// on every CPU).
+static NX: AtomicBool = AtomicBool::new(false);
+
+/// Whether the CPUs use the no-execute bit (the trampoline turns it on in
+/// starting CPUs before they load the kernel's tables).
+pub fn nx() -> bool {
+    NX.load(Ordering::SeqCst)
+}
+
+fn no_execute() -> u64 {
+    if nx() {
+        NO_EXECUTE
+    } else {
+        0
+    }
+}
 
 pub fn to_virtual(physical: u64) -> u64 {
     physical + OFFSET.load(Ordering::Relaxed)
@@ -80,6 +101,7 @@ pub fn take_over(end: u64, frames: u64, size: u64) {
     assert!(root < 1 << 32, "page tables above 4 GiB");
     ROOT.store(root, Ordering::SeqCst);
     let end = end.div_ceil(TWO_MIB) * TWO_MIB;
+    MAPPED_END.store(end, Ordering::SeqCst);
     let mut address = 0;
     while address < end {
         map_2mib(root, address, address, 0);
@@ -87,6 +109,79 @@ pub fn take_over(end: u64, frames: u64, size: u64) {
         address += TWO_MIB;
     }
     unsafe { asm!("mov cr3, {}", in(reg) root) };
+}
+
+/// Once the kernel runs in the direct map (before other CPUs start, with
+/// EFER.NXE on if `nx`): nothing runs but the kernel's code, which nothing
+/// writes. The direct map's 2 MiB pages become no-execute, but those
+/// holding the kernel image, which are split into 4 KiB pages as its
+/// sections say (`sections`: offset, size, kind; the rest of the image,
+/// its headers and gaps, are constants; the rest of those 2 MiB, data).
+/// The identity map stays only for starting CPUs: its first 2 MiB (the
+/// trampoline, below 1 MiB) may run, the rest is no-execute.
+pub fn protect_kernel_memory(image: u64, image_size: u64, sections: &[(u64, u64, KernelPage)], nx: bool) {
+    NX.store(nx, Ordering::SeqCst);
+    let root = ROOT.load(Ordering::SeqCst);
+    let end = MAPPED_END.load(Ordering::SeqCst);
+    let image = to_physical(image);
+    let image_end = image + image_size;
+    let mut chunk = 0;
+    while chunk < end {
+        let in_image = chunk < image_end && chunk + TWO_MIB > image;
+        let pd = walk(root, DIRECT_BASE + chunk, &[39, 30]);
+        unsafe {
+            let entry = pd.add((chunk >> 21 & 511) as usize);
+            if in_image {
+                let pt = new_table();
+                for i in 0..512u64 {
+                    let page = chunk + i * 4096;
+                    let kind = if page >= image && page < image_end {
+                        let offset = page - image;
+                        sections
+                            .iter()
+                            .find(|&&(start, size, _)| offset >= start && offset < start + size)
+                            .map_or(KernelPage::Constant, |&(_, _, kind)| kind)
+                    } else {
+                        KernelPage::Data
+                    };
+                    *table(pt).add(i as usize) = page | kernel_page_bits(kind, nx);
+                }
+                *entry = pt | PRESENT | WRITABLE;
+            } else if *entry & PRESENT != 0 && *entry & HUGE != 0 {
+                *entry |= no_execute();
+            }
+            if chunk != 0 {
+                let identity = walk(root, chunk, &[39, 30]).add((chunk >> 21 & 511) as usize);
+                if *identity & PRESENT != 0 {
+                    *identity |= no_execute();
+                }
+            }
+        }
+        chunk += TWO_MIB;
+    }
+    // No global pages: reloading CR3 forgets every old translation.
+    unsafe { asm!("mov {0}, cr3", "mov cr3, {0}", out(reg) _) };
+}
+
+/// The effective entry bits for a kernel address (in the kernel's tables):
+/// writable and no-execute as the walk down to its page says, or None if
+/// unmapped.
+pub fn kernel_access(address: u64) -> Option<(bool, bool)> {
+    let mut current = ROOT.load(Ordering::SeqCst);
+    let (mut writable, mut no_execute) = (true, false);
+    for shift in [39u64, 30, 21, 12] {
+        let entry = unsafe { *table(current).add((address >> shift & 511) as usize) };
+        if entry & PRESENT == 0 {
+            return None;
+        }
+        writable &= entry & WRITABLE != 0;
+        no_execute |= entry & NO_EXECUTE != 0;
+        if shift == 12 || (shift == 21 && entry & HUGE != 0) {
+            break;
+        }
+        current = entry & ADDRESS;
+    }
+    Some((writable, no_execute))
 }
 
 /// The kernel's root table (physical).
@@ -117,6 +212,11 @@ fn map_2mib(root: u64, virtual_address: u64, physical: u64, flags: u64) {
     unsafe { *pd.add((virtual_address >> 21 & 511) as usize) = physical | PRESENT | WRITABLE | HUGE | flags };
 }
 
+/// Map device memory or the framebuffer: never code.
+fn map_2mib_data(root: u64, virtual_address: u64, physical: u64, flags: u64) {
+    map_2mib(root, virtual_address, physical, flags | no_execute());
+}
+
 /// The page attribute table: entry 1 (page tables' write-through bit
 /// alone) becomes write-combining, for the framebuffer; the rest keep
 /// their power-on meaning. Every CPU loads the same table.
@@ -132,7 +232,7 @@ fn remap(physical: u64, size: u64, flags: u64) -> u64 {
     let mut page = start;
     while page < end {
         let virtual_address = to_virtual(page);
-        map_2mib(root, virtual_address, page, flags);
+        map_2mib_data(root, virtual_address, page, flags);
         unsafe { asm!("invlpg [{}]", in(reg) virtual_address) };
         page += TWO_MIB;
     }

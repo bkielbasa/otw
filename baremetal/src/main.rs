@@ -36,6 +36,7 @@ mod smp;
 mod sync;
 mod system;
 mod uefi;
+mod umip;
 mod user;
 mod virtio_net;
 

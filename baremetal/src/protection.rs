@@ -37,16 +37,20 @@ pub fn gate_kind(vector: u8) -> u8 {
     }
 }
 
-/// CPUID leaf 7 (subleaf 0) EBX: the CPU has SMEP / SMAP.
+/// CPUID leaf 7 (subleaf 0) EBX: the CPU has SMEP / SMAP; ECX: UMIP.
 pub const CPUID7_EBX_SMEP: u32 = 1 << 7;
 pub const CPUID7_EBX_SMAP: u32 = 1 << 20;
+pub const CPUID7_ECX_UMIP: u32 = 1 << 2;
 /// CR4: the kernel may not run code in program pages (SMEP), nor touch
-/// them (SMAP) but between `stac` and `clac`.
+/// them (SMAP) but between `stac` and `clac`; program code may not read
+/// the descriptor tables' addresses or the machine status word (UMIP:
+/// `sgdt`, `sidt`, `sldt`, `str`, `smsw` fault in user mode).
 pub const CR4_SMEP: u64 = 1 << 20;
 pub const CR4_SMAP: u64 = 1 << 21;
+pub const CR4_UMIP: u64 = 1 << 11;
 
-/// The CR4 bits to set for what CPUID leaf 7 EBX says the CPU has.
-pub fn cr4_protection(leaf7_ebx: u32) -> u64 {
+/// The CR4 bits to set for what CPUID leaf 7 EBX and ECX say the CPU has.
+pub fn cr4_protection(leaf7_ebx: u32, leaf7_ecx: u32) -> u64 {
     let mut bits = 0;
     if leaf7_ebx & CPUID7_EBX_SMEP != 0 {
         bits |= CR4_SMEP;
@@ -54,7 +58,60 @@ pub fn cr4_protection(leaf7_ebx: u32) -> u64 {
     if leaf7_ebx & CPUID7_EBX_SMAP != 0 {
         bits |= CR4_SMAP;
     }
+    if leaf7_ecx & CPUID7_ECX_UMIP != 0 {
+        bits |= CR4_UMIP;
+    }
     bits
+}
+
+/// CR0: the kernel too is refused writes to read-only pages (its own
+/// code and constants).
+pub const CR0_WP: u64 = 1 << 16;
+
+/// CPUID leaf 0x8000_0001 EDX: the CPU has the no-execute page bit.
+pub const CPUID81_EDX_NX: u32 = 1 << 20;
+/// EFER: page table entries' bit 63 means "no code here".
+pub const EFER_NXE: u64 = 1 << 11;
+/// A page table entry's no-execute bit (with EFER.NXE; reserved without).
+pub const NO_EXECUTE: u64 = 1 << 63;
+
+/// The kernel's own memory, page by page: its code may run and not be
+/// written, its constants may only be read, and everything else (data,
+/// the heap, stacks, page tables, the framebuffer, devices' registers)
+/// may be written but never run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KernelPage {
+    Code,
+    Constant,
+    Data,
+    /// Code and data in one page (an image not aligned to pages).
+    Mixed,
+}
+
+/// A PE section's characteristics: what its pages are to the kernel.
+pub fn section_page(characteristics: u32) -> KernelPage {
+    const EXECUTE: u32 = 0x2000_0000;
+    const WRITE: u32 = 0x8000_0000;
+    if characteristics & EXECUTE != 0 && characteristics & WRITE == 0 {
+        KernelPage::Code
+    } else if characteristics & WRITE != 0 {
+        // Writable code too (none is linked so): writable, never run.
+        KernelPage::Data
+    } else {
+        KernelPage::Constant
+    }
+}
+
+/// The entry bits for a kernel page of that kind (`nx`: the CPU has the
+/// no-execute bit). Never the user bit.
+pub fn kernel_page_bits(kind: KernelPage, nx: bool) -> u64 {
+    let no_execute = if nx { NO_EXECUTE } else { 0 };
+    match kind {
+        KernelPage::Code => PRESENT,
+        KernelPage::Constant => PRESENT | no_execute,
+        KernelPage::Data => PRESENT | WRITABLE | no_execute,
+        KernelPage::Mixed => PRESENT | WRITABLE,
+    }
 }
 
 /// EFER's "system call extensions": `syscall` and `sysret` work.
@@ -117,12 +174,39 @@ mod tests {
 
     #[test]
     fn cr4_bits_follow_cpuid() {
-        assert_eq!(cr4_protection(0), 0);
-        assert_eq!(cr4_protection(1 << 7), CR4_SMEP);
-        assert_eq!(cr4_protection(1 << 20), CR4_SMAP);
-        assert_eq!(cr4_protection(u32::MAX), CR4_SMEP | CR4_SMAP);
+        assert_eq!(cr4_protection(0, 0), 0);
+        assert_eq!(cr4_protection(1 << 7, 0), CR4_SMEP);
+        assert_eq!(cr4_protection(1 << 20, 0), CR4_SMAP);
+        assert_eq!(cr4_protection(0, 1 << 2), CR4_UMIP);
+        assert_eq!(cr4_protection(u32::MAX, u32::MAX), CR4_SMEP | CR4_SMAP | CR4_UMIP);
         assert_eq!(CR4_SMEP, 0x10_0000);
         assert_eq!(CR4_SMAP, 0x20_0000);
+        assert_eq!(CR4_UMIP, 0x800);
+    }
+
+    #[test]
+    fn kernel_code_runs_read_only_and_nothing_else_runs() {
+        // .text, .rdata, .data as the linker marks them.
+        assert_eq!(section_page(0x6000_0020), KernelPage::Code);
+        assert_eq!(section_page(0x4000_0040), KernelPage::Constant);
+        assert_eq!(section_page(0xC000_0040), KernelPage::Data);
+        assert_eq!(section_page(0xE000_0020), KernelPage::Data);
+        for nx in [false, true] {
+            let code = kernel_page_bits(KernelPage::Code, nx);
+            assert_eq!(code, PRESENT);
+            let constant = kernel_page_bits(KernelPage::Constant, nx);
+            assert_eq!(constant & WRITABLE, 0);
+            let data = kernel_page_bits(KernelPage::Data, nx);
+            assert_ne!(data & WRITABLE, 0);
+            for bits in [constant, data] {
+                assert_eq!(bits & NO_EXECUTE != 0, nx);
+            }
+            for bits in [code, constant, data] {
+                assert_eq!(bits & USER, 0);
+            }
+        }
+        assert_eq!(NO_EXECUTE, 0x8000_0000_0000_0000);
+        assert_eq!(EFER_NXE, 0x800);
     }
 
     #[test]

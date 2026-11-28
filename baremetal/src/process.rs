@@ -478,12 +478,55 @@ impl Runner {
                 // A page to make (or one another CPU made meanwhile, as this
                 // one waited for the lock).
                 14 if regs.error & 1 == 0 && (self.space.is_mapped(regs.fault_address) || self.fault_in(regs.fault_address)) => None,
+                // `sgdt`, `sidt`, `smsw`, ... with UMIP on: answered.
+                13 if regs.error == 0 && self.emulate_umip(regs) => None,
                 vector => self.raise_fault(regs, vector),
             };
             if let Some(stop) = stop {
                 return stop;
             }
         }
+    }
+
+    /// Carry out a `sgdt`, `sidt`, `sldt`, `str` or `smsw` that faulted
+    /// (UMIP) with made-up values; false if the fault was something else
+    /// (or its operand is not in the program's memory).
+    fn emulate_umip(&self, regs: &mut UserRegs) -> bool {
+        let Some(code) = (1..=15).rev().find_map(|n| self.read(regs.rip, n)) else { return false };
+        let task = crate::sched::current();
+        let mut values = [
+            regs.rax, regs.rcx, regs.rdx, regs.rbx, regs.rsp, regs.rbp, regs.rsi, regs.rdi,
+            regs.r8, regs.r9, regs.r10, regs.r11, regs.r12, regs.r13, regs.r14, regs.r15,
+        ];
+        let Some(effect) = crate::umip::emulate(&code, self.x64, &values, regs.rip, task.fs_base, task.gs_base) else {
+            return false;
+        };
+        static SAID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+        if SAID.fetch_add(1, core::sync::atomic::Ordering::Relaxed) < 8 {
+            log!("OTW kernel: program read a descriptor table or the status word at {:#x}: answered (UMIP)", regs.rip);
+        }
+        match effect {
+            crate::umip::Effect::Store { address, bytes, next } => {
+                for page in [address & !(PAGE - 1), (address + bytes.len() as u64 - 1) & !(PAGE - 1)] {
+                    if !self.space.is_mapped(page) && !self.fault_in(page) {
+                        return false;
+                    }
+                }
+                if !self.write(address, &bytes) {
+                    return false;
+                }
+                regs.rip = next;
+            }
+            crate::umip::Effect::Register { index, value, width, next } => {
+                values[index] = if width == 2 { values[index] & !0xFFFF | value } else { value };
+                [
+                    regs.rax, regs.rcx, regs.rdx, regs.rbx, regs.rsp, regs.rbp, regs.rsi, regs.rdi,
+                    regs.r8, regs.r9, regs.r10, regs.r11, regs.r12, regs.r13, regs.r14, regs.r15,
+                ] = values;
+                regs.rip = next;
+            }
+        }
+        true
     }
 
     /// A CPU fault: give it to the program's exception handlers.
