@@ -21,8 +21,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "HeapDestroy" | "SetHandleCount" | "SetEvent" | "ResetEvent" | "PulseEvent" | "SetThreadExecutionState"
         | "UnmapViewOfFile" | "SetDllDirectoryW" | "SetDllDirectoryA" | "FreeEnvironmentStringsA" => 1,
         "IsValidLocale" | "EnumSystemLocalesA" | "EnumSystemLocalesW" | "InterlockedExchangeAdd" => 2,
-        "HeapCreate" | "VirtualFree" | "SystemTimeToTzSpecificLocalTime" | "GetProcessAffinityMask" => 3,
-        "VirtualAlloc" | "GetDiskFreeSpaceExW" | "GetDiskFreeSpaceExA" | "CreateEventW" | "VirtualQuery" => 4,
+        "HeapCreate" | "VirtualFree" | "SystemTimeToTzSpecificLocalTime" | "GetProcessAffinityMask" | "VirtualQuery" => 3,
+        "VirtualAlloc" | "GetDiskFreeSpaceExW" | "GetDiskFreeSpaceExA" | "CreateEventW" => 4,
         "MapViewOfFile" => 5,
         "CreateFileMappingA" | "CreateFileMappingW" | "CreateThread" | "GetNumberFormatW" | "GetNumberFormatA" => 6,
         "CreateProcessW" | "CreateProcessA" => 10,

@@ -4760,6 +4760,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "WaitMessage"
         | "GetCursor"
         | "GetDoubleClickTime"
+        | "DestroyCaret"
         | "GetKBCodePage" => 0,
         "GetMessageA" => 4,
         "PeekMessageA" | "MsgWaitForMultipleObjects" => 5,
@@ -4851,7 +4852,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetSysColorBrush"
         | "ShowCaret"
         | "HideCaret"
-        | "DestroyCaret"
         | "SetCursor"
         | "GetKeyboardState" => 1,
         "GetWindowLongA"

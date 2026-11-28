@@ -3104,6 +3104,51 @@ mod tests {
         assert_eq!(by_name("GlobalMemoryStatusEx"), Some(1));
     }
 
+    /// A 32-bit stdcall function pops its arguments: a wrong count leaves
+    /// the caller's stack off by four bytes for each one (Notepad++ lost its
+    /// saved ESI after DestroyCaret popped one it was never given).
+    #[test]
+    fn stdcall_argument_counts_match_windows() {
+        let count = |dll: &str, name: &str| super::arg_count(dll, &super::ImportName::ByName(name.into()));
+        for (dll, name, expected) in [
+            ("USER32.dll", "DestroyCaret", 0),
+            ("USER32.dll", "HideCaret", 1),
+            ("USER32.dll", "CreateCaret", 4),
+            ("KERNEL32.dll", "VirtualQuery", 3),
+            ("KERNEL32.dll", "FreeLibraryAndExitThread", 2),
+            ("KERNEL32.dll", "UnregisterApplicationRestart", 0),
+            ("KERNEL32.dll", "WriteProfileSectionA", 2),
+            ("KERNEL32.dll", "WriteProfileSectionW", 2),
+            ("KERNEL32.dll", "WritePrivateProfileSectionW", 3),
+            ("COMCTL32.dll", "ImageList_GetBkColor", 1),
+            ("COMCTL32.dll", "ImageList_SetBkColor", 2),
+        ] {
+            assert_eq!(count(dll, name), Some(expected), "{dll}!{name}");
+        }
+    }
+
+    #[test]
+    fn free_library_and_exit_thread_ends_the_thread() {
+        struct Blank;
+        impl super::GuestMemory for Blank {
+            fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> {
+                Some(vec![0; len])
+            }
+            fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+                Some(())
+            }
+            fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+                Some(())
+            }
+        }
+        let ctx = super::ApiContext::default();
+        let name = super::ImportName::ByName("FreeLibraryAndExitThread".into());
+        let outcome = super::dispatch_with_memory(&ctx, &mut Blank, "KERNEL32.dll", &name, &[0x1000_0000, 7], 0)
+            .expect("FreeLibraryAndExitThread is implemented");
+        assert_eq!(outcome.exit_code, Some(7));
+        assert_eq!(outcome.arg_count, 2);
+    }
+
     #[test]
     fn rust_backed_dlls_are_excluded_from_companion_mapping() {
         for name in ["WSOCK32.dll", "wsock32.DLL", "WINSOCK.DLL", "MSVCRT20.dll"] {

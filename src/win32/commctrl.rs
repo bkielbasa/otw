@@ -27,7 +27,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "InitCommonControls" => 0,
         "ImageList_GetImageCount" | "ImageList_Destroy" => 1,
-        "ImageList_SetImageCount" | "ImageList_Remove" | "ImageList_GetBkColor" | "ImageList_SetBkColor" => 2,
+        "ImageList_SetImageCount" | "ImageList_Remove" | "ImageList_SetBkColor" => 2,
+        "ImageList_GetBkColor" => 1,
         "ImageList_Add" | "ImageList_AddMasked" | "ImageList_ReplaceIcon" | "ImageList_GetIconSize"
         | "RemoveWindowSubclass" | "ImageList_GetIcon" | "ImageList_SetIconSize" | "ImageList_GetImageInfo" => 3,
         "ImageList_Replace" | "SetWindowSubclass" | "DefSubclassProc" | "CreateStatusWindowW"

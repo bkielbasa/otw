@@ -389,9 +389,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetModuleHandleA"
         | "GlobalCompact"
         | "LoadLibraryA"
-        | "FreeLibraryAndExitThread"
         | "SetCurrentDirectoryA" => 1,
         "GetCurrentDirectoryA"
+        | "FreeLibraryAndExitThread"
         | "GetTempPathA"
         | "LoadResource"
         | "SetFileAttributesA"
@@ -473,7 +473,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "GetProcessHeap" => ok(0x0050_0001),
         "ResumeThread" => ok(0),
         "SetThreadPriority" => ok(1),
-        "FreeLibrary" | "FreeLibraryAndExitThread" => ok(1),
+        "FreeLibrary" => ok(1),
+        // FreeLibraryAndExitThread(module, exit code) never returns.
+        "FreeLibraryAndExitThread" => crate::win32::dispatch_with_memory(
+            ctx,
+            memory,
+            "KERNEL32.dll",
+            &crate::kernel::pe::ImportName::ByName("ExitThread".into()),
+            &[args[1]],
+            0,
+        )
+        .map(|o| ApiOutcome { arg_count: count, ..o }),
         "SetLastError" => {
             set_error(ctx, args[0]);
             ok(0)

@@ -17,7 +17,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetPrivateProfileInt" | "GetPrivateProfileSection" | "WritePrivateProfileString" => 4,
         "GetProfileString" | "GetPrivateProfileStruct" | "WritePrivateProfileStruct" => 5,
         "GetPrivateProfileString" => 6,
-        "WritePrivateProfileSection" | "WriteProfileSection" => 3,
+        "WritePrivateProfileSection" => 3,
+        "WriteProfileSection" => 2,
         "GetProfileSection" => 3,
         _ => return None,
     })
