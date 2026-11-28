@@ -1,0 +1,891 @@
+//! The common item dialogs (`CLSID_FileOpenDialog`, `CLSID_FileSaveDialog`):
+//! the COM file dialogs of Windows Vista and later, `IFileOpenDialog` and
+//! `IFileSaveDialog`, with the shell items (`IShellItem`,
+//! `IShellItemArray`) they take folders as and hand their results back in.
+//!
+//! Programs such as Notepad++ open and save files only through them. The
+//! dialog itself is the classic one (`GetOpenFileNameW`,
+//! `GetSaveFileNameW`): `Show` fills an `OPENFILENAMEW` from what the
+//! program set (file types, name, folder, title, default extension) and
+//! keeps what the user chose.
+//!
+//! Every object is one guest interface pointer whose vtable holds
+//! Rust-backed methods; its state lives on the host, keyed by that address.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::{
+    kernel::pe::ImportName,
+    win32::{unicode, ApiContext, ApiOutcome, GuestMemory},
+};
+
+const S_OK: u32 = 0;
+const S_FALSE: u32 = 1;
+const E_NOTIMPL: u32 = 0x8000_4001;
+const E_NOINTERFACE: u32 = 0x8000_4002;
+const E_FAIL: u32 = 0x8000_4005;
+const E_UNEXPECTED: u32 = 0x8000_FFFF;
+const E_INVALIDARG: u32 = 0x8007_0057;
+const E_OUTOFMEMORY: u32 = 0x8007_000E;
+/// HRESULT_FROM_WIN32(ERROR_CANCELLED): the user closed the dialog.
+pub const CANCELLED: u32 = 0x8007_04C7;
+/// HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND).
+const FILE_NOT_FOUND: u32 = 0x8007_0002;
+/// MK_E_NOOBJECT: a drive's root has no parent item.
+const NO_OBJECT: u32 = 0x8004_01E5;
+
+pub const CLSID_FILE_OPEN_DIALOG: [u8; 16] = [0x9C, 0x5A, 0x1C, 0xDC, 0x8A, 0xE8, 0xDE, 0x4D, 0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7];
+pub const CLSID_FILE_SAVE_DIALOG: [u8; 16] = [0xF3, 0xE2, 0xB4, 0xC0, 0x21, 0xBA, 0x73, 0x47, 0x8D, 0xBA, 0x33, 0x5E, 0xC9, 0x46, 0xEB, 0x8B];
+const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+const IID_IMODAL_WINDOW: [u8; 16] = [0x57, 0x16, 0xDB, 0xB4, 0xD7, 0x70, 0x5E, 0x48, 0x8E, 0x3E, 0x6F, 0xCB, 0x5A, 0x5C, 0x18, 0x02];
+const IID_IFILE_DIALOG: [u8; 16] = [0x36, 0x51, 0xF8, 0x42, 0x7E, 0xDB, 0x9C, 0x43, 0x85, 0xF1, 0xE4, 0x07, 0x5D, 0x13, 0x5F, 0xC8];
+const IID_IFILE_OPEN_DIALOG: [u8; 16] = [0x88, 0x72, 0x7C, 0xD5, 0xAD, 0xD4, 0x68, 0x47, 0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60];
+const IID_IFILE_SAVE_DIALOG: [u8; 16] = [0x23, 0xCD, 0xBC, 0x84, 0xDE, 0x5F, 0xDB, 0x4C, 0xAE, 0xA4, 0xAF, 0x64, 0xB8, 0x3D, 0x78, 0xAB];
+const IID_IFILE_DIALOG_CUSTOMIZE: [u8; 16] = [0x1A, 0xD2, 0xFD, 0xE6, 0x3F, 0x16, 0x75, 0x49, 0x9C, 0x8C, 0xA6, 0x9F, 0x1B, 0xA3, 0x70, 0x34];
+const IID_ISHELL_ITEM: [u8; 16] = [0x1E, 0x6D, 0x82, 0x43, 0x18, 0xE7, 0xEE, 0x42, 0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE];
+const IID_ISHELL_ITEM_ARRAY: [u8; 16] = [0x6D, 0xA7, 0x3E, 0xB6, 0x85, 0x1F, 0x6F, 0x45, 0xA1, 0x9C, 0x48, 0x15, 0x9E, 0xFA, 0x85, 0x8B];
+
+// FILEOPENDIALOGOPTIONS that have the same bit in OPENFILENAME.Flags:
+// overwrite prompt, no change of directory, path and file must exist,
+// create prompt, no read-only return, no test file, show hidden.
+const SHARED_OPTIONS: u32 = 0x2 | 0x8 | 0x800 | 0x1000 | 0x2000 | 0x8000 | 0x1_0000 | 0x1000_0000;
+const OFN_EXPLORER: u32 = 0x8_0000;
+/// The options a new dialog has (as on Windows).
+const SAVE_OPTIONS: u32 = 0x2 | 0x8 | 0x800 | 0x8000;
+const OPEN_OPTIONS: u32 = 0x8 | 0x800 | 0x1000;
+
+/// `SIGDN_FILESYSPATH` and the other display names that are a full path.
+const SIGDN_FILESYSPATH: u32 = 0x8005_8000;
+const SIGDN_DESKTOPABSOLUTEPARSING: u32 = 0x8002_8000;
+const SIGDN_DESKTOPABSOLUTEEDITING: u32 = 0x8003_C000;
+const SIGDN_URL: u32 = 0x8006_8000;
+
+const SFGAO_FOLDER: u32 = 0x2000_0000;
+const SFGAO_FILESYSTEM: u32 = 0x4000_0000;
+const SFGAO_STREAM: u32 = 0x0040_0000;
+
+/// IFileDialog's methods, in vtable order (IUnknown, IModalWindow, then
+/// IFileDialog).
+const DIALOG_METHODS: &[&str] = &[
+    "FileDialog_QueryInterface",
+    "FileDialog_AddRef",
+    "FileDialog_Release",
+    "FileDialog_Show",
+    "FileDialog_SetFileTypes",
+    "FileDialog_SetFileTypeIndex",
+    "FileDialog_GetFileTypeIndex",
+    "FileDialog_Advise",
+    "FileDialog_Unadvise",
+    "FileDialog_SetOptions",
+    "FileDialog_GetOptions",
+    "FileDialog_SetDefaultFolder",
+    "FileDialog_SetFolder",
+    "FileDialog_GetFolder",
+    "FileDialog_GetCurrentSelection",
+    "FileDialog_SetFileName",
+    "FileDialog_GetFileName",
+    "FileDialog_SetTitle",
+    "FileDialog_SetOkButtonLabel",
+    "FileDialog_SetFileNameLabel",
+    "FileDialog_GetResult",
+    "FileDialog_AddPlace",
+    "FileDialog_SetDefaultExtension",
+    "FileDialog_Close",
+    "FileDialog_SetClientGuid",
+    "FileDialog_ClearClientData",
+    "FileDialog_SetFilter",
+];
+/// IFileOpenDialog's own methods, after IFileDialog's.
+const OPEN_METHODS: &[&str] = &["FileDialog_GetResults", "FileDialog_GetSelectedItems"];
+/// IFileSaveDialog's own methods, after IFileDialog's.
+const SAVE_METHODS: &[&str] = &[
+    "FileDialog_SetSaveAsItem",
+    "FileDialog_SetProperties",
+    "FileDialog_SetCollectedProperties",
+    "FileDialog_GetProperties",
+    "FileDialog_ApplyProperties",
+];
+/// IFileDialogCustomize, the dialog's second interface: the controls a
+/// program adds (Notepad++'s "append extension" check box). They are kept,
+/// not shown; their states read back as set.
+const CUSTOMIZE_METHODS: &[&str] = &[
+    "FileDialogCustomize_QueryInterface",
+    "FileDialogCustomize_AddRef",
+    "FileDialogCustomize_Release",
+    "FileDialogCustomize_EnableOpenDropDown",
+    "FileDialogCustomize_AddMenu",
+    "FileDialogCustomize_AddPushButton",
+    "FileDialogCustomize_AddComboBox",
+    "FileDialogCustomize_AddRadioButtonList",
+    "FileDialogCustomize_AddCheckButton",
+    "FileDialogCustomize_AddEditBox",
+    "FileDialogCustomize_AddSeparator",
+    "FileDialogCustomize_AddText",
+    "FileDialogCustomize_SetControlLabel",
+    "FileDialogCustomize_GetControlState",
+    "FileDialogCustomize_SetControlState",
+    "FileDialogCustomize_GetEditBoxText",
+    "FileDialogCustomize_SetEditBoxText",
+    "FileDialogCustomize_GetCheckButtonState",
+    "FileDialogCustomize_SetCheckButtonState",
+    "FileDialogCustomize_AddControlItem",
+    "FileDialogCustomize_RemoveControlItem",
+    "FileDialogCustomize_RemoveAllControlItems",
+    "FileDialogCustomize_GetControlItemState",
+    "FileDialogCustomize_SetControlItemState",
+    "FileDialogCustomize_GetSelectedControlItem",
+    "FileDialogCustomize_SetSelectedControlItem",
+    "FileDialogCustomize_StartVisualGroup",
+    "FileDialogCustomize_EndVisualGroup",
+    "FileDialogCustomize_MakeProminent",
+    "FileDialogCustomize_SetControlItemText",
+];
+const ITEM_METHODS: &[&str] = &[
+    "ShellItem_QueryInterface",
+    "ShellItem_AddRef",
+    "ShellItem_Release",
+    "ShellItem_BindToHandler",
+    "ShellItem_GetParent",
+    "ShellItem_GetDisplayName",
+    "ShellItem_GetAttributes",
+    "ShellItem_Compare",
+];
+const ARRAY_METHODS: &[&str] = &[
+    "ShellItemArray_QueryInterface",
+    "ShellItemArray_AddRef",
+    "ShellItemArray_Release",
+    "ShellItemArray_BindToHandler",
+    "ShellItemArray_GetPropertyStore",
+    "ShellItemArray_GetPropertyDescriptionList",
+    "ShellItemArray_GetAttributes",
+    "ShellItemArray_GetCount",
+    "ShellItemArray_GetItemAt",
+    "ShellItemArray_EnumItems",
+];
+
+/// Every method, for the guest-callable entry points.
+pub fn methods() -> impl Iterator<Item = &'static &'static str> {
+    DIALOG_METHODS
+        .iter()
+        .chain(OPEN_METHODS)
+        .chain(SAVE_METHODS)
+        .chain(CUSTOMIZE_METHODS)
+        .chain(ITEM_METHODS)
+        .chain(ARRAY_METHODS)
+}
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    if !methods().any(|m| *m == name) {
+        return None;
+    }
+    let (interface, method) = name.split_once('_')?;
+    if interface == "FileDialogCustomize" {
+        return Some(match method {
+            "AddRef" | "Release" | "EndVisualGroup" => 1,
+            "EnableOpenDropDown" | "AddComboBox" | "AddRadioButtonList" | "AddSeparator" | "RemoveAllControlItems"
+            | "MakeProminent" => 2,
+            "AddCheckButton" | "AddControlItem" | "GetControlItemState" | "SetControlItemState" | "SetControlItemText" => 4,
+            _ => 3,
+        });
+    }
+    Some(match (interface, method) {
+        (_, "AddRef" | "Release" | "ClearClientData") => 1,
+        (_, "QueryInterface" | "AddPlace" | "SetFileTypes" | "Advise" | "GetDisplayName" | "GetItemAt")
+        | ("ShellItem", "GetAttributes")
+        | ("FileDialog", "SetCollectedProperties") => 3,
+        ("ShellItem", "Compare") => 4,
+        ("ShellItemArray", "GetPropertyStore" | "GetPropertyDescriptionList" | "GetAttributes") => 4,
+        (_, "BindToHandler" | "ApplyProperties") => 5,
+        _ => 2,
+    })
+}
+
+/// A dialog's settings and, after `Show`, what the user chose.
+#[derive(Clone, Debug, Default)]
+pub struct Dialog {
+    save: bool,
+    /// (description, patterns) pairs from `SetFileTypes`.
+    types: Vec<(String, String)>,
+    /// 1-based, as `SetFileTypeIndex` takes it.
+    type_index: u32,
+    options: u32,
+    file_name: String,
+    folder: Option<String>,
+    default_folder: Option<String>,
+    title: String,
+    default_extension: String,
+    result: Option<String>,
+    /// Custom controls' states by control ID: check buttons (0 or 1),
+    /// selected items, control states.
+    checks: Vec<(u32, u32)>,
+    selections: Vec<(u32, u32)>,
+    states: Vec<(u32, u32)>,
+}
+
+/// The value kept for control `id`, if any.
+fn kept(list: &[(u32, u32)], id: u32) -> Option<u32> {
+    list.iter().find(|(i, _)| *i == id).map(|(_, v)| *v)
+}
+
+fn keep(list: &mut Vec<(u32, u32)>, id: u32, value: u32) {
+    match list.iter_mut().find(|(i, _)| *i == id) {
+        Some(entry) => entry.1 = value,
+        None => list.push((id, value)),
+    }
+}
+
+/// The objects, by guest address.
+#[derive(Clone, Debug)]
+pub enum Object {
+    Dialog(Dialog, u32),
+    /// A shell item: a file-system path.
+    Item(String, u32),
+    Items(Vec<String>, u32),
+}
+
+impl Object {
+    fn refs(&mut self) -> &mut u32 {
+        match self {
+            Object::Dialog(_, refs) | Object::Item(_, refs) | Object::Items(_, refs) => refs,
+        }
+    }
+}
+
+/// A new object with one reference and a vtable of `names` (and, for a
+/// dialog, IFileDialogCustomize's after it).
+fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, names: &[&str], object: Object) -> Option<u32> {
+    let size = memory.ptr_size();
+    let dialog = matches!(object, Object::Dialog(..));
+    let address = ctx.shared.borrow_mut().heap.alloc(if dialog { 2 * size } else { size })?;
+    crate::win32::set_vtable(ctx, memory, address, names);
+    if dialog {
+        crate::win32::set_vtable(ctx, memory, address + size, CUSTOMIZE_METHODS);
+    }
+    ctx.shared.borrow_mut().file_dialog_objects.insert(address, object);
+    Some(address)
+}
+
+/// `CoCreateInstance` of one of the dialogs.
+pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, save: bool, iid: &[u8], out: u32) -> u32 {
+    let _ = memory.write_ptr(out, 0);
+    let names: Vec<&str> = DIALOG_METHODS.iter().chain(if save { SAVE_METHODS } else { OPEN_METHODS }).copied().collect();
+    let dialog = Dialog {
+        save,
+        type_index: 1,
+        options: if save { SAVE_OPTIONS } else { OPEN_OPTIONS },
+        ..Dialog::default()
+    };
+    let Some(object) = new_object(ctx, memory, &names, Object::Dialog(dialog, 0)) else {
+        return E_OUTOFMEMORY;
+    };
+    let result = query_interface(ctx, memory, object, iid, out);
+    if result != S_OK {
+        destroy(ctx, object);
+    }
+    result
+}
+
+/// A shell item for `path` (`SHCreateItemFromParsingName`, results).
+pub fn create_item<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str) -> u32 {
+    new_object(ctx, memory, ITEM_METHODS, Object::Item(path.to_owned(), 1)).unwrap_or(0)
+}
+
+/// `SHCreateItemFromParsingName(path, bind context, iid, out)`: an item for
+/// an existing file or folder.
+pub fn item_from_parsing_name<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, iid: &[u8], out: u32) -> u32 {
+    let _ = memory.write_ptr(out, 0);
+    if iid != IID_ISHELL_ITEM && iid != IID_IUNKNOWN {
+        return E_NOINTERFACE;
+    }
+    let path = path.trim_end_matches('\\');
+    let path = if path.len() == 2 && path.ends_with(':') { format!("{path}\\") } else { path.to_owned() };
+    if path.is_empty() || !crate::win32::crt::host_path_in(ctx, path.as_bytes()).is_some_and(|p| p.exists()) {
+        return FILE_NOT_FOUND;
+    }
+    let item = create_item(ctx, memory, &path);
+    if item == 0 {
+        return E_OUTOFMEMORY;
+    }
+    let _ = memory.write_ptr(out, u64::from(item));
+    S_OK
+}
+
+fn destroy(ctx: &ApiContext, object: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    shared.file_dialog_objects.remove(&object);
+    shared.heap.free(object);
+}
+
+fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, iid: &[u8], out: u32) -> u32 {
+    let customize = iid == IID_IFILE_DIALOG_CUSTOMIZE
+        && matches!(ctx.shared.borrow().file_dialog_objects.get(&object), Some(Object::Dialog(..)));
+    let supported = customize || match ctx.shared.borrow().file_dialog_objects.get(&object) {
+        Some(Object::Dialog(dialog, _)) => {
+            iid == IID_IUNKNOWN
+                || iid == IID_IMODAL_WINDOW
+                || iid == IID_IFILE_DIALOG
+                || (dialog.save && iid == IID_IFILE_SAVE_DIALOG)
+                || (!dialog.save && iid == IID_IFILE_OPEN_DIALOG)
+        }
+        Some(Object::Item(..)) => iid == IID_IUNKNOWN || iid == IID_ISHELL_ITEM,
+        Some(Object::Items(..)) => iid == IID_IUNKNOWN || iid == IID_ISHELL_ITEM_ARRAY,
+        None => false,
+    };
+    if !supported {
+        let _ = memory.write_ptr(out, 0);
+        return E_NOINTERFACE;
+    }
+    if let Some(entry) = ctx.shared.borrow_mut().file_dialog_objects.get_mut(&object) {
+        *entry.refs() += 1;
+    }
+    let interface = if customize { object + memory.ptr_size() } else { object };
+    let _ = memory.write_ptr(out, u64::from(interface));
+    S_OK
+}
+
+fn read_string<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+    if va == 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+}
+
+/// A `CoTaskMemAlloc`ed copy of `text`, as the caller frees it.
+fn task_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str) -> u32 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let block = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2 + 2).unwrap_or(0);
+    if block != 0 {
+        unicode::write_wide(memory, block, &units, true);
+    }
+    block
+}
+
+/// A guest string the caller frees with [`free_all`].
+fn temp_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, temps: &mut Vec<u32>, text: &str) -> u32 {
+    let block = task_string(ctx, memory, text);
+    temps.push(block);
+    block
+}
+
+fn free_all(ctx: &ApiContext, temps: &[u32]) {
+    let mut shared = ctx.shared.borrow_mut();
+    for &block in temps.iter().filter(|&&b| b != 0) {
+        shared.heap.free(block);
+    }
+}
+
+/// The path of a shell item the program passes in, if it is one of these.
+fn item_path(ctx: &ApiContext, item: u32) -> Option<String> {
+    match ctx.shared.borrow().file_dialog_objects.get(&item) {
+        Some(Object::Item(path, _)) => Some(path.clone()),
+        _ => None,
+    }
+}
+
+/// The last component of a path.
+fn file_part(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+/// The folder holding `path`, or None for a drive's root.
+fn parent_of(path: &str) -> Option<String> {
+    let trimmed = path.trim_end_matches('\\');
+    let cut = trimmed.rfind('\\')?;
+    let parent = &trimmed[..cut];
+    Some(if parent.len() == 2 && parent.ends_with(':') { format!("{parent}\\") } else { parent.to_owned() })
+}
+
+/// The `lpstrFilter` block for the file types: description and patterns,
+/// each NUL-terminated, then an empty string.
+pub fn filter_block(types: &[(String, String)]) -> Vec<u16> {
+    let mut units = Vec::new();
+    for (name, patterns) in types {
+        units.extend(name.encode_utf16());
+        units.push(0);
+        units.extend(patterns.encode_utf16());
+        units.push(0);
+    }
+    units.push(0);
+    units
+}
+
+/// The `OPENFILENAME.Flags` for dialog options.
+pub fn ofn_flags(options: u32) -> u32 {
+    (options & SHARED_OPTIONS) | OFN_EXPLORER
+}
+
+/// `IModalWindow::Show`: run the classic dialog and keep the result.
+fn show<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, owner: u32) -> u32 {
+    let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow().file_dialog_objects.get(&object).cloned() else {
+        return E_UNEXPECTED;
+    };
+    let layout = crate::win32::x64::OPENFILENAME;
+    let size = layout.size(memory.ptr_size() == 8);
+    let mut temps = Vec::new();
+    let Some(ofn) = ctx.shared.borrow_mut().heap.alloc(size) else {
+        return E_OUTOFMEMORY;
+    };
+    temps.push(ofn);
+    let _ = memory.write_bytes(ofn, &vec![0; size as usize]);
+    const FILE_CHARS: u32 = 1024;
+    let file = ctx.shared.borrow_mut().heap.alloc(FILE_CHARS * 2).unwrap_or(0);
+    temps.push(file);
+    let initial: Vec<u16> = dialog.file_name.encode_utf16().take(FILE_CHARS as usize - 1).collect();
+    unicode::write_wide(memory, file, &initial, true);
+    let view = crate::win32::x64::View::new(memory, &layout, ofn);
+    view.set(memory, 0, size);
+    view.set(memory, 1, owner);
+    if !dialog.types.is_empty() {
+        let units = filter_block(&dialog.types);
+        let filter = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2).unwrap_or(0);
+        temps.push(filter);
+        unicode::write_wide(memory, filter, &units, false);
+        view.set(memory, 3, filter);
+        view.set(memory, 6, dialog.type_index.max(1));
+    }
+    view.set(memory, 7, file);
+    view.set(memory, 8, FILE_CHARS);
+    if let Some(folder) = dialog.folder.as_ref().or(dialog.default_folder.as_ref()) {
+        let va = temp_string(ctx, memory, &mut temps, folder);
+        view.set(memory, 11, va);
+    }
+    if !dialog.title.is_empty() {
+        let va = temp_string(ctx, memory, &mut temps, &dialog.title);
+        view.set(memory, 12, va);
+    }
+    view.set(memory, 13, ofn_flags(dialog.options));
+    if !dialog.default_extension.is_empty() {
+        let va = temp_string(ctx, memory, &mut temps, &dialog.default_extension);
+        view.set(memory, 16, va);
+    }
+    let name = ImportName::ByName(if dialog.save { "GetSaveFileNameW" } else { "GetOpenFileNameW" }.into());
+    let chosen = crate::win32::dispatch_with_memory(ctx, memory, "COMDLG32.dll", &name, &[ofn], 0).map(|o| o.value).unwrap_or(0);
+    let result = if chosen != 0 {
+        let path = read_string(memory, file);
+        let type_index = view.get32(memory, 6);
+        if let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow_mut().file_dialog_objects.get_mut(&object) {
+            dialog.file_name = file_part(&path).to_owned();
+            dialog.result = Some(path);
+            if type_index != 0 {
+                dialog.type_index = type_index;
+            }
+        }
+        S_OK
+    } else {
+        CANCELLED
+    };
+    free_all(ctx, &temps);
+    result
+}
+
+pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    let (interface, method) = name.split_once('_')?;
+    let object = if interface == "FileDialogCustomize" { args[0].wrapping_sub(memory.ptr_size()) } else { args[0] };
+    let Some(state) = ctx.shared.borrow().file_dialog_objects.get(&object).cloned() else {
+        return ok(E_FAIL);
+    };
+    let ptr_size = memory.ptr_size();
+    match method {
+        "QueryInterface" => {
+            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+            return ok(query_interface(ctx, memory, object, &iid, args[2]));
+        }
+        "AddRef" | "Release" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let entry = shared.file_dialog_objects.get_mut(&object).expect("checked above");
+            let refs = entry.refs();
+            *refs = if method == "AddRef" { *refs + 1 } else { refs.saturating_sub(1) };
+            let left = *refs;
+            drop(shared);
+            if left == 0 {
+                destroy(ctx, object);
+            }
+            return ok(left);
+        }
+        _ => {}
+    }
+    let edit = |change: &dyn Fn(&mut Dialog)| {
+        if let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow_mut().file_dialog_objects.get_mut(&object) {
+            change(dialog);
+        }
+    };
+    if interface == "FileDialogCustomize" {
+        let Object::Dialog(dialog, _) = state else {
+            return ok(E_FAIL);
+        };
+        return match method {
+            "GetCheckButtonState" | "GetControlState" | "GetSelectedControlItem" => {
+                let value = match method {
+                    "GetCheckButtonState" => kept(&dialog.checks, args[1]).unwrap_or(0),
+                    "GetControlState" => kept(&dialog.states, args[1]).unwrap_or(3), // enabled, visible
+                    _ => match kept(&dialog.selections, args[1]) {
+                        Some(item) => item,
+                        None => return ok(E_FAIL),
+                    },
+                };
+                let _ = memory.write_u32(args[2], value);
+                ok(S_OK)
+            }
+            "AddCheckButton" | "SetCheckButtonState" | "SetControlState" | "SetSelectedControlItem" => {
+                let (id, value) = (args[1], if method == "AddCheckButton" { args[3] } else { args[2] });
+                edit(&|d| match method {
+                    "AddCheckButton" | "SetCheckButtonState" => keep(&mut d.checks, id, u32::from(value != 0)),
+                    "SetControlState" => keep(&mut d.states, id, value),
+                    _ => keep(&mut d.selections, id, value),
+                });
+                ok(S_OK)
+            }
+            "GetEditBoxText" => {
+                let block = task_string(ctx, memory, "");
+                let _ = memory.write_ptr(args[2], u64::from(block));
+                ok(S_OK)
+            }
+            "GetControlItemState" => {
+                let _ = memory.write_u32(args[3], 3);
+                ok(S_OK)
+            }
+            _ => ok(S_OK),
+        };
+    }
+    match state {
+        Object::Dialog(dialog, _) => match method {
+            "Show" => ok(show(ctx, memory, object, args[1])),
+            "SetFileTypes" => {
+                // (count, COMDLG_FILTERSPEC array: name, patterns)
+                let types: Vec<(String, String)> = (0..args[1].min(256))
+                    .map(|i| {
+                        let spec = args[2] + i * 2 * ptr_size;
+                        let name = memory.read_ptr(spec).unwrap_or(0) as u32;
+                        let patterns = memory.read_ptr(spec + ptr_size).unwrap_or(0) as u32;
+                        (read_string(memory, name), read_string(memory, patterns))
+                    })
+                    .collect();
+                edit(&|d| d.types = types.clone());
+                ok(S_OK)
+            }
+            "SetFileTypeIndex" => {
+                let index = args[1].max(1);
+                edit(&|d| d.type_index = index);
+                ok(S_OK)
+            }
+            "GetFileTypeIndex" => {
+                let _ = memory.write_u32(args[1], dialog.type_index);
+                ok(S_OK)
+            }
+            "Advise" => {
+                // Events are not raised; the cookie identifies nothing.
+                let _ = memory.write_u32(args[2], 1);
+                ok(S_OK)
+            }
+            "SetOptions" => {
+                let options = args[1];
+                edit(&|d| d.options = options);
+                ok(S_OK)
+            }
+            "GetOptions" => {
+                let _ = memory.write_u32(args[1], dialog.options);
+                ok(S_OK)
+            }
+            "SetFolder" | "SetDefaultFolder" => {
+                let path = item_path(ctx, args[1]);
+                if method == "SetFolder" {
+                    edit(&|d| d.folder = path.clone());
+                } else {
+                    edit(&|d| d.default_folder = path.clone());
+                }
+                ok(S_OK)
+            }
+            "GetFolder" => {
+                let folder = dialog
+                    .result
+                    .as_deref()
+                    .and_then(parent_of)
+                    .or(dialog.folder.clone())
+                    .or(dialog.default_folder.clone());
+                match folder {
+                    Some(folder) => {
+                        let item = create_item(ctx, memory, &folder);
+                        let _ = memory.write_ptr(args[1], u64::from(item));
+                        ok(S_OK)
+                    }
+                    None => {
+                        let _ = memory.write_ptr(args[1], 0);
+                        ok(E_FAIL)
+                    }
+                }
+            }
+            "GetResult" | "GetCurrentSelection" => match dialog.result {
+                Some(path) => {
+                    let item = create_item(ctx, memory, &path);
+                    let _ = memory.write_ptr(args[1], u64::from(item));
+                    ok(S_OK)
+                }
+                None => {
+                    let _ = memory.write_ptr(args[1], 0);
+                    ok(if method == "GetResult" { E_UNEXPECTED } else { E_FAIL })
+                }
+            },
+            "GetResults" | "GetSelectedItems" => match dialog.result {
+                Some(path) => {
+                    let array = new_object(ctx, memory, ARRAY_METHODS, Object::Items(vec![path], 1)).unwrap_or(0);
+                    let _ = memory.write_ptr(args[1], u64::from(array));
+                    ok(S_OK)
+                }
+                None => {
+                    let _ = memory.write_ptr(args[1], 0);
+                    ok(E_UNEXPECTED)
+                }
+            },
+            "SetFileName" | "SetTitle" | "SetDefaultExtension" => {
+                let text = read_string(memory, args[1]);
+                match method {
+                    "SetFileName" => edit(&|d| d.file_name = text.clone()),
+                    "SetTitle" => edit(&|d| d.title = text.clone()),
+                    _ => edit(&|d| d.default_extension = text.trim_start_matches('.').to_owned()),
+                }
+                ok(S_OK)
+            }
+            "GetFileName" => {
+                let block = task_string(ctx, memory, &dialog.file_name);
+                let _ = memory.write_ptr(args[1], u64::from(block));
+                ok(S_OK)
+            }
+            "Unadvise" | "SetOkButtonLabel" | "SetFileNameLabel" | "AddPlace" | "Close" | "SetClientGuid"
+            | "ClearClientData" | "SetFilter" | "SetSaveAsItem" | "SetProperties" | "SetCollectedProperties"
+            | "ApplyProperties" => ok(S_OK),
+            "GetProperties" => {
+                let _ = memory.write_ptr(args[1], 0);
+                ok(E_NOTIMPL)
+            }
+            _ => None,
+        },
+        Object::Item(path, _) => match method {
+            "GetDisplayName" => {
+                let text = match args[1] {
+                    SIGDN_FILESYSPATH | SIGDN_DESKTOPABSOLUTEPARSING | SIGDN_DESKTOPABSOLUTEEDITING => path,
+                    SIGDN_URL => format!("file:///{}", path.replace('\\', "/")),
+                    _ => file_part(&path).to_owned(),
+                };
+                let block = task_string(ctx, memory, &text);
+                let _ = memory.write_ptr(args[2], u64::from(block));
+                ok(S_OK)
+            }
+            "GetParent" => match parent_of(&path) {
+                Some(parent) => {
+                    let item = create_item(ctx, memory, &parent);
+                    let _ = memory.write_ptr(args[1], u64::from(item));
+                    ok(S_OK)
+                }
+                None => {
+                    let _ = memory.write_ptr(args[1], 0);
+                    ok(NO_OBJECT)
+                }
+            },
+            "GetAttributes" => {
+                let folder = crate::win32::crt::host_path_in(ctx, path.as_bytes()).is_some_and(|p| p.is_dir());
+                let attributes = SFGAO_FILESYSTEM | if folder { SFGAO_FOLDER } else { SFGAO_STREAM };
+                let wanted = attributes & args[1];
+                let _ = memory.write_u32(args[2], wanted);
+                ok(if wanted == args[1] { S_OK } else { S_FALSE })
+            }
+            "Compare" => {
+                let same = item_path(ctx, args[1]).is_some_and(|other| other.eq_ignore_ascii_case(&path));
+                let _ = memory.write_u32(args[3], u32::from(!same));
+                ok(if same { S_OK } else { S_FALSE })
+            }
+            "BindToHandler" => {
+                let _ = memory.write_ptr(args[4], 0);
+                ok(E_NOTIMPL)
+            }
+            _ => None,
+        },
+        Object::Items(paths, _) => match method {
+            "GetCount" => {
+                let _ = memory.write_u32(args[1], paths.len() as u32);
+                ok(S_OK)
+            }
+            "GetItemAt" => match paths.get(args[1] as usize) {
+                Some(path) => {
+                    let item = create_item(ctx, memory, path);
+                    let _ = memory.write_ptr(args[2], u64::from(item));
+                    ok(S_OK)
+                }
+                None => {
+                    let _ = memory.write_ptr(args[2], 0);
+                    ok(E_INVALIDARG)
+                }
+            },
+            "BindToHandler" | "GetPropertyStore" | "GetPropertyDescriptionList" | "EnumItems" => {
+                let out = args[count - 1];
+                let _ = memory.write_ptr(out, 0);
+                ok(E_NOTIMPL)
+            }
+            "GetAttributes" => {
+                let _ = memory.write_u32(args[3], 0);
+                ok(E_NOTIMPL)
+            }
+            _ => None,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn every_method_has_an_argument_count() {
+        for name in methods() {
+            assert!(arg_count(name).is_some(), "{name}");
+        }
+        // IUnknown + IModalWindow + IFileDialog.
+        assert_eq!(DIALOG_METHODS.len(), 27);
+        assert_eq!(arg_count("FileDialog_Show"), Some(2));
+        assert_eq!(arg_count("FileDialog_SetFileTypes"), Some(3));
+        assert_eq!(arg_count("FileDialog_AddPlace"), Some(3));
+        assert_eq!(arg_count("FileDialog_ApplyProperties"), Some(5));
+        assert_eq!(arg_count("ShellItem_GetDisplayName"), Some(3));
+        assert_eq!(arg_count("ShellItem_Compare"), Some(4));
+        assert_eq!(arg_count("ShellItemArray_GetItemAt"), Some(3));
+        assert_eq!(arg_count("ShellItemArray_GetAttributes"), Some(4));
+        assert_eq!(arg_count("Other_Show"), None);
+        // IUnknown + IFileDialogCustomize.
+        assert_eq!(CUSTOMIZE_METHODS.len(), 30);
+        assert_eq!(arg_count("FileDialogCustomize_AddCheckButton"), Some(4));
+        assert_eq!(arg_count("FileDialogCustomize_GetCheckButtonState"), Some(3));
+        assert_eq!(arg_count("FileDialogCustomize_EndVisualGroup"), Some(1));
+        assert_eq!(arg_count("FileDialogCustomize_SetControlItemText"), Some(4));
+    }
+
+    #[test]
+    fn file_types_become_an_open_file_name_filter() {
+        let types = vec![("Text".to_owned(), "*.txt".to_owned()), ("All".to_owned(), "*.*".to_owned())];
+        let text = String::from_utf16_lossy(&filter_block(&types));
+        assert_eq!(text, "Text\0*.txt\0All\0*.*\0\0");
+    }
+
+    #[test]
+    fn options_carry_over_to_open_file_name_flags() {
+        // Overwrite prompt, no change of directory, path must exist, plus
+        // the Explorer-style dialog; picking folders (0x20) has no flag.
+        assert_eq!(ofn_flags(0x2 | 0x8 | 0x800 | 0x20), 0x2 | 0x8 | 0x800 | OFN_EXPLORER);
+    }
+
+    /// Guest memory anywhere in the address space.
+    #[derive(Default)]
+    struct Sparse(std::collections::BTreeMap<u32, u8>);
+    impl GuestMemory for Sparse {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+    }
+
+    const IID: u32 = 0x0010_0000;
+    const OUT: u32 = 0x0010_0100;
+    const TEXT: u32 = 0x0010_0200;
+
+    fn call(ctx: &ApiContext, memory: &mut Sparse, method: &str, args: &[u32]) -> u32 {
+        dispatch(ctx, memory, method, args).expect(method).value
+    }
+
+    fn save_dialog(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+        assert_eq!(create(ctx, memory, true, &IID_IFILE_SAVE_DIALOG, OUT), S_OK);
+        memory.read_u32(OUT).unwrap()
+    }
+
+    #[test]
+    fn a_save_dialog_answers_for_its_interfaces() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let dialog = save_dialog(&ctx, &mut memory);
+        for (iid, expected) in [
+            (IID_IFILE_DIALOG, S_OK),
+            (IID_IMODAL_WINDOW, S_OK),
+            (IID_IFILE_OPEN_DIALOG, E_NOINTERFACE),
+            (IID_IFILE_DIALOG_CUSTOMIZE, S_OK),
+        ] {
+            let _ = memory.write_bytes(IID, &iid);
+            assert_eq!(call(&ctx, &mut memory, "FileDialog_QueryInterface", &[dialog, IID, OUT]), expected);
+        }
+        // IFileDialogCustomize is the object's second interface pointer.
+        assert_eq!(memory.read_u32(OUT), Some(dialog + 4));
+        // Options start as Windows has them for a save dialog.
+        call(&ctx, &mut memory, "FileDialog_GetOptions", &[dialog, OUT]);
+        assert_eq!(memory.read_u32(OUT), Some(SAVE_OPTIONS));
+    }
+
+    #[test]
+    fn custom_controls_keep_their_state() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let customize = save_dialog(&ctx, &mut memory) + 4;
+        call(&ctx, &mut memory, "FileDialogCustomize_AddCheckButton", &[customize, 5, TEXT, 1]);
+        call(&ctx, &mut memory, "FileDialogCustomize_GetCheckButtonState", &[customize, 5, OUT]);
+        assert_eq!(memory.read_u32(OUT), Some(1));
+        call(&ctx, &mut memory, "FileDialogCustomize_SetCheckButtonState", &[customize, 5, 0]);
+        call(&ctx, &mut memory, "FileDialogCustomize_GetCheckButtonState", &[customize, 5, OUT]);
+        assert_eq!(memory.read_u32(OUT), Some(0));
+    }
+
+    #[test]
+    fn nothing_is_chosen_before_the_dialog_is_shown() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let dialog = save_dialog(&ctx, &mut memory);
+        unicode::write_wide(&mut memory, TEXT, &"new 1.txt".encode_utf16().collect::<Vec<_>>(), true);
+        call(&ctx, &mut memory, "FileDialog_SetFileName", &[dialog, TEXT]);
+        call(&ctx, &mut memory, "FileDialog_GetFileName", &[dialog, OUT]);
+        let name = memory.read_u32(OUT).unwrap();
+        assert_eq!(read_string(&mut memory, name), "new 1.txt");
+        assert_eq!(call(&ctx, &mut memory, "FileDialog_GetResult", &[dialog, OUT]), E_UNEXPECTED);
+        assert_eq!(memory.read_u32(OUT), Some(0));
+    }
+
+    #[test]
+    fn a_shell_item_names_its_path() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let item = create_item(&ctx, &mut memory, "C:\\Docs\\hello.txt");
+        for (sigdn, expected) in [(SIGDN_FILESYSPATH, "C:\\Docs\\hello.txt"), (0, "hello.txt")] {
+            call(&ctx, &mut memory, "ShellItem_GetDisplayName", &[item, sigdn, OUT]);
+            let text = memory.read_u32(OUT).unwrap();
+            assert_eq!(read_string(&mut memory, text), expected);
+        }
+        call(&ctx, &mut memory, "ShellItem_GetParent", &[item, OUT]);
+        let parent = memory.read_u32(OUT).unwrap();
+        call(&ctx, &mut memory, "ShellItem_GetDisplayName", &[parent, SIGDN_FILESYSPATH, OUT]);
+        let text = memory.read_u32(OUT).unwrap();
+        assert_eq!(read_string(&mut memory, text), "C:\\Docs");
+        assert_eq!(call(&ctx, &mut memory, "ShellItem_Release", &[item]), 0);
+        assert!(!ctx.shared.borrow().file_dialog_objects.contains_key(&item));
+    }
+
+    #[test]
+    fn paths_split_into_folder_and_name() {
+        assert_eq!(file_part("C:\\Users\\a.txt"), "a.txt");
+        assert_eq!(parent_of("C:\\Users\\a.txt").as_deref(), Some("C:\\Users"));
+        assert_eq!(parent_of("C:\\a.txt").as_deref(), Some("C:\\"));
+        assert_eq!(parent_of("C:\\"), None);
+    }
+}

@@ -63,6 +63,7 @@ pub mod profile;
 pub mod registry;
 pub mod rpcrt4;
 pub mod shell;
+pub mod filedialog;
 pub mod shellfolder;
 pub mod shelllink;
 pub mod xp;
@@ -857,6 +858,8 @@ pub struct SharedState {
     /// Shell folder and item enumeration objects, by guest address.
     pub shell_folders: HashMap<u32, shellfolder::Folder>,
     pub shell_enumerations: HashMap<u32, shellfolder::Enumeration>,
+    /// Common item dialogs and their shell items, by guest address.
+    pub file_dialog_objects: HashMap<u32, filedialog::Object>,
     pub desktop_folder: u32,
     pub bind_contexts: HashMap<u32, bindctx::BindCtx>,
     pub categories: catmgr::CatState,
@@ -931,6 +934,7 @@ impl Default for SharedState {
             shell_links: HashMap::new(),
             shell_folders: HashMap::new(),
             shell_enumerations: HashMap::new(),
+            file_dialog_objects: HashMap::new(),
             desktop_folder: 0,
             bind_contexts: HashMap::new(),
             categories: catmgr::CatState::default(),
@@ -1215,6 +1219,7 @@ pub fn entry_points() -> Vec<(String, String)> {
             .chain(shellfolder::METHODS)
             .chain(bindctx::METHODS)
             .chain(catmgr::methods())
+            .chain(filedialog::methods())
             .map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())),
     );
     entries.extend(dwrite::entry_names().into_iter().map(|name| ("DWrite.dll".to_owned(), name)));

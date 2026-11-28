@@ -225,6 +225,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             } else if clsid == crate::win32::shelllink::CLSID_SHELL_LINK.as_slice() && args[1] == 0 {
                 let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
                 crate::win32::shelllink::create(ctx, memory, &iid, args[4])
+            } else if (clsid == crate::win32::filedialog::CLSID_FILE_SAVE_DIALOG
+                || clsid == crate::win32::filedialog::CLSID_FILE_OPEN_DIALOG)
+                && args[1] == 0
+            {
+                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
+                let save = clsid == crate::win32::filedialog::CLSID_FILE_SAVE_DIALOG;
+                crate::win32::filedialog::create(ctx, memory, save, &iid, args[4])
             } else {
                 create_instance(ctx, memory, &clsid, args[1], args[3], args[4])
             }

@@ -258,10 +258,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 }
             }
         }
-        // Shell items (IShellItem) are not there: callers fall back.
+        // (path, bind context, iid, out): a file-system shell item.
         "SHCreateItemFromParsingName" => {
-            let _ = memory.write_ptr(args[3], 0);
-            0x8000_4001 // E_NOTIMPL
+            let path = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, args[0]));
+            let iid = memory.read_bytes(args[2], 16).unwrap_or_default();
+            crate::win32::filedialog::item_from_parsing_name(ctx, memory, &path, &iid, args[3])
         }
         "VerifyVersionInfoW" | "VerifyVersionInfoA" => {
             crate::win32::unicode::verify_version(ctx, memory, args, name.ends_with('W'))
