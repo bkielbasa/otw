@@ -142,6 +142,11 @@ pub(crate) struct ProcessShared {
     /// Threads started on CPUs of their own that have not ended (counted
     /// from when they are started, before their CPU exists).
     live_workers: AtomicU32,
+    /// With DEP: the code OTW put in the process (the import thunks and the
+    /// machine code bound to imports, the return sentinels), and memory
+    /// that is never code (the first thread's stack), as [start, end).
+    code: Mutex<Vec<(u64, u64)>>,
+    data: Mutex<Vec<(u64, u64)>>,
 }
 
 impl ProcessShared {
@@ -158,6 +163,8 @@ impl ProcessShared {
             workers: Mutex::new(Vec::new()),
             parallel,
             live_workers: AtomicU32::new(0),
+            code: Mutex::new(Vec::new()),
+            data: Mutex::new(Vec::new()),
         })
     }
 
@@ -224,6 +231,10 @@ struct RunState<'a> {
     /// A CPU fault that stopped emulation and has yet to be raised as an
     /// exception in the guest.
     fault: Option<Fault>,
+    /// DEP: code was to run at this address, where it may not yet; the
+    /// emulation stopped so that it may be let run (not from inside the
+    /// translation, where the memory map must not change).
+    fetch_denied: Option<u64>,
     /// Guest address of the Rust-backed user-mode exception dispatcher.
     dispatcher: u32,
     /// The process may give up the CPU while it waits for messages
@@ -270,6 +281,7 @@ impl<'a> RunState<'a> {
             resume: None,
             resume_full: None,
             fault: None,
+            fetch_denied: None,
             dispatcher: 0,
             can_yield: false,
             yielding: false,
@@ -284,6 +296,56 @@ impl<'a> RunState<'a> {
             section_views: std::collections::HashMap::new(),
         }
     }
+}
+
+/// DEP: code was to run at `address`, where it may not yet. Let it, in
+/// the whole run of pages around it that are code, if it is code: OTW's
+/// own (thunks, bound machine code, sentinels), or what the subsystem
+/// says is (an image's code sections, memory the program made
+/// executable); memory the subsystem does not describe is code too but
+/// for the first thread's stack. False for data: an access violation.
+fn allow_code(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, syscalls: &dyn SystemCalls, address: u64) -> bool {
+    const PAGE: u64 = PAGE_SIZE as u64;
+    const MOST: u64 = 256 << 20;
+    let (space, cursor, code, data) = {
+        let run = state.borrow();
+        let Some(cursor) = run.cursor else { return false };
+        let code = run.process.code.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let data = run.process.data.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        (run.process.space.clone(), cursor, code, data)
+    };
+    let mut cursor = cursor;
+    let page = address & !(PAGE - 1);
+    if space.may_execute(page) {
+        // Another CPU let it run meanwhile.
+        return space.allow_execute(uc, &mut cursor, page, page + PAGE);
+    }
+    if let Some(&(start, end)) = code.iter().find(|&&(s, e)| address >= s && address < e) {
+        return space.allow_execute(uc, &mut cursor, start, end);
+    }
+    let is_code = |at: u64, memory: &mut UnicornGuestMemory<'_, '_, '_, '_>| -> bool {
+        space.contains(at)
+            && syscalls.page_executable(memory, at).unwrap_or_else(|| !data.iter().any(|&(s, e)| at >= s && at < e))
+    };
+    let (start, end) = {
+        let mut memory = UnicornGuestMemory { uc, run: Some(state) };
+        if !is_code(page, &mut memory) {
+            return false;
+        }
+        let mut start = page;
+        while start >= PAGE && page - start < MOST && is_code(start - PAGE, &mut memory) {
+            start -= PAGE;
+        }
+        let mut end = page + PAGE;
+        while end - page < MOST && is_code(end, &mut memory) {
+            end += PAGE;
+        }
+        (start, end)
+    };
+    if std::env::var_os("OTW_TRACE_DEP").is_some() {
+        eprintln!("[dep] code may run in {start:#x}..{end:#x}");
+    }
+    space.allow_execute(uc, &mut cursor, start, end)
 }
 
 /// Map `size` fresh bytes at `va` in this CPU and the process's address
@@ -372,10 +434,10 @@ impl Fault {
         match self.code {
             crate::kernel::eh::STATUS_ACCESS_VIOLATION => format!(
                 "access violation {} {:#010x} at {:#010x}",
-                if self.params[0] == 1 {
-                    "writing"
-                } else {
-                    "reading"
+                match self.params[0] {
+                    1 => "writing",
+                    8 => "executing",
+                    _ => "reading",
                 },
                 self.params[1],
                 self.eip
@@ -673,7 +735,7 @@ fn emulate(
     let flags = state.borrow().flags.clone();
     sync_space(uc, state);
     let run = |uc: &mut Unicorn<'_, ()>, from: u64| {
-        let depth = lock.release_all();
+        let mut depth = lock.release_all();
         let mut pc = from;
         let result = loop {
             flags.in_guest.store(true, Ordering::SeqCst);
@@ -681,6 +743,32 @@ fn emulate(
             sync_space(uc, state);
             let result = uc.emu_start(pc, until as u64, timeout, count);
             flags.in_guest.store(false, Ordering::SeqCst);
+            // DEP stopped code: run it if it is code, else an access
+            // violation (execute).
+            let denied = state.borrow_mut().fetch_denied.take();
+            if let (Some(address), true) = (denied, result.is_err()) {
+                lock.reacquire(depth);
+                let syscalls = state.borrow().recipe.as_ref().map(|recipe| recipe.syscalls.clone());
+                let allowed = syscalls.is_some_and(|calls| allow_code(uc, state, &*calls, address));
+                depth = lock.release_all();
+                if allowed {
+                    // Where the instruction starts: the fetched address, or
+                    // just before it for one across a page boundary.
+                    let rip = uc.reg_read(Reg::RIP).unwrap_or(address);
+                    pc = if rip <= address && address - rip < 16 { rip } else { address };
+                    continue;
+                }
+                if std::env::var_os("OTW_TRACE_FAULTS").is_some() || std::env::var_os("OTW_TRACE_DEP").is_some() {
+                    eprintln!("[dep] code was to run in data at {address:#x}");
+                }
+                let eip = uc.reg_read(Reg::EIP).unwrap_or(0) as u32;
+                state.borrow_mut().fault = Some(Fault {
+                    code: crate::kernel::eh::STATUS_ACCESS_VIOLATION,
+                    eip,
+                    params: [8, address],
+                    param_count: 2,
+                });
+            }
             // Stopped to apply another CPU's unmap: apply it, go on.
             if flags.stop.swap(false, Ordering::SeqCst) && result.is_ok() {
                 let rip = uc.reg_read(Reg::RIP).unwrap_or(until as u64);
@@ -1028,6 +1116,19 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
 impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
         self.uc.mem_read_as_vec(va as u64, len).ok()
+    }
+
+    fn protection_changed(&mut self, va: u32, size: u32) {
+        let Some(run) = self.run else { return };
+        let (space, cursor) = {
+            let state = run.borrow();
+            (state.process.space.clone(), state.cursor)
+        };
+        if let Some(mut cursor) = cursor {
+            if space.keeps_data_from_running() {
+                space.forbid_execute(self.uc, &mut cursor, va as u64, size as u64);
+            }
+        }
     }
 
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
@@ -2548,6 +2649,11 @@ fn install_hooks<'a>(
             if matches!(access, MemType::READ_UNMAPPED | MemType::WRITE_UNMAPPED | MemType::FETCH_UNMAPPED) && space.contains(address) {
                 return true;
             }
+            // DEP: stop; `emulate` lets code run there if it is code.
+            if access == MemType::FETCH_PROT && space.keeps_data_from_running() {
+                invalid_state.borrow_mut().fetch_denied = Some(address);
+                return false;
+            }
             if trace_code {
                 eprintln!("last instructions before invalid memory access {access:?} at {address:#010x}, size {size}:");
                 for line in invalid_trace.borrow().iter() {
@@ -2556,12 +2662,17 @@ fn install_hooks<'a>(
             }
             // Stop this emulation level with an error; `emulate` raises
             // the fault in the guest as an access violation.
-            let write = matches!(access, MemType::WRITE_UNMAPPED | MemType::WRITE_PROT);
+            // Read 0, write 1, execute 8 (DEP).
+            let kind = match access {
+                MemType::WRITE_UNMAPPED | MemType::WRITE_PROT => 1,
+                MemType::FETCH_PROT => 8,
+                _ => 0,
+            };
             let eip = uc.reg_read(Reg::EIP).unwrap_or(0) as u32;
             invalid_state.borrow_mut().fault = Some(Fault {
                 code: crate::kernel::eh::STATUS_ACCESS_VIOLATION,
                 eip,
-                params: [write as u64, address],
+                params: [kind, address],
                 param_count: 2,
             });
             false
@@ -2638,6 +2749,11 @@ fn build<'a>(
     // Loading holds the subsystem lock (except while guest code runs).
     let _hold = super::lock::Hold::new(&process_shared.lock);
     let state = Rc::new(RefCell::new(RunState::new(process_shared.clone())));
+    // Data must not run as code (DEP), as Windows decides by default.
+    let dep = std::env::var("OTW_DEP").unwrap_or_default();
+    if super::pe::dep_for(&dep, x64, image.dll_characteristics()) {
+        process_shared.space.keep_data_from_running();
+    }
     {
         let cursor = process_shared.space.attach(&mut uc);
         process_shared.space.register(cursor, uc.get_handle() as usize, state.borrow().flags.clone());
@@ -2680,6 +2796,7 @@ fn build<'a>(
     let stack_low = if x64 { X64_STACK_LOW } else { STACK_BASE };
     map_in(&mut uc, &state, stack_low as u64, (STACK_BASE + STACK_SIZE - stack_low) as u64)
         .map_err(|error| RunError::Unicorn("mapping guest stack", error))?;
+    process_shared.data.lock().unwrap_or_else(|p| p.into_inner()).push((stack_low as u64, (STACK_BASE + STACK_SIZE) as u64));
 
     // The heap's range, except where a program image already lies in it.
     let mut images: Vec<(u32, u32)> = process
@@ -2812,6 +2929,11 @@ fn build<'a>(
             };
             let at = if native.slow { place(&mut code) } else { *placed.entry(native.code).or_insert_with(|| place(&mut code)) };
             bindings.push((entry.slot_va, at));
+        }
+        {
+            let mut ranges = process_shared.code.lock().unwrap_or_else(|p| p.into_inner());
+            ranges.push((THUNK_BASE as u64, thunk_end as u64 + align_up(code.len() as u32, PAGE_SIZE) as u64));
+            ranges.push((SENTINEL_BASE as u64, (SENTINEL_BASE + PAGE_SIZE) as u64));
         }
         if !code.is_empty() {
             map_in(&mut uc, &state, thunk_end as u64, align_up(code.len() as u32, PAGE_SIZE) as u64)

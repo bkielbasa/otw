@@ -36,7 +36,13 @@ enum Change {
     /// Unmapped; the memory it held stays alive until every CPU has
     /// unmapped it too.
     Unmap { start: u64, size: u64, _keep: Vec<Arc<SharedMemory>> },
+    /// Code may (or may no longer) run in the range (DEP).
+    Execute { start: u64, size: u64, allowed: bool },
 }
+
+/// Where code may run, with data kept from running (DEP).
+const EXECUTE: Prot = Prot::ALL;
+const DATA: Prot = Prot(Prot::READ.0 | Prot::WRITE.0);
 
 #[derive(Default)]
 struct Inner {
@@ -57,6 +63,10 @@ struct Inner {
     /// `holes` in the CPUs' mapping of it.
     pool: Option<Pool>,
     holes: BTreeMap<u64, u64>,
+    /// Data must not run as code (DEP): memory is mapped without the right
+    /// to run, and code may run only in these ranges (start to end).
+    dep: bool,
+    executable: BTreeMap<u64, u64>,
 }
 
 struct Pool {
@@ -104,6 +114,33 @@ impl Inner {
         self.mappings.range(..start + size).next_back().is_some_and(|(&s, m)| s + m.size > start)
     }
 
+    /// How memory is mapped: runnable, or not with DEP.
+    fn prot(&self) -> Prot {
+        if self.dep {
+            DATA
+        } else {
+            Prot::ALL
+        }
+    }
+
+    /// Take [start, end) out of the executable ranges; the parts that
+    /// were in them.
+    fn take_executable(&mut self, start: u64, end: u64) -> Vec<(u64, u64)> {
+        let cut: Vec<(u64, u64)> = self.executable.range(..end).filter(|(_, &e)| e > start).map(|(&s, &e)| (s, e)).collect();
+        let mut taken = Vec::new();
+        for (s, e) in cut {
+            self.executable.remove(&s);
+            if s < start {
+                self.executable.insert(s, start);
+            }
+            if e > end {
+                self.executable.insert(end, e);
+            }
+            taken.push((s.max(start), e.min(end)));
+        }
+        taken
+    }
+
     fn push(&mut self, cpu: u32, change: Change) {
         self.log.push_back(change);
         let end = self.end();
@@ -149,7 +186,8 @@ impl AddressSpace {
         };
         let pointer = memory.pointer(0) as *mut std::ffi::c_void;
         // SAFETY: the record keeps the pool alive.
-        if unsafe { uc.mem_map_ptr(start, end - start, Prot::ALL, pointer) }.is_err() {
+        let prot = self.lock().prot();
+        if unsafe { uc.mem_map_ptr(start, end - start, prot, pointer) }.is_err() {
             return false;
         }
         self.lock().pool = Some(Pool { start, end, memory });
@@ -209,7 +247,7 @@ impl AddressSpace {
         }
         let pointer = memory.pointer(offset) as *mut std::ffi::c_void;
         // SAFETY: the record keeps the memory alive while it is mapped.
-        if unsafe { uc.mem_map_ptr(start, size, Prot::ALL, pointer) }.is_err() {
+        if unsafe { uc.mem_map_ptr(start, size, inner.prot(), pointer) }.is_err() {
             return false;
         }
         let mapping = Mapping { size, memory, offset };
@@ -254,7 +292,17 @@ impl AddressSpace {
                 inner.mappings.insert(end, Mapping { size: s + m.size - end, memory: m.memory.clone(), offset: m.offset + skip });
             }
         }
+        // Code may no longer run there: the memory may be given out again.
+        let revoked = inner.take_executable(start, end);
         if only_pool {
+            for &(s, e) in &revoked {
+                let _ = uc.mem_protect(s, e - s, DATA);
+                inner.push(cursor.0, Change::Execute { start: s, size: e - s, allowed: false });
+            }
+            drop(inner);
+            if !revoked.is_empty() {
+                self.barrier(cursor.0);
+            }
             return true;
         }
         let _ = uc.mem_unmap(start, size);
@@ -266,7 +314,7 @@ impl AddressSpace {
             if let Some(mapping) = inner.pool.as_ref().map(|pool| pool.mapping(s, n)) {
                 let pointer = mapping.memory.pointer(mapping.offset) as *mut std::ffi::c_void;
                 // SAFETY: the pool lives as long as the record.
-                let _ = unsafe { uc.mem_map_ptr(s, n, Prot::ALL, pointer) };
+                let _ = unsafe { uc.mem_map_ptr(s, n, inner.prot(), pointer) };
                 inner.push(cursor.0, Change::Map { start: s, mapping });
             }
         }
@@ -285,15 +333,19 @@ impl AddressSpace {
             return;
         }
         let first = position - inner.base;
+        let prot = inner.prot();
         for change in inner.log.iter().skip(first) {
             match change {
                 Change::Map { start, mapping } => {
                     let pointer = mapping.memory.pointer(mapping.offset) as *mut std::ffi::c_void;
                     // SAFETY: the record keeps the memory alive while mapped.
-                    let _ = unsafe { uc.mem_map_ptr(*start, mapping.size, Prot::ALL, pointer) };
+                    let _ = unsafe { uc.mem_map_ptr(*start, mapping.size, prot, pointer) };
                 }
                 Change::Unmap { start, size, .. } => {
                     let _ = uc.mem_unmap(*start, *size);
+                }
+                Change::Execute { start, size, allowed } => {
+                    let _ = uc.mem_protect(*start, *size, if *allowed { EXECUTE } else { DATA });
                 }
             }
         }
@@ -358,6 +410,7 @@ impl AddressSpace {
     pub fn attach(&self, uc: &mut Unicorn<'_, ()>) -> Cursor {
         let mut inner = self.lock();
         let pool_memory = inner.pool.as_ref().map(|pool| pool.memory.clone());
+        let prot = inner.prot();
         if let Some(pool) = &inner.pool {
             // The pool, around its holes.
             let mut cursor = pool.start;
@@ -365,7 +418,7 @@ impl AddressSpace {
                 if s > cursor {
                     let pointer = pool.memory.pointer((cursor - pool.start) as usize) as *mut std::ffi::c_void;
                     // SAFETY: as in `sync`.
-                    let _ = unsafe { uc.mem_map_ptr(cursor, s - cursor, Prot::ALL, pointer) };
+                    let _ = unsafe { uc.mem_map_ptr(cursor, s - cursor, prot, pointer) };
                 }
                 cursor = s + n;
             }
@@ -376,7 +429,10 @@ impl AddressSpace {
             }
             let pointer = mapping.memory.pointer(mapping.offset) as *mut std::ffi::c_void;
             // SAFETY: as in `sync`.
-            let _ = unsafe { uc.mem_map_ptr(start, mapping.size, Prot::ALL, pointer) };
+            let _ = unsafe { uc.mem_map_ptr(start, mapping.size, prot, pointer) };
+        }
+        for (&start, &end) in &inner.executable {
+            let _ = uc.mem_protect(start, end - start, EXECUTE);
         }
         inner.next_cpu += 1;
         let id = inner.next_cpu;
@@ -393,10 +449,90 @@ impl AddressSpace {
         inner.trim();
     }
 
+    /// Keep data from running as code (DEP), before anything is mapped.
+    pub fn keep_data_from_running(&self) {
+        self.lock().dep = true;
+    }
+
+    pub fn keeps_data_from_running(&self) -> bool {
+        self.lock().dep
+    }
+
+    /// Whether code may run at `address` (as far as the record knows).
+    pub fn may_execute(&self, address: u64) -> bool {
+        let inner = self.lock();
+        !inner.dep || inner.executable.range(..=address).next_back().is_some_and(|(_, &end)| address < end)
+    }
+
+    /// Let code run in [start, end) (mapped), in this CPU at once and in
+    /// the others as they next need it.
+    pub fn allow_execute(&self, uc: &mut Unicorn<'_, ()>, cursor: &mut Cursor, start: u64, end: u64) -> bool {
+        self.sync(uc, cursor);
+        let mut inner = self.lock();
+        if uc.mem_protect(start, end - start, EXECUTE).is_err() {
+            return false;
+        }
+        inner.take_executable(start, end);
+        inner.executable.insert(start, end);
+        inner.push(cursor.0, Change::Execute { start, size: end - start, allowed: true });
+        true
+    }
+
+    /// Code may no longer run in [start, start + size) (its protection
+    /// changed): no CPU goes on running it.
+    pub fn forbid_execute(&self, uc: &mut Unicorn<'_, ()>, cursor: &mut Cursor, start: u64, size: u64) {
+        self.sync(uc, cursor);
+        let mut inner = self.lock();
+        let revoked = inner.take_executable(start & !0xFFF, (start + size + 0xFFF) & !0xFFF);
+        for &(s, e) in &revoked {
+            let _ = uc.mem_protect(s, e - s, DATA);
+            inner.push(cursor.0, Change::Execute { start: s, size: e - s, allowed: false });
+        }
+        drop(inner);
+        if !revoked.is_empty() {
+            self.barrier(cursor.0);
+        }
+    }
+
     /// Whether `address` is mapped in the record (perhaps not yet in a CPU
     /// that has not synced).
     pub fn contains(&self, address: u64) -> bool {
         let inner = self.lock();
         inner.mappings.range(..=address).next_back().is_some_and(|(&s, m)| address < s + m.size)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn executable_ranges_are_cut_where_code_may_no_longer_run() {
+        let mut inner = Inner::default();
+        assert_eq!(inner.prot(), Prot::ALL);
+        inner.dep = true;
+        assert_eq!(inner.prot(), DATA);
+        inner.executable.insert(0x1000, 0x5000);
+        inner.executable.insert(0x8000, 0x9000);
+        // VirtualProtect(RW) of a page inside the first range.
+        assert_eq!(inner.take_executable(0x2000, 0x3000), vec![(0x2000, 0x3000)]);
+        assert_eq!(inner.executable, BTreeMap::from([(0x1000, 0x2000), (0x3000, 0x5000), (0x8000, 0x9000)]));
+        // Freed memory across ranges and a gap.
+        assert_eq!(inner.take_executable(0x4000, 0x8800), vec![(0x4000, 0x5000), (0x8000, 0x8800)]);
+        assert_eq!(inner.executable, BTreeMap::from([(0x1000, 0x2000), (0x3000, 0x4000), (0x8800, 0x9000)]));
+        // Nothing there.
+        assert!(inner.take_executable(0xA000, 0xB000).is_empty());
+    }
+
+    #[test]
+    fn without_dep_code_runs_everywhere() {
+        let space = AddressSpace::new();
+        assert!(space.may_execute(0x1234));
+        space.keep_data_from_running();
+        assert!(space.keeps_data_from_running());
+        assert!(!space.may_execute(0x1234));
+        space.lock().executable.insert(0x1000, 0x2000);
+        assert!(space.may_execute(0x1234));
+        assert!(!space.may_execute(0x2000));
     }
 }
