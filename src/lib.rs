@@ -77,6 +77,10 @@ pub mod win32;
 
 /// Read-only FAT32 disk image reader.
 pub mod fat32;
+/// NTFS volumes: read, and written when that is safe.
+pub mod ntfs;
+/// A drive's file system, FAT32 or NTFS, behind one interface.
+pub mod filesystem;
 /// Bare-metal PC machine for boot sectors (separate from the process VM).
 #[cfg(feature = "std")]
 pub mod machine;

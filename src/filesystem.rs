@@ -1,0 +1,348 @@
+//! What a drive's file system offers the kernel, whichever it is: FAT32
+//! or NTFS, found on a volume by `mount`.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
+
+use crate::fat32::{Fat32Error, Fat32FileSystem, Volume};
+use crate::ntfs::{NtfsError, NtfsFileSystem};
+
+/// A file or directory as a drive lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FsEntry {
+    pub name: String,
+    /// The 8.3 name beside a long one (empty if none).
+    pub short_name: String,
+    pub directory: bool,
+    pub size: u64,
+    /// When it was last written (Unix seconds; 0: not known).
+    pub modified: u64,
+}
+
+/// What went wrong, as far as a program can tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FsErrorKind {
+    NotFound,
+    AlreadyExists,
+    DirectoryNotEmpty,
+    IsADirectory,
+    NotADirectory,
+    InvalidName,
+    ReadOnly,
+    /// The volume, or something it holds that is not handled.
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FsError {
+    pub kind: FsErrorKind,
+    pub message: String,
+}
+
+impl FsError {
+    /// What programs try and expect to fail (not worth a log line).
+    pub fn expected(&self) -> bool {
+        !matches!(self.kind, FsErrorKind::Other | FsErrorKind::ReadOnly)
+    }
+}
+
+impl core::fmt::Display for FsError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<Fat32Error> for FsError {
+    fn from(error: Fat32Error) -> Self {
+        use Fat32Error as E;
+        let kind = match &error {
+            E::NotFound(_) => FsErrorKind::NotFound,
+            E::AlreadyExists(_) => FsErrorKind::AlreadyExists,
+            E::DirectoryNotEmpty(_) => FsErrorKind::DirectoryNotEmpty,
+            E::IsADirectory(_) => FsErrorKind::IsADirectory,
+            E::NotADirectory(_) => FsErrorKind::NotADirectory,
+            E::InvalidName(_) => FsErrorKind::InvalidName,
+            E::ReadOnly => FsErrorKind::ReadOnly,
+            _ => FsErrorKind::Other,
+        };
+        Self { kind, message: error.to_string() }
+    }
+}
+
+impl From<NtfsError> for FsError {
+    fn from(error: NtfsError) -> Self {
+        use NtfsError as E;
+        let kind = match &error {
+            E::NotFound(_) => FsErrorKind::NotFound,
+            E::AlreadyExists(_) => FsErrorKind::AlreadyExists,
+            E::DirectoryNotEmpty(_) => FsErrorKind::DirectoryNotEmpty,
+            E::IsADirectory(_) => FsErrorKind::IsADirectory,
+            E::NotADirectory(_) => FsErrorKind::NotADirectory,
+            E::InvalidName(_) => FsErrorKind::InvalidName,
+            E::ReadOnly(_) => FsErrorKind::ReadOnly,
+            _ => FsErrorKind::Other,
+        };
+        Self { kind, message: error.to_string() }
+    }
+}
+
+/// A mounted file system. Paths are within the drive, `/`-separated.
+pub trait FileSystem: Send + Sync {
+    /// "FAT32" or "NTFS".
+    fn kind(&self) -> &'static str;
+    fn label(&self) -> String;
+    fn writable(&self) -> bool;
+    /// Why it is read-only, when it is.
+    fn read_only_reason(&self) -> Option<String> {
+        None
+    }
+    fn set_clock(&mut self, clock: fn() -> u64);
+    fn list(&self, path: &str) -> Result<Vec<FsEntry>, FsError>;
+    /// The entry at `path` (the root: a directory with no name).
+    fn info(&self, path: &str) -> Result<FsEntry, FsError>;
+    fn read_file(&self, path: &str) -> Result<Vec<u8>, FsError>;
+    fn write_file(&self, path: &str, data: &[u8]) -> Result<(), FsError>;
+    fn create_dir(&self, path: &str) -> Result<(), FsError>;
+    fn remove(&self, path: &str) -> Result<(), FsError>;
+    fn rename(&self, from: &str, to: &str) -> Result<(), FsError>;
+}
+
+impl FileSystem for Fat32FileSystem {
+    fn kind(&self) -> &'static str {
+        "FAT32"
+    }
+
+    fn label(&self) -> String {
+        self.volume_label().into()
+    }
+
+    fn writable(&self) -> bool {
+        Fat32FileSystem::writable(self)
+    }
+
+    fn set_clock(&mut self, clock: fn() -> u64) {
+        Fat32FileSystem::set_clock(self, clock)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<FsEntry>, FsError> {
+        Ok(Fat32FileSystem::list(self, path)?
+            .into_iter()
+            .filter(|e| e.name != "." && e.name != "..")
+            .map(|e| FsEntry { directory: e.is_directory(), size: e.size as u64, modified: e.modified, name: e.name, short_name: e.short_name })
+            .collect())
+    }
+
+    fn info(&self, path: &str) -> Result<FsEntry, FsError> {
+        let parts: Vec<&str> = path.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").collect();
+        let Some((name, parent)) = parts.split_last() else {
+            return Ok(FsEntry { directory: true, ..FsEntry::default() });
+        };
+        FileSystem::list(self, &parent.join("/"))?
+            .into_iter()
+            .find(|e| e.name.eq_ignore_ascii_case(name) || e.short_name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| FsError::from(Fat32Error::NotFound(path.into())))
+    }
+
+    fn read_file(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        Ok(Fat32FileSystem::read_file(self, path)?)
+    }
+
+    fn write_file(&self, path: &str, data: &[u8]) -> Result<(), FsError> {
+        Ok(Fat32FileSystem::write_file(self, path, data)?)
+    }
+
+    fn create_dir(&self, path: &str) -> Result<(), FsError> {
+        Ok(Fat32FileSystem::create_dir(self, path)?)
+    }
+
+    fn remove(&self, path: &str) -> Result<(), FsError> {
+        Ok(Fat32FileSystem::remove(self, path)?)
+    }
+
+    fn rename(&self, from: &str, to: &str) -> Result<(), FsError> {
+        Ok(Fat32FileSystem::rename(self, from, to)?)
+    }
+}
+
+fn ntfs_entry(e: crate::ntfs::NtfsEntry) -> FsEntry {
+    FsEntry { directory: e.directory, size: e.size, modified: e.modified, name: e.name, short_name: e.short_name }
+}
+
+impl FileSystem for NtfsFileSystem {
+    fn kind(&self) -> &'static str {
+        "NTFS"
+    }
+
+    fn label(&self) -> String {
+        self.volume_label().into()
+    }
+
+    fn writable(&self) -> bool {
+        NtfsFileSystem::writable(self)
+    }
+
+    fn read_only_reason(&self) -> Option<String> {
+        NtfsFileSystem::read_only_reason(self).map(Into::into)
+    }
+
+    fn set_clock(&mut self, clock: fn() -> u64) {
+        NtfsFileSystem::set_clock(self, clock)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<FsEntry>, FsError> {
+        Ok(NtfsFileSystem::list(self, path)?.into_iter().map(ntfs_entry).collect())
+    }
+
+    fn info(&self, path: &str) -> Result<FsEntry, FsError> {
+        Ok(ntfs_entry(self.entry(path)?))
+    }
+
+    fn read_file(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        Ok(NtfsFileSystem::read_file(self, path)?)
+    }
+
+    fn write_file(&self, path: &str, data: &[u8]) -> Result<(), FsError> {
+        Ok(NtfsFileSystem::write_file(self, path, data)?)
+    }
+
+    fn create_dir(&self, path: &str) -> Result<(), FsError> {
+        Ok(NtfsFileSystem::create_dir(self, path)?)
+    }
+
+    fn remove(&self, path: &str) -> Result<(), FsError> {
+        Ok(NtfsFileSystem::remove(self, path)?)
+    }
+
+    fn rename(&self, from: &str, to: &str) -> Result<(), FsError> {
+        Ok(NtfsFileSystem::rename(self, from, to)?)
+    }
+}
+
+/// A partition an MBR lists: its type, first sector and sector count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MbrEntry {
+    pub kind: u8,
+    pub start: u64,
+    pub count: u64,
+}
+
+/// MBR partition types: NTFS (and exFAT), extended partitions, a GPT's
+/// protective entry.
+pub const MBR_NTFS: u8 = 0x07;
+pub const MBR_GPT_PROTECTIVE: u8 = 0xee;
+
+pub fn is_extended(kind: u8) -> bool {
+    matches!(kind, 0x05 | 0x0f | 0x85)
+}
+
+/// The entries of a master (or extended) boot record: none when the
+/// sector is not one.
+pub fn mbr_entries(sector: &[u8]) -> Vec<MbrEntry> {
+    if sector.len() < 512 || sector[510] != 0x55 || sector[511] != 0xaa {
+        return Vec::new();
+    }
+    (0..4)
+        .map(|i| {
+            let e = &sector[446 + i * 16..462 + i * 16];
+            MbrEntry {
+                kind: e[4],
+                start: u32::from_le_bytes(e[8..12].try_into().unwrap()) as u64,
+                count: u32::from_le_bytes(e[12..16].try_into().unwrap()) as u64,
+            }
+        })
+        .filter(|e| e.kind != 0 && e.start != 0 && e.count != 0)
+        .collect()
+}
+
+/// The file system on a volume: NTFS or FAT32, by its boot sector.
+pub fn mount(volume: Arc<dyn Volume>) -> Result<Box<dyn FileSystem>, String> {
+    let mut boot = [0u8; 512];
+    if volume.size() < 512 {
+        return Err("smaller than a boot sector".into());
+    }
+    volume.read_at(0, &mut boot).map_err(|e| e.to_string())?;
+    if crate::ntfs::is_ntfs_boot_sector(&boot) {
+        return NtfsFileSystem::from_volume(volume).map(|fs| Box::new(fs) as Box<dyn FileSystem>).map_err(|e| e.to_string());
+    }
+    Fat32FileSystem::from_volume(volume).map(|fs| Box::new(fs) as Box<dyn FileSystem>).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::fat32::MemoryVolume;
+    use alloc::sync::Arc;
+
+    fn check(fs: &dyn FileSystem) {
+        assert!(fs.writable());
+        fs.create_dir("/Docs").unwrap();
+        fs.write_file("/Docs/A long name.txt", b"hello").unwrap();
+        assert_eq!(fs.read_file("/docs/a long name.txt").unwrap(), b"hello");
+        let listed = fs.list("/Docs").unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "A long name.txt");
+        assert_eq!(listed[0].size, 5);
+        assert!(fs.info("/Docs").unwrap().directory);
+        assert!(fs.info("").unwrap().directory);
+        assert_eq!(fs.info("/missing").unwrap_err().kind, FsErrorKind::NotFound);
+        assert_eq!(fs.create_dir("/Docs").unwrap_err().kind, FsErrorKind::AlreadyExists);
+        assert_eq!(fs.remove("/Docs").unwrap_err().kind, FsErrorKind::DirectoryNotEmpty);
+        fs.rename("/Docs/A long name.txt", "/moved.txt").unwrap();
+        assert_eq!(fs.read_file("/moved.txt").unwrap(), b"hello");
+        fs.remove("/moved.txt").unwrap();
+        fs.remove("/Docs").unwrap();
+        assert!(fs.list("/").unwrap().iter().all(|e| e.name != "Docs" && e.name != "moved.txt"));
+    }
+
+    #[test]
+    fn both_file_systems_mount_and_behave_alike() {
+        let ntfs = crate::ntfs::tests::mounted(crate::ntfs::tests::Format::default()).0.image();
+        let fs = mount(Arc::new(MemoryVolume::new(ntfs))).unwrap();
+        assert_eq!(fs.kind(), "NTFS");
+        assert_eq!(fs.label(), "OTW NTFS");
+        check(fs.as_ref());
+        assert!(mount(Arc::new(MemoryVolume::new(vec![0u8; 4096]))).is_err());
+    }
+
+    #[test]
+    fn master_boot_records_are_read() {
+        let mut sector = vec![0u8; 512];
+        assert!(mbr_entries(&sector).is_empty());
+        sector[510] = 0x55;
+        sector[511] = 0xaa;
+        let mut put = |i: usize, kind: u8, start: u32, count: u32| {
+            let e = 446 + i * 16;
+            sector[e + 4] = kind;
+            sector[e + 8..e + 12].copy_from_slice(&start.to_le_bytes());
+            sector[e + 12..e + 16].copy_from_slice(&count.to_le_bytes());
+        };
+        put(0, MBR_NTFS, 2048, 100_000);
+        put(1, 0x0f, 102_048, 50_000);
+        put(3, 0x83, 0, 10); // starts nowhere: left out
+        let entries = mbr_entries(&sector);
+        assert_eq!(entries, vec![MbrEntry { kind: 7, start: 2048, count: 100_000 }, MbrEntry { kind: 0x0f, start: 102_048, count: 50_000 }]);
+        assert!(is_extended(entries[1].kind) && !is_extended(entries[0].kind));
+        assert!(mbr_entries(&sector[..100]).is_empty());
+    }
+
+    #[test]
+    fn a_fat32_image_mounts_too() {
+        let Some(image) = crate::test_binary("disks/OTWDISK.IMG") else { return };
+        let fs = mount(Arc::new(image)).unwrap();
+        assert_eq!(fs.kind(), "FAT32");
+        assert!(!fs.writable());
+        let listed = fs.list("/").unwrap();
+        let notepad = listed.iter().find(|e| e.name.eq_ignore_ascii_case("NOTEPAD.EXE")).unwrap();
+        assert_eq!(fs.info("/notepad.exe").unwrap().size, notepad.size);
+        assert_eq!(fs.read_file("/NOTEPAD.EXE").unwrap().len() as u64, notepad.size);
+        assert_eq!(fs.info("/nothing").unwrap_err().kind, FsErrorKind::NotFound);
+    }
+}
