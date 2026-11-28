@@ -57,6 +57,7 @@ pub mod user;
 pub mod winsock;
 pub mod firewall;
 pub mod prompt;
+pub mod security;
 pub mod lnk;
 pub mod profile;
 pub mod registry;
@@ -877,6 +878,9 @@ pub struct SharedState {
     pub restart_requested: bool,
     /// The current directory (a guest path such as `C:\\WINDOWS`).
     pub current_dir: Vec<u8>,
+    /// Who the process runs as (`security`): its parent's, or the
+    /// logged-on user's for a program the shell starts.
+    pub token: security::Token,
 }
 
 impl Default for SharedState {
@@ -944,6 +948,7 @@ impl Default for SharedState {
             file_mappings: HashMap::new(),
             mapped_views: HashMap::new(),
             section_bytes: HashMap::new(),
+            token: security::store::default_token(),
         }
     }
 }
@@ -1137,6 +1142,13 @@ impl ApiContext {
         }
         shared.borrow_mut().x64 = image.main().is64;
         shared.borrow_mut().needs_nt = !image.main().is64 && unicode::needs_nt(image.main());
+        {
+            // UAC virtualization: an old 32-bit program, unelevated, that
+            // does not say what it needs (no requestedExecutionLevel).
+            let mut state = shared.borrow_mut();
+            let token = &mut state.token;
+            token.virtualized = !image.main().is64 && !token.elevated && !token.is_legacy() && !image.main().requests_execution_level();
+        }
         if image.main().is64 {
             shared.borrow_mut().heap.add_range(crate::kernel::memory::HEAP64_EXTRA_BASE, crate::kernel::memory::HEAP64_EXTRA_SIZE);
         }
@@ -1521,6 +1533,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::arg_count(named);
         }
+        if dll.eq_ignore_ascii_case("shell32.dll") && *ordinal == 680 {
+            return Some(0);
+        }
         // Windows 95 KERNEL32 ordinal 18 is the private, ordinal-only
         // GetProcessDword(process, index) export.
         if dll.eq_ignore_ascii_case("kernel32.dll") && *ordinal == 18 {
@@ -1543,6 +1558,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         ImportName::Ordinal(_) => unreachable!(),
     };
     if let Some(count) = sync::arg_count(name) {
+        return Some(count);
+    }
+    if let Some(count) = security::api::arg_count(name) {
         return Some(count);
     }
     if dll.eq_ignore_ascii_case("advapi32.dll") {
@@ -1752,6 +1770,10 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::dispatch(ctx, memory, named, args);
         }
+        // SHELL32's IsUserAnAdmin is exported by ordinal only.
+        if dll.eq_ignore_ascii_case("shell32.dll") && *ordinal == 680 {
+            return security::api::dispatch(ctx, memory, "IsUserAnAdmin", args);
+        }
         if dll.eq_ignore_ascii_case("kernel32.dll") && *ordinal == 18 {
             return args
                 .get(1)
@@ -1780,6 +1802,9 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
     if let ImportName::ByName(text) = name {
         if sync::arg_count(text).is_some() {
             return sync::dispatch(ctx, memory, text, args);
+        }
+        if security::api::arg_count(text).is_some() {
+            return security::api::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("rpcrt4.dll") {
             return rpcrt4::dispatch(ctx, memory, text, args);

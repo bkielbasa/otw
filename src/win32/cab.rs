@@ -272,7 +272,14 @@ impl CabSet {
             let bytes = data
                 .get(start..start + file.size as usize)
                 .ok_or_else(|| CabError(format!("{} is outside its folder", file.name)))?;
-            let target = dir.join(file.name.replace('\\', "/"));
+            // Inside `dir` only: a name cannot climb out of it (`..`) or
+            // start again at the root (the folder's access was checked,
+            // not each file's).
+            let relative: Vec<&str> = file.name.split(['\\', '/']).filter(|c| !c.is_empty() && *c != "." && *c != ".." && !c.contains(':')).collect();
+            if relative.is_empty() {
+                continue;
+            }
+            let target = dir.join(relative.join("/"));
             if let Some(parent) = target.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }

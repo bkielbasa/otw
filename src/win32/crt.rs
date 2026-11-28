@@ -14,10 +14,21 @@ use std::{
     path::PathBuf,
 };
 
+use crate::win32::security::{access, Decision, FileOp, Token};
 use crate::win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory};
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own drive C: (this thread only).
+    pub(crate) static TEST_DRIVE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
 
 /// Host directory backing guest drive C:.
 pub fn drive_root() -> PathBuf {
+    #[cfg(test)]
+    if let Some(root) = TEST_DRIVE.with(|d| d.borrow().clone()) {
+        return root;
+    }
     if let Some(root) = std::env::var_os("OTW_DRIVE_C") {
         return PathBuf::from(root);
     }
@@ -79,6 +90,27 @@ fn root_of(drive: u8) -> Option<PathBuf> {
 /// Translate a guest path to a host path. Existing components are matched
 /// case-insensitively; missing ones are kept as given.
 pub fn host_path(guest: &[u8]) -> Option<PathBuf> {
+    translate(guest).map(|(host, _)| host)
+}
+
+/// Whether a directory entry is the one a path component names: its name
+/// in any case, or (on FAT) its 8.3 alias.
+fn names_entry(entry: &std::fs::DirEntry, component: &str) -> bool {
+    if entry.file_name().to_string_lossy().eq_ignore_ascii_case(component) {
+        return true;
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        let short = entry.short_name();
+        !short.is_empty() && short.eq_ignore_ascii_case(component)
+    }
+    #[cfg(feature = "std")]
+    false
+}
+
+/// A guest path's host file and the path spelled as the drive stores it
+/// (`C:\Program Files\x` for `c:\progra~1\X`): what access is decided on.
+fn translate(guest: &[u8]) -> Option<(PathBuf, String)> {
     let text = String::from_utf8_lossy(guest).replace('/', "\\");
     // Win32 file namespace paths (\\?\C:\...) are the plain paths.
     let text = text.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(text);
@@ -87,7 +119,7 @@ pub fn host_path(guest: &[u8]) -> Option<PathBuf> {
     if let Some(name) = upper.strip_prefix("C:\\WINDOWS\\FONTS\\") {
         if !name.contains('\\') && std::env::var_os("OTW_NO_HOST_FONTS").is_none() {
             if let Some(path) = crate::win32::fonts::db().host_path(name) {
-                return Some(path);
+                return Some((path, format!("C:\\WINDOWS\\FONTS\\{name}")));
             }
         }
     }
@@ -100,34 +132,75 @@ pub fn host_path(guest: &[u8]) -> Option<PathBuf> {
     let root = root_of(drive)?;
     let _ = std::fs::create_dir_all(&root);
     let mut path = root.clone();
-    let relative = !rest.starts_with('\\');
-    if relative {
-        // The current directory is the root of C:.
-    }
+    let mut stored: Vec<String> = Vec::new();
     for component in rest.split('\\').filter(|c| !c.is_empty() && *c != ".") {
         if component == ".." {
             if path != root {
                 path.pop();
+                stored.pop();
             }
             continue;
         }
         let matched = std::fs::read_dir(&path).ok().and_then(|entries| {
             entries
                 .filter_map(Result::ok)
-                .find(|entry| {
-                    entry
-                        .file_name()
-                        .to_string_lossy()
-                        .eq_ignore_ascii_case(component)
-                })
+                .find(|entry| names_entry(entry, component))
                 .map(|entry| entry.file_name())
         });
         match matched {
-            Some(name) => path.push(name),
-            None => path.push(component),
+            Some(name) => {
+                stored.push(name.to_string_lossy().into_owned());
+                path.push(name);
+            }
+            None => {
+                stored.push(component.to_string());
+                path.push(component);
+            }
         }
     }
-    Some(path)
+    let guest = format!("{}:\\{}", drive.to_ascii_uppercase() as char, stored.join("\\"));
+    Some((path, guest))
+}
+
+/// The host file behind a guest path for `op`, as the process's token
+/// allows (`security::access`): `Err(5)` (ERROR_ACCESS_DENIED) when it may
+/// not, `Err(3)` off the drives. Every file API comes through here (or
+/// [`host_path_in`] for reading), so a program cannot get around it.
+/// Redirected to the user's virtual store (an old program writing to
+/// `C:\WINDOWS`), the store's file comes back, its folder made — and for
+/// a write to a file only the original has, a copy of the original first,
+/// so the program changes its own copy of what was there.
+pub fn resolve(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    let token = ctx.shared.borrow().token.clone();
+    resolve_as(&token, &absolute(ctx, guest), op)
+}
+
+/// [`resolve`] for a full guest path, as `token` (the shell acting for
+/// its user, a program being loaded).
+pub fn resolve_as(token: &Token, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    let (host, stored) = translate(guest).ok_or(3u32)?;
+    let exists = |path: &str| host_path(path.as_bytes()).is_some_and(|p| p.exists());
+    match access::file(token, op, &stored, &exists) {
+        Decision::Allow => Ok(host),
+        Decision::Deny => {
+            if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+                eprintln!("[access] {} denied {op:?} {stored}", token.user.name);
+            }
+            Err(access::ACCESS_DENIED)
+        }
+        Decision::Redirect(store) => {
+            let target = host_path(store.as_bytes()).ok_or(3u32)?;
+            if op == FileOp::Write {
+                if let Some(parent) = target.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if !target.exists() && host.is_file() {
+                    let _ = std::fs::copy(&host, &target);
+                }
+            }
+            Ok(target)
+        }
+    }
 }
 
 /// A guest path made absolute against the process's current directory
@@ -152,10 +225,26 @@ pub fn absolute(ctx: &ApiContext, guest: &[u8]) -> Vec<u8> {
     path
 }
 
-/// [`host_path`] of a guest path, relative ones resolved against the
-/// current directory.
+/// A virtualized process's virtual-store copy of a folder, when it has
+/// one: its contents show as part of the folder (FindFirstFile).
+pub fn virtual_dir(ctx: &ApiContext, guest: &[u8]) -> Option<PathBuf> {
+    let (_, stored) = translate(&absolute(ctx, guest))?;
+    let token = ctx.shared.borrow().token.clone();
+    let store = access::virtual_store_path(&token, &stored)?;
+    host_path(store.as_bytes()).filter(|p| p.is_dir())
+}
+
+/// The host file behind a guest path, to read or ask about (relative
+/// paths resolved against the current directory): [`resolve`] for
+/// [`FileOp::Read`], `None` when the process may not.
 pub fn host_path_in(ctx: &ApiContext, guest: &[u8]) -> Option<PathBuf> {
-    host_path(&absolute(ctx, guest))
+    match resolve(ctx, guest, FileOp::Read) {
+        Ok(path) => Some(path),
+        Err(code) => {
+            ctx.shared.borrow_mut().last_error = code;
+            None
+        }
+    }
 }
 
 /// Open a host file and register it under a new guest handle.
@@ -168,9 +257,8 @@ pub fn open_file(
     truncate: bool,
     must_not_exist: bool,
 ) -> Result<u32, u32> {
-    let Some(host) = host_path_in(ctx, path) else {
-        return Err(3); // ERROR_PATH_NOT_FOUND
-    };
+    let op = if write || create || truncate { FileOp::Write } else { FileOp::Read };
+    let host = resolve(ctx, path, op)?;
     if must_not_exist && host.exists() {
         return Err(80); // ERROR_FILE_EXISTS
     }
@@ -1181,5 +1269,103 @@ mod tests {
     fn strtol_handles_bases() {
         assert_eq!(parse_long(b"  -42xyz", 10), (-42, 5));
         assert_eq!(parse_long(b"0x1F", 0), (31, 4));
+    }
+}
+
+#[cfg(test)]
+mod access_tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::security::Sid;
+
+    struct Drive(PathBuf);
+
+    impl Drop for Drive {
+        fn drop(&mut self) {
+            TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn drive(tag: &str) -> Drive {
+        let root = std::env::temp_dir().join(format!("otw-access-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["WINDOWS/system32/config", "Program Files/Game", "Users/Alice/Documents", "Users/Bob/Documents", "Users/Public", "ProgramData"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("WINDOWS/WIN.INI"), b"[windows]\r\n").unwrap();
+        std::fs::write(root.join("WINDOWS/system32/config/SAM"), b"secret").unwrap();
+        std::fs::write(root.join("Users/Bob/Documents/diary.txt"), b"bob's").unwrap();
+        TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        Drive(root)
+    }
+
+    fn alice() -> Token {
+        Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", false)
+    }
+
+    fn context(token: Token) -> ApiContext {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = token;
+        ctx
+    }
+
+    #[test]
+    fn every_open_goes_through_the_token() {
+        let drive = drive("open");
+        let ctx = context(alice());
+        // Reading the system is fine; changing it, and anything of Bob's, is not.
+        assert!(open_file(&ctx, b"C:\\WINDOWS\\WIN.INI", true, false, false, false, false).is_ok());
+        assert_eq!(open_file(&ctx, b"C:\\WINDOWS\\WIN.INI", true, true, false, false, false), Err(5));
+        assert_eq!(open_file(&ctx, b"c:\\users\\bob\\documents\\DIARY.TXT", true, false, false, false, false), Err(5));
+        assert_eq!(open_file(&ctx, b"C:\\WINDOWS\\system32\\config\\SAM", true, false, false, false, false), Err(5));
+        // Relative paths and `..` do not get around it.
+        ctx.shared.borrow_mut().current_dir = b"C:\\Users\\Alice".to_vec();
+        assert_eq!(open_file(&ctx, b"..\\Bob\\Documents\\diary.txt", true, false, false, false, false), Err(5));
+        assert!(open_file(&ctx, b"Documents\\mine.txt", true, true, true, true, false).is_ok());
+        assert!(drive.0.join("Users/Alice/Documents/mine.txt").exists());
+        // Shared places are everyone's.
+        assert!(open_file(&ctx, b"C:\\ProgramData\\app.ini", true, true, true, true, false).is_ok());
+        assert!(open_file(&ctx, b"C:\\Users\\Public\\note.txt", true, true, true, true, false).is_ok());
+        // The legacy user (the Linux runner) may change the system, but
+        // not open the account store.
+        let legacy = context(Token::legacy());
+        assert!(open_file(&legacy, b"C:\\WINDOWS\\WIN.INI", true, true, false, false, false).is_ok());
+        assert_eq!(open_file(&legacy, b"C:\\WINDOWS\\SYSTEM32\\CONFIG\\SAM", true, false, false, false, false), Err(5));
+        assert_eq!(host_path_in(&legacy, b"C:\\WINDOWS\\system32\\config\\SAM"), None);
+        assert_eq!(legacy.shared.borrow().last_error, 5);
+    }
+
+    #[test]
+    fn old_programs_write_their_own_copy_of_win_ini() {
+        let drive = drive("virtual");
+        let mut token = alice();
+        token.virtualized = true;
+        let ctx = context(token);
+        let handle = open_file(&ctx, b"C:\\WINDOWS\\WIN.INI", true, true, false, false, false).unwrap();
+        // The original's contents were copied before the program wrote.
+        assert_eq!(read_file(&ctx, handle, 100).unwrap(), b"[windows]\r\n");
+        write_file(&ctx, handle, b"[mine]\r\n").unwrap();
+        close_file(&ctx, handle);
+        let store = drive.0.join("Users/Alice/AppData/Local/VirtualStore/WINDOWS/WIN.INI");
+        assert!(std::fs::read(&store).unwrap().starts_with(b"[windows]"));
+        assert_eq!(std::fs::read(drive.0.join("WINDOWS/WIN.INI")).unwrap(), b"[windows]\r\n", "the real file is untouched");
+        // Reads now see the copy; a new file there is the program's too.
+        assert_eq!(resolve(&ctx, b"C:\\WINDOWS\\WIN.INI", FileOp::Read).unwrap(), store);
+        assert!(open_file(&ctx, b"C:\\Program Files\\Game\\scores.dat", true, true, true, true, false).is_ok());
+        assert!(drive.0.join("Users/Alice/AppData/Local/VirtualStore/Program Files/Game/scores.dat").exists());
+        assert!(virtual_dir(&ctx, b"C:\\Program Files\\Game").is_some());
+        // Executables are refused, not redirected.
+        assert_eq!(open_file(&ctx, b"C:\\Program Files\\Game\\GAME.EXE", true, true, true, true, false), Err(5));
+    }
+
+    #[test]
+    fn paths_are_spelled_as_stored() {
+        let _drive = drive("spell");
+        let (_, stored) = translate(b"c:\\program files\\GAME\\..\\game\\x.dat").unwrap();
+        assert_eq!(stored, "C:\\Program Files\\Game\\x.dat");
     }
 }

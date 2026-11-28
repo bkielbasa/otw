@@ -1121,7 +1121,11 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
         let doing = std::doing("wait: objects");
         let me = ctx.shared.borrow().pid;
         if crate::win32::kobj::terminated(me) {
-            // Another process ended this one: stop here for good.
+            // Another process ended this one. The kernel ends it when the
+            // call returns (bare metal); on Linux it stops here for good.
+            #[cfg(not(feature = "std"))]
+            return Outcome::Timeout;
+            #[cfg(feature = "std")]
             loop {
                 crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_secs(1)));
             }

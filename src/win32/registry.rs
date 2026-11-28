@@ -3,8 +3,16 @@
 //! One tree serves every program, as in Windows, and is kept on drive C: in
 //! `C:\WINDOWS\REGISTRY.REG`, a REGEDIT4 file, so what an installer
 //! registers is there the next time a program runs. `HKEY_CLASSES_ROOT` is
-//! `HKEY_LOCAL_MACHINE\SOFTWARE\Classes` and `HKEY_CURRENT_USER` is
-//! `HKEY_USERS\.DEFAULT`, as on Windows 95 without user profiles.
+//! `HKEY_LOCAL_MACHINE\SOFTWARE\Classes` and `HKEY_CURRENT_USER` is the
+//! process's user's `HKEY_USERS\<SID>` (`HKEY_USERS\.DEFAULT` for the
+//! legacy user, as on Windows 95 without user profiles); a new user's
+//! starts as a copy of `.DEFAULT`.
+//!
+//! What a process may read and write is the token's to say
+//! (`security::access`): `HKEY_LOCAL_MACHINE` is read-only without
+//! elevation, other users' keys are closed; an old program's writes under
+//! `HKEY_LOCAL_MACHINE\SOFTWARE` go to its user's virtual store, and its
+//! reads see that store over the real keys.
 //!
 //! Names are case-insensitive and keep the case they were created with.
 //! String data is stored in the ANSI code page (as Windows 95 does) and
@@ -22,10 +30,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::win32::security::{access, Decision, RegOp, Token};
 use crate::win32::{crt, read_cstr, ApiContext, ApiOutcome, GuestMemory};
 
 const SUCCESS: u32 = 0;
 const NOT_FOUND: u32 = 2;
+const ACCESS_DENIED: u32 = 5;
 const BAD_HANDLE: u32 = 6;
 const INVALID_PARAMETER: u32 = 87;
 const MORE_DATA: u32 = 234;
@@ -147,6 +157,30 @@ thread_local! {
     /// The registry file is left to another process (this host thread runs
     /// one started alongside its parent, which owns the file).
     static READ_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What `HKEY_CURRENT_USER` is on this thread (its process's user's key).
+    static CURRENT_USER: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Make `HKEY_CURRENT_USER` the key `hkcu` (`HKEY_USERS\<SID>`) for what
+/// this thread does next.
+pub fn set_current_user(hkcu: &[String]) {
+    CURRENT_USER.with(|user| {
+        let mut user = user.borrow_mut();
+        if *user != hkcu {
+            *user = hkcu.to_vec();
+        }
+    });
+}
+
+fn current_user() -> Vec<String> {
+    CURRENT_USER.with(|user| {
+        let user = user.borrow();
+        if user.len() == 2 {
+            user.clone()
+        } else {
+            split("HKEY_USERS\\.DEFAULT")
+        }
+    })
 }
 
 /// Keep this host thread's changes to the registry in memory.
@@ -164,7 +198,7 @@ fn split(path: &str) -> Vec<String> {
 fn root_path(key: u32) -> Option<Vec<String>> {
     Some(split(match key {
         0x8000_0000 => "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes",
-        0x8000_0001 => "HKEY_USERS\\.DEFAULT",
+        0x8000_0001 => return Some(current_user()),
         0x8000_0002 => "HKEY_LOCAL_MACHINE",
         0x8000_0003 => "HKEY_USERS",
         0x8000_0005 => "HKEY_LOCAL_MACHINE\\Config\\0001",
@@ -519,6 +553,26 @@ fn canonical(path: &str) -> Vec<String> {
     full
 }
 
+/// Give a user their `HKEY_CURRENT_USER` (`hkcu`, `HKEY_USERS\\<SID>`)
+/// the first time: a copy of the defaults (`HKEY_USERS\\.DEFAULT`). Saved at
+/// once, for the user's programs to find.
+pub fn ensure_user_hive(hkcu: &str) {
+    let path = canonical(hkcu);
+    with(|r| {
+        if r.root.find(&path).is_some() {
+            return;
+        }
+        let defaults = r.root.find(&split("HKEY_USERS\\.DEFAULT")).cloned().unwrap_or_default();
+        r.root.create(&path);
+        let key = r.root.find_mut(&path).expect("created");
+        let name = key.name.clone();
+        *key = defaults;
+        key.name = name;
+        r.changed(&path);
+        r.save();
+    });
+}
+
 /// Write pending changes to drive C:.
 pub fn flush() {
     REGISTRY.with(|cell| {
@@ -801,6 +855,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     }
     let wide = name.ends_with('W');
     let base = name.strip_suffix('A').or_else(|| name.strip_suffix('W')).unwrap_or(name);
+    let token = ctx.shared.borrow().token.clone();
+    set_current_user(&token.hkcu());
     // Windows NT's own keys are not there for Windows 95 programs.
     let windows_95 = { let shared = ctx.shared.borrow(); !shared.x64 && !shared.needs_nt };
     if windows_95 && matches!(base, "RegOpenKey" | "RegOpenKeyEx") {
@@ -811,7 +867,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
         }
     }
-    let status = call(memory, base, wide, args);
+    let status = call(memory, &token, base, wide, args);
     if std::env::var_os("OTW_TRACE_REGISTRY").is_some() {
         let sub = match base {
             "RegCloseKey" | "RegFlushKey" | "RegEnumKey" | "RegEnumKeyEx" | "RegEnumValue"
@@ -824,7 +880,70 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     Some(ApiOutcome::new(status, count))
 }
 
-fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &[u32]) -> u32 {
+/// Where a write to the key at `path` goes, if the token allows it: the
+/// key itself, or its copy in the virtual store.
+fn write_target(token: &Token, path: &[String]) -> Result<Vec<String>, u32> {
+    match access::registry(token, RegOp::Write, path) {
+        Decision::Allow => Ok(path.to_vec()),
+        Decision::Deny => Err(ACCESS_DENIED),
+        Decision::Redirect(store) => Ok(split(&store)),
+    }
+}
+
+fn may_read(token: &Token, path: &[String]) -> bool {
+    access::registry(token, RegOp::Read, path) != Decision::Deny
+}
+
+/// The keys a read of `path` looks at, the one that wins first: the
+/// virtual store's copy (for a virtualized process), then the key.
+fn read_paths(token: &Token, path: &[String]) -> Vec<Vec<String>> {
+    let mut paths = Vec::new();
+    if let Some(store) = access::registry_virtual_path(token, path) {
+        paths.push(store);
+    }
+    paths.push(path.to_vec());
+    paths
+}
+
+/// A key's subkeys' names as the token sees them (the virtual store's
+/// first), `None` when the key is not there.
+fn merged_subkeys(root: &Key, paths: &[Vec<String>]) -> Option<Vec<String>> {
+    let mut found = false;
+    let mut names: Vec<String> = Vec::new();
+    for path in paths {
+        if let Some(key) = root.find(path) {
+            found = true;
+            for sub in &key.subkeys {
+                if !names.iter().any(|n| n.eq_ignore_ascii_case(&sub.name)) {
+                    names.push(sub.name.clone());
+                }
+            }
+        }
+    }
+    found.then_some(names)
+}
+
+fn merged_values(root: &Key, paths: &[Vec<String>]) -> Option<Vec<Value>> {
+    let mut found = false;
+    let mut values: Vec<Value> = Vec::new();
+    for path in paths {
+        if let Some(key) = root.find(path) {
+            found = true;
+            for value in &key.values {
+                if !values.iter().any(|v| v.name.eq_ignore_ascii_case(&value.name)) {
+                    values.push(value.clone());
+                }
+            }
+        }
+    }
+    found.then_some(values)
+}
+
+/// Access rights that change a key (KEY_SET_VALUE, KEY_CREATE_SUB_KEY,
+/// DELETE, WRITE_DAC, WRITE_OWNER).
+const WRITE_ACCESS: u32 = 0x0002 | 0x0004 | 0x0001_0000 | 0x0004_0000 | 0x0008_0000;
+
+fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide: bool, args: &[u32]) -> u32 {
     let Some(base) = with(|r| r.path(args[0])) else {
         return BAD_HANDLE;
     };
@@ -854,18 +973,41 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
             if out == 0 {
                 return INVALID_PARAMETER;
             }
-            let result = with(|r| {
-                let existed = if name.starts_with("RegCreate") {
-                    let existed = r.root.create(&path);
-                    if !existed {
-                        r.changed(&path);
+            let creating = name.starts_with("RegCreate");
+            // Opening for writing is a write (Windows refuses it at once).
+            let writing = creating || (name == "RegOpenKeyEx" && args[3] & WRITE_ACCESS != 0);
+            let target = if writing {
+                match write_target(token, &path) {
+                    Ok(target) => Some(target),
+                    Err(code) => {
+                        let _ = memory.write_ptr(out, 0);
+                        return code;
                     }
-                    existed
-                } else if r.root.find(&path).is_none() {
+                }
+            } else if may_read(token, &path) {
+                None
+            } else {
+                let _ = memory.write_ptr(out, 0);
+                return ACCESS_DENIED;
+            };
+            let readable = read_paths(token, &path);
+            let result = with(|r| {
+                let exists = readable.iter().any(|p| r.root.find(p).is_some());
+                let existed = if creating {
+                    let target = target.as_ref().expect("a write");
+                    // The key, or its virtual-store copy, made.
+                    let made = !r.root.create(target);
+                    if made {
+                        r.changed(target);
+                    }
+                    exists || !made
+                } else if !exists {
                     return None;
                 } else {
                     true
                 };
+                // The handle names the key itself; reads and writes through
+                // it find the virtual store again.
                 Some((r.open(path), existed))
             });
             match result {
@@ -884,50 +1026,73 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
         }
         "RegDeleteKey" => {
             let path = sub_path(memory, args[1]);
-            let Some((last, parent)) = path.split_last() else {
+            let target = match write_target(token, &path) {
+                Ok(target) => target,
+                Err(code) => return code,
+            };
+            let Some((last, parent)) = target.split_last() else {
                 return INVALID_PARAMETER;
             };
             with(|r| {
-                let Some(parent) = r.root.find_mut(parent) else {
-                    return NOT_FOUND;
-                };
-                let before = parent.subkeys.len();
-                parent.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(last));
-                if parent.subkeys.len() == before {
-                    return NOT_FOUND;
+                let removed = r.root.find_mut(parent).is_some_and(|parent| {
+                    let before = parent.subkeys.len();
+                    parent.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(last));
+                    parent.subkeys.len() != before
+                });
+                if removed {
+                    r.changed(&target);
+                    SUCCESS
+                } else if target != path && r.root.find(&path).is_some() {
+                    // Only the virtual store's copy is the program's to delete.
+                    ACCESS_DENIED
+                } else {
+                    NOT_FOUND
                 }
-                r.changed(&path);
-                SUCCESS
             })
         }
         "RegDeleteValue" => {
             let value = read_name(memory, args[1], wide);
+            let target = match write_target(token, &base) {
+                Ok(target) => target,
+                Err(code) => return code,
+            };
             with(|r| {
-                let Some(key) = r.root.find_mut(&base) else {
-                    return NOT_FOUND;
-                };
-                let before = key.values.len();
-                key.values.retain(|v| !v.name.eq_ignore_ascii_case(&value));
-                if key.values.len() == before {
-                    return NOT_FOUND;
+                let removed = r.root.find_mut(&target).is_some_and(|key| {
+                    let before = key.values.len();
+                    key.values.retain(|v| !v.name.eq_ignore_ascii_case(&value));
+                    key.values.len() != before
+                });
+                if removed {
+                    r.changed(&target);
+                    SUCCESS
+                } else if target != base && r.root.find(&base).and_then(|k| k.value(&value)).is_some() {
+                    ACCESS_DENIED
+                } else {
+                    NOT_FOUND
                 }
-                r.changed(&base);
-                SUCCESS
             })
         }
         "RegSetValue" => {
             // RegSetValue(key, subkey, REG_SZ, data, length): a subkey's default.
             let path = sub_path(memory, args[1]);
+            let target = match write_target(token, &path) {
+                Ok(target) => target,
+                Err(code) => return code,
+            };
             let text = if wide { read_wide(memory, args[3]) } else { read_cstr(memory, args[3]) };
             with(|r| {
-                r.root.create(&path);
-                r.root.find_mut(&path).expect("created").set_value("", REG_SZ, sz(&text));
-                r.changed(&path);
+                r.root.create(&target);
+                r.root.find_mut(&target).expect("created").set_value("", REG_SZ, sz(&text));
+                r.changed(&target);
                 SUCCESS
             })
         }
         "RegSetValueEx" => {
             let value = read_name(memory, args[1], wide);
+            let target = match write_target(token, &base) {
+                Ok(target) => target,
+                Err(code) => return code,
+            };
             let kind = args[3];
             let mut data = memory.read_bytes(args[4], args[5] as usize).unwrap_or_default();
             if is_string(kind) {
@@ -940,11 +1105,13 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
                 }
             }
             with(|r| {
-                let Some(key) = r.root.find_mut(&base) else {
+                if r.root.find(&base).is_none() && r.root.find(&target).is_none() {
                     return BAD_HANDLE;
-                };
-                key.set_value(&value, kind, data);
-                r.changed(&base);
+                }
+                // The first write of a virtualized key makes its copy.
+                r.root.create(&target);
+                r.root.find_mut(&target).expect("created").set_value(&value, kind, data);
+                r.changed(&target);
                 SUCCESS
             })
         }
@@ -952,9 +1119,16 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
             // RegQueryValue(key, subkey, data, &size): a subkey's default, ""
             // when it has none.
             let path = sub_path(memory, args[1]);
+            if !may_read(token, &path) {
+                return ACCESS_DENIED;
+            }
+            let paths = read_paths(token, &path);
             let Some(data) = with(|r| {
-                let key = r.root.find(&path)?;
-                Some(match key.value("") {
+                let keys: Vec<&Key> = paths.iter().filter_map(|p| r.root.find(p)).collect();
+                if keys.is_empty() {
+                    return None;
+                }
+                Some(match keys.iter().find_map(|k| k.value("")) {
                     Some(value) if is_string(value.kind) => value.data.clone(),
                     _ => vec![0],
                 })
@@ -965,8 +1139,12 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
         }
         "RegQueryValueEx" => {
             let value = read_name(memory, args[1], wide);
+            if !may_read(token, &base) {
+                return ACCESS_DENIED;
+            }
+            let paths = read_paths(token, &base);
             let Some((kind, data)) = with(|r| {
-                let found = r.root.find(&base)?.value(&value)?;
+                let found = paths.iter().filter_map(|p| r.root.find(p)).find_map(|k| k.value(&value))?;
                 Some((found.kind, found.data.clone()))
             }) else {
                 return NOT_FOUND;
@@ -977,12 +1155,11 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
             write_data(memory, &visible(kind, &data, wide), args[4], args[5])
         }
         "RegEnumKey" | "RegEnumKeyEx" => {
-            let Some(child) = with(|r| {
-                r.root
-                    .find(&base)
-                    .and_then(|key| key.subkeys.get(args[1] as usize))
-                    .map(|key| key.name.clone())
-            }) else {
+            if !may_read(token, &base) {
+                return ACCESS_DENIED;
+            }
+            let paths = read_paths(token, &base);
+            let Some(child) = with(|r| merged_subkeys(&r.root, &paths).and_then(|names| names.get(args[1] as usize).cloned())) else {
                 return NO_MORE_ITEMS;
             };
             if name == "RegEnumKey" {
@@ -1009,8 +1186,11 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
         }
         "RegEnumValue" => {
             // (key, index, name, &name_len, reserved, &type, data, &data_size)
-            let Some(value) = with(|r| r.root.find(&base)?.values.get(args[1] as usize).cloned())
-            else {
+            if !may_read(token, &base) {
+                return ACCESS_DENIED;
+            }
+            let paths = read_paths(token, &base);
+            let Some(value) = with(|r| merged_values(&r.root, &paths).and_then(|values| values.get(args[1] as usize).cloned())) else {
                 return NO_MORE_ITEMS;
             };
             let capacity = memory.read_u32(args[3]).unwrap_or(0);
@@ -1027,16 +1207,21 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
             // (key, class, &class_len, reserved, &subkeys, &max_subkey_len,
             //  &max_class_len, &values, &max_value_name_len, &max_value_len,
             //  &security_descriptor_size, &last_write_time)
+            if !may_read(token, &base) {
+                return ACCESS_DENIED;
+            }
+            let paths = read_paths(token, &base);
             let Some(info) = with(|r| {
-                let key = r.root.find(&base)?;
+                let subkeys = merged_subkeys(&r.root, &paths)?;
+                let values = merged_values(&r.root, &paths)?;
                 let unit = if wide { 2 } else { 1 };
                 Some([
-                    key.subkeys.len() as u32,
-                    key.subkeys.iter().map(|k| k.name.len() as u32).max().unwrap_or(0),
+                    subkeys.len() as u32,
+                    subkeys.iter().map(|k| k.len() as u32).max().unwrap_or(0),
                     0,
-                    key.values.len() as u32,
-                    key.values.iter().map(|v| v.name.len() as u32).max().unwrap_or(0),
-                    key.values
+                    values.len() as u32,
+                    values.iter().map(|v| v.name.len() as u32).max().unwrap_or(0),
+                    values
                         .iter()
                         .map(|v| v.data.len() as u32 * if is_string(v.kind) { unit } else { 1 })
                         .max()
@@ -1182,5 +1367,154 @@ mod tests {
         assert!(disk.find(&rules).and_then(|k| k.value("R1")).is_some());
         assert!(disk.find(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Second")).is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Guest memory for calling the registry functions: flat, from 0.
+    struct Flat(Vec<u8>);
+
+    impl GuestMemory for Flat {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.get(va as usize..va as usize + len).map(<[u8]>::to_vec)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.get_mut(va as usize..va as usize + bytes.len())?.copy_from_slice(bytes);
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+    }
+
+    /// Call a registry function with strings at 0x100.. and out-values at 0x10.
+    struct Calls {
+        token: Token,
+        memory: Flat,
+    }
+
+    const OUT: u32 = 0x10;
+    const NAME: u32 = 0x100;
+    const VALUE: u32 = 0x200;
+    const DATA: u32 = 0x300;
+
+    impl Calls {
+        fn new(token: Token) -> Self {
+            set_current_user(&token.hkcu());
+            Self { token, memory: Flat(vec![0; 0x1000]) }
+        }
+        fn put(&mut self, at: u32, text: &str) {
+            let _ = self.memory.write_bytes(at, &[text.as_bytes(), &[0]].concat());
+        }
+        fn create(&mut self, root: u32, path: &str) -> Result<u32, u32> {
+            self.put(NAME, path);
+            let status = call(&mut self.memory, &self.token, "RegCreateKey", false, &[root, NAME, OUT]);
+            if status == SUCCESS { Ok(self.memory.read_u32(OUT).unwrap()) } else { Err(status) }
+        }
+        fn open(&mut self, root: u32, path: &str, access: u32) -> Result<u32, u32> {
+            self.put(NAME, path);
+            let status = call(&mut self.memory, &self.token, "RegOpenKeyEx", false, &[root, NAME, 0, access, OUT]);
+            if status == SUCCESS { Ok(self.memory.read_u32(OUT).unwrap()) } else { Err(status) }
+        }
+        fn set(&mut self, key: u32, value: &str, data: &str) -> u32 {
+            self.put(VALUE, value);
+            self.put(DATA, data);
+            call(&mut self.memory, &self.token, "RegSetValueEx", false, &[key, VALUE, 0, REG_SZ, DATA, data.len() as u32 + 1])
+        }
+        fn get(&mut self, key: u32, value: &str) -> Option<String> {
+            self.put(VALUE, value);
+            let _ = self.memory.write_u32(0x20, 0x80);
+            let status = call(&mut self.memory, &self.token, "RegQueryValueEx", false, &[key, VALUE, 0, 0, 0x400, 0x20]);
+            (status == SUCCESS).then(|| String::from_utf8_lossy(&read_cstr(&mut self.memory, 0x400)).into_owned())
+        }
+    }
+
+    fn drive(tag: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("otw-registry-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        root
+    }
+
+    fn user(rid: u32, elevated: bool) -> Token {
+        Token::user("U", crate::win32::security::Sid::new(5, &[21, 1, 2, 3, rid]), true, &format!("C:\\Users\\U{rid}"), elevated)
+    }
+
+    const HKCU: u32 = 0x8000_0001;
+    const HKLM: u32 = 0x8000_0002;
+    const HKU: u32 = 0x8000_0003;
+
+    #[test]
+    fn hkcu_is_the_users_own_key_and_others_are_closed() {
+        let root = drive("hkcu");
+        let mut alice = Calls::new(user(1000, false));
+        let key = alice.create(HKCU, "Software\\App").unwrap();
+        assert_eq!(alice.set(key, "Colour", "blue"), SUCCESS);
+        assert!(key_exists("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\App"));
+        assert!(!key_exists("HKEY_USERS\\.DEFAULT\\Software\\App"));
+        let mut bob = Calls::new(user(1001, false));
+        assert_eq!(bob.open(HKU, "S-1-5-21-1-2-3-1000\\Software\\App", 1), Err(ACCESS_DENIED));
+        assert_eq!(bob.create(HKU, "S-1-5-21-1-2-3-1000\\Software\\Evil"), Err(ACCESS_DENIED));
+        let key = bob.open(HKCU, "Software\\App", 1);
+        assert_eq!(key, Err(NOT_FOUND), "Bob's HKCU is his own");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_machines_keys_need_elevation() {
+        let root = drive("hklm");
+        let mut admin = Calls::new(user(1000, true));
+        let key = admin.create(HKLM, "SOFTWARE\\Vendor").unwrap();
+        assert_eq!(admin.set(key, "Version", "1"), SUCCESS);
+        let mut limited = Calls::new(user(1000, false));
+        let key = limited.open(HKLM, "SOFTWARE\\Vendor", 1).unwrap();
+        assert_eq!(limited.get(key, "Version").as_deref(), Some("1"));
+        assert_eq!(limited.set(key, "Version", "2"), ACCESS_DENIED);
+        assert_eq!(limited.open(HKLM, "SOFTWARE\\Vendor", 0xF003F), Err(ACCESS_DENIED));
+        assert_eq!(limited.create(HKLM, "SOFTWARE\\Other"), Err(ACCESS_DENIED));
+        assert_eq!(limited.create(HKLM, "SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\X"), Err(ACCESS_DENIED));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn old_programs_write_hklm_software_into_their_virtual_store() {
+        let root = drive("virtual");
+        let mut admin = Calls::new(user(1000, true));
+        let key = admin.create(HKLM, "SOFTWARE\\Game").unwrap();
+        assert_eq!(admin.set(key, "Path", "C:\\Game"), SUCCESS);
+        assert_eq!(admin.set(key, "Level", "1"), SUCCESS);
+        let mut token = user(1000, false);
+        token.virtualized = true;
+        let mut game = Calls::new(token);
+        let key = game.create(HKLM, "SOFTWARE\\Game").unwrap();
+        assert_eq!(game.set(key, "Level", "7"), SUCCESS);
+        // Its own value wins; the others still come from the real key.
+        assert_eq!(game.get(key, "Level").as_deref(), Some("7"));
+        assert_eq!(game.get(key, "Path").as_deref(), Some("C:\\Game"));
+        assert_eq!(query("HKEY_LOCAL_MACHINE\\SOFTWARE\\Game", "Level").unwrap().1, b"1");
+        assert_eq!(
+            query("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\Game", "Level").unwrap().1,
+            b"7"
+        );
+        // Deleting the real key is not the program's to do.
+        game.put(NAME, "Path");
+        assert_eq!(call(&mut game.memory, &game.token, "RegDeleteValue", false, &[key, NAME]), ACCESS_DENIED);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn new_users_start_from_the_defaults() {
+        let root = drive("hive");
+        set("HKEY_USERS\\.DEFAULT\\Control Panel\\Desktop", "Wallpaper", REG_SZ, b"(None)");
+        ensure_user_hive("HKEY_USERS\\S-1-5-21-1-2-3-1005");
+        assert_eq!(query("HKEY_USERS\\S-1-5-21-1-2-3-1005\\Control Panel\\Desktop", "Wallpaper").unwrap().1, b"(None)");
+        // Only once: what the user changed stays.
+        set("HKEY_USERS\\S-1-5-21-1-2-3-1005\\Control Panel\\Desktop", "Wallpaper", REG_SZ, b"x.bmp");
+        ensure_user_hive("HKEY_USERS\\S-1-5-21-1-2-3-1005");
+        assert_eq!(query("HKEY_USERS\\S-1-5-21-1-2-3-1005\\Control Panel\\Desktop", "Wallpaper").unwrap().1, b"x.bmp");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

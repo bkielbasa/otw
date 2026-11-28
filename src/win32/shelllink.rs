@@ -305,7 +305,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "Save" => {
             let path = string(memory, args[1], true);
             let bytes = lnk::write(&get(ctx));
-            let saved = crt::host_path_in(ctx, path.as_bytes()).is_some_and(|p| std::fs::write(p, bytes).is_ok());
+            let target = crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write);
+            if target.is_err() {
+                return ok(0x8007_0005); // E_ACCESSDENIED
+            }
+            let saved = target.is_ok_and(|p| std::fs::write(p, bytes).is_ok());
             if saved {
                 if let Some(entry) = ctx.shared.borrow_mut().shell_links.get_mut(&object) {
                     entry.dirty = false;

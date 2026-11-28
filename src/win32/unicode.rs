@@ -1019,8 +1019,16 @@ fn native<M: GuestMemory + ?Sized>(
         }
         "GetFileAttributesExW" => {
             let path = wide_to_ansi(&read_wstr(memory, args[0]));
-            match crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::metadata(p).ok()) {
-                Some(meta) => {
+            match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(p).ok()) {
+                Err(code) => {
+                    set_last_error(ctx, code);
+                    0
+                }
+                Ok(None) => {
+                    set_last_error(ctx, 2);
+                    0
+                }
+                Ok(Some(meta)) => {
                     let attributes: u32 = if meta.is_dir() { 0x10 } else { 0x20 };
                     let modified = meta
                         .modified()
@@ -1036,10 +1044,6 @@ fn native<M: GuestMemory + ?Sized>(
                     data.extend_from_slice(&(meta.len() as u32).to_le_bytes());
                     let _ = memory.write_bytes(args[2], &data);
                     1
-                }
-                None => {
-                    set_last_error(ctx, 2);
-                    0
                 }
             }
         }
@@ -1392,7 +1396,7 @@ fn native<M: GuestMemory + ?Sized>(
             // The desktop and virtual folders as class items; file-system
             // folders by path.
             match crate::win32::shellfolder::special_items(args[1]).or_else(|| {
-                special_folder(args[1]).and_then(|path| crate::win32::shellfolder::path_items("", path))
+                special_folder(ctx, args[1]).and_then(|path| crate::win32::shellfolder::path_items("", &path))
             }) {
                 Some(list) => {
                     let pidl = crate::win32::shellfolder::alloc_list(ctx, memory, &list);
@@ -1414,9 +1418,9 @@ fn native<M: GuestMemory + ?Sized>(
         },
         "SHGetSpecialFolderPathW" | "SHGetFolderPathW" => {
             let (csidl, out) = if name == "SHGetFolderPathW" { (args[1] & 0xFF, args[4]) } else { (args[2] & 0xFF, args[1]) };
-            match special_folder(csidl) {
+            match special_folder(ctx, csidl) {
                 Some(path) => {
-                    let _ = crate::win32::crt::host_path_in(ctx, path.as_bytes()).map(std::fs::create_dir_all);
+                    let _ = crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write).map(std::fs::create_dir_all);
                     write_wide(memory, out, &ansi_to_wide(path.as_bytes()), true);
                     if name == "SHGetFolderPathW" { 0 } else { 1 }
                 }
@@ -1477,30 +1481,9 @@ fn native<M: GuestMemory + ?Sized>(
 }
 
 /// Paths of the special folders (`CSIDL_*`).
-pub(crate) fn special_folder(csidl: u32) -> Option<&'static str> {
-    Some(match csidl & 0xFF {
-        0x00 | 0x10 | 0x19 => "C:\\WINDOWS\\Desktop",
-        0x02 | 0x17 => "C:\\WINDOWS\\Start Menu\\Programs",
-        0x05 | 0x0C | 0x2E => "C:\\My Documents",
-        0x07 | 0x18 => "C:\\WINDOWS\\Start Menu\\Programs\\StartUp",
-        0x0B | 0x16 => "C:\\WINDOWS\\Start Menu",
-        0x1A | 0x1C | 0x23 => "C:\\WINDOWS\\Application Data",
-        0x06 => "C:\\WINDOWS\\Favorites",
-        0x08 => "C:\\WINDOWS\\Recent",
-        0x09 => "C:\\WINDOWS\\SendTo",
-        0x13 => "C:\\WINDOWS\\NetHood",
-        0x14 => "C:\\WINDOWS\\Fonts",
-        0x15 => "C:\\WINDOWS\\ShellNew",
-        0x20 => "C:\\WINDOWS\\Temporary Internet Files",
-        0x21 => "C:\\WINDOWS\\Cookies",
-        0x22 => "C:\\WINDOWS\\History",
-        0x24 => "C:\\WINDOWS",
-        0x25 => "C:\\WINDOWS\\SYSTEM",
-        0x26 => "C:\\Program Files",
-        0x2B => "C:\\Program Files\\Common Files",
-        0x28 => "C:\\WINDOWS",
-        _ => return None,
-    })
+pub(crate) fn special_folder(ctx: &ApiContext, csidl: u32) -> Option<String> {
+    let token = ctx.shared.borrow().token.clone();
+    crate::win32::security::profile::special_folder(&token, csidl)
 }
 
 /// An item ID list for a file-system path (see `shellfolder`).

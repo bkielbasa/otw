@@ -178,14 +178,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let (from_dir, to_dir) = (name(memory, args[3]), name(memory, args[4]));
             let from = format!("{}\\{source}", from_dir.trim_end_matches('\\'));
             let to = format!("{}\\{target}", to_dir.trim_end_matches('\\'));
-            let copied = match (crt::host_path_in(ctx, from.as_bytes()), crt::host_path_in(ctx, to.as_bytes())) {
-                (Some(from), Some(to)) => std::fs::copy(from, to).is_ok(),
+            let target = crt::resolve(ctx, to.as_bytes(), crate::win32::security::FileOp::Write);
+            let copied = match (crt::host_path_in(ctx, from.as_bytes()), &target) {
+                (Some(from), Ok(to)) => std::fs::copy(from, to).is_ok(),
                 _ => false,
             };
             if args[7] != 0 {
                 let _ = memory.write_u32(args[7], 0);
             }
-            if copied { 0 } else { 0x20 } // VIF_CANNOTREADSRC
+            match target {
+                Err(5) => 0x800, // VIF_ACCESSVIOLATION
+                _ if copied => 0,
+                _ => 0x20, // VIF_CANNOTREADSRC
+            }
         }
         "VerFindFileA" => {
             // (flags, file, Windows dir, application dir, &current dir,

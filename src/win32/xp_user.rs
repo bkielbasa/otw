@@ -14,7 +14,9 @@ use crate::{
         crt,
         gdi::{self, sys_color},
         gfx::{self, Rect, Rgb},
-        read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory,
+        read_cstr,
+        security::FileOp,
+        unicode, ApiContext, ApiOutcome, GuestMemory,
     },
 };
 
@@ -371,7 +373,12 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()
 /// SHFileOperation's move, copy, delete and rename on drive C:.
 fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u8>]) -> u32 {
     for (index, source) in from.iter().enumerate() {
-        let Some(source_host) = crt::host_path_in(ctx, source) else { return 2 };
+        let source_op = if function == 2 { FileOp::Read } else { FileOp::Delete };
+        let source_host = match crt::resolve(ctx, source, source_op) {
+            Ok(host) => host,
+            Err(5) => return 0x78, // DE_ACCESSDENIEDSRC
+            Err(_) => return 2,
+        };
         let result = match function {
             3 => {
                 if source_host.is_dir() {
@@ -382,13 +389,19 @@ fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u
             }
             1 | 2 | 4 => {
                 let target = to.get(index).or(to.first()).cloned().unwrap_or_default();
-                let Some(mut target_host) = crt::host_path_in(ctx, &target) else { return 2 };
                 // Into an existing folder unless renaming one item.
-                if target_host.is_dir() && function != 4 {
+                let mut target = target;
+                if function != 4 && crt::host_path_in(ctx, &target).is_some_and(|host| host.is_dir()) {
                     if let Some(name) = source_host.file_name() {
-                        target_host = target_host.join(name);
+                        target.push(b'\\');
+                        target.extend_from_slice(name.to_string_lossy().as_bytes());
                     }
                 }
+                let target_host = match crt::resolve(ctx, &target, FileOp::Write) {
+                    Ok(host) => host,
+                    Err(5) => return 0x78, // DE_ACCESSDENIEDSRC
+                    Err(_) => return 2,
+                };
                 match function {
                     2 => copy_tree(&source_host, &target_host),
                     _ => std::fs::rename(&source_host, &target_host),

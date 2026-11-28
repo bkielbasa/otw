@@ -123,6 +123,7 @@ impl Kernel {
                     size: e.size as u64,
                     name: e.name,
                     modified: if e.modified != 0 { e.modified } else { self.boot_unix_time },
+                    short_name: e.short_name,
                 })
                 .collect(),
         )
@@ -130,7 +131,7 @@ impl Kernel {
 
     fn volume_info(&self, path: &str) -> Option<FileInfo> {
         if path.is_empty() {
-            return Some(FileInfo { name: String::new(), directory: true, size: 0, modified: self.boot_unix_time });
+            return Some(FileInfo { name: String::new(), directory: true, size: 0, modified: self.boot_unix_time, ..FileInfo::default() });
         }
         let wanted = name(path);
         self.volume_list(parent(path))?.into_iter().find(|e| e.name.eq_ignore_ascii_case(wanted))
@@ -227,10 +228,11 @@ impl System for Kernel {
                 directory: false,
                 size: data.len() as u64,
                 modified: self.unix_time(),
+                ..FileInfo::default()
             });
         }
         if self.directories.lock().contains(&key(&path)) {
-            return Some(FileInfo { name: name(&path).to_string(), directory: true, size: 0, modified: self.unix_time() });
+            return Some(FileInfo { name: name(&path).to_string(), directory: true, size: 0, modified: self.unix_time(), ..FileInfo::default() });
         }
         self.volume_info(&path)
     }
@@ -250,13 +252,13 @@ impl System for Kernel {
             let short = &p[prefix.len()..];
             entries.retain(|e| !e.name.eq_ignore_ascii_case(short));
             if let Some((name, data)) = entry {
-                entries.push(FileInfo { name: name.clone(), directory: false, size: data.len() as u64, modified: self.unix_time() });
+                entries.push(FileInfo { name: name.clone(), directory: false, size: data.len() as u64, modified: self.unix_time(), ..FileInfo::default() });
             }
         }
         for p in self.directories.lock().iter().filter(|p| direct(p)) {
             let short = &p[prefix.len()..];
             if !entries.iter().any(|e| e.name.eq_ignore_ascii_case(short)) {
-                entries.push(FileInfo { name: short.to_string(), directory: true, size: 0, modified: self.unix_time() });
+                entries.push(FileInfo { name: short.to_string(), directory: true, size: 0, modified: self.unix_time(), ..FileInfo::default() });
             }
         }
         Some(entries)

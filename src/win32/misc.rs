@@ -15,16 +15,21 @@ use crate::{
     win32::{unicode, ApiContext, ApiOutcome, GuestMemory},
 };
 
-/// Where downloads go (FOLDERID_Downloads; it has no CSIDL).
-pub const DOWNLOADS: &str = "C:\\My Documents\\Downloads";
-
-/// The path of a known folder (`FOLDERID_*`, as its 16 bytes): those that
-/// have a CSIDL, and Downloads.
-fn known_folder(id: &[u8]) -> Option<&'static str> {
+/// The path of a known folder (`FOLDERID_*`, as its 16 bytes) for the
+/// process's user: those that have a CSIDL, and Downloads.
+fn known_folder(token: &crate::win32::security::Token, id: &[u8]) -> Option<String> {
     let known = [
         ("B4BFCC3A-DB2C-424C-B029-7FE99A87C641", 0x10), // Desktop
         ("FDD39AD0-238F-46AF-ADB4-6C85480369C7", 0x05), // Documents
-        ("33E28130-4E1E-4676-835A-98395C3BC3BB", 0x05), // Pictures
+        ("33E28130-4E1E-4676-835A-98395C3BC3BB", 0x27), // Pictures
+        ("4BD8D571-6D19-48D3-BE97-422220080E43", 0x0D), // Music
+        ("18989B1D-99B5-455B-841C-AB7C74E4DDFC", 0x0E), // Videos
+        ("5E6C858F-0E22-4760-9AFE-EA3317B67173", 0x28), // Profile
+        ("DFDF76A2-C82A-4D63-906A-5644AC457385", 0x00), // Public (below)
+        ("C4AA340D-F20F-4863-AFEF-F87EF2E6BA25", 0x19), // PublicDesktop
+        ("ED4824AF-DCE4-45A8-81E2-FC7965083634", 0x2E), // PublicDocuments
+        ("0139D44E-6AFE-49F2-8690-3DAFCAE6FFB8", 0x17), // CommonPrograms
+        ("A4115719-D62E-491D-AA7C-E74B8BE3B067", 0x16), // CommonStartMenu
         ("3EB685DB-65F9-4CF6-A03A-E3EF65729F3D", 0x1A), // RoamingAppData
         ("F1B32785-6FBA-4FCF-9D55-7B8E7F157091", 0x1C), // LocalAppData
         ("62AB5D82-FDC1-4DC3-A9DD-070D1D495D97", 0x23), // ProgramData
@@ -39,9 +44,12 @@ fn known_folder(id: &[u8]) -> Option<&'static str> {
     ];
     let is = |text: &str| crate::win32::shell::parse_guid(text).is_some_and(|g| g.as_slice() == id);
     if is("374DE290-123F-4565-9164-39C4925E467B") {
-        return Some(DOWNLOADS);
+        return Some(crate::win32::security::profile::Folders::of(token).downloads);
     }
-    known.iter().find(|(text, _)| is(text)).and_then(|(_, c)| crate::win32::unicode::special_folder(*c))
+    if is("DFDF76A2-C82A-4D63-906A-5644AC457385") {
+        return Some(crate::win32::security::profile::PUBLIC.to_string());
+    }
+    known.iter().find(|(text, _)| is(text)).and_then(|(_, c)| crate::win32::security::profile::special_folder(token, *c))
 }
 
 /// Replace `%NAME%` with the Windows 95 environment's value.
@@ -57,10 +65,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "IsDBCSLeadByteEx" | "TerminateThread" | "UnhookWindowsHook" | "WaitForInputIdle" => 2,
         "OpenEventA" | "OpenEventW" | "OpenProcess" | "CharNextExA" | "CoGetInterfaceAndReleaseStream" => 3,
         "FormatMessageA" => 7,
-        "CharPrevExA" | "OpenThreadToken" => 4,
-        "WNetGetConnectionA" | "WNetGetConnectionW" | "QueryDosDeviceA" | "OpenProcessToken"
-        | "LookupPrivilegeValueA" | "ModifyWorldTransform" => 3,
-        "EqualSid" | "SetGraphicsMode" | "GetLogicalDriveStringsA" | "RegUnLoadKeyA" | "ExcludeUpdateRgn"
+        "CharPrevExA" => 4,
+        "WNetGetConnectionA" | "WNetGetConnectionW" | "QueryDosDeviceA" | "ModifyWorldTransform" => 3,
+        "SetGraphicsMode" | "GetLogicalDriveStringsA" | "RegUnLoadKeyA" | "ExcludeUpdateRgn"
         | "GetWindowWord" | "DdeAccessData" | "ExitWindowsEx" | "WNetConnectionDialog" | "WNetCancelConnectionA"
         | "LZCopy" => 2,
         "MakeCriticalSectionGlobal" => 1,
@@ -90,10 +97,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "WNetGetLastErrorA" => 5,
         "VerFindFileA" => 8,
         "ChangeServiceConfigA" => 11,
-        "FreeSid" => 1,
-        "GetTokenInformation" => 5,
-        "AdjustTokenPrivileges" => 6,
-        "AllocateAndInitializeSid" => 11,
         "GetQueueStatus" | "WindowFromDC" | "CoFileTimeNow" => 1,
         "GetExitCodeThread" | "ValidateRgn" | "SetEnhMetaFileBits" | "SetMetaFileBitsEx" => 2,
         "OpenFileMappingA" | "OpenFileMappingW" | "OpenFile" | "GetRegionData"
@@ -118,7 +121,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CreateIconFromResourceEx" => 7,
         "DeviceIoControl" | "EnumServicesStatusA" => 8,
         "CreateFontW" => 14,
-        "GetUserNameA" | "GetUserNameW" | "InitializeSecurityDescriptor" | "GetKeyboardLayoutList" => 2,
+        "InitializeSecurityDescriptor" | "GetKeyboardLayoutList" => 2,
         "SetSecurityDescriptorDacl" => 4,
         "ReleaseMutex" | "GetSystemInfo" | "GetNativeSystemInfo" | "IsBadCodePtr" | "ReinitializeCriticalSection"
         | "SetClipboardViewer" | "DdeDisconnect" | "DdeUninitialize" | "SetKeyboardState"
@@ -204,20 +207,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             0
         }
         "TerminateThread" => 0,
-        // Windows 95 has no security: these NT functions are not
-        // implemented there.
-        "OpenProcessToken" | "LookupPrivilegeValueA" | "GetTokenInformation"
-        | "AdjustTokenPrivileges" | "AllocateAndInitializeSid" => {
-            ctx.shared.borrow_mut().last_error = 120; // ERROR_CALL_NOT_IMPLEMENTED
-            0
-        }
-        // OpenThreadToken(thread, access, as self, &token): the thread
-        // impersonates no one (callers then take the process's token).
-        "OpenThreadToken" => {
-            ctx.shared.borrow_mut().last_error = 1008; // ERROR_NO_TOKEN
-            0
-        }
-        "EqualSid" | "FreeSid" => 0,
         "GetFileSizeEx" => match crate::win32::crt::file_size(ctx, args[0]) {
             Some(size) => {
                 let _ = memory.write_bytes(args[1], &size.to_le_bytes());
@@ -249,13 +238,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         // that have a CSIDL, and Downloads, as a CoTaskMemAlloc'd string.
         "SHGetKnownFolderPath" => {
             let id = memory.read_bytes(args[0], 16).unwrap_or_default();
-            let folder = known_folder(&id);
+            let token = ctx.shared.borrow().token.clone();
+            let folder = known_folder(&token, &id);
             match folder {
                 Some(path) => {
                     let units: Vec<u16> = path.encode_utf16().chain([0]).collect();
                     let block = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2).unwrap_or(0);
                     crate::win32::unicode::write_wide(memory, block, &units, false);
-                    if let Some(host) = crate::win32::crt::host_path(path.as_bytes()) {
+                    // The user's own folders are made when first asked for.
+                    if let Ok(host) = crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write) {
                         let _ = std::fs::create_dir_all(host);
                     }
                     let _ = memory.write_ptr(args[3], u64::from(block));
@@ -342,20 +333,21 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             } else {
                 let from = crate::win32::read_cstr(memory, args[0]);
                 let to = if args[1] == 0 { Vec::new() } else { crate::win32::read_cstr(memory, args[1]) };
-                let from_host = crate::win32::crt::host_path_in(ctx, &from);
+                use crate::win32::security::FileOp;
+                let from_host = crate::win32::crt::resolve(ctx, &from, FileOp::Delete);
                 let result = match (from_host, to.is_empty()) {
-                    (Some(from), true) => std::fs::remove_file(from).is_ok(),
-                    (Some(from), false) => match crate::win32::crt::host_path_in(ctx, &to) {
-                        Some(to) if to.exists() && args[2] & MOVEFILE_REPLACE_EXISTING == 0 => false,
-                        Some(to) => std::fs::rename(from, to).is_ok(),
-                        None => false,
+                    (Ok(from), true) => std::fs::remove_file(from).map_err(|_| 5),
+                    (Ok(from), false) => match crate::win32::crt::resolve(ctx, &to, FileOp::Write) {
+                        Ok(to) if to.exists() && args[2] & MOVEFILE_REPLACE_EXISTING == 0 => Err(183), // ERROR_ALREADY_EXISTS
+                        Ok(to) => std::fs::rename(from, to).map_err(|_| 5),
+                        Err(code) => Err(code),
                     },
-                    _ => false,
+                    (Err(code), _) => Err(code),
                 };
-                if !result {
-                    ctx.shared.borrow_mut().last_error = 5;
+                if let Err(code) = result {
+                    ctx.shared.borrow_mut().last_error = code;
                 }
-                u32::from(result)
+                u32::from(result.is_ok())
             }
         }
         "EnumResourceTypesA" => 1,
@@ -510,24 +502,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             0
         }
         // ── ADVAPI32 ──
-        "GetUserNameA" | "GetUserNameW" => {
-            // (buffer, &size in characters, including the terminator)
-            let user = b"OTW";
-            let capacity = memory.read_u32(args[1]).unwrap_or(0);
-            let _ = memory.write_u32(args[1], user.len() as u32 + 1);
-            if capacity <= user.len() as u32 {
-                ctx.shared.borrow_mut().last_error = 122;
-                0
-            } else {
-                let data: Vec<u8> = if name.ends_with('W') {
-                    user.iter().flat_map(|&b| [b, 0]).chain([0, 0]).collect()
-                } else {
-                    user.iter().copied().chain([0]).collect()
-                };
-                let _ = memory.write_bytes(args[0], &data);
-                1
-            }
-        }
         "InitializeSecurityDescriptor" | "SetSecurityDescriptorDacl" => 1,
         "FormatMessageA" => format_message(ctx, memory, args),
         "GetThreadLocale" => 0x0409,
@@ -577,7 +551,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // start (installers registering their DLLs) runs now.
             eprintln!("[process] ExitWindowsEx {:#x}: restart requested", args[0]);
             ctx.shared.borrow_mut().restart_requested = true;
-            run_once(ctx, memory);
+            // What runs at the start (renames of system files, HKLM's
+            // RunOnce) runs with the system's rights: only an elevated
+            // process may set it going.
+            if ctx.shared.borrow().token.elevated {
+                run_once(ctx, memory);
+            }
             1
         }
         // No network connections.
@@ -977,7 +956,8 @@ pub fn run_once<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
 /// does when it starts: files that were in use when an installer replaced
 /// them (`target=source`, or `NUL=file` to delete).
 fn apply_wininit(ctx: &ApiContext) {
-    let Some(ini) = crate::win32::crt::host_path_in(ctx, b"C:\\WINDOWS\\WININIT.INI") else {
+    // The real file (not a program's virtual-store copy): Windows applies it.
+    let Some(ini) = crate::win32::crt::host_path(b"C:\\WINDOWS\\WININIT.INI") else {
         return;
     };
     let Ok(text) = std::fs::read(&ini) else {
@@ -994,13 +974,13 @@ fn apply_wininit(ctx: &ApiContext) {
         let Some((target, source)) = line.split_once('=').filter(|_| in_rename) else {
             continue;
         };
-        let Some(source_host) = crate::win32::crt::host_path_in(ctx, source.trim().as_bytes()) else {
+        let Some(source_host) = crate::win32::crt::host_path(&crate::win32::crt::absolute(ctx, source.trim().as_bytes())) else {
             continue;
         };
         if target.trim().eq_ignore_ascii_case("NUL") {
             let _ = if source_host.is_dir() { std::fs::remove_dir_all(&source_host) } else { std::fs::remove_file(&source_host) };
             eprintln!("[process] WININIT: delete {}", source.trim());
-        } else if let Some(target_host) = crate::win32::crt::host_path_in(ctx, target.trim().as_bytes()) {
+        } else if let Some(target_host) = crate::win32::crt::host_path(&crate::win32::crt::absolute(ctx, target.trim().as_bytes())) {
             let _ = std::fs::remove_file(&target_host);
             let moved = std::fs::rename(&source_host, &target_host).is_ok();
             eprintln!("[process] WININIT: {} -> {}: {}", source.trim(), target.trim(), if moved { "ok" } else { "failed" });
@@ -1070,13 +1050,6 @@ mod tests {
     }
 
     #[test]
-    fn threads_have_no_token_of_their_own() {
-        let ctx = ApiContext::default();
-        assert_eq!(dispatch(&ctx, &mut NoMemory, "OpenThreadToken", &[u32::MAX - 1, 8, 1, 0x100]).unwrap().value, 0);
-        assert_eq!(ctx.shared.borrow().last_error, 1008);
-    }
-
-    #[test]
     fn char_prev_ex_steps_back_one_byte() {
         let ctx = ApiContext::default();
         let prev = |start: u32, current: u32| dispatch(&ctx, &mut NoMemory, "CharPrevExA", &[0, start, current, 0]).unwrap().value;
@@ -1086,10 +1059,18 @@ mod tests {
 
     #[test]
     fn known_folders() {
-        assert_eq!(known_folder(&id("374DE290-123F-4565-9164-39C4925E467B")), Some("C:\\My Documents\\Downloads"));
-        assert_eq!(known_folder(&id("FDD39AD0-238F-46AF-ADB4-6C85480369C7")), Some("C:\\My Documents"));
-        assert_eq!(known_folder(&id("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")), Some("C:\\WINDOWS\\Desktop"));
-        assert_eq!(known_folder(&id("00000000-0000-0000-0000-000000000001")), None);
-        assert_eq!(known_folder(&[]), None);
+        let legacy = crate::win32::security::Token::legacy();
+        let known = |id: &[u8]| known_folder(&legacy, id);
+        assert_eq!(known(&id("374DE290-123F-4565-9164-39C4925E467B")).as_deref(), Some("C:\\My Documents\\Downloads"));
+        assert_eq!(known(&id("FDD39AD0-238F-46AF-ADB4-6C85480369C7")).as_deref(), Some("C:\\My Documents"));
+        assert_eq!(known(&id("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")).as_deref(), Some("C:\\WINDOWS\\Desktop"));
+        assert_eq!(known(&id("00000000-0000-0000-0000-000000000001")), None);
+        assert_eq!(known(&[]), None);
+        let alice = crate::win32::security::Token::user("Alice", crate::win32::security::Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\Alice", false);
+        let known = |id: &[u8]| known_folder(&alice, id);
+        assert_eq!(known(&id("374DE290-123F-4565-9164-39C4925E467B")).as_deref(), Some("C:\\Users\\Alice\\Downloads"));
+        assert_eq!(known(&id("3EB685DB-65F9-4CF6-A03A-E3EF65729F3D")).as_deref(), Some("C:\\Users\\Alice\\AppData\\Roaming"));
+        assert_eq!(known(&id("62AB5D82-FDC1-4DC3-A9DD-070D1D495D97")).as_deref(), Some("C:\\ProgramData"));
+        assert_eq!(known(&id("DFDF76A2-C82A-4D63-906A-5644AC457385")).as_deref(), Some("C:\\Users\\Public"));
     }
 }

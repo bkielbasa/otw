@@ -194,7 +194,16 @@ fn load(ctx: &ApiContext, file: &[u8]) -> Ini {
 }
 
 fn save(ctx: &ApiContext, file: &[u8], ini: &Ini) -> bool {
-    crt::host_path_in(ctx, &file_path(ctx, file)).is_some_and(|path| std::fs::write(path, ini.render()).is_ok())
+    // Writing WIN.INI or a program's INI file in C:\\WINDOWS: an old
+    // program's change goes to its virtual store when it may not write
+    // there (see `security::access`).
+    match crt::resolve(ctx, &file_path(ctx, file), crate::win32::security::FileOp::Write) {
+        Ok(path) => std::fs::write(path, ini.render()).is_ok(),
+        Err(code) => {
+            ctx.shared.borrow_mut().last_error = code;
+            false
+        }
+    }
 }
 
 /// Read a string argument (NULL stays `None`).

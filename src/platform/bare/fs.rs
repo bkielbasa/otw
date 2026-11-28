@@ -185,6 +185,10 @@ impl DirEntry {
     pub fn file_type(&self) -> io::Result<FileType> {
         Ok(FileType { directory: self.info.directory })
     }
+    /// The entry's 8.3 name, when FAT keeps one beside its long name.
+    pub fn short_name(&self) -> &str {
+        &self.info.short_name
+    }
 }
 
 pub struct ReadDir(alloc::vec::IntoIter<DirEntry>);
@@ -255,6 +259,7 @@ impl File {
                 directory: file.directory,
                 size: file.data.len() as u64,
                 modified: system().unix_time(),
+                short_name: String::new(),
             },
         })
     }

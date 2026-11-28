@@ -11,11 +11,12 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{crt, inf::Inf, module, read_cstr, user, write_cstr, ApiContext, ApiOutcome, GuestMemory},
+    win32::{crt, inf::Inf, module, read_cstr, security::FileOp, user, write_cstr, ApiContext, ApiOutcome, GuestMemory},
 };
 
 const S_OK: u32 = 0;
 const E_FAIL: u32 = 0x8000_4005;
+const E_ACCESSDENIED: u32 = 0x8007_0005;
 const E_INVALIDARG: u32 = 0x8007_0057;
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -116,7 +117,10 @@ fn copy_files(ctx: &ApiContext, inf: &Inf, section: &str) {
         for (target, source) in inf.copy_list(&list) {
             let from = format!("{}\\{source}", inf.dir.trim_end_matches('\\'));
             let to = format!("{}\\{target}", dir.trim_end_matches('\\'));
-            let (Some(from_host), Some(to_host)) = (crt::host_path_in(ctx, from.as_bytes()), crt::host_path_in(ctx, to.as_bytes())) else {
+            let (Some(from_host), Ok(to_host)) = (crt::host_path_in(ctx, from.as_bytes()), crt::resolve(ctx, to.as_bytes(), FileOp::Write)) else {
+                if trace() {
+                    eprintln!("[setup] copy {from} to {to}: not allowed");
+                }
                 continue;
             };
             let source_file = if from_host.is_file() {
@@ -353,16 +357,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "DelNode" => {
             let path = text(memory, args[0]);
-            match crt::host_path_in(ctx, path.as_bytes()) {
-                Some(host) if host.is_dir() => {
+            match crt::resolve(ctx, path.as_bytes(), FileOp::Delete) {
+                Ok(host) if host.is_dir() => {
                     let _ = std::fs::remove_dir_all(host);
                     S_OK
                 }
-                Some(host) => {
+                Ok(host) => {
                     let _ = std::fs::remove_file(host);
                     S_OK
                 }
-                None => E_FAIL,
+                Err(_) => E_ACCESSDENIED,
             }
         }
         "ExtractFiles" => {
@@ -372,7 +376,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let wanted: Option<Vec<String>> = (args[3] != 0).then(|| {
                 text(memory, args[3]).split(':').filter(|n| !n.is_empty()).map(str::to_owned).collect()
             });
-            let (Some(cab_host), Some(dir_host)) = (crt::host_path_in(ctx, cabinet.as_bytes()), crt::host_path_in(ctx, folder.as_bytes())) else {
+            let (Some(cab_host), Ok(dir_host)) = (crt::host_path_in(ctx, cabinet.as_bytes()), crt::resolve(ctx, folder.as_bytes(), FileOp::Write)) else {
                 return Some(ApiOutcome::new(E_FAIL, count));
             };
             let _ = std::fs::create_dir_all(&dir_host);
@@ -393,19 +397,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // rundll32 form: (window, instance, "path,flags", show)
             let command = text(memory, args[2]);
             let path = command.split(',').next().unwrap_or("").trim().to_owned();
-            match crt::host_path_in(ctx, path.as_bytes()) {
-                Some(host) if host.is_dir() => {
+            match crt::resolve(ctx, path.as_bytes(), FileOp::Delete) {
+                Ok(host) if host.is_dir() => {
                     let _ = std::fs::remove_dir_all(host);
                     S_OK
                 }
-                Some(host) => {
+                Ok(host) => {
                     let _ = std::fs::remove_file(host);
                     S_OK
                 }
-                None => E_FAIL,
+                Err(_) => E_ACCESSDENIED,
             }
         }
-        "IsNTAdmin" => 1,
+        "IsNTAdmin" => u32::from(ctx.shared.borrow().token.is_admin()),
         "NeedRebootInit" | "NeedReboot" => 0,
         // Backups for uninstalling are not kept.
         "RegSaveRestore" | "FileSaveRestore" | "FileSaveMarkNotExist" | "AddDelBackupEntry"
@@ -430,7 +434,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // The INF may still be in the cabinet.
             let missing = crt::host_path_in(ctx, inf_path.as_bytes()).is_none_or(|host| !host.is_file());
             if missing && !cab.is_empty() {
-                if let (Some(cab_host), Some(dir)) = (crt::host_path_in(ctx, cab.as_bytes()), crt::host_path_in(ctx, source.as_bytes())) {
+                if let (Some(cab_host), Ok(dir)) = (crt::host_path_in(ctx, cab.as_bytes()), crt::resolve(ctx, source.as_bytes(), FileOp::Write)) {
                     let wanted = [inf_name.rsplit('\\').next().unwrap_or(&inf_name).to_owned()];
                     let _ = crate::win32::cab::CabSet::open(&cab_host).and_then(|set| set.extract(&dir, Some(&wanted)));
                 }

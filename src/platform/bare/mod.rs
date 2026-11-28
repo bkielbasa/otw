@@ -16,13 +16,16 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 /// A file or directory, as the system reports it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct FileInfo {
     pub name: String,
     pub directory: bool,
     pub size: u64,
     /// Seconds since 1970.
     pub modified: u64,
+    /// The 8.3 name FAT keeps beside a long one (empty if none is known):
+    /// paths may name the entry by it.
+    pub short_name: String,
 }
 
 /// What the kernel provides. Paths are `/`-separated and absolute.

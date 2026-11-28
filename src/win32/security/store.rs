@@ -1,0 +1,140 @@
+//! The account store on drive C: (`C:\WINDOWS\system32\config\SAM`), read
+//! and written only here, by the kernel: the file layer refuses it to
+//! every program (`access`). Also the logged-on session, whose token the
+//! programs the shell starts get, and setting up a user's profile.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::sync::{Mutex, PoisonError};
+
+use super::accounts::{Account, Accounts};
+use super::profile::{self, Folders};
+use super::token::Token;
+use crate::win32::crt;
+
+/// Where the accounts are kept.
+pub const SAM: &str = "C:\\WINDOWS\\system32\\config\\SAM";
+
+/// Fresh random bytes (salts, the machine id).
+pub fn random(length: usize) -> Vec<u8> {
+    let mut bytes = vec![0u8; length];
+    crate::win32::nt::fill_random(&mut bytes, 0x5A11);
+    bytes
+}
+
+/// The accounts on drive C: (none yet: an empty store with a new machine id).
+pub fn load() -> Accounts {
+    let text = crt::host_path(SAM.as_bytes()).and_then(|path| std::fs::read(path).ok());
+    match text.map(|t| Accounts::parse(&String::from_utf8_lossy(&t))) {
+        Some(Ok(accounts)) => accounts,
+        Some(Err(error)) => {
+            eprintln!("OTW: {error}; starting with no accounts");
+            fresh()
+        }
+        None => fresh(),
+    }
+}
+
+fn fresh() -> Accounts {
+    let bytes = random(12);
+    let word = |i: usize| u32::from_le_bytes(bytes[i..i + 4].try_into().expect("four bytes")) & 0x7FFF_FFFF;
+    Accounts::new([word(0), word(4), word(8)])
+}
+
+pub fn save(accounts: &Accounts) -> Result<(), String> {
+    let path = crt::host_path(SAM.as_bytes()).ok_or("no drive C:")?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, accounts.serialize()).map_err(|e| e.to_string())?;
+    *RUNNER.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    Ok(())
+}
+
+/// An account's token (unelevated unless asked).
+pub fn token_for(accounts: &Accounts, account: &Account, elevated: bool) -> Token {
+    Token::user(&account.name, accounts.sid(account), account.is_admin(), &profile::profile_path(&account.profile), elevated)
+}
+
+/// The logged-on user: the shell's programs run as them.
+#[cfg(not(test))]
+static SESSION: Mutex<Option<Token>> = Mutex::new(None);
+// Tests log on in parallel: each thread its own session.
+#[cfg(test)]
+thread_local! {
+    static SESSION: std::cell::RefCell<Option<Token>> = const { std::cell::RefCell::new(None) };
+}
+/// The Linux runner's user, by drive C: (see `default_token`).
+static RUNNER: Mutex<Option<(String, Token)>> = Mutex::new(None);
+
+#[cfg(not(test))]
+fn set_session(token: Option<Token>) {
+    *SESSION.lock().unwrap_or_else(PoisonError::into_inner) = token;
+}
+
+#[cfg(test)]
+fn set_session(token: Option<Token>) {
+    SESSION.with(|s| *s.borrow_mut() = token);
+}
+
+pub fn session() -> Option<Token> {
+    #[cfg(not(test))]
+    return SESSION.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    #[cfg(test)]
+    return SESSION.with(|s| s.borrow().clone());
+}
+
+pub fn begin_session(token: Token) {
+    set_session(Some(token));
+}
+
+pub fn end_session() {
+    set_session(None);
+}
+
+/// The token of a process nobody started (no parent to inherit from): the
+/// logged-on user's. With nobody logged on — the Linux test runner — the
+/// account named by `OTW_USER`, else the first administrator, elevated;
+/// on a drive with no accounts, the legacy user (Windows 95 without
+/// profiles), as OTW always ran.
+pub fn default_token() -> Token {
+    if let Some(token) = session() {
+        return token;
+    }
+    let root = crt::drive_root().to_string_lossy().into_owned();
+    let mut cached = RUNNER.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((at, token)) = cached.as_ref() {
+        if *at == root {
+            return token.clone();
+        }
+    }
+    let accounts = load();
+    let wanted = std::env::var("OTW_USER").ok();
+    let account = match &wanted {
+        Some(name) => accounts.find(name),
+        None => accounts.list().iter().find(|a| a.is_admin()),
+    };
+    // Off Linux nobody runs unattended: without a session, no elevation.
+    let elevated = cfg!(feature = "std");
+    let token = account.map(|a| token_for(&accounts, a, elevated)).unwrap_or_else(Token::legacy);
+    *cached = Some((root, token.clone()));
+    token
+}
+
+/// Make the user's profile (its folders, the shared ones, its registry
+/// hive from the defaults) if it is not there yet.
+pub fn prepare_profile(token: &Token) {
+    if token.is_legacy() {
+        return;
+    }
+    let folders = Folders::of(token);
+    for dir in folders.to_create().into_iter().chain(profile::SHARED_FOLDERS.iter().copied()).chain([&folders.local[..], &folders.roaming[..]]) {
+        if let Some(host) = crt::host_path(dir.as_bytes()) {
+            let _ = std::fs::create_dir_all(host);
+        }
+    }
+    crate::win32::registry::ensure_user_hive(&token.hkcu().join("\\"));
+}

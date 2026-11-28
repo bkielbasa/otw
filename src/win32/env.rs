@@ -1,6 +1,7 @@
 //! The process environment: the variables Windows sets up (the Windows
-//! folder, the temporary folder, the program files folder, and for 64-bit
-//! programs the NT ones such as `OS` and `USERPROFILE`), and those a
+//! folder, the temporary folder, the program files folder, for 64-bit
+//! programs the NT ones such as `OS`, and the user's name and folders —
+//! `USERNAME`, `USERPROFILE`, `APPDATA`, … — from the token), and those a
 //! program sets. Host variables named `OTW_ENV_<NAME>` add `<NAME>`, to
 //! pass settings to a guest (e.g. `OTW_ENV_MOZ_CRASHREPORTER_DISABLE=1`).
 
@@ -16,7 +17,7 @@ pub struct State {
     vars: Option<Vec<(String, String)>>,
 }
 
-fn defaults(x64: bool) -> Vec<(String, String)> {
+fn defaults(x64: bool, token: &crate::win32::security::Token) -> Vec<(String, String)> {
     let mut vars: Vec<(&str, &str)> = vec![
         ("COMSPEC", "C:\\COMMAND.COM"),
         ("PATH", "C:\\WINDOWS;C:\\WINDOWS\\COMMAND"),
@@ -45,6 +46,13 @@ fn defaults(x64: bool) -> Vec<(String, String)> {
         ]);
     }
     let mut vars: Vec<(String, String)> = vars.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    // A user's own name and folders (the legacy user keeps Windows 95's).
+    if let Some(user) = crate::win32::security::profile::environment(token) {
+        for (name, value) in user {
+            vars.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+            vars.push((name.to_string(), value));
+        }
+    }
     for (key, value) in std::env::vars() {
         if let Some(name) = key.strip_prefix("OTW_ENV_") {
             vars.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
@@ -55,9 +63,12 @@ fn defaults(x64: bool) -> Vec<(String, String)> {
 }
 
 fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) -> R {
-    let x64 = ctx.shared.borrow().x64;
+    let (x64, token) = {
+        let shared = ctx.shared.borrow();
+        (shared.x64, shared.token.clone())
+    };
     let mut shared = ctx.shared.borrow_mut();
-    let vars = shared.env.vars.get_or_insert_with(|| defaults(x64));
+    let vars = shared.env.vars.get_or_insert_with(|| defaults(x64, &token));
     f(vars)
 }
 
@@ -115,4 +126,35 @@ pub fn set_all(state: &mut State, block: &[String]) {
         })
         .collect();
     state.vars = Some(vars);
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::security::{Sid, Token};
+
+    #[test]
+    fn a_user_gets_their_own_names_and_folders() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\Alice", false);
+        assert_eq!(get(&ctx, "username").as_deref(), Some("Alice"));
+        assert_eq!(get(&ctx, "USERPROFILE").as_deref(), Some("C:\\Users\\Alice"));
+        assert_eq!(get(&ctx, "APPDATA").as_deref(), Some("C:\\Users\\Alice\\AppData\\Roaming"));
+        assert_eq!(get(&ctx, "TEMP").as_deref(), Some("C:\\Users\\Alice\\AppData\\Local\\Temp"));
+        assert_eq!(expand(&ctx, "%HOMEDRIVE%%HOMEPATH%"), "C:\\Users\\Alice");
+        // Windows 95's own variables stay.
+        assert_eq!(get(&ctx, "windir").as_deref(), Some("C:\\WINDOWS"));
+    }
+
+    #[test]
+    fn the_legacy_user_keeps_windows_95s_environment() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = Token::legacy();
+        assert_eq!(get(&ctx, "TEMP").as_deref(), Some("C:\\WINDOWS\\TEMP"));
+        assert_eq!(get(&ctx, "USERPROFILE"), None);
+    }
 }

@@ -313,15 +313,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let path = String::from_utf8_lossy(&read_aw(memory, args[0])).into_owned();
             unicode::make_pidl(ctx, memory, &path)
         }
-        "SHCloneSpecialIDList" => match unicode::special_folder(args[1]) {
-            Some(path) => unicode::make_pidl(ctx, memory, path),
+        "SHCloneSpecialIDList" => match unicode::special_folder(ctx, args[1]) {
+            Some(path) => unicode::make_pidl(ctx, memory, &path),
             None => 0,
         },
         "SHGetSpecialFolderPath" | "SHGetSpecialFolderPathA" => {
             // (owner, buffer, csidl, create): ANSI on Windows 95.
-            match unicode::special_folder(args[2]) {
+            match unicode::special_folder(ctx, args[2]) {
                 Some(path) => {
-                    if let Some(host) = crate::win32::crt::host_path_in(ctx, path.as_bytes()) {
+                    if let Ok(host) = crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write) {
                         let _ = std::fs::create_dir_all(host);
                     }
                     let _ = crate::win32::write_cstr(memory, args[1], path.as_bytes());
@@ -332,9 +332,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "SHCreateDirectory" => {
             let path = read_aw(memory, args[1]);
-            match crate::win32::crt::host_path_in(ctx, &path) {
-                Some(host) if std::fs::create_dir_all(&host).is_ok() => 0,
-                _ => 3, // ERROR_PATH_NOT_FOUND
+            match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write) {
+                Ok(host) if std::fs::create_dir_all(&host).is_ok() => 0,
+                Ok(_) => 3, // ERROR_PATH_NOT_FOUND
+                Err(code) => code,
             }
         }
         "SHCLSIDFromString" => {

@@ -3665,6 +3665,11 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
                 }
             }
         }
+        // Ended from outside (its user logged off): the kernel ends it as
+        // soon as this call returns.
+        if crate::win32::kobj::terminated(ctx.shared.borrow().pid) {
+            return Some(GuestMessage { hwnd: 0, message: WM_QUIT, wparam: 0, lparam: 0 });
+        }
         let started = std::time::Instant::now();
         memory.sync_memory();
         memory.pump(true);

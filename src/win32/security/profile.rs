@@ -1,0 +1,296 @@
+//! Where a user's things are: the profile folder `C:\Users\<name>` with
+//! Desktop, Documents and AppData, the shared folders (`C:\Users\Public`,
+//! `C:\ProgramData` with the all-users Start Menu), the environment
+//! variables that name them, and the shell folders (CSIDL) programs ask
+//! for. The legacy user keeps Windows 95's folders in `C:\WINDOWS`.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::token::Token;
+
+pub const USERS: &str = "C:\\Users";
+pub const PUBLIC: &str = "C:\\Users\\Public";
+pub const PROGRAM_DATA: &str = "C:\\ProgramData";
+/// The all-users Start Menu, where installers put shortcuts for everyone.
+pub const COMMON_START_MENU: &str = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu";
+pub const COMMON_PROGRAMS: &str = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs";
+pub const COMMON_DESKTOP: &str = "C:\\Users\\Public\\Desktop";
+pub const COMMON_DOCUMENTS: &str = "C:\\Users\\Public\\Documents";
+
+/// A user's folders (guest paths).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folders {
+    pub profile: String,
+    pub desktop: String,
+    pub documents: String,
+    pub downloads: String,
+    pub roaming: String,
+    pub local: String,
+    pub start_menu: String,
+    pub programs: String,
+    pub startup: String,
+    pub favorites: String,
+    pub recent: String,
+    pub send_to: String,
+    pub templates: String,
+    pub temp: String,
+    pub cookies: String,
+    pub history: String,
+    pub cache: String,
+    pub pictures: String,
+    pub music: String,
+    pub videos: String,
+}
+
+impl Folders {
+    /// The folders of a profile at `profile` (`C:\Users\Alice`).
+    pub fn of_profile(profile: &str) -> Self {
+        let p = profile.trim_end_matches('\\');
+        let roaming = format!("{p}\\AppData\\Roaming");
+        let local = format!("{p}\\AppData\\Local");
+        let windows = format!("{roaming}\\Microsoft\\Windows");
+        let start_menu = format!("{windows}\\Start Menu");
+        let programs = format!("{start_menu}\\Programs");
+        Self {
+            profile: p.to_string(),
+            desktop: format!("{p}\\Desktop"),
+            documents: format!("{p}\\Documents"),
+            downloads: format!("{p}\\Downloads"),
+            startup: format!("{programs}\\Startup"),
+            recent: format!("{windows}\\Recent"),
+            send_to: format!("{windows}\\SendTo"),
+            templates: format!("{windows}\\Templates"),
+            cookies: format!("{windows}\\Cookies"),
+            history: format!("{local}\\Microsoft\\Windows\\History"),
+            cache: format!("{local}\\Microsoft\\Windows\\INetCache"),
+            temp: format!("{local}\\Temp"),
+            favorites: format!("{p}\\Favorites"),
+            pictures: format!("{p}\\Pictures"),
+            music: format!("{p}\\Music"),
+            videos: format!("{p}\\Videos"),
+            start_menu,
+            programs,
+            roaming,
+            local,
+        }
+    }
+
+    /// Windows 95's folders, for the legacy user.
+    pub fn legacy() -> Self {
+        let s = |text: &str| text.to_string();
+        Self {
+            profile: s("C:\\WINDOWS"),
+            desktop: s("C:\\WINDOWS\\Desktop"),
+            documents: s("C:\\My Documents"),
+            downloads: s("C:\\My Documents\\Downloads"),
+            roaming: s("C:\\WINDOWS\\Application Data"),
+            local: s("C:\\WINDOWS\\Local Settings\\Application Data"),
+            start_menu: s("C:\\WINDOWS\\Start Menu"),
+            programs: s("C:\\WINDOWS\\Start Menu\\Programs"),
+            startup: s("C:\\WINDOWS\\Start Menu\\Programs\\StartUp"),
+            favorites: s("C:\\WINDOWS\\Favorites"),
+            recent: s("C:\\WINDOWS\\Recent"),
+            send_to: s("C:\\WINDOWS\\SendTo"),
+            templates: s("C:\\WINDOWS\\ShellNew"),
+            temp: s("C:\\WINDOWS\\TEMP"),
+            cookies: s("C:\\WINDOWS\\Cookies"),
+            history: s("C:\\WINDOWS\\History"),
+            cache: s("C:\\WINDOWS\\Temporary Internet Files"),
+            pictures: s("C:\\My Documents"),
+            music: s("C:\\My Documents"),
+            videos: s("C:\\My Documents"),
+        }
+    }
+
+    pub fn of(token: &Token) -> Self {
+        match &token.user.profile {
+            Some(profile) => Self::of_profile(profile),
+            None => Self::legacy(),
+        }
+    }
+
+    /// The folders a new profile is made with.
+    pub fn to_create(&self) -> Vec<&str> {
+        vec![
+            &self.desktop,
+            &self.documents,
+            &self.downloads,
+            &self.programs,
+            &self.startup,
+            &self.favorites,
+            &self.recent,
+            &self.send_to,
+            &self.templates,
+            &self.temp,
+            &self.pictures,
+            &self.music,
+            &self.videos,
+        ]
+    }
+}
+
+/// The profile folder of an account whose folder is named `folder`.
+pub fn profile_path(folder: &str) -> String {
+    format!("{USERS}\\{folder}")
+}
+
+/// The shared folders every profile has beside it.
+pub const SHARED_FOLDERS: &[&str] = &[COMMON_DESKTOP, COMMON_DOCUMENTS, COMMON_PROGRAMS, "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"];
+
+/// A shell folder (CSIDL_*, without its flags) for `token`'s user.
+pub fn special_folder(token: &Token, csidl: u32) -> Option<String> {
+    let csidl = csidl & 0xFF;
+    if token.is_legacy() {
+        return legacy_special_folder(csidl).map(str::to_string);
+    }
+    let f = Folders::of(token);
+    let s = |text: &str| Some(text.to_string());
+    match csidl {
+        0x00 | 0x10 => s(&f.desktop),
+        0x02 => s(&f.programs),
+        0x05 | 0x0C => s(&f.documents),
+        0x06 => s(&f.favorites),
+        0x07 => s(&f.startup),
+        0x08 => s(&f.recent),
+        0x09 => s(&f.send_to),
+        0x0B => s(&f.start_menu),
+        0x0D => s(&f.music),
+        0x0E => s(&f.videos),
+        0x13 => Some(format!("{}\\Microsoft\\Windows\\Network Shortcuts", f.roaming)),
+        0x15 => s(&f.templates),
+        0x16 => s(COMMON_START_MENU),
+        0x17 => s(COMMON_PROGRAMS),
+        0x18 => s("C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"),
+        0x19 => s(COMMON_DESKTOP),
+        0x1A => s(&f.roaming),
+        0x1C => s(&f.local),
+        0x20 => s(&f.cache),
+        0x21 => s(&f.cookies),
+        0x22 => s(&f.history),
+        0x23 => s(PROGRAM_DATA),
+        0x27 => s(&f.pictures),
+        0x28 => s(&f.profile),
+        0x2D => s("C:\\ProgramData\\Microsoft\\Windows\\Templates"),
+        0x2E => s(COMMON_DOCUMENTS),
+        other => legacy_special_folder(other).map(str::to_string),
+    }
+}
+
+/// The folders as Windows 95 has them (and the machine's own, which are
+/// the same for everyone).
+fn legacy_special_folder(csidl: u32) -> Option<&'static str> {
+    Some(match csidl & 0xFF {
+        0x00 | 0x10 | 0x19 => "C:\\WINDOWS\\Desktop",
+        0x02 | 0x17 => "C:\\WINDOWS\\Start Menu\\Programs",
+        0x05 | 0x0C | 0x2E | 0x27 | 0x0D | 0x0E => "C:\\My Documents",
+        0x07 | 0x18 => "C:\\WINDOWS\\Start Menu\\Programs\\StartUp",
+        0x0B | 0x16 => "C:\\WINDOWS\\Start Menu",
+        0x1A | 0x1C | 0x23 => "C:\\WINDOWS\\Application Data",
+        0x06 => "C:\\WINDOWS\\Favorites",
+        0x08 => "C:\\WINDOWS\\Recent",
+        0x09 => "C:\\WINDOWS\\SendTo",
+        0x13 => "C:\\WINDOWS\\NetHood",
+        0x14 => "C:\\WINDOWS\\Fonts",
+        0x15 => "C:\\WINDOWS\\ShellNew",
+        0x20 => "C:\\WINDOWS\\Temporary Internet Files",
+        0x21 => "C:\\WINDOWS\\Cookies",
+        0x22 => "C:\\WINDOWS\\History",
+        0x24 => "C:\\WINDOWS",
+        0x25 => "C:\\WINDOWS\\SYSTEM",
+        0x26 => "C:\\Program Files",
+        0x2B => "C:\\Program Files\\Common Files",
+        0x28 => "C:\\WINDOWS",
+        _ => return None,
+    })
+}
+
+/// The environment variables that name the user and their folders
+/// (`None` for the legacy user, whose environment stays Windows 95's).
+pub fn environment(token: &Token) -> Option<Vec<(&'static str, String)>> {
+    let profile = token.user.profile.as_deref()?;
+    let f = Folders::of_profile(profile);
+    Some(vec![
+        ("USERNAME", token.user.name.clone()),
+        ("USERDOMAIN", super::token::COMPUTER.to_string()),
+        ("USERPROFILE", f.profile.clone()),
+        ("HOMEDRIVE", "C:".into()),
+        ("HOMEPATH", f.profile.trim_start_matches("C:").to_string()),
+        ("APPDATA", f.roaming.clone()),
+        ("LOCALAPPDATA", f.local.clone()),
+        ("ALLUSERSPROFILE", PROGRAM_DATA.into()),
+        ("ProgramData", PROGRAM_DATA.into()),
+        ("PUBLIC", PUBLIC.into()),
+        ("TEMP", f.temp.clone()),
+        ("TMP", f.temp),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::security::sid::Sid;
+
+    fn alice() -> Token {
+        Token::user("Alice", Sid::parse("S-1-5-21-1-2-3-1000").unwrap(), true, &profile_path("Alice"), false)
+    }
+
+    #[test]
+    fn a_profile_has_the_windows_layout() {
+        let f = Folders::of(&alice());
+        assert_eq!(f.profile, "C:\\Users\\Alice");
+        assert_eq!(f.desktop, "C:\\Users\\Alice\\Desktop");
+        assert_eq!(f.documents, "C:\\Users\\Alice\\Documents");
+        assert_eq!(f.roaming, "C:\\Users\\Alice\\AppData\\Roaming");
+        assert_eq!(f.local, "C:\\Users\\Alice\\AppData\\Local");
+        assert_eq!(f.programs, "C:\\Users\\Alice\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs");
+        assert_eq!(f.temp, "C:\\Users\\Alice\\AppData\\Local\\Temp");
+        assert!(f.to_create().contains(&"C:\\Users\\Alice\\Desktop"));
+    }
+
+    #[test]
+    fn shell_folders_are_the_users_own_and_the_shared_ones() {
+        let alice = alice();
+        assert_eq!(special_folder(&alice, 0x10).unwrap(), "C:\\Users\\Alice\\Desktop");
+        assert_eq!(special_folder(&alice, 0x8005).unwrap(), "C:\\Users\\Alice\\Documents"); // CSIDL_FLAG_CREATE
+        assert_eq!(special_folder(&alice, 0x1A).unwrap(), "C:\\Users\\Alice\\AppData\\Roaming");
+        assert_eq!(special_folder(&alice, 0x1C).unwrap(), "C:\\Users\\Alice\\AppData\\Local");
+        assert_eq!(special_folder(&alice, 0x17).unwrap(), COMMON_PROGRAMS);
+        assert_eq!(special_folder(&alice, 0x19).unwrap(), COMMON_DESKTOP);
+        assert_eq!(special_folder(&alice, 0x23).unwrap(), PROGRAM_DATA);
+        assert_eq!(special_folder(&alice, 0x28).unwrap(), "C:\\Users\\Alice");
+        // The machine's folders are everyone's.
+        assert_eq!(special_folder(&alice, 0x24).unwrap(), "C:\\WINDOWS");
+        assert_eq!(special_folder(&alice, 0x26).unwrap(), "C:\\Program Files");
+        assert_eq!(special_folder(&alice, 0x77), None);
+    }
+
+    #[test]
+    fn the_legacy_user_keeps_windows_95s_folders() {
+        let legacy = Token::legacy();
+        assert_eq!(special_folder(&legacy, 0x10).unwrap(), "C:\\WINDOWS\\Desktop");
+        assert_eq!(special_folder(&legacy, 0x17).unwrap(), "C:\\WINDOWS\\Start Menu\\Programs");
+        assert_eq!(special_folder(&legacy, 0x05).unwrap(), "C:\\My Documents");
+        assert!(environment(&legacy).is_none());
+    }
+
+    #[test]
+    fn the_environment_names_the_user_and_their_folders() {
+        let vars = environment(&alice()).unwrap();
+        let get = |name: &str| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.as_str());
+        assert_eq!(get("USERNAME"), Some("Alice"));
+        assert_eq!(get("USERPROFILE"), Some("C:\\Users\\Alice"));
+        assert_eq!(get("HOMEDRIVE"), Some("C:"));
+        assert_eq!(get("HOMEPATH"), Some("\\Users\\Alice"));
+        assert_eq!(get("APPDATA"), Some("C:\\Users\\Alice\\AppData\\Roaming"));
+        assert_eq!(get("LOCALAPPDATA"), Some("C:\\Users\\Alice\\AppData\\Local"));
+        assert_eq!(get("TEMP"), Some("C:\\Users\\Alice\\AppData\\Local\\Temp"));
+        assert_eq!(get("PUBLIC"), Some("C:\\Users\\Public"));
+    }
+}

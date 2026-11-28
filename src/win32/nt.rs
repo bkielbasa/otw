@@ -213,7 +213,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetThreadDesktop" | "CloseDesktop" | "CloseWindowStation" => 1,
         "OpenInputDesktop" | "OpenDesktopW" => 4,
         "GetUserObjectInformationW" | "GetUserObjectInformationA" => 5,
-        "AddAccessAllowedAce" | "CreateWellKnownSid" => 4,
+        "AddAccessAllowedAce" => 4,
         "SetSecurityDescriptorGroup" | "SetSecurityDescriptorOwner" => 3,
         "GetLengthSid" | "IsValidSid" => 1,
         "CopySid" => 3,
@@ -1450,22 +1450,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "AddAccessAllowedAce" | "SetSecurityDescriptorGroup" | "SetSecurityDescriptorOwner" | "IsValidSid" => ok(1),
-        "CreateWellKnownSid" => {
-            // (type, domain, sid, &size): S-1-5-<type>, or S-1-1-0 for
-            // Everyone.
-            let needed = 12u32;
-            let capacity = memory.read_u32(p(3)).unwrap_or(0);
-            let _ = memory.write_u32(p(3), needed);
-            if p(2) == 0 || capacity < needed {
-                set_error(ctx, 122);
-                return ok(0);
-            }
-            let (authority, sub) = if p(0) == 1 { (1u8, 0u32) } else { (5, p(0)) };
-            let mut sid = vec![1u8, 1, 0, 0, 0, 0, 0, authority];
-            sid.extend_from_slice(&sub.to_le_bytes());
-            let _ = memory.write_bytes(p(2), &sid);
-            ok(1)
-        }
         "GetLengthSid" => {
             let count = memory.read_bytes(p(0) + 1, 1).and_then(|b| b.first().copied()).unwrap_or(0) as u64;
             ok(8 + 4 * count)

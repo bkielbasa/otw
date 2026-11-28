@@ -286,7 +286,13 @@ impl Vm {
     /// Load a program from drive C: (`path` like `C:\\DIR\\APP.EXE`) with its
     /// genuine DLLs.
     pub fn from_drive(path: &[u8], command_line: &[u8], shared: Rc<RefCell<SharedState>>) -> Result<Self, String> {
-        let host = win32::crt::host_path(path).ok_or("not on drive C:")?;
+        // The program is read as its process would read it: not from
+        // another user's profile.
+        let token = shared.borrow().token.clone();
+        let host = win32::crt::resolve_as(&token, path, win32::security::FileOp::Read).map_err(|code| match code {
+            5 => String::from("Access is denied."),
+            _ => String::from("not on drive C:"),
+        })?;
         let file = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).to_ascii_uppercase();
         let bytes = if file == "RUNDLL32.EXE" {
             stub_program("OTW_RunDll32")
@@ -373,6 +379,8 @@ impl Launcher for NestedLauncher {
         {
             let mut parent_state = parent.shared.borrow_mut();
             let mut child = shared.borrow_mut();
+            // A child runs as its parent.
+            child.token = parent_state.token.clone();
             child.gui.screen = parent_state.gui.screen;
             child.gui.script = parent_state.gui.script.take();
             child.gui.script_wait = std::mem::take(&mut parent_state.gui.script_wait);
@@ -490,6 +498,7 @@ fn start_alongside(parent: &ApiContext, path: &[u8], command_line: &[u8], direct
         pid
     });
     let screen = parent.shared.borrow().gui.screen;
+    let token = parent.shared.borrow().token.clone();
     let environment = options.environment.clone();
     let (path, command_line, directory) = (path.to_vec(), command_line.to_vec(), directory.to_vec());
     let name = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(&path)).into_owned();
@@ -509,6 +518,7 @@ fn start_alongside(parent: &ApiContext, path: &[u8], command_line: &[u8], direct
                 let mut state = shared.borrow_mut();
                 state.pid = pid;
                 state.alongside = true;
+                state.token = token;
                 state.gui.screen = screen;
                 state.gui.script = Some(Default::default());
                 if let Some(block) = &environment {

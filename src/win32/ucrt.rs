@@ -18,12 +18,13 @@ use std::io::Write;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{crt, read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{crt, read_cstr, security::FileOp, unicode, ApiContext, ApiOutcome, GuestMemory},
 };
 
 const EINVAL: u32 = 22;
 const ERANGE: u32 = 34;
 const ENOENT: u32 = 2;
+const EACCES: u32 = 13;
 const EBADF: u32 = 9;
 const STRUNCATE: u32 = 80;
 const TRUNCATE: u64 = u64::MAX;
@@ -2794,14 +2795,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_mkdir" | "_wrmdir" | "remove" | "_wremove" => {
             let path = path_arg(memory, arg(0), name.starts_with("_w"));
-            let result = crt::host_path_in(ctx, &path).map(|host| match name {
+            let op = if name == "_mkdir" { FileOp::Write } else { FileOp::Delete };
+            let result = crt::resolve(ctx, &path, op).map(|host| match name {
                 "_mkdir" => std::fs::create_dir(host),
                 "_wrmdir" => std::fs::remove_dir(host),
                 _ => std::fs::remove_file(host),
             });
             match result {
-                Some(Ok(())) => ok(0),
-                _ => {
+                Ok(Ok(())) => ok(0),
+                Err(_) => {
+                    set_errno(ctx, memory, EACCES);
+                    signed(-1)
+                }
+                Ok(Err(_)) => {
                     set_errno(ctx, memory, ENOENT);
                     signed(-1)
                 }
@@ -2809,8 +2815,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_wrename" => {
             let (from, to) = (path_arg(memory, arg(0), true), path_arg(memory, arg(1), true));
-            match (crt::host_path_in(ctx, &from), crt::host_path_in(ctx, &to)) {
-                (Some(from), Some(to)) if std::fs::rename(&from, &to).is_ok() => ok(0),
+            match (crt::resolve(ctx, &from, FileOp::Delete), crt::resolve(ctx, &to, FileOp::Write)) {
+                (Ok(from), Ok(to)) if std::fs::rename(&from, &to).is_ok() => ok(0),
+                (Err(_), _) | (_, Err(_)) => {
+                    set_errno(ctx, memory, EACCES);
+                    signed(-1)
+                }
                 _ => {
                     set_errno(ctx, memory, ENOENT);
                     signed(-1)

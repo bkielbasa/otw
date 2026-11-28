@@ -7,6 +7,7 @@ use crate::platform::prelude::*;
 
 use crate::{
     win32::crt,
+    win32::security::FileOp,
     win32::user::{self, ResName},
     win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory},
 };
@@ -754,11 +755,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 5 => (false, true, false),
                 _ => (false, false, false),
             };
-            let host = crt::host_path_in(ctx, &path);
+            let op = if write || create || truncate { FileOp::Write } else { FileOp::Read };
+            let host = match crt::resolve(ctx, &path, op) {
+                Ok(host) => host,
+                Err(code) => {
+                    set_error(ctx, code);
+                    return ok(INVALID);
+                }
+            };
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] CreateFile {:?} access {access:#x} disposition {disposition} -> {:?}", String::from_utf8_lossy(&path), host);
             }
-            if !create && host.as_ref().map(|h| !h.exists()).unwrap_or(true) {
+            if !create && !host.exists() {
                 set_error(ctx, 2);
                 return ok(INVALID);
             }
@@ -966,30 +974,60 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 let found = crt::host_path_in(ctx, &path).is_some_and(|p| p.exists());
                 eprintln!("[file] GetFileAttributes {:?}: {}", String::from_utf8_lossy(&path), if found { "found" } else { "missing" });
             }
-            match crt::host_path_in(ctx, &path).and_then(|p| std::fs::metadata(p).ok()) {
-                Some(metadata) => ok(if metadata.is_dir() { 0x10 } else { 0x20 }),
-                None => {
+            match crt::resolve(ctx, &path, FileOp::Read).map(|p| std::fs::metadata(p).ok()) {
+                Ok(Some(metadata)) => ok(if metadata.is_dir() { 0x10 } else { 0x20 }),
+                Ok(None) => {
                     set_error(ctx, 2);
+                    ok(INVALID)
+                }
+                Err(code) => {
+                    set_error(ctx, code);
                     ok(INVALID)
                 }
             }
         }
-        "SetFileAttributesA" => ok(1),
+        // Attributes are not kept; changing them is still a change the
+        // process must be allowed to make.
+        "SetFileAttributesA" => {
+            let path = read_cstr(memory, args[0]);
+            match crt::resolve(ctx, &path, FileOp::Write) {
+                Ok(host) if host.exists() => ok(1),
+                Ok(_) => {
+                    set_error(ctx, 2);
+                    ok(0)
+                }
+                Err(code) => {
+                    set_error(ctx, code);
+                    ok(0)
+                }
+            }
+        }
         "DeleteFileA" => {
             let path = read_cstr(memory, args[0]);
-            let removed = crt::host_path_in(ctx, &path)
-                .map(|p| std::fs::remove_file(p).is_ok())
-                .unwrap_or(false);
-            if !removed {
-                set_error(ctx, 2);
+            match crt::resolve(ctx, &path, FileOp::Delete) {
+                Ok(host) => {
+                    let removed = std::fs::remove_file(host).is_ok();
+                    if !removed {
+                        set_error(ctx, 2);
+                    }
+                    ok(removed as u32)
+                }
+                Err(code) => {
+                    set_error(ctx, code);
+                    ok(0)
+                }
             }
-            ok(removed as u32)
         }
         "MoveFileA" | "CopyFileA" => {
             let from = read_cstr(memory, args[0]);
             let to = read_cstr(memory, args[1]);
-            let done = match (crt::host_path_in(ctx, &from), crt::host_path_in(ctx, &to)) {
-                (Some(from), Some(to)) => {
+            let from_op = if name == "MoveFileA" { FileOp::Delete } else { FileOp::Read };
+            let done = match (crt::resolve(ctx, &from, from_op), crt::resolve(ctx, &to, FileOp::Write)) {
+                (Err(code), _) | (_, Err(code)) => {
+                    set_error(ctx, code);
+                    false
+                }
+                (Ok(from), Ok(to)) => {
                     if name == "MoveFileA" {
                         std::fs::rename(from, to).is_ok()
                     } else {
@@ -1000,16 +1038,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                         }
                     }
                 }
-                _ => false,
             };
             ok(done as u32)
         }
         "CreateDirectoryA" | "RemoveDirectoryA" => {
             let path = read_cstr(memory, args[0]);
-            let result = match crt::host_path_in(ctx, &path) {
-                Some(p) if name == "CreateDirectoryA" => std::fs::create_dir(p),
-                Some(p) => std::fs::remove_dir(p),
-                None => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+            let op = if name == "CreateDirectoryA" { FileOp::Write } else { FileOp::Delete };
+            let result = match crt::resolve(ctx, &path, op) {
+                Ok(p) if name == "CreateDirectoryA" => std::fs::create_dir(p),
+                Ok(p) => std::fs::remove_dir(p),
+                Err(code) => {
+                    set_error(ctx, code);
+                    return ok(0);
+                }
             };
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] {name} {:?} -> {result:?}", String::from_utf8_lossy(&path));
@@ -1050,21 +1091,35 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             };
             // A bare name is looked for in the current directory.
             let current = ctx.shared.borrow().current_dir.clone();
-            let host_dir = crt::host_path_in(ctx, if pattern_dir.is_empty() { &current } else { &pattern_dir });
-            let mut entries: Vec<(Vec<u8>, std::fs::Metadata)> = host_dir
-                .and_then(|d| std::fs::read_dir(d).ok())
-                .map(|it| {
-                    it.filter_map(Result::ok)
-                        .filter_map(|e| {
-                            Some((
-                                e.file_name().to_string_lossy().as_bytes().to_vec(),
-                                e.metadata().ok()?,
-                            ))
-                        })
-                        .filter(|(n, _)| wildcard_match(&pattern, n))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let dir = if pattern_dir.is_empty() { &current } else { &pattern_dir };
+            let host_dir = match crt::resolve(ctx, dir, FileOp::List) {
+                Ok(host) => host,
+                Err(code) => {
+                    set_error(ctx, code);
+                    return ok(if name == "FindFirstFileA" { INVALID } else { 0 });
+                }
+            };
+            let list = |d: &std::path::Path| -> Vec<(Vec<u8>, std::fs::Metadata)> {
+                std::fs::read_dir(d)
+                    .map(|it| {
+                        it.filter_map(Result::ok)
+                            .filter_map(|e| Some((e.file_name().to_string_lossy().as_bytes().to_vec(), e.metadata().ok()?)))
+                            .filter(|(n, _)| wildcard_match(&pattern, n))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let mut entries = list(&host_dir);
+            // A virtualized program sees what it put in its virtual store
+            // as if it were in the folder.
+            if let Some(store) = crt::virtual_dir(ctx, dir) {
+                for (entry_name, metadata) in list(&store) {
+                    match entries.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&entry_name)) {
+                        Some(existing) => existing.1 = metadata,
+                        None => entries.push((entry_name, metadata)),
+                    }
+                }
+            }
             entries.sort_by(|a, b| a.0.cmp(&b.0));
             let data_va = if name == "FindFirstFileA" {
                 args[1]
@@ -1103,6 +1158,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "SetCurrentDirectoryA" => {
             let path = crt::absolute(ctx, &read_cstr(memory, args[0]));
+            if let Err(code) = crt::resolve(ctx, &path, FileOp::List) {
+                set_error(ctx, code);
+                return ok(0);
+            }
             if crt::host_path(&path).is_some_and(|p| p.is_dir()) {
                 let mut path = path;
                 while path.len() > 3 && path.ends_with(b"\\") {
@@ -1115,16 +1174,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 ok(0)
             }
         }
+        // The legacy user's C:\TEMP; a user's own temporary folder.
         "GetTempPathA" => {
-            if let Some(path) = crt::host_path(b"C:\\TEMP") {
+            let token = ctx.shared.borrow().token.clone();
+            let temp = if token.is_legacy() { String::from("C:\\TEMP") } else { crate::win32::security::profile::Folders::of(&token).temp };
+            if let Some(path) = crt::host_path(temp.as_bytes()) {
                 let _ = std::fs::create_dir_all(path);
             }
-            ok(crate::win32::copy_path(
-                memory,
-                args[1],
-                args[0],
-                b"C:\\TEMP\\",
-            ))
+            ok(crate::win32::copy_path(memory, args[1], args[0], format!("{temp}\\").as_bytes()))
         }
         "GetTempFileNameA" => {
             let mut directory = read_cstr(memory, args[0]);
@@ -1141,8 +1198,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             path.extend_from_slice(&prefix);
             path.extend_from_slice(format!("{unique:04X}.TMP").as_bytes());
             if args[2] == 0 {
-                if let Some(host) = crt::host_path_in(ctx, &path) {
-                    let _ = std::fs::File::create(host);
+                match crt::resolve(ctx, &path, FileOp::Write) {
+                    Ok(host) => {
+                        let _ = std::fs::File::create(host);
+                    }
+                    Err(code) => {
+                        set_error(ctx, code);
+                        return ok(0);
+                    }
                 }
             }
             let _ = write_cstr(memory, args[3], &path);
