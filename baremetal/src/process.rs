@@ -424,6 +424,11 @@ impl Runner {
         self.ended.borrow().is_some()
     }
 
+    /// Another process (or the desktop, at log off) ended this one.
+    fn terminated(&self) -> bool {
+        self.state.try_borrow().is_ok_and(|state| kobj::terminated(state.pid))
+    }
+
     fn fail(&self, why: String) -> Stop {
         self.end(Ended::Failed(why));
         Stop::Ended
@@ -446,6 +451,14 @@ impl Runner {
             }
             user::run(regs);
             let vector = regs.vector as u8;
+            // Ended from outside (TerminateProcess, its user logging off):
+            // no more of its code runs.
+            if self.terminated() {
+                self.lock.reacquire(depth);
+                let code = kobj::exit_code(self.state.try_borrow().map_or(0, |s| s.pid)).unwrap_or(0);
+                self.end(Ended::Exited(code));
+                return Stop::Ended;
+            }
             if vector == arch::TIMER_VECTOR || vector == arch::WAKE_VECTOR {
                 // Another task wanted this CPU (or the program is ending).
                 if vector == arch::TIMER_VECTOR {
@@ -1005,7 +1018,9 @@ fn set_full_registers(regs: &mut UserRegs, full: &FullRegisters, with_rip: bool)
         // Arithmetic flags from the context; interrupts stay on.
         regs.rflags = (full.eflags & 0xCD5) | 0x202;
     }
-    regs.fx[24..28].copy_from_slice(&full.mxcsr.to_le_bytes());
+    // Only MXCSR's defined bits: a reserved one set by the program
+    // (NtContinue, SetThreadContext) would make the kernel's fxrstor fault.
+    regs.fx[24..28].copy_from_slice(&(full.mxcsr & 0xFFFF).to_le_bytes());
     for (i, x) in full.xmm.iter().enumerate() {
         regs.fx[160 + i * 16..176 + i * 16].copy_from_slice(x);
     }
@@ -1420,6 +1435,8 @@ impl otw_vm::win32::Launcher for KernelLauncher {
     fn start(&self, parent: &otw_vm::win32::ApiContext, path: &[u8], command_line: &[u8], directory: &[u8]) -> Result<u32, String> {
         let shared = Rc::new(RefCell::new(SharedState::default()));
         let parent_pid = parent.shared.borrow().pid;
+        // A child runs as its parent.
+        shared.borrow_mut().token = parent.shared.borrow().token.clone();
         if let Some(environment) = parent.shared.borrow_mut().pending_environment.take() {
             otw_vm::win32::env::set_all(&mut shared.borrow_mut().env, &environment);
         }
@@ -1484,6 +1501,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             pid
         });
         let screen = parent.shared.borrow().gui.screen;
+        let token = parent.shared.borrow().token.clone();
         let environment = options.environment.clone();
         let path = String::from_utf8_lossy(path).into_owned();
         let command_line = String::from_utf8_lossy(command_line).into_owned();
@@ -1495,6 +1513,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
                 let mut state = shared.borrow_mut();
                 state.pid = pid;
                 state.alongside = true;
+                state.token = token;
                 state.gui.screen = screen;
                 state.gui.script = Some(Default::default());
                 if let Some(block) = &environment {
