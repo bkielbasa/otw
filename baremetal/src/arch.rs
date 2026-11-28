@@ -195,6 +195,14 @@ global_asm!(
     "fxsave64 [rsp]",
     "3:",
     "mov rsi, rsp",
+    // Entering the kernel does not clear RFLAGS.AC (only IF, TF, NT, RF,
+    // VM), and program code may set it (popf): with SMAP on, AC set would
+    // let the kernel touch program pages unchecked. The kernel never sets
+    // it itself, so clear it on every entry.
+    "cmp byte ptr [rip + {smap}], 0",
+    "je 6f",
+    "clac",
+    "6:",
     "cld",
     "call {handler}",
     "cmp byte ptr [rip + {xsave}], 0",
@@ -213,6 +221,7 @@ global_asm!(
     "iretq",
     handler = sym interrupt,
     xsave = sym OTW_XSAVE,
+    smap = sym OTW_SMAP,
     area = const VECTOR_STATE_SIZE,
 );
 
@@ -246,6 +255,51 @@ pub fn enable_vector_state(boot: bool) {
     if boot {
         unsafe { (&raw mut OTW_XSAVE).write(1) };
         log!("OTW kernel: AVX on (XSAVE, {size} bytes)");
+    }
+}
+
+/// Whether SMAP is on (every CPU, or none): interrupt entries clear AC.
+#[no_mangle]
+pub static mut OTW_SMAP: u8 = 0;
+
+/// The CR4 protections the boot CPU turned on; the others follow.
+static PROTECTION: AtomicU64 = AtomicU64::new(0);
+
+/// Keep the kernel out of programs' reach, and programs' pages out of the
+/// kernel's way. Each CPU, before it runs program code; the boot CPU
+/// decides, the others follow.
+///
+/// - SMEP: the kernel never runs code in a program's pages (a jump there
+///   is a page fault, not the program's code in ring 0).
+/// - SMAP: the kernel never reads or writes a program's pages through
+///   their user addresses. It needs none: it reaches program memory
+///   through the direct map (`AddressSpace::translate`, `read`, `write`),
+///   and the CPU's own accesses on entry (the frame, rsp0, the IDT, GDT
+///   and TSS) are all in kernel memory. So no `stac` anywhere.
+/// - `syscall` off (and `sysenter` with a null selector, a fault): system
+///   calls come through `int 0x80` only.
+pub fn protect_kernel(boot: bool) {
+    use crate::protection::{cr4_protection, efer_without_syscall, CR4_SMAP, CR4_SMEP};
+    write_msr(0xC000_0080, efer_without_syscall(read_msr(0xC000_0080)));
+    write_msr(0x174, 0);
+    let has = if cpuid(0, 0)[0] >= 7 { cr4_protection(cpuid(7, 0)[1]) } else { 0 };
+    let bits = if boot { has } else { PROTECTION.load(Ordering::SeqCst) };
+    if bits & !has != 0 {
+        // CPUs of one machine are alike; were one not, its interrupt
+        // entries could not run `clac`.
+        crate::fatal("a CPU lacks the boot CPU's SMEP or SMAP");
+    }
+    if boot {
+        PROTECTION.store(bits, Ordering::SeqCst);
+        if bits & CR4_SMAP != 0 {
+            // Before SMAP is on anywhere: entries from now on clear AC.
+            unsafe { (&raw mut OTW_SMAP).write(1) };
+        }
+    }
+    unsafe { asm!("mov {0}, cr4", "or {0}, {1}", "mov cr4, {0}", out(reg) _, in(reg) bits) };
+    if boot {
+        let on = |bit: u64| if bits & bit != 0 { "on" } else { "not available" };
+        log!("OTW kernel: SMEP {}, SMAP {}; syscall off", on(CR4_SMEP), on(CR4_SMAP));
     }
 }
 
@@ -302,9 +356,10 @@ pub fn load_idt() {
                 selector: KERNEL_CODE,
                 // A double fault runs on its own stack (IST 1).
                 ist: if vector == 8 { 1 } else { 0 },
-                // Programs may raise the system call vectors themselves.
-                // So may int3 and into (breakpoints, overflow checks).
-                kind: if matches!(vector, 3 | 4) || vector == SYSTEM_CALL_VECTOR || vector == CALLBACK_RETURN_VECTOR { 0xEE } else { 0x8E },
+                // Programs may raise the system call vectors themselves,
+                // and int3 and into (breakpoints, overflow checks); no
+                // other (`protection::user_may_raise`).
+                kind: crate::protection::gate_kind(vector),
                 offset_middle: (address >> 16) as u16,
                 offset_high: (address >> 32) as u32,
                 reserved: 0,
@@ -323,10 +378,7 @@ pub fn load_idt_on_this_cpu() {
 pub static TICKS: AtomicU64 = AtomicU64::new(0);
 
 
-/// Program code calls the system (an import's thunk): `int 0x80`.
-pub const SYSTEM_CALL_VECTOR: u8 = 0x80;
-/// A callback into program code returned: `int 0x81` at its return address.
-pub const CALLBACK_RETURN_VECTOR: u8 = 0x81;
+pub use crate::protection::{CALLBACK_RETURN_VECTOR, SYSTEM_CALL_VECTOR};
 
 /// Entries from user mode come in on this stack.
 pub fn set_user_entry_stack(rsp0: u64) {

@@ -28,6 +28,7 @@ mod paging;
 mod pci;
 mod process;
 mod profile;
+mod protection;
 mod realtek_net;
 mod sched;
 mod screen;
@@ -207,6 +208,7 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
     arch::load_idt();
     arch::load_page_attributes();
     arch::enable_vector_state(true);
+    arch::protect_kernel(true);
     // The firmware's boot services memory is free now (the kernel has its
     // own stack, tables and page tables).
     let mut reclaimed = 0;

@@ -10,13 +10,10 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use crate::protection::{is_user_range, user_page_entry, PRESENT, SHARED, USER, WRITABLE};
+
 pub const DIRECT_BASE: u64 = 0xFFFF_8000_0000_0000;
 
-const PRESENT: u64 = 1;
-const WRITABLE: u64 = 2;
-pub const USER: u64 = 4;
-/// Ours: a frame owned elsewhere (not freed when unmapped).
-const SHARED: u64 = 1 << 9;
 const WRITE_THROUGH: u64 = 1 << 3;
 const NO_CACHE: u64 = 1 << 4;
 const HUGE: u64 = 1 << 7;
@@ -97,15 +94,17 @@ pub fn page_table_root() -> u64 {
     ROOT.load(Ordering::SeqCst)
 }
 
-fn walk(root: u64, address: u64, levels: &[u64], user: bool) -> *mut u64 {
+/// The kernel's own tables down to `levels`, made where missing. They are
+/// for the kernel alone (no user bit at any level: programs cannot reach
+/// the direct map, the heap, stacks, the framebuffer or devices' registers,
+/// not even to read).
+fn walk(root: u64, address: u64, levels: &[u64]) -> *mut u64 {
     let mut current = root;
     for &shift in levels {
         let entry = unsafe { table(current).add((address >> shift & 511) as usize) };
         unsafe {
             if *entry & PRESENT == 0 {
-                *entry = new_table() | PRESENT | WRITABLE | if user { USER } else { 0 };
-            } else if user {
-                *entry |= USER;
+                *entry = new_table() | PRESENT | WRITABLE;
             }
             current = *entry & ADDRESS;
         }
@@ -114,7 +113,7 @@ fn walk(root: u64, address: u64, levels: &[u64], user: bool) -> *mut u64 {
 }
 
 fn map_2mib(root: u64, virtual_address: u64, physical: u64, flags: u64) {
-    let pd = walk(root, virtual_address, &[39, 30], false);
+    let pd = walk(root, virtual_address, &[39, 30]);
     unsafe { *pd.add((virtual_address >> 21 & 511) as usize) = physical | PRESENT | WRITABLE | HUGE | flags };
 }
 
@@ -194,6 +193,10 @@ pub struct AddressSpace {
 impl AddressSpace {
     pub fn new() -> Self {
         let root = new_table();
+        // The upper half is the kernel's own tables, shared: its entries
+        // have no user bit (so program code cannot reach the kernel), and
+        // the tables under them never hold a program's pages (`entry`), so
+        // no process sees another's memory through them.
         let kernel = table(ROOT.load(Ordering::SeqCst));
         unsafe {
             for i in 256..512 {
@@ -203,8 +206,15 @@ impl AddressSpace {
         Self { root }
     }
 
-    /// The entry for the 4 KiB page at `address`, made if `make`.
+    /// The entry for the 4 KiB page at `address`, made if `make`. Only in
+    /// the program's half: the upper half's tables are the kernel's, shared
+    /// by every process (and map 2 MiB pages, which are no tables to walk),
+    /// so an address there, which a program can hand to a system call, has
+    /// no entry here.
     fn entry(&self, address: u64, make: bool) -> Option<*mut u64> {
+        if !is_user_range(address, 1) {
+            return None;
+        }
         let mut current = self.root;
         for shift in [39u64, 30, 21] {
             let entry = unsafe { table(current).add((address >> shift & 511) as usize) };
@@ -236,7 +246,7 @@ impl AddressSpace {
                     if frame.is_null() {
                         return false;
                     }
-                    *entry = to_physical(frame as u64) | PRESENT | WRITABLE | USER;
+                    *entry = user_page_entry(to_physical(frame as u64), false);
                 }
             }
             page += 4096;
@@ -286,7 +296,7 @@ impl AddressSpace {
         while offset < size {
             let Some(entry) = self.entry(address + offset, true) else { return false };
             unsafe {
-                *entry = (physical + offset) | PRESENT | WRITABLE | USER | SHARED;
+                *entry = user_page_entry(physical + offset, true);
                 asm!("invlpg [{}]", in(reg) address + offset);
             }
             offset += 4096;
