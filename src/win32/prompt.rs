@@ -1,6 +1,12 @@
 //! System prompts: questions the system asks the user on a program's
-//! behalf ("OTW Firewall has blocked some features of this app", and later
-//! "Do you want to allow this app to make changes to your device?").
+//! behalf ("OTW Firewall has blocked some features of this app", "Do you
+//! want to allow this app to make changes to your device?").
+//!
+//! Elevation prompts (User Account Control) are a kind of their own: the
+//! shell shows them on a screen of its own, with no program's input
+//! reaching it, and only the shell records their answer (with the
+//! administrator account whose password it checked). Programs never
+//! answer a prompt: no Win32 API leads here but posting one.
 //!
 //! Whoever asks posts a [`Request`] and goes on (it never waits for the
 //! answer). The desktop shell, when there is one, takes the requests,
@@ -37,6 +43,18 @@ pub struct Request {
     /// The two answers, the first the one the dialog suggests; closing the
     /// dialog chooses the second.
     pub choices: [String; 2],
+    pub kind: Kind,
+}
+
+/// What kind of question a prompt is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A question with two answers (the firewall's).
+    Question,
+    /// May the program run with an administrator's full rights? Asked of
+    /// `user`: an administrator consents, a standard user types an
+    /// administrator's password.
+    Elevation { user: String, admin: bool, publisher: String },
 }
 
 /// The prompts waiting to be shown and the answers not yet read.
@@ -46,7 +64,7 @@ pub struct Prompts {
     waiting: VecDeque<Request>,
     /// Taken by the shell, not answered yet.
     shown: Vec<u64>,
-    answers: Vec<(u64, usize)>,
+    answers: Vec<(u64, usize, Option<String>)>,
 }
 
 impl Prompts {
@@ -56,6 +74,21 @@ impl Prompts {
 
     /// Queue a prompt; returns its id.
     pub fn post(&mut self, title: &str, text: &str, app_name: &str, app_path: &str, choices: [&str; 2]) -> u64 {
+        self.post_kind(title, text, app_name, app_path, choices, Kind::Question)
+    }
+
+    /// Queue an elevation prompt for `user` (an administrator or not).
+    pub fn post_elevation(&mut self, app_name: &str, app_path: &str, publisher: &str, user: &str, admin: bool) -> u64 {
+        let (question, _) = crate::win32::security::elevation::prompt_text(if admin {
+            crate::win32::security::elevation::Ask::Consent
+        } else {
+            crate::win32::security::elevation::Ask::Credentials
+        });
+        let kind = Kind::Elevation { user: user.into(), admin, publisher: publisher.into() };
+        self.post_kind("User Account Control", question, app_name, app_path, ["Yes", "No"], kind)
+    }
+
+    fn post_kind(&mut self, title: &str, text: &str, app_name: &str, app_path: &str, choices: [&str; 2], kind: Kind) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.waiting.push_back(Request {
@@ -65,6 +98,7 @@ impl Prompts {
             app_name: app_name.into(),
             app_path: app_path.into(),
             choices: choices.map(String::from),
+            kind,
         });
         id
     }
@@ -79,6 +113,11 @@ impl Prompts {
     /// The user chose `choice` (0 or 1). Only prompts asked and not yet
     /// answered take an answer; returns whether this one did.
     pub fn answer(&mut self, id: u64, choice: usize) -> bool {
+        self.answer_with(id, choice, None)
+    }
+
+    /// Answer with the account the shell checked (elevation by credentials).
+    pub fn answer_with(&mut self, id: u64, choice: usize, account: Option<String>) -> bool {
         if choice > 1 {
             return false;
         }
@@ -88,14 +127,40 @@ impl Prompts {
         if self.shown.len() + self.waiting.len() == before {
             return false;
         }
-        self.answers.push((id, choice));
+        self.answers.push((id, choice, account));
         true
     }
 
     /// The answer to prompt `id`, once (`None` while unanswered).
     pub fn take_answer(&mut self, id: u64) -> Option<usize> {
-        let at = self.answers.iter().position(|&(answered, _)| answered == id)?;
-        Some(self.answers.remove(at).1)
+        self.take_full(id).map(|(choice, _)| choice)
+    }
+
+    fn take_full(&mut self, id: u64) -> Option<(usize, Option<String>)> {
+        let at = self.answers.iter().position(|(answered, _, _)| *answered == id)?;
+        let (_, choice, account) = self.answers.remove(at);
+        Some((choice, account))
+    }
+
+    /// The answer to elevation prompt `id`, once.
+    pub fn take_elevation(&mut self, id: u64) -> Option<Answer> {
+        self.take_full(id).map(|(choice, account)| Answer { allowed: choice == 0, account: account.filter(|_| choice == 0) })
+    }
+
+    /// The asker no longer waits (it ended): the prompt goes, unanswered.
+    /// Returns whether it was open.
+    pub fn withdraw(&mut self, id: u64) -> bool {
+        let before = self.shown.len() + self.waiting.len();
+        self.shown.retain(|&shown| shown != id);
+        self.waiting.retain(|request| request.id != id);
+        self.answers.retain(|(answered, _, _)| *answered != id);
+        self.shown.len() + self.waiting.len() != before
+    }
+
+    /// Whether prompt `id` was withdrawn or answered and the shell still
+    /// shows it (it should close it).
+    pub fn is_shown(&self, id: u64) -> bool {
+        self.shown.contains(&id)
     }
 
     /// Whether prompt `id` waits for the user.
@@ -104,40 +169,95 @@ impl Prompts {
     }
 }
 
+pub use crate::win32::security::elevation::Answer;
+
 /// The system's prompts, shared by every process and the desktop.
+#[cfg(not(test))]
 static PROMPTS: Mutex<Prompts> = Mutex::new(Prompts::new());
 /// A shell is there to show prompts.
+#[cfg(not(test))]
 static HOST: AtomicBool = AtomicBool::new(false);
+// Tests run in parallel: each thread its own prompts and desktop.
+#[cfg(test)]
+thread_local! {
+    static PROMPTS: Mutex<Prompts> = const { Mutex::new(Prompts::new()) };
+    static HOST: AtomicBool = const { AtomicBool::new(false) };
+}
 /// Told after each answer (outside the lock).
 static HOOKS: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
 
-fn prompts() -> std::sync::MutexGuard<'static, Prompts> {
-    PROMPTS.lock().unwrap_or_else(PoisonError::into_inner)
+#[cfg(not(test))]
+fn with_prompts<T>(f: impl FnOnce(&mut Prompts) -> T) -> T {
+    f(&mut PROMPTS.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+#[cfg(test)]
+fn with_prompts<T>(f: impl FnOnce(&mut Prompts) -> T) -> T {
+    PROMPTS.with(|p| f(&mut p.lock().unwrap_or_else(PoisonError::into_inner)))
 }
 
 /// The desktop shell shows prompts from now on.
 pub fn attach_host() {
+    #[cfg(not(test))]
     HOST.store(true, Ordering::SeqCst);
+    #[cfg(test)]
+    HOST.with(|h| h.store(true, Ordering::SeqCst));
 }
 
 /// Whether a shell shows prompts (none on the Linux test runner).
 pub fn host_attached() -> bool {
-    HOST.load(Ordering::SeqCst)
+    #[cfg(not(test))]
+    return HOST.load(Ordering::SeqCst);
+    #[cfg(test)]
+    return HOST.with(|h| h.load(Ordering::SeqCst));
 }
 
 /// Ask the user; returns the prompt's id. Does not wait.
 pub fn post(title: &str, text: &str, app_name: &str, app_path: &str, choices: [&str; 2]) -> u64 {
-    prompts().post(title, text, app_name, app_path, choices)
+    with_prompts(|p| p.post(title, text, app_name, app_path, choices))
+}
+
+/// Ask `user` whether the program may run elevated; returns its id.
+pub fn post_elevation(app_name: &str, app_path: &str, publisher: &str, user: &str, admin: bool) -> u64 {
+    with_prompts(|p| p.post_elevation(app_name, app_path, publisher, user, admin))
+}
+
+/// For the shell: the answer to elevation prompt `id`, with the
+/// administrator whose password it checked (credential prompts).
+pub fn answer_elevation(id: u64, answer: &Answer) {
+    let choice = if answer.allowed { 0 } else { 1 };
+    if !with_prompts(|p| p.answer_with(id, choice, answer.account.clone())) {
+        return;
+    }
+    let hooks = HOOKS.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    for hook in hooks {
+        hook();
+    }
+}
+
+/// The answer to elevation prompt `id`, once.
+pub fn take_elevation(id: u64) -> Option<Answer> {
+    with_prompts(|p| p.take_elevation(id))
+}
+
+/// The asker gave up waiting: prompt `id` goes.
+pub fn withdraw(id: u64) -> bool {
+    with_prompts(|p| p.withdraw(id))
+}
+
+/// Whether the shell took prompt `id` and it is still unanswered.
+pub fn is_shown(id: u64) -> bool {
+    with_prompts(|p| p.is_shown(id))
 }
 
 /// For the shell: the next prompt to show.
 pub fn take_next() -> Option<Request> {
-    prompts().take_next()
+    with_prompts(Prompts::take_next)
 }
 
 /// For the shell: the user's answer to prompt `id`. The hooks are told.
 pub fn answer(id: u64, choice: usize) {
-    if !prompts().answer(id, choice) {
+    if !with_prompts(|p| p.answer(id, choice)) {
         return;
     }
     let hooks = HOOKS.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -148,12 +268,12 @@ pub fn answer(id: u64, choice: usize) {
 
 /// The answer to prompt `id`, once.
 pub fn take_answer(id: u64) -> Option<usize> {
-    prompts().take_answer(id)
+    with_prompts(|p| p.take_answer(id))
 }
 
 /// Whether prompt `id` still waits for the user.
 pub fn is_open(id: u64) -> bool {
-    prompts().is_open(id)
+    with_prompts(|p| p.is_open(id))
 }
 
 /// Call `hook` after every answer (once per hook, however often asked).
@@ -193,6 +313,37 @@ mod tests {
         assert!(!prompts.answer(second, 2));
         assert_eq!(prompts.take_next().map(|r| r.id), Some(second));
         assert_eq!(prompts.take_next(), None);
+    }
+
+    #[test]
+    fn elevation_answers_carry_the_checked_account() {
+        let mut prompts = Prompts::new();
+        let consent = prompts.post_elevation("Setup", "C:\\SETUP.EXE", "Unknown", "Alice", true);
+        let credentials = prompts.post_elevation("Setup", "C:\\SETUP.EXE", "Unknown", "Bob", false);
+        let shown = prompts.take_next().unwrap();
+        assert_eq!(shown.kind, Kind::Elevation { user: "Alice".into(), admin: true, publisher: "Unknown".into() });
+        assert!(shown.text.contains("make changes to your device"));
+        assert!(prompts.answer_with(consent, 0, None));
+        assert_eq!(prompts.take_elevation(consent), Some(Answer::consent()));
+        assert!(prompts.answer_with(credentials, 0, Some("Alice".into())));
+        assert_eq!(prompts.take_elevation(credentials), Some(Answer::as_account("Alice")));
+        // No: no account goes with it, whatever was recorded.
+        let declined = prompts.post_elevation("Setup", "C:\\SETUP.EXE", "Unknown", "Bob", false);
+        assert!(prompts.answer_with(declined, 1, Some("Alice".into())));
+        assert_eq!(prompts.take_elevation(declined), Some(Answer::declined()));
+    }
+
+    #[test]
+    fn a_withdrawn_prompt_takes_no_answer() {
+        let mut prompts = Prompts::new();
+        let id = prompts.post_elevation("Setup", "C:\\SETUP.EXE", "Unknown", "Alice", true);
+        prompts.take_next();
+        assert!(prompts.is_shown(id));
+        assert!(prompts.withdraw(id));
+        assert!(!prompts.is_shown(id) && !prompts.is_open(id));
+        assert!(!prompts.answer(id, 0));
+        assert_eq!(prompts.take_elevation(id), None);
+        assert!(!prompts.withdraw(id));
     }
 
     #[test]
