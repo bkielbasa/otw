@@ -1583,16 +1583,16 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         code.extend_from_slice(&[0xCD, 0x80, 0xC3, 0x90]);
     }
     runner.write(THUNK_BASE as u64, &code);
-    // Small C library functions the subsystem has machine code for (64-bit)
-    // run as that code, after the thunks: called millions of times, they
-    // are far faster without a system call.
-    if x64 {
+    // Small functions the subsystem has machine code for run as that code,
+    // after the thunks: called millions of times, they are far faster
+    // without a system call.
+    {
         let thunk_end = (THUNK_BASE as u64 + thunks * THUNK_STRIDE as u64 + PAGE - 1) & !(PAGE - 1);
         let mut leaves: Vec<u8> = Vec::new();
         let mut placed: Vec<(&'static [u8], u64)> = Vec::new();
         let mut bound = 0;
         for entry in runner.entries.iter().filter(|e| e.slot_va != 0) {
-            let Some(native) = runner.syscalls.native_x64(&entry.dll, &entry.name) else { continue };
+            let Some(native) = runner.syscalls.native(x64, &entry.dll, &entry.name) else { continue };
             // Code with a slow path is placed once for each import (it
             // jumps to that import's thunk).
             let shared = (!native.slow).then(|| placed.iter().find(|(code, _)| core::ptr::eq(*code, native.code))).flatten();
@@ -1608,7 +1608,8 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
                     at
                 }
             };
-            runner.write(entry.slot_va as u64, &at.to_le_bytes());
+            let slot_size = if x64 { 8 } else { 4 };
+            runner.write(entry.slot_va as u64, &at.to_le_bytes()[..slot_size]);
             bound += 1;
         }
         if !leaves.is_empty() {

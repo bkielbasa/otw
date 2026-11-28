@@ -55,6 +55,21 @@ pub trait SystemCalls {
         None
     }
 
+    /// [`native_x64`](Self::native_x64) for a 32-bit process: `stdcall`
+    /// code that takes its arguments from the stack.
+    fn native_x86(&self, _dll: &str, _name: &ImportName) -> Option<Native> {
+        None
+    }
+
+    /// The code an import of a process runs as, if any.
+    fn native(&self, x64: bool, dll: &str, name: &ImportName) -> Option<Native> {
+        if x64 {
+            self.native_x64(dll, name)
+        } else {
+            self.native_x86(dll, name)
+        }
+    }
+
     /// Whether thread `id` was created suspended and not yet resumed (a
     /// thread with a CPU of its own waits before it starts).
     fn thread_suspended(&self, _id: u32) -> bool {

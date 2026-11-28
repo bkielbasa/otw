@@ -1286,6 +1286,11 @@ impl SystemCalls for ApiContext {
         None
     }
 
+    fn native_x86(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {
+        let (dll, name) = self.resolve(dll, name)?;
+        native::x86_native(&dll, name.as_str()?)
+    }
+
     fn describe(&self, dll: &str, name: &ImportName) -> String {
         match self.resolve(dll, name) {
             Some((dll, name)) => format!("{dll}!{}", name.display()),

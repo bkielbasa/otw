@@ -325,6 +325,39 @@ pub fn kernel_native(name: &str) -> Option<Native> {
     Some(Native { code, slow })
 }
 
+/// CharNextW(p): past the character at `p`, or `p` at the end.
+const CHAR_NEXT_W: &[u8] = &[
+    0x8B, 0x44, 0x24, 0x04, // mov eax, [esp + 4]
+    0x66, 0x83, 0x38, 0x00, // cmp word [eax], 0
+    0x74, 0x03, // je done
+    0x83, 0xC0, 0x02, // add eax, 2
+    0xC2, 0x04, 0x00, // done: ret 4
+];
+
+/// CharPrevW(start, p): the character before `p`, never before `start`.
+const CHAR_PREV_W: &[u8] = &[
+    0x8B, 0x44, 0x24, 0x08, // mov eax, [esp + 8]
+    0x3B, 0x44, 0x24, 0x04, // cmp eax, [esp + 4]
+    0x76, 0x03, // jbe done
+    0x83, 0xE8, 0x02, // sub eax, 2
+    0xC2, 0x08, 0x00, // done: ret 8
+];
+
+/// The code for a function of a 32-bit process: string walkers that
+/// installers (NSIS) call hundreds of thousands of times, each a system
+/// call otherwise.
+pub fn x86_native(dll: &str, name: &str) -> Option<Native> {
+    if !dll.eq_ignore_ascii_case("user32.dll") {
+        return None;
+    }
+    let code = match name {
+        "CharNextW" => CHAR_NEXT_W,
+        "CharPrevW" => CHAR_PREV_W,
+        _ => return None,
+    };
+    Some(Native { code, slow: false })
+}
+
 /// Whether a DLL's functions may run as this code.
 pub fn is_kernel_dll(dll: &str) -> bool {
     let dll = dll.to_ascii_lowercase();
@@ -433,6 +466,42 @@ mod tests {
         fn set_u32(&mut self, va: u64, value: u32) {
             self.0.mem_write(va, &value.to_le_bytes()).unwrap();
         }
+    }
+
+    /// Runs a 32-bit function's code with `args` on the stack: its result
+    /// and the stack pointer after it returned.
+    fn call_x86(name: &str, args: &[u32], data: &[u8]) -> (u32, u64) {
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        for (base, size) in [(CODE, 0x10000), (DATA, 0x1000), (STACK, 0x1000)] {
+            uc.mem_map(base, size, Prot::ALL).unwrap();
+        }
+        let native = x86_native("USER32.dll", name).unwrap();
+        uc.mem_write(CODE, &placed(native, CODE, THUNK)).unwrap();
+        uc.mem_write(RETURN, &[0xF4]).unwrap();
+        uc.mem_write(DATA, data).unwrap();
+        let sp = STACK + 0x800;
+        let mut frame = (RETURN as u32).to_le_bytes().to_vec();
+        frame.extend(args.iter().flat_map(|a| a.to_le_bytes()));
+        uc.mem_write(sp, &frame).unwrap();
+        uc.reg_write(Reg::ESP, sp).unwrap();
+        let _ = uc.emu_start(CODE, 0, 0, 10_000);
+        let eip = uc.reg_read(Reg::EIP).unwrap();
+        assert!(eip == RETURN || eip == RETURN + 1, "{name} stopped at {eip:#x}");
+        (uc.reg_read(Reg::EAX).unwrap() as u32, uc.reg_read(Reg::ESP).unwrap())
+    }
+
+    #[test]
+    fn wide_characters_are_walked_in_32_bit_code() {
+        let text: Vec<u8> = "ab".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let at = DATA as u32;
+        let sp = STACK + 0x800;
+        // stdcall: the arguments are popped.
+        assert_eq!(call_x86("CharNextW", &[at], &text), (at + 2, sp + 8));
+        assert_eq!(call_x86("CharNextW", &[at + 4], &text), (at + 4, sp + 8), "the end stays");
+        assert_eq!(call_x86("CharPrevW", &[at, at + 4], &text), (at + 2, sp + 12));
+        assert_eq!(call_x86("CharPrevW", &[at, at], &text), (at, sp + 12), "never before the start");
+        assert!(x86_native("KERNEL32.dll", "CharNextW").is_none());
+        assert!(x86_native("user32.dll", "CharNextA").is_none());
     }
 
     #[test]

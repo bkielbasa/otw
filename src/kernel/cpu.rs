@@ -2768,14 +2768,14 @@ fn build<'a>(
         .map_err(|error| RunError::Unicorn("mapping IAT thunks", error))?;
     uc.mem_write(THUNK_BASE as u64, &vec![0xC3; thunk_size as usize])
         .map_err(|error| RunError::Unicorn("writing IAT thunks", error))?;
-    if x64 {
+    {
         // Leaf functions the subsystem has machine code for are bound to
         // that code, after the thunks (outside the range calls are caught in).
         let mut code = Vec::new();
         let mut bindings = Vec::new();
         let mut placed: std::collections::HashMap<&'static [u8], u32> = std::collections::HashMap::new();
         for entry in iat.entries.iter().filter(|entry| entry.slot_va != 0) {
-            let Some(native) = syscalls.native_x64(&entry.dll, &entry.name) else {
+            let Some(native) = syscalls.native(x64, &entry.dll, &entry.name) else {
                 continue;
             };
             // Code with a slow path is placed once for each import (it
@@ -2793,8 +2793,9 @@ fn build<'a>(
             map_in(&mut uc, &state, thunk_end as u64, align_up(code.len() as u32, PAGE_SIZE) as u64)
                 .and_then(|()| uc.mem_write(thunk_end as u64, &code))
                 .map_err(|error| RunError::Unicorn("writing native leaf functions", error))?;
+            let slot_size = if x64 { 8 } else { 4 };
             for (slot, at) in bindings {
-                uc.mem_write(slot as u64, &(at as u64).to_le_bytes())
+                uc.mem_write(slot as u64, &(at as u64).to_le_bytes()[..slot_size])
                     .map_err(|error| RunError::Unicorn("binding native leaf functions", error))?;
             }
         }
