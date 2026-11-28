@@ -188,10 +188,10 @@ pub fn build_vm(
     // found and named the way Windows loads them. Installers find their
     // files beside themselves this way.
     if let Volume::Host(_) = fs {
-        let guest = format!("C:{}", super::volume::path_text(&parse_path(&request.path)));
+        let guest = fs.guest_path(&parse_path(&request.path));
         let folder = match guest.rsplit_once('\\') {
             Some((folder, _)) if folder.len() > 2 => folder.to_string(),
-            _ => "C:\\".to_string(),
+            _ => format!("{}\\", guest.get(..2).unwrap_or("C:")),
         };
         shared.borrow_mut().current_dir = folder.into_bytes();
         let command_line = if request.arguments.is_empty() {
@@ -245,7 +245,7 @@ pub fn build_vm(
 
     let vm = Vm::with_modules_shared(inputs, shared, command_line)
         .map_err(|error| LaunchError::Vm(error.to_string()))?;
-    let guest_path = format!("C:{}", super::volume::path_text(&parse_path(&request.path)));
+    let guest_path = fs.guest_path(&parse_path(&request.path));
     vm.set_program_path(guest_path.as_bytes());
     Ok(vm)
 }

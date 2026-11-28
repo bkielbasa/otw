@@ -1378,6 +1378,7 @@ impl Shell {
     }
 
     fn explore(&mut self, path: VolPath) {
+        let path = Volume::normalize(path);
         if self.denied(&path, FileOp::List) {
             return;
         }
@@ -1414,6 +1415,7 @@ impl Shell {
     }
 
     fn open_path(&mut self, path: VolPath, depth: usize) {
+        let path = Volume::normalize(path);
         if self.denied(&path, FileOp::Read) {
             return;
         }
@@ -1815,7 +1817,7 @@ impl Shell {
             Command::Open(path) => self.open_path(path, 0),
             Command::Explore(path) => self.explore(path),
             Command::OpenSelection => match self.selection(place) {
-                Some(Target::Computer) => self.explore(Vec::new()),
+                Some(Target::Computer) => self.explore(self.volume.as_ref().map(Volume::computer).unwrap_or_default()),
                 Some(Target::Path(path)) => self.open_path(path, 0),
                 None => {}
             },
@@ -1844,8 +1846,8 @@ impl Shell {
             Command::Refresh => self.refresh(),
             Command::Up => {
                 if let Some(explorer) = &self.explorer {
-                    if let Some((_, parent)) = explorer.path.split_last() {
-                        let (child, parent) = (explorer.path.last().cloned().unwrap_or_default(), parent.to_vec());
+                    if let Some(parent) = self.volume.as_ref().and_then(|v| v.parent(&explorer.path)) {
+                        let child = self.volume.as_ref().map(|v| v.name_in_parent(&explorer.path)).unwrap_or_default();
                         self.explore(parent);
                         self.select_name(Place::Explorer, &child);
                         self.ensure_visible();
@@ -2038,7 +2040,7 @@ impl Shell {
     fn bar_items(&self, index: usize) -> Vec<Item> {
         let selected = self.selected_path(Place::Explorer).is_some();
         let writable = self.writable();
-        let at_root = self.explorer.as_ref().map_or(true, |e| e.path.is_empty());
+        let at_root = self.explorer.as_ref().map_or(true, |e| self.volume.as_ref().and_then(|v| v.parent(&e.path)).is_none());
         match index {
             0 => vec![
                 self.new_submenu(),
@@ -2083,7 +2085,7 @@ impl Shell {
         match self.selection(place) {
             Some(Target::Computer) => vec![
                 Item::command("&Open", Command::OpenSelection).default_item(),
-                Item::command("&Explore", Command::Explore(Vec::new())),
+                Item::command("&Explore", Command::Explore(self.volume.as_ref().map(Volume::computer).unwrap_or_default())),
                 Item::separator(),
                 Item::command("P&roperties", Command::Properties),
             ],
@@ -3479,10 +3481,7 @@ impl Shell {
         let volume = self.volume.as_ref();
         let active = self.focus == Focus::Explorer;
         let r = e.rect;
-        let title = match e.path.last() {
-            Some(name) => name.clone(),
-            None => volume.map(Volume::label).unwrap_or_default(),
-        };
+        let title = volume.map(|v| v.title(&e.path)).unwrap_or_default();
         Self::paint_frame(
             p,
             r,
@@ -3521,7 +3520,7 @@ impl Shell {
         }
         // Up button and address box.
         let up = Self::up_rect(e);
-        let can_go_up = !e.path.is_empty();
+        let can_go_up = volume.and_then(|v| v.parent(&e.path)).is_some();
         theme::rounded(p, up, 3, theme::RAISED);
         let arrow = if can_go_up {
             theme::TEXT
@@ -3805,11 +3804,7 @@ impl Shell {
 
         let mut buttons: Vec<(String, bool, Bitmap)> = Vec::new();
         if let Some(e) = &self.explorer {
-            let title = e
-                .path
-                .last()
-                .cloned()
-                .unwrap_or_else(|| self.volume.as_ref().map(Volume::label).unwrap_or_default());
+            let title = self.volume.as_ref().map(|v| v.title(&e.path)).unwrap_or_default();
             buttons.push((
                 title,
                 self.focus == Focus::Explorer,

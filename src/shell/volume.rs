@@ -15,8 +15,33 @@ use std::{
 
 use crate::fat32::Fat32FileSystem;
 
-/// A path on the volume as its components, root first. Empty is the root.
+/// A path on the volume as its components, root first. Empty is the root
+/// of drive C:; a first component `D:` is another drive's root, and
+/// [`COMPUTER`] alone is My Computer (the drives).
 pub type VolPath = Vec<String>;
+
+/// The path of My Computer, the folder of drives.
+pub const COMPUTER: &str = "::";
+
+/// The other drive a path is on (`D:` to `Z:`), and the rest of it.
+fn other_drive(path: &[String]) -> Option<(u8, &[String])> {
+    let first = path.first()?.as_bytes();
+    let letter = first.first()?.to_ascii_uppercase();
+    (first.len() == 2 && first[1] == b':' && (b'D'..=b'Z').contains(&letter)).then(|| (letter, &path[1..]))
+}
+
+/// The drive a name in My Computer stands for: `D:` or `Label (D:)`.
+fn drive_named(name: &str) -> Option<u8> {
+    let name = name.strip_suffix(')').map(|n| n.rsplit_once('(').map(|(_, l)| l).unwrap_or(n)).unwrap_or(name);
+    let bytes = name.as_bytes();
+    (bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic()).then(|| bytes[0].to_ascii_uppercase())
+}
+
+/// The name My Computer gives a drive.
+pub fn drive_name(letter: u8, label: &str) -> String {
+    let label = if label.trim().is_empty() { "Local Disk" } else { label.trim() };
+    format!("{label} ({}:)", letter as char)
+}
 
 #[derive(Clone)]
 pub enum Volume {
@@ -100,6 +125,91 @@ impl Volume {
         matches!(self, Self::Host(_))
     }
 
+    /// The drives My Computer shows (letter and name): C:, and those
+    /// after it.
+    pub fn drives(&self) -> Vec<(u8, String)> {
+        let mut drives = vec![(b'C', drive_name(b'C', ""))];
+        if let Self::Host(_) = self {
+            let mask = crate::win32::crt::drive_letters();
+            for letter in b'D'..=b'Z' {
+                if mask & 1 << (letter - b'A') != 0 {
+                    drives.push((letter, drive_name(letter, &crate::win32::crt::drive_file_system(letter).1)));
+                }
+            }
+        }
+        drives
+    }
+
+    /// Where My Computer opens: the drives when there are several, drive
+    /// C: otherwise.
+    pub fn computer(&self) -> VolPath {
+        if self.drives().len() > 1 { vec![COMPUTER.to_string()] } else { Vec::new() }
+    }
+
+    pub fn is_computer(path: &[String]) -> bool {
+        path.len() == 1 && path[0] == COMPUTER
+    }
+
+    /// A drive's root, or My Computer: nothing to rename or delete.
+    pub fn is_root(path: &[String]) -> bool {
+        path.is_empty() || Self::is_computer(path) || other_drive(path).is_some_and(|(_, rest)| rest.is_empty())
+    }
+
+    /// A path as the shell keeps it: a drive picked in My Computer is that
+    /// drive's root (C: is the empty path).
+    pub fn normalize(path: VolPath) -> VolPath {
+        if path.len() < 2 || path[0] != COMPUTER {
+            return path;
+        }
+        match drive_named(&path[1]) {
+            Some(b'C') => path[2..].to_vec(),
+            Some(letter) => {
+                let mut out = vec![format!("{}:", letter as char)];
+                out.extend_from_slice(&path[2..]);
+                out
+            }
+            None => path,
+        }
+    }
+
+    /// The folder above a path (My Computer above a drive's root, when
+    /// there are several drives).
+    pub fn parent(&self, path: &[String]) -> Option<VolPath> {
+        if Self::is_computer(path) {
+            return None;
+        }
+        if path.is_empty() || other_drive(path).is_some_and(|(_, rest)| rest.is_empty()) {
+            let computer = self.computer();
+            return (!computer.is_empty()).then_some(computer);
+        }
+        Some(path[..path.len() - 1].to_vec())
+    }
+
+    /// The name a path has in the folder above it (a drive's root: its
+    /// name in My Computer).
+    pub fn name_in_parent(&self, path: &[String]) -> String {
+        let letter = match other_drive(path) {
+            Some((letter, [])) => letter,
+            _ if path.is_empty() => b'C',
+            _ => return path.last().cloned().unwrap_or_default(),
+        };
+        self.drives().into_iter().find(|(l, _)| *l == letter).map(|(_, name)| name).unwrap_or_default()
+    }
+
+    /// What a folder window's title says for a path.
+    pub fn title(&self, path: &[String]) -> String {
+        if Self::is_computer(path) {
+            return "My Computer".into();
+        }
+        if let Some((letter, rest)) = other_drive(path) {
+            return match rest.last() {
+                Some(name) => name.clone(),
+                None => drive_name(letter, &crate::win32::crt::drive_file_system(letter).1),
+            };
+        }
+        path.last().cloned().unwrap_or_else(|| self.label())
+    }
+
     /// Display name of the volume root.
     pub fn label(&self) -> String {
         match self {
@@ -117,7 +227,13 @@ impl Volume {
 
     /// The path a guest program uses for a volume path.
     pub fn guest_path(&self, path: &[String]) -> String {
-        format!("C:{}", path_text(path))
+        if Self::is_computer(path) {
+            return "My Computer".into();
+        }
+        match other_drive(path) {
+            Some((letter, rest)) => format!("{}:{}", letter as char, path_text(rest)),
+            None => format!("C:{}", path_text(path)),
+        }
     }
 
     /// Resolve a path case-insensitively, like FAT, on the host.
@@ -125,7 +241,13 @@ impl Volume {
         let Self::Host(root) = self else {
             return None;
         };
-        let mut host = root.clone();
+        if Self::is_computer(path) {
+            return None;
+        }
+        let (mut host, path) = match other_drive(path) {
+            Some((letter, rest)) => (crate::win32::crt::drive_letter_root(letter)?, rest),
+            None => (root.clone(), path),
+        };
         for component in path {
             let matched = fs::read_dir(&host).ok().and_then(|entries| {
                 entries
@@ -143,6 +265,9 @@ impl Volume {
 
     /// Directory contents: folders first, then files, each by name.
     pub fn list(&self, dir: &[String]) -> Result<Vec<Entry>, String> {
+        if Self::is_computer(dir) {
+            return Ok(self.drives().into_iter().map(|(_, name)| Entry { name, is_dir: true, size: 0 }).collect());
+        }
         let mut entries = match self {
             Self::Host(_) => {
                 let host = self.host_path(dir).unwrap_or_default();
@@ -185,7 +310,7 @@ impl Volume {
     /// The directory entry for a path (`None` for a missing path; the root
     /// is a directory).
     pub fn entry(&self, path: &[String]) -> Option<Entry> {
-        let Some((name, parent)) = path.split_last() else {
+        let Some((name, parent)) = path.split_last().filter(|_| !Self::is_root(path)) else {
             return Some(Entry {
                 name: String::new(),
                 is_dir: true,
@@ -247,6 +372,9 @@ impl Volume {
 
     /// Rename in place. Changing only the case of a name is allowed.
     pub fn rename(&self, path: &[String], new_name: &str) -> Result<VolPath, String> {
+        if Self::is_root(path) {
+            return Err("A drive cannot be renamed here.".into());
+        }
         let host = self.host_path(path).ok_or(READ_ONLY)?;
         let new_name = validate_name(new_name)?;
         let (old_name, parent) = path
@@ -264,7 +392,7 @@ impl Volume {
 
     /// Delete a file or a folder with everything in it.
     pub fn delete(&self, path: &[String]) -> Result<(), String> {
-        if path.is_empty() {
+        if Self::is_root(path) {
             return Err("The root folder cannot be deleted.".into());
         }
         let host = self.host_path(path).ok_or(READ_ONLY)?;
@@ -393,6 +521,42 @@ mod tests {
         assert_eq!(parse_path("\\WINDOWS\\..\\TEMP\\"), vec!["TEMP"]);
         assert_eq!(parse_path("\"C:\\\""), Vec::<String>::new());
         assert_eq!(path_text(&parse_path("A/B")), "\\A\\B");
+    }
+
+    #[test]
+    fn drives_after_c_have_paths_of_their_own() {
+        let (volume, root) = temp_volume("drives");
+        let d = |rest: &[&str]| -> VolPath { std::iter::once("D:").chain(rest.iter().copied()).map(String::from).collect() };
+        assert_eq!(volume.guest_path(&d(&["Docs", "a.txt"])), "D:\\Docs\\a.txt");
+        assert_eq!(volume.guest_path(&d(&[])), "D:\\");
+        assert_eq!(volume.guest_path(&parse_path("\\Docs")), "C:\\Docs");
+        assert_eq!(volume.guest_path(&[COMPUTER.to_string()]), "My Computer");
+        // Picked in My Computer: by its name there, or its letter.
+        let computer = |name: &str| vec![COMPUTER.to_string(), name.to_string()];
+        assert_eq!(Volume::normalize(computer("OTW NTFS (D:)")), d(&[]));
+        assert_eq!(Volume::normalize(computer("e:")), vec!["E:".to_string()]);
+        assert_eq!(Volume::normalize(computer("Local Disk (C:)")), Vec::<String>::new());
+        let mut deeper = computer("Data (D:)");
+        deeper.push("x".into());
+        assert_eq!(Volume::normalize(deeper), d(&["x"]));
+        assert_eq!(Volume::normalize(parse_path("\\A")), parse_path("\\A"));
+        assert_eq!(drive_name(b'D', "  "), "Local Disk (D:)");
+        // Roots are not renamed or deleted.
+        assert!(Volume::is_root(&d(&[])) && Volume::is_root(&[]) && Volume::is_root(&[COMPUTER.to_string()]));
+        assert!(!Volume::is_root(&d(&["x"])));
+        assert!(volume.delete(&d(&[])).is_err());
+        assert!(volume.rename(&d(&[]), "x").is_err());
+        assert!(volume.entry(&d(&[])).unwrap().is_dir);
+        // With only C:, My Computer is C:'s root; above a folder, its parent.
+        if volume.drives().len() == 1 {
+            assert_eq!(volume.computer(), Vec::<String>::new());
+            assert_eq!(volume.parent(&[]), None);
+        }
+        assert_eq!(volume.parent(&parse_path("\\A\\B")), Some(parse_path("\\A")));
+        assert_eq!(volume.name_in_parent(&parse_path("\\A\\B")), "B");
+        assert_eq!(volume.name_in_parent(&[]), "Local Disk (C:)");
+        assert_eq!(volume.list(&[COMPUTER.to_string()]).unwrap()[0].name, "Local Disk (C:)");
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
