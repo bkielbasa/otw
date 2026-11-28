@@ -55,6 +55,8 @@ pub mod unicode;
 pub mod version;
 pub mod user;
 pub mod winsock;
+pub mod firewall;
+pub mod prompt;
 pub mod lnk;
 pub mod profile;
 pub mod registry;

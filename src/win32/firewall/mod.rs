@@ -1,0 +1,460 @@
+//! OTW Firewall: which programs may make connections and accept them.
+//!
+//! The policy (settings and rules, `policy`) is kept in the registry where
+//! Windows keeps its own (`store`, in Windows' rule-string format,
+//! `rule_string`). The sockets layer asks this module before a program
+//! connects or sends out of the computer, starts listening, or gets a
+//! connection or datagram from another computer; traffic that stays on
+//! the computer (127.0.0.0/8) is never stopped.
+//!
+//! When a program with no rule starts listening, its listening works but
+//! what comes in from other computers is blocked while the user is asked
+//! (a system prompt, `win32::prompt`, shown by the desktop shell). The
+//! answer becomes an Allow or Block rule for the program, so the question
+//! comes once. With no shell to ask (the Linux test runner), inbound stays
+//! blocked, the default inbound action, and the log says so.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+pub mod policy;
+pub mod rule_string;
+pub mod store;
+
+use std::{
+    cell::RefCell,
+    net::SocketAddrV4,
+    rc::Rc,
+    sync::{Mutex, PoisonError},
+};
+
+pub use policy::{decide, Action, Addresses, Decision, Direction, Policy, Ports, Protocol, Request, Rule, Settings, Transport};
+pub use store::{MemoryStore, PolicyStore, RegistryStore};
+
+use crate::win32::{prompt, registry};
+
+thread_local! {
+    /// The policy as last read, and the registry's shared generation then.
+    static CACHE: RefCell<Option<(u64, Rc<Policy>)>> = const { RefCell::new(None) };
+    /// A policy tests put in place of the registry's.
+    static TEST_POLICY: RefCell<Option<Rc<Policy>>> = const { RefCell::new(None) };
+}
+
+/// The policy in force: read from the registry again only when it changed
+/// there (by this process or another).
+pub fn current() -> Rc<Policy> {
+    if let Some(policy) = TEST_POLICY.with(|p| p.borrow().clone()) {
+        return policy;
+    }
+    let generation = registry::shared_generation();
+    if let Some((cached, policy)) = CACHE.with(|c| c.borrow().clone()) {
+        if cached == generation {
+            return policy;
+        }
+    }
+    let policy = Rc::new(RegistryStore.load());
+    // Reading may have taken another process's change (and so a newer
+    // generation): the one seen before reading is the one it is good for.
+    CACHE.with(|c| *c.borrow_mut() = Some((generation, policy.clone())));
+    policy
+}
+
+/// Read the policy again next time (it was just saved).
+pub(crate) fn forget_cached() {
+    CACHE.with(|c| *c.borrow_mut() = None);
+}
+
+/// Use `policy` instead of the registry's on this thread (`None`: the
+/// registry's again). For tests.
+pub fn set_test_policy(policy: Option<Policy>) {
+    TEST_POLICY.with(|p| *p.borrow_mut() = policy.map(Rc::new));
+}
+
+/// Who asks the user.
+pub trait Prompter {
+    /// Whether anyone can be asked.
+    fn available(&self) -> bool;
+    /// Ask whether `program` may accept connections; returns the prompt.
+    fn ask(&mut self, program: &str) -> u64;
+    /// The answer to a prompt, once: 0 allow, 1 keep blocking.
+    fn answer(&mut self, id: u64) -> Option<usize>;
+}
+
+/// The file name of a program path.
+pub fn program_name(program: &str) -> &str {
+    program.rsplit(['\\', '/']).next().filter(|n| !n.is_empty()).unwrap_or(program)
+}
+
+/// The prompt's caption, text and answers, as Windows words them.
+pub fn prompt_texts(program: &str) -> (String, String, [&'static str; 2]) {
+    let name = program_name(program);
+    (
+        String::from("OTW Firewall"),
+        format!(
+            "OTW Firewall has blocked some features of {name}.\n{name} wants to accept connections from other computers on the network. Allow it to?"
+        ),
+        ["Allow access", "Keep blocking"],
+    )
+}
+
+/// The desktop's prompts (`win32::prompt`).
+pub struct SystemPrompter;
+
+impl Prompter for SystemPrompter {
+    fn available(&self) -> bool {
+        prompt::host_attached()
+    }
+
+    fn ask(&mut self, program: &str) -> u64 {
+        prompt::on_answer(apply_answers);
+        let (title, text, choices) = prompt_texts(program);
+        prompt::post(&title, &text, program_name(program), program, choices)
+    }
+
+    fn answer(&mut self, id: u64) -> Option<usize> {
+        prompt::take_answer(id)
+    }
+}
+
+fn transport_name(transport: Transport) -> &'static str {
+    match transport {
+        Transport::Tcp => "TCP",
+        Transport::Udp => "UDP",
+    }
+}
+
+fn log_block(request: &Request<'_>, why: &str) {
+    let (arrow, remote) = match (request.direction, request.remote) {
+        (Direction::In, Some(remote)) => ("from", remote.to_string()),
+        (Direction::Out, Some(remote)) => ("to", remote.to_string()),
+        (_, None) => ("listening", String::from("any")),
+    };
+    eprintln!(
+        "[firewall] blocked {} {} {} on {} {arrow} {remote} ({why})",
+        match request.direction {
+            Direction::In => "inbound",
+            Direction::Out => "outbound",
+        },
+        transport_name(request.transport),
+        request.program,
+        request.local,
+    );
+}
+
+/// The firewall's decisions for the running programs, and the prompts it
+/// is waiting on.
+#[derive(Debug, Default)]
+pub struct Gate {
+    /// Programs asked about (normalized path), the path, and the prompt.
+    asked: Vec<(String, String, u64)>,
+    /// Programs the log was told could not be asked about.
+    told: Vec<String>,
+}
+
+impl Gate {
+    pub const fn new() -> Self {
+        Self { asked: Vec::new(), told: Vec::new() }
+    }
+
+    /// A program starts listening (`request.remote` none). Returns whether
+    /// it may: no only for a Block. When the user is to be asked, it may,
+    /// but what comes from other computers stays blocked until the answer.
+    pub fn listen(&mut self, policy: &Policy, prompter: &mut dyn Prompter, request: &Request<'_>) -> bool {
+        match decide(policy, request) {
+            Decision::Allow => true,
+            Decision::Block => {
+                log_block(request, "rule or setting");
+                false
+            }
+            Decision::Ask => {
+                self.ask(prompter, request);
+                true
+            }
+        }
+    }
+
+    /// A connection or datagram from another computer. Returns whether it
+    /// gets to the program.
+    pub fn inbound(&mut self, policy: &Policy, prompter: &mut dyn Prompter, request: &Request<'_>) -> bool {
+        match decide(policy, request) {
+            Decision::Allow => true,
+            Decision::Block => {
+                log_block(request, "rule or setting");
+                false
+            }
+            Decision::Ask => {
+                self.ask(prompter, request);
+                log_block(request, "waiting for the user's answer");
+                false
+            }
+        }
+    }
+
+    /// A connection or datagram to another computer.
+    pub fn outbound(&mut self, policy: &Policy, request: &Request<'_>) -> bool {
+        match decide(policy, request) {
+            Decision::Allow => true,
+            _ => {
+                log_block(request, "rule or setting");
+                false
+            }
+        }
+    }
+
+    /// Ask about the program once (none of this without anyone to ask).
+    fn ask(&mut self, prompter: &mut dyn Prompter, request: &Request<'_>) {
+        let key = policy::normalize_program(request.program);
+        if self.asked.iter().any(|(asked, ..)| *asked == key) {
+            return;
+        }
+        if !prompter.available() {
+            if !self.told.contains(&key) {
+                eprintln!(
+                    "[firewall] no desktop to ask whether {} may accept connections: blocking them (the default inbound action)",
+                    request.program
+                );
+                self.told.push(key);
+            }
+            return;
+        }
+        let id = prompter.ask(request.program);
+        self.asked.push((key, request.program.into(), id));
+    }
+
+    /// Whether the user is being asked about `program`.
+    pub fn asking(&self, program: &str) -> bool {
+        let key = policy::normalize_program(program);
+        self.asked.iter().any(|(asked, ..)| *asked == key)
+    }
+
+    /// The answers that came: (program, what the user chose).
+    pub fn take_answers(&mut self, prompter: &mut dyn Prompter) -> Vec<(String, Action)> {
+        let mut answers = Vec::new();
+        self.asked.retain(|(_, program, id)| match prompter.answer(*id) {
+            Some(choice) => {
+                answers.push((program.clone(), if choice == 0 { Action::Allow } else { Action::Block }));
+                false
+            }
+            None => true,
+        });
+        answers
+    }
+}
+
+/// Put the user's answer about `program` in the policy: an inbound rule
+/// for it, any protocol and port (it replaces earlier such rules).
+pub fn record_answer(policy: &mut Policy, program: &str, action: Action) {
+    policy.rules.retain(|r| {
+        !(r.direction == Direction::In
+            && r.program.as_deref().is_some_and(|p| policy::same_program(p, program))
+            && r.local_ports.is_empty()
+            && r.remote_ports.is_empty()
+            && r.remote_addresses.is_empty()
+            && r.protocol == Protocol::Any)
+    });
+    let id = policy.new_id();
+    policy.rules.push(Rule::for_program(&id, program_name(program), program, Direction::In, action));
+}
+
+/// The gate shared by every process (and the desktop, which answers).
+static GATE: Mutex<Gate> = Mutex::new(Gate::new());
+
+fn gate() -> std::sync::MutexGuard<'static, Gate> {
+    GATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Store the answers the user gave (as rules in the registry).
+pub fn apply_answers() {
+    let answers = gate().take_answers(&mut SystemPrompter);
+    if answers.is_empty() {
+        return;
+    }
+    let mut store = RegistryStore;
+    let mut policy = store.load();
+    for (program, action) in answers {
+        eprintln!("[firewall] the user chose to {} connections to {program}", if action == Action::Allow { "allow" } else { "block" });
+        record_answer(&mut policy, &program, action);
+    }
+    store.save(&policy);
+}
+
+fn request(program: &str, direction: Direction, transport: Transport, local: SocketAddrV4, remote: Option<SocketAddrV4>) -> Request<'_> {
+    Request { program, direction, transport, local, remote }
+}
+
+/// Whether `program` may start listening on `local`.
+pub fn check_listen(program: &str, transport: Transport, local: SocketAddrV4) -> bool {
+    let request = request(program, Direction::In, transport, local, None);
+    if request.is_loopback() {
+        return true;
+    }
+    apply_answers();
+    let policy = current();
+    gate().listen(&policy, &mut SystemPrompter, &request)
+}
+
+/// Whether a connection or datagram from `remote` gets to `program`.
+pub fn check_inbound(program: &str, transport: Transport, local: SocketAddrV4, remote: SocketAddrV4) -> bool {
+    let request = request(program, Direction::In, transport, local, Some(remote));
+    if request.is_loopback() {
+        return true;
+    }
+    apply_answers();
+    let policy = current();
+    gate().inbound(&policy, &mut SystemPrompter, &request)
+}
+
+/// Whether `program` may connect or send to `remote`.
+pub fn check_outbound(program: &str, transport: Transport, local: SocketAddrV4, remote: SocketAddrV4) -> bool {
+    let request = request(program, Direction::Out, transport, local, Some(remote));
+    if request.is_loopback() {
+        return true;
+    }
+    let policy = current();
+    gate().outbound(&policy, &request)
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    const APP: &str = "C:\\Program Files\\Server\\server.exe";
+
+    #[derive(Default)]
+    struct FakePrompter {
+        available: bool,
+        asked: Vec<String>,
+        answers: Vec<(u64, usize)>,
+    }
+
+    impl Prompter for FakePrompter {
+        fn available(&self) -> bool {
+            self.available
+        }
+        fn ask(&mut self, program: &str) -> u64 {
+            self.asked.push(program.into());
+            self.asked.len() as u64
+        }
+        fn answer(&mut self, id: u64) -> Option<usize> {
+            let at = self.answers.iter().position(|(a, _)| *a == id)?;
+            Some(self.answers.remove(at).1)
+        }
+    }
+
+    fn listen_request(program: &str) -> Request<'_> {
+        Request { program, direction: Direction::In, transport: Transport::Tcp, local: "0.0.0.0:8080".parse().unwrap(), remote: None }
+    }
+
+    fn connection(program: &str, remote: &str) -> Request<'static> {
+        let program: &'static str = Box::leak(program.to_string().into_boxed_str());
+        Request { program, direction: Direction::In, transport: Transport::Tcp, local: "0.0.0.0:8080".parse().unwrap(), remote: Some(remote.parse().unwrap()) }
+    }
+
+    #[test]
+    fn a_program_with_no_rule_listens_but_is_asked_about_once() {
+        let mut gate = Gate::new();
+        let mut prompter = FakePrompter { available: true, ..FakePrompter::default() };
+        let policy = Policy::default();
+        assert!(gate.listen(&policy, &mut prompter, &listen_request(APP)));
+        assert!(gate.asking(APP));
+        // Meanwhile connections from other computers are dropped, and the
+        // question is not asked again (any spelling of the path).
+        assert!(!gate.inbound(&policy, &mut prompter, &connection(APP, "10.0.0.2:5000")));
+        assert!(gate.listen(&policy, &mut prompter, &listen_request(&APP.to_ascii_uppercase())));
+        assert_eq!(prompter.asked, vec![APP.to_string()]);
+        // Loopback still gets through.
+        assert!(gate.inbound(&policy, &mut prompter, &connection(APP, "127.0.0.1:5000")));
+    }
+
+    #[test]
+    fn answers_become_rules_and_end_the_asking() {
+        let mut gate = Gate::new();
+        let mut prompter = FakePrompter { available: true, ..FakePrompter::default() };
+        let mut policy = Policy::default();
+        gate.listen(&policy, &mut prompter, &listen_request(APP));
+        gate.listen(&policy, &mut prompter, &listen_request("C:\\OTHER.EXE"));
+        assert!(gate.take_answers(&mut prompter).is_empty());
+        prompter.answers = vec![(1, 0), (2, 1)];
+        let answers = gate.take_answers(&mut prompter);
+        assert_eq!(answers, vec![(APP.to_string(), Action::Allow), ("C:\\OTHER.EXE".to_string(), Action::Block)]);
+        assert!(!gate.asking(APP));
+        for (program, action) in answers {
+            record_answer(&mut policy, &program, action);
+        }
+        assert!(gate.inbound(&policy, &mut prompter, &connection(APP, "10.0.0.2:5000")));
+        assert!(!gate.listen(&policy, &mut prompter, &listen_request("C:\\OTHER.EXE")));
+        assert_eq!(prompter.asked.len(), 2, "not asked again");
+        assert_eq!(policy.rules[0].name, "server.exe");
+        assert_eq!(policy.rules[0].direction, Direction::In);
+    }
+
+    #[test]
+    fn a_new_answer_replaces_the_old_one() {
+        let mut policy = Policy::default();
+        record_answer(&mut policy, APP, Action::Block);
+        record_answer(&mut policy, &APP.to_ascii_lowercase(), Action::Allow);
+        assert_eq!(policy.rules.len(), 1);
+        assert_eq!(policy.rules[0].action, Action::Allow);
+        // Rules the user made with ports stay.
+        let mut ported = Rule::for_program("{X}", "web", APP, Direction::In, Action::Block);
+        ported.local_ports = vec![Ports::single(80)];
+        policy.rules.push(ported);
+        record_answer(&mut policy, APP, Action::Block);
+        assert_eq!(policy.rules.len(), 2);
+    }
+
+    #[test]
+    fn without_anyone_to_ask_inbound_stays_blocked() {
+        let mut gate = Gate::new();
+        let mut prompter = FakePrompter::default();
+        let policy = Policy::default();
+        assert!(gate.listen(&policy, &mut prompter, &listen_request(APP)));
+        assert!(!gate.inbound(&policy, &mut prompter, &connection(APP, "10.0.0.2:5000")));
+        assert!(prompter.asked.is_empty());
+        assert!(!gate.asking(APP));
+    }
+
+    #[test]
+    fn block_rules_stop_listening_and_outbound() {
+        let mut gate = Gate::new();
+        let mut prompter = FakePrompter { available: true, ..FakePrompter::default() };
+        let policy = Policy {
+            settings: Settings::default(),
+            rules: vec![
+                Rule::for_program("1", "in", APP, Direction::In, Action::Block),
+                Rule::for_program("2", "out", APP, Direction::Out, Action::Block),
+            ],
+        };
+        assert!(!gate.listen(&policy, &mut prompter, &listen_request(APP)));
+        let out = Request { direction: Direction::Out, ..connection(APP, "93.184.216.34:80") };
+        assert!(!gate.outbound(&policy, &out));
+        assert!(gate.outbound(&policy, &Request { program: "C:\\B.EXE", ..out }));
+        assert!(prompter.asked.is_empty());
+    }
+
+    #[test]
+    fn the_prompt_is_worded_like_windows() {
+        let (title, text, choices) = prompt_texts(APP);
+        assert_eq!(title, "OTW Firewall");
+        assert!(text.starts_with("OTW Firewall has blocked some features of server.exe"));
+        assert_eq!(choices, ["Allow access", "Keep blocking"]);
+        assert_eq!(program_name("C:\\A\\B.EXE"), "B.EXE");
+        assert_eq!(program_name("B.EXE"), "B.EXE");
+    }
+
+    #[test]
+    fn loopback_checks_need_no_policy() {
+        // Allowed before any policy is read (no registry on this thread).
+        set_test_policy(Some(Policy { settings: Settings { block_all_inbound: true, ..Settings::default() }, rules: Vec::new() }));
+        assert!(check_listen(APP, Transport::Tcp, "127.0.0.1:80".parse().unwrap()));
+        assert!(check_inbound(APP, Transport::Udp, "0.0.0.0:80".parse().unwrap(), "127.0.0.1:9".parse().unwrap()));
+        assert!(!check_inbound(APP, Transport::Udp, "0.0.0.0:80".parse().unwrap(), "10.0.0.1:9".parse().unwrap()));
+        set_test_policy(None);
+    }
+}
