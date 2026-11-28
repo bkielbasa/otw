@@ -340,6 +340,12 @@ pub trait GuestMemory {
         false
     }
 
+    /// The protection of [va, va + size) changed (VirtualProtect, a new
+    /// VirtualAlloc over freed memory, VirtualFree): a CPU back end that
+    /// keeps data from running (DEP) forgets which of those pages it let
+    /// code run in, and asks again (`SystemCalls::page_executable`).
+    fn protection_changed(&mut self, _va: u32, _size: u32) {}
+
     /// The mapped ranges, as (first, last) addresses inclusive.
     fn mapped(&mut self) -> Vec<(u64, u64)> {
         Vec::new()

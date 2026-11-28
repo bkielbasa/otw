@@ -304,6 +304,11 @@ struct Runner {
     /// Memory shared between mappings (sections, and 64-bit memory above
     /// 4 GiB with its low alias), by address: size, alias, the memory.
     shared: RefCell<alloc::collections::BTreeMap<u64, (u64, Option<u64>, alloc::sync::Arc<memory::SharedMemory>)>>,
+    /// The code the kernel put in the program's memory (import thunks and
+    /// the machine code bound to imports): [start, end).
+    code: Cell<(u64, u64)>,
+    /// Threads' stacks and thread blocks: data, never code.
+    data: RefCell<Vec<(u64, u64)>>,
     /// The last ranges unmapped (for when a program touches one).
     unmapped: RefCell<alloc::collections::VecDeque<(u64, u64)>>,
     /// The last calls made (for when a program ends badly).
@@ -529,8 +534,43 @@ impl Runner {
         true
     }
 
+    /// Code was to run in a page that keeps data from running (DEP): let
+    /// it if the page is code (the kernel's thunks, an image's code
+    /// section, memory the program made executable), as the subsystem
+    /// knows; false if it is data (an access violation).
+    fn may_run(&self, regs: &mut UserRegs, address: u64) -> bool {
+        if !self.space.keeps_data_from_running() {
+            return false;
+        }
+        if self.space.may_execute(address) {
+            // Another CPU let it meanwhile.
+            return true;
+        }
+        let (start, end) = self.code.get();
+        let allowed = if (address >= start && address < end) || address & !(PAGE - 1) == CALLBACK_RETURN {
+            true
+        } else {
+            let answer = {
+                let mut memory = NativeMemory { runner: self, regs };
+                self.syscalls.page_executable(&mut memory, address)
+            };
+            // What the subsystem does not describe runs, but stacks and
+            // thread blocks.
+            answer.unwrap_or_else(|| !self.data.borrow().iter().any(|&(s, e)| address >= s && address < e))
+        };
+        if !allowed {
+            log!("OTW kernel: DEP: {} tried to run data at {address:#x}", self.name);
+            return false;
+        }
+        self.space.allow_execute(address)
+    }
+
     /// A CPU fault: give it to the program's exception handlers.
     fn raise_fault(&self, regs: &mut UserRegs, vector: u8) -> Option<Stop> {
+        // An instruction fetch from a present page: no-execute (DEP).
+        if vector == 14 && regs.error & 0x11 == 0x11 && self.may_run(regs, regs.fault_address) {
+            return None;
+        }
         // `int 0x29` (__fastfail): the program ends itself at once, no
         // handler asked (its gate is closed to user mode, so it arrives as a
         // protection fault naming it).
@@ -545,7 +585,8 @@ impl Runner {
             4 => (0xC000_0095, Vec::new()),
             6 => (0xC000_001D, Vec::new()),
             13 => (eh::STATUS_ACCESS_VIOLATION, vec![0, u64::MAX]),
-            14 => (eh::STATUS_ACCESS_VIOLATION, vec![(regs.error >> 1) & 1, regs.fault_address]),
+            // Read 0, write 1, execute 8 (DEP).
+            14 => (eh::STATUS_ACCESS_VIOLATION, vec![if regs.error & 0x10 != 0 { 8 } else { (regs.error >> 1) & 1 }, regs.fault_address]),
             16 | 19 => (0xC000_0090, Vec::new()),
             _ => (eh::STATUS_ACCESS_VIOLATION, vec![0, 0]),
         };
@@ -968,6 +1009,11 @@ impl Runner {
         let tib_size = if self.x64 { TEB64_SIZE } else { PAGE };
         let tib = self.find_free(0x1000_0000, tib_size)?;
         self.reserve(tib, tib_size);
+        {
+            let mut data = self.data.borrow_mut();
+            data.push((stack, stack + stack_size));
+            data.push((tib, tib + tib_size));
+        }
         let top = stack + stack_size;
         let id = self.next_thread.get();
         self.next_thread.set(id + 1);
@@ -1120,6 +1166,10 @@ impl NativeMemory<'_> {
 impl GuestMemory for NativeMemory<'_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
         self.runner.read(va as u64, len)
+    }
+
+    fn protection_changed(&mut self, va: u32, size: u32) {
+        self.runner.space.forbid_execute(va as u64, size as u64);
     }
 
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
@@ -1651,7 +1701,14 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         recent: RefCell::new(alloc::collections::VecDeque::new()),
         unmapped: RefCell::new(alloc::collections::VecDeque::new()),
         shared: RefCell::new(alloc::collections::BTreeMap::new()),
+        code: Cell::new((0, 0)),
+        data: RefCell::new(Vec::new()),
     };
+    // Data must not run as code (DEP), as Windows decides by default.
+    let dep = otw_vm::platform::env::var("OTW_DEP").unwrap_or_default();
+    if otw_vm::kernel::pe::dep_for(&dep, x64, main.dll_characteristics()) && runner.space.keep_data_from_running() {
+        log!("OTW kernel: {path}: data cannot run as code (DEP)");
+    }
 
     // The modules, where the loader placed them.
     for module in &image.modules {
@@ -1698,6 +1755,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
             runner.write(entry.slot_va as u64, &at.to_le_bytes()[..slot_size]);
             bound += 1;
         }
+        runner.code.set((THUNK_BASE as u64, thunk_end + leaves.len() as u64));
         if !leaves.is_empty() {
             runner.reserve(thunk_end, leaves.len() as u64);
             runner.write(thunk_end, &leaves);
@@ -1710,6 +1768,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     // Stack, heap, and (64-bit) the larger heap and NTDLL's headers.
     let stack_low = if x64 { X64_STACK_LOW } else { STACK_BASE as u64 };
     runner.reserve(stack_low, (STACK_BASE + STACK_SIZE) as u64 - stack_low);
+    runner.data.borrow_mut().push((stack_low, (STACK_BASE + STACK_SIZE) as u64));
     runner.reserve(memory::HEAP_BASE as u64, memory::HEAP_SIZE as u64);
     if x64 {
         runner.reserve(memory::HEAP64_EXTRA_BASE as u64, memory::HEAP64_EXTRA_SIZE as u64);

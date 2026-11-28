@@ -288,6 +288,10 @@ fn shootdown() {
 /// upper half.
 pub struct AddressSpace {
     pub root: u64,
+    /// Data must not run as code (DEP): program pages are made no-execute,
+    /// and code may run in a page once the process says it may
+    /// (`allow_execute`).
+    no_execute: AtomicBool,
 }
 
 impl AddressSpace {
@@ -303,7 +307,70 @@ impl AddressSpace {
                 *table(root).add(i) = *kernel.add(i);
             }
         }
-        Self { root }
+        Self { root, no_execute: AtomicBool::new(false) }
+    }
+
+    /// Keep data from running as code in this process (if the CPUs have
+    /// the no-execute bit), before its pages are made.
+    pub fn keep_data_from_running(&self) -> bool {
+        let on = nx();
+        self.no_execute.store(on, Ordering::SeqCst);
+        on
+    }
+
+    pub fn keeps_data_from_running(&self) -> bool {
+        self.no_execute.load(Ordering::Relaxed)
+    }
+
+    /// A new program page's entry.
+    fn user_entry(&self, physical: u64, shared: bool) -> u64 {
+        user_page_entry(physical, shared) | if self.keeps_data_from_running() { NO_EXECUTE } else { 0 }
+    }
+
+    /// Let code run in the page at `address` (true), if it is mapped.
+    pub fn allow_execute(&self, address: u64) -> bool {
+        let Some(entry) = self.entry(address, false) else { return false };
+        unsafe {
+            if *entry & PRESENT == 0 {
+                return false;
+            }
+            // From no-execute to execute: a CPU with the old translation
+            // faults again and finds this one.
+            *entry &= !NO_EXECUTE;
+        }
+        true
+    }
+
+    /// Whether code may run in the mapped page at `address`.
+    pub fn may_execute(&self, address: u64) -> bool {
+        self.entry(address, false).is_some_and(|entry| unsafe { *entry & PRESENT != 0 && *entry & NO_EXECUTE == 0 })
+    }
+
+    /// Code may no longer run in [address, address + size) until allowed
+    /// again (its protection changed).
+    pub fn forbid_execute(&self, address: u64, size: u64) {
+        if !self.keeps_data_from_running() {
+            return;
+        }
+        let mut page = address & !0xFFF;
+        let end = address.saturating_add(size).saturating_add(0xFFF) & !0xFFF;
+        let mut changed = false;
+        while page < end {
+            if let Some(entry) = self.entry(page, false) {
+                unsafe {
+                    if *entry & PRESENT != 0 && *entry & NO_EXECUTE == 0 {
+                        *entry |= NO_EXECUTE;
+                        asm!("invlpg [{}]", in(reg) page);
+                        changed = true;
+                    }
+                }
+            }
+            page += 4096;
+        }
+        if changed {
+            // Other CPUs running the program may still let code run there.
+            shootdown();
+        }
     }
 
     /// The entry for the 4 KiB page at `address`, made if `make`. Only in
@@ -346,7 +413,7 @@ impl AddressSpace {
                     if frame.is_null() {
                         return false;
                     }
-                    *entry = user_page_entry(to_physical(frame as u64), false);
+                    *entry = self.user_entry(to_physical(frame as u64), false);
                 }
             }
             page += 4096;
@@ -396,7 +463,7 @@ impl AddressSpace {
         while offset < size {
             let Some(entry) = self.entry(address + offset, true) else { return false };
             unsafe {
-                *entry = user_page_entry(physical + offset, true);
+                *entry = self.user_entry(physical + offset, true);
                 asm!("invlpg [{}]", in(reg) address + offset);
             }
             offset += 4096;

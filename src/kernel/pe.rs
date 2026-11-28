@@ -122,6 +122,25 @@ impl Section {
     }
 }
 
+/// IMAGE_DLLCHARACTERISTICS_NX_COMPAT.
+pub const NX_COMPAT: u16 = 0x0100;
+
+/// DEP for a process (see [`PeImage::wants_dep`]).
+pub fn dep_policy(is64: bool, dll_characteristics: u16) -> bool {
+    is64 || dll_characteristics & NX_COMPAT != 0
+}
+
+/// DEP for a process under a system policy (`OTW_DEP`, Windows' names):
+/// `AlwaysOff`, `AlwaysOn`, `OptOut` (every program), or `OptIn` (the
+/// default: [`dep_policy`]).
+pub fn dep_for(mode: &str, is64: bool, dll_characteristics: u16) -> bool {
+    match mode {
+        m if m.eq_ignore_ascii_case("AlwaysOff") => false,
+        m if m.eq_ignore_ascii_case("AlwaysOn") || m.eq_ignore_ascii_case("OptOut") => true,
+        _ => dep_policy(is64, dll_characteristics),
+    }
+}
+
 /// Parsed PE32 image. The original bytes are retained so the caller can map
 /// sections into emulator memory without re-reading the file.
 #[derive(Clone, Debug)]
@@ -374,6 +393,23 @@ impl PeImage {
         super::resources::version_strings(self)
     }
 
+    /// The optional header's DllCharacteristics (0 if unreadable).
+    pub fn dll_characteristics(&self) -> u16 {
+        let Ok(pe) = read_u32(&self.bytes, 0x3c) else { return 0 };
+        let at = pe as usize + 24 + 70;
+        self.bytes.get(at..at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+    }
+
+    /// Whether data must not run as code in a process started from this
+    /// image (DEP), as on Windows with its default policy: always for
+    /// 64-bit programs; for 32-bit ones, when the image says it is
+    /// compatible (IMAGE_DLLCHARACTERISTICS_NX_COMPAT), since older
+    /// programs may run code they made in data (thunks on the stack or
+    /// heap).
+    pub fn wants_dep(&self) -> bool {
+        dep_policy(self.is64, self.dll_characteristics())
+    }
+
     /// Total number of imported functions across all DLLs.
     pub fn import_count(&self) -> usize {
         self.imports.iter().map(|dll| dll.names.len()).sum()
@@ -516,3 +552,57 @@ impl fmt::Display for PeError {
 
 impl std::error::Error for PeError {}
 
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    fn image(is64: bool, characteristics: u16) -> PeImage {
+        let mut bytes = vec![0u8; 0x200];
+        bytes[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        bytes[0x80 + 24 + 70..0x80 + 24 + 72].copy_from_slice(&characteristics.to_le_bytes());
+        PeImage {
+            bytes,
+            machine: if is64 { 0x8664 } else { 0x14c },
+            image_base: 0x40_0000,
+            entry_rva: 0,
+            size_of_image: 0x1000,
+            size_of_headers: 0x200,
+            sections: Vec::new(),
+            imports: Vec::new(),
+            export_directory: None,
+            relocations: None,
+            is64,
+            preferred_base: 0x40_0000,
+        }
+    }
+
+    #[test]
+    fn data_never_runs_in_64_bit_programs_and_in_32_bit_ones_that_say_so() {
+        // Firefox, Notepad++ 8: NX_COMPAT | DYNAMIC_BASE | TERMINAL_SERVER_AWARE.
+        assert_eq!(image(false, 0x8140).dll_characteristics(), 0x8140);
+        assert!(image(false, 0x8140).wants_dep());
+        assert!(image(true, 0).wants_dep());
+        // Windows 95 programs: no flags.
+        assert!(!image(false, 0).wants_dep());
+        assert!(!image(false, 0x8000).wants_dep());
+        // A header cut short.
+        let mut short = image(false, 0x100);
+        short.bytes.truncate(0x90);
+        assert_eq!(short.dll_characteristics(), 0);
+    }
+
+    #[test]
+    fn the_system_policy_can_turn_dep_on_or_off_for_every_program() {
+        assert!(!dep_for("", false, 0));
+        assert!(dep_for("", false, NX_COMPAT));
+        assert!(dep_for("optin", true, 0));
+        assert!(dep_for("OptOut", false, 0));
+        assert!(dep_for("AlwaysOn", false, 0));
+        assert!(!dep_for("AlwaysOff", true, NX_COMPAT));
+    }
+}

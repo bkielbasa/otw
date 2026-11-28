@@ -1314,6 +1314,10 @@ impl SystemCalls for ApiContext {
         native::x86_native(&dll, name.as_str()?)
     }
 
+    fn page_executable(&self, memory: &mut dyn GuestMemory, va: u64) -> Option<bool> {
+        vmem::executable(self, memory, va)
+    }
+
     fn describe(&self, dll: &str, name: &ImportName) -> String {
         match self.resolve(dll, name) {
             Some((dll, name)) => format!("{dll}!{}", name.display()),

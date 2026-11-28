@@ -43,6 +43,84 @@ pub struct State {
     next_slot: u64,
     /// Pages of loaded images whose protection was changed.
     image_pages: BTreeMap<u32, u32>,
+    /// The protection of memory outside reservations and images (32-bit
+    /// programs' VirtualAlloc blocks, heap memory given to VirtualProtect):
+    /// start to (end, protection), not overlapping.
+    ranges: BTreeMap<u32, (u32, u32)>,
+    /// A heap was made with HEAP_CREATE_ENABLE_EXECUTE: code may run in
+    /// heap memory (OTW's heaps share their pages).
+    pub executable_heap: bool,
+}
+
+/// PAGE_EXECUTE, _READ, _READWRITE, _WRITECOPY.
+pub fn runs(protect: u32) -> bool {
+    protect & 0xF0 != 0
+}
+
+/// Give [start, end) protection `protect` (or forget it, with None) in a
+/// map of ranges, splitting those it cuts.
+fn set_range(ranges: &mut BTreeMap<u32, (u32, u32)>, start: u32, end: u32, protect: Option<u32>) {
+    if start >= end {
+        return;
+    }
+    let cut: Vec<(u32, (u32, u32))> = ranges.range(..end).filter(|(_, &(e, _))| e > start).map(|(&s, &v)| (s, v)).collect();
+    for (s, (e, p)) in cut {
+        ranges.remove(&s);
+        if s < start {
+            ranges.insert(s, (start, p));
+        }
+        if e > end {
+            ranges.insert(end, (e, p));
+        }
+    }
+    if let Some(protect) = protect {
+        ranges.insert(start, (end, protect));
+    }
+}
+
+fn range_at(ranges: &BTreeMap<u32, (u32, u32)>, address: u32) -> Option<u32> {
+    let (_, &(end, protect)) = ranges.range(..=address).next_back()?;
+    (address < end).then_some(protect)
+}
+
+/// A 32-bit program's VirtualAlloc block [start, start + size) has
+/// `protect`; None when it is freed (its memory is the heap's again).
+pub fn set_block<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, start: u32, size: u32, protect: Option<u32>) {
+    let end = start.saturating_add(size);
+    set_range(&mut ctx.shared.borrow_mut().vmem.ranges, start, end, protect);
+    memory.protection_changed(start, size);
+}
+
+/// Whether code may run at `address` (DEP): for reservations, images,
+/// VirtualAlloc blocks and heap memory, from their protection; None for
+/// memory OTW does not describe (the CPU back end decides).
+pub fn executable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u64) -> Option<bool> {
+    let page = u32::try_from(address).ok()? & !(PAGE - 1);
+    let x64;
+    {
+        // Asked from a page fault, which may come in a callback made while
+        // the subsystem has its state out: then the back end decides.
+        let shared = ctx.shared.try_borrow().ok()?;
+        x64 = shared.x64;
+        if let Some((base, region)) = find(&shared.vmem, page) {
+            let state = region.pages[((page - base) / PAGE) as usize];
+            return Some(runs(if state == 0 { region.protect } else { state }));
+        }
+        if let Some(&protect) = shared.vmem.image_pages.get(&page) {
+            return Some(runs(protect));
+        }
+        if let Some(protect) = range_at(&shared.vmem.ranges, page) {
+            return Some(runs(protect));
+        }
+    }
+    let image = ctx.modules.try_borrow().ok()?.iter().any(|m| page >= m.image_base && page < m.image_base.saturating_add(m.size));
+    if image {
+        return image_protection(ctx, memory, page).map(runs);
+    }
+    use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
+    let heap = (HEAP_BASE..HEAP_BASE + HEAP_SIZE).contains(&page)
+        || (x64 && (HEAP64_EXTRA_BASE..HEAP64_EXTRA_BASE + HEAP64_EXTRA_SIZE).contains(&page));
+    heap.then(|| ctx.shared.try_borrow().map_or(true, |shared| shared.vmem.executable_heap))
 }
 
 /// A reservation too large for the 4 GiB OTW keeps a process in (the
@@ -99,6 +177,8 @@ pub fn alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address:
                     *page = protect.max(1);
                 }
             }
+            drop(shared);
+            memory.protection_changed(start, end - start);
             return Ok(start);
         }
     }
@@ -174,7 +254,21 @@ pub fn free<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: 
 pub fn protect<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u32, size: u32, protect: u32) -> Option<u32> {
     let first = address & !(PAGE - 1);
     let end = ((address as u64 + size.max(1) as u64 + PAGE as u64 - 1) & !(PAGE as u64 - 1)).min(u32::MAX as u64) as u32;
+    let old = protect_pages(ctx, memory, address, first, end, protect);
+    memory.protection_changed(first, end - first);
+    old
+}
+
+fn protect_pages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u32, first: u32, end: u32, protect: u32) -> Option<u32> {
     if find(&ctx.shared.borrow().vmem, address).is_none() {
+        let image = ctx.modules.borrow().iter().any(|m| first >= m.image_base && first < m.image_base.saturating_add(m.size));
+        if !image {
+            // Heap memory or a 32-bit VirtualAlloc block.
+            let mut shared = ctx.shared.borrow_mut();
+            let old = range_at(&shared.vmem.ranges, first).unwrap_or(0x40);
+            set_range(&mut shared.vmem.ranges, first, end, Some(protect));
+            return Some(old);
+        }
         // A loaded image: its pages start with their sections' protection.
         let old = image_protection(ctx, memory, first)?;
         let mut shared = ctx.shared.borrow_mut();
@@ -405,3 +499,103 @@ pub fn query_high(ctx: &ApiContext, address: u64) -> Option<[u64; 7]> {
 }
 
 const _: u32 = MEM_DECOMMIT;
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::kernel::memory::HEAP_BASE;
+
+    /// An address space that only keeps track: where reservations go, and
+    /// which ranges were told their protection changed.
+    #[derive(Default)]
+    struct Space {
+        next: u32,
+        changed: Vec<(u32, u32)>,
+    }
+    impl GuestMemory for Space {
+        fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> {
+            Some(vec![0; len])
+        }
+        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+            Some(())
+        }
+        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+            Some(())
+        }
+        fn map_region(&mut self, preferred: u32, size: u32) -> Option<u32> {
+            let at = self.next.max(preferred);
+            self.next = at + size;
+            Some(at)
+        }
+        fn map_exact(&mut self, _va: u32, _size: u32) -> bool {
+            true
+        }
+        fn protection_changed(&mut self, va: u32, size: u32) {
+            self.changed.push((va, size));
+        }
+    }
+
+    #[test]
+    fn ranges_split_where_protection_changes() {
+        let mut ranges = BTreeMap::new();
+        set_range(&mut ranges, 0x1000, 0x5000, Some(0x04));
+        set_range(&mut ranges, 0x2000, 0x3000, Some(0x40));
+        assert_eq!(range_at(&ranges, 0x1000), Some(0x04));
+        assert_eq!(range_at(&ranges, 0x2FFF), Some(0x40));
+        assert_eq!(range_at(&ranges, 0x3000), Some(0x04));
+        assert_eq!(range_at(&ranges, 0x5000), None);
+        set_range(&mut ranges, 0x0000, 0x2800, None);
+        assert_eq!(range_at(&ranges, 0x1000), None);
+        assert_eq!(range_at(&ranges, 0x2800), Some(0x40));
+        assert_eq!(ranges.len(), 2);
+    }
+
+    #[test]
+    fn code_runs_only_where_the_program_said_so() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut space = Space::default();
+        // VirtualAlloc(RW), then VirtualProtect(RX): the CPU back end is
+        // told, and asks again.
+        let data = alloc(&ctx, &mut space, 0, 0x3000, MEM_RESERVE | MEM_COMMIT, 0x04).unwrap();
+        assert_eq!(executable(&ctx, &mut space, data as u64 + 0x1000), Some(false));
+        assert_eq!(protect(&ctx, &mut space, data + 0x1000, 0x1000, 0x20), Some(0x04));
+        assert_eq!(space.changed.last(), Some(&(data + 0x1000, 0x1000)));
+        assert_eq!(executable(&ctx, &mut space, data as u64 + 0x1234), Some(true));
+        assert_eq!(executable(&ctx, &mut space, data as u64 + 0x2000), Some(false));
+        // Reserved, not committed: the reservation's protection.
+        let reserved = alloc(&ctx, &mut space, 0, 0x2000, MEM_RESERVE, 0x01).unwrap();
+        assert_eq!(executable(&ctx, &mut space, reserved as u64), Some(false));
+        alloc(&ctx, &mut space, reserved, 0x1000, MEM_COMMIT, 0x40).unwrap();
+        assert_eq!(executable(&ctx, &mut space, reserved as u64), Some(true));
+        assert_eq!(space.changed.last(), Some(&(reserved, 0x1000)));
+        // Above 4 GiB, or memory OTW does not describe: the back end's call.
+        assert_eq!(executable(&ctx, &mut space, 0x1_0000_0000), None);
+        assert_eq!(executable(&ctx, &mut space, 0x7000_0000), None);
+    }
+
+    #[test]
+    fn heap_memory_runs_only_in_executable_heaps_or_when_protected_so() {
+        let ctx = ApiContext::default();
+        let mut space = Space::default();
+        let block = HEAP_BASE + 0x10_0000;
+        assert_eq!(executable(&ctx, &mut space, block as u64), Some(false));
+        // A 32-bit VirtualAlloc block in the heap's pages.
+        set_block(&ctx, &mut space, block, 0x2000, Some(0x40));
+        assert_eq!(executable(&ctx, &mut space, block as u64 + 0x1FFF), Some(true));
+        set_block(&ctx, &mut space, block, 0x2000, None);
+        assert_eq!(executable(&ctx, &mut space, block as u64), Some(false));
+        assert_eq!(space.changed, vec![(block, 0x2000), (block, 0x2000)]);
+        // VirtualProtect on heap memory (a hand-made thunk).
+        assert_eq!(protect(&ctx, &mut space, block + 0x10, 0x20, 0x40), Some(0x40));
+        assert_eq!(executable(&ctx, &mut space, block as u64), Some(true));
+        assert_eq!(executable(&ctx, &mut space, block as u64 + 0x1000), Some(false));
+        // HeapCreate(HEAP_CREATE_ENABLE_EXECUTE).
+        ctx.shared.borrow_mut().vmem.executable_heap = true;
+        assert_eq!(executable(&ctx, &mut space, block as u64 + 0x1000), Some(true));
+    }
+}

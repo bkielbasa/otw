@@ -151,7 +151,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             ok(u32::from(low != u32::MAX))
         }
-        "HeapCreate" => ok(0x0050_0001 + (ctx.shared.borrow_mut().alloc_handle() << 4)),
+        "HeapCreate" => {
+            // HEAP_CREATE_ENABLE_EXECUTE: code may run in what it hands out.
+            if args[0] & 0x4_0000 != 0 {
+                ctx.shared.borrow_mut().vmem.executable_heap = true;
+            }
+            ok(0x0050_0001 + (ctx.shared.borrow_mut().alloc_handle() << 4))
+        }
         "HeapDestroy" => ok(1),
         "VirtualAlloc" if ctx.shared.borrow().x64 => match crate::win32::vmem::alloc(ctx, memory, args[0], args[1], args[2], args[3]) {
             Ok(address) => ok(address),
@@ -205,6 +211,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let start = (block + 0xFFF) & !0xFFF;
             shared.virtual_allocs.insert(start, (block, size));
             drop(shared);
+            crate::win32::vmem::set_block(ctx, memory, start, size, Some(args[3]));
             let _ = memory.write_bytes(start, &vec![0u8; size as usize]);
             ok(start)
         }
@@ -212,8 +219,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             // MEM_RELEASE frees; MEM_DECOMMIT keeps the region.
             if args[2] & 0x8000 != 0 {
                 let mut shared = ctx.shared.borrow_mut();
-                if let Some((block, _)) = shared.virtual_allocs.remove(&args[0]) {
+                if let Some((block, size)) = shared.virtual_allocs.remove(&args[0]) {
                     shared.heap.free(block);
+                    drop(shared);
+                    crate::win32::vmem::set_block(ctx, memory, args[0], size, None);
                 }
             }
             ok(1)

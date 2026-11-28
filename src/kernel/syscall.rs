@@ -61,6 +61,13 @@ pub trait SystemCalls {
         None
     }
 
+    /// Whether code may run in the page at `va`, for a process that keeps
+    /// data from running (DEP): `Some` for memory the subsystem knows the
+    /// protection of (images, VirtualAlloc, heaps), `None` for the rest.
+    fn page_executable(&self, _memory: &mut dyn GuestMemory, _va: u64) -> Option<bool> {
+        None
+    }
+
     /// The code an import of a process runs as, if any.
     fn native(&self, x64: bool, dll: &str, name: &ImportName) -> Option<Native> {
         if x64 {
