@@ -145,6 +145,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "WaitForSingleObject" | "SleepEx" | "GetExitCodeThread" | "TlsSetValue" | "TerminateThread"
         | "GetExitCodeProcess"
         | "InitializeCriticalSectionAndSpinCount" => 2,
+        "InitializeCriticalSectionEx" => 3,
         "CreateMutexA" | "CreateMutexW" | "OpenMutexA" | "OpenMutexW" | "OpenEventA" | "OpenEventW"
         | "OpenSemaphoreA" | "OpenSemaphoreW" | "ReleaseSemaphore" | "WaitForSingleObjectEx" => 3,
         "CreateEventA" | "CreateEventW" | "CreateSemaphoreA" | "CreateSemaphoreW"
@@ -1632,7 +1633,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         // CRITICAL_SECTION: debug info, lock count, recursion count, owning
         // thread, lock semaphore, spin count.
-        "InitializeCriticalSection" | "InitializeCriticalSectionAndSpinCount" | "ReinitializeCriticalSection" => {
+        "InitializeCriticalSection" | "InitializeCriticalSectionAndSpinCount" | "InitializeCriticalSectionEx" | "ReinitializeCriticalSection" => {
             let mut section = vec![0u8; if memory.ptr_size() == 8 { 40 } else { 24 }];
             section[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
             let _ = memory.write_bytes(args[0], &section);
@@ -1824,6 +1825,19 @@ mod tests {
         dispatch(&ctx, &mut memory, "LeaveCriticalSection", &[section]).unwrap();
         dispatch(&ctx, &mut memory, "LeaveCriticalSection", &[section]).unwrap();
         assert_eq!((memory.read_u32(section + 8), memory.read_u32(section + 12)), (Some(0), Some(0)));
+    }
+
+    #[test]
+    fn critical_sections_made_with_flags_are_plain_ones() {
+        // Notepad++ 8 (32-bit) calls InitializeCriticalSectionEx(cs, spin, flags).
+        assert_eq!(arg_count("InitializeCriticalSectionEx"), Some(3));
+        let ctx = ApiContext::default();
+        let mut memory = Flat(vec![0xAA; 0x100], 3, 0);
+        let section = 0x40;
+        assert_eq!(dispatch(&ctx, &mut memory, "InitializeCriticalSectionEx", &[section, 4000, 0]).unwrap().value, 1);
+        assert_eq!(memory.read_u32(section + 4), Some(u32::MAX));
+        assert_eq!(memory.read_u32(section + 8), Some(0));
+        assert_eq!(dispatch(&ctx, &mut memory, "EnterCriticalSection", &[section]).unwrap().value, 1);
     }
 
     #[test]
