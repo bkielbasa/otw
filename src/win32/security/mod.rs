@@ -11,6 +11,7 @@ pub mod access;
 pub mod elevation;
 pub mod accounts;
 pub mod api;
+pub mod descriptor;
 pub mod migrate;
 pub mod profile;
 pub mod sha256;

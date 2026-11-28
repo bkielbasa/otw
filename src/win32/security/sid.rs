@@ -115,6 +115,18 @@ impl std::fmt::Display for Sid {
 }
 
 /// A well-known SID's (domain, name, use).
+/// A user's primary group: the domain's "None" group (RID 513) for a local
+/// account (S-1-5-21-...), the user itself otherwise.
+pub fn primary_group(user: &Sid) -> Sid {
+    if user.authority == 5 && user.sub.first() == Some(&21) && user.sub.len() == 5 {
+        let mut group = user.clone();
+        group.sub[4] = 513;
+        group
+    } else {
+        user.clone()
+    }
+}
+
 pub fn well_known(sid: &Sid) -> Option<(&'static str, &'static str, u32)> {
     let text = sid.to_string();
     WELL_KNOWN.iter().find(|(s, ..)| *s == text).map(|&(_, domain, name, kind)| (domain, name, kind))
@@ -139,6 +151,14 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn local_users_belong_to_the_none_group() {
+        let user = Sid::parse("S-1-5-21-111-222-333-1001").unwrap();
+        assert_eq!(primary_group(&user), Sid::parse("S-1-5-21-111-222-333-513").unwrap());
+        let system = Sid::parse(LOCAL_SYSTEM).unwrap();
+        assert_eq!(primary_group(&system), system);
+    }
 
     #[test]
     fn sids_round_trip_through_text_and_bytes() {

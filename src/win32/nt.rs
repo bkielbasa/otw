@@ -211,7 +211,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "EventSetInformation" | "EventWriteTransfer" => 5,
         "GetSecurityInfo" => 8,
         "GetThreadDesktop" | "CloseDesktop" | "CloseWindowStation" => 1,
-        "OpenInputDesktop" | "OpenDesktopW" => 4,
+        "OpenInputDesktop" | "OpenDesktopW" | "CreateWindowStationW" | "CreateWindowStationA" => 4,
         "GetUserObjectInformationW" | "GetUserObjectInformationA" => 5,
         "AddAccessAllowedAce" => 4,
         "SetSecurityDescriptorGroup" | "SetSecurityDescriptorOwner" => 3,
@@ -901,9 +901,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "RtlDeleteGrowableFunctionTable" | "RtlDeleteFunctionTable" => ok(1),
+        // (descriptor, &control, &revision)
         "GetSecurityDescriptorControl" => {
-            let _ = memory.write_bytes(p(1), &0x8004u16.to_le_bytes()); // SE_SELF_RELATIVE | SE_DACL_PRESENT
-            let _ = memory.write_u32(p(2), 1);
+            let Some(head) = memory.read_bytes(p(0), 4).filter(|h| h[0] == 1) else {
+                set_error(ctx, 1338); // ERROR_INVALID_SECURITY_DESCR
+                return ok(0);
+            };
+            let _ = memory.write_bytes(p(1), &head[2..4]);
+            let _ = memory.write_u32(p(2), head[0] as u32);
             ok(1)
         }
         "RegisterTraceGuidsW" => {
@@ -1149,19 +1154,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "LockFileEx" | "UnlockFileEx" => ok(1),
         "VirtualQueryEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualQuery", &[p(1), p(2), p(3), 0]) as u64),
-        "GetNamedSecurityInfoW" => {
-            for index in 3..7 {
-                if p(index) != 0 {
-                    let _ = memory.write_ptr(p(index), 0);
-                }
-            }
-            if p(7) != 0 {
-                let descriptor = alloc(ctx, 40);
-                let _ = memory.write_bytes(descriptor, &[1, 0, 0x04, 0x80, 0, 0, 0, 0]);
-                let _ = memory.write_ptr(p(7), descriptor as u64);
-            }
-            ok(0)
-        }
+        "GetNamedSecurityInfoW" => ok(security_info(ctx, memory, p(2), [p(3), p(4), p(5), p(6), p(7)]) as u64),
         // No devices to enumerate.
         "SetupDiGetClassDevsW" => ok(u64::MAX),
         "SetupDiDestroyDeviceInfoList" => ok(1),
@@ -1351,21 +1344,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "EventUnregister" | "EventSetInformation" | "EventWriteTransfer" => ok(0),
-        "GetSecurityInfo" => {
-            // (object, type, information, &owner, &group, &dacl, &sacl, &descriptor):
-            // an empty descriptor (everyone may do everything).
-            for index in 3..7 {
-                if p(index) != 0 {
-                    let _ = memory.write_ptr(p(index), 0);
-                }
-            }
-            if p(7) != 0 {
-                let descriptor = alloc(ctx, 40);
-                let _ = memory.write_bytes(descriptor, &[1, 0, 0x04, 0x80, 0, 0, 0, 0]);
-                let _ = memory.write_ptr(p(7), descriptor as u64);
-            }
-            ok(0)
-        }
+        // (object, type, information, &owner, &group, &dacl, &sacl, &descriptor)
+        "GetSecurityInfo" => ok(security_info(ctx, memory, p(2), [p(3), p(4), p(5), p(6), p(7)]) as u64),
         "CommandLineToArgvW" => {
             // (line, &count): one block of pointers then the strings.
             let line = unicode::read_wstr(memory, p(0));
@@ -1402,6 +1382,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // ── Window stations and desktops: the one interactive desktop ──
         "GetProcessWindowStation" => ok(0x5715),
+        // There is one window station, the desktop's: no others are made
+        // (Firefox's sandbox then keeps its processes on the desktop).
+        "CreateWindowStationW" | "CreateWindowStationA" => {
+            set_error(ctx, 5); // ERROR_ACCESS_DENIED
+            ok(0)
+        }
         "GetThreadDesktop" | "OpenInputDesktop" | "OpenDesktopW" => ok(0x5D35),
         "CloseDesktop" | "CloseWindowStation" => ok(1),
         "GetUserObjectInformationW" | "GetUserObjectInformationA" => {
@@ -1595,4 +1581,27 @@ pub fn ntdll_exports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) 
 fn trace_address() -> Option<u32> {
     static ADDRESS: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     *ADDRESS.get_or_init(|| std::env::var("OTW_TRACE_ADDRESS").ok().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()))
+}
+
+/// GetSecurityInfo and GetNamedSecurityInfo: every object is the user's,
+/// open to everyone (a NULL DACL). `information` says what is asked for;
+/// `out` are where the owner, group, DACL, SACL and the self-relative
+/// descriptor holding them go (each optional). ERROR_SUCCESS.
+fn security_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, information: u32, out: [u32; 5]) -> u32 {
+    use crate::win32::security::descriptor::{self, DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
+    let user = ctx.shared.borrow().token.user.sid.clone();
+    let group = crate::win32::security::sid::primary_group(&user);
+    let owner = (information & OWNER_SECURITY_INFORMATION != 0).then_some(&user);
+    let group = (information & GROUP_SECURITY_INFORMATION != 0).then_some(&group);
+    let dacl: Option<&[u8]> = (information & DACL_SECURITY_INFORMATION != 0).then_some(&[]);
+    let bytes = descriptor::self_relative(owner, group, dacl);
+    let block = alloc(ctx, bytes.len() as u32);
+    let _ = memory.write_bytes(block, &bytes);
+    let parts = descriptor::parts(&bytes, block as u64, false).unwrap_or_default();
+    for (at, value) in out.into_iter().zip([parts.owner, parts.group, parts.dacl, parts.sacl, block as u64]) {
+        if at != 0 {
+            let _ = memory.write_ptr(at, value);
+        }
+    }
+    0
 }

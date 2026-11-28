@@ -10,6 +10,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::descriptor;
 use super::sid::{self, Sid};
 use super::token::{Token, COMPUTER};
 use crate::win32::{read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory};
@@ -27,11 +28,12 @@ const TOKEN_HANDLE: u32 = 0x7E00_0000;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "IsUserAnAdmin" => 0,
-        "FreeSid" | "GetSidSubAuthorityCount" | "GetSidIdentifierAuthority" => 1,
+        "FreeSid" | "GetSidSubAuthorityCount" | "GetSidIdentifierAuthority" | "GetSecurityDescriptorLength" => 1,
         "GetUserNameA" | "GetUserNameW" | "EqualSid" | "GetSidSubAuthority" | "ConvertSidToStringSidA" | "ConvertSidToStringSidW"
         | "ConvertStringSidToSidA" | "ConvertStringSidToSidW" => 2,
-        "OpenProcessToken" | "CheckTokenMembership" | "GetUserNameExA" | "GetUserNameExW" | "LookupPrivilegeValueA" | "LookupPrivilegeValueW" => 3,
-        "OpenThreadToken" | "CreateWellKnownSid" => 4,
+        "OpenProcessToken" | "CheckTokenMembership" | "GetUserNameExA" | "GetUserNameExW" | "LookupPrivilegeValueA" | "LookupPrivilegeValueW"
+        | "GetSecurityDescriptorOwner" | "GetSecurityDescriptorGroup" => 3,
+        "OpenThreadToken" | "CreateWellKnownSid" | "GetSecurityDescriptorDacl" | "GetSecurityDescriptorSacl" => 4,
         "GetTokenInformation" => 5,
         "AdjustTokenPrivileges" => 6,
         "LookupAccountSidA" | "LookupAccountSidW" | "LookupAccountNameA" | "LookupAccountNameW" => 7,
@@ -61,6 +63,18 @@ fn windows_95(ctx: &ApiContext) -> bool {
 
 fn alloc(ctx: &ApiContext, size: u32) -> u32 {
     ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0)
+}
+
+/// ERROR_INVALID_SECURITY_DESCR.
+const INVALID_SECURITY_DESCR: u32 = 1338;
+
+/// Where a program's security descriptor keeps its parts.
+fn descriptor_parts<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> Option<descriptor::Parts> {
+    if va == 0 {
+        return None;
+    }
+    let head = memory.read_bytes(va, 40).or_else(|| memory.read_bytes(va, 20))?;
+    descriptor::parts(&head, va as u64, crate::win32::ptr_size(ctx) == 8)
 }
 
 fn read_sid<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<Sid> {
@@ -419,6 +433,58 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let _ = memory.write_ptr(args[1], u64::from(block));
             1
         }
+        // (descriptor, &owner or &group, &defaulted)
+        "GetSecurityDescriptorOwner" | "GetSecurityDescriptorGroup" => {
+            let Some(parts) = descriptor_parts(ctx, memory, args[0]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
+            };
+            let (sid, defaulted) = if name.ends_with("Owner") {
+                (parts.owner, parts.control & descriptor::SE_OWNER_DEFAULTED != 0)
+            } else {
+                (parts.group, parts.control & descriptor::SE_GROUP_DEFAULTED != 0)
+            };
+            let _ = memory.write_ptr(args[1], sid);
+            if args[2] != 0 {
+                let _ = memory.write_u32(args[2], defaulted as u32);
+            }
+            1
+        }
+        // (descriptor, &present, &acl, &defaulted)
+        "GetSecurityDescriptorDacl" | "GetSecurityDescriptorSacl" => {
+            let Some(parts) = descriptor_parts(ctx, memory, args[0]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
+            };
+            let (present, defaulted, acl) = if name.ends_with("Dacl") {
+                (descriptor::SE_DACL_PRESENT, descriptor::SE_DACL_DEFAULTED, parts.dacl)
+            } else {
+                (descriptor::SE_SACL_PRESENT, descriptor::SE_SACL_DEFAULTED, parts.sacl)
+            };
+            let is_present = parts.control & present != 0;
+            let _ = memory.write_u32(args[1], is_present as u32);
+            // The other two are left alone when there is no list.
+            if is_present {
+                let _ = memory.write_ptr(args[2], acl);
+                if args[3] != 0 {
+                    let _ = memory.write_u32(args[3], (parts.control & defaulted != 0) as u32);
+                }
+            }
+            1
+        }
+        "GetSecurityDescriptorLength" => match descriptor_parts(ctx, memory, args[0]) {
+            Some(parts) => {
+                let mut sid_length = |at: u64| memory.read_bytes(at as u32 + 1, 1).map_or(0, |n| Sid::length(n[0] as usize) as u32);
+                let owner = sid_length(parts.owner);
+                let group = sid_length(parts.group);
+                let mut acl = |at: u64| memory.read_bytes(at as u32, 4).unwrap_or_default();
+                let (sacl, dacl) = (acl(parts.sacl), acl(parts.dacl));
+                descriptor::length(
+                    &parts,
+                    |at| if at == parts.owner { owner } else { group },
+                    |at| if at == parts.sacl { sacl.clone() } else { dacl.clone() },
+                )
+            }
+            None => 0,
+        },
         _ => return None,
     };
     Some(ApiOutcome::new(value, count))
