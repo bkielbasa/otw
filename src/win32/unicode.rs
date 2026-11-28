@@ -1442,10 +1442,12 @@ fn native<M: GuestMemory + ?Sized>(
             if opens && crate::win32::sync::is_program(file.as_bytes()) {
                 let read = |memory: &mut M, va: u32| if va == 0 { Vec::new() } else { wide_to_ansi(&read_wstr(memory, va)) };
                 let (parameters, directory) = (read(memory, args[3]), read(memory, args[4]));
-                return ok(match crate::win32::sync::shell_start(ctx, file.as_bytes(), &parameters, &directory) {
-                    Some(_) => 42,
-                    None => 2, // SE_ERR_FNF
-                });
+                let started = crate::win32::sync::shell_start(ctx, memory, operation.as_bytes(), file.as_bytes(), &parameters, &directory);
+                let (value, error) = crate::win32::security::elevation::shell_execute_result(started.map(|_| ()));
+                if error != 0 {
+                    ctx.shared.borrow_mut().last_error = error;
+                }
+                return ok(value);
             }
             eprintln!("[shell] ShellExecute {operation:?} {file:?} (only programs are started)");
             42 // > 32: success

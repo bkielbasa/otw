@@ -901,3 +901,245 @@ fn the_log_on_screen_paints_over_everything() {
     assert!(surface.pixels.iter().any(|&p| p != 0));
     end_accounts();
 }
+
+// ── User Account Control ───────────────────────────────────────────────
+
+/// A program whose manifest asks for an administrator, at `path` on the
+/// fixture's drive.
+fn admin_program(f: &Fixture, path: &str) {
+    use crate::kernel::resources::{tests as pe, RT_MANIFEST};
+    let file = disk(f, path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let bytes = pe::image_with(false, &[(RT_MANIFEST, 1, pe::manifest_text("requireAdministrator").into_bytes())]);
+    std::fs::write(file, bytes).unwrap();
+}
+
+/// Another account, made in the store directly.
+fn add_account(name: &str, password: &str, kind: AccountType) {
+    let mut accounts = crate::win32::security::store::load();
+    accounts.create(name, password, kind, b"salt").unwrap();
+    crate::win32::security::store::save(&accounts).unwrap();
+}
+
+fn log_on_as(f: &mut Fixture, index: usize, password: &str) {
+    f.shell.log_off();
+    f.shell.take_session_end();
+    for _ in 0..index {
+        press(&mut f.shell, Key::Down);
+    }
+    type_text(&mut f.shell, password);
+    press(&mut f.shell, Key::Enter);
+    assert!(!f.shell.login_shown(), "logged on");
+}
+
+#[test]
+fn an_administrator_consents_before_a_program_gets_full_rights() {
+    let mut f = fixture("uac-consent");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    admin_program(&f, "SETUP/INSTALL.EXE");
+    f.shell.open_path(parse_path("C:\\SETUP\\INSTALL.EXE"), 0);
+    assert!(f.shell.take_launch().is_none(), "not before she agrees");
+    let screen = f.shell.elevation_shown().expect("she is asked");
+    assert_eq!(screen.mode, elevate::Mode::Consent);
+    assert!(screen.app_path.ends_with("SETUP\\INSTALL.EXE"));
+    // Over everything: programs get no input, the shell's menu stays shut.
+    assert!(f.shell.secure_shown() && f.shell.wants_keyboard() && f.shell.has_focus());
+    press(&mut f.shell, Key::Logo);
+    assert!(!f.shell.menu_open());
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Background, &[]);
+    assert!(surface.pixels.iter().all(|&p| p == 0), "nothing under it is painted");
+    // No: it does not start.
+    press(&mut f.shell, Key::Char('n'));
+    assert!(f.shell.elevation_shown().is_none() && !f.shell.secure_shown());
+    assert!(f.shell.take_launch().is_none());
+    // Yes: it starts with her full rights.
+    f.shell.open_path(parse_path("C:\\SETUP\\INSTALL.EXE"), 0);
+    press(&mut f.shell, Key::Char('y'));
+    let launch = f.shell.take_launch().expect("it starts");
+    let token = launch.token.expect("elevated");
+    assert!(token.elevated && token.is_admin() && token.user.name == "Alice" && !token.virtualized);
+    // A program that asks for nothing starts at once, as she is.
+    f.shell.open_path(parse_path("C:\\WINDOWS\\NOTEPAD.EXE"), 0);
+    assert!(f.shell.elevation_shown().is_none());
+    assert_eq!(f.shell.take_launch().unwrap().token, None);
+    end_accounts();
+}
+
+#[test]
+fn a_standard_user_types_an_administrators_password() {
+    let mut f = fixture("uac-credentials");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    add_account("Bob", "pw", AccountType::Standard);
+    log_on_as(&mut f, 1, "pw");
+    assert_eq!(f.shell.user().unwrap().user.name, "Bob");
+    admin_program(&f, "SETUP/INSTALL.EXE");
+    f.shell.open_path(parse_path("C:\\SETUP\\INSTALL.EXE"), 0);
+    let screen = f.shell.elevation_shown().expect("Bob is asked");
+    assert_eq!(screen.mode, elevate::Mode::Credentials);
+    assert_eq!(screen.admins, vec!["Alice".to_string()]);
+    // A wrong password is refused; the prompt stays.
+    type_text(&mut f.shell, "guess");
+    press(&mut f.shell, Key::Enter);
+    let screen = f.shell.elevation_shown().expect("still asked");
+    assert!(screen.error.as_deref().unwrap().contains("incorrect"));
+    assert!(f.shell.take_launch().is_none());
+    // Bob's own password is no administrator's.
+    type_text(&mut f.shell, "pw");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.elevation_shown().is_some());
+    // Alice's: the program runs as Alice, elevated.
+    type_text(&mut f.shell, "secret");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.elevation_shown().is_none());
+    let token = f.shell.take_launch().unwrap().token.unwrap();
+    assert_eq!(token.user.name, "Alice");
+    assert!(token.is_admin());
+    // Escape declines.
+    f.shell.open_path(parse_path("C:\\SETUP\\INSTALL.EXE"), 0);
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.elevation_shown().is_none() && f.shell.take_launch().is_none());
+    end_accounts();
+}
+
+#[test]
+fn programs_elevation_prompts_show_on_the_secure_screen() {
+    let mut f = fixture("uac-program");
+    with_accounts(&mut f);
+    // Not over the log-on screen.
+    let early = prompt::post_elevation("Setup", "C:\\SETUP.EXE", "Unknown", "Alice", true);
+    assert!(!f.shell.poll_prompts());
+    create_first(&mut f, "Alice", "secret");
+    assert!(f.shell.poll_prompts());
+    assert_eq!(f.shell.elevation_shown().map(|s| s.id), Some(early));
+    press(&mut f.shell, Key::Tab);
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(prompt::take_elevation(early), Some(elevation::Answer::consent()));
+    // An asker that ends takes its prompt away.
+    let gone = prompt::post_elevation("Setup", "C:\\SETUP.EXE", "Unknown", "Alice", true);
+    assert!(f.shell.poll_prompts());
+    assert!(prompt::withdraw(gone));
+    assert!(f.shell.poll_prompts());
+    assert!(f.shell.elevation_shown().is_none());
+    // Logging off says No to one waiting.
+    let waiting = prompt::post_elevation("Setup", "C:\\SETUP.EXE", "Unknown", "Alice", true);
+    f.shell.poll_prompts();
+    f.shell.log_off();
+    assert_eq!(prompt::take_elevation(waiting), Some(elevation::Answer::declined()));
+    end_accounts();
+}
+
+#[test]
+fn run_as_administrator_from_explorer_and_the_menu_search() {
+    let mut f = fixture("uac-runas");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    std::fs::create_dir_all(disk(&f, "WINDOWS/HELP")).unwrap();
+    f.shell.explore(parse_path("C:\\WINDOWS"));
+    f.shell.select_name(Place::Explorer, "NOTEPAD.EXE");
+    let labels: Vec<String> = f.shell.context_items(Place::Explorer).iter().map(|i| i.label.clone()).collect();
+    assert!(labels.iter().any(|l| l == "Run as &administrator"));
+    f.shell.execute(Command::RunAsAdmin(parse_path("C:\\WINDOWS\\NOTEPAD.EXE")), Place::Explorer);
+    assert!(f.shell.elevation_shown().is_some());
+    press(&mut f.shell, Key::Char('y'));
+    let launch = f.shell.take_launch().unwrap();
+    assert_eq!(launch.path, "\\WINDOWS\\NOTEPAD.EXE");
+    assert!(launch.token.unwrap().elevated);
+    // Ctrl+Shift+Enter on a search result.
+    press(&mut f.shell, Key::Logo);
+    type_text(&mut f.shell, "notepad");
+    f.shell.key(Key::Enter, Mods { ctrl: true, shift: true, alt: false });
+    assert!(!f.shell.menu_open());
+    assert!(f.shell.elevation_shown().is_some());
+    press(&mut f.shell, Key::Char('y'));
+    assert!(f.shell.take_launch().unwrap().token.unwrap().elevated);
+    // Folders and documents have no such item.
+    assert!(f.shell.select_name(Place::Explorer, "HELP").is_some());
+    let labels: Vec<String> = f.shell.context_items(Place::Explorer).iter().map(|i| i.label.clone()).collect();
+    assert!(!labels.iter().any(|l| l.contains("administrator")));
+    end_accounts();
+}
+
+#[test]
+fn the_user_accounts_and_firewall_windows_need_an_administrator() {
+    let mut f = fixture("uac-users");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    press(&mut f.shell, Key::Logo);
+    type_text(&mut f.shell, "user acc");
+    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("User Accounts"));
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.users_panel().is_none());
+    assert!(f.shell.elevation_shown().is_some());
+    press(&mut f.shell, Key::Char('y'));
+    let panel = f.shell.users_panel().expect("open");
+    assert_eq!(panel.rows, vec![users::Row { name: "Alice".into(), admin: true }]);
+    // Add Bob, a standard user, by keyboard.
+    f.shell.key(Key::Char('a'), Mods { alt: true, ..Mods::default() });
+    type_text(&mut f.shell, "Bob");
+    press(&mut f.shell, Key::Tab);
+    type_text(&mut f.shell, "pw");
+    press(&mut f.shell, Key::Tab);
+    type_text(&mut f.shell, "pw");
+    press(&mut f.shell, Key::Enter);
+    let panel = f.shell.users_panel().unwrap();
+    assert!(panel.form.is_none(), "{:?}", panel.error);
+    assert_eq!(panel.selected_row(), Some(&users::Row { name: "Bob".into(), admin: false }));
+    assert!(crate::win32::security::store::load().verify("Bob", "pw").is_some());
+    // Alice cannot be demoted: she is the only administrator.
+    press(&mut f.shell, Key::Up);
+    f.shell.key(Key::Char('t'), Mods { alt: true, ..Mods::default() });
+    assert!(f.shell.users_panel().unwrap().error.as_deref().unwrap().contains("only administrator"));
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.users_panel().is_none());
+    // The Firewall window asks too; No leaves it shut.
+    f.shell.execute(Command::Firewall, Place::Desktop);
+    assert!(f.shell.elevation_shown().is_some());
+    press(&mut f.shell, Key::Char('n'));
+    assert!(f.shell.firewall_panel().is_none());
+    // Bob logs on with his password.
+    log_on_as(&mut f, 1, "pw");
+    let bob = f.shell.user().unwrap();
+    assert!(bob.user.name == "Bob" && !bob.user.admin);
+    // He needs Alice's password for the window.
+    f.shell.execute(Command::Users, Place::Desktop);
+    assert_eq!(f.shell.elevation_shown().unwrap().mode, elevate::Mode::Credentials);
+    type_text(&mut f.shell, "secret");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.users_panel().is_some());
+    // He cannot delete himself.
+    press(&mut f.shell, Key::Down);
+    press(&mut f.shell, Key::Delete);
+    press(&mut f.shell, Key::Char('y'));
+    assert!(f.shell.users_panel().unwrap().error.as_deref().unwrap().contains("logged on"));
+    assert!(crate::win32::security::store::load().find("Bob").is_some());
+    end_accounts();
+}
+
+#[test]
+fn explorer_continues_with_an_administrators_rights() {
+    let mut f = fixture("uac-explorer");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    f.shell.explore(parse_path("C:\\WINDOWS"));
+    f.shell.execute(Command::NewFolder, Place::Explorer);
+    assert!(f.shell.dialog.as_ref().unwrap().lines.iter().any(|l| l.contains("administrator permission")));
+    // Continue: the User Account Control screen, then the folder.
+    press(&mut f.shell, Key::Char('y'));
+    assert!(f.shell.elevation_shown().is_some());
+    press(&mut f.shell, Key::Char('y'));
+    assert!(disk(&f, "WINDOWS/New Folder").is_dir());
+    assert!(f.shell.rename.is_none(), "renaming would go on unelevated");
+    // Deleting it asks again; No keeps it.
+    f.shell.select_name(Place::Explorer, "New Folder");
+    f.shell.delete_confirmed(parse_path("C:\\WINDOWS\\New Folder"));
+    press(&mut f.shell, Key::Char('y'));
+    press(&mut f.shell, Key::Char('n'));
+    assert!(disk(&f, "WINDOWS/New Folder").is_dir());
+    // The account store is nobody's, an administrator's neither: no Continue.
+    f.shell.delete_confirmed(parse_path("C:\\WINDOWS\\system32\\config\\SAM"));
+    assert!(!f.shell.dialog.as_ref().unwrap().lines.iter().any(|l| l.contains("Continue")));
+    end_accounts();
+}

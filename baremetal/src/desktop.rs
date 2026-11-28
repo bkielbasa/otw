@@ -122,7 +122,7 @@ pub fn run(system: &System) -> ! {
         let desktop = unsafe { &mut *DESKTOP.load(Ordering::SeqCst) };
         desktop.step(true);
         if let Some(request) = desktop.shell.take_launch() {
-            launch(&request.path, &request.name);
+            launch(&request.path, &request.name, request.token);
         }
         if let Some(user) = desktop.shell.take_session_end() {
             end_session(&user);
@@ -132,13 +132,18 @@ pub fn run(system: &System) -> ! {
 
 /// Start a program the shell asked for, as a task of its own (the desktop
 /// goes on; several programs run side by side).
-pub fn launch(path: &str, name: &str) {
+/// `token`: who it runs as, when not the logged-on user unelevated (an
+/// elevated program).
+pub fn launch(path: &str, name: &str, token: Option<otw_vm::win32::security::Token>) {
     // The shell names paths on drive C: from its root.
     let path = if path.starts_with('\\') { format!("C:{path}") } else { String::from(path) };
     let name = String::from(name);
     log!("OTW kernel: asked to run {path}");
+    if let Some(token) = &token {
+        log!("OTW kernel: {path} runs elevated as {}", token.user.name);
+    }
     crate::sched::spawn(move || {
-        let ended = crate::process::run(&path, &name);
+        let ended = crate::process::run(&path, &name, token);
         let notice = match ended {
             crate::process::Ended::Exited(code) => {
                 log!("OTW kernel: {name} exited with {code}");
@@ -292,7 +297,7 @@ impl Desktop {
 
     fn tasks(&self) -> Vec<Task> {
         let mut tasks = Vec::new();
-        if self.shell.login_shown() {
+        if self.shell.secure_shown() {
             return tasks;
         }
         each_program(|shared, name| {
@@ -323,8 +328,9 @@ impl Desktop {
         }
         // The background, where no window will cover it.
         let mut covered: Vec<(i32, i32, i32, i32)> = Vec::new();
-        // The log-on and locked screens hide every program.
-        let hidden = self.shell.login_shown();
+        // The log-on, locked and User Account Control screens hide every
+        // program.
+        let hidden = self.shell.secure_shown();
         each_program(|shared, _| {
             if hidden {
                 return true;
@@ -373,7 +379,7 @@ impl Desktop {
 
     /// Whether the pointer is over one of a program's windows.
     fn over_program(&self, x: i32, y: i32) -> bool {
-        if self.shell.login_shown() {
+        if self.shell.secure_shown() {
             return false;
         }
         let mut over = false;
@@ -457,7 +463,7 @@ impl Desktop {
                 // A move needs a frame only if the shell changed (dragging,
                 // hovering); otherwise only the pointer is drawn again.
                 let mut changed = moved && self.shell.pointer_move(x, y);
-                if moved && !self.shell.login_shown() && (held != 0 || self.over_program(x, y)) {
+                if moved && !self.shell.secure_shown() && (held != 0 || self.over_program(x, y)) {
                     self.to_program(RawInput::Move { x, y });
                 }
                 let tasks = self.tasks();

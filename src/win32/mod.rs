@@ -872,6 +872,9 @@ pub struct SharedState {
     pub alongside: bool,
     /// The environment for the program being started (CreateProcess).
     pub pending_environment: Option<Vec<String>>,
+    /// The token for the program being started instead of this process's
+    /// (ShellExecute after the user agreed to elevate it).
+    pub pending_token: Option<security::Token>,
     /// Pipes, sections and completion ports of this process.
     pub ipc: ipc::State,
     /// The program asked Windows to restart (ExitWindowsEx).
@@ -936,6 +939,7 @@ impl Default for SharedState {
             pid: 1,
             alongside: false,
             pending_environment: None,
+            pending_token: None,
             ipc: ipc::State::default(),
             restart_requested: false,
             image_lists: HashMap::new(),
@@ -2837,7 +2841,24 @@ mod shell32 {
         let value = match name {
             "Shell_NotifyIcon" | "Shell_NotifyIconA" => notify_icon(ctx, memory, args[0], args[1]),
             "DragQueryFileA" | "DragAcceptFiles" | "DragFinish" | "ShellAboutA" => 0,
-            "ShellExecuteA" => 1,
+            "ShellExecuteA" => {
+                // (hwnd, verb, file, parameters, directory, show): programs
+                // start (asking to elevate them when they need it, or the
+                // verb is "runas"); other files have nothing to open them.
+                let read = |memory: &mut M, va: u32| if va == 0 { Vec::new() } else { read_cstr(memory, va) };
+                let (verb, file, parameters, directory) = (read(memory, args[1]), read(memory, args[2]), read(memory, args[3]), read(memory, args[4]));
+                let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");
+                if opens && crate::win32::sync::is_program(&file) {
+                    let started = crate::win32::sync::shell_start(ctx, memory, &verb, &file, &parameters, &directory);
+                    let (value, error) = crate::win32::security::elevation::shell_execute_result(started.map(|_| ()));
+                    if error != 0 {
+                        ctx.shared.borrow_mut().last_error = error;
+                    }
+                    value
+                } else {
+                    42
+                }
+            }
             _ => return None,
         };
         Some(ApiOutcome::new(value, count))

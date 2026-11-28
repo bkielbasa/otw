@@ -185,6 +185,9 @@ impl Shell {
             ("Shut Down...", Command::ShutDown, Builtin::ShutDown),
             ("Help", Command::About, Builtin::TextDocument),
         ];
+        if self.accounts.is_some() {
+            builtins.push(("User Accounts", Command::Users, Builtin::Shield));
+        }
         if self.user.is_some() {
             builtins.push(("Lock", Command::Lock, Builtin::Shield));
             builtins.push(("Log Off", Command::LogOff, Builtin::Run));

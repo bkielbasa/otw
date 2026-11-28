@@ -14,6 +14,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod elevate;
 pub mod firewall;
 pub mod icons;
 pub mod launch;
@@ -21,6 +22,7 @@ pub mod login;
 pub mod popup;
 pub mod search;
 pub mod setup;
+pub mod users;
 pub mod volume;
 
 use std::{
@@ -35,7 +37,7 @@ use crate::{
     win32::firewall::{PolicyStore, RegistryStore},
     win32::lnk,
     win32::prompt,
-    win32::security::{self, access, AccountType, Accounts, FileOp, Token},
+    win32::security::{self, access, elevation, AccountType, Accounts, FileOp, Token},
     win32::gfx::{Rect, Region, Surface},
     win32::theme,
     win32::user::{self, text_width, Painter},
@@ -355,6 +357,8 @@ struct Rename {
 enum Confirmed {
     Delete(VolPath),
     ShutDown,
+    /// Go on with an administrator's rights (the path to show).
+    Elevate(Elevated, String),
 }
 
 enum DialogKind {
@@ -458,6 +462,34 @@ pub struct Shell {
     /// A user logged off: the host ends their programs.
     session_end: Option<Token>,
     places: Places,
+    /// The User Account Control screen, when an elevation prompt shows.
+    elevation: Option<elevate::Screen>,
+    /// What the shell does once its own elevation prompts are agreed to.
+    pending: Vec<(u64, Pending)>,
+    /// The User Accounts window, when open.
+    users: Option<users::Panel>,
+    /// The elevated token an Explorer operation runs with, while it runs.
+    acting: Option<Token>,
+}
+
+/// Something the shell does with an administrator's full rights, once the
+/// user agrees (User Account Control).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Pending {
+    /// Start a program elevated.
+    Launch(LaunchRequest),
+    Firewall,
+    Users,
+    /// Do in Explorer what the user's own rights did not allow.
+    Explorer(Elevated),
+}
+
+/// Explorer operations that can go on with an administrator's rights.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Elevated {
+    Delete(VolPath),
+    Create { place: Place, folder: bool },
+    Paste(Place),
 }
 
 /// The folders the shell shows (volume paths): the user's desktop and the
@@ -643,6 +675,10 @@ impl Shell {
             user: None,
             session_end: None,
             places: Places::of(&Token::legacy()),
+            elevation: None,
+            pending: Vec::new(),
+            users: None,
+            acting: None,
         };
         shell.refresh();
         shell
@@ -676,6 +712,12 @@ impl Shell {
     /// programs are hidden, and get no input).
     pub fn login_shown(&self) -> bool {
         self.login.is_some()
+    }
+
+    /// A screen of the shell's own is over everything — log-on, locked,
+    /// or User Account Control: programs are hidden and get no input.
+    pub fn secure_shown(&self) -> bool {
+        self.login.is_some() || self.elevation.is_some()
     }
 
     pub fn login_screen(&self) -> Option<&login::Login> {
@@ -775,8 +817,13 @@ impl Shell {
             return;
         };
         self.commit_rename();
+        if self.elevation.is_some() {
+            self.finish_elevation(elevation::Answer::declined());
+        }
+        self.pending.clear();
         self.explorer = None;
         self.firewall = None;
+        self.users = None;
         self.clip = None;
         if let Some(store) = &self.accounts {
             store.logged_off();
@@ -791,7 +838,46 @@ impl Shell {
     /// The token the shell acts with for its user (Explorer's file
     /// operations): theirs, unelevated; the legacy user's without accounts.
     fn acting_token(&self) -> Token {
-        self.user.clone().unwrap_or_else(Token::legacy)
+        self.acting.clone().or_else(|| self.user.clone()).unwrap_or_else(Token::legacy)
+    }
+
+    /// Like `denied`, but where an administrator's rights would do, the
+    /// user may go on with them: "Continue" asks for elevation and then
+    /// does `retry` with the elevated token.
+    fn denied_elevating(&mut self, path: &[String], op: FileOp, retry: Elevated) -> bool {
+        let Some(volume) = &self.volume else {
+            return false;
+        };
+        if !volume.writable() {
+            return false;
+        }
+        let guest = volume.guest_path(&volume.canonical(path));
+        let token = self.acting_token();
+        if access::file(&token, op, &guest, &|_| false) != security::Decision::Deny {
+            return false;
+        }
+        let mut administrator = token.clone();
+        administrator.user.admin = true;
+        administrator.elevated = true;
+        let would = !token.elevated && !token.is_legacy() && access::file(&administrator, op, &guest, &|_| false) != security::Decision::Deny;
+        if !would {
+            return self.denied(path, op);
+        }
+        let name = path.last().cloned().unwrap_or_else(|| "C:\\".into());
+        let text = format!("Access is denied.\n\nYou'll need to provide administrator permission to change {guest}.\n\nContinue?");
+        self.dialog = Some(self.make_dialog(&name, &text, DialogKind::Confirm(Confirmed::Elevate(retry, guest))));
+        true
+    }
+
+    /// An Explorer operation agreed to: done with the elevated token.
+    fn explorer_elevated(&mut self, operation: Elevated, token: Option<Token>) {
+        let saved = std::mem::replace(&mut self.acting, token);
+        match operation {
+            Elevated::Delete(path) => self.delete_confirmed(path),
+            Elevated::Create { place, folder } => self.create(place, folder),
+            Elevated::Paste(place) => self.paste(place),
+        }
+        self.acting = saved;
     }
 
     /// Whether the user may not do `op` to `path` (and say so).
@@ -805,7 +891,7 @@ impl Shell {
         let guest = volume.guest_path(&volume.canonical(path));
         if access::file(&self.acting_token(), op, &guest, &|_| false) == security::Decision::Deny {
             let name = path.last().cloned().unwrap_or_else(|| "C:\\".into());
-            // Phase 2 asks to elevate here (User Account Control).
+            // Where elevation would help, `denied_elevating` offers it.
             let why = match op {
                 FileOp::Read | FileOp::List => format!("You do not have permission to open {guest}."),
                 FileOp::Write | FileOp::Delete => format!("You need an administrator's permission to change {guest}."),
@@ -885,7 +971,7 @@ impl Shell {
     /// Whether the desktop or the folder window (rather than a program) is
     /// in use.
     pub fn has_focus(&self) -> bool {
-        self.login.is_some() || self.focus != Focus::Program
+        self.secure_shown() || self.focus != Focus::Program
     }
 
     pub fn foreground_explorer(&self) -> bool {
@@ -899,7 +985,7 @@ impl Shell {
 
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
-        self.login.is_some() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some()
+        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some()
     }
 
     pub fn explorer_path(&self) -> Option<String> {
@@ -932,8 +1018,17 @@ impl Shell {
         self.firewall.as_ref()
     }
 
-    /// Open the Firewall settings window (or bring it back).
+    /// Open the Firewall settings window (or bring it back): it changes
+    /// the computer's settings, so it asks for an administrator's rights.
     pub fn open_firewall(&mut self) {
+        if self.firewall.is_some() {
+            self.focus = Focus::Desktop;
+            return;
+        }
+        self.elevate_then(Pending::Firewall, "Firewall settings", "OTW Firewall");
+    }
+
+    fn open_firewall_now(&mut self) {
         if self.firewall.is_none() {
             self.firewall_generation = self.firewall_store.generation();
             self.firewall = Some(firewall::Panel::new(self.firewall_store.load(), self.screen));
@@ -969,6 +1064,171 @@ impl Shell {
             firewall::Outcome::Close => self.firewall = None,
             firewall::Outcome::Nothing | firewall::Outcome::Redraw => {}
         }
+    }
+
+    // ── User accounts ────────────────────────────────────────────────────
+
+    /// The User Accounts window, when open.
+    pub fn users_panel(&self) -> Option<&users::Panel> {
+        self.users.as_ref()
+    }
+
+    /// Open the User Accounts window: an administrator's rights first.
+    pub fn open_users(&mut self) {
+        if self.users.is_some() {
+            self.focus = Focus::Desktop;
+            return;
+        }
+        if self.accounts.is_none() {
+            return self.message("User Accounts", "This computer has no user accounts: everyone uses it as the same user.");
+        }
+        self.elevate_then(Pending::Users, "User Accounts", "OTW User Accounts");
+    }
+
+    fn open_users_now(&mut self) {
+        let Some(store) = &self.accounts else {
+            return;
+        };
+        let rows = users::rows(&store.load());
+        let current = self.user.as_ref().map(|u| u.user.name.clone());
+        self.users = Some(users::Panel::new(rows, current, self.screen));
+        self.commit_rename();
+        self.focus = Focus::Desktop;
+    }
+
+    fn users_outcome(&mut self, outcome: users::Outcome) {
+        match outcome {
+            users::Outcome::Act(action) => {
+                let Some(store) = &self.accounts else {
+                    return;
+                };
+                let mut accounts = store.load();
+                let current = self.user.as_ref().map(|u| u.user.name.clone());
+                let salt = store.salt();
+                let result = users::apply(&mut accounts, &action, current.as_deref(), &salt).and_then(|()| store.save(&accounts));
+                let select = match &action {
+                    users::Action::Create { name, .. } => Some(name.clone()),
+                    _ => None,
+                };
+                if let Some(panel) = &mut self.users {
+                    match result {
+                        Ok(()) => panel.replace_accounts(users::rows(&accounts), select.as_deref()),
+                        Err(error) => panel.fail(&error),
+                    }
+                }
+            }
+            users::Outcome::Close => self.users = None,
+            users::Outcome::Nothing | users::Outcome::Redraw => {}
+        }
+    }
+
+    // ── User Account Control ─────────────────────────────────────────────
+
+    /// The User Account Control screen being shown.
+    pub fn elevation_shown(&self) -> Option<&elevate::Screen> {
+        self.elevation.as_ref()
+    }
+
+    /// Whether the shell's user may not start the program at `program` as
+    /// they are: its manifest or installer detection asks for an
+    /// administrator's full rights.
+    fn program_needs_elevation(&self, program: &VolPath) -> Option<elevation::Program> {
+        let volume = self.volume.as_ref()?;
+        let token = self.acting_token();
+        if token.elevated || token.is_legacy() {
+            return None;
+        }
+        let bytes = volume.read(program).ok()?;
+        let image = crate::kernel::pe::PeImage::parse(bytes).ok()?;
+        let info = elevation::Program::of(&volume.guest_path(program), &image);
+        elevation::needs_elevation(&info, &token).then_some(info)
+    }
+
+    /// Do `action` with an administrator's full rights: at once when the
+    /// shell's user has them already (no accounts), else once the user
+    /// agrees on the User Account Control screen.
+    fn elevate_then(&mut self, action: Pending, app_name: &str, app_path: &str) {
+        let token = self.acting_token();
+        if token.elevated || token.is_legacy() {
+            return self.perform(action, None);
+        }
+        let id = prompt::post_elevation(app_name, app_path, "Unknown", &token.user.name, token.user.admin);
+        self.pending.push((id, action));
+        self.commit_rename();
+        self.menu = None;
+        self.poll_prompts();
+    }
+
+    /// Do what was agreed to; `token`: the elevated token it runs with.
+    fn perform(&mut self, action: Pending, token: Option<Token>) {
+        match action {
+            Pending::Launch(mut request) => {
+                request.token = token;
+                self.launch = Some(request);
+                self.focus = Focus::Program;
+            }
+            Pending::Firewall => self.open_firewall_now(),
+            Pending::Users => self.open_users_now(),
+            Pending::Explorer(operation) => self.explorer_elevated(operation, token),
+        }
+    }
+
+    /// Show an elevation prompt on the User Account Control screen.
+    fn show_elevation(&mut self, request: prompt::Request) {
+        let admins = self
+            .accounts
+            .as_ref()
+            .map(|store| store.load().list().iter().filter(|a| a.is_admin()).map(|a| a.name.clone()).collect())
+            .unwrap_or_default();
+        self.commit_rename();
+        self.menu = None;
+        self.drag = None;
+        self.elevation = Some(elevate::Screen::new(&request, admins));
+    }
+
+    fn elevation_request(&mut self, request: elevate::Request) -> bool {
+        match request {
+            elevate::Request::Nothing => false,
+            elevate::Request::Redraw => true,
+            elevate::Request::Yes => {
+                self.finish_elevation(elevation::Answer::consent());
+                true
+            }
+            elevate::Request::No => {
+                self.finish_elevation(elevation::Answer::declined());
+                true
+            }
+            elevate::Request::Verify { name, password } => {
+                // Checked here, against the account store: the asker gets
+                // only the administrator's name, after this.
+                let accounts = self.accounts.as_ref().map(|store| store.load());
+                let right = accounts.as_ref().and_then(|a| a.verify(&name, &password)).is_some_and(|account| account.is_admin());
+                if right {
+                    self.finish_elevation(elevation::Answer::as_account(&name));
+                } else if let Some(screen) = &mut self.elevation {
+                    screen.fail("The user name or password is incorrect.");
+                }
+                true
+            }
+        }
+    }
+
+    /// The User Account Control screen was answered: the asker is told;
+    /// the shell's own request goes on (or not).
+    fn finish_elevation(&mut self, answer: elevation::Answer) {
+        let Some(screen) = self.elevation.take() else {
+            return;
+        };
+        prompt::answer_elevation(screen.id, &answer);
+        if let Some(at) = self.pending.iter().position(|(id, _)| *id == screen.id) {
+            let (_, action) = self.pending.remove(at);
+            let answer = prompt::take_elevation(screen.id).unwrap_or_else(elevation::Answer::declined);
+            let accounts = self.accounts.as_ref().map(|store| store.load()).unwrap_or_else(|| Accounts::new([0; 3]));
+            if let Ok(token) = elevation::elevated_token(&self.acting_token(), &answer, &accounts) {
+                self.perform(action, Some(token));
+            }
+        }
+        self.poll_prompts();
     }
 
     // ── File system views ────────────────────────────────────────────────
@@ -1201,12 +1461,50 @@ impl Shell {
                 &format!("Cannot find the program '{}'.", path_text(&program)),
             );
         }
-        self.launch = Some(LaunchRequest {
-            name,
+        let request = LaunchRequest {
+            name: name.clone(),
             path: path_text(&program),
             arguments,
-        });
+            token: None,
+        };
+        // A program that needs an administrator's rights (its manifest, or
+        // it looks like an installer) is asked about first.
+        if let Some(info) = self.program_needs_elevation(&program) {
+            let guest = self.volume.as_ref().map(|v| v.guest_path(&program)).unwrap_or_default();
+            return self.elevate_then(Pending::Launch(request), &info.display_name(), &guest);
+        }
+        self.launch = Some(request);
         self.focus = Focus::Program;
+    }
+
+    /// "Run as administrator": the program (or the one a shortcut starts)
+    /// with an administrator's full rights, the user asked first.
+    fn run_as_admin(&mut self, path: VolPath) {
+        let Some(volume) = self.volume.clone() else {
+            return;
+        };
+        let name = path.last().cloned().unwrap_or_default();
+        let (program, arguments) = if extension(&name) == "LNK" {
+            match self.resolve_link(&path) {
+                Some(target) => target,
+                None => return self.message("Problem with Shortcut", &format!("The shortcut '{}' is damaged.", stem(&name))),
+            }
+        } else {
+            (path, String::new())
+        };
+        let file = program.last().cloned().unwrap_or_default();
+        if extension(&file) != "EXE" || !volume.exists(&program) {
+            return self.message(&file, &format!("Cannot find the program '{}'.", path_text(&program)));
+        }
+        let guest = volume.guest_path(&program);
+        let shown = volume
+            .read(&program)
+            .ok()
+            .and_then(|bytes| crate::kernel::pe::PeImage::parse(bytes).ok())
+            .map(|image| elevation::Program::of(&guest, &image).display_name())
+            .unwrap_or_else(|| file.clone());
+        let request = LaunchRequest { name: file, path: path_text(&program), arguments, token: None };
+        self.elevate_then(Pending::Launch(request), &shown, &guest);
     }
 
     /// The Run dialog: a program, folder or document, with arguments.
@@ -1308,7 +1606,7 @@ impl Shell {
         } else {
             volume.unique_name(&dir, "New Text Document", "txt")
         };
-        if self.denied(&join(&dir, &name), FileOp::Write) {
+        if self.denied_elevating(&join(&dir, &name), FileOp::Write, Elevated::Create { place, folder }) {
             return;
         }
         let result = if folder {
@@ -1325,7 +1623,11 @@ impl Shell {
         self.refresh();
         if self.select_name(place, &name).is_some() {
             self.ensure_visible();
-            self.begin_rename(place);
+            // Renaming it goes on with the user's own rights: an elevated
+            // folder keeps its name.
+            if self.acting.is_none() {
+                self.begin_rename(place);
+            }
         }
     }
 
@@ -1391,7 +1693,7 @@ impl Shell {
     }
 
     fn delete_confirmed(&mut self, path: VolPath) {
-        if self.denied(&path, FileOp::Delete) {
+        if self.denied_elevating(&path, FileOp::Delete, Elevated::Delete(path.clone())) {
             return;
         }
         if let Some(volume) = self.volume.clone() {
@@ -1422,7 +1724,9 @@ impl Shell {
                 .zip(&dir)
                 .all(|(a, b)| a.eq_ignore_ascii_case(b))
                 && source.len() - 1 == dir.len();
-            if self.denied(&join(&dir, &name), FileOp::Write) || (clip.cut && self.denied(source, FileOp::Delete)) {
+            if self.denied_elevating(&join(&dir, &name), FileOp::Write, Elevated::Paste(place))
+                || (clip.cut && self.denied_elevating(source, FileOp::Delete, Elevated::Paste(place)))
+            {
                 keep = true;
                 break;
             }
@@ -1590,6 +1894,8 @@ impl Shell {
                 self.dialog = Some(dialog);
             }
             Command::Firewall => self.open_firewall(),
+            Command::Users => self.open_users(),
+            Command::RunAsAdmin(path) => self.run_as_admin(path),
             Command::Lock => self.lock(),
             Command::LogOff => self.log_off(),
             Command::ShutDown => {
@@ -1699,8 +2005,11 @@ impl Shell {
                 .icon(icons::builtin(Builtin::TextDocument), false),
             Item::command("&Run...", Command::Run).icon(icons::builtin(Builtin::Run), false),
             Item::command("&Firewall", Command::Firewall).icon(icons::builtin(Builtin::Shield), false),
-            Item::separator(),
         ];
+        if self.accounts.is_some() {
+            items.push(Item::command("User &Accounts", Command::Users).icon(icons::builtin(Builtin::Shield), false));
+        }
+        items.push(Item::separator());
         if let Some(user) = &self.user {
             items.push(Item::command("&Lock", Command::Lock).icon(icons::builtin(Builtin::Shield), false));
             items.push(Item::command(&format!("&Log Off {}...", user.user.name.replace('&', "&&")), Command::LogOff).icon(icons::builtin(Builtin::Run), false));
@@ -1781,6 +2090,9 @@ impl Shell {
             Some(Target::Path(path)) => {
                 let folder = self.volume.as_ref().is_some_and(|v| v.is_dir(&path));
                 let mut items = vec![Item::command("&Open", Command::OpenSelection).default_item()];
+                if self.starts_program(&path) {
+                    items.push(Item::command("Run as &administrator", Command::RunAsAdmin(path.clone())).icon(icons::builtin(Builtin::Shield), false));
+                }
                 if folder {
                     items.push(Item::command("&Explore", Command::Explore(path)));
                 }
@@ -1806,6 +2118,27 @@ impl Shell {
                 Item::command("P&roperties", Command::Properties),
             ],
         }
+    }
+
+    /// Whether opening `path` starts a program (a program, or a shortcut
+    /// to one): it can be run as administrator.
+    fn starts_program(&self, path: &VolPath) -> bool {
+        let name = path.last().map(String::as_str).unwrap_or("");
+        match extension(name).as_str() {
+            "EXE" => true,
+            "LNK" => self.resolve_link(path).is_some_and(|(target, _)| extension(target.last().map(String::as_str).unwrap_or("")) == "EXE"),
+            _ => false,
+        }
+    }
+
+    /// The menu for a program in the Menu button's menu (right-clicked).
+    fn program_menu(&mut self, path: VolPath, (x, y): (i32, i32)) {
+        let mut items = vec![Item::command("&Open", Command::Open(path.clone())).default_item()];
+        if self.starts_program(&path) {
+            items.push(Item::command("Run as &administrator", Command::RunAsAdmin(path)).icon(icons::builtin(Builtin::Shield), false));
+        }
+        let menu = Menu::open(items, Style::Icons, Anchor::Point(x, y), self.screen);
+        self.menu = Some(OpenMenu { menu, owner: MenuOwner::Context(Place::Desktop) });
     }
 
     /// Open the Menu button's menu with `query` in its search field: the
@@ -2215,8 +2548,13 @@ impl Shell {
     /// is open. Returns whether one is now shown (the screen changed).
     pub fn poll_prompts(&mut self) -> bool {
         let mut changed = self.refresh_firewall();
+        // An elevation prompt whose asker ended goes away.
+        if self.elevation.as_ref().is_some_and(|screen| !prompt::is_shown(screen.id)) {
+            self.elevation = None;
+            changed = true;
+        }
         // Prompts wait for the desktop: not over the log-on screen.
-        if self.dialog.is_none() && self.login.is_none() {
+        if self.dialog.is_none() && self.login.is_none() && self.elevation.is_none() {
             if let Some(request) = prompt::take_next() {
                 self.show_prompt(request);
                 changed = true;
@@ -2227,6 +2565,9 @@ impl Shell {
 
     /// Show a system prompt as a dialog on top of everything.
     pub fn show_prompt(&mut self, request: prompt::Request) {
+        if matches!(request.kind, prompt::Kind::Elevation { .. }) {
+            return self.show_elevation(request);
+        }
         let mut text = request.text.clone();
         if !request.app_name.is_empty() {
             text.push_str(&format!("\n\nName: {}", request.app_name));
@@ -2332,6 +2673,15 @@ impl Shell {
         tasks: &[Task],
     ) -> PointerOutcome {
         self.captured = false;
+        if self.elevation.is_some() {
+            if button == Button::Left {
+                let screen = self.screen;
+                let request = self.elevation.as_mut().expect("shown").click(x, y, screen);
+                self.elevation_request(request);
+            }
+            self.captured = true;
+            return PointerOutcome::Handled;
+        }
         if self.login.is_some() {
             if button == Button::Left {
                 let screen = self.screen;
@@ -2401,6 +2751,16 @@ impl Shell {
                 return PointerOutcome::Handled;
             }
             self.commit_rename();
+        }
+        if let Some(panel) = &mut self.users {
+            if panel.rect.contains(x, y) {
+                self.focus = Focus::Desktop;
+                if button == Button::Left {
+                    let outcome = panel.click(x, y);
+                    self.users_outcome(outcome);
+                }
+                return PointerOutcome::Handled;
+            }
         }
         if let Some(panel) = &mut self.firewall {
             if panel.rect.contains(x, y) {
@@ -2582,11 +2942,23 @@ impl Shell {
     ) -> PointerOutcome {
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
-        if self.login.is_some() {
+        if self.secure_shown() {
             return PointerOutcome::Handled;
         }
         if let Some(panel) = &mut self.firewall {
             panel.drag = None;
+        }
+        if let Some(panel) = &mut self.users {
+            panel.drag = None;
+        }
+        // Right-clicking a program in the Menu button's menu: Open, or Run
+        // as administrator.
+        if button == Button::Right {
+            let command = self.menu.as_ref().filter(|m| m.owner == MenuOwner::Start && m.menu.contains(x, y)).and_then(|m| m.menu.command_at(x, y));
+            if let Some(Command::Open(path)) = command {
+                self.program_menu(path, (x, y));
+                return PointerOutcome::Handled;
+            }
         }
         if let Some((index, pressed)) = self.tray_press.take() {
             if pressed == button {
@@ -2621,7 +2993,7 @@ impl Shell {
 
     /// Pointer motion; returns whether the shell consumed it.
     pub fn pointer_move(&mut self, x: i32, y: i32) -> bool {
-        if self.login.is_some() {
+        if self.secure_shown() {
             return false;
         }
         // Tooltips over the notification area.
@@ -2633,6 +3005,9 @@ impl Shell {
         }
         let screen = self.screen;
         if self.firewall.as_mut().is_some_and(|panel| panel.drag_to(x, y, screen)) {
+            return true;
+        }
+        if self.users.as_mut().is_some_and(|panel| panel.drag_to(x, y, screen)) {
             return true;
         }
         if let Some((grab_x, grab_y)) = self.drag {
@@ -2662,7 +3037,7 @@ impl Shell {
     }
 
     pub fn wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
-        if self.login.is_some() {
+        if self.secure_shown() {
             return false;
         }
         if let Some(panel) = self.firewall.as_mut().filter(|p| p.list_rect().contains(x, y)) {
@@ -2691,6 +3066,9 @@ impl Shell {
                 self.delete_confirmed(path)
             }
             (DialogKind::Confirm(Confirmed::ShutDown), DialogButton::Yes) => self.quit = true,
+            (DialogKind::Confirm(Confirmed::Elevate(operation, path)), DialogButton::Yes) => {
+                self.elevate_then(Pending::Explorer(operation), "File Operation", &path)
+            }
             (DialogKind::Run(edit), DialogButton::Ok) => self.run_command(&edit.text),
             (DialogKind::Prompt(request), DialogButton::Choice(choice)) => {
                 prompt::answer(request.id, choice);
@@ -2706,6 +3084,11 @@ impl Shell {
     /// A key press. Returns whether the shell consumed it; when a program
     /// has the focus, only shell-wide keys are taken.
     pub fn key(&mut self, key: Key, mods: Mods) -> bool {
+        if let Some(screen) = &mut self.elevation {
+            let request = screen.key(key, mods);
+            self.elevation_request(request);
+            return true;
+        }
         if let Some(login) = &mut self.login {
             let request = login.key(key, mods);
             return self.login_request(request);
@@ -2750,6 +3133,14 @@ impl Shell {
             return true;
         }
         if let Some(open) = self.menu.as_ref().filter(|m| m.owner == MenuOwner::Start) {
+            // Ctrl+Shift+Enter: the highlighted program as administrator.
+            if key == Key::Enter && mods.ctrl && mods.shift {
+                if let Some(Command::Open(path)) = open.menu.hot_command() {
+                    self.menu = None;
+                    self.run_as_admin(path);
+                    return true;
+                }
+            }
             if !mods.ctrl && !mods.alt {
                 let mut query = open.menu.search.clone();
                 let edited = match key {
@@ -2776,6 +3167,11 @@ impl Shell {
                 open.menu.key(key)
             };
             self.menu_outcome(outcome);
+            return true;
+        }
+        if self.users.is_some() && self.focus != Focus::Program {
+            let outcome = self.users.as_mut().expect("open").key(key, mods);
+            self.users_outcome(outcome);
             return true;
         }
         if self.firewall.is_some() && self.focus != Focus::Program {
@@ -2925,6 +3321,13 @@ impl Shell {
             ox: 0,
             oy: 0,
         };
+        if let Some(screen) = &self.elevation {
+            // Over everything, programs' windows too.
+            if layer == Layer::Top {
+                screen.paint(&mut p, self.screen);
+            }
+            return;
+        }
         if let Some(login) = &self.login {
             // Over everything, programs' windows too.
             if layer == Layer::Top {
@@ -2948,6 +3351,9 @@ impl Shell {
                 self.paint_taskbar(&mut p, tasks);
                 self.paint_tray(&mut p);
                 if let Some(panel) = &self.firewall {
+                    panel.paint(&mut p);
+                }
+                if let Some(panel) = &self.users {
                     panel.paint(&mut p);
                 }
                 if let Some(open) = &self.menu {

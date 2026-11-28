@@ -53,6 +53,9 @@ pub struct LaunchRequest {
     pub path: String,
     /// Command-line arguments after the program name.
     pub arguments: String,
+    /// Who it runs as when not the logged-on user unelevated: an elevated
+    /// token, after the user agreed (User Account Control).
+    pub token: Option<crate::win32::security::Token>,
 }
 
 impl From<&DesktopShortcut> for LaunchRequest {
@@ -61,6 +64,7 @@ impl From<&DesktopShortcut> for LaunchRequest {
             name: shortcut.name.clone(),
             path: shortcut.path.clone(),
             arguments: String::new(),
+            token: None,
         }
     }
 }
@@ -261,6 +265,9 @@ pub fn spawn(
         format!("{} {}", request.name, request.arguments)
     };
     session.spawn(&request.name, screen, |shared| {
+        if let Some(token) = &request.token {
+            shared.borrow_mut().token = token.clone();
+        }
         build_vm(fs, request, shared, command_line).map_err(|error| error.to_string())
     })
 }
@@ -378,6 +385,7 @@ mod tests {
             name: "HELLO.EXE".to_string(),
             path: "HELLO.EXE".to_string(),
             arguments: String::new(),
+            token: None,
         };
         let shared = Rc::new(RefCell::new(SharedState::default()));
         let vm = build_vm(&fs, &request, shared, "HELLO.EXE".to_string()).unwrap();
@@ -394,6 +402,7 @@ mod tests {
             name: "GAME.COM".to_string(),
             path: "GAME.COM".to_string(),
             arguments: String::new(),
+            token: None,
         };
         let shared = Rc::new(RefCell::new(SharedState::default()));
         let result = build_vm(&fs, &request, shared, "GAME.COM".to_string());

@@ -379,8 +379,8 @@ impl Launcher for NestedLauncher {
         {
             let mut parent_state = parent.shared.borrow_mut();
             let mut child = shared.borrow_mut();
-            // A child runs as its parent.
-            child.token = parent_state.token.clone();
+            // A child runs as its parent (or elevated, as agreed).
+            child.token = parent_state.pending_token.take().unwrap_or_else(|| parent_state.token.clone());
             child.gui.screen = parent_state.gui.screen;
             child.gui.script = parent_state.gui.script.take();
             child.gui.script_wait = std::mem::take(&mut parent_state.gui.script_wait);
@@ -498,7 +498,10 @@ fn start_alongside(parent: &ApiContext, path: &[u8], command_line: &[u8], direct
         pid
     });
     let screen = parent.shared.borrow().gui.screen;
-    let token = parent.shared.borrow().token.clone();
+    let token = {
+        let mut parent = parent.shared.borrow_mut();
+        parent.pending_token.take().unwrap_or_else(|| parent.token.clone())
+    };
     let environment = options.environment.clone();
     let (path, command_line, directory) = (path.to_vec(), command_line.to_vec(), directory.to_vec());
     let name = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(&path)).into_owned();

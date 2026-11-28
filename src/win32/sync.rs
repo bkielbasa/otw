@@ -819,12 +819,56 @@ pub(crate) fn is_program(file: &[u8]) -> bool {
     text.ends_with(".exe") || text.ends_with(".com")
 }
 
-/// Start the program `file` with `parameters` as ShellExecute does: the
-/// new process's handle, or None when it cannot be started.
-pub(crate) fn shell_start(ctx: &ApiContext, file: &[u8], parameters: &[u8], directory: &[u8]) -> Option<u32> {
-    let launcher = ctx.shared.borrow().launcher.0.clone()?;
+/// The program at guest path `path`, as User Account Control sees it.
+fn elevation_program(path: &[u8]) -> Option<crate::win32::security::elevation::Program> {
+    let host = crate::win32::crt::host_path(path)?;
+    crate::win32::security::elevation::Program::read(&String::from_utf8_lossy(path), &host)
+}
+
+/// Whether this process may not start the program at `path` as it is: it
+/// needs an administrator's full rights and the process has not got them.
+pub(crate) fn requires_elevation(ctx: &ApiContext, path: &[u8]) -> bool {
+    let token = ctx.shared.borrow().token.clone();
+    if token.elevated || token.is_legacy() {
+        return false;
+    }
+    elevation_program(path).is_some_and(|program| crate::win32::security::elevation::needs_elevation(&program, &token))
+}
+
+/// Start the program `file` with `parameters` as ShellExecute does with
+/// `verb`: asking the user first when the program needs elevation or the
+/// verb is "runas". The new process's handle, or the error (file not
+/// found, `ERROR_CANCELLED` when the user said no).
+pub(crate) fn shell_start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, verb: &[u8], file: &[u8], parameters: &[u8], directory: &[u8]) -> Result<u32, u32> {
+    use crate::win32::security::elevation;
+    let launcher = ctx.shared.borrow().launcher.0.clone().ok_or(2u32)?;
     let file = String::from_utf8_lossy(file).trim().trim_matches('"').as_bytes().to_vec();
-    let path = program_path(ctx, &file, b"")?;
+    let path = program_path(ctx, &file, b"").ok_or(2u32)?;
+    let token = ctx.shared.borrow().token.clone();
+    let runas = elevation::verb_elevates(&String::from_utf8_lossy(verb));
+    let program = elevation_program(&path);
+    let needed = program.as_ref().is_some_and(|program| elevation::needs_elevation(program, &token));
+    let elevated = if (runas || needed) && !token.elevated && !token.is_legacy() {
+        let program = program.unwrap_or_default();
+        let pid = ctx.shared.borrow().pid;
+        let text = String::from_utf8_lossy(&path).into_owned();
+        let answer = elevation::ask(&token, &text, &program, || {
+            memory.pump(true);
+            !memory.stopping() && !crate::win32::kobj::with(|k| k.processes.get(&pid).is_some_and(|p| p.terminated))
+        });
+        match answer {
+            Ok(token) => {
+                eprintln!("[uac] {text} runs elevated as {}", token.user.name);
+                Some(token)
+            }
+            Err(code) => {
+                eprintln!("[uac] {text}: elevation declined");
+                return Err(code);
+            }
+        }
+    } else {
+        None
+    };
     let mut command_line = [b"\"".as_slice(), &path, b"\""].concat();
     if !parameters.is_empty() {
         command_line.push(b' ');
@@ -842,15 +886,19 @@ pub(crate) fn shell_start(ctx: &ApiContext, file: &[u8], parameters: &[u8], dire
         suspended: false,
         detached: false,
     };
-    match launcher.start_with(ctx, &path, &command_line, &directory, options) {
+    // The child gets the elevated token instead of this process's.
+    ctx.shared.borrow_mut().pending_token = elevated;
+    let started = launcher.start_with(ctx, &path, &command_line, &directory, options);
+    ctx.shared.borrow_mut().pending_token = None;
+    match started {
         Ok(pid) => {
             let process = create(ctx, None, Object::Process { pid, exit: None });
             refresh_processes(ctx);
-            Some(process)
+            Ok(process)
         }
         Err(error) => {
             eprintln!("[shell] {} did not start: {error}", String::from_utf8_lossy(&path));
-            None
+            Err(2)
         }
     }
 }
@@ -1504,6 +1552,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             } else {
                 crate::win32::crt::absolute(ctx, &directory)
             };
+            // A program that needs an administrator's rights is not
+            // started from an unelevated process (ShellExecute asks for
+            // them; CreateProcess does not), as on Windows. Explorer
+            // starting one for an installer runs it as the user.
+            if explorer.is_none() && requires_elevation(ctx, &path) {
+                eprintln!("[uac] CreateProcess {}: elevation required", String::from_utf8_lossy(&path));
+                ctx.shared.borrow_mut().last_error = crate::win32::security::elevation::ERROR_ELEVATION_REQUIRED;
+                return ok(0);
+            }
             let mut options = launch_options(ctx, memory, args, wide);
             options.detached = explorer.is_some();
             match launcher.start_with(ctx, &path, &command_line, &directory, options) {

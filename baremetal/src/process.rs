@@ -1393,8 +1393,13 @@ fn tls_templates(image: &Image, runner: &Runner) -> Vec<Vec<u8>> {
 
 /// Load the program at `path` (`C:\\…`) from drive C: and run it to the
 /// end (a program the desktop starts).
-pub fn run(path: &str, command_line: &str) -> Ended {
+/// `token`: who it runs as, when not the logged-on user unelevated (the
+/// user agreed to elevate it).
+pub fn run(path: &str, command_line: &str, token: Option<otw_vm::win32::security::Token>) -> Ended {
     let shared = Rc::new(RefCell::new(SharedState::default()));
+    if let Some(token) = token {
+        shared.borrow_mut().token = token;
+    }
     let pid = kobj::with(|k| k.new_pid(0, false));
     shared.borrow_mut().pid = pid;
     KernelLauncher::install(&shared);
@@ -1435,8 +1440,11 @@ impl otw_vm::win32::Launcher for KernelLauncher {
     fn start(&self, parent: &otw_vm::win32::ApiContext, path: &[u8], command_line: &[u8], directory: &[u8]) -> Result<u32, String> {
         let shared = Rc::new(RefCell::new(SharedState::default()));
         let parent_pid = parent.shared.borrow().pid;
-        // A child runs as its parent.
-        shared.borrow_mut().token = parent.shared.borrow().token.clone();
+        // A child runs as its parent (or elevated, as the user agreed).
+        shared.borrow_mut().token = {
+            let mut parent = parent.shared.borrow_mut();
+            parent.pending_token.take().unwrap_or_else(|| parent.token.clone())
+        };
         if let Some(environment) = parent.shared.borrow_mut().pending_environment.take() {
             otw_vm::win32::env::set_all(&mut shared.borrow_mut().env, &environment);
         }
@@ -1471,7 +1479,8 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             // As if started from the desktop.
             let path = String::from_utf8_lossy(path).into_owned();
             let name = String::from(path.rsplit('\\').next().unwrap_or(&path));
-            crate::desktop::launch(&path, &name);
+            let token = parent.shared.borrow_mut().pending_token.take();
+            crate::desktop::launch(&path, &name, token);
             return Ok(0);
         }
         let parent_pid = parent.shared.borrow().pid;
@@ -1501,7 +1510,10 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             pid
         });
         let screen = parent.shared.borrow().gui.screen;
-        let token = parent.shared.borrow().token.clone();
+        let token = {
+            let mut parent = parent.shared.borrow_mut();
+            parent.pending_token.take().unwrap_or_else(|| parent.token.clone())
+        };
         let environment = options.environment.clone();
         let path = String::from_utf8_lossy(path).into_owned();
         let command_line = String::from_utf8_lossy(command_line).into_owned();

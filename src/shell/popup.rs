@@ -40,6 +40,10 @@ pub enum Command {
     Close,
     Run,
     Firewall,
+    /// The User Accounts window.
+    Users,
+    /// Start a program (or a shortcut's) with an administrator's rights.
+    RunAsAdmin(VolPath),
     Lock,
     LogOff,
     ShutDown,
@@ -340,6 +344,24 @@ impl Menu {
 
     pub fn depth(&self) -> usize {
         self.levels.len()
+    }
+
+    /// The command of the innermost level's highlighted item.
+    pub fn hot_command(&self) -> Option<Command> {
+        let level = self.levels.last()?;
+        match &level.items[level.hot?].kind {
+            Kind::Command(command) => Some(command.clone()),
+            _ => None,
+        }
+    }
+
+    /// The command of the item at (x, y), in any open level.
+    pub fn command_at(&self, x: i32, y: i32) -> Option<Command> {
+        let level = self.levels.iter().rev().find(|level| level.rect.contains(x, y))?;
+        match &level.items[level.row_at(x, y)?].kind {
+            Kind::Command(command) => Some(command.clone()),
+            _ => None,
+        }
     }
 
     /// The highlighted item of the innermost level, for tests.

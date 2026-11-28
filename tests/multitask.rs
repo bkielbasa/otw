@@ -18,6 +18,7 @@ fn notepad() -> LaunchRequest {
         name: "NOTEPAD.EXE".into(),
         path: "\\WINDOWS\\NOTEPAD.EXE".into(),
         arguments: String::new(),
+        token: None,
     }
 }
 

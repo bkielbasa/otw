@@ -819,10 +819,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             // other files have no program to open them yet.
             let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");
             if opens && crate::win32::sync::is_program(&file) {
-                let Some(process) = crate::win32::sync::shell_start(ctx, &file, &params, &directory) else {
-                    info.set(memory, 8, 2); // SE_ERR_FNF
-                    ctx.shared.borrow_mut().last_error = 2;
-                    return ok(0);
+                let process = match crate::win32::sync::shell_start(ctx, memory, &verb, &file, &params, &directory) {
+                    Ok(process) => process,
+                    Err(code) => {
+                        // Declined: SE_ERR_ACCESSDENIED, ERROR_CANCELLED.
+                        let (value, error) = crate::win32::security::elevation::shell_execute_result(Err(code));
+                        info.set(memory, 8, value);
+                        ctx.shared.borrow_mut().last_error = error;
+                        return ok(0);
+                    }
                 };
                 info.set(memory, 8, 42);
                 // SEE_MASK_NOCLOSEPROCESS: the caller gets the process.
