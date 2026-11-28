@@ -39,6 +39,7 @@ pub mod cxx;
 pub mod gdi;
 pub mod gfx;
 pub mod icon;
+pub mod png;
 pub mod inf;
 pub mod kernel32;
 pub mod kobj;

@@ -83,6 +83,18 @@ pub fn scale(bitmap: &IconImage, size: i32) -> IconImage {
 
 /// Decode an icon image: BITMAPINFOHEADER, palette, XOR bits, AND mask.
 pub fn decode_dib(dib: &[u8]) -> Option<IconImage> {
+    // Vista and later keep some icon images as PNG files.
+    if crate::win32::png::is_png(dib) {
+        let image = crate::win32::png::decode(dib)?;
+        if !(1..=256).contains(&image.width) || !(1..=256).contains(&image.height) {
+            return None;
+        }
+        return Some(IconImage {
+            width: image.width as i32,
+            height: image.height as i32,
+            pixels: image.pixels.iter().map(|&[r, g, b, a]| (a >= 0x80).then_some((r as u32) << 16 | (g as u32) << 8 | b as u32)).collect(),
+        });
+    }
     let header = u32_at(dib, 0)? as usize;
     let width = u32_at(dib, 4)? as i32;
     let height = u32_at(dib, 8)? as i32 / 2;
@@ -103,12 +115,20 @@ pub fn decode_dib(dib: &[u8]) -> Option<IconImage> {
     let xor_stride = ((width as usize * bits as usize + 31) / 32) * 4;
     let and = xor + xor_stride * height as usize;
     let and_stride = ((width as usize + 31) / 32) * 4;
+    // A 32-bit image with an alpha channel: the alpha, not the AND mask,
+    // says what shows (Windows XP's icons; the mask is often all opaque).
+    let alpha = bits == 32
+        && (0..height as usize).any(|row| (0..width as usize).any(|x| dib.get(xor + row * xor_stride + x * 4 + 3).is_some_and(|&a| a != 0)));
     let mut pixels = vec![None; (width * height) as usize];
     for y in 0..height as usize {
         let row = height as usize - 1 - y;
         for x in 0..width as usize {
-            let mask = dib.get(and + row * and_stride + x / 8)? >> (7 - x % 8) & 1;
-            if mask != 0 {
+            let hidden = if alpha {
+                *dib.get(xor + row * xor_stride + x * 4 + 3)? < 0x80
+            } else {
+                dib.get(and + row * and_stride + x / 8)? >> (7 - x % 8) & 1 != 0
+            };
+            if hidden {
                 continue;
             }
             let line = xor + row * xor_stride;
@@ -287,4 +307,70 @@ pub fn system_icon(id: u32) -> Option<Icon> {
         large: scale(&small, 32),
         small,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    /// An icon image's DIB: BITMAPINFOHEADER (height doubled), 32-bit
+    /// pixels bottom row first, then the AND mask.
+    fn dib32(width: i32, height: i32, bgra: &[[u8; 4]], and: u8) -> Vec<u8> {
+        let mut out = Vec::new();
+        for value in [40u32, width as u32, (height * 2) as u32] {
+            out.extend(value.to_le_bytes());
+        }
+        out.extend(1u16.to_le_bytes());
+        out.extend(32u16.to_le_bytes());
+        out.extend([0u8; 24]);
+        for row in (0..height).rev() {
+            for x in 0..width {
+                out.extend(bgra[(row * width + x) as usize]);
+            }
+        }
+        let and_stride = ((width as usize + 31) / 32) * 4;
+        out.extend(vec![and; and_stride * height as usize]);
+        out
+    }
+
+    #[test]
+    fn alpha_decides_what_shows_in_32_bit_icons() {
+        // An all-opaque AND mask, as such icons often have: the alpha wins.
+        let dib = dib32(2, 1, &[[10, 20, 30, 0xFF], [0, 0, 0, 0]], 0);
+        let image = decode_dib(&dib).unwrap();
+        assert_eq!(image.pixels, vec![Some(0x1E140A), None]);
+    }
+
+    #[test]
+    fn without_alpha_the_mask_decides() {
+        let dib = dib32(2, 1, &[[1, 2, 3, 0], [4, 5, 6, 0]], 0b0100_0000);
+        let image = decode_dib(&dib).unwrap();
+        assert_eq!(image.pixels, vec![Some(0x030201), None]);
+    }
+
+    #[test]
+    fn png_icon_images() {
+        // Notepad++ keeps its tab close buttons as 11x11 PNG icons.
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let chunk = |out: &mut Vec<u8>, kind: &[u8], body: &[u8]| {
+            out.extend((body.len() as u32).to_be_bytes());
+            out.extend(kind);
+            out.extend(body);
+            out.extend([0; 4]);
+        };
+        chunk(&mut png, b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+        let raw = [0u8, 255, 0, 0, 255, 0, 0, 0, 0];
+        let mut z = vec![0x78, 0x01, 0x01, raw.len() as u8, 0, !(raw.len() as u8), 0xFF];
+        z.extend(raw);
+        z.extend([0; 4]);
+        chunk(&mut png, b"IDAT", &z);
+        chunk(&mut png, b"IEND", &[]);
+        let image = decode_dib(&png).unwrap();
+        assert_eq!((image.width, image.height), (2, 1));
+        assert_eq!(image.pixels, vec![Some(0xFF0000), None]);
+    }
 }

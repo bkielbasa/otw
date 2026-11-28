@@ -510,7 +510,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "ImageList_BeginDrag" | "ImageList_EndDrag" | "ImageList_DragEnter" | "ImageList_DragMove"
         | "ImageList_DragShowNolock" => ok(1),
         "LoadIconMetric" | "LoadIconWithScaleDown" => {
-            let icon = call(ctx, memory, "USER32.dll", "LoadIconW", &[args[0], args[1]]);
+            // LoadIconMetric(module, name, LIM_SMALL/LIM_LARGE, &icon),
+            // LoadIconWithScaleDown(module, name, cx, cy, &icon).
+            let size = if name == "LoadIconMetric" { if args[2] == 0 { 16 } else { 32 } } else { args[2] as i32 };
+            let icon = if args[1] < 0x10000 {
+                crate::win32::user::load_icon_sized(ctx, memory, args[0], args[1], size)
+            } else {
+                // A name (UTF-16): as LoadIconW has it.
+                call(ctx, memory, "USER32.dll", "LoadIconW", &[args[0], args[1]])
+            };
             let out = if name == "LoadIconMetric" { args[3] } else { args[4] };
             let _ = memory.write_ptr(out, u64::from(icon));
             ok(if icon != 0 { S_OK } else { E_FAIL })

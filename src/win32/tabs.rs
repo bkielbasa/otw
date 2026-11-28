@@ -87,6 +87,7 @@ fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
     let font = shared.gui.window(hwnd).map(|w| w.font).unwrap_or(0);
     let face = shared.gdi.font(font).face();
     let height = tab_height(tabs);
+    let icon_width = shared.image_lists.get(&tabs.image_list).map_or(16, |list| list.width);
     let mut x = 2;
     tabs.tabs
         .iter()
@@ -94,7 +95,9 @@ fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
             let width = if style & TCS_FIXEDWIDTH != 0 && tabs.item_size.0 > 0 {
                 tabs.item_size.0
             } else {
-                let image = if tabs.image_list != 0 && tab.image >= 0 { 16 + 3 } else { 0 };
+                // An image takes its width and one more padding (the
+                // label's padding either side, and between image and label).
+                let image = if tabs.image_list != 0 && tab.image >= 0 { icon_width + tabs.padding.0 } else { 0 };
                 (face.text_width(&tab.text) + 2 * tabs.padding.0 + image).max(tabs.min_width.max(0))
             };
             let rect = Rect::new(x, 2, x + width, 2 + height);
@@ -452,5 +455,34 @@ pub fn tab_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
             0
         }
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn a_tabs_image_takes_its_width_and_a_padding() {
+        // Notepad++: padding 16, an image list of 16x16 icons, and room
+        // in the tab for its pin and close buttons beside the label.
+        let ctx = ApiContext::default();
+        let hwnd = 0x400;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), style: TCS_OWNERDRAWFIXED, ..Default::default() });
+        let list = 0x00A1_0001;
+        ctx.shared.borrow_mut().image_lists.insert(list, crate::win32::commctrl::ImageList { width: 16, height: 16, images: Vec::new() });
+        let text = b"new 1".to_vec();
+        let label = ctx.shared.borrow().gdi.font(0).face().text_width(&text);
+        let mut tabs = Tabs { padding: (16, 0), image_list: list, ..Tabs::default() };
+        tabs.tabs.push(Tab { text: text.clone(), image: 0, ..Tab::default() });
+        tabs.tabs.push(Tab { text, image: -1, ..Tab::default() });
+        let rects = rects(&ctx, hwnd, &tabs);
+        assert_eq!(rects[0].width(), label + 16 + 3 * 16);
+        assert_eq!(rects[1].width(), label + 2 * 16);
+        assert_eq!(rects[1].left, rects[0].right);
     }
 }
