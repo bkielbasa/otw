@@ -23,6 +23,7 @@ pub mod loader;
 pub mod lock;
 pub mod memory;
 pub mod pe;
+pub mod resources;
 #[cfg(feature = "std")]
 pub mod scheduler;
 #[cfg(feature = "std")]

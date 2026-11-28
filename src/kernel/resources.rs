@@ -1,0 +1,466 @@
+//! What a program file says about itself in its resources, read without
+//! loading it: the application manifest (`RT_MANIFEST`) and the execution
+//! level it asks for (User Account Control's `requestedExecutionLevel`),
+//! and the version resource's strings (`RT_VERSION`: FileDescription,
+//! ProductName, ...), which Windows' installer detection looks at.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::pe::PeImage;
+
+pub const RT_VERSION: u32 = 16;
+pub const RT_MANIFEST: u32 = 24;
+/// The manifest Windows reads when it starts a program.
+const PROCESS_MANIFEST: u32 = 1;
+
+/// What a manifest's `requestedExecutionLevel` asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExecutionLevel {
+    /// The caller's rights, whatever they are.
+    AsInvoker,
+    /// An administrator's full rights when the user is one, else theirs.
+    HighestAvailable,
+    /// An administrator's full rights, always.
+    RequireAdministrator,
+}
+
+fn u16_at(bytes: &[u8], offset: usize) -> Option<usize> {
+    Some(u16::from_le_bytes(bytes.get(offset..offset.checked_add(2)?)?.try_into().ok()?) as usize)
+}
+
+fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(offset..offset.checked_add(4)?)?.try_into().ok()?))
+}
+
+/// The file offset of the resource directory, from the optional header's
+/// data directory 2 (PE32 and PE32+ alike).
+fn resource_root(image: &PeImage) -> Option<usize> {
+    let bytes = &image.bytes;
+    let pe = u32_at(bytes, 0x3C)? as usize;
+    let optional = pe + 24;
+    let directories = optional + if image.is64 { 112 } else { 96 };
+    if u32_at(bytes, directories - 4)? < 3 {
+        return None;
+    }
+    let rva = u32_at(bytes, directories + 2 * 8)?;
+    if rva == 0 {
+        return None;
+    }
+    image.rva_to_offset(rva)
+}
+
+/// A directory's entries as (id, offset from the root, is a subdirectory);
+/// named entries (strings) have their high bit set in the id.
+fn entries(bytes: &[u8], root: usize, offset: usize) -> Vec<(u32, usize, bool)> {
+    let at = root + offset;
+    let count = u16_at(bytes, at + 12).unwrap_or(0) + u16_at(bytes, at + 14).unwrap_or(0);
+    (0..count.min(1024))
+        .filter_map(|index| {
+            let entry = at + 16 + index * 8;
+            let id = u32_at(bytes, entry)?;
+            let data = u32_at(bytes, entry + 4)?;
+            Some((id, (data & 0x7FFF_FFFF) as usize, data & 0x8000_0000 != 0))
+        })
+        .collect()
+}
+
+/// The data of resource (`kind`, `name`) in its first language; with
+/// `name` `None` (or not there), the type's first resource.
+pub fn find(image: &PeImage, kind: u32, name: Option<u32>) -> Option<&[u8]> {
+    let bytes = &image.bytes;
+    let root = resource_root(image)?;
+    let (_, types, _) = entries(bytes, root, 0).into_iter().find(|&(id, _, dir)| id == kind && dir)?;
+    let names = entries(bytes, root, types);
+    let (_, languages, _) = name
+        .and_then(|n| names.iter().copied().find(|&(id, _, dir)| id == n && dir))
+        .or_else(|| names.iter().copied().find(|&(_, _, dir)| dir))?;
+    let (_, leaf, is_dir) = *entries(bytes, root, languages).first()?;
+    if is_dir {
+        return None;
+    }
+    let rva = u32_at(bytes, root + leaf)?;
+    let size = u32_at(bytes, root + leaf + 4)? as usize;
+    let offset = image.rva_to_offset(rva)?;
+    bytes.get(offset..offset.checked_add(size)?)
+}
+
+/// The program's manifest as text (UTF-8, or UTF-16 with its mark).
+pub fn manifest(image: &PeImage) -> Option<String> {
+    let data = find(image, RT_MANIFEST, Some(PROCESS_MANIFEST))?;
+    Some(decode_text(data))
+}
+
+fn decode_text(data: &[u8]) -> String {
+    if let Some(rest) = data.strip_prefix(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return String::from_utf16_lossy(&units);
+    }
+    let data = data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data);
+    String::from_utf8_lossy(data).into_owned()
+}
+
+/// The execution level a manifest asks for: the `level` of its
+/// `requestedExecutionLevel` element (any namespace prefix), comments
+/// left out. `None` when it names none (or one Windows does not know).
+pub fn execution_level(manifest: &str) -> Option<ExecutionLevel> {
+    let text = strip_comments(manifest);
+    let lower = text.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(found) = lower[from..].find("requestedexecutionlevel") {
+        let at = from + found;
+        from = at + 1;
+        // An element's name: after '<' or a namespace prefix's ':'.
+        let before = &lower[..at];
+        let is_element = before.ends_with('<') || (before.ends_with(':') && before.rfind('<').is_some_and(|lt| before[lt..].chars().all(|c| c != '>' && !c.is_whitespace())));
+        let after = &lower[at + "requestedexecutionlevel".len()..];
+        if !is_element || !after.starts_with(|c: char| c.is_whitespace() || c == '/' || c == '>') {
+            continue;
+        }
+        let end = after.find('>').unwrap_or(after.len());
+        let tag = &text[at + "requestedexecutionlevel".len()..][..end];
+        return attribute(tag, "level").and_then(|level| match level.trim().to_ascii_lowercase().as_str() {
+            "asinvoker" => Some(ExecutionLevel::AsInvoker),
+            "highestavailable" => Some(ExecutionLevel::HighestAvailable),
+            "requireadministrator" => Some(ExecutionLevel::RequireAdministrator),
+            _ => None,
+        });
+    }
+    None
+}
+
+fn strip_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<!--") {
+        out.push_str(&rest[..start]);
+        rest = match rest[start + 4..].find("-->") {
+            Some(end) => &rest[start + 4 + end + 3..],
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The value of attribute `name` in a tag's text (quoted with ' or ").
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let lower = tag.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(found) = lower[from..].find(name) {
+        let at = from + found;
+        from = at + 1;
+        let starts_word = at == 0 || lower[..at].ends_with(|c: char| c.is_whitespace());
+        let rest = lower[at + name.len()..].trim_start();
+        if !starts_word || !rest.starts_with('=') {
+            continue;
+        }
+        let value_at = tag.len() - rest.len() + 1;
+        let value = tag[value_at..].trim_start();
+        let quote = value.chars().next().filter(|&c| c == '"' || c == '\'')?;
+        let inner = &value[1..];
+        return inner.find(quote).map(|end| &inner[..end]);
+    }
+    None
+}
+
+/// The strings of the version resource (every language's), as (name,
+/// value): `CompanyName`, `FileDescription`, `ProductName`, ...
+pub fn version_strings(image: &PeImage) -> Vec<(String, String)> {
+    find(image, RT_VERSION, None).map(parse_version_strings).unwrap_or_default()
+}
+
+/// One node of a version resource: its key, its value's bytes (text in
+/// UTF-16 when `text`), its children's bytes.
+struct Node<'a> {
+    key: String,
+    value: &'a [u8],
+    text: bool,
+    children: &'a [u8],
+}
+
+fn node(bytes: &[u8]) -> Option<(Node<'_>, usize)> {
+    let length = u16_at(bytes, 0)?;
+    if length < 6 {
+        return None;
+    }
+    let block = bytes.get(..length.min(bytes.len()))?;
+    let value_length = u16_at(block, 2)?;
+    let text = u16_at(block, 4)? == 1;
+    let mut cursor = 6;
+    let mut key = Vec::new();
+    while let Some(unit) = u16_at(block, cursor) {
+        cursor += 2;
+        if unit == 0 {
+            break;
+        }
+        key.push(unit as u16);
+    }
+    let value_at = (cursor + 3) & !3;
+    let value_bytes = if text { value_length * 2 } else { value_length };
+    let value_end = (value_at + value_bytes).min(block.len());
+    let value = block.get(value_at.min(value_end)..value_end).unwrap_or(&[]);
+    let children_at = ((value_at + value_bytes + 3) & !3).min(block.len());
+    Some((Node { key: String::from_utf16_lossy(&key), value, text, children: &block[children_at..] }, length))
+}
+
+fn nodes(mut bytes: &[u8]) -> Vec<Node<'_>> {
+    let mut list = Vec::new();
+    while bytes.len() >= 6 && list.len() < 512 {
+        let Some((node, length)) = node(bytes) else {
+            break;
+        };
+        list.push(node);
+        let next = (length + 3) & !3;
+        if next >= bytes.len() {
+            break;
+        }
+        bytes = &bytes[next..];
+    }
+    list
+}
+
+/// The strings of a VS_VERSIONINFO block.
+pub fn parse_version_strings(block: &[u8]) -> Vec<(String, String)> {
+    let Some((root, _)) = node(block) else {
+        return Vec::new();
+    };
+    let mut strings = Vec::new();
+    for info in nodes(root.children).into_iter().filter(|n| n.key.eq_ignore_ascii_case("StringFileInfo")) {
+        for table in nodes(info.children) {
+            for string in nodes(table.children) {
+                let value = if string.text {
+                    let units: Vec<u16> = string.value.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                    String::from_utf16_lossy(&units).trim_end_matches('\0').to_string()
+                } else {
+                    String::from_utf8_lossy(string.value).trim_end_matches('\0').to_string()
+                };
+                strings.push((string.key, value));
+            }
+        }
+    }
+    strings
+}
+
+#[cfg(test)]
+pub mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    fn wide(text: &str) -> Vec<u8> {
+        text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+    }
+
+    fn pad(bytes: &mut Vec<u8>) {
+        while bytes.len() % 4 != 0 {
+            bytes.push(0);
+        }
+    }
+
+    /// A version-resource node: header, key, value, children.
+    fn version_node(key: &str, value: &[u8], text: bool, children: &[Vec<u8>]) -> Vec<u8> {
+        let mut bytes = vec![0; 6];
+        bytes.extend(wide(key));
+        pad(&mut bytes);
+        bytes.extend_from_slice(value);
+        pad(&mut bytes);
+        for child in children {
+            bytes.extend_from_slice(child);
+            pad(&mut bytes);
+        }
+        let length = bytes.len() as u16;
+        let value_length = if text { (value.len() / 2) as u16 } else { value.len() as u16 };
+        bytes[0..2].copy_from_slice(&length.to_le_bytes());
+        bytes[2..4].copy_from_slice(&value_length.to_le_bytes());
+        bytes[4..6].copy_from_slice(&u16::from(text).to_le_bytes());
+        bytes
+    }
+
+    /// A VS_VERSIONINFO block with these strings.
+    pub fn version_block(strings: &[(&str, &str)]) -> Vec<u8> {
+        let entries: Vec<Vec<u8>> = strings.iter().map(|(k, v)| version_node(k, &wide(v), true, &[])).collect();
+        let table = version_node("040904B0", &[], true, &entries);
+        let info = version_node("StringFileInfo", &[], true, &[table]);
+        let var = version_node("VarFileInfo", &[], true, &[version_node("Translation", &[9, 4, 0xB0, 4], false, &[])]);
+        let mut fixed = vec![0u8; 52];
+        fixed[0..4].copy_from_slice(&0xFEEF04BDu32.to_le_bytes());
+        version_node("VS_VERSION_INFO", &fixed, false, &[info, var])
+    }
+
+    /// A minimal PE file (32- or 64-bit) whose only section holds a
+    /// resource directory with these resources (type, name id, data).
+    pub fn image_with(is64: bool, resources: &[(u32, u32, Vec<u8>)]) -> Vec<u8> {
+        const SECTION_RVA: u32 = 0x1000;
+        const SECTION_FILE: usize = 0x200;
+        // The tree: root -> types -> names -> one language -> data entries.
+        let mut kinds: Vec<u32> = resources.iter().map(|r| r.0).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        let dir = |count: usize| {
+            let mut d = vec![0u8; 16];
+            d[14..16].copy_from_slice(&(count as u16).to_le_bytes());
+            d
+        };
+        // Lay out: root, then per type a names directory, per resource a
+        // language directory and a data entry, then the data.
+        let mut tree = dir(kinds.len());
+        let root_entries = tree.len();
+        tree.extend(vec![0u8; kinds.len() * 8]);
+        let mut fixups: Vec<(usize, usize)> = Vec::new(); // (entry offset, data entry offset)
+        for (k, kind) in kinds.iter().enumerate() {
+            let named: Vec<&(u32, u32, Vec<u8>)> = resources.iter().filter(|r| r.0 == *kind).collect();
+            let names_at = tree.len();
+            tree[root_entries + k * 8..root_entries + k * 8 + 4].copy_from_slice(&kind.to_le_bytes());
+            tree[root_entries + k * 8 + 4..root_entries + k * 8 + 8].copy_from_slice(&(names_at as u32 | 0x8000_0000).to_le_bytes());
+            tree.extend(dir(named.len()));
+            let name_entries = tree.len();
+            tree.extend(vec![0u8; named.len() * 8]);
+            for (n, resource) in named.iter().enumerate() {
+                let languages_at = tree.len();
+                tree[name_entries + n * 8..name_entries + n * 8 + 4].copy_from_slice(&resource.1.to_le_bytes());
+                tree[name_entries + n * 8 + 4..name_entries + n * 8 + 8].copy_from_slice(&(languages_at as u32 | 0x8000_0000).to_le_bytes());
+                tree.extend(dir(1));
+                let language_entry = tree.len();
+                tree.extend(1033u32.to_le_bytes());
+                tree.extend([0u8; 4]);
+                let data_entry = tree.len();
+                tree[language_entry + 4..language_entry + 8].copy_from_slice(&(data_entry as u32).to_le_bytes());
+                tree.extend(vec![0u8; 16]);
+                fixups.push((data_entry, resources.iter().position(|r| std::ptr::eq(r, *resource)).unwrap()));
+            }
+        }
+        for (data_entry, index) in fixups {
+            pad(&mut tree);
+            let at = tree.len();
+            tree.extend_from_slice(&resources[index].2);
+            tree[data_entry..data_entry + 4].copy_from_slice(&(SECTION_RVA + at as u32).to_le_bytes());
+            tree[data_entry + 4..data_entry + 8].copy_from_slice(&(resources[index].2.len() as u32).to_le_bytes());
+        }
+        let raw_size = (tree.len() + 0x1FF) & !0x1FF;
+        let mut file = vec![0u8; SECTION_FILE + raw_size];
+        file[0..2].copy_from_slice(b"MZ");
+        let pe = 0x40usize;
+        file[0x3C..0x40].copy_from_slice(&(pe as u32).to_le_bytes());
+        file[pe..pe + 4].copy_from_slice(b"PE\0\0");
+        let coff = pe + 4;
+        file[coff..coff + 2].copy_from_slice(&(if is64 { 0x8664u16 } else { 0x14C }).to_le_bytes());
+        file[coff + 2..coff + 4].copy_from_slice(&1u16.to_le_bytes());
+        let optional_size: u16 = if is64 { 240 } else { 224 };
+        file[coff + 16..coff + 18].copy_from_slice(&optional_size.to_le_bytes());
+        let optional = coff + 20;
+        file[optional..optional + 2].copy_from_slice(&(if is64 { 0x20Bu16 } else { 0x10B }).to_le_bytes());
+        if is64 {
+            file[optional + 24..optional + 32].copy_from_slice(&0x40_0000u64.to_le_bytes());
+        } else {
+            file[optional + 28..optional + 32].copy_from_slice(&0x40_0000u32.to_le_bytes());
+        }
+        file[optional + 56..optional + 60].copy_from_slice(&(SECTION_RVA + raw_size as u32).to_le_bytes());
+        file[optional + 60..optional + 64].copy_from_slice(&(SECTION_FILE as u32).to_le_bytes());
+        let directories = optional + if is64 { 112 } else { 96 };
+        file[directories - 4..directories].copy_from_slice(&16u32.to_le_bytes());
+        file[directories + 16..directories + 20].copy_from_slice(&SECTION_RVA.to_le_bytes());
+        file[directories + 20..directories + 24].copy_from_slice(&(tree.len() as u32).to_le_bytes());
+        let section = optional + optional_size as usize;
+        file[section..section + 8].copy_from_slice(b".rsrc\0\0\0");
+        file[section + 8..section + 12].copy_from_slice(&(tree.len() as u32).to_le_bytes());
+        file[section + 12..section + 16].copy_from_slice(&SECTION_RVA.to_le_bytes());
+        file[section + 16..section + 20].copy_from_slice(&(raw_size as u32).to_le_bytes());
+        file[section + 20..section + 24].copy_from_slice(&(SECTION_FILE as u32).to_le_bytes());
+        file[SECTION_FILE..SECTION_FILE + tree.len()].copy_from_slice(&tree);
+        file
+    }
+
+    pub fn manifest_text(level: &str) -> String {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security><requestedPrivileges>
+      <requestedExecutionLevel level="{level}" uiAccess="false"/>
+    </requestedPrivileges></security>
+  </trustInfo>
+</assembly>"#
+        )
+    }
+
+    #[test]
+    fn manifests_and_their_levels_are_read_from_the_resources() {
+        for is64 in [false, true] {
+            let bytes = image_with(is64, &[(RT_MANIFEST, 1, manifest_text("requireAdministrator").into_bytes())]);
+            let image = PeImage::parse(bytes).unwrap();
+            assert_eq!(image.is64, is64);
+            let text = manifest(&image).expect("a manifest");
+            assert_eq!(execution_level(&text), Some(ExecutionLevel::RequireAdministrator));
+            assert_eq!(image.execution_level(), Some(ExecutionLevel::RequireAdministrator));
+            assert!(image.requests_execution_level());
+        }
+        let none = PeImage::parse(image_with(false, &[(RT_VERSION, 1, version_block(&[]))])).unwrap();
+        assert_eq!(manifest(&none), None);
+        assert!(!none.requests_execution_level());
+    }
+
+    #[test]
+    fn the_process_manifest_is_resource_one() {
+        let bytes = image_with(
+            false,
+            &[(RT_MANIFEST, 2, manifest_text("asInvoker").into_bytes()), (RT_MANIFEST, 1, manifest_text("highestAvailable").into_bytes())],
+        );
+        let image = PeImage::parse(bytes).unwrap();
+        assert_eq!(image.execution_level(), Some(ExecutionLevel::HighestAvailable));
+    }
+
+    #[test]
+    fn levels_are_found_however_the_manifest_is_written() {
+        assert_eq!(execution_level(&manifest_text("asInvoker")), Some(ExecutionLevel::AsInvoker));
+        assert_eq!(execution_level(&manifest_text("HIGHESTAVAILABLE")), Some(ExecutionLevel::HighestAvailable));
+        // A namespace prefix, single quotes, spaces around '='.
+        let prefixed = "<ms_asmv2:requestedExecutionLevel uiAccess='false' level = 'requireAdministrator' />";
+        assert_eq!(execution_level(prefixed), Some(ExecutionLevel::RequireAdministrator));
+        // Commented out: not asked for.
+        let commented = "<!-- <requestedExecutionLevel level=\"requireAdministrator\"/> --><requestedExecutionLevel level=\"asInvoker\"/>";
+        assert_eq!(execution_level(commented), Some(ExecutionLevel::AsInvoker));
+        assert_eq!(execution_level("<!-- <requestedExecutionLevel level=\"requireAdministrator\"/> -->"), None);
+        // The name in text, or an unknown level, is not a request.
+        assert_eq!(execution_level("<description>requestedExecutionLevel level=\"requireAdministrator\"</description>"), None);
+        assert_eq!(execution_level("<requestedExecutionLevel level=\"root\"/>"), None);
+        // `uiAccess` is not `level`; a `xlevel` attribute neither.
+        assert_eq!(execution_level("<requestedExecutionLevel xlevel=\"requireAdministrator\"/>"), None);
+        // UTF-16 with its byte-order mark.
+        let mut utf16 = vec![0xFF, 0xFE];
+        utf16.extend(manifest_text("requireAdministrator").encode_utf16().flat_map(u16::to_le_bytes));
+        assert_eq!(execution_level(&decode_text(&utf16)), Some(ExecutionLevel::RequireAdministrator));
+    }
+
+    #[test]
+    fn version_strings_are_read() {
+        let block = version_block(&[("CompanyName", "Example Ltd"), ("FileDescription", "Example Setup"), ("ProductName", "Example")]);
+        let strings = parse_version_strings(&block);
+        assert_eq!(
+            strings,
+            vec![
+                ("CompanyName".to_string(), "Example Ltd".to_string()),
+                ("FileDescription".to_string(), "Example Setup".to_string()),
+                ("ProductName".to_string(), "Example".to_string())
+            ]
+        );
+        let image = PeImage::parse(image_with(false, &[(RT_VERSION, 1, block)])).unwrap();
+        assert_eq!(version_strings(&image).len(), 3);
+        assert!(parse_version_strings(&[1, 2, 3]).is_empty());
+    }
+
+    #[test]
+    fn real_installers_ask_for_administrators() {
+        // The Notepad++ installer (NSIS) asks for an administrator.
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("npp.8.9.9.1.Installer.exe");
+        let Ok(bytes) = std::fs::read(&path) else {
+            return;
+        };
+        let image = PeImage::parse(bytes).unwrap();
+        assert_eq!(image.execution_level(), Some(ExecutionLevel::RequireAdministrator));
+    }
+}

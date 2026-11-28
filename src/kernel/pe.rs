@@ -359,10 +359,19 @@ impl PeImage {
     /// Whether the image carries an application manifest that names an
     /// execution level (`<requestedExecutionLevel level=... />`): a
     /// program written for User Account Control, which Windows does not
-    /// virtualize. Manifests are UTF-8 XML in the resources; the name is
-    /// looked for in the file's bytes.
+    /// virtualize.
     pub fn requests_execution_level(&self) -> bool {
-        manifest_names_execution_level(&self.bytes)
+        self.execution_level().is_some()
+    }
+
+    /// The execution level the program's manifest (`RT_MANIFEST` 1) asks for.
+    pub fn execution_level(&self) -> Option<super::resources::ExecutionLevel> {
+        super::resources::manifest(self).and_then(|text| super::resources::execution_level(&text))
+    }
+
+    /// The strings of the program's version resource (name, value).
+    pub fn version_strings(&self) -> Vec<(String, String)> {
+        super::resources::version_strings(self)
     }
 
     /// Total number of imported functions across all DLLs.
@@ -507,26 +516,3 @@ impl fmt::Display for PeError {
 
 impl std::error::Error for PeError {}
 
-/// Whether `bytes` hold `requestedExecutionLevel` (any case).
-pub fn manifest_names_execution_level(bytes: &[u8]) -> bool {
-    const NEEDLE: &[u8] = b"requestedexecutionlevel";
-    bytes.windows(NEEDLE.len()).any(|w| w.eq_ignore_ascii_case(NEEDLE))
-}
-
-#[cfg(test)]
-mod manifest_tests {
-    #[allow(unused_imports)]
-    use crate::platform as std;
-    #[allow(unused_imports)]
-    use crate::platform::prelude::*;
-
-    #[test]
-    fn execution_levels_are_found_in_manifests() {
-        let manifest = br#"<trustInfo><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>"#;
-        let mut image = vec![0u8; 300];
-        image.extend_from_slice(manifest);
-        assert!(super::manifest_names_execution_level(&image));
-        assert!(super::manifest_names_execution_level(b"..REQUESTEDEXECUTIONLEVEL.."));
-        assert!(!super::manifest_names_execution_level(b"<assembly><dependency/></assembly>"));
-    }
-}
