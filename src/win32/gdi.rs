@@ -922,6 +922,82 @@ pub fn read_dib_info<M: GuestMemory + ?Sized>(
     })
 }
 
+/// A packed DIB (a BITMAPINFO followed by its pixels) at `va`, decoded
+/// into a bitmap surface: 1 bit per pixel when it is plain black and white,
+/// as Windows keeps such bitmaps monochrome. `bits_va` says where the
+/// pixels start when they do not follow the colour table (bitmap files).
+pub fn surface_from_dib<M: GuestMemory + ?Sized>(
+    memory: &mut M,
+    va: u32,
+    bits_va: Option<u32>,
+) -> Option<Surface> {
+    let info = read_dib_info(memory, va, 0, &default_palette())?;
+    let table = if info.bpp <= 8 {
+        info.color_count as u32 * if info.header_size == 12 { 3 } else { 4 }
+    } else {
+        0
+    };
+    let mask_bytes = if info.masks.is_some() { 12 } else { 0 };
+    let bits_va = bits_va.unwrap_or(va + info.header_size + mask_bytes + table);
+    let size = if info.compression == 1 || info.compression == 2 {
+        info.size_image as usize
+    } else {
+        info.image_size()
+    };
+    let bits = memory.read_bytes(bits_va, size).unwrap_or_default();
+    let mono =
+        info.bpp == 1 && info.colors.first() == Some(&0) && info.colors.get(1) == Some(&0xFFFFFF);
+    let mut surface = Surface::new(info.width.abs(), info.height.abs(), if mono { 1 } else { 24 });
+    decode_dib(&info, &bits, &mut surface, 0, info.height.unsigned_abs() as usize);
+    Some(surface)
+}
+
+/// The picture in a `.bmp` file (`LoadImage` with `LR_LOADFROMFILE`).
+pub fn surface_from_bmp_file(bytes: &[u8]) -> Option<Surface> {
+    /// A file's bytes seen as guest memory, from address 0x1000 on.
+    struct FileBytes<'a>(&'a [u8]);
+    impl GuestMemory for FileBytes<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            let start = va.checked_sub(0x1000)? as usize;
+            let end = start.checked_add(len)?.min(self.0.len());
+            // Short pixel data reads what there is; the rest stays black.
+            let mut out = self.0.get(start..end)?.to_vec();
+            out.resize(len, 0);
+            Some(out)
+        }
+        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+            None
+        }
+        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+            None
+        }
+    }
+    if bytes.len() < 14 + 12 || &bytes[..2] != b"BM" {
+        return None;
+    }
+    let offset = u32::from_le_bytes([bytes[10], bytes[11], bytes[12], bytes[13]]);
+    let mut memory = FileBytes(bytes);
+    surface_from_dib(&mut memory, 0x1000 + 14, (offset != 0).then(|| 0x1000 + offset))
+}
+
+/// `surface` scaled to `width` x `height` (nearest pixel).
+pub fn scaled_surface(surface: &Surface, width: i32, height: i32) -> Surface {
+    if (width, height) == (surface.width, surface.height) || width <= 0 || height <= 0 {
+        return surface.clone();
+    }
+    let mut out = Surface::new(width, height, surface.bits_per_pixel);
+    for y in 0..height {
+        let sy = (y as i64 * surface.height as i64 / height as i64) as i32;
+        for x in 0..width {
+            let sx = (x as i64 * surface.width as i64 / width as i64) as i32;
+            if let Some(color) = surface.get(sx, sy) {
+                out.put(x, y, color);
+            }
+        }
+    }
+    out
+}
+
 fn mask_shift(mask: u32) -> (u32, u32) {
     if mask == 0 {
         return (0, 0);
@@ -4117,6 +4193,47 @@ mod tests {
         decode_dib(&info, &bits, &mut decoded, 0, 2);
         assert_eq!(decoded.get(0, 0), Some(0x112233));
         assert_eq!(decoded.get(2, 1), Some(0xABCDEF));
+    }
+
+    /// A 2x2 24-bit .bmp file, bottom-up: red, green / blue, white.
+    fn bmp_2x2() -> Vec<u8> {
+        let mut file = b"BM".to_vec();
+        file.extend((14u32 + 40 + 16).to_le_bytes());
+        file.extend([0; 4]);
+        file.extend(54u32.to_le_bytes());
+        for value in [40u32, 2, 2] {
+            file.extend(value.to_le_bytes());
+        }
+        file.extend(1u16.to_le_bytes());
+        file.extend(24u16.to_le_bytes());
+        file.extend([0; 24]);
+        // Bottom row (blue, white), then the top row (red, green); BGR,
+        // rows padded to 4 bytes.
+        file.extend([0xFF, 0, 0, 0xFF, 0xFF, 0xFF, 0, 0]);
+        file.extend([0, 0, 0xFF, 0, 0xFF, 0, 0, 0]);
+        file
+    }
+
+    #[test]
+    fn bitmap_files_are_read() {
+        let surface = surface_from_bmp_file(&bmp_2x2()).unwrap();
+        assert_eq!((surface.width, surface.height), (2, 2));
+        assert_eq!(surface.get(0, 0), Some(0xFF0000));
+        assert_eq!(surface.get(1, 0), Some(0x00FF00));
+        assert_eq!(surface.get(0, 1), Some(0x0000FF));
+        assert_eq!(surface.get(1, 1), Some(0xFFFFFF));
+        assert!(surface_from_bmp_file(b"GIF89a").is_none());
+        assert!(surface_from_bmp_file(&bmp_2x2()[..20]).is_none());
+    }
+
+    #[test]
+    fn bitmaps_scale_to_the_size_asked_for() {
+        let surface = surface_from_bmp_file(&bmp_2x2()).unwrap();
+        let big = scaled_surface(&surface, 4, 6);
+        assert_eq!((big.width, big.height), (4, 6));
+        assert_eq!(big.get(1, 2), Some(0xFF0000));
+        assert_eq!(big.get(3, 0), Some(0x00FF00));
+        assert_eq!(big.get(3, 5), Some(0xFFFFFF));
     }
 
     #[test]

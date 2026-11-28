@@ -700,6 +700,7 @@ fn static_proc<M: GuestMemory + ?Sized>(
                 0xD => {
                     send_draw_item(ctx, memory, window.parent, [5, window.id, 0, 1, 0, hwnd, hdc], (cw, ch));
                 }
+                0xE => paint_static_bitmap(ctx, memory, &window, hdc),
                 _ => {}
             }
             user::end_paint(ctx, hwnd, hdc);
@@ -724,9 +725,86 @@ fn static_proc<M: GuestMemory + ?Sized>(
             0
         }
         0x0170 | 0x0171 => 0, // STM_SETICON / STM_GETICON
+        // STM_SETIMAGE: keep the bitmap, answer the one it replaces.
+        STM_SETIMAGE if wparam == 0 => {
+            let previous = ctx
+                .shared
+                .borrow_mut()
+                .gui
+                .window_mut(hwnd)
+                .map(|w| std::mem::replace(&mut w.control.check, lparam))
+                .unwrap_or(0);
+            redraw(ctx, hwnd);
+            previous
+        }
+        STM_GETIMAGE if wparam == 0 => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| w.control.check)
+            .unwrap_or(0),
+        STM_SETIMAGE | STM_GETIMAGE => 0,
         WM_GETDLGCODE => 0x100,
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
+}
+
+const STM_SETIMAGE: u32 = 0x0172;
+const STM_GETIMAGE: u32 = 0x0173;
+
+/// An SS_BITMAP static: its bitmap at the top left, stretched over the
+/// control with SS_REALSIZECONTROL, centred on the colour of its top-left
+/// pixel with SS_CENTERIMAGE.
+fn paint_static_bitmap<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    window: &crate::win32::GuestWindow,
+    hdc: u32,
+) {
+    let Some(source) = ctx
+        .shared
+        .borrow()
+        .gdi
+        .bitmap_surface(window.control.check)
+        .cloned()
+    else {
+        return;
+    };
+    let (cw, ch) = client_size(window);
+    let (bw, bh) = (source.width, source.height);
+    let (x, y, w, h) = if window.style & 0x40 != 0 {
+        (0, 0, cw, ch)
+    } else if window.style & 0x200 != 0 {
+        ((cw - bw) / 2, (ch - bh) / 2, bw, bh)
+    } else {
+        (0, 0, bw, bh)
+    };
+    let backdrop = (window.style & 0x240 == 0x200).then(|| source.get(0, 0)).flatten();
+    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        if let Some(color) = backdrop {
+            target.fill_rect(
+                dctx.rect(0, 0, cw, ch),
+                &gfx::Fill::Solid(color),
+                gfx::R2_COPYPEN,
+                dctx.brush_origin(),
+                dctx.mono,
+            );
+        }
+        let params = gfx::BlitParams {
+            dest: dctx.rect(x, y, x + w, y + h),
+            src_x: 0,
+            src_y: 0,
+            src_width: bw,
+            src_height: bh,
+            rop: 0xCC,
+            fill: &dctx.fill,
+            origin: dctx.brush_origin(),
+            dest_colors: dctx.mono,
+            src_background: 0xFFFFFF,
+        };
+        gfx::blit(target.surface, target.clip, Some(&source), &params);
+    });
 }
 
 // ── Edit ─────────────────────────────────────────────────────────────────
@@ -4662,6 +4740,62 @@ mod tests {
         memory.write_bytes(0x2_1300, b"C:\\Program Files\\\0");
         combo_ex_proc(&ctx, &mut memory, hwnd, WM_SETTEXT, 0, 0x2_1300);
         assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().text, b"C:\\Program Files\\");
+    }
+
+    #[test]
+    fn bitmap_statics_show_the_image_they_are_given() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = 0x400;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+            hwnd,
+            class: "Static".into(),
+            style: 0x5000_000E, // WS_CHILD | WS_VISIBLE | SS_BITMAP
+            width: 4,
+            height: 3,
+            ..Default::default()
+        });
+        let mut picture = gfx::Surface::new(2, 2, 24);
+        for (x, y, color) in [(0, 0, 0xFF0000), (1, 0, 0x00FF00), (0, 1, 0x0000FF), (1, 1, 0xFFFFFF)] {
+            picture.put(x, y, color);
+        }
+        let bitmap = ctx
+            .shared
+            .borrow_mut()
+            .gdi
+            .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface: picture, dib: None }));
+        assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_SETIMAGE, 0, bitmap), 0);
+        assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_GETIMAGE, 0, 0), bitmap);
+        assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_SETIMAGE, 1, 0x1234), 0); // icons: not kept
+        assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_GETIMAGE, 0, 0), bitmap);
+
+        // Painted into a 4x3 memory bitmap that starts black.
+        let target = ctx
+            .shared
+            .borrow_mut()
+            .gdi
+            .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(4, 3, 24), dib: None }));
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| {
+            gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value
+        };
+        let hdc = call(&mut memory, "CreateCompatibleDC", &[0]);
+        call(&mut memory, "SelectObject", &[hdc, target]);
+        let window = ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
+        paint_static_bitmap(&ctx, &mut memory, &window, hdc);
+        let pixels = |ctx: &ApiContext| {
+            let shared = ctx.shared.borrow();
+            let s = shared.gdi.bitmap_surface(target).unwrap();
+            [s.get(0, 0), s.get(1, 0), s.get(0, 1), s.get(1, 1), s.get(3, 2)]
+        };
+        assert_eq!(
+            pixels(&ctx),
+            [Some(0xFF0000), Some(0x00FF00), Some(0x0000FF), Some(0xFFFFFF), Some(0)]
+        );
+        // SS_REALSIZECONTROL stretches it over the whole control.
+        let mut stretched = window.clone();
+        stretched.style |= 0x40;
+        paint_static_bitmap(&ctx, &mut memory, &stretched, hdc);
+        assert_eq!(pixels(&ctx)[4], Some(0xFFFFFF));
     }
 
     #[test]

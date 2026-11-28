@@ -4622,34 +4622,37 @@ pub fn load_bitmap<M: GuestMemory + ?Sized>(
     let Some((va, _size)) = find_resource_any(ctx, memory, instance, &ResName::Id(2), &name) else {
         return 0;
     };
-    let palette = gdi::default_palette();
-    let Some(info) = gdi::read_dib_info(memory, va, 0, &palette) else {
+    let Some(surface) = gdi::surface_from_dib(memory, va, None) else {
         return 0;
     };
-    let table = if info.bpp <= 8 {
-        info.color_count as u32 * if info.header_size == 12 { 3 } else { 4 }
-    } else {
-        0
+    ctx.shared
+        .borrow_mut()
+        .gdi
+        .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface, dib: None }))
+}
+
+/// `LoadImage(IMAGE_BITMAP, LR_LOADFROMFILE)`: the bitmap in the `.bmp`
+/// file at `path_va`, scaled to `width` x `height` when they are not 0.
+pub fn load_bitmap_file<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    path_va: u32,
+    width: i32,
+    height: i32,
+) -> u32 {
+    let path = read_cstr(memory, path_va);
+    let Some(bytes) = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok())
+    else {
+        return 0;
     };
-    let mask_bytes = if info.masks.is_some() { 12 } else { 0 };
-    let bits_va = va + info.header_size + mask_bytes + table;
-    let bits = memory
-        .read_bytes(bits_va, info.image_size())
-        .unwrap_or_default();
-    let mono =
-        info.bpp == 1 && info.colors.first() == Some(&0) && info.colors.get(1) == Some(&0xFFFFFF);
-    let mut surface = Surface::new(
-        info.width.abs(),
-        info.height.abs(),
-        if mono { 1 } else { 24 },
-    );
-    gdi::decode_dib(
-        &info,
-        &bits,
-        &mut surface,
-        0,
-        info.height.unsigned_abs() as usize,
-    );
+    let Some(mut surface) = gdi::surface_from_bmp_file(&bytes) else {
+        return 0;
+    };
+    if width > 0 || height > 0 {
+        let w = if width > 0 { width } else { surface.width };
+        let h = if height > 0 { height } else { surface.height };
+        surface = gdi::scaled_surface(&surface, w, h);
+    }
     ctx.shared
         .borrow_mut()
         .gdi
@@ -6377,6 +6380,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "LoadIconA" => ok(load_icon(ctx, memory, args[0], args[1])),
         "LoadImageA" => {
+            // LR_LOADFROMFILE: the name is a path to a .bmp file.
+            if args[2] == 0 && args[5] & 0x10 != 0 {
+                return ok(load_bitmap_file(ctx, memory, args[1], args[3] as i32, args[4] as i32));
+            }
             if args[2] == 0 {
                 let handle = load_bitmap(ctx, memory, args[0], args[1]);
                 return ok(handle);
