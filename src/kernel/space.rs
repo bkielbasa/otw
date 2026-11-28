@@ -36,11 +36,15 @@ enum Change {
     /// Unmapped; the memory it held stays alive until every CPU has
     /// unmapped it too.
     Unmap { start: u64, size: u64, _keep: Vec<Arc<SharedMemory>> },
-    /// Code may (or may no longer) run in the range (DEP).
-    Execute { start: u64, size: u64, allowed: bool },
+    /// Where code may run changed (DEP): cached translations go.
+    Execute,
 }
 
-/// Where code may run, with data kept from running (DEP).
+/// No fetch was denied (`install_dep`'s slot).
+pub const NO_FETCH: u64 = u64::MAX;
+
+/// What a page may be used for, as the CPUs' translation lookaside buffer
+/// says (DEP): data pages cannot run code.
 const EXECUTE: Prot = Prot::ALL;
 const DATA: Prot = Prot(Prot::READ.0 | Prot::WRITE.0);
 
@@ -63,8 +67,9 @@ struct Inner {
     /// `holes` in the CPUs' mapping of it.
     pool: Option<Pool>,
     holes: BTreeMap<u64, u64>,
-    /// Data must not run as code (DEP): memory is mapped without the right
-    /// to run, and code may run only in these ranges (start to end).
+    /// Data must not run as code (DEP): code may run only in these ranges
+    /// (start to end). The CPUs learn it from their TLB fill hook
+    /// (`install_dep`), memory itself stays mapped for every use.
     dep: bool,
     executable: BTreeMap<u64, u64>,
 }
@@ -114,13 +119,9 @@ impl Inner {
         self.mappings.range(..start + size).next_back().is_some_and(|(&s, m)| s + m.size > start)
     }
 
-    /// How memory is mapped: runnable, or not with DEP.
+    /// How memory is mapped (DEP is the TLB's business).
     fn prot(&self) -> Prot {
-        if self.dep {
-            DATA
-        } else {
-            Prot::ALL
-        }
+        Prot::ALL
     }
 
     /// Take [start, end) out of the executable ranges; the parts that
@@ -152,6 +153,9 @@ impl Inner {
 #[derive(Default)]
 pub struct AddressSpace {
     inner: Mutex<Inner>,
+    /// Bumped whenever the executable ranges change (DEP): each CPU's TLB
+    /// fill hook keeps a copy, and takes a new one when this moves.
+    generation: std::sync::atomic::AtomicU64,
 }
 
 /// A CPU attached to the address space.
@@ -294,11 +298,12 @@ impl AddressSpace {
         }
         // Code may no longer run there: the memory may be given out again.
         let revoked = inner.take_executable(start, end);
+        if !revoked.is_empty() {
+            inner.push(cursor.0, Change::Execute);
+            self.bump();
+            let _ = uc.ctl_flush_tlb();
+        }
         if only_pool {
-            for &(s, e) in &revoked {
-                let _ = uc.mem_protect(s, e - s, DATA);
-                inner.push(cursor.0, Change::Execute { start: s, size: e - s, allowed: false });
-            }
             drop(inner);
             if !revoked.is_empty() {
                 self.barrier(cursor.0);
@@ -334,6 +339,7 @@ impl AddressSpace {
         }
         let first = position - inner.base;
         let prot = inner.prot();
+        let mut flush = false;
         for change in inner.log.iter().skip(first) {
             match change {
                 Change::Map { start, mapping } => {
@@ -344,14 +350,16 @@ impl AddressSpace {
                 Change::Unmap { start, size, .. } => {
                     let _ = uc.mem_unmap(*start, *size);
                 }
-                Change::Execute { start, size, allowed } => {
-                    let _ = uc.mem_protect(*start, *size, if *allowed { EXECUTE } else { DATA });
-                }
+                Change::Execute => flush = true,
             }
         }
         let end = inner.end();
         inner.cpus.insert(cursor.0, end);
         inner.trim();
+        if flush {
+            // Translations cached with the old rights go.
+            let _ = uc.ctl_flush_tlb();
+        }
     }
 
     /// Make every other CPU apply the changes so far: those running guest
@@ -431,9 +439,6 @@ impl AddressSpace {
             // SAFETY: as in `sync`.
             let _ = unsafe { uc.mem_map_ptr(start, mapping.size, prot, pointer) };
         }
-        for (&start, &end) in &inner.executable {
-            let _ = uc.mem_protect(start, end - start, EXECUTE);
-        }
         inner.next_cpu += 1;
         let id = inner.next_cpu;
         let end = inner.end();
@@ -464,18 +469,71 @@ impl AddressSpace {
         !inner.dep || inner.executable.range(..=address).next_back().is_some_and(|(_, &end)| address < end)
     }
 
-    /// Let code run in [start, end) (mapped), in this CPU at once and in
-    /// the others as they next need it.
+    /// Let code run in [start, end), in this CPU at once and in the others
+    /// as they next need it.
     pub fn allow_execute(&self, uc: &mut Unicorn<'_, ()>, cursor: &mut Cursor, start: u64, end: u64) -> bool {
         self.sync(uc, cursor);
         let mut inner = self.lock();
-        if uc.mem_protect(start, end - start, EXECUTE).is_err() {
-            return false;
-        }
         inner.take_executable(start, end);
         inner.executable.insert(start, end);
-        inner.push(cursor.0, Change::Execute { start, size: end - start, allowed: true });
-        true
+        inner.push(cursor.0, Change::Execute);
+        self.bump();
+        drop(inner);
+        uc.ctl_flush_tlb().is_ok()
+    }
+
+    /// How many times where code may run changed.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn bump(&self) {
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Make this CPU's TLB say which pages may run code (DEP): its fill
+    /// hook maps every page at its own address, readable and writable,
+    /// and runnable in the executable ranges only. A fetch from any other
+    /// page stops the CPU (UC_ERR_EXCEPTION) with the address in the
+    /// returned slot (`NO_FETCH` when there is none).
+    pub fn install_dep(self: &Arc<Self>, uc: &mut Unicorn<'_, ()>) -> Result<Option<Arc<std::sync::atomic::AtomicU64>>, unicorn_engine::uc_error> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        if !self.keeps_data_from_running() {
+            return Ok(None);
+        }
+        uc.ctl_set_tlb_type(unicorn_engine::TlbType::VIRTUAL)?;
+        let space = self.clone();
+        let denied = Arc::new(AtomicU64::new(NO_FETCH));
+        let slot = denied.clone();
+        let mut copy: (u64, BTreeMap<u64, u64>) = (u64::MAX, BTreeMap::new());
+        let trace = std::env::var_os("OTW_TRACE_TLB").is_some();
+        uc.add_tlb_hook(0, u64::MAX, move |uc, address, access| {
+            let generation = space.generation.load(Ordering::SeqCst);
+            if copy.0 != generation {
+                copy = (generation, space.lock().executable.clone());
+            }
+            let page = address & !0xFFF;
+            let mut runs = copy.1.range(..=page).next_back().is_some_and(|(_, &end)| page < end);
+            if !runs && access == unicorn_engine::MemType::FETCH {
+                // Unicorn also looks at the page before a block it ends a
+                // run at: only the block's own page (and the next, for an
+                // instruction across) is the program's code.
+                let pc = uc.reg_read(unicorn_engine::RegisterX86::RIP).unwrap_or(0);
+                let pc = if pc == 0 { uc.reg_read(unicorn_engine::RegisterX86::EIP).unwrap_or(0) } else { pc };
+                let block = pc & !0xFFF;
+                if page != block && page != block + 0x1000 {
+                    runs = true;
+                }
+            }
+            if !runs && access == unicorn_engine::MemType::FETCH {
+                slot.store(page, Ordering::SeqCst);
+            }
+            if trace {
+                eprintln!("[dep] tlb {address:#x} {access:?} runs {runs} gen {generation} ranges {}", copy.1.len());
+            }
+            Some(unicorn_engine::TlbEntry { paddr: page, perms: if runs { EXECUTE } else { DATA } })
+        })?;
+        Ok(Some(denied))
     }
 
     /// Code may no longer run in [start, start + size) (its protection
@@ -484,12 +542,13 @@ impl AddressSpace {
         self.sync(uc, cursor);
         let mut inner = self.lock();
         let revoked = inner.take_executable(start & !0xFFF, (start + size + 0xFFF) & !0xFFF);
-        for &(s, e) in &revoked {
-            let _ = uc.mem_protect(s, e - s, DATA);
-            inner.push(cursor.0, Change::Execute { start: s, size: e - s, allowed: false });
+        if !revoked.is_empty() {
+            inner.push(cursor.0, Change::Execute);
         }
         drop(inner);
         if !revoked.is_empty() {
+            self.bump();
+            let _ = uc.ctl_flush_tlb();
             self.barrier(cursor.0);
         }
     }
@@ -509,9 +568,7 @@ mod tests {
     #[test]
     fn executable_ranges_are_cut_where_code_may_no_longer_run() {
         let mut inner = Inner::default();
-        assert_eq!(inner.prot(), Prot::ALL);
         inner.dep = true;
-        assert_eq!(inner.prot(), DATA);
         inner.executable.insert(0x1000, 0x5000);
         inner.executable.insert(0x8000, 0x9000);
         // VirtualProtect(RW) of a page inside the first range.

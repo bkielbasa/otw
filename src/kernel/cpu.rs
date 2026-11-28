@@ -21,7 +21,7 @@ use unicorn_engine::{
 };
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     Arc, Mutex,
 };
 
@@ -231,10 +231,10 @@ struct RunState<'a> {
     /// A CPU fault that stopped emulation and has yet to be raised as an
     /// exception in the guest.
     fault: Option<Fault>,
-    /// DEP: code was to run at this address, where it may not yet; the
-    /// emulation stopped so that it may be let run (not from inside the
-    /// translation, where the memory map must not change).
-    fetch_denied: Option<u64>,
+    /// Where this CPU's TLB hook leaves a denied fetch (DEP), and who says
+    /// what is code.
+    denied_fetch: Option<Arc<AtomicU64>>,
+    subsystem: Option<Rc<dyn SystemCalls>>,
     /// Guest address of the Rust-backed user-mode exception dispatcher.
     dispatcher: u32,
     /// The process may give up the CPU while it waits for messages
@@ -281,7 +281,8 @@ impl<'a> RunState<'a> {
             resume: None,
             resume_full: None,
             fault: None,
-            fetch_denied: None,
+            denied_fetch: None,
+            subsystem: None,
             dispatcher: 0,
             can_yield: false,
             yielding: false,
@@ -296,6 +297,10 @@ impl<'a> RunState<'a> {
             section_views: std::collections::HashMap::new(),
         }
     }
+}
+
+fn space_generation(state: &Rc<RefCell<RunState<'_>>>) -> u64 {
+    state.borrow().process.space.generation()
 }
 
 /// DEP: code was to run at `address`, where it may not yet. Let it, in
@@ -737,38 +742,67 @@ fn emulate(
     let run = |uc: &mut Unicorn<'_, ()>, from: u64| {
         let mut depth = lock.release_all();
         let mut pc = from;
+        // The page last let run, and the rights' generation after: denied
+        // there again with nothing changed since, it is not DEP's doing.
+        let mut last_grant: Option<(u64, u64)> = None;
         let result = loop {
             flags.in_guest.store(true, Ordering::SeqCst);
             // Changes made before this CPU counted as running guest code.
             sync_space(uc, state);
+            if let Some(slot) = state.borrow().denied_fetch.as_ref() {
+                slot.store(super::space::NO_FETCH, Ordering::SeqCst);
+            }
             let result = uc.emu_start(pc, until as u64, timeout, count);
             flags.in_guest.store(false, Ordering::SeqCst);
             // DEP stopped code: run it if it is code, else an access
             // violation (execute).
-            let denied = state.borrow_mut().fetch_denied.take();
-            if let (Some(address), true) = (denied, result.is_err()) {
+            // DEP: the TLB would not let a block be fetched (nothing of it
+            // ran). Let code run there if it is code and start the block
+            // again, else an access violation (execute).
+            let denied = state.borrow().denied_fetch.as_ref().is_some_and(|slot| slot.swap(super::space::NO_FETCH, Ordering::SeqCst) != super::space::NO_FETCH);
+            // The block that could not be fetched starts at the restored
+            // instruction pointer: its first page, or, for a block that
+            // starts near a page's end (blocks stop 32 bytes before it),
+            // the next page an instruction runs into. Anything else is not
+            // DEP's (a denied fetch may have been a mere probe).
+            let target = (denied && result == Err(uc_error::EXCEPTION)).then(|| {
+                let x64 = state.borrow().x64;
+                let rip = uc.reg_read(if x64 { Reg::RIP } else { Reg::EIP }).unwrap_or(0);
+                let space = state.borrow().process.space.clone();
+                if !space.may_execute(rip) {
+                    Some((rip, rip))
+                } else if rip & 0xFFF >= 0xFA0 && !space.may_execute((rip | 0xFFF) + 1) {
+                    Some((rip, (rip | 0xFFF) + 1))
+                } else {
+                    None
+                }
+            }).flatten();
+            if std::env::var_os("OTW_TRACE_DEP").is_some() && result.is_err() {
+                let rip = uc.reg_read(Reg::RIP).unwrap_or(0);
+                eprintln!("[dep] stopped: {result:?}, denied {denied}, rip {rip:#x}, eip {:#x}, target {target:x?}", uc.reg_read(Reg::EIP).unwrap_or(0));
+            }
+            if let Some((rip, target)) = target {
                 lock.reacquire(depth);
-                let syscalls = state.borrow().recipe.as_ref().map(|recipe| recipe.syscalls.clone());
-                let allowed = syscalls.is_some_and(|calls| allow_code(uc, state, &*calls, address));
+                let again = last_grant == Some((target, space_generation(state)));
+                let syscalls = state.borrow().subsystem.clone();
+                let allowed = !again && syscalls.is_some_and(|calls| allow_code(uc, state, &*calls, target));
                 depth = lock.release_all();
                 if allowed {
-                    // Where the instruction starts: the fetched address, or
-                    // just before it for one across a page boundary.
-                    let rip = uc.reg_read(Reg::RIP).unwrap_or(address);
-                    pc = if rip <= address && address - rip < 16 { rip } else { address };
+                    last_grant = Some((target, space_generation(state)));
+                    pc = rip;
                     continue;
                 }
                 if std::env::var_os("OTW_TRACE_FAULTS").is_some() || std::env::var_os("OTW_TRACE_DEP").is_some() {
-                    eprintln!("[dep] code was to run in data at {address:#x}");
+                    eprintln!("[dep] code was to run in data at {target:#x}");
                 }
-                let eip = uc.reg_read(Reg::EIP).unwrap_or(0) as u32;
                 state.borrow_mut().fault = Some(Fault {
                     code: crate::kernel::eh::STATUS_ACCESS_VIOLATION,
-                    eip,
-                    params: [8, address],
+                    eip: rip as u32,
+                    params: [8, target],
                     param_count: 2,
                 });
             }
+            last_grant = None;
             // Stopped to apply another CPU's unmap: apply it, go on.
             if flags.stop.swap(false, Ordering::SeqCst) && result.is_ok() {
                 let rip = uc.reg_read(Reg::RIP).unwrap_or(until as u64);
@@ -2083,18 +2117,24 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
     let made = Unicorn::new(Arch::X86, Mode::MODE_64)
         .map_err(|error| RunError::Unicorn("creating a CPU", error))
         .and_then(|mut uc| hide_sse42(&mut uc).map(|()| uc).map_err(|error| RunError::Unicorn("hooking CPUID", error)))
-        .map(|mut uc| {
+        .and_then(|mut uc| {
+            let slot = process.space.install_dep(&mut uc).map_err(|error| RunError::Unicorn("keeping data from running", error))?;
+            Ok((uc, slot))
+        })
+        .map(|(mut uc, slot)| {
             let cursor = process.space.attach(&mut uc);
-            (uc, cursor)
+            (uc, (cursor, slot))
         });
     let hold = super::lock::Hold::new(&process.lock);
     let outcome = (|| -> Result<(), RunError> {
-        let (mut uc, cursor) = made?;
+        let (mut uc, (cursor, denied_fetch)) = made?;
         let state = Rc::new(RefCell::new(RunState::new(process.clone())));
         process.space.register(cursor, uc.get_handle() as usize, state.borrow().flags.clone());
         {
             let mut s = state.borrow_mut();
             s.cursor = Some(cursor);
+            s.denied_fetch = denied_fetch;
+            s.subsystem = Some(recipe.syscalls.clone());
             s.worker = true;
             s.x64 = true;
             s.dispatcher = dispatcher;
@@ -2649,11 +2689,7 @@ fn install_hooks<'a>(
             if matches!(access, MemType::READ_UNMAPPED | MemType::WRITE_UNMAPPED | MemType::FETCH_UNMAPPED) && space.contains(address) {
                 return true;
             }
-            // DEP: stop; `emulate` lets code run there if it is code.
-            if access == MemType::FETCH_PROT && space.keeps_data_from_running() {
-                invalid_state.borrow_mut().fetch_denied = Some(address);
-                return false;
-            }
+
             if trace_code {
                 eprintln!("last instructions before invalid memory access {access:?} at {address:#010x}, size {size}:");
                 for line in invalid_trace.borrow().iter() {
@@ -2754,6 +2790,8 @@ fn build<'a>(
     if super::pe::dep_for(&dep, x64, image.dll_characteristics()) {
         process_shared.space.keep_data_from_running();
     }
+    state.borrow_mut().denied_fetch = process_shared.space.install_dep(&mut uc).map_err(|error| RunError::Unicorn("keeping data from running", error))?;
+    state.borrow_mut().subsystem = Some(syscalls.clone());
     {
         let cursor = process_shared.space.attach(&mut uc);
         process_shared.space.register(cursor, uc.get_handle() as usize, state.borrow().flags.clone());
@@ -2934,6 +2972,15 @@ fn build<'a>(
             let mut ranges = process_shared.code.lock().unwrap_or_else(|p| p.into_inner());
             ranges.push((THUNK_BASE as u64, thunk_end as u64 + align_up(code.len() as u32, PAGE_SIZE) as u64));
             ranges.push((SENTINEL_BASE as u64, (SENTINEL_BASE + PAGE_SIZE) as u64));
+            // OTW's own code may always run (the thunks' hook and the
+            // sentinels redirect execution, which must not stop there).
+            if process_shared.space.keeps_data_from_running() {
+                if let Some(mut cursor) = state.borrow().cursor {
+                    for &(start, end) in ranges.iter() {
+                        process_shared.space.allow_execute(&mut uc, &mut cursor, start, end);
+                    }
+                }
+            }
         }
         if !code.is_empty() {
             map_in(&mut uc, &state, thunk_end as u64, align_up(code.len() as u32, PAGE_SIZE) as u64)

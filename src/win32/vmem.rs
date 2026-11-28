@@ -172,10 +172,10 @@ pub fn alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address:
             let first = ((start - base) / PAGE) as usize;
             let last = ((end - base) / PAGE) as usize;
             let region = shared.vmem.regions.get_mut(&base).expect("found region");
+            // Committing pages already committed gives them the new
+            // protection too (JITs commit code pages PAGE_EXECUTE_READ).
             for page in &mut region.pages[first..last] {
-                if *page == 0 {
-                    *page = protect.max(1);
-                }
+                *page = protect.max(1);
             }
             drop(shared);
             memory.protection_changed(start, end - start);
@@ -573,6 +573,12 @@ mod tests {
         alloc(&ctx, &mut space, reserved, 0x1000, MEM_COMMIT, 0x40).unwrap();
         assert_eq!(executable(&ctx, &mut space, reserved as u64), Some(true));
         assert_eq!(space.changed.last(), Some(&(reserved, 0x1000)));
+        // Committed again: the new protection (a JIT's code page).
+        let jit = alloc(&ctx, &mut space, 0, 0x1000, MEM_RESERVE | MEM_COMMIT, 0x04).unwrap();
+        alloc(&ctx, &mut space, jit, 0x1000, MEM_COMMIT, 0x20).unwrap();
+        assert_eq!(executable(&ctx, &mut space, jit as u64), Some(true));
+        alloc(&ctx, &mut space, jit, 0x1000, MEM_COMMIT, 0x04).unwrap();
+        assert_eq!(executable(&ctx, &mut space, jit as u64), Some(false));
         // Above 4 GiB, or memory OTW does not describe: the back end's call.
         assert_eq!(executable(&ctx, &mut space, 0x1_0000_0000), None);
         assert_eq!(executable(&ctx, &mut space, 0x7000_0000), None);
