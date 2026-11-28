@@ -122,6 +122,10 @@ pub fn default_token() -> Token {
     // programs (unelevated), to see what a standard user meets.
     let elevated = cfg!(feature = "std") && std::env::var_os("OTW_UNELEVATED").is_none();
     let token = account.map(|a| token_for(&accounts, a, elevated)).unwrap_or_else(Token::legacy);
+    // The runner's user is as good as logged on: their profile is made as
+    // the shell makes it at log on.
+    #[cfg(all(feature = "std", not(test)))]
+    prepare_profile(&token);
     *cached = Some((root, token.clone()));
     token
 }
@@ -133,10 +137,13 @@ pub fn prepare_profile(token: &Token) {
         return;
     }
     let folders = Folders::of(token);
-    for dir in folders.to_create().into_iter().chain(profile::SHARED_FOLDERS.iter().copied()).chain([&folders.local[..], &folders.roaming[..]]) {
+    for dir in folders.to_create().into_iter().chain(profile::SHARED_FOLDERS.iter().copied()).chain([&folders.local[..], &folders.roaming[..], &folders.cache[..], &folders.cookies[..], &folders.history[..]]) {
         if let Some(host) = crt::host_path(dir.as_bytes()) {
             let _ = std::fs::create_dir_all(host);
         }
     }
-    crate::win32::registry::ensure_user_hive(&token.hkcu().join("\\"));
+    let hkcu = token.hkcu().join("\\");
+    crate::win32::registry::ensure_user_hive(&hkcu);
+    crate::win32::registry::ensure_shell_folders(&hkcu, &folders);
+    crate::win32::registry::ensure_internet_cache_settings();
 }

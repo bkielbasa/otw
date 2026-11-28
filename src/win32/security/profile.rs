@@ -207,6 +207,48 @@ fn legacy_special_folder(csidl: u32) -> Option<&'static str> {
     })
 }
 
+/// The per-user shell folders as the registry has them (`Shell Folders`
+/// and `User Shell Folders` under
+/// `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer`):
+/// value name and folder. Programs (and WinInet, for its cache, cookies
+/// and history) read them there rather than asking the shell.
+pub fn shell_folder_values(f: &Folders) -> Vec<(&'static str, String)> {
+    let windows = format!("{}\\Microsoft\\Windows", f.roaming);
+    vec![
+        ("AppData", f.roaming.clone()),
+        ("Local AppData", f.local.clone()),
+        ("Cache", f.cache.clone()),
+        ("Cookies", f.cookies.clone()),
+        ("History", f.history.clone()),
+        ("Desktop", f.desktop.clone()),
+        ("Personal", f.documents.clone()),
+        ("{374DE290-123F-4565-9164-39C4925E467B}", f.downloads.clone()),
+        ("Favorites", f.favorites.clone()),
+        ("My Music", f.music.clone()),
+        ("My Pictures", f.pictures.clone()),
+        ("My Video", f.videos.clone()),
+        ("NetHood", format!("{windows}\\Network Shortcuts")),
+        ("PrintHood", format!("{windows}\\Printer Shortcuts")),
+        ("Programs", f.programs.clone()),
+        ("Recent", f.recent.clone()),
+        ("SendTo", f.send_to.clone()),
+        ("Start Menu", f.start_menu.clone()),
+        ("Startup", f.startup.clone()),
+        ("Templates", f.templates.clone()),
+    ]
+}
+
+/// `path` with the profile folder at its start written `%USERPROFILE%`, as
+/// `User Shell Folders` has them.
+pub fn with_profile_variable(f: &Folders, path: &str) -> String {
+    match path.get(..f.profile.len()) {
+        Some(start) if start.eq_ignore_ascii_case(&f.profile) && path[f.profile.len()..].starts_with('\\') => {
+            format!("%USERPROFILE%{}", &path[f.profile.len()..])
+        }
+        _ => path.to_string(),
+    }
+}
+
 /// The environment variables that name the user and their folders
 /// (`None` for the legacy user, whose environment stays Windows 95's).
 pub fn environment(token: &Token) -> Option<Vec<(&'static str, String)>> {
@@ -278,6 +320,35 @@ mod tests {
         assert_eq!(special_folder(&legacy, 0x17).unwrap(), "C:\\WINDOWS\\Start Menu\\Programs");
         assert_eq!(special_folder(&legacy, 0x05).unwrap(), "C:\\My Documents");
         assert!(environment(&legacy).is_none());
+    }
+
+    #[test]
+    fn the_registrys_shell_folders_are_in_the_profile() {
+        let f = Folders::of(&alice());
+        let values = shell_folder_values(&f);
+        let get = |name: &str| values.iter().find(|(n, _)| *n == name).map(|(_, v)| v.as_str());
+        assert_eq!(get("Cache"), Some("C:\\Users\\Alice\\AppData\\Local\\Microsoft\\Windows\\INetCache"));
+        assert_eq!(get("Cookies"), Some("C:\\Users\\Alice\\AppData\\Roaming\\Microsoft\\Windows\\Cookies"));
+        assert_eq!(get("History"), Some("C:\\Users\\Alice\\AppData\\Local\\Microsoft\\Windows\\History"));
+        assert_eq!(get("AppData"), Some("C:\\Users\\Alice\\AppData\\Roaming"));
+        assert_eq!(get("Local AppData"), Some("C:\\Users\\Alice\\AppData\\Local"));
+        assert_eq!(get("Personal"), Some("C:\\Users\\Alice\\Documents"));
+        assert_eq!(get("Desktop"), Some("C:\\Users\\Alice\\Desktop"));
+        // Every one is the user's own, and the same folder the shell names.
+        assert!(values.iter().all(|(_, v)| v.starts_with("C:\\Users\\Alice\\")));
+        assert_eq!(get("Cache").map(str::to_string), special_folder(&alice(), 0x20));
+        assert_eq!(get("Cookies").map(str::to_string), special_folder(&alice(), 0x21));
+        assert_eq!(get("History").map(str::to_string), special_folder(&alice(), 0x22));
+    }
+
+    #[test]
+    fn user_shell_folders_name_the_profile_by_its_variable() {
+        let f = Folders::of(&alice());
+        assert_eq!(with_profile_variable(&f, &f.cache), "%USERPROFILE%\\AppData\\Local\\Microsoft\\Windows\\INetCache");
+        assert_eq!(with_profile_variable(&f, "c:\\users\\alice\\Desktop"), "%USERPROFILE%\\Desktop");
+        // Not under the profile (or only a name that starts like it): as is.
+        assert_eq!(with_profile_variable(&f, "C:\\Users\\Alice2\\x"), "C:\\Users\\Alice2\\x");
+        assert_eq!(with_profile_variable(&f, "D:\\x"), "D:\\x");
     }
 
     #[test]

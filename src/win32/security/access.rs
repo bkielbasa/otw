@@ -247,6 +247,23 @@ pub fn registry_virtual_path(token: &Token, path: &[String]) -> Option<Vec<Strin
 
 /// May `token` read or write the registry key at `path` (its root spelled
 /// out: `HKEY_LOCAL_MACHINE`, `HKEY_USERS`, `HKEY_DYN_DATA`)?
+/// Machine keys that programs open for writing but only read: such an
+/// open by a process that may not write there still succeeds, as a read
+/// (writes through it are refused one by one). Internet Explorer 3's
+/// WinInet opens its cache settings with KEY_SET_VALUE and
+/// KEY_CREATE_SUB_KEY when it starts, in every process that loads it, and
+/// gives up on the cache when that open fails.
+const READ_WHEN_OPENED_FOR_WRITING: &[&str] = &["HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\Cache"];
+
+/// Whether an open for writing of `path` that may not write is a read
+/// instead (see `READ_WHEN_OPENED_FOR_WRITING`).
+pub fn opens_for_reading_instead(path: &[String]) -> bool {
+    READ_WHEN_OPENED_FOR_WRITING.iter().any(|key| {
+        let key: Vec<&str> = key.split('\\').collect();
+        path.len() >= key.len() && path.iter().zip(&key).all(|(a, b)| eq(a, b))
+    })
+}
+
 pub fn registry(token: &Token, op: RegOp, path: &[String]) -> Decision {
     if token.elevated {
         return Decision::Allow;
@@ -450,5 +467,19 @@ mod tests {
         assert_eq!(components("C:\\..\\..\\WINDOWS"), Some(vec!["WINDOWS".to_string()]));
         assert_eq!(components("D:\\x"), None);
         assert_eq!(components("\\x"), Some(vec!["X".to_string()]));
+    }
+
+    #[test]
+    fn ie3s_cache_settings_open_for_writing_as_a_read() {
+        let path = |p: &str| p.split('\\').map(String::from).collect::<Vec<_>>();
+        let cache = "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\Cache";
+        assert!(opens_for_reading_instead(&path(cache)));
+        assert!(opens_for_reading_instead(&path(&format!("{cache}\\Paths\\path1"))));
+        // Only that key: the rest of the machine's stays refused.
+        assert!(!opens_for_reading_instead(&path("HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings")));
+        assert!(!opens_for_reading_instead(&path("HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\Cache2")));
+        // Writing there itself is still refused to a standard user.
+        let bob = user("Bob", 1001, false, false);
+        assert_eq!(registry(&bob, RegOp::Write, &path(cache)), Decision::Deny);
     }
 }

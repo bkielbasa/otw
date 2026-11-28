@@ -573,6 +573,81 @@ pub fn ensure_user_hive(hkcu: &str) {
     });
 }
 
+/// The per-user shell folders of the user whose `HKEY_CURRENT_USER` is
+/// `hkcu`: `User Shell Folders` (`%USERPROFILE%\\...`, REG_EXPAND_SZ) and
+/// `Shell Folders` (the paths), each value only if the user has none yet
+/// (what they changed stays). Saved at once.
+pub fn ensure_shell_folders(hkcu: &str, folders: &crate::win32::security::profile::Folders) {
+    use crate::win32::security::profile;
+    let explorer = format!("{hkcu}\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer");
+    let user = canonical(&format!("{explorer}\\User Shell Folders"));
+    let plain = canonical(&format!("{explorer}\\Shell Folders"));
+    with(|r| {
+        let mut changed = false;
+        for (name, path) in profile::shell_folder_values(folders) {
+            for (key, kind, data) in [
+                (&user, REG_EXPAND_SZ, profile::with_profile_variable(folders, &path)),
+                (&plain, REG_SZ, path.clone()),
+            ] {
+                r.root.create(key);
+                let key_ref = r.root.find_mut(key).expect("created");
+                if key_ref.value(name).is_none() {
+                    key_ref.set_value(name, kind, sz(data.as_bytes()));
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            r.changed(&user);
+            r.changed(&plain);
+            r.save();
+        }
+    });
+}
+
+/// Internet Explorer 3's WinInet cache settings, for a machine with user
+/// accounts: the cache, cookies and history in each user's profile
+/// (`%USERPROFILE%`, which WinInet expands), where Windows keeps them,
+/// rather than in `C:\\WINDOWS`, where a standard user may not write.
+/// (It reads only these machine-wide settings, never the user's shell
+/// folders.) Settings already there stay.
+pub fn ensure_internet_cache_settings() {
+    use crate::win32::security::profile::Folders;
+    let cache = canonical("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\Cache");
+    let f = Folders::of_profile("%USERPROFILE%");
+    let sub = |names: &[&str]| {
+        let mut path = cache.clone();
+        path.extend(names.iter().map(|n| n.to_string()));
+        path
+    };
+    let limit = 8192u32.to_le_bytes().to_vec();
+    with(|r| {
+        if r.root.find(&sub(&["Paths"])).is_some() || r.root.find(&sub(&["Special Paths"])).is_some() {
+            return;
+        }
+        let mut put = |path: Vec<String>, values: Vec<(&str, u32, Vec<u8>)>| {
+            r.root.create(&path);
+            let key = r.root.find_mut(&path).expect("created");
+            for (name, kind, data) in values {
+                key.set_value(name, kind, data);
+            }
+        };
+        put(sub(&["Paths"]), vec![("Directory", REG_EXPAND_SZ, sz(f.cache.as_bytes())), ("Paths", REG_DWORD, 4u32.to_le_bytes().to_vec())]);
+        for index in 1..=4 {
+            let path = format!("{}\\Cache{index}", f.cache);
+            put(sub(&["Paths", &format!("path{index}")]), vec![("CachePath", REG_EXPAND_SZ, sz(path.as_bytes())), ("CacheLimit", REG_DWORD, limit.clone())]);
+        }
+        for (name, directory, prefix) in [("Cookies", &f.cookies, "Cookie:"), ("History", &f.history, "Visited:")] {
+            put(
+                sub(&["Special Paths", name]),
+                vec![("Directory", REG_EXPAND_SZ, sz(directory.as_bytes())), ("CacheLimit", REG_DWORD, limit.clone()), ("CachePrefix", REG_SZ, sz(prefix.as_bytes()))],
+            );
+        }
+        r.changed(&cache);
+        r.save();
+    });
+}
+
 /// Write pending changes to drive C:.
 pub fn flush() {
     REGISTRY.with(|cell| {
@@ -988,6 +1063,7 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide
             let target = if writing {
                 match write_target(token, &path) {
                     Ok(target) => Some(target),
+                    Err(_) if !creating && access::opens_for_reading_instead(&path) && may_read(token, &path) => None,
                     Err(code) => {
                         let _ = memory.write_ptr(out, 0);
                         return code;
@@ -1512,6 +1588,80 @@ mod tests {
         // Deleting the real key is not the program's to do.
         game.put(NAME, "Path");
         assert_eq!(call(&mut game.memory, &game.token, "RegDeleteValue", false, &[key, NAME]), ACCESS_DENIED);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn new_users_get_shell_folders_in_their_profile() {
+        let root = drive("shellfolders");
+        let hkcu = "HKEY_USERS\\S-1-5-21-1-2-3-1006";
+        let folders = crate::win32::security::profile::Folders::of_profile("C:\\Users\\Bob");
+        ensure_user_hive(hkcu);
+        ensure_shell_folders(hkcu, &folders);
+        let key = |which: &str| format!("{hkcu}\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\{which}");
+        assert_eq!(
+            query(&key("Shell Folders"), "Cache").unwrap(),
+            (REG_SZ, b"C:\\Users\\Bob\\AppData\\Local\\Microsoft\\Windows\\INetCache".to_vec())
+        );
+        assert_eq!(query(&key("Shell Folders"), "Local AppData").unwrap().1, b"C:\\Users\\Bob\\AppData\\Local");
+        assert_eq!(query(&key("Shell Folders"), "Cookies").unwrap().1, b"C:\\Users\\Bob\\AppData\\Roaming\\Microsoft\\Windows\\Cookies");
+        assert_eq!(
+            query(&key("User Shell Folders"), "History").unwrap(),
+            (REG_EXPAND_SZ, b"%USERPROFILE%\\AppData\\Local\\Microsoft\\Windows\\History".to_vec())
+        );
+        assert_eq!(query(&key("User Shell Folders"), "AppData").unwrap().1, b"%USERPROFILE%\\AppData\\Roaming");
+        // What the user changed stays.
+        set(&key("User Shell Folders"), "Personal", REG_EXPAND_SZ, b"D:\\Docs");
+        ensure_shell_folders(hkcu, &folders);
+        assert_eq!(query(&key("User Shell Folders"), "Personal").unwrap().1, b"D:\\Docs");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ie3s_cache_settings_name_each_users_profile() {
+        let root = drive("iecache");
+        ensure_internet_cache_settings();
+        let cache = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\Cache";
+        assert_eq!(
+            query(&format!("{cache}\\Paths"), "Directory").unwrap(),
+            (REG_EXPAND_SZ, b"%USERPROFILE%\\AppData\\Local\\Microsoft\\Windows\\INetCache".to_vec())
+        );
+        assert_eq!(query(&format!("{cache}\\Paths"), "Paths").unwrap(), (REG_DWORD, 4u32.to_le_bytes().to_vec()));
+        for index in 1..=4 {
+            let (kind, path) = query(&format!("{cache}\\Paths\\path{index}"), "CachePath").unwrap();
+            assert_eq!(kind, REG_EXPAND_SZ);
+            assert_eq!(path, format!("%USERPROFILE%\\AppData\\Local\\Microsoft\\Windows\\INetCache\\Cache{index}").into_bytes());
+            // WinInet gives up on a path without its limit.
+            assert!(query(&format!("{cache}\\Paths\\path{index}"), "CacheLimit").is_some());
+        }
+        assert_eq!(query(&format!("{cache}\\Special Paths\\Cookies"), "Directory").unwrap().1, b"%USERPROFILE%\\AppData\\Roaming\\Microsoft\\Windows\\Cookies");
+        assert_eq!(query(&format!("{cache}\\Special Paths\\History"), "Directory").unwrap().1, b"%USERPROFILE%\\AppData\\Local\\Microsoft\\Windows\\History");
+        assert!(query(&format!("{cache}\\Special Paths\\History"), "CacheLimit").is_some());
+        // Settings already there stay.
+        set(&format!("{cache}\\Paths"), "Directory", REG_SZ, b"D:\\Cache");
+        ensure_internet_cache_settings();
+        assert_eq!(query(&format!("{cache}\\Paths"), "Directory").unwrap().1, b"D:\\Cache");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_standard_user_opens_ie3s_cache_settings_for_writing_as_a_read() {
+        let root = drive("iecacheopen");
+        ensure_internet_cache_settings();
+        let mut bob = Calls::new(user(1001, false));
+        // KEY_QUERY_VALUE | KEY_SET_VALUE | KEY_CREATE_SUB_KEY |
+        // KEY_ENUMERATE_SUB_KEYS, as WinInet asks.
+        let cache = bob.open(HKLM, "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\Cache", 0xF).unwrap();
+        let paths = bob.open(cache, "Paths", 0xF).unwrap();
+        // Reading through it works; writing does not.
+        assert_eq!(bob.get(paths, "Directory").as_deref(), Some("%USERPROFILE%\\AppData\\Local\\Microsoft\\Windows\\INetCache"));
+        assert_eq!(bob.set(paths, "Directory", "C:\\Elsewhere"), ACCESS_DENIED);
+        assert_eq!(bob.create(cache, "New"), Err(ACCESS_DENIED));
+        // Other machine keys stay refused.
+        assert_eq!(bob.open(HKLM, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion", 0xF), Err(ACCESS_DENIED));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }
