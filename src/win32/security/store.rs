@@ -118,7 +118,9 @@ pub fn default_token() -> Token {
         None => accounts.list().iter().find(|a| a.is_admin()),
     };
     // Off Linux nobody runs unattended: without a session, no elevation.
-    let elevated = cfg!(feature = "std");
+    // OTW_UNELEVATED runs the Linux runner's program as the shell starts
+    // programs (unelevated), to see what a standard user meets.
+    let elevated = cfg!(feature = "std") && std::env::var_os("OTW_UNELEVATED").is_none();
     let token = account.map(|a| token_for(&accounts, a, elevated)).unwrap_or_else(Token::legacy);
     *cached = Some((root, token.clone()));
     token

@@ -974,8 +974,17 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide
                 return INVALID_PARAMETER;
             }
             let creating = name.starts_with("RegCreate");
-            // Opening for writing is a write (Windows refuses it at once).
+            // Opening for writing is a write (Windows refuses it at once),
+            // but only a key that is there can be refused: opening a
+            // missing one fails as missing.
             let writing = creating || (name == "RegOpenKeyEx" && args[3] & WRITE_ACCESS != 0);
+            if writing && !creating && may_read(token, &path) {
+                let readable = read_paths(token, &path);
+                if !with(|r| readable.iter().any(|p| r.root.find(p).is_some())) {
+                    let _ = memory.write_ptr(out, 0);
+                    return NOT_FOUND;
+                }
+            }
             let target = if writing {
                 match write_target(token, &path) {
                     Ok(target) => Some(target),
@@ -1471,6 +1480,9 @@ mod tests {
         assert_eq!(limited.get(key, "Version").as_deref(), Some("1"));
         assert_eq!(limited.set(key, "Version", "2"), ACCESS_DENIED);
         assert_eq!(limited.open(HKLM, "SOFTWARE\\Vendor", 0xF003F), Err(ACCESS_DENIED));
+        // A key that is not there is missing, whatever access is asked for
+        // (IE5's WinInet opens its cache settings with KEY_ALL_ACCESS).
+        assert_eq!(limited.open(HKLM, "SOFTWARE\\Absent", 0xF003F), Err(NOT_FOUND));
         assert_eq!(limited.create(HKLM, "SOFTWARE\\Other"), Err(ACCESS_DENIED));
         assert_eq!(limited.create(HKLM, "SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\X"), Err(ACCESS_DENIED));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
