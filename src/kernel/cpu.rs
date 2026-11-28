@@ -827,6 +827,20 @@ const SAVED_REGISTERS_64: [Reg; 18] = [
     Reg::R15,
 ];
 
+/// Where the program continues when a 32-bit callback that started at
+/// stack pointer `esp` stopped at the sentinel with its stack pointer above
+/// that: it returned from an outer callback, not this one.
+fn left_callback(uc: &Unicorn<'_, ()>, esp: u32) -> Option<memory::Resume> {
+    let reg = |register: Reg| uc.reg_read(register).unwrap_or(0) as u32;
+    let now = reg(Reg::ESP);
+    (now > esp).then(|| memory::Resume {
+        eip: SENTINEL_BASE,
+        esp: now,
+        ebp: reg(Reg::EBP),
+        regs: Some([reg(Reg::EAX), reg(Reg::EBX), reg(Reg::ECX), reg(Reg::EDX), reg(Reg::ESI), reg(Reg::EDI)]),
+    })
+}
+
 /// Deepest Rust-to-guest callback nesting. Unicorn itself allows 64 levels.
 const MAX_CALLBACK_DEPTH: usize = 48;
 
@@ -941,8 +955,18 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
             state.levels.pop();
         }
         let eax = if x64 { self.uc.reg_read(Reg::RAX).unwrap_or(0) } else { self.uc.reg_read(Reg::EAX).unwrap_or(0) & 0xFFFF_FFFF };
+        // Did the program leave this level on its own (not for a pending
+        // resume, which leaves it at the sentinel too)?
+        let left = if x64 || result.is_err() || run.borrow().resume.is_some() { None } else { left_callback(self.uc, esp) };
         for (slot, register) in registers.iter().enumerate() {
             let _ = self.uc.reg_write(*register, saved[slot]);
+        }
+        if let Some(resume) = left {
+            // The program jumped out of this callback (a longjmp past it,
+            // as MSVC's SE translator guard does) and then returned from an
+            // outer one: that one returns, with these registers.
+            run.borrow_mut().resume = Some(resume);
+            return None;
         }
         if let Err(error) = result {
             let mut state = run.borrow_mut();

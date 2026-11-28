@@ -867,6 +867,18 @@ impl Runner {
         let stop = self.execute(&mut regs);
         self.levels.borrow_mut().pop();
         match stop {
+            // The program jumped out of this callback (a longjmp past it, as
+            // MSVC's SE translator guard does) and then returned from an
+            // outer one: that one returns, with these registers.
+            Stop::Returned(_) if !self.x64 && regs.rsp > boundary && self.resume.borrow().is_none() => {
+                *self.resume.borrow_mut() = Some(Resume {
+                    eip: CALLBACK_RETURN as u32,
+                    esp: regs.rsp as u32,
+                    ebp: regs.rbp as u32,
+                    regs: Some([regs.rax, regs.rbx, regs.rcx, regs.rdx, regs.rsi, regs.rdi].map(|r| r as u32)),
+                });
+                None
+            }
             Stop::Returned(value) => Some(value),
             _ => None,
         }

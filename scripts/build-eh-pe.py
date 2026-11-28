@@ -22,7 +22,14 @@ Checks, each setting a result the final block verifies:
      so the instruction is retried successfully;
   9. an integer divide by zero raises STATUS_INTEGER_DIVIDE_BY_ZERO;
  10. C++ catch (...) catches an access violation from a called function and
-     the intermediate frame's destructor runs.
+     the intermediate frame's destructor runs;
+ 11. a handler that catches in its own frame the way the statically linked
+     MSVC 14 runtime does (save the chain head, RtlUnwind, link the head
+     back in, unlink it when jumping to the continuation) leaves that frame
+     at the head of the chain, linked to the caller's frames;
+ 12. a handler that raises another exception (an SE translator throwing)
+     whose handler long-jumps back into the first handler, which then
+     continues the faulting context.
 It prints "EH OK" and exits with 0, or exits with a bitmask of failures.
 """
 
@@ -53,6 +60,8 @@ start:
     call test_av_continue
     call test_divide
     call test_cxx_av
+    call test_catch_here
+    call test_translate
     # Verify results; build a failure bitmask in ebx.
     xor ebx, ebx
     cmp dword ptr [result_int], 1042
@@ -91,6 +100,12 @@ start:
 1:  cmp dword ptr [dtor_count], 3
     je 1f
     or ebx, 2048
+1:  cmp dword ptr [here_ok], 1
+    je 1f
+    or ebx, 4096
+1:  cmp dword ptr [translated], 2
+    je 1f
+    or ebx, 8192
 1:  test ebx, ebx
     jnz 2f
     push -11
@@ -445,8 +460,143 @@ cxx_av_inner:
     mov dword ptr [eax+0x30], 1       # write fault
     int3
 
+# ---- 11: catch in the raising frame, as the MSVC 14 runtime does it ----
+test_catch_here:
+    push ebp
+    mov ebp, esp
+    mov eax, fs:[0]
+    mov [here_prev], eax
+    push offset here_handler          # registration at ebp-8
+    push eax
+    mov fs:[0], esp
+    push 0
+    push 0
+    push 0
+    push 0xE0000011
+    call dword ptr [iat_RaiseException]
+    int3
+here_continue:
+    lea ecx, [ebp-8]
+    cmp fs:[0], ecx                   # this frame heads the chain
+    jne 1f
+    mov eax, [ecx]
+    cmp eax, [here_prev]              # and links to the caller's frames
+    jne 1f
+    mov dword ptr [here_ok], 1
+1:  mov ecx, [ebp-8]
+    mov fs:[0], ecx
+    mov esp, ebp
+    pop ebp
+    ret
+here_handler:
+    push ebp
+    mov ebp, esp
+    mov eax, [ebp+8]
+    test dword ptr [eax+4], 6         # unwinding
+    jnz 9f
+    mov eax, fs:[0]                   # _UnwindNestedFrames
+    mov [here_dispatcher], eax
+    push 0
+    push dword ptr [ebp+8]
+    push offset 1f
+    push dword ptr [ebp+12]
+    call dword ptr [iat_RtlUnwind]
+1:  mov eax, [ebp+8]
+    and dword ptr [eax+4], -3
+    mov ecx, [here_dispatcher]
+    mov eax, fs:[0]
+    mov [ecx], eax
+    mov fs:[0], ecx
+    mov eax, [ecx]                    # _JumpToContinuation
+    mov fs:[0], eax
+    mov ecx, [ebp+12]
+    lea ebp, [ecx+8]
+    mov esp, ecx
+    jmp here_continue
+9:  mov eax, 1
+    pop ebp
+    ret
+
+# ---- 12: a nested exception whose handler long-jumps into the outer one ----
+test_translate:
+    push ebp
+    mov ebp, esp
+    push offset translate_handler
+    push dword ptr fs:[0]
+    mov fs:[0], esp
+    xor eax, eax
+    mov eax, [eax]                    # read fault (2 bytes), skipped
+    inc dword ptr [translated]
+    mov ecx, [ebp-8]
+    mov fs:[0], ecx
+    mov esp, ebp
+    pop ebp
+    ret
+translate_handler:
+    push ebp
+    mov ebp, esp
+    push ebx
+    push esi
+    push edi
+    mov eax, [ebp+8]
+    test dword ptr [eax+4], 6
+    jnz 8f
+    cmp dword ptr [eax], 0xC0000005
+    jne 8f
+    mov [guard_esp], esp              # _CallSETranslator's guard frame
+    mov [guard_ebp], ebp
+    push offset guard_handler
+    push dword ptr fs:[0]
+    mov fs:[0], esp
+    push 0
+    push 0
+    push 0
+    push 0xE0000012                   # the translator throws
+    call dword ptr [iat_RaiseException]
+    int3
+translate_resumed:
+    mov eax, [guard_esp]
+    mov eax, [eax-8]                  # unlink the guard frame
+    mov fs:[0], eax
+    mov eax, [ebp+16]
+    add dword ptr [eax+0xB8], 2       # CONTEXT.Eip past the fault
+    inc dword ptr [translated]
+    xor eax, eax                      # ExceptionContinueExecution
+    jmp 9f
+8:  mov eax, 1
+9:  pop edi
+    pop esi
+    pop ebx
+    pop ebp
+    ret
+guard_handler:
+    push ebp
+    mov ebp, esp
+    mov eax, [ebp+8]
+    test dword ptr [eax+4], 6
+    jnz 8f
+    cmp dword ptr [eax], 0xE0000012
+    jne 8f
+    push 0
+    push dword ptr [ebp+8]
+    push offset 1f
+    push dword ptr [ebp+12]
+    call dword ptr [iat_RtlUnwind]
+1:  mov esp, [guard_esp]              # the long jump back
+    mov ebp, [guard_ebp]
+    jmp translate_resumed
+8:  mov eax, 1
+    pop ebp
+    ret
+
 .data
 .align 4
+here_ok: .long 0
+here_prev: .long 0
+here_dispatcher: .long 0
+translated: .long 0
+guard_esp: .long 0
+guard_ebp: .long 0
 result_int: .long 0
 dtor_count: .long 0
 catchall_hit: .long 0
@@ -526,12 +676,13 @@ idesc:
     .long kernel_int - BASE, 0, 0, kernel_name - BASE, kernel_iat - BASE
     .long crt_int - BASE, 0, 0, crt_name - BASE, crt_iat - BASE
     .long 0, 0, 0, 0, 0
-kernel_int: .long hn_exit - BASE, hn_write - BASE, hn_stdh - BASE, hn_raise - BASE, 0
+kernel_int: .long hn_exit - BASE, hn_write - BASE, hn_stdh - BASE, hn_raise - BASE, hn_unwind - BASE, 0
 kernel_iat:
 iat_ExitProcess: .long hn_exit - BASE
 iat_WriteFile: .long hn_write - BASE
 iat_GetStdHandle: .long hn_stdh - BASE
 iat_RaiseException: .long hn_raise - BASE
+iat_RtlUnwind: .long hn_unwind - BASE
     .long 0
 crt_int: .long hn_throw - BASE, hn_frame - BASE, hn_seh - BASE, 0
 crt_iat:
@@ -551,6 +702,9 @@ hn_stdh: .short 0
 .align 2
 hn_raise: .short 0
     .asciz "RaiseException"
+.align 2
+hn_unwind: .short 0
+    .asciz "RtlUnwind"
 .align 2
 hn_throw: .short 0
     .asciz "_CxxThrowException"

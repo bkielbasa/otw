@@ -23,6 +23,9 @@ use super::{
 pub const EH_NONCONTINUABLE: u32 = 0x1;
 pub const EH_UNWINDING: u32 = 0x2;
 pub const EH_EXIT_UNWIND: u32 = 0x4;
+/// Set while a nested exception (raised inside a handler) is dispatched
+/// through the frames the outer dispatch is still working on.
+pub const EH_NESTED_CALL: u32 = 0x10;
 pub const STATUS_NONCONTINUABLE_EXCEPTION: u32 = 0xC000_0025;
 /// Exception codes the CPU raises for hardware faults.
 pub const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
@@ -75,6 +78,51 @@ fn on_stack<M: GuestMemory + ?Sized>(memory: &mut M, address: u32) -> bool {
 }
 
 /// Outcome of dispatching one exception.
+/// The handler address of the registration record the dispatcher links in
+/// around every handler it calls (NTDLL's `RtlpExecuteHandlerForException`
+/// frame). The dispatcher recognises it and never calls it.
+fn dispatcher_frame_handler<M: GuestMemory + ?Sized>(memory: &M) -> u32 {
+    memory.exception_dispatcher().unwrap_or(DISPATCHER_FRAME_HANDLER)
+}
+
+/// [`dispatcher_frame_handler`] with no dispatcher entry point.
+const DISPATCHER_FRAME_HANDLER: u32 = 0xFFFF_FFF0;
+
+/// Call frame handler `handler` for `frame` the way Windows does: with a
+/// registration record of the dispatcher's own linked in at the head of
+/// the chain for the duration of the call, unlinked again if it returns.
+///
+/// Language runtimes depend on that record. MSVC's C++ handler saves the
+/// head of the chain before `RtlUnwind`, links it back in afterwards and,
+/// when it jumps to the code after the `catch`, unlinks it again
+/// (`_UnwindNestedFrames`, `_JumpToContinuation`): without the record it
+/// relinks a frame of the program onto itself and the chain loops.
+fn call_handler<M: GuestMemory + ?Sized>(
+    memory: &mut M,
+    handler: u32,
+    record: u32,
+    frame: u32,
+    context: u32,
+) -> Option<u32> {
+    let tib = memory.current_tib();
+    let Some(esp) = memory.registers().map(|registers| registers.esp) else {
+        return memory.call_guest(handler, &[record, frame, context, 0]);
+    };
+    // Below the stack pointer, above where the handler's own frame goes.
+    let own = (esp - 0x10) & !3;
+    let head = rd(memory, tib);
+    wr(memory, own, head);
+    wr(memory, own + 4, dispatcher_frame_handler(memory));
+    wr(memory, own + 8, frame);
+    wr(memory, tib, own);
+    let result = memory.call_guest(handler, &[record, frame, context, 0]);
+    if !memory.resume_pending() && !memory.stopping() {
+        let next = rd(memory, own);
+        wr(memory, tib, next);
+    }
+    result
+}
+
 /// Outcome of dispatching one exception.
 enum Dispatch {
     /// A handler took over; execution resumes elsewhere.
@@ -217,7 +265,10 @@ pub fn dispatcher<M: GuestMemory + ?Sized>(
 
 fn dispatch<M: GuestMemory + ?Sized>(memory: &mut M, record: u32, context: u32) -> Dispatch {
     let tib = memory.current_tib();
+    let own_handler = dispatcher_frame_handler(memory);
     let mut frame = rd(memory, tib);
+    // The frame whose handler raised this exception, while it is nested.
+    let mut nested_frame = 0;
     for _ in 0..4096 {
         if memory.resume_pending() || memory.stopping() {
             return Dispatch::Handled;
@@ -229,7 +280,16 @@ fn dispatch<M: GuestMemory + ?Sized>(memory: &mut M, record: u32, context: u32) 
         if trace() {
             eprintln!("[eh] frame {frame:#010x} handler {handler:#010x}");
         }
-        let result = memory.call_guest(handler, &[record, frame, context, 0]);
+        if handler == own_handler {
+            // An outer dispatch is running a handler: this exception was
+            // raised inside it (ExceptionNestedException).
+            let flags = rd(memory, record + 4);
+            wr(memory, record + 4, flags | EH_NESTED_CALL);
+            nested_frame = nested_frame.max(rd(memory, frame + 8));
+            frame = rd(memory, frame);
+            continue;
+        }
+        let result = call_handler(memory, handler, record, frame, context);
         if memory.resume_pending() || memory.stopping() {
             return Dispatch::Handled;
         }
@@ -237,6 +297,11 @@ fn dispatch<M: GuestMemory + ?Sized>(memory: &mut M, record: u32, context: u32) 
             Some(CONTINUE_EXECUTION) => return Dispatch::ContinueExecution,
             Some(_) => {}
             None => return Dispatch::Handled,
+        }
+        if frame == nested_frame {
+            let flags = rd(memory, record + 4);
+            wr(memory, record + 4, flags & !EH_NESTED_CALL);
+            nested_frame = 0;
         }
         frame = rd(memory, frame);
     }
@@ -254,6 +319,7 @@ pub fn global_unwind<M: GuestMemory + ?Sized>(
     let flags = rd(memory, record + 4);
     wr(memory, record + 4, flags | EH_UNWINDING);
     let tib = memory.current_tib();
+    let own_handler = dispatcher_frame_handler(memory);
     let mut frame = rd(memory, tib);
     for _ in 0..4096 {
         if frame == target || frame == u32::MAX || !on_stack(memory, frame) {
@@ -261,12 +327,199 @@ pub fn global_unwind<M: GuestMemory + ?Sized>(
         }
         let next = rd(memory, frame);
         let handler = rd(memory, frame + 4);
-        memory.call_guest(handler, &[record, frame, context, 0]);
-        if memory.resume_pending() || memory.stopping() {
-            return;
+        // The dispatcher's own records just come off the chain.
+        if handler != own_handler {
+            call_handler(memory, handler, record, frame, context);
+            if memory.resume_pending() || memory.stopping() {
+                return;
+            }
         }
         wr(memory, tib, next);
         frame = next;
     }
     wr(memory, record + 4, flags);
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::kernel::memory::Registers;
+
+    /// The KiUserExceptionDispatcher entry point.
+    const DISPATCHER: u32 = 0x7000_0000;
+    /// Frame handlers standing in for the language runtime's:
+    /// MSVC's C++ handler for a frame whose `catch` takes the exception,
+    const CATCHES: u32 = 0x0040_1000;
+    /// a frame handler with nothing to catch (its cleanup runs on unwind),
+    const PASSES: u32 = 0x0040_2000;
+    /// and one that raises another exception while handling the first
+    /// (a `_set_se_translator` translator throwing a C++ exception).
+    const RAISES: u32 = 0x0040_3000;
+
+    const RECORD: u32 = 0x0018_0000;
+    const NESTED_RECORD: u32 = 0x0018_1000;
+    const CONTEXT: u32 = 0x0018_2000;
+    const END: u32 = u32::MAX;
+
+    /// A thread's memory and stack pointer, running the handlers above.
+    #[derive(Default)]
+    struct Thread {
+        bytes: std::collections::BTreeMap<u32, u8>,
+        esp: u32,
+        resume: Option<Resume>,
+        /// (handler, frame, exception flags) of every handler call.
+        calls: Vec<(u32, u32, u32)>,
+    }
+
+    impl Thread {
+        fn new(chain: &[(u32, u32)]) -> Self {
+            let mut thread = Thread { esp: 0x001F_0000, ..Default::default() };
+            for (index, &(frame, handler)) in chain.iter().enumerate() {
+                let next = chain.get(index + 1).map_or(END, |&(next, _)| next);
+                wr(&mut thread, frame, next);
+                wr(&mut thread, frame + 4, handler);
+            }
+            wr(&mut thread, TIB_BASE, chain[0].0);
+            thread
+        }
+
+        fn head(&mut self) -> u32 {
+            rd(self, TIB_BASE)
+        }
+
+        /// MSVC's `CatchIt`: unwind to the catching frame, then continue
+        /// after the `catch` block (`_UnwindNestedFrames`,
+        /// `_JumpToContinuation`), keeping to their use of the chain head.
+        fn catch(&mut self, record: u32, frame: u32, context: u32) {
+            let dispatcher_frame = rd(self, TIB_BASE);
+            global_unwind(self, frame, record, context);
+            let flags = rd(self, record + 4);
+            wr(self, record + 4, flags & !EH_UNWINDING);
+            let head = rd(self, TIB_BASE);
+            wr(self, dispatcher_frame, head);
+            wr(self, TIB_BASE, dispatcher_frame);
+            let head = rd(self, TIB_BASE);
+            let next = rd(self, head);
+            wr(self, TIB_BASE, next);
+            self.resume = Some(Resume { eip: 0x0040_5000, esp: frame - 0x20, ebp: frame + 12, regs: None });
+        }
+    }
+
+    impl GuestMemory for Thread {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn registers(&mut self) -> Option<Registers> {
+            Some(Registers { esp: self.esp, ..Default::default() })
+        }
+        fn exception_dispatcher(&self) -> Option<u32> {
+            Some(DISPATCHER)
+        }
+        fn resume_pending(&self) -> bool {
+            self.resume.is_some()
+        }
+        fn request_resume(&mut self, resume: Resume) {
+            self.resume = Some(resume);
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            let (record, frame, context) = (args[0], args[1], args[2]);
+            let flags = rd(self, record + 4);
+            self.calls.push((func, frame, flags));
+            // The handler runs on the stack below the caller.
+            let esp = self.esp;
+            self.esp -= 0x200;
+            let unwinding = flags & EH_UNWINDING != 0;
+            let nested = flags & EH_NESTED_CALL != 0;
+            match func {
+                CATCHES if !unwinding => self.catch(record, frame, context),
+                RAISES if !unwinding && !nested && record == RECORD => {
+                    wr(self, NESTED_RECORD, 0xE06D_7363);
+                    dispatcher(self, NESTED_RECORD, CONTEXT);
+                }
+                _ => {}
+            }
+            self.esp = esp;
+            if self.resume.is_some() {
+                return None;
+            }
+            Some(CONTINUE_SEARCH)
+        }
+    }
+
+    #[test]
+    fn a_catch_in_the_raising_function_leaves_its_frame_at_the_head() {
+        // `throw` inside the `try` of the function that catches it.
+        let (catcher, outer) = (0x001F_8000, 0x001F_9000);
+        let mut thread = Thread::new(&[(catcher, CATCHES), (outer, PASSES)]);
+        wr(&mut thread, RECORD, 0xE06D_7363);
+        dispatcher(&mut thread, RECORD, CONTEXT);
+        assert!(thread.resume.is_some(), "the catch block's continuation runs");
+        assert_eq!(thread.head(), catcher);
+        // Not linked onto itself: its epilogue restores the outer frame.
+        assert_eq!(rd(&mut thread, catcher), outer);
+    }
+
+    #[test]
+    fn a_catch_further_out_unwinds_the_frames_in_between() {
+        let (inner, catcher, outer) = (0x001F_7000, 0x001F_8000, 0x001F_9000);
+        let mut thread = Thread::new(&[(inner, PASSES), (catcher, CATCHES), (outer, PASSES)]);
+        wr(&mut thread, RECORD, 0xE06D_7363);
+        dispatcher(&mut thread, RECORD, CONTEXT);
+        assert_eq!(thread.head(), catcher);
+        assert_eq!(rd(&mut thread, catcher), outer);
+        let inner_calls: Vec<u32> = thread.calls.iter().filter(|c| c.1 == inner).map(|c| c.2).collect();
+        assert_eq!(inner_calls, [0, EH_UNWINDING], "searched, then unwound");
+        assert!(thread.calls.iter().all(|c| c.1 != outer), "frames past the catch are not called");
+    }
+
+    #[test]
+    fn handlers_run_under_a_dispatcher_frame_that_is_gone_afterwards() {
+        let (frame, outer) = (0x001F_8000, 0x001F_9000);
+        let mut thread = Thread::new(&[(frame, PASSES), (outer, CATCHES)]);
+        // Record where the chain head points while the first handler runs.
+        wr(&mut thread, RECORD, 0xC000_0005);
+        let esp = thread.esp;
+        dispatcher(&mut thread, RECORD, CONTEXT);
+        // The dispatcher's record sat just below the stack pointer, linked
+        // in front of the frame whose handler ran; none is left behind.
+        let own = (esp - 0x10) & !3;
+        assert_eq!(rd(&mut thread, own + 4), DISPATCHER);
+        assert_eq!(rd(&mut thread, own + 8), outer);
+        assert_eq!(thread.head(), outer);
+        assert_eq!(rd(&mut thread, outer), END);
+    }
+
+    #[test]
+    fn an_exception_raised_inside_a_handler_is_nested_and_caught_further_out() {
+        let (translator, catcher, outer) = (0x001F_7000, 0x001F_8000, 0x001F_9000);
+        let mut thread = Thread::new(&[(translator, RAISES), (catcher, CATCHES), (outer, PASSES)]);
+        wr(&mut thread, RECORD, 0xC000_0005);
+        dispatcher(&mut thread, RECORD, CONTEXT);
+        // The nested dispatch walks the raising frame again, marked nested;
+        // the mark is gone by the time it reaches the frames further out.
+        let nested: Vec<(u32, u32)> = thread
+            .calls
+            .iter()
+            .skip(1)
+            .filter(|c| c.2 & EH_UNWINDING == 0)
+            .map(|c| (c.1, c.2 & EH_NESTED_CALL))
+            .collect();
+        assert_eq!(nested, [(translator, EH_NESTED_CALL), (catcher, 0)]);
+        assert!(thread.calls.contains(&(RAISES, translator, EH_UNWINDING)), "the raising frame is unwound");
+        assert_eq!(thread.head(), catcher);
+        assert_eq!(rd(&mut thread, catcher), outer);
+    }
 }
