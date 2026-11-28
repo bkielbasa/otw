@@ -122,7 +122,7 @@ pub fn run(system: &System) -> ! {
         let desktop = unsafe { &mut *DESKTOP.load(Ordering::SeqCst) };
         desktop.step(true);
         if let Some(request) = desktop.shell.take_launch() {
-            launch(&request.path, &request.name, request.token);
+            launch_with(&request.path, &request.name, &request.arguments, request.token);
         }
         if let Some(user) = desktop.shell.take_session_end() {
             end_session(&user);
@@ -135,15 +135,26 @@ pub fn run(system: &System) -> ! {
 /// `token`: who it runs as, when not the logged-on user unelevated (an
 /// elevated program).
 pub fn launch(path: &str, name: &str, token: Option<otw_vm::win32::security::Token>) {
-    // The shell names paths on drive C: from its root.
-    let path = if path.starts_with('\\') { format!("C:{path}") } else { String::from(path) };
+    launch_with(path, name, "", token);
+}
+
+/// Start a program with arguments after its name (a document it opens).
+pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm::win32::security::Token>) {
+    // The shell names paths from drive C:'s root (`\D:\...` on another
+    // drive).
+    let path = match path.strip_prefix('\\') {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => String::from(rest),
+        Some(_) => format!("C:{path}"),
+        None => String::from(path),
+    };
+    let command_line = if arguments.is_empty() { String::from(name) } else { format!("{name} {arguments}") };
     let name = String::from(name);
     log!("OTW kernel: asked to run {path}");
     if let Some(token) = &token {
         log!("OTW kernel: {path} runs elevated as {}", token.user.name);
     }
     crate::sched::spawn(move || {
-        let ended = crate::process::run(&path, &name, token);
+        let ended = crate::process::run(&path, &command_line, token);
         let notice = match ended {
             crate::process::Ended::Exited(code) => {
                 log!("OTW kernel: {name} exited with {code}");

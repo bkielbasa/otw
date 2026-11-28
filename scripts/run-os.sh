@@ -5,7 +5,8 @@
 # Settings: OS_IMAGE, VM_CPUS (8), VM_MEMORY (8G), VM_DISK (nvme; sata),
 # VM_DISPLAY (gtk; none), VM_NIC (virtio-net-pci; e1000, e1000e, igb),
 # VM_MONITOR (unix socket for the QEMU monitor), VM_QMP (unix socket for
-# QMP), VM_SERIAL (serial log file).
+# QMP), VM_SERIAL (serial log file), VM_DISK2 (a raw image attached as a
+# second disk: an NTFS volume, say).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -45,6 +46,7 @@ if [[ -z "$display" ]]; then
 fi
 display_args=(-display "$display")
 args=()
+[[ -n "${VM_DISK2:-}" ]] && args+=(-drive "file=$VM_DISK2,if=none,id=disk2,format=raw" -device nvme,drive=disk2,serial=OTW0002)
 [[ -n "${VM_MONITOR:-}" ]] && args+=(-monitor "unix:$VM_MONITOR,server,nowait")
 [[ -n "${VM_QMP:-}" ]] && args+=(-qmp "unix:$VM_QMP,server,nowait")
 [[ -n "${VM_PIDFILE:-}" ]] && args+=(-pidfile "$VM_PIDFILE")

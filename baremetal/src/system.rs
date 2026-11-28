@@ -2,13 +2,16 @@
 //! clock, the log, configuration, waiting, and files — drive C: (the FAT32
 //! partition) at `/C`. What programs write there goes to the disk and is
 //! there after a restart; on a disk that cannot be written it is kept in
-//! memory on top of the volume instead.
+//! memory on top of the volume instead. Other drives (NTFS volumes, D: on)
+//! are at `/D`, `/E`, ...: written to when that is safe, read-only
+//! otherwise.
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use otw_vm::fat32::Fat32FileSystem;
+use otw_vm::filesystem::{FileSystem, FsEntry};
 use otw_vm::platform::{FileInfo, System};
 
 use crate::sync::SpinLock;
@@ -40,6 +43,8 @@ fn configuration() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 pub struct Kernel {
     drive: Option<Fat32FileSystem>,
+    /// Drives after C: (D:, E:, ...), each with its letter.
+    others: Vec<(u8, alloc::boxed::Box<dyn FileSystem>)>,
     boot_unix_time: u64,
     /// Files written since boot (None: deleted), by lower-case path.
     files: SpinLock<BTreeMap<String, Option<(String, Vec<u8>)>>>,
@@ -62,8 +67,15 @@ impl Kernel {
             drive.set_clock(now_unix);
             log!("OTW kernel: drive C: {}", if drive.writable() { "written to the disk" } else { "read-only, changes kept in memory" });
         }
+        let mut others = Vec::new();
+        for ((place, mut fs), letter) in crate::disk::take_found().into_iter().zip(b'D'..=b'Z') {
+            fs.set_clock(now_unix);
+            log!("OTW kernel: drive {}: {} {:?} ({place}), {}", letter as char, fs.kind(), fs.label(), if fs.writable() { "written to the disk" } else { "read-only" });
+            others.push((letter, fs));
+        }
         Self {
             drive,
+            others,
             boot_unix_time,
             files: SpinLock::new(BTreeMap::new()),
             directories: SpinLock::new(BTreeSet::new()),
@@ -80,6 +92,29 @@ fn on_drive(path: &str) -> Option<String> {
     }
     let parts: Vec<&str> = rest.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
     Some(parts.join("/"))
+}
+
+/// Another drive's file system and the path within it (`/D/a/b` → D:,
+/// `a/b`), or None.
+fn split_other(path: &str) -> Option<(u8, String)> {
+    let path = path.replace('\\', "/");
+    let rest = path.strip_prefix('/')?;
+    let letter = *rest.as_bytes().first()?;
+    if !(b'D'..=b'Z').contains(&letter) || !(rest.len() == 1 || rest.as_bytes()[1] == b'/') {
+        return None;
+    }
+    let parts: Vec<&str> = rest[1..].split('/').filter(|p| !p.is_empty() && *p != ".").collect();
+    Some((letter, parts.join("/")))
+}
+
+fn file_info(entry: FsEntry, boot: u64) -> FileInfo {
+    FileInfo {
+        name: entry.name,
+        directory: entry.directory,
+        size: entry.size,
+        modified: if entry.modified != 0 { entry.modified } else { boot },
+        short_name: entry.short_name,
+    }
 }
 
 fn key(path: &str) -> String {
@@ -105,6 +140,39 @@ fn note_failure(what: &str, path: &str, error: otw_vm::fat32::Fat32Error) -> boo
 }
 
 impl Kernel {
+    /// The drive after C: a path is on, and the path within it.
+    fn other(&self, path: &str) -> Option<(&dyn FileSystem, String)> {
+        let (letter, rest) = split_other(path)?;
+        self.others.iter().find(|(l, _)| *l == letter).map(|(_, fs)| (fs.as_ref(), rest))
+    }
+
+    /// A failed change on another drive, for the log (not what programs
+    /// try and expect to fail).
+    fn other_result(what: &str, path: &str, result: Result<(), otw_vm::filesystem::FsError>) -> bool {
+        match result {
+            Ok(()) => true,
+            Err(error) => {
+                if !error.expected() {
+                    log!("OTW kernel: {what} {path}: {error}");
+                }
+                false
+            }
+        }
+    }
+
+    /// Settings about the other drives: where each is, its file system and
+    /// label.
+    fn drive_settings(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for (letter, fs) in &self.others {
+            let l = *letter as char;
+            out.push((alloc::format!("OTW_DRIVE_{l}"), alloc::format!("/{l}")));
+            out.push((alloc::format!("OTW_DRIVE_{l}_FS"), fs.kind().to_string()));
+            out.push((alloc::format!("OTW_DRIVE_{l}_LABEL"), fs.label()));
+        }
+        out
+    }
+
     /// Drive C: when what is written goes to it.
     fn writable_drive(&self) -> Option<&Fat32FileSystem> {
         self.drive.as_ref().filter(|drive| drive.writable())
@@ -155,11 +223,14 @@ impl System for Kernel {
     }
 
     fn env(&self, name: &str) -> Option<String> {
+        if name.starts_with("OTW_DRIVE_") && !name.starts_with("OTW_DRIVE_C") {
+            return self.drive_settings().into_iter().find(|(n, _)| n == name).map(|(_, v)| v);
+        }
         configuration().find(|(n, _)| *n == name).map(|(_, v)| v.to_string())
     }
 
     fn vars(&self) -> Vec<(String, String)> {
-        configuration().map(|(n, v)| (n.to_string(), v.to_string())).collect()
+        configuration().map(|(n, v)| (n.to_string(), v.to_string())).chain(self.drive_settings()).collect()
     }
 
     fn sleep_us(&self, us: u64) {
@@ -201,6 +272,9 @@ impl System for Kernel {
     }
 
     fn read_file(&self, path: &str) -> Option<Vec<u8>> {
+        if let Some((fs, rest)) = self.other(path) {
+            return fs.read_file(&rest).ok();
+        }
         let path = on_drive(path)?;
         if let Some(entry) = self.files.lock().get(&key(&path)) {
             return entry.as_ref().map(|(_, data)| data.clone());
@@ -209,6 +283,9 @@ impl System for Kernel {
     }
 
     fn write_file(&self, path: &str, data: &[u8]) -> bool {
+        if let Some((fs, rest)) = self.other(path) {
+            return Self::other_result("writing", path, fs.write_file(&rest, data));
+        }
         let Some(path) = on_drive(path) else { return false };
         if let Some(drive) = self.writable_drive() {
             return drive.write_file(&path, data).map_or_else(|e| note_failure("writing", &path, e), |()| true);
@@ -221,6 +298,9 @@ impl System for Kernel {
     }
 
     fn info(&self, path: &str) -> Option<FileInfo> {
+        if let Some((fs, rest)) = self.other(path) {
+            return fs.info(&rest).ok().map(|e| file_info(e, self.boot_unix_time));
+        }
         let path = on_drive(path)?;
         if let Some(entry) = self.files.lock().get(&key(&path)) {
             return entry.as_ref().map(|(name, data)| FileInfo {
@@ -238,6 +318,9 @@ impl System for Kernel {
     }
 
     fn list(&self, path: &str) -> Option<Vec<FileInfo>> {
+        if let Some((fs, rest)) = self.other(path) {
+            return fs.list(&rest).ok().map(|entries| entries.into_iter().map(|e| file_info(e, self.boot_unix_time)).collect());
+        }
         let path = on_drive(path)?;
         let k = key(&path);
         let made = self.directories.lock().contains(&k);
@@ -265,6 +348,9 @@ impl System for Kernel {
     }
 
     fn create_dir(&self, path: &str) -> bool {
+        if let Some((fs, rest)) = self.other(path) {
+            return Self::other_result("making directory", path, fs.create_dir(&rest));
+        }
         let Some(path) = on_drive(path) else { return false };
         if let Some(drive) = self.writable_drive() {
             return drive.create_dir(&path).map_or_else(|e| note_failure("making directory", &path, e), |()| true);
@@ -277,6 +363,9 @@ impl System for Kernel {
     }
 
     fn remove(&self, path: &str) -> bool {
+        if let Some((fs, rest)) = self.other(path) {
+            return Self::other_result("removing", path, fs.remove(&rest));
+        }
         let Some(drive_path) = on_drive(path) else { return false };
         if let Some(drive) = self.writable_drive() {
             return drive.remove(&drive_path).map_or_else(|e| note_failure("removing", &drive_path, e), |()| true);
@@ -291,6 +380,18 @@ impl System for Kernel {
     }
 
     fn rename(&self, from: &str, to: &str) -> bool {
+        match (split_other(from), split_other(to)) {
+            (Some((a, _)), Some((b, _))) if a == b => {
+                let (Some((fs, from_rest)), Some((_, to_rest))) = (self.other(from), self.other(to)) else { return false };
+                return Self::other_result("renaming", from, fs.rename(&from_rest, &to_rest));
+            }
+            // Between drives: copied, then removed.
+            (None, None) => {}
+            _ => {
+                let Some(data) = self.read_file(from) else { return false };
+                return self.write_file(to, &data) && self.remove(from);
+            }
+        }
         if let Some(drive) = self.writable_drive() {
             let (Some(from), Some(to)) = (on_drive(from), on_drive(to)) else { return false };
             return drive.rename(&from, &to).map_or_else(|e| note_failure("renaming", &from, e), |()| true);

@@ -1,6 +1,6 @@
 //! Disks: what a driver offers (whole sectors), the partitions on them
-//! (GPT), and a partition as a FAT32 volume, read through a cache and
-//! written through it to the disk.
+//! (GPT, or an MBR), and a partition as a volume (FAT32, NTFS), read
+//! through a cache and written through it to the disk.
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -37,7 +37,13 @@ pub struct Partition {
     pub name: String,
     pub first_lba: u64,
     pub last_lba: u64,
+    /// The GPT partition type (zeros: from an MBR, or the whole disk).
+    pub type_guid: [u8; 16],
 }
+
+/// The GPT type of Windows' basic data partitions (NTFS, FAT):
+/// EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 as stored.
+pub const BASIC_DATA: [u8; 16] = [0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7];
 
 /// The partitions in a disk's GPT.
 pub fn partitions(disk: &Arc<dyn Disk>) -> Vec<Partition> {
@@ -71,9 +77,109 @@ pub fn partitions(disk: &Arc<dyn Disk>) -> Vec<Partition> {
             name: String::from_utf16_lossy(&units),
             first_lba: u64_at(e, 32),
             last_lba: u64_at(e, 40),
+            type_guid: e[0..16].try_into().unwrap(),
         });
     }
     found
+}
+
+/// The partitions an MBR lists (none when the disk has a GPT): primary
+/// ones and the logical ones in extended partitions, with their types.
+pub fn mbr_partitions(disk: &Arc<dyn Disk>) -> Vec<(u8, Partition)> {
+    let size = disk.sector_size();
+    let mut sector = vec![0u8; size];
+    if size < 512 || disk.read(0, &mut sector).is_err() {
+        return Vec::new();
+    }
+    use otw_vm::filesystem::{is_extended, mbr_entries, MBR_GPT_PROTECTIVE};
+    let entries = |sector: &[u8]| -> Vec<(u8, u64, u64)> { mbr_entries(sector).into_iter().map(|e| (e.kind, e.start, e.count)).collect() };
+    let primary = entries(&sector);
+    if primary.iter().any(|&(kind, ..)| kind == MBR_GPT_PROTECTIVE) {
+        return Vec::new();
+    }
+    let sectors = disk.sectors();
+    let make = |kind: u8, start: u64, count: u64| -> Option<(u8, Partition)> {
+        (start + count <= sectors).then(|| (kind, Partition { disk: disk.clone(), name: String::new(), first_lba: start, last_lba: start + count - 1, type_guid: [0; 16] }))
+    };
+    let mut found = Vec::new();
+    for (kind, start, count) in primary {
+        if !is_extended(kind) {
+            found.extend(make(kind, start, count));
+            continue;
+        }
+        // Logical partitions: a chain of extended boot records.
+        let mut ebr = start;
+        for _ in 0..128 {
+            if ebr >= sectors || disk.read(ebr, &mut sector).is_err() {
+                break;
+            }
+            let chain = entries(&sector);
+            let Some(&(kind, rel, count)) = chain.first() else { break };
+            found.extend(make(kind, ebr + rel, count));
+            match chain.get(1) {
+                Some(&(kind, next, _)) if is_extended(kind) && next != 0 => ebr = start + next,
+                _ => break,
+            }
+        }
+    }
+    found
+}
+
+/// What a partition starts with: its boot sector (512 bytes).
+fn boot_sector(partition: &Partition) -> Option<Vec<u8>> {
+    let mut sector = vec![0u8; partition.disk.sector_size().max(512)];
+    partition.disk.read(partition.first_lba, &mut sector[..partition.disk.sector_size()]).ok()?;
+    sector.truncate(512);
+    Some(sector)
+}
+
+/// NTFS volumes on a disk: in GPT basic data partitions, MBR partitions
+/// of type 7, or the whole disk (no partition table).
+pub fn ntfs_partitions(disk: &Arc<dyn Disk>) -> Vec<Partition> {
+    let gpt = partitions(disk);
+    let whole = Partition { disk: disk.clone(), name: String::new(), first_lba: 0, last_lba: disk.sectors().saturating_sub(1), type_guid: [0; 16] };
+    let candidates: Vec<Partition> = if !gpt.is_empty() {
+        gpt.into_iter().filter(|p| p.type_guid == BASIC_DATA).collect()
+    } else if boot_sector(&whole).is_some_and(|b| otw_vm::ntfs::is_ntfs_boot_sector(&b)) {
+        // No partition table: the whole disk is the volume (its boot
+        // code would read as an MBR's entries).
+        vec![whole]
+    } else {
+        mbr_partitions(disk).into_iter().filter(|(kind, _)| *kind == otw_vm::filesystem::MBR_NTFS).map(|(_, p)| p).collect()
+    };
+    candidates
+        .into_iter()
+        .filter(|p| p.last_lba > p.first_lba && boot_sector(p).is_some_and(|b| otw_vm::ntfs::is_ntfs_boot_sector(&b)))
+        .collect()
+}
+
+/// The drives found besides C: (D: on), for the kernel to serve.
+static FOUND: SpinLock<Vec<(String, alloc::boxed::Box<dyn otw_vm::filesystem::FileSystem>)>> = SpinLock::new(Vec::new());
+
+/// Mount the NTFS volumes on a disk (read-only unless that is safe).
+pub fn find_ntfs(disk: &Arc<dyn Disk>) {
+    for partition in ntfs_partitions(disk) {
+        let volume = Arc::new(PartitionVolume::new(&partition));
+        let place = alloc::format!("{} at sector {}", disk.name(), partition.first_lba);
+        match otw_vm::ntfs::NtfsFileSystem::from_volume(volume) {
+            Ok(fs) => {
+                crate::log!(
+                    "OTW kernel: NTFS {}.{} volume {:?} on {place}: {}",
+                    fs.version().0,
+                    fs.version().1,
+                    fs.volume_label(),
+                    fs.read_only_reason().map(|why| alloc::format!("read-only ({why})")).unwrap_or_else(|| "written to".into())
+                );
+                FOUND.lock().push((place, alloc::boxed::Box::new(fs)));
+            }
+            Err(error) => crate::log!("OTW kernel: NTFS volume on {place} cannot be read: {error}"),
+        }
+    }
+}
+
+/// The drives found, taken (once).
+pub fn take_found() -> Vec<(String, alloc::boxed::Box<dyn otw_vm::filesystem::FileSystem>)> {
+    core::mem::take(&mut *FOUND.lock())
 }
 
 const BLOCK: u64 = 64 * 1024;

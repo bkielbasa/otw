@@ -308,6 +308,7 @@ fn find_disks() -> (Vec<String>, Option<disk::fat32::Fat32FileSystem>) {
         let size_mib = disk.sectors() * disk.sector_size() as u64 >> 20;
         log!("OTW kernel: disk {} ({} MiB)", disk.name(), size_mib);
         names.push(alloc::format!("{} ({} MiB)", disk.name(), size_mib));
+        disk::find_ntfs(disk);
         for partition in disk::partitions(disk) {
             log!("OTW kernel:   partition {:?} at sector {}", partition.name, partition.first_lba);
             if drive_c.is_none() && partition.name == "OTW-C" {
