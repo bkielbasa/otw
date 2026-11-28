@@ -9,7 +9,7 @@ use crate::{
     win32::gdi::{self, sys_color, GdiObject, LogFont},
     win32::gfx::{self, Rect},
     win32::user::{
-        self, client_size, def_window_proc, hi, is_descendant, is_window, lo, make_long, send,
+        self, client_size, def_window_proc, WM_CREATE, hi, is_descendant, is_window, lo, make_long, send,
         set_focus, show_window, with_painter, CreateParams, Painter, WM_CHAR, WM_CLOSE, WM_COMMAND,
         WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
         WM_ENABLE, WM_ERASEBKGND, WM_GETDLGCODE, WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH,
@@ -701,6 +701,7 @@ fn static_proc<M: GuestMemory + ?Sized>(
                     send_draw_item(ctx, memory, window.parent, [5, window.id, 0, 1, 0, hwnd, hdc], (cw, ch));
                 }
                 0xE => paint_static_bitmap(ctx, memory, &window, hdc),
+                3 => paint_static_icon(ctx, memory, &window, hdc),
                 _ => {}
             }
             user::end_paint(ctx, hwnd, hdc);
@@ -724,20 +725,25 @@ fn static_proc<M: GuestMemory + ?Sized>(
             redraw(ctx, hwnd);
             0
         }
-        0x0170 | 0x0171 => 0, // STM_SETICON / STM_GETICON
-        // STM_SETIMAGE: keep the bitmap, answer the one it replaces.
-        STM_SETIMAGE if wparam == 0 => {
+        WM_CREATE => {
+            load_static_image(ctx, memory, hwnd);
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // STM_SETICON, and STM_SETIMAGE of a bitmap or an icon: keep the
+        // image, answer the one it replaces.
+        STM_SETICON | STM_SETIMAGE if msg == STM_SETICON || wparam <= 1 => {
+            let image = if msg == STM_SETICON { wparam } else { lparam };
             let previous = ctx
                 .shared
                 .borrow_mut()
                 .gui
                 .window_mut(hwnd)
-                .map(|w| std::mem::replace(&mut w.control.check, lparam))
+                .map(|w| std::mem::replace(&mut w.control.check, image))
                 .unwrap_or(0);
             redraw(ctx, hwnd);
             previous
         }
-        STM_GETIMAGE if wparam == 0 => ctx
+        STM_GETICON | STM_GETIMAGE if msg == STM_GETICON || wparam <= 1 => ctx
             .shared
             .borrow()
             .gui
@@ -750,6 +756,8 @@ fn static_proc<M: GuestMemory + ?Sized>(
     }
 }
 
+const STM_SETICON: u32 = 0x0170;
+const STM_GETICON: u32 = 0x0171;
 const STM_SETIMAGE: u32 = 0x0172;
 const STM_GETIMAGE: u32 = 0x0173;
 
@@ -807,6 +815,75 @@ fn paint_static_bitmap<M: GuestMemory + ?Sized>(
     });
 }
 
+/// An SS_ICON or SS_BITMAP static made with a resource name for a title
+/// ("#103" from a dialog template) loads that icon or bitmap from its
+/// module and, unless SS_CENTERIMAGE or SS_REALSIZECONTROL keep its size,
+/// takes the image's size.
+fn load_static_image<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+    let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
+        return;
+    };
+    let kind = window.style & 0x1F;
+    if (kind != 3 && kind != 0xE) || window.title.is_empty() {
+        return;
+    }
+    let name = match window.title.strip_prefix('#').map(str::parse::<u32>) {
+        Some(Ok(id)) => user::ResName::Id(id),
+        _ => user::ResName::Name(window.title.to_ascii_uppercase()),
+    };
+    let (image, size) = if kind == 3 {
+        match user::load_icon_named(ctx, memory, window.instance, &name) {
+            Some(icon) => (icon, Some((32, 32))),
+            None => return,
+        }
+    } else {
+        let bitmap = user::load_bitmap_named(ctx, memory, window.instance, &name);
+        let size = ctx.shared.borrow().gdi.bitmap_surface(bitmap).map(|s| (s.width, s.height));
+        (bitmap, size)
+    };
+    if image == 0 {
+        return;
+    }
+    let keep_size = window.style & 0x240 != 0;
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.control.check = image;
+        if let (Some((width, height)), false) = (size, keep_size) {
+            // The client area takes the image's size; borders stay.
+            let (cw, ch) = client_size(w);
+            w.width += width - cw;
+            w.height += height - ch;
+        }
+    }
+}
+
+/// An SS_ICON static: on its WM_CTLCOLORSTATIC background, the icon at its
+/// standard size at the top left, stretched over the control with
+/// SS_REALSIZECONTROL, centred with SS_CENTERIMAGE.
+fn paint_static_icon<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    window: &crate::win32::GuestWindow,
+    hdc: u32,
+) {
+    let (cw, ch) = client_size(window);
+    let (_, _, fill) = control_colors(ctx, memory, window.hwnd, WM_CTLCOLORSTATIC, hdc);
+    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        target.fill_rect(dctx.rect(0, 0, cw, ch), &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
+    });
+    let stretch = window.style & 0x40 != 0;
+    let want = if stretch { cw.max(1) } else { 32 };
+    let Some(image) = crate::win32::commctrl::icon_image(ctx, window.control.check, want) else {
+        return;
+    };
+    let (w, h) = if stretch { (cw, ch) } else { (image.width, image.height) };
+    let (x, y) = if window.style & 0x200 != 0 && !stretch {
+        ((cw - w) / 2, (ch - h) / 2)
+    } else {
+        (0, 0)
+    };
+    crate::win32::commctrl::draw_image(ctx, memory, hdc, x, y, &image, Some((w, h)), window.disabled);
+}
+
 // ── Edit ─────────────────────────────────────────────────────────────────
 
 fn edit_lines(text: &[u8]) -> Vec<(usize, usize)> {
@@ -827,6 +904,105 @@ fn edit_lines(text: &[u8]) -> Vec<(usize, usize)> {
     lines
 }
 
+/// `edit_lines` broken further to fit `width` pixels, when given: after
+/// the last space that fits, or inside a word longer than the line. A
+/// line ends before the space it breaks at.
+fn wrap_lines(text: &[u8], width: Option<i32>, advance: impl Fn(u8) -> i32) -> Vec<(usize, usize)> {
+    let hard = edit_lines(text);
+    let Some(width) = width.filter(|w| *w > 0) else {
+        return hard;
+    };
+    let mut lines = Vec::with_capacity(hard.len());
+    for (start, end) in hard {
+        let mut pos = start;
+        loop {
+            let (mut x, mut space, mut over) = (0, None, None);
+            for (i, &byte) in text.iter().enumerate().take(end).skip(pos) {
+                x += advance(byte);
+                if byte == b' ' {
+                    // Spaces may hang past the edge.
+                    space = Some(i);
+                } else if x > width {
+                    over = Some(i);
+                    break;
+                }
+            }
+            let Some(over) = over else {
+                lines.push((pos, end));
+                break;
+            };
+            let (line_end, next) = match space {
+                Some(space) => (space, space + 1),
+                None => (over.max(pos + 1), over.max(pos + 1)),
+            };
+            lines.push((pos, line_end));
+            pos = next;
+        }
+    }
+    lines
+}
+
+/// The face an edit control draws its text with.
+fn edit_face(shared: &crate::win32::SharedState, w: &crate::win32::GuestWindow) -> &'static gfx::FontFace {
+    let font = if w.font == 0 { gdi::STOCK_BASE + 17 * 4 } else { w.font };
+    shared.gdi.font(font).face()
+}
+
+/// Where a tab stops after a character in an edit control.
+fn edit_advance(face: &gfx::FontFace, byte: u8) -> i32 {
+    if byte == b'\t' {
+        face.advance(b' ') * 8
+    } else {
+        face.advance(byte)
+    }
+}
+
+/// The lines an edit control shows: one for a single-line control; a
+/// multiline one's lines wrapped to its width unless it scrolls sideways
+/// (ES_AUTOHSCROLL or WS_HSCROLL).
+fn window_edit_lines(shared: &crate::win32::SharedState, w: &crate::win32::GuestWindow) -> Vec<(usize, usize)> {
+    if w.style & 0x4 == 0 {
+        return vec![(0, w.text.len())];
+    }
+    let face = edit_face(shared, w);
+    let wraps = w.style & 0x80 == 0 && w.style & 0x0010_0000 == 0;
+    let width = wraps.then(|| client_size(w).0 - 2);
+    wrap_lines(&w.text, width, |b| edit_advance(face, b))
+}
+
+/// The row of `lines` holding byte `index`.
+fn line_of(lines: &[(usize, usize)], index: usize) -> usize {
+    lines
+        .iter()
+        .position(|(s, e)| index >= *s && index <= *e)
+        .unwrap_or(lines.len().saturating_sub(1))
+}
+
+/// Keeps a multiline edit's first shown line in range and its vertical
+/// scroll bar (WS_VSCROLL) in step with it.
+fn edit_sync_scroll(ctx: &ApiContext, hwnd: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(w) = shared.gui.window(hwnd) else {
+        return;
+    };
+    if w.style & 0x4 == 0 {
+        return;
+    }
+    let count = window_edit_lines(&shared, w).len() as i32;
+    let visible = (client_size(w).1 / edit_face(&shared, w).height).max(1);
+    let Some(w) = shared.gui.window_mut(hwnd) else {
+        return;
+    };
+    w.control.scroll_line = w.control.scroll_line.clamp(0, (count - visible).max(0));
+    if w.style & 0x0020_0000 != 0 {
+        let bar = (0, count - 1, w.control.scroll_line, visible as u32);
+        if w.scroll[1] != bar {
+            w.scroll[1] = bar;
+            w.nc_dirty = true;
+        }
+    }
+}
+
 fn edit_paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, hdc: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
@@ -840,7 +1016,10 @@ fn edit_paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
         WM_CTLCOLOREDIT
     };
     select_font(ctx, hwnd, hdc);
-    let (text_color, bk_color, fill) = control_colors(ctx, memory, hwnd, message, hdc);
+    let (text_color, bk_color, mut fill) = control_colors(ctx, memory, hwnd, message, hdc);
+    if let Some(color) = rich_background(&window) {
+        fill = gfx::Fill::Solid(color);
+    }
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let font = {
         let shared = ctx.shared.borrow();
@@ -853,6 +1032,7 @@ fn edit_paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
         shared.gdi.font(attrs.font)
     };
     let face = font.face();
+    let lines = window_edit_lines(&ctx.shared.borrow(), &window);
     let password = window.style & 0x20 != 0;
     let display: Vec<u8> = if password {
         vec![b'*'; window.text.len()]
@@ -892,11 +1072,6 @@ fn edit_paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
             gfx::colorref_to_rgb(text_color)
         };
         let _ = bk_color;
-        let lines = if multiline {
-            edit_lines(&display)
-        } else {
-            vec![(0, display.len())]
-        };
         let line_height = face.height;
         let total_height = if multiline {
             line_height * lines.len() as i32
@@ -976,6 +1151,8 @@ fn edit_set_text(ctx: &ApiContext, hwnd: u32, text: Vec<u8>) {
         w.control.scroll_line = 0;
         w.text = text;
     }
+    drop(shared);
+    edit_sync_scroll(ctx, hwnd);
 }
 
 fn edit_replace<M: GuestMemory + ?Sized>(
@@ -1030,22 +1207,27 @@ fn edit_replace<M: GuestMemory + ?Sized>(
 
 fn edit_scroll_to_caret(ctx: &ApiContext, hwnd: u32) {
     let mut shared = ctx.shared.borrow_mut();
-    let Some(w) = shared.gui.window_mut(hwnd) else {
+    let Some(w) = shared.gui.window(hwnd) else {
         return;
     };
     if w.style & 0x4 == 0 {
         return;
     }
-    let face = gfx::pick_face(13, false);
+    let face = edit_face(&shared, w);
     let (_, ch) = client_size(w);
     let visible = (ch / face.height).max(1);
     let caret = w.control.caret.min(w.text.len());
-    let line = w.text[..caret].iter().filter(|b| **b == b'\n').count() as i32;
+    let line = line_of(&window_edit_lines(&shared, w), caret) as i32;
+    let Some(w) = shared.gui.window_mut(hwnd) else {
+        return;
+    };
     if line < w.control.scroll_line {
         w.control.scroll_line = line;
     } else if line >= w.control.scroll_line + visible {
         w.control.scroll_line = line - visible + 1;
     }
+    drop(shared);
+    edit_sync_scroll(ctx, hwnd);
 }
 
 fn edit_hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> usize {
@@ -1053,13 +1235,9 @@ fn edit_hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> usize {
     let Some(w) = shared.gui.window(hwnd) else {
         return 0;
     };
-    let face = gfx::pick_face(13, false);
+    let face = edit_face(&shared, w);
     let multiline = w.style & 0x4 != 0;
-    let lines = if multiline {
-        edit_lines(&w.text)
-    } else {
-        vec![(0, w.text.len())]
-    };
+    let lines = window_edit_lines(&shared, w);
     let row = if multiline {
         ((y - 1) / face.height + w.control.scroll_line).clamp(0, lines.len() as i32 - 1) as usize
     } else {
@@ -1068,7 +1246,7 @@ fn edit_hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> usize {
     let (start, end) = lines[row];
     let mut pen = 1;
     for index in start..end {
-        let advance = face.advance(w.text[index]);
+        let advance = edit_advance(face, w.text[index]);
         if x < pen + advance / 2 {
             return index;
         }
@@ -1079,16 +1257,16 @@ fn edit_hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> usize {
 
 fn edit_move(ctx: &ApiContext, hwnd: u32, vk: u32, shift: bool, control: bool) {
     let mut shared = ctx.shared.borrow_mut();
-    let Some(w) = shared.gui.window_mut(hwnd) else {
+    let Some(w) = shared.gui.window(hwnd) else {
         return;
     };
     let text = w.text.clone();
     let caret = w.control.caret.min(text.len());
-    let lines = edit_lines(&text);
-    let row = lines
-        .iter()
-        .position(|(s, e)| caret >= *s && caret <= *e)
-        .unwrap_or(0);
+    let lines = window_edit_lines(&shared, w);
+    let Some(w) = shared.gui.window_mut(hwnd) else {
+        return;
+    };
+    let row = line_of(&lines, caret);
     let new = match vk {
         0x25 => {
             if control {
@@ -1474,20 +1652,16 @@ fn edit_proc<M: GuestMemory + ?Sized>(
             .borrow()
             .gui
             .window(hwnd)
-            .map(|w| edit_lines(&w.text).len() as u32)
+            .map(|w| window_edit_lines(&ctx.shared.borrow(), w).len() as u32)
             .unwrap_or(1),
         0x00BB => {
             let shared = ctx.shared.borrow();
             let Some(w) = shared.gui.window(hwnd) else {
                 return 0;
             };
-            let lines = edit_lines(&w.text);
+            let lines = window_edit_lines(&shared, w);
             let line = if wparam as i32 == -1 {
-                let caret = w.control.caret.min(w.text.len());
-                lines
-                    .iter()
-                    .position(|(s, e)| caret >= *s && caret <= *e)
-                    .unwrap_or(0)
+                line_of(&lines, w.control.caret.min(w.text.len()))
             } else {
                 wparam as usize
             };
@@ -1510,7 +1684,7 @@ fn edit_proc<M: GuestMemory + ?Sized>(
             } else {
                 wparam as usize
             };
-            edit_lines(&w.text)
+            window_edit_lines(&shared, w)
                 .iter()
                 .find(|(s, e)| index >= *s && index <= *e)
                 .map(|(s, e)| (e - s) as u32)
@@ -1527,7 +1701,7 @@ fn edit_proc<M: GuestMemory + ?Sized>(
                 let Some(w) = shared.gui.window(hwnd) else {
                     return 0;
                 };
-                edit_lines(&w.text)
+                window_edit_lines(&shared, w)
                     .get(wparam as usize)
                     .copied()
                     .unwrap_or((0, 0))
@@ -1565,10 +1739,7 @@ fn edit_proc<M: GuestMemory + ?Sized>(
             } else {
                 wparam as usize
             };
-            w.text[..index.min(w.text.len())]
-                .iter()
-                .filter(|b| **b == b'\n')
-                .count() as u32
+            line_of(&window_edit_lines(&shared, w), index.min(w.text.len())) as u32
         }
         0x00CB | 0x00CC | 0x00D3 => 1,
         0x00CE => ctx
@@ -1606,8 +1777,40 @@ fn edit_proc<M: GuestMemory + ?Sized>(
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.scroll_line = (w.control.scroll_line + lparam as i32).max(0);
             }
+            edit_sync_scroll(ctx, hwnd);
             redraw(ctx, hwnd);
             1
+        }
+        // WM_VSCROLL from the control's scroll bar, WM_MOUSEWHEEL.
+        user::WM_VSCROLL | 0x020A if multiline => {
+            let (line, page) = {
+                let shared = ctx.shared.borrow();
+                let Some(w) = shared.gui.window(hwnd) else {
+                    return 0;
+                };
+                let visible = (client_size(w).1 / edit_face(&shared, w).height).max(1);
+                (w.control.scroll_line, visible)
+            };
+            let target = if msg == 0x020A {
+                line - (wparam >> 16) as i16 as i32 / 120 * 3
+            } else {
+                match wparam & 0xFFFF {
+                    0 => line - 1,
+                    1 => line + 1,
+                    2 => line - page,
+                    3 => line + page,
+                    4 | 5 => (wparam >> 16) as i32,
+                    6 => 0,
+                    7 => i32::MAX / 2,
+                    _ => line,
+                }
+            };
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.scroll_line = target.max(0);
+            }
+            edit_sync_scroll(ctx, hwnd);
+            redraw(ctx, hwnd);
+            0
         }
         0x0300 | 0x0301 => {
             // WM_CUT / WM_COPY (never from password fields).
@@ -2789,7 +2992,7 @@ fn rich_edit_proc<M: GuestMemory + ?Sized>(
 ) -> u32 {
     const EM_EXGETSEL: u32 = 0x434;
     const EM_STREAMIN: u32 = 0x449;
-    const SF_RTF: u32 = 2;
+    const EM_SETBKGNDCOLOR: u32 = 0x443;
     match msg {
         EM_STREAMIN => {
             // EDITSTREAM { cookie, error, callback(cookie, buffer, size, &read) }
@@ -2808,7 +3011,7 @@ fn rich_edit_proc<M: GuestMemory + ?Sized>(
                 data.extend(memory.read_bytes(buffer, read as usize).unwrap_or_default());
             }
             ctx.shared.borrow_mut().heap.free(buffer);
-            let text = if wparam & SF_RTF != 0 || data.starts_with(b"{\\rtf") { rtf_text(&data) } else { data };
+            let text = streamed_text(wparam, data);
             let copy = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 + 1).unwrap_or(0);
             let _ = memory.write_bytes(copy, &[text.as_slice(), &[0]].concat());
             edit_proc(ctx, memory, hwnd, WM_SETTEXT, 0, copy);
@@ -2819,12 +3022,59 @@ fn rich_edit_proc<M: GuestMemory + ?Sized>(
             let _ = memory.write_bytes(lparam, &[0; 8]);
             0
         }
+        EM_SETBKGNDCOLOR => {
+            // wparam != 0: back to the system window colour.
+            let color = (wparam == 0).then(|| gfx::colorref_to_rgb(lparam));
+            let previous = ctx.shared.borrow_mut().gui.window_mut(hwnd).map(|w| {
+                let previous = rich_background(w).unwrap_or_else(|| sys_color(5));
+                w.props.retain(|(name, _)| name != RICH_BACKGROUND);
+                if let Some(color) = color {
+                    w.props.push((RICH_BACKGROUND.into(), color));
+                }
+                previous
+            });
+            redraw(ctx, hwnd);
+            gfx::rgb_to_colorref(previous.unwrap_or_else(|| sys_color(5)))
+        }
         // Rich edit messages (formatting, events, options, targets).
         0x435..=0x45F => match msg {
             0x444 | 0x448 => 1, // EM_SETCHARFORMAT, EM_SETTARGETDEVICE
             _ => 0,
         },
         _ => edit_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+
+/// The window property holding a rich edit control's EM_SETBKGNDCOLOR.
+const RICH_BACKGROUND: &str = "OTW_RichBackground";
+
+/// The background colour a rich edit control was given, if any.
+fn rich_background(w: &crate::win32::GuestWindow) -> Option<gfx::Rgb> {
+    w.props.iter().find(|(name, _)| name == RICH_BACKGROUND).map(|(_, color)| *color)
+}
+
+/// The text an EM_STREAMIN gave a rich edit control, as the control's ANSI
+/// text: RTF reduced to its words, and UTF-16 (SF_UNICODE, or a
+/// byte-order mark) converted.
+fn streamed_text(format: u32, data: Vec<u8>) -> Vec<u8> {
+    const SF_RTF: u32 = 2;
+    const SF_UNICODE: u32 = 0x10;
+    if format & SF_RTF != 0 || data.starts_with(b"{\\rtf") {
+        return rtf_text(&data);
+    }
+    let bom = data.starts_with(&[0xFF, 0xFE]);
+    if format & SF_UNICODE == 0 && !bom {
+        return data;
+    }
+    let units: Vec<u16> = data[if bom { 2 } else { 0 }..]
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    let text = crate::win32::unicode::wide_to_ansi(&units);
+    if text.starts_with(b"{\\rtf") {
+        rtf_text(&text)
+    } else {
+        text
     }
 }
 
@@ -3306,6 +3556,28 @@ pub fn create_dialog<M: GuestMemory + ?Sized>(
     }
 }
 
+/// The window styles of a dialog made from a template with `style` and
+/// `ex_style`: DS_MODALFRAME adds a dialog frame; DS_CONTROL (a dialog
+/// inside another, like a wizard page) loses its caption and system menu
+/// and lets the parent tab into it.
+fn dialog_styles(style: u32, ex_style: u32) -> (u32, u32) {
+    const DS_MODALFRAME: u32 = 0x80;
+    const DS_CONTROL: u32 = 0x400;
+    const WS_SYSMENU: u32 = 0x0008_0000;
+    const WS_EX_CONTROLPARENT: u32 = 0x0001_0000;
+    let mut window_style = style & !WS_VISIBLE;
+    let mut ex = ex_style;
+    if style & DS_MODALFRAME != 0 {
+        window_style |= user::WS_DLGFRAME;
+        ex |= user::WS_EX_DLGMODALFRAME;
+    }
+    if style & DS_CONTROL != 0 {
+        window_style &= !(user::WS_CAPTION | WS_SYSMENU);
+        ex |= WS_EX_CONTROLPARENT;
+    }
+    (window_style, ex)
+}
+
 /// Create a dialog from a parsed template.
 #[allow(clippy::too_many_arguments)]
 pub fn create_dialog_from<M: GuestMemory + ?Sized>(
@@ -3322,16 +3594,7 @@ pub fn create_dialog_from<M: GuestMemory + ?Sized>(
     let (bx, by) = base_units();
     let to_px = |value: i32, base: i32, div: i32| (value * base + div / 2) / div;
     let (width, height) = (to_px(cx, bx, 4), to_px(cy, by, 8));
-    let mut window_style = style & !WS_VISIBLE;
-    if style & 0x80 != 0 {
-        window_style |= user::WS_DLGFRAME;
-    }
-    let ex = ex_style
-        | if style & 0x80 != 0 {
-            user::WS_EX_DLGMODALFRAME
-        } else {
-            0
-        };
+    let (window_style, ex) = dialog_styles(style, ex_style);
     let (l, t, r, b) = user::nc_insets_for(window_style, ex, false);
     let (owner_x, owner_y) = if owner != 0 {
         user::client_screen_origin(&ctx.shared.borrow().gui, owner)
@@ -4766,7 +5029,7 @@ mod tests {
             .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface: picture, dib: None }));
         assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_SETIMAGE, 0, bitmap), 0);
         assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_GETIMAGE, 0, 0), bitmap);
-        assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_SETIMAGE, 1, 0x1234), 0); // icons: not kept
+        assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_SETIMAGE, 2, 0x1234), 0); // cursors: not kept
         assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_GETIMAGE, 0, 0), bitmap);
 
         // Painted into a 4x3 memory bitmap that starts black.
@@ -4796,6 +5059,83 @@ mod tests {
         stretched.style |= 0x40;
         paint_static_bitmap(&ctx, &mut memory, &stretched, hdc);
         assert_eq!(pixels(&ctx)[4], Some(0xFFFFFF));
+    }
+
+    #[test]
+    fn icon_statics_draw_their_icon_over_their_background() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = 0x500;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+            hwnd,
+            class: "Static".into(),
+            style: 0x5000_0003, // WS_CHILD | WS_VISIBLE | SS_ICON
+            width: 40,
+            height: 40,
+            ..Default::default()
+        });
+        // A 2x2 icon: red, a transparent pixel, then two blue ones.
+        let image = crate::win32::icon::IconImage {
+            width: 2,
+            height: 2,
+            pixels: vec![Some(0xFF0000), None, Some(0x0000FF), Some(0x0000FF)],
+        };
+        let icon = 0x0050_0123;
+        ctx.shared.borrow_mut().gui.icons.insert(
+            icon,
+            crate::win32::icon::Icon { large: image.clone(), small: image },
+        );
+        assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_SETICON, icon, 0), 0);
+        assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_GETICON, 0, 0), icon);
+        assert_eq!(static_proc(&ctx, &mut memory, hwnd, STM_GETIMAGE, 1, 0), icon);
+
+        let target = ctx
+            .shared
+            .borrow_mut()
+            .gdi
+            .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(40, 40, 24), dib: None }));
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| {
+            gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value
+        };
+        let hdc = call(&mut memory, "CreateCompatibleDC", &[0]);
+        call(&mut memory, "SelectObject", &[hdc, target]);
+        let window = ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
+        paint_static_icon(&ctx, &mut memory, &window, hdc);
+        let shared = ctx.shared.borrow();
+        let s = shared.gdi.bitmap_surface(target).unwrap();
+        let background = sys_color(15);
+        // Scaled to the standard 32 pixels at the top left; its
+        // transparent corner and the rest of the control show the background.
+        assert_eq!(s.get(0, 0), Some(0xFF0000));
+        assert_eq!(s.get(20, 0), Some(background));
+        assert_eq!(s.get(0, 20), Some(0x0000FF));
+        assert_eq!(s.get(31, 31), Some(0x0000FF));
+        assert_eq!(s.get(35, 35), Some(background));
+    }
+
+    #[test]
+    fn dialogs_inside_dialogs_have_no_caption() {
+        // A wizard page: WS_CHILD | WS_CAPTION | DS_CONTROL | DS_SETFONT.
+        let (style, ex) = dialog_styles(0x40c0_0440, 0);
+        assert_eq!(style & user::WS_CAPTION, 0);
+        assert_eq!(ex & 0x0001_0000, 0x0001_0000);
+        // A top-level dialog keeps its caption and gets a frame.
+        let (style, ex) = dialog_styles(0x10c8_0080, 0);
+        assert_eq!(style & user::WS_CAPTION, user::WS_CAPTION);
+        assert_eq!(style & WS_VISIBLE, 0);
+        assert_eq!(ex & user::WS_EX_DLGMODALFRAME, user::WS_EX_DLGMODALFRAME);
+    }
+
+    #[test]
+    fn rich_edits_take_unicode_and_rtf_streams() {
+        let wide = |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+        assert_eq!(streamed_text(1, b"plain".to_vec()), b"plain");
+        assert_eq!(streamed_text(0x11, wide("COPYING\r\n")), b"COPYING\r\n");
+        let mut with_bom = vec![0xFF, 0xFE];
+        with_bom.extend(wide("Hi"));
+        assert_eq!(streamed_text(1, with_bom), b"Hi");
+        assert_eq!(streamed_text(2, b"{\\rtf1 Hello\\par}".to_vec()), b"Hello\r\n");
+        assert_eq!(streamed_text(0x11, wide("{\\rtf1 Hi}")), b"Hi");
     }
 
     #[test]

@@ -274,6 +274,17 @@ fn parse_int(text: &[u8]) -> Option<u32> {
     Some(if negative { value.wrapping_neg() } else { value })
 }
 
+/// GetPrivateProfileInt's answer for a key's value: `default` when the key
+/// is missing or empty (Windows reads the value as a string first and
+/// parses only a non-empty one; InstallOptions writes "CancelEnabled="
+/// and expects its -1 default back).
+fn int_value(value: Option<Vec<u8>>, default: u32) -> u32 {
+    value
+        .filter(|v| !trim(v).is_empty())
+        .and_then(|v| parse_int(&v))
+        .unwrap_or(default)
+}
+
 /// Values are returned without one pair of surrounding quotes.
 fn unquote(value: Vec<u8>) -> Vec<u8> {
     match value.as_slice() {
@@ -320,8 +331,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let (Some(section), Some(key)) = (arg(memory, args[0], wide), arg(memory, args[1], wide)) else {
                 return ok(args[2]);
             };
-            let value = load(ctx, &file).get(&section, &key).and_then(|v| parse_int(&v));
-            ok(value.unwrap_or(args[2]))
+            ok(int_value(load(ctx, &file).get(&section, &key), args[2]))
         }
         "GetPrivateProfileSectionNames" => {
             let ini = load(ctx, &file_arg(2, memory));
@@ -461,5 +471,14 @@ mod tests {
         assert_eq!(parse_int(b"0x1F"), Some(31));
         assert_eq!(parse_int(b"-3"), Some(-3i32 as u32));
         assert_eq!(parse_int(b"x"), Some(0));
+    }
+
+    #[test]
+    fn empty_integers_take_the_default() {
+        assert_eq!(int_value(Some(b"".to_vec()), u32::MAX), u32::MAX);
+        assert_eq!(int_value(Some(b"  ".to_vec()), 7), 7);
+        assert_eq!(int_value(None, 7), 7);
+        assert_eq!(int_value(Some(b"0".to_vec()), 7), 0);
+        assert_eq!(int_value(Some(b"abc".to_vec()), 7), 0);
     }
 }

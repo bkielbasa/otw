@@ -1648,6 +1648,14 @@ fn find_class<'a>(gui: &'a GuiState, class_va_or_name: &str) -> Option<&'a Guest
 
 fn class_name_from<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> String {
     if va < 0x10000 {
+        return class_name_of_atom(ctx, va);
+    }
+    String::from_utf8_lossy(&read_cstr(memory, va)).into_owned()
+}
+
+/// The name of the class with atom `va` (the built-in ones included).
+pub fn class_name_of_atom(ctx: &ApiContext, va: u32) -> String {
+    {
         let shared = ctx.shared.borrow();
         if let Some(class) = shared.gui.classes.iter().find(|c| c.atom == va) {
             return class.name.clone();
@@ -1663,7 +1671,29 @@ fn class_name_from<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va
             _ => format!("#{va}"),
         };
     }
-    String::from_utf8_lossy(&read_cstr(memory, va)).into_owned()
+}
+
+/// `FindWindowEx`: the first window, from the top of the z-order, among
+/// the children of `parent` (top-level windows when 0) after `after`, with
+/// the class and title asked for (any when None).
+pub fn find_window(gui: &GuiState, parent: u32, after: u32, class: Option<&str>, title: Option<&str>) -> u32 {
+    let mut siblings = gui
+        .windows
+        .iter()
+        .rev()
+        .filter(|w| if parent == 0 { w.style & WS_CHILD == 0 } else { w.parent == parent });
+    if after != 0 {
+        // Skip up to and including `after`.
+        if !siblings.by_ref().any(|w| w.hwnd == after) {
+            return 0;
+        }
+    }
+    siblings
+        .find(|w| {
+            class.is_none_or(|c| w.class.eq_ignore_ascii_case(c)) && title.is_none_or(|t| w.title == t)
+        })
+        .map(|w| w.hwnd)
+        .unwrap_or(0)
 }
 
 /// Parameters of `CreateWindowExA`.
@@ -3781,6 +3811,7 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
         "s" => {
             let path = parts.get(1).map(|p| p.to_string()).unwrap_or_default();
             drop(shared);
+            debug_windows(ctx);
             write_screenshot(ctx, &path);
             return true;
         }
@@ -3803,6 +3834,15 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
 /// Write a PPM of all top-level windows composited on a teal desktop when
 /// `OTW_SCREENSHOT` names a file. Used for headless verification.
 pub fn dump_screenshot(ctx: &ApiContext) {
+    debug_windows(ctx);
+    let Ok(path) = std::env::var("OTW_SCREENSHOT") else {
+        return;
+    };
+    write_screenshot(ctx, &path);
+}
+
+/// With `OTW_DEBUG_WINDOWS` set, prints every window, class and menu.
+fn debug_windows(ctx: &ApiContext) {
     if std::env::var_os("OTW_DEBUG_WINDOWS").is_some() {
         let shared = ctx.shared.borrow();
         for w in &shared.gui.windows {
@@ -3825,10 +3865,6 @@ pub fn dump_screenshot(ctx: &ApiContext) {
             eprintln!("[menu] {handle:#x} {items:?}");
         }
     }
-    let Ok(path) = std::env::var("OTW_SCREENSHOT") else {
-        return;
-    };
-    write_screenshot(ctx, &path);
 }
 
 /// Composite all visible top-level windows into a PPM file.
@@ -4595,11 +4631,7 @@ pub fn load_icon<M: GuestMemory + ?Sized>(
         crate::win32::icon::system_icon(name_va)
     } else {
         let name = res_name(memory, name_va);
-        let large = crate::win32::icon::load(ctx, memory, instance, &name, 32);
-        let small = crate::win32::icon::load(ctx, memory, instance, &name, 16);
-        large
-            .zip(small)
-            .map(|(large, small)| crate::win32::icon::Icon { large, small })
+        icon_resource(ctx, memory, instance, &name)
     };
     let mut shared = ctx.shared.borrow_mut();
     let handle = shared.alloc_handle() | 0x0050_0000;
@@ -4609,6 +4641,34 @@ pub fn load_icon<M: GuestMemory + ?Sized>(
     handle
 }
 
+/// The large and small images of the icon resource `name` of a module.
+fn icon_resource<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    instance: u32,
+    name: &ResName,
+) -> Option<crate::win32::icon::Icon> {
+    let large = crate::win32::icon::load(ctx, memory, instance, name, 32);
+    let small = crate::win32::icon::load(ctx, memory, instance, name, 16);
+    large
+        .zip(small)
+        .map(|(large, small)| crate::win32::icon::Icon { large, small })
+}
+
+/// A handle to the icon resource `name` of a module, if it has one.
+pub fn load_icon_named<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    instance: u32,
+    name: &ResName,
+) -> Option<u32> {
+    let images = icon_resource(ctx, memory, instance, name)?;
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0050_0000;
+    shared.gui.icons.insert(handle, images);
+    Some(handle)
+}
+
 pub fn load_bitmap<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
     memory: &mut M,
@@ -4616,10 +4676,20 @@ pub fn load_bitmap<M: GuestMemory + ?Sized>(
     name_va: u32,
 ) -> u32 {
     let name = res_name(memory, name_va);
+    load_bitmap_named(ctx, memory, instance, &name)
+}
+
+/// A handle to the bitmap resource `name` of a module (0 when it has none).
+pub fn load_bitmap_named<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    instance: u32,
+    name: &ResName,
+) -> u32 {
     if instance == 0 {
         return 0;
     }
-    let Some((va, _size)) = find_resource_any(ctx, memory, instance, &ResName::Id(2), &name) else {
+    let Some((va, _size)) = find_resource_any(ctx, memory, instance, &ResName::Id(2), name) else {
         return 0;
     };
     let Some(surface) = gdi::surface_from_dib(memory, va, None) else {
@@ -5256,20 +5326,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 None
             };
             let shared = ctx.shared.borrow();
-            ok(shared
-                .gui
-                .windows
-                .iter()
-                .filter(|w| w.style & WS_CHILD == 0)
-                .find(|w| {
-                    class
-                        .as_ref()
-                        .map(|c| w.class.eq_ignore_ascii_case(c))
-                        .unwrap_or(true)
-                        && title.as_ref().map(|t| w.title == *t).unwrap_or(true)
-                })
-                .map(|w| w.hwnd)
-                .unwrap_or(0))
+            ok(find_window(&shared.gui, 0, 0, class.as_deref(), title.as_deref()))
         }
 
         // ── Window data ──
@@ -7065,6 +7122,33 @@ mod tests {
         ctx.shared.borrow_mut().sync.objects.insert(0x500, crate::win32::sync::Object::Thread { id: 2, exit: Some(0) });
         let mut memory = Sparse(Default::default(), 3);
         assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 5, 0]), None);
+    }
+
+    #[test]
+    fn windows_are_found_among_a_parents_children() {
+        let mut gui = SharedState::default().gui;
+        let window = |hwnd, parent, class: &str, title: &str| GuestWindow {
+            hwnd,
+            parent,
+            class: class.into(),
+            title: title.into(),
+            style: if parent == 0 { 0 } else { WS_CHILD },
+            ..Default::default()
+        };
+        // Bottom to top: a wizard, its button, its page, a second page.
+        gui.windows = vec![
+            window(0x10, 0, "#32770", "Setup"),
+            window(0x30, 0x10, "#32770", ""),
+            window(0x20, 0x10, "Button", "Next"),
+            window(0x40, 0x10, "#32770", "Two"),
+        ];
+        assert_eq!(find_window(&gui, 0x10, 0, Some("#32770"), None), 0x40);
+        assert_eq!(find_window(&gui, 0x10, 0x40, Some("#32770"), None), 0x30);
+        assert_eq!(find_window(&gui, 0x10, 0x30, Some("#32770"), None), 0);
+        assert_eq!(find_window(&gui, 0x10, 0, Some("button"), Some("Next")), 0x20);
+        assert_eq!(find_window(&gui, 0, 0, Some("#32770"), None), 0x10);
+        assert_eq!(find_window(&gui, 0, 0, None, Some("Two")), 0);
+        assert_eq!(find_window(&gui, 0x10, 0x99, None, None), 0);
     }
 
     #[test]

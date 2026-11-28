@@ -380,6 +380,14 @@ fn scroll_to<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u3
     invalidate(ctx, hwnd);
 }
 
+/// The state image an item shows: state image n is image n of the state
+/// list, and 0 is none (so state lists keep a blank image 0, as NSIS's
+/// component check boxes do; list views count from 1 instead).
+fn state_image(state: u32) -> Option<i32> {
+    let index = (state >> 12) & 0xF;
+    (index > 0).then_some(index as i32)
+}
+
 fn paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
     sync_scroll(ctx, memory, hwnd);
     let ps = user::scratch(ctx, 80);
@@ -412,9 +420,8 @@ fn paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
                         p.vline(boxed.left + 4, boxed.top + 2, boxed.bottom - 2, 0x000000);
                     }
                 }
-                let state_index = (item.state >> 12) & 0xF;
-                if tree.state_images != 0 && state_index > 0 {
-                    images.push((tree.state_images, state_index as i32 - 1, state, y));
+                if let (true, Some(index)) = (tree.state_images != 0, state_image(item.state)) {
+                    images.push((tree.state_images, index, state, y));
                 }
                 if tree.normal_images != 0 {
                     let index = if item.state & TVIS_SELECTED != 0 { item.selected_image } else { item.image };
@@ -759,5 +766,18 @@ pub fn treeview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
             0
         }
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_images_index_the_list_directly() {
+        assert_eq!(state_image(0), None);
+        assert_eq!(state_image(0x1000), Some(1)); // INDEXTOSTATEIMAGEMASK(1)
+        assert_eq!(state_image(0x2000 | 0x2), Some(2)); // checked, selected
+        assert_eq!(state_image(0x0002), None);
     }
 }

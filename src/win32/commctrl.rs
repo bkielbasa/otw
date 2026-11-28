@@ -103,7 +103,7 @@ fn split(list: &ImageList, colour: &Surface, mask: Option<&Surface>, transparent
         .collect()
 }
 
-fn icon_image(ctx: &ApiContext, hicon: u32, width: i32) -> Option<IconImage> {
+pub fn icon_image(ctx: &ApiContext, hicon: u32, width: i32) -> Option<IconImage> {
     let shared = ctx.shared.borrow();
     let icon = shared.gui.icons.get(&hicon)?;
     let image = if width <= 16 && icon.small.width > 0 { &icon.small } else { &icon.large };

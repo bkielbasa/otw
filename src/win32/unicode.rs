@@ -1221,16 +1221,25 @@ fn native<M: GuestMemory + ?Sized>(
             }
         }
         "FindWindowExW" | "FindWindowExA" => {
-            // Top-level windows only, like FindWindow.
-            if args[0] != 0 || args[1] != 0 {
-                0
-            } else if name == "FindWindowExW" {
-                let class = ansi_arg(ctx, memory, &mut temps, args[2]);
-                let title = ansi_arg(ctx, memory, &mut temps, args[3]);
-                call_a(ctx, memory, dll, "FindWindowA", &[class, title], caller)
+            // FindWindowEx(parent, after, class, title)
+            let wide = name == "FindWindowExW";
+            let mut text = |va: u32| -> Option<String> {
+                (va != 0).then(|| {
+                    if wide {
+                        String::from_utf16_lossy(&read_wstr(memory, va))
+                    } else {
+                        ansi_to_string(&read_cstr(memory, va))
+                    }
+                })
+            };
+            let class = if args[2] != 0 && args[2] < 0x10000 {
+                Some(crate::win32::user::class_name_of_atom(ctx, args[2]))
             } else {
-                call_a(ctx, memory, dll, "FindWindowA", &[args[2], args[3]], caller)
-            }
+                text(args[2])
+            };
+            let title = text(args[3]);
+            let shared = ctx.shared.borrow();
+            crate::win32::user::find_window(&shared.gui, args[0], args[1], class.as_deref(), title.as_deref())
         }
         "SetMenuItemInfoW" => {
             // MENUITEMINFOW in the process's layout: fMask, fState, wID, dwTypeData.
