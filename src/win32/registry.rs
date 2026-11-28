@@ -118,6 +118,28 @@ struct Registry {
     next_handle: u32,
     dirty: bool,
     saved: Instant,
+    /// A key under a shared subtree (`SHARED`) changed: it goes to drive C:
+    /// at once, for every process to see.
+    shared_dirty: bool,
+    /// The `SHARED_GENERATION` this tree's shared subtrees were last read
+    /// from drive C: (or written) at.
+    synced: u64,
+}
+
+/// Subtrees every process sees at once, rather than when the process that
+/// changed them saves the registry: the firewall policy, which programs
+/// and the desktop change while others run.
+pub const SHARED: [&str; 1] = ["HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy"];
+
+/// Bumped whenever a process writes a shared subtree to drive C:.
+static SHARED_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Held while a shared subtree is merged into the registry file.
+static PUBLISHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// How many times a shared subtree (`SHARED`) has changed on drive C:: a
+/// cache of what one holds stays good while this stays the same.
+pub fn shared_generation() -> u64 {
+    SHARED_GENERATION.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 thread_local! {
@@ -160,6 +182,8 @@ impl Registry {
             next_handle: 0x0C00_0010,
             dirty: false,
             saved: Instant::now(),
+            shared_dirty: false,
+            synced: shared_generation(),
         };
         match std::fs::read(&registry.file) {
             Ok(text) => registry.root = parse(&String::from_utf8_lossy(&text)),
@@ -236,6 +260,8 @@ impl Registry {
         if !self.dirty || READ_ONLY.with(|r| r.get()) {
             return;
         }
+        // What other processes put in the shared subtrees stays.
+        self.sync_shared();
         if let Some(parent) = self.file.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -245,10 +271,90 @@ impl Registry {
         self.saved = Instant::now();
     }
 
+    /// Note a change to the key at `path` (or to one of its values).
+    fn changed(&mut self, path: &[String]) {
+        self.dirty = true;
+        self.shared_dirty |= is_shared(path);
+    }
+
+    /// Take the shared subtrees from drive C: when another process
+    /// changed them since this tree last did.
+    fn sync_shared(&mut self) {
+        let generation = shared_generation();
+        if self.synced == generation {
+            return;
+        }
+        self.synced = generation;
+        let Ok(text) = std::fs::read(&self.file) else {
+            return;
+        };
+        let disk = parse(&String::from_utf8_lossy(&text));
+        for prefix in SHARED {
+            let path = split(prefix);
+            replace_subtree(&mut self.root, &path, disk.find(&path));
+        }
+    }
+
+    /// Put this tree's shared subtrees on drive C: (merged into the file
+    /// as it is there, so other processes' unsaved changes are not
+    /// written over), for other processes to take.
+    fn publish_shared(&mut self) {
+        self.shared_dirty = false;
+        if READ_ONLY.with(|r| r.get()) {
+            return;
+        }
+        let _guard = PUBLISHING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Ok(text) = std::fs::read(&self.file) else {
+            // No file yet: all of this tree goes there.
+            self.save();
+            self.synced = SHARED_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            return;
+        };
+        let mut disk = parse(&String::from_utf8_lossy(&text));
+        for prefix in SHARED {
+            let path = split(prefix);
+            replace_subtree(&mut disk, &path, self.root.find(&path));
+        }
+        if std::fs::write(&self.file, format(&disk)).is_ok() {
+            self.synced = SHARED_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        }
+    }
+
     /// Save now and then while keys are being written.
     fn save_soon(&mut self) {
         if self.dirty && self.saved.elapsed() > Duration::from_secs(2) {
             self.save();
+        }
+    }
+}
+
+/// Whether a change at `path` changes a shared subtree: a key in one, or
+/// one that holds one (deleting it deletes the subtree).
+fn is_shared(path: &[String]) -> bool {
+    SHARED.iter().any(|prefix| {
+        let shared = split(prefix);
+        let common = path.len().min(shared.len());
+        path[..common].iter().zip(&shared[..common]).all(|(a, b)| a.eq_ignore_ascii_case(b))
+    })
+}
+
+/// Make the subtree at `path` of `root` a copy of `from` (none: remove it).
+fn replace_subtree(root: &mut Key, path: &[String], from: Option<&Key>) {
+    let Some((last, parent)) = path.split_last() else {
+        return;
+    };
+    match from {
+        Some(from) => {
+            root.create(path);
+            let key = root.find_mut(path).expect("created");
+            let name = key.name.clone();
+            *key = from.clone();
+            key.name = name;
+        }
+        None => {
+            if let Some(parent) = root.find_mut(parent) {
+                parent.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(last));
+            }
         }
     }
 }
@@ -272,7 +378,13 @@ fn with<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
             }
             *slot = Some(Registry::load(file));
         }
-        f(slot.as_mut().expect("loaded"))
+        let registry = slot.as_mut().expect("loaded");
+        registry.sync_shared();
+        let result = f(registry);
+        if registry.shared_dirty {
+            registry.publish_shared();
+        }
+        result
     })
 }
 
@@ -326,7 +438,7 @@ pub fn set_string(path: &str, value: &str, data: &[u8]) {
     with(|r| {
         r.root.create(&path);
         r.root.find_mut(&path).expect("created").set_value(value, REG_SZ, sz(data));
-        r.dirty = true;
+        r.changed(&path);
     });
 }
 
@@ -338,14 +450,18 @@ pub fn set(path: &str, value: &str, kind: u32, data: &[u8]) {
     with(|r| {
         r.root.create(&path);
         r.root.find_mut(&path).expect("created").set_value(value, kind, data);
-        r.dirty = true;
+        r.changed(&path);
     });
 }
 
 /// Create a key with no values.
 pub fn create_key(path: &str) {
     let path = canonical(path);
-    with(|r| r.dirty |= !r.root.create(&path));
+    with(|r| {
+        if !r.root.create(&path) {
+            r.changed(&path);
+        }
+    });
 }
 
 /// Whether a key exists.
@@ -364,7 +480,9 @@ pub fn delete_key(path: &str) {
         if let Some(parent) = r.root.find_mut(parent) {
             let before = parent.subkeys.len();
             parent.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(last));
-            r.dirty |= parent.subkeys.len() != before;
+            if parent.subkeys.len() != before {
+                r.changed(&path);
+            }
         }
     });
 }
@@ -376,7 +494,9 @@ pub fn delete_value(path: &str, value: &str) {
         if let Some(key) = r.root.find_mut(&path) {
             let before = key.values.len();
             key.values.retain(|v| !v.name.eq_ignore_ascii_case(value));
-            r.dirty |= key.values.len() != before;
+            if key.values.len() != before {
+                r.changed(&path);
+            }
         }
     });
 }
@@ -737,7 +857,9 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
             let result = with(|r| {
                 let existed = if name.starts_with("RegCreate") {
                     let existed = r.root.create(&path);
-                    r.dirty |= !existed;
+                    if !existed {
+                        r.changed(&path);
+                    }
                     existed
                 } else if r.root.find(&path).is_none() {
                     return None;
@@ -774,7 +896,7 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
                 if parent.subkeys.len() == before {
                     return NOT_FOUND;
                 }
-                r.dirty = true;
+                r.changed(&path);
                 SUCCESS
             })
         }
@@ -789,7 +911,7 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
                 if key.values.len() == before {
                     return NOT_FOUND;
                 }
-                r.dirty = true;
+                r.changed(&base);
                 SUCCESS
             })
         }
@@ -800,7 +922,7 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
             with(|r| {
                 r.root.create(&path);
                 r.root.find_mut(&path).expect("created").set_value("", REG_SZ, sz(&text));
-                r.dirty = true;
+                r.changed(&path);
                 SUCCESS
             })
         }
@@ -822,7 +944,7 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, wide: bool, args: &
                     return BAD_HANDLE;
                 };
                 key.set_value(&value, kind, data);
-                r.dirty = true;
+                r.changed(&base);
                 SUCCESS
             })
         }
@@ -977,6 +1099,8 @@ mod tests {
             next_handle: 0x0C00_0010,
             dirty: false,
             saved: Instant::now(),
+            shared_dirty: false,
+            synced: 0,
         };
         registry.seed_nt();
         let key = registry.root.find(&split(NT_CURRENT_VERSION)).unwrap();
@@ -993,5 +1117,70 @@ mod tests {
         assert!(!root.create(&split("HKEY_USERS\\.Default\\Software")));
         assert!(root.create(&split("hkey_users\\.DEFAULT\\SOFTWARE")));
         assert_eq!(root.find(&split("HKEY_USERS\\.default")).unwrap().name, ".Default");
+    }
+
+    #[test]
+    fn changes_under_shared_subtrees_are_noticed() {
+        assert!(is_shared(&split(&format!("{}\\FirewallRules", SHARED[0]))));
+        assert!(is_shared(&split(&SHARED[0].to_ascii_lowercase())));
+        // Deleting a key that holds the subtree deletes it.
+        assert!(is_shared(&split("HKEY_LOCAL_MACHINE\\SYSTEM")));
+        assert!(!is_shared(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft")));
+        assert!(!is_shared(&split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\Tcpip")));
+    }
+
+    #[test]
+    fn shared_subtrees_are_replaced_whole() {
+        let path = split(&format!("{}\\FirewallRules", SHARED[0]));
+        let mut ours = Key::default();
+        ours.create(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Mine"));
+        ours.create(&path);
+        ours.find_mut(&path).unwrap().set_value("Old", REG_SZ, sz(b"x"));
+        let mut disk = Key::default();
+        disk.create(&path);
+        disk.find_mut(&path).unwrap().set_value("New", REG_SZ, sz(b"y"));
+        replace_subtree(&mut ours, &path, disk.find(&path));
+        let rules = ours.find(&path).unwrap();
+        assert!(rules.value("Old").is_none());
+        assert_eq!(rules.value("New").unwrap().data, sz(b"y"));
+        // The rest of the tree stays.
+        assert!(ours.find(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Mine")).is_some());
+        // A subtree missing from the source goes.
+        replace_subtree(&mut ours, &path, None);
+        assert!(ours.find(&path).is_none());
+        assert!(ours.find(&split(SHARED[0])).is_some());
+    }
+
+    #[test]
+    fn processes_see_each_others_shared_changes_at_once() {
+        let dir = std::env::temp_dir().join(format!("otw-registry-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("REGISTRY.REG");
+        let mut first = Registry::load(file.clone());
+        first.save();
+        let mut second = Registry::load(file.clone());
+        let rules = split(&format!("{}\\FirewallRules", SHARED[0]));
+        // The second process has a change of its own it has not saved.
+        second.root.create(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Second"));
+        second.changed(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Second"));
+        assert!(!second.shared_dirty);
+        // The first adds a rule: it is on the drive at once.
+        first.root.create(&rules);
+        first.root.find_mut(&rules).unwrap().set_value("R1", REG_SZ, sz(b"v2.10|Action=Allow|"));
+        first.changed(&rules);
+        assert!(first.shared_dirty);
+        first.publish_shared();
+        assert!(!first.shared_dirty);
+        assert_eq!(first.synced, shared_generation());
+        // The second takes it (keeping its own change), and saving keeps it.
+        second.sync_shared();
+        assert!(second.root.find(&rules).and_then(|k| k.value("R1")).is_some());
+        assert!(second.root.find(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Second")).is_some());
+        second.save();
+        let disk = parse(&String::from_utf8_lossy(&std::fs::read(&file).unwrap()));
+        assert!(disk.find(&rules).and_then(|k| k.value("R1")).is_some());
+        assert!(disk.find(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Second")).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
