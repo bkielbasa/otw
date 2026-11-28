@@ -45,10 +45,14 @@ done
 (cd "$ROOT" && scripts/cargo.sh build --quiet --bin otw-disk)
 APPS="$ROOT/apps/app-center/target/x86_64-pc-windows-gnullvm/release"
 if [[ "${OTW_APP_CENTER:-1}" != 0 ]] && "$ROOT/scripts/build-app-center.sh" >/dev/null; then
-  mkdir -p "$EXTRA/Program Files/App Center" "$EXTRA/WINDOWS/Desktop" "$EXTRA/WINDOWS/Start Menu/Programs"
+  # The shortcuts go where every user sees them (the public desktop, the
+  # all-users Start Menu), and where a drive without accounts has them.
+  SHARED_DESKTOP="$EXTRA/Users/Public/Desktop"
+  SHARED_PROGRAMS="$EXTRA/ProgramData/Microsoft/Windows/Start Menu/Programs"
+  mkdir -p "$EXTRA/Program Files/App Center" "$EXTRA/WINDOWS/Desktop" "$EXTRA/WINDOWS/Start Menu/Programs" "$SHARED_DESKTOP" "$SHARED_PROGRAMS"
   cp "$APPS"/*.exe "$APPS"/*.dll "$EXTRA/Program Files/App Center/"
   if [[ -f "$APPS/app-center-gui.exe" ]]; then
-    for at in "$EXTRA/WINDOWS/Desktop" "$EXTRA/WINDOWS/Start Menu/Programs"; do
+    for at in "$EXTRA/WINDOWS/Desktop" "$EXTRA/WINDOWS/Start Menu/Programs" "$SHARED_DESKTOP" "$SHARED_PROGRAMS"; do
       "$ROOT/target/debug/otw-disk" link "$at/App Center.lnk" 'C:\Program Files\App Center\app-center-gui.exe' "App Center" >/dev/null
     done
   fi

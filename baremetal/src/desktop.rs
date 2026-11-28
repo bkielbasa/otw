@@ -86,6 +86,8 @@ pub fn run(system: &System) -> ! {
     let started = apic::now_us();
     let mut shell = Shell::new(Some(Volume::drive_c()), Vec::new());
     shell.set_screen(width as i32, height as i32);
+    // Someone logs on first (or makes the first account).
+    shell.enable_accounts(Box::new(otw_vm::shell::DriveAccounts));
     // Programs' system prompts (the firewall's questions) are shown here.
     otw_vm::win32::prompt::attach_host();
     log!("OTW kernel: shell ready in {} ms ({} ms since start)", (apic::now_us() - started) / 1000, crate::ms_since_start());
@@ -122,6 +124,9 @@ pub fn run(system: &System) -> ! {
         if let Some(request) = desktop.shell.take_launch() {
             launch(&request.path, &request.name);
         }
+        if let Some(user) = desktop.shell.take_session_end() {
+            end_session(&user);
+        }
     }
 }
 
@@ -148,6 +153,34 @@ pub fn launch(path: &str, name: &str) {
             NOTICES.lock().unwrap().push(notice);
         }
     });
+}
+
+/// A user logged off: their programs end (as Windows ends them at log
+/// off, without asking), every process whose token is theirs.
+fn end_session(user: &otw_vm::win32::security::Token) {
+    let mut ended = Vec::new();
+    {
+        let running = RUNNING.lock().unwrap();
+        for r in &running.0 {
+            let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+            let shared = unsafe { &*r.shared }.borrow();
+            if shared.token.user.sid == user.user.sid {
+                ended.push((shared.pid, r.name.clone()));
+            }
+        }
+    }
+    otw_vm::win32::kobj::with(|k| {
+        for (pid, _) in &ended {
+            if let Some(process) = k.processes.get_mut(pid) {
+                process.terminated = true;
+                process.exit.get_or_insert(0);
+            }
+        }
+    });
+    otw_vm::win32::kobj::notify();
+    for (pid, name) in &ended {
+        log!("OTW kernel: {} logged off: ending {name} (process {pid:#x})", user.user.name);
+    }
 }
 
 /// A program starts (call without holding its lock): it is shown on the
@@ -259,6 +292,9 @@ impl Desktop {
 
     fn tasks(&self) -> Vec<Task> {
         let mut tasks = Vec::new();
+        if self.shell.login_shown() {
+            return tasks;
+        }
         each_program(|shared, name| {
             tasks.extend(
                 shared
@@ -287,7 +323,12 @@ impl Desktop {
         }
         // The background, where no window will cover it.
         let mut covered: Vec<(i32, i32, i32, i32)> = Vec::new();
+        // The log-on and locked screens hide every program.
+        let hidden = self.shell.login_shown();
         each_program(|shared, _| {
+            if hidden {
+                return true;
+            }
             for window in &shared.gui.windows {
                 if !window.visible || window.minimized || window.style & WS_CHILD != 0 {
                     continue;
@@ -302,6 +343,9 @@ impl Desktop {
         let t2 = apic::now_us();
         let frame = &mut self.frame;
         each_program(|shared, _| {
+            if hidden {
+                return true;
+            }
             for window in &shared.gui.windows {
                 if !window.visible || window.minimized || window.style & WS_CHILD != 0 {
                     continue;
@@ -329,6 +373,9 @@ impl Desktop {
 
     /// Whether the pointer is over one of a program's windows.
     fn over_program(&self, x: i32, y: i32) -> bool {
+        if self.shell.login_shown() {
+            return false;
+        }
         let mut over = false;
         each_program(|shared, _| {
             over |= top_level_at(&shared.gui, x, y).is_some();
@@ -410,7 +457,7 @@ impl Desktop {
                 // A move needs a frame only if the shell changed (dragging,
                 // hovering); otherwise only the pointer is drawn again.
                 let mut changed = moved && self.shell.pointer_move(x, y);
-                if moved && (held != 0 || self.over_program(x, y)) {
+                if moved && !self.shell.login_shown() && (held != 0 || self.over_program(x, y)) {
                     self.to_program(RawInput::Move { x, y });
                 }
                 let tasks = self.tasks();

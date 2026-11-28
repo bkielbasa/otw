@@ -17,6 +17,7 @@ use crate::platform::prelude::*;
 pub mod firewall;
 pub mod icons;
 pub mod launch;
+pub mod login;
 pub mod popup;
 pub mod search;
 pub mod setup;
@@ -34,6 +35,7 @@ use crate::{
     win32::firewall::{PolicyStore, RegistryStore},
     win32::lnk,
     win32::prompt,
+    win32::security::{self, access, AccountType, Accounts, FileOp, Token},
     win32::gfx::{Rect, Region, Surface},
     win32::theme,
     win32::user::{self, text_width, Painter},
@@ -445,6 +447,90 @@ pub struct Shell {
     /// window last read it.
     firewall_store: Box<dyn PolicyStore>,
     firewall_generation: u64,
+    /// Where the accounts are kept, once the shell asks who is there
+    /// (`enable_accounts`); without it the shell is the legacy user's.
+    accounts: Option<Box<dyn AccountStore>>,
+    /// The first-account, log-on or locked screen, when shown.
+    login: Option<login::Login>,
+    /// Who is logged on: the shell acts for them (their folders, their
+    /// rights in Explorer).
+    user: Option<Token>,
+    /// A user logged off: the host ends their programs.
+    session_end: Option<Token>,
+    places: Places,
+}
+
+/// The folders the shell shows (volume paths): the user's desktop and the
+/// shared one, the Start Menu's Programs (the user's, then everyone's),
+/// the documents.
+#[derive(Clone, Debug)]
+struct Places {
+    desktop: VolPath,
+    common_desktop: Option<VolPath>,
+    programs: Vec<VolPath>,
+    documents: VolPath,
+}
+
+impl Places {
+    fn of(token: &Token) -> Self {
+        let folders = security::profile::Folders::of(token);
+        if token.is_legacy() {
+            return Self {
+                desktop: parse_path(setup::DESKTOP),
+                common_desktop: None,
+                programs: vec![parse_path(setup::PROGRAMS)],
+                documents: parse_path(setup::DOCUMENTS),
+            };
+        }
+        Self {
+            desktop: parse_path(&folders.desktop),
+            common_desktop: Some(parse_path(security::profile::COMMON_DESKTOP)),
+            programs: vec![parse_path(&folders.programs), parse_path(security::profile::COMMON_PROGRAMS)],
+            documents: parse_path(&folders.documents),
+        }
+    }
+}
+
+/// Where the shell finds accounts and what it does when someone logs on
+/// or off; [`DriveAccounts`] on a real drive, something smaller in tests.
+pub trait AccountStore {
+    fn load(&self) -> Accounts;
+    fn save(&self, accounts: &Accounts) -> Result<(), String>;
+    /// Fresh random bytes for a password's salt.
+    fn salt(&self) -> Vec<u8>;
+    /// `token` logged on (`first`: the computer's first account): make
+    /// their profile, start their session.
+    fn logged_on(&self, token: &Token, first: bool);
+    fn logged_off(&self);
+}
+
+/// The accounts on drive C: (`security::store`).
+pub struct DriveAccounts;
+
+impl AccountStore for DriveAccounts {
+    fn load(&self) -> Accounts {
+        security::store::load()
+    }
+    fn save(&self, accounts: &Accounts) -> Result<(), String> {
+        security::store::save(accounts)
+    }
+    fn salt(&self) -> Vec<u8> {
+        security::store::random(16)
+    }
+    fn logged_on(&self, token: &Token, first: bool) {
+        security::store::prepare_profile(token);
+        if first {
+            // The drive had no users: what it had becomes the first
+            // administrator's (see `security::migrate`).
+            for note in security::migrate::adopt_legacy(token) {
+                eprintln!("OTW: {note}");
+            }
+        }
+        security::store::begin_session(token.clone());
+    }
+    fn logged_off(&self) {
+        security::store::end_session();
+    }
 }
 
 /// Text in the font's code page (Windows-1252: dashes, quotes, the euro).
@@ -552,9 +638,182 @@ impl Shell {
             firewall: None,
             firewall_store: Box::new(RegistryStore),
             firewall_generation: 0,
+            accounts: None,
+            login: None,
+            user: None,
+            session_end: None,
+            places: Places::of(&Token::legacy()),
         };
         shell.refresh();
         shell
+    }
+
+    // ── Users ────────────────────────────────────────────────────────────
+
+    /// Keep accounts in `store`: someone must log on (or, on a computer
+    /// without accounts, make the first) before the desktop shows.
+    pub fn enable_accounts(&mut self, store: Box<dyn AccountStore>) {
+        self.accounts = Some(store);
+        self.show_log_on();
+    }
+
+    fn show_log_on(&mut self) {
+        let Some(store) = &self.accounts else {
+            return;
+        };
+        let accounts = store.load();
+        self.login = Some(if accounts.is_empty() {
+            login::Login::setup()
+        } else {
+            login::Login::log_on(accounts.list().iter().map(|a| login::Tile { name: a.name.clone(), admin: a.is_admin() }).collect())
+        });
+        self.menu = None;
+        self.dialog = None;
+        self.rename = None;
+    }
+
+    /// The first-account, log-on or locked screen is up (the desktop and
+    /// programs are hidden, and get no input).
+    pub fn login_shown(&self) -> bool {
+        self.login.is_some()
+    }
+
+    pub fn login_screen(&self) -> Option<&login::Login> {
+        self.login.as_ref()
+    }
+
+    /// Who is logged on.
+    pub fn user(&self) -> Option<&Token> {
+        self.user.as_ref()
+    }
+
+    /// The user who logged off since the last call: the host ends their
+    /// programs.
+    pub fn take_session_end(&mut self) -> Option<Token> {
+        self.session_end.take()
+    }
+
+    fn log_on_as(&mut self, accounts: &Accounts, name: &str, first: bool) {
+        let Some(account) = accounts.find(name) else {
+            return;
+        };
+        // Programs the shell starts run unelevated, an administrator's too.
+        let token = security::store::token_for(accounts, account, false);
+        if let Some(store) = &self.accounts {
+            store.logged_on(&token, first);
+        }
+        self.places = Places::of(&token);
+        self.user = Some(token);
+        self.login = None;
+        self.focus = Focus::Desktop;
+        self.desktop_selected = None;
+        self.refresh();
+    }
+
+    fn login_request(&mut self, request: login::Request) -> bool {
+        match request {
+            login::Request::Nothing => false,
+            login::Request::Redraw => true,
+            login::Request::ShutDown => {
+                self.quit = true;
+                true
+            }
+            login::Request::Create { name, password } => {
+                let Some(store) = &self.accounts else {
+                    return false;
+                };
+                let mut accounts = store.load();
+                let first = accounts.is_empty();
+                let salt = store.salt();
+                let created = accounts.create(&name, &password, AccountType::Administrator, &salt).map(|_| ());
+                let saved = created.map_err(|e| e.to_string()).and_then(|()| store.save(&accounts));
+                match saved {
+                    Ok(()) => self.log_on_as(&accounts, &name, first),
+                    Err(error) => {
+                        if let Some(login) = &mut self.login {
+                            login.fail(&error);
+                        }
+                    }
+                }
+                true
+            }
+            login::Request::LogOn { name, password } => {
+                let Some(store) = &self.accounts else {
+                    return false;
+                };
+                let accounts = store.load();
+                let locked = self.login.as_ref().is_some_and(|l| l.mode == login::Mode::Locked);
+                if accounts.verify(&name, &password).is_none() {
+                    if let Some(login) = &mut self.login {
+                        login.fail("The password is incorrect. Try again.");
+                    }
+                } else if locked {
+                    self.login = None;
+                } else {
+                    self.log_on_as(&accounts, &name, false);
+                }
+                true
+            }
+        }
+    }
+
+    /// Lock the computer: the session goes on behind the locked screen.
+    pub fn lock(&mut self) {
+        let Some(user) = &self.user else {
+            return;
+        };
+        let tile = login::Tile { name: user.user.name.clone(), admin: user.user.admin };
+        self.commit_rename();
+        self.menu = None;
+        self.login = Some(login::Login::locked(tile));
+    }
+
+    /// Log off: the user's programs end (the host's part,
+    /// `take_session_end`), their windows close, the log-on screen shows.
+    pub fn log_off(&mut self) {
+        let Some(user) = self.user.take() else {
+            return;
+        };
+        self.commit_rename();
+        self.explorer = None;
+        self.firewall = None;
+        self.clip = None;
+        if let Some(store) = &self.accounts {
+            store.logged_off();
+        }
+        self.session_end = Some(user);
+        self.places = Places::of(&Token::legacy());
+        self.focus = Focus::Desktop;
+        self.show_log_on();
+        self.refresh();
+    }
+
+    /// The token the shell acts with for its user (Explorer's file
+    /// operations): theirs, unelevated; the legacy user's without accounts.
+    fn acting_token(&self) -> Token {
+        self.user.clone().unwrap_or_else(Token::legacy)
+    }
+
+    /// Whether the user may not do `op` to `path` (and say so).
+    fn denied(&mut self, path: &[String], op: FileOp) -> bool {
+        let Some(volume) = &self.volume else {
+            return false;
+        };
+        if !volume.writable() {
+            return false;
+        }
+        let guest = volume.guest_path(&volume.canonical(path));
+        if access::file(&self.acting_token(), op, &guest, &|_| false) == security::Decision::Deny {
+            let name = path.last().cloned().unwrap_or_else(|| "C:\\".into());
+            // Phase 2 asks to elevate here (User Account Control).
+            let why = match op {
+                FileOp::Read | FileOp::List => format!("You do not have permission to open {guest}."),
+                FileOp::Write | FileOp::Delete => format!("You need an administrator's permission to change {guest}."),
+            };
+            self.message(&name, &format!("Access is denied.\n\n{why}"));
+            return true;
+        }
+        false
     }
 
     pub fn volume(&self) -> Option<&Volume> {
@@ -626,7 +885,7 @@ impl Shell {
     /// Whether the desktop or the folder window (rather than a program) is
     /// in use.
     pub fn has_focus(&self) -> bool {
-        self.focus != Focus::Program
+        self.login.is_some() || self.focus != Focus::Program
     }
 
     pub fn foreground_explorer(&self) -> bool {
@@ -640,7 +899,7 @@ impl Shell {
 
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
-        self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some()
+        self.login.is_some() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some()
     }
 
     pub fn explorer_path(&self) -> Option<String> {
@@ -716,7 +975,7 @@ impl Shell {
 
     fn desktop_dir(&self) -> Option<VolPath> {
         let volume = self.volume.as_ref()?;
-        let dir = parse_path(setup::DESKTOP);
+        let dir = self.places.desktop.clone();
         (volume.writable() && volume.is_dir(&dir)).then_some(dir)
     }
 
@@ -732,7 +991,9 @@ impl Shell {
                 is_dir: true,
             });
         }
-        if let (Some(volume), Some(dir)) = (&self.volume, self.desktop_dir()) {
+        let common = self.places.common_desktop.clone().filter(|_| self.volume.as_ref().is_some_and(Volume::writable));
+        let dirs: Vec<VolPath> = self.desktop_dir().into_iter().chain(common).collect();
+        for (volume, dir) in dirs.iter().filter_map(|d| Some((self.volume.as_ref()?, d.clone()))) {
             for entry in volume.list(&dir).unwrap_or_default() {
                 let label = if extension(&entry.name) == "LNK" {
                     stem(&entry.name).to_string()
@@ -857,6 +1118,9 @@ impl Shell {
     }
 
     fn explore(&mut self, path: VolPath) {
+        if self.denied(&path, FileOp::List) {
+            return;
+        }
         let Some(volume) = &self.volume else {
             return;
         };
@@ -890,6 +1154,9 @@ impl Shell {
     }
 
     fn open_path(&mut self, path: VolPath, depth: usize) {
+        if self.denied(&path, FileOp::Read) {
+            return;
+        }
         let Some(volume) = self.volume.clone() else {
             return;
         };
@@ -1041,6 +1308,9 @@ impl Shell {
         } else {
             volume.unique_name(&dir, "New Text Document", "txt")
         };
+        if self.denied(&join(&dir, &name), FileOp::Write) {
+            return;
+        }
         let result = if folder {
             volume.create_dir(&join(&dir, &name))
         } else {
@@ -1102,6 +1372,13 @@ impl Shell {
         if new == old {
             return;
         }
+        let mut target = rename.path.clone();
+        if let Some(last) = target.last_mut() {
+            *last = new.clone();
+        }
+        if self.denied(&rename.path, FileOp::Delete) || self.denied(&target, FileOp::Write) {
+            return;
+        }
         match volume.rename(&rename.path, &new) {
             Ok(target) => {
                 self.refresh();
@@ -1114,6 +1391,9 @@ impl Shell {
     }
 
     fn delete_confirmed(&mut self, path: VolPath) {
+        if self.denied(&path, FileOp::Delete) {
+            return;
+        }
         if let Some(volume) = self.volume.clone() {
             if let Err(error) = volume.delete(&path) {
                 self.message(
@@ -1142,6 +1422,10 @@ impl Shell {
                 .zip(&dir)
                 .all(|(a, b)| a.eq_ignore_ascii_case(b))
                 && source.len() - 1 == dir.len();
+            if self.denied(&join(&dir, &name), FileOp::Write) || (clip.cut && self.denied(source, FileOp::Delete)) {
+                keep = true;
+                break;
+            }
             let result = if clip.cut {
                 if same_dir {
                     keep = false;
@@ -1306,6 +1590,8 @@ impl Shell {
                 self.dialog = Some(dialog);
             }
             Command::Firewall => self.open_firewall(),
+            Command::Lock => self.lock(),
+            Command::LogOff => self.log_off(),
             Command::ShutDown => {
                 if !self.running.is_empty() {
                     let names = self.running.join(", ");
@@ -1353,9 +1639,31 @@ impl Shell {
         items
     }
 
+    /// The Start Menu's Programs: the user's and everyone's, folders of
+    /// the same name merged.
+    fn programs_menu(&self) -> Vec<Item> {
+        let mut items: Vec<Item> = Vec::new();
+        for dir in &self.places.programs {
+            for item in self.folder_menu(dir, 0) {
+                let same = items.iter().position(|i| i.label.eq_ignore_ascii_case(&item.label) && matches!(i.kind, popup::Kind::Submenu(_)));
+                match (same, &item.kind) {
+                    (Some(index), popup::Kind::Submenu(more)) => {
+                        if let popup::Kind::Submenu(list) = &mut items[index].kind {
+                            list.extend(more.iter().cloned());
+                        }
+                    }
+                    _ => items.push(item),
+                }
+            }
+        }
+        // Folders first, as each folder lists them.
+        items.sort_by_key(|i| !matches!(i.kind, popup::Kind::Submenu(_)));
+        items
+    }
+
     fn start_items(&self) -> Vec<Item> {
         let mut programs = match &self.volume {
-            Some(volume) if volume.writable() => self.folder_menu(&parse_path(setup::PROGRAMS), 0),
+            Some(volume) if volume.writable() => self.programs_menu(),
             _ => self
                 .programs
                 .iter()
@@ -1374,17 +1682,17 @@ impl Shell {
         let documents: Vec<Item> = self
             .volume
             .as_ref()
-            .and_then(|v| v.list(&parse_path(setup::DOCUMENTS)).ok())
+            .and_then(|v| v.list(&self.places.documents).ok())
             .unwrap_or_default()
             .into_iter()
             .take(15)
             .map(|entry| {
-                let path = join(&parse_path(setup::DOCUMENTS), &entry.name);
+                let path = join(&self.places.documents, &entry.name);
                 let icon = self.icon_for(&path, entry.is_dir, 16, 0).0;
                 Item::command(&entry.name.replace('&', "&&"), Command::Open(path)).icon(icon, false)
             })
             .collect();
-        vec![
+        let mut items = vec![
             Item::submenu("&Programs", programs).icon(icons::builtin(Builtin::Folder), false),
             Item::submenu("&Documents", documents).icon(icons::builtin(Builtin::Document), false),
             Item::command("&Help", Command::About)
@@ -1392,9 +1700,13 @@ impl Shell {
             Item::command("&Run...", Command::Run).icon(icons::builtin(Builtin::Run), false),
             Item::command("&Firewall", Command::Firewall).icon(icons::builtin(Builtin::Shield), false),
             Item::separator(),
-            Item::command("Sh&ut Down...", Command::ShutDown)
-                .icon(icons::builtin(Builtin::ShutDown), false),
-        ]
+        ];
+        if let Some(user) = &self.user {
+            items.push(Item::command("&Lock", Command::Lock).icon(icons::builtin(Builtin::Shield), false));
+            items.push(Item::command(&format!("&Log Off {}...", user.user.name.replace('&', "&&")), Command::LogOff).icon(icons::builtin(Builtin::Run), false));
+        }
+        items.push(Item::command("Sh&ut Down...", Command::ShutDown).icon(icons::builtin(Builtin::ShutDown), false));
+        items
     }
 
     fn new_submenu(&self) -> Item {
@@ -1903,7 +2215,8 @@ impl Shell {
     /// is open. Returns whether one is now shown (the screen changed).
     pub fn poll_prompts(&mut self) -> bool {
         let mut changed = self.refresh_firewall();
-        if self.dialog.is_none() {
+        // Prompts wait for the desktop: not over the log-on screen.
+        if self.dialog.is_none() && self.login.is_none() {
             if let Some(request) = prompt::take_next() {
                 self.show_prompt(request);
                 changed = true;
@@ -2019,6 +2332,15 @@ impl Shell {
         tasks: &[Task],
     ) -> PointerOutcome {
         self.captured = false;
+        if self.login.is_some() {
+            if button == Button::Left {
+                let screen = self.screen;
+                let request = self.login.as_mut().expect("shown").click(x, y, screen);
+                self.login_request(request);
+            }
+            self.captured = true;
+            return PointerOutcome::Handled;
+        }
         let outcome = self.pointer_down_inner(x, y, button, program_hit, tasks);
         self.captured = outcome != PointerOutcome::Unhandled;
         outcome
@@ -2260,6 +2582,9 @@ impl Shell {
     ) -> PointerOutcome {
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
+        if self.login.is_some() {
+            return PointerOutcome::Handled;
+        }
         if let Some(panel) = &mut self.firewall {
             panel.drag = None;
         }
@@ -2296,6 +2621,9 @@ impl Shell {
 
     /// Pointer motion; returns whether the shell consumed it.
     pub fn pointer_move(&mut self, x: i32, y: i32) -> bool {
+        if self.login.is_some() {
+            return false;
+        }
         // Tooltips over the notification area.
         let over_tray = self.tray_rect().contains(x, y);
         let previous = self.hover_target();
@@ -2334,6 +2662,9 @@ impl Shell {
     }
 
     pub fn wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
+        if self.login.is_some() {
+            return false;
+        }
         if let Some(panel) = self.firewall.as_mut().filter(|p| p.list_rect().contains(x, y)) {
             panel.wheel(lines);
             return true;
@@ -2375,6 +2706,10 @@ impl Shell {
     /// A key press. Returns whether the shell consumed it; when a program
     /// has the focus, only shell-wide keys are taken.
     pub fn key(&mut self, key: Key, mods: Mods) -> bool {
+        if let Some(login) = &mut self.login {
+            let request = login.key(key, mods);
+            return self.login_request(request);
+        }
         if key == Key::Logo || (key == Key::Escape && mods.ctrl) {
             if self
                 .menu
@@ -2590,6 +2925,13 @@ impl Shell {
             ox: 0,
             oy: 0,
         };
+        if let Some(login) = &self.login {
+            // Over everything, programs' windows too.
+            if layer == Layer::Top {
+                login.paint(&mut p, self.screen);
+            }
+            return;
+        }
         match layer {
             Layer::Background => {
                 self.paint_desktop(&mut p);

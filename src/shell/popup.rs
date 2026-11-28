@@ -40,6 +40,8 @@ pub enum Command {
     Close,
     Run,
     Firewall,
+    Lock,
+    LogOff,
     ShutDown,
     About,
 }

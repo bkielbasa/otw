@@ -13,8 +13,7 @@ use std::collections::HashSet;
 use super::{
     icons::{self, Builtin},
     popup::{Command, Item},
-    setup,
-    volume::{extension, join, parse_path, path_text, VolPath},
+    volume::{extension, join, path_text, VolPath},
     stem, Shell, Target,
 };
 
@@ -163,8 +162,9 @@ impl Shell {
             add(self, &mut out, path.clone(), Source::Shortcut);
         }
         if let Some(volume) = &self.volume {
-            // The Start Menu's Programs, folders and all.
-            let mut pending = vec![(parse_path(setup::PROGRAMS), 0)];
+            // The Start Menu's Programs (the user's and everyone's),
+            // folders and all.
+            let mut pending: Vec<(VolPath, usize)> = self.places.programs.iter().map(|dir| (dir.clone(), 0)).collect();
             while let Some((dir, depth)) = pending.pop() {
                 for entry in volume.list(&dir).unwrap_or_default() {
                     let path = join(&dir, &entry.name);
@@ -178,11 +178,17 @@ impl Shell {
                 }
             }
         }
+        // The shell's own commands, as the Menu button's menu has them.
         let mut builtins = vec![
             ("Run...", Command::Run, Builtin::Run),
+            ("Firewall", Command::Firewall, Builtin::Shield),
             ("Shut Down...", Command::ShutDown, Builtin::ShutDown),
             ("Help", Command::About, Builtin::TextDocument),
         ];
+        if self.user.is_some() {
+            builtins.push(("Lock", Command::Lock, Builtin::Shield));
+            builtins.push(("Log Off", Command::LogOff, Builtin::Run));
+        }
         if self.volume.is_some() {
             builtins.insert(0, ("Windows Explorer", Command::Explore(Vec::new()), Builtin::Computer));
         }
@@ -197,12 +203,18 @@ impl Shell {
         }
         if let Some(volume) = &self.volume {
             // Programs and shortcuts anywhere on the drive, breadth first.
+            let token = self.acting_token();
             let mut pending = std::collections::VecDeque::from([(Vec::new(), 0)]);
             let mut visited = 0;
             while let Some((dir, depth)) = pending.pop_front() {
                 visited += 1;
                 if visited > SCAN_DIRS {
                     break;
+                }
+                // Not into other users' profiles (nor the system's own files).
+                let guest = volume.guest_path(&dir);
+                if crate::win32::security::access::file(&token, crate::win32::security::FileOp::List, &guest, &|_| false) == crate::win32::security::Decision::Deny {
+                    continue;
                 }
                 for entry in volume.list(&dir).unwrap_or_default() {
                     let path = join(&dir, &entry.name);

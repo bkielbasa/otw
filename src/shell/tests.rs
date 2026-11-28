@@ -745,3 +745,159 @@ fn the_firewall_window_follows_changes_made_elsewhere() {
     f.shell.pointer_up(panel.right + 20, panel.top + 20, Button::Left, false);
     assert!(f.shell.firewall_panel().is_some());
 }
+
+// ── Users ──────────────────────────────────────────────────────────────
+
+/// The fixture's drive as drive C: for the subsystem (this thread), with
+/// the real account store on it.
+fn with_accounts(f: &mut Fixture) {
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(f.root.join("C")));
+    f.shell.enable_accounts(Box::new(DriveAccounts));
+}
+
+fn create_first(f: &mut Fixture, name: &str, password: &str) {
+    type_text(&mut f.shell, name);
+    press(&mut f.shell, Key::Tab);
+    type_text(&mut f.shell, password);
+    press(&mut f.shell, Key::Tab);
+    type_text(&mut f.shell, password);
+    press(&mut f.shell, Key::Enter);
+}
+
+fn end_accounts() {
+    crate::win32::security::store::end_session();
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+}
+
+#[test]
+fn the_first_account_is_made_on_a_computer_without_any() {
+    let mut f = fixture("first-account");
+    std::fs::write(disk(&f, "My Documents/letter.txt"), b"Dear").unwrap();
+    std::fs::write(disk(&f, "WINDOWS/Desktop/notes.txt"), b"todo").unwrap();
+    with_accounts(&mut f);
+    assert!(f.shell.login_shown());
+    assert_eq!(f.shell.login_screen().unwrap().mode, login::Mode::Setup);
+    // Nothing else answers meanwhile: no menu, no programs.
+    press(&mut f.shell, Key::Logo);
+    assert!(!f.shell.menu_open());
+    assert!(f.shell.wants_keyboard());
+    create_first(&mut f, "Alice", "secret");
+    assert!(!f.shell.login_shown());
+    let user = f.shell.user().unwrap();
+    assert_eq!(user.user.name, "Alice");
+    assert!(user.user.admin && !user.elevated, "the shell's programs run unelevated");
+    assert_eq!(crate::win32::security::store::session().unwrap().user.name, "Alice");
+    // The account store is on the drive, the password only as a hash.
+    let sam = std::fs::read_to_string(disk(&f, "WINDOWS/system32/config/SAM")).unwrap();
+    assert!(sam.contains("Alice") && !sam.contains("secret"));
+    // What the drive had is Alice's now; the Start Menu is everyone's.
+    assert_eq!(std::fs::read(disk(&f, "Users/Alice/Documents/letter.txt")).unwrap(), b"Dear");
+    assert_eq!(std::fs::read(disk(&f, "Users/Alice/Desktop/notes.txt")).unwrap(), b"todo");
+    assert!(disk(&f, "ProgramData/Microsoft/Windows/Start Menu/Programs/Accessories/Notepad.lnk").is_file());
+    assert!(disk(&f, "Users/Public/Desktop").is_dir());
+    assert!(disk(&f, "Users/Alice/AppData/Roaming").is_dir());
+    // Her desktop shows her files, her Start menu everyone's programs.
+    assert!(f.shell.icons.iter().any(|i| i.label == "notes.txt"));
+    let start = f.shell.start_rect();
+    click(&mut f.shell, center(start));
+    hover_item(&mut f.shell, "Programs");
+    hover_item(&mut f.shell, "Accessories");
+    click_item(&mut f.shell, "Notepad");
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\WINDOWS\\NOTEPAD.EXE");
+    end_accounts();
+}
+
+#[test]
+fn logging_off_and_on_again_checks_the_password() {
+    let mut f = fixture("log-on");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    press(&mut f.shell, Key::Logo);
+    assert!(f.shell.menu_item_rect("Lock").is_some());
+    click_item(&mut f.shell, "Log Off Alice...");
+    assert_eq!(f.shell.take_session_end().unwrap().user.name, "Alice");
+    assert!(f.shell.user().is_none());
+    assert!(crate::win32::security::store::session().is_none());
+    let screen = f.shell.login_screen().unwrap();
+    assert_eq!(screen.mode, login::Mode::LogOn);
+    assert_eq!(screen.users, vec![login::Tile { name: "Alice".into(), admin: true }]);
+    type_text(&mut f.shell, "wrong");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.login_shown());
+    assert!(f.shell.login_screen().unwrap().error.as_deref().unwrap().contains("incorrect"));
+    type_text(&mut f.shell, "secret");
+    press(&mut f.shell, Key::Enter);
+    assert!(!f.shell.login_shown());
+    assert_eq!(f.shell.user().unwrap().user.name, "Alice");
+    end_accounts();
+}
+
+#[test]
+fn a_locked_computer_opens_only_for_its_user() {
+    let mut f = fixture("lock");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    press(&mut f.shell, Key::Logo);
+    click_item(&mut f.shell, "Lock");
+    assert_eq!(f.shell.login_screen().unwrap().mode, login::Mode::Locked);
+    assert!(f.shell.take_session_end().is_none(), "her programs go on");
+    type_text(&mut f.shell, "nope");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.login_shown());
+    type_text(&mut f.shell, "secret");
+    press(&mut f.shell, Key::Enter);
+    assert!(!f.shell.login_shown());
+    assert_eq!(f.shell.user().unwrap().user.name, "Alice");
+    end_accounts();
+}
+
+#[test]
+fn explorer_keeps_other_users_files_closed() {
+    let mut f = fixture("explorer-access");
+    std::fs::create_dir_all(disk(&f, "Users/Bob/Documents")).unwrap();
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    f.shell.explore(parse_path("C:\\Users\\Bob"));
+    assert_eq!(f.shell.dialog_title(), Some("Bob"));
+    assert!(f.shell.explorer_path().is_none());
+    f.shell.dialog = None;
+    // Her own folders open; the system's do, read-only.
+    f.shell.explore(parse_path("C:\\Users\\Alice"));
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\Users\\Alice"));
+    f.shell.explore(parse_path("C:\\WINDOWS"));
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\WINDOWS"));
+    f.shell.execute(Command::NewFolder, Place::Explorer);
+    assert!(f.shell.dialog_title().is_some(), "no new folders in C:\\WINDOWS");
+    assert!(!disk(&f, "WINDOWS/New Folder").exists());
+    end_accounts();
+}
+
+#[test]
+fn the_shells_own_commands_can_be_searched() {
+    let mut f = fixture("search-commands");
+    press(&mut f.shell, Key::Logo);
+    type_text(&mut f.shell, "firew");
+    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Firewall"));
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.firewall_panel().is_some());
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    press(&mut f.shell, Key::Logo);
+    type_text(&mut f.shell, "lock");
+    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Lock"));
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.login_shown());
+    end_accounts();
+}
+
+#[test]
+fn the_log_on_screen_paints_over_everything() {
+    let mut f = fixture("login-paint");
+    with_accounts(&mut f);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Background, &[]);
+    assert!(surface.pixels.iter().all(|&p| p == 0), "nothing under it");
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    assert!(surface.pixels.iter().any(|&p| p != 0));
+    end_accounts();
+}
