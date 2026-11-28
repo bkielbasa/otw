@@ -39,6 +39,7 @@ pub enum Command {
     Up,
     Close,
     Run,
+    Firewall,
     ShutDown,
     About,
 }

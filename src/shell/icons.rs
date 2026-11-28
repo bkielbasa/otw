@@ -24,6 +24,7 @@ pub enum Builtin {
     Run,
     ShutDown,
     Shortcut,
+    Shield,
 }
 
 const FOLDER: &str = "\
@@ -188,6 +189,25 @@ const SHUT_DOWN: &str = "\
 ..kgggggggggggk.\
 ..kkkkkkkkkkkkk.";
 
+/// The firewall: a shield in the accent, with a light edge.
+const SHIELD: &str = "\
+.......ww.......\
+.....wwaaww.....\
+...wwaaaaaaww...\
+.wwaaaaaaaaaaww.\
+.waaaaaawaaaaaw.\
+.waaaaaawaaaaaw.\
+.waaaaaawaaaaaw.\
+.waaawwwwwwwaaw.\
+.waaaaaawaaaaaw.\
+..waaaaawaaaaw..\
+..waaaaawaaaaw..\
+...waaaawaaaw...\
+....waaawaaw....\
+.....waaaaw.....\
+......waaw......\
+.......ww.......";
+
 /// The shortcut overlay arrow, drawn at the icon's bottom-left.
 const SHORTCUT: &str = "\
 kkkkkkkk\
@@ -242,6 +262,7 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Run => RUN,
         Builtin::ShutDown => SHUT_DOWN,
         Builtin::Shortcut => SHORTCUT,
+        Builtin::Shield => SHIELD,
     })
 }
 

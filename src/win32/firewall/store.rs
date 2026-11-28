@@ -108,6 +108,10 @@ pub fn rule_changes(policy: &Policy, existing: &[Value]) -> (Vec<(String, String
 pub trait PolicyStore {
     fn load(&self) -> Policy;
     fn save(&mut self, policy: &Policy);
+    /// Changes when the policy may have changed (saved by anyone).
+    fn generation(&self) -> u64 {
+        0
+    }
 }
 
 /// The policy in the registry (every process sees a change at once).
@@ -136,6 +140,10 @@ impl PolicyStore for RegistryStore {
         }
         super::forget_cached();
     }
+
+    fn generation(&self) -> u64 {
+        registry::shared_generation()
+    }
 }
 
 /// A policy kept in memory (tests, and callers that save elsewhere).
@@ -153,6 +161,10 @@ impl PolicyStore for MemoryStore {
     fn save(&mut self, policy: &Policy) {
         self.policy = policy.clone();
         self.saves += 1;
+    }
+
+    fn generation(&self) -> u64 {
+        self.saves as u64
     }
 }
 

@@ -636,3 +636,112 @@ fn tray_icons_report_clicks_and_show_tips() {
         "tooltip background"
     );
 }
+
+/// A firewall store the test can look into.
+#[derive(Clone, Default)]
+struct SharedStore(std::rc::Rc<RefCell<crate::win32::firewall::MemoryStore>>);
+
+impl PolicyStore for SharedStore {
+    fn load(&self) -> crate::win32::firewall::Policy {
+        self.0.borrow().load()
+    }
+    fn save(&mut self, policy: &crate::win32::firewall::Policy) {
+        self.0.borrow_mut().save(policy)
+    }
+    fn generation(&self) -> u64 {
+        self.0.borrow().generation()
+    }
+}
+
+#[test]
+fn system_prompts_show_on_top_one_at_a_time_and_record_the_answer() {
+    let mut f = fixture("prompts");
+    // A message already open stays until it is closed.
+    f.shell.show_message("Note", "Something happened.");
+    let first = prompt::post("OTW Firewall", "OTW Firewall has blocked some features of server.exe.", "server.exe", "C:\\SERVER.EXE", ["Allow access", "Keep blocking"]);
+    let second = prompt::post("Elevation", "Allow this app to make changes to your device?", "setup.exe", "C:\\SETUP.EXE", ["Yes", "No"]);
+    assert!(!f.shell.poll_prompts());
+    assert_eq!(f.shell.dialog_title(), Some("Note"));
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.poll_prompts());
+    let shown = f.shell.prompt_shown().unwrap();
+    assert_eq!((shown.id, shown.title.as_str()), (first, "OTW Firewall"));
+    // It paints over everything with the program named.
+    let lines = &f.shell.dialog.as_ref().unwrap().lines;
+    assert!(lines.iter().any(|l| l == "Name: server.exe"));
+    assert!(lines.iter().any(|l| l == "Path: C:\\SERVER.EXE"));
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    let rect = f.shell.dialog.as_ref().unwrap().rect;
+    assert_eq!(surface.get(rect.left + 4, rect.top + 40), Some(theme::ACCENT));
+    // Its answers have their own labels; the first is chosen by mouse.
+    let allow = f.shell.dialog_button_rect("Allow access").unwrap();
+    assert!(f.shell.dialog_button_rect("Keep blocking").unwrap().left > allow.left);
+    click(&mut f.shell, center(allow));
+    assert_eq!(prompt::take_answer(first), Some(0));
+    // The next one follows at once; Escape (or closing it) is the second answer.
+    assert_eq!(f.shell.prompt_shown().map(|r| r.id), Some(second));
+    assert!(f.shell.dialog_button_rect("Yes").is_some());
+    press(&mut f.shell, Key::Escape);
+    assert_eq!(prompt::take_answer(second), Some(1));
+    assert!(f.shell.dialog.is_none());
+}
+
+#[test]
+fn the_firewall_window_opens_from_the_start_menu_and_saves_each_change() {
+    let mut f = fixture("firewall");
+    let store = SharedStore::default();
+    f.shell.set_firewall_store(Box::new(store.clone()));
+    f.shell.open_menu(MenuOwner::Start, None, false);
+    click_item(&mut f.shell, "Firewall");
+    assert!(!f.shell.menu_open());
+    let panel = f.shell.firewall_panel().expect("the Firewall window is open");
+    let switch = panel.switch_rect(firewall::Setting::Enabled);
+    let allow = panel.allow_app_rect();
+    // Turning it off is saved at once.
+    click(&mut f.shell, center(switch));
+    assert!(!store.load().settings.enabled);
+    assert_eq!(store.0.borrow().saves, 1);
+    click(&mut f.shell, center(switch));
+    assert!(store.load().settings.enabled);
+    // Allow an app: its path typed, Enter adds the rule (Notepad exists).
+    click(&mut f.shell, center(allow));
+    type_text(&mut f.shell, "WINDOWS\\NOTEPAD.EXE");
+    press(&mut f.shell, Key::Enter);
+    let rules = store.load().rules;
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].program.as_deref(), Some("C:\\WINDOWS\\NOTEPAD.EXE"));
+    assert_eq!(rules[0].action, crate::win32::firewall::Action::Allow);
+    // Keys go to the window while it is in use; Escape closes it.
+    press(&mut f.shell, Key::Char(' '));
+    assert!(!store.load().rules[0].enabled, "Space switches the selected rule");
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    let rect = f.shell.firewall_panel().unwrap().rect;
+    assert_eq!(surface.get(rect.left + 10, rect.bottom - 6), Some(theme::SURFACE));
+    assert_eq!(surface.get(rect.left + 10, rect.top + 5), Some(theme::caption(true)));
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.firewall_panel().is_none());
+}
+
+#[test]
+fn the_firewall_window_follows_changes_made_elsewhere() {
+    let mut f = fixture("firewall-follow");
+    let store = SharedStore::default();
+    f.shell.set_firewall_store(Box::new(store.clone()));
+    f.shell.open_firewall();
+    // (`poll_prompts` does this each step; it is not called here, so the
+    // test leaves the system's prompts to the one that posts them.)
+    assert!(!f.shell.refresh_firewall());
+    // An answer to a prompt stores a rule (here, straight in the store).
+    let mut policy = store.load();
+    crate::win32::firewall::record_answer(&mut policy, "C:\\SERVER.EXE", crate::win32::firewall::Action::Block);
+    store.0.borrow_mut().save(&policy);
+    assert!(f.shell.refresh_firewall());
+    assert_eq!(f.shell.firewall_panel().unwrap().policy.rules.len(), 1);
+    // Clicks outside it go on as usual (the desktop).
+    let panel = f.shell.firewall_panel().unwrap().rect;
+    f.shell.pointer_down(panel.right + 20, panel.top + 20, Button::Left, false, &[]);
+    f.shell.pointer_up(panel.right + 20, panel.top + 20, Button::Left, false);
+    assert!(f.shell.firewall_panel().is_some());
+}

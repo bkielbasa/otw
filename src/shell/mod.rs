@@ -14,6 +14,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod firewall;
 pub mod icons;
 pub mod launch;
 pub mod popup;
@@ -30,7 +31,9 @@ use std::{
 use crate::{
     shell::launch::LaunchRequest,
     win32::gdi::sys_color,
+    win32::firewall::{PolicyStore, RegistryStore},
     win32::lnk,
+    win32::prompt,
     win32::gfx::{Rect, Region, Surface},
     win32::theme,
     win32::user::{self, text_width, Painter},
@@ -356,6 +359,8 @@ enum DialogKind {
     Message,
     Confirm(Confirmed),
     Run(Edit),
+    /// A system prompt (`win32::prompt`): two answers of its own.
+    Prompt(prompt::Request),
 }
 
 struct Dialog {
@@ -371,6 +376,8 @@ enum DialogButton {
     Cancel,
     Yes,
     No,
+    /// A system prompt's first or second answer.
+    Choice(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -432,6 +439,12 @@ pub struct Shell {
     pub running: Vec<String>,
     /// Set when the user confirms Shut Down.
     pub quit: bool,
+    /// The Firewall settings window, when open.
+    firewall: Option<firewall::Panel>,
+    /// Where the firewall's policy is kept, and its generation when the
+    /// window last read it.
+    firewall_store: Box<dyn PolicyStore>,
+    firewall_generation: u64,
 }
 
 /// Text in the font's code page (Windows-1252: dashes, quotes, the euro).
@@ -536,6 +549,9 @@ impl Shell {
             search_index: RefCell::new(None),
             running: Vec::new(),
             quit: false,
+            firewall: None,
+            firewall_store: Box::new(RegistryStore),
+            firewall_generation: 0,
         };
         shell.refresh();
         shell
@@ -642,6 +658,58 @@ impl Shell {
     /// Screen rectangle of an open menu item, for scripted input and tests.
     pub fn menu_item_rect(&self, label: &str) -> Option<Rect> {
         self.menu.as_ref()?.menu.item_rect(label)
+    }
+
+    /// Keep the firewall's policy in `store` (the registry unless told).
+    pub fn set_firewall_store(&mut self, store: Box<dyn PolicyStore>) {
+        self.firewall_store = store;
+        if let Some(panel) = &mut self.firewall {
+            panel.replace_policy(self.firewall_store.load());
+        }
+    }
+
+    /// The Firewall settings window, when open.
+    pub fn firewall_panel(&self) -> Option<&firewall::Panel> {
+        self.firewall.as_ref()
+    }
+
+    /// Open the Firewall settings window (or bring it back).
+    pub fn open_firewall(&mut self) {
+        if self.firewall.is_none() {
+            self.firewall_generation = self.firewall_store.generation();
+            self.firewall = Some(firewall::Panel::new(self.firewall_store.load(), self.screen));
+        }
+        self.commit_rename();
+        self.focus = Focus::Desktop;
+    }
+
+    /// Read the policy again when it changed elsewhere while the Firewall
+    /// window is open (a prompt answered). Returns whether it did.
+    fn refresh_firewall(&mut self) -> bool {
+        let Some(panel) = &mut self.firewall else {
+            return false;
+        };
+        let generation = self.firewall_store.generation();
+        if generation == self.firewall_generation {
+            return false;
+        }
+        self.firewall_generation = generation;
+        panel.replace_policy(self.firewall_store.load());
+        true
+    }
+
+    /// What the Firewall window did: save a changed policy, close.
+    fn firewall_outcome(&mut self, outcome: firewall::Outcome) {
+        match outcome {
+            firewall::Outcome::Changed => {
+                if let Some(panel) = &self.firewall {
+                    self.firewall_store.save(&panel.policy);
+                    self.firewall_generation = self.firewall_store.generation();
+                }
+            }
+            firewall::Outcome::Close => self.firewall = None,
+            firewall::Outcome::Nothing | firewall::Outcome::Redraw => {}
+        }
     }
 
     // ── File system views ────────────────────────────────────────────────
@@ -764,7 +832,9 @@ impl Shell {
     }
 
     fn make_dialog(&self, title: &str, text: &str, kind: DialogKind) -> Dialog {
-        let width = if text_width(&bytes(text)) > 600 {
+        let width = if matches!(kind, DialogKind::Prompt(_)) {
+            440
+        } else if text_width(&bytes(text)) > 600 {
             420
         } else {
             340
@@ -1235,6 +1305,7 @@ impl Shell {
                 );
                 self.dialog = Some(dialog);
             }
+            Command::Firewall => self.open_firewall(),
             Command::ShutDown => {
                 if !self.running.is_empty() {
                     let names = self.running.join(", ");
@@ -1319,6 +1390,7 @@ impl Shell {
             Item::command("&Help", Command::About)
                 .icon(icons::builtin(Builtin::TextDocument), false),
             Item::command("&Run...", Command::Run).icon(icons::builtin(Builtin::Run), false),
+            Item::command("&Firewall", Command::Firewall).icon(icons::builtin(Builtin::Shield), false),
             Item::separator(),
             Item::command("Sh&ut Down...", Command::ShutDown)
                 .icon(icons::builtin(Builtin::ShutDown), false),
@@ -1800,10 +1872,21 @@ impl Shell {
             DialogKind::Message => &[DialogButton::Ok],
             DialogKind::Confirm(_) => &[DialogButton::Yes, DialogButton::No],
             DialogKind::Run(_) => &[DialogButton::Ok, DialogButton::Cancel],
+            DialogKind::Prompt(_) => &[DialogButton::Choice(0), DialogButton::Choice(1)],
+        };
+        let width = match &dialog.kind {
+            DialogKind::Prompt(request) => request
+                .choices
+                .iter()
+                .map(|label| text_width(&bytes(label)) + 28)
+                .max()
+                .unwrap_or(75)
+                .max(75),
+            _ => 75,
         };
         let r = dialog.rect;
-        let total = labels.len() as i32 * 81 - 6;
-        let start = if matches!(dialog.kind, DialogKind::Run(_)) {
+        let total = labels.len() as i32 * (width + 6) - 6;
+        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_)) {
             r.right - 12 - total
         } else {
             r.left + (r.width() - total) / 2
@@ -1812,8 +1895,64 @@ impl Shell {
         labels
             .iter()
             .enumerate()
-            .map(|(i, b)| (*b, Rect::sized(start + i as i32 * 81, top, 75, 23)))
+            .map(|(i, b)| (*b, Rect::sized(start + i as i32 * (width + 6), top, width, 23)))
             .collect()
+    }
+
+    /// Show the next system prompt (`win32::prompt`) when no other dialog
+    /// is open. Returns whether one is now shown (the screen changed).
+    pub fn poll_prompts(&mut self) -> bool {
+        let mut changed = self.refresh_firewall();
+        if self.dialog.is_none() {
+            if let Some(request) = prompt::take_next() {
+                self.show_prompt(request);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Show a system prompt as a dialog on top of everything.
+    pub fn show_prompt(&mut self, request: prompt::Request) {
+        let mut text = request.text.clone();
+        if !request.app_name.is_empty() {
+            text.push_str(&format!("\n\nName: {}", request.app_name));
+        }
+        if !request.app_path.is_empty() {
+            text.push_str(&format!("\nPath: {}", request.app_path));
+        }
+        let title = request.title.clone();
+        self.commit_rename();
+        self.menu = None;
+        self.dialog = Some(self.make_dialog(&title, &text, DialogKind::Prompt(request)));
+    }
+
+    /// The system prompt being shown.
+    pub fn prompt_shown(&self) -> Option<&prompt::Request> {
+        match &self.dialog.as_ref()?.kind {
+            DialogKind::Prompt(request) => Some(request),
+            _ => None,
+        }
+    }
+
+    /// Where a dialog button is, by its label (scripted input and tests).
+    pub fn dialog_button_rect(&self, label: &str) -> Option<Rect> {
+        let dialog = self.dialog.as_ref()?;
+        Self::dialog_buttons(dialog)
+            .into_iter()
+            .find(|(button, _)| Self::button_label(dialog, *button).replace('&', "") == label)
+            .map(|(_, rect)| rect)
+    }
+
+    fn button_label(dialog: &Dialog, button: DialogButton) -> String {
+        match (button, &dialog.kind) {
+            (DialogButton::Ok, _) => "OK".into(),
+            (DialogButton::Cancel, _) => "Cancel".into(),
+            (DialogButton::Yes, _) => "&Yes".into(),
+            (DialogButton::No, _) => "&No".into(),
+            (DialogButton::Choice(index), DialogKind::Prompt(request)) => request.choices[index.min(1)].replace('&', "&&"),
+            (DialogButton::Choice(_), _) => String::new(),
+        }
     }
 
     fn dialog_close_rect(dialog: &Dialog) -> Rect {
@@ -1901,10 +2040,10 @@ impl Shell {
                 {
                     self.dialog_choice(choice);
                 } else if Self::dialog_close_rect(dialog).contains(x, y) {
-                    let cancel = if matches!(dialog.kind, DialogKind::Message) {
-                        DialogButton::Ok
-                    } else {
-                        DialogButton::No
+                    let cancel = match dialog.kind {
+                        DialogKind::Message => DialogButton::Ok,
+                        DialogKind::Prompt(_) => DialogButton::Choice(1),
+                        _ => DialogButton::No,
                     };
                     self.dialog_choice(cancel);
                 }
@@ -1940,6 +2079,17 @@ impl Shell {
                 return PointerOutcome::Handled;
             }
             self.commit_rename();
+        }
+        if let Some(panel) = &mut self.firewall {
+            if panel.rect.contains(x, y) {
+                self.focus = Focus::Desktop;
+                if button == Button::Left {
+                    let volume = self.volume.as_ref();
+                    let outcome = panel.click(x, y, volume);
+                    self.firewall_outcome(outcome);
+                }
+                return PointerOutcome::Handled;
+            }
         }
         if y >= self.screen.1 - TASKBAR_HEIGHT {
             return self.taskbar_click(x, y, button, tasks);
@@ -2110,6 +2260,9 @@ impl Shell {
     ) -> PointerOutcome {
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
+        if let Some(panel) = &mut self.firewall {
+            panel.drag = None;
+        }
         if let Some((index, pressed)) = self.tray_press.take() {
             if pressed == button {
                 return PointerOutcome::Tray(index, TrayEvent::Up(button));
@@ -2150,8 +2303,11 @@ impl Shell {
         if self.hover_target() != previous {
             return true;
         }
+        let screen = self.screen;
+        if self.firewall.as_mut().is_some_and(|panel| panel.drag_to(x, y, screen)) {
+            return true;
+        }
         if let Some((grab_x, grab_y)) = self.drag {
-            let screen = self.screen;
             if let Some(explorer) = self.explorer.as_mut() {
                 let (w, h) = (explorer.rect.width(), explorer.rect.height());
                 let left = (x - grab_x).clamp(-w + 40, screen.0 - 40);
@@ -2178,6 +2334,10 @@ impl Shell {
     }
 
     pub fn wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
+        if let Some(panel) = self.firewall.as_mut().filter(|p| p.list_rect().contains(x, y)) {
+            panel.wheel(lines);
+            return true;
+        }
         let Some(e) = &self.explorer else {
             return false;
         };
@@ -2201,6 +2361,13 @@ impl Shell {
             }
             (DialogKind::Confirm(Confirmed::ShutDown), DialogButton::Yes) => self.quit = true,
             (DialogKind::Run(edit), DialogButton::Ok) => self.run_command(&edit.text),
+            (DialogKind::Prompt(request), DialogButton::Choice(choice)) => {
+                prompt::answer(request.id, choice);
+                // The next prompt waiting, if any.
+                if let Some(next) = prompt::take_next() {
+                    self.show_prompt(next);
+                }
+            }
             _ => {}
         }
     }
@@ -2222,11 +2389,12 @@ impl Shell {
         }
         if let Some(dialog) = &mut self.dialog {
             let choice = match (&mut dialog.kind, key) {
-                (_, Key::Enter) => Some(if matches!(dialog.kind, DialogKind::Confirm(_)) {
-                    DialogButton::Yes
-                } else {
-                    DialogButton::Ok
+                (_, Key::Enter) => Some(match dialog.kind {
+                    DialogKind::Confirm(_) => DialogButton::Yes,
+                    DialogKind::Prompt(_) => DialogButton::Choice(0),
+                    _ => DialogButton::Ok,
                 }),
+                (DialogKind::Prompt(_), Key::Escape) => Some(DialogButton::Choice(1)),
                 (DialogKind::Message, Key::Escape) => Some(DialogButton::Ok),
                 (DialogKind::Confirm(_), Key::Escape | Key::Char('n') | Key::Char('N')) => {
                     Some(DialogButton::No)
@@ -2273,6 +2441,12 @@ impl Shell {
                 open.menu.key(key)
             };
             self.menu_outcome(outcome);
+            return true;
+        }
+        if self.firewall.is_some() && self.focus != Focus::Program {
+            let volume = self.volume.clone();
+            let outcome = self.firewall.as_mut().expect("open").key(key, mods, volume.as_ref());
+            self.firewall_outcome(outcome);
             return true;
         }
         if let Some(rename) = &mut self.rename {
@@ -2431,6 +2605,9 @@ impl Shell {
             Layer::Top => {
                 self.paint_taskbar(&mut p, tasks);
                 self.paint_tray(&mut p);
+                if let Some(panel) = &self.firewall {
+                    panel.paint(&mut p);
+                }
                 if let Some(open) = &self.menu {
                     popup::paint(&mut p, &open.menu);
                 }
@@ -2971,9 +3148,21 @@ impl Shell {
             &[(Self::dialog_close_rect(dialog), theme::GLYPH_CLOSE)],
         );
         let mut y = r.top + 3 + CAPTION + 14;
-        for line in &dialog.lines {
-            p.text(r.left + 16, y, &bytes(line), theme::TEXT, false);
+        let prompt = matches!(dialog.kind, DialogKind::Prompt(_));
+        for (index, line) in dialog.lines.iter().enumerate() {
+            // A prompt's first line is its headline; the program's name
+            // and path are quieter.
+            let (color, bold) = match (prompt, index) {
+                (true, 0) => (theme::TEXT, true),
+                (true, _) if line.starts_with("Name: ") || line.starts_with("Path: ") => (theme::TEXT_DIM, false),
+                _ => (theme::TEXT, false),
+            };
+            p.text(r.left + 16, y, &bytes(line), color, bold);
             y += 15;
+        }
+        if prompt {
+            // The accent bar of a security question.
+            p.fill(Rect::new(r.left + 3, r.top + 3 + CAPTION, r.left + 6, r.bottom - 3), theme::ACCENT);
         }
         if let DialogKind::Run(edit) = &dialog.kind {
             let rect = Self::dialog_edit_rect(dialog);
@@ -2981,12 +3170,8 @@ impl Shell {
             paint_edit_box(p, rect, edit, false);
         }
         for (index, (button, rect)) in Self::dialog_buttons(dialog).into_iter().enumerate() {
-            let label: &[u8] = match button {
-                DialogButton::Ok => b"OK",
-                DialogButton::Cancel => b"Cancel",
-                DialogButton::Yes => b"&Yes",
-                DialogButton::No => b"&No",
-            };
+            let label = bytes(&Self::button_label(dialog, button));
+            let label = label.as_slice();
             // The default button is the accent; the others are quiet.
             let (fill, text) = if index == 0 {
                 (theme::ACCENT_STRONG, 0xFFFFFF)
