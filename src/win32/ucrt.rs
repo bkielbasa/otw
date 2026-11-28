@@ -2682,7 +2682,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             outcome.map(|o| ApiOutcome { arg_count: count, ..o })
         }
         "_getpid" => ok(1),
-        "_getdrives" => ok(4 | if crt::drive_d_root().is_some() { 8 } else { 0 }),
+        "_getdrives" => ok(crt::drive_letters() as u64),
         // ── Files and descriptors ──
         "__acrt_iob_func" => ok(standard_stream(ctx, memory, p(0).min(2)) as u64),
         "_open" | "_wopen" | "_sopen_s" | "_wsopen_s" | "_wsopen_dispatch" => {

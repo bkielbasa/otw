@@ -353,9 +353,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "EnumResourceTypesA" => 1,
         // Drive C: (and D:).
         "GetLogicalDriveStringsA" => {
-            let list: &[u8] = if crate::win32::crt::drive_d_root().is_some() { b"C:\\\0D:\\\0\0" } else { b"C:\\\0\0" };
+            let list = crate::win32::crt::drive_strings();
             if args[0] as usize >= list.len() {
-                let _ = memory.write_bytes(args[1], list);
+                let _ = memory.write_bytes(args[1], &list);
             }
             (list.len() - 1) as u32
         }

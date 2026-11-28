@@ -2475,7 +2475,7 @@ mod kernel32_base {
                 let kind = match letter {
                     b'A' | b'B' => 2,
                     b'C' => 3,
-                    b'D' if crate::win32::crt::drive_d_root().is_some() => 3,
+                    b'D'..=b'Z' if crate::win32::crt::drive_letter_root(letter).is_some() => 3,
                     _ if !letter.is_ascii_alphabetic() => 3,
                     _ => 1, // DRIVE_NO_ROOT_DIR
                 };
@@ -2485,8 +2485,11 @@ mod kernel32_base {
             // SHELL32 only uses the returned flags to classify the drive, so
             // synthetic FAT32 data is observationally sufficient here.
             "GetVolumeInformationA" => {
+                // Another drive says what it is (an NTFS disk, say).
+                let letter = if args[0] != 0 { read_cstr(memory, args[0]).first().copied().unwrap_or(b'C') } else { b'C' };
+                let (system, label) = crate::win32::crt::drive_file_system(letter);
                 if args[1] != 0 && args[2] > 0 {
-                    let _ = write_cstr(memory, args[1], b"OTW");
+                    let _ = write_cstr(memory, args[1], label.as_bytes());
                 }
                 if args[3] != 0 {
                     let _ = memory.write_u32(args[3], 0x1234_5678);
@@ -2498,7 +2501,7 @@ mod kernel32_base {
                     let _ = memory.write_u32(args[5], 0x0000_001f);
                 }
                 if args[6] != 0 && args[7] > 0 {
-                    let _ = write_cstr(memory, args[6], b"FAT32");
+                    let _ = write_cstr(memory, args[6], system.as_bytes());
                 }
                 ApiOutcome::new(1, count)
             }

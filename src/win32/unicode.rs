@@ -774,8 +774,7 @@ fn native<M: GuestMemory + ?Sized>(
         // there is one, then an empty string; the length without the last
         // zero, or what is needed when the buffer is too small.
         "GetLogicalDriveStringsW" => {
-            let list: &str = if crate::win32::crt::drive_d_root().is_some() { "C:\\\0D:\\\0\0" } else { "C:\\\0\0" };
-            let units: Vec<u16> = list.encode_utf16().collect();
+            let units: Vec<u16> = crate::win32::crt::drive_strings().into_iter().map(u16::from).collect();
             if args[0] as usize >= units.len() {
                 let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
                 let _ = memory.write_bytes(args[1], &bytes);

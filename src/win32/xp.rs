@@ -332,7 +332,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "GetUserDefaultLCID" | "GetSystemDefaultLCID" => ok(0x0409),
         "IsValidLocale" => ok(u32::from(args[0] & 0x3FF == 0x09)),
         "EnumSystemLocalesA" | "EnumSystemLocalesW" => ok(1),
-        "GetLogicalDrives" => ok(1 << 2 | u32::from(crate::win32::crt::drive_d_root().is_some()) << 3), // C: (D:)
+        "GetLogicalDrives" => ok(crate::win32::crt::drive_letters()), // C: (D:, ...)
         "SetHandleCount" => ok(args[0]),
         "SetDllDirectoryW" | "SetDllDirectoryA" => ok(1),
         "SetThreadExecutionState" => ok(0x8000_0000), // ES_CONTINUOUS

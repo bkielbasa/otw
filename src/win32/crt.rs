@@ -55,8 +55,8 @@ pub fn prepare_drive() {
 
 pub fn guest_path_of(host: &std::path::Path) -> Option<Vec<u8>> {
     let host = host.canonicalize().ok()?;
-    let (letter, relative) = [(b'C', Some(drive_root())), (b'D', drive_d_root())]
-        .into_iter()
+    let (letter, relative) = (b'C'..=b'Z')
+        .map(|letter| (letter, root_of(letter)))
         .find_map(|(letter, root)| {
             let root = root?.canonicalize().ok()?;
             host.strip_prefix(&root).ok().map(|r| (letter, r.to_path_buf()))
@@ -75,15 +75,50 @@ pub fn guest_path_of(host: &std::path::Path) -> Option<Vec<u8>> {
 /// Host directory backing drive D:, if any: the folder of a program
 /// started from outside drive C: (`OTW_DRIVE_D`), as if from a CD.
 pub fn drive_d_root() -> Option<PathBuf> {
-    std::env::var_os("OTW_DRIVE_D").map(PathBuf::from)
+    drive_letter_root(b'D')
+}
+
+/// The directory behind another drive, D: to Z: (`OTW_DRIVE_<letter>`):
+/// a program's folder on Linux, a disk's volume (NTFS) on bare metal.
+pub fn drive_letter_root(letter: u8) -> Option<PathBuf> {
+    let letter = letter.to_ascii_uppercase();
+    if !(b'D'..=b'Z').contains(&letter) {
+        return None;
+    }
+    std::env::var_os(format!("OTW_DRIVE_{}", letter as char)).map(PathBuf::from)
+}
+
+/// The drives there are, as GetLogicalDrives says: bit 0 for A:, 2 for C:.
+pub fn drive_letters() -> u32 {
+    (b'D'..=b'Z').filter(|&l| drive_letter_root(l).is_some()).fold(1 << 2, |mask, l| mask | 1 << (l - b'A'))
+}
+
+/// The drives' roots as GetLogicalDriveStrings gives them ("C:\", ...).
+pub fn drive_strings() -> Vec<u8> {
+    let mask = drive_letters();
+    let mut list = Vec::new();
+    for letter in b'A'..=b'Z' {
+        if mask & 1 << (letter - b'A') != 0 {
+            list.extend_from_slice(&[letter, b':', b'\\', 0]);
+        }
+    }
+    list.push(0);
+    list
+}
+
+/// What a drive's file system is called and its label (FAT32 for C:).
+pub fn drive_file_system(letter: u8) -> (String, String) {
+    let letter = letter.to_ascii_uppercase() as char;
+    let kind = std::env::var(format!("OTW_DRIVE_{letter}_FS")).unwrap_or_else(|_| "FAT32".into());
+    let label = std::env::var(format!("OTW_DRIVE_{letter}_LABEL")).unwrap_or_else(|_| "OTW".into());
+    (kind, label)
 }
 
 /// The host directory behind a drive letter.
 fn root_of(drive: u8) -> Option<PathBuf> {
     match drive.to_ascii_uppercase() {
         b'C' => Some(drive_root()),
-        b'D' => drive_d_root(),
-        _ => None,
+        letter => drive_letter_root(letter),
     }
 }
 
