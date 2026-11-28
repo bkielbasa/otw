@@ -56,6 +56,8 @@ pub mod unicode;
 pub mod version;
 pub mod user;
 pub mod winsock;
+pub mod ws2;
+pub mod nt6;
 pub mod firewall;
 pub mod prompt;
 pub mod security;
@@ -163,6 +165,13 @@ impl GuestHeap {
         }
         self.used.insert(start, size);
         Some(start)
+    }
+
+    /// The blocks in use: address and size.
+    pub fn blocks(&self) -> Vec<(u32, u32)> {
+        let mut blocks: Vec<(u32, u32)> = self.used.iter().map(|(&a, &s)| (a, s)).collect();
+        blocks.sort_unstable();
+        blocks
     }
 
     pub fn free(&mut self, address: u32) -> bool {
@@ -494,6 +503,8 @@ pub struct GuiState {
     pub sending_here: u32,
     /// Raw host input waiting to be turned into messages.
     pub input: VecDeque<RawInput>,
+    /// When the last input came (GetTickCount's milliseconds).
+    pub last_input: u64,
     /// Last known cursor position in screen coordinates.
     pub cursor: (i32, i32),
     /// Virtual key state, bit 0x80 = down, bit 0x01 = toggled.
@@ -579,6 +590,7 @@ impl Default for GuiState {
             sent: Vec::new(),
             sending_here: 0,
             input: VecDeque::new(),
+            last_input: 0,
             cursor: (0, 0),
             keys: vec![0; 256],
             capture: 0,
@@ -795,6 +807,7 @@ pub struct SharedState {
     pub crt_tables: crate::win32::crt::CrtTables,
     pub ucrt: ucrt::State,
     pub nt: nt::State,
+    pub nt6: nt6::State,
     pub seh: seh64::State,
     pub dwrite: dwrite::State,
     pub vmem: vmem::State,
@@ -911,6 +924,7 @@ impl Default for SharedState {
             crt_tables: crate::win32::crt::CrtTables::default(),
             ucrt: ucrt::State::default(),
             nt: nt::State::default(),
+            nt6: nt6::State::default(),
             seh: seh64::State::default(),
             dwrite: dwrite::State::default(),
             vmem: vmem::State::default(),
@@ -1633,7 +1647,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
 /// Whether an API has an implementation, without calling it.
 pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
     arg_count(dll, name).is_some()
-        || name.as_str().is_some_and(|text| nt::arg_count(text).is_some() || ipc::arg_count(text).is_some() || x64::x64_only(text).is_some())
+        || name.as_str().is_some_and(|text| nt::arg_count(text).is_some() || nt6::arg_count(text).is_some() || ipc::arg_count(text).is_some() || x64::x64_only(text).is_some())
 }
 
 /// DLLs that must keep Rust handlers even when a genuine copy is next to the
@@ -2959,7 +2973,7 @@ mod shlwapi {
     pub(super) fn arg_count(name: &str) -> Option<usize> {
         Some(match name {
             "SHRegGetBoolUSValueA" => 4,
-            "StrStrIA" => 2,
+            "StrStrIA" | "StrStrIW" | "StrStrW" => 2,
             _ => return None,
         })
     }
@@ -2999,9 +3013,46 @@ mod shlwapi {
                     None => ApiOutcome::new(0, count),
                 }
             }
+            // (string, search): where the search first is, or NULL (also for
+            // an empty search); StrStrIW ignoring case.
+            "StrStrW" | "StrStrIW" => {
+                if args[0] == 0 || args[1] == 0 {
+                    return Some(ApiOutcome::new(0, count));
+                }
+                let haystack = crate::win32::unicode::read_wstr(memory, args[0]);
+                let needle = crate::win32::unicode::read_wstr(memory, args[1]);
+                match find_wide(&haystack, &needle, name == "StrStrIW") {
+                    Some(index) => ApiOutcome::new(args[0].wrapping_add(2 * index as u32), count),
+                    None => ApiOutcome::new(0, count),
+                }
+            }
             _ => return None,
         };
         Some(outcome)
+    }
+
+    /// Where `needle` first is in `haystack` (UTF-16 units), comparing each
+    /// character's case-folded form when `ignore_case`; never for an empty
+    /// needle.
+    pub(super) fn find_wide(haystack: &[u16], needle: &[u16], ignore_case: bool) -> Option<usize> {
+        if needle.is_empty() || needle.len() > haystack.len() {
+            return None;
+        }
+        let fold = |unit: u16| {
+            if !ignore_case {
+                return unit;
+            }
+            char::from_u32(unit as u32)
+                .map(|c| {
+                    let mut lower = c.to_lowercase();
+                    match (lower.next(), lower.next()) {
+                        (Some(l), None) if (l as u32) < 0x1_0000 => l as u32 as u16,
+                        _ => unit,
+                    }
+                })
+                .unwrap_or(unit)
+        };
+        haystack.windows(needle.len()).position(|window| window.iter().zip(needle).all(|(&a, &b)| fold(a) == fold(b)))
     }
 }
 
@@ -3075,6 +3126,18 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::is_rust_backed_dll;
+
+    #[test]
+    fn str_str_w_finds_with_and_without_case() {
+        let w = |t: &str| t.encode_utf16().collect::<Vec<u16>>();
+        let find = super::shlwapi::find_wide;
+        assert_eq!(find(&w("Mozilla Firefox"), &w("FIREFOX"), true), Some(8));
+        assert_eq!(find(&w("Mozilla Firefox"), &w("FIREFOX"), false), None);
+        assert_eq!(find(&w("Mozilla Firefox"), &w("Fire"), false), Some(8));
+        assert_eq!(find(&w("ŻÓŁW"), &w("żół"), true), Some(0));
+        assert_eq!(find(&w("abc"), &w(""), true), None);
+        assert_eq!(find(&w("ab"), &w("abc"), true), None);
+    }
 
     #[test]
     fn nt_programs_run_under_wow64() {

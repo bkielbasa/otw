@@ -498,6 +498,118 @@ pub fn query_high(ctx: &ApiContext, address: u64) -> Option<[u64; 7]> {
     Some([page, base, 4, size, state as u64, protect, MEM_PRIVATE as u64])
 }
 
+/// A page of the process's working set: its address, its protection
+/// (`PAGE_*`, 0 when not asked for) and whether it is shared (an image's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkingPage {
+    pub page: u64,
+    pub protect: u32,
+    pub shared: bool,
+}
+
+/// What the working set is made of, apart from the reservations in `State`.
+pub struct Layout<'a> {
+    /// Loaded images: base and size.
+    pub images: &'a [(u32, u32)],
+    /// The heap's blocks in use: address and size.
+    pub heap_blocks: &'a [(u32, u32)],
+    /// The ranges the heap's blocks come from: their memory counts only
+    /// where blocks are.
+    pub heap_ranges: &'a [(u32, u32)],
+    /// Everything mapped for the process (start, last byte).
+    pub mapped: &'a [(u64, u64)],
+}
+
+/// The pages a process uses (OTW keeps everything resident: its working
+/// set is all it uses): its images' pages (shared), the committed pages of
+/// its reservations, the heap's pages holding blocks, and the rest of
+/// what is mapped for it (stacks, thread blocks). By address.
+fn working_pages(state: &State, layout: &Layout) -> BTreeMap<u64, WorkingPage> {
+    let page_size = PAGE as u64;
+    let mut pages = BTreeMap::new();
+    let add = |pages: &mut BTreeMap<u64, WorkingPage>, page: u64, protect: u32, shared: bool| {
+        pages.entry(page).or_insert(WorkingPage { page, protect, shared });
+    };
+    for (&base, region) in &state.regions {
+        for (index, &protect) in region.pages.iter().enumerate() {
+            if protect != 0 {
+                add(&mut pages, base as u64 + index as u64 * page_size, protect, false);
+            }
+        }
+    }
+    for region in state.high.values() {
+        for (&start, &length) in &region.chunks {
+            for page in (start..start + length).step_by(PAGE as usize) {
+                add(&mut pages, page, 0x04, false);
+            }
+        }
+    }
+    for &(base, size) in layout.images {
+        for page in (base as u64..base as u64 + size as u64).step_by(PAGE as usize) {
+            add(&mut pages, page, 0, true);
+        }
+    }
+    for &(block, size) in layout.heap_blocks {
+        let first = block as u64 & !(page_size - 1);
+        for page in (first..block as u64 + size.max(1) as u64).step_by(PAGE as usize) {
+            add(&mut pages, page, 0x04, false);
+        }
+    }
+    // The rest of the mapped memory, outside reservations, images and the
+    // heap's ranges.
+    let mut skip: Vec<(u64, u64)> = state.regions.iter().map(|(&b, r)| (b as u64, b as u64 + r.size as u64)).collect();
+    skip.extend(state.high.iter().map(|(&b, r)| (b, b + r.size)));
+    // A high reservation's low mirror is the same memory.
+    skip.extend(state.high.values().filter_map(|r| r.alias).map(|a| (a as u64, a as u64 + ALIAS_SIZE as u64)));
+    skip.extend(layout.images.iter().map(|&(b, s)| (b as u64, b as u64 + s as u64)));
+    skip.extend(layout.heap_ranges.iter().map(|&(b, s)| (b as u64, b as u64 + s as u64)));
+    for &(start, last) in layout.mapped {
+        let mut page = start & !(page_size - 1);
+        while page <= last {
+            match skip.iter().find(|&&(b, e)| page >= b && page < e) {
+                Some(&(_, end)) => page = (end + page_size - 1) & !(page_size - 1),
+                None => {
+                    add(&mut pages, page, 0x04, false);
+                    page += page_size;
+                }
+            }
+        }
+    }
+    pages
+}
+
+/// The process's working set, by address; with `protections`, each page's
+/// protection (asking images' section headers).
+pub fn working_set<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, protections: bool) -> Vec<WorkingPage> {
+    use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
+    let mut images: Vec<(u32, u32)> = ctx.modules.borrow().iter().map(|m| (m.image_base, m.size)).collect();
+    if ctx.image_base != 0 && !images.iter().any(|&(b, _)| b == ctx.image_base) {
+        let pe = memory.read_u32(ctx.image_base + 0x3C).unwrap_or(0);
+        let size = memory.read_u32(ctx.image_base + pe + 80).unwrap_or(0);
+        if pe != 0 && size != 0 {
+            images.push((ctx.image_base, size));
+        }
+    }
+    let mapped = memory.mapped();
+    let pages = {
+        let shared = ctx.shared.borrow();
+        let heap_blocks = shared.heap.blocks();
+        let mut heap_ranges = vec![(HEAP_BASE, HEAP_SIZE)];
+        if shared.x64 {
+            heap_ranges.push((HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE));
+        }
+        let layout = Layout { images: &images, heap_blocks: &heap_blocks, heap_ranges: &heap_ranges, mapped: &mapped };
+        working_pages(&shared.vmem, &layout)
+    };
+    let mut pages: Vec<WorkingPage> = pages.into_values().collect();
+    if protections {
+        for page in pages.iter_mut().filter(|p| p.shared) {
+            page.protect = image_protection(ctx, memory, page.page as u32).unwrap_or(0x02);
+        }
+    }
+    pages
+}
+
 const _: u32 = MEM_DECOMMIT;
 
 #[cfg(test)]

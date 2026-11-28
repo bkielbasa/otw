@@ -275,6 +275,8 @@ pub struct DcAttrs {
     pub clip: Option<Region>,
     pub char_extra: i32,
     pub arc_direction: u32,
+    /// GM_ADVANCED (SetGraphicsMode), rather than GM_COMPATIBLE.
+    pub advanced: bool,
 }
 
 impl Default for DcAttrs {
@@ -303,6 +305,7 @@ impl Default for DcAttrs {
             clip: None,
             char_extra: 0,
             arc_direction: 1,
+            advanced: false,
         }
     }
 }
@@ -684,6 +687,27 @@ struct Resolved {
     clip: Region,
     ctx: DrawCtx,
     dib: Option<u32>,
+}
+
+/// A DC's system region (GetRandomRgn's SYSRGN): where it may draw on
+/// its surface, in screen coordinates for a window's DC. None for a DC
+/// without a surface.
+pub fn system_region(shared: &SharedState, hdc: u32) -> Option<Region> {
+    let dc = shared.gdi.dcs.get(&hdc)?;
+    match &dc.target {
+        DcTarget::Window { hwnd, client, paint } => {
+            let (top, _, _, mut clip) = crate::win32::user::dc_geometry(&shared.gui, *hwnd, *client)?;
+            if let Some(paint) = paint {
+                clip = clip.intersect(paint);
+            }
+            let (x, y) = shared.gui.window(top).map(|w| (w.x, w.y)).unwrap_or((0, 0));
+            clip.offset(x, y);
+            Some(clip)
+        }
+        DcTarget::Memory => Some(Region::from_rect(shared.gdi.bitmap_surface(dc.attrs.bitmap)?.bounds())),
+        DcTarget::Screen => Some(Region::from_rect(shared.gdi.screen.bounds())),
+        DcTarget::Info => None,
+    }
 }
 
 fn resolve(shared: &SharedState, hdc: u32) -> Option<Resolved> {

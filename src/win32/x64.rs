@@ -294,6 +294,9 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if let Some(count) = by_name(name).and_then(crate::win32::nt::arg_count) {
         return Some(count);
     }
+    if let Some(count) = by_name(name).and_then(crate::win32::nt6::arg_count) {
+        return Some(count);
+    }
     if let Some(text) = by_name(name) {
         if let Some(count) = x64_only(text) {
             return Some(count);
@@ -344,6 +347,9 @@ pub fn call(
         return Some(outcome);
     }
     if let Some(outcome) = by_name(name).and_then(|text| crate::win32::nt::call(ctx, memory, text, args)) {
+        return Some(outcome);
+    }
+    if let Some(outcome) = by_name(name).and_then(|text| crate::win32::nt6::call(ctx, memory, text, args)) {
         return Some(outcome);
     }
     let text = by_name(name).map(str::to_owned);

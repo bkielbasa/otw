@@ -1,0 +1,128 @@
+//! CRYPT32's certificate stores. OTW keeps no certificates: the system's
+//! stores (ROOT, CA, MY, ...) open, in every location, and are empty, as
+//! are memory and collection stores. Stores read from files or messages
+//! need certificates decoded, which OTW does not do.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::{fail, set_error};
+use crate::win32::{ApiContext, GuestMemory};
+
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
+/// CERT_STORE_DELETE_FLAG.
+const DELETE: u32 = 0x10;
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "CertOpenStore" => 5,
+        "CertOpenSystemStoreW" | "CertOpenSystemStoreA" | "CertEnumCertificatesInStore" | "CertCloseStore" => 2,
+        "CertDuplicateStore" => 1,
+        _ => return None,
+    })
+}
+
+/// What a store provider (CERT_STORE_PROV_*, a number or its name) gives.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Provider {
+    /// A store OTW has, empty.
+    Empty,
+    /// A store made from encoded certificates.
+    Decoded,
+    Unknown,
+}
+
+pub fn provider(number: Option<u32>, name: &str) -> Provider {
+    match number {
+        Some(2 | 4 | 9 | 10 | 11 | 12 | 13 | 14) => Provider::Empty,
+        Some(1 | 3 | 5 | 6 | 7 | 8 | 15 | 16 | 17) => Provider::Decoded,
+        Some(_) => Provider::Unknown,
+        None => match name.to_ascii_lowercase().as_str() {
+            "memory" | "system" | "systemregistry" | "collection" | "physical" | "reg" => Provider::Empty,
+            "file" | "filename" | "pkcs7" | "pkcs12" | "serialized" | "msg" | "ldap" | "smartcard" => Provider::Decoded,
+            _ => Provider::Unknown,
+        },
+    }
+}
+
+fn open_empty(ctx: &ApiContext) -> u64 {
+    // HCERTSTORE: a pointer to the store.
+    let store = super::alloc(ctx, 16);
+    ctx.shared.borrow_mut().nt6.stores.insert(store);
+    store as u64
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    let p = |i: usize| a[i] as u32;
+    Some(match name {
+        // (provider, encoding, provider handle, flags, parameter)
+        "CertOpenStore" => {
+            let (number, text) = if a[0] < 0x1_0000 { (Some(p(0)), String::new()) } else { (None, super::read_text(memory, p(0), false)) };
+            match provider(number, &text) {
+                Provider::Empty if p(3) & DELETE != 0 => {
+                    // Deleting a store: NULL, and no error.
+                    set_error(ctx, 0);
+                    0
+                }
+                Provider::Empty => open_empty(ctx),
+                Provider::Decoded => fail(ctx, ERROR_CALL_NOT_IMPLEMENTED),
+                Provider::Unknown => fail(ctx, ERROR_FILE_NOT_FOUND),
+            }
+        }
+        // (provider handle, name)
+        "CertOpenSystemStoreW" | "CertOpenSystemStoreA" => {
+            if super::read_text(memory, p(1), name.ends_with('W')).is_empty() {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            open_empty(ctx)
+        }
+        "CertDuplicateStore" => a[0],
+        "CertCloseStore" => {
+            ctx.shared.borrow_mut().nt6.stores.remove(&p(0));
+            1
+        }
+        // (store, previous): the stores are empty.
+        "CertEnumCertificatesInStore" => fail(ctx, CRYPT_E_NOT_FOUND),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::super::testing::{call, last_error, x64};
+    use super::*;
+
+    #[test]
+    fn providers() {
+        assert_eq!(provider(Some(13), ""), Provider::Empty); // SYSTEM_REGISTRY_W
+        assert_eq!(provider(Some(8), ""), Provider::Decoded); // FILENAME_W
+        assert_eq!(provider(Some(99), ""), Provider::Unknown);
+        assert_eq!(provider(None, "System"), Provider::Empty);
+        assert_eq!(provider(None, "PKCS7"), Provider::Decoded);
+        assert_eq!(provider(None, "Nonsense"), Provider::Unknown);
+    }
+
+    #[test]
+    fn system_stores_open_empty() {
+        let (ctx, mut memory) = x64();
+        let _ = memory.write_bytes(0x100, &super::super::testing::wide("ROOT"));
+        let store = call(&ctx, &mut memory, "CertOpenStore", &[13, 0, 0, 0x2_0000 | 0x4000 | 0x8000, 0x100]);
+        assert_ne!(store, 0);
+        assert_eq!(call(&ctx, &mut memory, "CertEnumCertificatesInStore", &[store, 0]), 0);
+        assert_eq!(last_error(&ctx), CRYPT_E_NOT_FOUND);
+        assert_eq!(call(&ctx, &mut memory, "CertCloseStore", &[store, 0]), 1);
+        assert!(ctx.shared.borrow().nt6.stores.is_empty());
+        assert_eq!(call(&ctx, &mut memory, "CertOpenStore", &[8, 0, 0, 0, 0x100]), 0);
+        assert_eq!(last_error(&ctx), ERROR_CALL_NOT_IMPLEMENTED);
+        assert_ne!(call(&ctx, &mut memory, "CertOpenSystemStoreW", &[0, 0x100]), 0);
+    }
+}

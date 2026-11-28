@@ -1,0 +1,231 @@
+//! Functions of Windows Vista and 7 (NT 6) and their neighbours that
+//! current 64-bit programs call (Firefox among them), by DLL: process
+//! memory and machine information (KERNEL32, PSAPI), the display and input
+//! (USER32, GDI32, DWMAPI, IMM32, WTSAPI32), the network's configuration
+//! (WININET, IPHLPAPI, DNSAPI), certificate stores (CRYPT32) and COM's
+//! process-wide settings (OLE32, OLEAUT32).
+//!
+//! Arguments arrive in full width, as in `nt`. Each answers for OTW's
+//! machine: one display, the user's token, the network the host gives.
+//! Where OTW has no such service the functions fail the way Windows does
+//! without it.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::{HashMap, HashSet};
+
+use crate::{
+    kernel::pe::ImportName,
+    win32::{ApiContext, ApiOutcome, GuestMemory},
+};
+
+mod com;
+mod crypt;
+mod display;
+mod geo;
+mod inet;
+mod net;
+mod process;
+
+pub use display::set_graphics_mode;
+
+#[derive(Debug, Default)]
+pub struct State {
+    /// The most the process used: working set and private bytes.
+    pub peak: (u64, u64),
+    /// SetProcessShutdownParameters: level and flags.
+    pub shutdown: Option<(u32, u32)>,
+    /// Windows registered for touch input, with their flags.
+    pub touch: HashMap<u32, u32>,
+    /// Handles of power-setting and session notifications.
+    pub notifications: HashSet<u32>,
+    /// Windows registered for session notifications.
+    pub sessions: HashSet<u32>,
+    /// IP Helper change notifications: handle to (callback, context).
+    pub ip_changes: HashMap<u32, (u64, u64)>,
+    /// CoInitializeSecurity was called.
+    pub com_security: bool,
+    /// Each thread's COM error object (SetErrorInfo).
+    pub error_info: HashMap<u32, u32>,
+    /// Open certificate stores.
+    pub stores: HashSet<u32>,
+}
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    process::arg_count(name)
+        .or_else(|| geo::arg_count(name))
+        .or_else(|| display::arg_count(name))
+        .or_else(|| inet::arg_count(name))
+        .or_else(|| net::arg_count(name))
+        .or_else(|| crypt::arg_count(name))
+        .or_else(|| com::arg_count(name))
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    let mut a = args.to_vec();
+    a.resize(count.max(args.len()), 0);
+    let value = process::call(ctx, memory, name, &a)
+        .or_else(|| geo::call(ctx, memory, name, &a))
+        .or_else(|| display::call(ctx, memory, name, &a))
+        .or_else(|| inet::call(ctx, memory, name, &a))
+        .or_else(|| net::call(ctx, memory, name, &a))
+        .or_else(|| crypt::call(ctx, memory, name, &a))
+        .or_else(|| com::call(ctx, memory, name, &a))?;
+    Some(ApiOutcome::wide(value, count))
+}
+
+/// Call another of the subsystem's functions (32-bit arguments).
+fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
+        .map(|o| o.value)
+        .unwrap_or(0)
+}
+
+fn set_error(ctx: &ApiContext, code: u32) {
+    ctx.shared.borrow_mut().last_error = code;
+}
+
+/// Fail with `code` as the last error: FALSE / NULL.
+fn fail(ctx: &ApiContext, code: u32) -> u64 {
+    set_error(ctx, code);
+    0
+}
+
+fn alloc(ctx: &ApiContext, size: u32) -> u32 {
+    ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0)
+}
+
+fn new_handle(ctx: &ApiContext) -> u32 {
+    ctx.shared.borrow_mut().alloc_handle()
+}
+
+/// Text in UTF-16 or ANSI, terminated, at `va`.
+fn write_text(memory: &mut dyn GuestMemory, va: u32, text: &str, wide: bool) {
+    if wide {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        crate::win32::unicode::write_wide(memory, va, &units, true);
+    } else {
+        let mut bytes = crate::win32::unicode::string_to_ansi(text);
+        bytes.push(0);
+        let _ = memory.write_bytes(va, &bytes);
+    }
+}
+
+fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
+    if va == 0 {
+        return String::new();
+    }
+    if wide {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+    } else {
+        String::from_utf8_lossy(&crate::win32::read_cstr(memory, va)).into_owned()
+    }
+}
+
+/// The length of `text` in the units a W (UTF-16) or A function counts.
+fn text_units(text: &str, wide: bool) -> u32 {
+    if wide { text.encode_utf16().count() as u32 } else { crate::win32::unicode::string_to_ansi(text).len() as u32 }
+}
+
+/// Whether `handle` names this process (its pseudo-handle or a handle
+/// opened to it); `None` when it is no process handle at all.
+fn own_process(ctx: &ApiContext, handle: u64) -> Option<bool> {
+    let me = ctx.shared.borrow().pid;
+    if handle as u32 == u32::MAX {
+        return Some(true);
+    }
+    crate::win32::sync::process_id(ctx, handle as u32).map(|pid| pid == me)
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use crate::win32::{ApiContext, GuestMemory};
+
+    /// Memory anywhere, made as it is written, of a 32- or 64-bit process.
+    pub struct Sparse(pub std::collections::BTreeMap<u32, u8>, pub u32);
+
+    impl Sparse {
+        pub fn new(ptr_size: u32) -> Self {
+            Self(Default::default(), ptr_size)
+        }
+    }
+
+    impl GuestMemory for Sparse {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            self.1
+        }
+    }
+
+    /// A 64-bit process's context and memory.
+    pub fn x64() -> (ApiContext, Sparse) {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        (ctx, Sparse::new(8))
+    }
+
+    pub fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u64]) -> u64 {
+        super::call(ctx, memory, name, args).unwrap_or_else(|| panic!("{name} not handled")).wide.unwrap()
+    }
+
+    pub fn last_error(ctx: &ApiContext) -> u32 {
+        ctx.shared.borrow().last_error
+    }
+
+    pub fn wide(text: &str) -> Vec<u8> {
+        text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+    }
+
+    pub fn read_wide(memory: &mut Sparse, va: u32) -> String {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    #[test]
+    fn every_function_has_one_argument_count() {
+        for name in [
+            "K32GetProcessMemoryInfo", "InternetQueryOptionW", "WSAIoctl", "GetGraphicsMode", "DnsQuery_A",
+            "GetConsoleScreenBufferInfo", "CertOpenStore", "GetLastInputInfo", "DwmExtendFrameIntoClientArea",
+            "GetErrorInfo", "SetProcessShutdownParameters", "GetVolumePathNameW", "CoInitializeSecurity",
+            "K32QueryWorkingSet", "RegisterPowerSettingNotification", "EnumDisplaySettingsW", "GetUserGeoID",
+            "GetLogicalProcessorInformation", "GetGeoInfoW", "CreateMemoryResourceNotification",
+            "WTSRegisterSessionNotification", "InternetGetConnectedStateExW", "RegisterTouchWindow",
+            "InSendMessageEx", "NotifyIpInterfaceChange", "ImmGetDescriptionW", "GetRandomRgn", "GetICMProfileW",
+            "GdiFlush",
+        ] {
+            if name == "WSAIoctl" {
+                continue; // WS2_32's own (winsock)
+            }
+            assert!(super::arg_count(name).is_some(), "{name}");
+        }
+        assert_eq!(super::arg_count("CoInitializeSecurity"), Some(9));
+        assert_eq!(super::arg_count("DnsQuery_A"), Some(6));
+        assert_eq!(super::arg_count("NotifyIpInterfaceChange"), Some(5));
+    }
+}

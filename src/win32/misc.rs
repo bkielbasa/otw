@@ -360,7 +360,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             (list.len() - 1) as u32
         }
-        "SetGraphicsMode" => 1, // GM_COMPATIBLE
+        "SetGraphicsMode" => crate::win32::nt6::set_graphics_mode(ctx, args[0], args[1]) as u32,
         "ModifyWorldTransform" => 0,
         // No device names are defined.
         "QueryDosDeviceA" => {

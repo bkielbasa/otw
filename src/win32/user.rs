@@ -3562,7 +3562,7 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
             }
         }
         // Raw input is converted lazily, one event at a time.
-        let event = ctx.shared.borrow_mut().gui.input.pop_front();
+        let event = take_input(ctx);
         if let Some(event) = event {
             route_input(ctx, memory, event);
             continue;
@@ -3961,6 +3961,16 @@ pub fn dispatch_message<M: GuestMemory + ?Sized>(
 
 // ── Modal tracking loops ─────────────────────────────────────────────────
 
+/// The next raw input event, noting when it came (GetLastInputInfo).
+pub fn take_input(ctx: &ApiContext) -> Option<RawInput> {
+    let mut shared = ctx.shared.borrow_mut();
+    let event = shared.gui.input.pop_front();
+    if event.is_some() {
+        shared.gui.last_input = shared.ticks();
+    }
+    event
+}
+
 /// Wait for the next raw input event while a modal loop owns the mouse.
 /// Returns `None` if the process is stopping.
 pub fn next_raw_input<M: GuestMemory + ?Sized>(
@@ -3971,7 +3981,7 @@ pub fn next_raw_input<M: GuestMemory + ?Sized>(
         if memory.stopping() {
             return None;
         }
-        let event = ctx.shared.borrow_mut().gui.input.pop_front();
+        let event = take_input(ctx);
         if let Some(event) = event {
             let mut shared = ctx.shared.borrow_mut();
             match event {
@@ -4390,7 +4400,7 @@ fn scroll_track<M: GuestMemory + ?Sized>(
                     delay = 50;
                     flush_paints(ctx, memory);
                 }
-                let event = ctx.shared.borrow_mut().gui.input.pop_front();
+                let event = take_input(ctx);
                 match event {
                     Some(RawInput::Button {
                         button: 0,

@@ -1,0 +1,458 @@
+//! USER32, GDI32, DWMAPI, IMM32 and WTSAPI32: the display's mode, input
+//! times, touch, power and session notifications, device contexts' modes
+//! and regions, colour profiles, the DWM frame and input methods.
+//!
+//! OTW has one display (the screen GetDeviceCaps describes, at 60 Hz), no
+//! touch digitizer, no input-method editors, and a power and session state
+//! that never change: registrations for their notifications succeed and
+//! nothing is ever sent.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::{fail, new_handle, set_error, win32};
+use crate::win32::{ApiContext, GuestMemory};
+
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
+
+const S_OK: u64 = 0;
+const E_INVALIDARG: u64 = 0x8007_0057;
+/// HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE).
+const E_INVALID_WINDOW: u64 = 0x8007_0578;
+const DWM_E_COMPOSITIONDISABLED: u64 = 0x8026_3001;
+
+/// ENUM_CURRENT_SETTINGS, ENUM_REGISTRY_SETTINGS.
+const ENUM_CURRENT: u32 = u32::MAX;
+const ENUM_REGISTRY: u32 = u32::MAX - 1;
+/// The display's refresh rate.
+pub const REFRESH_HZ: u32 = 60;
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "GdiFlush" => 0,
+        "GetLastInputInfo" | "InSendMessageEx" | "UnregisterTouchWindow" | "UnregisterPowerSettingNotification"
+        | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" => 1,
+        "RegisterTouchWindow" | "IsTouchWindow" | "WTSRegisterSessionNotification" | "WTSUnRegisterSessionNotificationEx"
+        | "DwmExtendFrameIntoClientArea" => 2,
+        "EnumDisplaySettingsW" | "EnumDisplaySettingsA" | "RegisterPowerSettingNotification"
+        | "WTSRegisterSessionNotificationEx" | "GetRandomRgn" | "GetICMProfileW" | "GetICMProfileA" | "ImmGetDescriptionW"
+        | "ImmGetDescriptionA" | "ImmGetIMEFileNameW" | "ImmGetIMEFileNameA" => 3,
+        "EnumDisplaySettingsExW" | "EnumDisplaySettingsExA" => 4,
+        _ => return None,
+    })
+}
+
+fn is_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool {
+    hwnd != 0 && win32(ctx, memory, "USER32.dll", "IsWindow", &[hwnd]) != 0
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    let p = |i: usize| a[i] as u32;
+    Some(match name {
+        // LASTINPUTINFO: cbSize, dwTime (GetTickCount's).
+        "GetLastInputInfo" => {
+            if memory.read_u32(p(0)) != Some(8) {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            let time = ctx.shared.borrow().gui.last_input;
+            let _ = memory.write_u32(p(0) + 4, time as u32);
+            1
+        }
+        // (device, mode, DEVMODE[, flags]): the one mode of the one display.
+        "EnumDisplaySettingsW" | "EnumDisplaySettingsA" | "EnumDisplaySettingsExW" | "EnumDisplaySettingsExA" => {
+            let wide = name.ends_with('W');
+            let device = super::read_text(memory, p(0), wide);
+            if !device.is_empty() && !device.eq_ignore_ascii_case(r"\\.\DISPLAY1") {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            if !matches!(p(1), 0 | ENUM_CURRENT | ENUM_REGISTRY) || p(2) == 0 {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            let (width, height) = ctx.shared.borrow().gui.screen;
+            let size = memory.read_bytes(p(2) + if wide { 68 } else { 36 }, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+            let mode = DisplayMode { width: width as u32, height: height as u32, bits: 24, frequency: REFRESH_HZ };
+            let mut bytes = mode.devmode(wide);
+            // Fields past the size the caller has are not written.
+            let keep = (size as usize).max(if wide { 188 } else { 124 }).min(bytes.len());
+            bytes.truncate(keep);
+            bytes[if wide { 68 } else { 36 }..][..2].copy_from_slice(&size.to_le_bytes());
+            let _ = memory.write_bytes(p(2), &bytes);
+            1
+        }
+        // A touch digitizer would send these windows WM_TOUCH; OTW has none
+        // (GetSystemMetrics(SM_DIGITIZER) is 0), so they get mouse input.
+        "RegisterTouchWindow" => {
+            if !is_window(ctx, memory, p(0)) {
+                return Some(fail(ctx, ERROR_INVALID_WINDOW_HANDLE));
+            }
+            if p(1) & !3 != 0 {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            ctx.shared.borrow_mut().nt6.touch.insert(p(0), p(1));
+            1
+        }
+        "UnregisterTouchWindow" => {
+            if !is_window(ctx, memory, p(0)) {
+                return Some(fail(ctx, ERROR_INVALID_WINDOW_HANDLE));
+            }
+            ctx.shared.borrow_mut().nt6.touch.remove(&p(0));
+            1
+        }
+        "IsTouchWindow" => {
+            let flags = ctx.shared.borrow().nt6.touch.get(&p(0)).copied();
+            if let (Some(flags), true) = (flags, p(1) != 0) {
+                let _ = memory.write_u32(p(1), flags);
+            }
+            u64::from(flags.is_some())
+        }
+        // Like InSendMessage, which OTW answers no: ISMEX_NOSEND.
+        "InSendMessageEx" => 0,
+        // (recipient, setting, flags): DEVICE_NOTIFY_WINDOW_HANDLE 0 takes a
+        // window, DEVICE_NOTIFY_CALLBACK 2 a subscription; services (1)
+        // OTW has none of.
+        "RegisterPowerSettingNotification" => {
+            if p(1) == 0 {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            match p(2) {
+                0 if !is_window(ctx, memory, p(0)) => return Some(fail(ctx, ERROR_INVALID_HANDLE)),
+                0 => {}
+                2 if p(0) == 0 => return Some(fail(ctx, ERROR_INVALID_PARAMETER)),
+                2 => {}
+                1 => return Some(fail(ctx, ERROR_INVALID_HANDLE)),
+                _ => return Some(fail(ctx, ERROR_INVALID_PARAMETER)),
+            }
+            let handle = new_handle(ctx);
+            ctx.shared.borrow_mut().nt6.notifications.insert(handle);
+            handle as u64
+        }
+        "UnregisterPowerSettingNotification" => {
+            if !ctx.shared.borrow_mut().nt6.notifications.remove(&p(0)) {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            }
+            1
+        }
+        // ([server,] window, flags): NOTIFY_FOR_THIS_SESSION 0,
+        // NOTIFY_FOR_ALL_SESSIONS 1. One session, never locked or switched.
+        "WTSRegisterSessionNotification" | "WTSRegisterSessionNotificationEx" => {
+            let (hwnd, flags) = if name.ends_with("Ex") { (p(1), p(2)) } else { (p(0), p(1)) };
+            if !is_window(ctx, memory, hwnd) {
+                return Some(fail(ctx, ERROR_INVALID_WINDOW_HANDLE));
+            }
+            if flags > 1 {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            ctx.shared.borrow_mut().nt6.sessions.insert(hwnd);
+            1
+        }
+        "WTSUnRegisterSessionNotification" | "WTSUnRegisterSessionNotificationEx" => {
+            let hwnd = if name.ends_with("Ex") { p(1) } else { p(0) };
+            if !ctx.shared.borrow_mut().nt6.sessions.remove(&hwnd) {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            1
+        }
+        // ── GDI32 ──
+        "GetGraphicsMode" => {
+            let mode = ctx.shared.borrow().gdi.dcs.get(&p(0)).map(|dc| if dc.attrs.advanced { 2 } else { 1 });
+            match mode {
+                Some(mode) => mode,
+                None => fail(ctx, ERROR_INVALID_PARAMETER),
+            }
+        }
+        // (dc, region, which): CLIPRGN 1, METARGN 2 (OTW has no meta
+        // regions), APIRGN 3 (the two together), SYSRGN 4. 1 with the
+        // region copied, 0 when there is none, -1 on error.
+        "GetRandomRgn" => {
+            let region = {
+                let shared = ctx.shared.borrow();
+                let Some(dc) = shared.gdi.dcs.get(&p(0)) else {
+                    drop(shared);
+                    set_error(ctx, ERROR_INVALID_HANDLE);
+                    return Some(u32::MAX as u64);
+                };
+                match p(2) {
+                    1 | 3 => dc.attrs.clip.clone(),
+                    2 => None,
+                    4 => crate::win32::gdi::system_region(&shared, p(0)),
+                    _ => {
+                        drop(shared);
+                        set_error(ctx, ERROR_INVALID_PARAMETER);
+                        return Some(u32::MAX as u64);
+                    }
+                }
+            };
+            let Some(region) = region else { return Some(0) };
+            let mut shared = ctx.shared.borrow_mut();
+            match shared.gdi.objects.get_mut(&p(1)) {
+                Some(crate::win32::gdi::GdiObject::Region(target)) => {
+                    *target = region;
+                    1
+                }
+                _ => {
+                    drop(shared);
+                    set_error(ctx, ERROR_INVALID_HANDLE);
+                    u32::MAX as u64
+                }
+            }
+        }
+        // (dc, &length, file): the display's colour profile, sRGB, when the
+        // system has its file.
+        "GetICMProfileW" | "GetICMProfileA" => {
+            let wide = name.ends_with('W');
+            if !ctx.shared.borrow().gdi.dcs.contains_key(&p(0)) || p(1) == 0 {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            let Some(path) = srgb_profile(ctx, memory) else {
+                return Some(fail(ctx, ERROR_FILE_NOT_FOUND));
+            };
+            let needed = super::text_units(&path, wide) + 1;
+            let room = memory.read_u32(p(1)).unwrap_or(0);
+            let _ = memory.write_u32(p(1), needed);
+            if p(2) == 0 || room < needed {
+                return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
+            }
+            super::write_text(memory, p(2), &path, wide);
+            1
+        }
+        // OTW draws at once: nothing is batched.
+        "GdiFlush" => 1,
+        // ── DWMAPI ──
+        // (window, MARGINS): the DWM composes 64-bit programs' windows
+        // (DwmIsCompositionEnabled); OTW draws no glass, so the frame
+        // extends into a client area the program paints itself.
+        "DwmExtendFrameIntoClientArea" => {
+            if !ctx.shared.borrow().x64 {
+                return Some(DWM_E_COMPOSITIONDISABLED);
+            }
+            if p(1) == 0 {
+                return Some(E_INVALIDARG);
+            }
+            if !is_window(ctx, memory, p(0)) {
+                return Some(E_INVALID_WINDOW);
+            }
+            S_OK
+        }
+        // ── IMM32: keyboard layouts, no input-method editors ──
+        "ImmIsIME" => 0,
+        "ImmGetDescriptionW" | "ImmGetDescriptionA" | "ImmGetIMEFileNameW" | "ImmGetIMEFileNameA" => 0,
+        _ => return None,
+    })
+}
+
+/// SetGraphicsMode(dc, mode): GM_COMPATIBLE 1 or GM_ADVANCED 2; the mode
+/// before, or 0.
+pub fn set_graphics_mode(ctx: &ApiContext, hdc: u32, mode: u32) -> u64 {
+    if !matches!(mode, 1 | 2) {
+        return fail(ctx, ERROR_INVALID_PARAMETER);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    match shared.gdi.dcs.get_mut(&hdc) {
+        Some(dc) => {
+            let before = if dc.attrs.advanced { 2 } else { 1 };
+            dc.attrs.advanced = mode == 2;
+            before
+        }
+        None => {
+            drop(shared);
+            fail(ctx, ERROR_INVALID_PARAMETER)
+        }
+    }
+}
+
+/// The sRGB profile in the system's colour folder, if it is there.
+fn srgb_profile(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<String> {
+    let scratch = super::alloc(ctx, 600);
+    let length = win32(ctx, memory, "KERNEL32.dll", "GetSystemDirectoryA", &[scratch, 260]);
+    let system = String::from_utf8_lossy(&memory.read_bytes(scratch, length.min(260) as usize).unwrap_or_default()).into_owned();
+    let path = format!(r"{system}\spool\drivers\color\sRGB Color Space Profile.icm");
+    let mut bytes = path.as_bytes().to_vec();
+    bytes.push(0);
+    let _ = memory.write_bytes(scratch, &bytes);
+    let attributes = win32(ctx, memory, "KERNEL32.dll", "GetFileAttributesA", &[scratch]);
+    ctx.shared.borrow_mut().heap.free(scratch);
+    (length != 0 && attributes != u32::MAX && attributes & 0x10 == 0).then_some(path)
+}
+
+/// A display mode, as a DEVMODE describes it.
+pub struct DisplayMode {
+    pub width: u32,
+    pub height: u32,
+    pub bits: u32,
+    pub frequency: u32,
+}
+
+impl DisplayMode {
+    /// DEVMODEW (220 bytes) or DEVMODEA (156): the display's name, the
+    /// specification version, its position, orientation, depth, size and
+    /// refresh rate.
+    pub fn devmode(&self, wide: bool) -> Vec<u8> {
+        let (names, total) = if wide { (64, 220) } else { (32, 156) };
+        let mut bytes = vec![0u8; total];
+        let name = "OTW Display";
+        if wide {
+            for (index, unit) in name.encode_utf16().enumerate() {
+                bytes[index * 2..index * 2 + 2].copy_from_slice(&unit.to_le_bytes());
+            }
+        } else {
+            bytes[..name.len()].copy_from_slice(name.as_bytes());
+        }
+        let put16 = |bytes: &mut Vec<u8>, at: usize, value: u16| bytes[at..at + 2].copy_from_slice(&value.to_le_bytes());
+        let put32 = |bytes: &mut Vec<u8>, at: usize, value: u32| bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        put16(&mut bytes, names, 0x0401); // dmSpecVersion (DM_SPECVERSION)
+        put16(&mut bytes, names + 4, total as u16); // dmSize
+        // DM_POSITION, DM_DISPLAYORIENTATION, DM_BITSPERPEL, DM_PELSWIDTH,
+        // DM_PELSHEIGHT, DM_DISPLAYFLAGS, DM_DISPLAYFREQUENCY,
+        // DM_DISPLAYFIXEDOUTPUT.
+        put32(&mut bytes, names + 8, 0x20 | 0x80 | 0x4_0000 | 0x8_0000 | 0x10_0000 | 0x20_0000 | 0x40_0000 | 0x2000_0000);
+        // dmPosition (0, 0), dmDisplayOrientation DMDO_DEFAULT and
+        // dmDisplayFixedOutput DMDFO_DEFAULT are zeros.
+        let pixels = names + 12 + 16 + 10 + names; // past the union, the five shorts, dmFormName
+        put16(&mut bytes, pixels, 96); // dmLogPixels
+        put32(&mut bytes, pixels + 2, self.bits);
+        put32(&mut bytes, pixels + 6, self.width);
+        put32(&mut bytes, pixels + 10, self.height);
+        put32(&mut bytes, pixels + 14, 0); // dmDisplayFlags
+        put32(&mut bytes, pixels + 18, self.frequency);
+        bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::super::testing::{call, last_error, x64};
+    use super::*;
+
+    #[test]
+    fn devmode_fields_are_where_windows_has_them() {
+        let mode = DisplayMode { width: 1024, height: 700, bits: 24, frequency: 60 };
+        let w = mode.devmode(true);
+        assert_eq!(w.len(), 220);
+        let u32_at = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        assert_eq!(&w[0..6], &[b'O', 0, b'T', 0, b'W', 0]);
+        assert_eq!(u16::from_le_bytes([w[68], w[69]]), 220);
+        assert_eq!(u32_at(&w, 168), 24); // dmBitsPerPel
+        assert_eq!(u32_at(&w, 172), 1024); // dmPelsWidth
+        assert_eq!(u32_at(&w, 176), 700); // dmPelsHeight
+        assert_eq!(u32_at(&w, 184), 60); // dmDisplayFrequency
+        assert_ne!(u32_at(&w, 72) & 0x40_0000, 0);
+        let a = mode.devmode(false);
+        assert_eq!(a.len(), 156);
+        assert_eq!(u32_at(&a, 104), 24);
+        assert_eq!(u32_at(&a, 108), 1024);
+        assert_eq!(u32_at(&a, 112), 700);
+        assert_eq!(u32_at(&a, 120), 60);
+    }
+
+    #[test]
+    fn one_display_one_mode() {
+        let (ctx, mut memory) = x64();
+        ctx.shared.borrow_mut().gui.screen = (800, 600);
+        let _ = memory.write_bytes(0x1000 + 68, &220u16.to_le_bytes());
+        assert_eq!(call(&ctx, &mut memory, "EnumDisplaySettingsW", &[0, u32::MAX as u64, 0x1000]), 1);
+        assert_eq!(memory.read_u32(0x1000 + 172), Some(800));
+        assert_eq!(memory.read_u32(0x1000 + 184), Some(60));
+        assert_eq!(call(&ctx, &mut memory, "EnumDisplaySettingsExW", &[0, 0, 0x1000, 0]), 1);
+        assert_eq!(call(&ctx, &mut memory, "EnumDisplaySettingsW", &[0, 1, 0x1000]), 0);
+        let _ = memory.write_bytes(0x2000, &super::super::testing::wide(r"\\.\DISPLAY2"));
+        assert_eq!(call(&ctx, &mut memory, "EnumDisplaySettingsW", &[0x2000, u32::MAX as u64, 0x1000]), 0);
+    }
+
+    #[test]
+    fn last_input_is_when_input_was_taken() {
+        let (ctx, mut memory) = x64();
+        ctx.shared.borrow_mut().gui.last_input = 1234;
+        let _ = memory.write_u32(0x100, 8);
+        assert_eq!(call(&ctx, &mut memory, "GetLastInputInfo", &[0x100]), 1);
+        assert_eq!(memory.read_u32(0x104), Some(1234));
+        let _ = memory.write_u32(0x100, 12);
+        assert_eq!(call(&ctx, &mut memory, "GetLastInputInfo", &[0x100]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
+        ctx.shared.borrow_mut().gui.input.push_back(crate::win32::RawInput::Move { x: 1, y: 1 });
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        crate::win32::user::take_input(&ctx);
+        assert!(ctx.shared.borrow().gui.last_input >= 1);
+    }
+
+    #[test]
+    fn graphics_mode_follows_set_graphics_mode_and_save_dc() {
+        let (ctx, mut memory) = x64();
+        let hdc = ctx.shared.borrow_mut().gdi.new_dc(crate::win32::gdi::DcTarget::Info);
+        assert_eq!(call(&ctx, &mut memory, "GetGraphicsMode", &[hdc as u64]), 1);
+        assert_eq!(set_graphics_mode(&ctx, hdc, 2), 1);
+        assert_eq!(call(&ctx, &mut memory, "GetGraphicsMode", &[hdc as u64]), 2);
+        assert_eq!(set_graphics_mode(&ctx, hdc, 3), 0);
+        assert_eq!(call(&ctx, &mut memory, "GetGraphicsMode", &[0x1234]), 0);
+    }
+
+    #[test]
+    fn random_region_of_a_memory_dc_is_its_bitmap() {
+        let (ctx, mut memory) = x64();
+        let hdc = ctx.shared.borrow_mut().gdi.new_dc(crate::win32::gdi::DcTarget::Info);
+        // An information context has no surface; no clip region either.
+        let region = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Region(crate::win32::gfx::Region::empty()));
+        assert_eq!(call(&ctx, &mut memory, "GetRandomRgn", &[hdc as u64, region as u64, 4]), 0);
+        assert_eq!(call(&ctx, &mut memory, "GetRandomRgn", &[hdc as u64, region as u64, 2]), 0);
+        assert_eq!(call(&ctx, &mut memory, "GetRandomRgn", &[hdc as u64, region as u64, 9]), u32::MAX as u64);
+        let screen = ctx.shared.borrow_mut().gdi.new_dc(crate::win32::gdi::DcTarget::Screen);
+        assert_eq!(call(&ctx, &mut memory, "GetRandomRgn", &[screen as u64, region as u64, 4]), 1);
+        let bounds = match ctx.shared.borrow().gdi.objects.get(&region) {
+            Some(crate::win32::gdi::GdiObject::Region(r)) => r.bounds(),
+            _ => unreachable!(),
+        };
+        assert_eq!((bounds.left, bounds.top), (0, 0));
+        assert!(bounds.right > 0);
+    }
+
+    #[test]
+    fn touch_needs_a_window_and_remembers_flags() {
+        let (ctx, mut memory) = x64();
+        assert_eq!(call(&ctx, &mut memory, "RegisterTouchWindow", &[0, 0]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_WINDOW_HANDLE);
+        ctx.shared.borrow_mut().nt6.touch.insert(0x10, 1);
+        assert_eq!(call(&ctx, &mut memory, "IsTouchWindow", &[0x10, 0x100]), 1);
+        assert_eq!(memory.read_u32(0x100), Some(1));
+        assert_eq!(call(&ctx, &mut memory, "IsTouchWindow", &[0x20, 0x100]), 0);
+    }
+
+    #[test]
+    fn power_notifications_are_handles() {
+        let (ctx, mut memory) = x64();
+        // A callback subscription needs no window.
+        let handle = call(&ctx, &mut memory, "RegisterPowerSettingNotification", &[0x100, 0x200, 2]);
+        assert_ne!(handle, 0);
+        assert_eq!(call(&ctx, &mut memory, "UnregisterPowerSettingNotification", &[handle]), 1);
+        assert_eq!(call(&ctx, &mut memory, "UnregisterPowerSettingNotification", &[handle]), 0);
+        // No such window; services OTW has none of.
+        assert_eq!(call(&ctx, &mut memory, "RegisterPowerSettingNotification", &[0x77, 0x200, 0]), 0);
+        assert_eq!(call(&ctx, &mut memory, "RegisterPowerSettingNotification", &[0x77, 0x200, 1]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_HANDLE);
+    }
+
+    #[test]
+    fn dwm_frame_needs_margins_and_composition() {
+        let (ctx, mut memory) = x64();
+        assert_eq!(call(&ctx, &mut memory, "DwmExtendFrameIntoClientArea", &[0x10, 0]), E_INVALIDARG);
+        ctx.shared.borrow_mut().x64 = false;
+        assert_eq!(call(&ctx, &mut memory, "DwmExtendFrameIntoClientArea", &[0x10, 0x100]), DWM_E_COMPOSITIONDISABLED);
+    }
+
+    #[test]
+    fn no_input_method_editors_no_batching() {
+        let (ctx, mut memory) = x64();
+        assert_eq!(call(&ctx, &mut memory, "ImmGetDescriptionW", &[0x0409_0409, 0x100, 64]), 0);
+        assert_eq!(call(&ctx, &mut memory, "ImmIsIME", &[0x0409_0409]), 0);
+        assert_eq!(call(&ctx, &mut memory, "InSendMessageEx", &[0]), 0);
+        assert_eq!(call(&ctx, &mut memory, "GdiFlush", &[]), 1);
+    }
+}

@@ -484,7 +484,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "select" | "setsockopt" | "getsockopt" | "WSAAsyncGetHostByName" => 5,
         "sendto" | "recvfrom" => 6,
         "WSAAsyncGetHostByAddr" => 7,
-        _ => return None,
+        _ => return super::ws2::arg_count(name),
     })
 }
 
@@ -503,6 +503,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     }
     if name == "select" {
         return Some(select_waiting(ctx, memory, args, count));
+    }
+    if super::ws2::arg_count(name).is_some() {
+        return super::ws2::dispatch(ctx, memory, name, args);
     }
     // One borrow for the whole call: helpers receive `&mut SharedState` so no
     // nested `RefCell::borrow_mut` can panic.
@@ -1804,7 +1807,43 @@ fn ioctlsocket<M: GuestMemory + ?Sized>(
     }
 }
 
-fn resolve_host(name: &str) -> Vec<Ipv4Addr> {
+/// WSAGetLastError's value from now.
+pub fn set_last_error(ctx: &ApiContext, code: u32) {
+    ctx.shared.borrow_mut().winsock.last_error = code;
+}
+
+/// A socket of the program's, and its type.
+pub fn socket(ctx: &ApiContext, handle: u32) -> Option<super::ws2::Socket> {
+    let shared = ctx.shared.borrow();
+    let entry = shared.winsock.sockets.get(&handle)?;
+    let kind = match &entry.kind {
+        GuestSocket::Unbound { kind, .. } => *kind,
+        GuestSocket::TcpListener { .. } | GuestSocket::TcpStream(_) => SOCK_STREAM,
+        GuestSocket::Udp(_) => SOCK_DGRAM,
+    };
+    Some(super::ws2::Socket { kind })
+}
+
+/// ioctlsocket(socket, command, &value): 0, or the WinSock error.
+pub fn ioctlsocket_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, command: u32, value: u32) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let outcome = ioctlsocket(&mut shared, memory, &[handle, command, value], 3);
+    if outcome.value == SOCKET_ERROR { shared.winsock.last_error } else { 0 }
+}
+
+/// The machine's own IPv4 address, the one it reaches the internet from
+/// (asking the network which way it would go; nothing is sent). None
+/// without a network.
+pub fn local_ipv4() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("1.1.1.1:53").ok()?;
+    match socket.local_addr().ok()? {
+        SocketAddr::V4(address) if !address.ip().is_unspecified() && !address.ip().is_loopback() => Some(*address.ip()),
+        _ => None,
+    }
+}
+
+pub(crate) fn resolve_host(name: &str) -> Vec<Ipv4Addr> {
     if let Ok(address) = name.parse::<Ipv4Addr>() {
         return vec![address];
     }
