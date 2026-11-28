@@ -1403,7 +1403,7 @@ fn edit_proc<M: GuestMemory + ?Sized>(
         }
         WM_ERASEBKGND => 1,
         WM_SETTEXT => {
-            let text = read_cstr(memory, lparam);
+            let text = crate::kernel::memory::read_long_cstr(memory, lparam);
             edit_set_text(ctx, hwnd, text);
             redraw(ctx, hwnd);
             notify_parent(ctx, memory, hwnd, EN_CHANGE);
@@ -1667,8 +1667,10 @@ fn edit_proc<M: GuestMemory + ?Sized>(
             };
             lines.get(line).map(|(s, _)| *s as u32).unwrap_or(u32::MAX)
         }
+        // EM_SETHANDLE: the whole text in the buffer (a document, often
+        // far longer than a page).
         0x00BC => {
-            let text = read_cstr(memory, wparam);
+            let text = crate::kernel::memory::read_long_cstr(memory, wparam);
             edit_set_text(ctx, hwnd, text);
             redraw(ctx, hwnd);
             0
@@ -1691,7 +1693,7 @@ fn edit_proc<M: GuestMemory + ?Sized>(
                 .unwrap_or(0)
         }
         0x00C2 => {
-            let text = read_cstr(memory, lparam);
+            let text = crate::kernel::memory::read_long_cstr(memory, lparam);
             edit_replace(ctx, memory, hwnd, &text, true);
             0
         }
@@ -4938,6 +4940,32 @@ mod tests {
         fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
             self.write_bytes(va, &value.to_le_bytes())
         }
+    }
+
+    /// Win95 Notepad hands a whole loaded file to its edit control
+    /// (EM_SETHANDLE); WM_SETTEXT and EM_REPLACESEL take long text as well.
+    #[test]
+    fn edit_controls_take_text_longer_than_a_page() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = 0x200;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+            hwnd,
+            class: "Edit".into(),
+            style: 0x0000_0004, // ES_MULTILINE
+            width: 400,
+            height: 300,
+            ..Default::default()
+        });
+        let length = |ctx: &ApiContext| ctx.shared.borrow().gui.window(hwnd).map(|w| w.text.len()).unwrap();
+        let text = vec![b'x'; 10452];
+        let _ = memory.write_bytes(0x0080_2010, &[&text[..], b"\0"].concat());
+        edit_proc(&ctx, &mut memory, hwnd, 0x00BC, 0x0080_2010, 0); // EM_SETHANDLE
+        assert_eq!(length(&ctx), 10452);
+        edit_proc(&ctx, &mut memory, hwnd, WM_SETTEXT, 0, 0x0080_2010);
+        assert_eq!(length(&ctx), 10452);
+        edit_proc(&ctx, &mut memory, hwnd, 0x00C2, 0, 0x0080_2010); // EM_REPLACESEL
+        assert!(length(&ctx) >= 10452);
     }
 
     #[test]

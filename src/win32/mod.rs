@@ -2655,14 +2655,14 @@ mod kernel32_base {
             }
             "LocalReAlloc" => ApiOutcome::new(args[0], count),
 
-            "lstrlenA" => ApiOutcome::new(read_cstr(memory, args[0]).len() as u32, count),
+            "lstrlenA" => ApiOutcome::new(crate::kernel::memory::read_long_cstr(memory, args[0]).len() as u32, count),
             "lstrlenW" => ApiOutcome::new(wide_len(memory, args[0]), count),
             "MultiByteToWideChar" => {
                 // An explicit length converts exactly that many bytes (any
                 // terminator among them included); -1 converts through the
                 // terminator.
                 let mut source = if (args[3] as i32) < 0 {
-                    read_cstr(memory, args[2])
+                    crate::kernel::memory::read_long_cstr(memory, args[2])
                 } else {
                     memory.read_bytes(args[2], args[3] as usize).unwrap_or_default()
                 };
@@ -2690,7 +2690,7 @@ mod kernel32_base {
                 }
             }
             "lstrcpyA" => {
-                let text = read_cstr(memory, args[1]);
+                let text = crate::kernel::memory::read_long_cstr(memory, args[1]);
                 if write_cstr(memory, args[0], &text).is_some() {
                     ApiOutcome::new(args[0], count)
                 } else {
@@ -2698,8 +2698,8 @@ mod kernel32_base {
                 }
             }
             "lstrcatA" => {
-                let mut text = read_cstr(memory, args[0]);
-                text.extend_from_slice(&read_cstr(memory, args[1]));
+                let mut text = crate::kernel::memory::read_long_cstr(memory, args[0]);
+                text.extend_from_slice(&crate::kernel::memory::read_long_cstr(memory, args[1]));
                 if write_cstr(memory, args[0], &text).is_some() {
                     ApiOutcome::new(args[0], count)
                 } else {
@@ -3130,6 +3130,42 @@ mod tests {
         ] {
             assert_eq!(count(dll, name), Some(expected), "{dll}!{name}");
         }
+    }
+
+    /// Win95 Notepad loads a file and calls it binary unless lstrlenA of
+    /// the text is the file's size: a 10 KB INF file must measure 10 KB.
+    #[test]
+    fn ansi_string_functions_take_strings_longer_than_a_page() {
+        #[derive(Default)]
+        struct Sparse(std::collections::BTreeMap<u32, u8>);
+        impl super::GuestMemory for Sparse {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                for (i, &b) in bytes.iter().enumerate() {
+                    self.0.insert(va + i as u32, b);
+                }
+                Some(())
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.write_bytes(va, &value.to_le_bytes())
+            }
+        }
+        let ctx = super::ApiContext::default();
+        let mut memory = Sparse::default();
+        let text = vec![b'x'; 10452];
+        let _ = super::GuestMemory::write_bytes(&mut memory, 0x0080_2010, &[&text[..], b"\0"].concat());
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| {
+            super::dispatch_with_memory(&ctx, memory, "KERNEL32.dll", &super::ImportName::ByName(name.into()), args, 0)
+                .expect(name)
+                .value
+        };
+        assert_eq!(call(&mut memory, "lstrlenA", &[0x0080_2010]), 10452);
+        call(&mut memory, "lstrcpyA", &[0x0090_0000, 0x0080_2010]);
+        assert_eq!(call(&mut memory, "lstrlenA", &[0x0090_0000]), 10452);
+        call(&mut memory, "lstrcatA", &[0x0090_0000, 0x0080_2010]);
+        assert_eq!(call(&mut memory, "lstrlenA", &[0x0090_0000]), 2 * 10452);
     }
 
     #[test]

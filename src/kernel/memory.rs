@@ -597,6 +597,36 @@ pub fn read_cstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u8> {
     result
 }
 
+/// A NUL-terminated string of any length (`lstrlenA` and the like read
+/// whole documents: Notepad checks a file it loaded has no NUL in it), up to
+/// the first unreadable byte.
+pub fn read_long_cstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u8> {
+    const LIMIT: u32 = 1 << 28;
+    let mut result = Vec::new();
+    if va == 0 {
+        return result;
+    }
+    let mut offset = 0u32;
+    while offset < LIMIT {
+        let at = va.wrapping_add(offset);
+        // To the end of the page, so an unmapped page after the string's
+        // own is never read.
+        let chunk = 0x1000 - (at & 0xFFF);
+        let Some(bytes) = memory.read_bytes(at, chunk as usize) else {
+            break;
+        };
+        match bytes.iter().position(|&b| b == 0) {
+            Some(end) => {
+                result.extend_from_slice(&bytes[..end]);
+                return result;
+            }
+            None => result.extend_from_slice(&bytes),
+        }
+        offset = offset.wrapping_add(chunk);
+    }
+    result
+}
+
 pub fn write_cstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, bytes: &[u8]) -> Option<()> {
     if va == 0 {
         return Some(());
@@ -614,6 +644,31 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn long_strings_are_read_whole_and_stop_at_unmapped_memory() {
+        /// Two mapped pages, 0x1000-0x2FFF.
+        struct Pages(Vec<u8>);
+        impl GuestMemory for Pages {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                let start = (va as usize).checked_sub(0x1000)?;
+                self.0.get(start..start + len).map(<[u8]>::to_vec)
+            }
+            fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+                None
+            }
+            fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+                None
+            }
+        }
+        let mut bytes = vec![b'a'; 0x2000];
+        bytes[0x1800] = 0;
+        let mut memory = Pages(bytes);
+        assert_eq!(read_long_cstr(&mut memory, 0x1010).len(), 0x17F0);
+        assert_eq!(read_cstr(&mut memory, 0x1010).len(), 4096);
+        // No terminator before the end of what is mapped.
+        assert_eq!(read_long_cstr(&mut memory, 0x2900).len(), 0x700);
+    }
 
     #[test]
     fn shared_user_data_says_the_version() {
