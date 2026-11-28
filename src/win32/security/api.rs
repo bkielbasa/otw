@@ -35,6 +35,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetSecurityDescriptorOwner" | "GetSecurityDescriptorGroup" => 3,
         "OpenThreadToken" | "CreateWellKnownSid" | "GetSecurityDescriptorDacl" | "GetSecurityDescriptorSacl" => 4,
         "GetTokenInformation" => 5,
+        "SetEntriesInAclW" | "SetEntriesInAclA" => 4,
+        "CreateRestrictedToken" => 9,
         "AdjustTokenPrivileges" => 6,
         "LookupAccountSidA" | "LookupAccountSidW" | "LookupAccountNameA" | "LookupAccountNameW" => 7,
         "AllocateAndInitializeSid" => 11,
@@ -485,9 +487,105 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             None => 0,
         },
+        // (count, EXPLICIT_ACCESS entries, old ACL, &new ACL): the error
+        // is the value. The new ACL is LocalAlloc'd, for the program to free.
+        "SetEntriesInAclW" | "SetEntriesInAclA" => match set_entries_in_acl(ctx, memory, args, wide) {
+            Ok(acl) => {
+                let _ = memory.write_ptr(args[3], u64::from(acl));
+                0
+            }
+            Err(code) => code,
+        },
+        // (token, flags, disable count, SIDs, delete count, privileges,
+        // restrict count, SIDs, &new token). OTW enforces no access lists,
+        // so a restricted token can do what the user can; it is a token of
+        // its own all the same.
+        "CreateRestrictedToken" => {
+            if !is_token(args[0]) || args[8] == 0 {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            }
+            // DISABLE_MAX_PRIVILEGE, SANDBOX_INERT, LUA_TOKEN, WRITE_RESTRICTED.
+            if args[1] & !0xF != 0 {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
+            }
+            let handle = TOKEN_HANDLE | (ctx.shared.borrow_mut().alloc_handle() & 0xFFFF);
+            let _ = memory.write_ptr(args[8], u64::from(handle));
+            1
+        }
         _ => return None,
     };
     Some(ApiOutcome::new(value, count))
+}
+
+const INVALID_HANDLE: u32 = 6;
+
+/// A token handle: one OpenProcessToken gave, or the pseudo-handles of
+/// the process's, thread's and effective tokens.
+fn is_token(handle: u32) -> bool {
+    handle & 0xFFFF_0000 == TOKEN_HANDLE || (0xFFFF_FFFA..=0xFFFF_FFFC).contains(&handle)
+}
+
+/// SetEntriesInAcl's work: the trustees read, the entries applied to the
+/// old ACL, the result in a LocalAlloc'd block.
+fn set_entries_in_acl<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], wide: bool) -> Result<u32, u32> {
+    use super::acl;
+    let ptr = crate::win32::ptr_size(ctx);
+    // EXPLICIT_ACCESS: permissions, mode, inheritance, then the TRUSTEE
+    // (multiple trustee, its operation, form, type, name).
+    let (entry_size, trustee) = if ptr == 8 { (48, 16) } else { (32, 12) };
+    let token = token(ctx);
+    let mut entries = Vec::new();
+    for index in 0..args[0].min(1024) {
+        let at = args[1] + index * entry_size;
+        let read = |memory: &mut M, offset: u32| memory.read_u32(at + offset).unwrap_or(0);
+        let (permissions, mode, inheritance) = (read(memory, 0), read(memory, 4), read(memory, 8));
+        let multiple = memory.read_ptr(at + trustee).unwrap_or(0);
+        let form = read(memory, trustee + ptr + 4);
+        let name = memory.read_ptr(at + trustee + ptr + 12 + if ptr == 8 { 4 } else { 0 }).unwrap_or(0) as u32;
+        if multiple != 0 {
+            return Err(INVALID_PARAMETER);
+        }
+        let sid = match form {
+            // TRUSTEE_IS_SID
+            0 => read_sid(memory, name),
+            // TRUSTEE_IS_NAME: an account, or CURRENT_USER.
+            1 => {
+                let text = read_text(memory, name, wide);
+                if text.eq_ignore_ascii_case("CURRENT_USER") {
+                    Some(token.user.sid.clone())
+                } else {
+                    sid_of_name(&token, &text).map(|(sid, _, _)| sid)
+                }
+                .ok_or(NONE_MAPPED)
+                .map(Some)?
+            }
+            // TRUSTEE_IS_OBJECTS_AND_SID: the SID after the two GUIDs.
+            3 => {
+                let sid = memory.read_ptr(name + if ptr == 8 { 40 } else { 36 }).unwrap_or(0) as u32;
+                read_sid(memory, sid)
+            }
+            _ => None,
+        };
+        let Some(trustee_sid) = sid else {
+            return Err(INVALID_PARAMETER);
+        };
+        entries.push(acl::Entry { permissions, mode, inheritance, trustee: trustee_sid });
+    }
+    let old = if args[2] != 0 {
+        let size = memory.read_bytes(args[2] + 2, 2).map_or(8, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+        let bytes = memory.read_bytes(args[2], size.max(8)).unwrap_or_default();
+        acl::parse(&bytes)?
+    } else {
+        Vec::new()
+    };
+    let bytes = acl::build(&acl::set_entries(&old, &entries)?);
+    let block = crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("LocalAlloc".into()), &[0, bytes.len() as u32], 0)
+        .map_or(0, |o| o.value);
+    if block == 0 {
+        return Err(8); // ERROR_NOT_ENOUGH_MEMORY
+    }
+    let _ = memory.write_bytes(block, &bytes);
+    Ok(block)
 }
 
 #[cfg(test)]
