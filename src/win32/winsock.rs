@@ -21,6 +21,7 @@ use std::{
 
 use crate::{
     kernel::pe::ImportName,
+    win32::firewall::{self, Transport},
     win32::{ApiContext, ApiOutcome, GuestMemory, GuestMessage, SharedState},
 };
 
@@ -83,6 +84,114 @@ struct SocketEntry {
     connecting: bool,
     /// SO_ERROR: why the last non-blocking connect failed.
     error: u32,
+    /// A UDP socket bound to a port of the program's choosing.
+    listens: bool,
+    /// Where the socket sent datagrams: what comes back from them are
+    /// replies, which the firewall lets in.
+    peers: Vec<SocketAddrV4>,
+}
+
+/// How many peers a socket remembers.
+const PEERS: usize = 32;
+
+impl SocketEntry {
+    fn sent_to(&mut self, peer: SocketAddrV4) {
+        if !self.peers.contains(&peer) {
+            if self.peers.len() == PEERS {
+                self.peers.remove(0);
+            }
+            self.peers.push(peer);
+        }
+    }
+
+    /// Whether the socket waits for others to start talking: a TCP
+    /// listener, or UDP bound to a port of its own choosing.
+    fn listening(&self) -> bool {
+        match self.kind {
+            GuestSocket::TcpListener { .. } => true,
+            GuestSocket::Udp(_) => self.listens,
+            _ => false,
+        }
+    }
+}
+
+/// What the firewall needs to know of a socket to let datagrams in.
+struct Filter {
+    local: SocketAddrV4,
+    remote: Option<SocketAddrV4>,
+    peers: Vec<SocketAddrV4>,
+    listening: bool,
+}
+
+impl Filter {
+    /// Whether a datagram from `from` answers one the socket sent.
+    fn is_reply(&self, from: SocketAddrV4) -> bool {
+        self.remote == Some(from) || self.peers.contains(&from)
+    }
+}
+
+fn entry_view(entry: &SocketEntry) -> Filter {
+    Filter {
+        local: entry.local_addr.unwrap_or(ANY),
+        remote: entry.remote_addr,
+        peers: entry.peers.clone(),
+        listening: entry.listening(),
+    }
+}
+
+const ANY: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0);
+
+/// Whether a datagram from `from` gets to the program: replies to what
+/// it sent do; others as the firewall says (asking the user only for
+/// sockets that listen).
+fn datagram_allowed(program: &str, filter: &Filter, from: SocketAddr) -> bool {
+    let Some(from) = ipv4(from) else {
+        return true;
+    };
+    // An unknown sender (the platform does not say for a connected
+    // socket) is the peer.
+    if from == ANY || filter.is_reply(from) {
+        return true;
+    }
+    if filter.listening {
+        firewall::check_inbound(program, Transport::Udp, filter.local, from)
+    } else {
+        firewall::check_unsolicited(program, Transport::Udp, filter.local, from)
+    }
+}
+
+/// Whether a connection a listener got from `from` may stay.
+fn connection_allowed(program: &str, local: Option<SocketAddrV4>, from: SocketAddr) -> bool {
+    match ipv4(from) {
+        Some(from) => firewall::check_inbound(program, Transport::Tcp, local.unwrap_or(ANY), from),
+        None => true,
+    }
+}
+
+/// Accept the next connection the firewall lets in: others are closed.
+fn accept_allowed(listener: &TcpListener, program: &str) -> io::Result<(TcpStream, SocketAddr)> {
+    let local = listener.local_addr().ok().and_then(ipv4);
+    loop {
+        let (stream, from) = listener.accept()?;
+        if connection_allowed(program, local, from) {
+            return Ok((stream, from));
+        }
+        drop(stream);
+    }
+}
+
+/// Receive (or peek at) the next datagram the firewall lets in; others
+/// are dropped.
+fn receive_allowed(socket: &UdpSocket, filter: &Filter, program: &str, buffer: &mut [u8], peek: bool) -> io::Result<(usize, SocketAddr)> {
+    loop {
+        let (size, from) = if peek { socket.peek_from(buffer)? } else { socket.recv_from(buffer)? };
+        if datagram_allowed(program, filter, from) {
+            return Ok((size, from));
+        }
+        if peek {
+            let _ = socket.recv_from(buffer);
+        }
+    }
 }
 
 /// Start a TCP connection: at once with `nonblocking` where the platform
@@ -156,6 +265,8 @@ pub struct WinSockState {
     inet_buffer: u32,
     /// `select` calls whose thread came off the CPU, by thread.
     selects: HashMap<u32, PendingSelect>,
+    /// The program's path, as the firewall knows it.
+    program: String,
 }
 
 impl fmt::Debug for WinSockState {
@@ -179,6 +290,7 @@ impl Default for WinSockState {
             sockets: HashMap::new(),
             inet_buffer: 0,
             selects: HashMap::new(),
+            program: String::new(),
         }
     }
 }
@@ -202,6 +314,8 @@ impl WinSockState {
                 async_events: 0,
                 connecting: false,
                 error: 0,
+                listens: false,
+                peers: Vec::new(),
             },
         );
         handle
@@ -254,6 +368,15 @@ fn ipv4(address: SocketAddr) -> Option<SocketAddrV4> {
         SocketAddr::V4(address) => Some(address),
         SocketAddr::V6(_) => None,
     }
+}
+
+/// The running program's image path (its name when the path is not
+/// known): who the firewall's rules are about.
+fn program_identity(ctx: &ApiContext, shared: &SharedState) -> String {
+    if !shared.program_path.is_empty() {
+        return crate::win32::unicode::ansi_to_string(&shared.program_path);
+    }
+    ctx.modules.borrow().first().map(|m| m.name.clone()).unwrap_or_default()
 }
 
 /// Deliver a `WSAAsyncSelect` notification through the guest message queue.
@@ -384,6 +507,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     // One borrow for the whole call: helpers receive `&mut SharedState` so no
     // nested `RefCell::borrow_mut` can panic.
     let mut shared = ctx.shared.borrow_mut();
+    if shared.winsock.program.is_empty() {
+        shared.winsock.program = program_identity(ctx, &shared);
+    }
 
     let outcome = match name.as_str() {
         "WSAStartup" => {
@@ -478,11 +604,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     ..
                 } | GuestSocket::TcpListener { .. }
             );
-            if supported {
-                ok(&mut shared.winsock, 0, count)
-            } else {
-                fail(&mut shared.winsock, WSAEOPNOTSUPP, count)
+            if !supported {
+                return Some(fail(&mut shared.winsock, WSAEOPNOTSUPP, count));
             }
+            let local = shared.winsock.sockets[&args[0]].local_addr.unwrap_or(ANY);
+            if !firewall::check_listen(&shared.winsock.program, Transport::Tcp, local) {
+                return Some(fail(&mut shared.winsock, WSAEACCES, count));
+            }
+            ok(&mut shared.winsock, 0, count)
         }
         "connect" => connect(&mut shared, memory, args, count),
         "accept" => accept(&mut shared, memory, args, count),
@@ -1104,6 +1233,12 @@ fn bind<M: GuestMemory + ?Sized>(
     if af != AF_INET as i32 {
         return fail(&mut shared.winsock, WSAEAFNOSUPPORT, count);
     }
+    // A datagram socket bound to a port of its own waits for others: the
+    // firewall says whether it may (a stream socket is asked at listen).
+    let listens = kind == SOCK_DGRAM && address.port() != 0;
+    if listens && !firewall::check_listen(&shared.winsock.program, Transport::Udp, address) {
+        return fail(&mut shared.winsock, WSAEACCES, count);
+    }
     let bound = match kind {
         SOCK_STREAM => TcpListener::bind(address).map(|listener| GuestSocket::TcpListener {
             listener,
@@ -1124,6 +1259,7 @@ fn bind<M: GuestMemory + ?Sized>(
             entry.kind = kind;
             entry.nonblocking = nonblocking;
             entry.local_addr = Some(actual.unwrap_or(address));
+            entry.listens = listens;
             ok(&mut shared.winsock, 0, count)
         }
         Err(error) => io_failure(&mut shared.winsock, &error, count),
@@ -1141,6 +1277,14 @@ fn connect<M: GuestMemory + ?Sized>(
     };
     if !shared.winsock.sockets.contains_key(&args[0]) {
         return fail(&mut shared.winsock, WSAENOTSOCK, count);
+    }
+    let entry = &shared.winsock.sockets[&args[0]];
+    let transport = match entry.kind {
+        GuestSocket::Udp(_) | GuestSocket::Unbound { kind: SOCK_DGRAM, .. } => Transport::Udp,
+        _ => Transport::Tcp,
+    };
+    if !firewall::check_outbound(&shared.winsock.program, transport, entry.local_addr.unwrap_or(ANY), address) {
+        return fail(&mut shared.winsock, WSAEACCES, count);
     }
     let (af, kind, protocol, nonblocking) = match &shared.winsock.sockets[&args[0]].kind {
         GuestSocket::Unbound { af, kind, protocol } => (
@@ -1230,13 +1374,14 @@ fn accept<M: GuestMemory + ?Sized>(
     if !shared.winsock.sockets.contains_key(&args[0]) {
         return fail(&mut shared.winsock, WSAENOTSOCK, count);
     }
-    let accepted = match &mut shared.winsock.sockets.get_mut(&args[0]).unwrap().kind {
+    let state = &mut shared.winsock;
+    let accepted = match &mut state.sockets.get_mut(&args[0]).unwrap().kind {
         GuestSocket::TcpListener { listener, pending } => {
             if let Some(accepted) = pending.pop_front() {
                 Ok(accepted)
             } else {
                 let _ = listener.set_nonblocking(true);
-                listener.accept()
+                accept_allowed(listener, &state.program)
             }
         }
         _ => return fail(&mut shared.winsock, WSAEOPNOTSUPP, count),
@@ -1285,6 +1430,13 @@ fn send<M: GuestMemory + ?Sized>(
     let Some(bytes) = memory.read_bytes(args[1], bounded_length(args[2])) else {
         return fail(&mut shared.winsock, WSAEFAULT, count);
     };
+    if let (GuestSocket::Udp(_), Some(remote)) = (&entry.kind, entry.remote_addr) {
+        let local = entry.local_addr.unwrap_or(ANY);
+        if !firewall::check_outbound(&shared.winsock.program, Transport::Udp, local, remote) {
+            return fail(&mut shared.winsock, WSAEACCES, count);
+        }
+    }
+    let entry = shared.winsock.sockets.get_mut(&args[0]).unwrap();
     let result = match &mut entry.kind {
         GuestSocket::TcpStream(stream) => stream.write_all(&bytes).map(|()| bytes.len()),
         GuestSocket::Udp(socket) => socket.send(&bytes),
@@ -1305,7 +1457,8 @@ fn recv<M: GuestMemory + ?Sized>(
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
-    let Some(entry) = shared.winsock.entry(args[0]) else {
+    let state = &mut shared.winsock;
+    let Some(entry) = state.sockets.get_mut(&args[0]) else {
         return fail(&mut shared.winsock, WSAENOTSOCK, count);
     };
     if still_connecting(entry) {
@@ -1313,6 +1466,7 @@ fn recv<M: GuestMemory + ?Sized>(
     }
     let mut buffer = vec![0u8; bounded_length(args[2])];
     let peek = args[3] & 0x02 != 0; // MSG_PEEK
+    let view = entry_view(entry);
     let result = match &mut entry.kind {
         GuestSocket::TcpStream(stream) => {
             if peek {
@@ -1321,13 +1475,7 @@ fn recv<M: GuestMemory + ?Sized>(
                 stream.read(&mut buffer)
             }
         }
-        GuestSocket::Udp(socket) => {
-            if peek {
-                socket.peek(&mut buffer)
-            } else {
-                socket.recv(&mut buffer)
-            }
-        }
+        GuestSocket::Udp(socket) => receive_allowed(socket, &view, &state.program, &mut buffer, peek).map(|(size, _)| size),
         _ => return fail(&mut shared.winsock, WSAENOTCONN, count),
     };
     match result {
@@ -1363,7 +1511,30 @@ fn sendto<M: GuestMemory + ?Sized>(
     if !shared.winsock.sockets.contains_key(&args[0]) {
         return fail(&mut shared.winsock, WSAENOTSOCK, count);
     }
-    let result = match &mut shared.winsock.sockets.get_mut(&args[0]).unwrap().kind {
+    let entry = &shared.winsock.sockets[&args[0]];
+    let datagram = matches!(entry.kind, GuestSocket::Udp(_) | GuestSocket::Unbound { kind: SOCK_DGRAM, .. });
+    if let (true, Some(to)) = (datagram, address.or(entry.remote_addr)) {
+        if !firewall::check_outbound(&shared.winsock.program, Transport::Udp, entry.local_addr.unwrap_or(ANY), to) {
+            return fail(&mut shared.winsock, WSAEACCES, count);
+        }
+    }
+    let entry = shared.winsock.sockets.get_mut(&args[0]).unwrap();
+    // A datagram socket sending before it is bound gets any local port,
+    // as on Windows.
+    if matches!(entry.kind, GuestSocket::Unbound { kind: SOCK_DGRAM, .. }) && address.is_some() {
+        match UdpSocket::bind("0.0.0.0:0") {
+            Ok(socket) => {
+                let _ = socket.set_nonblocking(entry.nonblocking);
+                entry.local_addr = socket.local_addr().ok().and_then(ipv4);
+                entry.kind = GuestSocket::Udp(socket);
+            }
+            Err(error) => return io_failure(&mut shared.winsock, &error, count),
+        }
+    }
+    if let (GuestSocket::Udp(_), Some(to)) = (&entry.kind, address) {
+        entry.sent_to(to);
+    }
+    let result = match &mut entry.kind {
         GuestSocket::Udp(socket) => match address {
             Some(address) => socket.send_to(&bytes, address),
             None => socket.send(&bytes),
@@ -1387,9 +1558,12 @@ fn recvfrom<M: GuestMemory + ?Sized>(
         return fail(&mut shared.winsock, WSAENOTSOCK, count);
     }
     let mut buffer = vec![0u8; bounded_length(args[2])];
-    let result = match &mut shared.winsock.sockets.get_mut(&args[0]).unwrap().kind {
-        GuestSocket::Udp(socket) => socket
-            .recv_from(&mut buffer)
+    let peek = args[3] & 0x02 != 0; // MSG_PEEK
+    let state = &mut shared.winsock;
+    let entry = state.sockets.get_mut(&args[0]).unwrap();
+    let view = entry_view(entry);
+    let result = match &mut entry.kind {
+        GuestSocket::Udp(socket) => receive_allowed(socket, &view, &state.program, &mut buffer, peek)
             .map(|(size, address)| (size, Some(address))),
         GuestSocket::TcpStream(stream) => stream.read(&mut buffer).map(|size| (size, None)),
         _ => return fail(&mut shared.winsock, WSAENOTCONN, count),
@@ -1441,11 +1615,12 @@ fn write_fd_set<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, sockets: &[u32
     Some(())
 }
 
-fn is_readable(entry: &mut SocketEntry) -> bool {
+fn is_readable(entry: &mut SocketEntry, program: &str) -> bool {
     // Probes never block: the socket is non-blocking for the peek and then
     // restored to the guest's mode.
     let restore = !entry.nonblocking;
     let mut probe = [0u8; 1];
+    let filter = entry_view(entry);
     match &mut entry.kind {
         GuestSocket::TcpStream(stream) => {
             let _ = stream.set_nonblocking(true);
@@ -1457,7 +1632,8 @@ fn is_readable(entry: &mut SocketEntry) -> bool {
         }
         GuestSocket::Udp(socket) => {
             let _ = socket.set_nonblocking(true);
-            let ready = !matches!(socket.peek(&mut probe), Err(ref error) if error.kind() == io::ErrorKind::WouldBlock);
+            // Datagrams the firewall drops do not count.
+            let ready = !matches!(receive_allowed(socket, &filter, program, &mut probe, true), Err(ref error) if error.kind() == io::ErrorKind::WouldBlock);
             if restore {
                 let _ = socket.set_nonblocking(false);
             }
@@ -1468,7 +1644,7 @@ fn is_readable(entry: &mut SocketEntry) -> bool {
                 return true;
             }
             let _ = listener.set_nonblocking(true);
-            match listener.accept() {
+            match accept_allowed(listener, program) {
                 Ok(accepted) => {
                     pending.push_back(accepted);
                     true
@@ -1497,8 +1673,9 @@ pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
         return Some(true);
     }
     let (read, write) = (pending.read.clone(), pending.write.clone());
+    let program = state.program.clone();
     let writable = write.iter().any(|h| state.sockets.get_mut(h).is_some_and(|e| !matches!(e.kind, GuestSocket::Unbound { .. } | GuestSocket::TcpListener { .. }) && !still_connecting(e)));
-    Some(writable || read.iter().any(|h| state.entry(*h).is_some_and(|e| !still_connecting(e) && is_readable(e))))
+    Some(writable || read.iter().any(|h| state.entry(*h).is_some_and(|e| !still_connecting(e) && is_readable(e, &program))))
 }
 
 /// `select`: sockets are polled; while none is ready and the timeout has
@@ -1558,9 +1735,10 @@ fn select_poll<M: GuestMemory + ?Sized>(
         }
     }
     let mut ready_read = Vec::new();
+    let state = &mut shared.winsock;
     for handle in &read {
-        if let Some(entry) = shared.winsock.entry(*handle) {
-            if !still_connecting(entry) && is_readable(entry) {
+        if let Some(entry) = state.sockets.get_mut(handle) {
+            if !still_connecting(entry) && is_readable(entry, &state.program) {
                 ready_read.push(*handle);
             }
         }
@@ -2095,5 +2273,175 @@ mod tests {
         let (outcome, error) = call("socket", &[2, 1, 0], &mut memory);
         assert_eq!(outcome.value, SOCKET_ERROR);
         assert_eq!(error, WSANOTINITIALISED);
+    }
+
+    /// A sockaddr_in at `va`.
+    fn put_sockaddr(memory: &mut TestMemory, va: u32, address: &str) {
+        let address: SocketAddrV4 = address.parse().unwrap();
+        let mut bytes = vec![2, 0];
+        bytes.extend(address.port().to_be_bytes());
+        bytes.extend(address.ip().octets());
+        bytes.extend([0; 8]);
+        memory.write_bytes(va, &bytes);
+    }
+
+    fn started() -> (ApiContext, TestMemory) {
+        let ctx = ApiContext::default();
+        let mut memory = TestMemory::default();
+        assert_eq!(invoke(&ctx, &mut memory, "WSAStartup", &[0x0101, 0x1000]).value, 0);
+        (ctx, memory)
+    }
+
+    fn last_error(ctx: &ApiContext) -> u32 {
+        ctx.shared.borrow().winsock.last_error
+    }
+
+    fn rule(program: Option<&str>, direction: firewall::Direction, action: firewall::Action) -> firewall::Rule {
+        let mut rule = firewall::Rule::for_program("{T}", "test", program.unwrap_or(""), direction, action);
+        rule.program = program.map(String::from);
+        rule
+    }
+
+    fn with_rules(rules: Vec<firewall::Rule>) {
+        firewall::set_test_policy(Some(firewall::Policy { settings: firewall::Settings::default(), rules }));
+    }
+
+    #[test]
+    fn the_firewall_refuses_blocked_connections_with_wsaeacces() {
+        let mut blocked = rule(None, firewall::Direction::Out, firewall::Action::Block);
+        blocked.remote_addresses = vec![firewall::Addresses::Subnet("192.0.2.0".parse().unwrap(), 24)];
+        with_rules(vec![blocked]);
+        let (ctx, mut memory) = started();
+        put_sockaddr(&mut memory, 0x2000, "192.0.2.1:80");
+        let socket = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
+        assert_eq!(invoke(&ctx, &mut memory, "connect", &[socket, 0x2000, 16]).value, SOCKET_ERROR);
+        assert_eq!(last_error(&ctx), WSAEACCES);
+        // Datagrams there are refused too, by sendto and by connect + send.
+        let udp = invoke(&ctx, &mut memory, "socket", &[2, 2, 0]).value;
+        memory.write_bytes(0x3000, b"ping");
+        assert_eq!(invoke(&ctx, &mut memory, "sendto", &[udp, 0x3000, 4, 0, 0x2000, 16]).value, SOCKET_ERROR);
+        assert_eq!(last_error(&ctx), WSAEACCES);
+        assert_eq!(invoke(&ctx, &mut memory, "connect", &[udp, 0x2000, 16]).value, SOCKET_ERROR);
+        assert_eq!(last_error(&ctx), WSAEACCES);
+        // Loopback is never stopped.
+        let local = UdpSocket::bind("127.0.0.1:0").unwrap();
+        put_sockaddr(&mut memory, 0x2100, &local.local_addr().unwrap().to_string());
+        assert_eq!(invoke(&ctx, &mut memory, "sendto", &[udp, 0x3000, 4, 0, 0x2100, 16]).value, 4);
+        firewall::set_test_policy(None);
+    }
+
+    #[test]
+    fn rules_are_about_the_running_program() {
+        with_rules(vec![rule(Some("C:\\Games\\Cheat.exe"), firewall::Direction::Out, firewall::Action::Block)]);
+        let (ctx, mut memory) = started();
+        ctx.shared.borrow_mut().program_path = b"C:\\GAMES\\CHEAT.EXE".to_vec();
+        put_sockaddr(&mut memory, 0x2000, "192.0.2.1:80");
+        memory.write_bytes(0x3000, b"ping");
+        let udp = invoke(&ctx, &mut memory, "socket", &[2, 2, 0]).value;
+        assert_eq!(invoke(&ctx, &mut memory, "sendto", &[udp, 0x3000, 4, 0, 0x2000, 16]).value, SOCKET_ERROR);
+        assert_eq!(last_error(&ctx), WSAEACCES);
+        assert_eq!(ctx.shared.borrow().winsock.program, "C:\\GAMES\\CHEAT.EXE");
+        // Another program's datagram is let out (it may not arrive: TEST-NET).
+        let (other, mut memory) = started();
+        other.shared.borrow_mut().program_path = b"C:\\WINDOWS\\NOTEPAD.EXE".to_vec();
+        put_sockaddr(&mut memory, 0x2000, "192.0.2.1:80");
+        memory.write_bytes(0x3000, b"ping");
+        let udp = invoke(&other, &mut memory, "socket", &[2, 2, 0]).value;
+        invoke(&other, &mut memory, "sendto", &[udp, 0x3000, 4, 0, 0x2000, 16]);
+        assert_ne!(last_error(&other), WSAEACCES);
+        firewall::set_test_policy(None);
+    }
+
+    #[test]
+    fn blocked_programs_cannot_listen_on_the_network() {
+        with_rules(vec![rule(None, firewall::Direction::In, firewall::Action::Block)]);
+        let (ctx, mut memory) = started();
+        // TCP: binding works (clients bind too); listening is refused.
+        put_sockaddr(&mut memory, 0x2000, "0.0.0.0:0");
+        let tcp = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
+        assert_eq!(invoke(&ctx, &mut memory, "bind", &[tcp, 0x2000, 16]).value, 0);
+        assert_eq!(invoke(&ctx, &mut memory, "listen", &[tcp, 5]).value, SOCKET_ERROR);
+        assert_eq!(last_error(&ctx), WSAEACCES);
+        // UDP on a port of its own: binding is refused (port 0 is a client).
+        let port = UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
+        put_sockaddr(&mut memory, 0x2100, &format!("0.0.0.0:{port}"));
+        let udp = invoke(&ctx, &mut memory, "socket", &[2, 2, 0]).value;
+        assert_eq!(invoke(&ctx, &mut memory, "bind", &[udp, 0x2100, 16]).value, SOCKET_ERROR);
+        assert_eq!(last_error(&ctx), WSAEACCES);
+        let client = invoke(&ctx, &mut memory, "socket", &[2, 2, 0]).value;
+        assert_eq!(invoke(&ctx, &mut memory, "bind", &[client, 0x2000, 16]).value, 0);
+        // On loopback only, listening is fine.
+        put_sockaddr(&mut memory, 0x2200, "127.0.0.1:0");
+        let local = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
+        assert_eq!(invoke(&ctx, &mut memory, "bind", &[local, 0x2200, 16]).value, 0);
+        assert_eq!(invoke(&ctx, &mut memory, "listen", &[local, 5]).value, 0);
+        firewall::set_test_policy(None);
+    }
+
+    #[test]
+    fn programs_with_no_rule_listen_and_loopback_connections_get_through() {
+        with_rules(Vec::new());
+        let (ctx, mut memory) = started();
+        put_sockaddr(&mut memory, 0x2000, "0.0.0.0:0");
+        let tcp = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
+        assert_eq!(invoke(&ctx, &mut memory, "bind", &[tcp, 0x2000, 16]).value, 0);
+        assert_eq!(invoke(&ctx, &mut memory, "listen", &[tcp, 5]).value, 0);
+        let port = ctx.shared.borrow().winsock.sockets[&tcp].local_addr.unwrap().port();
+        let client = thread::spawn(move || std::net::TcpStream::connect(("127.0.0.1", port)).unwrap());
+        let stream = client.join().unwrap();
+        let mut accepted = SOCKET_ERROR;
+        for _ in 0..200 {
+            accepted = invoke(&ctx, &mut memory, "accept", &[tcp, 0, 0]).value;
+            if accepted != SOCKET_ERROR {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_ne!(accepted, SOCKET_ERROR, "a connection from this computer is accepted");
+        drop(stream);
+        firewall::set_test_policy(None);
+    }
+
+    #[test]
+    fn datagrams_from_other_computers_get_in_only_as_replies_or_by_rule() {
+        let program = "C:\\APP.EXE";
+        let filter = Filter {
+            local: "0.0.0.0:5000".parse().unwrap(),
+            remote: None,
+            peers: vec!["8.8.8.8:53".parse().unwrap()],
+            listening: true,
+        };
+        let from = |text: &str| SocketAddr::V4(text.parse().unwrap());
+        with_rules(Vec::new());
+        assert!(datagram_allowed(program, &filter, from("8.8.8.8:53")), "a reply");
+        assert!(datagram_allowed(program, &filter, from("127.0.0.1:9")), "loopback");
+        assert!(datagram_allowed(program, &filter, from("0.0.0.0:0")), "the platform's unknown peer");
+        assert!(!datagram_allowed(program, &filter, from("8.8.8.8:54")));
+        assert!(!datagram_allowed(program, &Filter { listening: false, ..filter }, from("10.0.0.9:9")));
+        let filter = Filter { local: "0.0.0.0:5000".parse().unwrap(), remote: Some("1.1.1.1:53".parse().unwrap()), peers: Vec::new(), listening: false };
+        assert!(datagram_allowed(program, &filter, from("1.1.1.1:53")), "the connected peer");
+        with_rules(vec![rule(Some(program), firewall::Direction::In, firewall::Action::Allow)]);
+        assert!(datagram_allowed(program, &filter, from("10.0.0.9:9")));
+        assert!(connection_allowed(program, None, from("10.0.0.9:9")));
+        with_rules(vec![rule(Some(program), firewall::Direction::In, firewall::Action::Block)]);
+        assert!(!connection_allowed(program, None, from("10.0.0.9:9")));
+        assert!(connection_allowed(program, None, from("127.0.0.1:9")));
+        firewall::set_test_policy(None);
+    }
+
+    #[test]
+    fn sockets_remember_where_they_sent() {
+        let (ctx, mut memory) = started();
+        let udp = invoke(&ctx, &mut memory, "socket", &[2, 2, 0]).value;
+        let mut shared = ctx.shared.borrow_mut();
+        let entry = shared.winsock.entry(udp).unwrap();
+        for port in 0..40u16 {
+            entry.sent_to(SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), port));
+        }
+        entry.sent_to(SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), 39));
+        assert_eq!(entry.peers.len(), PEERS);
+        let filter = entry_view(entry);
+        assert!(filter.is_reply("10.0.0.1:39".parse().unwrap()));
+        assert!(!filter.is_reply("10.0.0.1:0".parse().unwrap()), "the oldest are forgotten");
     }
 }

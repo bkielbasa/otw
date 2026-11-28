@@ -192,6 +192,22 @@ impl Gate {
         }
     }
 
+    /// A datagram from another computer to a socket that does not listen
+    /// (and did not send there): as `inbound`, but never asked about.
+    pub fn unsolicited(&mut self, policy: &Policy, request: &Request<'_>) -> bool {
+        match decide(policy, request) {
+            Decision::Allow => true,
+            Decision::Block => {
+                log_block(request, "rule or setting");
+                false
+            }
+            Decision::Ask => {
+                log_block(request, "not asked for");
+                false
+            }
+        }
+    }
+
     /// A connection or datagram to another computer.
     pub fn outbound(&mut self, policy: &Policy, request: &Request<'_>) -> bool {
         match decide(policy, request) {
@@ -306,6 +322,17 @@ pub fn check_inbound(program: &str, transport: Transport, local: SocketAddrV4, r
     gate().inbound(&policy, &mut SystemPrompter, &request)
 }
 
+/// Whether a datagram from `remote` gets to a socket of `program`'s that
+/// does not listen and did not send there.
+pub fn check_unsolicited(program: &str, transport: Transport, local: SocketAddrV4, remote: SocketAddrV4) -> bool {
+    let request = request(program, Direction::In, transport, local, Some(remote));
+    if request.is_loopback() {
+        return true;
+    }
+    let policy = current();
+    gate().unsolicited(&policy, &request)
+}
+
 /// Whether `program` may connect or send to `remote`.
 pub fn check_outbound(program: &str, transport: Transport, local: SocketAddrV4, remote: SocketAddrV4) -> bool {
     let request = request(program, Direction::Out, transport, local, Some(remote));
@@ -418,6 +445,16 @@ mod tests {
         assert!(!gate.inbound(&policy, &mut prompter, &connection(APP, "10.0.0.2:5000")));
         assert!(prompter.asked.is_empty());
         assert!(!gate.asking(APP));
+    }
+
+    #[test]
+    fn unsolicited_datagrams_are_dropped_without_asking() {
+        let mut gate = Gate::new();
+        let policy = Policy::default();
+        assert!(!gate.unsolicited(&policy, &connection(APP, "10.0.0.2:53")));
+        assert!(!gate.asking(APP));
+        let allowed = Policy { settings: Settings::default(), rules: vec![Rule::for_program("1", "a", APP, Direction::In, Action::Allow)] };
+        assert!(gate.unsolicited(&allowed, &connection(APP, "10.0.0.2:53")));
     }
 
     #[test]

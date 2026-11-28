@@ -303,6 +303,10 @@ impl UdpSocket {
     pub fn peek(&self, buffer: &mut [u8]) -> io::Result<usize> {
         self.0.recv(buffer, true).map(|(n, _)| n)
     }
+    pub fn peek_from(&self, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+        let (n, from) = self.0.recv(buffer, true)?;
+        Ok((n, from.unwrap_or(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)))))
+    }
     pub fn set_nonblocking(&self, on: bool) -> io::Result<()> {
         self.0.nonblocking.store(on, Ordering::Relaxed);
         Ok(())
