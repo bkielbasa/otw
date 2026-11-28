@@ -4646,6 +4646,23 @@ pub fn load_icon<M: GuestMemory + ?Sized>(
     handle
 }
 
+/// An icon handle with the resource's image closest to `size` pixels
+/// (both of its images that size), as LoadIconWithScaleDown and
+/// LoadImage with a size give: 0 when there is no such icon.
+pub fn load_icon_sized<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, instance: u32, name_va: u32, size: i32) -> u32 {
+    if instance == 0 || size <= 0 {
+        return load_icon(ctx, memory, instance, name_va);
+    }
+    let name = res_name(memory, name_va);
+    let Some(image) = crate::win32::icon::load(ctx, memory, instance, &name, size) else {
+        return 0;
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0050_0000;
+    shared.gui.icons.insert(handle, crate::win32::icon::Icon { large: image.clone(), small: image });
+    handle
+}
+
 /// The large and small images of the icon resource `name` of a module.
 fn icon_resource<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
@@ -5627,6 +5644,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "SetWindowPlacement" => {
             let show = memory.read_u32(args[1] + 8).unwrap_or(1);
+            let hidden = ctx.shared.borrow().gui.window(args[0]).is_some_and(|w| !w.visible);
+            if placement_shows_first(hidden, show) {
+                show_window(ctx, memory, args[0], show);
+            }
             let rect = read_rect(memory, args[1] + 28).unwrap_or_default();
             // USER keeps restored placements on the work area: a rectangle
             // that would be off screen keeps the current position.
@@ -7011,6 +7032,16 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
     }
 }
 
+/// Whether SetWindowPlacement shows a window before it places it: a
+/// hidden window shown at its normal size (SW_SHOWNORMAL, SW_SHOW,
+/// SW_RESTORE, SW_SHOWDEFAULT) is visible by the time it gets the
+/// WM_SIZE of its new size. Programs lay their bars out there by what is
+/// visible (Notepad++ counts its rebar only when IsWindowVisible says so,
+/// and lays out nothing again after it is shown).
+fn placement_shows_first(hidden: bool, show: u32) -> bool {
+    hidden && matches!(show, 1 | 5 | 9 | 10)
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -7019,6 +7050,20 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::{GuestWindow, SentMessage};
+
+    #[test]
+    fn a_hidden_window_placed_and_shown_is_visible_when_sized() {
+        for show in [1, 5, 9, 10] {
+            assert!(placement_shows_first(true, show));
+            // Already shown: placed as it is.
+            assert!(!placement_shows_first(false, show));
+        }
+        // Hidden, minimized or maximized: placed first (a maximized
+        // window's size is not the placement's).
+        for show in [0, 2, 3, 6, 7] {
+            assert!(!placement_shows_first(true, show));
+        }
+    }
 
     /// Memory anywhere in the address space, as thread `.1` sees it.
     #[derive(Default)]
