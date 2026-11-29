@@ -33,9 +33,11 @@ rm -rf "$EXTRA"
 mkdir -p "$EXTRA/OTW"
 cp "$ROOT"/binaries/guests/*.EXE "$EXTRA/OTW/"
 # TrueType fonts for programs (DejaVu and Liberation, free fonts) from this
-# machine, in C:\WINDOWS\FONTS.
+# machine, in C:\WINDOWS\FONTS. OTW_FONT_DIRS (colon-separated) names other
+# folders, for systems that keep fonts elsewhere (NixOS).
 mkdir -p "$EXTRA/WINDOWS/FONTS"
-for dir in /usr/share/fonts/truetype/dejavu /usr/share/fonts/truetype/liberation /usr/share/fonts/truetype/liberation2; do
+IFS=: read -ra font_dirs <<<"${OTW_FONT_DIRS:-/usr/share/fonts/truetype/dejavu:/usr/share/fonts/truetype/liberation:/usr/share/fonts/truetype/liberation2}"
+for dir in "${font_dirs[@]}"; do
   [[ -d "$dir" ]] && cp "$dir"/*.ttf "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
 done
 # The App Center (apps/app-center), built for Windows when the toolchain
