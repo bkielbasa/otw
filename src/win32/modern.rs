@@ -30,7 +30,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "IsThemeActive" | "IsAppThemed" | "BufferedPaintInit" | "BufferedPaintUnInit" | "UnregisterApplicationRestart" => 0,
         "FlsAlloc" | "FlsGetValue" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "SubmitThreadpoolWork" | "CloseThreadpoolWork" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "FlashWindowEx" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "CloseThemeData" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "BCryptDestroyHash" | "CryptMsgClose" | "DwmIsCompositionEnabled" | "CryptDestroyHash" => 1,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "SetDCBrushColor" | "WaitForThreadpoolWorkCallbacks" | "FreeLibraryWhenCallbackReturns" | "PathMatchSpecW" | "PathCanonicalizeW" | "OpenThemeData" | "DragQueryPoint" | "Shell_NotifyIconW" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "CertCloseStore" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "BCryptCloseAlgorithmProvider" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" | "EnableThemeDialogTexture" => 2,
-        "InitOnceComplete" | "SetWindowTheme" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "WinVerifyTrust" | "GetLongPathNameW" | "CreateThreadpoolWork" | "DrawThemeParentBackground" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
+        "TrySubmitThreadpoolCallback" | "InitOnceComplete" | "SetWindowTheme" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "WinVerifyTrust" | "GetLongPathNameW" | "CreateThreadpoolWork" | "DrawThemeParentBackground" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "PathCreateFromUrlW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "BCryptOpenAlgorithmProvider" | "BCryptHashData" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "InternetCrackUrlW" | "BCryptFinishHash" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "GetThemeColor" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "CryptMsgGetParam" | "CertNameToStrW" | "BeginBufferedPaint" => 5,
         "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "DrawThemeBackground" | "GetThemeFont" | "GetThemeTransitionDuration" | "ImmSetCompositionStringW" | "CertGetNameStringW" | "CertFindCertificateInStore" | "GetThemeBackgroundContentRect" | "BCryptGetProperty" => 6,
@@ -206,6 +206,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 memory.call_guest(callback, &[0, context, args[0]]);
             }
             ok(0)
+        }
+        // (callback, context, environment): a callback of its own, run
+        // at once like the work above.
+        "TrySubmitThreadpoolCallback" => {
+            if args[0] != 0 {
+                memory.call_guest(args[0], &[0, args[1]]);
+            }
+            ok(1)
         }
         "CloseThreadpoolWork" => {
             ctx.shared.borrow_mut().heap.free(args[0]);
@@ -737,4 +745,43 @@ pub fn get_locale_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
         let _ = memory.write_bytes(buffer, &bytes);
     }
     needed
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    /// Memory that records the guest calls made through it.
+    #[derive(Default)]
+    struct Calls(Vec<(u32, Vec<u32>)>);
+
+    impl GuestMemory for Calls {
+        fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> {
+            Some(vec![0; len])
+        }
+        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+            Some(())
+        }
+        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+            Some(())
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            self.0.push((func, args.to_vec()));
+            Some(0)
+        }
+    }
+
+    #[test]
+    fn try_submit_threadpool_callback_runs_the_callback_with_its_context() {
+        // Firefox's crashreporter.exe --ping-cleanup submits its work so.
+        let ctx = ApiContext::default();
+        let mut memory = Calls::default();
+        assert_eq!(arg_count("TrySubmitThreadpoolCallback"), Some(3));
+        assert_eq!(dispatch(&ctx, &mut memory, "TrySubmitThreadpoolCallback", &[0x5000, 0x1234, 0]).unwrap().value, 1);
+        assert_eq!(memory.0, vec![(0x5000, vec![0, 0x1234])]);
+    }
 }
