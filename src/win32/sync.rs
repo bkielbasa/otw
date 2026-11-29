@@ -945,9 +945,11 @@ pub(crate) fn shell_start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
         inherit: false,
         suspended: false,
         detached: false,
-        // An elevated program runs on its own: the one that asked for it
-        // keeps answering its messages (installers' UAC plug-ins).
-        alongside: elevated.is_some(),
+        // As on Windows, the program runs on its own and ShellExecute
+        // returns at once: an elevated copy talks to the one that asked for
+        // it (installers' UAC plug-ins), and an installer whose Finish
+        // starts the installed program goes on to end.
+        alongside: true,
     };
     // The child gets the elevated token instead of this process's.
     ctx.shared.borrow_mut().pending_token = elevated;
