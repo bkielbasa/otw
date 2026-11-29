@@ -24,6 +24,12 @@ const NOT_ALL_ASSIGNED: u32 = 1300;
 const CALL_NOT_IMPLEMENTED: u32 = 120;
 /// Token handles handed out (any of them is the process's token).
 const TOKEN_HANDLE: u32 = 0x7E00_0000;
+/// Handles to the process's linked token (TokenLinkedToken): an
+/// administrator's other token, elevated if the process's is not and the
+/// other way round.
+const LINKED_TOKEN: u32 = 0x7E01_0000;
+/// ERROR_NO_SUCH_LOGON_SESSION: a token with no linked token.
+const NO_SUCH_LOGON_SESSION: u32 = 1312;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -55,6 +61,28 @@ fn fail(ctx: &ApiContext, code: u32) -> u32 {
 
 fn token(ctx: &ApiContext) -> Token {
     ctx.shared.borrow().token.clone()
+}
+
+/// The token a handle stands for: the process's, or its linked token.
+fn token_of(ctx: &ApiContext, handle: u32) -> Token {
+    let token = token(ctx);
+    if handle & 0xFFFF_0000 == LINKED_TOKEN {
+        return linked(&token).unwrap_or(token);
+    }
+    token
+}
+
+/// An administrator's other token (UAC's split token): the elevated one
+/// of an unelevated process, the limited one of an elevated process. A
+/// standard user (or the legacy user) has none.
+pub fn linked(token: &Token) -> Option<Token> {
+    if token.elevation_type() == super::token::ElevationType::Default {
+        return None;
+    }
+    let mut other = token.clone();
+    other.elevated = !token.elevated;
+    other.virtualized = false;
+    Some(other)
 }
 
 /// A program told it runs on Windows 95.
@@ -237,8 +265,22 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "OpenThreadToken" => fail(ctx, NO_TOKEN),
         // GetTokenInformation(token, class, buffer, length, &needed).
         "GetTokenInformation" => {
-            let token = token(ctx);
-            let Some(bytes) = token_information(&token, args[1], args[2], ptr) else {
+            let token = token_of(ctx, args[0]);
+            // TokenLinkedToken: a new handle to the other token.
+            let linked_handle = if args[1] == 19 {
+                if linked(&token).is_none() {
+                    return Some(ApiOutcome::new(fail(ctx, NO_SUCH_LOGON_SESSION), count));
+                }
+                let kind = if args[0] & 0xFFFF_0000 == LINKED_TOKEN { TOKEN_HANDLE } else { LINKED_TOKEN };
+                Some(kind | (ctx.shared.borrow_mut().alloc_handle() & 0xFFFF))
+            } else {
+                None
+            };
+            let found = match linked_handle {
+                Some(handle) => Some(u64::from(handle).to_le_bytes()[..ptr as usize].to_vec()),
+                None => token_information(&token, args[1], args[2], ptr),
+            };
+            let Some(bytes) = found else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
             if args[4] != 0 {
@@ -256,7 +298,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let Some(sid) = read_sid(memory, args[1]) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
-            let member = token(ctx).is_member(&sid);
+            let member = if args[0] == 0 { token(ctx) } else { token_of(ctx, args[0]) }.is_member(&sid);
             let _ = memory.write_u32(args[2], u32::from(member));
             1
         }
@@ -522,7 +564,7 @@ const INVALID_HANDLE: u32 = 6;
 /// A token handle: one OpenProcessToken gave, or the pseudo-handles of
 /// the process's, thread's and effective tokens.
 fn is_token(handle: u32) -> bool {
-    handle & 0xFFFF_0000 == TOKEN_HANDLE || (0xFFFF_FFFA..=0xFFFF_FFFC).contains(&handle)
+    handle & 0xFFFE_0000 == TOKEN_HANDLE || (0xFFFF_FFFA..=0xFFFF_FFFC).contains(&handle)
 }
 
 /// SetEntriesInAcl's work: the trustees read, the entries applied to the
@@ -643,6 +685,50 @@ mod tests {
         assert!(token_information(&alice(false), 99, 0, 4).is_none());
         let label = token_information(&alice(true), 25, 0, 8).unwrap();
         assert_eq!(Sid::from_bytes(&label[16..]).unwrap().to_string(), sid::HIGH_INTEGRITY);
+    }
+
+    #[test]
+    fn an_administrators_tokens_are_linked_a_standard_users_are_not() {
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut memory = Sparse::new(8);
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
+        let dword = |memory: &mut Sparse, va: u32| memory.read_u32(va).unwrap();
+        // Alice, not elevated: her linked token is her elevated one.
+        ctx.shared.borrow_mut().token = alice(false);
+        assert_eq!(call(&ctx, &mut memory, "OpenProcessToken", &[0xFFFF_FFFF, 8, 0x100]), 1);
+        let process = dword(&mut memory, 0x100);
+        assert_eq!(call(&ctx, &mut memory, "GetTokenInformation", &[process, 19, 0x200, 8, 0x300]), 1);
+        assert_eq!(dword(&mut memory, 0x300), 8);
+        let linked = dword(&mut memory, 0x200);
+        assert_ne!(linked, process);
+        assert_eq!(call(&ctx, &mut memory, "GetTokenInformation", &[linked, 20, 0x400, 4, 0x300]), 1);
+        assert_eq!(dword(&mut memory, 0x400), 1, "the linked token is elevated");
+        assert_eq!(call(&ctx, &mut memory, "GetTokenInformation", &[linked, 18, 0x400, 4, 0x300]), 1);
+        assert_eq!(dword(&mut memory, 0x400), 2);
+        // So a program can tell she is an administrator: through the linked
+        // token she is in Administrators; through hers, not (deny only).
+        let admins = Sid::parse(sid::ADMINISTRATORS).unwrap().to_bytes();
+        memory.write_bytes(0x500, &admins);
+        assert_eq!(call(&ctx, &mut memory, "CheckTokenMembership", &[linked, 0x500, 0x600]), 1);
+        assert_eq!(dword(&mut memory, 0x600), 1);
+        assert_eq!(call(&ctx, &mut memory, "CheckTokenMembership", &[0, 0x500, 0x600]), 1);
+        assert_eq!(dword(&mut memory, 0x600), 0);
+        // The linked token's own linked token is the limited one again.
+        assert_eq!(call(&ctx, &mut memory, "GetTokenInformation", &[linked, 19, 0x200, 8, 0x300]), 1);
+        let back = dword(&mut memory, 0x200);
+        assert_eq!(call(&ctx, &mut memory, "GetTokenInformation", &[back, 20, 0x400, 4, 0x300]), 1);
+        assert_eq!(dword(&mut memory, 0x400), 0);
+        // A standard user has none: ERROR_NO_SUCH_LOGON_SESSION.
+        ctx.shared.borrow_mut().token = Token::user("Bob", Sid::parse("S-1-5-21-7-8-9-1001").unwrap(), false, "C:\\Users\\Bob", false);
+        assert_eq!(call(&ctx, &mut memory, "GetTokenInformation", &[process, 19, 0x200, 8, 0x300]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 1312);
+        assert!(linked_token_of_legacy_is_none());
+    }
+
+    fn linked_token_of_legacy_is_none() -> bool {
+        linked(&Token::legacy()).is_none()
     }
 
     #[test]
