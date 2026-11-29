@@ -301,6 +301,7 @@ impl Kernel {
             self.close(pid, handle);
         }
         crate::win32::locks::with(|locks| locks.release(pid, None));
+        crate::win32::shares::with(|shares| shares.release(pid, None));
     }
 
     pub fn new_pipe(&mut self, name: &str) -> u64 {
@@ -377,7 +378,8 @@ impl Kernel {
     }
 
     /// Process `pid` ended with `code` (unless it had already): its exit
-    /// code for those who wait for it, and word to the completion ports
+    /// code for those who wait for it, its files' locks and share modes
+    /// released, and word to the completion ports
     /// of the jobs it is in. Returns whether it had not ended before.
     pub fn end(&mut self, pid: u32, code: u32) -> bool {
         let Some(process) = self.processes.get_mut(&pid) else {
@@ -387,6 +389,10 @@ impl Kernel {
             return false;
         }
         process.exit = Some(code);
+        // Its files are closed: their locks and share modes go (a
+        // process another ended keeps them in the way no longer).
+        crate::win32::locks::with(|locks| locks.release(pid, None));
+        crate::win32::shares::with(|shares| shares.release(pid, None));
         self.report_exit(pid, code);
         true
     }
@@ -744,6 +750,19 @@ mod tests {
         k.assign(1, job, child);
         k.end(child, 0);
         assert!(k.packets.is_empty());
+    }
+
+    #[test]
+    fn a_process_that_ends_closes_its_files() {
+        // A child another process ended (TerminateJobObject) keeps no
+        // file from its parent.
+        let (mut k, _, child) = parent_and_child();
+        let file = "/kobj-test/ended-child.lock";
+        let rw = crate::win32::shares::uses(0xC000_0000);
+        crate::win32::shares::with(|s| s.open(file, (child, 0x10), rw, 0)).unwrap();
+        assert!(crate::win32::shares::with(|s| s.check(file, rw, 0)).is_err());
+        k.end(child, 0x7f);
+        assert_eq!(crate::win32::shares::with(|s| s.check(file, rw, 0)), Ok(()));
     }
 
     #[test]

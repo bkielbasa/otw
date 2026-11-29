@@ -434,9 +434,7 @@ impl Launcher for NestedLauncher {
             eprintln!("[process] {name} (process {pid}) exited with {code:#x}");
         }
         self.exits.borrow_mut().insert(pid, code);
-        win32::kobj::with(|k| {
-            k.end(pid, code);
-        });
+        win32::kobj::with(|k| k.end(pid, code));
         Ok(pid)
     }
 

@@ -714,6 +714,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 shared.ipc.skip_on_success.remove(&p(0));
             }
             kobj::with(|k| k.close(me, p(0)));
+            crate::win32::shares::with(|s| s.release(me, Some(p(0))));
             kobj::notify();
             {
                 let mut shared = ctx.shared.borrow_mut();
@@ -791,10 +792,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 };
                 if let Some((file, path)) = file {
                     let new = kobj::with(|k| k.create(target, Object::File { file: std::sync::Arc::new(file), path }));
+                    crate::win32::shares::with(|s| s.duplicate((me, p(1)), (target, new)));
                     if close_source {
                         let mut shared = ctx.shared.borrow_mut();
                         shared.files.remove(&p(1));
                         shared.file_paths.remove(&p(1));
+                        crate::win32::shares::with(|s| s.release(me, Some(p(1))));
                     }
                     if trace(ctx) {
                         eprintln!("[ipc {me}] DuplicateHandle file {:#x} into {target} = {new:#x}", p(1));

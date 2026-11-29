@@ -781,6 +781,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 set_error(ctx, 2);
                 return ok(INVALID);
             }
+            // Share modes (`shares`): checked before the file is touched
+            // (an open that truncates must not, if it may not open).
+            let share_key = (!host.is_dir()).then(|| host.to_string_lossy().into_owned());
+            let (uses, share) = (crate::win32::shares::uses(access), args[2]);
+            if let Some(key) = &share_key {
+                if let Err(code) = crate::win32::shares::with(|s| s.check(key, uses, share)) {
+                    trace_io_path(&path, format_args!("not opened (access {access:#x}, share {share:#x}): sharing violation"));
+                    set_error(ctx, code);
+                    return ok(INVALID);
+                }
+            }
             match crt::open_file(
                 ctx,
                 &path,
@@ -791,8 +802,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 must_not_exist,
             ) {
                 Ok(handle) => {
+                    if let Some(key) = &share_key {
+                        let pid = ctx.shared.borrow().pid;
+                        if let Err(code) = crate::win32::shares::with(|s| s.open(key, (pid, handle), uses, share)) {
+                            // Another thread opened it in between.
+                            crt::close_file(ctx, handle);
+                            set_error(ctx, code);
+                            return ok(INVALID);
+                        }
+                    }
                     ctx.shared.borrow_mut().file_paths.insert(handle, path);
-                    trace_io(ctx, handle, format_args!("opened (access {access:#x}, disposition {disposition}, size {:?})", crt::file_size(ctx, handle)));
+                    trace_io(ctx, handle, format_args!("opened (access {access:#x}, share {share:#x}, disposition {disposition}, size {:?})", crt::file_size(ctx, handle)));
                     set_error(ctx, 0);
                     ok(handle)
                 }
@@ -826,6 +846,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             trace_io(ctx, args[0], format_args!("closed"));
             let pid = ctx.shared.borrow().pid;
             crate::win32::locks::with(|locks| locks.release(pid, Some(args[0])));
+            crate::win32::shares::with(|shares| shares.release(pid, Some(args[0])));
             ctx.shared.borrow_mut().file_paths.remove(&args[0]);
             let closed = crt::close_file(ctx, args[0]);
             ok(if name == "_lclose" {
@@ -991,6 +1012,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     Some(file) => {
                         let handle = shared.alloc_handle() | 0x0070_0000;
                         shared.files.insert(handle, file);
+                        let pid = shared.pid;
+                        crate::win32::shares::with(|shares| shares.duplicate((pid, args[1]), (pid, handle)));
                         handle
                     }
                     None => args[1],
@@ -1039,6 +1062,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let path = read_cstr(memory, args[0]);
             match crt::resolve(ctx, &path, FileOp::Delete) {
                 Ok(host) => {
+                    // Not while a handle that does not share delete has it.
+                    if let Err(code) = crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)) {
+                        trace_io_path(&path, format_args!("not deleted: sharing violation"));
+                        set_error(ctx, code);
+                        return ok(0);
+                    }
                     let removed = std::fs::remove_file(host).is_ok();
                     if !removed {
                         set_error(ctx, 2);
@@ -1062,7 +1091,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 }
                 (Ok(from), Ok(to)) => {
                     if name == "MoveFileA" {
-                        std::fs::rename(from, to).is_ok()
+                        // The file, and the one it replaces, must allow
+                        // deleting.
+                        let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
+                        let allowed = crate::win32::shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())));
+                        if let Err(code) = allowed {
+                            set_error(ctx, code);
+                            return ok(0);
+                        }
+                        let moved = std::fs::rename(from, to).is_ok();
+                        if moved {
+                            crate::win32::shares::with(|s| s.rename(&from_key, &to_key));
+                        }
+                        moved
                     } else {
                         if args[2] != 0 && to.exists() {
                             false

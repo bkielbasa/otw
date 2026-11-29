@@ -44,6 +44,7 @@ pub mod inf;
 pub mod kernel32;
 pub mod kobj;
 pub mod locks;
+pub mod shares;
 pub mod ipc;
 pub mod menu;
 pub mod misc;
