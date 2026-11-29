@@ -74,6 +74,9 @@ pub mod win32;
 
 /// Read-only FAT32 disk image reader.
 pub mod fat32;
+/// Updates of OTW's own parts from its releases: the signed manifest, the
+/// kernel's staging and rollback, when to look.
+pub mod update;
 /// NTFS volumes: read, and written when that is safe.
 pub mod ntfs;
 /// A drive's file system, FAT32 or NTFS, behind one interface.

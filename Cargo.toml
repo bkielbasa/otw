@@ -17,6 +17,8 @@ libc = { version = "0.2", optional = true }
 hashbrown = { version = "0.15", default-features = false, features = ["default-hasher"] }
 # Floating point functions without std.
 libm = "0.2"
+# Checking the signature of update manifests (Ed25519; pure Rust, no_std).
+ed25519-compact = { version = "2.1", default-features = false }
 
 [features]
 default = ["std"]

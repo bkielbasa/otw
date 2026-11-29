@@ -20,7 +20,7 @@ const LABEL: i32 = 120;
 
 /// OTW's version, as the page shows it.
 pub fn version() -> String {
-    format!("OTW {}", env!("CARGO_PKG_VERSION"))
+    format!("OTW {}", crate::update::VERSION)
 }
 
 /// "1.5 GiB", "512 MiB": a size in bytes for people.

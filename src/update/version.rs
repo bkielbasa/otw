@@ -1,0 +1,138 @@
+//! Versions of OTW's parts ("0.1.0", "v0.2.0", "1.0.0-rc.1") and which is
+//! newer, as Semantic Versioning orders them.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use core::cmp::Ordering;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Version {
+    /// Major, minor, patch (and any more numbers).
+    pub numbers: Vec<u64>,
+    /// What follows '-' (a pre-release), split at the dots.
+    pub pre: Vec<String>,
+}
+
+impl Version {
+    /// "1.2.3", "v1.2", "1.2.3-rc.1+build": `None` unless it starts with
+    /// numbers.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let text = text.strip_prefix(['v', 'V']).unwrap_or(text);
+        let text = text.split('+').next().unwrap_or("");
+        let (core, pre) = match text.split_once('-') {
+            Some((core, pre)) => (core, Some(pre)),
+            None => (text, None),
+        };
+        let numbers = core.split('.').map(|n| if n.bytes().all(|b| b.is_ascii_digit()) { n.parse().ok() } else { None }).collect::<Option<Vec<u64>>>()?;
+        if numbers.is_empty() || numbers.len() > 4 {
+            return None;
+        }
+        let pre: Vec<String> = match pre {
+            Some(pre) if pre.is_empty() || pre.split('.').any(str::is_empty) => return None,
+            Some(pre) => pre.split('.').map(String::from).collect(),
+            None => Vec::new(),
+        };
+        Some(Self { numbers, pre })
+    }
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let length = self.numbers.len().max(other.numbers.len());
+        for i in 0..length {
+            let (a, b) = (self.numbers.get(i).copied().unwrap_or(0), other.numbers.get(i).copied().unwrap_or(0));
+            if a != b {
+                return a.cmp(&b);
+            }
+        }
+        // A release is newer than its pre-releases.
+        match (self.pre.is_empty(), other.pre.is_empty()) {
+            (true, true) => return Ordering::Equal,
+            (true, false) => return Ordering::Greater,
+            (false, true) => return Ordering::Less,
+            _ => {}
+        }
+        for (a, b) in self.pre.iter().zip(&other.pre) {
+            let order = match (a.parse::<u64>(), b.parse::<u64>()) {
+                (Ok(x), Ok(y)) => x.cmp(&y),
+                (Ok(_), Err(_)) => Ordering::Less,
+                (Err(_), Ok(_)) => Ordering::Greater,
+                (Err(_), Err(_)) => a.cmp(b),
+            };
+            if order != Ordering::Equal {
+                return order;
+            }
+        }
+        self.pre.len().cmp(&other.pre.len())
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Whether `offered` is newer than `installed`. An installed version that
+/// cannot be read is older than anything readable; an offered one that
+/// cannot be read is never newer.
+pub fn is_newer(offered: &str, installed: Option<&str>) -> bool {
+    let Some(offered) = Version::parse(offered) else {
+        return false;
+    };
+    match installed.and_then(Version::parse) {
+        Some(installed) => offered > installed,
+        None => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    fn v(text: &str) -> Version {
+        Version::parse(text).unwrap()
+    }
+
+    #[test]
+    fn versions_order_as_semver_does() {
+        assert!(v("0.1.1") > v("0.1.0"));
+        assert!(v("0.10.0") > v("0.9.9"));
+        assert!(v("1.0.0") > v("0.99.99"));
+        assert_eq!(v("v0.2.0"), v("0.2.0"));
+        assert_eq!(v("0.2").cmp(&v("0.2.0")), Ordering::Equal);
+        assert!(v("1.0.0") > v("1.0.0-rc.1"));
+        assert!(v("1.0.0-rc.2") > v("1.0.0-rc.1"));
+        assert!(v("1.0.0-rc.10") > v("1.0.0-rc.9"));
+        assert!(v("1.0.0-beta") > v("1.0.0-alpha.1"));
+        assert!(v("1.0.0-alpha.1") > v("1.0.0-alpha"));
+        assert_eq!(v("1.2.3+build.5"), v("1.2.3"));
+    }
+
+    #[test]
+    fn nonsense_is_not_a_version() {
+        for bad in ["", "v", "abc", "1..2", "1.2.x", "1.2.3-", "1.2.3-a..b", "-1.2", "1.2.3.4.5"] {
+            assert_eq!(Version::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn newer_than_installed() {
+        assert!(is_newer("0.2.0", Some("0.1.0")));
+        assert!(!is_newer("0.1.0", Some("0.1.0")));
+        assert!(!is_newer("0.1.0", Some("0.2.0")));
+        // Nothing (or nothing readable) installed: anything is newer.
+        assert!(is_newer("0.1.0", None));
+        assert!(is_newer("0.1.0", Some("unknown")));
+        // An offer that is not a version is never taken.
+        assert!(!is_newer("latest", Some("0.1.0")));
+    }
+}

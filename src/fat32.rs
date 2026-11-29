@@ -668,7 +668,7 @@ fn build_long_name(slots: &[Option<LfnSlot>], len: usize, short_name: &[u8]) -> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;
     #[allow(unused_imports)]
@@ -746,7 +746,7 @@ mod tests {
         }
     }
 
-    pub(super) fn test_image() -> Vec<u8> {
+    pub(crate) fn test_image() -> Vec<u8> {
         let mut image = vec![0u8; 64 * 512];
         image[0..3].copy_from_slice(&[0xeb, 0x3c, 0x90]);
         image[3..11].copy_from_slice(b"OTWTEST ");
