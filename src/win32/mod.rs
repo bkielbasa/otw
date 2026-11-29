@@ -39,6 +39,8 @@ pub mod crt;
 pub mod cursor;
 pub mod cxx;
 pub mod gdi;
+pub mod gdipath;
+pub mod ttfont;
 pub mod gfx;
 pub mod icon;
 pub mod jpeg;
@@ -863,6 +865,10 @@ pub struct SharedState {
     pub nt6: nt6::State,
     pub seh: seh64::State,
     pub dwrite: dwrite::State,
+    /// Fonts the program added (AddFontResourceEx, AddFontMemResourceEx).
+    pub ttfont: ttfont::State,
+    /// Each DC's path (BeginPath).
+    pub gdipath: gdipath::State,
     pub winrt: winrt::State,
     pub vmem: vmem::State,
     pub env: env::State,
@@ -981,6 +987,8 @@ impl Default for SharedState {
             nt6: nt6::State::default(),
             seh: seh64::State::default(),
             dwrite: dwrite::State::default(),
+            ttfont: ttfont::State::default(),
+            gdipath: gdipath::State::default(),
             winrt: winrt::State::default(),
             vmem: vmem::State::default(),
             env: env::State::default(),
@@ -1745,6 +1753,11 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
             return Some(count);
         }
     }
+    if dll.eq_ignore_ascii_case("gdi32.dll") {
+        if let Some(count) = ttfont::arg_count(name).or_else(|| gdipath::arg_count(name)) {
+            return Some(count);
+        }
+    }
     if let Some(count) = comctl32::arg_count(name)
         .or_else(|| commctrl::arg_count(name))
         .or_else(|| xp_user::arg_count(name))
@@ -1993,6 +2006,18 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         }
         if dll.eq_ignore_ascii_case("advapi32.dll") && registry::arg_count(text).is_some() {
             return registry::dispatch(ctx, memory, text, args);
+        }
+        if dll.eq_ignore_ascii_case("gdi32.dll") {
+            // Drawing into an open path, and text by glyph index.
+            if let Some(outcome) = gdipath::intercept(ctx, memory, text, args).or_else(|| ttfont::intercept(ctx, memory, text, args)) {
+                return Some(outcome);
+            }
+            if ttfont::arg_count(text).is_some() {
+                return ttfont::dispatch(ctx, memory, text, args);
+            }
+            if gdipath::arg_count(text).is_some() {
+                return gdipath::dispatch(ctx, memory, text, args);
+            }
         }
         if comctl32::arg_count(text).is_some() {
             return comctl32::dispatch(ctx, memory, text, args);

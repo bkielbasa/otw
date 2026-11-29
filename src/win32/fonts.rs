@@ -123,7 +123,7 @@ fn be32(data: &[u8], at: usize) -> u32 {
 }
 
 /// The tables of the face at `offset` (its table directory): tag → (offset, length).
-fn table_directory(data: &[u8], offset: usize) -> HashMap<[u8; 4], (usize, usize)> {
+pub(crate) fn table_directory(data: &[u8], offset: usize) -> HashMap<[u8; 4], (usize, usize)> {
     let count = be16(data, offset + 4) as usize;
     let mut tables = HashMap::new();
     for index in 0..count.min(64) {
@@ -174,7 +174,7 @@ fn read_headers(path: &std::path::Path) -> Option<(Vec<u8>, u64)> {
 }
 
 /// The best English name with this ID.
-fn name_string(data: &[u8], table: (usize, usize), id: u16) -> Option<String> {
+pub(crate) fn name_string(data: &[u8], table: (usize, usize), id: u16) -> Option<String> {
     let (at, _) = table;
     let count = be16(data, at + 2) as usize;
     let strings = at + be16(data, at + 4) as usize;
@@ -203,7 +203,7 @@ fn name_string(data: &[u8], table: (usize, usize), id: u16) -> Option<String> {
     best.map(|(_, t)| t)
 }
 
-fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> Option<Face> {
+pub(crate) fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> Option<Face> {
     let tables = table_directory(data, offset);
     if !tables.contains_key(b"glyf") || !tables.contains_key(b"loca") {
         return None; // CFF outlines: not drawn here
@@ -437,7 +437,7 @@ pub struct FaceData {
 }
 
 impl FaceData {
-    fn parse(data: Arc<Vec<u8>>, index: u32) -> Self {
+    pub(crate) fn parse(data: Arc<Vec<u8>>, index: u32) -> Self {
         let offset = if data.starts_with(b"ttcf") { be32(&data, 12 + index as usize * 4) as usize } else { 0 };
         let tables = table_directory(&data, offset);
         let table = |tag: &[u8; 4]| tables.get(tag).copied().unwrap_or((0, 0));
@@ -486,6 +486,17 @@ impl FaceData {
 
     pub fn glyph_count(&self) -> usize {
         self.advances.len()
+    }
+
+    /// Every character the face maps, with its glyph.
+    pub fn characters(&self) -> &HashMap<u32, u16> {
+        &self.cmap
+    }
+
+    /// The glyph's advance width and left side bearing, in font units.
+    pub fn horizontal(&self, glyph: u16) -> (u16, i16) {
+        let g = glyph as usize;
+        (self.advances.get(g).copied().unwrap_or(0), self.bearings.get(g).copied().unwrap_or(0))
     }
 
     /// The glyph's bounding box in font units (x min, y min, x max, y max).
@@ -861,6 +872,23 @@ fn fill(raster: &mut Raster, contours: &[Vec<(f32, f32, bool)>]) {
             None => raster.line(current, first),
         }
     }
+}
+
+/// Coverage (one byte per pixel, row by row) of contours already in
+/// pixels of a `width` × `height` box (x right, y down from its corner).
+pub fn coverage(contours: &[Vec<(f32, f32, bool)>], width: usize, height: usize) -> Vec<u8> {
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    // A spare column: the accumulator spills a cell to the right.
+    let mut raster = Raster::new(width + 2, height);
+    fill(&mut raster, contours);
+    let full = raster.coverage();
+    let mut out = Vec::with_capacity(width * height);
+    for row in 0..height {
+        out.extend_from_slice(&full[row * (width + 2)..row * (width + 2) + width]);
+    }
+    out
 }
 
 /// A run of glyphs drawn: its pixel bounds and coverage (one byte per

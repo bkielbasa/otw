@@ -168,6 +168,9 @@ pub struct LogFont {
     pub strike: bool,
     pub charset: u8,
     pub pitch: u8,
+    /// lfQuality: NONANTIALIASED_QUALITY (3) draws TrueType glyphs
+    /// without smoothing.
+    pub quality: u8,
     pub face: Vec<u8>,
 }
 
@@ -183,6 +186,7 @@ impl LogFont {
             strike: false,
             charset: 0,
             pitch: 0x22,
+            quality: 0,
             face: face.to_vec(),
         }
     }
@@ -277,6 +281,9 @@ pub struct DcAttrs {
     pub arc_direction: u32,
     /// GM_ADVANCED (SetGraphicsMode), rather than GM_COMPATIBLE.
     pub advanced: bool,
+    /// The world transform (XFORM: eM11, eM12, eM21, eM22, eDx, eDy),
+    /// logical to page space; SetWorldTransform, in GM_ADVANCED.
+    pub world: [f32; 6],
 }
 
 impl Default for DcAttrs {
@@ -306,13 +313,24 @@ impl Default for DcAttrs {
             char_extra: 0,
             arc_direction: 1,
             advanced: false,
+            world: IDENTITY,
         }
     }
 }
 
+/// The identity world transform.
+pub const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
 impl DcAttrs {
     /// Logical to device-relative coordinates.
     pub fn lp_to_dp(&self, x: i32, y: i32) -> (i32, i32) {
+        let (x, y) = if self.world == IDENTITY {
+            (x, y)
+        } else {
+            let w = &self.world;
+            let (fx, fy) = (x as f32, y as f32);
+            ((fx * w[0] + fy * w[2] + w[4]).round() as i32, (fx * w[1] + fy * w[3] + w[5]).round() as i32)
+        };
         if self.map_mode == 1 {
             return (
                 x - self.window_org.0 + self.viewport_org.0,
@@ -335,6 +353,22 @@ impl DcAttrs {
     }
 
     pub fn dp_to_lp(&self, x: i32, y: i32) -> (i32, i32) {
+        let (x, y) = self.dp_to_page(x, y);
+        if self.world == IDENTITY {
+            return (x, y);
+        }
+        // The world transform's inverse.
+        let w = &self.world;
+        let det = w[0] * w[3] - w[1] * w[2];
+        if det.abs() < 1e-12 {
+            return (x, y);
+        }
+        let (px, py) = (x as f32 - w[4], y as f32 - w[5]);
+        (((px * w[3] - py * w[2]) / det).round() as i32, ((py * w[0] - px * w[1]) / det).round() as i32)
+    }
+
+    /// Device-relative to page coordinates (the mapping mode's inverse).
+    fn dp_to_page(&self, x: i32, y: i32) -> (i32, i32) {
         if self.map_mode == 1 {
             return (
                 x - self.viewport_org.0 + self.window_org.0,
@@ -1308,14 +1342,24 @@ pub fn enum_font_families<M: GuestMemory + ?Sized>(
 ) -> u32 {
     let filter = filter.filter(|face| !face.is_empty()).map(|face| face.to_ascii_lowercase());
     // (face, pitch-and-family, type) — TRUETYPE_FONTTYPE 4, RASTER 1.
-    let families: [(&[u8], u8, u32); 6] = [
-        (b"Arial", 0x22, 4),
+    let mut families: Vec<(Vec<u8>, u8, u32)> = [
+        (&b"Arial"[..], 0x22, 4),
         (b"Courier New", 0x31, 4),
         (b"MS Sans Serif", 0x22, 1),
         (b"Times New Roman", 0x12, 4),
         (b"System", 0x22, 1),
         (b"Wingdings", 0x02, 4),
-    ];
+    ]
+    .into_iter()
+    .map(|(face, pitch, kind)| (face.to_vec(), pitch, kind))
+    .collect();
+    // TrueType families beyond these: fonts a program added, and any
+    // family of the fonts folder asked for by name.
+    for face in crate::win32::ttfont::more_families(ctx, filter.as_deref()) {
+        if !families.iter().any(|(known, _, _)| known.eq_ignore_ascii_case(&face)) {
+            families.push((face, 0x22, 4));
+        }
+    }
     let buffer = ctx.shared.borrow_mut().heap.alloc(512).unwrap_or(0);
     if buffer == 0 {
         return 0;
@@ -1323,6 +1367,7 @@ pub fn enum_font_families<M: GuestMemory + ?Sized>(
     let widen = |bytes: &[u8]| -> Vec<u8> { bytes.iter().flat_map(|&b| [b, 0]).collect() };
     let mut result = 1;
     for (face, pitch, kind) in families {
+        let face = &face[..];
         if filter.as_ref().is_some_and(|filter| face.to_ascii_lowercase() != *filter) {
             continue;
         }
@@ -1336,6 +1381,7 @@ pub fn enum_font_families<M: GuestMemory + ?Sized>(
             strike: false,
             charset: 0,
             pitch,
+            quality: 0,
             face: face.to_vec(),
         };
         let logfont = logfont_bytes(&font);
@@ -1941,7 +1987,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "RectVisible"
         | "ResizePalette"
         | "RestoreDC"
-        | "SelectClipPath"
         | "SelectClipRgn"
         | "SelectObject"
         | "SetAbortProc"
@@ -2087,6 +2132,7 @@ fn read_logfont<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<LogF
         strike: bytes[22] != 0,
         charset: bytes[23],
         pitch: bytes[27],
+        quality: bytes[26],
         face: face_bytes[..end].to_vec(),
     })
 }
@@ -2109,7 +2155,7 @@ fn logfont_bytes(font: &LogFont) -> Vec<u8> {
         font.charset,
         0,
         0,
-        0,
+        font.quality,
         font.pitch,
     ]);
     let mut face = font.face.clone();
@@ -2357,6 +2403,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 strike: args[7] != 0,
                 charset: args[8] as u8,
                 pitch: args[12] as u8,
+                quality: args[11] as u8,
                 face,
             };
             let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(font));
@@ -3290,7 +3337,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 None => ok(0),
             }
         }
-        "SelectClipPath" => ok(0),
         "PtVisible" | "RectVisible" => {
             let shared = ctx.shared.borrow();
             let Some(resolved) = resolve(&shared, args[0]) else {

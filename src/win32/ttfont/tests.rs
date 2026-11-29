@@ -1,0 +1,450 @@
+//! Values pinned from DejaVu Sans 2.37 (DejaVuSans.ttf, 6253 glyphs,
+//! 2048 units per em): its hmtx, glyf, OS/2, hhea, head, post and kern
+//! tables, scaled as Windows scales them. The tests that need the font
+//! skip where the fonts folder lacks it.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+use crate::{kernel::pe::ImportName, win32::nt6::testing::Sparse};
+
+fn gdi(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0)
+        .unwrap_or_else(|| panic!("{name} not handled"))
+        .value
+}
+
+/// Glyphs of DejaVu Sans: 'A', 'g', ' ', '.', 'V', 'T', 'o'.
+const A: u32 = 36;
+const G: u32 = 74;
+const SPACE: u32 = 3;
+const PERIOD: u32 = 17;
+
+fn dejavu_present() -> bool {
+    let db = fonts::db();
+    let found = db.faces.iter().enumerate().find(|(_, f)| f.win_family == "DejaVu Sans" && f.win_subfamily == "Book");
+    let ok = found.is_some_and(|(i, f)| f.glyph_count == 6253 && db.face_data(i).glyph_index('A' as u32) == A as u16);
+    if !ok {
+        eprintln!("skipping: DejaVu Sans 2.37 is not in the fonts folder");
+    }
+    ok
+}
+
+/// A memory DC with a font of this height and face, and a 24-bit bitmap.
+fn dc_with_font(ctx: &ApiContext, memory: &mut Sparse, height: i32, face: &str) -> u32 {
+    let _ = memory.write_bytes(0x100, b"DISPLAY\0");
+    let screen = gdi(ctx, memory, "CreateDCA", &[0x100, 0, 0, 0]);
+    let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[screen]);
+    let bitmap = gdi(ctx, memory, "CreateCompatibleBitmap", &[screen, 64, 48]);
+    gdi(ctx, memory, "SelectObject", &[hdc, bitmap]);
+    let mut logfont = vec![0u8; 60];
+    logfont[..4].copy_from_slice(&height.to_le_bytes());
+    logfont[16..20].copy_from_slice(&400i32.to_le_bytes());
+    logfont[28..28 + face.len()].copy_from_slice(face.as_bytes());
+    let _ = memory.write_bytes(0x200, &logfont);
+    let font = gdi(ctx, memory, "CreateFontIndirectA", &[0x200]);
+    gdi(ctx, memory, "SelectObject", &[hdc, font]);
+    hdc
+}
+
+const IDENTITY_MAT2: [u8; 16] = [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0];
+
+fn metrics(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, glyph: u32) -> (u32, u32, i32, i32, i16, i16) {
+    let _ = memory.write_bytes(0x300, &IDENTITY_MAT2);
+    assert_eq!(gdi(ctx, memory, "GetGlyphOutlineW", &[hdc, glyph, GGO_METRICS | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x300]), 1);
+    let b = memory.read_bytes(0x400, 20).unwrap();
+    let d = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    (d(0), d(4), d(8) as i32, d(12) as i32, i16::from_le_bytes([b[16], b[17]]), i16::from_le_bytes([b[18], b[19]]))
+}
+
+#[test]
+fn text_metrics_scale_the_os2_windows_metrics() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let (font, _) = dc_font(&ctx, hdc).unwrap();
+    assert_eq!(font.ppem, 16.0);
+    let tm = font.text_metrics();
+    // winAscent 1901, winDescent 483 at 16/2048; xAvgCharWidth 1038; the
+    // head box 5763 wide.
+    assert_eq!((tm.height, tm.ascent, tm.descent, tm.internal_leading, tm.external_leading), (19, 15, 4, 3, 0));
+    assert_eq!((tm.average_width, tm.max_width, tm.weight), (8, 45, 400));
+    assert_eq!((tm.first, tm.last, tm.default, tm.break_char), (0x20, 0xFFFF, 0x1F, 0x20));
+    // FF_SWISS (PANOSE sans serif), variable pitch, vector, TrueType.
+    assert_eq!(tm.pitch_and_family, 0x27);
+    // A positive height is the cell: 20 · 2048 / 2384 is 17 pixels of em.
+    let hdc = dc_with_font(&ctx, &mut memory, 20, "DejaVu Sans");
+    assert_eq!(dc_font(&ctx, hdc).unwrap().0.ppem, 17.0);
+}
+
+#[test]
+fn glyph_metrics_are_the_scaled_outline_box_and_advance() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    // 'A': box 16,0 - 1384,1493, advance 1401.
+    assert_eq!(metrics(&ctx, &mut memory, hdc, A), (11, 12, 0, 12, 11, 0));
+    // 'g' reaches below the baseline: 113,-426 - 1114,1147, advance 1300.
+    assert_eq!(metrics(&ctx, &mut memory, hdc, G), (9, 13, 0, 9, 10, 0));
+    // '.': 219,0 - 430,254.
+    assert_eq!(metrics(&ctx, &mut memory, hdc, PERIOD), (3, 2, 1, 2, 5, 0));
+    // A space has no outline: a 1 × 1 box at the origin.
+    assert_eq!(metrics(&ctx, &mut memory, hdc, SPACE), (1, 1, 0, 0, 5, 0));
+    // By character, the same as by glyph index.
+    let _ = memory.write_bytes(0x300, &IDENTITY_MAT2);
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, 'A' as u32, GGO_METRICS, 0x500, 0, 0, 0x300]), 1);
+    assert_eq!(memory.read_bytes(0x500, 20).unwrap(), font_metrics_bytes(&ctx, hdc, A));
+    // Without a matrix it fails.
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_METRICS | GGO_GLYPH_INDEX, 0x400, 0, 0, 0]), GDI_ERROR);
+}
+
+fn font_metrics_bytes(ctx: &ApiContext, hdc: u32, glyph: u32) -> Vec<u8> {
+    dc_font(ctx, hdc).unwrap().0.glyph_metrics(glyph as u16, None, true).bytes()
+}
+
+#[test]
+fn the_matrix_and_the_world_transform_scale_the_glyph() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    // MAT2 of 2 × 2.
+    let _ = memory.write_bytes(0x300, &[0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_METRICS | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x300]), 1);
+    let doubled = memory.read_bytes(0x400, 20).unwrap();
+    // 1384/64 and 1493/64 rounded out; the advance 1401/64.
+    assert_eq!(&doubled[..16], &[22, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0]);
+    assert_eq!(&doubled[16..], &[22, 0, 0, 0]);
+    // The same through the world transform, in GM_ADVANCED.
+    gdi(&ctx, &mut memory, "SetGraphicsMode", &[hdc, 2]);
+    let xform: Vec<u8> = [2.0f32, 0.0, 0.0, 2.0, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let _ = memory.write_bytes(0x600, &xform);
+    assert_eq!(gdi(&ctx, &mut memory, "SetWorldTransform", &[hdc, 0x600]), 1);
+    let _ = memory.write_bytes(0x300, &IDENTITY_MAT2);
+    gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_METRICS | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x300]);
+    assert_eq!(memory.read_bytes(0x400, 20).unwrap(), doubled);
+}
+
+#[test]
+fn widths_and_abc_widths_follow_the_glyph_metrics() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let glyphs: Vec<u8> = [A as u16, G as u16, SPACE as u16, PERIOD as u16].iter().flat_map(|g| g.to_le_bytes()).collect();
+    let _ = memory.write_bytes(0x300, &glyphs);
+    assert_eq!(gdi(&ctx, &mut memory, "GetCharWidthI", &[hdc, 0, 4, 0x300, 0x400]), 1);
+    let widths: Vec<i32> = memory.read_bytes(0x400, 16).unwrap().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    assert_eq!(widths, vec![11, 10, 5, 5]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetCharABCWidthsI", &[hdc, 0, 4, 0x300, 0x500]), 1);
+    let abc: Vec<i32> = memory.read_bytes(0x500, 48).unwrap().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    assert_eq!(abc, vec![0, 11, 0, 0, 9, 1, 0, 1, 4, 1, 3, 1]);
+    // From a first glyph, without a list.
+    assert_eq!(gdi(&ctx, &mut memory, "GetCharWidthI", &[hdc, A, 1, 0, 0x400]), 1);
+    assert_eq!(memory.read_u32(0x400), Some(11));
+    // Floats, by character: ' ' to '.'.
+    assert_eq!(gdi(&ctx, &mut memory, "GetCharABCWidthsFloatW", &[hdc, '.' as u32, '.' as u32, 0x600]), 1);
+    let f: Vec<f32> = memory.read_bytes(0x600, 12).unwrap().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    assert_eq!(f, vec![1.0, 3.0, 1.0]);
+    // Extents by glyph index: the advances, the cell height.
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPointI", &[hdc, 0x300, 4, 0x700]), 1);
+    assert_eq!((memory.read_u32(0x700), memory.read_u32(0x704)), (Some(31), Some(19)));
+}
+
+#[test]
+fn bitmaps_come_in_dword_rows() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let _ = memory.write_bytes(0x300, &IDENTITY_MAT2);
+    // 'A' is 11 × 12: one DWORD a row, or 12 bytes of gray.
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_BITMAP | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x300]), 48);
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_GRAY8_BITMAP | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x300]), 144);
+    // Too small a buffer fails.
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_GRAY8_BITMAP | GGO_GLYPH_INDEX, 0x400, 100, 0x1000, 0x300]), GDI_ERROR);
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_GRAY8_BITMAP | GGO_GLYPH_INDEX, 0x400, 144, 0x1000, 0x300]), 144);
+    let gray = memory.read_bytes(0x1000, 144).unwrap();
+    assert!(gray.iter().all(|&v| v <= 64));
+    // The bottom row has the feet of the A and nothing between; the
+    // strokes are solid somewhere.
+    let bottom = &gray[11 * 12..11 * 12 + 11];
+    assert!(bottom[0] >= 32 && bottom[10] >= 32, "{bottom:?}");
+    assert_eq!(bottom[5], 0);
+    assert!(gray.contains(&64));
+    // A space has no bitmap.
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, SPACE, GGO_BITMAP | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x300]), 0);
+}
+
+#[test]
+fn native_outlines_are_polygons_of_lines_and_splines() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let _ = memory.write_bytes(0x300, &IDENTITY_MAT2);
+    let size = gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_NATIVE | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x300]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_NATIVE | GGO_GLYPH_INDEX, 0x400, size, 0x1000, 0x300]), size);
+    let b = memory.read_bytes(0x1000, size as usize).unwrap();
+    let d = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    // The A's first contour is a triangle of on-curve points: (700, 1294),
+    // (426, 551), (975, 551) at 1/128, placed on the 1/64 grid; the line
+    // back is implied.
+    let at = |units: u32| units.div_ceil(2) * 1024;
+    assert_eq!(d(0), 16 + 4 + 2 * 8);
+    assert_eq!(d(4), TT_POLYGON_TYPE);
+    assert_eq!((d(8), d(12)), (at(700), at(1294)));
+    assert_eq!(u16::from_le_bytes([b[16], b[17]]), TT_PRIM_LINE);
+    assert_eq!(u16::from_le_bytes([b[18], b[19]]), 2);
+    assert_eq!((d(20), d(24), d(28), d(32)), (at(426), at(551), at(975), at(551)));
+    // The second contour follows.
+    assert_eq!(d(36 + 4), TT_POLYGON_TYPE);
+    // 'o' is made of splines; as Béziers, of cubic ones.
+    let o = 'o' as u32;
+    let native = gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, o, GGO_NATIVE, 0x400, 0, 0, 0x300]);
+    gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, o, GGO_NATIVE, 0x400, native, 0x2000, 0x300]);
+    assert_eq!(u16::from_le_bytes(memory.read_bytes(0x2000 + 16, 2).unwrap().try_into().unwrap()), TT_PRIM_QSPLINE);
+    let bezier = gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, o, GGO_BEZIER, 0x400, 0, 0, 0x300]);
+    gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, o, GGO_BEZIER, 0x400, bezier, 0x3000, 0x300]);
+    let curve = memory.read_bytes(0x3000 + 16, 4).unwrap();
+    assert_eq!(u16::from_le_bytes([curve[0], curve[1]]), TT_PRIM_CSPLINE);
+    assert_eq!(u16::from_le_bytes([curve[2], curve[3]]) % 3, 0);
+}
+
+#[test]
+fn quadratic_curves_end_on_the_curve_and_close_at_the_start() {
+    // A square of off-curve points: the start is implied between the
+    // last and the first, and the one spline ends there.
+    let contour = [(0.0, 0.0, false), (2.0, 0.0, false), (2.0, 2.0, false), (0.0, 2.0, false)];
+    let (start, curves) = quadratic_curves(&contour);
+    assert_eq!(start, (0.0, 1.0));
+    assert_eq!(curves, vec![(TT_PRIM_QSPLINE, vec![(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0), (0.0, 1.0)])]);
+    // Lines, then a spline: the runs keep their kind.
+    let contour = [(0.0, 0.0, true), (4.0, 0.0, true), (4.0, 4.0, true), (2.0, 6.0, false), (0.0, 4.0, true)];
+    let (start, curves) = quadratic_curves(&contour);
+    assert_eq!(start, (0.0, 0.0));
+    assert_eq!(curves, vec![(TT_PRIM_LINE, vec![(4.0, 0.0), (4.0, 4.0)]), (TT_PRIM_QSPLINE, vec![(2.0, 6.0), (0.0, 4.0)])]);
+}
+
+#[test]
+fn outline_text_metrics_hold_the_scaled_tables_and_names() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let size = gdi(&ctx, &mut memory, "GetOutlineTextMetricsW", &[hdc, 0, 0]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetOutlineTextMetricsW", &[hdc, size, 0x1000]), size);
+    let b = memory.read_bytes(0x1000, size as usize).unwrap();
+    let d = |i: usize| i32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    assert_eq!(d(0), size as i32);
+    // otmTextMetrics is the TEXTMETRICW.
+    assert_eq!((d(4), d(8), d(12)), (19, 15, 4));
+    // PANOSE.
+    assert_eq!(&b[65..75], &[2, 11, 6, 3, 3, 8, 4, 2, 2, 4]);
+    // fsSelection, fsType, caret slope, italic angle, em square.
+    assert_eq!((d(76), d(80), d(84), d(88), d(92), d(96)), (64, 0, 1, 0, 0, 2048));
+    // Typographic ascent 1556, descent -492, line gap 410.
+    assert_eq!((d(100), d(104), d(108)), (12, -4, 3));
+    // The font box: -2090,-948 - 3673,2524.
+    assert_eq!((d(120), d(124), d(128), d(132)), (-16, 20, 29, -7));
+    // Mac ascent, descent, line gap; smallest size 8.
+    assert_eq!((d(136), d(140), d(144), d(148)), (15, -4, 0, 8));
+    // Subscript 1331 × 1433 at 0, 286; superscript at 0, 983.
+    assert_eq!((d(152), d(156), d(160), d(164)), (10, 11, 0, 2));
+    assert_eq!((d(176), d(180)), (0, 8));
+    // Strikeout 102 at 530; underscore 90 at -40.
+    assert_eq!((d(184), d(188), d(192), d(196)), (1, 4, 1, 0));
+    let name = |offset: i32| {
+        let units: Vec<u16> = b[offset as usize..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        String::from_utf16_lossy(&units)
+    };
+    assert_eq!((name(d(200)), name(d(204)), name(d(208)), name(d(212))), ("DejaVu Sans".into(), "DejaVu Sans".into(), "Book".into(), "DejaVu Sans".into()));
+    // A 64-bit process's structure has 8-byte name offsets at 200.
+    let mut memory64 = Sparse::new(8);
+    let bytes = dc_font(&ctx, hdc).unwrap().0.outline_text_metrics(true, true);
+    let _ = memory64.write_bytes(0, &bytes);
+    assert_eq!(memory64.read_u64(200).unwrap() as usize, 232);
+    assert_eq!(&bytes[232..234], &[b'D', 0]);
+}
+
+#[test]
+fn font_data_reads_tables_by_tag() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let head = u32::from_le_bytes(*b"head");
+    assert_eq!(gdi(&ctx, &mut memory, "GetFontData", &[hdc, head, 0, 0, 0]), 54);
+    assert_eq!(gdi(&ctx, &mut memory, "GetFontData", &[hdc, head, 12, 0x1000, 4]), 4);
+    // The magic number.
+    assert_eq!(memory.read_bytes(0x1000, 4).unwrap(), vec![0x5F, 0x0F, 0x3C, 0xF5]);
+    // The whole file, from its start.
+    let whole = gdi(&ctx, &mut memory, "GetFontData", &[hdc, 0, 0, 0, 0]);
+    assert_eq!(whole as usize, dc_font(&ctx, hdc).unwrap().0.data.data.len());
+    gdi(&ctx, &mut memory, "GetFontData", &[hdc, 0, 0, 0x1000, 4]);
+    assert_eq!(memory.read_bytes(0x1000, 4).unwrap(), vec![0, 1, 0, 0]);
+    // A table the font lacks.
+    assert_eq!(gdi(&ctx, &mut memory, "GetFontData", &[hdc, u32::from_le_bytes(*b"CFF "), 0, 0, 0]), GDI_ERROR);
+}
+
+#[test]
+fn kerning_pairs_come_from_the_kern_table_by_character() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let count = gdi(&ctx, &mut memory, "GetKerningPairsW", &[hdc, 0, 0]);
+    assert!(count >= 2727, "{count} pairs");
+    assert_eq!(gdi(&ctx, &mut memory, "GetKerningPairsW", &[hdc, count, 0x10000]), count);
+    let pairs: Vec<(u16, u16, i32)> = memory
+        .read_bytes(0x10000, count as usize * 8)
+        .unwrap()
+        .chunks_exact(8)
+        .map(|c| (u16::from_le_bytes([c[0], c[1]]), u16::from_le_bytes([c[2], c[3]]), i32::from_le_bytes([c[4], c[5], c[6], c[7]])))
+        .collect();
+    // A V: -131 units; T o: -348.
+    assert!(pairs.contains(&('A' as u16, 'V' as u16, -1)));
+    assert!(pairs.contains(&('T' as u16, 'o' as u16, -3)));
+    // Fewer asked, fewer given.
+    assert_eq!(gdi(&ctx, &mut memory, "GetKerningPairsW", &[hdc, 5, 0x10000]), 5);
+}
+
+#[test]
+fn glyph_indices_follow_the_cmap() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let text: Vec<u8> = "Ag\u{E000}".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let _ = memory.write_bytes(0x300, &text);
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphIndicesW", &[hdc, 0x300, 3, 0x400, 1]), 3);
+    assert_eq!(memory.read_bytes(0x400, 6).unwrap(), vec![A as u8, 0, G as u8, 0, 0xFF, 0xFF]);
+}
+
+#[test]
+fn glyphs_drawn_by_index_fill_their_black_box() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    gdi(&ctx, &mut memory, "PatBlt", &[hdc, 0, 0, 64, 48, 0x00FF_0062]);
+    gdi(&ctx, &mut memory, "SetBkMode", &[hdc, 1]);
+    gdi(&ctx, &mut memory, "SetTextAlign", &[hdc, 24]); // TA_BASELINE
+    let _ = memory.write_bytes(0x300, &(A as u16).to_le_bytes());
+    assert_eq!(gdi(&ctx, &mut memory, "ExtTextOutW", &[hdc, 2, 20, ETO_GLYPH_INDEX, 0, 0x300, 1, 0]), 1);
+    // The black box is 11 × 12 with its top left 12 above the baseline.
+    let (mut x0, mut y0, mut x1, mut y1, mut gray) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN, 0);
+    for y in 0..48 {
+        for x in 0..64 {
+            let pixel = gdi(&ctx, &mut memory, "GetPixel", &[hdc, x as u32, y as u32]);
+            if pixel != 0xFFFFFF {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+                if pixel != 0 {
+                    gray += 1;
+                }
+            }
+        }
+    }
+    assert!(x0 >= 2 && x1 < 2 + 11 && y0 >= 20 - 12 && y1 < 20, "drawn at {x0},{y0} - {x1},{y1}");
+    assert!(x1 - x0 >= 9 && y1 - y0 >= 10);
+    // Smoothed edges.
+    assert!(gray > 0);
+}
+
+#[test]
+fn fonts_added_from_memory_are_found_by_name_but_not_listed() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    // OTW's caption font, carried in the binary.
+    let caption = include_bytes!("../../../binaries/fonts/OTWCAPTION.TTF");
+    let _ = memory.write_bytes(0x10000, caption);
+    let handle = gdi(&ctx, &mut memory, "AddFontMemResourceEx", &[0x10000, caption.len() as u32, 0, 0x100]);
+    assert_ne!(handle, 0);
+    assert_eq!(memory.read_u32(0x100), Some(1));
+    let family = ctx.shared.borrow().ttfont.private[0].faces[0].0.win_family.clone();
+    let hdc = dc_with_font(&ctx, &mut memory, -16, &family);
+    let (font, _) = dc_font(&ctx, hdc).unwrap();
+    // The program's own copy (no file of the fonts folder).
+    assert_eq!(font.face.file, usize::MAX);
+    assert!(more_families(&ctx, None).is_empty());
+    assert_eq!(gdi(&ctx, &mut memory, "RemoveFontMemResourceEx", &[handle]), 1);
+    assert_eq!(gdi(&ctx, &mut memory, "RemoveFontMemResourceEx", &[handle]), 0);
+    // Bytes that are no font add nothing.
+    assert_eq!(gdi(&ctx, &mut memory, "AddFontMemResourceEx", &[0x100, 64, 0, 0x100]), 0);
+}
+
+#[test]
+fn added_font_files_are_listed_unless_hidden() {
+    let ctx = ApiContext::default();
+    let caption = include_bytes!("../../../binaries/fonts/OTWCAPTION.TTF").to_vec();
+    for (name, enumerable) in [("a.ttf", true), ("b.ttf", false)] {
+        let faces = parse_faces(caption.clone());
+        ctx.shared.borrow_mut().ttfont.private.push(Private { handle: 0, name: Some(name.into()), enumerable, faces });
+    }
+    let family = ctx.shared.borrow().ttfont.private[0].faces[0].0.win_family.clone();
+    assert_eq!(more_families(&ctx, None), vec![unicode::string_to_ansi(&family)]);
+    let mut memory = Sparse::new(4);
+    let _ = memory.write_bytes(0x100, b"A.TTF\0");
+    assert_eq!(gdi(&ctx, &mut memory, "RemoveFontResourceA", &[0x100]), 1);
+    assert!(more_families(&ctx, None).is_empty());
+}
+
+#[test]
+fn names_and_pitches_choose_a_face() {
+    let db = fonts::db();
+    let state = State::default();
+    let lf = |face: &str, pitch: u8, italic: bool, weight: i32| LogFont {
+        height: -12,
+        width: 0,
+        escapement: 0,
+        weight,
+        italic,
+        underline: false,
+        strike: false,
+        charset: 0,
+        pitch,
+        quality: 0,
+        face: face.as_bytes().to_vec(),
+    };
+    let Some(sans) = db.family_index("Arial") else {
+        eprintln!("skipping: no Arial stand-in");
+        return;
+    };
+    let arial = Font::realize(&state, &lf("Arial", 0, false, 400)).unwrap();
+    assert!(db.families[sans].faces.iter().any(|&f| db.faces[f].full_name == arial.face.full_name));
+    // An unknown name falls back by family: FF_SWISS to Arial's.
+    let unknown = Font::realize(&state, &lf("No Such Font", 0x20, false, 400)).unwrap();
+    assert_eq!(unknown.face.full_name, arial.face.full_name);
+    // Bold picks the bold face; italic an italic or oblique one.
+    let bold = Font::realize(&state, &lf("Arial", 0, false, 700)).unwrap();
+    assert!(bold.face.weight >= 600);
+    let italic = Font::realize(&state, &lf("Arial", 0, true, 400)).unwrap();
+    assert!(italic.face.style != 0 || italic.oblique);
+}

@@ -61,12 +61,12 @@ fn expand_environment(ctx: &ApiContext, text: &[u8]) -> Vec<u8> {
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "DebugBreak" | "GetThreadLocale" => 0,
-        "GlobalMemoryStatus" | "AddFontResourceA" | "SetThreadLocale" => 1,
+        "GlobalMemoryStatus" | "SetThreadLocale" => 1,
         "IsDBCSLeadByteEx" | "TerminateThread" | "UnhookWindowsHook" | "WaitForInputIdle" => 2,
         "OpenEventA" | "OpenEventW" | "OpenProcess" | "CharNextExA" | "CoGetInterfaceAndReleaseStream" => 3,
         "FormatMessageA" => 7,
         "CharPrevExA" => 4,
-        "WNetGetConnectionA" | "WNetGetConnectionW" | "QueryDosDeviceA" | "ModifyWorldTransform" => 3,
+        "WNetGetConnectionA" | "WNetGetConnectionW" | "QueryDosDeviceA" => 3,
         "SetGraphicsMode" | "GetLogicalDriveStringsA" | "RegUnLoadKeyA" | "ExcludeUpdateRgn"
         | "GetWindowWord" | "DdeAccessData" | "ExitWindowsEx" | "WNetConnectionDialog" | "WNetCancelConnectionA"
         | "LZCopy" => 2,
@@ -89,7 +89,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "RegisterServiceCtrlHandlerA" | "CreateToolhelp32Snapshot" | "Process32First" | "Process32Next" => 2,
         "RegSetKeySecurity" | "SetProcessWorkingSetSize" => 3,
         "ReadProcessMemory" => 5,
-        "GetKeyboardType" | "DdeFreeDataHandle" | "DdeUnaccessData" | "DdeGetLastError" | "RemoveFontResourceA"
+        "GetKeyboardType" | "DdeFreeDataHandle" | "DdeUnaccessData" | "DdeGetLastError"
         | "LZClose" => 1,
         "OpenServiceA" | "RegLoadKeyA" | "RegSaveKeyA" | "MoveFileExA" | "EnumResourceTypesA" | "SetWindowWord"
         | "CreateDiscardableBitmap" | "WNetCancelConnection2A" | "WNetAddConnectionA" | "LZOpenFileA" => 3,
@@ -421,7 +421,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             (list.len() - 1) as u32
         }
         "SetGraphicsMode" => crate::win32::nt6::set_graphics_mode(ctx, args[0], args[1]) as u32,
-        "ModifyWorldTransform" => 0,
         // No device names are defined.
         "QueryDosDeviceA" => {
             ctx.shared.borrow_mut().last_error = 2;
@@ -759,7 +758,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let _ = memory.write_u32(args[2], 0);
             0x8000_4001 // E_NOTIMPL: nothing is marshalled
         }
-        "AddFontResourceA" => 0,
         "ChangeClipboardChain" => 0,
         "DdeInitializeA" | "DdeInitializeW" => {
             let _ = memory.write_u32(args[0], 1);
@@ -821,7 +819,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "SetObjectOwner" => 1,
         "CreateDiscardableBitmap" => call(ctx, memory, "GDI32.dll", "CreateCompatibleBitmap", &args[..3]),
-        "CreateScalableFontResourceA" | "RemoveFontResourceA" => 0,
+        "CreateScalableFontResourceA" => 0,
         "SetEnhMetaFileBits" | "SetMetaFileBitsEx" | "GetRegionData" | "EnumObjects" => 0,
         "EnumFontsW" => {
             let filter = (args[1] != 0).then(|| unicode::wide_to_ansi(&unicode::read_wstr(memory, args[1])));

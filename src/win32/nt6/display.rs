@@ -344,6 +344,11 @@ pub fn set_graphics_mode(ctx: &ApiContext, hdc: u32, mode: u32) -> u64 {
     }
     let mut shared = ctx.shared.borrow_mut();
     match shared.gdi.dcs.get_mut(&hdc) {
+        // Back to GM_COMPATIBLE only once the world transform is reset.
+        Some(dc) if mode == 1 && dc.attrs.world != crate::win32::gdi::IDENTITY => {
+            drop(shared);
+            fail(ctx, ERROR_INVALID_PARAMETER)
+        }
         Some(dc) => {
             let before = if dc.attrs.advanced { 2 } else { 1 };
             dc.attrs.advanced = mode == 2;

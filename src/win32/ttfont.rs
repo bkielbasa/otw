@@ -1,0 +1,1316 @@
+//! GDI's TrueType side: what a font selected into a DC is as a TrueType
+//! font, for the functions that describe and draw TrueType glyphs —
+//! GetFontData (the font's tables), GetGlyphOutline (metrics, bitmaps
+//! and outlines of a glyph, through a matrix), GetCharWidthI,
+//! GetCharABCWidthsI and GetCharABCWidthsFloat, GetOutlineTextMetrics,
+//! GetKerningPairs, GetGlyphIndices, text extents by glyph index, and
+//! ExtTextOut with ETO_GLYPH_INDEX (glyphs drawn smoothed, through the
+//! world transform) — and the fonts a program adds itself
+//! (AddFontResourceEx, AddFontMemResourceEx), which CreateFont then
+//! finds and font enumeration lists.
+//!
+//! A LOGFONT selects a face of the fonts folder (`fonts`) or of the
+//! program's own fonts by its family name (Windows' names stand for the
+//! fonts OTW has, as for DirectWrite), weight and italic, else a face by
+//! its pitch and family. Its size follows Windows: a negative height is
+//! the em, a positive one the cell (the OS/2 Windows ascent and
+//! descent); metrics are the font's design units scaled to it and
+//! rounded, and advances come from the `hdmx` table where the font has
+//! one for the size. Outlines are not hinted.
+//!
+//! TextOut, DrawText and the character-based width functions still use
+//! OTW's bitmap face (`gfx`), so that what they measure is what they
+//! draw.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::sync::Arc;
+
+use crate::win32::{
+    dwrite::{outline_figures, Segment},
+    fonts::{self, Face, FaceData},
+    gdi::{self, DcAttrs, LogFont, IDENTITY},
+    gdipath, unicode, ApiContext, ApiOutcome, GuestMemory,
+};
+
+pub const GDI_ERROR: u32 = u32::MAX;
+pub const ETO_OPAQUE: u32 = 2;
+pub const ETO_CLIPPED: u32 = 4;
+pub const ETO_GLYPH_INDEX: u32 = 0x10;
+pub const ETO_PDY: u32 = 0x2000;
+
+const GGO_METRICS: u32 = 0;
+const GGO_BITMAP: u32 = 1;
+const GGO_NATIVE: u32 = 2;
+const GGO_BEZIER: u32 = 3;
+const GGO_GRAY2_BITMAP: u32 = 4;
+const GGO_GRAY8_BITMAP: u32 = 6;
+const GGO_GLYPH_INDEX: u32 = 0x80;
+const GGO_UNHINTED: u32 = 0x100;
+
+const TT_POLYGON_TYPE: u32 = 24;
+const TT_PRIM_LINE: u16 = 1;
+const TT_PRIM_QSPLINE: u16 = 2;
+const TT_PRIM_CSPLINE: u16 = 3;
+
+/// FR_NOT_ENUM: an added font that enumeration does not list.
+const FR_NOT_ENUM: u32 = 0x20;
+
+/// The slant of a simulated italic (x per y).
+const OBLIQUE: f32 = 0.25;
+
+/// The fonts a program added.
+#[derive(Default)]
+pub struct State {
+    private: Vec<Private>,
+    next: u32,
+}
+
+impl core::fmt::Debug for State {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ttfont::State").field("private", &self.private.len()).finish()
+    }
+}
+
+struct Private {
+    /// AddFontMemResourceEx's handle (0 for a file).
+    handle: u32,
+    /// AddFontResourceEx's file name, as given.
+    name: Option<String>,
+    enumerable: bool,
+    faces: Vec<(Face, Arc<FaceData>)>,
+}
+
+/// The faces of a font file's bytes (each face of a collection).
+pub fn parse_faces(bytes: Vec<u8>) -> Vec<(Face, Arc<FaceData>)> {
+    let data = Arc::new(bytes);
+    let be32 = |at: usize| data.get(at..at + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])) as usize;
+    let offsets: Vec<usize> = if data.starts_with(b"ttcf") { (0..be32(8).min(64)).map(|i| be32(12 + i * 4)).collect() } else { vec![0] };
+    offsets
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, offset)| {
+            let face = fonts::describe(&data, usize::MAX, offset, index as u32)?;
+            Some((face, Arc::new(FaceData::parse(data.clone(), index as u32))))
+        })
+        .collect()
+}
+
+// ── Selecting a font ─────────────────────────────────────────────────────
+
+/// A font realised: the face a LOGFONT selects, at its size.
+#[derive(Clone)]
+pub struct Font {
+    pub face: Face,
+    pub data: Arc<FaceData>,
+    /// The em, in logical units (a whole number).
+    pub ppem: f32,
+    /// Horizontal stretch (a LOGFONT width).
+    pub x_scale: f32,
+    /// Italic asked of a face without it: slanted.
+    pub oblique: bool,
+    /// The escapement, counterclockwise, in radians.
+    pub angle: f32,
+    pub antialias: bool,
+    pub underline: bool,
+    pub strike: bool,
+    pub charset: u8,
+}
+
+/// Names Windows maps to other fonts (FontSubstitutes, and the raster
+/// fonts it has no TrueType form of here).
+const SUBSTITUTES: &[(&str, &str)] = &[
+    ("MS Sans Serif", "Microsoft Sans Serif"),
+    ("Helv", "Microsoft Sans Serif"),
+    ("System", "Microsoft Sans Serif"),
+    ("MS Serif", "Times New Roman"),
+    ("Tms Rmn", "Times New Roman"),
+    ("Courier", "Courier New"),
+    ("Fixedsys", "Courier New"),
+    ("Terminal", "Courier New"),
+];
+
+fn find(state: &State, name: &str, weight: i32, italic: bool, pitch: u8) -> Option<(Face, Arc<FaceData>)> {
+    let cost = |f: &Face| {
+        let style = i32::from((f.style != 0) != italic);
+        style * 100_000 + (f.stretch as i32 - 5).abs() * 1000 + (f.weight as i32 - weight).abs()
+    };
+    let name = SUBSTITUTES.iter().find(|(from, _)| from.eq_ignore_ascii_case(name)).map_or(name, |(_, to)| *to);
+    let named = |text: &str| !name.is_empty() && text.eq_ignore_ascii_case(name);
+    if let Some((face, data)) = state
+        .private
+        .iter()
+        .flat_map(|p| p.faces.iter())
+        .filter(|(f, _)| named(&f.win_family) || named(&f.family) || named(&f.full_name))
+        .min_by_key(|(f, _)| cost(f))
+    {
+        return Some((face.clone(), data.clone()));
+    }
+    let db = fonts::db();
+    let mut faces: Vec<usize> = (0..db.faces.len()).filter(|&i| named(&db.faces[i].win_family)).collect();
+    if faces.is_empty() {
+        faces = (0..db.faces.len()).filter(|&i| named(&db.faces[i].full_name)).collect();
+    }
+    if faces.is_empty() && !name.is_empty() {
+        faces = db.family_index(name).map(|f| db.families[f].faces.clone()).unwrap_or_default();
+    }
+    if faces.is_empty() {
+        // By pitch (FIXED_PITCH) and family (FF_ROMAN, FF_MODERN).
+        let fallback = match (pitch & 0xF0, pitch & 3) {
+            (_, 1) | (0x30, _) => "Courier New",
+            (0x10, _) => "Times New Roman",
+            _ => "Arial",
+        };
+        faces = db.family_index(fallback).or(if db.families.is_empty() { None } else { Some(0) }).map(|f| db.families[f].faces.clone()).unwrap_or_default();
+    }
+    let best = faces.into_iter().min_by_key(|&i| cost(&db.faces[i]))?;
+    Some((db.faces[best].clone(), db.face_data(best)))
+}
+
+fn be16(bytes: &[u8], at: usize) -> u16 {
+    bytes.get(at..at + 2).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]))
+}
+
+fn be32(bytes: &[u8], at: usize) -> u32 {
+    bytes.get(at..at + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+impl Font {
+    pub fn realize(state: &State, lf: &LogFont) -> Option<Font> {
+        let name = unicode::ansi_to_string(&lf.face);
+        let weight = if lf.weight <= 0 { 400 } else { lf.weight };
+        let (face, data) = find(state, name.trim(), weight, lf.italic, lf.pitch)?;
+        let mut font = Font {
+            face,
+            data,
+            ppem: 1.0,
+            x_scale: 1.0,
+            oblique: false,
+            angle: (lf.escapement as f32 / 10.0).to_radians(),
+            antialias: lf.quality != 3,
+            underline: lf.underline,
+            strike: lf.strike,
+            charset: lf.charset,
+        };
+        font.oblique = lf.italic && font.face.style == 0;
+        let upem = font.upem();
+        let (ascent, descent) = font.win_metrics();
+        // As Windows: no height is 16 pixels of cell.
+        let height = if lf.height == 0 { 16 } else { lf.height };
+        font.ppem = if height > 0 { (upem * height as f32 / (ascent + descent).max(1.0)).round() } else { -(height as f32) }.clamp(1.0, 16384.0);
+        if lf.width != 0 {
+            let average = font.os2(2) as i16 as f32 * font.ppem / upem;
+            if average > 0.0 {
+                font.x_scale = lf.width.unsigned_abs() as f32 / average;
+            }
+        }
+        Some(font)
+    }
+
+    pub fn upem(&self) -> f32 {
+        self.data.units_per_em as f32
+    }
+
+    fn scale(&self) -> f32 {
+        self.ppem / self.upem()
+    }
+
+    /// A vertical measure in font units, in logical units.
+    fn sy(&self, value: f32) -> i32 {
+        (value * self.scale()).round() as i32
+    }
+
+    fn sx(&self, value: f32) -> i32 {
+        (value * self.scale() * self.x_scale).round() as i32
+    }
+
+    fn table_u16(&self, tag: &[u8; 4], at: usize) -> u16 {
+        self.data.table(tag).map_or(0, |t| be16(t, at))
+    }
+
+    fn os2(&self, at: usize) -> u16 {
+        self.table_u16(b"OS/2", at)
+    }
+
+    fn has_os2(&self) -> bool {
+        self.data.table(b"OS/2").is_some()
+    }
+
+    /// The OS/2 Windows ascent and descent (else the hhea ones).
+    fn win_metrics(&self) -> (f32, f32) {
+        let (ascent, descent) = (self.os2(74) as f32, self.os2(76) as f32);
+        if self.has_os2() && ascent + descent > 0.0 {
+            (ascent, descent)
+        } else {
+            (self.table_u16(b"hhea", 4) as i16 as f32, -(self.table_u16(b"hhea", 6) as i16 as f32))
+        }
+    }
+
+    /// Font units (x right, y up) to logical units (y up): the size, the
+    /// stretch, the slant and (`rotate`) the escapement, as (xx, yx, xy,
+    /// yy).
+    pub fn matrix(&self, rotate: bool) -> [f32; 4] {
+        let s = self.scale();
+        let m = [s * self.x_scale, 0.0, if self.oblique { OBLIQUE * s } else { 0.0 }, s];
+        if rotate && self.angle != 0.0 {
+            let (sin, cos) = self.angle.sin_cos();
+            mul([cos, sin, -sin, cos], m)
+        } else {
+            m
+        }
+    }
+
+    /// The glyph's advance in whole logical units, as GDI rounds it.
+    pub fn advance(&self, glyph: u16) -> i32 {
+        if self.x_scale == 1.0 && !self.oblique {
+            if let Some(width) = self.hdmx(glyph) {
+                return width;
+            }
+        }
+        self.sx(self.data.horizontal(glyph).0 as f32)
+    }
+
+    /// The device advance of the `hdmx` record for this size.
+    fn hdmx(&self, glyph: u16) -> Option<i32> {
+        let table = self.data.table(b"hdmx")?;
+        let (records, size) = (be16(table, 2) as usize, be32(table, 4) as usize);
+        let glyphs = self.data.glyph_count();
+        if size < glyphs + 2 || self.ppem > 255.0 {
+            return None;
+        }
+        (0..records.min(256)).map(|r| 8 + r * size).find(|&at| table.get(at).copied() == Some(self.ppem as u8)).and_then(|at| table.get(at + 2 + glyph as usize)).map(|&w| w as i32)
+    }
+
+    pub fn glyph(&self, code: u32) -> u16 {
+        let glyph = self.data.glyph_index(code);
+        if glyph == 0 && self.face.symbol && code < 0x100 {
+            return self.data.glyph_index(0xF000 + code);
+        }
+        glyph
+    }
+
+    /// TEXTMETRIC's values.
+    pub fn text_metrics(&self) -> TextMetrics {
+        let (ascent_units, descent_units) = self.win_metrics();
+        let upem = self.upem();
+        let ascent = self.sy(ascent_units);
+        let descent = self.sy(descent_units);
+        let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
+        let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
+        let average = if self.has_os2() { self.sx(self.os2(2) as i16 as f32) } else { 0 };
+        let head = |at| self.table_u16(b"head", at) as i16 as f32;
+        let fixed = self.data.table(b"post").is_some_and(|t| be32(t, 12) != 0);
+        let panose = |i: usize| self.data.table(b"OS/2").and_then(|t| t.get(32 + i).copied()).unwrap_or(0);
+        let family = match panose(0) {
+            3 => 0x40,
+            4 | 5 => 0x50,
+            2 if fixed || panose(3) == 9 => 0x30,
+            2 => match panose(1) {
+                11..=13 => 0x20,
+                2..=10 => 0x10,
+                _ => 0,
+            },
+            _ if fixed => 0x30,
+            _ => 0,
+        };
+        let first = if self.has_os2() { self.os2(64) } else { 0x20 };
+        let last = if self.has_os2() { self.os2(66) } else { 0xFFFF };
+        let break_char = if self.has_os2() && self.os2(92) != 0 { self.os2(92) } else { 0x20 };
+        let default = if self.has_os2() && self.os2(90) != 0 { self.os2(90) } else { break_char.saturating_sub(1) };
+        TextMetrics {
+            height: ascent + descent,
+            ascent,
+            descent,
+            internal_leading: self.sy(ascent_units + descent_units - upem),
+            external_leading: self.sy(gap).max(0),
+            average_width: if average > 0 { average } else { ((ascent + descent) * 2 + 3) / 5 },
+            max_width: self.sx(head(40) - head(36)),
+            weight: if self.has_os2() { self.os2(4) as i32 } else { self.face.weight as i32 },
+            first,
+            last,
+            default,
+            break_char,
+            italic: self.face.style != 0 || self.oblique,
+            underlined: self.underline,
+            struck: self.strike,
+            // TMPF_FIXED_PITCH (set for a variable pitch), TMPF_VECTOR,
+            // TMPF_TRUETYPE.
+            pitch_and_family: family | if fixed { 0 } else { 1 } | 2 | 4,
+            charset: if self.face.symbol { 2 } else if matches!(self.charset, 1 | 2) { 0 } else { self.charset },
+        }
+    }
+
+    /// A glyph's metrics through `extra` (a matrix applied after the
+    /// font's own, y up), with its outline in logical units (y up, from
+    /// the glyph's origin).
+    pub fn glyph_metrics(&self, glyph: u16, extra: Option<[f32; 4]>, rotate: bool) -> GlyphMetrics {
+        let extra = extra.filter(|e| *e != [1.0, 0.0, 0.0, 1.0]);
+        let base = self.matrix(rotate);
+        let full = extra.map_or(base, |e| mul(e, base));
+        // In 1/64 units, as rasterisers place points.
+        let snap = |v: f32| (v * 64.0).round() / 64.0;
+        let contours: Vec<Vec<(f32, f32, bool)>> = self
+            .data
+            .outline(glyph)
+            .into_iter()
+            .map(|c| {
+                c.into_iter()
+                    .map(|(x, y, on)| {
+                        let (tx, ty) = apply(full, x, y);
+                        (snap(tx), snap(ty), on)
+                    })
+                    .collect()
+            })
+            .collect();
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for &(x, y, _) in contours.iter().flatten() {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+        let empty = x0 > x1;
+        let (left, right, bottom, top) = if empty { (0, 0, 0, 0) } else { (x0.floor() as i32, x1.ceil() as i32, y0.floor() as i32, y1.ceil() as i32) };
+        let units = self.data.horizontal(glyph).0 as f32;
+        let increment = if extra.is_none() && (!rotate || self.angle == 0.0) {
+            (self.advance(glyph), 0)
+        } else {
+            let (vx, vy) = apply(full, units, 0.0);
+            (vx.round() as i32, -(vy.round() as i32))
+        };
+        GlyphMetrics {
+            black: ((right - left).max(1) as u32, (top - bottom).max(1) as u32),
+            origin: (left, top),
+            increment,
+            empty,
+            contours,
+        }
+    }
+
+    /// ABC widths of a glyph.
+    pub fn abc(&self, glyph: u16) -> (i32, u32, i32) {
+        let m = self.glyph_metrics(glyph, None, false);
+        let a = m.origin.0;
+        (a, m.black.0, m.increment.0 - a - m.black.0 as i32)
+    }
+
+    /// The name table's string with this ID.
+    fn name(&self, id: u16) -> Option<String> {
+        let &table = self.data.tables.get(b"name")?;
+        fonts::name_string(&self.data.data, table, id)
+    }
+
+    /// OUTLINETEXTMETRIC (W or A), for a 32- or 64-bit process, with
+    /// its strings after it.
+    pub fn outline_text_metrics(&self, wide: bool, x64: bool) -> Vec<u8> {
+        let tm = self.text_metrics();
+        let mut out = Vec::with_capacity(320);
+        let put = |out: &mut Vec<u8>, v: i32| out.extend_from_slice(&v.to_le_bytes());
+        put(&mut out, 0); // otmSize, below
+        out.extend(if wide { tm.bytes_w() } else { tm.bytes_a() });
+        out.push(0); // otmFiller
+        let panose: Vec<u8> = (0..10).map(|i| self.data.table(b"OS/2").and_then(|t| t.get(32 + i).copied()).unwrap_or(0)).collect();
+        out.extend(panose);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+        let os2 = |at| self.os2(at) as i16 as f32;
+        let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
+        let head = |at| self.table_u16(b"head", at) as i16 as f32;
+        let post = self.data.table(b"post");
+        let italic_angle = post.map_or(0.0, |t| be32(t, 4) as i32 as f32 / 65536.0);
+        let mut selection = self.os2(62) as i32;
+        if self.oblique {
+            selection |= 1;
+        }
+        let cap = if self.has_os2() && self.os2(0) >= 2 { os2(88) } else { self.face.cap_height as f32 };
+        let x_height = if self.has_os2() && self.os2(0) >= 2 { os2(86) } else { self.face.x_height as f32 };
+        for v in [
+            selection,
+            self.os2(8) as i32,
+            hhea(18) as i32,
+            hhea(20) as i32,
+            (italic_angle * 10.0).round() as i32,
+            self.upem() as i32,
+            self.sy(os2(68)),
+            self.sy(os2(70)),
+            self.sy(os2(72)),
+            self.sy(cap),
+            self.sy(x_height),
+            self.sx(head(36)),
+            self.sy(head(42)),
+            self.sx(head(40)),
+            self.sy(head(38)),
+            self.sy(hhea(4)),
+            self.sy(hhea(6)),
+            self.sy(hhea(8)),
+            self.table_u16(b"head", 46) as i32,
+            self.sx(os2(10)),
+            self.sy(os2(12)),
+            self.sx(os2(14)),
+            self.sy(os2(16)),
+            self.sx(os2(18)),
+            self.sy(os2(20)),
+            self.sx(os2(22)),
+            self.sy(os2(24)),
+            self.sy(os2(26)),
+            self.sy(os2(28)),
+            self.sy(post.map_or(0.0, |t| be16(t, 10) as i16 as f32)),
+            self.sy(post.map_or(0.0, |t| be16(t, 8) as i16 as f32)),
+        ] {
+            put(&mut out, v);
+        }
+        let pointer = if x64 { 8 } else { 4 };
+        while out.len() % pointer != 0 {
+            out.push(0);
+        }
+        let pointers = out.len();
+        out.resize(pointers + 4 * pointer, 0);
+        let face = &self.face;
+        let unique = self.name(3).unwrap_or_else(|| face.full_name.clone());
+        for (k, text) in [&face.win_family, &face.full_name, &face.win_subfamily, &unique].into_iter().enumerate() {
+            let at = out.len() as u32;
+            out[pointers + k * pointer..pointers + k * pointer + 4].copy_from_slice(&at.to_le_bytes());
+            if wide {
+                out.extend(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+            } else {
+                out.extend(unicode::string_to_ansi(text));
+                out.push(0);
+            }
+        }
+        let size = out.len() as u32;
+        out[..4].copy_from_slice(&size.to_le_bytes());
+        out
+    }
+
+    /// Kerning pairs of the `kern` table, by character (UTF-16, or the
+    /// ANSI code page's), scaled.
+    pub fn kerning_pairs(&self, wide: bool) -> Vec<(u16, u16, i32)> {
+        let Some(kern) = self.data.table(b"kern") else { return Vec::new() };
+        let mut pairs: Vec<(u16, u16, i16)> = Vec::new();
+        if be16(kern, 0) != 0 {
+            return Vec::new(); // Apple's version 1 table
+        }
+        let mut at = 4;
+        for _ in 0..be16(kern, 2) {
+            let (length, coverage) = (be16(kern, at + 2) as usize, be16(kern, at + 4));
+            // Format 0, horizontal, not minimum or cross-stream values.
+            if coverage >> 8 == 0 && coverage & 7 == 1 {
+                let count = be16(kern, at + 6) as usize;
+                for k in 0..count {
+                    let p = at + 14 + k * 6;
+                    pairs.push((be16(kern, p), be16(kern, p + 2), be16(kern, p + 4) as i16));
+                }
+            }
+            if length == 0 {
+                break;
+            }
+            at += length;
+        }
+        // Each glyph's characters.
+        let mut characters: std::collections::BTreeMap<u16, Vec<u16>> = std::collections::BTreeMap::new();
+        if wide {
+            for (&code, &glyph) in self.data.characters() {
+                if code <= 0xFFFF {
+                    characters.entry(glyph).or_default().push(code as u16);
+                }
+            }
+        } else {
+            for byte in 0..=255u8 {
+                let code = unicode::ansi_to_wide(&[byte])[0];
+                let glyph = self.glyph(code as u32);
+                if glyph != 0 {
+                    characters.entry(glyph).or_default().push(byte as u16);
+                }
+            }
+        }
+        for list in characters.values_mut() {
+            list.sort_unstable();
+        }
+        let mut out = Vec::new();
+        for (left, right, value) in pairs {
+            let (Some(firsts), Some(seconds)) = (characters.get(&left), characters.get(&right)) else { continue };
+            let amount = self.sx(value as f32);
+            for &a in firsts {
+                for &b in seconds {
+                    out.push((a, b, amount));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// `a` after `b`, 2×2 matrices as (xx, yx, xy, yy).
+pub fn mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3]]
+}
+
+pub fn apply(m: [f32; 4], x: f32, y: f32) -> (f32, f32) {
+    (m[0] * x + m[2] * y, m[1] * x + m[3] * y)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextMetrics {
+    pub height: i32,
+    pub ascent: i32,
+    pub descent: i32,
+    pub internal_leading: i32,
+    pub external_leading: i32,
+    pub average_width: i32,
+    pub max_width: i32,
+    pub weight: i32,
+    pub first: u16,
+    pub last: u16,
+    pub default: u16,
+    pub break_char: u16,
+    pub italic: bool,
+    pub underlined: bool,
+    pub struck: bool,
+    pub pitch_and_family: u8,
+    pub charset: u8,
+}
+
+impl TextMetrics {
+    fn longs(&self) -> Vec<u8> {
+        [self.height, self.ascent, self.descent, self.internal_leading, self.external_leading, self.average_width, self.max_width, self.weight, 0, 96, 96]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect()
+    }
+
+    fn tail(&self) -> [u8; 5] {
+        [self.italic as u8, self.underlined as u8, self.struck as u8, self.pitch_and_family, self.charset]
+    }
+
+    /// TEXTMETRICW (60 bytes).
+    pub fn bytes_w(&self) -> Vec<u8> {
+        let mut out = self.longs();
+        for c in [self.first, self.last, self.default, self.break_char] {
+            out.extend_from_slice(&c.to_le_bytes());
+        }
+        out.extend_from_slice(&self.tail());
+        out.resize(60, 0);
+        out
+    }
+
+    /// TEXTMETRICA (56 bytes): the characters as the code page's.
+    pub fn bytes_a(&self) -> Vec<u8> {
+        let mut out = self.longs();
+        let byte = |c: u16| c.min(0xFF) as u8;
+        out.extend_from_slice(&[byte(self.first.max(0x20) - 2), 0xFF, byte(self.default.min(0x1F)), byte(self.break_char)]);
+        out.extend_from_slice(&self.tail());
+        out.resize(56, 0);
+        out
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GlyphMetrics {
+    /// gmBlackBoxX, gmBlackBoxY (at least 1 each).
+    pub black: (u32, u32),
+    /// gmptGlyphOrigin: the black box's top left from the glyph's origin
+    /// (y up).
+    pub origin: (i32, i32),
+    /// gmCellIncX, gmCellIncY.
+    pub increment: (i32, i32),
+    /// No outline (a space).
+    pub empty: bool,
+    /// The outline, y up, from the glyph's origin.
+    pub contours: Vec<Vec<(f32, f32, bool)>>,
+}
+
+impl GlyphMetrics {
+    /// GLYPHMETRICS (20 bytes).
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(20);
+        out.extend_from_slice(&self.black.0.to_le_bytes());
+        out.extend_from_slice(&self.black.1.to_le_bytes());
+        out.extend_from_slice(&self.origin.0.to_le_bytes());
+        out.extend_from_slice(&self.origin.1.to_le_bytes());
+        out.extend_from_slice(&(self.increment.0 as i16).to_le_bytes());
+        out.extend_from_slice(&(self.increment.1 as i16).to_le_bytes());
+        out
+    }
+
+    /// The glyph's coverage in its black box, row by row from the top.
+    pub fn coverage(&self) -> Vec<u8> {
+        if self.empty {
+            return Vec::new();
+        }
+        let (left, top) = (self.origin.0 as f32, self.origin.1 as f32);
+        let shifted: Vec<Vec<(f32, f32, bool)>> = self.contours.iter().map(|c| c.iter().map(|&(x, y, on)| (x - left, top - y, on)).collect()).collect();
+        fonts::coverage(&shifted, self.black.0 as usize, self.black.1 as usize)
+    }
+
+    /// GGO_BITMAP (1 bit per pixel) or GGO_GRAY2/4/8_BITMAP (a byte per
+    /// pixel, 0 to 4, 16 or 64): rows of DWORDs, from the top.
+    pub fn bitmap(&self, format: u32) -> Vec<u8> {
+        if self.empty {
+            return Vec::new();
+        }
+        let (w, h) = (self.black.0 as usize, self.black.1 as usize);
+        let coverage = self.coverage();
+        if format == GGO_BITMAP {
+            let pitch = w.div_ceil(32) * 4;
+            let mut out = vec![0u8; pitch * h];
+            for y in 0..h {
+                for x in 0..w {
+                    if coverage[y * w + x] >= 128 {
+                        out[y * pitch + x / 8] |= 0x80 >> (x % 8);
+                    }
+                }
+            }
+            out
+        } else {
+            let levels = [4u32, 16, 64][(format - GGO_GRAY2_BITMAP) as usize];
+            let pitch = (w + 3) & !3;
+            let mut out = vec![0u8; pitch * h];
+            for y in 0..h {
+                for x in 0..w {
+                    out[y * pitch + x] = ((coverage[y * w + x] as u32 * levels + 127) / 255) as u8;
+                }
+            }
+            out
+        }
+    }
+
+    /// GGO_NATIVE (quadratic B-splines and lines) or GGO_BEZIER (cubic
+    /// Béziers and lines): a TTPOLYGONHEADER per contour, then its
+    /// TTPOLYCURVEs, in 16.16 fixed point, y up from the glyph's origin.
+    pub fn native(&self, cubic: bool) -> Vec<u8> {
+        let fixed = |v: f32| ((v * 65536.0).round() as i32).to_le_bytes();
+        let point = |out: &mut Vec<u8>, p: (f32, f32)| {
+            out.extend_from_slice(&fixed(p.0));
+            out.extend_from_slice(&fixed(p.1));
+        };
+        let mut out = Vec::new();
+        for contour in self.contours.iter().filter(|c| c.len() >= 2) {
+            let (start, curves) = if cubic { cubic_curves(contour) } else { quadratic_curves(contour) };
+            let header = out.len();
+            out.extend_from_slice(&[0; 4]);
+            out.extend_from_slice(&TT_POLYGON_TYPE.to_le_bytes());
+            point(&mut out, start);
+            for (kind, points) in curves {
+                out.extend_from_slice(&kind.to_le_bytes());
+                out.extend_from_slice(&(points.len() as u16).to_le_bytes());
+                for p in points {
+                    point(&mut out, p);
+                }
+            }
+            let size = (out.len() - header) as u32;
+            out[header..header + 4].copy_from_slice(&size.to_le_bytes());
+        }
+        out
+    }
+}
+
+type Curves = Vec<(u16, Vec<(f32, f32)>)>;
+
+/// A TrueType contour as GGO_NATIVE's curves: runs of lines, and
+/// B-splines of off-curve points each ending on the curve. The line back
+/// to the start is implied; a final spline ends at the start.
+fn quadratic_curves(contour: &[(f32, f32, bool)]) -> ((f32, f32), Curves) {
+    let n = contour.len();
+    let first = contour.iter().position(|p| p.2);
+    let (start, begin, rest) = match first {
+        Some(i) => ((contour[i].0, contour[i].1), i + 1, n - 1),
+        None => (((contour[n - 1].0 + contour[0].0) / 2.0, (contour[n - 1].1 + contour[0].1) / 2.0), 0, n),
+    };
+    let mut curves: Curves = Vec::new();
+    let mut controls: Vec<(f32, f32)> = Vec::new();
+    for k in 0..rest {
+        let p = contour[(begin + k) % n];
+        let at = (p.0, p.1);
+        if p.2 {
+            if controls.is_empty() {
+                match curves.last_mut() {
+                    Some((TT_PRIM_LINE, points)) => points.push(at),
+                    _ => curves.push((TT_PRIM_LINE, vec![at])),
+                }
+            } else {
+                controls.push(at);
+                curves.push((TT_PRIM_QSPLINE, std::mem::take(&mut controls)));
+            }
+        } else {
+            controls.push(at);
+        }
+    }
+    if !controls.is_empty() {
+        controls.push(start);
+        curves.push((TT_PRIM_QSPLINE, controls));
+    }
+    (start, curves)
+}
+
+/// A TrueType contour as GGO_BEZIER's curves: runs of lines and of cubic
+/// Béziers (three points each). The line back to the start is implied.
+fn cubic_curves(contour: &[(f32, f32, bool)]) -> ((f32, f32), Curves) {
+    let figures = outline_figures(&[contour.to_vec()], |x, y| (x, y));
+    let Some(figure) = figures.into_iter().next() else { return ((0.0, 0.0), Vec::new()) };
+    let mut curves: Curves = Vec::new();
+    let count = figure.segments.len();
+    for (k, segment) in figure.segments.into_iter().enumerate() {
+        match segment {
+            Segment::Line(p) => {
+                if k + 1 == count && p == figure.start {
+                    continue;
+                }
+                match curves.last_mut() {
+                    Some((TT_PRIM_LINE, points)) => points.push(p),
+                    _ => curves.push((TT_PRIM_LINE, vec![p])),
+                }
+            }
+            Segment::Bezier(a, b, c) => match curves.last_mut() {
+                Some((TT_PRIM_CSPLINE, points)) => points.extend([a, b, c]),
+                _ => curves.push((TT_PRIM_CSPLINE, vec![a, b, c])),
+            },
+        }
+    }
+    (figure.start, curves)
+}
+
+// ── Fonts of a DC ────────────────────────────────────────────────────────
+
+/// The TrueType font selected into a DC, and the DC's attributes.
+pub fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
+    let shared = ctx.shared.borrow();
+    let attrs = shared.gdi.dcs.get(&hdc)?.attrs.clone();
+    let font = Font::realize(&shared.ttfont, &shared.gdi.font(attrs.font))?;
+    Some((font, attrs))
+}
+
+/// The world transform's linear part in glyph space (y up).
+fn world_up(attrs: &DcAttrs) -> Option<[f32; 4]> {
+    (attrs.advanced && attrs.world != IDENTITY).then(|| {
+        let w = &attrs.world;
+        [w[0], -w[1], -w[2], w[3]]
+    })
+}
+
+/// A run of glyphs laid out on a DC: their outlines in device units (y
+/// down, from the DC's origin) and the logical position after them.
+pub struct Run {
+    pub contours: Vec<Vec<(f32, f32, bool)>>,
+    pub end: Option<(i32, i32)>,
+    /// The cell (device units) when nothing transforms it: left, top,
+    /// right, bottom and the baseline.
+    pub cell: Option<(i32, i32, i32, i32, i32)>,
+    pub font: Font,
+}
+
+/// Text (characters or glyph indices) laid out as ExtTextOut would draw
+/// it on this DC.
+#[allow(clippy::too_many_arguments)]
+pub fn run_contours(ctx: &ApiContext, hdc: u32, attrs: &DcAttrs, x: i32, y: i32, text: &[u16], indices: bool, dx: Option<&[i32]>, pdy: bool) -> Option<Run> {
+    let (font, _) = dc_font(ctx, hdc)?;
+    let glyphs: Vec<u16> = if indices { text.to_vec() } else { text.iter().map(|&c| font.glyph(c as u32)).collect() };
+    Some(layout(&font, attrs, x, y, &glyphs, dx, pdy))
+}
+
+pub fn layout(font: &Font, attrs: &DcAttrs, x: i32, y: i32, glyphs: &[u16], dx: Option<&[i32]>, pdy: bool) -> Run {
+    let tm = font.text_metrics();
+    let advances: Vec<(f32, f32)> = glyphs
+        .iter()
+        .enumerate()
+        .map(|(i, &g)| match dx {
+            Some(dx) if pdy => (dx.get(i * 2).copied().unwrap_or(0) as f32, dx.get(i * 2 + 1).copied().unwrap_or(0) as f32),
+            Some(dx) => (dx.get(i).copied().unwrap_or(0) as f32, 0.0),
+            None => (font.advance(g) as f32, 0.0),
+        })
+        .collect();
+    let total: f32 = advances.iter().map(|a| a.0).sum();
+    let (sin, cos) = font.angle.sin_cos();
+    // Along the baseline and down from it, in logical units (y down).
+    let along = (cos, -sin);
+    let down = (sin, cos);
+    let align = attrs.text_align;
+    let update = align & 1 != 0;
+    let (mut ox, mut oy) = if update { (attrs.pos.0 as f32, attrs.pos.1 as f32) } else { (x as f32, y as f32) };
+    let shift = match align & 6 {
+        2 => -total,
+        6 => -total / 2.0,
+        _ => 0.0,
+    };
+    ox += along.0 * shift;
+    oy += along.1 * shift;
+    let drop = match align & 24 {
+        24 => 0.0,
+        8 => -(tm.descent as f32),
+        _ => tm.ascent as f32,
+    };
+    ox += down.0 * drop;
+    oy += down.1 * drop;
+    let lin = gdipath::linear(attrs);
+    let plain = lin == [1.0, 0.0, 0.0, 1.0] && font.angle == 0.0;
+    let m = font.matrix(true);
+    let mut contours = Vec::new();
+    let (mut pen_x, mut pen_y) = (0.0f32, 0.0f32);
+    for (&glyph, advance) in glyphs.iter().zip(&advances) {
+        let lx = ox + along.0 * pen_x + down.0 * -pen_y;
+        let ly = oy + along.1 * pen_x + down.1 * -pen_y;
+        let (mut gx, mut gy) = gdipath::to_device(attrs, lx, ly);
+        if plain {
+            gx = gx.round();
+            gy = gy.round();
+        }
+        for contour in font.data.outline(glyph) {
+            contours.push(
+                contour
+                    .into_iter()
+                    .map(|(u, v, on)| {
+                        let (mx, my) = apply(m, u, v);
+                        let (dx, dy) = apply(lin, mx, -my);
+                        (gx + dx, gy + dy, on)
+                    })
+                    .collect(),
+            );
+        }
+        pen_x += advance.0;
+        pen_y += advance.1;
+    }
+    let end = update.then(|| ((attrs.pos.0 as f32 + if align & 6 == 0 { total } else { 0.0 }).round() as i32, attrs.pos.1));
+    let cell = plain.then(|| {
+        let (left, baseline) = gdipath::to_device(attrs, ox, oy);
+        let (left, baseline) = (left.round() as i32, baseline.round() as i32);
+        (left, baseline - tm.ascent, left + total.round() as i32, baseline + tm.descent, baseline)
+    });
+    Run { contours, end, cell, font: font.clone() }
+}
+
+/// ExtTextOut with ETO_GLYPH_INDEX: glyphs of the DC's TrueType font,
+/// smoothed unless the font asked for NONANTIALIASED_QUALITY.
+pub fn text_out_glyphs<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32]) -> u32 {
+    let (hdc, x, y, options, rect_va, text_va, length, dx_va) = (args[0], args[1] as i32, args[2] as i32, args[3], args[4], args[5], args[6].min(8192), args[7]);
+    let Some((_, attrs)) = dc_font(ctx, hdc) else { return 0 };
+    let glyphs: Vec<u16> = memory.read_bytes(text_va, length as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let pdy = options & ETO_PDY != 0;
+    let dx: Option<Vec<i32>> = (dx_va != 0).then(|| {
+        let n = glyphs.len() * if pdy { 2 } else { 1 };
+        memory.read_bytes(dx_va, n * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    });
+    let Some(run) = run_contours(ctx, hdc, &attrs, x, y, &glyphs, true, dx.as_deref(), pdy) else { return 0 };
+    let rect = gdi::read_rect(memory, rect_va);
+    if std::env::var_os("OTW_TRACE_GDI").is_some() {
+        eprintln!("[gdi] ExtTextOut glyphs hdc={hdc:#x} at ({x},{y}) opts={options:#x} {glyphs:?} face={:?} ppem={}", run.font.face.full_name, run.font.ppem);
+    }
+    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        let (ox, oy) = dctx.origin;
+        if let Some(r) = rect.filter(|_| options & ETO_OPAQUE != 0) {
+            let device = dctx.rect(r.left, r.top, r.right, r.bottom);
+            target.fill_rect(device, &crate::win32::gfx::Fill::Solid(dctx.bk_color()), crate::win32::gfx::R2_COPYPEN, (0, 0), dctx.mono);
+        } else if dctx.attrs.bk_mode == 2 {
+            if let Some((l, t, r, b, _)) = run.cell {
+                let cell = crate::win32::gfx::Rect::new(l + ox, t + oy, r + ox, b + oy);
+                target.fill_rect(cell, &crate::win32::gfx::Fill::Solid(dctx.bk_color()), crate::win32::gfx::R2_COPYPEN, (0, 0), dctx.mono);
+            }
+        }
+        let clip = match rect.filter(|_| options & ETO_CLIPPED != 0) {
+            Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
+            None => target.clip.clone(),
+        };
+        let color = dctx.text_color();
+        let mut blend = |x: i32, y: i32, alpha: u8| {
+            if alpha == 0 || !clip.contains(x, y) {
+                return;
+            }
+            let value = if !run.font.antialias || alpha == 255 {
+                if !run.font.antialias && alpha < 128 {
+                    return;
+                }
+                color
+            } else {
+                let Some(under) = target.surface.get(x, y) else { return };
+                let a = alpha as u32;
+                let mix = |shift: u32| ((((color >> shift) & 0xFF) * a + ((under >> shift) & 0xFF) * (255 - a) + 127) / 255) << shift;
+                mix(16) | mix(8) | mix(0)
+            };
+            target.surface.put(x, y, value);
+        };
+        // The outlines, from the surface's corner.
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for &(x, y, _) in run.contours.iter().flatten() {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+        if x0 <= x1 && x1 - x0 < 8192.0 && y1 - y0 < 4096.0 {
+            let (left, top) = (x0.floor() as i32, y0.floor() as i32);
+            let (w, h) = ((x1.ceil() as i32 - left + 1) as usize, (y1.ceil() as i32 - top + 1) as usize);
+            let shifted: Vec<Vec<(f32, f32, bool)>> =
+                run.contours.iter().map(|c| c.iter().map(|&(x, y, on)| (x - left as f32, y - top as f32, on)).collect()).collect();
+            let coverage = crate::win32::fonts::coverage(&shifted, w, h);
+            for row in 0..h {
+                for col in 0..w {
+                    blend(left + ox + col as i32, top + oy + row as i32, coverage[row * w + col]);
+                }
+            }
+        }
+        // Underline and strikeout, along an upright run.
+        if let Some((l, _, r, _, baseline)) = run.cell {
+            let font = &run.font;
+            let post = font.data.table(b"post");
+            let mut lines = Vec::new();
+            if font.underline {
+                let position = post.map_or(-(font.upem() / 10.0), |t| be16(t, 8) as i16 as f32);
+                let size = post.map_or(font.upem() / 20.0, |t| be16(t, 10) as i16 as f32);
+                lines.push((-font.sy(position), font.sy(size).max(1)));
+            }
+            if font.strike {
+                lines.push((-font.sy(font.os2(28) as i16 as f32), font.sy(font.os2(26) as i16 as f32).max(1)));
+            }
+            for (offset, size) in lines {
+                for y in baseline + offset..baseline + offset + size {
+                    for x in l..r {
+                        blend(x + ox, y + oy, 255);
+                    }
+                }
+            }
+        }
+    });
+    if let Some(end) = run.end {
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.pos = end;
+        }
+    }
+    1
+}
+
+// ── The API ──────────────────────────────────────────────────────────────
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "AddFontResourceA" | "AddFontResourceW" | "RemoveFontResourceA" | "RemoveFontResourceW" | "RemoveFontMemResourceEx" => 1,
+        "GetOutlineTextMetricsA" | "GetOutlineTextMetricsW" | "GetKerningPairsA" | "GetKerningPairsW" | "GetKerningPairs" | "AddFontResourceExA"
+        | "AddFontResourceExW" | "RemoveFontResourceExA" | "RemoveFontResourceExW" => 3,
+        "GetCharABCWidthsFloatA" | "GetCharABCWidthsFloatW" | "GetCharWidthFloatA" | "GetCharWidthFloatW" | "AddFontMemResourceEx"
+        | "GetTextExtentPointI" => 4,
+        "GetFontData" | "GetCharWidthI" | "GetCharABCWidthsI" | "GetGlyphIndicesA" | "GetGlyphIndicesW" => 5,
+        "GetGlyphOutlineA" | "GetGlyphOutlineW" | "GetGlyphOutline" | "GetTextExtentExPointI" => 7,
+        _ => return None,
+    })
+}
+
+fn read_u16s<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32) -> Vec<u16> {
+    memory.read_bytes(va, count.min(1 << 16) as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+}
+
+/// The glyphs a call names: `count` indices at `va`, or from `first` on.
+fn glyph_list<M: GuestMemory + ?Sized>(memory: &mut M, first: u32, count: u32, va: u32) -> Vec<u16> {
+    if va != 0 {
+        read_u16s(memory, va, count)
+    } else {
+        (0..count.min(1 << 16)).map(|i| (first + i) as u16).collect()
+    }
+}
+
+/// A character code of an A or W function as Unicode.
+fn code_point(code: u32, wide: bool) -> u32 {
+    if wide || code > 0xFF {
+        code
+    } else {
+        unicode::ansi_to_wide(&[code as u8])[0] as u32
+    }
+}
+
+fn text_arg<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> String {
+    if va == 0 {
+        String::new()
+    } else if wide {
+        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+    } else {
+        unicode::ansi_to_string(&crate::win32::read_ansi(memory, va, 520))
+    }
+}
+
+/// Add a font file's faces (AddFontResourceEx).
+fn add_file(ctx: &ApiContext, name: &str, flags: u32) -> u32 {
+    let mut candidates = vec![name.to_string()];
+    if !name.contains('\\') && !name.contains('/') && !name.contains(':') {
+        candidates.push(format!("C:\\WINDOWS\\FONTS\\{name}"));
+    }
+    let Some(bytes) = candidates.iter().find_map(|c| crate::win32::crt::host_path_in(ctx, unicode::string_to_ansi(c).as_slice()).and_then(|p| std::fs::read(p).ok())) else {
+        return 0;
+    };
+    let faces = parse_faces(bytes);
+    let count = faces.len() as u32;
+    if count > 0 {
+        ctx.shared.borrow_mut().ttfont.private.push(Private { handle: 0, name: Some(name.to_string()), enumerable: flags & FR_NOT_ENUM == 0, faces });
+    }
+    count
+}
+
+/// TrueType families for EnumFontFamilies beyond its own list: the
+/// enumerable fonts the program added, and (asked for by its lower-case
+/// name) any family OTW has.
+pub fn more_families(ctx: &ApiContext, filter: Option<&[u8]>) -> Vec<Vec<u8>> {
+    let shared = ctx.shared.borrow();
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    for private in shared.ttfont.private.iter().filter(|p| p.enumerable) {
+        for (face, _) in &private.faces {
+            let name = unicode::string_to_ansi(&face.win_family);
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    if let Some(filter) = filter {
+        let wanted = unicode::ansi_to_string(filter);
+        let db = fonts::db();
+        let found = db
+            .faces
+            .iter()
+            .map(|f| &f.win_family)
+            .find(|n| n.eq_ignore_ascii_case(&wanted))
+            .or_else(|| db.family_index(&wanted).map(|f| &db.families[f].name));
+        if let Some(name) = found {
+            out.push(unicode::string_to_ansi(name));
+        }
+    }
+    out
+}
+
+pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    let wide = !name.ends_with('A');
+    let value = match name {
+        "AddFontResourceA" | "AddFontResourceW" | "AddFontResourceExA" | "AddFontResourceExW" => {
+            let file = text_arg(memory, args[0], wide);
+            let flags = if name.contains("Ex") { args[1] } else { 0 };
+            add_file(ctx, &file, flags)
+        }
+        "RemoveFontResourceA" | "RemoveFontResourceW" | "RemoveFontResourceExA" | "RemoveFontResourceExW" => {
+            let file = text_arg(memory, args[0], wide);
+            let mut shared = ctx.shared.borrow_mut();
+            let before = shared.ttfont.private.len();
+            shared.ttfont.private.retain(|p| !p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&file)));
+            u32::from(shared.ttfont.private.len() < before)
+        }
+        "AddFontMemResourceEx" => {
+            let (va, size, installed) = (args[0], args[1], args[3]);
+            let bytes = if va == 0 || size == 0 || size > 64 << 20 { None } else { memory.read_bytes(va, size as usize) };
+            let faces = bytes.map(parse_faces).unwrap_or_default();
+            if faces.is_empty() || installed == 0 {
+                0
+            } else {
+                let _ = memory.write_u32(installed, faces.len() as u32);
+                let mut shared = ctx.shared.borrow_mut();
+                shared.ttfont.next += 1;
+                let handle = 0x7F00_0000 | shared.ttfont.next;
+                // Not enumerable, as on Windows.
+                shared.ttfont.private.push(Private { handle, name: None, enumerable: false, faces });
+                handle
+            }
+        }
+        "RemoveFontMemResourceEx" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let before = shared.ttfont.private.len();
+            shared.ttfont.private.retain(|p| args[0] == 0 || p.handle != args[0]);
+            u32::from(args[0] != 0 && shared.ttfont.private.len() < before)
+        }
+        _ => {
+            let Some((font, attrs)) = dc_font(ctx, args[0]) else {
+                return Some(ApiOutcome::new(if name.starts_with("GetGlyphOutline") || name == "GetFontData" { GDI_ERROR } else { 0 }, count));
+            };
+            font_call(memory, name, args, &font, &attrs, wide)
+        }
+    };
+    Some(ApiOutcome::new(value, count))
+}
+
+/// Copy `bytes` to a buffer of `size` at `va` the GetGlyphOutline way:
+/// no buffer asks the size; a short one fails.
+fn copy_out<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, size: u32, bytes: &[u8]) -> u32 {
+    if va == 0 || size == 0 {
+        bytes.len() as u32
+    } else if (size as usize) < bytes.len() {
+        GDI_ERROR
+    } else {
+        let _ = memory.write_bytes(va, bytes);
+        bytes.len() as u32
+    }
+}
+
+fn font_call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, args: &[u32], font: &Font, attrs: &DcAttrs, wide: bool) -> u32 {
+    match name {
+        "GetFontData" => {
+            let (table, offset, va, size) = (args[1], args[2] as usize, args[3], args[4]);
+            let data = &font.data.data;
+            let bytes: &[u8] = match table {
+                0 | 0x6663_7474 => data,
+                tag => match font.data.table(&tag.to_le_bytes()) {
+                    Some(t) => t,
+                    None => return GDI_ERROR,
+                },
+            };
+            if offset > bytes.len() {
+                return GDI_ERROR;
+            }
+            let rest = &bytes[offset..];
+            if va == 0 || size == 0 {
+                return rest.len() as u32;
+            }
+            let n = rest.len().min(size as usize);
+            let _ = memory.write_bytes(va, &rest[..n]);
+            n as u32
+        }
+        "GetGlyphOutlineA" | "GetGlyphOutlineW" | "GetGlyphOutline" => {
+            let (code, format, gm_va, size, va, mat_va) = (args[1], args[2], args[3], args[4], args[5], args[6]);
+            if mat_va == 0 || gm_va == 0 {
+                return GDI_ERROR;
+            }
+            let Some(mat) = memory.read_bytes(mat_va, 16) else { return GDI_ERROR };
+            let fixed = |i: usize| i32::from_le_bytes([mat[i * 4], mat[i * 4 + 1], mat[i * 4 + 2], mat[i * 4 + 3]]) as f32 / 65536.0;
+            let mat2 = [fixed(0), fixed(1), fixed(2), fixed(3)];
+            let extra = match world_up(attrs) {
+                Some(world) => mul(mat2, world),
+                None => mat2,
+            };
+            let glyph = if format & GGO_GLYPH_INDEX != 0 { code as u16 } else { font.glyph(code_point(code, wide)) };
+            let metrics = font.glyph_metrics(glyph, Some(extra), true);
+            let kind = format & !(GGO_GLYPH_INDEX | GGO_UNHINTED);
+            let result = match kind {
+                GGO_METRICS => 1,
+                GGO_BITMAP | GGO_GRAY2_BITMAP..=GGO_GRAY8_BITMAP => copy_out(memory, va, size, &metrics.bitmap(kind)),
+                GGO_NATIVE | GGO_BEZIER => copy_out(memory, va, size, &metrics.native(kind == GGO_BEZIER)),
+                _ => return GDI_ERROR,
+            };
+            if result != GDI_ERROR {
+                let _ = memory.write_bytes(gm_va, &metrics.bytes());
+            }
+            result
+        }
+        "GetCharWidthI" => {
+            let glyphs = glyph_list(memory, args[1], args[2], args[3]);
+            let out: Vec<u8> = glyphs.iter().flat_map(|&g| font.advance(g).to_le_bytes()).collect();
+            u32::from(args[4] != 0 && memory.write_bytes(args[4], &out).is_some())
+        }
+        "GetCharABCWidthsI" => {
+            let glyphs = glyph_list(memory, args[1], args[2], args[3]);
+            let mut out = Vec::with_capacity(glyphs.len() * 12);
+            for &g in &glyphs {
+                let (a, b, c) = font.abc(g);
+                out.extend_from_slice(&a.to_le_bytes());
+                out.extend_from_slice(&b.to_le_bytes());
+                out.extend_from_slice(&c.to_le_bytes());
+            }
+            u32::from(args[4] != 0 && memory.write_bytes(args[4], &out).is_some())
+        }
+        "GetCharABCWidthsFloatA" | "GetCharABCWidthsFloatW" | "GetCharWidthFloatA" | "GetCharWidthFloatW" => {
+            let (first, last, va) = (args[1], args[2], args[3]);
+            if last < first || va == 0 || last - first > 0xFFFF {
+                return 0;
+            }
+            let mut out = Vec::new();
+            for code in first..=last {
+                let glyph = font.glyph(code_point(code, wide));
+                if name.starts_with("GetCharWidth") {
+                    out.extend_from_slice(&(font.advance(glyph) as f32).to_le_bytes());
+                } else {
+                    let (a, b, c) = font.abc(glyph);
+                    for v in [a as f32, b as f32, c as f32] {
+                        out.extend_from_slice(&v.to_le_bytes());
+                    }
+                }
+            }
+            u32::from(memory.write_bytes(va, &out).is_some())
+        }
+        "GetOutlineTextMetricsA" | "GetOutlineTextMetricsW" => {
+            let bytes = font.outline_text_metrics(wide, memory.ptr_size() == 8);
+            let (size, va) = (args[1], args[2]);
+            if va == 0 {
+                bytes.len() as u32
+            } else {
+                let n = bytes.len().min(size as usize);
+                let _ = memory.write_bytes(va, &bytes[..n]);
+                n as u32
+            }
+        }
+        "GetKerningPairsA" | "GetKerningPairsW" | "GetKerningPairs" => {
+            let pairs = font.kerning_pairs(wide);
+            let (wanted, va) = (args[1], args[2]);
+            if va == 0 || wanted == 0 {
+                return pairs.len() as u32;
+            }
+            let n = pairs.len().min(wanted as usize);
+            let mut out = Vec::with_capacity(n * 8);
+            for &(a, b, amount) in &pairs[..n] {
+                out.extend_from_slice(&a.to_le_bytes());
+                out.extend_from_slice(&b.to_le_bytes());
+                out.extend_from_slice(&amount.to_le_bytes());
+            }
+            let _ = memory.write_bytes(va, &out);
+            n as u32
+        }
+        "GetGlyphIndicesA" | "GetGlyphIndicesW" => {
+            let (text, count, out_va, flags) = (args[1], args[2].min(1 << 16), args[3], args[4]);
+            let codes: Vec<u32> = if wide {
+                read_u16s(memory, text, count).into_iter().map(u32::from).collect()
+            } else {
+                unicode::ansi_to_wide(&memory.read_bytes(text, count as usize).unwrap_or_default()).into_iter().map(u32::from).collect()
+            };
+            let out: Vec<u8> = codes
+                .iter()
+                .flat_map(|&c| {
+                    let g = font.glyph(c);
+                    // GGI_MARK_NONEXISTING_GLYPHS.
+                    (if g == 0 && flags & 1 != 0 { 0xFFFF } else { g }).to_le_bytes()
+                })
+                .collect();
+            if out_va == 0 || memory.write_bytes(out_va, &out).is_none() {
+                GDI_ERROR
+            } else {
+                codes.len() as u32
+            }
+        }
+        "GetTextExtentPointI" | "GetTextExtentExPointI" => {
+            let (glyph_va, n) = (args[1], args[2]);
+            let glyphs = read_u16s(memory, glyph_va, n);
+            let tm = font.text_metrics();
+            let mut width = 0;
+            let mut extents = Vec::new();
+            let (max, fit_va, dx_va, size_va) = if name == "GetTextExtentPointI" { (i32::MAX, 0, 0, args[3]) } else { (args[3] as i32, args[4], args[5], args[6]) };
+            let mut fit = 0u32;
+            for &g in &glyphs {
+                width += font.advance(g);
+                extents.push(width);
+                if width <= max || fit_va == 0 {
+                    fit += 1;
+                }
+            }
+            if fit_va != 0 {
+                let _ = memory.write_u32(fit_va, fit);
+            }
+            if dx_va != 0 {
+                let out: Vec<u8> = extents.iter().flat_map(|v| v.to_le_bytes()).collect();
+                let _ = memory.write_bytes(dx_va, &out);
+            }
+            if size_va == 0 {
+                return 0;
+            }
+            let _ = memory.write_u32(size_va, width as u32);
+            let _ = memory.write_u32(size_va + 4, tm.height as u32);
+            1
+        }
+        _ => 0,
+    }
+}
+
+/// ExtTextOut by glyph index goes here; other text stays with GDI's
+/// bitmap faces.
+pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    if !matches!(name, "ExtTextOutW" | "ExtTextOutA") || args.len() < 8 || args[3] & ETO_GLYPH_INDEX == 0 {
+        return None;
+    }
+    Some(ApiOutcome::new(text_out_glyphs(ctx, memory, args), 8))
+}
+
+#[cfg(test)]
+mod tests;

@@ -480,7 +480,7 @@ fn analyse(
 
 /// A piece of a glyph's outline, in DIPs (y down).
 #[derive(Clone, Debug, PartialEq)]
-enum Segment {
+pub(crate) enum Segment {
     Line((f32, f32)),
     /// A cubic Bézier: two control points and the end.
     Bezier((f32, f32), (f32, f32), (f32, f32)),
@@ -488,15 +488,15 @@ enum Segment {
 
 /// A closed figure: where it starts, and its segments.
 #[derive(Clone, Debug, PartialEq)]
-struct Figure {
-    start: (f32, f32),
-    segments: Vec<Segment>,
+pub(crate) struct Figure {
+    pub start: (f32, f32),
+    pub segments: Vec<Segment>,
 }
 
 /// TrueType contours (points in font units with an on-curve flag;
 /// between two off-curve points an on-curve one is implied) as figures of
 /// lines and cubic Béziers, placed by `at` (font units to DIPs).
-fn outline_figures(contours: &[Vec<(f32, f32, bool)>], at: impl Fn(f32, f32) -> (f32, f32)) -> Vec<Figure> {
+pub(crate) fn outline_figures(contours: &[Vec<(f32, f32, bool)>], at: impl Fn(f32, f32) -> (f32, f32)) -> Vec<Figure> {
     let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
     // A quadratic Bézier from `from` through control `c` to `end`, as a
     // cubic one.

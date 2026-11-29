@@ -3634,6 +3634,7 @@ pub fn create_dialog_from<M: GuestMemory + ?Sized>(
         strike: false,
         charset: 0,
         pitch: 0x22,
+        quality: 0,
         face: b"MS Sans Serif".to_vec(),
     }));
     let hwnd = user::create_window(
