@@ -3197,3 +3197,81 @@ fn stack_returns(uc: &Unicorn<'_, ()>) -> String {
     }
     returns.join(" ")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An engine with code at 0x1000: `add rax, 1` four times, `nop`
+    /// (hooked, at `HOOKED`), `add rax, 1` eight times; and at 0x2000 code
+    /// the hook runs nested: 64 times `add rbx, 1`, a block of its own each
+    /// (`jmp` to the next).
+    fn engine() -> Unicorn<'static, ()> {
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        uc.mem_map(0x1000, 0x2000, unicorn_engine::Prot::ALL).unwrap();
+        let add = [0x48, 0x83, 0xC0, 0x01];
+        let mut outer = add.repeat(4);
+        outer.push(0x90);
+        outer.extend(add.repeat(8));
+        uc.mem_write(0x1000, &outer).unwrap();
+        let mut inner = Vec::new();
+        for _ in 0..64 {
+            inner.extend([0x48, 0x83, 0xC3, 0x01, 0xEB, 0x00]);
+        }
+        uc.mem_write(0x2000, &inner).unwrap();
+        uc
+    }
+
+    const HOOKED: u64 = 0x1000 + 4 * 4;
+    const OUTER_END: u64 = HOOKED + 1 + 8 * 4;
+    const INNER_END: u64 = 0x2000 + 64 * 6;
+
+    /// A hook that runs guest code nested (as API calls run callbacks and
+    /// other threads) whose translations replace the outer ones (the
+    /// translation buffer was flushed meanwhile): the outer code goes on
+    /// correctly, its instruction's hook not run again.
+    #[test]
+    fn hooks_survive_nested_code_flushing_translations() {
+        let mut uc = engine();
+        let calls = Rc::new(std::cell::Cell::new(0));
+        let seen = calls.clone();
+        uc.add_code_hook(HOOKED, HOOKED, move |uc, _, _| {
+            seen.set(seen.get() + 1);
+            // As a thread switch does: the registers saved, other code
+            // run, the registers back.
+            let mut saved = uc.context_alloc().unwrap();
+            uc.context_save(&mut saved).unwrap();
+            uc.ctl_flush_tb().unwrap();
+            uc.emu_start(0x2000, INNER_END, 0, 0).unwrap();
+            let rbx = uc.reg_read(Reg::RBX).unwrap();
+            uc.context_restore(&saved).unwrap();
+            uc.reg_write(Reg::RBX, rbx).unwrap();
+        })
+        .unwrap();
+        uc.emu_start(0x1000, OUTER_END, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::RBX).unwrap(), 64);
+        assert_eq!(uc.reg_read(Reg::RAX).unwrap(), 12);
+        assert_eq!(calls.get(), 1);
+        // The instruction's hooks run again the next time it runs.
+        uc.emu_start(0x1000, OUTER_END, 0, 0).unwrap();
+        assert_eq!(calls.get(), 2);
+        assert_eq!(uc.reg_read(Reg::RAX).unwrap(), 24);
+    }
+
+    /// The same where the hook moves the instruction pointer on (as an
+    /// API call returns): the code goes on there.
+    #[test]
+    fn hooks_moving_on_survive_nested_code_flushing_translations() {
+        let mut uc = engine();
+        uc.add_code_hook(HOOKED, HOOKED, move |uc, _, _| {
+            uc.ctl_flush_tb().unwrap();
+            uc.emu_start(0x2000, INNER_END, 0, 0).unwrap();
+            // Skip the nop and the first two additions.
+            uc.reg_write(Reg::RIP, HOOKED + 1 + 2 * 4).unwrap();
+        })
+        .unwrap();
+        uc.emu_start(0x1000, OUTER_END, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::RBX).unwrap(), 64);
+        assert_eq!(uc.reg_read(Reg::RAX).unwrap(), 10);
+    }
+}

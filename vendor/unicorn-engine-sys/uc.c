@@ -2136,6 +2136,18 @@ void helper_uc_tracecode(int32_t size, uc_hook_idx index, void *handle,
         revert_uc_emu_stop(uc);
     }
 
+    // OTW: the hooks of the instruction resumed after a flush ran already.
+    if (unlikely(uc->resume_pending) && size != 0) {
+        if ((uint64_t)address == uc->resume_at) {
+            if (index == UC_HOOK_CODE_IDX) {
+                uc->resume_pending = false;
+            }
+            return;
+        }
+        uc->resume_pending = false;
+    }
+    uint32_t flushes = uc->flushes;
+
     for (cur = uc->hook[index].head;
          cur != NULL && (hook = (struct hook *)cur->data); cur = cur->next) {
         if (hook->to_delete) {
@@ -2170,6 +2182,21 @@ void helper_uc_tracecode(int32_t size, uc_hook_idx index, void *handle,
         } else if (!not_allow_stop && uc->stop_request) {
             break;
         }
+    }
+
+    // OTW: a callback ran nested emulation that flushed the translations:
+    // the code this helper would return into is gone (overwritten by newer
+    // translations). Go back to the CPU loop instead; it goes on at the PC
+    // the callbacks left. The instruction itself, unless they set the PC or
+    // stopped, runs without its hooks again: they ran (as when callbacks
+    // return into its translation).
+    if (unlikely(uc->flushes != flushes) && uc->loop_exit) {
+        if (!uc->stop_request && !uc->quit_request && uc->get_pc &&
+            uc->get_pc(uc) == (uint64_t)address) {
+            uc->resume_pending = true;
+            uc->resume_at = (uint64_t)address;
+        }
+        uc->loop_exit(uc);
     }
 }
 

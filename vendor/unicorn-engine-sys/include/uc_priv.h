@@ -432,6 +432,18 @@ struct uc_struct {
     bool thread_executable_entry;
     bool current_executable;
     bool skip_sync_pc_on_exit;
+
+    // OTW: hook callbacks may run nested uc_emu_start, which can flush the
+    // translation buffer (it filled up, or the TBs were flushed on purpose);
+    // the code a callback's helper was called from is then gone. Flushes
+    // counts the flushes; a code hook's helper that sees it change does not
+    // return into its translation but goes back to the CPU loop, and the
+    // instruction it was called for resumes without its hooks running a
+    // second time (resume_pending at resume_at).
+    uint32_t flushes;
+    bool resume_pending;
+    uint64_t resume_at;
+    void (*loop_exit)(struct uc_struct *uc);
 };
 
 // Metadata stub for the variable-size cpu context used with uc_context_*()

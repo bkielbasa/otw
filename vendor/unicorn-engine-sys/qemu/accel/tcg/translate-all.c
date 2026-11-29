@@ -1114,6 +1114,13 @@ static void uc_tb_flush(struct uc_struct *uc) {
     tb_exec_lock(uc);
 }
 
+/* OTW: leave the translated code for the CPU loop (uc_struct.loop_exit). */
+static void uc_loop_exit(struct uc_struct *uc)
+{
+    uc->cpu->exception_index = -1;
+    cpu_loop_exit(uc->cpu);
+}
+
 static void uc_invalidate_tb(struct uc_struct *uc, uint64_t start_addr, size_t len) 
 {
     tb_page_addr_t start, end;
@@ -1228,6 +1235,7 @@ void tcg_exec_init(struct uc_struct *uc, uint32_t tb_size)
     uc->uc_invalidate_tb = uc_invalidate_tb;
     uc->uc_gen_tb = uc_gen_tb;
     uc->tb_flush = uc_tb_flush;
+    uc->loop_exit = uc_loop_exit;
 
     /* Inline hooks optimization */
     uc->add_inline_hook = uc_add_inline_hook;
@@ -1378,6 +1386,8 @@ static void do_tb_flush(CPUState *cpu, run_on_cpu_data tb_flush_count)
     /* XXX: flush processor icache at this point if cache flush is
        expensive */
     cpu->uc->tcg_ctx->tb_ctx.tb_flush_count = cpu->uc->tcg_ctx->tb_ctx.tb_flush_count + 1;
+    /* OTW: see uc_struct.flushes. */
+    cpu->uc->flushes++;
 
 done:
     mmap_unlock();
