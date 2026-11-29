@@ -24,7 +24,7 @@ use crate::{
 
 mod com;
 mod crypt;
-mod display;
+pub mod display;
 mod geo;
 mod inet;
 mod net;

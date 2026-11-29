@@ -11,6 +11,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod adapter;
 pub mod advpack;
 pub mod bindctx;
 pub mod dwrite;
@@ -537,6 +538,9 @@ pub struct GuiState {
     pub pending_activate: Option<u32>,
     /// Another program became the foreground: deactivate this one.
     pub pending_deactivate: bool,
+    /// The screen changed size (`user::screen_changed`): these top-level
+    /// windows are yet to hear of it, each from its own thread.
+    pub display_pending: Vec<u32>,
     /// Images behind icon handles (`LoadIconA`).
     pub icons: HashMap<u32, icon::Icon>,
     /// This program's icons in the taskbar notification area
@@ -611,6 +615,7 @@ impl Default for GuiState {
             caret: (0, 0, 0, 0, 0, false),
             pending_chars: VecDeque::new(),
             pending_activate: None,
+            display_pending: Vec::new(),
             pending_deactivate: false,
             icons: HashMap::new(),
             tray: Vec::new(),

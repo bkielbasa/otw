@@ -389,6 +389,8 @@ impl Kernel {
             return false;
         }
         process.exit = Some(code);
+        // A screen mode it showed and did not keep goes with it.
+        crate::win32::adapter::process_ended(pid);
         // Its files are closed: their locks and share modes go (a
         // process another ended keeps them in the way no longer).
         crate::win32::locks::with(|locks| locks.release(pid, None));
@@ -684,6 +686,16 @@ mod tests {
         assert_eq!(k.processes[&child].exit, Some(0));
         // The waiters on the port are woken.
         assert!(k.take_woken().contains(&(1, KEY_HANDLE | 0x40)));
+    }
+
+    #[test]
+    fn a_programs_screen_mode_goes_when_it_ends() {
+        use crate::win32::adapter::{self, tests::install_memory, Mode, Takes};
+        let (mut k, _job, child) = parent_and_child();
+        install_memory(Takes::Now, Mode::new(1024, 768));
+        adapter::change_for(child, Mode::new(800, 600), false);
+        assert!(k.end(child, 0));
+        assert_eq!(adapter::current((0, 0)), Mode::new(1024, 768));
     }
 
     #[test]

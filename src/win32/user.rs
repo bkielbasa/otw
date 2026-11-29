@@ -1164,6 +1164,52 @@ fn builtin_proc<M: GuestMemory + ?Sized>(
     }
 }
 
+pub const WM_DISPLAYCHANGE: u32 = 0x007E;
+
+/// The host changed the screen's size to `width` x `height`: the program
+/// sees the new size at once (GetSystemMetrics, the work area), and each
+/// top-level window is told when its thread next looks for messages.
+pub fn screen_changed(gui: &mut GuiState, width: i32, height: i32) {
+    if gui.screen == (width, height) {
+        return;
+    }
+    gui.screen = (width, height);
+    gui.display_pending = gui.windows.iter().filter(|w| w.parent == 0 && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
+    gui.dirty = true;
+}
+
+/// Tell this thread's top-level windows the screen changed (as Windows
+/// broadcasts it): maximized windows fill the new work area, then every
+/// one gets WM_DISPLAYCHANGE (bits a pixel; the width and height).
+fn display_changed<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+    if ctx.shared.borrow().gui.display_pending.is_empty() {
+        return;
+    }
+    let thread = memory.current_thread();
+    let (mine, screen) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let gui = &mut shared.gui;
+        let mut mine = Vec::new();
+        let pending = std::mem::take(&mut gui.display_pending);
+        for hwnd in pending {
+            if owned_by(gui, hwnd, thread) {
+                mine.push(hwnd);
+            } else if gui.window(hwnd).is_some() {
+                gui.display_pending.push(hwnd);
+            }
+        }
+        (mine, gui.screen)
+    };
+    let (sw, sh) = screen;
+    for hwnd in mine {
+        let maximized = ctx.shared.borrow().gui.window(hwnd).filter(|w| w.maximized && !w.minimized).map(|w| frame_width(w.style, 0));
+        if let Some(frame) = maximized {
+            set_window_pos(ctx, memory, hwnd, 0, -frame, -frame, sw + 2 * frame, sh - TASKBAR_HEIGHT + 2 * frame, 0x0004 | 0x0010 | 0x0020);
+        }
+        send(ctx, memory, hwnd, WM_DISPLAYCHANGE, crate::win32::adapter::BITS, make_long(sw, sh));
+    }
+}
+
 /// Synchronously send a message to a window.
 pub fn send<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
@@ -3515,6 +3561,8 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
         if deactivate {
             deactivate_program(ctx, memory);
         }
+        // The screen changed size: this thread's windows hear of it.
+        display_changed(ctx, memory);
         // Pending activation requested by the host (taskbar).
         let pending = ctx.shared.borrow_mut().gui.pending_activate.take();
         if let Some(target) = pending {
@@ -4764,6 +4812,9 @@ pub fn load_bitmap_file<M: GuestMemory + ?Sized>(
 // ── API surface ──────────────────────────────────────────────────────────
 
 pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some(count) = crate::win32::nt6::display::modes_arg_count(name) {
+        return Some(count);
+    }
     if crate::win32::menu::arg_count(name).is_some() {
         return crate::win32::menu::arg_count(name);
     }
@@ -4985,6 +5036,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let a = |i: usize| args[i] as i32;
+    // The display's modes: one implementation for 32- and 64-bit programs.
+    if crate::win32::nt6::display::modes_arg_count(name).is_some() {
+        let wide: Vec<u64> = args.iter().map(|&v| v as u64).collect();
+        return crate::win32::nt6::display::modes_api(ctx, memory, name, &wide).and_then(|v| ok(v as u32));
+    }
     ensure_builtin_classes(ctx);
 
     match name {
@@ -7121,6 +7177,62 @@ mod tests {
 
     fn sent(from: u32, hwnd: u32, message: u32, wparam: u32) -> SentMessage {
         SentMessage { from, hwnd, message, wparam, lparam: 0, wide: false, taken: false, result: None, since: 0 }
+    }
+
+    #[test]
+    fn a_screen_change_refits_maximized_windows_thread_by_thread() {
+        let ctx = with_progress_bar(0x300, 2);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.screen = (1024, 768);
+            shared.gui.windows[0].maximized = true;
+            let other = GuestWindow { hwnd: 0x400, thread: 3, class: "msctls_progress32".into(), wndproc: PROGRESS_PROC, width: 50, height: 16, extra: vec![0; 16], ..Default::default() };
+            let child = GuestWindow { hwnd: 0x500, thread: 2, parent: 0x300, style: WS_CHILD, class: "msctls_progress32".into(), wndproc: PROGRESS_PROC, extra: vec![0; 16], ..Default::default() };
+            shared.gui.windows.push(other);
+            shared.gui.windows.push(child);
+            screen_changed(&mut shared.gui, 1280, 1024);
+            assert_eq!(shared.gui.screen, (1280, 1024));
+            // Top-level windows only are told.
+            assert_eq!(shared.gui.display_pending, vec![0x300, 0x400]);
+            // The same size again changes nothing.
+            shared.gui.display_pending.clear();
+            screen_changed(&mut shared.gui, 1280, 1024);
+            assert!(shared.gui.display_pending.is_empty());
+            screen_changed(&mut shared.gui, 1024, 768);
+            screen_changed(&mut shared.gui, 1280, 1024);
+        }
+        // Thread 2 hears of it for its own window: maximized, it fills the
+        // new work area; thread 3's waits for thread 3.
+        let mut memory = Sparse(Default::default(), 2);
+        display_changed(&ctx, &mut memory);
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(0x300).unwrap();
+        let frame = frame_width(window.style, 0);
+        assert_eq!((window.x, window.y, window.width, window.height), (-frame, -frame, 1280 + 2 * frame, 1024 - TASKBAR_HEIGHT + 2 * frame));
+        assert_eq!(shared.gui.display_pending, vec![0x400]);
+        assert_eq!(shared.gui.window(0x400).unwrap().width, 50, "not maximized: left as it is");
+    }
+
+    #[test]
+    fn thirty_two_bit_programs_reach_the_display_modes() {
+        use crate::kernel::pe::ImportName;
+        use crate::win32::adapter::{tests::install_memory, Mode, Takes};
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        install_memory(Takes::Now, Mode::new(1024, 768));
+        let mut memory = Sparse(Default::default(), 1);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value);
+        // DEVMODEA: dmSize at 36, the fields at 40, the size at 108 and 112.
+        memory.write_bytes(0x1000 + 36, &156u16.to_le_bytes());
+        assert_eq!(call(&mut memory, "EnumDisplaySettingsA", &[0, 2, 0x1000]), Some(1));
+        assert_eq!(memory.read_bytes(0x1000 + 108, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())), Some(1280));
+        assert_eq!(call(&mut memory, "EnumDisplaySettingsA", &[0, 3, 0x1000]), Some(0));
+        memory.write_u32(0x1000 + 40, 0x18_0000);
+        memory.write_u32(0x1000 + 108, 800);
+        memory.write_u32(0x1000 + 112, 600);
+        assert_eq!(call(&mut memory, "ChangeDisplaySettingsA", &[0x1000, 0]), Some(0));
+        assert_eq!(ctx.shared.borrow().gui.screen, (800, 600));
+        assert_eq!(call(&mut memory, "GetSystemMetrics", &[0]), Some(800));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{fail, new_handle, set_error, win32};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{adapter, ApiContext, GuestMemory};
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_INVALID_HANDLE: u32 = 6;
@@ -40,11 +40,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" => 1,
         "RegisterTouchWindow" | "IsTouchWindow" | "WTSRegisterSessionNotification" | "GetGUIThreadInfo" | "WTSUnRegisterSessionNotificationEx"
         | "DwmExtendFrameIntoClientArea" => 2,
-        "EnumDisplaySettingsW" | "EnumDisplaySettingsA" | "RegisterPowerSettingNotification"
+        "RegisterPowerSettingNotification"
         | "WTSRegisterSessionNotificationEx" | "GetRandomRgn" | "GetICMProfileW" | "GetICMProfileA" | "ImmGetDescriptionW"
         | "ImmGetDescriptionA" | "ImmGetIMEFileNameW" | "ImmGetIMEFileNameA" => 3,
-        "EnumDisplaySettingsExW" | "EnumDisplaySettingsExA" => 4,
-        _ => return None,
+        name => return modes_arg_count(name),
     })
 }
 
@@ -52,8 +51,84 @@ fn is_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool 
     hwnd != 0 && win32(ctx, memory, "USER32.dll", "IsWindow", &[hwnd]) != 0
 }
 
+/// The arguments EnumDisplaySettings(Ex) and ChangeDisplaySettings(Ex)
+/// take (USER32's, for 32-bit programs as for 64-bit ones).
+pub fn modes_arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "EnumDisplaySettingsW" | "EnumDisplaySettingsA" => 3,
+        "EnumDisplaySettingsExW" | "EnumDisplaySettingsExA" => 4,
+        "ChangeDisplaySettingsW" | "ChangeDisplaySettingsA" => 2,
+        "ChangeDisplaySettingsExW" | "ChangeDisplaySettingsExA" => 5,
+        _ => return None,
+    })
+}
+
+fn text_at<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> String {
+    if va == 0 {
+        return String::new();
+    }
+    if wide {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+    } else {
+        String::from_utf8_lossy(&crate::win32::read_ansi(memory, va, 260)).into_owned()
+    }
+}
+
+/// EnumDisplaySettings(Ex) and ChangeDisplaySettings(Ex): the display
+/// adapter's modes (`adapter`), for programs of either width.
+pub fn modes_api<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &[u64]) -> Option<u64> {
+    let p = |i: usize| a[i] as u32;
+    let fail = |ctx: &ApiContext, code: u32| {
+        ctx.shared.borrow_mut().last_error = code;
+        0u64
+    };
+    Some(match name {
+        // (device, mode, DEVMODE[, flags]): the display adapter's modes
+        // (`adapter`), the one on the screen, or the one kept for the next
+        // start (ENUM_REGISTRY_SETTINGS).
+        "EnumDisplaySettingsW" | "EnumDisplaySettingsA" | "EnumDisplaySettingsExW" | "EnumDisplaySettingsExA" => {
+            let wide = name.ends_with('W');
+            let device = text_at(memory, p(0), wide);
+            if !is_display(&device) || p(2) == 0 {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            let screen = ctx.shared.borrow().gui.screen;
+            let current = adapter::current(screen);
+            let chosen = match p(1) {
+                ENUM_CURRENT => Some(current),
+                ENUM_REGISTRY => Some(adapter::registry().unwrap_or(current)),
+                index => adapter::modes(screen).get(index as usize).copied(),
+            };
+            let Some(chosen) = chosen else {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            };
+            let size = memory.read_bytes(p(2) + if wide { 68 } else { 36 }, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+            let mode = DisplayMode { width: chosen.width, height: chosen.height, bits: adapter::BITS, frequency: REFRESH_HZ };
+            let mut bytes = mode.devmode(wide);
+            // Fields past the size the caller has are not written.
+            let keep = (size as usize).max(if wide { 188 } else { 124 }).min(bytes.len());
+            bytes.truncate(keep);
+            bytes[if wide { 68 } else { 36 }..][..2].copy_from_slice(&size.to_le_bytes());
+            let _ = memory.write_bytes(p(2), &bytes);
+            1
+        }
+        // ([device,] DEVMODE, [hwnd,] flags[, lparam]): show one of the
+        // adapter's modes, with Windows' DISP_CHANGE_* answers.
+        "ChangeDisplaySettingsW" | "ChangeDisplaySettingsA" | "ChangeDisplaySettingsExW" | "ChangeDisplaySettingsExA" => {
+            let wide = name.ends_with('W');
+            let ex = name.contains("Ex");
+            let (device, devmode, flags) = if ex { (text_at(memory, p(0), wide), p(1), p(3)) } else { (String::new(), p(0), p(1)) };
+            change_display(ctx, memory, &device, devmode, flags, wide) as u32 as u64
+        }
+        _ => return None,
+    })
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
+    if let Some(value) = modes_api(ctx, memory, name, a) {
+        return Some(value);
+    }
     Some(match name {
         // LASTINPUTINFO: cbSize, dwTime (GetTickCount's).
         "GetLastInputInfo" => {
@@ -62,27 +137,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let time = ctx.shared.borrow().gui.last_input;
             let _ = memory.write_u32(p(0) + 4, time as u32);
-            1
-        }
-        // (device, mode, DEVMODE[, flags]): the one mode of the one display.
-        "EnumDisplaySettingsW" | "EnumDisplaySettingsA" | "EnumDisplaySettingsExW" | "EnumDisplaySettingsExA" => {
-            let wide = name.ends_with('W');
-            let device = super::read_text(memory, p(0), wide);
-            if !device.is_empty() && !device.eq_ignore_ascii_case(r"\\.\DISPLAY1") {
-                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
-            }
-            if !matches!(p(1), 0 | ENUM_CURRENT | ENUM_REGISTRY) || p(2) == 0 {
-                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
-            }
-            let (width, height) = ctx.shared.borrow().gui.screen;
-            let size = memory.read_bytes(p(2) + if wide { 68 } else { 36 }, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
-            let mode = DisplayMode { width: width as u32, height: height as u32, bits: 24, frequency: REFRESH_HZ };
-            let mut bytes = mode.devmode(wide);
-            // Fields past the size the caller has are not written.
-            let keep = (size as usize).max(if wide { 188 } else { 124 }).min(bytes.len());
-            bytes.truncate(keep);
-            bytes[if wide { 68 } else { 36 }..][..2].copy_from_slice(&size.to_le_bytes());
-            let _ = memory.write_bytes(p(2), &bytes);
             1
         }
         // A touch digitizer would send these windows WM_TOUCH; OTW has none
@@ -316,6 +370,103 @@ fn srgb_profile(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<String
     (length != 0 && attributes != u32::MAX && attributes & 0x10 == 0).then_some(path)
 }
 
+/// DISP_CHANGE_*: what ChangeDisplaySettings answers.
+pub const DISP_CHANGE_SUCCESSFUL: i32 = 0;
+pub const DISP_CHANGE_RESTART: i32 = 1;
+pub const DISP_CHANGE_FAILED: i32 = -1;
+pub const DISP_CHANGE_BADMODE: i32 = -2;
+pub const DISP_CHANGE_BADFLAGS: i32 = -4;
+pub const DISP_CHANGE_BADPARAM: i32 = -5;
+/// CDS_*: how ChangeDisplaySettings changes the mode.
+pub const CDS_UPDATEREGISTRY: u32 = 0x1;
+pub const CDS_TEST: u32 = 0x2;
+const CDS_KNOWN: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x40 | 0x80 | 0x100 | 0x200 | 0x0800_0000 | 0x1000_0000 | 0x2000_0000 | 0x4000_0000;
+/// DEVMODE's dmFields: which of its fields are set.
+const DM_BITSPERPEL: u32 = 0x4_0000;
+const DM_PELSWIDTH: u32 = 0x8_0000;
+const DM_PELSHEIGHT: u32 = 0x10_0000;
+const DM_DISPLAYFREQUENCY: u32 = 0x40_0000;
+
+/// The one display's names: none (the primary one) or \\.\DISPLAY1.
+fn is_display(device: &str) -> bool {
+    device.is_empty() || device.eq_ignore_ascii_case(r"\\.\DISPLAY1")
+}
+
+/// The mode a DEVMODE asks for: its fields that are set, the others as
+/// `current` has them. None: a depth or refresh rate OTW has no mode with.
+pub fn requested_mode(devmode: &[u8], wide: bool, current: adapter::Mode) -> Option<adapter::Mode> {
+    let names = if wide { 64 } else { 32 };
+    let u32_at = |at: usize| devmode.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
+    let fields = u32_at(names + 8);
+    let pixels = names + 12 + 16 + 10 + names + 2;
+    // One depth is drawn; programs may ask for any Windows has (16, 24,
+    // 32 bits: since Vista there are no others).
+    if fields & DM_BITSPERPEL != 0 && !matches!(u32_at(pixels), 16 | 24 | 32) {
+        return None;
+    }
+    // 0 and 1 are "the hardware's default" rates.
+    if fields & DM_DISPLAYFREQUENCY != 0 && !matches!(u32_at(pixels + 16), 0 | 1 | REFRESH_HZ) {
+        return None;
+    }
+    let width = if fields & DM_PELSWIDTH != 0 { u32_at(pixels + 4) } else { current.width };
+    let height = if fields & DM_PELSHEIGHT != 0 { u32_at(pixels + 8) } else { current.height };
+    Some(adapter::Mode::new(width, height))
+}
+
+/// ChangeDisplaySettings(Ex): check the request as Windows does, then
+/// show the mode (and tell this program's windows, through
+/// `user::screen_changed`; the host tells the others).
+fn change_display<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, device: &str, devmode: u32, flags: u32, wide: bool) -> i32 {
+    if flags & !CDS_KNOWN != 0 {
+        return DISP_CHANGE_BADFLAGS;
+    }
+    if !is_display(device) {
+        return DISP_CHANGE_BADPARAM;
+    }
+    let screen = ctx.shared.borrow().gui.screen;
+    let current = adapter::current(screen);
+    let wanted = if devmode == 0 {
+        // Back to the registry's mode: the one kept, else the start's.
+        Some(adapter::registry().unwrap_or(current))
+    } else {
+        let total = if wide { 220 } else { 156 };
+        let Some(bytes) = memory.read_bytes(devmode, total) else {
+            return DISP_CHANGE_BADPARAM;
+        };
+        requested_mode(&bytes, wide, current)
+    };
+    let Some(wanted) = wanted else {
+        return DISP_CHANGE_BADMODE;
+    };
+    if !adapter::modes(screen).contains(&wanted) {
+        return DISP_CHANGE_BADMODE;
+    }
+    if flags & CDS_TEST != 0 {
+        return DISP_CHANGE_SUCCESSFUL;
+    }
+    let keep = flags & CDS_UPDATEREGISTRY != 0;
+    if wanted == current && !keep {
+        return DISP_CHANGE_SUCCESSFUL;
+    }
+    // An adapter that changes only at the next start: only a change kept
+    // for it can be made.
+    if adapter::takes() == adapter::Takes::NextStart && !keep {
+        return if wanted == current { DISP_CHANGE_SUCCESSFUL } else { DISP_CHANGE_FAILED };
+    }
+    let pid = ctx.shared.borrow().pid;
+    match adapter::change_for(pid, wanted, keep) {
+        adapter::Changed::Now => {
+            crate::win32::user::screen_changed(&mut ctx.shared.borrow_mut().gui, wanted.width as i32, wanted.height as i32);
+            DISP_CHANGE_SUCCESSFUL
+        }
+        adapter::Changed::Same => DISP_CHANGE_SUCCESSFUL,
+        adapter::Changed::NextStart => DISP_CHANGE_RESTART,
+        adapter::Changed::BadMode => DISP_CHANGE_BADMODE,
+        adapter::Changed::Failed(_) => DISP_CHANGE_FAILED,
+    }
+}
+
+
 /// A display mode, as a DEVMODE describes it.
 pub struct DisplayMode {
     pub width: u32,
@@ -431,6 +582,130 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "EnumDisplaySettingsW", &[0, 1, 0x1000]), 0);
         let _ = memory.write_bytes(0x2000, &super::super::testing::wide(r"\\.\DISPLAY2"));
         assert_eq!(call(&ctx, &mut memory, "EnumDisplaySettingsW", &[0x2000, u32::MAX as u64, 0x1000]), 0);
+    }
+
+    /// A DEVMODEW at `at` asking for `fields` (width, height, bits).
+    fn devmode(memory: &mut super::super::testing::Sparse, at: u32, fields: u32, width: u32, height: u32, bits: u32) {
+        let mut bytes = vec![0u8; 220];
+        bytes[68..70].copy_from_slice(&220u16.to_le_bytes());
+        bytes[72..76].copy_from_slice(&fields.to_le_bytes());
+        bytes[168..172].copy_from_slice(&bits.to_le_bytes());
+        bytes[172..176].copy_from_slice(&width.to_le_bytes());
+        bytes[176..180].copy_from_slice(&height.to_le_bytes());
+        let _ = memory.write_bytes(at, &bytes);
+    }
+
+    const SIZE: u32 = DM_PELSWIDTH | DM_PELSHEIGHT;
+
+    fn as_result(value: u64) -> i32 {
+        value as u32 as i32
+    }
+
+    #[test]
+    fn the_adapters_modes_are_enumerated() {
+        use crate::win32::adapter::{tests::install_memory, Mode, Takes};
+        let (ctx, mut memory) = x64();
+        install_memory(Takes::Now, Mode::new(1024, 768));
+        let _ = memory.write_bytes(0x1000 + 68, &220u16.to_le_bytes());
+        let mut widths = Vec::new();
+        let mut index = 0;
+        while call(&ctx, &mut memory, "EnumDisplaySettingsW", &[0, index, 0x1000]) == 1 {
+            widths.push(memory.read_u32(0x1000 + 172).unwrap());
+            assert_eq!(memory.read_u32(0x1000 + 168), Some(crate::win32::adapter::BITS));
+            index += 1;
+        }
+        assert_eq!(widths, vec![800, 1024, 1280]);
+        assert_eq!(call(&ctx, &mut memory, "EnumDisplaySettingsExW", &[0, u32::MAX as u64, 0x1000, 0]), 1);
+        assert_eq!(memory.read_u32(0x1000 + 176), Some(768));
+    }
+
+    #[test]
+    fn change_display_settings_shows_a_listed_mode_and_answers_as_windows() {
+        use crate::win32::adapter::{self, tests::install_memory, Mode, Takes};
+        let (ctx, mut memory) = x64();
+        install_memory(Takes::Now, Mode::new(1024, 768));
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        let change = |ctx: &ApiContext, memory: &mut super::super::testing::Sparse, flags: u64| as_result(call(ctx, memory, "ChangeDisplaySettingsW", &[0x1000, flags]));
+        // Not a mode the adapter has, nor a depth or rate OTW shows.
+        devmode(&mut memory, 0x1000, SIZE, 640, 480, 0);
+        assert_eq!(change(&ctx, &mut memory, 0), DISP_CHANGE_BADMODE);
+        devmode(&mut memory, 0x1000, SIZE | DM_BITSPERPEL, 1280, 1024, 8);
+        assert_eq!(change(&ctx, &mut memory, 0), DISP_CHANGE_BADMODE);
+        // 32 (or 16) bits, as programs ask: drawn at the one depth there is.
+        devmode(&mut memory, 0x1000, SIZE | DM_BITSPERPEL, 1024, 768, 32);
+        assert_eq!(change(&ctx, &mut memory, CDS_TEST as u64), DISP_CHANGE_SUCCESSFUL);
+        devmode(&mut memory, 0x1000, SIZE | DM_BITSPERPEL, 1024, 768, 16);
+        assert_eq!(change(&ctx, &mut memory, CDS_TEST as u64), DISP_CHANGE_SUCCESSFUL);
+        devmode(&mut memory, 0x1000, SIZE, 1280, 1024, 0);
+        assert_eq!(change(&ctx, &mut memory, 0x8000), DISP_CHANGE_BADFLAGS);
+        // CDS_TEST checks only.
+        assert_eq!(change(&ctx, &mut memory, CDS_TEST as u64), DISP_CHANGE_SUCCESSFUL);
+        assert_eq!(adapter::current((0, 0)), Mode::new(1024, 768));
+        // The change: the program sees the new size at once.
+        assert_eq!(change(&ctx, &mut memory, 0), DISP_CHANGE_SUCCESSFUL);
+        assert_eq!(adapter::current((0, 0)), Mode::new(1280, 1024));
+        assert_eq!(ctx.shared.borrow().gui.screen, (1280, 1024));
+        assert_eq!(adapter::saved(), None);
+        // Only the height given: the width stays.
+        devmode(&mut memory, 0x1000, DM_PELSHEIGHT, 0, 1024, 0);
+        assert_eq!(change(&ctx, &mut memory, 0), DISP_CHANGE_SUCCESSFUL);
+        // CDS_UPDATEREGISTRY keeps it; NULL goes back to what is kept.
+        devmode(&mut memory, 0x1000, SIZE, 800, 600, 0);
+        assert_eq!(change(&ctx, &mut memory, CDS_UPDATEREGISTRY as u64), DISP_CHANGE_SUCCESSFUL);
+        assert_eq!(adapter::saved(), Some(Mode::new(800, 600)));
+        devmode(&mut memory, 0x1000, SIZE, 1024, 768, 0);
+        assert_eq!(change(&ctx, &mut memory, 0), DISP_CHANGE_SUCCESSFUL);
+        assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsW", &[0, 0])), DISP_CHANGE_SUCCESSFUL);
+        assert_eq!(adapter::current((0, 0)), Mode::new(800, 600));
+        assert_eq!(ctx.shared.borrow().gui.screen, (800, 600));
+        // Another display's name is a bad parameter (the Ex form).
+        let _ = memory.write_bytes(0x2000, &super::super::testing::wide(r"\\.\DISPLAY2"));
+        assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsExW", &[0x2000, 0x1000, 0, 0, 0])), DISP_CHANGE_BADPARAM);
+        let _ = memory.write_bytes(0x2000, &super::super::testing::wide(r"\\.\DISPLAY1"));
+        assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsExW", &[0x2000, 0x1000, 0, 0, 0])), DISP_CHANGE_SUCCESSFUL);
+        assert_eq!(adapter::current((0, 0)), Mode::new(1024, 768));
+    }
+
+    #[test]
+    fn null_goes_back_to_the_mode_before_the_programs_change() {
+        use crate::win32::adapter::{self, tests::install_memory, Mode, Takes};
+        let (ctx, mut memory) = x64();
+        ctx.shared.borrow_mut().pid = 7;
+        install_memory(Takes::Now, Mode::new(1280, 1024));
+        devmode(&mut memory, 0x1000, SIZE, 800, 600, 0);
+        assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsW", &[0x1000, 4])), DISP_CHANGE_SUCCESSFUL);
+        assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsW", &[0, 0])), DISP_CHANGE_SUCCESSFUL);
+        assert_eq!(adapter::current((0, 0)), Mode::new(1280, 1024), "the start's mode, nothing being kept");
+        // Changed again, and the program ends without undoing it.
+        assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsW", &[0x1000, 4])), DISP_CHANGE_SUCCESSFUL);
+        adapter::process_ended(7);
+        assert_eq!(adapter::current((0, 0)), Mode::new(1280, 1024));
+    }
+
+    #[test]
+    fn a_firmware_display_changes_at_the_next_start_only_when_kept() {
+        use crate::win32::adapter::{self, tests::install_memory, Mode, Takes};
+        let (ctx, mut memory) = x64();
+        install_memory(Takes::NextStart, Mode::new(1024, 768));
+        devmode(&mut memory, 0x1000, SIZE, 1280, 1024, 0);
+        assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsW", &[0x1000, 0])), DISP_CHANGE_FAILED);
+        assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsW", &[0x1000, CDS_UPDATEREGISTRY as u64])), DISP_CHANGE_RESTART);
+        assert_eq!(adapter::saved(), Some(Mode::new(1280, 1024)));
+        assert_eq!(adapter::current((0, 0)), Mode::new(1024, 768));
+        // ENUM_REGISTRY_SETTINGS is the mode kept.
+        let _ = memory.write_bytes(0x3000 + 68, &220u16.to_le_bytes());
+        assert_eq!(call(&ctx, &mut memory, "EnumDisplaySettingsW", &[0, (u32::MAX - 1) as u64, 0x3000]), 1);
+        assert_eq!(memory.read_u32(0x3000 + 172), Some(1280));
+    }
+
+    #[test]
+    fn the_size_on_the_screen_needs_no_adapter() {
+        let (ctx, mut memory) = x64();
+        ctx.shared.borrow_mut().gui.screen = (1024, 700);
+        devmode(&mut memory, 0x1000, SIZE, 1024, 700, 0);
+        assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsW", &[0x1000, 0])), DISP_CHANGE_SUCCESSFUL);
+        devmode(&mut memory, 0x1000, SIZE, 800, 600, 0);
+        assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsW", &[0x1000, 0])), DISP_CHANGE_BADMODE);
     }
 
     #[test]
