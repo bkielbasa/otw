@@ -116,6 +116,139 @@ pub fn length(parts: &Parts, sid_length: impl Fn(u64) -> u32, acl: impl Fn(u64) 
     total
 }
 
+/// The SID an SDDL string names: an alias (`BA`, `SY`, ...) or `S-1-...`.
+fn sddl_sid(text: &str) -> Option<Sid> {
+    let full = match text {
+        "BA" => super::sid::ADMINISTRATORS,
+        "BU" => super::sid::USERS,
+        "WD" => super::sid::EVERYONE,
+        "AU" => super::sid::AUTHENTICATED_USERS,
+        "IU" => super::sid::INTERACTIVE,
+        "SY" => super::sid::LOCAL_SYSTEM,
+        "CO" => "S-1-3-0",
+        "CG" => "S-1-3-1",
+        "LS" => "S-1-5-19",
+        "NS" => "S-1-5-20",
+        "PU" => "S-1-5-32-547",
+        "BG" => "S-1-5-32-546",
+        "AC" => "S-1-15-2-1",
+        "ME" => super::sid::MEDIUM_INTEGRITY,
+        "HI" => super::sid::HIGH_INTEGRITY,
+        "LW" => "S-1-16-4096",
+        _ => text,
+    };
+    Sid::parse(full)
+}
+
+/// An SDDL access mask: hexadecimal, or two-letter rights.
+fn sddl_rights(text: &str) -> Option<u32> {
+    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        return u32::from_str_radix(hex, 16).ok();
+    }
+    if text.chars().all(|c| c.is_ascii_digit()) && !text.is_empty() {
+        return text.parse().ok();
+    }
+    let mut mask = 0;
+    for pair in text.as_bytes().chunks(2) {
+        mask |= match pair {
+            b"GA" => 0x1000_0000,
+            b"GR" => 0x8000_0000,
+            b"GW" => 0x4000_0000,
+            b"GX" => 0x2000_0000,
+            b"FA" => 0x001F_01FF,
+            b"FR" => 0x0012_0089,
+            b"FW" => 0x0012_0116,
+            b"FX" => 0x0012_00A0,
+            b"KA" => 0x000F_003F,
+            b"KR" => 0x0002_0019,
+            b"KW" => 0x0002_0006,
+            b"KX" => 0x0002_0019,
+            b"RC" => 0x0002_0000,
+            b"SD" => 0x0001_0000,
+            b"WD" => 0x0004_0000,
+            b"WO" => 0x0008_0000,
+            b"RP" => 0x10,
+            b"WP" => 0x20,
+            b"CC" => 0x1,
+            b"DC" => 0x2,
+            b"LC" => 0x4,
+            b"SW" => 0x8,
+            b"LO" => 0x80,
+            b"DT" => 0x40,
+            b"CR" => 0x100,
+            _ => return None,
+        };
+    }
+    Some(mask)
+}
+
+/// An ACL in SDDL (`(A;OICI;FA;;;BA)(D;;FW;;;WD)`) and its flags (`PAI`).
+fn sddl_acl(text: &str) -> Option<Vec<u8>> {
+    let start = text.find('(').unwrap_or(text.len());
+    let mut aces = Vec::new();
+    for entry in text[start..].split(')').filter(|e| !e.is_empty()) {
+        let fields: Vec<&str> = entry.strip_prefix('(')?.split(';').collect();
+        if fields.len() < 6 {
+            return None;
+        }
+        let kind = match fields[0] {
+            "A" => super::acl::ACCESS_ALLOWED,
+            "D" => super::acl::ACCESS_DENIED,
+            // Audit and other entries: kept out of the DACL.
+            _ => continue,
+        };
+        let mut flags = 0u8;
+        for pair in fields[1].as_bytes().chunks(2) {
+            flags |= match pair {
+                b"OI" => 0x01,
+                b"CI" => 0x02,
+                b"NP" => 0x04,
+                b"IO" => 0x08,
+                b"ID" => 0x10,
+                _ => return None,
+            };
+        }
+        aces.push(super::acl::Ace::new(kind, flags, sddl_rights(fields[2])?, sddl_sid(fields[5])?));
+    }
+    Some(super::acl::build(&aces))
+}
+
+/// A self-relative descriptor from a security descriptor string (SDDL):
+/// `O:` owner, `G:` group and `D:` DACL (`D:NO_ACCESS_CONTROL` for a NULL
+/// one). A SACL (`S:`) is accepted and left out. None if it does not
+/// parse.
+pub fn from_sddl(text: &str) -> Option<Vec<u8>> {
+    let (mut owner, mut group, mut dacl) = (None, None, None);
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let (tag, body) = rest.split_at_checked(2)?;
+        // The part runs to the next "X:" outside parentheses.
+        let mut depth = 0;
+        let mut end = body.len();
+        for (i, c) in body.char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                ':' if depth == 0 && i >= 1 && matches!(&body[i - 1..i], "O" | "G" | "D" | "S") => {
+                    end = i - 1;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let part = &body[..end];
+        match tag {
+            "O:" => owner = Some(sddl_sid(part)?),
+            "G:" => group = Some(sddl_sid(part)?),
+            "D:" => dacl = Some(if part.starts_with("NO_ACCESS_CONTROL") { Vec::new() } else { sddl_acl(part)? }),
+            "S:" => {}
+            _ => return None,
+        }
+        rest = &body[end..];
+    }
+    Some(self_relative(owner.as_ref(), group.as_ref(), dacl.as_deref()))
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -123,6 +256,25 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn sddl_strings_become_descriptors() {
+        let bytes = from_sddl("O:BAG:SYD:PAI(A;;FA;;;BA)(A;OICIIO;GA;;;SY)(A;;0x1200a9;;;BU)").unwrap();
+        let p = parts(&bytes, 0, false).unwrap();
+        assert_eq!(p.control & SE_DACL_PRESENT, SE_DACL_PRESENT);
+        assert_eq!(Sid::from_bytes(&bytes[p.owner as usize..]).unwrap(), Sid::parse("S-1-5-32-544").unwrap());
+        assert_eq!(Sid::from_bytes(&bytes[p.group as usize..]).unwrap(), Sid::parse("S-1-5-18").unwrap());
+        let aces = crate::win32::security::acl::parse(&bytes[p.dacl as usize..]).unwrap();
+        assert_eq!(aces.len(), 3);
+        assert_eq!((aces[0].mask, aces[1].flags, aces[1].mask, aces[2].mask), (0x001F_01FF, 0x0B, 0x1000_0000, 0x1200a9));
+        assert_eq!(aces[2].sid, Sid::parse("S-1-5-32-545"));
+        // A NULL DACL, and no DACL at all.
+        let null = from_sddl("D:NO_ACCESS_CONTROL").unwrap();
+        assert_eq!(parts(&null, 0, false).unwrap().dacl, 0);
+        assert!(from_sddl("D:(A;;FA;;;S-1-5-21-1-2-3-1000)").is_some());
+        assert!(from_sddl("D:(X;;FA").is_none());
+        assert!(from_sddl("Q:BA").is_none());
+    }
 
     #[test]
     fn self_relative_descriptors_hold_their_parts_at_offsets() {
