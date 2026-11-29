@@ -346,3 +346,67 @@ mod tests {
         assert_eq!(fs.info("/nothing").unwrap_err().kind, FsErrorKind::NotFound);
     }
 }
+
+/// The GPT partition GUID a UEFI device path names (its hard drive media
+/// node with a GUID signature): which partition a file such as the kernel
+/// was loaded from. Nodes are (type, subtype, length) and data; the path
+/// ends with type 0x7F.
+pub fn device_path_partition(path: &[u8]) -> Option<[u8; 16]> {
+    let mut at = 0;
+    while at + 4 <= path.len() {
+        let (kind, subtype) = (path[at], path[at + 1]);
+        let length = u16::from_le_bytes([path[at + 2], path[at + 3]]) as usize;
+        if kind == 0x7F || length < 4 || at + length > path.len() {
+            return None;
+        }
+        // Media (4), hard drive (1): signature at 24, its type (2: GUID) at 41.
+        if kind == 4 && subtype == 1 && length >= 42 && path[at + 41] == 2 {
+            return path[at + 24..at + 40].try_into().ok();
+        }
+        at += length;
+    }
+    None
+}
+
+#[cfg(test)]
+mod device_path_tests {
+    use super::device_path_partition;
+
+    fn node(kind: u8, subtype: u8, data: &[u8]) -> Vec<u8> {
+        let mut out = vec![kind, subtype];
+        out.extend_from_slice(&((data.len() + 4) as u16).to_le_bytes());
+        out.extend_from_slice(data);
+        out
+    }
+
+    fn hard_drive(guid: [u8; 16], signature_type: u8) -> Vec<u8> {
+        let mut data = vec![0u8; 38];
+        data[0] = 1; // partition number
+        data[20..36].copy_from_slice(&guid);
+        data[36] = 2; // GPT
+        data[37] = signature_type;
+        node(4, 1, &data)
+    }
+
+    #[test]
+    fn the_boot_partition_is_found_after_the_controller() {
+        let guid = [7u8; 16];
+        let mut path = node(2, 1, &[0; 8]); // ACPI
+        path.extend(node(1, 1, &[0, 3])); // PCI
+        path.extend(node(3, 23, &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])); // NVMe
+        path.extend(hard_drive(guid, 2));
+        path.extend(node(4, 4, &[0x5C, 0])); // the file
+        path.extend(node(0x7F, 0xFF, &[]));
+        assert_eq!(device_path_partition(&path), Some(guid));
+    }
+
+    #[test]
+    fn no_guid_no_partition() {
+        // An MBR signature, a path ending early, a broken length.
+        assert_eq!(device_path_partition(&hard_drive([7; 16], 1)), None);
+        let mut ended = node(0x7F, 0xFF, &[]);
+        ended.extend(hard_drive([7; 16], 2));
+        assert_eq!(device_path_partition(&ended), None);
+        assert_eq!(device_path_partition(&[4, 1, 2, 0]), None);
+    }
+}

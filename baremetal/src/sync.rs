@@ -17,6 +17,12 @@ impl<T> SpinLock<T> {
         Self { locked: AtomicBool::new(false), value: UnsafeCell::new(value) }
     }
 
+    /// The lock if it is free now (where waiting could hang: with
+    /// interrupts off, on the way to a stop).
+    pub fn try_lock(&self) -> Option<Guard<'_, T>> {
+        self.locked.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).ok().map(|_| Guard { lock: self })
+    }
+
     pub fn lock(&self) -> Guard<'_, T> {
         while self.locked.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
             core::hint::spin_loop();

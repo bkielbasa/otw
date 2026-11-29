@@ -39,11 +39,17 @@ pub struct Partition {
     pub last_lba: u64,
     /// The GPT partition type (zeros: from an MBR, or the whole disk).
     pub type_guid: [u8; 16],
+    /// The partition's own GUID (GPT; zeros otherwise).
+    pub unique_guid: [u8; 16],
 }
 
 /// The GPT type of Windows' basic data partitions (NTFS, FAT):
 /// EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 as stored.
 pub const BASIC_DATA: [u8; 16] = [0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7];
+
+/// The GPT type of EFI system partitions:
+/// C12A7328-F81F-11D2-BA4B-00A0C93EC93B as stored.
+pub const ESP: [u8; 16] = [0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11, 0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b];
 
 /// The partitions in a disk's GPT.
 pub fn partitions(disk: &Arc<dyn Disk>) -> Vec<Partition> {
@@ -78,6 +84,7 @@ pub fn partitions(disk: &Arc<dyn Disk>) -> Vec<Partition> {
             first_lba: u64_at(e, 32),
             last_lba: u64_at(e, 40),
             type_guid: e[0..16].try_into().unwrap(),
+            unique_guid: e[16..32].try_into().unwrap(),
         });
     }
     found
@@ -99,7 +106,7 @@ pub fn mbr_partitions(disk: &Arc<dyn Disk>) -> Vec<(u8, Partition)> {
     }
     let sectors = disk.sectors();
     let make = |kind: u8, start: u64, count: u64| -> Option<(u8, Partition)> {
-        (start + count <= sectors).then(|| (kind, Partition { disk: disk.clone(), name: String::new(), first_lba: start, last_lba: start + count - 1, type_guid: [0; 16] }))
+        (start + count <= sectors).then(|| (kind, Partition { disk: disk.clone(), name: String::new(), first_lba: start, last_lba: start + count - 1, type_guid: [0; 16], unique_guid: [0; 16] }))
     };
     let mut found = Vec::new();
     for (kind, start, count) in primary {
@@ -137,7 +144,7 @@ fn boot_sector(partition: &Partition) -> Option<Vec<u8>> {
 /// of type 7, or the whole disk (no partition table).
 pub fn ntfs_partitions(disk: &Arc<dyn Disk>) -> Vec<Partition> {
     let gpt = partitions(disk);
-    let whole = Partition { disk: disk.clone(), name: String::new(), first_lba: 0, last_lba: disk.sectors().saturating_sub(1), type_guid: [0; 16] };
+    let whole = Partition { disk: disk.clone(), name: String::new(), first_lba: 0, last_lba: disk.sectors().saturating_sub(1), type_guid: [0; 16], unique_guid: [0; 16] };
     let candidates: Vec<Partition> = if !gpt.is_empty() {
         gpt.into_iter().filter(|p| p.type_guid == BASIC_DATA).collect()
     } else if boot_sector(&whole).is_some_and(|b| otw_vm::ntfs::is_ntfs_boot_sector(&b)) {

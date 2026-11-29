@@ -76,13 +76,18 @@ pub struct Desktop {
     /// The shell (desktop or folder window) was in use at the last step.
     shell_focused: bool,
     last_frame: u64,
+    /// The display adapter's changes the desktop has followed.
+    mode_generation: u64,
 }
 
 static DESKTOP: AtomicPtr<Desktop> = AtomicPtr::new(core::ptr::null_mut());
 
 pub fn run(system: &System) -> ! {
     let info = &system.info;
-    let (width, height) = (info.width, info.height);
+    // The screen as it is now: the kernel may have changed the firmware's
+    // mode already (the one kept for this start, vga::init).
+    let screen = crate::vga::screen().unwrap_or(crate::vga::Screen::of(info));
+    let (width, height) = (screen.width, screen.height);
     let started = apic::now_us();
     let mut shell = Shell::new(Some(Volume::drive_c()), Vec::new());
     shell.set_screen(width as i32, height as i32);
@@ -108,7 +113,7 @@ pub fn run(system: &System) -> ! {
         background: Surface::new(width as i32, height as i32, 24),
         background_stale: true,
         background_tasks: Vec::new(),
-        screen: ScreenCopy::new(info),
+        screen: ScreenCopy::new(&screen),
         stats: FrameStats::default(),
         dirty: true,
         width: width as i32,
@@ -116,6 +121,7 @@ pub fn run(system: &System) -> ! {
         had_programs: false,
         shell_focused: true,
         last_frame: 0,
+        mode_generation: otw_vm::win32::adapter::generation(),
     }));
     DESKTOP.store(desktop, Ordering::SeqCst);
     loop {
@@ -226,7 +232,40 @@ pub fn pump(block: bool) {
 }
 
 impl Desktop {
+    /// The screen changed mode (Settings, or a program's
+    /// ChangeDisplaySettings): the desktop takes the new size, and so does
+    /// every program (their windows are told, `user::screen_changed`).
+    fn follow_screen(&mut self) {
+        let generation = otw_vm::win32::adapter::generation();
+        if generation == self.mode_generation {
+            return;
+        }
+        self.mode_generation = generation;
+        let Some(screen) = crate::vga::screen() else {
+            return;
+        };
+        let (width, height) = (screen.width as i32, screen.height as i32);
+        log!("OTW kernel: the desktop follows the screen to {width}x{height}");
+        self.width = width;
+        self.height = height;
+        self.frame = Surface::new(width, height, 24);
+        self.background = Surface::new(width, height, 24);
+        self.screen = ScreenCopy::new(&screen);
+        self.input.pointer = (self.input.pointer.0.clamp(0, width - 1), self.input.pointer.1.clamp(0, height - 1));
+        self.shell.set_screen(width, height);
+        let running = RUNNING.lock().unwrap();
+        for r in &running.0 {
+            let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+            let mut shared = unsafe { &*r.shared }.borrow_mut();
+            otw_vm::win32::user::screen_changed(&mut shared.gui, width, height);
+        }
+        drop(running);
+        self.background_stale = true;
+        self.dirty = true;
+    }
+
     fn step(&mut self, block: bool) {
+        self.follow_screen();
         let pointer_before = self.input.pointer;
         let dirty_before = self.dirty;
         while let Some(byte) = io::ps2_poll() {
@@ -759,7 +798,7 @@ struct ScreenCopy {
 }
 
 impl ScreenCopy {
-    fn new(info: &crate::BootInfo) -> Self {
+    fn new(info: &crate::vga::Screen) -> Self {
         Self {
             framebuffer: info.framebuffer,
             width: info.width,

@@ -65,7 +65,7 @@ pub struct BootServices {
     install_protocol_interface: usize,
     reinstall_protocol_interface: usize,
     uninstall_protocol_interface: usize,
-    handle_protocol: usize,
+    pub handle_protocol: unsafe extern "efiapi" fn(Handle, *const Guid, *mut *mut c_void) -> Status,
     reserved: usize,
     register_protocol_notify: usize,
     locate_handle: usize,
@@ -87,6 +87,102 @@ pub struct BootServices {
     protocols_per_handle: usize,
     locate_handle_buffer: usize,
     pub locate_protocol: unsafe extern "efiapi" fn(*const Guid, *mut c_void, *mut *mut c_void) -> Status,
+}
+
+pub const LOADED_IMAGE_GUID: Guid = Guid(0x5b1b31a1, 0x9562, 0x11d2, [0x8e, 0x3f, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b]);
+pub const DEVICE_PATH_GUID: Guid = Guid(0x09576e91, 0x6d3f, 0x11d2, [0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b]);
+pub const SIMPLE_FILE_SYSTEM_GUID: Guid = Guid(0x964e5b22, 0x6459, 0x11d2, [0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b]);
+
+/// EFI_LOADED_IMAGE_PROTOCOL, as far as the device the kernel was loaded
+/// from.
+#[repr(C)]
+pub struct LoadedImage {
+    pub revision: u32,
+    pub parent_handle: Handle,
+    pub system_table: *mut SystemTable,
+    pub device_handle: Handle,
+}
+
+#[repr(C)]
+pub struct SimpleFileSystem {
+    pub revision: u64,
+    pub open_volume: unsafe extern "efiapi" fn(*mut SimpleFileSystem, *mut *mut File) -> Status,
+}
+
+/// EFI_FILE_PROTOCOL, as far as reading.
+#[repr(C)]
+pub struct File {
+    pub revision: u64,
+    pub open: unsafe extern "efiapi" fn(*mut File, *mut *mut File, *const u16, u64, u64) -> Status,
+    pub close: unsafe extern "efiapi" fn(*mut File) -> Status,
+    delete: usize,
+    pub read: unsafe extern "efiapi" fn(*mut File, *mut usize, *mut c_void) -> Status,
+}
+
+/// The GPT partition GUID of the partition the kernel was loaded from
+/// (from its device's device path), if the firmware says.
+pub unsafe fn boot_partition(image: Handle, system: *mut SystemTable) -> Option<[u8; 16]> {
+    let boot = (*system).boot_services;
+    let mut loaded: *mut c_void = core::ptr::null_mut();
+    if ((*boot).handle_protocol)(image, &LOADED_IMAGE_GUID, &mut loaded) != SUCCESS || loaded.is_null() {
+        return None;
+    }
+    let device = (*(loaded as *mut LoadedImage)).device_handle;
+    let mut path: *mut c_void = core::ptr::null_mut();
+    if ((*boot).handle_protocol)(device, &DEVICE_PATH_GUID, &mut path) != SUCCESS || path.is_null() {
+        return None;
+    }
+    // The nodes up to the end node, at most 1 KiB.
+    let start = path as *const u8;
+    let mut length = 0usize;
+    while length + 4 <= 1024 {
+        let kind = *start.add(length);
+        let node = core::ptr::read_unaligned(start.add(length + 2) as *const u16) as usize;
+        if node < 4 || length + node > 1024 {
+            break;
+        }
+        length += node;
+        if kind == 0x7F {
+            break;
+        }
+    }
+    otw_vm::filesystem::device_path_partition(core::slice::from_raw_parts(start, length))
+}
+
+/// Read the start of file `path` (`\EFI\...`) into `buffer` from the
+/// partition the kernel was loaded from; how many bytes, or None.
+pub unsafe fn read_boot_file(image: Handle, system: *mut SystemTable, path: &str, buffer: &mut [u8]) -> Option<usize> {
+    let boot = (*system).boot_services;
+    let mut loaded: *mut c_void = core::ptr::null_mut();
+    if ((*boot).handle_protocol)(image, &LOADED_IMAGE_GUID, &mut loaded) != SUCCESS || loaded.is_null() {
+        return None;
+    }
+    let device = (*(loaded as *mut LoadedImage)).device_handle;
+    let mut fs: *mut c_void = core::ptr::null_mut();
+    if ((*boot).handle_protocol)(device, &SIMPLE_FILE_SYSTEM_GUID, &mut fs) != SUCCESS || fs.is_null() {
+        return None;
+    }
+    let fs = fs as *mut SimpleFileSystem;
+    let mut root: *mut File = core::ptr::null_mut();
+    if ((*fs).open_volume)(fs, &mut root) != SUCCESS || root.is_null() {
+        return None;
+    }
+    let mut name = [0u16; 64];
+    for (slot, unit) in name.iter_mut().take(63).zip(path.encode_utf16()) {
+        *slot = unit;
+    }
+    let mut file: *mut File = core::ptr::null_mut();
+    let opened = ((*root).open)(root, &mut file, name.as_ptr(), 1, 0);
+    let mut read = None;
+    if opened == SUCCESS && !file.is_null() {
+        let mut size = buffer.len();
+        if ((*file).read)(file, &mut size, buffer.as_mut_ptr() as *mut c_void) == SUCCESS {
+            read = Some(size.min(buffer.len()));
+        }
+        ((*file).close)(file);
+    }
+    ((*root).close)(root);
+    read
 }
 
 #[repr(C)]

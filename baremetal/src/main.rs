@@ -36,6 +36,7 @@ mod smp;
 mod sync;
 mod system;
 mod uefi;
+mod vga;
 mod umip;
 mod user;
 mod virtio_net;
@@ -64,6 +65,12 @@ pub struct BootInfo {
     pub trampoline: u64,
     /// The end of physical memory (RAM and framebuffer).
     pub memory_end: u64,
+    /// The firmware's screen modes with a framebuffer (width, height).
+    pub modes: [(u16, u16); 64],
+    pub mode_count: usize,
+    /// The GPT GUID of the partition the kernel was loaded from (the EFI
+    /// system partition where the screen mode is kept), if known.
+    pub boot_partition: Option<[u8; 16]>,
 }
 
 /// A region of the firmware's memory map.
@@ -252,7 +259,7 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
         io::ps2_route_interrupts(&machine);
     }
 
-    let (disks, drive_c) = find_disks();
+    let (disks, drive_c) = find_disks(info.boot_partition);
     log!("OTW kernel: disks found ({} ms)", ms_since_start());
     // A profile of where the CPUs' time goes, in the status report every
     // ten seconds (a kernel built with OTW_PROFILE=1).
@@ -283,13 +290,14 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
         apic::cpu_count(),
         disks.join(", ")
     );
+    vga::init(&info, &pci::scan());
     let system = System { info, cpus: apic::cpu_count(), disks, drive_c, notes };
     desktop::run(&system)
 }
 
 /// The disks on NVMe and AHCI controllers, and drive C: among their
 /// partitions.
-fn find_disks() -> (Vec<String>, Option<disk::fat32::Fat32FileSystem>) {
+fn find_disks(boot_partition: Option<[u8; 16]>) -> (Vec<String>, Option<disk::fat32::Fat32FileSystem>) {
     let mut disks: Vec<Arc<dyn disk::Disk>> = Vec::new();
     for device in pci::scan() {
         match (device.class, device.subclass, device.interface) {
@@ -311,6 +319,15 @@ fn find_disks() -> (Vec<String>, Option<disk::fat32::Fat32FileSystem>) {
         disk::find_ntfs(disk);
         for partition in disk::partitions(disk) {
             log!("OTW kernel:   partition {:?} at sector {}", partition.name, partition.first_lba);
+            // The EFI system partition the kernel was loaded from (not
+            // another system's): where the screen mode for the next start
+            // is kept, and where the boot path reads it.
+            if partition.type_guid == disk::ESP && Some(partition.unique_guid) == boot_partition {
+                let volume = Arc::new(disk::PartitionVolume::new(&partition));
+                if let Ok(fs) = disk::fat32::Fat32FileSystem::from_volume(volume) {
+                    vga::set_esp(fs);
+                }
+            }
             if drive_c.is_none() && partition.name == "OTW-C" {
                 let volume = Arc::new(disk::PartitionVolume::new(&partition));
                 match disk::fat32::Fat32FileSystem::from_volume(volume) {
@@ -338,7 +355,13 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         halt();
     }
     let gop = gop as *mut uefi::GraphicsOutput;
-    choose_mode(gop);
+    // The mode chosen in Settings, kept on this partition.
+    let mut saved = [0u8; 32];
+    let wanted = uefi::read_boot_file(image, system, "\\EFI\\OTW\\DISPLAY.TXT", &mut saved)
+        .and_then(|n| core::str::from_utf8(&saved[..n]).ok())
+        .and_then(otw_vm::win32::adapter::Mode::parse);
+    let (modes, mode_count) = choose_mode(gop, wanted);
+    let boot_partition = uefi::boot_partition(image, system);
     let mode = &*(*gop).mode;
     let mode_info = &*mode.info;
     let rsdp = uefi::find_acpi(system);
@@ -404,15 +427,22 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         rsdp,
         trampoline,
         memory_end,
+        modes,
+        mode_count,
+        boot_partition,
     };
     (info, regions, count)
 }
 
-/// The largest mode up to 1920x1080 with a linear framebuffer (the
-/// firmware's own if none).
-unsafe fn choose_mode(gop: *mut uefi::GraphicsOutput) {
+/// The mode chosen in Settings (`wanted`) when the firmware has it, else
+/// the largest mode up to 1920x1080 with a linear framebuffer (the
+/// firmware's own if none). Returns the modes with a framebuffer.
+unsafe fn choose_mode(gop: *mut uefi::GraphicsOutput, wanted: Option<otw_vm::win32::adapter::Mode>) -> ([(u16, u16); 64], usize) {
     let mode = &*(*gop).mode;
     let mut best: Option<(u32, u32)> = None;
+    let mut chosen = None;
+    let mut modes = [(0u16, 0u16); 64];
+    let mut count = 0;
     for number in 0..mode.max_mode {
         let mut size = 0usize;
         let mut info: *const uefi::ModeInformation = core::ptr::null();
@@ -420,19 +450,31 @@ unsafe fn choose_mode(gop: *mut uefi::GraphicsOutput) {
             continue;
         }
         let info = &*info;
-        if info.pixel_format > 1 || info.horizontal_resolution > 1920 || info.vertical_resolution > 1080 {
+        let (width, height) = (info.horizontal_resolution, info.vertical_resolution);
+        if info.pixel_format > 1 || width > 4096 || height > 4096 {
             continue;
         }
-        let pixels = info.horizontal_resolution * info.vertical_resolution;
+        if count < modes.len() && !modes[..count].contains(&(width as u16, height as u16)) {
+            modes[count] = (width as u16, height as u16);
+            count += 1;
+        }
+        if wanted.is_some_and(|m| (m.width, m.height) == (width, height)) {
+            chosen = Some(number);
+        }
+        if width > 1920 || height > 1080 {
+            continue;
+        }
+        let pixels = width * height;
         if best.is_none_or(|(_, area)| pixels > area) {
             best = Some((number, pixels));
         }
     }
-    if let Some((number, _)) = best {
+    if let Some(number) = chosen.or(best.map(|(number, _)| number)) {
         if number != mode.mode {
             ((*gop).set_mode)(gop, number);
         }
     }
+    (modes, count)
 }
 
 pub fn halt() -> ! {
@@ -447,7 +489,17 @@ pub fn fatal(message: &str) -> ! {
     log!("OTW kernel: stopped: {message}");
     let info = BOOT_INFO.load(Ordering::SeqCst);
     if !info.is_null() {
-        unsafe { screen::blue_screen(&*info, message) };
+        // The screen as it is now (the mode may have changed since the
+        // start), else as the firmware left it.
+        let mut now = unsafe { *info };
+        if let Some(screen) = vga::try_screen() {
+            now.framebuffer = screen.framebuffer;
+            now.width = screen.width;
+            now.height = screen.height;
+            now.stride = screen.stride;
+            now.bgr = screen.bgr;
+        }
+        unsafe { screen::blue_screen(&now, message) };
     }
     halt()
 }
