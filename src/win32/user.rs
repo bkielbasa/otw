@@ -489,6 +489,21 @@ pub fn child_at(gui: &GuiState, hwnd: u32, sx: i32, sy: i32) -> u32 {
     current
 }
 
+/// The windows a program shows on the taskbar, in its order: visible
+/// top-level windows with a title (minimized ones too).
+pub fn taskbar_windows(gui: &GuiState) -> impl Iterator<Item = &GuestWindow> {
+    gui.windows.iter().filter(|w| w.visible && w.parent == 0 && w.style & WS_CHILD == 0 && !w.title.is_empty())
+}
+
+/// The user clicked a window's taskbar button: the program's own thread
+/// brings it back if minimized and activates it (`fetch_message`).
+pub fn activate_from_taskbar(gui: &mut GuiState, hwnd: u32) {
+    if gui.window(hwnd).is_some() {
+        gui.pending_activate = Some(hwnd);
+        gui.dirty = true;
+    }
+}
+
 /// Topmost visible top-level window under a screen point.
 pub fn top_level_at(gui: &GuiState, sx: i32, sy: i32) -> Option<u32> {
     gui.windows
@@ -7706,6 +7721,27 @@ mod tests {
         // made later goes to the bottom of its siblings.
         gui.windows = vec![child(0x30, 0x10), child(0x20, 0x10), child(0x21, 0x20), GuestWindow { hwnd: 0x10, ..Default::default() }];
         assert_eq!(paint_order(&gui), vec![0x10, 0x20, 0x21, 0x30]);
+    }
+
+    #[test]
+    fn taskbar_buttons_are_titled_top_level_windows_and_bring_theirs_back() {
+        let mut gui = GuiState::default();
+        let window = |hwnd: u32, title: &str| GuestWindow { hwnd, title: title.into(), visible: true, ..Default::default() };
+        gui.windows = vec![
+            window(0x10, "Untitled - Notepad"),
+            window(0x20, ""),
+            GuestWindow { parent: 0x10, ..window(0x30, "Edit") },
+            GuestWindow { visible: false, ..window(0x40, "Hidden") },
+            GuestWindow { minimized: true, ..window(0x50, "Find") },
+        ];
+        let buttons: Vec<u32> = taskbar_windows(&gui).map(|w| w.hwnd).collect();
+        assert_eq!(buttons, [0x10, 0x50], "a minimized window keeps its button");
+        // Clicking one: the program's thread restores and activates it.
+        activate_from_taskbar(&mut gui, 0x50);
+        assert_eq!(gui.pending_activate, Some(0x50));
+        gui.pending_activate = None;
+        activate_from_taskbar(&mut gui, 0x99);
+        assert_eq!(gui.pending_activate, None, "a window gone meanwhile");
     }
 
     /// Memory of a program on the desktop (a host is there), noting how

@@ -498,16 +498,37 @@ impl Desktop {
         }
         each_program(|shared, name| {
             tasks.extend(
-                shared
-                    .gui
-                    .windows
-                    .iter()
-                    .filter(|w| w.visible && w.parent == 0 && w.style & WS_CHILD == 0 && !w.title.is_empty())
+                otw_vm::win32::user::taskbar_windows(&shared.gui)
                     .map(|w| Task { label: w.title.clone(), active: w.hwnd == shared.gui.active_hwnd, program: String::from(name) }),
             );
             false
         });
         tasks
+    }
+
+    /// The taskbar button `index` (of `tasks`) was clicked: its program
+    /// comes to the front, and its window is brought back and activated.
+    fn activate_task(&self, index: usize) {
+        let mut running = RUNNING.lock().unwrap();
+        let list = &mut running.0;
+        let mut seen = 0;
+        for at in 0..list.len() {
+            let r = &list[at];
+            let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
+            let mut shared = unsafe { &*r.shared }.borrow_mut();
+            let hwnd = otw_vm::win32::user::taskbar_windows(&shared.gui).nth(index - seen).map(|w| w.hwnd);
+            match hwnd {
+                Some(hwnd) => {
+                    otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
+                    drop(shared);
+                    drop(_hold);
+                    let front = list.remove(at);
+                    list.push(front);
+                    return;
+                }
+                None => seen += otw_vm::win32::user::taskbar_windows(&shared.gui).count(),
+            }
+        }
     }
 
     /// The pointer's shape: the shell's over its own parts, else that of
@@ -692,6 +713,12 @@ impl Desktop {
                     } else {
                         self.shell.pointer_up(x, y, button, over)
                     };
+                    if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
+                        log!("OTW kernel: [input] {button:?} {} at {x},{y} over {over}: {outcome:?}, menu {}, focus {}", if now { "down" } else { "up" }, self.shell.menu_open(), self.shell.has_focus());
+                    }
+                    if let (PointerOutcome::Task(index), true) = (outcome, now) {
+                        self.activate_task(index);
+                    }
                     if matches!(outcome, PointerOutcome::Unhandled) && self.has_programs() {
                         if now {
                             self.shell.focus_program();
@@ -727,6 +754,9 @@ impl Desktop {
                     return !released && self.shell.key(Key::Logo, self.input.mods);
                 }
                 let to_program = self.has_programs() && !self.shell.wants_keyboard();
+                if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
+                    log!("OTW kernel: [input] key {scan:#x} {} extended {extended}: to the program {to_program}, menu {}", if released { "up" } else { "down" }, self.shell.menu_open());
+                }
                 if to_program {
                     if let Some(vk) = virtual_key(scan, extended) {
                         let ch = if released {
