@@ -60,7 +60,7 @@ pub fn report() {
     let runners = RUNNERS.lock().unwrap();
     for &runner in runners.iter() {
         let runner = unsafe { &*(runner as *const Runner) };
-        let _hold = otw_vm::kernel::lock::Hold::new(&runner.lock);
+        let _hold = otw_vm::kernel::lock::Hold::urgent(&runner.lock);
         let mut recent = runner.recent_calls(6);
         recent.reverse();
         let mut counts: Vec<(String, u64)> = core::mem::take(&mut *runner.counts.borrow_mut()).into_iter().collect();
@@ -118,7 +118,7 @@ pub fn profile_report() {
     let mut spaces: Vec<(u64, String, Vec<(String, u64, u64, Vec<(u32, String)>)>)> = Vec::new();
     for &runner in runners.iter() {
         let runner = unsafe { &*(runner as *const Runner) };
-        let _hold = otw_vm::kernel::lock::Hold::new(&runner.lock);
+        let _hold = otw_vm::kernel::lock::Hold::urgent(&runner.lock);
         let modules = runner
             .modules
             .borrow()

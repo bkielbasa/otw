@@ -32,6 +32,10 @@ struct Owner {
     name: String,
     /// Threads waiting for it (a release wakes one only then).
     waiting: usize,
+    /// Of those, the ones that go first (`acquire_urgent`: the desktop,
+    /// which the user waits on): while one waits, no other thread takes
+    /// the lock, however often the program's own threads come back for it.
+    urgent: usize,
 }
 
 #[derive(Default)]
@@ -96,6 +100,20 @@ impl BigLock {
     /// Take the lock (again, if this host thread holds it).
     #[track_caller]
     pub fn acquire(self: &Arc<Self>) {
+        self.acquire_as(false);
+    }
+
+    /// Take the lock before any thread that is not urgent itself: for the
+    /// desktop, which must not wait behind a busy program's threads (they
+    /// take the lock again and again; one waking up to take it would find
+    /// it taken once more, for seconds).
+    #[track_caller]
+    pub fn acquire_urgent(self: &Arc<Self>) {
+        self.acquire_as(true);
+    }
+
+    #[track_caller]
+    fn acquire_as(self: &Arc<Self>, urgent: bool) {
         let me = std::thread::current().id();
         // Briefly spin before sleeping: the lock is held for short spells
         // (a system call), and waking a sleeper costs more.
@@ -106,15 +124,23 @@ impl BigLock {
             std::hint::spin_loop();
         }
         let mut owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
-        if owner.thread.is_some_and(|t| t != me) {
+        // Taken by another thread, or left for an urgent one (a thread
+        // holding it already takes it again in any case).
+        let blocked = |owner: &Owner| match owner.thread {
+            Some(t) => t != me,
+            None => !urgent && owner.urgent > 0,
+        };
+        if blocked(&owner) {
             let started = std::time::Instant::now();
             let holder = self.doing.load(std::sync::atomic::Ordering::Relaxed);
             let taken_at = self.taken_at.load(std::sync::atomic::Ordering::Relaxed);
             owner.waiting += 1;
-            while owner.thread.is_some_and(|t| t != me) {
+            owner.urgent += usize::from(urgent);
+            while blocked(&owner) {
                 owner = self.free.wait(owner).unwrap_or_else(|p| p.into_inner());
             }
             owner.waiting -= 1;
+            owner.urgent -= usize::from(urgent);
             if let Some(threshold) = long_wait_threshold() {
                 let ms = started.elapsed().as_millis() as u64;
                 if ms >= threshold {
@@ -174,7 +200,10 @@ impl BigLock {
                     }
                 });
             }
-            if owner.waiting > 0 {
+            if owner.urgent > 0 {
+                // The one woken must be the urgent one.
+                self.free.notify_all();
+            } else if owner.waiting > 0 {
                 self.free.notify_one();
             }
         }
@@ -274,6 +303,15 @@ impl Hold {
         ACTIVE.with(|active| active.borrow_mut().push(lock.clone()));
         Self(lock.clone())
     }
+
+    /// Take the lock ahead of the process's own threads
+    /// (`BigLock::acquire_urgent`): the desktop looking at a program.
+    #[track_caller]
+    pub fn urgent(lock: &Arc<BigLock>) -> Self {
+        lock.acquire_urgent();
+        ACTIVE.with(|active| active.borrow_mut().push(lock.clone()));
+        Self(lock.clone())
+    }
 }
 
 impl Drop for Hold {
@@ -320,6 +358,87 @@ mod tests {
         lock.release();
         assert!(lock.held());
         lock.release();
+        assert!(!lock.held());
+    }
+
+    /// Wait (a while at most) until the lock's state is as `f` says.
+    fn until(lock: &BigLock, f: impl Fn(&Owner) -> bool) {
+        let started = std::time::Instant::now();
+        while !f(&lock.owner.lock().unwrap()) {
+            assert!(started.elapsed() < std::time::Duration::from_secs(10), "the lock never got there");
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn an_urgent_thread_goes_before_threads_coming_back_for_the_lock() {
+        // The desktop waits for a program's lock while the program's
+        // threads keep taking it: when it is given up, the desktop gets it,
+        // not the next of the program's threads (which used to take it
+        // first, over and over, leaving the desktop waiting for seconds).
+        let lock = BigLock::new();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        lock.acquire();
+        let urgent = {
+            let (lock, order) = (lock.clone(), order.clone());
+            std::thread::spawn(move || {
+                lock.acquire_urgent();
+                order.lock().unwrap().push("desktop");
+                lock.release();
+            })
+        };
+        until(&lock, |o| o.urgent == 1);
+        let program = {
+            let (lock, order) = (lock.clone(), order.clone());
+            std::thread::spawn(move || {
+                lock.acquire();
+                order.lock().unwrap().push("program");
+                lock.release();
+            })
+        };
+        until(&lock, |o| o.waiting == 2);
+        lock.release();
+        urgent.join().unwrap();
+        program.join().unwrap();
+        assert_eq!(*order.lock().unwrap(), ["desktop", "program"]);
+    }
+
+    #[test]
+    fn a_free_lock_is_left_to_a_waiting_urgent_thread() {
+        // Between the release and the urgent thread waking up, the lock
+        // is free: a thread of the program arriving then must not take it.
+        let lock = BigLock::new();
+        lock.owner.lock().unwrap().urgent = 1;
+        let other = lock.clone();
+        let taken = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let thread = {
+            let taken = taken.clone();
+            std::thread::spawn(move || {
+                other.acquire();
+                taken.store(true, std::sync::atomic::Ordering::SeqCst);
+                other.release();
+            })
+        };
+        until(&lock, |o| o.waiting == 1);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(!taken.load(std::sync::atomic::Ordering::SeqCst), "took a lock an urgent thread waits for");
+        // The urgent thread has had it: the others go on.
+        lock.owner.lock().unwrap().urgent = 0;
+        lock.free.notify_all();
+        thread.join().unwrap();
+        assert!(taken.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn an_urgent_thread_takes_a_lock_it_holds_again() {
+        let lock = BigLock::new();
+        let hold = Hold::urgent(&lock);
+        lock.acquire_urgent();
+        lock.acquire();
+        assert_eq!(lock.owner.lock().unwrap().depth, 3);
+        lock.release();
+        lock.release();
+        drop(hold);
         assert!(!lock.held());
     }
 

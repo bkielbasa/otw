@@ -305,7 +305,7 @@ fn end_session(user: &otw_vm::win32::security::Token) {
     {
         let running = RUNNING.lock().unwrap();
         for r in &running.0 {
-            let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+            let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
             let shared = unsafe { &*r.shared }.borrow();
             if shared.token.user.sid == user.user.sid {
                 ended.push((shared.pid, r.name.clone()));
@@ -377,7 +377,7 @@ impl Desktop {
         self.shell.set_screen(width, height);
         let running = RUNNING.lock().unwrap();
         for r in &running.0 {
-            let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+            let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
             let mut shared = unsafe { &*r.shared }.borrow_mut();
             otw_vm::win32::user::screen_changed(&mut shared.gui, width, height);
         }
@@ -618,7 +618,7 @@ impl Desktop {
         let target = at
             .and_then(|(x, y)| {
                 list.iter().rposition(|r| {
-                    let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+                    let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
                     top_level_at(&unsafe { &*r.shared }.borrow().gui, x, y).is_some()
                 })
             })
@@ -627,7 +627,7 @@ impl Desktop {
             // not take them).
             .or_else(|| {
                 list.iter().rposition(|r| {
-                    let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+                    let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
                     has_window(&unsafe { &*r.shared }.borrow().gui)
                 })
             })
@@ -638,7 +638,7 @@ impl Desktop {
             list.push(front);
         }
         let r = if matches!(event, RawInput::Button { down: true, .. }) { list.last().unwrap() } else { &list[index] };
-        let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+        let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
         let mut shared = unsafe { &*r.shared }.borrow_mut();
         if let (RawInput::Move { .. }, Some(RawInput::Move { .. })) = (event, shared.gui.input.back()) {
             shared.gui.input.pop_back();
@@ -766,7 +766,7 @@ impl Desktop {
 fn deactivate_programs() {
     let running = RUNNING.lock().unwrap();
     for r in &running.0 {
-        let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+        let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
         let mut shared = unsafe { &*r.shared }.borrow_mut();
         if shared.gui.active_hwnd != 0 {
             shared.gui.pending_deactivate = true;
@@ -779,7 +779,7 @@ fn deactivate_programs() {
 fn each_program(mut f: impl FnMut(&SharedState, &str) -> bool) {
     let running = RUNNING.lock().unwrap();
     for r in &running.0 {
-        let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+        let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
         let shared = unsafe { &*r.shared }.borrow();
         if f(&shared, &r.name) {
             break;
@@ -792,14 +792,14 @@ fn each_program(mut f: impl FnMut(&SharedState, &str) -> bool) {
 fn program_shape(at: Option<(i32, i32)>) -> Option<Shape> {
     let running = RUNNING.lock().unwrap();
     let r = running.0.iter().rev().find(|r| {
-        let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+        let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
         let shared = unsafe { &*r.shared }.borrow();
         match at {
             Some((x, y)) => top_level_at(&shared.gui, x, y).is_some(),
             None => !r.background && has_window(&shared.gui),
         }
     })?;
-    let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+    let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
     let shared = unsafe { &*r.shared }.borrow();
     Some(otw_vm::win32::cursor::program_shape(&shared))
 }
@@ -811,7 +811,7 @@ fn programs_changed() -> bool {
     let running = RUNNING.lock().unwrap();
     let mut changed = false;
     for r in &running.0 {
-        let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+        let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
         match unsafe { &*r.shared }.try_borrow_mut() {
             Ok(mut shared) => changed |= core::mem::replace(&mut shared.gui.dirty, false),
             Err(_) => changed = true,
