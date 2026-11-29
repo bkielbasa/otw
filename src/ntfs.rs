@@ -24,6 +24,7 @@
 mod index;
 mod lznt1;
 mod record;
+mod wof;
 mod write;
 
 #[cfg(test)]
@@ -1096,15 +1097,33 @@ impl NtfsFileSystem {
             }
             return Ok(Vec::new());
         };
-        // Name surrogates (links, junctions) are not followed; other tags
-        // (deduplicated or WOF-compressed system files) keep data elsewhere.
-        if tag != 0 && (tag & 0x2000_0000 != 0 || data.size() == 0) {
-            return Err(NtfsError::ReparsePoint(path.to_string(), tag));
-        }
         if data.size() > MAX_READ {
             return Err(NtfsError::TooLarge(data.size()));
         }
+        if tag == wof::IO_REPARSE_TAG_WOF {
+            return self.read_wof(&inode, &data, 0, data.size() as usize);
+        }
+        // Name surrogates (links, junctions) are not followed; other tags
+        // (deduplicated files, say) keep data elsewhere.
+        if tag != 0 && (tag & 0x2000_0000 != 0 || data.size() == 0) {
+            return Err(NtfsError::ReparsePoint(path.to_string(), tag));
+        }
         self.read_attr(&data, 0, data.size() as usize)
+    }
+
+    /// Part of a file Windows compressed with WOF (its unnamed stream is
+    /// sparse and holds nothing: the data is in `WofCompressedData`).
+    fn read_wof(&self, inode: &Inode, data: &Attr, offset: u64, len: usize) -> Result<Vec<u8>, NtfsError> {
+        let reparse = inode.stream(ATTR_REPARSE_POINT, &[])?.ok_or_else(|| corrupt("a reparse point without its data"))?;
+        let reparse = self.read_attr(&reparse, 0, reparse.size().min(1024) as usize)?;
+        let algorithm = wof::algorithm(&reparse)?;
+        let name: Vec<u16> = wof::STREAM.encode_utf16().collect();
+        let stream = inode.stream(ATTR_DATA, &name)?.ok_or_else(|| corrupt("a WOF compressed file without its compressed data"))?;
+        if stream.size() > MAX_READ {
+            return Err(NtfsError::TooLarge(stream.size()));
+        }
+        let compressed = self.read_attr(&stream, 0, stream.size() as usize)?;
+        wof::read(&compressed, data.size(), algorithm, offset, len)
     }
 
     /// Part of a file: up to `len` bytes from `offset`.
@@ -1117,6 +1136,9 @@ impl NtfsFileSystem {
         let len = (len as u64).min(data.size().saturating_sub(offset)) as usize;
         if len == 0 {
             return Ok(Vec::new());
+        }
+        if inode.reparse_tag() == wof::IO_REPARSE_TAG_WOF {
+            return self.read_wof(&inode, &data, offset, len);
         }
         self.read_attr(&data, offset, len)
     }

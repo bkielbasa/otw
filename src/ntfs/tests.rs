@@ -865,6 +865,50 @@ fn reparse_points_are_reported_not_followed() {
 }
 
 #[test]
+fn wof_compressed_files_read_their_compressed_stream() {
+    // What `compact /exe` (and CompactOS) leave: a reparse point naming
+    // the algorithm, a sparse empty unnamed stream of the file's size, the
+    // data in WofCompressedData. Read before as the zeros of the sparse
+    // stream; here with chunks stored as they are (XPRESS itself is tested
+    // in `wof`).
+    let (volume, fs) = fresh();
+    let plain = pattern(10_000, 9);
+    fs.write_file("/notepad.exe", b"placeholder").unwrap();
+    let mut stream = Vec::new();
+    for at in [4096u32, 8192] {
+        stream.extend(at.to_le_bytes());
+    }
+    stream.extend(&plain);
+    let reparse: Vec<u8> = [0x8000_0017u32, 16, 1, 2, 1, 0].iter().flat_map(|w| w.to_le_bytes()).collect();
+    let lcn = clusters(&fs, 3);
+    let mut stored = stream.clone();
+    stored.resize(3 * 4096, 0);
+    volume.write_at(lcn * 4096, &stored).unwrap();
+    let size = plain.len() as u64;
+    edit_record(&fs, "/notepad.exe", |image| {
+        let mut data = image.get(ATTR_DATA, &[]).unwrap().clone();
+        data.flags = ATTR_FLAG_SPARSE;
+        data.value = AttrValue::NonResident(NonResident { first_vcn: 0, last_vcn: 2, runs: vec![Run { vcn: 0, lcn: None, len: 3 }], allocated: 3 * 4096, size, initialized: size, compression_unit: 0 });
+        image.set(data);
+        let mut wof = non_resident(ATTR_DATA, "WofCompressedData", lcn, 3, stream.len() as u64, 4096);
+        wof.instance = 7;
+        image.add(wof);
+        image.add(resident(ATTR_REPARSE_POINT, "", reparse.clone()));
+    });
+    let fs2 = reopen(&volume);
+    assert_eq!(fs2.entry("/notepad.exe").unwrap().size, size);
+    assert_eq!(fs2.read_file("/notepad.exe").unwrap(), plain);
+    assert_eq!(fs2.read_file_at("/notepad.exe", 4000, 200).unwrap(), plain[4000..4200]);
+    // LZX is not read: an error, never zeros.
+    let lzx: Vec<u8> = [0x8000_0017u32, 16, 1, 2, 1, 1].iter().flat_map(|w| w.to_le_bytes()).collect();
+    edit_record(&fs, "/notepad.exe", |image| {
+        image.remove(ATTR_REPARSE_POINT, &[]);
+        image.add(resident(ATTR_REPARSE_POINT, "", lzx));
+    });
+    assert!(matches!(reopen(&volume).read_file("/notepad.exe"), Err(NtfsError::Unsupported(_))));
+}
+
+#[test]
 fn times_come_from_standard_information() {
     let (_, mut fs) = fresh();
     fs.set_clock(|| 1_750_000_000);
