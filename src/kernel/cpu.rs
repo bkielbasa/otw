@@ -759,27 +759,20 @@ fn emulate(
             // DEP: the TLB would not let a block be fetched (nothing of it
             // ran). Let code run there if it is code and start the block
             // again, else an access violation (execute).
-            let denied = state.borrow().denied_fetch.as_ref().is_some_and(|slot| slot.swap(super::space::NO_FETCH, Ordering::SeqCst) != super::space::NO_FETCH);
+            let denied_page = state.borrow().denied_fetch.as_ref().map(|slot| slot.swap(super::space::NO_FETCH, Ordering::SeqCst)).filter(|&page| page != super::space::NO_FETCH);
             // The block that could not be fetched starts at the restored
-            // instruction pointer: its first page, or, for a block that
-            // starts near a page's end (blocks stop 32 bytes before it),
-            // the next page an instruction runs into. Anything else is not
-            // DEP's (a denied fetch may have been a mere probe).
-            let target = (denied && result == Err(uc_error::EXCEPTION)).then(|| {
+            // instruction pointer; the page denied is its first or, for a
+            // block that runs on into the next page (wherever in its page
+            // it starts), that next one. Anything else is not DEP's (a
+            // denied fetch may have been a mere probe).
+            let target = (result == Err(uc_error::EXCEPTION)).then(|| {
                 let x64 = state.borrow().x64;
                 let rip = uc.reg_read(if x64 { Reg::RIP } else { Reg::EIP }).unwrap_or(0);
-                let space = state.borrow().process.space.clone();
-                if !space.may_execute(rip) {
-                    Some((rip, rip))
-                } else if rip & 0xFFF >= 0xFA0 && !space.may_execute((rip | 0xFFF) + 1) {
-                    Some((rip, (rip | 0xFFF) + 1))
-                } else {
-                    None
-                }
+                denied_target(rip, denied_page?).map(|target| (rip, target))
             }).flatten();
             if std::env::var_os("OTW_TRACE_DEP").is_some() && result.is_err() {
                 let rip = uc.reg_read(Reg::RIP).unwrap_or(0);
-                eprintln!("[dep] stopped: {result:?}, denied {denied}, rip {rip:#x}, eip {:#x}, target {target:x?}", uc.reg_read(Reg::EIP).unwrap_or(0));
+                eprintln!("[dep] stopped: {result:?}, denied {denied_page:x?}, rip {rip:#x}, eip {:#x}, target {target:x?}", uc.reg_read(Reg::EIP).unwrap_or(0));
             }
             if let Some((rip, target)) = target {
                 lock.reacquire(depth);
@@ -1473,6 +1466,17 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
             None => {
                 let mut state = run.borrow_mut();
                 if let Err(error) = result {
+                    if std::env::var_os("OTW_TRACE_FAULTS").is_some() {
+                        let rip = self.uc.reg_read(unicorn_engine::RegisterX86::RIP).unwrap_or(0);
+                        let mut bytes = [0u8; 16];
+                        let _ = self.uc.mem_read(rip, &mut bytes);
+                        let reg = |r| self.uc.reg_read(r).unwrap_or(0);
+                        use unicorn_engine::RegisterX86 as R;
+                        eprintln!(
+                            "[eh] thread {id}: {error:?} at {rip:#x}: {bytes:02x?} rax={:#x} rcx={:#x} rdx={:#x} rsp={:#x}, stack: {}",
+                            reg(R::RAX), reg(R::RCX), reg(R::RDX), reg(R::RSP), stack_returns(self.uc)
+                        );
+                    }
                     if state.error.is_none() && state.exit_code.is_none() {
                         state.error = Some(format!("thread {id} failed: {error:?}"));
                     }
@@ -2023,6 +2027,22 @@ impl<'a> Process<'a> {
             exit_code,
             api_calls: state.api_calls,
         }))
+    }
+}
+
+/// The address DEP stopped a block at `rip` for, given the page its TLB
+/// would not let run code: the block's own page (from `rip` itself) or
+/// the next page, which a block starting anywhere in its page may run
+/// into (Firefox's JIT code ran from 0x...f8a into a page it had just made
+/// writable and runnable again). `None` for any other page.
+fn denied_target(rip: u64, denied_page: u64) -> Option<u64> {
+    let page = rip & !0xFFF;
+    if denied_page == page {
+        Some(rip)
+    } else if denied_page == page + 0x1000 {
+        Some(denied_page)
+    } else {
+        None
     }
 }
 
@@ -3201,6 +3221,18 @@ fn stack_returns(uc: &Unicorn<'_, ()>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dep_stops_a_block_for_its_own_page_or_the_next() {
+        assert_eq!(denied_target(0x8013_f490, 0x8013_f000), Some(0x8013_f490));
+        // A block that starts 0x76 bytes before its page's end and runs
+        // into the next page (Firefox's JIT code).
+        assert_eq!(denied_target(0x8013_ff8a, 0x8014_0000), Some(0x8014_0000));
+        assert_eq!(denied_target(0x8013_f010, 0x8014_0000), Some(0x8014_0000));
+        // Another page: a probe, not the block's.
+        assert_eq!(denied_target(0x8013_f010, 0x8013_e000), None);
+        assert_eq!(denied_target(0x8013_f010, 0x8015_0000), None);
+    }
 
     /// An engine with code at 0x1000: `add rax, 1` four times, `nop`
     /// (hooked, at `HOOKED`), `add rax, 1` eight times; and at 0x2000 code
