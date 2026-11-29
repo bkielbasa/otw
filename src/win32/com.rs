@@ -222,6 +222,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             if clsid == crate::win32::catmgr::CLSID_CATMGR && args[1] == 0 {
                 let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
                 crate::win32::catmgr::create(ctx, memory, &iid, args[4])
+            } else if crate::win32::msxml::is_document_class(&clsid) && args[1] == 0 {
+                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
+                crate::win32::msxml::create(ctx, memory, &iid, args[4])
             } else if clsid == crate::win32::shelllink::CLSID_SHELL_LINK.as_slice() && args[1] == 0 {
                 let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
                 crate::win32::shelllink::create(ctx, memory, &iid, args[4])
@@ -364,7 +367,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // (wide ProgID, &clsid): HKCR\ProgID\CLSID.
             let progid = crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, args[0]));
             let key = format!("HKEY_CLASSES_ROOT\\{}\\CLSID", String::from_utf8_lossy(&progid));
-            match registry::query(&key, "").and_then(|(_, text)| shell::parse_guid(&String::from_utf8_lossy(&text))) {
+            // MSXML's documents are built in, registered or not.
+            let builtin = crate::win32::msxml::class_of_progid(&String::from_utf8_lossy(&progid));
+            match registry::query(&key, "").and_then(|(_, text)| shell::parse_guid(&String::from_utf8_lossy(&text))).or(builtin) {
                 Some(guid) => {
                     let _ = memory.write_bytes(args[1], &guid);
                     S_OK
