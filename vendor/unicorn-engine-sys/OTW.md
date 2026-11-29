@@ -27,4 +27,8 @@ shared host memory, and so that hooks can run guest code:
   hooked instruction itself without calling its hooks again); callbacks are
   always called through that helper (no inline hooks).
 
+- `build.rs` watches the sources in this crate (upstream looks three levels
+  up, where it lives in its own repository): watching missing paths made
+  cargo rebuild Unicorn on every run.
+
 Licensed as the original (GPL-2.0 with LGPL parts; see COPYING).
