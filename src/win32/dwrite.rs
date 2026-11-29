@@ -1066,7 +1066,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             _ => ok(E_INVALIDARG),
         },
         (_, method) => {
-            if trace() || std::env::var_os("OTW_STUB_MISSING").is_some() {
+            if trace() || crate::win32::stub_missing() {
                 eprintln!("[dwrite] {kind_name}.{method} is not implemented");
             }
             if matches!(method, "CreateCustomFontCollection" | "CreateTextAnalyzer" | "CreateTextFormat" | "CreateTextLayout") {

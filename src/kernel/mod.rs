@@ -29,3 +29,10 @@ pub mod scheduler;
 #[cfg(feature = "std")]
 pub mod space;
 pub mod syscall;
+
+/// `OTW_STUB_MISSING` (set, and not `0`): a function a built-in system DLL
+/// lacks returns 0 (and is named in the log) instead of ending the
+/// program, to see what comes next.
+pub fn stub_missing() -> bool {
+    std::env::var("OTW_STUB_MISSING").is_ok_and(|value| value != "0")
+}

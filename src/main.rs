@@ -277,6 +277,18 @@ fn main() -> ExitCode {
             std::env::set_var("OTW_DRIVE_D", folder);
         }
     }
+    // A DLL it needs is missing (or lacks a function): Windows says so and
+    // the program does not start.
+    if let Err(error) = otw_vm::vm::check_imports(&inputs) {
+        match error.message(&inputs[0].0) {
+            Some((title, text)) => eprintln!("{title}: {text}"),
+            None => eprintln!("{error}"),
+        }
+        if let otw_vm::vm::StartError::Missing(missing) = &error {
+            println!("guest exited with status {:#010x} after 0 API calls", missing.status());
+        }
+        return ExitCode::FAILURE;
+    }
     let guest_path = otw_vm::win32::crt::guest_path_of(std::path::Path::new(&source));
     let machine = match guest_arguments.as_deref() {
         // The command line starts with the program, as Windows passes it.

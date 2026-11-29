@@ -199,7 +199,7 @@ pub fn build_vm(
         } else {
             format!("\"{guest}\" {}", request.arguments)
         };
-        return Vm::from_drive(guest.as_bytes(), command_line.as_bytes(), shared).map_err(LaunchError::Vm);
+        return Vm::from_drive(guest.as_bytes(), command_line.as_bytes(), shared).map_err(|error| LaunchError::Vm(error.to_string()));
     }
     let bytes = fs
         .read(&parse_path(&request.path))
@@ -243,6 +243,7 @@ pub fn build_vm(
         inputs.push((dll, dll_image));
     }
 
+    crate::vm::check_imports(&inputs).map_err(|error| LaunchError::Vm(error.to_string()))?;
     let vm = Vm::with_modules_shared(inputs, shared, command_line)
         .map_err(|error| LaunchError::Vm(error.to_string()))?;
     let guest_path = fs.guest_path(&parse_path(&request.path));

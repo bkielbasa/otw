@@ -233,11 +233,19 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
                 log!("OTW kernel: {name} failed: {why}");
                 Some((String::from("Program Error"), format!("{name}: {why}")))
             }
+            // Shown already (as Windows shows it).
+            crate::process::Ended::Missing(_) => None,
         };
         if let Some(notice) = notice {
             NOTICES.lock().unwrap().push(notice);
         }
     });
+}
+
+/// Show a message on the desktop (title, text): a system message about a
+/// program, such as a DLL it needs that is missing.
+pub fn notify(title: String, text: String) {
+    NOTICES.lock().unwrap().push((title, text));
 }
 
 /// What the shell's updates need from the kernel: the updater run in the
@@ -263,6 +271,7 @@ impl otw_vm::shell::updates::Host for UpdateHost {
             match crate::process::run(&path, &command_line, None) {
                 crate::process::Ended::Exited(code) => log!("OTW kernel: updates: {name} exited with {code}"),
                 crate::process::Ended::Failed(why) => log!("OTW kernel: updates: {name} failed: {why}"),
+                crate::process::Ended::Missing(missing) => log!("OTW kernel: updates: {name} cannot run: {missing}"),
             }
             UPDATER_RUNNING.store(false, Ordering::SeqCst);
         });

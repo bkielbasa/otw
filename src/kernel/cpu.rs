@@ -2400,7 +2400,7 @@ fn install_hooks<'a>(
             let Some(arg_count) = arg_count else {
                 // Exploring a program: OTW_STUB_MISSING lets unimplemented
                 // functions return 0 (and says which), to see what comes next.
-                if x64 && std::env::var_os("OTW_STUB_MISSING").is_some() {
+                if x64 && crate::kernel::stub_missing() {
                     eprintln!("[stub] {} returns 0", thunk_calls.describe(&entry.dll, &entry.name));
                     let mut bytes = [0u8; 8];
                     let _ = uc.mem_read(esp as u64, &mut bytes);
@@ -3060,7 +3060,7 @@ fn build<'a>(
     // Real MFC DLLs initialise their global state in DllMain. Call it with
     // DLL_PROCESS_ATTACH before handing control to the executable. DllMain is
     // stdcall(HMODULE, DWORD, LPVOID); returning lands on the sentinel `ret`.
-    for module in process.modules.iter().skip(1) {
+    for module in crate::kernel::loader::init_order(&process.modules).into_iter().map(|index| &process.modules[index]) {
         if module.image.entry_rva == 0 {
             continue;
         }

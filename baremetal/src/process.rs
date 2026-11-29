@@ -189,6 +189,10 @@ pub fn profile_report() {
 pub enum Ended {
     Exited(u32),
     Failed(String),
+    /// It cannot run: a DLL it needs is missing, or lacks a function it
+    /// calls. Windows says so (a message box) and the process ends with
+    /// the status for it.
+    Missing(otw_vm::win32::dlls::Missing),
 }
 
 /// Why a run of program code stopped.
@@ -769,7 +773,7 @@ impl Runner {
         let Some(arg_count) = arg_count else {
             // OTW_STUB_MISSING: functions OTW lacks return 0 (64-bit
             // programs), named in the log, to see what comes next.
-            if x64 && otw_vm::platform::env::var_os("OTW_STUB_MISSING").is_some() {
+            if x64 && otw_vm::win32::stub_missing() {
                 let name = self.syscalls.describe(&entry.dll, &entry.name);
                 if self.recent.borrow().iter().filter(|&&n| n == index).count() <= 1 {
                     log!("[stub] {name} returns 0");
@@ -779,7 +783,13 @@ impl Runner {
                 regs.rip = return_address;
                 return None;
             }
-            return Some(self.fail(format!("{} is not implemented", self.syscalls.describe(&entry.dll, &entry.name))));
+            // Windows would not have started it: the entry point is not
+            // there. The program ends, saying which.
+            let described = self.syscalls.describe(&entry.dll, &entry.name);
+            let (dll, name) = described.split_once('!').unwrap_or((entry.dll.as_str(), described.as_str()));
+            let missing = otw_vm::win32::dlls::Missing::EntryPoint { dll: String::from(dll), name: String::from(name) };
+            self.end(Ended::Missing(missing));
+            return Some(Stop::Ended);
         };
         // x64: the first four in RCX, RDX, R8, R9, the rest above the return
         // address and the 32-byte home area. 32-bit: all on the stack.
@@ -1520,16 +1530,23 @@ pub fn run(path: &str, command_line: &str, token: Option<otw_vm::win32::security
     shared.borrow_mut().pid = pid;
     KernelLauncher::install(&shared);
     let ended = run_process(&shared, path, command_line, b"");
-    finish_process(pid, &ended);
+    finish_process(pid, path, &ended);
     ended
 }
 
 /// A process ended: its exit code for those who wait for it, its handles
 /// closed.
-fn finish_process(pid: u32, ended: &Ended) {
+fn finish_process(pid: u32, path: &str, ended: &Ended) {
+    // A DLL it needs is missing: the message Windows shows.
+    if let Ended::Missing(missing) = ended {
+        let program = path.rsplit('\\').next().unwrap_or(path);
+        log!("OTW kernel: {program}: {missing}");
+        crate::desktop::notify(missing.caption(program), missing.text());
+    }
     let code = match ended {
         Ended::Exited(code) => *code,
         Ended::Failed(_) => 0xC000_0005,
+        Ended::Missing(missing) => missing.status(),
     };
     kobj::with(|k| {
         k.end(pid, code);
@@ -1583,7 +1600,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
         if let Ended::Failed(why) = &ended {
             log!("OTW kernel: {path} failed: {why}");
         }
-        finish_process(pid, &ended);
+        finish_process(pid, &path, &ended);
         Ok(pid)
     }
 
@@ -1660,7 +1677,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             if let Ended::Failed(why) = &ended {
                 log!("OTW kernel: process {pid:#x} failed: {why}");
             }
-            finish_process(pid, &ended);
+            finish_process(pid, &path, &ended);
         });
         Ok(pid)
     }
@@ -1676,6 +1693,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     let started = apic::now_us();
     let vm = match Vm::from_drive(path.as_bytes(), command_line.as_bytes(), shared.clone()) {
         Ok(vm) => vm,
+        Err(otw_vm::vm::StartError::Missing(missing)) => return Ended::Missing(missing),
         Err(error) => return Ended::Failed(format!("cannot load {path}: {error}")),
     };
     if !directory.is_empty() {
@@ -1856,7 +1874,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     // loader's private hooks, not DllMains: skipped.
     const SYSTEM_DLLS: &[&str] = &["kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "comctl32.dll", "shell32.dll", "comdlg32.dll"];
     let caller = UserRegs::new(x64, 0, (STACK_TOP as u64 - 0x100) & !0xF);
-    for module in image.modules.iter().skip(1) {
+    for module in otw_vm::kernel::loader::init_order(&image.modules).into_iter().map(|index| &image.modules[index]) {
         if module.image.entry_rva == 0 || SYSTEM_DLLS.iter().any(|n| module.name.eq_ignore_ascii_case(n)) {
             continue;
         }

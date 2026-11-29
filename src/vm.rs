@@ -171,15 +171,16 @@ impl Vm {
 }
 
 /// The genuine DLLs a program imports, and the DLLs those import: next to
-/// the program, then in drive C:'s `WINDOWS\SYSTEM` and `WINDOWS` (where
-/// the subsystem's own DLLs are never taken from). They are mapped as real
-/// modules instead of being replaced by Rust stubs.
+/// the program, then in drive C:'s system folders (`WINDOWS\SYSTEM`,
+/// `WINDOWS\SYSTEM32`, `WINDOWS`; the subsystem's own DLLs are never taken
+/// from there). They are mapped as real modules: a real copy of a DLL is
+/// used before the subsystem's.
 pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBuf, Vec<u8>)> {
     let Some(directory) = program.parent() else {
         return Vec::new();
     };
-    let drive = win32::crt::drive_root();
-    let system_dirs = [drive.join("WINDOWS").join("SYSTEM"), drive.join("WINDOWS")];
+    let system_dirs: Vec<PathBuf> =
+        win32::module::SYSTEM_FOLDERS.iter().filter_map(|dir| win32::crt::host_path(dir.as_bytes())).collect();
     let find_in = |dir: &Path, wanted: &str| -> Option<PathBuf> {
         fs::read_dir(dir).ok()?.flatten().map(|entry| entry.path()).find(|path| {
             path.is_file()
@@ -195,24 +196,25 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
         if !seen.insert(dll.to_ascii_lowercase()) || win32::is_rust_backed_dll(&dll) {
             continue;
         }
-        let found = find_in(directory, &dll).or_else(|| {
-            if win32::module::subsystem_only(&dll) {
-                return None;
-            }
-            system_dirs.iter().find_map(|dir| find_in(dir, &dll))
-        });
-        let Some(path) = found else {
-            continue;
-        };
-        let Ok(bytes) = fs::read(&path) else {
-            continue;
-        };
-        match PeImage::parse(bytes.clone()) {
-            // A 64-bit program cannot use 32-bit DLLs, nor the reverse.
-            Ok(parsed) if parsed.is64 != image.is64 => continue,
-            Ok(parsed) => pending.extend(parsed.imports.iter().map(|import| import.dll.clone())),
-            Err(_) => {}
+        // The program's folder, then the system's (where the subsystem's
+        // own DLLs are never taken from). A 64-bit program cannot use
+        // 32-bit DLLs, nor the reverse: the search goes on past them.
+        let mut dirs = vec![directory.to_path_buf()];
+        if !win32::module::subsystem_only(&dll) {
+            dirs.extend(system_dirs.iter().cloned());
         }
+        let found = dirs.iter().filter_map(|dir| find_in(dir, &dll)).find_map(|path| {
+            let bytes = fs::read(&path).ok()?;
+            match PeImage::parse(bytes.clone()) {
+                Ok(parsed) if parsed.is64 != image.is64 => None,
+                Ok(parsed) => Some((path, bytes, parsed.imports.iter().map(|import| import.dll.clone()).collect::<Vec<_>>())),
+                Err(_) => Some((path, bytes, Vec::new())),
+            }
+        });
+        let Some((path, bytes, imports)) = found else {
+            continue;
+        };
+        pending.extend(imports);
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -282,10 +284,57 @@ pub fn stub_program(function: &str) -> Vec<u8> {
     file
 }
 
+/// Why a program could not be started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StartError {
+    /// A DLL it needs is missing, or lacks a function it needs: Windows
+    /// shows the message and the process ends (`Missing::status`).
+    Missing(win32::dlls::Missing),
+    /// Not a program, not readable, not there.
+    Other(String),
+}
+
+impl StartError {
+    /// The message box Windows shows for a program that cannot start
+    /// because of a DLL: (title, text).
+    pub fn message(&self, program: &str) -> Option<(String, String)> {
+        match self {
+            Self::Missing(missing) => Some((missing.caption(program), missing.text())),
+            Self::Other(_) => None,
+        }
+    }
+}
+
+impl From<String> for StartError {
+    fn from(error: String) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing(missing) => write!(f, "{missing}"),
+            Self::Other(error) => f.write_str(error),
+        }
+    }
+}
+
+/// Whether a program and the DLLs found for it can start: the first DLL
+/// it (or one of them) needs that is missing, or function one lacks.
+pub fn check_imports(inputs: &[(String, PeImage)]) -> Result<(), StartError> {
+    let modules: Vec<(&str, &PeImage)> = inputs.iter().map(|(name, image)| (name.as_str(), image)).collect();
+    match win32::dlls::missing_import(&modules) {
+        Some(missing) => Err(StartError::Missing(missing)),
+        None => Ok(()),
+    }
+}
+
 impl Vm {
     /// Load a program from drive C: (`path` like `C:\\DIR\\APP.EXE`) with its
-    /// genuine DLLs.
-    pub fn from_drive(path: &[u8], command_line: &[u8], shared: Rc<RefCell<SharedState>>) -> Result<Self, String> {
+    /// genuine DLLs. A program that needs a DLL that is not there (or a
+    /// function a DLL lacks) does not start: [`StartError::Missing`].
+    pub fn from_drive(path: &[u8], command_line: &[u8], shared: Rc<RefCell<SharedState>>) -> Result<Self, StartError> {
         // The program is read as its process would read it: not from
         // another user's profile.
         let token = shared.borrow().token.clone();
@@ -314,6 +363,7 @@ impl Vm {
                 inputs.push((dll, image));
             }
         }
+        check_imports(&inputs)?;
         let vm = Self::with_modules_shared(inputs, shared, String::from_utf8_lossy(command_line).into_owned())
             .map_err(|error| error.to_string())?;
         vm.set_program_path(path);
@@ -396,7 +446,18 @@ impl Launcher for NestedLauncher {
             Ok(vm) => vm,
             Err(error) => {
                 parent.shared.borrow_mut().gui.script = shared.borrow_mut().gui.script.take();
-                return Err(error);
+                // A DLL it needs is missing: the process is created, the
+                // message shown, and it ends at once, as on Windows.
+                let StartError::Missing(missing) = error else {
+                    return Err(error.to_string());
+                };
+                let name = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).into_owned();
+                eprintln!("[process] {}: {}", missing.caption(&name), missing.text());
+                let parent_pid = parent.shared.borrow().pid;
+                let pid = win32::kobj::with(|k| k.new_pid(parent_pid, false));
+                self.exits.borrow_mut().insert(pid, missing.status());
+                win32::kobj::with(|k| k.end(pid, missing.status()));
+                return Ok(pid);
             }
         };
         if !directory.is_empty() {
@@ -557,7 +618,10 @@ fn start_alongside(parent: &ApiContext, path: &[u8], command_line: &[u8], direct
                 }
                 Err(error) => {
                     eprintln!("[process] {name} (process {pid:#x}) did not load: {error}");
-                    0xC000_0135
+                    match &error {
+                        StartError::Missing(missing) => missing.status(),
+                        StartError::Other(_) => win32::dlls::STATUS_DLL_NOT_FOUND,
+                    }
                 }
             };
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
@@ -573,4 +637,122 @@ fn start_alongside(parent: &ApiContext, path: &[u8], command_line: &[u8], direct
         })
         .map_err(|error| error.to_string())?;
     Ok(pid)
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+    use crate::kernel::pe::testing::pe;
+    use crate::win32::dlls::Missing;
+
+    /// A drive C: of this test's own, removed after it.
+    struct Drive(PathBuf);
+
+    impl Drop for Drive {
+        fn drop(&mut self) {
+            crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn drive(tag: &str, files: &[(&str, Vec<u8>)]) -> Drive {
+        let root = std::env::temp_dir().join(format!("otw-dlls-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for (path, bytes) in files {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        Drive(root)
+    }
+
+    /// NotepadNext's shape: a 64-bit program needing the Visual C++
+    /// runtime, which needs the universal C runtime (the system's).
+    fn program() -> Vec<u8> {
+        pe(true, false, &[("KERNEL32.dll", &["Sleep"]), ("MSVCP140.dll", &["_Thrd_yield"]), ("VCRUNTIME140.dll", &["memcpy"])], &[])
+    }
+
+    fn msvcp140(is64: bool) -> Vec<u8> {
+        pe(is64, true, &[("VCRUNTIME140.dll", &["memcpy"]), ("api-ms-win-crt-runtime-l1-1-0.dll", &["_initterm"])], &["_Thrd_yield"])
+    }
+
+    fn vcruntime140(is64: bool) -> Vec<u8> {
+        pe(is64, true, &[("KERNEL32.dll", &["RtlUnwindEx"])], &["memcpy"])
+    }
+
+    fn inputs(host: &Path) -> Vec<(String, PeImage)> {
+        let mut inputs = vec![(String::from("App.exe"), PeImage::parse(fs::read(host).unwrap()).unwrap())];
+        for (name, _, bytes) in companion_modules(host, &inputs[0].1) {
+            inputs.push((name, PeImage::parse(bytes).unwrap()));
+        }
+        inputs
+    }
+
+    #[test]
+    fn without_the_visual_cpp_runtime_a_program_does_not_start() {
+        let c = drive("none", &[("Program Files/App/App.exe", program())]);
+        let error = Vm::from_drive(b"C:\\Program Files\\App\\App.exe", b"App.exe", Rc::new(RefCell::new(SharedState::default())))
+            .err()
+            .expect("it must not start");
+        assert_eq!(error, StartError::Missing(Missing::Dll("MSVCP140.dll".into())));
+        let (title, text) = error.message("C:\\Program Files\\App\\App.exe").unwrap();
+        assert_eq!(title, "App.exe - System Error");
+        assert!(text.starts_with("The code execution cannot proceed because MSVCP140.dll was not found."));
+        drop(c);
+    }
+
+    #[test]
+    fn the_runtime_installed_in_the_system_folder_is_used() {
+        for system in ["WINDOWS/SYSTEM", "WINDOWS/system32"] {
+            let c = drive(
+                &format!("system-{}", system.len()),
+                &[
+                    ("Program Files/App/App.exe", program()),
+                    (&format!("{system}/msvcp140.dll"), msvcp140(true)),
+                    (&format!("{system}/VCRUNTIME140.dll"), vcruntime140(true)),
+                ],
+            );
+            let inputs = inputs(&c.0.join("Program Files/App/App.exe"));
+            let names: Vec<&str> = inputs.iter().map(|(name, _)| name.as_str()).collect();
+            assert_eq!(names, ["App.exe", "VCRUNTIME140.dll", "msvcp140.dll"], "{system}");
+            assert_eq!(check_imports(&inputs), Ok(()));
+        }
+    }
+
+    #[test]
+    fn the_programs_own_copy_comes_first_and_one_of_the_other_kind_is_passed_over() {
+        // Firefox brings its own runtime; a 32-bit copy is no use to a
+        // 64-bit program, and the search goes on to the system folder.
+        let c = drive(
+            "own",
+            &[
+                ("Program Files/App/App.exe", program()),
+                ("Program Files/App/MSVCP140.dll", msvcp140(true)),
+                ("Program Files/App/VCRUNTIME140.dll", vcruntime140(false)),
+                ("WINDOWS/SYSTEM/VCRUNTIME140.dll", vcruntime140(true)),
+                ("WINDOWS/SYSTEM/MSVCP140.dll", pe(true, true, &[], &[])),
+            ],
+        );
+        let found = companion_modules(&c.0.join("Program Files/App/App.exe"), &PeImage::parse(program()).unwrap());
+        let places: Vec<String> =
+            found.iter().map(|(name, path, _)| format!("{name} {}", path.parent().unwrap().file_name().unwrap().to_string_lossy())).collect();
+        assert_eq!(places, ["MSVCP140.dll App", "VCRUNTIME140.dll SYSTEM"]);
+        assert_eq!(check_imports(&inputs(&c.0.join("Program Files/App/App.exe"))), Ok(()));
+    }
+
+    #[test]
+    fn a_runtime_lacking_a_function_the_program_needs_stops_it() {
+        let c = drive(
+            "old",
+            &[
+                ("Program Files/App/App.exe", program()),
+                ("WINDOWS/SYSTEM/MSVCP140.dll", pe(true, true, &[("VCRUNTIME140.dll", &["memcpy"])], &["_Thrd_sleep"])),
+                ("WINDOWS/SYSTEM/VCRUNTIME140.dll", vcruntime140(true)),
+            ],
+        );
+        let error = Vm::from_drive(b"C:\\Program Files\\App\\App.exe", b"App.exe", Rc::new(RefCell::new(SharedState::default()))).err();
+        assert_eq!(error, Some(StartError::Missing(Missing::EntryPoint { dll: "MSVCP140.dll".into(), name: "_Thrd_yield".into() })));
+        drop(c);
+    }
 }

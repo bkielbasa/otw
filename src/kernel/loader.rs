@@ -163,6 +163,81 @@ pub fn load(
     })
 }
 
+/// The order the DLLs of a process (modules after the first, the
+/// program) initialise in, as Windows runs their DllMains: a DLL after
+/// the DLLs it imports (MSVCP140 after VCRUNTIME140, whose C++ runtime it
+/// uses). DLLs nothing imports come last, in their order.
+pub fn init_order(modules: &[MappedModule]) -> Vec<usize> {
+    let index_of = |dll: &str| modules.iter().position(|module| module.name.eq_ignore_ascii_case(dll));
+    let mut order = Vec::new();
+    let mut state = vec![0u8; modules.len()]; // 0 new, 1 visiting, 2 done
+    // Depth first, without recursion (dependency chains can be long).
+    fn visit(start: usize, modules: &[MappedModule], index_of: &dyn Fn(&str) -> Option<usize>, state: &mut [u8], order: &mut Vec<usize>) {
+        let mut stack = vec![(start, 0usize)];
+        state[start] = 1;
+        while let Some(&mut (module, ref mut next)) = stack.last_mut() {
+            let imports = &modules[module].image.imports;
+            if let Some(import) = imports.get(*next) {
+                *next += 1;
+                if let Some(target) = index_of(&import.dll) {
+                    // A cycle is broken where it closes, as Windows does.
+                    if state[target] == 0 {
+                        state[target] = 1;
+                        stack.push((target, 0));
+                    }
+                }
+            } else {
+                state[module] = 2;
+                order.push(module);
+                stack.pop();
+            }
+        }
+    }
+    for start in 0..modules.len() {
+        if state[start] == 0 {
+            visit(start, modules, &index_of, &mut state, &mut order);
+        }
+    }
+    order.retain(|&index| index != 0);
+    order
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::kernel::pe::testing::pe;
+
+    fn module(name: &str, imports: &[&str]) -> MappedModule {
+        let imports: Vec<(&str, &[&str])> = imports.iter().map(|dll| (*dll, &["f"][..])).collect();
+        MappedModule { name: name.into(), image: PeImage::parse(pe(true, true, &imports, &["f"])).unwrap(), memory: Vec::new() }
+    }
+
+    #[test]
+    fn dlls_initialise_after_the_dlls_they_import() {
+        // As the loader lists them: by name.
+        let modules = [
+            module("NotepadNext.exe", &["Qt6Core.dll", "MSVCP140.dll", "KERNEL32.dll"]),
+            module("MSVCP140.dll", &["VCRUNTIME140.dll", "api-ms-win-crt-runtime-l1-1-0.dll"]),
+            module("plugin.dll", &["Qt6Core.dll"]),
+            module("Qt6Core.dll", &["MSVCP140.dll", "VCRUNTIME140.dll"]),
+            module("VCRUNTIME140.dll", &["KERNEL32.dll"]),
+        ];
+        let order: Vec<&str> = init_order(&modules).into_iter().map(|index| modules[index].name.as_str()).collect();
+        // What nothing imports (a DLL given on the command line) comes last.
+        assert_eq!(order, ["VCRUNTIME140.dll", "MSVCP140.dll", "Qt6Core.dll", "plugin.dll"]);
+    }
+
+    #[test]
+    fn dlls_that_import_each_other_initialise_once() {
+        let modules = [module("app.exe", &["a.dll"]), module("a.dll", &["b.dll"]), module("b.dll", &["a.dll"])];
+        assert_eq!(init_order(&modules), [2, 1]);
+    }
+}
+
 /// Lay out a PE image's headers and sections as they appear in memory.
 pub fn map_image(name: &str, image: &PeImage) -> Result<Vec<u8>, LoadError> {
     let size = image.size_of_image as usize;

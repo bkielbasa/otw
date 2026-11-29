@@ -21,7 +21,7 @@ use crate::{
         loader,
         pe::{ImportName, PeImage},
     },
-    win32::{crt, kernel32, prefer_rust_handler, ApiContext, GuestMemory, LoadedModule},
+    win32::{crt, dlls, kernel32, prefer_rust_handler, ApiContext, GuestMemory, LoadedModule},
 };
 
 /// DLLs that only the subsystem provides. (COMCTL32 is the subsystem's
@@ -131,6 +131,15 @@ pub fn load_library<M: GuestMemory + ?Sized>(
     if image.is64 != (memory.ptr_size() == 8) {
         return kernel32::system_module_handle(&file).ok_or(193);
     }
+    // Everything it needs is there, or nothing of it is loaded.
+    if flags & AS_DATAFILE == 0 {
+        if let Some(missing) = missing_dependency(ctx, &image) {
+            if trace() {
+                eprintln!("[module] {file}: {missing}");
+            }
+            return Err(missing.error());
+        }
+    }
     let mut mapped = loader::map_image(&file, &image).map_err(|_| 193u32)?;
     let base = memory
         .map_region(image.image_base, mapped.len() as u32)
@@ -201,6 +210,33 @@ pub fn load_library<M: GuestMemory + ?Sized>(
     Ok(base)
 }
 
+/// What a DLL about to be loaded needs that is missing: a DLL that is
+/// neither loaded, on disk, nor the system's, or a function one lacks.
+fn missing_dependency(ctx: &ApiContext, image: &PeImage) -> Option<dlls::Missing> {
+    let x64 = image.is64;
+    dlls::missing_dependency(image, &mut |dll| {
+        let file = file_name(dll);
+        if let Some(base) = find_loaded(ctx, &file) {
+            return Some(dlls::Found::Loaded(Box::new(move |name: &ImportName| {
+                let modules = ctx.modules.borrow();
+                let Some(module) = modules.iter().find(|m| m.image_base == base) else {
+                    // The subsystem's own: it answers for what it lacks.
+                    return true;
+                };
+                match name {
+                    ImportName::ByName(name) => module.exports_by_name.contains_key(name) || module.forwards_by_name.contains_key(name),
+                    ImportName::Ordinal(ordinal) => {
+                        module.exports_by_ordinal.contains_key(ordinal) || module.forwards_by_ordinal.contains_key(ordinal)
+                    }
+                }
+            })));
+        }
+        let (_, bytes) = find_file(ctx, dll)?;
+        let found = PeImage::parse(bytes).ok().filter(|found| found.is64 == x64)?;
+        Some(dlls::Found::File(found))
+    })
+}
+
 fn trace() -> bool {
     std::env::var_os("OTW_TRACE_MODULES").is_some()
 }
@@ -241,6 +277,11 @@ fn find_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
         .map(|m| m.image_base)
 }
 
+/// The folders Windows looks for DLLs in after the program's own: the
+/// system folder (OTW's is Windows 95's `SYSTEM`; 64-bit installers may use
+/// NT's `System32`), then the Windows folder.
+pub const SYSTEM_FOLDERS: [&str; 3] = ["C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS\\SYSTEM32", "C:\\WINDOWS"];
+
 /// The DLL's guest path and contents, searched for as Windows does.
 fn find_file(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, Vec<u8>)> {
     let has_dir = requested.contains(['\\', '/', ':']);
@@ -260,8 +301,14 @@ fn find_file(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, Vec<u8>)> {
         }
         candidates.push(shared.current_dir.clone());
         drop(shared);
-        candidates.push(b"C:\\WINDOWS\\SYSTEM".to_vec());
-        candidates.push(b"C:\\WINDOWS".to_vec());
+        for dir in SYSTEM_FOLDERS {
+            candidates.push(dir.as_bytes().to_vec());
+        }
+        // Then the folders on the PATH.
+        let path = crate::win32::env::get(ctx, "PATH").unwrap_or_default();
+        for dir in path.split(';').map(str::trim).filter(|dir| !dir.is_empty()) {
+            candidates.push(dir.as_bytes().to_vec());
+        }
         for dir in &mut candidates {
             if dir.last() != Some(&b'\\') {
                 dir.push(b'\\');
@@ -393,6 +440,52 @@ pub fn module_path(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
 #[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
+    use crate::kernel::pe::testing::pe;
+
+    /// Memory with room for nothing: a load that gets as far as mapping
+    /// the DLL fails there (ERROR_NOT_ENOUGH_MEMORY), after every check.
+    struct Unmapped;
+    impl GuestMemory for Unmapped {
+        fn read_bytes(&mut self, _va: u32, _len: usize) -> Option<Vec<u8>> {
+            None
+        }
+        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+            None
+        }
+        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+            None
+        }
+    }
+
+    #[test]
+    fn load_library_fails_while_a_dll_the_library_needs_is_missing() {
+        let root = std::env::temp_dir().join(format!("otw-loadlibrary-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("APP/platforms")).unwrap();
+        std::fs::create_dir_all(root.join("WINDOWS/SYSTEM")).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        // A Qt plug-in (32-bit here) needing the C++ runtime, and the
+        // system's own DLLs.
+        let plugin = pe(false, true, &[("KERNEL32.dll", &["Sleep"]), ("MSVCP140.dll", &["_Thrd_yield"])], &["qt_plugin_instance"]);
+        std::fs::write(root.join("APP/platforms/qwindows.dll"), plugin).unwrap();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().program_path = b"C:\\APP\\APP.EXE".to_vec();
+        ctx.shared.borrow_mut().current_dir = b"C:\\APP".to_vec();
+        let load = || load_library(&ctx, &mut Unmapped, "C:\\APP\\platforms\\qwindows.dll", 0);
+        assert_eq!(load(), Err(126), "ERROR_MOD_NOT_FOUND");
+        assert!(ctx.modules.borrow().is_empty(), "nothing of it stays loaded");
+        // An older runtime without the function.
+        std::fs::write(root.join("WINDOWS/SYSTEM/MSVCP140.dll"), pe(false, true, &[], &["_Thrd_sleep"])).unwrap();
+        assert_eq!(load(), Err(127), "ERROR_PROC_NOT_FOUND");
+        // The runtime installed: the load goes on to map the plug-in.
+        std::fs::write(root.join("WINDOWS/SYSTEM/MSVCP140.dll"), pe(false, true, &[], &["_Thrd_yield"])).unwrap();
+        assert_eq!(load(), Err(8));
+        // The C++ runtime is not the system's: without a file, it is not
+        // there.
+        assert_eq!(load_library(&ctx, &mut Unmapped, "vcruntime140.dll", 0), Err(126));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn big_dlls_are_read_once_while_unchanged() {

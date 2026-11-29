@@ -53,6 +53,7 @@ pub mod menu;
 pub mod misc;
 pub mod msvcrt;
 pub mod module;
+pub mod dlls;
 pub mod ole;
 pub mod storage;
 pub mod sync;
@@ -1713,6 +1714,8 @@ pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
                 || x64::x64_only(text).is_some()
         })
 }
+
+pub use crate::kernel::stub_missing;
 
 /// DLLs that must keep Rust handlers even when a genuine copy is next to the
 /// guest. Genuine Winsock files are useful as artifacts, but mapping them would
