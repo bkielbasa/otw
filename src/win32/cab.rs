@@ -139,8 +139,14 @@ fn parse(data: &[u8]) -> Result<Cabinet, CabError> {
     Ok(Cabinet { folders, files, next })
 }
 
+/// The name of the cabinet a cabinet continues into, if it does.
+pub fn next_volume(data: &[u8]) -> Option<String> {
+    parse(data).ok()?.next
+}
+
 /// A cabinet and the ones it continues into, as one set of folders and
 /// files.
+#[derive(Debug)]
 pub struct CabSet {
     folders: Vec<Folder>,
     pub files: Vec<CabFile>,
@@ -161,9 +167,17 @@ impl CabSet {
     /// Open a cabinet and follow its continuations in the same directory.
     pub fn open(path: &Path) -> Result<Self, CabError> {
         let data = std::fs::read(path).map_err(|e| CabError(e.to_string()))?;
-        let mut set = CabSet { folders: Vec::new(), files: Vec::new() };
-        let mut cabinet = parse(&data)?;
         let dir = path.parent().unwrap_or(Path::new("."));
+        Self::read(&data, |next| {
+            let next_path = find_in(dir, next).ok_or_else(|| CabError(format!("missing volume {next}")))?;
+            std::fs::read(&next_path).map_err(|e| CabError(e.to_string()))
+        })
+    }
+
+    /// A cabinet in memory, with the continuations `volume` gives by name.
+    pub fn read(data: &[u8], mut volume: impl FnMut(&str) -> Result<Vec<u8>, CabError>) -> Result<Self, CabError> {
+        let mut set = CabSet { folders: Vec::new(), files: Vec::new() };
+        let mut cabinet = parse(data)?;
         let mut volumes = 0;
         // Whether the previous cabinet's last folder goes on in this one.
         let mut continued = false;
@@ -212,8 +226,7 @@ impl CabSet {
             if volumes > 64 {
                 return error("too many volumes");
             }
-            let next_path = find_in(dir, &next).ok_or_else(|| CabError(format!("missing volume {next}")))?;
-            let data = std::fs::read(&next_path).map_err(|e| CabError(e.to_string()))?;
+            let data = volume(&next)?;
             cabinet = parse(&data)?;
         }
         Ok(set)
