@@ -127,7 +127,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_fstat64i32" | "_wstat64" | "_wstat64i32" | "_fdopen" | "_wgetcwd" | "_mktemp_s" | "_wmktemp_s"
         | "_chsize" | "__std_exception_copy" | "_rotl" | "div"
         | "_difftime64" | "_wcsupr_s" | "ldexp" | "scalbn" | "scalbnf" | "frexp" | "modf" | "modff"
-        | "_control87" => 2,
+        | "_control87" | "strchr" | "strrchr" | "wcschr" | "wcsrchr" | "strstr" | "wcsstr" => 2,
         "_set_errno" | "_set_doserrno" => 1,
         "_aligned_realloc" | "_aligned_offset_malloc"
         | "_recalloc" | "strcpy_s" | "wcscpy_s" | "strcat_s" | "wcscat_s" | "strncmp" | "wcsncmp" | "_strnicmp"
@@ -2125,6 +2125,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let bytes = memory.read_bytes(p(0), length).unwrap_or_default();
             ok(bytes.iter().position(|&b| b == arg(1) as u8).map_or(0, |i| arg(0) + i as u64))
         }
+        // The terminator counts as part of the string: looking for 0 finds it.
+        "strchr" | "strrchr" | "wcschr" | "wcsrchr" => {
+            let wide = name.starts_with('w');
+            let text = units_at(memory, arg(0), wide);
+            let unit = if wide { arg(1) as u16 } else { u16::from(arg(1) as u8) };
+            let found = if unit == 0 {
+                Some(text.len())
+            } else if name == "strrchr" || name == "wcsrchr" {
+                text.iter().rposition(|&u| u == unit)
+            } else {
+                text.iter().position(|&u| u == unit)
+            };
+            ok(found.map_or(0, |i| arg(0) + (i as u64) * if wide { 2 } else { 1 }))
+        }
+        "strstr" | "wcsstr" => {
+            let wide = name == "wcsstr";
+            let (hay, needle) = (units_at(memory, arg(0), wide), units_at(memory, arg(1), wide));
+            let found = if needle.is_empty() { Some(0) } else { hay.windows(needle.len()).position(|w| w == needle.as_slice()) };
+            ok(found.map_or(0, |i| arg(0) + (i as u64) * if wide { 2 } else { 1 }))
+        }
         "strcpy" | "wcscpy" => {
             let wide = name == "wcscpy";
             let text = units_at(memory, arg(1), wide);
@@ -3331,6 +3351,30 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "memchr", &[0x1000, b'z' as u64, 11]).unwrap().wide, Some(0));
         assert_eq!(call(&ctx, &mut m, "memcmp", &[0x1000, 0x2000, 5]).unwrap().wide.map(|v| v as i64), Some(i64::from(b'h') - i64::from(b'x')));
         assert_eq!(call(&ctx, &mut m, "memcmp", &[0x1002, 0x2002, 3]).unwrap().wide, Some(0));
+    }
+
+    #[test]
+    fn searching_strings() {
+        // MinGW's UCRT programs import these from api-ms-win-crt-private
+        // and -string: a missing one returned 0, so "a/b" had no '/'.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let _ = m.write_bytes(0x1000, b"http:host:80/x\0");
+        let find = |m: &mut Sparse, name: &str, a: u64, b: u64| call(&ctx, m, name, &[a, b]).unwrap().wide;
+        assert_eq!(find(&mut m, "strchr", 0x1000, b':' as u64), Some(0x1004));
+        assert_eq!(find(&mut m, "strrchr", 0x1000, b':' as u64), Some(0x1009));
+        assert_eq!(find(&mut m, "strchr", 0x1000, b'@' as u64), Some(0));
+        assert_eq!(find(&mut m, "strchr", 0x1000, 0), Some(0x100E));
+        // Only the low byte of the int counts.
+        assert_eq!(find(&mut m, "strchr", 0x1000, 0x100 | b'/' as u64), Some(0x100C));
+        let wide: Vec<u8> = "a\\b\\c\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = m.write_bytes(0x2000, &wide);
+        assert_eq!(find(&mut m, "wcschr", 0x2000, b'\\' as u64), Some(0x2002));
+        assert_eq!(find(&mut m, "wcsrchr", 0x2000, b'\\' as u64), Some(0x2006));
+        let _ = m.write_bytes(0x3000, b"host:80\0");
+        assert_eq!(find(&mut m, "strstr", 0x1000, 0x3000), Some(0x1005));
+        let _ = m.write_bytes(0x3100, b"nope\0");
+        assert_eq!(find(&mut m, "strstr", 0x1000, 0x3100), Some(0));
     }
 
     #[test]
