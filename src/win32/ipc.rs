@@ -422,6 +422,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(ERROR_IO_PENDING, 0);
             }
             while !kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected)) {
+                // Off the CPU while it waits, if it can (the call is made
+                // again).
+                if sync::nap_off_cpu(ctx, memory, 5) {
+                    return ok(0);
+                }
                 nap(ctx, memory);
             }
             ok(1)
@@ -501,7 +506,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         });
                         return fail(ERROR_IO_PENDING, 0);
                     }
-                    None => nap(ctx, memory),
+                    None => {
+                        if sync::nap_off_cpu(ctx, memory, 5) {
+                            return ok(0);
+                        }
+                        nap(ctx, memory)
+                    }
                 }
             }
         }

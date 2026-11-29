@@ -1722,12 +1722,17 @@ const NT6_FOR_32_BIT: &[&str] = &["GetVolumePathNameW", "CoInitializeSecurity"];
 /// file) for 32-bit programs too: 7-Zip's File Manager hands 7zG.exe the
 /// files to compress that way. `ipc` answers for its own sections and
 /// handles; the rest goes on as before.
-const IPC_FOR_32_BIT: &[&str] = &["CreateFileMappingW", "OpenFileMappingW", "MapViewOfFile", "UnmapViewOfFile", "CloseHandle", "DuplicateHandle", "OpenProcess", "GetProcessId"];
+const IPC_FOR_32_BIT: &[&str] = &["CreateFileMappingW", "OpenFileMappingW", "MapViewOfFile", "UnmapViewOfFile", "CloseHandle", "DuplicateHandle", "OpenProcess", "GetProcessId", "CreateFileW"];
 
 /// Anonymous pipes, process handles and handles other processes passed
 /// on, for 32-bit programs too (a program reading the output of one it
 /// started, through a pipe that program has as its standard output).
-const PIPES_FOR_32_BIT: &[&str] = &["CreatePipe", "PeekNamedPipe", "GetHandleInformation", "SetHandleInformation", "TerminateProcess"];
+const PIPES_FOR_32_BIT: &[&str] = &[
+    "CreatePipe", "PeekNamedPipe", "GetHandleInformation", "SetHandleInformation", "TerminateProcess",
+    // Named pipes (WiX's Burn talks to its elevated copy through them).
+    "CreateNamedPipeW", "CreateNamedPipeA", "ConnectNamedPipe", "DisconnectNamedPipe", "SetNamedPipeHandleState",
+    "WaitNamedPipeW", "GetNamedPipeInfo", "GetProcessId",
+];
 /// The same that take a handle first: `ipc` answers only for its own
 /// (numbered from `kobj::FIRST_HANDLE`), the rest goes on as before.
 const HANDLES_FOR_32_BIT: &[&str] = &["ReadFile", "WriteFile", "GetFileType"];
