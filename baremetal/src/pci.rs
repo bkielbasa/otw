@@ -30,15 +30,29 @@ fn address(bus: u8, slot: u8, function: u8, offset: u8) -> u32 {
     1 << 31 | (bus as u32) << 16 | (slot as u32) << 11 | (function as u32) << 8 | (offset as u32 & 0xFC)
 }
 
+/// The address and data ports are one pair for every CPU: one access at a
+/// time (drivers' tasks run on any CPU).
+static CONFIG: crate::sync::SpinLock<()> = crate::sync::SpinLock::new(());
+
+fn config_read(address: u32) -> u32 {
+    let _held = CONFIG.lock();
+    outl(0xCF8, address);
+    inl(0xCFC)
+}
+
+fn config_write(address: u32, value: u32) {
+    let _held = CONFIG.lock();
+    outl(0xCF8, address);
+    outl(0xCFC, value);
+}
+
 impl Device {
     pub fn read(&self, offset: u8) -> u32 {
-        outl(0xCF8, address(self.bus, self.slot, self.function, offset));
-        inl(0xCFC)
+        config_read(address(self.bus, self.slot, self.function, offset))
     }
 
     pub fn write(&self, offset: u8, value: u32) {
-        outl(0xCF8, address(self.bus, self.slot, self.function, offset));
-        outl(0xCFC, value);
+        config_write(address(self.bus, self.slot, self.function, offset), value)
     }
 
     /// The memory address a base address register points at (64-bit BARs
@@ -92,8 +106,7 @@ pub fn scan() -> Vec<Device> {
     for bus in 0..=255u8 {
         for slot in 0..32u8 {
             for function in 0..8u8 {
-                outl(0xCF8, address(bus, slot, function, 0));
-                let id = inl(0xCFC);
+                let id = config_read(address(bus, slot, function, 0));
                 if id & 0xFFFF == 0xFFFF {
                     if function == 0 {
                         break;
