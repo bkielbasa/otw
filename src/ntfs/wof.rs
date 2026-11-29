@@ -75,6 +75,8 @@ pub fn read(stream: &[u8], size: u64, algorithm: Algorithm, offset: u64, len: us
     let entry = if size > u32::MAX as u64 { 8 } else { 4 };
     let table = chunks.saturating_sub(1).checked_mul(entry).filter(|&t| t <= stream.len() as u64).ok_or_else(|| corrupt("the chunk table is cut short"))? as usize;
     // Where chunk `i` starts in the stream (the first right after the table).
+    // (Past the end of what u64 holds, on a damaged disk: beyond the
+    // stream, which the caller turns down.)
     let start = |i: u64| -> u64 {
         if i == 0 {
             return table as u64;
@@ -82,7 +84,7 @@ pub fn read(stream: &[u8], size: u64, algorithm: Algorithm, offset: u64, len: us
         let at = ((i - 1) * entry) as usize;
         let bytes = &stream[at..at + entry as usize];
         let offset = if entry == 8 { u64::from_le_bytes(bytes.try_into().expect("8 bytes")) } else { u64::from(u32::from_le_bytes(bytes.try_into().expect("4 bytes"))) };
-        table as u64 + offset
+        (table as u64).saturating_add(offset)
     };
     let end = offset.checked_add(len as u64).filter(|&e| e <= size).ok_or_else(|| corrupt("a read beyond the file"))?;
     let mut out = Vec::with_capacity(len);
@@ -362,6 +364,17 @@ mod tests {
         assert!(read(&data, size, xpress, size - 3, 4).is_err());
         assert!(read(&data[..10], size, xpress, 0, 10).is_err(), "the chunks are missing");
         assert!(matches!(read(&data, size, Algorithm::Lzx, 0, 10), Err(NtfsError::Unsupported(_))));
+    }
+
+    #[test]
+    fn a_damaged_chunk_table_is_an_error_not_an_overflow() {
+        // A file over 4 GiB has 8-byte entries; one at u64::MAX points
+        // past anything the stream could hold.
+        let size = 0x1_0000_1000u64;
+        let chunks = size.div_ceil(4096);
+        let mut data = vec![0u8; ((chunks - 1) * 8) as usize + 16];
+        data[..8].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(read(&data, size, Algorithm::Xpress(4096), 4096, 10).is_err());
     }
 
     #[test]
