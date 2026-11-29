@@ -777,6 +777,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 eprintln!("[file] CreateFile {:?} access {access:#x} disposition {disposition} -> {:?}", String::from_utf8_lossy(&path), host);
             }
             if !create && !host.exists() {
+                trace_io_path(&path, format_args!("not opened (access {access:#x}, disposition {disposition}): not found"));
                 set_error(ctx, 2);
                 return ok(INVALID);
             }
@@ -791,10 +792,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             ) {
                 Ok(handle) => {
                     ctx.shared.borrow_mut().file_paths.insert(handle, path);
+                    trace_io(ctx, handle, format_args!("opened (access {access:#x}, disposition {disposition}, size {:?})", crt::file_size(ctx, handle)));
                     set_error(ctx, 0);
                     ok(handle)
                 }
                 Err(code) => {
+                    trace_io_path(&path, format_args!("not opened (access {access:#x}, disposition {disposition}): error {code}"));
                     set_error(ctx, code);
                     ok(INVALID)
                 }
@@ -820,6 +823,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
         }
         "CloseHandle" | "_lclose" => {
+            trace_io(ctx, args[0], format_args!("closed"));
             let pid = ctx.shared.borrow().pid;
             crate::win32::locks::with(|locks| locks.release(pid, Some(args[0])));
             ctx.shared.borrow_mut().file_paths.remove(&args[0]);
@@ -837,7 +841,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "ReadFile" | "_lread" => {
             let overlapped = if name == "ReadFile" { args[4] } else { 0 };
             seek_to_overlapped(ctx, memory, args[0], overlapped);
+            let at = crt::seek_file(ctx, args[0], 0, 1);
             let bytes = crt::read_file(ctx, args[0], args[2] as usize);
+            trace_io(ctx, args[0], format_args!("read {} at {at:?}: {:?}", args[2], bytes.as_ref().map(Vec::len)));
             if let Some(bytes) = &bytes {
                 finish_overlapped(ctx, memory, overlapped, bytes.len() as u32);
             }
@@ -865,6 +871,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             };
             let overlapped = if name == "WriteFile" { args[4] } else { 0 };
             seek_to_overlapped(ctx, memory, args[0], overlapped);
+            trace_io(ctx, args[0], format_args!("write {} at {:?}", bytes.len(), crt::seek_file(ctx, args[0], 0, 1)));
             let written = if (args[0] as i32) <= -10 && (args[0] as i32) >= -12 {
                 use std::io::Write;
                 let mut stdout = std::io::stdout().lock();
@@ -940,6 +947,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     _ => false,
                 }
             };
+            trace_io(ctx, args[0], format_args!("set end at {position:?}: {done}"));
             ok(done as u32)
         }
         "FlushFileBuffers" => ok(1),
@@ -1408,6 +1416,24 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
 
 /// ReadFile and WriteFile with an OVERLAPPED: its offset says where in the
 /// file (the operation itself finishes at once).
+/// OTW_TRACE_IO=text: reads, writes and size changes of the open files
+/// whose path contains `text` (any case), with where and how much.
+fn trace_io(ctx: &ApiContext, handle: u32, what: core::fmt::Arguments<'_>) {
+    if std::env::var_os("OTW_TRACE_IO").is_none() {
+        return;
+    }
+    let path = ctx.shared.borrow().file_paths.get(&handle).cloned().unwrap_or_default();
+    trace_io_path(&path, format_args!("{handle:#x} {what}"));
+}
+
+fn trace_io_path(path: &[u8], what: core::fmt::Arguments<'_>) {
+    let Ok(filter) = std::env::var("OTW_TRACE_IO") else { return };
+    let path = String::from_utf8_lossy(path);
+    if path.to_ascii_lowercase().contains(&filter.to_ascii_lowercase()) {
+        eprintln!("[io] {path}: {what}");
+    }
+}
+
 fn seek_to_overlapped<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, file: u32, overlapped: u32) {
     if overlapped == 0 {
         return;
