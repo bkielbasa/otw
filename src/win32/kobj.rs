@@ -158,9 +158,6 @@ pub struct Kernel {
     slots: HashMap<u32, u32>,
     /// The windows there are, each with its process.
     windows: HashMap<u32, u32>,
-    /// Processes waiting inside a call for a program started in their
-    /// place (`vm::NestedLauncher`): they answer no messages meanwhile.
-    waiting_for_child: std::collections::HashSet<u32>,
     next_slot: u32,
     /// Window messages for windows of each process, from other processes.
     pub inbox: HashMap<u32, VecDeque<crate::win32::xmsg::Message>>,
@@ -173,6 +170,9 @@ pub struct Kernel {
     /// Window messages registered by name (RegisterWindowMessage): the
     /// same number in every process.
     pub window_messages: HashMap<String, u32>,
+    /// Scripted input programs gave back when they ended, for the process
+    /// each goes back to (see `spawn`).
+    pub scripts: HashMap<u32, crate::win32::spawn::Script>,
 }
 
 fn kernel() -> MutexGuard<'static, Kernel> {
@@ -497,21 +497,35 @@ impl Kernel {
         self.windows.insert(hwnd, pid);
     }
 
-    /// `pid` waits inside a call for a program it started to end (a
-    /// program started in its place, `running` false), or goes on again.
-    pub fn set_waiting_for_child(&mut self, pid: u32, waiting: bool) {
-        if waiting {
-            self.waiting_for_child.insert(pid);
-        } else {
-            self.waiting_for_child.remove(&pid);
+    /// Process `pid` ended with what is left of the scripted input it was
+    /// lent: it goes to its parent, or the nearest ancestor still running
+    /// when the parent has ended too (none: it is dropped).
+    pub fn give_back_script(&mut self, pid: u32, script: crate::win32::spawn::Script) {
+        let mut to = self.processes.get(&pid).map_or(0, |p| p.parent);
+        for _ in 0..64 {
+            match self.processes.get(&to) {
+                Some(process) if process.exit.is_some() => to = process.parent,
+                Some(_) => break,
+                // The Linux runner's first program (1) is not among the
+                // processes started; 0 is no process.
+                None => {
+                    if to != 1 {
+                        return;
+                    }
+                    break;
+                }
+            }
         }
+        let slot = self.scripts.entry(to).or_default();
+        slot.commands.extend(script.commands);
+        slot.wait = script.wait;
+        slot.until = script.until;
+        self.woken.push((to, KEY_MESSAGES));
     }
 
-    /// Whether `pid` can answer a message now: it is not waiting for a
-    /// program started in its place (whose messages to it would wait for
-    /// good).
+    /// Whether `pid` can answer a message: it runs.
     pub fn answers(&self, pid: u32) -> bool {
-        self.running(pid) && !self.waiting_for_child.contains(&pid)
+        self.running(pid)
     }
 
     /// The processes that have windows.

@@ -1158,7 +1158,13 @@ fn strftime(fmt: &[u16], tm: &[i32; 9]) -> Vec<u16> {
 
 fn fd_of(ctx: &ApiContext, fd: i32) -> Option<Fd> {
     match fd {
-        0..=2 => Some(state(ctx, |s| s.fds.get(&fd).copied()).unwrap_or(Fd::Std(fd as u32))),
+        0..=2 => Some(state(ctx, |s| s.fds.get(&fd).copied()).unwrap_or_else(|| {
+            // A pipe or file its parent gave it as a standard handle.
+            match ctx.shared.borrow().std_handles[fd as usize] {
+                0 => Fd::Std(fd as u32),
+                handle => Fd::File(handle),
+            }
+        })),
         _ => state(ctx, |s| s.fds.get(&fd).copied()),
     }
 }
@@ -3271,6 +3277,32 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn standard_output_goes_to_the_pipe_a_parent_gave() {
+        // A console program started with its output on a pipe: printf
+        // (the C library's standard output) writes there; standard input
+        // reads the other pipe until its writer is gone.
+        use crate::win32::kobj::{self, Object};
+        let ctx = ApiContext::default();
+        let pid = kobj::with(|k| k.new_pid(0, false));
+        ctx.shared.borrow_mut().pid = pid;
+        let (output, input, reader, writer) = kobj::with(|k| {
+            let out = k.new_pipe("");
+            let inp = k.new_pipe("");
+            for pipe in [out, inp] {
+                k.pipes.get_mut(&pipe).unwrap().connected = true;
+            }
+            (k.create(pid, Object::PipeEnd { pipe: out, side: 1 }), k.create(pid, Object::PipeEnd { pipe: inp, side: 0 }), k.create(pid, Object::PipeEnd { pipe: out, side: 0 }), k.create(pid, Object::PipeEnd { pipe: inp, side: 1 }))
+        });
+        ctx.shared.borrow_mut().std_handles = [input, output, output];
+        assert_eq!(fd_write(&ctx, 1, b"printed"), Some(7));
+        assert_eq!(crate::win32::ipc::pipe_read(&ctx, reader, 64), Some(Ok(b"printed".to_vec())));
+        assert_eq!(crate::win32::ipc::pipe_write(&ctx, writer, b"typed"), Some(Ok(5)));
+        kobj::with(|k| k.close(pid, writer));
+        assert_eq!(fd_read(&ctx, 0, 64), Some(b"typed".to_vec()));
+        assert_eq!(fd_read(&ctx, 0, 64), Some(Vec::new()), "the end of the input");
+    }
 
     #[test]
     fn character_classes_of_the_c_locale() {

@@ -1,0 +1,621 @@
+//! The programs a program starts (`CreateProcess`, `ShellExecute`): each
+//! runs on its own, alongside the one that started it, as on Windows. The
+//! call returns at once with handles to the new process; waiting on them
+//! waits for its end, and `GetExitCodeProcess` says `STILL_ACTIVE` until
+//! then.
+//!
+//! What both runners do the same lives here: the new process's id, the
+//! handles it inherits (kept by number) and its standard handles, who it
+//! runs as, its environment, and the headless runner's scripted input,
+//! which the new program takes over and gives back when it ends. Each
+//! runner then runs the program its own way: the Linux runner on a host
+//! thread of its own (`vm::NestedLauncher`), the kernel as a task of its
+//! own (`baremetal`'s `KernelLauncher`).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+
+use crate::win32::{kobj, security::Token, ApiContext, LaunchOptions, SharedState};
+
+/// The headless runner's scripted input (`OTW_INPUT`), as one program
+/// leaves it: the commands to come and the wait under way.
+#[derive(Debug, Default)]
+pub struct Script {
+    pub commands: VecDeque<String>,
+    pub wait: u32,
+    pub until: Option<std::time::Instant>,
+}
+
+/// A program about to start, with what it takes from its parent.
+pub struct Child {
+    pub pid: u32,
+    /// Its parent's helper (a browser's content process): no input of its
+    /// own, and the registry file is its parent's to save.
+    pub helper: bool,
+    pub path: Vec<u8>,
+    pub command_line: Vec<u8>,
+    pub directory: Vec<u8>,
+    token: Token,
+    environment: Option<Vec<String>>,
+    screen: (i32, i32),
+    script: Option<Script>,
+    std_handles: [u32; 3],
+}
+
+/// Whether the program at `path` (on drive C:) is a 64-bit one; an error
+/// when it is not a program that can run (CreateProcess fails then, as on
+/// Windows).
+pub fn image_is64(path: &[u8]) -> Result<bool, String> {
+    let file = path.rsplit(|&b| b == b'\\').next().unwrap_or(path);
+    if file.eq_ignore_ascii_case(b"RUNDLL32.EXE") {
+        // OTW's own, built in (`vm::Vm::from_drive`).
+        return Ok(false);
+    }
+    let host = crate::win32::crt::host_path(path).ok_or_else(|| "not on a drive".to_string())?;
+    let bytes = std::fs::read(&host).map_err(|error| error.to_string())?;
+    let image = crate::kernel::pe::PeImage::parse(bytes).map_err(|error| error.to_string())?;
+    Ok(image.is64)
+}
+
+/// Whether a 64-bit program `parent` starts is its helper: a 64-bit child
+/// it shares handles with (a browser's content processes talk to theirs
+/// through pipes while both run). Others are programs in their own right.
+pub fn is_helper(parent: &ApiContext, child64: bool, options: &LaunchOptions) -> bool {
+    if options.standalone || !child64 || !parent.shared.borrow().x64 || !options.inherit {
+        return false;
+    }
+    let parent_pid = parent.shared.borrow().pid;
+    match &options.handles {
+        Some(handles) => handles.iter().any(|&h| kobj::with(|k| k.owns(parent_pid, h))),
+        None => kobj::with(|k| !k.inheritable(parent_pid).is_empty()),
+    }
+}
+
+/// A standard handle value that means the console (none of its own).
+fn is_console(handle: u32) -> bool {
+    handle == 0 || (-12..=-10).contains(&(handle as i32))
+}
+
+/// Make the new process: its id, the handles it inherits, its standard
+/// handles, its token and environment, and (unless it is a helper) the
+/// scripted input, which its parent lends it until it ends.
+pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: LaunchOptions, helper: bool) -> Child {
+    let parent_pid = parent.shared.borrow().pid;
+    let pid = kobj::with(|k| {
+        let pid = k.new_pid(parent_pid, options.suspended);
+        if options.inherit {
+            let handles = options.handles.clone().unwrap_or_else(|| k.inheritable(parent_pid));
+            for handle in handles {
+                // Inherited handles keep their numbers.
+                if k.owns(parent_pid, handle) {
+                    k.duplicate(parent_pid, handle, pid, Some(handle));
+                    if k.inheritable(parent_pid).contains(&handle) {
+                        k.set_inheritable(pid, handle, true);
+                    }
+                }
+            }
+        }
+        pid
+    });
+    // Its standard handles: the ones STARTUPINFO names, or else its
+    // parent's (when that has its own and the child inherits).
+    let wanted = match options.std_handles {
+        Some(handles) => handles,
+        None if options.inherit => parent.shared.borrow().std_handles,
+        None => [0; 3],
+    };
+    let std_handles = wanted.map(|handle| std_handle_for(parent, parent_pid, pid, handle));
+    if !helper {
+        // What a program it started before gave back comes first.
+        reclaim_script(parent);
+    }
+    let mut state = parent.shared.borrow_mut();
+    // It runs as its parent (or elevated, as the user agreed).
+    let token = state.pending_token.take().unwrap_or_else(|| state.token.clone());
+    let script = (!helper).then(|| {
+        state.gui.script_lent = true;
+        Script {
+            // (Read now if it was not yet.)
+            commands: std::mem::take(crate::win32::user::script(&mut state.gui)),
+            wait: std::mem::take(&mut state.gui.script_wait),
+            until: state.gui.script_until.take(),
+        }
+    });
+    if let Some(script) = script.as_ref().filter(|_| trace()) {
+        eprintln!("[process] {pid:#x} takes the input from {parent_pid:#x}: {:?} (waits {})", script.commands, script.wait);
+    }
+    Child {
+        pid,
+        helper,
+        path: path.to_vec(),
+        command_line: command_line.to_vec(),
+        directory: directory.to_vec(),
+        token,
+        environment: options.environment,
+        screen: state.gui.screen,
+        script,
+        std_handles,
+    }
+}
+
+/// The child's handle for standard handle `handle` of its parent: the
+/// same one when it inherited it, else a handle of its own to the same
+/// pipe or file; 0 (the console) for the console or what it cannot have.
+fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, handle: u32) -> u32 {
+    if is_console(handle) {
+        return 0;
+    }
+    if let Some(own) = kobj::with(|k| {
+        if k.owns(pid, handle) {
+            Some(handle)
+        } else {
+            k.duplicate(parent_pid, handle, pid, None)
+        }
+    }) {
+        return own;
+    }
+    // A file of the parent's own: the child gets the same open file.
+    let file = {
+        let shared = parent.shared.borrow();
+        shared.files.get(&handle).and_then(|f| f.try_clone().ok()).map(|f| (f, shared.file_paths.get(&handle).cloned().unwrap_or_default()))
+    };
+    match file {
+        Some((file, path)) => kobj::with(|k| k.create(pid, kobj::Object::File { file: std::sync::Arc::new(file), path })),
+        None => 0,
+    }
+}
+
+impl Child {
+    /// The new process's Win32 state (made on the thread that runs it).
+    pub fn state(&mut self) -> Rc<RefCell<SharedState>> {
+        let shared = Rc::new(RefCell::new(SharedState::default()));
+        {
+            let mut state = shared.borrow_mut();
+            state.pid = self.pid;
+            state.helper = self.helper;
+            state.token = self.token.clone();
+            state.gui.screen = self.screen;
+            let script = self.script.take().unwrap_or_default();
+            // (Some even when empty: none would read OTW_INPUT afresh.)
+            state.gui.script = Some(script.commands);
+            state.gui.script_wait = script.wait;
+            state.gui.script_until = script.until;
+            state.std_handles = self.std_handles;
+            if let Some(block) = &self.environment {
+                crate::win32::env::set_all(&mut state.env, block);
+            }
+        }
+        shared
+    }
+}
+
+fn trace() -> bool {
+    std::env::var_os("OTW_TRACE_THREADS").is_some()
+}
+
+/// Whether process `pid` was created suspended and waits to be resumed.
+pub fn suspended(pid: u32) -> bool {
+    kobj::with(|k| k.processes.get(&pid).is_some_and(|p| p.suspended && p.exit.is_none()))
+}
+
+/// Process `shared` ended with `code`: what is left of the scripted input
+/// goes back to its parent (or the nearest ancestor still running), its
+/// exit code to those who wait for it, and its handles are closed.
+pub fn ended(shared: &Rc<RefCell<SharedState>>, code: u32) {
+    // What a program it started gave back goes on up with the rest.
+    reclaim(shared);
+    let (pid, script) = {
+        let mut state = shared.borrow_mut();
+        let script = (!state.helper).then(|| Script {
+            commands: state.gui.script.take().unwrap_or_default(),
+            wait: std::mem::take(&mut state.gui.script_wait),
+            until: state.gui.script_until.take(),
+        });
+        (state.pid, script)
+    };
+    if let Some(script) = script.as_ref().filter(|_| trace()) {
+        eprintln!("[process] {pid:#x} gives back the input: {:?} (waits {})", script.commands, script.wait);
+    }
+    kobj::with(|k| {
+        if let Some(script) = script {
+            k.give_back_script(pid, script);
+        }
+        k.end(pid, code);
+        k.close_all(pid);
+    });
+    kobj::notify();
+}
+
+/// Take back the scripted input a program this one started has given back
+/// (it ended). Whether this process now has it.
+pub fn reclaim_script(ctx: &ApiContext) -> bool {
+    reclaim(&ctx.shared)
+}
+
+fn reclaim(state: &RefCell<SharedState>) -> bool {
+    let (pid, lent) = {
+        let shared = state.borrow();
+        (shared.pid, shared.gui.script_lent)
+    };
+    if !lent {
+        return true;
+    }
+    let Some(script) = kobj::with(|k| k.scripts.remove(&pid)) else {
+        return false;
+    };
+    let mut shared = state.borrow_mut();
+    shared.gui.script_lent = false;
+    let commands = shared.gui.script.get_or_insert_with(VecDeque::new);
+    // What it was given meanwhile (by another child) comes after.
+    let later = std::mem::take(commands);
+    commands.extend(script.commands);
+    commands.extend(later);
+    shared.gui.script_wait = script.wait;
+    shared.gui.script_until = script.until;
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    use crate::win32::{nt6::testing::Sparse, GuestMemory, Launcher, LauncherSlot};
+
+    const STILL_ACTIVE: u32 = 259;
+    const WAIT_TIMEOUT: u32 = 258;
+    const INFINITE: u32 = u32::MAX;
+    const ERROR_BROKEN_PIPE: u32 = 109;
+    /// Where the tests' calls keep their strings and structures.
+    const COMMAND: u32 = 0x1000;
+    const STARTUP: u32 = 0x1100;
+    const INFO: u32 = 0x1200;
+    const OUT: u32 = 0x1300;
+    const BUFFER: u32 = 0x2000;
+
+    /// A program the tests start: Rust code standing in for one, with its
+    /// own process's context and memory.
+    type Program = fn(&ApiContext, &mut Sparse) -> u32;
+
+    /// Starts every program as `.0`, alongside its parent on a host thread
+    /// (as `vm::NestedLauncher` does a VM), through `spawn`.
+    struct Programs(Program);
+
+    impl Launcher for Programs {
+        fn start(&self, parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: LaunchOptions) -> Result<u32, String> {
+            let mut child = prepare(parent, path, command_line, directory, options, false);
+            let pid = child.pid;
+            let program = self.0;
+            std::thread::spawn(move || {
+                let ctx = ApiContext { shared: child.state(), ..ApiContext::default() };
+                while suspended(pid) {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                let code = program(&ctx, &mut Sparse::new(4));
+                ended(&ctx.shared, code);
+            });
+            Ok(pid)
+        }
+    }
+
+    /// A 32-bit KERNEL32 call, as a program makes it.
+    fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+        let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), false);
+        SystemCalls::call(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value
+    }
+
+    /// A 32-bit process of its own (a parent), that starts programs as
+    /// `program`, on a drive with `C:\CHILD.EXE`.
+    fn parent(program: Program) -> (ApiContext, Sparse) {
+        let root = std::env::temp_dir().join(format!("otw-spawn-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("CHILD.EXE"), b"MZ").unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root));
+        let ctx = ApiContext::default();
+        let pid = kobj::with(|k| k.new_pid(0, false));
+        let launcher: Rc<dyn Launcher> = Rc::new(Programs(program));
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.pid = pid;
+            shared.launcher = LauncherSlot(Some(launcher));
+        }
+        (ctx, Sparse::new(4))
+    }
+
+    /// CreateProcessA("C:\CHILD.EXE", inherit, flags, STARTUPINFO with
+    /// `std_handles` when given): its process and thread handles.
+    fn create_process(ctx: &ApiContext, memory: &mut Sparse, inherit: bool, flags: u32, std_handles: Option<[u32; 3]>) -> (u32, u32) {
+        let _ = memory.write_bytes(COMMAND, b"C:\\CHILD.EXE\0");
+        let _ = memory.write_bytes(STARTUP, &[0; 68]);
+        let _ = memory.write_u32(STARTUP, 68);
+        if let Some(handles) = std_handles {
+            let _ = memory.write_u32(STARTUP + 44, 0x100);
+            for (index, handle) in handles.iter().enumerate() {
+                let _ = memory.write_u32(STARTUP + 56 + 4 * index as u32, *handle);
+            }
+        }
+        let made = call(ctx, memory, "CreateProcessA", &[0, COMMAND, 0, 0, u32::from(inherit), flags, 0, 0, STARTUP, INFO]);
+        assert_eq!(made, 1, "CreateProcess succeeds");
+        let info = memory.read_bytes(INFO, 8).unwrap();
+        (u32::from_le_bytes(info[0..4].try_into().unwrap()), u32::from_le_bytes(info[4..8].try_into().unwrap()))
+    }
+
+    fn exit_code(ctx: &ApiContext, memory: &mut Sparse, name: &str, handle: u32) -> u32 {
+        assert_eq!(call(ctx, memory, name, &[handle, OUT]), 1);
+        memory.read_u32(OUT).unwrap()
+    }
+
+    /// An inheritable anonymous pipe: (read end, write end).
+    fn pipe(ctx: &ApiContext, memory: &mut Sparse) -> (u32, u32) {
+        // SECURITY_ATTRIBUTES: length, descriptor, bInheritHandle.
+        let _ = memory.write_bytes(OUT + 8, &[12, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(call(ctx, memory, "CreatePipe", &[OUT, OUT + 4, OUT + 8, 0]), 1);
+        (memory.read_u32(OUT).unwrap(), memory.read_u32(OUT + 4).unwrap())
+    }
+
+    /// Read a pipe until it breaks (its writers are gone).
+    fn read_all(ctx: &ApiContext, memory: &mut Sparse, handle: u32) -> Vec<u8> {
+        let mut all = Vec::new();
+        while call(ctx, memory, "ReadFile", &[handle, BUFFER, 64, OUT, 0]) == 1 {
+            let read = memory.read_u32(OUT).unwrap() as usize;
+            all.extend(memory.read_bytes(BUFFER, read).unwrap());
+        }
+        assert_eq!(ctx.shared.borrow().last_error, ERROR_BROKEN_PIPE);
+        all
+    }
+
+    fn write(ctx: &ApiContext, memory: &mut Sparse, handle: u32, text: &[u8]) -> u32 {
+        let _ = memory.write_bytes(BUFFER, text);
+        call(ctx, memory, "WriteFile", &[handle, BUFFER, text.len() as u32, OUT, 0])
+    }
+
+    #[test]
+    fn create_process_returns_at_once_and_waiting_on_the_process_waits_for_its_end() {
+        static GO: AtomicBool = AtomicBool::new(false);
+        fn child(_: &ApiContext, _: &mut Sparse) -> u32 {
+            while !GO.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            7
+        }
+        let (ctx, mut memory) = parent(child);
+        let (process, thread) = create_process(&ctx, &mut memory, false, 0, None);
+        // The child runs (and waits) while the parent goes on.
+        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeProcess", process), STILL_ACTIVE);
+        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeThread", thread), STILL_ACTIVE);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, 0]), WAIT_TIMEOUT);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, 20]), WAIT_TIMEOUT);
+        GO.store(true, Ordering::SeqCst);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeProcess", process), 7);
+        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeThread", thread), 7);
+        // WaitForMultipleObjects (all) on both handles is satisfied too.
+        let _ = memory.write_bytes(OUT + 16, &[process.to_le_bytes(), thread.to_le_bytes()].concat());
+        assert_eq!(call(&ctx, &mut memory, "WaitForMultipleObjects", &[2, OUT + 16, 1, INFINITE]), 0);
+    }
+
+    #[test]
+    fn a_program_created_suspended_starts_when_its_thread_is_resumed() {
+        static RAN: AtomicBool = AtomicBool::new(false);
+        fn child(_: &ApiContext, _: &mut Sparse) -> u32 {
+            RAN.store(true, Ordering::SeqCst);
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        const CREATE_SUSPENDED: u32 = 4;
+        let (process, thread) = create_process(&ctx, &mut memory, false, CREATE_SUSPENDED, None);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, 50]), WAIT_TIMEOUT);
+        assert!(!RAN.load(Ordering::SeqCst), "a suspended program does not run");
+        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeProcess", process), STILL_ACTIVE);
+        // ResumeThread gives the previous suspend count.
+        assert_eq!(call(&ctx, &mut memory, "ResumeThread", &[thread]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+        assert!(RAN.load(Ordering::SeqCst));
+        assert_eq!(call(&ctx, &mut memory, "ResumeThread", &[thread]), 0);
+    }
+
+    #[test]
+    fn a_parent_reads_the_output_of_its_running_child_through_a_pipe() {
+        // The child writes to its standard output (the pipe's write end,
+        // which it inherited); the parent reads the first part while the
+        // child still runs, and the rest until the child's end breaks it.
+        static FIRST_READ: AtomicBool = AtomicBool::new(false);
+        static PIPE_WRITE: AtomicU32 = AtomicU32::new(0);
+        fn child(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+            let out = call(ctx, memory, "GetStdHandle", &[(-11i32) as u32]);
+            // An inherited handle keeps its number.
+            assert_eq!(out, PIPE_WRITE.load(Ordering::SeqCst));
+            assert_eq!(write(ctx, memory, out, b"hello "), 1);
+            while !FIRST_READ.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!(write(ctx, memory, out, b"from the child"), 1);
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        let (read, write_end) = pipe(&ctx, &mut memory);
+        PIPE_WRITE.store(write_end, Ordering::SeqCst);
+        // The parent's end stays its own.
+        assert_eq!(call(&ctx, &mut memory, "SetHandleInformation", &[read, 1, 0]), 1);
+        let (process, _) = create_process(&ctx, &mut memory, true, 0, Some([0, write_end, write_end]));
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[write_end]), 1);
+        assert_eq!(call(&ctx, &mut memory, "ReadFile", &[read, BUFFER, 6, OUT, 0]), 1);
+        let read_now = memory.read_u32(OUT).unwrap() as usize;
+        assert_eq!(memory.read_bytes(BUFFER, read_now).unwrap(), b"hello ");
+        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeProcess", process), STILL_ACTIVE);
+        FIRST_READ.store(true, Ordering::SeqCst);
+        assert_eq!(read_all(&ctx, &mut memory, read), b"from the child");
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+    }
+
+    #[test]
+    fn a_child_inherits_only_inheritable_handles_and_only_when_asked() {
+        static SEEN: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+        static HANDLES: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+        static RUN: AtomicU32 = AtomicU32::new(0);
+        fn child(ctx: &ApiContext, _: &mut Sparse) -> u32 {
+            let pid = ctx.shared.borrow().pid;
+            let owns = |index: usize| u32::from(kobj::with(|k| k.owns(pid, HANDLES[index].load(Ordering::SeqCst))));
+            // Bit 0: the inheritable handle; bit 1: the other one.
+            SEEN[RUN.load(Ordering::SeqCst) as usize].store(owns(0) | owns(1) << 1, Ordering::SeqCst);
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        let (kept, inheritable) = pipe(&ctx, &mut memory);
+        assert_eq!(call(&ctx, &mut memory, "SetHandleInformation", &[kept, 1, 0]), 1);
+        HANDLES[0].store(inheritable, Ordering::SeqCst);
+        HANDLES[1].store(kept, Ordering::SeqCst);
+        for (run, inherit) in [(0, true), (1, false)] {
+            RUN.store(run, Ordering::SeqCst);
+            let (process, _) = create_process(&ctx, &mut memory, inherit, 0, None);
+            assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+        }
+        assert_eq!(SEEN[0].load(Ordering::SeqCst), 1, "bInheritHandles: the inheritable handle only");
+        assert_eq!(SEEN[1].load(Ordering::SeqCst), 0, "no bInheritHandles: none");
+        // Its end closed the handles it had: the pipe's writer is the
+        // parent's alone again.
+        assert_eq!(write(&ctx, &mut memory, inheritable, b"x"), 1);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[inheritable]), 1);
+        assert_eq!(read_all(&ctx, &mut memory, kept), b"x");
+    }
+
+    #[test]
+    fn terminating_a_running_child_ends_it_with_the_code_given() {
+        static PIPE_WRITE: AtomicU32 = AtomicU32::new(0);
+        fn child(ctx: &ApiContext, _: &mut Sparse) -> u32 {
+            let pid = ctx.shared.borrow().pid;
+            assert!(kobj::with(|k| k.owns(pid, PIPE_WRITE.load(Ordering::SeqCst))));
+            // Busy until it is ended from outside.
+            while !kobj::terminated(pid) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        let (read, write_end) = pipe(&ctx, &mut memory);
+        PIPE_WRITE.store(write_end, Ordering::SeqCst);
+        let (process, _) = create_process(&ctx, &mut memory, true, 0, None);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[write_end]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, 20]), WAIT_TIMEOUT);
+        assert_eq!(call(&ctx, &mut memory, "TerminateProcess", &[process, 42]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeProcess", process), 42);
+        // Its handles closed with it: the pipe it could write to is broken.
+        assert_eq!(read_all(&ctx, &mut memory, read), b"");
+    }
+
+    #[test]
+    fn a_child_is_given_its_parents_file_as_standard_output() {
+        // A 32-bit parent's own file (not a kernel object) as the child's
+        // standard output: the child gets the same open file.
+        fn child(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+            let out = call(ctx, memory, "GetStdHandle", &[(-11i32) as u32]);
+            assert!(out >= kobj::FIRST_HANDLE);
+            u32::from(write(ctx, memory, out, b"logged") != 1)
+        }
+        let (ctx, mut memory) = parent(child);
+        let _ = memory.write_bytes(COMMAND + 0x40, b"C:\\LOG.TXT\0");
+        // CreateFileA(name, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0)
+        let file = call(&ctx, &mut memory, "CreateFileA", &[COMMAND + 0x40, 0x4000_0000, 0, 0, 2, 0, 0]);
+        assert_ne!(file, u32::MAX);
+        let (process, _) = create_process(&ctx, &mut memory, true, 0, Some([0, file, 0]));
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeProcess", process), 0);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[file]), 1);
+        let root = crate::win32::crt::drive_root();
+        assert_eq!(std::fs::read(root.join("LOG.TXT")).unwrap(), b"logged");
+    }
+
+    #[test]
+    fn the_scripted_input_is_lent_to_a_child_and_given_back_when_it_ends() {
+        let (ctx, _) = parent(|_, _| 0);
+        let parent_pid = ctx.shared.borrow().pid;
+        ctx.shared.borrow_mut().gui.script = Some(["a", "b"].map(String::from).into());
+        let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
+        let state = child.state();
+        assert_eq!(state.borrow().gui.script, Some(["a", "b"].map(String::from).into()));
+        // Meanwhile the parent has none: it neither reads OTW_INPUT again
+        // nor counts as idle.
+        assert!(ctx.shared.borrow().gui.script_lent);
+        assert!(!crate::win32::user::feed_script(&ctx));
+        assert_eq!(ctx.shared.borrow().gui.script, Some(Default::default()));
+        state.borrow_mut().gui.script.as_mut().unwrap().pop_front();
+        ended(&state, 0);
+        assert!(reclaim_script(&ctx));
+        assert!(!ctx.shared.borrow().gui.script_lent);
+        assert_eq!(ctx.shared.borrow().gui.script, Some(["b"].map(String::from).into()));
+        // A helper takes none.
+        let mut helper = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), true);
+        assert!(!ctx.shared.borrow().gui.script_lent);
+        let helper_state = helper.state();
+        assert_eq!(helper_state.borrow().gui.script, Some(Default::default()));
+        assert!(helper_state.borrow().helper);
+        ended(&helper_state, 0);
+        let _ = parent_pid;
+    }
+
+    #[test]
+    fn a_script_given_back_to_a_program_that_then_ends_goes_on_to_its_parent() {
+        // The parent waits for a child that waits for its own: the
+        // grandchild gives the input back to the child, which ends at once
+        // (without looking for input); the input goes on to the parent.
+        let (ctx, _) = parent(|_, _| 0);
+        ctx.shared.borrow_mut().gui.script = Some(["a"].map(String::from).into());
+        let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
+        let child_ctx = ApiContext { shared: child.state(), ..ApiContext::default() };
+        let mut grandchild = prepare(&child_ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
+        let grandchild_state = grandchild.state();
+        ended(&grandchild_state, 0);
+        ended(&child_ctx.shared, 0);
+        assert!(reclaim_script(&ctx));
+        assert_eq!(ctx.shared.borrow().gui.script, Some(["a"].map(String::from).into()));
+    }
+
+    #[test]
+    fn a_script_given_back_by_an_orphan_goes_to_the_nearest_running_ancestor() {
+        let (first, second, third) = kobj::with(|k| {
+            let first = k.new_pid(0, false);
+            let second = k.new_pid(first, false);
+            let third = k.new_pid(second, false);
+            (first, second, third)
+        });
+        kobj::with(|k| {
+            k.end(second, 0);
+            k.give_back_script(third, Script { commands: ["x".to_string()].into(), wait: 0, until: None });
+        });
+        let script = kobj::with(|k| k.scripts.remove(&first)).expect("the first has it");
+        assert_eq!(script.commands, VecDeque::from(["x".to_string()]));
+        assert!(kobj::with(|k| k.scripts.remove(&second)).is_none());
+    }
+
+    #[test]
+    fn a_child_of_a_job_reports_its_end_to_the_jobs_port() {
+        let (ctx, mut memory) = parent(|_, _| 3);
+        let me = ctx.shared.borrow().pid;
+        let (job, port) = kobj::with(|k| (k.new_job(me), 0x77));
+        kobj::with(|k| k.job(me, job).unwrap().port = Some((me, port, 0x55)));
+        let (process, _) = create_process(&ctx, &mut memory, false, 4, None);
+        let pid = crate::win32::sync::process_id(&ctx, process).unwrap();
+        kobj::with(|k| k.assign(me, job, pid));
+        assert_eq!(call(&ctx, &mut memory, "ResumeThread", &[process]), 1);
+        // (Not waited for through the API: the wait takes the packets in
+        // for the port.)
+        while kobj::exit_code(pid).is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let packets = kobj::take_packets(me);
+        assert!(packets.contains(&(port, kobj::JOB_MSG_NEW_PROCESS, 0x55, pid as u64)));
+        assert!(packets.contains(&(port, kobj::JOB_MSG_EXIT_PROCESS, 0x55, pid as u64)));
+        assert!(packets.contains(&(port, kobj::JOB_MSG_ACTIVE_PROCESS_ZERO, 0x55, 0)));
+    }
+}

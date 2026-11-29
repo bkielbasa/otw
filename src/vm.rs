@@ -7,8 +7,6 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-#[cfg(feature = "std")]
-use std::collections::HashMap;
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -382,38 +380,16 @@ impl Vm {
 }
 
 #[cfg(feature = "std")]
-/// Where programs started by others show their windows (a desktop
-/// session).
-pub trait ProgramDisplay {
-    fn attach(&self, pid: u32, name: &str, shared: Rc<RefCell<SharedState>>);
-    fn detach(&self, pid: u32);
-}
-
-#[cfg(feature = "std")]
-/// Starts the programs a program creates by running each to the end inside
-/// the `CreateProcess` call, as a modal child (installers wait for theirs
-/// anyway). The child takes over what is left of the scripted input, and
-/// shows its windows in the display's session when there is one.
-pub struct NestedLauncher {
-    /// Pumps host events while the child waits (the parent's pump).
-    pump: Option<Rc<dyn Fn(bool)>>,
-    /// Where the child's windows are shown.
-    display: Option<Rc<dyn ProgramDisplay>>,
-    exits: RefCell<HashMap<u32, u32>>,
-    me: RefCell<std::rc::Weak<NestedLauncher>>,
-}
+/// Starts the programs a program creates: each on a host thread of its
+/// own, with a VM of its own, to run alongside the others (see
+/// `win32::spawn`). They share only the kernel objects in [`win32::kobj`]
+/// with each other (and the drive and its registry).
+pub struct NestedLauncher;
 
 #[cfg(feature = "std")]
 impl NestedLauncher {
-    pub fn new(pump: Option<Rc<dyn Fn(bool)>>, display: Option<Rc<dyn ProgramDisplay>>) -> Rc<Self> {
-        let launcher = Rc::new(Self {
-            pump,
-            display,
-            exits: RefCell::new(HashMap::new()),
-            me: RefCell::new(std::rc::Weak::new()),
-        });
-        *launcher.me.borrow_mut() = Rc::downgrade(&launcher);
-        launcher
+    pub fn new() -> Rc<Self> {
+        Rc::new(Self)
     }
 
     /// Install into a program's Win32 state.
@@ -424,219 +400,71 @@ impl NestedLauncher {
 
 #[cfg(feature = "std")]
 impl Launcher for NestedLauncher {
-    fn start(&self, parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8]) -> Result<u32, String> {
-        let shared = Rc::new(RefCell::new(SharedState::default()));
-        {
-            let mut parent_state = parent.shared.borrow_mut();
-            let mut child = shared.borrow_mut();
-            // A child runs as its parent (or elevated, as agreed).
-            child.token = parent_state.pending_token.take().unwrap_or_else(|| parent_state.token.clone());
-            child.gui.screen = parent_state.gui.screen;
-            child.gui.script = parent_state.gui.script.take();
-            child.gui.script_wait = std::mem::take(&mut parent_state.gui.script_wait);
-            child.gui.script_until = parent_state.gui.script_until.take();
-        }
-        if let Some(me) = self.me.borrow().upgrade() {
-            me.install(&shared);
-        }
-        if let Some(environment) = parent.shared.borrow_mut().pending_environment.take() {
-            win32::env::set_all(&mut shared.borrow_mut().env, &environment);
-        }
-        let vm = match Vm::from_drive(path, command_line, shared.clone()) {
-            Ok(vm) => vm,
-            Err(error) => {
-                parent.shared.borrow_mut().gui.script = shared.borrow_mut().gui.script.take();
-                // A DLL it needs is missing: the process is created, the
-                // message shown, and it ends at once, as on Windows.
-                let StartError::Missing(missing) = error else {
-                    return Err(error.to_string());
-                };
-                let name = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).into_owned();
-                eprintln!("[process] {}: {}", missing.caption(&name), missing.text());
-                let parent_pid = parent.shared.borrow().pid;
-                let pid = win32::kobj::with(|k| k.new_pid(parent_pid, false));
-                self.exits.borrow_mut().insert(pid, missing.status());
-                win32::kobj::with(|k| k.end(pid, missing.status()));
-                return Ok(pid);
+    fn start(&self, parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: win32::LaunchOptions) -> Result<u32, String> {
+        let child64 = win32::spawn::image_is64(path)?;
+        let helper = win32::spawn::is_helper(parent, child64, &options);
+        if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+            for entry in options.environment.iter().flatten().filter(|e| e.starts_with("MOZ_") || e.starts_with("XRE_")) {
+                eprintln!("[process]   {entry}");
             }
-        };
-        if !directory.is_empty() {
-            shared.borrow_mut().current_dir = directory.to_vec();
         }
         let parent_pid = parent.shared.borrow().pid;
-        let pid = win32::kobj::with(|k| k.new_pid(parent_pid, false));
-        shared.borrow_mut().pid = pid;
+        let mut child = win32::spawn::prepare(parent, path, command_line, directory, options, helper);
+        let pid = child.pid;
         let name = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).into_owned();
-        if let Some(session) = &self.display {
-            session.attach(pid, &name, shared.clone());
-        }
-        // The parent answers no messages until its child ends.
-        win32::kobj::with(|k| k.set_waiting_for_child(parent_pid, true));
-        let result = match &self.pump {
-            Some(pump) => {
-                let pump = pump.clone();
-                vm.run_with_pump(Box::new(move |block| pump(block)))
-            }
-            None => vm.run(),
-        };
-        win32::kobj::with(|k| k.set_waiting_for_child(parent_pid, false));
-        if let Some(session) = &self.display {
-            session.detach(pid);
-        }
-        win32::registry::flush();
-        // The rest of the script goes back to the parent.
-        parent.shared.borrow_mut().gui.script = shared.borrow_mut().gui.script.take();
-        parent.shared.borrow_mut().gui.script_until = shared.borrow_mut().gui.script_until.take();
-        let code = match result {
-            Ok(result) => result.exit_code,
-            Err(error) => {
-                eprintln!("[process] {name} failed: {error}");
-                0xC000_0005
-            }
-        };
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
-            eprintln!("[process] {name} (process {pid}) exited with {code:#x}");
+            eprintln!("[process] {name} starts as process {pid:#x} alongside {parent_pid:#x}: {}", String::from_utf8_lossy(command_line));
         }
-        self.exits.borrow_mut().insert(pid, code);
-        win32::kobj::with(|k| k.end(pid, code));
+        std::thread::Builder::new()
+            .name(format!("{name} {pid:#x}"))
+            .stack_size(256 << 20)
+            .spawn(move || {
+                if child.helper {
+                    win32::registry::set_read_only();
+                }
+                let shared = child.state();
+                NestedLauncher::new().install(&shared);
+                let code = match Vm::from_drive(&child.path, &child.command_line, shared.clone()) {
+                    Ok(vm) => {
+                        if !child.directory.is_empty() {
+                            shared.borrow_mut().current_dir = child.directory.clone();
+                        }
+                        // Created suspended: it waits to be resumed.
+                        loop {
+                            let generation = win32::kobj::generation();
+                            if !win32::spawn::suspended(pid) {
+                                break;
+                            }
+                            win32::kobj::wait_change(generation, std::time::Duration::from_millis(50));
+                        }
+                        match vm.run() {
+                            Ok(result) => result.exit_code,
+                            Err(error) => {
+                                eprintln!("[process] {name} (process {pid:#x}) failed: {error}");
+                                0xC000_0005
+                            }
+                        }
+                    }
+                    Err(StartError::Missing(missing)) => {
+                        // A DLL it needs is missing: the message Windows
+                        // shows, and the process ends with the status.
+                        eprintln!("[process] {}: {}", missing.caption(&name), missing.text());
+                        missing.status()
+                    }
+                    Err(error) => {
+                        eprintln!("[process] {name} (process {pid:#x}) did not load: {error}");
+                        win32::dlls::STATUS_DLL_NOT_FOUND
+                    }
+                };
+                if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+                    eprintln!("[process] {name} (process {pid:#x}) exited with {code:#x}");
+                }
+                win32::registry::flush();
+                win32::spawn::ended(&shared, code);
+            })
+            .map_err(|error| error.to_string())?;
         Ok(pid)
     }
-
-    fn exit_code(&self, pid: u32) -> Option<u32> {
-        self.exits.borrow().get(&pid).copied().or_else(|| win32::kobj::exit_code(pid))
-    }
-
-    fn start_with(&self, parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: win32::LaunchOptions) -> Result<u32, String> {
-        // A 64-bit program a 64-bit program starts with handles to share
-        // runs alongside it (the content processes of a browser talk to
-        // theirs through pipes while both run); others run to the end
-        // inside the call, in the parent's place on the screen (a program
-        // that restarts itself, a helper it waits for).
-        let child64 = win32::crt::host_path(path)
-            .and_then(|host| fs::read(host).ok())
-            .and_then(|bytes| PeImage::parse(bytes).ok())
-            .is_some_and(|image| image.is64);
-        let parent_pid = parent.shared.borrow().pid;
-        let shares = options.inherit
-            && match &options.handles {
-                Some(handles) => handles.iter().any(|&h| win32::kobj::with(|k| k.owns(parent_pid, h))),
-                None => win32::kobj::with(|k| !k.inheritable(parent_pid).is_empty()),
-            };
-        if !options.alongside && !(child64 && parent.shared.borrow().x64 && shares) {
-            if std::env::var_os("OTW_TRACE_THREADS").is_some() {
-                for entry in options.environment.iter().flatten().filter(|e| e.starts_with("MOZ_") || e.starts_with("XRE_")) {
-                    eprintln!("[process]   {entry}");
-                }
-            }
-            if let Some(environment) = options.environment {
-                // The child starts from the environment it was given.
-                parent.shared.borrow_mut().pending_environment = Some(environment);
-            }
-            return self.start(parent, path, command_line, directory);
-        }
-        start_alongside(parent, path, command_line, directory, options)
-    }
-}
-
-#[cfg(feature = "std")]
-/// Start a program on a host thread of its own, to run alongside the
-/// others: it shares only the kernel objects in [`win32::kobj`] with them
-/// (and the drive). Returns its process ID.
-fn start_alongside(parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: win32::LaunchOptions) -> Result<u32, String> {
-    let parent_pid = parent.shared.borrow().pid;
-    let pid = win32::kobj::with(|k| {
-        let pid = k.new_pid(parent_pid, options.suspended);
-        if options.inherit {
-            let handles = options.handles.clone().unwrap_or_else(|| k.inheritable(parent_pid));
-            for handle in handles {
-                // Inherited handles keep their numbers.
-                if k.owns(parent_pid, handle) {
-                    k.duplicate(parent_pid, handle, pid, Some(handle));
-                }
-            }
-        }
-        pid
-    });
-    let screen = parent.shared.borrow().gui.screen;
-    let token = {
-        let mut parent = parent.shared.borrow_mut();
-        parent.pending_token.take().unwrap_or_else(|| parent.token.clone())
-    };
-    let environment = options.environment.clone();
-    // A program in its own right (an elevated copy of its parent) takes
-    // over the scripted input and keeps its registry changes; a helper (a
-    // browser's content process) has no input of its own.
-    let helper = !options.alongside;
-    let script = if helper { None } else { parent.shared.borrow_mut().gui.script.take() };
-    let (path, command_line, directory) = (path.to_vec(), command_line.to_vec(), directory.to_vec());
-    let name = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(&path)).into_owned();
-    if std::env::var_os("OTW_TRACE_THREADS").is_some() {
-        eprintln!("[process] {name} starts as process {pid:#x} alongside {parent_pid:#x}: {}", String::from_utf8_lossy(&command_line));
-        for entry in options.environment.iter().flatten().filter(|e| e.starts_with("MOZ_") || e.starts_with("XRE_")) {
-            eprintln!("[process]   {entry}");
-        }
-    }
-    std::thread::Builder::new()
-        .name(format!("{name} {pid:#x}"))
-        .stack_size(256 << 20)
-        .spawn(move || {
-            if helper {
-                win32::registry::set_read_only();
-            }
-            let shared = Rc::new(RefCell::new(SharedState::default()));
-            {
-                let mut state = shared.borrow_mut();
-                state.pid = pid;
-                state.alongside = helper;
-                state.token = token;
-                state.gui.screen = screen;
-                state.gui.script = Some(script.unwrap_or_default());
-                if let Some(block) = &environment {
-                    win32::env::set_all(&mut state.env, block);
-                }
-            }
-            NestedLauncher::new(None, None).install(&shared);
-            let code = match Vm::from_drive(&path, &command_line, shared.clone()) {
-                Ok(vm) => {
-                    if !directory.is_empty() {
-                        shared.borrow_mut().current_dir = directory.clone();
-                    }
-                    loop {
-                        let generation = win32::kobj::generation();
-                        if !win32::kobj::with(|k| k.processes.get(&pid).is_some_and(|p| p.suspended && p.exit.is_none())) {
-                            break;
-                        }
-                        win32::kobj::wait_change(generation, std::time::Duration::from_millis(50));
-                    }
-                    match vm.run() {
-                        Ok(result) => result.exit_code,
-                        Err(error) => {
-                            eprintln!("[process] {name} (process {pid:#x}) failed: {error}");
-                            0xC000_0005
-                        }
-                    }
-                }
-                Err(error) => {
-                    eprintln!("[process] {name} (process {pid:#x}) did not load: {error}");
-                    match &error {
-                        StartError::Missing(missing) => missing.status(),
-                        StartError::Other(_) => win32::dlls::STATUS_DLL_NOT_FOUND,
-                    }
-                }
-            };
-            if std::env::var_os("OTW_TRACE_THREADS").is_some() {
-                eprintln!("[process] {name} (process {pid:#x}) exited with {code:#x}");
-            }
-            // What it put in the registry stays (this thread's copy of it).
-            win32::registry::flush();
-            win32::kobj::with(|k| {
-                k.end(pid, code);
-                k.close_all(pid);
-            });
-            win32::kobj::notify();
-        })
-        .map_err(|error| error.to_string())?;
-    Ok(pid)
 }
 
 #[cfg(all(test, feature = "std"))]

@@ -3819,7 +3819,7 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
             idle_rounds = 0;
             continue;
         }
-        if !memory.has_host() && !memory.is_worker() && !ctx.shared.borrow().alongside {
+        if !memory.has_host() && !memory.is_worker() && !ctx.shared.borrow().helper && !ctx.shared.borrow().gui.script_lent {
             let idle_limit = std::env::var("OTW_IDLE_EXIT")
                 .ok()
                 .and_then(|v| v.parse::<u32>().ok());
@@ -3895,16 +3895,12 @@ fn advance_timed_script<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) {
 /// `q` end OTW (every program) at once.
 /// Returns true if an event was fed.
 pub fn feed_script(ctx: &ApiContext) -> bool {
-    let mut shared = ctx.shared.borrow_mut();
-    if shared.gui.script.is_none() {
-        let text = std::env::var("OTW_INPUT").unwrap_or_default();
-        shared.gui.script = Some(
-            text.split(';')
-                .map(|c| c.trim().to_string())
-                .filter(|c| !c.is_empty())
-                .collect(),
-        );
+    // Lent to a program this one started, until that ends.
+    if !crate::win32::spawn::reclaim_script(ctx) {
+        return false;
     }
+    let mut shared = ctx.shared.borrow_mut();
+    script(&mut shared.gui);
     if shared.gui.script_wait > 0 {
         shared.gui.script_wait -= 1;
         return true;
@@ -4213,6 +4209,14 @@ fn next_raw_input_until<M: GuestMemory + ?Sized>(
     }
 }
 
+/// The scripted input (`OTW_INPUT`), read on first use.
+pub fn script(gui: &mut GuiState) -> &mut std::collections::VecDeque<String> {
+    gui.script.get_or_insert_with(|| {
+        let text = std::env::var("OTW_INPUT").unwrap_or_default();
+        text.split(';').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()
+    })
+}
+
 /// A host display is attached, or scripted input is still pending.
 pub fn interactive<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> bool {
     if memory.has_host() {
@@ -4223,7 +4227,8 @@ pub fn interactive<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> boo
         Some(script) => !script.is_empty() || shared.gui.script_wait > 0 || shared.gui.script_until.is_some(),
         None => std::env::var_os("OTW_INPUT").is_some(),
     };
-    pending || !shared.gui.input.is_empty()
+    // Lent to a program this one started, it comes back when that ends.
+    pending || shared.gui.script_lent || !shared.gui.input.is_empty()
 }
 
 /// Deliver all pending WM_PAINT messages synchronously.

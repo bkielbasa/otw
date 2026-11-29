@@ -343,7 +343,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    otw_vm::vm::NestedLauncher::new(None, None).install(&machine.api_context().shared);
+    otw_vm::vm::NestedLauncher::new().install(&machine.api_context().shared);
     let result = machine.run();
 
     match result {

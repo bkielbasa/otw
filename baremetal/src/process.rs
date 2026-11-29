@@ -1537,17 +1537,7 @@ pub fn run(path: &str, command_line: &str, token: Option<otw_vm::win32::security
 /// A process ended: its exit code for those who wait for it, its handles
 /// closed.
 fn finish_process(pid: u32, path: &str, ended: &Ended) {
-    // A DLL it needs is missing: the message Windows shows.
-    if let Ended::Missing(missing) = ended {
-        let program = path.rsplit('\\').next().unwrap_or(path);
-        log!("OTW kernel: {program}: {missing}");
-        crate::desktop::notify(missing.caption(program), missing.text());
-    }
-    let code = match ended {
-        Ended::Exited(code) => *code,
-        Ended::Failed(_) => 0xC000_0005,
-        Ended::Missing(missing) => missing.status(),
-    };
+    let code = exit_code(path, ended);
     kobj::with(|k| {
         k.end(pid, code);
         k.close_all(pid);
@@ -1555,10 +1545,25 @@ fn finish_process(pid: u32, path: &str, ended: &Ended) {
     kobj::notify();
 }
 
+/// The exit code of a process that ended so; for one that could not start
+/// because a DLL it needs is missing, the message Windows shows.
+fn exit_code(path: &str, ended: &Ended) -> u32 {
+    match ended {
+        Ended::Exited(code) => *code,
+        Ended::Failed(_) => 0xC000_0005,
+        Ended::Missing(missing) => {
+            let program = path.rsplit('\\').next().unwrap_or(path);
+            log!("OTW kernel: {program}: {missing}");
+            crate::desktop::notify(missing.caption(program), missing.text());
+            missing.status()
+        }
+    }
+}
+
 /// Starts the programs a program creates (`CreateProcess`), as on Linux
-/// (`vm::NestedLauncher`): a 64-bit program's 64-bit child that shares
-/// handles with it (a browser's content process) runs alongside, as a
-/// task of its own; others run to the end inside the call.
+/// (`vm::NestedLauncher`): each runs alongside its parent, as a task of
+/// its own (on the CPU the scheduler gives it), and the call returns at
+/// once (see `otw_vm::win32::spawn`).
 struct KernelLauncher;
 
 impl KernelLauncher {
@@ -1568,47 +1573,8 @@ impl KernelLauncher {
 }
 
 impl otw_vm::win32::Launcher for KernelLauncher {
-    fn start(&self, parent: &otw_vm::win32::ApiContext, path: &[u8], command_line: &[u8], directory: &[u8]) -> Result<u32, String> {
-        let shared = Rc::new(RefCell::new(SharedState::default()));
-        let parent_pid = parent.shared.borrow().pid;
-        // A child runs as its parent (or elevated, as the user agreed).
-        shared.borrow_mut().token = {
-            let mut parent = parent.shared.borrow_mut();
-            parent.pending_token.take().unwrap_or_else(|| parent.token.clone())
-        };
-        if let Some(environment) = parent.shared.borrow_mut().pending_environment.take() {
-            otw_vm::win32::env::set_all(&mut shared.borrow_mut().env, &environment);
-        }
-        let pid = kobj::with(|k| k.new_pid(parent_pid, false));
-        shared.borrow_mut().pid = pid;
-        KernelLauncher::install(&shared);
-        let path = String::from_utf8_lossy(path).into_owned();
-        let command_line = String::from_utf8_lossy(command_line).into_owned();
-        // In the parent's place: its address space and thread block come
-        // back afterwards.
-        let task = crate::sched::current();
-        let saved = (task.cr3, task.fs_base, task.gs_base, task.compat);
-        // The parent answers no messages until its child ends.
-        kobj::with(|k| k.set_waiting_for_child(parent_pid, true));
-        let ended = otw_vm::kernel::lock::unlocked(|| run_process(&shared, &path, &command_line, directory));
-        kobj::with(|k| k.set_waiting_for_child(parent_pid, false));
-        let task = crate::sched::current();
-        (task.cr3, task.fs_base, task.gs_base, task.compat) = saved;
-        if task.cr3 != 0 {
-            unsafe { core::arch::asm!("mov cr3, {}", in(reg) task.cr3) };
-        }
-        if let Ended::Failed(why) = &ended {
-            log!("OTW kernel: {path} failed: {why}");
-        }
-        finish_process(pid, &path, &ended);
-        Ok(pid)
-    }
-
-    fn start_with(&self, parent: &otw_vm::win32::ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: otw_vm::win32::LaunchOptions) -> Result<u32, String> {
-        let child64 = otw_vm::win32::crt::host_path(path)
-            .and_then(|host| otw_vm::platform::fs::read(host).ok())
-            .and_then(|bytes| otw_vm::kernel::pe::PeImage::parse(bytes).ok())
-            .is_some_and(|image| image.is64);
+    fn start(&self, parent: &otw_vm::win32::ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: otw_vm::win32::LaunchOptions) -> Result<u32, String> {
+        use otw_vm::win32::spawn;
         if options.detached {
             // As if started from the desktop.
             let path = String::from_utf8_lossy(path).into_owned();
@@ -1617,73 +1583,28 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             crate::desktop::launch(&path, &name, token);
             return Ok(0);
         }
+        let child64 = spawn::image_is64(path)?;
+        let helper = spawn::is_helper(parent, child64, &options);
         let parent_pid = parent.shared.borrow().pid;
-        let shares = options.inherit
-            && match &options.handles {
-                Some(handles) => handles.iter().any(|&h| kobj::with(|k| k.owns(parent_pid, h))),
-                None => kobj::with(|k| !k.inheritable(parent_pid).is_empty()),
-            };
-        if !options.alongside && !(child64 && parent.shared.borrow().x64 && shares) {
-            if let Some(environment) = options.environment {
-                parent.shared.borrow_mut().pending_environment = Some(environment);
-            }
-            return self.start(parent, path, command_line, directory);
-        }
-        // Alongside: a process of its own, on a task of its own.
-        let pid = kobj::with(|k| {
-            let pid = k.new_pid(parent_pid, options.suspended);
-            if options.inherit {
-                let handles = options.handles.clone().unwrap_or_else(|| k.inheritable(parent_pid));
-                for handle in handles {
-                    // Inherited handles keep their numbers.
-                    if k.owns(parent_pid, handle) {
-                        k.duplicate(parent_pid, handle, pid, Some(handle));
-                    }
-                }
-            }
-            pid
-        });
-        let screen = parent.shared.borrow().gui.screen;
-        let token = {
-            let mut parent = parent.shared.borrow_mut();
-            parent.pending_token.take().unwrap_or_else(|| parent.token.clone())
-        };
-        let environment = options.environment.clone();
-        let path = String::from_utf8_lossy(path).into_owned();
-        let command_line = String::from_utf8_lossy(command_line).into_owned();
-        let directory = directory.to_vec();
-        log!("OTW kernel: process {pid:#x} starts alongside {parent_pid:#x}: {command_line}");
+        let mut child = spawn::prepare(parent, path, command_line, directory, options, helper);
+        let pid = child.pid;
+        log!("OTW kernel: process {pid:#x} starts alongside {parent_pid:#x}: {}", String::from_utf8_lossy(command_line));
         crate::sched::spawn(move || {
-            let shared = Rc::new(RefCell::new(SharedState::default()));
-            {
-                let mut state = shared.borrow_mut();
-                state.pid = pid;
-                // A helper (a browser's content process) has no input of
-                // its own; a program in its own right does.
-                state.alongside = !options.alongside;
-                state.token = token;
-                state.gui.screen = screen;
-                state.gui.script = Some(Default::default());
-                if let Some(block) = &environment {
-                    otw_vm::win32::env::set_all(&mut state.env, block);
-                }
-            }
+            let shared = child.state();
             KernelLauncher::install(&shared);
             // Created suspended: it waits to be resumed.
-            while kobj::with(|k| k.processes.get(&pid).is_some_and(|p| p.suspended && p.exit.is_none())) {
+            while spawn::suspended(pid) {
                 crate::sched::sleep_us(1000);
             }
-            let ended = run_process(&shared, &path, &command_line, &directory);
+            let path = String::from_utf8_lossy(&child.path).into_owned();
+            let command_line = String::from_utf8_lossy(&child.command_line).into_owned();
+            let ended = run_process(&shared, &path, &command_line, &child.directory);
             if let Ended::Failed(why) = &ended {
                 log!("OTW kernel: process {pid:#x} failed: {why}");
             }
-            finish_process(pid, &path, &ended);
+            spawn::ended(&shared, exit_code(&path, &ended));
         });
         Ok(pid)
-    }
-
-    fn exit_code(&self, pid: u32) -> Option<u32> {
-        kobj::exit_code(pid)
     }
 }
 

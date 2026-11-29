@@ -612,6 +612,9 @@ pub fn run_ready_threads<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut
     let mut ran = false;
     // Pipe reads whose data came from another process.
     crate::win32::ipc::poll(ctx, memory);
+    // Programs this one started that have ended (a thread off the CPU
+    // may wait for one).
+    refresh_processes(ctx);
     let now = ctx.shared.borrow().ticks();
     ctx.shared.borrow_mut().sync.now = now;
     for thread in memory.waiting_threads() {
@@ -850,7 +853,33 @@ fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, arg
     // Without one of its own, a child gets the parent's environment as it
     // now is.
     let environment = environment.or_else(|| Some(crate::win32::env::block(ctx)));
-    crate::win32::LaunchOptions { environment, handles, inherit: args[4] != 0, suspended: flags & 4 != 0, detached: false, alongside: false }
+    let std_handles = (args[8] != 0).then(|| startup_std_handles(memory, args[8])).flatten();
+    crate::win32::LaunchOptions {
+        environment,
+        handles,
+        inherit: args[4] != 0,
+        suspended: flags & 4 != 0,
+        detached: false,
+        standalone: false,
+        std_handles,
+    }
+}
+
+/// The standard handles a STARTUPINFO at `info` gives the program
+/// (`STARTF_USESTDHANDLES`): input, output, error.
+fn startup_std_handles<M: GuestMemory + ?Sized>(memory: &mut M, info: u32) -> Option<[u32; 3]> {
+    const STARTF_USESTDHANDLES: u32 = 0x100;
+    let x64 = memory.ptr_size() == 8;
+    let flags = memory.read_u32(info + if x64 { 60 } else { 44 })?;
+    if flags & STARTF_USESTDHANDLES == 0 {
+        return None;
+    }
+    let (first, width) = if x64 { (80, 8) } else { (56, 4) };
+    let mut handles = [0; 3];
+    for (index, handle) in handles.iter_mut().enumerate() {
+        *handle = memory.read_ptr(info + first + width * index as u32)? as u32;
+    }
+    Some(handles)
 }
 
 /// Whether ShellExecute starts `file` as a program (rather than opening
@@ -945,15 +974,15 @@ pub(crate) fn shell_start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
         inherit: false,
         suspended: false,
         detached: false,
-        // As on Windows, the program runs on its own and ShellExecute
-        // returns at once: an elevated copy talks to the one that asked for
-        // it (installers' UAC plug-ins), and an installer whose Finish
-        // starts the installed program goes on to end.
-        alongside: true,
+        // A program in its own right: an elevated copy talks to the one
+        // that asked for it (installers' UAC plug-ins), an installer's
+        // Finish starts the installed program.
+        standalone: true,
+        std_handles: None,
     };
     // The child gets the elevated token instead of this process's.
     ctx.shared.borrow_mut().pending_token = elevated;
-    let started = launcher.start_with(ctx, &path, &command_line, &directory, options);
+    let started = launcher.start(ctx, &path, &command_line, &directory, options);
     ctx.shared.borrow_mut().pending_token = None;
     match started {
         Ok(pid) => {
@@ -1240,6 +1269,9 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
             // call returns (bare metal); on Linux it stops here for good.
             #[cfg(not(feature = "std"))]
             return Outcome::Timeout;
+            // (Its scripted input goes back to its parent now.)
+            #[cfg(feature = "std")]
+            crate::win32::spawn::ended(&ctx.shared, 1);
             #[cfg(feature = "std")]
             loop {
                 crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_secs(1)));
@@ -1646,7 +1678,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             let mut options = launch_options(ctx, memory, args, wide);
             options.detached = explorer.is_some();
-            match launcher.start_with(ctx, &path, &command_line, &directory, options) {
+            match launcher.start(ctx, &path, &command_line, &directory, options) {
                 Ok(pid) => {
                     // Explorer hands the program on and ends at once: an
                     // installer that waits for it goes on.
@@ -1676,8 +1708,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(1)
         }
         "GetExitCodeThread" => {
+            refresh_processes(ctx);
             let code = match ctx.shared.borrow().sync.objects.get(&args[0]) {
-                Some(Object::Thread { exit, .. }) => exit.unwrap_or(STILL_ACTIVE),
+                // The main thread of a program this one started ends with it.
+                Some(Object::Thread { exit, .. }) | Some(Object::Process { exit, .. }) => exit.unwrap_or(STILL_ACTIVE),
                 _ => STILL_ACTIVE,
             };
             let _ = memory.write_u32(args[1], code);
@@ -1921,6 +1955,43 @@ mod tests {
         let shared = ctx.shared.borrow();
         assert!(!shared.sync.waits.contains_key(&2));
         assert!(!shared.sync.resumed.contains_key(&2));
+    }
+
+    #[test]
+    fn a_thread_off_the_cpu_waiting_for_a_program_goes_on_when_it_ends() {
+        // A worker waits (MsgWaitForMultipleObjects, say) for a program
+        // its process started, which runs alongside: when that ends, the
+        // thread is ready though nothing in this process changed.
+        let ctx = ApiContext::default();
+        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        let process = create(&ctx, None, Object::Process { pid, exit: None });
+        let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![2], run: |_, _| ThreadRun::Waiting };
+        let spec = Wait { handles: vec![process], ..Wait::default() };
+        assert!(matches!(wait(&ctx, &mut threads, spec, INFINITE), Outcome::Suspended));
+        threads.memory.1 = 1;
+        assert!(!run_ready_threads(&ctx, &mut threads), "not while it runs");
+        crate::win32::kobj::end(pid, 0);
+        assert!(run_ready_threads(&ctx, &mut threads));
+        assert!(!ctx.shared.borrow().sync.waits.contains_key(&2));
+    }
+
+    #[test]
+    fn startupinfo_gives_the_standard_handles_it_names() {
+        // STARTUPINFO: dwFlags at 44 (60), hStdInput at 56 (80) in a 32-bit
+        // (64-bit) program; only with STARTF_USESTDHANDLES.
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        memory.write_u32(0x100 + 56, 0x11).unwrap();
+        memory.write_u32(0x100 + 60, 0x22).unwrap();
+        memory.write_u32(0x100 + 64, 0x33).unwrap();
+        assert_eq!(startup_std_handles(&mut memory, 0x100), None);
+        memory.write_u32(0x100 + 44, 0x101).unwrap();
+        assert_eq!(startup_std_handles(&mut memory, 0x100), Some([0x11, 0x22, 0x33]));
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        memory.write_u32(0x100 + 60, 0x100).unwrap();
+        for (index, handle) in [0x44u64, 0x55, 0x66].iter().enumerate() {
+            memory.write_u64(0x100 + 80 + 8 * index as u32, *handle).unwrap();
+        }
+        assert_eq!(startup_std_handles(&mut memory, 0x100), Some([0x44, 0x55, 0x66]));
     }
 
     #[test]

@@ -82,7 +82,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CreateNamedPipeW" | "CreateNamedPipeA" => 8,
         "ConnectNamedPipe" | "CancelIoEx" | "GetHandleInformation" | "SetFileCompletionNotificationModes" | "WaitNamedPipeW" => 2,
         "TerminateProcess" | "UnmapViewOfFileEx" | "CreateJobObjectW" | "AssignProcessToJobObject" | "TerminateJobObject" => 2,
-        "SetInformationJobObject" => 4,
+        "SetInformationJobObject" | "CreatePipe" => 4,
         "DisconnectNamedPipe" | "CancelIo" | "CloseHandle" | "UnmapViewOfFile" | "GetFileType" | "GetProcessId" => 1,
         "ReadFile" | "WriteFile" | "MapViewOfFile" => 5,
         "GetOverlappedResult" | "SetHandleInformation" | "OpenProcess" | "OpenFileMappingW" => 3,
@@ -338,6 +338,30 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let ours = |handle: u32| kobj::with(|k| k.owns(me, handle));
     match name {
         // ── Pipes ──
+        "CreatePipe" => {
+            // (&read, &write, attributes, size): an anonymous pipe, read
+            // at its first end and written at its second.
+            let (read, write) = kobj::with(|k| {
+                let pipe = k.new_pipe("");
+                if let Some(pipe) = k.pipes.get_mut(&pipe) {
+                    pipe.connected = true;
+                }
+                (k.create(me, Object::PipeEnd { pipe, side: 0 }), k.create(me, Object::PipeEnd { pipe, side: 1 }))
+            });
+            if inherits(memory, p(2)) {
+                kobj::with(|k| {
+                    k.set_inheritable(me, read, true);
+                    k.set_inheritable(me, write, true);
+                });
+            }
+            let _ = memory.write_ptr(p(0), read as u64);
+            let _ = memory.write_ptr(p(1), write as u64);
+            if trace(ctx) {
+                eprintln!("[ipc {me}] CreatePipe = {read:#x} (read), {write:#x} (write)");
+            }
+            set_error(ctx, 0);
+            ok(1)
+        }
         "CreateNamedPipeW" | "CreateNamedPipeA" => {
             // (name, open mode, pipe mode, instances, out size, in size, timeout, attributes)
             let Some(pipe_name) = pipe_name_in(memory, p(0), name.ends_with('W')) else {
@@ -483,23 +507,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "WriteFile" => {
             // (handle, buffer, length, &written, overlapped)
-            let (pipe, side) = pipe_end(ctx, p(0))?;
+            pipe_end(ctx, p(0))?;
             let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
-            let written = kobj::with(|k| {
-                let p = k.pipes.get_mut(&pipe)?;
-                if p.closed[1 - side] {
-                    return None;
-                }
-                if p.inbound[1 - side].is_empty() {
-                    p.written[1 - side] = Some(std::time::Instant::now());
-                }
-                p.inbound[1 - side].extend(bytes.iter().copied());
-                Some(bytes.len() as u32)
-            });
-            let Some(written) = written else {
-                return fail(ERROR_NO_DATA, 0);
+            let written = match pipe_write(ctx, p(0), &bytes)? {
+                Ok(written) => written as u32,
+                Err(code) => return fail(code, 0),
             };
-            kobj::notify_pipe(pipe, 1 - side);
             if p(3) != 0 {
                 let _ = memory.write_u32(p(3), written);
             }
@@ -927,16 +940,62 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if target == me {
                 return None;
             }
-            kobj::with(|k| {
+            let ended = kobj::with(|k| {
                 if let Some(process) = k.processes.get_mut(&target) {
                     process.terminated = true;
                 }
-                k.end(target, p(1));
+                // Its handles close with it: the other ends of its pipes
+                // see them broken.
+                let ended = k.end(target, p(1));
+                if ended {
+                    k.close_all(target);
+                }
+                ended
             });
+            if !ended && !kobj::known_process(target) {
+                return fail(ERROR_INVALID_HANDLE, 0);
+            }
             kobj::notify();
             ok(1)
         }
         _ => None,
+    }
+}
+
+/// Write to a pipe end of this process (the C library's standard output
+/// when its parent gave it a pipe): None when `handle` is not one, the
+/// error when the reader is gone.
+pub fn pipe_write(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<Result<usize, u32>> {
+    let (pipe, side) = pipe_end(ctx, handle)?;
+    let written = kobj::with(|k| {
+        let p = k.pipes.get_mut(&pipe)?;
+        if p.closed[1 - side] {
+            return None;
+        }
+        if p.inbound[1 - side].is_empty() {
+            p.written[1 - side] = Some(std::time::Instant::now());
+        }
+        p.inbound[1 - side].extend(bytes.iter().copied());
+        Some(bytes.len())
+    });
+    let Some(written) = written else {
+        return Some(Err(ERROR_NO_DATA));
+    };
+    kobj::notify_pipe(pipe, 1 - side);
+    Some(Ok(written))
+}
+
+/// Read up to `len` bytes from a pipe end of this process, waiting for
+/// some (the C library's standard input): None when `handle` is not one,
+/// `ERROR_BROKEN_PIPE` once the writers are gone and it is empty.
+pub fn pipe_read(ctx: &ApiContext, handle: u32, len: u32) -> Option<Result<Vec<u8>, u32>> {
+    let (pipe, side) = pipe_end(ctx, handle)?;
+    loop {
+        let generation = kobj::generation();
+        if let Some(result) = take(pipe, side, len, false) {
+            return Some(result);
+        }
+        crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(50)));
     }
 }
 

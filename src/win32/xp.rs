@@ -93,7 +93,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "GetConsoleMode" | "ReadConsoleW" | "WriteConsoleW" => ok(0),
         "GetConsoleCP" | "GetConsoleOutputCP" => ok(437),
-        "SetStdHandle" => ok(1),
+        "SetStdHandle" => {
+            // (which, handle): what GetStdHandle and the programs this one
+            // starts get.
+            let index = match args[0] as i32 {
+                -10 => 0,
+                -11 => 1,
+                -12 => 2,
+                _ => return ok(0),
+            };
+            let handle = if (-12..=-10).contains(&(args[1] as i32)) { 0 } else { args[1] };
+            ctx.shared.borrow_mut().std_handles[index] = handle;
+            ok(1)
+        }
         "GetUserDefaultUILanguage" | "GetSystemDefaultUILanguage" | "GetUserDefaultLangID" | "GetSystemDefaultLangID" => {
             ok(0x0409)
         }

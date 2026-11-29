@@ -76,6 +76,7 @@ pub mod shell;
 pub mod filedialog;
 pub mod shellfolder;
 pub mod shelllink;
+pub mod spawn;
 pub mod xp;
 pub mod xp_user;
 pub mod xmsg;
@@ -104,17 +105,14 @@ pub use crate::kernel::memory::{
 /// Starts the programs a program creates (`CreateProcess`). The layer that
 /// runs programs provides it.
 pub trait Launcher {
-    /// Start `path` (on drive C:) with `command_line` in `directory`.
-    /// Returns its process ID.
-    fn start(&self, parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8]) -> Result<u32, String>;
-    /// Start a program as `start` does, with what else `CreateProcess`
-    /// asked for.
-    fn start_with(&self, parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: LaunchOptions) -> Result<u32, String> {
-        let _ = options;
-        self.start(parent, path, command_line, directory)
-    }
+    /// Start `path` (on drive C:) with `command_line` in `directory`, with
+    /// what else `CreateProcess` asked for, to run alongside its parent
+    /// (see `spawn`). Returns its process ID at once.
+    fn start(&self, parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: LaunchOptions) -> Result<u32, String>;
     /// The exit code of a started program, once it has ended.
-    fn exit_code(&self, pid: u32) -> Option<u32>;
+    fn exit_code(&self, pid: u32) -> Option<u32> {
+        crate::win32::kobj::exit_code(pid)
+    }
 }
 
 /// What else `CreateProcess` asks for.
@@ -132,10 +130,12 @@ pub struct LaunchOptions {
     /// asked to open it): it runs on its own, as a program started from
     /// the desktop, and the caller goes on at once.
     pub detached: bool,
-    /// Runs alongside its parent, which goes on at once (as every program
-    /// started on Windows does): an elevated copy of a program talks to
-    /// the unelevated one that started it while both run.
-    pub alongside: bool,
+    /// A program in its own right, never its parent's helper (see
+    /// `spawn::is_helper`): ShellExecute's.
+    pub standalone: bool,
+    /// Its standard input, output and error (STARTUPINFO's, with
+    /// `STARTF_USESTDHANDLES`): `None` for its parent's.
+    pub std_handles: Option<[u32; 3]>,
 }
 
 /// A program's [`Launcher`], if it may start others.
@@ -599,6 +599,10 @@ pub struct GuiState {
     /// The end of a scripted wait in seconds (`t n`): the script goes on
     /// then even while the program is busy.
     pub script_until: Option<std::time::Instant>,
+    /// The script is lent to a program this one started, until it ends
+    /// (see `spawn`): meanwhile this one has no input and does not exit
+    /// for being idle.
+    pub script_lent: bool,
     /// Alt (or F10) was pressed with no other key since: its release
     /// activates the menu bar.
     pub alt_alone: bool,
@@ -667,6 +671,7 @@ impl Default for GuiState {
             script: None,
             script_wait: 0,
             script_until: None,
+            script_lent: false,
             alt_alone: false,
         }
     }
@@ -933,11 +938,11 @@ pub struct SharedState {
     /// The process id (1 for the first program; processes started to run
     /// alongside it get their own).
     pub pid: u32,
-    /// Started to run alongside its parent: headless input scripts and
-    /// idle exits are the first program's.
-    pub alongside: bool,
-    /// The environment for the program being started (CreateProcess).
-    pub pending_environment: Option<Vec<String>>,
+    /// Its parent's helper (`spawn::is_helper`): headless input scripts
+    /// and idle exits are not its own.
+    pub helper: bool,
+    /// Its standard input, output and error handles (0: the console's).
+    pub std_handles: [u32; 3],
     /// The token for the program being started instead of this process's
     /// (ShellExecute after the user agreed to elevate it).
     pub pending_token: Option<security::Token>,
@@ -1006,8 +1011,8 @@ impl Default for SharedState {
             sync: sync::SyncState::default(),
             launcher: LauncherSlot::default(),
             pid: 1,
-            alongside: false,
-            pending_environment: None,
+            helper: false,
+            std_handles: [0; 3],
             pending_token: None,
             ipc: ipc::State::default(),
             restart_requested: false,
@@ -1388,10 +1393,25 @@ impl SystemCalls for ApiContext {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt::call(self, memory, text, &wide);
         }
-        if let Some(text) = name.as_str().filter(|text| IPC_FOR_32_BIT.contains(text)) {
+        if let Some(text) = name.as_str().filter(|text| IPC_FOR_32_BIT.contains(text) || ipc_for_32_bit(text, args)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            // A file another process passed on (a standard handle).
+            ipc::adopt_files(self, &wide);
             if let Some(outcome) = ipc::call(self, memory, text, &wide) {
                 return Some(outcome);
+            }
+            // This process's own handles (files, its own objects).
+            match text {
+                "SetHandleInformation" => return Some(ApiOutcome::new(1, 3)),
+                "GetHandleInformation" => {
+                    let _ = memory.write_u32(args[1], 0);
+                    return Some(ApiOutcome::new(1, 2));
+                }
+                "PeekNamedPipe" => {
+                    self.shared.borrow_mut().last_error = 6; // ERROR_INVALID_HANDLE
+                    return Some(ApiOutcome::new(0, 6));
+                }
+                _ => {}
             }
         }
         dispatch_with_memory(self, memory, &dll, &name, args, caller)
@@ -1634,6 +1654,19 @@ const NT_FOR_32_BIT: &[&str] = &["GetFileInformationByHandle", "CreateHardLinkW"
 /// handles; the rest goes on as before.
 const IPC_FOR_32_BIT: &[&str] = &["CreateFileMappingW", "OpenFileMappingW", "MapViewOfFile", "UnmapViewOfFile", "CloseHandle", "DuplicateHandle", "OpenProcess", "GetProcessId"];
 
+/// Anonymous pipes, process handles and handles other processes passed
+/// on, for 32-bit programs too (a program reading the output of one it
+/// started, through a pipe that program has as its standard output).
+const PIPES_FOR_32_BIT: &[&str] = &["CreatePipe", "PeekNamedPipe", "GetHandleInformation", "SetHandleInformation", "TerminateProcess"];
+/// The same that take a handle first: `ipc` answers only for its own
+/// (numbered from `kobj::FIRST_HANDLE`), the rest goes on as before.
+const HANDLES_FOR_32_BIT: &[&str] = &["ReadFile", "WriteFile", "GetFileType"];
+
+/// Whether a 32-bit program's call goes to `ipc` (see `PIPES_FOR_32_BIT`).
+fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {
+    PIPES_FOR_32_BIT.contains(&name) || (HANDLES_FOR_32_BIT.contains(&name) && args.first().is_some_and(|&h| h >= kobj::FIRST_HANDLE && h < kobj::FIRST_HANDLE + 0x100_0000))
+}
+
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if msvcrt::is_msvcrt(dll) {
         return msvcrt::arg_count(name.as_str()?);
@@ -1641,8 +1674,8 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
         return nt::arg_count(text);
     }
-    if name.as_str() == Some("OpenFileMappingW") {
-        return ipc::arg_count("OpenFileMappingW");
+    if let Some(text) = name.as_str().filter(|&text| text == "OpenFileMappingW" || PIPES_FOR_32_BIT.contains(&text)) {
+        return ipc::arg_count(text);
     }
     let dll = api_set_host(dll).unwrap_or(dll);
     if is_ucrt(dll) {
@@ -2650,6 +2683,17 @@ mod kernel32_base {
                 ApiOutcome::new(0, count)
             }
             "GetStdHandle" => {
+                // Its own (a pipe or file its parent gave it), else the
+                // console's.
+                let own = match args[0] {
+                    STD_INPUT_HANDLE => ctx.shared.borrow().std_handles[0],
+                    STD_OUTPUT_HANDLE => ctx.shared.borrow().std_handles[1],
+                    STD_ERROR_HANDLE => ctx.shared.borrow().std_handles[2],
+                    _ => 0,
+                };
+                if own != 0 {
+                    return Some(ApiOutcome::new(own, count));
+                }
                 let handle = match args[0] {
                     STD_INPUT_HANDLE => (-10i32) as u32,
                     STD_OUTPUT_HANDLE => (-11i32) as u32,

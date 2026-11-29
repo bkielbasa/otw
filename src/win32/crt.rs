@@ -376,6 +376,14 @@ pub fn open_file(
 }
 
 pub fn read_file(ctx: &ApiContext, handle: u32, length: usize) -> Option<Vec<u8>> {
+    if !ctx.shared.borrow().files.contains_key(&handle) {
+        // A pipe (a standard handle its parent gave it): what there is,
+        // nothing at its end.
+        if let Some(read) = crate::win32::ipc::pipe_read(ctx, handle, length.min(u32::MAX as usize) as u32) {
+            return Some(read.unwrap_or_default());
+        }
+        crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
+    }
     let mut shared = ctx.shared.borrow_mut();
     let file = shared.files.get_mut(&handle)?;
     let mut buffer = vec![0u8; length.min(64 << 20)];
@@ -392,6 +400,13 @@ pub fn read_file(ctx: &ApiContext, handle: u32, length: usize) -> Option<Vec<u8>
 }
 
 pub fn write_file(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> {
+    if !ctx.shared.borrow().files.contains_key(&handle) {
+        // A pipe (a standard handle its parent gave it).
+        if let Some(written) = crate::win32::ipc::pipe_write(ctx, handle, bytes) {
+            return written.ok();
+        }
+        crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
+    }
     let mut shared = ctx.shared.borrow_mut();
     let file = shared.files.get_mut(&handle)?;
     file.write_all(bytes).ok()?;
@@ -1263,7 +1278,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let bytes = memory
                 .read_bytes(args[0], size * args[2] as usize)
                 .unwrap_or_default();
-            let written = if handle == 0 {
+            let redirected = ctx.shared.borrow().std_handles[1];
+            let written = if handle == 0 && redirected != 0 {
+                // Standard output its parent gave it (a pipe, a file).
+                write_file(ctx, redirected, &bytes).unwrap_or(0)
+            } else if handle == 0 {
                 let _ = std::io::stdout().write_all(&bytes);
                 bytes.len()
             } else {

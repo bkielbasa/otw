@@ -63,7 +63,7 @@ fn unzip(zip: &[u8], dir: &Path) {
 
 fn run(path: &[u8], command_line: &str) -> Rc<RefCell<SharedState>> {
     let shared = Rc::new(RefCell::new(SharedState::default()));
-    NestedLauncher::new(None, None).install(&shared);
+    NestedLauncher::new().install(&shared);
     let vm = Vm::from_drive(path, command_line.as_bytes(), shared.clone()).unwrap();
     vm.run().expect("the program exits cleanly");
     shared

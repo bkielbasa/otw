@@ -76,7 +76,7 @@ fn notepadnext_installs_for_all_users_through_its_elevated_copy() {
 
     fs::copy(&setup, drive.join(NAME)).unwrap();
     let shared = Rc::new(RefCell::new(SharedState::default()));
-    NestedLauncher::new(None, None).install(&shared);
+    NestedLauncher::new().install(&shared);
     let vm = Vm::from_drive(format!("C:\\{NAME}").as_bytes(), NAME.as_bytes(), shared.clone()).unwrap();
     assert_eq!(vm.run().expect("setup exits cleanly").exit_code, 0);
 
