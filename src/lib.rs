@@ -72,6 +72,8 @@ pub mod vm;
 /// The Win32 environment subsystem: the API DLLs programs call.
 pub mod win32;
 
+/// Deflate, CRC-32 and ZIP files.
+pub mod archive;
 /// Read-only FAT32 disk image reader.
 pub mod fat32;
 /// Updates of OTW's own parts from its releases: the signed manifest, the

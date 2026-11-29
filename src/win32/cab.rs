@@ -9,6 +9,8 @@ use crate::platform::prelude::*;
 
 use std::path::{Path, PathBuf};
 
+use crate::archive::inflate::Inflater;
+
 #[derive(Debug)]
 pub struct CabError(pub String);
 
@@ -229,13 +231,13 @@ impl CabSet {
                 }
             }
             1 => {
-                let mut inflater = Inflater::default();
+                let mut inflater = Inflater::new();
                 for (block, size) in &folder.blocks {
                     if block.get(0..2) != Some(b"CK") {
                         return error("bad MSZIP block");
                     }
                     let start = out.len();
-                    inflater.inflate(&block[2..], &mut out)?;
+                    mszip_block(&mut inflater, &block[2..], &mut out)?;
                     if out.len() - start != *size as usize {
                         return error("MSZIP block size mismatch");
                     }
@@ -294,9 +296,16 @@ impl CabSet {
 
 /// Decompress a raw deflate stream (as in ZIP files).
 pub fn inflate(data: &[u8]) -> Result<Vec<u8>, CabError> {
-    let mut out = Vec::new();
-    Inflater::default().inflate(data, &mut out)?;
-    Ok(out)
+    crate::archive::inflate::inflate(data).map_err(|e| CabError(e.0))
+}
+
+/// MSZIP: each block a deflate stream of its own, whose matches may reach
+/// back into the blocks before it.
+fn mszip_block(inflater: &mut Inflater, block: &[u8], out: &mut Vec<u8>) -> Result<(), CabError> {
+    inflater.next_stream();
+    let mut source = block;
+    while !inflater.inflate(&mut source, out, usize::MAX).map_err(|e| CabError(e.0))? {}
+    Ok(())
 }
 
 /// A canonical Huffman code: (code, length) to symbol lookups by length.
@@ -326,161 +335,6 @@ impl Huffman {
             }
         }
         Self { counts, symbols }
-    }
-}
-
-/// Deflate's bit order: least significant bit first.
-struct LsbBits<'a> {
-    data: &'a [u8],
-    pos: usize,
-    buffer: u32,
-    count: u32,
-}
-
-impl<'a> LsbBits<'a> {
-    fn bits(&mut self, n: u32) -> Result<u32, CabError> {
-        while self.count < n {
-            let byte = *self.data.get(self.pos).ok_or_else(|| CabError("deflate data ends early".into()))?;
-            self.pos += 1;
-            self.buffer |= (byte as u32) << self.count;
-            self.count += 8;
-        }
-        let value = self.buffer & ((1u64 << n) - 1) as u32;
-        self.buffer >>= n;
-        self.count -= n;
-        Ok(value)
-    }
-
-    fn decode(&mut self, huffman: &Huffman) -> Result<u16, CabError> {
-        let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
-        for length in 1..16 {
-            code |= self.bits(1)? as i32;
-            let count = huffman.counts[length] as i32;
-            if code - count < first {
-                return Ok(huffman.symbols[(index + (code - first)) as usize]);
-            }
-            index += count;
-            first += count;
-            first <<= 1;
-            code <<= 1;
-        }
-        error("bad Huffman code")
-    }
-}
-
-/// Inflate keeping the last 32 KiB as the dictionary of the next block, as
-/// MSZIP does.
-#[derive(Default)]
-struct Inflater {
-    history: Vec<u8>,
-}
-
-const LENGTH_BASE: [u16; 29] = [
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
-];
-const LENGTH_EXTRA: [u8; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-const DIST_BASE: [u16; 30] = [
-    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145,
-    8193, 12289, 16385, 24577,
-];
-const DIST_EXTRA: [u8; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
-
-impl Inflater {
-    fn inflate(&mut self, data: &[u8], out: &mut Vec<u8>) -> Result<(), CabError> {
-        let mut bits = LsbBits { data, pos: 0, buffer: 0, count: 0 };
-        // The block's output, after the history it may refer back into.
-        let mut window = std::mem::take(&mut self.history);
-        let start = window.len();
-        loop {
-            let last = bits.bits(1)? == 1;
-            match bits.bits(2)? {
-                0 => {
-                    bits.buffer = 0;
-                    bits.count = 0;
-                    let length = u16_at(data, bits.pos)? as usize;
-                    bits.pos += 4;
-                    let stored = data.get(bits.pos..bits.pos + length).ok_or_else(|| CabError("stored block ends early".into()))?;
-                    window.extend_from_slice(stored);
-                    bits.pos += length;
-                }
-                kind @ (1 | 2) => {
-                    let (literal, distance) = if kind == 1 {
-                        let mut lengths = [0u8; 288];
-                        lengths[..144].fill(8);
-                        lengths[144..256].fill(9);
-                        lengths[256..280].fill(7);
-                        lengths[280..].fill(8);
-                        (Huffman::new(&lengths), Huffman::new(&[5u8; 30]))
-                    } else {
-                        let literals = bits.bits(5)? as usize + 257;
-                        let distances = bits.bits(5)? as usize + 1;
-                        let codes = bits.bits(4)? as usize + 4;
-                        const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
-                        let mut code_lengths = [0u8; 19];
-                        for &index in ORDER.iter().take(codes) {
-                            code_lengths[index] = bits.bits(3)? as u8;
-                        }
-                        let code = Huffman::new(&code_lengths);
-                        let mut lengths = vec![0u8; literals + distances];
-                        let mut index = 0;
-                        while index < lengths.len() {
-                            let symbol = bits.decode(&code)?;
-                            let (value, repeat) = match symbol {
-                                0..=15 => (symbol as u8, 1),
-                                16 => {
-                                    let previous = *lengths.get(index.wrapping_sub(1)).ok_or_else(|| CabError("bad repeat".into()))?;
-                                    (previous, 3 + bits.bits(2)? as usize)
-                                }
-                                17 => (0, 3 + bits.bits(3)? as usize),
-                                _ => (0, 11 + bits.bits(7)? as usize),
-                            };
-                            for _ in 0..repeat {
-                                if index < lengths.len() {
-                                    lengths[index] = value;
-                                    index += 1;
-                                }
-                            }
-                        }
-                        (Huffman::new(&lengths[..literals]), Huffman::new(&lengths[literals..]))
-                    };
-                    loop {
-                        let symbol = bits.decode(&literal)? as usize;
-                        if symbol < 256 {
-                            window.push(symbol as u8);
-                        } else if symbol == 256 {
-                            break;
-                        } else {
-                            let index = symbol - 257;
-                            if index >= 29 {
-                                return error("bad length code");
-                            }
-                            let length = LENGTH_BASE[index] as usize + bits.bits(LENGTH_EXTRA[index] as u32)? as usize;
-                            let code = bits.decode(&distance)? as usize;
-                            if code >= 30 {
-                                return error("bad distance code");
-                            }
-                            let back = DIST_BASE[code] as usize + bits.bits(DIST_EXTRA[code] as u32)? as usize;
-                            if back > window.len() {
-                                return error("distance before the start");
-                            }
-                            let from = window.len() - back;
-                            for i in 0..length {
-                                let byte = window[from + i];
-                                window.push(byte);
-                            }
-                        }
-                    }
-                }
-                _ => return error("bad deflate block type"),
-            }
-            if last {
-                break;
-            }
-        }
-        out.extend_from_slice(&window[start..]);
-        let keep = window.len().saturating_sub(32768);
-        self.history = window[keep..].to_vec();
-        Ok(())
     }
 }
 
@@ -852,7 +706,13 @@ mod tests {
         // "hello hello hello" with fixed Huffman codes (zlib.compressobj(wbits=-15)).
         let data = [0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x90, 0x00];
         let mut out = Vec::new();
-        Inflater::default().inflate(&data, &mut out).unwrap();
+        mszip_block(&mut Inflater::new(), &data, &mut out).unwrap();
         assert_eq!(out, b"hello hello hello");
+        // The next block may refer back into this one.
+        let data = crate::archive::deflate::deflate(b"hello hello hello", 6);
+        let mut inflater = Inflater::new();
+        mszip_block(&mut inflater, &data, &mut out).unwrap();
+        mszip_block(&mut inflater, &[0x03, 0x00], &mut out).unwrap();
+        assert_eq!(out.len(), 34);
     }
 }
