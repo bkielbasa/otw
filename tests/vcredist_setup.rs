@@ -47,7 +47,7 @@ fn accounts(drive: &Path) {
 /// Run the installer with `arguments`; its exit code.
 fn run(arguments: &str) -> u32 {
     let shared = Rc::new(RefCell::new(SharedState::default()));
-    NestedLauncher::new(None, None).install(&shared);
+    NestedLauncher::new().install(&shared);
     let command = format!("\"C:\\{NAME}\" {arguments}");
     let vm = Vm::from_drive(format!("C:\\{NAME}").as_bytes(), command.as_bytes(), shared).unwrap();
     vm.run().expect("the installer exits cleanly").exit_code
