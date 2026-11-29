@@ -33,6 +33,8 @@ pub enum Builtin {
     Display,
     /// A brick wall (the firewall).
     Firewall,
+    /// An arrow down into a circle (updates).
+    Update,
 }
 
 const FOLDER: &str = "\
@@ -216,6 +218,25 @@ const SHIELD: &str = "\
 ......waaw......\
 .......ww.......";
 
+/// A down arrow in a blue circle, for updates.
+const UPDATE: &str = "\
+.....aaaaaa.....\
+...aaaaaaaaaa...\
+..aaaaawwaaaaa..\
+.aaaaaawwaaaaaa.\
+.aaaaaawwaaaaaa.\
+aaaaaaawwaaaaaaa\
+aaaaaaawwaaaaaaa\
+aaaawaawwaawaaaa\
+aaaaawawwawaaaaa\
+aaaaaawwwwaaaaaa\
+.aaaaaawwaaaaaa.\
+.aaaaaaaaaaaaaa.\
+..aaawwwwwwaaa..\
+...aaaaaaaaaa...\
+.....aaaaaa.....\
+................";
+
 /// A gear, for Settings.
 const SETTINGS: &str = "\
 ......llll......\
@@ -351,6 +372,7 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::User => USER,
         Builtin::Display => DISPLAY,
         Builtin::Firewall => FIREWALL,
+        Builtin::Update => UPDATE,
     })
 }
 

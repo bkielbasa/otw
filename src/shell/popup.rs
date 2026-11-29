@@ -48,6 +48,7 @@ pub enum Command {
     RunAsAdmin(VolPath),
     Lock,
     LogOff,
+    Restart,
     ShutDown,
     About,
 }

@@ -1388,3 +1388,69 @@ fn you_change_your_own_password_with_the_current_one() {
     assert!(f.shell.settings().is_none());
     end_accounts();
 }
+
+#[test]
+fn restart_asks_first_and_says_what_an_update_waiting_does() {
+    let mut f = fixture("restart");
+    press(&mut f.shell, Key::Logo);
+    type_text(&mut f.shell, "restart");
+    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Restart..."));
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.dialog_title(), Some("Restart"));
+    press(&mut f.shell, Key::Char('n'));
+    assert!(!f.shell.restart);
+    // With a kernel staged, the menu offers to restart and install it.
+    f.shell.updates.staged = Some("0.9.0".into());
+    let items = f.shell.start_items();
+    assert!(items.iter().any(|i| i.label == "R&estart and install OTW 0.9.0..."), "{:?}", items.iter().map(|i| &i.label).collect::<Vec<_>>());
+    f.shell.execute(Command::Restart, Place::Desktop);
+    assert!(f.shell.dialog.as_ref().unwrap().lines.join(" ").contains("OTW 0.9.0 is installed as it starts"));
+    press(&mut f.shell, Key::Char('y'));
+    assert!(f.shell.restart);
+}
+
+#[test]
+fn settings_has_an_updates_page_reached_from_search() {
+    let mut f = fixture("updates-page");
+    press(&mut f.shell, Key::Logo);
+    type_text(&mut f.shell, "updates");
+    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Updates"));
+    press(&mut f.shell, Key::Enter);
+    let window = f.shell.settings().expect("Settings is open");
+    assert_eq!(window.section, settings::Section::Updates);
+    let page = window.updates.as_ref().expect("the page is made");
+    assert_eq!(page.view.headline, "OTW has not looked for updates yet.");
+    // No updater on this drive: Check now is off, and the page says why.
+    assert!(!page.view.can_check);
+    // It paints.
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+}
+
+#[test]
+fn an_update_shows_in_the_notification_area_and_its_toast_opens_the_page() {
+    let mut f = fixture("updates-tray");
+    assert!(f.shell.update_icon_rect().is_none());
+    let tray_before = f.shell.tray_rect();
+    f.shell.updates.staged = Some("0.9.0".into());
+    let icon = f.shell.update_icon_rect().expect("the update icon shows");
+    assert_eq!(f.shell.tray_rect().width(), tray_before.width() + TRAY_SLOT);
+    // Its tip says what waits.
+    f.shell.pointer_move(icon.left + 8, icon.top + 8);
+    assert_eq!(f.shell.hover_target(), Some(usize::MAX - 1));
+    click(&mut f.shell, center(icon));
+    assert_eq!(f.shell.settings().unwrap().section, settings::Section::Updates);
+    f.shell.close_settings();
+    // A toast: shown once someone is on the desktop; a click opens the
+    // page; it goes by itself after a while.
+    f.shell.toast = Some(updates::Toast::new("Updates are ready", "OTW 0.9.0. Click to install."));
+    assert!(f.shell.tick_updates());
+    assert!(f.shell.toast().unwrap().shown.is_some());
+    let toast = updates::toast_rect(f.shell.screen);
+    click(&mut f.shell, center(toast));
+    assert!(f.shell.toast().is_none());
+    assert_eq!(f.shell.settings().unwrap().section, settings::Section::Updates);
+    f.shell.toast = Some(updates::Toast { shown: Some(Instant::now() - Duration::from_secs(updates::TOAST_SECONDS + 1)), ..updates::Toast::new("a", "b") });
+    assert!(f.shell.tick_updates());
+    assert!(f.shell.toast().is_none());
+}

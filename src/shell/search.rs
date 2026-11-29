@@ -186,6 +186,9 @@ impl Shell {
             ("Display settings", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
             ("Screen resolution", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
             ("About this computer", Command::Settings(Some(super::settings::Section::About)), Builtin::Computer),
+            ("Updates", Command::Settings(Some(super::settings::Section::Updates)), Builtin::Update),
+            ("Check for updates", Command::Settings(Some(super::settings::Section::Updates)), Builtin::Update),
+            ("Restart...", Command::Restart, Builtin::ShutDown),
             ("Shut Down...", Command::ShutDown, Builtin::ShutDown),
             ("Help", Command::About, Builtin::TextDocument),
         ];

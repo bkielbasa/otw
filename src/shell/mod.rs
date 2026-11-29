@@ -26,6 +26,7 @@ pub mod popup;
 pub mod search;
 pub mod settings;
 pub mod setup;
+pub mod updates;
 pub mod users;
 pub mod volume;
 
@@ -361,6 +362,7 @@ struct Rename {
 enum Confirmed {
     Delete(VolPath),
     ShutDown,
+    Restart,
     /// Go on with an administrator's rights (the path to show).
     Elevate(Elevated, String),
 }
@@ -475,6 +477,14 @@ pub struct Shell {
     acting: Option<Token>,
     /// What the host says the computer has, for Settings' About page.
     facts: Option<about::Facts>,
+    /// Updates of OTW's parts: looking, downloading, installing.
+    updates: updates::Updates,
+    /// What updates need from the system (none: no updates).
+    update_host: Option<Box<dyn updates::Host>>,
+    /// A notification in the corner (an update).
+    toast: Option<updates::Toast>,
+    /// Set when the user confirms Restart: the host restarts the machine.
+    pub restart: bool,
 }
 
 /// Something the shell does with an administrator's full rights, once the
@@ -490,6 +500,8 @@ enum Pending {
     /// Give a system prompt the answer that changes the computer
     /// (`prompt::Kind::Change`).
     Answer(prompt::Request),
+    /// Download and install the updates offered.
+    Updates,
 }
 
 /// Explorer operations that can go on with an administrator's rights.
@@ -687,6 +699,10 @@ impl Shell {
             pending: Vec::new(),
             acting: None,
             facts: None,
+            updates: updates::Updates::new(),
+            update_host: None,
+            toast: None,
+            restart: false,
         };
         shell.refresh();
         shell
@@ -1158,11 +1174,16 @@ impl Shell {
     /// shell's user has them already (no accounts), else once the user
     /// agrees on the User Account Control screen.
     fn elevate_then(&mut self, action: Pending, app_name: &str, app_path: &str) {
+        self.elevate_then_from(action, app_name, app_path, "Unknown");
+    }
+
+    /// [`Self::elevate_then`], naming who made what asks (`publisher`).
+    fn elevate_then_from(&mut self, action: Pending, app_name: &str, app_path: &str, publisher: &str) {
         let token = self.acting_token();
         if token.elevated || token.is_legacy() {
             return self.perform(action, None);
         }
-        let id = prompt::post_elevation(app_name, app_path, "Unknown", &token.user.name, token.user.admin);
+        let id = prompt::post_elevation(app_name, app_path, publisher, &token.user.name, token.user.admin);
         self.pending.push((id, action));
         self.commit_rename();
         self.menu = None;
@@ -1181,6 +1202,7 @@ impl Shell {
             Pending::Users => self.open_users_now(),
             Pending::Explorer(operation) => self.explorer_elevated(operation, token),
             Pending::Answer(request) => self.answer_prompt(request.id, 0),
+            Pending::Updates => self.updates_approved(),
         }
     }
 
@@ -1250,6 +1272,10 @@ impl Shell {
                 // Not agreed to: the question is asked again (Keep
                 // blocking needs no administrator).
                 Err(_) => {
+                    if action == Pending::Updates {
+                        self.updates.declined();
+                        self.refresh_updates_page();
+                    }
                     if let Pending::Answer(request) = action {
                         if self.dialog.is_none() {
                             self.show_prompt(request);
@@ -1944,6 +1970,7 @@ impl Shell {
                     self.dialog = Some(dialog);
                 }
             }
+            Command::Restart => self.ask_restart(),
             Command::About => self.message(
                 "About OTW Desktop",
                 "OTW Desktop\nA Windows 95 style shell for the OTW virtual machine. Programs run on the genuine Win32 binaries; files live on drive C:.",
@@ -2048,6 +2075,11 @@ impl Shell {
             items.push(Item::command("&Lock", Command::Lock).icon(icons::builtin(Builtin::Shield), false));
             items.push(Item::command(&format!("&Log Off {}...", user.user.name.replace('&', "&&")), Command::LogOff).icon(icons::builtin(Builtin::Run), false));
         }
+        let restart = match &self.updates.staged {
+            Some(version) => format!("R&estart and install OTW {version}..."),
+            None => String::from("R&estart..."),
+        };
+        items.push(Item::command(&restart, Command::Restart).icon(icons::builtin(Builtin::ShutDown), false));
         items.push(Item::command("Sh&ut Down...", Command::ShutDown).icon(icons::builtin(Builtin::ShutDown), false));
         items
     }
@@ -2483,8 +2515,21 @@ impl Shell {
 
     /// The notification area: icons, then the clock (date and time), at
     /// the right.
+    /// Slots before the programs' icons: OTW's own update icon.
+    fn own_tray_icons(&self) -> i32 {
+        i32::from(self.updates.attention().is_some() && self.login.is_none())
+    }
+
+    /// OTW's update icon in the notification area, when it shows.
+    fn update_icon_rect(&self) -> Option<Rect> {
+        (self.own_tray_icons() > 0).then(|| {
+            let tray = self.tray_rect();
+            Rect::sized(tray.left + 6, tray.top + (tray.height() - 16) / 2, 16, 16)
+        })
+    }
+
     fn tray_rect(&self) -> Rect {
-        let width = 8 + self.tray.len() as i32 * TRAY_SLOT + Self::clock_width();
+        let width = 8 + (self.tray.len() as i32 + self.own_tray_icons()) * TRAY_SLOT + Self::clock_width();
         Rect::new(
             self.screen.0 - 4 - width,
             self.screen.1 - TASKBAR_HEIGHT + 3,
@@ -2501,7 +2546,7 @@ impl Shell {
     fn tray_icon_rect(&self, index: usize) -> Rect {
         let tray = self.tray_rect();
         Rect::sized(
-            tray.left + 6 + index as i32 * TRAY_SLOT,
+            tray.left + 6 + (index as i32 + self.own_tray_icons()) * TRAY_SLOT,
             tray.top + (tray.height() - 16) / 2,
             16,
             16,
@@ -2590,6 +2635,7 @@ impl Shell {
     pub fn poll_prompts(&mut self) -> bool {
         let mut changed = self.refresh_firewall();
         changed |= self.tick_settings();
+        changed |= self.tick_updates();
         // An elevation prompt whose asker ended goes away.
         if self.elevation.as_ref().is_some_and(|screen| !prompt::is_shown(screen.id)) {
             self.elevation = None;
@@ -2794,6 +2840,13 @@ impl Shell {
             }
             self.commit_rename();
         }
+        if self.toast.is_some() && updates::toast_rect(self.screen).contains(x, y) {
+            self.toast = None;
+            if button == Button::Left {
+                self.open_settings(settings::Section::Updates);
+            }
+            return PointerOutcome::Handled;
+        }
         if self.settings.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
             self.focus = Focus::Desktop;
             self.settings_down(x, y, button);
@@ -2824,6 +2877,11 @@ impl Shell {
     }
 
     fn taskbar_click(&mut self, x: i32, y: i32, button: Button, tasks: &[Task]) -> PointerOutcome {
+        if self.update_icon_rect().is_some_and(|r| r.contains(x, y)) {
+            self.toast = None;
+            self.open_settings(settings::Section::Updates);
+            return PointerOutcome::Handled;
+        }
         if let Some(index) = (0..self.tray.len()).find(|&i| self.tray_icon_rect(i).contains(x, y)) {
             self.tray_press = Some((index, button));
             let target = ClickTarget::Tray(index);
@@ -3091,6 +3149,7 @@ impl Shell {
                 self.delete_confirmed(path)
             }
             (DialogKind::Confirm(Confirmed::ShutDown), DialogButton::Yes) => self.quit = true,
+            (DialogKind::Confirm(Confirmed::Restart), DialogButton::Yes) => self.restart = true,
             (DialogKind::Confirm(Confirmed::Elevate(operation, path)), DialogButton::Yes) => {
                 self.elevate_then(Pending::Explorer(operation), "File Operation", &path)
             }
@@ -3369,6 +3428,9 @@ impl Shell {
                 self.paint_tray(&mut p);
                 if let Some(window) = &self.settings {
                     window.paint(&mut p);
+                }
+                if let Some(toast) = &self.toast {
+                    updates::paint_toast(&mut p, toast, self.screen);
                 }
                 if let Some(open) = &self.menu {
                     popup::paint(&mut p, &open.menu);
@@ -3730,11 +3792,15 @@ impl Shell {
         let (x, y) = self.hover?;
         (0..self.tray.len())
             .find(|&i| self.tray_icon_rect(i).contains(x, y))
+            .or_else(|| self.update_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 1))
             .or_else(|| self.clock_rect().contains(x, y).then_some(usize::MAX))
     }
 
     fn paint_tray(&self, p: &mut Painter<'_>) {
         let tray = self.tray_rect();
+        if let Some(rect) = self.update_icon_rect() {
+            icons::draw(p, &icons::builtin(Builtin::Update), rect.left, rect.top, 16, false);
+        }
         for (index, item) in self.tray.iter().enumerate() {
             let rect = self.tray_icon_rect(index);
             match &item.icon {
@@ -3769,6 +3835,7 @@ impl Shell {
         // Tooltip: the icon's tip, or the date over the clock.
         let tip = match self.hover_target() {
             Some(usize::MAX) => long_date(weekday, day, month, year),
+            Some(index) if index == usize::MAX - 1 => self.updates.attention().unwrap_or_default(),
             Some(index) => self
                 .tray
                 .get(index)

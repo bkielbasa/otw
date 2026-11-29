@@ -16,7 +16,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::icons::{self, Builtin};
-use super::{about, account, bytes, display, fit, firewall, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about, account, bytes, display, fit, firewall, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -41,12 +41,14 @@ pub enum Section {
     Display,
     /// The firewall (an administrator's).
     Firewall,
+    /// New versions of OTW's parts.
+    Updates,
     /// OTW's version and the computer's parts.
     About,
 }
 
 /// The sections, in the order the list shows them.
-pub const SECTIONS: &[Section] = &[Section::Account, Section::Users, Section::Display, Section::Firewall, Section::About];
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Users, Section::Display, Section::Firewall, Section::Updates, Section::About];
 
 impl Section {
     pub fn title(self) -> &'static str {
@@ -55,6 +57,7 @@ impl Section {
             Self::Users => "User accounts",
             Self::Display => "Display",
             Self::Firewall => "Firewall",
+            Self::Updates => "Updates",
             Self::About => "About",
         }
     }
@@ -66,6 +69,7 @@ impl Section {
             Self::Users => "Add and remove users, change their passwords and account types.",
             Self::Display => "The screen's resolution.",
             Self::Firewall => "Which programs other computers can reach.",
+            Self::Updates => "New versions of OTW and the App Center.",
             Self::About => "OTW's version and this computer's parts.",
         }
     }
@@ -76,6 +80,7 @@ impl Section {
             Self::Users => Builtin::Shield,
             Self::Display => Builtin::Display,
             Self::Firewall => Builtin::Firewall,
+            Self::Updates => Builtin::Update,
             Self::About => Builtin::Computer,
         }
     }
@@ -117,6 +122,8 @@ pub struct Window {
     pub account: Option<account::Page>,
     /// The About page, made when shown.
     pub about: Option<about::Page>,
+    /// The Updates page, made when shown.
+    pub updates: Option<updates::Page>,
 }
 
 impl Window {
@@ -124,7 +131,7 @@ impl Window {
         let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None }
+        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None }
     }
 
     /// The section `step` places from the one shown (wrapping round).
@@ -177,7 +184,7 @@ impl Window {
         match self.section {
             Section::Users => self.users.is_none(),
             Section::Firewall => self.firewall.is_none(),
-            Section::Display | Section::Account | Section::About => false,
+            Section::Display | Section::Account | Section::Updates | Section::About => false,
         }
     }
 
@@ -197,6 +204,9 @@ impl Window {
             page.rect = content;
         }
         if let Some(page) = &mut self.about {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.updates {
             page.rect = content;
         }
     }
@@ -268,6 +278,7 @@ impl Window {
             Section::Display if self.display.is_some() => self.display.as_ref().expect("made").paint(p),
             Section::Account if self.account.is_some() => self.account.as_ref().expect("made").paint(p),
             Section::About if self.about.is_some() => self.about.as_ref().expect("made").paint(p),
+            Section::Updates if self.updates.is_some() => self.updates.as_ref().expect("made").paint(p),
             section => self.paint_locked(p, section),
         }
     }
@@ -343,6 +354,9 @@ impl Shell {
         if section == Section::About {
             return self.show_about();
         }
+        if section == Section::Updates {
+            return self.refresh_updates_page();
+        }
         if !window.locked() {
             return;
         }
@@ -355,7 +369,7 @@ impl Shell {
                 (Pending::Users, "User Accounts", "OTW User Accounts")
             }
             Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
-            Section::Display | Section::Account | Section::About => return,
+            Section::Display | Section::Account | Section::Updates | Section::About => return,
         };
         if ask || token.elevated || token.is_legacy() {
             self.elevate_then(pending, app_name, app_path);
@@ -420,6 +434,11 @@ impl Shell {
                         self.account_outcome(outcome);
                     }
                 }
+                Section::Updates => {
+                    if let Some(action) = window.updates.as_ref().and_then(|page| page.click(x, y)) {
+                        self.updates_action(action);
+                    }
+                }
                 Section::About => {}
             },
         }
@@ -468,6 +487,18 @@ impl Shell {
                     self.display_outcome(outcome);
                 }
             }
+            Section::Updates => match key {
+                Key::Escape => self.close_settings(),
+                Key::Up | Key::Down => {
+                    let next = window.step(if key == Key::Up { -1 } else { 1 });
+                    self.show_section(next, false);
+                }
+                _ => {
+                    if let Some(action) = window.updates.as_ref().and_then(|page| page.key(key, mods)) {
+                        self.updates_action(action);
+                    }
+                }
+            },
             Section::About => match key {
                 Key::Escape => self.close_settings(),
                 Key::Up | Key::Down => {

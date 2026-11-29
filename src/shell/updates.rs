@@ -1,0 +1,1285 @@
+//! Updates of OTW's parts (`crate::update`), the shell's side: looking for
+//! them, the notification, Settings' Updates page, downloading and
+//! installing.
+//!
+//! - **Looking** ([`Updates::tick`]): a while after someone logs on, then
+//!   about daily, and when asked ("Check now"). The helper
+//!   (`otw-update.exe`, with the App Center: it has HTTPS) brings the
+//!   latest release's manifest and signature into `C:\ProgramData\OTW\Updates`;
+//!   the signature is checked here, and each part's version compared with
+//!   what is installed. Nothing new, or no network: nothing is said (the
+//!   page tells, when opened).
+//! - **Telling**: a toast and an icon in the notification area; both open
+//!   the Updates page.
+//! - **Installing** ("Download and install") changes the computer, so an
+//!   administrator agrees first (User Account Control); then the parts are
+//!   downloaded, each file's size and SHA-256 checked against the signed
+//!   manifest on the bytes that are installed, and:
+//!   - the App Center's files replace those in `C:\Program Files\App Center`
+//!     (each written under a temporary name, then renamed); while it runs,
+//!     when it closes;
+//!   - the kernel is staged on the EFI system partition
+//!     (`update::boot::stage`) and installed when OTW restarts ("Restart
+//!     now", or Restart in the menu).
+//! - **After**: the next desktop says once that OTW was updated (and shows
+//!   what is new), or that the new version did not start and OTW went back.
+//!
+//! The page's state and layout are plain functions; drawing is last.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::time::{Duration, Instant};
+
+use super::icons::{self, Builtin};
+use super::volume::{join, parse_path, VolPath, Volume};
+use super::{bytes, fit, wrap, Key, Mods};
+use crate::update::boot::{self, Notice};
+use crate::update::check::{self, Installed, Offer, Saved};
+use crate::update::manifest::{self, Manifest, Part};
+use crate::update::{self as releases, APP_CENTER, KERNEL};
+use crate::win32::gfx::Rect;
+use crate::win32::theme;
+use crate::win32::user::{text_width, Painter};
+
+/// Where updates are downloaded to (everyone may write there: what is
+/// found there is trusted only once checked).
+pub const DIR: &str = "C:\\ProgramData\\OTW\\Updates";
+/// Where the App Center (and the helper) is installed.
+pub const APP_CENTER_DIR: &str = "C:\\Program Files\\App Center";
+/// The helper that downloads.
+pub const HELPER: &str = "otw-update.exe";
+/// What the App Center's programs are called (to see whether one runs).
+const APP_CENTER_PROGRAMS: &[&str] = &["app-center.exe", "app-center-gui.exe"];
+/// How long a toast stays.
+pub const TOAST_SECONDS: u64 = 12;
+
+/// What the shell needs from the system for updates.
+pub trait Host {
+    /// Start `program` (a `C:\` path) in the background with `arguments`.
+    fn start_download(&self, program: &str, arguments: &str) -> Result<(), String>;
+    /// Whether the program started last still runs.
+    fn downloading(&self) -> bool;
+    /// The EFI system partition (where the kernel's update is staged).
+    fn esp(&self) -> Option<crate::fat32::Fat32FileSystem>;
+    /// The file names of the programs running.
+    fn running(&self) -> Vec<String>;
+}
+
+/// A notification: a few lines in the corner, above the clock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Toast {
+    pub title: String,
+    pub text: String,
+    /// When it was first shown (it goes away [`TOAST_SECONDS`] after).
+    pub shown: Option<Instant>,
+}
+
+impl Toast {
+    pub fn new(title: &str, text: &str) -> Self {
+        Self { title: title.into(), text: text.into(), shown: None }
+    }
+}
+
+/// What is being done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Busy {
+    /// Looking for updates; `manual`: asked for on the page.
+    Checking { manual: bool },
+    /// Downloading the release's files for `parts` (an administrator
+    /// agreed): bytes so far of `total`.
+    Downloading { parts: Vec<Part>, done: u64, total: u64 },
+}
+
+/// What happened, for the shell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    Toast(Toast),
+}
+
+pub struct Updates {
+    pub busy: Option<Busy>,
+    /// The latest release found, its signature checked.
+    pub manifest: Option<Manifest>,
+    /// Its parts newer than what is installed.
+    pub offers: Vec<Offer>,
+    /// The last time the release was reached (Unix seconds).
+    pub last_check: Option<u64>,
+    /// The last look in this session (when, whether it worked).
+    last_attempt: Option<(Instant, bool)>,
+    /// The last look did not reach a release OTW takes.
+    pub last_failed: bool,
+    /// When the user logged on (looking starts a while after).
+    logon: Option<Instant>,
+    /// Said on the page: how the last look or installation went.
+    pub message: Option<String>,
+    /// The kernel version staged for the next start.
+    pub staged: Option<String>,
+    /// The App Center's checked files and version, waiting for it to
+    /// close.
+    pub waiting: Option<(String, Vec<(String, Vec<u8>)>)>,
+    /// The release the notification was shown for (once each).
+    announced: Option<String>,
+    /// After an update: (version, notes, where the notes are).
+    pub whats_new: Option<(String, String, String)>,
+    /// The notice of the last start (updated, rolled back) was read.
+    notice_read: bool,
+    /// The key manifests are checked with (OTW's release key).
+    pub key: [u8; 32],
+    /// When the helper's status was last read (a few times a second).
+    status_read: Option<Instant>,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The time `unix` as people read it: "Sun 29 Nov 2026, 12:08 UTC".
+pub fn when(unix: u64) -> String {
+    let days = (unix / 86_400) as i64;
+    let of_day = unix % 86_400;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    format!(
+        "{} {} {} {year}, {:02}:{:02} UTC",
+        DAYS[(days + 4).rem_euclid(7) as usize],
+        day,
+        MONTHS[(month - 1) as usize],
+        of_day / 3600,
+        of_day % 3600 / 60
+    )
+}
+
+/// Unix seconds now.
+fn now_unix() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// "5.3 MiB", "820 KiB".
+pub fn size_text(bytes: u64) -> String {
+    if bytes >= 1 << 20 {
+        format!("{}.{} MiB", bytes >> 20, (bytes % (1 << 20)) * 10 >> 20)
+    } else {
+        format!("{} KiB", bytes.div_ceil(1024))
+    }
+}
+
+/// A part's name with its version: "OTW 0.2.0", "App Center 0.2.0".
+pub fn part_label(part: &Part) -> String {
+    let name = match part.id.as_str() {
+        KERNEL => "OTW",
+        APP_CENTER => "App Center",
+        _ => part.name.as_str(),
+    };
+    format!("{name} {}", part.version)
+}
+
+fn dir() -> VolPath {
+    parse_path(DIR)
+}
+
+/// The App Center's version: its programs' version resource
+/// (ProductVersion). `None` when it is not installed; `Some(None)` when it
+/// has no version to read.
+pub fn app_center_version(volume: &Volume) -> Option<Option<String>> {
+    let folder = parse_path(APP_CENTER_DIR);
+    let mut installed = false;
+    for name in APP_CENTER_PROGRAMS {
+        let Ok(data) = volume.read(&join(&folder, name)) else {
+            continue;
+        };
+        installed = true;
+        let Ok(image) = crate::kernel::pe::PeImage::parse(data) else {
+            continue;
+        };
+        let strings = crate::kernel::resources::version_strings(&image);
+        if let Some((_, version)) = strings.iter().find(|(k, _)| k == "ProductVersion").or_else(|| strings.iter().find(|(k, _)| k == "FileVersion")) {
+            return Some(Some(version.clone()));
+        }
+    }
+    installed.then_some(None)
+}
+
+/// Write `data` as `name` in `folder`: under a temporary name first, then
+/// renamed over the old file.
+fn replace_file(volume: &Volume, folder: &[String], name: &str, data: &[u8]) -> Result<(), String> {
+    let temporary = format!("{name}.new");
+    volume.write(&join(folder, &temporary), data)?;
+    let target = join(folder, name);
+    if volume.exists(&target) {
+        volume.delete(&target)?;
+    }
+    volume.rename(&join(folder, &temporary), name).map(|_| ())
+}
+
+impl Updates {
+    pub fn new() -> Self {
+        Self {
+            busy: None,
+            manifest: None,
+            offers: Vec::new(),
+            last_check: None,
+            last_attempt: None,
+            last_failed: false,
+            logon: None,
+            message: None,
+            staged: None,
+            waiting: None,
+            announced: None,
+            whats_new: None,
+            notice_read: false,
+            key: releases::release_key(),
+            status_read: None,
+        }
+    }
+
+    /// Someone logged on at `now`: looking starts a while after. What is
+    /// known from before (the last look, a staged kernel) is read.
+    pub fn logged_on(&mut self, volume: Option<&Volume>, host: Option<&dyn Host>, now: Instant) {
+        self.logon = Some(now);
+        if let Some(volume) = volume {
+            if let Ok(saved) = volume.read(&join(&dir(), "state.txt")) {
+                self.last_check = Saved::parse(&saved).last_check;
+            }
+        }
+        if let Some(esp) = host.and_then(Host::esp) {
+            self.staged = boot::staged(&esp).map(|m| m.version);
+        }
+    }
+
+    /// Nobody is logged on: no looking.
+    pub fn logged_off(&mut self) {
+        self.logon = None;
+    }
+
+    /// Whether the helper that downloads is there.
+    pub fn helper_installed(volume: &Volume) -> bool {
+        volume.exists(&join(&parse_path(APP_CENTER_DIR), HELPER))
+    }
+
+    /// What the notification-area icon says, when it shows.
+    pub fn attention(&self) -> Option<String> {
+        if let Some(Busy::Downloading { done, total, .. }) = &self.busy {
+            return Some(format!("Downloading updates ({}%)", done * 100 / (*total).max(1)));
+        }
+        if let Some(version) = &self.staged {
+            return Some(format!("Restart to finish installing OTW {version}"));
+        }
+        if let Some((version, _)) = &self.waiting {
+            return Some(format!("The App Center {version} is installed when the App Center closes"));
+        }
+        (!self.offers.is_empty()).then(|| String::from("Updates for OTW are ready to install"))
+    }
+
+    fn start(&mut self, volume: &Volume, host: &dyn Host, jobs: &[(String, String)]) -> Result<(), String> {
+        if !Self::helper_installed(volume) {
+            return Err(String::from("The updater (otw-update.exe, which comes with the App Center) is not installed."));
+        }
+        let _ = volume.create_dir(&parse_path("C:\\ProgramData\\OTW"));
+        let _ = volume.create_dir(&dir());
+        let status = format!("{DIR}\\status.txt");
+        let _ = volume.delete(&parse_path(&status));
+        let mut arguments = status;
+        for (url, file) in jobs {
+            let _ = volume.delete(&parse_path(file));
+            arguments.push_str(&format!(" {url} {file}"));
+        }
+        host.start_download(&format!("{APP_CENTER_DIR}\\{HELPER}"), &arguments)
+    }
+
+    /// Look for updates now (`manual`: asked for on the page).
+    pub fn check_now(&mut self, volume: &Volume, host: &dyn Host, manual: bool, now: Instant) {
+        if self.busy.is_some() {
+            return;
+        }
+        let base = releases::base_url();
+        let (manifest_url, signature_url) = releases::manifest_urls(base);
+        let jobs = [(manifest_url, format!("{DIR}\\{}", releases::MANIFEST)), (signature_url, format!("{DIR}\\{}", releases::SIGNATURE))];
+        match self.start(volume, host, &jobs) {
+            Ok(()) => {
+                self.busy = Some(Busy::Checking { manual });
+                if manual {
+                    self.message = None;
+                }
+            }
+            Err(why) => {
+                self.last_attempt = Some((now, false));
+                if manual {
+                    self.last_failed = true;
+                    self.message = Some(why);
+                }
+            }
+        }
+    }
+
+    /// Download what is offered and install it (an administrator agreed).
+    pub fn download(&mut self, volume: &Volume, host: &dyn Host) {
+        if self.busy.is_some() || self.offers.is_empty() {
+            return;
+        }
+        let Some(release) = self.manifest.as_ref().map(|m| m.release.clone()) else {
+            return;
+        };
+        let parts: Vec<Part> = self.offers.iter().map(|o| o.part.clone()).collect();
+        let base = releases::base_url();
+        let jobs: Vec<(String, String)> = parts.iter().flat_map(|p| &p.files).map(|f| (releases::file_url(base, &release, &f.name), format!("{DIR}\\{}", f.name))).collect();
+        let total = parts.iter().map(Part::size).sum();
+        match self.start(volume, host, &jobs) {
+            Ok(()) => {
+                self.message = None;
+                self.busy = Some(Busy::Downloading { parts, done: 0, total });
+            }
+            Err(why) => self.message = Some(why),
+        }
+    }
+
+    /// Time passed: follow the helper, look when it is time, install what
+    /// waited for the App Center to close, tell what the last start did.
+    /// Returns what to tell, and whether the page changed.
+    pub fn tick(&mut self, volume: &Volume, host: &dyn Host, now: Instant) -> (Vec<Event>, bool) {
+        let mut events = Vec::new();
+        let mut changed = false;
+        if self.logon.is_some() && !self.notice_read {
+            self.notice_read = true;
+            if let Some(event) = self.read_notice(volume, host) {
+                events.push(event);
+                changed = true;
+            }
+        }
+        match &mut self.busy {
+            Some(_) if !host.downloading() => {
+                changed = true;
+                match self.busy.take() {
+                    Some(Busy::Checking { manual }) => events.extend(self.finish_check(volume, host, manual, now)),
+                    Some(Busy::Downloading { parts, .. }) => events.extend(self.finish_download(volume, host, &parts)),
+                    None => {}
+                }
+            }
+            Some(Busy::Downloading { .. }) if self.status_read.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(250)) => {}
+            Some(Busy::Downloading { done, .. }) => {
+                self.status_read = Some(now);
+                let status = volume.read(&parse_path(&format!("{DIR}\\status.txt"))).unwrap_or_default();
+                let read = String::from_utf8_lossy(&status).lines().find_map(|l| l.strip_prefix("done=")?.trim().parse::<u64>().ok());
+                if let Some(read) = read.filter(|&r| r != *done) {
+                    *done = read;
+                    changed = true;
+                }
+            }
+            Some(Busy::Checking { .. }) => {}
+            None => {
+                let since_logon = self.logon.map(|at| now.saturating_duration_since(at));
+                let last = self.last_attempt.map(|(at, ok)| (now.saturating_duration_since(at), ok));
+                if since_logon.is_some_and(|s| check::due(s, last)) {
+                    if Self::helper_installed(volume) {
+                        self.check_now(volume, host, false, now);
+                        changed = true;
+                    } else {
+                        // Looked at again in an hour.
+                        self.last_attempt = Some((now, false));
+                    }
+                }
+            }
+        }
+        if self.waiting.is_some() && !self.app_center_running(host) {
+            let (version, files) = self.waiting.take().expect("waiting");
+            events.extend(self.install_app_center(volume, &version, &files));
+            changed = true;
+        }
+        (events, changed)
+    }
+
+    fn app_center_running(&self, host: &dyn Host) -> bool {
+        host.running().iter().any(|name| APP_CENTER_PROGRAMS.iter().any(|p| name.eq_ignore_ascii_case(p)) || name.eq_ignore_ascii_case(HELPER))
+    }
+
+    /// What the last start left to say (updated, or went back).
+    fn read_notice(&mut self, volume: &Volume, host: &dyn Host) -> Option<Event> {
+        let esp = host.esp()?;
+        match Notice::take(&esp, releases::VERSION)? {
+            Notice::Updated(version) => {
+                let notes = volume.read(&join(&dir(), "notes.txt")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+                let (head, body) = notes.split_once("\n\n").unwrap_or(("", &notes));
+                let url = head.lines().find_map(|l| l.strip_prefix("url=")).unwrap_or("").to_string();
+                self.whats_new = Some((version.clone(), body.trim().to_string(), url));
+                self.staged = None;
+                Some(Event::Toast(Toast::new(&format!("OTW was updated to {version}"), "Click to see what's new.")))
+            }
+            Notice::RolledBack(version) => {
+                self.staged = None;
+                self.message = Some(format!("OTW {version} did not start on this computer, so OTW went back to {}. That version will not be offered again.", releases::VERSION));
+                Some(Event::Toast(Toast::new(&format!("OTW {version} did not start"), &format!("OTW went back to {} and will not offer {version} again.", releases::VERSION))))
+            }
+        }
+    }
+
+    fn finish_check(&mut self, volume: &Volume, host: &dyn Host, manual: bool, now: Instant) -> Vec<Event> {
+        let json = volume.read(&join(&dir(), releases::MANIFEST));
+        let signature = volume.read(&join(&dir(), releases::SIGNATURE));
+        let (Ok(json), Ok(signature)) = (json, signature) else {
+            self.last_attempt = Some((now, false));
+            self.last_failed = true;
+            let why = self.helper_error(volume).unwrap_or_else(|| String::from("no answer"));
+            self.message = Some(format!("OTW could not reach the update server ({why}). It tries again later."));
+            return Vec::new();
+        };
+        let found = match manifest::verify(&json, &signature, &self.key) {
+            Ok(found) => found,
+            Err(refused) => {
+                self.last_attempt = Some((now, false));
+                self.last_failed = true;
+                self.message = Some(format!("The update was refused: {refused}."));
+                return Vec::new();
+            }
+        };
+        self.last_attempt = Some((now, true));
+        self.last_failed = false;
+        self.last_check = Some(now_unix());
+        let _ = volume.write(&join(&dir(), "state.txt"), Saved { last_check: self.last_check }.text().as_bytes());
+        let refused = host.esp().map(|esp| boot::refused(&esp)).unwrap_or_default();
+        let app_center = app_center_version(volume);
+        let installed = Installed { kernel: releases::VERSION.into(), app_center_installed: app_center.is_some(), app_center: app_center.flatten() };
+        // What is staged already is not offered again.
+        let staged = self.staged.clone();
+        self.offers = check::offers(&found, &installed, &refused).into_iter().filter(|o| !(o.part.id == KERNEL && Some(&o.part.version) == staged.as_ref())).collect();
+        let release = found.release.clone();
+        self.manifest = Some(found);
+        if !self.message.as_deref().is_some_and(|m| m.starts_with("The App Center is open")) {
+            self.message = None;
+        }
+        // Asked for on the page: the page says it; no toast.
+        if manual || self.offers.is_empty() || self.announced.as_ref() == Some(&release) {
+            if manual {
+                self.announced = Some(release);
+            }
+            return Vec::new();
+        }
+        self.announced = Some(release);
+        let names: Vec<String> = self.offers.iter().map(|o| part_label(&o.part)).collect();
+        vec![Event::Toast(Toast::new("Updates are ready", &format!("{}. Click to install.", names.join(", "))))]
+    }
+
+    /// The helper's own words on why it failed.
+    fn helper_error(&self, volume: &Volume) -> Option<String> {
+        let status = volume.read(&join(&dir(), "status.txt")).ok()?;
+        String::from_utf8_lossy(&status).lines().find_map(|l| l.strip_prefix("error=").map(String::from))
+    }
+
+    fn finish_download(&mut self, volume: &Volume, host: &dyn Host, parts: &[Part]) -> Vec<Event> {
+        // Read once, checked, and those very bytes installed.
+        let mut checked: Vec<(Part, Vec<(String, Vec<u8>)>)> = Vec::new();
+        for part in parts {
+            let mut files = Vec::new();
+            for file in &part.files {
+                let path = join(&dir(), &file.name);
+                let data = match volume.read(&path) {
+                    Ok(data) => data,
+                    Err(_) => {
+                        let why = self.helper_error(volume).unwrap_or_else(|| format!("{} was not downloaded", file.name));
+                        self.message = Some(format!("The download failed: {why}."));
+                        return Vec::new();
+                    }
+                };
+                let _ = volume.delete(&path);
+                if let Err(why) = file.check(&data) {
+                    self.message = Some(format!("The update was refused: {why}. Nothing was installed."));
+                    for other in parts.iter().flat_map(|p| &p.files) {
+                        let _ = volume.delete(&join(&dir(), &other.name));
+                    }
+                    return Vec::new();
+                }
+                files.push((file.name.clone(), data));
+            }
+            checked.push((part.clone(), files));
+        }
+        let mut done = Vec::new();
+        let mut staged = None;
+        let mut app_center = None;
+        for (part, files) in checked {
+            match part.id.as_str() {
+                KERNEL => match self.stage_kernel(volume, host, &part, &files[0].1) {
+                    Ok(()) => {
+                        done.push(part.id.clone());
+                        staged = Some(part.version.clone());
+                    }
+                    Err(why) => self.message = Some(format!("OTW {} could not be installed: {why}", part.version)),
+                },
+                APP_CENTER => {
+                    done.push(part.id.clone());
+                    if self.app_center_running(host) {
+                        self.waiting = Some((part.version.clone(), files));
+                        self.message = Some(format!("The App Center is open: it is updated to {} as soon as it closes.", part.version));
+                    } else if !self.install_app_center(volume, &part.version, &files).is_empty() {
+                        app_center = Some(part.version.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.offers.retain(|o| !done.contains(&o.part.id));
+        // One toast for all of it.
+        let toast = match (staged, app_center) {
+            (Some(kernel), Some(app_center)) => Toast::new(&format!("Restart to finish installing OTW {kernel}"), &format!("The App Center was updated to {app_center}. OTW is updated when it restarts.")),
+            (Some(kernel), None) => Toast::new(&format!("Restart to finish installing OTW {kernel}"), "OTW is updated when it restarts."),
+            (None, Some(app_center)) => Toast::new(&format!("The App Center was updated to {app_center}"), "It is ready to use."),
+            (None, None) => return Vec::new(),
+        };
+        vec![Event::Toast(toast)]
+    }
+
+    fn stage_kernel(&mut self, volume: &Volume, host: &dyn Host, part: &Part, data: &[u8]) -> Result<(), String> {
+        let esp = host.esp().ok_or("the EFI system partition was not found")?;
+        boot::stage(&esp, data, &part.version)?;
+        self.staged = Some(part.version.clone());
+        // What is new, for the desktop after the restart.
+        if let Some(found) = &self.manifest {
+            let notes = format!("release={}\nurl={}\n\n{}", found.release, found.notes_url, found.notes);
+            let _ = volume.write(&join(&dir(), "notes.txt"), notes.as_bytes());
+        }
+        Ok(())
+    }
+
+    fn install_app_center(&mut self, volume: &Volume, version: &str, files: &[(String, Vec<u8>)]) -> Vec<Event> {
+        let folder = parse_path(APP_CENTER_DIR);
+        let _ = volume.create_dir(&parse_path("C:\\Program Files"));
+        let _ = volume.create_dir(&folder);
+        for (name, data) in files {
+            if let Err(why) = replace_file(volume, &folder, name, data) {
+                self.message = Some(format!("The App Center could not be updated: {why}"));
+                return Vec::new();
+            }
+        }
+        self.message = Some(format!("The App Center was updated to {version}."));
+        vec![Event::Toast(Toast::new(&format!("The App Center was updated to {version}"), "It is ready to use."))]
+    }
+
+    /// The administrator did not agree.
+    pub fn declined(&mut self) {
+        self.message = Some(String::from("Nothing was installed: installing updates needs an administrator's approval."));
+    }
+}
+
+// ── The Updates page ─────────────────────────────────────────────────────
+
+/// A button of the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    CheckNow,
+    /// Download and install (an administrator's approval first).
+    Install,
+    Restart,
+}
+
+/// What the page shows, from the state (no drawing).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    pub headline: String,
+    /// Bytes done of a total, when downloading.
+    pub progress: Option<(u64, u64)>,
+    pub last_check: String,
+    /// (part, installed version, size) of each offer.
+    pub rows: Vec<(String, String, String)>,
+    pub notes_title: Option<String>,
+    pub notes: String,
+    pub notes_url: String,
+    /// The main button, if any (Check now is always there).
+    pub action: Option<Action>,
+    /// Whether "Check now" can be pressed.
+    pub can_check: bool,
+    /// Why an administrator is needed, for a standard user.
+    pub admin_note: Option<String>,
+    pub message: Option<String>,
+}
+
+/// The page's view of `updates`, for a user who is (`admin`) or is not an
+/// administrator; `helper`: whether the updater is installed.
+pub fn view(updates: &Updates, admin: bool, helper: bool) -> View {
+    let progress = match &updates.busy {
+        Some(Busy::Downloading { done, total, .. }) => Some((*done, *total)),
+        _ => None,
+    };
+    let headline = match (&updates.busy, &updates.staged) {
+        (Some(Busy::Checking { .. }), _) => String::from("Looking for updates..."),
+        (Some(Busy::Downloading { done, total, .. }), _) => format!("Downloading updates: {} of {}", size_text(*done), size_text(*total)),
+        (None, Some(version)) => format!("Restart to finish installing OTW {version}."),
+        (None, None) if !updates.offers.is_empty() => String::from("Updates are available."),
+        (None, None) if updates.waiting.is_some() => String::from("The App Center is updated when it closes."),
+        (None, None) if updates.last_failed => String::from("OTW could not look for updates."),
+        (None, None) if updates.last_check.is_some() => format!("OTW {} is up to date.", releases::VERSION),
+        (None, None) => String::from("OTW has not looked for updates yet."),
+    };
+    let rows = updates
+        .offers
+        .iter()
+        .map(|o| (part_label(&o.part), o.installed.as_ref().map(|v| format!("installed: {v}")).unwrap_or_else(|| String::from("installed: unknown")), size_text(o.part.size())))
+        .collect();
+    let action = if updates.busy.is_some() {
+        None
+    } else if !updates.offers.is_empty() {
+        Some(Action::Install)
+    } else if updates.staged.is_some() {
+        Some(Action::Restart)
+    } else {
+        None
+    };
+    let (notes_title, notes, notes_url) = match (&updates.whats_new, &updates.manifest) {
+        (Some((version, notes, url)), _) if updates.offers.is_empty() => (Some(format!("What's new in OTW {version}")), notes.clone(), url.clone()),
+        (_, Some(found)) if !updates.offers.is_empty() => (Some(format!("What's new in {}", found.release)), found.notes.clone(), found.notes_url.clone()),
+        _ => (None, String::new(), String::new()),
+    };
+    View {
+        headline,
+        progress,
+        last_check: match updates.last_check {
+            Some(at) => format!("Last checked: {}", when(at)),
+            None => String::from("Last checked: never"),
+        },
+        rows,
+        notes_title,
+        notes,
+        notes_url,
+        admin_note: (action == Some(Action::Install) && !admin).then(|| String::from("Installing changes the computer: an administrator must approve it.")),
+        action,
+        can_check: helper && updates.busy.is_none(),
+        message: if helper { updates.message.clone() } else { Some(String::from("The updater (otw-update.exe) comes with the App Center, which is not installed.")) },
+    }
+}
+
+const BUTTON_H: i32 = 23;
+const ROW: i32 = 20;
+
+pub struct Page {
+    pub rect: Rect,
+    pub view: View,
+}
+
+impl Page {
+    pub fn new(rect: Rect, view: View) -> Self {
+        Self { rect, view }
+    }
+
+    fn left(&self) -> i32 {
+        self.rect.left + 18
+    }
+
+    fn top(&self) -> i32 {
+        self.rect.top + 14
+    }
+
+    pub fn check_rect(&self) -> Rect {
+        Rect::sized(self.rect.right - 18 - 110, self.top() + 66, 110, BUTTON_H)
+    }
+
+    /// Where the offers' rows start.
+    fn rows_top(&self) -> i32 {
+        self.top() + 104
+    }
+
+    pub fn action_rect(&self) -> Rect {
+        let top = self.rows_top() + self.view.rows.len() as i32 * ROW + 10;
+        let width = match self.view.action {
+            Some(Action::Restart) => 120,
+            _ => 170,
+        };
+        Rect::sized(self.left(), top, width, BUTTON_H)
+    }
+
+    pub fn hit(&self, x: i32, y: i32) -> Option<Action> {
+        if self.view.can_check && self.check_rect().contains(x, y) {
+            return Some(Action::CheckNow);
+        }
+        if self.view.action.is_some() && self.action_rect().contains(x, y) {
+            return self.view.action;
+        }
+        None
+    }
+
+    pub fn click(&self, x: i32, y: i32) -> Option<Action> {
+        self.hit(x, y)
+    }
+
+    /// Enter: the main button; F5: Check now.
+    pub fn key(&self, key: Key, _mods: Mods) -> Option<Action> {
+        match key {
+            Key::Enter => self.view.action,
+            Key::F5 if self.view.can_check => Some(Action::CheckNow),
+            _ => None,
+        }
+    }
+
+    pub fn paint(&self, p: &mut Painter<'_>) {
+        let r = self.rect;
+        let v = &self.view;
+        p.fill(r, theme::SURFACE);
+        let (left, top) = (self.left(), self.top());
+        let width = r.right - 18 - left;
+        p.text(left, top, b"Updates", theme::TEXT, true);
+        p.text(left, top + 18, &fit("New versions of OTW and the App Center, from OTW's releases.", width), theme::TEXT_DIM, false);
+        p.text(left, top + 44, &fit(&v.headline, width), theme::TEXT, true);
+        if let Some((done, total)) = v.progress {
+            let bar = Rect::sized(left, top + 64, (width - 130).max(60), 8);
+            theme::rounded(p, bar, 3, theme::WELL);
+            let filled = (bar.width() as u64 * done.min(total) / total.max(1)) as i32;
+            if filled > 0 {
+                theme::rounded(p, Rect::sized(bar.left, bar.top, filled.max(6), bar.height()), 3, theme::ACCENT);
+            }
+            p.text(left, top + 78, &fit(&v.last_check, width - 130), theme::TEXT_DIM, false);
+        } else {
+            p.text(left, top + 70, &fit(&v.last_check, width - 130), theme::TEXT_DIM, false);
+        }
+        let check = self.check_rect();
+        theme::rounded_box(p, check, 4, if v.can_check { theme::RAISED } else { theme::WELL }, theme::BORDER);
+        let label = b"Check now";
+        p.text(check.left + (check.width() - text_width(label)) / 2, check.top + 5, label, if v.can_check { theme::TEXT } else { theme::TEXT_DISABLED }, false);
+        let mut y = self.rows_top();
+        for (name, installed, size) in &v.rows {
+            icons::draw(p, &icons::builtin(Builtin::Update), left, y + 1, 16, false);
+            p.text(left + 24, y + 2, &bytes(name), theme::TEXT, true);
+            p.text(left + 200, y + 2, &bytes(installed), theme::TEXT_DIM, false);
+            p.text(left + 360, y + 2, &bytes(size), theme::TEXT_DIM, false);
+            y += ROW;
+        }
+        if let Some(action) = v.action {
+            let button = self.action_rect();
+            theme::rounded(p, button, 4, theme::ACCENT_STRONG);
+            let (label, shield): (&[u8], bool) = match action {
+                Action::Install => (b"Download and install", true),
+                Action::Restart => (b"Restart now", false),
+                Action::CheckNow => (b"Check now", false),
+            };
+            let mut x = button.left + (button.width() - text_width(label)) / 2;
+            if shield {
+                icons::draw(p, &icons::builtin(Builtin::Shield), button.left + 8, button.top + (button.height() - 16) / 2, 16, false);
+                x = button.left + 30 + (button.width() - 30 - 8 - text_width(label)) / 2;
+            }
+            p.text(x, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);
+            y = button.bottom + 8;
+        }
+        if let Some(note) = &v.admin_note {
+            p.text(left, y, &fit(note, width), theme::TEXT_DIM, false);
+            y += 18;
+        }
+        if let Some(message) = &v.message {
+            for line in wrap(message, width) {
+                p.text(left, y, &bytes(&line), theme::TEXT, false);
+                y += 16;
+            }
+        }
+        if let Some(title) = &v.notes_title {
+            y += 10;
+            p.text(left, y, &fit(title, width), theme::TEXT, true);
+            y += 20;
+            for line in wrap(&v.notes, width) {
+                if y + 16 > r.bottom - 24 {
+                    break;
+                }
+                p.text(left, y, &bytes(&line), theme::TEXT_DIM, false);
+                y += 16;
+            }
+            if !v.notes_url.is_empty() && y + 16 <= r.bottom - 4 {
+                p.text(left, y + 4, &fit(&format!("All the notes: {}", v.notes_url), width), theme::ACCENT, false);
+            }
+        }
+    }
+}
+
+/// The toast's place: the bottom right corner, above the taskbar.
+pub fn toast_rect(screen: (i32, i32)) -> Rect {
+    let (w, h) = (360.min(screen.0 - 16), 74);
+    Rect::sized(screen.0 - w - 8, screen.1 - super::TASKBAR_HEIGHT - h - 8, w, h)
+}
+
+pub fn paint_toast(p: &mut Painter<'_>, toast: &Toast, screen: (i32, i32)) {
+    let rect = toast_rect(screen);
+    theme::rounded_box(p, rect, 6, theme::RAISED, theme::BORDER);
+    icons::draw(p, &icons::builtin(Builtin::Update), rect.left + 14, rect.top + 14, 24, false);
+    let left = rect.left + 50;
+    let width = rect.right - 12 - left;
+    p.text(left, rect.top + 14, &fit(&toast.title, width), theme::TEXT, true);
+    for (i, line) in wrap(&toast.text, width).iter().take(2).enumerate() {
+        p.text(left, rect.top + 34 + i as i32 * 16, &bytes(line), theme::TEXT_DIM, false);
+    }
+}
+
+/// Whether a toast shown at `shown` has had its time.
+pub fn toast_expired(toast: &Toast, now: Instant) -> bool {
+    toast.shown.is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_secs(TOAST_SECONDS))
+}
+
+// ── The shell's side ─────────────────────────────────────────────────────
+
+impl super::Shell {
+    /// Look for and install updates through `host`.
+    pub fn set_update_host(&mut self, host: Box<dyn Host>) {
+        self.update_host = Some(host);
+    }
+
+    pub fn updates(&self) -> &Updates {
+        &self.updates
+    }
+
+    /// The notification shown, if any.
+    pub fn toast(&self) -> Option<&Toast> {
+        self.toast.as_ref()
+    }
+
+    /// Time passed: updates go on; a toast shows (once someone is on the
+    /// desktop) and goes. Returns whether the screen changed.
+    pub(super) fn tick_updates(&mut self) -> bool {
+        let now = Instant::now();
+        let on_desktop = self.login.is_none();
+        let mut changed = false;
+        match (on_desktop, self.updates.logon.is_some()) {
+            (true, false) => self.updates.logged_on(self.volume.as_ref(), self.update_host.as_deref(), now),
+            (false, true) => self.updates.logged_off(),
+            _ => {}
+        }
+        if let (Some(volume), Some(host)) = (self.volume.as_ref(), self.update_host.as_deref()) {
+            let (events, page_changed) = self.updates.tick(volume, host, now);
+            for event in events {
+                let Event::Toast(toast) = event;
+                self.toast = Some(toast);
+                changed = true;
+            }
+            if page_changed {
+                self.refresh_updates_page();
+                changed = true;
+            }
+        }
+        if let Some(toast) = &mut self.toast {
+            if toast.shown.is_none() && on_desktop && self.elevation.is_none() {
+                toast.shown = Some(now);
+                changed = true;
+            } else if toast_expired(toast, now) {
+                self.toast = None;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Show the Updates page as things are now (when it is open).
+    pub(super) fn refresh_updates_page(&mut self) {
+        let admin = self.user.as_ref().is_none_or(|token| token.user.admin);
+        let helper = self.volume.as_ref().is_some_and(Updates::helper_installed);
+        let view = view(&self.updates, admin, helper);
+        let Some(window) = self.settings.as_mut() else {
+            return;
+        };
+        if window.section == super::settings::Section::Updates || window.updates.is_some() {
+            window.updates = Some(Page::new(window.content_rect(), view));
+        }
+    }
+
+    /// A button of the Updates page.
+    pub(super) fn updates_action(&mut self, action: Action) {
+        match action {
+            Action::CheckNow => {
+                if let (Some(volume), Some(host)) = (self.volume.as_ref(), self.update_host.as_deref()) {
+                    self.updates.check_now(volume, host, true, Instant::now());
+                }
+            }
+            Action::Install => {
+                let names: Vec<String> = self.updates.offers.iter().map(|o| part_label(&o.part)).collect();
+                let publisher = match &self.updates.manifest {
+                    Some(found) => format!("OTW release {} (signature checked)", found.release),
+                    None => String::from("OTW"),
+                };
+                self.elevate_then_from(super::Pending::Updates, "OTW Update", &format!("Installs {}", names.join(", ")), &publisher);
+            }
+            Action::Restart => self.ask_restart(),
+        }
+        self.refresh_updates_page();
+    }
+
+    /// An administrator agreed: download and install.
+    pub(super) fn updates_approved(&mut self) {
+        if let (Some(volume), Some(host)) = (self.volume.as_ref(), self.update_host.as_deref()) {
+            self.updates.download(volume, host);
+        }
+        self.refresh_updates_page();
+    }
+
+    /// Ask whether to restart (and say what an update waiting does then).
+    pub(super) fn ask_restart(&mut self) {
+        let text = match &self.updates.staged {
+            Some(version) => format!("Restart the computer now? OTW {version} is installed as it starts."),
+            None => String::from("Are you sure you want to restart the computer?"),
+        };
+        self.commit_rename();
+        self.menu = None;
+        self.dialog = Some(self.make_dialog("Restart", &text, super::DialogKind::Confirm(super::Confirmed::Restart)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::update::manifest::tests::{manifest_text, public, sign};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    /// The helper and the system, faked: "downloads" are served from
+    /// `served` (missing: the download fails, as offline) straight into
+    /// the volume.
+    struct Fake {
+        volume: Volume,
+        served: RefCell<HashMap<String, Vec<u8>>>,
+        started: RefCell<Vec<String>>,
+        running: RefCell<Vec<String>>,
+        esp: crate::fat32::Fat32FileSystem,
+    }
+
+    impl Host for Fake {
+        fn start_download(&self, program: &str, arguments: &str) -> Result<(), String> {
+            assert!(program.ends_with("\\otw-update.exe"));
+            self.started.borrow_mut().push(arguments.to_string());
+            let words: Vec<&str> = arguments.split(' ').collect();
+            let status = parse_path(words[0]);
+            let mut done = 0;
+            for pair in words[1..].chunks(2) {
+                match self.served.borrow().get(pair[0]) {
+                    Some(bytes) => {
+                        self.volume.write(&parse_path(pair[1]), bytes)?;
+                        done += bytes.len();
+                    }
+                    None => {
+                        self.volume.write(&status, format!("state=failed\ndone={done}\nerror=network error: {} unreachable\n", pair[0]).as_bytes())?;
+                        return Ok(());
+                    }
+                }
+            }
+            self.volume.write(&status, format!("state=done\ndone={done}\n").as_bytes())
+        }
+        fn downloading(&self) -> bool {
+            false
+        }
+        fn esp(&self) -> Option<crate::fat32::Fat32FileSystem> {
+            Some(self.esp.clone())
+        }
+        fn running(&self) -> Vec<String> {
+            self.running.borrow().clone()
+        }
+    }
+
+    struct Setup {
+        root: PathBuf,
+        fake: Fake,
+        updates: Updates,
+        start: Instant,
+    }
+
+    impl Drop for Setup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    /// An App Center program of version `version` (its version resource).
+    fn app_center_exe(version: &str) -> Vec<u8> {
+        use crate::kernel::resources::{tests::{image_with, version_block}, RT_VERSION};
+        image_with(true, &[(RT_VERSION, 1, version_block(&[("ProductName", "OTW App Center"), ("ProductVersion", version)]))])
+    }
+
+    fn setup(tag: &str) -> Setup {
+        let root = std::env::temp_dir().join(format!("otw-updates-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let volume = Volume::Host(root.clone());
+        let folder = parse_path(APP_CENTER_DIR);
+        volume.create_dir(&parse_path("C:\\Program Files")).unwrap();
+        volume.create_dir(&folder).unwrap();
+        volume.write(&join(&folder, "app-center.exe"), &app_center_exe("0.1.0")).unwrap();
+        volume.write(&join(&folder, HELPER), b"MZ helper").unwrap();
+        let esp = crate::fat32::Fat32FileSystem::from_volume(std::sync::Arc::new(crate::fat32::MemoryVolume::new(crate::fat32::tests::test_image()))).unwrap();
+        esp.create_dir("EFI").unwrap();
+        esp.create_dir("EFI/BOOT").unwrap();
+        esp.write_file(boot::BOOT_FILE, b"the kernel installed").unwrap();
+        let fake = Fake { volume: volume.clone(), served: RefCell::new(HashMap::new()), started: RefCell::new(Vec::new()), running: RefCell::new(Vec::new()), esp };
+        let mut updates = Updates::new();
+        updates.key = public();
+        let start = Instant::now();
+        updates.logged_on(Some(&volume), Some(&fake), start);
+        Setup { root, fake, updates, start }
+    }
+
+    impl Setup {
+        fn volume(&self) -> &Volume {
+            &self.fake.volume
+        }
+
+        /// Serve a release with these parts, signed (or not).
+        fn serve(&self, release: &str, parts: &[(&str, &str, &[(&str, &[u8])])], signed: bool) {
+            let text = manifest_text(release, parts);
+            let signature = if signed { sign(text.as_bytes()) } else { vec![0; 64] };
+            let (manifest_url, signature_url) = releases::manifest_urls(releases::base_url());
+            let mut served = self.fake.served.borrow_mut();
+            served.insert(manifest_url, text.into_bytes());
+            served.insert(signature_url, signature);
+            for (_, _, files) in parts {
+                for (name, bytes) in *files {
+                    served.insert(releases::file_url(releases::base_url(), release, name), bytes.to_vec());
+                }
+            }
+        }
+
+        fn tick_at(&mut self, seconds: u64) -> Vec<Event> {
+            let now = self.start + Duration::from_secs(seconds);
+            let mut events = self.updates.tick(&self.fake.volume, &self.fake, now).0;
+            // The fake helper is done at once: the next tick sees it.
+            events.extend(self.updates.tick(&self.fake.volume, &self.fake, now).0);
+            events
+        }
+
+        fn check_now(&mut self) -> Vec<Event> {
+            self.updates.check_now(&self.fake.volume, &self.fake, true, self.start);
+            self.updates.tick(&self.fake.volume, &self.fake, self.start).0
+        }
+
+        fn install(&mut self) -> Vec<Event> {
+            self.updates.download(&self.fake.volume, &self.fake);
+            self.updates.tick(&self.fake.volume, &self.fake, self.start).0
+        }
+    }
+
+    fn titles(events: &[Event]) -> Vec<String> {
+        events.iter().map(|Event::Toast(t)| t.title.clone()).collect()
+    }
+
+    const NEW_KERNEL: &[u8] = b"OTW kernel 0.9.0";
+
+    #[test]
+    fn a_while_after_logon_updates_are_found_and_told_once() {
+        let mut s = setup("found");
+        let exe = app_center_exe("0.9.0");
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", NEW_KERNEL)]), ("app-center", "0.9.0", &[("app-center.exe", &exe)])], true);
+        // Not at once.
+        assert!(s.tick_at(10).is_empty());
+        assert!(s.fake.started.borrow().is_empty());
+        let events = s.tick_at(check::FIRST_DELAY.as_secs());
+        assert_eq!(titles(&events), ["Updates are ready"]);
+        let Event::Toast(toast) = &events[0];
+        assert_eq!(toast.text, "OTW 0.9.0, App Center 0.9.0. Click to install.");
+        assert_eq!(s.updates.offers.len(), 2);
+        assert_eq!(s.updates.offers[1].installed.as_deref(), Some("0.1.0"));
+        assert!(s.updates.last_check.is_some());
+        assert_eq!(s.updates.attention().as_deref(), Some("Updates for OTW are ready to install"));
+        // The next day: the same release is not told again.
+        assert!(s.tick_at(check::FIRST_DELAY.as_secs() + check::INTERVAL.as_secs()).is_empty());
+        assert_eq!(s.fake.started.borrow().len(), 2);
+    }
+
+    #[test]
+    fn nothing_new_and_offline_are_quiet() {
+        let mut s = setup("quiet");
+        s.serve("v0.1.0", &[("kernel", releases::VERSION, &[("otw-kernel.efi", b"k")])], true);
+        assert!(s.tick_at(200).is_empty());
+        assert!(s.updates.offers.is_empty() && !s.updates.last_failed);
+        assert_eq!(view(&s.updates, true, true).headline, format!("OTW {} is up to date.", releases::VERSION));
+        // Offline: no toast; the page says so; tried again in an hour, not
+        // at once.
+        let mut s = setup("offline");
+        assert!(s.tick_at(200).is_empty());
+        assert!(s.updates.last_failed);
+        let page = view(&s.updates, true, true);
+        assert_eq!(page.headline, "OTW could not look for updates.");
+        assert!(page.message.unwrap().contains("unreachable"), "the helper's reason is shown");
+        assert!(s.tick_at(300).is_empty());
+        assert_eq!(s.fake.started.borrow().len(), 1);
+        s.tick_at(200 + check::RETRY.as_secs());
+        assert_eq!(s.fake.started.borrow().len(), 2);
+    }
+
+    #[test]
+    fn without_the_updater_nothing_is_looked_for() {
+        let mut s = setup("no-helper");
+        s.volume().delete(&join(&parse_path(APP_CENTER_DIR), HELPER)).unwrap();
+        assert!(s.tick_at(200).is_empty());
+        assert!(s.fake.started.borrow().is_empty());
+        // Not asked again at each tick: an hour later.
+        assert!(s.updates.last_attempt.is_some_and(|(_, ok)| !ok));
+        s.updates.check_now(&s.fake.volume, &s.fake, true, s.start);
+        assert!(s.updates.message.as_deref().unwrap().contains("otw-update.exe"));
+    }
+
+    #[test]
+    fn a_bad_signature_is_refused() {
+        let mut s = setup("signature");
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", NEW_KERNEL)])], false);
+        assert!(s.check_now().is_empty());
+        assert!(s.updates.offers.is_empty() && s.updates.manifest.is_none());
+        assert!(s.updates.message.as_deref().unwrap().contains("signature is not valid"));
+    }
+
+    #[test]
+    fn a_manual_check_says_it_on_the_page_not_in_a_toast() {
+        let mut s = setup("manual");
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", NEW_KERNEL)])], true);
+        assert!(s.check_now().is_empty());
+        assert_eq!(view(&s.updates, true, true).headline, "Updates are available.");
+        // Nor later, for the same release.
+        assert!(s.tick_at(check::FIRST_DELAY.as_secs()).is_empty());
+    }
+
+    #[test]
+    fn installing_replaces_the_app_center_and_stages_the_kernel() {
+        let mut s = setup("install");
+        let exe = app_center_exe("0.9.0");
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", NEW_KERNEL)]), ("app-center", "0.9.0", &[("app-center.exe", &exe), ("libunwind.dll", b"unwind")])], true);
+        s.check_now();
+        let events = s.install();
+        assert_eq!(titles(&events), ["Restart to finish installing OTW 0.9.0"]);
+        let Event::Toast(toast) = &events[0];
+        assert!(toast.text.contains("The App Center was updated to 0.9.0"));
+        // The App Center, in place and readable as the new version.
+        let folder = parse_path(APP_CENTER_DIR);
+        assert_eq!(s.volume().read(&join(&folder, "libunwind.dll")).unwrap(), b"unwind");
+        assert!(!s.volume().exists(&join(&folder, "app-center.exe.new")));
+        assert_eq!(app_center_version(s.volume()), Some(Some(String::from("0.9.0"))));
+        // The kernel, staged for the next start; the download is cleared.
+        let marker = boot::staged(&s.fake.esp).unwrap();
+        assert_eq!(marker.version, "0.9.0");
+        assert!(marker.matches(NEW_KERNEL));
+        assert_eq!(s.fake.esp.read_file(boot::BOOT_FILE).unwrap(), b"the kernel installed");
+        assert!(!s.volume().exists(&join(&dir(), "otw-kernel.efi")));
+        assert!(s.updates.offers.is_empty());
+        let page = view(&s.updates, true, true);
+        assert_eq!(page.headline, "Restart to finish installing OTW 0.9.0.");
+        assert_eq!(page.action, Some(Action::Restart));
+        assert_eq!(s.updates.attention().as_deref(), Some("Restart to finish installing OTW 0.9.0"));
+        // What is new is kept for after the restart.
+        let notes = String::from_utf8(s.volume().read(&join(&dir(), "notes.txt")).unwrap()).unwrap();
+        assert!(notes.contains("url=https://example.test/v0.9.0") && notes.ends_with("Faster.\nSmaller."));
+        // Looking again does not offer the staged kernel.
+        s.check_now();
+        assert!(s.updates.offers.is_empty());
+    }
+
+    #[test]
+    fn a_tampered_file_installs_nothing() {
+        let mut s = setup("tampered");
+        let exe = app_center_exe("0.9.0");
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", NEW_KERNEL)]), ("app-center", "0.9.0", &[("app-center.exe", &exe)])], true);
+        s.check_now();
+        // The server gives another kernel than the one signed for.
+        let url = releases::file_url(releases::base_url(), "v0.9.0", "otw-kernel.efi");
+        s.fake.served.borrow_mut().insert(url, b"OTW kernel 0.9.0 with a backdoor".to_vec());
+        assert!(s.install().is_empty());
+        assert!(s.updates.message.as_deref().unwrap().contains("otw-kernel.efi"));
+        assert_eq!(boot::staged(&s.fake.esp), None);
+        assert_eq!(app_center_version(s.volume()), Some(Some(String::from("0.1.0"))), "nothing installed, the good files neither");
+        assert!(!s.volume().exists(&join(&dir(), "app-center.exe")));
+        assert_eq!(s.updates.offers.len(), 2, "still offered");
+    }
+
+    #[test]
+    fn a_running_app_center_is_replaced_when_it_closes() {
+        let mut s = setup("running");
+        let exe = app_center_exe("0.9.0");
+        s.serve("v0.9.0", &[("app-center", "0.9.0", &[("app-center.exe", &exe)])], true);
+        s.check_now();
+        s.fake.running.borrow_mut().push(String::from("app-center-gui.exe"));
+        assert!(s.install().is_empty());
+        assert_eq!(app_center_version(s.volume()), Some(Some(String::from("0.1.0"))));
+        assert_eq!(view(&s.updates, true, true).headline, "The App Center is updated when it closes.");
+        assert!(s.tick_at(1).is_empty());
+        s.fake.running.borrow_mut().clear();
+        assert_eq!(titles(&s.tick_at(2)), ["The App Center was updated to 0.9.0"]);
+        assert_eq!(app_center_version(s.volume()), Some(Some(String::from("0.9.0"))));
+        assert!(s.updates.waiting.is_none());
+    }
+
+    #[test]
+    fn the_next_desktop_says_what_the_start_did_once() {
+        let mut s = setup("notice");
+        s.fake.esp.create_dir(boot::DIR).unwrap();
+        s.volume().create_dir(&parse_path("C:\\ProgramData")).unwrap();
+        s.volume().create_dir(&parse_path("C:\\ProgramData\\OTW")).unwrap();
+        s.volume().create_dir(&dir()).unwrap();
+        s.volume().write(&join(&dir(), "notes.txt"), b"release=v9\nurl=https://example.test/v9\n\nFaster.").unwrap();
+        s.fake.esp.write_file(boot::NOTICE, Notice::Updated(releases::VERSION.into()).text().as_bytes()).unwrap();
+        let events = s.tick_at(1);
+        assert_eq!(titles(&events), [format!("OTW was updated to {}", releases::VERSION)]);
+        let page = view(&s.updates, true, true);
+        assert_eq!(page.notes_title, Some(format!("What's new in OTW {}", releases::VERSION)));
+        assert_eq!((page.notes.as_str(), page.notes_url.as_str()), ("Faster.", "https://example.test/v9"));
+        assert!(titles(&s.tick_at(2)).is_empty());
+
+        let mut s = setup("rolled-back");
+        s.fake.esp.create_dir(boot::DIR).unwrap();
+        s.fake.esp.write_file(boot::NOTICE, b"rolledback=0.9.0\n").unwrap();
+        assert_eq!(titles(&s.tick_at(1)), ["OTW 0.9.0 did not start"]);
+        assert!(s.updates.message.as_deref().unwrap().contains("will not be offered again"));
+    }
+
+    #[test]
+    fn the_page_tells_standard_users_an_administrator_must_approve() {
+        let mut s = setup("view");
+        s.serve("v0.9.0", &[("kernel", "0.9.0", &[("otw-kernel.efi", NEW_KERNEL)])], true);
+        s.check_now();
+        let admin = view(&s.updates, true, true);
+        assert_eq!(admin.action, Some(Action::Install));
+        assert_eq!(admin.admin_note, None);
+        assert_eq!(admin.rows, vec![(String::from("OTW 0.9.0"), format!("installed: {}", releases::VERSION), String::from("1 KiB"))]);
+        assert_eq!(admin.notes_title.as_deref(), Some("What's new in v0.9.0"));
+        let standard = view(&s.updates, false, true);
+        assert!(standard.admin_note.unwrap().contains("administrator must approve"));
+        // Without the helper nothing can be looked for.
+        let without = view(&Updates::new(), true, false);
+        assert!(!without.can_check);
+        assert!(without.message.unwrap().contains("otw-update.exe"));
+        assert_eq!(without.headline, "OTW has not looked for updates yet.");
+        assert_eq!(without.last_check, "Last checked: never");
+        // Declined: nothing installed, and the page says why.
+        s.updates.declined();
+        assert!(view(&s.updates, true, true).message.unwrap().contains("administrator's approval"));
+    }
+
+    #[test]
+    fn the_page_shows_progress_and_its_buttons_are_where_they_are_drawn() {
+        let mut updates = Updates::new();
+        updates.busy = Some(Busy::Downloading { parts: Vec::new(), done: 3 << 20, total: 6 << 20 });
+        let v = view(&updates, true, true);
+        assert_eq!(v.progress, Some((3 << 20, 6 << 20)));
+        assert_eq!(v.headline, "Downloading updates: 3.0 MiB of 6.0 MiB");
+        assert!(!v.can_check && v.action.is_none());
+        assert_eq!(updates.attention().as_deref(), Some("Downloading updates (50%)"));
+        let mut v = view(&Updates::new(), true, true);
+        v.action = Some(Action::Install);
+        let page = Page::new(Rect::new(200, 100, 840, 600), v);
+        let center = |r: Rect| (r.left + r.width() / 2, r.top + r.height() / 2);
+        let (x, y) = center(page.check_rect());
+        assert_eq!(page.click(x, y), Some(Action::CheckNow));
+        let (x, y) = center(page.action_rect());
+        assert_eq!(page.click(x, y), Some(Action::Install));
+        assert_eq!(page.click(page.rect.left + 2, page.rect.bottom - 2), None);
+        assert_eq!(page.key(Key::Enter, Mods::default()), Some(Action::Install));
+        assert_eq!(page.key(Key::F5, Mods::default()), Some(Action::CheckNow));
+    }
+
+    #[test]
+    fn times_and_sizes_read_well() {
+        assert_eq!(when(0), "Thu 1 Jan 1970, 00:00 UTC");
+        assert_eq!(when(1_764_419_280), "Sat 29 Nov 2025, 12:28 UTC");
+        assert_eq!(size_text(5_533_696), "5.2 MiB");
+        assert_eq!(size_text(1000), "1 KiB");
+        assert!(toast_expired(&Toast { shown: Some(Instant::now() - Duration::from_secs(TOAST_SECONDS)), ..Toast::new("a", "b") }, Instant::now()));
+        assert!(!toast_expired(&Toast::new("a", "b"), Instant::now()));
+    }
+}
