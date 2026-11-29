@@ -11,7 +11,7 @@ fn glyph_pixel(index: usize, row: usize, column: usize) -> bool {
 
 /// Stop screen: the message in white on blue, drawn straight to the
 /// framebuffer (no memory needed).
-pub unsafe fn blue_screen(info: &crate::BootInfo, message: &str) {
+pub unsafe fn blue_screen(info: &crate::BootInfo, message: &str, last_line: &str) {
     let (blue, white) = if info.bgr { (0x0000_00AAu32, 0x00FF_FFFFu32) } else { (0x00AA_0000u32, 0x00FF_FFFFu32) };
     for row in 0..info.height {
         for column in 0..info.width {
@@ -49,5 +49,5 @@ pub unsafe fn blue_screen(info: &crate::BootInfo, message: &str) {
         let text: alloc::string::String = chunk.iter().collect();
         put_text(40, 80 + line * 20, &text);
     }
-    put_text(40, 80 + 22 * 20, "Restart the machine to continue.");
+    put_text(40, 80 + 22 * 20, last_line);
 }

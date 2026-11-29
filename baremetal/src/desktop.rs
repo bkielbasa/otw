@@ -39,6 +39,9 @@ struct Running {
     shared: *const RefCell<SharedState>,
     lock: alloc::sync::Arc<otw_vm::kernel::lock::BigLock>,
     name: String,
+    /// Started by OTW itself in the background (the updater): it takes
+    /// neither the keyboard nor a place on the taskbar.
+    background: bool,
 }
 
 struct RunningList(Vec<Running>);
@@ -50,6 +53,10 @@ unsafe impl Send for RunningList {}
 /// then a program's lock (never the other way round).
 static RUNNING: otw_vm::platform::sync::Mutex<RunningList> = otw_vm::platform::sync::Mutex::new(RunningList(Vec::new()));
 static NEXT_RUNNING: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+/// The names of programs OTW runs in the background.
+static BACKGROUND: otw_vm::platform::sync::Mutex<Vec<String>> = otw_vm::platform::sync::Mutex::new(Vec::new());
+/// Whether the updater OTW started still runs.
+static UPDATER_RUNNING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// Messages to show (title, text): how programs ended.
 static NOTICES: otw_vm::platform::sync::Mutex<Vec<(String, String)>> = otw_vm::platform::sync::Mutex::new(Vec::new());
 
@@ -81,6 +88,9 @@ pub struct Desktop {
 }
 
 static DESKTOP: AtomicPtr<Desktop> = AtomicPtr::new(core::ptr::null_mut());
+/// How long the desktop is on the screen before a kernel on trial counts
+/// as working.
+const DESKTOP_UP_US: u64 = 10_000_000;
 
 pub fn run(system: &System) -> ! {
     let info = &system.info;
@@ -90,6 +100,8 @@ pub fn run(system: &System) -> ! {
     let (width, height) = (screen.width, screen.height);
     let started = apic::now_us();
     let mut shell = Shell::new(Some(Volume::drive_c()), Vec::new());
+    // Updates of OTW's parts.
+    shell.set_update_host(Box::new(UpdateHost));
     shell.set_screen(width as i32, height as i32);
     // Someone logs on first (or makes the first account).
     shell.enable_accounts(Box::new(otw_vm::shell::DriveAccounts));
@@ -127,14 +139,30 @@ pub fn run(system: &System) -> ! {
         mode_generation: otw_vm::win32::adapter::generation(),
     }));
     DESKTOP.store(desktop, Ordering::SeqCst);
+    // When the desktop has been on the screen a while, a kernel on trial
+    // (an update) has shown it works.
+    let mut first_frame: Option<u64> = None;
     loop {
         let desktop = unsafe { &mut *DESKTOP.load(Ordering::SeqCst) };
         desktop.step(true);
+        if desktop.stats.frames > 0 {
+            let at = *first_frame.get_or_insert_with(apic::now_us);
+            if apic::now_us() - at > DESKTOP_UP_US {
+                crate::update::desktop_up();
+            }
+        }
         if let Some(request) = desktop.shell.take_launch() {
             launch_with(&request.path, &request.name, &request.arguments, request.token);
         }
         if let Some(user) = desktop.shell.take_session_end() {
             end_session(&user);
+        }
+        if desktop.shell.restart {
+            log!("OTW kernel: restarting, as asked");
+            // What was written is on the disk (FAT32 writes are flushed);
+            // give the screen a moment, then reset.
+            crate::sched::sleep_us(200_000);
+            crate::arch::reset();
         }
     }
 }
@@ -204,6 +232,48 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
     });
 }
 
+/// What the shell's updates need from the kernel: the updater run in the
+/// background, the EFI system partition, the programs running.
+struct UpdateHost;
+
+impl otw_vm::shell::updates::Host for UpdateHost {
+    fn start_download(&self, program: &str, arguments: &str) -> Result<(), String> {
+        if UPDATER_RUNNING.swap(true, Ordering::SeqCst) {
+            return Err(String::from("The updater is running already."));
+        }
+        let name = String::from(program.rsplit('\\').next().unwrap_or(program));
+        {
+            let mut background = BACKGROUND.lock().unwrap();
+            if !background.iter().any(|b| b.eq_ignore_ascii_case(&name)) {
+                background.push(name.clone());
+            }
+        }
+        let path = String::from(program);
+        let command_line = format!("{name} {arguments}");
+        log!("OTW kernel: updates: running {command_line}");
+        crate::sched::spawn(move || {
+            match crate::process::run(&path, &command_line, None) {
+                crate::process::Ended::Exited(code) => log!("OTW kernel: updates: {name} exited with {code}"),
+                crate::process::Ended::Failed(why) => log!("OTW kernel: updates: {name} failed: {why}"),
+            }
+            UPDATER_RUNNING.store(false, Ordering::SeqCst);
+        });
+        Ok(())
+    }
+
+    fn downloading(&self) -> bool {
+        UPDATER_RUNNING.load(Ordering::SeqCst)
+    }
+
+    fn esp(&self) -> Option<otw_vm::fat32::Fat32FileSystem> {
+        crate::vga::esp()
+    }
+
+    fn running(&self) -> Vec<String> {
+        RUNNING.lock().unwrap().0.iter().map(|r| r.name.clone()).collect()
+    }
+}
+
 /// A user logged off: their programs end (as Windows ends them at log
 /// off, without asking), every process whose token is theirs.
 fn end_session(user: &otw_vm::win32::security::Token) {
@@ -241,7 +311,8 @@ pub fn program_started(program: &Program, lock: &alloc::sync::Arc<otw_vm::kernel
         program.borrow_mut().gui.screen = (desktop.width, desktop.height);
     }
     let id = NEXT_RUNNING.fetch_add(1, Ordering::SeqCst);
-    RUNNING.lock().unwrap().0.push(Running { id, shared: Rc::as_ptr(program), lock: lock.clone(), name: String::from(name) });
+    let background = BACKGROUND.lock().unwrap().iter().any(|b| b.eq_ignore_ascii_case(name));
+    RUNNING.lock().unwrap().0.push(Running { id, shared: Rc::as_ptr(program), lock: lock.clone(), name: String::from(name), background });
     id
 }
 
@@ -327,7 +398,8 @@ impl Desktop {
             self.dirty = true;
         }
         self.dirty |= self.shell.poll_prompts();
-        let running = !RUNNING.lock().unwrap().0.is_empty();
+        // Programs OTW runs in the background take no focus.
+        let running = RUNNING.lock().unwrap().0.iter().any(|r| !r.background);
         if running && !self.had_programs {
             self.shell.focus_program();
         } else if !running && self.had_programs {

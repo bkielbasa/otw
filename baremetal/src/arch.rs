@@ -566,3 +566,36 @@ pub fn rdtsc() -> u64 {
 }
 
 pub use crate::paging::{load_page_attributes, map_device, page_table_root};
+
+/// Wait `ms` milliseconds by the time-stamp counter (interrupts may be
+/// off).
+pub fn spin_ms(ms: u64) {
+    let start = rdtsc();
+    let ticks = crate::apic::tsc_mhz().max(1) * 1000 * ms;
+    while rdtsc().wrapping_sub(start) < ticks {
+        core::hint::spin_loop();
+    }
+}
+
+/// Restart the machine: the chipset's reset control register (0xCF9, a
+/// full reset), else the keyboard controller's reset line, else a triple
+/// fault.
+pub fn reset() -> ! {
+    disable_interrupts();
+    unsafe {
+        crate::io::outb(0xCF9, 0x02);
+        spin_ms(1);
+        crate::io::outb(0xCF9, 0x0E);
+        spin_ms(50);
+        for _ in 0..100_000 {
+            if crate::io::inb(0x64) & 0x02 == 0 {
+                break;
+            }
+        }
+        crate::io::outb(0x64, 0xFE);
+        spin_ms(50);
+        // No interrupt table: the next exception is a triple fault.
+        let empty = [0u16; 5];
+        asm!("lidt [{}]", "int3", in(reg) empty.as_ptr(), options(noreturn));
+    }
+}

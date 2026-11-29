@@ -36,6 +36,7 @@ mod smp;
 mod sync;
 mod system;
 mod uefi;
+mod update;
 mod vga;
 mod umip;
 mod user;
@@ -266,6 +267,13 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
 
     let (disks, drive_c) = find_disks(info.boot_partition);
     log!("OTW kernel: disks found ({} ms)", ms_since_start());
+    // What the boot path decided about an update, on the boot partition.
+    update::after_disks();
+    // A kernel built to fail before its desktop, to test the rollback of
+    // an update (never set for releases).
+    if option_env!("OTW_TEST_FAIL_BOOT").is_some_and(|v| v != "0") {
+        fatal("this kernel was built to stop before its desktop (OTW_TEST_FAIL_BOOT)");
+    }
     // A profile of where the CPUs' time goes, in the status report every
     // ten seconds (a kernel built with OTW_PROFILE=1).
     if option_env!("OTW_PROFILE").is_some_and(|v| v != "0") {
@@ -352,6 +360,9 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     // No watchdog: the firmware would reset the machine after 5 minutes.
     ((*boot).set_watchdog_timer)(0, 0, 0, core::ptr::null());
     uefi::print(system, "OTW\n");
+    // A kernel update waiting: try it (this returns only to boot this
+    // kernel).
+    update::at_boot(image, system);
 
     let mut gop: *mut c_void = null_mut();
     let status = ((*boot).locate_protocol)(&uefi::GRAPHICS_OUTPUT_GUID, null_mut(), &mut gop);
@@ -504,7 +515,18 @@ pub fn fatal(message: &str) -> ! {
             now.stride = screen.stride;
             now.bgr = screen.bgr;
         }
-        unsafe { screen::blue_screen(&now, message) };
+        let last_line = if update::on_trial() {
+            "This is an update on trial: OTW restarts in 10 seconds with the version it had."
+        } else {
+            "Restart the machine to continue."
+        };
+        unsafe { screen::blue_screen(&now, message, last_line) };
+    }
+    // An update on trial that stops: restart, and the kernel installed
+    // counts the attempt (and goes back after the last).
+    if update::on_trial() {
+        arch::spin_ms(10_000);
+        arch::reset();
     }
     halt()
 }

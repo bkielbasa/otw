@@ -96,6 +96,11 @@ pub fn set_esp(fs: otw_vm::fat32::Fat32FileSystem) {
     *ESP.lock() = Some(fs);
 }
 
+/// The EFI system partition the kernel was loaded from, if found.
+pub fn esp() -> Option<otw_vm::fat32::Fat32FileSystem> {
+    ESP.lock().clone()
+}
+
 fn read_saved() -> Option<Mode> {
     let esp = ESP.lock();
     let text = esp.as_ref()?.read_file(SAVED_PATH).ok()?;
