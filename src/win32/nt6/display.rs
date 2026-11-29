@@ -35,7 +35,7 @@ pub const REFRESH_HZ: u32 = 60;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "GdiFlush" => 0,
+        "GdiFlush" | "GetMessageExtraInfo" => 0,
         "GetLastInputInfo" | "InSendMessageEx" | "UnregisterTouchWindow" | "UnregisterPowerSettingNotification"
         | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" => 1,
         "RegisterTouchWindow" | "IsTouchWindow" | "WTSRegisterSessionNotification" | "GetGUIThreadInfo" | "WTSUnRegisterSessionNotificationEx"
@@ -113,6 +113,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // Like InSendMessage, which OTW answers no: ISMEX_NOSEND.
         "InSendMessageEx" => 0,
+        // The extra information of the last input message: none (0), so
+        // mouse messages are the mouse's, not a pen's or touch's (those
+        // carry 0xFF515700 in Windows).
+        "GetMessageExtraInfo" => 0,
         // (thread, GUITHREADINFO): the active, focus and capture windows
         // and the caret, which OTW keeps for the whole process. cbSize is
         // 72 in a 64-bit process (handles are 8 bytes), 48 in a 32-bit one.
@@ -364,6 +368,13 @@ mod tests {
     use crate::platform::prelude::*;
     use super::super::testing::{call, last_error, x64};
     use super::*;
+
+    #[test]
+    fn mouse_messages_carry_no_pen_or_touch_signature() {
+        let (ctx, mut memory) = x64();
+        assert_eq!(super::arg_count("GetMessageExtraInfo"), Some(0));
+        assert_eq!(call(&ctx, &mut memory, "GetMessageExtraInfo", &[]) & 0xFFFF_FF00, 0);
+    }
 
     #[test]
     fn gui_thread_info_reports_focus_and_caret_in_64_bit_layout() {
