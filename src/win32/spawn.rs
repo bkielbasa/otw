@@ -44,6 +44,11 @@ pub struct Child {
     screen: (i32, i32),
     script: Option<Script>,
     std_handles: [u32; 3],
+    /// Its parent's open files, kept by number (inherited handles: WiX's
+    /// Burn passes its own file to the copy of itself it starts as
+    /// `-burn.filehandle.*`), and the parent's next handle number.
+    files: Vec<(u32, std::fs::File, Vec<u8>)>,
+    next_handle: u32,
 }
 
 /// Whether the program at `path` (on drive C:) is a 64-bit one; an error
@@ -116,6 +121,21 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         reclaim_script(parent);
     }
     let mut state = parent.shared.borrow_mut();
+    // The parent's files, when it lets the child inherit handles (the two
+    // share each file's position, as inherited handles do).
+    let files = if options.inherit {
+        state
+            .files
+            .iter()
+            .filter_map(|(&handle, file)| {
+                let path = state.file_paths.get(&handle).cloned().unwrap_or_default();
+                file.try_clone().ok().map(|file| (handle, file, path))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let next_handle = state.next_handle;
     // It runs as its parent (or elevated, as the user agreed).
     let token = state.pending_token.take().unwrap_or_else(|| state.token.clone());
     let script = (!helper).then(|| {
@@ -141,6 +161,8 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         screen: state.gui.screen,
         script,
         std_handles,
+        files,
+        next_handle,
     }
 }
 
@@ -187,6 +209,11 @@ impl Child {
             state.gui.script_wait = script.wait;
             state.gui.script_until = script.until;
             state.std_handles = self.std_handles;
+            for (handle, file, path) in self.files.drain(..) {
+                state.files.insert(handle, file);
+                state.file_paths.insert(handle, path);
+            }
+            state.next_handle = state.next_handle.max(self.next_handle);
             if let Some(block) = &self.environment {
                 crate::win32::env::set_all(&mut state.env, block);
             }
@@ -458,6 +485,34 @@ mod tests {
     fn write(ctx: &ApiContext, memory: &mut Sparse, handle: u32, text: &[u8]) -> u32 {
         let _ = memory.write_bytes(BUFFER, text);
         call(ctx, memory, "WriteFile", &[handle, BUFFER, text.len() as u32, OUT, 0])
+    }
+
+    #[test]
+    fn a_child_that_inherits_has_its_parents_open_files_by_number() {
+        let dir = std::env::temp_dir().join(format!("otw-spawn-files-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bundle.exe");
+        std::fs::write(&path, b"MZ the bundle").unwrap();
+        let parent = ApiContext::default();
+        {
+            let mut shared = parent.shared.borrow_mut();
+            shared.files.insert(0x234, std::fs::File::open(&path).unwrap());
+            shared.file_paths.insert(0x234, b"C:\\BUNDLE.EXE".to_vec());
+            shared.next_handle = 0x240;
+        }
+        for inherit in [true, false] {
+            let options = LaunchOptions { inherit, ..Default::default() };
+            let mut child = prepare(&parent, b"C:\\CHILD.EXE", b"CHILD.EXE", b"", options, true);
+            let state = child.state();
+            let state = state.borrow();
+            assert_eq!(state.files.contains_key(&0x234), inherit, "inherit: {inherit}");
+            if inherit {
+                assert_eq!(state.file_paths[&0x234], b"C:\\BUNDLE.EXE");
+                // Its own next files do not take the inherited numbers.
+                assert!(state.next_handle >= 0x240);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
