@@ -570,7 +570,9 @@ fn waiting_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         if !(blocking && would_block) {
             return outcome;
         }
-        if timeout.is_some_and(|timeout| started.elapsed() >= timeout) {
+        // SO_RCVTIMEO is for receiving: accept waits for ever, as on
+        // Windows.
+        if name != "accept" && timeout.is_some_and(|timeout| started.elapsed() >= timeout) {
             return fail(&mut ctx.shared.borrow_mut().winsock, WSAETIMEDOUT, count);
         }
         if memory.stopping() {
@@ -2625,6 +2627,27 @@ mod tests {
         let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
         sender.send_to(b"ping", ("127.0.0.1", port)).unwrap();
         assert_eq!(invoke(&ctx, &mut memory, "recvfrom", &[udp, 0x3000, 64, 0, 0, 0]).value, 4);
+    }
+
+    #[test]
+    fn a_receive_timeout_does_not_end_accept() {
+        // On Windows SO_RCVTIMEO is for receiving only: accept waits for
+        // ever.
+        let (ctx, mut memory) = started();
+        put_sockaddr(&mut memory, 0x2000, "127.0.0.1:0");
+        let server = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
+        assert_eq!(invoke(&ctx, &mut memory, "bind", &[server, 0x2000, 16]).value, 0);
+        assert_eq!(invoke(&ctx, &mut memory, "listen", &[server, 5]).value, 0);
+        memory.write_bytes(0x2100, &50u32.to_le_bytes());
+        assert_eq!(invoke(&ctx, &mut memory, "setsockopt", &[server, 0xFFFF, SO_RCVTIMEO, 0x2100, 4]).value, 0);
+        let port = ctx.shared.borrow().winsock.sockets[&server].local_addr.unwrap().port();
+        let client = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            std::net::TcpStream::connect(("127.0.0.1", port)).unwrap()
+        });
+        let accepted = invoke(&ctx, &mut memory, "accept", &[server, 0, 0]).value;
+        assert_ne!(accepted, SOCKET_ERROR, "error {}", last_error(&ctx));
+        drop(client.join().unwrap());
     }
 
     #[test]
