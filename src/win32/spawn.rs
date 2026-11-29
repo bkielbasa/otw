@@ -270,10 +270,12 @@ pub fn stub_program(function: &str) -> Vec<u8> {
 }
 
 /// Windows' own small programs that OTW carries out itself, by file name:
-/// RUNDLL32.EXE, the console host and the command interpreter.
+/// RUNDLL32.EXE, MSIEXEC.EXE, the console host and the command interpreter.
 pub fn builtin_program(file: &str) -> Option<Vec<u8>> {
     match file.to_ascii_uppercase().as_str() {
         "RUNDLL32.EXE" => Some(stub_program("OTW_RunDll32")),
+        // Windows Installer's (`msi::msiexec`).
+        "MSIEXEC.EXE" => Some(stub_program("OTW_MsiExec")),
         "CONHOST.EXE" => Some(stub_program("OTW_ConHost")),
         // A console program.
         "CMD.EXE" => Some(stub_program_for("OTW_Cmd", 3)),

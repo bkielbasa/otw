@@ -19,3 +19,4 @@ pub mod testing;
 #[cfg(test)]
 mod engine_tests;
 pub mod api;
+pub mod msiexec;

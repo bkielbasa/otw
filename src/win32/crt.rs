@@ -53,6 +53,10 @@ pub fn prepare_drive() {
             let _ = std::fs::write(path, format!("MZ OTW: {what} runs built in\r\n"));
         }
     }
+    let msiexec = root.join("WINDOWS/SYSTEM/msiexec.exe");
+    if !msiexec.exists() {
+        let _ = std::fs::write(msiexec, b"MZ OTW: msiexec runs built in\r\n");
+    }
 }
 
 pub fn guest_path_of(host: &std::path::Path) -> Option<Vec<u8>> {

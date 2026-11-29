@@ -813,6 +813,34 @@ fn configure(ctx: &ApiContext, code: &str, state: u32, command: &str) -> Result<
     install(ctx, &package, &command)
 }
 
+/// Install a package (or do what its properties ask) to the end, from
+/// inside the call: msiexec's.
+pub fn install_package<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, command: &str) -> u32 {
+    match install(ctx, path, command) {
+        Ok(mut job) => {
+            let first = job.step(ctx, memory, 0);
+            jobs::run(ctx, memory, jobs::Job::Msi(Box::new(job)), first)
+        }
+        Err(code) => code,
+    }
+}
+
+/// Remove an installed product (by its code, or its package's path).
+pub fn remove_product<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: &str, command: &str) -> u32 {
+    let started = if target.starts_with('{') {
+        configure(ctx, target, INSTALLSTATE_ABSENT, command)
+    } else {
+        install(ctx, target, &format!("{command} REMOVE=ALL"))
+    };
+    match started {
+        Ok(mut job) => {
+            let first = job.step(ctx, memory, 0);
+            jobs::run(ctx, memory, jobs::Job::Msi(Box::new(job)), first)
+        }
+        Err(code) => code,
+    }
+}
+
 /// A job function's job, started on its arguments.
 pub fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, api: &str, args: &[u32]) -> (Option<jobs::Job>, Action) {
     let started = match api {
@@ -988,14 +1016,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "MsiInstallProductW" | "MsiConfigureProductExW" | "MsiConfigureProductW" => jobs::call_directly(ctx, memory, name, args),
         "MsiInstallProductA" => {
             let (path, command) = (read_text(memory, args[0], false), read_text(memory, args[1], false));
-            match install(ctx, &path, &command) {
-                Ok(job) => {
-                    let mut job = job;
-                    let first = job.step(ctx, memory, 0);
-                    jobs::run(ctx, memory, jobs::Job::Msi(Box::new(job)), first)
-                }
-                Err(code) => code,
-            }
+            install_package(ctx, memory, &path, &command)
         }
         // ── What is installed ──
         "MsiQueryProductStateW" | "MsiQueryProductStateA" => {
