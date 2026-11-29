@@ -205,6 +205,11 @@ pub fn nap_off_cpu<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ms
     true
 }
 
+/// A handle to the process `pid` started (to wait for it).
+pub fn process_handle(ctx: &ApiContext, pid: u32) -> u32 {
+    create(ctx, None, Object::Process { pid, exit: None })
+}
+
 /// Whether `id` is a thread of this process that has not ended (the
 /// first thread is 1).
 pub fn thread_exists(ctx: &ApiContext, id: u32) -> bool {

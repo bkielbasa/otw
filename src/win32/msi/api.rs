@@ -503,6 +503,8 @@ pub struct Job {
     finished: Option<u32>,
     /// A custom action's call, after the messages before it.
     deferred: Option<Action>,
+    /// The program a custom action started, waited for.
+    program: Option<u32>,
 }
 
 impl std::fmt::Debug for Job {
@@ -550,6 +552,7 @@ impl Job {
             log,
             finished: None,
             deferred: None,
+            program: None,
         }
     }
 
@@ -579,6 +582,11 @@ impl Job {
                 }
             }
             Waiting::Custom => {
+                // A program's action: its exit code, not the wait's.
+                let result = match self.program.take() {
+                    Some(pid) => crate::win32::kobj::exit_code(pid).unwrap_or(0),
+                    None => result,
+                };
                 if let Some((action, ignore)) = self.custom.take() {
                     let step = self.session.borrow_mut().custom_done(&mut sys, &action, result, ignore);
                     self.after(step);
@@ -695,8 +703,13 @@ impl Job {
                 };
                 let directory = if kind & 0x3F == 34 { source.to_string() } else { String::new() };
                 let launcher = ctx.shared.borrow().launcher.0.clone().ok_or(None)?;
-                let pid = launcher.start(ctx, path.as_bytes(), command.as_bytes(), directory.as_bytes()).map_err(|_| None)?;
-                Err(Some(launcher.exit_code(pid).unwrap_or(0)))
+                let options = crate::win32::LaunchOptions { environment: Some(crate::win32::env::block(ctx)), ..Default::default() };
+                let pid = launcher.start(ctx, path.as_bytes(), command.as_bytes(), directory.as_bytes(), options).map_err(|_| None)?;
+                // It runs alongside: the program's thread waits for it.
+                let process = crate::win32::sync::process_handle(ctx, pid);
+                let wait = crate::win32::kernel32::import_thunk(ctx, "KERNEL32.dll", "WaitForSingleObject").ok_or(None)?;
+                self.program = Some(pid);
+                Ok(Action::Call(wait, vec![process, u32::MAX]))
             }
             _ => Err(None),
         }
