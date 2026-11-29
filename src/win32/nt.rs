@@ -107,7 +107,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetThreadId" | "QueryUnbiasedInterruptTime" | "QueryUnbiasedInterruptTimePrecise" | "RtlCaptureContext2"
         | "GetSystemTimePreciseAsFileTime" | "CloseThreadpoolTimer" | "CloseThreadpoolWait"
         | "DeleteProcThreadAttributeList" | "InterlockedFlushSList" | "InterlockedPopEntrySList" | "QueryDepthSList"
-        | "RemoveVectoredExceptionHandler" | "NtClose" | "RtlSetLastWin32Error" | "RtlNtStatusToDosError"
+        | "RemoveVectoredExceptionHandler" | "NtClose" | "RtlSetLastWin32Error" | "RtlNtStatusToDosError" | "UnregisterWait"
         | "RtlQueryPerformanceCounter" | "RtlFreeUnicodeString" | "RtlFreeAnsiString" | "RtlAcquireSRWLockExclusive"
         | "RtlAcquireSRWLockShared" | "RtlReleaseSRWLockExclusive" | "RtlReleaseSRWLockShared" | "RtlInitializeSRWLock"
         | "RtlWakeAllConditionVariable" | "RtlWakeConditionVariable" | "RtlRunOnceInitialize" | "AttachConsole"
@@ -406,6 +406,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         | "SetHandleInformation" | "SetFileInformationByHandle" | "SetInformationJobObject" | "TerminateJobObject"
         | "AssignProcessToJobObject"
         | "UnregisterWaitEx" | "EnumSystemLocalesEx" => ok(1),
+        // (wait): RegisterWaitForSingleObject's waits never fire, so there
+        // is nothing to stop; Firefox ends its process watchers this way
+        // when it quits.
+        "UnregisterWait" => ok(1),
         "GetProcessMitigationPolicy" | "QueryInformationJobObject" | "GetLogicalProcessorInformationEx"
         | "GetThreadContext" | "SetThreadContext" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"
         | "ReadProcessMemory" => {
@@ -1604,4 +1608,22 @@ fn security_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, info
         }
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use crate::win32::nt6::testing::x64;
+
+    #[test]
+    fn a_registered_wait_can_be_unregistered() {
+        let (ctx, mut memory) = x64();
+        assert_eq!(super::arg_count("UnregisterWait"), Some(1));
+        assert_eq!(super::call(&ctx, &mut memory, "RegisterWaitForSingleObject", &[0x100, 0x44, 0x1000, 0, u32::MAX as u64, 0]).unwrap().wide, Some(1));
+        let wait = crate::win32::GuestMemory::read_ptr(&mut memory, 0x100).unwrap();
+        assert_eq!(super::call(&ctx, &mut memory, "UnregisterWait", &[wait]).unwrap().wide, Some(1));
+    }
 }
