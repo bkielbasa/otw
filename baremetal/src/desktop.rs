@@ -13,6 +13,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 
 use otw_vm::shell::volume::Volume;
 use otw_vm::shell::{Button, Key, Layer, Mods, PointerOutcome, Shell, Task};
+use otw_vm::win32::cursor::Shape;
 use otw_vm::win32::gfx::Surface;
 use otw_vm::win32::user::{top_level_at, WS_CHILD};
 use otw_vm::win32::{RawInput, SharedState};
@@ -85,6 +86,11 @@ pub struct Desktop {
     last_frame: u64,
     /// The display adapter's changes the desktop has followed.
     mode_generation: u64,
+    /// A button press went to a program: until every button is up, the
+    /// pointer is that program's (resizing its window, dragging).
+    program_pressed: bool,
+    /// When the pointer's shape was last looked at.
+    last_shape: u64,
 }
 
 static DESKTOP: AtomicPtr<Desktop> = AtomicPtr::new(core::ptr::null_mut());
@@ -137,6 +143,8 @@ pub fn run(system: &System) -> ! {
         shell_focused: true,
         last_frame: 0,
         mode_generation: otw_vm::win32::adapter::generation(),
+        program_pressed: false,
+        last_shape: 0,
     }));
     DESKTOP.store(desktop, Ordering::SeqCst);
     // When the desktop has been on the screen a while, a kernel on trial
@@ -429,13 +437,20 @@ impl Desktop {
         if running && now - self.last_frame >= 33_000 && (programs_changed() || now - self.last_frame >= 1_000_000) {
             self.dirty = true;
         }
+        // The pointer's shape: looked at when it moved, and often enough
+        // to follow programs' SetCursor.
+        let mut shape = self.screen.shape;
+        if self.input.pointer != pointer_before || self.dirty || now - self.last_shape >= 30_000 {
+            shape = self.pointer_shape();
+            self.last_shape = now;
+        }
         if self.dirty {
-            self.draw();
+            self.draw(shape);
             self.last_frame = now;
-        } else if self.input.pointer != pointer_before {
-            // Only the pointer moved: put back what was under it, draw it
-            // again.
-            self.screen.move_pointer(self.input.pointer);
+        } else if self.input.pointer != pointer_before || shape != self.screen.shape {
+            // Only the pointer moved (or changed): put back what was under
+            // it, draw it again.
+            self.screen.move_pointer(self.input.pointer, shape);
         }
         if block {
             // Sleep a millisecond (input interrupts; other tasks run), not
@@ -463,7 +478,23 @@ impl Desktop {
         tasks
     }
 
-    fn draw(&mut self) {
+    /// The pointer's shape: the shell's over its own parts, else that of
+    /// the program under it (or the one a held button went to).
+    fn pointer_shape(&self) -> Shape {
+        let (x, y) = self.input.pointer;
+        if self.program_pressed {
+            if let Some(shape) = program_shape(None) {
+                return shape;
+            }
+        }
+        let over = self.over_program(x, y);
+        if let Some(shape) = self.shell.cursor(x, y, over) {
+            return shape;
+        }
+        program_shape(Some((x, y))).unwrap_or(Shape::Arrow)
+    }
+
+    fn draw(&mut self, shape: Shape) {
         let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[desktop draw]")));
         let started = apic::now_us();
         let tasks = self.tasks();
@@ -518,7 +549,7 @@ impl Desktop {
         if self.stats.frames % 200 == 1 && crate::profile::on() {
             log!("OTW kernel: [paint] tasks {} us, background {} us, windows {} us, top {} us", t1 - started, t2 - t1, t3 - t2, painted - t3);
         }
-        let rows = self.screen.show(&self.frame, self.input.pointer);
+        let rows = self.screen.show(&self.frame, self.input.pointer, shape);
         if self.stats.frames == 0 {
             log!("OTW kernel: desktop on the screen ({} ms since start)", crate::ms_since_start());
         }
@@ -631,12 +662,16 @@ impl Desktop {
                     if matches!(outcome, PointerOutcome::Unhandled) && self.has_programs() {
                         if now {
                             self.shell.focus_program();
+                            self.program_pressed = true;
                         }
                         self.to_program(RawInput::Button { x, y, button: number, down: now });
                     }
                     changed = true;
                 }
                 self.input.buttons = flags & 7;
+                if flags & 7 == 0 {
+                    self.program_pressed = false;
+                }
                 changed
             }
             Input::Key(0xE0) => {
@@ -714,6 +749,23 @@ fn each_program(mut f: impl FnMut(&SharedState, &str) -> bool) {
             break;
         }
     }
+}
+
+/// The pointer's shape a program shows: the one whose window is at `at`
+/// (the front one), or the front program with a window (None).
+fn program_shape(at: Option<(i32, i32)>) -> Option<Shape> {
+    let running = RUNNING.lock().unwrap();
+    let r = running.0.iter().rev().find(|r| {
+        let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+        let shared = unsafe { &*r.shared }.borrow();
+        match at {
+            Some((x, y)) => top_level_at(&shared.gui, x, y).is_some(),
+            None => !r.background && has_window(&shared.gui),
+        }
+    })?;
+    let _hold = otw_vm::kernel::lock::Hold::new(&r.lock);
+    let shared = unsafe { &*r.shared }.borrow();
+    Some(otw_vm::win32::cursor::program_shape(&shared))
 }
 
 /// Whether a program changed what it shows since the last look (its
@@ -878,10 +930,6 @@ fn key_for(scan: u8, extended: bool, shift: bool) -> Option<Key> {
     })
 }
 
-const ARROW: [&str; 16] = [
-    "X", "XX", "X.X", "X..X", "X...X", "X....X", "X.....X", "X......X", "X.......X", "X........X",
-    "X.....XXXXX", "X..X..X", "X.X X..X", "XX  X..X", "X    X..X", "     XXX",
-];
 
 /// What is on the screen (without the pointer), so that a frame writes only
 /// the rows that changed, and the pointer moves without a frame.
@@ -894,6 +942,7 @@ struct ScreenCopy {
     pixels: Vec<u32>,
     row: Vec<u32>,
     pointer: (i32, i32),
+    shape: Shape,
 }
 
 impl ScreenCopy {
@@ -908,11 +957,12 @@ impl ScreenCopy {
             pixels: vec![0xFF00_0000; info.width * info.height],
             row: vec![0; info.width],
             pointer: (-100, -100),
+            shape: Shape::Arrow,
         }
     }
 
     /// Show `frame`; returns how many rows changed.
-    fn show(&mut self, frame: &Surface, pointer: (i32, i32)) -> usize {
+    fn show(&mut self, frame: &Surface, pointer: (i32, i32), shape: Shape) -> usize {
         let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[desktop show]")));
         let width = self.width.min(frame.width as usize);
         let mut changed = 0;
@@ -939,15 +989,16 @@ impl ScreenCopy {
             changed += 1;
         }
         // The rows under the old pointer may not have changed: restore them.
-        self.restore_pointer_area();
-        self.pointer = pointer;
-        self.draw_pointer();
+        self.move_pointer(pointer, shape);
         changed
     }
 
-    fn move_pointer(&mut self, pointer: (i32, i32)) {
+    /// Put back what was under the pointer and draw it at `pointer` with
+    /// `shape`.
+    fn move_pointer(&mut self, pointer: (i32, i32), shape: Shape) {
         self.restore_pointer_area();
         self.pointer = pointer;
+        self.shape = shape;
         self.draw_pointer();
     }
 
@@ -962,10 +1013,10 @@ impl ScreenCopy {
     }
 
     fn restore_pointer_area(&self) {
-        let (px, py) = self.pointer;
-        let x0 = px.clamp(0, self.width as i32) as usize;
-        let x1 = (px + 12).clamp(0, self.width as i32) as usize;
-        for y in py.max(0)..(py + 16).min(self.height as i32) {
+        let (x0, y0, x1, y1) = self.shape.bounds(self.pointer);
+        let x0 = x0.clamp(0, self.width as i32) as usize;
+        let x1 = x1.clamp(0, self.width as i32) as usize;
+        for y in y0.max(0)..y1.min(self.height as i32) {
             if x1 > x0 {
                 self.write_row(y as usize, x0, x1);
             }
@@ -973,24 +1024,13 @@ impl ScreenCopy {
     }
 
     fn draw_pointer(&self) {
-        let (px, py) = self.pointer;
-        for (dy, line) in ARROW.iter().enumerate() {
-            let y = py + dy as i32;
-            if y < 0 || y >= self.height as i32 {
-                continue;
+        let (width, height) = (self.width as i32, self.height as i32);
+        // The pointer's images are black and white: the same in RGB and BGR.
+        self.shape.draw(self.pointer, |x, y, colour| {
+            if x >= 0 && x < width && y >= 0 && y < height {
+                unsafe { *self.framebuffer.add(y as usize * self.stride + x as usize) = colour };
             }
-            for (dx, c) in line.chars().enumerate() {
-                let x = px + dx as i32;
-                let color = match c {
-                    'X' => 0,
-                    '.' => 0x00FF_FFFF,
-                    _ => continue,
-                };
-                if x >= 0 && (x as usize) < self.width {
-                    unsafe { *self.framebuffer.add(y as usize * self.stride + x as usize) = color };
-                }
-            }
-        }
+        });
     }
 }
 
