@@ -1,5 +1,7 @@
 # Windows 95 VM — architecture and current state
 
+> **History.** This document describes how OTW grew, starting as a Linux program. OTW now ships only as the bare-metal operating system (`baremetal/`, see the README). The Linux desktop window (`src/host/`, the `display` feature, `--window`, `--desktop`, `--explorer`) and the static `otw-vm` package were removed; `otw-vm` remains as a headless runner for the tests and for debugging. Sections below that mention them describe what was there then.
+
 ## Goal
 
 Run genuine Win95 RTM programs on an open-source Rust implementation of the Win95 API surface. The desktop is driven by the mounted FAT32 image so any 32-bit PE placed on that image can be launched; Notepad remains the first fully traced compatibility target. The current application track is also the host-backed WinSock stack needed to run genuine Internet Explorer 3.0. The VM comes first; real hardware is a later phase. Microsoft binaries are compatibility-test artifacts only.
@@ -32,10 +34,9 @@ The code is layered; each layer uses only the layers below it, and `tests/layeri
 3. **`src/vm.rs`** — a runnable program: `Image::load` with the Win32 policy and entry points, plus an `ApiContext`; `run` / `start`.
 4. **`src/session.rs`** — a desktop session: programs side by side on the kernel scheduler, each with its own Win32 state; the foreground z-order and the shared clipboard.
 5. **`src/shell/`** — the desktop shell (see "Desktop shell"); `launch.rs` finds programs and their DLLs on a volume and starts them.
-6. **`src/host/`** — the host window (`display.rs`, optional `display` feature).
 
 Outside the layers: `src/machine.rs` (the bare-metal PC machine for boot sectors and freestanding kernels) and `src/fat32.rs` (read-only FAT32 reader).
-- `src/main.rs` — CLI: `./scripts/cargo.sh run -- [--hello | target] [--run] [--list-imports] [--window]`, `./scripts/cargo.sh run --features display -- --desktop [--fat32 DISK.IMG]`, `./scripts/cargo.sh run -- --kernel [path/to/KERNEL.BIN]`, `./scripts/cargo.sh run -- --boot [--vga] [path/to/BOOT.BIN] [--video-dump FILE] [--window]`, `./scripts/cargo.sh run -- --fat32 DISK.IMG --list-files [PATH]`, and `./scripts/cargo.sh run --features display -- --fat32 DISK.IMG --explorer`. `--desktop`/`--explorer` call `scan_executables()` on the mounted image and pass the results to the GUI. Direct PE runs discover genuine companion DLLs next to the target, skipping `WSOCK32.DLL`, `WINSOCK.DLL`, and `MSVCRT20.DLL`.
+- `src/main.rs` — the headless runner: `./scripts/cargo.sh run -- [--hello | target] [--run] [--list-imports]`, `./scripts/cargo.sh run -- --kernel [path/to/KERNEL.BIN]`, `./scripts/cargo.sh run -- --boot [--vga] [path/to/BOOT.BIN] [--video-dump FILE]` and `./scripts/cargo.sh run -- --fat32 DISK.IMG --list-files [PATH]`. Direct PE runs discover genuine companion DLLs next to the target, skipping `WSOCK32.DLL`, `WINSOCK.DLL`, and `MSVCRT20.DLL`.
 
 ## CPU backend contract
 

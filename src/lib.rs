@@ -59,9 +59,6 @@ pub mod platform;
 // The layers, from the bottom up. Each may use only the layers above it in
 // this list; `tests/layering.rs` checks the rule.
 
-/// The host side: the window the desktop is drawn in.
-#[cfg(feature = "std")]
-pub mod host;
 /// The OTW kernel: processes and their CPU, scheduling, the guest address
 /// space, PE loading and structured exception dispatch.
 pub mod kernel;

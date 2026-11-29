@@ -1,15 +1,14 @@
 //! Open-source Windows 95 compatibility VM — loader, IAT dispatcher, and x86 backend.
 //!
 //! Usage:
-//!   cargo run -- [--hello | path/to/PE.EXE] [--run] [--list-imports] [--window]
-//!   cargo run --features display -- --desktop [--fat32 DISK.IMG]
+//!   cargo run -- [--hello | path/to/PE.EXE] [--run] [--list-imports]
 //!   cargo run -- --kernel [path/to/KERNEL.BIN]
-//!   cargo run -- --boot [--vga] [path/to/BOOT.BIN] [--video-dump FILE] [--window]
+//!   cargo run -- --boot [--vga] [path/to/BOOT.BIN] [--video-dump FILE]
 //!   cargo run -- --fat32 DISK.IMG --list-files [PATH]
-//!   cargo run --features display -- --fat32 DISK.IMG --explorer
+//!
+//! A headless runner for tests and debugging: OTW itself is the bare-metal
+//! kernel in baremetal/.
 
-#[cfg(feature = "display")]
-use std::{cell::RefCell, rc::Rc};
 use std::{
     env, fs,
     io::Write,
@@ -17,8 +16,6 @@ use std::{
     process::ExitCode,
 };
 
-#[cfg(feature = "display")]
-use otw_vm::shell::launch::scan_executables;
 use otw_vm::{fat32::Fat32FileSystem, kernel::iat, kernel::pe::PeImage, machine, vm::Vm, win32};
 
 #[cfg(not(feature = "embedded-target"))]
@@ -40,9 +37,6 @@ fn main() -> ExitCode {
     let use_kernel = args.iter().any(|arg| arg == "--kernel");
     let use_boot = args.iter().any(|arg| arg == "--boot");
     let use_vga = args.iter().any(|arg| arg == "--vga");
-    let mut use_window = args.iter().any(|arg| arg == "--window");
-    let mut use_desktop = args.iter().any(|arg| arg == "--desktop");
-    let mut use_explorer = false;
     let mut fat32_image = None;
     let mut list_files = None;
 
@@ -94,16 +88,6 @@ fn main() -> ExitCode {
                 list_files = Some(path.unwrap_or_else(|| PathBuf::from("/")));
                 index += consumed;
             }
-            "--desktop" => {
-                use_desktop = true;
-                use_window = true;
-                index += 1;
-            }
-            "--explorer" => {
-                use_explorer = true;
-                use_window = true;
-                index += 1;
-            }
             arg if arg.starts_with("--") => index += 1,
             arg => {
                 positional.push(PathBuf::from(arg));
@@ -114,7 +98,7 @@ fn main() -> ExitCode {
     let explicit_path = positional.into_iter().next();
 
     if use_boot {
-        return run_boot(explicit_path, video_dump, use_vga, use_window);
+        return run_boot(explicit_path, video_dump, use_vga);
     }
     if use_kernel {
         return run_kernel(explicit_path);
@@ -174,55 +158,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    if use_explorer && mounted.is_none() {
-        eprintln!("--explorer requires --fat32 IMAGE");
-        return ExitCode::FAILURE;
-    }
-
-    let shell_desktop = explicit_path.is_none() && !use_hello && (use_desktop || use_explorer);
-    if shell_desktop {
-        #[cfg(feature = "display")]
-        {
-            let explorer_fs = mounted.as_ref().map(|(_, fs)| Rc::new(fs.clone()));
-            let programs = mounted
-                .as_ref()
-                .map(|(_, fs)| scan_executables(fs))
-                .unwrap_or_default();
-            match &mounted {
-                Some((path, _)) => println!(
-                    "opening OTW desktop on {} (read-only) with {} program(s)",
-                    path.display(),
-                    programs.len()
-                ),
-                None => println!(
-                    "opening OTW desktop on drive C: ({})",
-                    otw_vm::win32::crt::drive_root().display()
-                ),
-            }
-            let shared = Rc::new(RefCell::new(win32::SharedState::default()));
-            let mut gui = match otw_vm::host::display::GuiRuntime::new_with_explorer(
-                shared,
-                explorer_fs,
-                true,
-                programs,
-            ) {
-                Ok(gui) => gui,
-                Err(error) => {
-                    eprintln!("host display failed: {error}");
-                    return ExitCode::FAILURE;
-                }
-            };
-            gui.pump_until_closed();
-            return ExitCode::SUCCESS;
-        }
-        #[cfg(not(feature = "display"))]
-        {
-            let _ = mounted;
-            eprintln!("--desktop requires rebuilding with --features display");
-            return ExitCode::FAILURE;
-        }
-    }
-
+    let _ = mounted;
     let (bytes, source) = match explicit_path {
         // RUNDLL32.EXE is built in (the drive holds a placeholder).
         Some(path) if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("rundll32.exe")) => {
@@ -395,53 +331,8 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let result = if use_window {
-        #[cfg(feature = "display")]
-        {
-            println!("opening host window for the emulated guest");
-            let explorer_fs = if use_explorer {
-                mounted.map(|(_, fs)| Rc::new(fs))
-            } else {
-                None
-            };
-            let gui = match otw_vm::host::display::GuiRuntime::new_with_explorer(
-                machine.api_context().shared.clone(),
-                explorer_fs,
-                false,
-                Vec::new(),
-            ) {
-                Ok(gui) => gui,
-                Err(error) => {
-                    eprintln!("host display failed: {error}");
-                    return ExitCode::FAILURE;
-                }
-            };
-            // Programs it starts show in the same display.
-            let gui = Rc::new(RefCell::new(gui));
-            let session = gui.borrow().session();
-            let child_gui = gui.clone();
-            let child_pump: Rc<dyn Fn(bool)> = Rc::new(move |block| {
-                if let Ok(mut gui) = child_gui.try_borrow_mut() {
-                    gui.pump(std::time::Duration::from_millis(if block { 15 } else { 0 }));
-                }
-            });
-            let display: Rc<dyn otw_vm::vm::ProgramDisplay> = session;
-            otw_vm::vm::NestedLauncher::new(Some(child_pump), Some(display))
-                .install(&machine.api_context().shared);
-            machine.run_with_pump(Box::new(move |block| {
-                gui.borrow_mut()
-                    .pump(std::time::Duration::from_millis(if block { 15 } else { 0 }))
-            }))
-        }
-        #[cfg(not(feature = "display"))]
-        {
-            eprintln!("--window requires rebuilding with --features display");
-            return ExitCode::FAILURE;
-        }
-    } else {
-        otw_vm::vm::NestedLauncher::new(None, None).install(&machine.api_context().shared);
-        machine.run()
-    };
+    otw_vm::vm::NestedLauncher::new(None, None).install(&machine.api_context().shared);
+    let result = machine.run();
 
     match result {
         Ok(result) => {
@@ -508,7 +399,6 @@ fn run_boot(
     explicit_path: Option<PathBuf>,
     video_dump: Option<PathBuf>,
     use_vga: bool,
-    use_window: bool,
 ) -> ExitCode {
     let (bytes, source) = match explicit_path {
         Some(path) => match fs::read(&path) {
@@ -557,23 +447,7 @@ fn run_boot(
                 } else {
                     println!("pass --video-dump FILE to save this frame");
                 }
-                if use_window {
-                    #[cfg(feature = "display")]
-                    {
-                        println!("opening host window; close it or press Escape to exit");
-                        if let Err(error) = otw_vm::host::display::show_frame(frame) {
-                            eprintln!("host display failed: {error}");
-                            return ExitCode::FAILURE;
-                        }
-                    }
-                    #[cfg(not(feature = "display"))]
-                    {
-                        let _ = frame;
-                        eprintln!("--window requires rebuilding with --features display");
-                        return ExitCode::FAILURE;
-                    }
-                }
-            } else if video_dump.is_some() || use_window {
+            } else if video_dump.is_some() {
                 println!("no graphics frame to display; use --boot --vga");
             }
             println!("boot sector exited with status {:#010x}", result.exit_code);

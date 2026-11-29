@@ -1,7 +1,6 @@
 //! The stop screen, drawn straight to the framebuffer.
 
-
-#[path = "../../src/host/font.rs"]
+#[path = "font.rs"]
 mod font;
 
 /// The font's pixel at (row, column) of glyph `index` (character - 32).

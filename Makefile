@@ -11,11 +11,8 @@ FEATURES ?=
 
 QEMU ?= qemu-system-i386
 QEMU_DISPLAY ?= vnc=:1
-# Empty: the desktop runs on drive C: (OTW_DRIVE_C, default ~/.otw/C).
-# Set to a FAT32 image to browse that image read-only instead.
-DESKTOP_FAT32 ?=
 
-.PHONY: all build run desktop qemu image os test fmt package clean
+.PHONY: all build run qemu image os test fmt clean
 
 all: build
 
@@ -24,15 +21,6 @@ build:
 
 run:
 	$(CARGO) run $(if $(strip $(FEATURES)),--features "$(strip $(FEATURES))") -- $(if $(strip $(TARGET)),"$(strip $(TARGET))") $(ARGS)
-
-# Firefox: no crash reporter process; content processes started directly
-# (OTW has no sandbox for them); stubs for the few functions it imports
-# that OTW lacks.
-desktop: export OTW_ENV_MOZ_CRASHREPORTER_DISABLE ?= 1
-desktop: export OTW_ENV_MOZ_DISABLE_CONTENT_SANDBOX ?= 1
-desktop: export OTW_STUB_MISSING ?= 1
-desktop:
-	$(CARGO) run --features display -- --desktop $(if $(strip $(DESKTOP_FAT32)),--fat32 "$(strip $(DESKTOP_FAT32))")
 
 qemu:
 	QEMU='$(QEMU)' QEMU_DISPLAY='$(QEMU_DISPLAY)' $(ROOT)scripts/run-qemu.sh
@@ -50,9 +38,6 @@ test:
 
 fmt:
 	$(CARGO) fmt
-
-package:
-	$(ROOT)scripts/package-vm.sh
 
 clean:
 	$(CARGO) clean

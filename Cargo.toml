@@ -2,7 +2,7 @@
 name = "otw-vm"
 version = "0.1.0"
 edition = "2021"
-description = "Open-source Windows 95 compatibility VM: PE loader, IAT dispatcher, and Win32 API layers"
+description = "OTW: an operating system that runs Windows programs. This crate is its Win32 layers and shell, and a headless runner for tests"
 license = "GPL-2.0-only"
 publish = false
 # `cargo run` runs the VM (src/bin/ has tools besides).
@@ -18,13 +18,6 @@ hashbrown = { version = "0.15", default-features = false, features = ["default-h
 # Floating point functions without std.
 libm = "0.2"
 
-# Optional host window for displaying captured guest frames. Kept out of the
-# default build so the packaged static-pie binary stays dependency-free.
-glow = { version = "0.16", optional = true }
-glutin = { version = "0.32", default-features = false, features = ["glx", "x11"], optional = true }
-glutin-winit = { version = "0.5", default-features = false, features = ["glx", "x11"], optional = true }
-winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"], optional = true }
-
 [features]
 default = ["std"]
 # Linux: std, the Unicorn CPU, the host's files, clock and network. Without
@@ -33,8 +26,6 @@ default = ["std"]
 std = ["dep:unicorn-engine", "dep:libc"]
 # Embed the genuine Win95 NOTEPAD.EXE so the packaged binary is self-contained.
 embedded-target = []
-# Build the host-side OpenGL window and event loop.
-display = ["std", "dep:glow", "dep:glutin", "dep:glutin-winit", "dep:winit"]
 
 [profile.dev]
 opt-level = 1

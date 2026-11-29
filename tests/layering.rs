@@ -5,13 +5,12 @@
 //! 3. `vm`      — a program: kernel process + Win32 system calls
 //! 4. `session` — several programs on one desktop
 //! 5. `shell`   — the desktop shell
-//! 6. `host`    — the host window
 //!
 //! This test reads the sources and fails on any reference upwards.
 
 use std::{fs, path::Path};
 
-const LAYERS: &[&str] = &["kernel", "win32", "vm", "session", "shell", "host"];
+const LAYERS: &[&str] = &["kernel", "win32", "vm", "session", "shell"];
 
 fn sources(path: &Path, out: &mut Vec<(String, String)>) {
     if path.is_dir() {
