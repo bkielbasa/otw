@@ -56,12 +56,12 @@ pub fn eta_label(done: u64, total: Option<u64>, elapsed_ms: u64) -> Option<Strin
 /// What the index loader is doing, for the status line.
 pub fn index_progress_label(p: &IndexProgress) -> String {
     match p {
-        IndexProgress::ReadingCache => "Reading the package index...".into(),
+        IndexProgress::ReadingCache => "Getting the list of apps...".into(),
         IndexProgress::Downloading { done, total } => format!(
-            "Downloading the package index: {}",
+            "Getting the list of apps: {}",
             progress_label(*done, *total)
         ),
-        IndexProgress::Unpacking => "Unpacking the package index...".into(),
+        IndexProgress::Unpacking => "Getting the list of apps...".into(),
     }
 }
 
@@ -82,21 +82,20 @@ fn msg(title: &str, detail: impl Into<String>) -> Message {
 /// Turns a library error into something a user can act on.
 pub fn friendly_error(e: &Error) -> Message {
     match e {
-        Error::Http(d) => msg(
+        Error::Http(_) => msg(
             "Can't reach the internet",
-            format!("Check the network connection and try again. ({d})"),
+            "Check the network connection and try again.",
         ),
         Error::HashMismatch { .. } => msg(
-            "Download failed the integrity check",
-            "The file did not match the SHA-256 checksum published in the winget \
-             repository, so it was deleted. It may have been changed or corrupted \
-             on the way. Try again later.",
+            "The download was damaged",
+            "The file was damaged or changed on the way, so it was deleted to keep \
+             your computer safe. Try again later.",
         ),
         Error::NotFound(d) => msg("Not found", d.clone()),
         Error::Io(err) => msg("Couldn't save the file", err.to_string()),
-        Error::Format(d) => msg("Unexpected data from the repository", d.clone()),
+        Error::Format(_) => msg("Something went wrong", "The app's information couldn't be read. Try again later."),
         Error::Cancelled => msg("Download cancelled", ""),
-        Error::Usage(d) => msg("Something went wrong", d.clone()),
+        Error::Usage(_) => msg("Something went wrong", "Try again later."),
     }
 }
 
@@ -104,23 +103,16 @@ pub fn friendly_error(e: &Error) -> Message {
 pub fn no_choice_message(n: &NoChoice) -> Message {
     match n {
         NoChoice::NoInstallers => msg(
-            "No installer available",
-            "This package's manifest lists no installers.",
+            "Not available",
+            "This app has nothing to download.",
         ),
-        NoChoice::NoArch { available } => msg(
-            "No 64-bit or 32-bit build",
-            format!(
-                "There is no installer that runs on x64. Available: {}.",
-                available.join(", ")
-            ),
+        NoChoice::NoArch { .. } => msg(
+            "Not available for this computer",
+            "This app isn't made for this computer's processor.",
         ),
-        NoChoice::OnlyPackaged { available } => msg(
-            "Store/MSIX package only",
-            format!(
-                "This app is only published as a packaged app ({}), which OTW \
-                 can't install yet.",
-                available.join(", ")
-            ),
+        NoChoice::OnlyPackaged { .. } => msg(
+            "Not available yet",
+            "This app only comes as a Store package, which OTW can't install yet.",
         ),
     }
 }
@@ -135,18 +127,6 @@ pub fn open_label(file_name: &str) -> &'static str {
     } else {
         "Run installer"
     }
-}
-
-/// "26.06, 25.01, 24.09 and 31 more"
-pub fn versions_summary(versions: &[String], shown: usize) -> String {
-    if versions.len() <= shown {
-        return versions.join(", ");
-    }
-    format!(
-        "{} and {} more",
-        versions[..shown].join(", "),
-        versions.len() - shown
-    )
 }
 
 /// Cuts `text` so that it fits `max_width`, ending it with "...".
@@ -282,13 +262,13 @@ mod tests {
 
     #[test]
     fn index_progress() {
-        assert!(index_progress_label(&IndexProgress::ReadingCache).contains("Reading"));
+        assert!(index_progress_label(&IndexProgress::ReadingCache).contains("list of apps"));
         assert_eq!(
             index_progress_label(&IndexProgress::Downloading {
                 done: 1 << 20,
                 total: Some(4 << 20)
             }),
-            "Downloading the package index: 1.0 MiB of 4.0 MiB (25%)"
+            "Getting the list of apps: 1.0 MiB of 4.0 MiB (25%)"
         );
     }
 
@@ -303,15 +283,18 @@ mod tests {
             expected: "a".into(),
             actual: "b".into(),
         });
-        assert!(m.detail.contains("SHA-256") && m.detail.contains("deleted"));
+        assert!(m.detail.contains("deleted"));
+        // What users see names no checksums, formats or repository details.
         let m = no_choice_message(&NoChoice::OnlyPackaged {
             available: vec!["x64 msix".into()],
         });
-        assert!(m.title.contains("MSIX") && m.detail.contains("x64 msix"));
+        assert!(m.detail.contains("Store") && !m.detail.contains("msix"));
         let m = no_choice_message(&NoChoice::NoArch {
             available: vec!["arm64 exe".into()],
         });
-        assert!(m.detail.contains("arm64 exe"));
+        assert!(!m.detail.contains("arm64"));
+        let m = friendly_error(&Error::Http("tls handshake eof".into()));
+        assert!(!m.detail.contains("tls"));
         assert_eq!(
             friendly_error(&Error::Cancelled).title,
             "Download cancelled"
@@ -325,13 +308,6 @@ mod tests {
         assert_eq!(open_label("x.msi"), "Open installer");
     }
 
-    #[test]
-    fn version_summaries() {
-        let v: Vec<String> = ["3", "2", "1"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(versions_summary(&v, 5), "3, 2, 1");
-        assert_eq!(versions_summary(&v, 2), "3, 2 and 1 more");
-        assert_eq!(versions_summary(&[], 2), "");
-    }
 
     #[test]
     fn ellipsizing() {

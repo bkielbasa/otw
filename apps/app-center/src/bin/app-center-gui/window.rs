@@ -933,9 +933,9 @@ impl Canvas<'_, '_> {
                 );
             }
             let sub = if row.publisher.is_empty() {
-                row.id.clone()
+                row.version.clone()
             } else {
-                format!("{} · {}", row.publisher, row.id)
+                row.publisher.clone()
             };
             p.text_in(
                 Rect::new(tx, sub_top, right - bw, sub_top + small_h),

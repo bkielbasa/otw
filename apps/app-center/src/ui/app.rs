@@ -502,7 +502,7 @@ impl App {
                 self.results.clear();
                 self.status = refreshed.then(|| StatusLine {
                     kind: Kind::Success,
-                    text: "The package index is up to date.".into(),
+                    text: "The list of apps is up to date.".into(),
                 });
                 if refreshed {
                     self.details
@@ -531,7 +531,7 @@ impl App {
                     }
                     self.status = Some(StatusLine {
                         kind: Kind::Error,
-                        text: format!("Couldn't update the package index: {}", m.title),
+                        text: format!("Couldn't update the list of apps: {}", m.title),
                     });
                 } else {
                     self.refreshing = false;
@@ -639,7 +639,7 @@ impl App {
                     self.refreshing = true;
                     self.status = Some(StatusLine {
                         kind: Kind::Info,
-                        text: "Updating the package index...".into(),
+                        text: "Updating the list of apps...".into(),
                     });
                 } else {
                     self.index_state = IndexState::Loading(None);
@@ -699,7 +699,7 @@ impl App {
     pub fn list_caption(&self) -> String {
         if self.index.is_none() {
             return match self.index_state {
-                IndexState::Failed(_) => "No package index".into(),
+                IndexState::Failed(_) => "No list of apps".into(),
                 _ => "Loading...".into(),
             };
         }
@@ -799,21 +799,17 @@ impl App {
                 text: p
                     .as_ref()
                     .map(format::index_progress_label)
-                    .unwrap_or_else(|| "Loading the package index...".into()),
+                    .unwrap_or_else(|| "Getting the list of apps...".into()),
             },
             IndexState::Failed(m) => StatusLine {
                 kind: Kind::Error,
                 text: m.title.clone(),
             },
-            IndexState::Ready { packages, origin } => StatusLine {
+            IndexState::Ready { packages, .. } => StatusLine {
                 kind: Kind::Info,
                 text: format!(
-                    "{} apps in the winget repository{}",
+                    "{} apps available",
                     group_thousands(*packages),
-                    match origin {
-                        IndexOrigin::Downloaded => " · index just downloaded",
-                        IndexOrigin::Cache => "",
-                    }
                 ),
             },
         }
@@ -824,8 +820,8 @@ impl App {
             return match &self.index_state {
                 IndexState::Loading(_) => DetailsView::Placeholder {
                     title: "Welcome to App Center".into(),
-                    detail: "Downloading the list of apps from the winget repository. This \
-                             happens once a day and takes a moment."
+                    detail: "Getting the list of apps. This happens once a day and takes a \
+                             moment."
                         .into(),
                     progress: Some(self.index_progress()),
                     button: None,
@@ -863,7 +859,6 @@ impl App {
         match self.details.get(&p.id) {
             None | Some(DetailState::Loading) => {
                 view.loading = true;
-                view.facts.push(fact("Id", &p.id));
             }
             Some(DetailState::Failed(m)) => {
                 view.notice = Some(Notice {
@@ -877,7 +872,6 @@ impl App {
                     style: ButtonStyle::Primary,
                     enabled: true,
                 });
-                view.facts.push(fact("Id", &p.id));
             }
             Some(DetailState::Ready(d)) => self.fill_details(&mut view, p, d),
         }
@@ -977,15 +971,14 @@ impl App {
                     ));
                     view.notice = Some(Notice {
                         kind: Kind::Success,
-                        title: "Downloaded and verified".into(),
+                        title: "Downloaded".into(),
                         detail: format!(
-                            "Saved {} ({}) to {}. Its SHA-256 matches the repository.",
-                            file,
-                            crate::cli::human_size(done.size),
+                            "Saved to {}.",
                             done.path
                                 .parent()
-                                .map(|d| d.display().to_string())
-                                .unwrap_or_default()
+                                .and_then(|d| d.file_name())
+                                .map(|d| d.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| "Downloads".into())
                         ),
                     });
                 }
@@ -1017,8 +1010,7 @@ impl App {
                             view.notice = Some(Notice {
                                 kind: Kind::Warning,
                                 title: "Windows Installer package".into(),
-                                detail: "Only an MSI installer is available, and OTW has no \
-                                         msiexec yet, so it may not install."
+                                detail: "This app's installer may not work on OTW yet."
                                     .into(),
                             });
                         }
@@ -1045,30 +1037,6 @@ impl App {
                 });
             }
         }
-        view.facts.push(fact("Id", &m.id));
-        if let (Ok(c), Some(inst)) = (&d.choice, d.installer()) {
-            let file = inst.file_name(&d.fallback_file_name());
-            view.facts.push(fact(
-                "Installer",
-                &format!("{} · {} · {}", inst.arch_label(), inst.type_label(), file),
-            ));
-            view.facts
-                .push(fact("Why this one", &capitalize(&c.reason)));
-            if let Some(s) = inst.silent_switch.as_deref().filter(|s| !s.is_empty()) {
-                view.facts.push(fact("Silent install", s));
-            }
-        }
-        if !m.tags.is_empty() {
-            view.facts.push(fact("Tags", &m.tags.join(", ")));
-        }
-        if !d.versions.is_empty() {
-            view.facts.push(fact(
-                &format!("Versions ({})", d.versions.len()),
-                &format::versions_summary(&d.versions, 8),
-            ));
-        }
-        view.facts
-            .push(fact("Saves to", &self.download_dir.display().to_string()));
     }
 }
 
@@ -1087,14 +1055,6 @@ fn join_nonempty(parts: &[&str]) -> String {
         .copied()
         .collect::<Vec<_>>()
         .join(" · ")
-}
-
-fn capitalize(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().chain(c).collect(),
-        None => String::new(),
-    }
 }
 
 /// 10422 → "10,422"
@@ -1202,7 +1162,7 @@ mod tests {
         // ...and is searched once it arrives.
         app.on_event(Event::IndexLoaded(Ok((index(), IndexOrigin::Downloaded))));
         assert!(app.list_caption().contains("“notepad”"));
-        assert!(app.status_line().text.contains("just downloaded"));
+        assert!(app.status_line().text.ends_with("apps available"));
     }
 
     #[test]
@@ -1210,7 +1170,7 @@ mod tests {
         let (mut app, _) = App::new(PathBuf::from("d"), Preferences::default());
         app.on_event(Event::IndexLoaded(Err(Error::Http("dns".into()))));
         assert_eq!(app.status_line().kind, Kind::Error);
-        assert_eq!(app.list_caption(), "No package index");
+        assert_eq!(app.list_caption(), "No list of apps");
         let (title, _, _) = app.list_placeholder().unwrap();
         assert_eq!(title, "Can't reach the internet");
         match app.details_view() {
@@ -1326,22 +1286,13 @@ mod tests {
                 .map(|f| f.value.clone())
         };
         assert_eq!(get("Version").as_deref(), Some("26.06"));
-        assert!(
-            get("Installer").unwrap().starts_with("x64 · exe"),
-            "{:?}",
-            get("Installer")
-        );
-        assert!(get("Why this one")
-            .unwrap()
-            .starts_with("Matches the requested x64"));
-        assert!(get("Saves to").unwrap().contains("Downloads"));
-        let versions = v
-            .facts
-            .iter()
-            .find(|f| f.label.starts_with("Versions ("))
-            .unwrap();
-        assert!(versions.value.starts_with("26.06"));
-        assert!(versions.value.contains("more"));
+        // Only what a user needs: no package id, installer type, switches,
+        // tags, version lists or folders.
+        let shown: Vec<&str> = v.facts.iter().map(|f| f.label.as_str()).collect();
+        for hidden in ["Id", "Installer", "Why this one", "Silent install", "Tags", "Saves to"] {
+            assert!(!shown.contains(&hidden), "{hidden} is shown: {shown:?}");
+        }
+        assert!(shown.iter().all(|l| ["Version", "Publisher", "License", "Homepage", "Release notes"].contains(l)), "{shown:?}");
         let home = v.facts.iter().find(|f| f.label == "Homepage").unwrap();
         assert_eq!(home.link, Some(Action::OpenUrl(home.value.clone())));
         assert_eq!(
@@ -1430,7 +1381,7 @@ mod tests {
         );
         let n = v.notice.unwrap();
         assert_eq!(n.kind, Kind::Success);
-        assert!(n.detail.contains("7z2606-x64.exe") && n.detail.contains("2.0 MiB"));
+        assert!(n.detail.starts_with("Saved to ") && !n.detail.contains("SHA"), "{}", n.detail);
         assert_eq!(app.status_line().kind, Kind::Success);
         assert!(app.row(0).unwrap().downloaded);
         assert_eq!(app.action(&Action::Open), vec![Effect::Open(path.clone())]);
@@ -1457,7 +1408,7 @@ mod tests {
         assert_eq!(labels(&v), vec!["Try again"]);
         let n = v.notice.unwrap();
         assert_eq!(n.kind, Kind::Error);
-        assert!(n.title.contains("integrity"));
+        assert!(n.title.contains("damaged"));
         assert_eq!(app.status_line().kind, Kind::Error);
         assert!(app.action(&Action::Open).is_empty());
     }
@@ -1534,7 +1485,7 @@ mod tests {
         assert!(v.buttons.is_empty());
         let n = v.notice.unwrap();
         assert_eq!(n.kind, Kind::Warning);
-        assert!(n.title.contains("MSIX"));
+        assert!(n.detail.contains("Store"));
         assert!(app.action(&Action::Download).is_empty());
     }
 
@@ -1554,7 +1505,7 @@ mod tests {
         });
         let v = package_view(&app);
         assert_eq!(labels(&v), vec!["Download"]);
-        assert!(v.notice.unwrap().detail.contains("msiexec"));
+        assert!(v.notice.unwrap().detail.contains("may not work"));
     }
 
     #[test]
@@ -1569,7 +1520,7 @@ mod tests {
         assert!(app.refreshing());
         assert!(app.row_count() > 0);
         app.on_event(Event::IndexProgress(IndexProgress::Unpacking));
-        assert!(app.status_line().text.contains("Unpacking"));
+        assert!(app.status_line().text.contains("list of apps"));
         app.on_event(Event::IndexLoaded(Err(Error::Http("offline".into()))));
         assert_eq!(app.status_line().kind, Kind::Error);
         assert!(app.row_count() > 0);
