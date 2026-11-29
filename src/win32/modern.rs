@@ -34,7 +34,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "PathCreateFromUrlW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "BCryptOpenAlgorithmProvider" | "BCryptHashData" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "InternetCrackUrlW" | "BCryptFinishHash" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "GetThemeColor" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "CryptMsgGetParam" | "CertNameToStrW" | "BeginBufferedPaint" => 5,
         "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "DrawThemeBackground" | "GetThemeFont" | "GetThemeTransitionDuration" | "ImmSetCompositionStringW" | "CertGetNameStringW" | "CertFindCertificateInStore" | "GetThemeBackgroundContentRect" | "BCryptGetProperty" | "SHGetValueA" | "SHGetValueW" => 6,
-        "SystemParametersInfoForDpi" => 5,
+        "SystemParametersInfoForDpi" | "SetCoalescableTimer" => 5,
         "GetDateFormatEx" | "GetThemePartSize" | "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" | "BCryptCreateHash" => 7,
         "ReadDirectoryChangesW" | "BeginBufferedAnimation" => 8,
         "CompareStringEx" | "LCMapStringEx" | "DrawThemeTextEx" => 9,
@@ -417,6 +417,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // the metrics are the same at every DPI here (Qt 6 reads its
         // fonts with it).
         "SystemParametersInfoForDpi" => ok(call(ctx, memory, "USER32.dll", "SystemParametersInfoW", &args[..4])),
+        // SetCoalescableTimer(window, id, elapse, procedure, tolerance): a
+        // timer as SetTimer makes (Qt 6's timers; none fired before).
+        "SetCoalescableTimer" => ok(call(ctx, memory, "USER32.dll", "SetTimer", &args[..4])),
         // CheckElevationEnabled(&enabled): User Account Control is on.
         "CheckElevationEnabled" => {
             if args[0] != 0 {

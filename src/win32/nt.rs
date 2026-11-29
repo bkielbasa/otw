@@ -166,7 +166,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetFinalPathNameByHandleW" | "GetFileInformationByHandleEx" => 4,
         "GetDpiForMonitor" => 4,
         "GetDpiForWindow" | "EnableNonClientDpiScaling" | "SetThreadDpiAwarenessContext" | "SetProcessDpiAwarenessContext"
-        | "IsValidDpiAwarenessContext" | "GetAwarenessFromDpiAwarenessContext" | "SetProcessDpiAwareness" => 1,
+        | "IsValidDpiAwarenessContext" | "GetAwarenessFromDpiAwarenessContext" | "SetProcessDpiAwareness" | "GetWindowDpiAwarenessContext" => 1,
         "GetDpiForSystem" | "GetThreadDpiAwarenessContext" | "SetProcessDPIAware" | "IsProcessDPIAware" => 0,
         "AreDpiAwarenessContextsEqual" | "GetSystemMetricsForDpi" | "GetProcessDpiAwareness" => 2,
         "AdjustWindowRectExForDpi" => 5,
@@ -1052,7 +1052,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "EnableNonClientDpiScaling" | "SetProcessDPIAware" | "IsProcessDPIAware" | "AreDpiAwarenessContextsEqual"
         | "IsValidDpiAwarenessContext" | "SetProcessDpiAwarenessContext" => ok(1),
         // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4); awareness 2.
-        "SetThreadDpiAwarenessContext" | "GetThreadDpiAwarenessContext" => ok(u64::MAX - 3),
+        "SetThreadDpiAwarenessContext" | "GetThreadDpiAwarenessContext" | "GetWindowDpiAwarenessContext" => ok(u64::MAX - 3),
         "GetAwarenessFromDpiAwarenessContext" => ok(2),
         "SetProcessDpiAwareness" => ok(0),
         "GetProcessDpiAwareness" => {

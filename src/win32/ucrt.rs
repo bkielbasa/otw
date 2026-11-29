@@ -111,6 +111,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_free_base" | "_aligned_free" | "strlen" | "wcslen" | "_strdup" | "_wcsdup" | "strerror" | "atoi" | "atol"
         | "_atoi64" | "atof" | "_wtoi" | "tolower" | "toupper" | "towlower" | "towupper" | "isalnum" | "isalpha"
         | "isdigit" | "islower" | "isupper" | "isprint" | "isspace" | "isxdigit" | "iswdigit" | "iswspace"
+        | "iscntrl" | "isgraph" | "ispunct"
         | "iswalpha" | "srand" | "rand_s" | "abs" | "llabs" | "_time64" | "_gmtime64" | "_localtime64" | "_mktime64"
         | "asctime" | "_ftime64" | "getenv" | "_wgetenv" | "_putenv" | "_wputenv" | "_free_locale" | "_close" | "_isatty"
         | "_dup" | "_get_osfhandle" | "puts" | "putchar" | "fclose" | "fflush" | "fgetc" | "fgetwc" | "feof"
@@ -118,7 +119,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_wrmdir" | "_chdir" | "_wchdir" | "_mkdir" | "raise" | "fesetround" | "_wcslwr" | "nan" | "nanf"
         | "_dtest" | "_fdtest" | "_ldtest" | "__std_exception_destroy" => 1,
         "_set_abort_behavior" | "_register_onexit_function" | "_initterm" | "_initterm_e"
-        | "calloc" | "_calloc_base" | "realloc" | "_aligned_malloc" | "strcmp" | "wcscmp" | "_stricmp"
+        | "calloc" | "_calloc_base" | "realloc" | "_aligned_malloc" | "strcmp" | "wcscmp" | "_stricmp" | "strcoll" | "wcscoll"
         | "_wcsicmp" | "strnlen" | "wcsnlen" | "__strncnt" | "strcpy" | "wcscpy" | "strcat" | "strcspn" | "strspn"
         | "strpbrk" | "wcspbrk" | "_towlower_l" | "_towupper_l" | "_gmtime64_s" | "_localtime64_s" | "setlocale"
         | "_wsetlocale" | "_create_locale" | "_putenv_s" | "_wputenv_s" | "fopen" | "_wfopen"
@@ -2089,7 +2090,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(length as u64)
         }
-        "strcmp" | "wcscmp" | "_stricmp" | "_wcsicmp" | "_wcsicmp_l" => {
+        // strcoll and wcscoll compare as strcmp does in the "C" locale
+        // (Lua's table.sort with Notepad Next's language list).
+        "strcmp" | "wcscmp" | "_stricmp" | "_wcsicmp" | "_wcsicmp_l" | "strcoll" | "wcscoll" => {
             let wide = name.starts_with('w') || name.starts_with("_w");
             let (x, y) = (units_at(memory, arg(0), wide), units_at(memory, arg(1), wide));
             signed(compare_units(&x, &y, name.contains("icmp")) as i64)
@@ -2292,6 +2295,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "towlower" | "_towlower_l" => ok(lower_unit(p(0) as u16) as u64),
         "towupper" | "_towupper_l" => ok(upper_unit(p(0) as u16) as u64),
+        "iscntrl" | "isgraph" | "ispunct" => ok(u64::from(ascii_class(name, p(0)))),
         "isalnum" | "isalpha" | "isdigit" | "islower" | "isupper" | "isprint" | "isspace" | "isxdigit" => {
             let flags = ctype(p(0));
             let set = match name {
@@ -3232,6 +3236,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
 }
 
+/// iscntrl, isgraph and ispunct in the "C" locale.
+pub fn ascii_class(name: &str, c: u32) -> bool {
+    let Ok(b) = u8::try_from(c) else { return false };
+    match name {
+        "iscntrl" => b < 0x20 || b == 0x7F,
+        "isgraph" => (0x21..0x7F).contains(&b),
+        _ => b.is_ascii_punctuation(),
+    }
+}
+
 /// What getenv_s and _wgetenv_s answer for a variable's `value` and a
 /// buffer of `size` characters: the size needed (with the zero; 0 when the
 /// variable is not set) and what goes into the buffer (empty: too small,
@@ -3257,6 +3271,13 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn character_classes_of_the_c_locale() {
+        assert!(ascii_class("iscntrl", 0x1F) && ascii_class("iscntrl", 0x7F) && !ascii_class("iscntrl", b' ' as u32));
+        assert!(ascii_class("isgraph", b'!' as u32) && !ascii_class("isgraph", b' ' as u32));
+        assert!(ascii_class("ispunct", b';' as u32) && !ascii_class("ispunct", b'a' as u32) && !ascii_class("ispunct", 0x1_0000));
+    }
 
     #[test]
     fn getenv_s_gives_the_value_and_the_size_it_needs() {
