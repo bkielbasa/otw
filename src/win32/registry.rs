@@ -152,10 +152,17 @@ pub fn shared_generation() -> u64 {
     SHARED_GENERATION.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// The registries in use, one for each drive C: (the most recently used
+/// last). Every process works on the same tree, as on Windows: what a
+/// program started alongside another writes, the other reads at once, and
+/// neither writes the other's changes over when it saves.
+static REGISTRIES: std::sync::Mutex<Vec<Registry>> = std::sync::Mutex::new(Vec::new());
+/// Drives whose registries stay in memory at once (tests use many).
+const KEPT: usize = 8;
+
 thread_local! {
-    static REGISTRY: RefCell<Option<Registry>> = const { RefCell::new(None) };
-    /// The registry file is left to another process (this host thread runs
-    /// one started alongside its parent, which owns the file).
+    /// This host thread leaves the registry file to others: it runs a
+    /// helper process (a browser's content process), whose parent saves.
     static READ_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// What `HKEY_CURRENT_USER` is on this thread (its process's user's key).
     static CURRENT_USER: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -415,22 +422,34 @@ fn hidden_from_95(path: &[String]) -> bool {
 
 fn with<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     let file = crt::drive_root().join("WINDOWS").join("REGISTRY.REG");
-    REGISTRY.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.as_ref().map(|r| &r.file) != Some(&file) {
-            if let Some(previous) = slot.as_mut() {
-                previous.save();
+    let mut registries = REGISTRIES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let registry = take_registry(&mut registries, file, Registry::load);
+    registry.sync_shared();
+    let result = f(registry);
+    if registry.shared_dirty {
+        registry.publish_shared();
+    }
+    result
+}
+
+/// The registry of the drive whose file is `file` (`load`ed when no
+/// process uses it yet), made the most recently used. The least recently
+/// used beyond `KEPT` are saved and let go.
+fn take_registry(registries: &mut Vec<Registry>, file: PathBuf, load: impl FnOnce(PathBuf) -> Registry) -> &mut Registry {
+    match registries.iter().position(|r| r.file == file) {
+        Some(index) if index + 1 == registries.len() => {}
+        Some(index) => {
+            let registry = registries.remove(index);
+            registries.push(registry);
+        }
+        None => {
+            while registries.len() >= KEPT {
+                registries.remove(0).save();
             }
-            *slot = Some(Registry::load(file));
+            registries.push(load(file));
         }
-        let registry = slot.as_mut().expect("loaded");
-        registry.sync_shared();
-        let result = f(registry);
-        if registry.shared_dirty {
-            registry.publish_shared();
-        }
-        result
-    })
+    }
+    registries.last_mut().expect("loaded")
 }
 
 /// A value, for the subsystem's own lookups: `path` is a full key path
@@ -661,11 +680,11 @@ pub fn ensure_internet_cache_settings() {
 
 /// Write pending changes to drive C:.
 pub fn flush() {
-    REGISTRY.with(|cell| {
-        if let Some(registry) = cell.borrow_mut().as_mut() {
-            registry.save();
-        }
-    });
+    let file = crt::drive_root().join("WINDOWS").join("REGISTRY.REG");
+    let mut registries = REGISTRIES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(registry) = registries.iter_mut().find(|r| r.file == file) {
+        registry.save();
+    }
 }
 
 /// A string value as stored: the bytes and a terminator.
@@ -1430,6 +1449,63 @@ mod tests {
         replace_subtree(&mut ours, &path, None);
         assert!(ours.find(&path).is_none());
         assert!(ours.find(&split(SHARED[0])).is_some());
+    }
+
+    #[test]
+    fn processes_running_side_by_side_share_one_tree() {
+        // A program started alongside its parent (a host thread of its
+        // own) writes; the parent reads it at once, and its own save does
+        // not write the child's change over.
+        let root = std::env::temp_dir().join(format!("otw-registry-alongside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        const KEY: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Alongside";
+        set_string(KEY, "Parent", b"1");
+        let child_root = root.clone();
+        std::thread::spawn(move || {
+            crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(child_root));
+            assert_eq!(query(KEY, "Parent").map(|(_, data)| data), Some(b"1".to_vec()), "the parent's unsaved change");
+            set_string(KEY, "Child", b"2");
+        })
+        .join()
+        .unwrap();
+        assert_eq!(query(KEY, "Child").map(|(_, data)| data), Some(b"2".to_vec()));
+        flush();
+        let text = std::fs::read_to_string(root.join("WINDOWS/REGISTRY.REG")).unwrap();
+        assert!(text.contains("\"Parent\"=\"1\"") && text.contains("\"Child\"=\"2\""));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn registries_of_drives_no_longer_used_are_saved_and_let_go() {
+        let dir = std::env::temp_dir().join(format!("otw-registry-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut registries = Vec::new();
+        let files: Vec<PathBuf> = (0..=KEPT).map(|i| dir.join(format!("{i}/REGISTRY.REG"))).collect();
+        let empty = |file: PathBuf| Registry {
+            file,
+            root: Key::default(),
+            handles: HashMap::new(),
+            next_handle: 0x0C00_0010,
+            dirty: true,
+            saved: Instant::now(),
+            shared_dirty: false,
+            synced: shared_generation(),
+        };
+        for file in &files {
+            take_registry(&mut registries, file.clone(), empty);
+        }
+        assert_eq!(registries.len(), KEPT);
+        // The first was saved as it went.
+        assert!(files[0].is_file());
+        assert!(!files[1].is_file());
+        // Using one again makes it the most recently used, without loading.
+        let again = take_registry(&mut registries, files[1].clone(), |_| unreachable!());
+        assert_eq!(again.file, files[1]);
+        assert_eq!(registries.last().map(|r| r.file.clone()), Some(files[1].clone()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
