@@ -14,6 +14,9 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod about;
+pub mod account;
+pub mod display;
 pub mod elevate;
 pub mod firewall;
 pub mod icons;
@@ -21,6 +24,7 @@ pub mod launch;
 pub mod login;
 pub mod popup;
 pub mod search;
+pub mod settings;
 pub mod setup;
 pub mod users;
 pub mod volume;
@@ -445,8 +449,9 @@ pub struct Shell {
     pub running: Vec<String>,
     /// Set when the user confirms Shut Down.
     pub quit: bool,
-    /// The Firewall settings window, when open.
-    firewall: Option<firewall::Panel>,
+    /// The Settings window, when open (the Firewall and User accounts
+    /// pages among its sections).
+    settings: Option<settings::Window>,
     /// Where the firewall's policy is kept, and its generation when the
     /// window last read it.
     firewall_store: Box<dyn PolicyStore>,
@@ -466,10 +471,10 @@ pub struct Shell {
     elevation: Option<elevate::Screen>,
     /// What the shell does once its own elevation prompts are agreed to.
     pending: Vec<(u64, Pending)>,
-    /// The User Accounts window, when open.
-    users: Option<users::Panel>,
     /// The elevated token an Explorer operation runs with, while it runs.
     acting: Option<Token>,
+    /// What the host says the computer has, for Settings' About page.
+    facts: Option<about::Facts>,
 }
 
 /// Something the shell does with an administrator's full rights, once the
@@ -670,7 +675,7 @@ impl Shell {
             search_index: RefCell::new(None),
             running: Vec::new(),
             quit: false,
-            firewall: None,
+            settings: None,
             firewall_store: Box::new(RegistryStore),
             firewall_generation: 0,
             accounts: None,
@@ -680,8 +685,8 @@ impl Shell {
             places: Places::of(&Token::legacy()),
             elevation: None,
             pending: Vec::new(),
-            users: None,
             acting: None,
+            facts: None,
         };
         shell.refresh();
         shell
@@ -825,8 +830,7 @@ impl Shell {
         }
         self.pending.clear();
         self.explorer = None;
-        self.firewall = None;
-        self.users = None;
+        self.close_settings();
         self.clip = None;
         if let Some(store) = &self.accounts {
             store.logged_off();
@@ -912,6 +916,9 @@ impl Shell {
     pub fn set_screen(&mut self, width: i32, height: i32) {
         if self.screen != (width, height) {
             self.screen = (width, height);
+            if let Some(window) = &mut self.settings {
+                window.fit_screen((width, height));
+            }
             if let Some(explorer) = self.explorer.as_mut().filter(|e| e.restore.is_some()) {
                 explorer.rect = Rect::new(0, 0, width, height - TASKBAR_HEIGHT);
             } else if let Some(explorer) = &mut self.explorer {
@@ -1011,30 +1018,29 @@ impl Shell {
     /// Keep the firewall's policy in `store` (the registry unless told).
     pub fn set_firewall_store(&mut self, store: Box<dyn PolicyStore>) {
         self.firewall_store = store;
-        if let Some(panel) = &mut self.firewall {
+        if let Some(panel) = self.settings.as_mut().and_then(|w| w.firewall.as_mut()) {
             panel.replace_policy(self.firewall_store.load());
         }
     }
 
-    /// The Firewall settings window, when open.
+    /// The Firewall page of the Settings window, when open.
     pub fn firewall_panel(&self) -> Option<&firewall::Panel> {
-        self.firewall.as_ref()
+        self.settings.as_ref()?.firewall.as_ref()
     }
 
-    /// Open the Firewall settings window (or bring it back): it changes
-    /// the computer's settings, so it asks for an administrator's rights.
+    /// Open Settings on the Firewall (or bring it back): it changes the
+    /// computer's settings, so it asks for an administrator's rights.
     pub fn open_firewall(&mut self) {
-        if self.firewall.is_some() {
-            self.focus = Focus::Desktop;
-            return;
-        }
-        self.elevate_then(Pending::Firewall, "Firewall settings", "OTW Firewall");
+        self.show_section(settings::Section::Firewall, true);
     }
 
     fn open_firewall_now(&mut self) {
-        if self.firewall.is_none() {
-            self.firewall_generation = self.firewall_store.generation();
-            self.firewall = Some(firewall::Panel::new(self.firewall_store.load(), self.screen));
+        let (generation, policy, screen) = (self.firewall_store.generation(), self.firewall_store.load(), self.screen);
+        let window = self.settings_window(settings::Section::Firewall);
+        if window.firewall.is_none() {
+            window.firewall = Some(firewall::Panel::new(policy, screen));
+            window.layout();
+            self.firewall_generation = generation;
         }
         self.commit_rename();
         self.focus = Focus::Desktop;
@@ -1043,7 +1049,7 @@ impl Shell {
     /// Read the policy again when it changed elsewhere while the Firewall
     /// window is open (a prompt answered). Returns whether it did.
     fn refresh_firewall(&mut self) -> bool {
-        let Some(panel) = &mut self.firewall else {
+        let Some(panel) = self.settings.as_mut().and_then(|w| w.firewall.as_mut()) else {
             return false;
         };
         let generation = self.firewall_store.generation();
@@ -1059,33 +1065,29 @@ impl Shell {
     fn firewall_outcome(&mut self, outcome: firewall::Outcome) {
         match outcome {
             firewall::Outcome::Changed => {
-                if let Some(panel) = &self.firewall {
+                if let Some(panel) = self.settings.as_ref().and_then(|w| w.firewall.as_ref()) {
                     self.firewall_store.save(&panel.policy);
                     self.firewall_generation = self.firewall_store.generation();
                 }
             }
-            firewall::Outcome::Close => self.firewall = None,
+            firewall::Outcome::Close => self.close_settings(),
             firewall::Outcome::Nothing | firewall::Outcome::Redraw => {}
         }
     }
 
     // ── User accounts ────────────────────────────────────────────────────
 
-    /// The User Accounts window, when open.
+    /// The User accounts page of the Settings window, when open.
     pub fn users_panel(&self) -> Option<&users::Panel> {
-        self.users.as_ref()
+        self.settings.as_ref()?.users.as_ref()
     }
 
-    /// Open the User Accounts window: an administrator's rights first.
+    /// Open Settings on User accounts: an administrator's rights first.
     pub fn open_users(&mut self) {
-        if self.users.is_some() {
-            self.focus = Focus::Desktop;
-            return;
-        }
         if self.accounts.is_none() {
             return self.message("User Accounts", "This computer has no user accounts: everyone uses it as the same user.");
         }
-        self.elevate_then(Pending::Users, "User Accounts", "OTW User Accounts");
+        self.show_section(settings::Section::Users, true);
     }
 
     fn open_users_now(&mut self) {
@@ -1094,7 +1096,12 @@ impl Shell {
         };
         let rows = users::rows(&store.load());
         let current = self.user.as_ref().map(|u| u.user.name.clone());
-        self.users = Some(users::Panel::new(rows, current, self.screen));
+        let screen = self.screen;
+        let window = self.settings_window(settings::Section::Users);
+        if window.users.is_none() {
+            window.users = Some(users::Panel::new(rows, current, screen));
+            window.layout();
+        }
         self.commit_rename();
         self.focus = Focus::Desktop;
     }
@@ -1113,14 +1120,14 @@ impl Shell {
                     users::Action::Create { name, .. } => Some(name.clone()),
                     _ => None,
                 };
-                if let Some(panel) = &mut self.users {
+                if let Some(panel) = self.settings.as_mut().and_then(|w| w.users.as_mut()) {
                     match result {
                         Ok(()) => panel.replace_accounts(users::rows(&accounts), select.as_deref()),
                         Err(error) => panel.fail(&error),
                     }
                 }
             }
-            users::Outcome::Close => self.users = None,
+            users::Outcome::Close => self.close_settings(),
             users::Outcome::Nothing | users::Outcome::Redraw => {}
         }
     }
@@ -1923,6 +1930,8 @@ impl Shell {
             }
             Command::Firewall => self.open_firewall(),
             Command::Users => self.open_users(),
+            Command::Settings(None) => self.open_settings_home(),
+            Command::Settings(Some(section)) => self.open_settings(section),
             Command::RunAsAdmin(path) => self.run_as_admin(path),
             Command::Lock => self.lock(),
             Command::LogOff => self.log_off(),
@@ -2032,11 +2041,8 @@ impl Shell {
             Item::command("&Help", Command::About)
                 .icon(icons::builtin(Builtin::TextDocument), false),
             Item::command("&Run...", Command::Run).icon(icons::builtin(Builtin::Run), false),
-            Item::command("&Firewall", Command::Firewall).icon(icons::builtin(Builtin::Shield), false),
+            Item::command("&Settings", Command::Settings(None)).icon(icons::builtin(Builtin::Settings), false),
         ];
-        if self.accounts.is_some() {
-            items.push(Item::command("User &Accounts", Command::Users).icon(icons::builtin(Builtin::Shield), false));
-        }
         items.push(Item::separator());
         if let Some(user) = &self.user {
             items.push(Item::command("&Lock", Command::Lock).icon(icons::builtin(Builtin::Shield), false));
@@ -2136,15 +2142,22 @@ impl Shell {
                 ]);
                 items
             }
-            None => vec![
-                Item::command("R&efresh", Command::Refresh),
-                Item::separator(),
-                Item::command("&Paste", Command::Paste).enabled(self.clip.is_some() && writable),
-                Item::separator(),
-                self.new_submenu(),
-                Item::separator(),
-                Item::command("P&roperties", Command::Properties),
-            ],
+            None => {
+                let mut items = vec![
+                    Item::command("R&efresh", Command::Refresh),
+                    Item::separator(),
+                    Item::command("&Paste", Command::Paste).enabled(self.clip.is_some() && writable),
+                    Item::separator(),
+                    self.new_submenu(),
+                    Item::separator(),
+                ];
+                // The desktop itself: its screen's settings.
+                if place == Place::Desktop {
+                    items.push(Item::command("&Display settings", Command::Settings(Some(settings::Section::Display))).icon(icons::builtin(Builtin::Display), false));
+                }
+                items.push(Item::command("P&roperties", Command::Properties));
+                items
+            }
         }
     }
 
@@ -2576,6 +2589,7 @@ impl Shell {
     /// is open. Returns whether one is now shown (the screen changed).
     pub fn poll_prompts(&mut self) -> bool {
         let mut changed = self.refresh_firewall();
+        changed |= self.tick_settings();
         // An elevation prompt whose asker ended goes away.
         if self.elevation.as_ref().is_some_and(|screen| !prompt::is_shown(screen.id)) {
             self.elevation = None;
@@ -2780,26 +2794,10 @@ impl Shell {
             }
             self.commit_rename();
         }
-        if let Some(panel) = &mut self.users {
-            if panel.rect.contains(x, y) {
-                self.focus = Focus::Desktop;
-                if button == Button::Left {
-                    let outcome = panel.click(x, y);
-                    self.users_outcome(outcome);
-                }
-                return PointerOutcome::Handled;
-            }
-        }
-        if let Some(panel) = &mut self.firewall {
-            if panel.rect.contains(x, y) {
-                self.focus = Focus::Desktop;
-                if button == Button::Left {
-                    let volume = self.volume.as_ref();
-                    let outcome = panel.click(x, y, volume);
-                    self.firewall_outcome(outcome);
-                }
-                return PointerOutcome::Handled;
-            }
+        if self.settings.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
+            self.focus = Focus::Desktop;
+            self.settings_down(x, y, button);
+            return PointerOutcome::Handled;
         }
         if y >= self.screen.1 - TASKBAR_HEIGHT {
             return self.taskbar_click(x, y, button, tasks);
@@ -2973,11 +2971,8 @@ impl Shell {
         if self.secure_shown() {
             return PointerOutcome::Handled;
         }
-        if let Some(panel) = &mut self.firewall {
-            panel.drag = None;
-        }
-        if let Some(panel) = &mut self.users {
-            panel.drag = None;
+        if let Some(window) = &mut self.settings {
+            window.drag = None;
         }
         // Right-clicking a program in the Menu button's menu: Open, or Run
         // as administrator.
@@ -3032,10 +3027,7 @@ impl Shell {
             return true;
         }
         let screen = self.screen;
-        if self.firewall.as_mut().is_some_and(|panel| panel.drag_to(x, y, screen)) {
-            return true;
-        }
-        if self.users.as_mut().is_some_and(|panel| panel.drag_to(x, y, screen)) {
+        if self.settings.as_mut().is_some_and(|window| window.drag_to(x, y, screen)) {
             return true;
         }
         if let Some((grab_x, grab_y)) = self.drag {
@@ -3068,7 +3060,12 @@ impl Shell {
         if self.secure_shown() {
             return false;
         }
-        if let Some(panel) = self.firewall.as_mut().filter(|p| p.list_rect().contains(x, y)) {
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Display).and_then(|w| w.display.as_mut()).filter(|p| p.list_rect().contains(x, y)) {
+            page.wheel(lines);
+            return true;
+        }
+        let shown = self.settings.as_mut().filter(|w| w.section == settings::Section::Firewall).and_then(|w| w.firewall.as_mut());
+        if let Some(panel) = shown.filter(|p| p.list_rect().contains(x, y)) {
             panel.wheel(lines);
             return true;
         }
@@ -3196,15 +3193,8 @@ impl Shell {
             self.menu_outcome(outcome);
             return true;
         }
-        if self.users.is_some() && self.focus != Focus::Program {
-            let outcome = self.users.as_mut().expect("open").key(key, mods);
-            self.users_outcome(outcome);
-            return true;
-        }
-        if self.firewall.is_some() && self.focus != Focus::Program {
-            let volume = self.volume.clone();
-            let outcome = self.firewall.as_mut().expect("open").key(key, mods, volume.as_ref());
-            self.firewall_outcome(outcome);
+        if self.settings.is_some() && self.focus != Focus::Program {
+            self.settings_key(key, mods);
             return true;
         }
         if let Some(rename) = &mut self.rename {
@@ -3377,11 +3367,8 @@ impl Shell {
             Layer::Top => {
                 self.paint_taskbar(&mut p, tasks);
                 self.paint_tray(&mut p);
-                if let Some(panel) = &self.firewall {
-                    panel.paint(&mut p);
-                }
-                if let Some(panel) = &self.users {
-                    panel.paint(&mut p);
+                if let Some(window) = &self.settings {
+                    window.paint(&mut p);
                 }
                 if let Some(open) = &self.menu {
                     popup::paint(&mut p, &open.menu);

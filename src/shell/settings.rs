@@ -1,0 +1,716 @@
+//! The Settings window: one place to change the profile and the computer.
+//! A list of sections on the left, the chosen section on the right. The
+//! sections that change the computer for everyone (the user accounts, the
+//! firewall) open only with an administrator's rights: until the user
+//! agrees on the User Account Control screen, they show what they are and
+//! a "Change settings" button that asks.
+//!
+//! The administrators' sections are the existing panels ([`users`],
+//! [`firewall`]) shown as pages (`embed`). Layout and behaviour are plain
+//! functions of the window's state; the shell glue (opening, elevation,
+//! input) is the `impl Shell` part; drawing is last.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::icons::{self, Builtin};
+use super::{about, account, bytes, display, fit, firewall, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use crate::win32::adapter;
+use crate::win32::gfx::Rect;
+use crate::win32::theme;
+use std::time::Instant;
+use crate::win32::user::{text_width, Painter};
+
+const WIDTH: i32 = 840;
+const HEIGHT: i32 = 560;
+/// The width of the list of sections.
+const NAV: i32 = 200;
+const NAV_ROW: i32 = 30;
+const BUTTON_H: i32 = 23;
+
+/// A page of the Settings window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Section {
+    /// The account logged on: its password.
+    Account,
+    /// The computer's accounts (an administrator's).
+    Users,
+    /// The screen resolution.
+    Display,
+    /// The firewall (an administrator's).
+    Firewall,
+    /// OTW's version and the computer's parts.
+    About,
+}
+
+/// The sections, in the order the list shows them.
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Users, Section::Display, Section::Firewall, Section::About];
+
+impl Section {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Account => "Your account",
+            Self::Users => "User accounts",
+            Self::Display => "Display",
+            Self::Firewall => "Firewall",
+            Self::About => "About",
+        }
+    }
+
+    /// One line under the section's title.
+    pub fn summary(self) -> &'static str {
+        match self {
+            Self::Account => "Who you are, and your password.",
+            Self::Users => "Add and remove users, change their passwords and account types.",
+            Self::Display => "The screen's resolution.",
+            Self::Firewall => "Which programs other computers can reach.",
+            Self::About => "OTW's version and this computer's parts.",
+        }
+    }
+
+    pub fn icon(self) -> Builtin {
+        match self {
+            Self::Account => Builtin::User,
+            Self::Users => Builtin::Shield,
+            Self::Display => Builtin::Display,
+            Self::Firewall => Builtin::Firewall,
+            Self::About => Builtin::Computer,
+        }
+    }
+
+    /// Whether the section changes the computer for everyone, and so
+    /// needs an administrator's rights.
+    pub fn admin(self) -> bool {
+        matches!(self, Self::Users | Self::Firewall)
+    }
+
+}
+
+/// What is under the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    Close,
+    Caption,
+    Nav(Section),
+    /// "Change settings" on an administrator's section not open yet.
+    Unlock,
+    /// The section's own page.
+    Page,
+}
+
+pub struct Window {
+    pub rect: Rect,
+    /// The sections this computer has (no User accounts without accounts).
+    pub sections: Vec<Section>,
+    pub section: Section,
+    /// The caption is being dragged, grabbed at this offset.
+    pub drag: Option<(i32, i32)>,
+    /// The User accounts page, once an administrator opened it.
+    pub users: Option<users::Panel>,
+    /// The Firewall page, once an administrator opened it.
+    pub firewall: Option<firewall::Panel>,
+    /// The Display page, made when shown.
+    pub display: Option<display::Page>,
+    /// The Your account page, made when shown.
+    pub account: Option<account::Page>,
+    /// The About page, made when shown.
+    pub about: Option<about::Page>,
+}
+
+impl Window {
+    pub fn new(sections: Vec<Section>, section: Section, screen: (i32, i32)) -> Self {
+        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
+        let x = ((screen.0 - w) / 2).max(0);
+        let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
+        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None }
+    }
+
+    /// The section `step` places from the one shown (wrapping round).
+    pub fn step(&self, step: i32) -> Section {
+        let count = self.sections.len().max(1) as i32;
+        let at = self.sections.iter().position(|&s| s == self.section).unwrap_or(0) as i32;
+        self.sections.get((at + step).rem_euclid(count) as usize).copied().unwrap_or(self.section)
+    }
+
+    // ── Layout ───────────────────────────────────────────────────────────
+
+    pub fn caption_rect(&self) -> Rect {
+        let r = self.rect;
+        Rect::new(r.left + 3, r.top + 3, r.right - 3, r.top + 3 + CAPTION)
+    }
+
+    pub fn close_rect(&self) -> Rect {
+        Rect::sized(self.rect.right - 3 - CAPTION_BUTTON, self.rect.top + 3, CAPTION_BUTTON, CAPTION)
+    }
+
+    /// The list of sections.
+    pub fn nav_rect(&self) -> Rect {
+        let r = self.rect;
+        Rect::new(r.left + 3, r.top + 3 + CAPTION, r.left + 3 + NAV, r.bottom - 3)
+    }
+
+    /// Section `section`'s row in the list (when the list has it).
+    pub fn nav_row(&self, section: Section) -> Option<Rect> {
+        let index = self.sections.iter().position(|&s| s == section)?;
+        let nav = self.nav_rect();
+        let top = nav.top + 12 + index as i32 * NAV_ROW;
+        Some(Rect::new(nav.left + 8, top, nav.right - 8, top + NAV_ROW - 2))
+    }
+
+    /// Where the chosen section's page is.
+    pub fn content_rect(&self) -> Rect {
+        let r = self.rect;
+        Rect::new(r.left + 3 + NAV, r.top + 3 + CAPTION, r.right - 3, r.bottom - 3)
+    }
+
+    /// "Change settings" on an administrator's page not open yet.
+    pub fn unlock_rect(&self) -> Rect {
+        let c = self.content_rect();
+        Rect::sized(c.left + 18, c.top + 14 + 70, 150, BUTTON_H)
+    }
+
+    /// Whether the section shown needs an administrator and has not got
+    /// one yet.
+    pub fn locked(&self) -> bool {
+        match self.section {
+            Section::Users => self.users.is_none(),
+            Section::Firewall => self.firewall.is_none(),
+            Section::Display | Section::Account | Section::About => false,
+        }
+    }
+
+    /// Put the pages where the window is (after it moved).
+    pub fn layout(&mut self) {
+        let content = self.content_rect();
+        if let Some(panel) = &mut self.users {
+            panel.embed(content);
+        }
+        if let Some(panel) = &mut self.firewall {
+            panel.embed(content);
+        }
+        if let Some(page) = &mut self.display {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.account {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.about {
+            page.rect = content;
+        }
+    }
+
+    pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
+        if !self.rect.contains(x, y) {
+            return None;
+        }
+        if self.close_rect().contains(x, y) {
+            return Some(Hit::Close);
+        }
+        if self.caption_rect().contains(x, y) {
+            return Some(Hit::Caption);
+        }
+        if let Some(&section) = self.sections.iter().find(|&&s| self.nav_row(s).is_some_and(|r| r.contains(x, y))) {
+            return Some(Hit::Nav(section));
+        }
+        if self.content_rect().contains(x, y) {
+            if self.locked() && self.unlock_rect().contains(x, y) {
+                return Some(Hit::Unlock);
+            }
+            return Some(Hit::Page);
+        }
+        None
+    }
+
+    /// Move the window (its caption dragged) on a screen of `screen`.
+    pub fn drag_to(&mut self, x: i32, y: i32, screen: (i32, i32)) -> bool {
+        let Some((grab_x, grab_y)) = self.drag else {
+            return false;
+        };
+        let (w, h) = (self.rect.width(), self.rect.height());
+        let left = (x - grab_x).clamp(-w + 40, screen.0 - 40);
+        let top = (y - grab_y).clamp(0, (screen.1 - TASKBAR_HEIGHT - CAPTION).max(0));
+        self.rect = Rect::sized(left, top, w, h);
+        self.layout();
+        true
+    }
+
+    /// The screen changed size: the window stays on it, made smaller if
+    /// it no longer fits.
+    pub fn fit_screen(&mut self, screen: (i32, i32)) {
+        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
+        let x = self.rect.left.clamp(0, (screen.0 - w).max(0));
+        let y = self.rect.top.clamp(0, (screen.1 - TASKBAR_HEIGHT - h).max(0));
+        self.rect = Rect::sized(x, y, w, h);
+        self.layout();
+    }
+
+    // ── Drawing ──────────────────────────────────────────────────────────
+
+    pub fn paint(&self, p: &mut Painter<'_>) {
+        Shell::paint_frame(p, self.rect, self.caption_rect(), "Settings", Some(&icons::builtin(Builtin::Settings)), true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
+        let nav = self.nav_rect();
+        p.fill(nav, theme::WELL);
+        for &section in &self.sections {
+            let Some(row) = self.nav_row(section) else {
+                continue;
+            };
+            if section == self.section {
+                theme::rounded(p, row, 4, theme::SELECTION);
+            }
+            icons::draw(p, &icons::builtin(section.icon()), row.left + 8, row.top + (row.height() - 16) / 2, 16, false);
+            p.text(row.left + 32, row.top + (row.height() - 13) / 2, &bytes(section.title()), theme::TEXT, section == self.section);
+        }
+        match self.section {
+            Section::Users if self.users.is_some() => self.users.as_ref().expect("open").paint(p),
+            Section::Firewall if self.firewall.is_some() => self.firewall.as_ref().expect("open").paint(p),
+            Section::Display if self.display.is_some() => self.display.as_ref().expect("made").paint(p),
+            Section::Account if self.account.is_some() => self.account.as_ref().expect("made").paint(p),
+            Section::About if self.about.is_some() => self.about.as_ref().expect("made").paint(p),
+            section => self.paint_locked(p, section),
+        }
+    }
+
+    /// An administrator's section before an administrator opened it.
+    fn paint_locked(&self, p: &mut Painter<'_>, section: Section) {
+        let c = self.content_rect();
+        p.fill(c, theme::SURFACE);
+        let (left, top) = (c.left + 18, c.top + 14);
+        p.text(left, top, &bytes(section.title()), theme::TEXT, true);
+        p.text(left, top + 18, &fit(section.summary(), c.right - 18 - left), theme::TEXT_DIM, false);
+        p.text(left, top + 44, b"Changing these settings needs an administrator's permission.", theme::TEXT, false);
+        let button = self.unlock_rect();
+        theme::rounded(p, button, 4, theme::ACCENT_STRONG);
+        icons::draw(p, &icons::builtin(Builtin::Shield), button.left + 8, button.top + (button.height() - 16) / 2, 16, false);
+        let label = b"Change settings";
+        p.text(button.left + 30 + (button.width() - 30 - 8 - text_width(label)) / 2, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);
+    }
+}
+
+// ── The shell's side ─────────────────────────────────────────────────────
+
+impl Shell {
+    /// The Settings window, when open.
+    pub fn settings(&self) -> Option<&Window> {
+        self.settings.as_ref()
+    }
+
+    /// The sections of this computer's Settings: User accounts only where
+    /// there are accounts.
+    pub(super) fn settings_sections(&self) -> Vec<Section> {
+        SECTIONS
+            .iter()
+            .copied()
+            .filter(|&s| match s {
+                Section::Users => self.accounts.is_some(),
+                Section::Account => self.accounts.is_some() && self.user.is_some(),
+                _ => true,
+            })
+            .collect()
+    }
+
+    /// Open the Settings window (or bring it back) on `section`.
+    pub fn open_settings(&mut self, section: Section) {
+        self.show_section(section, false);
+    }
+
+    /// Open the Settings window on its first section.
+    pub fn open_settings_home(&mut self) {
+        let first = self.settings_sections()[0];
+        self.open_settings(first);
+    }
+
+    /// Show `section` in the Settings window, opening the window first if
+    /// need be. An administrator's section opens at once when the shell
+    /// has the rights already; otherwise `ask` asks for them (User Account
+    /// Control) and the page waits, locked, until they are given.
+    pub(super) fn show_section(&mut self, section: Section, ask: bool) {
+        if self.settings.is_none() {
+            self.settings = Some(Window::new(self.settings_sections(), section, self.screen));
+        }
+        self.commit_rename();
+        self.menu = None;
+        self.focus = Focus::Desktop;
+        let window = self.settings.as_mut().expect("open");
+        window.section = section;
+        if section == Section::Display {
+            return self.show_display();
+        }
+        if section == Section::Account {
+            return self.show_account();
+        }
+        if section == Section::About {
+            return self.show_about();
+        }
+        if !window.locked() {
+            return;
+        }
+        let token = self.acting_token();
+        let (pending, app_name, app_path) = match section {
+            Section::Users => {
+                if self.accounts.is_none() {
+                    return;
+                }
+                (Pending::Users, "User Accounts", "OTW User Accounts")
+            }
+            Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
+            Section::Display | Section::Account | Section::About => return,
+        };
+        if ask || token.elevated || token.is_legacy() {
+            self.elevate_then(pending, app_name, app_path);
+        }
+    }
+
+    /// The Settings window, made if need be (an administrator's page
+    /// arrives after the window was closed).
+    pub(super) fn settings_window(&mut self, section: Section) -> &mut Window {
+        if self.settings.is_none() {
+            self.settings = Some(Window::new(self.settings_sections(), section, self.screen));
+        }
+        let window = self.settings.as_mut().expect("open");
+        window.section = section;
+        window
+    }
+
+    /// Close the window. A resolution not yet kept goes back, as if the
+    /// question had been answered Revert.
+    pub(super) fn close_settings(&mut self) {
+        if let Some(confirm) = self.display_page().and_then(|page| page.confirm.take()) {
+            let _ = adapter::change(confirm.previous, false);
+        }
+        self.settings = None;
+    }
+
+    /// A press in the Settings window.
+    pub(super) fn settings_down(&mut self, x: i32, y: i32, button: Button) {
+        if button != Button::Left {
+            return;
+        }
+        let Some(window) = &mut self.settings else {
+            return;
+        };
+        match window.hit(x, y) {
+            None => {}
+            Some(Hit::Close) => self.close_settings(),
+            Some(Hit::Caption) => window.drag = Some((x - window.rect.left, y - window.rect.top)),
+            Some(Hit::Nav(section)) => self.show_section(section, false),
+            Some(Hit::Unlock) => {
+                let section = window.section;
+                self.show_section(section, true);
+            }
+            Some(Hit::Page) => match window.section {
+                Section::Users => {
+                    if let Some(outcome) = window.users.as_mut().map(|panel| panel.click(x, y)) {
+                        self.users_outcome(outcome);
+                    }
+                }
+                Section::Firewall => {
+                    if let Some(outcome) = window.firewall.as_mut().map(|panel| panel.click(x, y, self.volume.as_ref())) {
+                        self.firewall_outcome(outcome);
+                    }
+                }
+                Section::Display => {
+                    if let Some(outcome) = window.display.as_mut().map(|page| page.click(x, y)) {
+                        self.display_outcome(outcome);
+                    }
+                }
+                Section::Account => {
+                    if let Some(outcome) = window.account.as_mut().map(|page| page.click(x, y)) {
+                        self.account_outcome(outcome);
+                    }
+                }
+                Section::About => {}
+            },
+        }
+    }
+
+    /// A key for the Settings window. Ctrl+Tab and Ctrl+Shift+Tab go
+    /// through the sections; Alt+F4 closes it; the rest is the page's.
+    pub(super) fn settings_key(&mut self, key: Key, mods: Mods) {
+        let Some(window) = &mut self.settings else {
+            return;
+        };
+        if key == Key::Tab && mods.ctrl {
+            let next = window.step(if mods.shift { -1 } else { 1 });
+            return self.show_section(next, false);
+        }
+        if key == Key::F4 && mods.alt {
+            return self.close_settings();
+        }
+        if window.locked() {
+            match key {
+                Key::Up | Key::Down => {
+                    let next = window.step(if key == Key::Up { -1 } else { 1 });
+                    self.show_section(next, false);
+                }
+                Key::Enter => {
+                    let section = window.section;
+                    self.show_section(section, true);
+                }
+                Key::Escape => self.close_settings(),
+                _ => {}
+            }
+            return;
+        }
+        match window.section {
+            Section::Users => {
+                let outcome = window.users.as_mut().expect("open").key(key, mods);
+                self.users_outcome(outcome);
+            }
+            Section::Firewall => {
+                let volume = self.volume.clone();
+                let outcome = window.firewall.as_mut().expect("open").key(key, mods, volume.as_ref());
+                self.firewall_outcome(outcome);
+            }
+            Section::Display => {
+                if let Some(outcome) = window.display.as_mut().map(|page| page.key(key, mods)) {
+                    self.display_outcome(outcome);
+                }
+            }
+            Section::About => match key {
+                Key::Escape => self.close_settings(),
+                Key::Up | Key::Down => {
+                    let next = window.step(if key == Key::Up { -1 } else { 1 });
+                    self.show_section(next, false);
+                }
+                _ => {}
+            },
+            Section::Account => {
+                if key == Key::Escape {
+                    return self.close_settings();
+                }
+                if let Some(outcome) = window.account.as_mut().map(|page| page.key(key, mods)) {
+                    self.account_outcome(outcome);
+                }
+            }
+        }
+    }
+
+    // ── About ────────────────────────────────────────────────────────────
+
+    /// Tell the About page what the computer has (the host's description,
+    /// asked each time the page is shown).
+    pub fn set_facts(&mut self, facts: about::Facts) {
+        self.facts = Some(facts);
+    }
+
+    /// The About page: the host's description, then the screen and who
+    /// is logged on.
+    fn show_about(&mut self) {
+        let mut rows = self.facts.as_ref().map(|facts| facts()).unwrap_or_default();
+        let screen = self.screen;
+        let mode = adapter::current(screen);
+        let screen_text = match adapter::name() {
+            Some(name) => format!("{} ({name})", mode.label()),
+            None => mode.label(),
+        };
+        rows.push(("Screen".into(), screen_text));
+        if let Some(user) = &self.user {
+            let kind = if user.user.admin { "administrator" } else { "standard user" };
+            rows.push(("Logged on".into(), format!("{} ({kind})", user.user.name)));
+        }
+        let window = self.settings.as_mut().expect("open");
+        window.about = Some(about::Page::new(window.content_rect(), rows));
+    }
+
+    // ── Your account ─────────────────────────────────────────────────────
+
+    /// The Your account page, for whoever is logged on.
+    fn show_account(&mut self) {
+        let Some(user) = self.user.as_ref().map(|t| (t.user.name.clone(), t.user.admin)) else {
+            return;
+        };
+        let window = self.settings.as_mut().expect("open");
+        if window.account.as_ref().is_none_or(|page| !page.name.eq_ignore_ascii_case(&user.0)) {
+            window.account = Some(account::Page::new(window.content_rect(), &user.0, user.1));
+        }
+    }
+
+    /// Change password on the Your account page: checked against the
+    /// account store (the current password first), then saved.
+    pub(super) fn account_outcome(&mut self, outcome: account::Outcome) {
+        let account::Outcome::ChangePassword { old, new } = outcome else {
+            return;
+        };
+        let (Some(store), Some(name)) = (&self.accounts, self.user.as_ref().map(|t| t.user.name.clone())) else {
+            return;
+        };
+        let mut accounts = store.load();
+        let salt = store.salt();
+        let result = account::change_own_password(&mut accounts, &name, &old, &new, &salt).and_then(|()| store.save(&accounts));
+        if let Some(page) = self.settings.as_mut().and_then(|w| w.account.as_mut()) {
+            page.finish(result);
+        }
+    }
+
+    // ── Display ──────────────────────────────────────────────────────────
+
+    /// The Display page, with the adapter as it is now.
+    fn show_display(&mut self) {
+        let screen = self.screen;
+        let (modes, current, saved, takes) = (adapter::modes(screen), adapter::current(screen), adapter::saved(), adapter::takes());
+        let name = adapter::name().unwrap_or_else(|| "The desktop window".into());
+        let window = self.settings.as_mut().expect("open");
+        match &mut window.display {
+            Some(page) if page.confirm.is_some() => {}
+            Some(page) => page.replace(modes, current, saved),
+            None => {
+                let mut page = display::Page::new(window.content_rect(), name, modes, current, saved, takes);
+                if !adapter::installed() {
+                    page.message = Some("The resolution is the size of OTW's window: resize the window to change it.".into());
+                }
+                window.display = Some(page);
+            }
+        }
+    }
+
+    pub(super) fn display_page(&mut self) -> Option<&mut display::Page> {
+        self.settings.as_mut()?.display.as_mut()
+    }
+
+    /// The page's state after a change.
+    fn refresh_display(&mut self, message: Option<String>) {
+        let screen = self.screen;
+        let (modes, current, saved) = (adapter::modes(screen), adapter::current(screen), adapter::saved());
+        if let Some(page) = self.display_page() {
+            page.replace(modes, current, saved);
+            page.message = message;
+        }
+    }
+
+    /// What the Display page asked for.
+    pub(super) fn display_outcome(&mut self, outcome: display::Outcome) {
+        match outcome {
+            display::Outcome::Nothing | display::Outcome::Redraw => {}
+            display::Outcome::Apply(mode) => {
+                let previous = adapter::current(self.screen);
+                let result = adapter::change(mode, false);
+                let message = match result {
+                    adapter::Changed::Now => {
+                        self.refresh_display(None);
+                        if let Some(page) = self.display_page() {
+                            page.shown(previous, Instant::now());
+                        }
+                        return;
+                    }
+                    adapter::Changed::NextStart => format!("OTW starts at {} next time.", mode.label()),
+                    adapter::Changed::Same => format!("OTW starts at {} next time, as now.", mode.label()),
+                    adapter::Changed::BadMode => format!("The display cannot show {}.", mode.label()),
+                    adapter::Changed::Failed(why) => why,
+                };
+                self.refresh_display(Some(message));
+            }
+            display::Outcome::Keep => {
+                let current = adapter::current(self.screen);
+                let message = match adapter::change(current, true) {
+                    adapter::Changed::Failed(why) => Some(why),
+                    _ => None,
+                };
+                self.refresh_display(message);
+            }
+            display::Outcome::Revert(previous) => {
+                let message = match adapter::change(previous, false) {
+                    adapter::Changed::Failed(why) => why,
+                    _ => format!("The resolution went back to {}.", previous.label()),
+                };
+                self.refresh_display(Some(message));
+            }
+        }
+    }
+
+    /// Time passed: the Display page's question counts down. Returns
+    /// whether the window needs painting again.
+    pub(super) fn tick_settings(&mut self) -> bool {
+        let Some(outcome) = self.display_page().map(|page| page.tick(Instant::now())) else {
+            return false;
+        };
+        let redraw = outcome != display::Outcome::Nothing;
+        self.display_outcome(outcome);
+        redraw
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::firewall::Policy;
+
+    fn center(rect: Rect) -> (i32, i32) {
+        (rect.left + rect.width() / 2, rect.top + rect.height() / 2)
+    }
+
+    #[test]
+    fn the_window_is_centred_and_fits_small_screens() {
+        let window = Window::new(SECTIONS.to_vec(), Section::Firewall, (1024, 768));
+        assert_eq!(window.rect.width(), WIDTH);
+        assert_eq!(window.rect.left, (1024 - WIDTH) / 2);
+        let small = Window::new(SECTIONS.to_vec(), Section::Firewall, (640, 480));
+        assert!(small.rect.right <= 640 && small.rect.bottom <= 480 - TASKBAR_HEIGHT);
+        // The list and the page share the inside, side by side.
+        assert_eq!(window.nav_rect().right, window.content_rect().left);
+        assert_eq!(window.content_rect().right, window.rect.right - 3);
+    }
+
+    #[test]
+    fn the_list_names_each_section_once_and_hits_find_them() {
+        let window = Window::new(SECTIONS.to_vec(), Section::Users, (1024, 768));
+        for &section in SECTIONS {
+            let (x, y) = center(window.nav_row(section).unwrap());
+            assert_eq!(window.hit(x, y), Some(Hit::Nav(section)));
+        }
+        let (x, y) = center(window.close_rect());
+        assert_eq!(window.hit(x, y), Some(Hit::Close));
+        let (x, y) = center(window.caption_rect());
+        assert_eq!(window.hit(x, y), Some(Hit::Caption));
+        assert_eq!(window.hit(window.rect.right + 5, window.rect.top + 5), None);
+    }
+
+    #[test]
+    fn administrators_sections_are_locked_until_their_page_is_given() {
+        let mut window = Window::new(SECTIONS.to_vec(), Section::Firewall, (1024, 768));
+        assert!(window.locked());
+        let (x, y) = center(window.unlock_rect());
+        assert_eq!(window.hit(x, y), Some(Hit::Unlock));
+        window.firewall = Some(firewall::Panel::new(Policy::default(), (1024, 768)));
+        window.layout();
+        assert!(!window.locked());
+        // The page fills the right of the window, with no caption of its own.
+        let panel = window.firewall.as_ref().unwrap();
+        assert_eq!(panel.rect, window.content_rect());
+        assert_eq!(window.hit(x, y), Some(Hit::Page));
+        let (x, y) = center(panel.close_rect());
+        assert_ne!(window.firewall.as_ref().unwrap().hit(x, y), Some(firewall::Hit::Close));
+    }
+
+    #[test]
+    fn sections_step_round_the_list_the_window_has() {
+        let mut window = Window::new(SECTIONS.to_vec(), SECTIONS[0], (1024, 768));
+        assert_eq!(window.step(-1), *SECTIONS.last().unwrap());
+        window.section = *SECTIONS.last().unwrap();
+        assert_eq!(window.step(1), SECTIONS[0]);
+        // Without accounts there is no User accounts section to go to.
+        let window = Window::new(vec![Section::Firewall], Section::Firewall, (1024, 768));
+        assert_eq!(window.step(1), Section::Firewall);
+        assert!(window.nav_row(Section::Users).is_none());
+    }
+
+    #[test]
+    fn dragging_moves_the_pages_with_the_window() {
+        let mut window = Window::new(SECTIONS.to_vec(), Section::Firewall, (1024, 768));
+        window.firewall = Some(firewall::Panel::new(Policy::default(), (1024, 768)));
+        window.layout();
+        let (x, y) = center(window.caption_rect());
+        window.drag = Some((x - window.rect.left, y - window.rect.top));
+        assert!(window.drag_to(x + 30, y + 20, (1024, 768)));
+        assert_eq!(window.firewall.as_ref().unwrap().rect, window.content_rect());
+        // A smaller screen keeps it on screen.
+        window.fit_screen((800, 600));
+        assert!(window.rect.right <= 800 && window.rect.bottom <= 600 - TASKBAR_HEIGHT);
+        assert_eq!(window.firewall.as_ref().unwrap().rect, window.content_rect());
+    }
+}

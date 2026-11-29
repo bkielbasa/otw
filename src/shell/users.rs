@@ -110,6 +110,9 @@ pub struct Panel {
     /// Who is logged on (shown as "you").
     pub current: Option<String>,
     pub drag: Option<(i32, i32)>,
+    /// Shown as a page of the Settings window (`embed`): no frame or
+    /// caption of its own.
+    pub embedded: bool,
 }
 
 pub fn rows(accounts: &Accounts) -> Vec<Row> {
@@ -122,7 +125,7 @@ impl Panel {
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
         let selected = (!rows.is_empty()).then_some(0);
-        Self { rect: Rect::sized(x, y, w, h), rows, selected, form: None, error: None, current, drag: None }
+        Self { rect: Rect::sized(x, y, w, h), rows, selected, form: None, error: None, current, drag: None, embedded: false }
     }
 
     /// The accounts after a change: the form closes, the selection follows
@@ -158,7 +161,17 @@ impl Panel {
     }
 
     fn top(&self) -> i32 {
-        self.rect.top + 3 + CAPTION + 14
+        if self.embedded {
+            self.rect.top + 14
+        } else {
+            self.rect.top + 3 + CAPTION + 14
+        }
+    }
+
+    /// Show the panel as a page of the Settings window, filling `rect`.
+    pub fn embed(&mut self, rect: Rect) {
+        self.rect = rect;
+        self.embedded = true;
     }
 
     pub fn caption_rect(&self) -> Rect {
@@ -241,10 +254,10 @@ impl Panel {
         if !self.rect.contains(x, y) {
             return None;
         }
-        if self.close_rect().contains(x, y) {
+        if !self.embedded && self.close_rect().contains(x, y) {
             return Some(Hit::Close);
         }
-        if self.caption_rect().contains(x, y) {
+        if !self.embedded && self.caption_rect().contains(x, y) {
             return Some(Hit::Caption);
         }
         if let Some(index) = (0..self.rows.len()).find(|&i| self.row_rect(i).is_some_and(|r| r.contains(x, y))) {
@@ -465,7 +478,11 @@ impl Panel {
 
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
-        Shell::paint_frame(p, r, self.caption_rect(), "User Accounts", None, true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
+        if self.embedded {
+            p.fill(r, theme::SURFACE);
+        } else {
+            Shell::paint_frame(p, r, self.caption_rect(), "User Accounts", None, true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
+        }
         let (left, right, top) = (self.left(), self.right(), self.top());
         p.text(left, top, b"User Accounts", theme::TEXT, true);
         p.text(left, top + 18, b"Administrators can change the computer; standard users only their own things.", theme::TEXT_DIM, false);

@@ -181,12 +181,21 @@ impl Shell {
         // The shell's own commands, as the Menu button's menu has them.
         let mut builtins = vec![
             ("Run...", Command::Run, Builtin::Run),
+            ("Settings", Command::Settings(None), Builtin::Settings),
             ("Firewall", Command::Firewall, Builtin::Shield),
+            ("Display settings", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
+            ("Screen resolution", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
+            ("About this computer", Command::Settings(Some(super::settings::Section::About)), Builtin::Computer),
             ("Shut Down...", Command::ShutDown, Builtin::ShutDown),
             ("Help", Command::About, Builtin::TextDocument),
         ];
         if self.accounts.is_some() {
             builtins.push(("User Accounts", Command::Users, Builtin::Shield));
+        }
+        if self.accounts.is_some() && self.user.is_some() {
+            let account = Command::Settings(Some(super::settings::Section::Account));
+            builtins.push(("Your account", account.clone(), Builtin::User));
+            builtins.push(("Change your password", account, Builtin::User));
         }
         if self.user.is_some() {
             builtins.push(("Lock", Command::Lock, Builtin::Shield));

@@ -693,9 +693,12 @@ fn the_firewall_window_opens_from_the_start_menu_and_saves_each_change() {
     let store = SharedStore::default();
     f.shell.set_firewall_store(Box::new(store.clone()));
     f.shell.open_menu(MenuOwner::Start, None, false);
-    click_item(&mut f.shell, "Firewall");
+    click_item(&mut f.shell, "Settings");
     assert!(!f.shell.menu_open());
-    let panel = f.shell.firewall_panel().expect("the Firewall window is open");
+    // Settings lists the Firewall among its sections.
+    let row = f.shell.settings().expect("Settings is open").nav_row(settings::Section::Firewall).unwrap();
+    click(&mut f.shell, center(row));
+    let panel = f.shell.firewall_panel().expect("the Firewall page is open");
     let switch = panel.switch_rect(firewall::Setting::Enabled);
     let allow = panel.allow_app_rect();
     // Turning it off is saved at once.
@@ -719,7 +722,8 @@ fn the_firewall_window_opens_from_the_start_menu_and_saves_each_change() {
     f.shell.paint(&mut surface, Layer::Top, &[]);
     let rect = f.shell.firewall_panel().unwrap().rect;
     assert_eq!(surface.get(rect.left + 10, rect.bottom - 6), Some(theme::SURFACE));
-    assert_eq!(surface.get(rect.left + 10, rect.top + 5), Some(theme::caption(true)));
+    let window = f.shell.settings().unwrap().rect;
+    assert_eq!(surface.get(window.left + 10, window.top + 5), Some(theme::caption(true)));
     press(&mut f.shell, Key::Escape);
     assert!(f.shell.firewall_panel().is_none());
 }
@@ -1182,5 +1186,205 @@ fn explorer_continues_with_an_administrators_rights() {
     // The account store is nobody's, an administrator's neither: no Continue.
     f.shell.delete_confirmed(parse_path("C:\\WINDOWS\\system32\\config\\SAM"));
     assert!(!f.shell.dialog.as_ref().unwrap().lines.iter().any(|l| l.contains("Continue")));
+    end_accounts();
+}
+
+// ── Settings ───────────────────────────────────────────────────────────
+
+fn ctrl_tab(shell: &mut Shell, back: bool) {
+    shell.key(Key::Tab, Mods { ctrl: true, shift: back, ..Mods::default() });
+}
+
+#[test]
+fn settings_opens_from_the_menu_and_search_and_goes_through_its_sections() {
+    let mut f = fixture("settings-nav");
+    press(&mut f.shell, Key::Logo);
+    type_text(&mut f.shell, "settin");
+    assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Settings"));
+    press(&mut f.shell, Key::Enter);
+    let window = f.shell.settings().expect("Settings is open");
+    // Without accounts there is no User accounts section.
+    assert!(!window.sections.contains(&settings::Section::Users));
+    assert!(window.sections.contains(&settings::Section::Firewall));
+    let first = window.sections[0];
+    assert_eq!(window.section, first);
+    // Ctrl+Tab goes through the sections and round.
+    let count = window.sections.len();
+    for _ in 0..count {
+        ctrl_tab(&mut f.shell, false);
+    }
+    assert_eq!(f.shell.settings().unwrap().section, first);
+    ctrl_tab(&mut f.shell, true);
+    assert_eq!(f.shell.settings().unwrap().section, *f.shell.settings().unwrap().sections.last().unwrap());
+    // The legacy user has every right: the Firewall page opens at once.
+    let row = f.shell.settings().unwrap().nav_row(settings::Section::Firewall).unwrap();
+    click(&mut f.shell, center(row));
+    assert!(f.shell.firewall_panel().is_some());
+    assert!(f.shell.elevation_shown().is_none());
+    // It paints over the desktop, its list on the left.
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    let nav = f.shell.settings().unwrap().nav_rect();
+    assert_eq!(surface.get(nav.left + 2, nav.bottom - 4), Some(theme::WELL));
+    // The caption moves it; Alt+F4 closes it.
+    let caption = f.shell.settings().unwrap().caption_rect();
+    let (x, y) = (caption.left + 60, caption.top + 6);
+    f.shell.pointer_down(x, y, Button::Left, false, &[]);
+    f.shell.pointer_move(x + 25, y + 15);
+    f.shell.pointer_up(x + 25, y + 15, Button::Left, false);
+    assert_eq!(f.shell.settings().unwrap().caption_rect().left, caption.left + 25);
+    assert_eq!(f.shell.firewall_panel().unwrap().rect, f.shell.settings().unwrap().content_rect());
+    f.shell.key(Key::F4, Mods { alt: true, ..Mods::default() });
+    assert!(f.shell.settings().is_none());
+    // The close button closes it too.
+    f.shell.execute(Command::Settings(None), Place::Desktop);
+    let close = f.shell.settings().unwrap().close_rect();
+    click(&mut f.shell, center(close));
+    assert!(f.shell.settings().is_none());
+}
+
+#[test]
+fn administrators_sections_wait_for_an_administrator() {
+    let mut f = fixture("settings-admin");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    f.shell.open_settings(settings::Section::Firewall);
+    // Going to the section asks nothing yet: the page says what it needs.
+    assert!(f.shell.settings().unwrap().locked());
+    assert!(f.shell.elevation_shown().is_none() && f.shell.firewall_panel().is_none());
+    let unlock = f.shell.settings().unwrap().unlock_rect();
+    click(&mut f.shell, center(unlock));
+    assert!(f.shell.elevation_shown().is_some());
+    press(&mut f.shell, Key::Char('y'));
+    assert!(f.shell.firewall_panel().is_some());
+    // User accounts asks again; No leaves it locked, the Firewall open.
+    let row = f.shell.settings().unwrap().nav_row(settings::Section::Users).unwrap();
+    click(&mut f.shell, center(row));
+    assert!(f.shell.settings().unwrap().locked());
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.elevation_shown().is_some());
+    press(&mut f.shell, Key::Char('n'));
+    assert!(f.shell.users_panel().is_none() && f.shell.firewall_panel().is_some());
+    assert_eq!(f.shell.settings().unwrap().section, settings::Section::Users);
+    // Logging off closes it.
+    f.shell.log_off();
+    assert!(f.shell.settings().is_none());
+    end_accounts();
+}
+
+#[test]
+fn the_display_page_shows_a_mode_and_takes_it_back_without_an_answer() {
+    use crate::win32::adapter::{self, Mode, Takes};
+    let mut f = fixture("settings-display");
+    adapter::tests::install_memory(Takes::Now, Mode::new(1024, 768));
+    // The desktop's context menu has Display settings.
+    right_click(&mut f.shell, (900, 300));
+    click_item(&mut f.shell, "Display settings");
+    let page = f.shell.settings().and_then(|w| w.display.as_ref()).expect("the Display page");
+    assert_eq!(page.modes.len(), 3);
+    assert_eq!(page.selected_mode(), Some(Mode::new(1024, 768)));
+    // Up (the largest are first), Enter: 1280x1024 now, and the question.
+    press(&mut f.shell, Key::Up);
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(adapter::current((0, 0)), Mode::new(1280, 1024));
+    let generation = adapter::generation();
+    let page = f.shell.settings().unwrap().display.as_ref().unwrap();
+    assert_eq!(page.confirm.as_ref().map(|c| c.previous), Some(Mode::new(1024, 768)));
+    // Unanswered, it goes back.
+    let started = page.confirm.as_ref().unwrap().started;
+    let outcome = f.shell.display_page().unwrap().tick(started + std::time::Duration::from_secs(display::CONFIRM_SECONDS));
+    f.shell.display_outcome(outcome);
+    assert_eq!(adapter::current((0, 0)), Mode::new(1024, 768));
+    assert_eq!(adapter::generation(), generation + 1);
+    assert_eq!(adapter::saved(), None);
+    // Kept: it stays, and is the mode for the next start too.
+    press(&mut f.shell, Key::Up);
+    press(&mut f.shell, Key::Enter);
+    let keep = f.shell.settings().unwrap().display.as_ref().unwrap().keep_rect();
+    click(&mut f.shell, center(keep));
+    assert_eq!(adapter::current((0, 0)), Mode::new(1280, 1024));
+    assert_eq!(adapter::saved(), Some(Mode::new(1280, 1024)));
+    assert!(f.shell.settings().unwrap().display.as_ref().unwrap().confirm.is_none());
+    // The screen follows (the host's set_screen): the window stays on it.
+    f.shell.set_screen(800, 600);
+    let window = f.shell.settings().unwrap().rect;
+    assert!(window.right <= 800 && window.bottom <= 600 - TASKBAR_HEIGHT);
+}
+
+#[test]
+fn closing_settings_while_it_asks_takes_the_mode_back() {
+    use crate::win32::adapter::{self, Mode, Takes};
+    let mut f = fixture("settings-display-close");
+    adapter::tests::install_memory(Takes::Now, Mode::new(1024, 768));
+    f.shell.open_settings(settings::Section::Display);
+    press(&mut f.shell, Key::Up);
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(adapter::current((0, 0)), Mode::new(1280, 1024));
+    f.shell.key(Key::F4, Mods { alt: true, ..Mods::default() });
+    assert!(f.shell.settings().is_none());
+    assert_eq!(adapter::current((0, 0)), Mode::new(1024, 768), "unanswered is Revert");
+    // The close button, too.
+    f.shell.open_settings(settings::Section::Display);
+    press(&mut f.shell, Key::Up);
+    press(&mut f.shell, Key::Enter);
+    let close = f.shell.settings().unwrap().close_rect();
+    click(&mut f.shell, center(close));
+    assert_eq!(adapter::current((0, 0)), Mode::new(1024, 768));
+}
+
+#[test]
+fn a_firmware_display_keeps_the_choice_for_the_next_start() {
+    use crate::win32::adapter::{self, Mode, Takes};
+    let mut f = fixture("settings-display-next");
+    adapter::tests::install_memory(Takes::NextStart, Mode::new(1024, 768));
+    press(&mut f.shell, Key::Logo);
+    type_text(&mut f.shell, "screen res");
+    press(&mut f.shell, Key::Enter);
+    press(&mut f.shell, Key::Down);
+    press(&mut f.shell, Key::Enter);
+    let page = f.shell.settings().unwrap().display.as_ref().unwrap();
+    assert!(page.confirm.is_none(), "nothing to keep: the screen did not change");
+    assert!(page.message.as_deref().unwrap().contains("800 \u{d7} 600"));
+    assert_eq!(adapter::saved(), Some(Mode::new(800, 600)));
+    assert_eq!(adapter::current((0, 0)), Mode::new(1024, 768));
+}
+
+#[test]
+fn you_change_your_own_password_with_the_current_one() {
+    let mut f = fixture("settings-account");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    add_account("Bob", "pw", AccountType::Standard);
+    log_on_as(&mut f, 1, "pw");
+    press(&mut f.shell, Key::Logo);
+    type_text(&mut f.shell, "change your pass");
+    press(&mut f.shell, Key::Enter);
+    let window = f.shell.settings().expect("Settings is open");
+    assert_eq!(window.section, settings::Section::Account);
+    let page = window.account.as_ref().expect("the Your account page");
+    assert!(page.name == "Bob" && !page.admin);
+    // A wrong current password changes nothing.
+    type_text(&mut f.shell, "wrong");
+    press(&mut f.shell, Key::Tab);
+    type_text(&mut f.shell, "new");
+    press(&mut f.shell, Key::Tab);
+    type_text(&mut f.shell, "new");
+    press(&mut f.shell, Key::Enter);
+    let page = f.shell.settings().unwrap().account.as_ref().unwrap();
+    assert!(page.error.as_deref().unwrap().contains("not right"));
+    assert!(crate::win32::security::store::load().verify("Bob", "pw").is_some());
+    // The right one: changed, no administrator asked.
+    press(&mut f.shell, Key::Tab);
+    ctrl(&mut f.shell, 'a');
+    type_text(&mut f.shell, "pw");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.elevation_shown().is_none());
+    assert!(f.shell.settings().unwrap().account.as_ref().unwrap().done.is_some());
+    let accounts = crate::win32::security::store::load();
+    assert!(accounts.verify("Bob", "new").is_some() && accounts.verify("Bob", "pw").is_none());
+    // The section list has it first; Escape closes the window.
+    assert_eq!(f.shell.settings().unwrap().sections[0], settings::Section::Account);
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.settings().is_none());
     end_accounts();
 }

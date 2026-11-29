@@ -78,6 +78,9 @@ pub struct Panel {
     pub error: Option<String>,
     /// The caption is being dragged, grabbed at this offset.
     pub drag: Option<(i32, i32)>,
+    /// Shown as a page of the Settings window (`embed`): no frame or
+    /// caption of its own.
+    pub embedded: bool,
 }
 
 impl Panel {
@@ -85,7 +88,7 @@ impl Panel {
         let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), policy, selected: None, scroll: 0, adding: None, error: None, drag: None }
+        Self { rect: Rect::sized(x, y, w, h), policy, selected: None, scroll: 0, adding: None, error: None, drag: None, embedded: false }
     }
 
     /// Take a policy changed elsewhere (a prompt's answer), keeping the
@@ -108,7 +111,17 @@ impl Panel {
     }
 
     fn top(&self) -> i32 {
-        self.rect.top + 3 + CAPTION + 14
+        if self.embedded {
+            self.rect.top + 14
+        } else {
+            self.rect.top + 3 + CAPTION + 14
+        }
+    }
+
+    /// Show the panel as a page of the Settings window, filling `rect`.
+    pub fn embed(&mut self, rect: Rect) {
+        self.rect = rect;
+        self.embedded = true;
     }
 
     pub fn caption_rect(&self) -> Rect {
@@ -203,10 +216,10 @@ impl Panel {
         if !self.rect.contains(x, y) {
             return None;
         }
-        if self.close_rect().contains(x, y) {
+        if !self.embedded && self.close_rect().contains(x, y) {
             return Some(Hit::Close);
         }
-        if self.caption_rect().contains(x, y) {
+        if !self.embedded && self.caption_rect().contains(x, y) {
             return Some(Hit::Caption);
         }
         for setting in [Setting::Enabled, Setting::BlockAllInbound, Setting::Notify] {
@@ -474,7 +487,11 @@ impl Panel {
 
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
-        Shell::paint_frame(p, r, self.caption_rect(), "Firewall", None, true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
+        if self.embedded {
+            p.fill(r, theme::SURFACE);
+        } else {
+            Shell::paint_frame(p, r, self.caption_rect(), "Firewall", None, true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
+        }
         let (left, right, top) = (self.left(), self.right(), self.top());
         let settings = self.policy.settings;
         p.text(left, top, b"OTW Firewall", theme::TEXT, true);

@@ -42,6 +42,8 @@ pub enum Command {
     Firewall,
     /// The User Accounts window.
     Users,
+    /// The Settings window, on a section (its first one: `None`).
+    Settings(Option<super::settings::Section>),
     /// Start a program (or a shortcut's) with an administrator's rights.
     RunAsAdmin(VolPath),
     Lock,

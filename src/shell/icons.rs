@@ -25,6 +25,14 @@ pub enum Builtin {
     ShutDown,
     Shortcut,
     Shield,
+    /// Settings: a gear.
+    Settings,
+    /// A person (accounts).
+    User,
+    /// A screen (display settings).
+    Display,
+    /// A brick wall (the firewall).
+    Firewall,
 }
 
 const FOLDER: &str = "\
@@ -208,6 +216,82 @@ const SHIELD: &str = "\
 ......waaw......\
 .......ww.......";
 
+/// A gear, for Settings.
+const SETTINGS: &str = "\
+......llll......\
+..ll..lggl..ll..\
+.lggllggggllggl.\
+.lggggggggggggl.\
+..lggggllggggl..\
+..lgggl..lgggl..\
+llggl......lggll\
+lgggl......lgggl\
+lgggl......lgggl\
+llggl......lggll\
+..lgggl..lgggl..\
+..lggggllggggl..\
+.lggggggggggggl.\
+.lggllggggllggl.\
+..ll..lggl..ll..\
+......llll......";
+
+/// A person's head and shoulders, for accounts.
+const USER: &str = "\
+................\
+......aaaa......\
+.....aaaaaa.....\
+....aaaaaaaa....\
+....aaaaaaaa....\
+....aaaaaaaa....\
+.....aaaaaa.....\
+......aaaa......\
+................\
+....aaaaaaaa....\
+..aaaaaaaaaaaa..\
+.aaaaaaaaaaaaaa.\
+.aaaaaaaaaaaaaa.\
+.aaaaaaaaaaaaaa.\
+.aaaaaaaaaaaaaa.\
+................";
+
+/// A screen on its stand, for display settings.
+const DISPLAY: &str = "\
+................\
+LLLLLLLLLLLLLLLL\
+LddddddddddddddL\
+LdaaaaaaaaaaaadL\
+LdaaaaaaaaaaaadL\
+LdaaaaaaaaaaaadL\
+LdaaaaaaaaaaaadL\
+LdaaaaaaaaaaaadL\
+LdaaaaaaaaaaaadL\
+LdaaaaaaaaaaaadL\
+LddddddddddddddL\
+LLLLLLLLLLLLLLLL\
+......LddL......\
+......LddL......\
+...LLLLLLLLLL...\
+................";
+
+/// A brick wall, for the firewall.
+const FIREWALL: &str = "\
+................\
+oooooooooooooooo\
+oyyyyyyoyyyyyyyo\
+oyyyyyyoyyyyyyyo\
+oooooooooooooooo\
+oyyyoyyyyyyyoyyo\
+oyyyoyyyyyyyoyyo\
+oooooooooooooooo\
+oyyyyyyoyyyyyyyo\
+oyyyyyyoyyyyyyyo\
+oooooooooooooooo\
+oyyyoyyyyyyyoyyo\
+oyyyoyyyyyyyoyyo\
+oooooooooooooooo\
+................\
+................";
+
 /// The shortcut overlay arrow, drawn at the icon's bottom-left.
 const SHORTCUT: &str = "\
 kkkkkkkk\
@@ -263,6 +347,10 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::ShutDown => SHUT_DOWN,
         Builtin::Shortcut => SHORTCUT,
         Builtin::Shield => SHIELD,
+        Builtin::Settings => SETTINGS,
+        Builtin::User => USER,
+        Builtin::Display => DISPLAY,
+        Builtin::Firewall => FIREWALL,
     })
 }
 
@@ -383,6 +471,10 @@ mod tests {
             Builtin::Computer,
             Builtin::Picture,
             Builtin::Shortcut,
+            Builtin::Settings,
+            Builtin::User,
+            Builtin::Display,
+            Builtin::Firewall,
         ] {
             let bitmap = builtin(icon);
             assert_eq!(bitmap.pixels.len() as i32, bitmap.width * bitmap.height);

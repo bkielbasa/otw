@@ -5,7 +5,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
@@ -93,6 +93,9 @@ pub fn run(system: &System) -> ! {
     shell.set_screen(width as i32, height as i32);
     // Someone logs on first (or makes the first account).
     shell.enable_accounts(Box::new(otw_vm::shell::DriveAccounts));
+    // What the computer has, for Settings' About page.
+    let disks = system.disks.clone();
+    shell.set_facts(Box::new(move || facts(&disks)));
     // Programs' system prompts (the firewall's questions) are shown here.
     otw_vm::win32::prompt::attach_host();
     log!("OTW kernel: shell ready in {} ms ({} ms since start)", (apic::now_us() - started) / 1000, crate::ms_since_start());
@@ -134,6 +137,30 @@ pub fn run(system: &System) -> ! {
             end_session(&user);
         }
     }
+}
+
+/// The processor, memory, disks and network, as Settings' About page
+/// shows them.
+fn facts(disks: &[String]) -> Vec<(String, String)> {
+    let mut brand = Vec::new();
+    for leaf in 0x8000_0002u32..=0x8000_0004 {
+        for word in crate::arch::cpuid(leaf, 0) {
+            brand.extend_from_slice(&word.to_le_bytes());
+        }
+    }
+    let brand = String::from_utf8_lossy(&brand).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string();
+    let cpus = apic::cpu_count();
+    let processor = if brand.is_empty() { format!("{cpus} processors") } else { format!("{brand} ({cpus} processors)") };
+    let (total, free) = crate::memory();
+    let size = |b: usize| otw_vm::shell::about::size_text(b as u64);
+    let mut rows = vec![
+        (String::from("Processor"), processor),
+        (String::from("Memory"), format!("{} ({} free)", size(total), size(free))),
+        (String::from("Disks"), if disks.is_empty() { String::from("none") } else { disks.join("\n") }),
+        (String::from("Network"), crate::net::summary().unwrap_or_else(|| String::from("no network card this kernel drives"))),
+    ];
+    rows.push((String::from("Kernel"), String::from("OTW's own, on bare metal (UEFI)")));
+    rows
 }
 
 /// Start a program the shell asked for, as a task of its own (the desktop

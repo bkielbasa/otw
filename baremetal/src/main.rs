@@ -92,6 +92,11 @@ pub struct System {
     pub notes: Vec<String>,
 }
 
+/// The kernel's memory: all of it, and what is free.
+pub fn memory() -> (usize, usize) {
+    (HEAP.total(), HEAP.free_bytes())
+}
+
 static BOOT_INFO: AtomicPtr<BootInfo> = AtomicPtr::new(null_mut());
 /// The time-stamp counter when the firmware started the kernel.
 static BOOT_TSC: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);

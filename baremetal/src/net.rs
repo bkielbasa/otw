@@ -326,6 +326,19 @@ fn from_endpoint(endpoint: IpEndpoint) -> SocketAddr {
     }
 }
 
+/// The network card, its hardware address and the address DHCP gave, for
+/// Settings' About page.
+pub fn summary() -> Option<alloc::string::String> {
+    let guard = STACK.lock();
+    let stack = guard.as_ref()?;
+    let m = stack.card.nic.mac();
+    let address = match stack.address {
+        Some(address) => alloc::format!("{address}"),
+        None => alloc::string::String::from("no address yet"),
+    };
+    Some(alloc::format!("{} ({:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}), {address}", stack.card.nic.name(), m[0], m[1], m[2], m[3], m[4], m[5]))
+}
+
 /// Whether there is a network.
 pub fn available() -> bool {
     STACK.lock().is_some()
