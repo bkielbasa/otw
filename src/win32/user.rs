@@ -534,31 +534,8 @@ pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
     }
     let frame = frame_width(window.style, window.ex_style);
     if window.style & WS_THICKFRAME != 0 && !window.maximized {
-        let corner = 16;
-        let on_left = x < frame;
-        let on_right = x >= window.width - frame;
-        let on_top = y < frame;
-        let on_bottom = y >= window.height - frame;
-        if on_top || on_bottom || on_left || on_right {
-            let near_left = x < corner;
-            let near_right = x >= window.width - corner;
-            let near_top = y < corner;
-            let near_bottom = y >= window.height - corner;
-            return match (
-                on_top || (near_top && (on_left || on_right)),
-                on_bottom || (near_bottom && (on_left || on_right)),
-                on_left || (near_left && (on_top || on_bottom)),
-                on_right || (near_right && (on_top || on_bottom)),
-            ) {
-                (true, _, true, _) => HTTOPLEFT,
-                (true, _, _, true) => HTTOPRIGHT,
-                (_, true, true, _) => HTBOTTOMLEFT,
-                (_, true, _, true) => HTBOTTOMRIGHT,
-                (true, _, _, _) => HTTOP,
-                (_, true, _, _) => HTBOTTOM,
-                (_, _, true, _) => HTLEFT,
-                _ => HTRIGHT,
-            };
+        if let Some(hit) = crate::win32::cursor::frame_hit(Rect::sized(0, 0, window.width, window.height), x, y, frame, crate::win32::cursor::CORNER) {
+            return hit;
         }
     } else if x < frame || y < frame || x >= window.width - frame || y >= window.height - frame {
         return HTBORDER;
@@ -1682,10 +1659,41 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
             } else {
                 0
             },
+            // As Windows' own classes: the I-beam over text, else the arrow.
+            cursor: builtin_class_cursor(name).handle(),
             atom,
             ..GuestClass::default()
         });
     }
+}
+
+/// The cursor of a built-in control class.
+fn builtin_class_cursor(name: &str) -> crate::win32::cursor::Shape {
+    use crate::win32::cursor::Shape;
+    if name.eq_ignore_ascii_case("Edit") || name.eq_ignore_ascii_case("RICHEDIT") {
+        Shape::IBeam
+    } else {
+        Shape::Arrow
+    }
+}
+
+/// DefWindowProc's WM_SETCURSOR for a window that is not a child whose
+/// parent set the cursor: the class's cursor over the client area, the
+/// resize cursors over the sizing borders, the arrow elsewhere. Returns
+/// whether it set one (TRUE stops further processing).
+pub fn default_set_cursor(gui: &mut GuiState, hwnd: u32, hit: i32) -> bool {
+    use crate::win32::cursor::Shape;
+    if hit == HTCLIENT {
+        let class = gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
+        let cursor = find_class(gui, &class).map(|c| c.cursor).unwrap_or(0);
+        if cursor == 0 {
+            return false;
+        }
+        gui.cursor_handle = cursor;
+        return true;
+    }
+    gui.cursor_handle = Shape::for_hit_test(hit).unwrap_or(Shape::Arrow).handle();
+    true
 }
 
 fn find_class<'a>(gui: &'a GuiState, class_va_or_name: &str) -> Option<&'a GuestClass> {
@@ -2885,7 +2893,7 @@ pub fn def_window_proc<M: GuestMemory + ?Sized>(
             if parent != 0 && send(ctx, memory, parent, WM_SETCURSOR, wparam, lparam) != 0 {
                 return 1;
             }
-            0
+            default_set_cursor(&mut ctx.shared.borrow_mut().gui, hwnd, lo(lparam)) as u32
         }
         WM_ACTIVATE => {
             if lo(wparam) != 0 && hi(wparam) == 0 {
@@ -3273,7 +3281,8 @@ fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event:
                 }
             }
             let capture = ctx.shared.borrow().gui.capture;
-            let (target, hit) = if capture != 0 && is_window(ctx, capture) {
+            let captured = capture != 0 && is_window(ctx, capture);
+            let (target, hit) = if captured {
                 (capture, HTCLIENT)
             } else {
                 let top = top_level_at(&ctx.shared.borrow().gui, x, y);
@@ -3288,6 +3297,9 @@ fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event:
                     .map(|w| w.disabled)
                     .unwrap_or(false);
                 if disabled {
+                    // Over a window a modal dialog disabled: the arrow (as
+                    // DefWindowProc gives for HTERROR).
+                    ctx.shared.borrow_mut().gui.cursor_handle = crate::win32::cursor::Shape::Arrow.handle();
                     if button.is_some() && down {
                         let popup = modal_popup_for(&ctx.shared.borrow().gui, top);
                         if let Some(popup) = popup {
@@ -3371,14 +3383,18 @@ fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event:
                     }
                 }
             }
-            let _ = send(
-                ctx,
-                memory,
-                target,
-                WM_SETCURSOR,
-                target,
-                make_long(hit, (WM_MOUSEMOVE + msg_base) as i32),
-            );
+            // While a window has the mouse captured, the cursor is left as
+            // it is (Windows sends no WM_SETCURSOR then).
+            if !captured {
+                let _ = send(
+                    ctx,
+                    memory,
+                    target,
+                    WM_SETCURSOR,
+                    target,
+                    make_long(hit, (WM_MOUSEMOVE + msg_base) as i32),
+                );
+            }
             let mut shared = ctx.shared.borrow_mut();
             let flags = key_flags(&shared.gui);
             let mut message = if hit == HTCLIENT {
@@ -4306,20 +4322,7 @@ fn move_size_loop<M: GuestMemory + ?Sized>(
                 let mut rect = start;
                 match hit {
                     HTCAPTION => rect = rect.offset(dx, dy),
-                    _ => {
-                        if matches!(hit, HTLEFT | HTTOPLEFT | HTBOTTOMLEFT) {
-                            rect.left = (start.left + dx).min(start.right - 112);
-                        }
-                        if matches!(hit, HTRIGHT | HTTOPRIGHT | HTBOTTOMRIGHT) {
-                            rect.right = (start.right + dx).max(start.left + 112);
-                        }
-                        if matches!(hit, HTTOP | HTTOPLEFT | HTTOPRIGHT) {
-                            rect.top = (start.top + dy).min(start.bottom - 27);
-                        }
-                        if matches!(hit, HTBOTTOM | HTBOTTOMLEFT | HTBOTTOMRIGHT) {
-                            rect.bottom = (start.bottom + dy).max(start.top + 27);
-                        }
-                    }
+                    _ => rect = crate::win32::cursor::resized(start, hit, dx, dy, (112, 27)),
                 }
                 // Keep the caption reachable.
                 let rect = if hit == HTCAPTION {
@@ -6233,8 +6236,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             ok(1)
         }
         "ClipCursor" => ok(1),
-        "SetCursor" => ok(0),
-        "GetCursor" => ok(0),
+        "SetCursor" => {
+            let mut shared = ctx.shared.borrow_mut();
+            ok(std::mem::replace(&mut shared.gui.cursor_handle, args[0]))
+        }
+        "GetCursor" => ok(ctx.shared.borrow().gui.cursor_handle),
         "GetDoubleClickTime" => ok(500),
         "GetKBCodePage" => ok(437),
 
@@ -6527,6 +6533,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             ok(copied as u32)
         }
         "LoadCursorA" => {
+            // The system cursors (IDC_ARROW, IDC_SIZEWE and so on): one
+            // shared handle each.
+            if let Some(shape) = (args[1] < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
+                return ok(shape.handle());
+            }
             let mut shared = ctx.shared.borrow_mut();
             let handle = shared.alloc_handle();
             ok(handle | 0x0050_0000)
@@ -6544,6 +6555,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             if args[2] == 1 {
                 // IMAGE_ICON
                 return ok(load_icon(ctx, memory, args[0], args[1]));
+            }
+            // IMAGE_CURSOR: the system's OCR_* cursors.
+            if args[2] == 2 && args[5] & 0x10 == 0 {
+                if let Some(shape) = (args[1] < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
+                    return ok(shape.handle());
+                }
             }
             let mut shared = ctx.shared.borrow_mut();
             let handle = shared.alloc_handle();
@@ -7237,6 +7254,91 @@ mod tests {
         assert_eq!(call(&mut memory, "ChangeDisplaySettingsA", &[0x1000, 0]), Some(0));
         assert_eq!(ctx.shared.borrow().gui.screen, (800, 600));
         assert_eq!(call(&mut memory, "GetSystemMetrics", &[0]), Some(800));
+    }
+
+    #[test]
+    fn system_cursors_load_as_shared_handles_and_set_cursor_swaps_them() {
+        use crate::kernel::pe::ImportName;
+        use crate::win32::cursor::{Shape, IDC_ARROW, IDC_SIZENESW, IDC_SIZENS, IDC_SIZEWE};
+        let ctx = ApiContext::default();
+        let mut memory = Sparse(Default::default(), 1);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        let we = call(&mut memory, "LoadCursorA", &[0, IDC_SIZEWE]);
+        assert_eq!(Shape::of_handle(we), Shape::SizeWe);
+        assert_eq!(call(&mut memory, "LoadCursorA", &[0, IDC_SIZEWE]), we, "one handle each");
+        assert_eq!(Shape::of_handle(call(&mut memory, "LoadCursorA", &[0, IDC_SIZENESW])), Shape::SizeNesw);
+        // LoadImage(IMAGE_CURSOR, LR_SHARED) of an OCR_ number: the same.
+        assert_eq!(call(&mut memory, "LoadImageA", &[0, IDC_SIZENS, 2, 0, 0, 0x8000]), Shape::SizeNs.handle());
+        // SetCursor returns the cursor before; GetCursor the one now.
+        assert_eq!(call(&mut memory, "GetCursor", &[]), call(&mut memory, "LoadCursorA", &[0, IDC_ARROW]));
+        assert_eq!(call(&mut memory, "SetCursor", &[we]), Shape::Arrow.handle());
+        assert_eq!(call(&mut memory, "GetCursor", &[]), we);
+        assert_eq!(call(&mut memory, "SetCursor", &[0]), we);
+        assert_eq!(crate::win32::cursor::program_shape(&ctx.shared.borrow()), Shape::Hidden);
+    }
+
+    #[test]
+    fn def_window_proc_sets_the_resize_cursor_a_border_hit_code_names() {
+        use crate::win32::cursor::Shape;
+        use crate::win32::GuestClass;
+        let ctx = ApiContext::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.classes.push(GuestClass { name: "Frame".into(), cursor: Shape::Cross.handle(), ..Default::default() });
+            shared.gui.classes.push(GuestClass { name: "Bare".into(), ..Default::default() });
+            shared.gui.windows.push(GuestWindow { hwnd: 0x300, class: "Frame".into(), style: WS_THICKFRAME, width: 300, height: 200, ..Default::default() });
+            shared.gui.windows.push(GuestWindow { hwnd: 0x400, class: "Bare".into(), width: 300, height: 200, ..Default::default() });
+        }
+        let mut memory = Sparse(Default::default(), 1);
+        let shape = || Shape::of_handle(ctx.shared.borrow().gui.cursor_handle);
+        for (hit, expected) in [
+            (HTLEFT, Shape::SizeWe),
+            (HTRIGHT, Shape::SizeWe),
+            (HTTOP, Shape::SizeNs),
+            (HTBOTTOM, Shape::SizeNs),
+            (HTTOPLEFT, Shape::SizeNwse),
+            (HTBOTTOMRIGHT, Shape::SizeNwse),
+            (HTTOPRIGHT, Shape::SizeNesw),
+            (HTBOTTOMLEFT, Shape::SizeNesw),
+            (HTCAPTION, Shape::Arrow),
+            (HTCLIENT, Shape::Cross),
+        ] {
+            let set = def_window_proc(&ctx, &mut memory, 0x300, WM_SETCURSOR, 0x300, make_long(hit, WM_MOUSEMOVE as i32));
+            assert_eq!(set, 1, "{hit}");
+            assert_eq!(shape(), expected, "{hit}");
+        }
+        // A class without a cursor leaves it to the program: unchanged,
+        // and FALSE.
+        assert_eq!(def_window_proc(&ctx, &mut memory, 0x400, WM_SETCURSOR, 0x400, make_long(HTCLIENT, WM_MOUSEMOVE as i32)), 0);
+        assert_eq!(shape(), Shape::Cross);
+    }
+
+    #[test]
+    fn edit_controls_show_the_i_beam_and_other_controls_the_arrow() {
+        use crate::win32::cursor::Shape;
+        let ctx = ApiContext::default();
+        ensure_builtin_classes(&ctx);
+        let gui = &ctx.shared.borrow().gui;
+        assert_eq!(Shape::of_handle(find_class(gui, "Edit").unwrap().cursor), Shape::IBeam);
+        assert_eq!(Shape::of_handle(find_class(gui, "Button").unwrap().cursor), Shape::Arrow);
+    }
+
+    #[test]
+    fn a_sizable_frame_reports_its_edges_and_corners() {
+        let window = GuestWindow { style: WS_THICKFRAME | WS_CAPTION, width: 300, height: 200, ..Default::default() };
+        let frame = frame_width(window.style, 0);
+        assert_eq!(nc_hit_test(&window, 0, 100), HTLEFT);
+        assert_eq!(nc_hit_test(&window, 299, 100), HTRIGHT);
+        assert_eq!(nc_hit_test(&window, 150, 0), HTTOP);
+        assert_eq!(nc_hit_test(&window, 150, 199), HTBOTTOM);
+        assert_eq!(nc_hit_test(&window, 0, 0), HTTOPLEFT);
+        assert_eq!(nc_hit_test(&window, 299, 0), HTTOPRIGHT);
+        assert_eq!(nc_hit_test(&window, 0, 199), HTBOTTOMLEFT);
+        assert_eq!(nc_hit_test(&window, 299, 199), HTBOTTOMRIGHT);
+        assert_eq!(nc_hit_test(&window, 150, frame + 5), HTCAPTION);
+        // Maximized: no borders to size by.
+        let maximized = GuestWindow { maximized: true, ..window };
+        assert_ne!(nc_hit_test(&maximized, 0, 100), HTLEFT);
     }
 
     #[test]

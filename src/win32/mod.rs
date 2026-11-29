@@ -36,6 +36,7 @@ pub mod commctrl;
 pub mod commdlg;
 pub mod controls;
 pub mod crt;
+pub mod cursor;
 pub mod cxx;
 pub mod gdi;
 pub mod gfx;
@@ -510,6 +511,8 @@ pub struct GuiState {
     pub last_input: u64,
     /// Last known cursor position in screen coordinates.
     pub cursor: (i32, i32),
+    /// The cursor SetCursor last set (HCURSOR; 0 hides the pointer).
+    pub cursor_handle: u32,
     /// Virtual key state, bit 0x80 = down, bit 0x01 = toggled.
     pub keys: Vec<u8>,
     pub capture: u32,
@@ -598,6 +601,7 @@ impl Default for GuiState {
             input: VecDeque::new(),
             last_input: 0,
             cursor: (0, 0),
+            cursor_handle: crate::win32::cursor::Shape::Arrow.handle(),
             keys: vec![0; 256],
             capture: 0,
             hooks: Vec::new(),
