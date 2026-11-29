@@ -95,6 +95,10 @@ pub enum NetError {
 /// A socket the system keeps.
 pub type SocketId = u64;
 
+/// Whether a connection from this address may be made to a listener (the
+/// firewall's answer, asked before the connection is made).
+pub type NetFilter = alloc::sync::Arc<dyn Fn(core::net::SocketAddr) -> bool + Send + Sync>;
+
 /// TCP/IP as the kernel provides it. Nothing here waits: what is not
 /// ready yet is `WouldBlock` (the library waits, see `net`), except
 /// `resolve`, which asks the name servers and waits for an answer.
@@ -108,6 +112,12 @@ pub trait Network: Send + Sync {
     fn tcp_connected(&self, socket: SocketId) -> Result<(), NetError>;
     fn tcp_listen(&self, at: core::net::SocketAddr) -> Result<SocketId, NetError>;
     fn tcp_accept(&self, listener: SocketId) -> Result<(SocketId, core::net::SocketAddr), NetError>;
+    /// Ask `filter` about each connection from another computer before it
+    /// is made (None: take all); one it turns down gets no answer.
+    fn tcp_filter(&self, _listener: SocketId, _filter: Option<NetFilter>) {}
+    /// Stealth on or off: whether connection requests to closed ports and
+    /// datagrams nobody takes go unanswered (the firewall is on).
+    fn stealth(&self, _on: bool) {}
     fn udp_bind(&self, at: core::net::SocketAddr) -> Result<SocketId, NetError>;
     /// Send (to `to`, for a datagram socket not connected).
     fn send(&self, socket: SocketId, data: &[u8], to: Option<core::net::SocketAddr>) -> Result<usize, NetError>;

@@ -16,6 +16,7 @@ use std::{
     fmt,
     io::{self, Read, Write},
     net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs, UdpSocket},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -171,8 +172,22 @@ fn connection_allowed(program: &str, local: Option<SocketAddrV4>, from: SocketAd
     }
 }
 
+/// Have the system ask `filter` before it makes a connection from another
+/// computer to `listener` (a connection the firewall refuses is then never
+/// made: the other computer gets no answer, as from Windows). With `std`
+/// the host's system makes connections first; `accept_allowed` closes
+/// those the firewall refuses.
+fn guard_listener(listener: &TcpListener, filter: firewall::InboundFilter) {
+    #[cfg(not(feature = "std"))]
+    let _ = listener.set_filter(Some(filter));
+    #[cfg(feature = "std")]
+    let _ = (listener, filter);
+}
+
 /// Accept the next connection the firewall lets in: others are closed.
 fn accept_allowed(listener: &TcpListener, program: &str) -> io::Result<(TcpStream, SocketAddr)> {
+    // What the system's filter uses stays the policy in force.
+    firewall::keep_current();
     let local = listener.local_addr().ok().and_then(ipv4);
     loop {
         let (stream, from) = listener.accept()?;
@@ -672,9 +687,15 @@ fn dispatch_once<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name
             if !supported {
                 return Some(fail(&mut shared.winsock, WSAEOPNOTSUPP, count));
             }
+            // The firewall does not refuse listening (Windows' does not
+            // either): it asks the user about a program with no rule, and
+            // from now on decides each connection from another computer
+            // before it is made.
             let local = shared.winsock.sockets[&args[0]].local_addr.unwrap_or(ANY);
-            if !firewall::check_listen(&shared.winsock.program, Transport::Tcp, local) {
-                return Some(fail(&mut shared.winsock, WSAEACCES, count));
+            firewall::check_listen(&shared.winsock.program, Transport::Tcp, local);
+            let filter = firewall::inbound_filter(&shared.winsock.program, Transport::Tcp, local);
+            if let GuestSocket::TcpListener { listener, .. } = &shared.winsock.sockets[&args[0]].kind {
+                guard_listener(listener, filter);
             }
             ok(&mut shared.winsock, 0, count)
         }
@@ -1304,15 +1325,18 @@ fn bind<M: GuestMemory + ?Sized>(
         return fail(&mut shared.winsock, WSAEAFNOSUPPORT, count);
     }
     // A datagram socket bound to a port of its own waits for others: the
-    // firewall says whether it may (a stream socket is asked at listen).
+    // firewall asks the user about a program with no rule (a stream socket
+    // is asked about at listen). Binding is not refused, as on Windows;
+    // datagrams the firewall blocks are dropped when they come.
     let listens = kind == SOCK_DGRAM && address.port() != 0;
-    if listens && !firewall::check_listen(&shared.winsock.program, Transport::Udp, address) {
-        return fail(&mut shared.winsock, WSAEACCES, count);
+    if listens {
+        firewall::check_listen(&shared.winsock.program, Transport::Udp, address);
     }
     let bound = match kind {
-        SOCK_STREAM => TcpListener::bind(address).map(|listener| GuestSocket::TcpListener {
-            listener,
-            pending: VecDeque::new(),
+        SOCK_STREAM => TcpListener::bind(address).map(|listener| {
+            // Not listening yet: no connection from elsewhere is made.
+            guard_listener(&listener, Arc::new(|_| false));
+            GuestSocket::TcpListener { listener, pending: VecDeque::new() }
         }),
         SOCK_DGRAM => UdpSocket::bind(address).map(GuestSocket::Udp),
         _ => return fail(&mut shared.winsock, WSAEPROTONOSUPPORT, count),
@@ -2478,23 +2502,24 @@ mod tests {
     }
 
     #[test]
-    fn blocked_programs_cannot_listen_on_the_network() {
+    fn blocked_programs_listen_but_nothing_gets_in() {
+        // As on Windows: a program blocked by a rule (or by a port rule)
+        // still listens (a server does not fail to start), and connections
+        // and datagrams from other computers are dropped when they come.
         with_rules(vec![rule(None, firewall::Direction::In, firewall::Action::Block)]);
         let (ctx, mut memory) = started();
-        // TCP: binding works (clients bind too); listening is refused.
         put_sockaddr(&mut memory, 0x2000, "0.0.0.0:0");
         let tcp = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
         assert_eq!(invoke(&ctx, &mut memory, "bind", &[tcp, 0x2000, 16]).value, 0);
-        assert_eq!(invoke(&ctx, &mut memory, "listen", &[tcp, 5]).value, SOCKET_ERROR);
-        assert_eq!(last_error(&ctx), WSAEACCES);
-        // UDP on a port of its own: binding is refused (port 0 is a client).
+        assert_eq!(invoke(&ctx, &mut memory, "listen", &[tcp, 5]).value, 0);
         let port = UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
         put_sockaddr(&mut memory, 0x2100, &format!("0.0.0.0:{port}"));
         let udp = invoke(&ctx, &mut memory, "socket", &[2, 2, 0]).value;
-        assert_eq!(invoke(&ctx, &mut memory, "bind", &[udp, 0x2100, 16]).value, SOCKET_ERROR);
-        assert_eq!(last_error(&ctx), WSAEACCES);
-        let client = invoke(&ctx, &mut memory, "socket", &[2, 2, 0]).value;
-        assert_eq!(invoke(&ctx, &mut memory, "bind", &[client, 0x2000, 16]).value, 0);
+        assert_eq!(invoke(&ctx, &mut memory, "bind", &[udp, 0x2100, 16]).value, 0);
+        let from = SocketAddr::V4("10.0.0.9:9".parse().unwrap());
+        assert!(!connection_allowed("C:\\APP.EXE", None, from));
+        let filter = firewall::inbound_filter("C:\\APP.EXE", Transport::Tcp, "0.0.0.0:80".parse().unwrap());
+        assert!(!filter(from));
         // On loopback only, listening is fine.
         put_sockaddr(&mut memory, 0x2200, "127.0.0.1:0");
         let local = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;

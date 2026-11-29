@@ -138,7 +138,7 @@ impl PolicyStore for RegistryStore {
         for (name, text) in set {
             registry::set_string(RULES_KEY, &name, text.as_bytes());
         }
-        super::forget_cached();
+        super::forget_cached(policy);
     }
 
     fn generation(&self) -> u64 {

@@ -157,6 +157,14 @@ impl Drop for Socket {
     }
 }
 
+/// Whether other computers' connection requests to closed ports and
+/// datagrams nobody takes go unanswered (OTW's own: std has no such thing).
+pub fn set_stealth(on: bool) {
+    if let Ok(net) = network() {
+        net.stealth(on);
+    }
+}
+
 pub struct TcpStream(Socket);
 pub struct TcpListener(Socket);
 pub struct UdpSocket(Socket);
@@ -270,6 +278,12 @@ impl TcpListener {
     }
     pub fn set_nonblocking(&self, on: bool) -> io::Result<()> {
         self.0.nonblocking.store(on, Ordering::Relaxed);
+        Ok(())
+    }
+    /// Have the system ask `filter` before a connection from another
+    /// computer is made (OTW's own: std has no such thing).
+    pub fn set_filter(&self, filter: Option<super::NetFilter>) -> io::Result<()> {
+        network()?.tcp_filter(self.0.id, filter);
         Ok(())
     }
 }

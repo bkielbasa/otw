@@ -19,15 +19,16 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod frames;
 pub mod policy;
 pub mod rule_string;
 pub mod store;
 
 use std::{
     cell::RefCell,
-    net::SocketAddrV4,
+    net::{SocketAddr, SocketAddrV4},
     rc::Rc,
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
 };
 
 pub use policy::{decide, Action, Addresses, Decision, Direction, Policy, Ports, Protocol, Request, Rule, Settings, Transport};
@@ -58,12 +59,93 @@ pub fn current() -> Rc<Policy> {
     // Reading may have taken another process's change (and so a newer
     // generation): the one seen before reading is the one it is good for.
     CACHE.with(|c| *c.borrow_mut() = Some((generation, policy.clone())));
+    publish(generation, &policy);
     policy
 }
 
-/// Read the policy again next time (it was just saved).
-pub(crate) fn forget_cached() {
+/// The policy as last read by any thread, and the registry's shared
+/// generation then: what decides connections before they are made
+/// (`inbound_filter`), off the programs' threads.
+static LATEST: Mutex<Option<(u64, Arc<Policy>)>> = Mutex::new(None);
+
+/// Make `policy` (good for `generation`) the one `inbound_filter`s use,
+/// unless a newer one is there already; the system's stealth follows the
+/// firewall being on.
+fn publish(generation: u64, policy: &Policy) {
+    if publish_into(&LATEST, generation, policy) {
+        #[cfg(not(feature = "std"))]
+        std::net::set_stealth(policy.settings.enabled);
+    }
+}
+
+/// Put `policy` in `slot` unless what is there is newer; whether it was.
+fn publish_into(slot: &Mutex<Option<(u64, Arc<Policy>)>>, generation: u64, policy: &Policy) -> bool {
+    let mut latest = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    let newer = latest.as_ref().is_none_or(|(seen, _)| *seen <= generation);
+    if newer {
+        *latest = Some((generation, Arc::new(policy.clone())));
+    }
+    newer
+}
+
+/// The policy `inbound_filter`s use.
+fn latest() -> Option<Arc<Policy>> {
+    LATEST.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|(_, policy)| policy.clone())
+}
+
+/// Whether the firewall lets a connection from `from` in to `program`
+/// listening at `local` under `policy` (none read yet: no). The user is
+/// not asked here: a program with no rule was asked about when it
+/// started listening, and until the answer only Allow lets in.
+pub fn admits(policy: Option<&Policy>, program: &str, transport: Transport, local: SocketAddrV4, from: SocketAddr) -> bool {
+    let SocketAddr::V4(from) = from else {
+        return true;
+    };
+    let request = request(program, Direction::In, transport, local, Some(from));
+    if request.is_loopback() {
+        return true;
+    }
+    let Some(policy) = policy else {
+        return false;
+    };
+    let allowed = decide(policy, &request) == Decision::Allow;
+    if !allowed {
+        log_block(&request, "dropped before connecting");
+    }
+    allowed
+}
+
+/// What the system asks before a connection from another computer is
+/// made to `program`'s listener at `local`: the policy in force then,
+/// as the programs last read it (`keep_current` keeps that fresh), not
+/// the registry (the system asks off the program's thread).
+pub fn inbound_filter(program: &str, transport: Transport, local: SocketAddrV4) -> InboundFilter {
+    let program = String::from(program);
+    Arc::new(move |from| {
+        // Tests put their policy in place on their own thread.
+        #[cfg(test)]
+        if let Some(policy) = TEST_POLICY.with(|p| p.borrow().clone()) {
+            return admits(Some(&policy), &program, transport, local, from);
+        }
+        admits(latest().as_deref(), &program, transport, local, from)
+    })
+}
+
+/// See `inbound_filter`.
+pub type InboundFilter = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
+
+/// Read the policy again if it changed, for `inbound_filter`s: called
+/// while a program waits for connections.
+pub fn keep_current() {
+    if TEST_POLICY.with(|p| p.borrow().is_none()) {
+        current();
+    }
+}
+
+/// Read the policy again next time (`saved` was just saved).
+pub(crate) fn forget_cached(saved: &Policy) {
     CACHE.with(|c| *c.borrow_mut() = None);
+    publish(registry::shared_generation(), saved);
 }
 
 /// Use `policy` instead of the registry's on this thread (`None`: the
@@ -158,19 +240,21 @@ impl Gate {
         Self { asked: Vec::new(), told: Vec::new() }
     }
 
-    /// A program starts listening (`request.remote` none). Returns whether
-    /// it may: no only for a Block. When the user is to be asked, it may,
-    /// but what comes from other computers stays blocked until the answer.
+    /// A program starts listening (`request.remote` none). It always
+    /// may, as on Windows: what the firewall blocks is what comes from
+    /// other computers (`inbound`), which the program is not told about.
+    /// Returns whether that can get in yet (no: blocked by a rule, or the
+    /// user is being asked).
     pub fn listen(&mut self, policy: &Policy, prompter: &mut dyn Prompter, request: &Request<'_>) -> bool {
         match decide(policy, request) {
             Decision::Allow => true,
             Decision::Block => {
-                log_block(request, "rule or setting");
+                log_block(request, "connections from other computers will be dropped");
                 false
             }
             Decision::Ask => {
                 self.ask(prompter, request);
-                true
+                false
             }
         }
     }
@@ -300,7 +384,8 @@ fn request(program: &str, direction: Direction, transport: Transport, local: Soc
     Request { program, direction, transport, local, remote }
 }
 
-/// Whether `program` may start listening on `local`.
+/// `program` starts listening on `local` (asking the user about it when
+/// there is no rule): whether what comes from other computers can get in.
 pub fn check_listen(program: &str, transport: Transport, local: SocketAddrV4) -> bool {
     let request = request(program, Direction::In, transport, local, None);
     if request.is_loopback() {
@@ -388,12 +473,12 @@ mod tests {
         let mut gate = Gate::new();
         let mut prompter = FakePrompter { available: true, ..FakePrompter::default() };
         let policy = Policy::default();
-        assert!(gate.listen(&policy, &mut prompter, &listen_request(APP)));
+        assert!(!gate.listen(&policy, &mut prompter, &listen_request(APP)));
         assert!(gate.asking(APP));
         // Meanwhile connections from other computers are dropped, and the
         // question is not asked again (any spelling of the path).
         assert!(!gate.inbound(&policy, &mut prompter, &connection(APP, "10.0.0.2:5000")));
-        assert!(gate.listen(&policy, &mut prompter, &listen_request(&APP.to_ascii_uppercase())));
+        gate.listen(&policy, &mut prompter, &listen_request(&APP.to_ascii_uppercase()));
         assert_eq!(prompter.asked, vec![APP.to_string()]);
         // Loopback still gets through.
         assert!(gate.inbound(&policy, &mut prompter, &connection(APP, "127.0.0.1:5000")));
@@ -441,7 +526,7 @@ mod tests {
         let mut gate = Gate::new();
         let mut prompter = FakePrompter::default();
         let policy = Policy::default();
-        assert!(gate.listen(&policy, &mut prompter, &listen_request(APP)));
+        assert!(!gate.listen(&policy, &mut prompter, &listen_request(APP)));
         assert!(!gate.inbound(&policy, &mut prompter, &connection(APP, "10.0.0.2:5000")));
         assert!(prompter.asked.is_empty());
         assert!(!gate.asking(APP));
@@ -468,7 +553,10 @@ mod tests {
                 Rule::for_program("2", "out", APP, Direction::Out, Action::Block),
             ],
         };
+        // Listening is not refused (the program is not told), but nothing
+        // from other computers gets in.
         assert!(!gate.listen(&policy, &mut prompter, &listen_request(APP)));
+        assert!(!gate.inbound(&policy, &mut prompter, &connection(APP, "10.0.0.2:5000")));
         let out = Request { direction: Direction::Out, ..connection(APP, "93.184.216.34:80") };
         assert!(!gate.outbound(&policy, &out));
         assert!(gate.outbound(&policy, &Request { program: "C:\\B.EXE", ..out }));
@@ -483,6 +571,51 @@ mod tests {
         assert_eq!(choices, ["Allow access", "Keep blocking"]);
         assert_eq!(program_name("C:\\A\\B.EXE"), "B.EXE");
         assert_eq!(program_name("B.EXE"), "B.EXE");
+    }
+
+    #[test]
+    fn the_systems_filter_lets_in_only_what_the_policy_allows() {
+        let local: SocketAddrV4 = "0.0.0.0:8080".parse().unwrap();
+        let from = |text: &str| SocketAddr::V4(text.parse().unwrap());
+        // No policy read yet: nothing from elsewhere; loopback always.
+        assert!(!admits(None, APP, Transport::Tcp, local, from("10.0.2.2:5000")));
+        assert!(admits(None, APP, Transport::Tcp, local, from("127.0.0.1:5000")));
+        // The user being asked (no rule): dropped until the answer.
+        let asking = Policy::default();
+        assert!(!admits(Some(&asking), APP, Transport::Tcp, local, from("10.0.2.2:5000")));
+        // Allowed program, but its port blocked by a rule: block wins.
+        let mut policy = Policy::default();
+        record_answer(&mut policy, APP, Action::Allow);
+        assert!(admits(Some(&policy), APP, Transport::Tcp, local, from("10.0.2.2:5000")));
+        let mut port = Rule::for_program("{P}", "port", "", Direction::In, Action::Block);
+        port.program = None;
+        port.local_ports = vec![Ports::single(8080)];
+        policy.rules.push(port);
+        assert!(!admits(Some(&policy), APP, Transport::Tcp, local, from("10.0.2.2:5000")));
+        assert!(admits(Some(&policy), APP, Transport::Tcp, "0.0.0.0:8081".parse().unwrap(), from("10.0.2.2:5000")));
+        // Firewall off: everything.
+        let off = Policy { settings: Settings { enabled: false, ..Settings::default() }, rules: Vec::new() };
+        assert!(admits(Some(&off), APP, Transport::Tcp, local, from("10.0.2.2:5000")));
+        // The filter given to the system decides the same way.
+        set_test_policy(Some(policy));
+        let filter = inbound_filter(APP, Transport::Tcp, local);
+        assert!(!filter(from("10.0.2.2:5000")));
+        assert!(inbound_filter(APP, Transport::Tcp, "0.0.0.0:8081".parse().unwrap())(from("10.0.2.2:5000")));
+        set_test_policy(None);
+    }
+
+    #[test]
+    fn the_newest_policy_read_is_the_one_filters_use() {
+        let slot = Mutex::new(None);
+        let mut first = Policy::default();
+        first.settings.notify = false;
+        assert!(publish_into(&slot, 5, &first));
+        // An older read (begun before another process's change) does not
+        // replace a newer one; the same generation does (a save).
+        assert!(!publish_into(&slot, 4, &Policy::default()));
+        assert!(!slot.lock().unwrap().as_ref().unwrap().1.settings.notify);
+        assert!(publish_into(&slot, 5, &Policy::default()));
+        assert!(slot.lock().unwrap().as_ref().unwrap().1.settings.notify);
     }
 
     #[test]
