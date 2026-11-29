@@ -528,6 +528,9 @@ pub struct GuiState {
     pub sending_here: u32,
     /// Raw host input waiting to be turned into messages.
     pub input: VecDeque<RawInput>,
+    /// When `input` last went from empty to not (how long input waits
+    /// for the program, `input_delay_take`).
+    pub input_since: Option<std::time::Instant>,
     /// When the last input came (GetTickCount's milliseconds).
     pub last_input: u64,
     /// Last known cursor position in screen coordinates.
@@ -623,6 +626,7 @@ impl Default for GuiState {
             remote_sends: Vec::new(),
             sending_here: 0,
             input: VecDeque::new(),
+            input_since: None,
             last_input: 0,
             cursor: (0, 0),
             cursor_handle: crate::win32::cursor::Shape::Arrow.handle(),
@@ -1279,6 +1283,43 @@ const DYNAMIC_DLL: &str = "OTW_DYNAMIC";
 
 /// Guest-callable entry points Win32 needs besides imports: built-in window
 /// procedures, COM methods, and `GetProcAddress` slots.
+/// How long raw input waited in programs' queues: count, total and
+/// longest microseconds since the last `input_delay_take`.
+static INPUT_DELAY: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+impl GuiState {
+    /// Give the program an input event (the desktop, the window system).
+    pub fn push_input(&mut self, event: RawInput) {
+        if self.input.is_empty() {
+            self.input_since = Some(std::time::Instant::now());
+        }
+        self.input.push_back(event);
+    }
+
+    /// The next input event, noting how long the queue waited for it.
+    pub fn pop_input(&mut self) -> Option<RawInput> {
+        let event = self.input.pop_front()?;
+        if let Some(since) = self.input_since.take() {
+            use std::sync::atomic::Ordering::Relaxed;
+            let us = since.elapsed().as_micros() as u64;
+            INPUT_DELAY[0].fetch_add(1, Relaxed);
+            INPUT_DELAY[1].fetch_add(us, Relaxed);
+            INPUT_DELAY[2].fetch_max(us, Relaxed);
+        }
+        if !self.input.is_empty() {
+            self.input_since = Some(std::time::Instant::now());
+        }
+        Some(event)
+    }
+}
+
+/// How long raw input waited for programs since the last call: count,
+/// total and longest microseconds.
+pub fn input_delay_take() -> (u64, u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (INPUT_DELAY[0].swap(0, Relaxed), INPUT_DELAY[1].swap(0, Relaxed), INPUT_DELAY[2].swap(0, Relaxed))
+}
+
 pub fn entry_points() -> Vec<(String, String)> {
     let mut entries: Vec<(String, String)> = BUILTIN_PROCS
         .iter()
@@ -3252,7 +3293,7 @@ mod tests {
     use crate::platform as std;
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
-    use super::is_rust_backed_dll;
+    use super::{input_delay_take, is_rust_backed_dll, GuiState, RawInput};
 
     #[test]
     fn the_64_bit_unwinder_is_implemented() {
@@ -3404,5 +3445,26 @@ mod tests {
         for name in ["MFC30.DLL", "MFCO30.DLL", "USER32.dll", "HELLO.EXE"] {
             assert!(!is_rust_backed_dll(name), "{name} is not a Rust-backed DLL");
         }
+    }
+
+    #[test]
+    fn input_notes_how_long_it_waited_for_the_program() {
+        // The profile reports how long keys and clicks wait in a
+        // program's queue: from when the queue stopped being empty to when
+        // the program took the event.
+        let mut gui = GuiState::default();
+        gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: Some(0x61) });
+        gui.push_input(RawInput::Key { vk: 0x41, down: false, ch: None });
+        assert!(gui.input_since.is_some());
+        let _ = input_delay_take();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert!(matches!(gui.pop_input(), Some(RawInput::Key { down: true, .. })));
+        assert!(gui.input_since.is_some(), "the next one waits from now");
+        assert!(matches!(gui.pop_input(), Some(RawInput::Key { down: false, .. })));
+        assert!(gui.input_since.is_none());
+        assert_eq!(gui.pop_input(), None);
+        let (count, total, longest) = input_delay_take();
+        // (Other tests' programs may take input meanwhile.)
+        assert!(count >= 2 && longest >= 2000 && total >= longest, "{count} {total} {longest}");
     }
 }

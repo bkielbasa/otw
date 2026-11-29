@@ -157,6 +157,9 @@ pub fn ps2_poll() -> Option<Input> {
             return None;
         }
         let entry = RING[tail % RING.len()].load(Ordering::Acquire);
+        if crate::profile::on() {
+            crate::latency::PS2.add(crate::apic::now_us().saturating_sub(RING_AT[tail % RING.len()].load(Ordering::Relaxed)));
+        }
         TAIL.store(tail + 1, Ordering::Release);
         let byte = entry as u8;
         return Some(if entry & 0x100 != 0 { Input::Mouse(byte) } else { Input::Key(byte) });
@@ -175,6 +178,8 @@ static INTERRUPTS: AtomicBool = AtomicBool::new(false);
 /// Bytes the interrupt handler read (bit 8: from the mouse); the handler
 /// adds at HEAD, the desktop takes from TAIL.
 static RING: [AtomicU16; 512] = [const { AtomicU16::new(0) }; 512];
+/// When each byte came (OTW_PROFILE).
+static RING_AT: [core::sync::atomic::AtomicU64; 512] = [const { core::sync::atomic::AtomicU64::new(0) }; 512];
 static HEAD: AtomicUsize = AtomicUsize::new(0);
 static TAIL: AtomicUsize = AtomicUsize::new(0);
 
@@ -194,7 +199,12 @@ pub fn ps2_interrupt() {
         let head = HEAD.load(Ordering::Relaxed);
         if head - TAIL.load(Ordering::Acquire) < RING.len() {
             RING[head % RING.len()].store(entry, Ordering::Release);
+            if crate::profile::on() {
+                RING_AT[head % RING.len()].store(crate::apic::now_us(), Ordering::Relaxed);
+            }
             HEAD.store(head + 1, Ordering::Release);
+        } else {
+            crate::latency::DROPPED.fetch_add(1, Ordering::Relaxed);
         }
     }
 }

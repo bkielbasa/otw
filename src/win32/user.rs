@@ -4123,7 +4123,7 @@ pub fn dispatch_message<M: GuestMemory + ?Sized>(
 /// The next raw input event, noting when it came (GetLastInputInfo).
 pub fn take_input(ctx: &ApiContext) -> Option<RawInput> {
     let mut shared = ctx.shared.borrow_mut();
-    let event = shared.gui.input.pop_front();
+    let event = shared.gui.pop_input();
     if event.is_some() {
         shared.gui.last_input = shared.ticks();
     }

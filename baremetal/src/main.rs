@@ -20,6 +20,7 @@ mod desktop;
 mod disk;
 mod heap;
 mod io;
+mod latency;
 mod intel_net;
 mod net;
 mod nic;

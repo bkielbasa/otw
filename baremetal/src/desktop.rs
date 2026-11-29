@@ -91,6 +91,11 @@ pub struct Desktop {
     program_pressed: bool,
     /// When the pointer's shape was last looked at.
     last_shape: u64,
+    /// When the last step began (OTW_PROFILE).
+    last_step: u64,
+    /// When a key went to a program that no frame has shown since
+    /// (OTW_PROFILE).
+    key_at: Option<u64>,
 }
 
 static DESKTOP: AtomicPtr<Desktop> = AtomicPtr::new(core::ptr::null_mut());
@@ -145,6 +150,8 @@ pub fn run(system: &System) -> ! {
         mode_generation: otw_vm::win32::adapter::generation(),
         program_pressed: false,
         last_shape: 0,
+        last_step: 0,
+        key_at: None,
     }));
     DESKTOP.store(desktop, Ordering::SeqCst);
     // When the desktop has been on the screen a while, a kernel on trial
@@ -380,6 +387,11 @@ impl Desktop {
     }
 
     fn step(&mut self, block: bool) {
+        let step_started = apic::now_us();
+        if self.last_step != 0 {
+            crate::latency::STEP_GAP.add(step_started - self.last_step);
+        }
+        self.last_step = step_started;
         self.follow_screen();
         let pointer_before = self.input.pointer;
         let dirty_before = self.dirty;
@@ -398,6 +410,7 @@ impl Desktop {
         if LAST_REPORT.swap(now_s, Ordering::Relaxed) != now_s {
             crate::process::report();
             crate::process::profile_report();
+            crate::latency::report();
             if otw_vm::platform::env::var("OTW_TRACE_STATUS").is_ok_and(|v| v != "0") {
                 each_program(|shared, name| {
                     for w in shared.gui.windows.iter().filter(|w| w.style & WS_CHILD == 0) {
@@ -455,14 +468,22 @@ impl Desktop {
             shape = self.pointer_shape();
             self.last_shape = now;
         }
+        let programs_drawn = self.dirty && running;
         if self.dirty {
             self.draw(shape);
             self.last_frame = now;
+            crate::latency::FRAME.add(apic::now_us() - now);
+            if programs_drawn {
+                if let Some(at) = self.key_at.take() {
+                    crate::latency::KEY_TO_SCREEN.add(apic::now_us() - at);
+                }
+            }
         } else if self.input.pointer != pointer_before || shape != self.screen.shape {
             // Only the pointer moved (or changed): put back what was under
             // it, draw it again.
             self.screen.move_pointer(self.input.pointer, shape);
         }
+        crate::latency::STEP_WORK.add(apic::now_us() - step_started);
         if block {
             // Sleep a millisecond (input interrupts; other tasks run), not
             // holding a program's subsystem lock meanwhile.
@@ -626,7 +647,7 @@ impl Desktop {
         if crate::profile::on() && matches!(event, RawInput::Key { vk: 0x0D, down: true, .. }) {
             log!("OTW kernel: [profile] Enter pressed");
         }
-        shared.gui.input.push_back(event);
+        shared.gui.push_input(event);
     }
 
     fn handle(&mut self, byte: Input) -> bool {
@@ -722,6 +743,9 @@ impl Desktop {
                         };
                         let ch = if self.input.mods.ctrl && (0x41..=0x5A).contains(&vk) && !released { Some(vk - 0x40) } else { ch };
                         self.to_program(RawInput::Key { vk, down: !released, ch });
+                        if !released && crate::profile::on() {
+                            self.key_at.get_or_insert(apic::now_us());
+                        }
                     }
                     return false;
                 }
