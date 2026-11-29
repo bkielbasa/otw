@@ -100,6 +100,22 @@ pub fn declared_delay_import<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: 
     false
 }
 
+/// Lock (`Some(exclusive)`) or unlock (`None`) a range of an open file
+/// (see `locks`): the file is named by its full path, the owner by the
+/// process and handle.
+pub fn lock_range(ctx: &ApiContext, file: u32, start: u64, length: u64, lock: Option<bool>) -> Result<(), u32> {
+    let (path, pid) = {
+        let shared = ctx.shared.borrow();
+        (shared.file_paths.get(&file).cloned(), shared.pid)
+    };
+    let Some(path) = path else { return Err(6) }; // ERROR_INVALID_HANDLE
+    let full = String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, &path)).into_owned();
+    crate::win32::locks::with(|locks| match lock {
+        Some(exclusive) => locks.lock(&full, (pid, file), start, length, exclusive),
+        None => locks.unlock(&full, (pid, file), start, length),
+    })
+}
+
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "FlushProcessWriteBuffers" | "GetCurrentProcessorNumber" | "SwitchToThread" | "RtlGetLastWin32Error"
@@ -1156,7 +1172,32 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "MsgWaitForMultipleObjectsEx" => {
             ok(win32(ctx, memory, "USER32.dll", "MsgWaitForMultipleObjects", &[p(0), p(1), p(4) & 1, p(2), p(3)]) as u64)
         }
-        "LockFileEx" | "UnlockFileEx" => ok(1),
+        // LockFileEx(file, flags, reserved, length low, high, overlapped)
+        // and UnlockFileEx(file, reserved, length low, high, overlapped):
+        // the range starts at the OVERLAPPED's offset. Flags:
+        // LOCKFILE_FAIL_IMMEDIATELY 1, LOCKFILE_EXCLUSIVE_LOCK 2. A lock
+        // that would wait fails at once as well (nothing could release it
+        // while this call holds the subsystem).
+        "LockFileEx" | "UnlockFileEx" => {
+            let locking = name == "LockFileEx";
+            let first = if locking { 3 } else { 2 };
+            let length = arg(first) & 0xFFFF_FFFF | (arg(first + 1) & 0xFFFF_FFFF) << 32;
+            let overlapped = p(first + 2);
+            if overlapped == 0 {
+                set_error(ctx, 87);
+                return ok(0);
+            }
+            let at = overlapped + 2 * size;
+            let start = memory.read_u32(at).unwrap_or(0) as u64 | (memory.read_u32(at + 4).unwrap_or(0) as u64) << 32;
+            let exclusive = locking && p(1) & 2 != 0;
+            match lock_range(ctx, p(0), start, length, locking.then_some(exclusive)) {
+                Ok(()) => ok(1),
+                Err(code) => {
+                    set_error(ctx, code);
+                    ok(0)
+                }
+            }
+        }
         "VirtualQueryEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualQuery", &[p(1), p(2), p(3), 0]) as u64),
         "GetNamedSecurityInfoW" => ok(security_info(ctx, memory, p(2), [p(3), p(4), p(5), p(6), p(7)]) as u64),
         // No devices to enumerate.
@@ -1617,6 +1658,32 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use crate::win32::nt6::testing::x64;
+
+    #[test]
+    fn lock_file_ex_refuses_a_lock_another_handle_is_in_the_way_of() {
+        use crate::win32::GuestMemory;
+        let (ctx, mut memory) = x64();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.pid = 0x7777;
+            for handle in [0x10, 0x20] {
+                shared.file_paths.insert(handle, b"C:\\nt-lock-test\\db.sqlite".to_vec());
+            }
+        }
+        // OVERLAPPED at 0x100: the range starts at 0x4000_0002.
+        let _ = memory.write_u32(0x110, 0x4000_0002);
+        let lock = |memory: &mut crate::win32::nt6::testing::Sparse, handle: u64, flags: u64| {
+            super::call(&ctx, memory, "LockFileEx", &[handle, flags, 0, 510, 0, 0x100]).unwrap().wide.unwrap()
+        };
+        assert_eq!(lock(&mut memory, 0x10, 1), 1, "shared");
+        assert_eq!(lock(&mut memory, 0x20, 3), 0, "exclusive, failing at once");
+        assert_eq!(ctx.shared.borrow().last_error, 33);
+        assert_eq!(super::call(&ctx, &mut memory, "UnlockFileEx", &[0x10, 0, 510, 0, 0x100]).unwrap().wide, Some(1));
+        assert_eq!(lock(&mut memory, 0x20, 3), 1);
+        assert_eq!(super::call(&ctx, &mut memory, "UnlockFileEx", &[0x10, 0, 510, 0, 0x100]).unwrap().wide, Some(0));
+        assert_eq!(ctx.shared.borrow().last_error, 158);
+        crate::win32::locks::with(|locks| locks.release(0x7777, None));
+    }
 
     #[test]
     fn a_registered_wait_can_be_unregistered() {

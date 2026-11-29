@@ -820,6 +820,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
         }
         "CloseHandle" | "_lclose" => {
+            let pid = ctx.shared.borrow().pid;
+            crate::win32::locks::with(|locks| locks.release(pid, Some(args[0])));
             ctx.shared.borrow_mut().file_paths.remove(&args[0]);
             let closed = crt::close_file(ctx, args[0]);
             ok(if name == "_lclose" {
@@ -940,7 +942,20 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             };
             ok(done as u32)
         }
-        "FlushFileBuffers" | "LockFile" | "UnlockFile" => ok(1),
+        "FlushFileBuffers" => ok(1),
+        // (file, offset low, high, length low, high): an exclusive lock
+        // that does not wait.
+        "LockFile" | "UnlockFile" => {
+            let start = args[1] as u64 | (args[2] as u64) << 32;
+            let length = args[3] as u64 | (args[4] as u64) << 32;
+            match crate::win32::nt::lock_range(ctx, args[0], start, length, (name == "LockFile").then_some(true)) {
+                Ok(()) => ok(1),
+                Err(code) => {
+                    set_error(ctx, code);
+                    ok(0)
+                }
+            }
+        }
         "GetFileTime" | "SetFileTime" => {
             if name == "SetFileTime" {
                 return ok(1);

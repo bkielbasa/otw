@@ -235,12 +235,14 @@ impl Kernel {
         self.create(owner, Object::Process { pid })
     }
 
-    /// Close every handle of a process that ended.
+    /// Close every handle of a process that ended (its file locks go
+    /// too).
     pub fn close_all(&mut self, pid: u32) {
         let handles: Vec<u32> = self.handles.keys().filter(|(p, _)| *p == pid).map(|&(_, h)| h).collect();
         for handle in handles {
             self.close(pid, handle);
         }
+        crate::win32::locks::with(|locks| locks.release(pid, None));
     }
 
     pub fn new_pipe(&mut self, name: &str) -> u64 {
