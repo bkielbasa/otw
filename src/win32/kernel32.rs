@@ -1218,13 +1218,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "GetFullPathNameA" => {
             let path = read_cstr(memory, args[0]);
-            let full = if path.len() >= 2 && path[1] == b':' {
-                path.clone()
-            } else if path.first() == Some(&b'\\') {
-                [b"C:".as_slice(), &path].concat()
-            } else {
-                [b"C:\\".as_slice(), &path].concat()
-            };
+            let current = ctx.shared.borrow().current_dir.clone();
+            let full = crt::full_path_name(&current, &path);
             let length = crate::win32::copy_path(memory, args[2], args[1], &full);
             if args[3] != 0 && args[2] != 0 && length < args[1] {
                 let file_part = full

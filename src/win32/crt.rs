@@ -260,6 +260,63 @@ pub fn absolute(ctx: &ApiContext, guest: &[u8]) -> Vec<u8> {
     path
 }
 
+/// GetFullPathName: `path` made absolute against `current_dir` with `.`
+/// and `..` resolved, as Windows does it. Device and file namespace paths
+/// (`\\?\C:\...`, `\\.\PIPE\...`) come back as they are: SQLite opens
+/// Firefox's `\\?\` paths through GetFullPathNameW, and `C:` put before
+/// one named a file that is not there.
+pub fn full_path_name(current_dir: &[u8], path: &[u8]) -> Vec<u8> {
+    if path.starts_with(b"\\\\?\\") || path.starts_with(b"\\\\.\\") {
+        return path.to_vec();
+    }
+    let path: Vec<u8> = path.iter().map(|&b| if b == b'/' { b'\\' } else { b }).collect();
+    let drive = if current_dir.len() >= 2 && current_dir[1] == b':' { current_dir[..2].to_vec() } else { b"C:".to_vec() };
+    // The root that `..` may not climb above, and the rest of the path.
+    let (root, rest): (Vec<u8>, Vec<u8>) = if path.starts_with(b"\\\\") {
+        // \\server\share is the root of a UNC path.
+        let parts: Vec<&[u8]> = path[2..].splitn(3, |&b| b == b'\\').collect();
+        let share = parts.iter().take(2).copied().collect::<Vec<_>>().join(&b'\\');
+        ([b"\\\\".as_slice(), &share].concat(), parts.get(2).map(|r| r.to_vec()).unwrap_or_default())
+    } else if path.len() >= 2 && path[1] == b':' {
+        let tail = &path[2..];
+        let tail = if tail.first() == Some(&b'\\') {
+            tail.to_vec()
+        } else if current_dir.len() >= 2 && current_dir[..2].eq_ignore_ascii_case(&path[..2]) {
+            // C:name is relative to the current directory of that drive.
+            [&current_dir[2..], b"\\".as_slice(), tail].concat()
+        } else {
+            [b"\\".as_slice(), tail].concat()
+        };
+        (path[..2].to_vec(), tail)
+    } else if path.first() == Some(&b'\\') {
+        (drive, path.clone())
+    } else {
+        let dir = if current_dir.len() >= 2 && current_dir[1] == b':' { &current_dir[2..] } else { b"\\".as_slice() };
+        (drive, [dir, b"\\".as_slice(), &path].concat())
+    };
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for part in rest.split(|&b| b == b'\\') {
+        match part {
+            b"" | b"." => {}
+            b".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    let mut full = root;
+    for part in &parts {
+        full.push(b'\\');
+        full.extend_from_slice(part);
+    }
+    // A path that names a folder keeps its closing backslash (and a
+    // drive's root is `C:\`).
+    if (parts.is_empty() || path.ends_with(b"\\")) && !full.ends_with(b"\\") {
+        full.push(b'\\');
+    }
+    full
+}
+
 /// A virtualized process's virtual-store copy of a folder, when it has
 /// one: its contents show as part of the folder (FindFirstFile).
 pub fn virtual_dir(ctx: &ApiContext, guest: &[u8]) -> Option<PathBuf> {
@@ -1298,6 +1355,21 @@ mod tests {
             days * 86400 + fields[2] as i64 * 3600 + fields[1] as i64 * 60 + fields[0] as i64,
             secs
         );
+    }
+
+    #[test]
+    fn full_path_name_keeps_file_namespace_paths() {
+        let full = |dir: &str, path: &str| String::from_utf8(full_path_name(dir.as_bytes(), path.as_bytes())).unwrap();
+        assert_eq!(full("C:\\", "\\\\?\\C:\\Profile\\storage.sqlite"), "\\\\?\\C:\\Profile\\storage.sqlite");
+        assert_eq!(full("C:\\", "\\\\.\\PIPE\\x"), "\\\\.\\PIPE\\x");
+        assert_eq!(full("C:\\", "C:\\a\\.\\b\\..\\c.txt"), "C:\\a\\c.txt");
+        assert_eq!(full("C:\\Work", "x\\y.txt"), "C:\\Work\\x\\y.txt");
+        assert_eq!(full("C:\\Work", "..\\..\\..\\y.txt"), "C:\\y.txt");
+        assert_eq!(full("D:\\Work", "\\y.txt"), "D:\\y.txt");
+        assert_eq!(full("C:\\", "C:/a/b/"), "C:\\a\\b\\");
+        assert_eq!(full("C:\\Work", "."), "C:\\Work");
+        assert_eq!(full("C:\\", "C:\\"), "C:\\");
+        assert_eq!(full("C:\\", "\\\\server\\share\\a\\..\\b"), "\\\\server\\share\\b");
     }
 
     #[test]
