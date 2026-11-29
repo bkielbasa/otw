@@ -100,6 +100,7 @@ fn system_module(name: &str) -> Option<u32> {
         "mswsock" => 0xBE88_0000,
         "nsi" => 0xBE84_0000,
         "apphelp" => 0xBE80_0000,
+        "cabinet" => 0xBE7C_0000,
         _ => return None,
     })
 }
@@ -188,6 +189,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE88_0000 => "mswsock.dll",
         0xBE84_0000 => "NSI.dll",
         0xBE80_0000 => "apphelp.dll",
+        0xBE7C_0000 => "Cabinet.dll",
         _ => return None,
     })
 }
@@ -380,6 +382,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetProcessHeap" => 0,
         "Sleep"
         | "GetSystemTime"
+        | "GetLocalTime"
         | "FreeLibrary"
         | "SetLastError"
         | "IsDBCSLeadByte"
@@ -1465,7 +1468,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             write_filetime(memory, args[1], value);
             ok(1)
         }
-        "GetSystemTime" => {
+        // Local time is UTC (OTW's time zone).
+        "GetSystemTime" | "GetLocalTime" => {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default();

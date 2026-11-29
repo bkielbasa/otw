@@ -41,6 +41,24 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "AlphaBlend" | "GdiAlphaBlend" | "CryptQueryObject" => 11,
         "ReportEventW" | "ReportEventA" => 9,
         "DeregisterEventSource" => 1,
+        // Vista-era functions 32-bit installers import (WiX's Burn).
+        "CloseEventLog" => 1,
+        "ProcessIdToSessionId" | "GetComputerNameW" | "GetSystemWow64DirectoryW" | "SHAutoComplete" | "OpenEventLogW"
+        | "DecryptFileW" | "QueryServiceStatus" => 2,
+        "OpenSCManagerW" | "OpenServiceW" | "ControlService" | "SystemFunction040" | "SystemFunction041" => 3,
+        // (condition mask as two stack slots, type mask, condition)
+        "VerSetConditionMask" | "QueryServiceConfigW" | "IUnknown_QueryService" => 4,
+        "InitiateSystemShutdownExW" => 6,
+        "SetNamedSecurityInfoW" => 7,
+        "ChangeServiceConfigW" => 11,
+        _ => return None,
+    })
+}
+
+/// Ordinal-only SHLWAPI exports.
+pub fn shlwapi_ordinal(ordinal: u16) -> Option<&'static str> {
+    Some(match ordinal {
+        176 => "IUnknown_QueryService",
         _ => return None,
     })
 }
@@ -299,6 +317,72 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(1)
         }
         "DeregisterEventSource" => ok(1),
+        // An event log that takes nothing (ReportEvent shows what it is
+        // given).
+        "OpenEventLogW" => ok(0x5E1),
+        "CloseEventLog" => ok(1),
+        // Programs run in the user's session.
+        "ProcessIdToSessionId" => {
+            let _ = memory.write_u32(args[1], 1);
+            ok(1)
+        }
+        // (buffer, &size in characters)
+        "GetComputerNameW" => {
+            let name: Vec<u16> = crate::win32::security::token::COMPUTER.encode_utf16().collect();
+            let capacity = memory.read_u32(args[1]).unwrap_or(0) as usize;
+            if capacity <= name.len() {
+                let _ = memory.write_u32(args[1], name.len() as u32 + 1);
+                set_error(ctx, 111); // ERROR_BUFFER_OVERFLOW
+                return ok(0);
+            }
+            write_wide(memory, args[0], &name);
+            let _ = memory.write_u32(args[1], name.len() as u32);
+            ok(1)
+        }
+        // OTW keeps 32-bit and 64-bit system files in one folder.
+        "GetSystemWow64DirectoryW" => {
+            let path: Vec<u16> = "C:\\WINDOWS\\SYSTEM".encode_utf16().collect();
+            if (args[1] as usize) <= path.len() {
+                return ok(path.len() as u32 + 1);
+            }
+            write_wide(memory, args[0], &path);
+            ok(path.len() as u32)
+        }
+        "VerSetConditionMask" => {
+            let (mut mask, types, condition) = (args[0] as u64 | (args[1] as u64) << 32, args[2], args[3] as u64 & 7);
+            for bit in 0..8 {
+                if types & (1 << bit) != 0 {
+                    mask |= condition << (bit * 3);
+                }
+            }
+            Some(ApiOutcome::wide(mask, count))
+        }
+        "SHAutoComplete" => ok(S_OK),
+        // RtlEncryptMemory / RtlDecryptMemory(buffer, length, flags): for
+        // memory only this process reads, kept as it is.
+        "SystemFunction040" | "SystemFunction041" => ok(0),
+        // IUnknown_QueryService: nothing offers services.
+        "IUnknown_QueryService" => {
+            if args[3] != 0 {
+                let _ = memory.write_ptr(args[3], 0);
+            }
+            ok(E_NOTIMPL)
+        }
+        // Encrypted files are not kept, so there is nothing to decrypt;
+        // file security is the folder's.
+        "DecryptFileW" => ok(1),
+        "SetNamedSecurityInfoW" => ok(0),
+        // No service control manager (as misc's A functions); no restarts
+        // started by programs.
+        "OpenSCManagerW" | "OpenServiceW" | "QueryServiceStatus" | "QueryServiceConfigW" | "ChangeServiceConfigW"
+        | "ControlService" => {
+            set_error(ctx, 1060); // ERROR_SERVICE_DOES_NOT_EXIST
+            ok(0)
+        }
+        "InitiateSystemShutdownExW" => {
+            set_error(ctx, 5); // ERROR_ACCESS_DENIED
+            ok(0)
+        }
         // ── USER32 ──
         "GetCaretBlinkTime" => ok(530),
         "ChangeWindowMessageFilterEx" | "ChangeWindowMessageFilter" | "SetLayeredWindowAttributes"
@@ -431,8 +515,24 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             set_error(ctx, 0x8009_0016); // NTE_BAD_KEYSET
             ok(0)
         }
+        // (string, revision, &descriptor, &size): a self-relative
+        // descriptor from LocalAlloc.
+        "ConvertStringSecurityDescriptorToSecurityDescriptorW" => {
+            let text = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0]));
+            let Some(bytes) = crate::win32::security::descriptor::from_sddl(&text) else {
+                set_error(ctx, 1336); // ERROR_INVALID_ACL
+                return ok(0);
+            };
+            let block = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32).unwrap_or(0);
+            let _ = memory.write_bytes(block, &bytes);
+            let _ = memory.write_ptr(args[2], u64::from(block));
+            if args[3] != 0 {
+                let _ = memory.write_u32(args[3], bytes.len() as u32);
+            }
+            ok(1)
+        }
         "CryptCreateHash" | "CryptHashData" | "CryptGetHashParam" | "CryptDestroyHash" | "CryptReleaseContext"
-        | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "CryptQueryObject" | "CryptMsgGetParam"
+        | "CryptQueryObject" | "CryptMsgGetParam"
         | "CertGetCertificateContextProperty" | "CertFindCertificateInStore" => ok(0),
         "CertCloseStore" | "CryptMsgClose" => ok(1),
         "CertGetNameStringW" | "CertNameToStrW" => ok(1),

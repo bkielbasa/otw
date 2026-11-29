@@ -31,6 +31,8 @@ pub mod catmgr;
 pub mod clock;
 pub mod netcfg;
 pub mod cab;
+pub mod cryptapi;
+pub mod fdi;
 pub mod clipboard;
 pub mod cmd;
 pub mod com;
@@ -86,6 +88,8 @@ pub mod filedialog;
 pub mod shellfolder;
 pub mod shelllink;
 pub mod spawn;
+pub mod xml;
+pub mod msxml;
 pub mod xp;
 pub mod xp_user;
 pub mod xmsg;
@@ -957,6 +961,12 @@ pub struct SharedState {
     pub desktop_folder: u32,
     pub bind_contexts: HashMap<u32, bindctx::BindCtx>,
     pub categories: catmgr::CatState,
+    /// MSXML documents and their objects.
+    pub xml: msxml::XmlState,
+    /// CABINET.DLL's decompression contexts.
+    pub fdi: fdi::FdiState,
+    /// CryptoAPI providers and hashes.
+    pub crypt: cryptapi::CryptState,
     /// Threads and synchronisation objects.
     pub sync: sync::SyncState,
     /// Starts programs for CreateProcess.
@@ -1036,6 +1046,9 @@ impl Default for SharedState {
             desktop_folder: 0,
             bind_contexts: HashMap::new(),
             categories: catmgr::CatState::default(),
+            xml: msxml::XmlState::default(),
+            fdi: fdi::FdiState::default(),
+            crypt: cryptapi::CryptState::default(),
             sync: sync::SyncState::default(),
             launcher: LauncherSlot::default(),
             pid: 1,
@@ -1375,6 +1388,7 @@ pub fn entry_points() -> Vec<(String, String)> {
             .chain(shellfolder::METHODS)
             .chain(bindctx::METHODS)
             .chain(catmgr::methods())
+            .chain(msxml::methods())
             .chain(filedialog::methods())
             .map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())),
     );
@@ -1432,6 +1446,10 @@ impl SystemCalls for ApiContext {
         if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt::call(self, memory, text, &wide);
+        }
+        if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text)) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            return nt6::call(self, memory, text, &wide);
         }
         if let Some(text) = name.as_str().filter(|text| IPC_FOR_32_BIT.contains(text) || ipc_for_32_bit(text, args)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
@@ -1687,7 +1705,14 @@ pub fn api_set_host(dll: &str) -> Option<&'static str> {
 
 /// Functions of the NT layer (`nt`, written for 64-bit programs) that
 /// 32-bit programs call too: their arguments are all one slot wide.
-const NT_FOR_32_BIT: &[&str] = &["GetFileInformationByHandle", "CreateHardLinkW", "GlobalMemoryStatusEx", "IsWow64Process"];
+const NT_FOR_32_BIT: &[&str] = &[
+    "GetFileInformationByHandle", "CreateHardLinkW", "GlobalMemoryStatusEx", "IsWow64Process", "HeapSetInformation",
+    "CommandLineToArgvW", "InterlockedFlushSList", "InitializeAcl", "SetSecurityDescriptorOwner",
+    "SetSecurityDescriptorGroup",
+];
+
+/// NT 6 functions (`nt6`) for 32-bit programs too.
+const NT6_FOR_32_BIT: &[&str] = &["GetVolumePathNameW", "CoInitializeSecurity"];
 
 /// Shared memory between processes (`ipc`: named sections in the paging
 /// file) for 32-bit programs too: 7-Zip's File Manager hands 7zG.exe the
@@ -1718,6 +1743,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
         return nt::arg_count(text);
     }
+    if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text)) {
+        return nt6::arg_count(text);
+    }
     if let Some(text) = name.as_str().filter(|&text| text == "OpenFileMappingW" || PIPES_FOR_32_BIT.contains(&text)) {
         return ipc::arg_count(text);
     }
@@ -1737,6 +1765,12 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         }
         if let Some(named) = modern::comctl32_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("comctl32.dll")) {
             return modern::arg_count(named);
+        }
+        if let Some(named) = modern::shlwapi_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("shlwapi.dll")) {
+            return modern::arg_count(named);
+        }
+        if let Some(named) = fdi::ordinal_name(dll, *ordinal) {
+            return fdi::arg_count(named);
         }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::arg_count(named);
@@ -1774,6 +1808,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = security::api::arg_count(name) {
         return Some(count);
     }
+    if let Some(count) = cryptapi::arg_count(name).filter(|_| dll.eq_ignore_ascii_case("advapi32.dll")) {
+        return Some(count);
+    }
     if dll.eq_ignore_ascii_case("advapi32.dll") {
         if let Some(count) = registry::arg_count(name) {
             return Some(count);
@@ -1784,6 +1821,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     if dll.eq_ignore_ascii_case("advpack.dll") {
         return advpack::arg_count(name);
+    }
+    if dll.eq_ignore_ascii_case("cabinet.dll") {
+        return fdi::arg_count(name);
     }
     if dll.eq_ignore_ascii_case("version.dll") {
         if let Some(count) = version::arg_count(name) {
@@ -1992,6 +2032,12 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         if let Some(named) = modern::comctl32_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("comctl32.dll")) {
             return modern::dispatch(ctx, memory, named, args);
         }
+        if let Some(named) = modern::shlwapi_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("shlwapi.dll")) {
+            return modern::dispatch(ctx, memory, named, args);
+        }
+        if let Some(named) = fdi::ordinal_name(dll, *ordinal) {
+            return fdi::dispatch(ctx, memory, named, args);
+        }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::dispatch(ctx, memory, named, args);
         }
@@ -2041,11 +2087,17 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         if security::api::arg_count(text).is_some() {
             return security::api::dispatch(ctx, memory, text, args);
         }
+        if dll.eq_ignore_ascii_case("advapi32.dll") && cryptapi::arg_count(text).is_some() {
+            return cryptapi::dispatch(ctx, memory, text, args);
+        }
         if dll.eq_ignore_ascii_case("rpcrt4.dll") {
             return rpcrt4::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("advpack.dll") {
             return advpack::dispatch(ctx, memory, text, args);
+        }
+        if dll.eq_ignore_ascii_case("cabinet.dll") {
+            return fdi::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("version.dll") {
             return version::dispatch(ctx, memory, text, args);
