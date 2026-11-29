@@ -103,6 +103,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "CoMarshalInterThreadInterfaceInStream" => 3,
         "EnumFontsW" | "EnumObjects" | "GetCharABCWidthsA" | "GetCharABCWidthsW" => 4,
         "ToAscii" => 5,
+        "ToUnicode" => 6,
+        "ToUnicodeEx" => 7,
         "CoGetMarshalSizeMax" => 6,
         "ScrollDC" => 7,
         "MaskBlt" => 12,
@@ -154,6 +156,55 @@ fn call<M: GuestMemory + ?Sized>(
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
         .map(|o| o.value)
         .unwrap_or(0)
+}
+
+/// The character a key gives on a US keyboard with the keys of `state`
+/// (GetKeyboardState's 256 bytes) held: Shift, Caps Lock and Ctrl
+/// (control characters for Ctrl with a letter). `None` for keys without
+/// one (arrows, function keys, Alt with a key).
+pub fn key_char(vk: u8, state: &[u8]) -> Option<u16> {
+    let down = |key: usize| state.get(key).is_some_and(|b| b & 0x80 != 0);
+    let shift = down(0x10);
+    let ctrl = down(0x11);
+    let caps = state.get(0x14).is_some_and(|b| b & 1 != 0);
+    if down(0x12) && !ctrl {
+        return None;
+    }
+    let c = match vk {
+        b'A'..=b'Z' if ctrl => return Some((vk - b'A' + 1) as u16),
+        b'A'..=b'Z' => if shift != caps { vk } else { vk + 32 },
+        _ if ctrl => return None,
+        b'0'..=b'9' if shift => b")!@#$%^&*("[(vk - b'0') as usize],
+        b'0'..=b'9' | b' ' => vk,
+        0x60..=0x69 => b'0' + (vk - 0x60), // the number pad
+        0x6A => b'*',
+        0x6B => b'+',
+        0x6D => b'-',
+        0x6E => b'.',
+        0x6F => b'/',
+        0x0D => b'\r',
+        0x08 => 8,
+        0x09 => b'\t',
+        0x1B => 0x1B,
+        _ => {
+            let (plain, shifted) = match vk {
+                0xBA => (b';', b':'),
+                0xBB => (b'=', b'+'),
+                0xBC => (b',', b'<'),
+                0xBD => (b'-', b'_'),
+                0xBE => (b'.', b'>'),
+                0xBF => (b'/', b'?'),
+                0xC0 => (b'`', b'~'),
+                0xDB => (b'[', b'{'),
+                0xDC => (b'\\', b'|'),
+                0xDD => (b']', b'}'),
+                0xDE => (b'\'', b'"'),
+                _ => return None,
+            };
+            if shift { shifted } else { plain }
+        }
+    };
+    Some(c as u16)
 }
 
 pub fn dispatch<M: GuestMemory + ?Sized>(
@@ -597,24 +648,34 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             1
         }
+        // (virtual key, scan code, key state, &char, flags): the character
+        // of a US keyboard.
         "ToAscii" => {
-            // (virtual key, scan code, key state, &char, flags)
-            let vk = args[0] as u8;
-            let shift = memory.read_bytes(args[2] + 0x10, 1).map(|b| b[0] & 0x80 != 0).unwrap_or(false);
-            let c = match vk {
-                b'A'..=b'Z' if !shift => vk + 32,
-                b'A'..=b'Z' | b'0'..=b'9' | b' ' => vk,
-                0x0D => b'\r',
-                0x08 => 8,
-                0x09 => b'\t',
-                0x1B => 0x1B,
+            let state = memory.read_bytes(args[2], 256).unwrap_or_else(|| vec![0; 256]);
+            match key_char(args[0] as u8, &state) {
+                Some(c) if c < 0x80 => {
+                    let _ = memory.write_bytes(args[3], &[c as u8, 0]);
+                    1
+                }
                 _ => 0,
-            };
-            if c == 0 {
-                0
-            } else {
-                let _ = memory.write_bytes(args[3], &[c, 0]);
-                1
+            }
+        }
+        // (virtual key, scan code, key state, buffer, its length in
+        // characters, flags[, layout]): Firefox asks each key's character
+        // this way.
+        "ToUnicode" | "ToUnicodeEx" => {
+            let state = memory.read_bytes(args[2], 256).unwrap_or_else(|| vec![0; 256]);
+            match key_char(args[0] as u8, &state) {
+                Some(c) if args[4] > 0 && args[3] != 0 => {
+                    let mut units = vec![c];
+                    if args[4] > 1 {
+                        units.push(0);
+                    }
+                    let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+                    let _ = memory.write_bytes(args[3], &bytes);
+                    1
+                }
+                _ => 0,
             }
         }
         "GetKeyboardLayoutList" => {
@@ -1051,6 +1112,57 @@ mod tests {
         fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
             None
         }
+    }
+
+    #[test]
+    fn keys_give_the_characters_of_a_us_keyboard() {
+        let mut state = [0u8; 256];
+        assert_eq!(key_char(b'A', &state), Some('a' as u16));
+        assert_eq!(key_char(0xBE, &state), Some('.' as u16));
+        assert_eq!(key_char(0xBF, &state), Some('/' as u16));
+        assert_eq!(key_char(b'1', &state), Some('1' as u16));
+        assert_eq!(key_char(0x25, &state), None); // left arrow
+        state[0x10] = 0x80;
+        assert_eq!(key_char(b'A', &state), Some('A' as u16));
+        assert_eq!(key_char(0xBA, &state), Some(':' as u16));
+        assert_eq!(key_char(b'2', &state), Some('@' as u16));
+        state[0x14] = 1; // Caps Lock with Shift
+        assert_eq!(key_char(b'A', &state), Some('a' as u16));
+        state = [0; 256];
+        state[0x11] = 0x80;
+        assert_eq!(key_char(b'C', &state), Some(3));
+        assert_eq!(key_char(b'1', &state), None);
+    }
+
+    /// Memory of a few bytes at 0x100 (the key state) and 0x200 (out).
+    struct Small(std::collections::BTreeMap<u32, u8>);
+
+    impl GuestMemory for Small {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+    }
+
+    #[test]
+    fn to_unicode_ex_writes_the_keys_character() {
+        let ctx = ApiContext::default();
+        let mut memory = Small(Default::default());
+        let _ = memory.write_bytes(0x100 + 0x10, &[0x80]); // Shift
+        assert_eq!(arg_count("ToUnicodeEx"), Some(7));
+        assert_eq!(dispatch(&ctx, &mut memory, "ToUnicodeEx", &[0xBA, 0x27, 0x100, 0x200, 4, 0, 0x0409_0409]).unwrap().value, 1);
+        assert_eq!(memory.read_bytes(0x200, 4), Some(vec![b':', 0, 0, 0]));
+        assert_eq!(dispatch(&ctx, &mut memory, "ToUnicode", &[0x70, 0x3B, 0x100, 0x200, 4, 0]).unwrap().value, 0); // F1
+        assert_eq!(dispatch(&ctx, &mut memory, "ToAscii", &[b'Q' as u32, 0x10, 0x100, 0x300, 0]).unwrap().value, 1);
+        assert_eq!(memory.read_bytes(0x300, 1), Some(vec![b'Q']));
     }
 
     #[test]
