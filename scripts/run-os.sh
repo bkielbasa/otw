@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boot target/os/otw.img (scripts/build-os-image.sh) in QEMU with UEFI, as a
-# real machine would: the PC's own PS/2 keyboard and mouse, a plain VGA
-# card. The kernel logs to the serial port (VM_SERIAL).
+# real machine would: the PC's own PS/2 keyboard and mouse (or USB ones,
+# VM_USB), a plain VGA card. The kernel logs to the serial port (VM_SERIAL).
 # Settings: OS_IMAGE, VM_CPUS (8), VM_MEMORY (8G), VM_DISK (nvme; sata),
 # VM_DISPLAY (gtk; none), VM_NIC (virtio-net-pci; e1000, e1000e, igb),
 # VM_MONITOR (unix socket for the QEMU monitor), VM_QMP (unix socket for
@@ -10,7 +10,10 @@
 # qcow2 for an overlay), VM_HOSTFWD (ports of this computer forwarded to
 # the VM's: "tcp::18080-:8080,udp::15353-:5353"), VM_PCAP (a file the
 # VM's network traffic is written to), VM_PIDFILE, VM_VARS (the UEFI
-# variables file, target/os/efivars.fd by default).
+# variables file, target/os/efivars.fd by default), VM_USB (USB devices on
+# an xHCI controller, comma-separated: kbd, mouse, tablet; e.g.
+# VM_USB=kbd,tablet), VM_PS2 (off: no PS/2 controller at all, so that
+# keyboard and mouse input can only come from USB).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,11 +40,15 @@ case "${VM_DISK:-nvme}" in
 esac
 # KVM where this user may use it; emulated (slower) otherwise.
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then
-  cpu_args=(-machine q35,accel=kvm -cpu "${VM_CPU:-host}")
+  machine=q35,accel=kvm
+  cpu_args=(-cpu "${VM_CPU:-host}")
 else
   echo "no access to /dev/kvm: emulating the CPU (slow)" >&2
-  cpu_args=(-machine q35,accel=tcg -cpu max)
+  machine=q35,accel=tcg
+  cpu_args=(-cpu max)
 fi
+[[ "${VM_PS2:-on}" == off ]] && machine+=,i8042=off
+cpu_args=(-machine "$machine" "${cpu_args[@]}")
 # A window where there is a desktop to show it on (GTK, else SDL); a VNC
 # server (vnc://localhost:5901) otherwise.
 display="${VM_DISPLAY:-}"
@@ -66,6 +73,15 @@ fi
 args+=(-netdev "$netdev" -device "${VM_NIC:-virtio-net-pci},netdev=net0")
 [[ -n "${VM_PCAP:-}" ]] && args+=(-object "filter-dump,id=dump0,netdev=net0,file=$VM_PCAP")
 [[ -n "${VM_DISK2:-}" ]] && args+=(-drive "file=$VM_DISK2,if=none,id=disk2,format=${VM_DISK2_FORMAT:-raw}" -device nvme,drive=disk2,serial=OTW0002)
+# USB devices: each on the xHCI controller, with an id (usb-kbd, ...) that
+# QMP's input-send-event can name.
+if [[ -n "${VM_USB:-}" ]]; then
+  args+=(-device qemu-xhci,id=xhci)
+  IFS=, read -ra usb_devices <<< "$VM_USB"
+  for device in "${usb_devices[@]}"; do
+    args+=(-device "usb-$device,bus=xhci.0,id=usb-$device")
+  done
+fi
 [[ -n "${VM_MONITOR:-}" ]] && args+=(-monitor "unix:$VM_MONITOR,server,nowait")
 [[ -n "${VM_QMP:-}" ]] && args+=(-qmp "unix:$VM_QMP,server,nowait")
 [[ -n "${VM_PIDFILE:-}" ]] && args+=(-pidfile "$VM_PIDFILE")
