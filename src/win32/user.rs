@@ -4136,8 +4136,30 @@ pub fn next_raw_input<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
     memory: &mut M,
 ) -> Option<RawInput> {
+    next_raw_input_until(ctx, memory, |_| false)
+}
+
+/// The next raw input event while the left button is held (a press on a
+/// caption, a frame or a scroll bar being followed). `None` once it is
+/// up: another of the program's threads may have taken the release from
+/// the input and made it a message (any thread looking for messages takes
+/// input), and waiting for it here would drag the window until the next
+/// click.
+pub fn next_raw_input_held<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Option<RawInput> {
+    next_raw_input_until(ctx, memory, left_button_up)
+}
+
+fn left_button_up(gui: &GuiState) -> bool {
+    gui.keys[0x01] & 0x80 == 0
+}
+
+fn next_raw_input_until<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    stop: fn(&GuiState) -> bool,
+) -> Option<RawInput> {
     loop {
-        if memory.stopping() {
+        if memory.stopping() || stop(&ctx.shared.borrow().gui) {
             return None;
         }
         let event = take_input(ctx);
@@ -4258,7 +4280,7 @@ fn track_caption_button<M: GuestMemory + ?Sized>(
         draw(ctx, false);
         return true;
     }
-    while let Some(event) = next_raw_input(ctx, memory) {
+    while let Some(event) = next_raw_input_held(ctx, memory) {
         match event {
             RawInput::Move { x, y } => {
                 let now = screen.contains(x, y);
@@ -4408,7 +4430,7 @@ fn move_size_loop<M: GuestMemory + ?Sized>(
         return;
     }
     let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
-    while let Some(event) = next_raw_input(ctx, memory) {
+    while let Some(event) = next_raw_input_held(ctx, memory) {
         match event {
             RawInput::Move { x, y } => {
                 let (dx, dy) = (x - sx, y - sy);
@@ -4555,6 +4577,8 @@ fn scroll_track<M: GuestMemory + ?Sized>(
                     }) => break,
                     Some(RawInput::Move { x, y }) => ctx.shared.borrow_mut().gui.cursor = (x, y),
                     Some(_) => {}
+                    // Released, the release taken by another thread.
+                    None if left_button_up(&ctx.shared.borrow().gui) => break,
                     None => {
                         if memory.stopping() {
                             return;
@@ -4571,7 +4595,7 @@ fn scroll_track<M: GuestMemory + ?Sized>(
     let (start, size) = thumb.unwrap();
     let grab = along - start;
     let mut current = pos;
-    while let Some(event) = next_raw_input(ctx, memory) {
+    while let Some(event) = next_raw_input_held(ctx, memory) {
         match event {
             RawInput::Move { x, y } => {
                 let along = if vertical {
@@ -7682,5 +7706,54 @@ mod tests {
         // made later goes to the bottom of its siblings.
         gui.windows = vec![child(0x30, 0x10), child(0x20, 0x10), child(0x21, 0x20), GuestWindow { hwnd: 0x10, ..Default::default() }];
         assert_eq!(paint_order(&gui), vec![0x10, 0x20, 0x21, 0x30]);
+    }
+
+    /// Memory of a program on the desktop (a host is there), noting how
+    /// often it waited for input.
+    struct OnDesktop {
+        memory: crate::win32::nt6::testing::Sparse,
+        waits: u32,
+    }
+
+    impl GuestMemory for OnDesktop {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn has_host(&self) -> bool {
+            true
+        }
+        fn pump(&mut self, _block: bool) {
+            self.waits += 1;
+            assert!(self.waits < 100, "waited for input that will not come");
+        }
+    }
+
+    #[test]
+    fn following_a_press_ends_when_the_button_is_up() {
+        // Another thread of the program took the release (it is a message
+        // now): the window being dragged must not follow the pointer until
+        // the next click.
+        let ctx = ApiContext::default();
+        let mut memory = OnDesktop { memory: crate::win32::nt6::testing::Sparse::new(4), waits: 0 };
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, visible: true, x: 100, y: 100, width: 300, height: 200, ..Default::default() });
+        assert_eq!(next_raw_input_held(&ctx, &mut memory), None);
+        assert_eq!(memory.waits, 0, "no wait for a release");
+        // The caption dragged: a move after the release does not move it.
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Move { x: 400, y: 300 });
+        move_size_loop(&ctx, &mut memory, 0x10, HTCAPTION, 150, 110);
+        let window = ctx.shared.borrow().gui.window(0x10).map(|w| (w.x, w.y));
+        assert_eq!(window, Some((100, 100)));
+        // Held, the press is followed until its release.
+        ctx.shared.borrow_mut().gui.keys[0x01] = 0x80;
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Button { x: 400, y: 300, button: 0, down: false });
+        assert!(matches!(next_raw_input_held(&ctx, &mut memory), Some(RawInput::Move { .. })));
+        assert!(matches!(next_raw_input_held(&ctx, &mut memory), Some(RawInput::Button { down: false, .. })));
+        assert_eq!(next_raw_input_held(&ctx, &mut memory), None, "up now");
     }
 }
