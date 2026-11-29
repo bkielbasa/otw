@@ -96,6 +96,10 @@ pub struct SyncState {
     names: HashMap<String, u32>,
     /// Waits of threads that are off the CPU.
     waits: HashMap<u32, Wait>,
+    /// The waits of threads put back on the CPU, while they run: the call
+    /// they make again keeps its deadline. (Only then: a thread that goes on
+    /// does not wait any more, whatever it does next.)
+    resumed: HashMap<u32, Wait>,
     /// Threads created suspended, not yet resumed.
     suspended: HashSet<u32>,
     /// Wake-ups by address.
@@ -574,6 +578,15 @@ pub fn run_ready_threads<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut
         let last_error = {
             let mut shared = ctx.shared.borrow_mut();
             let own = shared.sync.last_errors.get(&thread).copied().unwrap_or(0);
+            // It no longer waits (a wait it makes again takes its deadline
+            // from `resumed`). Left in `waits`, the wait would decide when
+            // the thread is ready after it has gone on to wait for
+            // something else (in `select`, or taken off the CPU between
+            // calls): a wait whose value had changed made a thread in
+            // `select` run again and again.
+            if let Some(wait) = shared.sync.waits.remove(&thread) {
+                shared.sync.resumed.insert(thread, wait);
+            }
             std::mem::replace(&mut shared.last_error, own)
         };
         let outcome = memory.run_thread(thread);
@@ -581,6 +594,7 @@ pub fn run_ready_threads<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut
             let mut shared = ctx.shared.borrow_mut();
             let own = std::mem::replace(&mut shared.last_error, last_error);
             shared.sync.last_errors.insert(thread, own);
+            shared.sync.resumed.remove(&thread);
         }
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
             let wait = ctx.shared.borrow().sync.waits.get(&thread).cloned();
@@ -604,6 +618,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.sync.waits.remove(&thread);
+        shared.sync.resumed.remove(&thread);
         shared.sync.tls.retain(|(t, _), _| *t != thread);
         shared.sync.last_errors.remove(&thread);
         shared.sync.tebs.remove(&thread);
@@ -1086,21 +1101,20 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
     // (Only the same wait: a call that came back for another reason, such
     // as a step of a longer wait the subsystem makes, must not pass its
     // deadline on to the next wait.)
-    let previous = ctx
-        .shared
-        .borrow_mut()
-        .sync
-        .waits
-        .remove(&thread)
-        .filter(|p| {
-            p.handles == wait.handles
-                && p.messages == wait.messages
-                && p.section == wait.section
-                && p.address == wait.address
-                && p.srw == wait.srw
-                && p.wake_key == wait.wake_key
-                && p.timeout == timeout
-        });
+    let previous = {
+        let mut shared = ctx.shared.borrow_mut();
+        let waiting = shared.sync.waits.remove(&thread);
+        waiting.or_else(|| shared.sync.resumed.remove(&thread))
+    }
+    .filter(|p| {
+        p.handles == wait.handles
+            && p.messages == wait.messages
+            && p.section == wait.section
+            && p.address == wait.address
+            && p.srw == wait.srw
+            && p.wake_key == wait.wake_key
+            && p.timeout == timeout
+    });
     wait.timeout = timeout;
     wait.deadline = match previous {
         Some(previous) => previous.deadline,
@@ -1774,6 +1788,88 @@ mod tests {
         fn current_tib(&self) -> u32 {
             self.2
         }
+    }
+
+    /// Threads taking turns on one CPU: thread `current` makes calls,
+    /// `waiting` are off the CPU, and running one of them does `run`.
+    struct Threads<'a> {
+        memory: Flat,
+        ctx: &'a ApiContext,
+        waiting: Vec<u32>,
+        run: fn(&ApiContext, &mut Threads<'_>) -> ThreadRun,
+    }
+    impl GuestMemory for Threads<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            self.memory.1
+        }
+        fn waiting_threads(&self) -> Vec<u32> {
+            self.waiting.clone()
+        }
+        fn suspend_thread(&mut self) -> bool {
+            self.memory.1 != 1
+        }
+        fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
+            let caller = std::mem::replace(&mut self.memory.1, id);
+            let run = self.run;
+            let outcome = run(self.ctx, self);
+            self.memory.1 = caller;
+            Some(outcome)
+        }
+    }
+
+    /// Thread 2 waits (WaitOnAddress) until the word at 0x40 is no longer
+    /// 2, coming off the CPU.
+    fn waiting_on_address(ctx: &ApiContext, run: fn(&ApiContext, &mut Threads<'_>) -> ThreadRun) -> Threads<'_> {
+        let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx, waiting: vec![2], run };
+        threads.write_u32(0x40, 2).unwrap();
+        assert!(wait_on_address(ctx, &mut threads, 0x40, vec![2, 0, 0, 0], 60_000));
+        assert!(ctx.shared.borrow().sync.waits.contains_key(&2));
+        threads.memory.1 = 1;
+        threads
+    }
+
+    #[test]
+    fn threads_that_go_on_no_longer_wait() {
+        let ctx = ApiContext::default();
+        // The word changes: thread 2 goes on (its WaitOnAddress, made again,
+        // sees the new value in the program's own code) and then comes off
+        // the CPU without a wait of the subsystem's (in `select`, say).
+        let mut threads = waiting_on_address(&ctx, |_, _| ThreadRun::Waiting);
+        threads.write_u32(0x40, 3).unwrap();
+        assert!(run_ready_threads(&ctx, &mut threads));
+        // Its old wait does not decide when it goes on next.
+        let shared = ctx.shared.borrow();
+        assert!(!shared.sync.waits.contains_key(&2));
+        assert!(!shared.sync.resumed.contains_key(&2));
+    }
+
+    #[test]
+    fn a_wait_made_again_keeps_its_deadline() {
+        let ctx = ApiContext::default();
+        // Woken, thread 2 finds the word back at 2 and waits again.
+        let mut threads = waiting_on_address(&ctx, |ctx, threads| {
+            threads.write_u32(0x40, 2).unwrap();
+            wait_on_address(ctx, threads, 0x40, vec![2, 0, 0, 0], 60_000);
+            ThreadRun::Waiting
+        });
+        let deadline = ctx.shared.borrow().sync.waits[&2].deadline;
+        assert!(deadline.is_some());
+        threads.write_u32(0x40, 3).unwrap();
+        assert!(run_ready_threads(&ctx, &mut threads));
+        assert_eq!(ctx.shared.borrow().sync.waits[&2].deadline, deadline);
+        assert!(!ctx.shared.borrow().sync.resumed.contains_key(&2));
     }
 
     #[test]
