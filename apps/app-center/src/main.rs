@@ -232,7 +232,7 @@ fn print_installers(m: &Manifest, prefs: &Preferences) {
         let (support, _) = select::support(inst);
         let note = match support {
             select::Support::Runs => "",
-            select::Support::NeedsMsiexec => "  (needs msiexec)",
+            select::Support::NeedsMsiexec => "  (Windows Installer)",
             select::Support::Packaged => "  (packaged app: not supported)",
         };
         println!(

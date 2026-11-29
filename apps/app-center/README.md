@@ -109,7 +109,7 @@ can run, and the group decides first:
 
 1. **runs directly**: `nullsoft`, `inno`, `exe`, `burn`, `portable`, and
    `zip` archives holding one of those;
-2. **needs msiexec**: `msi`, `wix` (OTW has no msiexec yet);
+2. **Windows Installer**: `msi`, `wix`, which OTW's msiexec installs;
 3. **packaged apps**: `msix`, `appx`, `msstore`, `pwa`, `font` and zips of
    them. These need the Windows app deployment stack and are skipped unless
    `--any-type` is given.

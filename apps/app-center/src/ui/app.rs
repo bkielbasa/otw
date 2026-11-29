@@ -16,7 +16,7 @@ use crate::error::{Error, Result};
 use crate::index::{Index, Package};
 use crate::manifest::Installer;
 use crate::search;
-use crate::select::{self, Preferences, Support};
+use crate::select::{self, Preferences};
 use crate::source::{IndexOrigin, IndexProgress};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -1005,15 +1005,6 @@ impl App {
                                 o.name
                             ),
                         });
-                    } else if let Some(inst) = d.installer() {
-                        if select::support(inst).0 == Support::NeedsMsiexec {
-                            view.notice = Some(Notice {
-                                kind: Kind::Warning,
-                                title: "Windows Installer package".into(),
-                                detail: "This app's installer may not work on OTW yet."
-                                    .into(),
-                            });
-                        }
                     }
                 }
             }
@@ -1490,7 +1481,7 @@ mod tests {
     }
 
     #[test]
-    fn msi_only_apps_warn() {
+    fn msi_only_apps_install_like_others() {
         let mut app = ready_app();
         with_7zip(&mut app);
         let mut d = seven_zip_details();
@@ -1505,7 +1496,8 @@ mod tests {
         });
         let v = package_view(&app);
         assert_eq!(labels(&v), vec!["Download"]);
-        assert!(v.notice.unwrap().detail.contains("may not work"));
+        // OTW's Windows Installer runs them: nothing to warn about.
+        assert!(v.notice.is_none());
     }
 
     #[test]

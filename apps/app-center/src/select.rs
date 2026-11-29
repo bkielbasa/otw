@@ -4,7 +4,8 @@
 //!
 //! 1. programs that run on their own: `nullsoft`, `inno`, `exe`, `burn`,
 //!    `portable`, and `zip` archives holding one of those;
-//! 2. Windows Installer packages (`msi`, `wix`), which need msiexec;
+//! 2. Windows Installer packages (`msi`, `wix`), which msiexec installs
+//!    (OTW's own Windows Installer);
 //! 3. packaged apps (`msix`, `appx`, `msstore`, `pwa`, `font`, and zips of
 //!    them), which need the Windows app deployment stack. These are only
 //!    chosen when asked for.
@@ -179,7 +180,7 @@ pub fn choose<'a>(
     reason.push(match group {
         Support::Runs => format!("{} installers run directly", best.type_label()),
         Support::NeedsMsiexec => format!(
-            "{} needs msiexec, but no installer that runs directly fits",
+            "{} installs with msiexec; no installer that runs directly fits",
             best.type_label()
         ),
         Support::Packaged => format!(
