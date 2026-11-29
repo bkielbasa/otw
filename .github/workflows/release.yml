@@ -1,11 +1,27 @@
-# A bootable OTW disk image for each release.
+# A bootable OTW disk image for each release, and OTW's updates.
 #
-# Builds the kernel (baremetal/) and target/os/otw.img with
-# scripts/build-os-image.sh: a GPT disk with the UEFI boot partition and
-# drive C: holding OTW's own test programs and free fonts (no third-party
-# programs: OTW_DRIVE_C is left empty). The image, compressed with xz, and
-# its checksum are attached to the release. Run by hand (workflow_dispatch),
-# it keeps them as a workflow artifact instead.
+# Builds the kernel (baremetal/), the App Center (apps/app-center, with the
+# llvm-mingw toolchain that scripts/build-app-center.sh --fetch installs)
+# and target/os/otw.img with scripts/build-os-image.sh: a GPT disk with the
+# UEFI boot partition and drive C: holding OTW's own test programs, free
+# fonts and the App Center (no third-party programs: OTW_DRIVE_C is left
+# empty). The kernel is built with the release's version (OTW_VERSION, the
+# tag without its "v"), which Settings shows and updates compare.
+#
+# Attached to the release:
+# - the image, compressed with xz, and its checksum;
+# - each part OTW updates, as its own file: the kernel (otw-kernel.efi:
+#   EFI\BOOT\BOOTX64.EFI, the shell and Settings in it) and the App
+#   Center's programs (app-center.exe, app-center-gui.exe, otw-update.exe,
+#   libunwind.dll);
+# - the update manifest (otw-update.json: each part's version, files,
+#   sizes and SHA-256) and its Ed25519 signature (otw-update.json.sig),
+#   made by scripts/make-update-manifest.py with the private key in the
+#   OTW_UPDATE_SIGNING_KEY secret (PEM). OTW checks it against the public
+#   key in the kernel (src/update/mod.rs) before installing anything.
+#
+# Run by hand (workflow_dispatch), it keeps them as a workflow artifact
+# instead (signed only if the secret is there).
 name: Release image
 
 on:
@@ -35,24 +51,94 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            ~/.local/share/otw-toolchain
             baremetal/target
-          key: kernel-${{ hashFiles('baremetal/Cargo.lock', 'Cargo.lock') }}
+            apps/app-center/target
+          key: release-${{ hashFiles('baremetal/Cargo.lock', 'Cargo.lock', 'apps/app-center/Cargo.lock') }}
+
+      - name: Versions
+        id: version
+        run: |
+          if [[ "${{ github.event_name }}" == release ]]; then
+            tag="${{ github.event.release.tag_name }}"
+          else
+            tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dev.${{ github.run_number }}"
+          fi
+          app_center="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/app-center/Cargo.toml | head -1)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "app_center=$app_center" >> "$GITHUB_OUTPUT"
+          echo "OTW $tag (kernel ${tag#v}), App Center $app_center"
+
+      - name: Windows toolchain and the App Center
+        run: scripts/build-app-center.sh --fetch
 
       - name: Build the disk image
         env:
           OTW_DRIVE_C: ""
-        run: scripts/build-os-image.sh
-
-      - name: Compress
-        id: pack
+          OTW_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          name="otw-${GITHUB_REF_NAME//\//-}.img"
+          # A release kernel trusts only the release key and GitHub.
+          unset OTW_UPDATE_URL OTW_UPDATE_KEY OTW_TEST_FAIL_BOOT
+          scripts/build-os-image.sh
+          test -f "target/os/extra/Program Files/App Center/otw-update.exe" || { echo "the image has no App Center" >&2; exit 1; }
+
+      - name: The parts
+        run: |
           mkdir -p dist
+          cp baremetal/target/x86_64-unknown-uefi/release/otw-kernel.efi dist/otw-kernel.efi
+          apps=apps/app-center/target/x86_64-pc-windows-gnullvm/release
+          cp "$apps"/app-center.exe "$apps"/app-center-gui.exe "$apps"/otw-update.exe "$apps"/libunwind.dll dist/
+          # The kernel knows OTW's release key, and no test server.
+          key="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' src/update/mod.rs)"
+          LC_ALL=C grep -qa "$key" dist/otw-kernel.efi
+          ! LC_ALL=C grep -qa "10.0.2.2" dist/otw-kernel.efi
+          ls -l dist
+
+      - name: The update manifest, signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.OTW_UPDATE_SIGNING_KEY }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          if [[ -z "$SIGNING_KEY" ]]; then
+            if [[ "${{ github.event_name }}" == release ]]; then
+              echo "the OTW_UPDATE_SIGNING_KEY secret is missing: a release needs its signed manifest" >&2
+              exit 1
+            fi
+            echo "::warning::no OTW_UPDATE_SIGNING_KEY: the manifest is not made"
+            exit 0
+          fi
+          notes="$RUNNER_TEMP/notes.md"
+          if [[ "${{ github.event_name }}" == release ]]; then
+            gh release view "$tag" --json body --jq .body > "$notes"
+          else
+            echo "A build of ${{ github.sha }}." > "$notes"
+          fi
+          key="$RUNNER_TEMP/otw-update-signing.pem"
+          (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$key")
+          python3 -I scripts/make-update-manifest.py \
+            --release "$tag" --key "$key" --out dist \
+            --notes-file "$notes" \
+            --notes-url "https://github.com/${{ github.repository }}/releases/tag/$tag" \
+            --part kernel OTW "${{ steps.version.outputs.version }}" dist/otw-kernel.efi \
+            --part app-center "App Center" "${{ steps.version.outputs.app_center }}" \
+              dist/app-center.exe dist/app-center-gui.exe dist/otw-update.exe dist/libunwind.dll
+          rm -f "$key"
+          # Checked as OTW checks it: the release key's signature.
+          pub="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' src/update/mod.rs)"
+          printf '302a300506032b6570032100%s' "$pub" | xxd -r -p > "$RUNNER_TEMP/release.der"
+          openssl pkeyutl -verify -pubin -keyform DER -inkey "$RUNNER_TEMP/release.der" -rawin \
+            -in dist/otw-update.json -sigfile dist/otw-update.json.sig
+          cat dist/otw-update.json
+
+      - name: Compress the image
+        run: |
+          name="otw-${{ steps.version.outputs.tag }}.img"
           mv target/os/otw.img "dist/$name"
           xz -T0 -9 "dist/$name"
           (cd dist && sha256sum "$name.xz" > "$name.xz.sha256")
           ls -l dist
-          echo "file=dist/$name.xz" >> "$GITHUB_OUTPUT"
 
       - name: Attach to the release
         if: github.event_name == 'release'
