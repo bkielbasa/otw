@@ -275,6 +275,16 @@ impl Registry {
         for (name, value) in [("EnableLUA", 1u32), ("ConsentPromptBehaviorAdmin", 5), ("PromptOnSecureDesktop", 0)] {
             key.set_value(name, REG_DWORD, value.to_le_bytes().to_vec());
         }
+        // The machine's processor, as installers look it up (Visual C++'s
+        // tells x64 from ARM64 by it).
+        let environment = split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
+        self.root.create(&environment);
+        let key = self.root.find_mut(&environment).expect("created");
+        for (name, value) in [("PROCESSOR_ARCHITECTURE", "AMD64"), ("OS", "Windows_NT"), ("NUMBER_OF_PROCESSORS", "1")] {
+            if key.value(name).is_none() {
+                key.set_value(name, REG_SZ, sz(value.as_bytes()));
+            }
+        }
     }
 
     /// What Windows 95 Setup leaves for programs to find.
