@@ -1,0 +1,90 @@
+//! The NotepadNext 0.14 installer (NSIS with the UAC and MultiUser
+//! plug-ins) installs for all users, from an administrator's unelevated
+//! session, as on Windows with User Account Control: the installer starts
+//! an elevated copy of itself (ShellExecute "runas", `/UAC:<window>`),
+//! which runs alongside it and talks to it through window messages to
+//! its window, a section and two events the unelevated one shares with it
+//! (DuplicateHandle). The elevated copy goes on with the wizard and
+//! installs into Program Files, with shortcuts for every user.
+//!
+//! The installer is not distributed with OTW. Put
+//! `NotepadNext-v0.14-Installer.exe` in the repository root or in
+//! `binaries/apps/` to run this test.
+
+use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
+
+use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
+
+const NAME: &str = "NotepadNext-v0.14-Installer.exe";
+
+fn installer() -> Option<PathBuf> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let found = [root.join(NAME), root.join("binaries/apps").join(NAME)].into_iter().find(|path| path.is_file());
+    if found.is_none() {
+        eprintln!("skipping: {NAME} is not present");
+    }
+    found
+}
+
+/// A drive with an administrator, `admin`, and a standard user.
+fn accounts(drive: &std::path::Path) {
+    use otw_vm::win32::security::accounts::{AccountType, Accounts};
+    let mut accounts = Accounts::new([1, 2, 3]);
+    accounts.iterations = 3;
+    accounts.create("admin", "pw", AccountType::Administrator, &[7; 16]).unwrap();
+    accounts.create("bob", "pw", AccountType::Standard, &[8; 16]).unwrap();
+    let sam = drive.join("WINDOWS/system32/config/SAM");
+    fs::create_dir_all(sam.parent().unwrap()).unwrap();
+    fs::write(sam, accounts.serialize()).unwrap();
+}
+
+#[test]
+fn notepadnext_installs_for_all_users_through_its_elevated_copy() {
+    let Some(setup) = installer() else {
+        return;
+    };
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(900));
+        eprintln!("the installer did not finish in 15 minutes");
+        std::process::exit(1);
+    });
+    let drive = std::env::temp_dir().join(format!("otw-notepadnext-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&drive);
+    fs::create_dir_all(&drive).unwrap();
+    accounts(&drive);
+    std::env::set_var("OTW_DRIVE_C", &drive);
+    std::env::set_var("OTW_IDLE_EXIT", "3");
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    // The administrator's programs run unelevated; asked, they agree to
+    // elevate.
+    std::env::set_var("OTW_USER", "admin");
+    std::env::set_var("OTW_UNELEVATED", "1");
+    std::env::set_var("OTW_ELEVATE", "yes");
+    // Next, I Agree, Next on "Choose Users" (all users: the elevated copy
+    // starts and takes over the rest of the input); tick the desktop
+    // shortcut on "Choose Components"; Next, Install; untick "Run Notepad
+    // Next" and Finish.
+    const BUTTON: &str = "m 643 516; d; u";
+    const DESKTOP_SHORTCUT: &str = "m 437 341; d; u";
+    const RUN_BOX: &str = "m 438 332; d; u";
+    let mut script = format!("t 6; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 10; {DESKTOP_SHORTCUT}; t 1; {BUTTON}; t 4; {BUTTON}; t 4; {BUTTON}");
+    for _ in 0..60 {
+        script.push_str(&format!("; t 5; {RUN_BOX}; t 1; {BUTTON}"));
+    }
+    std::env::set_var("OTW_INPUT", script);
+
+    fs::copy(&setup, drive.join(NAME)).unwrap();
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    NestedLauncher::new(None, None).install(&shared);
+    let vm = Vm::from_drive(format!("C:\\{NAME}").as_bytes(), NAME.as_bytes(), shared.clone()).unwrap();
+    assert_eq!(vm.run().expect("setup exits cleanly").exit_code, 0);
+
+    let install = drive.join("Program Files/Notepad Next");
+    for file in ["NotepadNext.exe", "Qt6Core.dll", "Qt6Widgets.dll", "platforms/qwindows.dll", "uninstall.exe"] {
+        assert!(install.join(file).is_file(), "{file} was not installed");
+    }
+    for shortcut in ["ProgramData/Microsoft/Windows/Start Menu/Programs/Notepad Next.lnk", "Users/Public/Desktop/Notepad Next.lnk"] {
+        assert!(drive.join(shortcut).is_file(), "no shortcut {shortcut}");
+    }
+    let _ = fs::remove_dir_all(&drive);
+}

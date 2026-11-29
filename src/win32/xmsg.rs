@@ -1,0 +1,538 @@
+//! Window messages between processes: `SendMessage`, `SendMessageTimeout`,
+//! `SendNotifyMessage` and `PostMessage` to a window of another process.
+//!
+//! A window handle names its process (its slot, `kobj::window_process`).
+//! A message for another process's window goes to that process's inbox in
+//! [`kobj`]; the process takes it in whenever one of its threads looks for
+//! messages (`take`), and the thread that owns the window delivers it
+//! (`user::deliver_sent`), as Windows does: the window procedure runs on
+//! the window's own thread while the sender waits. The sender waits for
+//! the answer, delivering what is sent to its own windows meanwhile (two
+//! processes sending to each other do not lock up), until the answer
+//! comes, the other process ends, or its timeout passes.
+//!
+//! Messages that carry a pointer have what it points to copied into the
+//! receiving process (`marshal`): WM_COPYDATA's data, WM_SETTEXT's text;
+//! WM_GETTEXT's buffer is copied back. Others pass their values as they
+//! are, as on Windows.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::kernel::memory::GuestMemory;
+use crate::win32::{kobj, ApiContext};
+
+pub const WM_SETTEXT: u32 = 0x000C;
+pub const WM_GETTEXT: u32 = 0x000D;
+pub const WM_COPYDATA: u32 = 0x004A;
+/// HWND_BROADCAST.
+pub const BROADCAST: u32 = 0xFFFF;
+/// ERROR_INVALID_WINDOW_HANDLE.
+pub const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
+/// ERROR_TIMEOUT.
+pub const ERROR_TIMEOUT: u32 = 1460;
+/// ERROR_MESSAGE_SYNC_ONLY: a message with a pointer cannot be posted.
+pub const ERROR_MESSAGE_SYNC_ONLY: u32 = 1159;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// SendMessage: the sender waits for the answer.
+    Sent,
+    /// SendNotifyMessage (and broadcasts): delivered as sent, not waited for.
+    Notify,
+    /// PostMessage: into the window's thread's queue.
+    Posted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub id: u64,
+    /// The sending process and thread.
+    pub from: u32,
+    pub thread: u32,
+    pub hwnd: u32,
+    pub message: u32,
+    pub wparam: u32,
+    pub lparam: u32,
+    pub wide: bool,
+    pub kind: Kind,
+    /// What `lparam` points to, copied (see [`marshal`]).
+    pub data: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reply {
+    pub result: u32,
+    /// What the receiver left in a buffer the sender gave (WM_GETTEXT).
+    pub data: Option<Vec<u8>>,
+}
+
+/// Messages waiting in inboxes (a cheap look before taking the lock).
+static WAITING: AtomicUsize = AtomicUsize::new(0);
+
+/// Answers waiting to be taken by their senders.
+static ANSWERS: AtomicUsize = AtomicUsize::new(0);
+
+fn trace() -> bool {
+    std::env::var_os("OTW_TRACE_MSG").is_some() || std::env::var_os("OTW_TRACE_IPC").is_some()
+}
+
+/// The process another process's window belongs to: None for this
+/// process's own windows (and the desktop's).
+pub fn other_process(ctx: &ApiContext, hwnd: u32) -> Option<u32> {
+    if hwnd == 0 || hwnd == BROADCAST || hwnd == crate::win32::user::DESKTOP_HWND {
+        return None;
+    }
+    let me = ctx.shared.borrow().pid;
+    if ctx.shared.borrow().gui.window(hwnd).is_some() {
+        return None;
+    }
+    kobj::window_process(hwnd).filter(|&pid| pid != me)
+}
+
+/// What a message's `lparam` points to, read from the sender's memory
+/// (`read(address, length)`), to be copied into the receiver's. None
+/// when the message carries no pointer (or a null one).
+pub fn marshal(message: u32, wparam: u32, lparam: u32, wide: bool, read: &mut dyn FnMut(u32, u32) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+    if lparam == 0 {
+        return None;
+    }
+    match message {
+        // COPYDATASTRUCT { dwData, cbData, lpData }: the header and data.
+        WM_COPYDATA => {
+            let header = read(lparam, 12)?;
+            let size = u32::from_le_bytes(header[4..8].try_into().ok()?);
+            let at = u32::from_le_bytes(header[8..12].try_into().ok()?);
+            let mut out = header[..8].to_vec();
+            if size > 0 && at != 0 {
+                out.extend(read(at, size.min(64 << 20))?);
+            }
+            Some(out)
+        }
+        // The text, with its terminating zero.
+        WM_SETTEXT => {
+            let unit = if wide { 2 } else { 1 };
+            let mut out = Vec::new();
+            let mut at = lparam;
+            loop {
+                let chunk = read(at, unit)?;
+                out.extend_from_slice(&chunk);
+                if chunk.iter().all(|&b| b == 0) || out.len() > 1 << 20 {
+                    break;
+                }
+                at += unit;
+            }
+            Some(out)
+        }
+        // A buffer of `wparam` characters for the answer.
+        WM_GETTEXT => Some(vec![0; (wparam.min(1 << 20) * if wide { 2 } else { 1 }) as usize]),
+        _ => None,
+    }
+}
+
+/// Lay out a marshalled `data` in the receiver at `at`: the bytes to
+/// write there and the `lparam` the window procedure gets.
+pub fn unmarshal(message: u32, data: &[u8], at: u32) -> (Vec<u8>, u32) {
+    match message {
+        WM_COPYDATA => {
+            // The header, then the data, its pointer fixed up.
+            let mut out = data[..8.min(data.len())].to_vec();
+            out.resize(8, 0);
+            let has_data = data.len() > 8;
+            out.extend_from_slice(&if has_data { at + 12 } else { 0 }.to_le_bytes());
+            out.extend_from_slice(data.get(8..).unwrap_or(&[]));
+            (out, at)
+        }
+        _ => (data.to_vec(), at),
+    }
+}
+
+/// Whether the sender gets the receiver's buffer back.
+pub fn copied_back(message: u32) -> bool {
+    message == WM_GETTEXT
+}
+
+/// Put a message in `target`'s inbox and wake its threads waiting for
+/// messages. Its id.
+pub fn deliver_to(target: u32, mut message: Message) -> u64 {
+    let id = kobj::with(|k| {
+        k.next_message += 1;
+        message.id = k.next_message;
+        let id = message.id;
+        k.inbox.entry(target).or_default().push_back(message);
+        WAITING.fetch_add(1, Ordering::SeqCst);
+        id
+    });
+    kobj::wake(target, kobj::KEY_MESSAGES);
+    id
+}
+
+/// Take what other processes sent and posted to this process's windows:
+/// posted messages into the queue, sent ones among those its threads
+/// deliver (`user::deliver_sent`). Returns whether there were any.
+pub fn take(ctx: &ApiContext) -> bool {
+    if WAITING.load(Ordering::SeqCst) == 0 {
+        return false;
+    }
+    let me = ctx.shared.borrow().pid;
+    let arrived: Vec<Message> = kobj::with(|k| {
+        let list: Vec<Message> = k.inbox.remove(&me).map(Vec::from).unwrap_or_default();
+        WAITING.fetch_sub(list.len(), Ordering::SeqCst);
+        list
+    });
+    if arrived.is_empty() {
+        return false;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let now = shared.ticks();
+    for message in arrived {
+        if trace() {
+            eprintln!(
+                "[xmsg {me:#x}] {:?} {:#x} to {:#x} from process {:#x} (w={:#x} l={:#x})",
+                message.kind, message.message, message.hwnd, message.from, message.wparam, message.lparam
+            );
+        }
+        // A broadcast reaches each top-level window here.
+        let targets: Vec<u32> = if message.hwnd == BROADCAST {
+            shared.gui.windows.iter().filter(|w| w.style & crate::win32::user::WS_CHILD == 0).map(|w| w.hwnd).collect()
+        } else {
+            vec![message.hwnd]
+        };
+        match message.kind {
+            Kind::Posted => {
+                for hwnd in targets {
+                    shared.gui.posted.push_back(crate::win32::GuestMessage { hwnd, message: message.message, wparam: message.wparam, lparam: message.lparam });
+                }
+            }
+            Kind::Sent | Kind::Notify => {
+                for (index, hwnd) in targets.into_iter().enumerate() {
+                    // Only the first copy of a waited-for message answers.
+                    let answers = message.kind == Kind::Sent && index == 0;
+                    shared.gui.remote.insert(
+                        message.id,
+                        Incoming { from: message.from, thread: message.thread, data: message.data.clone(), answers },
+                    );
+                    shared.gui.sent.push(crate::win32::SentMessage {
+                        from: 0,
+                        hwnd,
+                        message: message.message,
+                        wparam: message.wparam,
+                        lparam: message.lparam,
+                        wide: message.wide,
+                        taken: false,
+                        result: None,
+                        since: now,
+                        remote: message.id,
+                    });
+                }
+            }
+        }
+    }
+    true
+}
+
+/// What this process keeps about a message another process sent it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Incoming {
+    pub from: u32,
+    pub thread: u32,
+    pub data: Option<Vec<u8>>,
+    /// The sender waits for the answer.
+    pub answers: bool,
+}
+
+/// The wake-up key of a thread waiting for an answer (`user`'s, for
+/// threads of one process, too).
+pub fn answer_key(thread: u32) -> u32 {
+    0xFFFF_0000 | (thread & 0xFFFF)
+}
+
+/// Deliver a message another process sent to a window of this one, on
+/// the window's thread: its data copied in, the window procedure called
+/// (`call(lparam)`), the answer (and a buffer to copy back) handed to the
+/// sender. Returns the window procedure's result.
+pub fn deliver<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, id: u64, message: u32, lparam: u32, call: &mut dyn FnMut(&ApiContext, &mut M, u32) -> u32) -> u32 {
+    let incoming = ctx.shared.borrow_mut().gui.remote.remove(&id).unwrap_or_default();
+    let mut block = 0;
+    let mut out_len = 0;
+    let lparam = match &incoming.data {
+        Some(data) => {
+            let size = (data.len() as u32 + 12).max(16);
+            block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+            if block == 0 {
+                lparam
+            } else {
+                let (bytes, at) = unmarshal(message, data, block);
+                out_len = data.len() as u32;
+                let _ = memory.write_bytes(block, &bytes);
+                at
+            }
+        }
+        None => lparam,
+    };
+    let result = call(ctx, memory, lparam);
+    let back = (block != 0 && copied_back(message)).then(|| memory.read_bytes(block, out_len as usize).unwrap_or_default());
+    if block != 0 {
+        ctx.shared.borrow_mut().heap.free(block);
+    }
+    if incoming.answers {
+        answer(incoming.from, incoming.thread, id, Reply { result, data: back });
+    }
+    result
+}
+
+/// Hand the sender its answer and wake it (unless it stopped waiting).
+fn answer(from: u32, thread: u32, id: u64, reply: Reply) {
+    kobj::with(|k| {
+        if !k.abandoned.remove(&id) {
+            k.replies.insert(id, reply);
+            ANSWERS.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    kobj::wake(from, kobj::KEY_WAKE | answer_key(thread) as u64);
+}
+
+/// Take the answer to message `id`, if it came.
+pub fn take_answer(id: u64) -> Option<Reply> {
+    if ANSWERS.load(Ordering::SeqCst) == 0 {
+        return None;
+    }
+    kobj::with(|k| {
+        let reply = k.replies.remove(&id);
+        if reply.is_some() {
+            ANSWERS.fetch_sub(1, Ordering::SeqCst);
+        }
+        reply
+    })
+}
+
+/// The sender gave up on message `id`: it is not delivered if it still
+/// waits, and its answer is dropped if it comes.
+fn abandon(target: u32, id: u64) {
+    kobj::with(|k| {
+        let mut removed = false;
+        if let Some(inbox) = k.inbox.get_mut(&target) {
+            let before = inbox.len();
+            inbox.retain(|m| m.id != id);
+            removed = inbox.len() != before;
+        }
+        if removed {
+            WAITING.fetch_sub(1, Ordering::SeqCst);
+        } else if k.replies.remove(&id).is_some() {
+            ANSWERS.fetch_sub(1, Ordering::SeqCst);
+        } else {
+            k.abandoned.insert(id);
+        }
+    });
+}
+
+/// A process ended: what was sent to it is answered with nothing.
+pub fn process_ended(k: &mut kobj::Kernel, pid: u32) {
+    if let Some(inbox) = k.inbox.remove(&pid) {
+        WAITING.fetch_sub(inbox.len(), Ordering::SeqCst);
+    }
+}
+
+/// How a send to another process ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sent {
+    Answered(u32),
+    /// The window's process is gone (or never was).
+    NoWindow,
+    TimedOut,
+    /// The thread came off the CPU: the call is made again later (and
+    /// finds its message on its way).
+    Again,
+}
+
+/// SendMessage (`timeout` None) or SendMessageTimeout to a window of
+/// process `target`: wait for the answer.
+pub fn send<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: u32, wide: bool, args: [u32; 4], timeout: Option<u32>) -> Sent {
+    let [hwnd, message, wparam, lparam] = args;
+    let me = ctx.shared.borrow().pid;
+    let thread = memory.current_thread();
+    // The call made again after the thread came off the CPU finds its
+    // message already sent.
+    let pending = ctx.shared.borrow().gui.remote_sends.iter().find(|p| p.thread == thread && p.hwnd == hwnd && p.message == message).copied();
+    let pending = match pending {
+        Some(pending) => pending,
+        None => {
+            if !kobj::with(|k| k.answers(target)) {
+                return Sent::NoWindow;
+            }
+            let data = marshal(message, wparam, lparam, wide, &mut |at, len| memory.read_bytes(at, len as usize));
+            let id = deliver_to(target, Message { id: 0, from: me, thread, hwnd, message, wparam, lparam, wide, kind: Kind::Sent, data });
+            if trace() {
+                eprintln!("[xmsg {me:#x}] thread {thread} sends {message:#x} to {hwnd:#x} of process {target:#x} (id {id})");
+            }
+            let since = ctx.shared.borrow().ticks();
+            let pending = Pending { thread, hwnd, message, id, since };
+            ctx.shared.borrow_mut().gui.remote_sends.push(pending);
+            pending
+        }
+    };
+    let finish = |ctx: &ApiContext| ctx.shared.borrow_mut().gui.remote_sends.retain(|p| p.id != pending.id);
+    loop {
+        // What is sent to this thread's windows meanwhile (perhaps by the
+        // very window it waits for) is delivered.
+        crate::win32::user::deliver_sent(ctx, memory);
+        if let Some(reply) = take_answer(pending.id) {
+            finish(ctx);
+            if let Some(data) = reply.data.filter(|_| lparam != 0) {
+                let _ = memory.write_bytes(lparam, &data);
+            }
+            return Sent::Answered(reply.result);
+        }
+        if !kobj::with(|k| k.answers(target)) {
+            finish(ctx);
+            abandon(target, pending.id);
+            return Sent::NoWindow;
+        }
+        let waited = ctx.shared.borrow().ticks().saturating_sub(pending.since);
+        if timeout.is_some_and(|limit| waited >= limit as u64) {
+            finish(ctx);
+            abandon(target, pending.id);
+            return Sent::TimedOut;
+        }
+        if memory.stopping() {
+            finish(ctx);
+            abandon(target, pending.id);
+            return Sent::NoWindow;
+        }
+        let nap = timeout.map_or(20, |limit| (limit as u64).saturating_sub(waited).clamp(1, 20) as u32);
+        if crate::win32::sync::nap(ctx, memory, answer_key(thread), nap) == crate::win32::sync::Nap::OffCpu {
+            return Sent::Again;
+        }
+    }
+}
+
+/// A message this process's thread sent to another process and waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pending {
+    pub thread: u32,
+    pub hwnd: u32,
+    pub message: u32,
+    pub id: u64,
+    pub since: u64,
+}
+
+/// PostMessage (`kind` Posted) or SendNotifyMessage to a window of process
+/// `target`; a broadcast (`target` None) reaches every other process's
+/// top-level windows. Whether it went.
+pub fn post<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: Option<u32>, kind: Kind, wide: bool, args: [u32; 4]) -> Result<(), u32> {
+    let [hwnd, message, wparam, lparam] = args;
+    let me = ctx.shared.borrow().pid;
+    let thread = memory.current_thread();
+    let data = match kind {
+        Kind::Posted => None,
+        _ => marshal(message, wparam, lparam, wide, &mut |at, len| memory.read_bytes(at, len as usize)),
+    };
+    // A pointer means nothing in another process's queue.
+    if kind == Kind::Posted && matches!(message, WM_COPYDATA | WM_SETTEXT | WM_GETTEXT) {
+        return Err(ERROR_MESSAGE_SYNC_ONLY);
+    }
+    let targets: Vec<u32> = match target {
+        Some(pid) => {
+            if !kobj::with(|k| k.running(pid)) {
+                return Err(ERROR_INVALID_WINDOW_HANDLE);
+            }
+            vec![pid]
+        }
+        None => kobj::with(|k| {
+            // Every other running process that has windows.
+            let mut pids = k.window_owners();
+            pids.retain(|&pid| pid != me && k.running(pid));
+            pids
+        }),
+    };
+    for pid in targets {
+        if trace() {
+            eprintln!("[xmsg {me:#x}] {kind:?} {message:#x} to {hwnd:#x} of process {pid:#x}");
+        }
+        deliver_to(pid, Message { id: 0, from: me, thread, hwnd, message, wparam, lparam, wide, kind, data: data.clone() });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn memory_reader(memory: &std::collections::HashMap<u32, u8>) -> impl FnMut(u32, u32) -> Option<Vec<u8>> + '_ {
+        move |at, len| (0..len).map(|i| memory.get(&(at + i)).copied()).collect()
+    }
+
+    fn put(memory: &mut std::collections::HashMap<u32, u8>, at: u32, bytes: &[u8]) {
+        for (i, &b) in bytes.iter().enumerate() {
+            memory.insert(at + i as u32, b);
+        }
+    }
+
+    #[test]
+    fn copydata_is_copied_with_its_header() {
+        let mut memory = std::collections::HashMap::new();
+        // COPYDATASTRUCT { dwData 7, cbData 3, lpData 0x2000 } at 0x1000.
+        put(&mut memory, 0x1000, &[7, 0, 0, 0, 3, 0, 0, 0, 0x00, 0x20, 0, 0]);
+        put(&mut memory, 0x2000, b"abc");
+        let data = marshal(WM_COPYDATA, 0, 0x1000, false, &mut memory_reader(&memory)).unwrap();
+        assert_eq!(data, [7, 0, 0, 0, 3, 0, 0, 0, b'a', b'b', b'c']);
+        // In the receiver at 0x9000: the header points at the data after it.
+        let (bytes, lparam) = unmarshal(WM_COPYDATA, &data, 0x9000);
+        assert_eq!(lparam, 0x9000);
+        assert_eq!(bytes, [7, 0, 0, 0, 3, 0, 0, 0, 0x0C, 0x90, 0, 0, b'a', b'b', b'c']);
+    }
+
+    #[test]
+    fn copydata_without_data_has_a_null_pointer() {
+        let mut memory = std::collections::HashMap::new();
+        put(&mut memory, 0x1000, &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let data = marshal(WM_COPYDATA, 0, 0x1000, false, &mut memory_reader(&memory)).unwrap();
+        let (bytes, _) = unmarshal(WM_COPYDATA, &data, 0x9000);
+        assert_eq!(bytes, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn settext_copies_the_text_and_its_end() {
+        let mut memory = std::collections::HashMap::new();
+        put(&mut memory, 0x1000, b"hi\0junk");
+        assert_eq!(marshal(WM_SETTEXT, 0, 0x1000, false, &mut memory_reader(&memory)).unwrap(), b"hi\0");
+        put(&mut memory, 0x3000, &[b'h', 0, b'i', 0, 0, 0, b'x', 0]);
+        assert_eq!(marshal(WM_SETTEXT, 0, 0x3000, true, &mut memory_reader(&memory)).unwrap(), [b'h', 0, b'i', 0, 0, 0]);
+    }
+
+    #[test]
+    fn gettext_gets_a_buffer_that_comes_back() {
+        let memory = std::collections::HashMap::new();
+        let mut read = memory_reader(&memory);
+        assert_eq!(marshal(WM_GETTEXT, 5, 0x1000, true, &mut read).unwrap().len(), 10);
+        assert_eq!(marshal(WM_GETTEXT, 5, 0x1000, false, &mut read).unwrap().len(), 5);
+        assert!(copied_back(WM_GETTEXT) && !copied_back(WM_SETTEXT) && !copied_back(WM_COPYDATA));
+    }
+
+    #[test]
+    fn values_pass_as_they_are() {
+        let memory = std::collections::HashMap::new();
+        assert_eq!(marshal(0x8004, 0x539, 0x1234, false, &mut memory_reader(&memory)), None);
+        assert_eq!(marshal(WM_COPYDATA, 0, 0, false, &mut memory_reader(&memory)), None);
+    }
+
+    #[test]
+    fn an_answer_reaches_its_sender_once() {
+        answer(0x7001, 1, 0xABC0_0001, Reply { result: 0x666, data: None });
+        assert_eq!(take_answer(0xABC0_0001), Some(Reply { result: 0x666, data: None }));
+        assert_eq!(take_answer(0xABC0_0001), None);
+    }
+
+    #[test]
+    fn an_answer_to_an_abandoned_send_is_dropped() {
+        kobj::with(|k| {
+            k.abandoned.insert(0xABC0_0002);
+        });
+        answer(0x7001, 1, 0xABC0_0002, Reply { result: 1, data: None });
+        assert_eq!(take_answer(0xABC0_0002), None);
+    }
+}

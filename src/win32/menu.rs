@@ -599,8 +599,7 @@ fn open_popup<M: GuestMemory + ?Sized>(
     }
     let hwnd = {
         let mut shared = ctx.shared.borrow_mut();
-        let hwnd = shared.gui.next_hwnd;
-        shared.gui.next_hwnd += 2;
+        let hwnd = shared.new_hwnd();
         shared.gui.windows.push(GuestWindow {
             hwnd,
             class: "#32768".into(),
@@ -634,6 +633,7 @@ fn close_to(ctx: &ApiContext, tracker: &mut Tracker, depth: usize) {
         let popup = tracker.stack.pop().unwrap();
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.windows.retain(|w| w.hwnd != popup.hwnd);
+        crate::win32::kobj::remove_window(popup.hwnd);
         shared.gdi.surfaces.remove(&popup.hwnd);
         shared.gui.dirty = true;
     }

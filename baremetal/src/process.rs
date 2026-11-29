@@ -1571,7 +1571,10 @@ impl otw_vm::win32::Launcher for KernelLauncher {
         // back afterwards.
         let task = crate::sched::current();
         let saved = (task.cr3, task.fs_base, task.gs_base, task.compat);
+        // The parent answers no messages until its child ends.
+        kobj::with(|k| k.set_waiting_for_child(parent_pid, true));
         let ended = otw_vm::kernel::lock::unlocked(|| run_process(&shared, &path, &command_line, directory));
+        kobj::with(|k| k.set_waiting_for_child(parent_pid, false));
         let task = crate::sched::current();
         (task.cr3, task.fs_base, task.gs_base, task.compat) = saved;
         if task.cr3 != 0 {
@@ -1603,7 +1606,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
                 Some(handles) => handles.iter().any(|&h| kobj::with(|k| k.owns(parent_pid, h))),
                 None => kobj::with(|k| !k.inheritable(parent_pid).is_empty()),
             };
-        if !(child64 && parent.shared.borrow().x64 && shares) {
+        if !options.alongside && !(child64 && parent.shared.borrow().x64 && shares) {
             if let Some(environment) = options.environment {
                 parent.shared.borrow_mut().pending_environment = Some(environment);
             }
@@ -1638,7 +1641,9 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             {
                 let mut state = shared.borrow_mut();
                 state.pid = pid;
-                state.alongside = true;
+                // A helper (a browser's content process) has no input of
+                // its own; a program in its own right does.
+                state.alongside = !options.alongside;
                 state.token = token;
                 state.gui.screen = screen;
                 state.gui.script = Some(Default::default());

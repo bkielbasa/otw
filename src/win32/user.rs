@@ -1306,6 +1306,7 @@ pub fn send_across_threads<M: GuestMemory + ?Sized>(
                         taken: false,
                         result: None,
                         since: now,
+                        remote: 0,
                     });
                     drop(shared);
                     crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
@@ -1338,6 +1339,8 @@ pub fn send_across_threads<M: GuestMemory + ?Sized>(
 pub fn deliver_sent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
     let me = memory.current_thread();
     let mut delivered = false;
+    // What other processes sent this one's windows.
+    crate::win32::xmsg::take(ctx);
     loop {
         let entry = {
             let mut shared = ctx.shared.borrow_mut();
@@ -1348,9 +1351,28 @@ pub fn deliver_sent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -
             }) else {
                 return delivered;
             };
-            gui.sent[index].taken = true;
-            gui.sent[index]
+            if gui.sent[index].remote != 0 {
+                gui.sent.remove(index)
+            } else {
+                gui.sent[index].taken = true;
+                gui.sent[index]
+            }
         };
+        if entry.remote != 0 {
+            // From another process: its data copied in, its answer sent back.
+            let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
+            crate::win32::xmsg::deliver(ctx, memory, entry.remote, entry.message, entry.lparam, &mut |ctx, memory, lparam| {
+                if !is_window(ctx, entry.hwnd) {
+                    return 0;
+                }
+                let args = [entry.hwnd, entry.message, entry.wparam, lparam];
+                crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), &args, 0)
+                    .map(|o| o.value)
+                    .unwrap_or(0)
+            });
+            delivered = true;
+            continue;
+        }
         let result = if is_window(ctx, entry.hwnd) {
             let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
             let args = [entry.hwnd, entry.message, entry.wparam, entry.lparam];
@@ -1920,8 +1942,7 @@ pub fn create_window<M: GuestMemory + ?Sized>(
 
     let hwnd = {
         let mut shared = ctx.shared.borrow_mut();
-        let hwnd = shared.gui.next_hwnd;
-        shared.gui.next_hwnd += 2;
+        let hwnd = shared.new_hwnd();
         let wndproc = class_record.wndproc;
         let is_edit = class.eq_ignore_ascii_case("edit");
         if is_edit {
@@ -2059,7 +2080,27 @@ pub fn is_window(ctx: &ApiContext, hwnd: u32) -> bool {
     hwnd == DESKTOP_HWND || ctx.shared.borrow().gui.window(hwnd).is_some()
 }
 
+/// The process and thread a window belongs to ((0, 0): no such window).
+/// Another process's window is known by its process only (its thread is
+/// given as 1, the first).
+pub fn window_owner(ctx: &ApiContext, hwnd: u32) -> (u32, u32) {
+    let shared = ctx.shared.borrow();
+    if let Some(window) = shared.gui.window(hwnd) {
+        return (shared.pid, window.thread.max(1));
+    }
+    if hwnd == DESKTOP_HWND {
+        return (shared.pid, 1);
+    }
+    let me = shared.pid;
+    drop(shared);
+    match crate::win32::kobj::with(|k| k.window_process(hwnd).filter(|&pid| pid != me && k.running(pid))) {
+        Some(pid) => (pid, 1),
+        None => (0, 0),
+    }
+}
+
 fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
+    crate::win32::kobj::remove_window(hwnd);
     let mut shared = ctx.shared.borrow_mut();
     shared.gui.windows.retain(|w| w.hwnd != hwnd);
     shared.gdi.surfaces.remove(&hwnd);
@@ -5259,7 +5300,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "DestroyWindow" => ok(destroy_window(ctx, memory, args[0]) as u32),
         "ShowWindow" => ok(show_window(ctx, memory, args[0], args[1]) as u32),
-        "IsWindow" => ok(is_window(ctx, args[0]) as u32),
+        "IsWindow" => ok((is_window(ctx, args[0]) || window_owner(ctx, args[0]).0 != 0) as u32),
         "IsWindowVisible" => ok(is_visible_chain(&ctx.shared.borrow().gui, args[0]) as u32),
         "IsWindowEnabled" => ok(ctx
             .shared
@@ -5407,11 +5448,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 .map(|w| w.hwnd)
                 .unwrap_or(args[0]))
         }
+        // GetWindowThreadProcessId(window, &process): the thread that made
+        // it; another process's window names that process.
         "GetWindowThreadProcessId" => {
-            if args[1] != 0 {
-                let _ = memory.write_u32(args[1], 1);
+            let (pid, thread) = window_owner(ctx, args[0]);
+            if args[1] != 0 && pid != 0 {
+                let _ = memory.write_u32(args[1], pid);
             }
-            ok(1)
+            if pid == 0 {
+                ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+            }
+            ok(thread)
         }
         "EnumWindows" | "EnumChildWindows" | "EnumThreadWindows" => {
             let (proc_va, lparam, list) = {
@@ -6018,6 +6065,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "WaitMessage" => {
             loop {
                 advance_timed_script(ctx, memory);
+                crate::win32::xmsg::take(ctx);
                 let thread = memory.current_thread();
                 let ready = {
                     let mut shared = ctx.shared.borrow_mut();
@@ -6074,6 +6122,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             ok(1)
         }
         "MsgWaitForMultipleObjects" => {
+            crate::win32::xmsg::take(ctx);
             let messages = {
                 let shared = ctx.shared.borrow();
                 !shared.gui.queue.is_empty()
@@ -7259,7 +7308,72 @@ mod tests {
     }
 
     fn sent(from: u32, hwnd: u32, message: u32, wparam: u32) -> SentMessage {
-        SentMessage { from, hwnd, message, wparam, lparam: 0, wide: false, taken: false, result: None, since: 0 }
+        SentMessage { from, hwnd, message, wparam, lparam: 0, wide: false, taken: false, result: None, since: 0, remote: 0 }
+    }
+
+    /// Two processes: one with a progress bar made by its thread 2, in
+    /// its own range of window handles, and one that talks to it.
+    fn two_processes() -> (ApiContext, ApiContext, u32) {
+        let (owner, other) = crate::win32::kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let hwnd = crate::win32::kobj::window_slot(owner) << crate::win32::kobj::HWND_SLOT_SHIFT | 0x1000;
+        let receiver = with_progress_bar(hwnd, 2);
+        receiver.shared.borrow_mut().pid = owner;
+        crate::win32::kobj::with(|k| k.add_window(hwnd, owner));
+        let sender = ApiContext::default();
+        sender.shared.borrow_mut().pid = other;
+        (receiver, sender, hwnd)
+    }
+
+    #[test]
+    fn a_message_sent_from_another_process_runs_on_the_windows_thread_and_is_answered() {
+        use crate::win32::xmsg::{self, Kind, Message};
+        let (receiver, sender, hwnd) = two_processes();
+        let (owner, other) = (receiver.shared.borrow().pid, sender.shared.borrow().pid);
+        assert_eq!(xmsg::other_process(&sender, hwnd), Some(owner));
+        assert_eq!(xmsg::other_process(&receiver, hwnd), None, "its own window");
+        assert_eq!(window_owner(&sender, hwnd), (owner, 1));
+        assert_eq!(window_owner(&receiver, hwnd), (owner, 2));
+        let send = |message, wparam| Message { id: 0, from: other, thread: 1, hwnd, message, wparam, lparam: 0, wide: false, kind: Kind::Sent, data: None };
+        let id = xmsg::deliver_to(owner, send(PBM_SETPOS, 40));
+        // The receiving process's thread 1 does not deliver it: the
+        // window is thread 2's, which is told it has a message.
+        let mut thread1 = Sparse(Default::default(), 1);
+        deliver_sent(&receiver, &mut thread1);
+        assert_eq!(xmsg::take_answer(id), None);
+        assert!(messages_for(&receiver.shared.borrow().gui, 0, 2));
+        let mut thread2 = Sparse(Default::default(), 2);
+        assert!(deliver_sent(&receiver, &mut thread2));
+        assert_eq!(xmsg::take_answer(id).map(|r| r.result), Some(0), "PBM_SETPOS answers the old position");
+        let id = xmsg::deliver_to(owner, send(PBM_GETPOS, 0));
+        deliver_sent(&receiver, &mut thread2);
+        assert_eq!(xmsg::take_answer(id).map(|r| r.result), Some(40));
+        assert!(receiver.shared.borrow().gui.sent.is_empty() && receiver.shared.borrow().gui.remote.is_empty());
+    }
+
+    #[test]
+    fn a_message_posted_from_another_process_lands_in_the_queue() {
+        use crate::win32::xmsg::{self, Kind};
+        let (receiver, sender, hwnd) = two_processes();
+        let owner = receiver.shared.borrow().pid;
+        let mut memory = Sparse(Default::default(), 1);
+        xmsg::post(&sender, &mut memory, Some(owner), Kind::Posted, false, [hwnd, 0x8005, 1, 2]).unwrap();
+        assert!(xmsg::take(&receiver));
+        let shared = receiver.shared.borrow();
+        assert_eq!(shared.gui.posted.back().map(|m| (m.hwnd, m.message, m.wparam, m.lparam)), Some((hwnd, 0x8005, 1, 2)));
+        // A pointer cannot be posted to another process.
+        drop(shared);
+        assert_eq!(xmsg::post(&sender, &mut memory, Some(owner), Kind::Posted, false, [hwnd, xmsg::WM_COPYDATA, 0, 0x1000]), Err(xmsg::ERROR_MESSAGE_SYNC_ONLY));
+    }
+
+    #[test]
+    fn nothing_is_sent_to_a_process_that_ended() {
+        use crate::win32::xmsg::{self, Sent};
+        let (receiver, sender, hwnd) = two_processes();
+        let owner = receiver.shared.borrow().pid;
+        crate::win32::kobj::with(|k| k.end(owner, 0));
+        let mut memory = Sparse(Default::default(), 1);
+        assert_eq!(xmsg::send(&sender, &mut memory, owner, false, [hwnd, PBM_GETPOS, 0, 0], None), Sent::NoWindow);
+        assert_eq!(window_owner(&sender, hwnd), (0, 0), "IsWindow is false");
     }
 
     #[test]

@@ -124,6 +124,9 @@ pub struct SyncState {
     /// The number of threads waiting in the subsystem for each slim
     /// reader/writer lock (while any do, the lock's waiters bit is set).
     srw_waiters: HashMap<u32, u32>,
+    /// Events shared with other processes (their state in `kobj`): each
+    /// handle with this process's id.
+    shared: HashMap<u32, u32>,
 }
 
 impl SyncState {
@@ -214,9 +217,44 @@ fn open(ctx: &ApiContext, name: Option<String>) -> u32 {
     }
 }
 
+/// Share this process's event `handle` with other processes (before
+/// `DuplicateHandle` gives one of them a handle to it): its state moves to
+/// `kobj`. Whether it is an event.
+pub fn share_event(ctx: &ApiContext, handle: u32) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let pid = shared.pid;
+    if shared.sync.shared.contains_key(&handle) {
+        return true;
+    }
+    let Some(Object::Event { manual, signaled }) = shared.sync.objects.get(&handle).cloned() else {
+        return false;
+    };
+    crate::win32::kobj::with(|k| k.share_event(pid, handle, manual, signaled));
+    shared.sync.shared.insert(handle, pid);
+    true
+}
+
+/// Take in a handle to an event another process shared with this one
+/// (when it is first used).
+fn adopt(ctx: &ApiContext, handle: u32) {
+    let pid = {
+        let shared = ctx.shared.borrow();
+        if shared.sync.objects.contains_key(&handle) || shared.sync.shared.contains_key(&handle) || handle < crate::win32::kobj::FIRST_HANDLE {
+            return;
+        }
+        shared.pid
+    };
+    if crate::win32::kobj::with(|k| k.is_event(pid, handle)) {
+        ctx.shared.borrow_mut().sync.shared.insert(handle, pid);
+    }
+}
+
 /// Whether `handle` is signalled for thread `thread`. Handles that are not
 /// synchronisation objects (files, processes) count as signalled.
 fn signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
+    if let Some(&pid) = sync.shared.get(&handle) {
+        return crate::win32::kobj::with(|k| k.event_signaled(pid, handle, false)).unwrap_or(true);
+    }
     match sync.objects.get(&handle) {
         Some(Object::Event { signaled, .. }) => *signaled,
         Some(Object::Mutex { owner, .. }) => *owner == 0 || *owner == thread,
@@ -230,6 +268,10 @@ fn signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
 /// Take what a satisfied wait takes (an auto-reset event, a mutex, a
 /// semaphore count).
 fn acquire(sync: &mut SyncState, handle: u32, thread: u32) {
+    if let Some(&pid) = sync.shared.get(&handle) {
+        crate::win32::kobj::with(|k| k.event_signaled(pid, handle, true));
+        return;
+    }
     match sync.objects.get_mut(&handle) {
         Some(Object::Event { manual: false, signaled }) => *signaled = false,
         Some(Object::Mutex { owner, count }) => {
@@ -453,6 +495,8 @@ fn section_free<M: GuestMemory + ?Sized>(memory: &mut M, section: u32, thread: u
 }
 
 fn messages_waiting(ctx: &ApiContext, thread: u32) -> bool {
+    // What other processes sent or posted this one's windows.
+    crate::win32::xmsg::take(ctx);
     let shared = ctx.shared.borrow();
     let now = shared.ticks();
     crate::win32::user::messages_for(&shared.gui, now, thread)
@@ -806,7 +850,7 @@ fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, arg
     // Without one of its own, a child gets the parent's environment as it
     // now is.
     let environment = environment.or_else(|| Some(crate::win32::env::block(ctx)));
-    crate::win32::LaunchOptions { environment, handles, inherit: args[4] != 0, suspended: flags & 4 != 0, detached: false }
+    crate::win32::LaunchOptions { environment, handles, inherit: args[4] != 0, suspended: flags & 4 != 0, detached: false, alongside: false }
 }
 
 /// Whether ShellExecute starts `file` as a program (rather than opening
@@ -901,6 +945,9 @@ pub(crate) fn shell_start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
         inherit: false,
         suspended: false,
         detached: false,
+        // An elevated program runs on its own: the one that asked for it
+        // keeps answering its messages (installers' UAC plug-ins).
+        alongside: elevated.is_some(),
     };
     // The child gets the elevated token instead of this process's.
     ctx.shared.borrow_mut().pending_token = elevated;
@@ -1097,6 +1144,9 @@ fn describe_wait(ctx: &ApiContext, wait: &Wait) -> String {
 
 fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait: Wait, timeout: u32) -> Outcome {
     let thread = memory.current_thread();
+    for &handle in &wait.handles {
+        adopt(ctx, handle);
+    }
     // A wait made again after the thread came off the CPU keeps its deadline.
     // (Only the same wait: a call that came back for another reason, such
     // as a step of a longer wait the subsystem makes, must not pass its
@@ -1335,6 +1385,22 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(open(ctx, name))
         }
         "SetEvent" | "ResetEvent" | "PulseEvent" => {
+            adopt(ctx, args[0]);
+            let shared_with = ctx.shared.borrow().sync.shared.get(&args[0]).copied();
+            if let Some(pid) = shared_with {
+                // Shared with another process: its waiters there wake too.
+                let state = match name {
+                    "SetEvent" => Some(true),
+                    "ResetEvent" => Some(false),
+                    _ => None,
+                };
+                crate::win32::kobj::with(|k| k.set_event(pid, args[0], state));
+                if name == "PulseEvent" {
+                    run_ready_threads(ctx, memory);
+                    crate::win32::kobj::with(|k| k.set_event(pid, args[0], Some(false)));
+                }
+                return ok(1);
+            }
             let mut shared = ctx.shared.borrow_mut();
             match shared.sync.objects.get_mut(&args[0]) {
                 Some(Object::Event { signaled, .. }) => {

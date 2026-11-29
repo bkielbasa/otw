@@ -301,6 +301,7 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
         Some(Object::Process { .. }) => Some("Process"),
         Some(Object::File { .. }) => Some("File"),
         Some(Object::Job { .. }) => Some("Job"),
+        Some(Object::Event { .. }) => Some("Event"),
         None => None,
     });
     if let Some(name) = shared {
@@ -784,6 +785,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let _ = memory.write_ptr(p(3), new as u64);
                 }
                 return ok(1);
+            }
+            if source == me && sync::share_event(ctx, p(1)) {
+                // An event of this process: both share its state from now on.
+                let new = kobj::with(|k| k.duplicate(me, p(1), target, None));
+                if trace(ctx) {
+                    eprintln!("[ipc {me}] DuplicateHandle event {:#x} into {target} = {new:x?}", p(1));
+                }
+                if p(3) != 0 {
+                    let _ = memory.write_ptr(p(3), new.unwrap_or(0) as u64);
+                }
+                return ok(u64::from(new.is_some()));
             }
             if source == me {
                 // A file of this process: the other gets the same open file.

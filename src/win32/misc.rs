@@ -247,8 +247,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             0
         }
         "IsDBCSLeadByteEx" => 0,
-        // OpenProcess(access, inherit, id): this process; no other.
-        "OpenProcess" if args[2] == 1 => 0xFFFF_FFFF,
+        // OpenProcess(access, inherit, id): this process (others: ipc).
+        "OpenProcess" if args[2] == 1 || args[2] == ctx.shared.borrow().pid => 0xFFFF_FFFF,
         "OpenProcess" => {
             ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER: no such process
             0

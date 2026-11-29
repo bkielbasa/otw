@@ -409,6 +409,8 @@ impl Launcher for NestedLauncher {
         if let Some(session) = &self.display {
             session.attach(pid, &name, shared.clone());
         }
+        // The parent answers no messages until its child ends.
+        win32::kobj::with(|k| k.set_waiting_for_child(parent_pid, true));
         let result = match &self.pump {
             Some(pump) => {
                 let pump = pump.clone();
@@ -416,6 +418,7 @@ impl Launcher for NestedLauncher {
             }
             None => vm.run(),
         };
+        win32::kobj::with(|k| k.set_waiting_for_child(parent_pid, false));
         if let Some(session) = &self.display {
             session.detach(pid);
         }
@@ -458,7 +461,7 @@ impl Launcher for NestedLauncher {
                 Some(handles) => handles.iter().any(|&h| win32::kobj::with(|k| k.owns(parent_pid, h))),
                 None => win32::kobj::with(|k| !k.inheritable(parent_pid).is_empty()),
             };
-        if !(child64 && parent.shared.borrow().x64 && shares) {
+        if !options.alongside && !(child64 && parent.shared.borrow().x64 && shares) {
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                 for entry in options.environment.iter().flatten().filter(|e| e.starts_with("MOZ_") || e.starts_with("XRE_")) {
                     eprintln!("[process]   {entry}");
@@ -499,6 +502,11 @@ fn start_alongside(parent: &ApiContext, path: &[u8], command_line: &[u8], direct
         parent.pending_token.take().unwrap_or_else(|| parent.token.clone())
     };
     let environment = options.environment.clone();
+    // A program in its own right (an elevated copy of its parent) takes
+    // over the scripted input and keeps its registry changes; a helper (a
+    // browser's content process) has no input of its own.
+    let helper = !options.alongside;
+    let script = if helper { None } else { parent.shared.borrow_mut().gui.script.take() };
     let (path, command_line, directory) = (path.to_vec(), command_line.to_vec(), directory.to_vec());
     let name = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(&path)).into_owned();
     if std::env::var_os("OTW_TRACE_THREADS").is_some() {
@@ -511,15 +519,17 @@ fn start_alongside(parent: &ApiContext, path: &[u8], command_line: &[u8], direct
         .name(format!("{name} {pid:#x}"))
         .stack_size(256 << 20)
         .spawn(move || {
-            win32::registry::set_read_only();
+            if helper {
+                win32::registry::set_read_only();
+            }
             let shared = Rc::new(RefCell::new(SharedState::default()));
             {
                 let mut state = shared.borrow_mut();
                 state.pid = pid;
-                state.alongside = true;
+                state.alongside = helper;
                 state.token = token;
                 state.gui.screen = screen;
-                state.gui.script = Some(Default::default());
+                state.gui.script = Some(script.unwrap_or_default());
                 if let Some(block) = &environment {
                     win32::env::set_all(&mut state.env, block);
                 }
@@ -553,6 +563,8 @@ fn start_alongside(parent: &ApiContext, path: &[u8], command_line: &[u8], direct
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                 eprintln!("[process] {name} (process {pid:#x}) exited with {code:#x}");
             }
+            // What it put in the registry stays (this thread's copy of it).
+            win32::registry::flush();
             win32::kobj::with(|k| {
                 k.end(pid, code);
                 k.close_all(pid);

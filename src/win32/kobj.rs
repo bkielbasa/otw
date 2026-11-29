@@ -36,6 +36,9 @@ pub enum Object {
     File { file: Arc<std::fs::File>, path: Vec<u8> },
     /// A job object: processes grouped to be watched and ended together.
     Job { job: u64 },
+    /// An event a process gave another a handle to (DuplicateHandle): its
+    /// state lives here, for both.
+    Event { manual: bool, signaled: bool },
 }
 
 impl std::fmt::Debug for Object {
@@ -46,6 +49,7 @@ impl std::fmt::Debug for Object {
             Object::Process { pid } => write!(f, "Process({pid})"),
             Object::File { path, .. } => write!(f, "File({})", String::from_utf8_lossy(path)),
             Object::Job { job } => write!(f, "Job({job})"),
+            Object::Event { manual, signaled } => write!(f, "Event(manual {manual}, signaled {signaled})"),
         }
     }
 }
@@ -150,6 +154,25 @@ pub struct Kernel {
     woken: Vec<(u32, u64)>,
     /// Completion packets for ports, by the process that has the port.
     packets: HashMap<u32, Vec<Packet>>,
+    /// Each process's slot in window handles (see [`window_process`]).
+    slots: HashMap<u32, u32>,
+    /// The windows there are, each with its process.
+    windows: HashMap<u32, u32>,
+    /// Processes waiting inside a call for a program started in their
+    /// place (`vm::NestedLauncher`): they answer no messages meanwhile.
+    waiting_for_child: std::collections::HashSet<u32>,
+    next_slot: u32,
+    /// Window messages for windows of each process, from other processes.
+    pub inbox: HashMap<u32, VecDeque<crate::win32::xmsg::Message>>,
+    /// The answers to messages sent to another process's window, by
+    /// message, once its window procedure returned.
+    pub replies: HashMap<u64, crate::win32::xmsg::Reply>,
+    /// Sent messages whose senders stopped waiting (timed out).
+    pub abandoned: std::collections::HashSet<u64>,
+    pub next_message: u64,
+    /// Window messages registered by name (RegisterWindowMessage): the
+    /// same number in every process.
+    pub window_messages: HashMap<String, u32>,
 }
 
 fn kernel() -> MutexGuard<'static, Kernel> {
@@ -389,6 +412,9 @@ impl Kernel {
             return false;
         }
         process.exit = Some(code);
+        // What was sent to its windows goes unanswered; they are gone.
+        crate::win32::xmsg::process_ended(self, pid);
+        self.windows.retain(|_, owner| *owner != pid);
         // A screen mode it showed and did not keep goes with it.
         crate::win32::adapter::process_ended(pid);
         // Its files are closed: their locks and share modes go (a
@@ -439,8 +465,148 @@ impl Kernel {
         self.next_pid += 4;
         let pid = 0x1000 + self.next_pid;
         self.processes.insert(pid, Process { exit: None, suspended, parent, terminated: false });
+        self.new_slot(pid);
         pid
     }
+
+    /// Give `pid` a slot in window handles: the next one no running
+    /// process has (slot 0 is the first program's of the Linux runner).
+    fn new_slot(&mut self, pid: u32) {
+        for _ in 0..HWND_SLOTS {
+            self.next_slot = self.next_slot % (HWND_SLOTS - 1) + 1;
+            let taken = self.slots.get(&self.next_slot).is_some_and(|owner| self.processes.get(owner).is_some_and(|p| p.exit.is_none()));
+            if !taken {
+                break;
+            }
+        }
+        self.slots.insert(self.next_slot, pid);
+    }
+
+    /// The slot of `pid`'s window handles.
+    pub fn slot(&self, pid: u32) -> u32 {
+        self.slots.iter().find(|(_, &owner)| owner == pid).map(|(&slot, _)| slot).unwrap_or(0)
+    }
+
+    /// The process a window belongs to (None: no such window).
+    pub fn window_process(&self, hwnd: u32) -> Option<u32> {
+        self.windows.get(&hwnd).copied()
+    }
+
+    /// A window `pid` made.
+    pub fn add_window(&mut self, hwnd: u32, pid: u32) {
+        self.windows.insert(hwnd, pid);
+    }
+
+    /// `pid` waits inside a call for a program it started to end (a
+    /// program started in its place, `running` false), or goes on again.
+    pub fn set_waiting_for_child(&mut self, pid: u32, waiting: bool) {
+        if waiting {
+            self.waiting_for_child.insert(pid);
+        } else {
+            self.waiting_for_child.remove(&pid);
+        }
+    }
+
+    /// Whether `pid` can answer a message now: it is not waiting for a
+    /// program started in its place (whose messages to it would wait for
+    /// good).
+    pub fn answers(&self, pid: u32) -> bool {
+        self.running(pid) && !self.waiting_for_child.contains(&pid)
+    }
+
+    /// The processes that have windows.
+    pub fn window_owners(&self) -> Vec<u32> {
+        let mut pids: Vec<u32> = self.windows.values().copied().collect();
+        pids.sort_unstable();
+        pids.dedup();
+        pids
+    }
+
+    /// A window that was destroyed.
+    pub fn remove_window(&mut self, hwnd: u32) {
+        self.windows.remove(&hwnd);
+    }
+
+    /// Whether process `pid` runs (the Linux runner's first program, 1,
+    /// is not among the processes started).
+    pub fn running(&self, pid: u32) -> bool {
+        match self.processes.get(&pid) {
+            Some(process) => process.exit.is_none(),
+            None => pid == 1,
+        }
+    }
+
+    /// Share `pid`'s event `handle` (its own handle, kept by number) with
+    /// other processes: its state moves here.
+    pub fn share_event(&mut self, pid: u32, handle: u32, manual: bool, signaled: bool) {
+        if self.handles.contains_key(&(pid, handle)) {
+            return;
+        }
+        self.next_object += 1;
+        let id = self.next_object;
+        self.objects.insert(id, Object::Event { manual, signaled });
+        self.handles.insert((pid, handle), id);
+    }
+
+    /// Whether `pid`'s handle is to a shared event.
+    pub fn is_event(&self, pid: u32, handle: u32) -> bool {
+        matches!(self.get(pid, handle), Some(Object::Event { .. }))
+    }
+
+    /// Whether `pid`'s shared event is signalled; `take` resets an
+    /// auto-reset one that is (a wait satisfied by it).
+    pub fn event_signaled(&mut self, pid: u32, handle: u32, take: bool) -> Option<bool> {
+        let id = *self.handles.get(&(pid, handle))?;
+        match self.objects.get_mut(&id) {
+            Some(Object::Event { manual, signaled }) => {
+                let was = *signaled;
+                if take && was && !*manual {
+                    *signaled = false;
+                }
+                Some(was)
+            }
+            _ => None,
+        }
+    }
+
+    /// SetEvent (`Some(true)`), ResetEvent (`Some(false)`) or PulseEvent
+    /// (`None`: set, its waiters woken, then reset by them or here) on
+    /// `pid`'s shared event; the threads of every process with a handle
+    /// to it that wait on it are woken. Whether it is one.
+    pub fn set_event(&mut self, pid: u32, handle: u32, state: Option<bool>) -> bool {
+        let Some(&id) = self.handles.get(&(pid, handle)) else {
+            return false;
+        };
+        let Some(Object::Event { signaled, .. }) = self.objects.get_mut(&id) else {
+            return false;
+        };
+        *signaled = state.unwrap_or(true);
+        if *signaled || state.is_none() {
+            let waiters: Vec<(u32, u64)> = self.handles.iter().filter(|(_, &o)| o == id).map(|(&(p, h), _)| (p, KEY_HANDLE | h as u64)).collect();
+            self.woken.extend(waiters);
+        }
+        true
+    }
+}
+
+/// Window handles carry their process's slot from this bit up.
+pub const HWND_SLOT_SHIFT: u32 = 20;
+/// Slots there are (window handles stay below 0x8000_0000).
+const HWND_SLOTS: u32 = 0x800;
+
+/// The slot of `pid`'s window handles.
+pub fn window_slot(pid: u32) -> u32 {
+    with(|k| k.slot(pid))
+}
+
+/// The process a window belongs to.
+pub fn window_process(hwnd: u32) -> Option<u32> {
+    with(|k| k.window_process(hwnd))
+}
+
+/// A window was destroyed.
+pub fn remove_window(hwnd: u32) {
+    with(|k| k.remove_window(hwnd));
 }
 
 /// The exit code of a process running alongside others, once it ended.
@@ -669,6 +835,70 @@ mod tests {
 
     fn packets(k: &mut Kernel, pid: u32) -> Vec<Packet> {
         k.packets.remove(&pid).unwrap_or_default()
+    }
+
+    #[test]
+    fn each_process_has_its_own_window_handles() {
+        // A window handle names its process: an elevated installer sends
+        // to its unelevated parent's window by the handle on its command
+        // line (the NSIS UAC plug-in's /UAC:<window>).
+        let mut k = Kernel::default();
+        let first = k.new_pid(1, false);
+        let second = k.new_pid(first, false);
+        let (a, b) = (k.slot(first), k.slot(second));
+        assert!(a != 0 && b != 0 && a != b);
+        let (one, two) = (a << HWND_SLOT_SHIFT | 0x1002, b << HWND_SLOT_SHIFT | 0x1002);
+        k.add_window(one, first);
+        k.add_window(two, second);
+        assert_eq!(k.window_process(one), Some(first));
+        assert_eq!(k.window_process(two), Some(second));
+        // A handle no window has names nothing (the Linux runner's first
+        // program keeps slot 0, its windows their old numbers).
+        assert_eq!(k.window_process(0x1002), None);
+        k.remove_window(two);
+        assert_eq!(k.window_process(two), None);
+        assert!(k.running(first) && k.running(1));
+        k.end(first, 0);
+        assert!(!k.running(first));
+        assert_eq!(k.window_process(one), None, "a process's windows go with it");
+    }
+
+    #[test]
+    fn a_slot_is_reused_only_once_its_process_ended() {
+        let mut k = Kernel::default();
+        let live = k.new_pid(1, false);
+        let slot = k.slot(live);
+        for _ in 0..HWND_SLOTS + 3 {
+            let pid = k.new_pid(1, false);
+            assert_ne!(k.slot(pid), slot, "a live process's slot was given again");
+            k.end(pid, 0);
+        }
+        assert!((k.slot(live) << HWND_SLOT_SHIFT) < 0x8000_0000);
+    }
+
+    #[test]
+    fn a_shared_event_wakes_the_waiters_of_every_process_with_a_handle() {
+        // The UAC plug-in's processes signal each other through events the
+        // unelevated one duplicates into the elevated one.
+        let mut k = Kernel::default();
+        let child = k.new_pid(1, false);
+        k.share_event(1, 0x206, false, false);
+        let theirs = k.duplicate(1, 0x206, child, None).unwrap();
+        assert!(k.is_event(child, theirs) && k.is_event(1, 0x206));
+        assert_eq!(k.event_signaled(child, theirs, false), Some(false));
+        assert!(k.set_event(child, theirs, Some(true)));
+        let woken = k.take_woken();
+        assert!(woken.contains(&(1, KEY_HANDLE | 0x206)) && woken.contains(&(child, KEY_HANDLE | theirs as u64)));
+        // An auto-reset event is taken by the wait it ends.
+        assert_eq!(k.event_signaled(1, 0x206, true), Some(true));
+        assert_eq!(k.event_signaled(child, theirs, false), Some(false));
+        // A manual-reset one stays set until reset.
+        k.share_event(1, 0x300, true, true);
+        assert_eq!(k.event_signaled(1, 0x300, true), Some(true));
+        assert_eq!(k.event_signaled(1, 0x300, true), Some(true));
+        k.set_event(1, 0x300, Some(false));
+        assert_eq!(k.event_signaled(1, 0x300, false), Some(false));
+        assert!(!k.set_event(1, 0x999, Some(true)));
     }
 
     #[test]

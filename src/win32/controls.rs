@@ -2611,8 +2611,7 @@ fn combo_dropdown<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
     let rect = Rect::sized(sx, sy + 21, window.width, visible * LB_ITEM_HEIGHT + 2);
     let popup = {
         let mut shared = ctx.shared.borrow_mut();
-        let popup = shared.gui.next_hwnd;
-        shared.gui.next_hwnd += 2;
+        let popup = shared.new_hwnd();
         shared.gui.windows.push(crate::win32::GuestWindow {
             hwnd: popup,
             class: "ComboLBox".into(),
@@ -2717,6 +2716,7 @@ fn combo_dropdown<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.windows.retain(|w| w.hwnd != popup);
+        crate::win32::kobj::remove_window(popup);
         shared.gdi.surfaces.remove(&popup);
         shared.gui.dirty = true;
     }

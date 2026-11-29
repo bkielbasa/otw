@@ -77,6 +77,7 @@ pub mod shellfolder;
 pub mod shelllink;
 pub mod xp;
 pub mod xp_user;
+pub mod xmsg;
 
 use std::{
     cell::RefCell,
@@ -129,6 +130,10 @@ pub struct LaunchOptions {
     /// asked to open it): it runs on its own, as a program started from
     /// the desktop, and the caller goes on at once.
     pub detached: bool,
+    /// Runs alongside its parent, which goes on at once (as every program
+    /// started on Windows does): an elevated copy of a program talks to
+    /// the unelevated one that started it while both run.
+    pub alongside: bool,
 }
 
 /// A program's [`Launcher`], if it may start others.
@@ -357,6 +362,8 @@ pub struct SentMessage {
     pub result: Option<u32>,
     /// When it was sent (ticks).
     pub since: u64,
+    /// Sent by another process: its id there (see `xmsg`), 0 otherwise.
+    pub remote: u64,
 }
 
 /// An icon in the taskbar notification area (`NOTIFYICONDATA`).
@@ -488,6 +495,10 @@ pub struct GuiState {
     pub classes: Vec<GuestClass>,
     pub queue: VecDeque<GuestMessage>,
     pub next_hwnd: u32,
+    /// The high bits of this process's window handles (its slot among the
+    /// processes, so that a window handle names one window of one process
+    /// across the system): found on the first window.
+    pub hwnd_high: Option<u32>,
     pub quit: bool,
     pub quit_code: u32,
     /// The thread that posted the quit (0: any).
@@ -504,6 +515,12 @@ pub struct GuiState {
     pub posted: VecDeque<GuestMessage>,
     /// Messages sent to windows of another thread, not yet answered.
     pub sent: Vec<SentMessage>,
+    /// What this process keeps about messages other processes sent it,
+    /// by id (`SentMessage::remote`).
+    pub remote: HashMap<u64, crate::win32::xmsg::Incoming>,
+    /// Messages this process's threads sent to other processes and wait
+    /// for.
+    pub remote_sends: Vec<crate::win32::xmsg::Pending>,
     /// The thread delivering a sent message itself (its receiver never
     /// came to fetch it).
     pub sending_here: u32,
@@ -589,6 +606,7 @@ impl Default for GuiState {
             classes: Vec::new(),
             queue: VecDeque::new(),
             next_hwnd: 0x1000,
+            hwnd_high: None,
             quit: false,
             quit_thread: 0,
             quit_code: 0,
@@ -599,6 +617,8 @@ impl Default for GuiState {
             focus_hwnd: 0,
             posted: VecDeque::new(),
             sent: Vec::new(),
+            remote: HashMap::new(),
+            remote_sends: Vec::new(),
             sending_here: 0,
             input: VecDeque::new(),
             last_input: 0,
@@ -999,6 +1019,18 @@ impl Default for SharedState {
 }
 
 impl SharedState {
+    /// A handle for a new window, unique across the processes running: the
+    /// process's slot in the high bits (see `kobj::window_process`).
+    pub fn new_hwnd(&mut self) -> u32 {
+        let pid = self.pid;
+        let high = *self.gui.hwnd_high.get_or_insert_with(|| crate::win32::kobj::window_slot(pid) << crate::win32::kobj::HWND_SLOT_SHIFT);
+        let low = self.gui.next_hwnd;
+        self.gui.next_hwnd = if low + 2 >= 1 << crate::win32::kobj::HWND_SLOT_SHIFT { 0x1000 } else { low + 2 };
+        let hwnd = high | low;
+        crate::win32::kobj::with(|k| k.add_window(hwnd, pid));
+        hwnd
+    }
+
     /// Clear all per-process state before another desktop shortcut starts.
     /// The `Rc` itself is preserved so the host GUI keeps observing it.
     pub fn reset_for_process(&mut self) {
@@ -1554,7 +1586,7 @@ const NT_FOR_32_BIT: &[&str] = &["GetFileInformationByHandle", "CreateHardLinkW"
 /// file) for 32-bit programs too: 7-Zip's File Manager hands 7zG.exe the
 /// files to compress that way. `ipc` answers for its own sections and
 /// handles; the rest goes on as before.
-const IPC_FOR_32_BIT: &[&str] = &["CreateFileMappingW", "OpenFileMappingW", "MapViewOfFile", "UnmapViewOfFile", "CloseHandle"];
+const IPC_FOR_32_BIT: &[&str] = &["CreateFileMappingW", "OpenFileMappingW", "MapViewOfFile", "UnmapViewOfFile", "CloseHandle", "DuplicateHandle", "OpenProcess", "GetProcessId"];
 
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if msvcrt::is_msvcrt(dll) {
@@ -1848,6 +1880,10 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         return crate::win32::ole::dispatch(ctx, memory, dll, name, args);
     }
     if let ImportName::ByName(text) = name {
+        // To a window of another process: delivered there.
+        if let Some(outcome) = xmsg_dispatch(ctx, memory, text, args) {
+            return Some(outcome);
+        }
         // To a window of another thread: delivered by that thread.
         if (text == "SendMessageA" || text == "SendMessageW") && args.len() >= 4 {
             if let Some(value) = user::send_across_threads(ctx, memory, text.ends_with('W'), &args[..4]) {
@@ -3144,6 +3180,62 @@ mod comdlg32 {
             _ => return None,
         };
         Some(outcome)
+    }
+}
+
+/// The messaging calls that reach a window of another process (see
+/// `xmsg`): None for this process's own windows.
+fn xmsg_dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    use crate::win32::xmsg::{self, Kind, Sent};
+    let (count, wide) = match name {
+        "SendMessageA" | "SendMessageW" | "PostMessageA" | "PostMessageW" | "SendNotifyMessageA" | "SendNotifyMessageW" => (4, name.ends_with('W')),
+        "SendMessageTimeoutA" | "SendMessageTimeoutW" => (7, name.ends_with('W')),
+        _ => return None,
+    };
+    if args.len() < count {
+        return None;
+    }
+    let hwnd = args[0];
+    let message = [args[0], args[1], args[2], args[3]];
+    let fail = |code: u32, value: u32| {
+        ctx.shared.borrow_mut().last_error = code;
+        Some(ApiOutcome::new(value, count))
+    };
+    if hwnd == xmsg::BROADCAST {
+        // The other processes' top-level windows get it too (without
+        // waiting for them); this process's own are left to the call.
+        let kind = if name.starts_with("PostMessage") { Kind::Posted } else { Kind::Notify };
+        let _ = xmsg::post(ctx, memory, None, kind, wide, message);
+        return None;
+    }
+    let target = xmsg::other_process(ctx, hwnd)?;
+    match name {
+        "PostMessageA" | "PostMessageW" => match xmsg::post(ctx, memory, Some(target), Kind::Posted, wide, message) {
+            Ok(()) => Some(ApiOutcome::new(1, count)),
+            Err(code) => fail(code, 0),
+        },
+        "SendNotifyMessageA" | "SendNotifyMessageW" => match xmsg::post(ctx, memory, Some(target), Kind::Notify, wide, message) {
+            Ok(()) => Some(ApiOutcome::new(1, count)),
+            Err(code) => fail(code, 0),
+        },
+        "SendMessageA" | "SendMessageW" => match xmsg::send(ctx, memory, target, wide, message, None) {
+            Sent::Answered(value) => Some(ApiOutcome::new(value, count)),
+            Sent::Again => Some(ApiOutcome::new(0, count)),
+            Sent::NoWindow | Sent::TimedOut => fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0),
+        },
+        // SendMessageTimeout(window, message, wParam, lParam, flags,
+        // timeout, &result): nonzero when answered in time.
+        _ => match xmsg::send(ctx, memory, target, wide, message, Some(args[5])) {
+            Sent::Answered(value) => {
+                if args[6] != 0 {
+                    let _ = memory.write_u32(args[6], value);
+                }
+                Some(ApiOutcome::new(1, count))
+            }
+            Sent::Again => Some(ApiOutcome::new(0, count)),
+            Sent::TimedOut => fail(xmsg::ERROR_TIMEOUT, 0),
+            Sent::NoWindow => fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0),
+        },
     }
 }
 

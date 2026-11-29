@@ -221,6 +221,13 @@ pub fn ask(token: &Token, path: &str, program: &Program, mut wait: impl FnMut() 
         return Ok(token);
     }
     if !crate::win32::prompt::host_attached() {
+        // The Linux runner's tests stand in for an administrator who
+        // agrees (OTW_ELEVATE=yes).
+        #[cfg(feature = "std")]
+        if token.user.admin && std::env::var("OTW_ELEVATE").is_ok_and(|v| v == "yes") {
+            eprintln!("[uac] {path}: agreed (OTW_ELEVATE)");
+            return elevated_token(token, &Answer::consent(), &super::store::load());
+        }
         eprintln!("[uac] {path}: no desktop to ask on; cancelled");
         return Err(ERROR_CANCELLED);
     }
