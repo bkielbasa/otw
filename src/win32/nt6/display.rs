@@ -38,7 +38,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GdiFlush" => 0,
         "GetLastInputInfo" | "InSendMessageEx" | "UnregisterTouchWindow" | "UnregisterPowerSettingNotification"
         | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" => 1,
-        "RegisterTouchWindow" | "IsTouchWindow" | "WTSRegisterSessionNotification" | "WTSUnRegisterSessionNotificationEx"
+        "RegisterTouchWindow" | "IsTouchWindow" | "WTSRegisterSessionNotification" | "GetGUIThreadInfo" | "WTSUnRegisterSessionNotificationEx"
         | "DwmExtendFrameIntoClientArea" => 2,
         "EnumDisplaySettingsW" | "EnumDisplaySettingsA" | "RegisterPowerSettingNotification"
         | "WTSRegisterSessionNotificationEx" | "GetRandomRgn" | "GetICMProfileW" | "GetICMProfileA" | "ImmGetDescriptionW"
@@ -113,6 +113,38 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // Like InSendMessage, which OTW answers no: ISMEX_NOSEND.
         "InSendMessageEx" => 0,
+        // (thread, GUITHREADINFO): the active, focus and capture windows
+        // and the caret, which OTW keeps for the whole process. cbSize is
+        // 72 in a 64-bit process (handles are 8 bytes), 48 in a 32-bit one.
+        "GetGUIThreadInfo" => {
+            let wide = memory.ptr_size() == 8;
+            let (size, handle) = if wide { (72, 8) } else { (48, 4) };
+            if p(1) == 0 || memory.read_u32(p(1)) != Some(size) {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            let (active, focus, capture, caret, menu) = {
+                let shared = ctx.shared.borrow();
+                let gui = &shared.gui;
+                (gui.active_hwnd, gui.focus_hwnd, gui.capture, gui.caret, gui.modal)
+            };
+            // GUI_CARETBLINKING 1, GUI_INMENUMODE 4.
+            let flags: u32 = (if caret.0 != 0 && caret.5 { 1 } else { 0 }) | if menu != 0 { 4 } else { 0 };
+            let mut info = vec![0u8; size as usize];
+            info[0..4].copy_from_slice(&size.to_le_bytes());
+            info[4..8].copy_from_slice(&flags.to_le_bytes());
+            for (i, hwnd) in [active, focus, capture, 0, 0, caret.0].into_iter().enumerate() {
+                let at = 8 + i * handle;
+                info[at..at + 4].copy_from_slice(&hwnd.to_le_bytes());
+            }
+            let rect = 8 + 6 * handle;
+            if caret.0 != 0 {
+                for (i, v) in [caret.1, caret.2, caret.1 + caret.3, caret.2 + caret.4].into_iter().enumerate() {
+                    info[rect + i * 4..rect + i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+                }
+            }
+            let _ = memory.write_bytes(p(1), &info);
+            1
+        }
         // (recipient, setting, flags): DEVICE_NOTIFY_WINDOW_HANDLE 0 takes a
         // window, DEVICE_NOTIFY_CALLBACK 2 a subscription; services (1)
         // OTW has none of.
@@ -332,6 +364,28 @@ mod tests {
     use crate::platform::prelude::*;
     use super::super::testing::{call, last_error, x64};
     use super::*;
+
+    #[test]
+    fn gui_thread_info_reports_focus_and_caret_in_64_bit_layout() {
+        let (ctx, mut memory) = x64();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.active_hwnd = 0x10;
+            shared.gui.focus_hwnd = 0x20;
+            shared.gui.caret = (0x20, 5, 6, 2, 14, true);
+        }
+        let _ = memory.write_u32(0x100, 72);
+        assert_eq!(call(&ctx, &mut memory, "GetGUIThreadInfo", &[0, 0x100]), 1);
+        assert_eq!(memory.read_u32(0x104), Some(1)); // GUI_CARETBLINKING
+        assert_eq!(memory.read_u32(0x108), Some(0x10)); // hwndActive
+        assert_eq!(memory.read_u32(0x110), Some(0x20)); // hwndFocus
+        assert_eq!(memory.read_u32(0x130), Some(0x20)); // hwndCaret
+        assert_eq!(memory.read_u32(0x138), Some(5)); // rcCaret.left
+        assert_eq!(memory.read_u32(0x144), Some(20)); // rcCaret.bottom
+        let _ = memory.write_u32(0x100, 48);
+        assert_eq!(call(&ctx, &mut memory, "GetGUIThreadInfo", &[0, 0x100]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
+    }
 
     #[test]
     fn devmode_fields_are_where_windows_has_them() {
