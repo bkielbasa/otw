@@ -398,7 +398,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                         Ok(to) => {
                             let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
                             shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))
-                                .and_then(|()| std::fs::rename(&from, &to).map_err(|_| 5))
+                                .and_then(|()| std::fs::rename(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to)))
                                 .map(|()| shares::with(|s| s.rename(&from_key, &to_key)))
                         }
                         Err(code) => Err(code),

@@ -341,6 +341,18 @@ pub fn host_path_in(ctx: &ApiContext, guest: &[u8]) -> Option<PathBuf> {
     }
 }
 
+/// Why moving `from` to `to` failed, as Windows says it: no such file
+/// (2), no such folder to move it to (3), or access denied (5).
+pub fn move_error(from: &std::path::Path, to: &std::path::Path) -> u32 {
+    if !from.exists() {
+        2
+    } else if to.parent().is_some_and(|p| !p.is_dir()) {
+        3
+    } else {
+        5
+    }
+}
+
 /// What `file_paths` holds for a handle to the NUL device.
 const NUL_DEVICE: &[u8] = b"\\\\.\\NUL";
 

@@ -243,7 +243,7 @@ fn plan(name: &str) -> Option<Plan> {
         "GetTempPathW" => Wrap("GetTempPathA", &[Out(1, 0)]),
         "GetModuleFileNameW" => Wrap("GetModuleFileNameA", &[Out(1, 2)]),
         "GetModuleHandleW" => Wrap("GetModuleHandleA", &[In(0)]),
-        "MoveFileExW" => WrapN("MoveFileA", &[In(0), In(1)], 3),
+        "MoveFileExW" => Wrap("MoveFileExA", &[In(0), In(1)]),
         // (from, to, progress routine, its data, flags): moved at once.
         "MoveFileWithProgressW" => WrapN("MoveFileA", &[In(0), In(1)], 5),
         "GetCompressedFileSizeW" | "SetPriorityClass" => Native(2),

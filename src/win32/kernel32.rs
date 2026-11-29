@@ -1142,9 +1142,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                             set_error(ctx, code);
                             return ok(0);
                         }
-                        let moved = std::fs::rename(from, to).is_ok();
+                        let moved = std::fs::rename(&from, &to).is_ok();
                         if moved {
                             crate::win32::shares::with(|s| s.rename(&from_key, &to_key));
+                        } else {
+                            set_error(ctx, crt::move_error(&from, &to));
                         }
                         moved
                     } else {
