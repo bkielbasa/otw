@@ -7,14 +7,9 @@
 //! The cabinet is read through the program's callbacks into memory and
 //! decompressed by [`cab`] (stored, MSZIP, LZX), a folder at a time.
 //!
-//! `FDICopy` is a [`Job`]: a state machine that says which callback to
-//! call next and is told what it returned. A 32-bit program that asks for
-//! `FDICopy` by `GetProcAddress` gets a little machine code ([`STUB`]) that
-//! makes those calls itself, in the program's thread, between system calls
-//! that drive the job: a callback may then wait for another thread (Burn's
-//! hands each file to its main thread and waits for an answer), which a
-//! thread inside a system call cannot do. Called as an import, the job's
-//! calls are made from inside the call. Everything here is `cdecl`.
+//! `FDICopy` is a [`Job`] (see `jobs`): its callbacks may wait for other
+//! threads (Burn's hands each file to its main thread and waits for an
+//! answer). Everything here is `cdecl`.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -25,6 +20,7 @@ use std::collections::HashMap;
 
 use crate::win32::{
     cab::{self, CabError, CabSet},
+    jobs::{self, Action},
     ApiContext, ApiOutcome, GuestMemory,
 };
 
@@ -57,10 +53,6 @@ pub struct Context {
 #[derive(Debug, Default)]
 pub struct FdiState {
     contexts: HashMap<u32, Context>,
-    /// Jobs the stub drives, by their guest block.
-    jobs: HashMap<u32, Job>,
-    /// Where the stub is in this process.
-    stub: Option<u32>,
 }
 
 /// CABINET.DLL's ordinal exports.
@@ -83,22 +75,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "FDIIsCabinet" => 3,
         "FDICopy" => 7,
         "FDIDestroy" => 1,
-        // The stub's system calls (stdcall).
-        "OTW_FdiStart" | "OTW_FdiEnd" => 1,
-        "OTW_FdiNext" => 2,
         _ => return None,
     })
 }
 
-/// What a job wants next.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Action {
-    /// Call the program's function with these arguments (cdecl) and say
-    /// what it returned.
-    Call(u32, Vec<u32>),
-    /// FDICopy returns this.
-    Finish(u32),
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -443,95 +423,18 @@ fn is_cabinet<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, context
     1
 }
 
-/// The stub a 32-bit program calls as FDICopy (cdecl): it hands the
-/// arguments to OTW_FdiStart, which gives a block (call: function at +0,
-/// done flag at +4, argument count at +8, arguments from +12); while not
-/// done it makes the call and reports the result with OTW_FdiNext; then
-/// OTW_FdiEnd gives FDICopy's result. The three addresses are filled in.
-const STUB: [u8; 0x41] = [
-    0x55, // push ebp
-    0x89, 0xE5, // mov ebp, esp
-    0x53, // push ebx
-    0x56, // push esi
-    0x8D, 0x45, 0x08, // lea eax, [ebp + 8]
-    0x50, // push eax
-    0xB8, 0, 0, 0, 0, // mov eax, OTW_FdiStart
-    0xFF, 0xD0, // call eax
-    0x89, 0xC3, // mov ebx, eax
-    0x83, 0x7B, 0x04, 0x00, // again: cmp dword [ebx + 4], 0
-    0x75, 0x1D, // jne done
-    0x89, 0xE6, // mov esi, esp
-    0x8B, 0x4B, 0x08, // mov ecx, [ebx + 8]
-    0xE3, 0x07, // push: jecxz call
-    0xFF, 0x74, 0x8B, 0x08, // push dword [ebx + ecx*4 + 8]
-    0x49, // dec ecx
-    0xEB, 0xF7, // jmp push
-    0xFF, 0x13, // call: call [ebx]
-    0x89, 0xF4, // mov esp, esi
-    0x50, // push eax
-    0x53, // push ebx
-    0xB8, 0, 0, 0, 0, // mov eax, OTW_FdiNext
-    0xFF, 0xD0, // call eax
-    0xEB, 0xDD, // jmp again
-    0x53, // done: push ebx
-    0xB8, 0, 0, 0, 0, // mov eax, OTW_FdiEnd
-    0xFF, 0xD0, // call eax
-    0x5E, // pop esi
-    0x5B, // pop ebx
-    0x5D, // pop ebp
-    0xC3, // ret
-];
-
-/// The block layout the stub reads.
-const BLOCK_SIZE: u32 = 48;
-
-/// Where FDICopy's stub is in a 32-bit process (written on first use), for
-/// `GetProcAddress` and the imports of DLLs loaded at run time.
-pub fn native_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str) -> Option<u32> {
-    if memory.ptr_size() != 4 || !dll.eq_ignore_ascii_case("cabinet.dll") || !(name == "FDICopy" || name == "#22") {
-        return None;
-    }
-    if let Some(at) = ctx.shared.borrow().fdi.stub {
-        return Some(at);
-    }
-    let start = crate::win32::kernel32::import_thunk(ctx, "Cabinet.dll", "OTW_FdiStart")?;
-    let next = crate::win32::kernel32::import_thunk(ctx, "Cabinet.dll", "OTW_FdiNext")?;
-    let end = crate::win32::kernel32::import_thunk(ctx, "Cabinet.dll", "OTW_FdiEnd")?;
-    let mut code = STUB.to_vec();
-    for (at, address) in [(0x0A, start), (0x2D, next), (0x37, end)] {
-        code[at..at + 4].copy_from_slice(&address.to_le_bytes());
-    }
-    let page = memory.map_region(crate::kernel::memory::POOL_BASE, 0x1000)?;
-    memory.write_bytes(page, &code)?;
-    ctx.shared.borrow_mut().fdi.stub = Some(page);
-    Some(page)
-}
-
-/// Write a job's next action into its block.
-fn post<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, block: u32, action: Action) {
-    let mut bytes = vec![0u8; BLOCK_SIZE as usize];
-    match action {
-        Action::Call(function, args) => {
-            bytes[0..4].copy_from_slice(&function.to_le_bytes());
-            bytes[8..12].copy_from_slice(&(args.len().min(8) as u32).to_le_bytes());
-            for (index, arg) in args.iter().take(8).enumerate() {
-                bytes[12 + index * 4..16 + index * 4].copy_from_slice(&arg.to_le_bytes());
-            }
-        }
-        Action::Finish(value) => {
-            bytes[4] = 1;
-            bytes[44..48].copy_from_slice(&value.to_le_bytes());
-            let job = ctx.shared.borrow_mut().fdi.jobs.remove(&block);
-            if let Some(job) = job {
-                job.finish(ctx);
-            }
-        }
-    }
-    let _ = memory.write_bytes(block, &bytes);
+/// FDICopy(context, cabinet, path, flags, notify, decrypt, user) as a job.
+pub fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32]) -> (Option<jobs::Job>, Action) {
+    let Some(context) = ctx.shared.borrow().fdi.contexts.get(&args[0]).copied() else {
+        return (None, Action::Finish(0));
+    };
+    let mut job = Job::new(ctx, memory, context, args);
+    let action = job.start(ctx, memory);
+    (Some(jobs::Job::Fdi(job)), action)
 }
 
 pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
-    let count = arg_count(name)?;
+    arg_count(name)?;
     let value = match name {
         // (alloc, free, open, read, write, close, seek, cpu, &erf)
         "FDICreate" => {
@@ -553,61 +456,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             };
             is_cabinet(ctx, memory, &context, args[1], args[2])
         }
-        // From inside the call: each callback made from here.
-        "FDICopy" => {
-            let Some(context) = ctx.shared.borrow().fdi.contexts.get(&args[0]).copied() else {
-                return Some(ApiOutcome::cdecl(0));
-            };
-            let mut job = Job::new(ctx, memory, context, args);
-            let mut action = job.start(ctx, memory);
-            let value = loop {
-                match action {
-                    Action::Finish(value) => break value,
-                    Action::Call(function, ref call_args) => {
-                        let result = memory.call_guest(function, call_args).unwrap_or(u32::MAX);
-                        action = job.step(ctx, memory, result);
-                    }
-                }
-            };
-            job.finish(ctx);
-            value
-        }
-        // The stub's: (&FDICopy's arguments) -> block.
-        "OTW_FdiStart" => {
-            let block = ctx.shared.borrow_mut().heap.alloc(BLOCK_SIZE).unwrap_or(0);
-            let fdi_args: Vec<u32> = (0..7).map(|i| memory.read_u32(args[0] + i * 4).unwrap_or(0)).collect();
-            let context = ctx.shared.borrow().fdi.contexts.get(&fdi_args[0]).copied();
-            let action = match context {
-                Some(context) => {
-                    let mut job = Job::new(ctx, memory, context, &fdi_args);
-                    let action = job.start(ctx, memory);
-                    ctx.shared.borrow_mut().fdi.jobs.insert(block, job);
-                    action
-                }
-                None => Action::Finish(0),
-            };
-            post(ctx, memory, block, action);
-            return Some(ApiOutcome::new(block, count));
-        }
-        // (block, what the call returned)
-        "OTW_FdiNext" => {
-            let job = ctx.shared.borrow_mut().fdi.jobs.remove(&args[0]);
-            let action = match job {
-                Some(mut job) => {
-                    let action = job.step(ctx, memory, args[1]);
-                    ctx.shared.borrow_mut().fdi.jobs.insert(args[0], job);
-                    action
-                }
-                None => Action::Finish(0),
-            };
-            post(ctx, memory, args[0], action);
-            return Some(ApiOutcome::new(0, count));
-        }
-        "OTW_FdiEnd" => {
-            let value = memory.read_u32(args[0] + 44).unwrap_or(0);
-            free(ctx, args[0]);
-            return Some(ApiOutcome::new(value, count));
-        }
+        // Called as an import: each callback made from inside the call.
+        "FDICopy" => jobs::call_directly(ctx, memory, "FDICopy", args),
         _ => return None,
     };
     Some(ApiOutcome::cdecl(value))
@@ -757,16 +607,5 @@ mod tests {
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].0, "dir\\b.bin");
         assert_eq!(kinds, [CABINET_INFO, COPY_FILE, COPY_FILE, CLOSE_FILE_INFO]);
-    }
-
-    #[test]
-    fn the_stub_jumps_land_on_instructions() {
-        // jne done, jecxz call, jmp push, jmp again.
-        let target = |at: usize| (at as isize + 2 + STUB[at + 1] as i8 as isize) as usize;
-        assert_eq!(target(0x16), 0x35);
-        assert_eq!(target(0x1D), 0x26);
-        assert_eq!(target(0x24), 0x1D);
-        assert_eq!(target(0x33), 0x12);
-        assert_eq!(&STUB[0x35..0x37], &[0x53, 0xB8]);
     }
 }

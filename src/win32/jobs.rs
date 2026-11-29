@@ -1,0 +1,285 @@
+//! System calls that call the program back many times, run as jobs: a
+//! state machine that says which of the program's functions to call next
+//! and is told what it returned.
+//!
+//! A thread inside a system call cannot wait for another thread (OTW's
+//! threads take turns, and one that a callback made from the subsystem
+//! waits in has the subsystem's frame under it). So a 32-bit program that
+//! asks for such a function by `GetProcAddress` (or imports it from a DLL
+//! loaded at run time) gets a little machine code ([`STUB`]) instead: it
+//! makes the calls itself, in the program's thread, between system calls
+//! that drive the job. Its callbacks may then wait for other threads:
+//! WiX's Burn extracts its payload with FDICopy on a thread whose callback
+//! waits for the main thread's answer for every file, and its Windows
+//! Installer UI callback talks to its other threads.
+//!
+//! Called as an import (or from 64-bit code), a job's calls are made from
+//! inside the system call ([`run`]).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::HashMap;
+
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+/// The pseudo-DLL of the stub's system calls.
+pub const DLL: &str = "OTW_JOBS.dll";
+
+/// What a job wants next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Call the program's function with these arguments and say what it
+    /// returned (stdcall or cdecl: the stub keeps the stack either way).
+    Call(u32, Vec<u32>),
+    /// The function returns this.
+    Finish(u32),
+}
+
+/// A job in progress.
+#[derive(Debug)]
+pub enum Job {
+    Fdi(crate::win32::fdi::Job),
+    Msi(Box<crate::win32::msi::api::Job>),
+}
+
+impl Job {
+    fn step<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, result: u32) -> Action {
+        match self {
+            Job::Fdi(job) => job.step(ctx, memory, result),
+            Job::Msi(job) => job.step(ctx, memory, result),
+        }
+    }
+
+    fn finish(self, ctx: &ApiContext) {
+        match self {
+            Job::Fdi(job) => job.finish(ctx),
+            Job::Msi(job) => job.finish(ctx),
+        }
+    }
+}
+
+/// The functions run as jobs: DLL, name, ordinal, argument count, bytes
+/// the function pops (stdcall) on return.
+const APIS: &[(&str, &str, u16, u32, u16)] = &[
+    ("cabinet.dll", "FDICopy", 22, 7, 0),
+    ("msi.dll", "MsiInstallProductW", 88, 2, 8),
+    ("msi.dll", "MsiConfigureProductExW", 190, 4, 16),
+    ("msi.dll", "MsiConfigureProductW", 16, 3, 12),
+];
+
+fn find(dll: &str, name: &str) -> Option<&'static (&'static str, &'static str, u16, u32, u16)> {
+    APIS.iter().find(|(d, n, ordinal, _, _)| {
+        d.eq_ignore_ascii_case(dll) && (*n == name || name.strip_prefix('#').and_then(|o| o.parse::<u16>().ok()) == Some(*ordinal))
+    })
+}
+
+#[derive(Debug, Default)]
+pub struct JobState {
+    jobs: HashMap<u32, Job>,
+    /// Each function's stub in this process.
+    stubs: HashMap<&'static str, u32>,
+    /// The page the stubs are written to, and how much of it is used.
+    page: Option<(u32, u32)>,
+}
+
+/// The stub (see the module's comment): it hands the address of its
+/// arguments to `Start:<function>`, which gives a block (function to call
+/// at +0, done flag at +4, argument count at +8, arguments from +12, the
+/// result at +44); while not done it makes the call and reports the result
+/// with `Next`; then `End` gives the function's result. The three
+/// addresses and the size of the return's `ret n` are filled in.
+pub const STUB: [u8; 0x43] = [
+    0x55, // push ebp
+    0x89, 0xE5, // mov ebp, esp
+    0x53, // push ebx
+    0x56, // push esi
+    0x8D, 0x45, 0x08, // lea eax, [ebp + 8]
+    0x50, // push eax
+    0xB8, 0, 0, 0, 0, // mov eax, Start
+    0xFF, 0xD0, // call eax
+    0x89, 0xC3, // mov ebx, eax
+    0x83, 0x7B, 0x04, 0x00, // again: cmp dword [ebx + 4], 0
+    0x75, 0x1D, // jne done
+    0x89, 0xE6, // mov esi, esp
+    0x8B, 0x4B, 0x08, // mov ecx, [ebx + 8]
+    0xE3, 0x07, // push: jecxz call
+    0xFF, 0x74, 0x8B, 0x08, // push dword [ebx + ecx*4 + 8]
+    0x49, // dec ecx
+    0xEB, 0xF7, // jmp push
+    0xFF, 0x13, // call: call [ebx]
+    0x89, 0xF4, // mov esp, esi
+    0x50, // push eax
+    0x53, // push ebx
+    0xB8, 0, 0, 0, 0, // mov eax, Next
+    0xFF, 0xD0, // call eax
+    0xEB, 0xDD, // jmp again
+    0x53, // done: push ebx
+    0xB8, 0, 0, 0, 0, // mov eax, End
+    0xFF, 0xD0, // call eax
+    0x5E, // pop esi
+    0x5B, // pop ebx
+    0x5D, // pop ebp
+    0xC2, 0, 0, // ret n
+];
+
+const BLOCK_SIZE: u32 = 48;
+
+/// The stub of `dll!name` in a 32-bit process, if it is a job (written on
+/// first use).
+pub fn native_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str) -> Option<u32> {
+    if memory.ptr_size() != 4 {
+        return None;
+    }
+    let &(_, api, _, _, pops) = find(dll, name)?;
+    if let Some(&at) = ctx.shared.borrow().jobs.stubs.get(api) {
+        return Some(at);
+    }
+    let start = crate::win32::kernel32::import_thunk(ctx, DLL, &format!("Start:{api}"))?;
+    let next = crate::win32::kernel32::import_thunk(ctx, DLL, "Next")?;
+    let end = crate::win32::kernel32::import_thunk(ctx, DLL, "End")?;
+    let mut code = STUB.to_vec();
+    for (at, address) in [(0x0A, start), (0x2D, next), (0x37, end)] {
+        code[at..at + 4].copy_from_slice(&address.to_le_bytes());
+    }
+    code[0x41..0x43].copy_from_slice(&pops.to_le_bytes());
+    let (page, used) = match ctx.shared.borrow().jobs.page {
+        Some((page, used)) if used + 0x50 <= 0x1000 => (page, used),
+        _ => (memory.map_region(crate::kernel::memory::POOL_BASE, 0x1000)?, 0),
+    };
+    memory.write_bytes(page + used, &code)?;
+    let mut shared = ctx.shared.borrow_mut();
+    shared.jobs.page = Some((page, used + 0x50));
+    shared.jobs.stubs.insert(api, page + used);
+    Some(page + used)
+}
+
+/// Run a job from inside a system call: each call made from here.
+pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut job: Job, mut action: Action) -> u32 {
+    let value = loop {
+        match action {
+            Action::Finish(value) => break value,
+            Action::Call(function, ref args) => {
+                let result = memory.call_guest(function, args).unwrap_or(u32::MAX);
+                action = job.step(ctx, memory, result);
+            }
+        }
+    };
+    job.finish(ctx);
+    value
+}
+
+/// Write a job's next action into its block (and end it when it is done).
+fn post<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, block: u32, job: Option<Job>, action: Action) {
+    let mut bytes = vec![0u8; BLOCK_SIZE as usize];
+    match action {
+        Action::Call(function, args) => {
+            bytes[0..4].copy_from_slice(&function.to_le_bytes());
+            bytes[8..12].copy_from_slice(&(args.len().min(8) as u32).to_le_bytes());
+            for (index, arg) in args.iter().take(8).enumerate() {
+                bytes[12 + index * 4..16 + index * 4].copy_from_slice(&arg.to_le_bytes());
+            }
+            if let Some(job) = job {
+                ctx.shared.borrow_mut().jobs.jobs.insert(block, job);
+            }
+        }
+        Action::Finish(value) => {
+            bytes[4] = 1;
+            bytes[44..48].copy_from_slice(&value.to_le_bytes());
+            if let Some(job) = job {
+                job.finish(ctx);
+            }
+        }
+    }
+    let _ = memory.write_bytes(block, &bytes);
+}
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "Next" => 2,
+        "End" => 1,
+        _ if name.strip_prefix("Start:").is_some_and(|api| APIS.iter().any(|a| a.1 == api)) => 1,
+        _ => return None,
+    })
+}
+
+/// A job for `api`, started on its arguments: the job and its first
+/// action (or only the result, for a call that is over at once).
+fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, api: &str, args: &[u32]) -> (Option<Job>, Action) {
+    match api {
+        "FDICopy" => crate::win32::fdi::start(ctx, memory, args),
+        _ => crate::win32::msi::api::start(ctx, memory, api, args),
+    }
+}
+
+/// A job function called directly (an import, or 64-bit code).
+pub fn call_directly<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, api: &str, args: &[u32]) -> u32 {
+    match start(ctx, memory, api, args) {
+        (Some(job), action) => run(ctx, memory, job, action),
+        (None, Action::Finish(value)) => value,
+        (None, Action::Call(..)) => 0,
+    }
+}
+
+pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    let value = match name {
+        // (block, what the call returned)
+        "Next" => {
+            let job = ctx.shared.borrow_mut().jobs.jobs.remove(&args[0]);
+            match job {
+                Some(mut job) => {
+                    let action = job.step(ctx, memory, args[1]);
+                    post(ctx, memory, args[0], Some(job), action);
+                }
+                None => post(ctx, memory, args[0], None, Action::Finish(0)),
+            }
+            0
+        }
+        "End" => {
+            let value = memory.read_u32(args[0] + 44).unwrap_or(0);
+            ctx.shared.borrow_mut().heap.free(args[0]);
+            value
+        }
+        // (&the function's arguments) -> block.
+        _ => {
+            let api = name.strip_prefix("Start:")?;
+            let &(_, _, _, arg_count, _) = APIS.iter().find(|a| a.1 == api)?;
+            let block = ctx.shared.borrow_mut().heap.alloc(BLOCK_SIZE).unwrap_or(0);
+            let api_args: Vec<u32> = (0..arg_count).map(|i| memory.read_u32(args[0] + i * 4).unwrap_or(0)).collect();
+            let (job, action) = start(ctx, memory, api, &api_args);
+            post(ctx, memory, block, job, action);
+            block
+        }
+    };
+    Some(ApiOutcome::new(value, count))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stub_jumps_land_on_instructions() {
+        // jne done, jecxz call, jmp push, jmp again.
+        let target = |at: usize| (at as isize + 2 + STUB[at + 1] as i8 as isize) as usize;
+        assert_eq!(target(0x16), 0x35);
+        assert_eq!(target(0x1D), 0x26);
+        assert_eq!(target(0x24), 0x1D);
+        assert_eq!(target(0x33), 0x12);
+        assert_eq!(&STUB[0x35..0x37], &[0x53, 0xB8]);
+        assert_eq!(&STUB[0x3F..0x41], &[0x5D, 0xC2]);
+    }
+
+    #[test]
+    fn job_functions_are_found_by_name_and_ordinal() {
+        assert_eq!(find("Cabinet.dll", "#22").map(|a| a.1), Some("FDICopy"));
+        assert_eq!(find("msi.dll", "#88").map(|a| a.1), Some("MsiInstallProductW"));
+        assert_eq!(find("MSI.DLL", "MsiConfigureProductExW").map(|a| a.4), Some(16));
+        assert!(find("msi.dll", "MsiCloseHandle").is_none());
+        assert_eq!(arg_count("Start:FDICopy"), Some(1));
+        assert_eq!(arg_count("Start:Nothing"), None);
+    }
+}
