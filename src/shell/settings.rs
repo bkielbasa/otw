@@ -361,7 +361,7 @@ impl Shell {
         }
         self.commit_rename();
         self.menu = None;
-        self.focus = Focus::Desktop;
+        self.focus_settings();
         let window = self.settings.as_mut().expect("open");
         window.section = section;
         if section == Section::Display {
@@ -416,6 +416,9 @@ impl Shell {
             let _ = adapter::change(confirm.previous, false);
         }
         self.settings = None;
+        if self.focus == Focus::Settings {
+            self.focus_desktop();
+        }
     }
 
     /// A press in the Settings window.

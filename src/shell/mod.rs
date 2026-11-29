@@ -230,7 +230,16 @@ pub enum Layer {
 enum Focus {
     Desktop,
     Explorer,
+    /// The Settings window.
+    Settings,
     Program,
+}
+
+/// One of the shell's own windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShellWindow {
+    Explorer,
+    Settings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -492,6 +501,9 @@ pub struct Shell {
     desktop_selected: Option<usize>,
     explorer: Option<Explorer>,
     focus: Focus,
+    /// Of the shell's two windows, the Settings window was used last: it
+    /// is over the folder window when neither is in use.
+    settings_over_explorer: bool,
     menu: Option<OpenMenu>,
     dialog: Option<Dialog>,
     rename: Option<Rename>,
@@ -794,6 +806,7 @@ impl Shell {
             desktop_selected: None,
             explorer: None,
             focus: Focus::Desktop,
+            settings_over_explorer: true,
             menu: None,
             dialog: None,
             rename: None,
@@ -1111,6 +1124,40 @@ impl Shell {
         self.focus = Focus::Program;
     }
 
+    /// The Settings window is the one in use: in front, with the keyboard.
+    pub(super) fn focus_settings(&mut self) {
+        self.focus = Focus::Settings;
+        self.settings_over_explorer = true;
+    }
+
+    /// The folder window is the one in use.
+    fn focus_explorer(&mut self) {
+        self.focus = Focus::Explorer;
+        self.settings_over_explorer = false;
+    }
+
+    /// Which of the shell's windows is at a point, as they are stacked:
+    /// the one in use over the programs' windows (`program_hit`: one is
+    /// there), the other under them, the one used last over the other.
+    fn shell_window_at(&self, x: i32, y: i32, program_hit: bool) -> Option<ShellWindow> {
+        let settings = self.settings.as_ref().is_some_and(|w| w.rect.contains(x, y));
+        let explorer = self.in_explorer(x, y);
+        match self.focus {
+            Focus::Settings if settings => return Some(ShellWindow::Settings),
+            Focus::Explorer if explorer => return Some(ShellWindow::Explorer),
+            _ => {}
+        }
+        if program_hit {
+            return None;
+        }
+        let stacked = if self.settings_over_explorer {
+            [(settings, ShellWindow::Settings), (explorer, ShellWindow::Explorer)]
+        } else {
+            [(explorer, ShellWindow::Explorer), (settings, ShellWindow::Settings)]
+        };
+        stacked.into_iter().find(|&(hit, _)| hit).map(|(_, window)| window)
+    }
+
     /// The desktop (or the folder window) takes the keyboard focus, e.g.
     /// after the program in use was minimized.
     pub fn focus_desktop(&mut self) {
@@ -1207,7 +1254,7 @@ impl Shell {
             self.firewall_generation = generation;
         }
         self.commit_rename();
-        self.focus = Focus::Desktop;
+        self.focus_settings();
     }
 
     /// Read the policy again when it changed elsewhere while the Firewall
@@ -1267,7 +1314,7 @@ impl Shell {
             window.layout();
         }
         self.commit_rename();
-        self.focus = Focus::Desktop;
+        self.focus_settings();
     }
 
     fn users_outcome(&mut self, outcome: users::Outcome) {
@@ -1626,7 +1673,7 @@ impl Shell {
             restore,
             zip: None,
         });
-        self.focus = Focus::Explorer;
+        self.focus_explorer();
     }
 
     /// Show a folder inside a ZIP file (`inner`: its path in the archive)
@@ -2288,7 +2335,7 @@ impl Shell {
                         explorer.rect = full;
                     }
                     explorer.minimized = false;
-                    self.focus = Focus::Explorer;
+                    self.focus_explorer();
                 }
                 self.ensure_visible();
             }
@@ -2299,7 +2346,7 @@ impl Shell {
                     } else if let Some(rect) = explorer.restore.take() {
                         explorer.rect = rect;
                     }
-                    self.focus = Focus::Explorer;
+                    self.focus_explorer();
                 }
                 self.ensure_visible();
             }
@@ -3270,25 +3317,27 @@ impl Shell {
             }
             return PointerOutcome::Handled;
         }
-        if self.settings.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
-            self.focus = Focus::Desktop;
-            if button == Button::Left && self.begin_resize(Resizable::Settings, x, y) {
-                return PointerOutcome::Handled;
-            }
-            self.settings_down(x, y, button);
-            return PointerOutcome::Handled;
-        }
         if y >= self.screen.1 - TASKBAR_HEIGHT {
             return self.taskbar_click(x, y, button, tasks);
         }
-        let explorer_hit = self.in_explorer(x, y);
-        if explorer_hit && (self.focus == Focus::Explorer || !program_hit) {
-            self.focus = Focus::Explorer;
-            if button == Button::Left && self.begin_resize(Resizable::Explorer, x, y) {
+        match self.shell_window_at(x, y, program_hit) {
+            Some(ShellWindow::Settings) => {
+                self.focus_settings();
+                if button == Button::Left && self.begin_resize(Resizable::Settings, x, y) {
+                    return PointerOutcome::Handled;
+                }
+                self.settings_down(x, y, button);
                 return PointerOutcome::Handled;
             }
-            self.explorer_down(x, y, button);
-            return PointerOutcome::Handled;
+            Some(ShellWindow::Explorer) => {
+                self.focus_explorer();
+                if button == Button::Left && self.begin_resize(Resizable::Explorer, x, y) {
+                    return PointerOutcome::Handled;
+                }
+                self.explorer_down(x, y, button);
+                return PointerOutcome::Handled;
+            }
+            None => {}
         }
         if program_hit {
             self.focus = Focus::Program;
@@ -3338,7 +3387,7 @@ impl Shell {
                     if let Some(explorer) = self.explorer.as_mut() {
                         explorer.minimized = false;
                     }
-                    self.focus = Focus::Explorer;
+                    self.focus_explorer();
                 }
                 PointerOutcome::Handled
             }
@@ -3489,8 +3538,7 @@ impl Shell {
             && self.menu.is_none()
             && y < self.screen.1 - TASKBAR_HEIGHT
         {
-            let explorer_hit =
-                self.in_explorer(x, y) && (self.focus == Focus::Explorer || !program_hit);
+            let explorer_hit = self.shell_window_at(x, y, program_hit) == Some(ShellWindow::Explorer);
             if explorer_hit {
                 let e = self.explorer.as_ref().unwrap();
                 if self.rows_rect(e).contains(x, y) {
@@ -3498,7 +3546,7 @@ impl Shell {
                 }
                 return PointerOutcome::Handled;
             }
-            if !program_hit {
+            if !program_hit && self.shell_window_at(x, y, program_hit).is_none() {
                 self.open_menu(MenuOwner::Context(Place::Desktop), Some((x, y)), false);
                 return PointerOutcome::Handled;
             }
@@ -3577,14 +3625,13 @@ impl Shell {
             return Some(Shape::Arrow);
         }
         let border = |target| self.resize_hit(target, x, y).and_then(Shape::for_hit_test).unwrap_or(Shape::Arrow);
-        if self.settings.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
-            return Some(border(Resizable::Settings));
-        }
         if y >= self.screen.1 - TASKBAR_HEIGHT {
             return Some(Shape::Arrow);
         }
-        if self.in_explorer(x, y) && (self.focus == Focus::Explorer || !program_hit) {
-            return Some(border(Resizable::Explorer));
+        match self.shell_window_at(x, y, program_hit) {
+            Some(ShellWindow::Settings) => return Some(border(Resizable::Settings)),
+            Some(ShellWindow::Explorer) => return Some(border(Resizable::Explorer)),
+            None => {}
         }
         if program_hit {
             return None;
@@ -3818,7 +3865,7 @@ impl Shell {
             self.menu_outcome(outcome);
             return true;
         }
-        if self.settings.is_some() && self.focus != Focus::Program {
+        if self.settings.is_some() && self.focus == Focus::Settings {
             self.settings_key(key, mods);
             return true;
         }
@@ -3985,21 +4032,35 @@ impl Shell {
         match layer {
             Layer::Background => {
                 self.paint_desktop(&mut p);
-                if !self.foreground_explorer() {
-                    self.paint_explorer(&mut p);
+                let settings_behind = self.focus != Focus::Settings;
+                let paint_settings = |p: &mut Painter<'_>| {
+                    if let Some(window) = self.settings.as_ref().filter(|_| settings_behind) {
+                        window.paint(p);
+                    }
+                };
+                if self.settings_over_explorer {
+                    if !self.foreground_explorer() {
+                        self.paint_explorer(&mut p);
+                    }
+                    paint_settings(&mut p);
+                } else {
+                    paint_settings(&mut p);
+                    if !self.foreground_explorer() {
+                        self.paint_explorer(&mut p);
+                    }
                 }
             }
             Layer::Foreground => {
                 if self.foreground_explorer() {
                     self.paint_explorer(&mut p);
                 }
+                if let Some(window) = self.settings.as_ref().filter(|_| self.focus == Focus::Settings) {
+                    window.paint(&mut p);
+                }
             }
             Layer::Top => {
                 self.paint_taskbar(&mut p, tasks);
                 self.paint_tray(&mut p);
-                if let Some(window) = &self.settings {
-                    window.paint(&mut p);
-                }
                 if let Some(toast) = &self.toast {
                     updates::paint_toast(&mut p, toast, self.screen);
                 }

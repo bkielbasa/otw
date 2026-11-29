@@ -722,7 +722,7 @@ fn the_firewall_window_opens_from_the_start_menu_and_saves_each_change() {
     press(&mut f.shell, Key::Char(' '));
     assert!(!store.load().rules[0].enabled, "Space switches the selected rule");
     let mut surface = Surface::new(1024, 700, 24);
-    f.shell.paint(&mut surface, Layer::Top, &[]);
+    f.shell.paint(&mut surface, Layer::Foreground, &[]);
     let rect = f.shell.firewall_panel().unwrap().rect;
     assert_eq!(surface.get(rect.left + 10, rect.bottom - 6), Some(theme::SURFACE));
     let window = f.shell.settings().unwrap().rect;
@@ -1224,9 +1224,10 @@ fn settings_opens_from_the_menu_and_search_and_goes_through_its_sections() {
     click(&mut f.shell, center(row));
     assert!(f.shell.firewall_panel().is_some());
     assert!(f.shell.elevation_shown().is_none());
-    // It paints over the desktop, its list on the left.
+    // It paints over the desktop (in front of programs: in use), its list
+    // on the left.
     let mut surface = Surface::new(1024, 700, 24);
-    f.shell.paint(&mut surface, Layer::Top, &[]);
+    f.shell.paint(&mut surface, Layer::Foreground, &[]);
     let nav = f.shell.settings().unwrap().nav_rect();
     assert_eq!(surface.get(nav.left + 2, nav.bottom - 4), Some(theme::WELL));
     // The caption moves it; Alt+F4 closes it.
@@ -1990,4 +1991,97 @@ fn extracting_into_a_system_folder_takes_an_administrator() {
     press(&mut f.shell, Key::Char('y'));
     assert_eq!(std::fs::read(disk(&f, "WINDOWS/note.txt")).unwrap(), b"note");
     end_accounts();
+}
+
+/// The folder window open on C:\, and the Settings window over it: the
+/// folder window up and to the left of it, its caption clear of it, the
+/// right of Settings' caption clear of the folder window.
+fn folder_and_settings(tag: &str) -> Fixture {
+    let mut f = fixture(tag);
+    let at = center(f.shell.icon_hit(0));
+    double_click(&mut f.shell, at);
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\"));
+    f.shell.open_settings(settings::Section::About);
+    let window = f.shell.settings().expect("Settings is open").rect;
+    let explorer = f.shell.explorer.as_mut().unwrap();
+    explorer.rect = Rect::new(window.left - 150, window.top - 40, window.right - 150, window.bottom - 40);
+    f
+}
+
+#[test]
+fn clicking_the_folder_windows_title_bar_puts_it_in_front_of_settings_with_the_keys() {
+    let mut f = folder_and_settings("focus-folder");
+    let both = center(f.shell.settings().unwrap().rect);
+    assert_eq!(f.shell.shell_window_at(both.0, both.1, false), Some(ShellWindow::Settings), "Settings was opened last");
+    let caption = Shell::caption_rect(f.shell.explorer.as_ref().unwrap());
+    click(&mut f.shell, (caption.left + 60, caption.top + 5));
+    assert!(f.shell.foreground_explorer());
+    assert_eq!(f.shell.shell_window_at(both.0, both.1, false), Some(ShellWindow::Explorer), "the folder window is in front");
+    // Keys go to it, not to Settings: type-ahead and Enter open a folder.
+    press(&mut f.shell, Key::Char('w'));
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\WINDOWS"));
+    // Painted so: the folder window over the programs, Settings under them.
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Foreground, &[]);
+    let settings = f.shell.settings().unwrap().rect;
+    let (x, y) = (settings.right - 10, settings.bottom - 10);
+    assert_eq!(surface.get(x, y), Some(0), "nothing of Settings in front, outside the folder window");
+}
+
+#[test]
+fn clicking_the_settings_title_bar_brings_it_back_in_front() {
+    let mut f = folder_and_settings("focus-settings");
+    let caption = Shell::caption_rect(f.shell.explorer.as_ref().unwrap());
+    click(&mut f.shell, (caption.left + 60, caption.top + 5));
+    assert!(f.shell.foreground_explorer());
+    let window = f.shell.settings().unwrap().rect;
+    // Its caption, right of the folder window (left of its close button).
+    click(&mut f.shell, (window.right - 100, window.top + 8));
+    assert!(!f.shell.foreground_explorer());
+    let both = center(window);
+    assert_eq!(f.shell.shell_window_at(both.0, both.1, false), Some(ShellWindow::Settings));
+    assert!(f.shell.wants_keyboard());
+    // Keys go to Settings now: the folder window's type-ahead is left alone.
+    let before = f.shell.explorer_path();
+    press(&mut f.shell, Key::Char('w'));
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.explorer_path(), before);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Foreground, &[]);
+    assert_eq!(surface.get(window.left + 10, window.top + 5), Some(theme::caption(true)), "Settings in front, active");
+}
+
+#[test]
+fn settings_goes_behind_a_program_in_use() {
+    let mut f = fixture("focus-program");
+    f.shell.open_settings(settings::Section::About);
+    let window = f.shell.settings().unwrap().rect;
+    let inside = center(window);
+    // A program's window is clicked: the program has the keyboard, and
+    // its window is in front of Settings where they overlap.
+    assert_eq!(f.shell.pointer_down(5, 5, Button::Left, true, &[]), PointerOutcome::Unhandled);
+    f.shell.pointer_up(5, 5, Button::Left, true);
+    assert!(!f.shell.wants_keyboard());
+    assert_eq!(f.shell.shell_window_at(inside.0, inside.1, true), None);
+    assert_eq!(f.shell.pointer_down(inside.0, inside.1, Button::Left, true, &[]), PointerOutcome::Unhandled, "the click is the program's");
+    f.shell.pointer_up(inside.0, inside.1, Button::Left, true);
+    assert_eq!(f.shell.cursor(inside.0, inside.1, true), None, "the program's own pointer");
+    // Where no program window is, Settings is still there to click.
+    assert_eq!(f.shell.shell_window_at(inside.0, inside.1, false), Some(ShellWindow::Settings));
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Foreground, &[]);
+    assert_eq!(surface.get(window.left + 10, window.top + 5), Some(0), "not over the programs");
+    // Clicking its title bar brings it back, with the keys.
+    assert_eq!(f.shell.pointer_down(window.right - 100, window.top + 8, Button::Left, false, &[]), PointerOutcome::Handled);
+    f.shell.pointer_up(window.right - 100, window.top + 8, Button::Left, false);
+    assert!(f.shell.wants_keyboard());
+}
+
+#[test]
+fn closing_settings_gives_the_keys_back_to_the_folder_window() {
+    let mut f = folder_and_settings("focus-close");
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.settings().is_none());
+    assert!(f.shell.foreground_explorer());
 }
