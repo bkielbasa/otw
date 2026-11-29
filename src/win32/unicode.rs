@@ -958,26 +958,7 @@ fn native<M: GuestMemory + ?Sized>(
             let _ = memory.write_bytes(args[3], &flags);
             1
         }
-        "FormatMessageW" => {
-            // Only system messages: "Error N." (FORMAT_MESSAGE_ALLOCATE_BUFFER
-            // puts the text in a LocalAlloc block).
-            let text: Vec<u16> = format!("Error {}.\r\n", args[2]).encode_utf16().collect();
-            let target = if args[0] & 0x100 != 0 {
-                let block = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 * 2 + 2).unwrap_or(0);
-                let _ = memory.write_u32(args[4], block);
-                block
-            } else if args[5] as usize > text.len() {
-                args[4]
-            } else {
-                0
-            };
-            if target == 0 {
-                0
-            } else {
-                write_wide(memory, target, &text, true);
-                text.len() as u32
-            }
-        }
+        "FormatMessageW" => crate::win32::misc::format_message(ctx, memory, args, true),
         "WinExec" => 33,
         "GetFullPathNameW" => {
             let result = wrap(ctx, memory, dll, "GetFullPathNameA", args, &[P::In(0), P::Out(2, 1)], count, caller)?.value;
