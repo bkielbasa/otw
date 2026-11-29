@@ -156,6 +156,46 @@ pub struct AddressSpace {
     /// Bumped whenever the executable ranges change (DEP): each CPU's TLB
     /// fill hook keeps a copy, and takes a new one when this moves.
     generation: std::sync::atomic::AtomicU64,
+    /// The host thread holding `inner` (0: none), see [`Held`].
+    holder: std::sync::atomic::AtomicU64,
+}
+
+/// A number for the calling host thread (never 0).
+fn thread_number() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    thread_local! {
+        static NUMBER: u64 = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    NUMBER.with(|n| *n)
+}
+
+/// The record, locked, noting which host thread holds it: Unicorn calls
+/// the TLB fill hook from inside `mem_unmap` (it looks up the code pages
+/// whose translations it drops), and the hook must not wait for the lock
+/// the same thread holds while it unmaps. With threads on CPUs of their
+/// own (OTW_PARALLEL_THREADS) Firefox hung so right after it started.
+struct Held<'a> {
+    guard: MutexGuard<'a, Inner>,
+    holder: &'a std::sync::atomic::AtomicU64,
+}
+
+impl std::ops::Deref for Held<'_> {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for Held<'_> {
+    fn deref_mut(&mut self) -> &mut Inner {
+        &mut self.guard
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.holder.store(0, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// A CPU attached to the address space.
@@ -167,8 +207,22 @@ impl AddressSpace {
         Arc::new(Self::default())
     }
 
-    fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    fn lock(&self) -> Held<'_> {
+        let guard = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.holder.store(thread_number(), std::sync::atomic::Ordering::SeqCst);
+        Held { guard, holder: &self.holder }
+    }
+
+    /// Bring a TLB fill hook's copy of the executable ranges up to date
+    /// (`copy`: the generation it was taken at and the ranges). Called
+    /// from inside a change this thread is making (the record locked), the
+    /// hook keeps its copy: the fill is Unicorn's own bookkeeping.
+    fn refresh_executable(&self, copy: &mut (u64, BTreeMap<u64, u64>)) {
+        let generation = self.generation.load(std::sync::atomic::Ordering::SeqCst);
+        if copy.0 == generation || self.holder.load(std::sync::atomic::Ordering::SeqCst) == thread_number() {
+            return;
+        }
+        *copy = (generation, self.lock().executable.clone());
     }
 
     /// The mapped ranges, as (first, last) addresses inclusive.
@@ -508,10 +562,7 @@ impl AddressSpace {
         let mut copy: (u64, BTreeMap<u64, u64>) = (u64::MAX, BTreeMap::new());
         let trace = std::env::var_os("OTW_TRACE_TLB").is_some();
         uc.add_tlb_hook(0, u64::MAX, move |uc, address, access| {
-            let generation = space.generation.load(Ordering::SeqCst);
-            if copy.0 != generation {
-                copy = (generation, space.lock().executable.clone());
-            }
+            space.refresh_executable(&mut copy);
             let page = address & !0xFFF;
             let mut runs = copy.1.range(..=page).next_back().is_some_and(|(_, &end)| page < end);
             if !runs && access == unicorn_engine::MemType::FETCH {
@@ -529,7 +580,7 @@ impl AddressSpace {
                 slot.store(page, Ordering::SeqCst);
             }
             if trace {
-                eprintln!("[dep] tlb {address:#x} {access:?} runs {runs} gen {generation} ranges {}", copy.1.len());
+                eprintln!("[dep] tlb {address:#x} {access:?} runs {runs} gen {} ranges {}", copy.0, copy.1.len());
             }
             Some(unicorn_engine::TlbEntry { paddr: page, perms: if runs { EXECUTE } else { DATA } })
         })?;
@@ -579,6 +630,41 @@ mod tests {
         assert_eq!(inner.executable, BTreeMap::from([(0x1000, 0x2000), (0x3000, 0x4000), (0x8800, 0x9000)]));
         // Nothing there.
         assert!(inner.take_executable(0xA000, 0xB000).is_empty());
+    }
+
+    #[test]
+    fn a_tlb_fill_inside_a_change_keeps_its_copy_rather_than_wait() {
+        // Unicorn fills the TLB from inside mem_unmap, while this thread
+        // holds the record: waiting for it there never ended.
+        let space = AddressSpace::new();
+        space.keep_data_from_running();
+        let mut copy = (u64::MAX, BTreeMap::new());
+        {
+            let mut held = space.lock();
+            held.executable.insert(0x1000, 0x2000);
+            space.bump();
+            space.refresh_executable(&mut copy);
+            assert_eq!(copy.0, u64::MAX, "kept while this thread holds the record");
+        }
+        space.refresh_executable(&mut copy);
+        assert_eq!(copy, (space.generation(), BTreeMap::from([(0x1000, 0x2000)])));
+        // Another thread holding it is waited for.
+        let other = space.clone();
+        let held = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let barrier = held.clone();
+        let thread = std::thread::spawn(move || {
+            let mut inner = other.lock();
+            barrier.wait();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            inner.executable.insert(0x3000, 0x4000);
+            other.bump();
+        });
+        held.wait();
+        space.bump();
+        let mut copy = (0, BTreeMap::new());
+        space.refresh_executable(&mut copy);
+        thread.join().unwrap();
+        assert!(copy.1.contains_key(&0x3000), "taken after the other thread let go");
     }
 
     #[test]
