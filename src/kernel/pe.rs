@@ -17,8 +17,12 @@ const COFF_HEADER_SIZE: usize = 20;
 const SECTION_HEADER_SIZE: usize = 40;
 const IMPORT_DESCRIPTOR_SIZE: usize = 20;
 const MAX_IMPORT_DESCRIPTORS: usize = 64;
-const MAX_NAMES_PER_DLL: usize = 4096;
-const MAX_STRING_LEN: usize = 512;
+const MAX_NAMES_PER_DLL: usize = 16384;
+/// Exports a DLL may have: as many as 16-bit ordinals number (Qt 6's DLLs
+/// export over 10,000 functions each).
+const MAX_EXPORTS: usize = 0x10000;
+/// The longest name read (C++ names decorated by MSVC reach 4096).
+const MAX_STRING_LEN: usize = 4096;
 
 /// Name of one imported function, either by symbol name or by ordinal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -294,7 +298,7 @@ impl PeImage {
         let address_table = read_u32(&self.bytes, offset + 28)?;
         let name_table = read_u32(&self.bytes, offset + 32)?;
         let ordinal_table = read_u32(&self.bytes, offset + 36)?;
-        if function_count > MAX_NAMES_PER_DLL || name_count > MAX_NAMES_PER_DLL {
+        if function_count > MAX_EXPORTS || name_count > MAX_EXPORTS {
             return Err(PeError::TooManyExports);
         }
 
@@ -579,6 +583,70 @@ mod tests {
             is64,
             preferred_base: 0x40_0000,
         }
+    }
+
+    /// A PE32 DLL whose only section holds an export directory of `count`
+    /// functions, each with a name `length` characters long.
+    fn dll_with_exports(count: usize, length: usize) -> Vec<u8> {
+        let mut file = vec![0u8; 0x200];
+        file[0..2].copy_from_slice(b"MZ");
+        file[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        file[0x40..0x44].copy_from_slice(b"PE\0\0");
+        let put16 = |f: &mut Vec<u8>, at: usize, v: u16| f[at..at + 2].copy_from_slice(&v.to_le_bytes());
+        let put32 = |f: &mut Vec<u8>, at: usize, v: u32| f[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        put16(&mut file, 0x44, 0x14c);
+        put16(&mut file, 0x46, 1);
+        put16(&mut file, 0x54, 0xE0);
+        put16(&mut file, 0x56, 0x2102);
+        let optional = 0x58;
+        put16(&mut file, optional, 0x10b);
+        put32(&mut file, optional + 28, 0x1000_0000);
+        put32(&mut file, optional + 60, 0x200);
+        put32(&mut file, optional + 92, 16);
+        // The export directory at RVA 0x1000: header, addresses, name
+        // pointers, ordinals, then the names.
+        let (addresses, names, ordinals) = (0x1000 + 40, 0x1000 + 40 + 4 * count, 0x1000 + 40 + 8 * count);
+        let strings = ordinals + 2 * count;
+        let mut data = vec![0u8; strings - 0x1000];
+        let mut text = Vec::new();
+        put32(&mut data, 16, 1);
+        put32(&mut data, 20, count as u32);
+        put32(&mut data, 24, count as u32);
+        put32(&mut data, 28, addresses as u32);
+        put32(&mut data, 32, names as u32);
+        put32(&mut data, 36, ordinals as u32);
+        for i in 0..count {
+            put32(&mut data, addresses - 0x1000 + 4 * i, 0x0800_0000 + i as u32);
+            put32(&mut data, names - 0x1000 + 4 * i, (strings + text.len()) as u32);
+            put16(&mut data, ordinals - 0x1000 + 2 * i, i as u16);
+            let name = format!("{i:0>length$}");
+            text.extend_from_slice(name.as_bytes());
+            text.push(0);
+        }
+        data.extend(text);
+        let size = data.len() as u32;
+        put32(&mut file, optional + 96, 0x1000);
+        put32(&mut file, optional + 100, size);
+        put32(&mut file, optional + 56, 0x1000 + size.next_multiple_of(0x1000));
+        let section = optional + 0xE0;
+        file[section..section + 6].copy_from_slice(b".edata");
+        put32(&mut file, section + 8, size);
+        put32(&mut file, section + 12, 0x1000);
+        put32(&mut file, section + 16, size);
+        put32(&mut file, section + 20, 0x200);
+        file.extend(data);
+        file
+    }
+
+    #[test]
+    fn a_dll_with_qt_sized_export_tables_loads() {
+        // Qt6Gui.dll exports 10,168 functions, some with names hundreds of
+        // characters long; Qt 6 programs ran with every Qt import missing.
+        let dll = PeImage::parse(dll_with_exports(10_168, 600)).expect("parsed");
+        let exports = dll.export_directory.as_ref().unwrap();
+        assert_eq!(exports.addresses.len(), 10_168);
+        assert_eq!(exports.addresses[10_167], 0x0800_0000 + 10_167);
+        assert_eq!(exports.names.len(), 10_168);
     }
 
     #[test]
