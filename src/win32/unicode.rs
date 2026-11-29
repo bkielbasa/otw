@@ -1189,6 +1189,28 @@ fn native<M: GuestMemory + ?Sized>(
                 let _ = memory.write_bytes(args[2], &logfont_a_to_w(&ansi));
                 result
             }
+            // SPI_SETDESKWALLPAPER: the picture's path (or NULL, or -1).
+            0x14 => {
+                let mut a_args = args.to_vec();
+                if args[2] != u32::MAX {
+                    a_args[2] = ansi_arg(ctx, memory, &mut temps, args[2]);
+                }
+                call_a(ctx, memory, dll, "SystemParametersInfoA", &a_args, caller)
+            }
+            // SPI_GETDESKWALLPAPER: uiParam is the buffer's size in characters.
+            0x73 => {
+                if args[2] == 0 || args[1] == 0 {
+                    0
+                } else {
+                    let size = args[1].min(32768);
+                    let temp = temps.zeroed(ctx, memory, size * 2 + 2);
+                    let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x73, size * 2, temp, args[3]], caller);
+                    let mut wide = ansi_to_wide(&read_cstr(memory, temp));
+                    wide.truncate(size as usize - 1);
+                    write_wide(memory, args[2], &wide, true);
+                    result
+                }
+            }
             _ => call_a(ctx, memory, dll, "SystemParametersInfoA", args, caller),
         },
         "GrayStringW" => {

@@ -60,6 +60,7 @@ pub mod treeview;
 pub mod unicode;
 pub mod version;
 pub mod user;
+pub mod wallpaper;
 pub mod winsock;
 pub mod ws2;
 pub mod nt6;

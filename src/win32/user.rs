@@ -1667,6 +1667,58 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
     }
 }
 
+const SPI_SETDESKWALLPAPER: u32 = 0x14;
+const SPI_GETDESKWALLPAPER: u32 = 0x73;
+
+fn string_to_ansi(text: &str) -> Vec<u8> {
+    crate::win32::unicode::string_to_ansi(text)
+}
+
+/// The program's user's `HKEY_CURRENT_USER` key path.
+fn user_hive(ctx: &ApiContext) -> String {
+    ctx.shared.borrow().token.hkcu().join("\\")
+}
+
+/// The background on the screen (as the shell showed it), else the
+/// user's as kept.
+fn desk_wallpaper(ctx: &ApiContext) -> crate::win32::wallpaper::Wallpaper {
+    crate::win32::wallpaper::current().unwrap_or_else(|| crate::win32::wallpaper::Wallpaper::load(&user_hive(ctx)))
+}
+
+/// SPI_SETDESKWALLPAPER: the picture at `path_va` ("" for none; NULL for
+/// the default one; SETWALLPAPER_DEFAULT, -1, the user's kept one) is the
+/// background; SPIF_UPDATEINIFILE (1) keeps it as the user's. FALSE (and
+/// ERROR_FILE_NOT_FOUND) for a picture that is not there or not one OTW
+/// reads.
+fn set_desk_wallpaper<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path_va: u32, flags: u32) -> u32 {
+    use crate::win32::wallpaper::{self, Wallpaper};
+    let hive = user_hive(ctx);
+    let wallpaper = match path_va {
+        0 => Wallpaper::default(),
+        u32::MAX => Wallpaper::load(&hive),
+        _ => {
+            let path = crate::win32::unicode::ansi_to_string(&read_cstr(memory, path_va));
+            let path = path.trim().to_string();
+            if !path.is_empty() {
+                let readable = crate::win32::crt::host_path_in(ctx, path.as_bytes())
+                    .and_then(|host| std::fs::read(host).ok())
+                    .is_some_and(|bytes| crate::win32::jpeg::is_jpeg(&bytes) || crate::win32::png::is_png(&bytes) || bytes.starts_with(b"BM"));
+                if !readable {
+                    ctx.shared.borrow_mut().last_error = 2;
+                    return 0;
+                }
+            }
+            Wallpaper { image: path, ..desk_wallpaper(ctx) }
+        }
+    };
+    let keep = flags & 1 != 0;
+    if keep {
+        wallpaper.save(&hive);
+    }
+    wallpaper::request(wallpaper, keep);
+    1
+}
+
 /// The cursor of a built-in control class.
 fn builtin_class_cursor(name: &str) -> crate::win32::cursor::Shape {
     use crate::win32::cursor::Shape;
@@ -6624,6 +6676,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                         let _ = memory.write_u32(args[2], 0);
                     }
                 }
+                SPI_SETDESKWALLPAPER => return ok(set_desk_wallpaper(ctx, memory, args[2], args[3])),
+                SPI_GETDESKWALLPAPER => {
+                    if args[2] == 0 || args[1] == 0 {
+                        return ok(0);
+                    }
+                    let image = string_to_ansi(&desk_wallpaper(ctx).image);
+                    let copied = image.len().min(args[1] as usize - 1);
+                    let _ = write_cstr(memory, args[2], &image[..copied]);
+                    return ok(1);
+                }
                 _ => {
                     if args[2] != 0 && args[0] & 0x1 == 0 && args[0] < 0x1000 {
                         let _ = memory.write_u32(args[2], 0);
@@ -7339,6 +7401,61 @@ mod tests {
         // Maximized: no borders to size by.
         let maximized = GuestWindow { maximized: true, ..window };
         assert_ne!(nc_hit_test(&maximized, 0, 100), HTLEFT);
+    }
+
+    #[test]
+    fn programs_set_and_read_the_desktop_wallpaper() {
+        use crate::kernel::pe::ImportName;
+        use crate::win32::wallpaper::{self, Wallpaper};
+        let root = std::env::temp_dir().join(format!("otw-spi-wallpaper-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+        let picture = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/test-images/base420.jpg")).unwrap();
+        std::fs::write(root.join("lake.jpg"), picture).unwrap();
+        std::fs::write(root.join("notes.txt"), b"text").unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let ctx = ApiContext::default();
+        let mut memory = Sparse(Default::default(), 1);
+        let call = |memory: &mut Sparse, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName("SystemParametersInfoA".into()), args, 0).map(|o| o.value).unwrap();
+        let read = |memory: &mut Sparse| String::from_utf8(read_cstr(memory, 0x3000)).unwrap();
+        // The shell shows the default; a program asks.
+        wallpaper::publish(Some(Wallpaper::default()));
+        memory.write_bytes(0x3000, &[0xAA; 8]);
+        assert_eq!(call(&mut memory, &[SPI_GETDESKWALLPAPER, 260, 0x3000, 0]), 1);
+        assert_eq!(read(&mut memory), "", "no picture");
+        // SPI_SETDESKWALLPAPER with SPIF_UPDATEINIFILE | SPIF_SENDCHANGE.
+        memory.write_bytes(0x2000, b"C:\\lake.jpg\0");
+        assert_eq!(call(&mut memory, &[SPI_SETDESKWALLPAPER, 0, 0x2000, 3]), 1);
+        assert_eq!(read_cstr(&mut memory, 0x2000), b"C:\\lake.jpg", "the program's string is left as it is");
+        let (asked, keep, _) = wallpaper::requested_since(0).expect("the shell is told");
+        assert_eq!((asked.image.as_str(), keep), ("C:\\lake.jpg", true));
+        assert_eq!(call(&mut memory, &[SPI_GETDESKWALLPAPER, 260, 0x3000, 0]), 1);
+        assert_eq!(read(&mut memory), "C:\\lake.jpg");
+        // A small buffer gets what fits.
+        assert_eq!(call(&mut memory, &[SPI_GETDESKWALLPAPER, 4, 0x3000, 0]), 1);
+        assert_eq!(read(&mut memory), "C:\\");
+        // Kept in the user's registry.
+        assert_eq!(registry_query_desktop("Wallpaper"), Some(b"C:\\lake.jpg".to_vec()));
+        // Not there, or not a picture: FALSE, ERROR_FILE_NOT_FOUND.
+        memory.write_bytes(0x2000, b"C:\\gone.jpg\0");
+        assert_eq!(call(&mut memory, &[SPI_SETDESKWALLPAPER, 0, 0x2000, 1]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 2);
+        memory.write_bytes(0x2000, b"C:\\notes.txt\0");
+        assert_eq!(call(&mut memory, &[SPI_SETDESKWALLPAPER, 0, 0x2000, 1]), 0);
+        // "" removes the picture; without SPIF_UPDATEINIFILE nothing is kept.
+        memory.write_bytes(0x2000, b"\0");
+        assert_eq!(call(&mut memory, &[SPI_SETDESKWALLPAPER, 0, 0x2000, 0]), 1);
+        assert_eq!(wallpaper::current().unwrap().image, "");
+        assert_eq!(registry_query_desktop("Wallpaper"), Some(b"C:\\lake.jpg".to_vec()));
+        // SETWALLPAPER_DEFAULT (-1): the user's kept one again.
+        assert_eq!(call(&mut memory, &[SPI_SETDESKWALLPAPER, 0, u32::MAX, 0]), 1);
+        assert_eq!(wallpaper::current().unwrap().image, "C:\\lake.jpg");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn registry_query_desktop(value: &str) -> Option<Vec<u8>> {
+        crate::win32::registry::query("HKEY_USERS\\.DEFAULT\\Control Panel\\Desktop", value).map(|(_, data)| data)
     }
 
     #[test]
