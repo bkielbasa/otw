@@ -1068,7 +1068,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                         set_error(ctx, code);
                         return ok(0);
                     }
-                    let removed = std::fs::remove_file(host).is_ok();
+                    let result = std::fs::remove_file(&host);
+                    if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                        eprintln!("[file] DeleteFile {:?} ({host:?}) -> {result:?}", String::from_utf8_lossy(&path));
+                    }
+                    let removed = result.is_ok();
                     if !removed {
                         set_error(ctx, 2);
                     }
@@ -1117,6 +1121,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "CreateDirectoryA" | "RemoveDirectoryA" => {
             let path = read_cstr(memory, args[0]);
+            // A folder that is there already is reported so, whoever asks
+            // (before whether they may make folders in its parent):
+            // NSIS makes each folder of a path in turn, and a standard
+            // user may not make one in C:\ but finds C:\Users there.
+            if name == "CreateDirectoryA" && crt::resolve(ctx, &path, FileOp::Read).is_ok_and(|host| host.exists()) {
+                if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                    eprintln!("[file] {name} {:?} -> already there", String::from_utf8_lossy(&path));
+                }
+                set_error(ctx, 183); // ERROR_ALREADY_EXISTS
+                return ok(0);
+            }
             let op = if name == "CreateDirectoryA" { FileOp::CreateFolder } else { FileOp::Delete };
             let result = match crt::resolve(ctx, &path, op) {
                 Ok(p) if name == "CreateDirectoryA" => std::fs::create_dir(p),
@@ -1203,6 +1218,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 }
             }
             entries.sort_by(|a, b| a.0.cmp(&b.0));
+            if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                eprintln!("[file] FindFirstFile {:?} in {host_dir:?}: {} found", String::from_utf8_lossy(&pattern), entries.len());
+            }
             match entries.first() {
                 Some((entry_name, metadata)) => {
                     write_find_data(memory, args[1], entry_name, metadata);
@@ -1269,7 +1287,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             if args[2] == 0 {
                 match crt::resolve(ctx, &path, FileOp::Write) {
                     Ok(host) => {
-                        let _ = std::fs::File::create(host);
+                        let created = std::fs::File::create(&host).map(|_| ());
+                        if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                            eprintln!("[file] GetTempFileName {:?} ({host:?}) -> {created:?}", String::from_utf8_lossy(&path));
+                        }
                     }
                     Err(code) => {
                         set_error(ctx, code);
@@ -1498,5 +1519,59 @@ fn finish_overlapped<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
     let event = memory.read_ptr(overlapped + 2 * size + 8).unwrap_or(0) as u32;
     if event & !1 != 0 {
         crate::win32::sync::signal(ctx, event & !1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::security::{Sid, Token};
+
+    /// Memory of a few strings.
+    struct Small(std::collections::BTreeMap<u32, u8>);
+
+    impl GuestMemory for Small {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+    }
+
+    #[test]
+    fn create_directory_says_a_folder_is_there_before_whether_one_may_be_made() {
+        // NSIS's plug-ins folder: it makes C:\Users, C:\Users\U, ... in
+        // turn and stops at any error but ERROR_ALREADY_EXISTS.
+        let root = std::env::temp_dir().join(format!("otw-kernel32-mkdir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+        std::fs::create_dir_all(root.join("Users/U/AppData/Local/Temp")).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
+        let mut memory = Small(Default::default());
+        let mut mkdir = |path: &str| {
+            let _ = memory.write_bytes(0x100, &[path.as_bytes(), &[0]].concat());
+            let made = dispatch(&ctx, &mut memory, "CreateDirectoryA", &[0x100, 0]).unwrap().value;
+            (made, ctx.shared.borrow().last_error)
+        };
+        assert_eq!(mkdir("C:\\Users"), (0, 183), "there, though a standard user may not make folders in C:\\");
+        assert_eq!(mkdir("C:\\Users\\U\\AppData\\Local\\Temp"), (0, 183));
+        assert_eq!(mkdir("C:\\Users\\U\\AppData\\Local\\Temp\\nsa1.tmp").0, 1);
+        assert!(root.join("Users/U/AppData/Local/Temp/nsa1.tmp").is_dir());
+        assert_eq!(mkdir("C:\\Program Files"), (0, 5), "not there, and not the user's to make");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
     }
 }
