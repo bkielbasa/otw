@@ -83,7 +83,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ImmGetContext" | "ImmIsIME" | "ImmGetOpenStatus" | "ImmGetVirtualKey" => 1,
         "ImmReleaseContext" | "ImmAssociateContext" | "ImmSetOpenStatus" | "ImmSetCompositionWindow"
         | "ImmSetCandidateWindow" | "ImmSetCompositionFontA" | "ImmGetProperty" => 2,
-        "ImmGetConversionStatus" | "ImmGetCandidateWindow" => 3,
+        "ImmGetConversionStatus" | "ImmGetCandidateWindow" | "ImmAssociateContextEx" => 3,
         "ImmGetCompositionStringA" | "ImmGetCompositionStringW" | "ImmNotifyIME" | "ImmEscapeA" | "ImmEscapeW" => 4,
         "RegisterEventSourceW" | "RegisterEventSourceA" | "RegisterServiceCtrlHandlerW"
         | "RegisterServiceCtrlHandlerA" | "CreateToolhelp32Snapshot" | "Process32First" | "Process32Next" => 2,
@@ -304,6 +304,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "ImmGetVirtualKey" => 0,
         "ImmReleaseContext" | "ImmSetOpenStatus" | "ImmSetCompositionWindow" | "ImmSetCandidateWindow"
         | "ImmSetCompositionFontA" => 1,
+        // (window, context, flags): with no input contexts every
+        // association (IACE_DEFAULT, IACE_IGNORENOCONTEXT, none) succeeds.
+        "ImmAssociateContextEx" => 1,
         "ImmGetCompositionStringA" | "ImmGetCompositionStringW" => (-1i32) as u32, // IMM_ERROR_NODATA
         // One process: no other process to list or read.
         "MakeCriticalSectionGlobal" => 0,
@@ -1048,6 +1051,14 @@ mod tests {
         fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
             None
         }
+    }
+
+    #[test]
+    fn imm_associate_context_ex_succeeds_without_input_methods() {
+        let ctx = ApiContext::default();
+        assert_eq!(arg_count("ImmAssociateContextEx"), Some(3));
+        assert_eq!(dispatch(&ctx, &mut NoMemory, "ImmAssociateContextEx", &[0x10, 0, 0x10]).unwrap().value, 1);
+        assert_eq!(dispatch(&ctx, &mut NoMemory, "ImmGetContext", &[0x10]).unwrap().value, 0);
     }
 
     #[test]
