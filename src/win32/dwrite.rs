@@ -4,8 +4,9 @@
 //! its families, fonts and localized names, font faces (metrics, glyph
 //! lookup, font tables), font files with the local loader and streams,
 //! rendering parameters, glyph-run analyses that draw glyphs into alpha
-//! textures, and GDI interop for LOGFONTs. Interfaces added after Windows
-//! 7 (IDWriteFactory1 and on) are not: programs fall back without them.
+//! textures, glyph outlines, and GDI interop for LOGFONTs. Of the
+//! interfaces added after Windows 7, IDWriteFactory2's glyph-run analysis
+//! (no colour glyphs, no system font fallback).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -25,6 +26,7 @@ const E_NOINTERFACE: u64 = 0x8000_4002;
 const E_INVALIDARG: u64 = 0x8007_0057;
 const E_FAIL: u64 = 0x8000_4005;
 const E_NOT_SUFFICIENT_BUFFER: u64 = 0x8007_007A;
+const DWRITE_E_NOCOLOR: u64 = 0x8898_500C;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
@@ -69,6 +71,17 @@ fn methods(kind: Kind) -> &'static [&'static str] {
             "CreateTextAnalyzer",
             "CreateNumberSubstitution",
             "CreateGlyphRunAnalysis",
+            // IDWriteFactory1
+            "GetEudcFontCollection",
+            "CreateCustomRenderingParams1",
+            // IDWriteFactory2 (Qt 6 warns for every glyph it draws
+            // without it, and Notepad Next shows each warning in its log,
+            // drawing more glyphs: the program never rested).
+            "GetSystemFontFallback",
+            "CreateFontFallbackBuilder",
+            "TranslateColorGlyphRun",
+            "CreateCustomRenderingParams2",
+            "CreateGlyphRunAnalysis2",
         ],
         Kind::Collection => &["GetFontFamilyCount", "GetFontFamily", "FindFamilyName", "GetFontFromFontFace"],
         Kind::FontList => &["GetFontCollection", "GetFontCount", "GetFont"],
@@ -164,7 +177,12 @@ pub fn entry_names() -> Vec<String> {
 /// IUnknown): GUIDs as written.
 fn interfaces(kind: Kind) -> &'static [&'static str] {
     match kind {
-        Kind::Factory => &["b859ee5a-d838-4b5b-a2e8-1adc7d93db48"],
+        Kind::Factory => &[
+            "b859ee5a-d838-4b5b-a2e8-1adc7d93db48",
+            // IDWriteFactory1, IDWriteFactory2
+            "30572f99-dac6-41db-a16e-0486307e606a",
+            "0439fc60-ca44-4994-8dee-3a9af7b732ec",
+        ],
         Kind::Collection => &["a84cee02-3eea-4eee-a827-87c1a02a0fcc"],
         Kind::Family => &["da20d8ef-812a-4c43-9802-62ec4abd7add", "1a0d8438-1d97-4ec1-aef9-a2fb86ed6acb"],
         Kind::FontList => &["1a0d8438-1d97-4ec1-aef9-a2fb86ed6acb"],
@@ -460,6 +478,133 @@ fn analyse(
     Some(Object::Analysis { rendered, aliased: mode == 1 })
 }
 
+/// A piece of a glyph's outline, in DIPs (y down).
+#[derive(Clone, Debug, PartialEq)]
+enum Segment {
+    Line((f32, f32)),
+    /// A cubic Bézier: two control points and the end.
+    Bezier((f32, f32), (f32, f32), (f32, f32)),
+}
+
+/// A closed figure: where it starts, and its segments.
+#[derive(Clone, Debug, PartialEq)]
+struct Figure {
+    start: (f32, f32),
+    segments: Vec<Segment>,
+}
+
+/// TrueType contours (points in font units with an on-curve flag;
+/// between two off-curve points an on-curve one is implied) as figures of
+/// lines and cubic Béziers, placed by `at` (font units to DIPs).
+fn outline_figures(contours: &[Vec<(f32, f32, bool)>], at: impl Fn(f32, f32) -> (f32, f32)) -> Vec<Figure> {
+    let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+    // A quadratic Bézier from `from` through control `c` to `end`, as a
+    // cubic one.
+    let cubic = |from: (f32, f32), c: (f32, f32), end: (f32, f32)| {
+        let c1 = (from.0 + 2.0 / 3.0 * (c.0 - from.0), from.1 + 2.0 / 3.0 * (c.1 - from.1));
+        let c2 = (end.0 + 2.0 / 3.0 * (c.0 - end.0), end.1 + 2.0 / 3.0 * (c.1 - end.1));
+        Segment::Bezier(c1, c2, end)
+    };
+    let mut figures = Vec::new();
+    for contour in contours.iter().filter(|c| !c.is_empty()) {
+        let points: Vec<((f32, f32), bool)> = contour.iter().map(|&(x, y, on)| (at(x, y), on)).collect();
+        let n = points.len();
+        // Start on an on-curve point (implied, between the last and the
+        // first, if every point is off the curve).
+        let first = points.iter().position(|p| p.1);
+        let (start, begin) = match first {
+            Some(i) => (points[i].0, i + 1),
+            None => (mid(points[n - 1].0, points[0].0), 0),
+        };
+        let mut segments = Vec::new();
+        let mut current = start;
+        let mut control: Option<(f32, f32)> = None;
+        // Every point after the start, then back to the start.
+        let rest = if first.is_some() { n - 1 } else { n };
+        let walk = (0..rest).map(|k| points[(begin + k) % n]).chain(core::iter::once((start, true)));
+        for (point, on) in walk {
+            match (control, on) {
+                (None, true) => {
+                    if point != current {
+                        segments.push(Segment::Line(point));
+                    }
+                    current = point;
+                }
+                (None, false) => control = Some(point),
+                (Some(c), true) => {
+                    segments.push(cubic(current, c, point));
+                    current = point;
+                    control = None;
+                }
+                (Some(c), false) => {
+                    let end = mid(c, point);
+                    segments.push(cubic(current, c, end));
+                    current = end;
+                    control = Some(point);
+                }
+            }
+        }
+        figures.push(Figure { start, segments });
+    }
+    figures
+}
+
+/// Hand figures to a program's ID2D1SimplifiedGeometrySink: SetFillMode,
+/// then for each figure BeginFigure, runs of AddLines and AddBeziers, and
+/// EndFigure (closed).
+fn feed_sink(ctx: &ApiContext, memory: &mut dyn GuestMemory, sink: u32, figures: &[Figure]) {
+    const SET_FILL_MODE: u32 = 3;
+    const BEGIN_FIGURE: u32 = 5;
+    const ADD_LINES: u32 = 6;
+    const ADD_BEZIERS: u32 = 7;
+    const END_FIGURE: u32 = 8;
+    let table = memory.read_u64(sink).unwrap_or(0) as u32;
+    if table == 0 {
+        return;
+    }
+    let point = |p: (f32, f32)| p.0.to_bits() as u64 | (p.1.to_bits() as u64) << 32;
+    let most = figures.iter().map(|f| f.segments.len()).max().unwrap_or(0) as u32;
+    // Room for the longest run of Béziers (three points of 8 bytes each).
+    let buffer = ctx.shared.borrow_mut().heap.alloc((most * 24).max(24)).unwrap_or(0);
+    if buffer == 0 {
+        return;
+    }
+    let call = |memory: &mut dyn GuestMemory, slot: u32, args: &[u64]| {
+        let method = memory.read_u64(table + slot * 8).unwrap_or(0) as u32;
+        if method != 0 {
+            let mut with_this = vec![sink as u64];
+            with_this.extend_from_slice(args);
+            memory.call_guest_wide(method, &with_this);
+        }
+    };
+    call(memory, SET_FILL_MODE, &[1]); // D2D1_FILL_MODE_WINDING
+    for figure in figures {
+        call(memory, BEGIN_FIGURE, &[point(figure.start), 0]); // FILLED
+        let mut i = 0;
+        while i < figure.segments.len() {
+            let lines = matches!(figure.segments[i], Segment::Line(_));
+            let mut bytes = Vec::new();
+            let mut n = 0u64;
+            while i < figure.segments.len() && matches!(figure.segments[i], Segment::Line(_)) == lines {
+                match figure.segments[i] {
+                    Segment::Line(p) => bytes.extend_from_slice(&point(p).to_le_bytes()),
+                    Segment::Bezier(a, b, c) => {
+                        for p in [a, b, c] {
+                            bytes.extend_from_slice(&point(p).to_le_bytes());
+                        }
+                    }
+                }
+                n += 1;
+                i += 1;
+            }
+            let _ = memory.write_bytes(buffer, &bytes);
+            call(memory, if lines { ADD_LINES } else { ADD_BEZIERS }, &[buffer as u64, n]);
+        }
+        call(memory, END_FIGURE, &[1]); // D2D1_FIGURE_END_CLOSED
+    }
+    ctx.shared.borrow_mut().heap.free(buffer);
+}
+
 /// The size of a LOGFONTW.
 const LOGFONTW_SIZE: u32 = 92;
 
@@ -588,6 +733,31 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let interop = singleton(ctx, memory, Object::Interop);
             put_ptr(memory, p(1), interop);
             ok(S_OK)
+        }
+        (Object::Factory, "CreateGlyphRunAnalysis2") => {
+            // (run, transform, rendering mode, measuring mode, grid fit
+            // mode, antialias mode, origin x, origin y, &analysis): with
+            // grayscale antialiasing the coverage is a 1x1 texture.
+            let origin = (f32_at(arg(7)), f32_at(arg(8)));
+            match analyse(ctx, memory, db, p(1), 1.0, p(2), p(3), origin) {
+                Some(Object::Analysis { rendered, aliased }) => {
+                    let aliased = aliased || p(6) == 1;
+                    let object = new_object(ctx, memory, Object::Analysis { rendered, aliased });
+                    put_ptr(memory, p(9), object);
+                    ok(S_OK)
+                }
+                _ => ok(E_INVALIDARG),
+            }
+        }
+        (Object::Factory, "TranslateColorGlyphRun") => {
+            // (x, y, run, description, measuring mode, transform, palette,
+            // &enumerator): no font here has colour glyphs.
+            put_ptr(memory, p(8), 0);
+            ok(DWRITE_E_NOCOLOR)
+        }
+        (Object::Factory, "GetEudcFontCollection" | "GetSystemFontFallback" | "CreateFontFallbackBuilder") => {
+            put_ptr(memory, p(1), 0);
+            ok(E_NOTIMPL)
         }
         (Object::Factory, "CreateGlyphRunAnalysis") => {
             // (run, pixels per dip: XMM2, transform, rendering mode,
@@ -833,6 +1003,39 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(out, &bytes);
             ok(S_OK)
         }
+        (Object::Face(face, _), "GetGlyphRunOutline") => {
+            // (em size: XMM1, indices, advances, offsets, count, sideways,
+            // right to left, sink)
+            let em = f32::from_bits(memory.xmm(1) as u32);
+            let (indices, advances, offsets, count, rtl, sink) = (p(2), p(3), p(4), p(5).min(4096), p(7) != 0, p(8));
+            if sink == 0 || indices == 0 {
+                return ok(E_INVALIDARG);
+            }
+            let data = db.face_data(face);
+            let scale = em / data.units_per_em as f32;
+            let mut figures = Vec::new();
+            let mut pen = 0.0f32;
+            for i in 0..count {
+                let glyph = memory.read_bytes(indices + i * 2, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+                let advance = if advances != 0 {
+                    f32::from_bits(memory.read_u32(advances + i * 4).unwrap_or(0))
+                } else {
+                    data.glyph_metrics(glyph)[1] as f32 * scale
+                };
+                let (dx, dy) = if offsets != 0 {
+                    (f32::from_bits(memory.read_u32(offsets + i * 8).unwrap_or(0)), f32::from_bits(memory.read_u32(offsets + i * 8 + 4).unwrap_or(0)))
+                } else {
+                    (0.0, 0.0)
+                };
+                // Right to left, the pen goes left: each glyph is drawn
+                // left of where the previous one began.
+                let x = if rtl { -(pen + advance) - dx } else { pen + dx };
+                figures.extend(outline_figures(&data.outline(glyph), |fx, fy| (x + fx * scale, -dy - fy * scale)));
+                pen += advance;
+            }
+            feed_sink(ctx, memory, sink, &figures);
+            ok(S_OK)
+        }
         (Object::Face(face, _), "GetGlyphIndices") => {
             let data = db.face_data(face);
             let codes = memory.read_bytes(p(1), p(2) as usize * 4).unwrap_or_default();
@@ -841,6 +1044,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 .flat_map(|c| data.glyph_index(u32::from_le_bytes([c[0], c[1], c[2], c[3]])).to_le_bytes())
                 .collect();
             let _ = memory.write_bytes(p(3), &glyphs);
+            if trace() {
+                let codes: Vec<u32> = codes.chunks_exact(4).take(12).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+                let out: Vec<u16> = glyphs.chunks_exact(2).take(12).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                eprintln!("[dwrite] face {face} ({}) GetGlyphIndices {} {codes:x?} -> {out:?}", db.faces[face].family, p(2));
+            }
             ok(S_OK)
         }
         (Object::Face(face, _), "TryGetFontTable") => {
@@ -1111,5 +1319,137 @@ mod tests {
         let _ = memory.write_bytes(0x1000 + 28, &name);
         let face = face_for_logfont(&mut memory, 0x1000).expect("a face");
         assert_eq!(db.families[family_of(db, face)].name, family.name);
+    }
+
+    fn close(a: (f32, f32), b: (f32, f32)) -> bool {
+        (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3
+    }
+
+    #[test]
+    fn straight_contours_become_closed_figures_of_lines() {
+        // A square in font units, y up; DIPs have y down.
+        let square = vec![(0.0, 0.0, true), (10.0, 0.0, true), (10.0, 10.0, true), (0.0, 10.0, true)];
+        let figures = outline_figures(&[square], |x, y| (x, -y));
+        assert_eq!(figures.len(), 1);
+        assert_eq!(figures[0].start, (0.0, 0.0));
+        assert_eq!(
+            figures[0].segments,
+            [Segment::Line((10.0, 0.0)), Segment::Line((10.0, -10.0)), Segment::Line((0.0, -10.0)), Segment::Line((0.0, 0.0))]
+        );
+    }
+
+    #[test]
+    fn curves_become_cubic_beziers() {
+        // A quadratic curve through an off-curve point: the cubic one's
+        // controls are two thirds of the way to it from each end.
+        let arch = vec![(0.0, 0.0, true), (15.0, 30.0, false), (30.0, 0.0, true)];
+        let figures = outline_figures(&[arch], |x, y| (x, y));
+        let Segment::Bezier(c1, c2, end) = figures[0].segments[0] else { panic!("{:?}", figures[0].segments) };
+        assert!(close(c1, (10.0, 20.0)) && close(c2, (20.0, 20.0)) && close(end, (30.0, 0.0)));
+        assert_eq!(figures[0].segments[1], Segment::Line((0.0, 0.0)), "closed back to the start");
+    }
+
+    #[test]
+    fn an_on_curve_point_is_implied_between_two_off_curve_ones() {
+        // Every point off the curve (a TrueType circle can be so): the
+        // figure starts between the last and the first, and each curve
+        // ends half way between two controls.
+        let diamond = vec![(10.0, 0.0, false), (20.0, 10.0, false), (10.0, 20.0, false), (0.0, 10.0, false)];
+        let figures = outline_figures(&[diamond], |x, y| (x, y));
+        let figure = &figures[0];
+        assert!(close(figure.start, (5.0, 5.0)));
+        let ends: Vec<(f32, f32)> = figure
+            .segments
+            .iter()
+            .map(|s| match s {
+                Segment::Bezier(_, _, end) => *end,
+                Segment::Line(p) => panic!("a line to {p:?}"),
+            })
+            .collect();
+        assert_eq!(ends.len(), 4, "{ends:?}");
+        for (end, want) in ends.iter().zip([(15.0, 5.0), (15.0, 15.0), (5.0, 15.0), (5.0, 5.0)]) {
+            assert!(close(*end, want), "{ends:?}");
+        }
+    }
+
+    /// Memory that notes the program code called (a geometry sink's
+    /// methods), with the points they were given.
+    struct Sink {
+        memory: crate::win32::nt6::testing::Sparse,
+        calls: Vec<(u32, Vec<u64>, Vec<u8>)>,
+    }
+
+    impl GuestMemory for Sink {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            // AddLines and AddBeziers: their points, 8 bytes each.
+            let points = match func {
+                6 => self.memory.read_bytes(args[1] as u32, args[2] as usize * 8).unwrap_or_default(),
+                7 => self.memory.read_bytes(args[1] as u32, args[2] as usize * 24).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            self.calls.push((func, args.to_vec(), points));
+            Some(0)
+        }
+    }
+
+    #[test]
+    fn a_geometry_sink_hears_each_figure_with_runs_of_lines_and_beziers() {
+        let (ctx, memory) = crate::win32::nt6::testing::x64();
+        let mut sink = Sink { memory, calls: Vec::new() };
+        // The sink object at 0x5000; its methods "at" their slot numbers.
+        let (object, table) = (0x5000u32, 0x6000u32);
+        let _ = sink.write_bytes(object, &(table as u64).to_le_bytes());
+        for slot in 0..10u32 {
+            let _ = sink.write_bytes(table + slot * 8, &(slot as u64).to_le_bytes());
+        }
+        let figure = Figure {
+            start: (1.0, 2.0),
+            segments: vec![Segment::Line((3.0, 4.0)), Segment::Line((5.0, 6.0)), Segment::Bezier((7.0, 8.0), (9.0, 10.0), (1.0, 2.0))],
+        };
+        feed_sink(&ctx, &mut sink, object, &[figure]);
+        let slots: Vec<u32> = sink.calls.iter().map(|c| c.0).collect();
+        // SetFillMode, BeginFigure, AddLines (two), AddBeziers (one), EndFigure.
+        assert_eq!(slots, [3, 5, 6, 7, 8]);
+        assert!(sink.calls.iter().all(|c| c.1[0] == object as u64), "each called on the sink");
+        let point = |x: f32, y: f32| x.to_bits() as u64 | (y.to_bits() as u64) << 32;
+        assert_eq!(sink.calls[1].1[1], point(1.0, 2.0), "the start point, packed in one argument");
+        assert_eq!(sink.calls[2].1[2], 2);
+        let lines: Vec<u8> = [point(3.0, 4.0), point(5.0, 6.0)].iter().flat_map(|p| p.to_le_bytes()).collect();
+        assert_eq!(sink.calls[2].2, lines);
+        assert_eq!(sink.calls[3].1[2], 1);
+        assert_eq!(sink.calls[4].1[1], 1, "closed");
+    }
+
+    #[test]
+    fn the_factory_is_also_an_idwritefactory2() {
+        // Qt 6 asks for it before drawing each glyph, and warns (into a
+        // program's own log: Notepad Next's) when it is missing.
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u64]| super::call(&ctx, memory, name, args).and_then(|o| o.wide).unwrap();
+        assert_eq!(call(&mut memory, "DWriteCreateFactory", &[0, 0, 0x100]), S_OK);
+        let factory = memory.read_u64(0x100).unwrap();
+        let _ = memory.write_bytes(0x200, &guid_bytes("0439fc60-ca44-4994-8dee-3a9af7b732ec"));
+        assert_eq!(call(&mut memory, "DW_Factory_QueryInterface", &[factory, 0x200, 0x300]), S_OK);
+        assert_eq!(memory.read_u64(0x300), Some(factory));
+        // Its methods where IDWriteFactory2's are: after IUnknown's 3,
+        // IDWriteFactory's 21 and IDWriteFactory1's 2.
+        let slot = |name: &str| 3 + methods(Kind::Factory).iter().position(|m| *m == name).unwrap();
+        assert_eq!(slot("CreateGlyphRunAnalysis"), 23);
+        assert_eq!(slot("TranslateColorGlyphRun"), 28);
+        assert_eq!(slot("CreateGlyphRunAnalysis2"), 30);
+        // No colour glyphs.
+        assert_eq!(call(&mut memory, "DW_Factory_TranslateColorGlyphRun", &[factory, 0, 0, 0x400, 0, 0, 0, 0, 0x500]), DWRITE_E_NOCOLOR);
     }
 }
