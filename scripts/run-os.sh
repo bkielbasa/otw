@@ -5,15 +5,19 @@
 # Settings: OS_IMAGE, VM_CPUS (8), VM_MEMORY (8G), VM_DISK (nvme; sata),
 # VM_DISPLAY (gtk; none), VM_NIC (virtio-net-pci; e1000, e1000e, igb),
 # VM_MONITOR (unix socket for the QEMU monitor), VM_QMP (unix socket for
-# QMP), VM_SERIAL (serial log file), VM_DISK2 (a raw image attached as a
-# second disk: an NTFS volume, say).
+# QMP), VM_SERIAL (serial log file), VM_DISK2 (an image attached as a
+# second disk: an NTFS volume, say; VM_DISK2_FORMAT, raw by default, or
+# qcow2 for an overlay), VM_HOSTFWD (ports of this computer forwarded to
+# the VM's: "tcp::18080-:8080,udp::15353-:5353"), VM_PCAP (a file the
+# VM's network traffic is written to), VM_PIDFILE, VM_VARS (the UEFI
+# variables file, target/os/efivars.fd by default).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMAGE="${OS_IMAGE:-$ROOT/target/os/otw.img}"
 OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
 OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
-VARS="$ROOT/target/os/efivars.fd"
+VARS="${VM_VARS:-$ROOT/target/os/efivars.fd}"
 
 if [[ ! -f "$IMAGE" ]]; then
   echo "no image at $IMAGE: build it with 'make image'" >&2
@@ -46,7 +50,17 @@ if [[ -z "$display" ]]; then
 fi
 display_args=(-display "$display")
 args=()
-[[ -n "${VM_DISK2:-}" ]] && args+=(-drive "file=$VM_DISK2,if=none,id=disk2,format=raw" -device nvme,drive=disk2,serial=OTW0002)
+# The network: QEMU's user-mode NAT, with VM_HOSTFWD's forwarded ports.
+netdev="user,id=net0"
+if [[ -n "${VM_HOSTFWD:-}" ]]; then
+  IFS=, read -ra forwards <<< "$VM_HOSTFWD"
+  for forward in "${forwards[@]}"; do
+    netdev+=",hostfwd=$forward"
+  done
+fi
+args+=(-netdev "$netdev" -device "${VM_NIC:-virtio-net-pci},netdev=net0")
+[[ -n "${VM_PCAP:-}" ]] && args+=(-object "filter-dump,id=dump0,netdev=net0,file=$VM_PCAP")
+[[ -n "${VM_DISK2:-}" ]] && args+=(-drive "file=$VM_DISK2,if=none,id=disk2,format=${VM_DISK2_FORMAT:-raw}" -device nvme,drive=disk2,serial=OTW0002)
 [[ -n "${VM_MONITOR:-}" ]] && args+=(-monitor "unix:$VM_MONITOR,server,nowait")
 [[ -n "${VM_QMP:-}" ]] && args+=(-qmp "unix:$VM_QMP,server,nowait")
 [[ -n "${VM_PIDFILE:-}" ]] && args+=(-pidfile "$VM_PIDFILE")
@@ -61,7 +75,6 @@ exec qemu-system-x86_64 \
   -drive "if=pflash,format=raw,file=$VARS" \
   -drive "file=$IMAGE,if=none,id=disk,format=raw" \
   "${disk_args[@]}" \
-  -nic "user,model=${VM_NIC:-virtio-net-pci}" \
   -vga std \
   "${display_args[@]}" \
   "${args[@]}"
