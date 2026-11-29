@@ -1500,7 +1500,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         // ── Windows Runtime: not there ──
-        // HSTRING: a header holding the length and the characters' address.
+        // HSTRING: a header holding the length (at 4) and the characters'
+        // address (at 16), as Windows lays it out: C++/WinRT makes its own
+        // strings and hands them over.
         "WindowsCreateStringReference" | "WindowsCreateString" => {
             // (text, length, header, &string) / (text, length, &string)
             let (header, out) = if name == "WindowsCreateString" {
@@ -1509,12 +1511,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = memory.write_bytes(block + 32, &text);
                 let _ = memory.write_bytes(block + 32 + p(1) * 2, &[0, 0]);
                 let _ = memory.write_u32(block + 4, p(1));
-                let _ = memory.write_ptr(block + 8, (block + 32) as u64);
+                let _ = memory.write_ptr(block + HSTRING_TEXT, (block + 32) as u64);
                 (block, p(2))
             } else {
                 let _ = memory.write_u32(p(2), 1);
                 let _ = memory.write_u32(p(2) + 4, p(1));
-                let _ = memory.write_ptr(p(2) + 8, arg(0));
+                let _ = memory.write_ptr(p(2) + HSTRING_TEXT, arg(0));
                 (p(2), p(3))
             };
             let _ = memory.write_ptr(out, if p(1) == 0 { 0 } else { header as u64 });
@@ -1531,12 +1533,33 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let length = memory.read_u32(p(0) + 4).unwrap_or(0);
                 let _ = memory.write_u32(p(1), length);
             }
-            ok(memory.read_ptr(p(0) + 8).unwrap_or(0))
+            ok(memory.read_ptr(p(0) + HSTRING_TEXT).unwrap_or(0))
         }
         "WindowsDeleteString" => ok(0),
-        "RoGetActivationFactory" => ok(0x8004_0154), // REGDB_E_CLASSNOTREG
+        // (class, iid, &factory): the classes OTW has (winrt).
+        "RoGetActivationFactory" => {
+            let class = hstring_text(memory, p(0));
+            if std::env::var_os("OTW_TRACE_COM").is_some() {
+                eprintln!("[winrt] RoGetActivationFactory {class}");
+            }
+            ok(crate::win32::winrt::activation_factory(ctx, memory, &class, p(1), p(2)))
+        }
         _ => None,
     }
+}
+
+/// Where an HSTRING's header keeps the address of its characters.
+const HSTRING_TEXT: u32 = 16;
+
+/// The text of an HSTRING (null: empty).
+pub fn hstring_text(memory: &mut dyn GuestMemory, string: u32) -> String {
+    if string == 0 {
+        return String::new();
+    }
+    let length = memory.read_u32(string + 4).unwrap_or(0).min(1 << 20);
+    let buffer = memory.read_ptr(string + HSTRING_TEXT).unwrap_or(0) as u32;
+    let units: Vec<u16> = memory.read_bytes(buffer, length as usize * 2).unwrap_or_default().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    String::from_utf16_lossy(&units)
 }
 
 fn static_empty(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
@@ -1661,6 +1684,33 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use crate::win32::nt6::testing::x64;
+
+    #[test]
+    fn hstrings_are_laid_out_as_windows_lays_them_out() {
+        // C++/WinRT makes its own strings (flags, length, two paddings,
+        // then the characters' address) and passes them to
+        // RoGetActivationFactory; Qt 6 ended when the class it asked for
+        // could not be read.
+        use crate::win32::GuestMemory;
+        let (ctx, mut memory) = x64();
+        let class = crate::win32::winrt::UI_SETTINGS;
+        let units: Vec<u8> = class.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = memory.write_bytes(0x2000, &units);
+        let _ = memory.write_u32(0x1000, 0);
+        let _ = memory.write_u32(0x1004, class.len() as u32);
+        let _ = memory.write_u64(0x1010, 0x2000);
+        assert_eq!(super::hstring_text(&mut memory, 0x1000), class);
+        // A reference made here reads back the same way.
+        let made = super::call(&ctx, &mut memory, "WindowsCreateStringReference", &[0x2000, class.len() as u64, 0x3000, 0x3100]).unwrap();
+        assert_eq!(made.wide, Some(0));
+        assert_eq!(memory.read_u64(0x3100), Some(0x3000));
+        assert_eq!(super::hstring_text(&mut memory, 0x3000), class);
+        // The class is registered: its activation factory comes back.
+        let _ = memory.write_bytes(0x4000, &crate::win32::winrt::guid_bytes("00000035-0000-0000-c000-000000000046"));
+        let got = super::call(&ctx, &mut memory, "RoGetActivationFactory", &[0x1000, 0x4000, 0x4100]).unwrap();
+        assert_eq!(got.wide, Some(0));
+        assert_ne!(memory.read_u64(0x4100), Some(0));
+    }
 
     #[test]
     fn lock_file_ex_refuses_a_lock_another_handle_is_in_the_way_of() {

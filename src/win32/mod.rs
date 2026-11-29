@@ -78,6 +78,7 @@ pub mod shelllink;
 pub mod xp;
 pub mod xp_user;
 pub mod xmsg;
+pub mod winrt;
 
 use std::{
     cell::RefCell,
@@ -852,6 +853,7 @@ pub struct SharedState {
     pub nt6: nt6::State,
     pub seh: seh64::State,
     pub dwrite: dwrite::State,
+    pub winrt: winrt::State,
     pub vmem: vmem::State,
     pub env: env::State,
     /// A floating-point result the CPU backend must load into ST(0).
@@ -969,6 +971,7 @@ impl Default for SharedState {
             nt6: nt6::State::default(),
             seh: seh64::State::default(),
             dwrite: dwrite::State::default(),
+            winrt: winrt::State::default(),
             vmem: vmem::State::default(),
             env: env::State::default(),
             fpu_result: None,
@@ -1292,6 +1295,7 @@ pub fn entry_points() -> Vec<(String, String)> {
             .map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())),
     );
     entries.extend(dwrite::entry_names().into_iter().map(|name| ("DWrite.dll".to_owned(), name)));
+    entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
     entries.extend(
         (0..kernel32::DYNAMIC_SLOTS).map(|slot| (DYNAMIC_DLL.to_owned(), format!("slot{slot}"))),

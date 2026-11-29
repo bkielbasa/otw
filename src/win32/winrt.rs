@@ -1,0 +1,339 @@
+//! The Windows Runtime classes Qt 6's Windows platform plug-in activates
+//! to learn the system's colours (`Windows.UI.ViewManagement.UISettings`):
+//! its C++/WinRT code throws (and nothing catches) when the class is not
+//! registered, so a Qt 6 program ended before showing a window.
+//!
+//! `RoGetActivationFactory` gives the class's activation factory; its
+//! `ActivateInstance` gives a UISettings object answering IUISettings,
+//! IUISettings2 and IUISettings3 (`GetColorValue`: a light theme with
+//! Windows' default blue accent). Other classes stay unregistered.
+//! 64-bit programs only (WinRT came with Windows 8, for 64-bit Qt 6).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::HashMap;
+
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+const S_OK: u64 = 0;
+const E_NOINTERFACE: u64 = 0x8000_4002;
+const E_INVALIDARG: u64 = 0x8007_0057;
+const REGDB_E_CLASSNOTREG: u64 = 0x8004_0154;
+
+/// The one class served.
+pub const UI_SETTINGS: &str = "Windows.UI.ViewManagement.UISettings";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Kind {
+    Factory,
+    Settings,
+    Settings2,
+    Settings3,
+}
+
+const KINDS: [Kind; 4] = [Kind::Factory, Kind::Settings, Kind::Settings2, Kind::Settings3];
+
+const INSPECTABLE: [&str; 6] = ["QueryInterface", "AddRef", "Release", "GetIids", "GetRuntimeClassName", "GetTrustLevel"];
+
+fn methods(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Factory => &["ActivateInstance"],
+        Kind::Settings => &[
+            "HandPreference",
+            "CursorSize",
+            "ScrollBarSize",
+            "ScrollBarArrowSize",
+            "ScrollBarThumbBoxSize",
+            "MessageDuration",
+            "AnimationsEnabled",
+            "CaretBrowsingEnabled",
+            "CaretBlinkRate",
+            "CaretWidth",
+            "DoubleClickTime",
+            "MouseHoverTime",
+            "UIElementColor",
+        ],
+        Kind::Settings2 => &["TextScaleFactor", "AddTextScaleFactorChanged", "RemoveTextScaleFactorChanged"],
+        Kind::Settings3 => &["GetColorValue", "AddColorValuesChanged", "RemoveColorValuesChanged"],
+    }
+}
+
+/// IIDs each interface answers to (besides IUnknown, IInspectable and
+/// IAgileObject, which every object here answers to).
+fn iid(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Factory => "00000035-0000-0000-c000-000000000046",
+        Kind::Settings => "85361600-1c63-4627-bcb1-3a89e0bc9c55",
+        Kind::Settings2 => "bad82401-2721-44f9-bb91-2bb228be442f",
+        Kind::Settings3 => "03021be4-5254-4781-8194-5168f7d06d7b",
+    }
+}
+
+const IUNKNOWN: &str = "00000000-0000-0000-c000-000000000046";
+const IINSPECTABLE: &str = "af86e2e0-b12d-4c6a-9c5a-d7aa65101e90";
+const IAGILEOBJECT: &str = "94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90";
+
+fn prefix(kind: Kind) -> String {
+    format!("WR_{kind:?}_")
+}
+
+/// Every method's entry-point name, for the thunk table.
+pub fn entry_names() -> Vec<String> {
+    KINDS.iter().flat_map(|&kind| INSPECTABLE.iter().chain(methods(kind)).map(move |m| format!("{}{m}", prefix(kind)))).collect()
+}
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    name.starts_with("WR_").then_some(4)
+}
+
+/// A GUID's bytes as stored, from its text.
+pub fn guid_bytes(text: &str) -> [u8; 16] {
+    let hex: String = text.chars().filter(|c| *c != '-').collect();
+    let byte = |i: usize| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap_or(0);
+    let mut out = [0u8; 16];
+    out[..4].copy_from_slice(&[byte(3), byte(2), byte(1), byte(0)]);
+    out[4..6].copy_from_slice(&[byte(5), byte(4)]);
+    out[6..8].copy_from_slice(&[byte(7), byte(6)]);
+    for (i, slot) in out.iter_mut().enumerate().skip(8) {
+        *slot = byte(i);
+    }
+    out
+}
+
+/// The interface of a UISettings object an IID names (None: not one).
+fn settings_interface(iid: &[u8]) -> Option<Kind> {
+    if [IUNKNOWN, IINSPECTABLE, IAGILEOBJECT].iter().any(|g| iid == guid_bytes(g)) {
+        return Some(Kind::Settings);
+    }
+    [Kind::Settings, Kind::Settings2, Kind::Settings3].into_iter().find(|&k| iid == guid_bytes(self::iid(k)))
+}
+
+/// A Windows.UI.Color (A, R, G, B) for a UIColorType: a light theme
+/// (black on white) with Windows' default accent, #0078D7, lighter and
+/// darker in steps.
+pub fn color_value(kind: u32) -> [u8; 4] {
+    let accent = |r: u8, g: u8, b: u8| [0xFF, r, g, b];
+    match kind {
+        0 => [0xFF, 0xFF, 0xFF, 0xFF],     // Background
+        1 => [0xFF, 0x00, 0x00, 0x00],     // Foreground
+        2 => accent(0x00, 0x26, 0x42),     // AccentDark3
+        3 => accent(0x00, 0x3E, 0x92),     // AccentDark2
+        4 => accent(0x00, 0x5A, 0x9E),     // AccentDark1
+        5 => accent(0x00, 0x78, 0xD7),     // Accent
+        6 => accent(0x42, 0x9C, 0xE3),     // AccentLight1
+        7 => accent(0x76, 0xB9, 0xED),     // AccentLight2
+        8 => accent(0xA6, 0xD8, 0xFF),     // AccentLight3
+        _ => [0xFF, 0x00, 0x00, 0x00],     // Complement
+    }
+}
+
+#[derive(Default, Debug)]
+pub struct State {
+    vtables: HashMap<Kind, u32>,
+    /// Interface pointers handed out, each with its object (the first
+    /// interface's pointer) and kind.
+    objects: HashMap<u32, (u32, Kind)>,
+    /// The interface pointers of each object, by kind.
+    faces: HashMap<(u32, Kind), u32>,
+    /// Event handlers registered (their tokens), never called: the
+    /// colours do not change.
+    next_token: u64,
+}
+
+fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
+    if let Some(&table) = ctx.shared.borrow().winrt.vtables.get(&kind) {
+        return table;
+    }
+    let names: Vec<String> = INSPECTABLE.iter().chain(methods(kind)).map(|m| format!("{}{m}", prefix(kind))).collect();
+    let table = ctx.shared.borrow_mut().heap.alloc(8 * names.len() as u32).unwrap_or(0);
+    for (index, name) in names.iter().enumerate() {
+        let _ = memory.write_u64(table + 8 * index as u32, ctx.builtin_proc(name) as u64);
+    }
+    ctx.shared.borrow_mut().winrt.vtables.insert(kind, table);
+    table
+}
+
+/// The pointer to `kind`'s interface of `object` (0: a new object).
+fn interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, kind: Kind) -> u32 {
+    if let Some(&va) = ctx.shared.borrow().winrt.faces.get(&(object, kind)) {
+        return va;
+    }
+    let table = vtable(ctx, memory, kind);
+    let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
+    let _ = memory.write_u64(va, table as u64);
+    let _ = memory.write_u64(va + 8, 0);
+    let object = if object == 0 { va } else { object };
+    let mut shared = ctx.shared.borrow_mut();
+    shared.winrt.objects.insert(va, (object, kind));
+    shared.winrt.faces.insert((object, kind), va);
+    va
+}
+
+fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u64) {
+    if at != 0 {
+        let _ = memory.write_u64(at, value);
+    }
+}
+
+/// RoGetActivationFactory(class, iid, &factory).
+pub fn activation_factory(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: &str, iid: u32, out: u32) -> u64 {
+    if class != UI_SETTINGS {
+        put_ptr(memory, out, 0);
+        return REGDB_E_CLASSNOTREG;
+    }
+    let wanted = memory.read_bytes(iid, 16).unwrap_or_default();
+    let known = [IUNKNOWN, IINSPECTABLE, IAGILEOBJECT, self::iid(Kind::Factory)].iter().any(|g| wanted == guid_bytes(g));
+    if !known {
+        put_ptr(memory, out, 0);
+        return E_NOINTERFACE;
+    }
+    let factory = interface(ctx, memory, 0, Kind::Factory);
+    put_ptr(memory, out, factory as u64);
+    S_OK
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let p = |i: usize| arg(i) as u32;
+    let ok = |value: u64| Some(ApiOutcome::wide(value, 4));
+    let rest = name.strip_prefix("WR_")?;
+    let (_, method) = rest.split_once('_')?;
+    let this = p(0);
+    let Some((object, kind)) = ctx.shared.borrow().winrt.objects.get(&this).copied() else {
+        return ok(E_INVALIDARG);
+    };
+    if std::env::var_os("OTW_TRACE_COM").is_some() {
+        eprintln!("[winrt] {kind:?}.{method}");
+    }
+    match method {
+        "QueryInterface" => {
+            let wanted = memory.read_bytes(p(1), 16).unwrap_or_default();
+            let found = if kind == Kind::Factory {
+                [IUNKNOWN, IINSPECTABLE, IAGILEOBJECT, self::iid(Kind::Factory)].iter().any(|g| wanted == guid_bytes(g)).then_some(Kind::Factory)
+            } else {
+                settings_interface(&wanted)
+            };
+            match found {
+                Some(found) => {
+                    let va = interface(ctx, memory, object, found);
+                    put_ptr(memory, p(2), va as u64);
+                    ok(S_OK)
+                }
+                None => {
+                    put_ptr(memory, p(2), 0);
+                    ok(E_NOINTERFACE)
+                }
+            }
+        }
+        // Objects live as long as the process (there are few).
+        "AddRef" | "Release" => ok(1),
+        "GetIids" => {
+            let _ = memory.write_u32(p(1), 0);
+            put_ptr(memory, p(2), 0);
+            ok(S_OK)
+        }
+        "GetRuntimeClassName" => {
+            put_ptr(memory, p(1), 0);
+            ok(S_OK)
+        }
+        "GetTrustLevel" => {
+            let _ = memory.write_u32(p(1), 0); // BaseTrust
+            ok(S_OK)
+        }
+        "ActivateInstance" => {
+            let settings = interface(ctx, memory, 0, Kind::Settings);
+            put_ptr(memory, p(1), settings as u64);
+            ok(S_OK)
+        }
+        "GetColorValue" => {
+            // (this, UIColorType, &Color)
+            let _ = memory.write_bytes(p(2), &color_value(p(1)));
+            ok(S_OK)
+        }
+        "UIElementColor" => {
+            // (this, UIElementType, &Color): window text black, the rest
+            // white but highlights.
+            let color = match p(1) {
+                0 | 2 | 8 | 10 => [0xFF, 0, 0, 0],
+                4 | 5 => color_value(5),
+                _ => [0xFF, 0xFF, 0xFF, 0xFF],
+            };
+            let _ = memory.write_bytes(p(2), &color);
+            ok(S_OK)
+        }
+        "TextScaleFactor" => {
+            let _ = memory.write_u64(p(1), 1.0f64.to_bits());
+            ok(S_OK)
+        }
+        "AddTextScaleFactorChanged" | "AddColorValuesChanged" => {
+            let token = {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.winrt.next_token += 1;
+                shared.winrt.next_token
+            };
+            let _ = memory.write_u64(p(2), token);
+            ok(S_OK)
+        }
+        "RemoveTextScaleFactorChanged" | "RemoveColorValuesChanged" => ok(S_OK),
+        "AnimationsEnabled" | "CaretBrowsingEnabled" => {
+            let _ = memory.write_u32(p(1), u32::from(method == "AnimationsEnabled"));
+            ok(S_OK)
+        }
+        "CaretBlinkRate" => {
+            let _ = memory.write_u32(p(1), 530);
+            ok(S_OK)
+        }
+        "DoubleClickTime" => {
+            let _ = memory.write_u32(p(1), 500);
+            ok(S_OK)
+        }
+        "MouseHoverTime" => {
+            let _ = memory.write_u32(p(1), 400);
+            ok(S_OK)
+        }
+        "CaretWidth" => {
+            let _ = memory.write_u32(p(1), 1);
+            ok(S_OK)
+        }
+        "MessageDuration" => {
+            let _ = memory.write_u32(p(1), 5);
+            ok(S_OK)
+        }
+        // Sizes (two floats), the hand preference (right).
+        _ => {
+            let _ = memory.write_u64(p(1), 0);
+            ok(S_OK)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guids_are_stored_little_endian_in_their_first_three_parts() {
+        assert_eq!(
+            guid_bytes(IINSPECTABLE),
+            [0xe0, 0xe2, 0x86, 0xaf, 0x2d, 0xb1, 0x6a, 0x4c, 0x9c, 0x5a, 0xd7, 0xaa, 0x65, 0x10, 0x1e, 0x90]
+        );
+    }
+
+    #[test]
+    fn uisettings_answers_for_its_interfaces_only() {
+        assert_eq!(settings_interface(&guid_bytes(iid(Kind::Settings3))), Some(Kind::Settings3));
+        assert_eq!(settings_interface(&guid_bytes(IINSPECTABLE)), Some(Kind::Settings));
+        assert_eq!(settings_interface(&guid_bytes("00000000-0000-0000-0000-000000000001")), None);
+    }
+
+    #[test]
+    fn the_theme_is_light_with_a_blue_accent() {
+        // Qt calls a theme dark when the foreground is lighter than black.
+        assert_eq!(color_value(1), [0xFF, 0, 0, 0]);
+        assert_eq!(color_value(0), [0xFF; 4]);
+        assert_eq!(color_value(5), [0xFF, 0x00, 0x78, 0xD7]);
+    }
+}

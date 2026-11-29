@@ -285,6 +285,9 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if dll.eq_ignore_ascii_case("dwrite.dll") {
         return crate::win32::dwrite::arg_count(by_name(name)?);
     }
+    if let Some(count) = by_name(name).and_then(crate::win32::winrt::arg_count) {
+        return Some(count);
+    }
     if let Some(count) = by_name(name).and_then(crate::win32::ipc::arg_count) {
         return Some(count);
     }
@@ -333,6 +336,9 @@ pub fn call(
     }
     if dll.eq_ignore_ascii_case("dwrite.dll") {
         return crate::win32::dwrite::call(ctx, memory, by_name(name)?, args);
+    }
+    if let Some(text) = by_name(name).filter(|text| text.starts_with("WR_")) {
+        return crate::win32::winrt::call(ctx, memory, text, args);
     }
     if crate::win32::sync::preempt(ctx, memory) {
         // The thread comes off the CPU; the call is made again when it
