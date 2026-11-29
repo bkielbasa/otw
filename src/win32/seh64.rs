@@ -119,6 +119,12 @@ fn module_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option<
     None
 }
 
+/// A module's name and base, for traces.
+fn module_name(ctx: &ApiContext, base: u32) -> String {
+    let name = ctx.modules.borrow().iter().find(|m| m.image_base == base).map(|m| m.name.clone()).unwrap_or_else(|| "the program".into());
+    format!("{name}+{base:#x}")
+}
+
 fn table_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) -> Rc<Vec<[u32; 3]>> {
     if let Some(table) = ctx.shared.borrow().seh.tables.get(&base) {
         return table.clone();
@@ -518,7 +524,8 @@ fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context
         let Some(step) = step(ctx, memory, UNW_FLAG_EHANDLER, &regs, &mut levels) else { break };
         if step.handler != 0 {
             if trace() {
-                eprintln!("[eh64] frame {:#x} at {:#x}: handler {:#x}", step.frame, regs.rip, step.handler);
+                let module = module_of(ctx, memory, regs.rip).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
+                eprintln!("[eh64] frame {:#x} at {:#x} ({module}): handler {:#x}", step.frame, regs.rip, step.handler);
             }
             context64::write(memory, work, &regs);
             fill_dispatcher_context(memory, dc, &regs, &step, 0, work);
@@ -728,7 +735,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let record = context64::record(arg(0) as u32, arg(1) as u32 & EH_NONCONTINUABLE, regs.rip, &params);
             let (record, context) = place(ctx, memory, &record, &regs);
             if trace() {
-                eprintln!("[eh64] RaiseException {:#010x} from {:#x}", arg(0), regs.rip);
+                let module = module_of(ctx, memory, regs.rip).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
+                eprintln!("[eh64] RaiseException {:#010x} from {:#x} ({module})", arg(0), regs.rip);
+                if arg(0) == 0xE06D_7363 && params.len() >= 4 {
+                    eprintln!("[eh64]   C++ exception: {}", thrown_types(memory, params[2], params[3]).join(", "));
+                }
             }
             Some(dispatch_and_finish(ctx, memory, record, context, count))
         }
@@ -786,4 +797,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         _ => None,
     }
+}
+
+/// The type names a C++ exception may be caught as (its ThrowInfo's
+/// catchable types, x64: RVAs from the throwing module's `base`), for
+/// OTW_TRACE_EH: ".?AVbad_alloc@std@@" and its bases.
+fn thrown_types(memory: &mut dyn GuestMemory, throw_info: u64, base: u64) -> Vec<String> {
+    let at = |rva: u32| (base + rva as u64) as u32;
+    let Some(array) = memory.read_u32(throw_info as u32 + 12).filter(|&rva| rva != 0) else {
+        return vec!["?".into()];
+    };
+    let count = memory.read_u32(at(array)).unwrap_or(0).min(16);
+    (0..count)
+        .filter_map(|i| {
+            let catchable = memory.read_u32(at(array) + 4 + i * 4)?;
+            let descriptor = memory.read_u32(at(catchable) + 4)?;
+            let name = crate::kernel::memory::read_cstr(memory, at(descriptor) + 16);
+            Some(String::from_utf8_lossy(&name).into_owned())
+        })
+        .collect()
 }

@@ -150,7 +150,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "__stdio_common_vsnprintf_s" | "__stdio_common_vsnwprintf_s" => 7,
         "_splitpath_s" => 9,
         "_seh_filter_exe" | "_seh_filter_dll" => 2,
-        "getenv_s" | "memcpy_s" | "wmemcpy_s" | "strncpy_s" | "wcsncpy_s" => 4,
+        "getenv_s" | "_wgetenv_s" | "memcpy_s" | "wmemcpy_s" | "strncpy_s" | "wcsncpy_s" => 4,
         "_makepath_s" | "_wsopen_dispatch" => 6,
         _ => return None,
     })
@@ -2578,13 +2578,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 None => 0,
             })
         }
-        "getenv_s" => {
-            // getenv_s(&required, buffer, size, name): not set.
-            let _ = memory.write_ptr(p(0), 0);
+        "getenv_s" | "_wgetenv_s" => {
+            // getenv_s(&required, buffer, size, name): the value and its
+            // size in characters (with its zero; 0 when not set), or ERANGE
+            // (34) when the buffer is too small.
+            let wide = name == "_wgetenv_s";
+            let key = String::from_utf8_lossy(&path_arg(memory, arg(3), wide)).into_owned();
+            let value = crate::win32::env::get(ctx, &key);
+            let (required, result) = getenv_s_result(value.as_deref(), arg(2) as usize, wide);
+            let _ = memory.write_ptr(p(0), required as u64);
             if p(1) != 0 && arg(2) > 0 {
-                let _ = memory.write_bytes(p(1), &[0]);
+                let _ = memory.write_bytes(p(1), &result);
             }
-            ok(0)
+            ok(if result.is_empty() && required > arg(2) as usize { 34 } else { 0 })
         }
         "_putenv" | "_wputenv" => {
             // "NAME=value"; an empty value removes the variable.
@@ -3226,6 +3232,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
 }
 
+/// What getenv_s and _wgetenv_s answer for a variable's `value` and a
+/// buffer of `size` characters: the size needed (with the zero; 0 when the
+/// variable is not set) and what goes into the buffer (empty: too small,
+/// nothing written but an empty string).
+pub fn getenv_s_result(value: Option<&str>, size: usize, wide: bool) -> (usize, Vec<u8>) {
+    let unit = if wide { 2 } else { 1 };
+    let Some(value) = value else {
+        return (0, vec![0; unit.min(size * unit)]);
+    };
+    let mut bytes: Vec<u8> = if wide { value.encode_utf16().flat_map(u16::to_le_bytes).collect() } else { value.as_bytes().to_vec() };
+    let required = bytes.len() / unit + 1;
+    if required > size {
+        return (required, Vec::new());
+    }
+    bytes.extend(std::iter::repeat_n(0, unit));
+    (required, bytes)
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -3233,6 +3257,16 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn getenv_s_gives_the_value_and_the_size_it_needs() {
+        // Qt reads its settings (QT_QPA_PLATFORM, ...) with _wgetenv_s.
+        assert_eq!(getenv_s_result(None, 8, true), (0, vec![0, 0]));
+        assert_eq!(getenv_s_result(Some("ab"), 8, true), (3, vec![b'a', 0, b'b', 0, 0, 0]));
+        assert_eq!(getenv_s_result(Some("ab"), 3, false), (3, b"ab\0".to_vec()));
+        assert_eq!(getenv_s_result(Some("abc"), 3, false), (4, vec![]), "too small: nothing written");
+        assert_eq!(getenv_s_result(None, 0, false), (0, vec![]));
+    }
 
     struct Flat(Vec<u8>);
     impl GuestMemory for Flat {

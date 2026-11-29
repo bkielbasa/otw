@@ -206,6 +206,8 @@ fn oleaut32_ordinal(name: &str) -> Option<u16> {
         "SysStringLen" => 7,
         "SysStringByteLen" => 149,
         "SysAllocStringByteLen" => 150,
+        "GetErrorInfo" => 200,
+        "SetErrorInfo" => 201,
         _ => return None,
     })
 }
@@ -213,7 +215,7 @@ fn oleaut32_ordinal(name: &str) -> Option<u16> {
 fn oleaut32_args(ordinal: u16) -> Option<usize> {
     Some(match ordinal {
         2 | 6 | 7 | 8 | 9 | 16 | 17 | 18 | 21 | 22 | 24 | 37 | 38 | 39 | 149 => 1,
-        3 | 4 | 10 | 11 | 23 | 27 | 36 | 40 | 150 => 2,
+        3 | 4 | 10 | 11 | 23 | 27 | 36 | 40 | 150 | 200 | 201 => 2,
         5 | 15 | 19 | 20 | 25 | 26 | 31 | 35 => 3,
         12 | 29 | 32 | 33 => 4,
         28 => 5,
@@ -367,6 +369,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     };
     match name {
         ImportName::Ordinal(ordinal) => match ordinal {
+            // GetErrorInfo(reserved, &info): none set (S_FALSE, a null
+            // pointer); SetErrorInfo(reserved, info): kept by nobody.
+            200 => {
+                out(memory, args[1], 0);
+                ok(1)
+            }
+            201 => ok(0),
             2 | 4 => {
                 // SysAllocString(Len): length-prefixed wide string.
                 let length = if *ordinal == 4 {

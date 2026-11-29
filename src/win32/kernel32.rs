@@ -418,6 +418,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetModuleHandleA"
         | "GlobalCompact"
         | "LoadLibraryA"
+        | "GetThreadPriority"
         | "SetCurrentDirectoryA" => 1,
         "GetCurrentDirectoryA"
         | "FreeLibraryAndExitThread"
@@ -502,6 +503,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "GetProcessHeap" => ok(0x0050_0001),
         "ResumeThread" => ok(0),
         "SetThreadPriority" => ok(1),
+        // Every thread runs at normal priority.
+        "GetThreadPriority" => ok(0),
         "FreeLibrary" => ok(1),
         // FreeLibraryAndExitThread(module, exit code) never returns.
         "FreeLibraryAndExitThread" => crate::win32::dispatch_with_memory(
