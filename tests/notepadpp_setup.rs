@@ -24,6 +24,7 @@ fn installer() -> Option<PathBuf> {
 }
 
 #[test]
+#[ignore = "runs a real installer; `make test-real`"]
 fn notepadpp_installs_and_finish_closes_setup() {
     let Some(setup) = installer() else {
         return;

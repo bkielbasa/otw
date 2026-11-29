@@ -12,7 +12,7 @@ FEATURES ?=
 QEMU ?= qemu-system-i386
 QEMU_DISPLAY ?= vnc=:1
 
-.PHONY: all build run qemu image os test fmt clean
+.PHONY: all build run qemu image os test test-real fmt clean
 
 all: build
 
@@ -35,6 +35,11 @@ os:
 
 test:
 	$(CARGO) test $(if $(strip $(FEATURES)),--features "$(strip $(FEATURES))")
+
+# The real installers (Notepad++, IE5, IrfanView) under the emulated CPU: slow,
+# for confirming a change against real software, not for every run.
+test-real:
+	$(CARGO) test $(if $(strip $(FEATURES)),--features "$(strip $(FEATURES))") -- --ignored
 
 fmt:
 	$(CARGO) fmt

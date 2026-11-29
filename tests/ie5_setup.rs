@@ -70,6 +70,7 @@ fn run(path: &[u8], command_line: &str) -> Rc<RefCell<SharedState>> {
 }
 
 #[test]
+#[ignore = "runs a real installer; `make test-real`"]
 fn ie5_installs_and_shows_a_page() {
     let Some(zip) = package() else {
         return;

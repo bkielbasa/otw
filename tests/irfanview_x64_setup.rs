@@ -47,6 +47,7 @@ fn solid_bmp(colour: u32) -> Vec<u8> {
 }
 
 #[test]
+#[ignore = "runs a real installer; `make test-real`"]
 fn irfanview_64_installs_and_shows_a_picture() {
     let Some(setup) = installer() else {
         return;
