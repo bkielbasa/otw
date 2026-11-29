@@ -19,11 +19,12 @@ An operating system, written in Rust, that runs unmodified Windows programs. OTW
 - **Accounts**: administrators and standard users, the elevation prompt, per-user profiles and registry, access checks on system folders and machine-wide settings.
 - **A firewall** that decides each connection before it is made, with prompts when a program wants to accept connections.
 - **The desktop**: a menu with search, a taskbar, Settings (your account and password, user accounts, screen resolution — live on QEMU's standard VGA, otherwise at the next start —, the firewall, and what the computer has).
+- **Updates**: OTW looks for new releases on GitHub and, with an administrator's approval, installs them: the App Center at once, the kernel (with the shell and Settings) at the next start, going back by itself if the new one does not reach its desktop. Releases are signed; OTW checks the signature and every file before installing ([`docs/updates.md`](docs/updates.md)).
 - **Programs**: 32- and 64-bit Windows programs. Firefox; Internet Explorer 5, IrfanView and Notepad++, installed with their own installers; and the App Center, which finds and downloads programs from the winget repository.
 
 ## Try it
 
-Each [GitHub release](https://github.com/bkielbasa/otw/releases) has a ready disk image: `otw-<version>.img.xz`, with OTW's own test programs and free fonts on drive C: (no third-party programs, and not yet the App Center). It is a GPT disk image, not an ISO: write it to a USB stick and boot it with UEFI and Secure Boot off.
+Each [GitHub release](https://github.com/bkielbasa/otw/releases) has a ready disk image: `otw-<version>.img.xz`, with OTW's own test programs, free fonts and the App Center on drive C: (no third-party programs). Each release also has OTW's parts as files and their signed manifest (`otw-update.json`), from which a running OTW updates itself. It is a GPT disk image, not an ISO: write it to a USB stick and boot it with UEFI and Secure Boot off.
 
 ```sh
 xz -dc otw-<version>.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
@@ -82,6 +83,7 @@ Microsoft's files are not included. Tests that need them (copied into `binaries/
 | `baremetal/` | The kernel: boot, CPUs, memory, drivers, network, running programs |
 | `src/win32/` | The Win32 API DLLs |
 | `src/shell/` | The desktop shell and Settings |
+| `src/update/` | Updates: the signed manifest, versions, the kernel's staging and rollback |
 | `src/kernel/` | PE loading, processes, scheduling, exceptions (and the test runner's CPU) |
 | `src/ntfs/`, `src/fat32.rs` | File systems |
 | `src/vm.rs`, `src/session.rs` | Programs and the desktop session |
