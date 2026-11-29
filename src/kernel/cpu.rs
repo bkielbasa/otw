@@ -1710,6 +1710,11 @@ fn init_win95_state<'a>(process: &Image, uc: &mut Unicorn<'a, ()>, state: &Rc<Re
     let state = vec![0u8; WIN95_STATE_SIZE as usize];
     uc.mem_write(WIN95_STATE_BASE as u64, &state)
         .map_err(|error| RunError::Unicorn("clearing Win95 loader state", error))?;
+    // The PEB NT programs find at FS:[0x30] (+0x3000): its ProcessParameters
+    // an all-zero RTL_USER_PROCESS_PARAMETERS in the block's tail (the UCRT
+    // reads its flags as a program ends).
+    uc.mem_write((WIN95_STATE_BASE + 0x3000 + 0x10) as u64, &(WIN95_STATE_BASE + 0x3600).to_le_bytes())
+        .map_err(|error| RunError::Unicorn("initialising the PEB", error))?;
 
     // Build a cyclic free list for KERNEL32's private thunk allocator. Genuine
     // code allocates four blocks, writes encoded handles into them and frees
