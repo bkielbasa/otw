@@ -1,48 +1,77 @@
 # Open The Window (otw)
 
-A reimplementation of Windows 95 in Rust that runs unmodified Windows programs on Linux. Programs run on an emulated x86/x64 CPU ([Unicorn](https://www.unicorn-engine.org/)); the kernel, the Win32 API and a Windows 95 style desktop are reimplemented.
+An operating system, written in Rust, that runs unmodified Windows programs. OTW boots on a PC by itself, with no other operating system underneath: its own kernel brings up the machine, and on top of it the Win32 API and a desktop are reimplemented. Programs run natively on the CPU, in user mode, their threads on all cores. 64-bit Firefox browses the web on it.
 
-## Requirements
+![Firefox on OTW](docs/screenshots/firefox.png)
 
-Rust (stable), a C toolchain with CMake, Python 3 with `libclang`, and an X11 or Wayland display for the desktop. For the bootable image: the `x86_64-unknown-uefi` Rust target, and QEMU with OVMF to try it.
+| | |
+|---|---|
+| ![The menu](docs/screenshots/start-menu.png) | ![Settings](docs/screenshots/settings.png) |
+| The menu: programs, search, settings | Settings: your account, users, display, firewall |
+| ![App Center](docs/screenshots/app-center.png) | ![First start](docs/screenshots/first-start.png) |
+| App Center: programs from the winget repository | The first start: the first account is an administrator |
 
-## Usage
+## What it has
+
+- **Its own kernel** (`baremetal/`): UEFI boot, all CPUs, the timer, PS/2 keyboard and mouse, NVMe and SATA (AHCI) disks, and network cards: virtio, Intel (e1000, e1000e including the I217/I218/I219 in Intel chipsets, igb/igc) and Realtek (RTL8169/8168/8111/8125). TCP/IP with DHCP and DNS (smoltcp).
+- **Protection**: programs in user mode with their own address spaces; DEP (no-execute data, per program as on Windows), UMIP, and write-protected kernel code.
+- **Files**: drive C: is FAT32; NTFS disks (a Windows disk, say) are read, compressed system files included, and can be written. Share modes and byte-range locks work as on Windows.
+- **Accounts**: administrators and standard users, the elevation prompt, per-user profiles and registry, access checks on system folders and machine-wide settings.
+- **A firewall** that decides each connection before it is made, with prompts when a program wants to accept connections.
+- **The desktop**: a menu with search, a taskbar, Settings (your account and password, user accounts, screen resolution — live on QEMU's standard VGA, otherwise at the next start —, the firewall, and what the computer has).
+- **Programs**: 32- and 64-bit Windows programs. Firefox; Internet Explorer 5, IrfanView and Notepad++, installed with their own installers; and the App Center, which finds and downloads programs from the winget repository.
+
+## Try it
+
+Each [GitHub release](https://github.com/bkielbasa/otw/releases) has a ready disk image: `otw-<version>.img.xz`, with OTW's own test programs and free fonts on drive C: (no third-party programs, and not yet the App Center). It is a GPT disk image, not an ISO: write it to a USB stick and boot it with UEFI and Secure Boot off.
 
 ```sh
-make test       # build and run the tests
-make desktop    # start the desktop
+xz -dc otw-<version>.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
-The desktop's drive C: is `~/.otw/C` (set `OTW_DRIVE_C` to change it). Put programs there and start them from the desktop or the Menu button at the left of the taskbar (the logo key opens it; type to search programs and press Enter).
-
-Run a single program:
+Or boot it in QEMU with UEFI (OVMF):
 
 ```sh
-make run TARGET=path/to/PROGRAM.EXE FEATURES=display ARGS="--run --window"
+xz -dk otw-<version>.img.xz
+qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 4G \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+  -drive if=pflash,format=raw,file=my-vars.fd \
+  -drive file=otw-<version>.img,if=none,id=disk,format=raw -device nvme,drive=disk,serial=OTW \
+  -vga std -netdev user,id=n -device virtio-net-pci,netdev=n
 ```
 
-## Boot it on bare metal
+(`my-vars.fd`: a copy of `/usr/share/OVMF/OVMF_VARS_4M.fd`.) On the first start OTW asks for the first account, which is an administrator.
 
-`baremetal/` is OTW's own kernel: a UEFI machine boots it with no other operating system underneath. It brings up its own CPU tables, interrupts and page tables, all CPUs, the timer, PS/2 keyboard and mouse, NVMe and SATA (AHCI) disks, network cards — virtio, Intel's (e1000, e1000e including the I217/I218/I219 in Intel chipsets, igb/igc) and Realtek's (RTL8169/8168/8111/8125) — with TCP/IP (smoltcp, DHCP, DNS), and reads drive C: (a FAT32 partition named `OTW-C`, filled from `~/.otw/C` when the image is built). On top runs OTW's own library — the same shell and Win32 code as on Linux, built without `std` (`src/platform` stands in for it). Programs run natively in user mode, their threads on all CPUs; 64-bit Firefox browses the web on it.
+## Build it
+
+Requirements: Rust (stable) with the `x86_64-unknown-uefi` target, a C toolchain with CMake and Python 3 with `libclang` (for the tests), and QEMU with OVMF to try the image.
 
 ```sh
-make image      # build target/os/otw.img (40 MB, plus drive C:)
+make image      # build target/os/otw.img (the kernel, plus drive C:)
 make os         # boot it in QEMU
 ```
 
-What programs save, download and install on drive C: is written to the disk and stays there. Running `make image` again keeps it: the kernel is replaced, OTW's own files on C: are brought up to date and new files from `~/.otw/C` are added, but nothing already on C: is removed or overwritten (`OTW_FRESH=1 make image` starts from an empty drive instead). It refuses while a VM is running on the image. Drive C: has 2 GiB free (`OTW_DRIVE_C_FREE`, in MiB, when the image is made anew).
+Drive C: is a FAT32 partition named `OTW-C`, filled from `~/.otw/C` when the image is built (`OTW_DRIVE_C` to choose another folder). What programs save, download and install there stays on the disk. Running `make image` again keeps it: the kernel is replaced, OTW's own files on C: are brought up to date and new files from `~/.otw/C` are added, but nothing already on C: is removed or overwritten (`OTW_FRESH=1 make image` starts from an empty drive). It refuses while a VM is running on the image. Drive C: has 2 GiB free (`OTW_DRIVE_C_FREE`, in MiB, when the image is made anew).
 
-The image includes the App Center (`apps/app-center`: find and download programs from the winget repository) in `C:\Program Files\App Center`, with a shortcut on the desktop, when the Windows toolchain is installed: `scripts/build-app-center.sh --fetch` adds the Rust target `x86_64-pc-windows-gnullvm` and llvm-mingw (in `~/.local/share/otw-toolchain`, no root needed). Without it the image is built without the App Center (`OTW_APP_CENTER=0` leaves it out on purpose).
+The App Center (`apps/app-center`) is put in `C:\Program Files\App Center`, with a shortcut on the desktop, when the Windows toolchain is installed: `scripts/build-app-center.sh --fetch` adds the Rust target `x86_64-pc-windows-gnullvm` and llvm-mingw (in `~/.local/share/otw-toolchain`, no root needed). Without it the image is built without the App Center (`OTW_APP_CENTER=0` leaves it out on purpose).
 
-`make os` opens a window in a desktop session; without one the screen is at `vnc://127.0.0.1:5901` (`VM_DISPLAY=gtk` or `sdl` to choose). The kernel's log goes to the serial port (`VM_SERIAL=file` to keep it). `VM_NIC=e1000`, `e1000e` or `igb` gives the machine an Intel card instead of virtio. A kernel built with `OTW_PROFILE=1` logs where the CPUs' time goes every ten seconds (idle, program code by module, the subsystem by call), how threads were woken and how long pipe data and completion packets waited (`OTW_KERNEL_ENV=OTW_PROFILE_SECONDS=1` for a report every second).
+`make os` opens a window in a desktop session; without one the screen is at `vnc://127.0.0.1:5901` (`VM_DISPLAY=gtk` or `sdl` to choose). Other settings, all in `scripts/run-os.sh`: `OS_IMAGE`, `VM_CPUS`, `VM_MEMORY`, `VM_DISK` (`nvme` or `sata`), `VM_NIC` (`e1000`, `e1000e` or `igb` for an Intel card instead of virtio), `VM_DISK2` (a second disk, such as an NTFS volume), `VM_HOSTFWD`, `VM_PCAP`, `VM_QMP`, `VM_SERIAL` (the kernel's log goes to the serial port).
 
-On a real machine, write it to a USB stick and boot it with UEFI and Secure Boot off:
+On a real machine:
 
 ```sh
 sudo dd if=target/os/otw.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
-Each GitHub release has a ready image attached (`otw-<tag>.img.xz`, built by `.github/workflows/release.yml`): the kernel, OTW's test programs and free fonts on drive C:, no third-party programs. Unpack and write it the same way (`xz -dc otw-<tag>.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress`). It is a GPT disk image, not an ISO: the kernel reads FAT32 partitions on NVMe and SATA disks, not CDs.
+## For developers
+
+```sh
+make test       # the unit and integration tests (scripts/cargo.sh: the right libclang for the tests' CPU emulator)
+```
+
+The OTW library (`src/`) is built twice: without `std` into the kernel, and with `std` on Linux for the tests. On Linux, `otw-vm` is a headless runner that executes a program on an emulated CPU (Unicorn) with the same Win32 code: the integration tests in `tests/` install and run real programs through it, and it is the quickest way to debug a program under gdb (`make run TARGET=path/to/PROGRAM.EXE`). It is a tool for working on OTW, not a way to use it.
+
+Tracing, on Linux and on the kernel (`OTW_KERNEL_ENV=...` when building the image): `OTW_TRACE_FILES`, `OTW_TRACE_IO=<part of a path>`, `OTW_TRACE_IPC`, `OTW_TRACE_THREADS`, `OTW_TRACE_FAULTS`, `OTW_TRACE_DEP`. A kernel built with `OTW_PROFILE=1` logs where the CPUs' time goes every ten seconds (`OTW_KERNEL_ENV=OTW_PROFILE_SECONDS=1` for a report every second).
 
 Microsoft's files are not included. Tests that need them (copied into `binaries/win95/`) are skipped when they are missing.
 
@@ -50,12 +79,14 @@ Microsoft's files are not included. Tests that need them (copied into `binaries/
 
 | | |
 |---|---|
-| `src/kernel/` | PE loading, CPU, processes, scheduling, exceptions |
+| `baremetal/` | The kernel: boot, CPUs, memory, drivers, network, running programs |
 | `src/win32/` | The Win32 API DLLs |
+| `src/shell/` | The desktop shell and Settings |
+| `src/kernel/` | PE loading, processes, scheduling, exceptions (and the test runner's CPU) |
+| `src/ntfs/`, `src/fat32.rs` | File systems |
 | `src/vm.rs`, `src/session.rs` | Programs and the desktop session |
-| `src/shell/` | The desktop shell |
-| `src/host/` | The host window |
-| `baremetal/` | The kernel for bare metal |
+| `apps/app-center/` | The App Center |
+| `tests/` | Integration tests with real programs |
 
 See [`docs/`](docs/) for details.
 
