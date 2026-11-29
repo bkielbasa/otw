@@ -13,6 +13,7 @@ pub mod cli;
 pub mod details;
 pub mod download;
 pub mod error;
+pub mod fetch;
 pub mod hash;
 pub mod index;
 pub mod manifest;

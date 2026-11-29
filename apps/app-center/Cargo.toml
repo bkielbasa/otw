@@ -28,6 +28,11 @@ ureq = { version = "2.12", default-features = false, features = ["tls"] }
 name = "app-center-gui"
 path = "src/bin/app-center-gui/main.rs"
 
+# Downloads OTW's own updates for its shell (src/fetch.rs).
+[[bin]]
+name = "otw-update"
+path = "src/bin/otw-update.rs"
+
 # Raw Win32 for the graphical front end: classic USER32/GDI32/SHELL32 only.
 [target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.52"
