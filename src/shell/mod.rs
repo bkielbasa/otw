@@ -482,6 +482,9 @@ enum Pending {
     Users,
     /// Do in Explorer what the user's own rights did not allow.
     Explorer(Elevated),
+    /// Give a system prompt the answer that changes the computer
+    /// (`prompt::Kind::Change`).
+    Answer(prompt::Request),
 }
 
 /// Explorer operations that can go on with an administrator's rights.
@@ -1170,6 +1173,17 @@ impl Shell {
             Pending::Firewall => self.open_firewall_now(),
             Pending::Users => self.open_users_now(),
             Pending::Explorer(operation) => self.explorer_elevated(operation, token),
+            Pending::Answer(request) => self.answer_prompt(request.id, 0),
+        }
+    }
+
+    /// Answer system prompt `id` and show the next one waiting, if any.
+    fn answer_prompt(&mut self, id: u64, choice: usize) {
+        prompt::answer(id, choice);
+        if self.dialog.is_none() {
+            if let Some(next) = prompt::take_next() {
+                self.show_prompt(next);
+            }
         }
     }
 
@@ -1224,8 +1238,19 @@ impl Shell {
             let (_, action) = self.pending.remove(at);
             let answer = prompt::take_elevation(screen.id).unwrap_or_else(elevation::Answer::declined);
             let accounts = self.accounts.as_ref().map(|store| store.load()).unwrap_or_else(|| Accounts::new([0; 3]));
-            if let Ok(token) = elevation::elevated_token(&self.acting_token(), &answer, &accounts) {
-                self.perform(action, Some(token));
+            match elevation::elevated_token(&self.acting_token(), &answer, &accounts) {
+                Ok(token) => self.perform(action, Some(token)),
+                // Not agreed to: the question is asked again (Keep
+                // blocking needs no administrator).
+                Err(_) => {
+                    if let Pending::Answer(request) = action {
+                        if self.dialog.is_none() {
+                            self.show_prompt(request);
+                        } else {
+                            prompt::answer(request.id, 1);
+                        }
+                    }
+                }
             }
         }
         self.poll_prompts();
@@ -3072,13 +3097,12 @@ impl Shell {
                 self.elevate_then(Pending::Explorer(operation), "File Operation", &path)
             }
             (DialogKind::Run(edit), DialogButton::Ok) => self.run_command(&edit.text),
-            (DialogKind::Prompt(request), DialogButton::Choice(choice)) => {
-                prompt::answer(request.id, choice);
-                // The next prompt waiting, if any.
-                if let Some(next) = prompt::take_next() {
-                    self.show_prompt(next);
-                }
+            // Allowing what changes the computer takes an administrator.
+            (DialogKind::Prompt(request), DialogButton::Choice(0)) if request.kind == prompt::Kind::Change => {
+                let program = request.app_path.clone();
+                self.elevate_then(Pending::Answer(request), "OTW Firewall", &program)
             }
+            (DialogKind::Prompt(request), DialogButton::Choice(choice)) => self.answer_prompt(request.id, choice),
             _ => {}
         }
     }

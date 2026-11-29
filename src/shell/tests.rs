@@ -1005,6 +1005,47 @@ fn a_standard_user_types_an_administrators_password() {
 }
 
 #[test]
+fn allowing_a_program_through_the_firewall_takes_an_administrator() {
+    // Windows' "Allow access" has the shield: a standard user could let
+    // any program accept connections for everyone. Keep blocking does not.
+    let mut f = fixture("uac-firewall");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    add_account("Bob", "pw", AccountType::Standard);
+    log_on_as(&mut f, 1, "pw");
+    let text = "OTW Firewall has blocked some features of server.exe.";
+    let asked = prompt::post_change("OTW Firewall", text, "server.exe", "C:\\SERVER.EXE", ["Allow access", "Keep blocking"]);
+    assert!(f.shell.poll_prompts());
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(prompt::take_answer(asked), None, "not by Bob alone");
+    let screen = f.shell.elevation_shown().expect("an administrator's password is asked for");
+    assert_eq!(screen.mode, elevate::Mode::Credentials);
+    // Declined: the question comes back, and Keep blocking needs nobody.
+    press(&mut f.shell, Key::Escape);
+    assert_eq!(f.shell.prompt_shown().map(|r| r.id), Some(asked));
+    assert_eq!(prompt::take_answer(asked), None);
+    press(&mut f.shell, Key::Enter);
+    type_text(&mut f.shell, "secret");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.elevation_shown().is_none());
+    assert_eq!(prompt::take_answer(asked), Some(0), "allowed with Alice's password");
+    let blocked = prompt::post_change("OTW Firewall", text, "other.exe", "C:\\OTHER.EXE", ["Allow access", "Keep blocking"]);
+    assert!(f.shell.poll_prompts());
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.elevation_shown().is_none());
+    assert_eq!(prompt::take_answer(blocked), Some(1));
+    // An administrator consents (unelevated, as she always is).
+    log_on_as(&mut f, 0, "secret");
+    let again = prompt::post_change("OTW Firewall", text, "third.exe", "C:\\THIRD.EXE", ["Allow access", "Keep blocking"]);
+    assert!(f.shell.poll_prompts());
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.elevation_shown().map(|s| s.mode), Some(elevate::Mode::Consent));
+    press(&mut f.shell, Key::Char('y'));
+    assert_eq!(prompt::take_answer(again), Some(0));
+    end_accounts();
+}
+
+#[test]
 fn programs_elevation_prompts_show_on_the_secure_screen() {
     let mut f = fixture("uac-program");
     with_accounts(&mut f);

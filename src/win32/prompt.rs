@@ -49,8 +49,13 @@ pub struct Request {
 /// What kind of question a prompt is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// A question with two answers (the firewall's).
+    /// A question with two answers.
     Question,
+    /// A question whose first answer changes the computer for everyone
+    /// (the firewall's "Allow access"): the shell takes it only with an
+    /// administrator's rights, asked for on the User Account Control
+    /// screen, as Windows' button with the shield does.
+    Change,
     /// May the program run with an administrator's full rights? Asked of
     /// `user`: an administrator consents, a standard user types an
     /// administrator's password.
@@ -75,6 +80,11 @@ impl Prompts {
     /// Queue a prompt; returns its id.
     pub fn post(&mut self, title: &str, text: &str, app_name: &str, app_path: &str, choices: [&str; 2]) -> u64 {
         self.post_kind(title, text, app_name, app_path, choices, Kind::Question)
+    }
+
+    /// Queue a question whose first answer takes an administrator.
+    pub fn post_change(&mut self, title: &str, text: &str, app_name: &str, app_path: &str, choices: [&str; 2]) -> u64 {
+        self.post_kind(title, text, app_name, app_path, choices, Kind::Change)
     }
 
     /// Queue an elevation prompt for `user` (an administrator or not).
@@ -215,6 +225,12 @@ pub fn host_attached() -> bool {
 /// Ask the user; returns the prompt's id. Does not wait.
 pub fn post(title: &str, text: &str, app_name: &str, app_path: &str, choices: [&str; 2]) -> u64 {
     with_prompts(|p| p.post(title, text, app_name, app_path, choices))
+}
+
+/// Ask a question whose first answer takes an administrator's rights
+/// (`Kind::Change`); returns its id.
+pub fn post_change(title: &str, text: &str, app_name: &str, app_path: &str, choices: [&str; 2]) -> u64 {
+    with_prompts(|p| p.post_change(title, text, app_name, app_path, choices))
 }
 
 /// Ask `user` whether the program may run elevated; returns its id.

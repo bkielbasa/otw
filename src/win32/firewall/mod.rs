@@ -192,7 +192,9 @@ impl Prompter for SystemPrompter {
     fn ask(&mut self, program: &str) -> u64 {
         prompt::on_answer(apply_answers);
         let (title, text, choices) = prompt_texts(program);
-        prompt::post(&title, &text, program_name(program), program, choices)
+        // Allowing changes the policy for everyone: an administrator's
+        // rights are asked for first (Keep blocking needs none).
+        prompt::post_change(&title, &text, program_name(program), program, choices)
     }
 
     fn answer(&mut self, id: u64) -> Option<usize> {

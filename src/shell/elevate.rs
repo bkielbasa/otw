@@ -80,7 +80,7 @@ impl Screen {
     pub fn new(request: &prompt::Request, admins: Vec<String>) -> Self {
         let (admin, publisher) = match &request.kind {
             prompt::Kind::Elevation { admin, publisher, .. } => (*admin, publisher.clone()),
-            prompt::Kind::Question => (true, String::new()),
+            prompt::Kind::Question | prompt::Kind::Change => (true, String::new()),
         };
         Self {
             id: request.id,
