@@ -1732,6 +1732,11 @@ fn select_poll<M: GuestMemory + ?Sized>(
     let read = read_fd_set(memory, args[1]).unwrap_or_default();
     let write = read_fd_set(memory, args[2]).unwrap_or_default();
     let except = read_fd_set(memory, args[3]).unwrap_or_default();
+    // Windows' select is no way to sleep: with no socket at all (no sets,
+    // or empty ones) it fails at once.
+    if read.is_empty() && write.is_empty() && except.is_empty() {
+        return Some(fail(&mut shared.winsock, WSAEINVAL, count));
+    }
     for handle in read.iter().chain(&write).chain(&except) {
         if !shared.winsock.sockets.contains_key(handle) {
             return Some(fail(&mut shared.winsock, WSAENOTSOCK, count));
@@ -2044,6 +2049,20 @@ mod tests {
         let _ = memory.write_bytes(0x1100, b"no-such-service\0");
         let outcome = dispatch(&ctx, &mut memory, &ImportName::ByName("getaddrinfo".into()), &[0x1000, 0x1100, 0x1200, 0x1300]).unwrap();
         assert_eq!(outcome.value, WSATYPE_NOT_FOUND);
+    }
+
+    #[test]
+    fn select_without_sockets_fails_at_once() {
+        // (nfds, read, write, except, timeout): no sets, then empty ones,
+        // with a timeout of a minute or none.
+        let mut memory = TestMemory::default();
+        memory.write_u32(0x1000, 0).unwrap();
+        memory.write_u32(0x1100, 0).unwrap();
+        memory.write_u32(0x1200, 60).unwrap();
+        for args in [[0, 0, 0, 0, 0x1200], [0, 0x1000, 0, 0x1100, 0x1200], [0, 0x1000, 0x1100, 0, 0]] {
+            let (outcome, error) = call("select", &args, &mut memory);
+            assert_eq!((outcome.value, error), (SOCKET_ERROR, WSAEINVAL), "{args:x?}");
+        }
     }
 
     #[test]
