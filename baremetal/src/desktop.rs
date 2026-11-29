@@ -406,6 +406,8 @@ impl Desktop {
             self.dirty = true;
         }
         self.dirty |= self.shell.poll_prompts();
+        // Compressing or extracting goes on a slice at a time.
+        self.dirty |= self.shell.tick();
         // Programs OTW runs in the background take no focus.
         let running = RUNNING.lock().unwrap().0.iter().any(|r| !r.background);
         if running && !self.had_programs {
@@ -655,6 +657,7 @@ impl Desktop {
                     }
                     let over = self.over_program(x, y);
                     let outcome = if now {
+                        self.shell.set_modifiers(self.input.mods);
                         self.shell.pointer_down(x, y, button, over, &tasks)
                     } else {
                         self.shell.pointer_up(x, y, button, over)

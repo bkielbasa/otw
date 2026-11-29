@@ -36,6 +36,12 @@ pub enum Command {
     Paste,
     Properties,
     Refresh,
+    SelectAll,
+    /// Compress the selection into a ZIP file beside it.
+    CompressZip,
+    /// Extract a ZIP file: into a folder asked for, or where it is.
+    ExtractAll(VolPath),
+    ExtractHere(VolPath),
     Up,
     Close,
     Run,

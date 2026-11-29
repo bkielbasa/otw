@@ -16,6 +16,8 @@ use crate::platform::prelude::*;
 
 pub mod about;
 pub mod account;
+pub mod archive;
+mod compressed;
 pub mod display;
 pub mod elevate;
 pub mod firewall;
@@ -49,6 +51,7 @@ use crate::{
     win32::user::{self, text_width, Painter},
 };
 use crate::win32::cursor::{self, Shape};
+use compressed::zip_entries;
 use icons::{Bitmap, Builtin};
 use popup::{Anchor, Command, Item, Menu, Outcome, Style};
 use volume::{extension, join, parse_path, path_text, Entry, VolPath, Volume};
@@ -254,10 +257,59 @@ struct Explorer {
     path: VolPath,
     entries: Vec<Entry>,
     selected: Option<usize>,
+    /// With Ctrl or Shift, several entries are selected (`selected` among
+    /// them); empty otherwise.
+    marked: Vec<usize>,
     scroll: usize,
     minimized: bool,
     /// The normal position while maximized.
     restore: Option<Rect>,
+    /// Browsing inside a ZIP file: `path` is the ZIP file's path and then
+    /// the folders inside it.
+    zip: Option<ZipView>,
+}
+
+/// A ZIP file shown as a folder (read-only).
+struct ZipView {
+    /// How long the ZIP file's own path is (the rest of the window's path
+    /// is inside it).
+    depth: usize,
+    listing: std::rc::Rc<crate::archive::zip::Listing>,
+}
+
+/// The progress window of an archive job.
+struct JobWindow {
+    job: archive::Job,
+    /// Shown (the job did not finish at once).
+    shown: bool,
+    /// A question (replace a file?) is open.
+    waiting: bool,
+    after: After,
+    painted: (Instant, u32),
+}
+
+/// What follows a finished archive job.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum After {
+    /// Select the result where it is (the ZIP file made).
+    Select,
+    /// Open the result's folder (Extract all).
+    Explore,
+    /// Open this file (one opened from inside a ZIP file).
+    Open(VolPath),
+    Refresh,
+}
+
+/// An extraction to do (kept for doing it again with an administrator's
+/// rights).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ExtractRequest {
+    zip: VolPath,
+    /// The folder of the archive the items were picked in, and the items
+    /// (paths inside the archive); everything when `None`.
+    pick: Option<(VolPath, Vec<VolPath>)>,
+    dest: VolPath,
+    after: After,
 }
 
 /// A one-line text box (rename, Run).
@@ -363,6 +415,8 @@ struct Rename {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Confirmed {
     Delete(VolPath),
+    /// Several selected items.
+    DeleteAll(Vec<VolPath>),
     ShutDown,
     Restart,
     /// Go on with an administrator's rights (the path to show).
@@ -375,6 +429,10 @@ enum DialogKind {
     Run(Edit),
     /// A system prompt (`win32::prompt`): two answers of its own.
     Prompt(prompt::Request),
+    /// Extract all: where to (a folder's path).
+    Extract { zip: VolPath, edit: Edit },
+    /// An archive job found a file there already: replace it?
+    Overwrite,
 }
 
 struct Dialog {
@@ -392,6 +450,9 @@ enum DialogButton {
     No,
     /// A system prompt's first or second answer.
     Choice(usize),
+    Replace,
+    ReplaceAll,
+    Skip,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -411,6 +472,8 @@ struct OpenMenu {
 struct Clip {
     paths: Vec<VolPath>,
     cut: bool,
+    /// The paths are inside this ZIP file (pasting extracts them).
+    zip: Option<VolPath>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -499,6 +562,20 @@ pub struct Shell {
     wallpaper_generation: u64,
     /// The background's picture could not be read (the colour shows).
     wallpaper_unreadable: bool,
+    /// The modifier keys held (Ctrl- and Shift-clicks select several).
+    mods: Mods,
+    /// Desktop icons selected with Ctrl or Shift (`desktop_selected`
+    /// among them); empty otherwise.
+    desktop_marked: Vec<usize>,
+    /// Compressing or extracting, with its progress window.
+    job: Option<JobWindow>,
+    /// How long a job works at a time (the first time, before its
+    /// progress window shows, and then each `tick`).
+    job_first_slice: Duration,
+    job_slice: Duration,
+    /// Files pressed inside a ZIP file, perhaps being dragged out: where
+    /// the press was, and whether it has moved far enough to be a drag.
+    zip_drag: Option<(i32, i32, bool)>,
 }
 
 /// The shell's windows that can be resized.
@@ -544,6 +621,9 @@ enum Elevated {
     Delete(VolPath),
     Create { place: Place, folder: bool },
     Paste(Place),
+    /// Compress these items into a ZIP file beside them.
+    Compress(Vec<VolPath>),
+    Extract(ExtractRequest),
 }
 
 /// The folders the shell shows (volume paths): the user's desktop and the
@@ -679,6 +759,7 @@ fn type_name(entry: &Entry) -> String {
         "BMP" => "Bitmap Image".into(),
         "INI" | "INF" => "Configuration Settings".into(),
         "HLP" => "Help File".into(),
+        "ZIP" => "Compressed (zipped) Folder".into(),
         "" => "File".into(),
         ext => format!("{ext} File"),
     }
@@ -752,10 +833,21 @@ impl Shell {
             picture: None,
             wallpaper_generation: 0,
             wallpaper_unreadable: false,
+            mods: Mods::default(),
+            desktop_marked: Vec::new(),
+            job: None,
+            job_first_slice: Duration::from_millis(150),
+            job_slice: Duration::from_millis(40),
+            zip_drag: None,
         };
         shell.refresh();
         shell.load_wallpaper();
         shell
+    }
+
+    /// The modifier keys held now (the host tells, before a click).
+    pub fn set_modifiers(&mut self, mods: Mods) {
+        self.mods = mods;
     }
 
     // ── Users ────────────────────────────────────────────────────────────
@@ -951,6 +1043,8 @@ impl Shell {
             Elevated::Delete(path) => self.delete_confirmed(path),
             Elevated::Create { place, folder } => self.create(place, folder),
             Elevated::Paste(place) => self.paste(place),
+            Elevated::Compress(items) => self.compress(items),
+            Elevated::Extract(request) => self.extract(request),
         }
         self.acting = saved;
     }
@@ -1390,17 +1484,24 @@ impl Shell {
             .desktop_selected
             .and_then(|i| self.icons.get(i))
             .map(|icon| icon.target.clone());
+        let marked: Vec<Target> = self.desktop_marked.iter().filter_map(|&i| self.icons.get(i)).map(|icon| icon.target.clone()).collect();
         self.icons = icons;
         self.desktop_selected =
             selected.and_then(|target| self.icons.iter().position(|icon| icon.target == target));
+        self.desktop_marked = marked.iter().filter_map(|target| self.icons.iter().position(|icon| icon.target == *target)).collect();
         if let (Some(volume), Some(explorer)) = (&self.volume, &mut self.explorer) {
             let selected = explorer
                 .selected
                 .and_then(|i| explorer.entries.get(i))
                 .map(|e| e.name.clone());
-            explorer.entries = volume.list(&explorer.path).unwrap_or_default();
+            let marked: Vec<String> = explorer.marked.iter().filter_map(|&i| explorer.entries.get(i)).map(|e| e.name.clone()).collect();
+            explorer.entries = match &explorer.zip {
+                Some(zip) => zip_entries(&zip.listing, &explorer.path[zip.depth..]),
+                None => volume.list(&explorer.path).unwrap_or_default(),
+            };
             explorer.selected =
                 selected.and_then(|name| explorer.entries.iter().position(|e| e.name == name));
+            explorer.marked = marked.iter().filter_map(|name| explorer.entries.iter().position(|e| e.name == *name)).collect();
             explorer.scroll = explorer
                 .scroll
                 .min(explorer.entries.len().saturating_sub(1));
@@ -1465,7 +1566,7 @@ impl Shell {
     }
 
     fn make_dialog(&self, title: &str, text: &str, kind: DialogKind) -> Dialog {
-        let width = if matches!(kind, DialogKind::Prompt(_)) {
+        let width = if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite) {
             440
         } else if text_width(&bytes(text)) > 600 {
             420
@@ -1473,7 +1574,7 @@ impl Shell {
             340
         };
         let lines = wrap(text, width - 40);
-        let extra = if matches!(kind, DialogKind::Run(_)) {
+        let extra = if matches!(kind, DialogKind::Run(_) | DialogKind::Extract { .. }) {
             34
         } else {
             0
@@ -1519,11 +1620,65 @@ impl Shell {
             path,
             entries,
             selected: None,
+            marked: Vec::new(),
             scroll: 0,
             minimized: false,
             restore,
+            zip: None,
         });
         self.focus = Focus::Explorer;
+    }
+
+    /// Show a folder inside a ZIP file (`inner`: its path in the archive)
+    /// in the folder window.
+    fn explore_zip(&mut self, zip: VolPath, inner: VolPath) {
+        if self.denied(&zip, FileOp::Read) {
+            return;
+        }
+        let Some(volume) = self.volume.clone() else {
+            return;
+        };
+        // The same archive as shown: its listing is kept.
+        let kept = self.explorer.as_ref().and_then(|e| {
+            let view = e.zip.as_ref()?;
+            (e.path.len() >= view.depth && e.path[..view.depth] == zip[..]).then(|| view.listing.clone())
+        });
+        let listing = match kept {
+            Some(listing) => listing,
+            None => match archive::open(&volume, &zip) {
+                Ok(opened) => std::rc::Rc::new(opened.listing),
+                Err(why) => {
+                    let name = zip.last().cloned().unwrap_or_default();
+                    return self.message("Compressed (zipped) Folders", &format!("Windows cannot open the folder.\n\nThe Compressed (zipped) Folder '{name}' is invalid.\n\n{why}"));
+                }
+            },
+        };
+        if !listing.is_dir(&inner) {
+            return;
+        }
+        let depth = zip.len();
+        let mut path = zip;
+        path.extend(inner.iter().cloned());
+        self.explore(Vec::new());
+        if let Some(explorer) = self.explorer.as_mut() {
+            explorer.entries = zip_entries(&listing, &inner);
+            explorer.path = path;
+            explorer.zip = Some(ZipView { depth, listing });
+        }
+    }
+
+    /// The ZIP file the folder window is inside (its path, and the path
+    /// inside it).
+    fn zip_view(&self) -> Option<(VolPath, VolPath)> {
+        let e = self.explorer.as_ref()?;
+        let view = e.zip.as_ref()?;
+        Some((e.path[..view.depth].to_vec(), e.path[view.depth..].to_vec()))
+    }
+
+    /// Whether files can be made or changed in a place (not inside a ZIP
+    /// file, which is shown read-only).
+    fn place_writable(&self, place: Place) -> bool {
+        self.writable() && !(place == Place::Explorer && self.zip_view().is_some())
     }
 
     fn open_path(&mut self, path: VolPath, depth: usize) {
@@ -1553,6 +1708,8 @@ impl Shell {
                 None => self.message("Problem with Shortcut", &format!("The shortcut '{}' is damaged.", stem(&name))),
             },
             "EXE" => self.start_program(path, String::new()),
+            // A ZIP file opens as a folder.
+            "ZIP" => self.explore_zip(path, Vec::new()),
             "COM" | "PIF" => self.message(&name, &format!("{name} is an MS-DOS program; this VM runs 32-bit Windows programs.")),
             ext => match setup::association(&volume, ext) {
                 Some(program) => {
@@ -1691,6 +1848,103 @@ impl Shell {
         }
     }
 
+    /// Every selected item's index (one, or several picked with Ctrl and
+    /// Shift), in order.
+    fn selected_indices(&self, place: Place) -> Vec<usize> {
+        let (selected, marked) = match place {
+            Place::Desktop => (self.desktop_selected, &self.desktop_marked),
+            Place::Explorer => match &self.explorer {
+                Some(e) => (e.selected, &e.marked),
+                None => return Vec::new(),
+            },
+        };
+        if marked.is_empty() {
+            return selected.into_iter().collect();
+        }
+        let mut all = marked.clone();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
+    /// The paths of everything selected (My Computer left out).
+    fn selected_paths(&self, place: Place) -> Vec<VolPath> {
+        self.selected_indices(place)
+            .into_iter()
+            .filter_map(|i| match place {
+                Place::Desktop => match &self.icons.get(i)?.target {
+                    Target::Path(path) => Some(path.clone()),
+                    Target::Computer => None,
+                },
+                Place::Explorer => {
+                    let e = self.explorer.as_ref()?;
+                    Some(join(&e.path, &e.entries.get(i)?.name))
+                }
+            })
+            .collect()
+    }
+
+    /// A click on an item, with the modifier keys held: Ctrl adds or
+    /// takes it away, Shift takes the run from the last one, a plain click
+    /// selects only it. A right-click on a selected item keeps the
+    /// selection.
+    fn click_select(&mut self, place: Place, hit: Option<usize>, button: Button) {
+        let current = self.selected_indices(place);
+        let (ctrl, shift) = (self.mods.ctrl, self.mods.shift);
+        let (selected, marked) = match place {
+            Place::Desktop => (&mut self.desktop_selected, &mut self.desktop_marked),
+            Place::Explorer => match self.explorer.as_mut() {
+                Some(e) => (&mut e.selected, &mut e.marked),
+                None => return,
+            },
+        };
+        match hit {
+            Some(index) if button == Button::Right && current.contains(&index) => *selected = Some(index),
+            Some(index) if ctrl => {
+                let mut set = current;
+                if let Some(at) = set.iter().position(|&i| i == index) {
+                    set.remove(at);
+                    *selected = set.last().copied();
+                } else {
+                    set.push(index);
+                    *selected = Some(index);
+                }
+                *marked = if set.len() > 1 { set } else { Vec::new() };
+            }
+            Some(index) if shift && selected.is_some() => {
+                let anchor = selected.expect("checked");
+                let (low, high) = (anchor.min(index), anchor.max(index));
+                *marked = if high > low { (low..=high).collect() } else { Vec::new() };
+                *selected = Some(index);
+            }
+            _ => {
+                marked.clear();
+                *selected = hit;
+            }
+        }
+    }
+
+    /// Select everything in a place (Ctrl+A).
+    fn select_all(&mut self, place: Place) {
+        let count = match place {
+            Place::Desktop => self.icons.len(),
+            Place::Explorer => self.explorer.as_ref().map_or(0, |e| e.entries.len()),
+        };
+        let all: Vec<usize> = if count > 1 { (0..count).collect() } else { Vec::new() };
+        match place {
+            Place::Desktop => {
+                self.desktop_marked = all;
+                self.desktop_selected = self.desktop_selected.or((count > 0).then_some(0));
+            }
+            Place::Explorer => {
+                if let Some(e) = self.explorer.as_mut() {
+                    e.marked = all;
+                    e.selected = e.selected.or((count > 0).then_some(0));
+                }
+            }
+        }
+    }
+
     fn writable(&self) -> bool {
         self.volume.as_ref().is_some_and(Volume::writable)
     }
@@ -1700,12 +1954,14 @@ impl Shell {
             Place::Desktop => {
                 let index = self.icons.iter().position(|icon| matches!(&icon.target, Target::Path(p) if p.last().is_some_and(|n| n == name)))?;
                 self.desktop_selected = Some(index);
+                self.desktop_marked.clear();
                 Some(index)
             }
             Place::Explorer => {
                 let explorer = self.explorer.as_mut()?;
                 let index = explorer.entries.iter().position(|e| e.name == name)?;
                 explorer.selected = Some(index);
+                explorer.marked.clear();
                 Some(index)
             }
         }
@@ -1747,7 +2003,7 @@ impl Shell {
     }
 
     fn begin_rename(&mut self, place: Place) {
-        if !self.writable() {
+        if !self.place_writable(place) {
             return;
         }
         let Some(path) = self.selected_path(place) else {
@@ -1826,6 +2082,14 @@ impl Shell {
     }
 
     fn paste(&mut self, place: Place) {
+        if !self.place_writable(place) {
+            return;
+        }
+        // Copied from inside a ZIP file: extracted here.
+        if let (Some(Clip { paths, zip: Some(zip), .. }), Some(dir)) = (&self.clip, self.place_dir(place)) {
+            let (zip, paths) = (zip.clone(), paths.clone());
+            return self.extract_items(zip, &paths, dir);
+        }
         let (Some(volume), Some(dir), Some(clip)) =
             (self.volume.clone(), self.place_dir(place), self.clip.take())
         else {
@@ -1926,9 +2190,16 @@ impl Shell {
     }
 
     fn execute(&mut self, command: Command, place: Place) {
+        // Inside a ZIP file nothing changes: only opening, copying and
+        // extracting.
+        let in_zip = place == Place::Explorer && self.zip_view().is_some();
+        if in_zip && matches!(command, Command::NewFolder | Command::NewTextDocument | Command::Delete | Command::Rename | Command::Cut | Command::Paste | Command::Properties | Command::CompressZip) {
+            return;
+        }
         match command {
             Command::Open(path) => self.open_path(path, 0),
             Command::Explore(path) => self.explore(path),
+            Command::OpenSelection if in_zip => self.open_in_zip(),
             Command::OpenSelection => match self.selection(place) {
                 Some(Target::Computer) => self.explore(self.volume.as_ref().map(Volume::computer).unwrap_or_default()),
                 Some(Target::Path(path)) => self.open_path(path, 0),
@@ -1936,6 +2207,13 @@ impl Shell {
             },
             Command::NewFolder => self.create(place, true),
             Command::NewTextDocument => self.create(place, false),
+            Command::Delete if self.selected_indices(place).len() > 1 => {
+                let paths = self.selected_paths(place);
+                if self.writable() && !paths.is_empty() {
+                    let text = format!("Are you sure you want to delete these {} items?", paths.len());
+                    self.dialog = Some(self.make_dialog("Confirm Multiple File Delete", &text, DialogKind::Confirm(Confirmed::DeleteAll(paths))));
+                }
+            }
             Command::Delete => {
                 if let (true, Some(path)) = (self.writable(), self.selected_path(place)) {
                     let name = path.last().cloned().unwrap_or_default();
@@ -1950,13 +2228,38 @@ impl Shell {
             }
             Command::Rename => self.begin_rename(place),
             Command::Cut | Command::Copy => {
-                if let Some(path) = self.selected_path(place) {
-                    self.clip = Some(Clip { paths: vec![path], cut: command == Command::Cut });
+                let paths = self.selected_paths(place);
+                if !paths.is_empty() {
+                    let zip = if in_zip { self.zip_view().map(|(zip, _)| zip) } else { None };
+                    self.clip = Some(Clip { paths, cut: command == Command::Cut, zip });
                 }
             }
             Command::Paste => self.paste(place),
             Command::Properties => self.properties(place),
             Command::Refresh => self.refresh(),
+            Command::SelectAll => self.select_all(place),
+            Command::CompressZip => self.compress(self.selected_paths(place)),
+            Command::ExtractAll(zip) => self.extract_dialog(zip),
+            Command::ExtractHere(zip) => {
+                let dest = zip[..zip.len().saturating_sub(1)].to_vec();
+                self.extract(ExtractRequest { zip, pick: None, dest, after: After::Refresh });
+            }
+            Command::Up if in_zip => {
+                if let Some((zip, mut inner)) = self.zip_view() {
+                    match inner.pop() {
+                        Some(child) => {
+                            self.explore_zip(zip, inner);
+                            self.select_name(Place::Explorer, &child);
+                        }
+                        None => {
+                            let name = zip.last().cloned().unwrap_or_default();
+                            self.explore(zip[..zip.len() - 1].to_vec());
+                            self.select_name(Place::Explorer, &name);
+                        }
+                    }
+                    self.ensure_visible();
+                }
+            }
             Command::Up => {
                 if let Some(explorer) = &self.explorer {
                     if let Some(parent) = self.volume.as_ref().and_then(|v| v.parent(&explorer.path)) {
@@ -2139,8 +2442,8 @@ impl Shell {
         items
     }
 
-    fn new_submenu(&self) -> Item {
-        let writable = self.writable();
+    fn new_submenu(&self, place: Place) -> Item {
+        let writable = self.place_writable(place);
         Item::submenu(
             "Ne&w",
             vec![
@@ -2158,11 +2461,31 @@ impl Shell {
 
     fn bar_items(&self, index: usize) -> Vec<Item> {
         let selected = self.selected_path(Place::Explorer).is_some();
-        let writable = self.writable();
-        let at_root = self.explorer.as_ref().map_or(true, |e| self.volume.as_ref().and_then(|v| v.parent(&e.path)).is_none());
+        let writable = self.place_writable(Place::Explorer);
+        let at_root = self.zip_view().is_none() && self.explorer.as_ref().map_or(true, |e| self.volume.as_ref().and_then(|v| v.parent(&e.path)).is_none());
         match index {
+            0 if self.zip_view().is_some() => vec![
+                Item::command("&Open", Command::OpenSelection).enabled(selected).accel("Enter"),
+                Item::separator(),
+                Item::command("E&xtract All...", Command::ExtractAll(self.zip_view().map(|(zip, _)| zip).unwrap_or_default())).enabled(self.writable()),
+                Item::separator(),
+                Item::command("&Close", Command::Close).accel("Alt+F4"),
+            ],
+            1 => vec![
+                Item::command("Cu&t", Command::Cut)
+                    .enabled(selected && writable)
+                    .accel("Ctrl+X"),
+                Item::command("&Copy", Command::Copy)
+                    .enabled(selected)
+                    .accel("Ctrl+C"),
+                Item::command("&Paste", Command::Paste)
+                    .enabled(self.clip.is_some() && writable)
+                    .accel("Ctrl+V"),
+                Item::separator(),
+                Item::command("Select &All", Command::SelectAll).accel("Ctrl+A"),
+            ],
             0 => vec![
-                self.new_submenu(),
+                self.new_submenu(Place::Explorer),
                 Item::separator(),
                 Item::command("&Open", Command::OpenSelection)
                     .enabled(selected)
@@ -2178,17 +2501,6 @@ impl Shell {
                 Item::separator(),
                 Item::command("&Close", Command::Close).accel("Alt+F4"),
             ],
-            1 => vec![
-                Item::command("Cu&t", Command::Cut)
-                    .enabled(selected && writable)
-                    .accel("Ctrl+X"),
-                Item::command("&Copy", Command::Copy)
-                    .enabled(selected)
-                    .accel("Ctrl+C"),
-                Item::command("&Paste", Command::Paste)
-                    .enabled(self.clip.is_some() && writable)
-                    .accel("Ctrl+V"),
-            ],
             2 => vec![
                 Item::command("&Refresh", Command::Refresh).accel("F5"),
                 Item::command("&Up One Level", Command::Up)
@@ -2200,7 +2512,38 @@ impl Shell {
     }
 
     fn context_items(&self, place: Place) -> Vec<Item> {
-        let writable = self.writable();
+        let writable = self.place_writable(place);
+        let in_zip = place == Place::Explorer && self.zip_view().is_some();
+        if in_zip {
+            // Inside a ZIP file: open, copy, extract.
+            let zip = self.zip_view().map(|(zip, _)| zip).unwrap_or_default();
+            if self.selected_indices(place).is_empty() {
+                return vec![
+                    Item::command("R&efresh", Command::Refresh),
+                    Item::separator(),
+                    Item::command("E&xtract All...", Command::ExtractAll(zip)).enabled(self.writable()),
+                ];
+            }
+            return vec![
+                Item::command("&Open", Command::OpenSelection).default_item(),
+                Item::separator(),
+                Item::command("&Copy", Command::Copy),
+                Item::separator(),
+                Item::command("E&xtract All...", Command::ExtractAll(zip)).enabled(self.writable()),
+            ];
+        }
+        let compress = Item::command("Compress to &ZIP file", Command::CompressZip).enabled(writable);
+        if self.selected_indices(place).len() > 1 {
+            let paths = self.selected_paths(place);
+            return vec![
+                Item::command("Cu&t", Command::Cut).enabled(writable && !paths.is_empty()),
+                Item::command("&Copy", Command::Copy).enabled(!paths.is_empty()),
+                Item::separator(),
+                compress.enabled(writable && !paths.is_empty()),
+                Item::separator(),
+                Item::command("&Delete", Command::Delete).enabled(writable && !paths.is_empty()),
+            ];
+        }
         match self.selection(place) {
             Some(Target::Computer) => vec![
                 Item::command("&Open", Command::OpenSelection).default_item(),
@@ -2218,12 +2561,19 @@ impl Shell {
                     items.push(Item::command("&Explore", Command::Explore(path.clone())));
                 }
                 if !folder && crate::win32::wallpaper::is_picture(path.last().map(String::as_str).unwrap_or("")) {
-                    items.push(Item::command("Set as desktop &background", Command::SetWallpaper(path)).icon(icons::builtin(Builtin::Picture), false));
+                    items.push(Item::command("Set as desktop &background", Command::SetWallpaper(path.clone())).icon(icons::builtin(Builtin::Picture), false));
+                }
+                let zip = !folder && extension(path.last().map(String::as_str).unwrap_or("")) == "ZIP";
+                if zip {
+                    items.push(Item::command("E&xtract All...", Command::ExtractAll(path.clone())).enabled(writable));
+                    items.push(Item::command("Extract &here", Command::ExtractHere(path.clone())).enabled(writable));
                 }
                 items.extend([
                     Item::separator(),
                     Item::command("Cu&t", Command::Cut).enabled(writable),
                     Item::command("&Copy", Command::Copy),
+                    Item::separator(),
+                    compress,
                     Item::separator(),
                     Item::command("&Delete", Command::Delete).enabled(writable),
                     Item::command("Rena&me", Command::Rename).enabled(writable),
@@ -2238,7 +2588,7 @@ impl Shell {
                     Item::separator(),
                     Item::command("&Paste", Command::Paste).enabled(self.clip.is_some() && writable),
                     Item::separator(),
-                    self.new_submenu(),
+                    self.new_submenu(place),
                     Item::separator(),
                 ];
                 // The desktop itself: its screen's settings.
@@ -2661,8 +3011,9 @@ impl Shell {
         let labels: &[DialogButton] = match dialog.kind {
             DialogKind::Message => &[DialogButton::Ok],
             DialogKind::Confirm(_) => &[DialogButton::Yes, DialogButton::No],
-            DialogKind::Run(_) => &[DialogButton::Ok, DialogButton::Cancel],
+            DialogKind::Run(_) | DialogKind::Extract { .. } => &[DialogButton::Ok, DialogButton::Cancel],
             DialogKind::Prompt(_) => &[DialogButton::Choice(0), DialogButton::Choice(1)],
+            DialogKind::Overwrite => &[DialogButton::Replace, DialogButton::Skip, DialogButton::ReplaceAll, DialogButton::Cancel],
         };
         let width = match &dialog.kind {
             DialogKind::Prompt(request) => request
@@ -2675,8 +3026,9 @@ impl Shell {
             _ => 75,
         };
         let r = dialog.rect;
+        let width = if matches!(dialog.kind, DialogKind::Overwrite) { 80 } else { width };
         let total = labels.len() as i32 * (width + 6) - 6;
-        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_)) {
+        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite) {
             r.right - 12 - total
         } else {
             r.left + (r.width() - total) / 2
@@ -2748,7 +3100,11 @@ impl Shell {
 
     fn button_label(dialog: &Dialog, button: DialogButton) -> String {
         match (button, &dialog.kind) {
+            (DialogButton::Ok, DialogKind::Extract { .. }) => "E&xtract".into(),
             (DialogButton::Ok, _) => "OK".into(),
+            (DialogButton::Replace, _) => "&Replace".into(),
+            (DialogButton::ReplaceAll, _) => "Replace &all".into(),
+            (DialogButton::Skip, _) => "&Skip".into(),
             (DialogButton::Cancel, _) => "Cancel".into(),
             (DialogButton::Yes, _) => "&Yes".into(),
             (DialogButton::No, _) => "&No".into(),
@@ -2768,7 +3124,8 @@ impl Shell {
 
     fn dialog_edit_rect(dialog: &Dialog) -> Rect {
         let top = dialog.rect.top + 3 + CAPTION + 14 + dialog.lines.len() as i32 * 15 + 8;
-        Rect::new(dialog.rect.left + 60, top, dialog.rect.right - 14, top + 21)
+        let left = if matches!(dialog.kind, DialogKind::Extract { .. }) { 16 } else { 60 };
+        Rect::new(dialog.rect.left + left, top, dialog.rect.right - 14, top + 21)
     }
 
     fn rename_rect(&self, rename: &Rename) -> Option<Rect> {
@@ -2863,11 +3220,17 @@ impl Shell {
                     let cancel = match dialog.kind {
                         DialogKind::Message => DialogButton::Ok,
                         DialogKind::Prompt(_) => DialogButton::Choice(1),
+                        DialogKind::Overwrite | DialogKind::Extract { .. } => DialogButton::Cancel,
                         _ => DialogButton::No,
                     };
                     self.dialog_choice(cancel);
                 }
             }
+            return PointerOutcome::Handled;
+        }
+        // The progress window is modal.
+        if self.job_shown() {
+            self.job_down(x, y, button);
             return PointerOutcome::Handled;
         }
         if let Some(open) = &mut self.menu {
@@ -2933,8 +3296,8 @@ impl Shell {
         }
         self.focus = Focus::Desktop;
         let hit = (0..self.icons.len()).find(|&i| self.icon_hit(i).contains(x, y));
-        self.desktop_selected = hit;
-        if let (Some(index), Button::Left) = (hit, button) {
+        self.click_select(Place::Desktop, hit, button);
+        if let (Some(index), Button::Left, false) = (hit, button, self.mods.ctrl || self.mods.shift) {
             if self.double_click(ClickTarget::Icon(index)) {
                 self.execute(Command::OpenSelection, Place::Desktop);
             }
@@ -3042,12 +3405,13 @@ impl Shell {
         }
         let index = e.scroll + ((y - rows.top) / ROW_HEIGHT) as usize;
         let hit = (index < e.entries.len()).then_some(index);
-        if let Some(explorer) = self.explorer.as_mut() {
-            explorer.selected = hit;
-        }
-        if let (Some(index), Button::Left) = (hit, button) {
+        self.click_select(Place::Explorer, hit, button);
+        if let (Some(index), Button::Left, false) = (hit, button, self.mods.ctrl || self.mods.shift) {
             if self.double_click(ClickTarget::Row(index)) {
                 self.execute(Command::OpenSelection, Place::Explorer);
+            } else if self.zip_view().is_some() {
+                // Files inside a ZIP file can be dragged out.
+                self.zip_drag = Some((x, y, false));
             }
         }
     }
@@ -3093,6 +3457,13 @@ impl Shell {
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
         self.resize = None;
+        // Files dragged out of a ZIP file, dropped on the desktop.
+        if let Some((_, _, true)) = self.zip_drag.take() {
+            if button == Button::Left && !program_hit && !self.in_explorer(x, y) && y < self.screen.1 - TASKBAR_HEIGHT {
+                self.drop_from_zip(x, y);
+            }
+            return PointerOutcome::Handled;
+        }
         if self.secure_shown() {
             return PointerOutcome::Handled;
         }
@@ -3233,6 +3604,14 @@ impl Shell {
         if self.hover_target() != previous {
             return true;
         }
+        if let Some((from_x, from_y, moving)) = &mut self.zip_drag {
+            if !*moving && ((x - *from_x).abs() > 4 || (y - *from_y).abs() > 4) {
+                *moving = true;
+            }
+            if *moving {
+                return true;
+            }
+        }
         let screen = self.screen;
         if let Some(resize) = self.resize {
             self.resize_to(resize, x, y);
@@ -3311,6 +3690,24 @@ impl Shell {
                 self.elevate_then(Pending::Explorer(operation), "File Operation", &path)
             }
             (DialogKind::Run(edit), DialogButton::Ok) => self.run_command(&edit.text),
+            (DialogKind::Confirm(Confirmed::DeleteAll(paths)), DialogButton::Yes) => {
+                for path in paths {
+                    self.delete_confirmed(path);
+                    if self.dialog.is_some() {
+                        break;
+                    }
+                }
+            }
+            (DialogKind::Extract { zip, edit }, DialogButton::Ok) => {
+                let dest = compressed::parse_location(&edit.text);
+                self.extract(ExtractRequest { zip, pick: None, dest, after: After::Explore });
+            }
+            (DialogKind::Overwrite, choice) => self.answer_job(match choice {
+                DialogButton::Replace => archive::Answer::Replace,
+                DialogButton::ReplaceAll => archive::Answer::ReplaceAll,
+                DialogButton::Skip => archive::Answer::Skip,
+                _ => archive::Answer::Cancel,
+            }),
             // Allowing what changes the computer takes an administrator.
             (DialogKind::Prompt(request), DialogButton::Choice(0)) if request.kind == prompt::Kind::Change => {
                 let program = request.app_path.clone();
@@ -3350,8 +3747,14 @@ impl Shell {
                 (_, Key::Enter) => Some(match dialog.kind {
                     DialogKind::Confirm(_) => DialogButton::Yes,
                     DialogKind::Prompt(_) => DialogButton::Choice(0),
+                    DialogKind::Overwrite => DialogButton::Replace,
                     _ => DialogButton::Ok,
                 }),
+                (DialogKind::Overwrite | DialogKind::Extract { .. }, Key::Escape) => Some(DialogButton::Cancel),
+                (DialogKind::Extract { edit, .. }, key) => {
+                    edit.key(key, mods);
+                    None
+                }
                 (DialogKind::Prompt(_), Key::Escape) => Some(DialogButton::Choice(1)),
                 (DialogKind::Message, Key::Escape) => Some(DialogButton::Ok),
                 (DialogKind::Confirm(_), Key::Escape | Key::Char('n') | Key::Char('N')) => {
@@ -3369,6 +3772,12 @@ impl Shell {
             };
             if let Some(choice) = choice {
                 self.dialog_choice(choice);
+            }
+            return true;
+        }
+        if self.job_shown() {
+            if key == Key::Escape {
+                self.cancel_job();
             }
             return true;
         }
@@ -3438,6 +3847,7 @@ impl Shell {
             (Key::Char('c') | Key::Char('C'), true, ..) => Some(Command::Copy),
             (Key::Char('x') | Key::Char('X'), true, ..) => Some(Command::Cut),
             (Key::Char('v') | Key::Char('V'), true, ..) => Some(Command::Paste),
+            (Key::Char('a') | Key::Char('A'), true, ..) => Some(Command::SelectAll),
             (Key::F4, _, true, _) => Some(if place == Place::Explorer {
                 Command::Close
             } else {
@@ -3534,10 +3944,14 @@ impl Shell {
             _ => return,
         };
         match place {
-            Place::Desktop => self.desktop_selected = Some(target),
+            Place::Desktop => {
+                self.desktop_selected = Some(target);
+                self.desktop_marked.clear();
+            }
             Place::Explorer => {
                 if let Some(explorer) = self.explorer.as_mut() {
                     explorer.selected = Some(target);
+                    explorer.marked.clear();
                 }
                 self.ensure_visible();
             }
@@ -3592,6 +4006,7 @@ impl Shell {
                 if let Some(open) = &self.menu {
                     popup::paint(&mut p, &open.menu);
                 }
+                self.paint_job(&mut p);
                 if let Some(dialog) = &self.dialog {
                     self.paint_dialog(&mut p, dialog);
                 }
@@ -3612,9 +4027,10 @@ impl Shell {
                 }
             }
         }
+        let chosen = self.selected_indices(Place::Desktop);
         for (index, icon) in self.icons.iter().enumerate() {
             let cell = self.icon_cell(index);
-            let selected = self.desktop_selected == Some(index);
+            let selected = chosen.contains(&index);
             let lines = Self::label_lines(&icon.label);
             if selected {
                 let hit = self.icon_hit(index);
@@ -3824,6 +4240,7 @@ impl Shell {
             }
             p.hline(header.left, header.right, header.bottom - 1, theme::BORDER);
         });
+        let chosen = self.selected_indices(Place::Explorer);
         with_clip(p, rows, |p| {
             for (row, index) in (e.scroll..e.entries.len()).enumerate() {
                 let entry = &e.entries[index];
@@ -3835,7 +4252,7 @@ impl Shell {
                     .rename
                     .as_ref()
                     .is_some_and(|r| r.place == Place::Explorer && r.index == index);
-                let selected = e.selected == Some(index);
+                let selected = chosen.contains(&index);
                 if selected {
                     // The whole row is selected.
                     theme::rounded(
@@ -3912,6 +4329,10 @@ impl Shell {
         let right = Rect::new(left.right + 2, status.top + 2, status.right, status.bottom);
         p.vline(right.left - 1, right.top + 2, right.bottom - 2, theme::BORDER);
         let (count_text, size) = match e.selected.and_then(|i| e.entries.get(i)) {
+            Some(_) if chosen.len() > 1 => (
+                format!("{} object(s) selected", chosen.len()),
+                size_text(chosen.iter().filter_map(|&i| e.entries.get(i)).map(|e| e.size).sum()),
+            ),
             Some(entry) => (
                 "1 object(s) selected".to_string(),
                 if entry.is_dir {
@@ -3925,7 +4346,7 @@ impl Shell {
                 size_text(e.entries.iter().map(|e| e.size).sum()),
             ),
         };
-        let count_text = if volume.is_some_and(|v| !v.writable()) {
+        let count_text = if volume.is_some_and(|v| !v.writable()) || e.zip.is_some() {
             format!("{count_text} (read-only)")
         } else {
             count_text
@@ -4154,6 +4575,9 @@ impl Shell {
             let rect = Self::dialog_edit_rect(dialog);
             p.mnemonic_text(r.left + 16, rect.top + 4, b"&Open:", theme::TEXT);
             paint_edit_box(p, rect, edit, false);
+        }
+        if let DialogKind::Extract { edit, .. } = &dialog.kind {
+            paint_edit_box(p, Self::dialog_edit_rect(dialog), edit, false);
         }
         for (index, (button, rect)) in Self::dialog_buttons(dialog).into_iter().enumerate() {
             let label = bytes(&Self::button_label(dialog, button));
