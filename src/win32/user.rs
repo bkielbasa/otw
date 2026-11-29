@@ -7401,6 +7401,15 @@ fn placement_shows_first(hidden: bool, show: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn thread_messages_wait_for_their_thread() {
+        let mut gui = crate::win32::GuiState::default();
+        let message = crate::win32::GuestMessage { hwnd: 0, message: 0x9000, wparam: 1, lparam: 2 };
+        gui.thread_posted.push_back((1, message));
+        assert!(super::messages_for(&gui, 0, 1));
+        assert!(!super::messages_for(&gui, 0, 4), "another thread's loop does not get it");
+    }
+
     #[allow(unused_imports)]
     use crate::platform as std;
     #[allow(unused_imports)]
