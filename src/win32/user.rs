@@ -1165,6 +1165,8 @@ fn builtin_proc<M: GuestMemory + ?Sized>(
 }
 
 pub const WM_DISPLAYCHANGE: u32 = 0x007E;
+/// How many values wsprintfA reads after its format.
+const WSPRINTF_VALUES: usize = 16;
 
 /// The host changed the screen's size to `width` x `height`: the program
 /// sees the new size at once (GetSystemMetrics, the work area), and each
@@ -4976,7 +4978,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
             _ => 3,
         },
         "GrayStringA" => 9,
-        "wsprintfA" => 8,
+        // (buffer, format, ...): cdecl, so as many values as a format
+        // may use are read (the caller pops them).
+        "wsprintfA" => 2 + WSPRINTF_VALUES,
         "SystemParametersInfoA" => 4,
         "BeginPaint" | "EndPaint" => 2,
         "BeginDeferWindowPos" => 1,
@@ -7233,6 +7237,20 @@ mod tests {
         assert_eq!(call(&mut memory, "ChangeDisplaySettingsA", &[0x1000, 0]), Some(0));
         assert_eq!(ctx.shared.borrow().gui.screen, (800, 600));
         assert_eq!(call(&mut memory, "GetSystemMetrics", &[0]), Some(800));
+    }
+
+    #[test]
+    fn wsprintf_reads_more_than_six_values() {
+        use crate::kernel::pe::ImportName;
+        let ctx = ApiContext::default();
+        let mut memory = Sparse(Default::default(), 1);
+        memory.write_bytes(0x2000, b"%d %d %d %d %d %d %d %dx%d\0");
+        let mut args = vec![0x3000, 0x2000];
+        args.extend(1..=9);
+        args.resize(2 + WSPRINTF_VALUES, 0);
+        let out = dispatch(&ctx, &mut memory, &ImportName::ByName("wsprintfA".into()), &args, 0).unwrap();
+        assert_eq!(out.arg_count, 0, "the caller pops its arguments");
+        assert_eq!(memory.read_bytes(0x3000, 18).unwrap(), b"1 2 3 4 5 6 7 8x9\0");
     }
 
     #[test]
