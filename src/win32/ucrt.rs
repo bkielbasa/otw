@@ -2815,7 +2815,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_mkdir" | "_wrmdir" | "remove" | "_wremove" => {
             let path = path_arg(memory, arg(0), name.starts_with("_w"));
-            let op = if name == "_mkdir" { FileOp::Write } else { FileOp::Delete };
+            let op = if name == "_mkdir" { FileOp::CreateFolder } else { FileOp::Delete };
             let result = crt::resolve(ctx, &path, op).map(|host| match name {
                 "_mkdir" => std::fs::create_dir(host),
                 "_wrmdir" => std::fs::remove_dir(host),

@@ -332,7 +332,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "SHCreateDirectory" => {
             let path = read_aw(memory, args[1]);
-            match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write) {
+            match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::CreateFolder) {
                 Ok(host) if std::fs::create_dir_all(&host).is_ok() => 0,
                 Ok(_) => 3, // ERROR_PATH_NOT_FOUND
                 Err(code) => code,

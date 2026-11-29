@@ -225,7 +225,7 @@ pub fn resolve_as(token: &Token, guest: &[u8], op: FileOp) -> Result<PathBuf, u3
         }
         Decision::Redirect(store) => {
             let target = host_path(store.as_bytes()).ok_or(3u32)?;
-            if op == FileOp::Write {
+            if matches!(op, FileOp::Write | FileOp::CreateFolder) {
                 if let Some(parent) = target.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }

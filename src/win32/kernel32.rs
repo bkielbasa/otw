@@ -1053,7 +1053,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "CreateDirectoryA" | "RemoveDirectoryA" => {
             let path = read_cstr(memory, args[0]);
-            let op = if name == "CreateDirectoryA" { FileOp::Write } else { FileOp::Delete };
+            let op = if name == "CreateDirectoryA" { FileOp::CreateFolder } else { FileOp::Delete };
             let result = match crt::resolve(ctx, &path, op) {
                 Ok(p) if name == "CreateDirectoryA" => std::fs::create_dir(p),
                 Ok(p) => std::fs::remove_dir(p),

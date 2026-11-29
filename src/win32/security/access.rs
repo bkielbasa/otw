@@ -11,6 +11,9 @@
 //!   delete. Likewise the top-level folders themselves (and `C:\Users`).
 //! - `C:\Users\<other>`: only elevated processes may even read.
 //! - `C:\Users\Public` and `C:\ProgramData`: everyone may do anything.
+//! - The root of drive C: itself, as on Windows: anyone may make a folder
+//!   there and change what is there, but only an elevated process may put
+//!   a new file there.
 //! - Anywhere else: allowed.
 //!
 //! The registry: `HKEY_LOCAL_MACHINE` is read-only unless elevated (the
@@ -41,15 +44,18 @@ pub enum FileOp {
     /// List a directory's contents.
     List,
     /// Create, open for writing, change attributes, be a rename's or a
-    /// copy's destination, make a directory.
+    /// copy's destination.
     Write,
+    /// Make a directory (allowed in places where files may not be made:
+    /// the root of drive C:).
+    CreateFolder,
     /// Delete, remove a directory, be a rename's source.
     Delete,
 }
 
 impl FileOp {
     fn writes(self) -> bool {
-        matches!(self, Self::Write | Self::Delete)
+        matches!(self, Self::Write | Self::CreateFolder | Self::Delete)
     }
 }
 
@@ -78,6 +84,8 @@ enum Area {
     Shared,
     /// Another profile (or anything else under `C:\Users`).
     OtherProfile,
+    /// A file or folder in the root of drive C: (not one of `TOPS`).
+    Root,
     Other,
 }
 
@@ -129,7 +137,7 @@ fn classify(token: &Token, parts: &[String]) -> Area {
         return Area::KernelOnly;
     }
     if parts.len() == 1 {
-        return if TOPS.contains(&top.as_str()) { Area::TopLevel } else { Area::Other };
+        return if TOPS.contains(&top.as_str()) { Area::TopLevel } else { Area::Root };
     }
     if SYSTEM_TOPS.contains(&top.as_str()) {
         return Area::System;
@@ -178,8 +186,8 @@ pub fn virtual_store_path(token: &Token, path: &str) -> Option<String> {
 }
 
 /// May `token` do `op` to the file or folder at `path` (a full guest
-/// path)? `virtual_exists` says whether a path in the virtual store exists
-/// (reads prefer it).
+/// path)? `virtual_exists` says whether a path exists (one in the virtual
+/// store: reads prefer it; one in the root of C:: it may be changed).
 pub fn file(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn(&str) -> bool) -> Decision {
     let Some(parts) = components(path) else {
         // Other drives (a CD's folder) are not protected.
@@ -195,6 +203,9 @@ pub fn file(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn(&str)
     match area {
         Area::KernelOnly => Decision::Deny,
         Area::Other | Area::OwnProfile | Area::Shared => Decision::Allow,
+        // A new file in the root (not a folder, not one already there).
+        Area::Root if op == FileOp::Write && !virtual_exists(path) => Decision::Deny,
+        Area::Root => Decision::Allow,
         Area::OtherProfile => Decision::Deny,
         Area::TopLevel | Area::PublicRoot => {
             if op.writes() {
@@ -210,10 +221,10 @@ pub fn file(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn(&str)
                 // added to it (`crt::virtual_dir`).
                 (FileOp::Read, Some(store)) if virtual_exists(&store) => Decision::Redirect(store),
                 (FileOp::Read | FileOp::List, _) => Decision::Allow,
-                (FileOp::Write, Some(store)) => Decision::Redirect(store),
+                (FileOp::Write | FileOp::CreateFolder, Some(store)) => Decision::Redirect(store),
                 // Only what the program put in the store can it delete.
                 (FileOp::Delete, Some(store)) if virtual_exists(&store) => Decision::Redirect(store),
-                (FileOp::Write | FileOp::Delete, _) => Decision::Deny,
+                (FileOp::Write | FileOp::CreateFolder | FileOp::Delete, _) => Decision::Deny,
             }
         }
     }
@@ -386,6 +397,28 @@ mod tests {
         assert_eq!(check(&bob, List, "C:\\Users"), Decision::Allow);
         // An elevated administrator may look into other profiles.
         assert_eq!(check(&user("Alice", 1000, true, true), Read, "C:\\Users\\Bob\\Desktop\\x"), Decision::Allow);
+    }
+
+    #[test]
+    fn the_root_of_c_takes_new_folders_but_not_new_files() {
+        // As Windows' ACL on C:\ has it: Authenticated Users may make
+        // folders there and change what is there, not add files.
+        let bob = user("Bob", 1001, false, false);
+        assert_eq!(check(&bob, Write, "C:\\evil.txt"), Decision::Deny);
+        assert_eq!(check(&bob, Write, "C:\\Games\\..\\evil.txt"), Decision::Deny);
+        assert_eq!(check(&bob, CreateFolder, "C:\\Games"), Decision::Allow);
+        assert_eq!(check(&bob, Write, "C:\\Games\\save.dat"), Decision::Allow);
+        let there = |path: &str| path.eq_ignore_ascii_case("C:\\notes.txt");
+        assert_eq!(file(&bob, Write, "C:\\notes.txt", &there), Decision::Allow, "one already there");
+        assert_eq!(check(&bob, Read, "C:\\boot.ini"), Decision::Allow);
+        assert_eq!(check(&bob, Delete, "C:\\Games"), Decision::Allow);
+        // The system's own folders are no place for a new folder either.
+        assert_eq!(check(&bob, CreateFolder, "C:\\WINDOWS\\EvilDir"), Decision::Deny);
+        assert_eq!(check(&bob, CreateFolder, "C:\\Users\\Mallory"), Decision::Deny);
+        assert_eq!(check(&bob, CreateFolder, "C:\\Users\\Bob\\Projects"), Decision::Allow);
+        // Elevated: anything.
+        assert_eq!(check(&user("Alice", 1000, true, true), Write, "C:\\evil.txt"), Decision::Allow);
+        assert_eq!(check(&Token::legacy(), Write, "C:\\AUTOEXEC.BAT"), Decision::Allow);
     }
 
     #[test]

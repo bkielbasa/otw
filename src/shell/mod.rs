@@ -897,7 +897,7 @@ impl Shell {
             // Where elevation would help, `denied_elevating` offers it.
             let why = match op {
                 FileOp::Read | FileOp::List => format!("You do not have permission to open {guest}."),
-                FileOp::Write | FileOp::Delete => format!("You need an administrator's permission to change {guest}."),
+                FileOp::Write | FileOp::CreateFolder | FileOp::Delete => format!("You need an administrator's permission to change {guest}."),
             };
             self.message(&name, &format!("Access is denied.\n\n{why}"));
             return true;
@@ -1633,7 +1633,8 @@ impl Shell {
         } else {
             volume.unique_name(&dir, "New Text Document", "txt")
         };
-        if self.denied_elevating(&join(&dir, &name), FileOp::Write, Elevated::Create { place, folder }) {
+        let op = if folder { FileOp::CreateFolder } else { FileOp::Write };
+        if self.denied_elevating(&join(&dir, &name), op, Elevated::Create { place, folder }) {
             return;
         }
         let result = if folder {
