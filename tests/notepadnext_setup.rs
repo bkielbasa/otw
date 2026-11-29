@@ -39,6 +39,7 @@ fn accounts(drive: &std::path::Path) {
 }
 
 #[test]
+#[ignore = "runs a real installer; `make test-real`"]
 fn notepadnext_installs_for_all_users_through_its_elevated_copy() {
     let Some(setup) = installer() else {
         return;
