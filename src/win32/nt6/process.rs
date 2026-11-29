@@ -175,9 +175,7 @@ impl Counters {
 
 /// The process's memory counters now, and the peaks so far.
 fn counters(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Counters {
-    let pages = vmem::working_set(ctx, memory, false);
-    let working_set = pages.len() as u64 * 0x1000;
-    let private = pages.iter().filter(|p| !p.shared).count() as u64 * 0x1000;
+    let (working_set, private) = vmem::working_set_size(ctx, memory);
     let mut shared = ctx.shared.borrow_mut();
     let peak = &mut shared.nt6.peak;
     peak.0 = peak.0.max(working_set);

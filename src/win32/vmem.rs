@@ -583,14 +583,7 @@ fn working_pages(state: &State, layout: &Layout) -> BTreeMap<u64, WorkingPage> {
 /// protection (asking images' section headers).
 pub fn working_set<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, protections: bool) -> Vec<WorkingPage> {
     use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
-    let mut images: Vec<(u32, u32)> = ctx.modules.borrow().iter().map(|m| (m.image_base, m.size)).collect();
-    if ctx.image_base != 0 && !images.iter().any(|&(b, _)| b == ctx.image_base) {
-        let pe = memory.read_u32(ctx.image_base + 0x3C).unwrap_or(0);
-        let size = memory.read_u32(ctx.image_base + pe + 80).unwrap_or(0);
-        if pe != 0 && size != 0 {
-            images.push((ctx.image_base, size));
-        }
-    }
+    let images = loaded_images(ctx, memory);
     let mapped = memory.mapped();
     let pages = {
         let shared = ctx.shared.borrow();
@@ -609,6 +602,118 @@ pub fn working_set<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, pr
         }
     }
     pages
+}
+
+/// How many pages the working set has, and how many of them are private:
+/// what `working_pages` lists, counted by ranges rather than page by page
+/// (GetProcessMemoryInfo, which Firefox asks for often: listing hundreds
+/// of thousands of pages held the process's lock for a tenth of a second
+/// each time, and the desktop waited).
+fn working_counts(state: &State, layout: &Layout) -> (u64, u64) {
+    let page = PAGE as u64;
+    let up = |v: u64| (v + page - 1) & !(page - 1);
+    // Ranges are [start, end) on page boundaries, as `working_pages` takes
+    // pages: the first of a range is its start (page aligned there), and
+    // `count` pages follow.
+    let span = |start: u64, bytes: u64| (start, start + up(bytes.max(1)));
+    // The reservations' committed pages (private, and first: a page there
+    // is private whatever else holds it).
+    let mut reserved: Vec<(u64, u64)> = Vec::new();
+    for (&base, region) in &state.regions {
+        let mut run: Option<u64> = None;
+        for (index, &protect) in region.pages.iter().enumerate().chain(core::iter::once((region.pages.len(), &0))) {
+            let at = base as u64 + index as u64 * page;
+            match (protect != 0, run) {
+                (true, None) => run = Some(at),
+                (false, Some(start)) => {
+                    reserved.push((start, at));
+                    run = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    for region in state.high.values() {
+        reserved.extend(region.chunks.iter().filter(|(_, &length)| length > 0).map(|(&start, &length)| span(start, length)));
+    }
+    let images: Vec<(u64, u64)> = layout.images.iter().filter(|(_, size)| *size > 0).map(|&(base, size)| span(base as u64, size as u64)).collect();
+    // The heap's blocks and the rest of what is mapped (private, after the
+    // images).
+    let mut rest: Vec<(u64, u64)> = layout
+        .heap_blocks
+        .iter()
+        .map(|&(block, size)| (block as u64 & !(page - 1), up(block as u64 + size.max(1) as u64)))
+        .collect();
+    let mut skip: Vec<(u64, u64)> = state.regions.iter().map(|(&b, r)| (b as u64, b as u64 + r.size as u64)).collect();
+    skip.extend(state.high.iter().map(|(&b, r)| (b, b + r.size)));
+    skip.extend(state.high.values().filter_map(|r| r.alias).map(|a| (a as u64, a as u64 + ALIAS_SIZE as u64)));
+    skip.extend(layout.images.iter().map(|&(b, s)| (b as u64, b as u64 + s as u64)));
+    skip.extend(layout.heap_ranges.iter().map(|&(b, s)| (b as u64, b as u64 + s as u64)));
+    // A page is skipped when it starts inside a skipped range.
+    let skip = merge(skip.into_iter().map(|(b, e)| (up(b), up(e))).collect());
+    for &(start, last) in layout.mapped {
+        let (mut from, end) = (start & !(page - 1), (last & !(page - 1)) + page);
+        let first = from;
+        for &(b, e) in skip.iter().filter(|&&(b, e)| e > first && b < end) {
+            if b > from {
+                rest.push((from, b));
+            }
+            from = from.max(e);
+        }
+        if from < end {
+            rest.push((from, end));
+        }
+    }
+    let size = |ranges: Vec<(u64, u64)>| merge(ranges).iter().map(|(b, e)| e - b).sum::<u64>() / page;
+    let reserved_pages = size(reserved.clone());
+    let with_images = size(reserved.iter().chain(&images).copied().collect());
+    let all = size(reserved.into_iter().chain(images).chain(rest).collect());
+    // Shared: an image's pages no reservation has.
+    let shared = with_images - reserved_pages;
+    (all, all - shared)
+}
+
+/// Ranges [start, end) sorted and joined where they touch or overlap.
+fn merge(mut ranges: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    ranges.retain(|(b, e)| e > b);
+    ranges.sort_unstable();
+    let mut merged: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
+    for (b, e) in ranges {
+        match merged.last_mut() {
+            Some(last) if b <= last.1 => last.1 = last.1.max(e),
+            _ => merged.push((b, e)),
+        }
+    }
+    merged
+}
+
+/// The working set's size and private part in bytes (GetProcessMemoryInfo).
+pub fn working_set_size<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> (u64, u64) {
+    use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
+    let images = loaded_images(ctx, memory);
+    let mapped = memory.mapped();
+    let shared = ctx.shared.borrow();
+    let heap_blocks = shared.heap.blocks();
+    let mut heap_ranges = vec![(HEAP_BASE, HEAP_SIZE)];
+    if shared.x64 {
+        heap_ranges.push((HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE));
+    }
+    let layout = Layout { images: &images, heap_blocks: &heap_blocks, heap_ranges: &heap_ranges, mapped: &mapped };
+    let (all, private) = working_counts(&shared.vmem, &layout);
+    (all * PAGE as u64, private * PAGE as u64)
+}
+
+/// The process's images: base and size.
+fn loaded_images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Vec<(u32, u32)> {
+    let mut images: Vec<(u32, u32)> = ctx.modules.borrow().iter().map(|m| (m.image_base, m.size)).collect();
+    if ctx.image_base != 0 && !images.iter().any(|&(b, _)| b == ctx.image_base) {
+        let pe = memory.read_u32(ctx.image_base + 0x3C).unwrap_or(0);
+        let size = memory.read_u32(ctx.image_base + pe + 80).unwrap_or(0);
+        if pe != 0 && size != 0 {
+            images.push((ctx.image_base, size));
+        }
+    }
+    images
 }
 
 const _: u32 = MEM_DECOMMIT;
@@ -716,5 +821,33 @@ mod tests {
         // HeapCreate(HEAP_CREATE_ENABLE_EXECUTE).
         ctx.shared.borrow_mut().vmem.executable_heap = true;
         assert_eq!(executable(&ctx, &mut space, block as u64 + 0x1000), Some(true));
+    }
+
+    #[test]
+    fn the_working_set_is_counted_as_it_is_listed() {
+        // GetProcessMemoryInfo counts by ranges what QueryWorkingSet lists
+        // page by page: the same numbers, overlaps and all.
+        let mut state = State::default();
+        // A reservation with committed runs (0 is reserved only).
+        let pages = vec![0x04, 0x04, 0, 0x02, 0, 0, 0x40, 0x04];
+        state.regions.insert(0x10_0000, Region { size: pages.len() as u32 * PAGE, protect: 0x04, pages });
+        // A high one with two committed pieces (one not a whole page) and
+        // a low mirror.
+        let mut chunks = BTreeMap::new();
+        chunks.insert(0x1_0000_0000u64, 0x3000u64);
+        chunks.insert(0x1_0001_0000u64, 0x1800u64);
+        state.high.insert(0x1_0000_0000, HighRegion { size: 0x10_0000, alias: Some(0x0800_0000), chunks });
+        // An image overlapping the reservation's last pages, heap blocks
+        // (two in one page, one across pages) and mapped memory over all
+        // of it.
+        let images = [(0x10_6000u32, 0x5800u32)];
+        let heap_blocks = [(0x40_0010u32, 0x20u32), (0x40_0100, 0x10), (0x40_2ff0, 0x20)];
+        let heap_ranges = [(0x40_0000u32, 0x10_0000u32)];
+        let mapped = [(0xF_0000u64, 0x12_0FFFu64), (0x40_0000, 0x40_FFFF), (0x0800_0000, 0x0800_2FFF), (0x2000_0800, 0x2000_17FF)];
+        let layout = Layout { images: &images, heap_blocks: &heap_blocks, heap_ranges: &heap_ranges, mapped: &mapped };
+        let listed = working_pages(&state, &layout);
+        let private = listed.values().filter(|p| !p.shared).count() as u64;
+        assert_eq!(working_counts(&state, &layout), (listed.len() as u64, private));
+        assert!(private < listed.len() as u64, "some pages are an image's");
     }
 }
