@@ -674,3 +674,158 @@ mod tests {
         assert!(!dep_for("AlwaysOff", true, NX_COMPAT));
     }
 }
+
+/// Small PE files for tests: a DLL (or program) with the imports and
+/// exports a test needs, and nothing else.
+#[cfg(test)]
+pub mod testing {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    /// A PE file (64-bit or 32-bit) importing `imports` (DLL, functions)
+    /// and exporting `exports` by name. `dll`: a DLL, else a program.
+    pub fn pe(is64: bool, dll: bool, imports: &[(&str, &[&str])], exports: &[&str]) -> Vec<u8> {
+        const SECTION_RVA: u32 = 0x1000;
+        const RAW: usize = 0x200;
+        let mut data: Vec<u8> = vec![0xC3; 16]; // the exported functions: `ret`
+        let rva = |data: &Vec<u8>| SECTION_RVA + data.len() as u32;
+        let align = |data: &mut Vec<u8>| data.resize((data.len() + 7) & !7, 0);
+        let put32 = |data: &mut Vec<u8>, at: usize, value: u32| data[at..at + 4].copy_from_slice(&value.to_le_bytes());
+
+        // Exports: the directory, its tables, the names.
+        let mut export = (0, 0);
+        if !exports.is_empty() {
+            let mut sorted: Vec<&str> = exports.to_vec();
+            sorted.sort_unstable();
+            align(&mut data);
+            let directory = data.len();
+            data.resize(directory + 40, 0);
+            let functions = rva(&data);
+            for _ in &sorted {
+                data.extend_from_slice(&SECTION_RVA.to_le_bytes());
+            }
+            let names = rva(&data);
+            let names_at = data.len();
+            data.resize(names_at + sorted.len() * 4, 0);
+            let ordinals = rva(&data);
+            for index in 0..sorted.len() {
+                data.extend_from_slice(&(index as u16).to_le_bytes());
+            }
+            let module_name = rva(&data);
+            data.extend_from_slice(b"TEST.dll\0");
+            for (index, name) in sorted.iter().enumerate() {
+                let at = rva(&data);
+                put32(&mut data, names_at + index * 4, at);
+                data.extend_from_slice(name.as_bytes());
+                data.push(0);
+            }
+            put32(&mut data, directory + 12, module_name);
+            put32(&mut data, directory + 16, 1);
+            put32(&mut data, directory + 20, sorted.len() as u32);
+            put32(&mut data, directory + 24, sorted.len() as u32);
+            put32(&mut data, directory + 28, functions);
+            put32(&mut data, directory + 32, names);
+            put32(&mut data, directory + 36, ordinals);
+            // The functions themselves lie before the directory: not
+            // forwarders.
+            export = (SECTION_RVA + directory as u32, rva(&data) - (SECTION_RVA + directory as u32));
+        }
+
+        // Imports: the descriptors, then each DLL's lookup table, address
+        // table, hint/name entries and name.
+        let mut import_rva = 0;
+        if !imports.is_empty() {
+            align(&mut data);
+            let descriptors = data.len();
+            import_rva = rva(&data);
+            data.resize(descriptors + (imports.len() + 1) * 20, 0);
+            let slot = if is64 { 8 } else { 4 };
+            for (index, (dll, names)) in imports.iter().enumerate() {
+                let mut hints = Vec::new();
+                for name in names.iter() {
+                    align(&mut data);
+                    hints.push(rva(&data));
+                    data.extend_from_slice(&[0, 0]);
+                    data.extend_from_slice(name.as_bytes());
+                    data.push(0);
+                }
+                align(&mut data);
+                let dll_name = rva(&data);
+                data.extend_from_slice(dll.as_bytes());
+                data.push(0);
+                let mut tables = [0u32; 2];
+                for table in &mut tables {
+                    align(&mut data);
+                    *table = rva(&data);
+                    for hint in &hints {
+                        data.extend_from_slice(&(*hint as u64).to_le_bytes()[..slot]);
+                    }
+                    data.extend_from_slice(&vec![0; slot]);
+                }
+                let at = descriptors + index * 20;
+                put32(&mut data, at, tables[0]);
+                put32(&mut data, at + 12, dll_name);
+                put32(&mut data, at + 16, tables[1]);
+            }
+        }
+
+        let raw_size = (data.len() + 0x1FF) & !0x1FF;
+        data.resize(raw_size, 0);
+        let mut file = vec![0u8; RAW];
+        let put16 = |file: &mut Vec<u8>, at: usize, value: u16| file[at..at + 2].copy_from_slice(&value.to_le_bytes());
+        file[0..2].copy_from_slice(b"MZ");
+        put32(&mut file, 0x3C, 0x40);
+        file[0x40..0x44].copy_from_slice(b"PE\0\0");
+        let optional_size = if is64 { 0xF0 } else { 0xE0 };
+        put16(&mut file, 0x44, if is64 { 0x8664 } else { 0x14C });
+        put16(&mut file, 0x46, 1);
+        put16(&mut file, 0x54, optional_size);
+        put16(&mut file, 0x56, if dll { 0x2022 } else { 0x0022 });
+        let o = 0x58;
+        put16(&mut file, o, if is64 { 0x20B } else { 0x10B });
+        if is64 {
+            put32(&mut file, o + 24, if dll { 0x1800_0000 } else { 0x40_0000 });
+        } else {
+            put32(&mut file, o + 28, if dll { 0x1000_0000 } else { 0x40_0000 });
+        }
+        put32(&mut file, o + 32, 0x1000);
+        put32(&mut file, o + 36, 0x200);
+        put16(&mut file, o + 40, 6);
+        put16(&mut file, o + 48, 6);
+        put32(&mut file, o + 56, SECTION_RVA + ((raw_size as u32 + 0xFFF) & !0xFFF));
+        put32(&mut file, o + 60, RAW as u32);
+        put16(&mut file, o + 68, 2);
+        let directories = if is64 { o + 112 } else { o + 96 };
+        put32(&mut file, directories - 4, 16);
+        put32(&mut file, directories, export.0);
+        put32(&mut file, directories + 4, export.1);
+        put32(&mut file, directories + 8, import_rva);
+        put32(&mut file, directories + 12, if import_rva != 0 { (imports.len() as u32 + 1) * 20 } else { 0 });
+        let section = o + optional_size as usize;
+        file[section..section + 8].copy_from_slice(b".data\0\0\0");
+        put32(&mut file, section + 8, raw_size as u32);
+        put32(&mut file, section + 12, SECTION_RVA);
+        put32(&mut file, section + 16, raw_size as u32);
+        put32(&mut file, section + 20, RAW as u32);
+        put32(&mut file, section + 36, 0xE000_0060);
+        file.extend_from_slice(&data);
+        file
+    }
+
+    #[test]
+    fn test_files_parse_with_their_imports_and_exports() {
+        for is64 in [false, true] {
+            let bytes = pe(is64, true, &[("MSVCP140.dll", &["?a@@YAXXZ", "b"]), ("KERNEL32.dll", &["Sleep"])], &["one", "two"]);
+            let image = super::PeImage::parse(bytes).unwrap();
+            assert_eq!(image.is64, is64);
+            assert_eq!(image.imports.len(), 2);
+            assert_eq!(image.imports[0].dll, "MSVCP140.dll");
+            assert_eq!(image.imports[0].names, [super::ImportName::ByName("?a@@YAXXZ".into()), super::ImportName::ByName("b".into())]);
+            let exports = image.export_directory.as_ref().unwrap();
+            assert!(exports.rva_for_name("one").is_some() && exports.rva_for_name("two").is_some());
+            assert!(exports.forwarder_for_index(0).is_none());
+        }
+    }
+}
