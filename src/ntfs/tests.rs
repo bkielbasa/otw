@@ -839,7 +839,7 @@ fn hard_links_dos_names_and_posix_names() {
 }
 
 #[test]
-fn reparse_points_are_reported_not_followed() {
+fn reparse_points_without_a_target_are_reported_not_followed() {
     let (volume, fs) = fresh();
     fs.create_dir("/Junction").unwrap();
     fs.write_file("/symlink.txt", b"").unwrap();
@@ -860,8 +860,93 @@ fn reparse_points_are_reported_not_followed() {
     assert_ne!(j.attributes & FILE_ATTRIBUTE_REPARSE_POINT, 0);
     assert!(matches!(fs2.list("/Junction"), Err(NtfsError::ReparsePoint(_, IO_REPARSE_TAG_MOUNT_POINT))));
     assert!(matches!(fs2.read_file("/Junction/x"), Err(NtfsError::ReparsePoint(..))));
-    assert!(matches!(fs2.read_file("/symlink.txt"), Err(NtfsError::ReparsePoint(_, IO_REPARSE_TAG_SYMLINK))));
+    // Cut short (no flags, no names): an error, not followed.
+    assert!(matches!(fs2.read_file("/symlink.txt"), Err(NtfsError::Corrupt(_))));
     assert!(matches!(fs.write_file("/symlink.txt", b"x"), Err(NtfsError::ReparsePoint(..))));
+}
+
+/// A link's reparse data as Windows writes it (substitute name, then the
+/// print name).
+fn link_data(tag: u32, substitute: &str, relative: bool) -> Vec<u8> {
+    let sub: Vec<u8> = substitute.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut body = Vec::new();
+    for value in [0u16, sub.len() as u16, sub.len() as u16 + 2, sub.len() as u16] {
+        body.extend(value.to_le_bytes());
+    }
+    if tag == IO_REPARSE_TAG_SYMLINK {
+        body.extend(u32::from(relative).to_le_bytes());
+    }
+    body.extend(&sub);
+    body.extend([0, 0]);
+    body.extend(&sub);
+    body.extend([0, 0]);
+    let mut data = tag.to_le_bytes().to_vec();
+    data.extend((body.len() as u16).to_le_bytes());
+    data.extend([0, 0]);
+    data.extend(body);
+    data
+}
+
+/// Make the file or folder at `path` a link with this reparse data.
+fn make_link(fs: &NtfsFileSystem, path: &str, data: Vec<u8>) {
+    edit_record(fs, path, |image| {
+        image.add(resident(ATTR_REPARSE_POINT, "", data));
+        image.remove(ATTR_DATA, &[]);
+    });
+}
+
+#[test]
+fn junctions_and_symbolic_links_are_followed_within_the_volume() {
+    // As on a Windows 11 disk: C:\Documents and Settings (a junction to
+    // C:\Users), C:\Users\All Users (a symbolic link to C:\ProgramData),
+    // and links made by hand, relative ones too.
+    let (volume, fs) = fresh();
+    for dir in ["/Users", "/Users/Public", "/ProgramData", "/ProgramData/App", "/Documents and Settings", "/Users/All Users", "/Test", "/Test/Sub", "/Loop"] {
+        fs.create_dir(dir).unwrap();
+    }
+    fs.write_file("/ProgramData/App/settings.ini", b"a=1").unwrap();
+    fs.write_file("/Test/target.txt", b"the target").unwrap();
+    fs.write_file("/Test/Sub/up.txt", b"").unwrap();
+    fs.write_file("/Test/absolute.txt", b"").unwrap();
+    make_link(&fs, "/Documents and Settings", link_data(IO_REPARSE_TAG_MOUNT_POINT, "\\??\\C:\\Users", false));
+    make_link(&fs, "/Users/All Users", link_data(IO_REPARSE_TAG_SYMLINK, "\\??\\C:\\ProgramData", false));
+    make_link(&fs, "/Test/Sub/up.txt", link_data(IO_REPARSE_TAG_SYMLINK, "..\\target.txt", true));
+    make_link(&fs, "/Test/absolute.txt", link_data(IO_REPARSE_TAG_SYMLINK, "\\??\\C:\\Test\\target.txt", false));
+    make_link(&fs, "/Loop", link_data(IO_REPARSE_TAG_MOUNT_POINT, "\\??\\C:\\Loop", false));
+    let fs2 = reopen(&volume);
+    // Listed through the link: the target's contents.
+    let mut users = names(&fs2, "/Documents and Settings");
+    users.sort();
+    assert_eq!(users, ["All Users", "Public"]);
+    assert_eq!(names(&fs2, "/Users/All Users/App"), ["settings.ini"]);
+    assert_eq!(fs2.read_file("/Documents and Settings/All Users/App/settings.ini").unwrap(), b"a=1");
+    assert_eq!(fs2.read_file("/Test/Sub/up.txt").unwrap(), b"the target");
+    assert_eq!(fs2.read_file("/Test/absolute.txt").unwrap(), b"the target");
+    // The link itself is what its entry describes (as GetFileAttributes
+    // and FindFirstFile do).
+    let link = fs2.entry("/Documents and Settings").unwrap();
+    assert_eq!(link.reparse_tag, IO_REPARSE_TAG_MOUNT_POINT);
+    assert_ne!(link.attributes & FILE_ATTRIBUTE_REPARSE_POINT, 0);
+    assert_eq!(fs2.entry("/Users/All Users/App/settings.ini").unwrap().size, 3);
+    // A link to itself ends, as an error.
+    assert!(matches!(fs2.list("/Loop"), Err(NtfsError::Corrupt(_))));
+    // Writing through a link is refused (only reading follows links).
+    assert!(matches!(fs.write_file("/Documents and Settings/x.txt", b"x"), Err(NtfsError::ReparsePoint(..))));
+}
+
+#[test]
+fn named_streams_are_read_by_name() {
+    // `file.txt:stream` (and `:stream:$DATA`), as CreateFile opens them.
+    let (volume, fs) = fresh();
+    fs.write_file("/ads.txt", b"visible").unwrap();
+    edit_record(&fs, "/ads.txt", |image| image.add(resident(ATTR_DATA, "secret", b"hidden data".to_vec())));
+    let fs2 = reopen(&volume);
+    assert_eq!(fs2.read_file("/ads.txt").unwrap(), b"visible");
+    assert_eq!(fs2.read_file("/ads.txt:secret").unwrap(), b"hidden data");
+    assert_eq!(fs2.read_file("/ads.txt:secret:$DATA").unwrap(), b"hidden data");
+    assert_eq!(fs2.entry("/ads.txt:secret").unwrap().size, 11);
+    assert!(matches!(fs2.read_file("/ads.txt:other"), Err(NtfsError::NotFound(_))));
+    assert_eq!(names(&fs2, "/"), ["ads.txt"], "streams are not files of their own");
 }
 
 #[test]

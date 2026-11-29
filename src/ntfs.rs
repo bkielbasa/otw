@@ -7,7 +7,10 @@
 //! lists, resident and non-resident attributes, sparse and LZNT1
 //! compressed data, directory indexes ($INDEX_ROOT and $INDEX_ALLOCATION
 //! B-trees in $UpCase order), Win32, DOS and POSIX names, times, file
-//! attributes, hard links and reparse points (reported, never followed).
+//! attributes, hard links, named data streams (`file:stream`), reparse
+//! points: symbolic links and junctions followed for reading within the
+//! volume (`link`), files compressed by Windows' overlay filter read
+//! (`wof`), others reported.
 //!
 //! The volume's bytes are not trusted: every structure is checked before
 //! it is used, and loops are bounded (no cycles in index trees, a limit on
@@ -22,6 +25,7 @@
 //! reads through the same `Volume` as FAT32.
 
 mod index;
+mod link;
 mod lznt1;
 mod record;
 mod wof;
@@ -188,6 +192,19 @@ pub fn nt_time(unix: u64) -> u64 {
 }
 
 /// The parts of a path, `.` and `..` resolved.
+/// A path to a named data stream (`file.txt:stream`, or
+/// `file.txt:stream:$DATA`): the file's path and the stream's name.
+fn split_stream(path: &str) -> Option<(&str, Vec<u16>)> {
+    let name_at = path.rfind(['\\', '/']).map_or(0, |i| i + 1);
+    let colon = name_at + path[name_at..].find(':')?;
+    let stream = &path[colon + 1..];
+    let stream = stream.strip_suffix(":$DATA").or_else(|| stream.strip_suffix(":$data")).unwrap_or(stream);
+    if stream.is_empty() || stream.contains(':') {
+        return None;
+    }
+    Some((&path[..colon], stream.encode_utf16().collect()))
+}
+
 fn normalize_path(path: &str) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
     for part in path.split(['\\', '/']) {
@@ -935,6 +952,54 @@ impl NtfsFileSystem {
     }
 
     /// The file at `path`, and the name it was found by (None: the root).
+    /// The file at `path` for reading: links (symbolic links and
+    /// junctions) on the way are followed within the volume, the last one
+    /// too when `follow_last` (`link::target`).
+    pub(crate) fn resolve_following(&self, path: &str, follow_last: bool) -> Result<(Inode, Option<FileName>), NtfsError> {
+        let mut parts = normalize_path(path);
+        let mut hops = 0;
+        'again: loop {
+            let mut inode = self.root()?.0;
+            let mut found = None;
+            for i in 0..parts.len() {
+                if !inode.is_directory() {
+                    return Err(NtfsError::NotADirectory(parts[..i].join("\\")));
+                }
+                let Some((next, name)) = self.lookup(&inode, &parts[i])? else {
+                    return Err(NtfsError::NotFound(path.to_string()));
+                };
+                let tag = next.reparse_tag();
+                if link::is_link(tag) && (i + 1 < parts.len() || follow_last) {
+                    hops += 1;
+                    if hops > link::MAX_HOPS {
+                        return Err(NtfsError::Corrupt(format!("{path}: too many links")));
+                    }
+                    let data = next.stream(ATTR_REPARSE_POINT, &[])?.ok_or_else(|| corrupt("a link without its target"))?;
+                    let data = self.read_attr(&data, 0, data.size().min(16 * 1024) as usize)?;
+                    let target = link::target(&data).map_err(|e| match e {
+                        NtfsError::Unsupported(_) => NtfsError::ReparsePoint(parts[..=i].join("\\"), tag),
+                        other => other,
+                    })?;
+                    let mut joined = match target {
+                        link::Target::Volume(target) => target,
+                        // Relative to the folder the link is in.
+                        link::Target::Relative(target) => {
+                            let mut base = parts[..i].to_vec();
+                            base.extend(target);
+                            normalize_path(&base.join("\\"))
+                        }
+                    };
+                    joined.extend_from_slice(&parts[i + 1..]);
+                    parts = joined;
+                    continue 'again;
+                }
+                inode = next;
+                found = Some(name);
+            }
+            return Ok((inode, found));
+        }
+    }
+
     pub(crate) fn resolve(&self, path: &str) -> Result<(Inode, Option<FileName>), NtfsError> {
         let mut inode = self.root()?.0;
         let mut found = None;
@@ -1027,7 +1092,7 @@ impl NtfsFileSystem {
     /// names given as the short names), the volume's metafiles left out of
     /// the root.
     pub fn list(&self, path: &str) -> Result<Vec<NtfsEntry>, NtfsError> {
-        let (dir, _) = self.resolve(path)?;
+        let (dir, _) = self.resolve_following(path, true)?;
         if !dir.is_directory() {
             return Err(NtfsError::NotADirectory(path.to_string()));
         }
@@ -1068,7 +1133,16 @@ impl NtfsFileSystem {
 
     /// The entry at `path` (the root is a directory with no name).
     pub fn entry(&self, path: &str) -> Result<NtfsEntry, NtfsError> {
-        let (inode, found) = self.resolve(path)?;
+        if let Some((file, stream)) = split_stream(path) {
+            let (inode, _) = self.resolve_following(file, true)?;
+            let data = inode.stream(ATTR_DATA, &stream)?.ok_or_else(|| NtfsError::NotFound(path.to_string()))?;
+            let mut entry = self.entry(file)?;
+            entry.name = path.rsplit(['\\', '/']).next().unwrap_or(path).to_string();
+            entry.short_name.clear();
+            entry.size = data.size();
+            return Ok(entry);
+        }
+        let (inode, found) = self.resolve_following(path, false)?;
         let Some(found) = found else {
             return Ok(self.describe(&inode, String::new(), String::new()));
         };
@@ -1086,7 +1160,15 @@ impl NtfsFileSystem {
 
     /// A file's contents (its unnamed data stream).
     pub fn read_file(&self, path: &str) -> Result<Vec<u8>, NtfsError> {
-        let (inode, _) = self.resolve(path)?;
+        if let Some((file, stream)) = split_stream(path) {
+            let (inode, _) = self.resolve_following(file, true)?;
+            let data = inode.stream(ATTR_DATA, &stream)?.ok_or_else(|| NtfsError::NotFound(path.to_string()))?;
+            if data.size() > MAX_READ {
+                return Err(NtfsError::TooLarge(data.size()));
+            }
+            return self.read_attr(&data, 0, data.size() as usize);
+        }
+        let (inode, _) = self.resolve_following(path, true)?;
         if inode.is_directory() {
             return Err(NtfsError::IsADirectory(path.to_string()));
         }
@@ -1128,7 +1210,7 @@ impl NtfsFileSystem {
 
     /// Part of a file: up to `len` bytes from `offset`.
     pub fn read_file_at(&self, path: &str, offset: u64, len: usize) -> Result<Vec<u8>, NtfsError> {
-        let (inode, _) = self.resolve(path)?;
+        let (inode, _) = self.resolve_following(path, true)?;
         if inode.is_directory() {
             return Err(NtfsError::IsADirectory(path.to_string()));
         }

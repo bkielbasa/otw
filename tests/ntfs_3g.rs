@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use otw_vm::ntfs::{MemoryVolume, NtfsError, NtfsFileSystem, FILE_ATTRIBUTE_COMPRESSED};
+use otw_vm::ntfs::{MemoryVolume, NtfsFileSystem, FILE_ATTRIBUTE_COMPRESSED};
 
 fn tool(name: &str) -> Option<PathBuf> {
     ["/usr/sbin", "/sbin", "/usr/bin", "/bin"].iter().map(|dir| Path::new(dir).join(name)).find(|p| p.exists())
@@ -217,7 +217,9 @@ fn volumes_ntfs_3g_wrote_read_back_the_same() {
     assert!(packed.allocated < packed.size / 2, "{packed:?}");
     assert_eq!(fs.entry("hello.txt").unwrap().links, 2);
     assert_eq!(fs.read_file("docs/HARDLINK.TXT").unwrap(), b"Hello from ntfs-3g\r\n");
-    assert!(matches!(fs.read_file("winlink.txt"), Err(NtfsError::ReparsePoint(_, 0xa000_000c))));
+    // A Windows symbolic link (relative) is followed for reading; its
+    // entry is the link's own.
+    assert_eq!(fs.read_file("winlink.txt").unwrap(), b"Hello from ntfs-3g\r\n");
     assert_eq!(fs.entry("winlink.txt").unwrap().reparse_tag, 0xa000_000c);
     let listed = fs.list("").unwrap();
     let dos = listed.iter().find(|e| e.name == "A long file name.txt").unwrap();
