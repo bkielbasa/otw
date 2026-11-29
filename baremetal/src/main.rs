@@ -40,6 +40,7 @@ mod uefi;
 mod update;
 mod vga;
 mod umip;
+mod usb;
 mod user;
 mod virtio_net;
 
@@ -280,6 +281,9 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
     if option_env!("OTW_PROFILE").is_some_and(|v| v != "0") {
         profile::start();
     }
+    // USB keyboards and mice (and what else is plugged in), found and
+    // driven by tasks of their own.
+    usb::start(&pci::scan());
     if !net::init(&pci::scan()) {
         log!("OTW kernel: no network card this kernel drives");
     }

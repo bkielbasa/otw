@@ -1,6 +1,6 @@
 //! The desktop: OTW's own shell (`otw_vm::shell`), the same code as on
-//! Linux, drawn on the framebuffer and driven by the PS/2 keyboard and
-//! mouse.
+//! Linux, drawn on the framebuffer and driven by the PS/2 or USB keyboard
+//! and mouse.
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -395,7 +395,7 @@ impl Desktop {
         self.follow_screen();
         let pointer_before = self.input.pointer;
         let dirty_before = self.dirty;
-        while let Some(byte) = io::ps2_poll() {
+        while let Some(byte) = io::ps2_poll().or_else(crate::usb::poll_input) {
             self.dirty |= self.handle(byte);
         }
         self.dirty |= self.shell.clock_changed();
@@ -689,104 +689,122 @@ impl Desktop {
                 let [flags, dx, dy] = input.packet;
                 let dx = dx as i32 - if flags & 0x10 != 0 { 256 } else { 0 };
                 let dy = dy as i32 - if flags & 0x20 != 0 { 256 } else { 0 };
-                let (x, y) = ((input.pointer.0 + dx).clamp(0, width - 1), (input.pointer.1 - dy).clamp(0, height - 1));
-                let moved = (x, y) != input.pointer;
-                input.pointer = (x, y);
-                let held = input.buttons;
-                // A move needs a frame only if the shell changed (dragging,
-                // hovering); otherwise only the pointer is drawn again.
-                let mut changed = moved && self.shell.pointer_move(x, y);
-                if moved && !self.shell.secure_shown() && (held != 0 || self.over_program(x, y)) {
-                    self.to_program(RawInput::Move { x, y });
-                }
-                let tasks = self.tasks();
-                for (bit, button, number) in [(1u8, Button::Left, 0u8), (2u8, Button::Right, 1u8)] {
-                    let now = flags & bit != 0;
-                    let before = held & bit != 0;
-                    if now == before {
-                        continue;
-                    }
-                    let over = self.over_program(x, y);
-                    let outcome = if now {
-                        self.shell.set_modifiers(self.input.mods);
-                        self.shell.pointer_down(x, y, button, over, &tasks)
-                    } else {
-                        self.shell.pointer_up(x, y, button, over)
-                    };
-                    if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
-                        log!("OTW kernel: [input] {button:?} {} at {x},{y} over {over}: {outcome:?}, menu {}, focus {}", if now { "down" } else { "up" }, self.shell.menu_open(), self.shell.has_focus());
-                    }
-                    if let (PointerOutcome::Task(index), true) = (outcome, now) {
-                        self.activate_task(index);
-                    }
-                    if matches!(outcome, PointerOutcome::Unhandled) && self.has_programs() {
-                        if now {
-                            self.shell.focus_program();
-                            self.program_pressed = true;
-                        }
-                        self.to_program(RawInput::Button { x, y, button: number, down: now });
-                    }
-                    changed = true;
-                }
-                self.input.buttons = flags & 7;
-                if flags & 7 == 0 {
-                    self.program_pressed = false;
-                }
-                changed
+                let (x, y) = input.pointer;
+                self.pointer(x + dx, y - dy, flags & 7)
+            }
+            // USB mice and tablets (`crate::usb`).
+            Input::Pointer { dx, dy, buttons } => self.pointer(self.input.pointer.0 + dx, self.input.pointer.1 + dy, buttons),
+            Input::Tablet { x, y, buttons } => {
+                let scale = |v: u16, size: i32| (v as i64 * (size as i64 - 1) / 0x7FFF) as i32;
+                self.pointer(scale(x, width), scale(y, height), buttons)
             }
             Input::Key(0xE0) => {
                 self.input.extended = true;
                 false
             }
-            Input::Key(code) => {
-                let extended = core::mem::take(&mut self.input.extended);
-                let released = code & 0x80 != 0;
-                let scan = code & 0x7F;
-                match scan {
-                    0x2A | 0x36 => self.input.mods.shift = !released,
-                    0x1D => self.input.mods.ctrl = !released,
-                    0x38 => self.input.mods.alt = !released,
-                    _ => {}
+            Input::Key(code) => self.key(code),
+        }
+    }
+
+    /// The pointer is at (x, y) (kept on the screen) with `flags`' buttons
+    /// down (bit 0 left, 1 right).
+    fn pointer(&mut self, x: i32, y: i32, flags: u8) -> bool {
+        let (width, height) = (self.width, self.height);
+        let input = &mut self.input;
+        let (x, y) = (x.clamp(0, width - 1), y.clamp(0, height - 1));
+        let moved = (x, y) != input.pointer;
+        input.pointer = (x, y);
+        let held = input.buttons;
+        // A move needs a frame only if the shell changed (dragging,
+        // hovering); otherwise only the pointer is drawn again.
+        let mut changed = moved && self.shell.pointer_move(x, y);
+        if moved && !self.shell.secure_shown() && (held != 0 || self.over_program(x, y)) {
+            self.to_program(RawInput::Move { x, y });
+        }
+        let tasks = self.tasks();
+        for (bit, button, number) in [(1u8, Button::Left, 0u8), (2u8, Button::Right, 1u8)] {
+            let now = flags & bit != 0;
+            let before = held & bit != 0;
+            if now == before {
+                continue;
+            }
+            let over = self.over_program(x, y);
+            let outcome = if now {
+                self.shell.set_modifiers(self.input.mods);
+                self.shell.pointer_down(x, y, button, over, &tasks)
+            } else {
+                self.shell.pointer_up(x, y, button, over)
+            };
+            if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
+                log!("OTW kernel: [input] {button:?} {} at {x},{y} over {over}: {outcome:?}, menu {}, focus {}", if now { "down" } else { "up" }, self.shell.menu_open(), self.shell.has_focus());
+            }
+            if let (PointerOutcome::Task(index), true) = (outcome, now) {
+                self.activate_task(index);
+            }
+            if matches!(outcome, PointerOutcome::Unhandled) && self.has_programs() {
+                if now {
+                    self.shell.focus_program();
+                    self.program_pressed = true;
                 }
-                // The logo key opens (or closes) the Menu button's menu
-                // whoever has the keyboard; programs see neither edge.
-                if extended && matches!(scan, 0x5B | 0x5C) {
-                    return !released && self.shell.key(Key::Logo, self.input.mods);
-                }
-                let to_program = self.has_programs() && !self.shell.wants_keyboard();
-                if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
-                    log!("OTW kernel: [input] key {scan:#x} {} extended {extended}: to the program {to_program}, menu {}", if released { "up" } else { "down" }, self.shell.menu_open());
-                }
-                if to_program {
-                    if let Some(vk) = virtual_key(scan, extended) {
-                        let ch = if released {
-                            None
-                        } else {
-                            match key_for(scan, extended, self.input.mods.shift) {
-                                Some(Key::Char(c)) => Some(c as u32),
-                                Some(Key::Enter) => Some(0x0D),
-                                Some(Key::Backspace) => Some(0x08),
-                                Some(Key::Tab) => Some(0x09),
-                                Some(Key::Escape) => Some(0x1B),
-                                _ => None,
-                            }
-                        };
-                        let ch = if self.input.mods.ctrl && (0x41..=0x5A).contains(&vk) && !released { Some(vk - 0x40) } else { ch };
-                        self.to_program(RawInput::Key { vk, down: !released, ch });
-                        if !released && crate::profile::on() {
-                            self.key_at.get_or_insert(apic::now_us());
-                        }
+                self.to_program(RawInput::Button { x, y, button: number, down: now });
+            }
+            changed = true;
+        }
+        self.input.buttons = flags & 7;
+        if flags & 7 == 0 {
+            self.program_pressed = false;
+        }
+        changed
+    }
+
+    /// A scan code byte (set 1) from a keyboard.
+    fn key(&mut self, code: u8) -> bool {
+        let extended = core::mem::take(&mut self.input.extended);
+        let released = code & 0x80 != 0;
+        let scan = code & 0x7F;
+        match scan {
+            0x2A | 0x36 => self.input.mods.shift = !released,
+            0x1D => self.input.mods.ctrl = !released,
+            0x38 => self.input.mods.alt = !released,
+            _ => {}
+        }
+        // The logo key opens (or closes) the Menu button's menu
+        // whoever has the keyboard; programs see neither edge.
+        if extended && matches!(scan, 0x5B | 0x5C) {
+            return !released && self.shell.key(Key::Logo, self.input.mods);
+        }
+        let to_program = self.has_programs() && !self.shell.wants_keyboard();
+        if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
+            log!("OTW kernel: [input] key {scan:#x} {} extended {extended}: to the program {to_program}, menu {}", if released { "up" } else { "down" }, self.shell.menu_open());
+        }
+        if to_program {
+            if let Some(vk) = virtual_key(scan, extended) {
+                let ch = if released {
+                    None
+                } else {
+                    match key_for(scan, extended, self.input.mods.shift) {
+                        Some(Key::Char(c)) => Some(c as u32),
+                        Some(Key::Enter) => Some(0x0D),
+                        Some(Key::Backspace) => Some(0x08),
+                        Some(Key::Tab) => Some(0x09),
+                        Some(Key::Escape) => Some(0x1B),
+                        _ => None,
                     }
-                    return false;
-                }
-                if released || matches!(scan, 0x2A | 0x36 | 0x1D | 0x38) {
-                    return false;
-                }
-                match key_for(scan, extended, self.input.mods.shift) {
-                    Some(key) => self.shell.key(key, self.input.mods),
-                    None => false,
+                };
+                let ch = if self.input.mods.ctrl && (0x41..=0x5A).contains(&vk) && !released { Some(vk - 0x40) } else { ch };
+                self.to_program(RawInput::Key { vk, down: !released, ch });
+                if !released && crate::profile::on() {
+                    self.key_at.get_or_insert(apic::now_us());
                 }
             }
+            return false;
+        }
+        if released || matches!(scan, 0x2A | 0x36 | 0x1D | 0x38) {
+            return false;
+        }
+        match key_for(scan, extended, self.input.mods.shift) {
+            Some(key) => self.shell.key(key, self.input.mods),
+            None => false,
         }
     }
 }

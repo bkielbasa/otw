@@ -1,0 +1,929 @@
+//! xHCI host controllers (USB 3, and USB 2 and 1 devices on the same
+//! ports: every PC since about 2012). One task per controller takes it from
+//! the firmware, resets it, and then polls its event ring every
+//! millisecond: ports that change (devices plugged in or out), commands
+//! done, reports from devices. A new device gets a slot, an address, its
+//! descriptors read, and the class drivers (`super::DRIVERS`) offered its
+//! interfaces; their endpoints are opened and their interrupt transfers
+//! kept going.
+//!
+//! The bits of TRBs, contexts and registers are in the pure modules
+//! (`trb`, `context`); this is what moves them to and from the device.
+
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::ptr::{read_volatile, write_volatile};
+
+use super::class::{Control, Function, InputEvent, UsbError};
+use super::context::{self, EndpointContext};
+use super::descriptor::{self, Configuration, DeviceDescriptor, Endpoint, Setup};
+use super::trb::{self, Event, EventRing, ProducerRing, Trb, TrbMemory};
+use crate::{apic, arch, log, pci, sched};
+
+fn read32(address: u64) -> u32 {
+    unsafe { read_volatile(address as *const u32) }
+}
+
+fn write32(address: u64, value: u32) {
+    unsafe { write_volatile(address as *mut u32, value) }
+}
+
+/// A 64-bit register, as two halves, the low one first (what every
+/// controller takes).
+fn write64(address: u64, value: u64) {
+    write32(address, value as u32);
+    write32(address + 4, (value >> 32) as u32);
+}
+
+/// A page the controller reaches: zeroed, page-aligned (so never across
+/// the 64 KiB boundaries rings must not cross).
+struct Page {
+    pointer: *mut u8,
+}
+
+const PAGE: usize = 4096;
+/// TRBs in a ring of one page (the last links back to the first).
+const RING_TRBS: usize = PAGE / 16;
+
+impl Page {
+    fn new() -> Self {
+        let layout = core::alloc::Layout::from_size_align(PAGE, PAGE).unwrap();
+        let pointer = unsafe { alloc::alloc::alloc_zeroed(layout) };
+        assert!(!pointer.is_null(), "out of memory for USB");
+        Self { pointer }
+    }
+
+    /// Where the controller finds it (physical).
+    fn address(&self) -> u64 {
+        crate::paging::to_physical(self.pointer as u64)
+    }
+
+    fn at(&self, offset: usize) -> u64 {
+        debug_assert!(offset < PAGE);
+        self.pointer as u64 + offset as u64
+    }
+
+    fn read32(&self, offset: usize) -> u32 {
+        read32(self.at(offset))
+    }
+
+    fn write32(&self, offset: usize, value: u32) {
+        write32(self.at(offset), value)
+    }
+
+    fn write64(&self, offset: usize, value: u64) {
+        write64(self.at(offset), value)
+    }
+
+    fn zero(&self) {
+        for offset in (0..PAGE).step_by(4) {
+            self.write32(offset, 0);
+        }
+    }
+
+    fn read(&self, length: usize) -> Vec<u8> {
+        (0..length.min(PAGE)).map(|i| unsafe { read_volatile(self.pointer.add(i)) }).collect()
+    }
+
+    fn write(&self, data: &[u8]) {
+        for (i, &byte) in data.iter().take(PAGE).enumerate() {
+            unsafe { write_volatile(self.pointer.add(i), byte) };
+        }
+    }
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        let layout = core::alloc::Layout::from_size_align(PAGE, PAGE).unwrap();
+        unsafe { alloc::alloc::dealloc(self.pointer, layout) };
+    }
+}
+
+unsafe impl Send for Page {}
+
+impl TrbMemory for Page {
+    fn len(&self) -> usize {
+        RING_TRBS
+    }
+
+    fn base(&self) -> u64 {
+        self.address()
+    }
+
+    fn read(&self, index: usize) -> Trb {
+        let at = index * 16;
+        Trb {
+            parameter: self.read32(at) as u64 | (self.read32(at + 4) as u64) << 32,
+            status: self.read32(at + 8),
+            control: self.read32(at + 12),
+        }
+    }
+
+    fn write(&mut self, index: usize, trb: Trb) {
+        let at = index * 16;
+        self.write64(at, trb.parameter);
+        self.write32(at + 8, trb.status);
+        // The cycle bit hands the entry over: last.
+        self.write32(at + 12, trb.control);
+    }
+}
+
+/// An endpoint a class driver uses (other than the control endpoint).
+struct Pipe {
+    dci: u8,
+    address: u8,
+    ring_page: Page,
+    ring: ProducerRing,
+    buffer: Page,
+    length: u32,
+    /// The function (of the device's) it brings reports to.
+    function: usize,
+    /// The TRB in flight, if any.
+    pending: u64,
+    halted: bool,
+}
+
+struct Device {
+    port: u8,
+    speed: u8,
+    /// The device context the controller keeps (its pointer is in the
+    /// device context base address array).
+    _output: Page,
+    input: Page,
+    ep0_page: Page,
+    ep0: ProducerRing,
+    /// Control transfers' data.
+    buffer: Page,
+    pipes: Vec<Pipe>,
+    /// Its interfaces' drivers (None: one that failed to start). Taken out
+    /// while one runs (it may make requests): reports that come meanwhile
+    /// wait in `Xhci::deferred`.
+    functions: Vec<Option<Box<dyn Function>>>,
+    functions_out: bool,
+}
+
+pub struct Xhci {
+    name: String,
+    op: u64,
+    runtime: u64,
+    doorbells: u64,
+    /// Contexts are 32 bytes, or 64.
+    context_size: usize,
+    max_slots: u8,
+    ports: u8,
+    dcbaa: Page,
+    _scratchpad: Vec<Page>,
+    command_page: Page,
+    command: ProducerRing,
+    event_page: Page,
+    events: EventRing,
+    _event_table: Page,
+    /// Each port's USB major version (index: port - 1).
+    protocols: [u8; 256],
+    /// By slot.
+    devices: Vec<Option<Device>>,
+    /// The slot of the device on each port (0: none).
+    port_slot: [u8; 256],
+    /// Attempts to set up the device on each port (a broken one is not
+    /// tried forever).
+    port_tries: [u8; 256],
+    pending_ports: VecDeque<u8>,
+    /// Reports for devices whose functions were busy: (slot, dci, data).
+    deferred: Vec<(u8, u8, Vec<u8>)>,
+    input: Vec<InputEvent>,
+}
+
+// Operational registers.
+const USBCMD: u64 = 0x00;
+const USBSTS: u64 = 0x04;
+const CRCR: u64 = 0x18;
+const DCBAAP: u64 = 0x30;
+const CONFIG: u64 = 0x38;
+const CMD_RUN: u32 = 1 << 0;
+const CMD_RESET: u32 = 1 << 1;
+const STS_HALTED: u32 = 1 << 0;
+const STS_NOT_READY: u32 = 1 << 11;
+// Interrupter 0's registers (runtime).
+const IMAN: u64 = 0x20;
+const ERSTSZ: u64 = 0x28;
+const ERSTBA: u64 = 0x30;
+const ERDP: u64 = 0x38;
+/// The event handler busy bit of ERDP (cleared by writing one).
+const ERDP_BUSY: u64 = 1 << 3;
+
+/// Wait (up to `timeout_us`) for `done`: spinning briefly, then a
+/// millisecond at a time.
+fn wait_until(timeout_us: u64, mut done: impl FnMut() -> bool) -> bool {
+    let start = apic::now_us();
+    loop {
+        if done() {
+            return true;
+        }
+        let waited = apic::now_us() - start;
+        if waited > timeout_us {
+            return false;
+        }
+        if waited < 200 {
+            core::hint::spin_loop();
+        } else {
+            sched::sleep_us(1000);
+        }
+    }
+}
+
+impl Xhci {
+    /// Take the controller from the firmware, reset and start it.
+    pub fn new(device: &pci::Device) -> Option<Self> {
+        let name = alloc::format!("xHCI {:02x}:{:02x}.{}", device.bus, device.slot, device.function);
+        let Some((_, physical, size)) = device.memory_bar() else {
+            log!("OTW kernel: USB: {name}: no registers (BAR0 {:#x}, BAR1 {:#x}, command {:#x})", device.read(0x10), device.read(0x14), device.read(0x04));
+            return None;
+        };
+        device.enable();
+        let base = arch::map_device(physical, size.max(0x1_0000));
+        let capability_length = read32(base) & 0xFF;
+        let version = read32(base) >> 16;
+        let structural1 = read32(base + 0x04);
+        let structural2 = read32(base + 0x08);
+        let capabilities1 = read32(base + 0x10);
+        let max_slots = (structural1 & 0xFF) as u8;
+        let ports = (structural1 >> 24) as u8;
+        let scratchpads = ((structural2 >> 21) & 0x1F) << 5 | (structural2 >> 27) & 0x1F;
+        let context_size = if capabilities1 & (1 << 2) != 0 { 64 } else { 32 };
+        let op = base + capability_length as u64;
+        let doorbells = base + (read32(base + 0x14) & !3) as u64;
+        let runtime = base + (read32(base + 0x18) & !0x1F) as u64;
+
+        // The firmware may own it (to make USB keyboards look like PS/2
+        // ones): ask for it; and learn which ports are USB 2, which 3.
+        let mut protocols = [0u8; 256];
+        for (id, at) in context::capabilities(capabilities1 >> 16, |at| read32(base + at as u64 * 4)) {
+            let word = |i: u32| base + (at + i) as u64 * 4;
+            match id {
+                context::CAP_LEGACY => {
+                    write32(word(0), read32(word(0)) | context::OS_OWNED);
+                    if !wait_until(1_000_000, || read32(word(0)) & context::BIOS_OWNED == 0) {
+                        log!("OTW kernel: USB: {name}: the firmware does not let go; taking it");
+                        write32(word(0), read32(word(0)) & !context::BIOS_OWNED);
+                    }
+                    write32(word(1), context::legacy_control_without_smi(read32(word(1))));
+                }
+                context::CAP_PROTOCOL => {
+                    if let Some((major, first, count)) = context::supported_protocol([read32(word(0)), read32(word(1)), read32(word(2))]) {
+                        for port in first..first.saturating_add(count) {
+                            if port >= 1 {
+                                protocols[port as usize - 1] = major;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Intel's 7 and 8 series chipsets give their ports to the EHCI
+        // controller beside it until told otherwise.
+        if device.vendor == 0x8086 && matches!(device.device, 0x1E31 | 0x8C31 | 0x9C31 | 0x8CB1 | 0x9CB1) {
+            device.write(0xD8, device.read(0xDC));
+            device.write(0xD0, device.read(0xD4));
+        }
+
+        // Stop, reset.
+        if read32(op + USBSTS) & STS_HALTED == 0 {
+            write32(op + USBCMD, read32(op + USBCMD) & !CMD_RUN);
+            wait_until(100_000, || read32(op + USBSTS) & STS_HALTED != 0);
+        }
+        write32(op + USBCMD, CMD_RESET);
+        // (Some Intel controllers must not be read for a moment.)
+        apic::delay_us(1000);
+        if !wait_until(1_000_000, || read32(op + USBCMD) & CMD_RESET == 0 && read32(op + USBSTS) & STS_NOT_READY == 0) {
+            log!("OTW kernel: USB: {name}: does not come out of reset");
+            return None;
+        }
+
+        write32(op + CONFIG, max_slots as u32);
+        let dcbaa = Page::new();
+        let mut scratchpad = Vec::new();
+        if scratchpads > 0 {
+            let array = Page::new();
+            for i in 0..scratchpads.min(PAGE as u32 / 8) as usize {
+                let page = Page::new();
+                array.write64(i * 8, page.address());
+                scratchpad.push(page);
+            }
+            dcbaa.write64(0, array.address());
+            scratchpad.push(array);
+        }
+        write64(op + DCBAAP, dcbaa.address());
+        let command_page = Page::new();
+        write64(op + CRCR, command_page.address() | 1);
+        let event_page = Page::new();
+        let event_table = Page::new();
+        event_table.write64(0, event_page.address());
+        event_table.write32(8, RING_TRBS as u32);
+        write32(runtime + ERSTSZ, 1);
+        write64(runtime + ERDP, event_page.address());
+        write64(runtime + ERSTBA, event_table.address());
+        // Polled: no interrupts (clear a pending one).
+        write32(runtime + IMAN, 1);
+        write32(op + USBCMD, CMD_RUN);
+        if !wait_until(100_000, || read32(op + USBSTS) & STS_HALTED == 0) {
+            log!("OTW kernel: USB: {name}: does not start");
+            return None;
+        }
+        let mut controller = Self {
+            name,
+            op,
+            runtime,
+            doorbells,
+            context_size,
+            max_slots,
+            ports,
+            dcbaa,
+            _scratchpad: scratchpad,
+            command_page,
+            command: ProducerRing::new(),
+            event_page,
+            events: EventRing::new(),
+            _event_table: event_table,
+            protocols,
+            devices: (0..=max_slots).map(|_| None).collect(),
+            port_slot: [0; 256],
+            port_tries: [0; 256],
+            pending_ports: VecDeque::new(),
+            deferred: Vec::new(),
+            input: Vec::new(),
+        };
+        // The command ring works.
+        if let Err(error) = controller.command(Trb::no_op_command()) {
+            log!("OTW kernel: USB: {}: does not take commands ({error:?})", controller.name);
+            return None;
+        }
+        // Power the ports where software switches it.
+        if capabilities1 & (1 << 3) != 0 {
+            for port in 1..=ports {
+                let status = controller.portsc(port);
+                if status & context::PORT_POWER == 0 {
+                    controller.set_portsc(port, context::port_write(status, context::PORT_POWER));
+                }
+            }
+            sched::sleep_us(20_000);
+        }
+        let usb3 = protocols.iter().filter(|&&p| p == 3).count();
+        log!(
+            "OTW kernel: USB: {} (version {:x}.{:02x}): {} ports ({} USB 3), {} slots, {} scratchpad pages",
+            controller.name,
+            version >> 8,
+            version & 0xFF,
+            ports,
+            usb3,
+            max_slots,
+            scratchpads
+        );
+        // What is plugged in already (its port reports a change too).
+        for port in 1..=ports {
+            if controller.portsc(port) & context::PORT_CONNECTED != 0 {
+                controller.pending_ports.push_back(port);
+            }
+        }
+        Some(controller)
+    }
+
+    /// Drive the controller from now on.
+    pub fn run(mut self) -> ! {
+        loop {
+            while let Some(event) = self.next_event() {
+                self.dispatch(event);
+            }
+            while let Some(port) = self.pending_ports.pop_front() {
+                self.port_changed(port);
+            }
+            self.recover_halted();
+            for slot in 1..=self.max_slots {
+                if self.devices[slot as usize].is_some() {
+                    self.tick(slot);
+                }
+            }
+            self.deliver_deferred();
+            super::push(&mut self.input);
+            sched::sleep_us(1000);
+        }
+    }
+
+    fn portsc_address(&self, port: u8) -> u64 {
+        self.op + 0x400 + 0x10 * (port as u64 - 1)
+    }
+
+    fn portsc(&self, port: u8) -> u32 {
+        read32(self.portsc_address(port))
+    }
+
+    fn set_portsc(&self, port: u8, value: u32) {
+        write32(self.portsc_address(port), value)
+    }
+
+    fn ring_doorbell(&self, slot: u8, target: u8) {
+        write32(self.doorbells + slot as u64 * 4, target as u32);
+    }
+
+    // ── Events ──
+
+    fn next_event(&mut self) -> Option<Event> {
+        let trb = self.events.pop(&self.event_page)?;
+        write64(self.runtime + ERDP, self.events.dequeue_pointer(self.event_page.address()) | ERDP_BUSY);
+        Some(Event::decode(&trb))
+    }
+
+    /// An event nobody waits for.
+    fn dispatch(&mut self, event: Event) {
+        match event {
+            Event::Port { port } => {
+                if !self.pending_ports.contains(&port) {
+                    self.pending_ports.push_back(port);
+                }
+            }
+            Event::Transfer { trb, code, remaining, slot, dci } if dci > 1 => self.transfer_done(slot, dci, trb, code, remaining),
+            _ => {}
+        }
+    }
+
+    /// An interrupt transfer ended: its report to the function, and the
+    /// next transfer queued.
+    fn transfer_done(&mut self, slot: u8, dci: u8, trb: u64, code: u8, remaining: u32) {
+        let doorbells = self.doorbells;
+        let Some(device) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()) else {
+            return;
+        };
+        let Some(pipe) = device.pipes.iter_mut().find(|p| p.dci == dci) else {
+            return;
+        };
+        if trb != pipe.pending {
+            return;
+        }
+        pipe.pending = 0;
+        if code != trb::SUCCESS && code != trb::SHORT_PACKET {
+            // Halted (a stall, an error): reset in the main loop.
+            log!("OTW kernel: USB: slot {slot} endpoint {:#x}: transfer failed ({code})", pipe.address);
+            pipe.halted = true;
+            return;
+        }
+        let data = pipe.buffer.read(pipe.length.saturating_sub(remaining) as usize);
+        let (address, function) = (pipe.address, pipe.function);
+        pipe.pending = pipe.ring.push(&mut pipe.ring_page, Trb::normal(pipe.buffer.address(), pipe.length));
+        write32(doorbells + slot as u64 * 4, dci as u32);
+        if device.functions_out {
+            self.deferred.push((slot, dci, data));
+        } else if let Some(Some(f)) = device.functions.get_mut(function) {
+            f.report(address, &data, apic::now_us(), &mut self.input);
+        }
+    }
+
+    fn deliver_deferred(&mut self) {
+        for (slot, dci, data) in core::mem::take(&mut self.deferred) {
+            let Some(device) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()) else {
+                continue;
+            };
+            let Some(pipe) = device.pipes.iter().find(|p| p.dci == dci) else {
+                continue;
+            };
+            if let Some(Some(f)) = device.functions.get_mut(pipe.function) {
+                f.report(pipe.address, &data, apic::now_us(), &mut self.input);
+            }
+        }
+    }
+
+    /// Run a command; the slot its completion names.
+    fn command(&mut self, command: Trb) -> Result<u8, UsbError> {
+        let at = self.command.push(&mut self.command_page, command);
+        self.ring_doorbell(0, 0);
+        let mut result = None;
+        wait_until(2_000_000, || {
+            while let Some(event) = self.next_event() {
+                match event {
+                    Event::Command { trb, code, slot } if trb == at => {
+                        result = Some(if code == trb::SUCCESS { Ok(slot) } else { Err(UsbError::Failed(code)) });
+                        return true;
+                    }
+                    other => self.dispatch(other),
+                }
+            }
+            false
+        });
+        result.unwrap_or(Err(UsbError::Timeout))
+    }
+
+    /// A control transfer on the device's endpoint 0: `data` out, or up to
+    /// `length` bytes in.
+    fn control(&mut self, slot: u8, setup: Setup, data: &[u8], length: usize) -> Result<Vec<u8>, UsbError> {
+        let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
+        let data_in = setup.is_in();
+        let length = if data_in { length.min(PAGE) } else { data.len().min(PAGE) };
+        let stage = (length > 0).then_some(data_in);
+        let setup = Setup { length: length as u16, ..setup };
+        device.ep0.push(&mut device.ep0_page, Trb::setup(setup.bytes(), stage));
+        let mut data_trb = 0;
+        if length > 0 {
+            if !data_in {
+                device.buffer.write(data);
+            }
+            data_trb = device.ep0.push(&mut device.ep0_page, Trb::data(device.buffer.address(), length as u32, data_in));
+        }
+        let status_trb = device.ep0.push(&mut device.ep0_page, Trb::status_stage(stage));
+        self.ring_doorbell(slot, 1);
+        let mut transferred = length;
+        let mut result = None;
+        wait_until(1_000_000, || {
+            while let Some(event) = self.next_event() {
+                match event {
+                    Event::Transfer { trb, code, remaining, slot: s, dci: 1 } if s == slot => match code {
+                        trb::SUCCESS | trb::SHORT_PACKET if trb == status_trb => {
+                            result = Some(Ok(()));
+                            return true;
+                        }
+                        trb::SUCCESS | trb::SHORT_PACKET => {
+                            if trb == data_trb {
+                                transferred = length.saturating_sub(remaining as usize);
+                            }
+                        }
+                        6 => {
+                            result = Some(Err(UsbError::Stall));
+                            return true;
+                        }
+                        code => {
+                            result = Some(Err(UsbError::Failed(code)));
+                            return true;
+                        }
+                    },
+                    other => self.dispatch(other),
+                }
+            }
+            false
+        });
+        match result {
+            Some(Ok(())) => {
+                let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
+                Ok(if data_in { device.buffer.read(transferred) } else { Vec::new() })
+            }
+            Some(Err(error)) => {
+                // The control endpoint halted: back to running, past what
+                // is left of this transfer.
+                if self.reset_endpoint(slot, 1).is_err() {
+                    log!("OTW kernel: USB: slot {slot}: the control endpoint does not come back");
+                }
+                Err(error)
+            }
+            None => Err(UsbError::Timeout),
+        }
+    }
+
+    /// Take a halted endpoint back to running, at the end of its ring.
+    fn reset_endpoint(&mut self, slot: u8, dci: u8) -> Result<(), UsbError> {
+        self.command(Trb::reset_endpoint(slot, dci))?;
+        let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
+        let dequeue = if dci == 1 {
+            device.ep0.dequeue_pointer(device.ep0_page.address())
+        } else {
+            let pipe = device.pipes.iter().find(|p| p.dci == dci).ok_or(UsbError::Gone)?;
+            pipe.ring.dequeue_pointer(pipe.ring_page.address())
+        };
+        self.command(Trb::set_tr_dequeue(dequeue, slot, dci)).map(|_| ())
+    }
+
+    fn recover_halted(&mut self) {
+        let mut halted = Vec::new();
+        for (slot, device) in self.devices.iter_mut().enumerate() {
+            for pipe in device.iter_mut().flat_map(|d| d.pipes.iter_mut()).filter(|p| p.halted) {
+                pipe.halted = false;
+                halted.push((slot as u8, pipe.dci));
+            }
+        }
+        for (slot, dci) in halted {
+            if self.reset_endpoint(slot, dci).is_ok() {
+                self.queue_transfer(slot, dci);
+            }
+        }
+    }
+
+    fn queue_transfer(&mut self, slot: u8, dci: u8) {
+        let Some(device) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()) else {
+            return;
+        };
+        if let Some(pipe) = device.pipes.iter_mut().find(|p| p.dci == dci && p.pending == 0) {
+            pipe.pending = pipe.ring.push(&mut pipe.ring_page, Trb::normal(pipe.buffer.address(), pipe.length));
+            self.ring_doorbell(slot, dci);
+        }
+    }
+
+    /// Run the device's functions' timed work (key repeat, lights).
+    fn tick(&mut self, slot: u8) {
+        let now = apic::now_us();
+        self.with_functions(slot, |functions, control, input| {
+            for f in functions.iter_mut().flatten() {
+                f.tick(control, now, input);
+            }
+        });
+    }
+
+    /// `f` with the device's functions taken out, and requests to it.
+    fn with_functions(&mut self, slot: u8, f: impl FnOnce(&mut Vec<Option<Box<dyn Function>>>, &mut dyn Control, &mut Vec<InputEvent>)) {
+        let Some(device) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()) else {
+            return;
+        };
+        let mut functions = core::mem::take(&mut device.functions);
+        device.functions_out = true;
+        let mut input = Vec::new();
+        f(&mut functions, &mut Requests { controller: self, slot }, &mut input);
+        self.input.append(&mut input);
+        if let Some(device) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()) {
+            device.functions = functions;
+            device.functions_out = false;
+        }
+    }
+
+    // ── Ports and devices ──
+
+    fn port_changed(&mut self, port: u8) {
+        if port == 0 || port > self.ports {
+            return;
+        }
+        let status = self.portsc(port);
+        self.set_portsc(port, context::port_write(status, status & context::PORT_CHANGES));
+        let connected = status & context::PORT_CONNECTED != 0;
+        if self.port_slot[port as usize] != 0 && (!connected || status & context::PORT_CONNECT_CHANGE != 0) {
+            self.detach(port);
+        }
+        if !connected {
+            self.port_tries[port as usize] = 0;
+            return;
+        }
+        if self.port_slot[port as usize] != 0 || self.port_tries[port as usize] >= 3 {
+            return;
+        }
+        self.port_tries[port as usize] += 1;
+        if let Err(error) = self.attach(port) {
+            log!("OTW kernel: USB: port {port}: the device cannot be set up ({error:?})");
+            self.detach(port);
+        }
+    }
+
+    /// Reset a port (USB 2 ports enable that way; USB 3 ones on their
+    /// own) until it is enabled; its speed.
+    fn enable_port(&mut self, port: u8) -> Result<u8, UsbError> {
+        if self.protocols[port as usize - 1] == 3 {
+            wait_until(100_000, || self.portsc(port) & context::PORT_ENABLED != 0);
+        }
+        if self.portsc(port) & context::PORT_ENABLED == 0 {
+            let status = self.portsc(port);
+            self.set_portsc(port, context::port_write(status, context::PORT_RESET));
+            let reset = wait_until(500_000, || {
+                let status = self.portsc(port);
+                status & context::PORT_RESET == 0 && status & context::PORT_RESET_CHANGE != 0
+            });
+            let status = self.portsc(port);
+            self.set_portsc(port, context::port_write(status, status & context::PORT_CHANGES & !context::PORT_CONNECT_CHANGE));
+            if !reset {
+                return Err(UsbError::Timeout);
+            }
+            // The device's time to recover from the reset.
+            sched::sleep_us(10_000);
+        }
+        let status = self.portsc(port);
+        if status & context::PORT_ENABLED == 0 {
+            return Err(UsbError::Failed(0));
+        }
+        Ok(context::port_speed(status))
+    }
+
+    fn input_context(&self, slot: u8) -> Option<&Page> {
+        self.devices.get(slot as usize)?.as_ref().map(|d| &d.input)
+    }
+
+    /// Write `words` as context `index` (0: input control, 1: slot, 2:
+    /// endpoint 0, ...) of the slot's input context.
+    fn write_context(&self, slot: u8, index: usize, words: &[u32]) {
+        if let Some(input) = self.input_context(slot) {
+            for (i, &word) in words.iter().enumerate() {
+                input.write32(index * self.context_size + i * 4, word);
+            }
+        }
+    }
+
+    fn attach(&mut self, port: u8) -> Result<(), UsbError> {
+        let speed = self.enable_port(port)?;
+        let slot = self.command(Trb::enable_slot())?;
+        if slot == 0 || slot > self.max_slots {
+            return Err(UsbError::Failed(0));
+        }
+        let max_packet0 = context::default_max_packet0(speed);
+        let device = Device {
+            port,
+            speed,
+            _output: Page::new(),
+            input: Page::new(),
+            ep0_page: Page::new(),
+            ep0: ProducerRing::new(),
+            buffer: Page::new(),
+            pipes: Vec::new(),
+            functions: Vec::new(),
+            functions_out: false,
+        };
+        self.dcbaa.write64(slot as usize * 8, device._output.address());
+        let ep0_ring = device.ep0_page.address();
+        self.devices[slot as usize] = Some(device);
+        self.port_slot[port as usize] = slot;
+
+        // An address.
+        self.write_context(slot, 0, &[0, 0b11]);
+        self.write_context(slot, 1, &context::slot_context(speed, port, 1));
+        self.write_context(slot, 2, &context::control_endpoint(max_packet0, ep0_ring | 1));
+        self.command(Trb::address_device(self.input_context(slot).ok_or(UsbError::Gone)?.address(), slot))?;
+        sched::sleep_us(2_000);
+
+        // The control endpoint's real packet size (full speed devices say).
+        let first = self.control(slot, Setup::get_descriptor(descriptor::DEVICE, 0, 8), &[], 8)?;
+        let first = DeviceDescriptor::parse(&first).ok_or(UsbError::Unsupported)?;
+        let max_packet = if speed >= context::SUPER_SPEED { 1u16 << first.max_packet0.min(15) } else { first.max_packet0 as u16 };
+        if max_packet != max_packet0 && max_packet >= 8 {
+            self.input_context(slot).ok_or(UsbError::Gone)?.zero();
+            self.write_context(slot, 0, &[0, 0b10]);
+            self.write_context(slot, 2, &context::control_endpoint(max_packet, ep0_ring | 1));
+            self.command(Trb::evaluate_context(self.input_context(slot).ok_or(UsbError::Gone)?.address(), slot))?;
+        }
+        let bytes = self.control(slot, Setup::get_descriptor(descriptor::DEVICE, 0, 18), &[], 18)?;
+        let device_descriptor = DeviceDescriptor::parse(&bytes).ok_or(UsbError::Unsupported)?;
+        let header = self.control(slot, Setup::get_descriptor(descriptor::CONFIGURATION, 0, 9), &[], 9)?;
+        let total = Configuration::total_length(&header).ok_or(UsbError::Unsupported)?;
+        let bytes = self.control(slot, Setup::get_descriptor(descriptor::CONFIGURATION, 0, total), &[], total as usize)?;
+        let configuration = Configuration::parse(&bytes).ok_or(UsbError::Unsupported)?;
+        log!(
+            "OTW kernel: USB: port {port}: device {:04x}:{:04x} ({}, USB {:x}.{:x}, class {:02x}, {} interfaces)",
+            device_descriptor.vendor,
+            device_descriptor.product,
+            context::speed_name(speed),
+            device_descriptor.usb >> 8,
+            (device_descriptor.usb >> 4) & 0xF,
+            device_descriptor.class,
+            configuration.interfaces.len()
+        );
+
+        // Drivers for its interfaces.
+        let mut functions: Vec<Box<dyn Function>> = Vec::new();
+        for interface in configuration.interfaces.iter().filter(|i| i.alternate == 0) {
+            if let Some(f) = super::DRIVERS.iter().find_map(|probe| probe(&device_descriptor, interface)) {
+                functions.push(f);
+            } else {
+                log!(
+                    "OTW kernel: USB: port {port}: interface {} (class {:02x}.{:02x}.{:02x}): no driver",
+                    interface.number,
+                    interface.class,
+                    interface.subclass,
+                    interface.protocol
+                );
+            }
+        }
+        if functions.is_empty() {
+            return Ok(());
+        }
+
+        // Their endpoints.
+        let mut pipes = Vec::new();
+        let mut contexts: Vec<(u8, [u32; 8])> = Vec::new();
+        for (index, f) in functions.iter().enumerate() {
+            for endpoint in f.endpoints() {
+                if matches!(endpoint.transfer_type(), descriptor::CONTROL | descriptor::ISOCHRONOUS) {
+                    log!("OTW kernel: USB: port {port}: endpoint {:#x} is of a kind not driven yet", endpoint.address);
+                    continue;
+                }
+                let (pipe, words) = self.open_endpoint(speed, &endpoint, index);
+                contexts.push((pipe.dci, words));
+                pipes.push(pipe);
+            }
+        }
+        let last = contexts.iter().map(|(dci, _)| *dci).max().unwrap_or(1);
+        self.input_context(slot).ok_or(UsbError::Gone)?.zero();
+        let add = contexts.iter().fold(1u32, |add, (dci, _)| add | 1 << dci);
+        self.write_context(slot, 0, &[0, add]);
+        self.write_context(slot, 1, &context::slot_context(speed, port, last));
+        for (dci, words) in &contexts {
+            self.write_context(slot, 1 + *dci as usize, words);
+        }
+        self.command(Trb::configure_endpoint(self.input_context(slot).ok_or(UsbError::Gone)?.address(), slot))?;
+        self.control(slot, Setup::set_configuration(configuration.value), &[], 0)?;
+        if let Some(Some(device)) = self.devices.get_mut(slot as usize) {
+            device.pipes = pipes;
+            device.functions = functions.into_iter().map(Some).collect();
+        }
+
+        // Start them, and their transfers.
+        let name = self.name.clone();
+        let mut started = Vec::new();
+        self.with_functions(slot, |functions, control, _| {
+            for (index, slot_function) in functions.iter_mut().enumerate() {
+                let Some(f) = slot_function else { continue };
+                match f.start(control) {
+                    Ok(()) => {
+                        log!("OTW kernel: USB: port {port}: {} ({name})", f.name());
+                        started.push(index);
+                    }
+                    Err(error) => {
+                        log!("OTW kernel: USB: port {port}: {} does not start ({error:?})", f.name());
+                        *slot_function = None;
+                    }
+                }
+            }
+        });
+        let dcis: Vec<u8> = match self.devices.get(slot as usize) {
+            Some(Some(device)) => device.pipes.iter().filter(|p| started.contains(&p.function)).map(|p| p.dci).collect(),
+            _ => Vec::new(),
+        };
+        for dci in dcis {
+            self.queue_transfer(slot, dci);
+        }
+        Ok(())
+    }
+
+    /// A pipe for `endpoint` of the function `function`, and its endpoint
+    /// context.
+    fn open_endpoint(&self, speed: u8, endpoint: &Endpoint, function: usize) -> (Pipe, [u32; 8]) {
+        let ring_page = Page::new();
+        let ring = ProducerRing::new();
+        let max_packet = endpoint.packet_size().max(1);
+        let interrupt = endpoint.transfer_type() == descriptor::INTERRUPT;
+        let kind = match (endpoint.transfer_type(), endpoint.is_in()) {
+            (descriptor::INTERRUPT, true) => context::EP_INTERRUPT_IN,
+            (descriptor::INTERRUPT, false) => context::EP_INTERRUPT_OUT,
+            // Bulk (no other kind is opened).
+            (_, true) => context::EP_BULK_IN,
+            (_, false) => context::EP_BULK_OUT,
+        };
+        // High speed interrupt endpoints may move up to 3 packets each
+        // interval.
+        let burst = if speed == context::HIGH_SPEED && interrupt { ((endpoint.max_packet >> 11) & 3) as u8 } else { 0 };
+        let words = EndpointContext {
+            kind,
+            max_packet,
+            max_burst: burst,
+            interval: if interrupt { context::interrupt_interval(speed, endpoint.interval) } else { 0 },
+            dequeue: ring.dequeue_pointer(ring_page.address()),
+            average_trb_length: if endpoint.transfer_type() == descriptor::BULK { 3 * 1024 } else { max_packet },
+            max_esit_payload: if interrupt { max_packet as u32 * (burst as u32 + 1) } else { 0 },
+        }
+        .words();
+        let length = (max_packet as u32 * (burst as u32 + 1)).min(PAGE as u32);
+        let pipe = Pipe {
+            dci: endpoint.dci(),
+            address: endpoint.address,
+            ring_page,
+            ring,
+            buffer: Page::new(),
+            length,
+            function,
+            pending: 0,
+            halted: false,
+        };
+        (pipe, words)
+    }
+
+    /// The device on `port` is gone (or failed to set up).
+    fn detach(&mut self, port: u8) {
+        let slot = core::mem::take(&mut self.port_slot[port as usize]);
+        if slot == 0 {
+            return;
+        }
+        let device = self.devices.get_mut(slot as usize).and_then(|d| d.take());
+        if let Some(mut device) = device {
+            let speed = device.speed;
+            for f in device.functions.iter_mut().flatten() {
+                f.removed(&mut self.input);
+                log!("OTW kernel: USB: port {}: {} unplugged ({})", device.port, f.name(), context::speed_name(speed));
+            }
+            let _ = self.command(Trb::disable_slot(slot));
+            self.dcbaa.write64(slot as usize * 8, 0);
+            // (Its memory goes now, the controller done with it.)
+            drop(device);
+        } else {
+            let _ = self.command(Trb::disable_slot(slot));
+        }
+        self.deferred.retain(|(s, _, _)| *s != slot);
+    }
+}
+
+/// Requests to one device, for its functions.
+struct Requests<'a> {
+    controller: &'a mut Xhci,
+    slot: u8,
+}
+
+impl Control for Requests<'_> {
+    fn control_in(&mut self, setup: Setup, buffer: &mut [u8]) -> Result<usize, UsbError> {
+        let data = self.controller.control(self.slot, setup, &[], buffer.len())?;
+        let n = data.len().min(buffer.len());
+        buffer[..n].copy_from_slice(&data[..n]);
+        Ok(n)
+    }
+
+    fn control_out(&mut self, setup: Setup, data: &[u8]) -> Result<(), UsbError> {
+        self.controller.control(self.slot, setup, data, 0).map(|_| ())
+    }
+}

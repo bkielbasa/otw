@@ -1,0 +1,245 @@
+//! What xHCI's data structures and registers hold, bit by bit: slot and
+//! endpoint contexts, port status words, the extended capability list.
+//! Pure logic, no hardware.
+
+// Port speeds, as PORTSC and slot contexts give them.
+pub const FULL_SPEED: u8 = 1;
+pub const LOW_SPEED: u8 = 2;
+pub const HIGH_SPEED: u8 = 3;
+pub const SUPER_SPEED: u8 = 4;
+
+pub fn speed_name(speed: u8) -> &'static str {
+    match speed {
+        FULL_SPEED => "full speed",
+        LOW_SPEED => "low speed",
+        HIGH_SPEED => "high speed",
+        SUPER_SPEED => "SuperSpeed",
+        5 => "SuperSpeedPlus",
+        _ => "unknown speed",
+    }
+}
+
+/// The control endpoint's packet size before the device says (its device
+/// descriptor's first 8 bytes then tell).
+pub fn default_max_packet0(speed: u8) -> u16 {
+    match speed {
+        LOW_SPEED | FULL_SPEED => 8,
+        HIGH_SPEED => 64,
+        _ => 512,
+    }
+}
+
+/// An endpoint context's interval (2^n x 125 us) from an interrupt
+/// endpoint descriptor's bInterval: milliseconds at low and full speed,
+/// 2^(b-1) microframes above.
+pub fn interrupt_interval(speed: u8, b_interval: u8) -> u8 {
+    match speed {
+        LOW_SPEED | FULL_SPEED => {
+            let frames = (b_interval.max(1) as u32) * 8;
+            (31 - frames.leading_zeros()).clamp(3, 10) as u8
+        }
+        _ => b_interval.clamp(1, 16) - 1,
+    }
+}
+
+// Endpoint types in an endpoint context.
+pub const EP_CONTROL: u8 = 4;
+pub const EP_BULK_OUT: u8 = 2;
+pub const EP_BULK_IN: u8 = 6;
+pub const EP_INTERRUPT_OUT: u8 = 3;
+pub const EP_INTERRUPT_IN: u8 = 7;
+
+/// A slot context (8 dwords): the device's speed, its root hub port and
+/// how many endpoint contexts are valid.
+pub fn slot_context(speed: u8, root_port: u8, context_entries: u8) -> [u32; 8] {
+    let mut c = [0u32; 8];
+    c[0] = (speed as u32) << 20 | (context_entries as u32) << 27;
+    c[1] = (root_port as u32) << 16;
+    c
+}
+
+/// An endpoint context (8 dwords).
+pub struct EndpointContext {
+    pub kind: u8,
+    pub max_packet: u16,
+    pub max_burst: u8,
+    pub interval: u8,
+    /// The transfer ring, with its cycle bit in bit 0.
+    pub dequeue: u64,
+    pub average_trb_length: u16,
+    pub max_esit_payload: u32,
+}
+
+impl EndpointContext {
+    pub fn words(&self) -> [u32; 8] {
+        let mut c = [0u32; 8];
+        c[0] = (self.interval as u32) << 16 | (self.max_esit_payload >> 16) << 24;
+        // Three tries on errors; isochronous endpoints get none.
+        let errors = if matches!(self.kind, 1 | 5) { 0 } else { 3 };
+        c[1] = errors << 1 | (self.kind as u32) << 3 | (self.max_burst as u32) << 8 | (self.max_packet as u32) << 16;
+        c[2] = self.dequeue as u32;
+        c[3] = (self.dequeue >> 32) as u32;
+        c[4] = self.average_trb_length as u32 | (self.max_esit_payload & 0xFFFF) << 16;
+        c
+    }
+}
+
+/// The control endpoint's context.
+pub fn control_endpoint(max_packet: u16, dequeue: u64) -> [u32; 8] {
+    EndpointContext { kind: EP_CONTROL, max_packet, max_burst: 0, interval: 0, dequeue, average_trb_length: 8, max_esit_payload: 0 }.words()
+}
+
+// ── PORTSC ──
+
+pub const PORT_CONNECTED: u32 = 1 << 0;
+pub const PORT_ENABLED: u32 = 1 << 1;
+pub const PORT_RESET: u32 = 1 << 4;
+pub const PORT_POWER: u32 = 1 << 9;
+pub const PORT_CONNECT_CHANGE: u32 = 1 << 17;
+pub const PORT_RESET_CHANGE: u32 = 1 << 21;
+/// The change bits (cleared by writing ones).
+pub const PORT_CHANGES: u32 = 0x00FE_0000;
+/// Bits that keep their value only if written back (power, indicator,
+/// wake settings). Everything else either acts when written as one
+/// (enabled: disables; the change bits: clear) or is read-only.
+const PORT_PRESERVE: u32 = PORT_POWER | 3 << 14 | 7 << 25;
+
+pub fn port_speed(portsc: u32) -> u8 {
+    ((portsc >> 10) & 0xF) as u8
+}
+
+/// The value to write to a port's status register to set `bits` (reset,
+/// power, change bits to clear) without changing anything else.
+pub fn port_write(portsc: u32, bits: u32) -> u32 {
+    portsc & PORT_PRESERVE | bits
+}
+
+// ── Extended capabilities ──
+
+pub const CAP_LEGACY: u8 = 1;
+pub const CAP_PROTOCOL: u8 = 2;
+
+/// The extended capabilities (id, dword offset from the registers' start)
+/// from the first at `first` (HCCPARAMS1 bits 16-31, in dwords), reading
+/// dwords with `read`.
+pub fn capabilities(first: u32, read: impl Fn(u32) -> u32) -> alloc::vec::Vec<(u8, u32)> {
+    let mut list = alloc::vec::Vec::new();
+    let mut at = first;
+    while at != 0 && list.len() < 64 {
+        let word = read(at);
+        list.push((word as u8, at));
+        let next = (word >> 8) & 0xFF;
+        if next == 0 {
+            break;
+        }
+        at += next;
+    }
+    list
+}
+
+/// A Supported Protocol capability (its first three dwords): the USB major
+/// version of its ports, and the ports (first, count; ports count from 1).
+pub fn supported_protocol(words: [u32; 3]) -> Option<(u8, u8, u8)> {
+    // "USB " in the name dword.
+    if words[0] as u8 != CAP_PROTOCOL || words[1] != 0x2042_5355 {
+        return None;
+    }
+    Some(((words[0] >> 24) as u8, words[2] as u8, (words[2] >> 8) as u8))
+}
+
+// The legacy support capability: who owns the controller.
+pub const BIOS_OWNED: u32 = 1 << 16;
+pub const OS_OWNED: u32 = 1 << 24;
+
+/// The legacy control word with the firmware's SMIs off and their events
+/// cleared.
+pub fn legacy_control_without_smi(value: u32) -> u32 {
+    // Keep the reserved bits; clear the enables (0, 4, 13-16); write ones
+    // to the event bits (29-31).
+    (value & (0x7 << 1 | 0xFF << 5 | 0x7 << 17)) | 0x7 << 29
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn intervals() {
+        // Full speed, 10 ms: 80 frames' worth of microframes -> 2^6.
+        assert_eq!(interrupt_interval(FULL_SPEED, 10), 6);
+        assert_eq!(interrupt_interval(LOW_SPEED, 1), 3);
+        assert_eq!(interrupt_interval(FULL_SPEED, 0), 3);
+        assert_eq!(interrupt_interval(FULL_SPEED, 255), 10);
+        // High speed: 2^(bInterval - 1) microframes.
+        assert_eq!(interrupt_interval(HIGH_SPEED, 4), 3);
+        assert_eq!(interrupt_interval(HIGH_SPEED, 0), 0);
+        assert_eq!(interrupt_interval(SUPER_SPEED, 20), 15);
+    }
+
+    #[test]
+    fn contexts() {
+        let slot = slot_context(FULL_SPEED, 3, 1);
+        assert_eq!(slot[0], 1 << 20 | 1 << 27);
+        assert_eq!(slot[1], 3 << 16);
+        let ep0 = control_endpoint(8, 0x1_2345_6001);
+        assert_eq!(ep0[1], 3 << 1 | 4 << 3 | 8 << 16);
+        assert_eq!((ep0[2], ep0[3], ep0[4]), (0x2345_6001, 1, 8));
+        let interrupt = EndpointContext {
+            kind: EP_INTERRUPT_IN,
+            max_packet: 8,
+            max_burst: 0,
+            interval: 6,
+            dequeue: 0x5001,
+            average_trb_length: 8,
+            max_esit_payload: 0x1_0008,
+        }
+        .words();
+        assert_eq!(interrupt[0], 6 << 16 | 1 << 24);
+        assert_eq!(interrupt[1], 3 << 1 | 7 << 3 | 8 << 16);
+        assert_eq!(interrupt[4], 8 | 8 << 16);
+        assert_eq!(default_max_packet0(HIGH_SPEED), 64);
+        assert_eq!(default_max_packet0(SUPER_SPEED), 512);
+        assert_eq!(default_max_packet0(LOW_SPEED), 8);
+    }
+
+    #[test]
+    fn port_writes_keep_power_and_never_disable() {
+        let portsc = PORT_CONNECTED | PORT_ENABLED | PORT_POWER | 3 << 10 | PORT_CONNECT_CHANGE | PORT_RESET_CHANGE;
+        assert_eq!(port_speed(portsc), 3);
+        // Resetting: power stays, enabled (write one: disables) and the
+        // change bits (write one: clears) are not written.
+        assert_eq!(port_write(portsc, PORT_RESET), PORT_POWER | PORT_RESET);
+        // Clearing what changed.
+        assert_eq!(port_write(portsc, portsc & PORT_CHANGES), PORT_POWER | PORT_CONNECT_CHANGE | PORT_RESET_CHANGE);
+    }
+
+    #[test]
+    fn walking_the_capability_list() {
+        // At dword 0x100: legacy, next 4 on; then protocol, next 8 on;
+        // then protocol, the last.
+        let read = |at: u32| match at {
+            0x100 => 0x0000_0401,
+            0x104 => 0x0300_0802,
+            0x10C => 0x0200_0002,
+            _ => 0,
+        };
+        assert_eq!(capabilities(0x100, read), [(CAP_LEGACY, 0x100), (CAP_PROTOCOL, 0x104), (CAP_PROTOCOL, 0x10C)]);
+        assert!(capabilities(0, read).is_empty());
+        // A loop in a broken list ends.
+        assert_eq!(capabilities(1, |_| 0x0000_0101).len(), 64);
+    }
+
+    #[test]
+    fn supported_protocols() {
+        assert_eq!(supported_protocol([0x0200_0002, 0x2042_5355, 0x0000_0401]), Some((2, 1, 4)));
+        assert_eq!(supported_protocol([0x0300_0002, 0x2042_5355, 0x0000_0405]), Some((3, 5, 4)));
+        assert_eq!(supported_protocol([0x0300_0002, 0, 0]), None);
+    }
+
+    #[test]
+    fn handing_over_from_the_firmware_turns_its_smis_off() {
+        let value = legacy_control_without_smi(0xE001_E011);
+        assert_eq!(value & (1 | 1 << 4 | 0xF << 13), 0);
+        assert_eq!(value >> 29, 7);
+    }
+}
