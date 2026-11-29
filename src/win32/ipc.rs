@@ -715,6 +715,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             kobj::with(|k| k.close(me, p(0)));
             crate::win32::shares::with(|s| s.release(me, Some(p(0))));
+            crate::win32::locks::with(|locks| locks.release(me, Some(p(0))));
             kobj::notify();
             {
                 let mut shared = ctx.shared.borrow_mut();
@@ -948,5 +949,30 @@ pub fn adopt_files(ctx: &ApiContext, args: &[u64]) {
             shared.files.insert(handle, file);
             shared.file_paths.insert(handle, path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn closing_a_shared_handle_gives_up_its_file_locks() {
+        // A handle another process passed in (a kernel object) is closed
+        // here, not in KERNEL32: its byte-range locks go with it, as with
+        // any other handle.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = 0x5A5A;
+        let handle = kobj::with(|k| k.new_job(0x5A5A));
+        let file = "C:\\ipc-test\\inherited.db";
+        crate::win32::locks::with(|locks| locks.lock(file, (0x5A5A, handle), 0, 10, true)).unwrap();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        assert!(call(&ctx, &mut memory, "CloseHandle", &[handle as u64]).is_some());
+        assert_eq!(crate::win32::locks::with(|locks| locks.lock(file, (0x5A5B, 0x10), 0, 10, true)), Ok(()));
+        crate::win32::locks::with(|locks| locks.release(0x5A5B, None));
     }
 }
