@@ -184,6 +184,8 @@ impl Shell {
             ("Settings", Command::Settings(None), Builtin::Settings),
             ("Firewall", Command::Firewall, Builtin::Shield),
             ("Display settings", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
+            ("Personalisation", Command::Settings(Some(super::settings::Section::Personalise)), Builtin::Picture),
+            ("Desktop background", Command::Settings(Some(super::settings::Section::Personalise)), Builtin::Picture),
             ("Screen resolution", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
             ("About this computer", Command::Settings(Some(super::settings::Section::About)), Builtin::Computer),
             ("Updates", Command::Settings(Some(super::settings::Section::Updates)), Builtin::Update),

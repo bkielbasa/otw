@@ -16,7 +16,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::icons::{self, Builtin};
-use super::{about, account, bytes, display, fit, firewall, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about, account, bytes, display, fit, firewall, personalise, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -37,6 +37,8 @@ const BUTTON_H: i32 = 23;
 pub enum Section {
     /// The account logged on: its password.
     Account,
+    /// The desktop's background.
+    Personalise,
     /// The computer's accounts (an administrator's).
     Users,
     /// The screen resolution.
@@ -50,12 +52,13 @@ pub enum Section {
 }
 
 /// The sections, in the order the list shows them.
-pub const SECTIONS: &[Section] = &[Section::Account, Section::Users, Section::Display, Section::Firewall, Section::Updates, Section::About];
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Users, Section::Display, Section::Firewall, Section::Updates, Section::About];
 
 impl Section {
     pub fn title(self) -> &'static str {
         match self {
             Self::Account => "Your account",
+            Self::Personalise => "Personalisation",
             Self::Users => "User accounts",
             Self::Display => "Display",
             Self::Firewall => "Firewall",
@@ -68,6 +71,7 @@ impl Section {
     pub fn summary(self) -> &'static str {
         match self {
             Self::Account => "Who you are, and your password.",
+            Self::Personalise => "The desktop's background.",
             Self::Users => "Add and remove users, change their passwords and account types.",
             Self::Display => "The screen's resolution.",
             Self::Firewall => "Which programs other computers can reach.",
@@ -79,6 +83,7 @@ impl Section {
     pub fn icon(self) -> Builtin {
         match self {
             Self::Account => Builtin::User,
+            Self::Personalise => Builtin::Picture,
             Self::Users => Builtin::Shield,
             Self::Display => Builtin::Display,
             Self::Firewall => Builtin::Firewall,
@@ -126,6 +131,8 @@ pub struct Window {
     pub about: Option<about::Page>,
     /// The Updates page, made when shown.
     pub updates: Option<updates::Page>,
+    /// The Personalisation page, made when shown.
+    pub personalise: Option<personalise::Page>,
 }
 
 impl Window {
@@ -133,7 +140,7 @@ impl Window {
         let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None }
+        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None }
     }
 
     /// The section `step` places from the one shown (wrapping round).
@@ -186,7 +193,7 @@ impl Window {
         match self.section {
             Section::Users => self.users.is_none(),
             Section::Firewall => self.firewall.is_none(),
-            Section::Display | Section::Account | Section::Updates | Section::About => false,
+            Section::Display | Section::Account | Section::Personalise | Section::Updates | Section::About => false,
         }
     }
 
@@ -209,6 +216,9 @@ impl Window {
             page.rect = content;
         }
         if let Some(page) = &mut self.updates {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.personalise {
             page.rect = content;
         }
     }
@@ -286,6 +296,7 @@ impl Window {
             Section::Display if self.display.is_some() => self.display.as_ref().expect("made").paint(p),
             Section::Account if self.account.is_some() => self.account.as_ref().expect("made").paint(p),
             Section::About if self.about.is_some() => self.about.as_ref().expect("made").paint(p),
+            Section::Personalise if self.personalise.is_some() => self.personalise.as_ref().expect("made").paint(p),
             Section::Updates if self.updates.is_some() => self.updates.as_ref().expect("made").paint(p),
             section => self.paint_locked(p, section),
         }
@@ -362,6 +373,9 @@ impl Shell {
         if section == Section::About {
             return self.show_about();
         }
+        if section == Section::Personalise {
+            return self.show_personalise();
+        }
         if section == Section::Updates {
             return self.refresh_updates_page();
         }
@@ -377,7 +391,7 @@ impl Shell {
                 (Pending::Users, "User Accounts", "OTW User Accounts")
             }
             Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
-            Section::Display | Section::Account | Section::Updates | Section::About => return,
+            Section::Display | Section::Account | Section::Personalise | Section::Updates | Section::About => return,
         };
         if ask || token.elevated || token.is_legacy() {
             self.elevate_then(pending, app_name, app_path);
@@ -445,6 +459,11 @@ impl Shell {
                 Section::Updates => {
                     if let Some(action) = window.updates.as_ref().and_then(|page| page.click(x, y)) {
                         self.updates_action(action);
+                    }
+                }
+                Section::Personalise => {
+                    if let Some(outcome) = window.personalise.as_mut().map(|page| page.click(x, y)) {
+                        self.personalise_outcome(outcome);
                     }
                 }
                 Section::About => {}
@@ -515,6 +534,20 @@ impl Shell {
                 }
                 _ => {}
             },
+            Section::Personalise => {
+                let outcome = window.personalise.as_mut().map(|page| page.key(key, mods));
+                match outcome {
+                    Some(personalise::Outcome::Nothing) | None => match key {
+                        Key::Escape => self.close_settings(),
+                        Key::Up | Key::Down => {
+                            let next = window.step(if key == Key::Up { -1 } else { 1 });
+                            self.show_section(next, false);
+                        }
+                        _ => {}
+                    },
+                    Some(outcome) => self.personalise_outcome(outcome),
+                }
+            }
             Section::Account => {
                 if key == Key::Escape {
                     return self.close_settings();

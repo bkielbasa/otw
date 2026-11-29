@@ -22,6 +22,7 @@ pub mod firewall;
 pub mod icons;
 pub mod launch;
 pub mod login;
+pub mod personalise;
 pub mod popup;
 pub mod search;
 pub mod settings;
@@ -488,6 +489,16 @@ pub struct Shell {
     toast: Option<updates::Toast>,
     /// Set when the user confirms Restart: the host restarts the machine.
     pub restart: bool,
+    /// The desktop's background: the user's choice, and it made for the
+    /// screen (copied into the desktop when painted).
+    wallpaper: crate::win32::wallpaper::Wallpaper,
+    wallpaper_view: Option<Surface>,
+    /// The background's picture, decoded.
+    picture: Option<personalise::Picture>,
+    /// The background changes (`win32::wallpaper`) the shell has seen.
+    wallpaper_generation: u64,
+    /// The background's picture could not be read (the colour shows).
+    wallpaper_unreadable: bool,
 }
 
 /// The shell's windows that can be resized.
@@ -736,8 +747,14 @@ impl Shell {
             update_host: None,
             toast: None,
             restart: false,
+            wallpaper: Default::default(),
+            wallpaper_view: None,
+            picture: None,
+            wallpaper_generation: 0,
+            wallpaper_unreadable: false,
         };
         shell.refresh();
+        shell.load_wallpaper();
         shell
     }
 
@@ -803,6 +820,8 @@ impl Shell {
         }
         self.places = Places::of(&token);
         self.user = Some(token);
+        // Their own background.
+        self.load_wallpaper();
         self.login = None;
         self.focus = Focus::Desktop;
         self.desktop_selected = None;
@@ -982,6 +1001,8 @@ impl Shell {
                     .clamp(0, (height - TASKBAR_HEIGHT - h).max(0));
                 explorer.rect = Rect::sized(x, y, w, h);
             }
+            // The background is made again for the new size.
+            self.render_wallpaper();
         }
     }
 
@@ -1991,6 +2012,7 @@ impl Shell {
             Command::Users => self.open_users(),
             Command::Settings(None) => self.open_settings_home(),
             Command::Settings(Some(section)) => self.open_settings(section),
+            Command::SetWallpaper(path) => self.set_wallpaper_picture(&path),
             Command::RunAsAdmin(path) => self.run_as_admin(path),
             Command::Lock => self.lock(),
             Command::LogOff => self.log_off(),
@@ -2193,7 +2215,10 @@ impl Shell {
                     items.push(Item::command("Run as &administrator", Command::RunAsAdmin(path.clone())).icon(icons::builtin(Builtin::Shield), false));
                 }
                 if folder {
-                    items.push(Item::command("&Explore", Command::Explore(path)));
+                    items.push(Item::command("&Explore", Command::Explore(path.clone())));
+                }
+                if !folder && crate::win32::wallpaper::is_picture(path.last().map(String::as_str).unwrap_or("")) {
+                    items.push(Item::command("Set as desktop &background", Command::SetWallpaper(path)).icon(icons::builtin(Builtin::Picture), false));
                 }
                 items.extend([
                     Item::separator(),
@@ -2219,6 +2244,7 @@ impl Shell {
                 // The desktop itself: its screen's settings.
                 if place == Place::Desktop {
                     items.push(Item::command("&Display settings", Command::Settings(Some(settings::Section::Display))).icon(icons::builtin(Builtin::Display), false));
+                    items.push(Item::command("Per&sonalise", Command::Settings(Some(settings::Section::Personalise))).icon(icons::builtin(Builtin::Picture), false));
                 }
                 items.push(Item::command("P&roperties", Command::Properties));
                 items
@@ -2667,6 +2693,7 @@ impl Shell {
     /// is open. Returns whether one is now shown (the screen changed).
     pub fn poll_prompts(&mut self) -> bool {
         let mut changed = self.refresh_firewall();
+        changed |= self.poll_wallpaper();
         changed |= self.tick_settings();
         changed |= self.tick_updates();
         // An elevation prompt whose asker ended goes away.
@@ -3248,6 +3275,10 @@ impl Shell {
             page.wheel(lines);
             return true;
         }
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Personalise).and_then(|w| w.personalise.as_mut()).filter(|p| p.chooser.is_some() && p.list_rect().contains(x, y)) {
+            page.wheel(lines);
+            return true;
+        }
         let shown = self.settings.as_mut().filter(|w| w.section == settings::Section::Firewall).and_then(|w| w.firewall.as_mut());
         if let Some(panel) = shown.filter(|p| p.list_rect().contains(x, y)) {
             panel.wheel(lines);
@@ -3569,10 +3600,17 @@ impl Shell {
     }
 
     fn paint_desktop(&self, p: &mut Painter<'_>) {
-        // A quiet vertical gradient, darker towards the taskbar.
-        let height = self.screen.1.max(1);
-        for y in 0..self.screen.1 {
-            p.hline(0, self.screen.0, y, theme::desktop_shade(y, height));
+        // The background, made for the screen when it changed.
+        match &self.wallpaper_view {
+            Some(view) if (view.width, view.height) == (p.surface.width, p.surface.height) && (p.ox, p.oy) == (0, 0) => {
+                p.surface.pixels.copy_from_slice(&view.pixels);
+            }
+            _ => {
+                let height = self.screen.1.max(1);
+                for y in 0..self.screen.1 {
+                    p.hline(0, self.screen.0, y, theme::desktop_shade(y, height));
+                }
+            }
         }
         for (index, icon) in self.icons.iter().enumerate() {
             let cell = self.icon_cell(index);

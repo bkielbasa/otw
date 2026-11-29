@@ -15,6 +15,7 @@ struct Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -35,6 +36,8 @@ fn fixture(tag: &str) -> Fixture {
     }
     let volume = Volume::Host(root.join("C"));
     setup::install(&volume, Some(&source)).unwrap();
+    // The registry (the user's background) on the test's own drive C:.
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.join("C")));
     let mut shell = Shell::new(Some(volume), Vec::new());
     shell.set_screen(1024, 700);
     Fixture { shell, root }
@@ -1528,4 +1531,168 @@ fn over_a_program_the_shell_leaves_the_pointer_to_the_program() {
     assert_eq!(f.shell.cursor(500, 300, false), Some(Shape::Arrow));
     // The taskbar is the shell's.
     assert_eq!(f.shell.cursor(500, 699, true), Some(Shape::Arrow));
+}
+
+/// A picture on the test's drive C: (a JPEG of 61x45), at `folder`.
+fn put_picture(f: &Fixture, folder: &str, name: &str) -> VolPath {
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/test-images/base444.jpg")).unwrap();
+    let dir = f.root.join("C").join(folder);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(name), bytes).unwrap();
+    let mut path: VolPath = folder.split('/').map(str::to_string).collect();
+    path.push(name.to_string());
+    path
+}
+
+fn background(f: &Fixture) -> Surface {
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Background, &[]);
+    surface
+}
+
+#[test]
+fn personalisation_changes_the_background_at_once_and_keeps_it() {
+    let mut f = fixture("personalise");
+    f.shell.open_settings(settings::Section::Personalise);
+    let page = f.shell.settings().unwrap().personalise.as_ref().expect("the page");
+    assert!(page.preview.is_some(), "a preview of the desktop");
+    let dusk = crate::win32::wallpaper::PRESETS.iter().position(|p| p.name == "Dusk").unwrap();
+    let tile = page.preset_rect(dusk).unwrap();
+    click(&mut f.shell, center(tile));
+    assert_eq!(f.shell.wallpaper().preset, Some("Dusk"));
+    // Shown at once: the desktop's top row is Dusk's.
+    assert_eq!(background(&f).get(1000, 0), Some(crate::win32::wallpaper::PRESETS[dusk].top));
+    // Kept as the user's, where Windows keeps it.
+    let desktop = "HKEY_USERS\\.DEFAULT\\Control Panel\\Desktop";
+    assert_eq!(crate::win32::registry::query(desktop, "OtwBackground").unwrap().1, b"Dusk");
+    // A plain colour from the swatches.
+    let swatch = f.shell.settings().unwrap().personalise.as_ref().unwrap().colour_rect(2).unwrap();
+    click(&mut f.shell, center(swatch));
+    assert_eq!((f.shell.wallpaper().preset, f.shell.wallpaper().colour), (None, crate::win32::wallpaper::COLOURS[2]));
+    assert_eq!(background(&f).get(500, 300), Some(crate::win32::wallpaper::COLOURS[2]));
+    // The next start shows it again.
+    let again = Shell::new(f.shell.volume().cloned(), Vec::new());
+    assert_eq!(again.wallpaper(), f.shell.wallpaper());
+}
+
+#[test]
+fn browse_chooses_a_picture_from_the_users_folders() {
+    let mut f = fixture("personalise-browse");
+    let picture = put_picture(&f, "My Documents", "lake.jpg");
+    f.shell.open_settings(settings::Section::Personalise);
+    let browse = f.shell.settings().unwrap().personalise.as_ref().unwrap().browse_rect();
+    click(&mut f.shell, center(browse));
+    let page = f.shell.settings().unwrap().personalise.as_ref().unwrap();
+    let chooser = page.chooser.as_ref().expect("the chooser");
+    // Only folders and pictures.
+    let index = chooser.entries.iter().position(|e| e.name == "lake.jpg").expect("the picture is listed");
+    assert!(chooser.entries.iter().all(|e| e.is_dir || crate::win32::wallpaper::is_picture(&e.name)));
+    let row = page.entry_rect(index).unwrap();
+    click(&mut f.shell, center(row));
+    let page = f.shell.settings().unwrap().personalise.as_ref().unwrap();
+    assert!(page.chooser.is_none());
+    assert_eq!(f.shell.wallpaper().image, f.shell.volume().unwrap().guest_path(&picture));
+    // Filled: the picture's colours, not the gradient.
+    assert_ne!(background(&f).get(512, 350), Some(theme::desktop_shade(350, 700)));
+    // Fit: the colour round it.
+    let fit = page.fit_rect(crate::win32::wallpaper::Fit::Fit);
+    click(&mut f.shell, center(fit));
+    assert_eq!(f.shell.wallpaper().fit, crate::win32::wallpaper::Fit::Fit);
+    let colour = f.shell.wallpaper().colour;
+    let view = background(&f);
+    // 61x45 on 1024x700 is as tall as it fits: the colour at the sides.
+    assert_eq!(view.get(5, 350), Some(colour));
+    assert_ne!(view.get(512, 350), Some(colour));
+    // Remove: back to the gradient.
+    let remove = f.shell.settings().unwrap().personalise.as_ref().unwrap().remove_rect();
+    click(&mut f.shell, center(remove));
+    assert!(f.shell.wallpaper().image.is_empty());
+}
+
+#[test]
+fn a_picture_in_a_folder_window_becomes_the_background() {
+    let mut f = fixture("set-background");
+    let picture = put_picture(&f, "My Documents", "lake.jpg");
+    f.shell.explore(vec!["My Documents".to_string()]);
+    let e = f.shell.explorer.as_ref().unwrap();
+    let index = e.entries.iter().position(|entry| entry.name == "lake.jpg").unwrap();
+    let rows = f.shell.rows_rect(e);
+    let at = (rows.left + 40, rows.top + index as i32 * ROW_HEIGHT + 5);
+    click(&mut f.shell, at);
+    right_click(&mut f.shell, at);
+    let item = f.shell.menu_item_rect("Set as desktop background").expect("the menu offers it");
+    click(&mut f.shell, center(item));
+    assert_eq!(f.shell.wallpaper().image, f.shell.volume().unwrap().guest_path(&picture));
+    // Not for other files.
+    let other = e_index(&f, "Readme.txt");
+    if let Some(other) = other {
+        let at = (rows.left + 40, rows.top + other as i32 * ROW_HEIGHT + 5);
+        click(&mut f.shell, at);
+        right_click(&mut f.shell, at);
+        assert!(f.shell.menu_item_rect("Set as desktop background").is_none());
+    }
+}
+
+fn e_index(f: &Fixture, name: &str) -> Option<usize> {
+    f.shell.explorer.as_ref()?.entries.iter().position(|e| e.name == name)
+}
+
+#[test]
+fn the_desktops_menu_opens_personalisation() {
+    let mut f = fixture("personalise-menu");
+    right_click(&mut f.shell, (600, 400));
+    let item = f.shell.menu_item_rect("Personalise").expect("the desktop's menu has it");
+    click(&mut f.shell, center(item));
+    assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Personalise));
+}
+
+#[test]
+fn a_programs_new_background_shows_and_is_kept_when_asked() {
+    use crate::win32::wallpaper::{self, Wallpaper};
+    let mut f = fixture("personalise-program");
+    put_picture(&f, "My Documents", "lake.jpg");
+    let asked = Wallpaper { image: "C:\\My Documents\\lake.jpg".into(), ..f.shell.wallpaper().clone() };
+    wallpaper::request(asked.clone(), true);
+    assert!(f.shell.poll_prompts());
+    assert_eq!(f.shell.wallpaper(), &asked);
+    assert!(!f.shell.poll_prompts(), "once");
+    assert_ne!(background(&f).get(512, 350), Some(theme::desktop_shade(350, 700)));
+    let desktop = "HKEY_USERS\\.DEFAULT\\Control Panel\\Desktop";
+    assert_eq!(crate::win32::registry::query(desktop, "Wallpaper").unwrap().1, b"C:\\My Documents\\lake.jpg");
+    // Not kept: shown only.
+    wallpaper::request(Wallpaper::default(), false);
+    assert!(f.shell.poll_prompts());
+    assert_eq!(f.shell.wallpaper(), &Wallpaper::default());
+    assert_eq!(crate::win32::registry::query(desktop, "Wallpaper").unwrap().1, b"C:\\My Documents\\lake.jpg");
+}
+
+#[test]
+fn the_chooser_goes_up_to_the_drive_and_no_further() {
+    let mut f = fixture("personalise-up");
+    f.shell.open_settings(settings::Section::Personalise);
+    let browse = f.shell.settings().unwrap().personalise.as_ref().unwrap().browse_rect();
+    click(&mut f.shell, center(browse));
+    let page = f.shell.settings().unwrap().personalise.as_ref().unwrap();
+    assert_eq!(page.chooser.as_ref().unwrap().folder, vec!["My Documents".to_string()], "the user's pictures (Windows 95's My Documents)");
+    let up = page.up_rect();
+    click(&mut f.shell, center(up));
+    let chooser = f.shell.settings().unwrap().personalise.as_ref().unwrap().chooser.clone().unwrap();
+    assert!(chooser.folder.is_empty(), "drive C:");
+    assert_eq!(chooser.title, "C:\\");
+    // One drive: nothing above it.
+    assert!(!chooser.can_go_up);
+    // Escape closes the chooser.
+    f.shell.key(Key::Escape, Mods::default());
+    assert!(f.shell.settings().unwrap().personalise.as_ref().unwrap().chooser.is_none());
+}
+
+#[test]
+fn a_picture_that_cannot_be_read_says_so_and_the_colour_shows() {
+    let mut f = fixture("personalise-broken");
+    let dir = f.root.join("C").join("My Documents");
+    std::fs::write(dir.join("broken.jpg"), b"\xFF\xD8\xFF\xE0 not really").unwrap();
+    f.shell.set_wallpaper_picture(&vec!["My Documents".to_string(), "broken.jpg".to_string()]);
+    assert_eq!(f.shell.dialog_title(), Some("Desktop background"));
+    let colour = f.shell.wallpaper().colour;
+    assert_eq!(background(&f).get(512, 350), Some(colour));
 }

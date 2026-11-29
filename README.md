@@ -18,7 +18,7 @@ An operating system, written in Rust, that runs unmodified Windows programs. OTW
 - **Files**: drive C: is FAT32; NTFS disks (a Windows disk, say) are read, compressed system files included, and can be written. Share modes and byte-range locks work as on Windows.
 - **Accounts**: administrators and standard users, the elevation prompt, per-user profiles and registry, access checks on system folders and machine-wide settings.
 - **A firewall** that decides each connection before it is made, with prompts when a program wants to accept connections.
-- **The desktop**: a menu with search, a taskbar, Settings (your account and password, user accounts, screen resolution — live on QEMU's standard VGA, otherwise at the next start —, the firewall, and what the computer has).
+- **The desktop**: a menu with search, a taskbar, Settings (your account and password, the desktop's background — OTW's own or your picture: BMP, PNG, JPEG —, user accounts, screen resolution — live on QEMU's standard VGA, otherwise at the next start —, the firewall, and what the computer has).
 - **Updates**: OTW looks for new releases on GitHub and, with an administrator's approval, installs them: the App Center at once, the kernel (with the shell and Settings) at the next start, going back by itself if the new one does not reach its desktop. Releases are signed; OTW checks the signature and every file before installing ([`docs/updates.md`](docs/updates.md)).
 - **Programs**: 32- and 64-bit Windows programs. Firefox; Internet Explorer 5, IrfanView and Notepad++, installed with their own installers; and the App Center, which finds and downloads programs from the winget repository.
 
