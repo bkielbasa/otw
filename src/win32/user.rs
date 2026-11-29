@@ -1687,13 +1687,19 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         return;
     }
     let builtin = |name: &str| ctx.builtin_proc(name);
-    let classes: [(&str, &str, u32, u32); 21] = [
+    let classes: [(&str, &str, u32, u32); 25] = [
         ("msctls_progress32", "OTW_ProgressProc", 0x08, 16),
         ("ComboBoxEx32", "OTW_ComboBoxExProc", 0x08, 6),
         ("SysTreeView32", "OTW_TreeViewProc", 0x08, 0),
         ("ReBarWindow32", "OTW_RebarProc", 0x08, 0),
         ("tooltips_class32", "OTW_TooltipProc", 0x08, 0),
         ("RICHEDIT", "OTW_RichEditProc", 0x08, 6),
+        // RICHED20.DLL's and MSFTEDIT.DLL's classes.
+        ("RichEdit20W", "OTW_RichEditProc", 0x08, 6),
+        ("RichEdit20A", "OTW_RichEditProc", 0x08, 6),
+        ("RICHEDIT50W", "OTW_RichEditProc", 0x08, 6),
+        // COMCTL32 6's link control, shown as its text.
+        ("SysLink", "OTW_StaticProc", 0x08, 16),
         ("OTW_ColorPanel", "OTW_ColorPanelProc", 0x08, 0),
         ("ToolbarWindow32", "OTW_ToolbarProc", 0x08, 0),
         ("msctls_statusbar32", "OTW_StatusProc", 0x08, 0),
@@ -1789,7 +1795,7 @@ fn set_desk_wallpaper<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
 /// The cursor of a built-in control class.
 fn builtin_class_cursor(name: &str) -> crate::win32::cursor::Shape {
     use crate::win32::cursor::Shape;
-    if name.eq_ignore_ascii_case("Edit") || name.eq_ignore_ascii_case("RICHEDIT") {
+    if name.eq_ignore_ascii_case("Edit") || name.to_ascii_uppercase().starts_with("RICHEDIT") {
         Shape::IBeam
     } else {
         Shape::Arrow

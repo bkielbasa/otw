@@ -101,6 +101,8 @@ fn system_module(name: &str) -> Option<u32> {
         "nsi" => 0xBE84_0000,
         "apphelp" => 0xBE80_0000,
         "cabinet" => 0xBE7C_0000,
+        "riched20" => 0xBE78_0000,
+        "msftedit" => 0xBE74_0000,
         _ => return None,
     })
 }
@@ -190,6 +192,8 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE84_0000 => "NSI.dll",
         0xBE80_0000 => "apphelp.dll",
         0xBE7C_0000 => "Cabinet.dll",
+        0xBE78_0000 => "RICHED20.dll",
+        0xBE74_0000 => "MSFTEDIT.dll",
         _ => return None,
     })
 }
