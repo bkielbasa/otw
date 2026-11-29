@@ -2621,7 +2621,9 @@ fn install_hooks<'a>(
                     .and_then(|()| uc.reg_write(Reg::RIP, return_address))
             } else {
                 let restored_esp = esp.wrapping_add(4 + outcome.arg_count as u32 * 4);
-                uc.reg_write(Reg::EAX, outcome.value as u64)
+                // A 64-bit result comes back in EDX:EAX.
+                let high = outcome.wide.map_or(Ok(()), |wide| uc.reg_write(Reg::EDX, wide >> 32));
+                high.and_then(|()| uc.reg_write(Reg::EAX, outcome.value as u64))
                     .and_then(|()| uc.reg_write(Reg::ESP, restored_esp as u64))
                     .and_then(|()| uc.reg_write(Reg::EIP, return_address as u64))
             };

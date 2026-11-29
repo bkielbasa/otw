@@ -880,6 +880,10 @@ impl Runner {
             regs.rsp = esp + 8;
         } else {
             regs.rax = outcome.value as u64;
+            // A 64-bit result comes back in EDX:EAX.
+            if let Some(wide) = outcome.wide {
+                regs.rdx = wide >> 32;
+            }
             regs.rsp = esp + 4 + outcome.arg_count as u64 * 4;
         }
         regs.rip = return_address;
