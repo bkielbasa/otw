@@ -1647,7 +1647,13 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
 /// Whether an API has an implementation, without calling it.
 pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
     arg_count(dll, name).is_some()
-        || name.as_str().is_some_and(|text| nt::arg_count(text).is_some() || nt6::arg_count(text).is_some() || ipc::arg_count(text).is_some() || x64::x64_only(text).is_some())
+        || name.as_str().is_some_and(|text| {
+            nt::arg_count(text).is_some()
+                || nt6::arg_count(text).is_some()
+                || ipc::arg_count(text).is_some()
+                || seh64::arg_count(text).is_some()
+                || x64::x64_only(text).is_some()
+        })
 }
 
 /// DLLs that must keep Rust handlers even when a genuine copy is next to the
@@ -3126,6 +3132,17 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::is_rust_backed_dll;
+
+    #[test]
+    fn the_64_bit_unwinder_is_implemented() {
+        // NTDLL's export table lists what has an implementation: programs
+        // look these up there (and their imports are not missing).
+        use crate::kernel::pe::ImportName;
+        for name in ["RtlLookupFunctionEntry", "RtlVirtualUnwind", "RtlCaptureContext", "RtlUnwindEx"] {
+            assert!(super::has_implementation("ntdll.dll", &ImportName::ByName(name.into())), "{name}");
+            assert!(super::has_implementation("KERNEL32.dll", &ImportName::ByName(name.into())), "{name}");
+        }
+    }
 
     #[test]
     fn str_str_w_finds_with_and_without_case() {
