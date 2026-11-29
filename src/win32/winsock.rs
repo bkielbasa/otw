@@ -60,6 +60,7 @@ const WSAVERNOTSUPPORTED: u32 = 10092;
 const WSANOTINITIALISED: u32 = 10093;
 
 const FIONBIO: u32 = 0x8004_667E;
+const SO_RCVTIMEO: u32 = 0x1006;
 const FIONREAD: u32 = 0x4004_667F;
 
 const FD_SETSIZE: usize = 64;
@@ -89,6 +90,8 @@ struct SocketEntry {
     /// Where the socket sent datagrams: what comes back from them are
     /// replies, which the firewall lets in.
     peers: Vec<SocketAddrV4>,
+    /// SO_RCVTIMEO: how long a blocking receive waits (None: for ever).
+    receive_timeout: Option<Duration>,
 }
 
 /// How many peers a socket remembers.
@@ -316,6 +319,7 @@ impl WinSockState {
                 error: 0,
                 listens: false,
                 peers: Vec::new(),
+                receive_timeout: None,
             },
         );
         handle
@@ -507,6 +511,64 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     if super::ws2::arg_count(name).is_some() {
         return super::ws2::dispatch(ctx, memory, name, args);
     }
+    if WAITING_CALLS.contains(&name.as_str()) {
+        return Some(waiting_call(ctx, memory, name, args, count));
+    }
+    dispatch_once(ctx, memory, name, args, count)
+}
+
+/// Calls that wait on a blocking socket (for data, or a connection).
+const WAITING_CALLS: [&str; 5] = ["recv", "recvfrom", "accept", "WSARecv", "WSARecvEx"];
+
+/// The system's socket under a guest socket waits (`on` false) or not.
+fn set_system_nonblocking(entry: &SocketEntry, on: bool) {
+    let _ = match &entry.kind {
+        GuestSocket::TcpListener { listener, .. } => listener.set_nonblocking(on),
+        GuestSocket::TcpStream(stream) => stream.set_nonblocking(on),
+        GuestSocket::Udp(socket) => socket.set_nonblocking(on),
+        GuestSocket::Unbound { .. } => Ok(()),
+    };
+}
+
+/// A call that may wait (`WAITING_CALLS`): tried without waiting in the
+/// system, and while a blocking socket has nothing yet, tried again after
+/// a sleep without the process's lock, so the program's other threads
+/// (and the desktop) go on meanwhile. SO_RCVTIMEO ends the wait with
+/// WSAETIMEDOUT, as on Windows.
+fn waiting_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32], count: usize) -> ApiOutcome {
+    let started = Instant::now();
+    loop {
+        let (blocking, timeout) = match ctx.shared.borrow().winsock.sockets.get(&args[0]) {
+            Some(entry) => {
+                set_system_nonblocking(entry, true);
+                (!entry.nonblocking, entry.receive_timeout)
+            }
+            None => (false, None),
+        };
+        let outcome = dispatch_once(ctx, memory, &name.to_string(), args, count).unwrap_or_else(|| ApiOutcome::new(SOCKET_ERROR, count));
+        let shared = ctx.shared.borrow();
+        if let Some(entry) = shared.winsock.sockets.get(&args[0]) {
+            set_system_nonblocking(entry, entry.nonblocking);
+        }
+        let would_block = outcome.value == SOCKET_ERROR && shared.winsock.last_error == WSAEWOULDBLOCK;
+        drop(shared);
+        if !(blocking && would_block) {
+            return outcome;
+        }
+        if timeout.is_some_and(|timeout| started.elapsed() >= timeout) {
+            return fail(&mut ctx.shared.borrow_mut().winsock, WSAETIMEDOUT, count);
+        }
+        if memory.stopping() {
+            return fail(&mut ctx.shared.borrow_mut().winsock, WSAEINTR, count);
+        }
+        if crate::win32::sync::run_ready_threads(ctx, memory) {
+            continue;
+        }
+        crate::kernel::lock::unlocked(|| std::thread::sleep(Duration::from_millis(1)));
+    }
+}
+
+fn dispatch_once<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &String, args: &[u32], count: usize) -> Option<ApiOutcome> {
     // One borrow for the whole call: helpers receive `&mut SharedState` so no
     // nested `RefCell::borrow_mut` can panic.
     let mut shared = ctx.shared.borrow_mut();
@@ -685,11 +747,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "ioctlsocket" => ioctlsocket(&mut shared, memory, args, count),
         "setsockopt" => {
-            if shared.winsock.sockets.contains_key(&args[0]) {
-                ok(&mut shared.winsock, 0, count)
-            } else {
-                fail(&mut shared.winsock, WSAENOTSOCK, count)
+            let Some(entry) = shared.winsock.sockets.get_mut(&args[0]) else {
+                return Some(fail(&mut shared.winsock, WSAENOTSOCK, count));
+            };
+            // SO_RCVTIMEO (level SOL_SOCKET): milliseconds, 0 for ever.
+            // Other options are taken and change nothing.
+            if args[1] == 0xFFFF && args[2] == SO_RCVTIMEO && args[4] >= 4 {
+                let ms = memory.read_u32(args[3]).unwrap_or(0);
+                entry.receive_timeout = (ms != 0).then(|| Duration::from_millis(u64::from(ms)));
             }
+            ok(&mut shared.winsock, 0, count)
         }
         "getsockopt" => {
             if !shared.winsock.sockets.contains_key(&args[0]) {
@@ -2485,6 +2552,54 @@ mod tests {
         assert!(!connection_allowed(program, None, from("10.0.0.9:9")));
         assert!(connection_allowed(program, None, from("127.0.0.1:9")));
         firewall::set_test_policy(None);
+    }
+
+    #[test]
+    fn blocking_accept_and_recv_wait_for_the_other_end() {
+        // A blocking accept waited for nothing before: it failed at once
+        // with WSAEWOULDBLOCK. Now both wait (off the process's lock).
+        let (ctx, mut memory) = started();
+        put_sockaddr(&mut memory, 0x2000, "127.0.0.1:0");
+        let server = invoke(&ctx, &mut memory, "socket", &[2, 1, 0]).value;
+        assert_eq!(invoke(&ctx, &mut memory, "bind", &[server, 0x2000, 16]).value, 0);
+        assert_eq!(invoke(&ctx, &mut memory, "listen", &[server, 5]).value, 0);
+        let port = ctx.shared.borrow().winsock.sockets[&server].local_addr.unwrap().port();
+        let client = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            thread::sleep(Duration::from_millis(100));
+            stream.write_all(b"late").unwrap();
+            stream
+        });
+        let accepted = invoke(&ctx, &mut memory, "accept", &[server, 0, 0]).value;
+        assert_ne!(accepted, SOCKET_ERROR, "error {}", last_error(&ctx));
+        assert_eq!(invoke(&ctx, &mut memory, "recv", &[accepted, 0x3000, 16, 0]).value, 4);
+        assert_eq!(memory.read_bytes(0x3000, 4).unwrap(), b"late");
+        drop(client.join().unwrap());
+        // A non-blocking socket still does not wait.
+        memory.write_bytes(0x2100, &1u32.to_le_bytes());
+        assert_eq!(invoke(&ctx, &mut memory, "ioctlsocket", &[server, FIONBIO, 0x2100]).value, 0);
+        assert_eq!(invoke(&ctx, &mut memory, "accept", &[server, 0, 0]).value, SOCKET_ERROR);
+        assert_eq!(last_error(&ctx), WSAEWOULDBLOCK);
+    }
+
+    #[test]
+    fn a_receive_timeout_ends_the_wait_with_wsaetimedout() {
+        let (ctx, mut memory) = started();
+        put_sockaddr(&mut memory, 0x2000, "127.0.0.1:0");
+        let udp = invoke(&ctx, &mut memory, "socket", &[2, 2, 0]).value;
+        assert_eq!(invoke(&ctx, &mut memory, "bind", &[udp, 0x2000, 16]).value, 0);
+        memory.write_bytes(0x2100, &150u32.to_le_bytes());
+        assert_eq!(invoke(&ctx, &mut memory, "setsockopt", &[udp, 0xFFFF, SO_RCVTIMEO, 0x2100, 4]).value, 0);
+        let start = Instant::now();
+        assert_eq!(invoke(&ctx, &mut memory, "recvfrom", &[udp, 0x3000, 64, 0, 0, 0]).value, SOCKET_ERROR);
+        assert_eq!(last_error(&ctx), WSAETIMEDOUT);
+        assert!(start.elapsed() >= Duration::from_millis(150));
+        // What comes within the time is received.
+        let port = ctx.shared.borrow().winsock.sockets[&udp].local_addr.unwrap().port();
+        let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sender.send_to(b"ping", ("127.0.0.1", port)).unwrap();
+        assert_eq!(invoke(&ctx, &mut memory, "recvfrom", &[udp, 0x3000, 64, 0, 0, 0]).value, 4);
     }
 
     #[test]
