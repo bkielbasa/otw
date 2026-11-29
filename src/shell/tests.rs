@@ -995,6 +995,19 @@ fn log_on_as(f: &mut Fixture, index: usize, password: &str) {
 }
 
 #[test]
+fn a_windows_installer_package_opens_with_msiexec() {
+    let mut f = fixture("msi");
+    std::fs::create_dir_all(f.root.join("C/WINDOWS/SYSTEM")).unwrap();
+    std::fs::write(f.root.join("C/WINDOWS/SYSTEM/msiexec.exe"), b"MZ").unwrap();
+    std::fs::create_dir_all(f.root.join("C/Downloads")).unwrap();
+    std::fs::write(f.root.join("C/Downloads/app.msi"), b"package").unwrap();
+    f.shell.open_path(parse_path("C:\\Downloads\\app.msi"), 0);
+    let launch = f.shell.take_launch().expect("msiexec starts");
+    assert!(launch.path.to_ascii_lowercase().ends_with("windows\\system\\msiexec.exe"), "{}", launch.path);
+    assert!(launch.arguments.starts_with("/i \"") && launch.arguments.to_ascii_lowercase().contains("downloads\\app.msi\""), "{}", launch.arguments);
+}
+
+#[test]
 fn an_administrator_consents_before_a_program_gets_full_rights() {
     let mut f = fixture("uac-consent");
     with_accounts(&mut f);

@@ -1808,6 +1808,11 @@ impl Shell {
             }
             // A ZIP file opens as a folder.
             "ZIP" => self.explore_zip(path, Vec::new()),
+            // A Windows Installer package: msiexec installs it.
+            "MSI" => {
+                let document = volume.guest_path(&path);
+                self.start_program(parse_path("\\WINDOWS\\SYSTEM\\msiexec.exe"), format!("/i \"{document}\""));
+            }
             "COM" | "PIF" => self.message(&name, &format!("{name} is an MS-DOS program; this VM runs 32-bit Windows programs.")),
             ext => match setup::association(&volume, ext) {
                 Some(program) => {

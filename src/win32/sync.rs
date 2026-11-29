@@ -148,7 +148,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "TryEnterCriticalSection" | "InitializeCriticalSection" | "DeleteCriticalSection"
         | "ReinitializeCriticalSection" | "OTW_ThreadStart" | "TlsGetValue"
         | "DisableThreadLibraryCalls" => 1,
-        "OTW_RunDll32" => 0,
+        "OTW_RunDll32" | "OTW_MsiExec" => 0,
         "WaitForSingleObject" | "SleepEx" | "GetExitCodeThread" | "TlsSetValue" | "TerminateThread"
         | "GetExitCodeProcess"
         | "InitializeCriticalSectionAndSpinCount" => 2,
@@ -953,7 +953,7 @@ fn through_explorer(application: &[u8], command_line: &[u8]) -> Option<Vec<u8>> 
 
 pub(crate) fn is_program(file: &[u8]) -> bool {
     let text = String::from_utf8_lossy(file).trim().trim_matches('"').to_ascii_lowercase();
-    text.ends_with(".exe") || text.ends_with(".com")
+    text.ends_with(".exe") || text.ends_with(".com") || text.ends_with(".msi")
 }
 
 /// The program at guest path `path`, as User Account Control sees it.
@@ -980,6 +980,16 @@ pub(crate) fn shell_start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
     use crate::win32::security::elevation;
     let launcher = ctx.shared.borrow().launcher.0.clone().ok_or(2u32)?;
     let file = String::from_utf8_lossy(file).trim().trim_matches('"').as_bytes().to_vec();
+    // A Windows Installer package opens with msiexec.
+    if file.to_ascii_lowercase().ends_with(b".msi") {
+        let package = crate::win32::crt::absolute(ctx, &file);
+        let mut arguments = [b"/i \"".as_slice(), &package, b"\""].concat();
+        if !parameters.is_empty() {
+            arguments.push(b' ');
+            arguments.extend_from_slice(parameters);
+        }
+        return shell_start(ctx, memory, b"open", b"C:\\WINDOWS\\SYSTEM\\msiexec.exe", &arguments, directory);
+    }
     let path = program_path(ctx, &file, b"").ok_or(2u32)?;
     let token = ctx.shared.borrow().token.clone();
     let runas = elevation::verb_elevates(&String::from_utf8_lossy(verb));
@@ -1641,6 +1651,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 regs,
             });
             ok(0)
+        }
+        // MSIEXEC.EXE's program.
+        "OTW_MsiExec" => {
+            let line = String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned();
+            let code = crate::win32::msi::msiexec::run(ctx, memory, &line);
+            Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
         }
         "OTW_RunDll32" => {
             // RUNDLL32.EXE's program: its command line names the DLL call.
