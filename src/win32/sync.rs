@@ -176,7 +176,41 @@ fn name_arg<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Opt
     Some(String::from_utf8_lossy(&bytes).to_ascii_lowercase())
 }
 
-/// A new object, or the existing one of that name.
+/// Take the running thread off the CPU until a message comes for it, if
+/// it can come off (another thread is under it): GetMessage is then made
+/// again when it next runs. A thread that cannot (the first, or one that
+/// is inside a callback) waits where it is.
+pub fn suspend_for_messages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
+    let thread = memory.current_thread();
+    if !memory.suspend_thread() {
+        return false;
+    }
+    let wait = Wait { messages: true, timeout: INFINITE, ..Wait::default() };
+    ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
+    true
+}
+
+/// Take the running thread off the CPU for `ms` milliseconds, if it can
+/// come off (another thread is under it): the call it is in is made again
+/// when it next runs. A blocking read of a pipe waits this way, so the
+/// thread under it (which may be the one to be written to) goes on.
+pub fn nap_off_cpu<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ms: u32) -> bool {
+    let thread = memory.current_thread();
+    if !memory.suspend_thread() {
+        return false;
+    }
+    let now = ctx.shared.borrow().ticks();
+    let wait = Wait { deadline: Some(now + ms as u64), timeout: ms, ..Wait::default() };
+    ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
+    true
+}
+
+/// Whether `id` is a thread of this process that has not ended (the
+/// first thread is 1).
+pub fn thread_exists(ctx: &ApiContext, id: u32) -> bool {
+    id == 1 || ctx.shared.borrow().sync.objects.values().any(|o| matches!(o, Object::Thread { id: t, exit: None } if *t == id))
+}
+
 /// The thread id behind a thread handle (or the current thread's pseudo
 /// handle).
 pub fn thread_id_of(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) -> Option<u32> {

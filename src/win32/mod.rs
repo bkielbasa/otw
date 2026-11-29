@@ -541,6 +541,9 @@ pub struct GuiState {
     pub focus_hwnd: u32,
     /// Messages posted with PostMessageA that the guest has not fetched yet.
     pub posted: VecDeque<GuestMessage>,
+    /// Messages posted to a thread (PostThreadMessage): the thread and the
+    /// message, for that thread's loop only.
+    pub thread_posted: VecDeque<(u32, GuestMessage)>,
     /// Messages sent to windows of another thread, not yet answered.
     pub sent: Vec<SentMessage>,
     /// What this process keeps about messages other processes sent it,
@@ -651,6 +654,7 @@ impl Default for GuiState {
             active_hwnd: 0,
             focus_hwnd: 0,
             posted: VecDeque::new(),
+            thread_posted: VecDeque::new(),
             sent: Vec::new(),
             remote: HashMap::new(),
             remote_sends: Vec::new(),

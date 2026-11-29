@@ -3706,6 +3706,7 @@ pub fn owned_by(gui: &GuiState, hwnd: u32, thread: u32) -> bool {
 /// timer or a window to paint).
 pub fn messages_for(gui: &GuiState, now: u64, thread: u32) -> bool {
     gui.posted.iter().chain(&gui.queue).any(|m| owned_by(gui, m.hwnd, thread))
+        || gui.thread_posted.iter().any(|(t, _)| *t == thread)
         || gui.sent.iter().any(|s| !s.taken && gui.window(s.hwnd).is_some_and(|w| w.thread == thread))
         || !gui.input.is_empty()
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
@@ -3778,6 +3779,14 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
         {
             let mut shared = ctx.shared.borrow_mut();
             let gui = &mut shared.gui;
+            let position = gui.thread_posted.iter().position(|(t, m)| *t == thread && matches_filter(m, hwnd, min, max, gui));
+            if let Some(position) = position {
+                let message = gui.thread_posted[position].1;
+                if remove {
+                    gui.thread_posted.remove(position);
+                }
+                return Some(message);
+            }
             for queue_index in 0..2 {
                 let queue = if queue_index == 0 {
                     &gui.posted
@@ -6156,6 +6165,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     return ok(0);
                 }
             }
+            // A thread with another under it comes off the CPU while it has
+            // nothing (the one under it runs: WiX's Burn has its engine's
+            // loop on the first thread, its user interface's on another).
+            if let Some(message) = fetch_message(ctx, memory, args[1], args[2], args[3], true, false) {
+                write_message(ctx, memory, args[0], message);
+                return ok((message.message != WM_QUIT) as u32);
+            }
+            if crate::win32::sync::suspend_for_messages(ctx, memory) {
+                return ok(1);
+            }
             let message = fetch_message(ctx, memory, args[1], args[2], args[3], true, true);
             let message = message.unwrap_or(GuestMessage {
                 hwnd: 0,
@@ -6304,8 +6323,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             ok(1)
         }
+        // To a thread of this process, for its loop alone; to any other,
+        // the process's queue.
         "PostThreadMessageA" => {
-            post(ctx, 0, args[1], args[2], args[3]);
+            if crate::win32::sync::thread_exists(ctx, args[0]) {
+                let message = GuestMessage { hwnd: 0, message: args[1], wparam: args[2], lparam: args[3] };
+                ctx.shared.borrow_mut().gui.thread_posted.push_back((args[0], message));
+                crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+            } else {
+                post(ctx, 0, args[1], args[2], args[3]);
+            }
             ok(1)
         }
         "PostQuitMessage" => {
