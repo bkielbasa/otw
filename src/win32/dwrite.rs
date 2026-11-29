@@ -87,6 +87,12 @@ fn methods(kind: Kind) -> &'static [&'static str] {
             "GetMetrics",
             "HasCharacter",
             "CreateFontFace",
+            // IDWriteFont1 (Qt 6's DirectWrite font database skips fonts
+            // without it).
+            "GetMetrics1",
+            "GetPanose",
+            "GetUnicodeRanges",
+            "IsMonospacedFont",
         ],
         Kind::Strings => {
             &["GetCount", "FindLocaleName", "GetLocaleNameLength", "GetLocaleName", "GetStringLength", "GetString"]
@@ -162,7 +168,7 @@ fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Collection => &["a84cee02-3eea-4eee-a827-87c1a02a0fcc"],
         Kind::Family => &["da20d8ef-812a-4c43-9802-62ec4abd7add", "1a0d8438-1d97-4ec1-aef9-a2fb86ed6acb"],
         Kind::FontList => &["1a0d8438-1d97-4ec1-aef9-a2fb86ed6acb"],
-        Kind::Font => &["acd16696-8c14-4f5d-877e-fe3fc1d32737"],
+        Kind::Font => &["acd16696-8c14-4f5d-877e-fe3fc1d32737", "acd16696-8c14-4f5d-877e-fe3fc1d32738"],
         Kind::Strings => &["08eb5d8f-0ae8-4d6e-a1b2-2f21b72c7c5b"],
         Kind::Face => &["5f49804d-7024-4d43-bfa9-d25984f53849"],
         Kind::File => &["739d886a-cef5-47dc-8769-1a8b41bebbb0"],
@@ -335,6 +341,33 @@ fn font_metrics(face: &fonts::Face) -> Vec<u8> {
     bytes
 }
 
+/// DWRITE_FONT_METRICS1: DWRITE_FONT_METRICS, the font's bounding box
+/// (head), sub- and superscript offsets and sizes (OS/2), and whether its
+/// typographic metrics are to be used (OS/2 USE_TYPO_METRICS).
+fn font_metrics1(face: &fonts::Face, head: Option<&[u8]>, os2: Option<&[u8]>) -> Vec<u8> {
+    let mut bytes = font_metrics(face);
+    let i16_at = |table: Option<&[u8]>, at: usize| table.and_then(|t| t.get(at..at + 2)).map_or(0, |b| i16::from_be_bytes([b[0], b[1]]));
+    // glyphBox left, top, right, bottom: head's xMin, yMax, xMax, yMin.
+    for value in [i16_at(head, 36), i16_at(head, 42), i16_at(head, 40), i16_at(head, 38)] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    // Subscript x, y offsets and x, y sizes; then superscript's (DWrite's
+    // order: position before size).
+    for at in [14, 16, 10, 12, 22, 24, 18, 20] {
+        bytes.extend_from_slice(&i16_at(os2, at).to_le_bytes());
+    }
+    let typographic = os2.and_then(|t| t.get(62..64)).is_some_and(|b| u16::from_be_bytes([b[0], b[1]]) & 0x80 != 0);
+    bytes.extend_from_slice(&u32::from(typographic).to_le_bytes());
+    bytes
+}
+
+/// The first and last characters a font maps.
+fn mapped_range(data: &fonts::FaceData) -> (u32, u32) {
+    let first = (0x20..0x100).find(|&c| data.glyph_index(c) != 0).unwrap_or(0x20);
+    let last = (0x100..=0xFFFF).rev().find(|&c| data.glyph_index(c) != 0).unwrap_or(0xFF);
+    (first, last)
+}
+
 fn f32_at(value: u64) -> f32 {
     f32::from_bits(value as u32)
 }
@@ -425,6 +458,21 @@ fn analyse(
     let s = [scale * m[0], -scale * m[1], -scale * m[2], scale * m[3]];
     let rendered = fonts::render(&data, &glyphs, s);
     Some(Object::Analysis { rendered, aliased: mode == 1 })
+}
+
+/// The size of a LOGFONTW.
+const LOGFONTW_SIZE: u32 = 92;
+
+/// The face that best matches the LOGFONTW at `at` (its face name, else
+/// Arial, else any; its weight and italic).
+fn face_for_logfont(memory: &mut dyn GuestMemory, at: u32) -> Option<usize> {
+    let db = fonts::db();
+    let name: Vec<u16> = memory.read_bytes(at + 28, 64).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+    let name = String::from_utf16_lossy(&name);
+    let weight = memory.read_u32(at + 16).unwrap_or(400);
+    let italic = memory.read_bytes(at + 20, 1).and_then(|b| b.first().copied()).unwrap_or(0) != 0;
+    let family = db.family_index(&name).or_else(|| db.family_index("Arial")).or(if db.families.is_empty() { None } else { Some(0) });
+    family.and_then(|f| db.best_match(f, if weight == 0 { 400 } else { weight }, 5, if italic { 2 } else { 0 }))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
@@ -675,6 +723,37 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Font(face), "GetMetrics") | (Object::Face(face, _), "GetMetrics") => {
             let _ = memory.write_bytes(p(1), &font_metrics(&db.faces[face]));
             ok(S_OK)
+        }
+        (Object::Font(face), "GetMetrics1") => {
+            let data = db.face_data(face);
+            let _ = memory.write_bytes(p(1), &font_metrics1(&db.faces[face], data.table(b"head"), data.table(b"OS/2")));
+            ok(S_OK)
+        }
+        (Object::Font(face), "GetPanose") => {
+            // DWRITE_PANOSE: the OS/2 table's ten bytes.
+            let data = db.face_data(face);
+            let panose = data.table(b"OS/2").and_then(|t| t.get(32..42)).map(<[u8]>::to_vec).unwrap_or_else(|| vec![0; 10]);
+            let _ = memory.write_bytes(p(1), &panose);
+            ok(S_OK)
+        }
+        (Object::Font(face), "GetUnicodeRanges") => {
+            // (max, ranges, &count): one range, the characters the font
+            // maps (first to last).
+            let data = db.face_data(face);
+            let (first, last) = mapped_range(&data);
+            put32(memory, p(3), 1);
+            if p(1) < 1 {
+                return ok(E_NOT_SUFFICIENT_BUFFER);
+            }
+            put32(memory, p(2), first);
+            put32(memory, p(2) + 4, last);
+            ok(S_OK)
+        }
+        (Object::Font(face), "IsMonospacedFont") => {
+            // The post table's isFixedPitch.
+            let data = db.face_data(face);
+            let fixed = data.table(b"post").and_then(|t| t.get(12..16)).is_some_and(|b| b != [0, 0, 0, 0]);
+            ok(u64::from(fixed))
         }
         (Object::Font(face), "HasCharacter") => {
             let data = db.face_data(face);
@@ -941,25 +1020,32 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         // ── GDI interop ──
-        (Object::Interop, "CreateFontFromLOGFONT") => {
-            let name: Vec<u16> = memory
-                .read_bytes(p(1) + 28, 64)
-                .unwrap_or_default()
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .take_while(|&u| u != 0)
-                .collect();
-            let name = String::from_utf16_lossy(&name);
-            let weight = memory.read_u32(p(1) + 16).unwrap_or(400);
-            let italic = memory.read_bytes(p(1) + 20, 1).and_then(|b| b.first().copied()).unwrap_or(0) != 0;
-            let family = db.family_index(&name).or_else(|| db.family_index("Arial")).or(if db.families.is_empty() { None } else { Some(0) });
-            match family.and_then(|f| db.best_match(f, if weight == 0 { 400 } else { weight }, 5, if italic { 2 } else { 0 })) {
+        (Object::Interop, "CreateFontFromLOGFONT") => match face_for_logfont(memory, p(1)) {
+            Some(face) => {
+                let font = new_object(ctx, memory, Object::Font(face));
+                put_ptr(memory, p(2), font);
+                ok(S_OK)
+            }
+            None => ok(0x8898_5002),
+        },
+        // (hdc, &face): the face of the font selected into the DC (Qt 6
+        // draws its text through it; without it, no text showed).
+        (Object::Interop, "CreateFontFaceFromHdc") => {
+            let font = crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &crate::kernel::pe::ImportName::ByName("GetCurrentObject".into()), &[p(1), 6], 0).map_or(0, |o| o.value);
+            let block = ctx.shared.borrow_mut().heap.alloc(LOGFONTW_SIZE).unwrap_or(0);
+            let got = crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &crate::kernel::pe::ImportName::ByName("GetObjectW".into()), &[font, LOGFONTW_SIZE, block], 0).map_or(0, |o| o.value);
+            let face = if got == 0 { None } else { face_for_logfont(memory, block) };
+            ctx.shared.borrow_mut().heap.free(block);
+            match face {
                 Some(face) => {
-                    let font = new_object(ctx, memory, Object::Font(face));
-                    put_ptr(memory, p(2), font);
+                    let object = face_object(ctx, memory, face, 0);
+                    put_ptr(memory, p(2), object);
                     ok(S_OK)
                 }
-                None => ok(0x8898_5002),
+                None => {
+                    put_ptr(memory, p(2), 0);
+                    ok(E_FAIL)
+                }
             }
         }
         (Object::Interop, "ConvertFontToLOGFONT") => match object(ctx, p(1)) {
@@ -988,5 +1074,42 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(E_NOTIMPL)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn font_metrics1_extend_the_metrics_with_the_box_and_scripts() {
+        let Some(face) = fonts::db().faces.first() else { return };
+        let mut head = vec![0u8; 54];
+        head[36..44].copy_from_slice(&[0xFF, 0x9C, 0xFF, 0x38, 0x03, 0xE8, 0x04, 0x00]); // -100, -200, 1000, 1024
+        let mut os2 = vec![0u8; 64];
+        os2[10..12].copy_from_slice(&650u16.to_be_bytes()); // subscript x size
+        os2[62..64].copy_from_slice(&0x80u16.to_be_bytes());
+        let bytes = font_metrics1(face, Some(&head), Some(&os2));
+        assert_eq!(bytes.len(), 48);
+        let i16_at = |at: usize| i16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        assert_eq!([i16_at(20), i16_at(22), i16_at(24), i16_at(26)], [-100, 1024, 1000, -200]);
+        assert_eq!(i16_at(32), 650, "the subscript's x size after its position");
+        assert_eq!(&bytes[44..], &[1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_logfont_finds_the_face_of_its_family() {
+        // CreateFontFaceFromHdc and CreateFontFromLOGFONT pick faces so.
+        let db = fonts::db();
+        // A family known by its own name (some names stand for others).
+        let Some(family) = db.families.iter().enumerate().find(|(i, f)| db.family_index(&f.name) == Some(*i)).map(|(_, f)| f) else {
+            return; // no fonts on this machine
+        };
+        let mut memory = crate::win32::nt6::testing::x64().1;
+        let name: Vec<u8> = family.name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = memory.write_u32(0x1000 + 16, 400);
+        let _ = memory.write_bytes(0x1000 + 28, &name);
+        let face = face_for_logfont(&mut memory, 0x1000).expect("a face");
+        assert_eq!(db.families[family_of(db, face)].name, family.name);
     }
 }

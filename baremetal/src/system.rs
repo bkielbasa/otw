@@ -29,6 +29,9 @@ const CONFIGURATION: &[(&str, &str)] = &[
     // Firefox: no crash reporter, no sandbox broker.
     ("OTW_ENV_MOZ_CRASHREPORTER_DISABLE", "1"),
     ("OTW_ENV_MOZ_DISABLE_CONTENT_SANDBOX", "1"),
+    // Qt 6 programs draw their text with DirectWrite (OTW's fonts), not
+    // through GDI's TrueType functions, which OTW does not have.
+    ("OTW_ENV_QT_QPA_PLATFORM", "windows:fontengine=directwrite"),
 ];
 
 /// The configuration, and what the kernel was built with in OTW_KERNEL_ENV
