@@ -1250,12 +1250,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(1)
         }
-        // A 64-bit request: reservations of 4 GiB or more go above 4 GiB.
+        // A 64-bit request: reservations of 4 GiB or more go above 4 GiB,
+        // and so do those asked for at an address there (SpiderMonkey's
+        // 2 GiB of JIT code, which in the low 4 GiB left too little room
+        // for the workers Firefox starts later).
         "VirtualAlloc" => {
             let trace = std::env::var_os("OTW_TRACE_VMEM").is_some();
             let high = if vmem::owns_high(ctx, arg(0)) {
                 Some(vmem::commit_high(ctx, memory, arg(0), arg(1)))
-            } else if arg(1) >= vmem::HIGH_THRESHOLD && p(2) & 0x2000 != 0 {
+            } else if (arg(1) >= vmem::HIGH_THRESHOLD || arg(0) >= vmem::HIGH_THRESHOLD) && p(2) & 0x2000 != 0 {
                 Some(vmem::reserve_high(ctx, memory, arg(0), arg(1), p(2)))
             } else {
                 None
@@ -1683,6 +1686,51 @@ mod tests {
         assert_eq!(super::call(&ctx, &mut memory, "UnlockFileEx", &[0x10, 0, 510, 0, 0x100]).unwrap().wide, Some(0));
         assert_eq!(ctx.shared.borrow().last_error, 158);
         crate::win32::locks::with(|locks| locks.release(0x7777, None));
+    }
+
+    /// Memory that maps whatever it is asked to.
+    struct Mapping(crate::win32::nt6::testing::Sparse, Vec<(u64, u64)>);
+
+    impl crate::win32::GuestMemory for Mapping {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn map_exact(&mut self, _va: u32, _size: u32) -> bool {
+            true
+        }
+        fn map_shared(&mut self, va: u64, size: u64, _alias: Option<u32>) -> bool {
+            self.1.push((va, size));
+            true
+        }
+    }
+
+    #[test]
+    fn a_reservation_asked_for_above_4_gib_is_made_there() {
+        // SpiderMonkey reserves its 2 GiB of JIT code at a random address
+        // above 4 GiB; refused, it took half the low 4 GiB, and later
+        // workers found no room to start (Firefox's GMP installer hung).
+        let (ctx, sparse) = x64();
+        let mut memory = Mapping(sparse, Vec::new());
+        let base = 0x2eb_9ad6_0000u64;
+        let reserve = super::call(&ctx, &mut memory, "VirtualAlloc", &[base, 0x7fc0_1000, 0x2000, 1]).unwrap().wide;
+        assert_eq!(reserve, Some(base));
+        let commit = super::call(&ctx, &mut memory, "VirtualAlloc", &[base + 0x1_1000, 0x1000, 0x1000, 4]).unwrap().wide;
+        assert_eq!(commit, Some(base + 0x1_1000));
+        assert_eq!(memory.1, vec![(base + 0x1_1000, 0x1000)], "pages are mapped as they are committed");
+        assert!(crate::win32::vmem::owns_high(&ctx, base + 0x7000_0000));
+        // Not over a reservation already there.
+        let again = super::call(&ctx, &mut memory, "VirtualAlloc", &[base - 0x1_0000, 0x2_0000, 0x2000, 1]).unwrap().wide;
+        assert_eq!(again, Some(0));
+        assert_eq!(ctx.shared.borrow().last_error, 487);
     }
 
     #[test]

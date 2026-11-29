@@ -125,7 +125,8 @@ pub fn executable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, add
 
 /// A reservation too large for the 4 GiB OTW keeps a process in (the
 /// WebAssembly sandboxes Firefox reserves 16 GiB each for, touching a few
-/// megabytes): it lies above 4 GiB and is mapped piecewise as it is
+/// megabytes), or asked for at an address above 4 GiB (SpiderMonkey's JIT
+/// code): it lies above 4 GiB and is mapped piecewise as it is
 /// committed. Its low 32 bits match a window reserved in the low space,
 /// where the first `ALIAS_SIZE` bytes are mirrored: OTW reads guest memory
 /// through 32-bit addresses, so a pointer into the reservation handed to
