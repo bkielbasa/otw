@@ -35,6 +35,12 @@ pub enum Builtin {
     Firewall,
     /// An arrow down into a circle (updates).
     Update,
+    /// A clock face (date and time).
+    Clock,
+    /// A screen on a cable (the network, connected).
+    Network,
+    /// The same, crossed out (no network).
+    NoNetwork,
 }
 
 const FOLDER: &str = "\
@@ -313,6 +319,63 @@ oooooooooooooooo\
 ................\
 ................";
 
+/// A clock face, its hands at three.
+const CLOCK: &str = "\
+.....LLLLLL.....\
+...LLwwwwwwLL...\
+..LwwwwkwwwwwL..\
+.LwwwwwkwwwwwwL.\
+.LwwwwwkwwwwwwL.\
+LwwwwwwkwwwwwwwL\
+LwwwwwwkwwwwwwwL\
+LwwwwwwkkkkkwwwL\
+LwwwwwwwwwwwwwwL\
+LwwwwwwwwwwwwwwL\
+.LwwwwwwwwwwwwL.\
+.LwwwwwwwwwwwwL.\
+..LwwwwwwwwwwL..\
+...LLwwwwwwLL...\
+.....LLLLLL.....\
+................";
+
+/// A screen on a network cable.
+const NETWORK: &str = "\
+................\
+..kkkkkkkkkkkk..\
+..kaaaaaaaaaak..\
+..kaaaaaaaaaak..\
+..kaaaaaaaaaak..\
+..kaaaaaaaaaak..\
+..kaaaaaaaaaak..\
+..kkkkkkkkkkkk..\
+.......kk.......\
+.....kkkkkk.....\
+.......LL.......\
+.......LL.......\
+...LLLLLLLLLL...\
+...L........L...\
+..LLL......LLL..\
+..LLL......LLL..";
+
+/// A dark screen, its cable crossed out.
+const NO_NETWORK: &str = "\
+................\
+..kkkkkkkkkkkk..\
+..kddddddddddk..\
+..kddddddddddk..\
+..kddddddddddk..\
+..kddddddddddk..\
+..kddddddddddk..\
+..kkkkkkkkkkkk..\
+.......kk.......\
+.....kkkkkk.....\
+.......LL.r...r.\
+.......LL..r.r..\
+...LLLLLLLL.r...\
+...L.......r.r..\
+..LLL.....r...r.\
+..LLL...........";
+
 /// The shortcut overlay arrow, drawn at the icon's bottom-left.
 const SHORTCUT: &str = "\
 kkkkkkkk\
@@ -373,6 +436,9 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Display => DISPLAY,
         Builtin::Firewall => FIREWALL,
         Builtin::Update => UPDATE,
+        Builtin::Clock => CLOCK,
+        Builtin::Network => NETWORK,
+        Builtin::NoNetwork => NO_NETWORK,
     })
 }
 
@@ -497,6 +563,9 @@ mod tests {
             Builtin::User,
             Builtin::Display,
             Builtin::Firewall,
+            Builtin::Clock,
+            Builtin::Network,
+            Builtin::NoNetwork,
         ] {
             let bitmap = builtin(icon);
             assert_eq!(bitmap.pixels.len() as i32, bitmap.width * bitmap.height);

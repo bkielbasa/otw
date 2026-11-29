@@ -18,9 +18,11 @@ pub mod about;
 pub mod account;
 pub mod archive;
 mod compressed;
+pub mod datetime;
 pub mod display;
 pub mod elevate;
 pub mod firewall;
+mod form;
 pub mod icons;
 pub mod launch;
 pub mod login;
@@ -166,53 +168,11 @@ pub struct TrayItem {
     pub tip: String,
 }
 
-/// Local time as (hour, minute, weekday 0 = Sunday, day, month 0-11, year).
-#[cfg(not(feature = "std"))]
+/// Local time as (hour, minute, weekday 0 = Sunday, day, month 0-11, year),
+/// in the machine's time zone.
 fn local_time() -> (i32, i32, usize, i32, usize, i32) {
-    // UTC: the kernel has no time zone yet.
-    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
-    let days = seconds.div_euclid(86_400);
-    let of_day = seconds.rem_euclid(86_400);
-    // Days to a civil date (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (
-        (of_day / 3600) as i32,
-        (of_day % 3600 / 60) as i32,
-        (days + 4).rem_euclid(7) as usize,
-        day as i32,
-        (month - 1) as usize,
-        year as i32,
-    )
-}
-
-#[cfg(feature = "std")]
-fn local_time() -> (i32, i32, usize, i32, usize, i32) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as libc::time_t)
-        .unwrap_or(0);
-    // SAFETY: localtime_r writes only the `tm` it is given.
-    let tm = unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&now, &mut tm);
-        tm
-    };
-    (
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_wday as usize % 7,
-        tm.tm_mday,
-        tm.tm_mon as usize % 12,
-        tm.tm_year + 1900,
-    )
+    let t = crate::win32::clock::local_now();
+    (t.hour as i32, t.minute as i32, t.weekday as usize, t.day as i32, (t.month as usize).saturating_sub(1), t.year as i32)
 }
 
 /// Paint passes, interleaved by the caller with program windows.
@@ -330,7 +290,7 @@ pub struct Edit {
 }
 
 impl Edit {
-    fn new(text: &str, select_all: bool) -> Self {
+    pub(super) fn new(text: &str, select_all: bool) -> Self {
         Self {
             text: text.to_string(),
             caret: text.len(),
@@ -625,6 +585,8 @@ enum Pending {
     Answer(prompt::Request),
     /// Download and install the updates offered.
     Updates,
+    /// Change the clock and the time zone (Settings' Date and time).
+    DateTime,
 }
 
 /// Explorer operations that can go on with an administrator's rights.
@@ -1398,6 +1360,7 @@ impl Shell {
             Pending::Explorer(operation) => self.explorer_elevated(operation, token),
             Pending::Answer(request) => self.answer_prompt(request.id, 0),
             Pending::Updates => self.updates_approved(),
+            Pending::DateTime => self.unlock_datetime(),
         }
     }
 
@@ -2985,7 +2948,7 @@ impl Shell {
     }
 
     fn tray_rect(&self) -> Rect {
-        let width = 8 + (self.tray.len() as i32 + self.own_tray_icons()) * TRAY_SLOT + Self::clock_width();
+        let width = 8 + (self.tray.len() as i32 + self.own_tray_icons()) * TRAY_SLOT + self.clock_width();
         Rect::new(
             self.screen.0 - 4 - width,
             self.screen.1 - TASKBAR_HEIGHT + 3,
@@ -2995,8 +2958,15 @@ impl Shell {
     }
 
     /// Room for the clock: the widest short date, a gap, the time.
-    fn clock_width() -> i32 {
-        text_width(b"Wed 30 May") + 10 + gfx_bold_width(b"88:88") + 16
+    fn clock_width(&self) -> i32 {
+        let format = self.clock_format();
+        let date = text_width(b"Wed 30 May").max(text_width(&bytes(&format.taskbar_date(3, 30, 4, 2026))));
+        date + 10 + gfx_bold_width(&bytes(&format.time(18, 58).replace(|c: char| c.is_ascii_digit(), "8"))) + 16
+    }
+
+    /// How the logged-on user likes the clock (24 or 12 hours, the date's order).
+    pub fn clock_format(&self) -> crate::win32::clock::format::ClockFormat {
+        crate::win32::clock::format::ClockFormat::of_user(&self.user.clone().unwrap_or_else(Token::legacy).hkcu().join("\\"))
     }
 
     fn tray_icon_rect(&self, index: usize) -> Rect {
@@ -3011,7 +2981,7 @@ impl Shell {
 
     fn clock_rect(&self) -> Rect {
         let tray = self.tray_rect();
-        Rect::new(tray.right - Self::clock_width(), tray.top, tray.right, tray.bottom)
+        Rect::new(tray.right - self.clock_width(), tray.top, tray.right, tray.bottom)
     }
 
     /// Replace the notification-area icons.
@@ -3702,6 +3672,10 @@ impl Shell {
             return true;
         }
         if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Personalise).and_then(|w| w.personalise.as_mut()).filter(|p| p.chooser.is_some() && p.list_rect().contains(x, y)) {
+            page.wheel(lines);
+            return true;
+        }
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::DateTime).and_then(|w| w.datetime.as_mut()).filter(|p| p.list_rect().contains(x, y)) {
             page.wheel(lines);
             return true;
         }
@@ -4464,7 +4438,8 @@ impl Shell {
         let (hour, minute, weekday, day, month, year) = local_time();
         self.clock_minute.set(minute);
         let clock = self.clock_rect();
-        let (time, date) = clock_texts(hour, minute, weekday, day, month);
+        let format = self.clock_format();
+        let (time, date) = (format.time(hour, minute), format.taskbar_date(weekday, day, month, year));
         let time = bytes(&time);
         let date = bytes(&date);
         let y = clock.top + (clock.height() - 13) / 2;
@@ -4480,7 +4455,7 @@ impl Shell {
 
         // Tooltip: the icon's tip, or the date over the clock.
         let tip = match self.hover_target() {
-            Some(usize::MAX) => long_date(weekday, day, month, year),
+            Some(usize::MAX) => format.long_date(weekday, day, month, year),
             Some(index) if index == usize::MAX - 1 => self.updates.attention().unwrap_or_default(),
             Some(index) => self
                 .tray
@@ -4663,46 +4638,6 @@ impl Shell {
             );
         }
     }
-}
-
-/// The clock's texts: the time, and the short date beside it.
-fn clock_texts(hour: i32, minute: i32, weekday: usize, day: i32, month: usize) -> (String, String) {
-    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    (
-        format!("{hour:02}:{minute:02}"),
-        format!("{} {day} {}", DAYS[weekday % 7], MONTHS[month % 12]),
-    )
-}
-
-/// The date in full, for the clock's tooltip.
-fn long_date(weekday: usize, day: i32, month: usize, year: i32) -> String {
-    const DAYS: [&str; 7] = [
-        "Sunday",
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-    ];
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
-    format!("{}, {} {day}, {year}", DAYS[weekday % 7], MONTHS[month % 12])
 }
 
 /// A dark text box with a caret; selected text is highlighted.

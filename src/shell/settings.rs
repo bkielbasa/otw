@@ -16,7 +16,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::icons::{self, Builtin};
-use super::{about, account, bytes, display, fit, firewall, personalise, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about, account, bytes, datetime, display, fit, firewall, personalise, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -43,6 +43,8 @@ pub enum Section {
     Users,
     /// The screen resolution.
     Display,
+    /// The clock, the time zone and how the time is written.
+    DateTime,
     /// The firewall (an administrator's).
     Firewall,
     /// New versions of OTW's parts.
@@ -52,7 +54,7 @@ pub enum Section {
 }
 
 /// The sections, in the order the list shows them.
-pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Users, Section::Display, Section::Firewall, Section::Updates, Section::About];
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Users, Section::Display, Section::DateTime, Section::Firewall, Section::Updates, Section::About];
 
 impl Section {
     pub fn title(self) -> &'static str {
@@ -61,6 +63,7 @@ impl Section {
             Self::Personalise => "Personalisation",
             Self::Users => "User accounts",
             Self::Display => "Display",
+            Self::DateTime => "Date and time",
             Self::Firewall => "Firewall",
             Self::Updates => "Updates",
             Self::About => "About",
@@ -74,6 +77,7 @@ impl Section {
             Self::Personalise => "The desktop's background.",
             Self::Users => "Add and remove users, change their passwords and account types.",
             Self::Display => "The screen's resolution.",
+            Self::DateTime => "The clock, the time zone, and how the time is written.",
             Self::Firewall => "Which programs other computers can reach.",
             Self::Updates => "New versions of OTW and the App Center.",
             Self::About => "OTW's version and this computer's parts.",
@@ -86,6 +90,7 @@ impl Section {
             Self::Personalise => Builtin::Picture,
             Self::Users => Builtin::Shield,
             Self::Display => Builtin::Display,
+            Self::DateTime => Builtin::Clock,
             Self::Firewall => Builtin::Firewall,
             Self::Updates => Builtin::Update,
             Self::About => Builtin::Computer,
@@ -133,6 +138,8 @@ pub struct Window {
     pub updates: Option<updates::Page>,
     /// The Personalisation page, made when shown.
     pub personalise: Option<personalise::Page>,
+    /// The Date and time page, made when shown.
+    pub datetime: Option<datetime::Page>,
 }
 
 impl Window {
@@ -140,7 +147,7 @@ impl Window {
         let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None }
+        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None }
     }
 
     /// The section `step` places from the one shown (wrapping round).
@@ -193,7 +200,7 @@ impl Window {
         match self.section {
             Section::Users => self.users.is_none(),
             Section::Firewall => self.firewall.is_none(),
-            Section::Display | Section::Account | Section::Personalise | Section::Updates | Section::About => false,
+            Section::Display | Section::DateTime | Section::Account | Section::Personalise | Section::Updates | Section::About => false,
         }
     }
 
@@ -219,6 +226,9 @@ impl Window {
             page.rect = content;
         }
         if let Some(page) = &mut self.personalise {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.datetime {
             page.rect = content;
         }
     }
@@ -298,6 +308,7 @@ impl Window {
             Section::About if self.about.is_some() => self.about.as_ref().expect("made").paint(p),
             Section::Personalise if self.personalise.is_some() => self.personalise.as_ref().expect("made").paint(p),
             Section::Updates if self.updates.is_some() => self.updates.as_ref().expect("made").paint(p),
+            Section::DateTime if self.datetime.is_some() => self.datetime.as_ref().expect("made").paint(p),
             section => self.paint_locked(p, section),
         }
     }
@@ -379,6 +390,9 @@ impl Shell {
         if section == Section::Updates {
             return self.refresh_updates_page();
         }
+        if section == Section::DateTime {
+            return self.show_datetime();
+        }
         if !window.locked() {
             return;
         }
@@ -391,7 +405,7 @@ impl Shell {
                 (Pending::Users, "User Accounts", "OTW User Accounts")
             }
             Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
-            Section::Display | Section::Account | Section::Personalise | Section::Updates | Section::About => return,
+            Section::Display | Section::DateTime | Section::Account | Section::Personalise | Section::Updates | Section::About => return,
         };
         if ask || token.elevated || token.is_legacy() {
             self.elevate_then(pending, app_name, app_path);
@@ -467,6 +481,11 @@ impl Shell {
                 Section::Personalise => {
                     if let Some(outcome) = window.personalise.as_mut().map(|page| page.click(x, y)) {
                         self.personalise_outcome(outcome);
+                    }
+                }
+                Section::DateTime => {
+                    if let Some(outcome) = window.datetime.as_mut().map(|page| page.click(x, y)) {
+                        self.datetime_outcome(outcome);
                     }
                 }
                 Section::About => {}
@@ -549,6 +568,20 @@ impl Shell {
                         _ => {}
                     },
                     Some(outcome) => self.personalise_outcome(outcome),
+                }
+            }
+            Section::DateTime => {
+                let outcome = window.datetime.as_mut().map(|page| page.key(key, mods));
+                match outcome {
+                    Some(datetime::Outcome::Nothing) | None => match key {
+                        Key::Escape => self.close_settings(),
+                        Key::Up | Key::Down => {
+                            let next = window.step(if key == Key::Up { -1 } else { 1 });
+                            self.show_section(next, false);
+                        }
+                        _ => {}
+                    },
+                    Some(outcome) => self.datetime_outcome(outcome),
                 }
             }
             Section::Account => {
@@ -697,12 +730,13 @@ impl Shell {
     /// Time passed: the Display page's question counts down. Returns
     /// whether the window needs painting again.
     pub(super) fn tick_settings(&mut self) -> bool {
+        let clock = self.tick_datetime();
         let Some(outcome) = self.display_page().map(|page| page.tick(Instant::now())) else {
-            return false;
+            return clock;
         };
         let redraw = outcome != display::Outcome::Nothing;
         self.display_outcome(outcome);
-        redraw
+        redraw || clock
     }
 }
 

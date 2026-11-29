@@ -1,0 +1,94 @@
+//! The parts the Settings pages draw their forms with: buttons, choices,
+//! switches and text fields, in the shell's look.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::icons::{self, Builtin};
+use super::{bytes, paint_edit_box, Edit};
+use crate::win32::gfx::Rect;
+use crate::win32::theme;
+use crate::win32::user::{text_width, Painter};
+
+pub const BUTTON_H: i32 = 23;
+pub const FIELD_H: i32 = 23;
+pub const SWITCH_W: i32 = 40;
+pub const SWITCH_H: i32 = 20;
+const ERROR: u32 = 0xFF6B6B;
+
+/// A button: the default one filled with the accent; one that cannot be
+/// pressed dimmed.
+pub fn button(p: &mut Painter<'_>, rect: Rect, label: &str, default: bool, enabled: bool) {
+    if default && enabled {
+        theme::rounded(p, rect, 4, theme::ACCENT_STRONG);
+    } else {
+        theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
+    }
+    let text = bytes(label);
+    let colour = if !enabled {
+        theme::TEXT_DISABLED
+    } else if default {
+        0xFFFFFF
+    } else {
+        theme::TEXT
+    };
+    p.text(rect.left + (rect.width() - text_width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, colour, false);
+}
+
+/// "Change settings", with the shield: asks for an administrator.
+pub fn unlock_button(p: &mut Painter<'_>, rect: Rect) {
+    theme::rounded(p, rect, 4, theme::ACCENT_STRONG);
+    icons::draw(p, &icons::builtin(Builtin::Shield), rect.left + 8, rect.top + (rect.height() - 16) / 2, 16, false);
+    let label = b"Change settings";
+    p.text(rect.left + 30 + (rect.width() - 30 - 8 - text_width(label)) / 2, rect.top + (rect.height() - 13) / 2, label, 0xFFFFFF, false);
+}
+
+/// One of a row of choices, the chosen one marked.
+pub fn choice(p: &mut Painter<'_>, rect: Rect, label: &str, chosen: bool, enabled: bool) {
+    if chosen {
+        theme::rounded(p, rect, 4, if enabled { theme::SELECTION } else { theme::SELECTION_INACTIVE });
+    } else {
+        theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
+    }
+    let text = bytes(label);
+    let colour = if enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+    p.text(rect.left + (rect.width() - text_width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, colour, chosen);
+}
+
+/// An on/off switch with its label to the right.
+pub fn switch(p: &mut Painter<'_>, rect: Rect, on: bool, enabled: bool, label: &str) {
+    let track = Rect::sized(rect.left, rect.top, SWITCH_W, SWITCH_H);
+    let fill = match (on, enabled) {
+        (true, true) => theme::ACCENT_STRONG,
+        (true, false) => theme::SELECTION_INACTIVE,
+        (false, _) => theme::WELL,
+    };
+    theme::rounded_box(p, track, SWITCH_H / 2, fill, theme::BORDER);
+    let knob = SWITCH_H - 8;
+    let x = if on { track.right - 4 - knob } else { track.left + 4 };
+    theme::rounded(p, Rect::sized(x, track.top + 4, knob, knob), knob / 2, if enabled { 0xFFFFFF } else { theme::TEXT_DISABLED });
+    let colour = if enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+    p.text(track.right + 10, track.top + (SWITCH_H - 13) / 2, &bytes(label), colour, false);
+}
+
+/// A switch's whole clickable area: the track and its label.
+pub fn switch_rect(left: i32, top: i32, label: &str) -> Rect {
+    Rect::sized(left, top, SWITCH_W + 10 + text_width(&bytes(label)), SWITCH_H)
+}
+
+/// A text field: with a caret when it has the keyboard.
+pub fn field(p: &mut Painter<'_>, rect: Rect, edit: &Edit, focused: bool, enabled: bool) {
+    if focused && enabled {
+        return paint_edit_box(p, rect, edit, false);
+    }
+    theme::rounded_box(p, rect, 3, theme::WELL, theme::BORDER);
+    let colour = if enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+    p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &super::fit(&edit.text, rect.width() - 10), colour, false);
+}
+
+/// A line saying what happened: red for a failure.
+pub fn note(p: &mut Painter<'_>, left: i32, top: i32, width: i32, text: &str, failed: bool) {
+    p.text(left, top, &super::fit(text, width), if failed { ERROR } else { theme::TEXT_DIM }, false);
+}

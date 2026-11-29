@@ -267,11 +267,28 @@ fn the_menu_button_and_clock_share_the_taskbar() {
     assert!(tasks[0].left > start.right);
     assert!(tasks[2].right <= tray.left);
     assert!(clock.right <= 1024 && clock.left >= tray.left);
-    assert_eq!(
-        clock_texts(9, 5, 5, 27, 10),
-        ("09:05".to_string(), "Fri 27 Nov".to_string())
-    );
-    assert_eq!(long_date(5, 27, 10, 2026), "Friday, November 27, 2026");
+    let format = f.shell.clock_format();
+    assert_eq!((format.time(9, 5), format.taskbar_date(5, 27, 10, 2026)), ("09:05".to_string(), "Fri 27 Nov".to_string()));
+    assert_eq!(format.long_date(5, 27, 10, 2026), "Friday, 27 November 2026");
+}
+
+#[test]
+fn the_taskbar_clock_follows_the_zone_and_the_users_format() {
+    use crate::win32::clock::{self, format::ClockFormat, zone};
+    let f = fixture("taskbar-clock");
+    // The clock shows local time: Tokyo is 9 hours ahead of UTC.
+    zone::save(&zone::find("Tokyo Standard Time").unwrap());
+    let utc = clock::SystemTime::of_us(clock::now_us());
+    let (hour, ..) = local_time();
+    assert_eq!(hour, (utc.hour as i32 + 9) % 24);
+    // A 12-hour clock is wider, and the tray makes room for it.
+    let narrow = f.shell.clock_rect().width();
+    ClockFormat { twelve_hour: true, ..ClockFormat::default() }.save("HKEY_USERS\\.DEFAULT");
+    assert!(f.shell.clock_format().twelve_hour);
+    assert!(f.shell.clock_rect().width() > narrow);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    zone::save(&zone::utc());
 }
 
 #[test]
@@ -1107,6 +1124,57 @@ fn run_as_administrator_from_explorer_and_the_menu_search() {
     assert!(f.shell.select_name(Place::Explorer, "HELP").is_some());
     let labels: Vec<String> = f.shell.context_items(Place::Explorer).iter().map(|i| i.label.clone()).collect();
     assert!(!labels.iter().any(|l| l.contains("administrator")));
+    end_accounts();
+}
+
+#[test]
+fn the_date_and_time_page_changes_the_clock_only_for_an_administrator() {
+    use crate::win32::clock::{self, sntp, zone};
+    let mut f = fixture("datetime");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    f.shell.open_settings(settings::Section::DateTime);
+    let page = f.shell.settings().unwrap().datetime.as_ref().expect("shown at once");
+    assert!(!page.unlocked, "Alice's own rights are not an administrator's full rights");
+    // The zone: asks first, then changes the computer's.
+    let row = page.zones.iter().position(|z| z.key == "UTC").unwrap();
+    let utc_row = page.zone_rect(row).unwrap();
+    click(&mut f.shell, center(utc_row));
+    assert!(f.shell.elevation_shown().is_some());
+    press(&mut f.shell, Key::Char('y'));
+    let page = f.shell.settings().unwrap().datetime.as_ref().unwrap();
+    assert!(page.unlocked);
+    let tokyo = page.zones.iter().position(|z| z.key == "Tokyo Standard Time").unwrap();
+    f.shell.settings.as_mut().unwrap().datetime.as_mut().unwrap().scroll = tokyo;
+    let rect = f.shell.settings().unwrap().datetime.as_ref().unwrap().zone_rect(tokyo).unwrap();
+    click(&mut f.shell, center(rect));
+    assert_eq!(zone::current().key, "Tokyo Standard Time");
+    assert_eq!(zone::load().tzi.bias, -540, "kept in the registry");
+    // The clock, by hand: 08:00 in Tokyo is 23:00 UTC the day before.
+    let before = clock::now_us();
+    let automatic = f.shell.settings().unwrap().datetime.as_ref().unwrap().automatic_rect();
+    click(&mut f.shell, center(automatic));
+    assert!(!sntp::enabled());
+    let page = f.shell.settings().unwrap().datetime.as_ref().unwrap();
+    let (date, set) = (page.date_rect(), page.set_rect());
+    click(&mut f.shell, center(date));
+    f.shell.key(Key::Char('a'), Mods { ctrl: true, ..Mods::default() });
+    type_text(&mut f.shell, "02/01/2031");
+    press(&mut f.shell, Key::Tab);
+    f.shell.key(Key::Char('a'), Mods { ctrl: true, ..Mods::default() });
+    type_text(&mut f.shell, "08:00");
+    click(&mut f.shell, center(set));
+    let utc = clock::SystemTime::of_us(clock::now_us());
+    assert_eq!((utc.year, utc.month, utc.day, utc.hour), (2031, 1, 1, 23));
+    assert_eq!(clock::local_now().hour, 8);
+    clock::set_now_us(before);
+    // The clock's format is Alice's own.
+    let twelve = f.shell.settings().unwrap().datetime.as_ref().unwrap().hours_rect(true);
+    click(&mut f.shell, center(twelve));
+    assert!(f.shell.clock_format().twelve_hour);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    zone::save(&zone::utc());
     end_accounts();
 }
 
