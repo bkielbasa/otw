@@ -1081,23 +1081,31 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
         }
         "FindFirstFileA" | "FindNextFileA" => {
-            let (pattern_dir, pattern, index) = if name == "FindFirstFileA" {
-                let path = read_cstr(memory, args[0]);
-                if std::env::var_os("OTW_TRACE_FILES").is_some() {
-                    eprintln!("[file] FindFirstFile {:?}", String::from_utf8_lossy(&path));
-                }
-                let split = path.iter().rposition(|b| *b == b'\\' || *b == b'/');
-                let (dir, pattern) = match split {
-                    Some(p) => (path[..p].to_vec(), path[p + 1..].to_vec()),
-                    None => (Vec::new(), path.clone()),
+            if name == "FindNextFileA" {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(search) = shared.finds.get_mut(&args[0]) else {
+                    drop(shared);
+                    set_error(ctx, 6); // ERROR_INVALID_HANDLE
+                    return ok(0);
                 };
-                (dir, pattern, 0usize)
-            } else {
-                let search = ctx.shared.borrow().finds.get(&args[0]).cloned();
-                match search {
-                    Some((dir, pattern, index)) => (dir, pattern, index),
-                    None => return ok(0),
-                }
+                let Some((entry_name, metadata)) = search.entries.get(search.next).cloned() else {
+                    drop(shared);
+                    set_error(ctx, 18); // ERROR_NO_MORE_FILES
+                    return ok(0);
+                };
+                search.next += 1;
+                drop(shared);
+                write_find_data(memory, args[1], &entry_name, &metadata);
+                return ok(1);
+            }
+            let path = read_cstr(memory, args[0]);
+            if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                eprintln!("[file] FindFirstFile {:?}", String::from_utf8_lossy(&path));
+            }
+            let split = path.iter().rposition(|b| *b == b'\\' || *b == b'/');
+            let (pattern_dir, pattern) = match split {
+                Some(p) => (path[..p].to_vec(), path[p + 1..].to_vec()),
+                None => (Vec::new(), path.clone()),
             };
             // A bare name is looked for in the current directory.
             let current = ctx.shared.borrow().current_dir.clone();
@@ -1106,7 +1114,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 Ok(host) => host,
                 Err(code) => {
                     set_error(ctx, code);
-                    return ok(if name == "FindFirstFileA" { INVALID } else { 0 });
+                    return ok(INVALID);
                 }
             };
             let list = |d: &std::path::Path| -> Vec<(Vec<u8>, std::fs::Metadata)> {
@@ -1131,30 +1139,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 }
             }
             entries.sort_by(|a, b| a.0.cmp(&b.0));
-            let data_va = if name == "FindFirstFileA" {
-                args[1]
-            } else {
-                args[1]
-            };
-            match entries.get(index) {
+            match entries.first() {
                 Some((entry_name, metadata)) => {
-                    write_find_data(memory, data_va, entry_name, metadata);
-                    if name == "FindFirstFileA" {
-                        let mut shared = ctx.shared.borrow_mut();
-                        let handle = shared.alloc_handle() | 0x0071_0000;
-                        shared.finds.insert(handle, (pattern_dir, pattern, 1));
-                        ok(handle)
-                    } else {
-                        ctx.shared
-                            .borrow_mut()
-                            .finds
-                            .insert(args[0], (pattern_dir, pattern, index + 1));
-                        ok(1)
-                    }
+                    write_find_data(memory, args[1], entry_name, metadata);
+                    let mut shared = ctx.shared.borrow_mut();
+                    let handle = shared.alloc_handle() | 0x0071_0000;
+                    shared.finds.insert(handle, crate::win32::FindSearch { entries, next: 1 });
+                    ok(handle)
                 }
                 None => {
-                    set_error(ctx, if name == "FindFirstFileA" { 2 } else { 18 });
-                    ok(if name == "FindFirstFileA" { INVALID } else { 0 })
+                    set_error(ctx, 2);
+                    ok(INVALID)
                 }
             }
         }

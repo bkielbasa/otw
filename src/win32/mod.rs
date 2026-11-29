@@ -777,6 +777,15 @@ impl GuiState {
     }
 }
 
+/// A FindFirstFile search: the folder's matching entries, listed once
+/// when it starts (listing again for each FindNextFile made a big folder
+/// on an NTFS drive take minutes), and how far the program got.
+#[derive(Clone, Debug)]
+pub struct FindSearch {
+    pub entries: Vec<(Vec<u8>, std::fs::Metadata)>,
+    pub next: usize,
+}
+
 /// State shared between API handlers, the CPU backend and the host GUI.
 #[derive(Debug)]
 pub struct SharedState {
@@ -821,7 +830,7 @@ pub struct SharedState {
     /// Sizes of resources located by FindResourceA.
     pub resource_sizes: HashMap<u32, u32>,
     /// Open FindFirstFileA searches: (directory, pattern, next index).
-    pub finds: HashMap<u32, (Vec<u8>, Vec<u8>, usize)>,
+    pub finds: HashMap<u32, FindSearch>,
     /// Guest address of the IMalloc object returned by CoGetMalloc.
     pub imalloc: u32,
     /// Guest address of the running object table object.

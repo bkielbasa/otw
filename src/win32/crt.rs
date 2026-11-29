@@ -1349,6 +1349,38 @@ mod access_tests {
     }
 
     #[test]
+    fn a_search_lists_its_folder_once() {
+        // FindNextFile listed the whole folder again on each call: 4,600
+        // entries of a Windows disk's System32 took minutes.
+        let drive = drive("find");
+        for i in 0..5 {
+            std::fs::write(drive.0.join(format!("ProgramData/f{i}.txt")), b"x").unwrap();
+        }
+        std::fs::write(drive.0.join("ProgramData/other.dat"), b"x").unwrap();
+        let ctx = context(alice());
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        memory.write_bytes(0x1000, b"C:\\ProgramData\\f*.txt\0");
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| crate::win32::kernel32::dispatch(&ctx, memory, name, args).unwrap().value;
+        let found = |memory: &mut crate::win32::nt6::testing::Sparse| String::from_utf8(crate::win32::read_cstr(memory, 0x2000 + 44)).unwrap();
+        let handle = call(&mut memory, "FindFirstFileA", &[0x1000, 0x2000]);
+        assert_ne!(handle, u32::MAX);
+        let mut names = vec![found(&mut memory)];
+        // What the search found stays found (no listing again): the files
+        // going away now does not change it.
+        for i in 0..5 {
+            std::fs::remove_file(drive.0.join(format!("ProgramData/f{i}.txt"))).unwrap();
+        }
+        while call(&mut memory, "FindNextFileA", &[handle, 0x2000]) == 1 {
+            names.push(found(&mut memory));
+        }
+        assert_eq!(names, ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt"]);
+        assert_eq!(ctx.shared.borrow().last_error, 18, "ERROR_NO_MORE_FILES");
+        assert_eq!(call(&mut memory, "FindClose", &[handle]), 1);
+        assert_eq!(call(&mut memory, "FindNextFileA", &[handle, 0x2000]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 6, "ERROR_INVALID_HANDLE");
+    }
+
+    #[test]
     fn every_open_goes_through_the_token() {
         let drive = drive("open");
         let ctx = context(alice());
