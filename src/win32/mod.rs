@@ -1712,7 +1712,8 @@ pub fn api_set_host(dll: &str) -> Option<&'static str> {
 const NT_FOR_32_BIT: &[&str] = &[
     "GetFileInformationByHandle", "CreateHardLinkW", "GlobalMemoryStatusEx", "IsWow64Process", "HeapSetInformation",
     "CommandLineToArgvW", "InterlockedFlushSList", "InitializeAcl", "SetSecurityDescriptorOwner",
-    "SetSecurityDescriptorGroup",
+    "SetSecurityDescriptorGroup", "GetUserPreferredUILanguages", "GetThreadPreferredUILanguages",
+    "GetUserDefaultPreferredUILanguages", "LCIDToLocaleName", "LocaleNameToLCID",
 ];
 
 /// NT 6 functions (`nt6`) for 32-bit programs too.

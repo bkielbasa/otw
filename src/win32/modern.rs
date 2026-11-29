@@ -42,7 +42,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ReportEventW" | "ReportEventA" => 9,
         "DeregisterEventSource" => 1,
         // Vista-era functions 32-bit installers import (WiX's Burn).
-        "CloseEventLog" => 1,
+        "RtlGetVersion" | "CloseEventLog" | "Wow64DisableWow64FsRedirection" | "Wow64RevertWow64FsRedirection"
+        | "Wow64EnableWow64FsRedirection" => 1,
         "ProcessIdToSessionId" | "GetComputerNameW" | "GetSystemWow64DirectoryW" | "SHAutoComplete" | "OpenEventLogW"
         | "DecryptFileW" | "QueryServiceStatus" => 2,
         "OpenSCManagerW" | "OpenServiceW" | "ControlService" | "SystemFunction040" | "SystemFunction041" => 3,
@@ -358,6 +359,26 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             Some(ApiOutcome::wide(mask, count))
         }
         "SHAutoComplete" => ok(S_OK),
+        // NTDLL's: the version programs are told, without compatibility
+        // shims (RTL_OSVERSIONINFOW, or the Ex form with its product type).
+        "RtlGetVersion" => {
+            let v = unicode::os_version(ctx);
+            let size = memory.read_u32(args[0]).unwrap_or(0);
+            for (offset, value) in [(4, v.major), (8, v.minor), (12, v.build), (16, v.platform)] {
+                let _ = memory.write_u32(args[0] + offset, value);
+            }
+            let _ = memory.write_bytes(args[0] + 20, &[0; 256]);
+            if size >= 284 {
+                let _ = memory.write_bytes(args[0] + 276, &[0, 0, 0, 0, 0, 0, 1, 0]);
+            }
+            ok(0)
+        }
+        // OTW keeps one system folder: there is no redirection to turn off.
+        "Wow64DisableWow64FsRedirection" => {
+            let _ = memory.write_ptr(args[0], 0);
+            ok(1)
+        }
+        "Wow64RevertWow64FsRedirection" | "Wow64EnableWow64FsRedirection" => ok(1),
         // RtlEncryptMemory / RtlDecryptMemory(buffer, length, flags): for
         // memory only this process reads, kept as it is.
         "SystemFunction040" | "SystemFunction041" => ok(0),

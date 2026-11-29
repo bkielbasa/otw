@@ -663,6 +663,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         return None;
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    // MSXML's methods leave the thread's last error cleared (its own
+    // TlsGetValue calls do): WiX's theme code checks it after selectNodes.
+    ctx.shared.borrow_mut().last_error = 0;
     let this = args[0];
     let Some(entry) = ctx.shared.borrow().xml.objects.get(&this).cloned() else {
         return ok(E_FAIL);
