@@ -112,12 +112,13 @@ fn ps2_mouse_write(value: u8) -> Option<u8> {
 }
 
 /// Turn on the mouse port and the mouse's reports. Whether a PS/2 controller
-/// is there at all (many new machines have none; USB comes later).
+/// is there at all (many new machines have none: USB, `crate::usb`).
 pub fn ps2_init() -> bool {
     // No controller: the status port reads all ones.
     if unsafe { inb(PS2_STATUS) } == 0xFF {
         return false;
     }
+    PRESENT.store(true, core::sync::atomic::Ordering::Release);
     // Empty the output buffer.
     for _ in 0..32 {
         if unsafe { inb(PS2_STATUS) } & 1 == 0 {
@@ -140,10 +141,15 @@ pub fn ps2_init() -> bool {
 }
 
 pub enum Input {
-    /// A scan code (set 1) from the keyboard.
+    /// A scan code (set 1) from the keyboard (PS/2 or USB).
     Key(u8),
-    /// A byte of a mouse packet.
+    /// A byte of a PS/2 mouse packet.
     Mouse(u8),
+    /// A USB mouse moved (y grows downwards) or its buttons (bit 0 left,
+    /// 1 right, 2 middle) changed.
+    Pointer { dx: i32, dy: i32, buttons: u8 },
+    /// A USB tablet's pointer is at (x, y), 0..=0x7FFF across the screen.
+    Tablet { x: u16, y: u16, buttons: u8 },
 }
 
 /// The next byte from the keyboard or mouse: from what the interrupt
@@ -151,6 +157,10 @@ pub enum Input {
 /// interrupt.
 pub fn ps2_poll() -> Option<Input> {
     use core::sync::atomic::Ordering;
+    // No controller (its ports read all ones: "a byte waiting", forever).
+    if !PRESENT.load(Ordering::Acquire) {
+        return None;
+    }
     if INTERRUPTS.load(Ordering::Acquire) {
         let tail = TAIL.load(Ordering::Acquire);
         if tail == HEAD.load(Ordering::Acquire) {
@@ -174,6 +184,8 @@ pub fn ps2_poll() -> Option<Input> {
 
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize};
 
+/// A PS/2 controller is there (`ps2_init`).
+static PRESENT: AtomicBool = AtomicBool::new(false);
 static INTERRUPTS: AtomicBool = AtomicBool::new(false);
 /// Bytes the interrupt handler read (bit 8: from the mouse); the handler
 /// adds at HEAD, the desktop takes from TAIL.
