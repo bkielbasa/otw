@@ -31,6 +31,8 @@ pub mod catmgr;
 pub mod clock;
 pub mod netcfg;
 pub mod cab;
+pub mod jobs;
+pub mod gdiplus;
 pub mod cryptapi;
 pub mod fdi;
 pub mod clipboard;
@@ -90,6 +92,7 @@ pub mod shelllink;
 pub mod spawn;
 pub mod xml;
 pub mod msxml;
+pub mod msi;
 pub mod xp;
 pub mod xp_user;
 pub mod xmsg;
@@ -969,8 +972,14 @@ pub struct SharedState {
     pub xml: msxml::XmlState,
     /// CABINET.DLL's decompression contexts.
     pub fdi: fdi::FdiState,
+    /// System calls run as jobs (see `jobs`).
+    pub jobs: jobs::JobState,
+    /// Windows Installer's handles and user interface settings.
+    pub msi: msi::api::MsiState,
     /// CryptoAPI providers and hashes.
     pub crypt: cryptapi::CryptState,
+    /// GDI+ images.
+    pub gdiplus: gdiplus::GdiplusState,
     /// Threads and synchronisation objects.
     pub sync: sync::SyncState,
     /// Starts programs for CreateProcess.
@@ -1052,7 +1061,10 @@ impl Default for SharedState {
             categories: catmgr::CatState::default(),
             xml: msxml::XmlState::default(),
             fdi: fdi::FdiState::default(),
+            jobs: jobs::JobState::default(),
+            msi: msi::api::MsiState::default(),
             crypt: cryptapi::CryptState::default(),
+            gdiplus: gdiplus::GdiplusState::default(),
             sync: sync::SyncState::default(),
             launcher: LauncherSlot::default(),
             pid: 1,
@@ -1782,6 +1794,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         if let Some(named) = fdi::ordinal_name(dll, *ordinal) {
             return fdi::arg_count(named);
         }
+        if let Some(named) = msi::api::ordinal_name(dll, *ordinal) {
+            return msi::api::arg_count(named);
+        }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::arg_count(named);
         }
@@ -1834,6 +1849,15 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     if dll.eq_ignore_ascii_case("cabinet.dll") {
         return fdi::arg_count(name);
+    }
+    if dll.eq_ignore_ascii_case(jobs::DLL) {
+        return jobs::arg_count(name);
+    }
+    if dll.eq_ignore_ascii_case("msi.dll") {
+        return msi::api::arg_count(name);
+    }
+    if dll.eq_ignore_ascii_case("gdiplus.dll") {
+        return gdiplus::arg_count(name);
     }
     if dll.eq_ignore_ascii_case("version.dll") {
         if let Some(count) = version::arg_count(name) {
@@ -2048,6 +2072,9 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         if let Some(named) = fdi::ordinal_name(dll, *ordinal) {
             return fdi::dispatch(ctx, memory, named, args);
         }
+        if let Some(named) = msi::api::ordinal_name(dll, *ordinal) {
+            return msi::api::dispatch(ctx, memory, named, args);
+        }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::dispatch(ctx, memory, named, args);
         }
@@ -2108,6 +2135,15 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         }
         if dll.eq_ignore_ascii_case("cabinet.dll") {
             return fdi::dispatch(ctx, memory, text, args);
+        }
+        if dll.eq_ignore_ascii_case(jobs::DLL) {
+            return jobs::dispatch(ctx, memory, text, args);
+        }
+        if dll.eq_ignore_ascii_case("msi.dll") {
+            return msi::api::dispatch(ctx, memory, text, args);
+        }
+        if dll.eq_ignore_ascii_case("gdiplus.dll") {
+            return gdiplus::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("version.dll") {
             return version::dispatch(ctx, memory, text, args);

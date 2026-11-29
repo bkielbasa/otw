@@ -1,0 +1,124 @@
+//! The install engine on small packages, with a drive and registry in
+//! memory.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::engine::*;
+use super::{
+    db::Database,
+    products,
+    testing::{self, MemSystem, PRODUCT, UPGRADE},
+};
+
+const CACHE: &str = "C:\\WINDOWS\\Installer\\1a2b.msi";
+
+fn install(sys: &mut MemSystem, package: Vec<u8>, extra: &[(&str, &str)]) -> (u32, Session) {
+    // Each package cached under a name of its own.
+    let cache = CACHE.replace("1a2b", &format!("{:x}", sys.files.len()));
+    sys.files.insert(cache.to_ascii_lowercase(), package.clone());
+    let mut command: Vec<(String, String)> = vec![("OTW_LocalPackage".into(), cache)];
+    command.extend(extra.iter().map(|(a, b)| (a.to_string(), b.to_string())));
+    let mut session = Session::new(Database::open(package).unwrap(), "C:\\pkg\\test.msi", &testing::system(), &command);
+    let result = run(&mut session, sys);
+    (result, session)
+}
+
+#[test]
+fn installs_files_registry_and_the_product() {
+    let mut sys = MemSystem::default();
+    let (result, session) = install(&mut sys, testing::package(PRODUCT, "14.44.35211", true), &[]);
+    assert_eq!(result, ERROR_SUCCESS, "{:#?}", session.log);
+    assert_eq!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").map(|d| d.as_slice()), Some(&b"MZ v1.0"[..]));
+    // Its component's condition (CHOOSE) is not met.
+    assert!(sys.file("C:\\Test App\\chosen.txt").is_none());
+    let key = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Test\\Runtimes\\x64";
+    assert_eq!(sys.value(key, "Installed"), Some(&(REG_DWORD, 1u32.to_le_bytes().to_vec())));
+    assert_eq!(sys.value(key, "Version"), Some(&(REG_SZ, b"v14.44.35211".to_vec())));
+    assert_eq!(sys.value("HKEY_LOCAL_MACHINE\\SOFTWARE\\Test", "List"), Some(&(REG_MULTI_SZ, b"a\0b\0\0".to_vec())));
+    // Root -1: per-machine, so HKLM.
+    assert_eq!(sys.value("HKEY_LOCAL_MACHINE\\Software\\Classes\\Installer\\Dependencies\\Test", ""), Some(&(REG_SZ, PRODUCT.as_bytes().to_vec())));
+    assert_eq!(session.prop("GREETING"), "Hello Test Runtime");
+    assert!(products::is_installed(&mut sys, PRODUCT));
+    assert_eq!(products::info(&mut sys, PRODUCT, "VersionString").as_deref(), Some("14.44.35211"));
+    assert_eq!(products::info(&mut sys, PRODUCT, "LocalPackage").as_deref(), Some("C:\\WINDOWS\\Installer\\0.msi"));
+    assert_eq!(products::related(&mut sys, UPGRADE), [PRODUCT]);
+    let uninstall = format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{PRODUCT}");
+    assert_eq!(sys.reg_string(&uninstall, "UninstallString"), Some(format!("MsiExec.exe /X{PRODUCT}")));
+    assert_eq!(products::component(&mut sys, "{B33258FD-750C-3B42-8BE4-535B48E97DB4}", None).map(|c| c.1), Some("C:\\WINDOWS\\SYSTEM\\runtime.dll".into()));
+    assert!(session.messages.iter().any(|m| matches!(m, Message::ActionStart(a, _) if a == "InstallFiles")));
+}
+
+#[test]
+fn components_follow_their_conditions_and_external_cabinets() {
+    let mut sys = MemSystem::default();
+    sys.files.insert("c:\\pkg\\cab1.cab".into(), testing::cabinet(&[("runtime.dll", b"MZ v1.0"), ("chosen.txt", b"chosen")]));
+    let (result, _) = install(&mut sys, testing::package(PRODUCT, "1.0", false), &[("CHOOSE", "1")]);
+    assert_eq!(result, ERROR_SUCCESS);
+    assert_eq!(sys.file("C:\\Test App\\chosen.txt").map(|d| d.as_slice()), Some(&b"chosen"[..]));
+    // A missing cabinet fails the install.
+    let mut sys = MemSystem::default();
+    let (result, _) = install(&mut sys, testing::package(PRODUCT, "1.0", false), &[]);
+    assert_eq!(result, ERROR_INSTALL_SOURCE_ABSENT);
+    assert!(!products::is_installed(&mut sys, PRODUCT));
+}
+
+#[test]
+fn a_failed_launch_condition_leaves_nothing() {
+    let mut sys = MemSystem::default();
+    let (result, session) = install(&mut sys, testing::package(PRODUCT, "1.0", true), &[("VersionNT", "500")]);
+    assert_eq!(result, ERROR_INSTALL_FAILURE);
+    assert!(session.messages.contains(&Message::Error("Test Runtime needs Windows XP.".into())));
+    assert!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").is_none());
+}
+
+#[test]
+fn rolls_back_a_failed_install() {
+    // CHOOSE asks for a file the cabinet lacks: the DLL written first goes
+    // again, and the file it replaced comes back.
+    let mut sys = MemSystem::default();
+    sys.files.insert("c:\\windows\\system\\runtime.dll".into(), b"old".to_vec());
+    sys.files.insert("c:\\pkg\\cab1.cab".into(), testing::cabinet(&[("runtime.dll", b"MZ v1.0")]));
+    let (result, _) = install(&mut sys, testing::package(PRODUCT, "1.0", false), &[("CHOOSE", "1")]);
+    assert_eq!(result, ERROR_INSTALL_FAILURE);
+    assert_eq!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").map(|d| d.as_slice()), Some(&b"old"[..]));
+    assert!(!products::is_installed(&mut sys, PRODUCT));
+}
+
+#[test]
+fn uninstalls_by_the_cached_package() {
+    let mut sys = MemSystem::default();
+    let (result, _) = install(&mut sys, testing::package(PRODUCT, "1.0", true), &[]);
+    assert_eq!(result, ERROR_SUCCESS);
+    assert_eq!(uninstall(&mut sys, PRODUCT, &testing::system()), ERROR_SUCCESS);
+    assert!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").is_none());
+    assert!(sys.value("HKEY_LOCAL_MACHINE\\SOFTWARE\\Test\\Runtimes\\x64", "Installed").is_none());
+    assert!(!products::is_installed(&mut sys, PRODUCT));
+    assert!(products::related(&mut sys, UPGRADE).is_empty());
+}
+
+#[test]
+fn a_newer_version_replaces_the_older_one() {
+    let mut sys = MemSystem::default();
+    let older = "{9B0BAA88-E15F-3A1F-ACC0-B206E9DDF71C}";
+    assert_eq!(install(&mut sys, testing::package(older, "1.0", true), &[]).0, ERROR_SUCCESS);
+    let (result, session) = install(&mut sys, testing::package(PRODUCT, "2.0", true), &[]);
+    assert_eq!(result, ERROR_SUCCESS, "{:#?}", session.log);
+    assert_eq!(session.prop("OLDERFOUND"), older);
+    assert!(session.prop("NEWERFOUND").is_empty());
+    assert!(!products::is_installed(&mut sys, older));
+    assert!(products::is_installed(&mut sys, PRODUCT));
+    assert!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").is_some());
+}
+
+#[test]
+fn versions_compare_and_pack() {
+    assert!(version("14.44.35211") > version("14.0.0"));
+    assert_eq!(version("v6.1"), [6, 1, 0, 0]);
+    assert_eq!(packed_version("14.44.35211"), 14 << 24 | 44 << 16 | 35211);
+    assert!(wildcard("*.dll", "VCRUNTIME140.DLL"));
+    assert!(wildcard("msvcp140_?.dll", "msvcp140_1.dll"));
+    assert!(!wildcard("a?c", "abcd"));
+}
