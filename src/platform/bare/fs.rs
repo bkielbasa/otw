@@ -1,5 +1,6 @@
-//! Files, through the system (`System`): read whole when opened, written
-//! back whole when flushed or dropped.
+//! Files, through the system (`System`): read whole when first opened,
+//! shared by every handle open on them (`open_files`), written back whole
+//! when flushed or when a handle that changed them is dropped.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -59,8 +60,11 @@ pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
     create_dir(path)
 }
 
+/// The files open now, shared by their handles.
+static OPEN: super::super::open_files::OpenFiles = super::super::open_files::OpenFiles::new();
+
 pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
-    system().remove(text(&path)).then_some(()).ok_or_else(not_found)
+    system().remove(text(&path)).then(|| OPEN.remove(text(&path))).ok_or_else(not_found)
 }
 
 pub fn remove_dir(path: impl AsRef<Path>) -> io::Result<()> {
@@ -83,11 +87,19 @@ pub fn remove_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
 }
 
 pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
-    system().rename(text(&from), text(&to)).then_some(()).ok_or_else(failed)
+    // What open handles wrote goes along (written back first, so the
+    // file renamed has it).
+    if let Some(shared) = OPEN.get(text(&from)) {
+        flush_contents(&mut shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner))?;
+    }
+    system().rename(text(&from), text(&to)).then(|| OPEN.rename(text(&from), text(&to))).ok_or_else(failed)
 }
 
 pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
-    let data = read(from)?;
+    let data = match OPEN.get(text(&from)) {
+        Some(shared) => shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner).data.clone(),
+        None => read(from)?,
+    };
     write(to, &data)?;
     Ok(data.len() as u64)
 }
@@ -156,7 +168,12 @@ impl Metadata {
 }
 
 pub fn metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
-    system().info(text(&path)).map(|info| Metadata { info }).ok_or_else(not_found)
+    let mut info = system().info(text(&path)).ok_or_else(not_found)?;
+    // A file open now is as long as its handles have made it.
+    if let Some(shared) = OPEN.get(text(&path)) {
+        info.size = shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner).data.len() as u64;
+    }
+    Ok(Metadata { info })
 }
 
 pub fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
@@ -212,17 +229,25 @@ pub fn read_dir(path: impl AsRef<Path>) -> io::Result<ReadDir> {
     ))
 }
 
-/// An open file: its contents in memory.
+/// An open file: its contents in memory, shared with the file's other
+/// handles, and this handle's position.
 pub struct File(super::sync::Mutex<OpenFile>);
 
 struct OpenFile {
     path: PathBuf,
-    data: Vec<u8>,
+    contents: super::super::open_files::Shared,
     position: u64,
     writable: bool,
-    dirty: bool,
     /// A directory, opened to ask about it (no data).
     directory: bool,
+}
+
+fn flush_contents(contents: &mut super::super::open_files::Contents) -> io::Result<()> {
+    if contents.dirty && !contents.deleted {
+        write(contents.path.as_str(), &contents.data)?;
+    }
+    contents.dirty = false;
+    Ok(())
 }
 
 impl core::fmt::Debug for File {
@@ -232,12 +257,11 @@ impl core::fmt::Debug for File {
 }
 
 impl OpenFile {
+    fn contents(&self) -> super::sync::MutexGuard<'_, super::super::open_files::Contents> {
+        self.contents.lock().unwrap_or_else(super::sync::PoisonError::into_inner)
+    }
     fn flush(&mut self) -> io::Result<()> {
-        if self.dirty {
-            write(&self.path, &self.data)?;
-            self.dirty = false;
-        }
-        Ok(())
+        flush_contents(&mut self.contents())
     }
 }
 
@@ -253,20 +277,22 @@ impl File {
     }
     pub fn metadata(&self) -> io::Result<Metadata> {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
+        let size = file.contents().data.len() as u64;
         Ok(Metadata {
             info: super::FileInfo {
                 name: file.path.file_name().map(|n| n.to_string_lossy().into()).unwrap_or_default(),
                 directory: file.directory,
-                size: file.data.len() as u64,
+                size,
                 modified: system().unix_time(),
                 short_name: String::new(),
             },
         })
     }
     pub fn set_len(&self, size: u64) -> io::Result<()> {
-        let mut file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
-        file.data.resize(size as usize, 0);
-        file.dirty = true;
+        let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
+        let mut contents = file.contents();
+        contents.data.resize(size as usize, 0);
+        contents.dirty = true;
         Ok(())
     }
     pub fn sync_all(&self) -> io::Result<()> {
@@ -279,10 +305,9 @@ impl File {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
         Ok(File(super::sync::Mutex::new(OpenFile {
             path: file.path.clone(),
-            data: file.data.clone(),
+            contents: file.contents.clone(),
             position: file.position,
-            writable: false,
-            dirty: false,
+            writable: file.writable,
             directory: file.directory,
         })))
     }
@@ -294,9 +319,14 @@ impl File {
 impl Read for &File {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let mut file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
-        let start = (file.position as usize).min(file.data.len());
-        let n = buffer.len().min(file.data.len() - start);
-        buffer[..n].copy_from_slice(&file.data[start..start + n]);
+        let position = file.position as usize;
+        let n = {
+            let contents = file.contents();
+            let start = position.min(contents.data.len());
+            let n = buffer.len().min(contents.data.len() - start);
+            buffer[..n].copy_from_slice(&contents.data[start..start + n]);
+            n
+        };
         file.position += n as u64;
         Ok(n)
     }
@@ -309,12 +339,15 @@ impl Write for &File {
             return Err(Error::from(ErrorKind::PermissionDenied));
         }
         let start = file.position as usize;
-        if file.data.len() < start + buffer.len() {
-            file.data.resize(start + buffer.len(), 0);
+        {
+            let mut contents = file.contents();
+            if contents.data.len() < start + buffer.len() {
+                contents.data.resize(start + buffer.len(), 0);
+            }
+            contents.data[start..start + buffer.len()].copy_from_slice(buffer);
+            contents.dirty = true;
         }
-        file.data[start..start + buffer.len()].copy_from_slice(buffer);
         file.position += buffer.len() as u64;
-        file.dirty = true;
         Ok(buffer.len())
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -327,7 +360,7 @@ impl Seek for &File {
         let mut file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
         let position = match from {
             SeekFrom::Start(offset) => offset as i64,
-            SeekFrom::End(offset) => file.data.len() as i64 + offset,
+            SeekFrom::End(offset) => file.contents().data.len() as i64 + offset,
             SeekFrom::Current(offset) => file.position as i64 + offset,
         };
         if position < 0 {
@@ -405,34 +438,43 @@ impl OpenOptions {
     }
     pub fn open(&self, path: impl AsRef<Path>) -> io::Result<File> {
         let path = path.as_ref().to_path_buf();
+        let writable = self.write || self.append;
         // A directory opens (to ask about it, as Windows programs do), but
         // has nothing to read or write.
-        if system().info(path.as_str()).is_some_and(|i| i.directory) {
+        if OPEN.get(path.as_str()).is_none() && system().info(path.as_str()).is_some_and(|i| i.directory) {
             if self.create_new {
                 return Err(Error::from(ErrorKind::AlreadyExists));
             }
-            return Ok(File(super::sync::Mutex::new(OpenFile {
-                path,
-                data: Vec::new(),
-                position: 0,
-                writable: false,
-                dirty: false,
-                directory: true,
-            })));
+            let contents = super::sync::Arc::new(super::sync::Mutex::new(super::super::open_files::Contents::default()));
+            return Ok(File(super::sync::Mutex::new(OpenFile { path, contents, position: 0, writable: false, directory: true })));
         }
-        let existing = system().read_file(path.as_str());
-        if self.create_new && existing.is_some() {
-            return Err(Error::from(ErrorKind::AlreadyExists));
+        let mut found = true;
+        let contents = OPEN
+            .open(path.as_str(), || {
+                system().read_file(path.as_str()).or_else(|| {
+                    found = false;
+                    (self.create || self.create_new).then(Vec::new)
+                })
+            })
+            .ok_or_else(not_found)?;
+        let mut file = OpenFile { path, contents, position: 0, writable, directory: false };
+        {
+            let mut contents = file.contents();
+            if self.create_new && found {
+                return Err(Error::from(ErrorKind::AlreadyExists));
+            }
+            if !found || (self.truncate && writable) {
+                if found {
+                    contents.data.clear();
+                }
+                contents.dirty = writable;
+            }
+            if self.append {
+                let end = contents.data.len() as u64;
+                drop(contents);
+                file.position = end;
+            }
         }
-        let writable = self.write || self.append;
-        let (data, dirty) = match existing {
-            Some(_) if self.truncate => (Vec::new(), true),
-            Some(data) => (data, false),
-            None if self.create || self.create_new => (Vec::new(), true),
-            None => return Err(not_found()),
-        };
-        let position = if self.append { data.len() as u64 } else { 0 };
-        let mut file = OpenFile { path, data, position, writable, dirty: dirty && writable, directory: false };
         file.flush()?;
         Ok(File(super::sync::Mutex::new(file)))
     }
