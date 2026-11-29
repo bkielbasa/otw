@@ -28,12 +28,12 @@ const INVALID: u32 = u32::MAX;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "IsThemeActive" | "IsAppThemed" | "BufferedPaintInit" | "BufferedPaintUnInit" | "UnregisterApplicationRestart" => 0,
-        "FlsAlloc" | "FlsGetValue" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "SubmitThreadpoolWork" | "CloseThreadpoolWork" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "FlashWindowEx" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "CloseThemeData" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "BCryptDestroyHash" | "CryptMsgClose" | "DwmIsCompositionEnabled" | "CryptDestroyHash" => 1,
+        "FlsAlloc" | "FlsGetValue" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "SubmitThreadpoolWork" | "CloseThreadpoolWork" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "FlashWindowEx" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "CloseThemeData" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "BCryptDestroyHash" | "CryptMsgClose" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "SetDCBrushColor" | "WaitForThreadpoolWorkCallbacks" | "FreeLibraryWhenCallbackReturns" | "PathMatchSpecW" | "PathCanonicalizeW" | "OpenThemeData" | "DragQueryPoint" | "Shell_NotifyIconW" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "CertCloseStore" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "BCryptCloseAlgorithmProvider" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" | "EnableThemeDialogTexture" => 2,
         "TrySubmitThreadpoolCallback" | "InitOnceComplete" | "SetWindowTheme" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "WinVerifyTrust" | "GetLongPathNameW" | "CreateThreadpoolWork" | "DrawThemeParentBackground" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "PathCreateFromUrlW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "BCryptOpenAlgorithmProvider" | "BCryptHashData" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "InternetCrackUrlW" | "BCryptFinishHash" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "GetThemeColor" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "CryptMsgGetParam" | "CertNameToStrW" | "BeginBufferedPaint" => 5,
-        "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "DrawThemeBackground" | "GetThemeFont" | "GetThemeTransitionDuration" | "ImmSetCompositionStringW" | "CertGetNameStringW" | "CertFindCertificateInStore" | "GetThemeBackgroundContentRect" | "BCryptGetProperty" => 6,
+        "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "DrawThemeBackground" | "GetThemeFont" | "GetThemeTransitionDuration" | "ImmSetCompositionStringW" | "CertGetNameStringW" | "CertFindCertificateInStore" | "GetThemeBackgroundContentRect" | "BCryptGetProperty" | "SHGetValueA" | "SHGetValueW" => 6,
         "GetDateFormatEx" | "GetThemePartSize" | "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" | "BCryptCreateHash" => 7,
         "ReadDirectoryChangesW" | "BeginBufferedAnimation" => 8,
         "CompareStringEx" | "LCMapStringEx" | "DrawThemeTextEx" => 9,
@@ -395,6 +395,29 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
             }
             ok(status)
+        }
+        // SHGetValue(key, subkey, value, &type, data, &size): a value of a
+        // subkey, read in one call (the subkey opened for reading).
+        "SHGetValueA" | "SHGetValueW" => {
+            let wide = name.ends_with('W');
+            let (open, query) = if wide { ("RegOpenKeyExW", "RegQueryValueExW") } else { ("RegOpenKeyExA", "RegQueryValueExA") };
+            let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
+            let status = call(ctx, memory, "ADVAPI32.dll", open, &[args[0], args[1], 0, 0x2_0019, slot]);
+            let key = memory.read_u32(slot).unwrap_or(0);
+            ctx.shared.borrow_mut().heap.free(slot);
+            if status != 0 {
+                return ok(status);
+            }
+            let status = call(ctx, memory, "ADVAPI32.dll", query, &[key, args[2], 0, args[3], args[4], args[5]]);
+            call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
+            ok(status)
+        }
+        // CheckElevationEnabled(&enabled): User Account Control is on.
+        "CheckElevationEnabled" => {
+            if args[0] != 0 {
+                let _ = memory.write_u32(args[0], 1);
+            }
+            ok(0)
         }
         "CryptAcquireContextW" => {
             set_error(ctx, 0x8009_0016); // NTE_BAD_KEYSET

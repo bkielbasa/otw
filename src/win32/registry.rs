@@ -207,6 +207,9 @@ fn root_path(key: u32) -> Option<Vec<String>> {
     }))
 }
 
+/// Where Windows keeps its User Account Control settings.
+const UAC_POLICIES: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
+
 impl Registry {
     fn load(file: PathBuf) -> Self {
         let mut registry = Self {
@@ -255,6 +258,14 @@ impl Registry {
             key.set_value(name, REG_SZ, sz(value.as_bytes()));
         }
         for (name, value) in [("CurrentMajorVersionNumber", 10u32), ("CurrentMinorVersionNumber", 0), ("UBR", 0)] {
+            key.set_value(name, REG_DWORD, value.to_le_bytes().to_vec());
+        }
+        // User Account Control is on: administrators run unelevated until
+        // they agree to elevate (installers' UAC plug-ins read this).
+        let policies = split(UAC_POLICIES);
+        self.root.create(&policies);
+        let key = self.root.find_mut(&policies).expect("created");
+        for (name, value) in [("EnableLUA", 1u32), ("ConsentPromptBehaviorAdmin", 5), ("PromptOnSecureDesktop", 0)] {
             key.set_value(name, REG_DWORD, value.to_le_bytes().to_vec());
         }
     }

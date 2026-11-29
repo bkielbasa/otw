@@ -234,6 +234,35 @@ pub fn system_module_handle(name: &str) -> Option<u32> {
     system_module(name)
 }
 
+/// What GetModuleFileName writes into a buffer of `size` characters, what
+/// it returns, and whether the path was cut short: as Windows XP and
+/// later, a path that does not fit is cut to `size - 1` characters (and
+/// its zero) and `size` is returned — callers grow the buffer until the
+/// result is less than its size.
+pub fn module_file_name(path: &[u8], size: u32) -> (Vec<u8>, u32, bool) {
+    if size == 0 {
+        return (Vec::new(), 0, true);
+    }
+    let fits = (path.len() as u32) < size;
+    let kept = if fits { path.len() } else { size as usize - 1 };
+    let mut bytes = path[..kept].to_vec();
+    bytes.push(0);
+    (bytes, if fits { kept as u32 } else { size }, !fits)
+}
+
+/// Whether two absolute paths name the same folder (case and a final
+/// backslash aside).
+pub fn same_folder(a: &[u8], b: &[u8]) -> bool {
+    let trim = |p: &[u8]| -> Vec<u8> {
+        let mut p: Vec<u8> = p.iter().map(|c| if *c == b'/' { b'\\' } else { c.to_ascii_lowercase() }).collect();
+        while p.len() > 3 && p.last() == Some(&b'\\') {
+            p.pop();
+        }
+        p
+    };
+    !a.is_empty() && trim(a) == trim(b)
+}
+
 fn set_error(ctx: &ApiContext, code: u32) {
     ctx.shared.borrow_mut().last_error = code;
 }
@@ -674,8 +703,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "GetModuleFileNameA" => {
             let path = module_path(ctx, args[0]);
-            ok(crate::win32::copy_path(memory, args[1], args[2], &path)
-                .min(args[2].saturating_sub(1)))
+            let (bytes, length, truncated) = module_file_name(&path, args[2]);
+            if !bytes.is_empty() {
+                let _ = memory.write_bytes(args[1], &bytes);
+            }
+            if truncated {
+                set_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
+            }
+            ok(length)
         }
 
         // ── Resources ──
@@ -1132,6 +1167,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 set_error(ctx, 183); // ERROR_ALREADY_EXISTS
                 return ok(0);
             }
+            // A folder that is the process's current directory is in use:
+            // Windows does not remove it (NSIS installers remove
+            // $INSTDIR, empty and current, before they write into it).
+            if name == "RemoveDirectoryA" {
+                let current = ctx.shared.borrow().current_dir.clone();
+                if same_folder(&crt::absolute(ctx, &path), &current) {
+                    if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                        eprintln!("[file] {name} {:?} -> the current directory: in use", String::from_utf8_lossy(&path));
+                    }
+                    set_error(ctx, 32); // ERROR_SHARING_VIOLATION
+                    return ok(0);
+                }
+            }
             let op = if name == "CreateDirectoryA" { FileOp::CreateFolder } else { FileOp::Delete };
             let result = match crt::resolve(ctx, &path, op) {
                 Ok(p) if name == "CreateDirectoryA" => std::fs::create_dir(p),
@@ -1530,6 +1578,25 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::security::{Sid, Token};
+
+    #[test]
+    fn the_current_directory_is_the_same_folder_with_or_without_its_backslash() {
+        assert!(same_folder(b"C:\\Program Files\\Notepad Next\\", b"c:\\program files\\notepad next"));
+        assert!(same_folder(b"C:\\", b"C:\\"));
+        assert!(!same_folder(b"C:\\Program Files\\Notepad Next", b"C:\\Program Files"));
+        assert!(!same_folder(b"", b""));
+    }
+
+    #[test]
+    fn a_module_name_too_long_for_the_buffer_is_cut_and_the_size_returned() {
+        // The NSIS UAC plug-in starts with a one-character buffer and grows
+        // it while the result is not less than the size; a 0 made it
+        // restart the installer with no program name.
+        assert_eq!(module_file_name(b"C:\\SETUP.EXE", 1), (vec![0], 1, true));
+        assert_eq!(module_file_name(b"C:\\SETUP.EXE", 4), (b"C:\\\0".to_vec(), 4, true));
+        assert_eq!(module_file_name(b"C:\\SETUP.EXE", 13), (b"C:\\SETUP.EXE\0".to_vec(), 12, false));
+        assert_eq!(module_file_name(b"C:\\SETUP.EXE", 0), (vec![], 0, true));
+    }
 
     /// Memory of a few strings.
     struct Small(std::collections::BTreeMap<u32, u8>);
