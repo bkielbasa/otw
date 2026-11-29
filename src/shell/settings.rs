@@ -25,6 +25,8 @@ use crate::win32::user::{text_width, Painter};
 
 const WIDTH: i32 = 840;
 const HEIGHT: i32 = 560;
+/// The smallest the window gets when resized.
+pub const MIN_SIZE: (i32, i32) = (620, 420);
 /// The width of the list of sections.
 const NAV: i32 = 200;
 const NAV_ROW: i32 = 30;
@@ -246,10 +248,16 @@ impl Window {
         true
     }
 
+    /// Resized (by a border): the pages follow.
+    pub fn set_rect(&mut self, rect: Rect) {
+        self.rect = rect;
+        self.layout();
+    }
+
     /// The screen changed size: the window stays on it, made smaller if
     /// it no longer fits.
     pub fn fit_screen(&mut self, screen: (i32, i32)) {
-        let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
+        let (w, h) = (self.rect.width().min(screen.0), self.rect.height().min(screen.1 - TASKBAR_HEIGHT));
         let x = self.rect.left.clamp(0, (screen.0 - w).max(0));
         let y = self.rect.top.clamp(0, (screen.1 - TASKBAR_HEIGHT - h).max(0));
         self.rect = Rect::sized(x, y, w, h);

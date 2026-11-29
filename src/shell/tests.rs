@@ -1454,3 +1454,78 @@ fn an_update_shows_in_the_notification_area_and_its_toast_opens_the_page() {
     assert!(f.shell.tick_updates());
     assert!(f.shell.toast().is_none());
 }
+
+#[test]
+fn the_settings_window_resizes_by_its_borders_with_the_resize_cursor() {
+    let mut f = fixture("settings-resize");
+    f.shell.open_settings(settings::Section::About);
+    let rect = f.shell.settings().unwrap().rect;
+    let (mid_x, mid_y) = center(rect);
+    // Over the borders and corners: the resize cursors; inside: the arrow.
+    assert_eq!(f.shell.cursor(rect.right - 1, mid_y, false), Some(Shape::SizeWe));
+    assert_eq!(f.shell.cursor(rect.left, mid_y, false), Some(Shape::SizeWe));
+    assert_eq!(f.shell.cursor(mid_x, rect.bottom - 1, false), Some(Shape::SizeNs));
+    assert_eq!(f.shell.cursor(rect.right - 1, rect.bottom - 1, false), Some(Shape::SizeNwse));
+    assert_eq!(f.shell.cursor(rect.left, rect.bottom - 1, false), Some(Shape::SizeNesw));
+    assert_eq!(f.shell.cursor(mid_x, mid_y, false), Some(Shape::Arrow));
+    // Settings is in front of programs' windows.
+    assert_eq!(f.shell.cursor(mid_x, mid_y, true), Some(Shape::Arrow));
+    // Dragging the right border: wider, the cursor staying ↔ wherever the
+    // pointer goes meanwhile.
+    let (x, y) = (rect.right - 1, mid_y);
+    assert_eq!(f.shell.pointer_down(x, y, Button::Left, false, &[]), PointerOutcome::Handled);
+    assert!(f.shell.pointer_move(x + 60, y + 30));
+    assert_eq!(f.shell.cursor(x + 60, y + 30, false), Some(Shape::SizeWe));
+    let after = f.shell.settings().unwrap().rect;
+    assert_eq!((after.left, after.top, after.width(), after.height()), (rect.left, rect.top, rect.width() + 60, rect.height()));
+    // The pages follow the window.
+    assert_eq!(f.shell.settings().unwrap().content_rect().right, after.right - 3);
+    f.shell.pointer_up(x + 60, y + 30, Button::Left, false);
+    assert_eq!(f.shell.cursor(mid_x, mid_y, false), Some(Shape::Arrow));
+    // No smaller than its minimum, by the top-left corner.
+    let (x, y) = (after.left + 1, after.top + 1);
+    f.shell.pointer_down(x, y, Button::Left, false, &[]);
+    assert_eq!(f.shell.cursor(x, y, false), Some(Shape::SizeNwse));
+    f.shell.pointer_move(x + 2000, y + 2000);
+    f.shell.pointer_up(x + 2000, y + 2000, Button::Left, false);
+    let small = f.shell.settings().unwrap().rect;
+    assert_eq!((small.width(), small.height()), settings::MIN_SIZE);
+    assert_eq!((small.right, small.bottom), (after.right, after.bottom));
+}
+
+#[test]
+fn the_folder_window_resizes_by_its_borders_unless_maximized() {
+    let mut f = fixture("explorer-resize");
+    let at = center(f.shell.icon_hit(0));
+    double_click(&mut f.shell, at);
+    let rect = f.shell.explorer.as_ref().unwrap().rect;
+    let (mid_x, mid_y) = center(rect);
+    assert_eq!(f.shell.cursor(rect.right - 2, rect.top + 1, false), Some(Shape::SizeNesw));
+    assert_eq!(f.shell.cursor(mid_x, rect.top, false), Some(Shape::SizeNs));
+    assert_eq!(f.shell.cursor(mid_x, mid_y, false), Some(Shape::Arrow));
+    // By the bottom-right corner.
+    let (x, y) = (rect.right - 1, rect.bottom - 1);
+    f.shell.pointer_down(x, y, Button::Left, false, &[]);
+    f.shell.pointer_move(x + 40, y + 20);
+    assert_eq!(f.shell.cursor(x + 40, y + 20, false), Some(Shape::SizeNwse));
+    f.shell.pointer_up(x + 40, y + 20, Button::Left, false);
+    let after = f.shell.explorer.as_ref().unwrap().rect;
+    assert_eq!(after, Rect::new(rect.left, rect.top, rect.right + 40, rect.bottom + 20));
+    // Maximized, it has no borders to resize by.
+    f.shell.execute(Command::Maximize, Place::Explorer);
+    let max = f.shell.explorer.as_ref().unwrap().rect;
+    assert_eq!(f.shell.cursor(max.right - 1, max.top + 200, false), Some(Shape::Arrow));
+    f.shell.pointer_down(max.right - 1, max.top + 200, Button::Left, false, &[]);
+    f.shell.pointer_move(max.right - 100, max.top + 200);
+    f.shell.pointer_up(max.right - 100, max.top + 200, Button::Left, false);
+    assert_eq!(f.shell.explorer.as_ref().unwrap().rect, max);
+}
+
+#[test]
+fn over_a_program_the_shell_leaves_the_pointer_to_the_program() {
+    let f = fixture("program-cursor");
+    assert_eq!(f.shell.cursor(500, 300, true), None);
+    assert_eq!(f.shell.cursor(500, 300, false), Some(Shape::Arrow));
+    // The taskbar is the shell's.
+    assert_eq!(f.shell.cursor(500, 699, true), Some(Shape::Arrow));
+}

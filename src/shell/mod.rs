@@ -47,6 +47,7 @@ use crate::{
     win32::theme,
     win32::user::{self, text_width, Painter},
 };
+use crate::win32::cursor::{self, Shape};
 use icons::{Bitmap, Builtin};
 use popup::{Anchor, Command, Item, Menu, Outcome, Style};
 use volume::{extension, join, parse_path, path_text, Entry, VolPath, Volume};
@@ -432,6 +433,8 @@ pub struct Shell {
     rename: Option<Rename>,
     clip: Option<Clip>,
     drag: Option<(i32, i32)>,
+    /// One of the shell's windows being resized by a border.
+    resize: Option<Resize>,
     captured: bool,
     /// Icons in the notification area, kept up to date by the window system.
     tray: Vec<TrayItem>,
@@ -486,6 +489,26 @@ pub struct Shell {
     /// Set when the user confirms Restart: the host restarts the machine.
     pub restart: bool,
 }
+
+/// The shell's windows that can be resized.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Resizable {
+    Explorer,
+    Settings,
+}
+
+/// A resize in progress: which window, by which border (HTLEFT and so
+/// on), its rectangle and the pointer when it began.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Resize {
+    target: Resizable,
+    hit: i32,
+    start: Rect,
+    from: (i32, i32),
+}
+
+/// The smallest the folder window gets.
+const EXPLORER_MIN: (i32, i32) = (320, 220);
 
 /// Something the shell does with an administrator's full rights, once the
 /// user agrees (User Account Control).
@@ -661,6 +684,15 @@ fn with_clip(p: &mut Painter<'_>, rect: Rect, paint: impl FnOnce(&mut Painter<'_
     p.clip = saved;
 }
 
+/// `rect` moved down into `work` if its caption went above it.
+fn keep_caption(rect: Rect, work: Rect) -> Rect {
+    if rect.top < work.top {
+        Rect::new(rect.left, work.top, rect.right, rect.bottom.max(work.top + CAPTION))
+    } else {
+        rect
+    }
+}
+
 impl Shell {
     pub fn new(volume: Option<Volume>, programs: Vec<(String, VolPath)>) -> Self {
         let mut shell = Self {
@@ -675,6 +707,7 @@ impl Shell {
             rename: None,
             clip: None,
             drag: None,
+            resize: None,
             captured: false,
             tray: Vec::new(),
             tray_press: None,
@@ -2849,6 +2882,9 @@ impl Shell {
         }
         if self.settings.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
             self.focus = Focus::Desktop;
+            if button == Button::Left && self.begin_resize(Resizable::Settings, x, y) {
+                return PointerOutcome::Handled;
+            }
             self.settings_down(x, y, button);
             return PointerOutcome::Handled;
         }
@@ -2858,6 +2894,9 @@ impl Shell {
         let explorer_hit = self.in_explorer(x, y);
         if explorer_hit && (self.focus == Focus::Explorer || !program_hit) {
             self.focus = Focus::Explorer;
+            if button == Button::Left && self.begin_resize(Resizable::Explorer, x, y) {
+                return PointerOutcome::Handled;
+            }
             self.explorer_down(x, y, button);
             return PointerOutcome::Handled;
         }
@@ -3026,6 +3065,7 @@ impl Shell {
     ) -> PointerOutcome {
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
+        self.resize = None;
         if self.secure_shown() {
             return PointerOutcome::Handled;
         }
@@ -3072,6 +3112,88 @@ impl Shell {
         }
     }
 
+    /// The resize border of one of the shell's windows at a point (HTLEFT
+    /// and so on): none while maximized.
+    fn resize_hit(&self, target: Resizable, x: i32, y: i32) -> Option<i32> {
+        let rect = match target {
+            Resizable::Settings => self.settings.as_ref()?.rect,
+            Resizable::Explorer => {
+                let e = self.explorer.as_ref().filter(|e| !e.minimized && e.restore.is_none())?;
+                e.rect
+            }
+        };
+        cursor::frame_hit(rect, x, y, cursor::BORDER, cursor::CORNER)
+    }
+
+    /// Start resizing `target` if the press is on its border.
+    fn begin_resize(&mut self, target: Resizable, x: i32, y: i32) -> bool {
+        let Some(hit) = self.resize_hit(target, x, y) else {
+            return false;
+        };
+        let start = match target {
+            Resizable::Settings => self.settings.as_ref().map(|w| w.rect),
+            Resizable::Explorer => self.explorer.as_ref().map(|e| e.rect),
+        };
+        let Some(start) = start else {
+            return false;
+        };
+        self.resize = Some(Resize { target, hit, start, from: (x, y) });
+        true
+    }
+
+    fn resize_to(&mut self, resize: Resize, x: i32, y: i32) {
+        let (dx, dy) = (x - resize.from.0, y - resize.from.1);
+        let work = Rect::new(0, 0, self.screen.0, self.screen.1 - TASKBAR_HEIGHT);
+        match resize.target {
+            Resizable::Settings => {
+                if let Some(window) = self.settings.as_mut() {
+                    let rect = cursor::resized(resize.start, resize.hit, dx, dy, settings::MIN_SIZE);
+                    window.set_rect(keep_caption(rect, work));
+                }
+            }
+            Resizable::Explorer => {
+                if let Some(explorer) = self.explorer.as_mut() {
+                    let rect = cursor::resized(resize.start, resize.hit, dx, dy, EXPLORER_MIN);
+                    explorer.rect = keep_caption(rect, work);
+                    let visible = self.explorer.as_ref().map(|e| self.visible_rows(e)).unwrap_or(1);
+                    if let Some(explorer) = self.explorer.as_mut() {
+                        let max = explorer.entries.len().saturating_sub(visible);
+                        explorer.scroll = explorer.scroll.min(max);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The pointer's shape the shell shows at a point: None where a
+    /// program's window is in front (its own cursor shows). `program_hit`
+    /// says whether a program's window is under the pointer.
+    pub fn cursor(&self, x: i32, y: i32, program_hit: bool) -> Option<Shape> {
+        if self.secure_shown() {
+            return Some(Shape::Arrow);
+        }
+        if let Some(resize) = &self.resize {
+            return Some(Shape::for_hit_test(resize.hit).unwrap_or(Shape::Arrow));
+        }
+        if self.captured || self.dialog.is_some() || self.menu.as_ref().is_some_and(|m| m.menu.contains(x, y)) {
+            return Some(Shape::Arrow);
+        }
+        let border = |target| self.resize_hit(target, x, y).and_then(Shape::for_hit_test).unwrap_or(Shape::Arrow);
+        if self.settings.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
+            return Some(border(Resizable::Settings));
+        }
+        if y >= self.screen.1 - TASKBAR_HEIGHT {
+            return Some(Shape::Arrow);
+        }
+        if self.in_explorer(x, y) && (self.focus == Focus::Explorer || !program_hit) {
+            return Some(border(Resizable::Explorer));
+        }
+        if program_hit {
+            return None;
+        }
+        Some(Shape::Arrow)
+    }
+
     /// Pointer motion; returns whether the shell consumed it.
     pub fn pointer_move(&mut self, x: i32, y: i32) -> bool {
         if self.secure_shown() {
@@ -3085,6 +3207,10 @@ impl Shell {
             return true;
         }
         let screen = self.screen;
+        if let Some(resize) = self.resize {
+            self.resize_to(resize, x, y);
+            return true;
+        }
         if self.settings.as_mut().is_some_and(|window| window.drag_to(x, y, screen)) {
             return true;
         }
