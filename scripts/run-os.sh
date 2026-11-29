@@ -23,7 +23,12 @@ if [[ ! -f "$IMAGE" ]]; then
   echo "no image at $IMAGE: build it with 'make image'" >&2
   exit 1
 fi
-[[ -f "$VARS" ]] || cp "$OVMF_VARS" "$VARS"
+# The firmware writes its variables: the copy must be writable even when the
+# template is read-only (as in the Nix store).
+if [[ ! -f "$VARS" ]]; then
+  cp "$OVMF_VARS" "$VARS"
+  chmod u+w "$VARS"
+fi
 
 # The disk: NVMe (VM_DISK=nvme, as in most new PCs) or SATA (VM_DISK=sata).
 case "${VM_DISK:-nvme}" in
