@@ -309,6 +309,56 @@ pub fn rtc_time() -> (u8, u8, u8) {
     (h, m, s)
 }
 
+fn cmos_write(register: u8, value: u8) {
+    unsafe {
+        outb(0x70, register);
+        outb(0x71, value);
+    }
+}
+
+/// Set the CMOS clock to `unix` (UTC), in the form it keeps (BCD or
+/// binary, 12 or 24 hours), its updates held while it is written.
+pub fn rtc_set_unix_time(unix: u64) {
+    let days = (unix / 86_400) as i64;
+    let of_day = unix % 86_400;
+    // Civil from days (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    let weekday = (days + 4).rem_euclid(7) + 1;
+    let status_b = cmos(0x0B);
+    let binary = status_b & 0x04 != 0;
+    let encode = |v: u8| if binary { v } else { (v / 10) << 4 | (v % 10) };
+    let (h, m, s) = ((of_day / 3600) as u8, (of_day % 3600 / 60) as u8, (of_day % 60) as u8);
+    let hour = if status_b & 0x02 != 0 {
+        encode(h)
+    } else {
+        // 12 hours: 12 for 0, the top bit for the afternoon.
+        let twelve = match h % 12 {
+            0 => 12,
+            x => x,
+        };
+        encode(twelve) | if h >= 12 { 0x80 } else { 0 }
+    };
+    while cmos(0x0A) & 0x80 != 0 {}
+    // SET: the clock stops counting while it is written.
+    cmos_write(0x0B, status_b | 0x80);
+    cmos_write(0x00, encode(s));
+    cmos_write(0x02, encode(m));
+    cmos_write(0x04, hour);
+    cmos_write(0x06, encode(weekday as u8));
+    cmos_write(0x07, encode(day as u8));
+    cmos_write(0x08, encode(month as u8));
+    cmos_write(0x09, encode(year.rem_euclid(100) as u8));
+    cmos_write(0x0B, status_b & !0x80);
+}
+
 /// Seconds since 1970 from the CMOS clock (taken as UTC).
 pub fn rtc_unix_time() -> u64 {
     while cmos(0x0A) & 0x80 != 0 {}

@@ -741,7 +741,9 @@ pub fn locale_value(lctype: u32) -> Option<String> {
 /// needed, with no buffer); LOCALE_RETURN_NUMBER gives a DWORD.
 pub fn get_locale_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, lctype: u32, buffer: u32, capacity: u32, wide: bool) -> u32 {
     const RETURN_NUMBER: u32 = 0x2000_0000;
-    let Some(text) = locale_value(lctype & 0x0FFF_FFFF) else {
+    // What the user changed in their region settings first.
+    let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+    let Some(text) = crate::win32::clock::format::user_locale_value(&hkcu, lctype & 0x0FFF_FFFF).or_else(|| locale_value(lctype & 0x0FFF_FFFF)) else {
         set_error(ctx, 1004); // ERROR_INVALID_FLAGS
         return 0;
     };

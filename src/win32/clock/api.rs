@@ -1,0 +1,419 @@
+//! KERNEL32's clock and time zone functions: the time in UTC and local
+//! time, setting it (an administrator's, elevated: SeSystemtimePrivilege
+//! and SeTimeZonePrivilege), and the time zone's description
+//! (TIME_ZONE_INFORMATION, DYNAMIC_TIME_ZONE_INFORMATION).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::zone::{self, Tzi, Zone};
+use super::SystemTime;
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_NO_MORE_ITEMS: u32 = 259;
+const ERROR_PRIVILEGE_NOT_HELD: u32 = 1314;
+/// TIME_ZONE_INFORMATION's size, and DYNAMIC_TIME_ZONE_INFORMATION's.
+pub const TZI_SIZE: usize = 172;
+pub const DTZI_SIZE: usize = 432;
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "GetSystemTimeAsFileTime" | "GetSystemTimePreciseAsFileTime" | "GetSystemTime" | "GetLocalTime" | "SetSystemTime"
+        | "SetLocalTime" | "GetTimeZoneInformation" | "SetTimeZoneInformation" | "GetDynamicTimeZoneInformation"
+        | "SetDynamicTimeZoneInformation" => 1,
+        "FileTimeToLocalFileTime" | "LocalFileTimeToFileTime" | "EnumDynamicTimeZoneInformation" => 2,
+        "GetTimeZoneInformationForYear" | "SystemTimeToTzSpecificLocalTime" | "SystemTimeToTzSpecificLocalTimeEx"
+        | "TzSpecificLocalTimeToSystemTime" | "TzSpecificLocalTimeToSystemTimeEx" => 3,
+        _ => return None,
+    })
+}
+
+/// Whether the caller may set the clock and the zone: an administrator
+/// with full rights (or the legacy user, who has them all).
+fn may_set(ctx: &ApiContext) -> bool {
+    let shared = ctx.shared.borrow();
+    shared.token.is_admin() || shared.token.is_legacy()
+}
+
+fn fail(ctx: &ApiContext, code: u32) -> u32 {
+    ctx.shared.borrow_mut().last_error = code;
+    0
+}
+
+fn read_u64<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u64 {
+    memory.read_bytes(va, 8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap()))
+}
+
+fn write_u64<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, value: u64) {
+    let _ = memory.write_bytes(va, &value.to_le_bytes());
+}
+
+fn read_systemtime<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> SystemTime {
+    SystemTime::from_bytes(&memory.read_bytes(va, 16).unwrap_or_else(|| vec![0; 16]))
+}
+
+/// A WCHAR[n] field: the text, cut to fit with its terminator.
+fn fixed_wide(text: &str, units: usize) -> Vec<u8> {
+    let mut out = vec![0u8; units * 2];
+    for (i, unit) in text.encode_utf16().take(units - 1).enumerate() {
+        out[i * 2..i * 2 + 2].copy_from_slice(&unit.to_le_bytes());
+    }
+    out
+}
+
+fn read_fixed_wide(bytes: &[u8]) -> String {
+    let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// TIME_ZONE_INFORMATION of a zone (with no rules when it keeps standard
+/// time all year, as Windows gives them).
+pub fn tzi_bytes(zone: &Zone) -> Vec<u8> {
+    let mut out = vec![0u8; TZI_SIZE];
+    let tzi = &zone.tzi;
+    let observes = zone.observes_daylight();
+    out[0..4].copy_from_slice(&tzi.bias.to_le_bytes());
+    out[4..68].copy_from_slice(&fixed_wide(&zone.standard_name, 32));
+    if observes {
+        out[68..84].copy_from_slice(&tzi.standard.to_bytes());
+        out[152..168].copy_from_slice(&tzi.daylight.to_bytes());
+        out[168..172].copy_from_slice(&tzi.daylight_bias.to_le_bytes());
+    }
+    out[84..88].copy_from_slice(&tzi.standard_bias.to_le_bytes());
+    out[88..152].copy_from_slice(&fixed_wide(&zone.daylight_name, 32));
+    out
+}
+
+/// DYNAMIC_TIME_ZONE_INFORMATION: the above, its key name and whether
+/// daylight saving is turned off.
+pub fn dtzi_bytes(zone: &Zone) -> Vec<u8> {
+    let mut out = tzi_bytes(zone);
+    out.resize(DTZI_SIZE, 0);
+    out[172..428].copy_from_slice(&fixed_wide(&zone.key, 128));
+    out[428] = u8::from(zone.daylight_disabled);
+    out
+}
+
+/// A zone from a TIME_ZONE_INFORMATION (or DYNAMIC_, `bytes` longer).
+pub fn zone_of_bytes(bytes: &[u8]) -> Zone {
+    let long = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let standard_name = read_fixed_wide(&bytes[4..68]);
+    let tzi = Tzi {
+        bias: long(0),
+        standard_bias: long(84),
+        daylight_bias: long(168),
+        standard: SystemTime::from_bytes(&bytes[68..84]),
+        daylight: SystemTime::from_bytes(&bytes[152..168]),
+    };
+    let dynamic = bytes.len() >= DTZI_SIZE;
+    let mut key = if dynamic { read_fixed_wide(&bytes[172..428]) } else { String::new() };
+    if key.is_empty() {
+        // The known zone with this standard name and bias, if any.
+        key = zone::zones()
+            .into_iter()
+            .find(|z| z.standard_name.eq_ignore_ascii_case(&standard_name) && z.tzi.bias == tzi.bias)
+            .map(|z| z.key)
+            .unwrap_or_else(|| standard_name.clone());
+    }
+    Zone {
+        display: zone::find(&key).map(|z| z.display).unwrap_or_else(|| key.clone()),
+        key,
+        standard_name,
+        daylight_name: read_fixed_wide(&bytes[88..152]),
+        tzi,
+        daylight_disabled: dynamic && bytes[428] != 0,
+    }
+}
+
+fn read_zone<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, size: usize) -> Zone {
+    zone_of_bytes(&memory.read_bytes(va, size).unwrap_or_else(|| vec![0; size]))
+}
+
+pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    match name {
+        "GetSystemTimeAsFileTime" | "GetSystemTimePreciseAsFileTime" => {
+            write_u64(memory, args[0], super::now_filetime());
+            ok(0)
+        }
+        "GetSystemTime" => {
+            let _ = memory.write_bytes(args[0], &SystemTime::of_us(super::now_us()).to_bytes());
+            ok(0)
+        }
+        "GetLocalTime" => {
+            let _ = memory.write_bytes(args[0], &super::local_now().to_bytes());
+            ok(0)
+        }
+        "SetSystemTime" | "SetLocalTime" => {
+            if !may_set(ctx) {
+                return ok(fail(ctx, ERROR_PRIVILEGE_NOT_HELD));
+            }
+            let Some(at) = read_systemtime(memory, args[0]).to_us() else {
+                return ok(fail(ctx, ERROR_INVALID_PARAMETER));
+            };
+            let utc = if name == "SetLocalTime" { zone::to_utc_us(&zone::current(), at) } else { at };
+            ok(u32::from(super::set_now_us(utc)))
+        }
+        "GetTimeZoneInformation" | "GetDynamicTimeZoneInformation" => {
+            let zone = zone::current();
+            let bytes = if name == "GetTimeZoneInformation" { tzi_bytes(&zone) } else { dtzi_bytes(&zone) };
+            let _ = memory.write_bytes(args[0], &bytes);
+            ok(zone::zone_id(&zone, super::now_secs()))
+        }
+        "SetTimeZoneInformation" | "SetDynamicTimeZoneInformation" => {
+            if !may_set(ctx) {
+                return ok(fail(ctx, ERROR_PRIVILEGE_NOT_HELD));
+            }
+            let size = if name == "SetTimeZoneInformation" { TZI_SIZE } else { DTZI_SIZE };
+            zone::save(&read_zone(memory, args[0], size));
+            ok(1)
+        }
+        // (year, zone or NULL for the machine's, &TIME_ZONE_INFORMATION)
+        "GetTimeZoneInformationForYear" => {
+            let zone = if args[1] == 0 { zone::current() } else { read_zone(memory, args[1], DTZI_SIZE) };
+            let _ = memory.write_bytes(args[2], &tzi_bytes(&zone));
+            ok(1)
+        }
+        // (index, &DYNAMIC_TIME_ZONE_INFORMATION): the zones OTW knows.
+        "EnumDynamicTimeZoneInformation" => {
+            let zones = zone::zones();
+            match zones.get(args[0] as usize) {
+                Some(zone) if args[1] != 0 => {
+                    let _ = memory.write_bytes(args[1], &dtzi_bytes(zone));
+                    ok(0)
+                }
+                Some(_) => ok(ERROR_INVALID_PARAMETER),
+                None => ok(ERROR_NO_MORE_ITEMS),
+            }
+        }
+        // (zone or NULL, &time, &result)
+        "SystemTimeToTzSpecificLocalTime" | "SystemTimeToTzSpecificLocalTimeEx" | "TzSpecificLocalTimeToSystemTime"
+        | "TzSpecificLocalTimeToSystemTimeEx" => {
+            let size = if name.ends_with("Ex") { DTZI_SIZE } else { TZI_SIZE };
+            let zone = if args[0] == 0 { zone::current() } else { read_zone(memory, args[0], size) };
+            let Some(at) = read_systemtime(memory, args[1]).to_us() else {
+                return ok(fail(ctx, ERROR_INVALID_PARAMETER));
+            };
+            let result = if name.starts_with("SystemTime") { zone::to_local_us(&zone, at) } else { zone::to_utc_us(&zone, at) };
+            let _ = memory.write_bytes(args[2], &SystemTime::of_us(result).to_bytes());
+            ok(1)
+        }
+        // By the bias in force now, as Windows does (not the bias at the
+        // time given).
+        "FileTimeToLocalFileTime" | "LocalFileTimeToFileTime" => {
+            let value = read_u64(memory, args[0]) as i64;
+            let zone = zone::current();
+            let bias = zone::bias_at(&zone, super::now_secs()) as i64 * 60 * 10_000_000;
+            let result = if name == "FileTimeToLocalFileTime" { value - bias } else { value + bias };
+            write_u64(memory, args[1], result.max(0) as u64);
+            ok(1)
+        }
+        _ => None,
+    }
+}
+
+/// The C runtime's view of the zone (`_timezone`, `_daylight`,
+/// `_dstbias`, `_tzname`): standard bias in seconds west of UTC, whether
+/// it has daylight time, the daylight bias in seconds, the two names.
+pub fn crt_zone() -> (i32, i32, i32, String, String) {
+    let zone = zone::current();
+    let tzi = &zone.tzi;
+    let observes = zone.observes_daylight();
+    (
+        (tzi.bias + tzi.standard_bias) * 60,
+        i32::from(observes),
+        if observes { (tzi.daylight_bias - tzi.standard_bias) * 60 } else { 0 },
+        zone.standard_name.clone(),
+        zone.daylight_name.clone(),
+    )
+}
+
+/// The C runtime's local time of Unix seconds: the local seconds (as if
+/// local were UTC) and whether daylight time is in force.
+pub fn crt_local(utc_secs: i64) -> (i64, bool) {
+    let zone = zone::current();
+    let daylight = zone.observes_daylight() && zone::is_daylight(&zone, utc_secs);
+    (zone::to_local_us(&zone, utc_secs * 1_000_000).div_euclid(1_000_000), daylight)
+}
+
+/// mktime's: Unix seconds of local seconds; `isdst` as struct tm has it
+/// (negative: find out, 0: standard time, positive: daylight time).
+pub fn crt_utc(local_secs: i64, isdst: i32) -> i64 {
+    let zone = zone::current();
+    let tzi = &zone.tzi;
+    if isdst < 0 || !zone.observes_daylight() {
+        return zone::to_utc_us(&zone, local_secs * 1_000_000).div_euclid(1_000_000);
+    }
+    let bias = tzi.bias + if isdst > 0 { tzi.daylight_bias } else { tzi.standard_bias };
+    local_secs + bias as i64 * 60
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::nt6::testing::Sparse;
+    use crate::win32::unicode;
+
+    struct Drive(std::path::PathBuf);
+
+    impl Drive {
+        fn new(tag: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("otw-tzapi-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+            crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+            Self(root)
+        }
+    }
+
+    impl Drop for Drive {
+        fn drop(&mut self) {
+            crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+        dispatch(ctx, memory, name, args).unwrap().value
+    }
+
+    fn wide_at(memory: &mut Sparse, va: u32) -> String {
+        String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+    }
+
+    fn elevated() -> ApiContext {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = crate::win32::security::Token::legacy();
+        ctx
+    }
+
+    #[test]
+    fn programs_see_the_zone_chosen() {
+        let _drive = Drive::new("get");
+        zone::save(&zone::find("Pacific Standard Time").unwrap());
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new(4);
+        let id = call(&ctx, &mut m, "GetTimeZoneInformation", &[0x1000]);
+        assert!(id == 1 || id == 2);
+        assert_eq!(m.read_u32(0x1000), Some(480));
+        assert_eq!(wide_at(&mut m, 0x1004), "Pacific Standard Time");
+        assert_eq!(wide_at(&mut m, 0x1000 + 88), "Pacific Daylight Time");
+        assert_eq!(m.read_u32(0x1000 + 168), Some(-60i32 as u32));
+        assert_eq!(SystemTime::from_bytes(&m.read_bytes(0x1000 + 152, 16).unwrap()).month, 3);
+        call(&ctx, &mut m, "GetDynamicTimeZoneInformation", &[0x2000]);
+        assert_eq!(wide_at(&mut m, 0x2000 + 172), "Pacific Standard Time");
+        assert_eq!(m.read_bytes(0x2000 + 428, 1).unwrap(), [0]);
+        // UTC: no daylight rules, TIME_ZONE_ID_UNKNOWN.
+        zone::save(&zone::utc());
+        assert_eq!(call(&ctx, &mut m, "GetTimeZoneInformation", &[0x1000]), 0);
+        assert_eq!(wide_at(&mut m, 0x1004), "Coordinated Universal Time");
+        assert_eq!(m.read_bytes(0x1000 + 68, 16).unwrap(), vec![0; 16]);
+    }
+
+    #[test]
+    fn local_and_utc_convert_with_the_zone_given_or_the_machines() {
+        let _drive = Drive::new("convert");
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new(8);
+        let berlin = zone::find("W. Europe Standard Time").unwrap();
+        let _ = m.write_bytes(0x1000, &tzi_bytes(&berlin));
+        let summer = SystemTime { year: 2026, month: 7, weekday: 3, day: 1, hour: 10, minute: 0, second: 0, millis: 0 };
+        let _ = m.write_bytes(0x2000, &summer.to_bytes());
+        assert_eq!(call(&ctx, &mut m, "SystemTimeToTzSpecificLocalTime", &[0x1000, 0x2000, 0x3000]), 1);
+        let local = SystemTime::from_bytes(&m.read_bytes(0x3000, 16).unwrap());
+        assert_eq!((local.hour, local.day), (12, 1));
+        assert_eq!(call(&ctx, &mut m, "TzSpecificLocalTimeToSystemTime", &[0x1000, 0x3000, 0x4000]), 1);
+        assert_eq!(SystemTime::from_bytes(&m.read_bytes(0x4000, 16).unwrap()), summer);
+        // NULL: the machine's (UTC here).
+        call(&ctx, &mut m, "SystemTimeToTzSpecificLocalTime", &[0, 0x2000, 0x3000]);
+        assert_eq!(SystemTime::from_bytes(&m.read_bytes(0x3000, 16).unwrap()).hour, 10);
+        // A file time moves by the bias in force now.
+        zone::save(&zone::find("India Standard Time").unwrap());
+        write_u64(&mut m, 0x5000, 1_000_000_000_000);
+        call(&ctx, &mut m, "FileTimeToLocalFileTime", &[0x5000, 0x5008]);
+        assert_eq!(read_u64(&mut m, 0x5008), 1_000_000_000_000 + 330 * 60 * 10_000_000);
+        call(&ctx, &mut m, "LocalFileTimeToFileTime", &[0x5008, 0x5010]);
+        assert_eq!(read_u64(&mut m, 0x5010), 1_000_000_000_000);
+        // A day that is no date.
+        let _ = m.write_bytes(0x2000, &SystemTime { month: 13, ..summer }.to_bytes());
+        assert_eq!(call(&ctx, &mut m, "SystemTimeToTzSpecificLocalTime", &[0, 0x2000, 0x3000]), 0);
+    }
+
+    #[test]
+    fn only_an_elevated_administrator_sets_the_clock_and_the_zone() {
+        let _drive = Drive::new("set");
+        let mut m = Sparse::new(4);
+        let user = ApiContext::default();
+        let sid = crate::win32::security::Sid::parse("S-1-5-21-1-2-3-1001").unwrap();
+        // An administrator without full rights (not elevated) may not.
+        user.shared.borrow_mut().token = crate::win32::security::Token::user("Bob", sid, true, "C:\\Users\\Bob", false);
+        let _ = m.write_bytes(0x1000, &SystemTime::of_us(0).to_bytes());
+        assert_eq!(call(&user, &mut m, "SetSystemTime", &[0x1000]), 0);
+        assert_eq!(user.shared.borrow().last_error, ERROR_PRIVILEGE_NOT_HELD);
+        let _ = m.write_bytes(0x3000, &tzi_bytes(&zone::utc()));
+        assert_eq!(call(&user, &mut m, "SetTimeZoneInformation", &[0x3000]), 0);
+        let admin = elevated();
+        let target = SystemTime { year: 2030, month: 1, weekday: 2, day: 1, hour: 8, minute: 0, second: 0, millis: 0 };
+        let _ = m.write_bytes(0x1000, &target.to_bytes());
+        let before = super::super::now_us();
+        assert_eq!(call(&admin, &mut m, "SetSystemTime", &[0x1000]), 1);
+        call(&admin, &mut m, "GetSystemTime", &[0x2000]);
+        let now = SystemTime::from_bytes(&m.read_bytes(0x2000, 16).unwrap());
+        assert_eq!((now.year, now.month, now.day, now.hour), (2030, 1, 1, 8));
+        // SetLocalTime goes through the zone: 08:00 in Tokyo is 23:00 UTC.
+        let _ = m.write_bytes(0x3000, &tzi_bytes(&zone::find("Tokyo Standard Time").unwrap()));
+        assert_eq!(call(&admin, &mut m, "SetTimeZoneInformation", &[0x3000]), 1);
+        assert_eq!(zone::current().key, "Tokyo Standard Time", "found by its name");
+        assert_eq!(call(&admin, &mut m, "SetLocalTime", &[0x1000]), 1);
+        call(&admin, &mut m, "GetSystemTime", &[0x2000]);
+        let now = SystemTime::from_bytes(&m.read_bytes(0x2000, 16).unwrap());
+        assert_eq!((now.day, now.hour), (31, 23));
+        call(&admin, &mut m, "GetLocalTime", &[0x2000]);
+        assert_eq!(SystemTime::from_bytes(&m.read_bytes(0x2000, 16).unwrap()).hour, 8);
+        super::super::set_now_us(before);
+    }
+
+    #[test]
+    fn the_known_zones_are_listed() {
+        let ctx = ApiContext::default();
+        let mut m = Sparse::new(8);
+        assert_eq!(call(&ctx, &mut m, "EnumDynamicTimeZoneInformation", &[0, 0x1000]), 0);
+        assert_eq!(wide_at(&mut m, 0x1000 + 172), zone::ZONES[0].0);
+        let past = zone::ZONES.len() as u32;
+        assert_eq!(call(&ctx, &mut m, "EnumDynamicTimeZoneInformation", &[past, 0x1000]), ERROR_NO_MORE_ITEMS);
+        // A zone goes through the structure and back unchanged.
+        let mut sydney = zone::find("AUS Eastern Standard Time").unwrap();
+        assert_eq!(zone_of_bytes(&dtzi_bytes(&sydney)), sydney);
+        sydney.daylight_disabled = true;
+        let back = zone_of_bytes(&dtzi_bytes(&sydney));
+        assert!(back.daylight_disabled && back.key == sydney.key);
+    }
+
+    #[test]
+    fn the_c_runtime_gets_the_zone_and_its_daylight_time() {
+        let _drive = Drive::new("crt");
+        zone::save(&zone::find("Eastern Standard Time").unwrap());
+        let (timezone, daylight, dstbias, std_name, dst_name) = crt_zone();
+        assert_eq!((timezone, daylight, dstbias), (18_000, 1, -3600));
+        assert_eq!((std_name.as_str(), dst_name.as_str()), ("Eastern Standard Time", "Eastern Daylight Time"));
+        // 2026-07-01 16:00 UTC is 12:00 EDT.
+        let utc = super::super::days_from_civil(2026, 7, 1) * 86_400 + 16 * 3600;
+        let (local, dst) = crt_local(utc);
+        assert!(dst);
+        assert_eq!(local.rem_euclid(86_400), 12 * 3600);
+        assert_eq!(crt_utc(local, -1), utc);
+        assert_eq!(crt_utc(local, 1), utc);
+        assert_eq!(crt_utc(local, 0), utc + 3600);
+    }
+}

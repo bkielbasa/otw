@@ -21,14 +21,14 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "HeapDestroy" | "SetHandleCount" | "SetEvent" | "ResetEvent" | "PulseEvent" | "SetThreadExecutionState"
         | "UnmapViewOfFile" | "SetDllDirectoryW" | "SetDllDirectoryA" | "FreeEnvironmentStringsA" => 1,
         "IsValidLocale" | "EnumSystemLocalesA" | "EnumSystemLocalesW" | "InterlockedExchangeAdd" => 2,
-        "HeapCreate" | "VirtualFree" | "SystemTimeToTzSpecificLocalTime" | "GetProcessAffinityMask" | "VirtualQuery" => 3,
+        "HeapCreate" | "VirtualFree" | "GetProcessAffinityMask" | "VirtualQuery" => 3,
         "VirtualAlloc" | "GetDiskFreeSpaceExW" | "GetDiskFreeSpaceExA" | "CreateEventW" => 4,
         "MapViewOfFile" => 5,
         "CreateFileMappingA" | "CreateFileMappingW" | "CreateThread" | "GetNumberFormatW" | "GetNumberFormatA" => 6,
         "CreateProcessW" | "CreateProcessA" => 10,
-        "GetSystemTimeAsFileTime" | "IsProcessorFeaturePresent" | "QueryPerformanceCounter"
+        "IsProcessorFeaturePresent" | "QueryPerformanceCounter"
         | "QueryPerformanceFrequency" | "UnhandledExceptionFilter" | "SetUnhandledExceptionFilter"
-        | "IsValidCodePage" | "GetTimeZoneInformation" | "EncodePointer" | "DecodePointer" | "GetFileType" => 1,
+        | "IsValidCodePage" | "EncodePointer" | "DecodePointer" | "GetFileType" => 1,
         "GetCPInfo" | "GetConsoleMode" | "SetStdHandle" | "TerminateProcess" | "InitializeCriticalSectionAndSpinCount" => 2,
         "DosDateTimeToFileTime" => 3,
         "RtlUnwind" | "VirtualProtect" => 4,
@@ -52,11 +52,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         let _ = memory.write_bytes(va, &value.to_le_bytes());
     };
     match name {
-        "GetSystemTimeAsFileTime" => {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-            write_u64(memory, args[0], filetime(now));
-            ok(0)
-        }
         "QueryPerformanceCounter" => {
             let micros = ctx.shared.borrow().started.elapsed().as_micros() as u64;
             write_u64(memory, args[0], micros);
@@ -108,10 +103,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "GetUserDefaultUILanguage" | "GetSystemDefaultUILanguage" | "GetUserDefaultLangID" | "GetSystemDefaultLangID" => {
             ok(0x0409)
-        }
-        "GetTimeZoneInformation" => {
-            let _ = memory.write_bytes(args[0], &[0u8; 172]);
-            ok(0) // TIME_ZONE_ID_UNKNOWN
         }
         "DosDateTimeToFileTime" => {
             let (date, time) = (args[0] & 0xFFFF, args[1] & 0xFFFF);
@@ -361,11 +352,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let old = memory.read_u32(args[0]).unwrap_or(0);
             let _ = memory.write_u32(args[0], old.wrapping_add(args[1]));
             ok(old)
-        }
-        "SystemTimeToTzSpecificLocalTime" => {
-            let time = memory.read_bytes(args[1], 16).unwrap_or_else(|| vec![0; 16]);
-            let _ = memory.write_bytes(args[2], &time);
-            ok(1)
         }
         "GetEnvironmentStrings" | "GetEnvironmentStringsA" => {
             let mut bytes: Vec<u8> = Vec::new();

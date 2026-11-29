@@ -121,6 +121,13 @@ pub fn run(system: &System) -> ! {
     shell.set_facts(Box::new(move || facts(&disks)));
     // Programs' system prompts (the firewall's questions) are shown here.
     otw_vm::win32::prompt::attach_host();
+    // The time zones for programs, and the clock set from a time server
+    // now and every hour (when that is on).
+    otw_vm::win32::clock::start();
+    crate::sched::spawn(|| loop {
+        otw_vm::win32::clock::sntp::step(apic::now_us() / 1_000_000);
+        crate::sched::sleep_us(1_000_000);
+    });
     log!("OTW kernel: shell ready in {} ms ({} ms since start)", (apic::now_us() - started) / 1000, crate::ms_since_start());
     for note in &system.notes {
         log!("OTW kernel: {note}");

@@ -55,17 +55,23 @@ pub struct Kernel {
     directories: SpinLock<BTreeSet<String>>,
 }
 
-/// The time at boot (Unix seconds), for what is written to the volume.
-static BOOT_UNIX_TIME: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+/// The time (Unix microseconds) when the kernel's clock read 0: the
+/// CMOS clock's at boot, moved when the clock is set (Settings, a
+/// program's SetSystemTime, the time server).
+static CLOCK_BASE_US: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+fn now_unix_us() -> u64 {
+    CLOCK_BASE_US.load(core::sync::atomic::Ordering::Relaxed) + apic::now_us()
+}
 
 fn now_unix() -> u64 {
-    BOOT_UNIX_TIME.load(core::sync::atomic::Ordering::Relaxed) + apic::now_us() / 1_000_000
+    now_unix_us() / 1_000_000
 }
 
 impl Kernel {
     pub fn new(mut drive: Option<Fat32FileSystem>) -> Self {
         let boot_unix_time = io::rtc_unix_time();
-        BOOT_UNIX_TIME.store(boot_unix_time, core::sync::atomic::Ordering::Relaxed);
+        CLOCK_BASE_US.store((boot_unix_time * 1_000_000).saturating_sub(apic::now_us()), core::sync::atomic::Ordering::Relaxed);
         if let Some(drive) = drive.as_mut() {
             drive.set_clock(now_unix);
             log!("OTW kernel: drive C: {}", if drive.writable() { "written to the disk" } else { "read-only, changes kept in memory" });
@@ -215,7 +221,18 @@ impl System for Kernel {
     }
 
     fn unix_time(&self) -> u64 {
-        self.boot_unix_time + apic::now_us() / 1_000_000
+        now_unix()
+    }
+
+    fn unix_time_us(&self) -> u64 {
+        now_unix_us()
+    }
+
+    fn set_unix_time_us(&self, us: u64) -> bool {
+        CLOCK_BASE_US.store(us.saturating_sub(apic::now_us()), core::sync::atomic::Ordering::Relaxed);
+        io::rtc_set_unix_time(us / 1_000_000);
+        crate::log!("OTW kernel: the clock was set");
+        true
     }
 
     fn log(&self, text: &str) {

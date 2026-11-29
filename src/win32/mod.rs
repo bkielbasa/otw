@@ -28,6 +28,7 @@ pub mod modern;
 pub mod native;
 pub mod x64;
 pub mod catmgr;
+pub mod clock;
 pub mod cab;
 pub mod clipboard;
 pub mod com;
@@ -1689,6 +1690,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if is_ucrt(dll) {
         return ucrt::arg_count(name.as_str()?);
     }
+    if let Some(count) = name.as_str().and_then(clock::api::arg_count) {
+        return Some(count);
+    }
     if let ImportName::Ordinal(ordinal) = name {
         if let Some(named) = crate::win32::winsock::ordinal_name(dll, *ordinal) {
             return crate::win32::winsock::arg_count(named);
@@ -1986,6 +1990,9 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         }
     }
     if let ImportName::ByName(text) = name {
+        if clock::api::arg_count(text).is_some() {
+            return clock::api::dispatch(ctx, memory, text, args);
+        }
         if sync::arg_count(text).is_some() {
             return sync::dispatch(ctx, memory, text, args);
         }

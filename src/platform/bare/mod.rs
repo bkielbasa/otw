@@ -34,6 +34,14 @@ pub trait System: Send + Sync {
     fn now_us(&self) -> u64;
     /// Seconds since 1970 (UTC).
     fn unix_time(&self) -> u64;
+    /// Microseconds since 1970 (UTC).
+    fn unix_time_us(&self) -> u64 {
+        self.unix_time() * 1_000_000 + self.now_us() % 1_000_000
+    }
+    /// Set the clock (UTC); whether it could be.
+    fn set_unix_time_us(&self, _us: u64) -> bool {
+        false
+    }
     fn log(&self, text: &str);
     fn env(&self, name: &str) -> Option<String>;
     /// Every configuration variable (name, value).
@@ -300,8 +308,7 @@ pub mod time {
     impl SystemTime {
         pub const UNIX_EPOCH: SystemTime = UNIX_EPOCH;
         pub fn now() -> Self {
-            let s = super::system();
-            SystemTime(Duration::from_secs(s.unix_time()) + Duration::from_micros(s.now_us() % 1_000_000))
+            SystemTime(Duration::from_micros(super::system().unix_time_us()))
         }
         pub fn duration_since(&self, earlier: SystemTime) -> Result<Duration, SystemTimeError> {
             self.0.checked_sub(earlier.0).ok_or_else(|| SystemTimeError(earlier.0 - self.0))

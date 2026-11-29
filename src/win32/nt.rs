@@ -121,7 +121,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "FlushProcessWriteBuffers" | "GetCurrentProcessorNumber" | "SwitchToThread" | "RtlGetLastWin32Error"
         | "GetCurrentProcessorNumberEx" => 0,
         "GetThreadId" | "QueryUnbiasedInterruptTime" | "QueryUnbiasedInterruptTimePrecise" | "RtlCaptureContext2"
-        | "GetSystemTimePreciseAsFileTime" | "CloseThreadpoolTimer" | "CloseThreadpoolWait"
+        | "CloseThreadpoolTimer" | "CloseThreadpoolWait"
         | "DeleteProcThreadAttributeList" | "InterlockedFlushSList" | "InterlockedPopEntrySList" | "QueryDepthSList"
         | "RemoveVectoredExceptionHandler" | "NtClose" | "RtlSetLastWin32Error" | "RtlNtStatusToDosError" | "UnregisterWait"
         | "RtlQueryPerformanceCounter" | "RtlFreeUnicodeString" | "RtlFreeAnsiString" | "RtlAcquireSRWLockExclusive"
@@ -206,8 +206,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RtlDeleteGrowableFunctionTable" | "RtlDeleteFunctionTable" => 1,
         "GetSecurityDescriptorControl" => 3,
         "RegisterTraceGuidsW" => 8,
-        "GetDynamicTimeZoneInformation" => 1,
-        "GetTimeZoneInformationForYear" | "TzSpecificLocalTimeToSystemTime" => 3,
         "GlobalMemoryStatusEx" | "IsValidSecurityDescriptor" => 1,
         "GetSystemCpuSetInformation" => 5,
         "GetUserPreferredUILanguages" | "GetThreadPreferredUILanguages" | "GetUserDefaultPreferredUILanguages" => 4,
@@ -384,10 +382,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let ticks = ctx.shared.borrow().ticks();
             let _ = memory.write_u64(p(0), ticks * 10_000);
             ok(1)
-        }
-        "GetSystemTimePreciseAsFileTime" => {
-            win32(ctx, memory, "KERNEL32.dll", "GetSystemTimeAsFileTime", &[p(0)]);
-            ok(0)
         }
         "GetProcessTimes" => {
             win32(ctx, memory, "KERNEL32.dll", "GetSystemTimeAsFileTime", &[p(1)]);
@@ -934,26 +928,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RegisterTraceGuidsW" => {
             let _ = memory.write_u64(p(7), 0);
             ok(0)
-        }
-        // The machine keeps UTC, without daylight saving time.
-        "GetTimeZoneInformationForYear" => {
-            let _ = memory.write_bytes(p(2), &[0u8; 172]);
-            ok(1)
-        }
-        "TzSpecificLocalTimeToSystemTime" => {
-            let time = memory.read_bytes(p(1), 16).unwrap_or_else(|| vec![0; 16]);
-            let _ = memory.write_bytes(p(2), &time);
-            ok(1)
-        }
-        "GetDynamicTimeZoneInformation" => {
-            // UTC: all zero, "Coordinated Universal Time".
-            let _ = memory.write_bytes(p(0), &[0u8; 432]);
-            let name: Vec<u16> = "Coordinated Universal Time".encode_utf16().collect();
-            unicode::write_wide(memory, p(0) + 4, &name, true);
-            unicode::write_wide(memory, p(0) + 88, &name, true);
-            let key: Vec<u16> = "UTC".encode_utf16().collect();
-            unicode::write_wide(memory, p(0) + 172, &key, true);
-            ok(0) // TIME_ZONE_ID_UNKNOWN
         }
         "ProcessPrng" | "SystemFunction036" => {
             let mut bytes = vec![0u8; arg(1) as usize];

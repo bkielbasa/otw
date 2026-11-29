@@ -1037,10 +1037,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             cdecl(text.len() as u32)
         }
         "time" => {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0) as u32;
+            let now = crate::win32::clock::now_secs() as u32;
             if args[0] != 0 {
                 let _ = memory.write_u32(args[0], now);
             }
@@ -1048,7 +1045,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "localtime" | "gmtime" => {
             let secs = memory.read_u32(args[0]).unwrap_or(0) as i64;
-            let fields = civil(secs);
+            let fields = if name == "gmtime" {
+                civil(secs)
+            } else {
+                let (local, daylight) = crate::win32::clock::api::crt_local(secs);
+                let mut fields = civil(local);
+                fields[8] = i32::from(daylight);
+                fields
+            };
             let mut bytes = Vec::new();
             for field in fields {
                 bytes.extend_from_slice(&field.to_le_bytes());
@@ -1068,8 +1072,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     bytes[i * 4 + 3],
                 ]) as i64
             };
-            let days = days_from_civil(v(5) + 1900, v(4) + 1, v(3));
-            cdecl((days * 86400 + v(2) * 3600 + v(1) * 60 + v(0)) as u32)
+            // A local time, with tm_isdst as given (negative: found out).
+            let (year, month) = (v(5) + 1900 + v(4).div_euclid(12), v(4).rem_euclid(12) + 1);
+            let days = days_from_civil(year, month, 1) + v(3) - 1;
+            let local = days * 86400 + v(2) * 3600 + v(1) * 60 + v(0);
+            cdecl(crate::win32::clock::api::crt_utc(local, v(8) as i32) as u32)
         }
         "strftime" => {
             let format = read_cstr(memory, args[2]);

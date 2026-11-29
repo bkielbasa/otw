@@ -433,8 +433,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "IsBadStringPtrW"
         | "FileTimeToSystemTime"
         | "SystemTimeToFileTime"
-        | "FileTimeToLocalFileTime"
-        | "LocalFileTimeToFileTime"
         | "GetFileSize"
         | "LocalAlloc"
         | "GlobalAlloc"
@@ -1406,11 +1404,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
 
         // ── Time ──
-        "FileTimeToLocalFileTime" | "LocalFileTimeToFileTime" => {
-            let value = read_filetime(memory, args[0]);
-            write_filetime(memory, args[1], value);
-            ok(1)
-        }
         "CompareFileTime" => {
             let a = read_filetime(memory, args[0]);
             let b = read_filetime(memory, args[1]);

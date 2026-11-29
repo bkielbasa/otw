@@ -101,7 +101,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_cexit" | "_c_exit" | "abort" | "terminate" | "_errno" | "__doserrno" | "_invalid_parameter_noinfo"
         | "_invalid_parameter_noinfo_noreturn" | "_purecall" | "localeconv" | "__pctype_func" | "___lc_codepage_func"
         | "___lc_collate_cp_func" | "___lc_locale_name_func" | "___mb_cur_max_func" | "_lock_locales"
-        | "_unlock_locales" | "rand" | "clock" | "_tzset" | "__timezone" | "__tzname" | "__daylight" | "_getpid"
+        | "_unlock_locales" | "rand" | "clock" | "_tzset" | "__timezone" | "__tzname" | "__daylight" | "__dstbias" | "_getpid"
         | "_clearfp" | "_getdrives" | "_resetstkoflw" | "fegetround" | "_Getdays" | "_Getmonths" | "_Gettnames"
         | "_W_Getdays" | "_W_Getmonths" | "_W_Gettnames" | "_endthreadex" | "_get_invalid_parameter_handler"
         | "__acrt_iob_func" | "_set_app_type" | "_configure_narrow_argv" | "_configure_wide_argv" | "_set_fmode"
@@ -113,6 +113,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "isdigit" | "islower" | "isupper" | "isprint" | "isspace" | "isxdigit" | "iswdigit" | "iswspace"
         | "iscntrl" | "isgraph" | "ispunct"
         | "iswalpha" | "srand" | "rand_s" | "abs" | "llabs" | "_time64" | "_gmtime64" | "_localtime64" | "_mktime64"
+        | "_mkgmtime64" | "_get_timezone" | "_get_daylight" | "_get_dstbias"
         | "asctime" | "_ftime64" | "getenv" | "_wgetenv" | "_putenv" | "_wputenv" | "_free_locale" | "_close" | "_isatty"
         | "_dup" | "_get_osfhandle" | "puts" | "putchar" | "fclose" | "fflush" | "fgetc" | "fgetwc" | "feof"
         | "ferror" | "rewind" | "_fileno" | "_lock_file" | "_unlock_file" | "perror" | "remove" | "_wremove"
@@ -1025,8 +1026,37 @@ fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: u32, wide:
 // ── Time ─────────────────────────────────────────────────────────────────
 
 fn now() -> (i64, u32) {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    (since.as_secs() as i64, since.subsec_millis())
+    let us = crate::win32::clock::now_us();
+    (us.div_euclid(1_000_000), (us.rem_euclid(1_000_000) / 1000) as u32)
+}
+
+/// struct tm of local time (the machine's zone), tm_isdst set.
+fn local_broken_down(utc: i64) -> [i32; 9] {
+    let (local, daylight) = crate::win32::clock::api::crt_local(utc);
+    let mut tm = broken_down(local);
+    tm[8] = i32::from(daylight);
+    tm
+}
+
+/// The C runtime's zone variables (`_timezone`, `_daylight`, `_dstbias`,
+/// `_tzname`), as the machine's zone has them now (`_tzset`).
+fn set_zone_variables(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let (timezone, daylight, dstbias, standard, summer) = crate::win32::clock::api::crt_zone();
+    for (key, value) in [("__timezone", timezone), ("__daylight", daylight), ("__dstbias", dstbias)] {
+        let va = static_block(ctx, memory, key, 8);
+        let _ = memory.write_u32(va, value as u32);
+    }
+    let size = memory.ptr_size();
+    let names = static_block(ctx, memory, "tzname", size * 2);
+    for (index, name) in [standard, summer].iter().enumerate() {
+        // Each name in a buffer of its own, kept (64 bytes, as the CRT's).
+        let buffer = static_block(ctx, memory, if index == 0 { "tzname0" } else { "tzname1" }, 64);
+        let mut bytes = crate::win32::unicode::string_to_ansi(name);
+        bytes.truncate(63);
+        bytes.push(0);
+        let _ = memory.write_bytes(buffer, &bytes);
+        let _ = memory.write_ptr(names + index as u32 * size, buffer as u64);
+    }
 }
 
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -1877,6 +1907,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if name == "srand" {
                 state(ctx, |s| s.seed = p(0));
             }
+            if name == "_tzset" {
+                set_zone_variables(ctx, memory);
+            }
             ok(0)
         }
         "_configure_narrow_argv" | "_configure_wide_argv" | "_initialize_narrow_environment"
@@ -2641,15 +2674,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_gmtime64" | "_localtime64" => {
             let secs = memory.read_u64(p(0)).unwrap_or(0) as i64;
             let block = static_block(ctx, memory, "tm", 36);
-            write_tm(memory, block, &broken_down(secs));
+            write_tm(memory, block, &if name == "_gmtime64" { broken_down(secs) } else { local_broken_down(secs) });
             ok(block as u64)
         }
         "_gmtime64_s" | "_localtime64_s" => {
             let secs = memory.read_u64(p(1)).unwrap_or(0) as i64;
-            write_tm(memory, p(0), &broken_down(secs));
+            write_tm(memory, p(0), &if name == "_gmtime64_s" { broken_down(secs) } else { local_broken_down(secs) });
             ok(0)
         }
+        // A local time, as localtime gives them.
         "_mktime64" => {
+            let tm = read_tm(memory, p(0));
+            let secs = crate::win32::clock::api::crt_utc(time_of(&tm), tm[8]);
+            write_tm(memory, p(0), &local_broken_down(secs));
+            ok(secs as u64)
+        }
+        "_mkgmtime64" => {
             let tm = read_tm(memory, p(0));
             let secs = time_of(&tm);
             write_tm(memory, p(0), &broken_down(secs));
@@ -2688,17 +2728,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 ok(0)
             }
         }
-        "__timezone" | "__daylight" => ok(static_block(ctx, memory, name, 8) as u64),
-        "__tzname" => {
-            if let Some(va) = state(ctx, |s| s.statics.get("tzname").copied()) {
-                return ok(va as u64);
+        "__timezone" | "__daylight" | "__dstbias" | "__tzname" => {
+            set_zone_variables(ctx, memory);
+            ok(static_block(ctx, memory, if name == "__tzname" { "tzname" } else { name }, 8) as u64)
+        }
+        // (&value): 0 when given somewhere to put it.
+        "_get_timezone" | "_get_daylight" | "_get_dstbias" => {
+            if p(0) == 0 {
+                return ok(22); // EINVAL
             }
-            let block = alloc(ctx, size as u64 * 2);
-            let utc = static_cstr(ctx, memory, b"UTC");
-            let _ = memory.write_ptr(block, utc as u64);
-            let _ = memory.write_ptr(block + size, utc as u64);
-            state(ctx, |s| s.statics.insert("tzname".into(), block));
-            ok(block as u64)
+            set_zone_variables(ctx, memory);
+            let key = format!("__{}", &name[5..]);
+            let va = static_block(ctx, memory, &key, 8);
+            let value = memory.read_u32(va).unwrap_or(0);
+            let _ = memory.write_u32(p(0), value);
+            ok(0)
         }
         // ── Threads and processes ──
         "_beginthreadex" => {
