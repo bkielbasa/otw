@@ -435,9 +435,7 @@ impl Launcher for NestedLauncher {
         }
         self.exits.borrow_mut().insert(pid, code);
         win32::kobj::with(|k| {
-            if let Some(process) = k.processes.get_mut(&pid) {
-                process.exit.get_or_insert(code);
-            }
+            k.end(pid, code);
         });
         Ok(pid)
     }
@@ -558,9 +556,7 @@ fn start_alongside(parent: &ApiContext, path: &[u8], command_line: &[u8], direct
                 eprintln!("[process] {name} (process {pid:#x}) exited with {code:#x}");
             }
             win32::kobj::with(|k| {
-                if let Some(process) = k.processes.get_mut(&pid) {
-                    process.exit.get_or_insert(code);
-                }
+                k.end(pid, code);
                 k.close_all(pid);
             });
             win32::kobj::notify();

@@ -1532,9 +1532,7 @@ fn finish_process(pid: u32, ended: &Ended) {
         Ended::Failed(_) => 0xC000_0005,
     };
     kobj::with(|k| {
-        if let Some(process) = k.processes.get_mut(&pid) {
-            process.exit.get_or_insert(code);
-        }
+        k.end(pid, code);
         k.close_all(pid);
     });
     kobj::notify();

@@ -34,6 +34,8 @@ pub enum Object {
     /// An open file another process passed on: the receiving process
     /// takes it into its own file table when it first uses the handle.
     File { file: Arc<std::fs::File>, path: Vec<u8> },
+    /// A job object: processes grouped to be watched and ended together.
+    Job { job: u64 },
 }
 
 impl std::fmt::Debug for Object {
@@ -43,6 +45,7 @@ impl std::fmt::Debug for Object {
             Object::PipeEnd { pipe, side } => write!(f, "PipeEnd({pipe}, {side})"),
             Object::Process { pid } => write!(f, "Process({pid})"),
             Object::File { path, .. } => write!(f, "File({})", String::from_utf8_lossy(path)),
+            Object::Job { job } => write!(f, "Job({job})"),
         }
     }
 }
@@ -105,6 +108,29 @@ pub struct Process {
     pub terminated: bool,
 }
 
+/// What a job's completion port is told (JOB_OBJECT_MSG_*).
+pub const JOB_MSG_NEW_PROCESS: u32 = 6;
+pub const JOB_MSG_EXIT_PROCESS: u32 = 7;
+pub const JOB_MSG_ABNORMAL_EXIT_PROCESS: u32 = 8;
+pub const JOB_MSG_ACTIVE_PROCESS_ZERO: u32 = 4;
+
+/// A job object.
+#[derive(Debug, Default)]
+pub struct Job {
+    /// The completion port its messages go to: (process, port, key).
+    pub port: Option<(u32, u32, u64)>,
+    /// The processes put in it.
+    pub members: Vec<u32>,
+}
+
+/// A completion packet for a port of another process: (port, bytes,
+/// key, overlapped).
+pub type Packet = (u32, u32, u64, u64);
+
+/// Packets waiting to be taken by their process (a cheap check before
+/// taking the lock).
+static PACKETS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 #[derive(Default)]
 pub struct Kernel {
     objects: HashMap<u64, Object>,
@@ -119,6 +145,11 @@ pub struct Kernel {
     next_pid: u32,
     /// Named sections, by lower-case name.
     names: HashMap<String, u64>,
+    pub jobs: HashMap<u64, Job>,
+    /// Threads to wake once the lock is let go: (process, park key).
+    woken: Vec<(u32, u64)>,
+    /// Completion packets for ports, by the process that has the port.
+    packets: HashMap<u32, Vec<Packet>>,
 }
 
 fn kernel() -> MutexGuard<'static, Kernel> {
@@ -131,7 +162,32 @@ fn kernel() -> MutexGuard<'static, Kernel> {
 
 /// Work on the shared state.
 pub fn with<R>(f: impl FnOnce(&mut Kernel) -> R) -> R {
-    f(&mut kernel())
+    let (result, woken) = {
+        let mut kernel = kernel();
+        let result = f(&mut kernel);
+        (result, kernel.take_woken())
+    };
+    for (pid, key) in woken {
+        wake(pid, key);
+    }
+    result
+}
+
+/// The completion packets other processes' ends left for `pid`'s ports.
+pub fn take_packets(pid: u32) -> Vec<Packet> {
+    if PACKETS.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        return Vec::new();
+    }
+    with(|k| {
+        let packets = k.packets.remove(&pid).unwrap_or_default();
+        PACKETS.fetch_sub(packets.len(), std::sync::atomic::Ordering::SeqCst);
+        packets
+    })
+}
+
+/// Process `pid` ended with `code`: see [`Kernel::end`].
+pub fn end(pid: u32, code: u32) -> bool {
+    with(|k| k.end(pid, code))
 }
 
 impl Kernel {
@@ -193,7 +249,9 @@ impl Kernel {
             }
         }
         if !self.handles.values().any(|&other| other == id) {
-            self.objects.remove(&id);
+            if let Some(Object::Job { job }) = self.objects.remove(&id) {
+                self.jobs.remove(&job);
+            }
         }
         true
     }
@@ -261,6 +319,111 @@ impl Kernel {
     pub fn pipe_exists(&self, name: &str) -> bool {
         let name = name.to_ascii_lowercase();
         self.pipes.values().any(|p| p.name == name && !p.closed[0])
+    }
+
+    /// A new job object and `pid`'s handle to it.
+    pub fn new_job(&mut self, pid: u32) -> u32 {
+        self.next_object += 1;
+        let job = self.next_object;
+        self.jobs.insert(job, Job::default());
+        self.create(pid, Object::Job { job })
+    }
+
+    /// The job behind `pid`'s handle.
+    pub fn job(&mut self, pid: u32, handle: u32) -> Option<&mut Job> {
+        let job = match self.get(pid, handle)? {
+            Object::Job { job } => *job,
+            _ => return None,
+        };
+        self.jobs.get_mut(&job)
+    }
+
+    /// Put process `member` in the job behind `pid`'s handle. A process
+    /// that has already ended is reported ended at once (a short-lived
+    /// child may be gone before its parent puts it in a job).
+    pub fn assign(&mut self, pid: u32, handle: u32, member: u32) -> bool {
+        let Some(job) = self.job(pid, handle) else {
+            return false;
+        };
+        if !job.members.contains(&member) {
+            job.members.push(member);
+        }
+        let port = job.port;
+        if let Some((owner, port, key)) = port {
+            self.post(owner, (port, JOB_MSG_NEW_PROCESS, key, member as u64));
+        }
+        if let Some(code) = self.processes.get(&member).and_then(|p| p.exit) {
+            self.report_exit(member, code);
+        }
+        true
+    }
+
+    /// End the processes of the job behind `pid`'s handle (they exit
+    /// with `code`). Returns them.
+    pub fn terminate_job(&mut self, pid: u32, handle: u32, code: u32) -> Option<Vec<u32>> {
+        let members = self.job(pid, handle)?.members.clone();
+        let mut ended = Vec::new();
+        for member in members {
+            let alive = self.processes.get(&member).is_some_and(|p| p.exit.is_none());
+            if alive {
+                if let Some(process) = self.processes.get_mut(&member) {
+                    process.terminated = true;
+                }
+                self.end(member, code);
+                ended.push(member);
+            }
+        }
+        Some(ended)
+    }
+
+    /// Process `pid` ended with `code` (unless it had already): its exit
+    /// code for those who wait for it, and word to the completion ports
+    /// of the jobs it is in. Returns whether it had not ended before.
+    pub fn end(&mut self, pid: u32, code: u32) -> bool {
+        let Some(process) = self.processes.get_mut(&pid) else {
+            return false;
+        };
+        if process.exit.is_some() {
+            return false;
+        }
+        process.exit = Some(code);
+        self.report_exit(pid, code);
+        true
+    }
+
+    /// Tell the jobs `pid` is in that it ended (and the ones it was the
+    /// last live process of that they have none left).
+    fn report_exit(&mut self, pid: u32, code: u32) {
+        let message = if code & 0xC000_0000 == 0xC000_0000 { JOB_MSG_ABNORMAL_EXIT_PROCESS } else { JOB_MSG_EXIT_PROCESS };
+        let mut posts = Vec::new();
+        for job in self.jobs.values() {
+            let Some((owner, port, key)) = job.port else { continue };
+            if !job.members.contains(&pid) {
+                continue;
+            }
+            posts.push((owner, (port, message, key, pid as u64)));
+            let none_left = job.members.iter().all(|m| self.processes.get(m).is_none_or(|p| p.exit.is_some()));
+            if none_left {
+                posts.push((owner, (port, JOB_MSG_ACTIVE_PROCESS_ZERO, key, 0)));
+            }
+        }
+        for (owner, packet) in posts {
+            self.post(owner, packet);
+        }
+    }
+
+    /// Queue a packet for a port of process `owner` (it takes it in when
+    /// its threads next look, [`take_packets`]).
+    fn post(&mut self, owner: u32, packet: Packet) {
+        self.packets.entry(owner).or_default().push(packet);
+        PACKETS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.woken.push((owner, KEY_HANDLE | packet.0 as u64));
+    }
+
+    /// The waiters to wake for what was just posted (woken once the lock
+    /// is let go).
+    fn take_woken(&mut self) -> Vec<(u32, u64)> {
+        std::mem::take(&mut self.woken)
     }
 
     /// A process id for a new process.
@@ -478,5 +641,116 @@ fn wake_shared() {
     count(1, parkers.len() as u64);
     for parker in parkers {
         parker.unpark();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A kernel with a parent (process 1, which has job handle and port
+    /// 0x40) and a child it started.
+    fn parent_and_child() -> (Kernel, u32, u32) {
+        let mut k = Kernel::default();
+        k.processes.insert(1, Process::default());
+        let child = k.new_pid(1, false);
+        let job = k.new_job(1);
+        k.job(1, job).unwrap().port = Some((1, 0x40, 0x4000_0007));
+        (k, job, child)
+    }
+
+    fn packets(k: &mut Kernel, pid: u32) -> Vec<Packet> {
+        k.packets.remove(&pid).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_job_tells_its_port_when_its_process_exits() {
+        // Firefox's Subprocess worker learns that a child ended only from
+        // these packets (its key, the message, the child's id).
+        let (mut k, job, child) = parent_and_child();
+        assert!(k.assign(1, job, child));
+        assert_eq!(packets(&mut k, 1), vec![(0x40, JOB_MSG_NEW_PROCESS, 0x4000_0007, child as u64)]);
+        assert!(k.end(child, 0));
+        assert_eq!(
+            packets(&mut k, 1),
+            vec![(0x40, JOB_MSG_EXIT_PROCESS, 0x4000_0007, child as u64), (0x40, JOB_MSG_ACTIVE_PROCESS_ZERO, 0x4000_0007, 0)]
+        );
+        assert_eq!(k.processes[&child].exit, Some(0));
+        // The waiters on the port are woken.
+        assert!(k.take_woken().contains(&(1, KEY_HANDLE | 0x40)));
+    }
+
+    #[test]
+    fn a_process_ends_once() {
+        let (mut k, job, child) = parent_and_child();
+        k.assign(1, job, child);
+        packets(&mut k, 1);
+        assert!(k.end(child, 3));
+        packets(&mut k, 1);
+        assert!(!k.end(child, 4));
+        assert_eq!(k.processes[&child].exit, Some(3));
+        assert!(packets(&mut k, 1).is_empty());
+    }
+
+    #[test]
+    fn a_crash_is_an_abnormal_exit() {
+        let (mut k, job, child) = parent_and_child();
+        k.assign(1, job, child);
+        packets(&mut k, 1);
+        k.end(child, 0xC000_0005);
+        assert_eq!(packets(&mut k, 1)[0].1, JOB_MSG_ABNORMAL_EXIT_PROCESS);
+    }
+
+    #[test]
+    fn a_child_that_ended_before_it_was_put_in_the_job_is_reported() {
+        let (mut k, job, child) = parent_and_child();
+        k.end(child, 0);
+        k.assign(1, job, child);
+        let messages: Vec<u32> = packets(&mut k, 1).iter().map(|p| p.1).collect();
+        assert_eq!(messages, vec![JOB_MSG_NEW_PROCESS, JOB_MSG_EXIT_PROCESS, JOB_MSG_ACTIVE_PROCESS_ZERO]);
+    }
+
+    #[test]
+    fn no_active_process_zero_while_a_member_lives() {
+        let (mut k, job, child) = parent_and_child();
+        let other = k.new_pid(1, false);
+        k.assign(1, job, child);
+        k.assign(1, job, other);
+        packets(&mut k, 1);
+        k.end(child, 0);
+        let messages: Vec<u32> = packets(&mut k, 1).iter().map(|p| p.1).collect();
+        assert_eq!(messages, vec![JOB_MSG_EXIT_PROCESS]);
+    }
+
+    #[test]
+    fn terminating_a_job_ends_its_live_processes() {
+        // Subprocess's kill(): TerminateJobObject, then the exit packets.
+        let (mut k, job, child) = parent_and_child();
+        k.assign(1, job, child);
+        packets(&mut k, 1);
+        assert_eq!(k.terminate_job(1, job, 0x7f), Some(vec![child]));
+        assert!(k.processes[&child].terminated);
+        assert_eq!(k.processes[&child].exit, Some(0x7f));
+        assert_eq!(packets(&mut k, 1)[0], (0x40, JOB_MSG_EXIT_PROCESS, 0x4000_0007, child as u64));
+        // Again: nothing left to end.
+        assert_eq!(k.terminate_job(1, job, 0x7f), Some(vec![]));
+    }
+
+    #[test]
+    fn a_job_without_a_port_posts_nothing() {
+        let mut k = Kernel::default();
+        let child = k.new_pid(1, false);
+        let job = k.new_job(1);
+        k.assign(1, job, child);
+        k.end(child, 0);
+        assert!(k.packets.is_empty());
+    }
+
+    #[test]
+    fn closing_the_last_handle_drops_the_job() {
+        let (mut k, job, _) = parent_and_child();
+        assert!(k.close(1, job));
+        assert!(k.jobs.is_empty());
+        assert!(k.job(1, job).is_none());
     }
 }

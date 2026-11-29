@@ -189,8 +189,8 @@ fn end_session(user: &otw_vm::win32::security::Token) {
         for (pid, _) in &ended {
             if let Some(process) = k.processes.get_mut(pid) {
                 process.terminated = true;
-                process.exit.get_or_insert(0);
             }
+            k.end(*pid, 0);
         }
     });
     otw_vm::win32::kobj::notify();
