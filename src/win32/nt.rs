@@ -169,6 +169,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "IsValidDpiAwarenessContext" | "GetAwarenessFromDpiAwarenessContext" | "SetProcessDpiAwareness" | "GetWindowDpiAwarenessContext" => 1,
         "GetDpiForSystem" | "GetThreadDpiAwarenessContext" | "SetProcessDPIAware" | "IsProcessDPIAware" => 0,
         "AreDpiAwarenessContextsEqual" | "GetSystemMetricsForDpi" | "GetProcessDpiAwareness" => 2,
+        "GetThreadDpiHostingBehavior" => 0,
+        "SetThreadDpiHostingBehavior" => 1,
         "AdjustWindowRectExForDpi" => 5,
         "NtQuerySection" | "NtQueryInformationThread" | "NtSetInformationProcess" | "NtQuerySystemInformation"
         | "NtOpenDirectoryObject" | "NtQueryDirectoryObject" | "NtCreateFile" | "NtReadFile" | "NtWriteFile"
@@ -244,6 +246,13 @@ fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, 
 
 fn set_error(ctx: &ApiContext, code: u32) {
     ctx.shared.borrow_mut().last_error = code;
+}
+
+/// A DPI_AWARENESS_CONTEXT pseudo-handle (-1 to -5), as a 32- or 64-bit
+/// program passes it.
+fn dpi_context(value: u64) -> Option<i32> {
+    let value = value as u32 as i32;
+    (-5..=-1).contains(&value).then_some(value)
 }
 
 /// Random bytes: the host's (/dev/urandom), else on bare metal the CPU's
@@ -1036,11 +1045,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "GetDpiForWindow" | "GetDpiForSystem" => ok(96),
-        "EnableNonClientDpiScaling" | "SetProcessDPIAware" | "IsProcessDPIAware" | "AreDpiAwarenessContextsEqual"
-        | "IsValidDpiAwarenessContext" | "SetProcessDpiAwarenessContext" => ok(1),
+        "EnableNonClientDpiScaling" | "SetProcessDPIAware" | "IsProcessDPIAware" | "SetProcessDpiAwarenessContext" => ok(1),
+        // The contexts are the pseudo-handles -1 (unaware) to -5 (unaware,
+        // GDI scaled); anything else (0 among them) is none. WinForms
+        // refuses to enter a scope for no context.
+        "IsValidDpiAwarenessContext" => ok(u64::from(dpi_context(arg(0)).is_some())),
+        "AreDpiAwarenessContextsEqual" => ok(u64::from(dpi_context(arg(0)).is_some() && dpi_context(arg(0)) == dpi_context(arg(1)))),
+        // Windows of a thread are hosted as its own (DPI_HOSTING_BEHAVIOR_DEFAULT).
+        "GetThreadDpiHostingBehavior" | "SetThreadDpiHostingBehavior" => ok(0),
         // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4); awareness 2.
         "SetThreadDpiAwarenessContext" | "GetThreadDpiAwarenessContext" | "GetWindowDpiAwarenessContext" => ok(u64::MAX - 3),
-        "GetAwarenessFromDpiAwarenessContext" => ok(2),
+        // DPI_AWARENESS: unaware 0, system 1, per monitor 2; invalid -1.
+        "GetAwarenessFromDpiAwarenessContext" => ok(match dpi_context(arg(0)) {
+            Some(-1 | -5) => 0,
+            Some(-2) => 1,
+            Some(_) => 2,
+            None => u32::MAX as u64,
+        }),
         "SetProcessDpiAwareness" => ok(0),
         "GetProcessDpiAwareness" => {
             let _ = memory.write_u32(p(1), 2);
@@ -1783,5 +1804,29 @@ mod tests {
         assert_eq!(super::call(&ctx, &mut memory, "RegisterWaitForSingleObject", &[0x100, 0x44, 0x1000, 0, u32::MAX as u64, 0]).unwrap().wide, Some(1));
         let wait = crate::win32::GuestMemory::read_ptr(&mut memory, 0x100).unwrap();
         assert_eq!(super::call(&ctx, &mut memory, "UnregisterWait", &[wait]).unwrap().wide, Some(1));
+    }
+
+    #[test]
+    fn dpi_awareness_contexts_are_equal_only_when_they_are_the_same() {
+        // WinForms (.NET 8) will not enter a DPI scope for "no context"
+        // (0): told 0 equals every context, it threw NotSupportedException
+        // making its first window.
+        let (ctx, mut memory) = x64();
+        fn equal(ctx: &crate::win32::ApiContext, memory: &mut dyn crate::win32::GuestMemory, a: i64, b: i64) -> Option<u64> {
+            super::call(ctx, memory, "AreDpiAwarenessContextsEqual", &[a as u64, b as u64]).unwrap().wide
+        }
+        fn awareness(ctx: &crate::win32::ApiContext, memory: &mut dyn crate::win32::GuestMemory, a: i64) -> Option<u64> {
+            super::call(ctx, memory, "GetAwarenessFromDpiAwarenessContext", &[a as u64]).unwrap().wide
+        }
+        assert_eq!(equal(&ctx, &mut memory, -4, 0), Some(0));
+        assert_eq!(equal(&ctx, &mut memory, 0, 0), Some(0), "no context equals nothing");
+        assert_eq!(equal(&ctx, &mut memory, -4, -4), Some(1));
+        assert_eq!(equal(&ctx, &mut memory, -3, -4), Some(0));
+        assert_eq!(equal(&ctx, &mut memory, 0xFFFF_FFFC, -4), Some(1), "as a 32-bit program passes it");
+        assert_eq!(awareness(&ctx, &mut memory, -1), Some(0));
+        assert_eq!(awareness(&ctx, &mut memory, -2), Some(1));
+        assert_eq!(awareness(&ctx, &mut memory, -4), Some(2));
+        assert_eq!(awareness(&ctx, &mut memory, 7), Some(u32::MAX as u64));
+        assert_eq!(super::call(&ctx, &mut memory, "GetThreadDpiHostingBehavior", &[]).unwrap().wide, Some(0));
     }
 }
