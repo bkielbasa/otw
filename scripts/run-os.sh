@@ -11,8 +11,9 @@
 # the VM's: "tcp::18080-:8080,udp::15353-:5353"), VM_PCAP (a file the
 # VM's network traffic is written to), VM_PIDFILE, VM_VARS (the UEFI
 # variables file, target/os/efivars.fd by default), VM_USB (USB devices on
-# an xHCI controller, comma-separated: kbd, mouse, tablet; e.g.
-# VM_USB=kbd,tablet), VM_PS2 (off: no PS/2 controller at all, so that
+# an xHCI controller, comma-separated: kbd, mouse, tablet, hub, each with
+# @port to choose where; e.g. VM_USB=kbd,tablet or
+# VM_USB=hub@1,kbd@1.1,tablet@1.2), VM_PS2 (off: no PS/2 controller at all, so that
 # keyboard and mouse input can only come from USB).
 set -euo pipefail
 
@@ -79,7 +80,12 @@ if [[ -n "${VM_USB:-}" ]]; then
   args+=(-device qemu-xhci,id=xhci)
   IFS=, read -ra usb_devices <<< "$VM_USB"
   for device in "${usb_devices[@]}"; do
-    args+=(-device "usb-$device,bus=xhci.0,id=usb-$device")
+    # device@port: on that port ("hub@1,kbd@1.1": a keyboard behind a hub).
+    if [[ "$device" == *@* ]]; then
+      args+=(-device "usb-${device%@*},bus=xhci.0,port=${device#*@},id=usb-${device%@*}-${device#*@}")
+    else
+      args+=(-device "usb-$device,bus=xhci.0,id=usb-$device")
+    fi
   done
 fi
 [[ -n "${VM_MONITOR:-}" ]] && args+=(-monitor "unix:$VM_MONITOR,server,nowait")
