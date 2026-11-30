@@ -1542,6 +1542,7 @@ fn finish_process(pid: u32, path: &str, ended: &Ended) {
         k.end(pid, code);
         k.close_all(pid);
     });
+    otw_vm::win32::console::process_ended(pid);
     kobj::notify();
 }
 

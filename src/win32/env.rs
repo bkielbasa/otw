@@ -19,8 +19,9 @@ pub struct State {
 
 fn defaults(x64: bool, token: &crate::win32::security::Token) -> Vec<(String, String)> {
     let mut vars: Vec<(&str, &str)> = vec![
-        ("COMSPEC", "C:\\COMMAND.COM"),
-        ("PATH", "C:\\WINDOWS;C:\\WINDOWS\\COMMAND"),
+        ("COMSPEC", "C:\\WINDOWS\\SYSTEM\\CMD.EXE"),
+        ("PATH", "C:\\WINDOWS\\SYSTEM;C:\\WINDOWS;C:\\WINDOWS\\COMMAND"),
+        ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
         ("PROMPT", "$p$g"),
         ("TEMP", "C:\\WINDOWS\\TEMP"),
         ("TMP", "C:\\WINDOWS\\TEMP"),

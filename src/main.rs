@@ -160,9 +160,11 @@ fn main() -> ExitCode {
 
     let _ = mounted;
     let (bytes, source) = match explicit_path {
-        // RUNDLL32.EXE is built in (the drive holds a placeholder).
-        Some(path) if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("rundll32.exe")) => {
-            (otw_vm::vm::stub_program("OTW_RunDll32"), path.display().to_string())
+        // RUNDLL32.EXE, CMD.EXE and CONHOST.EXE are built in (the drive
+        // holds placeholders).
+        Some(path) if path.file_name().and_then(|n| otw_vm::vm::builtin_program(&n.to_string_lossy())).is_some() => {
+            let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            (otw_vm::vm::builtin_program(&file).unwrap_or_default(), path.display().to_string())
         }
         Some(path) => match fs::read(&path) {
             Ok(bytes) => (bytes, path.display().to_string()),

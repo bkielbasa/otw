@@ -36,6 +36,7 @@ pub mod com;
 pub mod comctl32;
 pub mod commctrl;
 pub mod commdlg;
+pub mod console;
 pub mod controls;
 pub mod crt;
 pub mod cursor;
@@ -142,6 +143,10 @@ pub struct LaunchOptions {
     /// Its standard input, output and error (STARTUPINFO's, with
     /// `STARTF_USESTDHANDLES`): `None` for its parent's.
     pub std_handles: Option<[u32; 3]>,
+    /// CreateProcess's flags (what it gets of a console: `console`).
+    pub creation_flags: u32,
+    /// Its window is to be hidden (STARTUPINFO's `SW_HIDE`).
+    pub hidden: bool,
 }
 
 /// A program's [`Launcher`], if it may start others.
@@ -1407,6 +1412,9 @@ impl SystemCalls for ApiContext {
             let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
             return outcome;
         }
+        if let Some(outcome) = name.as_str().and_then(|text| console::call32(self, memory, text, args)) {
+            return Some(outcome);
+        }
         if msvcrt::is_msvcrt(&dll) {
             return msvcrt::call(self, memory, &name, args);
         }
@@ -1515,6 +1523,7 @@ impl ImportPolicy for Win32Imports {
 /// Rust-backed window procedures that get guest-callable thunk addresses.
 pub const BUILTIN_PROCS: &[&str] = &[
     "DefWindowProcA",
+    "OTW_ConsoleProc",
     "DefDlgProcA",
     "OTW_ButtonProc",
     "OTW_EditProc",
@@ -1689,6 +1698,9 @@ fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {
 }
 
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
+    if let Some(count) = name.as_str().and_then(console::arg_count) {
+        return Some(count);
+    }
     if msvcrt::is_msvcrt(dll) {
         return msvcrt::arg_count(name.as_str()?);
     }

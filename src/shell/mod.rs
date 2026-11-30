@@ -75,6 +75,11 @@ const BAR_MENUS: [&str; 4] = ["&File", "&Edit", "&View", "&Help"];
 /// Room for each notification-area icon.
 const TRAY_SLOT: i32 = 22;
 
+/// OTW's command prompt (`CMD.EXE`, built in), on drive C:.
+fn terminal_path() -> VolPath {
+    ["WINDOWS", "SYSTEM", "CMD.EXE"].iter().map(|s| s.to_string()).collect()
+}
+
 /// Width of bold text (the clock).
 fn gfx_bold_width(text: &[u8]) -> i32 {
     crate::win32::gfx::pick_face(13, true).text_width(text)
@@ -1796,6 +1801,11 @@ impl Shell {
                 None => self.message("Problem with Shortcut", &format!("The shortcut '{}' is damaged.", stem(&name))),
             },
             "EXE" => self.start_program(path, String::new()),
+            // A batch file runs in the command prompt.
+            "BAT" | "CMD" => {
+                let arguments = format!("/c \"{}\"", volume.guest_path(&path));
+                self.start_program(terminal_path(), arguments)
+            }
             // A ZIP file opens as a folder.
             "ZIP" => self.explore_zip(path, Vec::new()),
             "COM" | "PIF" => self.message(&name, &format!("{name} is an MS-DOS program; this VM runs 32-bit Windows programs.")),
@@ -2517,6 +2527,8 @@ impl Shell {
             Item::command("&Help", Command::About)
                 .icon(icons::builtin(Builtin::TextDocument), false),
             Item::command("&Run...", Command::Run).icon(icons::builtin(Builtin::Run), false),
+            // The command prompt, in a console window.
+            Item::command("&Terminal", Command::Open(terminal_path())).icon(icons::builtin(Builtin::Program), false),
             Item::command("&Settings", Command::Settings(None)).icon(icons::builtin(Builtin::Settings), false),
         ];
         items.push(Item::separator());

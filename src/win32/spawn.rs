@@ -51,7 +51,7 @@ pub struct Child {
 /// Windows).
 pub fn image_is64(path: &[u8]) -> Result<bool, String> {
     let file = path.rsplit(|&b| b == b'\\').next().unwrap_or(path);
-    if file.eq_ignore_ascii_case(b"RUNDLL32.EXE") {
+    if builtin_program(&String::from_utf8_lossy(file)).is_some() {
         // OTW's own, built in (`vm::Vm::from_drive`).
         return Ok(false);
     }
@@ -109,6 +109,8 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         None => [0; 3],
     };
     let std_handles = wanted.map(|handle| std_handle_for(parent, parent_pid, pid, handle));
+    // What it gets of a console.
+    crate::win32::console::child_created(parent_pid, pid, options.creation_flags, options.hidden);
     if !helper {
         // What a program it started before gave back comes first.
         reclaim_script(parent);
@@ -227,6 +229,7 @@ pub fn ended(shared: &Rc<RefCell<SharedState>>, code: u32) {
         k.end(pid, code);
         k.close_all(pid);
     });
+    crate::win32::console::process_ended(pid);
     kobj::notify();
 }
 
@@ -257,6 +260,82 @@ fn reclaim(state: &RefCell<SharedState>) -> bool {
     shared.gui.script_wait = script.wait;
     shared.gui.script_until = script.until;
     true
+}
+
+/// A minimal Windows program whose entry point jumps to the subsystem
+/// function `KERNEL32!function` (which never returns): Windows' own small
+/// programs, such as RUNDLL32.EXE, that OTW carries out itself.
+pub fn stub_program(function: &str) -> Vec<u8> {
+    stub_program_for(function, 2)
+}
+
+/// Windows' own small programs that OTW carries out itself, by file name:
+/// RUNDLL32.EXE, the console host and the command interpreter.
+pub fn builtin_program(file: &str) -> Option<Vec<u8>> {
+    match file.to_ascii_uppercase().as_str() {
+        "RUNDLL32.EXE" => Some(stub_program("OTW_RunDll32")),
+        "CONHOST.EXE" => Some(stub_program("OTW_ConHost")),
+        // A console program.
+        "CMD.EXE" => Some(stub_program_for("OTW_Cmd", 3)),
+        _ => None,
+    }
+}
+
+/// [`stub_program`] for a subsystem: 2 a window program, 3 a console one.
+pub fn stub_program_for(function: &str, subsystem: u16) -> Vec<u8> {
+    let mut file = vec![0u8; 0x400];
+    let put = |file: &mut Vec<u8>, at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
+    let put32 = |file: &mut Vec<u8>, at: usize, value: u32| file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    let put16 = |file: &mut Vec<u8>, at: usize, value: u16| file[at..at + 2].copy_from_slice(&value.to_le_bytes());
+    const BASE: u32 = 0x0040_0000;
+    put(&mut file, 0, b"MZ");
+    put32(&mut file, 0x3C, 0x40);
+    put(&mut file, 0x40, b"PE\0\0");
+    // COFF: i386, one section, optional header size, executable 32-bit.
+    put16(&mut file, 0x44, 0x14C);
+    put16(&mut file, 0x46, 1);
+    put16(&mut file, 0x54, 0xE0);
+    put16(&mut file, 0x56, 0x0102);
+    // Optional header.
+    let o = 0x58;
+    put16(&mut file, o, 0x10B);
+    put32(&mut file, o + 16, 0x1000); // entry point
+    put32(&mut file, o + 20, 0x1000);
+    put32(&mut file, o + 28, BASE);
+    put32(&mut file, o + 32, 0x1000); // section alignment
+    put32(&mut file, o + 36, 0x200); // file alignment
+    put16(&mut file, o + 40, 4);
+    put16(&mut file, o + 48, 4);
+    put32(&mut file, o + 56, 0x2000); // size of image
+    put32(&mut file, o + 60, 0x200); // size of headers
+    put16(&mut file, o + 68, subsystem);
+    put32(&mut file, o + 72, 0x10_0000);
+    put32(&mut file, o + 76, 0x1000);
+    put32(&mut file, o + 80, 0x10_0000);
+    put32(&mut file, o + 84, 0x1000);
+    put32(&mut file, o + 92, 16);
+    put32(&mut file, o + 96 + 8, 0x1010); // import directory
+    put32(&mut file, o + 96 + 12, 40);
+    // The one section.
+    let section = o + 0xE0;
+    put(&mut file, section, b".text\0\0\0");
+    put32(&mut file, section + 8, 0x1000);
+    put32(&mut file, section + 12, 0x1000);
+    put32(&mut file, section + 16, 0x200);
+    put32(&mut file, section + 20, 0x200);
+    put32(&mut file, section + 36, 0xE000_0060);
+    // Code: jmp [IAT]; imports of KERNEL32!function.
+    let text = 0x200;
+    put(&mut file, text, &[0xFF, 0x25]);
+    put32(&mut file, text + 2, BASE + 0x1050);
+    put32(&mut file, text + 0x10, 0x1040); // original first thunk
+    put32(&mut file, text + 0x10 + 12, 0x1080); // DLL name
+    put32(&mut file, text + 0x10 + 16, 0x1050); // first thunk
+    put32(&mut file, text + 0x40, 0x1060);
+    put32(&mut file, text + 0x50, 0x1060);
+    put(&mut file, text + 0x62, function.as_bytes());
+    put(&mut file, text + 0x80, b"KERNEL32.dll");
+    file
 }
 
 #[cfg(test)]

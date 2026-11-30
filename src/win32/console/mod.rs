@@ -1,0 +1,1659 @@
+//! Consoles: the text windows console programs read from and write to,
+//! shared by every process attached to one (a shell and the programs it
+//! starts), and the console API (`AllocConsole`, `WriteConsole`,
+//! `ReadConsoleInput`, `GetConsoleScreenBufferInfo`, `SetConsoleMode`,
+//! `SetConsoleCtrlHandler`, ConPTY's `CreatePseudoConsole`, ...).
+//!
+//! A console is its input (the keys typed, and the line a read in line
+//! mode is editing) and its screen buffers (`screen`). It lives here, for
+//! all processes, behind a lock; the window that shows it belongs to a
+//! process of its own, OTW's console host (`host`), as on Windows.
+//!
+//! A process is attached to at most one console. Its standard handles
+//! (`STD_INPUT_HANDLE`.. as handle values, which is what `GetStdHandle`
+//! gives a process whose parent gave it none) then mean the console's
+//! input and active screen buffer. A process attached to none writes them
+//! to OTW's own output (the headless runner's standard output, the
+//! kernel's log), as before consoles existed.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+pub mod codepage;
+pub mod host;
+pub mod input;
+pub mod screen;
+pub mod vt;
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use input::{Edit, Key, LineEditor, Record};
+use screen::{Cell, Screen};
+
+pub const STD_INPUT: u32 = -10i32 as u32;
+pub const STD_OUTPUT: u32 = -11i32 as u32;
+pub const STD_ERROR: u32 = -12i32 as u32;
+
+/// Handles to consoles beyond the standard ones (`CONOUT$`, new screen
+/// buffers) are numbered from here.
+const FIRST_HANDLE: u32 = 0x0CC0_0000;
+
+pub const CTRL_C_EVENT: u32 = 0;
+pub const CTRL_BREAK_EVENT: u32 = 1;
+pub const CTRL_CLOSE_EVENT: u32 = 2;
+/// How a process Ctrl+C ends ends (`STATUS_CONTROL_C_EXIT`).
+pub const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
+
+const DETACHED_PROCESS: u32 = 0x8;
+const CREATE_NEW_CONSOLE: u32 = 0x10;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_ACCESS_DENIED: u32 = 5;
+const ERROR_GEN_FAILURE: u32 = 31;
+const ERROR_OPERATION_ABORTED: u32 = 995;
+
+/// The size of a new console: its buffer and its window (as Windows 10).
+pub const DEFAULT_COLUMNS: i32 = 120;
+pub const DEFAULT_LINES: i32 = 30;
+pub const DEFAULT_HEIGHT: i32 = 3000;
+
+/// ConPTY: a console with no window, whose output goes to a pipe as text
+/// (UTF-8, with the program's escape sequences) and whose input comes
+/// from another.
+#[derive(Clone, Debug)]
+pub struct Pseudo {
+    /// The process that made it, and its handles to the pipes.
+    pub owner: u32,
+    pub input: u32,
+    pub output: u32,
+}
+
+#[derive(Debug)]
+pub struct Console {
+    pub id: u32,
+    pub title: Vec<u16>,
+    pub original_title: Vec<u16>,
+    pub input: VecDeque<Record>,
+    pub input_mode: u32,
+    pub editor: LineEditor,
+    /// What was typed and not yet read (the rest of a line a short read
+    /// left).
+    pub ready: VecDeque<u16>,
+    pub screens: BTreeMap<u32, Screen>,
+    pub active: u32,
+    next_screen: u32,
+    pub input_cp: u32,
+    pub output_cp: u32,
+    /// The start of a UTF-8 character a write cut short.
+    utf8: Vec<u8>,
+    /// The window showing it (in the host's process), when there is one.
+    pub window: u32,
+    /// The host process, once started; whether one was asked for.
+    pub host: Option<u32>,
+    pub wants_host: bool,
+    pub pseudo: Option<Pseudo>,
+    /// Ctrl+C was pressed: the read under way ends.
+    pub interrupted: bool,
+    /// Processes that were attached (it closes when the last one goes).
+    pub ever_attached: bool,
+    pub closed: bool,
+}
+
+impl Console {
+    fn new(id: u32, title: &str) -> Self {
+        let mut screens = BTreeMap::new();
+        screens.insert(1, Screen::new(DEFAULT_COLUMNS, DEFAULT_HEIGHT, DEFAULT_COLUMNS, DEFAULT_LINES));
+        let title: Vec<u16> = title.encode_utf16().collect();
+        Self {
+            id,
+            original_title: title.clone(),
+            title,
+            input: VecDeque::new(),
+            input_mode: input::ENABLE_PROCESSED_INPUT
+                | input::ENABLE_LINE_INPUT
+                | input::ENABLE_ECHO_INPUT
+                | input::ENABLE_MOUSE_INPUT
+                | input::ENABLE_INSERT_MODE
+                | input::ENABLE_QUICK_EDIT_MODE
+                | input::ENABLE_EXTENDED_FLAGS,
+            editor: LineEditor::default(),
+            ready: VecDeque::new(),
+            screens,
+            active: 1,
+            next_screen: 2,
+            input_cp: codepage::OEM,
+            output_cp: codepage::OEM,
+            utf8: Vec::new(),
+            window: 0,
+            host: None,
+            wants_host: false,
+            pseudo: None,
+            interrupted: false,
+            ever_attached: false,
+            closed: false,
+        }
+    }
+
+    pub fn screen(&self) -> &Screen {
+        &self.screens[&self.active]
+    }
+
+    pub fn screen_mut(&mut self) -> &mut Screen {
+        self.screens.get_mut(&self.active).expect("the active screen buffer")
+    }
+
+    /// Text written to screen buffer `screen` (in UTF-16), and what the
+    /// program asked the terminal to answer, typed into the input.
+    pub fn write(&mut self, screen: u32, text: &[u16]) {
+        let Some(buffer) = self.screens.get_mut(&screen) else { return };
+        buffer.write(text);
+        let replies = std::mem::take(&mut buffer.replies);
+        if let Some(title) = buffer.title.take() {
+            self.title = title.encode_utf16().collect();
+        }
+        for unit in replies {
+            self.input.push_back(Record::Key(Key::char(unit)));
+        }
+    }
+
+    /// Bytes in the output code page as UTF-16.
+    pub fn decode_output(&mut self, bytes: &[u8]) -> Vec<u16> {
+        codepage::decode(self.output_cp, bytes, &mut self.utf8)
+    }
+
+    /// A key typed into the console: Ctrl+C and Ctrl+Break (in processed
+    /// mode) go to the attached processes instead.
+    pub fn type_key(&mut self, key: Key) -> Option<u32> {
+        if key.down && key.ctrl() && key.vk == 0x03 {
+            self.interrupted = true;
+            return Some(CTRL_BREAK_EVENT);
+        }
+        let ctrl_c = key.ctrl() && (key.vk == b'C' as u16 || key.ch == 3);
+        if ctrl_c && self.input_mode & input::ENABLE_PROCESSED_INPUT != 0 {
+            if key.down {
+                self.interrupted = true;
+                return Some(CTRL_C_EVENT);
+            }
+            return None;
+        }
+        self.input.push_back(Record::Key(key));
+        None
+    }
+
+    /// Typed text (a paste): each character as a key going down and up.
+    pub fn type_text(&mut self, text: &[u16]) {
+        for &unit in text {
+            let unit = if unit == 0x0A { 0x0D } else { unit };
+            let key = Key::char(unit);
+            self.input.push_back(Record::Key(key));
+            self.input.push_back(Record::Key(Key { down: false, ..key }));
+        }
+    }
+}
+
+/// What a process has to do with consoles.
+#[derive(Debug, Default)]
+struct Process {
+    console: Option<u32>,
+    /// Its `SetConsoleCtrlHandler` routines, the last one first called.
+    handlers: Vec<u64>,
+    /// `SetConsoleCtrlHandler(NULL, TRUE)`: Ctrl+C is ignored.
+    ignore_ctrl_c: bool,
+    /// Ctrl events for it, not yet handled.
+    events: VecDeque<u32>,
+    /// Handled in Rust (OTW's own programs): events only wake its reads.
+    internal: bool,
+}
+
+/// What a console handle names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Input(u32),
+    Screen(u32, u32),
+}
+
+/// What a new process does about a console, decided when its parent
+/// created it.
+#[derive(Clone, Copy, Debug)]
+struct Starting {
+    parent_console: Option<u32>,
+    flags: u32,
+    hidden: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct State {
+    pub consoles: BTreeMap<u32, Console>,
+    processes: HashMap<u32, Process>,
+    handles: HashMap<(u32, u32), Target>,
+    starting: HashMap<u32, Starting>,
+    next_console: u32,
+    next_handle: u32,
+}
+
+fn state() -> MutexGuard<'static, State> {
+    static STATE: OnceLock<Mutex<State>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(State::default())).lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Work on the consoles.
+pub fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    f(&mut state())
+}
+
+/// How many ctrl events wait to be handled, in all processes (so that a
+/// call can tell at once there are none).
+static PENDING: AtomicUsize = AtomicUsize::new(0);
+/// Consoles get windows (the desktop is there to show them).
+static WINDOWS: AtomicBool = AtomicBool::new(false);
+
+/// Consoles get windows from now on: the kernel's desktop says so.
+pub fn enable_windows() {
+    WINDOWS.store(true, Ordering::SeqCst);
+}
+
+pub fn windows_enabled() -> bool {
+    WINDOWS.load(Ordering::SeqCst) || std::env::var_os("OTW_CONSOLE_WINDOWS").is_some()
+}
+
+fn trace() -> bool {
+    std::env::var_os("OTW_TRACE_CONSOLE").is_some()
+}
+
+impl State {
+    /// A new console, with no process yet.
+    pub fn create(&mut self, title: &str) -> u32 {
+        self.next_console += 1;
+        let id = self.next_console;
+        self.consoles.insert(id, Console::new(id, title));
+        id
+    }
+
+    pub fn attach(&mut self, pid: u32, console: u32) {
+        let process = self.processes.entry(pid).or_default();
+        process.console = Some(console);
+        if let Some(c) = self.consoles.get_mut(&console) {
+            c.ever_attached = true;
+        }
+    }
+
+    pub fn detach(&mut self, pid: u32) {
+        if let Some(process) = self.processes.get_mut(&pid) {
+            process.console = None;
+        }
+        self.handles.retain(|&(owner, _), _| owner != pid);
+    }
+
+    pub fn console_of(&self, pid: u32) -> Option<u32> {
+        self.processes.get(&pid).and_then(|p| p.console).filter(|c| self.consoles.get(c).is_some_and(|c| !c.closed))
+    }
+
+    /// The live processes attached to a console.
+    pub fn processes_of(&self, console: u32) -> Vec<u32> {
+        let mut pids: Vec<u32> = self.processes.iter().filter(|(_, p)| p.console == Some(console)).map(|(&pid, _)| pid).collect();
+        pids.sort_unstable();
+        pids
+    }
+
+    /// What handle `handle` of process `pid` names, if a console.
+    pub fn target(&self, pid: u32, handle: u32) -> Option<Target> {
+        let console = self.console_of(pid);
+        match handle {
+            STD_INPUT => console.map(Target::Input),
+            STD_OUTPUT | STD_ERROR => console.map(|c| Target::Screen(c, self.consoles[&c].active)),
+            _ => self.handles.get(&(pid, handle)).copied().filter(|t| {
+                let id = match t {
+                    Target::Input(c) | Target::Screen(c, _) => *c,
+                };
+                self.consoles.get(&id).is_some_and(|c| !c.closed)
+            }),
+        }
+    }
+
+    fn new_handle(&mut self, pid: u32, target: Target) -> u32 {
+        self.next_handle += 4;
+        let handle = FIRST_HANDLE + self.next_handle;
+        self.handles.insert((pid, handle), target);
+        handle
+    }
+
+    /// Queue ctrl event `event` for every process of `console` (or the one
+    /// `only`).
+    fn raise(&mut self, console: u32, event: u32, only: Option<u32>) {
+        let pids = self.processes_of(console);
+        for pid in pids {
+            if only.is_some_and(|o| o != pid) {
+                continue;
+            }
+            let process = self.processes.get_mut(&pid).expect("attached");
+            if event == CTRL_C_EVENT && process.ignore_ctrl_c && process.handlers.is_empty() {
+                continue;
+            }
+            process.events.push_back(event);
+            PENDING.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Raise a ctrl event in the processes of a console (the host's Ctrl+C).
+pub fn raise(console: u32, event: u32) {
+    with(|s| s.raise(console, event, None));
+    crate::win32::kobj::notify();
+}
+
+/// The console process `pid` is attached to.
+pub fn console_of(pid: u32) -> Option<u32> {
+    with(|s| s.console_of(pid))
+}
+
+fn pid(ctx: &ApiContext) -> u32 {
+    ctx.shared.borrow().pid
+}
+
+/// Process `pid` ended: it leaves its console.
+pub fn process_ended(pid: u32) {
+    with(|s| {
+        s.detach(pid);
+        if let Some(p) = s.processes.remove(&pid) {
+            PENDING.fetch_sub(p.events.len().min(PENDING.load(Ordering::SeqCst)), Ordering::SeqCst);
+        }
+    });
+}
+
+/// Whether a console still has a live process attached (one that ended
+/// without saying so counts as gone).
+pub fn has_processes(console: u32) -> bool {
+    let pids = with(|s| s.processes_of(console));
+    let alive: Vec<u32> = pids.iter().copied().filter(|&pid| crate::win32::kobj::exit_code(pid).is_none()).collect();
+    if alive.len() != pids.len() {
+        for pid in pids.iter().filter(|p| !alive.contains(p)) {
+            process_ended(*pid);
+        }
+    }
+    !alive.is_empty()
+}
+
+/// Mark process `pid` as one of OTW's own programs: ctrl events do not end
+/// it (it sees them in its reads).
+pub fn set_internal(pid: u32) {
+    with(|s| s.processes.entry(pid).or_default().internal = true);
+}
+
+// ── Processes starting ──
+
+/// A process `parent` creates: what it gets of a console follows its
+/// creation flags (`DETACHED_PROCESS`, `CREATE_NEW_CONSOLE`,
+/// `CREATE_NO_WINDOW`) and whether its window would be hidden.
+pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool) {
+    with(|s| {
+        let parent_console = s.console_of(parent);
+        s.starting.insert(child, Starting { parent_console, flags, hidden });
+    });
+}
+
+/// A process is about to run: it attaches to its parent's console, or a
+/// console program started from the desktop (or with `CREATE_NEW_CONSOLE`,
+/// or by a program with none) gets a new one with a window.
+pub fn process_starting(ctx: &ApiContext, console_program: bool, title: &str) {
+    let me = pid(ctx);
+    let start = with(|s| s.starting.remove(&me));
+    if with(|s| s.console_of(me)).is_some() {
+        return;
+    }
+    let (new, hidden) = match start {
+        Some(Starting { flags, .. }) if flags & DETACHED_PROCESS != 0 => return,
+        Some(Starting { flags, hidden, .. }) if flags & CREATE_NEW_CONSOLE != 0 => (true, hidden),
+        Some(Starting { parent_console: Some(console), .. }) if console_program => {
+            with(|s| s.attach(me, console));
+            return;
+        }
+        Some(Starting { flags, hidden, .. }) if console_program => (windows_enabled(), hidden || flags & CREATE_NO_WINDOW != 0),
+        Some(_) => return,
+        None => (console_program && windows_enabled(), false),
+    };
+    if !new {
+        return;
+    }
+    let console = with(|s| {
+        let id = s.create(title);
+        s.attach(me, id);
+        id
+    });
+    if trace() {
+        eprintln!("[console] process {me:#x} gets console {console}");
+    }
+    if !hidden {
+        host::start(ctx, console);
+    }
+}
+
+/// A new console for process `ctx` (AllocConsole), with a window when the
+/// desktop can show one. False when it has one already.
+pub fn alloc(ctx: &ApiContext, title: &str) -> bool {
+    let me = pid(ctx);
+    let made = with(|s| {
+        if s.console_of(me).is_some() {
+            return None;
+        }
+        let id = s.create(title);
+        s.attach(me, id);
+        Some(id)
+    });
+    match made {
+        Some(console) => {
+            if windows_enabled() {
+                host::start(ctx, console);
+            }
+            true
+        }
+        None => false,
+    }
+}
+
+// ── Reading and writing, for the rest of the subsystem ──
+
+/// Whether `handle` is a console handle of this process.
+pub fn is_console(ctx: &ApiContext, handle: u32) -> bool {
+    let me = pid(ctx);
+    with(|s| s.target(me, handle)).is_some()
+}
+
+/// Write bytes (in the console's output code page) to a console handle:
+/// what WriteFile does with one. `None` when it is not one.
+pub fn write_bytes(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> {
+    let me = pid(ctx);
+    let target = with(|s| s.target(me, handle))?;
+    let Target::Screen(console, screen) = target else { return Some(0) };
+    let units = with(|s| s.consoles.get_mut(&console).map(|c| c.decode_output(bytes)))?;
+    write_units(ctx, console, screen, &units);
+    Some(bytes.len())
+}
+
+/// Write UTF-16 text to a console's screen buffer (or its pseudo-console
+/// pipe).
+fn write_units(ctx: &ApiContext, console: u32, screen: u32, units: &[u16]) {
+    let (pseudo, mirror) = with(|s| {
+        let Some(c) = s.consoles.get_mut(&console) else { return (None, false) };
+        let pseudo = c.pseudo.clone();
+        if pseudo.is_none() {
+            c.write(screen, units);
+        }
+        (pseudo, c.host.is_none() && !c.wants_host)
+    });
+    if let Some(pseudo) = pseudo {
+        let bytes = String::from_utf16_lossy(units).into_bytes();
+        let _ = crate::win32::kobj::with(|k| {
+            let object = k.get(pseudo.owner, pseudo.output).cloned();
+            if let Some(crate::win32::kobj::Object::PipeEnd { pipe, side }) = object {
+                if let Some(p) = k.pipes.get_mut(&pipe) {
+                    p.inbound[1 - side].extend(bytes.iter().copied());
+                }
+            }
+        });
+        crate::win32::kobj::notify();
+        return;
+    }
+    if mirror {
+        // No window shows it (the headless runner): the text also goes to
+        // OTW's output.
+        use std::io::Write;
+        let text = String::from_utf16_lossy(units);
+        let mut out = std::io::stdout().lock();
+        let _ = out.write_all(text.as_bytes());
+        let _ = out.flush();
+    }
+    let _ = ctx;
+}
+
+/// Write to the console as standard output or error (`which` 1 or 2) of
+/// process `ctx`: false when it has no console (the caller writes to OTW's
+/// own output then).
+pub fn write_std(ctx: &ApiContext, which: u32, bytes: &[u8]) -> bool {
+    let handle = if which == 2 { STD_ERROR } else { STD_OUTPUT };
+    write_bytes(ctx, handle, bytes).is_some()
+}
+
+/// Read from a console input handle as ReadFile does (bytes in the input
+/// code page; a line in line mode). `None` when not a console handle.
+pub fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, len: usize) -> Option<Result<Vec<u8>, u32>> {
+    let me = pid(ctx);
+    let target = with(|s| s.target(me, handle))?;
+    let Target::Input(console) = target else { return Some(Err(ERROR_INVALID_HANDLE)) };
+    let cp = with(|s| s.consoles.get(&console).map(|c| c.input_cp).unwrap_or(codepage::OEM));
+    // Characters, as many as could make `len` bytes.
+    let units = match read_units(ctx, memory, console, len.max(1), true) {
+        Ok(units) => units,
+        Err(code) => return Some(Err(code)),
+    };
+    Some(Ok(codepage::encode(cp, &units)))
+}
+
+/// Whether process `ctx` reads its standard input from a console (as
+/// opposed to a pipe or file, or nothing).
+pub fn reads_console(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow().std_handles[0] == 0 && is_console(ctx, STD_INPUT)
+}
+
+/// Wait a moment (the thread gives way to others).
+fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) {
+    crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("Sleep".into()), &[ms], 0);
+}
+
+/// Read characters from a console's input as ReadConsole does: in line
+/// mode, a whole line (edited and echoed as typed), then the rest of it
+/// on the next reads; else the characters typed so far (at least one).
+/// `eof`: a line that starts with Ctrl+Z reads as nothing (ReadFile's end
+/// of file).
+pub fn read_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, max: usize, eof: bool) -> Result<Vec<u16>, u32> {
+    let me = pid(ctx);
+    read_units_with(ctx, console, max, eof, &mut || {
+        if memory.stopping() || crate::win32::kobj::terminated(me) {
+            return false;
+        }
+        nap(ctx, memory, 10);
+        true
+    })
+}
+
+/// [`read_units`], waiting for keys with `wait` (false: give up).
+fn read_units_with(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &mut dyn FnMut() -> bool) -> Result<Vec<u16>, u32> {
+    let me = pid(ctx);
+    loop {
+        let outcome = with(|s| {
+            let Some(c) = s.consoles.get_mut(&console) else { return Some(Err(ERROR_INVALID_HANDLE)) };
+            if c.interrupted {
+                c.interrupted = false;
+                c.editor.cancel();
+                return Some(Err(ERROR_OPERATION_ABORTED));
+            }
+            let mode = c.input_mode;
+            let line_mode = mode & input::ENABLE_LINE_INPUT != 0;
+            if c.ready.is_empty() {
+                while let Some(record) = c.input.pop_front() {
+                    let Record::Key(key) = record else { continue };
+                    if !key.down {
+                        continue;
+                    }
+                    if line_mode {
+                        let echo = mode & input::ENABLE_ECHO_INPUT != 0;
+                        let processed = mode & input::ENABLE_PROCESSED_INPUT != 0;
+                        let active = c.active;
+                        let screen = c.screens.get_mut(&active).expect("active screen");
+                        match c.editor.key(&key, screen, echo, processed) {
+                            Edit::Done(line) => {
+                                c.ready.extend(line);
+                                break;
+                            }
+                            Edit::Interrupted => return Some(Err(ERROR_OPERATION_ABORTED)),
+                            Edit::Pending => {}
+                        }
+                    } else if key.ch != 0 {
+                        for _ in 0..key.repeat.max(1) {
+                            c.ready.push_back(key.ch);
+                        }
+                        // The rest stays in the input for later reads.
+                        if c.ready.len() >= max {
+                            break;
+                        }
+                    }
+                }
+            }
+            if c.ready.is_empty() {
+                return None;
+            }
+            if eof && line_mode && c.ready.front() == Some(&0x1A) {
+                c.ready.clear();
+                return Some(Ok(Vec::new()));
+            }
+            let n = max.min(c.ready.len());
+            Some(Ok(c.ready.drain(..n).collect()))
+        });
+        if let Some(result) = outcome {
+            return result;
+        }
+        if with(|s| s.processes.get(&me).is_some_and(|p| !p.events.is_empty() && !p.internal)) {
+            return Err(ERROR_OPERATION_ABORTED);
+        }
+        if !wait() {
+            return Err(ERROR_OPERATION_ABORTED);
+        }
+    }
+}
+
+/// Read standard input from the console (the C library's `read` of
+/// descriptor 0): `None` when the process has no console to read.
+pub fn read_std(ctx: &ApiContext, len: usize) -> Option<Vec<u8>> {
+    if !reads_console(ctx) {
+        return None;
+    }
+    let me = pid(ctx);
+    let console = with(|s| s.console_of(me))?;
+    let cp = with(|s| s.consoles.get(&console).map(|c| c.input_cp)).unwrap_or(codepage::OEM);
+    let units = read_units_with(ctx, console, len.max(1), true, &mut || {
+        if crate::win32::kobj::terminated(me) {
+            return false;
+        }
+        let generation = crate::win32::kobj::generation();
+        crate::kernel::lock::unlocked(|| crate::win32::kobj::wait_change(generation, std::time::Duration::from_millis(20)));
+        true
+    });
+    Some(units.map(|u| codepage::encode(cp, &u)).unwrap_or_default())
+}
+
+// ── Ctrl events ──
+
+/// Handle the ctrl events waiting for this process: its handlers run (the
+/// last one set first); when none of them takes one, the process ends as
+/// Windows ends it. Returns the outcome that ends it.
+fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<ApiOutcome> {
+    let me = pid(ctx);
+    let (events, handlers, internal) = with(|s| {
+        let p = s.processes.get_mut(&me)?;
+        if p.events.is_empty() {
+            return None;
+        }
+        let events: Vec<u32> = p.events.drain(..).collect();
+        PENDING.fetch_sub(events.len().min(PENDING.load(Ordering::SeqCst)), Ordering::SeqCst);
+        Some((events, p.handlers.clone(), p.internal))
+    })?;
+    if internal {
+        return None;
+    }
+    for event in events {
+        let mut handled = false;
+        for &handler in handlers.iter().rev() {
+            if trace() {
+                eprintln!("[console] process {me:#x}: ctrl event {event} to handler {handler:#x}");
+            }
+            if memory.call_guest_wide(handler as u32, &[event as u64]).unwrap_or(0) as u32 != 0 {
+                handled = true;
+                break;
+            }
+        }
+        if !handled {
+            if trace() {
+                eprintln!("[console] process {me:#x} ends on ctrl event {event}");
+            }
+            crate::win32::registry::flush();
+            return Some(ApiOutcome { value: 0, wide: None, arg_count: 0, exit_code: Some(STATUS_CONTROL_C_EXIT) });
+        }
+    }
+    None
+}
+
+// ── The API ──
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "AllocConsole" | "FreeConsole" | "GetConsoleWindow" | "GetConsoleCP" | "GetConsoleOutputCP" | "OTW_ConHost" => 0,
+        "AttachConsole" | "SetConsoleCP" | "SetConsoleOutputCP" | "FlushConsoleInputBuffer" | "SetConsoleActiveScreenBuffer"
+        | "SetConsoleTitleA" | "SetConsoleTitleW" | "GetLargestConsoleWindowSize" | "GetConsoleDisplayMode"
+        | "GetConsoleSelectionInfo" | "GetNumberOfConsoleMouseButtons" | "VerifyConsoleIoHandle" | "ClosePseudoConsole"
+        | "GetConsoleHistoryInfo" | "SetConsoleHistoryInfo" | "GetConsoleKeyboardLayoutNameA" | "GetConsoleKeyboardLayoutNameW" => 1,
+        "GetConsoleMode" | "SetConsoleMode" | "GetNumberOfConsoleInputEvents" | "GetConsoleScreenBufferInfo"
+        | "GetConsoleScreenBufferInfoEx" | "SetConsoleScreenBufferInfoEx" | "SetConsoleScreenBufferSize"
+        | "SetConsoleCursorPosition" | "GetConsoleCursorInfo" | "SetConsoleCursorInfo" | "SetConsoleTextAttribute"
+        | "GetConsoleTitleA" | "GetConsoleTitleW" | "GetConsoleOriginalTitleA" | "GetConsoleOriginalTitleW"
+        | "SetConsoleCtrlHandler" | "GenerateConsoleCtrlEvent" | "GetConsoleProcessList" | "GetConsoleFontSize"
+        | "ResizePseudoConsole" => 2,
+        "SetConsoleWindowInfo" | "GetCurrentConsoleFont" | "GetCurrentConsoleFontEx" | "SetCurrentConsoleFontEx"
+        | "SetConsoleDisplayMode" => 3,
+        "ReadConsoleInputA" | "ReadConsoleInputW" | "PeekConsoleInputA" | "PeekConsoleInputW" | "WriteConsoleInputA"
+        | "WriteConsoleInputW" => 4,
+        "WriteConsoleA" | "WriteConsoleW" | "ReadConsoleA" | "ReadConsoleW" | "FillConsoleOutputCharacterA"
+        | "FillConsoleOutputCharacterW" | "FillConsoleOutputAttribute" | "WriteConsoleOutputA" | "WriteConsoleOutputW"
+        | "ReadConsoleOutputA" | "ReadConsoleOutputW" | "WriteConsoleOutputCharacterA" | "WriteConsoleOutputCharacterW"
+        | "WriteConsoleOutputAttribute" | "ReadConsoleOutputCharacterA" | "ReadConsoleOutputCharacterW"
+        | "ReadConsoleOutputAttribute" | "ScrollConsoleScreenBufferA" | "ScrollConsoleScreenBufferW"
+        | "CreateConsoleScreenBuffer" | "CreatePseudoConsole" | "ReadConsoleInputExA" | "ReadConsoleInputExW" => 5,
+        _ => return None,
+    })
+}
+
+/// Functions of other families that console handles reach (files,
+/// handles, waits): how many arguments each takes.
+fn handle_arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "CloseHandle" | "GetFileType" | "FlushFileBuffers" => 1,
+        "WaitForSingleObject" | "WaitForSingleObjectEx" => if name.ends_with("Ex") { 3 } else { 2 },
+        "ReadFile" | "WriteFile" => 5,
+        "CreateFileA" | "CreateFileW" | "DuplicateHandle" => 7,
+        _ => return None,
+    })
+}
+
+/// A COORD passed by value: X in the low half, Y in the high half.
+fn coord(value: u64) -> (i32, i32) {
+    ((value as u32 & 0xFFFF) as i16 as i32, (value as u32 >> 16) as i16 as i32)
+}
+
+fn pack_coord(x: i32, y: i32) -> u32 {
+    (x as u16 as u32) | ((y as u16 as u32) << 16)
+}
+
+fn read_rect(memory: &mut dyn GuestMemory, va: u32) -> Option<(i32, i32, i32, i32)> {
+    let bytes = memory.read_bytes(va, 8)?;
+    let get = |i: usize| i16::from_le_bytes([bytes[i], bytes[i + 1]]) as i32;
+    Some((get(0), get(2), get(4), get(6)))
+}
+
+fn write_rect(memory: &mut dyn GuestMemory, va: u32, rect: (i32, i32, i32, i32)) {
+    let mut bytes = Vec::with_capacity(8);
+    for v in [rect.0, rect.1, rect.2, rect.3] {
+        bytes.extend_from_slice(&(v as i16).to_le_bytes());
+    }
+    let _ = memory.write_bytes(va, &bytes);
+}
+
+fn read_string(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u16> {
+    if va == 0 {
+        return Vec::new();
+    }
+    if wide {
+        crate::win32::unicode::read_wstr(memory, va)
+    } else {
+        crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va))
+    }
+}
+
+/// The name a CreateFile call opens, if it is the console's (`CONIN$`,
+/// `CONOUT$`, `CON`): true for the input.
+fn console_device(name: &[u16], access: u32) -> Option<bool> {
+    let text = String::from_utf16_lossy(name).to_ascii_uppercase();
+    let text = text.trim_start_matches("\\\\.\\");
+    match text {
+        "CONIN$" => Some(true),
+        "CONOUT$" => Some(false),
+        // CON: the input when opened only for reading.
+        "CON" => Some(access & 0x4000_0000 == 0 && access & 0x8000_0000 != 0),
+        _ => None,
+    }
+}
+
+/// Whether calls to `name` may be the console's.
+pub fn intercepts(name: &str) -> bool {
+    arg_count(name).is_some() || handle_arg_count(name).is_some()
+}
+
+/// Any call a program makes: the ctrl events waiting for its process are
+/// handled first; then a console call is answered here.
+pub fn call_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    if PENDING.load(Ordering::Relaxed) == 0 && !intercepts(name) {
+        return None;
+    }
+    call(ctx, memory, name, a)
+}
+
+/// The same for a 32-bit program's call.
+pub fn call32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &crate::kernel::syscall::Args) -> Option<ApiOutcome> {
+    if PENDING.load(Ordering::Relaxed) == 0 && !intercepts(name) {
+        return None;
+    }
+    call(ctx, memory, name, args.all_wide())
+}
+
+/// A console API call, or a file or handle call that names a console
+/// handle. `None` when it is not one of these (the rest of the subsystem
+/// answers).
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    if PENDING.load(Ordering::Relaxed) > 0 {
+        if let Some(exit) = deliver(ctx, memory) {
+            return Some(exit);
+        }
+    }
+    let count = match arg_count(name) {
+        Some(count) => count,
+        None => {
+            let count = handle_arg_count(name)?;
+            return handle_call(ctx, memory, name, a, count);
+        }
+    };
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let p = |i: usize| arg(i) as u32;
+    let ok = |value: u64| Some(ApiOutcome::wide(value, count));
+    let fail = |code: u32| {
+        ctx.shared.borrow_mut().last_error = code;
+        Some(ApiOutcome::wide(0, count))
+    };
+    let me = pid(ctx);
+    let wide = name.ends_with('W');
+    let target = |handle: u32| with(|s| s.target(me, handle));
+    let screen_of = |handle: u32| match target(handle) {
+        Some(Target::Screen(c, s)) => Some((c, s)),
+        _ => None,
+    };
+    let input_of = |handle: u32| match target(handle) {
+        Some(Target::Input(c)) => Some(c),
+        _ => None,
+    };
+    if trace() {
+        eprintln!("[console] {me:#x} {name} {:x?}", &a[..count.min(a.len())]);
+    }
+    match name {
+        // OTW's own console programs.
+        "OTW_ConHost" => Some(host::program(ctx, memory, count)),
+        // ── Consoles and processes ──
+        "AllocConsole" => {
+            let title = String::from_utf8_lossy(&ctx.shared.borrow().program_path).into_owned();
+            if alloc(ctx, &title) {
+                ok(1)
+            } else {
+                fail(ERROR_ACCESS_DENIED)
+            }
+        }
+        "FreeConsole" => {
+            with(|s| s.detach(me));
+            ok(1)
+        }
+        "AttachConsole" => {
+            if with(|s| s.console_of(me)).is_some() {
+                return fail(ERROR_ACCESS_DENIED);
+            }
+            let other = if p(0) == u32::MAX { crate::win32::kobj::with(|k| k.processes.get(&me).map(|p| p.parent)).unwrap_or(0) } else { p(0) };
+            match with(|s| s.console_of(other)) {
+                Some(console) => {
+                    with(|s| s.attach(me, console));
+                    ok(1)
+                }
+                None => fail(ERROR_INVALID_HANDLE),
+            }
+        }
+        "GetConsoleWindow" => ok(with(|s| s.console_of(me).and_then(|c| s.consoles.get(&c)).map(|c| c.window).unwrap_or(0)) as u64),
+        "GetConsoleProcessList" => {
+            let pids = with(|s| s.console_of(me).map(|c| s.processes_of(c))).unwrap_or_default();
+            for (i, pid) in pids.iter().take(p(1) as usize).enumerate() {
+                let _ = memory.write_u32(p(0) + 4 * i as u32, *pid);
+            }
+            ok(pids.len() as u64)
+        }
+        // ── Modes and code pages ──
+        "GetConsoleMode" => {
+            let mode = match target(p(0)) {
+                Some(Target::Input(c)) => with(|s| s.consoles.get(&c).map(|c| c.input_mode)),
+                Some(Target::Screen(c, sc)) => with(|s| s.consoles.get(&c).and_then(|c| c.screens.get(&sc)).map(|s| s.mode)),
+                None => None,
+            };
+            match mode {
+                Some(mode) => {
+                    let _ = memory.write_u32(p(1), mode);
+                    ok(1)
+                }
+                None => fail(ERROR_INVALID_HANDLE),
+            }
+        }
+        "SetConsoleMode" => match target(p(0)) {
+            Some(Target::Input(c)) => {
+                with(|s| {
+                    if let Some(c) = s.consoles.get_mut(&c) {
+                        c.input_mode = p(1);
+                    }
+                });
+                ok(1)
+            }
+            Some(Target::Screen(c, sc)) => {
+                if p(1) & !0x1F != 0 {
+                    return fail(ERROR_INVALID_PARAMETER);
+                }
+                with(|s| {
+                    if let Some(screen) = s.consoles.get_mut(&c).and_then(|c| c.screens.get_mut(&sc)) {
+                        screen.mode = p(1);
+                    }
+                });
+                ok(1)
+            }
+            None => fail(ERROR_INVALID_HANDLE),
+        },
+        "GetConsoleCP" | "GetConsoleOutputCP" => {
+            let cp = with(|s| {
+                s.console_of(me).and_then(|c| s.consoles.get(&c)).map(|c| if name == "GetConsoleCP" { c.input_cp } else { c.output_cp })
+            });
+            // Without a console Windows says 0; OTW has always said the
+            // OEM code page, which programs take as a console's.
+            ok(cp.unwrap_or(codepage::OEM) as u64)
+        }
+        "SetConsoleCP" | "SetConsoleOutputCP" => {
+            if !codepage::supported(p(0)) {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            let done = with(|s| {
+                let c = s.console_of(me)?;
+                let c = s.consoles.get_mut(&c)?;
+                if name == "SetConsoleCP" {
+                    c.input_cp = p(0);
+                } else {
+                    c.output_cp = p(0);
+                    c.utf8.clear();
+                }
+                Some(())
+            });
+            if done.is_some() {
+                ok(1)
+            } else {
+                fail(ERROR_INVALID_HANDLE)
+            }
+        }
+        // ── Writing and reading text ──
+        "WriteConsoleA" | "WriteConsoleW" => {
+            // (handle, buffer, characters, &written, reserved)
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let units: Vec<u16> = if wide {
+                let bytes = memory.read_bytes(p(1), p(2) as usize * 2).unwrap_or_default();
+                bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+            } else {
+                let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
+                with(|s| s.consoles.get_mut(&console).map(|c| c.decode_output(&bytes))).unwrap_or_default()
+            };
+            write_units(ctx, console, screen, &units);
+            if p(3) != 0 {
+                let _ = memory.write_u32(p(3), p(2));
+            }
+            ok(1)
+        }
+        "ReadConsoleA" | "ReadConsoleW" => {
+            // (handle, buffer, characters, &read, control)
+            let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let result = read_units(ctx, memory, console, p(2).max(1) as usize, false);
+            let units = match result {
+                Ok(units) => units,
+                Err(ERROR_OPERATION_ABORTED) => {
+                    if p(3) != 0 {
+                        let _ = memory.write_u32(p(3), 0);
+                    }
+                    ctx.shared.borrow_mut().last_error = ERROR_OPERATION_ABORTED;
+                    return ok(1);
+                }
+                Err(code) => return fail(code),
+            };
+            let written = if wide {
+                let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+                let _ = memory.write_bytes(p(1), &bytes);
+                units.len()
+            } else {
+                let cp = with(|s| s.consoles.get(&console).map(|c| c.input_cp)).unwrap_or(codepage::OEM);
+                let bytes = codepage::encode(cp, &units);
+                let _ = memory.write_bytes(p(1), &bytes);
+                bytes.len()
+            };
+            if p(3) != 0 {
+                let _ = memory.write_u32(p(3), written as u32);
+            }
+            ok(1)
+        }
+        "ReadConsoleInputA" | "ReadConsoleInputW" | "PeekConsoleInputA" | "PeekConsoleInputW" | "ReadConsoleInputExA"
+        | "ReadConsoleInputExW" => {
+            // (handle, records, length, &read[, flags])
+            let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let peek = name.starts_with("Peek");
+            // CONSOLE_READ_NOWAIT
+            let no_wait = name.contains("Ex") && p(4) & 2 != 0;
+            let length = p(2) as usize;
+            loop {
+                let (records, cp) = with(|s| {
+                    let Some(c) = s.consoles.get_mut(&console) else { return (Vec::new(), codepage::OEM) };
+                    let n = length.min(c.input.len());
+                    let records: Vec<Record> = if peek || (name.contains("Ex") && p(4) & 1 != 0) {
+                        c.input.iter().take(n).copied().collect()
+                    } else {
+                        c.input.drain(..n).collect()
+                    };
+                    (records, c.input_cp)
+                });
+                if records.is_empty() && !peek && !no_wait && length > 0 {
+                    if memory.stopping() || crate::win32::kobj::terminated(me) {
+                        return fail(ERROR_OPERATION_ABORTED);
+                    }
+                    if with(|s| s.processes.get(&me).is_some_and(|p| !p.events.is_empty())) {
+                        if let Some(exit) = deliver(ctx, memory) {
+                            return Some(exit);
+                        }
+                    }
+                    nap(ctx, memory, 10);
+                    continue;
+                }
+                let narrow = |unit: u16| if wide { unit } else { codepage::encode_unit(cp, unit) as u16 };
+                for (i, record) in records.iter().enumerate() {
+                    let _ = memory.write_bytes(p(1) + 20 * i as u32, &record.to_bytes(narrow));
+                }
+                if p(3) != 0 {
+                    let _ = memory.write_u32(p(3), records.len() as u32);
+                }
+                return ok(1);
+            }
+        }
+        "WriteConsoleInputA" | "WriteConsoleInputW" => {
+            let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let bytes = memory.read_bytes(p(1), 20 * p(2) as usize).unwrap_or_default();
+            let n = with(|s| {
+                let Some(c) = s.consoles.get_mut(&console) else { return 0 };
+                let cp = c.input_cp;
+                let mut n = 0;
+                for chunk in bytes.chunks_exact(20) {
+                    let wide_char = |unit: u16| if wide { unit } else { codepage::decode_byte(cp, unit as u8) };
+                    if let Some(record) = Record::from_bytes(chunk, wide_char) {
+                        c.input.push_back(record);
+                        n += 1;
+                    }
+                }
+                n
+            });
+            if p(3) != 0 {
+                let _ = memory.write_u32(p(3), n);
+            }
+            ok(1)
+        }
+        "GetNumberOfConsoleInputEvents" => {
+            let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let n = with(|s| s.consoles.get(&console).map(|c| c.input.len())).unwrap_or(0);
+            let _ = memory.write_u32(p(1), n as u32);
+            ok(1)
+        }
+        "FlushConsoleInputBuffer" => {
+            let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            with(|s| {
+                if let Some(c) = s.consoles.get_mut(&console) {
+                    c.input.clear();
+                    c.ready.clear();
+                }
+            });
+            ok(1)
+        }
+        "GetNumberOfConsoleMouseButtons" => {
+            let _ = memory.write_u32(p(0), 3);
+            ok(1)
+        }
+        // ── The screen buffer ──
+        "GetConsoleScreenBufferInfo" | "GetConsoleScreenBufferInfoEx" => {
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let info = with(|s| s.consoles.get(&console).and_then(|c| c.screens.get(&screen)).map(|s| (s.size(), s.cursor, s.attr, s.window)));
+            let Some(((w, h), (cx, cy), attr, (left, top, columns, lines))) = info else { return fail(ERROR_INVALID_HANDLE) };
+            let ex = name.ends_with("Ex");
+            let base = if ex { p(1) + 4 } else { p(1) };
+            let mut bytes = Vec::with_capacity(22);
+            for v in [w, h, cx, cy] {
+                bytes.extend_from_slice(&(v as i16).to_le_bytes());
+            }
+            bytes.extend_from_slice(&attr.to_le_bytes());
+            for v in [left, top, left + columns - 1, top + lines - 1] {
+                bytes.extend_from_slice(&(v as i16).to_le_bytes());
+            }
+            let (max_w, max_h) = (w.min(240), h.min(80));
+            bytes.extend_from_slice(&(max_w as i16).to_le_bytes());
+            bytes.extend_from_slice(&(max_h as i16).to_le_bytes());
+            let _ = memory.write_bytes(base, &bytes);
+            if ex {
+                // Popup attributes, full screen, and the colour table.
+                let _ = memory.write_bytes(p(1) + 26, &[0xF5, 0x00, 0, 0, 0, 0]);
+                for (i, (r, g, b)) in screen::PALETTE.iter().enumerate() {
+                    let _ = memory.write_u32(p(1) + 32 + 4 * i as u32, *r as u32 | (*g as u32) << 8 | (*b as u32) << 16);
+                }
+            }
+            ok(1)
+        }
+        "SetConsoleScreenBufferInfoEx" => {
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let bytes = memory.read_bytes(p(1), 32).unwrap_or_default();
+            if bytes.len() < 32 {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            let get = |i: usize| i16::from_le_bytes([bytes[i], bytes[i + 1]]) as i32;
+            let attr = u16::from_le_bytes([bytes[12], bytes[13]]);
+            with(|s| {
+                if let Some(sc) = s.consoles.get_mut(&console).and_then(|c| c.screens.get_mut(&screen)) {
+                    sc.resize(get(4).max(1), get(6).max(1));
+                    sc.attr = attr;
+                    sc.set_cursor(get(8), get(10));
+                }
+            });
+            ok(1)
+        }
+        "SetConsoleScreenBufferSize" => {
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let (w, h) = coord(arg(1));
+            let done = with(|s| s.consoles.get_mut(&console).and_then(|c| c.screens.get_mut(&screen)).map(|s| s.resize(w, h)));
+            if done == Some(true) {
+                ok(1)
+            } else {
+                fail(ERROR_INVALID_PARAMETER)
+            }
+        }
+        "SetConsoleCursorPosition" => {
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let (x, y) = coord(arg(1));
+            let done = with(|s| s.consoles.get_mut(&console).and_then(|c| c.screens.get_mut(&screen)).map(|s| s.set_cursor(x, y)));
+            if done == Some(true) {
+                ok(1)
+            } else {
+                fail(ERROR_INVALID_PARAMETER)
+            }
+        }
+        "GetConsoleCursorInfo" => {
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let info = with(|s| s.consoles.get(&console).and_then(|c| c.screens.get(&screen)).map(|s| (s.cursor_size, s.cursor_visible)));
+            let (size, visible) = info.unwrap_or((25, true));
+            let _ = memory.write_u32(p(1), size);
+            let _ = memory.write_u32(p(1) + 4, u32::from(visible));
+            ok(1)
+        }
+        "SetConsoleCursorInfo" => {
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let size = memory.read_u32(p(1)).unwrap_or(25);
+            let visible = memory.read_u32(p(1) + 4).unwrap_or(1) != 0;
+            if !(1..=100).contains(&size) {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            with(|s| {
+                if let Some(sc) = s.consoles.get_mut(&console).and_then(|c| c.screens.get_mut(&screen)) {
+                    sc.cursor_size = size;
+                    sc.cursor_visible = visible;
+                    sc.generation += 1;
+                }
+            });
+            ok(1)
+        }
+        "SetConsoleTextAttribute" => {
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            with(|s| {
+                if let Some(sc) = s.consoles.get_mut(&console).and_then(|c| c.screens.get_mut(&screen)) {
+                    sc.attr = p(1) as u16;
+                }
+            });
+            ok(1)
+        }
+        "SetConsoleWindowInfo" => {
+            // (handle, absolute, SMALL_RECT*)
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let Some(rect) = read_rect(memory, p(2)) else { return fail(ERROR_INVALID_PARAMETER) };
+            let done = with(|s| {
+                let sc = s.consoles.get_mut(&console)?.screens.get_mut(&screen)?;
+                let (left, top, columns, lines) = sc.window;
+                let rect = if p(1) != 0 {
+                    rect
+                } else {
+                    (left + rect.0, top + rect.1, left + columns - 1 + rect.2, top + lines - 1 + rect.3)
+                };
+                Some(sc.set_window(rect.0, rect.1, rect.2, rect.3))
+            });
+            if done == Some(true) {
+                ok(1)
+            } else {
+                fail(ERROR_INVALID_PARAMETER)
+            }
+        }
+        "GetLargestConsoleWindowSize" => {
+            if screen_of(p(0)).is_none() {
+                return fail(ERROR_INVALID_HANDLE);
+            }
+            ok(pack_coord(240, 80) as u64)
+        }
+        "FillConsoleOutputCharacterA" | "FillConsoleOutputCharacterW" | "FillConsoleOutputAttribute" => {
+            // (handle, character or attribute, length, COORD, &written)
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let (x, y) = coord(arg(3));
+            let n = with(|s| {
+                let c = s.consoles.get_mut(&console)?;
+                let cp = c.output_cp;
+                let sc = c.screens.get_mut(&screen)?;
+                Some(match name {
+                    "FillConsoleOutputAttribute" => sc.fill_attrs(x, y, p(1) as u16, p(2) as usize),
+                    "FillConsoleOutputCharacterW" => sc.fill_chars(x, y, p(1) as u16, p(2) as usize),
+                    _ => sc.fill_chars(x, y, codepage::decode_byte(cp, p(1) as u8), p(2) as usize),
+                })
+            });
+            if p(4) != 0 {
+                let _ = memory.write_u32(p(4), n.unwrap_or(0) as u32);
+            }
+            ok(1)
+        }
+        "WriteConsoleOutputCharacterA" | "WriteConsoleOutputCharacterW" | "WriteConsoleOutputAttribute" => {
+            // (handle, characters or attributes, length, COORD, &written)
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let (x, y) = coord(arg(3));
+            let units: Vec<u16> = if name.ends_with('A') {
+                memory.read_bytes(p(1), p(2) as usize).unwrap_or_default().into_iter().map(u16::from).collect()
+            } else {
+                let bytes = memory.read_bytes(p(1), p(2) as usize * 2).unwrap_or_default();
+                bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+            };
+            let n = with(|s| {
+                let c = s.consoles.get_mut(&console)?;
+                let cp = c.output_cp;
+                let sc = c.screens.get_mut(&screen)?;
+                Some(match name {
+                    "WriteConsoleOutputAttribute" => sc.write_attrs_at(x, y, &units),
+                    "WriteConsoleOutputCharacterW" => sc.write_chars_at(x, y, &units),
+                    _ => {
+                        let text: Vec<u16> = units.iter().map(|&b| codepage::decode_byte(cp, b as u8)).collect();
+                        sc.write_chars_at(x, y, &text)
+                    }
+                })
+            });
+            if p(4) != 0 {
+                let _ = memory.write_u32(p(4), n.unwrap_or(0) as u32);
+            }
+            ok(1)
+        }
+        "ReadConsoleOutputCharacterA" | "ReadConsoleOutputCharacterW" | "ReadConsoleOutputAttribute" => {
+            // (handle, buffer, length, COORD, &read)
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let (x, y) = coord(arg(3));
+            let (units, cp) = with(|s| {
+                let Some(c) = s.consoles.get(&console) else { return (Vec::new(), codepage::OEM) };
+                let Some(sc) = c.screens.get(&screen) else { return (Vec::new(), c.output_cp) };
+                let units = if name == "ReadConsoleOutputAttribute" { sc.read_attrs(x, y, p(2) as usize) } else { sc.read_chars(x, y, p(2) as usize) };
+                (units, c.output_cp)
+            });
+            let bytes: Vec<u8> = if name.ends_with('A') {
+                codepage::encode(cp, &units)
+            } else {
+                units.iter().flat_map(|u| u.to_le_bytes()).collect()
+            };
+            let _ = memory.write_bytes(p(1), &bytes);
+            if p(4) != 0 {
+                let _ = memory.write_u32(p(4), units.len() as u32);
+            }
+            ok(1)
+        }
+        "WriteConsoleOutputA" | "WriteConsoleOutputW" | "ReadConsoleOutputA" | "ReadConsoleOutputW" => {
+            // (handle, CHAR_INFO*, COORD size, COORD from, SMALL_RECT* region)
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let (w, h) = coord(arg(2));
+            let (fx, fy) = coord(arg(3));
+            let Some(region) = read_rect(memory, p(4)) else { return fail(ERROR_INVALID_PARAMETER) };
+            if w <= 0 || h <= 0 || fx >= w || fy >= h {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            let narrow = name.ends_with('A');
+            if name.starts_with("Write") {
+                let bytes = memory.read_bytes(p(1), (w * h * 4) as usize).unwrap_or_default();
+                let written = with(|s| {
+                    let c = s.consoles.get_mut(&console)?;
+                    let cp = c.output_cp;
+                    let cells: Vec<Cell> = bytes
+                        .chunks_exact(4)
+                        .map(|b| {
+                            let ch = u16::from_le_bytes([b[0], b[1]]);
+                            Cell { ch: if narrow { codepage::decode_byte(cp, ch as u8) } else { ch }, attr: u16::from_le_bytes([b[2], b[3]]) }
+                        })
+                        .collect();
+                    c.screens.get_mut(&screen)?.write_rect(&cells, (w, h), (fx, fy), region)
+                });
+                write_rect(memory, p(4), written.unwrap_or((region.0, region.1, region.0 - 1, region.1 - 1)));
+            } else {
+                let read = with(|s| {
+                    let c = s.consoles.get(&console)?;
+                    let cp = c.output_cp;
+                    let (rect, cells) = c.screens.get(&screen)?.read_rect(region)?;
+                    Some((rect, cells, cp))
+                });
+                if let Some((rect, cells, cp)) = read {
+                    let rw = rect.2 - rect.0 + 1;
+                    let rh = rect.3 - rect.1 + 1;
+                    let rw = rw.min(w - fx);
+                    let rh = rh.min(h - fy);
+                    for row in 0..rh {
+                        let mut bytes = Vec::with_capacity(rw as usize * 4);
+                        for col in 0..rw {
+                            let cell = cells[(row * (rect.2 - rect.0 + 1) + col) as usize];
+                            let ch = if narrow { codepage::encode_unit(cp, cell.ch) as u16 } else { cell.ch };
+                            bytes.extend_from_slice(&ch.to_le_bytes());
+                            bytes.extend_from_slice(&cell.attr.to_le_bytes());
+                        }
+                        let _ = memory.write_bytes(p(1) + (((fy + row) * w + fx) * 4) as u32, &bytes);
+                    }
+                    write_rect(memory, p(4), (rect.0, rect.1, rect.0 + rw - 1, rect.1 + rh - 1));
+                }
+            }
+            ok(1)
+        }
+        "ScrollConsoleScreenBufferA" | "ScrollConsoleScreenBufferW" => {
+            // (handle, SMALL_RECT* scroll, SMALL_RECT* clip, COORD dest, CHAR_INFO* fill)
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let Some(source) = read_rect(memory, p(1)) else { return fail(ERROR_INVALID_PARAMETER) };
+            let clip = if p(2) != 0 { read_rect(memory, p(2)) } else { None };
+            let dest = coord(arg(3));
+            let fill = memory.read_bytes(p(4), 4).unwrap_or_else(|| vec![b' ', 0, 7, 0]);
+            let ch = u16::from_le_bytes([fill[0], fill[1]]);
+            let attr = u16::from_le_bytes([fill[2], fill[3]]);
+            let done = with(|s| {
+                let c = s.consoles.get_mut(&console)?;
+                let ch = if name.ends_with('A') { codepage::decode_byte(c.output_cp, ch as u8) } else { ch };
+                Some(c.screens.get_mut(&screen)?.scroll_rect(source, clip, dest, Cell { ch, attr }))
+            });
+            if done == Some(true) {
+                ok(1)
+            } else {
+                fail(ERROR_INVALID_PARAMETER)
+            }
+        }
+        "CreateConsoleScreenBuffer" => {
+            // (access, share, security, flags, reserved)
+            let handle = with(|s| {
+                let console = s.console_of(me)?;
+                let c = s.consoles.get_mut(&console)?;
+                let id = c.next_screen;
+                c.next_screen += 1;
+                let (w, h) = c.screen().size();
+                let (_, _, columns, lines) = c.screen().window;
+                c.screens.insert(id, Screen::new(w, h, columns, lines));
+                Some(s.new_handle(me, Target::Screen(console, id)))
+            });
+            match handle {
+                Some(handle) => ok(handle as u64),
+                None => {
+                    ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
+                    Some(ApiOutcome::wide(u64::MAX, count))
+                }
+            }
+        }
+        "SetConsoleActiveScreenBuffer" => {
+            let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            with(|s| {
+                if let Some(c) = s.consoles.get_mut(&console) {
+                    c.active = screen;
+                    if let Some(sc) = c.screens.get_mut(&screen) {
+                        sc.generation += 1;
+                    }
+                }
+            });
+            ok(1)
+        }
+        // ── The title, fonts, display ──
+        "GetConsoleTitleA" | "GetConsoleTitleW" | "GetConsoleOriginalTitleA" | "GetConsoleOriginalTitleW" => {
+            let title = with(|s| {
+                let c = s.consoles.get(&s.console_of(me)?)?;
+                Some(if name.contains("Original") { c.original_title.clone() } else { c.title.clone() })
+            });
+            let Some(title) = title else { return fail(ERROR_INVALID_HANDLE) };
+            let size = p(1) as usize;
+            if size == 0 {
+                return ok(0);
+            }
+            if wide {
+                let n = title.len().min(size - 1);
+                crate::win32::unicode::write_wide(memory, p(0), &title[..n], true);
+                ok(n as u64)
+            } else {
+                let bytes = crate::win32::unicode::wide_to_ansi(&title);
+                let n = bytes.len().min(size - 1);
+                let _ = crate::win32::write_cstr(memory, p(0), &bytes[..n]);
+                ok(n as u64)
+            }
+        }
+        "SetConsoleTitleA" | "SetConsoleTitleW" => {
+            let title = read_string(memory, p(0), wide);
+            let done = with(|s| {
+                let c = s.console_of(me)?;
+                let c = s.consoles.get_mut(&c)?;
+                c.title = title;
+                c.screen_mut().generation += 1;
+                Some(())
+            });
+            if done.is_some() {
+                ok(1)
+            } else {
+                fail(ERROR_INVALID_HANDLE)
+            }
+        }
+        "GetCurrentConsoleFont" | "GetCurrentConsoleFontEx" | "GetConsoleFontSize" => {
+            if screen_of(p(0)).is_none() {
+                return fail(ERROR_INVALID_HANDLE);
+            }
+            let (cw, ch) = host::cell_size();
+            match name {
+                "GetConsoleFontSize" => ok(pack_coord(cw, ch) as u64),
+                "GetCurrentConsoleFont" => {
+                    let _ = memory.write_u32(p(2), 0);
+                    let _ = memory.write_u32(p(2) + 4, pack_coord(cw, ch));
+                    ok(1)
+                }
+                _ => {
+                    // CONSOLE_FONT_INFOEX: size, index, size, family, weight, face.
+                    let base = p(2);
+                    let _ = memory.write_u32(base + 4, 0);
+                    let _ = memory.write_u32(base + 8, pack_coord(cw, ch));
+                    let _ = memory.write_u32(base + 12, 0x36);
+                    let _ = memory.write_u32(base + 16, 400);
+                    let face: Vec<u16> = "Consolas".encode_utf16().collect();
+                    crate::win32::unicode::write_wide(memory, base + 20, &face, true);
+                    ok(1)
+                }
+            }
+        }
+        "SetCurrentConsoleFontEx" | "SetConsoleDisplayMode" => {
+            if screen_of(p(0)).is_none() {
+                return fail(ERROR_INVALID_HANDLE);
+            }
+            ok(1)
+        }
+        "GetConsoleDisplayMode" => {
+            let _ = memory.write_u32(p(0), 0);
+            ok(1)
+        }
+        "GetConsoleSelectionInfo" => {
+            let _ = memory.write_bytes(p(0), &[0u8; 16]);
+            ok(1)
+        }
+        "GetConsoleHistoryInfo" => {
+            // CONSOLE_HISTORY_INFO: size, buffer size, buffers, flags.
+            for (i, v) in [16u32, 50, 4, 0].iter().enumerate() {
+                let _ = memory.write_u32(p(0) + 4 * i as u32, *v);
+            }
+            ok(1)
+        }
+        "SetConsoleHistoryInfo" => ok(1),
+        "GetConsoleKeyboardLayoutNameA" | "GetConsoleKeyboardLayoutNameW" => {
+            if wide {
+                crate::win32::unicode::write_wide(memory, p(0), &"00000409".encode_utf16().collect::<Vec<_>>(), true);
+            } else {
+                let _ = crate::win32::write_cstr(memory, p(0), b"00000409");
+            }
+            ok(1)
+        }
+        "VerifyConsoleIoHandle" => ok(u64::from(target(p(0)).is_some())),
+        // ── Ctrl+C ──
+        "SetConsoleCtrlHandler" => {
+            with(|s| {
+                let process = s.processes.entry(me).or_default();
+                match (arg(0), p(1) != 0) {
+                    (0, ignore) => process.ignore_ctrl_c = ignore,
+                    (handler, true) => process.handlers.push(handler),
+                    (handler, false) => {
+                        if let Some(i) = process.handlers.iter().rposition(|&h| h == handler) {
+                            process.handlers.remove(i);
+                        }
+                    }
+                }
+            });
+            ok(1)
+        }
+        "GenerateConsoleCtrlEvent" => {
+            // (event, process group: 0 for all of the console's)
+            let Some(console) = with(|s| s.console_of(me)) else { return fail(ERROR_INVALID_HANDLE) };
+            if p(0) > CTRL_BREAK_EVENT {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            with(|s| s.raise(console, p(0), (p(1) != 0).then_some(p(1))));
+            crate::win32::kobj::notify();
+            ok(1)
+        }
+        // ── ConPTY ──
+        "CreatePseudoConsole" => {
+            // (COORD size, input pipe, output pipe, flags, HPCON*)
+            let (w, h) = coord(arg(0));
+            if w <= 0 || h <= 0 {
+                return Some(ApiOutcome::wide(0x8007_0057, count)); // E_INVALIDARG
+            }
+            // The console keeps its own handles to the pipes.
+            let (input, output) = crate::win32::kobj::with(|k| (k.duplicate(me, p(1), me, None), k.duplicate(me, p(2), me, None)));
+            let (Some(input), Some(output)) = (input, output) else { return Some(ApiOutcome::wide(0x8007_0006, count)) };
+            let id = with(|s| {
+                let id = s.create("");
+                let c = s.consoles.get_mut(&id).expect("new console");
+                c.pseudo = Some(Pseudo { owner: me, input, output });
+                c.output_cp = codepage::UTF8;
+                c.input_cp = codepage::UTF8;
+                for screen in c.screens.values_mut() {
+                    screen.fit_window(w, h);
+                }
+                id
+            });
+            let _ = memory.write_ptr(p(4), 0x7C00_0000 | id as u64);
+            Some(ApiOutcome::wide(0, count))
+        }
+        "ResizePseudoConsole" => {
+            let id = p(0) & 0xFFFF;
+            let (w, h) = coord(arg(1));
+            with(|s| {
+                if let Some(c) = s.consoles.get_mut(&id) {
+                    c.screen_mut().fit_window(w, h);
+                    c.input.push_back(Record::Size(w as i16, h as i16));
+                }
+            });
+            Some(ApiOutcome::wide(0, count))
+        }
+        "ClosePseudoConsole" => {
+            let id = p(0) & 0xFFFF;
+            let pseudo = with(|s| {
+                let c = s.consoles.get_mut(&id)?;
+                c.closed = true;
+                c.pseudo.take()
+            });
+            if let Some(pseudo) = pseudo {
+                crate::win32::kobj::with(|k| {
+                    k.close(pseudo.owner, pseudo.input);
+                    k.close(pseudo.owner, pseudo.output);
+                });
+                crate::win32::kobj::notify();
+            }
+            Some(ApiOutcome::wide(0, 1))
+        }
+        _ => None,
+    }
+}
+
+/// File and handle calls on console handles (ReadFile, WriteFile,
+/// CloseHandle, opening `CONOUT$`, ...); `None` for other handles.
+fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], count: usize) -> Option<ApiOutcome> {
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let p = |i: usize| arg(i) as u32;
+    let ok = |value: u64| Some(ApiOutcome::wide(value, count));
+    let me = pid(ctx);
+    match name {
+        "CreateFileA" | "CreateFileW" => {
+            let path = read_string(memory, p(0), name.ends_with('W'));
+            let input = console_device(&path, p(1))?;
+            let handle = with(|s| {
+                let console = s.console_of(me)?;
+                let target = if input { Target::Input(console) } else { Target::Screen(console, s.consoles[&console].active) };
+                Some(s.new_handle(me, target))
+            });
+            match handle {
+                Some(handle) => {
+                    ctx.shared.borrow_mut().last_error = 0;
+                    ok(handle as u64)
+                }
+                None => {
+                    ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
+                    ok(u64::MAX)
+                }
+            }
+        }
+        _ => {
+            let handle = p(0);
+            // Only console handles, and only when attached (the standard
+            // handles of a process with none go on as before).
+            let target = if name == "DuplicateHandle" { with(|s| s.target(me, p(1))) } else { with(|s| s.target(me, handle)) }?;
+            match name {
+                "WriteFile" => {
+                    let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
+                    match target {
+                        Target::Screen(..) => {
+                            write_bytes(ctx, handle, &bytes);
+                            if p(3) != 0 {
+                                let _ = memory.write_u32(p(3), p(2));
+                            }
+                            ok(1)
+                        }
+                        Target::Input(_) => {
+                            ctx.shared.borrow_mut().last_error = ERROR_ACCESS_DENIED;
+                            ok(0)
+                        }
+                    }
+                }
+                "ReadFile" => match read_bytes(ctx, memory, handle, p(2) as usize)? {
+                    Ok(bytes) => {
+                        let _ = memory.write_bytes(p(1), &bytes);
+                        if p(3) != 0 {
+                            let _ = memory.write_u32(p(3), bytes.len() as u32);
+                        }
+                        ok(1)
+                    }
+                    Err(ERROR_OPERATION_ABORTED) => {
+                        if p(3) != 0 {
+                            let _ = memory.write_u32(p(3), 0);
+                        }
+                        ctx.shared.borrow_mut().last_error = ERROR_OPERATION_ABORTED;
+                        ok(0)
+                    }
+                    Err(code) => {
+                        ctx.shared.borrow_mut().last_error = code;
+                        ok(0)
+                    }
+                },
+                // FILE_TYPE_CHAR.
+                "GetFileType" => ok(2),
+                "FlushFileBuffers" => ok(1),
+                "CloseHandle" => {
+                    if handle >= FIRST_HANDLE {
+                        with(|s| s.handles.remove(&(me, handle)));
+                    }
+                    ok(1)
+                }
+                "DuplicateHandle" => {
+                    // (source process, handle, target process, &new, access, inherit, options)
+                    let new = with(|s| s.new_handle(me, target));
+                    if p(3) != 0 {
+                        let _ = memory.write_ptr(p(3), new as u64);
+                    }
+                    if p(6) & 1 != 0 && p(1) >= FIRST_HANDLE {
+                        with(|s| s.handles.remove(&(me, p(1))));
+                    }
+                    ok(1)
+                }
+                "WaitForSingleObject" | "WaitForSingleObjectEx" => {
+                    // Signalled while input waits to be read.
+                    let Target::Input(console) = target else { return ok(0) };
+                    let timeout = p(1);
+                    let started = std::time::Instant::now();
+                    loop {
+                        let waiting = with(|s| s.consoles.get(&console).map(|c| !c.input.is_empty() || !c.ready.is_empty())).unwrap_or(true);
+                        if waiting {
+                            return ok(0);
+                        }
+                        if timeout != u32::MAX && started.elapsed().as_millis() as u64 >= timeout as u64 {
+                            return ok(0x102);
+                        }
+                        if memory.stopping() {
+                            return ok(0x102);
+                        }
+                        nap(ctx, memory, timeout.min(10));
+                    }
+                }
+                _ => {
+                    let _ = ERROR_GEN_FAILURE;
+                    None
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

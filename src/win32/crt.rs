@@ -47,9 +47,11 @@ pub fn prepare_drive() {
     }
     // Windows programs that programs run: OTW carries them out itself
     // (see CreateProcess); installers check that the files exist.
-    let rundll32 = root.join("WINDOWS/RUNDLL32.EXE");
-    if !rundll32.exists() {
-        let _ = std::fs::write(rundll32, b"MZ OTW: rundll32 runs built in\r\n");
+    for (file, what) in [("WINDOWS/RUNDLL32.EXE", "rundll32"), ("WINDOWS/SYSTEM/CMD.EXE", "the command prompt"), ("WINDOWS/SYSTEM/CONHOST.EXE", "the console host")] {
+        let path = root.join(file);
+        if !path.exists() {
+            let _ = std::fs::write(path, format!("MZ OTW: {what} runs built in\r\n"));
+        }
     }
 }
 
@@ -1290,7 +1292,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 // Standard output its parent gave it (a pipe, a file).
                 write_file(ctx, redirected, &bytes).unwrap_or(0)
             } else if handle == 0 {
-                let _ = std::io::stdout().write_all(&bytes);
+                if !crate::win32::console::write_std(ctx, 1, &bytes) {
+                    let _ = std::io::stdout().write_all(&bytes);
+                }
                 bytes.len()
             } else {
                 write_file(ctx, handle, &bytes).unwrap_or(0)

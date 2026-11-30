@@ -223,64 +223,7 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
     modules
 }
 
-/// A minimal Windows program whose entry point jumps to the subsystem
-/// function `KERNEL32!function` (which never returns): Windows' own small
-/// programs, such as RUNDLL32.EXE, that OTW carries out itself.
-pub fn stub_program(function: &str) -> Vec<u8> {
-    let mut file = vec![0u8; 0x400];
-    let put = |file: &mut Vec<u8>, at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
-    let put32 = |file: &mut Vec<u8>, at: usize, value: u32| file[at..at + 4].copy_from_slice(&value.to_le_bytes());
-    let put16 = |file: &mut Vec<u8>, at: usize, value: u16| file[at..at + 2].copy_from_slice(&value.to_le_bytes());
-    const BASE: u32 = 0x0040_0000;
-    put(&mut file, 0, b"MZ");
-    put32(&mut file, 0x3C, 0x40);
-    put(&mut file, 0x40, b"PE\0\0");
-    // COFF: i386, one section, optional header size, executable 32-bit.
-    put16(&mut file, 0x44, 0x14C);
-    put16(&mut file, 0x46, 1);
-    put16(&mut file, 0x54, 0xE0);
-    put16(&mut file, 0x56, 0x0102);
-    // Optional header.
-    let o = 0x58;
-    put16(&mut file, o, 0x10B);
-    put32(&mut file, o + 16, 0x1000); // entry point
-    put32(&mut file, o + 20, 0x1000);
-    put32(&mut file, o + 28, BASE);
-    put32(&mut file, o + 32, 0x1000); // section alignment
-    put32(&mut file, o + 36, 0x200); // file alignment
-    put16(&mut file, o + 40, 4);
-    put16(&mut file, o + 48, 4);
-    put32(&mut file, o + 56, 0x2000); // size of image
-    put32(&mut file, o + 60, 0x200); // size of headers
-    put16(&mut file, o + 68, 2); // GUI
-    put32(&mut file, o + 72, 0x10_0000);
-    put32(&mut file, o + 76, 0x1000);
-    put32(&mut file, o + 80, 0x10_0000);
-    put32(&mut file, o + 84, 0x1000);
-    put32(&mut file, o + 92, 16);
-    put32(&mut file, o + 96 + 8, 0x1010); // import directory
-    put32(&mut file, o + 96 + 12, 40);
-    // The one section.
-    let section = o + 0xE0;
-    put(&mut file, section, b".text\0\0\0");
-    put32(&mut file, section + 8, 0x1000);
-    put32(&mut file, section + 12, 0x1000);
-    put32(&mut file, section + 16, 0x200);
-    put32(&mut file, section + 20, 0x200);
-    put32(&mut file, section + 36, 0xE000_0060);
-    // Code: jmp [IAT]; imports of KERNEL32!function.
-    let text = 0x200;
-    put(&mut file, text, &[0xFF, 0x25]);
-    put32(&mut file, text + 2, BASE + 0x1050);
-    put32(&mut file, text + 0x10, 0x1040); // original first thunk
-    put32(&mut file, text + 0x10 + 12, 0x1080); // DLL name
-    put32(&mut file, text + 0x10 + 16, 0x1050); // first thunk
-    put32(&mut file, text + 0x40, 0x1060);
-    put32(&mut file, text + 0x50, 0x1060);
-    put(&mut file, text + 0x62, function.as_bytes());
-    put(&mut file, text + 0x80, b"KERNEL32.dll");
-    file
-}
+pub use crate::win32::spawn::{builtin_program, stub_program, stub_program_for};
 
 /// Why a program could not be started.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -341,10 +284,9 @@ impl Vm {
             _ => String::from("not on drive C:"),
         })?;
         let file = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).to_ascii_uppercase();
-        let bytes = if file == "RUNDLL32.EXE" {
-            stub_program("OTW_RunDll32")
-        } else {
-            fs::read(&host).map_err(|error| error.to_string())?
+        let bytes = match builtin_program(&file) {
+            Some(bytes) => bytes,
+            None => fs::read(&host).map_err(|error| error.to_string())?,
         };
         let image = PeImage::parse(bytes).map_err(|error| error.to_string())?;
         let name = host
@@ -368,6 +310,8 @@ impl Vm {
         for (dll, guest) in paths {
             vm.set_module_path(&dll, &guest);
         }
+        // A console program gets its console (its parent's, or a new one).
+        win32::console::process_starting(vm.api_context(), vm.image().subsystem() == 3, &String::from_utf8_lossy(path));
         if std::env::var_os("OTW_TRACE_MODULES").is_some() {
             for entry in &vm.image.iat.entries {
                 if entry.slot_va != 0 && !win32::has_implementation(&entry.dll, &entry.name) {

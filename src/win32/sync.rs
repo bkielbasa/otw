@@ -862,7 +862,21 @@ fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, arg
         detached: false,
         standalone: false,
         std_handles,
+        creation_flags: flags,
+        hidden: startup_hidden(memory, args[8]),
     }
+}
+
+/// Whether a STARTUPINFO at `info` hides the program's window
+/// (`STARTF_USESHOWWINDOW` with `SW_HIDE`).
+fn startup_hidden<M: GuestMemory + ?Sized>(memory: &mut M, info: u32) -> bool {
+    if info == 0 {
+        return false;
+    }
+    let x64 = memory.ptr_size() == 8;
+    let flags = memory.read_u32(info + if x64 { 60 } else { 44 }).unwrap_or(0);
+    let show = memory.read_bytes(info + if x64 { 64 } else { 48 }, 2).map_or(1, |b| u16::from_le_bytes([b[0], b[1]]));
+    flags & 1 != 0 && show == 0
 }
 
 /// The standard handles a STARTUPINFO at `info` gives the program
@@ -979,6 +993,7 @@ pub(crate) fn shell_start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
         // Finish starts the installed program.
         standalone: true,
         std_handles: None,
+        ..Default::default()
     };
     // The child gets the elevated token instead of this process's.
     ctx.shared.borrow_mut().pending_token = elevated;

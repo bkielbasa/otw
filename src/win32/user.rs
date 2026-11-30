@@ -1179,6 +1179,7 @@ fn builtin_proc<M: GuestMemory + ?Sized>(
         "OTW_ToolbarProc" => crate::win32::commctrl::toolbar_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_StatusProc" => crate::win32::commctrl::status_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_MDIClientProc" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        "OTW_ConsoleProc" => crate::win32::console::host::window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         other => {
             crate::win32::controls::control_proc(ctx, memory, other, hwnd, msg, wparam, lparam)
         }
@@ -5073,7 +5074,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "DefWindowProcA" | "DefMDIChildProcA" | "DefDlgProcA" => 4,
         "OTW_ButtonProc" | "OTW_EditProc" | "OTW_StaticProc" | "OTW_ListBoxProc"
         | "OTW_ComboBoxProc" | "OTW_ScrollBarProc" | "OTW_MDIClientProc" | "OTW_MenuProc"
-        | "OTW_ColorPanelProc" | "OTW_RichEditProc" => 4,
+        | "OTW_ColorPanelProc" | "OTW_RichEditProc" | "OTW_ConsoleProc" => 4,
         "DefFrameProcA" | "CallWindowProcA" => 5,
         "RegisterClassA" | "RegisterClassExA" => 1,
         "UnregisterClassA" => 2,
@@ -5260,7 +5261,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "DefWindowProcA" | "DefMDIChildProcA" | "DefDlgProcA" | "OTW_ButtonProc"
         | "OTW_EditProc" | "OTW_StaticProc" | "OTW_ListBoxProc" | "OTW_ComboBoxProc"
         | "OTW_ScrollBarProc" | "OTW_MDIClientProc" | "OTW_MenuProc" | "OTW_ColorPanelProc"
-        | "OTW_RichEditProc" => {
+        | "OTW_RichEditProc" | "OTW_ConsoleProc" => {
             ok(builtin_proc(ctx, memory, name, args))
         }
         "DefFrameProcA" => ok(def_window_proc(

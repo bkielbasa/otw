@@ -397,6 +397,14 @@ impl PeImage {
         super::resources::version_strings(self)
     }
 
+    /// The optional header's Subsystem: 2 a window program, 3 a console
+    /// one (0 if unreadable).
+    pub fn subsystem(&self) -> u16 {
+        let Ok(pe) = read_u32(&self.bytes, 0x3c) else { return 0 };
+        let at = pe as usize + 24 + 68;
+        self.bytes.get(at..at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+    }
+
     /// The optional header's DllCharacteristics (0 if unreadable).
     pub fn dll_characteristics(&self) -> u16 {
         let Ok(pe) = read_u32(&self.bytes, 0x3c) else { return 0 };

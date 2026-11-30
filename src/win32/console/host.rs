@@ -1,0 +1,938 @@
+//! OTW's console host: the window that shows a console (as Windows'
+//! `conhost.exe`). It runs as a program of its own, `CONHOST.EXE`, which
+//! OTW carries out itself: a window whose text grid is the console's
+//! active screen buffer, drawn in a monospace font, with the scrollback
+//! (the wheel, the scroll bar, Shift+PgUp), selection with the mouse,
+//! copy (Enter, Ctrl+C or the right button with a selection) and paste
+//! (Ctrl+V, the right button), and resizing (the console's window and
+//! buffer follow). The keys typed go to the console's input; Ctrl+C to
+//! its processes. When the last process of the console ends, the window
+//! closes.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use super::input::{self, Key, Record};
+use super::screen::{Cell, COMMON_LVB_REVERSE_VIDEO, COMMON_LVB_UNDERSCORE, PALETTE};
+use crate::kernel::pe::ImportName;
+use crate::win32::gfx::{Rect, Rgb};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+/// Where OTW's console host lives on drive C:.
+pub const PROGRAM: &[u8] = b"C:\\WINDOWS\\SYSTEM\\CONHOST.EXE";
+const CLASS: &[u8] = b"OTW_ConsoleWindow";
+pub const PROC: &str = "OTW_ConsoleProc";
+
+const WM_CREATE: u32 = 0x0001;
+const WM_DESTROY: u32 = 0x0002;
+const WM_SIZE: u32 = 0x0005;
+const WM_PAINT: u32 = 0x000F;
+const WM_CLOSE: u32 = 0x0010;
+const WM_ERASEBKGND: u32 = 0x0014;
+const WM_KEYDOWN: u32 = 0x0100;
+const WM_KEYUP: u32 = 0x0101;
+const WM_CHAR: u32 = 0x0102;
+const WM_SYSKEYDOWN: u32 = 0x0104;
+const WM_SYSKEYUP: u32 = 0x0105;
+const WM_TIMER: u32 = 0x0113;
+const WM_VSCROLL: u32 = 0x0115;
+const WM_MOUSEMOVE: u32 = 0x0200;
+const WM_LBUTTONDOWN: u32 = 0x0201;
+const WM_LBUTTONUP: u32 = 0x0202;
+const WM_LBUTTONDBLCLK: u32 = 0x0203;
+const WM_RBUTTONDOWN: u32 = 0x0204;
+const WM_MOUSEWHEEL: u32 = 0x020A;
+
+const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+const WS_VSCROLL: u32 = 0x0020_0000;
+const CW_USEDEFAULT: u32 = 0x8000_0000;
+
+/// Start the host for `console`: a process of its own, as if started from
+/// the desktop.
+pub fn start(ctx: &ApiContext, console: u32) {
+    let launcher = ctx.shared.borrow().launcher.0.clone();
+    super::with(|s| {
+        if let Some(c) = s.consoles.get_mut(&console) {
+            c.wants_host = true;
+        }
+    });
+    let Some(launcher) = launcher else { return };
+    let line = format!("CONHOST.EXE {console}");
+    let options = crate::win32::LaunchOptions { detached: true, standalone: true, ..Default::default() };
+    if let Err(error) = launcher.start(ctx, PROGRAM, line.as_bytes(), b"C:\\WINDOWS", options) {
+        eprintln!("[console] the console host did not start: {error}");
+        super::with(|s| {
+            if let Some(c) = s.consoles.get_mut(&console) {
+                c.wants_host = false;
+            }
+        });
+    }
+}
+
+// ── The font ──
+
+/// The console's font: a monospace TrueType face when the system has one,
+/// else OTW's own bitmap font.
+struct Font {
+    cell: (i32, i32),
+    face: Option<(Arc<crate::win32::fonts::FaceData>, f32, i32)>,
+    glyphs: Mutex<HashMap<u16, Arc<Glyph>>>,
+}
+
+#[derive(Debug, Default)]
+struct Glyph {
+    left: i32,
+    top: i32,
+    width: i32,
+    coverage: Vec<u8>,
+}
+
+const FACES: &[&str] = &["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Lucida Console", "Courier New"];
+/// The font's size: pixels to the em.
+const EM: f32 = 15.0;
+
+fn font() -> &'static Font {
+    static FONT: OnceLock<Font> = OnceLock::new();
+    FONT.get_or_init(|| {
+        let db = crate::win32::fonts::db();
+        let found = FACES.iter().find_map(|name| {
+            let family = db.family_index(name)?;
+            let face = db.best_match(family, 400, 5, 0)?;
+            Some((face, db.face_data(face)))
+        });
+        match found {
+            Some((index, data)) if data.units_per_em > 0 => {
+                let info = &db.faces[index];
+                let scale = EM / data.units_per_em as f32;
+                let (ascent, descent) = if info.ascent > 0 {
+                    (info.ascent as f32, info.descent as f32)
+                } else {
+                    (data.units_per_em as f32 * 0.8, data.units_per_em as f32 * 0.2)
+                };
+                let advance = data.glyph_metrics(data.glyph_index(b'M' as u32))[1] as f32;
+                let width = ((advance * scale).round() as i32).max(1);
+                let height = (((ascent + descent) * scale).ceil() as i32).max(1);
+                let baseline = (ascent * scale).round() as i32;
+                Font { cell: (width, height), face: Some((data, scale, baseline)), glyphs: Mutex::new(HashMap::new()) }
+            }
+            _ => {
+                let face = crate::win32::gfx::pick_face(13, false);
+                Font { cell: (face.max_width().max(6), face.height.max(8)), face: None, glyphs: Mutex::new(HashMap::new()) }
+            }
+        }
+    })
+}
+
+/// The size of a character cell in pixels.
+pub fn cell_size() -> (i32, i32) {
+    font().cell
+}
+
+fn glyph(c: u16) -> Arc<Glyph> {
+    let font = font();
+    if let Some(g) = font.glyphs.lock().unwrap_or_else(|p| p.into_inner()).get(&c) {
+        return g.clone();
+    }
+    let glyph = Arc::new(match &font.face {
+        Some((data, scale, baseline)) => {
+            let index = data.glyph_index(c as u32);
+            let rendered = crate::win32::fonts::render(data, &[(index, 0.0, *baseline as f32)], [*scale, 0.0, 0.0, *scale]);
+            Glyph { left: rendered.left, top: rendered.top, width: rendered.right - rendered.left, coverage: rendered.coverage }
+        }
+        None => {
+            let face = crate::win32::gfx::pick_face(13, false);
+            let byte = if c < 0x100 { c as u8 } else { b'?' };
+            let advance = face.advance(byte);
+            let (w, h) = (advance.max(1), face.height);
+            let mut coverage = vec![0u8; (w * h) as usize];
+            for y in 0..h {
+                for x in 0..w {
+                    if face.pixel(byte, x, y) {
+                        coverage[(y * w + x) as usize] = 255;
+                    }
+                }
+            }
+            Glyph { left: (font.cell.0 - w) / 2, top: 0, width: w, coverage }
+        }
+    });
+    font.glyphs.lock().unwrap_or_else(|p| p.into_inner()).insert(c, glyph.clone());
+    glyph
+}
+
+fn rgb(index: u16) -> Rgb {
+    let (r, g, b) = PALETTE[(index & 15) as usize];
+    (r as u32) << 16 | (g as u32) << 8 | b as u32
+}
+
+fn blend(fg: Rgb, bg: Rgb, coverage: u8) -> Rgb {
+    let c = coverage as u32;
+    let mix = |shift: u32| {
+        let (f, b) = ((fg >> shift) & 0xFF, (bg >> shift) & 0xFF);
+        ((f * c + b * (255 - c)) / 255) << shift
+    };
+    mix(16) | mix(8) | mix(0)
+}
+
+/// A cell's colours: foreground and background (reverse video swaps
+/// them, and so does being selected).
+pub fn colors(attr: u16, selected: bool) -> (Rgb, Rgb) {
+    let (mut fg, mut bg) = (rgb(attr & 0x0F), rgb((attr >> 4) & 0x0F));
+    if (attr & COMMON_LVB_REVERSE_VIDEO != 0) != selected {
+        std::mem::swap(&mut fg, &mut bg);
+    }
+    (fg, bg)
+}
+
+// ── What the window shows ──
+
+/// The host window's own state.
+#[derive(Debug, Default)]
+struct View {
+    console: u32,
+    /// The first buffer row shown when scrolled back (`None`: the
+    /// console's window, following the output).
+    top: Option<i32>,
+    /// Selection, from where the button went down to where it is (buffer
+    /// cells).
+    selection: Option<((i32, i32), (i32, i32))>,
+    selecting: bool,
+    /// What was painted: the cells, their size in cells, the first row,
+    /// the cursor, and the title.
+    painted: Vec<(Cell, bool)>,
+    painted_size: (i32, i32),
+    painted_origin: (i32, i32),
+    painted_cursor: Option<(i32, i32, u32)>,
+    painted_generation: u64,
+    title: Vec<u16>,
+    /// The key that went down last, for the character that follows it.
+    last_key: (u16, u16, u32),
+    swallow_char: bool,
+    closing: bool,
+}
+
+fn views() -> std::sync::MutexGuard<'static, HashMap<(u32, u32), View>> {
+    static VIEWS: OnceLock<Mutex<HashMap<(u32, u32), View>>> = OnceLock::new();
+    VIEWS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn with_view<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut View) -> R) -> Option<R> {
+    let pid = ctx.shared.borrow().pid;
+    views().get_mut(&(pid, hwnd)).map(f)
+}
+
+/// What a frame needs of the console.
+struct Snapshot {
+    cells: Vec<Cell>,
+    columns: i32,
+    lines: i32,
+    origin: (i32, i32),
+    cursor: Option<(i32, i32, u32)>,
+    generation: u64,
+    title: Vec<u16>,
+    /// The rows in use (for the scroll bar), and the console's own first
+    /// row.
+    used: i32,
+    window_top: i32,
+}
+
+fn snapshot(console: u32, top: Option<i32>) -> Option<Snapshot> {
+    super::with(|s| {
+        let c = s.consoles.get(&console)?;
+        let screen = c.screen();
+        let (left, window_top, columns, lines) = screen.window;
+        let (_, height) = screen.size();
+        let first = top.unwrap_or(window_top).clamp(0, (height - lines).max(0));
+        let mut cells = Vec::with_capacity((columns * lines) as usize);
+        for y in first..first + lines {
+            let row = screen.row(y);
+            for x in left..left + columns {
+                cells.push(row.get(x as usize).copied().unwrap_or(Cell::blank(7)));
+            }
+        }
+        let (cx, cy) = screen.cursor;
+        let cursor = (screen.cursor_visible && cy >= first && cy < first + lines && cx >= left && cx < left + columns)
+            .then_some((cx - left, cy - first, screen.cursor_size));
+        Some(Snapshot {
+            cells,
+            columns,
+            lines,
+            origin: (left, first),
+            cursor,
+            generation: screen.generation,
+            title: c.title.clone(),
+            used: (window_top + lines).max(cy + 1),
+            window_top,
+        })
+    })
+}
+
+fn selected(selection: Option<((i32, i32), (i32, i32))>, x: i32, y: i32) -> bool {
+    let Some((a, b)) = selection else { return false };
+    let (start, end) = if (a.1, a.0) <= (b.1, b.0) { (a, b) } else { (b, a) };
+    (y, x) >= (start.1, start.0) && (y, x) <= (end.1, end.0)
+}
+
+/// The text of a selection: rows joined with `\r\n`, without the blanks
+/// at their ends.
+pub fn selection_text(rows: &[Vec<Cell>], first_row: i32, selection: ((i32, i32), (i32, i32))) -> Vec<u16> {
+    let (a, b) = selection;
+    let (start, end) = if (a.1, a.0) <= (b.1, b.0) { (a, b) } else { (b, a) };
+    let mut out: Vec<u16> = Vec::new();
+    for y in start.1..=end.1 {
+        let Some(row) = rows.get((y - first_row) as usize) else { continue };
+        let from = if y == start.1 { start.0.max(0) as usize } else { 0 };
+        let to = if y == end.1 { (end.0 as usize + 1).min(row.len()) } else { row.len() };
+        let mut line: Vec<u16> = row.get(from..to.max(from)).unwrap_or(&[]).iter().map(|c| c.ch).collect();
+        while line.last() == Some(&(b' ' as u16)) {
+            line.pop();
+        }
+        out.extend(line);
+        if y != end.1 {
+            out.extend_from_slice(&[0x0D, 0x0A]);
+        }
+    }
+    out
+}
+
+fn paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, full: bool) {
+    let Some((console, top, selection)) = with_view(ctx, hwnd, |v| (v.console, v.top, v.selection)) else { return };
+    let Some(snap) = snapshot(console, top) else { return };
+    let (cw, ch) = cell_size();
+    let size = (snap.columns, snap.lines);
+    let grid: Vec<(Cell, bool)> = snap
+        .cells
+        .iter()
+        .enumerate()
+        .map(|(i, &cell)| {
+            let (x, y) = (i as i32 % snap.columns, i as i32 / snap.columns);
+            (cell, selected(selection, x + snap.origin.0, y + snap.origin.1))
+        })
+        .collect();
+    let previous = with_view(ctx, hwnd, |v| {
+        let same = !full && v.painted_size == size && v.painted_origin == snap.origin && v.painted.len() == grid.len();
+        let painted = if same { std::mem::take(&mut v.painted) } else { Vec::new() };
+        (same, painted, v.painted_cursor)
+    });
+    let Some((same, painted, painted_cursor)) = previous else { return };
+    let client = ctx.shared.borrow().gui.window(hwnd).map(crate::win32::user::client_size).unwrap_or((0, 0));
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        crate::win32::user::with_painter(&mut shared, hwnd, true, |p| {
+            if !same {
+                // Around the grid.
+                p.fill(Rect::new(snap.columns * cw, 0, client.0.max(snap.columns * cw), client.1.max(0)), rgb(0));
+                p.fill(Rect::new(0, snap.lines * ch, client.0.max(0), client.1.max(snap.lines * ch)), rgb(0));
+            }
+            for (i, &(cell, sel)) in grid.iter().enumerate() {
+                let (x, y) = (i as i32 % snap.columns, i as i32 / snap.columns);
+                let cursor_here = snap.cursor.is_some_and(|(cx, cy, _)| (cx, cy) == (x, y));
+                let cursor_was = painted_cursor.is_some_and(|(cx, cy, _)| (cx, cy) == (x, y));
+                if same && painted.get(i) == Some(&(cell, sel)) && !cursor_here && !cursor_was {
+                    continue;
+                }
+                draw_cell(p, x * cw, y * ch, cell, sel, if cursor_here { snap.cursor.map(|c| c.2) } else { None });
+            }
+        });
+    }
+    let title_changed = with_view(ctx, hwnd, |v| {
+        v.painted = grid;
+        v.painted_size = size;
+        v.painted_origin = snap.origin;
+        v.painted_cursor = snap.cursor;
+        v.painted_generation = snap.generation;
+        let changed = v.title != snap.title;
+        v.title = snap.title.clone();
+        changed
+    })
+    .unwrap_or(false);
+    if title_changed {
+        let title = crate::win32::unicode::wide_to_ansi(&snap.title);
+        let text = guest_bytes(ctx, memory, &title);
+        call(ctx, memory, "USER32.dll", "SetWindowTextA", &[hwnd, text]);
+        crate::win32::user::free_scratch(ctx, text);
+    }
+}
+
+fn draw_cell(p: &mut crate::win32::user::Painter<'_>, x: i32, y: i32, cell: Cell, selected: bool, cursor: Option<u32>) {
+    let (cw, ch) = cell_size();
+    let (fg, bg) = colors(cell.attr, selected);
+    p.fill(Rect::new(x, y, x + cw, y + ch), bg);
+    if cell.ch > b' ' as u16 && cell.ch != 0xA0 {
+        let g = glyph(cell.ch);
+        if g.width > 0 {
+            for (i, &coverage) in g.coverage.iter().enumerate() {
+                if coverage == 0 {
+                    continue;
+                }
+                let (gx, gy) = (g.left + i as i32 % g.width, g.top + i as i32 / g.width);
+                if gx < 0 || gy < 0 || gx >= cw || gy >= ch {
+                    continue;
+                }
+                p.pixel(x + gx, y + gy, blend(fg, bg, coverage));
+            }
+        }
+    }
+    if cell.attr & COMMON_LVB_UNDERSCORE != 0 {
+        p.fill(Rect::new(x, y + ch - 1, x + cw, y + ch), fg);
+    }
+    if let Some(size) = cursor {
+        let height = ((ch * size.clamp(1, 100) as i32) / 100).max(2);
+        p.fill(Rect::new(x, y + ch - height, x + cw, y + ch), fg);
+    }
+}
+
+// ── The host program ──
+
+fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, function: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(function.into()), args, 0).map(|o| o.value).unwrap_or(0)
+}
+
+fn guest_bytes<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, bytes: &[u8]) -> u32 {
+    let va = crate::win32::user::scratch(ctx, bytes.len() as u32 + 1);
+    let _ = memory.write_bytes(va, bytes);
+    let _ = memory.write_bytes(va + bytes.len() as u32, &[0]);
+    va
+}
+
+/// `CONHOST.EXE <console>`: show the console in a window until its last
+/// process ends.
+pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+    let line = String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned();
+    let Some(console) = line.split_whitespace().last().and_then(|id| id.parse::<u32>().ok()) else { return 1 };
+    let me = ctx.shared.borrow().pid;
+    let known = super::with(|s| match s.consoles.get_mut(&console) {
+        Some(c) => {
+            c.host = Some(me);
+            Some(c.title.clone())
+        }
+        None => None,
+    });
+    let Some(title) = known else { return 1 };
+    // The window class.
+    {
+        let wndproc = ctx.builtin_proc(PROC);
+        crate::win32::user::ensure_builtin_classes(ctx);
+        let mut shared = ctx.shared.borrow_mut();
+        let atom = 0xC000 + shared.gui.classes.len() as u32;
+        shared.gui.classes.push(crate::win32::GuestClass {
+            name: String::from_utf8_lossy(CLASS).into_owned(),
+            wndproc,
+            style: 0x0008 | 0x0003,
+            atom,
+            ..Default::default()
+        });
+    }
+    // As big as the console's window, if the screen has room.
+    let (cw, ch) = cell_size();
+    let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
+    let (columns, lines) = super::with(|s| s.consoles.get(&console).map(|c| (c.screen().window.2, c.screen().window.3))).unwrap_or((80, 25));
+    let rect = crate::win32::user::scratch(ctx, 16);
+    let fit = |columns: i32, lines: i32, memory: &mut M| {
+        for (i, v) in [0, 0, columns * cw + 17, lines * ch].iter().enumerate() {
+            let _ = memory.write_u32(rect + 4 * i as u32, *v as u32);
+        }
+        call(ctx, memory, "USER32.dll", "AdjustWindowRectEx", &[rect, WS_OVERLAPPEDWINDOW | WS_VSCROLL, 0, 0]);
+        let r: Vec<i32> = (0..4).map(|i| memory.read_u32(rect + 4 * i).unwrap_or(0) as i32).collect();
+        (r[2] - r[0], r[3] - r[1])
+    };
+    let (mut columns, mut lines) = (columns, lines);
+    let (mut width, mut height) = fit(columns, lines, memory);
+    if screen_w > 0 && width > screen_w - 40 {
+        columns = ((columns * (screen_w - 40)) / width.max(1)).max(20);
+    }
+    if screen_h > 0 && height > screen_h - 80 {
+        lines = ((lines * (screen_h - 80)) / height.max(1)).max(5);
+    }
+    if (columns, lines) != super::with(|s| s.consoles.get(&console).map(|c| (c.screen().window.2, c.screen().window.3))).unwrap_or_default() {
+        super::with(|s| {
+            if let Some(c) = s.consoles.get_mut(&console) {
+                for screen in c.screens.values_mut() {
+                    screen.fit_window(columns, lines);
+                }
+            }
+        });
+        (width, height) = fit(columns, lines, memory);
+    }
+    let class = guest_bytes(ctx, memory, CLASS);
+    let caption = guest_bytes(ctx, memory, &crate::win32::unicode::wide_to_ansi(&title));
+    let hwnd = call(
+        ctx,
+        memory,
+        "USER32.dll",
+        "CreateWindowExA",
+        &[0, class, caption, WS_OVERLAPPEDWINDOW | WS_VSCROLL, CW_USEDEFAULT, CW_USEDEFAULT, width as u32, height as u32, 0, 0, 0, 0],
+    );
+    if hwnd == 0 {
+        return 1;
+    }
+    views().insert((me, hwnd), View { console, title: title.clone(), ..View::default() });
+    super::with(|s| {
+        if let Some(c) = s.consoles.get_mut(&console) {
+            c.window = hwnd;
+        }
+    });
+    call(ctx, memory, "USER32.dll", "ShowWindow", &[hwnd, 1]);
+    call(ctx, memory, "USER32.dll", "SetForegroundWindow", &[hwnd]);
+    call(ctx, memory, "USER32.dll", "SetTimer", &[hwnd, 1, 25, 0]);
+    let msg = crate::win32::user::scratch(ctx, 48);
+    loop {
+        let got = call(ctx, memory, "USER32.dll", "GetMessageA", &[msg, 0, 0, 0]);
+        if got == 0 || got == u32::MAX {
+            break;
+        }
+        call(ctx, memory, "USER32.dll", "TranslateMessage", &[msg]);
+        call(ctx, memory, "USER32.dll", "DispatchMessageA", &[msg]);
+    }
+    views().remove(&(me, hwnd));
+    super::with(|s| {
+        let empty = s.processes_of(console).is_empty();
+        if let Some(c) = s.consoles.get_mut(&console) {
+            c.host = None;
+            c.window = 0;
+            if !c.ever_attached || empty {
+                c.closed = true;
+            }
+        }
+    });
+    0
+}
+
+/// The key states the window's thread sees.
+fn key_state(ctx: &ApiContext) -> u32 {
+    let shared = ctx.shared.borrow();
+    let down = |vk: usize| shared.gui.keys.get(vk).is_some_and(|k| k & 0x80 != 0);
+    let mut state = 0;
+    if down(0x10) {
+        state |= input::SHIFT_PRESSED;
+    }
+    if down(0x11) {
+        state |= input::LEFT_CTRL_PRESSED;
+    }
+    if down(0x12) {
+        state |= input::LEFT_ALT_PRESSED;
+    }
+    state
+}
+
+/// Whether a key types a character (which WM_CHAR brings).
+fn types_character(vk: u16) -> bool {
+    matches!(vk, 0x08 | 0x09 | 0x0D | 0x1B | 0x20 | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2)
+}
+
+fn type_key(ctx: &ApiContext, hwnd: u32, key: Key) {
+    let Some(console) = with_view(ctx, hwnd, |v| {
+        v.top = None;
+        v.selection = None;
+        v.console
+    }) else {
+        return;
+    };
+    let event = super::with(|s| s.consoles.get_mut(&console).and_then(|c| c.type_key(key)));
+    if let Some(event) = event {
+        super::raise(console, event);
+    }
+    crate::win32::kobj::notify();
+}
+
+fn copy_selection<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> bool {
+    let Some((console, selection)) = with_view(ctx, hwnd, |v| (v.console, v.selection.take())) else { return false };
+    let Some(selection) = selection else { return false };
+    let first = selection.0 .1.min(selection.1 .1);
+    let last = selection.0 .1.max(selection.1 .1);
+    let rows: Vec<Vec<Cell>> = super::with(|s| {
+        let c = s.consoles.get(&console)?;
+        Some((first..=last).map(|y| c.screen().row(y).to_vec()).collect())
+    })
+    .unwrap_or_default();
+    let text = selection_text(&rows, first, selection);
+    let bytes = crate::win32::unicode::wide_to_ansi(&text);
+    crate::win32::clipboard::set_text(ctx, memory, hwnd, &bytes);
+    true
+}
+
+fn paste<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+    let Some(text) = crate::win32::clipboard::get_text(ctx, memory) else { return };
+    let mut units = crate::win32::unicode::ansi_to_wide(&text);
+    while units.last() == Some(&0) {
+        units.pop();
+    }
+    // `\r\n` types one Enter.
+    let units: Vec<u16> = units.iter().copied().filter(|&u| u != 0x0A).collect();
+    let Some(console) = with_view(ctx, hwnd, |v| {
+        v.top = None;
+        v.console
+    }) else {
+        return;
+    };
+    super::with(|s| {
+        if let Some(c) = s.consoles.get_mut(&console) {
+            c.type_text(&units);
+        }
+    });
+    crate::win32::kobj::notify();
+}
+
+/// The buffer cell under a point of the client area.
+fn cell_at(ctx: &ApiContext, hwnd: u32, lparam: u32) -> Option<(i32, i32)> {
+    let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+    let (cw, ch) = cell_size();
+    let (console, top) = with_view(ctx, hwnd, |v| (v.console, v.top))?;
+    let snap = snapshot(console, top)?;
+    let cx = (x / cw).clamp(0, snap.columns - 1) + snap.origin.0;
+    let cy = (y / ch).clamp(0, snap.lines - 1) + snap.origin.1;
+    Some((cx, cy))
+}
+
+/// Scroll the view by `rows` (up when negative).
+fn scroll(ctx: &ApiContext, hwnd: u32, rows: i32) {
+    let Some((console, top)) = with_view(ctx, hwnd, |v| (v.console, v.top)) else { return };
+    let Some(snap) = snapshot(console, top) else { return };
+    let current = top.unwrap_or(snap.window_top);
+    let next = (current + rows).clamp(0, snap.window_top);
+    with_view(ctx, hwnd, |v| v.top = (next < snap.window_top).then_some(next));
+}
+
+fn update_scroll_bar<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+    let Some((console, top)) = with_view(ctx, hwnd, |v| (v.console, v.top)) else { return };
+    let Some(snap) = snapshot(console, top) else { return };
+    let info = crate::win32::user::scratch(ctx, 28);
+    let pos = top.unwrap_or(snap.window_top);
+    for (i, v) in [28u32, 0x7, 0, (snap.used - 1).max(0) as u32, snap.lines as u32, pos as u32, 0].iter().enumerate() {
+        let _ = memory.write_u32(info + 4 * i as u32, *v);
+    }
+    call(ctx, memory, "USER32.dll", "SetScrollInfo", &[hwnd, 1, info, 1]);
+    crate::win32::user::free_scratch(ctx, info);
+}
+
+/// The console window's procedure.
+pub fn window_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let def = |memory: &mut M| crate::win32::user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+    match msg {
+        WM_CREATE => 0,
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            let ps = crate::win32::user::scratch(ctx, 80);
+            let hdc = crate::win32::user::begin_paint(ctx, memory, hwnd, ps);
+            paint(ctx, memory, hwnd, true);
+            crate::win32::user::end_paint(ctx, hwnd, hdc);
+            crate::win32::user::free_scratch(ctx, ps);
+            0
+        }
+        WM_TIMER => {
+            let Some((console, generation, closing)) = with_view(ctx, hwnd, |v| (v.console, v.painted_generation, v.closing)) else { return 0 };
+            let alive = super::has_processes(console);
+            let closed = super::with(|s| s.consoles.get(&console).is_none_or(|c| c.closed));
+            if (!alive || closed) && !closing {
+                with_view(ctx, hwnd, |v| v.closing = true);
+                call(ctx, memory, "USER32.dll", "DestroyWindow", &[hwnd]);
+                return 0;
+            }
+            let now = super::with(|s| s.consoles.get(&console).map(|c| c.screen().generation)).unwrap_or(0);
+            if now != generation {
+                paint(ctx, memory, hwnd, false);
+                update_scroll_bar(ctx, memory, hwnd);
+            }
+            0
+        }
+        WM_SIZE => {
+            let (cw, ch) = cell_size();
+            let (w, h) = ((lparam & 0xFFFF) as i32, (lparam >> 16) as i32);
+            if w > 0 && h > 0 {
+                let (columns, lines) = ((w / cw).max(1), (h / ch).max(1));
+                if let Some(console) = with_view(ctx, hwnd, |v| v.console) {
+                    super::with(|s| {
+                        if let Some(c) = s.consoles.get_mut(&console) {
+                            let window = c.screen().window;
+                            if (window.2, window.3) != (columns, lines) {
+                                c.screen_mut().fit_window(columns, lines);
+                                if c.input_mode & input::ENABLE_WINDOW_INPUT != 0 {
+                                    let (bw, bh) = c.screen().size();
+                                    c.input.push_back(Record::Size(bw as i16, bh as i16));
+                                }
+                            }
+                        }
+                    });
+                }
+                paint(ctx, memory, hwnd, true);
+                update_scroll_bar(ctx, memory, hwnd);
+            }
+            0
+        }
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            let vk = wparam as u16;
+            let scan = ((lparam >> 16) & 0xFF) as u16;
+            let extended = if lparam & (1 << 24) != 0 { input::ENHANCED_KEY } else { 0 };
+            let state = key_state(ctx) | extended;
+            let ctrl = state & input::LEFT_CTRL_PRESSED != 0;
+            let shift = state & input::SHIFT_PRESSED != 0;
+            let alt = state & input::LEFT_ALT_PRESSED != 0;
+            let has_selection = with_view(ctx, hwnd, |v| v.selection.is_some()).unwrap_or(false);
+            // The window's own keys.
+            match vk {
+                0x43 if ctrl && (shift || has_selection) => {
+                    copy_selection(ctx, memory, hwnd);
+                    paint(ctx, memory, hwnd, false);
+                    with_view(ctx, hwnd, |v| v.swallow_char = true);
+                    return 0;
+                }
+                0x56 if ctrl => {
+                    paste(ctx, memory, hwnd);
+                    with_view(ctx, hwnd, |v| v.swallow_char = true);
+                    return 0;
+                }
+                0x0D if has_selection => {
+                    copy_selection(ctx, memory, hwnd);
+                    paint(ctx, memory, hwnd, false);
+                    with_view(ctx, hwnd, |v| v.swallow_char = true);
+                    return 0;
+                }
+                0x21 | 0x22 if shift => {
+                    let lines = snapshot(with_view(ctx, hwnd, |v| v.console).unwrap_or(0), None).map_or(10, |s| s.lines);
+                    scroll(ctx, hwnd, if vk == 0x21 { -lines } else { lines });
+                    paint(ctx, memory, hwnd, true);
+                    update_scroll_bar(ctx, memory, hwnd);
+                    return 0;
+                }
+                0x1B if has_selection => {
+                    with_view(ctx, hwnd, |v| {
+                        v.selection = None;
+                        v.swallow_char = true;
+                    });
+                    paint(ctx, memory, hwnd, false);
+                    return 0;
+                }
+                _ => {}
+            }
+            if msg == WM_SYSKEYDOWN && vk == 0x73 {
+                // Alt+F4 closes the window.
+                return def(memory);
+            }
+            with_view(ctx, hwnd, |v| v.last_key = (vk, scan, state));
+            if types_character(vk) && !ctrl && !alt {
+                // The character comes with WM_CHAR.
+                return 0;
+            }
+            let ch = match vk {
+                0x41..=0x5A if ctrl => vk - 0x40,
+                0x08 | 0x09 | 0x0D | 0x1B | 0x20 if ctrl => vk,
+                _ => 0,
+            };
+            if ch != 0 || ctrl || alt {
+                with_view(ctx, hwnd, |v| v.swallow_char = true);
+            }
+            type_key(ctx, hwnd, Key { down: true, repeat: 1, vk, scan, ch, state });
+            0
+        }
+        WM_CHAR => {
+            let swallow = with_view(ctx, hwnd, |v| std::mem::replace(&mut v.swallow_char, false)).unwrap_or(false);
+            if swallow {
+                return 0;
+            }
+            let (vk, scan, state) = with_view(ctx, hwnd, |v| v.last_key).unwrap_or_default();
+            let ch = wparam as u16;
+            let vk = if vk == 0 { Key::char(ch).vk } else { vk };
+            type_key(ctx, hwnd, Key { down: true, repeat: 1, vk, scan, ch, state });
+            0
+        }
+        WM_KEYUP | WM_SYSKEYUP => {
+            let vk = wparam as u16;
+            let scan = ((lparam >> 16) & 0xFF) as u16;
+            let console = with_view(ctx, hwnd, |v| v.console);
+            if let Some(console) = console {
+                let state = key_state(ctx);
+                super::with(|s| {
+                    if let Some(c) = s.consoles.get_mut(&console) {
+                        if !(state & input::LEFT_CTRL_PRESSED != 0 && vk == b'C' as u16) {
+                            c.input.push_back(Record::Key(Key { down: false, repeat: 1, vk, scan, ch: 0, state }));
+                        }
+                    }
+                });
+            }
+            if msg == WM_SYSKEYUP {
+                return def(memory);
+            }
+            0
+        }
+        WM_LBUTTONDOWN => {
+            if let Some(cell) = cell_at(ctx, hwnd, lparam) {
+                with_view(ctx, hwnd, |v| {
+                    v.selection = Some((cell, cell));
+                    v.selecting = true;
+                });
+                call(ctx, memory, "USER32.dll", "SetCapture", &[hwnd]);
+                paint(ctx, memory, hwnd, false);
+            }
+            0
+        }
+        WM_MOUSEMOVE => {
+            if with_view(ctx, hwnd, |v| v.selecting).unwrap_or(false) {
+                if let Some(cell) = cell_at(ctx, hwnd, lparam) {
+                    with_view(ctx, hwnd, |v| {
+                        if let Some((start, _)) = v.selection {
+                            v.selection = Some((start, cell));
+                        }
+                    });
+                    paint(ctx, memory, hwnd, false);
+                }
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            let single = with_view(ctx, hwnd, |v| {
+                v.selecting = false;
+                v.selection.is_some_and(|(a, b)| a == b)
+            })
+            .unwrap_or(false);
+            if single {
+                with_view(ctx, hwnd, |v| v.selection = None);
+                paint(ctx, memory, hwnd, false);
+            }
+            call(ctx, memory, "USER32.dll", "ReleaseCapture", &[]);
+            0
+        }
+        WM_LBUTTONDBLCLK => {
+            // The word under the pointer.
+            if let Some((x, y)) = cell_at(ctx, hwnd, lparam) {
+                let console = with_view(ctx, hwnd, |v| v.console).unwrap_or(0);
+                let row = super::with(|s| s.consoles.get(&console).map(|c| c.screen().row(y).to_vec())).unwrap_or_default();
+                let word = |c: Option<&Cell>| c.is_some_and(|c| c.ch != b' ' as u16);
+                let (mut start, mut end) = (x, x);
+                while start > 0 && word(row.get(start as usize - 1)) {
+                    start -= 1;
+                }
+                while word(row.get(end as usize + 1)) {
+                    end += 1;
+                }
+                with_view(ctx, hwnd, |v| v.selection = Some(((start, y), (end, y))));
+                paint(ctx, memory, hwnd, false);
+            }
+            0
+        }
+        WM_RBUTTONDOWN => {
+            if !copy_selection(ctx, memory, hwnd) {
+                paste(ctx, memory, hwnd);
+            }
+            paint(ctx, memory, hwnd, false);
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = (wparam >> 16) as i16 as i32;
+            scroll(ctx, hwnd, -(delta / 40));
+            paint(ctx, memory, hwnd, true);
+            update_scroll_bar(ctx, memory, hwnd);
+            0
+        }
+        WM_VSCROLL => {
+            let Some((console, top)) = with_view(ctx, hwnd, |v| (v.console, v.top)) else { return 0 };
+            let Some(snap) = snapshot(console, top) else { return 0 };
+            let current = top.unwrap_or(snap.window_top);
+            let target = match wparam & 0xFFFF {
+                0 => current - 1,
+                1 => current + 1,
+                2 => current - snap.lines,
+                3 => current + snap.lines,
+                4 | 5 => (wparam >> 16) as i32,
+                6 => 0,
+                7 => snap.window_top,
+                _ => current,
+            };
+            scroll(ctx, hwnd, target - current);
+            paint(ctx, memory, hwnd, true);
+            update_scroll_bar(ctx, memory, hwnd);
+            0
+        }
+        WM_CLOSE => {
+            // The console's processes are told, then ended (as Windows
+            // ends them when its console window closes).
+            let Some(console) = with_view(ctx, hwnd, |v| v.console) else { return def(memory) };
+            super::raise(console, super::CTRL_CLOSE_EVENT);
+            let pids = super::with(|s| {
+                if let Some(c) = s.consoles.get_mut(&console) {
+                    c.closed = true;
+                }
+                s.processes_of(console)
+            });
+            for pid in pids {
+                crate::win32::kobj::with(|k| {
+                    if let Some(process) = k.processes.get_mut(&pid) {
+                        process.terminated = true;
+                    }
+                    k.end(pid, super::STATUS_CONTROL_C_EXIT);
+                });
+            }
+            crate::win32::kobj::notify();
+            call(ctx, memory, "USER32.dll", "DestroyWindow", &[hwnd]);
+            0
+        }
+        WM_DESTROY => {
+            call(ctx, memory, "USER32.dll", "PostQuitMessage", &[0]);
+            0
+        }
+        _ => def(memory),
+    }
+}
+
+/// `CONHOST.EXE`'s program.
+pub fn program<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, count: usize) -> ApiOutcome {
+    let code = run(ctx, memory);
+    ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    fn row(text: &str) -> Vec<Cell> {
+        let mut cells: Vec<Cell> = text.encode_utf16().map(|ch| Cell { ch, attr: 7 }).collect();
+        cells.resize(10, Cell::blank(7));
+        cells
+    }
+
+    #[test]
+    fn a_selection_copies_as_lines() {
+        let rows = vec![row("hello"), row("big world"), row("end")];
+        let text = selection_text(&rows, 5, ((2, 5), (2, 7)));
+        assert_eq!(String::from_utf16_lossy(&text), "llo\r\nbig world\r\nend");
+        // Backwards, from the end to the start.
+        let text = selection_text(&rows, 5, ((3, 6), (0, 6)));
+        assert_eq!(String::from_utf16_lossy(&text), "big");
+    }
+
+    #[test]
+    fn selection_covers_the_cells_between() {
+        let sel = Some(((5, 1), (2, 3)));
+        assert!(selected(sel, 5, 1));
+        assert!(selected(sel, 0, 2));
+        assert!(selected(sel, 2, 3));
+        assert!(!selected(sel, 3, 3));
+        assert!(!selected(sel, 4, 1));
+    }
+
+    #[test]
+    fn colours_and_reverse_video() {
+        let (fg, bg) = colors(0x1E, false);
+        assert_eq!(fg, rgb(0xE));
+        assert_eq!(bg, rgb(0x1));
+        assert_eq!(colors(0x1E | COMMON_LVB_REVERSE_VIDEO, false), (bg, fg));
+        assert_eq!(colors(0x1E, true), (bg, fg));
+        assert_eq!(blend(0xFFFFFF, 0, 255), 0xFFFFFF);
+        assert_eq!(blend(0xFFFFFF, 0, 0), 0);
+    }
+
+    #[test]
+    fn character_keys_wait_for_their_character() {
+        assert!(types_character(0x41));
+        assert!(types_character(0x0D));
+        assert!(!types_character(0x25), "arrows type nothing");
+        assert!(!types_character(0x70), "nor do function keys");
+    }
+}

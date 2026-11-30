@@ -1212,6 +1212,8 @@ fn new_fd(ctx: &ApiContext, fd: Fd) -> i32 {
 
 fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize> {
     match fd_of(ctx, fd)? {
+        // The console, when the process has one.
+        Fd::Std(which @ (1 | 2)) if crate::win32::console::write_std(ctx, which, bytes) => Some(bytes.len()),
         Fd::Std(1) => {
             let mut out = std::io::stdout();
             out.write_all(bytes).ok()?;
@@ -1229,6 +1231,7 @@ fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize> {
 
 fn fd_read(ctx: &ApiContext, fd: i32, length: usize) -> Option<Vec<u8>> {
     match fd_of(ctx, fd)? {
+        Fd::Std(0) => Some(crate::win32::console::read_std(ctx, length).unwrap_or_default()),
         Fd::Std(_) => Some(Vec::new()),
         Fd::File(handle) => crt::read_file(ctx, handle, length),
     }

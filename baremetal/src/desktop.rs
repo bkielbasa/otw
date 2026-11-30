@@ -117,6 +117,10 @@ pub fn run(system: &System) -> ! {
     let screen = crate::vga::screen().unwrap_or(crate::vga::Screen::of(info));
     let (width, height) = (screen.width, screen.height);
     let started = apic::now_us();
+    // Console programs get console windows on the desktop; drive C: has
+    // the programs OTW carries out itself (the command prompt).
+    otw_vm::win32::console::enable_windows();
+    otw_vm::win32::crt::prepare_drive();
     let mut shell = Shell::new(Some(Volume::drive_c()), Vec::new());
     // Updates of OTW's parts.
     shell.set_update_host(Box::new(UpdateHost));
