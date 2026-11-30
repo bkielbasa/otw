@@ -9,7 +9,7 @@
 //! current directories and its other state itself. Output lines end with
 //! `\r\n`.
 //!
-//! ```ignore
+//! ```text
 //! let mut cmd = Cmd::new(&mut host);
 //! let code = cmd.main("/c dir /b & echo done");
 //! ```
