@@ -123,7 +123,7 @@ pub fn lock_range(ctx: &ApiContext, file: u32, start: u64, length: u64, lock: Op
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
-    if let Some(count) = crate::win32::ntfile::arg_count(name) {
+    if let Some(count) = crate::win32::ntfile::arg_count(name).or_else(|| crate::win32::ntnative::arg_count(name)) {
         return Some(count);
     }
     Some(match name {
@@ -235,7 +235,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "EventRegister" => 4,
         "EventSetInformation" | "EventWriteTransfer" => 5,
         "GetSecurityInfo" => 8,
-        "AddAccessAllowedAce" => 4,
+        "AddAccessAllowedAce" | "AddAccessDeniedAce" => 4,
+        "AddAccessAllowedAceEx" | "AddMandatoryAce" => 5,
         "SetSecurityDescriptorGroup" | "SetSecurityDescriptorOwner" => 3,
         "GetLengthSid" | "IsValidSid" => 1,
         "CopySid" => 3,
@@ -351,6 +352,9 @@ fn set_slist(memory: &mut dyn GuestMemory, head: u32, first: u32, depth: u16) {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     if crate::win32::ntfile::arg_count(name).is_some() {
         return crate::win32::ntfile::call(ctx, memory, name, a);
+    }
+    if crate::win32::ntnative::arg_count(name).is_some() {
+        return crate::win32::ntnative::call(ctx, memory, name, a);
     }
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
@@ -1493,7 +1497,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(p(0), &header);
             ok(1)
         }
-        "AddAccessAllowedAce" | "SetSecurityDescriptorGroup" | "SetSecurityDescriptorOwner" | "IsValidSid" => ok(1),
+        // (acl, revision, [flags,] mask or policy, sid): the entry added at
+        // the end of the ACL, if it has room.
+        "AddAccessAllowedAce" | "AddAccessDeniedAce" | "AddAccessAllowedAceEx" | "AddMandatoryAce" => {
+            let (kind, flags, mask, sid) = match name {
+                "AddAccessAllowedAce" => (0u8, 0u8, p(2), p(3)),
+                "AddAccessDeniedAce" => (1, 0, p(2), p(3)),
+                "AddAccessAllowedAceEx" => (0, p(2) as u8, p(3), p(4)),
+                _ => (0x11, p(2) as u8, p(3), p(4)), // SYSTEM_MANDATORY_LABEL_ACE
+            };
+            match append_ace(memory, p(0), kind, flags, mask, sid) {
+                Ok(()) => ok(1),
+                Err(code) => {
+                    set_error(ctx, code);
+                    ok(0)
+                }
+            }
+        }
+        "SetSecurityDescriptorGroup" | "SetSecurityDescriptorOwner" | "IsValidSid" => ok(1),
         "GetLengthSid" => {
             let count = memory.read_bytes(p(0) + 1, 1).and_then(|b| b.first().copied()).unwrap_or(0) as u64;
             ok(8 + 4 * count)
@@ -1593,7 +1614,8 @@ fn unicode_upper(unit: u16) -> u16 {
 const NTDLL_EXPORTS: &[&str] = &[
     "LdrLoadDll", "LdrUnloadDll", "NtAllocateVirtualMemory", "NtClose", "NtCreateFile", "NtDuplicateObject", "NtFreeVirtualMemory",
     "NtQueryAttributesFile", "NtSignalAndWaitForSingleObject", "NtCreateSection", "NtOpenThread", "NtOpenProcessTokenEx",
-    "NtSetInformationFile", "RtlCreateHeap", "RtlDestroyHeap", "_strnicmp", "strlen", "wcslen", "memcpy", "memset", "memcmp", "memmove",
+    "NtSetInformationFile", "RtlCreateHeap", "RtlDestroyHeap", "NtOpenProcessToken", "NtOpenThreadToken", "NtOpenThreadTokenEx",
+    "NtImpersonateAnonymousToken", "NtOpenKey", "NtOpenKeyEx", "NtCreateKey", "_strnicmp", "strlen", "wcslen", "memcpy", "memset", "memcmp", "memmove",
     "NtMapViewOfSection", "NtOpenFile", "NtOpenProcess", "NtOpenSection", "NtProtectVirtualMemory",
     "NtQueryFullAttributesFile", "NtQueryInformationProcess", "NtQueryInformationThread", "NtQueryObject",
     "NtQuerySection", "NtQuerySystemInformation", "NtQueryVirtualMemory", "NtReadVirtualMemory",
@@ -1644,6 +1666,44 @@ pub fn service_thunk(ctx: &ApiContext, service: u32) -> Option<u32> {
 /// The pseudo-DLL of system services (`service_thunk`): NTDLL's functions,
 /// reached through a `syscall`.
 pub const SERVICE_DLL: &str = "ntdll.dll!service";
+
+/// Add an ACE (type, flags, mask, the SID at `sid`) after the ACL's
+/// entries: ERROR_ALLOTTED_SPACE_EXCEEDED when it has no room,
+/// ERROR_INVALID_ACL / ERROR_INVALID_SID for what is not one.
+pub fn append_ace(memory: &mut dyn GuestMemory, acl: u32, kind: u8, flags: u8, mask: u32, sid: u32) -> Result<(), u32> {
+    let head = memory.read_bytes(acl, 8).ok_or(1336u32)?;
+    if !matches!(head[0], 2 | 4) {
+        return Err(1336);
+    }
+    let size = u16::from_le_bytes([head[2], head[3]]) as u32;
+    let count = u16::from_le_bytes([head[4], head[5]]);
+    let mut used = 8u32;
+    for _ in 0..count {
+        let ace = memory.read_bytes(acl + used, 4).ok_or(1336u32)?;
+        let length = u16::from_le_bytes([ace[2], ace[3]]) as u32;
+        if length < 4 || used + length > size {
+            return Err(1336);
+        }
+        used += length;
+    }
+    let sub = memory.read_bytes(sid + 1, 1).ok_or(1337u32)?[0] as usize;
+    if sub > 15 {
+        return Err(1337);
+    }
+    let sid_bytes = memory.read_bytes(sid, 8 + 4 * sub).ok_or(1337u32)?;
+    let length = 8 + sid_bytes.len() as u32;
+    if used + length > size {
+        return Err(1344);
+    }
+    let mut ace = vec![kind, flags];
+    ace.extend_from_slice(&(length as u16).to_le_bytes());
+    ace.extend_from_slice(&mask.to_le_bytes());
+    ace.extend_from_slice(&sid_bytes);
+    memory.write_bytes(acl + used, &ace).ok_or(998u32)?;
+    // A mandatory label needs revision 2 at least; an object ACE 4.
+    memory.write_bytes(acl + 4, &(count + 1).to_le_bytes()).ok_or(998u32)?;
+    Ok(())
+}
 
 /// Another process `handle` names (not the caller).
 fn other_process(ctx: &ApiContext, handle: u32) -> Option<u32> {
@@ -1736,6 +1796,7 @@ pub fn ntdll_exports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) 
         .filter(|name| crate::win32::has_implementation("ntdll.dll", &ImportName::ByName((*name).into())))
         .collect();
     names.sort_unstable();
+    names.dedup();
     let thunks: Vec<(&str, u32)> = names
         .into_iter()
         .filter_map(|name| crate::win32::kernel32::dynamic_thunk(ctx, "ntdll.dll", name).map(|thunk| (name, thunk)))
@@ -1905,6 +1966,23 @@ mod tests {
         let again = super::call(&ctx, &mut memory, "VirtualAlloc", &[base - 0x1_0000, 0x2_0000, 0x2000, 1]).unwrap().wide;
         assert_eq!(again, Some(0));
         assert_eq!(ctx.shared.borrow().last_error, 487);
+    }
+
+    #[test]
+    fn aces_are_added_to_an_acl_while_it_has_room() {
+        use crate::win32::GuestMemory;
+        let (ctx, mut memory) = x64();
+        let sid = crate::win32::security::Sid::parse("S-1-16-4096").unwrap().to_bytes();
+        let _ = memory.write_bytes(0x200, &sid);
+        // An ACL of 28 bytes: room for one mandatory label (8 + 12) only.
+        assert_eq!(super::call(&ctx, &mut memory, "InitializeAcl", &[0x100, 28, 2]).unwrap().wide, Some(1));
+        assert_eq!(super::call(&ctx, &mut memory, "AddMandatoryAce", &[0x100, 2, 0, 1, 0x200]).unwrap().wide, Some(1));
+        let acl = memory.read_bytes(0x100, 28).unwrap();
+        assert_eq!(u16::from_le_bytes([acl[4], acl[5]]), 1);
+        assert_eq!(&acl[8..12], &[0x11, 0, 20, 0], "SYSTEM_MANDATORY_LABEL_ACE");
+        assert_eq!(crate::win32::security::acl::parse(&acl).unwrap().len(), 1);
+        assert_eq!(super::call(&ctx, &mut memory, "AddAccessAllowedAce", &[0x100, 2, 0x1000_0000, 0x200]).unwrap().wide, Some(0));
+        assert_eq!(ctx.shared.borrow().last_error, 1344);
     }
 
     #[test]

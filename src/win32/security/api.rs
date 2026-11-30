@@ -31,6 +31,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "IsUserAnAdmin" | "RevertToSelf" | "RegDisablePredefinedCache" | "RegDisablePredefinedCacheEx" => 0,
         "SetKernelObjectSecurity" => 3,
+        "IsValidAcl" => 1,
+        "BuildTrusteeWithSidW" | "BuildTrusteeWithSidA" => 2,
         "ImpersonateLoggedOnUser" | "ImpersonateSelf" | "IsTokenRestricted" => 1,
         "SetThreadToken" => 2,
         "SetTokenInformation" => 4,
@@ -480,6 +482,27 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // (object, what, descriptor): OTW's objects keep no descriptors of
         // their own (a sandboxed process labels its process object so).
         "SetKernelObjectSecurity" => 1,
+        // (acl): its header and entries parse, within its size.
+        "IsValidAcl" => {
+            let head = memory.read_bytes(args[0], 8).unwrap_or_default();
+            let valid = head.len() == 8 && matches!(head[0], 2 | 4) && {
+                let size = u16::from_le_bytes([head[2], head[3]]) as usize;
+                size >= 8 && memory.read_bytes(args[0], size).is_some_and(|bytes| super::acl::parse(&bytes).is_ok())
+            };
+            if !valid {
+                set_error(ctx, 1336); // ERROR_INVALID_ACL
+            }
+            u32::from(valid)
+        }
+        // (&trustee, sid): TRUSTEE_IS_SID, of an unknown kind.
+        "BuildTrusteeWithSidW" | "BuildTrusteeWithSidA" => {
+            // The name after the pointer and three DWORDs (aligned).
+            let name = if ptr == 8 { 24 } else { 16 };
+            let mut trustee = vec![0u8; name + ptr as usize];
+            trustee[name..].copy_from_slice(&u64::from(args[1]).to_le_bytes()[..ptr as usize]);
+            let _ = memory.write_bytes(args[0], &trustee);
+            0
+        }
         "IsTokenRestricted" => match token_of(ctx, args[0]) {
             Some(token) => u32::from(token.is_restricted()),
             None => fail(ctx, INVALID_HANDLE),
@@ -1059,6 +1082,25 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "SetTokenInformation", &[process, 25, 0x600, 16]), 1);
         assert_eq!(ctx.shared.borrow().token.integrity_rid(), super::super::token::UNTRUSTED);
         super::super::handles::process_ended(0x7101);
+    }
+
+    #[test]
+    fn acls_are_checked_and_trustees_built() {
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut memory = Sparse::new(8);
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
+        let acl = super::super::acl::build(&[super::super::acl::Ace::new(0, 0, 0x1000_0000, Sid::parse(sid::USERS).unwrap())]);
+        memory.write_bytes(0x100, &acl);
+        assert_eq!(call(&ctx, &mut memory, "IsValidAcl", &[0x100]), 1);
+        memory.write_bytes(0x200, &[9, 0, 8, 0, 0, 0, 0, 0]);
+        assert_eq!(call(&ctx, &mut memory, "IsValidAcl", &[0x200]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 1336);
+        // TRUSTEE_IS_SID: the SID's address in ptstrName.
+        assert_eq!(call(&ctx, &mut memory, "BuildTrusteeWithSidW", &[0x300, 0x1234]), 0);
+        assert_eq!(memory.read_u64(0x300 + 24), Some(0x1234));
+        assert_eq!(memory.read_u32(0x300 + 12), Some(0), "TRUSTEE_IS_SID");
     }
 
     #[test]

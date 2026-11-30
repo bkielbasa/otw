@@ -926,6 +926,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 return ok(u64::from(new.is_some()));
             }
+            let mutex = source == me && matches!(ctx.shared.borrow().sync.objects.get(&p(1)), Some(sync::Object::Mutex { .. }));
+            if mutex {
+                // A mutex of this process another waits on to learn whether
+                // this one is alive (a sandbox's broker's): to the other an
+                // object that is never signalled while this process runs.
+                let new = kobj::with(|k| {
+                    let handle = k.create(target, Object::Event { manual: true, signaled: false });
+                    Some(handle)
+                });
+                if p(3) != 0 {
+                    let _ = memory.write_ptr(p(3), new.unwrap_or(0) as u64);
+                }
+                return ok(1);
+            }
             if source == me {
                 // A file of this process: the other gets the same open file.
                 let file = {

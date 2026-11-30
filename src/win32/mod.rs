@@ -31,6 +31,7 @@ pub mod theme;
 pub mod rebar;
 pub mod remote;
 pub mod ntfile;
+pub mod ntnative;
 pub mod waits;
 pub mod modern;
 pub mod native;
