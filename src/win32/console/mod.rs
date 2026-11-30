@@ -21,6 +21,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod cmdhost;
 pub mod codepage;
 pub mod host;
 pub mod input;
@@ -386,6 +387,42 @@ pub fn set_internal(pid: u32) {
     with(|s| s.processes.entry(pid).or_default().internal = true);
 }
 
+/// Whether ctrl events came for process `ctx` (one of OTW's own) since
+/// it last asked; they are handled.
+pub fn take_events(ctx: &ApiContext) -> bool {
+    let me = pid(ctx);
+    with(|s| {
+        let Some(p) = s.processes.get_mut(&me) else { return false };
+        let n = p.events.len();
+        p.events.clear();
+        PENDING.fetch_sub(n.min(PENDING.load(Ordering::SeqCst)), Ordering::SeqCst);
+        n > 0
+    })
+}
+
+/// `cls`: the screen buffer `handle` names is cleared.
+pub fn clear(ctx: &ApiContext, handle: u32) {
+    let me = pid(ctx);
+    with(|s| {
+        if let Some(Target::Screen(console, screen)) = s.target(me, handle) {
+            if let Some(sc) = s.consoles.get_mut(&console).and_then(|c| c.screens.get_mut(&screen)) {
+                sc.clear();
+            }
+        }
+    });
+}
+
+/// The title of process `ctx`'s console.
+pub fn set_title(ctx: &ApiContext, title: &str) {
+    let me = pid(ctx);
+    with(|s| {
+        if let Some(c) = s.console_of(me).and_then(|c| s.consoles.get_mut(&c)) {
+            c.title = title.encode_utf16().collect();
+            c.screen_mut().generation += 1;
+        }
+    });
+}
+
 // ── Processes starting ──
 
 /// A process `parent` creates: what it gets of a console follows its
@@ -656,7 +693,8 @@ fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<ApiOutcome>
     let me = pid(ctx);
     let (events, handlers, internal) = with(|s| {
         let p = s.processes.get_mut(&me)?;
-        if p.events.is_empty() {
+        // OTW's own programs take theirs themselves (`take_events`).
+        if p.events.is_empty() || p.internal {
             return None;
         }
         let events: Vec<u32> = p.events.drain(..).collect();
@@ -692,7 +730,7 @@ fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<ApiOutcome>
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "AllocConsole" | "FreeConsole" | "GetConsoleWindow" | "GetConsoleCP" | "GetConsoleOutputCP" | "OTW_ConHost" => 0,
+        "AllocConsole" | "FreeConsole" | "GetConsoleWindow" | "GetConsoleCP" | "GetConsoleOutputCP" | "OTW_ConHost" | "OTW_Cmd" => 0,
         "AttachConsole" | "SetConsoleCP" | "SetConsoleOutputCP" | "FlushConsoleInputBuffer" | "SetConsoleActiveScreenBuffer"
         | "SetConsoleTitleA" | "SetConsoleTitleW" | "GetLargestConsoleWindowSize" | "GetConsoleDisplayMode"
         | "GetConsoleSelectionInfo" | "GetNumberOfConsoleMouseButtons" | "VerifyConsoleIoHandle" | "ClosePseudoConsole"
@@ -839,6 +877,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     match name {
         // OTW's own console programs.
         "OTW_ConHost" => Some(host::program(ctx, memory, count)),
+        "OTW_Cmd" => Some(cmdhost::program(ctx, memory, count)),
         // ── Consoles and processes ──
         "AllocConsole" => {
             let title = String::from_utf8_lossy(&ctx.shared.borrow().program_path).into_owned();

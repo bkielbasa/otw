@@ -1,0 +1,586 @@
+//! OTW's `CMD.EXE`: the command interpreter (`win32::cmd`) running as a
+//! console program of its own, on the Win32 API of its process — files
+//! through FindFirstFile, CreateFile and the like, programs through
+//! CreateProcess, the console through ReadConsole and WriteConsole — so
+//! that what it starts, redirects and pipes behaves as with any other
+//! program.
+//!
+//! Text inside the interpreter is UTF-8; the console gets it as UTF-16,
+//! files and pipes as UTF-8, file names in the ANSI code page.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use crate::win32::cmd::host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenMode, Process, Stamp, StartInfo, Volume};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+/// Where the calls keep their strings and structures (allocated once).
+const SCRATCH: u32 = 0x1_0000;
+
+pub struct Win32Host<'a> {
+    ctx: &'a ApiContext,
+    memory: &'a mut dyn GuestMemory,
+    /// Scratch memory in the process: strings, structures, buffers.
+    scratch: u32,
+}
+
+const INFINITE: u32 = u32::MAX;
+const GENERIC_READ: u32 = 0x8000_0000;
+const GENERIC_WRITE: u32 = 0x4000_0000;
+const STARTF_USESTDHANDLES: u32 = 0x100;
+const CREATE_NEW_CONSOLE: u32 = 0x10;
+
+impl<'a> Win32Host<'a> {
+    pub fn new(ctx: &'a ApiContext, memory: &'a mut dyn GuestMemory) -> Self {
+        let scratch = ctx.shared.borrow_mut().heap.alloc(SCRATCH).unwrap_or(0);
+        Self { ctx, memory, scratch }
+    }
+
+    /// A KERNEL32 call, as the program would make it.
+    fn api(&mut self, name: &str, args: &[u32]) -> u32 {
+        let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), false);
+        SystemCalls::call(self.ctx, self.memory, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).map(|o| o.value).unwrap_or(0)
+    }
+
+    fn last_error(&self) -> u32 {
+        self.ctx.shared.borrow().last_error
+    }
+
+    fn error(&self) -> Error {
+        error_of(self.last_error())
+    }
+
+    /// Where in the scratch memory: strings at 0 and 0x400, structures at
+    /// 0x800, buffers from 0x1000.
+    fn at(&self, offset: u32) -> u32 {
+        self.scratch + offset
+    }
+
+    fn put_path(&mut self, offset: u32, path: &str) -> u32 {
+        let mut bytes = crate::win32::unicode::string_to_ansi(path);
+        bytes.truncate(0x3FF);
+        bytes.push(0);
+        let va = self.at(offset);
+        let _ = self.memory.write_bytes(va, &bytes);
+        va
+    }
+
+    fn console(&mut self, handle: Handle) -> bool {
+        crate::win32::console::is_console(self.ctx, handle.0 as u32)
+    }
+
+    /// A SECURITY_ATTRIBUTES that makes handles inheritable.
+    fn inheritable(&mut self) -> u32 {
+        let va = self.at(0x900);
+        let _ = self.memory.write_bytes(va, &[12, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+        va
+    }
+
+    fn find(&mut self, pattern: &str) -> Result<Vec<DirEntry>, Error> {
+        let path = self.put_path(0, pattern);
+        let data = self.at(0x800);
+        let find = self.api("FindFirstFileA", &[path, data]);
+        if find == u32::MAX {
+            return Err(self.error());
+        }
+        let mut out = Vec::new();
+        loop {
+            let bytes = self.memory.read_bytes(data, 320).unwrap_or_default();
+            if bytes.len() == 320 {
+                out.push(find_entry(&bytes));
+            }
+            if self.api("FindNextFileA", &[find, data]) == 0 {
+                break;
+            }
+        }
+        self.api("FindClose", &[find]);
+        Ok(out)
+    }
+}
+
+fn error_of(code: u32) -> Error {
+    match code {
+        2 | 18 => Error::FileNotFound,
+        3 => Error::PathNotFound,
+        5 => Error::AccessDenied,
+        80 | 183 => Error::AlreadyExists,
+        145 => Error::DirNotEmpty,
+        123 | 161 => Error::InvalidName,
+        32 | 33 => Error::SharingViolation,
+        39 | 112 => Error::DiskFull,
+        193 | 216 => Error::NotExecutable,
+        0 => Error::Other("The operation failed.".into()),
+        code => Error::Other(format!("The operation failed (error {code}).")),
+    }
+}
+
+/// A FILETIME (100 ns since 1601) as a time of day.
+pub fn stamp_of(filetime: u64) -> Stamp {
+    let total = filetime / 10_000; // milliseconds
+    let ms = total % 1000;
+    let seconds = total / 1000;
+    let days = (seconds / 86_400) as i64 - 134_774; // to 1970-01-01
+    let rem = seconds % 86_400;
+    // Days to a civil date.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+    Stamp {
+        year: year.clamp(1601, 30827) as u16,
+        month: month as u8,
+        day: day as u8,
+        hour: (rem / 3600) as u8,
+        minute: ((rem / 60) % 60) as u8,
+        second: (rem % 60) as u8,
+        centisecond: (ms / 10) as u8,
+    }
+}
+
+/// A WIN32_FIND_DATAA as a directory entry.
+fn find_entry(bytes: &[u8]) -> DirEntry {
+    let u32_at = |i: usize| u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+    let name_at = |from: usize, len: usize| {
+        let raw = &bytes[from..from + len];
+        let end = raw.iter().position(|&b| b == 0).unwrap_or(len);
+        crate::win32::unicode::ansi_to_string(&raw[..end])
+    };
+    let write = u32_at(20) as u64 | (u32_at(24) as u64) << 32;
+    let short = name_at(304, 14);
+    DirEntry {
+        name: name_at(44, 260),
+        short_name: (!short.is_empty()).then_some(short),
+        meta: Metadata { attributes: u32_at(0), size: (u32_at(28) as u64) << 32 | u32_at(32) as u64, modified: stamp_of(write) },
+    }
+}
+
+impl Host for Win32Host<'_> {
+    fn environment(&mut self) -> Vec<(String, String)> {
+        crate::win32::env::block(self.ctx)
+            .into_iter()
+            .filter_map(|entry| {
+                // `=C:=C:\dir` keeps its leading `=`.
+                let at = entry.char_indices().skip(1).find(|&(_, c)| c == '=')?.0;
+                Some((entry[..at].to_string(), entry[at + 1..].to_string()))
+            })
+            .collect()
+    }
+
+    fn current_directory(&mut self) -> String {
+        crate::win32::unicode::ansi_to_string(&self.ctx.shared.borrow().current_dir)
+    }
+
+    fn current_directory_changed(&mut self, path: &str) {
+        let va = self.put_path(0, path);
+        self.api("SetCurrentDirectoryA", &[va]);
+    }
+
+    fn now(&mut self) -> Stamp {
+        let st = self.at(0x800);
+        self.api("GetLocalTime", &[st]);
+        let b = self.memory.read_bytes(st, 16).unwrap_or_else(|| vec![0; 16]);
+        let w = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+        Stamp {
+            year: w(0),
+            month: w(2) as u8,
+            day: w(6) as u8,
+            hour: w(8) as u8,
+            minute: w(10) as u8,
+            second: w(12) as u8,
+            centisecond: (w(14) / 10) as u8,
+        }
+    }
+
+    fn metadata(&mut self, path: &str) -> Result<Metadata, Error> {
+        let trimmed = path.trim_end_matches('\\');
+        if trimmed.len() <= 2 {
+            // A drive's root.
+            let va = self.put_path(0, &format!("{trimmed}\\"));
+            let attributes = self.api("GetFileAttributesA", &[va]);
+            if attributes == u32::MAX {
+                return Err(Error::PathNotFound);
+            }
+            return Ok(Metadata { attributes: attr::DIRECTORY, ..Metadata::default() });
+        }
+        if trimmed.contains(['*', '?']) {
+            return Err(Error::InvalidName);
+        }
+        match self.find(trimmed)?.into_iter().next() {
+            Some(entry) => Ok(entry.meta),
+            None => Err(Error::FileNotFound),
+        }
+    }
+
+    fn list_dir(&mut self, path: &str) -> Result<Vec<DirEntry>, Error> {
+        let pattern = format!("{}\\*", path.trim_end_matches('\\'));
+        match self.find(&pattern) {
+            Ok(entries) => Ok(entries.into_iter().filter(|e| e.name != "." && e.name != "..").collect()),
+            // An empty directory.
+            Err(Error::FileNotFound) => Ok(Vec::new()),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn create_dir(&mut self, path: &str) -> Result<(), Error> {
+        let va = self.put_path(0, path);
+        if self.api("CreateDirectoryA", &[va, 0]) != 0 { Ok(()) } else { Err(self.error()) }
+    }
+
+    fn remove_dir(&mut self, path: &str) -> Result<(), Error> {
+        let va = self.put_path(0, path);
+        if self.api("RemoveDirectoryA", &[va]) != 0 { Ok(()) } else { Err(self.error()) }
+    }
+
+    fn remove_file(&mut self, path: &str) -> Result<(), Error> {
+        let va = self.put_path(0, path);
+        if self.api("DeleteFileA", &[va]) != 0 { Ok(()) } else { Err(self.error()) }
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        let a = self.put_path(0, from);
+        let b = self.put_path(0x400, to);
+        if self.api("MoveFileA", &[a, b]) != 0 { Ok(()) } else { Err(self.error()) }
+    }
+
+    fn copy_file(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        let a = self.put_path(0, from);
+        let b = self.put_path(0x400, to);
+        if self.api("CopyFileA", &[a, b, 0]) != 0 { Ok(()) } else { Err(self.error()) }
+    }
+
+    fn volume(&mut self, drive: char) -> Option<Volume> {
+        let root = self.put_path(0, &format!("{drive}:\\"));
+        let (label, serial) = (self.at(0x400), self.at(0x800));
+        if self.api("GetVolumeInformationA", &[root, label, 64, serial, 0, 0, 0, 0]) == 0 {
+            return None;
+        }
+        let label = crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(self.memory, label));
+        let serial = self.memory.read_u32(serial).unwrap_or(0);
+        Some(Volume { label, serial, free_bytes: 0 })
+    }
+
+    fn std_handles(&mut self) -> [Handle; 3] {
+        [-10i32, -11, -12].map(|which| Handle(u64::from(self.api("GetStdHandle", &[which as u32]))))
+    }
+
+    fn open(&mut self, path: &str, mode: OpenMode) -> Result<Handle, Error> {
+        let va = self.put_path(0, path);
+        // Opened for programs to inherit (redirections).
+        let sa = self.inheritable();
+        let (access, disposition) = match mode {
+            OpenMode::Read => (GENERIC_READ, 3),  // OPEN_EXISTING
+            OpenMode::Write => (GENERIC_WRITE, 2), // CREATE_ALWAYS
+            OpenMode::Append => (GENERIC_WRITE, 4), // OPEN_ALWAYS
+        };
+        let handle = self.api("CreateFileA", &[va, access, 3, sa, disposition, 0x80, 0]);
+        if handle == u32::MAX || handle == 0 {
+            return Err(self.error());
+        }
+        if mode == OpenMode::Append {
+            self.api("SetFilePointer", &[handle, 0, 0, 2]);
+        }
+        Ok(Handle(u64::from(handle)))
+    }
+
+    fn open_null(&mut self) -> Handle {
+        self.open("NUL", OpenMode::Write).unwrap_or(Handle(0))
+    }
+
+    fn pipe(&mut self) -> Result<(Handle, Handle), Error> {
+        let out = self.at(0x800);
+        let sa = self.inheritable();
+        if self.api("CreatePipe", &[out, out + 4, sa, 0]) == 0 {
+            return Err(self.error());
+        }
+        let read = self.memory.read_u32(out).unwrap_or(0);
+        let write = self.memory.read_u32(out + 4).unwrap_or(0);
+        Ok((Handle(read as u64), Handle(write as u64)))
+    }
+
+    fn read(&mut self, handle: Handle, buf: &mut [u8]) -> Result<usize, Error> {
+        if handle.0 == 0 {
+            return Ok(0);
+        }
+        if self.console(handle) {
+            // One line, as UTF-8 (what is left of it waits for the next).
+            return Ok(match self.read_line(handle)? {
+                Some(line) => {
+                    let bytes = format!("{line}\r\n").into_bytes();
+                    let n = bytes.len().min(buf.len());
+                    buf[..n].copy_from_slice(&bytes[..n]);
+                    n
+                }
+                None => 0,
+            });
+        }
+        let chunk = buf.len().min(0x8000) as u32;
+        let (data, count) = (self.at(0x1000), self.at(0x900));
+        if self.api("ReadFile", &[handle.0 as u32, data, chunk, count, 0]) == 0 {
+            // A broken pipe is its end.
+            return match self.last_error() {
+                109 | 232 => Ok(0),
+                _ => Err(self.error()),
+            };
+        }
+        let n = self.memory.read_u32(count).unwrap_or(0) as usize;
+        let bytes = self.memory.read_bytes(data, n).unwrap_or_default();
+        buf[..n].copy_from_slice(&bytes);
+        Ok(n)
+    }
+
+    fn read_line(&mut self, handle: Handle) -> Result<Option<String>, Error> {
+        if !self.console(handle) {
+            // A byte at a time (the rest stays for programs reading after).
+            let mut line = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                if self.read(handle, &mut byte)? == 0 {
+                    if line.is_empty() {
+                        return Ok(None);
+                    }
+                    break;
+                }
+                if byte[0] == b'\n' {
+                    break;
+                }
+                line.push(byte[0]);
+            }
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            return Ok(Some(self.decode(&line)));
+        }
+        let (data, count) = (self.at(0x1000), self.at(0x900));
+        let mut units: Vec<u16> = Vec::new();
+        loop {
+            let _ = self.memory.write_u32(count, 0);
+            if self.api("ReadConsoleW", &[handle.0 as u32, data, 0x1000, count, 0]) == 0 {
+                return Ok(None);
+            }
+            let n = self.memory.read_u32(count).unwrap_or(0) as usize;
+            if n == 0 {
+                if self.last_error() == 995 {
+                    // Ctrl+C: the line is dropped; an empty one comes
+                    // back, for a new prompt.
+                    let _ = self.write(handle, b"^C\r\n");
+                    let _ = crate::win32::console::take_events(self.ctx);
+                    return Ok(Some(String::new()));
+                }
+                return Ok(None);
+            }
+            let bytes = self.memory.read_bytes(data, n * 2).unwrap_or_default();
+            units.extend(bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])));
+            if units.last() == Some(&0x0A) {
+                break;
+            }
+        }
+        let mut text = String::from_utf16_lossy(&units);
+        while text.ends_with(['\r', '\n']) {
+            text.pop();
+        }
+        // Ctrl+Z at the start of a line: the end of the input.
+        if text.starts_with('\u{1a}') {
+            return Ok(None);
+        }
+        Ok(Some(text))
+    }
+
+    fn write(&mut self, handle: Handle, bytes: &[u8]) -> Result<(), Error> {
+        if handle.0 == 0 {
+            return Ok(());
+        }
+        let console = self.console(handle);
+        let count = self.at(0x900);
+        let data = self.at(0x1000);
+        if console {
+            let units: Vec<u16> = self.decode(bytes).encode_utf16().collect();
+            for chunk in units.chunks(0x3000) {
+                let raw: Vec<u8> = chunk.iter().flat_map(|u| u.to_le_bytes()).collect();
+                let _ = self.memory.write_bytes(data, &raw);
+                self.api("WriteConsoleW", &[handle.0 as u32, data, chunk.len() as u32, count, 0]);
+            }
+            return Ok(());
+        }
+        for chunk in bytes.chunks(0x8000) {
+            let _ = self.memory.write_bytes(data, chunk);
+            if self.api("WriteFile", &[handle.0 as u32, data, chunk.len() as u32, count, 0]) == 0 {
+                return Err(self.error());
+            }
+        }
+        Ok(())
+    }
+
+    fn close(&mut self, handle: Handle) {
+        if handle.0 != 0 {
+            self.api("CloseHandle", &[handle.0 as u32]);
+        }
+    }
+
+    fn is_console(&mut self, handle: Handle) -> bool {
+        self.console(handle)
+    }
+
+    fn decode(&mut self, bytes: &[u8]) -> String {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => text.to_string(),
+            Err(_) => crate::win32::unicode::ansi_to_string(bytes),
+        }
+    }
+
+    fn start(&mut self, info: &StartInfo) -> Result<Process, Error> {
+        let program = self.put_path(0, info.program);
+        let line = {
+            let mut bytes = crate::win32::unicode::string_to_ansi(info.command_line);
+            bytes.truncate(0x7FFE);
+            bytes.push(0);
+            let va = self.at(0x4000);
+            let _ = self.memory.write_bytes(va, &bytes);
+            va
+        };
+        let directory = self.put_path(0x400, info.directory);
+        // The environment block: `name=value` strings, then an empty one.
+        let environment = {
+            let mut block = Vec::new();
+            for (name, value) in info.environment {
+                block.extend(crate::win32::unicode::string_to_ansi(&format!("{name}={value}")));
+                block.push(0);
+            }
+            block.push(0);
+            block.truncate(0x7FF0);
+            let va = self.at(0xC000);
+            let _ = self.memory.write_bytes(va, &block);
+            va
+        };
+        // STARTUPINFOA with the standard handles.
+        let startup = self.at(0xA00);
+        let mut si = vec![0u8; 68];
+        si[0] = 68;
+        if !info.new_console {
+            si[44..48].copy_from_slice(&STARTF_USESTDHANDLES.to_le_bytes());
+            for (i, handle) in [info.stdin, info.stdout, info.stdout].iter().enumerate() {
+                let handle = if i == 2 { info.stderr } else { *handle };
+                si[56 + 4 * i..60 + 4 * i].copy_from_slice(&(handle.0 as u32).to_le_bytes());
+            }
+        }
+        let _ = self.memory.write_bytes(startup, &si);
+        if let Some(title) = info.title {
+            let _ = title;
+        }
+        let process_info = self.at(0xA80);
+        let flags = if info.new_console { CREATE_NEW_CONSOLE } else { 0 };
+        let made = self.api("CreateProcessA", &[program, line, 0, 0, 1, flags, environment, directory, startup, process_info]);
+        if made == 0 {
+            return Err(self.error());
+        }
+        let process = self.memory.read_u32(process_info).unwrap_or(0);
+        let thread = self.memory.read_u32(process_info + 4).unwrap_or(0);
+        self.api("CloseHandle", &[thread]);
+        Ok(Process(process as u64))
+    }
+
+    fn wait(&mut self, process: Process) -> u32 {
+        let handle = process.0 as u32;
+        self.api("WaitForSingleObject", &[handle, INFINITE]);
+        let out = self.at(0x900);
+        self.api("GetExitCodeProcess", &[handle, out]);
+        let code = self.memory.read_u32(out).unwrap_or(0);
+        self.api("CloseHandle", &[handle]);
+        code
+    }
+
+    fn release(&mut self, process: Process) {
+        self.api("CloseHandle", &[process.0 as u32]);
+    }
+
+    fn clear_screen(&mut self, handle: Handle) {
+        crate::win32::console::clear(self.ctx, handle.0 as u32);
+    }
+
+    fn set_title(&mut self, title: &str) {
+        crate::win32::console::set_title(self.ctx, title);
+    }
+
+    fn interrupted(&mut self) -> bool {
+        crate::win32::console::take_events(self.ctx)
+    }
+}
+
+/// The command line after the program's own name.
+pub fn arguments(line: &str) -> &str {
+    let line = line.trim_start();
+    let rest = match line.strip_prefix('"') {
+        Some(quoted) => quoted.find('"').map_or("", |end| &quoted[end + 1..]),
+        None => line.find([' ', '\t']).map_or("", |end| &line[end..]),
+    };
+    rest.trim_start()
+}
+
+/// `CMD.EXE`'s program.
+pub fn program(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: usize) -> ApiOutcome {
+    let line = crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(memory, ctx.command_line_va));
+    let pid = ctx.shared.borrow().pid;
+    crate::win32::console::set_internal(pid);
+    let code = {
+        let mut host = Win32Host::new(ctx, memory);
+        if crate::win32::console::console_of(pid).is_some() {
+            host.set_title("Command Prompt");
+        }
+        let mut cmd = crate::win32::cmd::Cmd::new(&mut host);
+        cmd.main(arguments(&line))
+    };
+    crate::win32::registry::flush();
+    ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn the_arguments_after_the_program() {
+        assert_eq!(arguments("\"C:\\WINDOWS\\SYSTEM\\CMD.EXE\" /c dir"), "/c dir");
+        assert_eq!(arguments("cmd.exe /k echo hi"), "/k echo hi");
+        assert_eq!(arguments("CMD.EXE"), "");
+    }
+
+    #[test]
+    fn file_times() {
+        // 2024-02-29 13:45:30.25 UTC.
+        let unix = 1_709_214_330u64;
+        let filetime = (unix + 11_644_473_600) * 10_000_000 + 2_500_000;
+        assert_eq!(stamp_of(filetime), Stamp { year: 2024, month: 2, day: 29, hour: 13, minute: 45, second: 30, centisecond: 25 });
+    }
+
+    #[test]
+    fn errors_as_cmd_tells_them() {
+        assert_eq!(error_of(2), Error::FileNotFound);
+        assert_eq!(error_of(3), Error::PathNotFound);
+        assert_eq!(error_of(145), Error::DirNotEmpty);
+    }
+
+    #[test]
+    fn find_data_entries() {
+        let mut bytes = vec![0u8; 320];
+        bytes[0] = 0x20;
+        bytes[32..36].copy_from_slice(&1234u32.to_le_bytes());
+        bytes[44..53].copy_from_slice(b"FILE.TXT\0");
+        let entry = find_entry(&bytes);
+        assert_eq!(entry.name, "FILE.TXT");
+        assert_eq!(entry.meta.size, 1234);
+        assert_eq!(entry.meta.attributes, attr::ARCHIVE);
+        assert_eq!(entry.short_name, None);
+    }
+}
