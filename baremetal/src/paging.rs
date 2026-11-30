@@ -12,7 +12,10 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use core::sync::atomic::AtomicBool;
 
-use crate::protection::{is_user_range, kernel_page_bits, user_page_entry, KernelPage, NO_EXECUTE, PRESENT, SHARED, USER, WRITABLE};
+use crate::protection::{
+    copied_entry, copy_on_write_entry, is_user_range, kernel_page_bits, needs_copy, user_page_entry, KernelPage, NO_EXECUTE, PRESENT, SHARED,
+    USER, WRITABLE,
+};
 
 pub const DIRECT_BASE: u64 = 0xFFFF_8000_0000_0000;
 
@@ -471,6 +474,51 @@ impl AddressSpace {
         true
     }
 
+    /// Map the pages at `pages` (frames others map too: a shared image)
+    /// from `address` copy-on-write: read-only until written. Pages already
+    /// there are given back.
+    pub fn map_copy_on_write(&self, address: u64, pages: &[u64]) -> bool {
+        self.unmap(address, pages.len() as u64 * 4096);
+        let mut offset = 0;
+        for &page in pages {
+            let Some(entry) = self.entry(address + offset, true) else { return false };
+            unsafe {
+                *entry = copy_on_write_entry(page) | if self.keeps_data_from_running() { NO_EXECUTE } else { 0 };
+                asm!("invlpg [{}]", in(reg) address + offset);
+            }
+            offset += 4096;
+        }
+        true
+    }
+
+    /// Make the page at `address` writable if it is a copy-on-write page:
+    /// a copy of the shared frame of this process's own. False when it is
+    /// not mapped or no memory is left for the copy.
+    pub fn copy_on_write(&self, address: u64) -> bool {
+        let Some(entry) = self.entry(address, false) else { return false };
+        let old = unsafe { *entry };
+        if old & PRESENT == 0 {
+            return false;
+        }
+        if !needs_copy(old) {
+            // Writable already (another CPU copied it meanwhile), or not.
+            return old & WRITABLE != 0;
+        }
+        let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
+        let frame = unsafe { alloc::alloc::alloc(layout) };
+        if frame.is_null() {
+            return false;
+        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(to_virtual(old & ADDRESS) as *const u8, frame, 4096);
+            *entry = copied_entry(old, to_physical(frame as u64));
+            asm!("invlpg [{}]", in(reg) address & !0xFFF);
+        }
+        // Other CPUs running the program still see the shared frame.
+        shootdown();
+        true
+    }
+
     /// Where the kernel reaches the byte at `address`, if mapped.
     pub fn translate(&self, address: u64) -> Option<*mut u8> {
         let entry = self.entry(address, false)?;
@@ -495,12 +543,21 @@ impl AddressSpace {
         true
     }
 
+    /// Where the kernel writes the byte at `address` for the program: a
+    /// copy-on-write page is copied first.
+    pub fn translate_for_write(&self, address: u64) -> Option<*mut u8> {
+        if !self.copy_on_write(address) {
+            return None;
+        }
+        self.translate(address)
+    }
+
     /// Copy into the process's memory.
     pub fn write(&self, address: u64, bytes: &[u8]) -> bool {
         let mut done = 0;
         while done < bytes.len() {
             let at = address + done as u64;
-            let Some(pointer) = self.translate(at) else { return false };
+            let Some(pointer) = self.translate_for_write(at) else { return false };
             let n = (bytes.len() - done).min(4096 - (at & 0xFFF) as usize);
             unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr().add(done), pointer, n) };
             done += n;

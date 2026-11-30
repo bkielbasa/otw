@@ -277,36 +277,28 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let Some(view) = view else {
                 return ok(0);
             };
-            let mut contents = vec![0u8; length as usize];
             if file == 0 {
                 // Memory shared through the paging file: what the views
                 // wrote (views of one section are synchronised when one is
                 // mapped or unmapped).
+                let mut contents = vec![0u8; length as usize];
                 sync_section_views(ctx, memory, args[0]);
                 if let Some(bytes) = ctx.shared.borrow().section_bytes.get(&args[0]) {
                     let start = (offset as usize).min(bytes.len());
                     let end = (start + length as usize).min(bytes.len());
                     contents[..end - start].copy_from_slice(&bytes[start..end]);
                 }
-            }
-            if file != 0 {
-                use std::io::{Read, Seek, SeekFrom};
-                let mut shared = ctx.shared.borrow_mut();
-                if let Some(handle) = shared.files.get_mut(&file) {
-                    let position = handle.stream_position().unwrap_or(0);
-                    if handle.seek(SeekFrom::Start(offset as u64)).is_ok() {
-                        let mut read = 0;
-                        while read < contents.len() {
-                            match handle.read(&mut contents[read..]) {
-                                Ok(0) | Err(_) => break,
-                                Ok(n) => read += n,
-                            }
-                        }
-                    }
-                    let _ = handle.seek(SeekFrom::Start(position));
+                let _ = memory.write_bytes(view, &contents);
+            } else if !map_shared_file_view(ctx, memory, file, view, offset, length) && !read_file_view(ctx, memory, file, view, offset, length) {
+                // No memory for its contents: the view fails, not the system.
+                if x64 {
+                    memory.unmap(view, length.max(1));
+                } else {
+                    ctx.shared.borrow_mut().heap.free(view);
                 }
+                ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
+                return ok(0);
             }
-            let _ = memory.write_bytes(view, &contents);
             ctx.shared.borrow_mut().mapped_views.insert(view, (args[0], offset, length));
             ok(view)
         }
@@ -425,6 +417,74 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 }
 
 /// Copy a view of a paging-file section back into the section.
+/// Read `length` bytes of the open file `file` from `offset` into `out`,
+/// a part at a time (Firefox maps its 50 MB omni.ja in every process: no
+/// copy of it all is made); what is past the end of the file stays as it
+/// is. False when a part cannot be written there.
+fn read_file_into(ctx: &ApiContext, file: u32, offset: u32, length: u32, out: &mut dyn FnMut(usize, &[u8]) -> bool) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    const PART: usize = 1 << 20;
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(handle) = shared.files.get_mut(&file) else { return true };
+    let position = handle.stream_position().unwrap_or(0);
+    let mut written = true;
+    if handle.seek(SeekFrom::Start(offset as u64)).is_ok() {
+        let mut part = vec![0u8; PART.min(length as usize)];
+        let mut done = 0;
+        while done < length as usize {
+            let want = (length as usize - done).min(PART);
+            let mut read = 0;
+            while read < want {
+                match handle.read(&mut part[read..want]) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => read += n,
+                }
+            }
+            if read == 0 {
+                break;
+            }
+            if !out(done, &part[..read]) {
+                written = false;
+                break;
+            }
+            done += read;
+        }
+    }
+    let _ = handle.seek(SeekFrom::Start(position));
+    written
+}
+
+/// A view of an open file, read into the process's memory at `view`.
+fn read_file_view<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, file: u32, view: u32, offset: u32, length: u32) -> bool {
+    read_file_into(ctx, file, offset, length, &mut |at, bytes| memory.write_bytes(view + at as u32, bytes).is_some())
+}
+
+/// A view of an open file whose pages every process mapping the same part
+/// of the same file shares (copy-on-write: what a process writes in a
+/// view stays its own, as views of files are never written back here).
+/// False where it cannot be shared.
+fn map_shared_file_view<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, file: u32, view: u32, offset: u32, length: u32) -> bool {
+    if !memory.can_share_pages() || view & 0xFFF != 0 || length < 1 << 20 {
+        return false;
+    }
+    let identity = {
+        let shared = ctx.shared.borrow();
+        let (Some(path), Some(metadata)) = (shared.file_paths.get(&file), shared.files.get(&file).and_then(|f| f.metadata().ok())) else {
+            return false;
+        };
+        format!("view {} {} {:?} {offset:#x}+{length:#x}", String::from_utf8_lossy(path).to_ascii_lowercase(), metadata.len(), metadata.modified().ok())
+    };
+    let pages = crate::kernel::memory::shared_pages(&identity, || {
+        let mut pages = crate::kernel::memory::SharedPages::new(length as usize)?;
+        read_file_into(ctx, file, offset, length, &mut |at, bytes| {
+            pages.write(at, bytes);
+            true
+        });
+        Some(pages)
+    });
+    pages.is_some_and(|pages| memory.map_shared_pages(view, &pages))
+}
+
 fn save_view<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mapping: u32, view: u32, offset: u32, length: u32) {
     let anonymous = ctx.shared.borrow().file_mappings.get(&mapping).is_some_and(|(file, _)| *file == 0);
     if !anonymous {
@@ -453,5 +513,110 @@ fn sync_section_views<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
         .collect();
     for (view, offset, length) in views {
         save_view(ctx, memory, mapping, view, offset, length);
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+    use crate::kernel::memory::SharedPages;
+
+    /// A 64-bit process's memory: bytes written, pages shared with it, and
+    /// whether it can share pages at all (or write anything).
+    #[derive(Default)]
+    struct Process {
+        bytes: std::collections::BTreeMap<u32, u8>,
+        shared: Vec<(u32, std::sync::Arc<SharedPages>)>,
+        sharing: bool,
+        full: bool,
+    }
+    impl GuestMemory for Process {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            if let Some((at, pages)) = self.shared.iter().find(|(at, pages)| va >= *at && ((va - at) as usize) < pages.len()) {
+                return Some(pages.read((va - at) as usize, len));
+            }
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            if self.full {
+                return None;
+            }
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn map_region(&mut self, preferred: u32, _size: u32) -> Option<u32> {
+            Some(preferred)
+        }
+        fn can_share_pages(&self) -> bool {
+            self.sharing
+        }
+        fn map_shared_pages(&mut self, va: u32, pages: &std::sync::Arc<SharedPages>) -> bool {
+            self.shared.push((va, pages.clone()));
+            true
+        }
+    }
+
+    /// A 64-bit process with `path` open as handle 0x500.
+    fn opened(path: &std::path::Path) -> ApiContext {
+        let ctx = ApiContext::default();
+        let mut shared = ctx.shared.borrow_mut();
+        shared.x64 = true;
+        shared.files.insert(0x500, std::fs::File::open(path).unwrap());
+        shared.file_paths.insert(0x500, format!("C:\\{}", path.file_name().unwrap().to_string_lossy()).into_bytes());
+        drop(shared);
+        ctx
+    }
+
+    /// MapViewOfFile of all of handle 0x500, read-only.
+    fn view(ctx: &ApiContext, memory: &mut Process) -> u32 {
+        let mapping = dispatch(ctx, memory, "CreateFileMappingW", &[0x500, 0, 2, 0, 0, 0]).unwrap().value;
+        dispatch(ctx, memory, "MapViewOfFile", &[mapping, 4, 0, 0, 0]).unwrap().value
+    }
+
+    fn archive(name: &str) -> (std::path::PathBuf, Vec<u8>) {
+        let path = std::env::temp_dir().join(format!("otw-{name}-{}.ja", std::process::id()));
+        let contents: Vec<u8> = (0..(3 << 20) + 123).map(|i: u32| (i * 31 % 251) as u8).collect();
+        std::fs::write(&path, &contents).unwrap();
+        (path, contents)
+    }
+
+    #[test]
+    fn processes_mapping_the_same_file_share_its_pages() {
+        // Every Firefox process maps its 50 MB omni.ja: one copy of it in
+        // memory, not one each (#77).
+        let (path, contents) = archive("shared-view");
+        let (first, second) = (opened(&path), opened(&path));
+        let mut first_memory = Process { sharing: true, ..Default::default() };
+        let mut second_memory = Process { sharing: true, ..Default::default() };
+        let at = view(&first, &mut first_memory);
+        assert_ne!(at, 0);
+        assert_ne!(view(&second, &mut second_memory), 0);
+        assert!(std::sync::Arc::ptr_eq(&first_memory.shared[0].1, &second_memory.shared[0].1), "the same pages");
+        assert_eq!(first_memory.read_bytes(at, contents.len()).unwrap(), contents);
+        assert!(first_memory.bytes.is_empty(), "nothing copied into the process");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_view_of_a_file_is_read_in_parts_and_fails_without_memory() {
+        let (path, contents) = archive("read-view");
+        let ctx = opened(&path);
+        let mut memory = Process::default();
+        let at = view(&ctx, &mut memory);
+        assert_eq!(memory.read_bytes(at, contents.len()).unwrap(), contents, "a process that cannot share gets the bytes");
+        // No memory for the bytes: the view fails (ERROR_NOT_ENOUGH_MEMORY),
+        // the system goes on.
+        let mut full = Process { full: true, ..Default::default() };
+        assert_eq!(view(&ctx, &mut full), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 8);
+        let _ = std::fs::remove_file(&path);
     }
 }

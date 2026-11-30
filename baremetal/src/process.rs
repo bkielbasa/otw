@@ -310,6 +310,9 @@ struct Runner {
     /// Memory shared between mappings (sections, and 64-bit memory above
     /// 4 GiB with its low alias), by address: size, alias, the memory.
     shared: RefCell<alloc::collections::BTreeMap<u64, (u64, Option<u64>, alloc::sync::Arc<memory::SharedMemory>)>>,
+    /// Pages mapped copy-on-write (DLL images, read-only views of files,
+    /// which other processes map too), by address: kept while mapped.
+    shared_pages: RefCell<alloc::collections::BTreeMap<u64, alloc::sync::Arc<memory::SharedPages>>>,
     /// The code the kernel put in the program's memory (import thunks and
     /// the machine code bound to imports): [start, end).
     code: Cell<(u64, u64)>,
@@ -500,6 +503,9 @@ impl Runner {
                 // A page to make (or one another CPU made meanwhile, as this
                 // one waited for the lock).
                 14 if regs.error & 1 == 0 && (self.space.is_mapped(regs.fault_address) || self.fault_in(regs.fault_address)) => None,
+                // A write to a page shared copy-on-write (a DLL's data): a
+                // copy of the process's own (or one another CPU made).
+                14 if regs.error & 3 == 3 && self.space.copy_on_write(regs.fault_address) => None,
                 // `sgdt`, `sidt`, `smsw`, ... with UMIP on: answered.
                 13 if regs.error == 0 && self.emulate_umip(regs) => None,
                 // `syscall` (NTDLL's stubs; `syscall` itself is switched
@@ -1212,6 +1218,7 @@ impl NativeMemory<'_> {
         *reserved = kept;
         drop(reserved);
         self.runner.space.unmap(start, end - start);
+        self.runner.shared_pages.borrow_mut().retain(|&va, pages| va + pages.len() as u64 <= start || va >= end);
         true
     }
 }
@@ -1246,7 +1253,7 @@ impl GuestMemory for NativeMemory<'_> {
         if va & 3 != 0 || !self.runner.touch(va, 4) {
             return None;
         }
-        let pointer = self.runner.space.translate(va)? as *mut u32;
+        let pointer = self.runner.space.translate_for_write(va)? as *mut u32;
         // The program's other threads change it on other CPUs.
         let atomic = unsafe { core::sync::atomic::AtomicU32::from_ptr(pointer) };
         Some(atomic.compare_exchange(current, new, core::sync::atomic::Ordering::SeqCst, core::sync::atomic::Ordering::SeqCst))
@@ -1337,6 +1344,26 @@ impl GuestMemory for NativeMemory<'_> {
     fn unmap_section(&mut self, va: u32) -> bool {
         let Some((size, _, _section)) = self.runner.shared.borrow_mut().remove(&(va as u64)) else { return false };
         self.unmap_range(va as u64, size);
+        true
+    }
+
+    fn can_share_pages(&self) -> bool {
+        true
+    }
+
+    fn map_shared_pages(&mut self, va: u32, pages: &alloc::sync::Arc<memory::SharedPages>) -> bool {
+        let va = va as u64;
+        let runner = self.runner;
+        let size = pages.len() as u64;
+        // Only into what the caller reserved.
+        if va & (PAGE - 1) != 0 || !runner.reserved.borrow().iter().any(|&(s, e)| va >= s && va + size <= e) {
+            return false;
+        }
+        let frames: Vec<u64> = (0..pages.len() / PAGE as usize).map(|i| crate::paging::to_physical(pages.page(i) as u64)).collect();
+        if !runner.space.map_copy_on_write(va, &frames) {
+            return false;
+        }
+        runner.shared_pages.borrow_mut().insert(va, pages.clone());
         true
     }
 
@@ -1711,6 +1738,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         recent: RefCell::new(alloc::collections::VecDeque::new()),
         unmapped: RefCell::new(alloc::collections::VecDeque::new()),
         shared: RefCell::new(alloc::collections::BTreeMap::new()),
+        shared_pages: RefCell::new(alloc::collections::BTreeMap::new()),
         code: Cell::new((0, 0)),
         data: RefCell::new(Vec::new()),
     };

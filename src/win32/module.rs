@@ -122,7 +122,7 @@ pub fn load_library<M: GuestMemory + ?Sized>(
     if subsystem_only(&file) {
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     }
-    let Some((guest_path, bytes)) = find_file(ctx, requested) else {
+    let Some((guest_path, bytes, identity)) = find_dll(ctx, requested) else {
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     };
@@ -152,8 +152,15 @@ pub fn load_library<M: GuestMemory + ?Sized>(
     let base = memory
         .map_region(image.image_base, image.size_of_image)
         .ok_or(8u32)?; // ERROR_NOT_ENOUGH_MEMORY
-    // Laid out and relocated a part at a time, straight into the process.
-    if !loader::map_image_into(&file, &image, memory, base).map_err(|_| 193u32)? {
+    // A big DLL's image is laid out once and its pages shared by the
+    // processes that load it at this base (copy-on-write); others are laid
+    // out and relocated a part at a time, straight into the process.
+    let shared = identity
+        .filter(|_| memory.can_share_pages() && flags & AS_DATAFILE == 0)
+        .and_then(|identity| shared_image(&file, &image, &identity, base));
+    if !shared.is_some_and(|pages| memory.map_shared_pages(base, &pages))
+        && !loader::map_image_into(&file, &image, memory, base).map_err(|_| 193u32)?
+    {
         return Err(8);
     }
     let mut module = LoadedModule::at(file.clone(), &image, base);
@@ -246,6 +253,18 @@ fn missing_dependency(ctx: &ApiContext, image: &PeImage) -> Option<dlls::Missing
     })
 }
 
+/// The pages of `image` laid out and relocated for `base`, shared by every
+/// process that maps that file there (`identity`: its path, size and
+/// time). None when there is no memory for them.
+pub fn shared_image(file: &str, image: &PeImage, identity: &str, base: u32) -> Option<std::sync::Arc<crate::kernel::memory::SharedPages>> {
+    use crate::kernel::memory::{shared_pages, FillPages, SharedPages};
+    shared_pages(&format!("image {identity} at {base:#x}"), || {
+        let mut pages = SharedPages::new(image.size_of_image as usize)?;
+        let filled = loader::map_image_into(file, image, &mut FillPages { pages: &mut pages, base }, base).ok()?;
+        filled.then_some(pages)
+    })
+}
+
 fn trace() -> bool {
     std::env::var_os("OTW_TRACE_MODULES").is_some()
 }
@@ -293,6 +312,12 @@ pub const SYSTEM_FOLDERS: [&str; 3] = ["C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS\\SYST
 
 /// The DLL's guest path and contents, searched for as Windows does.
 fn find_file(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>)> {
+    find_dll(ctx, requested).map(|(guest, bytes, _)| (guest, bytes))
+}
+
+/// `find_file`, and for a big DLL what tells its file apart (path, size,
+/// time), under which processes share its image (`load_library`).
+fn find_dll(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>, Option<String>)> {
     let has_dir = requested.contains(['\\', '/', ':']);
     let mut candidates: Vec<Vec<u8>> = Vec::new();
     let last = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
@@ -329,8 +354,8 @@ fn find_file(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, std::sync::A
         let Some(host) = crt::host_path_in(ctx, &guest) else {
             continue;
         };
-        if let Some(bytes) = read_dll(&host) {
-            return Some((guest, bytes));
+        if let Some((bytes, identity)) = read_dll(&host) {
+            return Some((guest, bytes, identity));
         }
     }
     None
@@ -358,17 +383,18 @@ fn file_cache() -> std::sync::MutexGuard<'static, std::collections::HashMap<std:
 /// big ones are read once and shared, never copied (a copy of xul.dll for
 /// every process that loads it ran a 3 GiB machine out of memory), while
 /// the file is unchanged.
-fn read_dll(host: &std::path::Path) -> Option<std::sync::Arc<Vec<u8>>> {
+fn read_dll(host: &std::path::Path) -> Option<(std::sync::Arc<Vec<u8>>, Option<String>)> {
     let metadata = std::fs::metadata(host).ok()?;
     if !metadata.is_file() {
         return None;
     }
     let (len, modified) = (metadata.len(), metadata.modified().ok());
     if len < CACHE_FROM {
-        return std::fs::read(host).ok().map(std::sync::Arc::new);
+        return std::fs::read(host).ok().map(|bytes| (std::sync::Arc::new(bytes), None));
     }
+    let identity = Some(format!("{host:?} {len} {modified:?}"));
     if let Some(cached) = file_cache().get(host).filter(|c| c.len == len && c.modified == modified) {
-        return Some(cached.bytes.clone());
+        return Some((cached.bytes.clone(), identity));
     }
     let bytes = std::sync::Arc::new(std::fs::read(host).ok()?);
     let mut cache = file_cache();
@@ -376,7 +402,7 @@ fn read_dll(host: &std::path::Path) -> Option<std::sync::Arc<Vec<u8>>> {
     if used + len <= CACHE_LIMIT {
         cache.insert(host.to_path_buf(), CachedFile { len, modified, bytes: bytes.clone() });
     }
-    Some(bytes)
+    Some((bytes, identity))
 }
 
 /// An export of a genuine module, following forwarders.
@@ -503,20 +529,23 @@ mod tests {
         let path = dir.join("big.dll");
         let first = vec![1u8; CACHE_FROM as usize + 10];
         std::fs::write(&path, &first).unwrap();
-        let read = read_dll(&path).unwrap();
+        let (read, identity) = read_dll(&path).unwrap();
         assert_eq!(*read, first);
         assert!(file_cache().contains_key(&path));
         // Read again, it is the same bytes, not a copy of them (#77).
-        let again = read_dll(&path).unwrap();
+        let (again, same) = read_dll(&path).unwrap();
         assert!(std::sync::Arc::ptr_eq(&read, &again));
-        // A changed file (another size) is read again.
+        assert!(identity.is_some() && identity == same, "the same file is told by the same identity");
+        // A changed file (another size) is read again, and is another file.
         let second = vec![2u8; CACHE_FROM as usize + 20];
         std::fs::write(&path, &second).unwrap();
-        assert_eq!(*read_dll(&path).unwrap(), second);
-        // Small files are not kept.
+        let (changed, other) = read_dll(&path).unwrap();
+        assert_eq!(*changed, second);
+        assert_ne!(other, identity);
+        // Small files are not kept (nor shared).
         let small = dir.join("small.dll");
         std::fs::write(&small, b"MZ").unwrap();
-        assert_eq!(*read_dll(&small).unwrap(), b"MZ");
+        assert_eq!(read_dll(&small).unwrap(), (std::sync::Arc::new(b"MZ".to_vec()), None));
         assert!(!file_cache().contains_key(&small));
         assert!(read_dll(&dir).is_none());
         file_cache().remove(&path);
@@ -545,6 +574,78 @@ mod tests {
         fn map_region(&mut self, preferred: u32, _size: u32) -> Option<u32> {
             Some(preferred)
         }
+    }
+
+    /// A 64-bit process's memory that can map shared pages: what it was
+    /// given, by address.
+    #[derive(Default)]
+    struct Sharing {
+        memory: Roomy,
+        shared: Vec<(u32, std::sync::Arc<crate::kernel::memory::SharedPages>)>,
+    }
+    impl GuestMemory for Sharing {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            match self.shared.iter().find(|(at, pages)| va >= *at && ((va - at) as usize) < pages.len()) {
+                Some((at, pages)) if !self.memory.0.contains_key(&va) => Some(pages.read((va - at) as usize, len)),
+                _ => self.memory.read_bytes(va, len),
+            }
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn map_region(&mut self, preferred: u32, _size: u32) -> Option<u32> {
+            Some(preferred)
+        }
+        fn can_share_pages(&self) -> bool {
+            true
+        }
+        fn map_shared_pages(&mut self, va: u32, pages: &std::sync::Arc<crate::kernel::memory::SharedPages>) -> bool {
+            self.shared.push((va, pages.clone()));
+            true
+        }
+    }
+
+    #[test]
+    fn processes_loading_a_big_dll_share_its_laid_out_image() {
+        // Every Firefox process loads the 181 MB xul.dll: one copy of its
+        // image, mapped copy-on-write into each (#77), not one each.
+        let root = std::env::temp_dir().join(format!("otw-shared-image-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("APP")).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let mut big = pe(true, true, &[], &["f"]);
+        big.resize(CACHE_FROM as usize + 0x1000, 0);
+        std::fs::write(root.join("APP/big.dll"), &big).unwrap();
+        std::fs::write(root.join("APP/small.dll"), pe(true, true, &[], &["f"])).unwrap();
+        let process = || {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = true;
+            ctx.shared.borrow_mut().program_path = b"C:\\APP\\APP.EXE".to_vec();
+            (ctx, Sharing::default())
+        };
+        let (first, mut first_memory) = process();
+        let (second, mut second_memory) = process();
+        let base = load_library(&first, &mut first_memory, "C:\\APP\\big.dll", 0).expect("loads");
+        assert_eq!(load_library(&second, &mut second_memory, "C:\\APP\\big.dll", 0), Ok(base));
+        let (at, pages) = &first_memory.shared[0];
+        assert_eq!(*at, base);
+        assert!(std::sync::Arc::ptr_eq(pages, &second_memory.shared[0].1), "the same pages, not a copy each");
+        assert_eq!(pages.read(0, 2), b"MZ", "the image laid out");
+        assert_eq!(first_memory.read_bytes(base, 2).unwrap(), b"MZ");
+        assert!(first_memory.memory.0.len() < 0x1000, "nothing of the image copied into the process");
+        // A small DLL is written in as before.
+        let small = load_library(&first, &mut first_memory, "C:\\APP\\small.dll", 0).expect("loads");
+        assert_eq!(first_memory.shared.len(), 1);
+        assert_eq!(first_memory.memory.read_bytes(small, 2).unwrap(), b"MZ");
+        file_cache().remove(&root.join("APP/big.dll"));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

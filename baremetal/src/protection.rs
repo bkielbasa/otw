@@ -141,9 +141,56 @@ pub fn user_page_entry(physical: u64, shared: bool) -> u64 {
     physical | PRESENT | WRITABLE | USER | if shared { SHARED } else { 0 }
 }
 
+/// Ours: a frame shared copy-on-write (a DLL's image, a read-only view of
+/// a file, which every process maps): mapped read-only, and the first
+/// write to it, by the program or by the kernel for it, gives the process
+/// a copy of its own.
+pub const COPY_ON_WRITE: u64 = 1 << 10;
+
+/// The entry for a page of `physical` shared copy-on-write.
+pub fn copy_on_write_entry(physical: u64) -> u64 {
+    physical | PRESENT | USER | SHARED | COPY_ON_WRITE
+}
+
+/// Whether the page of `entry` must be copied before it is written.
+pub fn needs_copy(entry: u64) -> bool {
+    entry & (PRESENT | COPY_ON_WRITE) == PRESENT | COPY_ON_WRITE
+}
+
+/// The entry of a copy-on-write page (`old`) once copied to `physical`:
+/// the process's own frame, writable, as executable as it was.
+pub fn copied_entry(old: u64, physical: u64) -> u64 {
+    physical | PRESENT | WRITABLE | USER | (old & NO_EXECUTE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ADDRESS_BITS: u64 = 0x000F_FFFF_FFFF_F000;
+
+    #[test]
+    fn a_shared_page_is_read_only_until_written_then_the_processs_own() {
+        let shared = copy_on_write_entry(0x1234_5000);
+        assert_eq!(shared & WRITABLE, 0, "a write faults");
+        assert_ne!(shared & SHARED, 0, "unmapping it frees no frame others map");
+        assert_ne!(shared & USER, 0);
+        assert!(needs_copy(shared));
+        assert!(needs_copy(shared | NO_EXECUTE));
+        // Copied, it is a writable frame of the process's own (freed with
+        // it), executable or not as before.
+        let copied = copied_entry(shared, 0x6789_A000);
+        assert_eq!(copied & ADDRESS_BITS, 0x6789_A000);
+        assert_ne!(copied & WRITABLE, 0);
+        assert_eq!(copied & (SHARED | COPY_ON_WRITE), 0);
+        assert!(!needs_copy(copied));
+        assert_eq!(copied & NO_EXECUTE, 0);
+        assert_ne!(copied_entry(shared | NO_EXECUTE, 0x6789_A000) & NO_EXECUTE, 0);
+        // Pages of the process's own and other shared memory never are.
+        assert!(!needs_copy(user_page_entry(0x1000, false)));
+        assert!(!needs_copy(user_page_entry(0x1000, true)));
+        assert!(!needs_copy(0));
+    }
 
     #[test]
     fn user_ranges_stay_in_the_lower_half() {

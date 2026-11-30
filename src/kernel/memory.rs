@@ -204,6 +204,136 @@ impl Drop for SharedMemory {
     }
 }
 
+/// Pages several processes map copy-on-write: a big DLL's laid-out image
+/// (every Firefox process loads the same 181 MB xul.dll at the same base),
+/// a read-only view of a file (Firefox's 50 MB omni.ja). Each page is an
+/// allocation of its own, so no large contiguous block is needed, and a
+/// page a process writes becomes a private copy (the runner's part).
+pub struct SharedPages {
+    pages: Vec<*mut u8>,
+}
+
+// SAFETY: the pages are written only while being filled, before any
+// process maps them; afterwards they are only read (a write copies).
+unsafe impl Send for SharedPages {}
+unsafe impl Sync for SharedPages {}
+
+const PAGE_LAYOUT: core::alloc::Layout = match core::alloc::Layout::from_size_align(0x1000, 0x1000) {
+    Ok(layout) => layout,
+    Err(_) => panic!("page layout"),
+};
+
+impl SharedPages {
+    /// Zeroed pages for `size` bytes; None (nothing kept) when memory runs
+    /// out.
+    pub fn new(size: usize) -> Option<Self> {
+        let count = size.div_ceil(0x1000);
+        let mut pages = Self { pages: Vec::new() };
+        pages.pages.try_reserve_exact(count).ok()?;
+        for _ in 0..count {
+            // SAFETY: a page-sized, page-aligned layout.
+            let page = unsafe { alloc::alloc::alloc_zeroed(PAGE_LAYOUT) };
+            if page.is_null() {
+                return None; // `pages` frees what was made
+            }
+            pages.pages.push(page);
+        }
+        Some(pages)
+    }
+
+    /// The size in bytes (whole pages).
+    pub fn len(&self) -> usize {
+        self.pages.len() * 0x1000
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pages.is_empty()
+    }
+
+    /// Page `index`'s memory.
+    pub fn page(&self, index: usize) -> *mut u8 {
+        self.pages[index]
+    }
+
+    /// Copy `bytes` in from `offset` (while being filled); what falls past
+    /// the end is dropped.
+    pub fn write(&mut self, offset: usize, bytes: &[u8]) {
+        let mut done = 0;
+        while done < bytes.len() && offset + done < self.len() {
+            let at = offset + done;
+            let n = (bytes.len() - done).min(0x1000 - at % 0x1000);
+            // SAFETY: inside page `at / 0x1000`, which this value owns.
+            unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr().add(done), self.pages[at / 0x1000].add(at % 0x1000), n) };
+            done += n;
+        }
+    }
+
+    /// A copy of `len` bytes from `offset` (zeros past the end).
+    pub fn read(&self, offset: usize, len: usize) -> Vec<u8> {
+        let mut out = vec![0u8; len];
+        let mut done = 0;
+        while done < len && offset + done < self.len() {
+            let at = offset + done;
+            let n = (len - done).min(0x1000 - at % 0x1000);
+            // SAFETY: inside page `at / 0x1000`.
+            unsafe { core::ptr::copy_nonoverlapping(self.pages[at / 0x1000].add(at % 0x1000), out.as_mut_ptr().add(done), n) };
+            done += n;
+        }
+        out
+    }
+}
+
+impl Drop for SharedPages {
+    fn drop(&mut self) {
+        for &page in &self.pages {
+            // SAFETY: allocated in `new` with this layout.
+            unsafe { alloc::alloc::dealloc(page, PAGE_LAYOUT) };
+        }
+    }
+}
+
+/// Lets `SharedPages` be filled through the code that writes images into
+/// a process (`loader::map_image_into`): addresses from `base`.
+pub struct FillPages<'a> {
+    pub pages: &'a mut SharedPages,
+    pub base: u32,
+}
+
+impl GuestMemory for FillPages<'_> {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        let offset = va.checked_sub(self.base)? as usize;
+        (offset + len <= self.pages.len()).then(|| self.pages.read(offset, len))
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        let offset = va.checked_sub(self.base)? as usize;
+        if offset + bytes.len() > self.pages.len() {
+            return None;
+        }
+        self.pages.write(offset, bytes);
+        Some(())
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.write_bytes(va, &value.to_le_bytes())
+    }
+}
+
+/// The shared pages made under `key` while some process still maps them,
+/// else those `make` makes (kept under `key` while mapped). None when
+/// `make` fails.
+pub fn shared_pages(key: &str, make: impl FnOnce() -> Option<SharedPages>) -> Option<std::sync::Arc<SharedPages>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeMap<String, std::sync::Weak<SharedPages>>>> =
+        std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(pages) = cache.lock().unwrap_or_else(|p| p.into_inner()).get(key).and_then(std::sync::Weak::upgrade) {
+        return Some(pages);
+    }
+    let pages = std::sync::Arc::new(make()?);
+    let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+    cache.retain(|_, weak| weak.strong_count() > 0);
+    cache.insert(key.to_owned(), std::sync::Arc::downgrade(&pages));
+    Some(pages)
+}
+
 /// How a process with nothing to do waits: the subsystem may wake it
 /// early when another process does something it may wait for.
 static IDLE_WAIT: std::sync::OnceLock<fn(std::time::Duration)> = std::sync::OnceLock::new();
@@ -344,6 +474,21 @@ pub trait GuestMemory {
 
     /// Unmap a view mapped with `map_section`.
     fn unmap_section(&mut self, _va: u32) -> bool {
+        false
+    }
+
+    /// Map `pages` copy-on-write at `va`, a range the caller has reserved
+    /// (`map_region`): the process reads the pages other processes map
+    /// too, and a page it (or the kernel for it) writes becomes its own
+    /// copy. False when this runner cannot; the caller then writes the
+    /// bytes in.
+    fn map_shared_pages(&mut self, _va: u32, _pages: &std::sync::Arc<SharedPages>) -> bool {
+        false
+    }
+
+    /// Whether `map_shared_pages` can map pages here (else making them is
+    /// no use).
+    fn can_share_pages(&self) -> bool {
         false
     }
 
