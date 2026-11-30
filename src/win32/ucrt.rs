@@ -85,9 +85,9 @@ fn math_args(name: &str) -> Option<usize> {
         | "floor" | "floorf" | "trunc" | "truncf" | "round" | "roundf" | "rint" | "rintf" | "nearbyint"
         | "nearbyintf" | "lrint" | "lrintf" | "llrint" | "llrintf" | "lround" | "lroundf" | "llround" | "llroundf"
         | "llroundl" | "ilogb" | "ilogbf" | "erff" | "erf" | "erfc" | "erfcf" | "lgamma" | "lgammaf" | "lgammal" | "_dclass"
-        | "_fdclass" | "_ldclass" | "_dsign" | "_fdsign" | "_ldsign" | "_isnan" | "_finite" | "_fpclass" => 1,
-        "atan2" | "atan2f" | "pow" | "powf" | "fmod" | "fmodf" | "hypot" | "_hypot" | "_hypotf" | "copysign"
-        | "copysignf" | "fmax" | "fmaxf" | "fmin" | "fminf" | "remainder" | "remainderf" | "nextafter"
+        | "_fdclass" | "_ldclass" | "_dsign" | "_fdsign" | "_ldsign" | "_isnan" | "_isnanf" | "_finite" | "_fpclass" => 1,
+        "atan2" | "atan2f" | "pow" | "powf" | "fmod" | "fmodf" | "hypot" | "_hypot" | "_hypotf" | "copysign" | "_copysign"
+        | "copysignf" | "_copysignf" | "fmax" | "fmaxf" | "fmin" | "fminf" | "remainder" | "remainderf" | "nextafter"
         | "nextafterf" | "nexttoward" => 2,
         "fma" | "fmaf" => 3,
         _ => return None,
@@ -156,7 +156,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_write" | "_lseek" | "_wgetdcwd" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" | "fseek" | "_fseeki64" | "fgets"
         | "_wassert" | "_controlfp_s" | "lldiv" | "imaxdiv" | "_mbsdec"
         | "_open" | "_wopen" => 3,
-        "_mbsinc" => 1,
+        "_mbsinc" | "iswupper" | "iswlower" | "iswascii" => 1,
+        // The .NET runtime's (coreclr.dll, hostfxr.dll).
+        "strtok_s" | "_wcserror_s" => 3,
+        "strncat_s" | "wcsncat_s" | "_ltow_s" | "_itow_s" | "_itoa_s" | "_ultow_s" | "_ui64tow_s" => 4,
+        "_invoke_watson" => 5,
         "strtod" | "strtof" | "wcstod" | "wcstof" => 2,
         "fwrite" | "fread" | "_ltoa_s" | "_i64tow_s" | "mbsrtowcs" | "setvbuf" | "_get_stream_buffer_pointers"
         | "qsort" | "strftime" | "wcsftime" => 4,
@@ -1853,8 +1857,8 @@ fn math(memory: &mut dyn GuestMemory, name: &str) -> Option<Option<u64>> {
         "fmodf" => single2(memory, |a, b| a % b),
         "hypot" | "_hypot" => double2(memory, f64::hypot),
         "_hypotf" => single2(memory, f32::hypot),
-        "copysign" => double2(memory, f64::copysign),
-        "copysignf" => single2(memory, f32::copysign),
+        "copysign" | "_copysign" => double2(memory, f64::copysign),
+        "copysignf" | "_copysignf" => single2(memory, f32::copysign),
         "fmax" => double2(memory, f64::max),
         "fmaxf" => single2(memory, f32::max),
         "fmin" => double2(memory, f64::min),
@@ -1914,6 +1918,7 @@ fn math(memory: &mut dyn GuestMemory, name: &str) -> Option<Option<u64>> {
         "_dsign" | "_ldsign" => int(i64::from(f64_arg(memory, 0).is_sign_negative()) * 0x8000),
         "_fdsign" => int(i64::from(f32_arg(memory, 0).is_sign_negative()) * 0x8000),
         "_isnan" => int(i64::from(f64_arg(memory, 0).is_nan())),
+        "_isnanf" => int(i64::from(f32_arg(memory, 0).is_nan())),
         "_finite" => int(i64::from(f64_arg(memory, 0).is_finite())),
         "_fpclass" => {
             let v = f64_arg(memory, 0);
@@ -2050,7 +2055,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             Some(ApiOutcome { value: p(0), wide: None, arg_count: count, exit_code: Some(p(0)) })
         }
-        "abort" | "terminate" | "_purecall" | "_invalid_parameter_noinfo_noreturn" | "_wassert" | "raise" => {
+        "abort" | "terminate" | "_purecall" | "_invalid_parameter_noinfo_noreturn" | "_wassert" | "raise"
+        | "_invoke_watson" => {
             if name == "_wassert" {
                 let message = String::from_utf16_lossy(&wstr(memory, arg(0)));
                 let file = String::from_utf16_lossy(&wstr(memory, arg(1)));
@@ -2337,6 +2343,42 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(if name == "_wcslwr" { arg(0) } else { 0 })
         }
         "strerror" => ok(static_cstr(ctx, memory, error_text(p(0)).as_bytes()) as u64),
+        "_wcserror_s" => {
+            // (buffer, size, errnum)
+            let text: Vec<u16> = ascii(error_text(p(2)));
+            ok(secure_copy(memory, p(0), arg(1), &text, true, true).min(1) as u64 * 0)
+        }
+        "strncat_s" | "wcsncat_s" => {
+            // (dest, size, source, count): count may be _TRUNCATE.
+            let wide = name == "wcsncat_s";
+            let mut text = units_at(memory, arg(0), wide);
+            text.extend(counted_units(memory, arg(2), arg(3), wide));
+            ok(secure_copy(memory, p(0), arg(1), &text, wide, arg(3) == TRUNCATE) as u64)
+        }
+        "strtok_s" => {
+            // strtok_s(string, delimiters, &context)
+            let start = if arg(0) != 0 { arg(0) } else { memory.read_ptr(p(2)).unwrap_or(0) };
+            if start == 0 {
+                return ok(0);
+            }
+            let set = cstr(memory, arg(1));
+            let text = cstr(memory, start);
+            let Some(first) = text.iter().position(|u| !set.contains(u)) else {
+                let _ = memory.write_ptr(p(2), start + text.len() as u64);
+                return ok(0);
+            };
+            let end = text[first..].iter().position(|u| set.contains(u)).map(|e| e + first);
+            match end {
+                Some(e) => {
+                    let _ = memory.write_bytes((start + e as u64) as u32, &[0]);
+                    let _ = memory.write_ptr(p(2), start + e as u64 + 1);
+                }
+                None => {
+                    let _ = memory.write_ptr(p(2), start + text.len() as u64);
+                }
+            }
+            ok(start + first as u64)
+        }
         "strerror_s" => {
             let text: Vec<u16> = ascii(error_text(p(2)));
             ok(secure_copy(memory, p(0), arg(1), &text, false, true).min(1) as u64 * 0)
@@ -2397,6 +2439,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             ok((flags & set) as u64)
         }
+        "iswupper" => ok(u64::from(char::from_u32(p(0) & 0xFFFF).is_some_and(char::is_uppercase))),
+        "iswlower" => ok(u64::from(char::from_u32(p(0) & 0xFFFF).is_some_and(char::is_lowercase))),
+        "iswascii" => ok(u64::from(p(0) & 0xFFFF < 0x80)),
         "iswdigit" => ok(u64::from((b'0' as u32..=b'9' as u32).contains(&(p(0) & 0xFFFF)))),
         "iswspace" => ok(u64::from(char::from_u32(p(0) & 0xFFFF).is_some_and(char::is_whitespace))),
         "iswalpha" => ok(u64::from(char::from_u32(p(0) & 0xFFFF).is_some_and(char::is_alphabetic))),
@@ -2471,11 +2516,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             write_units(memory, p(1), &to_radix(magnitude, p(2), negative), false, true);
             ok(arg(1))
         }
-        "_ltoa_s" | "_i64tow_s" => {
-            let wide = name == "_i64tow_s";
-            let value = if wide { arg(0) as i64 } else { p(0) as i32 as i64 };
-            let negative = value < 0 && p(3) == 10;
-            let magnitude = if negative { value.unsigned_abs() } else if wide { value as u64 } else { value as u32 as u64 };
+        "_ltoa_s" | "_i64tow_s" | "_ltow_s" | "_itow_s" | "_itoa_s" | "_ultow_s" | "_ui64tow_s" => {
+            // (value, buffer, size, radix): only base 10 shows a sign.
+            let wide = name.contains('w');
+            let full = matches!(name, "_i64tow_s" | "_ui64tow_s");
+            let unsigned = name.starts_with("_u");
+            let value = if full { arg(0) as i64 } else if unsigned { p(0) as i64 } else { p(0) as i32 as i64 };
+            let negative = !unsigned && value < 0 && p(3) == 10;
+            let magnitude = if negative { value.unsigned_abs() } else if full { value as u64 } else { value as u32 as u64 };
             let text = to_radix(magnitude, p(3), negative);
             ok(secure_copy(memory, p(1), arg(2), &text, wide, false) as u64)
         }
@@ -3462,6 +3510,44 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "__p__fmode", &[]).unwrap().wide, Some(fmode));
         assert!(arg_count("_fpreset").is_some());
         assert!(call(&ctx, &mut memory, "_fpreset", &[]).is_some());
+    }
+
+    #[test]
+    fn the_secure_string_functions_the_dotnet_runtime_uses() {
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let wide = |text: &str| text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        let read_wide = |m: &mut Sparse, va: u32| String::from_utf16_lossy(&crate::win32::unicode::read_wstr(m, va));
+        // strtok_s: tokens in turn, the place kept in the context.
+        m.write_bytes(0x100, b"a,,bc;d\0").unwrap();
+        m.write_bytes(0x200, b",;\0").unwrap();
+        let mut tokens = Vec::new();
+        let mut text = 0x100u64;
+        while let Some(token) = call(&ctx, &mut m, "strtok_s", &[text, 0x200, 0x300]).and_then(|o| o.wide).filter(|&t| t != 0) {
+            tokens.push(String::from_utf8_lossy(&crate::win32::read_cstr(&mut m, token as u32)).into_owned());
+            text = 0;
+        }
+        assert_eq!(tokens, ["a", "bc", "d"]);
+        // wcsncat_s: appended up to the count, or ERANGE when it would not fit.
+        m.write_bytes(0x400, &wide("ab")).unwrap();
+        m.write_bytes(0x500, &wide("cdef")).unwrap();
+        assert_eq!(call(&ctx, &mut m, "wcsncat_s", &[0x400, 8, 0x500, 2]).unwrap().wide, Some(0));
+        assert_eq!(read_wide(&mut m, 0x400), "abcd");
+        assert_eq!(call(&ctx, &mut m, "wcsncat_s", &[0x400, 6, 0x500, 4]).unwrap().wide, Some(ERANGE as u64));
+        // _itow_s and _ultow_s: a sign only in base 10.
+        assert_eq!(call(&ctx, &mut m, "_itow_s", &[(-42i32) as u32 as u64, 0x600, 16, 10]).unwrap().wide, Some(0));
+        assert_eq!(read_wide(&mut m, 0x600), "-42");
+        call(&ctx, &mut m, "_itow_s", &[(-1i32) as u32 as u64, 0x600, 16, 16]);
+        assert_eq!(read_wide(&mut m, 0x600), "ffffffff");
+        call(&ctx, &mut m, "_ultow_s", &[0xFFFF_FFFF, 0x600, 16, 10]);
+        assert_eq!(read_wide(&mut m, 0x600), "4294967295");
+        // Wide character classes and _wcserror_s.
+        assert_eq!(call(&ctx, &mut m, "iswupper", &[b'Q' as u64]).unwrap().wide, Some(1));
+        assert_eq!(call(&ctx, &mut m, "iswupper", &[b'q' as u64]).unwrap().wide, Some(0));
+        assert_eq!(call(&ctx, &mut m, "iswascii", &[0xE9]).unwrap().wide, Some(0));
+        assert_eq!(call(&ctx, &mut m, "_wcserror_s", &[0x700, 64, 2]).unwrap().wide, Some(0));
+        assert!(!read_wide(&mut m, 0x700).is_empty());
+        assert!(arg_count("_invoke_watson").is_some() && arg_count("_copysign").is_some() && arg_count("_isnanf").is_some());
     }
 
     /// Run a native leaf on this CPU (x64 calling convention).
