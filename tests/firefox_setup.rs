@@ -127,9 +127,14 @@ fn firefox_installs_silently_and_uninstalls() {
 
     // Its uninstaller, silently, as Settings' Apps page would run it.
     assert_eq!(run("C:\\Firefox\\uninstall\\helper.exe", "/S"), 0);
-    // (NSIS's uninstaller goes on from a copy of itself in TEMP; wait for it.)
-    for _ in 0..600 {
-        if !drive.join("Firefox/firefox.exe").exists() {
+    // NSIS's uninstaller goes on from a copy of itself in TEMP, after
+    // helper.exe has ended: wait for it. It removes the files first and its
+    // Uninstall key a while later, so wait for both. Before it deletes
+    // anything it runs firefox.exe twice (its uninstall background tasks),
+    // which on the emulated CPU of a busy machine can take minutes.
+    let listed = || otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT").iter().any(|a| a.name.starts_with("Mozilla Firefox"));
+    for _ in 0..1800 {
+        if !drive.join("Firefox/firefox.exe").exists() && !listed() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
