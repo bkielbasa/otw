@@ -1639,6 +1639,63 @@ mod tests {
         }
     }
 
+    /// Firefox's content process, as its sandbox (level 9) leaves it: every
+    /// group deny-only, only the NULL SID (and a random one) restricting,
+    /// untrusted integrity; its first thread impersonating a same-access
+    /// token at low integrity until it lowers itself (RevertToSelf).
+    #[test]
+    fn a_sandboxed_content_process_cannot_open_files_outside_its_allowed_paths() {
+        use crate::win32::security::{handles, token};
+        let root = std::env::temp_dir().join(format!("otw-kernel32-sandbox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Users/U/Documents")).unwrap();
+        std::fs::create_dir_all(root.join("Program Files/Mozilla Firefox")).unwrap();
+        std::fs::write(root.join("Users/U/Documents/secret.txt"), b"secret").unwrap();
+        std::fs::write(root.join("Program Files/Mozilla Firefox/omni.ja"), b"omni").unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let user = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
+        let groups: Vec<Sid> = user.groups().into_iter().map(|(sid, _)| sid).filter(|sid| sid.authority != 16).collect();
+        let random = Sid::new(5, &[21, 9, 9, 9, 4242]);
+        let mut lockdown = user.restricted(&groups, true, &[Sid::new(0, &[0]), random.clone()]);
+        assert!(lockdown.set_integrity(token::LOW));
+        let mut everything = groups.clone();
+        everything.push(user.user.sid.clone());
+        everything.push(random);
+        let mut initial = user.restricted(&[], false, &everything);
+        assert!(initial.set_integrity(token::LOW));
+        initial.limits.impersonation = Some(token::SECURITY_IMPERSONATION);
+
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = 0x7301;
+        ctx.shared.borrow_mut().token = lockdown;
+        let mut memory = Small(Default::default());
+        let mut open = |path: &str| {
+            let _ = memory.write_bytes(0x100, &[path.as_bytes(), &[0]].concat());
+            // CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0)
+            let handle = dispatch(&ctx, &mut memory, "CreateFileA", &[0x100, 0x8000_0000, 1, 0, 3, 0, 0]).unwrap().value;
+            let error = ctx.shared.borrow().last_error;
+            if handle != INVALID {
+                dispatch(&ctx, &mut memory, "CloseHandle", &[handle]);
+            }
+            (handle != INVALID, error)
+        };
+        // Starting up, its thread impersonates the initial token: it reads
+        // what the user may (writing nothing medium).
+        handles::set_thread_token(0x7301, 1, Some(initial));
+        assert_eq!(open("C:\\Users\\U\\Documents\\secret.txt"), (true, 0));
+        assert_eq!(open("C:\\Program Files\\Mozilla Firefox\\omni.ja"), (true, 0));
+        // Lowered (RevertToSelf): nothing outside what its broker opens.
+        handles::set_thread_token(0x7301, 1, None);
+        assert_eq!(open("C:\\Users\\U\\Documents\\secret.txt"), (false, 5));
+        assert_eq!(open("C:\\Program Files\\Mozilla Firefox\\omni.ja"), (false, 5));
+        // The user's own processes are not confined.
+        ctx.shared.borrow_mut().token = user;
+        assert_eq!(open("C:\\Users\\U\\Documents\\secret.txt"), (true, 0));
+        handles::process_ended(0x7301);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn create_directory_says_a_folder_is_there_before_whether_one_may_be_made() {
         // NSIS's plug-ins folder: it makes C:\Users, C:\Users\U, ... in
