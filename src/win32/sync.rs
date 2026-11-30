@@ -1617,13 +1617,20 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             // HANDLEs: pointer-sized.
             let size = memory.ptr_size();
             let handles: Vec<u32> = (0..args[0].min(64)).map(|i| memory.read_ptr(args[1] + i * size).unwrap_or(0) as u32).collect();
-            let spec = Wait {
-                handles,
-                all: args[2] != 0,
-                messages: name == "MsgWaitForMultipleObjects",
-                ..Wait::default()
-            };
-            ok(result_of(wait(ctx, memory, spec, args[3])))
+            let messages = name == "MsgWaitForMultipleObjects";
+            let spec = Wait { handles, all: args[2] != 0, messages, ..Wait::default() };
+            if !messages {
+                return ok(result_of(wait(ctx, memory, spec, args[3])));
+            }
+            // A thread waiting here for its messages answers (as one
+            // blocked in GetMessage): its windows are not "not responding"
+            // however long it waits. Firefox's threads wait here when idle.
+            crate::win32::procs::waits(ctx, thread);
+            let outcome = wait(ctx, memory, spec, args[3]);
+            if !matches!(outcome, Outcome::Suspended) {
+                crate::win32::procs::pumped(ctx, memory, thread);
+            }
+            ok(result_of(outcome))
         }
         "Sleep" | "SleepEx" => {
             if args[0] == 0 {

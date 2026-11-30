@@ -391,3 +391,52 @@ fn asking_a_program_to_close_posts_wm_close_to_its_windows() {
     ended(info.pid);
     ended(windowless.pid);
 }
+
+/// A program's memory whose `pump` (what a waiting thread does while
+/// nothing is ready) notes how its thread's heartbeat looks meanwhile.
+struct Waiting {
+    memory: Sparse,
+    beat: Arc<Heartbeat>,
+    seen: Vec<Option<Pump>>,
+}
+
+impl GuestMemory for Waiting {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.memory.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.memory.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.memory.write_u32(va, value)
+    }
+    fn has_host(&self) -> bool {
+        true
+    }
+    fn pump(&mut self, _block: bool) {
+        self.seen.push(self.beat.pump(1));
+    }
+}
+
+#[test]
+fn a_thread_waiting_in_msg_wait_for_multiple_objects_answers() {
+    // Firefox's idle threads wait for their messages there, not in
+    // GetMessage (#70): a click on its window found it "not responding"
+    // and went to the dialog, never to Firefox.
+    let (ctx, memory) = process(true, "C:\\FIREFOX.EXE", "Firefox");
+    let beat = ctx.shared.borrow().procs.heartbeat.clone();
+    let mut memory = Waiting { memory, beat: beat.clone(), seen: Vec::new() };
+    pumped(&ctx, &mut memory, 1);
+    later(HUNG_AFTER_US + 1);
+    assert!(own_window_hung(&ctx, 1), "five seconds without looking");
+    // (no handles, wait for any, 30 ms, QS_ALLINPUT)
+    let result = crate::win32::sync::dispatch(&ctx, &mut memory, "MsgWaitForMultipleObjects", &[0, 0, 0, 30, 0x4FF]).unwrap().value;
+    assert_eq!(result, 0x102, "WAIT_TIMEOUT");
+    assert!(!memory.seen.is_empty(), "it waited");
+    assert!(memory.seen.iter().all(|p| p.is_some_and(|p| p.waiting)), "waiting for messages all along: {:?}", memory.seen);
+    assert!(!own_window_hung(&ctx, 1));
+    assert!(!beat.pump(1).unwrap().waiting, "back at work: the five seconds count from its return");
+    later(HUNG_AFTER_US + 1);
+    assert!(own_window_hung(&ctx, 1));
+    ended(ctx.shared.borrow().pid);
+}
