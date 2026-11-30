@@ -1263,8 +1263,11 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
             return false;
         }
         // The low alias replaces the reserved low range with the same bytes
-        // (not inside the pool, which every CPU keeps whole).
-        let alias = alias.filter(|&low| !space.in_pool(low as u64, size)).filter(|&low| {
+        // (in the pool too, where mapping it cuts a hole in every CPU's
+        // view: once the window below the pool is full of aliases, the
+        // next ones are there, and pointers cut to 32 bits must still
+        // reach the reservation).
+        let alias = alias.filter(|&low| {
             space.unmap(self.uc, &mut cursor, low as u64, size);
             space.map_memory(self.uc, &mut cursor, low as u64, size, memory.clone(), 0)
         });
