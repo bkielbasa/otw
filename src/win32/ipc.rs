@@ -950,6 +950,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if target == me {
                 return None;
             }
+            // A standard user ends only their own programs (an elevated one
+            // only elevated).
+            if let Some(info) = crate::win32::procs::find(target) {
+                if !crate::win32::procs::may_end(&ctx.shared.borrow().token, &info.token) {
+                    return fail(5, 0); // ERROR_ACCESS_DENIED
+                }
+            }
             let ended = kobj::with(|k| {
                 if let Some(process) = k.processes.get_mut(&target) {
                     process.terminated = true;

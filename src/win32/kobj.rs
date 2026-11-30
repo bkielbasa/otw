@@ -208,6 +208,11 @@ pub fn take_packets(pid: u32) -> Vec<Packet> {
     })
 }
 
+/// How many processes other processes (or the desktop) ended: the kernel
+/// takes a CPU running program code back when it changes, so that the
+/// threads of one ended while it computed stop.
+pub static TERMINATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Process `pid` ended with `code`: see [`Kernel::end`].
 pub fn end(pid: u32, code: u32) -> bool {
     with(|k| k.end(pid, code))
@@ -316,6 +321,11 @@ impl Kernel {
         self.create(owner, Object::Process { pid })
     }
 
+    /// The handles process `pid` has to objects kept here.
+    pub fn handle_count(&self, pid: u32) -> usize {
+        self.handles.keys().filter(|(p, _)| *p == pid).count()
+    }
+
     /// Close every handle of a process that ended (its file locks go
     /// too).
     pub fn close_all(&mut self, pid: u32) {
@@ -412,6 +422,11 @@ impl Kernel {
             return false;
         }
         process.exit = Some(code);
+        if process.terminated {
+            // Its threads may be running program code on a CPU: the kernel
+            // looks again (`TERMINATIONS`).
+            TERMINATIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         // What was sent to its windows goes unanswered; they are gone.
         crate::win32::xmsg::process_ended(self, pid);
         self.windows.retain(|_, owner| *owner != pid);

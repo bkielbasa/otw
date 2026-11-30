@@ -41,6 +41,8 @@ pub enum Builtin {
     Network,
     /// The same, crossed out (no network).
     NoNetwork,
+    /// A window with a graph (Task Manager).
+    Tasks,
 }
 
 const FOLDER: &str = "\
@@ -376,6 +378,25 @@ const NO_NETWORK: &str = "\
 ..LLL.....r...r.\
 ..LLL...........";
 
+/// A window showing a graph of the processor's load.
+const TASKS: &str = "\
+................\
+kkkkkkkkkkkkkkkk\
+kaaaaaaaaaaaaaak\
+kkkkkkkkkkkkkkkk\
+kddddddddddddddk\
+kddddddddddGGddk\
+kdddddddddGddGdk\
+kddddddddGddddGk\
+kddGdddddGdddddk\
+kdGdGdddGddddddk\
+kGdddGdGdddddddk\
+kddddddGdddddddk\
+kddddddddddddddk\
+kkkkkkkkkkkkkkkk\
+................\
+................";
+
 /// The shortcut overlay arrow, drawn at the icon's bottom-left.
 const SHORTCUT: &str = "\
 kkkkkkkk\
@@ -439,6 +460,7 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Clock => CLOCK,
         Builtin::Network => NETWORK,
         Builtin::NoNetwork => NO_NETWORK,
+        Builtin::Tasks => TASKS,
     })
 }
 
@@ -566,6 +588,7 @@ mod tests {
             Builtin::Clock,
             Builtin::Network,
             Builtin::NoNetwork,
+            Builtin::Tasks,
         ] {
             let bitmap = builtin(icon);
             assert_eq!(bitmap.pixels.len() as i32, bitmap.width * bitmap.height);

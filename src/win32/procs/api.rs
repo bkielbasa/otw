@@ -1,0 +1,660 @@
+//! The functions programs list processes with, for 32- and 64-bit
+//! programs alike (arguments in full width): PSAPI's `EnumProcesses`,
+//! `GetModuleFileNameEx`, `GetModuleBaseName`, `GetProcessImageFileName`,
+//! `EnumProcessModules`, `GetProcessMemoryInfo`; toolhelp's snapshots
+//! (`Process32*`, `Thread32*`, `Module32*`); `QueryFullProcessImageName`,
+//! `GetProcessTimes`, `GetSystemTimes`, `GetProcessHandleCount`;
+//! `NtQuerySystemInformation` (the process list and the processors' and
+//! memory's figures); `IsHungAppWindow`.
+//!
+//! Besides OTW's processes there are the two of the system itself, as on
+//! Windows: the System Idle Process (0), whose time is the processors'
+//! idle time, and System (4).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::{describe, find, now, put, snapshot, Info, Module};
+use crate::platform::load;
+use crate::win32::{clock, ApiContext, ApiOutcome, GuestMemory};
+
+const ERROR_ACCESS_DENIED: u32 = 5;
+const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_BAD_LENGTH: u32 = 24;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+const ERROR_NO_MORE_FILES: u32 = 18;
+const ERROR_PARTIAL_COPY: u32 = 299;
+const INVALID_HANDLE_VALUE: u64 = u32::MAX as u64;
+
+const STATUS_SUCCESS: u64 = 0;
+const STATUS_NOT_IMPLEMENTED: u64 = 0xC000_0002;
+const STATUS_INFO_LENGTH_MISMATCH: u64 = 0xC000_0004;
+
+const TH32CS_SNAPPROCESS: u32 = 0x2;
+const TH32CS_SNAPTHREAD: u32 = 0x4;
+const TH32CS_SNAPMODULE: u32 = 0x8;
+const TH32CS_SNAPMODULE32: u32 = 0x10;
+
+/// The System Idle Process and System.
+pub const IDLE_PID: u32 = 0;
+pub const SYSTEM_PID: u32 = 4;
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "IsHungAppWindow" => 1,
+        "CreateToolhelp32Snapshot" | "Process32First" | "Process32Next" | "Process32FirstW" | "Process32NextW" | "Thread32First" | "Thread32Next"
+        | "Module32First" | "Module32Next" | "Module32FirstW" | "Module32NextW" | "GetProcessHandleCount" => 2,
+        "EnumProcesses" | "K32EnumProcesses" | "GetProcessMemoryInfo" | "K32GetProcessMemoryInfo" | "GetSystemTimes" | "GetProcessImageFileNameW"
+        | "GetProcessImageFileNameA" | "K32GetProcessImageFileNameW" | "K32GetProcessImageFileNameA" => 3,
+        "GetModuleFileNameExW" | "GetModuleFileNameExA" | "K32GetModuleFileNameExW" | "K32GetModuleFileNameExA" | "GetModuleBaseNameW"
+        | "GetModuleBaseNameA" | "K32GetModuleBaseNameW" | "K32GetModuleBaseNameA" | "QueryFullProcessImageNameW" | "QueryFullProcessImageNameA"
+        | "EnumProcessModules" | "K32EnumProcessModules" | "NtQuerySystemInformation" | "ZwQuerySystemInformation" => 4,
+        "GetProcessTimes" | "EnumProcessModulesEx" | "K32EnumProcessModulesEx" => 5,
+        _ => return None,
+    })
+}
+
+/// A toolhelp snapshot: what was running when it was made, and how far
+/// each list has been read.
+#[derive(Clone, Debug, Default)]
+pub struct Snapshot {
+    pub processes: Vec<Info>,
+    /// (thread, its process).
+    pub threads: Vec<(u32, u32)>,
+    /// (process, module).
+    pub modules: Vec<(u32, Module)>,
+    next: [usize; 3],
+}
+
+fn set_error(ctx: &ApiContext, code: u32) {
+    ctx.shared.borrow_mut().last_error = code;
+}
+
+fn fail(ctx: &ApiContext, code: u32) -> u64 {
+    set_error(ctx, code);
+    0
+}
+
+/// The process a handle names: this one for its pseudo-handle.
+fn target(ctx: &ApiContext, handle: u64) -> Option<u32> {
+    if handle as u32 == u32::MAX {
+        return Some(ctx.shared.borrow().pid);
+    }
+    crate::win32::sync::process_id(ctx, handle as u32)
+}
+
+/// This process as it is now (and so in the table).
+fn own<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Info {
+    let info = describe(ctx, memory);
+    put(info.clone());
+    info
+}
+
+/// What process `pid` last told of itself (this one: as it is now).
+fn info_of<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, pid: u32) -> Option<Info> {
+    if pid == ctx.shared.borrow().pid {
+        return Some(own(ctx, memory));
+    }
+    match pid {
+        IDLE_PID | SYSTEM_PID => Some(system_process(pid)),
+        _ => find(pid),
+    }
+}
+
+/// The System Idle Process or System.
+pub fn system_process(pid: u32) -> Info {
+    let mut system = crate::win32::security::Token::legacy();
+    system.user.name = "SYSTEM".into();
+    system.user.sid = crate::win32::security::Sid::new(5, &[18]);
+    system.user.profile = Some(String::new());
+    let threads = if pid == IDLE_PID { (0..load::cpu_count() as u32).collect() } else { vec![8] };
+    Info {
+        pid,
+        path: if pid == IDLE_PID { "System Idle Process".into() } else { "System".into() },
+        token: system,
+        x64: true,
+        created: clock::now_us() - load::uptime_us() as i64,
+        threads,
+        ..Info::default()
+    }
+}
+
+/// Every process, the system's two first, as each last told of itself
+/// (this one as it is now).
+pub fn all<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Vec<Info> {
+    own(ctx, memory);
+    let mut list = vec![system_process(IDLE_PID), system_process(SYSTEM_PID)];
+    list.extend(snapshot());
+    list
+}
+
+/// The time process `info` spent on the processors (user, kernel), in
+/// 100 ns units.
+pub fn times(info: &Info) -> (u64, u64) {
+    if info.pid == IDLE_PID {
+        let idle = load::cpu_times().map_or(0, |(all, _)| all.idle);
+        return (0, idle * 10);
+    }
+    load::process_times(info.pid).map_or((0, 0), |(user, kernel)| (user * 10, kernel * 10))
+}
+
+/// The machine's figures since start: idle, kernel (with idle, as
+/// Windows counts it) and user time, in 100 ns units; then each CPU's.
+pub fn system_times() -> ((u64, u64, u64), Vec<(u64, u64, u64)>) {
+    let tuple = |t: load::CpuTimes| (t.idle * 10, (t.idle + t.kernel) * 10, t.user * 10);
+    match load::cpu_times() {
+        Some((all, each)) => (tuple(all), each.into_iter().map(tuple).collect()),
+        None => {
+            // No count kept (the Linux runner): all the time idle.
+            let cpus = load::cpu_count() as u64;
+            let up = load::uptime_us();
+            let one = load::CpuTimes { idle: up, ..Default::default() };
+            (tuple(load::CpuTimes { idle: up * cpus, ..Default::default() }), (0..cpus).map(|_| tuple(one)).collect())
+        }
+    }
+}
+
+/// The NT path of a program (`\Device\HarddiskVolume1\...`).
+fn device_path(path: &str) -> String {
+    match path.as_bytes() {
+        [drive, b':', ..] => format!("\\Device\\HarddiskVolume{}{}", (drive.to_ascii_uppercase().saturating_sub(b'C')) as u32 + 1, &path[2..]),
+        _ => path.to_string(),
+    }
+}
+
+fn text_units(text: &str, wide: bool) -> u32 {
+    if wide {
+        text.encode_utf16().count() as u32
+    } else {
+        crate::win32::unicode::string_to_ansi(text).len() as u32
+    }
+}
+
+/// Write `text` into a buffer of `room` characters, cut to fit and
+/// terminated; returns the characters written (without the zero).
+fn write_cut<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, room: u32, text: &str, wide: bool) -> u32 {
+    if room == 0 || va == 0 {
+        return 0;
+    }
+    if wide {
+        let mut units: Vec<u16> = text.encode_utf16().collect();
+        units.truncate(room as usize - 1);
+        crate::win32::unicode::write_wide(memory, va, &units, true);
+        units.len() as u32
+    } else {
+        let mut bytes = crate::win32::unicode::string_to_ansi(text);
+        bytes.truncate(room as usize - 1);
+        let n = bytes.len() as u32;
+        bytes.push(0);
+        let _ = memory.write_bytes(va, &bytes);
+        n
+    }
+}
+
+/// A fixed-size text field (`szExeFile`): cut to fit, zeros after.
+fn field(text: &str, chars: usize, wide: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(chars * if wide { 2 } else { 1 });
+    if wide {
+        let units: Vec<u16> = text.encode_utf16().take(chars - 1).collect();
+        for unit in units {
+            out.extend_from_slice(&unit.to_le_bytes());
+        }
+        out.resize(chars * 2, 0);
+    } else {
+        let mut bytes = crate::win32::unicode::string_to_ansi(text);
+        bytes.truncate(chars - 1);
+        out.extend(bytes);
+        out.resize(chars, 0);
+    }
+    out
+}
+
+/// Bytes of a structure laid out as the process's C compiler lays it out
+/// (`ptr`: 4 or 8).
+struct Layout {
+    bytes: Vec<u8>,
+    ptr: usize,
+}
+
+impl Layout {
+    fn new(ptr: u32) -> Self {
+        Self { bytes: Vec::new(), ptr: ptr as usize }
+    }
+    fn align(&mut self, to: usize) {
+        while self.bytes.len() % to != 0 {
+            self.bytes.push(0);
+        }
+    }
+    fn u16(&mut self, v: u16) -> &mut Self {
+        self.align(2);
+        self.bytes.extend_from_slice(&v.to_le_bytes());
+        self
+    }
+    fn u32(&mut self, v: u32) -> &mut Self {
+        self.align(4);
+        self.bytes.extend_from_slice(&v.to_le_bytes());
+        self
+    }
+    fn u64(&mut self, v: u64) -> &mut Self {
+        self.align(8);
+        self.bytes.extend_from_slice(&v.to_le_bytes());
+        self
+    }
+    fn ptr(&mut self, v: u64) -> &mut Self {
+        self.align(self.ptr);
+        self.bytes.extend_from_slice(&v.to_le_bytes()[..self.ptr]);
+        self
+    }
+    fn raw(&mut self, b: &[u8]) -> &mut Self {
+        self.bytes.extend_from_slice(b);
+        self
+    }
+    /// The structure's size: a multiple of its largest member.
+    fn end(&mut self, largest: usize) -> Vec<u8> {
+        self.align(largest);
+        core::mem::take(&mut self.bytes)
+    }
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    let mut a = args.to_vec();
+    a.resize(count.max(args.len()), 0);
+    let value = run(ctx, memory, name, &a)?;
+    Some(ApiOutcome::wide(value, count))
+}
+
+fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    let p = |i: usize| a[i] as u32;
+    let size = memory.ptr_size();
+    let wide = name.ends_with('W');
+    Some(match name {
+        // (ids, bytes, &bytes returned)
+        "EnumProcesses" | "K32EnumProcesses" => {
+            let ids: Vec<u32> = all(ctx, memory).iter().map(|i| i.pid).collect();
+            let room = (p(1) / 4) as usize;
+            let mut bytes = Vec::new();
+            for id in ids.iter().take(room) {
+                bytes.extend_from_slice(&id.to_le_bytes());
+            }
+            let _ = memory.write_bytes(p(0), &bytes);
+            let _ = memory.write_u32(p(2), bytes.len() as u32);
+            1
+        }
+        // (flags, process)
+        "CreateToolhelp32Snapshot" => {
+            let flags = p(0);
+            let mut snap = Snapshot::default();
+            let list = all(ctx, memory);
+            if flags & TH32CS_SNAPPROCESS != 0 {
+                snap.processes = list.clone();
+            }
+            if flags & TH32CS_SNAPTHREAD != 0 {
+                for info in &list {
+                    snap.threads.extend(info.threads.iter().map(|&t| (t, info.pid)));
+                }
+            }
+            if flags & (TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32) != 0 {
+                let pid = if p(1) == 0 { ctx.shared.borrow().pid } else { p(1) };
+                let Some(info) = list.iter().find(|i| i.pid == pid).filter(|i| i.pid != IDLE_PID && i.pid != SYSTEM_PID) else {
+                    set_error(ctx, ERROR_INVALID_PARAMETER);
+                    return Some(INVALID_HANDLE_VALUE);
+                };
+                if !super::may_end(&ctx.shared.borrow().token, &info.token) {
+                    set_error(ctx, ERROR_ACCESS_DENIED);
+                    return Some(INVALID_HANDLE_VALUE);
+                }
+                // A 64-bit program asking only for 32-bit modules of
+                // another 64-bit one gets none.
+                let only32 = flags & TH32CS_SNAPMODULE == 0;
+                if !(only32 && info.x64) {
+                    snap.modules = info.modules.iter().map(|m| (pid, m.clone())).collect();
+                }
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_handle();
+            // (An old snapshot nobody closed goes when there are many.)
+            if shared.procs.snapshots.len() >= 64 {
+                if let Some(&oldest) = shared.procs.snapshots.keys().min() {
+                    shared.procs.snapshots.remove(&oldest);
+                }
+            }
+            shared.procs.snapshots.insert(handle, snap);
+            handle as u64
+        }
+        // (snapshot, &PROCESSENTRY32)
+        "Process32First" | "Process32Next" | "Process32FirstW" | "Process32NextW" => {
+            let first = name.contains("First");
+            let Some(info) = next(ctx, p(0), 0, first, |s, i| s.processes.get(i).cloned()) else {
+                return Some(0);
+            };
+            let entry = process_entry(&info, size, wide);
+            let given = memory.read_u32(p(1)).unwrap_or(0);
+            if (given as usize) < entry.len() - if wide { 520 } else { 260 } + 2 {
+                return Some(fail(ctx, ERROR_BAD_LENGTH));
+            }
+            let _ = memory.write_bytes(p(1), &entry[..entry.len().min(given as usize)]);
+            1
+        }
+        "Thread32First" | "Thread32Next" => {
+            let first = name.contains("First");
+            let Some((thread, owner)) = next(ctx, p(0), 1, first, |s, i| s.threads.get(i).copied()) else {
+                return Some(0);
+            };
+            let mut l = Layout::new(size);
+            l.u32(28).u32(0).u32(thread).u32(owner).u32(8).u32(0).u32(0);
+            let _ = memory.write_bytes(p(1), &l.end(4));
+            1
+        }
+        "Module32First" | "Module32Next" | "Module32FirstW" | "Module32NextW" => {
+            let first = name.contains("First");
+            let Some((pid, module)) = next(ctx, p(0), 2, first, |s, i| s.modules.get(i).cloned()) else {
+                return Some(0);
+            };
+            let mut l = Layout::new(size);
+            let total = match (size, wide) {
+                (4, false) => 548,
+                (4, true) => 1064,
+                (_, false) => 568,
+                (_, true) => 1080,
+            };
+            l.u32(total).u32(1).u32(pid).u32(0xFFFF).u32(0xFFFF).ptr(module.base).u32(module.size).ptr(module.base);
+            l.raw(&field(&module.name, 256, wide)).raw(&field(&module.path, 260, wide));
+            let _ = memory.write_bytes(p(1), &l.end(size as usize));
+            1
+        }
+        // (process, module, buffer, characters)
+        "GetModuleFileNameExW" | "GetModuleFileNameExA" | "K32GetModuleFileNameExW" | "K32GetModuleFileNameExA" | "GetModuleBaseNameW"
+        | "GetModuleBaseNameA" | "K32GetModuleBaseNameW" | "K32GetModuleBaseNameA" => {
+            let Some(info) = target(ctx, a[0]).and_then(|pid| info_of(ctx, memory, pid)) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            let module = if a[1] == 0 { info.modules.first() } else { info.modules.iter().find(|m| m.base == a[1]) };
+            let Some(module) = module.cloned() else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            let text = if name.contains("BaseName") { module.name } else { module.path };
+            let written = write_cut(memory, p(2), p(3), &text, wide);
+            if text_units(&text, wide) >= p(3) {
+                set_error(ctx, ERROR_INSUFFICIENT_BUFFER);
+            }
+            written as u64
+        }
+        // (process, buffer, characters): the NT path.
+        "GetProcessImageFileNameW" | "GetProcessImageFileNameA" | "K32GetProcessImageFileNameW" | "K32GetProcessImageFileNameA" => {
+            let Some(info) = target(ctx, a[0]).and_then(|pid| info_of(ctx, memory, pid)) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            let text = device_path(&info.path);
+            if text_units(&text, wide) >= p(2) {
+                return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
+            }
+            write_cut(memory, p(1), p(2), &text, wide) as u64
+        }
+        // (process, flags, buffer, &characters)
+        "QueryFullProcessImageNameW" | "QueryFullProcessImageNameA" => {
+            let Some(info) = target(ctx, a[0]).and_then(|pid| info_of(ctx, memory, pid)) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            let text = if p(1) & 1 != 0 { device_path(&info.path) } else { info.path.clone() };
+            let room = memory.read_u32(p(3)).unwrap_or(0);
+            let units = text_units(&text, wide);
+            if units >= room {
+                return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
+            }
+            write_cut(memory, p(2), room, &text, wide);
+            let _ = memory.write_u32(p(3), units);
+            1
+        }
+        // (process, modules, bytes, &needed[, filter])
+        "EnumProcessModules" | "K32EnumProcessModules" | "EnumProcessModulesEx" | "K32EnumProcessModulesEx" => {
+            let Some(info) = target(ctx, a[0]).and_then(|pid| info_of(ctx, memory, pid)) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            if info.modules.is_empty() {
+                return Some(fail(ctx, ERROR_PARTIAL_COPY));
+            }
+            let needed = info.modules.len() as u32 * size;
+            let room = (p(2) / size) as usize;
+            for (index, module) in info.modules.iter().take(room).enumerate() {
+                let _ = memory.write_ptr(p(1) + index as u32 * size, module.base);
+            }
+            let _ = memory.write_u32(p(3), needed);
+            1
+        }
+        // (process, counters, size)
+        "GetProcessMemoryInfo" | "K32GetProcessMemoryInfo" => {
+            let Some(pid) = target(ctx, a[0]) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            let Some(info) = info_of(ctx, memory, pid) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            if !super::may_end(&ctx.shared.borrow().token, &info.token) {
+                return Some(fail(ctx, ERROR_ACCESS_DENIED));
+            }
+            let (basic, extended) = (8 + 8 * size, 8 + 9 * size);
+            if p(2) < basic {
+                return Some(fail(ctx, ERROR_INSUFFICIENT_BUFFER));
+            }
+            let counters = crate::win32::nt6::Counters {
+                page_faults: (info.peak_working_set / 0x1000) as u32,
+                peak_working_set: info.peak_working_set,
+                working_set: info.working_set,
+                private: info.private,
+                peak_private: info.peak_private,
+            };
+            let _ = memory.write_bytes(p(1), &counters.bytes(size, p(2) >= extended));
+            1
+        }
+        // (process, &creation, &exit, &kernel, &user)
+        "GetProcessTimes" => {
+            let Some(info) = target(ctx, a[0]).and_then(|pid| info_of(ctx, memory, pid)) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            let (user, kernel) = times(&info);
+            for (va, value) in [(p(1), clock::filetime_of_us(info.created)), (p(2), 0), (p(3), kernel), (p(4), user)] {
+                if va != 0 {
+                    let _ = memory.write_u64(va, value);
+                }
+            }
+            1
+        }
+        // (&idle, &kernel, &user)
+        "GetSystemTimes" => {
+            let ((idle, kernel, user), _) = system_times();
+            for (va, value) in [(p(0), idle), (p(1), kernel), (p(2), user)] {
+                if va != 0 {
+                    let _ = memory.write_u64(va, value);
+                }
+            }
+            1
+        }
+        "GetProcessHandleCount" => {
+            let Some(info) = target(ctx, a[0]).and_then(|pid| info_of(ctx, memory, pid)) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            let _ = memory.write_u32(p(1), info.handles);
+            1
+        }
+        "IsHungAppWindow" => {
+            let hwnd = p(0);
+            let own = ctx.shared.borrow().gui.window(hwnd).map(|w| w.thread);
+            let hung = match own {
+                Some(thread) => super::own_window_hung(ctx, thread),
+                None => crate::win32::kobj::window_process(hwnd).is_some_and(|pid| super::window_hung(pid, hwnd, now())),
+            };
+            u64::from(hung)
+        }
+        // (class, buffer, length, &returned)
+        "NtQuerySystemInformation" | "ZwQuerySystemInformation" => system_information(ctx, memory, p(0), p(1), p(2), p(3)),
+        _ => return None,
+    })
+}
+
+/// The next entry of list `list` of snapshot `handle` (the first one
+/// again with `first`); None, with ERROR_NO_MORE_FILES, at the end.
+fn next<T>(ctx: &ApiContext, handle: u32, list: usize, first: bool, get: impl Fn(&Snapshot, usize) -> Option<T>) -> Option<T> {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(snap) = shared.procs.snapshots.get_mut(&handle) else {
+        shared.last_error = ERROR_INVALID_HANDLE;
+        return None;
+    };
+    if first {
+        snap.next[list] = 0;
+    }
+    let at = snap.next[list];
+    let item = get(snap, at);
+    if item.is_some() {
+        snap.next[list] = at + 1;
+    } else {
+        shared.last_error = ERROR_NO_MORE_FILES;
+    }
+    item
+}
+
+/// PROCESSENTRY32(W) for the process's pointer size.
+pub fn process_entry(info: &Info, ptr: u32, wide: bool) -> Vec<u8> {
+    let mut l = Layout::new(ptr);
+    let total = match (ptr, wide) {
+        (4, false) => 296,
+        (4, true) => 556,
+        (_, false) => 304,
+        (_, true) => 568,
+    };
+    l.u32(total).u32(0).u32(info.pid).ptr(0).u32(0).u32(info.threads.len() as u32).u32(info.parent).u32(8).u32(0);
+    l.raw(&field(info.name(), 260, wide));
+    l.end(ptr as usize)
+}
+
+/// Write `bytes` to the caller's buffer if they fit: the status, and
+/// the length returned either way.
+fn answer<M: GuestMemory + ?Sized>(memory: &mut M, buffer: u32, length: u32, returned: u32, bytes: &[u8]) -> u64 {
+    if returned != 0 {
+        let _ = memory.write_u32(returned, bytes.len() as u32);
+    }
+    if (length as usize) < bytes.len() {
+        return STATUS_INFO_LENGTH_MISMATCH;
+    }
+    let _ = memory.write_bytes(buffer, bytes);
+    STATUS_SUCCESS
+}
+
+fn system_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32, buffer: u32, length: u32, returned: u32) -> u64 {
+    let size = memory.ptr_size();
+    let cpus = load::cpu_count() as u32;
+    let (total, free) = load::memory().unwrap_or((2 << 30, 1 << 30));
+    match class {
+        // SystemBasicInformation
+        0 => {
+            let mut l = Layout::new(size);
+            l.u32(0).u32(156_250).u32(0x1000).u32((total / 0x1000) as u32).u32(1).u32((total / 0x1000) as u32).u32(0x1_0000);
+            let top = if size == 8 { 0x7FFF_FFFE_FFFF } else { 0x7FFE_FFFF };
+            l.ptr(0x1_0000).ptr(top).ptr(if cpus >= 64 { u64::MAX } else { (1u64 << cpus) - 1 });
+            l.raw(&[cpus.min(127) as u8]);
+            let bytes = l.end(size as usize);
+            answer(memory, buffer, length, returned, &bytes)
+        }
+        // SystemPerformanceInformation: the idle time and the memory.
+        2 => {
+            let ((idle, _, _), _) = system_times();
+            let mut bytes = vec![0u8; 312];
+            bytes[0..8].copy_from_slice(&idle.to_le_bytes());
+            let pages = |b: u64| ((b / 0x1000) as u32).to_le_bytes();
+            bytes[44..48].copy_from_slice(&pages(free));
+            bytes[48..52].copy_from_slice(&pages(total - free));
+            bytes[52..56].copy_from_slice(&pages(total));
+            bytes[56..60].copy_from_slice(&pages(total - free));
+            answer(memory, buffer, length, returned, &bytes)
+        }
+        // SystemTimeOfDayInformation
+        3 => {
+            let now = clock::now_filetime();
+            let boot = now.saturating_sub(load::uptime_us() * 10);
+            let mut l = Layout::new(size);
+            l.u64(boot).u64(now).u64(0).u32(0).u32(0).u64(0).u64(0);
+            let bytes = l.end(8);
+            answer(memory, buffer, length, returned, &bytes)
+        }
+        // SystemProcessInformation
+        5 => {
+            let bytes = process_information(&all(ctx, memory), buffer, size);
+            answer(memory, buffer, length, returned, &bytes)
+        }
+        // SystemProcessorPerformanceInformation: each CPU's.
+        8 => {
+            let (_, each) = system_times();
+            let mut bytes = Vec::new();
+            for (idle, kernel, user) in each {
+                for value in [idle, kernel, user, 0, 0] {
+                    bytes.extend_from_slice(&value.to_le_bytes());
+                }
+                bytes.extend_from_slice(&[0u8; 8]);
+            }
+            // As much as fits: a buffer for some processors gets those.
+            let fit = (length as usize / 48).min(bytes.len() / 48) * 48;
+            if fit == 0 {
+                return answer(memory, buffer, length, returned, &bytes);
+            }
+            answer(memory, buffer, length, returned, &bytes[..fit])
+        }
+        _ => STATUS_NOT_IMPLEMENTED,
+    }
+}
+
+/// SYSTEM_PROCESS_INFORMATION entries, each with its threads
+/// (SYSTEM_THREAD_INFORMATION) and its name after them, for a buffer at
+/// `at`.
+pub fn process_information(list: &[Info], at: u32, ptr: u32) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut last_start = 0usize;
+    for (index, info) in list.iter().enumerate() {
+        let start = out.len();
+        last_start = start;
+        let (user, kernel) = times(info);
+        let created = if info.pid == IDLE_PID { 0 } else { clock::filetime_of_us(info.created) };
+        let name: Vec<u16> = if info.pid == IDLE_PID { Vec::new() } else { info.name().encode_utf16().collect() };
+        let threads = &info.threads;
+        let header = if ptr == 8 { 256 } else { 184 };
+        let thread_size = if ptr == 8 { 80 } else { 64 };
+        let name_at = start + header + threads.len() * thread_size;
+        let name_bytes = if name.is_empty() { 0 } else { name.len() * 2 + 2 };
+        let entry_size = (name_at - start + name_bytes + 7) & !7;
+        let next = if index + 1 < list.len() { entry_size as u32 } else { 0 };
+        let mut l = Layout::new(ptr);
+        l.u32(next).u32(threads.len() as u32).u64(info.private).u32(0).u32(threads.len() as u32).u64(0);
+        l.u64(created).u64(user).u64(kernel);
+        // ImageName (UNICODE_STRING)
+        l.u16((name.len() * 2) as u16).u16(name_bytes as u16).ptr(if name.is_empty() { 0 } else { (at as usize + name_at) as u64 });
+        l.u32(8).ptr(info.pid as u64).ptr(info.parent as u64).u32(info.handles).u32(if info.pid <= SYSTEM_PID { 0 } else { 1 }).ptr(0);
+        let virtual_size = info.working_set.max(info.private);
+        l.ptr(virtual_size).ptr(virtual_size).u32((info.peak_working_set / 0x1000) as u32);
+        l.ptr(info.peak_working_set).ptr(info.working_set).ptr(0).ptr(0).ptr(0).ptr(0).ptr(info.private).ptr(info.peak_private).ptr(info.private);
+        for _ in 0..6 {
+            l.u64(0);
+        }
+        let entry = l.end(8);
+        debug_assert_eq!(entry.len(), header);
+        out.extend_from_slice(&entry);
+        for (n, &thread) in threads.iter().enumerate() {
+            let mut t = Layout::new(ptr);
+            // Each thread gets its share of the process's time.
+            let share = threads.len().max(1) as u64;
+            t.u64(kernel / share).u64(user / share).u64(created).u32(0).ptr(0).ptr(info.pid as u64).ptr(thread as u64);
+            t.u32(8).u32(8).u32(n as u32).u32(5).u32(6);
+            out.extend_from_slice(&t.end(8));
+        }
+        for unit in &name {
+            out.extend_from_slice(&unit.to_le_bytes());
+        }
+        if !name.is_empty() {
+            out.extend_from_slice(&[0, 0]);
+        }
+        out.resize(start + entry_size, 0);
+    }
+    let _ = last_start;
+    out
+}

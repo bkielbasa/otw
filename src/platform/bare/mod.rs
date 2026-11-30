@@ -83,6 +83,23 @@ pub trait System: Send + Sync {
     fn network(&self) -> Option<&dyn Network> {
         None
     }
+    /// The processors in use.
+    fn cpu_count(&self) -> usize {
+        1
+    }
+    /// The processors' time since start, all together and each (see
+    /// `platform::load`).
+    fn cpu_times(&self) -> Option<(super::load::CpuTimes, Vec<super::load::CpuTimes>)> {
+        None
+    }
+    /// Process `pid`'s time on the processors: user, kernel (microseconds).
+    fn process_times(&self, _pid: u32) -> Option<(u64, u64)> {
+        None
+    }
+    /// The memory: total and free bytes.
+    fn memory(&self) -> Option<(u64, u64)> {
+        None
+    }
 }
 
 /// Why a network operation did not succeed.

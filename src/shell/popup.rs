@@ -54,6 +54,8 @@ pub enum Command {
     RunAsAdmin(VolPath),
     /// Make a picture the desktop's background.
     SetWallpaper(VolPath),
+    /// Task Manager.
+    TaskManager,
     Lock,
     LogOff,
     Sleep,

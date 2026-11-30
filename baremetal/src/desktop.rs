@@ -249,6 +249,11 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
     crate::sched::spawn(move || {
         let ended = crate::process::run(&path, &command_line, token);
         let notice = match ended {
+            // Ended on purpose: nothing to tell.
+            crate::process::Ended::Terminated(code) => {
+                log!("OTW kernel: {name} was ended ({code})");
+                None
+            }
             crate::process::Ended::Exited(code) => {
                 log!("OTW kernel: {name} exited with {code}");
                 // (Not when the user cancelled an installer, say.)
@@ -294,7 +299,7 @@ impl otw_vm::shell::updates::Host for UpdateHost {
         log!("OTW kernel: updates: running {command_line}");
         crate::sched::spawn(move || {
             match crate::process::run(&path, &command_line, None) {
-                crate::process::Ended::Exited(code) => log!("OTW kernel: updates: {name} exited with {code}"),
+                crate::process::Ended::Exited(code) | crate::process::Ended::Terminated(code) => log!("OTW kernel: updates: {name} exited with {code}"),
                 crate::process::Ended::Failed(why) => log!("OTW kernel: updates: {name} failed: {why}"),
                 crate::process::Ended::Missing(missing) => log!("OTW kernel: updates: {name} cannot run: {missing}"),
             }
@@ -514,11 +519,12 @@ impl Desktop {
         if self.shell.secure_shown() {
             return tasks;
         }
+        let now = otw_vm::win32::procs::now();
         each_program(|shared, name| {
-            tasks.extend(
-                otw_vm::win32::user::taskbar_windows(&shared.gui)
-                    .map(|w| Task { label: w.title.clone(), active: w.hwnd == shared.gui.active_hwnd, program: String::from(name) }),
-            );
+            tasks.extend(otw_vm::win32::user::taskbar_windows(&shared.gui).map(|w| {
+                let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
+                Task { label, active: w.hwnd == shared.gui.active_hwnd, program: String::from(name) }
+            }));
             false
         });
         tasks
@@ -599,6 +605,7 @@ impl Desktop {
         copy_uncovered(&mut self.frame, &self.background, &covered);
         let t2 = apic::now_us();
         let frame = &mut self.frame;
+        let now = otw_vm::win32::procs::now();
         each_program(|shared, _| {
             if hidden {
                 return true;
@@ -609,6 +616,10 @@ impl Desktop {
                 }
                 if let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) {
                     blit(frame, surface, window.x, window.y);
+                    // Not responding: washed out, and its caption says so.
+                    if shared.procs.heartbeat.hung(window.thread, now) {
+                        otw_vm::shell::taskmgr::ghost(frame, window);
+                    }
                 }
             }
             false
@@ -749,6 +760,14 @@ impl Desktop {
             if let (PointerOutcome::Task(index), true) = (outcome, now) {
                 self.activate_task(index);
             }
+            // A window that does not respond: the program may be closed.
+            if matches!(outcome, PointerOutcome::Unhandled) && now && button == Button::Left {
+                if let Some(pid) = hung_at(x, y) {
+                    self.shell.program_not_responding(pid);
+                    changed = true;
+                    continue;
+                }
+            }
             if matches!(outcome, PointerOutcome::Unhandled) && self.has_programs() {
                 if now {
                     self.shell.focus_program();
@@ -807,6 +826,10 @@ impl Desktop {
         if extended && matches!(scan, 0x5B | 0x5C) {
             return !released && self.shell.key(Key::Logo, mods);
         }
+        // Ctrl+Shift+Esc opens Task Manager, whoever has the keyboard.
+        if scan == 0x01 && mods.ctrl && mods.shift {
+            return !released && self.shell.key(Key::Escape, mods);
+        }
         let to_program = self.has_programs() && !self.shell.wants_keyboard();
         if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
             log!("OTW kernel: [input] key {scan:#x} {} extended {extended}: to the program {to_program}, menu {}", if released { "up" } else { "down" }, self.shell.menu_open());
@@ -863,6 +886,21 @@ fn each_program(mut f: impl FnMut(&SharedState, &str) -> bool) {
             break;
         }
     }
+}
+
+/// The process whose window at (x, y) does not respond, if it does not.
+fn hung_at(x: i32, y: i32) -> Option<u32> {
+    let now = otw_vm::win32::procs::now();
+    let running = RUNNING.lock().unwrap();
+    for r in running.0.iter().rev() {
+        let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
+        let shared = unsafe { &*r.shared }.borrow();
+        if let Some(hwnd) = top_level_at(&shared.gui, x, y) {
+            let thread = shared.gui.window(hwnd).map_or(0, |w| w.thread);
+            return shared.procs.heartbeat.hung(thread, now).then_some(shared.pid);
+        }
+    }
+    None
 }
 
 /// The pointer's shape a program shows: the one whose window is at `at`

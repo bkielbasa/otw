@@ -22,6 +22,7 @@ mod heap;
 mod io;
 mod keymap;
 mod latency;
+mod load;
 mod intel_net;
 mod net;
 mod nic;

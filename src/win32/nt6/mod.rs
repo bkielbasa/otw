@@ -36,6 +36,7 @@ mod sspi;
 mod winhttp;
 
 pub use display::set_graphics_mode;
+pub use process::Counters;
 
 #[derive(Debug, Default)]
 pub struct State {

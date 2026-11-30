@@ -1,0 +1,393 @@
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::cell::Cell;
+
+use super::api::{self, IDLE_PID, SYSTEM_PID};
+use super::*;
+use crate::win32::nt6::testing::{read_wide, Sparse};
+use crate::win32::security::{Sid, Token};
+use crate::win32::GuestWindow;
+
+std::thread_local! {
+    /// How far this test's clock is ahead (to let five seconds pass).
+    pub static SKEW: Cell<u64> = const { Cell::new(0) };
+}
+
+fn later(us: u64) {
+    SKEW.with(|s| s.set(s.get() + us));
+}
+
+const BUFFER: u32 = 0x10_0000;
+const OUT: u32 = 0x2000;
+
+fn user(name: &str, rid: u32, admin: bool, elevated: bool) -> Token {
+    Token::user(name, Sid::new(5, &[21, 1, 2, 3, rid]), admin, &format!("C:\\Users\\{name}"), elevated)
+}
+
+/// A process of its own (a 32- or 64-bit one), with a program path and a
+/// window titled `title`.
+fn process(x64: bool, path: &str, title: &str) -> (ApiContext, Sparse) {
+    let ctx = ApiContext::default();
+    let pid = kobj::with(|k| k.new_pid(0, false));
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.pid = pid;
+        shared.x64 = x64;
+        shared.program_path = path.as_bytes().to_vec();
+        shared.token = user("ann", 1001, false, false);
+        shared.gui.windows.push(GuestWindow { hwnd: 0x10_0002 + pid, thread: 1, title: title.into(), visible: true, ..GuestWindow::default() });
+    }
+    (ctx, Sparse::new(if x64 { 8 } else { 4 }))
+}
+
+fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u64]) -> u64 {
+    api::call(ctx, memory, name, args).unwrap_or_else(|| panic!("{name} not handled")).wide.unwrap()
+}
+
+/// Another process's description in the table, as it would publish it.
+fn other(name: &str, token: Token, parent: u32) -> Info {
+    let pid = kobj::with(|k| k.new_pid(parent, false));
+    let info = Info {
+        pid,
+        parent,
+        path: format!("C:\\Program Files\\{name}"),
+        token,
+        threads: vec![1, 2, 3],
+        handles: 40,
+        working_set: 8 << 20,
+        private: 6 << 20,
+        peak_working_set: 9 << 20,
+        peak_private: 7 << 20,
+        modules: vec![Module { name: name.into(), path: format!("C:\\Program Files\\{name}"), base: 0x40_0000, size: 0x2_0000 }],
+        windows: vec![Window { hwnd: 0x20_0002 + pid, thread: 1, title: format!("{name} window"), visible: true }],
+        ..Info::default()
+    };
+    put(info.clone());
+    info
+}
+
+fn ended(pid: u32) {
+    kobj::with(|k| k.end(pid, 0));
+    forget(pid);
+}
+
+#[test]
+fn a_thread_that_stops_looking_for_messages_is_not_responding_after_five_seconds() {
+    let beat = Heartbeat::default();
+    // Starting up: never looked yet.
+    assert!(!beat.hung(1, 100 * HUNG_AFTER_US));
+    beat.pumped(1, 1_000);
+    assert!(!beat.hung(1, 1_000 + HUNG_AFTER_US - 1));
+    assert!(beat.hung(1, 1_000 + HUNG_AFTER_US));
+    // Waiting for a message is answering.
+    beat.waits(1, 2_000);
+    assert!(!beat.hung(1, 2_000 + 10 * HUNG_AFTER_US));
+    // Windows of any thread: all of them must have stopped.
+    beat.pumped(1, 0);
+    beat.pumped(2, 50 * HUNG_AFTER_US);
+    assert!(!beat.hung(0, 50 * HUNG_AFTER_US + 1), "thread 2 answers");
+    assert!(beat.hung(0, 51 * HUNG_AFTER_US));
+    beat.ended(2);
+    beat.ended(1);
+    assert!(!beat.hung(0, 100 * HUNG_AFTER_US));
+}
+
+#[test]
+fn is_hung_app_window_follows_the_message_loop_of_this_and_other_processes() {
+    let (ctx, mut memory) = process(true, "C:\\APP.EXE", "App");
+    let hwnd = ctx.shared.borrow().gui.windows[0].hwnd;
+    pumped(&ctx, &mut memory, 1);
+    assert_eq!(call(&ctx, &mut memory, "IsHungAppWindow", &[hwnd as u64]), 0);
+    later(HUNG_AFTER_US + 1);
+    assert_eq!(call(&ctx, &mut memory, "IsHungAppWindow", &[hwnd as u64]), 1);
+    // A thread waiting in GetMessage answers.
+    waits(&ctx, 1);
+    later(HUNG_AFTER_US + 1);
+    assert_eq!(call(&ctx, &mut memory, "IsHungAppWindow", &[hwnd as u64]), 0);
+
+    // Another process's window, as its process last told of it.
+    let (asker, mut asker_memory) = process(false, "C:\\SPY.EXE", "Spy");
+    pumped(&ctx, &mut memory, 1);
+    publish(&ctx, &mut memory);
+    kobj::with(|k| k.add_window(hwnd, ctx.shared.borrow().pid));
+    assert_eq!(call(&asker, &mut asker_memory, "IsHungAppWindow", &[hwnd as u64]), 0);
+    later(HUNG_AFTER_US + 1);
+    assert_eq!(call(&asker, &mut asker_memory, "IsHungAppWindow", &[hwnd as u64]), 1);
+    let pid = ctx.shared.borrow().pid;
+    assert!(find(pid).unwrap().hung(now()));
+    ended(pid);
+    ended(asker.shared.borrow().pid);
+}
+
+#[test]
+fn a_process_tells_of_its_program_windows_threads_and_memory() {
+    let (ctx, mut memory) = process(false, "C:\\Program Files\\Notepad++\\notepad++.exe", "new 1 - Notepad++");
+    publish(&ctx, &mut memory);
+    let pid = ctx.shared.borrow().pid;
+    let info = find(pid).expect("published");
+    assert_eq!(info.name(), "notepad++.exe");
+    assert_eq!(info.title(), Some("new 1 - Notepad++"));
+    assert_eq!(info.threads, vec![1]);
+    assert_eq!(info.token.user.name, "ann");
+    assert!(info.created > 0);
+    assert_eq!(info.modules[0].path, "C:\\Program Files\\Notepad++\\notepad++.exe");
+    // An ended process leaves the list.
+    ended(pid);
+    kobj::with(|k| k.end(pid, 0));
+    put(info);
+    assert!(find(pid).is_none());
+}
+
+#[test]
+fn enum_processes_lists_the_system_and_every_program() {
+    let (ctx, mut memory) = process(false, "C:\\TASKS.EXE", "Tasks");
+    let notepad = other("NOTEPAD.EXE", user("ann", 1001, false, false), 0);
+    assert_eq!(call(&ctx, &mut memory, "K32EnumProcesses", &[BUFFER as u64, 4096, OUT as u64]), 1);
+    let bytes = memory.read_u32(OUT).unwrap();
+    let ids: Vec<u32> = (0..bytes / 4).map(|i| memory.read_u32(BUFFER + i * 4).unwrap()).collect();
+    assert_eq!(&ids[..2], &[IDLE_PID, SYSTEM_PID]);
+    assert!(ids.contains(&notepad.pid) && ids.contains(&ctx.shared.borrow().pid));
+    // A buffer for two gets two.
+    call(&ctx, &mut memory, "EnumProcesses", &[BUFFER as u64, 8, OUT as u64]);
+    assert_eq!(memory.read_u32(OUT), Some(8));
+    ended(notepad.pid);
+    ended(ctx.shared.borrow().pid);
+}
+
+#[test]
+fn toolhelp_snapshots_list_processes_threads_and_modules_in_each_layout() {
+    for (x64, wide, size, exe) in [(false, false, 296, 36), (false, true, 556, 36), (true, false, 304, 44), (true, true, 568, 44)] {
+        let (ctx, mut memory) = process(x64, "C:\\WALK.EXE", "Walk");
+        let me = ctx.shared.borrow().pid;
+        let child = other("CHILD.EXE", user("ann", 1001, false, false), me);
+        let snap = call(&ctx, &mut memory, "CreateToolhelp32Snapshot", &[0x2 | 0x4, 0]);
+        assert_ne!(snap, u32::MAX as u64);
+        let (first, next) = if wide { ("Process32FirstW", "Process32NextW") } else { ("Process32First", "Process32Next") };
+        memory.write_u32(BUFFER, size).unwrap();
+        let mut seen = Vec::new();
+        let mut ok = call(&ctx, &mut memory, first, &[snap, BUFFER as u64]);
+        while ok == 1 {
+            let pid = memory.read_u32(BUFFER + 8).unwrap();
+            let name = if wide {
+                read_wide(&mut memory, BUFFER + exe)
+            } else {
+                String::from_utf8_lossy(&crate::win32::read_cstr(&mut memory, BUFFER + exe)).into_owned()
+            };
+            let (threads, parent) = if x64 { (memory.read_u32(BUFFER + 28).unwrap(), memory.read_u32(BUFFER + 32).unwrap()) } else { (memory.read_u32(BUFFER + 20).unwrap(), memory.read_u32(BUFFER + 24).unwrap()) };
+            seen.push((pid, name, threads, parent));
+            ok = call(&ctx, &mut memory, next, &[snap, BUFFER as u64]);
+        }
+        assert_eq!(ctx.shared.borrow().last_error, 18, "ERROR_NO_MORE_FILES");
+        assert_eq!(seen[0].1, "System Idle Process");
+        assert_eq!(seen[1].1, "System");
+        assert!(seen.iter().any(|s| s.0 == me && s.1 == "WALK.EXE"));
+        assert!(seen.iter().any(|s| *s == (child.pid, "CHILD.EXE".to_string(), 3, me)));
+        // Threads: the child's three.
+        assert_eq!(call(&ctx, &mut memory, "Thread32First", &[snap, BUFFER as u64]), 1);
+        let mut threads = 0;
+        loop {
+            if memory.read_u32(BUFFER + 12) == Some(child.pid) {
+                threads += 1;
+            }
+            if call(&ctx, &mut memory, "Thread32Next", &[snap, BUFFER as u64]) == 0 {
+                break;
+            }
+        }
+        assert_eq!(threads, 3);
+        // The modules of the child (the user's own program).
+        let modules = call(&ctx, &mut memory, "CreateToolhelp32Snapshot", &[0x8 | 0x10, child.pid as u64]);
+        let first = if wide { "Module32FirstW" } else { "Module32First" };
+        assert_eq!(call(&ctx, &mut memory, first, &[modules, BUFFER as u64]), 1);
+        let (name_at, path_at) = match (x64, wide) {
+            (false, false) => (32, 288),
+            (false, true) => (32, 544),
+            (true, false) => (48, 304),
+            (true, true) => (48, 560),
+        };
+        let text = |memory: &mut Sparse, at: u32| if wide { read_wide(memory, BUFFER + at) } else { String::from_utf8_lossy(&crate::win32::read_cstr(memory, BUFFER + at)).into_owned() };
+        assert_eq!(text(&mut memory, name_at), "CHILD.EXE");
+        assert_eq!(text(&mut memory, path_at), "C:\\Program Files\\CHILD.EXE");
+        ended(child.pid);
+        ended(me);
+    }
+}
+
+#[test]
+fn another_users_modules_and_memory_are_closed_to_a_standard_user() {
+    let (ctx, mut memory) = process(true, "C:\\WALK.EXE", "Walk");
+    let theirs = other("SECRET.EXE", user("bob", 1002, false, false), 0);
+    assert_eq!(call(&ctx, &mut memory, "CreateToolhelp32Snapshot", &[0x8, theirs.pid as u64]), u32::MAX as u64);
+    assert_eq!(ctx.shared.borrow().last_error, 5);
+    let handle = crate::win32::sync::open_process(&ctx, theirs.pid);
+    assert_eq!(call(&ctx, &mut memory, "K32GetProcessMemoryInfo", &[handle as u64, BUFFER as u64, 80]), 0);
+    // Their program's name is no secret.
+    let n = call(&ctx, &mut memory, "K32GetModuleFileNameExW", &[handle as u64, 0, BUFFER as u64, 260]);
+    assert_eq!(read_wide(&mut memory, BUFFER), "C:\\Program Files\\SECRET.EXE");
+    assert_eq!(n, 27);
+    ended(theirs.pid);
+    ended(ctx.shared.borrow().pid);
+}
+
+#[test]
+fn psapi_names_and_memory_of_another_process() {
+    let (ctx, mut memory) = process(true, "C:\\SPY.EXE", "Spy");
+    let target = other("TARGET.EXE", user("ann", 1001, false, false), 0);
+    let handle = crate::win32::sync::open_process(&ctx, target.pid) as u64;
+    assert_eq!(call(&ctx, &mut memory, "GetModuleBaseNameW", &[handle, 0, BUFFER as u64, 260]), 10);
+    assert_eq!(read_wide(&mut memory, BUFFER), "TARGET.EXE");
+    // Too small: cut, with ERROR_INSUFFICIENT_BUFFER.
+    assert_eq!(call(&ctx, &mut memory, "K32GetModuleFileNameExW", &[handle, 0, BUFFER as u64, 5]), 4);
+    assert_eq!(read_wide(&mut memory, BUFFER), "C:\\P");
+    assert_eq!(ctx.shared.borrow().last_error, 122);
+    assert_eq!(call(&ctx, &mut memory, "K32GetProcessImageFileNameW", &[handle, BUFFER as u64, 260]), 48);
+    assert_eq!(read_wide(&mut memory, BUFFER), "\\Device\\HarddiskVolume1\\Program Files\\TARGET.EXE");
+    memory.write_u32(OUT, 260).unwrap();
+    assert_eq!(call(&ctx, &mut memory, "QueryFullProcessImageNameW", &[handle, 0, BUFFER as u64, OUT as u64]), 1);
+    assert_eq!(memory.read_u32(OUT), Some(27));
+    // PROCESS_MEMORY_COUNTERS_EX of a 64-bit process: 80 bytes.
+    assert_eq!(call(&ctx, &mut memory, "K32GetProcessMemoryInfo", &[handle, BUFFER as u64, 80]), 1);
+    assert_eq!(memory.read_u64(BUFFER + 16), Some(8 << 20), "WorkingSetSize");
+    assert_eq!(memory.read_u64(BUFFER + 72), Some(6 << 20), "PrivateUsage");
+    assert_eq!(call(&ctx, &mut memory, "GetProcessHandleCount", &[handle, OUT as u64]), 1);
+    assert_eq!(memory.read_u32(OUT), Some(40));
+    assert_eq!(call(&ctx, &mut memory, "K32EnumProcessModules", &[handle, BUFFER as u64, 64, OUT as u64]), 1);
+    assert_eq!((memory.read_u64(BUFFER), memory.read_u32(OUT)), (Some(0x40_0000), Some(8)));
+    // Its times: its start, no exit.
+    assert_eq!(call(&ctx, &mut memory, "GetProcessTimes", &[handle, OUT as u64, OUT as u64 + 8, OUT as u64 + 16, OUT as u64 + 24]), 1);
+    assert_eq!(memory.read_u64(OUT + 8), Some(0));
+    ended(target.pid);
+    ended(ctx.shared.borrow().pid);
+}
+
+#[test]
+fn system_times_add_up_and_kernel_time_includes_idle() {
+    let (ctx, mut memory) = process(false, "C:\\X.EXE", "X");
+    assert_eq!(call(&ctx, &mut memory, "GetSystemTimes", &[OUT as u64, OUT as u64 + 8, OUT as u64 + 16]), 1);
+    let (idle, kernel) = (memory.read_u64(OUT).unwrap(), memory.read_u64(OUT + 8).unwrap());
+    assert!(kernel >= idle);
+    ended(ctx.shared.borrow().pid);
+}
+
+fn u16_at(memory: &mut Sparse, va: u32) -> u16 {
+    let b = memory.read_bytes(va, 2).unwrap();
+    u16::from_le_bytes([b[0], b[1]])
+}
+
+/// Walk SYSTEM_PROCESS_INFORMATION entries: (pid, parent, name, threads).
+fn walk(memory: &mut Sparse, x64: bool) -> Vec<(u32, u32, String, u32)> {
+    let mut out = Vec::new();
+    let mut at = BUFFER;
+    loop {
+        let next = memory.read_u32(at).unwrap();
+        let threads = memory.read_u32(at + 4).unwrap();
+        let (length, buffer, pid, parent) = if x64 {
+            (u16_at(memory, at + 56), memory.read_u32(at + 64).unwrap(), memory.read_u32(at + 80).unwrap(), memory.read_u32(at + 88).unwrap())
+        } else {
+            (u16_at(memory, at + 56), memory.read_u32(at + 60).unwrap(), memory.read_u32(at + 68).unwrap(), memory.read_u32(at + 72).unwrap())
+        };
+        let name = if buffer == 0 { String::new() } else { read_wide(memory, buffer) };
+        assert_eq!(name.encode_utf16().count() * 2, length as usize);
+        out.push((pid, parent, name, threads));
+        if next == 0 {
+            return out;
+        }
+        at += next;
+    }
+}
+
+#[test]
+fn nt_query_system_information_lists_processes_with_their_threads() {
+    for x64 in [false, true] {
+        let (ctx, mut memory) = process(x64, "C:\\PROCEXP.EXE", "Process Explorer");
+        let me = ctx.shared.borrow().pid;
+        let child = other("FIREFOX.EXE", user("ann", 1001, false, false), me);
+        // Too small: the length needed.
+        assert_eq!(call(&ctx, &mut memory, "NtQuerySystemInformation", &[5, BUFFER as u64, 16, OUT as u64]), 0xC000_0004);
+        let needed = memory.read_u32(OUT).unwrap();
+        assert!(needed > 3 * if x64 { 256 } else { 184 });
+        // (Room to spare: other tests' processes come and go meanwhile.)
+        assert_eq!(call(&ctx, &mut memory, "NtQuerySystemInformation", &[5, BUFFER as u64, needed as u64 + 0x10000, OUT as u64]), 0);
+        let list = walk(&mut memory, x64);
+        assert_eq!((list[0].0, list[0].2.as_str()), (IDLE_PID, ""));
+        assert_eq!(list[1].2, "System");
+        assert!(list.iter().any(|e| *e == (child.pid, me, "FIREFOX.EXE".to_string(), 3)));
+        assert!(list.iter().any(|e| e.0 == me && e.2 == "PROCEXP.EXE"));
+        // A thread's client id names its process.
+        let header = if x64 { 256 } else { 184 };
+        let pid_at = if x64 { 40 } else { 32 };
+        assert_eq!(memory.read_u32(BUFFER + header + pid_at), Some(IDLE_PID));
+        // The processors, each.
+        let cpus = crate::platform::load::cpu_count() as u64;
+        assert_eq!(call(&ctx, &mut memory, "NtQuerySystemInformation", &[8, BUFFER as u64, 48 * cpus, OUT as u64]), 0);
+        assert_eq!(memory.read_u32(OUT), Some(48 * cpus as u32));
+        // SystemBasicInformation: the page size, the processors.
+        assert_eq!(call(&ctx, &mut memory, "NtQuerySystemInformation", &[0, BUFFER as u64, 64, OUT as u64]), 0);
+        assert_eq!(memory.read_u32(BUFFER + 8), Some(0x1000));
+        assert_eq!(memory.read_u32(OUT), Some(if x64 { 64 } else { 44 }));
+        assert_eq!(call(&ctx, &mut memory, "NtQuerySystemInformation", &[0x99, BUFFER as u64, 64, OUT as u64]), 0xC000_0002);
+        ended(child.pid);
+        ended(me);
+    }
+}
+
+#[test]
+fn a_standard_user_ends_only_their_own_unelevated_programs() {
+    let ann = user("ann", 1001, false, false);
+    let bob = user("bob", 1002, true, false);
+    let bob_elevated = user("bob", 1002, true, true);
+    assert!(may_end(&ann, &ann));
+    assert!(!may_end(&ann, &bob));
+    assert!(!may_end(&bob, &bob_elevated), "an elevated program, by its own user unelevated");
+    assert!(may_end(&bob_elevated, &ann), "an administrator with full rights");
+    assert!(may_end(&Token::legacy(), &ann));
+}
+
+#[test]
+fn terminate_process_is_denied_for_another_users_program() {
+    let (ctx, mut memory) = process(false, "C:\\KILL.EXE", "Kill");
+    let theirs = other("THEIRS.EXE", user("bob", 1002, false, false), 0);
+    let mine = other("MINE.EXE", user("ann", 1001, false, false), 0);
+    for (info, allowed) in [(&theirs, false), (&mine, true)] {
+        let handle = kobj::with(|k| k.process_handle(ctx.shared.borrow().pid, info.pid));
+        let args: Vec<u64> = vec![handle as u64, 1];
+        let outcome = crate::win32::ipc::call(&ctx, &mut memory, "TerminateProcess", &args).unwrap();
+        assert_eq!(outcome.wide.unwrap_or(outcome.value as u64) != 0, allowed);
+        assert_eq!(kobj::exit_code(info.pid).is_some(), allowed);
+    }
+    ended(theirs.pid);
+    ended(ctx.shared.borrow().pid);
+}
+
+#[test]
+fn ending_a_process_tree_takes_its_children_and_theirs() {
+    let parent = other("A.EXE", Token::legacy(), 0);
+    let child = other("B.EXE", Token::legacy(), parent.pid);
+    let grandchild = other("C.EXE", Token::legacy(), child.pid);
+    let stranger = other("D.EXE", Token::legacy(), 0);
+    let all = snapshot();
+    assert_eq!(tree(parent.pid, &all), vec![parent.pid, child.pid, grandchild.pid]);
+    assert!(terminate(child.pid, 1));
+    assert!(!terminate(child.pid, 1), "once");
+    assert_eq!(kobj::exit_code(child.pid), Some(1));
+    assert!(find(child.pid).is_none());
+    for info in [parent, grandchild, stranger] {
+        ended(info.pid);
+    }
+}
+
+#[test]
+fn asking_a_program_to_close_posts_wm_close_to_its_windows() {
+    let info = other("ASKED.EXE", Token::legacy(), 0);
+    assert!(ask_to_close(info.pid));
+    let inbox = kobj::with(|k| k.inbox.get(&info.pid).cloned().unwrap_or_default());
+    assert_eq!(inbox.len(), 1);
+    assert_eq!((inbox[0].hwnd, inbox[0].message), (info.windows[0].hwnd, 0x0010));
+    let windowless = Info { windows: Vec::new(), ..other("QUIET.EXE", Token::legacy(), 0) };
+    put(windowless.clone());
+    assert!(!ask_to_close(windowless.pid));
+    ended(info.pid);
+    ended(windowless.pid);
+}

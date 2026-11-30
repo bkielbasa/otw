@@ -1,0 +1,496 @@
+//! The processes running, as the system tells of them: Task Manager, and
+//! programs that list processes (`EnumProcesses`, toolhelp, PSAPI,
+//! `NtQuerySystemInformation`, see [`api`]).
+//!
+//! A process's Win32 state is its own (reached only from its threads), so
+//! each process tells the others about itself: about once a second, while
+//! it makes calls, it leaves a description in a table every process can
+//! read ([`publish`]): its program, user, threads, handles, memory,
+//! modules and top-level windows. `kobj` keeps whether it still runs; the
+//! kernel counts its time on the processors (`platform::load`).
+//!
+//! Whether a window answers: each thread that looks for messages
+//! (`GetMessage`, `PeekMessage`) marks the time on its process's
+//! [`Heartbeat`], and marks when it starts to wait for one. A thread that
+//! has neither looked nor waited for five seconds is not responding
+//! (`IsHungAppWindow`): the desktop shows its windows as "(Not
+//! responding)", offers to close the program, and Task Manager says so.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use crate::platform::load;
+use crate::win32::{kobj, security::Token, ApiContext, GuestMemory};
+
+pub mod api;
+
+/// How long a thread may go without looking for messages (and without
+/// waiting for one) before its windows are not responding.
+pub const HUNG_AFTER_US: u64 = 5_000_000;
+
+/// How often a process tells the others about itself, at most.
+const PUBLISH_EVERY_US: u64 = 1_000_000;
+
+/// A module of a process: an executable image it has mapped.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Module {
+    pub name: String,
+    pub path: String,
+    pub base: u64,
+    pub size: u32,
+}
+
+/// A top-level window of a process.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Window {
+    pub hwnd: u32,
+    /// The thread whose messages it gets (0: any).
+    pub thread: u32,
+    pub title: String,
+    pub visible: bool,
+}
+
+/// What a process tells of itself.
+#[derive(Clone, Debug, Default)]
+pub struct Info {
+    pub pid: u32,
+    pub parent: u32,
+    /// The program's path (`C:\...\NAME.EXE`).
+    pub path: String,
+    pub command_line: String,
+    /// Who it runs as.
+    pub token: Token,
+    pub x64: bool,
+    /// When it started (Unix microseconds, UTC).
+    pub created: i64,
+    /// Its threads' ids.
+    pub threads: Vec<u32>,
+    pub handles: u32,
+    pub working_set: u64,
+    pub private: u64,
+    pub peak_working_set: u64,
+    pub peak_private: u64,
+    pub modules: Vec<Module>,
+    pub windows: Vec<Window>,
+    /// Its exit code, once it ended (`kobj`'s word).
+    pub exit: Option<u32>,
+}
+
+impl Info {
+    /// The program's file name (`NAME.EXE`).
+    pub fn name(&self) -> &str {
+        let path = self.path.as_str();
+        path.rsplit(['\\', '/']).next().unwrap_or(path)
+    }
+
+    /// The title of its main window: the first visible top-level window
+    /// with a title.
+    pub fn title(&self) -> Option<&str> {
+        self.windows.iter().find(|w| w.visible && !w.title.is_empty()).map(|w| w.title.as_str())
+    }
+
+    /// Whether its windows (any of them) do not answer now.
+    pub fn hung(&self, now: u64) -> bool {
+        let Some(beat) = heartbeat_of(self.pid) else {
+            return false;
+        };
+        self.windows.iter().filter(|w| w.visible).any(|w| beat.hung(w.thread, now))
+    }
+}
+
+/// When each thread of a process last looked for messages, and whether
+/// it waits for one now.
+#[derive(Debug, Default)]
+pub struct Heartbeat {
+    pumps: Mutex<BTreeMap<u32, Pump>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pump {
+    /// When (`platform::load::uptime_us`).
+    pub at: u64,
+    /// It waits for a message (blocked in `GetMessage`, `WaitMessage`).
+    pub waiting: bool,
+}
+
+impl Pump {
+    fn stale(&self, now: u64) -> bool {
+        !self.waiting && now.saturating_sub(self.at) >= HUNG_AFTER_US
+    }
+}
+
+impl Heartbeat {
+    fn pumps(&self) -> std::sync::MutexGuard<'_, BTreeMap<u32, Pump>> {
+        self.pumps.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `thread` looked for messages at `now`.
+    pub fn pumped(&self, thread: u32, now: u64) {
+        self.pumps().insert(thread, Pump { at: now, waiting: false });
+    }
+
+    /// `thread` waits for a message from `now`.
+    pub fn waits(&self, thread: u32, now: u64) {
+        self.pumps().insert(thread, Pump { at: now, waiting: true });
+    }
+
+    /// `thread` ended.
+    pub fn ended(&self, thread: u32) {
+        self.pumps().remove(&thread);
+    }
+
+    /// Whether the windows of `thread` (0: windows any thread takes the
+    /// messages of) do not answer at `now`. A thread that never looked
+    /// for a message is still starting.
+    pub fn hung(&self, thread: u32, now: u64) -> bool {
+        let pumps = self.pumps();
+        if thread == 0 {
+            return !pumps.is_empty() && pumps.values().all(|p| p.stale(now));
+        }
+        pumps.get(&thread).is_some_and(|p| p.stale(now))
+    }
+
+    pub fn pump(&self, thread: u32) -> Option<Pump> {
+        self.pumps().get(&thread).copied()
+    }
+}
+
+/// A process's own part: its heartbeat, when it last told of itself, the
+/// toolhelp snapshots it made.
+#[derive(Debug, Default)]
+pub struct Local {
+    pub heartbeat: Arc<Heartbeat>,
+    /// The process its heartbeat was put in the table for.
+    registered: u32,
+    calls: u32,
+    published: Option<u64>,
+    /// Toolhelp snapshots, by handle.
+    pub snapshots: HashMap<u32, api::Snapshot>,
+    /// When it started (Unix microseconds).
+    created: Option<i64>,
+}
+
+struct Entry {
+    info: Info,
+    heartbeat: Arc<Heartbeat>,
+}
+
+static TABLE: Mutex<BTreeMap<u32, Entry>> = Mutex::new(BTreeMap::new());
+
+fn table() -> std::sync::MutexGuard<'static, BTreeMap<u32, Entry>> {
+    TABLE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Now, on the heartbeat's clock.
+pub fn now() -> u64 {
+    #[cfg(test)]
+    return load::uptime_us() + tests::SKEW.with(|s| s.get());
+    #[cfg(not(test))]
+    load::uptime_us()
+}
+
+/// Put a description in the table (replacing the process's last one).
+pub fn put(info: Info) {
+    let mut table = table();
+    match table.get_mut(&info.pid) {
+        Some(entry) => entry.info = info,
+        None => {
+            let pid = info.pid;
+            table.insert(pid, Entry { info, heartbeat: Arc::default() });
+        }
+    }
+}
+
+/// Process `pid`'s heartbeat, when it has told of itself.
+pub fn heartbeat_of(pid: u32) -> Option<Arc<Heartbeat>> {
+    table().get(&pid).map(|e| e.heartbeat.clone())
+}
+
+/// Forget a process (it ended, or a test is done with it).
+pub fn forget(pid: u32) {
+    table().remove(&pid);
+}
+
+/// The processes that run, by id, as they last told of themselves; ended
+/// ones leave the table.
+pub fn snapshot() -> Vec<Info> {
+    let mut infos: Vec<Info> = table().values().map(|e| e.info.clone()).collect();
+    let exits: Vec<Option<Option<u32>>> = kobj::with(|k| infos.iter().map(|i| k.processes.get(&i.pid).map(|p| p.exit)).collect());
+    let mut ended = Vec::new();
+    for (info, exit) in infos.iter_mut().zip(exits) {
+        match exit {
+            // Not one of `kobj`'s (a test's own): it runs.
+            None => {}
+            Some(Some(code)) => {
+                info.exit = Some(code);
+                ended.push(info.pid);
+            }
+            Some(None) => {}
+        }
+    }
+    if !ended.is_empty() {
+        let mut table = table();
+        for pid in &ended {
+            table.remove(pid);
+        }
+    }
+    infos.retain(|i| i.exit.is_none());
+    infos
+}
+
+/// One process, as it last told of itself.
+pub fn find(pid: u32) -> Option<Info> {
+    snapshot().into_iter().find(|i| i.pid == pid)
+}
+
+/// Its processes' children (all the way down), `pid` first.
+pub fn tree(pid: u32, all: &[Info]) -> Vec<u32> {
+    let mut out = vec![pid];
+    let mut at = 0;
+    while at < out.len() {
+        let parent = out[at];
+        for info in all {
+            if info.parent == parent && info.pid != parent && !out.contains(&info.pid) {
+                out.push(info.pid);
+            }
+        }
+        at += 1;
+    }
+    out
+}
+
+/// Whether `actor` may end (or read the memory of) a process running as
+/// `target`: its own unelevated programs; an elevated one only elevated;
+/// anyone's with an administrator's full rights.
+pub fn may_end(actor: &Token, target: &Token) -> bool {
+    actor.is_admin() || actor.is_legacy() || (actor.user.sid == target.user.sid && (actor.elevated || !target.elevated))
+}
+
+/// End process `pid` with `code` (TerminateProcess): its threads stop, its
+/// handles close. Whether it ran.
+pub fn terminate(pid: u32, code: u32) -> bool {
+    let ended = kobj::with(|k| {
+        if let Some(process) = k.processes.get_mut(&pid) {
+            if process.exit.is_some() {
+                return false;
+            }
+            process.terminated = true;
+        }
+        let ended = k.end(pid, code);
+        if ended {
+            k.close_all(pid);
+        }
+        ended
+    });
+    kobj::notify();
+    if ended {
+        forget(pid);
+    }
+    ended
+}
+
+/// Ask process `pid` to close: WM_CLOSE to its visible top-level
+/// windows. Whether it has any to ask.
+pub fn ask_to_close(pid: u32) -> bool {
+    const WM_CLOSE: u32 = 0x0010;
+    let Some(info) = table().get(&pid).map(|e| e.info.clone()) else {
+        return false;
+    };
+    let windows: Vec<&Window> = info.windows.iter().filter(|w| w.visible).collect();
+    for window in &windows {
+        crate::win32::xmsg::deliver_to(
+            pid,
+            crate::win32::xmsg::Message {
+                id: 0,
+                from: 0,
+                thread: 0,
+                hwnd: window.hwnd,
+                message: WM_CLOSE,
+                wparam: 0,
+                lparam: 0,
+                wide: true,
+                kind: crate::win32::xmsg::Kind::Posted,
+                data: None,
+            },
+        );
+    }
+    !windows.is_empty()
+}
+
+/// Whether the window `hwnd` of process `pid` does not answer (for
+/// another process: as it last told of its windows).
+pub fn window_hung(pid: u32, hwnd: u32, now: u64) -> bool {
+    let (thread, beat) = {
+        let table = table();
+        let Some(entry) = table.get(&pid) else {
+            return false;
+        };
+        let thread = entry.info.windows.iter().find(|w| w.hwnd == hwnd).map_or(0, |w| w.thread);
+        (thread, entry.heartbeat.clone())
+    };
+    beat.hung(thread, now)
+}
+
+// ── A process's own side ─────────────────────────────────────────────────
+
+/// The process's heartbeat, in the table under its id.
+fn heartbeat(ctx: &ApiContext) -> Arc<Heartbeat> {
+    let (pid, beat, registered) = {
+        let shared = ctx.shared.borrow();
+        (shared.pid, shared.procs.heartbeat.clone(), shared.procs.registered)
+    };
+    if registered != pid {
+        let mut table = table();
+        let entry = table.entry(pid).or_insert_with(|| Entry { info: Info { pid, ..Info::default() }, heartbeat: beat.clone() });
+        entry.heartbeat = beat.clone();
+        drop(table);
+        ctx.shared.borrow_mut().procs.registered = pid;
+    }
+    beat
+}
+
+/// A thread of this process looks for messages (and, at most once a
+/// second, the process tells of itself: its windows change).
+pub fn pumped<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32) {
+    let at = now();
+    heartbeat(ctx).pumped(thread, at);
+    let due = {
+        let mut shared = ctx.shared.borrow_mut();
+        let local = &mut shared.procs;
+        let due = local.published.is_none_or(|p| at.saturating_sub(p) >= PUBLISH_EVERY_US);
+        if due {
+            local.published = Some(at);
+        }
+        due
+    };
+    if due {
+        publish(ctx, memory);
+    }
+}
+
+/// A thread of this process waits for a message.
+pub fn waits(ctx: &ApiContext, thread: u32) {
+    heartbeat(ctx).waits(thread, now());
+}
+
+/// Whether this process's window `hwnd` (of thread `thread`) answers.
+pub fn own_window_hung(ctx: &ApiContext, thread: u32) -> bool {
+    let beat = ctx.shared.borrow().procs.heartbeat.clone();
+    beat.hung(thread, now())
+}
+
+/// A call of this process: about once a second, it tells of itself.
+pub fn tick<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let local = &mut shared.procs;
+        local.calls = local.calls.wrapping_add(1);
+        if local.calls % 64 != 1 {
+            return;
+        }
+        let at = now();
+        if local.published.is_some_and(|p| at.saturating_sub(p) < PUBLISH_EVERY_US) {
+            return;
+        }
+        local.published = Some(at);
+    }
+    publish(ctx, memory);
+}
+
+/// Tell the other processes about this one now.
+pub fn publish<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+    let _ = heartbeat(ctx);
+    let info = describe(ctx, memory);
+    put(info);
+}
+
+/// This process as it is now.
+pub fn describe<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Info {
+    let (working_set, private) = crate::win32::vmem::working_set_size(ctx, memory);
+    let main = String::from_utf8_lossy(&crate::win32::kernel32::module_path(ctx, 0)).into_owned();
+    let command_line = if ctx.command_line_va != 0 { String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned() } else { String::new() };
+    let mut shared = ctx.shared.borrow_mut();
+    let started = shared.started.elapsed().as_micros() as i64;
+    let created = *shared.procs.created.get_or_insert_with(|| crate::win32::clock::now_us() - started);
+    let peak = &mut shared.nt6.peak;
+    peak.0 = peak.0.max(working_set);
+    peak.1 = peak.1.max(private);
+    let peak = *peak;
+    let pid = shared.pid;
+    let mut threads = vec![1];
+    for object in shared.sync.objects.values() {
+        if let crate::win32::sync::Object::Thread { id, exit: None } = object {
+            if !threads.contains(id) {
+                threads.push(*id);
+            }
+        }
+    }
+    threads.sort_unstable();
+    let own_handles = shared.sync.objects.len() + shared.files.len();
+    let windows = shared
+        .gui
+        .windows
+        .iter()
+        .filter(|w| w.parent == 0 && w.style & crate::win32::user::WS_CHILD == 0)
+        .map(|w| Window { hwnd: w.hwnd, thread: w.thread, title: w.title.clone(), visible: w.visible })
+        .collect();
+    let token = shared.token.clone();
+    let x64 = shared.x64;
+    drop(shared);
+    let mut modules = vec![Module {
+        name: main.rsplit('\\').next().unwrap_or(&main).to_string(),
+        path: main.clone(),
+        base: ctx.image_base as u64,
+        size: image_size(memory, ctx.image_base),
+    }];
+    for module in ctx.modules.borrow().iter().filter(|m| m.image_base != ctx.image_base) {
+        let path = if module.path.is_empty() {
+            format!("C:\\WINDOWS\\SYSTEM\\{}", module.name.rsplit(['\\', '/']).next().unwrap_or(&module.name).to_ascii_uppercase())
+        } else {
+            String::from_utf8_lossy(&module.path).into_owned()
+        };
+        let name = path.rsplit('\\').next().unwrap_or(&path).to_string();
+        modules.push(Module { name, path, base: module.image_base as u64, size: module.size });
+    }
+    let (parent, kernel_handles) = kobj::with(|k| (k.processes.get(&pid).map_or(0, |p| p.parent), k.handle_count(pid)));
+    Info {
+        pid,
+        parent,
+        path: main,
+        command_line,
+        token,
+        x64,
+        created,
+        threads,
+        handles: (own_handles + kernel_handles) as u32 + 8,
+        working_set,
+        private,
+        peak_working_set: peak.0,
+        peak_private: peak.1,
+        modules,
+        windows,
+        exit: None,
+    }
+}
+
+/// SizeOfImage of the image at `base` (0 when there is none).
+fn image_size<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> u32 {
+    if base == 0 {
+        return 0;
+    }
+    let pe = memory.read_u32(base + 0x3C).unwrap_or(0);
+    if pe == 0 || pe > 0x1000 {
+        return 0;
+    }
+    memory.read_u32(base + pe + 80).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests;

@@ -291,6 +291,9 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if let Some(count) = by_name(name).and_then(crate::win32::console::arg_count) {
         return Some(count);
     }
+    if let Some(count) = by_name(name).and_then(crate::win32::procs::api::arg_count) {
+        return Some(count);
+    }
     if let Some(count) = by_name(name).and_then(crate::win32::ipc::arg_count) {
         return Some(count);
     }
@@ -355,6 +358,9 @@ pub fn call(
         return Some(outcome);
     }
     crate::win32::ipc::adopt_files(ctx, &args[..count.min(args.len())]);
+    if let Some(outcome) = by_name(name).and_then(|text| crate::win32::procs::api::call(ctx, memory, text, args)) {
+        return Some(outcome);
+    }
     if let Some(outcome) = by_name(name).and_then(|text| crate::win32::ipc::call(ctx, memory, text, args)) {
         return Some(outcome);
     }

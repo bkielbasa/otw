@@ -441,6 +441,9 @@ pub fn load_idt_on_this_cpu() {
     unsafe { asm!("lidt [{}]", in(reg) &pointer) };
 }
 
+/// `kobj::TERMINATIONS` as each CPU last saw it.
+static SEEN_TERMINATIONS: [AtomicU64; crate::apic::MAX_CPUS] = [const { AtomicU64::new(0) }; crate::apic::MAX_CPUS];
+
 /// Timer interrupts so far, on the first CPU.
 pub static TICKS: AtomicU64 = AtomicU64::new(0);
 
@@ -456,6 +459,8 @@ pub fn set_user_entry_stack(rsp0: u64) {
 extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
     if frame.vector == TIMER_VECTOR as u64 {
         crate::profile::sample(frame.cs & 3 == 3, frame.rip);
+        let (idle, pid) = crate::sched::charged();
+        crate::load::tick(crate::apic::cpu_index(), idle, frame.cs & 3 == 3, pid);
     }
     if frame.cs & 3 == 3 {
         // From a program: a system call, a callback's return, or a fault
@@ -467,7 +472,14 @@ extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
         }
         // Another task waits for this CPU, or this program is told to
         // stop: back to the kernel (after acknowledging the interrupt).
-        if vector == WAKE_VECTOR as u64 || (vector == TIMER_VECTOR as u64 && crate::sched::others_ready()) {
+        // A process was ended from outside: the program code here may be
+        // its, so the kernel looks (once per CPU and termination).
+        let ended = vector == TIMER_VECTOR as u64 && {
+            let now = otw_vm::win32::kobj::TERMINATIONS.load(Ordering::Relaxed);
+            let seen = &SEEN_TERMINATIONS[crate::apic::cpu_index().min(crate::apic::MAX_CPUS - 1)];
+            seen.swap(now, Ordering::Relaxed) != now
+        };
+        if vector == WAKE_VECTOR as u64 || ended || (vector == TIMER_VECTOR as u64 && crate::sched::others_ready()) {
             if vector == TIMER_VECTOR as u64 && crate::apic::cpu_index() == 0 {
                 TICKS.fetch_add(1, Ordering::Relaxed);
             }

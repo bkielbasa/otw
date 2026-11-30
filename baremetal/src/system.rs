@@ -220,6 +220,23 @@ impl System for Kernel {
         apic::now_us()
     }
 
+    fn cpu_count(&self) -> usize {
+        apic::cpu_count()
+    }
+
+    fn cpu_times(&self) -> Option<(otw_vm::platform::load::CpuTimes, Vec<otw_vm::platform::load::CpuTimes>)> {
+        Some(crate::load::cpu_times(apic::cpu_count()))
+    }
+
+    fn process_times(&self, pid: u32) -> Option<(u64, u64)> {
+        crate::load::process_times(pid)
+    }
+
+    fn memory(&self) -> Option<(u64, u64)> {
+        let (total, free) = crate::memory();
+        Some((total as u64, free as u64))
+    }
+
     fn unix_time(&self) -> u64 {
         now_unix()
     }

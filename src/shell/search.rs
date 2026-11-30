@@ -182,6 +182,7 @@ impl Shell {
         let mut builtins = vec![
             ("Run...", Command::Run, Builtin::Run),
             ("Settings", Command::Settings(None), Builtin::Settings),
+            ("Task Manager", Command::TaskManager, Builtin::Tasks),
             ("Firewall", Command::Firewall, Builtin::Shield),
             ("Display settings", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
             ("Personalisation", Command::Settings(Some(super::settings::Section::Personalise)), Builtin::Picture),

@@ -185,12 +185,15 @@ impl Shell {
 
     /// Go on with the job in progress; whether the screen changed.
     pub fn tick(&mut self) -> bool {
+        // Task Manager's figures, and the programs it asked to close.
+        let tasks = self.tick_task_manager();
+        self.forget_waits();
         let slice = self.job_slice;
         let Some(window) = self.job.as_mut().filter(|w| !w.waiting) else {
-            return false;
+            return tasks;
         };
         let status = window.job.step(slice);
-        self.job_status(status)
+        self.job_status(status) || tasks
     }
 
     /// Whether the progress window is shown.

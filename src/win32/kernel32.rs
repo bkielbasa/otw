@@ -348,7 +348,7 @@ fn write_find_data<M: GuestMemory + ?Sized>(
     let _ = memory.write_bytes(va, &bytes);
 }
 
-fn module_path(ctx: &ApiContext, module: u32) -> Vec<u8> {
+pub(crate) fn module_path(ctx: &ApiContext, module: u32) -> Vec<u8> {
     let program = ctx.shared.borrow().program_path.clone();
     if !program.is_empty() && (module == 0 || module == ctx.image_base) {
         return program;

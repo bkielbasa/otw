@@ -188,6 +188,8 @@ pub fn profile_report() {
 /// How a program run ended.
 pub enum Ended {
     Exited(u32),
+    /// Another process (Task Manager, TerminateProcess) ended it.
+    Terminated(u32),
     Failed(String),
     /// It cannot run: a DLL it needs is missing, or lacks a function it
     /// calls. Windows says so (a message box) and the process ends with
@@ -484,7 +486,7 @@ impl Runner {
             // no more of its code runs.
             if self.terminated() {
                 let code = kobj::exit_code(self.state.try_borrow().map_or(0, |s| s.pid)).unwrap_or(0);
-                self.end(Ended::Exited(code));
+                self.end(Ended::Terminated(code));
                 return Stop::Ended;
             }
             if vector == arch::TIMER_VECTOR || vector == arch::WAKE_VECTOR {
@@ -1454,6 +1456,8 @@ impl GuestMemory for NativeMemory<'_> {
 fn worker_main(runner: usize, id: u32, mut regs: Box<UserRegs>, tib: u64) {
     let runner = unsafe { &*(runner as *const Runner) };
     let hold = otw_vm::kernel::lock::Hold::new(&runner.lock);
+    // Its time is the process's.
+    crate::sched::current().pid = runner.state.borrow().pid;
     runner.set_thread_block(tib);
     // Created suspended: it waits to be resumed.
     while runner.syscalls.thread_suspended(id) && !runner.has_ended() {
@@ -1548,13 +1552,15 @@ fn finish_process(pid: u32, path: &str, ended: &Ended) {
     });
     otw_vm::win32::console::process_ended(pid);
     kobj::notify();
+    crate::sched::current().pid = 0;
+    crate::load::forget(pid);
 }
 
 /// The exit code of a process that ended so; for one that could not start
 /// because a DLL it needs is missing, the message Windows shows.
 fn exit_code(path: &str, ended: &Ended) -> u32 {
     match ended {
-        Ended::Exited(code) => *code,
+        Ended::Exited(code) | Ended::Terminated(code) => *code,
         Ended::Failed(_) => 0xC000_0005,
         Ended::Missing(missing) => {
             let program = path.rsplit('\\').next().unwrap_or(path);
@@ -1615,6 +1621,8 @@ impl otw_vm::win32::Launcher for KernelLauncher {
                 log!("OTW kernel: process {pid:#x} failed: {why}");
             }
             spawn::ended(&shared, exit_code(&path, &ended));
+            crate::sched::current().pid = 0;
+            crate::load::forget(pid);
         });
         Ok(pid)
     }
@@ -1624,6 +1632,8 @@ impl otw_vm::win32::Launcher for KernelLauncher {
 /// `shared`, and run it to the end.
 fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str, directory: &[u8]) -> Ended {
     let started = apic::now_us();
+    // The task's time is the process's from here.
+    crate::sched::current().pid = shared.borrow().pid;
     let vm = match Vm::from_drive(path.as_bytes(), command_line.as_bytes(), shared.clone()) {
         Ok(vm) => vm,
         Err(otw_vm::vm::StartError::Missing(missing)) => return Ended::Missing(missing),

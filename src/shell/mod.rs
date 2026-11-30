@@ -33,6 +33,7 @@ pub mod power;
 pub mod search;
 pub mod settings;
 pub mod setup;
+pub mod taskmgr;
 pub mod updates;
 pub mod users;
 pub mod volume;
@@ -397,6 +398,8 @@ enum Confirmed {
     Restart,
     /// Go on with an administrator's rights (the path to show).
     Elevate(Elevated, String),
+    /// End a process and those it started (Task Manager).
+    EndTree(u32),
 }
 
 enum DialogKind {
@@ -409,6 +412,8 @@ enum DialogKind {
     Extract { zip: VolPath, edit: Edit },
     /// An archive job found a file there already: replace it?
     Overwrite,
+    /// A program's window does not respond (its process): close it, or wait?
+    Hung(u32),
 }
 
 struct Dialog {
@@ -563,6 +568,14 @@ pub struct Shell {
     /// Files pressed inside a ZIP file, perhaps being dragged out: where
     /// the press was, and whether it has moved far enough to be a drag.
     zip_drag: Option<(i32, i32, bool)>,
+    /// Task Manager, when open (on top of the other windows), and whether
+    /// it has the keyboard.
+    taskmgr: Option<taskmgr::Window>,
+    taskmgr_focus: bool,
+    /// Programs End task asked to close, ended if they have not by then.
+    closing: Vec<taskmgr::Closing>,
+    /// Programs that do not respond the user chose to wait for.
+    waited: Vec<u32>,
 }
 
 /// The shell's windows that can be resized.
@@ -604,6 +617,9 @@ enum Pending {
     DateTime,
     /// Change the network's settings (Settings' Network).
     Network,
+    /// End these processes (Task Manager: another user's, or elevated);
+    /// at once, or asking them to close first.
+    EndTasks(Vec<u32>, bool),
 }
 
 /// Explorer operations that can go on with an administrator's rights.
@@ -835,6 +851,10 @@ impl Shell {
             job_first_slice: Duration::from_millis(150),
             job_slice: Duration::from_millis(40),
             zip_drag: None,
+            taskmgr: None,
+            taskmgr_focus: false,
+            closing: Vec::new(),
+            waited: Vec::new(),
         };
         shell.refresh();
         shell.load_wallpaper();
@@ -1166,16 +1186,19 @@ impl Shell {
     pub fn focus_program(&mut self) {
         self.commit_rename();
         self.focus = Focus::Program;
+        self.taskmgr_focus = false;
     }
 
     /// The Settings window is the one in use: in front, with the keyboard.
     pub(super) fn focus_settings(&mut self) {
+        self.taskmgr_focus = false;
         self.focus = Focus::Settings;
         self.settings_over_explorer = true;
     }
 
     /// The folder window is the one in use.
     fn focus_explorer(&mut self) {
+        self.taskmgr_focus = false;
         self.focus = Focus::Explorer;
         self.settings_over_explorer = false;
     }
@@ -1236,7 +1259,7 @@ impl Shell {
     /// Whether the desktop or the folder window (rather than a program) is
     /// in use.
     pub fn has_focus(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program
+        self.secure_shown() || self.focus != Focus::Program || self.taskmgr_focus
     }
 
     pub fn foreground_explorer(&self) -> bool {
@@ -1250,7 +1273,7 @@ impl Shell {
 
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some()
+        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus
     }
 
     pub fn explorer_path(&self) -> Option<String> {
@@ -1444,6 +1467,10 @@ impl Shell {
             Pending::Updates => self.updates_approved(),
             Pending::DateTime => self.unlock_datetime(),
             Pending::Network => self.unlock_network(),
+            Pending::EndTasks(pids, now) => {
+                let token = token.unwrap_or_else(|| self.acting_token());
+                self.end_processes_with(&pids, now, &token);
+            }
         }
     }
 
@@ -1659,7 +1686,7 @@ impl Shell {
     }
 
     fn make_dialog(&self, title: &str, text: &str, kind: DialogKind) -> Dialog {
-        let width = if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite) {
+        let width = if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_)) {
             440
         } else if text_width(&bytes(text)) > 600 {
             420
@@ -2420,6 +2447,7 @@ impl Shell {
             Command::Settings(Some(section)) => self.open_settings(section),
             Command::SetWallpaper(path) => self.set_wallpaper_picture(&path),
             Command::RunAsAdmin(path) => self.run_as_admin(path),
+            Command::TaskManager => self.open_task_manager(),
             Command::Lock => self.lock(),
             Command::LogOff => self.log_off(),
             Command::ShutDown => {
@@ -2535,6 +2563,7 @@ impl Shell {
             // The command prompt, in a console window.
             Item::command("&Terminal", Command::Open(terminal_path())).icon(icons::builtin(Builtin::Program), false),
             Item::command("&Settings", Command::Settings(None)).icon(icons::builtin(Builtin::Settings), false),
+            Item::command("&Task Manager", Command::TaskManager).icon(icons::builtin(Builtin::Tasks), false),
         ];
         items.push(Item::separator());
         if let Some(user) = &self.user {
@@ -3147,7 +3176,7 @@ impl Shell {
             DialogKind::Message => &[DialogButton::Ok],
             DialogKind::Confirm(_) => &[DialogButton::Yes, DialogButton::No],
             DialogKind::Run(_) | DialogKind::Extract { .. } => &[DialogButton::Ok, DialogButton::Cancel],
-            DialogKind::Prompt(_) => &[DialogButton::Choice(0), DialogButton::Choice(1)],
+            DialogKind::Prompt(_) | DialogKind::Hung(_) => &[DialogButton::Choice(0), DialogButton::Choice(1)],
             DialogKind::Overwrite => &[DialogButton::Replace, DialogButton::Skip, DialogButton::ReplaceAll, DialogButton::Cancel],
         };
         let width = match &dialog.kind {
@@ -3158,12 +3187,13 @@ impl Shell {
                 .max()
                 .unwrap_or(75)
                 .max(75),
+            DialogKind::Hung(_) => 140,
             _ => 75,
         };
         let r = dialog.rect;
         let width = if matches!(dialog.kind, DialogKind::Overwrite) { 80 } else { width };
         let total = labels.len() as i32 * (width + 6) - 6;
-        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite) {
+        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_)) {
             r.right - 12 - total
         } else {
             r.left + (r.width() - total) / 2
@@ -3244,6 +3274,8 @@ impl Shell {
             (DialogButton::Yes, _) => "&Yes".into(),
             (DialogButton::No, _) => "&No".into(),
             (DialogButton::Choice(index), DialogKind::Prompt(request)) => request.choices[index.min(1)].replace('&', "&&"),
+            (DialogButton::Choice(0), DialogKind::Hung(_)) => "&Close the program".into(),
+            (DialogButton::Choice(_), DialogKind::Hung(_)) => "&Wait".into(),
             (DialogButton::Choice(_), _) => String::new(),
         }
     }
@@ -3362,7 +3394,7 @@ impl Shell {
                 } else if Self::dialog_close_rect(dialog).contains(x, y) {
                     let cancel = match dialog.kind {
                         DialogKind::Message => DialogButton::Ok,
-                        DialogKind::Prompt(_) => DialogButton::Choice(1),
+                        DialogKind::Prompt(_) | DialogKind::Hung(_) => DialogButton::Choice(1),
                         DialogKind::Overwrite | DialogKind::Extract { .. } => DialogButton::Cancel,
                         _ => DialogButton::No,
                     };
@@ -3412,6 +3444,10 @@ impl Shell {
                 self.open_settings(settings::Section::Updates);
             }
             return PointerOutcome::Handled;
+        }
+        // Task Manager is on top of the other windows.
+        if let Some(outcome) = self.task_manager_down(x, y, button) {
+            return outcome;
         }
         if y >= self.screen.1 - TASKBAR_HEIGHT {
             return self.taskbar_click(x, y, button, tasks);
@@ -3619,6 +3655,9 @@ impl Shell {
         if let Some(window) = &mut self.settings {
             window.drag = None;
         }
+        if let Some(window) = &mut self.taskmgr {
+            window.drag = None;
+        }
         // Right-clicking a program in the Menu button's menu: Open, or Run
         // as administrator.
         if button == Button::Right {
@@ -3725,7 +3764,7 @@ impl Shell {
             return Some(Shape::Arrow);
         }
         let border = |target| self.resize_hit(target, x, y).and_then(Shape::for_hit_test).unwrap_or(Shape::Arrow);
-        if y >= self.screen.1 - TASKBAR_HEIGHT {
+        if y >= self.screen.1 - TASKBAR_HEIGHT || self.taskmgr.as_ref().is_some_and(|w| w.rect.contains(x, y)) {
             return Some(Shape::Arrow);
         }
         match self.shell_window_at(x, y, program_hit) {
@@ -3767,6 +3806,9 @@ impl Shell {
         if self.settings.as_mut().is_some_and(|window| window.drag_to(x, y, screen)) {
             return true;
         }
+        if self.taskmgr.as_mut().is_some_and(|window| window.drag_to(x, y, screen)) {
+            return true;
+        }
         if let Some((grab_x, grab_y)) = self.drag {
             if let Some(explorer) = self.explorer.as_mut() {
                 let (w, h) = (explorer.rect.width(), explorer.rect.height());
@@ -3796,6 +3838,10 @@ impl Shell {
     pub fn wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
         if self.secure_shown() {
             return false;
+        }
+        if let Some(window) = self.taskmgr.as_mut().filter(|w| w.rect.contains(x, y)) {
+            window.wheel(lines);
+            return true;
         }
         if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Display).and_then(|w| w.display.as_mut()).filter(|p| p.list_rect().contains(x, y)) {
             page.wheel(lines);
@@ -3865,6 +3911,12 @@ impl Shell {
                 self.elevate_then(Pending::Answer(request), "OTW Firewall", &program)
             }
             (DialogKind::Prompt(request), DialogButton::Choice(choice)) => self.answer_prompt(request.id, choice),
+            (DialogKind::Hung(pid), DialogButton::Choice(0)) => self.end_processes(vec![pid], true),
+            (DialogKind::Hung(pid), _) => self.waited.push(pid),
+            (DialogKind::Confirm(Confirmed::EndTree(pid)), DialogButton::Yes) => {
+                let tree = crate::win32::procs::tree(pid, &crate::win32::procs::snapshot());
+                self.end_processes(tree, true);
+            }
             _ => {}
         }
     }
@@ -3885,6 +3937,11 @@ impl Shell {
             let request = login.key(key, mods);
             return self.login_request(request);
         }
+        // Ctrl+Shift+Esc: Task Manager, whoever has the keyboard.
+        if key == Key::Escape && mods.ctrl && mods.shift {
+            self.open_task_manager();
+            return true;
+        }
         if key == Key::Logo || (key == Key::Escape && mods.ctrl) {
             if self
                 .menu
@@ -3899,6 +3956,7 @@ impl Shell {
         }
         if let Some(dialog) = &mut self.dialog {
             let choice = match (&mut dialog.kind, key) {
+                (DialogKind::Hung(_), Key::Enter | Key::Escape) => Some(DialogButton::Choice(1)),
                 (_, Key::Enter) => Some(match dialog.kind {
                     DialogKind::Confirm(_) => DialogButton::Yes,
                     DialogKind::Prompt(_) => DialogButton::Choice(0),
@@ -3971,6 +4029,10 @@ impl Shell {
                 open.menu.key(key)
             };
             self.menu_outcome(outcome);
+            return true;
+        }
+        if self.taskmgr_focus && self.taskmgr.is_some() {
+            self.task_manager_key(key, mods);
             return true;
         }
         if self.settings.is_some() && self.focus == Focus::Settings {
@@ -4174,6 +4236,9 @@ impl Shell {
                 }
             }
             Layer::Top => {
+                if let Some(window) = &self.taskmgr {
+                    window.paint(&mut p, self.taskmgr_focus);
+                }
                 self.paint_taskbar(&mut p, tasks);
                 self.paint_tray(&mut p);
                 if let Some(toast) = &self.toast {

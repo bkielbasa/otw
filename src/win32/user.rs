@@ -3747,6 +3747,8 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
     let mut idle_rounds = 0u32;
     let thread = memory.current_thread();
     loop {
+        // The thread answers (`procs`: not "not responding").
+        crate::win32::procs::pumped(ctx, memory, thread);
         advance_timed_script(ctx, memory);
         // Messages other threads sent to this thread's windows come first.
         deliver_sent(ctx, memory);
@@ -3929,6 +3931,7 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
             return Some(GuestMessage { hwnd: 0, message: WM_QUIT, wparam: 0, lparam: 0 });
         }
         let started = std::time::Instant::now();
+        crate::win32::procs::waits(ctx, thread);
         memory.sync_memory();
         memory.pump(true);
         // The X11 pump can return at once; never spin while idle. Wake up in
@@ -6167,6 +6170,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     write_message(ctx, memory, args[0], message);
                     return ok((message.message != WM_QUIT) as u32);
                 }
+                crate::win32::procs::waits(ctx, memory.current_thread());
                 if memory.yield_now() {
                     return ok(0);
                 }
@@ -6253,11 +6257,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     }
                     break;
                 }
+                crate::win32::procs::waits(ctx, thread);
                 if memory.yield_now() {
                     return ok(0);
                 }
                 memory.pump(true);
             }
+            crate::win32::procs::pumped(ctx, memory, memory.current_thread());
             ok(1)
         }
         "MsgWaitForMultipleObjects" => {
@@ -6268,7 +6274,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     || !shared.gui.posted.is_empty()
                     || !shared.gui.input.is_empty()
             };
+            crate::win32::procs::pumped(ctx, memory, memory.current_thread());
             if !messages {
+                crate::win32::procs::waits(ctx, memory.current_thread());
                 if memory.yield_now() {
                     return ok(0);
                 }

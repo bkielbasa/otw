@@ -79,6 +79,7 @@ pub mod nt6;
 pub mod firewall;
 pub mod endsession;
 pub mod power;
+pub mod procs;
 pub mod prompt;
 pub mod security;
 pub mod lnk;
@@ -997,6 +998,9 @@ pub struct SharedState {
     pub pending_token: Option<security::Token>,
     /// Pipes, sections and completion ports of this process.
     pub ipc: ipc::State,
+    /// What the process tells the others of itself, its heartbeat and
+    /// toolhelp snapshots (`procs`).
+    pub procs: procs::Local,
     /// The program asked Windows to restart (ExitWindowsEx).
     pub restart_requested: bool,
     /// The current directory (a guest path such as `C:\\WINDOWS`).
@@ -1072,6 +1076,7 @@ impl Default for SharedState {
             std_handles: [0; 3],
             pending_token: None,
             ipc: ipc::State::default(),
+            procs: procs::Local::default(),
             restart_requested: false,
             image_lists: HashMap::new(),
             cursor_count: 0,
@@ -1433,6 +1438,8 @@ impl SystemCalls for ApiContext {
         caller: u32,
     ) -> Option<ApiOutcome> {
         let (dll, name) = self.resolve(dll, name)?;
+        // Now and then the process tells the others about itself (`procs`).
+        procs::tick(self, memory);
         if args.x64() {
             // Each thread has its own last error, in its TEB (where the
             // program's own GetLastError and SetLastError read and write
@@ -1458,6 +1465,13 @@ impl SystemCalls for ApiContext {
         }
         if msvcrt::is_msvcrt(&dll) {
             return msvcrt::call(self, memory, &name, args);
+        }
+        // The processes running (toolhelp, PSAPI, NtQuerySystemInformation).
+        if let Some(text) = name.as_str().filter(|text| procs::api::arg_count(text).is_some()) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            if let Some(outcome) = procs::api::call(self, memory, text, &wide) {
+                return Some(outcome);
+            }
         }
         if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
@@ -1757,6 +1771,9 @@ fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {
 
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = name.as_str().and_then(console::arg_count) {
+        return Some(count);
+    }
+    if let Some(count) = name.as_str().and_then(procs::api::arg_count) {
         return Some(count);
     }
     if msvcrt::is_msvcrt(dll) {

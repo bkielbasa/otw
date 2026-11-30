@@ -2262,3 +2262,162 @@ fn closing_settings_gives_the_keys_back_to_the_folder_window() {
     assert!(f.shell.settings().is_none());
     assert!(f.shell.foreground_explorer());
 }
+
+// ── Task Manager and programs that stop responding ──────────────────────
+
+/// A program's description, as its process would publish it (`procs`).
+fn running(name: &str, token: crate::win32::security::Token) -> crate::win32::procs::Info {
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    let info = crate::win32::procs::Info {
+        pid,
+        path: format!("C:\\Program Files\\{name}"),
+        token,
+        threads: vec![1],
+        windows: vec![crate::win32::procs::Window { hwnd: 0x30_0002 + pid, thread: 1, title: format!("{name} - window"), visible: true }],
+        ..Default::default()
+    };
+    crate::win32::procs::put(info.clone());
+    info
+}
+
+fn task_row(shell: &Shell, pid: u32) -> Rect {
+    let window = shell.task_manager().expect("open");
+    let index = window.rows.iter().position(|r| r.pid == pid).expect("listed");
+    window.row_rect(index).expect("shown")
+}
+
+#[test]
+fn ctrl_shift_escape_and_the_menu_open_task_manager_over_the_other_windows() {
+    let mut f = fixture("taskmgr-open");
+    let info = running("ALPHA.EXE", Token::legacy());
+    f.shell.key(Key::Escape, Mods { ctrl: true, shift: true, ..Mods::default() });
+    let window = f.shell.task_manager().expect("Ctrl+Shift+Esc opens it");
+    assert!(window.rows.iter().any(|r| r.pid == info.pid && r.title == "ALPHA.EXE - window"));
+    assert!(!f.shell.menu_open(), "not the Menu button's menu");
+    // It has the keyboard: keys move its selection, a program gets none.
+    assert!(f.shell.wants_keyboard() && f.shell.has_focus());
+    press(&mut f.shell, Key::Down);
+    assert!(f.shell.task_manager().unwrap().selected.is_some());
+    // It stays on top: a click in it is its own, even over the folder window.
+    f.shell.open_settings_home();
+    let (x, y) = center(f.shell.task_manager().unwrap().tab_rect(taskmgr::Tab::Performance));
+    click(&mut f.shell, (x, y));
+    assert_eq!(f.shell.task_manager().unwrap().tab, taskmgr::Tab::Performance);
+    let (x, y) = center(f.shell.task_manager().unwrap().close_rect());
+    click(&mut f.shell, (x, y));
+    assert!(f.shell.task_manager().is_none());
+    // The Menu button's menu, and its search, have it.
+    press(&mut f.shell, Key::Logo);
+    click_item(&mut f.shell, "Task Manager");
+    assert!(f.shell.task_manager().is_some());
+    crate::win32::procs::terminate(info.pid, 0);
+}
+
+#[test]
+fn end_task_asks_the_program_to_close_and_ends_it_if_it_does_not() {
+    let mut f = fixture("taskmgr-end");
+    let info = running("STUBBORN.EXE", Token::legacy());
+    f.shell.open_task_manager();
+    let row = center(task_row(&f.shell, info.pid));
+    click(&mut f.shell, row);
+    let end = center(f.shell.task_manager().unwrap().end_task_rect());
+    click(&mut f.shell, end);
+    // Asked first: WM_CLOSE to its window, and it still runs.
+    let inbox = crate::win32::kobj::with(|k| k.inbox.get(&info.pid).cloned().unwrap_or_default());
+    assert!(inbox.iter().any(|m| m.message == 0x0010 && m.hwnd == info.windows[0].hwnd));
+    assert_eq!(crate::win32::kobj::exit_code(info.pid), None);
+    assert_eq!(f.shell.closing.len(), 1);
+    // Five seconds later it is ended.
+    f.shell.closing[0].deadline = std::time::Instant::now();
+    f.shell.tick();
+    assert_eq!(crate::win32::kobj::exit_code(info.pid), Some(1));
+    assert!(f.shell.task_manager().unwrap().rows.iter().all(|r| r.pid != info.pid));
+}
+
+#[test]
+fn end_process_tree_asks_and_ends_the_program_with_those_it_started() {
+    let mut f = fixture("taskmgr-tree");
+    let parent = running("PARENT.EXE", Token::legacy());
+    let child_pid = crate::win32::kobj::with(|k| k.new_pid(parent.pid, false));
+    crate::win32::procs::put(crate::win32::procs::Info { pid: child_pid, parent: parent.pid, path: "C:\\CHILD.EXE".into(), ..Default::default() });
+    f.shell.open_task_manager();
+    let row = center(task_row(&f.shell, parent.pid));
+    click(&mut f.shell, row);
+    let tree = center(f.shell.task_manager().unwrap().end_tree_rect());
+    click(&mut f.shell, tree);
+    assert_eq!(f.shell.dialog_title(), Some("Task Manager"));
+    assert_eq!(crate::win32::kobj::exit_code(parent.pid), None, "not before the answer");
+    press(&mut f.shell, Key::Char('y'));
+    assert!(crate::win32::kobj::exit_code(parent.pid).is_some());
+    assert!(crate::win32::kobj::exit_code(child_pid).is_some());
+}
+
+#[test]
+fn a_standard_user_needs_an_administrator_to_end_another_users_program() {
+    let mut f = fixture("taskmgr-rights");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    add_account("Bob", "pw", AccountType::Standard);
+    log_on_as(&mut f, 1, "pw");
+    let bob = f.shell.user().unwrap().clone();
+    let mine = running("MINE.EXE", bob);
+    let mut alice = Token::legacy();
+    alice.user.name = "Alice".into();
+    alice.user.sid = crate::win32::security::Sid::new(5, &[21, 9, 9, 9, 1000]);
+    alice.user.profile = Some("C:\\Users\\Alice".into());
+    alice.elevated = false;
+    let theirs = running("THEIRS.EXE", alice);
+    f.shell.open_task_manager();
+    // His own: ended (it has a window: asked to close first).
+    let row = center(task_row(&f.shell, mine.pid));
+    click(&mut f.shell, row);
+    press(&mut f.shell, Key::Delete);
+    assert!(f.shell.elevation_shown().is_none());
+    assert_eq!(f.shell.closing.iter().filter(|c| c.pid == mine.pid).count(), 1);
+    // Alice's: an administrator is asked for first.
+    let row = center(task_row(&f.shell, theirs.pid));
+    click(&mut f.shell, row);
+    press(&mut f.shell, Key::Delete);
+    assert!(f.shell.elevation_shown().is_some(), "User Account Control");
+    assert_eq!(crate::win32::kobj::exit_code(theirs.pid), None);
+    for pid in [mine.pid, theirs.pid] {
+        crate::win32::procs::terminate(pid, 0);
+    }
+    end_accounts();
+}
+
+#[test]
+fn a_program_that_does_not_respond_can_be_closed_or_waited_for() {
+    let mut f = fixture("not-responding");
+    let info = running("HANG.EXE", Token::legacy());
+    f.shell.program_not_responding(info.pid);
+    assert_eq!(f.shell.dialog_title(), Some("HANG.EXE - window"));
+    assert!(f.shell.dialog_button_rect("Close the program").is_some());
+    // Wait: it is not asked about again while it does not respond.
+    let wait = f.shell.dialog_button_rect("Wait").unwrap();
+    click(&mut f.shell, center(wait));
+    assert!(f.shell.dialog_title().is_none());
+    assert_eq!(f.shell.waited, vec![info.pid]);
+    // (It answers again: the wait is forgotten.)
+    f.shell.tick();
+    assert!(f.shell.waited.is_empty());
+    f.shell.program_not_responding(info.pid);
+    let close = f.shell.dialog_button_rect("Close the program").unwrap();
+    click(&mut f.shell, center(close));
+    assert!(crate::win32::kobj::exit_code(info.pid).is_some(), "ended at once");
+}
+
+#[test]
+fn a_window_that_does_not_respond_is_washed_out_and_says_so() {
+    let mut surface = Surface::new(400, 300, 24);
+    surface.pixels.fill(0x101010);
+    let window = crate::win32::GuestWindow { x: 50, y: 40, width: 200, height: 150, style: crate::win32::user::WS_CAPTION | 0x0008_0000, title: "Hang test".into(), visible: true, ..Default::default() };
+    taskmgr::ghost(&mut surface, &window);
+    assert_eq!(surface.pixels[10], 0x101010, "outside: as it was");
+    let inside = surface.pixels[(150 * 400 + 100) as usize];
+    assert!(inside > 0x707070, "washed out: {inside:#x}");
+    // The caption bar is drawn again, with its text.
+    let caption: Vec<u32> = (44..60).flat_map(|y| (60..200).map(move |x| (x, y))).map(|(x, y)| surface.pixels[(y * 400 + x) as usize]).collect();
+    assert!(caption.iter().any(|&p| p == theme::CAPTION_INACTIVE));
+    assert!(caption.iter().any(|&p| p != theme::CAPTION_INACTIVE));
+}

@@ -50,6 +50,9 @@ pub struct Task {
     pub compat: bool,
     /// What kernel work it does, for OTW_PROFILE (`profile::tag`; 0: none).
     pub tag: usize,
+    /// The process whose thread it runs (0: the kernel's own work), for
+    /// the time each process spends (`load`).
+    pub pid: u32,
 }
 
 /// Tasks are handed between CPUs: only one CPU uses one at a time.
@@ -110,6 +113,7 @@ fn new_task(stack: Option<Box<[u8]>>) -> *mut Task {
         gs_base: 0,
         compat: false,
         tag: 0,
+        pid: 0,
     }))
 }
 
@@ -136,6 +140,17 @@ pub fn sample_current() -> (bool, u64, usize, u64) {
         return (true, 0, 0, 0);
     }
     unsafe { (false, (*task).id, (*task).tag, (*task).cr3) }
+}
+
+/// For the time each process spends, from a timer interrupt: whether this
+/// CPU is idle, and the process its task runs.
+pub fn charged() -> (bool, u32) {
+    let index = cpu();
+    let task = CURRENT[index].load(Ordering::Relaxed);
+    if task.is_null() || task == IDLE[index].load(Ordering::Relaxed) {
+        return (true, 0);
+    }
+    (false, unsafe { (*task).pid })
 }
 
 /// Tag the running task's kernel work (OTW_PROFILE) until the guard goes.
