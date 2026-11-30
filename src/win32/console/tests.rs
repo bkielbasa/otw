@@ -232,14 +232,36 @@ fn ctrl_c_ends_a_process_without_a_handler() {
 }
 
 #[test]
+fn ctrl_c_reaches_the_c_librarys_sigint_handler() {
+    // signal(SIGINT, handler): Ctrl+C is the program's, it goes on.
+    let (ctx, mut memory, console) = process();
+    crate::win32::ucrt::call(&ctx, &mut memory, "signal", &[2, 0x1234]).unwrap();
+    raise(console, CTRL_C_EVENT);
+    let none = Args::new(vec![], false);
+    let outcome = SystemCalls::call(&ctx, &mut memory, "KERNEL32.dll", &ImportName::ByName("GetTickCount".into()), &none, 0).unwrap();
+    assert_eq!(outcome.exit_code, None);
+    // The handler went back to the default, as C resets it: the next ends it.
+    raise(console, CTRL_C_EVENT);
+    let outcome = SystemCalls::call(&ctx, &mut memory, "KERNEL32.dll", &ImportName::ByName("GetTickCount".into()), &none, 0).unwrap();
+    assert_eq!(outcome.exit_code, Some(STATUS_CONTROL_C_EXIT));
+}
+
+#[test]
 fn ctrl_c_typed_goes_to_the_processes_and_ends_the_read() {
     let (ctx, mut memory, console) = process();
     set_internal(super::pid(&ctx));
     let ctrl_c = Key { down: true, repeat: 1, vk: b'C' as u16, scan: 0, ch: 3, state: input::LEFT_CTRL_PRESSED };
+    // With no read under way, nothing is to be cancelled.
     let event = with(|s| s.consoles.get_mut(&console).unwrap().type_key(ctrl_c));
     assert_eq!(event, Some(CTRL_C_EVENT), "not typed into the input");
+    assert!(!with(|s| s.consoles[&console].interrupted));
+    // While a read waits for keys, it is.
+    with(|s| s.consoles.get_mut(&console).unwrap().readers = 1);
+    let event = with(|s| s.consoles.get_mut(&console).unwrap().type_key(ctrl_c));
+    with(|s| s.consoles.get_mut(&console).unwrap().readers = 0);
+    assert_eq!(event, Some(CTRL_C_EVENT));
     assert_eq!(with(|s| s.consoles[&console].input.len()), 0);
-    // A read under way comes back with nothing.
+    // The read comes back with nothing.
     assert_eq!(call(&ctx, &mut memory, "ReadConsoleA", &[STD_INPUT, BUFFER, 100, OUT, 0]), 1);
     assert_eq!(memory.read_u32(OUT), Some(0));
     assert_eq!(ctx.shared.borrow().last_error, ERROR_OPERATION_ABORTED);

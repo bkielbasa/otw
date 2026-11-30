@@ -103,6 +103,8 @@ pub struct Console {
     pub pseudo: Option<Pseudo>,
     /// Ctrl+C was pressed: the read under way ends.
     pub interrupted: bool,
+    /// How many reads wait for keys now (Ctrl+C ends only those).
+    pub readers: u32,
     /// Processes that were attached (it closes when the last one goes).
     pub ever_attached: bool,
     pub closed: bool,
@@ -138,6 +140,7 @@ impl Console {
             wants_host: false,
             pseudo: None,
             interrupted: false,
+            readers: 0,
             ever_attached: false,
             closed: false,
         }
@@ -174,13 +177,13 @@ impl Console {
     /// mode) go to the attached processes instead.
     pub fn type_key(&mut self, key: Key) -> Option<u32> {
         if key.down && key.ctrl() && key.vk == 0x03 {
-            self.interrupted = true;
+            self.interrupted = self.readers > 0;
             return Some(CTRL_BREAK_EVENT);
         }
         let ctrl_c = key.ctrl() && (key.vk == b'C' as u16 || key.ch == 3);
         if ctrl_c && self.input_mode & input::ENABLE_PROCESSED_INPUT != 0 {
             if key.down {
-                self.interrupted = true;
+                self.interrupted = self.readers > 0;
                 return Some(CTRL_C_EVENT);
             }
             return None;
@@ -605,6 +608,20 @@ pub fn read_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, 
 
 /// [`read_units`], waiting for keys with `wait` (false: give up).
 fn read_units_with(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &mut dyn FnMut() -> bool) -> Result<Vec<u16>, u32> {
+    let count = |delta: i32| {
+        with(|s| {
+            if let Some(c) = s.consoles.get_mut(&console) {
+                c.readers = c.readers.saturating_add_signed(delta);
+            }
+        })
+    };
+    count(1);
+    let result = wait_for_units(ctx, console, max, eof, wait);
+    count(-1);
+    result
+}
+
+fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &mut dyn FnMut() -> bool) -> Result<Vec<u16>, u32> {
     let me = pid(ctx);
     loop {
         let outcome = with(|s| {
@@ -717,6 +734,17 @@ fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<ApiOutcome>
             if memory.call_guest_wide(handler as u32, &[event as u64]).unwrap_or(0) as u32 != 0 {
                 handled = true;
                 break;
+            }
+        }
+        if !handled && event <= CTRL_BREAK_EVENT {
+            // The C library's handler (`signal(SIGINT, ...)`; SIGBREAK for
+            // Ctrl+Break), as its own console handler would call it.
+            let number = if event == CTRL_C_EVENT { 2 } else { 21 };
+            if let Some(handler) = crate::win32::ucrt::runtime::take_signal_handler(ctx, number) {
+                if handler != 1 {
+                    memory.call_guest_wide(handler as u32, &[number as u64]);
+                }
+                handled = true;
             }
         }
         if !handled {

@@ -22,7 +22,7 @@ use crate::{
 };
 
 mod io;
-mod runtime;
+pub mod runtime;
 
 pub(crate) use io::msvcrt_iob;
 pub(crate) use runtime::{release_scratch, scratch, static_slot, static_text};

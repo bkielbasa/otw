@@ -19,6 +19,18 @@ const SIG_ERR: u64 = u64::MAX;
 /// SIGTERM, SIGBREAK, SIGABRT (and its old number, 6).
 const SIGNALS: [u32; 8] = [2, 4, 8, 11, 15, 21, 22, 6];
 
+/// What the program's `signal` set for signal `number`, for a Ctrl+C
+/// the console delivers (SIGINT, SIGBREAK): `None` for the default; a
+/// handler given is reset to the default, as C does before calling it
+/// (`SIG_IGN`, 1, is given as it is).
+pub fn take_signal_handler(ctx: &ApiContext, number: u32) -> Option<u64> {
+    let handler = state(ctx, |s| s.signals.get(&number).copied()).filter(|&h| h != SIG_DFL)?;
+    if handler != 1 {
+        state(ctx, |s| s.signals.insert(number, SIG_DFL));
+    }
+    Some(handler)
+}
+
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__fpe_flt_rounds" | "__sys_errlist" | "__sys_nerr" | "_heapmin" | "_get_thread_local_invalid_parameter_handler"
