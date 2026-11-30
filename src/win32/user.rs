@@ -2645,6 +2645,10 @@ pub fn set_focus<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd
     }
     let previous = ctx.shared.borrow().gui.focus_hwnd;
     ctx.shared.borrow_mut().gui.focus_hwnd = hwnd;
+    if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+        let class = ctx.shared.borrow().gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
+        eprintln!("[input] focus {previous:#x} -> {hwnd:#x} {class:?} (thread {})", memory.current_thread());
+    }
     if previous != 0 && is_window(ctx, previous) {
         send(ctx, memory, previous, WM_KILLFOCUS, hwnd, 0);
     }
@@ -3649,6 +3653,10 @@ fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event:
             } else {
                 shared.gui.active_hwnd
             };
+            if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();
+                eprintln!("[input] key {vk:#x} {} -> {target:#x} {class:?} (thread {})", if down { "down" } else { "up" }, memory.current_thread());
+            }
             if target == 0 {
                 return false;
             }
