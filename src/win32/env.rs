@@ -15,6 +15,9 @@ use crate::win32::ApiContext;
 #[derive(Debug, Default)]
 pub struct State {
     vars: Option<Vec<(String, String)>>,
+    /// The NT variables a 64-bit process has were added to the ones its
+    /// parent gave.
+    completed: bool,
 }
 
 fn defaults(x64: bool, token: &crate::win32::security::Token) -> Vec<(String, String)> {
@@ -40,6 +43,8 @@ fn defaults(x64: bool, token: &crate::win32::security::Token) -> Vec<(String, St
             ("PROCESSOR_ARCHITECTURE", "AMD64"),
             ("ProgramData", "C:\\WINDOWS\\All Users"),
             ("ProgramFiles", "C:\\Program Files"),
+            ("ProgramW6432", "C:\\Program Files"),
+            ("CommonProgramFiles", "C:\\Program Files\\Common Files"),
             ("SystemDrive", "C:"),
             ("SystemRoot", "C:\\WINDOWS"),
             ("USERNAME", "User"),
@@ -69,7 +74,23 @@ fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) ->
         (shared.x64, shared.token.clone())
     };
     let mut shared = ctx.shared.borrow_mut();
-    let vars = shared.env.vars.get_or_insert_with(|| defaults(x64, &token));
+    let state = &mut shared.env;
+    let given = state.vars.is_some();
+    let vars = state.vars.get_or_insert_with(|| defaults(x64, &token));
+    if x64 && given && !state.completed {
+        // A 64-bit program started from a 32-bit one (OTW's command
+        // prompt keeps Windows 95's variables) has the NT ones all the
+        // same, as every 64-bit process on Windows does: .NET's
+        // application host finds the runtime in %ProgramFiles%\dotnet.
+        let windows_95: Vec<String> = defaults(false, &token).into_iter().map(|(k, _)| k).collect();
+        for (name, value) in defaults(true, &token) {
+            let nt_only = !windows_95.iter().any(|k| k.eq_ignore_ascii_case(&name));
+            if nt_only && !vars.iter().any(|(k, _)| k.eq_ignore_ascii_case(&name)) {
+                vars.push((name, value));
+            }
+        }
+    }
+    state.completed = true;
     f(vars)
 }
 
@@ -149,6 +170,27 @@ mod tests {
         assert_eq!(expand(&ctx, "%HOMEDRIVE%%HOMEPATH%"), "C:\\Users\\Alice");
         // Windows 95's own variables stay.
         assert_eq!(get(&ctx, "windir").as_deref(), Some("C:\\WINDOWS"));
+    }
+
+    #[test]
+    fn a_64_bit_program_started_from_a_32_bit_one_has_the_nt_variables() {
+        // dotnet's application host (GHelper.exe) started from the
+        // command prompt: it looks for the runtime in %ProgramFiles%.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        set_all(&mut ctx.shared.borrow_mut().env, &["PATH=C:\\TOOLS".to_string(), "ProgramData=D:\\Data".to_string()]);
+        assert_eq!(get(&ctx, "ProgramFiles").as_deref(), Some("C:\\Program Files"));
+        assert_eq!(get(&ctx, "OS").as_deref(), Some("Windows_NT"));
+        assert_eq!(get(&ctx, "PATH").as_deref(), Some("C:\\TOOLS"), "what it was given stays");
+        assert_eq!(get(&ctx, "ProgramData").as_deref(), Some("D:\\Data"));
+        assert_eq!(get(&ctx, "PATHEXT"), None, "Windows 95's own are not put back");
+        // A variable it removes stays removed.
+        set(&ctx, "ProgramFiles", None);
+        assert_eq!(get(&ctx, "ProgramFiles"), None);
+        // A 32-bit program keeps what it was given.
+        let ctx = ApiContext::default();
+        set_all(&mut ctx.shared.borrow_mut().env, &["PATH=C:\\TOOLS".to_string()]);
+        assert_eq!(get(&ctx, "ProgramFiles"), None);
     }
 
     #[test]
