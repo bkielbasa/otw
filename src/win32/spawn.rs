@@ -138,6 +138,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     let next_handle = state.next_handle;
     // It runs as its parent (or elevated, as the user agreed).
     let token = state.pending_token.take().unwrap_or_else(|| state.token.clone());
+    crate::win32::security::handles::register_process(pid, &token);
     let script = (!helper).then(|| {
         state.gui.script_lent = true;
         Script {
@@ -249,6 +250,8 @@ pub fn ended(shared: &Rc<RefCell<SharedState>>, code: u32) {
     if let Some(script) = script.as_ref().filter(|_| trace()) {
         eprintln!("[process] {pid:#x} gives back the input: {:?} (waits {})", script.commands, script.wait);
     }
+    crate::win32::security::handles::process_ended(pid);
+    crate::win32::remote::close(pid);
     kobj::with(|k| {
         if let Some(script) = script {
             k.give_back_script(pid, script);

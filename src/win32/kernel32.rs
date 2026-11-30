@@ -822,6 +822,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let host = match crt::resolve(ctx, &path, op) {
                 Ok(host) => host,
                 Err(code) => {
+                    // A sandboxed process: its broker may open it for it
+                    // (through its interception of NtCreateFile).
+                    let text = String::from_utf8_lossy(&path).into_owned();
+                    if let Some(handle) = (code == 5).then(|| crate::win32::ntfile::brokered_open(ctx, memory, &text, access, args[2], disposition, args[5])).flatten() {
+                        set_error(ctx, 0);
+                        return ok(handle);
+                    }
                     set_error(ctx, code);
                     return ok(INVALID);
                 }

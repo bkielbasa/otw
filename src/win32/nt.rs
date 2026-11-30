@@ -28,6 +28,12 @@ const STATUS_INVALID_INFO_CLASS: u64 = 0xC000_0003;
 pub struct State {
     /// NTDLL's export table has been filled in.
     pub exports_written: bool,
+    /// NTDLL's exports in their order: a `syscall`'s service number is an
+    /// index here.
+    pub services: Vec<&'static str>,
+    /// A call made as a system service (a `syscall`) is under way: what
+    /// OTW does then is the kernel's part, not to be intercepted again.
+    pub in_service: bool,
     /// Completion ports: queued (bytes, key, overlapped) packets.
     /// Completion ports' packets (bytes, key, overlapped, when queued).
     pub ports: HashMap<u32, VecDeque<(u32, u64, u64, std::time::Instant)>>,
@@ -117,6 +123,9 @@ pub fn lock_range(ctx: &ApiContext, file: u32, start: u64, length: u64, lock: Op
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some(count) = crate::win32::ntfile::arg_count(name) {
+        return Some(count);
+    }
     Some(match name {
         "FlushProcessWriteBuffers" | "GetCurrentProcessorNumber" | "SwitchToThread" | "RtlGetLastWin32Error"
         | "GetCurrentProcessorNumberEx" => 0,
@@ -344,6 +353,9 @@ fn set_slist(memory: &mut dyn GuestMemory, head: u32, first: u32, depth: u16) {
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    if crate::win32::ntfile::arg_count(name).is_some() {
+        return crate::win32::ntfile::call(ctx, memory, name, a);
+    }
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
@@ -434,14 +446,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "SetThreadInformation" | "SetProcessMitigationPolicy" | "HeapSetInformation" | "SetDefaultDllDirectories"
         | "SetHandleInformation" | "SetFileInformationByHandle" | "SetInformationJobObject" | "TerminateJobObject"
         | "AssignProcessToJobObject"
-        | "UnregisterWaitEx" | "EnumSystemLocalesEx" => ok(1),
-        // (wait): RegisterWaitForSingleObject's waits never fire, so there
-        // is nothing to stop; Firefox ends its process watchers this way
-        // when it quits.
+        | "EnumSystemLocalesEx" => ok(1),
+        // (wait[, completion event]): the wait's thread stops (see `waits`;
+        // a wait of a 32-bit process never fired: nothing to stop).
+        "UnregisterWait" | "UnregisterWaitEx" if size == 8 => {
+            let completion = if name == "UnregisterWaitEx" { p(1) } else { 0 };
+            crate::win32::waits::unregister(ctx, memory, p(0), completion);
+            ok(1)
+        }
         "UnregisterWait" => ok(1),
+        // ── Another process's memory (a sandbox's broker and its target) ──
+        "ReadProcessMemory" | "WriteProcessMemory" | "NtReadVirtualMemory" | "NtWriteVirtualMemory" | "VirtualAllocEx"
+        | "VirtualFreeEx" | "VirtualProtectEx" | "VirtualQueryEx"
+            if other_process(ctx, p(0)).is_some() =>
+        {
+            let target = other_process(ctx, p(0)).expect("checked");
+            remote_memory(ctx, memory, name, target, a)
+        }
         "GetProcessMitigationPolicy" | "QueryInformationJobObject" | "GetLogicalProcessorInformationEx"
         | "GetThreadContext" | "SetThreadContext" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"
-        | "ReadProcessMemory" => {
+        => {
             set_error(ctx, 50); // ERROR_NOT_SUPPORTED
             ok(0)
         }
@@ -492,9 +516,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "VirtualAllocEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualAlloc", &[p(1), p(2), p(3), p(4)]) as u64),
         "VirtualFreeEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualFree", &[p(1), p(2), p(3)]) as u64),
         "VirtualProtectEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualProtect", &[p(1), p(2), p(3), p(4)]) as u64),
-        "WriteProcessMemory" | "NtWriteVirtualMemory" | "NtReadVirtualMemory" => {
+        "WriteProcessMemory" | "NtWriteVirtualMemory" | "NtReadVirtualMemory" | "ReadProcessMemory" => {
             // (process, base, buffer, size, &done): this process only.
-            let (from, to) = if name == "NtReadVirtualMemory" { (p(1), p(2)) } else { (p(2), p(1)) };
+            let (from, to) = if name == "NtReadVirtualMemory" || name == "ReadProcessMemory" { (p(1), p(2)) } else { (p(2), p(1)) };
             let bytes = memory.read_bytes(from, arg(3) as usize).unwrap_or_default();
             let _ = memory.write_bytes(to, &bytes);
             if p(4) != 0 {
@@ -512,6 +536,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = memory.write_ptr(p(5), returned as u64);
             }
             ok(if returned != 0 { STATUS_SUCCESS } else { 0xC000_000D })
+        }
+        // Another process's basic information: its PEB, as it says.
+        "NtQueryInformationProcess" if arg(1) == 0 && other_process(ctx, p(0)).is_some() => {
+            let target = other_process(ctx, p(0)).expect("checked");
+            let Some(crate::win32::remote::Reply::Value(peb)) = crate::win32::remote::ask(target, crate::win32::remote::Request::Peb) else {
+                return ok(0xC000_010A); // STATUS_PROCESS_IS_TERMINATING
+            };
+            for (index, value) in [0u64, peb, 1, u64::from(target), u64::from(ctx.shared.borrow().pid), 0].into_iter().enumerate() {
+                let _ = memory.write_ptr(p(2) + index as u32 * size, value);
+            }
+            if p(4) != 0 {
+                let _ = memory.write_u32(p(4), 6 * size);
+            }
+            ok(STATUS_SUCCESS)
         }
         "NtQueryInformationProcess" => {
             // (process, class, buffer, length, &returned): basic information.
@@ -841,6 +879,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ctx.shared.borrow_mut().heap.free(p(0));
             ok(0)
         }
+        // (&wait, object, callback, context, timeout, flags): a thread of
+        // its own waits and calls back (`waits`); 32-bit processes' waits
+        // do not fire.
+        "RegisterWaitForSingleObject" if size == 8 => match crate::win32::waits::register(ctx, memory, p(1), p(2), arg(3), p(4), p(5)) {
+            Some(wait) => {
+                let _ = memory.write_ptr(p(0), u64::from(wait));
+                ok(1)
+            }
+            None => {
+                set_error(ctx, 8);
+                ok(0)
+            }
+        },
         "RegisterWaitForSingleObject" => {
             let _ = memory.write_ptr(p(0), 0x5A17);
             ok(1)
@@ -1595,7 +1646,9 @@ fn unicode_upper(unit: u16) -> u16 {
 /// (rather than with GetProcAddress); those the subsystem implements are
 /// exported.
 const NTDLL_EXPORTS: &[&str] = &[
-    "LdrLoadDll", "LdrUnloadDll", "NtAllocateVirtualMemory", "NtClose", "NtDuplicateObject", "NtFreeVirtualMemory",
+    "LdrLoadDll", "LdrUnloadDll", "NtAllocateVirtualMemory", "NtClose", "NtCreateFile", "NtDuplicateObject", "NtFreeVirtualMemory",
+    "NtQueryAttributesFile", "NtSignalAndWaitForSingleObject", "NtCreateSection", "NtOpenThread", "NtOpenProcessTokenEx",
+    "NtSetInformationFile", "RtlCreateHeap", "RtlDestroyHeap", "_strnicmp", "strlen", "wcslen", "memcpy", "memset", "memcmp", "memmove",
     "NtMapViewOfSection", "NtOpenFile", "NtOpenProcess", "NtOpenSection", "NtProtectVirtualMemory",
     "NtQueryFullAttributesFile", "NtQueryInformationProcess", "NtQueryInformationThread", "NtQueryObject",
     "NtQuerySection", "NtQuerySystemInformation", "NtQueryVirtualMemory", "NtReadVirtualMemory",
@@ -1610,8 +1663,122 @@ const NTDLL_EXPORTS: &[&str] = &[
     "RtlWakeAllConditionVariable", "RtlWakeConditionVariable",
 ];
 
-/// Fill NTDLL's export table (once per process): each export is a stub in
-/// its image that jumps to the subsystem's function.
+/// The size of each export's stub in NTDLL's image.
+const STUB_SIZE: u32 = 32;
+
+/// The stub of export `index`: for the native system calls (`Nt…`,
+/// `Zw…`) Windows' own system call stub, `mov r10, rcx; mov eax, index;
+/// syscall; ret`, so that a sandbox's broker recognises it and can
+/// intercept it in its target (the kernel turns the `syscall` into a call
+/// of the function's thunk, see `SystemCalls::service_thunk`); for the
+/// rest a jump to the thunk.
+pub fn export_stub(name: &str, index: u32, thunk: u32) -> Vec<u8> {
+    let mut code = if name.starts_with("Nt") || name.starts_with("Zw") {
+        let mut code = vec![0x4C, 0x8B, 0xD1, 0xB8];
+        code.extend_from_slice(&index.to_le_bytes());
+        code.extend_from_slice(&[0x0F, 0x05, 0xC3, 0x66, 0x66, 0x90, 0x66, 0x90]);
+        code
+    } else {
+        // jmp [rip+0]; the thunk's address.
+        let mut code = vec![0xFF, 0x25, 0, 0, 0, 0];
+        code.extend_from_slice(&(thunk as u64).to_le_bytes());
+        code
+    };
+    code.resize(STUB_SIZE as usize, 0xCC);
+    code
+}
+
+/// The thunk a `syscall` with service number `service` goes to: that
+/// export's function, called as a system service (so that what OTW does
+/// on a sandbox's behalf does not call the sandbox's interception again).
+pub fn service_thunk(ctx: &ApiContext, service: u32) -> Option<u32> {
+    let name = *ctx.shared.borrow().nt.services.get(service as usize)?;
+    crate::win32::kernel32::import_thunk(ctx, SERVICE_DLL, name)
+}
+
+/// The pseudo-DLL of system services (`service_thunk`): NTDLL's functions,
+/// reached through a `syscall`.
+pub const SERVICE_DLL: &str = "ntdll.dll!service";
+
+/// Another process `handle` names (not the caller).
+fn other_process(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    let me = ctx.shared.borrow().pid;
+    if handle == u32::MAX {
+        return None;
+    }
+    crate::win32::sync::process_id(ctx, handle).filter(|&pid| pid != me)
+}
+
+/// ReadProcessMemory and its kin on another process: asked of it
+/// (`remote`). `a` are the call's arguments, the process first.
+fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, target: u32, a: &[u64]) -> Option<ApiOutcome> {
+    use crate::win32::remote::{ask, Reply, Request};
+    let count = arg_count(name)?;
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let native = name.starts_with("Nt");
+    let failure = |ctx: &ApiContext, code: u32| {
+        set_error(ctx, code);
+        Some(ApiOutcome::wide(if native { 0xC000_0005 } else { 0 }, count))
+    };
+    let request = match name {
+        "ReadProcessMemory" | "NtReadVirtualMemory" => Request::Read { address: arg(1), size: arg(3).min(64 << 20) as u32 },
+        "WriteProcessMemory" | "NtWriteVirtualMemory" => {
+            let Some(bytes) = memory.read_bytes(arg(2) as u32, arg(3).min(64 << 20) as usize) else {
+                return failure(ctx, 998);
+            };
+            Request::Write { address: arg(1), bytes }
+        }
+        "VirtualAllocEx" => Request::Alloc { address: arg(1), size: arg(2), kind: arg(3) as u32, protect: arg(4) as u32 },
+        "VirtualFreeEx" => Request::Free { address: arg(1), size: arg(2), kind: arg(3) as u32 },
+        "VirtualProtectEx" => Request::Protect { address: arg(1), size: arg(2), protect: arg(3) as u32 },
+        "VirtualQueryEx" => Request::Query { address: arg(1) },
+        _ => return None,
+    };
+    let reply = ask(target, request);
+    if std::env::var_os("OTW_TRACE_REMOTE").is_some() {
+        eprintln!("[remote] {name} in {target:#x} at {:#x}: {reply:x?}", arg(1));
+    }
+    let reply = match reply {
+        Some(reply) => reply,
+        None => return failure(ctx, 299), // ERROR_PARTIAL_COPY
+    };
+    match (name, reply) {
+        (_, Reply::Failed(code)) => failure(ctx, code),
+        ("ReadProcessMemory" | "NtReadVirtualMemory", Reply::Bytes(bytes)) => {
+            if memory.write_bytes(arg(2) as u32, &bytes).is_none() {
+                return failure(ctx, 998);
+            }
+            if arg(4) != 0 {
+                let _ = memory.write_ptr(arg(4) as u32, bytes.len() as u64);
+            }
+            Some(ApiOutcome::wide(if native { STATUS_SUCCESS } else { 1 }, count))
+        }
+        ("WriteProcessMemory" | "NtWriteVirtualMemory", Reply::Value(written)) => {
+            if arg(4) != 0 {
+                let _ = memory.write_ptr(arg(4) as u32, written);
+            }
+            Some(ApiOutcome::wide(if native { STATUS_SUCCESS } else { 1 }, count))
+        }
+        ("VirtualAllocEx", Reply::Value(at)) => Some(ApiOutcome::wide(at, count)),
+        ("VirtualFreeEx", Reply::Value(_)) => Some(ApiOutcome::wide(1, count)),
+        ("VirtualProtectEx", Reply::Value(old)) => {
+            if arg(4) != 0 {
+                let _ = memory.write_u32(arg(4) as u32, old as u32);
+            }
+            Some(ApiOutcome::wide(1, count))
+        }
+        ("VirtualQueryEx", Reply::Bytes(bytes)) => {
+            let n = bytes.len().min(arg(3) as usize);
+            let _ = memory.write_bytes(arg(2) as u32, &bytes[..n]);
+            Some(ApiOutcome::wide(n as u64, count))
+        }
+        _ => failure(ctx, 87),
+    }
+}
+
+/// Fill NTDLL's export table (once per process, as it starts): each
+/// export is a stub in its image (`export_stub`), at the same place in
+/// every process.
 pub fn ntdll_exports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
     use crate::kernel::memory::NTDLL_HANDLE as BASE;
     if !ctx.shared.borrow().x64 || ctx.shared.borrow().nt.exports_written {
@@ -1639,13 +1806,11 @@ pub fn ntdll_exports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) 
     let dll_name = strings;
     let _ = memory.write_bytes(BASE + dll_name, b"ntdll.dll\0");
     strings += 10;
+    ctx.shared.borrow_mut().nt.services = thunks.iter().map(|&(name, _)| name).collect();
     for (index, (name, thunk)) in thunks.iter().enumerate() {
         let index = index as u32;
-        let stub = 0x8000 + index * 16;
-        // jmp [rip+0]; the thunk's address.
-        let mut code = vec![0xFF, 0x25, 0, 0, 0, 0];
-        code.extend_from_slice(&(*thunk as u64).to_le_bytes());
-        let _ = memory.write_bytes(BASE + stub, &code);
+        let stub = 0x8000 + index * STUB_SIZE;
+        let _ = memory.write_bytes(BASE + stub, &export_stub(name, index, *thunk));
         let _ = memory.write_u32(BASE + functions + 4 * index, stub);
         let _ = memory.write_u32(BASE + name_table + 4 * index, strings);
         let _ = memory.write_bytes(BASE + ordinals + 2 * index, &(index as u16).to_le_bytes());

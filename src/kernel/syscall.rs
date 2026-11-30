@@ -83,6 +83,23 @@ pub trait SystemCalls {
         false
     }
 
+    /// The process is loaded, its memory mapped, and its first code
+    /// (DLL entry points, then the program's) is about to run: the
+    /// subsystem finishes its own part of the memory and, for a process
+    /// created suspended, waits here to be resumed (while it waits,
+    /// another process may work on its memory: a sandbox's broker).
+    fn starting(&self, _memory: &mut dyn GuestMemory) {}
+
+    /// A `syscall` instruction ran with service number `service` (EAX), in
+    /// a 64-bit process: the thunk of the NTDLL function it stands for, if
+    /// any. The CPU then goes on there with RCX = R10, as though the stub
+    /// had called the thunk (the thunk returns to the stub's caller).
+    /// NTDLL's exports are system call stubs as on Windows, so that a
+    /// sandbox's broker can intercept them in its target.
+    fn service_thunk(&self, _service: u32) -> Option<u64> {
+        None
+    }
+
     /// Thread `id`, which ran on a CPU of its own, ended.
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, _id: u32, _code: u32) {}
 }

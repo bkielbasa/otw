@@ -1,0 +1,442 @@
+//! NTDLL's file functions (NtCreateFile, NtOpenFile, NtQueryAttributesFile,
+//! NtQueryFullAttributesFile), over KERNEL32's, and what a sandbox's
+//! target needs of them:
+//!
+//! A sandbox's broker (Chromium's, in Firefox) intercepts these functions
+//! in its target by patching NTDLL's stubs there. Its interception calls
+//! the original (which comes back here as a system service): if the
+//! target's restricted token may not open the file, the access check here
+//! says STATUS_ACCESS_DENIED and the interception asks the broker, which
+//! opens the file itself, if its policy allows, and gives the target the
+//! handle.
+//!
+//! OTW's KERNEL32 does not open files through NTDLL as Windows' does, so
+//! a file a sandboxed process may not open itself would never reach the
+//! broker: [`brokered_open`] is what CreateFile then does, calling the
+//! process's (patched) NtCreateFile as Windows' CreateFile would.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::kernel::pe::ImportName;
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+pub const STATUS_SUCCESS: u64 = 0;
+pub const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
+const STATUS_OBJECT_NAME_INVALID: u32 = 0xC000_0033;
+const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
+const STATUS_OBJECT_NAME_COLLISION: u32 = 0xC000_0035;
+const STATUS_OBJECT_PATH_NOT_FOUND: u32 = 0xC000_003A;
+const STATUS_SHARING_VIOLATION: u32 = 0xC000_0043;
+const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
+
+/// FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE.
+const FILE_DIRECTORY_FILE: u32 = 0x1;
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "NtCreateFile" => 11,
+        "NtOpenFile" => 6,
+        "NtQueryAttributesFile" | "NtQueryFullAttributesFile" => 2,
+        "NtMapViewOfSection" => 10,
+        "NtUnmapViewOfSection" => 2,
+        "NtDuplicateObject" => 7,
+        "NtSignalAndWaitForSingleObject" | "SignalObjectAndWait" => 4,
+        _ => return None,
+    })
+}
+
+/// The NTSTATUS for a Win32 error.
+pub fn status_of(error: u32) -> u32 {
+    match error {
+        0 => 0,
+        2 => STATUS_OBJECT_NAME_NOT_FOUND,
+        3 => STATUS_OBJECT_PATH_NOT_FOUND,
+        5 => STATUS_ACCESS_DENIED,
+        32 => STATUS_SHARING_VIOLATION,
+        80 | 183 => STATUS_OBJECT_NAME_COLLISION,
+        123 => STATUS_OBJECT_NAME_INVALID,
+        _ => STATUS_INVALID_PARAMETER,
+    }
+}
+
+/// CreateFile's disposition for NtCreateFile's (FILE_SUPERSEDE … FILE_OVERWRITE_IF).
+pub fn win32_disposition(nt: u32) -> Option<u32> {
+    Some(match nt {
+        0 | 5 => 2, // CREATE_ALWAYS
+        1 => 3,     // OPEN_EXISTING
+        2 => 1,     // CREATE_NEW
+        3 => 4,     // OPEN_ALWAYS
+        4 => 5,     // TRUNCATE_EXISTING
+        _ => return None,
+    })
+}
+
+/// NtCreateFile's disposition for CreateFile's.
+pub fn nt_disposition(win32: u32) -> u32 {
+    match win32 {
+        1 => 2, // FILE_CREATE
+        2 => 5, // FILE_OVERWRITE_IF
+        4 => 3, // FILE_OPEN_IF
+        5 => 4, // FILE_OVERWRITE
+        _ => 1, // FILE_OPEN
+    }
+}
+
+/// A native path as a Win32 one: `\??\C:\x` (and `\DosDevices\`,
+/// `\GLOBAL??\`) is `C:\x`, `\??\pipe\x` and `\Device\NamedPipe\x` are
+/// `\\.\pipe\x`. `None` for what has no Win32 name.
+pub fn win32_path(native: &str) -> Option<String> {
+    for prefix in ["\\??\\", "\\DosDevices\\", "\\GLOBAL??\\"] {
+        if let Some(rest) = native.strip_prefix(prefix) {
+            if let Some(unc) = rest.strip_prefix("UNC\\") {
+                return Some(format!("\\\\{unc}"));
+            }
+            if rest.len() >= 5 && rest[..5].eq_ignore_ascii_case("pipe\\") {
+                return Some(format!("\\\\.\\pipe\\{}", &rest[5..]));
+            }
+            return Some(rest.to_string());
+        }
+    }
+    if native.len() > 18 && native[..18].eq_ignore_ascii_case("\\Device\\NamedPipe\\") {
+        return Some(format!("\\\\.\\pipe\\{}", &native[18..]));
+    }
+    if native.starts_with('\\') {
+        return None;
+    }
+    Some(native.to_string())
+}
+
+/// OBJECT_ATTRIBUTES' name, as a native path (a relative name with a root
+/// directory handle is not supported).
+fn object_name(memory: &mut dyn GuestMemory, attributes: u32) -> Option<String> {
+    let ptr = memory.ptr_size();
+    if attributes == 0 {
+        return None;
+    }
+    let root = memory.read_ptr(attributes + ptr).unwrap_or(0);
+    let name = memory.read_ptr(attributes + 2 * ptr).unwrap_or(0) as u32;
+    if root != 0 || name == 0 {
+        return None;
+    }
+    let length = memory.read_bytes(name, 2).map(|b| u16::from_le_bytes([b[0], b[1]]))?;
+    let buffer = memory.read_ptr(name + ptr)? as u32;
+    let bytes = memory.read_bytes(buffer, length as usize)?;
+    let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    Some(String::from_utf16_lossy(&units))
+}
+
+fn win32<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
+}
+
+/// A KERNEL32 function that may be one of the objects other processes
+/// share (sections, handles, events: `ipc`) or a plain one.
+fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+    if let Some(outcome) = crate::win32::ipc::call(ctx, memory, name, &wide) {
+        return outcome.value;
+    }
+    win32(ctx, memory, name, args)
+}
+
+/// A UTF-16 copy of `text` with its terminator in the process's heap.
+fn wide_copy(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> Option<u32> {
+    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let at = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2)?;
+    let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+    memory.write_bytes(at, &bytes)?;
+    Some(at)
+}
+
+fn free(ctx: &ApiContext, at: u32) {
+    ctx.shared.borrow_mut().heap.free(at);
+}
+
+fn write_io_status(memory: &mut dyn GuestMemory, at: u32, status: u32, information: u64) {
+    if at != 0 {
+        let ptr = memory.ptr_size();
+        let _ = memory.write_ptr(at, u64::from(status));
+        let _ = memory.write_ptr(at + ptr, information);
+    }
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let p = |i: usize| arg(i) as u32;
+    let done = |status: u32| Some(ApiOutcome::wide(u64::from(status), count));
+    match name {
+        // (&handle, access, attributes, &io status, allocation size, file
+        // attributes, share, disposition, options, EA, EA length) and
+        // NtOpenFile (&handle, access, attributes, &io status, share,
+        // options): CreateFile.
+        "NtCreateFile" | "NtOpenFile" => {
+            let (file_attributes, share, disposition, options) =
+                if name == "NtCreateFile" { (p(5), p(6), p(7), p(8)) } else { (0x80, p(4), 1, p(5)) };
+            let Some(native) = object_name(memory, p(2)) else {
+                return done(STATUS_OBJECT_NAME_INVALID);
+            };
+            let Some(path) = win32_path(&native) else {
+                return done(STATUS_OBJECT_PATH_NOT_FOUND);
+            };
+            let Some(creation) = win32_disposition(disposition) else {
+                return done(STATUS_INVALID_PARAMETER);
+            };
+            // A directory opens with FILE_FLAG_BACKUP_SEMANTICS.
+            let flags = file_attributes | if options & FILE_DIRECTORY_FILE != 0 { 0x0200_0000 } else { 0 };
+            let Some(text) = wide_copy(ctx, memory, &path) else {
+                return done(STATUS_INVALID_PARAMETER);
+            };
+            let handle = win32(ctx, memory, "CreateFileW", &[text, p(1), share, 0, creation, flags, 0]);
+            free(ctx, text);
+            if handle == u32::MAX {
+                let status = status_of(ctx.shared.borrow().last_error);
+                write_io_status(memory, p(3), status, 0);
+                return done(status);
+            }
+            let _ = memory.write_ptr(p(0), u64::from(handle));
+            // FILE_OPENED 1, FILE_CREATED 2, FILE_OVERWRITTEN 3.
+            let existed = ctx.shared.borrow().last_error == 183;
+            let information = match (creation, existed) {
+                (3, _) => 1,
+                (1, _) => 2,
+                (2 | 4, false) => 2,
+                (5, _) | (2, true) => 3,
+                _ => 1,
+            };
+            write_io_status(memory, p(3), 0, information);
+            done(0)
+        }
+        // (attributes, FILE_BASIC_INFORMATION or FILE_NETWORK_OPEN_INFORMATION):
+        // GetFileAttributesEx.
+        "NtQueryAttributesFile" | "NtQueryFullAttributesFile" => {
+            let Some(native) = object_name(memory, p(0)) else {
+                return done(STATUS_OBJECT_NAME_INVALID);
+            };
+            let Some(path) = win32_path(&native) else {
+                return done(STATUS_OBJECT_PATH_NOT_FOUND);
+            };
+            let Some(text) = wide_copy(ctx, memory, &path) else {
+                return done(STATUS_INVALID_PARAMETER);
+            };
+            // WIN32_FILE_ATTRIBUTE_DATA: attributes, three times, size.
+            let data = ctx.shared.borrow_mut().heap.alloc(36).unwrap_or(0);
+            let found = win32(ctx, memory, "GetFileAttributesExW", &[text, 0, data]) != 0;
+            let info = memory.read_bytes(data, 36).unwrap_or_else(|| vec![0; 36]);
+            free(ctx, text);
+            free(ctx, data);
+            if !found {
+                return done(status_of(ctx.shared.borrow().last_error));
+            }
+            let attributes = &info[0..4];
+            let (created, accessed, written) = (&info[4..12], &info[12..20], &info[20..28]);
+            let size = u64::from(u32::from_le_bytes(info[28..32].try_into().expect("4 bytes"))) << 32
+                | u64::from(u32::from_le_bytes(info[32..36].try_into().expect("4 bytes")));
+            let mut out = Vec::new();
+            out.extend_from_slice(created);
+            out.extend_from_slice(accessed);
+            out.extend_from_slice(written);
+            out.extend_from_slice(written);
+            if name == "NtQueryFullAttributesFile" {
+                out.extend_from_slice(&((size + 4095) & !4095).to_le_bytes());
+                out.extend_from_slice(&size.to_le_bytes());
+            }
+            out.extend_from_slice(attributes);
+            out.extend_from_slice(&[0; 4]);
+            let _ = memory.write_bytes(p(1), &out);
+            done(0)
+        }
+        // (section, process, &base, zero bits, commit size, &offset, &view
+        // size, inherit, allocation type, protection): MapViewOfFile, in
+        // this process (a sandbox's target maps its IPC memory so).
+        "NtMapViewOfSection" => {
+            if p(1) != u32::MAX {
+                return done(STATUS_INVALID_PARAMETER);
+            }
+            let offset = if p(5) != 0 { memory.read_u64(p(5)).unwrap_or(0) } else { 0 };
+            let size = if p(6) != 0 { memory.read_ptr(p(6)).unwrap_or(0) } else { 0 };
+            let writable = p(9) & (0x04 | 0x08 | 0x40 | 0x80) != 0;
+            let access = if writable { 0x2 | 0x4 } else { 0x4 };
+            let wanted = memory.read_ptr(p(2)).unwrap_or(0) as u32;
+            let view = kernel(ctx, memory, "MapViewOfFileEx", &[p(0), access, (offset >> 32) as u32, offset as u32, size as u32, wanted]);
+            if view == 0 {
+                return done(status_of(ctx.shared.borrow().last_error));
+            }
+            let _ = memory.write_ptr(p(2), u64::from(view));
+            if p(6) != 0 && size == 0 {
+                // The whole section: as big as its view is.
+                let info = ctx.shared.borrow_mut().heap.alloc(48).unwrap_or(0);
+                let mbi = 6 * memory.ptr_size() + 12;
+                if win32(ctx, memory, "VirtualQuery", &[view, info, mbi]) != 0 {
+                    let region = memory.read_ptr(info + 3 * memory.ptr_size()).unwrap_or(0);
+                    let _ = memory.write_ptr(p(6), region);
+                }
+                free(ctx, info);
+            }
+            done(0)
+        }
+        "NtUnmapViewOfSection" => {
+            if p(0) != u32::MAX {
+                return done(STATUS_INVALID_PARAMETER);
+            }
+            let unmapped = kernel(ctx, memory, "UnmapViewOfFile", &[p(1)]) != 0;
+            done(if unmapped { 0 } else { 0xC000_0019 }) // STATUS_NOT_MAPPED_VIEW
+        }
+        // (source process, handle, target process, &new, access,
+        // attributes, options): DuplicateHandle.
+        "NtDuplicateObject" => {
+            let target = if p(3) != 0 { p(3) } else { ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0) };
+            let inherit = u32::from(p(5) & 2 != 0);
+            let duplicated = kernel(ctx, memory, "DuplicateHandle", &[p(0), p(1), p(2), target, p(4), inherit, p(6)]) != 0;
+            if p(3) == 0 {
+                free(ctx, target);
+            }
+            done(if duplicated { 0 } else { 0xC000_0008 }) // STATUS_INVALID_HANDLE
+        }
+        // (to signal, to wait for, alertable, &timeout in 100 ns, negative
+        // for relative): SignalObjectAndWait.
+        "NtSignalAndWaitForSingleObject" => {
+            let milliseconds = if p(3) == 0 {
+                u32::MAX
+            } else {
+                let timeout = memory.read_u64(p(3)).unwrap_or(0) as i64;
+                if timeout < 0 { ((-timeout) / 10_000).min(u32::MAX as i64 - 1) as u32 } else { 0 }
+            };
+            let result = signal_and_wait(ctx, memory, p(0), p(1), milliseconds);
+            done(if result == u32::MAX { 0xC000_0008 } else { result })
+        }
+        // (to signal, to wait for, milliseconds, alertable): the object
+        // signalled (an event, a mutex released, a semaphore released
+        // once), then the wait.
+        "SignalObjectAndWait" => {
+            let result = signal_and_wait(ctx, memory, p(0), p(1), p(2));
+            Some(ApiOutcome::wide(u64::from(result), count))
+        }
+        _ => None,
+    }
+}
+
+/// SignalObjectAndWait's work: WAIT_OBJECT_0, WAIT_TIMEOUT or WAIT_FAILED.
+fn signal_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, wait: u32, milliseconds: u32) -> u32 {
+    let signalled = kernel(ctx, memory, "SetEvent", &[signal]) != 0
+        || win32(ctx, memory, "ReleaseMutex", &[signal]) != 0
+        || win32(ctx, memory, "ReleaseSemaphore", &[signal, 1, 0]) != 0;
+    if !signalled {
+        ctx.shared.borrow_mut().last_error = 6;
+        return u32::MAX;
+    }
+    win32(ctx, memory, "WaitForSingleObject", &[wait, milliseconds])
+}
+
+/// Where NTDLL's stub for `name` is, if NTDLL has it (a 64-bit process).
+fn stub_of(ctx: &ApiContext, name: &str) -> Option<u32> {
+    let index = ctx.shared.borrow().nt.services.iter().position(|&n| n == name)? as u32;
+    Some(crate::kernel::memory::NTDLL_HANDLE + 0x8000 + index * 32)
+}
+
+/// Whether the process's NTDLL stub for `name` was patched (a sandbox's
+/// broker intercepts it): its code is no longer OTW's.
+pub fn intercepted<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str) -> Option<u32> {
+    let stub = stub_of(ctx, name)?;
+    let code = memory.read_bytes(stub, 4)?;
+    (code != [0x4C, 0x8B, 0xD1, 0xB8]).then_some(stub)
+}
+
+/// CreateFile of a file the process may not open itself, in a sandboxed
+/// process whose NtCreateFile its broker intercepts: what Windows'
+/// CreateFile would do, call NtCreateFile (the interception, which asks
+/// the broker). The handle, or `None` (then CreateFile fails as it
+/// would have, access denied).
+pub fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, access: u32, share: u32, disposition: u32, flags: u32) -> Option<u32> {
+    if ctx.shared.borrow().nt.in_service || memory.ptr_size() != 8 {
+        return None;
+    }
+    let stub = intercepted(ctx, memory, "NtCreateFile")?;
+    let absolute = String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, path.as_bytes())).into_owned();
+    let native = if absolute.starts_with("\\\\.\\") || absolute.starts_with("\\\\?\\") {
+        format!("\\??\\{}", &absolute[4..])
+    } else if let Some(unc) = absolute.strip_prefix("\\\\") {
+        format!("\\??\\UNC\\{unc}")
+    } else {
+        format!("\\??\\{absolute}")
+    };
+    let units: Vec<u16> = native.encode_utf16().collect();
+    // The name, its UNICODE_STRING, OBJECT_ATTRIBUTES, the IO status and
+    // the handle, in one block.
+    let block = ctx.shared.borrow_mut().heap.alloc(0x80 + units.len() as u32 * 2 + 2)?;
+    let text = block + 0x80;
+    let bytes: Vec<u8> = units.iter().chain([&0]).flat_map(|u| u.to_le_bytes()).collect();
+    let mut head = vec![0u8; 0x80];
+    let length = (units.len() * 2) as u16;
+    head[0..2].copy_from_slice(&length.to_le_bytes());
+    head[2..4].copy_from_slice(&(length + 2).to_le_bytes());
+    head[8..16].copy_from_slice(&u64::from(text).to_le_bytes());
+    // OBJECT_ATTRIBUTES at 0x10: length 48, no root, the name, OBJ_CASE_INSENSITIVE.
+    head[0x10..0x14].copy_from_slice(&48u32.to_le_bytes());
+    head[0x20..0x28].copy_from_slice(&u64::from(block).to_le_bytes());
+    head[0x28..0x2C].copy_from_slice(&0x40u32.to_le_bytes());
+    memory.write_bytes(block, &head)?;
+    memory.write_bytes(text, &bytes)?;
+    let (attributes, io_status, handle) = (block + 0x10, block + 0x40, block + 0x50);
+    // As KERNEL32 asks: SYNCHRONIZE and FILE_READ_ATTRIBUTES too,
+    // synchronous, not a directory unless asked for one.
+    let directory = flags & 0x0200_0000 != 0;
+    let options: u32 = 0x20 | if directory { 0 } else { 0x40 };
+    let args = [
+        u64::from(handle),
+        u64::from(access | 0x10_0000 | 0x80),
+        u64::from(attributes),
+        u64::from(io_status),
+        0,
+        u64::from(flags & 0xFFFF),
+        u64::from(share),
+        u64::from(nt_disposition(disposition)),
+        u64::from(options),
+        0,
+        0,
+    ];
+    let status = memory.call_guest_wide(stub, &args).unwrap_or(u64::from(STATUS_ACCESS_DENIED)) as u32;
+    let opened = memory.read_u64(handle).unwrap_or(0) as u32;
+    free(ctx, block);
+    if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+        eprintln!("[access] {native} through the broker: status {status:#x}, handle {opened:#x}");
+    }
+    (status == 0 && opened != 0).then_some(opened)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_paths_are_win32_paths() {
+        assert_eq!(win32_path("\\??\\C:\\Program Files\\x.dll").as_deref(), Some("C:\\Program Files\\x.dll"));
+        assert_eq!(win32_path("\\??\\pipe\\gecko-crash-server-pipe.1").as_deref(), Some("\\\\.\\pipe\\gecko-crash-server-pipe.1"));
+        assert_eq!(win32_path("\\Device\\NamedPipe\\a").as_deref(), Some("\\\\.\\pipe\\a"));
+        assert_eq!(win32_path("\\??\\UNC\\server\\share").as_deref(), Some("\\\\server\\share"));
+        assert_eq!(win32_path("\\Device\\KsecDD"), None);
+        assert_eq!(win32_path("C:\\a").as_deref(), Some("C:\\a"));
+    }
+
+    #[test]
+    fn dispositions_map_both_ways() {
+        // FILE_OPEN, FILE_CREATE, FILE_OPEN_IF, FILE_OVERWRITE, FILE_OVERWRITE_IF.
+        for (nt, win32) in [(1, 3), (2, 1), (3, 4), (4, 5), (5, 2)] {
+            assert_eq!(win32_disposition(nt), Some(win32));
+            assert_eq!(nt_disposition(win32), nt);
+        }
+        assert_eq!(win32_disposition(0), Some(2), "FILE_SUPERSEDE");
+        assert_eq!(win32_disposition(9), None);
+    }
+
+    #[test]
+    fn errors_become_statuses() {
+        assert_eq!(status_of(5), STATUS_ACCESS_DENIED);
+        assert_eq!(status_of(2), STATUS_OBJECT_NAME_NOT_FOUND);
+        assert_eq!(status_of(32), STATUS_SHARING_VIOLATION);
+        assert_eq!(status_of(0), 0);
+    }
+}

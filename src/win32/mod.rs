@@ -29,6 +29,9 @@ pub mod ucrt;
 pub mod tabs;
 pub mod theme;
 pub mod rebar;
+pub mod remote;
+pub mod ntfile;
+pub mod waits;
 pub mod modern;
 pub mod native;
 pub mod x64;
@@ -1005,6 +1008,13 @@ pub struct SharedState {
     /// The token for the program being started instead of this process's
     /// (ShellExecute after the user agreed to elevate it).
     pub pending_token: Option<security::Token>,
+    /// The thread making the current call (whose impersonation token
+    /// access checks use).
+    pub current_thread: u32,
+    /// The wait threads' code (RegisterWaitForSingleObject, `waits`), and
+    /// the waits registered.
+    pub wait_stub: Option<u32>,
+    pub waits: std::collections::HashSet<u32>,
     /// Pipes, sections and completion ports of this process.
     pub ipc: ipc::State,
     /// What the process tells the others of itself, its heartbeat and
@@ -1087,6 +1097,9 @@ impl Default for SharedState {
             helper: false,
             std_handles: [0; 3],
             pending_token: None,
+            current_thread: 1,
+            wait_stub: None,
+            waits: Default::default(),
             ipc: ipc::State::default(),
             procs: procs::Local::default(),
             restart_requested: false,
@@ -1345,6 +1358,18 @@ impl ApiContext {
         }
     }
 
+    /// Whether a call is a system service: a `syscall` of NTDLL's stubs
+    /// (`nt::service_thunk`).
+    fn is_service(&self, dll: &str, name: &ImportName) -> bool {
+        if dll != DYNAMIC_DLL {
+            return false;
+        }
+        let Some(slot) = name.as_str().and_then(|n| n.strip_prefix("slot")).and_then(|n| n.parse::<usize>().ok()) else {
+            return false;
+        };
+        self.shared.borrow().dynamic_imports.get(slot).is_some_and(|(dll, _)| dll == nt::SERVICE_DLL)
+    }
+
     /// The function behind a call: `GetProcAddress` results for Rust-backed
     /// DLLs are handed out as numbered dynamic thunks.
     fn resolve<'a>(
@@ -1358,6 +1383,8 @@ impl ApiContext {
         }
         let slot = name.as_str()?.strip_prefix("slot")?.parse::<usize>().ok()?;
         let (dll, name) = self.shared.borrow().dynamic_imports.get(slot).cloned()?;
+        // A system service is NTDLL's function (see `is_service`).
+        let dll = if dll == nt::SERVICE_DLL { "ntdll.dll".to_string() } else { dll };
         let import = match name.strip_prefix('#').and_then(|n| n.parse::<u16>().ok()) {
             Some(ordinal) => ImportName::Ordinal(ordinal),
             None => ImportName::ByName(name),
@@ -1439,6 +1466,35 @@ pub fn entry_points() -> Vec<(String, String)> {
 
 /// Win32 is the environment subsystem of its processes.
 impl SystemCalls for ApiContext {
+    fn starting(&self, memory: &mut dyn GuestMemory) {
+        // The PEB names the program's image (a broker reads it there).
+        let teb = memory.current_tib();
+        if memory.ptr_size() == 8 {
+            if let Some(peb) = memory.read_u64(teb + 0x60).filter(|&p| p != 0 && p >> 32 == 0) {
+                let _ = memory.write_u64(peb as u32 + 0x10, u64::from(self.image_base));
+            }
+            // NTDLL's exports and their stubs, before anything runs (they
+            // are at the same places in every process, as Windows' are).
+            nt::ntdll_exports(self, memory);
+        }
+        let pid = self.shared.borrow().pid;
+        remote::open(pid);
+        // Created suspended: it waits here to be resumed, doing what
+        // others ask of its memory meanwhile.
+        loop {
+            let generation = kobj::generation();
+            remote::serve(self, memory);
+            if !spawn::suspended(pid) {
+                break;
+            }
+            crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(50)));
+        }
+    }
+
+    fn service_thunk(&self, service: u32) -> Option<u64> {
+        nt::service_thunk(self, service).map(u64::from)
+    }
+
     fn arg_count(&self, dll: &str, name: &ImportName) -> Option<usize> {
         let (dll, name) = self.resolve(dll, name)?;
         arg_count(&dll, &name)
@@ -1452,11 +1508,15 @@ impl SystemCalls for ApiContext {
         args: &crate::kernel::syscall::Args,
         caller: u32,
     ) -> Option<ApiOutcome> {
+        let (dll_in, name_in) = (dll, name);
         let (dll, name) = self.resolve(dll, name)?;
         // Now and then the process tells the others about itself (`procs`).
         procs::tick(self, memory);
         // What its sound has done since (buffers played, events due).
         audio::poll(self, memory);
+        self.shared.borrow_mut().current_thread = memory.current_thread();
+        // What other processes asked of this one's memory.
+        remote::serve(self, memory);
         if args.x64() {
             // Each thread has its own last error, in its TEB (where the
             // program's own GetLastError and SetLastError read and write
@@ -1469,10 +1529,18 @@ impl SystemCalls for ApiContext {
                 shared.last_error = own;
                 shared.sync.tebs.insert(thread, teb);
             }
+            // A system service (a `syscall` of NTDLL's stubs): marked, so
+            // that what it does is not handed to a sandbox's interception
+            // again.
+            let service = self.is_service(dll_in, name_in);
+            let outer = service.then(|| std::mem::replace(&mut self.shared.borrow_mut().nt.in_service, true));
             let outcome = match name.as_str().and_then(|text| sync::tls64(self, memory, teb, text, args)) {
                 Some(outcome) => Some(outcome),
                 None => x64::call(self, memory, &dll, &name, args, caller),
             };
+            if let Some(outer) = outer {
+                self.shared.borrow_mut().nt.in_service = outer;
+            }
             let error = self.shared.borrow().last_error;
             let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
             return outcome;

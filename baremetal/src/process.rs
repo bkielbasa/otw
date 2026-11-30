@@ -502,6 +502,9 @@ impl Runner {
                 14 if regs.error & 1 == 0 && (self.space.is_mapped(regs.fault_address) || self.fault_in(regs.fault_address)) => None,
                 // `sgdt`, `sidt`, `smsw`, ... with UMIP on: answered.
                 13 if regs.error == 0 && self.emulate_umip(regs) => None,
+                // `syscall` (NTDLL's stubs; `syscall` itself is switched
+                // off, so it is an invalid opcode): the service it names.
+                6 if self.x64 && self.system_service(regs) => None,
                 vector => self.raise_fault(regs, vector),
             };
             if let Some(stop) = stop {
@@ -580,6 +583,29 @@ impl Runner {
             return false;
         }
         self.space.allow_execute(address)
+    }
+
+    /// A `syscall` instruction at RIP (NTDLL's stubs are Windows' system
+    /// call stubs, so that a sandbox's broker can intercept them): on to
+    /// the thunk of the function its service number (EAX) names, with RCX
+    /// back from R10, as though the stub had called the thunk (which
+    /// returns to the stub's caller). False if it is not one.
+    fn system_service(&self, regs: &mut UserRegs) -> bool {
+        if self.read(regs.rip, 2).as_deref() != Some(&[0x0F, 0x05]) {
+            return false;
+        }
+        match self.syscalls.service_thunk(regs.rax as u32) {
+            Some(thunk) => {
+                regs.rcx = regs.r10;
+                regs.rip = thunk;
+            }
+            None => {
+                // STATUS_INVALID_SYSTEM_SERVICE, as Windows answers.
+                regs.rax = 0xC000_001C;
+                regs.rip += 2;
+            }
+        }
+        true
     }
 
     /// A CPU fault: give it to the program's exception handlers.
@@ -1621,10 +1647,8 @@ impl otw_vm::win32::Launcher for KernelLauncher {
         crate::sched::spawn(move || {
             let shared = child.state();
             KernelLauncher::install(&shared);
-            // Created suspended: it waits to be resumed.
-            while spawn::suspended(pid) {
-                crate::sched::sleep_us(1000);
-            }
+            // Created suspended: it waits to be resumed once loaded
+            // (`SystemCalls::starting`, in run_process).
             let path = String::from_utf8_lossy(&child.path).into_owned();
             let command_line = String::from_utf8_lossy(&child.command_line).into_owned();
             let ended = run_process(&shared, &path, &command_line, &child.directory);
@@ -1825,6 +1849,11 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     runner.space.activate();
     runner.running.borrow_mut().push((1, tib));
     runner.set_thread_block(tib);
+    {
+        // Created suspended: it waits here, loaded, to be resumed.
+        let mut memory = NativeMemory { runner: &runner, regs: &mut *regs as *mut UserRegs };
+        runner.syscalls.starting(&mut memory);
+    }
     let ran = apic::now_us();
     // The program's own DLLs initialise first: DllMain(module,
     // DLL_PROCESS_ATTACH, 0). Win95's system DLLs' entry points are the

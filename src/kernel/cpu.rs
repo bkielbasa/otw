@@ -2241,7 +2241,34 @@ fn install_hooks<'a>(
     let thunk_lock = state.borrow().process.lock.clone();
     let thunk_state = state.clone();
     let thunk_iat = iat.clone();
-    let thunk_calls = syscalls;
+    let thunk_calls = syscalls.clone();
+    {
+        // `syscall` (NTDLL's stubs, and a sandbox's copies of them): on to
+        // the thunk of the function its service number names, with RCX
+        // back from R10, as though the stub had called it. The helper adds
+        // the instruction's length to RIP after the hook.
+        let service_state = state.clone();
+        let service_lock = state.borrow().process.lock.clone();
+        uc.add_insn_sys_hook(unicorn_engine::X86Insn::SYSCALL, 1, 0, move |uc| {
+            let service = uc.reg_read(unicorn_engine::RegisterX86::RAX).unwrap_or(u64::MAX) as u32;
+            let thunk = {
+                let _entry = HookEntry::new(uc, &service_state, &service_lock);
+                syscalls.service_thunk(service)
+            };
+            match thunk {
+                Some(thunk) => {
+                    let r10 = uc.reg_read(unicorn_engine::RegisterX86::R10).unwrap_or(0);
+                    let _ = uc.reg_write(unicorn_engine::RegisterX86::RCX, r10);
+                    let _ = uc.reg_write(unicorn_engine::RegisterX86::RIP, thunk.wrapping_sub(2));
+                }
+                None => {
+                    // STATUS_INVALID_SYSTEM_SERVICE, as Windows answers.
+                    let _ = uc.reg_write(unicorn_engine::RegisterX86::RAX, 0xC000_001C);
+                }
+            }
+        })
+        .map_err(|error| RunError::Unicorn("installing the syscall hook", error))?;
+    }
     // OTW_TRACE_API=1 traces every call; a comma-separated list of names
     // traces only those functions.
     let trace_filter: Option<Vec<String>> = std::env::var("OTW_TRACE_API")
@@ -3065,7 +3092,12 @@ fn build<'a>(
     process_shared.tibs().push((1, TIB_BASE));
 
     let (code_trace, trace_code) = install_hooks(&mut uc, &state, iat, syscalls.clone(), thunk_end)?;
-    state.borrow_mut().recipe = Some(Rc::new(Recipe { iat: iat.clone(), syscalls, thunk_end }));
+    state.borrow_mut().recipe = Some(Rc::new(Recipe { iat: iat.clone(), syscalls: syscalls.clone(), thunk_end }));
+    {
+        // Created suspended: it waits here, loaded, to be resumed.
+        let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
+        syscalls.starting(&mut memory);
+    }
 
     // Real MFC DLLs initialise their global state in DllMain. Call it with
     // DLL_PROCESS_ATTACH before handing control to the executable. DllMain is
