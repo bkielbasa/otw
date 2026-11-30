@@ -413,3 +413,266 @@ pub fn relocate(memory: &mut [u8], relocations: Option<(u32, u32)>, delta: u32) 
         block += length as usize;
     }
 }
+
+/// How much of an image `map_image_into` lays out at a time.
+pub const MAP_WINDOW: usize = 4 << 20;
+
+/// Bytes `start..start + len` of a PE image as it lies in memory (headers
+/// and sections, unrelocated; zeros past them), without laying out the
+/// rest of it.
+pub fn image_window(name: &str, image: &PeImage, start: usize, len: usize) -> Result<Vec<u8>, LoadError> {
+    let size = image.size_of_image as usize;
+    let end = (start + len).min(size);
+    let mut window = vec![0u8; end.saturating_sub(start)];
+    let mut copy = |at: usize, bytes: &[u8]| {
+        let (from, to) = (at.max(start), (at + bytes.len()).min(end));
+        if from < to {
+            window[from - start..to - start].copy_from_slice(&bytes[from - at..to - at]);
+        }
+    };
+    let header_bytes = (image.size_of_headers as usize).min(image.bytes.len());
+    copy(0, &image.bytes[..header_bytes]);
+    for section in &image.sections {
+        let available = image.bytes.len().saturating_sub(section.raw_offset as usize).min(section.raw_size as usize);
+        if available == 0 {
+            continue;
+        }
+        let at = section.virtual_address as usize;
+        if at + available > size {
+            return Err(LoadError::SectionOutsideImage(name.to_owned(), section.name_string()));
+        }
+        let raw = section.raw_offset as usize;
+        copy(at, &image.bytes[raw..raw + available]);
+    }
+    Ok(window)
+}
+
+/// Map a PE image into `memory` at `base` (reserved by the caller), with
+/// its base relocations applied, a window (`MAP_WINDOW`) at a time: the
+/// kernel never holds the whole image (Firefox's xul.dll is 180 MB, and
+/// each of its processes loads it). What `map_image` and `relocate`
+/// (`relocate64`) do, for that base. Ok(false) when the memory could not
+/// be written.
+pub fn map_image_into<M: crate::kernel::memory::GuestMemory + ?Sized>(
+    name: &str,
+    image: &PeImage,
+    memory: &mut M,
+    base: u32,
+) -> Result<bool, LoadError> {
+    map_image_windows(name, image, memory, base, MAP_WINDOW)
+}
+
+fn map_image_windows<M: crate::kernel::memory::GuestMemory + ?Sized>(
+    name: &str,
+    image: &PeImage,
+    memory: &mut M,
+    base: u32,
+    window: usize,
+) -> Result<bool, LoadError> {
+    let size = image.size_of_image as usize;
+    if size < image.size_of_headers as usize {
+        return Err(LoadError::SectionOutsideImage(name.to_owned(), "headers".to_owned()));
+    }
+    // A 64-bit image moves from the base it was linked for (it may be above
+    // 4 GiB) and its header says where it was put below 4 GiB.
+    let (delta, header_base) = if image.is64 {
+        let moved = image.preferred_base != image.image_base as u64;
+        ((base as u64).wrapping_sub(image.preferred_base), moved.then_some(image.image_base as u64))
+    } else {
+        (u64::from(base.wrapping_sub(image.image_base)), None)
+    };
+    let fixups = if delta == 0 { Vec::new() } else { relocation_fixups(name, image)? };
+    let header_field = header_base.map(|value| {
+        let pe = image.bytes.get(0x3C..0x40).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])) as usize;
+        (pe + 48, value)
+    });
+    let mut start = 0;
+    while start < size {
+        let end = (start + window).min(size);
+        // A fixup may start up to 7 bytes before the window and reach into
+        // it: lay out those bytes too, apply it, write only the window.
+        let from = start.saturating_sub(8);
+        let mut bytes = image_window(name, image, from, end + 8 - from)?;
+        let first = fixups.partition_point(|&(at, _)| (at as usize) < from);
+        for &(at, kind) in fixups[first..].iter().take_while(|&&(at, _)| (at as usize) < end) {
+            let at = at as usize - from;
+            match kind {
+                10 if image.is64 => {
+                    if let Some(slot) = bytes.get_mut(at..at + 8) {
+                        let old = u64::from_le_bytes(slot.try_into().expect("8 bytes"));
+                        slot.copy_from_slice(&old.wrapping_add(delta).to_le_bytes());
+                    }
+                }
+                3 => {
+                    if let Some(slot) = bytes.get_mut(at..at + 4) {
+                        let old = u32::from_le_bytes(slot.try_into().expect("4 bytes"));
+                        slot.copy_from_slice(&old.wrapping_add(delta as u32).to_le_bytes());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some((at, value)) = header_field {
+            let value = value.to_le_bytes();
+            for (i, byte) in value.iter().enumerate() {
+                if (start..end).contains(&(at + i)) {
+                    bytes[at + i - from] = *byte;
+                }
+            }
+        }
+        let inner = &bytes[start - from..end - from];
+        if memory.write_bytes(base + start as u32, inner).is_none() {
+            return Ok(false);
+        }
+        start = end;
+    }
+    Ok(true)
+}
+
+/// The image's base relocations: where each fixup is (an RVA) and its
+/// type (3 HIGHLOW, 10 DIR64), in address order.
+fn relocation_fixups(name: &str, image: &PeImage) -> Result<Vec<(u32, u8)>, LoadError> {
+    let Some((rva, size)) = image.relocations else {
+        return Ok(Vec::new());
+    };
+    let table = image_window(name, image, rva as usize, size as usize)?;
+    let read = |at: usize| table.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let mut fixups = Vec::new();
+    let mut block = 0;
+    while block + 8 <= table.len() {
+        let (Some(page), Some(length)) = (read(block), read(block + 4)) else {
+            break;
+        };
+        if length < 8 {
+            break;
+        }
+        for entry in (block + 8..block + length as usize).step_by(2) {
+            let Some(bytes) = table.get(entry..entry + 2) else {
+                break;
+            };
+            let value = u16::from_le_bytes([bytes[0], bytes[1]]);
+            let kind = (value >> 12) as u8;
+            if matches!(kind, 3 | 10) {
+                fixups.push((page.wrapping_add(u32::from(value & 0xFFF)), kind));
+            }
+        }
+        block += length as usize;
+    }
+    fixups.sort_unstable();
+    Ok(fixups)
+}
+
+#[cfg(test)]
+mod window_tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::kernel::pe::Section;
+
+    /// Guest memory that records what is written.
+    #[derive(Default)]
+    struct Flat(std::collections::BTreeMap<u32, u8>);
+    impl crate::kernel::memory::GuestMemory for Flat {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &byte) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, byte);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+    }
+
+    /// A three-page image with a section of data (pages 1 and 2, the last
+    /// partly in the file) and relocations: one at each end of a page, one
+    /// straddling the pages, and one HIGHLOW.
+    fn relocated(is64: bool, preferred_base: u64, image_base: u32) -> PeImage {
+        let mut bytes = vec![0u8; 0x400 + 0x1800];
+        bytes[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        let data = 0x400;
+        for (i, byte) in bytes[data..].iter_mut().enumerate() {
+            *byte = (i * 7 + 1) as u8;
+        }
+        // The relocation table, at RVA 0x2800 (file 0x1C00).
+        let table = data + 0x1800 - 0x20;
+        let mut block = Vec::new();
+        block.extend_from_slice(&0x1000u32.to_le_bytes());
+        block.extend_from_slice(&16u32.to_le_bytes());
+        for entry in [0xA000u16, 0xAFF8, 0xAFFC, 0x3100] {
+            block.extend_from_slice(&entry.to_le_bytes());
+        }
+        bytes[table..table + 16].copy_from_slice(&block);
+        PeImage {
+            bytes: bytes.into(),
+            machine: if is64 { 0x8664 } else { 0x14C },
+            image_base,
+            entry_rva: 0,
+            size_of_image: 0x3000,
+            size_of_headers: 0x200,
+            sections: vec![Section { name: *b".data\0\0\0", virtual_size: 0x2000, virtual_address: 0x1000, raw_size: 0x1800, raw_offset: 0x400 }],
+            imports: Vec::new(),
+            export_directory: None,
+            relocations: Some((0x1000 + 0x1800 - 0x20, 16)),
+            is64,
+            preferred_base,
+        }
+    }
+
+    /// What `map_image` and `relocate`/`relocate64` make of it at `base`.
+    fn whole(image: &PeImage, base: u32) -> Vec<u8> {
+        let mut mapped = map_image("x.dll", image).unwrap();
+        if base != image.image_base {
+            if image.is64 {
+                relocate64(&mut mapped, image.relocations, (base as u64).wrapping_sub(image.image_base as u64));
+            } else {
+                relocate(&mut mapped, image.relocations, base.wrapping_sub(image.image_base));
+            }
+        }
+        mapped
+    }
+
+    #[test]
+    fn an_image_mapped_a_window_at_a_time_is_the_image_mapped_whole() {
+        // Firefox's xul.dll (180 MB) is mapped so in every process that
+        // loads it, not laid out whole in the kernel's heap first (#77).
+        let cases = [
+            relocated(true, 0x1_8000_0000, 0x1000_0000),
+            relocated(true, 0x1000_0000, 0x1000_0000),
+            relocated(false, 0x1000_0000, 0x1000_0000),
+        ];
+        for image in &cases {
+            for base in [0x1000_0000u32, 0x2345_0000] {
+                for window in [0x1000, 0x1004, MAP_WINDOW] {
+                    let mut memory = Flat::default();
+                    assert_eq!(map_image_windows("x.dll", image, &mut memory, base, window).unwrap(), true);
+                    let mapped: Vec<u8> = memory.0.range(base..).map(|(_, &byte)| byte).collect();
+                    assert_eq!(mapped, whole(image, base), "64-bit {} at {base:#x}, windows of {window:#x}", image.is64);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn memory_that_cannot_be_written_fails_the_mapping() {
+        struct Full;
+        impl crate::kernel::memory::GuestMemory for Full {
+            fn read_bytes(&mut self, _va: u32, _len: usize) -> Option<Vec<u8>> {
+                None
+            }
+            fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+                None
+            }
+            fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+                None
+            }
+        }
+        let image = relocated(true, 0x1000_0000, 0x1000_0000);
+        assert_eq!(map_image_into("x.dll", &image, &mut Full, 0x1000_0000).unwrap(), false);
+    }
+}

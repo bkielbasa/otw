@@ -1600,7 +1600,7 @@ mod tests {
     fn a_header_asking_for_windows_2000_needs_nt() {
         let mut image = hello();
         let pe = u32::from_le_bytes(image.bytes[0x3C..0x40].try_into().unwrap()) as usize;
-        image.bytes[pe + 24 + 48..pe + 24 + 50].copy_from_slice(&5u16.to_le_bytes());
+        std::sync::Arc::make_mut(&mut image.bytes)[pe + 24 + 48..pe + 24 + 50].copy_from_slice(&5u16.to_le_bytes());
         assert!(needs_nt(&image));
     }
 

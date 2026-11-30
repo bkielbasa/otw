@@ -146,10 +146,12 @@ pub fn dep_for(mode: &str, is64: bool, dll_characteristics: u16) -> bool {
 }
 
 /// Parsed PE32 image. The original bytes are retained so the caller can map
-/// sections into emulator memory without re-reading the file.
+/// sections into emulator memory without re-reading the file. They are
+/// shared, not copied: every Firefox process loads its 180 MB xul.dll
+/// from the one cached copy of the file.
 #[derive(Clone, Debug)]
 pub struct PeImage {
-    pub bytes: Vec<u8>,
+    pub bytes: std::sync::Arc<Vec<u8>>,
     pub machine: u16,
     pub image_base: u32,
     pub entry_rva: u32,
@@ -168,7 +170,8 @@ pub struct PeImage {
 }
 
 impl PeImage {
-    pub fn parse(bytes: Vec<u8>) -> Result<Self, PeError> {
+    pub fn parse(bytes: impl Into<std::sync::Arc<Vec<u8>>>) -> Result<Self, PeError> {
+        let bytes: std::sync::Arc<Vec<u8>> = bytes.into();
         if bytes.len() < DOS_HEADER_MIN {
             return Err(PeError::TooShort(bytes.len()));
         }
@@ -596,7 +599,7 @@ mod tests {
         bytes[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
         bytes[0x80 + 24 + 70..0x80 + 24 + 72].copy_from_slice(&characteristics.to_le_bytes());
         PeImage {
-            bytes,
+            bytes: bytes.into(),
             machine: if is64 { 0x8664 } else { 0x14c },
             image_base: 0x40_0000,
             entry_rva: 0,
@@ -686,7 +689,7 @@ mod tests {
         assert!(!image(false, 0x8000).wants_dep());
         // A header cut short.
         let mut short = image(false, 0x100);
-        short.bytes.truncate(0x90);
+        std::sync::Arc::make_mut(&mut short.bytes).truncate(0x90);
         assert_eq!(short.dll_characteristics(), 0);
     }
 

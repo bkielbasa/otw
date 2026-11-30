@@ -146,18 +146,16 @@ pub fn load_library<M: GuestMemory + ?Sized>(
             return Err(missing.error());
         }
     }
-    let mut mapped = loader::map_image(&file, &image).map_err(|_| 193u32)?;
-    let base = memory
-        .map_region(image.image_base, mapped.len() as u32)
-        .ok_or(8u32)?; // ERROR_NOT_ENOUGH_MEMORY
-    if base != image.image_base {
-        if image.is64 {
-            loader::relocate64(&mut mapped, image.relocations, (base as u64).wrapping_sub(image.image_base as u64));
-        } else {
-            loader::relocate(&mut mapped, image.relocations, base.wrapping_sub(image.image_base));
-        }
+    if image.size_of_image < image.size_of_headers {
+        return Err(193);
     }
-    memory.write_bytes(base, &mapped).ok_or(8u32)?;
+    let base = memory
+        .map_region(image.image_base, image.size_of_image)
+        .ok_or(8u32)?; // ERROR_NOT_ENOUGH_MEMORY
+    // Laid out and relocated a part at a time, straight into the process.
+    if !loader::map_image_into(&file, &image, memory, base).map_err(|_| 193u32)? {
+        return Err(8);
+    }
     let mut module = LoadedModule::at(file.clone(), &image, base);
     module.path = guest_path;
     if flags & AS_DATAFILE != 0 {
@@ -294,7 +292,7 @@ fn find_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
 pub const SYSTEM_FOLDERS: [&str; 3] = ["C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS\\SYSTEM32", "C:\\WINDOWS"];
 
 /// The DLL's guest path and contents, searched for as Windows does.
-fn find_file(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+fn find_file(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>)> {
     let has_dir = requested.contains(['\\', '/', ':']);
     let mut candidates: Vec<Vec<u8>> = Vec::new();
     let last = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
@@ -357,26 +355,26 @@ fn file_cache() -> std::sync::MutexGuard<'static, std::collections::HashMap<std:
 
 /// A DLL's bytes. Each process loads its DLLs again (each of Firefox's
 /// content processes its 180 MB xul.dll, a quarter of a second to read):
-/// big ones are read once and copied from memory while the file is
-/// unchanged.
-fn read_dll(host: &std::path::Path) -> Option<Vec<u8>> {
+/// big ones are read once and shared, never copied (a copy of xul.dll for
+/// every process that loads it ran a 3 GiB machine out of memory), while
+/// the file is unchanged.
+fn read_dll(host: &std::path::Path) -> Option<std::sync::Arc<Vec<u8>>> {
     let metadata = std::fs::metadata(host).ok()?;
     if !metadata.is_file() {
         return None;
     }
     let (len, modified) = (metadata.len(), metadata.modified().ok());
     if len < CACHE_FROM {
-        return std::fs::read(host).ok();
+        return std::fs::read(host).ok().map(std::sync::Arc::new);
     }
     if let Some(cached) = file_cache().get(host).filter(|c| c.len == len && c.modified == modified) {
-        let bytes = cached.bytes.clone();
-        return Some(bytes.as_ref().clone());
+        return Some(cached.bytes.clone());
     }
-    let bytes = std::fs::read(host).ok()?;
+    let bytes = std::sync::Arc::new(std::fs::read(host).ok()?);
     let mut cache = file_cache();
     let used: u64 = cache.iter().filter(|(path, _)| path.as_path() != host).map(|(_, c)| c.len).sum();
     if used + len <= CACHE_LIMIT {
-        cache.insert(host.to_path_buf(), CachedFile { len, modified, bytes: std::sync::Arc::new(bytes.clone()) });
+        cache.insert(host.to_path_buf(), CachedFile { len, modified, bytes: bytes.clone() });
     }
     Some(bytes)
 }
@@ -505,17 +503,20 @@ mod tests {
         let path = dir.join("big.dll");
         let first = vec![1u8; CACHE_FROM as usize + 10];
         std::fs::write(&path, &first).unwrap();
-        assert_eq!(read_dll(&path).unwrap(), first);
+        let read = read_dll(&path).unwrap();
+        assert_eq!(*read, first);
         assert!(file_cache().contains_key(&path));
-        assert_eq!(read_dll(&path).unwrap(), first);
+        // Read again, it is the same bytes, not a copy of them (#77).
+        let again = read_dll(&path).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&read, &again));
         // A changed file (another size) is read again.
         let second = vec![2u8; CACHE_FROM as usize + 20];
         std::fs::write(&path, &second).unwrap();
-        assert_eq!(read_dll(&path).unwrap(), second);
+        assert_eq!(*read_dll(&path).unwrap(), second);
         // Small files are not kept.
         let small = dir.join("small.dll");
         std::fs::write(&small, b"MZ").unwrap();
-        assert_eq!(read_dll(&small).unwrap(), b"MZ");
+        assert_eq!(*read_dll(&small).unwrap(), b"MZ");
         assert!(!file_cache().contains_key(&small));
         assert!(read_dll(&dir).is_none());
         file_cache().remove(&path);
