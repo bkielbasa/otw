@@ -2086,6 +2086,21 @@ mod tests {
     }
 
     #[test]
+    fn wait_message_on_a_second_thread_takes_it_off_the_cpu() {
+        // NSIS's Banner plug-in: its thread waits for messages
+        // (WaitMessage) while the installer's thread, under it, goes on.
+        // It comes off the CPU, waiting for messages, rather than holding
+        // the CPU the first thread needs.
+        let ctx = ApiContext::default();
+        let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![], run: |_, _| ThreadRun::Waiting };
+        let name = crate::kernel::pe::ImportName::ByName("WaitMessage".into());
+        let outcome = crate::win32::user::dispatch(&ctx, &mut threads, &name, &[], 0).unwrap();
+        assert_eq!(outcome.value, 1);
+        let wait = ctx.shared.borrow().sync.waits.get(&2).cloned().expect("thread 2 waits");
+        assert!(wait.messages && wait.timeout == INFINITE, "{wait:?}");
+    }
+
+    #[test]
     fn a_thread_off_the_cpu_waiting_for_a_program_goes_on_when_it_ends() {
         // A worker waits (MsgWaitForMultipleObjects, say) for a program
         // its process started, which runs alongside: when that ends, the

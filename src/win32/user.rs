@@ -6236,6 +6236,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 if crate::win32::sync::run_ready_threads(ctx, memory) {
                     continue;
                 }
+                // A thread with another under it comes off the CPU until a
+                // message comes, as in GetMessage: NSIS's Banner plug-in
+                // waits so on a thread of its own while the installer's
+                // goes on (Firefox's uninstaller hung with its banner).
+                if crate::win32::sync::suspend_for_messages(ctx, memory) {
+                    return ok(1);
+                }
                 if !memory.has_host() {
                     // Headless: wait as GetMessage does (scripted input, idle
                     // exit), then leave the message for the PeekMessage that
