@@ -27,6 +27,7 @@ const INVALID: u32 = u32::MAX;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
+        "IsOS" => 1,
         "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "IsThemeActive" | "IsAppThemed" | "BufferedPaintInit" | "BufferedPaintUnInit" | "UnregisterApplicationRestart" => 0,
         "FlsAlloc" | "FlsGetValue" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "SubmitThreadpoolWork" | "CloseThreadpoolWork" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "FlashWindowEx" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "CloseThemeData" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "BCryptDestroyHash" | "CryptMsgClose" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "SetDCBrushColor" | "WaitForThreadpoolWorkCallbacks" | "FreeLibraryWhenCallbackReturns" | "PathMatchSpecW" | "PathCanonicalizeW" | "OpenThemeData" | "DragQueryPoint" | "Shell_NotifyIconW" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "CertCloseStore" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "BCryptCloseAlgorithmProvider" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" | "EnableThemeDialogTexture" => 2,
@@ -60,8 +61,28 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn shlwapi_ordinal(ordinal: u16) -> Option<&'static str> {
     Some(match ordinal {
         176 => "IUnknown_QueryService",
+        437 => "IsOS",
         _ => return None,
     })
+}
+
+/// IsOS's answer for `feature` (an OS_* value of shlwapi.h): Windows 10
+/// Pro on a 64-bit machine, not a server, not in a domain; or Windows 95
+/// for a program told it runs there. `x64` is whether the asking process
+/// is 64-bit (a 32-bit one on NT runs under WOW64).
+pub fn is_os(feature: u32, windows_95: bool, x64: bool) -> bool {
+    if windows_95 {
+        // OS_WINDOWS, OS_WIN95ORGREATER, OS_WIN95_GOLD.
+        return matches!(feature, 0 | 2 | 16);
+    }
+    match feature {
+        // OS_NT, OS_NT4ORGREATER, OS_WIN2000ORGREATER, OS_XPORGREATER,
+        // OS_PROFESSIONAL, OS_FASTUSERSWITCHING, OS_WELCOMELOGONUI.
+        1 | 3 | 7 | 18 | 20 | 26 | 27 => true,
+        // OS_WOW6432.
+        30 => !x64,
+        _ => false,
+    }
 }
 
 /// Ordinal-only COMCTL32 exports (version 6).
@@ -359,6 +380,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             Some(ApiOutcome::wide(mask, count))
         }
         "SHAutoComplete" => ok(S_OK),
+        // IsOS(feature): what the system is, as the version programs are
+        // told says. NSIS asks for OS_WOW6432 before it writes the 64-bit
+        // view of the registry (Firefox's installer, `SetRegView 64`).
+        "IsOS" => {
+            let (windows_95, x64) = {
+                let shared = ctx.shared.borrow();
+                (!shared.x64 && !shared.needs_nt, shared.x64)
+            };
+            ok(u32::from(is_os(args[0], windows_95, x64)))
+        }
         // NTDLL's: the version programs are told, without compatibility
         // shims (RTL_OSVERSIONINFOW, or the Ex form with its product type).
         // (For 32-bit programs, as WiX's Burn needs it. 64-bit ones keep
@@ -912,6 +943,21 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn is_os_answers_for_windows_10_x64() {
+        // NSIS (Firefox's installer) writes the 64-bit registry view only
+        // where IsOS(OS_WOW6432), SHLWAPI's ordinal 437, says it runs on a
+        // 64-bit system; without it every WriteRegStr failed.
+        assert_eq!(shlwapi_ordinal(437), Some("IsOS"));
+        assert_eq!(crate::win32::arg_count("SHLWAPI.dll", &crate::kernel::pe::ImportName::Ordinal(437)), Some(1));
+        assert!(is_os(30, false, false), "OS_WOW6432 for a 32-bit program");
+        assert!(!is_os(30, false, true), "not for a 64-bit one");
+        assert!(is_os(1, false, false) && is_os(18, false, true), "OS_NT, OS_XPORGREATER");
+        assert!(!is_os(0, false, false) && !is_os(29, false, false), "not OS_WINDOWS (9x), not OS_ANYSERVER");
+        // A program told it runs on Windows 95.
+        assert!(is_os(0, true, false) && !is_os(1, true, false) && !is_os(30, true, false));
+    }
 
     /// Memory that records the guest calls made through it.
     #[derive(Default)]
