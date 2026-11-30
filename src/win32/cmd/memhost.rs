@@ -1,0 +1,577 @@
+//! A [`Host`] in memory, for the tests: a file system of nodes by path,
+//! a console whose input is queued text and whose output is collected,
+//! pipes, and programs that are Rust closures run when they are started.
+//!
+//! Reading an empty pipe whose writing end is still open would block
+//! forever on a real system; here it panics, so a test catches the
+//! interpreter doing things in the wrong order.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::{BTreeMap, VecDeque};
+use std::rc::Rc;
+
+use super::host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenMode, Process, StartInfo, Stamp, Volume};
+use super::path;
+
+/// A file or a directory.
+#[derive(Clone, Debug)]
+pub struct FsNode {
+    /// The full path, in the case it was made with.
+    pub name: String,
+    pub dir: bool,
+    pub data: Vec<u8>,
+    pub attributes: u32,
+    pub modified: Stamp,
+}
+
+/// A program: gets its run, returns its exit code.
+pub type Program = Rc<dyn Fn(&mut ProgramRun) -> u32>;
+
+/// A started program, as it runs.
+pub struct ProgramRun<'a> {
+    pub host: &'a mut MemoryHost,
+    pub command_line: String,
+    pub directory: String,
+    pub environment: Vec<(String, String)>,
+    pub stdin: Handle,
+    pub stdout: Handle,
+    pub stderr: Handle,
+}
+
+impl ProgramRun<'_> {
+    /// Everything on its standard input.
+    pub fn read_stdin(&mut self) -> String {
+        let mut data = Vec::new();
+        let mut buf = [0u8; 256];
+        while let Ok(n) = self.host.read(self.stdin, &mut buf) {
+            if n == 0 {
+                break;
+            }
+            data.extend_from_slice(&buf[..n]);
+        }
+        String::from_utf8_lossy(&data).into_owned()
+    }
+
+    pub fn print(&mut self, text: &str) {
+        let _ = self.host.write(self.stdout, text.as_bytes());
+    }
+
+    pub fn eprint(&mut self, text: &str) {
+        let _ = self.host.write(self.stderr, text.as_bytes());
+    }
+
+    /// A variable of its environment.
+    pub fn var(&self, name: &str) -> Option<&str> {
+        self.environment.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+}
+
+/// What a program was started with.
+#[derive(Clone, Debug)]
+pub struct Started {
+    pub program: String,
+    pub command_line: String,
+    pub directory: String,
+    pub new_console: bool,
+    pub title: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+enum Stream {
+    ConsoleIn,
+    ConsoleOut,
+    ConsoleErr,
+    Null,
+    File { key: String, pos: usize },
+    PipeRead(u64),
+    PipeWrite(u64),
+}
+
+#[derive(Default)]
+struct Pipe {
+    data: VecDeque<u8>,
+    writers: usize,
+}
+
+pub struct MemoryHost {
+    pub nodes: BTreeMap<String, FsNode>,
+    pub env: Vec<(String, String)>,
+    pub cwd: String,
+    /// What the console will read.
+    pub input: VecDeque<u8>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    /// Both, in the order written.
+    pub console: Vec<u8>,
+    pub programs: BTreeMap<String, Program>,
+    pub started: Vec<Started>,
+    pub title: String,
+    pub cleared: usize,
+    pub now: Stamp,
+    pub volume: Option<Volume>,
+    /// Where the interpreter said its current directory is.
+    pub reported_cwd: Option<String>,
+    streams: BTreeMap<u64, Stream>,
+    pipes: BTreeMap<u64, Pipe>,
+    exits: BTreeMap<u64, u32>,
+    next: u64,
+}
+
+fn key(path: &str) -> String {
+    path.to_lowercase()
+}
+
+impl Default for MemoryHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MemoryHost {
+    /// Drive C: with `C:\Windows\System32`, a PATH to it, and an empty
+    /// console.
+    pub fn new() -> Self {
+        let mut host = MemoryHost {
+            nodes: BTreeMap::new(),
+            env: vec![
+                ("PATH".into(), "C:\\Windows\\System32;C:\\Windows".into()),
+                ("PATHEXT".into(), ".COM;.EXE;.BAT;.CMD".into()),
+                ("COMPUTERNAME".into(), "OTWBOX".into()),
+                ("USERNAME".into(), "User".into()),
+                ("SystemRoot".into(), "C:\\Windows".into()),
+            ],
+            cwd: "C:\\".into(),
+            input: VecDeque::new(),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            console: Vec::new(),
+            programs: BTreeMap::new(),
+            started: Vec::new(),
+            title: String::new(),
+            cleared: 0,
+            now: Stamp { year: 2026, month: 11, day: 30, hour: 10, minute: 15, second: 30, centisecond: 45 },
+            volume: Some(Volume { label: "OTW".into(), serial: 0x1234_ABCD, free_bytes: 1_000_000 }),
+            reported_cwd: None,
+            streams: BTreeMap::new(),
+            pipes: BTreeMap::new(),
+            exits: BTreeMap::new(),
+            next: 10,
+        };
+        host.streams.insert(1, Stream::ConsoleIn);
+        host.streams.insert(2, Stream::ConsoleOut);
+        host.streams.insert(3, Stream::ConsoleErr);
+        host.mkdir("C:\\");
+        host.mkdir("C:\\Windows\\System32");
+        host
+    }
+
+    /// Make a directory and those it is in.
+    pub fn mkdir(&mut self, full: &str) {
+        let full = path::normalize(full);
+        if !path::is_root(&full) {
+            self.mkdir(&path::parent(&full));
+        }
+        let now = self.now;
+        self.nodes.entry(key(&full)).or_insert(FsNode {
+            name: full.clone(),
+            dir: true,
+            data: Vec::new(),
+            attributes: attr::DIRECTORY,
+            modified: now,
+        });
+    }
+
+    /// Make a file (and its directories) with this content.
+    pub fn file(&mut self, full: &str, content: &str) {
+        self.file_bytes(full, content.as_bytes());
+    }
+
+    pub fn file_bytes(&mut self, full: &str, content: &[u8]) {
+        let full = path::normalize(full);
+        self.mkdir(&path::parent(&full));
+        let now = self.now;
+        self.nodes.insert(
+            key(&full),
+            FsNode { name: full, dir: false, data: content.to_vec(), attributes: attr::ARCHIVE, modified: now },
+        );
+    }
+
+    /// Install a program at a path.
+    pub fn program(&mut self, full: &str, run: impl Fn(&mut ProgramRun) -> u32 + 'static) {
+        self.file(full, "MZ");
+        self.programs.insert(key(full), Rc::new(run));
+    }
+
+    /// A file's content, when it exists.
+    pub fn read_file(&self, full: &str) -> Option<String> {
+        self.nodes.get(&key(full)).filter(|n| !n.dir).map(|n| String::from_utf8_lossy(&n.data).into_owned())
+    }
+
+    pub fn exists(&self, full: &str) -> bool {
+        self.nodes.contains_key(&key(full))
+    }
+
+    /// Queue console input.
+    pub fn type_input(&mut self, text: &str) {
+        self.input.extend(text.as_bytes());
+    }
+
+    pub fn out(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+
+    pub fn err(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).into_owned()
+    }
+
+    pub fn screen(&self) -> String {
+        String::from_utf8_lossy(&self.console).into_owned()
+    }
+
+    pub fn clear_output(&mut self) {
+        self.stdout.clear();
+        self.stderr.clear();
+        self.console.clear();
+    }
+
+    fn add_stream(&mut self, stream: Stream) -> Handle {
+        self.next += 1;
+        self.streams.insert(self.next, stream);
+        Handle(self.next)
+    }
+
+    fn parent_is_dir(&self, full: &str) -> bool {
+        self.nodes.get(&key(&path::parent(full))).is_some_and(|n| n.dir)
+    }
+
+    fn meta_of(node: &FsNode) -> Metadata {
+        Metadata { attributes: node.attributes, size: node.data.len() as u64, modified: node.modified }
+    }
+
+    /// The writing ends of pipes among a program's handles: held while it
+    /// runs.
+    fn pipe_writers(&self, handles: &[Handle]) -> Vec<u64> {
+        handles
+            .iter()
+            .filter_map(|h| match self.streams.get(&h.0) {
+                Some(Stream::PipeWrite(id)) => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+impl Host for MemoryHost {
+    fn environment(&mut self) -> Vec<(String, String)> {
+        self.env.clone()
+    }
+
+    fn current_directory(&mut self) -> String {
+        self.cwd.clone()
+    }
+
+    fn current_directory_changed(&mut self, path: &str) {
+        self.reported_cwd = Some(path.to_string());
+    }
+
+    fn now(&mut self) -> Stamp {
+        self.now
+    }
+
+    fn metadata(&mut self, full: &str) -> Result<Metadata, Error> {
+        match self.nodes.get(&key(full)) {
+            Some(node) => Ok(Self::meta_of(node)),
+            None if self.parent_is_dir(full) => Err(Error::FileNotFound),
+            None => Err(Error::PathNotFound),
+        }
+    }
+
+    fn list_dir(&mut self, full: &str) -> Result<Vec<DirEntry>, Error> {
+        let dir = key(&path::normalize(full));
+        if !self.nodes.get(&dir).is_some_and(|n| n.dir) {
+            return Err(Error::PathNotFound);
+        }
+        Ok(self
+            .nodes
+            .iter()
+            .filter(|(k, _)| **k != dir && key(&path::parent(k)) == dir)
+            .map(|(_, node)| DirEntry {
+                name: path::file_name(&node.name).to_string(),
+                short_name: None,
+                meta: Self::meta_of(node),
+            })
+            .collect())
+    }
+
+    fn create_dir(&mut self, full: &str) -> Result<(), Error> {
+        if self.nodes.contains_key(&key(full)) {
+            return Err(Error::AlreadyExists);
+        }
+        if !self.parent_is_dir(full) {
+            return Err(Error::PathNotFound);
+        }
+        self.mkdir(full);
+        Ok(())
+    }
+
+    fn remove_dir(&mut self, full: &str) -> Result<(), Error> {
+        let k = key(full);
+        match self.nodes.get(&k) {
+            Some(node) if node.dir => {}
+            Some(_) => return Err(Error::InvalidName),
+            None => return Err(Error::FileNotFound),
+        }
+        if self.nodes.keys().any(|other| *other != k && key(&path::parent(other)) == k) {
+            return Err(Error::DirNotEmpty);
+        }
+        self.nodes.remove(&k);
+        Ok(())
+    }
+
+    fn remove_file(&mut self, full: &str) -> Result<(), Error> {
+        let k = key(full);
+        match self.nodes.get(&k) {
+            Some(node) if node.dir => Err(Error::AccessDenied),
+            Some(node) if node.attributes & attr::READONLY != 0 => Err(Error::AccessDenied),
+            Some(_) => {
+                self.nodes.remove(&k);
+                Ok(())
+            }
+            None => Err(Error::FileNotFound),
+        }
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        let (from_key, to_key) = (key(from), key(to));
+        if !self.nodes.contains_key(&from_key) {
+            return Err(Error::FileNotFound);
+        }
+        if from_key != to_key && self.nodes.contains_key(&to_key) {
+            return Err(Error::AlreadyExists);
+        }
+        if !self.parent_is_dir(to) {
+            return Err(Error::PathNotFound);
+        }
+        let moving: Vec<String> = self
+            .nodes
+            .keys()
+            .filter(|k| **k == from_key || k.starts_with(&format!("{from_key}\\")))
+            .cloned()
+            .collect();
+        for old in moving {
+            if let Some(mut node) = self.nodes.remove(&old) {
+                node.name = format!("{to}{}", &node.name[from.len()..]);
+                self.nodes.insert(key(&node.name), node);
+            }
+        }
+        Ok(())
+    }
+
+    fn copy_file(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        let node = match self.nodes.get(&key(from)) {
+            Some(node) if !node.dir => node.clone(),
+            Some(_) => return Err(Error::AccessDenied),
+            None => return Err(Error::FileNotFound),
+        };
+        if !self.parent_is_dir(to) {
+            return Err(Error::PathNotFound);
+        }
+        if self.nodes.get(&key(to)).is_some_and(|n| n.dir) {
+            return Err(Error::AccessDenied);
+        }
+        self.nodes.insert(key(to), FsNode { name: to.to_string(), ..node });
+        Ok(())
+    }
+
+    fn volume(&mut self, _drive: char) -> Option<Volume> {
+        self.volume.clone()
+    }
+
+    fn std_handles(&mut self) -> [Handle; 3] {
+        [Handle(1), Handle(2), Handle(3)]
+    }
+
+    fn open(&mut self, full: &str, mode: OpenMode) -> Result<Handle, Error> {
+        let k = key(full);
+        match (self.nodes.get_mut(&k), mode) {
+            (Some(node), _) if node.dir => return Err(Error::AccessDenied),
+            (Some(node), OpenMode::Write) => {
+                if node.attributes & attr::READONLY != 0 {
+                    return Err(Error::AccessDenied);
+                }
+                node.data.clear();
+            }
+            (Some(_), _) => {}
+            (None, OpenMode::Read) => {
+                return Err(if self.parent_is_dir(full) { Error::FileNotFound } else { Error::PathNotFound })
+            }
+            (None, _) => {
+                if !self.parent_is_dir(full) {
+                    return Err(Error::PathNotFound);
+                }
+                let now = self.now;
+                self.nodes.insert(
+                    k.clone(),
+                    FsNode { name: full.to_string(), dir: false, data: Vec::new(), attributes: attr::ARCHIVE, modified: now },
+                );
+            }
+        }
+        Ok(self.add_stream(Stream::File { key: k, pos: 0 }))
+    }
+
+    fn open_null(&mut self) -> Handle {
+        self.add_stream(Stream::Null)
+    }
+
+    fn pipe(&mut self) -> Result<(Handle, Handle), Error> {
+        self.next += 1;
+        let id = self.next;
+        self.pipes.insert(id, Pipe { data: VecDeque::new(), writers: 1 });
+        let reader = self.add_stream(Stream::PipeRead(id));
+        let writer = self.add_stream(Stream::PipeWrite(id));
+        Ok((reader, writer))
+    }
+
+    fn read(&mut self, handle: Handle, buf: &mut [u8]) -> Result<usize, Error> {
+        match self.streams.get_mut(&handle.0) {
+            Some(Stream::ConsoleIn) => {
+                let mut n = 0;
+                while n < buf.len() {
+                    let Some(byte) = self.input.pop_front() else { break };
+                    buf[n] = byte;
+                    n += 1;
+                    if byte == b'\n' {
+                        break;
+                    }
+                }
+                Ok(n)
+            }
+            Some(Stream::File { key, pos }) => {
+                let data = self.nodes.get(key.as_str()).map(|n| n.data.as_slice()).unwrap_or(&[]);
+                let n = buf.len().min(data.len().saturating_sub(*pos));
+                buf[..n].copy_from_slice(&data[*pos..*pos + n]);
+                *pos += n;
+                Ok(n)
+            }
+            Some(Stream::PipeRead(id)) => {
+                let pipe = self.pipes.get_mut(id).ok_or(Error::AccessDenied)?;
+                if pipe.data.is_empty() && pipe.writers > 0 {
+                    panic!("reading an empty pipe whose writing end is open would block forever");
+                }
+                let n = buf.len().min(pipe.data.len());
+                for slot in buf.iter_mut().take(n) {
+                    *slot = pipe.data.pop_front().unwrap_or(0);
+                }
+                Ok(n)
+            }
+            Some(Stream::Null) => Ok(0),
+            _ => Err(Error::AccessDenied),
+        }
+    }
+
+    fn write(&mut self, handle: Handle, bytes: &[u8]) -> Result<(), Error> {
+        match self.streams.get(&handle.0).cloned() {
+            Some(Stream::ConsoleOut) => {
+                self.stdout.extend_from_slice(bytes);
+                self.console.extend_from_slice(bytes);
+                Ok(())
+            }
+            Some(Stream::ConsoleErr) => {
+                self.stderr.extend_from_slice(bytes);
+                self.console.extend_from_slice(bytes);
+                Ok(())
+            }
+            Some(Stream::Null) => Ok(()),
+            Some(Stream::File { key, .. }) => {
+                let node = self.nodes.get_mut(&key).ok_or(Error::FileNotFound)?;
+                node.data.extend_from_slice(bytes);
+                Ok(())
+            }
+            Some(Stream::PipeWrite(id)) => {
+                let pipe = self.pipes.get_mut(&id).ok_or(Error::AccessDenied)?;
+                pipe.data.extend(bytes);
+                Ok(())
+            }
+            _ => Err(Error::AccessDenied),
+        }
+    }
+
+    fn close(&mut self, handle: Handle) {
+        if handle.0 <= 3 {
+            return;
+        }
+        if let Some(Stream::PipeWrite(id)) = self.streams.remove(&handle.0) {
+            if let Some(pipe) = self.pipes.get_mut(&id) {
+                pipe.writers = pipe.writers.saturating_sub(1);
+            }
+        }
+    }
+
+    fn is_console(&mut self, handle: Handle) -> bool {
+        handle.0 <= 3
+    }
+
+    fn start(&mut self, info: &StartInfo) -> Result<Process, Error> {
+        self.started.push(Started {
+            program: info.program.to_string(),
+            command_line: info.command_line.to_string(),
+            directory: info.directory.to_string(),
+            new_console: info.new_console,
+            title: info.title.map(str::to_string),
+        });
+        let program = match self.programs.get(&key(info.program)) {
+            Some(program) => program.clone(),
+            None if self.exists(info.program) => return Err(Error::NotExecutable),
+            None => return Err(Error::FileNotFound),
+        };
+        let (stdin, stdout, stderr) = if info.new_console {
+            (Handle(1), Handle(2), Handle(3))
+        } else {
+            (info.stdin, info.stdout, info.stderr)
+        };
+        // The program holds its own copies of pipe writing ends while it
+        // runs.
+        let held = self.pipe_writers(&[stdout, stderr]);
+        for id in &held {
+            if let Some(pipe) = self.pipes.get_mut(id) {
+                pipe.writers += 1;
+            }
+        }
+        let code = {
+            let mut run = ProgramRun {
+                host: self,
+                command_line: info.command_line.to_string(),
+                directory: info.directory.to_string(),
+                environment: info.environment.to_vec(),
+                stdin,
+                stdout,
+                stderr,
+            };
+            program(&mut run)
+        };
+        for id in &held {
+            if let Some(pipe) = self.pipes.get_mut(id) {
+                pipe.writers -= 1;
+            }
+        }
+        self.next += 1;
+        self.exits.insert(self.next, code);
+        Ok(Process(self.next))
+    }
+
+    fn wait(&mut self, process: Process) -> u32 {
+        self.exits.remove(&process.0).unwrap_or(0)
+    }
+
+    fn clear_screen(&mut self, _handle: Handle) {
+        self.cleared += 1;
+    }
+
+    fn set_title(&mut self, title: &str) {
+        self.title = title.to_string();
+    }
+}

@@ -34,6 +34,11 @@ mod parse;
 pub mod path;
 mod tools;
 
+#[cfg(test)]
+pub mod memhost;
+#[cfg(test)]
+mod tests;
+
 
 pub use env::Env;
 pub use host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenMode, Process, StartInfo, Stamp, Volume};
