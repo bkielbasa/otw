@@ -1781,6 +1781,13 @@ fn adapter_desc(memory: &mut dyn GuestMemory, at: u32, version: u32) {
     }
 }
 
+/// Milliseconds from `now` (ms) to the next vertical blank of a 60 Hz
+/// display: 1 to 16, never 0.
+pub fn vblank_wait(now: u64) -> u32 {
+    let period = 16;
+    (period - now % period).clamp(1, period) as u32
+}
+
 fn screen(ctx: &ApiContext) -> (u32, u32) {
     let (w, h) = ctx.shared.borrow().gui.screen;
     (w.max(1) as u32, h.max(1) as u32)
@@ -1958,7 +1965,16 @@ fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str
             }
             S_OK
         }
-        (Kind::Output, "WaitForVBlank" | "ReleaseOwnership") => S_OK,
+        (Kind::Output, "WaitForVBlank") => {
+            // Firefox's vertical-blank thread calls this in a loop as its
+            // clock: it must wait for the (60 Hz) blank, as DwmFlush does,
+            // or the thread spins a processor.
+            let now = ctx.shared.borrow().ticks();
+            let wait = vblank_wait(now);
+            crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName("Sleep".into()), &[wait], 0);
+            S_OK
+        }
+        (Kind::Output, "ReleaseOwnership") => S_OK,
         (Kind::Output, _) => E_NOTIMPL,
         (Kind::DxgiDevice, "GetAdapter") => {
             let adapter = singleton(ctx, memory, Kind::Adapter);
@@ -2081,5 +2097,27 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
         "IsTemporaryMonoSupported" => 0,
         "GetBackgroundColor" | "GetRotation" | "GetCoreWindow" => E_NOTIMPL,
         _ => E_NOTIMPL,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::vblank_wait;
+
+    #[test]
+    fn waiting_for_the_vertical_blank_always_waits() {
+        // A caller looping on WaitForVBlank (Firefox's vsync thread) is
+        // held at most a frame and at least a millisecond each time.
+        assert_eq!(vblank_wait(0), 16);
+        assert_eq!(vblank_wait(1), 15);
+        assert_eq!(vblank_wait(15), 1);
+        assert_eq!(vblank_wait(16), 16);
+        assert!((0..1000).all(|t| (1..=16).contains(&vblank_wait(t))));
+        // Successive waits land on the blanks.
+        let mut t = 3;
+        for _ in 0..5 {
+            t += u64::from(vblank_wait(t));
+            assert_eq!(t % 16, 0);
+        }
     }
 }
