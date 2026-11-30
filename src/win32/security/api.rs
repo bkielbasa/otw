@@ -267,8 +267,16 @@ pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Opti
             head.resize(ptr as usize, 0);
             Some(sid_table(base, ptr, head, &groups))
         }
-        // TokenPrivileges: none to speak of.
-        3 => dword(0),
+        // TokenPrivileges: the count, then each LUID and its attributes.
+        3 => {
+            let privileges = privileges(token);
+            let mut out = (privileges.len() as u32).to_le_bytes().to_vec();
+            for (luid, attributes) in privileges {
+                out.extend_from_slice(&u64::from(luid).to_le_bytes());
+                out.extend_from_slice(&attributes.to_le_bytes());
+            }
+            Some(out)
+        }
         // TokenOwner, TokenPrimaryGroup: a pointer to a SID.
         4 | 5 => {
             let mut out = u64::from(base + ptr).to_le_bytes()[..ptr as usize].to_vec();
@@ -289,6 +297,39 @@ pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Opti
         27 => dword(1),
         _ => None,
     }
+}
+
+const SE_PRIVILEGE_ENABLED: u32 = 2;
+const SE_PRIVILEGE_REMOVED: u32 = 4;
+const CHANGE_NOTIFY: &str = "SeChangeNotifyPrivilege";
+
+/// The LUID OTW gives a privilege's name (LookupPrivilegeValue).
+pub fn privilege_luid(name: &str) -> u32 {
+    2 + name.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b.to_ascii_lowercase()))) % 30
+}
+
+/// A token's privileges (LUID, SE_PRIVILEGE_* attributes): a user's few,
+/// an elevated administrator's more; a restricted token
+/// (DISABLE_MAX_PRIVILEGE) keeps only SeChangeNotifyPrivilege, and a
+/// lockdown token not even that.
+pub fn privileges(token: &Token) -> Vec<(u32, u32)> {
+    if token.limits.no_traverse {
+        return Vec::new();
+    }
+    // SE_PRIVILEGE_ENABLED_BY_DEFAULT | SE_PRIVILEGE_ENABLED.
+    let mut list = vec![(privilege_luid(CHANGE_NOTIFY), 3)];
+    if token.limits.no_privileges {
+        return list;
+    }
+    for name in ["SeShutdownPrivilege", "SeUndockPrivilege", "SeIncreaseWorkingSetPrivilege", "SeTimeZonePrivilege"] {
+        list.push((privilege_luid(name), 0));
+    }
+    if token.is_admin() {
+        for name in ["SeBackupPrivilege", "SeRestorePrivilege", "SeDebugPrivilege", "SeSystemtimePrivilege", "SeTakeOwnershipPrivilege"] {
+            list.push((privilege_luid(name), 0));
+        }
+    }
+    list
 }
 
 /// IsUserAnAdmin: an administrator, elevated.
@@ -534,6 +575,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "IsUserAnAdmin" => is_user_an_admin(ctx),
         // AdjustTokenPrivileges: granted only to an elevated process (the
         // call succeeds either way; ERROR_NOT_ALL_ASSIGNED says which).
+        // (token, disable all, TOKEN_PRIVILEGES, length, previous, &length):
+        // removing a privilege (SE_PRIVILEGE_REMOVED: a sandbox's lockdown
+        // taking even SeChangeNotifyPrivilege) changes the token; enabling
+        // one only an elevated token may (ERROR_NOT_ALL_ASSIGNED says so).
         "AdjustTokenPrivileges" => {
             if args[5] != 0 {
                 let _ = memory.write_u32(args[5], 4);
@@ -541,13 +586,32 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             if args[4] != 0 && args[3] >= 4 {
                 let _ = memory.write_u32(args[4], 0);
             }
-            set_error(ctx, if token(ctx).elevated { 0 } else { NOT_ALL_ASSIGNED });
+            let wanted: Vec<(u32, u32)> = if args[2] == 0 {
+                Vec::new()
+            } else {
+                let count = memory.read_u32(args[2]).unwrap_or(0).min(64);
+                (0..count).map(|i| (memory.read_u32(args[2] + 4 + 12 * i).unwrap_or(0), memory.read_u32(args[2] + 12 + 12 * i).unwrap_or(0))).collect()
+            };
+            let removed: Vec<u32> = wanted.iter().filter(|(_, attributes)| attributes & SE_PRIVILEGE_REMOVED != 0).map(|&(luid, _)| luid).collect();
+            if !removed.is_empty() {
+                super::handles::modify(ctx, args[0], |token| {
+                    token.limits.no_privileges = true;
+                    if removed.contains(&privilege_luid(CHANGE_NOTIFY)) {
+                        token.limits.no_traverse = true;
+                    }
+                    true
+                });
+            }
+            // Asking for all to be disabled (no list) is no enabling either.
+            let enabling = args[1] == 0 && (wanted.is_empty() || wanted.iter().any(|(_, attributes)| attributes & SE_PRIVILEGE_ENABLED != 0));
+            let elevated = token_of(ctx, args[0]).unwrap_or_else(|| token(ctx)).elevated;
+            set_error(ctx, if enabling && !elevated { NOT_ALL_ASSIGNED } else { 0 });
             1
         }
         // LookupPrivilegeValue(system, name, &luid): a LUID per name.
         "LookupPrivilegeValueA" | "LookupPrivilegeValueW" => {
             let text = read_text(memory, args[1], wide);
-            let luid = 2 + text.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b.to_ascii_lowercase()))) % 30;
+            let luid = privilege_luid(&text);
             let _ = memory.write_bytes(args[2], &[luid.to_le_bytes(), 0u32.to_le_bytes()].concat());
             1
         }
@@ -1166,6 +1230,43 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "RevertToSelf", &[]), 1);
         assert_eq!(super::super::handles::effective(&ctx), alice(false));
         super::super::handles::process_ended(0x7402);
+    }
+
+    /// Chromium's USER_LOCKDOWN: CreateRestrictedToken(DISABLE_MAX_PRIVILEGE)
+    /// leaves SeChangeNotifyPrivilege, which it then removes with
+    /// AdjustTokenPrivileges (AccessToken::RemoveAllPrivileges needs a
+    /// whole TOKEN_PRIVILEGES to read, and no ERROR_NOT_ALL_ASSIGNED).
+    #[test]
+    fn a_lockdown_token_has_its_last_privilege_removed() {
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().token = alice(false);
+        let mut memory = Sparse::new(8);
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
+        let count = |ctx: &ApiContext, memory: &mut Sparse, token: u32| {
+            assert_eq!(call(ctx, memory, "GetTokenInformation", &[token, 3, 0x800, 0x200, 0x200]), 1);
+            memory.read_u32(0x800).unwrap()
+        };
+        assert!(count(&ctx, &mut memory, super::super::handles::CURRENT_PROCESS_TOKEN) > 1);
+        assert_eq!(call(&ctx, &mut memory, "CreateRestrictedToken", &[super::super::handles::CURRENT_PROCESS_TOKEN, 1, 0, 0, 0, 0, 0, 0, 0x108]), 1);
+        let lockdown = memory.read_u32(0x108).unwrap();
+        assert_eq!(count(&ctx, &mut memory, lockdown), 1, "SeChangeNotifyPrivilege only");
+        // Its LUID and attributes, read back and removed.
+        let luid = memory.read_u32(0x804).unwrap();
+        assert_eq!(luid, privilege_luid("SeChangeNotifyPrivilege"));
+        memory.write_u32(0x900, 1);
+        memory.write_u64(0x904, u64::from(luid));
+        memory.write_u32(0x90C, SE_PRIVILEGE_REMOVED);
+        assert_eq!(call(&ctx, &mut memory, "AdjustTokenPrivileges", &[lockdown, 0, 0x900, 16, 0, 0]), 1);
+        assert_eq!(ctx.shared.borrow().last_error, 0);
+        assert_eq!(count(&ctx, &mut memory, lockdown), 0);
+        // The process's own token keeps its privileges; enabling one
+        // unelevated is not all assigned.
+        assert!(count(&ctx, &mut memory, super::super::handles::CURRENT_PROCESS_TOKEN) > 1);
+        memory.write_u32(0x90C, SE_PRIVILEGE_ENABLED);
+        assert_eq!(call(&ctx, &mut memory, "AdjustTokenPrivileges", &[super::super::handles::CURRENT_PROCESS_TOKEN, 0, 0x900, 16, 0, 0]), 1);
+        assert_eq!(ctx.shared.borrow().last_error, NOT_ALL_ASSIGNED);
     }
 
     #[test]

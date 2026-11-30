@@ -84,6 +84,9 @@ pub struct Limits {
     pub deny_only: Vec<Sid>,
     /// Privileges taken away (DISABLE_MAX_PRIVILEGE, or all removed).
     pub no_privileges: bool,
+    /// SeChangeNotifyPrivilege (traversing folders) removed too: a
+    /// lockdown token's.
+    pub no_traverse: bool,
     /// An impersonation token's SECURITY_IMPERSONATION_LEVEL; `None` for
     /// a primary token.
     pub impersonation: Option<u32>,
