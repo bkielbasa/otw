@@ -77,14 +77,20 @@ impl Controller {
         regs.w32(hda::RIRBLBASE, rirb.address() as u32);
         regs.w32(hda::RIRBUBASE, (rirb.address() >> 32) as u32);
         regs.w16(hda::RIRBWP, 1 << 15);
-        regs.w16(hda::RINTCNT, 1);
-        regs.w8(hda::RIRBCTL, 2);
+        // A response count flag (no interrupt reaches the CPU: INTCTL is 0)
+        // that `send` clears; QEMU's controller stops taking commands at
+        // the count until it is cleared.
+        regs.w16(hda::RINTCNT, 0xFF);
+        regs.w8(hda::RIRBCTL, 3);
         Some(Self { regs, corb, rirb, corb_entries, rirb_entries, rirb_read: 0 })
     }
 
     /// Send a command and wait for its response.
     fn send(&mut self, command: u32) -> Option<u32> {
         let regs = self.regs;
+        // The response count flag cleared first, so the controller takes
+        // the command.
+        regs.w8(hda::RIRBSTS, 0x5);
         let write = (regs.r16(hda::CORBWP) as usize & 0xFF) + 1;
         let write = write % self.corb_entries;
         unsafe { core::ptr::write_volatile((self.corb.pointer as *mut u32).add(write), command) };

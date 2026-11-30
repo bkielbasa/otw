@@ -191,6 +191,8 @@ impl Shell {
             ("Personalisation", Command::Settings(Some(super::settings::Section::Personalise)), Builtin::Picture),
             ("Desktop background", Command::Settings(Some(super::settings::Section::Personalise)), Builtin::Picture),
             ("Screen resolution", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
+            ("Sound", Command::Settings(Some(super::settings::Section::Sound)), Builtin::Speaker),
+            ("Volume", Command::Settings(Some(super::settings::Section::Sound)), Builtin::Speaker),
             ("Date and time", Command::Settings(Some(super::settings::Section::DateTime)), Builtin::Clock),
             ("Time zone", Command::Settings(Some(super::settings::Section::DateTime)), Builtin::Clock),
             ("Network", Command::Settings(Some(super::settings::Section::Network)), Builtin::Network),
