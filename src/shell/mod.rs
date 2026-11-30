@@ -29,6 +29,7 @@ pub mod login;
 pub mod network;
 pub mod personalise;
 pub mod popup;
+pub mod power;
 pub mod search;
 pub mod settings;
 pub mod setup;
@@ -525,6 +526,14 @@ pub struct Shell {
     toast: Option<updates::Toast>,
     /// Set when the user confirms Restart: the host restarts the machine.
     pub restart: bool,
+    /// Set when the user chooses Sleep: the host puts the machine to sleep.
+    pub sleep: bool,
+    /// The machine can sleep (the host says so): Sleep is offered.
+    pub can_sleep: bool,
+    /// Ctrl+Alt+Del's screen, or the one of the session ending.
+    power: Option<power::Screen>,
+    /// What was chosen on the session-ending screen, for the host.
+    power_choice: Option<power::Choice>,
     /// The desktop's background: the user's choice, and it made for the
     /// screen (copied into the desktop when painted).
     wallpaper: crate::win32::wallpaper::Wallpaper,
@@ -806,6 +815,10 @@ impl Shell {
             update_host: None,
             toast: None,
             restart: false,
+            sleep: false,
+            can_sleep: false,
+            power: None,
+            power_choice: None,
             wallpaper: Default::default(),
             wallpaper_view: None,
             picture: None,
@@ -861,7 +874,68 @@ impl Shell {
     /// A screen of the shell's own is over everything — log-on, locked,
     /// or User Account Control: programs are hidden and get no input.
     pub fn secure_shown(&self) -> bool {
-        self.login.is_some() || self.elevation.is_some()
+        self.login.is_some() || self.elevation.is_some() || self.power.is_some()
+    }
+
+    /// Ctrl+Alt+Del: the security screen (not over the log-on screen).
+    pub fn security_options(&mut self) {
+        if self.login.is_none() && self.power.is_none() {
+            self.commit_rename();
+            self.menu = None;
+            self.power = Some(power::Screen::Options { sleep: self.can_sleep, user: self.user.is_some() });
+        }
+    }
+
+    /// Show a power screen (the session ending, programs holding it up),
+    /// or none.
+    pub fn show_power(&mut self, screen: Option<power::Screen>) {
+        if screen.is_some() {
+            self.menu = None;
+            self.dialog = None;
+        }
+        self.power = screen;
+    }
+
+    pub fn power_screen(&self) -> Option<&power::Screen> {
+        self.power.as_ref()
+    }
+
+    /// What the user chose on the session-ending screen.
+    pub fn take_power_choice(&mut self) -> Option<power::Choice> {
+        self.power_choice.take()
+    }
+
+    fn power_chosen(&mut self, choice: power::Choice) -> bool {
+        use power::Choice;
+        let blocked = matches!(self.power, Some(power::Screen::Blocked { .. }));
+        match choice {
+            Choice::Nothing => return false,
+            Choice::Redraw => {}
+            Choice::Force | Choice::Cancel if blocked => self.power_choice = Some(choice),
+            Choice::Force => {}
+            Choice::Cancel => self.power = None,
+            Choice::Lock => {
+                self.power = None;
+                self.lock();
+            }
+            Choice::LogOff => {
+                self.power = None;
+                self.log_off();
+            }
+            Choice::Sleep => {
+                self.power = None;
+                self.sleep = true;
+            }
+            Choice::Restart => {
+                self.power = None;
+                self.restart = true;
+            }
+            Choice::ShutDown => {
+                self.power = None;
+                self.quit = true;
+            }
+        }
+        true
     }
 
     pub fn login_screen(&self) -> Option<&login::Login> {
@@ -2334,14 +2408,17 @@ impl Shell {
             Command::Lock => self.lock(),
             Command::LogOff => self.log_off(),
             Command::ShutDown => {
-                if !self.running.is_empty() {
-                    let names = self.running.join(", ");
-                    self.message("Shut Down", &format!("Close the programs that are still running before shutting down: {names}."));
+                // Programs still running are asked to close as it shuts
+                // down (and can hold it up).
+                let text = if self.running.is_empty() {
+                    String::from("Are you sure you want to shut down the computer?")
                 } else {
-                    let dialog = self.make_dialog("Shut Down", "Are you sure you want to shut down the computer?", DialogKind::Confirm(Confirmed::ShutDown));
-                    self.dialog = Some(dialog);
-                }
+                    format!("Are you sure you want to shut down the computer? These programs will be asked to close: {}.", self.running.join(", "))
+                };
+                let dialog = self.make_dialog("Shut Down", &text, DialogKind::Confirm(Confirmed::ShutDown));
+                self.dialog = Some(dialog);
             }
+            Command::Sleep => self.sleep = true,
             Command::Restart => self.ask_restart(),
             Command::About => self.message(
                 "About OTW Desktop",
@@ -2451,6 +2528,9 @@ impl Shell {
             Some(version) => format!("R&estart and install OTW {version}..."),
             None => String::from("R&estart..."),
         };
+        if self.can_sleep {
+            items.push(Item::command("S&leep", Command::Sleep).icon(icons::builtin(Builtin::ShutDown), false));
+        }
         items.push(Item::command(&restart, Command::Restart).icon(icons::builtin(Builtin::ShutDown), false));
         items.push(Item::command("Sh&ut Down...", Command::ShutDown).icon(icons::builtin(Builtin::ShutDown), false));
         items
@@ -3216,6 +3296,14 @@ impl Shell {
         tasks: &[Task],
     ) -> PointerOutcome {
         self.captured = false;
+        if let Some(screen) = &self.power {
+            if button == Button::Left {
+                let choice = screen.click(x, y, self.screen);
+                self.power_chosen(choice);
+            }
+            self.captured = true;
+            return PointerOutcome::Handled;
+        }
         if self.elevation.is_some() {
             if button == Button::Left {
                 let screen = self.screen;
@@ -3767,6 +3855,10 @@ impl Shell {
     /// A key press. Returns whether the shell consumed it; when a program
     /// has the focus, only shell-wide keys are taken.
     pub fn key(&mut self, key: Key, mods: Mods) -> bool {
+        if let Some(screen) = &self.power {
+            let choice = screen.key(key, mods);
+            return self.power_chosen(choice);
+        }
         if let Some(screen) = &mut self.elevation {
             let request = screen.key(key, mods);
             self.elevation_request(request);
@@ -4014,6 +4106,13 @@ impl Shell {
             ox: 0,
             oy: 0,
         };
+        if let Some(screen) = &self.power {
+            // Over everything, programs' windows too.
+            if layer == Layer::Top {
+                screen.paint(&mut p, self.screen);
+            }
+            return;
+        }
         if let Some(screen) = &self.elevation {
             // Over everything, programs' windows too.
             if layer == Layer::Top {

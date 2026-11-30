@@ -460,15 +460,53 @@ fn run_dialog_starts_programs_with_arguments() {
 }
 
 #[test]
-fn programs_start_while_others_run_but_block_shut_down() {
+fn programs_start_while_others_run_and_are_asked_at_shut_down() {
     let mut f = fixture("busy");
     f.shell.running = vec!["NOTEPAD.EXE".into()];
     f.shell.open_path(parse_path("\\WINDOWS\\MSPAINT.EXE"), 0);
     assert_eq!(f.shell.take_launch().unwrap().name, "MSPAINT.EXE");
     f.shell.execute(Command::ShutDown, Place::Desktop);
     assert_eq!(f.shell.dialog_title(), Some("Shut Down"));
+    assert!(f.shell.dialog.as_ref().is_some_and(|d| d.lines.join(" ").contains("NOTEPAD.EXE")));
     press(&mut f.shell, Key::Char('y'));
-    assert!(!f.shell.quit, "a message, not the confirmation");
+    assert!(f.shell.quit, "the session ends; the programs are asked to close");
+}
+
+#[test]
+fn ctrl_alt_del_offers_lock_sleep_restart_and_shut_down() {
+    let mut f = fixture("security");
+    f.shell.can_sleep = true;
+    f.shell.security_options();
+    assert!(f.shell.secure_shown());
+    assert!(matches!(f.shell.power_screen(), Some(power::Screen::Options { sleep: true, .. })));
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.power_screen().is_none());
+    f.shell.security_options();
+    press(&mut f.shell, Key::Char('s'));
+    assert!(f.shell.sleep && f.shell.power_screen().is_none());
+    f.shell.security_options();
+    press(&mut f.shell, Key::Char('r'));
+    assert!(f.shell.restart);
+    // Sleep is in the Start menu when the machine can sleep.
+    assert!(f.shell.start_items().iter().any(|i| i.label == "S&leep"));
+    f.shell.can_sleep = false;
+    assert!(!f.shell.start_items().iter().any(|i| i.label == "S&leep"));
+}
+
+#[test]
+fn blocked_screen_hands_the_choice_to_the_host() {
+    let mut f = fixture("blocked");
+    let blocked = power::Screen::Blocked { ending: power::Ending::ShutDown, programs: vec![("NOTEPAD.EXE".into(), power::Holding::Refused)] };
+    f.shell.show_power(Some(blocked.clone()));
+    assert!(f.shell.secure_shown());
+    press(&mut f.shell, Key::Escape);
+    assert_eq!(f.shell.take_power_choice(), Some(power::Choice::Cancel));
+    // The host closes the screen when it is done.
+    assert_eq!(f.shell.power_screen(), Some(&blocked));
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.take_power_choice(), Some(power::Choice::Force));
+    f.shell.show_power(None);
+    assert!(!f.shell.secure_shown());
 }
 
 #[test]

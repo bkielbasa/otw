@@ -68,7 +68,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CharPrevExA" => 4,
         "WNetGetConnectionA" | "WNetGetConnectionW" | "QueryDosDeviceA" => 3,
         "SetGraphicsMode" | "GetLogicalDriveStringsA" | "RegUnLoadKeyA" | "ExcludeUpdateRgn"
-        | "GetWindowWord" | "DdeAccessData" | "ExitWindowsEx" | "WNetConnectionDialog" | "WNetCancelConnectionA"
+        | "GetWindowWord" | "DdeAccessData" | "WNetConnectionDialog" | "WNetCancelConnectionA"
         | "LZCopy" => 2,
         "MakeCriticalSectionGlobal" => 1,
         "VerifyVersionInfoW" | "VerifyVersionInfoA" => 4,
@@ -108,7 +108,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CoGetMarshalSizeMax" => 6,
         "ScrollDC" => 7,
         "MaskBlt" => 12,
-        "GetSystemPowerStatus" | "CreateMetaFileW" | "RegisterClipboardFormatW" | "IsWindowUnicode"
+        "CreateMetaFileW" | "RegisterClipboardFormatW" | "IsWindowUnicode"
         | "VkKeyScanA" | "VkKeyScanW" | "MessageBoxIndirectA" | "MessageBoxIndirectW"
         | "CloseServiceHandle" => 1,
         "SleepEx" | "FlushViewOfFile" | "GetComputerNameA" | "CallMsgFilterW" | "CharToOemW"
@@ -504,11 +504,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "WaitForMultipleObjectsEx" => 0,
         "QueueUserAPC" | "DeviceIoControl" => 0,
-        "GetSystemPowerStatus" => {
-            // AC power, no battery.
-            let _ = memory.write_bytes(args[0], &[1, 128, 255, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
-            1
-        }
         "FileTimeToDosDateTime" => {
             // (FILETIME*, &date, &time)
             let low = memory.read_u32(args[0]).unwrap_or(0) as u64;
@@ -607,19 +602,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "DdeFreeDataHandle" | "DdeUnaccessData" => 1,
         "DdeAccessData" | "DdeGetLastError" => 0,
-        "ExitWindowsEx" => {
-            // Windows restarts: what programs asked to run once at the next
-            // start (installers registering their DLLs) runs now.
-            eprintln!("[process] ExitWindowsEx {:#x}: restart requested", args[0]);
-            ctx.shared.borrow_mut().restart_requested = true;
-            // What runs at the start (renames of system files, HKLM's
-            // RunOnce) runs with the system's rights: only an elevated
-            // process may set it going.
-            if ctx.shared.borrow().token.elevated {
-                run_once(ctx, memory);
-            }
-            1
-        }
         // No network connections.
         "WNetCancelConnection2A" | "WNetCancelConnectionA" => 2250,
         "WNetAddConnectionA" | "WNetAddConnection2A" => 50, // ERROR_NOT_SUPPORTED

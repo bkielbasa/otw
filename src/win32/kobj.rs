@@ -417,6 +417,8 @@ impl Kernel {
         self.windows.retain(|_, owner| *owner != pid);
         // A screen mode it showed and did not keep goes with it.
         crate::win32::adapter::process_ended(pid);
+        // So does what it asked SetThreadExecutionState for.
+        crate::win32::power::process_ended(pid);
         // Its files are closed: their locks and share modes go (a
         // process another ended keeps them in the way no longer).
         crate::win32::locks::with(|locks| locks.release(pid, None));

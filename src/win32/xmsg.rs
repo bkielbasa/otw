@@ -312,7 +312,7 @@ pub fn take_answer(id: u64) -> Option<Reply> {
 
 /// The sender gave up on message `id`: it is not delivered if it still
 /// waits, and its answer is dropped if it comes.
-fn abandon(target: u32, id: u64) {
+pub fn abandon(target: u32, id: u64) {
     kobj::with(|k| {
         let mut removed = false;
         if let Some(inbox) = k.inbox.get_mut(&target) {

@@ -56,6 +56,7 @@ pub enum Command {
     SetWallpaper(VolPath),
     Lock,
     LogOff,
+    Sleep,
     Restart,
     ShutDown,
     About,

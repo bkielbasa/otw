@@ -18,7 +18,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetUserDefaultUILanguage" | "GetSystemDefaultUILanguage" | "IsDebuggerPresent" | "GetConsoleCP"
         | "GetConsoleOutputCP" | "GetUserDefaultLangID" | "GetSystemDefaultLangID" | "GetUserDefaultLCID"
         | "GetSystemDefaultLCID" | "GetLogicalDrives" | "GetEnvironmentStrings" | "GetEnvironmentStringsA" => 0,
-        "HeapDestroy" | "SetHandleCount" | "SetEvent" | "ResetEvent" | "PulseEvent" | "SetThreadExecutionState"
+        "HeapDestroy" | "SetHandleCount" | "SetEvent" | "ResetEvent" | "PulseEvent"
         | "UnmapViewOfFile" | "SetDllDirectoryW" | "SetDllDirectoryA" | "FreeEnvironmentStringsA" => 1,
         "IsValidLocale" | "EnumSystemLocalesA" | "EnumSystemLocalesW" | "InterlockedExchangeAdd" => 2,
         "HeapCreate" | "VirtualFree" | "GetProcessAffinityMask" | "VirtualQuery" => 3,
@@ -347,7 +347,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "GetLogicalDrives" => ok(crate::win32::crt::drive_letters()), // C: (D:, ...)
         "SetHandleCount" => ok(args[0]),
         "SetDllDirectoryW" | "SetDllDirectoryA" => ok(1),
-        "SetThreadExecutionState" => ok(0x8000_0000), // ES_CONTINUOUS
         "InterlockedExchangeAdd" => {
             let old = memory.read_u32(args[0]).unwrap_or(0);
             let _ = memory.write_u32(args[0], old.wrapping_add(args[1]));

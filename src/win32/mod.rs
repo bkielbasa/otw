@@ -70,6 +70,8 @@ pub mod winsock;
 pub mod ws2;
 pub mod nt6;
 pub mod firewall;
+pub mod endsession;
+pub mod power;
 pub mod prompt;
 pub mod security;
 pub mod lnk;
@@ -1740,6 +1742,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         ImportName::ByName(name) => name.as_str(),
         ImportName::Ordinal(_) => unreachable!(),
     };
+    if let Some(count) = power::arg_count(name) {
+        return Some(count);
+    }
     if let Some(count) = sync::arg_count(name) {
         return Some(count);
     }
@@ -2002,6 +2007,9 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
     if let ImportName::ByName(text) = name {
         if clock::api::arg_count(text).is_some() {
             return clock::api::dispatch(ctx, memory, text, args);
+        }
+        if power::arg_count(text).is_some() {
+            return power::dispatch(ctx, memory, text, args);
         }
         if sync::arg_count(text).is_some() {
             return sync::dispatch(ctx, memory, text, args);
