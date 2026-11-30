@@ -1782,8 +1782,10 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     runner.reserve(memory::HEAP_BASE as u64, memory::HEAP_SIZE as u64);
     if x64 {
         runner.reserve(memory::HEAP64_EXTRA_BASE as u64, memory::HEAP64_EXTRA_SIZE as u64);
-        runner.reserve(memory::NTDLL_HANDLE as u64, memory::NTDLL_SIZE as u64);
-        runner.write(memory::NTDLL_HANDLE as u64, &memory::ntdll_headers());
+        for (base, size, headers) in memory::system_images64() {
+            runner.reserve(base as u64, size as u64);
+            runner.write(base as u64, &headers);
+        }
     }
     // KUSER_SHARED_DATA, with the Windows version the program is told.
     {

@@ -111,7 +111,7 @@ pub fn load_library<M: GuestMemory + ?Sized>(
     let requested = requested.trim();
     // An API set name (api-ms-win-*) is its host DLL.
     if let Some(host) = crate::win32::api_set_host(&file_name(requested)) {
-        if let Some(handle) = kernel32::system_module_handle(host) {
+        if let Some(handle) = kernel32::process_module_handle(ctx, host) {
             return Ok(handle);
         }
     }
@@ -120,11 +120,11 @@ pub fn load_library<M: GuestMemory + ?Sized>(
         return Ok(base);
     }
     if subsystem_only(&file) {
-        return kernel32::system_module_handle(&file).ok_or(126);
+        return kernel32::process_module_handle(ctx, &file).ok_or(126);
     }
     let Some((guest_path, bytes)) = find_file(ctx, requested) else {
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
-        return kernel32::system_module_handle(&file).ok_or(126);
+        return kernel32::process_module_handle(ctx, &file).ok_or(126);
     };
     let image = PeImage::parse(bytes).map_err(|_| 193u32)?; // ERROR_BAD_EXE_FORMAT
     // A .NET assembly of IL only, built for any CPU (PE32), loads in a
@@ -135,7 +135,7 @@ pub fn load_library<M: GuestMemory + ?Sized>(
     // a system DLL of the other kind is the subsystem's own. (Resources
     // are read from either, as on Windows.)
     if image.is64 != (memory.ptr_size() == 8) && flags & AS_DATAFILE == 0 {
-        return kernel32::system_module_handle(&file).ok_or(193);
+        return kernel32::process_module_handle(ctx, &file).ok_or(193);
     }
     // Everything it needs is there, or nothing of it is loaded.
     if flags & AS_DATAFILE == 0 {

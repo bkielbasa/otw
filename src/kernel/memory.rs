@@ -20,6 +20,13 @@ pub const HEAP_SIZE: u32 = 0x0780_0000;
 pub const NTDLL_HANDLE: u32 = 0xFFF0_0000;
 /// The size of NTDLL's image.
 pub const NTDLL_SIZE: u32 = 0x1_0000;
+/// KERNEL32's module handle in a 64-bit process: an image of headers and
+/// an export table (of stubs jumping to its functions), right above
+/// NTDLL's. (The Win95 handle, 0xBFF70000, is in a 64-bit process's
+/// memory pool: programs read a module's headers at its handle.)
+pub const KERNEL32_HANDLE64: u32 = NTDLL_HANDLE + NTDLL_SIZE;
+/// The size of KERNEL32's image in a 64-bit process.
+pub const KERNEL32_SIZE64: u32 = 0x1_0000;
 
 /// Where Windows maps KUSER_SHARED_DATA, the page of system facts every
 /// process can read (installers read the Windows version from it).
@@ -47,6 +54,24 @@ pub fn shared_user_data(major: u32, minor: u32, build: u32) -> Vec<u8> {
 /// NTDLL's headers, for programs that read their own module list or look
 /// functions up in its export table (filled by `win32::nt::ntdll_exports`).
 pub fn ntdll_headers() -> Vec<u8> {
+    image_headers(NTDLL_HANDLE, NTDLL_SIZE)
+}
+
+/// KERNEL32's headers in a 64-bit process (its export table is filled by
+/// `win32::nt::kernel32_exports`).
+pub fn kernel32_headers() -> Vec<u8> {
+    image_headers(KERNEL32_HANDLE64, KERNEL32_SIZE64)
+}
+
+/// The images of the subsystem's DLLs a 64-bit process has from its
+/// start, each (base, size, headers): NTDLL's and KERNEL32's.
+pub fn system_images64() -> [(u32, u32, Vec<u8>); 2] {
+    [(NTDLL_HANDLE, NTDLL_SIZE, ntdll_headers()), (KERNEL32_HANDLE64, KERNEL32_SIZE64, kernel32_headers())]
+}
+
+/// A page of PE32+ headers for a DLL image of `size` bytes at `base`
+/// (a DLL, x64, no sections; the export directory is filled in later).
+fn image_headers(base: u32, size: u32) -> Vec<u8> {
     let mut headers = vec![0u8; 0x1000];
     headers[0..2].copy_from_slice(b"MZ");
     headers[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
@@ -56,10 +81,10 @@ pub fn ntdll_headers() -> Vec<u8> {
     headers[0x96..0x98].copy_from_slice(&0x2022u16.to_le_bytes());
     let o = 0x98;
     headers[o..o + 2].copy_from_slice(&0x20Bu16.to_le_bytes());
-    headers[o + 24..o + 32].copy_from_slice(&(NTDLL_HANDLE as u64).to_le_bytes());
+    headers[o + 24..o + 32].copy_from_slice(&(base as u64).to_le_bytes());
     headers[o + 32..o + 36].copy_from_slice(&0x1000u32.to_le_bytes());
     headers[o + 36..o + 40].copy_from_slice(&0x200u32.to_le_bytes());
-    headers[o + 56..o + 60].copy_from_slice(&NTDLL_SIZE.to_le_bytes());
+    headers[o + 56..o + 60].copy_from_slice(&size.to_le_bytes());
     headers[o + 60..o + 64].copy_from_slice(&0x200u32.to_le_bytes());
     headers[o + 108..o + 112].copy_from_slice(&16u32.to_le_bytes());
     headers

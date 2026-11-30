@@ -114,7 +114,7 @@ fn system_module(name: &str) -> Option<u32> {
 /// DLL name behind a synthetic system module handle.
 pub fn system_module_name(handle: u32) -> Option<&'static str> {
     Some(match handle {
-        0xBFF7_0000 => "KERNEL32.dll",
+        0xBFF7_0000 | crate::kernel::memory::KERNEL32_HANDLE64 => "KERNEL32.dll",
         0xBFF6_0000 => "USER32.dll",
         0xBFF3_0000 => "GDI32.dll",
         0xBFEF_0000 => "ADVAPI32.dll",
@@ -245,6 +245,15 @@ pub fn import_thunk(ctx: &ApiContext, dll: &str, name: &str) -> Option<u32> {
 /// The synthetic handle of a DLL the subsystem implements.
 pub fn system_module_handle(name: &str) -> Option<u32> {
     system_module(name)
+}
+
+/// The handle of a DLL the subsystem implements, in this process: in a
+/// 64-bit one KERNEL32 is its image of headers and exports
+/// (`memory::KERNEL32_HANDLE64`), not Windows 95's handle, which lies in
+/// its memory pool (Firefox reads KERNEL32's headers at its handle).
+pub fn process_module_handle(ctx: &ApiContext, name: &str) -> Option<u32> {
+    let handle = system_module(name)?;
+    Some(if handle == 0xBFF7_0000 && ctx.shared.borrow().x64 { crate::kernel::memory::KERNEL32_HANDLE64 } else { handle })
 }
 
 /// What GetModuleFileName writes into a buffer of `size` characters, what
@@ -686,9 +695,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }).map(|m| m.image_base);
             match found {
                 Some(base) => ok(base),
-                None => match system_module(&requested) {
+                None => match process_module_handle(ctx, &requested) {
                     Some(handle) => {
-                        if handle == crate::kernel::memory::NTDLL_HANDLE {
+                        if matches!(handle, crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64) {
                             crate::win32::nt::ntdll_exports(ctx, memory);
                         }
                         ok(handle)
@@ -705,7 +714,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let flags = if name == "LoadLibraryExA" { args[2] } else { 0 };
             match crate::win32::module::load_library(ctx, memory, &requested, flags) {
                 Ok(handle) => {
-                    if handle == crate::kernel::memory::NTDLL_HANDLE {
+                    if matches!(handle, crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64) {
                         crate::win32::nt::ntdll_exports(ctx, memory);
                     }
                     ok(handle)

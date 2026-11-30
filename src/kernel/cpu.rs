@@ -2920,12 +2920,14 @@ fn build<'a>(
     if x64 {
         map_in(&mut uc, &state, memory::HEAP64_EXTRA_BASE as u64, memory::HEAP64_EXTRA_SIZE as u64)
             .map_err(|error| RunError::Unicorn("mapping the 64-bit heap", error))?;
-        let headers = memory::ntdll_headers();
-        // The rest of its image is for the subsystem's exports and their
-        // stubs (see `win32::nt::ntdll_exports`).
-        map_in(&mut uc, &state, memory::NTDLL_HANDLE as u64, memory::NTDLL_SIZE as u64)
-            .and_then(|()| uc.mem_write(memory::NTDLL_HANDLE as u64, &headers))
-            .map_err(|error| RunError::Unicorn("mapping NTDLL's headers", error))?;
+        // NTDLL's and KERNEL32's headers; the rest of their images is for
+        // the subsystem's exports and their stubs (see
+        // `win32::nt::ntdll_exports`).
+        for (base, size, headers) in memory::system_images64() {
+            map_in(&mut uc, &state, base as u64, size as u64)
+                .and_then(|()| uc.mem_write(base as u64, &headers))
+                .map_err(|error| RunError::Unicorn("mapping NTDLL's and KERNEL32's headers", error))?;
+        }
     }
 
     map_in(&mut uc, &state, TIB_BASE as u64, if x64 { TEB64_SIZE } else { TIB_SIZE } as u64)

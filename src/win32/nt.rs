@@ -1803,56 +1803,85 @@ fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, tar
     }
 }
 
-/// Fill NTDLL's export table (once per process, as it starts): each
-/// export is a stub in its image (`export_stub`), at the same place in
-/// every process.
+/// Fill NTDLL's and KERNEL32's export tables (once per process, as it
+/// starts): each export is a stub in its image (`export_stub`), at the
+/// same place in every process.
 pub fn ntdll_exports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
-    use crate::kernel::memory::NTDLL_HANDLE as BASE;
+    use crate::kernel::memory::{KERNEL32_HANDLE64, NTDLL_HANDLE};
     if !ctx.shared.borrow().x64 || ctx.shared.borrow().nt.exports_written {
         return;
     }
     ctx.shared.borrow_mut().nt.exports_written = true;
-    let mut names: Vec<&str> = NTDLL_EXPORTS
+    let services = write_exports(ctx, memory, NTDLL_HANDLE, "ntdll.dll", NTDLL_EXPORTS);
+    ctx.shared.borrow_mut().nt.services = services;
+    write_exports(ctx, memory, KERNEL32_HANDLE64, "KERNEL32.dll", KERNEL32_EXPORTS);
+}
+
+/// KERNEL32's exports in a 64-bit process's image of it, for programs
+/// that look functions up in its export table themselves (Firefox reads
+/// FlushInstructionCache, GetModuleHandleW, GetSystemInfo and
+/// VirtualProtect there, for the DLL blocklist of its children).
+/// GetProcAddress serves all of KERNEL32's functions.
+const KERNEL32_EXPORTS: &[&str] = &[
+    "CloseHandle", "CreateEventW", "CreateFileW", "CreateThread", "DuplicateHandle", "ExitProcess",
+    "FlushInstructionCache", "FreeLibrary", "GetCurrentProcess", "GetCurrentProcessId", "GetCurrentThread",
+    "GetCurrentThreadId", "GetLastError", "GetModuleFileNameW", "GetModuleHandleA", "GetModuleHandleExW",
+    "GetModuleHandleW", "GetProcAddress", "GetProcessHeap", "GetSystemInfo", "GetTickCount", "HeapAlloc",
+    "HeapFree", "IsWow64Process", "LoadLibraryA", "LoadLibraryExW", "LoadLibraryW", "OutputDebugStringW",
+    "SetLastError", "Sleep", "TerminateProcess", "VirtualAlloc", "VirtualFree", "VirtualProtect", "VirtualQuery",
+    "WaitForSingleObject",
+];
+
+/// Write the export table of the subsystem's DLL `dll` (`exports`, those
+/// it implements) into its image at `base`: the directory at 0x1000, then
+/// the function, name and ordinal tables, the names, and the stubs from
+/// 0x8000. Returns the names exported, in their order.
+fn write_exports<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    base: u32,
+    dll: &str,
+    exports: &[&'static str],
+) -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = exports
         .iter()
         .copied()
-        .filter(|name| crate::win32::has_implementation("ntdll.dll", &ImportName::ByName((*name).into())))
+        .filter(|name| crate::win32::has_implementation(dll, &ImportName::ByName((*name).into())))
         .collect();
     names.sort_unstable();
     names.dedup();
-    let thunks: Vec<(&str, u32)> = names
+    let thunks: Vec<(&'static str, u32)> = names
         .into_iter()
-        .filter_map(|name| crate::win32::kernel32::dynamic_thunk(ctx, "ntdll.dll", name).map(|thunk| (name, thunk)))
+        .filter_map(|name| crate::win32::kernel32::dynamic_thunk(ctx, dll, name).map(|thunk| (name, thunk)))
         .collect();
     let count = thunks.len() as u32;
-    // Directory at 0x1000, then the function, name and ordinal tables,
-    // the names, and the stubs from 0x8000.
     let directory = 0x1000u32;
     let functions = directory + 40;
     let name_table = functions + 4 * count;
     let ordinals = name_table + 4 * count;
     let mut strings = ordinals + 2 * count;
     let dll_name = strings;
-    let _ = memory.write_bytes(BASE + dll_name, b"ntdll.dll\0");
-    strings += 10;
-    ctx.shared.borrow_mut().nt.services = thunks.iter().map(|&(name, _)| name).collect();
+    let _ = memory.write_bytes(base + dll_name, &[dll.as_bytes(), b"\0"].concat());
+    strings += dll.len() as u32 + 1;
     for (index, (name, thunk)) in thunks.iter().enumerate() {
         let index = index as u32;
         let stub = 0x8000 + index * STUB_SIZE;
-        let _ = memory.write_bytes(BASE + stub, &export_stub(name, index, *thunk));
-        let _ = memory.write_u32(BASE + functions + 4 * index, stub);
-        let _ = memory.write_u32(BASE + name_table + 4 * index, strings);
-        let _ = memory.write_bytes(BASE + ordinals + 2 * index, &(index as u16).to_le_bytes());
-        let _ = memory.write_bytes(BASE + strings, &[name.as_bytes(), b"\0"].concat());
+        let _ = memory.write_bytes(base + stub, &export_stub(name, index, *thunk));
+        let _ = memory.write_u32(base + functions + 4 * index, stub);
+        let _ = memory.write_u32(base + name_table + 4 * index, strings);
+        let _ = memory.write_bytes(base + ordinals + 2 * index, &(index as u16).to_le_bytes());
+        let _ = memory.write_bytes(base + strings, &[name.as_bytes(), b"\0"].concat());
         strings += name.len() as u32 + 1;
     }
     let mut header = Vec::new();
     for value in [0u32, 0, 0, dll_name, 1, count, count, functions, name_table, ordinals] {
         header.extend_from_slice(&value.to_le_bytes());
     }
-    let _ = memory.write_bytes(BASE + directory, &header);
+    let _ = memory.write_bytes(base + directory, &header);
     // The export data directory of the optional header (PE32+ at 0x98).
-    let _ = memory.write_u32(BASE + 0x98 + 112, directory);
-    let _ = memory.write_u32(BASE + 0x98 + 116, strings - directory);
+    let _ = memory.write_u32(base + 0x98 + 112, directory);
+    let _ = memory.write_u32(base + 0x98 + 116, strings - directory);
+    thunks.into_iter().map(|(name, _)| name).collect()
 }
 
 /// OTW_TRACE_ADDRESS=0x...: trace waits and wakes on that address.
@@ -2040,5 +2069,119 @@ mod tests {
         assert_eq!(awareness(&ctx, &mut memory, -4), Some(2));
         assert_eq!(awareness(&ctx, &mut memory, 7), Some(u32::MAX as u64));
         assert_eq!(super::call(&ctx, &mut memory, "GetThreadDpiHostingBehavior", &[]).unwrap().wide, Some(0));
+    }
+
+    /// A process (64- or 32-bit) whose dynamic thunks start at 0x7000_0000.
+    fn with_thunks(x64: bool) -> (crate::win32::ApiContext, crate::win32::nt6::testing::Sparse) {
+        let (mut ctx, _) = crate::win32::nt6::testing::x64();
+        ctx.shared.borrow_mut().x64 = x64;
+        ctx.builtin = std::rc::Rc::new([("__dynamic_base".to_owned(), 0x7000_0000)].into_iter().collect());
+        (ctx, crate::win32::nt6::testing::Sparse::new(if x64 { 8 } else { 4 }))
+    }
+
+    /// GetModuleHandle(`name`).
+    fn module_handle(ctx: &crate::win32::ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, name: &str) -> u32 {
+        use crate::win32::GuestMemory;
+        let _ = memory.write_bytes(0x100, &[name.as_bytes(), b"\0"].concat());
+        let name = crate::kernel::pe::ImportName::ByName("GetModuleHandleA".into());
+        crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &name, &[0x100], 0).unwrap().value
+    }
+
+    /// The RVA of export `name` of the module at `module`, found as
+    /// Firefox's `PEExportSection` finds it: the headers checked, then a
+    /// binary search of the export names.
+    fn export_rva(memory: &mut crate::win32::nt6::testing::Sparse, module: u32, name: &str) -> Option<u32> {
+        use crate::win32::GuestMemory;
+        if memory.read_bytes(module, 2)? != b"MZ" {
+            return None;
+        }
+        let nt = module + memory.read_u32(module + 0x3C)?;
+        if memory.read_bytes(nt, 4)? != b"PE\0\0" || memory.read_bytes(nt + 0x18, 2)? != [0x0B, 0x02] {
+            return None;
+        }
+        let (directory, size) = (memory.read_u32(nt + 0x88)?, memory.read_u32(nt + 0x8C)?);
+        if directory == 0 || size == 0 {
+            return None;
+        }
+        let at = |memory: &mut crate::win32::nt6::testing::Sparse, offset: u32| memory.read_u32(module + directory + offset);
+        let (count, functions, names, ordinals) = (at(memory, 0x18)?, at(memory, 0x1C)?, at(memory, 0x20)?, at(memory, 0x24)?);
+        let (mut low, mut high) = (0, count);
+        while low < high {
+            let middle = (low + high) / 2;
+            let at_name = module + memory.read_u32(module + names + 4 * middle)?;
+            let text = crate::win32::read_cstr(memory, at_name);
+            match text.as_slice().cmp(name.as_bytes()) {
+                std::cmp::Ordering::Equal => {
+                    let ordinal = u32::from(u16::from_le_bytes(memory.read_bytes(module + ordinals + 2 * middle, 2)?.try_into().ok()?));
+                    return memory.read_u32(module + functions + 4 * ordinal);
+                }
+                std::cmp::Ordering::Less => low = middle + 1,
+                std::cmp::Ordering::Greater => high = middle,
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn kernel32_in_a_64_bit_process_has_headers_and_exports_at_its_handle() {
+        // Firefox (as its sandbox starts its children) reads KERNEL32's
+        // headers at GetModuleHandleW(L"kernel32.dll") and looks four
+        // functions up in its export table; it was handed Windows 95's
+        // handle, 0xBFF70000, which is no image in a 64-bit process.
+        use crate::kernel::memory::{system_images64, KERNEL32_HANDLE64};
+        use crate::win32::GuestMemory;
+        let (ctx, mut memory) = with_thunks(true);
+        for (base, _, headers) in system_images64() {
+            let _ = memory.write_bytes(base, &headers);
+        }
+        let handle = module_handle(&ctx, &mut memory, "kernel32.dll");
+        assert_eq!(handle, KERNEL32_HANDLE64);
+        assert_eq!(module_handle(&ctx, &mut memory, "KERNEL32"), handle);
+        for name in ["FlushInstructionCache", "GetModuleHandleW", "GetSystemInfo", "VirtualProtect"] {
+            let rva = export_rva(&mut memory, handle, name).unwrap_or_else(|| panic!("{name} not exported"));
+            // Its stub, in the image, jumps (jmp [rip+0]) to the function
+            // GetProcAddress gives.
+            let stub = memory.read_bytes(handle + rva, 14).unwrap();
+            assert_eq!(stub[..6], [0xFF, 0x25, 0, 0, 0, 0], "{name}");
+            let target = u64::from_le_bytes(stub[6..14].try_into().unwrap());
+            let import = crate::kernel::pe::ImportName::ByName(name.into());
+            let address = crate::win32::module::proc_address(&ctx, &mut memory, handle, &import, 0);
+            assert_eq!(Some(target), address.map(u64::from), "{name}");
+        }
+        // GetModuleFileName and the like know the handle.
+        assert_eq!(crate::win32::kernel32::system_module_name(handle), Some("KERNEL32.dll"));
+        // LoadLibrary gives the same handle.
+        let _ = memory.write_bytes(0x300, b"kernel32.dll\0");
+        let load = crate::kernel::pe::ImportName::ByName("LoadLibraryA".into());
+        assert_eq!(crate::win32::dispatch_with_memory(&ctx, &mut memory, "KERNEL32.dll", &load, &[0x300], 0).unwrap().value, handle);
+    }
+
+    #[test]
+    fn kernel32s_exports_are_at_the_same_places_in_every_64_bit_process() {
+        // Firefox finds the functions' RVAs in its own process and calls
+        // them at KERNEL32's base plus those RVAs in its children.
+        let (first, mut first_memory) = with_thunks(true);
+        let (second, mut second_memory) = with_thunks(true);
+        // The second process has made other dynamic thunks first.
+        let _ = crate::win32::kernel32::dynamic_thunk(&second, "KERNEL32.dll", "GetTickCount");
+        for memory in [&mut first_memory, &mut second_memory] {
+            for (base, _, headers) in crate::kernel::memory::system_images64() {
+                let _ = crate::win32::GuestMemory::write_bytes(memory, base, &headers);
+            }
+        }
+        super::ntdll_exports(&first, &mut first_memory);
+        super::ntdll_exports(&second, &mut second_memory);
+        let base = crate::kernel::memory::KERNEL32_HANDLE64;
+        for name in ["FlushInstructionCache", "GetModuleHandleW", "GetSystemInfo", "VirtualProtect"] {
+            let rva = export_rva(&mut first_memory, base, name);
+            assert!(rva.is_some(), "{name}");
+            assert_eq!(rva, export_rva(&mut second_memory, base, name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_32_bit_process_keeps_windows_95s_kernel32_handle() {
+        let (ctx, mut memory) = with_thunks(false);
+        assert_eq!(module_handle(&ctx, &mut memory, "kernel32.dll"), 0xBFF7_0000);
     }
 }
