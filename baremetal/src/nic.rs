@@ -81,6 +81,9 @@ impl Registers {
     pub fn r8(&self, offset: u32) -> u8 {
         unsafe { core::ptr::read_volatile((self.0 + offset as u64) as *const u8) }
     }
+    pub fn r16(&self, offset: u32) -> u16 {
+        unsafe { core::ptr::read_volatile((self.0 + offset as u64) as *const u16) }
+    }
     pub fn r32(&self, offset: u32) -> u32 {
         unsafe { core::ptr::read_volatile((self.0 + offset as u64) as *const u32) }
     }

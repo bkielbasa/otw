@@ -1345,6 +1345,8 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
         let doing = std::doing("wait: pipes");
         crate::win32::ipc::poll(ctx, memory);
         drop(doing);
+        // Sound played meanwhile: buffers done, events set.
+        crate::win32::audio::poll(ctx, memory);
         let doing = std::doing("wait: objects");
         let me = ctx.shared.borrow().pid;
         if crate::win32::kobj::terminated(me) {
@@ -1417,7 +1419,7 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
             memory.pump(true);
             continue;
         }
-        if memory.waiting_threads().is_empty() && wait.deadline.is_none() && !wait.messages && !memory.others_running() {
+        if memory.waiting_threads().is_empty() && wait.deadline.is_none() && !wait.messages && !memory.others_running() && !crate::win32::audio::busy(ctx) {
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                 eprintln!("[thread] {thread} wait on {:?}: nothing else can run; it succeeds", wait.handles);
             }
@@ -1444,6 +1446,9 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
                 PARK_LIMIT_MS
             };
             let cap = next_timer(ctx, &wait).map_or(cap, |due| due.saturating_sub(now).min(cap));
+            // Playing sound is looked at often (its events are due every
+            // few milliseconds).
+            let cap = if crate::win32::audio::busy(ctx) { cap.min(3) } else { cap };
             let remaining = wait.deadline.map(|d| d.saturating_sub(now)).unwrap_or(cap).min(cap);
             // Until another process changes something, or a while.
             let _ = generation;

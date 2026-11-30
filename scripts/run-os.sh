@@ -15,7 +15,10 @@
 # @port to choose where; e.g. VM_USB=kbd,tablet or
 # VM_USB=hub@1,kbd@1.1,tablet@1.2), VM_PS2 (off: no PS/2 controller at all, so that
 # keyboard and mouse input can only come from USB), VM_S3 (1: the machine
-# can sleep, S3; QMP system_wakeup wakes it).
+# can sleep, S3; QMP system_wakeup wakes it), VM_AUDIO (an Intel HD Audio
+# card with a duplex codec: wav=FILE writes what it plays to a WAV file,
+# none plays to nothing, any other value names QEMU's audio driver: pa,
+# pipewire, alsa, sdl...).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -88,6 +91,14 @@ if [[ -n "${VM_USB:-}" ]]; then
       args+=(-device "usb-$device,bus=xhci.0,id=usb-$device")
     fi
   done
+fi
+# Sound: QEMU's ICH6 HD Audio controller and its duplex codec.
+if [[ -n "${VM_AUDIO:-}" ]]; then
+  case "$VM_AUDIO" in
+    wav=*) audiodev="wav,id=snd0,path=${VM_AUDIO#wav=}" ;;
+    *) audiodev="$VM_AUDIO,id=snd0" ;;
+  esac
+  args+=(-audiodev "$audiodev" -device intel-hda -device hda-duplex,audiodev=snd0)
 fi
 [[ "${VM_S3:-0}" == 1 ]] && args+=(-global ICH9-LPC.disable_s3=0)
 [[ -n "${VM_MONITOR:-}" ]] && args+=(-monitor "unix:$VM_MONITOR,server,nowait")

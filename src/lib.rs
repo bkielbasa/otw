@@ -76,6 +76,9 @@ pub mod win32;
 pub mod acpi;
 /// Deflate, CRC-32 and ZIP files.
 pub mod archive;
+/// Sound: the mixer of every program's streams, sample formats, WAV
+/// files, and the HD Audio codec commands the kernel's driver sends.
+pub mod audio;
 /// Read-only FAT32 disk image reader.
 pub mod fat32;
 /// Updates of OTW's own parts from its releases: the signed manifest, the

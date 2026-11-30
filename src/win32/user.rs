@@ -3752,6 +3752,8 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
         advance_timed_script(ctx, memory);
         // Messages other threads sent to this thread's windows come first.
         deliver_sent(ctx, memory);
+        // Sound played meanwhile (MM_WOM_DONE to a window).
+        crate::win32::audio::poll(ctx, memory);
         if memory.stopping() {
             return Some(GuestMessage {
                 hwnd: 0,
@@ -6910,7 +6912,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             ok(1)
         }
-        "MessageBeep" => ok(1),
+        "MessageBeep" => {
+            crate::win32::audio::message_beep(ctx);
+            ok(1)
+        }
         "MessageBoxA" => {
             let text = read_cstr(memory, args[1]);
             let caption = read_cstr(memory, args[2]);

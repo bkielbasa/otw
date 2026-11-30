@@ -238,6 +238,8 @@ fn split_args(name: &str) -> &'static [usize] {
         | "DragDetect" => &[1],
         "VerifyVersionInfoW" | "VerifyVersionInfoA" => &[2],
         "LockFileEx" | "UnlockFileEx" => &[],
+        // IAudioClient::Initialize's buffer duration and period.
+        "WASAPI_Client_Initialize" => &[3, 4],
         _ => &[],
     }
 }
@@ -287,6 +289,9 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     }
     if crate::win32::nt6::gdiplus::is_gdiplus(dll) {
         return crate::win32::nt6::gdiplus::arg_count(by_name(name)?);
+    }
+    if let Some(count) = by_name(name).and_then(|text| crate::win32::audio::arg_count(dll, text)) {
+        return Some(count);
     }
     if let Some(count) = by_name(name).and_then(crate::win32::winrt::arg_count) {
         return Some(count);
@@ -351,6 +356,9 @@ pub fn call(
     }
     if crate::win32::nt6::gdiplus::is_gdiplus(dll) {
         return crate::win32::nt6::gdiplus::call(ctx, memory, by_name(name)?, args);
+    }
+    if let Some(text) = by_name(name).filter(|text| crate::win32::audio::arg_count(dll, text).is_some()) {
+        return crate::win32::audio::call(ctx, memory, dll, text, args);
     }
     if let Some(text) = by_name(name).filter(|text| text.starts_with("WR_")) {
         return crate::win32::winrt::call(ctx, memory, text, args);

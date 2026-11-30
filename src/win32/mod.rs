@@ -12,6 +12,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod adapter;
+pub mod audio;
 pub mod assoc;
 pub mod advpack;
 pub mod bindctx;
@@ -903,6 +904,8 @@ pub struct SharedState {
     /// Each DC's path (BeginPath).
     pub gdipath: gdipath::State,
     pub winrt: winrt::State,
+    /// Sound: waveOut devices, PlaySound, WASAPI objects.
+    pub audio: audio::State,
     pub vmem: vmem::State,
     pub env: env::State,
     /// A floating-point result the CPU backend must load into ST(0).
@@ -1038,6 +1041,7 @@ impl Default for SharedState {
             ttfont: ttfont::State::default(),
             gdipath: gdipath::State::default(),
             winrt: winrt::State::default(),
+            audio: audio::State::default(),
             vmem: vmem::State::default(),
             env: env::State::default(),
             fpu_result: None,
@@ -1416,7 +1420,9 @@ pub fn entry_points() -> Vec<(String, String)> {
     );
     entries.extend(dwrite::entry_names().into_iter().map(|name| ("DWrite.dll".to_owned(), name)));
     entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
+    entries.extend(audio::wasapi::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), "OTW_WaveCallbacks".to_owned()));
     entries.extend(
         (0..kernel32::DYNAMIC_SLOTS).map(|slot| (DYNAMIC_DLL.to_owned(), format!("slot{slot}"))),
     );
@@ -1441,6 +1447,8 @@ impl SystemCalls for ApiContext {
         let (dll, name) = self.resolve(dll, name)?;
         // Now and then the process tells the others about itself (`procs`).
         procs::tick(self, memory);
+        // What its sound has done since (buffers played, events due).
+        audio::poll(self, memory);
         if args.x64() {
             // Each thread has its own last error, in its TEB (where the
             // program's own GetLastError and SetLastError read and write
@@ -1466,6 +1474,10 @@ impl SystemCalls for ApiContext {
         }
         if msvcrt::is_msvcrt(&dll) {
             return msvcrt::call(self, memory, &name, args);
+        }
+        if let Some(text) = name.as_str().filter(|text| audio::arg_count(&dll, text).is_some()) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            return audio::call(self, memory, &dll, text, &wide);
         }
         // The processes running (toolhelp, PSAPI, NtQuerySystemInformation).
         if let Some(text) = name.as_str().filter(|text| procs::api::arg_count(text).is_some()) {
@@ -1771,6 +1783,9 @@ fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {
 }
 
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
+    if let Some(count) = name.as_str().and_then(|text| audio::arg_count(dll, text)) {
+        return Some(count);
+    }
     if let Some(count) = name.as_str().and_then(console::arg_count) {
         return Some(count);
     }

@@ -45,6 +45,8 @@ pub enum Builtin {
     Tasks,
     /// The Bluetooth rune on blue.
     Bluetooth,
+    /// A loudspeaker (sound).
+    Speaker,
 }
 
 const FOLDER: &str = "\
@@ -418,6 +420,25 @@ kkkkkkkkkkkkkkkk\
 ................\
 ................";
 
+/// A loudspeaker with sound waves (sound).
+const SPEAKER: &str = "\
+................\
+................\
+.......k......l.\
+......kk...l...l\
+.....kLk....l..l\
+kkkkkLLk..l..l.l\
+kLLLLLLk...l.l.l\
+kLLLLLLk...l.l.l\
+kLLLLLLk...l.l.l\
+kLLLLLLk...l.l.l\
+kkkkkLLk..l..l.l\
+.....kLk....l..l\
+......kk...l...l\
+.......k......l.\
+................\
+................";
+
 /// The shortcut overlay arrow, drawn at the icon's bottom-left.
 const SHORTCUT: &str = "\
 kkkkkkkk\
@@ -483,6 +504,7 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::NoNetwork => NO_NETWORK,
         Builtin::Tasks => TASKS,
         Builtin::Bluetooth => BLUETOOTH,
+        Builtin::Speaker => SPEAKER,
     })
 }
 
@@ -612,6 +634,7 @@ mod tests {
             Builtin::NoNetwork,
             Builtin::Tasks,
             Builtin::Bluetooth,
+            Builtin::Speaker,
         ] {
             let bitmap = builtin(icon);
             assert_eq!(bitmap.pixels.len() as i32, bitmap.width * bitmap.height);

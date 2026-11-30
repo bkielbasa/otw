@@ -19,6 +19,7 @@ mod arch;
 mod bluetooth;
 mod desktop;
 mod disk;
+mod hda;
 mod heap;
 mod io;
 mod keymap;
@@ -312,6 +313,11 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
     otw_vm::platform::set_system(kernel);
     // The machine's power: its AML, the power button, the battery.
     power::init(&machine);
+    // Sound: an HD Audio controller, fed from the mixer by a task of its
+    // own (without one, programs' sound plays to the clock).
+    if !hda::start(&pci::scan()) {
+        log!("OTW kernel: no sound card this kernel drives");
+    }
     log!(
         "OTW kernel: {} MiB of memory free; {} CPUs; disks: {}",
         HEAP.free_bytes() >> 20,
