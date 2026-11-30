@@ -100,6 +100,10 @@ pub trait System: Send + Sync {
     fn memory(&self) -> Option<(u64, u64)> {
         None
     }
+    /// The Bluetooth adapter, if the machine has one OTW drives.
+    fn bluetooth(&self) -> Option<&dyn super::bluetooth::Bluetooth> {
+        None
+    }
 }
 
 /// Why a network operation did not succeed.
