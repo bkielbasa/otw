@@ -43,6 +43,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetTokenInformation" => 5,
         "SetEntriesInAclW" | "SetEntriesInAclA" => 4,
         "CreateRestrictedToken" => 9,
+        "DuplicateToken" | "GetUserProfileDirectoryW" | "GetUserProfileDirectoryA" => 3,
+        "DuplicateTokenEx" => 6,
         "AdjustTokenPrivileges" => 6,
         "LookupAccountSidA" | "LookupAccountSidW" | "LookupAccountNameA" | "LookupAccountNameW" => 7,
         "AllocateAndInitializeSid" => 11,
@@ -554,6 +556,44 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let _ = memory.write_ptr(args[8], u64::from(handle));
             1
         }
+        // DuplicateToken(token, level, &new) and DuplicateTokenEx(token,
+        // access, attributes, level, type, &new): a new handle to the same
+        // token (the linked one stays the linked one).
+        "DuplicateToken" | "DuplicateTokenEx" => {
+            let out = if name == "DuplicateToken" { args[2] } else { args[5] };
+            if !is_token(args[0]) && args[0] & 0xFFFF_0000 != LINKED_TOKEN {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            }
+            if out == 0 {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
+            }
+            let kind = if args[0] & 0xFFFF_0000 == LINKED_TOKEN { LINKED_TOKEN } else { TOKEN_HANDLE };
+            let handle = kind | (ctx.shared.borrow_mut().alloc_handle() & 0xFFFF);
+            let _ = memory.write_ptr(out, u64::from(handle));
+            1
+        }
+        // GetUserProfileDirectory(token, buffer, &size in characters): the
+        // token's user's profile folder (C:\Users\<name>).
+        "GetUserProfileDirectoryW" | "GetUserProfileDirectoryA" => {
+            if args[2] == 0 {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
+            }
+            let profile = super::profile::Folders::of(&token_of(ctx, args[0])).profile;
+            let units: Vec<u16> = profile.encode_utf16().collect();
+            let needed = if wide { units.len() } else { profile.len() } as u32 + 1;
+            let room = memory.read_u32(args[2]).unwrap_or(0);
+            let _ = memory.write_u32(args[2], needed);
+            if args[1] == 0 || room < needed {
+                return Some(ApiOutcome::new(fail(ctx, INSUFFICIENT_BUFFER), count));
+            }
+            let bytes: Vec<u8> = if wide {
+                units.iter().chain([&0]).flat_map(|u| u.to_le_bytes()).collect()
+            } else {
+                profile.bytes().chain([0]).collect()
+            };
+            let _ = memory.write_bytes(args[1], &bytes);
+            1
+        }
         _ => return None,
     };
     Some(ApiOutcome::new(value, count))
@@ -685,6 +725,31 @@ mod tests {
         assert!(token_information(&alice(false), 99, 0, 4).is_none());
         let label = token_information(&alice(true), 25, 0, 8).unwrap();
         assert_eq!(Sid::from_bytes(&label[16..]).unwrap().to_string(), sid::HIGH_INTEGRITY);
+    }
+
+    #[test]
+    fn a_duplicated_token_names_the_same_user_and_profile() {
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().token = alice(false);
+        let mut memory = Sparse::new(8);
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
+        assert_eq!(call(&ctx, &mut memory, "OpenProcessToken", &[0xFFFF_FFFF, 8, 0x100]), 1);
+        let process = memory.read_u32(0x100).unwrap();
+        // Qt duplicates its token for access checks (SecurityImpersonation).
+        assert_eq!(call(&ctx, &mut memory, "DuplicateToken", &[process, 2, 0x108]), 1);
+        let copy = memory.read_u32(0x108).unwrap();
+        assert!(is_token(copy) && copy != process);
+        assert_eq!(call(&ctx, &mut memory, "DuplicateTokenEx", &[copy, 0, 0, 2, 2, 0x110]), 1);
+        // Its user's profile folder; too small a buffer says how big.
+        memory.write_u32(0x200, 4).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "GetUserProfileDirectoryW", &[copy, 0x300, 0x200]), 0);
+        assert_eq!(memory.read_u32(0x200), Some(15));
+        assert_eq!(call(&ctx, &mut memory, "GetUserProfileDirectoryW", &[copy, 0x300, 0x200]), 1);
+        let text: Vec<u16> = memory.read_bytes(0x300, 28).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(String::from_utf16(&text).unwrap(), "C:\\Users\\Alice");
+        assert_eq!(call(&ctx, &mut memory, "DuplicateToken", &[0x1234, 2, 0x108]), 0);
     }
 
     #[test]
