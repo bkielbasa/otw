@@ -1235,7 +1235,17 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn map_exact(&mut self, va: u32, size: u32) -> bool {
-        self.runner.reserve(va as u64, size as u64);
+        // Only where nothing is yet, as on the test runner: VirtualAlloc
+        // at an address the program chose must not land on an image or
+        // another reservation (the .NET runtime probes near its DLL).
+        let start = va as u64 & !(PAGE - 1);
+        let end = (va as u64 + size as u64 + PAGE - 1) & !(PAGE - 1);
+        let limit: u64 = if self.runner.x64 { 0xFFFF_0000 } else { 0xC000_0000 };
+        let taken = self.runner.reserved.borrow().iter().any(|&(s, e)| start < e && end > s);
+        if start == 0 || end > limit || taken {
+            return false;
+        }
+        self.runner.reserve(start, end - start);
         true
     }
 
@@ -1305,7 +1315,8 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn mapped(&mut self) -> Vec<(u64, u64)> {
-        self.runner.reserved.borrow().iter().map(|&(s, e)| (s, e - s)).collect()
+        // (first, last) addresses, inclusive.
+        self.runner.reserved.borrow().iter().map(|&(s, e)| (s, e - 1)).collect()
     }
 
     fn add_tls(&mut self, template: &[u8]) -> Option<u32> {

@@ -154,6 +154,16 @@ pub fn alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address:
     if size == 0 {
         return Err(87);
     }
+    // Committing in a view of a reserved section (the .NET runtime's code,
+    // mapped twice): its memory is there already.
+    if address != 0 && crate::win32::ipc::in_reserved_view(ctx, address) {
+        if kind & MEM_COMMIT == 0 {
+            return Err(487);
+        }
+        memory.protection_changed(address & !(PAGE - 1), size);
+        set_range(&mut ctx.shared.borrow_mut().vmem.ranges, address & !(PAGE - 1), (address + size + PAGE - 1) & !(PAGE - 1), Some(protect));
+        return Ok(address & !(PAGE - 1));
+    }
     let mut shared = ctx.shared.borrow_mut();
     // Committing inside a reservation.
     if address != 0 {
@@ -221,6 +231,14 @@ pub fn alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address:
 
 /// VirtualFree(address, size, type).
 pub fn free<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u32, size: u32, kind: u32) -> Result<(), u32> {
+    if kind & MEM_DECOMMIT != 0 && crate::win32::ipc::in_reserved_view(ctx, address) {
+        // Decommitted pages of a reserved section's view read as zeros
+        // when committed again.
+        let start = address & !(PAGE - 1);
+        let end = (address as u64 + size.max(1) as u64 + PAGE as u64 - 1) as u32 & !(PAGE - 1);
+        let _ = memory.write_bytes(start, &vec![0u8; (end - start) as usize]);
+        return Ok(());
+    }
     let mut shared = ctx.shared.borrow_mut();
     let Some((base, region)) = find(&shared.vmem, address) else {
         return Err(487);
@@ -339,6 +357,11 @@ pub fn query<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address:
             ];
         }
     }
+    // A thread's stack, as Windows lays it out (the .NET runtime looks for
+    // its guard page).
+    if let Some(values) = stack_query(ctx, memory, page) {
+        return values;
+    }
     // Other mappings (images, stacks, the heap) are committed; the rest
     // is free up to the next mapping.
     let mapped = memory.mapped();
@@ -353,6 +376,45 @@ pub fn query<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address:
     }
     let next = mapped.iter().map(|&(b, _)| b).filter(|&b| b > page as u64).min().unwrap_or(0x8000_0000).max(page as u64 + PAGE as u64);
     [page, 0, 0, (next - page as u64).min(u32::MAX as u64) as u32 & !(PAGE - 1), MEM_FREE, 1, 0]
+}
+
+/// How far above a 64-bit thread's stack limit its guard page is shown.
+const STACK_RESERVED: u32 = 0x1_0000;
+const PAGE_GUARD: u32 = 0x100;
+
+/// MEMORY_BASIC_INFORMATION values for a page of a 64-bit thread's stack
+/// (bounds from its TEB): reserved at the bottom, a guard page, committed
+/// above it, as on Windows, where the stack grows into the guard page.
+/// OTW maps a stack whole; this is how it is described.
+fn stack_query<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, page: u32) -> Option<[u32; 7]> {
+    if memory.ptr_size() != 8 {
+        return None;
+    }
+    let mut tebs: Vec<u32> = ctx.shared.borrow().sync.tebs.values().copied().collect();
+    tebs.push(memory.current_tib());
+    let (limit, base) = tebs.into_iter().filter(|&teb| teb != 0).find_map(|teb| {
+        let base = memory.read_u32(teb + 0x08)?;
+        let limit = memory.read_u32(teb + 0x10)?;
+        (limit < base && page >= limit && page < base).then_some((limit, base))
+    })?;
+    Some(stack_region(limit, base, page))
+}
+
+/// The region of a stack [limit, base) that `page` is in (see
+/// `stack_query`).
+fn stack_region(limit: u32, base: u32, page: u32) -> [u32; 7] {
+    let guard = limit + STACK_RESERVED;
+    if guard + 2 * PAGE > base {
+        // Too small to have the parts: committed whole.
+        return [page, limit, 0x04, base - page, MEM_COMMIT, 0x04, MEM_PRIVATE];
+    }
+    if page < guard {
+        [page, limit, 0x04, guard - page, MEM_RESERVE, 0, MEM_PRIVATE]
+    } else if page == guard {
+        [page, limit, 0x04, PAGE, MEM_COMMIT, 0x04 | PAGE_GUARD, MEM_PRIVATE]
+    } else {
+        [page, limit, 0x04, base - page, MEM_COMMIT, 0x04, MEM_PRIVATE]
+    }
 }
 
 /// Whether an address is inside one of these reservations.
@@ -849,5 +911,24 @@ mod tests {
         let private = listed.values().filter(|p| !p.shared).count() as u64;
         assert_eq!(working_counts(&state, &layout), (listed.len() as u64, private));
         assert!(private < listed.len() as u64, "some pages are an image's");
+    }
+
+    #[test]
+    fn a_stack_shows_a_guard_page_between_its_reserved_and_committed_parts() {
+        // The .NET runtime looks for the guard page before it prints an
+        // unhandled exception (without one it takes the stack as spent and
+        // says "Stack overflow.").
+        let (limit, base) = (0x10_0000, 0x20_0000);
+        let reserved = stack_region(limit, base, limit + 0x3000);
+        assert_eq!(reserved, [limit + 0x3000, limit, 4, STACK_RESERVED - 0x3000, MEM_RESERVE, 0, MEM_PRIVATE]);
+        let guard = stack_region(limit, base, limit + STACK_RESERVED);
+        assert_eq!((guard[3], guard[4], guard[5] & PAGE_GUARD), (PAGE, MEM_COMMIT, PAGE_GUARD));
+        let committed = stack_region(limit, base, base - PAGE);
+        assert_eq!((committed[1], committed[3], committed[4], committed[5]), (limit, PAGE, MEM_COMMIT, 4));
+        // Every part has the stack's bottom as its allocation base (the
+        // runtime's stack limit).
+        assert!([reserved, guard, committed].iter().all(|r| r[1] == limit));
+        // A stack too small for the parts is committed whole.
+        assert_eq!(stack_region(limit, limit + 0x8000, limit)[4], MEM_COMMIT);
     }
 }

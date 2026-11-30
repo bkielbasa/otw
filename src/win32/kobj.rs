@@ -24,9 +24,20 @@ use crate::kernel::memory::SharedMemory;
 /// far below).
 pub const FIRST_HANDLE: u32 = 0x00A0_0000;
 
+/// The memory of a section made with SEC_RESERVE (the .NET runtime's
+/// 2 TiB section for its executable memory, mapped twice): only the 64 KiB
+/// pieces views were made of exist, made as they are first mapped.
+pub type Pieces = Arc<Mutex<std::collections::BTreeMap<u64, Arc<SharedMemory>>>>;
+
+/// The size of a reserved section's pieces: the allocation granularity
+/// views are placed at.
+pub const PIECE: u64 = 0x1_0000;
+
 #[derive(Clone)]
 pub enum Object {
     Section { memory: Arc<SharedMemory>, size: u64 },
+    /// A section made with SEC_RESERVE: its memory comes in pieces.
+    ReservedSection { pieces: Pieces, size: u64 },
     /// One end of a pipe (0 the server's, 1 the client's).
     PipeEnd { pipe: u64, side: usize },
     /// A process (a handle another process was given to it).
@@ -45,6 +56,7 @@ impl std::fmt::Debug for Object {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Object::Section { size, .. } => write!(f, "Section({size:#x})"),
+            Object::ReservedSection { size, .. } => write!(f, "ReservedSection({size:#x})"),
             Object::PipeEnd { pipe, side } => write!(f, "PipeEnd({pipe}, {side})"),
             Object::Process { pid } => write!(f, "Process({pid})"),
             Object::File { path, .. } => write!(f, "File({})", String::from_utf8_lossy(path)),

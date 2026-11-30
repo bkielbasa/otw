@@ -60,6 +60,9 @@ pub struct State {
     pending: Vec<Pending>,
     /// Section views, by address.
     views: HashSet<u32>,
+    /// Views of reserved sections: their size and the pieces mapped for
+    /// them (each piece's address).
+    reserved_views: HashMap<u32, (u32, Vec<u32>)>,
     /// Named sections, by lower-case name (this process's handle).
     trace: Option<bool>,
 }
@@ -88,7 +91,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetOverlappedResult" | "SetHandleInformation" | "OpenProcess" | "OpenFileMappingW" => 3,
         "GetOverlappedResultEx" | "CreateIoCompletionPort" | "SetNamedPipeHandleState" => 4,
         "GetQueuedCompletionStatus" | "GetNamedPipeInfo" | "NtQueryObject" | "NtQuerySection" => 5,
-        "GetQueuedCompletionStatusEx" | "PeekNamedPipe" | "CreateFileMappingW" | "MapViewOfFileEx" => 6,
+        "GetQueuedCompletionStatusEx" | "PeekNamedPipe" | "CreateFileMappingW" | "CreateFileMappingA" | "MapViewOfFileEx" => 6,
         "CreateFileW" | "DuplicateHandle" => 7,
         _ => return None,
     })
@@ -292,11 +295,81 @@ fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlappe
     !cancelled.is_empty()
 }
 
+const SEC_RESERVE: u32 = 0x400_0000;
+
+/// Map `length` bytes of a reserved section from `offset` (a multiple of
+/// 64 KiB) at `address`, or where there is room: each 64 KiB piece of the
+/// section is the same memory in every view of it.
+fn map_reserved_view(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    pieces: &kobj::Pieces,
+    size: u64,
+    offset: u64,
+    length: u64,
+    address: u32,
+) -> Result<u32, u32> {
+    use kobj::PIECE;
+    let length = if length != 0 { length } else { size.saturating_sub(offset) };
+    if offset % PIECE != 0 || length == 0 || offset + length > size || length > u32::MAX as u64 {
+        return Err(87); // ERROR_INVALID_PARAMETER
+    }
+    let length = (length + 0xFFF) & !0xFFF;
+    // Room for the whole view, on a 64 KiB boundary.
+    let base = if address != 0 {
+        if address as u64 % PIECE != 0 {
+            return Err(487);
+        }
+        address
+    } else {
+        let room = memory.map_region(crate::kernel::memory::SEPARATE_BASE, (length + PIECE) as u32).ok_or(8u32)?;
+        memory.unmap(room, (length + PIECE) as u32);
+        ((room as u64 + PIECE - 1) & !(PIECE - 1)) as u32
+    };
+    let mut mapped = Vec::new();
+    let mut at = 0u64;
+    while at < length {
+        let piece = {
+            let mut pieces = pieces.lock().unwrap_or_else(|e| e.into_inner());
+            match pieces.get(&(offset + at)) {
+                Some(piece) => Some(piece.clone()),
+                None => crate::kernel::memory::SharedMemory::new(PIECE as usize).inspect(|piece| {
+                    pieces.insert(offset + at, piece.clone());
+                }),
+            }
+        };
+        let part = (length - at).min(PIECE) as u32;
+        let want = base + at as u32;
+        let placed = piece.and_then(|piece| memory.map_section(piece, 0, part, want));
+        match placed {
+            Some(va) if va == want => mapped.push(va),
+            other => {
+                if let Some(va) = other {
+                    memory.unmap_section(va);
+                }
+                for va in mapped {
+                    memory.unmap_section(va);
+                }
+                return Err(if address != 0 { 487 } else { 8 });
+            }
+        }
+        at += PIECE;
+    }
+    ctx.shared.borrow_mut().ipc.reserved_views.insert(base, (length as u32, mapped));
+    Ok(base)
+}
+
+/// Whether `address` is in a view of a reserved section (where committing
+/// and decommitting pages is the program's bookkeeping).
+pub fn in_reserved_view(ctx: &ApiContext, address: u32) -> bool {
+    ctx.shared.borrow().ipc.reserved_views.iter().any(|(&base, &(size, _))| address >= base && address - base < size)
+}
+
 /// The kernel's name for the type of object a handle names.
 fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
     let me = pid(ctx);
     let shared = kobj::with(|k| match k.get(me, handle) {
-        Some(Object::Section { .. }) => Some("Section"),
+        Some(Object::Section { .. } | Object::ReservedSection { .. }) => Some("Section"),
         Some(Object::PipeEnd { .. }) => Some("File"),
         Some(Object::Process { .. }) => Some("Process"),
         Some(Object::File { .. }) => Some("File"),
@@ -656,23 +729,37 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         // ── Sections ──
-        "CreateFileMappingW" => {
+        "CreateFileMappingW" | "CreateFileMappingA" => {
             // (file, attributes, protect, size high, size low, name)
             // Sections in the paging file (a file's go to `xp`).
             if p(0) != u32::MAX {
                 return None;
             }
             let size = (arg(3) << 32) | arg(4) & 0xFFFF_FFFF;
-            let section_name = (p(5) != 0).then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(5))).to_ascii_lowercase());
+            let section_name = (p(5) != 0).then(|| {
+                let text = if name == "CreateFileMappingA" {
+                    String::from_utf8_lossy(&crate::win32::read_cstr(memory, p(5))).into_owned()
+                } else {
+                    String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(5)))
+                };
+                text.to_ascii_lowercase()
+            });
             if let Some(existing) = section_name.as_deref().and_then(|n| kobj::with(|k| k.named(me, n))) {
                 set_error(ctx, ERROR_ALREADY_EXISTS);
                 return ok(existing as u64);
             }
-            let Some(shared_memory) = crate::kernel::memory::SharedMemory::new(size as usize) else {
-                return fail(8, 0);
+            // SEC_RESERVE: memory only where views are made (the .NET
+            // runtime reserves 2 TiB this way and maps its code twice).
+            let object = if p(2) & SEC_RESERVE != 0 {
+                Object::ReservedSection { pieces: Default::default(), size }
+            } else {
+                let Some(shared_memory) = crate::kernel::memory::SharedMemory::new(size as usize) else {
+                    return fail(8, 0);
+                };
+                Object::Section { memory: shared_memory, size }
             };
             let handle = kobj::with(|k| {
-                let handle = k.create(me, Object::Section { memory: shared_memory, size });
+                let handle = k.create(me, object);
                 if let Some(n) = &section_name {
                     k.name(me, handle, n);
                 }
@@ -697,6 +784,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "MapViewOfFile" | "MapViewOfFileEx" => {
             // (section, access, offset high, offset low, bytes[, address])
+            let reserved = kobj::with(|k| match k.get(me, p(0)) {
+                Some(Object::ReservedSection { pieces, size }) => Some((pieces.clone(), *size)),
+                _ => None,
+            });
+            if let Some((pieces, size)) = reserved {
+                let offset = (arg(2) << 32) | (arg(3) & 0xFFFF_FFFF);
+                let address = if name == "MapViewOfFileEx" { p(5) } else { 0 };
+                return match map_reserved_view(ctx, memory, &pieces, size, offset, arg(4), address) {
+                    Ok(view) => ok(view as u64),
+                    Err(code) => fail(code, 0),
+                };
+            }
             let section = kobj::with(|k| match k.get(me, p(0)) {
                 Some(Object::Section { memory, size }) => Some((memory.clone(), *size)),
                 _ => None,
@@ -720,6 +819,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "UnmapViewOfFile" | "UnmapViewOfFileEx" => {
             let view = p(0);
+            if let Some((_, pieces)) = ctx.shared.borrow_mut().ipc.reserved_views.remove(&view) {
+                for piece in pieces {
+                    memory.unmap_section(piece);
+                }
+                return ok(1);
+            }
             if !ctx.shared.borrow_mut().ipc.views.remove(&view) {
                 return None;
             }
@@ -867,7 +972,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (section, class, buffer, length, &returned):
             // SECTION_BASIC_INFORMATION is base, attributes, size.
             let size = kobj::with(|k| match k.get(me, p(0)) {
-                Some(Object::Section { size, .. }) => Some(*size),
+                Some(Object::Section { size, .. } | Object::ReservedSection { size, .. }) => Some(*size),
                 _ => None,
             })?;
             if p(1) != 0 || p(3) < 24 {
@@ -1062,5 +1167,104 @@ mod tests {
         assert!(call(&ctx, &mut memory, "CloseHandle", &[handle as u64]).is_some());
         assert_eq!(crate::win32::locks::with(|locks| locks.lock(file, (0x5A5B, 0x10), 0, 10, true)), Ok(()));
         crate::win32::locks::with(|locks| locks.release(0x5A5B, None));
+    }
+
+    type Piece = (std::sync::Arc<crate::kernel::memory::SharedMemory>, usize, u32);
+
+    /// A 64-bit process's memory where section views are real: what one
+    /// view writes, every view of the same memory reads.
+    #[derive(Default)]
+    struct Views {
+        plain: std::collections::BTreeMap<u32, u8>,
+        views: std::collections::BTreeMap<u32, Piece>,
+    }
+
+    impl Views {
+        fn view_of(&self, va: u32) -> Option<*mut u8> {
+            let (&base, (memory, offset, size)) = self.views.range(..=va).next_back()?;
+            (va - base < *size).then(|| memory.pointer(offset + (va - base) as usize))
+        }
+    }
+
+    impl GuestMemory for Views {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some(
+                (0..len as u32)
+                    .map(|i| match self.view_of(va + i) {
+                        // SAFETY: inside the view's memory.
+                        Some(pointer) => unsafe { *pointer },
+                        None => self.plain.get(&(va + i)).copied().unwrap_or(0),
+                    })
+                    .collect(),
+            )
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                match self.view_of(va + i as u32) {
+                    // SAFETY: inside the view's memory.
+                    Some(pointer) => unsafe { *pointer = b },
+                    None => {
+                        self.plain.insert(va + i as u32, b);
+                    }
+                }
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn map_region(&mut self, _preferred: u32, _size: u32) -> Option<u32> {
+            Some(0x2000_1000)
+        }
+        fn unmap(&mut self, _va: u32, _size: u32) -> bool {
+            true
+        }
+        fn map_section(&mut self, memory: std::sync::Arc<crate::kernel::memory::SharedMemory>, offset: usize, size: u32, preferred: u32) -> Option<u32> {
+            let taken = self.views.iter().any(|(&base, (_, _, length))| preferred < base + length && base < preferred + size);
+            if taken {
+                return None;
+            }
+            self.views.insert(preferred, (memory, offset, size));
+            Some(preferred)
+        }
+        fn unmap_section(&mut self, va: u32) -> bool {
+            self.views.remove(&va).is_some()
+        }
+    }
+
+    #[test]
+    fn a_reserved_section_mapped_twice_is_the_same_memory_in_both_views() {
+        // The .NET runtime's executable memory (W^X): a 2 TiB section made
+        // with SEC_RESERVE, each piece mapped to run and to write.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = 0x6B6B;
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = Views::default();
+        let wide = |outcome: Option<ApiOutcome>| outcome.and_then(|o| o.wide).unwrap();
+        let section = wide(call(&ctx, &mut m, "CreateFileMappingA", &[u64::MAX, 0, 0x400_0040, 0x200, 0, 0]));
+        assert_ne!(section, 0);
+        let code = wide(call(&ctx, &mut m, "MapViewOfFileEx", &[section, 0x26, 0, 0, 0x1_0000, 0x5000_0000]));
+        assert_eq!(code, 0x5000_0000, "where it was asked for");
+        let writable = wide(call(&ctx, &mut m, "MapViewOfFile", &[section, 6, 0, 0, 0x1_0000])) as u32;
+        assert_eq!(writable % 0x1_0000, 0, "on a 64 KiB boundary");
+        assert_ne!(writable, 0x5000_0000);
+        // Committing pages of a view: they are there already.
+        assert_eq!(crate::win32::vmem::alloc(&ctx, &mut m, 0x5000_1000, 0x1000, 0x1000, 0x20), Ok(0x5000_1000));
+        m.write_bytes(writable + 0x1234, b"jitted").unwrap();
+        assert_eq!(m.read_bytes(0x5000_1234, 6).unwrap(), b"jitted");
+        // The next piece is other memory.
+        let next = wide(call(&ctx, &mut m, "MapViewOfFileEx", &[section, 0x26, 0, 0x1_0000, 0x1_0000, 0x5001_0000]));
+        assert_eq!(next, 0x5001_0000);
+        assert_eq!(m.read_bytes(0x5001_1234, 6).unwrap(), [0; 6]);
+        // Asked for where a view is already: ERROR_INVALID_ADDRESS.
+        assert_eq!(wide(call(&ctx, &mut m, "MapViewOfFileEx", &[section, 0x26, 0, 0, 0x1_0000, 0x5000_0000])), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 487);
+        assert!(in_reserved_view(&ctx, 0x5000_8000));
+        assert!(call(&ctx, &mut m, "UnmapViewOfFile", &[code]).is_some());
+        assert!(!in_reserved_view(&ctx, 0x5000_8000));
+        assert!(!m.views.contains_key(&0x5000_0000));
     }
 }
