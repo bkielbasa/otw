@@ -341,7 +341,26 @@ pub fn host_path_in(ctx: &ApiContext, guest: &[u8]) -> Option<PathBuf> {
     }
 }
 
-/// Open a host file and register it under a new guest handle.
+/// What `file_paths` holds for a handle to the NUL device.
+const NUL_DEVICE: &[u8] = b"\\\\.\\NUL";
+
+/// Whether a path names the NUL device: `NUL` in any folder (Windows
+/// keeps the device names everywhere), `NUL.txt`, `\\.\NUL`.
+pub fn is_null_device(path: &[u8]) -> bool {
+    let path = path.strip_suffix(b":").unwrap_or(path);
+    let name = path.rsplit(|&b| b == b'\\' || b == b'/' || b == b':').next().unwrap_or(path);
+    let stem = name.split(|&b| b == b'.').next().unwrap_or(name);
+    let stem = stem.strip_suffix(b" ").unwrap_or(stem);
+    stem.eq_ignore_ascii_case(b"nul")
+}
+
+pub fn is_null_handle(ctx: &ApiContext, handle: u32) -> bool {
+    let shared = ctx.shared.borrow();
+    !shared.files.contains_key(&handle) && shared.file_paths.get(&handle).is_some_and(|path| path == NUL_DEVICE)
+}
+
+/// Open a host file and register it under a new guest handle. `NUL` is
+/// the device that reads as empty and takes any writes.
 pub fn open_file(
     ctx: &ApiContext,
     path: &[u8],
@@ -351,6 +370,12 @@ pub fn open_file(
     truncate: bool,
     must_not_exist: bool,
 ) -> Result<u32, u32> {
+    if is_null_device(path) {
+        let mut shared = ctx.shared.borrow_mut();
+        let handle = shared.alloc_handle() | 0x0070_0000;
+        shared.file_paths.insert(handle, NUL_DEVICE.to_vec());
+        return Ok(handle);
+    }
     let op = if write || create || truncate { FileOp::Write } else { FileOp::Read };
     let host = resolve(ctx, path, op)?;
     if must_not_exist && host.exists() {
@@ -378,6 +403,9 @@ pub fn open_file(
 }
 
 pub fn read_file(ctx: &ApiContext, handle: u32, length: usize) -> Option<Vec<u8>> {
+    if is_null_handle(ctx, handle) {
+        return Some(Vec::new());
+    }
     if !ctx.shared.borrow().files.contains_key(&handle) {
         // A pipe (a standard handle its parent gave it): what there is,
         // nothing at its end.
@@ -402,6 +430,9 @@ pub fn read_file(ctx: &ApiContext, handle: u32, length: usize) -> Option<Vec<u8>
 }
 
 pub fn write_file(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> {
+    if is_null_handle(ctx, handle) {
+        return Some(bytes.len());
+    }
     if !ctx.shared.borrow().files.contains_key(&handle) {
         // A pipe (a standard handle its parent gave it).
         if let Some(written) = crate::win32::ipc::pipe_write(ctx, handle, bytes) {
@@ -416,6 +447,9 @@ pub fn write_file(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> 
 }
 
 pub fn seek_file(ctx: &ApiContext, handle: u32, offset: i64, whence: u32) -> Option<u64> {
+    if is_null_handle(ctx, handle) {
+        return Some(0);
+    }
     let mut shared = ctx.shared.borrow_mut();
     let file = shared.files.get_mut(&handle)?;
     let from = match whence {
@@ -427,11 +461,17 @@ pub fn seek_file(ctx: &ApiContext, handle: u32, offset: i64, whence: u32) -> Opt
 }
 
 pub fn file_size(ctx: &ApiContext, handle: u32) -> Option<u64> {
+    if is_null_handle(ctx, handle) {
+        return Some(0);
+    }
     let shared = ctx.shared.borrow();
     shared.files.get(&handle)?.metadata().ok().map(|m| m.len())
 }
 
 pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
+    if is_null_handle(ctx, handle) {
+        return ctx.shared.borrow_mut().file_paths.remove(&handle).is_some();
+    }
     ctx.shared.borrow_mut().files.remove(&handle).is_some()
 }
 
@@ -1400,6 +1440,24 @@ mod tests {
         assert_eq!(full("C:\\Work", "."), "C:\\Work");
         assert_eq!(full("C:\\", "C:\\"), "C:\\");
         assert_eq!(full("C:\\", "\\\\server\\share\\a\\..\\b"), "\\\\server\\share\\b");
+    }
+
+    #[test]
+    fn the_nul_device_reads_empty_and_takes_writes() {
+        // Git opens /dev/null (its "nul") at start-up.
+        for path in ["nul", "NUL", "C:\\Git\\nul", "\\\\.\\NUL", "nul.txt", "NUL:"] {
+            assert!(is_null_device(path.as_bytes()), "{path}");
+        }
+        for path in ["null", "C:\\nulls\\x", "annul"] {
+            assert!(!is_null_device(path.as_bytes()), "{path}");
+        }
+        let ctx = ApiContext::default();
+        let handle = open_file(&ctx, b"nul", true, true, false, false, false).unwrap();
+        assert_eq!(write_file(&ctx, handle, b"gone"), Some(4));
+        assert_eq!(read_file(&ctx, handle, 16), Some(Vec::new()));
+        assert_eq!(seek_file(&ctx, handle, 10, 0), Some(0));
+        assert!(close_file(&ctx, handle));
+        assert!(!is_null_handle(&ctx, handle));
     }
 
     #[test]
