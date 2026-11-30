@@ -15,7 +15,7 @@ use otw_vm::shell::volume::Volume;
 use otw_vm::shell::{Button, Key, Layer, Mods, PointerOutcome, Shell, Task};
 use otw_vm::win32::cursor::Shape;
 use otw_vm::win32::gfx::Surface;
-use otw_vm::win32::user::{top_level_at, WS_CHILD};
+use otw_vm::win32::user::{top_level_at, WHEEL_DELTA, WS_CHILD};
 use otw_vm::win32::{RawInput, SharedState};
 
 use crate::io::{self, Input};
@@ -24,8 +24,8 @@ use crate::{apic, log, System};
 struct Input8042 {
     pointer: (i32, i32),
     buttons: u8,
-    packet: [u8; 3],
-    packet_len: usize,
+    /// The PS/2 mouse's bytes, put together.
+    mouse: crate::ps2mouse::Packets,
     mods: Mods,
     extended: bool,
 }
@@ -144,8 +144,7 @@ pub fn run(system: &System) -> ! {
         input: Input8042 {
             pointer: (width as i32 / 2, height as i32 / 2),
             buttons: 0,
-            packet: [0; 3],
-            packet_len: 0,
+            mouse: crate::ps2mouse::Packets::new(io::ps2_mouse_wheel()),
             mods: Mods::default(),
             extended: false,
         },
@@ -645,7 +644,7 @@ impl Desktop {
     /// pointer event), else the front one; it becomes the front one.
     fn to_program(&self, event: RawInput) {
         let at = match event {
-            RawInput::Move { x, y } | RawInput::Button { x, y, .. } => Some((x, y)),
+            RawInput::Move { x, y } | RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => Some((x, y)),
             RawInput::Key { .. } => None,
         };
         let mut running = RUNNING.lock().unwrap();
@@ -688,29 +687,18 @@ impl Desktop {
     fn handle(&mut self, byte: Input) -> bool {
         let (width, height) = (self.width, self.height);
         match byte {
-            Input::Mouse(byte) => {
-                let input = &mut self.input;
-                // Packets are 3 bytes; the first always has bit 3 set.
-                if input.packet_len == 0 && byte & 0x08 == 0 {
-                    return false;
+            Input::Mouse(byte) => match self.input.mouse.push(byte) {
+                Some(r) => {
+                    let (x, y) = self.input.pointer;
+                    self.pointer(x + r.dx, y + r.dy, r.buttons, r.wheel, 0)
                 }
-                input.packet[input.packet_len] = byte;
-                input.packet_len += 1;
-                if input.packet_len < 3 {
-                    return false;
-                }
-                input.packet_len = 0;
-                let [flags, dx, dy] = input.packet;
-                let dx = dx as i32 - if flags & 0x10 != 0 { 256 } else { 0 };
-                let dy = dy as i32 - if flags & 0x20 != 0 { 256 } else { 0 };
-                let (x, y) = input.pointer;
-                self.pointer(x + dx, y - dy, flags & 7)
-            }
+                None => false,
+            },
             // USB mice and tablets (`crate::usb`).
-            Input::Pointer { dx, dy, buttons } => self.pointer(self.input.pointer.0 + dx, self.input.pointer.1 + dy, buttons),
-            Input::Tablet { x, y, buttons } => {
+            Input::Pointer { dx, dy, wheel, pan, buttons } => self.pointer(self.input.pointer.0 + dx, self.input.pointer.1 + dy, buttons, wheel, pan),
+            Input::Tablet { x, y, wheel, pan, buttons } => {
                 let scale = |v: u16, size: i32| (v as i64 * (size as i64 - 1) / 0x7FFF) as i32;
-                self.pointer(scale(x, width), scale(y, height), buttons)
+                self.pointer(scale(x, width), scale(y, height), buttons, wheel, pan)
             }
             Input::Key(0xE0) => {
                 self.input.extended = true;
@@ -721,8 +709,9 @@ impl Desktop {
     }
 
     /// The pointer is at (x, y) (kept on the screen) with `flags`' buttons
-    /// down (bit 0 left, 1 right).
-    fn pointer(&mut self, x: i32, y: i32, flags: u8) -> bool {
+    /// down (bit 0 left, 1 right, 2 middle), the wheel turned `wheel`
+    /// notches (away from the user) and `pan` to the right.
+    fn pointer(&mut self, x: i32, y: i32, flags: u8, wheel: i32, pan: i32) -> bool {
         let (width, height) = (self.width, self.height);
         let input = &mut self.input;
         let (x, y) = (x.clamp(0, width - 1), y.clamp(0, height - 1));
@@ -763,6 +752,22 @@ impl Desktop {
                 self.to_program(RawInput::Button { x, y, button: number, down: now });
             }
             changed = true;
+        }
+        // The middle button is the programs' (the shell has no use for it).
+        if (flags ^ held) & 4 != 0 && self.has_programs() && !self.shell.secure_shown() && (self.program_pressed || self.over_program(x, y)) {
+            self.to_program(RawInput::Button { x, y, button: 2, down: flags & 4 != 0 });
+        }
+        // The wheel: the program under the pointer's, else the shell's
+        // (its lists scroll).
+        for (notches, horizontal) in [(wheel, false), (pan, true)] {
+            if notches == 0 {
+                continue;
+            }
+            if !self.shell.secure_shown() && self.over_program(x, y) {
+                self.to_program(RawInput::Wheel { x, y, delta: notches * WHEEL_DELTA, horizontal });
+            } else if !horizontal {
+                changed |= self.shell.wheel(x, y, notches);
+            }
         }
         self.input.buttons = flags & 7;
         if flags & 7 == 0 {

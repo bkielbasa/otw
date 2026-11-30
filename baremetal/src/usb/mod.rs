@@ -80,8 +80,8 @@ pub fn push(events: &mut Vec<InputEvent>) {
         }
         queue.push_back(match event {
             InputEvent::Scan(code) => Input::Key(code),
-            InputEvent::Relative { dx, dy, buttons, .. } => Input::Pointer { dx, dy, buttons },
-            InputEvent::Absolute { x, y, buttons } => Input::Tablet { x, y, buttons },
+            InputEvent::Relative { dx, dy, wheel, pan, buttons } => Input::Pointer { dx, dy, wheel, pan, buttons },
+            InputEvent::Absolute { x, y, wheel, pan, buttons } => Input::Tablet { x, y, wheel, pan, buttons },
         });
     }
 }

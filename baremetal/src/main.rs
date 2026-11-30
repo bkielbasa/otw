@@ -29,6 +29,7 @@ mod paging;
 mod pci;
 mod process;
 mod profile;
+mod ps2mouse;
 mod protection;
 mod realtek_net;
 mod sched;

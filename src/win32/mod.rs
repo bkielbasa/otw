@@ -443,6 +443,15 @@ pub enum RawInput {
         down: bool,
         ch: Option<u32>,
     },
+    /// The mouse wheel turned with the pointer at (x, y): `delta` in
+    /// WHEEL_DELTA (120) units a notch, positive away from the user (or to
+    /// the right, `horizontal`).
+    Wheel {
+        x: i32,
+        y: i32,
+        delta: i32,
+        horizontal: bool,
+    },
 }
 
 /// A `SetWindowsHookExA` registration.

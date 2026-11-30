@@ -29,11 +29,13 @@ pub enum UsbError {
 pub enum InputEvent {
     /// A scan code byte (set 1, E0 prefixes as their own byte).
     Scan(u8),
-    /// A mouse moved (screen directions: y grows downwards) or its
-    /// buttons changed (bit 0 left, 1 right, 2 middle).
-    Relative { dx: i32, dy: i32, wheel: i32, buttons: u8 },
+    /// A mouse moved (screen directions: y grows downwards), turned its
+    /// wheel (notches, positive away from the user) or horizontal wheel
+    /// (`pan`, positive to the right), or its buttons changed (bit 0 left,
+    /// 1 right, 2 middle).
+    Relative { dx: i32, dy: i32, wheel: i32, pan: i32, buttons: u8 },
     /// A tablet's pointer is at (x, y), 0..=0x7FFF across the screen.
-    Absolute { x: u16, y: u16, buttons: u8 },
+    Absolute { x: u16, y: u16, wheel: i32, pan: i32, buttons: u8 },
 }
 
 /// Control requests to the device (its endpoint 0).

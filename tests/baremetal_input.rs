@@ -1,0 +1,8 @@
+//! The kernel's input decoding that does not touch the hardware (PS/2
+//! mouse packets), tested here on the host: the kernel crate itself only
+//! builds for bare metal. The unit tests are in each file.
+
+#![allow(dead_code)]
+
+#[path = "../baremetal/src/ps2mouse.rs"]
+mod ps2mouse;

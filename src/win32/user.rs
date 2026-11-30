@@ -114,6 +114,12 @@ pub const WM_CTLCOLORDLG: u32 = 0x0136;
 pub const WM_CTLCOLORSCROLLBAR: u32 = 0x0137;
 pub const WM_CTLCOLORSTATIC: u32 = 0x0138;
 pub const WM_MOUSEMOVE: u32 = 0x0200;
+pub const WM_MOUSEWHEEL: u32 = 0x020A;
+const SPI_GETWHEELSCROLLLINES: u32 = 0x68;
+const SPI_GETWHEELSCROLLCHARS: u32 = 0x6C;
+pub const WM_MOUSEHWHEEL: u32 = 0x020E;
+/// A wheel notch.
+pub const WHEEL_DELTA: i32 = 120;
 pub const WM_LBUTTONDOWN: u32 = 0x0201;
 pub const WM_LBUTTONUP: u32 = 0x0202;
 pub const WM_LBUTTONDBLCLK: u32 = 0x0203;
@@ -3238,6 +3244,18 @@ pub fn def_window_proc<M: GuestMemory + ?Sized>(
             }
             0
         }
+        // The wheel, unused by a child: its parent's.
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            let parent = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).filter(|w| w.style & WS_CHILD != 0).map(|w| w.parent).unwrap_or(0)
+            };
+            if parent != 0 {
+                send(ctx, memory, parent, msg, wparam, lparam)
+            } else {
+                0
+            }
+        }
         WM_RBUTTONUP => {
             let (sx, sy) = {
                 let shared = ctx.shared.borrow();
@@ -3561,6 +3579,33 @@ fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event:
             }
             shared.gui.message_pos = (x, y);
             shared.gui.queue.push_back(message);
+            true
+        }
+        RawInput::Wheel { x, y, delta, horizontal } => {
+            // To the window under the pointer (Windows' "scroll inactive
+            // windows when I hover over them"), or the one with the mouse
+            // captured; DefWindowProc passes it up to the parents.
+            let mut shared = ctx.shared.borrow_mut();
+            let capture = shared.gui.capture;
+            let target = if capture != 0 && shared.gui.window(capture).is_some() {
+                capture
+            } else {
+                let Some(top) = top_level_at(&shared.gui, x, y) else {
+                    return false;
+                };
+                child_at(&shared.gui, top, x, y)
+            };
+            if shared.gui.window(target).is_none_or(|w| w.disabled) {
+                return false;
+            }
+            let flags = key_flags(&shared.gui);
+            shared.gui.message_pos = (x, y);
+            shared.gui.queue.push_back(GuestMessage {
+                hwnd: target,
+                message: if horizontal { WM_MOUSEHWHEEL } else { WM_MOUSEWHEEL },
+                wparam: (delta.clamp(-32768, 32767) as i16 as u16 as u32) << 16 | flags,
+                lparam: make_long(x, y),
+            });
             true
         }
         RawInput::Key { vk, down, ch } => {
@@ -4194,6 +4239,7 @@ fn next_raw_input_until<M: GuestMemory + ?Sized>(
                         shared.gui.keys[(vk & 0xFF) as usize] &= !0x80;
                     }
                 }
+                RawInput::Wheel { x, y, .. } => shared.gui.cursor = (x, y),
             }
             return Some(event);
         }
@@ -6769,6 +6815,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                         let _ = memory.write_u32(args[2], 0);
                     }
                 }
+                // SPI_GETWHEELSCROLLLINES, SPI_GETWHEELSCROLLCHARS: three a
+                // notch, as Windows has them (0 would mean no scrolling).
+                SPI_GETWHEELSCROLLLINES | SPI_GETWHEELSCROLLCHARS => {
+                    if args[2] != 0 {
+                        let _ = memory.write_u32(args[2], 3);
+                    }
+                }
                 SPI_SETDESKWALLPAPER => return ok(set_desk_wallpaper(ctx, memory, args[2], args[3])),
                 SPI_GETDESKWALLPAPER => {
                     if args[2] == 0 || args[1] == 0 {
@@ -7772,6 +7825,42 @@ mod tests {
         fn pump(&mut self, _block: bool) {
             self.waits += 1;
             assert!(self.waits < 100, "waited for input that will not come");
+        }
+    }
+
+    #[test]
+    fn the_wheel_goes_to_the_window_under_the_pointer() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let window = GuestWindow { hwnd: 0x10, visible: true, x: 100, y: 100, width: 300, height: 200, ..Default::default() };
+        ctx.shared.borrow_mut().gui.windows.push(window);
+        // A notch towards the user, Shift held.
+        ctx.shared.borrow_mut().gui.keys[0x10] = 0x80;
+        assert!(route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: -WHEEL_DELTA, horizontal: false }));
+        let message = ctx.shared.borrow_mut().gui.queue.pop_back().unwrap();
+        assert_eq!((message.hwnd, message.message), (0x10, WM_MOUSEWHEEL));
+        assert_eq!(message.wparam, 0xFF88_0004, "-120 in the high word, MK_SHIFT in the low");
+        assert_eq!(message.lparam, make_long(150, 160), "screen coordinates");
+        // Two notches to the right.
+        assert!(route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: 2 * WHEEL_DELTA, horizontal: true }));
+        let message = ctx.shared.borrow_mut().gui.queue.pop_back().unwrap();
+        assert_eq!((message.message, message.wparam >> 16), (WM_MOUSEHWHEEL, 240));
+        // Over no window, or a disabled one: nobody's.
+        assert!(!route_input(&ctx, &mut memory, RawInput::Wheel { x: 10, y: 10, delta: WHEEL_DELTA, horizontal: false }));
+        ctx.shared.borrow_mut().gui.windows[0].disabled = true;
+        assert!(!route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: WHEEL_DELTA, horizontal: false }));
+        assert!(ctx.shared.borrow().gui.queue.is_empty());
+    }
+
+    #[test]
+    fn the_wheel_scrolls_three_lines_a_notch() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        for what in [SPI_GETWHEELSCROLLLINES, SPI_GETWHEELSCROLLCHARS] {
+            memory.write_u32(0x2000, 0xAAAA).unwrap();
+            let result = dispatch(&ctx, &mut memory, &ImportName::ByName("SystemParametersInfoA".into()), &[what, 0, 0x2000, 0], 0).map(|o| o.value);
+            assert_eq!(result, Some(1));
+            assert_eq!(memory.read_bytes(0x2000, 4), Some(3u32.to_le_bytes().to_vec()));
         }
     }
 

@@ -136,8 +136,25 @@ pub fn ps2_init() -> bool {
     ps2_wait_write();
     unsafe { outb(PS2_DATA, config) };
     ps2_mouse_write(0xF6); // defaults
+    // An IntelliMouse (a wheel) answers this knock (sample rates 200, 100,
+    // 80) by calling itself mouse 3, and sends 4-byte packets from then on.
+    for rate in [200, 100, 80] {
+        ps2_mouse_write(0xF3);
+        ps2_mouse_write(rate);
+    }
+    if ps2_mouse_write(0xF2) == Some(0xFA) && ps2_wait_read() && matches!(unsafe { inb(PS2_DATA) }, 3 | 4) {
+        MOUSE_WHEEL.store(true, core::sync::atomic::Ordering::Release);
+        crate::log!("OTW kernel: the PS/2 mouse has a wheel");
+    }
+    ps2_mouse_write(0xF3);
+    ps2_mouse_write(100); // back to the usual rate
     ps2_mouse_write(0xF4); // report movement
     true
+}
+
+/// The PS/2 mouse has a wheel (and sends 4-byte packets).
+pub fn ps2_mouse_wheel() -> bool {
+    MOUSE_WHEEL.load(core::sync::atomic::Ordering::Acquire)
 }
 
 pub enum Input {
@@ -145,11 +162,12 @@ pub enum Input {
     Key(u8),
     /// A byte of a PS/2 mouse packet.
     Mouse(u8),
-    /// A USB mouse moved (y grows downwards) or its buttons (bit 0 left,
-    /// 1 right, 2 middle) changed.
-    Pointer { dx: i32, dy: i32, buttons: u8 },
+    /// A USB mouse moved (y grows downwards), turned its wheel (notches,
+    /// positive away from the user; `pan`: to the right) or its buttons
+    /// (bit 0 left, 1 right, 2 middle) changed.
+    Pointer { dx: i32, dy: i32, wheel: i32, pan: i32, buttons: u8 },
     /// A USB tablet's pointer is at (x, y), 0..=0x7FFF across the screen.
-    Tablet { x: u16, y: u16, buttons: u8 },
+    Tablet { x: u16, y: u16, wheel: i32, pan: i32, buttons: u8 },
 }
 
 /// The next byte from the keyboard or mouse: from what the interrupt
@@ -186,6 +204,7 @@ use core::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize};
 
 /// A PS/2 controller is there (`ps2_init`).
 static PRESENT: AtomicBool = AtomicBool::new(false);
+static MOUSE_WHEEL: AtomicBool = AtomicBool::new(false);
 static INTERRUPTS: AtomicBool = AtomicBool::new(false);
 /// Bytes the interrupt handler read (bit 8: from the mouse); the handler
 /// adds at HEAD, the desktop takes from TAIL.

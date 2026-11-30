@@ -317,6 +317,8 @@ pub struct PointerLayout {
     pub x: Field,
     pub y: Field,
     pub wheel: Option<Field>,
+    /// A horizontal wheel (consumer page AC Pan).
+    pub pan: Option<Field>,
     /// X and Y are positions (a tablet, a touch screen), not moves.
     pub absolute: bool,
 }
@@ -330,6 +332,7 @@ impl PointerLayout {
             x: Field { bit: 8, size: 8, min: -127, max: 127 },
             y: Field { bit: 16, size: 8, min: -127, max: 127 },
             wheel: None,
+            pan: None,
             absolute: false,
         }
     }
@@ -353,7 +356,7 @@ impl PointerLayout {
         // Bits so far in each report (by ID).
         let mut offsets: Vec<(u8, u32)> = Vec::new();
         let mut any_id = false;
-        let (mut x, mut y, mut wheel, mut buttons) = (None, None, None, None::<(u8, u32, u8)>);
+        let (mut x, mut y, mut wheel, mut pan, mut buttons) = (None, None, None, None, None::<(u8, u32, u8)>);
         let mut absolute = false;
         let mut at = 0;
         while at < descriptor.len() {
@@ -408,6 +411,7 @@ impl PointerLayout {
                                 }
                                 0x0001_0031 if y.is_none() && same_report(x) => y = Some((id, field)),
                                 0x0001_0038 if wheel.is_none() && same_report(x) => wheel = Some((id, field)),
+                                0x000C_0238 if pan.is_none() && same_report(x) => pan = Some((id, field)),
                                 0x0009_0001..=0x0009_0008 if globals.size == 1 => {
                                     buttons = match buttons {
                                         None => Some((id, field.bit, 1)),
@@ -455,11 +459,15 @@ impl PointerLayout {
         let (_, y) = y?;
         // Only buttons in the same report count.
         let buttons = buttons.filter(|(bid, _, _)| *bid == id).map(|(_, bit, count)| (bit, count));
-        Some(Self { report_id: any_id.then_some(id), buttons, x, y, wheel: wheel.map(|(_, w)| w), absolute })
+        // (A wheel or pan described before X is checked against X's report
+        // here.)
+        let same = |field: Option<(u8, Field)>| field.filter(|(i, _)| *i == id).map(|(_, f)| f);
+        Some(Self { report_id: any_id.then_some(id), buttons, x, y, wheel: same(wheel), pan: same(pan), absolute })
     }
 
-    /// A report's buttons, X, Y and wheel, if it is the report described.
-    pub fn decode(&self, report: &[u8]) -> Option<(u8, i32, i32, i32)> {
+    /// A report's buttons, X, Y, wheel and pan, if it is the report
+    /// described.
+    pub fn decode(&self, report: &[u8]) -> Option<(u8, i32, i32, i32, i32)> {
         let data = match self.report_id {
             Some(id) => report.split_first().filter(|(first, _)| **first == id)?.1,
             None => report,
@@ -469,17 +477,18 @@ impl PointerLayout {
             None => 0,
         };
         let wheel = self.wheel.and_then(|w| w.read(data)).unwrap_or(0);
-        Some((buttons, self.x.read(data)?, self.y.read(data)?, wheel))
+        let pan = self.pan.and_then(|p| p.read(data)).unwrap_or(0);
+        Some((buttons, self.x.read(data)?, self.y.read(data)?, wheel, pan))
     }
 
     /// What a report says, for the desktop.
     pub fn event(&self, report: &[u8]) -> Option<InputEvent> {
-        let (buttons, x, y, wheel) = self.decode(report)?;
+        let (buttons, x, y, wheel, pan) = self.decode(report)?;
         let buttons = buttons & 7;
         if self.absolute {
-            Some(InputEvent::Absolute { x: scale(x, self.x), y: scale(y, self.y), buttons })
+            Some(InputEvent::Absolute { x: scale(x, self.x), y: scale(y, self.y), wheel, pan, buttons })
         } else {
-            Some(InputEvent::Relative { dx: x, dy: y, wheel, buttons })
+            Some(InputEvent::Relative { dx: x, dy: y, wheel, pan, buttons })
         }
     }
 }
@@ -553,7 +562,7 @@ impl Function for Pointer {
     fn removed(&mut self, input: &mut Vec<InputEvent>) {
         // Buttons held go up.
         if self.buttons != 0 {
-            input.push(InputEvent::Relative { dx: 0, dy: 0, wheel: 0, buttons: 0 });
+            input.push(InputEvent::Relative { dx: 0, dy: 0, wheel: 0, pan: 0, buttons: 0 });
         }
     }
 }
@@ -757,7 +766,7 @@ mod tests {
         assert_eq!(layout.wheel, Some(Field { bit: 40, size: 8, min: -127, max: 127 }));
         assert!(layout.absolute);
         // Left button at the screen's middle.
-        assert_eq!(layout.event(&[1, 0xFF, 0x3F, 0, 0x40, 0]), Some(InputEvent::Absolute { x: 0x3FFF, y: 0x4000, buttons: 1 }));
+        assert_eq!(layout.event(&[1, 0xFF, 0x3F, 0, 0x40, 0]), Some(InputEvent::Absolute { x: 0x3FFF, y: 0x4000, wheel: 0, pan: 0, buttons: 1 }));
         assert_eq!(layout.event(&[1, 0xFF]), None, "too short");
     }
 
@@ -766,9 +775,9 @@ mod tests {
         let layout = PointerLayout::parse(MOUSE_REPORT_DESCRIPTOR).unwrap();
         assert!(!layout.absolute);
         assert_eq!(layout.wheel.map(|w| w.bit), Some(24));
-        assert_eq!(layout.event(&[2, 0xFB, 3, 0xFF]), Some(InputEvent::Relative { dx: -5, dy: 3, wheel: -1, buttons: 2 }));
+        assert_eq!(layout.event(&[2, 0xFB, 3, 0xFF]), Some(InputEvent::Relative { dx: -5, dy: 3, wheel: -1, pan: 0, buttons: 2 }));
         // The boot report reads the same first three bytes.
-        assert_eq!(PointerLayout::boot().event(&[2, 0xFB, 3]), Some(InputEvent::Relative { dx: -5, dy: 3, wheel: 0, buttons: 2 }));
+        assert_eq!(PointerLayout::boot().event(&[2, 0xFB, 3]), Some(InputEvent::Relative { dx: -5, dy: 3, wheel: 0, pan: 0, buttons: 2 }));
     }
 
     #[test]
@@ -789,10 +798,23 @@ mod tests {
         assert_eq!(layout.x, Field { bit: 8, size: 12, min: -2047, max: 2047 });
         assert_eq!(layout.y.bit, 20);
         // X = -2 (0xFFE), Y = 3: bits 8.. of the data.
-        assert_eq!(layout.decode(&[2, 0x11, 0xFE, 0x3F, 0x00]), Some((0x11, -2, 3, 0)));
+        assert_eq!(layout.decode(&[2, 0x11, 0xFE, 0x3F, 0x00]), Some((0x11, -2, 3, 0, 0)));
         assert_eq!(layout.decode(&[1, 0, 0, 0, 0]), None, "the keyboard's report");
         // Buttons past the third are not the desktop's.
-        assert_eq!(layout.event(&[2, 0x11, 0, 0, 0]), Some(InputEvent::Relative { dx: 0, dy: 0, wheel: 0, buttons: 1 }));
+        assert_eq!(layout.event(&[2, 0x11, 0, 0, 0]), Some(InputEvent::Relative { dx: 0, dy: 0, wheel: 0, pan: 0, buttons: 1 }));
+    }
+
+    #[test]
+    fn a_horizontal_wheel() {
+        // The mouse's descriptor with AC Pan (consumer page) after the
+        // wheel, as many mice have.
+        let mut descriptor = MOUSE_REPORT_DESCRIPTOR[..MOUSE_REPORT_DESCRIPTOR.len() - 2].to_vec();
+        descriptor.extend_from_slice(&[0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06, 0xC0, 0xC0]);
+        let layout = PointerLayout::parse(&descriptor).unwrap();
+        assert_eq!(layout.pan.map(|p| p.bit), Some(32));
+        assert_eq!(layout.event(&[0, 0, 0, 1, 0xFE]), Some(InputEvent::Relative { dx: 0, dy: 0, wheel: 1, pan: -2, buttons: 0 }));
+        // Reports without it read as no pan.
+        assert_eq!(layout.decode(&[0, 0, 0, 1]), Some((0, 0, 0, 1, 0)));
     }
 
     #[test]
@@ -813,11 +835,11 @@ mod tests {
         assert!(!bus.sent.iter().any(|(s, _)| s[1] == 0x0B), "no SET_PROTOCOL for a device without the boot protocol");
         let mut out = Vec::new();
         tablet.report(0x81, &[1, 0, 0, 0, 0, 0], 0, &mut out);
-        assert_eq!(out, [InputEvent::Absolute { x: 0, y: 0, buttons: 1 }]);
+        assert_eq!(out, [InputEvent::Absolute { x: 0, y: 0, wheel: 0, pan: 0, buttons: 1 }]);
         // Unplugged with the button held: it goes up.
         out.clear();
         tablet.removed(&mut out);
-        assert_eq!(out, [InputEvent::Relative { dx: 0, dy: 0, wheel: 0, buttons: 0 }]);
+        assert_eq!(out, [InputEvent::Relative { dx: 0, dy: 0, wheel: 0, pan: 0, buttons: 0 }]);
 
         // A boot mouse whose report descriptor cannot be read.
         let mut mouse = probe(&device(), &interface(1, 2, None)).unwrap();
@@ -827,7 +849,7 @@ mod tests {
         assert!(bus.sent.iter().any(|(s, _)| *s == Setup::set_protocol(0, true).bytes()));
         let mut out = Vec::new();
         mouse.report(0x81, &[0, 1, 2], 0, &mut out);
-        assert_eq!(out, [InputEvent::Relative { dx: 1, dy: 2, wheel: 0, buttons: 0 }]);
+        assert_eq!(out, [InputEvent::Relative { dx: 1, dy: 2, wheel: 0, pan: 0, buttons: 0 }]);
         // A boot mouse with a descriptor: put in the report protocol.
         let mut mouse = probe(&device(), &interface(1, 2, Some(MOUSE_REPORT_DESCRIPTOR.len() as u16))).unwrap();
         let mut bus = Pretend { sent: Vec::new(), report_descriptor: Some(MOUSE_REPORT_DESCRIPTOR.to_vec()), refuse_idle: false };
