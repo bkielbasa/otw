@@ -1,0 +1,489 @@
+//! The UCRT's descriptor and stream functions beyond the everyday ones
+//! (`ucrt`): the character macros' functions (`getc`, `putc` and their
+//! wide forms), wide lines (`fputws`, `fgetws`), `clearerr`, descriptors
+//! made to point where another does (`_dup2`), 64-bit positions, sizes and
+//! flushing (`_lseeki64`, `_chsize_s`, `_commit`), the file-creation mask
+//! and the narrow path functions. Python, Git (MinGW's MSVCRT) and the
+//! .NET host use them.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// `WEOF`, as the wide character functions return it.
+const WEOF: u64 = 0xFFFF;
+
+pub(super) fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "getchar" | "getwchar" | "_fgetchar" | "_fgetwchar" | "_flushall" | "_fcloseall" => 0,
+        "getc" | "getwc" | "_putchar_nolock" | "putwchar" | "_fputchar" | "_fputwchar" | "clearerr" | "_telli64"
+        | "_tell" | "_commit" | "_eof" | "_filelength" | "_filelengthi64" | "_umask" | "_unlink" | "_wunlink"
+        | "_rmdir" | "_wmkdir" | "_mktemp" | "_wmktemp" | "_putws" | "_get_fmode" | "_fgetc_nolock"
+        | "_getc_nolock" | "_fflush_nolock" => 1,
+        "putc" | "putwc" | "fputws" | "_dup2" | "_chsize_s" | "_fstat64" | "_umask_s" | "rename" | "_fputc_nolock"
+        | "_putc_nolock" | "_ungetc_nolock" => 2,
+        "fgetws" | "_lseeki64" | "_locking" => 3,
+        _ => return None,
+    })
+}
+
+pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let p = |i: usize| arg(i) as u32;
+    let ok = |value: u64| Some(ApiOutcome::wide(value, count));
+    let signed = |value: i64| Some(ApiOutcome::wide(value as u64, count));
+    // The same function as the main part's under another name.
+    let same = |memory: &mut dyn GuestMemory, function: &str, args: &[u64]| {
+        super::call(ctx, memory, function, args).map(|o| ApiOutcome { arg_count: count, ..o })
+    };
+    let stdin = |memory: &mut dyn GuestMemory| standard_stream(ctx, memory, 0) as u64;
+    let stdout = |memory: &mut dyn GuestMemory| standard_stream(ctx, memory, 1) as u64;
+    match name {
+        // ── Characters ──
+        "getc" | "_getc_nolock" | "_fgetc_nolock" => same(memory, "fgetc", &[arg(0)]),
+        "getwc" => same(memory, "fgetwc", &[arg(0)]),
+        "putc" | "_putc_nolock" | "_fputc_nolock" => same(memory, "fputc", &[arg(0), arg(1)]),
+        "putwc" => same(memory, "fputwc", &[arg(0), arg(1)]),
+        "_ungetc_nolock" => same(memory, "ungetc", &[arg(0), arg(1)]),
+        "getchar" | "_fgetchar" => {
+            let file = stdin(memory);
+            same(memory, "fgetc", &[file])
+        }
+        "getwchar" | "_fgetwchar" => {
+            let file = stdin(memory);
+            same(memory, "fgetwc", &[file])
+        }
+        "_putchar_nolock" | "_fputchar" => {
+            let file = stdout(memory);
+            same(memory, "fputc", &[arg(0), file])
+        }
+        "putwchar" | "_fputwchar" => {
+            let file = stdout(memory);
+            same(memory, "fputwc", &[arg(0), file])
+        }
+        // ── Wide lines ──
+        "fputws" | "_putws" => {
+            let mut text = wstr(memory, arg(0));
+            let file = if name == "_putws" {
+                text.push(b'\n' as u16);
+                stdout(memory)
+            } else {
+                arg(1)
+            };
+            match stream_write(ctx, file, &unicode::wide_to_ansi(&text)) {
+                Some(_) => ok(0),
+                None => ok(WEOF),
+            }
+        }
+        "fgetws" => {
+            // fgetws(buffer, units, stream): a line, its newline kept.
+            let (buffer, capacity, file) = (p(0), arg(1), arg(2));
+            let line = read_line(ctx, file, capacity.saturating_sub(1) as usize);
+            if line.is_empty() || capacity == 0 {
+                return ok(0);
+            }
+            put_w(memory, buffer, &unicode::ansi_to_wide(&line));
+            ok(buffer as u64)
+        }
+        "clearerr" => {
+            update_stream(ctx, arg(0), |s| {
+                s.eof = false;
+                s.error = false;
+            });
+            ok(0)
+        }
+        "_fflush_nolock" | "_flushall" => ok(0),
+        "_fcloseall" => {
+            // The streams the program opened (not the standard three).
+            let standard: Vec<u32> = (0..3).filter_map(|i| state(ctx, |s| s.statics.get(&format!("iob{i}")).copied())).collect();
+            let open: Vec<(u32, i32)> = state(ctx, |s| {
+                s.streams.iter().filter(|(va, st)| st.fd > 2 && !standard.contains(va)).map(|(&va, st)| (va, st.fd)).collect()
+            });
+            for (va, fd) in &open {
+                state(ctx, |s| s.streams.remove(va));
+                close_fd(ctx, *fd);
+            }
+            ok(open.len() as u64)
+        }
+        // ── Descriptors ──
+        "_dup2" => {
+            let (from, to) = (p(0) as i32, p(1) as i32);
+            let Some(fd) = fd_of(ctx, from) else {
+                set_errno(ctx, memory, EBADF);
+                return signed(-1);
+            };
+            if to < 0 {
+                set_errno(ctx, memory, EBADF);
+                return signed(-1);
+            }
+            if from == to {
+                return ok(0);
+            }
+            let copy = duplicate(ctx, fd);
+            if state(ctx, |s| s.fds.contains_key(&to)) {
+                close_fd(ctx, to);
+            }
+            state(ctx, |s| s.fds.insert(to, copy));
+            ok(0)
+        }
+        "_lseeki64" => match fd_of(ctx, p(0) as i32) {
+            Some(Fd::File(handle)) => match crt::seek_file(ctx, handle, arg(1) as i64, p(2)) {
+                Some(position) => ok(position),
+                None => {
+                    set_errno(ctx, memory, EINVAL);
+                    signed(-1)
+                }
+            },
+            // A console or pipe cannot be positioned (ESPIPE is EINVAL here).
+            Some(Fd::Std(_)) => {
+                set_errno(ctx, memory, EINVAL);
+                signed(-1)
+            }
+            None => {
+                set_errno(ctx, memory, EBADF);
+                signed(-1)
+            }
+        },
+        "_telli64" | "_tell" => match fd_of(ctx, p(0) as i32) {
+            Some(Fd::File(handle)) => match crt::seek_file(ctx, handle, 0, 1) {
+                Some(position) => ok(if name == "_tell" { position.min(i32::MAX as u64) } else { position }),
+                None => signed(-1),
+            },
+            _ => {
+                set_errno(ctx, memory, EBADF);
+                signed(-1)
+            }
+        },
+        "_commit" => match fd_of(ctx, p(0) as i32) {
+            Some(Fd::File(handle)) => {
+                if let Some(file) = ctx.shared.borrow_mut().files.get_mut(&handle) {
+                    let _ = file.flush();
+                }
+                ok(0)
+            }
+            Some(Fd::Std(_)) => ok(0),
+            None => {
+                set_errno(ctx, memory, EBADF);
+                signed(-1)
+            }
+        },
+        // Byte-range locks: one program has its files to itself here.
+        "_locking" => match fd_of(ctx, p(0) as i32) {
+            Some(_) => ok(0),
+            None => {
+                set_errno(ctx, memory, EBADF);
+                signed(-1)
+            }
+        },
+        "_chsize_s" => {
+            // (fd, size): an errno value back.
+            let size = arg(1) as i64;
+            if size < 0 {
+                set_errno(ctx, memory, EINVAL);
+                return ok(EINVAL as u64);
+            }
+            match fd_of(ctx, p(0) as i32) {
+                Some(Fd::File(handle)) => {
+                    let done = ctx.shared.borrow().files.get(&handle).map(|f| f.set_len(size as u64).is_ok());
+                    match done {
+                        Some(true) => ok(0),
+                        _ => {
+                            set_errno(ctx, memory, EACCES);
+                            ok(EACCES as u64)
+                        }
+                    }
+                }
+                _ => {
+                    set_errno(ctx, memory, EBADF);
+                    ok(EBADF as u64)
+                }
+            }
+        }
+        "_eof" => match fd_of(ctx, p(0) as i32) {
+            Some(Fd::File(handle)) => {
+                let at = crt::seek_file(ctx, handle, 0, 1).unwrap_or(0);
+                ok(u64::from(at >= crt::file_size(ctx, handle).unwrap_or(0)))
+            }
+            Some(Fd::Std(_)) => ok(0),
+            None => {
+                set_errno(ctx, memory, EBADF);
+                signed(-1)
+            }
+        },
+        "_filelength" | "_filelengthi64" => match fd_of(ctx, p(0) as i32).and_then(|fd| match fd {
+            Fd::File(handle) => crt::file_size(ctx, handle),
+            Fd::Std(_) => None,
+        }) {
+            Some(size) => ok(size),
+            None => {
+                set_errno(ctx, memory, EBADF);
+                signed(-1)
+            }
+        },
+        "_fstat64" => match fd_of(ctx, p(0) as i32) {
+            Some(Fd::File(handle)) => {
+                let metadata = ctx.shared.borrow().files.get(&handle).and_then(|f| f.metadata().ok());
+                match metadata {
+                    Some(metadata) => {
+                        write_stat(memory, p(1), &metadata, false);
+                        ok(0)
+                    }
+                    // A pipe: a FIFO.
+                    None => {
+                        character_device(memory, p(1), 0x1000);
+                        ok(0)
+                    }
+                }
+            }
+            Some(Fd::Std(_)) => {
+                character_device(memory, p(1), 0x2000);
+                ok(0)
+            }
+            None => {
+                set_errno(ctx, memory, EBADF);
+                signed(-1)
+            }
+        },
+        // ── The file-creation mask ──
+        "_umask" => {
+            let previous = state(ctx, |s| std::mem::replace(&mut s.umask, p(0) & 0x180));
+            ok(previous as u64)
+        }
+        "_umask_s" => {
+            if p(0) & !0x180 != 0 {
+                return ok(EINVAL as u64);
+            }
+            let previous = state(ctx, |s| std::mem::replace(&mut s.umask, p(0)));
+            if p(1) != 0 {
+                let _ = memory.write_u32(p(1), previous);
+            }
+            ok(0)
+        }
+        "_get_fmode" => {
+            let mode = static_block(ctx, memory, "fmode", 4);
+            let value = memory.read_u32(mode).unwrap_or(0);
+            if p(0) != 0 {
+                let _ = memory.write_u32(p(0), value);
+            }
+            ok(0)
+        }
+        // ── Paths ──
+        "_unlink" => same(memory, "remove", &[arg(0)]),
+        "_wunlink" => same(memory, "_wremove", &[arg(0)]),
+        "_rmdir" | "_wmkdir" => {
+            let wide = name == "_wmkdir";
+            let path = path_arg(memory, arg(0), wide);
+            let op = if wide { FileOp::CreateFolder } else { FileOp::Delete };
+            let result = crt::resolve(ctx, &path, op).map(|host| if wide { std::fs::create_dir(host) } else { std::fs::remove_dir(host) });
+            match result {
+                Ok(Ok(())) => ok(0),
+                Ok(Err(error)) => {
+                    let code = match error.kind() {
+                        std::io::ErrorKind::AlreadyExists => 17, // EEXIST
+                        std::io::ErrorKind::NotFound => ENOENT,
+                        _ => EACCES,
+                    };
+                    set_errno(ctx, memory, code);
+                    signed(-1)
+                }
+                Err(_) => {
+                    set_errno(ctx, memory, EACCES);
+                    signed(-1)
+                }
+            }
+        }
+        "rename" => {
+            let (from, to) = (path_arg(memory, arg(0), false), path_arg(memory, arg(1), false));
+            match (crt::resolve(ctx, &from, FileOp::Delete), crt::resolve(ctx, &to, FileOp::Write)) {
+                (Ok(from), Ok(to)) if std::fs::rename(&from, &to).is_ok() => ok(0),
+                (Err(_), _) | (_, Err(_)) => {
+                    set_errno(ctx, memory, EACCES);
+                    signed(-1)
+                }
+                _ => {
+                    set_errno(ctx, memory, ENOENT);
+                    signed(-1)
+                }
+            }
+        }
+        "_mktemp" | "_wmktemp" => {
+            // The template's trailing XXXXXX made into a name not in use.
+            let wide = name == "_wmktemp";
+            let template = units_at(memory, arg(0), wide);
+            let pid = ctx.shared.borrow().pid;
+            let Some(name) = temporary_name(&template, pid, |candidate| {
+                let path = unicode::wide_to_ansi(candidate);
+                crt::host_path_in(ctx, &path).is_some_and(|host| host.exists())
+            }) else {
+                set_errno(ctx, memory, EINVAL);
+                return ok(0);
+            };
+            write_units(memory, p(0), &name, wide, true);
+            ok(arg(0))
+        }
+        _ => None,
+    }
+}
+
+/// MSVCRT's `_iob` (`__iob_func`): its three standard streams as one
+/// array of `FILE`s (48 bytes each in x64, 32 in 32-bit code), which
+/// MinGW's `stdout` (`&__iob_func()[1]`) indexes. Each is a stream of
+/// its own on the standard descriptor, `_file` where MSVCRT keeps it.
+pub(crate) fn msvcrt_iob(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
+    if let Some(va) = state(ctx, |s| s.statics.get("msvcrt_iob").copied()) {
+        return va;
+    }
+    let (size, file_at) = if memory.ptr_size() == 8 { (48, 0x1C) } else { (32, 0x10) };
+    let base = alloc(ctx, 3 * size as u64);
+    let _ = memory.write_bytes(base, &vec![0u8; 3 * size as usize]);
+    for index in 0..3u32 {
+        let file = base + index * size;
+        let _ = memory.write_u32(file + file_at, index);
+        state(ctx, |s| s.streams.insert(file, Stream { fd: index as i32, ..Stream::default() }));
+    }
+    state(ctx, |s| s.statics.insert("msvcrt_iob".into(), base));
+    base
+}
+
+/// A line of at most `limit` bytes from a stream, its newline kept.
+fn read_line(ctx: &ApiContext, file: u64, limit: usize) -> Vec<u8> {
+    let mut line = Vec::new();
+    while line.len() < limit {
+        let byte = stream_read(ctx, file, 1);
+        let Some(&b) = byte.first() else { break };
+        line.push(b);
+        if b == b'\n' {
+            break;
+        }
+    }
+    line
+}
+
+/// Another descriptor for what `fd` is: its own handle to an open file.
+fn duplicate(ctx: &ApiContext, fd: Fd) -> Fd {
+    let Fd::File(handle) = fd else { return fd };
+    if crt::is_null_handle(ctx, handle) {
+        return crt::open_file(ctx, b"NUL", true, true, false, false, false).map_or(fd, Fd::File);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    match shared.files.get(&handle).and_then(|f| f.try_clone().ok()) {
+        Some(file) => {
+            let copy = shared.alloc_handle() | 0x0070_0000;
+            shared.files.insert(copy, file);
+            Fd::File(copy)
+        }
+        // A pipe: the same handle.
+        None => fd,
+    }
+}
+
+/// A `struct _stat64` for a device or pipe (`mode`: `_S_IFCHR`, `_S_IFIFO`).
+fn character_device(memory: &mut dyn GuestMemory, va: u32, mode: u16) {
+    let mut bytes = [0u8; 56];
+    bytes[6..8].copy_from_slice(&(mode | 0x1B6).to_le_bytes());
+    bytes[8..10].copy_from_slice(&1u16.to_le_bytes());
+    let _ = memory.write_bytes(va, &bytes);
+}
+
+/// `_mktemp`'s name: the template's six trailing X's become a letter and
+/// the process's number, the first letter from 'a' whose name `taken`
+/// says is free.
+fn temporary_name(template: &[u16], pid: u32, taken: impl Fn(&[u16]) -> bool) -> Option<Vec<u16>> {
+    let x = b'X' as u16;
+    if template.len() < 6 || template[template.len() - 6..].iter().any(|&u| u != x) {
+        return None;
+    }
+    let stem = &template[..template.len() - 6];
+    let number: Vec<u16> = format!("{:05}", pid % 100_000).encode_utf16().collect();
+    (b'a'..=b'z').map(|letter| {
+        let mut name = stem.to_vec();
+        name.push(letter as u16);
+        name.extend_from_slice(&number);
+        name
+    }).find(|name| !taken(name))
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    use super::super::tests::Sparse;
+
+    fn value(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u64]) -> u64 {
+        super::super::call(ctx, memory, name, args).unwrap().wide.unwrap()
+    }
+
+    #[test]
+    fn characters_come_back_and_errors_clear() {
+        // Python reads with getc after ungetc; clearerr resets the flags.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let file = value(&ctx, &mut m, "__acrt_iob_func", &[0]);
+        assert_eq!(value(&ctx, &mut m, "ungetc", &[b'x' as u64, file]), b'x' as u64);
+        assert_eq!(value(&ctx, &mut m, "getc", &[file]), b'x' as u64);
+        update_stream(&ctx, file, |s| {
+            s.eof = true;
+            s.error = true;
+        });
+        assert_eq!(value(&ctx, &mut m, "feof", &[file]), 1);
+        value(&ctx, &mut m, "clearerr", &[file]);
+        assert_eq!((value(&ctx, &mut m, "feof", &[file]), value(&ctx, &mut m, "ferror", &[file])), (0, 0));
+    }
+
+    #[test]
+    fn dup2_points_a_descriptor_where_another_is() {
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        assert_eq!(value(&ctx, &mut m, "_dup2", &[2, 7]), 0);
+        assert!(matches!(fd_of(&ctx, 7), Some(Fd::Std(2))));
+        assert_eq!(value(&ctx, &mut m, "_dup2", &[40, 7]) as i64, -1, "no such descriptor");
+        assert_eq!(value(&ctx, &mut m, "_lseeki64", &[1, 0, 1]) as i64, -1, "the console has no position");
+        assert_eq!(value(&ctx, &mut m, "_lseeki64", &[41, 0, 1]) as i64, -1);
+        assert_eq!(value(&ctx, &mut m, "_commit", &[1]), 0);
+        assert_eq!(value(&ctx, &mut m, "_locking", &[1, 0, 10]), 0);
+    }
+
+    #[test]
+    fn the_file_creation_mask() {
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        assert_eq!(value(&ctx, &mut m, "_umask", &[0x80]), 0);
+        assert_eq!(value(&ctx, &mut m, "_umask", &[0]), 0x80);
+        assert_eq!(value(&ctx, &mut m, "_umask_s", &[0x100, 0x500]), 0);
+        assert_eq!(m.read_u32(0x500), Some(0));
+    }
+
+    #[test]
+    fn msvcrt_streams_are_one_array() {
+        // MinGW's stdout is &__iob_func()[1]: 48 bytes on in x64.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let base = msvcrt_iob(&ctx, &mut m);
+        assert_eq!(msvcrt_iob(&ctx, &mut m), base, "made once");
+        for index in 0..3u32 {
+            let file = base + 48 * index;
+            assert_eq!(m.read_u32(file + 0x1C), Some(index), "_file");
+            assert_eq!(value(&ctx, &mut m, "_fileno", &[file as u64]), index as u64);
+        }
+    }
+
+    #[test]
+    fn mktemp_fills_the_six_xs_with_a_free_name() {
+        let template: Vec<u16> = "tmpXXXXXX".encode_utf16().collect();
+        let first = temporary_name(&template, 7, |_| false).unwrap();
+        assert_eq!(first.len(), template.len());
+        assert_eq!(String::from_utf16_lossy(&first[..4]), "tmpa");
+        // 'a' taken: the next letter.
+        let second = temporary_name(&template, 7, |name| name[3] == b'a' as u16).unwrap();
+        assert_eq!(second[3], b'b' as u16);
+        assert_eq!(temporary_name(&"tmpXX".encode_utf16().collect::<Vec<_>>(), 7, |_| false), None);
+    }
+}

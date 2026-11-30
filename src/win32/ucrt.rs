@@ -21,6 +21,12 @@ use crate::{
     win32::{crt, read_cstr, security::FileOp, unicode, ApiContext, ApiOutcome, GuestMemory},
 };
 
+mod io;
+mod runtime;
+
+pub(crate) use io::msvcrt_iob;
+pub(crate) use runtime::{release_scratch, scratch, static_slot, static_text};
+
 const EINVAL: u32 = 22;
 const ERANGE: u32 = 34;
 const ENOENT: u32 = 2;
@@ -60,6 +66,12 @@ pub struct State {
     /// (address, bytes used).
     pub(crate) native: HashMap<String, u32>,
     pub(crate) native_page: Option<(u32, u32)>,
+    /// `signal`'s handlers, by signal.
+    signals: HashMap<u32, u64>,
+    /// `_set_thread_local_invalid_parameter_handler`'s handler.
+    thread_parameter_handler: u64,
+    /// `_umask`'s mask.
+    umask: u32,
 }
 
 /// The maths functions and how many arguments each takes: their
@@ -72,7 +84,7 @@ fn math_args(name: &str) -> Option<usize> {
         | "logf" | "log10" | "log10f" | "log2" | "log2f" | "log1p" | "log1pf" | "cbrt" | "cbrtf" | "ceil" | "ceilf"
         | "floor" | "floorf" | "trunc" | "truncf" | "round" | "roundf" | "rint" | "rintf" | "nearbyint"
         | "nearbyintf" | "lrint" | "lrintf" | "llrint" | "llrintf" | "lround" | "lroundf" | "llround" | "llroundf"
-        | "llroundl" | "ilogb" | "ilogbf" | "erff" | "erf" | "lgamma" | "lgammaf" | "lgammal" | "_dclass"
+        | "llroundl" | "ilogb" | "ilogbf" | "erff" | "erf" | "erfc" | "erfcf" | "lgamma" | "lgammaf" | "lgammal" | "_dclass"
         | "_fdclass" | "_ldclass" | "_dsign" | "_fdsign" | "_ldsign" | "_isnan" | "_finite" | "_fpclass" => 1,
         "atan2" | "atan2f" | "pow" | "powf" | "fmod" | "fmodf" | "hypot" | "_hypot" | "_hypotf" | "copysign"
         | "copysignf" | "fmax" | "fmaxf" | "fmin" | "fminf" | "remainder" | "remainderf" | "nextafter"
@@ -141,7 +153,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoull" | "_wcstoui64" | "_i64toa" | "_ui64toa" | "wcstombs"
         | "wcstok_s" | "_wcsicmp_l" | "strerror_s" | "_wfullpath" | "_fullpath" | "_read"
         | "memcpy" | "memmove" | "memset" | "memcmp" | "memchr"
-        | "_write" | "_lseek" | "_wgetdcwd" | "_fsopen" | "_wfsopen" | "freopen" | "fseek" | "_fseeki64" | "fgets"
+        | "_write" | "_lseek" | "_wgetdcwd" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" | "fseek" | "_fseeki64" | "fgets"
         | "_wassert" | "_controlfp_s" | "lldiv" | "imaxdiv" | "_mbsdec"
         | "_open" | "_wopen" => 3,
         "_mbsinc" => 1,
@@ -158,7 +170,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "_seh_filter_exe" | "_seh_filter_dll" => 2,
         "getenv_s" | "_wgetenv_s" | "memcpy_s" | "wmemcpy_s" | "strncpy_s" | "wcsncpy_s" => 4,
         "_makepath_s" | "_wsopen_dispatch" => 6,
-        _ => return None,
+        _ => return io::arg_count(name).or_else(|| runtime::arg_count(name)),
     })
 }
 
@@ -1527,10 +1539,26 @@ fn argv(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -> (u32, u32
     (table, args.len() as u32)
 }
 
+/// The environment as the C library hands it to `main` (`_environ`,
+/// `__wgetmainargs`): `NAME=value` strings of the process's variables at
+/// start-up, then NULL. MinGW programs (Git) take their whole environment
+/// from it.
 fn environment(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -> u32 {
     let key = if wide { "wenviron" } else { "environ" };
+    if let Some(table) = state(ctx, |s| s.statics.get(key).copied()) {
+        return table;
+    }
     let size = memory.ptr_size();
-    static_block(ctx, memory, key, size * 2)
+    let variables = crate::win32::env::block(ctx);
+    let table = alloc(ctx, (variables.len() as u64 + 1) * size as u64);
+    for (index, variable) in variables.iter().enumerate() {
+        let units: Vec<u16> = variable.encode_utf16().collect();
+        let text = if wide { static_wstr(ctx, memory, &units) } else { static_cstr(ctx, memory, &unicode::wide_to_ansi(&units)) };
+        let _ = memory.write_ptr(table + index as u32 * size, text as u64);
+    }
+    let _ = memory.write_ptr(table + variables.len() as u32 * size, 0);
+    state(ctx, |s| s.statics.insert(key.into(), table));
+    table
 }
 
 // ── Calls ────────────────────────────────────────────────────────────────
@@ -1704,10 +1732,16 @@ fn classify(value: f64) -> i32 {
 }
 
 fn erf(x: f64) -> f64 {
+    let y = 1.0 - erfc(x.abs());
+    if x < 0.0 { -y } else { y }
+}
+
+/// 1 - erf(x), computed directly so that it keeps its precision far out.
+fn erfc(x: f64) -> f64 {
     // Abramowitz and Stegun 7.1.26.
     let t = 1.0 / (1.0 + 0.3275911 * x.abs());
-    let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * (-x * x).exp();
-    if x < 0.0 { -y } else { y }
+    let y = (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * (-x * x).exp();
+    if x < 0.0 { 2.0 - y } else { y }
 }
 
 fn lgamma(x: f64) -> f64 {
@@ -1807,6 +1841,8 @@ fn math(memory: &mut dyn GuestMemory, name: &str) -> Option<Option<u64>> {
         "rintf" | "nearbyintf" => single(memory, f32::round_ties_even),
         "erf" => double(memory, erf),
         "erff" => single(memory, |x| erf(x as f64) as f32),
+        "erfc" => double(memory, erfc),
+        "erfcf" => single(memory, |x| erfc(x as f64) as f32),
         "lgamma" | "lgammal" => double(memory, lgamma),
         "lgammaf" => single(memory, |x| lgamma(x as f64) as f32),
         "atan2" => double2(memory, f64::atan2),
@@ -3000,7 +3036,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         // ── Streams ──
-        "fopen" | "_wfopen" | "_fsopen" | "_wfsopen" | "freopen" => {
+        "fopen" | "_wfopen" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" => {
             let wide = name.starts_with("_w");
             let path = path_arg(memory, arg(0), wide);
             let mode = path_arg(memory, arg(1), wide);
@@ -3008,14 +3044,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_errno(ctx, memory, EINVAL);
                 return ok(0);
             };
-            if name == "freopen" {
+            if name.ends_with("freopen") {
                 if let Some(old) = stream(ctx, arg(2)) {
                     close_fd(ctx, old.fd);
                 }
             }
             match open_path(ctx, &path, flags) {
                 Ok(fd) => {
-                    if name == "freopen" {
+                    if name.ends_with("freopen") {
                         update_stream(ctx, arg(2), |s| *s = Stream { fd, ..Stream::default() });
                         ok(arg(2))
                     } else {
@@ -3292,7 +3328,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(p(0) + size, &[0]);
             ok(0)
         }
-        _ => None,
+        _ => io::call(ctx, memory, name, a).or_else(|| runtime::call(ctx, memory, name, a)),
     }
 }
 
@@ -3394,7 +3430,7 @@ mod tests {
 
     /// Memory anywhere, made as it is written.
     #[derive(Default)]
-    struct Sparse(std::collections::BTreeMap<u32, u8>);
+    pub(super) struct Sparse(std::collections::BTreeMap<u32, u8>);
     impl GuestMemory for Sparse {
         fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
             Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
