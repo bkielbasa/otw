@@ -189,6 +189,8 @@ impl Shell {
             ("Screen resolution", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
             ("Date and time", Command::Settings(Some(super::settings::Section::DateTime)), Builtin::Clock),
             ("Time zone", Command::Settings(Some(super::settings::Section::DateTime)), Builtin::Clock),
+            ("Network", Command::Settings(Some(super::settings::Section::Network)), Builtin::Network),
+            ("Proxy settings", Command::Settings(Some(super::settings::Section::Network)), Builtin::Network),
             ("About this computer", Command::Settings(Some(super::settings::Section::About)), Builtin::Computer),
             ("Updates", Command::Settings(Some(super::settings::Section::Updates)), Builtin::Update),
             ("Check for updates", Command::Settings(Some(super::settings::Section::Updates)), Builtin::Update),

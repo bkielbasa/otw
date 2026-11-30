@@ -26,6 +26,7 @@ mod form;
 pub mod icons;
 pub mod launch;
 pub mod login;
+pub mod network;
 pub mod personalise;
 pub mod popup;
 pub mod search;
@@ -587,6 +588,8 @@ enum Pending {
     Updates,
     /// Change the clock and the time zone (Settings' Date and time).
     DateTime,
+    /// Change the network's settings (Settings' Network).
+    Network,
 }
 
 /// Explorer operations that can go on with an administrator's rights.
@@ -1361,6 +1364,7 @@ impl Shell {
             Pending::Answer(request) => self.answer_prompt(request.id, 0),
             Pending::Updates => self.updates_approved(),
             Pending::DateTime => self.unlock_datetime(),
+            Pending::Network => self.unlock_network(),
         }
     }
 
@@ -2934,17 +2938,34 @@ impl Shell {
 
     /// The notification area: icons, then the clock (date and time), at
     /// the right.
-    /// Slots before the programs' icons: OTW's own update icon.
+    /// Slots before the programs' icons: OTW's own update icon, then the
+    /// network's (on a computer with a network card).
     fn own_tray_icons(&self) -> i32 {
-        i32::from(self.updates.attention().is_some() && self.login.is_none())
+        i32::from(self.updates.attention().is_some() && self.login.is_none()) + i32::from(self.network_icon().is_some())
     }
 
     /// OTW's update icon in the notification area, when it shows.
     fn update_icon_rect(&self) -> Option<Rect> {
-        (self.own_tray_icons() > 0).then(|| {
+        (self.updates.attention().is_some() && self.login.is_none()).then(|| {
             let tray = self.tray_rect();
             Rect::sized(tray.left + 6, tray.top + (tray.height() - 16) / 2, 16, 16)
         })
+    }
+
+    /// Whether the network icon shows, and if the computer is connected.
+    fn network_icon(&self) -> Option<bool> {
+        if self.login.is_some() {
+            return None;
+        }
+        network::tray_state()
+    }
+
+    /// The network's icon, after the update icon.
+    fn network_icon_rect(&self) -> Option<Rect> {
+        self.network_icon()?;
+        let tray = self.tray_rect();
+        let slot = i32::from(self.update_icon_rect().is_some());
+        Some(Rect::sized(tray.left + 6 + slot * TRAY_SLOT, tray.top + (tray.height() - 16) / 2, 16, 16))
     }
 
     fn tray_rect(&self) -> Rect {
@@ -3328,6 +3349,10 @@ impl Shell {
         if self.update_icon_rect().is_some_and(|r| r.contains(x, y)) {
             self.toast = None;
             self.open_settings(settings::Section::Updates);
+            return PointerOutcome::Handled;
+        }
+        if self.network_icon_rect().is_some_and(|r| r.contains(x, y)) {
+            self.open_settings(settings::Section::Network);
             return PointerOutcome::Handled;
         }
         if let Some(index) = (0..self.tray.len()).find(|&i| self.tray_icon_rect(i).contains(x, y)) {
@@ -4413,6 +4438,7 @@ impl Shell {
         (0..self.tray.len())
             .find(|&i| self.tray_icon_rect(i).contains(x, y))
             .or_else(|| self.update_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 1))
+            .or_else(|| self.network_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 2))
             .or_else(|| self.clock_rect().contains(x, y).then_some(usize::MAX))
     }
 
@@ -4420,6 +4446,9 @@ impl Shell {
         let tray = self.tray_rect();
         if let Some(rect) = self.update_icon_rect() {
             icons::draw(p, &icons::builtin(Builtin::Update), rect.left, rect.top, 16, false);
+        }
+        if let (Some(rect), Some(on)) = (self.network_icon_rect(), self.network_icon()) {
+            icons::draw(p, &icons::builtin(if on { Builtin::Network } else { Builtin::NoNetwork }), rect.left, rect.top, 16, false);
         }
         for (index, item) in self.tray.iter().enumerate() {
             let rect = self.tray_icon_rect(index);
@@ -4457,6 +4486,7 @@ impl Shell {
         let tip = match self.hover_target() {
             Some(usize::MAX) => format.long_date(weekday, day, month, year),
             Some(index) if index == usize::MAX - 1 => self.updates.attention().unwrap_or_default(),
+            Some(index) if index == usize::MAX - 2 => network::tray_tip(),
             Some(index) => self
                 .tray
                 .get(index)

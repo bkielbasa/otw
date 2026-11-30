@@ -1128,6 +1128,64 @@ fn run_as_administrator_from_explorer_and_the_menu_search() {
 }
 
 #[test]
+fn the_network_page_sets_a_static_address_after_asking_and_the_tray_shows_the_network() {
+    use crate::platform::netcard::CardStatus;
+    use crate::win32::netcfg;
+    use std::net::Ipv4Addr;
+    let mut f = fixture("network");
+    let qemu = CardStatus {
+        driver: "virtio-net".into(),
+        mac: [0x52, 0x54, 0, 0x12, 0x34, 0x56],
+        link: true,
+        dhcp: true,
+        address: Some((Ipv4Addr::new(10, 0, 2, 15), 24)),
+        gateway: Some(Ipv4Addr::new(10, 0, 2, 2)),
+        dns: vec![Ipv4Addr::new(10, 0, 2, 3)],
+        ..CardStatus::default()
+    };
+    netcfg::set_test_cards(Some(vec![qemu.clone()]));
+    network::forget_tray();
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    // The taskbar's icon: connected; it opens the page.
+    let icon = f.shell.network_icon_rect().expect("a card: the icon shows");
+    assert_eq!(f.shell.network_icon(), Some(true));
+    click(&mut f.shell, center(icon));
+    let page = f.shell.settings().unwrap().network.as_ref().expect("the Network page");
+    assert!(!page.unlocked);
+    let tab = page.tab_rect(network::Tab::Addresses);
+    click(&mut f.shell, center(tab));
+    let manual = f.shell.settings().unwrap().network.as_ref().unwrap().choice_rect(0, true, 140);
+    click(&mut f.shell, center(manual));
+    assert!(f.shell.elevation_shown().is_some(), "an administrator is asked");
+    press(&mut f.shell, Key::Char('y'));
+    let page = f.shell.settings().unwrap().network.as_ref().unwrap();
+    assert!(page.unlocked);
+    let (manual, address, apply) = (page.choice_rect(0, true, 140), page.field_rect(network::Field::Address).unwrap(), page.action_rect());
+    click(&mut f.shell, center(manual));
+    click(&mut f.shell, center(address));
+    f.shell.key(Key::Char('a'), Mods { ctrl: true, ..Mods::default() });
+    type_text(&mut f.shell, "10.0.2.50");
+    click(&mut f.shell, center(apply));
+    let page = f.shell.settings().unwrap().network.as_ref().unwrap();
+    assert_eq!(page.message.as_ref().map(|m| m.1), Some(false), "{:?}", page.message);
+    // Kept where Windows keeps it, and on the card at once.
+    let kept = netcfg::load(&netcfg::guid(&qemu.mac));
+    assert_eq!(kept.config.address, Some((Ipv4Addr::new(10, 0, 2, 50), 24)));
+    assert_eq!(kept.config.dns, vec![Ipv4Addr::new(10, 0, 2, 3)]);
+    assert_eq!(netcfg::cards()[0].address, Some((Ipv4Addr::new(10, 0, 2, 50), 24)));
+    // No cable: the icon says so.
+    netcfg::set_test_cards(Some(vec![CardStatus { link: false, ..qemu }]));
+    network::forget_tray();
+    assert_eq!(f.shell.network_icon(), Some(false));
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    netcfg::set_test_cards(None);
+    network::forget_tray();
+    end_accounts();
+}
+
+#[test]
 fn the_date_and_time_page_changes_the_clock_only_for_an_administrator() {
     use crate::win32::clock::{self, sntp, zone};
     let mut f = fixture("datetime");

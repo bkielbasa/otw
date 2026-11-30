@@ -1,0 +1,917 @@
+//! The Network page of the Settings window, in four tabs: the card's
+//! status; its addresses (automatic or set by hand) and name servers; the
+//! computer's name, the hosts file and the DNS cache; the proxy.
+//!
+//! The addresses, the computer's name and the hosts file are the
+//! computer's: they change once an administrator agreed ("Change
+//! settings"). The proxy is the user's own (and, with an administrator's
+//! rights, WinHTTP's default too); anyone may flush the DNS cache. The
+//! page changes nothing itself: it gives [`Outcome`]s for the shell.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::net::Ipv4Addr;
+
+use super::form::{self, BUTTON_H, FIELD_H};
+use super::{bytes, fit, Edit, Key, Mods};
+use crate::platform::netcard::{CardConfig, CardStatus};
+use crate::win32::gfx::Rect;
+use crate::win32::netcfg::{self, proxy::ProxySettings, Settings};
+use crate::win32::theme;
+use crate::win32::user::Painter;
+
+const ROW: i32 = 22;
+const LABEL: i32 = 150;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Status,
+    Addresses,
+    Names,
+    Proxy,
+}
+
+pub const TABS: [Tab; 4] = [Tab::Status, Tab::Addresses, Tab::Names, Tab::Proxy];
+
+impl Tab {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Status => "Status",
+            Self::Addresses => "Addresses",
+            Self::Names => "Names",
+            Self::Proxy => "Proxy",
+        }
+    }
+}
+
+/// The text fields, by what they hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Address,
+    Mask,
+    Gateway,
+    Dns1,
+    Dns2,
+    Suffix,
+    Name,
+    Server,
+    Bypass,
+    Script,
+}
+
+const FIELDS: usize = 10;
+
+/// How the proxy is chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProxyMode {
+    None,
+    Manual,
+    Script,
+}
+
+/// What a click or key asks the shell to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Nothing,
+    Redraw,
+    Unlock,
+    /// Keep and apply card `index`'s settings.
+    Apply(usize, Settings),
+    Rename(String),
+    EditHosts,
+    FlushDns,
+    SaveProxy(ProxySettings),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    Unlock,
+    Tab(Tab),
+    Dhcp(bool),
+    DnsAuto(bool),
+    Field(Field),
+    Apply,
+    Rename,
+    EditHosts,
+    FlushDns,
+    Proxy(ProxyMode),
+    SaveProxy,
+}
+
+pub struct Page {
+    pub rect: Rect,
+    pub unlocked: bool,
+    pub tab: Tab,
+    pub cards: Vec<CardStatus>,
+    /// The first card's settings as kept, and as being edited.
+    pub settings: Settings,
+    pub dhcp: bool,
+    pub dns_auto: bool,
+    pub proxy: ProxyMode,
+    pub fields: Vec<Edit>,
+    pub focus: Option<Field>,
+    pub computer: String,
+    /// Entries in the hosts file, and names in the DNS cache.
+    pub hosts: usize,
+    pub cached: usize,
+    pub message: Option<(String, bool)>,
+}
+
+fn field_index(field: Field) -> usize {
+    field as usize
+}
+
+fn text_of(address: Option<Ipv4Addr>) -> String {
+    address.map(|a| a.to_string()).unwrap_or_default()
+}
+
+/// A typed address: None when empty, Err when it is not one.
+fn address(text: &str, what: &str) -> Result<Option<Ipv4Addr>, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    text.parse().map(Some).map_err(|_| format!("The {what} \"{text}\" is not an address (four numbers with dots)."))
+}
+
+impl Page {
+    pub fn new(rect: Rect, unlocked: bool) -> Self {
+        Self {
+            rect,
+            unlocked,
+            tab: Tab::Status,
+            cards: Vec::new(),
+            settings: Settings::default(),
+            dhcp: true,
+            dns_auto: true,
+            proxy: ProxyMode::None,
+            fields: vec![Edit::default(); FIELDS],
+            focus: None,
+            computer: String::new(),
+            hosts: 0,
+            cached: 0,
+            message: None,
+        }
+    }
+
+    pub fn field(&self, field: Field) -> &Edit {
+        &self.fields[field_index(field)]
+    }
+
+    fn set_field(&mut self, field: Field, text: &str) {
+        self.fields[field_index(field)] = Edit::new(text, false);
+    }
+
+    /// What the computer has now: the cards, the first card's settings
+    /// (the fields show them, or what the card has from DHCP), the name,
+    /// the proxy.
+    pub fn show(&mut self, cards: Vec<CardStatus>, settings: Settings, computer: &str, proxy: &ProxySettings) {
+        let card = cards.first().cloned().unwrap_or_default();
+        self.dhcp = settings.config.dhcp;
+        self.dns_auto = settings.config.dns.is_empty();
+        let (address, prefix) = settings.config.address.or(card.address).map_or((None, None), |(a, p)| (Some(a), Some(p)));
+        self.set_field(Field::Address, &text_of(address));
+        self.set_field(Field::Mask, &text_of(prefix.map(netcfg::mask)));
+        self.set_field(Field::Gateway, &text_of(settings.config.gateway.or(card.gateway)));
+        let dns = if self.dns_auto { card.dns.clone() } else { settings.config.dns.clone() };
+        self.set_field(Field::Dns1, &text_of(dns.first().copied()));
+        self.set_field(Field::Dns2, &text_of(dns.get(1).copied()));
+        self.set_field(Field::Suffix, &settings.suffix);
+        self.set_field(Field::Name, computer);
+        self.proxy = if proxy.enabled && proxy.server.is_some() {
+            ProxyMode::Manual
+        } else if proxy.autoconfig.is_some() {
+            ProxyMode::Script
+        } else {
+            ProxyMode::None
+        };
+        self.set_field(Field::Server, proxy.server.as_deref().unwrap_or(""));
+        self.set_field(Field::Bypass, proxy.bypass.as_deref().unwrap_or(""));
+        self.set_field(Field::Script, proxy.autoconfig.as_deref().unwrap_or(""));
+        self.computer = computer.to_string();
+        self.settings = settings;
+        self.cards = cards;
+        self.focus = None;
+    }
+
+    /// The card's state only (each moment), the fields as they are.
+    pub fn refresh(&mut self, cards: Vec<CardStatus>, cached: usize) -> bool {
+        let changed = cards != self.cards || cached != self.cached;
+        self.cards = cards;
+        self.cached = cached;
+        changed
+    }
+
+    /// The settings the Addresses tab's fields say, or why they cannot be.
+    pub fn typed_settings(&self) -> Result<Settings, String> {
+        let get = |f: Field| self.field(f).text.clone();
+        let mut config = CardConfig { dhcp: self.dhcp, ..CardConfig::default() };
+        if !self.dhcp {
+            let ip = address(&get(Field::Address), "address")?.ok_or("Type the computer's address.")?;
+            let mask = address(&get(Field::Mask), "subnet mask")?.ok_or("Type the subnet mask (such as 255.255.255.0).")?;
+            let prefix = netcfg::prefix(mask).ok_or(format!("{mask} is not a subnet mask."))?;
+            config.address = Some((ip, prefix));
+            config.gateway = address(&get(Field::Gateway), "gateway")?;
+        }
+        if !self.dns_auto {
+            for field in [Field::Dns1, Field::Dns2] {
+                if let Some(server) = address(&get(field), "name server")? {
+                    config.dns.push(server);
+                }
+            }
+            if config.dns.is_empty() {
+                return Err("Type a name server, or let DHCP give them.".into());
+            }
+        }
+        let settings = Settings { config, suffix: get(Field::Suffix).trim().to_string() };
+        settings.check()?;
+        Ok(settings)
+    }
+
+    pub fn typed_proxy(&self) -> Result<ProxySettings, String> {
+        let value = |f: Field| Some(self.field(f).text.trim().to_string()).filter(|t| !t.is_empty());
+        let settings = match self.proxy {
+            ProxyMode::None => ProxySettings::default(),
+            ProxyMode::Manual => ProxySettings { enabled: true, server: value(Field::Server), bypass: value(Field::Bypass), autoconfig: None },
+            ProxyMode::Script => ProxySettings { autoconfig: value(Field::Script).or_else(|| Some(String::new())), ..ProxySettings::default() },
+        };
+        if self.proxy == ProxyMode::Script && settings.autoconfig.as_deref() == Some("") {
+            return Err("Type the setup script's address.".into());
+        }
+        settings.check()?;
+        Ok(settings)
+    }
+
+    // ── Layout ───────────────────────────────────────────────────────────
+
+    fn left(&self) -> i32 {
+        self.rect.left + 18
+    }
+
+    fn top(&self) -> i32 {
+        self.rect.top + 14
+    }
+
+    pub fn unlock_rect(&self) -> Rect {
+        Rect::sized(self.rect.right - 18 - 150, self.top(), 150, BUTTON_H)
+    }
+
+    pub fn tab_rect(&self, tab: Tab) -> Rect {
+        let index = TABS.iter().position(|&t| t == tab).unwrap_or(0) as i32;
+        Rect::sized(self.left() + index * 98, self.top() + 44, 92, BUTTON_H)
+    }
+
+    /// Where a tab's content starts.
+    fn body(&self) -> i32 {
+        self.top() + 44 + BUTTON_H + 22
+    }
+
+    fn field_left(&self) -> i32 {
+        self.left() + LABEL
+    }
+
+    /// Row `n` of a tab's form.
+    fn form_row(&self, n: i32) -> i32 {
+        self.body() + n * (FIELD_H + 8)
+    }
+
+    pub fn choice_rect(&self, row: i32, second: bool, width: i32) -> Rect {
+        Rect::sized(self.field_left() + if second { width + 6 } else { 0 }, self.form_row(row), width, BUTTON_H)
+    }
+
+    pub fn field_rect(&self, field: Field) -> Option<Rect> {
+        let width = (self.rect.right - 18 - self.field_left()).min(260);
+        let row = match (self.tab, field) {
+            (Tab::Addresses, Field::Address) => 1,
+            (Tab::Addresses, Field::Mask) => 2,
+            (Tab::Addresses, Field::Gateway) => 3,
+            (Tab::Addresses, Field::Dns1) => 5,
+            (Tab::Addresses, Field::Dns2) => 6,
+            (Tab::Addresses, Field::Suffix) => 7,
+            (Tab::Names, Field::Name) => 0,
+            (Tab::Proxy, Field::Server) => 1,
+            (Tab::Proxy, Field::Bypass) => 2,
+            (Tab::Proxy, Field::Script) => 3,
+            _ => return None,
+        };
+        Some(Rect::sized(self.field_left(), self.form_row(row), width, FIELD_H))
+    }
+
+    /// The tab's button (Apply, Rename, Save).
+    pub fn action_rect(&self) -> Rect {
+        let row = match self.tab {
+            Tab::Addresses => 8,
+            Tab::Names => 1,
+            _ => 4,
+        };
+        Rect::sized(self.field_left(), self.form_row(row) + 4, 100, BUTTON_H)
+    }
+
+    pub fn edit_hosts_rect(&self) -> Rect {
+        Rect::sized(self.field_left(), self.form_row(3), 130, BUTTON_H)
+    }
+
+    pub fn flush_rect(&self) -> Rect {
+        Rect::sized(self.field_left(), self.form_row(5), 130, BUTTON_H)
+    }
+
+    fn fields_of_tab(&self) -> &'static [Field] {
+        match self.tab {
+            Tab::Status => &[],
+            Tab::Addresses => &[Field::Address, Field::Mask, Field::Gateway, Field::Dns1, Field::Dns2, Field::Suffix],
+            Tab::Names => &[Field::Name],
+            Tab::Proxy => &[Field::Server, Field::Bypass, Field::Script],
+        }
+    }
+
+    pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
+        if !self.unlocked && self.unlock_rect().contains(x, y) {
+            return Some(Hit::Unlock);
+        }
+        if let Some(&tab) = TABS.iter().find(|&&t| self.tab_rect(t).contains(x, y)) {
+            return Some(Hit::Tab(tab));
+        }
+        if let Some(&field) = self.fields_of_tab().iter().find(|&&f| self.field_rect(f).is_some_and(|r| r.contains(x, y))) {
+            return Some(Hit::Field(field));
+        }
+        let action = self.action_rect().contains(x, y);
+        match self.tab {
+            Tab::Status => None,
+            Tab::Addresses => {
+                for second in [false, true] {
+                    if self.choice_rect(0, second, 140).contains(x, y) {
+                        return Some(Hit::Dhcp(!second));
+                    }
+                    if self.choice_rect(4, second, 140).contains(x, y) {
+                        return Some(Hit::DnsAuto(!second));
+                    }
+                }
+                action.then_some(Hit::Apply)
+            }
+            Tab::Names => {
+                if self.edit_hosts_rect().contains(x, y) {
+                    return Some(Hit::EditHosts);
+                }
+                if self.flush_rect().contains(x, y) {
+                    return Some(Hit::FlushDns);
+                }
+                action.then_some(Hit::Rename)
+            }
+            Tab::Proxy => {
+                for (i, mode) in [ProxyMode::None, ProxyMode::Manual, ProxyMode::Script].into_iter().enumerate() {
+                    if Rect::sized(self.field_left() + i as i32 * 106, self.form_row(0), 100, BUTTON_H).contains(x, y) {
+                        return Some(Hit::Proxy(mode));
+                    }
+                }
+                action.then_some(Hit::SaveProxy)
+            }
+        }
+    }
+
+    /// Whether a field can be typed in now.
+    pub fn editable(&self, field: Field) -> bool {
+        match field {
+            Field::Address | Field::Mask | Field::Gateway => self.unlocked && !self.dhcp,
+            Field::Dns1 | Field::Dns2 => self.unlocked && !self.dns_auto,
+            Field::Suffix | Field::Name => self.unlocked,
+            Field::Server | Field::Bypass => self.proxy == ProxyMode::Manual,
+            Field::Script => self.proxy == ProxyMode::Script,
+        }
+    }
+
+    // ── Behaviour ────────────────────────────────────────────────────────
+
+    fn submit(&mut self) -> Outcome {
+        let result = match self.tab {
+            Tab::Status => return Outcome::Nothing,
+            Tab::Addresses if !self.unlocked => return Outcome::Unlock,
+            Tab::Addresses => self.typed_settings().map(|s| Outcome::Apply(0, s)),
+            Tab::Names if !self.unlocked => return Outcome::Unlock,
+            Tab::Names => {
+                let name = self.field(Field::Name).text.trim().to_string();
+                netcfg::check_computer_name(&name).map(|()| Outcome::Rename(name))
+            }
+            Tab::Proxy => self.typed_proxy().map(Outcome::SaveProxy),
+        };
+        match result {
+            Ok(outcome) => {
+                self.focus = None;
+                outcome
+            }
+            Err(why) => {
+                self.message = Some((why, true));
+                Outcome::Redraw
+            }
+        }
+    }
+
+    pub fn click(&mut self, x: i32, y: i32) -> Outcome {
+        let Some(hit) = self.hit(x, y) else {
+            return Outcome::Nothing;
+        };
+        let machine = matches!(hit, Hit::Dhcp(_) | Hit::DnsAuto(_) | Hit::Apply | Hit::Rename | Hit::EditHosts)
+            || matches!(hit, Hit::Field(f) if matches!(f, Field::Address | Field::Mask | Field::Gateway | Field::Dns1 | Field::Dns2 | Field::Suffix | Field::Name));
+        if machine && !self.unlocked {
+            return Outcome::Unlock;
+        }
+        match hit {
+            Hit::Unlock => Outcome::Unlock,
+            Hit::Tab(tab) => {
+                self.tab = tab;
+                self.focus = None;
+                self.message = None;
+                Outcome::Redraw
+            }
+            Hit::Dhcp(on) => {
+                self.dhcp = on;
+                // DHCP's name servers make sense only with its address.
+                if !on && self.dns_auto {
+                    self.dns_auto = false;
+                }
+                Outcome::Redraw
+            }
+            Hit::DnsAuto(on) => {
+                self.dns_auto = on && self.dhcp;
+                Outcome::Redraw
+            }
+            Hit::Field(field) => {
+                if self.editable(field) {
+                    self.focus = Some(field);
+                }
+                Outcome::Redraw
+            }
+            Hit::Proxy(mode) => {
+                self.proxy = mode;
+                Outcome::Redraw
+            }
+            Hit::Apply | Hit::Rename | Hit::SaveProxy => self.submit(),
+            Hit::EditHosts => Outcome::EditHosts,
+            Hit::FlushDns => Outcome::FlushDns,
+        }
+    }
+
+    pub fn key(&mut self, key: Key, mods: Mods) -> Outcome {
+        let Some(focus) = self.focus else {
+            return Outcome::Nothing;
+        };
+        match key {
+            Key::Escape => {
+                self.focus = None;
+                Outcome::Redraw
+            }
+            Key::Tab => {
+                let editable: Vec<Field> = self.fields_of_tab().iter().copied().filter(|&f| self.editable(f)).collect();
+                if let Some(at) = editable.iter().position(|&f| f == focus) {
+                    let n = editable.len();
+                    self.focus = Some(editable[if mods.shift { (at + n - 1) % n } else { (at + 1) % n }]);
+                }
+                Outcome::Redraw
+            }
+            Key::Enter => self.submit(),
+            key => {
+                if self.fields[field_index(focus)].key(key, mods) {
+                    self.message = None;
+                    Outcome::Redraw
+                } else {
+                    Outcome::Nothing
+                }
+            }
+        }
+    }
+
+    // ── Drawing ──────────────────────────────────────────────────────────
+
+    pub fn paint(&self, p: &mut Painter<'_>) {
+        let r = self.rect;
+        p.fill(r, theme::SURFACE);
+        let (left, top) = (self.left(), self.top());
+        let width = r.right - 18 - left;
+        p.text(left, top, b"Network", theme::TEXT, true);
+        p.text(left, top + 18, &fit("The network card, its addresses, names and the proxy.", width - 160), theme::TEXT_DIM, false);
+        if !self.unlocked {
+            form::unlock_button(p, self.unlock_rect());
+        }
+        for tab in TABS {
+            form::choice(p, self.tab_rect(tab), tab.label(), self.tab == tab, true);
+        }
+        match self.tab {
+            Tab::Status => self.paint_status(p),
+            Tab::Addresses => self.paint_addresses(p),
+            Tab::Names => self.paint_names(p),
+            Tab::Proxy => self.paint_proxy(p),
+        }
+        for &field in self.fields_of_tab() {
+            if let Some(rect) = self.field_rect(field) {
+                form::field(p, rect, self.field(field), self.focus == Some(field), self.editable(field));
+            }
+        }
+        if let Some((message, failed)) = &self.message {
+            form::note(p, left, self.action_rect().bottom + 12, width, message, *failed);
+        }
+    }
+
+    fn label(&self, p: &mut Painter<'_>, row: i32, text: &str) {
+        p.text(self.left(), self.form_row(row) + 5, &bytes(text), theme::TEXT_DIM, false);
+    }
+
+    fn paint_status(&self, p: &mut Painter<'_>) {
+        let (left, width) = (self.left(), self.rect.right - 18 - self.left());
+        let mut y = self.body();
+        let mut line = |p: &mut Painter<'_>, label: &str, value: &str| {
+            p.text(left, y, &bytes(label), theme::TEXT_DIM, false);
+            p.text(left + LABEL, y, &fit(value, width - LABEL), theme::TEXT, false);
+            y += ROW;
+        };
+        let Some(card) = self.cards.first() else {
+            line(p, "Network card", "None that OTW drives");
+            line(p, "Computer name", &self.computer);
+            return;
+        };
+        let m = card.mac;
+        line(p, "Network card", &card.driver);
+        line(p, "Hardware address", &format!("{:02X}-{:02X}-{:02X}-{:02X}-{:02X}-{:02X}", m[0], m[1], m[2], m[3], m[4], m[5]));
+        let connection = match (card.link, card.address.is_some(), card.speed) {
+            (false, _, _) => "No cable (link down)".to_string(),
+            (true, false, _) => "Connected, waiting for an address".to_string(),
+            (true, true, Some(speed)) => format!("Connected, {} Mbit/s", speed / 1_000_000),
+            (true, true, None) => "Connected".to_string(),
+        };
+        line(p, "Status", &connection);
+        let how = if card.dhcp { "from DHCP" } else { "set by hand" };
+        match card.address {
+            Some((address, prefix)) => {
+                line(p, "IPv4 address", &format!("{address} ({how})"));
+                line(p, "Subnet mask", &netcfg::mask(prefix).to_string());
+            }
+            None => line(p, "IPv4 address", "none yet"),
+        }
+        line(p, "Default gateway", &card.gateway.map_or("none".to_string(), |g| g.to_string()));
+        let servers: Vec<String> = card.dns.iter().map(|s| s.to_string()).collect();
+        line(p, "Name servers", &if servers.is_empty() { "none".to_string() } else { servers.join(", ") });
+        if let Some(server) = card.dhcp_server.filter(|_| card.dhcp) {
+            line(p, "DHCP server", &server.to_string());
+        }
+        line(p, "Frames", &format!("{} received, {} sent", card.received, card.sent));
+        line(p, "Computer name", &self.computer);
+        if !self.settings.suffix.is_empty() {
+            line(p, "DNS suffix", &self.settings.suffix);
+        }
+    }
+
+    fn paint_addresses(&self, p: &mut Painter<'_>) {
+        let enabled = self.unlocked;
+        self.label(p, 0, "IP address");
+        form::choice(p, self.choice_rect(0, false, 140), "Automatic (DHCP)", self.dhcp, enabled);
+        form::choice(p, self.choice_rect(0, true, 140), "Set by hand", !self.dhcp, enabled);
+        self.label(p, 1, "Address");
+        self.label(p, 2, "Subnet mask");
+        self.label(p, 3, "Default gateway");
+        self.label(p, 4, "Name servers");
+        form::choice(p, self.choice_rect(4, false, 140), "Automatic", self.dns_auto, enabled && self.dhcp);
+        form::choice(p, self.choice_rect(4, true, 140), "These", !self.dns_auto, enabled);
+        self.label(p, 5, "Preferred");
+        self.label(p, 6, "Alternate");
+        self.label(p, 7, "DNS suffix");
+        form::button(p, self.action_rect(), "Apply", true, enabled);
+    }
+
+    fn paint_names(&self, p: &mut Painter<'_>) {
+        let width = self.rect.right - 18 - self.field_left();
+        self.label(p, 0, "Computer name");
+        form::button(p, self.action_rect(), "Rename", true, self.unlocked);
+        self.label(p, 2, "Hosts file");
+        let hosts = format!("{} ({} {})", netcfg::hosts::GUEST_PATH, self.hosts, if self.hosts == 1 { "name" } else { "names" });
+        p.text(self.field_left(), self.form_row(2) + 5, &fit(&hosts, width), theme::TEXT, false);
+        form::button(p, self.edit_hosts_rect(), "Edit hosts file", false, self.unlocked);
+        self.label(p, 4, "DNS cache");
+        let cache = format!("{} {} remembered", self.cached, if self.cached == 1 { "name" } else { "names" });
+        p.text(self.field_left(), self.form_row(4) + 5, &fit(&cache, width), theme::TEXT, false);
+        form::button(p, self.flush_rect(), "Flush DNS cache", false, true);
+    }
+
+    fn paint_proxy(&self, p: &mut Painter<'_>) {
+        self.label(p, 0, "Proxy");
+        for (i, (mode, label)) in [(ProxyMode::None, "None"), (ProxyMode::Manual, "Proxy server"), (ProxyMode::Script, "Setup script")].into_iter().enumerate() {
+            form::choice(p, Rect::sized(self.field_left() + i as i32 * 106, self.form_row(0), 100, BUTTON_H), label, self.proxy == mode, true);
+        }
+        self.label(p, 1, "Server (host:port)");
+        self.label(p, 2, "Not for");
+        self.label(p, 3, "Script address");
+        form::button(p, self.action_rect(), "Save", true, true);
+    }
+}
+
+// ── The shell's side ─────────────────────────────────────────────────────
+
+use super::launch::LaunchRequest;
+use super::{settings::Section, Pending, Shell};
+use crate::win32::security::Token;
+
+/// Whether the computer is on a network now: a card with a link and an
+/// address (for the taskbar's icon). None: no card at all.
+pub fn connected(cards: &[CardStatus]) -> Option<bool> {
+    (!cards.is_empty()).then(|| cards.iter().any(|c| c.link && c.address.is_some()))
+}
+
+thread_local! {
+    /// The cards as last asked (kernel seconds), for the taskbar, which
+    /// paints often.
+    static TRAY: std::cell::RefCell<Option<(std::time::Instant, Vec<CardStatus>)>> = const { std::cell::RefCell::new(None) };
+}
+
+fn tray_cards() -> Vec<CardStatus> {
+    let now = std::time::Instant::now();
+    let fresh = TRAY.with(|t| t.borrow().as_ref().filter(|(at, _)| now.duration_since(*at) < std::time::Duration::from_secs(1)).map(|(_, c)| c.clone()));
+    fresh.unwrap_or_else(|| {
+        let cards = netcfg::cards();
+        TRAY.with(|t| *t.borrow_mut() = Some((now, cards.clone())));
+        cards
+    })
+}
+
+/// The taskbar's network icon: connected or not (None: no card).
+pub fn tray_state() -> Option<bool> {
+    connected(&tray_cards())
+}
+
+/// The network icon's tip.
+pub fn tray_tip() -> String {
+    let cards = tray_cards();
+    match cards.first() {
+        Some(CardStatus { link: false, .. }) => "Network: no cable".into(),
+        Some(CardStatus { address: Some((address, _)), .. }) => format!("Network: connected ({address})"),
+        Some(_) => "Network: waiting for an address".into(),
+        None => String::new(),
+    }
+}
+
+/// Forget the cards asked about (tests, after changing them).
+pub fn forget_tray() {
+    TRAY.with(|t| *t.borrow_mut() = None);
+}
+
+impl Shell {
+    fn hkcu(&self) -> String {
+        self.user.clone().unwrap_or_else(Token::legacy).hkcu().join("\\")
+    }
+
+    /// The Network page, as the computer is now.
+    pub(super) fn show_network(&mut self) {
+        let token = self.acting_token();
+        let rights = token.elevated || token.is_legacy();
+        let cards = netcfg::cards();
+        let settings = cards.first().map(|c| netcfg::load(&netcfg::guid(&c.mac))).unwrap_or_default();
+        let proxy = ProxySettings::load_user(&self.hkcu());
+        let computer = netcfg::computer_name();
+        let hosts = netcfg::hosts::entries().len();
+        let cached = netcfg::resolver::cached();
+        let window = self.settings.as_mut().expect("open");
+        let content = window.content_rect();
+        let page = window.network.get_or_insert_with(|| Page::new(content, rights));
+        page.unlocked |= rights;
+        page.show(cards, settings, &computer, &proxy);
+        page.hosts = hosts;
+        page.cached = cached;
+    }
+
+    pub(super) fn network_page(&mut self) -> Option<&mut Page> {
+        self.settings.as_mut()?.network.as_mut()
+    }
+
+    /// An administrator agreed: the page takes changes.
+    pub(super) fn unlock_network(&mut self) {
+        self.show_section(Section::Network, false);
+        if let Some(page) = self.network_page() {
+            page.unlocked = true;
+        }
+    }
+
+    fn network_said(&mut self, message: String, failed: bool) {
+        let tab = self.network_page().map(|p| p.tab);
+        self.show_network();
+        if let Some(page) = self.network_page() {
+            page.tab = tab.unwrap_or(Tab::Status);
+            page.message = Some((message, failed));
+        }
+    }
+
+    /// What the Network page asked for.
+    pub(super) fn network_outcome(&mut self, outcome: Outcome) {
+        let unlocked = self.settings.as_ref().and_then(|w| w.network.as_ref()).is_some_and(|p| p.unlocked);
+        match outcome {
+            Outcome::Nothing | Outcome::Redraw => {}
+            Outcome::Unlock => self.elevate_then(Pending::Network, "Network settings", "OTW Network"),
+            Outcome::Apply(..) | Outcome::Rename(_) | Outcome::EditHosts if !unlocked => {}
+            Outcome::Apply(index, settings) => {
+                let Some(card) = netcfg::cards().get(index).cloned() else {
+                    return self.network_said("This computer has no network card OTW drives.".into(), true);
+                };
+                netcfg::save(&netcfg::guid(&card.mac), &settings);
+                netcfg::resolver::flush();
+                match netcfg::apply(index, &settings.config) {
+                    Ok(()) => self.network_said("The settings were applied.".into(), false),
+                    Err(why) => self.network_said(format!("The settings were kept, but {why}"), true),
+                }
+            }
+            Outcome::Rename(name) => match netcfg::set_computer_name(&name) {
+                Ok(()) => self.network_said(format!("This computer is now {}.", netcfg::computer_name()), false),
+                Err(why) => self.network_said(why, true),
+            },
+            Outcome::EditHosts => {
+                netcfg::hosts::ensure_file();
+                let notepad = super::parse_path("\\WINDOWS\\NOTEPAD.EXE");
+                let request = LaunchRequest {
+                    name: "NOTEPAD.EXE".into(),
+                    path: super::path_text(&notepad),
+                    arguments: netcfg::hosts::GUEST_PATH.into(),
+                    token: None,
+                };
+                // Writing in C:\Windows takes an administrator's rights.
+                self.elevate_then(Pending::Launch(request), "Notepad", "C:\\WINDOWS\\NOTEPAD.EXE");
+                netcfg::hosts::forget();
+            }
+            Outcome::FlushDns => {
+                let count = netcfg::resolver::flush();
+                self.network_said(format!("The DNS cache was flushed ({count} {}).", if count == 1 { "name" } else { "names" }), false);
+            }
+            Outcome::SaveProxy(proxy) => {
+                proxy.save_user(&self.hkcu());
+                // An administrator's page sets WinHTTP's default too.
+                let message = if unlocked {
+                    netcfg::proxy::WinHttpDefault::of(&proxy).save();
+                    "The proxy settings were saved, for you and as the computer's default."
+                } else {
+                    "Your proxy settings were saved."
+                };
+                self.network_said(message.into(), false);
+            }
+        }
+    }
+
+    /// Each moment: the card's state follows (a cable, a lease).
+    pub(super) fn tick_network(&mut self) -> bool {
+        if self.settings.as_ref().is_none_or(|w| w.section != Section::Network) {
+            return false;
+        }
+        let (cards, cached) = (netcfg::cards(), netcfg::resolver::cached());
+        self.network_page().is_some_and(|page| page.refresh(cards, cached))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    fn card() -> CardStatus {
+        CardStatus {
+            driver: "virtio-net".into(),
+            mac: [0x52, 0x54, 0, 0x12, 0x34, 0x56],
+            link: true,
+            dhcp: true,
+            address: Some((Ipv4Addr::new(10, 0, 2, 15), 24)),
+            gateway: Some(Ipv4Addr::new(10, 0, 2, 2)),
+            dns: vec![Ipv4Addr::new(10, 0, 2, 3)],
+            dhcp_server: Some(Ipv4Addr::new(10, 0, 2, 2)),
+            ..CardStatus::default()
+        }
+    }
+
+    fn page(unlocked: bool) -> Page {
+        let mut page = Page::new(Rect::new(203, 33, 837, 557), unlocked);
+        page.show(vec![card()], Settings { config: CardConfig::automatic(), suffix: String::new() }, "OTW", &ProxySettings::default());
+        page
+    }
+
+    fn center(r: Rect) -> (i32, i32) {
+        (r.left + r.width() / 2, r.top + r.height() / 2)
+    }
+
+    fn click(page: &mut Page, rect: impl Fn(&Page) -> Rect) -> Outcome {
+        let (x, y) = center(rect(page));
+        page.click(x, y)
+    }
+
+    fn retype(page: &mut Page, field: Field, text: &str) {
+        page.focus = Some(field);
+        page.key(Key::Char('a'), Mods { ctrl: true, ..Mods::default() });
+        for ch in text.chars() {
+            page.key(Key::Char(ch), Mods::default());
+        }
+    }
+
+    #[test]
+    fn the_fields_start_from_what_dhcp_gave() {
+        let page = page(true);
+        assert_eq!(page.field(Field::Address).text, "10.0.2.15");
+        assert_eq!(page.field(Field::Mask).text, "255.255.255.0");
+        assert_eq!(page.field(Field::Gateway).text, "10.0.2.2");
+        assert_eq!(page.field(Field::Dns1).text, "10.0.2.3");
+        assert!(page.dhcp && page.dns_auto);
+        assert_eq!(page.typed_settings().unwrap(), Settings { config: CardConfig::automatic(), suffix: String::new() });
+    }
+
+    #[test]
+    fn switching_to_a_static_address_takes_the_fields() {
+        let mut page = page(true);
+        assert_eq!(click(&mut page, |page| page.tab_rect(Tab::Addresses)), Outcome::Redraw);
+        click(&mut page, |page| page.choice_rect(0, true, 140));
+        assert!(!page.dhcp && !page.dns_auto, "a static address brings static name servers");
+        retype(&mut page, Field::Address, "10.0.2.50");
+        page.key(Key::Tab, Mods::default());
+        assert_eq!(page.focus, Some(Field::Mask));
+        retype(&mut page, Field::Dns2, "1.1.1.1");
+        let Outcome::Apply(0, settings) = click(&mut page, |page| page.action_rect()) else { panic!("applied") };
+        assert_eq!(
+            settings.config,
+            CardConfig {
+                dhcp: false,
+                address: Some((Ipv4Addr::new(10, 0, 2, 50), 24)),
+                gateway: Some(Ipv4Addr::new(10, 0, 2, 2)),
+                dns: vec![Ipv4Addr::new(10, 0, 2, 3), Ipv4Addr::new(1, 1, 1, 1)],
+            }
+        );
+        // A mask that is none, a gateway elsewhere: refused, said why.
+        retype(&mut page, Field::Mask, "255.0.255.0");
+        assert_eq!(page.key(Key::Enter, Mods::default()), Outcome::Redraw);
+        assert!(page.message.as_ref().unwrap().0.contains("not a subnet mask"));
+        retype(&mut page, Field::Mask, "255.255.255.0");
+        retype(&mut page, Field::Gateway, "192.168.1.1");
+        page.key(Key::Enter, Mods::default());
+        assert!(page.message.as_ref().unwrap().0.contains("not on the network"));
+        // Back to DHCP.
+        click(&mut page, |page| page.choice_rect(0, false, 140));
+        click(&mut page, |page| page.choice_rect(4, false, 140));
+        let Outcome::Apply(0, settings) = click(&mut page, |page| page.action_rect()) else { panic!("applied") };
+        assert_eq!(settings.config, CardConfig::automatic());
+    }
+
+    #[test]
+    fn the_computers_settings_wait_for_an_administrator() {
+        let mut page = page(false);
+        click(&mut page, |page| page.tab_rect(Tab::Addresses));
+        assert_eq!(click(&mut page, |page| page.choice_rect(0, true, 140)), Outcome::Unlock);
+        assert_eq!(click(&mut page, |page| page.field_rect(Field::Address).unwrap()), Outcome::Unlock);
+        assert_eq!(click(&mut page, |page| page.action_rect()), Outcome::Unlock);
+        click(&mut page, |page| page.tab_rect(Tab::Names));
+        assert_eq!(click(&mut page, |page| page.edit_hosts_rect()), Outcome::Unlock);
+        // The DNS cache and the proxy are anyone's.
+        assert_eq!(click(&mut page, |page| page.flush_rect()), Outcome::FlushDns);
+        click(&mut page, |page| page.tab_rect(Tab::Proxy));
+        assert_eq!(click(&mut page, |page| page.action_rect()), Outcome::SaveProxy(ProxySettings::default()));
+    }
+
+    #[test]
+    fn the_proxy_is_chosen_and_checked() {
+        let mut page = page(false);
+        page.tab = Tab::Proxy;
+        page.proxy = ProxyMode::Manual;
+        retype(&mut page, Field::Server, "proxy.lan");
+        assert_eq!(page.submit(), Outcome::Redraw, "no port");
+        retype(&mut page, Field::Server, "proxy.lan:3128");
+        retype(&mut page, Field::Bypass, "<local>");
+        assert_eq!(
+            page.submit(),
+            Outcome::SaveProxy(ProxySettings { enabled: true, server: Some("proxy.lan:3128".into()), bypass: Some("<local>".into()), autoconfig: None })
+        );
+        page.proxy = ProxyMode::Script;
+        assert_eq!(page.submit(), Outcome::Redraw, "no script address");
+        retype(&mut page, Field::Script, "http://wpad/wpad.dat");
+        assert_eq!(page.submit(), Outcome::SaveProxy(ProxySettings { autoconfig: Some("http://wpad/wpad.dat".into()), ..ProxySettings::default() }));
+    }
+
+    #[test]
+    fn a_name_is_checked_before_the_computer_is_renamed() {
+        let mut page = page(true);
+        page.tab = Tab::Names;
+        retype(&mut page, Field::Name, "bad name");
+        assert_eq!(page.submit(), Outcome::Redraw);
+        retype(&mut page, Field::Name, "office-pc");
+        assert_eq!(page.submit(), Outcome::Rename("office-pc".into()));
+    }
+
+    #[test]
+    fn every_tab_fits_and_paints() {
+        let mut page = page(false);
+        let mut surface = crate::win32::gfx::Surface::new(840, 560, 24);
+        for tab in TABS {
+            page.tab = tab;
+            assert!(page.action_rect().bottom + 30 < page.rect.bottom, "{tab:?}");
+            let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+            let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0 };
+            page.paint(&mut p);
+        }
+        // Without a card it says so.
+        page.cards.clear();
+        page.tab = Tab::Status;
+        let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0 };
+        page.paint(&mut p);
+    }
+}
