@@ -236,7 +236,9 @@ impl PeImage {
         // above it is loaded low, where 32-bit programs go.
         let image_base = match u32::try_from(preferred_base) {
             Ok(base) => base,
-            Err(_) if relocations.is_some() => {
+            // (So can one with no code: a DLL of resources only, such as the
+            // .NET runtime's mscorrc.dll, holds RVAs alone.)
+            Err(_) if relocations.is_some() || read_u32(&bytes, optional + 16)? == 0 => {
                 let is_dll = read_u16(&bytes, coff + 18)? & 0x2000 != 0;
                 if is_dll { 0x1000_0000 } else { 0x0040_0000 }
             }
@@ -356,6 +358,22 @@ impl PeImage {
 
     pub fn entry_va(&self) -> u32 {
         self.image_base.wrapping_add(self.entry_rva)
+    }
+
+    /// A .NET assembly of IL only (its CLR header has
+    /// COMIMAGE_FLAGS_ILONLY): no native code, so a 32-bit one loads in a
+    /// 64-bit process too, as Windows' loader allows.
+    pub fn is_il_only(&self) -> bool {
+        let field = |offset: usize| read_u32(&self.bytes, offset).ok();
+        let Some(pe) = field(0x3c) else { return false };
+        let optional = pe as usize + 4 + COFF_HEADER_SIZE;
+        let directories = optional + if self.is64 { 112 } else { 96 };
+        if field(directories - 4).unwrap_or(0) < 15 {
+            return false;
+        }
+        let rva = field(directories + 14 * 8).unwrap_or(0);
+        let Some(header) = (rva != 0).then(|| self.rva_to_offset(rva)).flatten() else { return false };
+        field(header + 16).is_some_and(|flags| flags & 1 != 0)
     }
 
     /// Translate an RVA to an offset in the original file bytes.
@@ -673,6 +691,31 @@ mod tests {
     }
 
     #[test]
+    fn a_64_bit_dll_of_resources_only_needs_no_relocations_to_load_low() {
+        // The .NET runtime's mscorrc.dll: linked above 4 GiB, no
+        // relocations, no code.
+        let mut file = testing::pe(true, true, &[], &[]);
+        file[0x58 + 28..0x58 + 32].copy_from_slice(&1u32.to_le_bytes());
+        let image = PeImage::parse(file.clone()).expect("nothing to relocate");
+        assert!(image.preferred_base > u32::MAX as u64);
+        assert!(image.image_base < 0x8000_0000);
+        // With code to run (an entry point) it would need them.
+        file[0x58 + 16..0x58 + 20].copy_from_slice(&0x1000u32.to_le_bytes());
+        assert!(PeImage::parse(file).is_err());
+    }
+
+    #[test]
+    fn il_only_assemblies_are_told_from_mixed_and_native_images() {
+        let native = PeImage::parse(testing::pe(false, true, &[], &[])).unwrap();
+        assert!(!native.is_il_only());
+        let assembly = PeImage::parse(testing::with_clr_header(testing::pe(false, true, &[], &[]), 1)).unwrap();
+        assert!(assembly.is_il_only());
+        // C++/CLI (mixed): a CLR header without COMIMAGE_FLAGS_ILONLY.
+        let mixed = PeImage::parse(testing::with_clr_header(testing::pe(false, true, &[], &[]), 0x10)).unwrap();
+        assert!(!mixed.is_il_only());
+    }
+
+    #[test]
     fn the_system_policy_can_turn_dep_on_or_off_for_every_program() {
         assert!(!dep_for("", false, 0));
         assert!(dep_for("", false, NX_COMPAT));
@@ -691,6 +734,19 @@ pub mod testing {
     use crate::platform as std;
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
+
+    /// A 32-bit `pe` file made a .NET assembly: a CLR header (in the
+    /// headers' spare room) with these COMIMAGE_FLAGS, and an entry point.
+    pub fn with_clr_header(mut file: Vec<u8>, flags: u32) -> Vec<u8> {
+        const HEADER: usize = 0x180;
+        let directory = 0x58 + 96 + 14 * 8;
+        file[directory..directory + 4].copy_from_slice(&(HEADER as u32).to_le_bytes());
+        file[directory + 4..directory + 8].copy_from_slice(&72u32.to_le_bytes());
+        file[HEADER..HEADER + 4].copy_from_slice(&72u32.to_le_bytes());
+        file[HEADER + 16..HEADER + 20].copy_from_slice(&flags.to_le_bytes());
+        file[0x58 + 16..0x58 + 20].copy_from_slice(&0x1000u32.to_le_bytes());
+        file
+    }
 
     /// A PE file (64-bit or 32-bit) importing `imports` (DLL, functions)
     /// and exporting `exports` by name. `dll`: a DLL, else a program.

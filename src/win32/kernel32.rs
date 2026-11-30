@@ -103,6 +103,8 @@ fn system_module(name: &str) -> Option<u32> {
         "cabinet" => 0xBE7C_0000,
         "riched20" => 0xBE78_0000,
         "msftedit" => 0xBE74_0000,
+        // The C runtime by its own name (the .NET runtime's P/Invokes).
+        "ucrtbase" => 0xBE70_0000,
         _ => return None,
     })
 }
@@ -194,6 +196,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE7C_0000 => "Cabinet.dll",
         0xBE78_0000 => "RICHED20.dll",
         0xBE74_0000 => "MSFTEDIT.dll",
+        0xBE70_0000 => "ucrtbase.dll",
         _ => return None,
     })
 }
@@ -661,6 +664,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             let requested =
                 String::from_utf8_lossy(&read_cstr(memory, args[0])).to_ascii_lowercase();
+            // A full path names the module by its file name (hostfxr pins
+            // itself by its path).
+            let requested = requested.rsplit(['\\', '/']).next().unwrap_or_default().to_string();
             let requested_base = requested
                 .trim_end_matches(".dll")
                 .trim_end_matches(".exe")
@@ -1646,5 +1652,21 @@ mod tests {
         assert_eq!(mkdir("C:\\Program Files"), (0, 5), "not there, and not the user's to make");
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_loaded_module_is_found_by_its_full_path() {
+        // dotnet.exe pins hostfxr.dll with GetModuleHandleExW(PIN, path).
+        let ctx = ApiContext::default();
+        let image = crate::kernel::pe::PeImage::parse(crate::kernel::pe::testing::pe(true, true, &[], &[])).unwrap();
+        ctx.modules.borrow_mut().push(crate::win32::LoadedModule::at("hostfxr.dll".into(), &image, 0x5001_0000));
+        let mut memory = Small(Default::default());
+        let path = b"C:\\Program Files\\dotnet\\host\\fxr\\8.0.34\\hostfxr.dll\0";
+        let _ = memory.write_bytes(0x100, path);
+        assert_eq!(dispatch(&ctx, &mut memory, "GetModuleHandleA", &[0x100]).unwrap().value, 0x5001_0000);
+        let _ = memory.write_bytes(0x100, b"HOSTFXR\0");
+        assert_eq!(dispatch(&ctx, &mut memory, "GetModuleHandleA", &[0x100]).unwrap().value, 0x5001_0000);
+        let _ = memory.write_bytes(0x100, b"C:\\x\\hostpolicy.dll\0");
+        assert_eq!(dispatch(&ctx, &mut memory, "GetModuleHandleA", &[0x100]).unwrap().value, 0);
     }
 }

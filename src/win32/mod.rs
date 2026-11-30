@@ -2983,6 +2983,9 @@ mod kernel32_base {
                 match address {
                     Some(address) => ApiOutcome::new(address, count),
                     None => {
+                        if std::env::var_os("OTW_TRACE_MODULES").is_some() {
+                            eprintln!("[module] GetProcAddress({:#x}, {}) not found", args[0], import.display());
+                        }
                         ctx.shared.borrow_mut().last_error = 127; // ERROR_PROC_NOT_FOUND
                         ApiOutcome::new(0, count)
                     }

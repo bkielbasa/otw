@@ -97,8 +97,9 @@ fn setup_tls<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> Vec<u32> {
     list
 }
 
-/// `LOAD_LIBRARY_AS_DATAFILE`: map for resources only.
-pub const AS_DATAFILE: u32 = 2;
+/// `LOAD_LIBRARY_AS_DATAFILE`, `_AS_IMAGE_RESOURCE` and
+/// `_AS_DATAFILE_EXCLUSIVE`: map for resources only.
+pub const AS_DATAFILE: u32 = 0x2 | 0x20 | 0x40;
 
 /// Load (or find) a DLL. Returns its module handle, or the Win32 error.
 pub fn load_library<M: GuestMemory + ?Sized>(
@@ -126,9 +127,14 @@ pub fn load_library<M: GuestMemory + ?Sized>(
         return kernel32::system_module_handle(&file).ok_or(126);
     };
     let image = PeImage::parse(bytes).map_err(|_| 193u32)?; // ERROR_BAD_EXE_FORMAT
+    // A .NET assembly of IL only, built for any CPU (PE32), loads in a
+    // 64-bit process as well: mapped, with nothing of it to run or bind
+    // (the .NET runtime loads assemblies this way).
+    let flags = if !image.is64 && memory.ptr_size() == 8 && image.is_il_only() { flags | 2 } else { flags };
     // A 64-bit process loads only 64-bit DLLs, a 32-bit one 32-bit DLLs;
-    // a system DLL of the other kind is the subsystem's own.
-    if image.is64 != (memory.ptr_size() == 8) {
+    // a system DLL of the other kind is the subsystem's own. (Resources
+    // are read from either, as on Windows.)
+    if image.is64 != (memory.ptr_size() == 8) && flags & AS_DATAFILE == 0 {
         return kernel32::system_module_handle(&file).ok_or(193);
     }
     // Everything it needs is there, or nothing of it is loaded.
@@ -154,6 +160,11 @@ pub fn load_library<M: GuestMemory + ?Sized>(
     memory.write_bytes(base, &mapped).ok_or(8u32)?;
     let mut module = LoadedModule::at(file.clone(), &image, base);
     module.path = guest_path;
+    if flags & AS_DATAFILE != 0 {
+        // Nothing of it runs: not even for new threads (an IL-only
+        // assembly's entry jumps through an import left unbound).
+        module.entry = 0;
+    }
     ctx.modules.borrow_mut().push(module);
     if trace() {
         eprintln!("[module] {file} at {base:#010x}");
@@ -509,5 +520,55 @@ mod tests {
         assert!(read_dll(&dir).is_none());
         file_cache().remove(&path);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A 64-bit process's memory with room everywhere.
+    #[derive(Default)]
+    struct Roomy(std::collections::BTreeMap<u32, u8>);
+    impl GuestMemory for Roomy {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn map_region(&mut self, preferred: u32, _size: u32) -> Option<u32> {
+            Some(preferred)
+        }
+    }
+
+    #[test]
+    fn an_il_only_assembly_built_for_any_cpu_loads_in_a_64_bit_process_with_nothing_to_run() {
+        // The .NET runtime loads its assemblies with LoadLibraryEx; one
+        // built for any CPU is a PE32 file importing mscoree.dll's
+        // _CorDllMain, which Windows' loader neither binds nor calls.
+        let root = std::env::temp_dir().join(format!("otw-il-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("APP")).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let native = pe(false, true, &[("mscoree.dll", &["_CorDllMain"])], &[]);
+        std::fs::write(root.join("APP/Native.dll"), &native).unwrap();
+        std::fs::write(root.join("APP/App.dll"), crate::kernel::pe::testing::with_clr_header(native, 1)).unwrap();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().program_path = b"C:\\APP\\HOST.EXE".to_vec();
+        let mut memory = Roomy::default();
+        assert_eq!(load_library(&ctx, &mut memory, "C:\\APP\\Native.dll", 8), Err(193), "a 32-bit DLL of code: ERROR_BAD_EXE_FORMAT");
+        let base = load_library(&ctx, &mut memory, "C:\\APP\\App.dll", 8).expect("loads");
+        let modules = ctx.modules.borrow();
+        let module = modules.iter().find(|m| m.image_base == base).unwrap();
+        assert_eq!(module.entry, 0, "not even new threads run its entry point");
+        drop(modules);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
