@@ -2732,7 +2732,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_mktime64" => {
             let tm = read_tm(memory, p(0));
             let secs = crate::win32::clock::api::crt_utc(time_of(&tm), tm[8]);
-            write_tm(memory, p(0), &local_broken_down(secs));
+            // (Out of range: -1, and the structure as it was.)
+            if secs >= 0 {
+                write_tm(memory, p(0), &local_broken_down(secs));
+            }
             ok(secs as u64)
         }
         "_mkgmtime64" => {

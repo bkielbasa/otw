@@ -243,9 +243,23 @@ pub fn crt_local(utc_secs: i64) -> (i64, bool) {
     (zone::to_local_us(&zone, utc_secs * 1_000_000).div_euclid(1_000_000), daylight)
 }
 
+/// The last second `_mktime64` gives: 23:59:59 on 31 December 3000, UTC.
+pub const CRT_TIME_MAX: i64 = 32_535_215_999;
+
 /// mktime's: Unix seconds of local seconds; `isdst` as struct tm has it
-/// (negative: find out, 0: standard time, positive: daylight time).
+/// (negative: find out, 0: standard time, positive: daylight time). -1
+/// for a time before 1970 or after 3000 (UTC), as the C runtime answers
+/// it (a struct tm of garbage included).
 pub fn crt_utc(local_secs: i64, isdst: i32) -> i64 {
+    // A day either side covers every zone's bias.
+    if !(-86_400..=CRT_TIME_MAX + 86_400).contains(&local_secs) {
+        return -1;
+    }
+    let utc = crt_utc_in_range(local_secs, isdst);
+    if (0..=CRT_TIME_MAX).contains(&utc) { utc } else { -1 }
+}
+
+fn crt_utc_in_range(local_secs: i64, isdst: i32) -> i64 {
     let zone = zone::current();
     let tzi = &zone.tzi;
     if isdst < 0 || !zone.observes_daylight() {
@@ -415,5 +429,25 @@ mod tests {
         assert_eq!(crt_utc(local, -1), utc);
         assert_eq!(crt_utc(local, 1), utc);
         assert_eq!(crt_utc(local, 0), utc + 3600);
+    }
+
+    #[test]
+    fn mktime_of_a_time_out_of_range_is_minus_one() {
+        let _drive = Drive::new("crt-range");
+        zone::save(&zone::find("Eastern Standard Time").unwrap());
+        // A struct tm of garbage (Qt's NotepadNext passes one): no
+        // overflow, -1 as the C runtime answers.
+        for local in [i64::MAX / 2, i64::MIN / 2, 1 << 50, -(1 << 40)] {
+            for isdst in [-1, 0, 1] {
+                assert_eq!(crt_utc(local, isdst), -1, "{local} {isdst}");
+            }
+        }
+        // 1970 and 3000 are the C runtime's limits, in UTC.
+        assert_eq!(crt_utc(0, 0), 5 * 3600);
+        assert_eq!(crt_utc(-5 * 3600 - 1, 0), -1, "before 1970 UTC");
+        let last = super::super::days_from_civil(3000, 12, 31) * 86_400 + 86_399;
+        assert_eq!(last, CRT_TIME_MAX);
+        assert_eq!(crt_utc(last - 5 * 3600, 0), CRT_TIME_MAX);
+        assert_eq!(crt_utc(last - 5 * 3600 + 1, 0), -1, "after 3000");
     }
 }

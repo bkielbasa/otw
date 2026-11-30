@@ -1134,7 +1134,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let (year, month) = (v(5) + 1900 + v(4).div_euclid(12), v(4).rem_euclid(12) + 1);
             let days = days_from_civil(year, month, 1) + v(3) - 1;
             let local = days * 86400 + v(2) * 3600 + v(1) * 60 + v(0);
-            cdecl(crate::win32::clock::api::crt_utc(local, v(8) as i32) as u32)
+            // MSVCRT's time_t is 32 bits: -1 beyond 2038 too.
+            let secs = crate::win32::clock::api::crt_utc(local, v(8) as i32);
+            cdecl(if secs > i32::MAX as i64 { u32::MAX } else { secs as u32 })
         }
         "strftime" => {
             let format = read_cstr(memory, args[2]);
