@@ -1,0 +1,469 @@
+//! Running parsed commands: sequences and conditions, blocks,
+//! redirections, pipes, and a single command, which is a built-in, a
+//! batch file or a program found on the PATH.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::parse::{is_delimiter, Node, Redirect, Simple, Target};
+use super::path::{self, device, drive_of, split_ext};
+use super::{Cmd, Flow, Io, Process, Run, StartInfo};
+use crate::win32::cmd::host::OpenMode;
+
+/// How a command started on one side of a pipe is going.
+pub(super) enum Outcome {
+    Done(i32),
+    /// A program still running, to be waited for.
+    Running(Process),
+}
+
+/// Split a command's text into its first word (quotes kept) and the rest
+/// (with the delimiter that ended the word).
+pub(super) fn split_command(text: &str) -> (&str, &str) {
+    let mut quoted = false;
+    for (i, c) in text.char_indices() {
+        if c == '"' {
+            quoted = !quoted;
+        } else if !quoted && (is_delimiter(c) || c == '\n') {
+            return (&text[..i], &text[i..]);
+        }
+    }
+    (text, "")
+}
+
+/// Split argument text into words at delimiters, quoted parts kept with
+/// their quotes.
+pub(super) fn split_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    for c in text.chars() {
+        if c == '"' {
+            quoted = !quoted;
+            word.push(c);
+        } else if !quoted && is_delimiter(c) {
+            if !word.is_empty() {
+                words.push(core::mem::take(&mut word));
+            }
+        } else {
+            word.push(c);
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+impl Cmd<'_> {
+    pub(super) fn run_node(&mut self, node: &Node, io: Io) -> Run {
+        match node {
+            Node::Nothing => Ok(0),
+            Node::Simple(simple) => match self.simple(simple, io, true)? {
+                Outcome::Done(code) => Ok(code),
+                Outcome::Running(process) => Ok(self.host.wait(process) as i32),
+            },
+            Node::Block(body, redirects) => self.with_redirects(redirects, io, |me, io| me.run_node(body, io)),
+            Node::If(node) => self.run_if(node, io),
+            Node::For(node) => self.run_for(node, io),
+            Node::Seq(first, second) => {
+                self.run_node(first, io)?;
+                self.run_node(second, io)
+            }
+            Node::And(first, second) => match self.run_node(first, io)? {
+                0 => self.run_node(second, io),
+                code => Ok(code),
+            },
+            Node::Or(first, second) => match self.run_node(first, io)? {
+                0 => Ok(0),
+                _ => self.run_node(second, io),
+            },
+            Node::Pipe(left, right) => self.run_pipe(left, right, io),
+        }
+    }
+
+    /// `left | right`: the left side starts first, writing into a pipe;
+    /// the right side reads it to its end; then the left side is waited
+    /// for. Each side runs with its own copy of the environment, as cmd
+    /// runs them in interpreters of their own.
+    fn run_pipe(&mut self, left: &Node, right: &Node, io: Io) -> Run {
+        let (reader, writer) = match self.host.pipe() {
+            Ok(ends) => ends,
+            Err(error) => {
+                self.errln(io, error.message());
+                return Ok(1);
+            }
+        };
+        let saved = self.save();
+        let started = self.run_side(left, Io { stdout: writer, ..io }, false);
+        self.restore(saved.clone());
+        self.host.close(writer);
+        let code = match self.run_side(right, Io { stdin: reader, ..io }, true) {
+            Outcome::Done(code) => code,
+            Outcome::Running(process) => self.host.wait(process) as i32,
+        };
+        self.restore(saved);
+        self.host.close(reader);
+        if let Outcome::Running(process) = started {
+            self.host.wait(process);
+        }
+        self.errorlevel = code;
+        Ok(code)
+    }
+
+    fn run_side(&mut self, node: &Node, io: Io, wait: bool) -> Outcome {
+        let result = match node {
+            Node::Simple(simple) => self.simple(simple, io, wait),
+            other => self.run_node(other, io).map(Outcome::Done),
+        };
+        match result {
+            Ok(outcome) => outcome,
+            Err(Flow::Exit(code)) => Outcome::Done(code),
+            Err(_) => Outcome::Done(self.errorlevel),
+        }
+    }
+
+    /// Run `f` with the streams redirected, closing what was opened.
+    pub(super) fn with_redirects(
+        &mut self,
+        redirects: &[Redirect],
+        io: Io,
+        f: impl FnOnce(&mut Self, Io) -> Run,
+    ) -> Run {
+        if redirects.is_empty() {
+            return f(self, io);
+        }
+        let mut opened = Vec::new();
+        let redirected = self.open_redirects(redirects, io, &mut opened);
+        let result = match redirected {
+            Ok(redirected) => f(self, redirected),
+            Err(message) => {
+                self.errln(io, &message);
+                self.errorlevel = 1;
+                Ok(1)
+            }
+        };
+        for handle in opened {
+            self.host.close(handle);
+        }
+        result
+    }
+
+    fn open_redirects(
+        &mut self,
+        redirects: &[Redirect],
+        io: Io,
+        opened: &mut Vec<super::Handle>,
+    ) -> Result<Io, String> {
+        let mut handles = [io.stdin, io.stdout, io.stderr];
+        for redirect in redirects {
+            let fd = redirect.fd as usize;
+            if fd > 2 {
+                continue;
+            }
+            let (name, mode) = match &redirect.target {
+                Target::Dup(other) => {
+                    if (*other as usize) < 3 {
+                        handles[fd] = handles[*other as usize];
+                    }
+                    continue;
+                }
+                Target::Read(name) => (name, OpenMode::Read),
+                Target::Write(name) => (name, OpenMode::Write),
+                Target::Append(name) => (name, OpenMode::Append),
+            };
+            let name = path::unquote(&self.late(name));
+            let handle = match device(&name) {
+                Some("NUL") => {
+                    let handle = self.host.open_null();
+                    opened.push(handle);
+                    handle
+                }
+                Some(_) if mode == OpenMode::Read => self.io.stdin,
+                Some(_) => self.io.stdout,
+                None => {
+                    let full = self.full_path(&name);
+                    if mode != OpenMode::Read && self.host.metadata(&full).map(|m| m.is_dir()).unwrap_or(false) {
+                        return Err("Access is denied.".to_string());
+                    }
+                    let handle = self.host.open(&full, mode).map_err(|error| error.message().to_string())?;
+                    opened.push(handle);
+                    handle
+                }
+            };
+            handles[fd] = handle;
+        }
+        Ok(Io { stdin: handles[0], stdout: handles[1], stderr: handles[2] })
+    }
+
+    /// One command: expanded now (`for` variables, `!var!`), redirected,
+    /// and run; a program is waited for unless `wait` is false.
+    pub(super) fn simple(&mut self, simple: &Simple, io: Io, wait: bool) -> Result<Outcome, Flow> {
+        let text = self.late(&simple.text);
+        let text = text.trim_start_matches(|c: char| is_delimiter(c) || c == '@').to_string();
+        let mut outcome = None;
+        let code = self.with_redirects(&simple.redirects, io, |me, io| {
+            if text.trim().is_empty() {
+                return Ok(0);
+            }
+            match me.dispatch(&text, io, wait)? {
+                Outcome::Done(code) => Ok(code),
+                Outcome::Running(process) => {
+                    outcome = Some(process);
+                    Ok(0)
+                }
+            }
+        })?;
+        Ok(match outcome {
+            Some(process) => Outcome::Running(process),
+            None => Outcome::Done(code),
+        })
+    }
+
+    fn dispatch(&mut self, text: &str, io: Io, wait: bool) -> Result<Outcome, Flow> {
+        let (word, rest) = split_command(text);
+        if word.len() == 2 && drive_of(word).is_some() && rest.trim().is_empty() {
+            let code = self.switch_drive(word, io);
+            return Ok(Outcome::Done(code));
+        }
+        if !word.starts_with('"') {
+            if let Some((name, args)) = builtin_split(word, rest) {
+                let code = self.builtin(name, &args, io)?;
+                self.finish(name, code);
+                return Ok(Outcome::Done(code));
+            }
+        }
+        self.external(word, rest, io, wait)
+    }
+
+    /// Record a built-in's result: a failure always sets ERRORLEVEL, a
+    /// success only for the commands that clear it.
+    pub(super) fn finish(&mut self, name: &str, code: i32) {
+        const KEEP: &[&str] = &[
+            "echo", "rem", "title", "cls", "pause", "goto", "shift", "setlocal", "endlocal", "prompt", "path", "set",
+            "pushd", "popd", "cd", "chdir", "call", "exit", "start", "ver", "vol", "date", "time", "break", "verify",
+        ];
+        if code != 0 || !KEEP.contains(&name) {
+            self.errorlevel = code;
+        }
+    }
+
+    /// `D:`: make another drive current.
+    fn switch_drive(&mut self, word: &str, io: Io) -> i32 {
+        let drive = drive_of(word).unwrap_or('C');
+        let dir = self.drive_dir(drive);
+        let exists = |me: &mut Self, dir: &str| me.host.metadata(dir).map(|m| m.is_dir()).unwrap_or(false);
+        if !exists(self, &dir) {
+            let root = format!("{drive}:\\");
+            if !exists(self, &root) {
+                self.errln(io, "The system cannot find the drive specified.");
+                return 1;
+            }
+            self.dirs.insert(drive, root);
+        }
+        self.drive = drive;
+        let cwd = self.cwd();
+        self.host.current_directory_changed(&cwd);
+        0
+    }
+
+    /// A command that is not built in: a batch file, a program, or one of
+    /// the tools OTW provides when no program of that name is found.
+    fn external(&mut self, word: &str, rest: &str, io: Io, wait: bool) -> Result<Outcome, Flow> {
+        let name = path::unquote(word);
+        let called = core::mem::replace(&mut self.calling, false);
+        if let Some(program) = self.find_program(&name) {
+            if is_batch(&program) {
+                let called = called || self.frames.is_empty();
+                let code = self.run_batch_file(&program, word, rest, io, called)?;
+                return Ok(Outcome::Done(code));
+            }
+            let command_line = format!("{word}{rest}");
+            return Ok(self.start_program(&program, &command_line, io, wait));
+        }
+        if let Some(tool) = tool_name(&name) {
+            let code = self.tool(tool, rest, io)?;
+            self.finish(tool, code);
+            return Ok(Outcome::Done(code));
+        }
+        if name.contains(['\\', '/']) {
+            let full = self.full_path(&name);
+            let parent = path::parent(&full);
+            if !self.host.metadata(&parent).map(|m| m.is_dir()).unwrap_or(false) {
+                self.errln(io, "The system cannot find the path specified.");
+                self.errorlevel = 3;
+                return Ok(Outcome::Done(3));
+            }
+        }
+        let message = format!(
+            "'{name}' is not recognized as an internal or external command,\r\noperable program or batch file."
+        );
+        self.errln(io, &message);
+        self.errorlevel = 9009;
+        Ok(Outcome::Done(9009))
+    }
+
+    fn start_program(&mut self, program: &str, command_line: &str, io: Io, wait: bool) -> Outcome {
+        let environment = self.environment_block();
+        let directory = self.cwd();
+        let info = StartInfo {
+            program,
+            command_line,
+            directory: &directory,
+            environment: &environment,
+            stdin: io.stdin,
+            stdout: io.stdout,
+            stderr: io.stderr,
+            new_console: false,
+            title: None,
+        };
+        match self.host.start(&info) {
+            Ok(process) if wait => {
+                let code = self.host.wait(process) as i32;
+                self.errorlevel = code;
+                Outcome::Done(code)
+            }
+            Ok(process) => Outcome::Running(process),
+            Err(error) => {
+                self.errln(io, error.message());
+                self.errorlevel = 9009;
+                Outcome::Done(9009)
+            }
+        }
+    }
+
+    /// The extensions to try for a command, lower case (PATHEXT).
+    pub(super) fn path_extensions(&self) -> Vec<String> {
+        let pathext = self.env.get("PATHEXT").unwrap_or(super::DEFAULT_PATHEXT);
+        pathext.split(';').map(|ext| ext.trim().to_ascii_lowercase()).filter(|ext| !ext.is_empty()).collect()
+    }
+
+    /// The directories of the PATH, full.
+    pub(super) fn path_dirs(&self, var: &str) -> Vec<String> {
+        let value = self.env.get(var).unwrap_or("").to_string();
+        value
+            .split(';')
+            .map(|dir| path::unquote(dir).trim().to_string())
+            .filter(|dir| !dir.is_empty())
+            .map(|dir| self.full_path(&dir))
+            .collect()
+    }
+
+    /// Where a command's program is: the name as given (with each PATHEXT
+    /// extension) in the current directory, then in each PATH directory;
+    /// a name with a path is only looked for there.
+    pub(super) fn find_program(&mut self, name: &str) -> Option<String> {
+        if name.is_empty() || path::has_wildcards(name) {
+            return None;
+        }
+        let dirs = if name.contains(['\\', '/', ':']) {
+            vec![None]
+        } else {
+            let mut dirs = vec![Some(self.cwd())];
+            dirs.extend(self.path_dirs("PATH").into_iter().map(Some));
+            dirs
+        };
+        let extensions = self.path_extensions();
+        let has_extension = !split_ext(path::file_name(name)).1.is_empty();
+        for dir in dirs {
+            let base = match dir {
+                Some(dir) => path::join(&dir, name),
+                None => self.full_path(name),
+            };
+            if has_extension && self.is_file(&base) {
+                return Some(base);
+            }
+            for ext in &extensions {
+                let candidate = format!("{base}{ext}");
+                if self.is_file(&candidate) {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
+    }
+
+    pub(super) fn is_file(&mut self, path: &str) -> bool {
+        self.host.metadata(path).map(|m| !m.is_dir()).unwrap_or(false)
+    }
+
+    pub(super) fn is_dir(&mut self, path: &str) -> bool {
+        self.host.metadata(path).map(|m| m.is_dir()).unwrap_or(false)
+    }
+
+    /// `cmd` when there is no cmd.exe to start: a new interpreter in this
+    /// one, with a copy of the environment.
+    pub(super) fn nested_cmd(&mut self, args: &str, io: Io) -> i32 {
+        let mut child = self.child(io);
+        child.main(args) as i32
+    }
+}
+
+fn is_batch(program: &str) -> bool {
+    let ext = split_ext(path::file_name(program)).1;
+    ext.eq_ignore_ascii_case(".bat") || ext.eq_ignore_ascii_case(".cmd")
+}
+
+/// The built-in commands.
+pub(super) const BUILTINS: &[&str] = &[
+    "break", "call", "cd", "chdir", "cls", "copy", "date", "del", "dir", "echo", "endlocal", "erase", "exit",
+    "goto", "md", "mkdir", "move", "path", "pause", "popd", "prompt", "pushd", "rd", "rem", "ren", "rename",
+    "rmdir", "set", "setlocal", "shift", "start", "time", "title", "type", "ver", "verify", "vol",
+];
+
+/// The tools real Windows has as programs, used when no program of the
+/// name is found.
+pub(super) const TOOLS: &[&str] =
+    &["cmd", "find", "findstr", "help", "hostname", "more", "sort", "where", "whoami"];
+
+/// Whether the first word names a built-in: its name and its argument
+/// text. A built-in's name may run straight into its arguments with one
+/// of `./\:(+[]` (`echo.`, `cd..`, `dir/b`).
+fn builtin_split(word: &str, rest: &str) -> Option<(&'static str, String)> {
+    let lower = word.to_ascii_lowercase();
+    if let Some(name) = BUILTINS.iter().find(|name| **name == lower) {
+        return Some((name, rest.to_string()));
+    }
+    BUILTINS
+        .iter()
+        .filter(|name| lower.starts_with(**name))
+        .filter(|name| lower[name.len()..].starts_with(['.', '/', '\\', ':', '(', '+', '[', ']']))
+        .max_by_key(|name| name.len())
+        .map(|name| (*name, format!("{}{rest}", &word[name.len()..])))
+}
+
+fn tool_name(name: &str) -> Option<&'static str> {
+    let lower = name.to_ascii_lowercase();
+    let lower = lower.strip_suffix(".exe").unwrap_or(&lower);
+    TOOLS.iter().find(|tool| **tool == lower).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn commands_split_at_their_first_delimiter() {
+        assert_eq!(split_command("echo hi there"), ("echo", " hi there"));
+        assert_eq!(split_command("\"C:\\My App\\x.exe\" -a"), ("\"C:\\My App\\x.exe\"", " -a"));
+        assert_eq!(split_command("dir"), ("dir", ""));
+        assert_eq!(split_words(" a,b;c=d  \"e f\" "), vec!["a", "b", "c", "d", "\"e f\""]);
+    }
+
+    #[test]
+    fn builtins_run_into_their_arguments() {
+        assert_eq!(builtin_split("echo.", ""), Some(("echo", ".".to_string())));
+        assert_eq!(builtin_split("cd..", ""), Some(("cd", "..".to_string())));
+        assert_eq!(builtin_split("DIR/b", " x"), Some(("dir", "/b x".to_string())));
+        assert_eq!(builtin_split("ECHO", " x"), Some(("echo", " x".to_string())));
+        assert_eq!(builtin_split("echoes", ""), None);
+        assert_eq!(builtin_split("notepad", ""), None);
+        assert_eq!(tool_name("FIND.EXE"), Some("find"));
+    }
+}

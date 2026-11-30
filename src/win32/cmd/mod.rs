@@ -1,0 +1,487 @@
+//! A command interpreter compatible with cmd.exe: the command language
+//! (`&`, `&&`, `||`, pipes, blocks, redirections, `%` and `!` expansion),
+//! batch files (labels, `goto`, `call`, `shift`, `setlocal`), the built-in
+//! commands, and simple versions of the text tools Windows ships as
+//! programs (`find`, `findstr`, `sort`, `more`, `where`).
+//!
+//! It is plain Rust over a [`Host`]: the host does files, streams, pipes
+//! and starting programs; the interpreter keeps the environment, the
+//! current directories and its other state itself. Output lines end with
+//! `\r\n`.
+//!
+//! ```ignore
+//! let mut cmd = Cmd::new(&mut host);
+//! let code = cmd.main("/c dir /b & echo done");
+//! ```
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::BTreeMap;
+
+mod arith;
+mod batch;
+mod builtins;
+mod control;
+mod env;
+mod exec;
+mod expand;
+mod files;
+pub mod host;
+mod parse;
+pub mod path;
+mod tools;
+
+
+pub use env::Env;
+pub use host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenMode, Process, StartInfo, Stamp, Volume};
+
+use batch::Frame;
+use parse::ParseError;
+use path::{drive_of, normalize};
+
+/// The extensions tried for a command without one, when PATHEXT is not
+/// set.
+pub const DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+
+/// The three standard streams a command runs with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Io {
+    pub stdin: Handle,
+    pub stdout: Handle,
+    pub stderr: Handle,
+}
+
+/// How running a command ended other than normally.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Flow {
+    /// `goto label`: the batch file goes on after the label.
+    Goto(String),
+    /// `exit /b` or `goto :eof`: the batch file (or `call`ed label) ends.
+    ExitBatch,
+    /// `exit`: the interpreter ends with this code.
+    Exit(i32),
+}
+
+/// A command's exit code, or how it left.
+type Run = Result<i32, Flow>;
+
+/// What `setlocal` saves and `endlocal` restores (also kept around the
+/// two sides of a pipe, which run as interpreters of their own in cmd).
+#[derive(Clone, Debug)]
+struct Saved {
+    env: Env,
+    delayed: bool,
+    extensions: bool,
+    drive: char,
+    dirs: BTreeMap<char, String>,
+}
+
+/// The command interpreter.
+pub struct Cmd<'h> {
+    host: &'h mut dyn Host,
+    env: Env,
+    /// The current drive (upper case) and each drive's current directory.
+    drive: char,
+    dirs: BTreeMap<char, String>,
+    errorlevel: i32,
+    echo: bool,
+    /// `!var!` expansion (`setlocal enabledelayedexpansion`, `/v:on`).
+    delayed: bool,
+    extensions: bool,
+    /// The batch files (and `call`ed labels) running, innermost last.
+    frames: Vec<Frame>,
+    locals: Vec<Saved>,
+    /// `pushd`'s directories.
+    pushd: Vec<String>,
+    /// The `for` variables bound now, innermost last.
+    for_vars: Vec<(char, String)>,
+    /// `call` is running a command: a batch file it starts returns to it.
+    calling: bool,
+    seed: u32,
+    /// The interpreter's own standard streams.
+    io: Io,
+    /// The whole command line it was started with (%CMDCMDLINE%).
+    command_line: String,
+    /// Reading commands at the prompt: an open block asks for more lines.
+    prompting: bool,
+}
+
+impl<'h> Cmd<'h> {
+    /// An interpreter with the host's environment, current directory and
+    /// standard streams.
+    pub fn new(host: &'h mut dyn Host) -> Self {
+        let pairs = host.environment();
+        let cwd = normalize(&host.current_directory());
+        let [stdin, stdout, stderr] = host.std_handles();
+        let now = host.now();
+        let mut dirs = BTreeMap::new();
+        for (name, value) in &pairs {
+            if let Some(letter) = name.strip_prefix('=').and_then(drive_of) {
+                if name.len() == 3 {
+                    dirs.insert(letter, normalize(value));
+                }
+            }
+        }
+        let drive = drive_of(&cwd).unwrap_or('C');
+        dirs.insert(drive, cwd);
+        let mut env = Env::from_pairs(&pairs);
+        if !env.contains("PATHEXT") {
+            env.set("PATHEXT", DEFAULT_PATHEXT);
+        }
+        if !env.contains("PROMPT") {
+            env.set("PROMPT", "$P$G");
+        }
+        let seed = (now.second as u32) << 16 | (now.minute as u32) << 8 | now.centisecond as u32;
+        Cmd {
+            host,
+            env,
+            drive,
+            dirs,
+            errorlevel: 0,
+            echo: true,
+            delayed: false,
+            extensions: true,
+            frames: Vec::new(),
+            locals: Vec::new(),
+            pushd: Vec::new(),
+            for_vars: Vec::new(),
+            calling: false,
+            seed: seed ^ 0x2545_F491,
+            io: Io { stdin, stdout, stderr },
+            command_line: "cmd.exe".to_string(),
+            prompting: false,
+        }
+    }
+
+    /// A new interpreter for a `cmd` started from this one when no
+    /// cmd.exe is on the PATH: a copy of the environment and directories,
+    /// running with the given streams.
+    fn child(&mut self, io: Io) -> Cmd<'_> {
+        Cmd {
+            env: self.env.clone(),
+            drive: self.drive,
+            dirs: self.dirs.clone(),
+            errorlevel: 0,
+            echo: true,
+            delayed: false,
+            extensions: true,
+            frames: Vec::new(),
+            locals: Vec::new(),
+            pushd: Vec::new(),
+            for_vars: Vec::new(),
+            calling: false,
+            seed: self.seed.wrapping_mul(747796405).wrapping_add(1),
+            io,
+            command_line: self.command_line.clone(),
+            prompting: false,
+            host: &mut *self.host,
+        }
+    }
+
+    /// Run as cmd.exe started with `args` (its command line after the
+    /// program name): `/c line`, `/k line`, `/q`, `/v:on`, `/e:off`, `/d`,
+    /// `/s`, or a batch file and its arguments; with none, the banner and
+    /// the prompt. Returns the exit code.
+    pub fn main(&mut self, args: &str) -> u32 {
+        self.command_line = format!("cmd.exe {args}").trim_end().to_string();
+        let mut rest = args;
+        let mut strip_quotes = false;
+        loop {
+            rest = rest.trim_start();
+            if !rest.starts_with('/') {
+                break;
+            }
+            let end = rest[1..].find([' ', '\t', '/', '"']).map(|i| i + 1).unwrap_or(rest.len());
+            let switch = rest[1..end].to_ascii_lowercase();
+            let after = &rest[end..];
+            match switch.as_str() {
+                "c" => return self.run_and_exit(after, strip_quotes),
+                "k" => {
+                    let line = self.strip_command_quotes(after, strip_quotes);
+                    if let Some(code) = self.execute(&line) {
+                        return code;
+                    }
+                    return self.interactive();
+                }
+                "q" => self.echo = false,
+                "s" => strip_quotes = true,
+                "v:on" | "v" => self.delayed = true,
+                "v:off" => self.delayed = false,
+                "e:off" | "x:off" | "y" => self.extensions = false,
+                "?" => {
+                    self.out(self.io, "Starts a new instance of the command interpreter.\r\n\r\nCMD [/C | /K] [/Q] [/D] [/V:ON | /V:OFF] [/E:ON | /E:OFF] [/S] [string]\r\n");
+                    return 0;
+                }
+                _ => {}
+            }
+            rest = after;
+        }
+        if !rest.trim().is_empty() {
+            return self.run_and_exit(rest, strip_quotes);
+        }
+        self.banner();
+        self.interactive()
+    }
+
+    fn run_and_exit(&mut self, line: &str, strip_quotes: bool) -> u32 {
+        let line = self.strip_command_quotes(line, strip_quotes);
+        match self.execute(&line) {
+            Some(code) => code,
+            None => self.errorlevel as u32,
+        }
+    }
+
+    /// cmd's rule for the quotes of `/c` and `/k`: kept when there are
+    /// exactly two around the name of a program with a space in it and
+    /// nothing special between them; otherwise the first and the last
+    /// quote go.
+    fn strip_command_quotes(&mut self, line: &str, strip: bool) -> String {
+        let line = line.trim_start();
+        if !line.starts_with('"') {
+            return line.to_string();
+        }
+        if !strip && line.matches('"').count() == 2 {
+            let end = line[1..].find('"').map(|i| i + 1).unwrap_or(line.len());
+            let inner = &line[1..end];
+            if !inner.contains(['&', '<', '>', '(', ')', '@', '^', '|'])
+                && inner.contains(char::is_whitespace)
+                && self.find_program(inner).is_some()
+            {
+                return line.to_string();
+            }
+        }
+        let last = line.rfind('"').unwrap_or(0);
+        if last == 0 {
+            line[1..].to_string()
+        } else {
+            format!("{}{}", &line[1..last], &line[last + 1..])
+        }
+    }
+
+    /// The text shown when the interpreter starts at its prompt.
+    pub fn banner(&mut self) {
+        let version = self.host.version();
+        let text = format!("{version}\r\nOTW Command Prompt. Type HELP for a list of commands.\r\n");
+        self.out(self.io, &text);
+    }
+
+    /// Read commands from the standard input and run them, showing the
+    /// prompt while echo is on, until `exit` or the end of the input.
+    /// Returns the exit code.
+    pub fn interactive(&mut self) -> u32 {
+        self.prompting = true;
+        let mut blank = true;
+        loop {
+            if self.echo {
+                let prompt = self.prompt_text();
+                let text = format!("{}{prompt}", if blank { "\r\n" } else { "" });
+                self.out(self.io, &text);
+            }
+            let line = match self.host.read_line(self.io.stdin) {
+                Ok(Some(line)) => line,
+                _ => return self.errorlevel as u32,
+            };
+            if self.echo && !self.host.is_console(self.io.stdin) {
+                self.out(self.io, &format!("{line}\r\n"));
+            }
+            blank = !line.trim().is_empty();
+            if let Some(code) = self.execute(&line) {
+                return code;
+            }
+        }
+    }
+
+    /// Run one line as typed at the prompt (more lines are read while a
+    /// block is open). Returns the exit code when it was `exit`.
+    pub fn execute(&mut self, line: &str) -> Option<u32> {
+        let mut text = self.expand_percent(line);
+        let node = loop {
+            match parse::parse(&text) {
+                Err(ParseError::Incomplete) if self.prompting => {
+                    self.out(self.io, "More? ");
+                    match self.host.read_line(self.io.stdin) {
+                        Ok(Some(more)) => {
+                            text.push('\n');
+                            text.push_str(&self.expand_percent(&more));
+                        }
+                        _ => break Err(ParseError::Syntax),
+                    }
+                }
+                other => break other,
+            }
+        };
+        let node = match node {
+            Ok(node) => node,
+            Err(error) => {
+                self.errln(self.io, &error.message());
+                self.errorlevel = 255;
+                return None;
+            }
+        };
+        match self.run_node(&node, self.io) {
+            Err(Flow::Exit(code)) => Some(code as u32),
+            _ => None,
+        }
+    }
+
+    /// Run a batch file with arguments (the text after its name), as
+    /// `call` would. Returns its exit code.
+    pub fn run_batch(&mut self, path: &str, args: &str) -> u32 {
+        let full = self.full_path(path);
+        match self.run_batch_file(&full, path, args, self.io, true) {
+            Err(Flow::Exit(code)) => code as u32,
+            _ => self.errorlevel as u32,
+        }
+    }
+
+    /// The ERRORLEVEL now.
+    pub fn errorlevel(&self) -> i32 {
+        self.errorlevel
+    }
+
+    /// The current directory.
+    pub fn current_directory(&self) -> String {
+        self.cwd()
+    }
+
+    /// A variable of the environment.
+    pub fn var(&self, name: &str) -> Option<&str> {
+        self.env.get(name)
+    }
+
+    /// The environment.
+    pub fn env(&self) -> &Env {
+        &self.env
+    }
+
+    pub fn echo_on(&self) -> bool {
+        self.echo
+    }
+
+    pub fn set_echo(&mut self, on: bool) {
+        self.echo = on;
+    }
+
+    pub fn set_delayed_expansion(&mut self, on: bool) {
+        self.delayed = on;
+    }
+
+    /// The prompt as it shows now (`$P$G` -> `C:\>`).
+    pub fn prompt_text(&mut self) -> String {
+        let spec = self.env.get("PROMPT").unwrap_or("$P$G").to_string();
+        let mut out = String::new();
+        let mut chars = spec.chars();
+        while let Some(c) = chars.next() {
+            if c != '$' {
+                out.push(c);
+                continue;
+            }
+            match chars.next().map(|c| c.to_ascii_uppercase()) {
+                Some('P') => out.push_str(&self.cwd()),
+                Some('G') => out.push('>'),
+                Some('L') => out.push('<'),
+                Some('B') => out.push('|'),
+                Some('Q') => out.push('='),
+                Some('$') => out.push('$'),
+                Some('A') => out.push('&'),
+                Some('C') => out.push('('),
+                Some('F') => out.push(')'),
+                Some('S') => out.push(' '),
+                Some('E') => out.push('\x1b'),
+                Some('H') => out.push('\x08'),
+                Some('_') => out.push_str("\r\n"),
+                Some('N') => out.push(self.drive),
+                Some('T') => out.push_str(&self.time_text()),
+                Some('D') => out.push_str(&self.date_text()),
+                Some('V') => out.push_str(&self.host.version()),
+                Some('+') => out.push_str(&"+".repeat(self.pushd.len())),
+                Some('M') => {}
+                _ => {}
+            }
+        }
+        out
+    }
+
+    // Output.
+
+    fn out(&mut self, io: Io, text: &str) {
+        let bytes = self.host.encode(text);
+        let _ = self.host.write(io.stdout, &bytes);
+    }
+
+    fn outln(&mut self, io: Io, text: &str) {
+        self.out(io, &format!("{text}\r\n"));
+    }
+
+    fn errln(&mut self, io: Io, text: &str) {
+        let bytes = self.host.encode(&format!("{text}\r\n"));
+        let _ = self.host.write(io.stderr, &bytes);
+    }
+
+    // Directories.
+
+    /// The current directory of the current drive.
+    fn cwd(&self) -> String {
+        self.drive_dir(self.drive)
+    }
+
+    /// A drive's current directory (its root when it has none yet).
+    fn drive_dir(&self, drive: char) -> String {
+        self.dirs.get(&drive).cloned().unwrap_or_else(|| format!("{drive}:\\"))
+    }
+
+    /// A path made full: relative to the current directory (or its
+    /// drive's), quotes removed, normalised.
+    fn full_path(&self, path: &str) -> String {
+        let path = path::unquote(path).replace('/', "\\");
+        if path.starts_with("\\\\") {
+            return normalize(&path);
+        }
+        if let Some(drive) = drive_of(&path) {
+            let rest = &path[2..];
+            if rest.starts_with('\\') {
+                return normalize(&path);
+            }
+            return normalize(&path::join(&self.drive_dir(drive), rest));
+        }
+        if path.starts_with('\\') {
+            return normalize(&format!("{}:{path}", self.drive));
+        }
+        normalize(&path::join(&self.cwd(), &path))
+    }
+
+    fn save(&self) -> Saved {
+        Saved {
+            env: self.env.clone(),
+            delayed: self.delayed,
+            extensions: self.extensions,
+            drive: self.drive,
+            dirs: self.dirs.clone(),
+        }
+    }
+
+    fn restore(&mut self, saved: Saved) {
+        let moved = saved.drive != self.drive || saved.dirs.get(&saved.drive) != self.dirs.get(&self.drive);
+        self.env = saved.env;
+        self.delayed = saved.delayed;
+        self.extensions = saved.extensions;
+        self.drive = saved.drive;
+        self.dirs = saved.dirs;
+        if moved {
+            let cwd = self.cwd();
+            self.host.current_directory_changed(&cwd);
+        }
+    }
+
+    /// The environment block for a started program: the drives' current
+    /// directories as `=C:` entries, then the variables.
+    fn environment_block(&self) -> Vec<(String, String)> {
+        let mut block: Vec<(String, String)> =
+            self.dirs.iter().map(|(drive, dir)| (format!("={drive}:"), dir.clone())).collect();
+        block.extend(self.env.iter().map(|(name, value)| (name.to_string(), value.to_string())));
+        block
+    }
+}

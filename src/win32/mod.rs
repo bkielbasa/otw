@@ -32,6 +32,7 @@ pub mod clock;
 pub mod netcfg;
 pub mod cab;
 pub mod clipboard;
+pub mod cmd;
 pub mod com;
 pub mod comctl32;
 pub mod commctrl;

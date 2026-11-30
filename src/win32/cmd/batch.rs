@@ -1,0 +1,327 @@
+//! Batch files: reading them a logical line at a time (a block over
+//! several lines, `^` at a line's end), echoing the lines, labels,
+//! `goto`, `call` (of files and of labels) and the end of a batch file.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::rc::Rc;
+
+use super::exec::{split_command, split_words};
+use super::parse::{self, is_delimiter, Node, ParseError};
+use super::{Cmd, Flow, Io, Run};
+
+/// A running batch file, or a label of one run by `call :label`.
+#[derive(Clone, Debug)]
+pub(super) struct Frame {
+    /// The batch file, a full path.
+    pub path: String,
+    pub lines: Rc<Vec<String>>,
+    /// The next line to read.
+    pub pos: usize,
+    /// `%0` (the name it was started by) and its arguments, as `shift`
+    /// leaves them.
+    pub args: Vec<String>,
+    /// `%*`: the argument text.
+    pub args_text: String,
+    /// How many `setlocal`s were in force when it started: the ones it
+    /// leaves open end with it.
+    pub locals: usize,
+}
+
+/// The lines of a batch file.
+pub(super) fn split_lines(text: &str) -> Vec<String> {
+    let text = text.split('\x1a').next().unwrap_or("");
+    text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line).to_string()).collect()
+}
+
+/// The label a line defines (`:name`), when it is a label line.
+fn label_of(line: &str) -> Option<&str> {
+    let line = line.trim_start_matches(|c: char| c == ' ' || c == '\t' || c == '@');
+    let rest = line.strip_prefix(':')?;
+    let end = rest.find(|c: char| is_delimiter(c) || c == '+' || c == ':').unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+impl Cmd<'_> {
+    /// Run a batch file. Started by `call` (or not from another batch
+    /// file) it returns to its caller; otherwise it takes the place of the
+    /// batch file that started it, which ends with it.
+    pub(super) fn run_batch_file(&mut self, path: &str, invoked: &str, args: &str, io: Io, called: bool) -> Run {
+        let text = match self.read_text(path) {
+            Ok(text) => text,
+            Err(error) => {
+                self.errln(io, error.message());
+                return Ok(1);
+            }
+        };
+        let frame = self.new_frame(path, Rc::new(split_lines(&text)), invoked, args);
+        let chained = !called && !self.frames.is_empty();
+        self.run_frame(frame, io)?;
+        if chained {
+            return Err(Flow::ExitBatch);
+        }
+        Ok(self.errorlevel)
+    }
+
+    fn new_frame(&self, path: &str, lines: Rc<Vec<String>>, invoked: &str, args: &str) -> Frame {
+        let mut words = vec![invoked.to_string()];
+        words.extend(split_words(args));
+        let args_text = args.trim_start_matches(is_delimiter).to_string();
+        Frame { path: path.to_string(), lines, pos: 0, args: words, args_text, locals: self.locals.len() }
+    }
+
+    fn run_frame(&mut self, frame: Frame, io: Io) -> Run {
+        let outermost = self.frames.is_empty();
+        let echo = self.echo;
+        self.frames.push(frame);
+        let result = self.batch_loop(io);
+        if let Some(frame) = self.frames.pop() {
+            while self.locals.len() > frame.locals {
+                if let Some(saved) = self.locals.pop() {
+                    self.restore(saved);
+                }
+            }
+        }
+        if outermost && self.prompting {
+            self.echo = echo;
+        }
+        match result {
+            Err(Flow::Exit(code)) => Err(Flow::Exit(code)),
+            _ => Ok(self.errorlevel),
+        }
+    }
+
+    fn batch_loop(&mut self, io: Io) -> Run {
+        loop {
+            if self.host.interrupted() {
+                self.errln(io, "^C");
+                return Err(Flow::ExitBatch);
+            }
+            let Some((text, parsed)) = self.next_command() else { return Ok(self.errorlevel) };
+            let node = match parsed {
+                Ok(node) => node,
+                Err(error) => {
+                    // A line that does not parse ends the batch file.
+                    self.errln(io, &error.message());
+                    self.errorlevel = 255;
+                    return Ok(255);
+                }
+            };
+            if node == Node::Nothing {
+                continue;
+            }
+            let quiet = text.trim_start_matches([' ', '\t']).starts_with('@');
+            if self.echo && !quiet {
+                let prompt = self.prompt_text();
+                let line = text.trim().replace('\n', "\r\n");
+                self.out(io, &format!("\r\n{prompt}{line}\r\n"));
+            }
+            match self.run_node(&node, io) {
+                Ok(_) => {}
+                Err(Flow::Goto(label)) => {
+                    if !self.goto(&label, io) {
+                        return Ok(1);
+                    }
+                }
+                Err(Flow::ExitBatch) => return Ok(self.errorlevel),
+                Err(other) => return Err(other),
+            }
+        }
+    }
+
+    /// The next logical line of the running batch file: `%`-expanded,
+    /// joined over a trailing `^` and over the lines of an open block, and
+    /// parsed. Label lines come back as nothing.
+    fn next_command(&mut self) -> Option<(String, Result<Node, ParseError>)> {
+        let mut text = self.next_physical_line()?;
+        if label_of(&text).is_some() {
+            return Some((String::new(), Ok(Node::Nothing)));
+        }
+        loop {
+            let carets = text.chars().rev().take_while(|&c| c == '^').count();
+            if carets % 2 == 0 {
+                break;
+            }
+            text.pop();
+            match self.next_physical_line() {
+                Some(next) => text.push_str(&next),
+                None => break,
+            }
+        }
+        loop {
+            match parse::parse(&text) {
+                Err(ParseError::Incomplete) => match self.next_physical_line() {
+                    Some(next) => {
+                        text.push('\n');
+                        text.push_str(&next);
+                    }
+                    None => return Some((text, Err(ParseError::Incomplete))),
+                },
+                parsed => return Some((text, parsed)),
+            }
+        }
+    }
+
+    fn next_physical_line(&mut self) -> Option<String> {
+        let frame = self.frames.last_mut()?;
+        let line = frame.lines.get(frame.pos)?.clone();
+        frame.pos += 1;
+        Some(self.expand_percent(&line))
+    }
+
+    /// Where a label is in the running batch file: the line after it,
+    /// looked for from the current line on, then from the start.
+    fn find_label(&self, label: &str) -> Option<usize> {
+        let frame = self.frames.last()?;
+        let count = frame.lines.len();
+        (0..count)
+            .map(|i| (frame.pos + i) % count)
+            .find(|&i| label_of(&frame.lines[i]).is_some_and(|found| found.eq_ignore_ascii_case(label)))
+            .map(|i| i + 1)
+    }
+
+    /// Go on after a label; false (with the message) when there is none,
+    /// which ends the batch file.
+    fn goto(&mut self, label: &str, io: Io) -> bool {
+        match self.find_label(label) {
+            Some(pos) => {
+                if let Some(frame) = self.frames.last_mut() {
+                    frame.pos = pos;
+                }
+                true
+            }
+            None => {
+                self.errln(io, &format!("The system cannot find the batch label specified - {label}"));
+                self.errorlevel = 1;
+                false
+            }
+        }
+    }
+
+    /// `goto label` (`goto :eof` ends the batch file).
+    pub(super) fn goto_command(&mut self, args: &str, io: Io) -> Run {
+        let word = split_words(args).into_iter().next().unwrap_or_default();
+        let label = word.strip_prefix(':').unwrap_or(&word).to_string();
+        if label.is_empty() {
+            self.errln(io, "No batch label specified to GOTO command.");
+            return Ok(1);
+        }
+        if self.frames.is_empty() {
+            return Ok(0);
+        }
+        if label.eq_ignore_ascii_case("eof") && self.extensions {
+            return Err(Flow::ExitBatch);
+        }
+        Err(Flow::Goto(label))
+    }
+
+    /// `call :label args`, `call file.bat args` or `call command`, whose
+    /// text is `%`-expanded once more.
+    pub(super) fn call(&mut self, args: &str, io: Io) -> Run {
+        let text = args.trim_start_matches(is_delimiter);
+        if text.starts_with(':') {
+            return self.call_label(text, io);
+        }
+        let text = self.expand_percent(text);
+        let node = match parse::parse(&text) {
+            Ok(node) => node,
+            Err(error) => {
+                self.errln(io, &error.message());
+                return Ok(1);
+            }
+        };
+        self.calling = true;
+        let result = self.run_node(&node, io);
+        self.calling = false;
+        match result {
+            Ok(_) | Err(Flow::ExitBatch) => Ok(self.errorlevel),
+            Err(other) => Err(other),
+        }
+    }
+
+    fn call_label(&mut self, text: &str, io: Io) -> Run {
+        let Some(current) = self.frames.last().cloned() else {
+            self.errln(io, "Invalid attempt to call batch label outside of batch script.");
+            return Ok(1);
+        };
+        let (word, rest) = split_command(text);
+        let label = &word[1..];
+        let Some(pos) = self.find_label(label) else {
+            self.errln(io, &format!("The system cannot find the batch label specified - {label}"));
+            return Ok(1);
+        };
+        let mut frame = self.new_frame(&current.path, current.lines.clone(), word, rest);
+        frame.pos = pos;
+        self.run_frame(frame, io)
+    }
+
+    /// `shift` (or `shift /n`: from %n on).
+    pub(super) fn shift(&mut self, args: &str) -> i32 {
+        let from = args.trim().strip_prefix('/').and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+        if let Some(frame) = self.frames.last_mut() {
+            if from < frame.args.len() {
+                frame.args.remove(from);
+            }
+        }
+        0
+    }
+
+    /// `setlocal [enabledelayedexpansion|disabledelayedexpansion|
+    /// enableextensions|disableextensions]`.
+    pub(super) fn setlocal(&mut self, args: &str, io: Io) -> i32 {
+        let mut delayed = self.delayed;
+        let mut extensions = self.extensions;
+        for word in split_words(args) {
+            match word.to_ascii_lowercase().as_str() {
+                "enabledelayedexpansion" => delayed = true,
+                "disabledelayedexpansion" => delayed = false,
+                "enableextensions" => extensions = true,
+                "disableextensions" => extensions = false,
+                _ => {
+                    self.errln(io, "Invalid parameter to SETLOCAL command");
+                    return 1;
+                }
+            }
+        }
+        if self.frames.is_empty() {
+            return 0;
+        }
+        let saved = self.save();
+        self.locals.push(saved);
+        self.delayed = delayed;
+        self.extensions = extensions;
+        0
+    }
+
+    /// `endlocal`: back to what the last `setlocal` of this batch file
+    /// saved.
+    pub(super) fn endlocal(&mut self) {
+        let base = self.frames.last().map(|frame| frame.locals).unwrap_or(0);
+        if self.locals.len() > base {
+            if let Some(saved) = self.locals.pop() {
+                self.restore(saved);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn lines_and_labels() {
+        assert_eq!(split_lines("a\r\nb\nc\x1ajunk"), vec!["a", "b", "c"]);
+        assert_eq!(label_of(":start"), Some("start"));
+        assert_eq!(label_of("  :loop rest"), Some("loop"));
+        assert_eq!(label_of(":: comment"), Some(""));
+        assert_eq!(label_of("echo :x"), None);
+    }
+}

@@ -1,0 +1,261 @@
+//! What the command interpreter needs from the system it runs on: files on
+//! Windows paths, streams behind opaque handles, pipes, starting programs,
+//! the clock and the console.
+//!
+//! The interpreter keeps the environment, the current directories and
+//! everything else of its own state itself; the host only does what needs
+//! a system. Paths given to the host are always full Windows paths
+//! (`C:\dir\file`), already normalised, and compare case-insensitively.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+/// An open stream: the console's input or output, a file, NUL or one end
+/// of a pipe. The host gives them out and knows what they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Handle(pub u64);
+
+/// A started program, until it has been waited for or released.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Process(pub u64);
+
+/// How a file is opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenMode {
+    /// For reading; the file must exist.
+    Read,
+    /// For writing: created, or emptied when it exists.
+    Write,
+    /// For writing at its end: created when it does not exist.
+    Append,
+}
+
+/// File attributes, as Win32 numbers them.
+pub mod attr {
+    pub const READONLY: u32 = 0x1;
+    pub const HIDDEN: u32 = 0x2;
+    pub const SYSTEM: u32 = 0x4;
+    pub const DIRECTORY: u32 = 0x10;
+    pub const ARCHIVE: u32 = 0x20;
+}
+
+/// A point in local time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Stamp {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+    pub centisecond: u8,
+}
+
+/// What the file system knows about a file or a directory.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Metadata {
+    /// [`attr`] bits.
+    pub attributes: u32,
+    pub size: u64,
+    pub modified: Stamp,
+}
+
+impl Metadata {
+    pub fn is_dir(&self) -> bool {
+        self.attributes & attr::DIRECTORY != 0
+    }
+}
+
+/// One entry of a directory listing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirEntry {
+    /// The name, as stored (no path).
+    pub name: String,
+    /// The 8.3 name, when the file system has one.
+    pub short_name: Option<String>,
+    pub meta: Metadata,
+}
+
+/// Why a host operation failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    FileNotFound,
+    PathNotFound,
+    AccessDenied,
+    AlreadyExists,
+    DirNotEmpty,
+    InvalidName,
+    SharingViolation,
+    DiskFull,
+    /// The file exists but is not a program the host can start.
+    NotExecutable,
+    /// Anything else, with the text to show.
+    Other(String),
+}
+
+impl Error {
+    /// The message cmd.exe prints for it.
+    pub fn message(&self) -> &str {
+        match self {
+            Error::FileNotFound => "The system cannot find the file specified.",
+            Error::PathNotFound => "The system cannot find the path specified.",
+            Error::AccessDenied => "Access is denied.",
+            Error::AlreadyExists => "A duplicate file name exists, or the file\r\ncannot be found.",
+            Error::DirNotEmpty => "The directory is not empty.",
+            Error::InvalidName => "The filename, directory name, or volume label syntax is incorrect.",
+            Error::SharingViolation => {
+                "The process cannot access the file because it is being used by another process."
+            }
+            Error::DiskFull => "There is not enough space on the disk.",
+            Error::NotExecutable => "The system cannot execute the specified program.",
+            Error::Other(text) => text,
+        }
+    }
+}
+
+/// A drive's volume.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Volume {
+    /// Empty when the volume has no label.
+    pub label: String,
+    pub serial: u32,
+    pub free_bytes: u64,
+}
+
+/// A program to start.
+#[derive(Clone, Copy, Debug)]
+pub struct StartInfo<'a> {
+    /// The program file, a full path.
+    pub program: &'a str,
+    /// Its command line, as cmd.exe passes it: the command as typed and the
+    /// argument text after it.
+    pub command_line: &'a str,
+    /// Its current directory.
+    pub directory: &'a str,
+    /// Its environment, in order (including the hidden `=C:` entries).
+    pub environment: &'a [(String, String)],
+    /// Its standard streams. The started program gets its own copies of
+    /// them: the interpreter closes its handles when it no longer needs
+    /// them, which must not close the program's. The same handle may be
+    /// given for more than one stream.
+    pub stdin: Handle,
+    pub stdout: Handle,
+    pub stderr: Handle,
+    /// `start` without `/b`: the program gets a console window of its own
+    /// (and the three handles may be ignored).
+    pub new_console: bool,
+    /// `start "title"`: the new console window's title.
+    pub title: Option<&'a str>,
+}
+
+/// The system the interpreter runs on.
+pub trait Host {
+    /// The environment the interpreter starts with.
+    fn environment(&mut self) -> Vec<(String, String)>;
+    /// The directory the interpreter starts in, a full path.
+    fn current_directory(&mut self) -> String;
+    /// The interpreter's current directory changed (`cd`, a drive switch).
+    fn current_directory_changed(&mut self, _path: &str) {}
+    /// The system's name and version, for `ver` and the banner:
+    /// `OTW [Version 1.0]`.
+    fn version(&mut self) -> String {
+        "OTW [Version 1.0]".to_string()
+    }
+    /// The local time now.
+    fn now(&mut self) -> Stamp;
+
+    /// What is at `path`.
+    fn metadata(&mut self, path: &str) -> Result<Metadata, Error>;
+    /// The entries of the directory at `path`, without `.` and `..`.
+    fn list_dir(&mut self, path: &str) -> Result<Vec<DirEntry>, Error>;
+    /// Make a directory; its parent exists.
+    fn create_dir(&mut self, path: &str) -> Result<(), Error>;
+    /// Remove an empty directory.
+    fn remove_dir(&mut self, path: &str) -> Result<(), Error>;
+    fn remove_file(&mut self, path: &str) -> Result<(), Error>;
+    /// Rename or move a file or a directory; `to` does not exist.
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Error>;
+    /// Copy a file, replacing `to` when it exists.
+    fn copy_file(&mut self, from: &str, to: &str) -> Result<(), Error>;
+    /// The volume of a drive (an upper-case letter), when there is one.
+    fn volume(&mut self, _drive: char) -> Option<Volume> {
+        None
+    }
+
+    /// The console's input, output and error streams (or whatever the
+    /// interpreter's own standard streams are). The interpreter never
+    /// closes them.
+    fn std_handles(&mut self) -> [Handle; 3];
+    /// Open a file.
+    fn open(&mut self, path: &str, mode: OpenMode) -> Result<Handle, Error>;
+    /// A stream that reads nothing and swallows what is written (NUL).
+    fn open_null(&mut self) -> Handle;
+    /// A new anonymous pipe: its reading end and its writing end. Reading
+    /// returns end-of-file once every writing end (the interpreter's and
+    /// the copies programs got) is closed.
+    fn pipe(&mut self) -> Result<(Handle, Handle), Error>;
+    /// Read up to `buf.len()` bytes; 0 means end of file. The console in
+    /// line mode returns one line (with its `\r\n`) per read.
+    fn read(&mut self, handle: Handle, buf: &mut [u8]) -> Result<usize, Error>;
+    /// Read one line, without its line ending; `None` at end of file.
+    /// The default reads a byte at a time.
+    fn read_line(&mut self, handle: Handle) -> Result<Option<String>, Error> {
+        let mut line = Vec::new();
+        let mut byte = [0u8; 1];
+        loop {
+            if self.read(handle, &mut byte)? == 0 {
+                if line.is_empty() {
+                    return Ok(None);
+                }
+                break;
+            }
+            if byte[0] == b'\n' {
+                break;
+            }
+            line.push(byte[0]);
+        }
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        Ok(Some(self.decode(&line)))
+    }
+    /// Write all of `bytes`.
+    fn write(&mut self, handle: Handle, bytes: &[u8]) -> Result<(), Error>;
+    fn close(&mut self, handle: Handle);
+    /// Whether the handle is the console (and not a file or a pipe).
+    fn is_console(&mut self, _handle: Handle) -> bool {
+        false
+    }
+    /// Wait for a key press on the console (`pause`). The default reads a
+    /// line.
+    fn wait_key(&mut self, handle: Handle) {
+        let _ = self.read_line(handle);
+    }
+    /// The bytes text is written as (the console's code page, or UTF-8).
+    fn encode(&mut self, text: &str) -> Vec<u8> {
+        text.as_bytes().to_vec()
+    }
+    /// The text bytes read from a file or a stream are.
+    fn decode(&mut self, bytes: &[u8]) -> String {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+
+    /// Start a program; it runs alongside the interpreter until waited for.
+    fn start(&mut self, info: &StartInfo) -> Result<Process, Error>;
+    /// Wait for a started program to end and return its exit code.
+    fn wait(&mut self, process: Process) -> u32;
+    /// Let a started program run on without ever waiting for it.
+    fn release(&mut self, _process: Process) {}
+
+    /// Clear the console the handle writes to (`cls`).
+    fn clear_screen(&mut self, _handle: Handle) {}
+    /// Set the console window's title.
+    fn set_title(&mut self, _title: &str) {}
+    /// Whether the user pressed Ctrl+C or Ctrl+Break since the last call:
+    /// a running batch file or loop stops.
+    fn interrupted(&mut self) -> bool {
+        false
+    }
+}
