@@ -679,6 +679,41 @@ impl Fat32FileSystem {
     }
 }
 
+/// FAT[1]'s bit that says the volume was put away properly (Microsoft's
+/// ClnShutBitMask): clear while it is in use, set when it is shut down.
+const CLEAN_SHUTDOWN: u32 = 0x0800_0000;
+
+impl Fat32FileSystem {
+    /// Whether the volume was shut down cleanly (FAT[1]'s bit).
+    pub fn cleanly_shut_down(&self) -> Result<bool, Fat32Error> {
+        let mut entry = [0u8; 4];
+        self.volume.read_at(self.reserved_sectors as u64 * self.bytes_per_sector as u64 + 4, &mut entry)?;
+        Ok(u32::from_le_bytes(entry) & CLEAN_SHUTDOWN != 0)
+    }
+
+    /// Mark the volume in use (`clean` false, when it is mounted to be
+    /// written) or shut down cleanly (as the system goes off): FAT[1] in
+    /// every copy of the FAT, then flushed to the disk.
+    pub fn mark_clean(&self, clean: bool) -> Result<(), Fat32Error> {
+        if !self.volume.writable() {
+            return Err(Fat32Error::ReadOnly);
+        }
+        let _one_writer = self.writer.lock().unwrap();
+        let sector = self.bytes_per_sector as u64;
+        for fat in 0..self.fat_count as u64 {
+            let at = (self.reserved_sectors as u64 + fat * self.fat_sectors as u64) * sector + 4;
+            let mut entry = [0u8; 4];
+            self.volume.read_at(at, &mut entry)?;
+            let old = u32::from_le_bytes(entry);
+            let new = if clean { old | CLEAN_SHUTDOWN } else { old & !CLEAN_SHUTDOWN };
+            if new != old {
+                self.volume.write_at(at, &new.to_le_bytes())?;
+            }
+        }
+        self.volume.flush()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -698,6 +733,29 @@ mod tests {
 
     fn names(fs: &Fat32FileSystem, path: &str) -> Vec<String> {
         fs.list(path).unwrap().into_iter().map(|e| e.name).filter(|n| n != "." && n != "..").collect()
+    }
+
+    #[test]
+    fn clean_shutdown_bit_in_every_fat() {
+        let mut image = test_image();
+        for fat in 0..2 {
+            let at = (4 + fat * 4) * 512 + 4;
+            image[at..at + 4].copy_from_slice(&0x0FFF_FFFFu32.to_le_bytes());
+        }
+        let (volume, fs) = writable(image);
+        assert!(fs.cleanly_shut_down().unwrap());
+        fs.mark_clean(false).unwrap();
+        assert!(!fs.cleanly_shut_down().unwrap());
+        for fat in 0..2u64 {
+            let mut entry = [0u8; 4];
+            volume.read_at((4 + fat * 4) * 512 + 4, &mut entry).unwrap();
+            assert_eq!(u32::from_le_bytes(entry), 0x07FF_FFFF);
+        }
+        fs.mark_clean(true).unwrap();
+        assert!(fs.cleanly_shut_down().unwrap());
+        // A read-only volume is left as it is.
+        let read_only = Fat32FileSystem::from_volume(Arc::new(test_image())).unwrap();
+        assert_eq!(read_only.mark_clean(true), Err(Fat32Error::ReadOnly));
     }
 
     #[test]
