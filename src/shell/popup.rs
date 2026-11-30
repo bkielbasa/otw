@@ -56,6 +56,10 @@ pub enum Command {
     SetWallpaper(VolPath),
     /// Task Manager.
     TaskManager,
+    /// Open a document with the program of a class (Open with).
+    OpenWith(VolPath, String),
+    /// Settings' Default apps, on a kind of file (`.txt`).
+    ChooseDefault(String),
     Lock,
     LogOff,
     Sleep,

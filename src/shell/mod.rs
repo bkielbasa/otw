@@ -15,6 +15,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod about;
+pub mod apps;
 pub mod account;
 pub mod archive;
 mod compressed;
@@ -576,6 +577,8 @@ pub struct Shell {
     closing: Vec<taskmgr::Closing>,
     /// Programs that do not respond the user chose to wait for.
     waited: Vec<u32>,
+    /// The registry's changes the Apps page has shown.
+    apps_generation: u64,
 }
 
 /// The shell's windows that can be resized.
@@ -855,6 +858,7 @@ impl Shell {
             taskmgr_focus: false,
             closing: Vec::new(),
             waited: Vec::new(),
+            apps_generation: 0,
         };
         shell.refresh();
         shell.load_wallpaper();
@@ -1841,6 +1845,11 @@ impl Shell {
                 self.start_program(parse_path("\\WINDOWS\\SYSTEM\\msiexec.exe"), format!("/i \"{document}\""));
             }
             "COM" | "PIF" => self.message(&name, &format!("{name} is an MS-DOS program; this VM runs 32-bit Windows programs.")),
+            // The user's associations (the registry, WIN.INI).
+            _ if self.association(&path).is_some() => {
+                let (program, arguments) = self.association(&path).expect("there");
+                self.start_program(program, arguments);
+            }
             ext => match setup::association(&volume, ext) {
                 Some(program) => {
                     let document = volume.guest_path(&path);
@@ -2448,6 +2457,8 @@ impl Shell {
             Command::SetWallpaper(path) => self.set_wallpaper_picture(&path),
             Command::RunAsAdmin(path) => self.run_as_admin(path),
             Command::TaskManager => self.open_task_manager(),
+            Command::OpenWith(path, prog_id) => self.open_with(path, &prog_id),
+            Command::ChooseDefault(ext) => self.choose_default(&ext),
             Command::Lock => self.lock(),
             Command::LogOff => self.log_off(),
             Command::ShutDown => {
@@ -2696,6 +2707,8 @@ impl Shell {
                 let mut items = vec![Item::command("&Open", Command::OpenSelection).default_item()];
                 if self.starts_program(&path) {
                     items.push(Item::command("Run as &administrator", Command::RunAsAdmin(path.clone())).icon(icons::builtin(Builtin::Shield), false));
+                } else if !folder {
+                    items.extend(self.open_with_menu(&path));
                 }
                 if folder {
                     items.push(Item::command("&Explore", Command::Explore(path.clone())));
@@ -3841,6 +3854,10 @@ impl Shell {
         }
         if let Some(window) = self.taskmgr.as_mut().filter(|w| w.rect.contains(x, y)) {
             window.wheel(lines);
+            return true;
+        }
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Apps).and_then(|w| w.apps.as_mut()).filter(|p| p.rect.contains(x, y)) {
+            page.wheel(lines);
             return true;
         }
         if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Display).and_then(|w| w.display.as_mut()).filter(|p| p.list_rect().contains(x, y)) {

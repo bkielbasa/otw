@@ -1441,9 +1441,12 @@ fn native<M: GuestMemory + ?Sized>(
             let operation = String::from_utf8_lossy(&wide_to_ansi(&read_wstr(memory, args[1]))).into_owned();
             let file = String::from_utf8_lossy(&wide_to_ansi(&read_wstr(memory, args[2]))).into_owned();
             let opens = operation.is_empty() || operation.eq_ignore_ascii_case("open") || operation.eq_ignore_ascii_case("runas");
+            let read = |memory: &mut M, va: u32| if va == 0 { Vec::new() } else { wide_to_ansi(&read_wstr(memory, va)) };
+            let (parameters, directory) = (read(memory, args[3]), read(memory, args[4]));
+            // A document: the program associated with it opens it.
+            let (file, parameters) = crate::win32::assoc::for_shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &parameters);
+            let file = String::from_utf8_lossy(&file).into_owned();
             if opens && crate::win32::sync::is_program(file.as_bytes()) {
-                let read = |memory: &mut M, va: u32| if va == 0 { Vec::new() } else { wide_to_ansi(&read_wstr(memory, va)) };
-                let (parameters, directory) = (read(memory, args[3]), read(memory, args[4]));
                 let started = crate::win32::sync::shell_start(ctx, memory, operation.as_bytes(), file.as_bytes(), &parameters, &directory);
                 let (value, error) = crate::win32::security::elevation::shell_execute_result(started.map(|_| ()));
                 if error != 0 {

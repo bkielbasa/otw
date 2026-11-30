@@ -815,6 +815,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let (verb, file, params) = (read(memory, verb_va), read(memory, file_va), read(memory, params_va));
             let directory_va = info.get32(memory, 6);
             let directory = read(memory, directory_va);
+            // A document: the program associated with it opens it.
+            let (file, params) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &params);
             // Programs start (opening one, a downloaded installer say);
             // other files have no program to open them yet.
             let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");

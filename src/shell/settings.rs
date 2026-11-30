@@ -16,7 +16,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::icons::{self, Builtin};
-use super::{about, account, bytes, datetime, display, fit, firewall, network, personalise, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about, account, apps, bytes, datetime, display, fit, firewall, network, personalise, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -47,6 +47,8 @@ pub enum Section {
     DateTime,
     /// The network card, its addresses, names and the proxy.
     Network,
+    /// The programs installed, and which opens each kind of file.
+    Apps,
     /// The firewall (an administrator's).
     Firewall,
     /// New versions of OTW's parts.
@@ -56,7 +58,7 @@ pub enum Section {
 }
 
 /// The sections, in the order the list shows them.
-pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Users, Section::Display, Section::DateTime, Section::Network, Section::Firewall, Section::Updates, Section::About];
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Users, Section::Display, Section::DateTime, Section::Network, Section::Apps, Section::Firewall, Section::Updates, Section::About];
 
 impl Section {
     pub fn title(self) -> &'static str {
@@ -67,6 +69,7 @@ impl Section {
             Self::Display => "Display",
             Self::DateTime => "Date and time",
             Self::Network => "Network",
+            Self::Apps => "Apps",
             Self::Firewall => "Firewall",
             Self::Updates => "Updates",
             Self::About => "About",
@@ -82,6 +85,7 @@ impl Section {
             Self::Display => "The screen's resolution.",
             Self::DateTime => "The clock, the time zone, and how the time is written.",
             Self::Network => "The network card, its addresses, names and the proxy.",
+            Self::Apps => "Uninstall programs, and choose which program opens each kind of file.",
             Self::Firewall => "Which programs other computers can reach.",
             Self::Updates => "New versions of OTW and the App Center.",
             Self::About => "OTW's version and this computer's parts.",
@@ -96,6 +100,7 @@ impl Section {
             Self::Display => Builtin::Display,
             Self::DateTime => Builtin::Clock,
             Self::Network => Builtin::Network,
+            Self::Apps => Builtin::Program,
             Self::Firewall => Builtin::Firewall,
             Self::Updates => Builtin::Update,
             Self::About => Builtin::Computer,
@@ -147,6 +152,8 @@ pub struct Window {
     pub datetime: Option<datetime::Page>,
     /// The Network page, made when shown.
     pub network: Option<network::Page>,
+    /// The Apps page, made when shown.
+    pub apps: Option<apps::Page>,
 }
 
 impl Window {
@@ -154,7 +161,7 @@ impl Window {
         let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None }
+        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, apps: None }
     }
 
     /// The section `step` places from the one shown (wrapping round).
@@ -207,7 +214,7 @@ impl Window {
         match self.section {
             Section::Users => self.users.is_none(),
             Section::Firewall => self.firewall.is_none(),
-            Section::Display | Section::DateTime | Section::Network | Section::Account | Section::Personalise | Section::Updates | Section::About => false,
+            Section::Display | Section::DateTime | Section::Network | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About => false,
         }
     }
 
@@ -239,6 +246,9 @@ impl Window {
             page.rect = content;
         }
         if let Some(page) = &mut self.network {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.apps {
             page.rect = content;
         }
     }
@@ -320,6 +330,7 @@ impl Window {
             Section::Updates if self.updates.is_some() => self.updates.as_ref().expect("made").paint(p),
             Section::DateTime if self.datetime.is_some() => self.datetime.as_ref().expect("made").paint(p),
             Section::Network if self.network.is_some() => self.network.as_ref().expect("made").paint(p),
+            Section::Apps if self.apps.is_some() => self.apps.as_ref().expect("made").paint(p),
             section => self.paint_locked(p, section),
         }
     }
@@ -407,6 +418,9 @@ impl Shell {
         if section == Section::Network {
             return self.show_network();
         }
+        if section == Section::Apps {
+            return self.show_apps();
+        }
         if !window.locked() {
             return;
         }
@@ -419,7 +433,7 @@ impl Shell {
                 (Pending::Users, "User Accounts", "OTW User Accounts")
             }
             Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
-            Section::Display | Section::DateTime | Section::Network | Section::Account | Section::Personalise | Section::Updates | Section::About => return,
+            Section::Display | Section::DateTime | Section::Network | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About => return,
         };
         if ask || token.elevated || token.is_legacy() {
             self.elevate_then(pending, app_name, app_path);
@@ -505,6 +519,11 @@ impl Shell {
                 Section::Network => {
                     if let Some(outcome) = window.network.as_mut().map(|page| page.click(x, y)) {
                         self.network_outcome(outcome);
+                    }
+                }
+                Section::Apps => {
+                    if let Some(outcome) = window.apps.as_mut().map(|page| page.click(x, y)) {
+                        self.apps_outcome(outcome);
                     }
                 }
                 Section::About => {}
@@ -615,6 +634,20 @@ impl Shell {
                         _ => {}
                     },
                     Some(outcome) => self.network_outcome(outcome),
+                }
+            }
+            Section::Apps => {
+                let outcome = window.apps.as_mut().map(|page| page.key(key, mods));
+                match outcome {
+                    Some(apps::Outcome::Nothing) | None => match key {
+                        Key::Escape => self.close_settings(),
+                        Key::Up | Key::Down => {
+                            let next = window.step(if key == Key::Up { -1 } else { 1 });
+                            self.show_section(next, false);
+                        }
+                        _ => {}
+                    },
+                    Some(outcome) => self.apps_outcome(outcome),
                 }
             }
             Section::Account => {
@@ -763,7 +796,7 @@ impl Shell {
     /// Time passed: the Display page's question counts down. Returns
     /// whether the window needs painting again.
     pub(super) fn tick_settings(&mut self) -> bool {
-        let clock = self.tick_datetime() | self.tick_network();
+        let clock = self.tick_datetime() | self.tick_network() | self.tick_apps();
         let Some(outcome) = self.display_page().map(|page| page.tick(Instant::now())) else {
             return clock;
         };

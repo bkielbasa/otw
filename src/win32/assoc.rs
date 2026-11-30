@@ -1,0 +1,659 @@
+//! File associations: which program opens a file, as Windows decides it.
+//!
+//! The user's classes (`HKEY_CURRENT_USER\Software\Classes`) come over the
+//! machine's (`HKEY_LOCAL_MACHINE\SOFTWARE\Classes`, which is
+//! `HKEY_CLASSES_ROOT`), key by key. For an extension: the user's choice
+//! (`...\Explorer\FileExts\.ext\UserChoice`, ProgId), else the class the
+//! extension names (`.ext`'s default value); that class's
+//! `shell\<verb>\command` is the command, `%1` the file. Programs that can
+//! open it besides are `.ext\OpenWithProgids` (classes) and
+//! `.ext\OpenWithList` / `FileExts\.ext\OpenWithList` (programs, by file
+//! name, under `Applications\NAME.EXE`). Without any of these,
+//! `WIN.INI [Extensions]` (Windows 95's associations, which OTW's own
+//! Notepad and Paint are registered in) has the last word.
+//!
+//! The folder window, the desktop and `ShellExecute` all open files this
+//! way; Settings' Default apps and "Open with" write the user's choice.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32::registry;
+
+const MACHINE: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
+const FILE_EXTS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts";
+
+/// A program that can open a kind of file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Handler {
+    /// The class (`txtfile`, `Notepad++_file`, `Applications\NOTEPAD.EXE`).
+    pub prog_id: String,
+    /// What to call it: the program's name.
+    pub name: String,
+    /// The command line, `%1` for the file.
+    pub command: String,
+}
+
+impl Handler {
+    /// The program's path (from its command).
+    pub fn program(&self) -> String {
+        split_command(&self.command).0
+    }
+}
+
+/// The user's classes, then the machine's.
+fn roots(hkcu: &str) -> [String; 2] {
+    [format!("{hkcu}\\Software\\Classes"), MACHINE.to_string()]
+}
+
+fn string(path: &str, value: &str) -> Option<String> {
+    let (kind, data) = registry::query(path, value)?;
+    if kind != 1 && kind != 2 {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&data).trim_end_matches('\0').to_string();
+    (!text.is_empty()).then(|| if kind == 2 { expand(&text) } else { text })
+}
+
+/// `%SystemRoot%` and the like in REG_EXPAND_SZ data.
+fn expand(text: &str) -> String {
+    let mut out = text.to_string();
+    for (name, value) in [("%SystemRoot%", "C:\\WINDOWS"), ("%windir%", "C:\\WINDOWS"), ("%ProgramFiles%", "C:\\Program Files"), ("%ProgramFiles(x86)%", "C:\\Program Files (x86)")] {
+        while let Some(at) = out.to_ascii_lowercase().find(&name.to_ascii_lowercase()) {
+            out.replace_range(at..at + name.len(), value);
+        }
+    }
+    out
+}
+
+/// A class key's value, the user's first.
+fn class_value(hkcu: &str, key: &str, value: &str) -> Option<String> {
+    roots(hkcu).iter().find_map(|root| string(&format!("{root}\\{key}"), value))
+}
+
+/// The extension of a file name, with its dot, lower case (`.txt`).
+pub fn extension(file: &str) -> Option<String> {
+    let name = file.rsplit(['\\', '/']).next().unwrap_or(file);
+    let (_, ext) = name.rsplit_once('.')?;
+    (!ext.is_empty() && !ext.contains(' ')).then(|| format!(".{}", ext.to_ascii_lowercase()))
+}
+
+/// The class files of extension `ext` (`.txt`) open with for the user:
+/// their choice, else the extension's.
+pub fn prog_id(ext: &str, hkcu: &str) -> Option<String> {
+    let ext = normal_ext(ext);
+    if let Some(choice) = user_choice(&ext, hkcu) {
+        return Some(choice);
+    }
+    class_value(hkcu, &ext, "")
+}
+
+/// The class the user chose for `ext` (Default apps, Open with).
+pub fn user_choice(ext: &str, hkcu: &str) -> Option<String> {
+    let ext = normal_ext(ext);
+    string(&format!("{hkcu}\\{FILE_EXTS}\\{ext}\\UserChoice"), "ProgId")
+}
+
+fn normal_ext(ext: &str) -> String {
+    let ext = ext.to_ascii_lowercase();
+    if ext.starts_with('.') { ext } else { format!(".{ext}") }
+}
+
+/// The command of `verb` (`open`) of class `prog_id`; the class's default
+/// verb when it has no `open`.
+pub fn command(prog_id: &str, verb: &str, hkcu: &str) -> Option<String> {
+    let verb = if verb.is_empty() { "open" } else { verb };
+    if let Some(command) = class_value(hkcu, &format!("{prog_id}\\shell\\{verb}\\command"), "") {
+        return Some(command);
+    }
+    // The class's default verb (`shell`'s default value), or its first.
+    let default = class_value(hkcu, &format!("{prog_id}\\shell"), "")
+        .or_else(|| roots(hkcu).iter().find_map(|root| registry::subkeys(&format!("{root}\\{prog_id}\\shell")).into_iter().next()))?;
+    if default.eq_ignore_ascii_case(verb) {
+        return None;
+    }
+    class_value(hkcu, &format!("{prog_id}\\shell\\{default}\\command"), "")
+}
+
+/// What to call class `prog_id`'s program: the class's name for itself,
+/// or the program's file name.
+fn handler(prog_id: &str, hkcu: &str) -> Option<Handler> {
+    let command = command(prog_id, "open", hkcu)?;
+    let program = split_command(&command).0;
+    let file = program.rsplit('\\').next().unwrap_or(&program).to_string();
+    let name = class_value(hkcu, prog_id, "FriendlyAppName")
+        .or_else(|| class_value(hkcu, &format!("Applications\\{file}"), "FriendlyAppName"))
+        .or_else(|| class_value(hkcu, &format!("{prog_id}\\shell\\open"), "FriendlyAppName"))
+        .unwrap_or_else(|| friendly(&file));
+    Some(Handler { prog_id: prog_id.to_string(), name, command })
+}
+
+/// `NOTEPAD.EXE` as Notepad, `notepad++.exe` as Notepad++.
+pub fn friendly(file: &str) -> String {
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    let mut out = String::new();
+    for (i, c) in stem.chars().enumerate() {
+        out.push(if i == 0 { c.to_ascii_uppercase() } else if stem.chars().all(|c| !c.is_ascii_lowercase()) { c.to_ascii_lowercase() } else { c });
+    }
+    out
+}
+
+/// The program that opens `ext` for the user, with how (None: nothing
+/// opens it).
+pub fn default_handler(ext: &str, hkcu: &str) -> Option<Handler> {
+    prog_id(ext, hkcu).and_then(|id| handler(&id, hkcu)).or_else(|| win_ini(ext))
+}
+
+/// The lines of `WIN.INI [Extensions]`: extension (`.txt`) and program.
+pub fn win_ini_extensions() -> Vec<(String, String)> {
+    let Some(host) = crate::win32::crt::host_path(b"C:\\WINDOWS\\WIN.INI") else {
+        return Vec::new();
+    };
+    let Ok(bytes) = std::fs::read(&host) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let mut section = false;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            section = line.eq_ignore_ascii_case("[Extensions]");
+            continue;
+        }
+        let Some((ext, value)) = line.split_once('=').filter(|_| section) else { continue };
+        let Some(program) = value.split_whitespace().next() else { continue };
+        out.push((normal_ext(ext.trim()), program.to_string()));
+    }
+    out
+}
+
+/// Windows 95's association of `ext` (`WIN.INI [Extensions]`), the
+/// program found in `C:\WINDOWS` or its SYSTEM folder when not named in
+/// full.
+pub fn win_ini(ext: &str) -> Option<Handler> {
+    let ext = normal_ext(ext);
+    let (_, program) = win_ini_extensions().into_iter().find(|(e, _)| *e == ext)?;
+    let path = if program.contains(['\\', ':']) {
+        program
+    } else {
+        ["C:\\WINDOWS", "C:\\WINDOWS\\SYSTEM"]
+            .iter()
+            .map(|dir| format!("{dir}\\{}", program.to_ascii_uppercase()))
+            .find(|path| crate::win32::crt::host_path(path.as_bytes()).is_some_and(|h| h.exists()))?
+    };
+    let file = path.rsplit('\\').next().unwrap_or(&path).to_string();
+    Some(Handler { prog_id: format!("Applications\\{file}"), name: friendly(&file), command: format!("\"{path}\" %L") })
+}
+
+/// The programs that can open files of `ext`: the default first, then
+/// `OpenWithProgids` and `OpenWithList` (the user's and the machine's),
+/// each once.
+pub fn handlers(ext: &str, hkcu: &str) -> Vec<Handler> {
+    let ext = normal_ext(ext);
+    let mut ids: Vec<String> = Vec::new();
+    let add = |id: String, ids: &mut Vec<String>| {
+        if !ids.iter().any(|i| i.eq_ignore_ascii_case(&id)) {
+            ids.push(id);
+        }
+    };
+    if let Some(id) = prog_id(&ext, hkcu) {
+        add(id, &mut ids);
+    }
+    if let Some(id) = class_value(hkcu, &ext, "") {
+        add(id, &mut ids);
+    }
+    for root in roots(hkcu) {
+        for (name, _, _) in registry::values(&format!("{root}\\{ext}\\OpenWithProgids")) {
+            if !name.is_empty() {
+                add(name, &mut ids);
+            }
+        }
+        for program in registry::subkeys(&format!("{root}\\{ext}\\OpenWithList")) {
+            add(format!("Applications\\{program}"), &mut ids);
+        }
+    }
+    // The programs the user opened these files with (an MRU list).
+    for (name, _, data) in registry::values(&format!("{hkcu}\\{FILE_EXTS}\\{ext}\\OpenWithList")) {
+        if name.len() == 1 {
+            add(format!("Applications\\{}", String::from_utf8_lossy(&data)), &mut ids);
+        }
+    }
+    let mut out: Vec<Handler> = Vec::new();
+    for h in ids.iter().filter_map(|id| handler(id, hkcu)).chain(win_ini(&ext)) {
+        if !out.iter().any(|o| o.program().eq_ignore_ascii_case(&h.program())) {
+            out.push(h);
+        }
+    }
+    out
+}
+
+/// The extensions some program opens (the user's classes, the machine's,
+/// those the user chose for, `WIN.INI`'s), sorted.
+pub fn extensions(hkcu: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut keys: Vec<String> = Vec::new();
+    for root in roots(hkcu) {
+        keys.extend(registry::subkeys(&root));
+    }
+    keys.extend(registry::subkeys(&format!("{hkcu}\\{FILE_EXTS}")));
+    keys.extend(win_ini_extensions().into_iter().map(|(e, _)| e));
+    for key in keys {
+        if !key.starts_with('.') || key.len() < 2 {
+            continue;
+        }
+        let ext = key.to_ascii_lowercase();
+        if !out.contains(&ext) && !handlers(&ext, hkcu).is_empty() {
+            out.push(ext);
+        }
+    }
+    // Text, whatever opens it now.
+    if !out.iter().any(|e| e == ".txt") {
+        out.push(".txt".into());
+    }
+    out.sort();
+    out
+}
+
+/// The programs installed that could open a file, as far as the registry
+/// knows them: their `App Paths` (the machine's and the user's), and the
+/// program of each uninstall entry's icon. For Open with and Default
+/// apps beyond the programs registered for a kind of file.
+pub fn installed_programs(hkcu: &str) -> Vec<Handler> {
+    let mut paths: Vec<String> = Vec::new();
+    let app_paths = "Microsoft\\Windows\\CurrentVersion\\App Paths";
+    for root in [format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\{app_paths}"), format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\{app_paths}"), format!("{hkcu}\\Software\\{app_paths}")] {
+        for name in registry::subkeys(&root) {
+            if let Some(path) = string(&format!("{root}\\{name}"), "") {
+                paths.push(path.trim_matches('"').to_string());
+            }
+        }
+    }
+    let uninstall = "Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    for root in [format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\{uninstall}"), format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\{uninstall}"), format!("{hkcu}\\Software\\{uninstall}")] {
+        for name in registry::subkeys(&root) {
+            if let Some(icon) = string(&format!("{root}\\{name}"), "DisplayIcon") {
+                let file = icon.rsplit_once(',').filter(|(_, i)| i.trim().parse::<i32>().is_ok()).map_or(icon.as_str(), |(f, _)| f);
+                paths.push(file.trim_matches('"').to_string());
+            }
+        }
+    }
+    let mut out: Vec<Handler> = Vec::new();
+    for path in paths {
+        let lower = path.to_ascii_lowercase();
+        if !lower.ends_with(".exe") || lower.contains("uninst") || lower.contains("setup") {
+            continue;
+        }
+        if out.iter().any(|h| h.program().eq_ignore_ascii_case(&path)) {
+            continue;
+        }
+        let file = path.rsplit('\\').next().unwrap_or(&path).to_string();
+        let prog_id = format!("Applications\\{file}");
+        let handler = handler(&prog_id, hkcu).filter(|h| h.program().eq_ignore_ascii_case(&path));
+        out.push(handler.unwrap_or_else(|| Handler { prog_id, name: friendly(&file), command: format!("\"{path}\" \"%1\"") }));
+    }
+    out.sort_by_key(|h| h.name.to_ascii_lowercase());
+    out
+}
+
+/// What may open files of `ext`: its programs (`handlers`), then the other
+/// programs installed.
+pub fn candidates(ext: &str, hkcu: &str) -> Vec<Handler> {
+    let mut out = handlers(ext, hkcu);
+    for h in installed_programs(hkcu) {
+        if !out.iter().any(|o| o.program().eq_ignore_ascii_case(&h.program())) {
+            out.push(h);
+        }
+    }
+    out
+}
+
+/// Every program registered to open files (`Applications\*`), for "Choose
+/// another app".
+pub fn applications(hkcu: &str) -> Vec<Handler> {
+    let mut out: Vec<Handler> = Vec::new();
+    for root in roots(hkcu) {
+        for program in registry::subkeys(&format!("{root}\\Applications")) {
+            if let Some(h) = handler(&format!("Applications\\{program}"), hkcu) {
+                if !out.iter().any(|o| o.program().eq_ignore_ascii_case(&h.program())) {
+                    out.push(h);
+                }
+            }
+        }
+    }
+    out.sort_by_key(|h| h.name.to_ascii_lowercase());
+    out
+}
+
+/// The user chose `handler` for files of `ext` (Default apps, Open with
+/// "Always"): their UserChoice, and the program in the extension's
+/// OpenWithProgids so it stays among the choices.
+pub fn choose(ext: &str, handler: &Handler, hkcu: &str) {
+    let ext = normal_ext(ext);
+    // A program known only from WIN.INI: a class of its own first.
+    if command(&handler.prog_id, "open", hkcu).is_none() {
+        registry::set_string(&format!("{hkcu}\\Software\\Classes\\{}\\shell\\open\\command", handler.prog_id), "", handler.command.as_bytes());
+    }
+    let key = format!("{hkcu}\\{FILE_EXTS}\\{ext}\\UserChoice");
+    registry::set_string(&key, "ProgId", handler.prog_id.as_bytes());
+    registry::set(&format!("{hkcu}\\Software\\Classes\\{ext}\\OpenWithProgids"), &handler.prog_id, 0, &[]);
+    remember(&ext, handler, hkcu);
+}
+
+/// Make `program` (a path) a class of its own that opens files, for Open
+/// with's "another program": `Applications\NAME.EXE\shell\open\command`
+/// in the user's classes, if it has none. Returns its handler.
+pub fn register_application(program: &str, hkcu: &str) -> Handler {
+    let file = program.rsplit('\\').next().unwrap_or(program).to_string();
+    let prog_id = format!("Applications\\{file}");
+    if let Some(existing) = handler(&prog_id, hkcu) {
+        return existing;
+    }
+    let command = format!("\"{program}\" \"%1\"");
+    registry::set_string(&format!("{hkcu}\\Software\\Classes\\{prog_id}\\shell\\open\\command"), "", command.as_bytes());
+    Handler { prog_id, name: friendly(&file), command }
+}
+
+/// Note that the user opened `ext` files with `handler` (Open with's MRU
+/// list: values a, b, c... and MRUList).
+pub fn remember(ext: &str, handler: &Handler, hkcu: &str) {
+    let ext = normal_ext(ext);
+    let Some(file) = handler.prog_id.strip_prefix("Applications\\").map(str::to_string).or_else(|| {
+        let program = handler.program();
+        Some(program.rsplit('\\').next().unwrap_or(&program).to_string())
+    }) else {
+        return;
+    };
+    let key = format!("{hkcu}\\{FILE_EXTS}\\{ext}\\OpenWithList");
+    let values = registry::values(&key);
+    let mut list: Vec<String> = values.iter().filter(|(n, _, _)| n.len() == 1).map(|(_, _, d)| String::from_utf8_lossy(d).into_owned()).collect();
+    if list.iter().any(|f| f.eq_ignore_ascii_case(&file)) {
+        return;
+    }
+    list.push(file);
+    let letter = (b'a' + (list.len() as u8 - 1).min(25)) as char;
+    registry::set_string(&key, &letter.to_string(), list.last().expect("pushed").as_bytes());
+    let order: String = (0..list.len().min(26)).map(|i| (b'a' + i as u8) as char).collect();
+    registry::set_string(&key, "MRUList", order.as_bytes());
+}
+
+/// A command line's program and the rest: quoted, or the shortest run of
+/// words that ends in `.exe` (an unquoted path with spaces).
+pub fn split_command(command: &str) -> (String, String) {
+    let command = command.trim();
+    if let Some(rest) = command.strip_prefix('"') {
+        let end = rest.find('"').unwrap_or(rest.len());
+        let tail = rest.get(end + 1..).unwrap_or("").trim_start().to_string();
+        return (rest[..end].to_string(), tail);
+    }
+    let lower = command.to_ascii_lowercase();
+    for ending in [".exe", ".com", ".bat", ".cmd"] {
+        let mut from = 0;
+        while let Some(at) = lower[from..].find(ending) {
+            let end = from + at + ending.len();
+            if end == command.len() || command[end..].starts_with(' ') {
+                return (command[..end].to_string(), command[end..].trim_start().to_string());
+            }
+            from = end;
+        }
+    }
+    match command.split_once(' ') {
+        Some((program, rest)) => (program.to_string(), rest.trim_start().to_string()),
+        None => (command.to_string(), String::new()),
+    }
+}
+
+/// The arguments of a class's command for `file`: `%1` the file (quoted
+/// when the command did not quote it and it has spaces), `%L` the file as
+/// it is, `%*` the extra `parameters`; a command without either gets the
+/// file at the end.
+pub fn arguments(template: &str, file: &str, parameters: &str) -> String {
+    let mut out = String::new();
+    let mut used = false;
+    let chars: Vec<char> = template.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '%' && i + 1 < chars.len() {
+            let next = chars[i + 1];
+            match next {
+                // %L: the long name as it is (Windows 95 programs take the
+                // rest of their command line as the file, spaces and all).
+                'L' => {
+                    out.push_str(file);
+                    used = true;
+                    i += 2;
+                    continue;
+                }
+                '1' | 'l' => {
+                    let quoted = out.ends_with('"');
+                    if !quoted && file.contains(' ') {
+                        out.push('"');
+                        out.push_str(file);
+                        out.push('"');
+                    } else {
+                        out.push_str(file);
+                    }
+                    used = true;
+                    i += 2;
+                    continue;
+                }
+                '*' => {
+                    out.push_str(parameters);
+                    i += 2;
+                    continue;
+                }
+                '%' => {
+                    out.push('%');
+                    i += 2;
+                    continue;
+                }
+                d if d.is_ascii_digit() => {
+                    i += 2;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    if !used && !file.is_empty() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push('"');
+        out.push_str(file);
+        out.push('"');
+    }
+    out.trim().to_string()
+}
+
+/// How to open `file` with `verb` for the user `hkcu` (a document, or a
+/// URL by its scheme): the program and its arguments. None: nothing in
+/// the registry opens it.
+pub fn open_command(file: &str, verb: &str, parameters: &str, hkcu: &str) -> Option<(String, String)> {
+    let prog_id = match file.split_once("://") {
+        Some((scheme, _)) if scheme.len() > 1 && scheme.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-') => {
+            string(&format!("{hkcu}\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\{scheme}\\UserChoice"), "ProgId").unwrap_or_else(|| scheme.to_ascii_lowercase())
+        }
+        _ => {
+            let ext = extension(file)?;
+            match prog_id(&ext, hkcu) {
+                Some(id) => id,
+                None if verb == "open" => {
+                    let h = win_ini(&ext)?;
+                    let (program, template) = split_command(&h.command);
+                    return Some((program, arguments(&template, file, parameters)));
+                }
+                None => return None,
+            }
+        }
+    };
+    let command = command(&prog_id, verb, hkcu)?;
+    let (program, template) = split_command(&command);
+    Some((program, arguments(&template, file, parameters)))
+}
+
+/// For `ShellExecute`: a document or URL `file` becomes the program that
+/// opens it, with the file among its arguments (for this process's user);
+/// a program, or what nothing opens, stays as it is.
+pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8], parameters: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    if crate::win32::sync::is_program(file) || file.is_empty() {
+        return (file.to_vec(), parameters.to_vec());
+    }
+    let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+    let text = String::from_utf8_lossy(file).trim().trim_matches('"').to_string();
+    // A document's path in full (the program starts elsewhere).
+    let text = if text.contains("://") { text } else { String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, text.as_bytes())).into_owned() };
+    let verb = String::from_utf8_lossy(verb).to_ascii_lowercase();
+    let verb = if verb.is_empty() || verb == "runas" { "open".to_string() } else { verb };
+    match open_command(&text, &verb, &String::from_utf8_lossy(parameters), &hkcu) {
+        Some((program, arguments)) => (program.into_bytes(), arguments.into_bytes()),
+        None => (file.to_vec(), parameters.to_vec()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    /// A registry of the test's own, on a drive C: of its own.
+    fn drive(tag: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("otw-assoc-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        root
+    }
+
+    const HKCU: &str = "HKEY_USERS\\S-1-5-21-1-2-3-1001";
+
+    fn class(root: &str, id: &str, command: &str) {
+        registry::set_string(&format!("{root}\\{id}\\shell\\open\\command"), "", command.as_bytes());
+    }
+
+    #[test]
+    fn commands_split_into_the_program_and_its_arguments() {
+        assert_eq!(split_command("\"C:\\Program Files\\Notepad++\\notepad++.exe\" \"%1\""), ("C:\\Program Files\\Notepad++\\notepad++.exe".into(), "\"%1\"".into()));
+        assert_eq!(split_command("C:\\Program Files\\App\\app.exe %1"), ("C:\\Program Files\\App\\app.exe".into(), "%1".into()));
+        assert_eq!(split_command("notepad.exe"), ("notepad.exe".into(), String::new()));
+        assert_eq!(arguments("\"%1\"", "C:\\My Documents\\a b.txt", ""), "\"C:\\My Documents\\a b.txt\"");
+        assert_eq!(arguments("%1", "C:\\My Documents\\a b.txt", ""), "\"C:\\My Documents\\a b.txt\"");
+        assert_eq!(arguments("-multiInst %1 %*", "C:\\x.txt", "-n5"), "-multiInst C:\\x.txt -n5");
+        assert_eq!(arguments("", "C:\\x.txt", ""), "\"C:\\x.txt\"", "no %1: the file goes last");
+        assert_eq!(extension("C:\\a.b\\Read Me.TXT").as_deref(), Some(".txt"));
+        assert_eq!(extension("C:\\Makefile"), None);
+        assert_eq!(friendly("NOTEPAD.EXE"), "Notepad");
+        assert_eq!(friendly("notepad++.exe"), "Notepad++");
+    }
+
+    #[test]
+    fn the_users_choice_comes_before_their_classes_and_the_machines() {
+        let root = drive("choice");
+        // The machine's: .txt is txtfile, Notepad.
+        registry::set_string(&format!("{MACHINE}\\.txt"), "", b"txtfile");
+        class(MACHINE, "txtfile", "C:\\WINDOWS\\NOTEPAD.EXE %1");
+        let h = default_handler(".txt", HKCU).unwrap();
+        assert_eq!((h.prog_id.as_str(), h.program().as_str(), h.name.as_str()), ("txtfile", "C:\\WINDOWS\\NOTEPAD.EXE", "Notepad"));
+        // An installer adds itself to the choices (OpenWithProgids).
+        registry::set(&format!("{MACHINE}\\.txt\\OpenWithProgids"), "Notepad++_file", 0, &[]);
+        class(MACHINE, "Notepad++_file", "\"C:\\Program Files\\Notepad++\\notepad++.exe\" \"%1\"");
+        let names: Vec<String> = handlers("txt", HKCU).into_iter().map(|h| h.name).collect();
+        assert_eq!(names, ["Notepad", "Notepad++"]);
+        // The user's own classes override the machine's, key by key.
+        class(&format!("{HKCU}\\Software\\Classes"), "txtfile", "C:\\WINDOWS\\WORDPAD.EXE \"%1\"");
+        assert_eq!(default_handler(".txt", HKCU).unwrap().program(), "C:\\WINDOWS\\WORDPAD.EXE");
+        // Their choice comes first of all.
+        let npp = handlers(".txt", HKCU).into_iter().find(|h| h.name == "Notepad++").unwrap();
+        choose(".TXT", &npp, HKCU);
+        assert_eq!(user_choice(".txt", HKCU).as_deref(), Some("Notepad++_file"));
+        let (program, args) = open_command("C:\\My Documents\\notes.txt", "open", "", HKCU).unwrap();
+        assert_eq!(program, "C:\\Program Files\\Notepad++\\notepad++.exe");
+        assert_eq!(args, "\"C:\\My Documents\\notes.txt\"");
+        // Another user is not affected.
+        assert_eq!(default_handler(".txt", "HKEY_USERS\\S-1-5-21-1-2-3-1002").unwrap().prog_id, "txtfile");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn open_with_lists_programs_and_a_new_one_becomes_a_class() {
+        let root = drive("openwith");
+        class(MACHINE, "Applications\\IVIEW.EXE", "\"C:\\Program Files\\IrfanView\\i_view32.exe\" \"%1\"");
+        registry::set_string(&format!("{MACHINE}\\Applications\\IVIEW.EXE"), "FriendlyAppName", b"IrfanView");
+        registry::create_key(&format!("{MACHINE}\\.png\\OpenWithList\\IVIEW.EXE"));
+        let list = handlers(".png", HKCU);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "IrfanView");
+        // A program chosen by hand: a class of its own in the user's.
+        let paint = register_application("C:\\WINDOWS\\MSPAINT.EXE", HKCU);
+        assert_eq!(paint.prog_id, "Applications\\MSPAINT.EXE");
+        remember(".png", &paint, HKCU);
+        let names: Vec<String> = handlers(".png", HKCU).into_iter().map(|h| h.name).collect();
+        assert_eq!(names, ["IrfanView", "Mspaint"]);
+        assert_eq!(applications(HKCU).len(), 2);
+        // Nothing opens .xyz; a verb the class lacks falls to its default.
+        assert!(open_command("C:\\a.xyz", "open", "", HKCU).is_none());
+        registry::set_string(&format!("{MACHINE}\\.log"), "", b"logfile");
+        registry::set_string(&format!("{MACHINE}\\logfile\\shell"), "", b"view");
+        registry::set_string(&format!("{MACHINE}\\logfile\\shell\\view\\command"), "", b"C:\\WINDOWS\\NOTEPAD.EXE %1");
+        assert_eq!(open_command("C:\\a.log", "open", "", HKCU).unwrap().0, "C:\\WINDOWS\\NOTEPAD.EXE");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn windows_95_associations_count_until_the_registry_has_one() {
+        let root = drive("winini");
+        std::fs::write(root.join("WINDOWS").join("WIN.INI"), b"[windows]\r\nload=\r\n[Extensions]\r\ntxt=notepad.exe ^.txt\r\nbmp=mspaint.exe ^.bmp\r\n").unwrap();
+        std::fs::write(root.join("WINDOWS").join("NOTEPAD.EXE"), b"MZ").unwrap();
+        let h = default_handler(".txt", HKCU).unwrap();
+        assert_eq!((h.name.as_str(), h.program().as_str()), ("Notepad", "C:\\WINDOWS\\NOTEPAD.EXE"));
+        assert!(win_ini(".bmp").is_none(), "Paint is not installed");
+        assert_eq!(extensions(HKCU), [".txt"]);
+        // (Windows 95's Notepad takes the rest of its command line as the file.)
+        assert_eq!(open_command("C:\\a b.txt", "open", "", HKCU).unwrap(), ("C:\\WINDOWS\\NOTEPAD.EXE".to_string(), "C:\\a b.txt".to_string()));
+        // An installer registers .txt: it opens it from now on; choosing
+        // Notepad back makes it a class of the user's.
+        registry::set_string(&format!("{MACHINE}\\.txt"), "", b"Notepad++_file");
+        class(MACHINE, "Notepad++_file", "\"C:\\Program Files\\Notepad++\\notepad++.exe\" \"%1\"");
+        assert_eq!(default_handler(".txt", HKCU).unwrap().name, "Notepad++");
+        let notepad = handlers(".txt", HKCU).into_iter().find(|h| h.name == "Notepad").unwrap();
+        choose(".txt", &notepad, HKCU);
+        assert_eq!(open_command("C:\\a.txt", "open", "", HKCU).unwrap().0, "C:\\WINDOWS\\NOTEPAD.EXE");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installed_programs_can_open_files_they_did_not_register_for() {
+        let root = drive("installed");
+        registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\notepad++.exe", "", b"C:\\Program Files\\Notepad++\\notepad++.exe");
+        registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Notepad++", "DisplayIcon", b"C:\\Program Files\\Notepad++\\notepad++.exe,0");
+        registry::set_string(&format!("{HKCU}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Next"), "DisplayIcon", b"\"C:\\Users\\ann\\Next\\NotepadNext.exe\"");
+        registry::set_string(&format!("{HKCU}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Next"), "UninstallString", b"x");
+        registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Tool", "DisplayIcon", b"C:\\Tool\\uninst.exe,0");
+        let names: Vec<String> = candidates(".txt", HKCU).into_iter().map(|h| h.name).collect();
+        assert_eq!(names, ["Notepad++", "NotepadNext"]);
+        // Chosen: .txt files open with it from now on.
+        let next = candidates(".txt", HKCU).into_iter().find(|h| h.name == "NotepadNext").unwrap();
+        choose(".txt", &next, HKCU);
+        assert_eq!(open_command("C:\\a.txt", "open", "", HKCU).unwrap(), ("C:\\Users\\ann\\Next\\NotepadNext.exe".to_string(), "\"C:\\a.txt\"".to_string()));
+        assert_eq!(extensions(HKCU), [".txt"]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn urls_open_with_the_program_of_their_scheme() {
+        let root = drive("url");
+        class(MACHINE, "http", "\"C:\\Program Files\\Mozilla Firefox\\firefox.exe\" -osint -url \"%1\"");
+        let (program, args) = open_command("http://example.com/", "open", "", HKCU).unwrap();
+        assert_eq!(program, "C:\\Program Files\\Mozilla Firefox\\firefox.exe");
+        assert_eq!(args, "-osint -url \"http://example.com/\"");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}

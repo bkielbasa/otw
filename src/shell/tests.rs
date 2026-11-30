@@ -2421,3 +2421,89 @@ fn a_window_that_does_not_respond_is_washed_out_and_says_so() {
     assert!(caption.iter().any(|&p| p == theme::CAPTION_INACTIVE));
     assert!(caption.iter().any(|&p| p != theme::CAPTION_INACTIVE));
 }
+
+// ── Apps and file associations ───────────────────────────────────────────
+
+/// A program on the fixture's drive, registered as installed by `key` in
+/// `root`'s uninstall keys.
+fn installed_program(f: &Fixture, root: &str, key: &str, program: &str) {
+    let file = disk(f, &program[3..].replace('\\', "/"));
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"MZ").unwrap();
+    let uninstall = format!("{}\\uninstall.exe", program.rsplit_once('\\').unwrap().0);
+    std::fs::write(disk(f, &uninstall[3..].replace('\\', "/")), b"MZ").unwrap();
+    let path = format!("{root}\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{key}");
+    crate::win32::registry::set_string(&path, "DisplayName", key.as_bytes());
+    crate::win32::registry::set_string(&path, "DisplayIcon", format!("{program},0").as_bytes());
+    crate::win32::registry::set_string(&path, "UninstallString", format!("\"{uninstall}\" /S").as_bytes());
+}
+
+#[test]
+fn a_text_file_opens_in_the_program_the_user_chose() {
+    let mut f = fixture("default-app");
+    installed_program(&f, "HKEY_LOCAL_MACHINE\\SOFTWARE", "Editor", "C:\\Program Files\\Editor\\EDIT.EXE");
+    std::fs::write(disk(&f, "My Documents/notes.txt"), b"hi").unwrap();
+    // Windows 95's association first: Notepad.
+    f.shell.open_path(parse_path("C:\\My Documents\\notes.txt"), 0);
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\WINDOWS\\NOTEPAD.EXE");
+    // Settings' Default apps: .txt with Editor.
+    f.shell.open_settings(settings::Section::Apps);
+    let page = f.shell.settings.as_mut().unwrap().apps.as_mut().unwrap();
+    page.show_kind(".txt");
+    let kind = page.kinds.iter().find(|k| k.ext == ".txt").unwrap();
+    let names: Vec<&str> = kind.choices.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(names, ["Notepad", "Edit"]);
+    let at = center(page.choice_rect(1));
+    click(&mut f.shell, at);
+    f.shell.open_path(parse_path("C:\\My Documents\\notes.txt"), 0);
+    let launch = f.shell.take_launch().unwrap();
+    assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\Program Files\\Editor\\EDIT.EXE", "\"C:\\My Documents\\notes.txt\""));
+    // Open with: Notepad this once, the choice stays.
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    press(&mut f.shell, Key::Home);
+    let items = f.shell.context_items(Place::Explorer);
+    let open_with = items.iter().find(|i| i.label == "Open wit&h").expect("Open with");
+    let popup::Kind::Submenu(programs) = &open_with.kind else { panic!("a submenu") };
+    let notepad = programs.iter().find(|i| i.label == "Notepad").expect("Notepad among them");
+    let popup::Kind::Command(command) = notepad.kind.clone() else { panic!("a command") };
+    f.shell.execute(command, Place::Explorer);
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\WINDOWS\\NOTEPAD.EXE");
+    f.shell.open_path(parse_path("C:\\My Documents\\notes.txt"), 0);
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\Program Files\\Editor\\EDIT.EXE");
+}
+
+#[test]
+fn apps_uninstall_the_users_programs_at_once_and_everyones_with_an_administrator() {
+    let mut f = fixture("uninstall");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    let hkcu = f.shell.user_hkcu();
+    installed_program(&f, &format!("{hkcu}\\Software"), "Mine", "C:\\Users\\Alice\\Mine\\MINE.EXE");
+    installed_program(&f, "HKEY_LOCAL_MACHINE\\SOFTWARE", "Shared", "C:\\Program Files\\Shared\\SHARED.EXE");
+    f.shell.open_settings(settings::Section::Apps);
+    let names: Vec<String> = f.shell.settings.as_ref().unwrap().apps.as_ref().unwrap().shown().iter().map(|a| a.name.clone()).collect();
+    assert_eq!(names, ["Mine", "Shared"]);
+    // Hers: it starts as she is.
+    let page = f.shell.settings.as_mut().unwrap().apps.as_mut().unwrap();
+    page.key(Key::Home, Mods::default());
+    let outcome = page.key(Key::Delete, Mods::default());
+    f.shell.apps_outcome(outcome);
+    let launch = f.shell.take_launch().expect("runs");
+    assert_eq!((launch.path.as_str(), launch.arguments.as_str(), launch.token.is_some()), ("\\Users\\Alice\\Mine\\uninstall.exe", "/S", false));
+    // Everyone's: User Account Control first.
+    let page = f.shell.settings.as_mut().unwrap().apps.as_mut().unwrap();
+    page.key(Key::End, Mods::default());
+    let outcome = page.key(Key::Delete, Mods::default());
+    f.shell.apps_outcome(outcome);
+    assert!(f.shell.take_launch().is_none());
+    assert!(f.shell.elevation_shown().is_some());
+    // The uninstaller removed its key: the page says so.
+    press(&mut f.shell, Key::Char('n'));
+    crate::win32::registry::delete_key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Shared");
+    f.shell.settings.as_mut().unwrap().apps.as_mut().unwrap().read_at = None;
+    f.shell.tick_settings();
+    let page = f.shell.settings.as_ref().unwrap().apps.as_ref().unwrap();
+    assert_eq!(page.shown().len(), 1);
+    assert_eq!(page.message.as_ref().map(|m| m.0.as_str()), Some("Shared was uninstalled."));
+    end_accounts();
+}

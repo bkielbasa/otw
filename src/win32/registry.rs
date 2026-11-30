@@ -141,6 +141,15 @@ struct Registry {
 /// and the desktop change while others run.
 pub const SHARED: [&str; 1] = ["HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy"];
 
+/// Bumped at every change, by any process (Settings' Apps page follows
+/// installers and uninstallers by it).
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// How many times the registry has changed (any key, any process).
+pub fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Bumped whenever a process writes a shared subtree to drive C:.
 static SHARED_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 /// Held while a shared subtree is merged into the registry file.
@@ -336,6 +345,7 @@ impl Registry {
     /// Note a change to the key at `path` (or to one of its values).
     fn changed(&mut self, path: &[String]) {
         self.dirty = true;
+        GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.shared_dirty |= is_shared(path);
     }
 

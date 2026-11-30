@@ -67,5 +67,12 @@ fn notepadpp_installs_and_finish_closes_setup() {
     for file in ["notepad++.exe", "change.log", "langs.model.xml", "stylers.model.xml"] {
         assert!(install.join(file).is_file(), "{file} was not installed");
     }
+    // Settings' Apps page lists it, to uninstall; its programs can open
+    // text files.
+    let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
+    let app = apps.iter().find(|a| a.name.starts_with("Notepad++")).expect("listed in Apps");
+    assert!(app.machine && app.uninstall.as_deref().is_some_and(|u| u.ends_with("uninstall.exe\"")), "{app:?}");
+    let programs = otw_vm::win32::assoc::candidates(".txt", "HKEY_USERS\\.DEFAULT");
+    assert!(programs.iter().any(|h| h.name == "Notepad++"), "{programs:?}");
     let _ = fs::remove_dir_all(&drive);
 }

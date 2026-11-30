@@ -12,6 +12,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod adapter;
+pub mod assoc;
 pub mod advpack;
 pub mod bindctx;
 pub mod dwrite;
@@ -3219,6 +3220,8 @@ mod shell32 {
                 // verb is "runas"); other files have nothing to open them.
                 let read = |memory: &mut M, va: u32| if va == 0 { Vec::new() } else { read_cstr(memory, va) };
                 let (verb, file, parameters, directory) = (read(memory, args[1]), read(memory, args[2]), read(memory, args[3]), read(memory, args[4]));
+                // A document: the program associated with it opens it.
+                let (file, parameters) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &parameters);
                 let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");
                 if opens && crate::win32::sync::is_program(&file) {
                     let started = crate::win32::sync::shell_start(ctx, memory, &verb, &file, &parameters, &directory);
