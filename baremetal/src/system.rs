@@ -26,9 +26,9 @@ const CONFIGURATION: &[(&str, &str)] = &[
     ("HOME", "/home"),
     // Functions OTW lacks return 0 (and are named in the log).
     ("OTW_STUB_MISSING", "1"),
-    // Firefox: no crash reporter, no sandbox broker.
+    // Firefox: no crash reporter. (Its content processes run in its
+    // sandbox, which OTW enforces.)
     ("OTW_ENV_MOZ_CRASHREPORTER_DISABLE", "1"),
-    ("OTW_ENV_MOZ_DISABLE_CONTENT_SANDBOX", "1"),
     // Qt 6 programs draw their text with DirectWrite (OTW's fonts), not
     // through GDI's TrueType functions, which OTW does not have.
     ("OTW_ENV_QT_QPA_PLATFORM", "windows:fontengine=directwrite"),
