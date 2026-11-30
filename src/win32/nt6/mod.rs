@@ -2,7 +2,7 @@
 //! current 64-bit programs call (Firefox among them), by DLL: process
 //! memory and machine information (KERNEL32, PSAPI), the display and input
 //! (USER32, GDI32, DWMAPI, IMM32, WTSAPI32), the network's configuration
-//! (WININET, IPHLPAPI, DNSAPI), certificate stores (CRYPT32) and COM's
+//! (WININET, WINHTTP, IPHLPAPI, DNSAPI), certificate stores (CRYPT32) and COM's
 //! process-wide settings (OLE32, OLEAUT32).
 //!
 //! Arguments arrive in full width, as in `nt`. Each answers for OTW's
@@ -27,8 +27,10 @@ mod crypt;
 pub mod display;
 mod geo;
 mod inet;
+mod iphlp;
 mod net;
 mod process;
+mod winhttp;
 
 pub use display::set_graphics_mode;
 
@@ -60,6 +62,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| display::arg_count(name))
         .or_else(|| inet::arg_count(name))
         .or_else(|| net::arg_count(name))
+        .or_else(|| iphlp::arg_count(name))
+        .or_else(|| winhttp::arg_count(name))
         .or_else(|| crypt::arg_count(name))
         .or_else(|| com::arg_count(name))
 }
@@ -73,6 +77,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| display::call(ctx, memory, name, &a))
         .or_else(|| inet::call(ctx, memory, name, &a))
         .or_else(|| net::call(ctx, memory, name, &a))
+        .or_else(|| iphlp::call(ctx, memory, name, &a))
+        .or_else(|| winhttp::call(ctx, memory, name, &a))
         .or_else(|| crypt::call(ctx, memory, name, &a))
         .or_else(|| com::call(ctx, memory, name, &a))?;
     Some(ApiOutcome::wide(value, count))

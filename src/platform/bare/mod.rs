@@ -139,6 +139,16 @@ pub trait Network: Send + Sync {
     /// No more sending.
     fn shutdown(&self, socket: SocketId);
     fn close(&self, socket: SocketId);
+    /// The network cards and their state.
+    fn cards(&self) -> Vec<super::netcard::CardStatus> {
+        Vec::new()
+    }
+    /// Set card `index`'s addresses (at once).
+    fn configure(&self, _index: usize, _config: &super::netcard::CardConfig) -> Result<(), NetError> {
+        Err(NetError::Invalid)
+    }
+    /// The computer's name, sent with DHCP requests.
+    fn set_host_name(&self, _name: &str) {}
 }
 
 struct NoSystem;

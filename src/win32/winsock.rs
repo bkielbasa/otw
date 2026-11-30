@@ -15,7 +15,7 @@ use std::{
     collections::{HashMap, VecDeque},
     fmt,
     io::{self, Read, Write},
-    net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs, UdpSocket},
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -885,13 +885,14 @@ fn dispatch_once<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name
             }
         }
         "gethostname" => {
-            let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".to_owned());
+            // The computer's DNS host name (Settings' Network page).
+            let name = crate::win32::netcfg::host_name();
             let capacity = args[1] as usize;
-            if args[0] == 0 || capacity == 0 {
+            if args[0] == 0 || capacity <= name.len() {
                 return Some(fail(&mut shared.winsock, WSAEFAULT, count));
             }
             let bytes = name.as_bytes();
-            let length = bytes.len().min(capacity.saturating_sub(1));
+            let length = bytes.len();
             if memory
                 .write_bytes(args[0], &bytes[..length])
                 .and_then(|()| memory.write_bytes(args[0].wrapping_add(length as u32), b"\0"))
@@ -1941,22 +1942,9 @@ pub fn local_ipv4() -> Option<Ipv4Addr> {
     }
 }
 
+/// A name's addresses: the hosts file, the DNS cache, the name servers.
 pub(crate) fn resolve_host(name: &str) -> Vec<Ipv4Addr> {
-    if let Ok(address) = name.parse::<Ipv4Addr>() {
-        return vec![address];
-    }
-    let mut addresses = Vec::new();
-    if let Ok(entries) = (name, 0u16).to_socket_addrs() {
-        for entry in entries {
-            if let SocketAddr::V4(address) = entry {
-                let ip = *address.ip();
-                if !addresses.contains(&ip) {
-                    addresses.push(ip);
-                }
-            }
-        }
-    }
-    addresses
+    crate::win32::netcfg::resolver::resolve(name)
 }
 
 /// A getaddrinfo service as a port: none, a number, or a service name.

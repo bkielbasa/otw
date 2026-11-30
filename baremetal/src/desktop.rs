@@ -124,8 +124,15 @@ pub fn run(system: &System) -> ! {
     // The time zones for programs, and the clock set from a time server
     // now and every hour (when that is on).
     otw_vm::win32::clock::start();
+    // The network as Settings left it (addresses, name servers, the
+    // computer's name, the hosts file).
+    otw_vm::win32::netcfg::start();
     crate::sched::spawn(|| loop {
-        otw_vm::win32::clock::sntp::step(apic::now_us() / 1_000_000);
+        let uptime = apic::now_us() / 1_000_000;
+        otw_vm::win32::clock::sntp::step(uptime);
+        if uptime % 10 == 0 {
+            otw_vm::win32::netcfg::record_leases();
+        }
         crate::sched::sleep_us(1_000_000);
     });
     log!("OTW kernel: shell ready in {} ms ({} ms since start)", (apic::now_us() - started) / 1000, crate::ms_since_start());

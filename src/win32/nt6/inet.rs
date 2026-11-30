@@ -17,44 +17,7 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const ERROR_INTERNET_INCORRECT_HANDLE_TYPE: u32 = 12018;
 
-const SETTINGS: &str = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
-
-/// The user's proxy settings.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ProxySettings {
-    pub enabled: bool,
-    pub server: Option<String>,
-    pub bypass: Option<String>,
-    pub autoconfig: Option<String>,
-}
-
-impl ProxySettings {
-    /// Read from the registry.
-    pub fn load() -> Self {
-        let text = |value: &str| {
-            crate::win32::registry::query(SETTINGS, value)
-                .filter(|(kind, _)| matches!(kind, 1 | 2))
-                .map(|(_, data)| String::from_utf8_lossy(&data).trim_end_matches('\0').to_owned())
-                .filter(|text| !text.is_empty())
-        };
-        let enabled = crate::win32::registry::query(SETTINGS, "ProxyEnable")
-            .is_some_and(|(_, data)| data.iter().any(|&b| b != 0));
-        Self { enabled, server: text("ProxyServer"), bypass: text("ProxyOverride"), autoconfig: text("AutoConfigURL") }
-    }
-
-    /// INTERNET_PER_CONN_FLAGS: PROXY_TYPE_DIRECT 1, PROXY_TYPE_PROXY 2,
-    /// PROXY_TYPE_AUTO_PROXY_URL 4.
-    pub fn flags(&self) -> u32 {
-        let mut flags = 1;
-        if self.enabled && self.server.is_some() {
-            flags |= 2;
-        }
-        if self.autoconfig.is_some() {
-            flags |= 4;
-        }
-        flags
-    }
-}
+pub use crate::win32::netcfg::proxy::ProxySettings;
 
 /// An INTERNET_PER_CONN_OPTION's value.
 #[derive(Debug, PartialEq, Eq)]

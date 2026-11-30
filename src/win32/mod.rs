@@ -29,6 +29,7 @@ pub mod native;
 pub mod x64;
 pub mod catmgr;
 pub mod clock;
+pub mod netcfg;
 pub mod cab;
 pub mod clipboard;
 pub mod com;

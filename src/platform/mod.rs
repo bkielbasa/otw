@@ -12,6 +12,7 @@ pub use ::std::*;
 
 #[cfg(not(feature = "std"))]
 mod bare;
+pub mod netcard;
 pub mod open_files;
 #[cfg(not(feature = "std"))]
 pub use bare::*;

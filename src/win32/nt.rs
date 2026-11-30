@@ -1209,8 +1209,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0x8000_4005)
         }
         "GetComputerNameExA" | "GetComputerNameExW" => {
-            // (format, buffer, &size)
-            let text = "OTW";
+            // (format, buffer, &size): the NetBIOS names (0, 4, 5) and
+            // the DNS host name (1, 3, 7); no domain (2, 6).
+            let text = match p(0) {
+                1 | 3 | 7 => crate::win32::netcfg::host_name(),
+                2 | 6 => String::new(),
+                _ => crate::win32::netcfg::computer_name(),
+            };
+            let text = text.as_str();
             let capacity = memory.read_u32(p(2)).unwrap_or(0);
             let _ = memory.write_u32(p(2), if (capacity as usize) > text.len() { text.len() } else { text.len() + 1 } as u32);
             if p(1) == 0 || (capacity as usize) <= text.len() {
@@ -1220,7 +1226,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if name.ends_with('W') {
                 unicode::write_wide(memory, p(1), &text.encode_utf16().collect::<Vec<_>>(), true);
             } else {
-                let _ = memory.write_bytes(p(1), b"OTW\0");
+                let _ = memory.write_bytes(p(1), &[text.as_bytes(), &[0]].concat());
             }
             ok(1)
         }

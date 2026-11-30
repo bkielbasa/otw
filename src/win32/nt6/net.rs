@@ -1,8 +1,9 @@
 //! IPHLPAPI's adapters and change notifications, and DNSAPI's queries.
 //!
-//! OTW's network interfaces, addresses and routes do not change while a
-//! program runs, so a registration for their changes is a handle that is
-//! only told of the initial state (when it asks for that). DNS queries go
+//! The adapters are the kernel's network cards (`netcfg::cards`), with
+//! the settings Settings keeps, and the loopback one. A registration for
+//! their changes is a handle that is only told of the initial state (when
+//! it asks for that). DNS queries go
 //! to the resolver OTW's sockets use, which answers address (A) queries;
 //! other record types it cannot ask for, and says so
 //! (DNS_ERROR_RCODE_NOT_IMPLEMENTED).
@@ -15,6 +16,8 @@ use crate::platform::prelude::*;
 use std::net::Ipv4Addr;
 
 use super::new_handle;
+use crate::platform::netcard::CardStatus;
+use crate::win32::netcfg;
 use crate::win32::{ApiContext, GuestMemory};
 
 const NO_ERROR: u64 = 0;
@@ -84,7 +87,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(0) == AF_INET6 {
                 return Some(ERROR_NO_DATA);
             }
-            let adapters = adapters(crate::win32::winsock::local_ipv4());
+            let adapters = adapters();
             let size = memory.ptr_size();
             let needed = adapter_addresses(&adapters, 0, size, p(1)).len() as u32;
             let room = memory.read_u32(p(4)).unwrap_or(0);
@@ -139,60 +142,120 @@ pub struct Adapter {
     pub index: u32,
     /// IF_TYPE_ETHERNET_CSMACD 6, IF_TYPE_SOFTWARE_LOOPBACK 24.
     pub kind: u32,
-    pub guid: &'static str,
-    pub description: &'static str,
-    pub friendly: &'static str,
+    pub guid: String,
+    pub description: String,
+    pub friendly: String,
     pub mac: [u8; 6],
     pub mtu: u32,
     pub speed: u64,
-    pub address: Ipv4Addr,
-    pub prefix: u8,
+    /// Its address and prefix length (none yet: no lease, no cable).
+    pub address: Option<(Ipv4Addr, u8)>,
+    pub gateway: Option<Ipv4Addr>,
+    pub dns: Vec<Ipv4Addr>,
+    pub dhcp: bool,
+    pub dhcp_server: Option<Ipv4Addr>,
+    pub suffix: String,
+    /// Connected (a link, for a card).
+    pub up: bool,
+    /// Frames received and sent.
+    pub received: u64,
+    pub sent: u64,
 }
 
-/// The machine's adapters: its network's (when it has one; OTW does not
-/// know its prefix or gateway, and gives a /24) and the loopback one.
-pub fn adapters(local: Option<Ipv4Addr>) -> Vec<Adapter> {
+impl Adapter {
+    /// NET_LUID: the interface type in bits 48-63, an index from 24.
+    pub fn luid(&self) -> u64 {
+        (self.kind as u64) << 48 | (self.index as u64) << 24
+    }
+
+    /// Its interface name (ConvertInterfaceLuidToName): "ethernet_32768".
+    pub fn name(&self) -> String {
+        if self.kind == 24 { "loopback_0".to_string() } else { format!("ethernet_{}", 32766 + self.index) }
+    }
+
+    pub fn loopback(&self) -> bool {
+        self.kind == 24
+    }
+}
+
+/// The interface index of the first card (the loopback one is 1).
+pub const FIRST_CARD: u32 = 2;
+
+/// The adapters of `cards` (each with its DNS suffix, `suffix` of its
+/// GUID) and the loopback one, last.
+pub fn adapters_of(cards: &[CardStatus], suffix: &dyn Fn(&str) -> String) -> Vec<Adapter> {
     let mut list = Vec::new();
-    if let Some(address) = local {
+    for (i, card) in cards.iter().enumerate() {
+        let guid = netcfg::guid(&card.mac);
         list.push(Adapter {
-            index: 2,
+            index: FIRST_CARD + i as u32,
             kind: 6,
-            guid: "{7B5D3F2A-4C1E-4E8B-9A6D-0F1E2D3C4B5A}",
-            description: "OTW Network Adapter",
-            friendly: "Ethernet",
-            mac: [0x52, 0x54, 0x00, 0x12, 0x34, 0x56],
+            description: format!("OTW {} Network Adapter", card.driver),
+            friendly: if i == 0 { "Ethernet".to_string() } else { format!("Ethernet {}", i + 1) },
+            suffix: suffix(&guid),
+            guid,
+            mac: card.mac,
             mtu: 1500,
-            speed: 1_000_000_000,
-            address,
-            prefix: 24,
+            speed: card.speed.unwrap_or(1_000_000_000),
+            address: card.address,
+            gateway: card.gateway,
+            dns: card.dns.clone(),
+            dhcp: card.dhcp,
+            dhcp_server: card.dhcp_server,
+            up: card.link && card.address.is_some(),
+            received: card.received,
+            sent: card.sent,
         });
     }
     list.push(Adapter {
         index: 1,
         kind: 24,
-        guid: "{6C9E1B4D-2F3A-4B5C-8D7E-1A2B3C4D5E6F}",
-        description: "Software Loopback Interface 1",
-        friendly: "Loopback Pseudo-Interface 1",
+        guid: "{6C9E1B4D-2F3A-4B5C-8D7E-1A2B3C4D5E6F}".into(),
+        description: "Software Loopback Interface 1".into(),
+        friendly: "Loopback Pseudo-Interface 1".into(),
         mac: [0; 6],
         mtu: u32::MAX,
         speed: 1_073_741_824,
-        address: Ipv4Addr::LOCALHOST,
-        prefix: 8,
+        address: Some((Ipv4Addr::LOCALHOST, 8)),
+        gateway: None,
+        dns: Vec::new(),
+        dhcp: false,
+        dhcp_server: None,
+        suffix: String::new(),
+        up: true,
+        received: 0,
+        sent: 0,
     });
     list
 }
 
+/// The machine's adapters now.
+pub fn adapters() -> Vec<Adapter> {
+    adapters_of(&netcfg::cards(), &|guid| netcfg::load(guid).suffix)
+}
+
 /// IP_ADAPTER_ADDRESSES_LH entries for `adapters` at `base`, each with its
-/// unicast address (unless GAA_FLAG_SKIP_UNICAST) and its strings, in
-/// the process's layout (`size`: pointer size).
+/// unicast address (unless GAA_FLAG_SKIP_UNICAST), name servers (unless
+/// GAA_FLAG_SKIP_DNS_SERVER), gateway (with GAA_FLAG_INCLUDE_GATEWAYS) and
+/// its strings, in the process's layout (`size`: pointer size).
 pub fn adapter_addresses(adapters: &[Adapter], base: u32, size: u32, flags: u32) -> Vec<u8> {
     let wide = size == 8;
     let (entry, unicast) = if wide { (448u32, 64u32) } else { (376, 48) };
+    // IP_ADAPTER_DNS_SERVER_ADDRESS and IP_ADAPTER_GATEWAY_ADDRESS.
+    let listed = if wide { 32u32 } else { 24 };
     let mut out: Vec<u8> = Vec::new();
     let put = |out: &mut Vec<u8>, at: usize, bytes: &[u8]| out[at..at + bytes.len()].copy_from_slice(bytes);
     let ptr = |value: u32| -> Vec<u8> { (value as u64).to_le_bytes()[..size as usize].to_vec() };
     // Offsets of the fields, 64-bit then 32-bit.
     let o = |x64: usize, x86: usize| if wide { x64 } else { x86 };
+    // A SOCKADDR_IN of `address`, at the end; its offset.
+    let sockaddr = |out: &mut Vec<u8>, address: Ipv4Addr| -> u32 {
+        let at = (out.len() + 7) & !7;
+        out.resize(at + 16, 0);
+        out[at..at + 2].copy_from_slice(&2u16.to_le_bytes());
+        out[at + 4..at + 8].copy_from_slice(&address.octets());
+        at as u32
+    };
     let mut previous_next: Option<usize> = None;
     for adapter in adapters {
         let start = (out.len() + 7) & !7;
@@ -205,42 +268,67 @@ pub fn adapter_addresses(adapters: &[Adapter], base: u32, size: u32, flags: u32)
         put(&mut out, at(0), &entry.to_le_bytes());
         put(&mut out, at(4), &adapter.index.to_le_bytes());
         put(&mut out, at(o(80, 44)), &adapter.mac);
-        put(&mut out, at(o(88, 52)), &(if adapter.kind == 24 { 0u32 } else { 6 }).to_le_bytes());
-        // IP_ADAPTER_DHCP_ENABLED | IP_ADAPTER_IPV4_ENABLED (and
-        // IP_ADAPTER_DDNS_ENABLED for the network's).
-        put(&mut out, at(o(92, 56)), &(if adapter.kind == 24 { 0x80u32 } else { 0x85 }).to_le_bytes());
+        put(&mut out, at(o(88, 52)), &(if adapter.loopback() { 0u32 } else { 6 }).to_le_bytes());
+        // IP_ADAPTER_IPV4_ENABLED, and IP_ADAPTER_DDNS_ENABLED and
+        // IP_ADAPTER_DHCP_ENABLED for a card (DHCP's when it is).
+        let adapter_flags: u32 = if adapter.loopback() { 0x80 } else { 0x81 | if adapter.dhcp { 4 } else { 0 } };
+        put(&mut out, at(o(92, 56)), &adapter_flags.to_le_bytes());
         put(&mut out, at(o(96, 60)), &adapter.mtu.to_le_bytes());
         put(&mut out, at(o(100, 64)), &adapter.kind.to_le_bytes());
-        put(&mut out, at(o(104, 68)), &1u32.to_le_bytes()); // IfOperStatusUp
+        put(&mut out, at(o(104, 68)), &(if adapter.up { 1u32 } else { 2 }).to_le_bytes()); // IfOperStatusUp, Down
         put(&mut out, at(o(112, 76)), &adapter.index.to_le_bytes()); // ZoneIndices[0]
         put(&mut out, at(o(184, 144)), &adapter.speed.to_le_bytes());
         put(&mut out, at(o(192, 152)), &adapter.speed.to_le_bytes());
-        put(&mut out, at(o(216, 168)), &(if adapter.kind == 24 { 75u32 } else { 25 }).to_le_bytes()); // Ipv4Metric
-        // NET_LUID: the interface type in bits 48-63, an index from 24.
-        let luid = (adapter.kind as u64) << 48 | (adapter.index as u64) << 24;
-        put(&mut out, at(o(224, 176)), &luid.to_le_bytes());
+        put(&mut out, at(o(216, 168)), &(if adapter.loopback() { 75u32 } else { 25 }).to_le_bytes()); // Ipv4Metric
+        put(&mut out, at(o(224, 176)), &adapter.luid().to_le_bytes());
+        put(&mut out, at(o(252, 196)), &netcfg::guid_bytes(&adapter.guid)); // NetworkGuid
         put(&mut out, at(o(268, 212)), &1u32.to_le_bytes()); // NET_IF_CONNECTION_DEDICATED
         // The unicast address and its SOCKADDR_IN.
-        if flags & 1 == 0 {
-            let address = out.len() as u32;
-            out.resize((address + unicast + 16) as usize, 0);
-            put(&mut out, at(o(24, 16)), &ptr(base + address));
-            let a = address as usize;
+        if let (0, Some((address, prefix))) = (flags & 1, adapter.address) {
+            let item = ((out.len() + 7) & !7) as u32;
+            out.resize((item + unicast) as usize, 0);
+            put(&mut out, at(o(24, 16)), &ptr(base + item));
+            let a = item as usize;
             put(&mut out, a, &unicast.to_le_bytes());
-            put(&mut out, a + o(16, 12), &ptr(base + address + unicast));
+            let socket = sockaddr(&mut out, address);
+            put(&mut out, a + o(16, 12), &ptr(base + socket));
             put(&mut out, a + o(24, 16), &16u32.to_le_bytes());
-            // IpPrefixOriginDhcp/Manual, IpSuffixOriginDhcp, IpDadStatePreferred.
-            let origin: u32 = if adapter.kind == 24 { 2 } else { 3 };
+            // IpPrefixOriginManual 1 / Dhcp 3 (loopback: WellKnown 2),
+            // the suffix's likewise, IpDadStatePreferred.
+            let origin: u32 = if adapter.loopback() { 2 } else if adapter.dhcp { 3 } else { 1 };
             put(&mut out, a + o(32, 20), &origin.to_le_bytes());
             put(&mut out, a + o(36, 24), &origin.to_le_bytes());
             put(&mut out, a + o(40, 28), &4u32.to_le_bytes());
             for offset in [o(44, 32), o(48, 36), o(52, 40)] {
                 put(&mut out, a + offset, &u32::MAX.to_le_bytes()); // infinite lifetimes
             }
-            out[a + o(56, 44)] = adapter.prefix;
-            let s = (address + unicast) as usize;
-            put(&mut out, s, &2u16.to_le_bytes());
-            put(&mut out, s + 4, &adapter.address.octets());
+            out[a + o(56, 44)] = prefix;
+        }
+        // A list of addresses (name servers, gateways): linked items.
+        let chain = |out: &mut Vec<u8>, field: usize, addresses: &[Ipv4Addr]| {
+            let mut link = field;
+            for address in addresses {
+                let item = ((out.len() + 7) & !7) as u32;
+                out.resize((item + listed) as usize, 0);
+                put(out, link, &ptr(base + item));
+                let a = item as usize;
+                put(out, a, &listed.to_le_bytes());
+                let socket = sockaddr(out, *address);
+                put(out, a + o(16, 12), &ptr(base + socket));
+                put(out, a + o(24, 16), &16u32.to_le_bytes());
+                link = a + 8;
+            }
+        };
+        if flags & 8 == 0 {
+            chain(&mut out, at(o(48, 28)), &adapter.dns);
+        }
+        if flags & 0x80 != 0 {
+            chain(&mut out, at(o(208, 164)), &adapter.gateway.into_iter().collect::<Vec<_>>());
+        }
+        if let Some(server) = adapter.dhcp_server.filter(|_| adapter.dhcp) {
+            let socket = sockaddr(&mut out, server);
+            put(&mut out, at(o(232, 184)), &ptr(base + socket));
+            put(&mut out, at(o(240, 188)), &16u32.to_le_bytes());
         }
         // The strings: the adapter's name (ANSI), DNS suffix, description and
         // friendly name (UTF-16).
@@ -252,9 +340,9 @@ pub fn adapter_addresses(adapters: &[Adapter], base: u32, size: u32, flags: u32)
         };
         text(&mut out, at(o(16, 12)), [adapter.guid.as_bytes(), &[0]].concat());
         let utf16 = |t: &str| t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
-        text(&mut out, at(o(56, 32)), utf16(""));
-        text(&mut out, at(o(64, 36)), utf16(adapter.description));
-        text(&mut out, at(o(72, 40)), utf16(adapter.friendly));
+        text(&mut out, at(o(56, 32)), utf16(&adapter.suffix));
+        text(&mut out, at(o(64, 36)), utf16(&adapter.description));
+        text(&mut out, at(o(72, 40)), utf16(&adapter.friendly));
     }
     out
 }
@@ -347,32 +435,72 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "DnsQuery_A", &[0, 1, 0, 0, 0x200, 0]), ERROR_INVALID_PARAMETER);
     }
 
+    fn qemu() -> CardStatus {
+        CardStatus {
+            driver: "virtio-net".into(),
+            mac: [0x52, 0x54, 0, 0x12, 0x34, 0x56],
+            link: true,
+            dhcp: true,
+            address: Some((Ipv4Addr::new(10, 0, 2, 15), 24)),
+            gateway: Some(Ipv4Addr::new(10, 0, 2, 2)),
+            dns: vec![Ipv4Addr::new(10, 0, 2, 3), Ipv4Addr::new(1, 1, 1, 1)],
+            dhcp_server: Some(Ipv4Addr::new(10, 0, 2, 2)),
+            ..CardStatus::default()
+        }
+    }
+
     #[test]
     fn adapters_are_linked_with_their_addresses() {
-        let list = adapters(Some(Ipv4Addr::new(10, 0, 2, 15)));
+        let list = adapters_of(&[qemu()], &|_| "lan".into());
         assert_eq!(list.len(), 2);
         let base = 0x10_0000u32;
-        let bytes = adapter_addresses(&list, base, 8, 0);
+        let bytes = adapter_addresses(&list, base, 8, 0x80);
         let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
         let u64_at = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        let at = |va: u64| (va - base as u64) as usize;
         assert_eq!(u32_at(0), 448);
+        assert_eq!(u32_at(4), FIRST_CARD);
         assert_eq!(u32_at(100), 6); // Ethernet
         assert_eq!(u32_at(104), 1); // up
-        let second = (u64_at(8) - base as u64) as usize;
+        assert_eq!(u32_at(92) & 4, 4, "DHCP");
+        let second = at(u64_at(8));
         assert_eq!(u32_at(second + 100), 24); // the loopback adapter
         assert_eq!(u64_at(second + 8), 0);
-        let unicast = (u64_at(24) - base as u64) as usize;
-        let sockaddr = (u64_at(unicast + 16) - base as u64) as usize;
+        let unicast = at(u64_at(24));
+        let sockaddr = at(u64_at(unicast + 16));
         assert_eq!(&bytes[sockaddr..sockaddr + 8], &[2, 0, 0, 0, 10, 0, 2, 15]);
         assert_eq!(bytes[unicast + 56], 24);
-        let friendly = (u64_at(72) - base as u64) as usize;
+        // The name servers, in order, then the gateway.
+        let first = at(u64_at(48));
+        assert_eq!(&bytes[at(u64_at(first + 16)) + 4..at(u64_at(first + 16)) + 8], &[10, 0, 2, 3]);
+        let next = at(u64_at(first + 8));
+        assert_eq!(&bytes[at(u64_at(next + 16)) + 4..at(u64_at(next + 16)) + 8], &[1, 1, 1, 1]);
+        assert_eq!(u64_at(next + 8), 0);
+        let gateway = at(u64_at(208));
+        assert_eq!(&bytes[at(u64_at(gateway + 16)) + 4..at(u64_at(gateway + 16)) + 8], &[10, 0, 2, 2]);
+        assert_eq!(&bytes[at(u64_at(232)) + 4..at(u64_at(232)) + 8], &[10, 0, 2, 2], "the DHCP server");
+        let friendly = at(u64_at(72));
         assert_eq!(&bytes[friendly..friendly + 4], &[b'E', 0, b't', 0]);
-        // Without a network, only the loopback adapter; without unicast
-        // addresses when asked.
-        assert_eq!(adapters(None).len(), 1);
-        let skip = adapter_addresses(&adapters(None), base, 8, 1);
-        assert_eq!(u64::from_le_bytes(skip[24..32].try_into().unwrap()), 0);
-        assert_eq!(u32::from_le_bytes(adapter_addresses(&list, base, 4, 0)[0..4].try_into().unwrap()), 376);
+        let suffix = at(u64_at(56));
+        assert_eq!(&bytes[suffix..suffix + 6], &[b'l', 0, b'a', 0, b'n', 0]);
+        assert_eq!(&bytes[252..256], &[0x2D, 0x57, 0x54, 0x4F], "the network GUID");
+        // Without gateways unless asked, without name servers or unicast
+        // addresses when told to skip them.
+        let plain = adapter_addresses(&list, base, 8, 1 | 8);
+        assert_eq!(u64::from_le_bytes(plain[24..32].try_into().unwrap()), 0);
+        assert_eq!(u64::from_le_bytes(plain[48..56].try_into().unwrap()), 0);
+        assert_eq!(u64::from_le_bytes(plain[208..216].try_into().unwrap()), 0);
+        // A card set by hand: no DHCP flag; a card without a link: down.
+        let fixed = adapters_of(&[CardStatus { dhcp: false, link: false, ..qemu() }], &|_| String::new());
+        let bytes = adapter_addresses(&fixed, base, 8, 0);
+        assert_eq!(u32::from_le_bytes(bytes[92..96].try_into().unwrap()) & 4, 0);
+        assert_eq!(u32::from_le_bytes(bytes[104..108].try_into().unwrap()), 2);
+        // Without a card, only the loopback adapter; the 32-bit layout.
+        assert_eq!(adapters_of(&[], &|_| String::new()).len(), 1);
+        let small = adapter_addresses(&list, base, 4, 0);
+        assert_eq!(u32::from_le_bytes(small[0..4].try_into().unwrap()), 376);
+        let first = u32::from_le_bytes(small[28..32].try_into().unwrap()) - base;
+        assert_eq!(u32::from_le_bytes(small[first as usize..first as usize + 4].try_into().unwrap()), 24);
     }
 
     #[test]

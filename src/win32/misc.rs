@@ -538,14 +538,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "FlushViewOfFile" => 1,
         "MapViewOfFileEx" => call(ctx, memory, "KERNEL32.dll", "MapViewOfFile", &args[..5]),
         "GetComputerNameA" => {
-            let capacity = memory.read_u32(args[1]).unwrap_or(0);
-            if capacity < 4 {
-                let _ = memory.write_u32(args[1], 4);
+            let name = crate::win32::netcfg::computer_name();
+            let capacity = memory.read_u32(args[1]).unwrap_or(0) as usize;
+            if capacity <= name.len() {
+                let _ = memory.write_u32(args[1], name.len() as u32 + 1);
                 ctx.shared.borrow_mut().last_error = 111; // ERROR_BUFFER_OVERFLOW
                 0
             } else {
-                let _ = memory.write_bytes(args[0], b"OTW\0");
-                let _ = memory.write_u32(args[1], 3);
+                let _ = memory.write_bytes(args[0], &[name.as_bytes(), &[0]].concat());
+                let _ = memory.write_u32(args[1], name.len() as u32);
                 1
             }
         }
