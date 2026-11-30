@@ -1,0 +1,323 @@
+//! The NLS functions .NET's globalization uses when ICU is not there (it
+//! falls back to them, as on Windows before 10): finding a string in
+//! another, Unicode normalization, calendar data and the formats a culture
+//! offers. They answer for the user's locale (en-US unless changed), with
+//! the Gregorian calendar, as `GetLocaleInfoEx` does.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::fail;
+use crate::win32::{ApiContext, GuestMemory};
+
+const FIND_STARTSWITH: u32 = 0x0010_0000;
+const FIND_ENDSWITH: u32 = 0x0020_0000;
+const FIND_FROMEND: u32 = 0x0080_0000;
+const NORM_IGNORECASE: u32 = 0x1;
+const LINGUISTIC_IGNORECASE: u32 = 0x10;
+const CAL_RETURN_NUMBER: u32 = 0x2000_0000;
+const CAL_GREGORIAN: u32 = 1;
+const ENUM_ALL_CALENDARS: u32 = 0xFFFF_FFFF;
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "IsNLSDefinedString" | "IsNormalizedString" => 5,
+        "NormalizeString" | "FindStringOrdinal" => 6,
+        "ResolveLocaleName" | "GetNLSVersionEx" => 3,
+        "FindNLSStringEx" => 10,
+        "GetCalendarInfoEx" => 7,
+        "EnumCalendarInfoExEx" => 6,
+        "EnumTimeFormatsEx" => 4,
+        "SetThreadDescription" | "GetThreadDescription" | "GetTempPath2W" => 2,
+        "IsWow64Process2" => 3,
+        _ => return None,
+    })
+}
+
+fn units(memory: &mut dyn GuestMemory, va: u32, count: i32) -> Vec<u16> {
+    if count < 0 {
+        crate::win32::unicode::read_wstr(memory, va)
+    } else {
+        memory
+            .read_bytes(va, count as usize * 2)
+            .unwrap_or_default()
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect()
+    }
+}
+
+fn fold(unit: u16) -> u16 {
+    char::from_u32(unit as u32).map(|c| c.to_lowercase().next().unwrap_or(c) as u32 as u16).unwrap_or(unit)
+}
+
+/// Where `value` is in `source`: its first (or last) place, or one at the
+/// start or end only; with the length found.
+pub fn find(source: &[u16], value: &[u16], flags: u32, ignore_case: bool) -> Option<usize> {
+    let same = |a: &[u16], b: &[u16]| a.len() == b.len() && a.iter().zip(b).all(|(&x, &y)| if ignore_case { fold(x) == fold(y) } else { x == y });
+    if value.len() > source.len() {
+        return None;
+    }
+    let last = source.len() - value.len();
+    if flags & FIND_STARTSWITH != 0 {
+        return same(&source[..value.len()], value).then_some(0);
+    }
+    if flags & FIND_ENDSWITH != 0 {
+        return same(&source[last..], value).then_some(last);
+    }
+    if flags & FIND_FROMEND != 0 {
+        (0..=last).rev().find(|&i| same(&source[i..i + value.len()], value))
+    } else {
+        (0..=last).find(|&i| same(&source[i..i + value.len()], value))
+    }
+}
+
+/// The LOCALE_* value a CAL_* type of the Gregorian calendar is.
+fn locale_type(caltype: u32) -> Option<u32> {
+    Some(match caltype {
+        5 => 0x1F,                   // CAL_SSHORTDATE: LOCALE_SSHORTDATE
+        6 => 0x20,                   // CAL_SLONGDATE
+        7..=13 => 0x2A + caltype - 7, // CAL_SDAYNAME1..7 (Monday first)
+        14..=20 => 0x31 + caltype - 14,
+        21..=32 => 0x38 + caltype - 21, // CAL_SMONTHNAME1..12
+        34..=45 => 0x44 + caltype - 34,
+        47 => 0x1006, // CAL_SYEARMONTH
+        49..=55 => 0x60 + caltype - 49,
+        56 => 0x78, // CAL_SMONTHDAY
+        _ => return None,
+    })
+}
+
+/// A Gregorian calendar value as text (CAL_* type), or None.
+fn calendar_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, caltype: u32) -> Option<String> {
+    match caltype & !CAL_RETURN_NUMBER {
+        1 => Some("1".into()),                 // CAL_ICALINTVALUE
+        2 => Some("Gregorian Calendar".into()), // CAL_SCALNAME
+        3 => Some("0".into()),                 // CAL_IYEAROFFSETRANGE
+        4 => Some("A.D.".into()),              // CAL_SERASTRING
+        57 => Some("AD".into()),               // CAL_SABBERASTRING
+        33 | 46 => Some(String::new()),        // the 13th month
+        48 => Some("2049".into()),             // CAL_ITWODIGITYEARMAX
+        other => {
+            let lctype = locale_type(other)?;
+            // The locale's text, through a scratch buffer.
+            let scratch = ctx.shared.borrow_mut().heap.alloc(256 * 2).unwrap_or(0);
+            let length = crate::win32::modern::get_locale_info(ctx, memory, lctype, scratch, 256, true);
+            let text = (length > 0).then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, scratch)));
+            ctx.shared.borrow_mut().heap.free(scratch);
+            text
+        }
+    }
+}
+
+/// A guest copy of `text`, terminated (freed by the caller).
+fn guest_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let va = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2 + 2).unwrap_or(0);
+    crate::win32::unicode::write_wide(memory, va, &units, true);
+    va
+}
+
+/// Copy `text` out as a W function does: the length with the terminator,
+/// the length needed when there is no room, 0 when it does not fit.
+fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, buffer: u32, capacity: u32) -> u64 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let needed = units.len() as u32 + 1;
+    if capacity == 0 {
+        return needed as u64;
+    }
+    if buffer == 0 || capacity < needed {
+        return fail(ctx, 122);
+    }
+    crate::win32::unicode::write_wide(memory, buffer, &units, true);
+    needed as u64
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    let p = |i: usize| a[i] as u32;
+    Some(match name {
+        "FindNLSStringEx" => {
+            // (locale, flags, source, source length, value, value length,
+            // &found length, version, reserved, sort handle)
+            let flags = p(1);
+            let source = units(memory, p(2), p(3) as i32);
+            let value = units(memory, p(4), p(5) as i32);
+            let ignore_case = flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE) != 0;
+            match find(&source, &value, flags, ignore_case) {
+                Some(at) => {
+                    if p(6) != 0 {
+                        let _ = memory.write_u32(p(6), value.len() as u32);
+                    }
+                    at as u64
+                }
+                None => {
+                    ctx.shared.borrow_mut().last_error = 0;
+                    u32::MAX as u64 // -1
+                }
+            }
+        }
+        "FindStringOrdinal" => {
+            // (flags, source, length, value, length, ignore case)
+            let source = units(memory, p(1), p(2) as i32);
+            let value = units(memory, p(3), p(4) as i32);
+            find(&source, &value, p(0), p(5) != 0).map_or(u32::MAX as u64, |at| at as u64)
+        }
+        // Text is kept as it comes: what OTW shows is composed already.
+        "IsNormalizedString" | "IsNLSDefinedString" => 1,
+        "NormalizeString" => {
+            // (form, source, length, destination, length)
+            let text = units(memory, p(1), p(2) as i32);
+            let terminated = (p(2) as i32) < 0;
+            let needed = text.len() as u32 + u32::from(terminated);
+            if p(4) == 0 {
+                return Some(needed as u64);
+            }
+            if p(4) < needed {
+                return Some(fail(ctx, 122));
+            }
+            crate::win32::unicode::write_wide(memory, p(3), &text, terminated);
+            needed as u64
+        }
+        "ResolveLocaleName" => {
+            // (name, buffer, length): the locale as it is known (a name
+            // OTW does not know resolves to the user's).
+            let asked = if p(0) != 0 { String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(0))) } else { String::new() };
+            let resolved = if asked.is_empty() { "en-US".to_string() } else { asked };
+            give_text(ctx, memory, &resolved, p(1), p(2))
+        }
+        "GetNLSVersionEx" => {
+            // (function, locale, NLSVERSIONINFOEX): its size stays, the
+            // versions are 0 (data that never changes).
+            let size = memory.read_u32(p(2)).unwrap_or(0);
+            if size < 32 {
+                return Some(fail(ctx, 122));
+            }
+            let _ = memory.write_bytes(p(2) + 4, &vec![0u8; size as usize - 4]);
+            1
+        }
+        "GetCalendarInfoEx" => {
+            // (locale, calendar, reserved, type, buffer, length, &number)
+            if p(1) != CAL_GREGORIAN {
+                return Some(fail(ctx, 87));
+            }
+            let caltype = p(3);
+            let Some(text) = calendar_text(ctx, memory, caltype) else {
+                return Some(fail(ctx, 1004)); // ERROR_INVALID_FLAGS
+            };
+            if caltype & CAL_RETURN_NUMBER != 0 {
+                let _ = memory.write_u32(p(6), text.parse().unwrap_or(0));
+                return Some(2);
+            }
+            give_text(ctx, memory, &text, p(4), p(5))
+        }
+        "EnumCalendarInfoExEx" => {
+            // (callback, locale, calendar, reserved, type, lparam): the
+            // Gregorian calendar's one value of that type. The callback is
+            // (text, calendar, reserved, lparam).
+            if p(2) != CAL_GREGORIAN && p(2) != ENUM_ALL_CALENDARS {
+                return Some(1);
+            }
+            let Some(text) = calendar_text(ctx, memory, p(4)) else {
+                return Some(fail(ctx, 1004));
+            };
+            let va = guest_text(ctx, memory, &text);
+            memory.call_guest_wide(p(0), &[va as u64, CAL_GREGORIAN as u64, 0, a[5]]);
+            ctx.shared.borrow_mut().heap.free(va);
+            1
+        }
+        "EnumTimeFormatsEx" => {
+            // (callback, locale, flags, lparam): TIME_NOSECONDS (2) asks
+            // for the short format.
+            let format = if p(2) & 2 != 0 { "h:mm tt" } else { "h:mm:ss tt" };
+            let va = guest_text(ctx, memory, format);
+            memory.call_guest_wide(p(0), &[va as u64, a[3]]);
+            ctx.shared.borrow_mut().heap.free(va);
+            1
+        }
+        // Threads' descriptions are for debuggers: kept nowhere.
+        "SetThreadDescription" => 0,
+        "GetThreadDescription" => {
+            let _ = memory.write_ptr(p(1), 0);
+            0x8000_4001 // E_NOTIMPL
+        }
+        "GetTempPath2W" => crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("GetTempPathW".into()), &[p(0), p(1)], 0)
+            .map_or(0, |o| o.value as u64),
+        "IsWow64Process2" => {
+            // (process, &process machine, &native machine): not under
+            // WOW64, on an x64 machine.
+            let _ = memory.write_bytes(p(1), &0u16.to_le_bytes());
+            if p(2) != 0 {
+                let _ = memory.write_bytes(p(2), &0x8664u16.to_le_bytes());
+            }
+            1
+        }
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    use super::super::testing::{call, read_wide, wide, x64};
+    use super::*;
+
+    fn w(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    #[test]
+    fn finding_strings_from_either_end_and_without_case() {
+        let s = w("Hello hello");
+        assert_eq!(find(&s, &w("hello"), 0, false), Some(6));
+        assert_eq!(find(&s, &w("hello"), 0, true), Some(0));
+        assert_eq!(find(&s, &w("HELLO"), FIND_FROMEND, true), Some(6));
+        assert_eq!(find(&s, &w("Hello"), FIND_STARTSWITH, false), Some(0));
+        assert_eq!(find(&s, &w("Hello"), FIND_ENDSWITH, false), None);
+        assert_eq!(find(&s, &w("llo"), FIND_ENDSWITH, false), Some(8));
+        assert_eq!(find(&w("ab"), &w("abc"), 0, false), None);
+    }
+
+    #[test]
+    fn find_nls_string_reports_where_and_how_long() {
+        // .NET's IndexOf without ICU: FindNLSStringEx with
+        // FIND_FROMSTART | LINGUISTIC_IGNORECASE.
+        let (ctx, mut m) = x64();
+        let _ = m.write_bytes(0x100, &wide("Program Files"));
+        let _ = m.write_bytes(0x200, &wide("FILES"));
+        let at = call(&ctx, &mut m, "FindNLSStringEx", &[0, 0x40_0010, 0x100, u32::MAX as u64, 0x200, 5, 0x300, 0, 0, 0]);
+        assert_eq!(at, 8);
+        assert_eq!(m.read_u32(0x300), Some(5));
+        let missing = call(&ctx, &mut m, "FindNLSStringEx", &[0, 0x40_0000, 0x100, u32::MAX as u64, 0x200, 5, 0x300, 0, 0, 0]);
+        assert_eq!(missing as u32, u32::MAX, "case matters without the flag");
+    }
+
+    #[test]
+    fn the_gregorian_calendar_has_names_and_numbers() {
+        let (ctx, mut m) = x64();
+        assert_eq!(call(&ctx, &mut m, "GetCalendarInfoEx", &[0, 1, 0, 21, 0x400, 64, 0]), 8);
+        assert_eq!(read_wide(&mut m, 0x400), "January");
+        assert_eq!(call(&ctx, &mut m, "GetCalendarInfoEx", &[0, 1, 0, 7, 0x400, 64, 0]), 7);
+        assert_eq!(read_wide(&mut m, 0x400), "Monday", "day 1 is Monday");
+        assert_eq!(call(&ctx, &mut m, "GetCalendarInfoEx", &[0, 1, 0, 48 | CAL_RETURN_NUMBER as u64, 0, 0, 0x500]), 2);
+        assert_eq!(m.read_u32(0x500), Some(2049));
+        assert_eq!(call(&ctx, &mut m, "GetCalendarInfoEx", &[0, 1, 0, 33, 0x400, 64, 0]), 1, "no 13th month");
+    }
+
+    #[test]
+    fn locale_names_resolve_and_text_stays_as_it_is() {
+        let (ctx, mut m) = x64();
+        let _ = m.write_bytes(0x100, &wide("en-US"));
+        assert_eq!(call(&ctx, &mut m, "ResolveLocaleName", &[0x100, 0x200, 85]), 6);
+        assert_eq!(read_wide(&mut m, 0x200), "en-US");
+        let _ = m.write_bytes(0x300, &wide("café"));
+        assert_eq!(call(&ctx, &mut m, "NormalizeString", &[1, 0x300, u32::MAX as u64, 0, 0]), 5);
+        assert_eq!(call(&ctx, &mut m, "NormalizeString", &[1, 0x300, u32::MAX as u64, 0x400, 5]), 5);
+        assert_eq!(read_wide(&mut m, 0x400), "café");
+    }
+}

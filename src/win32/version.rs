@@ -26,6 +26,8 @@ pub fn file_version_of(bytes: &[u8]) -> Option<[u32; 4]> {
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetFileVersionInfoSizeA" | "GetFileVersionInfoSizeW" => 2,
+        "GetFileVersionInfoSizeExA" | "GetFileVersionInfoSizeExW" => 3,
+        "GetFileVersionInfoExA" | "GetFileVersionInfoExW" => 5,
         "GetFileVersionInfoA" | "GetFileVersionInfoW" | "VerQueryValueA" | "VerQueryValueW" => 4,
         "VerFindFileA" | "VerInstallFileA" => 8,
         _ => return None,
@@ -120,6 +122,13 @@ fn query(block: &[u8], path: &str) -> Option<(usize, usize, bool)> {
 
 pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    // The Ex forms take flags first (FILE_VER_GET_LOCALISED and the
+    // like, which change nothing here).
+    if let Some(plain) = name.strip_prefix("GetFileVersionInfo").and_then(|rest| rest.strip_prefix("SizeEx").map(|w| ("GetFileVersionInfoSize", w)).or_else(|| rest.strip_prefix("Ex").map(|w| ("GetFileVersionInfo", w)))) {
+        let plain = format!("{}{}", plain.0, plain.1);
+        let outcome = dispatch(ctx, memory, &plain, args.get(1..).unwrap_or_default())?;
+        return Some(ApiOutcome::new(outcome.value, count));
+    }
     let wide = name.ends_with('W');
     let value = match name {
         "GetFileVersionInfoSizeA" | "GetFileVersionInfoSizeW" => {
@@ -171,7 +180,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     } else {
                         (args[0] + offset as u32, if text { length as u32 / 2 } else { length as u32 })
                     };
-                    let _ = memory.write_u32(args[2], pointer);
+                    let _ = memory.write_ptr(args[2], pointer as u64);
                     if args[3] != 0 {
                         let _ = memory.write_u32(args[3], size);
                     }
@@ -231,4 +240,64 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         _ => return None,
     };
     Some(ApiOutcome::new(value, count))
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+
+    /// Memory of a 64-bit process, made as it is written.
+    #[derive(Default)]
+    struct Sparse(std::collections::BTreeMap<u32, u8>);
+    impl GuestMemory for Sparse {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+    }
+
+    #[test]
+    fn the_ex_forms_take_flags_first_and_pointers_are_pointer_sized() {
+        // The .NET runtime reports an unhandled exception with its own
+        // version (GetFileVersionInfoSizeExW, GetFileVersionInfoExW,
+        // VerQueryValueW in a 64-bit process).
+        let root = std::env::temp_dir().join(format!("otw-version-ex-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        // VS_VERSIONINFO: header, key, padding, VS_FIXEDFILEINFO.
+        let mut block = vec![0u8; 92];
+        block[0..2].copy_from_slice(&92u16.to_le_bytes());
+        block[2..4].copy_from_slice(&52u16.to_le_bytes());
+        block[6..36].copy_from_slice(&signature());
+        block[40..44].copy_from_slice(&0xFEEF_04BDu32.to_le_bytes());
+        let mut file = b"MZ padding ".to_vec();
+        file.extend_from_slice(&block);
+        std::fs::write(root.join("coreclr.dll"), file).unwrap();
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let path: Vec<u8> = "C:\\coreclr.dll\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        m.write_bytes(0x100, &path).unwrap();
+        let size = dispatch(&ctx, &mut m, "GetFileVersionInfoSizeExW", &[2, 0x100, 0x200]).unwrap();
+        assert_eq!((size.value, size.arg_count), (92, 3));
+        assert_eq!(dispatch(&ctx, &mut m, "GetFileVersionInfoExW", &[2, 0x100, 0, 92, 0x1000]).unwrap().value, 1);
+        m.write_bytes(0x300, &[b'\\', 0, 0, 0]).unwrap();
+        m.write_bytes(0x400, &[0xAA; 8]).unwrap();
+        assert_eq!(dispatch(&ctx, &mut m, "VerQueryValueW", &[0x1000, 0x300, 0x400, 0x500]).unwrap().value, 1);
+        assert_eq!(m.read_u64(0x400), Some(0x1000 + 40), "the whole pointer written");
+        assert_eq!(m.read_u32(0x500), Some(52));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

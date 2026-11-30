@@ -924,7 +924,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(0)
         }
-        "RtlDeleteGrowableFunctionTable" | "RtlDeleteFunctionTable" => ok(1),
+        "RtlDeleteGrowableFunctionTable" | "RtlDeleteFunctionTable" => {
+            crate::win32::nt6::clr::delete_table_callback(ctx, arg(0));
+            ok(1)
+        }
         // (descriptor, &control, &revision)
         "GetSecurityDescriptorControl" => {
             let Some(head) = memory.read_bytes(p(0), 4).filter(|h| h[0] == 1) else {

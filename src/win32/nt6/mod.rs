@@ -22,6 +22,7 @@ use crate::{
     win32::{ApiContext, ApiOutcome, GuestMemory},
 };
 
+pub mod clr;
 mod com;
 mod crypt;
 pub mod display;
@@ -30,6 +31,7 @@ mod inet;
 mod iphlp;
 mod kernel;
 mod net;
+mod nls;
 mod path;
 mod process;
 mod sspi;
@@ -60,6 +62,9 @@ pub struct State {
     pub stores: HashSet<u32>,
     /// AddDllDirectory's cookies handed out.
     pub dll_directories: u32,
+    /// Function tables looked up through a callback
+    /// (RtlInstallFunctionTableCallback).
+    pub table_callbacks: Vec<clr::TableCallback>,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -75,12 +80,17 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| path::arg_count(name))
         .or_else(|| sspi::arg_count(name))
         .or_else(|| kernel::arg_count(name))
+        .or_else(|| clr::arg_count(name))
+        .or_else(|| nls::arg_count(name))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let mut a = args.to_vec();
     a.resize(count.max(args.len()), 0);
+    if name == "RaiseFailFastException" {
+        return Some(clr::fail_fast(memory, a[0] as u32));
+    }
     let value = process::call(ctx, memory, name, &a)
         .or_else(|| geo::call(ctx, memory, name, &a))
         .or_else(|| display::call(ctx, memory, name, &a))
@@ -92,7 +102,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| com::call(ctx, memory, name, &a))
         .or_else(|| path::call(ctx, memory, name, &a))
         .or_else(|| sspi::call(ctx, memory, name, &a))
-        .or_else(|| kernel::call(ctx, memory, name, &a))?;
+        .or_else(|| kernel::call(ctx, memory, name, &a))
+        .or_else(|| clr::call(ctx, memory, name, &a))
+        .or_else(|| nls::call(ctx, memory, name, &a))?;
     Some(ApiOutcome::wide(value, count))
 }
 

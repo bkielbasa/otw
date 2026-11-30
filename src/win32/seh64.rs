@@ -193,6 +193,14 @@ pub fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option
             }
         }
     }
+    // Tables the program looks up itself (the .NET runtime's JIT code):
+    // its callback gives the entry, relative to the table's base.
+    if let Some(table) = crate::win32::nt6::clr::table_callback(ctx, pc) {
+        let entry = memory.call_guest_wide(table.callback as u32, &[pc, table.context]).unwrap_or(0);
+        if entry != 0 {
+            return Some((table.base, entry));
+        }
+    }
     None
 }
 
@@ -573,6 +581,26 @@ fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u
             ApiOutcome::new(0, count)
         }
         _ => {
+            // The top-level filter (SetUnhandledExceptionFilter) has its
+            // say, as UnhandledExceptionFilter gives it on Windows: the
+            // .NET runtime reports the exception there.
+            let filter = ctx.shared.borrow().unhandled_filter;
+            if filter != 0 && !memory.resume_pending() && !memory.stopping() {
+                let pointers = alloc(ctx, 16);
+                let _ = memory.write_u64(pointers, record as u64);
+                let _ = memory.write_u64(pointers + 8, context as u64);
+                let verdict = memory.call_guest_wide(filter, &[pointers as u64]).map(|r| r as u32 as i32);
+                release(ctx, pointers);
+                if memory.resume_pending() || memory.stopping() {
+                    return ApiOutcome::new(0, count);
+                }
+                // EXCEPTION_CONTINUE_EXECUTION: go on with the context.
+                if verdict == Some(-1) {
+                    let regs = context64::read(memory, context);
+                    memory.request_resume_full(regs);
+                    return ApiOutcome::new(0, count);
+                }
+            }
             eprintln!(
                 "[eh] unhandled exception {code:#010x} at {:#x}; this program has performed an illegal operation and will be shut down",
                 memory.read_u64(record + 0x10).unwrap_or(0)
@@ -722,6 +750,28 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, tar
     restore(ctx, memory, regs, record);
 }
 
+/// For the trace: the texts a .NET exception object refers to (its
+/// message, stack trace...): the strings among its first fields.
+fn managed_strings(memory: &mut dyn GuestMemory, object: u64) -> Vec<String> {
+    let mut found = Vec::new();
+    for field in 1..20u64 {
+        let value = rd64(memory, object + field * 8);
+        if value == 0 || value > u32::MAX as u64 {
+            continue;
+        }
+        let length = rd32(memory, value + 8);
+        if length == 0 || length > 400 {
+            continue;
+        }
+        let Some(bytes) = memory.read_bytes(value as u32 + 12, length as usize * 2) else { continue };
+        let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        if units.iter().all(|&u| (0x20..0x7F).contains(&u) || u == 10 || u == 13) {
+            found.push(String::from_utf16_lossy(&units));
+        }
+    }
+    found
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
@@ -736,9 +786,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let (record, context) = place(ctx, memory, &record, &regs);
             if trace() {
                 let module = module_of(ctx, memory, regs.rip).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
-                eprintln!("[eh64] RaiseException {:#010x} from {:#x} ({module})", arg(0), regs.rip);
+                eprintln!("[eh64] RaiseException {:#010x} from {:#x} ({module}) {params:x?}", arg(0), regs.rip);
                 if arg(0) == 0xE06D_7363 && params.len() >= 4 {
                     eprintln!("[eh64]   C++ exception: {}", thrown_types(memory, params[2], params[3]).join(", "));
+                }
+                if arg(0) == 0xE043_4352 {
+                    eprintln!("[eh64]   .NET exception: {params:x?} {}", managed_strings(memory, params.first().copied().unwrap_or(0)).join(" | "));
                 }
             }
             Some(dispatch_and_finish(ctx, memory, record, context, count))
@@ -1001,5 +1054,41 @@ mod tests {
         setup(&mut memory, 0x110, CScope { begin: 0x100, end: 0x200, handler: 0x500, jump: 0 }, 0);
         assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0, DC), 1);
         assert!(memory.calls.is_empty());
+    }
+
+    #[test]
+    fn generated_code_is_looked_up_through_the_programs_callback() {
+        // The .NET runtime's JIT-compiled code: RtlInstallFunctionTableCallback
+        // over its code heap; the callback finds the function's entry.
+        let ctx = ApiContext::default();
+        let mut memory = Recorded { verdict: 0x9000, ..Recorded::default() };
+        crate::win32::nt6::call(&ctx, &mut memory, "RtlInstallFunctionTableCallback", &[0x7_0003, 0x7_0000, 0x1_0000, 0x8000, 0x42, 0]);
+        assert_eq!(lookup(&ctx, &mut memory, 0x7_1234), Some((0x7_0000, 0x9000)));
+        assert_eq!(memory.calls, vec![(0x8000, vec![0x7_1234, 0x42])]);
+        assert_eq!(lookup(&ctx, &mut memory, 0x9_0000), None, "outside its range: not asked");
+        assert_eq!(memory.calls.len(), 1);
+        // The callback finding nothing: no entry (a leaf function).
+        memory.verdict = 0;
+        assert_eq!(lookup(&ctx, &mut memory, 0x7_1234), None);
+        // Deleted: not asked any more.
+        crate::win32::nt::call(&ctx, &mut memory, "RtlDeleteFunctionTable", &[0x7_0003]);
+        assert_eq!(lookup(&ctx, &mut memory, 0x7_1234), None);
+        assert_eq!(memory.calls.len(), 2);
+    }
+
+    #[test]
+    fn an_exception_no_frame_takes_goes_to_the_top_level_filter() {
+        // The .NET runtime prints an unhandled exception from the filter
+        // it set with SetUnhandledExceptionFilter.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().unhandled_filter = 0x8800;
+        let mut memory = Recorded::default();
+        memory.write_u32(RECORD, 0xE043_4352).unwrap();
+        let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD, 0x4000, 4);
+        assert_eq!(outcome.exit_code, Some(0xE043_4352), "EXCEPTION_CONTINUE_SEARCH: the process ends");
+        let (filter, args) = memory.calls.last().cloned().unwrap();
+        assert_eq!(filter, 0x8800);
+        assert_eq!(memory.read_u64(args[0] as u32), Some(RECORD as u64), "EXCEPTION_POINTERS");
+        assert_eq!(memory.read_u64(args[0] as u32 + 8), Some(0x4000));
     }
 }

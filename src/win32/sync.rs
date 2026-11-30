@@ -216,6 +216,24 @@ pub fn thread_exists(ctx: &ApiContext, id: u32) -> bool {
     id == 1 || ctx.shared.borrow().sync.objects.values().any(|o| matches!(o, Object::Thread { id: t, exit: None } if *t == id))
 }
 
+/// What a handle of this process's synchronization objects is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectKind {
+    Event,
+    Mutex,
+    Semaphore,
+    Other,
+}
+
+pub fn object_kind(ctx: &ApiContext, handle: u32) -> Option<ObjectKind> {
+    Some(match ctx.shared.borrow().sync.objects.get(&handle)? {
+        Object::Event { .. } => ObjectKind::Event,
+        Object::Mutex { .. } => ObjectKind::Mutex,
+        Object::Semaphore { .. } => ObjectKind::Semaphore,
+        _ => ObjectKind::Other,
+    })
+}
+
 /// The thread id behind a thread handle (or the current thread's pseudo
 /// handle).
 pub fn thread_id_of(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) -> Option<u32> {
@@ -228,6 +246,7 @@ pub fn thread_id_of(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) -> 
     }
 }
 
+/// A new object, or the existing one of that name.
 fn create(ctx: &ApiContext, name: Option<String>, object: Object) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
     if let Some(name) = &name {
