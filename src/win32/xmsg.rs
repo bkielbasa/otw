@@ -435,7 +435,7 @@ pub fn post<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: O
     if kind == Kind::Posted && matches!(message, WM_COPYDATA | WM_SETTEXT | WM_GETTEXT) {
         return Err(ERROR_MESSAGE_SYNC_ONLY);
     }
-    let targets: Vec<u32> = match target {
+    let mut targets: Vec<u32> = match target {
         Some(pid) => {
             if !kobj::with(|k| k.running(pid)) {
                 return Err(ERROR_INVALID_WINDOW_HANDLE);
@@ -449,6 +449,10 @@ pub fn post<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: O
             pids
         }),
     };
+    // Only the windows it may use (its desktop's, its job's: `sandbox`).
+    if target.is_none() {
+        targets.retain(|&pid| crate::win32::sandbox::may_reach(me, pid));
+    }
     for pid in targets {
         if trace() {
             eprintln!("[xmsg {me:#x}] {kind:?} {message:#x} to {hwnd:#x} of process {pid:#x}");

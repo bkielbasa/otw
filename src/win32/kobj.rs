@@ -145,6 +145,8 @@ pub struct Job {
     pub port: Option<(u32, u32, u64)>,
     /// The processes put in it.
     pub members: Vec<u32>,
+    /// Its limits and UI restrictions (`sandbox::job`).
+    pub limits: crate::win32::sandbox::job::Limits,
 }
 
 /// A completion packet for a port of another process: (port, bytes,
@@ -309,7 +311,10 @@ impl Kernel {
         }
         if !self.handles.values().any(|&other| other == id) {
             if let Some(Object::Job { job }) = self.objects.remove(&id) {
-                self.jobs.remove(&job);
+                // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE ends its processes.
+                if let Some(job) = self.jobs.remove(&job) {
+                    crate::win32::sandbox::job::closed(self, job);
+                }
             }
         }
         true
@@ -407,20 +412,29 @@ impl Kernel {
     /// that has already ended is reported ended at once (a short-lived
     /// child may be gone before its parent puts it in a job).
     pub fn assign(&mut self, pid: u32, handle: u32, member: u32) -> bool {
-        let Some(job) = self.job(pid, handle) else {
+        let Some(Object::Job { job }) = self.get(pid, handle) else {
             return false;
         };
-        if !job.members.contains(&member) {
-            job.members.push(member);
+        let job = *job;
+        self.join(job, member);
+        true
+    }
+
+    /// Put process `member` in job `job` (its port is told).
+    pub fn join(&mut self, job: u64, member: u32) {
+        let Some(entry) = self.jobs.get_mut(&job) else {
+            return;
+        };
+        if !entry.members.contains(&member) {
+            entry.members.push(member);
         }
-        let port = job.port;
+        let port = entry.port;
         if let Some((owner, port, key)) = port {
             self.post(owner, (port, JOB_MSG_NEW_PROCESS, key, member as u64));
         }
         if let Some(code) = self.processes.get(&member).and_then(|p| p.exit) {
             self.report_exit(member, code);
         }
-        true
     }
 
     /// End the processes of the job behind `pid`'s handle (they exit
@@ -467,6 +481,8 @@ impl Kernel {
         crate::win32::power::process_ended(pid);
         // And its sound.
         crate::audio::mixer::with(|mixer| mixer.close_owner(pid));
+        // And its window station and desktop handles.
+        crate::win32::sandbox::process_ended(pid);
         // Its files are closed: their locks and share modes go (a
         // process another ended keeps them in the way no longer).
         crate::win32::locks::with(|locks| locks.release(pid, None));
@@ -516,6 +532,8 @@ impl Kernel {
         let pid = 0x1000 + self.next_pid;
         self.processes.insert(pid, Process { exit: None, suspended, parent, terminated: false });
         self.new_slot(pid);
+        // It joins its parent's jobs, desktop and what CreateProcess asked.
+        crate::win32::sandbox::born(self, parent, pid);
         pid
     }
 

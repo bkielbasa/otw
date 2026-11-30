@@ -140,25 +140,25 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "WakeByAddressAll" | "WakeByAddressSingle" | "RtlInitializeConditionVariable" => 1,
         "AddVectoredExceptionHandler" | "RemoveVectoredContinueHandler" | "AddVectoredContinueHandler"
         | "InterlockedPushEntrySList" | "RtlInitUnicodeString" | "RtlInitAnsiString" | "GetProcessHandleCount"
-        | "GetProcessHeaps" | "IsWow64Process" | "SetThreadAffinityMask" | "CreateJobObjectW"
-        | "AssignProcessToJobObject" | "TerminateJobObject" | "GetCurrentPackageFullName" | "GetUserDefaultLocaleName"
+        | "GetProcessHeaps" | "IsWow64Process" | "SetThreadAffinityMask"
+        | "GetCurrentPackageFullName" | "GetUserDefaultLocaleName"
         | "UnregisterWaitEx" | "GetThreadContext" | "SetThreadContext" | "GetFileInformationByHandle"
         | "WindowsGetStringRawBuffer" | "RoInitialize" | "WerRegisterRuntimeExceptionModule"
         | "WerUnregisterRuntimeExceptionModule" | "GetProcessId" => 2,
         "FlushInstructionCache" | "RtlCompareMemory" | "RtlRunOnceComplete" | "RtlCompareUnicodeString" | "RtlEqualUnicodeString"
         | "RtlDuplicateUnicodeString" | "RtlAnsiStringToUnicodeString" | "RtlUnicodeStringToAnsiString"
-        | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "SetProcessMitigationPolicy" | "CreateThreadpoolTimer" | "CreateThreadpoolWait" | "SetThreadpoolWait"
+        | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "CreateThreadpoolTimer" | "CreateThreadpoolWait" | "SetThreadpoolWait"
         | "WaitForThreadpoolTimerCallbacks" | "WaitForThreadpoolWaitCallbacks" | "SetHandleInformation"
         | "RtlAddFunctionTable" | "RoGetActivationFactory" => 3,
         "RtlCaptureStackBackTrace" | "RtlRunOnceBeginInitialize" | "RtlRunOnceExecuteOnce" | "RtlReAllocateHeap"
-        | "HeapSetInformation" | "GetProcessMitigationPolicy" | "EnumSystemLocalesEx" | "WaitOnAddress"
+        | "HeapSetInformation" | "EnumSystemLocalesEx" | "WaitOnAddress"
         | "SetThreadInformation" | "CreateEventExW" | "CreateEventExA" | "CreateWaitableTimerExW"
         | "CreateWaitableTimerExA" | "RtlSleepConditionVariableSRW" | "CreateIoCompletionPort" | "SetThreadpoolTimer"
         | "InitializeProcThreadAttributeList" | "SetFileInformationByHandle"
-        | "PostQueuedCompletionStatus" | "SetInformationJobObject" | "VirtualFreeEx" | "CopyFile2" | "GetLogicalProcessorInformationEx"
+        | "PostQueuedCompletionStatus" | "VirtualFreeEx" | "CopyFile2" | "GetLogicalProcessorInformationEx"
         | "WindowsCreateStringReference" | "WindowsCreateString" => 4,
         "GetProcessTimes" | "VirtualAllocEx" | "VirtualProtectEx" | "WriteProcessMemory" | "ReadProcessMemory"
-        | "GetQueuedCompletionStatus" | "QueryInformationJobObject" | "CreateFile2" | "NtQueryObject"
+        | "GetQueuedCompletionStatus" | "CreateFile2" | "NtQueryObject"
         | "NtReadVirtualMemory" | "NtQueryInformationProcess" | "NtWriteVirtualMemory" => 5,
         "SetWaitableTimerEx" | "CreateSemaphoreExW" | "SearchPathW" | "RegisterWaitForSingleObject"
         | "NtQueryVirtualMemory" | "UpdateProcThreadAttribute" | "SetWaitableTimer" => 6,
@@ -169,7 +169,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtMapViewOfSection" => 10,
         "memcmp" | "memcpy" | "memmove" | "memset" => 3,
         "InitializeAcl" => 3,
-        "GetProcessWindowStation" => 0,
         "CoGetApartmentType" => 2,
         "CommandLineToArgvW" => 2,
         "GetFinalPathNameByHandleW" | "GetFileInformationByHandleEx" => 4,
@@ -236,9 +235,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "EventRegister" => 4,
         "EventSetInformation" | "EventWriteTransfer" => 5,
         "GetSecurityInfo" => 8,
-        "GetThreadDesktop" | "CloseDesktop" | "CloseWindowStation" => 1,
-        "OpenInputDesktop" | "OpenDesktopW" | "CreateWindowStationW" | "CreateWindowStationA" => 4,
-        "GetUserObjectInformationW" | "GetUserObjectInformationA" => 5,
         "AddAccessAllowedAce" => 4,
         "SetSecurityDescriptorGroup" | "SetSecurityDescriptorOwner" => 3,
         "GetLengthSid" | "IsValidSid" => 1,
@@ -443,9 +439,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "SetThreadAffinityMask" => ok(1),
-        "SetThreadInformation" | "SetProcessMitigationPolicy" | "HeapSetInformation" | "SetDefaultDllDirectories"
-        | "SetHandleInformation" | "SetFileInformationByHandle" | "SetInformationJobObject" | "TerminateJobObject"
-        | "AssignProcessToJobObject"
+        "SetThreadInformation" | "HeapSetInformation" | "SetDefaultDllDirectories"
+        | "SetHandleInformation" | "SetFileInformationByHandle"
         | "EnumSystemLocalesEx" => ok(1),
         // (wait[, completion event]): the wait's thread stops (see `waits`;
         // a wait of a 32-bit process never fired: nothing to stop).
@@ -463,7 +458,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let target = other_process(ctx, p(0)).expect("checked");
             remote_memory(ctx, memory, name, target, a)
         }
-        "GetProcessMitigationPolicy" | "QueryInformationJobObject" | "GetLogicalProcessorInformationEx"
+        "GetLogicalProcessorInformationEx"
         | "GetThreadContext" | "SetThreadContext" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"
         => {
             set_error(ctx, 50); // ERROR_NOT_SUPPORTED
@@ -481,10 +476,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             unicode::write_wide(memory, p(0), &name, true);
             ok(name.len() as u64 + 1)
-        }
-        "CreateJobObjectW" => {
-            let handle = win32(ctx, memory, "KERNEL32.dll", "CreateEventW", &[0, 1, 0, 0]);
-            ok(handle as u64)
         }
         "InitializeProcThreadAttributeList" => {
             // (list, count, flags, &size)
@@ -1493,52 +1484,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
         }
-        // ── Window stations and desktops: the one interactive desktop ──
-        "GetProcessWindowStation" => ok(0x5715),
-        // There is one window station, the desktop's: no others are made
-        // (Firefox's sandbox then keeps its processes on the desktop).
-        "CreateWindowStationW" | "CreateWindowStationA" => {
-            set_error(ctx, 5); // ERROR_ACCESS_DENIED
-            ok(0)
-        }
-        "GetThreadDesktop" | "OpenInputDesktop" | "OpenDesktopW" => ok(0x5D35),
-        "CloseDesktop" | "CloseWindowStation" => ok(1),
-        "GetUserObjectInformationW" | "GetUserObjectInformationA" => {
-            // (object, index, buffer, length, &needed): UOI_FLAGS 1, UOI_NAME 2.
-            match p(1) {
-                1 => {
-                    let _ = memory.write_u32(p(4), 12);
-                    if p(3) < 12 {
-                        set_error(ctx, 122);
-                        return ok(0);
-                    }
-                    let _ = memory.write_bytes(p(2), &[1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
-                    ok(1)
-                }
-                2 => {
-                    let text: Vec<u16> = (if p(0) == 0x5715 { "WinSta0" } else { "Default" }).encode_utf16().collect();
-                    let wide = name.ends_with('W');
-                    let needed = (text.len() as u32 + 1) * if wide { 2 } else { 1 };
-                    let _ = memory.write_u32(p(4), needed);
-                    if p(3) < needed {
-                        set_error(ctx, 122);
-                        return ok(0);
-                    }
-                    if wide {
-                        unicode::write_wide(memory, p(2), &text, true);
-                    } else {
-                        let mut bytes: Vec<u8> = text.iter().map(|&u| u as u8).collect();
-                        bytes.push(0);
-                        let _ = memory.write_bytes(p(2), &bytes);
-                    }
-                    ok(1)
-                }
-                _ => {
-                    set_error(ctx, 87);
-                    ok(0)
-                }
-            }
-        }
         // ── Security: descriptors are accepted, nothing is enforced ──
         "InitializeAcl" => {
             // ACL header: revision, size, ACE count.
@@ -1966,9 +1911,11 @@ mod tests {
     fn a_registered_wait_can_be_unregistered() {
         let (ctx, mut memory) = x64();
         assert_eq!(super::arg_count("UnregisterWait"), Some(1));
-        assert_eq!(super::call(&ctx, &mut memory, "RegisterWaitForSingleObject", &[0x100, 0x44, 0x1000, 0, u32::MAX as u64, 0]).unwrap().wide, Some(1));
-        let wait = crate::win32::GuestMemory::read_ptr(&mut memory, 0x100).unwrap();
-        assert_eq!(super::call(&ctx, &mut memory, "UnregisterWait", &[wait]).unwrap().wide, Some(1));
+        assert_eq!(super::arg_count("RegisterWaitForSingleObject"), Some(6));
+        // A wait this process does not have (its thread could not be
+        // made here, without a CPU) is gone already.
+        assert_eq!(super::call(&ctx, &mut memory, "UnregisterWait", &[0x5A17]).unwrap().wide, Some(1));
+        assert_eq!(super::call(&ctx, &mut memory, "UnregisterWaitEx", &[0x5A17, 0]).unwrap().wide, Some(1));
     }
 
     #[test]

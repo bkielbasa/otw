@@ -94,6 +94,7 @@ pub mod lnk;
 pub mod profile;
 pub mod registry;
 pub mod rpcrt4;
+pub mod sandbox;
 pub mod shell;
 pub mod filedialog;
 pub mod shellfolder;
@@ -165,6 +166,8 @@ pub struct LaunchOptions {
     pub creation_flags: u32,
     /// Its window is to be hidden (STARTUPINFO's `SW_HIDE`).
     pub hidden: bool,
+    /// Its jobs, desktop and mitigations (`sandbox`).
+    pub sandbox: sandbox::Launch,
 }
 
 /// A program's [`Launcher`], if it may start others.
@@ -1017,6 +1020,9 @@ pub struct SharedState {
     pub waits: std::collections::HashSet<u32>,
     /// Pipes, sections and completion ports of this process.
     pub ipc: ipc::State,
+    /// What confines this process (jobs, desktop, mitigations), as last
+    /// looked up (`sandbox`).
+    pub sandbox: sandbox::Local,
     /// What the process tells the others of itself, its heartbeat and
     /// toolhelp snapshots (`procs`).
     pub procs: procs::Local,
@@ -1101,6 +1107,7 @@ impl Default for SharedState {
             wait_stub: None,
             waits: Default::default(),
             ipc: ipc::State::default(),
+            sandbox: sandbox::Local::default(),
             procs: procs::Local::default(),
             restart_requested: false,
             image_lists: HashMap::new(),
@@ -1545,6 +1552,13 @@ impl SystemCalls for ApiContext {
             let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
             return outcome;
         }
+        if let Some(text) = name.as_str().filter(|text| sandbox::wants(text)) {
+            // What confines the process (`sandbox`).
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            if let Some(outcome) = sandbox::call(self, memory, &dll, text, &wide) {
+                return Some(outcome);
+            }
+        }
         if let Some(outcome) = name.as_str().and_then(|text| console::call32(self, memory, text, args)) {
             return Some(outcome);
         }
@@ -1869,6 +1883,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     if let Some(text) = name.as_str().filter(|text| opengl::handles(dll, text)) {
         return opengl::arg_count(text, false);
+    }
+    if let Some(count) = name.as_str().and_then(sandbox::arg_count) {
+        return Some(count);
     }
     if let Some(count) = name.as_str().and_then(console::arg_count) {
         return Some(count);

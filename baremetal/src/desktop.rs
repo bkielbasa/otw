@@ -540,6 +540,9 @@ impl Desktop {
             let r = &list[at];
             let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
             let mut shared = unsafe { &*r.shared }.borrow_mut();
+            if !on_screen(&shared) {
+                continue;
+            }
             let hwnd = otw_vm::win32::user::taskbar_windows(&shared.gui).nth(index - seen).map(|w| w.hwnd);
             match hwnd {
                 Some(hwnd) => {
@@ -669,7 +672,8 @@ impl Desktop {
             .and_then(|(x, y)| {
                 list.iter().rposition(|r| {
                     let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
-                    top_level_at(&unsafe { &*r.shared }.borrow().gui, x, y).is_some()
+                    let shared = unsafe { &*r.shared }.borrow();
+                    on_screen(&shared) && top_level_at(&shared.gui, x, y).is_some()
                 })
             })
             // Keys: the front program that shows a window (one started
@@ -678,10 +682,17 @@ impl Desktop {
             .or_else(|| {
                 list.iter().rposition(|r| {
                     let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
-                    has_window(&unsafe { &*r.shared }.borrow().gui)
+                    let shared = unsafe { &*r.shared }.borrow();
+                    on_screen(&shared) && has_window(&shared.gui)
                 })
             })
-            .or(list.len().checked_sub(1));
+            .or_else(|| {
+                // No program shows a window: the front one on this desktop.
+                list.iter().rposition(|r| {
+                    let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
+                    on_screen(&unsafe { &*r.shared }.borrow())
+                })
+            });
         let Some(index) = target else { return };
         if matches!(event, RawInput::Button { down: true, .. }) && index + 1 != list.len() {
             let front = list.remove(index);
@@ -875,13 +886,23 @@ fn deactivate_programs() {
     }
 }
 
-/// Run `f` on each program's Win32 state (back to front), under its lock;
-/// `f` returning true stops.
+/// Whether a program's windows are on the desktop shown: a program put on
+/// another desktop (a sandboxed one's, `sandbox::desktop`) is neither
+/// drawn nor given input.
+fn on_screen(shared: &SharedState) -> bool {
+    otw_vm::win32::sandbox::desktop::shown(shared.pid)
+}
+
+/// Run `f` on each program's Win32 state (back to front) that is on the
+/// desktop shown, under its lock; `f` returning true stops.
 fn each_program(mut f: impl FnMut(&SharedState, &str) -> bool) {
     let running = RUNNING.lock().unwrap();
     for r in &running.0 {
         let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
         let shared = unsafe { &*r.shared }.borrow();
+        if !on_screen(&shared) {
+            continue;
+        }
         if f(&shared, &r.name) {
             break;
         }
@@ -895,6 +916,9 @@ fn hung_at(x: i32, y: i32) -> Option<u32> {
     for r in running.0.iter().rev() {
         let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
         let shared = unsafe { &*r.shared }.borrow();
+        if !on_screen(&shared) {
+            continue;
+        }
         if let Some(hwnd) = top_level_at(&shared.gui, x, y) {
             let thread = shared.gui.window(hwnd).map_or(0, |w| w.thread);
             return shared.procs.heartbeat.hung(thread, now).then_some(shared.pid);
@@ -910,10 +934,11 @@ fn program_shape(at: Option<(i32, i32)>) -> Option<Shape> {
     let r = running.0.iter().rev().find(|r| {
         let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
         let shared = unsafe { &*r.shared }.borrow();
-        match at {
-            Some((x, y)) => top_level_at(&shared.gui, x, y).is_some(),
-            None => !r.background && has_window(&shared.gui),
-        }
+        on_screen(&shared)
+            && match at {
+                Some((x, y)) => top_level_at(&shared.gui, x, y).is_some(),
+                None => !r.background && has_window(&shared.gui),
+            }
     })?;
     let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
     let shared = unsafe { &*r.shared }.borrow();

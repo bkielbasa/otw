@@ -308,6 +308,9 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if let Some(count) = by_name(name).and_then(crate::win32::procs::api::arg_count) {
         return Some(count);
     }
+    if let Some(count) = by_name(name).and_then(crate::win32::sandbox::arg_count) {
+        return Some(count);
+    }
     if let Some(count) = by_name(name).and_then(crate::win32::ipc::arg_count) {
         return Some(count);
     }
@@ -346,6 +349,10 @@ pub fn call(
 ) -> Option<ApiOutcome> {
     let count = args.len();
     let args = args.all_wide();
+    // What confines the process (`sandbox`): checked before anything runs.
+    if let Some(outcome) = by_name(name).and_then(|text| crate::win32::sandbox::call(ctx, memory, dll, text, &args[..count.min(args.len())])) {
+        return Some(outcome);
+    }
     if std::env::var_os("OTW_TRACE_HIGH").is_some() {
         if let Some(high) = args.iter().take(count).find(|&&a| a > u32::MAX as u64 && crate::win32::vmem::owns_high(ctx, a)) {
             eprintln!("[high] {dll}!{name:?} gets {high:#x} (args {:x?})", &args[..count.min(args.len())]);

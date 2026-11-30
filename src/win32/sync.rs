@@ -864,7 +864,7 @@ pub fn open_process(ctx: &ApiContext, pid: u32) -> u32 {
 /// What `CreateProcess` asks for besides the program: the environment,
 /// the handles to inherit (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST` in an
 /// extended STARTUPINFO), whether to start suspended.
-fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], wide: bool) -> crate::win32::LaunchOptions {
+pub(crate) fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], wide: bool) -> crate::win32::LaunchOptions {
     let flags = args[5];
     let environment = (args[6] != 0).then(|| {
         let unicode = flags & 0x400 != 0;
@@ -888,6 +888,7 @@ fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, arg
         strings
     });
     let mut handles = None;
+    let mut sandbox = crate::win32::sandbox::Launch::default();
     if flags & 0x8_0000 != 0 && args[8] != 0 {
         // STARTUPINFOEX: the attribute list follows STARTUPINFO.
         let x64 = memory.ptr_size() == 8;
@@ -904,10 +905,23 @@ fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, arg
                     let list: Vec<u32> = (0..size / width).filter_map(|i| memory.read_ptr(value + i * width).map(|h| h as u32)).collect();
                     handles = Some(list);
                 }
+                // Jobs, mitigations, child process policy.
+                crate::win32::sandbox::attribute(memory, attribute, value, size, &mut sandbox);
             }
         }
     }
-    let _ = wide;
+    // STARTUPINFO's lpDesktop: the desktop it is to be on.
+    if args[8] != 0 {
+        let at = memory.read_ptr(args[8] + memory.ptr_size() * 2).unwrap_or(0) as u32;
+        if at != 0 {
+            let name = if wide {
+                String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at))
+            } else {
+                String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
+            };
+            sandbox.desktop = (!name.is_empty()).then_some(name);
+        }
+    }
     // Without one of its own, a child gets the parent's environment as it
     // now is.
     let environment = environment.or_else(|| Some(crate::win32::env::block(ctx)));
@@ -922,6 +936,7 @@ fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, arg
         std_handles,
         creation_flags: flags,
         hidden: startup_hidden(memory, args[8]),
+        sandbox,
     }
 }
 
@@ -1065,7 +1080,12 @@ pub(crate) fn shell_start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
     };
     // The child gets the elevated token instead of this process's.
     ctx.shared.borrow_mut().pending_token = elevated;
+    if let Err(code) = crate::win32::sandbox::launching(ctx, &options.sandbox, 0) {
+        ctx.shared.borrow_mut().pending_token = None;
+        return Err(code);
+    }
     let started = launcher.start(ctx, &path, &command_line, &directory, options);
+    crate::win32::sandbox::launched(ctx);
     ctx.shared.borrow_mut().pending_token = None;
     match started {
         Ok(pid) => {
@@ -1772,7 +1792,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             let mut options = launch_options(ctx, memory, args, wide);
             options.detached = explorer.is_some();
-            match launcher.start(ctx, &path, &command_line, &directory, options) {
+            // What confines the process and the child (`sandbox`).
+            if let Err(code) = crate::win32::sandbox::launching(ctx, &options.sandbox, options.creation_flags) {
+                ctx.shared.borrow_mut().last_error = code;
+                return ok(0);
+            }
+            let started = launcher.start(ctx, &path, &command_line, &directory, options);
+            crate::win32::sandbox::launched(ctx);
+            match started {
                 Ok(pid) => {
                     // Explorer hands the program on and ends at once: an
                     // installer that waits for it goes on.

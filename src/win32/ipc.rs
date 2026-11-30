@@ -84,8 +84,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CreateNamedPipeW" | "CreateNamedPipeA" => 8,
         "ConnectNamedPipe" | "CancelIoEx" | "GetHandleInformation" | "SetFileCompletionNotificationModes" | "WaitNamedPipeW" => 2,
-        "TerminateProcess" | "UnmapViewOfFileEx" | "CreateJobObjectW" | "AssignProcessToJobObject" | "TerminateJobObject" => 2,
-        "SetInformationJobObject" | "CreatePipe" => 4,
+        "TerminateProcess" | "UnmapViewOfFileEx" => 2,
+        "CreatePipe" => 4,
         "DisconnectNamedPipe" | "CancelIo" | "CloseHandle" | "UnmapViewOfFile" | "GetFileType" | "GetProcessId" => 1,
         "ReadFile" | "WriteFile" | "MapViewOfFile" => 5,
         "GetOverlappedResult" | "SetHandleInformation" | "OpenProcess" | "OpenFileMappingW" => 3,
@@ -1010,46 +1010,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_ptr(p(2) + size, (p(2) + header) as u64);
             crate::win32::unicode::write_wide(memory, p(2) + header, &units, true);
             ok(0)
-        }
-        // ── Jobs ──
-        "CreateJobObjectW" => {
-            let handle = kobj::with(|k| k.new_job(me));
-            set_error(ctx, 0);
-            ok(handle as u64)
-        }
-        "SetInformationJobObject" => {
-            // (job, class, info, size): JobObjectAssociateCompletionPortInformation
-            // (7) is the key, then the port; the limits are accepted.
-            kobj::with(|k| k.job(me, p(0)).is_some()).then_some(())?;
-            if p(1) == 7 {
-                let size = memory.ptr_size();
-                let key = memory.read_ptr(p(2)).unwrap_or(0);
-                let port = memory.read_ptr(p(2) + size).unwrap_or(0) as u32;
-                kobj::with(|k| {
-                    if let Some(job) = k.job(me, p(0)) {
-                        job.port = Some((me, port, key));
-                    }
-                });
-            }
-            ok(1)
-        }
-        "AssignProcessToJobObject" => {
-            // (job, process)
-            kobj::with(|k| k.job(me, p(0)).is_some()).then_some(())?;
-            let Some(member) = process_of(ctx, p(1)) else {
-                return fail(ERROR_INVALID_HANDLE, 0);
-            };
-            kobj::with(|k| k.assign(me, p(0), member));
-            ok(1)
-        }
-        "TerminateJobObject" => {
-            // (job, exit code)
-            let ended = kobj::with(|k| k.terminate_job(me, p(0), p(1)))?;
-            if trace(ctx) {
-                eprintln!("[ipc {me}] TerminateJobObject {:#x}: ended {ended:x?}", p(0));
-            }
-            kobj::notify();
-            ok(1)
         }
         "TerminateProcess" => {
             let target = process_of(ctx, p(0))?;
