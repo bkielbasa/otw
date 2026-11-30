@@ -46,7 +46,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetTokenInformation" => 5,
         "SetEntriesInAclW" | "SetEntriesInAclA" => 4,
         "BuildExplicitAccessWithNameW" | "BuildExplicitAccessWithNameA" => 5,
-        "BuildTrusteeWithSidW" | "BuildTrusteeWithSidA" | "BuildTrusteeWithNameW" | "BuildTrusteeWithNameA" => 2,
+        "BuildTrusteeWithNameW" | "BuildTrusteeWithNameA" => 2,
         "SetFileSecurityW" | "SetFileSecurityA" => 3,
         "SetNamedSecurityInfoW" | "SetNamedSecurityInfoA" | "SetSecurityInfo" => 7,
         "GetNamedSecurityInfoW" | "GetNamedSecurityInfoA" => 8,
@@ -837,11 +837,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             build_trustee(memory, args[0] + 12, ptr, 1, args[1]);
             0
         }
-        // BuildTrusteeWithSid / WithName(&TRUSTEE, SID or name).
-        "BuildTrusteeWithSidW" | "BuildTrusteeWithSidA" => {
-            build_trustee(memory, args[0], ptr, 0, args[1]);
-            0
-        }
+        // BuildTrusteeWithName(&TRUSTEE, name).
         "BuildTrusteeWithNameW" | "BuildTrusteeWithNameA" => {
             build_trustee(memory, args[0], ptr, 1, args[1]);
             0
