@@ -72,6 +72,8 @@ pub mod vm;
 /// The Win32 environment subsystem: the API DLLs programs call.
 pub mod win32;
 
+/// ACPI: the power hardware's tables and an AML interpreter for them.
+pub mod acpi;
 /// Deflate, CRC-32 and ZIP files.
 pub mod archive;
 /// Read-only FAT32 disk image reader.
