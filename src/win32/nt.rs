@@ -174,7 +174,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "NtOpenDirectoryObject" | "NtQueryDirectoryObject" | "NtCreateFile" | "NtReadFile" | "NtWriteFile"
         | "NtDeviceIoControlFile" | "NtFsControlFile" | "NtCancelIoFileEx" | "LdrResolveDelayLoadedAPI"
         | "NtCreateSection" => 10,
-        "RtlGetLastNtStatus" | "GetConsoleWindow" => 0,
+        "RtlGetLastNtStatus" => 0,
         "K32GetModuleFileNameExW" => 4,
         "LdrLoadDll" => 4,
         "LdrUnloadDll" => 1,
@@ -379,8 +379,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "GetThreadId" => ok(crate::win32::sync::thread_id_of(ctx, memory, p(0)).unwrap_or(0) as u64),
         "GetProcessId" => ok(1),
-        // A GUI program has no console.
-        "GetConsoleWindow" => ok(0),
         // (process, module, buffer, size): this process's modules.
         "K32GetModuleFileNameExW" => {
             let me = p(0) == u32::MAX || crate::win32::sync::process_id(ctx, p(0)) == Some(ctx.shared.borrow().pid);
