@@ -64,6 +64,7 @@ pub mod jpeg;
 pub mod png;
 pub mod inf;
 pub mod kernel32;
+pub mod keystate;
 pub mod kobj;
 pub mod locks;
 pub mod shares;
@@ -582,8 +583,12 @@ pub struct GuiState {
     pub cursor: (i32, i32),
     /// The cursor SetCursor last set (HCURSOR; 0 hides the pointer).
     pub cursor_handle: u32,
-    /// Virtual key state, bit 0x80 = down, bit 0x01 = toggled.
+    /// Virtual key state as GetKeyState gives it (as of the key messages
+    /// taken from the queue), bit 0x80 = down, bit 0x01 = toggled.
     pub keys: Vec<u8>,
+    /// The keyboard's state as its keys went down and up
+    /// (GetAsyncKeyState; `keystate`).
+    pub async_keys: Vec<u8>,
     pub capture: u32,
     pub hooks: Vec<GuestHook>,
     pub timers: Vec<GuestTimer>,
@@ -681,6 +686,7 @@ impl Default for GuiState {
             cursor: (0, 0),
             cursor_handle: crate::win32::cursor::Shape::Arrow.handle(),
             keys: vec![0; 256],
+            async_keys: vec![0; 256],
             capture: 0,
             hooks: Vec::new(),
             timers: Vec::new(),

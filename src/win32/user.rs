@@ -3387,21 +3387,24 @@ pub fn end_paint(ctx: &ApiContext, _hwnd: u32, hdc: u32) {
 
 // ── Input routing ────────────────────────────────────────────────────────
 
+/// The MK_ flags of a mouse message made now (the keyboard's state as
+/// the button or move happened).
 fn key_flags(gui: &GuiState) -> u32 {
+    let keys = &gui.async_keys;
     let mut flags = 0;
-    if gui.keys[0x01] & 0x80 != 0 {
+    if keys[0x01] & 0x80 != 0 {
         flags |= 0x1;
     }
-    if gui.keys[0x02] & 0x80 != 0 {
+    if keys[0x02] & 0x80 != 0 {
         flags |= 0x2;
     }
-    if gui.keys[0x10] & 0x80 != 0 {
+    if keys[0x10] & 0x80 != 0 {
         flags |= 0x4;
     }
-    if gui.keys[0x11] & 0x80 != 0 {
+    if keys[0x11] & 0x80 != 0 {
         flags |= 0x8;
     }
-    if gui.keys[0x04] & 0x80 != 0 {
+    if keys[0x04] & 0x80 != 0 {
         flags |= 0x10;
     }
     flags
@@ -3428,13 +3431,8 @@ fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event:
                 _ => (None, false),
             };
             if let Some(button) = button {
-                let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize] as usize;
-                let mut shared = ctx.shared.borrow_mut();
-                if down {
-                    shared.gui.keys[vk] |= 0x80;
-                } else {
-                    shared.gui.keys[vk] &= !0x80;
-                }
+                let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize];
+                crate::win32::keystate::at_once(&mut ctx.shared.borrow_mut().gui, vk, down);
             }
             let capture = ctx.shared.borrow().gui.capture;
             let captured = capture != 0 && is_window(ctx, capture);
@@ -3641,15 +3639,11 @@ fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event:
         RawInput::Key { vk, down, ch } => {
             let vk = vk & 0xFF;
             let mut shared = ctx.shared.borrow_mut();
-            if down {
-                shared.gui.keys[vk as usize] |= 0x80;
-                shared.gui.keys[vk as usize] ^= 0x01;
-            } else {
-                shared.gui.keys[vk as usize] &= !0x80;
-            }
-            // Generic shift/ctrl/alt also update the left/right variants.
-            let alt = shared.gui.keys[0x12] & 0x80 != 0;
-            let ctrl = shared.gui.keys[0x11] & 0x80 != 0;
+            // The keyboard's state now; GetKeyState's follows when the
+            // program takes the message (`keystate`).
+            crate::win32::keystate::routed(&mut shared.gui, vk, down);
+            let alt = shared.gui.async_keys[0x12] & 0x80 != 0;
+            let ctrl = shared.gui.async_keys[0x11] & 0x80 != 0;
             let target = if shared.gui.focus_hwnd != 0 {
                 shared.gui.focus_hwnd
             } else {
@@ -3817,6 +3811,8 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
                             gui.posted.remove(position);
                         } else {
                             gui.queue.remove(position);
+                            // Input taken: GetKeyState follows it.
+                            crate::win32::keystate::taken(gui, &message);
                         }
                     }
                     return Some(message);
@@ -4269,20 +4265,12 @@ fn next_raw_input_until<M: GuestMemory + ?Sized>(
                 RawInput::Move { x, y } => shared.gui.cursor = (x, y),
                 RawInput::Button { x, y, button, down } => {
                     shared.gui.cursor = (x, y);
-                    let vk = [0x01usize, 0x02, 0x04][button.min(2) as usize];
-                    if down {
-                        shared.gui.keys[vk] |= 0x80;
-                    } else {
-                        shared.gui.keys[vk] &= !0x80;
-                    }
+                    let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize];
+                    crate::win32::keystate::at_once(&mut shared.gui, vk, down);
                 }
-                RawInput::Key { vk, down, .. } => {
-                    if down {
-                        shared.gui.keys[(vk & 0xFF) as usize] |= 0x80;
-                    } else {
-                        shared.gui.keys[(vk & 0xFF) as usize] &= !0x80;
-                    }
-                }
+                // Taken by the modal loop, never a message: both states
+                // follow at once.
+                RawInput::Key { vk, down, .. } => crate::win32::keystate::at_once(&mut shared.gui, vk, down),
                 RawInput::Wheel { x, y, .. } => shared.gui.cursor = (x, y),
             }
             return Some(event);
@@ -6465,11 +6453,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "GetKeyState" | "GetAsyncKeyState" => {
             let shared = ctx.shared.borrow();
             let vk = (args[0] & 0xFF) as usize;
+            // GetKeyState: as of the key messages taken; GetAsyncKeyState:
+            // the keyboard now (`keystate`).
+            let keys = if name == "GetKeyState" { &shared.gui.keys } else { &shared.gui.async_keys };
             let state = match vk {
-                0xA0 | 0xA1 => shared.gui.keys[0x10],
-                0xA2 | 0xA3 => shared.gui.keys[0x11],
-                0xA4 | 0xA5 => shared.gui.keys[0x12],
-                _ => key_state(&shared.gui.keys, vk),
+                0xA0 | 0xA1 => keys[0x10],
+                0xA2 | 0xA3 => keys[0x11],
+                0xA4 | 0xA5 => keys[0x12],
+                _ => key_state(keys, vk),
             };
             let value: u32 = if state & 0x80 != 0 { 0xFFFF_8000 } else { 0 } | (state & 1) as u32;
             ok(if name == "GetKeyState" {
@@ -7918,8 +7909,9 @@ mod tests {
         let mut memory = crate::win32::nt6::testing::Sparse::new(4);
         let window = GuestWindow { hwnd: 0x10, visible: true, x: 100, y: 100, width: 300, height: 200, ..Default::default() };
         ctx.shared.borrow_mut().gui.windows.push(window);
-        // A notch towards the user, Shift held.
-        ctx.shared.borrow_mut().gui.keys[0x10] = 0x80;
+        // A notch towards the user, Shift held (on the keyboard: the flags
+        // tell of the keys as the wheel turned).
+        ctx.shared.borrow_mut().gui.async_keys[0x10] = 0x80;
         assert!(route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: -WHEEL_DELTA, horizontal: false }));
         let message = ctx.shared.borrow_mut().gui.queue.pop_back().unwrap();
         assert_eq!((message.hwnd, message.message), (0x10, WM_MOUSEWHEEL));
@@ -7988,5 +7980,38 @@ mod tests {
         assert!(matches!(next_raw_input_held(&ctx, &mut memory), Some(RawInput::Move { .. })));
         assert!(matches!(next_raw_input_held(&ctx, &mut memory), Some(RawInput::Button { down: false, .. })));
         assert_eq!(next_raw_input_held(&ctx, &mut memory), None, "up now");
+    }
+
+    #[test]
+    fn get_key_state_answers_for_the_key_taken_not_the_keys_typed_since() {
+        // Ctrl+L typed quickly (#71): Firefox peeks for a character after
+        // each key, which turns all the input into messages at once; when
+        // it handles the L, GetKeyState must still say Ctrl is held.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(GuestWindow { hwnd: 0x10, visible: true, ..Default::default() });
+            shared.gui.focus_hwnd = 0x10;
+            for (vk, down) in [(0x11, true), (0x4C, true), (0x4C, false), (0x11, false)] {
+                shared.gui.push_input(RawInput::Key { vk, down, ch: None });
+            }
+        }
+        let state = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str| {
+            dispatch(&ctx, memory, &ImportName::ByName(name.into()), &[0x11], 0).unwrap().value & 0x8000 != 0
+        };
+        assert_eq!(fetch_message(&ctx, &mut memory, 0, WM_CHAR, WM_CHAR, false, false), None);
+        assert!(ctx.shared.borrow().gui.input.is_empty(), "all of it is messages now");
+        assert!(!state(&mut memory, "GetKeyState"), "no key taken yet");
+        assert!(!state(&mut memory, "GetAsyncKeyState"), "the keyboard: Ctrl is up again");
+        let mut seen = Vec::new();
+        while let Some(m) = fetch_message(&ctx, &mut memory, 0, WM_KEYDOWN, WM_KEYUP, true, false) {
+            seen.push((m.message, m.wparam, state(&mut memory, "GetKeyState")));
+        }
+        assert_eq!(
+            seen,
+            [(WM_KEYDOWN, 0x11, true), (WM_KEYDOWN, 0x4C, true), (WM_KEYUP, 0x4C, true), (WM_KEYUP, 0x11, false)],
+            "Ctrl held from its WM_KEYDOWN to its WM_KEYUP"
+        );
     }
 }
