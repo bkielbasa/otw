@@ -251,7 +251,8 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
         let notice = match ended {
             crate::process::Ended::Exited(code) => {
                 log!("OTW kernel: {name} exited with {code}");
-                (code != 0).then(|| (name.clone(), format!("{name} exited with code {code}.")))
+                // (Not when the user cancelled an installer, say.)
+                otw_vm::win32::msi::exit_is_failure(code).then(|| (name.clone(), format!("{name} exited with code {code}.")))
             }
             crate::process::Ended::Failed(why) => {
                 log!("OTW kernel: {name} failed: {why}");
