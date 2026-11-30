@@ -107,6 +107,9 @@ fn system_module(name: &str) -> Option<u32> {
         "ucrtbase" => 0xBE70_0000,
         "opengl32" => 0xBE40_0000,
         "glu32" => 0xBE3C_0000,
+        // Its functions are the subsystem's (`msvcrt.rs`); programs that
+        // load it themselves (UPX-packed ones) get them too.
+        "msvcrt" => 0xBE6C_0000,
         _ => return None,
     })
 }
@@ -201,6 +204,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE70_0000 => "ucrtbase.dll",
         0xBE40_0000 => "OPENGL32.dll",
         0xBE3C_0000 => "GLU32.dll",
+        0xBE6C_0000 => "MSVCRT.dll",
         _ => return None,
     })
 }

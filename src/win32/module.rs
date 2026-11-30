@@ -423,6 +423,12 @@ pub fn proc_address<M: GuestMemory + ?Sized>(
             ImportName::ByName(name) => name.clone(),
             ImportName::Ordinal(ordinal) => format!("#{ordinal}"),
         };
+        // MSVCRT's variables are data, not functions.
+        if memory.ptr_size() == 4 && crate::win32::msvcrt::is_msvcrt(dll) {
+            if let Some(variable) = crate::win32::msvcrt::variable(ctx, memory, &name) {
+                return Some(variable);
+            }
+        }
         if let Some(native) = crate::win32::native::address(ctx, memory, dll, &name, || kernel32::dynamic_thunk(ctx, dll, &name)) {
             return Some(native);
         }
@@ -518,6 +524,22 @@ mod tests {
         // The C++ runtime is not the system's: without a file, it is not
         // there.
         assert_eq!(load_library(&ctx, &mut Unmapped, "vcruntime140.dll", 0), Err(126));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn msvcrt_loads_by_name_as_the_subsystems_own() {
+        // A UPX-packed program (the 7-Zip SFX of Firefox's installer)
+        // loads MSVCRT.dll itself and looks up its functions.
+        let root = std::env::temp_dir().join(format!("otw-loadmsvcrt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let ctx = ApiContext::default();
+        let handle = load_library(&ctx, &mut Unmapped, "MSVCRT.dll", 0).expect("MSVCRT.dll loads");
+        assert_eq!(load_library(&ctx, &mut Unmapped, "msvcrt", 0), Ok(handle));
+        assert_eq!(kernel32::system_module_name(handle), Some("MSVCRT.dll"));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
     }

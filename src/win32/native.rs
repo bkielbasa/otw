@@ -380,7 +380,8 @@ pub fn address<M: crate::win32::GuestMemory + ?Sized>(
 ) -> Option<u32> {
     use crate::kernel::syscall::SystemCalls;
     if memory.ptr_size() != 8 {
-        return crate::win32::jobs::native_address(ctx, memory, dll, name);
+        return crate::win32::jobs::native_address(ctx, memory, dll, name)
+            .or_else(|| crate::win32::msvcrt::native_address(ctx, memory, dll, name));
     }
     let native = ctx.native_x64(dll, &crate::win32::ImportName::ByName(name.into()))?;
     if let Some(&at) = ctx.shared.borrow().ucrt.native.get(name) {

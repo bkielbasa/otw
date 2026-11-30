@@ -340,7 +340,7 @@ pub struct WideGlobals {
     pub environment: u32,
 }
 
-fn wide_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> WideGlobals {
+fn wide_globals<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> WideGlobals {
     let current = ctx.shared.borrow().msvcrt;
     if current.command_line != 0 {
         return current;
@@ -367,6 +367,104 @@ fn wide_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> WideGlobals {
         globals
     };
     globals
+}
+
+/// MSVCRT's helpers that are not functions with arguments on the stack but
+/// machine code with a convention of their own, as Windows' MSVCRT has it.
+fn machine_code(name: &str) -> Option<&'static [u8]> {
+    Some(match name {
+        // _EH_prolog: the C++ frame set-up of Visual C++ 6 code (`mov eax,
+        // handler; call _EH_prolog`): an exception registration { next,
+        // handler, state -1 } below the caller's EBP, linked in at
+        // FS:[0], and EBP set up as the caller's `push ebp; mov ebp, esp`.
+        "_EH_prolog" => &[
+            0x6A, 0xFF, // push -1
+            0x50, // push eax
+            0x64, 0xA1, 0, 0, 0, 0, // mov eax, fs:[0]
+            0x50, // push eax
+            0x64, 0x89, 0x25, 0, 0, 0, 0, // mov fs:[0], esp
+            0x8B, 0x44, 0x24, 0x0C, // mov eax, [esp+0Ch] (the return address)
+            0x89, 0x6C, 0x24, 0x0C, // mov [esp+0Ch], ebp
+            0x8D, 0x6C, 0x24, 0x0C, // lea ebp, [esp+0Ch]
+            0x50, // push eax
+            0xC3, // ret
+        ],
+        _ => return None,
+    })
+}
+
+/// The address of one of MSVCRT's machine-code helpers (`machine_code`)
+/// in a 32-bit process, written out on first use.
+pub fn native_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str) -> Option<u32> {
+    if memory.ptr_size() != 4 || !is_msvcrt(dll) {
+        return None;
+    }
+    let code = machine_code(name)?;
+    let key = format!("MSVCRT.dll!{name}");
+    if let Some(&at) = ctx.shared.borrow().ucrt.native.get(&key) {
+        return Some(at);
+    }
+    let (page, used) = match ctx.shared.borrow().ucrt.native_page {
+        Some((page, used)) if used as usize + code.len() <= 0x1000 => (page, used),
+        _ => (memory.map_region(crate::kernel::memory::POOL_BASE, 0x1000)?, 0),
+    };
+    let at = page + used;
+    memory.write_bytes(at, code)?;
+    let mut shared = ctx.shared.borrow_mut();
+    shared.ucrt.native_page = Some((page, (used + code.len() as u32 + 15) & !15));
+    shared.ucrt.native.insert(key, at);
+    Some(at)
+}
+
+/// The address of a variable MSVCRT exports (`_acmdln` and the others of
+/// `data_import`), for a 32-bit program that looks it up with
+/// GetProcAddress rather than importing it: a UPX-packed program (the
+/// 7-Zip self-extractor of Firefox's installer) resolves its imports so.
+/// Made once per process; `None` for a name that is not a variable.
+pub fn variable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str) -> Option<u32> {
+    let data = data_import(name)?;
+    let key = format!("MSVCRT.dll!{name}");
+    if let Some(&at) = ctx.shared.borrow().ucrt.native.get(&key) {
+        return Some(at);
+    }
+    let alloc = |size: u32| ctx.shared.borrow_mut().bump_alloc(size);
+    let at = if let DataImport::WideCommandLine = data {
+        // Its own `wchar_t *` variable.
+        wide_globals(ctx, memory).command_line
+    } else {
+        let value = match data {
+            DataImport::Value(value) => value,
+            DataImport::CommandLine => ctx.command_line_va,
+            DataImport::WideArguments => wide_globals(ctx, memory).argv,
+            DataImport::EmptyList => wide_globals(ctx, memory).environment_block,
+            DataImport::Arguments => {
+                let list = alloc(8);
+                memory.write_u32(list, ctx.command_line_va)?;
+                memory.write_u32(list + 4, 0)?;
+                list
+            }
+            DataImport::ProgramPath | DataImport::WideProgramPath | DataImport::WideCommandLine => {
+                let line = String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned();
+                let program = crate::kernel::image::program_of(&line);
+                let bytes: Vec<u8> = if matches!(data, DataImport::WideProgramPath) {
+                    program.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
+                } else {
+                    program.bytes().chain([0]).collect()
+                };
+                let text = alloc(bytes.len() as u32);
+                memory.write_bytes(text, &bytes)?;
+                text
+            }
+        };
+        let at = alloc(4);
+        memory.write_u32(at, value)?;
+        at
+    };
+    if at == 0 {
+        return None;
+    }
+    ctx.shared.borrow_mut().ucrt.native.insert(key, at);
+    Some(at)
 }
 
 /// The variables MSVCRT exports, as the loader places them.
@@ -522,5 +620,69 @@ mod tests {
         assert_eq!(data_import("_fmode"), Some(DataImport::Value(0)));
         assert_eq!(data_import("_wcmdln"), Some(DataImport::WideCommandLine));
         assert_eq!(data_import("printf"), None);
+    }
+
+    #[derive(Default)]
+    struct Sparse(std::collections::BTreeMap<u32, u8>);
+    impl GuestMemory for Sparse {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn map_region(&mut self, preferred: u32, _size: u32) -> Option<u32> {
+            Some(preferred)
+        }
+    }
+
+    #[test]
+    fn eh_prolog_is_machine_code() {
+        // Firefox's installer's 7-Zip self-extractor (Visual C++ 6) calls
+        // it with the handler in EAX: no arguments on the stack, so not a
+        // call into the subsystem.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let at = native_address(&ctx, &mut m, "MSVCRT.dll", "_EH_prolog").unwrap();
+        let code = machine_code("_EH_prolog").unwrap();
+        assert_eq!(m.read_bytes(at, code.len()).unwrap(), code);
+        assert_eq!((code[0], code[code.len() - 1]), (0x6A, 0xC3), "push -1 ... ret");
+        assert_eq!(native_address(&ctx, &mut m, "msvcrt", "_EH_prolog"), Some(at), "written once");
+        assert_eq!(native_address(&ctx, &mut m, "MSVCRT.dll", "malloc"), None);
+        assert_eq!(native_address(&ctx, &mut m, "KERNEL32.dll", "_EH_prolog"), None);
+        // Through GetProcAddress's path, too.
+        assert_eq!(crate::win32::native::address(&ctx, &mut m, "MSVCRT.dll", "_EH_prolog", || None), Some(at));
+    }
+
+    #[test]
+    fn exported_variables_by_name() {
+        // A UPX-packed program asks GetProcAddress for `_acmdln`: the
+        // address of a `char *` to its command line, the same each time.
+        let mut ctx = ApiContext::default();
+        ctx.command_line_va = 0x100;
+        let mut m = Sparse::default();
+        m.write_bytes(0x100, b"\"C:\\Firefox Setup.exe\" /S\0").unwrap();
+        let acmdln = variable(&ctx, &mut m, "_acmdln").unwrap();
+        assert_eq!(m.read_u32(acmdln), Some(0x100));
+        assert_eq!(variable(&ctx, &mut m, "_acmdln"), Some(acmdln));
+        let argc = variable(&ctx, &mut m, "__argc").unwrap();
+        assert_eq!(m.read_u32(argc), Some(1));
+        let at = variable(&ctx, &mut m, "__argv").unwrap();
+        let argv = m.read_u32(at).unwrap();
+        assert_eq!((m.read_u32(argv), m.read_u32(argv + 4)), (Some(0x100), Some(0)));
+        let at = variable(&ctx, &mut m, "_pgmptr").unwrap();
+        let pgmptr = m.read_u32(at).unwrap();
+        assert_eq!(crate::win32::read_cstr(&mut m, pgmptr), b"C:\\Firefox Setup.exe");
+        let at = variable(&ctx, &mut m, "_wcmdln").unwrap();
+        let wcmdln = m.read_u32(at).unwrap();
+        assert_eq!(m.read_bytes(wcmdln, 4), Some(vec![b'"', 0, b'C', 0]));
+        // Functions are not variables.
+        assert_eq!(variable(&ctx, &mut m, "malloc"), None);
     }
 }
