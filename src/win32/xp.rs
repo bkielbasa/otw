@@ -38,6 +38,22 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// FILETIME (100 ns since 1601) of a Unix time.
+/// What IsProcessorFeaturePresent answers. The features every x86-64
+/// processor has (and the emulated one of the test runner): installers
+/// check for SSE2 before they go on (Firefox's: "requires a processor
+/// with SSE2 support"). The others are not reported, so runtimes keep to
+/// their plain paths (no `int 29h` fast fail, no XSAVE).
+pub fn processor_feature(feature: u32) -> bool {
+    matches!(
+        feature,
+        2 // PF_COMPARE_EXCHANGE_DOUBLE (CMPXCHG8B)
+            | 3 // PF_MMX_INSTRUCTIONS_AVAILABLE
+            | 6 // PF_XMMI_INSTRUCTIONS_AVAILABLE (SSE)
+            | 8 // PF_RDTSC_INSTRUCTION_AVAILABLE
+            | 10 // PF_XMMI64_INSTRUCTIONS_AVAILABLE (SSE2)
+    )
+}
+
 fn filetime(duration: std::time::Duration) -> u64 {
     duration.as_secs() * 10_000_000 + duration.subsec_nanos() as u64 / 100 + 116_444_736_000_000_000
 }
@@ -62,9 +78,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(1)
         }
         "IsDebuggerPresent" => ok(0),
-        // The SSE2 and other feature probes: report none, so runtimes take
-        // their plain x86 paths.
-        "IsProcessorFeaturePresent" => ok(0),
+        "IsProcessorFeaturePresent" => ok(processor_feature(args[0]) as u32),
         "UnhandledExceptionFilter" => ok(1), // EXCEPTION_EXECUTE_HANDLER: terminate
         "SetUnhandledExceptionFilter" => {
             let mut shared = ctx.shared.borrow_mut();
@@ -618,5 +632,19 @@ mod tests {
         assert_eq!(view(&ctx, &mut full), 0);
         assert_eq!(ctx.shared.borrow().last_error, 8);
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[cfg(test)]
+mod feature_tests {
+    use super::processor_feature;
+
+    #[test]
+    fn sse2_is_present_and_fast_fail_is_not() {
+        assert!(processor_feature(10), "SSE2: Firefox's installer requires it");
+        assert!(processor_feature(6) && processor_feature(2) && processor_feature(8));
+        assert!(!processor_feature(23), "PF_FASTFAIL_AVAILABLE");
+        assert!(!processor_feature(17), "PF_XSAVE_ENABLED");
+        assert!(!processor_feature(1), "PF_FLOATING_POINT_EMULATED");
     }
 }
