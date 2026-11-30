@@ -293,6 +293,12 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if let Some(count) = by_name(name).and_then(|text| crate::win32::audio::arg_count(dll, text)) {
         return Some(count);
     }
+    if let Some(text) = by_name(name).filter(|text| crate::win32::opengl::handles(dll, text)) {
+        return crate::win32::opengl::arg_count(text, true);
+    }
+    if let Some(text) = by_name(name).filter(|text| crate::win32::d3d11::handles(dll, text)) {
+        return crate::win32::d3d11::arg_count(text);
+    }
     if let Some(count) = by_name(name).and_then(crate::win32::winrt::arg_count) {
         return Some(count);
     }
@@ -359,6 +365,12 @@ pub fn call(
     }
     if let Some(text) = by_name(name).filter(|text| crate::win32::audio::arg_count(dll, text).is_some()) {
         return crate::win32::audio::call(ctx, memory, dll, text, args);
+    }
+    if let Some(text) = by_name(name).filter(|text| crate::win32::opengl::handles(dll, text)) {
+        return crate::win32::opengl::call(ctx, memory, text, args, true);
+    }
+    if let Some(text) = by_name(name).filter(|text| crate::win32::d3d11::handles(dll, text)) {
+        return crate::win32::d3d11::call(ctx, memory, text, args);
     }
     if let Some(text) = by_name(name).filter(|text| text.starts_with("WR_")) {
         return crate::win32::winrt::call(ctx, memory, text, args);

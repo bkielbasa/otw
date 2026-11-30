@@ -18,6 +18,8 @@ pub mod advpack;
 pub mod bindctx;
 pub mod d3d11;
 pub mod dwrite;
+pub mod opengl;
+pub mod raster;
 pub mod fonts;
 pub mod seh64;
 pub mod env;
@@ -900,6 +902,8 @@ pub struct SharedState {
     pub nt6: nt6::State,
     pub seh: seh64::State,
     pub dwrite: dwrite::State,
+    pub opengl: opengl::api::State,
+    pub d3d11: d3d11::api::State,
     /// Fonts the program added (AddFontResourceEx, AddFontMemResourceEx).
     pub ttfont: ttfont::State,
     /// Each DC's path (BeginPath).
@@ -1039,6 +1043,8 @@ impl Default for SharedState {
             nt6: nt6::State::default(),
             seh: seh64::State::default(),
             dwrite: dwrite::State::default(),
+            opengl: opengl::api::State::default(),
+            d3d11: d3d11::api::State::default(),
             ttfont: ttfont::State::default(),
             gdipath: gdipath::State::default(),
             winrt: winrt::State::default(),
@@ -1420,6 +1426,7 @@ pub fn entry_points() -> Vec<(String, String)> {
             .map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())),
     );
     entries.extend(dwrite::entry_names().into_iter().map(|name| ("DWrite.dll".to_owned(), name)));
+    entries.extend(d3d11::com::entry_names().into_iter().map(|name| ("d3d11.dll".to_owned(), name)));
     entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
     entries.extend(audio::wasapi::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
@@ -1479,6 +1486,11 @@ impl SystemCalls for ApiContext {
         if let Some(text) = name.as_str().filter(|text| audio::arg_count(&dll, text).is_some()) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return audio::call(self, memory, &dll, text, &wide);
+        }
+        // OpenGL, WGL and GLU: floats and doubles on the stack.
+        if let Some(text) = name.as_str().filter(|text| opengl::handles(&dll, text)) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            return opengl::call(self, memory, text, &wide, false);
         }
         // The processes running (toolhelp, PSAPI, NtQuerySystemInformation).
         if let Some(text) = name.as_str().filter(|text| procs::api::arg_count(text).is_some()) {
@@ -1786,6 +1798,9 @@ fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = name.as_str().and_then(|text| audio::arg_count(dll, text)) {
         return Some(count);
+    }
+    if let Some(text) = name.as_str().filter(|text| opengl::handles(dll, text)) {
+        return opengl::arg_count(text, false);
     }
     if let Some(count) = name.as_str().and_then(console::arg_count) {
         return Some(count);

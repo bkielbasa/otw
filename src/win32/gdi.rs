@@ -723,6 +723,42 @@ struct Resolved {
     dib: Option<u32>,
 }
 
+/// The window a window DC draws into.
+pub fn window_of_dc(shared: &SharedState, hdc: u32) -> Option<u32> {
+    match &shared.gdi.dcs.get(&hdc)?.target {
+        DcTarget::Window { hwnd, .. } => Some(*hwnd),
+        _ => None,
+    }
+}
+
+/// Draw a finished picture (`width` x `height`, 0x00RRGGBB, top row first)
+/// at the DC's origin, as SetDIBitsToDevice would: how OpenGL's
+/// SwapBuffers and DXGI's Present show a frame.
+pub fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, width: i32, height: i32, pixels: &[u32]) -> bool {
+    let mut source = Surface::new(width, height, 24);
+    for (to, from) in source.pixels.iter_mut().zip(pixels) {
+        *to = from & 0xFF_FFFF;
+    }
+    with_dc(ctx, memory, hdc, |target, dctx| {
+        let (dx, dy) = dctx.pt(0, 0);
+        let fill = dctx.fill.clone();
+        let params = BlitParams {
+            dest: Rect::new(dx, dy, dx + width, dy + height),
+            src_x: 0,
+            src_y: 0,
+            src_width: width,
+            src_height: height,
+            rop: 0xCC,
+            fill: &fill,
+            origin: dctx.brush_origin(),
+            dest_colors: dctx.mono,
+            src_background: 0xFFFFFF,
+        };
+        gfx::blit(target.surface, target.clip, Some(&source), &params);
+    })
+    .is_some()
+}
+
 /// A DC's system region (GetRandomRgn's SYSRGN): where it may draw on
 /// its surface, in screen coordinates for a window's DC. None for a DC
 /// without a surface.

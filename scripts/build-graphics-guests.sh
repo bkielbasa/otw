@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Build the graphics test programs in binaries/guests from scripts/guests:
+#   GLTRI.EXE, GLTRI32.EXE  OpenGL 1.1 (gltri.c), 64- and 32-bit
+#   D3D11TRI.EXE            Direct3D 11 (d3d11tri.c, with mingw-w64's
+#                           d3d11.h; its shaders are
+#                           src/win32/d3d11/dxbc/testdata/tri_*.hlsl)
+# with clang, lld-link and llvm-dlltool (import libraries from the .def
+# lists below; no Windows SDK) and vkd3d-compiler for the HLSL. Run it on
+# the build machine: tools come from nixpkgs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if ! command -v lld-link >/dev/null || ! command -v vkd3d-compiler >/dev/null || ! command -v llvm-dlltool >/dev/null; then
+  exec nix-shell -p llvmPackages.clang-unwrapped lld llvm vkd3d --run "bash $0"
+fi
+out="$PWD/binaries/guests"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# name@bytes of arguments (32-bit stdcall), per DLL.
+def_kernel32="GetModuleHandleA@4 ExitProcess@4 LoadLibraryA@4 GetProcAddress@8"
+def_user32="RegisterClassA@4 CreateWindowExA@48 GetMessageA@16 TranslateMessage@4 DispatchMessageA@4 DefWindowProcA@16
+  PostQuitMessage@4 GetDC@4 GetClientRect@8 ValidateRect@8"
+def_gdi32="ChoosePixelFormat@8 SetPixelFormat@12 SwapBuffers@4"
+def_opengl32="wglCreateContext@4 wglMakeCurrent@8 glViewport@16 glClearColor@16 glClear@4 glEnable@4 glMatrixMode@4
+  glLoadIdentity@0 glOrtho@48 glBegin@4 glEnd@0 glColor3f@12 glColor3ub@12 glVertex2f@8 glVertex3d@24
+  glEnableClientState@4 glVertexPointer@16 glDrawArrays@12 glPushMatrix@0 glPopMatrix@0 glTranslatef@12
+  glRotatef@16 glRectf@16 glGenLists@4 glNewList@8 glEndList@0 glCallList@4 glReadPixels@28 glGetString@4
+  glGetError@0"
+def_d3d11="D3D11CreateDeviceAndSwapChain@48"
+
+# Import libraries for machine $1 (i386 or i386:x86-64) into $2.
+import_libs() {
+  local machine="$1" dir="$2"
+  mkdir -p "$dir"
+  for dll in kernel32 user32 gdi32 opengl32 d3d11; do
+    local var="def_$dll"
+    {
+      echo "LIBRARY $dll.dll"
+      echo "EXPORTS"
+      for entry in ${!var}; do
+        if [[ "$machine" == i386 ]]; then echo "$entry"; else echo "${entry%@*}"; fi
+      done
+    } > "$dir/$dll.def"
+    llvm-dlltool -m "$machine" -k -d "$dir/$dll.def" -l "$dir/$dll.lib"
+  done
+}
+
+import_libs i386 "$work/x86"
+import_libs i386:x86-64 "$work/x64"
+
+cflags=(-O1 -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe -Wall -Iscripts/guests)
+
+# exe target machine libdir output sources...
+build() {
+  local target="$1" machine="$2" libs="$3" output="$4"
+  shift 4
+  local objects=()
+  for source in "$@"; do
+    local object="$work/$(basename "$source" .c)-$machine.o"
+    clang --target="$target" "${cflags[@]}" -c "$source" -o "$object"
+    objects+=("$object")
+  done
+  # A 64-bit image low in memory, as OTW maps it (it may have no relocations).
+  local base=()
+  [[ "$machine" == x64 ]] && base=(/base:0x400000)
+  lld-link /nologo /entry:start /subsystem:windows /nodefaultlib /machine:"$machine" "${base[@]}" /out:"$output" \
+    "${objects[@]}" "$libs"/*.lib
+}
+
+build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GLTRI.EXE" scripts/guests/gltri.c
+build i686-pc-windows-msvc x86 "$work/x86" "$out/GLTRI32.EXE" scripts/guests/gltri.c
+
+# The shaders as DXBC (shader model 4.0), into a header of byte arrays.
+header="$work/d3d11tri_shaders.h"
+: > "$header"
+for stage in vs ps; do
+  vkd3d-compiler -x hlsl -b dxbc-tpf -p "${stage}_4_0" -e main -o "$work/$stage.dxbc" "src/win32/d3d11/dxbc/testdata/tri_$stage.hlsl"
+  {
+    echo "static const unsigned char ${stage}_dxbc[] = {"
+    od -An -v -tx1 "$work/$stage.dxbc" | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'
+    echo "};"
+  } >> "$header"
+done
+# d3d11.h and windows.h of mingw-w64 (the mingw target: its headers).
+mingw="$(nix-build '<nixpkgs>' -A pkgsCross.mingwW64.windows.mingw_w64_headers --no-out-link)/include"
+cflags=(-O1 -fno-builtin -fno-stack-protector -mno-stack-arg-probe -Wall -Wno-unused-variable -I"$work" -isystem "$mingw")
+build x86_64-w64-windows-gnu x64 "$work/x64" "$out/D3D11TRI.EXE" scripts/guests/d3d11tri.c
+ls -l "$out"/GLTRI*.EXE "$out"/D3D11TRI.EXE 2>/dev/null

@@ -1,0 +1,473 @@
+//! The COM side of Direct3D 11 and DXGI: which objects there are, their
+//! interfaces (method order and IIDs, as in d3d11.h and dxgi1_2.h) and
+//! the vtables of thunks programs call them through.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Factory,
+    Adapter,
+    Output,
+    Device,
+    DxgiDevice,
+    Context,
+    SwapChain,
+    Buffer,
+    Texture1D,
+    Texture2D,
+    Texture3D,
+    RenderTargetView,
+    DepthStencilView,
+    ShaderResourceView,
+    UnorderedAccessView,
+    InputLayout,
+    VertexShader,
+    PixelShader,
+    GeometryShader,
+    HullShader,
+    DomainShader,
+    ComputeShader,
+    BlendState,
+    DepthStencilState,
+    RasterizerState,
+    SamplerState,
+    Query,
+    ClassLinkage,
+}
+
+pub const KINDS: [Kind; 28] = [
+    Kind::Factory,
+    Kind::Adapter,
+    Kind::Output,
+    Kind::Device,
+    Kind::DxgiDevice,
+    Kind::Context,
+    Kind::SwapChain,
+    Kind::Buffer,
+    Kind::Texture1D,
+    Kind::Texture2D,
+    Kind::Texture3D,
+    Kind::RenderTargetView,
+    Kind::DepthStencilView,
+    Kind::ShaderResourceView,
+    Kind::UnorderedAccessView,
+    Kind::InputLayout,
+    Kind::VertexShader,
+    Kind::PixelShader,
+    Kind::GeometryShader,
+    Kind::HullShader,
+    Kind::DomainShader,
+    Kind::ComputeShader,
+    Kind::BlendState,
+    Kind::DepthStencilState,
+    Kind::RasterizerState,
+    Kind::SamplerState,
+    Kind::Query,
+    Kind::ClassLinkage,
+];
+
+pub const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
+const OBJECT: [&str; 4] = ["SetPrivateData", "SetPrivateDataInterface", "GetPrivateData", "GetParent"];
+const CHILD: [&str; 4] = ["GetDevice", "GetPrivateData", "SetPrivateData", "SetPrivateDataInterface"];
+
+fn join(parts: &[&[&'static str]]) -> Vec<&'static str> {
+    parts.iter().flat_map(|p| p.iter().copied()).collect()
+}
+
+/// Each interface's methods after IUnknown's, in vtable order.
+pub fn methods(kind: Kind) -> Vec<&'static str> {
+    match kind {
+        Kind::Factory => join(&[
+            &OBJECT,
+            &["EnumAdapters", "MakeWindowAssociation", "GetWindowAssociation", "CreateSwapChain", "CreateSoftwareAdapter"],
+            // IDXGIFactory1
+            &["EnumAdapters1", "IsCurrent"],
+            // IDXGIFactory2
+            &[
+                "IsWindowedStereoEnabled",
+                "CreateSwapChainForHwnd",
+                "CreateSwapChainForCoreWindow",
+                "GetSharedResourceAdapterLuid",
+                "RegisterStereoStatusWindow",
+                "RegisterStereoStatusEvent",
+                "UnregisterStereoStatus",
+                "RegisterOcclusionStatusWindow",
+                "RegisterOcclusionStatusEvent",
+                "UnregisterOcclusionStatus",
+                "CreateSwapChainForComposition",
+            ],
+        ]),
+        Kind::Adapter => join(&[&OBJECT, &["EnumOutputs", "GetDesc", "CheckInterfaceSupport", "GetDesc1", "GetDesc2"]]),
+        Kind::Output => join(&[
+            &OBJECT,
+            &[
+                "GetDesc",
+                "GetDisplayModeList",
+                "FindClosestMatchingMode",
+                "WaitForVBlank",
+                "TakeOwnership",
+                "ReleaseOwnership",
+                "GetGammaControlCapabilities",
+                "SetGammaControl",
+                "GetGammaControl",
+                "SetDisplaySurface",
+                "GetDisplaySurfaceData",
+                "GetFrameStatistics",
+            ],
+        ]),
+        Kind::DxgiDevice => join(&[
+            &OBJECT,
+            &["GetAdapter", "CreateSurface", "QueryResourceResidency", "SetGPUThreadPriority", "GetGPUThreadPriority"],
+            &["SetMaximumFrameLatency", "GetMaximumFrameLatency"],
+        ]),
+        Kind::SwapChain => join(&[
+            &OBJECT,
+            &["GetDevice"],
+            &[
+                "Present",
+                "GetBuffer",
+                "SetFullscreenState",
+                "GetFullscreenState",
+                "GetDesc",
+                "ResizeBuffers",
+                "ResizeTarget",
+                "GetContainingOutput",
+                "GetFrameStatistics",
+                "GetLastPresentCount",
+            ],
+            // IDXGISwapChain1
+            &[
+                "GetDesc1",
+                "GetFullscreenDesc",
+                "GetHwnd",
+                "GetCoreWindow",
+                "Present1",
+                "IsTemporaryMonoSupported",
+                "GetRestrictToOutput",
+                "SetBackgroundColor",
+                "GetBackgroundColor",
+                "SetRotation",
+                "GetRotation",
+            ],
+        ]),
+        Kind::Device => vec![
+            "CreateBuffer",
+            "CreateTexture1D",
+            "CreateTexture2D",
+            "CreateTexture3D",
+            "CreateShaderResourceView",
+            "CreateUnorderedAccessView",
+            "CreateRenderTargetView",
+            "CreateDepthStencilView",
+            "CreateInputLayout",
+            "CreateVertexShader",
+            "CreateGeometryShader",
+            "CreateGeometryShaderWithStreamOutput",
+            "CreatePixelShader",
+            "CreateHullShader",
+            "CreateDomainShader",
+            "CreateComputeShader",
+            "CreateClassLinkage",
+            "CreateBlendState",
+            "CreateDepthStencilState",
+            "CreateRasterizerState",
+            "CreateSamplerState",
+            "CreateQuery",
+            "CreatePredicate",
+            "CreateCounter",
+            "CreateDeferredContext",
+            "OpenSharedResource",
+            "CheckFormatSupport",
+            "CheckMultisampleQualityLevels",
+            "CheckCounterInfo",
+            "CheckCounter",
+            "CheckFeatureSupport",
+            "GetPrivateData",
+            "SetPrivateData",
+            "SetPrivateDataInterface",
+            "GetFeatureLevel",
+            "GetCreationFlags",
+            "GetDeviceRemovedReason",
+            "GetImmediateContext",
+            "SetExceptionMode",
+            "GetExceptionMode",
+        ],
+        Kind::Context => join(&[
+            &CHILD,
+            &[
+                "VSSetConstantBuffers",
+                "PSSetShaderResources",
+                "PSSetShader",
+                "PSSetSamplers",
+                "VSSetShader",
+                "DrawIndexed",
+                "Draw",
+                "Map",
+                "Unmap",
+                "PSSetConstantBuffers",
+                "IASetInputLayout",
+                "IASetVertexBuffers",
+                "IASetIndexBuffer",
+                "DrawIndexedInstanced",
+                "DrawInstanced",
+                "GSSetConstantBuffers",
+                "GSSetShader",
+                "IASetPrimitiveTopology",
+                "VSSetShaderResources",
+                "VSSetSamplers",
+                "Begin",
+                "End",
+                "GetData",
+                "SetPredication",
+                "GSSetShaderResources",
+                "GSSetSamplers",
+                "OMSetRenderTargets",
+                "OMSetRenderTargetsAndUnorderedAccessViews",
+                "OMSetBlendState",
+                "OMSetDepthStencilState",
+                "SOSetTargets",
+                "DrawAuto",
+                "DrawIndexedInstancedIndirect",
+                "DrawInstancedIndirect",
+                "Dispatch",
+                "DispatchIndirect",
+                "RSSetState",
+                "RSSetViewports",
+                "RSSetScissorRects",
+                "CopySubresourceRegion",
+                "CopyResource",
+                "UpdateSubresource",
+                "CopyStructureCount",
+                "ClearRenderTargetView",
+                "ClearUnorderedAccessViewUint",
+                "ClearUnorderedAccessViewFloat",
+                "ClearDepthStencilView",
+                "GenerateMips",
+                "SetResourceMinLOD",
+                "GetResourceMinLOD",
+                "ResolveSubresource",
+                "ExecuteCommandList",
+                "HSSetShaderResources",
+                "HSSetShader",
+                "HSSetSamplers",
+                "HSSetConstantBuffers",
+                "DSSetShaderResources",
+                "DSSetShader",
+                "DSSetSamplers",
+                "DSSetConstantBuffers",
+                "CSSetShaderResources",
+                "CSSetUnorderedAccessViews",
+                "CSSetShader",
+                "CSSetSamplers",
+                "CSSetConstantBuffers",
+                "VSGetConstantBuffers",
+                "PSGetShaderResources",
+                "PSGetShader",
+                "PSGetSamplers",
+                "VSGetShader",
+                "PSGetConstantBuffers",
+                "IAGetInputLayout",
+                "IAGetVertexBuffers",
+                "IAGetIndexBuffer",
+                "GSGetConstantBuffers",
+                "GSGetShader",
+                "IAGetPrimitiveTopology",
+                "VSGetShaderResources",
+                "VSGetSamplers",
+                "GetPredication",
+                "GSGetShaderResources",
+                "GSGetSamplers",
+                "OMGetRenderTargets",
+                "OMGetRenderTargetsAndUnorderedAccessViews",
+                "OMGetBlendState",
+                "OMGetDepthStencilState",
+                "SOGetTargets",
+                "RSGetState",
+                "RSGetViewports",
+                "RSGetScissorRects",
+                "HSGetShaderResources",
+                "HSGetShader",
+                "HSGetSamplers",
+                "HSGetConstantBuffers",
+                "DSGetShaderResources",
+                "DSGetShader",
+                "DSGetSamplers",
+                "DSGetConstantBuffers",
+                "CSGetShaderResources",
+                "CSGetUnorderedAccessViews",
+                "CSGetShader",
+                "CSGetSamplers",
+                "CSGetConstantBuffers",
+                "ClearState",
+                "Flush",
+                "GetType",
+                "GetContextFlags",
+                "FinishCommandList",
+            ],
+        ]),
+        Kind::Buffer | Kind::Texture1D | Kind::Texture2D | Kind::Texture3D => {
+            join(&[&CHILD, &["GetType", "SetEvictionPriority", "GetEvictionPriority", "GetDesc"]])
+        }
+        Kind::RenderTargetView | Kind::DepthStencilView | Kind::ShaderResourceView | Kind::UnorderedAccessView => {
+            join(&[&CHILD, &["GetResource", "GetDesc"]])
+        }
+        Kind::BlendState | Kind::DepthStencilState | Kind::RasterizerState | Kind::SamplerState => join(&[&CHILD, &["GetDesc"]]),
+        Kind::Query => join(&[&CHILD, &["GetDataSize", "GetDesc"]]),
+        Kind::ClassLinkage => join(&[&CHILD, &["GetClassInstance", "CreateClassInstance"]]),
+        Kind::InputLayout
+        | Kind::VertexShader
+        | Kind::PixelShader
+        | Kind::GeometryShader
+        | Kind::HullShader
+        | Kind::DomainShader
+        | Kind::ComputeShader => CHILD.to_vec(),
+    }
+}
+
+pub const IUNKNOWN: &str = "00000000-0000-0000-c000-000000000046";
+pub const IDXGIOBJECT: &str = "aec22fb8-76f3-4639-9be0-28eb43a67a2e";
+pub const IDXGIDEVICE: &str = "54ec77fa-1377-44e6-8c32-88fd5f44c84c";
+pub const IDXGIDEVICE1: &str = "77db970f-6276-48ba-ba28-070143b4392c";
+pub const ID3D11DEVICE: &str = "db6f6ddb-ac77-4e88-8253-819df9bbf140";
+pub const ID3D11DEVICECHILD: &str = "1841e5c8-16b0-489b-bcc8-44cfb0d5deae";
+pub const ID3D11RESOURCE: &str = "dc8e63f3-d12b-4952-b47b-5e45026a862d";
+pub const ID3D11VIEW: &str = "839d1216-bb2e-412b-b7f4-a9dbebe08ed1";
+pub const ID3D11ASYNCHRONOUS: &str = "4b35d0cd-1e15-4258-9c98-1b1333f6dd3b";
+pub const IDXGIFACTORY: &str = "7b7166ec-21c7-44ae-b21a-c9ae321ae369";
+pub const IDXGIFACTORY1: &str = "770aae78-f26f-4dba-a829-253c83d1b387";
+pub const IDXGIFACTORY2: &str = "50c83a1c-e072-4c48-87b0-3630fa36a6d0";
+pub const IDXGIADAPTER: &str = "2411e7e1-12ac-4ccf-bd14-9798e8534dc0";
+pub const IDXGIADAPTER1: &str = "29038f61-3839-4626-91fd-086879011a05";
+pub const IDXGIADAPTER2: &str = "0aa1ae0a-fa0e-4b84-8644-e05ff8e5acb5";
+pub const ID3D11TEXTURE2D: &str = "6f15aaf2-d208-4e89-9ab4-489535d34f9c";
+
+/// The interfaces an object answers QueryInterface for with itself.
+pub fn interfaces(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Factory => &[IDXGIOBJECT, IDXGIFACTORY, IDXGIFACTORY1, IDXGIFACTORY2],
+        Kind::Adapter => &[IDXGIOBJECT, IDXGIADAPTER, IDXGIADAPTER1, IDXGIADAPTER2],
+        Kind::Output => &[IDXGIOBJECT, "ae02eedb-c735-4690-8d52-5a8dc20213aa"],
+        Kind::Device => &[ID3D11DEVICE],
+        Kind::DxgiDevice => &[IDXGIOBJECT, IDXGIDEVICE, IDXGIDEVICE1],
+        Kind::Context => &[ID3D11DEVICECHILD, "c0bfa96c-e089-44fb-8eaf-26f8796190da"],
+        Kind::SwapChain => &[
+            IDXGIOBJECT,
+            "3d3e0379-f9de-4d58-bb6c-18d62992f1a6", // IDXGIDeviceSubObject
+            "310d36a0-d2e7-4c0a-aa04-6a9d23b8886a", // IDXGISwapChain
+            "790a45f7-0d42-4876-983a-0a55cfe6f4aa", // IDXGISwapChain1
+        ],
+        Kind::Buffer => &[ID3D11DEVICECHILD, ID3D11RESOURCE, "48570b85-d1ee-4fcd-a250-eb350722b037"],
+        Kind::Texture1D => &[ID3D11DEVICECHILD, ID3D11RESOURCE, "f8fb5c27-c6b3-4f75-a4c8-439af2ef564c"],
+        Kind::Texture2D => &[ID3D11DEVICECHILD, ID3D11RESOURCE, ID3D11TEXTURE2D],
+        Kind::Texture3D => &[ID3D11DEVICECHILD, ID3D11RESOURCE, "037e866e-f56d-4357-a8af-9dabbe6e250e"],
+        Kind::RenderTargetView => &[ID3D11DEVICECHILD, ID3D11VIEW, "dfdba067-0b8d-4865-875b-d7b4516cc164"],
+        Kind::DepthStencilView => &[ID3D11DEVICECHILD, ID3D11VIEW, "9fdac92a-1876-48c3-afad-25b94f84a9b6"],
+        Kind::ShaderResourceView => &[ID3D11DEVICECHILD, ID3D11VIEW, "b0e06fe0-8192-4e1a-b1ca-36d7414710b2"],
+        Kind::UnorderedAccessView => &[ID3D11DEVICECHILD, ID3D11VIEW, "28acf509-7f5c-48f6-8611-f316010a6380"],
+        Kind::InputLayout => &[ID3D11DEVICECHILD, "e4819ddc-4cf0-4025-bd26-5de82a3e07b7"],
+        Kind::VertexShader => &[ID3D11DEVICECHILD, "3b301d64-d678-4289-8897-22f8928b72f3"],
+        Kind::PixelShader => &[ID3D11DEVICECHILD, "ea82e40d-51dc-4f33-93d4-db7c9125ae8c"],
+        Kind::GeometryShader => &[ID3D11DEVICECHILD, "38325b96-effb-4022-ba02-2e795b70275c"],
+        Kind::HullShader => &[ID3D11DEVICECHILD, "8e5c6061-628a-4c8e-8264-bbe45cb3d5dd"],
+        Kind::DomainShader => &[ID3D11DEVICECHILD, "f582c508-0f36-490c-9977-31eece268cfa"],
+        Kind::ComputeShader => &[ID3D11DEVICECHILD, "4f5b196e-c2bd-495e-bd01-1fded38e4969"],
+        Kind::BlendState => &[ID3D11DEVICECHILD, "75b68faa-347d-4159-8f45-a0640f01cd9a"],
+        Kind::DepthStencilState => &[ID3D11DEVICECHILD, "03823efb-8d8f-4e1c-9aa2-f64bb2cbfdf1"],
+        Kind::RasterizerState => &[ID3D11DEVICECHILD, "9bb4ab81-ab1a-4d8f-b506-fc04200b6ee7"],
+        Kind::SamplerState => &[ID3D11DEVICECHILD, "da6fea51-564c-4487-9810-f0d0f9b4e3a5"],
+        Kind::Query => &[ID3D11DEVICECHILD, ID3D11ASYNCHRONOUS, "d6c00747-87b7-425e-b84d-44d108560afd"],
+        Kind::ClassLinkage => &[ID3D11DEVICECHILD, "ddf57cba-9543-46e4-a12b-f207a0fe7fed"],
+    }
+}
+
+pub fn prefix(kind: Kind) -> String {
+    format!("D3D_{kind:?}_")
+}
+
+/// The exported functions.
+pub const EXPORTS: [&str; 6] = [
+    "D3D11CreateDevice",
+    "D3D11CreateDeviceAndSwapChain",
+    "CreateDXGIFactory",
+    "CreateDXGIFactory1",
+    "CreateDXGIFactory2",
+    "DXGIGetDebugInterface1",
+];
+
+/// Every method's thunk name (`D3D_<Kind>_<Method>`).
+pub fn entry_names() -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for kind in KINDS {
+        for method in UNKNOWN.iter().copied().chain(methods(kind)) {
+            names.push(format!("{}{method}", prefix(kind)));
+        }
+    }
+    names
+}
+
+pub fn kind_named(name: &str) -> Option<Kind> {
+    KINDS.into_iter().find(|k| format!("{k:?}") == name)
+}
+
+/// A GUID as written (`aec22fb8-76f3-...`) in its in-memory layout.
+pub fn guid_bytes(text: &str) -> [u8; 16] {
+    let hex: String = text.chars().filter(|c| *c != '-').collect();
+    let byte = |i: usize| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap_or(0);
+    let mut out = [0u8; 16];
+    out[..4].copy_from_slice(&[byte(3), byte(2), byte(1), byte(0)]);
+    out[4..6].copy_from_slice(&[byte(5), byte(4)]);
+    out[6..8].copy_from_slice(&[byte(7), byte(6)]);
+    for (i, slot) in out.iter_mut().enumerate().skip(8) {
+        *slot = byte(i);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vtables_are_as_long_as_the_sdk_says() {
+        // Method counts with IUnknown's (mingw-w64's d3d11.h, dxgi1_2.h).
+        let total = |k| 3 + methods(k).len();
+        assert_eq!(total(Kind::Device), 43);
+        assert_eq!(total(Kind::Context), 115);
+        assert_eq!(total(Kind::Factory), 25);
+        assert_eq!(total(Kind::Adapter), 12);
+        assert_eq!(total(Kind::Output), 19);
+        assert_eq!(total(Kind::SwapChain), 29);
+        assert_eq!(total(Kind::DxgiDevice), 14);
+        assert_eq!(total(Kind::Texture2D), 11);
+        assert_eq!(total(Kind::RenderTargetView), 9);
+        assert_eq!(total(Kind::SamplerState), 8);
+        assert_eq!(total(Kind::Query), 9);
+        assert_eq!(total(Kind::VertexShader), 7);
+    }
+
+    #[test]
+    fn methods_sit_where_programs_call_them() {
+        let at = |k, m: &str| 3 + methods(k).iter().position(|x| *x == m).unwrap();
+        assert_eq!(at(Kind::Device, "CreateBuffer"), 3);
+        assert_eq!(at(Kind::Device, "GetImmediateContext"), 40);
+        assert_eq!(at(Kind::Context, "Draw"), 13);
+        assert_eq!(at(Kind::Context, "OMSetRenderTargets"), 33);
+        assert_eq!(at(Kind::Context, "ClearRenderTargetView"), 50);
+        assert_eq!(at(Kind::Context, "ClearState"), 110);
+        assert_eq!(at(Kind::SwapChain, "Present"), 8);
+        assert_eq!(at(Kind::SwapChain, "GetBuffer"), 9);
+        assert_eq!(at(Kind::Factory, "CreateSwapChainForHwnd"), 15);
+    }
+
+    #[test]
+    fn guids_are_laid_out_as_in_memory() {
+        assert_eq!(
+            guid_bytes(ID3D11TEXTURE2D),
+            [0xf2, 0xaa, 0x15, 0x6f, 0x08, 0xd2, 0x89, 0x4e, 0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c]
+        );
+    }
+}

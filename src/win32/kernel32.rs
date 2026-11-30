@@ -105,6 +105,8 @@ fn system_module(name: &str) -> Option<u32> {
         "msftedit" => 0xBE74_0000,
         // The C runtime by its own name (the .NET runtime's P/Invokes).
         "ucrtbase" => 0xBE70_0000,
+        "opengl32" => 0xBE40_0000,
+        "glu32" => 0xBE3C_0000,
         _ => return None,
     })
 }
@@ -197,6 +199,8 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE78_0000 => "RICHED20.dll",
         0xBE74_0000 => "MSFTEDIT.dll",
         0xBE70_0000 => "ucrtbase.dll",
+        0xBE40_0000 => "OPENGL32.dll",
+        0xBE3C_0000 => "GLU32.dll",
         _ => return None,
     })
 }

@@ -1,0 +1,116 @@
+//! Texture filtering shared by OpenGL and Direct3D: texel addressing
+//! (repeat, mirror, clamp, border) and nearest or bilinear filtering of a
+//! 2D image whose texels the caller fetches.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+/// What happens to coordinates outside [0, 1].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Address {
+    Wrap,
+    Mirror,
+    Clamp,
+    /// Outside, the border colour.
+    Border,
+    /// Mirrored once, then clamped.
+    MirrorOnce,
+}
+
+impl Address {
+    /// Direct3D's D3D11_TEXTURE_ADDRESS_MODE (1 wrap .. 5 mirror once).
+    pub fn from_d3d(mode: u32) -> Address {
+        match mode {
+            2 => Address::Mirror,
+            3 => Address::Clamp,
+            4 => Address::Border,
+            5 => Address::MirrorOnce,
+            _ => Address::Wrap,
+        }
+    }
+
+    /// OpenGL's GL_REPEAT, GL_CLAMP, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_BORDER,
+    /// GL_MIRRORED_REPEAT.
+    pub fn from_gl(mode: u32) -> Address {
+        match mode {
+            0x2900 | 0x812F => Address::Clamp,
+            0x812D => Address::Border,
+            0x8370 => Address::Mirror,
+            _ => Address::Wrap,
+        }
+    }
+}
+
+/// Texel `i` of `size` under the addressing mode; None for the border.
+pub fn address(i: i32, size: i32, mode: Address) -> Option<i32> {
+    if size <= 0 {
+        return None;
+    }
+    Some(match mode {
+        Address::Wrap => i.rem_euclid(size),
+        Address::Clamp => i.clamp(0, size - 1),
+        Address::Border => {
+            if i < 0 || i >= size {
+                return None;
+            }
+            i
+        }
+        Address::Mirror => {
+            let period = i.rem_euclid(2 * size);
+            if period < size {
+                period
+            } else {
+                2 * size - 1 - period
+            }
+        }
+        Address::MirrorOnce => {
+            let i = if i < 0 { -1 - i } else { i };
+            i.clamp(0, size - 1)
+        }
+    })
+}
+
+/// How a sampler filters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sampler {
+    pub linear: bool,
+    pub address_u: Address,
+    pub address_v: Address,
+    pub border: [f32; 4],
+}
+
+impl Default for Sampler {
+    fn default() -> Self {
+        Self { linear: true, address_u: Address::Wrap, address_v: Address::Wrap, border: [0.0; 4] }
+    }
+}
+
+/// Sample a `width` x `height` image at normalized (u, v); `fetch` reads
+/// texel (x, y).
+pub fn sample_2d(sampler: &Sampler, width: i32, height: i32, u: f32, v: f32, fetch: &dyn Fn(i32, i32) -> [f32; 4]) -> [f32; 4] {
+    if width <= 0 || height <= 0 || !u.is_finite() || !v.is_finite() {
+        return sampler.border;
+    }
+    let texel = |x: i32, y: i32| match (address(x, width, sampler.address_u), address(y, height, sampler.address_v)) {
+        (Some(x), Some(y)) => fetch(x, y),
+        _ => sampler.border,
+    };
+    let (x, y) = (u * width as f32, v * height as f32);
+    if !sampler.linear {
+        return texel(x.floor() as i32, y.floor() as i32);
+    }
+    let (x, y) = (x - 0.5, y - 0.5);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let (x0, y0) = (x0 as i32, y0 as i32);
+    let (a, b, c, d) = (texel(x0, y0), texel(x0 + 1, y0), texel(x0, y0 + 1), texel(x0 + 1, y0 + 1));
+    let mut out = [0.0; 4];
+    for i in 0..4 {
+        let top = a[i] + (b[i] - a[i]) * fx;
+        let bottom = c[i] + (d[i] - c[i]) * fx;
+        out[i] = top + (bottom - top) * fy;
+    }
+    out
+}

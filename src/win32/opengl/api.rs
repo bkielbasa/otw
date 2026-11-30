@@ -1,0 +1,1414 @@
+//! The OpenGL, WGL and GLU entry points: arguments read by signature,
+//! guest memory read into commands for the context (`context`), contexts
+//! made current per thread, and frames shown in their windows.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::HashMap;
+
+use super::context::{self as gl, Cmd, Context, GlVertex};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+/// The DLLs served here.
+pub fn handles(dll: &str, name: &str) -> bool {
+    let dll = dll.rsplit(['\\', '/']).next().unwrap_or(dll);
+    if dll.eq_ignore_ascii_case("opengl32.dll") || dll.eq_ignore_ascii_case("opengl32") {
+        return signature(name).is_some();
+    }
+    if dll.eq_ignore_ascii_case("glu32.dll") || dll.eq_ignore_ascii_case("glu32") {
+        return name.starts_with("glu") && signature(name).is_some();
+    }
+    if dll.eq_ignore_ascii_case("gdi32.dll") || dll.eq_ignore_ascii_case("gdi32") {
+        return matches!(name, "ChoosePixelFormat" | "DescribePixelFormat" | "GetPixelFormat" | "SetPixelFormat" | "SwapBuffers");
+    }
+    false
+}
+
+/// A function's arguments: `i` an integer, handle or pointer, `f` a float,
+/// `d` a double.
+pub fn signature(name: &str) -> Option<&'static str> {
+    if let Some(sig) = family_signature(name) {
+        return Some(sig);
+    }
+    Some(match name {
+        // WGL and GDI32.
+        "wglCreateContext" | "wglDeleteContext" | "wglGetProcAddress" | "wglSwapBuffers" | "wglGetPixelFormat" => "i",
+        "wglMakeCurrent" | "wglShareLists" | "wglCreateLayerContext" | "wglSwapLayerBuffers" | "wglChoosePixelFormat" => "ii",
+        "wglGetCurrentContext" | "wglGetCurrentDC" | "wglGetSwapIntervalEXT" | "wglGetExtensionsStringEXT" => "",
+        "wglCopyContext" | "wglSetPixelFormat" | "wglRealizeLayerPalette" => "iii",
+        "wglDescribePixelFormat" | "wglUseFontBitmapsA" | "wglUseFontBitmapsW" => "iiii",
+        "wglUseFontOutlinesA" | "wglUseFontOutlinesW" => "iiiiffii",
+        "wglDescribeLayerPlane" | "wglGetLayerPaletteEntries" | "wglSetLayerPaletteEntries" => "iiiii",
+        "wglSwapIntervalEXT" | "wglGetExtensionsStringARB" => "i",
+        "ChoosePixelFormat" => "ii",
+        "DescribePixelFormat" => "iiii",
+        "GetPixelFormat" | "SwapBuffers" => "i",
+        "SetPixelFormat" => "iii",
+        // OpenGL 1.1.
+        "glBegin" | "glCallList" | "glClear" | "glClearStencil" | "glCullFace" | "glDepthFunc" | "glDepthMask"
+        | "glDisable" | "glEnable" | "glDisableClientState" | "glEnableClientState" | "glDrawBuffer" | "glReadBuffer"
+        | "glFrontFace" | "glGenLists" | "glGetString" | "glIsEnabled" | "glIsList" | "glIsTexture" | "glListBase"
+        | "glLoadMatrixd" | "glLoadMatrixf" | "glMultMatrixd" | "glMultMatrixf" | "glMatrixMode" | "glShadeModel"
+        | "glStencilMask" | "glIndexMask" | "glArrayElement" | "glEdgeFlag" | "glEdgeFlagv" | "glLogicOp"
+        | "glPolygonStipple" | "glGetPolygonStipple" | "glPushAttrib" | "glPushClientAttrib" | "glPushName"
+        | "glLoadName" | "glRenderMode" | "glEvalPoint1" | "glBlendEquation" | "glActiveTexture"
+        | "glClientActiveTexture" | "glBlendEquationEXT" | "glActiveTextureARB" | "glClientActiveTextureARB" => "i",
+        "glEnd" | "glEndList" | "glFinish" | "glFlush" | "glGetError" | "glInitNames" | "glLoadIdentity"
+        | "glPopAttrib" | "glPopClientAttrib" | "glPopMatrix" | "glPopName" | "glPushMatrix" => "",
+        "glAlphaFunc" | "glAccum" | "glFogf" | "glLightModelf" | "glPixelStoref" | "glPixelTransferf" => "if",
+        "glBindTexture" | "glBlendFunc" | "glColorMaterial" | "glDeleteLists" | "glDeleteTextures" | "glFogfv"
+        | "glFogi" | "glFogiv" | "glGenTextures" | "glGetBooleanv" | "glGetClipPlane" | "glGetDoublev"
+        | "glGetFloatv" | "glGetIntegerv" | "glGetPointerv" | "glHint" | "glLightModelfv" | "glLightModeli"
+        | "glLightModeliv" | "glLineStipple" | "glNewList" | "glPixelStorei" | "glPixelTransferi"
+        | "glPolygonMode" | "glSelectBuffer" | "glClipPlane" | "glEdgeFlagPointer" | "glEvalPoint2"
+        | "glGetPixelMapfv" | "glGetPixelMapuiv" | "glGetPixelMapusv" | "glBindTextureEXT" => "ii",
+        "glAreTexturesResident" | "glCallLists" | "glDrawArrays" | "glGetLightfv" | "glGetLightiv"
+        | "glGetMaterialfv" | "glGetMaterialiv" | "glGetTexEnvfv" | "glGetTexEnviv" | "glGetTexGendv"
+        | "glGetTexGenfv" | "glGetTexGeniv" | "glGetTexParameterfv" | "glGetTexParameteriv" | "glIndexPointer"
+        | "glInterleavedArrays" | "glLightfv" | "glLighti" | "glLightiv" | "glMaterialfv" | "glMateriali"
+        | "glMaterialiv" | "glNormalPointer" | "glPrioritizeTextures" | "glStencilFunc" | "glStencilOp"
+        | "glTexEnvfv" | "glTexEnvi" | "glTexEnviv" | "glTexGendv" | "glTexGenfv" | "glTexGeni" | "glTexGeniv"
+        | "glTexParameterfv" | "glTexParameteri" | "glTexParameteriv" | "glFeedbackBuffer" | "glEvalMesh1"
+        | "glGetMapdv" | "glGetMapfv" | "glGetMapiv" | "glPixelMapfv" | "glPixelMapuiv" | "glPixelMapusv"
+        | "glDrawArraysEXT" => "iii",
+        "glLightf" | "glMaterialf" | "glTexEnvf" | "glTexGenf" | "glTexParameterf" => "iif",
+        "glTexGend" => "iid",
+        "glClearColor" | "glClearAccum" | "glRotatef" | "glBlendColor" | "glBlendColorEXT" => "ffff",
+        "glRotated" => "dddd",
+        "glClearDepth" => "d",
+        "glClearIndex" | "glLineWidth" | "glPointSize" | "glPassThrough" => "f",
+        "glColorMask" | "glColorPointer" | "glDrawElements" | "glScissor" | "glTexCoordPointer" | "glVertexPointer"
+        | "glViewport" | "glGetTexLevelParameterfv" | "glGetTexLevelParameteriv" | "glBlendFuncSeparate" => "iiii",
+        "glCopyPixels" | "glDrawPixels" | "glEvalMesh2" | "glGetTexImage" => "iiiii",
+        "glDrawRangeElements" | "glCopyTexSubImage1D" => "iiiiii",
+        "glCopyTexImage1D" | "glTexSubImage1D" | "glReadPixels" => "iiiiiii",
+        "glCopyTexImage2D" | "glCopyTexSubImage2D" | "glTexImage1D" => "iiiiiiii",
+        "glTexImage2D" | "glTexSubImage2D" => "iiiiiiiii",
+        "glBitmap" => "iiffffi",
+        "glDepthRange" => "dd",
+        "glFrustum" | "glOrtho" => "dddddd",
+        "glPixelZoom" | "glPolygonOffset" => "ff",
+        "glScaled" | "glTranslated" => "ddd",
+        "glScalef" | "glTranslatef" => "fff",
+        "glMapGrid1d" => "idd",
+        "glMapGrid1f" => "iff",
+        "glMapGrid2d" => "iddidd",
+        "glMapGrid2f" => "iffiff",
+        "glMap1d" => "iddiii",
+        "glMap1f" => "iffiii",
+        "glMap2d" => "iddiiddiii",
+        "glMap2f" => "iffiiffiii",
+        // GLU.
+        "gluPerspective" | "gluOrtho2D" => "dddd",
+        "gluLookAt" => "ddddddddd",
+        "gluBuild2DMipmaps" => "iiiiiii",
+        "gluBuild1DMipmaps" => "iiiiii",
+        "gluScaleImage" => "iiiiiiiii",
+        "gluErrorString" | "gluGetString" | "gluDeleteQuadric" | "gluErrorUnicodeStringEXT" => "i",
+        "gluNewQuadric" => "",
+        "gluQuadricNormals" | "gluQuadricTexture" | "gluQuadricDrawStyle" | "gluQuadricOrientation" => "ii",
+        "gluSphere" => "idii",
+        "gluCylinder" => "idddii",
+        "gluDisk" => "iddii",
+        "gluPartialDisk" => "iddiidd",
+        "gluProject" | "gluUnProject" => "dddiiiiii",
+        _ => return None,
+    })
+}
+
+/// glVertex, glColor, glTexCoord, glNormal, glRasterPos, glIndex,
+/// glEvalCoord and glRect in each of their forms: `glColor3ub`,
+/// `glVertex3fv`...
+fn family_signature(name: &str) -> Option<&'static str> {
+    let (family, rest) = family_of(name)?;
+    let count = rest.chars().next()?.to_digit(10)? as usize;
+    let rest = &rest[1..];
+    let (kind, pointer) = match rest.strip_suffix('v') {
+        Some(kind) => (kind, true),
+        None => (rest, false),
+    };
+    if !matches!(kind, "b" | "d" | "f" | "i" | "s" | "ub" | "ui" | "us") {
+        return None;
+    }
+    let counts: &[usize] = match family {
+        "glVertex" | "glRasterPos" => &[2, 3, 4],
+        "glColor" => &[3, 4],
+        "glTexCoord" => &[1, 2, 3, 4],
+        "glNormal" => &[3],
+        "glEvalCoord" => &[1, 2],
+        "glRect" => &[0],
+        _ => return None,
+    };
+    if family == "glRect" {
+        // glRectf(x1, y1, x2, y2), glRectfv(v1, v2): no count in the name.
+        return Some(match (kind, pointer) {
+            (_, true) => "ii",
+            ("d", false) => "dddd",
+            ("f", false) => "ffff",
+            _ => "iiii",
+        });
+    }
+    if !counts.contains(&count) {
+        return None;
+    }
+    if pointer {
+        return Some("i");
+    }
+    let one = match kind {
+        "d" => 'd',
+        "f" => 'f',
+        _ => 'i',
+    };
+    Some(match (one, count) {
+        ('d', 1) => "d",
+        ('d', 2) => "dd",
+        ('d', 3) => "ddd",
+        ('d', 4) => "dddd",
+        ('f', 1) => "f",
+        ('f', 2) => "ff",
+        ('f', 3) => "fff",
+        ('f', 4) => "ffff",
+        (_, 1) => "i",
+        (_, 2) => "ii",
+        (_, 3) => "iii",
+        _ => "iiii",
+    })
+}
+
+/// The family and what follows it in the name.
+fn family_of(name: &str) -> Option<(&'static str, &str)> {
+    // glRect has no count: "glRectf" is read as "0f".
+    if let Some(rest) = name.strip_prefix("glRect") {
+        return Some(("glRect", leak_zero(rest))).filter(|(_, rest)| !rest.is_empty());
+    }
+    for family in ["glVertex", "glColor", "glTexCoord", "glNormal", "glRasterPos", "glEvalCoord"] {
+        if let Some(rest) = name.strip_prefix(family) {
+            return Some((family, rest));
+        }
+    }
+    None
+}
+
+/// "f" as "0f" (glRect's count-less names in the family parser's shape).
+fn leak_zero(rest: &str) -> &str {
+    match rest {
+        "d" => "0d",
+        "dv" => "0dv",
+        "f" => "0f",
+        "fv" => "0fv",
+        "i" => "0i",
+        "iv" => "0iv",
+        "s" => "0s",
+        "sv" => "0sv",
+        _ => "",
+    }
+}
+
+/// Stack slots a 32-bit caller pushes (a double is two).
+fn slots(sig: &str) -> usize {
+    sig.chars().map(|c| if c == 'd' { 2 } else { 1 }).sum()
+}
+
+/// The argument count the loader pops (32-bit) or reads (x64).
+pub fn arg_count(name: &str, x64: bool) -> Option<usize> {
+    let sig = signature(name)?;
+    Some(if x64 { sig.len() } else { slots(sig) })
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Value {
+    Int(u64),
+    Float(f32),
+    Double(f64),
+}
+
+/// Arguments read by signature.
+struct Args(Vec<Value>);
+
+impl Args {
+    fn read(sig: &str, raw: &[u64], x64: bool, memory: &mut dyn GuestMemory) -> Args {
+        let mut values = Vec::with_capacity(sig.len());
+        let mut slot = 0usize;
+        for (index, kind) in sig.chars().enumerate() {
+            let raw_at = |i: usize| raw.get(i).copied().unwrap_or(0);
+            let value = if x64 {
+                match kind {
+                    'f' if index < 4 => Value::Float(f32::from_bits(memory.xmm(index) as u32)),
+                    'd' if index < 4 => Value::Double(f64::from_bits(memory.xmm(index))),
+                    'f' => Value::Float(f32::from_bits(raw_at(index) as u32)),
+                    'd' => Value::Double(f64::from_bits(raw_at(index))),
+                    _ => Value::Int(raw_at(index)),
+                }
+            } else {
+                match kind {
+                    'f' => Value::Float(f32::from_bits(raw_at(slot) as u32)),
+                    'd' => {
+                        let bits = (raw_at(slot) & 0xFFFF_FFFF) | (raw_at(slot + 1) << 32);
+                        slot += 1;
+                        Value::Double(f64::from_bits(bits))
+                    }
+                    _ => Value::Int(raw_at(slot) & 0xFFFF_FFFF),
+                }
+            };
+            slot += 1;
+            values.push(value);
+        }
+        Args(values)
+    }
+
+    fn u(&self, i: usize) -> u32 {
+        match self.0.get(i) {
+            Some(Value::Int(v)) => *v as u32,
+            Some(Value::Float(f)) => *f as i32 as u32,
+            Some(Value::Double(d)) => *d as i32 as u32,
+            None => 0,
+        }
+    }
+
+    fn i(&self, i: usize) -> i32 {
+        self.u(i) as i32
+    }
+
+    fn f(&self, i: usize) -> f32 {
+        self.d(i) as f32
+    }
+
+    fn d(&self, i: usize) -> f64 {
+        match self.0.get(i) {
+            Some(Value::Int(v)) => *v as u32 as i32 as f64,
+            Some(Value::Float(f)) => *f as f64,
+            Some(Value::Double(d)) => *d,
+            None => 0.0,
+        }
+    }
+}
+
+/// Client-side state of a context: arrays and pixel storage.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Client {
+    vertex: Array,
+    color: Array,
+    texcoord: Array,
+    normal: Array,
+    pub(super) unpack_alignment: u32,
+    pack_alignment: u32,
+    pub(super) unpack_row_length: u32,
+    list_base: u32,
+    next_list: u32,
+    next_texture: u32,
+    attribs: Vec<Context>,
+    /// Single-buffered: glFlush shows the picture.
+    single_buffered: bool,
+    swap_interval: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Array {
+    enabled: bool,
+    size: u32,
+    kind: u32,
+    stride: u32,
+    pointer: u32,
+}
+
+const GL_VERTEX_ARRAY: u32 = 0x8074;
+const GL_NORMAL_ARRAY: u32 = 0x8075;
+const GL_COLOR_ARRAY: u32 = 0x8076;
+const GL_TEXTURE_COORD_ARRAY: u32 = 0x8078;
+
+const GL_BYTE: u32 = 0x1400;
+const GL_UNSIGNED_BYTE: u32 = 0x1401;
+const GL_SHORT: u32 = 0x1402;
+const GL_UNSIGNED_SHORT: u32 = 0x1403;
+const GL_INT: u32 = 0x1404;
+const GL_UNSIGNED_INT: u32 = 0x1405;
+const GL_FLOAT: u32 = 0x1406;
+const GL_DOUBLE: u32 = 0x140A;
+
+fn type_size(kind: u32) -> u32 {
+    match kind {
+        GL_BYTE | GL_UNSIGNED_BYTE => 1,
+        GL_SHORT | GL_UNSIGNED_SHORT => 2,
+        GL_DOUBLE => 8,
+        _ => 4,
+    }
+}
+
+/// One component of `kind` at `at`; `normalize` maps integers to [0, 1]
+/// or [-1, 1] (colours, normals).
+fn read_component(memory: &mut dyn GuestMemory, at: u32, kind: u32, normalize: bool) -> f32 {
+    let bytes = memory.read_bytes(at, type_size(kind) as usize).unwrap_or_default();
+    let b = |i: usize| bytes.get(i).copied().unwrap_or(0);
+    let (value, scale) = match kind {
+        GL_BYTE => (b(0) as i8 as f32, 127.0),
+        GL_UNSIGNED_BYTE => (b(0) as f32, 255.0),
+        GL_SHORT => (i16::from_le_bytes([b(0), b(1)]) as f32, 32767.0),
+        GL_UNSIGNED_SHORT => (u16::from_le_bytes([b(0), b(1)]) as f32, 65535.0),
+        GL_INT => (i32::from_le_bytes([b(0), b(1), b(2), b(3)]) as f32, 2_147_483_647.0),
+        GL_UNSIGNED_INT => (u32::from_le_bytes([b(0), b(1), b(2), b(3)]) as f32, 4_294_967_295.0),
+        GL_DOUBLE => (f64::from_le_bytes([b(0), b(1), b(2), b(3), b(4), b(5), b(6), b(7)]) as f32, 1.0),
+        _ => (f32::from_le_bytes([b(0), b(1), b(2), b(3)]), 1.0),
+    };
+    if normalize {
+        value / scale
+    } else {
+        value
+    }
+}
+
+/// The type a family function's name ends in.
+fn suffix_kind(name: &str) -> u32 {
+    let name = name.strip_suffix('v').unwrap_or(name);
+    if name.ends_with("ub") {
+        GL_UNSIGNED_BYTE
+    } else if name.ends_with("us") {
+        GL_UNSIGNED_SHORT
+    } else if name.ends_with("ui") {
+        GL_UNSIGNED_INT
+    } else if name.ends_with('b') {
+        GL_BYTE
+    } else if name.ends_with('s') {
+        GL_SHORT
+    } else if name.ends_with('i') {
+        GL_INT
+    } else if name.ends_with('d') {
+        GL_DOUBLE
+    } else {
+        GL_FLOAT
+    }
+}
+
+/// An integer argument by value: only its type's bits count (a short is
+/// pushed as 32 bits).
+fn int_value(value: u32, kind: u32) -> f32 {
+    match kind {
+        GL_BYTE => value as u8 as i8 as f32,
+        GL_UNSIGNED_BYTE => (value & 0xFF) as f32,
+        GL_SHORT => value as u16 as i16 as f32,
+        GL_UNSIGNED_SHORT => (value & 0xFFFF) as f32,
+        GL_UNSIGNED_INT => value as f32,
+        _ => value as i32 as f32,
+    }
+}
+
+/// Integer arguments of glColor/glNormal by value: normalized as their
+/// type says.
+fn normalize_int(value: u32, kind: u32) -> f32 {
+    match kind {
+        GL_BYTE => value as u8 as i8 as f32 / 127.0,
+        GL_UNSIGNED_BYTE => (value & 0xFF) as f32 / 255.0,
+        GL_SHORT => value as u16 as i16 as f32 / 32767.0,
+        GL_UNSIGNED_SHORT => (value & 0xFFFF) as f32 / 65535.0,
+        GL_INT => value as i32 as f32 / 2_147_483_647.0,
+        GL_UNSIGNED_INT => value as f32 / 4_294_967_295.0,
+        _ => value as f32,
+    }
+}
+
+/// Per-process OpenGL state.
+#[derive(Default)]
+pub struct State {
+    contexts: HashMap<u32, (Context, Client)>,
+    next_context: u32,
+    /// Each thread's current context and DC.
+    current: HashMap<u32, (u32, u32)>,
+    /// Pixel formats set on windows (and on DCs without one).
+    formats: HashMap<u32, u32>,
+    /// Strings handed out (glGetString, gluErrorString...), by text.
+    strings: HashMap<String, u32>,
+    quadrics: HashMap<u32, super::glu::Quadric>,
+    next_quadric: u32,
+}
+
+impl State {
+    pub(super) fn new_quadric(&mut self) -> u32 {
+        self.next_quadric += 1;
+        let handle = 0x0002_0000 + self.next_quadric;
+        self.quadrics.insert(handle, super::glu::Quadric::default());
+        handle
+    }
+
+    pub(super) fn delete_quadric(&mut self, handle: u32) {
+        self.quadrics.remove(&handle);
+    }
+
+    pub(super) fn change_quadric(&mut self, handle: u32, change: impl FnOnce(&mut super::glu::Quadric)) {
+        if let Some(q) = self.quadrics.get_mut(&handle) {
+            change(q);
+        }
+    }
+
+    pub(super) fn quadric(&self, handle: u32) -> Option<super::glu::Quadric> {
+        self.quadrics.get(&handle).copied()
+    }
+}
+
+impl std::fmt::Debug for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "opengl::State({} contexts)", self.contexts.len())
+    }
+}
+
+const PFD_DOUBLEBUFFER: u32 = 0x1;
+const PFD_DRAW_TO_WINDOW: u32 = 0x4;
+const PFD_SUPPORT_GDI: u32 = 0x10;
+const PFD_SUPPORT_OPENGL: u32 = 0x20;
+const PFD_DOUBLEBUFFER_DONTCARE: u32 = 0x4000_0000;
+
+/// The pixel formats: 1 double-buffered, 2 single-buffered; both 32-bit
+/// RGBA with a 24-bit depth and an 8-bit stencil buffer.
+const FORMATS: u32 = 2;
+
+fn describe(format: u32) -> [u8; 40] {
+    let mut d = [0u8; 40];
+    d[0..2].copy_from_slice(&40u16.to_le_bytes());
+    d[2..4].copy_from_slice(&1u16.to_le_bytes());
+    let flags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | if format == 1 { PFD_DOUBLEBUFFER } else { PFD_SUPPORT_GDI };
+    d[4..8].copy_from_slice(&flags.to_le_bytes());
+    d[8] = 0; // PFD_TYPE_RGBA
+    d[9] = 32;
+    // Red, green, blue bits and shifts; alpha.
+    d[10..18].copy_from_slice(&[8, 16, 8, 8, 8, 0, 8, 24]);
+    d[23] = 24;
+    d[24] = 8;
+    d
+}
+
+fn window_size(ctx: &ApiContext, hdc: u32) -> Option<(u32, u32)> {
+    let shared = ctx.shared.borrow();
+    let hwnd = crate::win32::gdi::window_of_dc(&shared, hdc)?;
+    let window = shared.gui.window(hwnd)?;
+    let (w, h) = crate::win32::user::client_size(window);
+    Some((w.max(0) as u32, h.max(0) as u32))
+}
+
+fn format_key(ctx: &ApiContext, hdc: u32) -> u32 {
+    crate::win32::gdi::window_of_dc(&ctx.shared.borrow(), hdc).unwrap_or(hdc)
+}
+
+fn trace() -> bool {
+    std::env::var_os("OTW_TRACE_GL").is_some()
+}
+
+/// A string in guest memory, kept for the process's life.
+pub(super) fn string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
+    if let Some(&va) = ctx.shared.borrow().opengl.strings.get(text) {
+        return va;
+    }
+    let va = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 + 1).unwrap_or(0);
+    if va != 0 {
+        let mut bytes = text.as_bytes().to_vec();
+        bytes.push(0);
+        let _ = memory.write_bytes(va, &bytes);
+    }
+    ctx.shared.borrow_mut().opengl.strings.insert(text.to_owned(), va);
+    va
+}
+
+pub const VENDOR: &str = "OTW";
+pub const RENDERER: &str = "OTW software rasterizer";
+pub const VERSION: &str = "1.1.0 OTW";
+pub const EXTENSIONS: &str = "GL_EXT_bgra GL_EXT_blend_color GL_EXT_blend_minmax GL_EXT_blend_subtract GL_EXT_texture_edge_clamp GL_ARB_texture_border_clamp GL_EXT_texture_object GL_EXT_vertex_array GL_ARB_texture_mirrored_repeat";
+pub const WGL_EXTENSIONS: &str = "WGL_EXT_swap_control WGL_ARB_extensions_string WGL_EXT_extensions_string";
+
+/// Functions handed out by wglGetProcAddress (the extensions above).
+fn extension_function(name: &str) -> bool {
+    matches!(
+        name,
+        "glBlendEquation" | "glBlendEquationEXT" | "glBlendColor" | "glBlendColorEXT" | "glBlendFuncSeparate"
+            | "glDrawRangeElements" | "glActiveTexture" | "glActiveTextureARB" | "glClientActiveTexture"
+            | "glClientActiveTextureARB" | "glBindTextureEXT" | "glDrawArraysEXT" | "wglSwapIntervalEXT"
+            | "wglGetSwapIntervalEXT" | "wglGetExtensionsStringARB" | "wglGetExtensionsStringEXT"
+    )
+}
+
+/// Perform a call. `raw` holds the arguments as the caller passed them
+/// (32-bit stack slots, or x64 arguments).
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, raw: &[u64], x64: bool) -> Option<ApiOutcome> {
+    let sig = signature(name)?;
+    let count = if x64 { sig.len() } else { slots(sig) };
+    let args = Args::read(sig, raw, x64, memory);
+    if trace() {
+        eprintln!("[gl] {name} {:?}", args.0);
+    }
+    let value = match wgl(ctx, memory, name, &args) {
+        Some(value) => value,
+        None if name.starts_with("glu") => {
+            let values: Vec<f64> = args
+                .0
+                .iter()
+                .map(|v| match v {
+                    Value::Int(i) => *i as f64,
+                    Value::Float(f) => *f as f64,
+                    Value::Double(d) => *d,
+                })
+                .collect();
+            super::glu::call(ctx, memory, name, &values)
+        }
+        None => gl_call(ctx, memory, name, &args),
+    };
+    Some(if x64 { ApiOutcome::wide(value, count) } else { ApiOutcome::new(value as u32, count) })
+}
+
+/// The WGL and pixel-format functions.
+fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u64> {
+    let thread = memory.current_thread();
+    Some(match name {
+        "ChoosePixelFormat" | "wglChoosePixelFormat" => {
+            let flags = memory.read_u32(a.u(1) + 4).unwrap_or(0);
+            if flags & PFD_DOUBLEBUFFER != 0 || flags & PFD_DOUBLEBUFFER_DONTCARE != 0 {
+                1
+            } else {
+                2
+            }
+        }
+        "DescribePixelFormat" | "wglDescribePixelFormat" => {
+            let (format, size, out) = (a.u(1), a.u(2), a.u(3));
+            if out != 0 && (1..=FORMATS).contains(&format) {
+                let d = describe(format);
+                let _ = memory.write_bytes(out, &d[..(size as usize).min(40)]);
+            }
+            u64::from(FORMATS)
+        }
+        "GetPixelFormat" | "wglGetPixelFormat" => {
+            let key = format_key(ctx, a.u(0));
+            u64::from(ctx.shared.borrow().opengl.formats.get(&key).copied().unwrap_or(0))
+        }
+        "SetPixelFormat" | "wglSetPixelFormat" => {
+            let format = a.u(1);
+            if !(1..=FORMATS).contains(&format) {
+                ctx.shared.borrow_mut().last_error = 2000; // ERROR_INVALID_PIXEL_FORMAT
+                return Some(0);
+            }
+            let key = format_key(ctx, a.u(0));
+            let mut shared = ctx.shared.borrow_mut();
+            // A window's format is set once.
+            match shared.opengl.formats.get(&key) {
+                Some(&set) if set != format => 0,
+                _ => {
+                    shared.opengl.formats.insert(key, format);
+                    1
+                }
+            }
+        }
+        "wglCreateContext" | "wglCreateLayerContext" => {
+            let hdc = a.u(0);
+            let key = format_key(ctx, hdc);
+            let format = ctx.shared.borrow().opengl.formats.get(&key).copied();
+            let Some(format) = format else {
+                ctx.shared.borrow_mut().last_error = 2000;
+                return Some(0);
+            };
+            let (w, h) = window_size(ctx, hdc).unwrap_or((1, 1));
+            let mut shared = ctx.shared.borrow_mut();
+            let state = &mut shared.opengl;
+            state.next_context += 1;
+            let handle = 0x0001_0000 + state.next_context;
+            let client = Client {
+                unpack_alignment: 4,
+                pack_alignment: 4,
+                next_list: 1,
+                next_texture: 1,
+                single_buffered: format == 2,
+                ..Client::default()
+            };
+            state.contexts.insert(handle, (Context::new(w, h), client));
+            u64::from(handle)
+        }
+        "wglDeleteContext" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let removed = shared.opengl.contexts.remove(&a.u(0)).is_some();
+            shared.opengl.current.retain(|_, (context, _)| *context != a.u(0));
+            u64::from(removed)
+        }
+        "wglMakeCurrent" => {
+            let (hdc, context) = (a.u(0), a.u(1));
+            if context == 0 {
+                ctx.shared.borrow_mut().opengl.current.remove(&thread);
+                return Some(1);
+            }
+            let size = window_size(ctx, hdc);
+            let mut shared = ctx.shared.borrow_mut();
+            let Some((c, _)) = shared.opengl.contexts.get_mut(&context) else {
+                shared.last_error = 2004; // ERROR_INVALID_HANDLE... ERROR_INVALID_OPERATION
+                return Some(0);
+            };
+            if let Some((w, h)) = size {
+                c.resize(w, h);
+            }
+            shared.opengl.current.insert(thread, (context, hdc));
+            1
+        }
+        "wglGetCurrentContext" => u64::from(ctx.shared.borrow().opengl.current.get(&thread).map_or(0, |c| c.0)),
+        "wglGetCurrentDC" => u64::from(ctx.shared.borrow().opengl.current.get(&thread).map_or(0, |c| c.1)),
+        "wglShareLists" | "wglCopyContext" | "wglRealizeLayerPalette" => 1,
+        "wglGetProcAddress" => {
+            let text = String::from_utf8_lossy(&crate::win32::read_cstr(memory, a.u(0))).into_owned();
+            let known = signature(&text).is_some() && (extension_function(&text) || text.starts_with("gl"));
+            if !known {
+                return Some(0);
+            }
+            u64::from(crate::win32::kernel32::dynamic_thunk(ctx, "opengl32.dll", &text).unwrap_or(0))
+        }
+        "wglSwapIntervalEXT" => {
+            with_current(ctx, thread, |_, client| client.swap_interval = a.u(0));
+            1
+        }
+        "wglGetSwapIntervalEXT" => u64::from(with_current(ctx, thread, |_, client| client.swap_interval).unwrap_or(1)),
+        "wglGetExtensionsStringARB" | "wglGetExtensionsStringEXT" => u64::from(string(ctx, memory, WGL_EXTENSIONS)),
+        "SwapBuffers" | "wglSwapBuffers" | "wglSwapLayerBuffers" => u64::from(present(ctx, memory, a.u(0), thread)),
+        "wglUseFontBitmapsA" | "wglUseFontBitmapsW" | "wglUseFontOutlinesA" | "wglUseFontOutlinesW" => {
+            // Display lists of nothing: the text is left out.
+            0
+        }
+        "wglDescribeLayerPlane" | "wglGetLayerPaletteEntries" | "wglSetLayerPaletteEntries" => 0,
+        _ => return None,
+    })
+}
+
+/// Show the current context's picture in the DC's window.
+fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32) -> bool {
+    let size = window_size(ctx, hdc);
+    let frame = {
+        let mut shared = ctx.shared.borrow_mut();
+        let state = &mut shared.opengl;
+        // The context current on this thread, or else one current on
+        // another thread for this DC.
+        let handle = state.current.get(&thread).map(|c| c.0).or_else(|| state.current.values().find(|c| c.1 == hdc).map(|c| c.0));
+        let Some(handle) = handle else { return false };
+        let Some((context, _)) = state.contexts.get_mut(&handle) else { return false };
+        let frame = (context.width, context.height, context.color.iter().map(|c| c & 0xFF_FFFF).collect::<Vec<u32>>());
+        if let Some((w, h)) = size {
+            context.resize(w, h);
+        }
+        frame
+    };
+    crate::win32::gdi::draw_frame(ctx, memory, hdc, frame.0 as i32, frame.1 as i32, &frame.2)
+}
+
+/// GL queries' values (glGet*), as doubles.
+fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>> {
+    let b = |on: bool| vec![f64::from(u8::from(on))];
+    let matrix = |m: &gl::Matrix| m.iter().map(|&v| v as f64).collect::<Vec<f64>>();
+    Some(match pname {
+        0x0BA2 => context.viewport.iter().map(|&v| v as f64).collect(), // GL_VIEWPORT
+        0x0C10 => context.scissor.iter().map(|&v| v as f64).collect(), // GL_SCISSOR_BOX
+        0x0D33 => vec![4096.0],                                        // GL_MAX_TEXTURE_SIZE
+        0x0D3A => vec![16384.0, 16384.0],                              // GL_MAX_VIEWPORT_DIMS
+        0x0D31 => vec![8.0],                                           // GL_MAX_LIGHTS
+        0x0D32 => vec![6.0],                                           // GL_MAX_CLIP_PLANES
+        0x0D36 => vec![32.0],                                          // GL_MAX_MODELVIEW_STACK_DEPTH
+        0x0D38 => vec![4.0],                                           // GL_MAX_PROJECTION_STACK_DEPTH
+        0x0D39 => vec![4.0],                                           // GL_MAX_TEXTURE_STACK_DEPTH
+        0x0D35 => vec![16.0],                                          // GL_MAX_ATTRIB_STACK_DEPTH
+        0x0B31 => vec![64.0],                                          // GL_MAX_LIST_NESTING
+        0x0D30 => vec![32.0],                                          // GL_MAX_EVAL_ORDER
+        0x84E2 => vec![1.0],                                           // GL_MAX_TEXTURE_UNITS
+        0x0D52..=0x0D55 => vec![8.0],                                  // GL_RED/GREEN/BLUE/ALPHA_BITS
+        0x0D56 => vec![24.0],                                          // GL_DEPTH_BITS
+        0x0D57 => vec![8.0],                                           // GL_STENCIL_BITS
+        0x0C32 => b(!client.single_buffered),                          // GL_DOUBLEBUFFER
+        0x0C33 => b(false),                                            // GL_STEREO
+        0x0C31 => b(true),                                             // GL_RGBA_MODE
+        0x0BA0 => vec![context.matrix_mode as f64],                    // GL_MATRIX_MODE
+        0x0BA6 => matrix(context.modelview.last()?),                   // GL_MODELVIEW_MATRIX
+        0x0BA7 => matrix(context.projection.last()?),                  // GL_PROJECTION_MATRIX
+        0x0BA8 => matrix(context.texture_matrix.last()?),              // GL_TEXTURE_MATRIX
+        0x0BA3 => vec![context.modelview.len() as f64],                // GL_MODELVIEW_STACK_DEPTH
+        0x0BA4 => vec![context.projection.len() as f64],               // GL_PROJECTION_STACK_DEPTH
+        0x0C22 => context.clear_color.iter().map(|&v| v as f64).collect(), // GL_COLOR_CLEAR_VALUE
+        0x0B73 => vec![context.clear_depth as f64],                    // GL_DEPTH_CLEAR_VALUE
+        0x0B72 => b(context.depth_mask),                               // GL_DEPTH_WRITEMASK
+        0x0B70 => vec![context.depth_range.0 as f64, context.depth_range.1 as f64], // GL_DEPTH_RANGE
+        0x0B00 => context.current.color.iter().map(|&v| v as f64).collect(), // GL_CURRENT_COLOR
+        0x8069 => vec![context.bound_texture as f64],                  // GL_TEXTURE_BINDING_2D
+        0x0CF5 => vec![client.unpack_alignment as f64],                // GL_UNPACK_ALIGNMENT
+        0x0D05 => vec![client.pack_alignment as f64],                  // GL_PACK_ALIGNMENT
+        0x0CF2 => vec![client.unpack_row_length as f64],               // GL_UNPACK_ROW_LENGTH
+        0x0B21 => vec![1.0],                                           // GL_LINE_WIDTH
+        0x0B11 => vec![context.point_size as f64],                     // GL_POINT_SIZE
+        0x0B45 => vec![context.cull_mode as f64],                      // GL_CULL_FACE_MODE
+        0x0B46 => vec![context.front_face as f64],                     // GL_FRONT_FACE
+        0x0B54 => vec![if context.shade_flat { 0x1D00 as f64 } else { 0x1D01 as f64 }], // GL_SHADE_MODEL
+        0x0B32 => vec![client.list_base as f64],                       // GL_LIST_BASE
+        0x0BE2 | 0x0B71 | 0x0B44 | 0x0B50 | 0x0DE1 | 0x0BC0 | 0x0C11 | 0x0B57 | 0x0BA1 => b(context.is_enabled(pname)),
+        _ => return None,
+    })
+}
+
+/// Call `f` with the thread's current context, if any.
+pub(super) fn with_current<R>(ctx: &ApiContext, thread: u32, f: impl FnOnce(&mut Context, &mut Client) -> R) -> Option<R> {
+    let mut shared = ctx.shared.borrow_mut();
+    let state = &mut shared.opengl;
+    let handle = state.current.get(&thread)?.0;
+    let (context, client) = state.contexts.get_mut(&handle)?;
+    Some(f(context, client))
+}
+
+/// The DC the thread's context draws into.
+fn current_dc(ctx: &ApiContext, thread: u32) -> Option<u32> {
+    ctx.shared.borrow().opengl.current.get(&thread).map(|c| c.1)
+}
+
+/// Read `count` values of `kind` at `at`.
+fn read_values(memory: &mut dyn GuestMemory, at: u32, kind: u32, count: usize, normalize: bool) -> Vec<f32> {
+    let size = type_size(kind);
+    (0..count).map(|i| read_component(memory, at + i as u32 * size, kind, normalize)).collect()
+}
+
+fn matrix_at(memory: &mut dyn GuestMemory, at: u32, double: bool) -> gl::Matrix {
+    let values = read_values(memory, at, if double { GL_DOUBLE } else { GL_FLOAT }, 16, false);
+    let mut m = [0.0; 16];
+    m.copy_from_slice(&values[..16]);
+    m
+}
+
+/// Components a glLight/glMaterial/glTexEnv... parameter has.
+fn param_count(pname: u32) -> usize {
+    match pname {
+        gl::GL_AMBIENT | gl::GL_DIFFUSE | gl::GL_SPECULAR | gl::GL_POSITION | gl::GL_EMISSION
+        | gl::GL_AMBIENT_AND_DIFFUSE | gl::GL_LIGHT_MODEL_AMBIENT | gl::GL_TEXTURE_ENV_COLOR
+        | gl::GL_TEXTURE_BORDER_COLOR | 0x0B66 /* GL_FOG_COLOR */ => 4,
+        gl::GL_SPOT_DIRECTION => 3,
+        _ => 1,
+    }
+}
+
+/// Texels in OpenGL's order as 0xAARRGGBB.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn read_texels(
+    memory: &mut dyn GuestMemory,
+    at: u32,
+    width: u32,
+    height: u32,
+    format: u32,
+    kind: u32,
+    internal: u32,
+    alignment: u32,
+    row_length: u32,
+) -> Vec<u32> {
+    let components = match format {
+        0x1907 | 0x80E0 => 3,                  // GL_RGB, GL_BGR
+        0x1908 | 0x80E1 => 4,                  // GL_RGBA, GL_BGRA
+        0x190A => 2,                           // GL_LUMINANCE_ALPHA
+        _ => 1,                                // GL_LUMINANCE, GL_ALPHA, GL_RED...
+    };
+    let packed = matches!(kind, 0x8367 | 0x8035); // UNSIGNED_INT_8_8_8_8(_REV)
+    let texel_size = if packed { 4 } else { components * type_size(kind) };
+    let row_texels = if row_length > 0 { row_length } else { width };
+    let alignment = alignment.max(1);
+    let stride = (row_texels * texel_size).div_ceil(alignment) * alignment;
+    let mut out = Vec::with_capacity((width * height) as usize);
+    let Some(bytes) = (at != 0).then(|| memory.read_bytes(at, (stride * height.saturating_sub(1) + width * texel_size) as usize)).flatten() else {
+        return vec![0xFFFF_FFFF; (width * height) as usize];
+    };
+    let component = |offset: usize| -> f32 {
+        let b = |i: usize| bytes.get(offset + i).copied().unwrap_or(0);
+        match kind {
+            GL_FLOAT => f32::from_le_bytes([b(0), b(1), b(2), b(3)]),
+            GL_UNSIGNED_SHORT => u16::from_le_bytes([b(0), b(1)]) as f32 / 65535.0,
+            GL_BYTE => (b(0) as i8 as f32 / 127.0).max(0.0),
+            _ => b(0) as f32 / 255.0,
+        }
+    };
+    for row in 0..height {
+        for column in 0..width {
+            let base = (row * stride + column * texel_size) as usize;
+            let c: Vec<f32> = if packed {
+                // Bytes B, G, R, A for GL_BGRA (_REV, little-endian).
+                (0..4).map(|i| bytes.get(base + i).copied().unwrap_or(0) as f32 / 255.0).collect()
+            } else {
+                (0..components).map(|i| component(base + (i * type_size(kind)) as usize)).collect()
+            };
+            let rgba = match format {
+                0x1907 => [c[0], c[1], c[2], 1.0],
+                0x80E0 => [c[2], c[1], c[0], 1.0],
+                0x1908 => [c[0], c[1], c[2], c[3]],
+                0x80E1 => [c[2], c[1], c[0], c[3]],
+                0x190A => [c[0], c[0], c[0], c[1]],
+                0x1906 => [1.0, 1.0, 1.0, c[0]],      // GL_ALPHA
+                0x1903 => [c[0], 0.0, 0.0, 1.0],      // GL_RED
+                _ => [c[0], c[0], c[0], 1.0],         // GL_LUMINANCE
+            };
+            // An internal format without alpha drops it.
+            let rgba = if matches!(internal, 3 | 0x1907 | 0x8051 | 0x1909 | 1) { [rgba[0], rgba[1], rgba[2], 1.0] } else { rgba };
+            out.push(crate::win32::raster::pack_argb(rgba));
+        }
+    }
+    out
+}
+
+/// The vertex `index` of the enabled arrays (what they leave out, from
+/// `current`).
+fn array_vertex(memory: &mut dyn GuestMemory, current: GlVertex, client: &Client, index: u32) -> Option<GlVertex> {
+    let mut v = current;
+    let fetch = |memory: &mut dyn GuestMemory, array: &Array, normalize: bool| -> Vec<f32> {
+        let size = if array.size == 0 { 4 } else { array.size };
+        let stride = if array.stride != 0 { array.stride } else { size * type_size(array.kind) };
+        read_values(memory, array.pointer + index * stride, array.kind, size as usize, normalize)
+    };
+    if !client.vertex.enabled {
+        return None;
+    }
+    let p = fetch(memory, &client.vertex, false);
+    v.position = [p[0], p.get(1).copied().unwrap_or(0.0), p.get(2).copied().unwrap_or(0.0), p.get(3).copied().unwrap_or(1.0)];
+    if client.color.enabled {
+        let c = fetch(memory, &client.color, client.color.kind != GL_FLOAT && client.color.kind != GL_DOUBLE);
+        v.color = [c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.0)];
+        if client.color.size == 4 && client.color.kind == 0x80E1 {
+            v.color = [c[2], c[1], c[0], c[3]];
+        }
+    }
+    if client.texcoord.enabled {
+        let t = fetch(memory, &client.texcoord, false);
+        v.texcoord = [t[0], t.get(1).copied().unwrap_or(0.0), t.get(2).copied().unwrap_or(0.0), t.get(3).copied().unwrap_or(1.0)];
+    }
+    if client.normal.enabled {
+        let mut normal = client.normal;
+        normal.size = 3;
+        let n = fetch(memory, &normal, normal.kind != GL_FLOAT && normal.kind != GL_DOUBLE);
+        v.normal = [n[0], n[1], n[2]];
+    }
+    Some(v)
+}
+
+/// The OpenGL functions proper.
+fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> u64 {
+    let thread = memory.current_thread();
+    // Follow the window's size before drawing into it.
+    if matches!(name, "glClear" | "glViewport") {
+        if let Some(size) = current_dc(ctx, thread).and_then(|hdc| window_size(ctx, hdc)) {
+            with_current(ctx, thread, |c, _| c.resize(size.0, size.1));
+        }
+    }
+    // Commands read from memory first (memory can't be read while the
+    // context is borrowed).
+    if let Some(cmd) = command(ctx, memory, thread, name, a) {
+        with_current(ctx, thread, |c, _| c.command(cmd));
+        return 0;
+    }
+    let value = match name {
+        "glGetError" => with_current(ctx, thread, |c, _| c.take_error()).unwrap_or(0) as u64,
+        "glGetString" => {
+            let text = match a.u(0) {
+                0x1F00 => VENDOR,
+                0x1F01 => RENDERER,
+                0x1F02 => VERSION,
+                0x1F03 => EXTENSIONS,
+                _ => return 0,
+            };
+            u64::from(string(ctx, memory, text))
+        }
+        "glIsEnabled" => {
+            with_current(ctx, thread, |c, client| {
+                let cap = a.u(0);
+                let array = match cap {
+                    GL_VERTEX_ARRAY => Some(client.vertex.enabled),
+                    GL_COLOR_ARRAY => Some(client.color.enabled),
+                    GL_TEXTURE_COORD_ARRAY => Some(client.texcoord.enabled),
+                    GL_NORMAL_ARRAY => Some(client.normal.enabled),
+                    _ => None,
+                };
+                u64::from(array.unwrap_or_else(|| c.is_enabled(cap)))
+            })
+            .unwrap_or(0)
+        }
+        "glGetIntegerv" | "glGetFloatv" | "glGetDoublev" | "glGetBooleanv" => {
+            let pname = a.u(0);
+            let values = with_current(ctx, thread, |c, client| {
+                if pname == 0x0B74 {
+                    // GL_DEPTH_FUNC: GL_NEVER + its index.
+                    return Some(vec![(0x200 + compare_index(c.depth_func)) as f64]);
+                }
+                get_values(c, client, pname)
+            })
+            .flatten();
+            let Some(values) = values else {
+                return 0;
+            };
+            let out = a.u(1);
+            for (i, v) in values.iter().enumerate() {
+                let i = i as u32;
+                let _ = match name {
+                    "glGetIntegerv" => memory.write_u32(out + i * 4, *v as i32 as u32),
+                    "glGetFloatv" => memory.write_u32(out + i * 4, (*v as f32).to_bits()),
+                    "glGetDoublev" => memory.write_u64(out + i * 8, v.to_bits()),
+                    _ => memory.write_bytes(out + i, &[u8::from(*v != 0.0)]),
+                };
+            }
+            0
+        }
+        "glGenTextures" => {
+            let (n, out) = (a.u(0), a.u(1));
+            let first = with_current(ctx, thread, |_, client| {
+                let first = client.next_texture;
+                client.next_texture += n;
+                first
+            })
+            .unwrap_or(1);
+            for i in 0..n {
+                let _ = memory.write_u32(out + i * 4, first + i);
+            }
+            0
+        }
+        "glDeleteTextures" => {
+            let names: Vec<u32> = (0..a.u(0).min(65536)).map(|i| memory.read_u32(a.u(1) + i * 4).unwrap_or(0)).collect();
+            with_current(ctx, thread, |c, _| c.command(Cmd::DeleteTextures(names)));
+            0
+        }
+        "glIsTexture" => with_current(ctx, thread, |c, _| u64::from(c.textures.contains_key(&a.u(0)))).unwrap_or(0),
+        "glAreTexturesResident" => 1,
+        "glGenLists" => with_current(ctx, thread, |_, client| {
+            let first = client.next_list;
+            client.next_list += a.u(0);
+            u64::from(first)
+        })
+        .unwrap_or(0),
+        "glNewList" => {
+            with_current(ctx, thread, |c, _| c.new_list(a.u(0), a.u(1) == 0x1301));
+            0
+        }
+        "glEndList" => {
+            with_current(ctx, thread, |c, _| c.end_list());
+            0
+        }
+        "glDeleteLists" => {
+            with_current(ctx, thread, |c, _| {
+                for list in a.u(0)..a.u(0).saturating_add(a.u(1)) {
+                    c.lists.remove(&list);
+                }
+            });
+            0
+        }
+        "glIsList" => with_current(ctx, thread, |c, _| u64::from(c.lists.contains_key(&a.u(0)))).unwrap_or(0),
+        "glListBase" => {
+            with_current(ctx, thread, |_, client| client.list_base = a.u(0));
+            0
+        }
+        "glCallLists" => {
+            let (n, kind, at) = (a.u(0), a.u(1), a.u(2));
+            let size = match kind {
+                GL_BYTE | GL_UNSIGNED_BYTE => 1,
+                GL_SHORT | GL_UNSIGNED_SHORT => 2,
+                _ => 4,
+            };
+            let names: Vec<u32> = (0..n.min(65536))
+                .map(|i| read_component(memory, at + i * size, kind, false) as i64 as u32)
+                .collect();
+            with_current(ctx, thread, |c, client| {
+                for list in names {
+                    c.command(Cmd::CallList(client.list_base.wrapping_add(list)));
+                }
+            });
+            0
+        }
+        "glEnableClientState" | "glDisableClientState" => {
+            let on = name == "glEnableClientState";
+            with_current(ctx, thread, |_, client| match a.u(0) {
+                GL_VERTEX_ARRAY => client.vertex.enabled = on,
+                GL_COLOR_ARRAY => client.color.enabled = on,
+                GL_TEXTURE_COORD_ARRAY => client.texcoord.enabled = on,
+                GL_NORMAL_ARRAY => client.normal.enabled = on,
+                _ => {}
+            });
+            0
+        }
+        "glVertexPointer" | "glColorPointer" | "glTexCoordPointer" => {
+            with_current(ctx, thread, |_, client| {
+                let array = match name {
+                    "glVertexPointer" => &mut client.vertex,
+                    "glColorPointer" => &mut client.color,
+                    _ => &mut client.texcoord,
+                };
+                // GL_BGRA as a colour size (EXT_vertex_array_bgra).
+                array.size = if a.u(0) == 0x80E1 { 4 } else { a.u(0) };
+                array.kind = a.u(1);
+                array.stride = a.u(2);
+                array.pointer = a.u(3);
+            });
+            0
+        }
+        "glNormalPointer" => {
+            with_current(ctx, thread, |_, client| {
+                client.normal.size = 3;
+                client.normal.kind = a.u(0);
+                client.normal.stride = a.u(1);
+                client.normal.pointer = a.u(2);
+            });
+            0
+        }
+        "glInterleavedArrays" => {
+            interleaved(ctx, thread, a.u(0), a.u(1), a.u(2));
+            0
+        }
+        "glPixelStorei" | "glPixelStoref" => {
+            let value = a.u(1);
+            with_current(ctx, thread, |_, client| match a.u(0) {
+                0x0CF5 => client.unpack_alignment = value,
+                0x0D05 => client.pack_alignment = value,
+                0x0CF2 => client.unpack_row_length = value,
+                _ => {}
+            });
+            0
+        }
+        "glReadPixels" => {
+            read_pixels(ctx, memory, thread, a);
+            0
+        }
+        "glPushAttrib" => {
+            with_current(ctx, thread, |c, client| {
+                let mut saved = c.clone();
+                saved.color = Vec::new();
+                saved.depth = Vec::new();
+                saved.lists = HashMap::new();
+                saved.textures = HashMap::new();
+                client.attribs.push(saved);
+            });
+            0
+        }
+        "glPopAttrib" => {
+            with_current(ctx, thread, |c, client| {
+                if let Some(saved) = client.attribs.pop() {
+                    c.enabled = saved.enabled;
+                    c.blend = saved.blend;
+                    c.blend_color = saved.blend_color;
+                    c.depth_func = saved.depth_func;
+                    c.depth_mask = saved.depth_mask;
+                    c.cull_mode = saved.cull_mode;
+                    c.front_face = saved.front_face;
+                    c.shade_flat = saved.shade_flat;
+                    c.alpha_func = saved.alpha_func;
+                    c.alpha_ref = saved.alpha_ref;
+                    c.polygon_mode = saved.polygon_mode;
+                    c.point_size = saved.point_size;
+                    c.current = saved.current;
+                    c.viewport = saved.viewport;
+                    c.scissor = saved.scissor;
+                    c.depth_range = saved.depth_range;
+                    c.matrix_mode = saved.matrix_mode;
+                    c.bound_texture = saved.bound_texture;
+                    c.tex_env_mode = saved.tex_env_mode;
+                    c.tex_env_color = saved.tex_env_color;
+                    c.lights = saved.lights;
+                    c.material = saved.material;
+                    c.light_model_ambient = saved.light_model_ambient;
+                    c.color_material = saved.color_material;
+                    c.clear_color = saved.clear_color;
+                    c.clear_depth = saved.clear_depth;
+                }
+            });
+            0
+        }
+        "glFlush" | "glFinish" => {
+            let single = with_current(ctx, thread, |_, client| client.single_buffered).unwrap_or(false);
+            if single {
+                if let Some(hdc) = current_dc(ctx, thread) {
+                    present(ctx, memory, hdc, thread);
+                }
+            }
+            0
+        }
+        "glRenderMode" => 0,
+        _ => {
+            if trace() {
+                eprintln!("[gl] {name}: no effect");
+            }
+            0
+        }
+    };
+    value
+}
+
+fn compare_index(c: crate::win32::raster::Compare) -> u32 {
+    use crate::win32::raster::Compare::*;
+    match c {
+        Never => 0,
+        Less => 1,
+        Equal => 2,
+        LessEqual => 3,
+        Greater => 4,
+        NotEqual => 5,
+        GreaterEqual => 6,
+        Always => 7,
+    }
+}
+
+/// glInterleavedArrays: the arrays of a packed layout.
+fn interleaved(ctx: &ApiContext, thread: u32, format: u32, stride: u32, pointer: u32) {
+    // (texcoord size, colour size and type, normal, vertex size, size in bytes)
+    let (t, c, ckind, n, v, size) = match format {
+        0x2A20 => (0, 0, 0, false, 2, 8),             // GL_V2F
+        0x2A21 => (0, 0, 0, false, 3, 12),            // GL_V3F
+        0x2A22 => (0, 4, GL_UNSIGNED_BYTE, false, 2, 12), // GL_C4UB_V2F
+        0x2A23 => (0, 4, GL_UNSIGNED_BYTE, false, 3, 16), // GL_C4UB_V3F
+        0x2A24 => (0, 3, GL_FLOAT, false, 3, 24),     // GL_C3F_V3F
+        0x2A25 => (0, 0, 0, true, 3, 24),             // GL_N3F_V3F
+        0x2A26 => (0, 4, GL_FLOAT, true, 3, 40),      // GL_C4F_N3F_V3F
+        0x2A27 => (2, 0, 0, false, 3, 20),            // GL_T2F_V3F
+        0x2A28 => (4, 0, 0, false, 4, 32),            // GL_T4F_V4F
+        0x2A29 => (2, 4, GL_UNSIGNED_BYTE, false, 3, 24), // GL_T2F_C4UB_V3F
+        0x2A2A => (2, 3, GL_FLOAT, false, 3, 32),     // GL_T2F_C3F_V3F
+        0x2A2B => (2, 0, 0, true, 3, 32),             // GL_T2F_N3F_V3F
+        0x2A2C => (2, 4, GL_FLOAT, true, 3, 48),      // GL_T2F_C4F_N3F_V3F
+        0x2A2D => (4, 4, GL_FLOAT, true, 4, 60),      // GL_T4F_C4F_N3F_V4F
+        _ => return,
+    };
+    let stride = if stride == 0 { size } else { stride };
+    with_current(ctx, thread, |_, client| {
+        let mut offset = 0;
+        client.texcoord = Array { enabled: t > 0, size: t, kind: GL_FLOAT, stride, pointer: pointer + offset };
+        offset += t * 4;
+        client.color = Array { enabled: c > 0, size: c, kind: ckind, stride, pointer: pointer + offset };
+        offset += if ckind == GL_UNSIGNED_BYTE { 4 } else { c * 4 };
+        client.normal = Array { enabled: n, size: 3, kind: GL_FLOAT, stride, pointer: pointer + offset };
+        offset += if n { 12 } else { 0 };
+        client.vertex = Array { enabled: true, size: v, kind: GL_FLOAT, stride, pointer: pointer + offset };
+    });
+}
+
+fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &Args) {
+    let (x, y, w, h, format, kind, out) = (a.i(0), a.i(1), a.u(2), a.u(3), a.u(4), a.u(5), a.u(6));
+    let Some((pixels, alignment)) = with_current(ctx, thread, |c, client| {
+        let mut rows = Vec::with_capacity((w * h) as usize);
+        for row in 0..h as i32 {
+            for column in 0..w as i32 {
+                rows.push(if format == 0x1902 {
+                    // GL_DEPTH_COMPONENT
+                    let d = c.read_depth(x + column, y + row).unwrap_or(0.0);
+                    [d, d, d, d]
+                } else {
+                    c.read(x + column, y + row).unwrap_or([0.0; 4])
+                });
+            }
+        }
+        (rows, client.pack_alignment.max(1))
+    }) else {
+        return;
+    };
+    let components: u32 = match format {
+        0x1907 | 0x80E0 => 3,
+        0x1908 | 0x80E1 => 4,
+        _ => 1,
+    };
+    let size = if kind == GL_FLOAT { 4 } else { 1 };
+    let stride = (w * components * size).div_ceil(alignment) * alignment;
+    let mut bytes = vec![0u8; (stride * h) as usize];
+    for row in 0..h {
+        for column in 0..w {
+            let c = pixels[(row * w + column) as usize];
+            let ordered: Vec<f32> = match format {
+                0x1907 => vec![c[0], c[1], c[2]],
+                0x80E0 => vec![c[2], c[1], c[0]],
+                0x1908 => vec![c[0], c[1], c[2], c[3]],
+                0x80E1 => vec![c[2], c[1], c[0], c[3]],
+                0x1906 => vec![c[3]],
+                0x1904 => vec![c[1]],
+                0x1905 => vec![c[2]],
+                _ => vec![c[0]],
+            };
+            for (i, value) in ordered.iter().enumerate() {
+                let at = (row * stride + (column * components + i as u32) * size) as usize;
+                if kind == GL_FLOAT {
+                    bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+                } else {
+                    bytes[at] = (value.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                }
+            }
+        }
+    }
+    let _ = memory.write_bytes(out, &bytes);
+}
+
+/// The command a call makes, reading what it points to.
+fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &str, a: &Args) -> Option<Cmd> {
+    if let Some((family, rest)) = family_of(name) {
+        let pointer = rest.ends_with('v');
+        let count = rest.chars().next()?.to_digit(10)? as usize;
+        let kind = suffix_kind(name);
+        let normalize = matches!(family, "glColor" | "glNormal") && !matches!(kind, GL_FLOAT | GL_DOUBLE);
+        if family == "glRect" {
+            let v: Vec<f32> = if pointer {
+                let mut v = read_values(memory, a.u(0), kind, 2, false);
+                v.extend(read_values(memory, a.u(1), kind, 2, false));
+                v
+            } else {
+                (0..4).map(|i| a.f(i)).collect()
+            };
+            let corner = |x: f32, y: f32| {
+                let mut vertex = with_current(ctx, thread, |c, _| c.current).unwrap_or(GlVertex {
+                    position: [0.0; 4],
+                    color: [1.0; 4],
+                    texcoord: [0.0, 0.0, 0.0, 1.0],
+                    normal: [0.0, 0.0, 1.0],
+                });
+                vertex.position = [x, y, 0.0, 1.0];
+                vertex
+            };
+            return Some(Cmd::Draw(gl::GL_POLYGON, vec![corner(v[0], v[1]), corner(v[2], v[1]), corner(v[2], v[3]), corner(v[0], v[3])]));
+        }
+        let values: Vec<f32> = if pointer {
+            read_values(memory, a.u(0), kind, count, normalize)
+        } else if normalize {
+            (0..count).map(|i| normalize_int(a.u(i), kind)).collect()
+        } else if matches!(kind, GL_FLOAT | GL_DOUBLE) {
+            (0..count).map(|i| a.f(i)).collect()
+        } else {
+            (0..count).map(|i| int_value(a.u(i), kind)).collect()
+        };
+        let get = |i: usize, default: f32| values.get(i).copied().unwrap_or(default);
+        return Some(match family {
+            "glVertex" => Cmd::Vertex([get(0, 0.0), get(1, 0.0), if count > 2 { get(2, 0.0) } else { 0.0 }, if count > 3 { get(3, 1.0) } else { 1.0 }]),
+            "glColor" => Cmd::Color([get(0, 0.0), get(1, 0.0), get(2, 0.0), if count > 3 { get(3, 1.0) } else { 1.0 }]),
+            "glTexCoord" => Cmd::TexCoord([
+                get(0, 0.0),
+                if count > 1 { get(1, 0.0) } else { 0.0 },
+                if count > 2 { get(2, 0.0) } else { 0.0 },
+                if count > 3 { get(3, 1.0) } else { 1.0 },
+            ]),
+            "glNormal" => Cmd::Normal([get(0, 0.0), get(1, 0.0), get(2, 1.0)]),
+            _ => Cmd::Nop, // glRasterPos, glEvalCoord
+        });
+    }
+    Some(match name {
+        "glEnable" => Cmd::Enable(a.u(0), true),
+        "glDisable" => Cmd::Enable(a.u(0), false),
+        "glClearColor" => Cmd::ClearColor([a.f(0), a.f(1), a.f(2), a.f(3)]),
+        "glClearDepth" => Cmd::ClearDepth(a.f(0)),
+        "glClearStencil" => Cmd::ClearStencil(a.u(0)),
+        "glClear" => Cmd::Clear(a.u(0)),
+        "glViewport" => Cmd::Viewport([a.i(0), a.i(1), a.i(2), a.i(3)]),
+        "glScissor" => Cmd::Scissor([a.i(0), a.i(1), a.i(2), a.i(3)]),
+        "glDepthRange" => Cmd::DepthRange(a.f(0), a.f(1)),
+        "glMatrixMode" => Cmd::MatrixMode(a.u(0)),
+        "glLoadIdentity" => Cmd::LoadIdentity,
+        "glLoadMatrixf" | "glLoadMatrixd" => Cmd::LoadMatrix(matrix_at(memory, a.u(0), name.ends_with('d'))),
+        "glMultMatrixf" | "glMultMatrixd" => Cmd::MultMatrix(matrix_at(memory, a.u(0), name.ends_with('d'))),
+        "glPushMatrix" => Cmd::PushMatrix,
+        "glPopMatrix" => Cmd::PopMatrix,
+        "glRotatef" | "glRotated" => Cmd::MultMatrix(gl::rotate(a.f(0), a.f(1), a.f(2), a.f(3))),
+        "glTranslatef" | "glTranslated" => Cmd::MultMatrix(gl::translate(a.f(0), a.f(1), a.f(2))),
+        "glScalef" | "glScaled" => Cmd::MultMatrix(gl::scale(a.f(0), a.f(1), a.f(2))),
+        "glFrustum" => Cmd::MultMatrix(gl::frustum(a.d(0), a.d(1), a.d(2), a.d(3), a.d(4), a.d(5))),
+        "glOrtho" => Cmd::MultMatrix(gl::ortho(a.d(0), a.d(1), a.d(2), a.d(3), a.d(4), a.d(5))),
+        "glBegin" => Cmd::Begin(a.u(0)),
+        "glEnd" => Cmd::End,
+        "glDepthFunc" => Cmd::DepthFunc(a.u(0)),
+        "glDepthMask" => Cmd::DepthMask(a.u(0) & 0xFF != 0),
+        "glColorMask" => Cmd::ColorMask([a.u(0) & 0xFF != 0, a.u(1) & 0xFF != 0, a.u(2) & 0xFF != 0, a.u(3) & 0xFF != 0]),
+        "glBlendFunc" => Cmd::BlendFunc(a.u(0), a.u(1), a.u(0), a.u(1)),
+        "glBlendFuncSeparate" => Cmd::BlendFunc(a.u(0), a.u(1), a.u(2), a.u(3)),
+        "glBlendEquation" | "glBlendEquationEXT" => Cmd::BlendEquation(a.u(0)),
+        "glBlendColor" | "glBlendColorEXT" => Cmd::BlendColor([a.f(0), a.f(1), a.f(2), a.f(3)]),
+        "glCullFace" => Cmd::CullFace(a.u(0)),
+        "glFrontFace" => Cmd::FrontFace(a.u(0)),
+        "glShadeModel" => Cmd::ShadeModel(a.u(0)),
+        "glAlphaFunc" => Cmd::AlphaFunc(a.u(0), a.f(1)),
+        "glPolygonMode" => Cmd::PolygonMode(a.u(0), a.u(1)),
+        "glPointSize" => Cmd::PointSize(a.f(0)),
+        "glLineWidth" => Cmd::LineWidth(a.f(0)),
+        "glBindTexture" | "glBindTextureEXT" => Cmd::BindTexture(a.u(1)),
+        "glTexParameteri" | "glTexParameterf" => Cmd::TexParameter(a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
+        "glTexParameteriv" | "glTexParameterfv" => {
+            let float = name.ends_with("fv");
+            let n = param_count(a.u(1));
+            let v = read_values(memory, a.u(2), if float { GL_FLOAT } else { GL_INT }, n, false);
+            let mut out = [0.0; 4];
+            out[..n].copy_from_slice(&v);
+            Cmd::TexParameter(a.u(1), out)
+        }
+        "glTexEnvi" | "glTexEnvf" => Cmd::TexEnv(a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
+        "glTexEnviv" | "glTexEnvfv" => Cmd::TexEnv(a.u(1), vector(memory, a.u(2), a.u(1), name.ends_with("fv"))),
+        "glTexImage2D" | "glTexImage1D" => {
+            let two = name == "glTexImage2D";
+            let (level, internal, width) = (a.u(1), a.u(2), a.u(3));
+            let (height, format, kind, pixels) = if two { (a.u(4), a.u(6), a.u(7), a.u(8)) } else { (1, a.u(5), a.u(6), a.u(7)) };
+            if width > 8192 || height > 8192 {
+                return Some(Cmd::Nop);
+            }
+            let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
+            let texels = read_texels(memory, pixels, width, height, format, kind, internal, alignment, row_length);
+            Cmd::TexImage(level, width, height, texels)
+        }
+        "glTexSubImage2D" => {
+            let (level, x, y, width, height, format, kind, pixels) = (a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.u(8));
+            let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
+            let texels = read_texels(memory, pixels, width.min(8192), height.min(8192), format, kind, 0x1908, alignment, row_length);
+            Cmd::TexSubImage(level, x, y, width, height, texels)
+        }
+        "glLightf" | "glLighti" => Cmd::Light(a.u(0), a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
+        "glLightfv" | "glLightiv" => Cmd::Light(a.u(0), a.u(1), vector(memory, a.u(2), a.u(1), name.ends_with("fv"))),
+        "glMaterialf" | "glMateriali" => Cmd::Material(a.u(0), a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
+        "glMaterialfv" | "glMaterialiv" => Cmd::Material(a.u(0), a.u(1), vector(memory, a.u(2), a.u(1), name.ends_with("fv"))),
+        "glLightModelf" | "glLightModeli" => Cmd::LightModel(a.u(0), [a.f(1), 0.0, 0.0, 0.0]),
+        "glLightModelfv" | "glLightModeliv" => Cmd::LightModel(a.u(0), vector(memory, a.u(1), a.u(0), name.ends_with("fv"))),
+        "glColorMaterial" => Cmd::ColorMaterial(a.u(0), a.u(1)),
+        "glCallList" => Cmd::CallList(a.u(0)),
+        "glDrawArrays" | "glDrawArraysEXT" => {
+            let (mode, first, count) = (a.u(0), a.u(1), a.u(2));
+            let vertices = with_current_vertices(ctx, memory, thread, (first..first.saturating_add(count.min(1 << 20))).collect());
+            Cmd::Draw(mode, vertices)
+        }
+        "glDrawElements" | "glDrawRangeElements" => {
+            let (mode, count, kind, at) = if name == "glDrawElements" { (a.u(0), a.u(1), a.u(2), a.u(3)) } else { (a.u(0), a.u(3), a.u(4), a.u(5)) };
+            let size = type_size(kind);
+            let indices: Vec<u32> = (0..count.min(1 << 20)).map(|i| read_component(memory, at + i * size, kind, false) as u32).collect();
+            let vertices = with_current_vertices(ctx, memory, thread, indices);
+            Cmd::Draw(mode, vertices)
+        }
+        "glArrayElement" => {
+            let vertices = with_current_vertices(ctx, memory, thread, vec![a.u(0)]);
+            match vertices.first() {
+                Some(v) => {
+                    // Its attributes become current, then the vertex.
+                    let v = *v;
+                    with_current(ctx, thread, |c, _| {
+                        c.command(Cmd::Color(v.color));
+                        c.command(Cmd::TexCoord(v.texcoord));
+                        c.command(Cmd::Normal(v.normal));
+                    });
+                    Cmd::Vertex(v.position)
+                }
+                None => Cmd::Nop,
+            }
+        }
+        "glHint" | "glFogf" | "glFogi" | "glFogfv" | "glFogiv" | "glDrawBuffer" | "glReadBuffer" | "glLineStipple"
+        | "glPolygonStipple" | "glPolygonOffset" | "glStencilFunc" | "glStencilOp" | "glStencilMask" | "glLogicOp"
+        | "glClipPlane" | "glTexGeni" | "glTexGenf" | "glTexGend" | "glTexGeniv" | "glTexGenfv" | "glTexGendv"
+        | "glPixelTransferf" | "glPixelTransferi" | "glPixelZoom" | "glBitmap" | "glDrawPixels" | "glCopyPixels"
+        | "glIndexMask" | "glClearIndex" | "glClearAccum" | "glAccum" | "glEdgeFlag" | "glEdgeFlagv"
+        | "glInitNames" | "glLoadName" | "glPushName" | "glPopName" | "glPassThrough" | "glActiveTexture"
+        | "glActiveTextureARB" | "glClientActiveTexture" | "glClientActiveTextureARB" | "glPrioritizeTextures"
+        | "glCopyTexImage2D" | "glCopyTexSubImage2D" | "glCopyTexImage1D" | "glCopyTexSubImage1D"
+        | "glTexSubImage1D" | "glMapGrid1d" | "glMapGrid1f" | "glMapGrid2d" | "glMapGrid2f" | "glMap1d" | "glMap1f"
+        | "glMap2d" | "glMap2f" | "glEvalMesh1" | "glEvalMesh2" | "glEvalPoint1" | "glEvalPoint2" => {
+            if trace() {
+                eprintln!("[gl] {name}: no effect");
+            }
+            Cmd::Nop
+        }
+        _ => return None,
+    })
+}
+
+/// A parameter vector (glLightfv...); integer colours are normalized.
+fn vector(memory: &mut dyn GuestMemory, at: u32, pname: u32, float: bool) -> [f32; 4] {
+    let n = param_count(pname);
+    let colour = n == 4 && pname != gl::GL_POSITION;
+    let v = read_values(memory, at, if float { GL_FLOAT } else { GL_INT }, n, colour && !float);
+    let mut out = [0.0; 4];
+    out[..n].copy_from_slice(&v);
+    out
+}
+
+fn with_current_vertices(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, indices: Vec<u32>) -> Vec<GlVertex> {
+    let Some((current, client)) = with_current(ctx, thread, |c, client| {
+        let arrays = Client { vertex: client.vertex, color: client.color, texcoord: client.texcoord, normal: client.normal, ..Client::default() };
+        (c.current, arrays)
+    }) else {
+        return Vec::new();
+    };
+    indices.into_iter().filter_map(|i| array_vertex(memory, current, &client, i)).collect()
+}
