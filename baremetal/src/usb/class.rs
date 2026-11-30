@@ -45,6 +45,12 @@ pub trait Control {
     /// A request with data (maybe none) to the device.
     fn control_out(&mut self, setup: Setup, data: &[u8]) -> Result<(), UsbError>;
 
+    /// Send `data` on endpoint `endpoint` (bulk or interrupt, going out:
+    /// one the function's `endpoints` named).
+    fn send(&mut self, _endpoint: u8, _data: &[u8]) -> Result<(), UsbError> {
+        Err(UsbError::Unsupported)
+    }
+
     // For hubs (the others leave these be).
 
     /// Wait (for ports to power up, a port reset).
@@ -72,13 +78,13 @@ pub trait Control {
 /// One interface of a device, driven by a class driver.
 pub trait Function {
     fn name(&self) -> &'static str;
-    /// The endpoints to open. What interrupt endpoints going in bring is
-    /// handed to `report`.
+    /// The endpoints to open. What interrupt and bulk endpoints going in
+    /// bring is handed to `report`; those going out take `Control::send`.
     fn endpoints(&self) -> Vec<Endpoint>;
     /// Set the device up (after its configuration is chosen and the
     /// endpoints are open).
     fn start(&mut self, control: &mut dyn Control) -> Result<(), UsbError>;
-    /// Data from an interrupt endpoint.
+    /// Data from an endpoint going in (interrupt or bulk).
     fn report(&mut self, endpoint: u8, data: &[u8], now_us: u64, input: &mut Vec<InputEvent>);
     /// Called often (every millisecond or so): timed work (key repeat) and
     /// requests that wait for a moment outside `report` (lights).

@@ -631,7 +631,8 @@ impl Xhci {
         let Some(device) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()) else {
             return;
         };
-        if let Some(pipe) = device.pipes.iter_mut().find(|p| p.dci == dci && p.pending == 0) {
+        // (Pipes going out carry what a function sends: `bulk_out`.)
+        if let Some(pipe) = device.pipes.iter_mut().find(|p| p.dci == dci && p.pending == 0 && p.address & 0x80 != 0) {
             pipe.pending = pipe.ring.push(&mut pipe.ring_page, Trb::normal(pipe.buffer.address(), pipe.length));
             self.ring_doorbell(slot, dci);
         }
@@ -954,7 +955,9 @@ impl Xhci {
             max_esit_payload: if interrupt { max_packet as u32 * (burst as u32 + 1) } else { 0 },
         }
         .words();
-        let length = (max_packet as u32 * (burst as u32 + 1)).min(PAGE as u32);
+        // A bulk transfer going in may span packets (it ends at a short
+        // one): room for what a Bluetooth adapter sends at once.
+        let length = if endpoint.transfer_type() == descriptor::BULK { 2048 } else { (max_packet as u32 * (burst as u32 + 1)).min(PAGE as u32) };
         let pipe = Pipe {
             dci: endpoint.dci(),
             address: endpoint.address,
@@ -1011,6 +1014,41 @@ impl Xhci {
         self.deferred.retain(|(s, _, _)| *s != slot);
     }
 
+    /// Send `data` on the device's endpoint `address` (bulk or interrupt,
+    /// going out), and wait until it went.
+    fn send(&mut self, slot: u8, address: u8, data: &[u8]) -> Result<(), UsbError> {
+        let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
+        let pipe = device.pipes.iter_mut().find(|p| p.address == address && address & 0x80 == 0).ok_or(UsbError::Unsupported)?;
+        if data.len() > PAGE {
+            return Err(UsbError::Unsupported);
+        }
+        let dci = pipe.dci;
+        pipe.buffer.write(data);
+        let at = pipe.ring.push(&mut pipe.ring_page, Trb::normal(pipe.buffer.address(), data.len() as u32));
+        self.ring_doorbell(slot, dci);
+        let mut result = None;
+        wait_until(1_000_000, || {
+            while let Some(event) = self.next_event() {
+                match event {
+                    Event::Transfer { trb, code, slot: s, dci: d, .. } if s == slot && d == dci && trb == at => {
+                        result = Some(if code == trb::SUCCESS || code == trb::SHORT_PACKET { Ok(()) } else { Err(code) });
+                        return true;
+                    }
+                    other => self.dispatch(other),
+                }
+            }
+            false
+        });
+        match result {
+            Some(Ok(())) => Ok(()),
+            Some(Err(code)) => {
+                let _ = self.reset_endpoint(slot, dci);
+                Err(if code == 6 { UsbError::Stall } else { UsbError::Failed(code) })
+            }
+            None => Err(UsbError::Timeout),
+        }
+    }
+
     /// The device in `slot` is a hub: its slot context says so (and how
     /// many ports, how its translator works).
     fn set_hub(&mut self, slot: u8, ports: u8, think_time: u8) -> Result<(), UsbError> {
@@ -1056,6 +1094,10 @@ impl Control for Requests<'_> {
 
     fn set_hub(&mut self, ports: u8, think_time: u8) -> Result<(), UsbError> {
         self.controller.set_hub(self.slot, ports, think_time)
+    }
+
+    fn send(&mut self, endpoint: u8, data: &[u8]) -> Result<(), UsbError> {
+        self.controller.send(self.slot, endpoint, data)
     }
 
     fn child_attached(&mut self, port: u8, speed: u8) {
