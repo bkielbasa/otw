@@ -358,6 +358,11 @@ impl Kernel {
     }
 
     /// The handles process `pid` has to objects kept here.
+    /// The handles process `pid` has to objects kept here.
+    pub fn handles_of(&self, pid: u32) -> Vec<u32> {
+        self.handles.keys().filter(|(p, _)| *p == pid).map(|&(_, h)| h).collect()
+    }
+
     pub fn handle_count(&self, pid: u32) -> usize {
         self.handles.keys().filter(|(p, _)| *p == pid).count()
     }

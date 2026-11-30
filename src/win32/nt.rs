@@ -546,6 +546,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(STATUS_SUCCESS)
         }
+        // ProcessHandleTable (58): this process's handles, as 32-bit values
+        // (a sandboxed process looks through them for ones to close).
+        "NtQueryInformationProcess" if arg(1) == 58 && (p(0) == u32::MAX || other_process(ctx, p(0)).is_none()) => {
+            let me = ctx.shared.borrow().pid;
+            let mut handles: Vec<u32> = crate::win32::kobj::with(|k| k.handles_of(me));
+            {
+                let shared = ctx.shared.borrow();
+                handles.extend(shared.sync.objects.keys().copied());
+                handles.extend(shared.files.keys().copied());
+            }
+            handles.sort_unstable();
+            handles.dedup();
+            let bytes: Vec<u8> = handles.iter().flat_map(|h| h.to_le_bytes()).collect();
+            if p(4) != 0 {
+                let _ = memory.write_u32(p(4), bytes.len() as u32);
+            }
+            if (p(3) as usize) < bytes.len() {
+                return ok(0xC000_0004); // STATUS_INFO_LENGTH_MISMATCH
+            }
+            let _ = memory.write_bytes(p(2), &bytes);
+            ok(STATUS_SUCCESS)
+        }
         "NtQueryInformationProcess" => {
             // (process, class, buffer, length, &returned): basic information.
             if arg(1) != 0 {
