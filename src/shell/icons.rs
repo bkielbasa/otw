@@ -43,6 +43,8 @@ pub enum Builtin {
     NoNetwork,
     /// A window with a graph (Task Manager).
     Tasks,
+    /// The Bluetooth rune on blue.
+    Bluetooth,
 }
 
 const FOLDER: &str = "\
@@ -378,6 +380,25 @@ const NO_NETWORK: &str = "\
 ..LLL.....r...r.\
 ..LLL...........";
 
+/// The Bluetooth rune, white on a blue oval.
+const BLUETOOTH: &str = "\
+................\
+....aaaaaaaa....\
+...aaaawaaaaa...\
+...aaaawwaaaa...\
+..aaaaawawaaaa..\
+..aaawawaawaaa..\
+..aaaawwawaaaa..\
+..aaaaawwaaaaa..\
+..aaaaawwaaaaa..\
+..aaaawwawaaaa..\
+..aaawawaawaaa..\
+..aaaaawawaaaa..\
+...aaaawwaaaa...\
+...aaaawaaaaa...\
+....aaaaaaaa....\
+................";
+
 /// A window showing a graph of the processor's load.
 const TASKS: &str = "\
 ................\
@@ -461,6 +482,7 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Network => NETWORK,
         Builtin::NoNetwork => NO_NETWORK,
         Builtin::Tasks => TASKS,
+        Builtin::Bluetooth => BLUETOOTH,
     })
 }
 
@@ -589,10 +611,13 @@ mod tests {
             Builtin::Network,
             Builtin::NoNetwork,
             Builtin::Tasks,
+            Builtin::Bluetooth,
         ] {
             let bitmap = builtin(icon);
             assert_eq!(bitmap.pixels.len() as i32, bitmap.width * bitmap.height);
         }
+        let bluetooth = builtin(Builtin::Bluetooth);
+        assert_eq!((bluetooth.width, bluetooth.height), (16, 16));
     }
 
     #[test]

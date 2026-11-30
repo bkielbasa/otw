@@ -18,6 +18,7 @@ pub mod about;
 pub mod apps;
 pub mod account;
 pub mod archive;
+pub mod bluetooth;
 mod compressed;
 pub mod datetime;
 pub mod display;
@@ -3080,7 +3081,7 @@ impl Shell {
     /// Slots before the programs' icons: OTW's own update icon, then the
     /// network's (on a computer with a network card).
     fn own_tray_icons(&self) -> i32 {
-        i32::from(self.updates.attention().is_some() && self.login.is_none()) + i32::from(self.network_icon().is_some())
+        i32::from(self.updates.attention().is_some() && self.login.is_none()) + i32::from(self.network_icon().is_some()) + i32::from(self.bluetooth_icon())
     }
 
     /// OTW's update icon in the notification area, when it shows.
@@ -3507,6 +3508,10 @@ impl Shell {
         }
         if self.network_icon_rect().is_some_and(|r| r.contains(x, y)) {
             self.open_settings(settings::Section::Network);
+            return PointerOutcome::Handled;
+        }
+        if self.bluetooth_icon_rect().is_some_and(|r| r.contains(x, y)) {
+            self.open_settings(settings::Section::Bluetooth);
             return PointerOutcome::Handled;
         }
         if let Some(index) = (0..self.tray.len()).find(|&i| self.tray_icon_rect(i).contains(x, y)) {
@@ -4637,6 +4642,7 @@ impl Shell {
             .find(|&i| self.tray_icon_rect(i).contains(x, y))
             .or_else(|| self.update_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 1))
             .or_else(|| self.network_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 2))
+            .or_else(|| self.bluetooth_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(bluetooth::TRAY_HOVER))
             .or_else(|| self.clock_rect().contains(x, y).then_some(usize::MAX))
     }
 
@@ -4648,6 +4654,7 @@ impl Shell {
         if let (Some(rect), Some(on)) = (self.network_icon_rect(), self.network_icon()) {
             icons::draw(p, &icons::builtin(if on { Builtin::Network } else { Builtin::NoNetwork }), rect.left, rect.top, 16, false);
         }
+        self.paint_bluetooth_icon(p);
         for (index, item) in self.tray.iter().enumerate() {
             let rect = self.tray_icon_rect(index);
             match &item.icon {
@@ -4685,6 +4692,7 @@ impl Shell {
             Some(usize::MAX) => format.long_date(weekday, day, month, year),
             Some(index) if index == usize::MAX - 1 => self.updates.attention().unwrap_or_default(),
             Some(index) if index == usize::MAX - 2 => network::tray_tip(),
+            Some(bluetooth::TRAY_HOVER) => bluetooth::tray_tip(),
             Some(index) => self
                 .tray
                 .get(index)

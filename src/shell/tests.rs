@@ -2507,3 +2507,52 @@ fn apps_uninstall_the_users_programs_at_once_and_everyones_with_an_administrator
     assert_eq!(page.message.as_ref().map(|m| m.0.as_str()), Some("Shared was uninstalled."));
     end_accounts();
 }
+
+#[test]
+fn the_bluetooth_icon_shows_with_an_adapter_and_opens_its_page() {
+    use crate::platform::bluetooth::{self as bt, Address, DeviceKind, DeviceStatus, Prompt, Request, Status};
+    let mut f = fixture("bluetooth");
+    // No adapter: no icon, and the page says so.
+    bt::set_test_status(None);
+    bluetooth::forget_tray();
+    assert!(f.shell.bluetooth_icon_rect().is_none());
+    let width = f.shell.tray_rect().width();
+    f.shell.open_settings(settings::Section::Bluetooth);
+    let page = f.shell.settings().unwrap().bluetooth.as_ref().expect("the page");
+    assert!(!page.status.present);
+    let inside = center(page.rect);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    click(&mut f.shell, inside);
+    assert!(bt::take_test_requests().is_empty());
+    f.shell.close_settings();
+    // An adapter: the icon takes a slot, and opens the page.
+    let mouse = DeviceStatus { address: Address([1, 2, 3, 4, 5, 6]), name: "Mouse".into(), kind: DeviceKind::Mouse, ..DeviceStatus::default() };
+    let status = Status { present: true, adapter: "Intel 8087:0026".into(), powered: true, devices: vec![mouse.clone()], ..Status::default() };
+    bt::set_test_status(Some(status.clone()));
+    bluetooth::forget_tray();
+    let icon = f.shell.bluetooth_icon_rect().expect("an adapter: the icon shows");
+    assert_eq!(f.shell.tray_rect().width(), width + TRAY_SLOT);
+    f.shell.pointer_move(icon.left + 4, icon.top + 4);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    assert_eq!(bluetooth::tray_tip(), "Bluetooth: on");
+    click(&mut f.shell, center(icon));
+    let window = f.shell.settings().expect("Settings opened");
+    assert_eq!(window.section, settings::Section::Bluetooth);
+    let pair = window.bluetooth.as_ref().unwrap().action_rect(0).expect("a Pair button");
+    click(&mut f.shell, center(pair));
+    assert_eq!(bt::take_test_requests(), [Request::Pair { address: mouse.address, le: false }]);
+    // The adapter asks: the open page shows it at its next reading.
+    let prompt = Prompt::Confirm { address: mouse.address, name: "Mouse".into(), passkey: 12 };
+    bt::set_test_status(Some(Status { prompt: Some(prompt), ..status.clone() }));
+    f.shell.settings.as_mut().unwrap().bluetooth.as_mut().unwrap().read_at = None;
+    assert!(f.shell.tick_settings());
+    let yes = f.shell.settings().unwrap().bluetooth.as_ref().unwrap().answer_rect(true).expect("the pairing panel");
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    click(&mut f.shell, center(yes));
+    press(&mut f.shell, Key::Escape);
+    assert_eq!(bt::take_test_requests(), [Request::Answer(true), Request::Answer(false)]);
+    assert!(f.shell.settings().is_some(), "Escape answered the pairing, it did not close Settings");
+    bt::set_test_status(None);
+    bluetooth::forget_tray();
+}
