@@ -30,13 +30,12 @@ const RPC_S_CALLPENDING: u64 = 0x8001_0115;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetEnabledXStateFeatures" | "RoUninitialize" => 0,
-        "VirtualUnlock" | "CoGetContextToken" | "CoRevokeInitializeSpy" | "CoReleaseMarshalData"
-        | "RevertToSelf" => 1,
+        "VirtualUnlock" | "CoGetContextToken" | "CoRevokeInitializeSpy" | "CoReleaseMarshalData" => 1,
         "GetThreadGroupAffinity" | "GetThreadIdealProcessorEx" | "GetNumaProcessorNodeEx" | "SetThreadErrorMode"
-        | "SetXStateFeaturesMask" | "CoRegisterInitializeSpy" | "CoCreateFreeThreadedMarshaler" | "SetThreadToken"
+        | "SetXStateFeaturesMask" | "CoRegisterInitializeSpy" | "CoCreateFreeThreadedMarshaler"
         | "QueryThreadCycleTime" | "QueryProcessCycleTime" => 2,
         "GetProcessGroupAffinity" | "SetThreadGroupAffinity" | "SetThreadIdealProcessorEx" | "LocateXStateFeature"
-        | "CopyContext" | "RaiseFailFastException" | "CoGetObjectContext" | "SetKernelObjectSecurity" => 3,
+        | "CopyContext" | "RaiseFailFastException" | "CoGetObjectContext" => 3,
         "InitializeContext" | "SignalObjectAndWait" | "EventWrite" => 4,
         "CoWaitForMultipleHandles" => 5,
         "VirtualAllocExNuma" | "RtlInstallFunctionTableCallback" => 6,
@@ -167,8 +166,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // The Windows Runtime needs no tidying up.
         "RoUninitialize" => 0,
-        // ── Security: the process has the user's token only ──
-        "SetKernelObjectSecurity" | "SetThreadToken" | "RevertToSelf" => 1,
+        // (SetThreadToken, RevertToSelf and SetKernelObjectSecurity are
+        // `security::api`'s: threads impersonate.)
         // ── Event tracing: no sessions listen ──
         "EventWrite" => 0,
         // ── COM hooks ──

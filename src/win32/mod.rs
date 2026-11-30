@@ -1474,7 +1474,7 @@ pub fn entry_points() -> Vec<(String, String)> {
 
 /// Win32 is the environment subsystem of its processes.
 impl SystemCalls for ApiContext {
-    fn starting(&self, memory: &mut dyn GuestMemory) {
+    fn starting(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
         // The PEB names the program's image (a broker reads it there).
         let teb = memory.current_tib();
         if memory.ptr_size() == 8 {
@@ -1497,6 +1497,9 @@ impl SystemCalls for ApiContext {
             }
             crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(50)));
         }
+        // Ended while it waited (TerminateProcess: a broker that could not
+        // set it up): it does not run.
+        kobj::exit_code(pid).filter(|_| kobj::terminated(pid))
     }
 
     fn service_thunk(&self, service: u32) -> Option<u64> {

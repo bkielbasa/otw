@@ -1946,6 +1946,11 @@ impl<'a> Process<'a> {
         // guest code runs).
         let lock = self.state.borrow().process.lock.clone();
         let _hold = super::lock::Hold::new(&lock);
+        if !self.started {
+            if let Some(exit_code) = self.state.borrow().exit_code {
+                return Ok(Some(RunResult { exit_code, api_calls: 0 }));
+            }
+        }
         let begin = if self.started {
             let eip = self.uc.reg_read(Reg::EIP).unwrap_or(0) as u32;
             if eip == YIELD_ADDRESS {
@@ -3096,14 +3101,18 @@ fn build<'a>(
     {
         // Created suspended: it waits here, loaded, to be resumed.
         let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
-        syscalls.starting(&mut memory);
+        if let Some(code) = syscalls.starting(&mut memory) {
+            // Ended before it ran (its creator gave up on it): none of
+            // its code runs.
+            state.borrow_mut().exit_code = Some(code);
+        }
     }
 
     // Real MFC DLLs initialise their global state in DllMain. Call it with
     // DLL_PROCESS_ATTACH before handing control to the executable. DllMain is
     // stdcall(HMODULE, DWORD, LPVOID); returning lands on the sentinel `ret`.
     for module in crate::kernel::loader::init_order(&process.modules).into_iter().map(|index| &process.modules[index]) {
-        if module.image.entry_rva == 0 {
+        if module.image.entry_rva == 0 || state.borrow().exit_code.is_some() {
             continue;
         }
         // Win95 system DLL PE entry points are not ordinary DllMains: KERNEL32

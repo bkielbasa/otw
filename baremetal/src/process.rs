@@ -1852,7 +1852,10 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     {
         // Created suspended: it waits here, loaded, to be resumed.
         let mut memory = NativeMemory { runner: &runner, regs: &mut *regs as *mut UserRegs };
-        runner.syscalls.starting(&mut memory);
+        if let Some(code) = runner.syscalls.starting(&mut memory) {
+            // Ended before it ran (its creator gave up on it).
+            runner.end(Ended::Terminated(code));
+        }
     }
     let ran = apic::now_us();
     // The program's own DLLs initialise first: DllMain(module,
@@ -1861,7 +1864,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     const SYSTEM_DLLS: &[&str] = &["kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "comctl32.dll", "shell32.dll", "comdlg32.dll"];
     let caller = UserRegs::new(x64, 0, (STACK_TOP as u64 - 0x100) & !0xF);
     for module in otw_vm::kernel::loader::init_order(&image.modules).into_iter().map(|index| &image.modules[index]) {
-        if module.image.entry_rva == 0 || SYSTEM_DLLS.iter().any(|n| module.name.eq_ignore_ascii_case(n)) {
+        if module.image.entry_rva == 0 || runner.has_ended() || SYSTEM_DLLS.iter().any(|n| module.name.eq_ignore_ascii_case(n)) {
             continue;
         }
         let base = module.image.image_base as u64;

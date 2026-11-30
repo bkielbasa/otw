@@ -1136,6 +1136,38 @@ mod tests {
         assert!(super::super::handles::thread_token(0x7202, super::super::handles::MAIN_THREAD).is_none());
     }
 
+    /// A 64-bit program's calls reach these, not a stub elsewhere: a
+    /// broker gives its suspended child's thread a token and reads it back
+    /// (Chromium's CheckImpersonationToken).
+    #[test]
+    fn a_64_bit_broker_sets_and_reads_its_childs_thread_token() {
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().pid = 0x7401;
+        ctx.shared.borrow_mut().token = alice(false);
+        let mut memory = Sparse::new(8);
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u64]| {
+            let args = crate::kernel::syscall::Args::new(args.to_vec(), true);
+            crate::win32::x64::call(ctx, memory, "ADVAPI32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), &args, 0).unwrap().value
+        };
+        assert_eq!(call(&ctx, &mut memory, "DuplicateTokenEx", &[u64::from(super::super::handles::CURRENT_PROCESS_TOKEN), 0, 0, 2, 2, 0x110]), 1);
+        let token = memory.read_u64(0x110).unwrap();
+        let thread = crate::win32::sync::open_process(&ctx, 0x7402);
+        memory.write_u64(0x120, u64::from(thread));
+        assert_eq!(call(&ctx, &mut memory, "SetThreadToken", &[0x120, token]), 1);
+        assert_eq!(call(&ctx, &mut memory, "OpenThreadToken", &[u64::from(thread), 8, 1, 0x128]), 1);
+        let read = memory.read_u64(0x128).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "GetTokenInformation", &[read, 9, 0x200, 4, 0x208]), 1);
+        assert_eq!(memory.read_u32(0x200), Some(2), "SecurityImpersonation");
+        // The calling thread's own impersonation comes and goes.
+        assert_eq!(call(&ctx, &mut memory, "SetThreadToken", &[0, token]), 1);
+        assert_eq!(super::super::handles::effective(&ctx).limits.impersonation, Some(2));
+        assert_eq!(call(&ctx, &mut memory, "RevertToSelf", &[]), 1);
+        assert_eq!(super::super::handles::effective(&ctx), alice(false));
+        super::super::handles::process_ended(0x7402);
+    }
+
     #[test]
     fn names_and_sids_are_looked_up() {
         let token = alice(false);

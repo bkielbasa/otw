@@ -88,7 +88,11 @@ pub trait SystemCalls {
     /// subsystem finishes its own part of the memory and, for a process
     /// created suspended, waits here to be resumed (while it waits,
     /// another process may work on its memory: a sandbox's broker).
-    fn starting(&self, _memory: &mut dyn GuestMemory) {}
+    /// `Some(exit code)`: it was ended meanwhile, and none of its code is
+    /// to run.
+    fn starting(&self, _memory: &mut dyn GuestMemory) -> Option<u32> {
+        None
+    }
 
     /// A `syscall` instruction ran with service number `service` (EAX), in
     /// a 64-bit process: the thunk of the NTDLL function it stands for, if
