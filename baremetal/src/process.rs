@@ -1581,7 +1581,14 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             let path = String::from_utf8_lossy(path).into_owned();
             let name = String::from(path.rsplit('\\').next().unwrap_or(&path));
             let token = parent.shared.borrow_mut().pending_token.take();
-            crate::desktop::launch(&path, &name, token);
+            // Its arguments: the command line after the program.
+            let line = String::from_utf8_lossy(command_line).into_owned();
+            let line = line.trim_start();
+            let arguments = match line.strip_prefix('"') {
+                Some(quoted) => quoted.find('"').map_or("", |end| &quoted[end + 1..]),
+                None => line.find(' ').map_or("", |end| &line[end..]),
+            };
+            crate::desktop::launch_with(&path, &name, arguments.trim_start(), token);
             return Ok(0);
         }
         let child64 = spawn::image_is64(path)?;

@@ -265,7 +265,14 @@ impl Host for Win32Host<'_> {
         }
         let label = crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(self.memory, label));
         let serial = self.memory.read_u32(serial).unwrap_or(0);
-        Some(Volume { label, serial, free_bytes: 0 })
+        let free = self.at(0x800);
+        let root = self.put_path(0, &format!("{drive}:\\"));
+        let free_bytes = if self.api("GetDiskFreeSpaceExA", &[root, free, free + 8, free + 16]) != 0 {
+            self.memory.read_u64(free).unwrap_or(0)
+        } else {
+            0
+        };
+        Some(Volume { label, serial, free_bytes })
     }
 
     fn std_handles(&mut self) -> [Handle; 3] {
@@ -371,7 +378,8 @@ impl Host for Win32Host<'_> {
                 if self.last_error() == 995 {
                     // Ctrl+C: the line is dropped; an empty one comes
                     // back, for a new prompt.
-                    let _ = self.write(handle, b"^C\r\n");
+                    let out = Handle(u64::from(crate::win32::console::STD_OUTPUT));
+                    let _ = self.write(out, b"^C\r\n");
                     let _ = crate::win32::console::take_events(self.ctx);
                     return Ok(Some(String::new()));
                 }
@@ -534,8 +542,15 @@ pub fn program(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: usize) -> 
         if crate::win32::console::console_of(pid).is_some() {
             host.set_title("Command Prompt");
         }
+        let arguments = arguments(&line);
+        // The prompt started from the Menu begins in the user's folder.
+        if arguments.is_empty() && host.current_directory().eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM") {
+            if let Some(profile) = crate::win32::env::get(ctx, "USERPROFILE") {
+                host.current_directory_changed(&profile);
+            }
+        }
         let mut cmd = crate::win32::cmd::Cmd::new(&mut host);
-        cmd.main(arguments(&line))
+        cmd.main(arguments)
     };
     crate::win32::registry::flush();
     ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }
