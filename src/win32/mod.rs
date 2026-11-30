@@ -58,6 +58,7 @@ pub mod ipc;
 pub mod menu;
 pub mod misc;
 pub mod msvcrt;
+pub mod msvcrt64;
 pub mod module;
 pub mod dlls;
 pub mod ole;
@@ -1269,6 +1270,15 @@ impl ApiContext {
         if image.main().is64 {
             shared.borrow_mut().heap.add_range(crate::kernel::memory::HEAP64_EXTRA_BASE, crate::kernel::memory::HEAP64_EXTRA_SIZE);
         }
+        // MSVCRT's program path variables, for its start-up to fill in
+        // once the path is known (`msvcrt64`).
+        for entry in image.iat.entries.iter().filter(|e| e.slot_va != 0 && msvcrt::is_msvcrt(&e.dll)) {
+            if let Some(name @ ("_pgmptr" | "_wpgmptr")) = entry.name.as_str() {
+                if let Some(variable) = image.read_u32(entry.slot_va) {
+                    builtin.insert(format!("__variable_{name}"), variable);
+                }
+            }
+        }
         builtin.insert(
             "__dynamic_base".to_owned(),
             image.entry_point(DYNAMIC_DLL, "slot0").unwrap_or(0),
@@ -1831,6 +1841,7 @@ pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
                 || ipc::arg_count(text).is_some()
                 || seh64::arg_count(text).is_some()
                 || x64::x64_only(text).is_some()
+                || (msvcrt::is_msvcrt(dll) && (msvcrt64::arg_count(text).is_some() || msvcrt::data_import(text).is_some()))
         })
 }
 

@@ -380,6 +380,8 @@ pub fn data_import(name: &str) -> Option<DataImport> {
         // 0: files open in the default (text) mode.
         "_fmode" | "_commode" | "_adjust_fdiv" | "__mb_cur_max" => DataImport::Value(if name == "__mb_cur_max" { 1 } else { 0 }),
         "_environ" | "_wenviron" | "__initenv" | "__winitenv" => DataImport::EmptyList,
+        "_pgmptr" => DataImport::ProgramPath,
+        "_wpgmptr" => DataImport::WideProgramPath,
         _ => return None,
     })
 }

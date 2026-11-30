@@ -159,6 +159,10 @@ pub enum DataImport {
     WideArguments,
     /// `{ NULL }`: an empty list of strings.
     EmptyList,
+    /// The program's path (the command line's first argument; a pointer
+    /// to it), narrow or in UTF-16 (`_pgmptr`, `_wpgmptr`).
+    ProgramPath,
+    WideProgramPath,
 }
 
 /// Bind every import to genuine DLL code when it is available.

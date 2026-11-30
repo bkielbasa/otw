@@ -94,8 +94,19 @@ fn place_data_imports(
         bytes.extend(word(0));
         put(memory, &bytes)
     };
+    let program = program_of(command_line);
+    let program_va = |memory: &mut Vec<u8>, put: &mut dyn FnMut(&mut Vec<u8>, &[u8]) -> u32, wide: bool| {
+        let bytes: Vec<u8> = if wide {
+            program.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
+        } else {
+            program.bytes().chain([0]).collect()
+        };
+        put(memory, &bytes)
+    };
     for (entry, data) in wanted {
         let value = match data {
+            DataImport::ProgramPath => program_va(&mut main.memory, &mut put, false),
+            DataImport::WideProgramPath => program_va(&mut main.memory, &mut put, true),
             DataImport::Value(value) => value,
             DataImport::CommandLine => command_line_va,
             DataImport::WideCommandLine => wide_va,
@@ -111,6 +122,15 @@ fn place_data_imports(
         main.memory[slot..slot + pointer as usize].copy_from_slice(&word(variable));
     }
     Ok(())
+}
+
+/// The program a command line starts: its first argument, unquoted.
+pub fn program_of(command_line: &str) -> &str {
+    let line = command_line.trim_start();
+    match line.strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or(""),
+        None => line.split([' ', '\t']).next().unwrap_or(""),
+    }
 }
 
 pub struct Image {
@@ -229,6 +249,7 @@ mod tests {
                 "_wcmdln" => Some(DataImport::WideCommandLine),
                 "__argv" => Some(DataImport::Arguments),
                 "__argc" => Some(DataImport::Value(1)),
+                "_wpgmptr" => Some(DataImport::WideProgramPath),
                 _ => None,
             }
         }
@@ -258,6 +279,7 @@ mod tests {
             entry("__argv", 0x108, 3),
             entry("__argc", 0x10C, 4),
             entry("printf", 0x110, 5),
+            entry("_wpgmptr", 0x114, 6),
         ];
         let command_line_va = base + main.memory.len() as u32;
         let text = "\"C:\\SETUP.EXE\" /S";
@@ -273,6 +295,12 @@ mod tests {
         let argv = read(m, base, read(m, base, base + 0x108));
         assert_eq!((read(m, base, argv), read(m, base, argv + 4)), (command_line_va, 0));
         assert_eq!(read(m, base, read(m, base, base + 0x10C)), 1);
+        // The program's path, without its quotes.
+        let program = read(m, base, read(m, base, base + 0x114));
+        let at = (program - base) as usize;
+        let units: Vec<u16> = m[at..at + 2 * 13].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(String::from_utf16(&units).unwrap(), "C:\\SETUP.EXE\0");
+        assert_eq!(program_of("C:\\A.EXE -x"), "C:\\A.EXE");
         // A function keeps its slot.
         assert_eq!(read(m, base, base + 0x110), function_slot);
     }
