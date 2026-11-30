@@ -1858,10 +1858,17 @@ const NT_FOR_32_BIT: &[&str] = &[
     "CommandLineToArgvW", "InterlockedFlushSList", "InitializeAcl", "SetSecurityDescriptorOwner",
     "SetSecurityDescriptorGroup", "GetUserPreferredUILanguages", "GetThreadPreferredUILanguages",
     "GetUserDefaultPreferredUILanguages", "LCIDToLocaleName", "LocaleNameToLCID",
+    "SHGetPropertyStoreFromParsingName", "SHStrDupW", "SHStrDupA",
 ];
 
 /// NT 6 functions (`nt6`) for 32-bit programs too.
-const NT6_FOR_32_BIT: &[&str] = &["GetVolumePathNameW", "CoInitializeSecurity"];
+const NT6_FOR_32_BIT: &[&str] = &[
+    "GetVolumePathNameW", "CoInitializeSecurity",
+    // WinINet's sessions (there are none: Firefox's installer's ping).
+    "InternetOpenW", "InternetOpenA", "InternetConnectW", "InternetConnectA", "HttpOpenRequestW", "HttpOpenRequestA",
+    "HttpSendRequestW", "HttpSendRequestA", "HttpQueryInfoW", "HttpQueryInfoA", "HttpAddRequestHeadersW", "HttpAddRequestHeadersA",
+    "InternetReadFile", "InternetQueryDataAvailable", "InternetCloseHandle", "InternetSetOptionW", "InternetSetOptionA",
+];
 
 /// Shared memory between processes (`ipc`: named sections in the paging
 /// file) for 32-bit programs too: 7-Zip's File Manager hands 7zG.exe the
@@ -1876,7 +1883,7 @@ const PIPES_FOR_32_BIT: &[&str] = &[
     "CreatePipe", "PeekNamedPipe", "GetHandleInformation", "SetHandleInformation", "TerminateProcess",
     // Named pipes (WiX's Burn talks to its elevated copy through them).
     "CreateNamedPipeW", "CreateNamedPipeA", "ConnectNamedPipe", "DisconnectNamedPipe", "SetNamedPipeHandleState",
-    "WaitNamedPipeW", "GetNamedPipeInfo", "GetProcessId",
+    "WaitNamedPipeW", "WaitNamedPipeA", "GetNamedPipeInfo", "GetProcessId",
 ];
 /// The same that take a handle first: `ipc` answers only for its own
 /// (numbered from `kobj::FIRST_HANDLE`), the rest goes on as before.

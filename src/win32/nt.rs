@@ -140,7 +140,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "WakeByAddressAll" | "WakeByAddressSingle" | "RtlInitializeConditionVariable" => 1,
         "AddVectoredExceptionHandler" | "RemoveVectoredContinueHandler" | "AddVectoredContinueHandler"
         | "InterlockedPushEntrySList" | "RtlInitUnicodeString" | "RtlInitAnsiString" | "GetProcessHandleCount"
-        | "GetProcessHeaps" | "IsWow64Process" | "SetThreadAffinityMask"
+        | "GetProcessHeaps" | "IsWow64Process" | "SetThreadAffinityMask" | "GetCurrentApplicationUserModelId"
         | "GetCurrentPackageFullName" | "GetUserDefaultLocaleName"
         | "UnregisterWaitEx" | "GetThreadContext" | "SetThreadContext" | "GetFileInformationByHandle"
         | "WindowsGetStringRawBuffer" | "RoInitialize" | "WerRegisterRuntimeExceptionModule"
@@ -209,6 +209,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RegisterDeviceNotificationW" => 3,
         "EnumDisplayDevicesW" => 4,
         "SHGetPropertyStoreForWindow" | "SetCurrentProcessExplicitAppUserModelID" | "GetCurrentProcessExplicitAppUserModelID" => 3,
+        "SHGetPropertyStoreFromParsingName" => 5,
+        "SHStrDupW" | "SHStrDupA" => 2,
         "GetComputerNameExA" | "GetComputerNameExW" => 3,
         "CreateWaitableTimerW" | "CreateWaitableTimerA" => 3,
         "CancelWaitableTimer" => 1,
@@ -473,6 +475,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "GetCurrentPackageFullName" => ok(15700), // APPMODEL_ERROR_NO_PACKAGE
+        // (&length, id): a program not run as a packaged app has no
+        // application user model ID of its own (Firefox's uninstall task).
+        "GetCurrentApplicationUserModelId" => ok(15703), // APPMODEL_ERROR_NO_APPLICATION
         "GetUserDefaultLocaleName" => {
             let name: Vec<u16> = "en-US".encode_utf16().collect();
             if (arg(1) as usize) <= name.len() {
@@ -1305,6 +1310,32 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_ptr(p(2), 0);
             ok(0x8000_4001)
         }
+        // (path, bind context, flags, interface, &store): a file's
+        // properties (a shortcut's AppUserModelID, set by Firefox's
+        // installer) are not kept; E_NOTIMPL, as for a window's.
+        "SHGetPropertyStoreFromParsingName" => {
+            let _ = memory.write_ptr(p(4), 0);
+            ok(0x8000_4001)
+        }
+        // (text, &copy): a copy in CoTaskMemAlloc'd memory, UTF-16.
+        "SHStrDupW" | "SHStrDupA" => {
+            if p(0) == 0 || p(1) == 0 {
+                return ok(0x8007_0057); // E_INVALIDARG
+            }
+            let units = if name == "SHStrDupW" {
+                unicode::read_wstr(memory, p(0))
+            } else {
+                unicode::ansi_to_wide(&crate::win32::read_cstr(memory, p(0)))
+            };
+            let copy = alloc(ctx, units.len() as u32 * 2 + 2);
+            if copy == 0 {
+                let _ = memory.write_ptr(p(1), 0);
+                return ok(0x8007_000E); // E_OUTOFMEMORY
+            }
+            unicode::write_wide(memory, copy, &units, true);
+            let _ = memory.write_ptr(p(1), u64::from(copy));
+            ok(0)
+        }
         "SetCurrentProcessExplicitAppUserModelID" => ok(0),
         "GetCurrentProcessExplicitAppUserModelID" => {
             let _ = memory.write_ptr(p(0), 0);
@@ -1894,7 +1925,7 @@ fn trace_address() -> Option<u32> {
 /// open to everyone (a NULL DACL). `information` says what is asked for;
 /// `out` are where the owner, group, DACL, SACL and the self-relative
 /// descriptor holding them go (each optional). ERROR_SUCCESS.
-fn security_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, information: u32, out: [u32; 5]) -> u32 {
+pub(crate) fn security_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, information: u32, out: [u32; 5]) -> u32 {
     use crate::win32::security::descriptor::{self, DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
     let user = ctx.shared.borrow().token.user.sid.clone();
     let group = crate::win32::security::sid::primary_group(&user);
@@ -1920,6 +1951,33 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use crate::win32::nt6::testing::x64;
+
+    #[test]
+    fn shortcut_properties_for_32_bit_installers() {
+        // Firefox's installer's ApplicationID plug-in (32-bit): SHStrDupW
+        // copies, a file's property store is not to be had.
+        use crate::kernel::pe::ImportName;
+        use crate::win32::{nt6::testing::Sparse, GuestMemory};
+        let ctx = crate::win32::ApiContext::default();
+        let mut m = Sparse::new(4);
+        let call = |m: &mut Sparse, dll: &str, name: &str, args: &[u32]| {
+            crate::kernel::syscall::SystemCalls::call(&ctx, m, dll, &ImportName::ByName(name.into()), &crate::kernel::syscall::Args::narrow(args), 0).unwrap().value
+        };
+        let text: Vec<u8> = "Mozilla.Firefox".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let _ = m.write_bytes(0x1000, &text);
+        assert_eq!(call(&mut m, "SHLWAPI.dll", "SHStrDupW", &[0x1000, 0x2000]), 0);
+        let copy = m.read_u32(0x2000).unwrap();
+        assert_ne!(copy, 0x1000);
+        assert_eq!(crate::win32::unicode::read_wstr(&mut m, copy), "Mozilla.Firefox".encode_utf16().collect::<Vec<_>>());
+        let _ = m.write_u32(0x3000, 0xDEAD);
+        assert_eq!(call(&mut m, "SHELL32.dll", "SHGetPropertyStoreFromParsingName", &[0x1000, 0, 2, 0x4000, 0x3000]), 0x8000_4001);
+        assert_eq!(m.read_u32(0x3000), Some(0), "no store");
+        // Firefox's uninstall task (64-bit) asks for its own application
+        // user model ID: not a packaged app, it has none.
+        let (ctx64, mut m64) = x64();
+        let got = super::call(&ctx64, &mut m64, "GetCurrentApplicationUserModelId", &[0x1000, 0x2000]).unwrap();
+        assert_eq!(got.wide, Some(15703), "APPMODEL_ERROR_NO_APPLICATION");
+    }
 
     #[test]
     fn hstrings_are_laid_out_as_windows_lays_them_out() {

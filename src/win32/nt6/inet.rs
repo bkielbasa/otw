@@ -14,6 +14,7 @@ use crate::win32::{ApiContext, GuestMemory};
 
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const ERROR_INTERNET_INCORRECT_HANDLE_TYPE: u32 = 12018;
 
@@ -48,6 +49,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "InternetQueryOptionW" | "InternetQueryOptionA" | "InternetGetConnectedStateExW" | "InternetGetConnectedStateExA" => 4,
         "InternetGetConnectedState" => 2,
+        "InternetOpenW" | "InternetOpenA" | "HttpSendRequestW" | "HttpSendRequestA" | "HttpQueryInfoW" | "HttpQueryInfoA" => 5,
+        "InternetConnectW" | "InternetConnectA" | "HttpOpenRequestW" | "HttpOpenRequestA" => 8,
+        "HttpAddRequestHeadersW" | "HttpAddRequestHeadersA" | "InternetReadFile" | "InternetQueryDataAvailable" | "InternetSetOptionW"
+        | "InternetSetOptionA" => 4,
+        "InternetCloseHandle" => 1,
         _ => return None,
     })
 }
@@ -76,6 +82,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 super::write_text(memory, p(1), &truncated, wide);
             }
             u64::from(online)
+        }
+        // A session (agent, access type, proxy, bypass, flags): OTW has
+        // no WinINet client, so none is opened; callers go on without
+        // (Firefox's installer then sends no ping).
+        "InternetOpenW" | "InternetOpenA" => fail(ctx, ERROR_NOT_SUPPORTED),
+        // Everything else takes a handle InternetOpen gave, and it gives
+        // none.
+        "InternetConnectW" | "InternetConnectA" | "HttpOpenRequestW" | "HttpOpenRequestA" | "HttpSendRequestW" | "HttpSendRequestA"
+        | "HttpQueryInfoW" | "HttpQueryInfoA" | "HttpAddRequestHeadersW" | "HttpAddRequestHeadersA" | "InternetReadFile"
+        | "InternetQueryDataAvailable" | "InternetCloseHandle" => fail(ctx, ERROR_INVALID_HANDLE),
+        // (handle, option, buffer, length): the global options (a NULL
+        // handle, such as INTERNET_OPTION_SETTINGS_CHANGED after a proxy
+        // change) are taken; there are no others.
+        "InternetSetOptionW" | "InternetSetOptionA" => {
+            if p(0) != 0 {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            }
+            1
         }
         // (handle, option, buffer, &length)
         "InternetQueryOptionW" | "InternetQueryOptionA" => {
@@ -216,6 +240,26 @@ mod tests {
         assert_eq!(settings.flags(), 7);
         assert_eq!(per_connection(&settings, 2), Some(OptionValue::Text(Some("proxy:8080".into()))));
         assert_eq!(per_connection(&settings, 11), None);
+    }
+
+    #[test]
+    fn no_sessions_are_opened_for_32_bit_programs_either() {
+        // Firefox's installer (32-bit) sends its ping through WinINet:
+        // without a session it goes on, rather than stopping on a
+        // function that is not there.
+        use crate::kernel::pe::ImportName;
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let mut call = |name: &str, args: &[u32]| {
+            let outcome = crate::kernel::syscall::SystemCalls::call(&ctx, &mut memory, "WININET.dll", &ImportName::ByName(name.into()), &crate::kernel::syscall::Args::narrow(args), 0).unwrap();
+            (outcome.value, ctx.shared.borrow().last_error)
+        };
+        assert_eq!(call("InternetOpenW", &[0x100, 0, 0, 0, 0]), (0, ERROR_NOT_SUPPORTED));
+        assert_eq!(call("InternetConnectW", &[0, 0x100, 443, 0, 0, 3, 0, 0]).0, 0);
+        assert_eq!(call("InternetCloseHandle", &[0]), (0, ERROR_INVALID_HANDLE));
+        // Global options are taken (a proxy change announced).
+        assert_eq!(call("InternetSetOptionW", &[0, 39, 0, 0]).0, 1);
+        assert_eq!(call("InternetSetOptionW", &[0x55, 39, 0, 0]), (0, ERROR_INVALID_HANDLE));
     }
 
     #[test]

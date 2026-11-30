@@ -864,11 +864,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
     let base = name.strip_suffix('A').or_else(|| name.strip_suffix('W')).unwrap_or(name);
     Some(match base {
         "RegCloseKey" | "RegFlushKey" => 1,
-        "RegDeleteKey" | "RegDeleteValue" => 2,
+        "RegDeleteKey" | "RegDeleteValue" | "RegDeleteTree" => 2,
         "RegOpenKey" | "RegCreateKey" => 3,
         "RegQueryValue" | "RegEnumKey" => 4,
         "RegOpenKeyEx" | "RegSetValue" | "RegNotifyChangeKeyValue" => 5,
-        "RegQueryValueEx" | "RegSetValueEx" => 6,
+        "RegQueryValueEx" | "RegSetValueEx" | "RegSetKeyValue" => 6,
         "RegEnumKeyEx" | "RegEnumValue" => 8,
         "RegCreateKeyEx" => 9,
         "RegQueryInfoKey" => 12,
@@ -1068,6 +1068,22 @@ fn merged_values(root: &Key, paths: &[Vec<String>]) -> Option<Vec<Value>> {
 /// DELETE, WRITE_DAC, WRITE_OWNER).
 const WRITE_ACCESS: u32 = 0x0002 | 0x0004 | 0x0001_0000 | 0x0004_0000 | 0x0008_0000;
 
+/// The data a value is set to (`size` bytes at `va`), as it is kept:
+/// strings in ANSI, with their terminator.
+fn value_data<M: GuestMemory + ?Sized>(memory: &mut M, kind: u32, va: u32, size: u32, wide: bool) -> Vec<u8> {
+    let mut data = memory.read_bytes(va, size as usize).unwrap_or_default();
+    if is_string(kind) {
+        if wide {
+            data = from_wide(&data);
+        }
+        // A string's stored length covers its terminator.
+        if data.last() != Some(&0) {
+            data.push(0);
+        }
+    }
+    data
+}
+
 fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide: bool, args: &[u32]) -> u32 {
     let Some(base) = with(|r| r.path(args[0])) else {
         return BAD_HANDLE;
@@ -1185,6 +1201,27 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide
                 }
             })
         }
+        // RegDeleteTree(key, subkey): the subkey with everything under it;
+        // without a subkey, everything under the key and its values (the
+        // key stays). Firefox's uninstaller's default browser agent.
+        "RegDeleteTree" => {
+            if args[1] != 0 && !read_name(memory, args[1], wide).is_empty() {
+                return call(memory, token, "RegDeleteKey", wide, args);
+            }
+            let target = match write_target(token, &base) {
+                Ok(target) => target,
+                Err(code) => return code,
+            };
+            with(|r| match r.root.find_mut(&target) {
+                Some(key) => {
+                    key.subkeys.clear();
+                    key.values.clear();
+                    r.changed(&target);
+                    SUCCESS
+                }
+                None => NOT_FOUND,
+            })
+        }
         "RegDeleteValue" => {
             let value = read_name(memory, args[1], wide);
             let target = match write_target(token, &base) {
@@ -1222,6 +1259,25 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide
                 SUCCESS
             })
         }
+        // RegSetKeyValue(key, subkey, value, type, data, size): the subkey
+        // (made if need be) gets the value, as RegCreateKeyEx and
+        // RegSetValueEx would do (Firefox's default browser agent).
+        "RegSetKeyValue" => {
+            let path = sub_path(memory, args[1]);
+            let value = read_name(memory, args[2], wide);
+            let target = match write_target(token, &path) {
+                Ok(target) => target,
+                Err(code) => return code,
+            };
+            let kind = args[3];
+            let data = value_data(memory, kind, args[4], args[5], wide);
+            with(|r| {
+                r.root.create(&target);
+                r.root.find_mut(&target).expect("created").set_value(&value, kind, data);
+                r.changed(&target);
+                SUCCESS
+            })
+        }
         "RegSetValueEx" => {
             let value = read_name(memory, args[1], wide);
             let target = match write_target(token, &base) {
@@ -1229,16 +1285,7 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide
                 Err(code) => return code,
             };
             let kind = args[3];
-            let mut data = memory.read_bytes(args[4], args[5] as usize).unwrap_or_default();
-            if is_string(kind) {
-                if wide {
-                    data = from_wide(&data);
-                }
-                // A string's stored length covers its terminator.
-                if data.last() != Some(&0) {
-                    data.push(0);
-                }
-            }
+            let data = value_data(memory, kind, args[4], args[5], wide);
             with(|r| {
                 if r.root.find(&base).is_none() && r.root.find(&target).is_none() {
                     return BAD_HANDLE;
@@ -1668,6 +1715,33 @@ mod tests {
         assert_eq!(limited.open(HKLM, "SOFTWARE\\Absent", 0xF003F), Err(NOT_FOUND));
         assert_eq!(limited.create(HKLM, "SOFTWARE\\Other"), Err(ACCESS_DENIED));
         assert_eq!(limited.create(HKLM, "SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\X"), Err(ACCESS_DENIED));
+        // RegSetKeyValue (Firefox's default browser agent): the subkey is
+        // made, the value set; the machine's keys still need elevation.
+        let mut admin = Calls::new(user(1000, true));
+        admin.put(NAME, "SOFTWARE\\SetKeyValue\\Default Browser Agent");
+        admin.put(VALUE, "DisableTelemetry");
+        admin.put(DATA, "1");
+        let args = [HKLM, NAME, VALUE, REG_SZ, DATA, 2];
+        assert_eq!(call(&mut admin.memory, &admin.token, "RegSetKeyValue", false, &args), SUCCESS);
+        let key = admin.open(HKLM, "SOFTWARE\\SetKeyValue\\Default Browser Agent", 1).unwrap();
+        assert_eq!(admin.get(key, "DisableTelemetry").as_deref(), Some("1"));
+        let mut limited = Calls::new(user(1000, false));
+        limited.put(NAME, "SOFTWARE\\SetKeyValueDenied");
+        limited.put(VALUE, "Version");
+        limited.put(DATA, "1");
+        assert_eq!(call(&mut limited.memory, &limited.token, "RegSetKeyValue", false, &[HKLM, NAME, VALUE, REG_SZ, DATA, 2]), ACCESS_DENIED);
+        // RegDeleteTree takes the subkey and what is under it; with no
+        // subkey, what is under the key.
+        let key = admin.create(HKLM, "SOFTWARE\\SetKeyValue").unwrap();
+        assert_eq!(admin.set(key, "Kept", "no"), SUCCESS);
+        admin.put(NAME, "Default Browser Agent");
+        assert_eq!(call(&mut admin.memory, &admin.token, "RegDeleteTree", false, &[key, NAME]), SUCCESS);
+        assert_eq!(admin.open(HKLM, "SOFTWARE\\SetKeyValue\\Default Browser Agent", 1), Err(NOT_FOUND));
+        assert_eq!(admin.get(key, "Kept").as_deref(), Some("no"));
+        assert_eq!(call(&mut admin.memory, &admin.token, "RegDeleteTree", false, &[key, 0]), SUCCESS);
+        assert_eq!(admin.get(key, "Kept"), None);
+        assert!(admin.open(HKLM, "SOFTWARE\\SetKeyValue", 1).is_ok(), "the key itself stays");
+        assert_eq!(call(&mut limited.memory, &limited.token, "RegDeleteTree", false, &[key, 0]), ACCESS_DENIED);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }

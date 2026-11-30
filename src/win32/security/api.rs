@@ -45,6 +45,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "OpenThreadToken" | "CreateWellKnownSid" | "GetSecurityDescriptorDacl" | "GetSecurityDescriptorSacl" => 4,
         "GetTokenInformation" => 5,
         "SetEntriesInAclW" | "SetEntriesInAclA" => 4,
+        "BuildExplicitAccessWithNameW" | "BuildExplicitAccessWithNameA" => 5,
+        "BuildTrusteeWithSidW" | "BuildTrusteeWithSidA" | "BuildTrusteeWithNameW" | "BuildTrusteeWithNameA" => 2,
+        "SetFileSecurityW" | "SetFileSecurityA" => 3,
+        "SetNamedSecurityInfoW" | "SetNamedSecurityInfoA" | "SetSecurityInfo" => 7,
+        "GetNamedSecurityInfoW" | "GetNamedSecurityInfoA" => 8,
         "CreateRestrictedToken" => 9,
         "DuplicateToken" | "GetUserProfileDirectoryW" | "GetUserProfileDirectoryA" => 3,
         "DuplicateTokenEx" => 6,
@@ -822,6 +827,37 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             None => 0,
         },
+        // BuildExplicitAccessWithName(&EXPLICIT_ACCESS, trustee name,
+        // permissions, mode, inheritance): a trustee by name
+        // (TRUSTEE_IS_NAME, of unknown type), not one of several.
+        "BuildExplicitAccessWithNameW" | "BuildExplicitAccessWithNameA" => {
+            for (offset, value) in [(0, args[2]), (4, args[3]), (8, args[4])] {
+                let _ = memory.write_u32(args[0] + offset, value);
+            }
+            build_trustee(memory, args[0] + 12, ptr, 1, args[1]);
+            0
+        }
+        // BuildTrusteeWithSid / WithName(&TRUSTEE, SID or name).
+        "BuildTrusteeWithSidW" | "BuildTrusteeWithSidA" => {
+            build_trustee(memory, args[0], ptr, 0, args[1]);
+            0
+        }
+        "BuildTrusteeWithNameW" | "BuildTrusteeWithNameA" => {
+            build_trustee(memory, args[0], ptr, 1, args[1]);
+            0
+        }
+        // The security of files and other named objects: what
+        // GetSecurityInfo answers (the user owns it, open to everyone).
+        // (name, object type, information, &owner, &group, &DACL, &SACL,
+        // &descriptor): the error is the value.
+        "GetNamedSecurityInfoW" | "GetNamedSecurityInfoA" => {
+            crate::win32::nt::security_info(ctx, memory, args[2], [args[3], args[4], args[5], args[6], args[7]])
+        }
+        // Changed (Firefox's installer grants its folder to sandboxed
+        // content processes): OTW keeps no access lists on files, so
+        // there is nothing to refuse. ERROR_SUCCESS; SetFileSecurity TRUE.
+        "SetNamedSecurityInfoW" | "SetNamedSecurityInfoA" | "SetSecurityInfo" => 0,
+        "SetFileSecurityW" | "SetFileSecurityA" => 1,
         // (count, EXPLICIT_ACCESS entries, old ACL, &new ACL): the error
         // is the value. The new ACL is LocalAlloc'd, for the program to free.
         "SetEntriesInAclW" | "SetEntriesInAclA" => match set_entries_in_acl(ctx, memory, args, wide) {
@@ -910,6 +946,16 @@ const INVALID_HANDLE: u32 = 6;
 
 /// SetEntriesInAcl's work: the trustees read, the entries applied to the
 /// old ACL, the result in a LocalAlloc'd block.
+/// A TRUSTEE at `at`: no multiple trustee, form `form` (0 a SID, 1 a
+/// name), of unknown type, naming `name`.
+fn build_trustee<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, ptr: u32, form: u32, name: u32) {
+    let _ = memory.write_ptr(at, 0);
+    let _ = memory.write_u32(at + ptr, 0); // NO_MULTIPLE_TRUSTEE
+    let _ = memory.write_u32(at + ptr + 4, form);
+    let _ = memory.write_u32(at + ptr + 8, 0); // TRUSTEE_IS_UNKNOWN
+    let _ = memory.write_ptr(at + ptr + 12 + if ptr == 8 { 4 } else { 0 }, u64::from(name));
+}
+
 fn set_entries_in_acl<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], wide: bool) -> Result<u32, u32> {
     use super::acl;
     let ptr = crate::win32::ptr_size(ctx);
@@ -981,6 +1027,53 @@ mod tests {
 
     fn alice(elevated: bool) -> Token {
         Token::user("Alice", Sid::parse("S-1-5-21-7-8-9-1000").unwrap(), true, "C:\\Users\\Alice", elevated)
+    }
+
+    #[derive(Default)]
+    struct Sparse(std::collections::BTreeMap<u32, u8>);
+    impl GuestMemory for Sparse {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+    }
+
+    #[test]
+    fn files_grant_access_as_firefoxs_installer_does() {
+        // The NSIS AccessControl plug-in (GrantOnFile): the folder's DACL,
+        // an entry built by name, merged, set back.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = alice(true);
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        let name: Vec<u8> = "CURRENT_USER".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        m.write_bytes(0x3000, &name).unwrap();
+        // (path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, .., &DACL, .., &descriptor)
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, 1, 4, 0, 0, 0x1000, 0, 0x1004]), 0);
+        let dacl = m.read_u32(0x1000).unwrap();
+        assert_ne!(m.read_u32(0x1004), Some(0), "a descriptor to free");
+        // GENERIC_READ | GENERIC_EXECUTE, GRANT_ACCESS, inherited by
+        // folders and files.
+        call(&mut m, "BuildExplicitAccessWithNameW", &[0x2000, 0x3000, 0xA000_0000, 1, 3]);
+        assert_eq!((m.read_u32(0x2000), m.read_u32(0x2004), m.read_u32(0x2008)), (Some(0xA000_0000), Some(1), Some(3)));
+        assert_eq!((m.read_u32(0x200C), m.read_u32(0x2014), m.read_u32(0x201C)), (Some(0), Some(1), Some(0x3000)), "a trustee by name");
+        assert_eq!(call(&mut m, "SetEntriesInAclW", &[1, 0x2000, dacl, 0x1008]), 0);
+        let acl = m.read_u32(0x1008).unwrap();
+        let entries = super::super::acl::parse(&m.read_bytes(acl, 64).unwrap()).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, 1, 4, 0, 0, acl, 0]), 0, "ERROR_SUCCESS");
+        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3000, 4, 0x1004]), 1);
+        // A trustee by SID.
+        call(&mut m, "BuildTrusteeWithSidW", &[0x4000, 0x5000]);
+        assert_eq!((m.read_u32(0x4008), m.read_u32(0x4010)), (Some(0), Some(0x5000)));
     }
 
     #[test]

@@ -83,7 +83,7 @@ fn set_error(ctx: &ApiContext, code: u32) {
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CreateNamedPipeW" | "CreateNamedPipeA" => 8,
-        "ConnectNamedPipe" | "CancelIoEx" | "GetHandleInformation" | "SetFileCompletionNotificationModes" | "WaitNamedPipeW" => 2,
+        "ConnectNamedPipe" | "CancelIoEx" | "GetHandleInformation" | "SetFileCompletionNotificationModes" | "WaitNamedPipeW" | "WaitNamedPipeA" => 2,
         "TerminateProcess" | "UnmapViewOfFileEx" => 2,
         "CreatePipe" => 4,
         "DisconnectNamedPipe" | "CancelIo" | "CloseHandle" | "UnmapViewOfFile" | "GetFileType" | "GetProcessId" => 1,
@@ -509,8 +509,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             pipe_end(ctx, p(0))?;
             ok(1)
         }
-        "WaitNamedPipeW" => {
-            let pipe_name = pipe_name(memory, p(0))?;
+        // (name, timeout): whether a server listens on it now. Firefox's
+        // background tasks ask with the ANSI name.
+        "WaitNamedPipeW" | "WaitNamedPipeA" => {
+            let Some(pipe_name) = pipe_name_in(memory, p(0), name == "WaitNamedPipeW") else {
+                return fail(ERROR_FILE_NOT_FOUND, 0);
+            };
             let ready = kobj::with(|k| k.listening_pipe(&pipe_name).is_some());
             if ready {
                 ok(1)
@@ -1241,5 +1245,22 @@ mod tests {
         assert!(call(&ctx, &mut m, "UnmapViewOfFile", &[code]).is_some());
         assert!(!in_reserved_view(&ctx, 0x5000_8000));
         assert!(!m.views.contains_key(&0x5000_0000));
+    }
+
+    #[test]
+    fn waiting_for_a_pipe_by_its_ansi_name() {
+        // Firefox's background tasks (firefox.exe --backgroundtask, run by
+        // its installer) look for their remote server with
+        // WaitNamedPipeA: none listens, so none is there.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let _ = memory.write_bytes(0x100, b"\\\\.\\pipe\\otw-test-nobody-listens\0");
+        let outcome = call(&ctx, &mut memory, "WaitNamedPipeA", &[0x100, 1000]).unwrap();
+        assert_eq!(outcome.wide.unwrap_or(outcome.value as u64), 0);
+        assert_eq!(ctx.shared.borrow().last_error, ERROR_FILE_NOT_FOUND);
+        // Not a pipe name at all.
+        let _ = memory.write_bytes(0x200, b"C:\\file\0");
+        let outcome = call(&ctx, &mut memory, "WaitNamedPipeA", &[0x200, 0]).unwrap();
+        assert_eq!(outcome.wide.unwrap_or(outcome.value as u64), 0);
     }
 }
