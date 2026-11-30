@@ -390,6 +390,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                         // ERROR_PRIVILEGE_NOT_HELD: raising it.
                         return Some(ApiOutcome::new(fail(ctx, 1314), count));
                     }
+                    if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+                        let token = token(ctx);
+                        eprintln!(
+                            "[access] process {:#x}: token {:#x} at integrity {rid:#x}; the process runs at {:#x}, restricted to {:?}, {} SIDs deny-only",
+                            ctx.shared.borrow().pid,
+                            args[0],
+                            token.integrity_rid(),
+                            token.limits.restricting.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+                            token.limits.deny_only.len()
+                        );
+                    }
                     true
                 }
                 6 => {
