@@ -28,7 +28,9 @@ pub mod display;
 mod geo;
 mod inet;
 mod iphlp;
+mod kernel;
 mod net;
+mod path;
 mod process;
 mod winhttp;
 
@@ -54,6 +56,8 @@ pub struct State {
     pub error_info: HashMap<u32, u32>,
     /// Open certificate stores.
     pub stores: HashSet<u32>,
+    /// AddDllDirectory's cookies handed out.
+    pub dll_directories: u32,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -66,6 +70,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| winhttp::arg_count(name))
         .or_else(|| crypt::arg_count(name))
         .or_else(|| com::arg_count(name))
+        .or_else(|| path::arg_count(name))
+        .or_else(|| kernel::arg_count(name))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
@@ -80,7 +86,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| iphlp::call(ctx, memory, name, &a))
         .or_else(|| winhttp::call(ctx, memory, name, &a))
         .or_else(|| crypt::call(ctx, memory, name, &a))
-        .or_else(|| com::call(ctx, memory, name, &a))?;
+        .or_else(|| com::call(ctx, memory, name, &a))
+        .or_else(|| path::call(ctx, memory, name, &a))
+        .or_else(|| kernel::call(ctx, memory, name, &a))?;
     Some(ApiOutcome::wide(value, count))
 }
 
