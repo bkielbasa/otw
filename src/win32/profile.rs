@@ -229,6 +229,24 @@ fn put_string<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, t
     count as u32
 }
 
+/// GetPrivateProfileStringW's default (at `default`, NULL for none) copied to
+/// a buffer of `capacity` characters, unconverted, without trailing spaces
+/// (only spaces: NSIS's marker is a line feed), truncated with one NUL;
+/// the characters copied.
+fn put_default_wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, default: u32) -> u32 {
+    if va == 0 || capacity == 0 {
+        return 0;
+    }
+    let units = if default == 0 { Vec::new() } else { unicode::read_wstr(memory, default) };
+    let end = units.iter().rposition(|&u| u != 0x20).map_or(0, |i| i + 1);
+    let mut text = units[..end].to_vec();
+    text.truncate(capacity as usize - 1);
+    let count = text.len() as u32;
+    text.push(0);
+    unicode::write_wide(memory, va, &text, false);
+    count
+}
+
 /// Copy a list of strings as NUL-separated items ending with an extra NUL.
 /// A list that does not fit is cut and the result is `capacity - 2`.
 fn put_list<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, items: &[Vec<u8>], wide: bool) -> u32 {
@@ -330,8 +348,20 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 (Some(section), Some(key)) => {
                     let value = match ini.get(&section, &key) {
                         Some(value) => unquote(value),
-                        None => trim(&arg(memory, args[2], wide).unwrap_or_default()).to_vec(),
+                        // The default, character for character, without
+                        // trailing spaces: NSIS's ReadINIStr passes "\n"
+                        // and checks it came back to see a missing key.
+                        None if wide => return ok(put_default_wide(memory, buffer, size, args[2])),
+                        None => {
+                            let default = arg(memory, args[2], wide).unwrap_or_default();
+                            let end = default.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
+                            default[..end].to_vec()
+                        }
                     };
+                    if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+                        eprintln!("[ini] {} [{}] {} = {}", text(&file), text(&section), text(&key), text(&value));
+                    }
                     ok(put_string(memory, buffer, size, &value, wide))
                 }
             }
@@ -490,5 +520,43 @@ mod tests {
         assert_eq!(int_value(None, 7), 7);
         assert_eq!(int_value(Some(b"0".to_vec()), 7), 0);
         assert_eq!(int_value(Some(b"abc".to_vec()), 7), 0);
+    }
+
+    #[derive(Default)]
+    struct Sparse(std::collections::BTreeMap<u32, u8>);
+    impl GuestMemory for Sparse {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+    }
+
+    #[test]
+    fn a_wide_default_comes_back_unconverted() {
+        // NSIS's ReadINIStr passes "\n" and sees a missing key when that
+        // comes back (Firefox's installer looks for a free "ShortcutN"
+        // key until it does: an empty answer kept it looking for good).
+        let mut m = Sparse::default();
+        let wide = |text: &str| -> Vec<u8> { text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() };
+        m.write_bytes(0x100, &wide("\n")).unwrap();
+        assert_eq!(put_default_wide(&mut m, 0x200, 1024, 0x100), 1);
+        assert_eq!(unicode::read_wstr(&mut m, 0x200), vec![0x0A]);
+        // Not converted to ANSI and back; trailing spaces go, not leading
+        // ones; a short buffer cuts it; no default is "".
+        m.write_bytes(0x300, &wide(" 丁été  ")).unwrap();
+        assert_eq!(put_default_wide(&mut m, 0x400, 1024, 0x300), 5);
+        assert_eq!(unicode::read_wstr(&mut m, 0x400), " 丁été".encode_utf16().collect::<Vec<_>>());
+        assert_eq!(put_default_wide(&mut m, 0x400, 3, 0x300), 2);
+        assert_eq!(unicode::read_wstr(&mut m, 0x400), " 丁".encode_utf16().collect::<Vec<_>>());
+        assert_eq!(put_default_wide(&mut m, 0x400, 10, 0), 0);
+        assert_eq!(m.read_bytes(0x400, 2).unwrap(), vec![0, 0]);
     }
 }
