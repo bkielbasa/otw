@@ -26,7 +26,7 @@ pub fn probe(_device: &DeviceDescriptor, interface: &Interface) -> Option<Box<dy
     }
     let endpoint = *interface.endpoints.iter().find(|e| e.is_in() && e.transfer_type() == descriptor::INTERRUPT)?;
     if interface.subclass == 1 && interface.protocol == 1 {
-        return Some(Box::new(Keyboard { interface: interface.number, endpoint, state: KeyboardState::default() }));
+        return Some(Box::new(Keyboard { interface: interface.number, endpoint, state: KeyboardState::default(), lights: None }));
     }
     if interface.protocol == 1 {
         return None; // a keyboard without the boot protocol: not yet
@@ -169,15 +169,25 @@ impl Repeat {
     }
 }
 
-/// A keyboard's keys and lock lights, from its boot reports.
+/// The lights every USB keyboard shows (bit 0 Num Lock, 1 Caps Lock, 2
+/// Scroll Lock: the output report): the session's lock keys, which the
+/// desktop follows from every keyboard (`keymap`).
+static LIGHTS: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+pub fn set_lights(lights: u8) {
+    LIGHTS.store(lights & 7, core::sync::atomic::Ordering::Release);
+}
+
+fn lights() -> u8 {
+    LIGHTS.load(core::sync::atomic::Ordering::Acquire)
+}
+
+/// A keyboard's keys, from its boot reports.
 #[derive(Clone, Debug, Default)]
 pub struct KeyboardState {
     /// The usages held (modifiers first).
     held: Vec<u8>,
     pub repeat: Repeat,
-    /// Bit 0 Num Lock, 1 Caps Lock, 2 Scroll Lock (the output report).
-    pub leds: u8,
-    pub leds_changed: bool,
 }
 
 impl KeyboardState {
@@ -206,16 +216,6 @@ impl KeyboardState {
         for &usage in now.iter().filter(|u| !self.held.contains(u)) {
             scan_bytes(usage, true, out);
             self.repeat.press(usage, now_us);
-            let light = match usage {
-                NUM_LOCK => 1,
-                CAPS_LOCK => 2,
-                SCROLL_LOCK => 4,
-                _ => 0,
-            };
-            if light != 0 {
-                self.leds ^= light;
-                self.leds_changed = true;
-            }
         }
         self.held = now;
     }
@@ -238,6 +238,8 @@ struct Keyboard {
     interface: u8,
     endpoint: Endpoint,
     state: KeyboardState,
+    /// The lights last set on the keyboard.
+    lights: Option<u8>,
 }
 
 impl Function for Keyboard {
@@ -254,8 +256,8 @@ impl Function for Keyboard {
         // Reports only when something changes (repeat is the kernel's);
         // some keyboards refuse this, which is fine.
         let _ = control.control_out(Setup::set_idle(self.interface, 0), &[]);
-        // Lights off, as the state starts.
-        self.state.leds_changed = true;
+        // Its lights as the session's are (at the next tick).
+        self.lights = None;
         Ok(())
     }
 
@@ -265,8 +267,10 @@ impl Function for Keyboard {
 
     fn tick(&mut self, control: &mut dyn Control, now_us: u64, input: &mut Vec<InputEvent>) {
         self.state.tick(now_us, input);
-        if core::mem::take(&mut self.state.leds_changed) {
-            let _ = control.control_out(Setup::set_output_report(self.interface, 1), &[self.state.leds]);
+        let lights = lights();
+        if self.lights != Some(lights) {
+            self.lights = Some(lights);
+            let _ = control.control_out(Setup::set_output_report(self.interface, 1), &[lights]);
         }
     }
 
@@ -657,21 +661,15 @@ mod tests {
     }
 
     #[test]
-    fn lock_keys_toggle_the_lights() {
+    fn lock_keys_are_keys_like_the_others() {
+        // The desktop toggles the locks (from any keyboard); here they are
+        // scan codes, and do not repeat.
         let mut state = KeyboardState::default();
-        keys(&mut state, [0, 0, CAPS_LOCK, 0, 0, 0, 0, 0], 0);
-        assert_eq!((state.leds, state.leds_changed), (2, true));
-        state.leds_changed = false;
-        keys(&mut state, [0; 8], 0);
-        assert!(!state.leds_changed, "letting go changes nothing");
-        keys(&mut state, [0, 0, NUM_LOCK, 0, 0, 0, 0, 0], 0);
-        keys(&mut state, [0; 8], 0);
-        keys(&mut state, [0, 0, CAPS_LOCK, 0, 0, 0, 0, 0], 0);
-        assert_eq!(state.leds, 1);
-        // Locks do not repeat.
+        assert_eq!(keys(&mut state, [0, 0, CAPS_LOCK, 0, 0, 0, 0, 0], 0), [Scan(0x3A)]);
         let mut out = Vec::new();
         state.tick(REPEAT_DELAY_US * 4, &mut out);
         assert!(out.is_empty());
+        assert_eq!(keys(&mut state, [0, 0, NUM_LOCK, 0, 0, 0, 0, 0], 0), [Scan(0xBA), Scan(0x45)]);
     }
 
     /// A device that answers requests from a script, and remembers them.
@@ -722,15 +720,18 @@ mod tests {
         let mut bus = Pretend { sent: Vec::new(), report_descriptor: None, refuse_idle: true };
         keyboard.start(&mut bus).expect("a keyboard refusing SET_IDLE still works");
         assert_eq!(bus.sent[0].0, Setup::set_protocol(0, true).bytes());
+        // Its lights are set as the session's are, then when they change.
         let mut out = Vec::new();
         keyboard.tick(&mut bus, 0, &mut out);
         assert_eq!(bus.sent.last().unwrap(), &(Setup::set_output_report(0, 1).bytes(), vec![0]));
         keyboard.report(0x81, &[0, 0, CAPS_LOCK, 0, 0, 0, 0, 0], 0, &mut out);
+        set_lights(2);
         keyboard.tick(&mut bus, 0, &mut out);
         assert_eq!(bus.sent.last().unwrap().1, vec![2], "Caps Lock's light on");
         let count = bus.sent.len();
         keyboard.tick(&mut bus, 1, &mut out);
         assert_eq!(bus.sent.len(), count, "no request without a change");
+        set_lights(0);
         // Unplugged with Caps Lock held: it goes up.
         out.clear();
         keyboard.removed(&mut out);

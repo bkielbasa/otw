@@ -12,7 +12,7 @@ use core::cell::RefCell;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use otw_vm::shell::volume::Volume;
-use otw_vm::shell::{Button, Key, Layer, Mods, PointerOutcome, Shell, Task};
+use otw_vm::shell::{Button, Key, Layer, PointerOutcome, Shell, Task};
 use otw_vm::win32::cursor::Shape;
 use otw_vm::win32::gfx::Surface;
 use otw_vm::win32::user::{top_level_at, WHEEL_DELTA, WS_CHILD};
@@ -26,7 +26,8 @@ struct Input8042 {
     buttons: u8,
     /// The PS/2 mouse's bytes, put together.
     mouse: crate::ps2mouse::Packets,
-    mods: Mods,
+    /// Modifiers and lock keys held (`keymap`).
+    keyboard: crate::keymap::Keyboard,
     extended: bool,
 }
 
@@ -145,7 +146,7 @@ pub fn run(system: &System) -> ! {
             pointer: (width as i32 / 2, height as i32 / 2),
             buttons: 0,
             mouse: crate::ps2mouse::Packets::new(io::ps2_mouse_wheel()),
-            mods: Mods::default(),
+            keyboard: crate::keymap::Keyboard::default(),
             extended: false,
         },
         frame: Surface::new(width as i32, height as i32, 24),
@@ -733,7 +734,7 @@ impl Desktop {
             }
             let over = self.over_program(x, y);
             let outcome = if now {
-                self.shell.set_modifiers(self.input.mods);
+                self.shell.set_modifiers(self.input.keyboard.mods);
                 self.shell.pointer_down(x, y, button, over, &tasks)
             } else {
                 self.shell.pointer_up(x, y, button, over)
@@ -779,38 +780,28 @@ impl Desktop {
     /// A scan code byte (set 1) from a keyboard.
     fn key(&mut self, code: u8) -> bool {
         let extended = core::mem::take(&mut self.input.extended);
+        // The PS/2 keyboard's answers to the lights' command, not keys.
+        if !extended && matches!(code, 0xFA | 0xFE) {
+            return false;
+        }
         let released = code & 0x80 != 0;
         let scan = code & 0x7F;
-        match scan {
-            0x2A | 0x36 => self.input.mods.shift = !released,
-            0x1D => self.input.mods.ctrl = !released,
-            0x38 => self.input.mods.alt = !released,
-            _ => {}
+        if self.input.keyboard.key(scan, extended, released) {
+            set_lights(self.input.keyboard.locks);
         }
+        let mods = self.input.keyboard.mods;
         // The logo key opens (or closes) the Menu button's menu
         // whoever has the keyboard; programs see neither edge.
         if extended && matches!(scan, 0x5B | 0x5C) {
-            return !released && self.shell.key(Key::Logo, self.input.mods);
+            return !released && self.shell.key(Key::Logo, mods);
         }
         let to_program = self.has_programs() && !self.shell.wants_keyboard();
         if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
             log!("OTW kernel: [input] key {scan:#x} {} extended {extended}: to the program {to_program}, menu {}", if released { "up" } else { "down" }, self.shell.menu_open());
         }
         if to_program {
-            if let Some(vk) = virtual_key(scan, extended) {
-                let ch = if released {
-                    None
-                } else {
-                    match key_for(scan, extended, self.input.mods.shift) {
-                        Some(Key::Char(c)) => Some(c as u32),
-                        Some(Key::Enter) => Some(0x0D),
-                        Some(Key::Backspace) => Some(0x08),
-                        Some(Key::Tab) => Some(0x09),
-                        Some(Key::Escape) => Some(0x1B),
-                        _ => None,
-                    }
-                };
-                let ch = if self.input.mods.ctrl && (0x41..=0x5A).contains(&vk) && !released { Some(vk - 0x40) } else { ch };
+            if let Some(vk) = self.input.keyboard.virtual_key(scan, extended) {
+                let ch = if released { None } else { self.input.keyboard.character(scan, extended) };
                 self.to_program(RawInput::Key { vk, down: !released, ch });
                 if !released && crate::profile::on() {
                     self.key_at.get_or_insert(apic::now_us());
@@ -821,11 +812,19 @@ impl Desktop {
         if released || matches!(scan, 0x2A | 0x36 | 0x1D | 0x38) {
             return false;
         }
-        match key_for(scan, extended, self.input.mods.shift) {
-            Some(key) => self.shell.key(key, self.input.mods),
+        match self.input.keyboard.shell_key(scan, extended) {
+            Some(key) => self.shell.key(key, mods),
             None => false,
         }
     }
+}
+
+/// The lock keys changed: every keyboard's lights, and what programs see
+/// (GetKeyState's toggle bits).
+fn set_lights(locks: crate::keymap::Locks) {
+    io::ps2_set_lights(locks.ps2_lights());
+    crate::usb::hid::set_lights(locks.usb_lights());
+    otw_vm::win32::user::set_lock_toggles(locks.caps, locks.num, locks.scroll);
 }
 
 /// Make every program's active window inactive (each program's own thread
@@ -921,118 +920,6 @@ fn blit(frame: &mut Surface, surface: &Surface, x: i32, y: i32) {
         frame.pixels[target..target + n].copy_from_slice(&surface.pixels[source..source + n]);
     }
 }
-
-/// Set 1 scan codes to Windows virtual keys.
-fn virtual_key(scan: u8, extended: bool) -> Option<u32> {
-    if extended {
-        return Some(match scan {
-            0x48 => 0x26,
-            0x50 => 0x28,
-            0x4B => 0x25,
-            0x4D => 0x27,
-            0x47 => 0x24,
-            0x4F => 0x23,
-            0x49 => 0x21,
-            0x51 => 0x22,
-            0x52 => 0x2D,
-            0x53 => 0x2E,
-            0x1C => 0x0D,
-            0x1D => 0x11,
-            0x38 => 0x12,
-            0x5B | 0x5C => 0x5B,
-            0x5D => 0x5D,
-            _ => return None,
-        });
-    }
-    const LETTERS: &[(u8, &str)] = &[(0x10, "QWERTYUIOP"), (0x1E, "ASDFGHJKL"), (0x2C, "ZXCVBNM")];
-    for (first, row) in LETTERS {
-        let index = scan.wrapping_sub(*first) as usize;
-        if index < row.len() {
-            return Some(row.as_bytes()[index] as u32);
-        }
-    }
-    Some(match scan {
-        0x02..=0x0A => 0x31 + (scan - 0x02) as u32,
-        0x0B => 0x30,
-        0x01 => 0x1B,
-        0x0E => 0x08,
-        0x0F => 0x09,
-        0x1C => 0x0D,
-        0x39 => 0x20,
-        0x2A | 0x36 => 0x10,
-        0x1D => 0x11,
-        0x38 => 0x12,
-        0x3B..=0x44 => 0x70 + (scan - 0x3B) as u32,
-        0x57 => 0x7A,
-        0x58 => 0x7B,
-        0x0C => 0xBD,
-        0x0D => 0xBB,
-        0x1A => 0xDB,
-        0x1B => 0xDD,
-        0x27 => 0xBA,
-        0x28 => 0xDE,
-        0x29 => 0xC0,
-        0x2B => 0xDC,
-        0x33 => 0xBC,
-        0x34 => 0xBE,
-        0x35 => 0xBF,
-        _ => return None,
-    })
-}
-
-/// Set 1 scan codes to the shell's keys.
-fn key_for(scan: u8, extended: bool, shift: bool) -> Option<Key> {
-    if extended {
-        return Some(match scan {
-            0x48 => Key::Up,
-            0x50 => Key::Down,
-            0x4B => Key::Left,
-            0x4D => Key::Right,
-            0x47 => Key::Home,
-            0x4F => Key::End,
-            0x49 => Key::PageUp,
-            0x51 => Key::PageDown,
-            0x53 => Key::Delete,
-            0x1C => Key::Enter,
-            0x5B | 0x5C => Key::Logo,
-            0x5D => Key::Apps,
-            _ => return None,
-        });
-    }
-    Some(match scan {
-        0x01 => Key::Escape,
-        0x0E => Key::Backspace,
-        0x0F => Key::Tab,
-        0x1C => Key::Enter,
-        0x3C => Key::F2,
-        0x3E => Key::F4,
-        0x3F => Key::F5,
-        0x44 => Key::F10,
-        0x39 => Key::Char(' '),
-        _ => {
-            const ROWS: [(u8, &str, &str); 4] = [
-                (0x02, "1234567890-=", "!@#$%^&*()_+"),
-                (0x10, "qwertyuiop[]", "QWERTYUIOP{}"),
-                (0x1E, "asdfghjkl;'`", "ASDFGHJKL:\"~"),
-                (0x2C, "zxcvbnm,./", "ZXCVBNM<>?"),
-            ];
-            let mut found = None;
-            for (first, plain, shifted) in ROWS {
-                let chars = if shift { shifted } else { plain };
-                let index = scan.wrapping_sub(first) as usize;
-                if index < chars.len() {
-                    found = chars.chars().nth(index);
-                    break;
-                }
-            }
-            if found.is_none() && scan == 0x2B {
-                found = Some(if shift { '|' } else { '\\' });
-            }
-            Key::Char(found?)
-        }
-    })
-}
-
 
 /// What is on the screen (without the pointer), so that a frame writes only
 /// the rows that changed, and the pointer moves without a frame.

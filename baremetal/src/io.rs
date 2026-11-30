@@ -152,6 +152,21 @@ pub fn ps2_init() -> bool {
     true
 }
 
+/// Turn the PS/2 keyboard's lights on or off (bit 0 Scroll, 1 Num, 2
+/// Caps Lock). Its answers (0xFA) come as keyboard bytes, which the
+/// desktop passes over.
+pub fn ps2_set_lights(lights: u8) {
+    if !PRESENT.load(core::sync::atomic::Ordering::Acquire) {
+        return;
+    }
+    ps2_wait_write();
+    unsafe { outb(PS2_DATA, 0xED) };
+    // The keyboard takes the value after it acknowledged the command.
+    crate::apic::delay_us(2000);
+    ps2_wait_write();
+    unsafe { outb(PS2_DATA, lights & 7) };
+}
+
 /// The PS/2 mouse has a wheel (and sends 4-byte packets).
 pub fn ps2_mouse_wheel() -> bool {
     MOUSE_WHEEL.load(core::sync::atomic::Ordering::Acquire)

@@ -115,6 +115,29 @@ pub const WM_CTLCOLORSCROLLBAR: u32 = 0x0137;
 pub const WM_CTLCOLORSTATIC: u32 = 0x0138;
 pub const WM_MOUSEMOVE: u32 = 0x0200;
 pub const WM_MOUSEWHEEL: u32 = 0x020A;
+
+/// Caps Lock (bit 0), Num Lock (1), Scroll Lock (2) on: the session's, as
+/// the desktop follows the keyboards; GetKeyState's toggle bits for
+/// VK_CAPITAL, VK_NUMLOCK and VK_SCROLL.
+static LOCK_TOGGLES: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+pub fn set_lock_toggles(caps: bool, num: bool, scroll: bool) {
+    LOCK_TOGGLES.store(caps as u8 | (num as u8) << 1 | (scroll as u8) << 2, core::sync::atomic::Ordering::Release);
+}
+
+/// A key's state as GetKeyState gives it: the lock keys' toggle bits are
+/// the session's.
+fn key_state(keys: &[u8], vk: usize) -> u8 {
+    let state = keys.get(vk).copied().unwrap_or(0);
+    let lock = match vk {
+        0x14 => 0,
+        0x90 => 1,
+        0x91 => 2,
+        _ => return state,
+    };
+    let on = LOCK_TOGGLES.load(core::sync::atomic::Ordering::Acquire) & 1 << lock != 0;
+    (state & !1) | on as u8
+}
 const SPI_GETWHEELSCROLLLINES: u32 = 0x68;
 const SPI_GETWHEELSCROLLCHARS: u32 = 0x6C;
 pub const WM_MOUSEHWHEEL: u32 = 0x020E;
@@ -6402,7 +6425,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 0xA0 | 0xA1 => shared.gui.keys[0x10],
                 0xA2 | 0xA3 => shared.gui.keys[0x11],
                 0xA4 | 0xA5 => shared.gui.keys[0x12],
-                _ => shared.gui.keys[vk],
+                _ => key_state(&shared.gui.keys, vk),
             };
             let value: u32 = if state & 0x80 != 0 { 0xFFFF_8000 } else { 0 } | (state & 1) as u32;
             ok(if name == "GetKeyState" {
@@ -6412,7 +6435,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             })
         }
         "GetKeyboardState" => {
-            let keys = ctx.shared.borrow().gui.keys.clone();
+            let mut keys = ctx.shared.borrow().gui.keys.clone();
+            for vk in [0x14, 0x90, 0x91] {
+                if vk < keys.len() {
+                    keys[vk] = key_state(&keys, vk);
+                }
+            }
             let _ = memory.write_bytes(args[0], &keys);
             ok(1)
         }
@@ -7850,6 +7878,25 @@ mod tests {
         ctx.shared.borrow_mut().gui.windows[0].disabled = true;
         assert!(!route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: WHEEL_DELTA, horizontal: false }));
         assert!(ctx.shared.borrow().gui.queue.is_empty());
+    }
+
+    #[test]
+    fn the_lock_keys_toggle_bits_are_the_sessions() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        assert_eq!(call("GetKeyState", &[0x14]), 0);
+        set_lock_toggles(true, false, true);
+        assert_eq!(call("GetKeyState", &[0x14]), 1, "VK_CAPITAL toggled");
+        assert_eq!(call("GetKeyState", &[0x90]), 0);
+        assert_eq!(call("GetKeyState", &[0x91]), 1);
+        assert_eq!(call("GetAsyncKeyState", &[0x14]), 0, "not held");
+        assert_eq!(call("GetKeyboardState", &[0x2000]), 1);
+        set_lock_toggles(false, false, false);
+        let keys = memory.read_bytes(0x2000, 256).unwrap();
+        assert_eq!((keys[0x14], keys[0x90], keys[0x91]), (1, 0, 1));
+        assert_eq!(key_state(&[0x80; 256], 0x14), 0x80, "held, not toggled");
+        assert_eq!(key_state(&[0x81; 256], 0x41), 0x81, "other keys as they are");
     }
 
     #[test]
