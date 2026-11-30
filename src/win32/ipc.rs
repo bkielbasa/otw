@@ -375,6 +375,7 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
         Some(Object::File { .. }) => Some("File"),
         Some(Object::Job { .. }) => Some("Job"),
         Some(Object::Event { .. }) => Some("Event"),
+        Some(Object::Token { .. } | Object::ProcessToken { .. }) => Some("Token"),
         None => None,
     });
     if let Some(name) = shared {

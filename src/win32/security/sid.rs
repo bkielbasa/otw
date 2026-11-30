@@ -25,6 +25,15 @@ pub const LOCAL_SYSTEM: &str = "S-1-5-18";
 /// Integrity levels: what an unelevated program runs at, and an elevated one.
 pub const MEDIUM_INTEGRITY: &str = "S-1-16-8192";
 pub const HIGH_INTEGRITY: &str = "S-1-16-12288";
+/// The lower integrity levels a sandbox runs its processes at.
+pub const UNTRUSTED_INTEGRITY: &str = "S-1-16-0";
+pub const LOW_INTEGRITY: &str = "S-1-16-4096";
+pub const SYSTEM_INTEGRITY: &str = "S-1-16-16384";
+/// `NT AUTHORITY\RESTRICTED`: what a restricted token's restricting list
+/// names for "restricted code".
+pub const RESTRICTED: &str = "S-1-5-12";
+/// The NULL SID: no one. A lockdown token's only restricting SID.
+pub const NULL: &str = "S-1-0-0";
 
 /// Well-known SIDs and the (domain, name, SID_NAME_USE) LookupAccountSid
 /// gives for them: 4 is a well-known group, 5 an alias (a built-in group).
@@ -37,6 +46,11 @@ pub const WELL_KNOWN: &[(&str, &str, &str, u32)] = &[
     (LOCAL_SYSTEM, "NT AUTHORITY", "SYSTEM", 5),
     (MEDIUM_INTEGRITY, "Mandatory Label", "Medium Mandatory Level", 10),
     (HIGH_INTEGRITY, "Mandatory Label", "High Mandatory Level", 10),
+    (UNTRUSTED_INTEGRITY, "Mandatory Label", "Untrusted Mandatory Level", 10),
+    (LOW_INTEGRITY, "Mandatory Label", "Low Mandatory Level", 10),
+    (SYSTEM_INTEGRITY, "Mandatory Label", "System Mandatory Level", 10),
+    (RESTRICTED, "NT AUTHORITY", "RESTRICTED", 5),
+    (NULL, "", "NULL SID", 5),
 ];
 
 impl Sid {

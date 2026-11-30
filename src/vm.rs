@@ -278,7 +278,10 @@ impl Vm {
     pub fn from_drive(path: &[u8], command_line: &[u8], shared: Rc<RefCell<SharedState>>) -> Result<Self, StartError> {
         // The program is read as its process would read it: not from
         // another user's profile.
-        let token = shared.borrow().token.clone();
+        // (A sandbox's restricted token is not what the program is read
+        // with: Windows maps the image for the process that creates it.)
+        let mut token = shared.borrow().token.clone();
+        token.limits = Default::default();
         let host = win32::crt::resolve_as(&token, path, win32::security::FileOp::Read).map_err(|code| match code {
             5 => String::from("Access is denied."),
             _ => String::from("not on drive C:"),
@@ -373,14 +376,8 @@ impl Launcher for NestedLauncher {
                         if !child.directory.is_empty() {
                             shared.borrow_mut().current_dir = child.directory.clone();
                         }
-                        // Created suspended: it waits to be resumed.
-                        loop {
-                            let generation = win32::kobj::generation();
-                            if !win32::spawn::suspended(pid) {
-                                break;
-                            }
-                            win32::kobj::wait_change(generation, std::time::Duration::from_millis(50));
-                        }
+                        // Created suspended: it waits to be resumed once
+                        // loaded (`SystemCalls::starting`).
                         match vm.run() {
                             Ok(result) => result.exit_code,
                             Err(error) => {

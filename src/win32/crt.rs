@@ -212,7 +212,7 @@ fn translate(guest: &[u8]) -> Option<(PathBuf, String)> {
 /// a write to a file only the original has, a copy of the original first,
 /// so the program changes its own copy of what was there.
 pub fn resolve(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
-    let token = ctx.shared.borrow().token.clone();
+    let token = crate::win32::security::handles::effective(ctx);
     resolve_as(&token, &absolute(ctx, guest), op)
 }
 

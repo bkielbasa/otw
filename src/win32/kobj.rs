@@ -50,6 +50,12 @@ pub enum Object {
     /// An event a process gave another a handle to (DuplicateHandle): its
     /// state lives here, for both.
     Event { manual: bool, signaled: bool },
+    /// An access token of its own (CreateRestrictedToken, DuplicateToken,
+    /// OpenThreadToken): any process with a handle sees the same token.
+    Token { token: Box<crate::win32::security::Token> },
+    /// A process's own token (OpenProcessToken): changes to it change
+    /// what the process runs as.
+    ProcessToken { pid: u32 },
 }
 
 impl std::fmt::Debug for Object {
@@ -62,6 +68,8 @@ impl std::fmt::Debug for Object {
             Object::File { path, .. } => write!(f, "File({})", String::from_utf8_lossy(path)),
             Object::Job { job } => write!(f, "Job({job})"),
             Object::Event { manual, signaled } => write!(f, "Event(manual {manual}, signaled {signaled})"),
+            Object::Token { token } => write!(f, "Token({})", token.user.name),
+            Object::ProcessToken { pid } => write!(f, "ProcessToken({pid})"),
         }
     }
 }
@@ -185,6 +193,12 @@ pub struct Kernel {
     /// Scripted input programs gave back when they ended, for the process
     /// each goes back to (see `spawn`).
     pub scripts: HashMap<u32, crate::win32::spawn::Script>,
+    /// The tokens threads impersonate (SetThreadToken), by (process,
+    /// thread): a parent sets its suspended child's first.
+    pub thread_tokens: HashMap<(u32, u32), crate::win32::security::Token>,
+    /// What each process runs as, for other processes to look at
+    /// (OpenProcessToken of another process).
+    pub process_tokens: HashMap<u32, crate::win32::security::Token>,
 }
 
 fn kernel() -> MutexGuard<'static, Kernel> {
@@ -253,6 +267,11 @@ impl Kernel {
 
     pub fn get(&self, pid: u32, handle: u32) -> Option<&Object> {
         self.objects.get(self.handles.get(&(pid, handle))?)
+    }
+
+    pub fn get_mut(&mut self, pid: u32, handle: u32) -> Option<&mut Object> {
+        let id = *self.handles.get(&(pid, handle))?;
+        self.objects.get_mut(&id)
     }
 
     pub fn owns(&self, pid: u32, handle: u32) -> bool {

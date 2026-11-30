@@ -980,7 +980,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     }
     let wide = name.ends_with('W');
     let base = name.strip_suffix('A').or_else(|| name.strip_suffix('W')).unwrap_or(name);
-    let token = ctx.shared.borrow().token.clone();
+    let token = crate::win32::security::handles::effective(ctx);
     set_current_user(&token.hkcu());
     // Windows NT's own keys are not there for Windows 95 programs.
     let windows_95 = { let shared = ctx.shared.borrow(); !shared.x64 && !shared.needs_nt };

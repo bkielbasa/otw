@@ -49,6 +49,46 @@ pub struct Token {
     /// virtual store (a 32-bit program, unelevated, with no manifest
     /// asking for an execution level; set when the program is loaded).
     pub virtualized: bool,
+    /// What a sandbox took away (none for the tokens users run with).
+    pub limits: Limits,
+}
+
+/// Integrity levels (the RIDs of their `S-1-16-…` labels).
+pub const UNTRUSTED: u32 = 0;
+pub const LOW: u32 = 0x1000;
+pub const MEDIUM: u32 = 0x2000;
+pub const HIGH: u32 = 0x3000;
+pub const SYSTEM: u32 = 0x4000;
+
+/// SECURITY_IMPERSONATION_LEVEL.
+pub const SECURITY_IDENTIFICATION: u32 = 1;
+pub const SECURITY_IMPERSONATION: u32 = 2;
+
+/// What a sandbox (Chromium's, in Firefox) takes away from a token with
+/// CreateRestrictedToken and SetTokenInformation, and what the access
+/// checks then hold the token to:
+/// - a lower integrity level: no writing up (objects are medium unless
+///   labelled lower);
+/// - restricting SIDs: access must also be granted to one of them (a
+///   second check, as Windows makes);
+/// - deny-only SIDs: they no longer grant anything;
+/// - no privileges.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Limits {
+    /// The integrity level's RID, when it was set; else high when
+    /// elevated, medium otherwise.
+    pub integrity: Option<u32>,
+    /// The restricting SIDs (empty: not a restricted token).
+    pub restricting: Vec<Sid>,
+    /// SIDs that only deny (the user's own among them, perhaps).
+    pub deny_only: Vec<Sid>,
+    /// Privileges taken away (DISABLE_MAX_PRIVILEGE, or all removed).
+    pub no_privileges: bool,
+    /// An impersonation token's SECURITY_IMPERSONATION_LEVEL; `None` for
+    /// a primary token.
+    pub impersonation: Option<u32>,
+    /// The default DACL set on it (an ACL as programs lay it out).
+    pub default_dacl: Option<Vec<u8>>,
 }
 
 impl Default for Token {
@@ -80,6 +120,7 @@ impl Token {
             },
             elevated: true,
             virtualized: false,
+            limits: Limits::default(),
         }
     }
 
@@ -89,6 +130,7 @@ impl Token {
             user: Identity { name: name.into(), sid, admin, profile: Some(profile.into()) },
             elevated,
             virtualized: false,
+            limits: Limits::default(),
         }
     }
 
@@ -123,20 +165,116 @@ impl Token {
             (parse(sid::USERS), ON),
             (parse(sid::INTERACTIVE), ON),
             (parse(sid::AUTHENTICATED_USERS), ON),
-            (self.integrity(), GROUP_INTEGRITY | GROUP_INTEGRITY_ENABLED),
         ]);
+        for (group, attributes) in &mut groups {
+            if self.limits.deny_only.contains(group) {
+                *attributes = GROUP_USE_FOR_DENY_ONLY;
+            }
+        }
+        groups.push((self.integrity(), GROUP_INTEGRITY | GROUP_INTEGRITY_ENABLED));
         groups
     }
 
-    /// The integrity level: high when elevated, else medium.
+    /// The integrity level's RID: as set, or high when elevated, else
+    /// medium.
+    pub fn integrity_rid(&self) -> u32 {
+        self.limits.integrity.unwrap_or(if self.elevated { HIGH } else { MEDIUM })
+    }
+
+    /// The integrity level, as its label SID.
     pub fn integrity(&self) -> Sid {
-        Sid::parse(if self.elevated { sid::HIGH_INTEGRITY } else { sid::MEDIUM_INTEGRITY }).expect("well-known SIDs parse")
+        Sid::new(16, &[self.integrity_rid()])
+    }
+
+    /// Whether the user's own SID only denies (a sandbox's lockdown).
+    pub fn user_deny_only(&self) -> bool {
+        self.limits.deny_only.contains(&self.user.sid)
+    }
+
+    /// A restricted token (CreateRestrictedToken with restricting SIDs).
+    pub fn is_restricted(&self) -> bool {
+        !self.limits.restricting.is_empty()
+    }
+
+    /// Whether a sandbox limited the token in a way access checks must
+    /// look at.
+    pub fn is_limited(&self) -> bool {
+        self.is_restricted() || !self.limits.deny_only.is_empty() || self.integrity_rid() < MEDIUM
+    }
+
+    /// The SIDs that grant access: the user's and the enabled groups'
+    /// (deny-only ones grant nothing).
+    pub fn granting_sids(&self) -> Vec<Sid> {
+        let mut sids = Vec::new();
+        if !self.user_deny_only() {
+            sids.push(self.user.sid.clone());
+        }
+        sids.extend(
+            self.groups()
+                .into_iter()
+                .filter(|(_, attributes)| attributes & GROUP_ENABLED != 0 && attributes & GROUP_INTEGRITY == 0)
+                .map(|(sid, _)| sid),
+        );
+        sids
+    }
+
+    /// Whether access an object grants to `granted` is this token's: one
+    /// of its granting SIDs is there and, for a restricted token, one of
+    /// its restricting SIDs too (Windows' second check).
+    pub fn granted_by(&self, granted: &[Sid]) -> bool {
+        let normal = self.granting_sids().iter().any(|sid| granted.contains(sid));
+        let restricted = !self.is_restricted() || self.limits.restricting.iter().any(|sid| granted.contains(sid));
+        normal && restricted
+    }
+
+    /// CreateRestrictedToken: a new primary token with `deny_only` made
+    /// deny-only (the user's SID or groups'; others are ignored),
+    /// privileges taken when asked, and `restricting` added (a token that
+    /// was restricted already keeps only the SIDs both lists name).
+    pub fn restricted(&self, deny_only: &[Sid], no_privileges: bool, restricting: &[Sid]) -> Token {
+        let mut new = self.clone();
+        let known: Vec<Sid> = self.groups().into_iter().map(|(sid, _)| sid).collect();
+        for sid in deny_only {
+            if (*sid == self.user.sid || known.contains(sid)) && !new.limits.deny_only.contains(sid) {
+                new.limits.deny_only.push(sid.clone());
+            }
+        }
+        new.limits.no_privileges |= no_privileges;
+        if !restricting.is_empty() {
+            new.limits.restricting = if self.is_restricted() {
+                self.limits.restricting.iter().filter(|sid| restricting.contains(sid)).cloned().collect()
+            } else {
+                let mut list: Vec<Sid> = Vec::new();
+                for sid in restricting {
+                    if !list.contains(sid) {
+                        list.push(sid.clone());
+                    }
+                }
+                list
+            };
+            if new.limits.restricting.is_empty() {
+                // Nothing in common: no one (the NULL SID).
+                new.limits.restricting.push(Sid::new(0, &[0]));
+            }
+        }
+        new.limits.impersonation = None;
+        new
+    }
+
+    /// SetTokenInformation(TokenIntegrityLevel): a token may be lowered,
+    /// never raised above what it has.
+    pub fn set_integrity(&mut self, rid: u32) -> bool {
+        if rid > self.integrity_rid() {
+            return false;
+        }
+        self.limits.integrity = Some(rid);
+        true
     }
 
     /// CheckTokenMembership: the user, or an enabled group (a deny-only
     /// group is not a membership).
     pub fn is_member(&self, sid: &Sid) -> bool {
-        *sid == self.user.sid
+        (*sid == self.user.sid && !self.user_deny_only())
             || self.groups().iter().any(|(group, attributes)| group == sid && attributes & GROUP_ENABLED != 0 && attributes & GROUP_INTEGRITY == 0)
     }
 

@@ -20,20 +20,21 @@ const MORE_DATA: u32 = 234;
 const INVALID_PARAMETER: u32 = 87;
 const NONE_MAPPED: u32 = 1332;
 const NO_TOKEN: u32 = 1008;
+/// ERROR_NOT_FOUND.
+const NOT_FOUND: u32 = 1168;
 const NOT_ALL_ASSIGNED: u32 = 1300;
 const CALL_NOT_IMPLEMENTED: u32 = 120;
-/// Token handles handed out (any of them is the process's token).
-const TOKEN_HANDLE: u32 = 0x7E00_0000;
-/// Handles to the process's linked token (TokenLinkedToken): an
-/// administrator's other token, elevated if the process's is not and the
-/// other way round.
-const LINKED_TOKEN: u32 = 0x7E01_0000;
 /// ERROR_NO_SUCH_LOGON_SESSION: a token with no linked token.
 const NO_SUCH_LOGON_SESSION: u32 = 1312;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "IsUserAnAdmin" => 0,
+        "IsUserAnAdmin" | "RevertToSelf" | "RegDisablePredefinedCache" | "RegDisablePredefinedCacheEx" => 0,
+        "SetKernelObjectSecurity" => 3,
+        "ImpersonateLoggedOnUser" | "ImpersonateSelf" | "IsTokenRestricted" => 1,
+        "SetThreadToken" => 2,
+        "SetTokenInformation" => 4,
+        "CreateProcessAsUserW" | "CreateProcessAsUserA" => 11,
         "FreeSid" | "GetSidSubAuthorityCount" | "GetSidIdentifierAuthority" | "GetSecurityDescriptorLength" => 1,
         "GetUserNameA" | "GetUserNameW" | "EqualSid" | "GetSidSubAuthority" | "ConvertSidToStringSidA" | "ConvertSidToStringSidW"
         | "ConvertStringSidToSidA" | "ConvertStringSidToSidW" => 2,
@@ -65,13 +66,29 @@ fn token(ctx: &ApiContext) -> Token {
     ctx.shared.borrow().token.clone()
 }
 
-/// The token a handle stands for: the process's, or its linked token.
-fn token_of(ctx: &ApiContext, handle: u32) -> Token {
-    let token = token(ctx);
-    if handle & 0xFFFF_0000 == LINKED_TOKEN {
-        return linked(&token).unwrap_or(token);
+/// The token a handle stands for (see `handles`).
+fn token_of(ctx: &ApiContext, handle: u32) -> Option<Token> {
+    super::handles::read(ctx, handle)
+}
+
+/// A token handle of the calling process (or a token pseudo-handle).
+fn is_token(ctx: &ApiContext, handle: u32) -> bool {
+    super::handles::target(ctx, handle).is_some() || handle == super::handles::CURRENT_THREAD_TOKEN
+}
+
+/// The (process, thread) a thread handle names: the calling thread
+/// (`GetCurrentThread`), a thread of this process, or the first thread
+/// of a process it started (CreateProcess's thread handle).
+fn thread_of(ctx: &ApiContext, handle: u32) -> Option<(u32, u32)> {
+    let shared = ctx.shared.borrow();
+    if handle == u32::MAX - 1 {
+        return Some((shared.pid, shared.current_thread));
     }
-    token
+    match shared.sync.objects.get(&handle) {
+        Some(crate::win32::sync::Object::Thread { id, .. }) => Some((shared.pid, *id)),
+        Some(crate::win32::sync::Object::Process { pid, .. }) => Some((*pid, super::handles::MAIN_THREAD)),
+        _ => None,
+    }
 }
 
 /// An administrator's other token (UAC's split token): the elevated one
@@ -199,8 +216,48 @@ fn sid_table(base: u32, ptr: u32, head: Vec<u8>, entries: &[(Sid, u32)]) -> Vec<
 pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Option<Vec<u8>> {
     let dword = |value: u32| Some(value.to_le_bytes().to_vec());
     match class {
-        // TokenUser: one SID_AND_ATTRIBUTES.
-        1 => Some(sid_table(base, ptr, Vec::new(), &[(token.user.sid.clone(), 0)])),
+        // TokenUser: one SID_AND_ATTRIBUTES (deny-only in a lockdown).
+        1 => {
+            let attributes = if token.user_deny_only() { super::token::GROUP_USE_FOR_DENY_ONLY } else { 0 };
+            Some(sid_table(base, ptr, Vec::new(), &[(token.user.sid.clone(), attributes)]))
+        }
+        // TokenRestrictedSids: like TokenGroups.
+        11 => {
+            let sids: Vec<(Sid, u32)> = token.limits.restricting.iter().map(|sid| (sid.clone(), 7)).collect();
+            let mut head = (sids.len() as u32).to_le_bytes().to_vec();
+            head.resize(ptr as usize, 0);
+            Some(sid_table(base, ptr, head, &sids))
+        }
+        // TokenDefaultDacl: a pointer to the ACL, then the ACL (the user
+        // and SYSTEM, all access, unless one was set).
+        6 => {
+            let acl = token.limits.default_dacl.clone().unwrap_or_else(|| {
+                let system = Sid::parse(sid::LOCAL_SYSTEM).expect("well-known SIDs parse");
+                super::acl::build(&[super::acl::Ace::new(0, 0, 0x1000_0000, token.user.sid.clone()), super::acl::Ace::new(0, 0, 0x1000_0000, system)])
+            });
+            let mut out = u64::from(base + ptr).to_le_bytes()[..ptr as usize].to_vec();
+            out.extend_from_slice(&acl);
+            Some(out)
+        }
+        // TokenType: primary 1, impersonation 2.
+        8 => dword(if token.limits.impersonation.is_some() { 2 } else { 1 }),
+        // TokenImpersonationLevel: only for an impersonation token.
+        9 => token.limits.impersonation.and_then(dword),
+        // TokenStatistics: its id, the logon session, never expiring, the
+        // type and level, the counts.
+        10 => {
+            let mut out = vec![0u8; 56];
+            let id = 0x1000 + token.integrity_rid() as u64 + token.limits.restricting.len() as u64 * 0x10_0000;
+            out[0..8].copy_from_slice(&id.to_le_bytes());
+            out[8..16].copy_from_slice(&0x3E7u64.to_le_bytes());
+            out[16..24].copy_from_slice(&i64::MAX.to_le_bytes());
+            out[24..28].copy_from_slice(&(if token.limits.impersonation.is_some() { 2u32 } else { 1 }).to_le_bytes());
+            out[28..32].copy_from_slice(&token.limits.impersonation.unwrap_or(0).to_le_bytes());
+            out[40..44].copy_from_slice(&(token.groups().len() as u32).to_le_bytes());
+            Some(out)
+        }
+        // TokenHasRestrictions.
+        21 => dword(u32::from(token.is_restricted() || !token.limits.deny_only.is_empty() || token.limits.no_privileges)),
         // TokenGroups: the count (padded to a pointer), the entries.
         2 => {
             let groups = token.groups();
@@ -216,8 +273,6 @@ pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Opti
             out.extend_from_slice(&token.user.sid.to_bytes());
             Some(out)
         }
-        // TokenType: a primary token.
-        8 => dword(1),
         // TokenSessionId.
         12 => dword(1),
         18 => dword(token.elevation_type() as u32),
@@ -258,32 +313,49 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             if args[2] == 0 {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
-            let handle = TOKEN_HANDLE | (ctx.shared.borrow_mut().alloc_handle() & 0xFFFF);
+            let me = ctx.shared.borrow().pid;
+            let pid = if args[0] == u32::MAX { Some(me) } else { crate::win32::sync::process_id(ctx, args[0]) };
+            let Some(pid) = pid else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            };
+            let handle = super::handles::process_handle(ctx, pid);
             let _ = memory.write_ptr(args[2], u64::from(handle));
             1
         }
-        // OpenThreadToken(thread, access, as self, &token): the thread
-        // impersonates no one (callers then take the process's token).
-        "OpenThreadToken" => fail(ctx, NO_TOKEN),
+        // OpenThreadToken(thread, access, as self, &token): the token the
+        // thread impersonates, as a token of its own; ERROR_NO_TOKEN when
+        // it impersonates no one (callers then take the process's).
+        "OpenThreadToken" => {
+            let Some((pid, thread)) = thread_of(ctx, args[0]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            };
+            match super::handles::thread_token(pid, thread) {
+                Some(token) => {
+                    let handle = super::handles::new_handle(ctx, token);
+                    let _ = memory.write_ptr(args[3], u64::from(handle));
+                    1
+                }
+                None => fail(ctx, NO_TOKEN),
+            }
+        }
         // GetTokenInformation(token, class, buffer, length, &needed).
         "GetTokenInformation" => {
-            let token = token_of(ctx, args[0]);
+            let Some(token) = token_of(ctx, args[0]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            };
             // TokenLinkedToken: a new handle to the other token.
-            let linked_handle = if args[1] == 19 {
+            let found = if args[1] == 19 {
                 if linked(&token).is_none() {
                     return Some(ApiOutcome::new(fail(ctx, NO_SUCH_LOGON_SESSION), count));
                 }
-                let kind = if args[0] & 0xFFFF_0000 == LINKED_TOKEN { TOKEN_HANDLE } else { LINKED_TOKEN };
-                Some(kind | (ctx.shared.borrow_mut().alloc_handle() & 0xFFFF))
+                Some(vec![0u8; ptr as usize])
             } else {
-                None
+                token_information(&token, args[1], args[2], ptr)
             };
-            let found = match linked_handle {
-                Some(handle) => Some(u64::from(handle).to_le_bytes()[..ptr as usize].to_vec()),
-                None => token_information(&token, args[1], args[2], ptr),
-            };
-            let Some(bytes) = found else {
-                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
+            let Some(mut bytes) = found else {
+                // TokenLogonSid: no logon session's SID in OTW's tokens.
+                let code = if args[1] == 28 { NOT_FOUND } else { INVALID_PARAMETER };
+                return Some(ApiOutcome::new(fail(ctx, code), count));
             };
             if args[4] != 0 {
                 let _ = memory.write_u32(args[4], bytes.len() as u32);
@@ -291,16 +363,137 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             if args[2] == 0 || (args[3] as usize) < bytes.len() {
                 fail(ctx, INSUFFICIENT_BUFFER)
             } else {
+                if args[1] == 19 {
+                    let other = linked(&token).expect("checked above");
+                    let handle = super::handles::new_handle(ctx, other);
+                    bytes = u64::from(handle).to_le_bytes()[..ptr as usize].to_vec();
+                }
                 let _ = memory.write_bytes(args[2], &bytes);
                 1
             }
         }
+        // SetTokenInformation(token, class, information, length): the
+        // integrity level (lowered, never raised) and the default DACL.
+        "SetTokenInformation" => {
+            let changed = match args[1] {
+                25 => {
+                    let sid_at = memory.read_ptr(args[2]).unwrap_or(0) as u32;
+                    let Some(rid) = read_sid(memory, sid_at).filter(|sid| sid.authority == 16).and_then(|sid| sid.rid()) else {
+                        return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
+                    };
+                    if !is_token(ctx, args[0]) {
+                        return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+                    }
+                    if !super::handles::modify(ctx, args[0], |token| token.set_integrity(rid)) {
+                        // ERROR_PRIVILEGE_NOT_HELD: raising it.
+                        return Some(ApiOutcome::new(fail(ctx, 1314), count));
+                    }
+                    true
+                }
+                6 => {
+                    let acl_at = memory.read_ptr(args[2]).unwrap_or(0) as u32;
+                    let size = memory.read_bytes(acl_at + 2, 2).map_or(8, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+                    let acl = (acl_at != 0).then(|| memory.read_bytes(acl_at, size.max(8)).unwrap_or_default());
+                    super::handles::modify(ctx, args[0], |token| {
+                        token.limits.default_dacl = acl;
+                        true
+                    })
+                }
+                // TokenSessionId and the rest: accepted.
+                _ => is_token(ctx, args[0]),
+            };
+            if changed {
+                1
+            } else {
+                fail(ctx, INVALID_HANDLE)
+            }
+        }
+        // SetThreadToken(&thread or null, token or null): the thread
+        // impersonates the token (or stops).
+        "SetThreadToken" => {
+            let thread = if args[0] == 0 {
+                let shared = ctx.shared.borrow();
+                Some((shared.pid, shared.current_thread))
+            } else {
+                let handle = memory.read_ptr(args[0]).unwrap_or(0) as u32;
+                thread_of(ctx, handle)
+            };
+            let Some((pid, thread)) = thread else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            };
+            if args[1] == 0 {
+                super::handles::set_thread_token(pid, thread, None);
+                return Some(ApiOutcome::new(1, count));
+            }
+            let Some(token) = token_of(ctx, args[1]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            };
+            if token.limits.impersonation.is_none() {
+                return Some(ApiOutcome::new(fail(ctx, 1349), count)); // ERROR_BAD_TOKEN_TYPE
+            }
+            super::handles::set_thread_token(pid, thread, Some(token));
+            1
+        }
+        // CreateProcessAsUser(token, then CreateProcess's ten): the new
+        // process runs as the token (a sandbox's lockdown token).
+        "CreateProcessAsUserW" | "CreateProcessAsUserA" => {
+            let Some(mut token) = token_of(ctx, args[0]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            };
+            if token.limits.impersonation.is_some() {
+                return Some(ApiOutcome::new(fail(ctx, 1349), count)); // ERROR_BAD_TOKEN_TYPE
+            }
+            token.limits.impersonation = None;
+            ctx.shared.borrow_mut().pending_token = Some(token);
+            let create = if wide { "CreateProcessW" } else { "CreateProcessA" };
+            let name = crate::kernel::pe::ImportName::ByName(create.into());
+            let value = crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &name, &args[1..11], 0).map_or(0, |o| o.value);
+            // Not taken when it failed early.
+            ctx.shared.borrow_mut().pending_token = None;
+            value
+        }
+        // ImpersonateLoggedOnUser(token): the calling thread acts as it.
+        "ImpersonateLoggedOnUser" => {
+            let Some(mut token) = token_of(ctx, args[0]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            };
+            token.limits.impersonation.get_or_insert(super::token::SECURITY_IMPERSONATION);
+            let (pid, thread) = { let shared = ctx.shared.borrow(); (shared.pid, shared.current_thread) };
+            super::handles::set_thread_token(pid, thread, Some(token));
+            1
+        }
+        // ImpersonateSelf(level): the thread acts as the process.
+        "ImpersonateSelf" => {
+            let mut token = token(ctx);
+            token.limits.impersonation = Some(args[0]);
+            let (pid, thread) = { let shared = ctx.shared.borrow(); (shared.pid, shared.current_thread) };
+            super::handles::set_thread_token(pid, thread, Some(token));
+            1
+        }
+        "RevertToSelf" => {
+            let (pid, thread) = { let shared = ctx.shared.borrow(); (shared.pid, shared.current_thread) };
+            super::handles::set_thread_token(pid, thread, None);
+            1
+        }
+        // HKEY_CURRENT_USER is looked up afresh on each open already.
+        "RegDisablePredefinedCache" | "RegDisablePredefinedCacheEx" => 0,
+        // (object, what, descriptor): OTW's objects keep no descriptors of
+        // their own (a sandboxed process labels its process object so).
+        "SetKernelObjectSecurity" => 1,
+        "IsTokenRestricted" => match token_of(ctx, args[0]) {
+            Some(token) => u32::from(token.is_restricted()),
+            None => fail(ctx, INVALID_HANDLE),
+        },
         // CheckTokenMembership(token or 0, sid, &is member).
         "CheckTokenMembership" => {
             let Some(sid) = read_sid(memory, args[1]) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
-            let member = if args[0] == 0 { token(ctx) } else { token_of(ctx, args[0]) }.is_member(&sid);
+            let token = if args[0] == 0 { Some(super::handles::effective(ctx)) } else { token_of(ctx, args[0]) };
+            let Some(token) = token else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            };
+            let member = token.is_member(&sid);
             let _ = memory.write_u32(args[2], u32::from(member));
             1
         }
@@ -540,35 +733,47 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             Err(code) => code,
         },
-        // (token, flags, disable count, SIDs, delete count, privileges,
-        // restrict count, SIDs, &new token). OTW enforces no access lists,
-        // so a restricted token can do what the user can; it is a token of
-        // its own all the same.
+        // (token, flags, disable count, SID_AND_ATTRIBUTES, delete count,
+        // privileges, restrict count, SID_AND_ATTRIBUTES, &new token): a
+        // new primary token the access checks hold to what was taken away
+        // (`Token::restricted`).
         "CreateRestrictedToken" => {
-            if !is_token(args[0]) || args[8] == 0 {
+            let Some(token) = token_of(ctx, args[0]) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
-            }
+            };
             // DISABLE_MAX_PRIVILEGE, SANDBOX_INERT, LUA_TOKEN, WRITE_RESTRICTED.
-            if args[1] & !0xF != 0 {
+            if args[1] & !0xF != 0 || args[8] == 0 {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
-            let handle = TOKEN_HANDLE | (ctx.shared.borrow_mut().alloc_handle() & 0xFFFF);
+            let mut sids = |count: u32, at: u32| -> Option<Vec<Sid>> {
+                (0..count.min(256))
+                    .map(|index| {
+                        let sid_at = memory.read_ptr(at + index * 2 * ptr)? as u32;
+                        read_sid(memory, sid_at)
+                    })
+                    .collect()
+            };
+            let (Some(deny_only), Some(restricting)) = (sids(args[2], args[3]), sids(args[6], args[7])) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
+            };
+            let new = token.restricted(&deny_only, args[1] & 1 != 0 || args[4] != 0, &restricting);
+            let handle = super::handles::new_handle(ctx, new);
             let _ = memory.write_ptr(args[8], u64::from(handle));
             1
         }
         // DuplicateToken(token, level, &new) and DuplicateTokenEx(token,
-        // access, attributes, level, type, &new): a new handle to the same
-        // token (the linked one stays the linked one).
+        // access, attributes, level, type, &new): a new token, the same as
+        // the old, primary (type 1) or impersonating at the level asked.
         "DuplicateToken" | "DuplicateTokenEx" => {
-            let out = if name == "DuplicateToken" { args[2] } else { args[5] };
-            if !is_token(args[0]) && args[0] & 0xFFFF_0000 != LINKED_TOKEN {
+            let (out, level, primary) = if name == "DuplicateToken" { (args[2], args[1], false) } else { (args[5], args[3], args[4] == 1) };
+            let Some(mut token) = token_of(ctx, args[0]) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
-            }
+            };
             if out == 0 {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
-            let kind = if args[0] & 0xFFFF_0000 == LINKED_TOKEN { LINKED_TOKEN } else { TOKEN_HANDLE };
-            let handle = kind | (ctx.shared.borrow_mut().alloc_handle() & 0xFFFF);
+            token.limits.impersonation = (!primary).then_some(level);
+            let handle = super::handles::new_handle(ctx, token);
             let _ = memory.write_ptr(out, u64::from(handle));
             1
         }
@@ -578,7 +783,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             if args[2] == 0 {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
-            let profile = super::profile::Folders::of(&token_of(ctx, args[0])).profile;
+            let Some(token) = token_of(ctx, args[0]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            };
+            let profile = super::profile::Folders::of(&token).profile;
             let units: Vec<u16> = profile.encode_utf16().collect();
             let needed = if wide { units.len() } else { profile.len() } as u32 + 1;
             let room = memory.read_u32(args[2]).unwrap_or(0);
@@ -601,11 +809,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 
 const INVALID_HANDLE: u32 = 6;
 
-/// A token handle: one OpenProcessToken gave, or the pseudo-handles of
-/// the process's, thread's and effective tokens.
-fn is_token(handle: u32) -> bool {
-    handle & 0xFFFE_0000 == TOKEN_HANDLE || (0xFFFF_FFFA..=0xFFFF_FFFC).contains(&handle)
-}
 
 /// SetEntriesInAcl's work: the trustees read, the entries applied to the
 /// old ACL, the result in a LocalAlloc'd block.
@@ -740,7 +943,7 @@ mod tests {
         // Qt duplicates its token for access checks (SecurityImpersonation).
         assert_eq!(call(&ctx, &mut memory, "DuplicateToken", &[process, 2, 0x108]), 1);
         let copy = memory.read_u32(0x108).unwrap();
-        assert!(is_token(copy) && copy != process);
+        assert!(is_token(&ctx, copy) && copy != process);
         assert_eq!(call(&ctx, &mut memory, "DuplicateTokenEx", &[copy, 0, 0, 2, 2, 0x110]), 1);
         // Its user's profile folder; too small a buffer says how big.
         memory.write_u32(0x200, 4).unwrap();
@@ -794,6 +997,90 @@ mod tests {
 
     fn linked_token_of_legacy_is_none() -> bool {
         linked(&Token::legacy()).is_none()
+    }
+
+    #[test]
+    fn a_sandbox_makes_a_restricted_low_token_and_impersonates_it() {
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().pid = 0x7101;
+        ctx.shared.borrow_mut().token = alice(false);
+        let mut memory = Sparse::new(8);
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
+        assert_eq!(call(&ctx, &mut memory, "OpenProcessToken", &[0xFFFF_FFFF, 0xF01FF, 0x100]), 1);
+        let process = memory.read_u32(0x100).unwrap();
+        // CreateRestrictedToken(process, DISABLE_MAX_PRIVILEGE, Users
+        // deny-only, no privileges, RESTRICTED restricting).
+        memory.write_bytes(0x400, &Sid::parse(sid::USERS).unwrap().to_bytes());
+        memory.write_bytes(0x440, &Sid::parse(sid::RESTRICTED).unwrap().to_bytes());
+        memory.write_u64(0x300, 0x400);
+        memory.write_u64(0x310, 0x440);
+        assert_eq!(call(&ctx, &mut memory, "CreateRestrictedToken", &[process, 1, 1, 0x300, 0, 0, 1, 0x310, 0x108]), 1);
+        let restricted = memory.read_u32(0x108).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "IsTokenRestricted", &[restricted]), 1);
+        assert_eq!(call(&ctx, &mut memory, "IsTokenRestricted", &[process]), 0);
+        // TokenRestrictedSids: one, RESTRICTED.
+        assert_eq!(call(&ctx, &mut memory, "GetTokenInformation", &[restricted, 11, 0x800, 0x100, 0x200]), 1);
+        assert_eq!(memory.read_u32(0x800), Some(1));
+        let at = memory.read_u64(0x808).unwrap() as u32;
+        assert_eq!(read_sid(&mut memory, at).unwrap().to_string(), sid::RESTRICTED);
+        // Its integrity level lowered to low; raising it again is refused.
+        let label = |memory: &mut Sparse, text: &str| {
+            memory.write_bytes(0x500, &Sid::parse(text).unwrap().to_bytes());
+            memory.write_u64(0x600, 0x500);
+            memory.write_u32(0x608, 0x20);
+        };
+        label(&mut memory, sid::LOW_INTEGRITY);
+        assert_eq!(call(&ctx, &mut memory, "SetTokenInformation", &[restricted, 25, 0x600, 16]), 1);
+        label(&mut memory, sid::HIGH_INTEGRITY);
+        assert_eq!(call(&ctx, &mut memory, "SetTokenInformation", &[restricted, 25, 0x600, 16]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 1314);
+        let token = super::super::handles::read(&ctx, restricted).unwrap();
+        assert_eq!(token.integrity_rid(), super::super::token::LOW);
+        assert!(!token.is_member(&Sid::parse(sid::USERS).unwrap()));
+        // The process's own token is untouched.
+        assert_eq!(ctx.shared.borrow().token, alice(false));
+        // A primary token cannot be impersonated; its impersonation copy can.
+        assert_eq!(call(&ctx, &mut memory, "SetThreadToken", &[0, restricted]), 0);
+        assert_eq!(call(&ctx, &mut memory, "DuplicateTokenEx", &[restricted, 0, 0, 2, 2, 0x110]), 1);
+        let impersonation = memory.read_u32(0x110).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "GetTokenInformation", &[impersonation, 8, 0x800, 4, 0x200]), 1);
+        assert_eq!(memory.read_u32(0x800), Some(2), "TokenImpersonation");
+        assert_eq!(call(&ctx, &mut memory, "OpenThreadToken", &[0xFFFF_FFFE, 8, 1, 0x118]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 1008);
+        assert_eq!(call(&ctx, &mut memory, "SetThreadToken", &[0, impersonation]), 1);
+        assert_eq!(super::super::handles::effective(&ctx).integrity_rid(), super::super::token::LOW);
+        assert_eq!(call(&ctx, &mut memory, "OpenThreadToken", &[0xFFFF_FFFE, 8, 1, 0x118]), 1);
+        assert_eq!(call(&ctx, &mut memory, "RevertToSelf", &[]), 1);
+        assert_eq!(super::super::handles::effective(&ctx), alice(false));
+        // The process lowers its own token (as a sandboxed process does).
+        label(&mut memory, sid::UNTRUSTED_INTEGRITY);
+        assert_eq!(call(&ctx, &mut memory, "SetTokenInformation", &[process, 25, 0x600, 16]), 1);
+        assert_eq!(ctx.shared.borrow().token.integrity_rid(), super::super::token::UNTRUSTED);
+        super::super::handles::process_ended(0x7101);
+    }
+
+    #[test]
+    fn a_parent_sets_its_suspended_childs_first_thread_token() {
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().pid = 0x7201;
+        ctx.shared.borrow_mut().token = alice(false);
+        let mut memory = Sparse::new(8);
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
+        assert_eq!(call(&ctx, &mut memory, "DuplicateTokenEx", &[super::super::handles::CURRENT_PROCESS_TOKEN, 0, 0, 2, 2, 0x110]), 1);
+        let impersonation = memory.read_u32(0x110).unwrap();
+        // CreateProcess's thread handle: the child's first thread.
+        let thread = crate::win32::sync::open_process(&ctx, 0x7202);
+        memory.write_u64(0x120, u64::from(thread));
+        assert_eq!(call(&ctx, &mut memory, "SetThreadToken", &[0x120, impersonation]), 1);
+        assert!(super::super::handles::thread_token(0x7202, super::super::handles::MAIN_THREAD).is_some());
+        // The parent's own thread is not impersonating.
+        assert_eq!(super::super::handles::effective(&ctx), alice(false));
+        super::super::handles::process_ended(0x7202);
+        assert!(super::super::handles::thread_token(0x7202, super::super::handles::MAIN_THREAD).is_none());
     }
 
     #[test]

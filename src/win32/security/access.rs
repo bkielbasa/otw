@@ -33,7 +33,8 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::token::Token;
+use super::sid::{self, Sid};
+use super::token::{self, Token};
 
 pub const ACCESS_DENIED: u32 = 5;
 
@@ -188,7 +189,89 @@ pub fn virtual_store_path(token: &Token, path: &str) -> Option<String> {
 /// May `token` do `op` to the file or folder at `path` (a full guest
 /// path)? `virtual_exists` says whether a path exists (one in the virtual
 /// store: reads prefer it; one in the root of C:: it may be changed).
+/// A sandbox's token (restricted, deny-only SIDs, a low integrity level)
+/// must also pass [`sandbox_allows`].
 pub fn file(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn(&str) -> bool) -> Decision {
+    let decision = file_unlimited(token, op, path, virtual_exists);
+    if !token.is_limited() {
+        return decision;
+    }
+    let target = match &decision {
+        Decision::Deny => return Decision::Deny,
+        Decision::Redirect(store) => store.as_str(),
+        Decision::Allow => path,
+    };
+    if sandbox_allows(token, op, target) {
+        decision
+    } else {
+        Decision::Deny
+    }
+}
+
+/// Who a place on the drives grants access to, as the access lists
+/// Windows puts on them do: reading, and writing.
+fn file_grants(token: &Token, parts: Option<&[String]>, op: FileOp) -> Vec<Sid> {
+    let sids = |list: &[&str]| -> Vec<Sid> { list.iter().filter_map(|s| Sid::parse(s)).collect() };
+    let writes = op.writes();
+    let Some(parts) = parts else {
+        // Other drives: everyone.
+        return sids(&[sid::EVERYONE, sid::AUTHENTICATED_USERS, sid::USERS, sid::ADMINISTRATORS]);
+    };
+    match classify(token, parts) {
+        Area::KernelOnly => Vec::new(),
+        Area::System | Area::TopLevel | Area::PublicRoot if writes => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        Area::System | Area::TopLevel | Area::PublicRoot => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        Area::Shared => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        Area::OwnProfile => {
+            let mut list = sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]);
+            list.push(token.user.sid.clone());
+            list
+        }
+        Area::OtherProfile => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        Area::Root => sids(&[sid::AUTHENTICATED_USERS, sid::USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        Area::Other => sids(&[sid::EVERYONE, sid::AUTHENTICATED_USERS, sid::USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+    }
+}
+
+/// A file's integrity label: low for the places made for low-integrity
+/// programs (`AppData\LocalLow`, a `Temp\Low` folder), medium (the
+/// default for what has none) elsewhere.
+pub fn file_label(path: &str) -> u32 {
+    let Some(parts) = components(path) else {
+        return token::MEDIUM;
+    };
+    let low = parts.windows(2).any(|pair| (pair[0] == "APPDATA" && pair[1] == "LOCALLOW") || (pair[0] == "TEMP" && pair[1] == "LOW"));
+    if low {
+        token::LOW
+    } else {
+        token::MEDIUM
+    }
+}
+
+/// The checks a sandbox's token is held to besides the user's: the place
+/// must grant `op` to one of its granting SIDs and (a restricted token)
+/// to one of its restricting SIDs, and a write must not go up in
+/// integrity (no write up: a low process does not write a medium file).
+pub fn sandbox_allows(token: &Token, op: FileOp, path: &str) -> bool {
+    let parts = components(path);
+    if !token.granted_by(&file_grants(token, parts.as_deref(), op)) {
+        trace_denial(token, "grants", path);
+        return false;
+    }
+    if op.writes() && token.integrity_rid() < file_label(path) {
+        trace_denial(token, "integrity", path);
+        return false;
+    }
+    true
+}
+
+fn trace_denial(token: &Token, why: &str, what: &str) {
+    if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+        eprintln!("[access] sandbox ({why}, integrity {:#x}) denies {what}", token.integrity_rid());
+    }
+}
+
+fn file_unlimited(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn(&str) -> bool) -> Decision {
     let Some(parts) = components(path) else {
         // Other drives (a CD's folder) are not protected.
         return Decision::Allow;
@@ -275,7 +358,43 @@ pub fn opens_for_reading_instead(path: &[String]) -> bool {
     })
 }
 
+/// May `token` read or write the registry key at `path`? A sandbox's
+/// token is also held to who the key grants access to (the machine's
+/// keys: reading to users and restricted code, writing to
+/// administrators; a user's own: that user, restricted code reading) and
+/// to no writing up in integrity (keys are medium).
 pub fn registry(token: &Token, op: RegOp, path: &[String]) -> Decision {
+    let decision = registry_unlimited(token, op, path);
+    if !token.is_limited() || decision == Decision::Deny {
+        return decision;
+    }
+    let sids = |list: &[&str]| -> Vec<Sid> { list.iter().filter_map(|s| Sid::parse(s)).collect() };
+    let own = path.first().is_some_and(|root| eq(root, "HKEY_USERS"))
+        && path.get(1).is_some_and(|user| {
+            let hkcu = token.hkcu()[1].clone();
+            eq(user, &hkcu) || eq(user, &format!("{hkcu}_Classes"))
+        });
+    let mut granted = match (own, op) {
+        (true, RegOp::Read) => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM, sid::RESTRICTED]),
+        (true, RegOp::Write) => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        (false, RegOp::Read) => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::EVERYONE, sid::RESTRICTED, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        (false, RegOp::Write) => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+    };
+    if own {
+        granted.push(token.user.sid.clone());
+    }
+    if !token.granted_by(&granted) {
+        trace_denial(token, "grants", &path.join("\\"));
+        return Decision::Deny;
+    }
+    if op == RegOp::Write && token.integrity_rid() < token::MEDIUM {
+        trace_denial(token, "integrity", &path.join("\\"));
+        return Decision::Deny;
+    }
+    decision
+}
+
+fn registry_unlimited(token: &Token, op: RegOp, path: &[String]) -> Decision {
     if token.elevated {
         return Decision::Allow;
     }
@@ -514,5 +633,133 @@ mod tests {
         // Writing there itself is still refused to a standard user.
         let bob = user("Bob", 1001, false, false);
         assert_eq!(registry(&bob, RegOp::Write, &path(cache)), Decision::Deny);
+    }
+
+
+    // ── A sandbox's tokens (Chromium's token levels, as Firefox uses them) ──
+
+    fn sids(list: &[&str]) -> Vec<Sid> {
+        list.iter().map(|s| Sid::parse(s).unwrap()).collect()
+    }
+
+    /// Every group of `token` made deny-only but `keep`.
+    fn deny_groups_but(token: &Token, keep: &[&str]) -> Vec<Sid> {
+        let keep = sids(keep);
+        token.groups().into_iter().map(|(sid, _)| sid).filter(|sid| sid.authority != 16 && !keep.contains(sid)).collect()
+    }
+
+    /// USER_LIMITED with restricting SIDs, at low integrity (levels 3–7).
+    fn limited(token: &Token) -> Token {
+        let deny = deny_groups_but(token, &[sid::USERS, sid::EVERYONE, sid::INTERACTIVE]);
+        let mut new = token.restricted(&deny, true, &sids(&[sid::USERS, sid::EVERYONE, sid::RESTRICTED]));
+        assert!(new.set_integrity(token::LOW));
+        new
+    }
+
+    /// USER_LOCKDOWN_WITH_TRAVERSE (level 9): only NULL restricting.
+    fn lockdown(token: &Token) -> Token {
+        let deny = deny_groups_but(token, &[]);
+        let mut new = token.restricted(&deny, true, &sids(&[sid::NULL]));
+        assert!(new.set_integrity(token::LOW));
+        assert!(new.set_integrity(token::UNTRUSTED));
+        new
+    }
+
+    #[test]
+    fn a_limited_token_reads_the_system_but_not_the_profile_and_writes_nothing_medium() {
+        let none = |_: &str| false;
+        for token in [alice(), user("Bob", 1001, false, false), Token::legacy()] {
+            let sandboxed = limited(&token);
+            assert!(sandboxed.is_limited());
+            // Program files and Windows: read, not written.
+            assert_eq!(file(&sandboxed, Read, "C:\\Program Files\\Mozilla Firefox\\omni.ja", &none), Decision::Allow);
+            assert_eq!(file(&sandboxed, List, "C:\\WINDOWS\\FONTS", &none), Decision::Allow);
+            assert_eq!(file(&sandboxed, Write, "C:\\Program Files\\Mozilla Firefox\\evil.dll", &none), Decision::Deny);
+            // Elsewhere on the drive: readable, but a low process does not
+            // write up into medium files.
+            assert_eq!(file(&sandboxed, Read, "C:\\data\\notes.txt", &none), Decision::Allow);
+            assert_eq!(file(&sandboxed, Write, "C:\\data\\notes.txt", &none), Decision::Deny);
+            assert_eq!(file(&token, Write, "C:\\data\\notes.txt", &none), Decision::Allow, "the user's own token still may");
+        }
+        // The user's own profile grants the user, not Users: a restricting
+        // list without the user's SID keeps the profile shut.
+        let alice = alice();
+        let sandboxed = limited(&alice);
+        assert_eq!(file(&alice, Read, "C:\\Users\\Alice\\Documents\\secret.txt", &none), Decision::Allow);
+        assert_eq!(file(&sandboxed, Read, "C:\\Users\\Alice\\Documents\\secret.txt", &none), Decision::Deny);
+        // Its low-integrity folder takes a low process's writes, if the
+        // restricting SIDs are granted there (they are not: the profile).
+        assert_eq!(file_label("C:\\Users\\Alice\\AppData\\LocalLow\\Mozilla\\x"), token::LOW);
+        assert_eq!(file_label("C:\\Users\\Alice\\AppData\\Local\\Temp\\Low\\x"), token::LOW);
+        assert_eq!(file_label("C:\\Users\\Alice\\AppData\\Local\\x"), token::MEDIUM);
+    }
+
+    #[test]
+    fn a_lockdown_token_opens_nothing_itself() {
+        let none = |_: &str| false;
+        for token in [alice(), user("Bob", 1001, false, false), Token::legacy()] {
+            let sandboxed = lockdown(&token);
+            assert_eq!(sandboxed.integrity_rid(), token::UNTRUSTED);
+            for path in ["C:\\Program Files\\Mozilla Firefox\\omni.ja", "C:\\WINDOWS\\FONTS\\arial.ttf", "C:\\data\\notes.txt", "D:\\x", "C:\\Users\\Public\\x"] {
+                assert_eq!(file(&sandboxed, Read, path, &none), Decision::Deny, "{path}");
+                assert_eq!(file(&sandboxed, Write, path, &none), Decision::Deny, "{path}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_same_access_restricted_token_keeps_the_users_access_at_low_integrity() {
+        // USER_RESTRICTED_SAME_ACCESS: every SID restricting, nothing denied.
+        let none = |_: &str| false;
+        let alice = alice();
+        let mut all: Vec<Sid> = alice.groups().into_iter().map(|(sid, _)| sid).filter(|sid| sid.authority != 16).collect();
+        all.push(alice.user.sid.clone());
+        let mut same = alice.restricted(&[], false, &all);
+        assert_eq!(file(&same, Read, "C:\\Users\\Alice\\Documents\\a.txt", &none), Decision::Allow);
+        assert_eq!(file(&same, Write, "C:\\Users\\Alice\\Documents\\a.txt", &none), Decision::Allow);
+        // Lowered: no writing up any more, but LocalLow.
+        assert!(same.set_integrity(token::LOW));
+        assert_eq!(file(&same, Write, "C:\\Users\\Alice\\Documents\\a.txt", &none), Decision::Deny);
+        assert_eq!(file(&same, Write, "C:\\Users\\Alice\\AppData\\LocalLow\\a.txt", &none), Decision::Allow);
+        assert_eq!(file(&same, Read, "C:\\Users\\Alice\\Documents\\a.txt", &none), Decision::Allow);
+    }
+
+    #[test]
+    fn an_elevated_users_restricted_token_loses_the_administrators_rights() {
+        let none = |_: &str| false;
+        let admin = user("Root", 1002, true, true);
+        assert_eq!(file(&admin, Write, "C:\\WINDOWS\\system.ini", &none), Decision::Allow);
+        let deny = sids(&[sid::ADMINISTRATORS]);
+        let restricted = admin.restricted(&deny, true, &[]);
+        assert!(!restricted.is_member(&Sid::parse(sid::ADMINISTRATORS).unwrap()));
+        assert_eq!(file(&restricted, Write, "C:\\WINDOWS\\system.ini", &none), Decision::Deny);
+        assert_eq!(file(&restricted, Read, "C:\\WINDOWS\\system.ini", &none), Decision::Allow);
+    }
+
+    #[test]
+    fn a_sandboxs_registry_access() {
+        let key = |p: &str| p.split('\\').map(String::from).collect::<Vec<_>>();
+        let alice = alice();
+        let own = format!("HKEY_USERS\\{}\\Software\\Mozilla", alice.user.sid);
+        let machine = key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID");
+        // USER_RESTRICTED (level 8): the user's own keys grant restricted
+        // code reading; the machine's grant the groups, all deny-only now
+        // (Firefox has its broker read the few it needs).
+        let deny = deny_groups_but(&alice, &[]);
+        let mut restricted = alice.restricted(&deny, true, &sids(&[sid::RESTRICTED]));
+        assert!(restricted.set_integrity(token::LOW));
+        assert_eq!(registry(&restricted, RegOp::Read, &machine), Decision::Deny);
+        assert_eq!(registry(&restricted, RegOp::Read, &key(&own)), Decision::Allow);
+        assert_eq!(registry(&restricted, RegOp::Write, &key(&own)), Decision::Deny);
+        // Lockdown (level 9): nothing.
+        let locked = lockdown(&alice);
+        assert_eq!(registry(&locked, RegOp::Read, &machine), Decision::Deny);
+        assert_eq!(registry(&locked, RegOp::Read, &key(&own)), Decision::Deny);
+        // Low integrity alone: reads, no writes.
+        let mut low = alice.clone();
+        assert!(low.set_integrity(token::LOW));
+        assert_eq!(registry(&low, RegOp::Read, &key(&own)), Decision::Allow);
+        assert_eq!(registry(&low, RegOp::Write, &key(&own)), Decision::Deny);
+        assert_eq!(registry(&alice, RegOp::Write, &key(&own)), Decision::Allow);
     }
 }
