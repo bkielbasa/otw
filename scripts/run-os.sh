@@ -14,7 +14,8 @@
 # an xHCI controller, comma-separated: kbd, mouse, tablet, hub, each with
 # @port to choose where; e.g. VM_USB=kbd,tablet or
 # VM_USB=hub@1,kbd@1.1,tablet@1.2), VM_PS2 (off: no PS/2 controller at all, so that
-# keyboard and mouse input can only come from USB).
+# keyboard and mouse input can only come from USB), VM_S3 (1: the machine
+# can sleep, S3; QMP system_wakeup wakes it).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -88,6 +89,7 @@ if [[ -n "${VM_USB:-}" ]]; then
     fi
   done
 fi
+[[ "${VM_S3:-0}" == 1 ]] && args+=(-global ICH9-LPC.disable_s3=0)
 [[ -n "${VM_MONITOR:-}" ]] && args+=(-monitor "unix:$VM_MONITOR,server,nowait")
 [[ -n "${VM_QMP:-}" ]] && args+=(-qmp "unix:$VM_QMP,server,nowait")
 [[ -n "${VM_PIDFILE:-}" ]] && args+=(-pidfile "$VM_PIDFILE")

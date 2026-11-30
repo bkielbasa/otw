@@ -297,11 +297,11 @@ pub fn ps2_route_interrupts(machine: &crate::acpi::Machine) {
     }
 }
 
-fn io_apic_lines(base: u64) -> u32 {
+pub(crate) fn io_apic_lines(base: u64) -> u32 {
     ((io_apic_read(base, 1) >> 16) & 0xFF) + 1
 }
 
-fn io_apic_read(base: u64, register: u32) -> u32 {
+pub(crate) fn io_apic_read(base: u64, register: u32) -> u32 {
     let base = crate::arch::map_device(base, 0x20);
     unsafe {
         core::ptr::write_volatile(base as *mut u32, register);
@@ -309,7 +309,7 @@ fn io_apic_read(base: u64, register: u32) -> u32 {
     }
 }
 
-fn io_apic_write(base: u64, register: u32, value: u32) {
+pub(crate) fn io_apic_write(base: u64, register: u32, value: u32) {
     let base = crate::arch::map_device(base, 0x20);
     unsafe {
         core::ptr::write_volatile(base as *mut u32, register);

@@ -494,6 +494,10 @@ extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
             crate::io::ps2_interrupt();
             crate::apic::end_of_interrupt();
         }
+        v if v == crate::power::SCI_VECTOR as u64 => {
+            crate::power::sci_interrupt();
+            crate::apic::end_of_interrupt();
+        }
         v if v == SPURIOUS_VECTOR as u64 => {}
         v if v < 32 => exception(frame),
         _ => crate::apic::end_of_interrupt(),

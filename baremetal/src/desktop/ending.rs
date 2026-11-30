@@ -1,0 +1,233 @@
+//! Shutting down and restarting from the desktop: what asks for it (the
+//! shell's menu and Ctrl+Alt+Del screen, a program's ExitWindowsEx, the
+//! power button), the programs asked first and ended
+//! (`otw_vm::win32::endsession`, its messages delivered across processes),
+//! the screens the user sees meanwhile, then `crate::power`.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use otw_vm::acpi::Event;
+use otw_vm::shell::power::{Choice, Ending, Holding, Screen};
+use otw_vm::win32::endsession::{EndSession, Holdup, Messenger, Program, Progress};
+use otw_vm::win32::power::{self as win32_power, Action};
+use otw_vm::win32::{kobj, xmsg};
+
+use super::{Desktop, RUNNING};
+use crate::{apic, log};
+
+/// A session ending.
+pub struct Flow {
+    ending: Ending,
+    session: EndSession,
+    /// The programs that hold it up, as last shown.
+    shown: Option<Vec<(u32, String, Holdup)>>,
+    /// When the programs were ended (the machine goes off once they are
+    /// gone, or a while after).
+    ended_at: Option<u64>,
+}
+
+/// A shutdown a program asked for with a delay: when it is due.
+pub struct Delayed {
+    ending: Ending,
+    force: bool,
+    due_us: u64,
+}
+
+/// The session's messages, to other processes' windows.
+struct Desk;
+
+impl Messenger for Desk {
+    fn send(&mut self, pid: u32, hwnd: u32, message: u32, wparam: u32, lparam: u32) -> u64 {
+        let message = xmsg::Message { id: 0, from: 0, thread: 0, hwnd, message, wparam, lparam, wide: false, kind: xmsg::Kind::Sent, data: None };
+        xmsg::deliver_to(pid, message)
+    }
+
+    fn answer(&mut self, id: u64) -> Option<u32> {
+        xmsg::take_answer(id).map(|reply| reply.result)
+    }
+
+    fn abandon(&mut self, pid: u32, id: u64) {
+        xmsg::abandon(pid, id);
+    }
+
+    fn alive(&mut self, pid: u32) -> bool {
+        kobj::with(|k| k.processes.get(&pid).is_some_and(|p| p.exit.is_none() && !p.terminated))
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        apic::now_us() / 1000
+    }
+}
+
+/// The programs running, with their top-level windows.
+fn programs() -> Vec<Program> {
+    let running = RUNNING.lock().unwrap();
+    let mut out: Vec<Program> = Vec::new();
+    for r in &running.0 {
+        let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
+        let shared = unsafe { &*r.shared }.borrow();
+        let windows = shared.gui.windows.iter().filter(|w| w.style & otw_vm::win32::user::WS_CHILD == 0).map(|w| w.hwnd).collect();
+        if !out.iter().any(|p| p.pid == shared.pid) {
+            out.push(Program { pid: shared.pid, name: r.name.clone(), windows });
+        }
+    }
+    out
+}
+
+fn end_processes(pids: &[u32]) {
+    kobj::with(|k| {
+        for pid in pids {
+            if let Some(process) = k.processes.get_mut(pid) {
+                process.terminated = true;
+            }
+            k.end(*pid, 0);
+        }
+    });
+    kobj::notify();
+}
+
+impl Desktop {
+    /// Each step: start an ending when asked, and carry one on.
+    pub(super) fn power_step(&mut self) {
+        if self.ending.is_none() {
+            if let Some((ending, force, force_if_hung)) = self.wanted_ending() {
+                self.start_ending(ending, force, force_if_hung);
+            }
+        }
+        let Some(flow) = &mut self.ending else { return };
+        if let Some(at) = flow.ended_at {
+            // The programs were ended: off once they are gone (or after a
+            // few seconds in any case).
+            let gone = RUNNING.lock().unwrap().0.is_empty();
+            if gone || apic::now_us() - at > 3_000_000 {
+                match flow.ending {
+                    Ending::Restart => crate::power::restart(),
+                    _ => crate::power::power_off(),
+                }
+            }
+            return;
+        }
+        let choice = self.shell.take_power_choice();
+        let flow = self.ending.as_mut().unwrap();
+        match choice {
+            Some(Choice::Force) => flow.session.force(&mut Desk),
+            Some(Choice::Cancel) => flow.session.cancel(&mut Desk),
+            _ => {}
+        }
+        match flow.session.step(&mut Desk) {
+            Progress::Asking => {}
+            Progress::Blocked(holding) => {
+                if flow.shown.as_ref() != Some(&holding) {
+                    for (pid, name, why) in &holding {
+                        log!("OTW kernel: {name} (process {pid:#x}) holds the session up: {why:?}");
+                    }
+                    let programs = holding.iter().map(|(_, name, why)| (name.clone(), if *why == Holdup::Refused { Holding::Refused } else { Holding::NotResponding })).collect();
+                    let ending = flow.ending;
+                    flow.shown = Some(holding);
+                    self.shell.show_power(Some(Screen::Blocked { ending, programs }));
+                    self.dirty = true;
+                }
+            }
+            Progress::Ending => {
+                let screen = Screen::Ending { ending: flow.ending, programs: 0 };
+                if self.shell.power_screen() != Some(&screen) {
+                    self.shell.show_power(Some(screen));
+                    self.dirty = true;
+                }
+            }
+            Progress::Cancelled => {
+                log!("OTW kernel: the session goes on");
+                self.ending = None;
+                self.shell.show_power(None);
+                self.background_stale = true;
+                self.dirty = true;
+            }
+            Progress::Finished(pids) => {
+                log!("OTW kernel: the session ended: ending {} programs", pids.len());
+                end_processes(&pids);
+                flow.ended_at = Some(apic::now_us());
+                self.shell.show_power(Some(Screen::Ending { ending: flow.ending, programs: 0 }));
+                self.dirty = true;
+            }
+        }
+    }
+
+    fn start_ending(&mut self, ending: Ending, force: bool, force_if_hung: bool) {
+        let programs = programs();
+        log!(
+            "OTW kernel: {:?}: asking {} programs ({})",
+            ending,
+            programs.len(),
+            programs.iter().map(|p| alloc::format!("{} with {} windows", p.name, p.windows.len())).collect::<Vec<_>>().join(", ")
+        );
+        let session = EndSession::start(programs, ending == Ending::LogOff, force, force_if_hung, &mut Desk);
+        // While the programs are asked their windows stay in view (one may
+        // ask whether to save first).
+        self.ending = Some(Flow { ending, session, shown: None, ended_at: None });
+    }
+
+    /// What asks for the session to end: the shell (its menu, the
+    /// Ctrl+Alt+Del screen, the log-on screen), a program, the power
+    /// button. (ending, force, force if hung)
+    fn wanted_ending(&mut self) -> Option<(Ending, bool, bool)> {
+        let mut wanted = None;
+        if core::mem::take(&mut self.shell.quit) {
+            wanted = Some((Ending::ShutDown, false, false));
+        }
+        if core::mem::take(&mut self.shell.restart) {
+            wanted = Some((Ending::Restart, false, false));
+        }
+        if core::mem::take(&mut self.shell.sleep) {
+            self.shell.show_message("Sleep", "This computer cannot sleep yet.");
+            self.dirty = true;
+        }
+        for event in crate::power::take_events() {
+            match event {
+                // As Windows does by default: the power button shuts down.
+                Event::PowerButton => wanted = Some((Ending::ShutDown, false, true)),
+                Event::BrightnessUp | Event::BrightnessDown => crate::power::step_brightness(event == Event::BrightnessUp),
+                Event::Lid => log!("OTW kernel: the lid is {}", match crate::power::lid_open() { Some(true) => "open", Some(false) => "closed", None => "?" }),
+                _ => {}
+            }
+        }
+        while let Some(request) = win32_power::take_request() {
+            let ending = match request.action {
+                Action::ShutDown => Ending::ShutDown,
+                Action::Restart => Ending::Restart,
+                Action::LogOff => {
+                    self.shell.log_off();
+                    self.dirty = true;
+                    continue;
+                }
+                Action::Sleep | Action::Hibernate => {
+                    log!("OTW kernel: process {:#x} asked to sleep: this computer cannot", request.pid);
+                    continue;
+                }
+            };
+            if request.delay_seconds > 0 {
+                let text = if request.message.is_empty() {
+                    alloc::format!("The computer will {} in {} seconds.", if ending == Ending::Restart { "restart" } else { "shut down" }, request.delay_seconds)
+                } else {
+                    alloc::format!("{}\n\nThe computer will {} in {} seconds.", request.message, if ending == Ending::Restart { "restart" } else { "shut down" }, request.delay_seconds)
+                };
+                self.shell.show_message("System Shutdown", &text);
+                self.dirty = true;
+                self.delayed = Some(Delayed { ending, force: request.force, due_us: apic::now_us() + request.delay_seconds as u64 * 1_000_000 });
+                continue;
+            }
+            wanted = Some((ending, request.force, request.force_if_hung));
+        }
+        if let Some(delayed) = &self.delayed {
+            if !win32_power::shutdown_pending() {
+                log!("OTW kernel: the shutdown was called off");
+                self.delayed = None;
+            } else if apic::now_us() >= delayed.due_us {
+                wanted = Some((delayed.ending, delayed.force, true));
+                self.delayed = None;
+                win32_power::shutdown_done();
+            }
+        }
+        wanted
+    }
+}

@@ -28,6 +28,7 @@ mod nic;
 mod nvme;
 mod paging;
 mod pci;
+mod power;
 mod process;
 mod profile;
 mod ps2mouse;
@@ -271,6 +272,9 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
 
     let (disks, drive_c) = find_disks(info.boot_partition);
     log!("OTW kernel: disks found ({} ms)", ms_since_start());
+    if let Some(drive) = &drive_c {
+        power::drive_c_mounted(drive);
+    }
     // What the boot path decided about an update, on the boot partition.
     update::after_disks();
     // A kernel built to fail before its desktop, to test the rollback of
@@ -304,6 +308,8 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
     // OTW's library gets its clock, files and log from here on.
     let kernel: &'static system::Kernel = alloc::boxed::Box::leak(alloc::boxed::Box::new(system::Kernel::new(drive_c.clone())));
     otw_vm::platform::set_system(kernel);
+    // The machine's power: its AML, the power button, the battery.
+    power::init(&machine);
     log!(
         "OTW kernel: {} MiB of memory free; {} CPUs; disks: {}",
         HEAP.free_bytes() >> 20,
@@ -333,6 +339,7 @@ fn find_disks(boot_partition: Option<[u8; 16]>) -> (Vec<String>, Option<disk::fa
     let mut names = Vec::new();
     let mut drive_c = None;
     for disk in &disks {
+        disk::register(disk);
         let size_mib = disk.sectors() * disk.sector_size() as u64 >> 20;
         log!("OTW kernel: disk {} ({} MiB)", disk.name(), size_mib);
         names.push(alloc::format!("{} ({} MiB)", disk.name(), size_mib));
@@ -498,6 +505,23 @@ unsafe fn choose_mode(gop: *mut uefi::GraphicsOutput, wanted: Option<otw_vm::win
         }
     }
     (modes, count)
+}
+
+/// A line alone on a black screen, over whatever was there.
+pub fn screen_message(text: &str) {
+    let info = BOOT_INFO.load(Ordering::SeqCst);
+    if info.is_null() {
+        return;
+    }
+    let mut now = unsafe { *info };
+    if let Some(screen) = vga::try_screen() {
+        now.framebuffer = screen.framebuffer;
+        now.width = screen.width;
+        now.height = screen.height;
+        now.stride = screen.stride;
+        now.bgr = screen.bgr;
+    }
+    unsafe { screen::black_screen(&now, text) };
 }
 
 pub fn halt() -> ! {

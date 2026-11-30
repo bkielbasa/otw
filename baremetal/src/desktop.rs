@@ -21,6 +21,8 @@ use otw_vm::win32::{RawInput, SharedState};
 use crate::io::{self, Input};
 use crate::{apic, log, System};
 
+mod ending;
+
 struct Input8042 {
     pointer: (i32, i32),
     buttons: u8,
@@ -97,6 +99,10 @@ pub struct Desktop {
     /// When a key went to a program that no frame has shown since
     /// (OTW_PROFILE).
     key_at: Option<u64>,
+    /// The session ending (shut down, restart): its programs asked first.
+    ending: Option<ending::Flow>,
+    /// A shutdown a program asked for, waiting out its delay.
+    delayed: Option<ending::Delayed>,
 }
 
 static DESKTOP: AtomicPtr<Desktop> = AtomicPtr::new(core::ptr::null_mut());
@@ -166,6 +172,8 @@ pub fn run(system: &System) -> ! {
         last_shape: 0,
         last_step: 0,
         key_at: None,
+        ending: None,
+        delayed: None,
     }));
     DESKTOP.store(desktop, Ordering::SeqCst);
     // When the desktop has been on the screen a while, a kernel on trial
@@ -186,13 +194,8 @@ pub fn run(system: &System) -> ! {
         if let Some(user) = desktop.shell.take_session_end() {
             end_session(&user);
         }
-        if desktop.shell.restart {
-            log!("OTW kernel: restarting, as asked");
-            // What was written is on the disk (FAT32 writes are flushed);
-            // give the screen a moment, then reset.
-            crate::sched::sleep_us(200_000);
-            crate::arch::reset();
-        }
+        // Shutting down and restarting: programs are asked first.
+        desktop.power_step();
     }
 }
 
@@ -790,6 +793,14 @@ impl Desktop {
             set_lights(self.input.keyboard.locks);
         }
         let mods = self.input.keyboard.mods;
+        // Ctrl+Alt+Del is the system's, never a program's: the security
+        // screen (lock, log off, restart, shut down).
+        if scan == 0x53 && mods.ctrl && mods.alt {
+            if !released {
+                self.shell.security_options();
+            }
+            return !released;
+        }
         // The logo key opens (or closes) the Menu button's menu
         // whoever has the keyboard; programs see neither edge.
         if extended && matches!(scan, 0x5B | 0x5C) {

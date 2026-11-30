@@ -46,6 +46,15 @@ fn config_write(address: u32, value: u32) {
     outl(0xCFC, value);
 }
 
+/// A dword of any function's configuration space (ACPI's PCI regions).
+pub fn read_config(bus: u8, slot: u8, function: u8, offset: u8) -> u32 {
+    config_read(address(bus, slot, function, offset))
+}
+
+pub fn write_config(bus: u8, slot: u8, function: u8, offset: u8, value: u32) {
+    config_write(address(bus, slot, function, offset), value)
+}
+
 impl Device {
     pub fn read(&self, offset: u8) -> u32 {
         config_read(address(self.bus, self.slot, self.function, offset))

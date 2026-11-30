@@ -51,3 +51,36 @@ pub unsafe fn blue_screen(info: &crate::BootInfo, message: &str, last_line: &str
     }
     put_text(40, 80 + 22 * 20, last_line);
 }
+
+/// A line of text alone on a black screen (the machine is stopped: "It is
+/// now safe to turn off your computer"), in the glyphs of the stop screen.
+pub unsafe fn black_screen(info: &crate::BootInfo, text: &str) {
+    for row in 0..info.height {
+        for column in 0..info.width {
+            *info.framebuffer.add(row * info.stride + column) = 0;
+        }
+    }
+    let scale = 2;
+    let width = text.chars().count() * 6 * scale;
+    let (x0, y0) = (info.width.saturating_sub(width) / 2, info.height / 2);
+    for (i, c) in text.chars().enumerate() {
+        let code = c as u32;
+        if !(32..127).contains(&code) {
+            continue;
+        }
+        for row in 0..7 {
+            for column in 0..5 {
+                if glyph_pixel((code - 32) as usize, row, column) {
+                    for dy in 0..scale {
+                        for dx in 0..scale {
+                            let (x, y) = (x0 + i * 6 * scale + column * scale + dx, y0 + row * scale + dy);
+                            if x < info.width && y < info.height {
+                                *info.framebuffer.add(y * info.stride + x) = 0x00FF_A500;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

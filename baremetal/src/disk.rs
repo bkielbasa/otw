@@ -163,6 +163,25 @@ pub fn ntfs_partitions(disk: &Arc<dyn Disk>) -> Vec<Partition> {
 /// The drives found besides C: (D: on), for the kernel to serve.
 static FOUND: SpinLock<Vec<(String, alloc::boxed::Box<dyn otw_vm::filesystem::FileSystem>)>> = SpinLock::new(Vec::new());
 
+/// Every disk the kernel drives, to flush before the power goes.
+static DISKS: SpinLock<Vec<Arc<dyn Disk>>> = SpinLock::new(Vec::new());
+
+pub fn register(disk: &Arc<dyn Disk>) {
+    DISKS.lock().push(disk.clone());
+}
+
+/// Have what was written to every disk reach its medium (out of the
+/// disks' caches): before the machine is turned off or restarted.
+pub fn flush_all() {
+    let disks: Vec<Arc<dyn Disk>> = DISKS.lock().clone();
+    for disk in disks.iter().filter(|d| d.writable()) {
+        match disk.flush() {
+            Ok(()) => crate::log!("OTW kernel: disk {} flushed", disk.name()),
+            Err(error) => crate::log!("OTW kernel: disk {} cannot be flushed: {error}", disk.name()),
+        }
+    }
+}
+
 /// Mount the NTFS volumes on a disk (read-only unless that is safe).
 pub fn find_ntfs(disk: &Arc<dyn Disk>) {
     for partition in ntfs_partitions(disk) {
