@@ -32,6 +32,7 @@ mod kernel;
 mod net;
 mod path;
 mod process;
+mod sspi;
 mod winhttp;
 
 pub use display::set_graphics_mode;
@@ -71,6 +72,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| crypt::arg_count(name))
         .or_else(|| com::arg_count(name))
         .or_else(|| path::arg_count(name))
+        .or_else(|| sspi::arg_count(name))
         .or_else(|| kernel::arg_count(name))
 }
 
@@ -88,6 +90,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| crypt::call(ctx, memory, name, &a))
         .or_else(|| com::call(ctx, memory, name, &a))
         .or_else(|| path::call(ctx, memory, name, &a))
+        .or_else(|| sspi::call(ctx, memory, name, &a))
         .or_else(|| kernel::call(ctx, memory, name, &a))?;
     Some(ApiOutcome::wide(value, count))
 }
