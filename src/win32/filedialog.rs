@@ -223,6 +223,26 @@ pub struct Dialog {
     checks: Vec<(u32, u32)>,
     selections: Vec<(u32, u32)>,
     states: Vec<(u32, u32)>,
+    /// The program's IFileDialogEvents sinks (`Advise`): (cookie, sink).
+    events: Vec<(u32, u32)>,
+}
+
+/// IFileDialogEvents::OnFileOk (after IUnknown's three methods).
+const ON_FILE_OK: u32 = 3;
+
+/// The OnFileOk calls to make when the user chose a file: (function,
+/// [sink, dialog]) for each sink. Programs take the result there (Qt
+/// reads GetResult in OnFileOk only: after Show it is no longer valid).
+fn file_ok_calls<M: GuestMemory + ?Sized>(memory: &mut M, events: &[(u32, u32)], dialog: u32) -> Vec<(u32, [u32; 2])> {
+    let ptr = memory.ptr_size();
+    events
+        .iter()
+        .filter_map(|&(_, sink)| {
+            let vtable = memory.read_ptr(sink)? as u32;
+            let function = memory.read_ptr(vtable + ON_FILE_OK * ptr)? as u32;
+            (function != 0).then_some((function, [sink, dialog]))
+        })
+        .collect()
 }
 
 /// The value kept for control `id`, if any.
@@ -478,6 +498,11 @@ fn show<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, 
         CANCELLED
     };
     free_all(ctx, &temps);
+    if result == S_OK {
+        for (function, args) in file_ok_calls(memory, &dialog.events, object) {
+            memory.call_guest(function, &args);
+        }
+    }
     result
 }
 
@@ -581,8 +606,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 ok(S_OK)
             }
             "Advise" => {
-                // Events are not raised; the cookie identifies nothing.
-                let _ = memory.write_u32(args[2], 1);
+                let cookie = dialog.events.iter().map(|&(c, _)| c).max().unwrap_or(0) + 1;
+                let sink = args[1];
+                edit(&|d| d.events.push((cookie, sink)));
+                let _ = memory.write_u32(args[2], cookie);
+                ok(S_OK)
+            }
+            "Unadvise" => {
+                let cookie = args[1];
+                edit(&|d| d.events.retain(|&(c, _)| c != cookie));
                 ok(S_OK)
             }
             "SetOptions" => {
@@ -658,7 +690,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 let _ = memory.write_ptr(args[1], u64::from(block));
                 ok(S_OK)
             }
-            "Unadvise" | "SetOkButtonLabel" | "SetFileNameLabel" | "AddPlace" | "Close" | "SetClientGuid"
+            "SetOkButtonLabel" | "SetFileNameLabel" | "AddPlace" | "Close" | "SetClientGuid"
             | "ClearClientData" | "SetFilter" | "SetSaveAsItem" | "SetProperties" | "SetCollectedProperties"
             | "ApplyProperties" => ok(S_OK),
             "GetProperties" => {
@@ -833,6 +865,30 @@ mod tests {
         // Options start as Windows has them for a save dialog.
         call(&ctx, &mut memory, "FileDialog_GetOptions", &[dialog, OUT]);
         assert_eq!(memory.read_u32(OUT), Some(SAVE_OPTIONS));
+    }
+
+    #[test]
+    fn advised_sinks_are_told_when_the_user_chose_a_file() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let dialog = save_dialog(&ctx, &mut memory);
+        // Two sinks, each an object whose vtable's fourth entry is OnFileOk.
+        const SINKS: [u32; 2] = [0x7000, 0x7100];
+        for (i, &sink) in SINKS.iter().enumerate() {
+            let vtable = sink + 0x40;
+            memory.write_u32(sink, vtable).unwrap();
+            memory.write_u32(vtable + 12, 0x9000 + i as u32).unwrap();
+            call(&ctx, &mut memory, "FileDialog_Advise", &[dialog, sink, OUT]);
+            assert_eq!(memory.read_u32(OUT), Some(i as u32 + 1), "cookies count from 1");
+        }
+        let events = |ctx: &ApiContext| match ctx.shared.borrow().file_dialog_objects.get(&dialog) {
+            Some(Object::Dialog(d, _)) => d.events.clone(),
+            _ => panic!("no dialog"),
+        };
+        assert_eq!(file_ok_calls(&mut memory, &events(&ctx), dialog), vec![(0x9000, [0x7000, dialog]), (0x9001, [0x7100, dialog])]);
+        // Unadvised, a sink hears no more.
+        call(&ctx, &mut memory, "FileDialog_Unadvise", &[dialog, 1]);
+        assert_eq!(file_ok_calls(&mut memory, &events(&ctx), dialog), vec![(0x9001, [0x7100, dialog])]);
     }
 
     #[test]
