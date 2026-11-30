@@ -23,6 +23,7 @@ use crate::platform::prelude::*;
 
 pub mod cmdhost;
 pub mod codepage;
+pub mod conio;
 pub mod host;
 pub mod input;
 pub mod screen;

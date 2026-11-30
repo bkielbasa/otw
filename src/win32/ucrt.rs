@@ -93,6 +93,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
     if let Some(count) = math_args(name) {
         return Some(count);
     }
+    // The console's (conio.h).
+    if let Some(count) = crate::win32::console::conio::arg_count(name) {
+        return Some(count);
+    }
     Some(match name {
         "_get_initial_narrow_environment" | "_get_initial_wide_environment" | "__p___argc" | "__p___argv"
         | "__p___wargv" | "__p__environ" | "__p__wenviron" | "__p__commode" | "__p__fmode" | "_fpreset"
@@ -1894,6 +1898,9 @@ fn math(memory: &mut dyn GuestMemory, name: &str) -> Option<Option<u64>> {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let name = name.strip_prefix("_o_").unwrap_or(name);
     let count = arg_count(name)?;
+    if let Some(outcome) = crate::win32::console::conio::call(ctx, memory, name, a) {
+        return Some(outcome);
+    }
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));

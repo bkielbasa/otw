@@ -230,12 +230,8 @@ fn facts(disks: &[String]) -> Vec<(String, String)> {
 /// Start a program the shell asked for, as a task of its own (the desktop
 /// goes on; several programs run side by side).
 /// `token`: who it runs as, when not the logged-on user unelevated (an
-/// elevated program).
-pub fn launch(path: &str, name: &str, token: Option<otw_vm::win32::security::Token>) {
-    launch_with(path, name, "", token);
-}
-
-/// Start a program with arguments after its name (a document it opens).
+/// elevated program). `arguments` come after its name (a document it
+/// opens).
 pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm::win32::security::Token>) {
     // The shell names paths from drive C:'s root (`\D:\...` on another
     // drive).
