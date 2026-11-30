@@ -361,6 +361,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "SHAutoComplete" => ok(S_OK),
         // NTDLL's: the version programs are told, without compatibility
         // shims (RTL_OSVERSIONINFOW, or the Ex form with its product type).
+        // (For 32-bit programs, as WiX's Burn needs it. 64-bit ones keep
+        // what they had, the missing function's success with the structure
+        // left as it was, until issue #43 settles what they should see.)
+        "RtlGetVersion" if ctx.shared.borrow().x64 => ok(0),
         "RtlGetVersion" => {
             let v = unicode::os_version(ctx);
             let size = memory.read_u32(args[0]).unwrap_or(0);
