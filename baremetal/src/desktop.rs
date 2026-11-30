@@ -240,7 +240,7 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
         Some(_) => format!("C:{path}"),
         None => String::from(path),
     };
-    let command_line = if arguments.is_empty() { String::from(name) } else { format!("{name} {arguments}") };
+    let command_line = otw_vm::shell::launch::command_line(name, arguments);
     let name = String::from(name);
     log!("OTW kernel: asked to run {path}");
     if let Some(token) = &token {

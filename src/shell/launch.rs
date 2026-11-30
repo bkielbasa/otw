@@ -58,6 +58,19 @@ pub struct LaunchRequest {
     pub token: Option<crate::win32::security::Token>,
 }
 
+/// The command line a program `name` started with `arguments` gets, as
+/// Explorer gives it: the name in quotes when it has a space, so that the
+/// program does not take the rest of it for an argument (Firefox's
+/// installer, `Firefox Setup.exe`, passed `Setup.exe` on to its setup).
+pub fn command_line(name: &str, arguments: &str) -> String {
+    let program = if name.contains([' ', '\t']) && !name.starts_with('"') { format!("\"{name}\"") } else { String::from(name) };
+    if arguments.is_empty() {
+        program
+    } else {
+        format!("{program} {arguments}")
+    }
+}
+
 impl From<&DesktopShortcut> for LaunchRequest {
     fn from(shortcut: &DesktopShortcut) -> Self {
         Self {
@@ -317,6 +330,14 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn a_name_with_spaces_is_quoted_on_the_command_line() {
+        assert_eq!(command_line("Firefox Setup.exe", ""), "\"Firefox Setup.exe\"");
+        assert_eq!(command_line("Firefox Setup.exe", "/S"), "\"Firefox Setup.exe\" /S");
+        assert_eq!(command_line("NOTEPAD.EXE", "C:\\a b.txt"), "NOTEPAD.EXE C:\\a b.txt");
+        assert_eq!(command_line("\"My App.exe\"", ""), "\"My App.exe\"", "not quoted twice");
+    }
 
     #[test]
     fn executable_names_are_detected_case_insensitively() {
