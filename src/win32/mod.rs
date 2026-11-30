@@ -16,6 +16,7 @@ pub mod audio;
 pub mod assoc;
 pub mod advpack;
 pub mod bindctx;
+pub mod d3d11;
 pub mod dwrite;
 pub mod fonts;
 pub mod seh64;
