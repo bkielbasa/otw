@@ -29,7 +29,7 @@ use crate::{log, pci, sched};
 use class::InputEvent;
 
 /// The class drivers, offered each interface of a new device in turn.
-pub const DRIVERS: &[class::Probe] = &[hid::probe, hub::probe];
+pub const DRIVERS: &[class::Probe] = &[hid::probe, hub::probe, crate::bluetooth::probe];
 
 /// Input from USB devices, for the desktop (`poll_input`).
 static INPUT: SpinLock<VecDeque<Input>> = SpinLock::new(VecDeque::new());

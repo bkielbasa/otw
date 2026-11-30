@@ -16,6 +16,7 @@ mod acpi;
 mod ahci;
 mod apic;
 mod arch;
+mod bluetooth;
 mod desktop;
 mod disk;
 mod heap;

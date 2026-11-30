@@ -237,6 +237,10 @@ impl System for Kernel {
         Some((total as u64, free as u64))
     }
 
+    fn bluetooth(&self) -> Option<&dyn otw_vm::platform::bluetooth::Bluetooth> {
+        Some(&crate::bluetooth::Kernel)
+    }
+
     fn unix_time(&self) -> u64 {
         now_unix()
     }

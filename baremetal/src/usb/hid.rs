@@ -178,7 +178,7 @@ pub fn set_lights(lights: u8) {
     LIGHTS.store(lights & 7, core::sync::atomic::Ordering::Release);
 }
 
-fn lights() -> u8 {
+pub fn lights() -> u8 {
     LIGHTS.load(core::sync::atomic::Ordering::Acquire)
 }
 
