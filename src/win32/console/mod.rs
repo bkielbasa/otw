@@ -441,6 +441,9 @@ pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool) {
 pub fn process_starting(ctx: &ApiContext, console_program: bool, title: &str) {
     let me = pid(ctx);
     let start = with(|s| s.starting.remove(&me));
+    if trace() {
+        eprintln!("[console] process {me:#x} starts ({}a console program): {start:?}", if console_program { "" } else { "not " });
+    }
     if with(|s| s.console_of(me)).is_some() {
         return;
     }
