@@ -146,8 +146,15 @@ struct Pipe {
 }
 
 struct Device {
-    port: u8,
-    speed: u8,
+    /// Where it is (root port, route through hubs, translator), its speed,
+    /// and (a hub) its ports: what its slot context says.
+    place: context::Slot,
+    /// Hubs between it and the controller.
+    depth: u8,
+    /// The hub (slot, port) it is on; none on a root port.
+    parent: Option<(u8, u8)>,
+    /// A hub's devices: (port, slot).
+    children: Vec<(u8, u8)>,
     /// The device context the controller keeps (its pointer is in the
     /// device context base address array).
     _output: Page,
@@ -190,6 +197,9 @@ pub struct Xhci {
     /// tried forever).
     port_tries: [u8; 256],
     pending_ports: VecDeque<u8>,
+    /// What hubs said about their ports: (hub slot, port, the speed of a
+    /// device that came, or none: gone).
+    pending_children: VecDeque<(u8, u8, Option<u8>)>,
     /// Reports for devices whose functions were busy: (slot, dci, data).
     deferred: Vec<(u8, u8, Vec<u8>)>,
     input: Vec<InputEvent>,
@@ -352,6 +362,7 @@ impl Xhci {
             port_slot: [0; 256],
             port_tries: [0; 256],
             pending_ports: VecDeque::new(),
+            pending_children: VecDeque::new(),
             deferred: Vec::new(),
             input: Vec::new(),
         };
@@ -398,6 +409,17 @@ impl Xhci {
             }
             while let Some(port) = self.pending_ports.pop_front() {
                 self.port_changed(port);
+            }
+            while let Some((hub, port, speed)) = self.pending_children.pop_front() {
+                match speed {
+                    Some(speed) => self.attach_child(hub, port, speed),
+                    None => {
+                        let child = self.device(hub).and_then(|d| d.children.iter().find(|(p, _)| *p == port)).map(|&(_, slot)| slot);
+                        if let Some(child) = child {
+                            self.detach_slot(child);
+                        }
+                    }
+                }
             }
             self.recover_halted();
             for slot in 1..=self.max_slots {
@@ -709,16 +731,54 @@ impl Xhci {
         }
     }
 
+    fn device(&self, slot: u8) -> Option<&Device> {
+        self.devices.get(slot as usize)?.as_ref()
+    }
+
+    /// The device on root port `port`.
     fn attach(&mut self, port: u8) -> Result<(), UsbError> {
         let speed = self.enable_port(port)?;
+        self.attach_at(context::Slot { speed, root_port: port, ..context::Slot::default() }, 0, None)
+    }
+
+    /// A device a hub found on its port `port`.
+    fn attach_child(&mut self, hub: u8, port: u8, speed: u8) {
+        let Some(parent) = self.device(hub) else {
+            return;
+        };
+        if parent.children.iter().any(|(p, _)| *p == port) {
+            return;
+        }
+        let name = context::location_name(parent.place.root_port, parent.place.route);
+        let Some(route) = context::child_route(parent.place.route, parent.depth, port) else {
+            log!("OTW kernel: USB: port {name}.{port}: too many hubs deep");
+            return;
+        };
+        let place = context::Slot {
+            speed,
+            root_port: parent.place.root_port,
+            route,
+            tt: context::child_tt(speed, hub, parent.place.speed, port, parent.place.tt),
+            ..context::Slot::default()
+        };
+        let depth = parent.depth + 1;
+        if let Err(error) = self.attach_at(place, depth, Some((hub, port))) {
+            log!("OTW kernel: USB: port {name}.{port}: the device cannot be set up ({error:?})");
+        }
+    }
+
+    /// Give a device at `place` a slot and set it up (taken away again if
+    /// that fails).
+    fn attach_at(&mut self, place: context::Slot, depth: u8, parent: Option<(u8, u8)>) -> Result<(), UsbError> {
         let slot = self.command(Trb::enable_slot())?;
         if slot == 0 || slot > self.max_slots {
             return Err(UsbError::Failed(0));
         }
-        let max_packet0 = context::default_max_packet0(speed);
         let device = Device {
-            port,
-            speed,
+            place: context::Slot { context_entries: 1, ..place },
+            depth,
+            parent,
+            children: Vec::new(),
             _output: Page::new(),
             input: Page::new(),
             ep0_page: Page::new(),
@@ -729,13 +789,35 @@ impl Xhci {
             functions_out: false,
         };
         self.dcbaa.write64(slot as usize * 8, device._output.address());
-        let ep0_ring = device.ep0_page.address();
         self.devices[slot as usize] = Some(device);
-        self.port_slot[port as usize] = slot;
+        match parent {
+            Some((hub, port)) => {
+                if let Some(Some(hub)) = self.devices.get_mut(hub as usize) {
+                    hub.children.push((port, slot));
+                }
+            }
+            None => self.port_slot[place.root_port as usize] = slot,
+        }
+        let result = self.set_up(slot);
+        if result.is_err() {
+            self.detach_slot(slot);
+        }
+        result
+    }
+
+    /// Address the device in `slot`, read what it is, and start drivers
+    /// for its interfaces.
+    fn set_up(&mut self, slot: u8) -> Result<(), UsbError> {
+        let device = self.device(slot).ok_or(UsbError::Gone)?;
+        let place = device.place;
+        let speed = place.speed;
+        let ep0_ring = device.ep0_page.address();
+        let port = context::location_name(place.root_port, place.route);
+        let max_packet0 = context::default_max_packet0(speed);
 
         // An address.
         self.write_context(slot, 0, &[0, 0b11]);
-        self.write_context(slot, 1, &context::slot_context(speed, port, 1));
+        self.write_context(slot, 1, &place.words());
         self.write_context(slot, 2, &context::control_endpoint(max_packet0, ep0_ring | 1));
         self.command(Trb::address_device(self.input_context(slot).ok_or(UsbError::Gone)?.address(), slot))?;
         sched::sleep_us(2_000);
@@ -804,13 +886,15 @@ impl Xhci {
         self.input_context(slot).ok_or(UsbError::Gone)?.zero();
         let add = contexts.iter().fold(1u32, |add, (dci, _)| add | 1 << dci);
         self.write_context(slot, 0, &[0, add]);
-        self.write_context(slot, 1, &context::slot_context(speed, port, last));
+        let place = context::Slot { context_entries: last, ..place };
+        self.write_context(slot, 1, &place.words());
         for (dci, words) in &contexts {
             self.write_context(slot, 1 + *dci as usize, words);
         }
         self.command(Trb::configure_endpoint(self.input_context(slot).ok_or(UsbError::Gone)?.address(), slot))?;
         self.control(slot, Setup::set_configuration(configuration.value), &[], 0)?;
         if let Some(Some(device)) = self.devices.get_mut(slot as usize) {
+            device.place = place;
             device.pipes = pipes;
             device.functions = functions.into_iter().map(Some).collect();
         }
@@ -885,27 +969,58 @@ impl Xhci {
         (pipe, words)
     }
 
-    /// The device on `port` is gone (or failed to set up).
+    /// The device on root port `port` is gone.
     fn detach(&mut self, port: u8) {
         let slot = core::mem::take(&mut self.port_slot[port as usize]);
-        if slot == 0 {
+        if slot != 0 {
+            self.detach_slot(slot);
+        }
+    }
+
+    /// The device in `slot` is gone (or failed to set up); a hub's devices
+    /// with it.
+    fn detach_slot(&mut self, slot: u8) {
+        let Some(mut device) = self.devices.get_mut(slot as usize).and_then(|d| d.take()) else {
+            let _ = self.command(Trb::disable_slot(slot));
             return;
+        };
+        for &(_, child) in &device.children {
+            self.detach_slot(child);
         }
-        let device = self.devices.get_mut(slot as usize).and_then(|d| d.take());
-        if let Some(mut device) = device {
-            let speed = device.speed;
-            for f in device.functions.iter_mut().flatten() {
-                f.removed(&mut self.input);
-                log!("OTW kernel: USB: port {}: {} unplugged ({})", device.port, f.name(), context::speed_name(speed));
+        match device.parent {
+            Some((hub, _)) => {
+                if let Some(Some(hub)) = self.devices.get_mut(hub as usize) {
+                    hub.children.retain(|&(_, s)| s != slot);
+                }
             }
-            let _ = self.command(Trb::disable_slot(slot));
-            self.dcbaa.write64(slot as usize * 8, 0);
-            // (Its memory goes now, the controller done with it.)
-            drop(device);
-        } else {
-            let _ = self.command(Trb::disable_slot(slot));
+            None => {
+                if self.port_slot[device.place.root_port as usize] == slot {
+                    self.port_slot[device.place.root_port as usize] = 0;
+                }
+            }
         }
+        let name = context::location_name(device.place.root_port, device.place.route);
+        for f in device.functions.iter_mut().flatten() {
+            f.removed(&mut self.input);
+            log!("OTW kernel: USB: port {name}: {} unplugged ({})", f.name(), context::speed_name(device.place.speed));
+        }
+        let _ = self.command(Trb::disable_slot(slot));
+        self.dcbaa.write64(slot as usize * 8, 0);
+        // (Its memory goes now, the controller done with it.)
+        drop(device);
         self.deferred.retain(|(s, _, _)| *s != slot);
+    }
+
+    /// The device in `slot` is a hub: its slot context says so (and how
+    /// many ports, how its translator works).
+    fn set_hub(&mut self, slot: u8, ports: u8, think_time: u8) -> Result<(), UsbError> {
+        let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
+        device.place.hub = Some((ports, think_time, false));
+        let place = device.place;
+        self.input_context(slot).ok_or(UsbError::Gone)?.zero();
+        self.write_context(slot, 0, &[0, 1]);
+        self.write_context(slot, 1, &place.words());
+        self.command(Trb::configure_endpoint(self.input_context(slot).ok_or(UsbError::Gone)?.address(), slot)).map(|_| ())
     }
 }
 
@@ -925,5 +1040,29 @@ impl Control for Requests<'_> {
 
     fn control_out(&mut self, setup: Setup, data: &[u8]) -> Result<(), UsbError> {
         self.controller.control(self.slot, setup, data, 0).map(|_| ())
+    }
+
+    fn sleep_ms(&mut self, ms: u32) {
+        sched::sleep_us(ms as u64 * 1000);
+    }
+
+    fn speed(&self) -> u8 {
+        self.controller.device(self.slot).map_or(0, |d| d.place.speed)
+    }
+
+    fn depth(&self) -> u8 {
+        self.controller.device(self.slot).map_or(0, |d| d.depth)
+    }
+
+    fn set_hub(&mut self, ports: u8, think_time: u8) -> Result<(), UsbError> {
+        self.controller.set_hub(self.slot, ports, think_time)
+    }
+
+    fn child_attached(&mut self, port: u8, speed: u8) {
+        self.controller.pending_children.push_back((self.slot, port, Some(speed)));
+    }
+
+    fn child_detached(&mut self, port: u8) {
+        self.controller.pending_children.push_back((self.slot, port, None));
     }
 }

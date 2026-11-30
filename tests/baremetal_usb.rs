@@ -1,6 +1,6 @@
 //! The kernel's USB stack, its pure parts (baremetal/src/usb: descriptors,
 //! TRBs and rings, xHCI's contexts and registers, HID keyboards, mice and
-//! tablets), tested here on the host: the kernel crate itself only builds
+//! tablets, hubs), tested here on the host: the kernel crate itself only builds
 //! for bare metal. Their unit tests are in each file.
 
 #![allow(dead_code)]
@@ -15,5 +15,7 @@ mod context;
 mod descriptor;
 #[path = "../baremetal/src/usb/hid.rs"]
 mod hid;
+#[path = "../baremetal/src/usb/hub.rs"]
+mod hub;
 #[path = "../baremetal/src/usb/trb.rs"]
 mod trb;

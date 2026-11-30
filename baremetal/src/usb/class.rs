@@ -1,4 +1,4 @@
-//! What a USB class driver (HID, later mass storage...) sees of the USB
+//! What a USB class driver (HID, hubs, later mass storage...) sees of the USB
 //! core: control requests to its device, the reports its endpoints bring,
 //! and where its input goes. The host controller driver (xHCI, later
 //! others) implements the other side. Pure: class drivers are tested with
@@ -42,6 +42,29 @@ pub trait Control {
     fn control_in(&mut self, setup: Setup, buffer: &mut [u8]) -> Result<usize, UsbError>;
     /// A request with data (maybe none) to the device.
     fn control_out(&mut self, setup: Setup, data: &[u8]) -> Result<(), UsbError>;
+
+    // For hubs (the others leave these be).
+
+    /// Wait (for ports to power up, a port reset).
+    fn sleep_ms(&mut self, _ms: u32) {}
+    /// The device's speed (as xHCI numbers them: `context::FULL_SPEED`...).
+    fn speed(&self) -> u8 {
+        0
+    }
+    /// How many hubs are between the device and the controller.
+    fn depth(&self) -> u8 {
+        0
+    }
+    /// The device is a hub with `ports` ports and this transaction
+    /// translator think time (0-3).
+    fn set_hub(&mut self, _ports: u8, _think_time: u8) -> Result<(), UsbError> {
+        Ok(())
+    }
+    /// A device of `speed` came on (enabled, reset) port `port` of this hub:
+    /// the core sets it up, soon.
+    fn child_attached(&mut self, _port: u8, _speed: u8) {}
+    /// The device on port `port` of this hub is gone.
+    fn child_detached(&mut self, _port: u8) {}
 }
 
 /// One interface of a device, driven by a class driver.

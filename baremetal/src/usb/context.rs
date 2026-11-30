@@ -49,13 +49,73 @@ pub const EP_BULK_IN: u8 = 6;
 pub const EP_INTERRUPT_OUT: u8 = 3;
 pub const EP_INTERRUPT_IN: u8 = 7;
 
-/// A slot context (8 dwords): the device's speed, its root hub port and
-/// how many endpoint contexts are valid.
-pub fn slot_context(speed: u8, root_port: u8, context_entries: u8) -> [u32; 8] {
-    let mut c = [0u32; 8];
-    c[0] = (speed as u32) << 20 | (context_entries as u32) << 27;
-    c[1] = (root_port as u32) << 16;
-    c
+/// A slot context: where the device is (its root hub port, and the hub
+/// ports on the way: the route string), its speed, how many endpoint
+/// contexts are valid; for a hub, its ports; for a low or full speed
+/// device behind a high speed hub, the hub that translates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Slot {
+    pub speed: u8,
+    pub root_port: u8,
+    /// A hub port number (1-15) every 4 bits, the first hub's lowest.
+    pub route: u32,
+    pub context_entries: u8,
+    /// A hub: its ports, its transaction translator's think time (0-3),
+    /// one translator per port.
+    pub hub: Option<(u8, u8, bool)>,
+    /// The high speed hub (slot, port) translating for this low or full
+    /// speed device.
+    pub tt: Option<(u8, u8)>,
+}
+
+impl Slot {
+    pub fn words(&self) -> [u32; 8] {
+        let mut c = [0u32; 8];
+        c[0] = (self.route & 0xF_FFFF) | (self.speed as u32) << 20 | (self.context_entries as u32) << 27;
+        c[1] = (self.root_port as u32) << 16;
+        if let Some((ports, think_time, multiple)) = self.hub {
+            c[0] |= 1 << 26 | (multiple as u32) << 25;
+            c[1] |= (ports as u32) << 24;
+            c[2] |= ((think_time & 3) as u32) << 16;
+        }
+        if let Some((slot, port)) = self.tt {
+            c[2] |= slot as u32 | (port as u32) << 8;
+        }
+        c
+    }
+}
+
+/// The route string of a device on `port` of a hub at `depth` (0: on a
+/// root port) with route `route`; none past 5 hubs or port 15 (the
+/// string's limits).
+pub fn child_route(route: u32, depth: u8, port: u8) -> Option<u32> {
+    (depth < 5 && (1..=15).contains(&port)).then(|| route | (port as u32) << (4 * depth))
+}
+
+/// How a device's place is written in the log: its root port, then the
+/// hub ports on the way ("5.3").
+pub fn location_name(root_port: u8, route: u32) -> alloc::string::String {
+    let mut name = alloc::format!("{root_port}");
+    let mut route = route;
+    while route & 0xF != 0 {
+        name.push_str(&alloc::format!(".{}", route & 0xF));
+        route >>= 4;
+    }
+    name
+}
+
+/// The transaction translator of a device of `speed` on `port` of the hub
+/// in `hub_slot` (of `hub_speed`, itself translated by `hub_tt`): low and
+/// full speed devices need the nearest high speed hub's.
+pub fn child_tt(speed: u8, hub_slot: u8, hub_speed: u8, port: u8, hub_tt: Option<(u8, u8)>) -> Option<(u8, u8)> {
+    if !matches!(speed, LOW_SPEED | FULL_SPEED) {
+        return None;
+    }
+    if hub_speed == HIGH_SPEED {
+        Some((hub_slot, port))
+    } else {
+        hub_tt
+    }
 }
 
 /// An endpoint context (8 dwords).
@@ -178,9 +238,10 @@ mod tests {
 
     #[test]
     fn contexts() {
-        let slot = slot_context(FULL_SPEED, 3, 1);
+        let slot = Slot { speed: FULL_SPEED, root_port: 3, context_entries: 1, ..Slot::default() }.words();
         assert_eq!(slot[0], 1 << 20 | 1 << 27);
         assert_eq!(slot[1], 3 << 16);
+        assert_eq!(slot[2], 0);
         let ep0 = control_endpoint(8, 0x1_2345_6001);
         assert_eq!(ep0[1], 3 << 1 | 4 << 3 | 8 << 16);
         assert_eq!((ep0[2], ep0[3], ep0[4]), (0x2345_6001, 1, 8));
@@ -200,6 +261,40 @@ mod tests {
         assert_eq!(default_max_packet0(HIGH_SPEED), 64);
         assert_eq!(default_max_packet0(SUPER_SPEED), 512);
         assert_eq!(default_max_packet0(LOW_SPEED), 8);
+    }
+
+    #[test]
+    fn devices_behind_hubs() {
+        // A high speed hub with 4 ports on root port 2, think time 1.
+        let hub = Slot { speed: HIGH_SPEED, root_port: 2, context_entries: 3, hub: Some((4, 1, false)), ..Slot::default() }.words();
+        assert_eq!(hub[0], 3 << 20 | 3 << 27 | 1 << 26);
+        assert_eq!(hub[1], 2 << 16 | 4 << 24);
+        assert_eq!(hub[2], 1 << 16);
+        // A keyboard on its port 3: route 3, translated by the hub (slot 5).
+        let route = child_route(0, 0, 3).unwrap();
+        let tt = child_tt(FULL_SPEED, 5, HIGH_SPEED, 3, None);
+        assert_eq!((route, tt), (3, Some((5, 3))));
+        let keyboard = Slot { speed: FULL_SPEED, root_port: 2, route, context_entries: 1, tt, ..Slot::default() }.words();
+        assert_eq!(keyboard[0], 3 | 1 << 20 | 1 << 27);
+        assert_eq!(keyboard[2], 5 | 3 << 8);
+        // A second hub on port 1 of that one, a mouse on its port 7: the
+        // first hub still translates.
+        let route = child_route(child_route(0, 0, 1).unwrap(), 1, 7).unwrap();
+        assert_eq!(route, 0x71);
+        let full_hub_tt = child_tt(FULL_SPEED, 5, HIGH_SPEED, 1, None);
+        assert_eq!(child_tt(LOW_SPEED, 6, FULL_SPEED, 7, full_hub_tt), Some((5, 1)));
+        // High speed devices behind high speed hubs need none.
+        assert_eq!(child_tt(HIGH_SPEED, 5, HIGH_SPEED, 2, None), None);
+        // A full speed device behind a full speed hub on a root port: none
+        // either (the root port talks full speed).
+        assert_eq!(child_tt(FULL_SPEED, 5, FULL_SPEED, 2, None), None);
+        // The route string's limits.
+        assert_eq!(child_route(0, 0, 16), None);
+        assert_eq!(child_route(0, 0, 0), None);
+        assert_eq!(child_route(0x11111, 5, 1), None);
+        assert_eq!(child_route(0x1111, 4, 2), Some(0x21111));
+        assert_eq!(location_name(5, 0), "5");
+        assert_eq!(location_name(5, 0x71), "5.1.7");
     }
 
     #[test]

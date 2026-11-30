@@ -1,6 +1,7 @@
 //! USB: host controller drivers (xHCI), the core that finds what is
 //! plugged in (and unplugged), and class drivers for what it finds (HID:
-//! keyboards, mice, tablets). A class driver sees a device only through
+//! keyboards, mice, tablets; hubs, whose ports the core sets devices up
+//! on as on the controller's own). A class driver sees a device only through
 //! `class::Control` and `class::Function`, so others (mass storage...) are
 //! modules of their own added to `DRIVERS`.
 //!
@@ -15,6 +16,7 @@ pub mod class;
 pub mod context;
 pub mod descriptor;
 pub mod hid;
+pub mod hub;
 pub mod trb;
 mod xhci;
 
@@ -27,7 +29,7 @@ use crate::{log, pci, sched};
 use class::InputEvent;
 
 /// The class drivers, offered each interface of a new device in turn.
-pub const DRIVERS: &[class::Probe] = &[hid::probe];
+pub const DRIVERS: &[class::Probe] = &[hid::probe, hub::probe];
 
 /// Input from USB devices, for the desktop (`poll_input`).
 static INPUT: SpinLock<VecDeque<Input>> = SpinLock::new(VecDeque::new());
