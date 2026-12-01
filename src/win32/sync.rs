@@ -116,6 +116,10 @@ pub struct SyncState {
     slice_start: Option<std::time::Instant>,
     /// The main thread is letting others run.
     preempting: bool,
+    /// A thread that kept the CPU inside a callback the subsystem made
+    /// (it cannot come off the CPU there): the thread, the callback's
+    /// outermost level, and since when.
+    in_callback: Option<(u32, u32, std::time::Instant)>,
     /// The last error of each thread off the CPU.
     last_errors: HashMap<u32, u32>,
     /// The TEB of each thread of a 64-bit process that made a call (which
@@ -806,9 +810,10 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     if memory.suspend_thread() {
         return true;
     }
-    if !memory.callback_levels().is_empty() || memory.waiting_threads().is_empty() {
-        // Not from inside a callback the subsystem made (a window
-        // procedure it is running), only from the thread's own code.
+    let outermost = memory.callback_levels().first().copied();
+    if !kept_cpu_in_callback(ctx, memory.current_thread(), outermost, std::time::Instant::now())
+        || memory.waiting_threads().is_empty()
+    {
         return false;
     }
     ctx.shared.borrow_mut().sync.preempting = true;
@@ -817,6 +822,33 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     shared.sync.preempting = false;
     shared.sync.slice_start = Some(std::time::Instant::now());
     false
+}
+
+/// How long a thread may keep the CPU inside one callback before the
+/// other threads run nested in it.
+const CALLBACK_GRACE: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Whether the running thread, due to give up the CPU at `now`, may let
+/// the others run nested in it. From its own code (`outermost` None) it
+/// may. Inside a callback the subsystem made (a window procedure it is
+/// running; `outermost` is where the outermost one began) it cannot come
+/// off the CPU: a short callback just goes on, but one that keeps the CPU
+/// for `CALLBACK_GRACE` (spins there waiting for another thread, as a
+/// .NET 8 thread does in the window procedure of the hidden window it
+/// creates, calling only FlushInstructionCache) lets the others run.
+fn kept_cpu_in_callback(ctx: &ApiContext, thread: u32, outermost: Option<u32>, now: std::time::Instant) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(outermost) = outermost else {
+        shared.sync.in_callback = None;
+        return true;
+    };
+    match shared.sync.in_callback {
+        Some((t, level, since)) if t == thread && level == outermost => now.duration_since(since) >= CALLBACK_GRACE,
+        _ => {
+            shared.sync.in_callback = Some((thread, outermost, now));
+            false
+        }
+    }
 }
 
 /// Wake the threads of this process waiting for `key` (kobj::KEY_*).
@@ -2098,6 +2130,115 @@ mod tests {
         assert_eq!(outcome.value, 1);
         let wait = ctx.shared.borrow().sync.waits.get(&2).cloned().expect("thread 2 waits");
         assert!(wait.messages && wait.timeout == INFINITE, "{wait:?}");
+    }
+
+    /// The running thread inside a callback the subsystem made (a window
+    /// procedure, whose caller continues at `levels`): it cannot come off
+    /// the CPU.
+    struct InCallback<'a> {
+        threads: Threads<'a>,
+        levels: Vec<u32>,
+    }
+    impl GuestMemory for InCallback<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.threads.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.threads.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.threads.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            self.threads.current_thread()
+        }
+        fn waiting_threads(&self) -> Vec<u32> {
+            self.threads.waiting_threads()
+        }
+        fn suspend_thread(&mut self) -> bool {
+            false
+        }
+        fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
+            self.threads.run_thread(id)
+        }
+        fn callback_levels(&self) -> Vec<u32> {
+            self.levels.clone()
+        }
+    }
+
+    #[test]
+    fn a_thread_spinning_inside_a_callback_lets_the_thread_it_waits_for_run() {
+        // A .NET 8 thread making a hidden window (GHelper): nested on the first
+        // thread, inside the window procedure CreateWindowExW calls, it
+        // spins making API calls (FlushInstructionCache) until another
+        // thread has done something. It cannot come off the CPU there;
+        // the thread it waits for (3, off the CPU) must run nested in it.
+        let ctx = ApiContext::default();
+        let threads = Threads {
+            memory: Flat(vec![0; 0x100], 2, 0),
+            ctx: &ctx,
+            waiting: vec![3],
+            run: |_, threads| {
+                threads.write_u32(0x40, 1).unwrap();
+                ThreadRun::Exited(0)
+            },
+        };
+        let mut spinning = InCallback { threads, levels: vec![0x5440_f9d8] };
+        let start = std::time::Instant::now();
+        while spinning.read_bytes(0x40, 4) != Some(vec![1, 0, 0, 0]) {
+            assert!(start.elapsed() < std::time::Duration::from_secs(5), "thread 3 never ran");
+            // An API call: time-slicing may let others run.
+            assert!(!preempt(&ctx, &mut spinning), "it cannot come off the CPU");
+        }
+        assert!(start.elapsed() >= CALLBACK_GRACE, "not before the callback kept the CPU a while");
+    }
+
+    #[test]
+    fn yielding_inside_a_callback_lets_the_others_run() {
+        // Sleep(0) (and SwitchToThread, made as Sleep(0)) or a wait with a
+        // timeout, inside a callback: the thread stays on the CPU, the
+        // others run nested in it at once.
+        for (name, timeout) in [("Sleep", 0u32), ("Sleep", 10), ("WaitForSingleObject", 10)] {
+            let ctx = ApiContext::default();
+            let event = create(&ctx, None, Object::Event { manual: true, signaled: false });
+            let args = if name == "Sleep" { vec![timeout, 0] } else { vec![event, timeout] };
+            let threads = Threads {
+                memory: Flat(vec![0; 0x100], 2, 0),
+                ctx: &ctx,
+                waiting: vec![3],
+                run: |_, threads| {
+                    threads.write_u32(0x40, 1).unwrap();
+                    ThreadRun::Exited(0)
+                },
+            };
+            let mut spinning = InCallback { threads, levels: vec![0x5440_f9d8] };
+            dispatch(&ctx, &mut spinning, name, &args).unwrap();
+            assert_eq!(spinning.read_bytes(0x40, 4), Some(vec![1, 0, 0, 0]), "{name}{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_short_callback_keeps_the_cpu() {
+        // Others run nested in a callback only once it has kept the CPU
+        // for a while (a window procedure doing a little work goes on).
+        let ctx = ApiContext::default();
+        let start = std::time::Instant::now();
+        let later = |ms| start + std::time::Duration::from_millis(ms);
+        assert!(!kept_cpu_in_callback(&ctx, 2, Some(0x5000), start));
+        assert!(!kept_cpu_in_callback(&ctx, 2, Some(0x5000), later(50)));
+        assert!(kept_cpu_in_callback(&ctx, 2, Some(0x5000), later(100)));
+        assert!(kept_cpu_in_callback(&ctx, 2, Some(0x5000), later(115)));
+        // Another callback (or another thread) starts the count again.
+        assert!(!kept_cpu_in_callback(&ctx, 2, Some(0x4000), later(130)));
+        assert!(!kept_cpu_in_callback(&ctx, 3, Some(0x4000), later(250)));
+        assert!(kept_cpu_in_callback(&ctx, 3, Some(0x4000), later(350)));
+        // The thread's own code lets others run at once, and ends the
+        // count.
+        assert!(kept_cpu_in_callback(&ctx, 3, None, later(360)));
+        assert!(!kept_cpu_in_callback(&ctx, 3, Some(0x4000), later(370)));
     }
 
     #[test]
