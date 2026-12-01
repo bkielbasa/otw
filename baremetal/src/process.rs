@@ -147,25 +147,52 @@ pub fn profile_report() {
             );
         }
     }
-    let runners = RUNNERS.lock().unwrap();
-    // Each program's address space and modules (copied under its lock).
-    let mut spaces: Vec<(u64, String, Vec<(String, u64, u64, Vec<(u32, String)>)>)> = Vec::new();
-    for &runner in runners.iter() {
-        let runner = unsafe { &*(runner as *const Runner) };
-        let _hold = otw_vm::kernel::lock::Hold::urgent(&runner.lock);
-        let modules = runner
-            .modules
-            .borrow()
-            .iter()
-            .map(|m| {
-                let mut exports: Vec<(u32, String)> = m.exports_by_name.iter().map(|(n, &rva)| (rva, n.clone())).collect();
-                exports.sort();
-                (m.name.clone(), m.image_base as u64, m.size as u64, exports)
-            })
-            .collect();
-        spaces.push((runner.space.root, runner.name.clone(), modules));
+    // Each program's address space and modules: their names and places
+    // only, under its lock (copying every export, tens of thousands of
+    // names for xul.dll, held Firefox's lock a second per report: #91).
+    let mut spaces: Vec<(u64, String, Vec<(String, u64, u64)>)> = Vec::new();
+    {
+        let runners = RUNNERS.lock().unwrap();
+        for &runner in runners.iter() {
+            let runner = unsafe { &*(runner as *const Runner) };
+            let _hold = otw_vm::kernel::lock::Hold::urgent(&runner.lock);
+            let modules = runner.modules.borrow().iter().map(|m| (m.name.clone(), m.image_base as u64, m.size as u64)).collect();
+            spaces.push((runner.space.root, runner.name.clone(), modules));
+        }
     }
-    drop(runners);
+    // Where program code was sampled: (space, module) to its offsets.
+    let mut sampled: BTreeMap<(usize, usize), Vec<u32>> = BTreeMap::new();
+    let module_of = |space: u64, at: u64| -> Option<(usize, usize)> {
+        let index = spaces.iter().position(|(root, _, _)| *root == space)?;
+        let module = spaces[index].2.iter().position(|(_, base, size)| at >= *base && at < base + size)?;
+        Some((index, module))
+    };
+    for s in samples.iter().filter(|s| s.kind == crate::profile::USER) {
+        if let Some((space, module)) = module_of(s.space, s.at) {
+            sampled.entry((space, module)).or_default().push((s.at - spaces[space].2[module].1) as u32);
+        }
+    }
+    // The exports nearest those offsets: one pass over each sampled
+    // module's exports, under its program's lock again (if it still runs,
+    // with the module where it was).
+    let mut names: BTreeMap<(usize, usize, u32), (u32, String)> = BTreeMap::new();
+    {
+        let runners = RUNNERS.lock().unwrap();
+        for (&(space, module), rvas) in &sampled {
+            let Some(runner) = runners.iter().map(|&r| unsafe { &*(r as *const Runner) }).find(|r| r.space.root == spaces[space].0) else { continue };
+            let _hold = otw_vm::kernel::lock::Hold::urgent(&runner.lock);
+            let (name, base, _) = &spaces[space].2[module];
+            let modules = runner.modules.borrow();
+            let Some(loaded) = modules.iter().find(|m| m.image_base as u64 == *base && &m.name == name) else { continue };
+            let image_base = loaded.image_base;
+            let exports = loaded.exports_by_name.iter().map(|(name, &va)| (va.wrapping_sub(image_base), name.as_str()));
+            for (rva, near) in rvas.iter().zip(otw_vm::kernel::symbols::nearest(exports, rvas)) {
+                if let Some(near) = near {
+                    names.insert((space, module, *rva), near);
+                }
+            }
+        }
+    }
     let total = samples.len() as u64;
     let mut idle = 0u64;
     let mut kernel: BTreeMap<String, u64> = BTreeMap::new();
@@ -178,13 +205,11 @@ pub fn profile_report() {
             crate::profile::IDLE => idle += 1,
             crate::profile::USER => {
                 user += 1;
-                let space = spaces.iter().find(|(root, _, _)| *root == s.space);
-                let module = space.and_then(|(_, _, modules)| modules.iter().find(|(_, base, size, _)| s.at >= *base && s.at < base + size));
-                let (module_name, place) = match module {
-                    Some((name, base, _, exports)) => {
+                let (module_name, place) = match module_of(s.space, s.at) {
+                    Some((space, module)) => {
+                        let (name, base, _) = &spaces[space].2[module];
                         let rva = (s.at - base) as u32;
-                        let near = exports.iter().rev().find(|(e, _)| *e <= rva);
-                        let place = match near {
+                        let place = match names.get(&(space, module, rva)) {
                             Some((e, n)) if rva - e < 0x1000 => alloc::format!("{name}!{n}+{:#x}", rva - e),
                             _ => alloc::format!("{name}+{:#x}", rva & !0xFF),
                         };

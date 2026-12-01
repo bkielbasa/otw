@@ -29,6 +29,7 @@ pub mod resources;
 pub mod scheduler;
 #[cfg(feature = "std")]
 pub mod space;
+pub mod symbols;
 pub mod syscall;
 
 /// `OTW_STUB_MISSING` (set, and not `0`): a function a built-in system DLL
