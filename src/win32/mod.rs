@@ -16,6 +16,7 @@ pub mod audio;
 pub mod assoc;
 pub mod advpack;
 pub mod bindctx;
+pub mod picture;
 pub mod d3d11;
 pub mod dwrite;
 pub mod opengl;
@@ -1462,6 +1463,7 @@ pub fn entry_points() -> Vec<(String, String)> {
             .chain(shelllink::SHELL_LINK_METHODS)
             .chain(shellfolder::METHODS)
             .chain(bindctx::METHODS)
+            .chain(picture::METHODS)
             .chain(catmgr::methods())
             .chain(msxml::methods())
             .chain(filedialog::methods())

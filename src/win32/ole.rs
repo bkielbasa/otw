@@ -314,6 +314,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
             .or_else(|| crate::win32::shelllink::arg_count(name))
             .or_else(|| crate::win32::shellfolder::arg_count(name))
             .or_else(|| crate::win32::bindctx::arg_count(name))
+            .or_else(|| crate::win32::picture::arg_count(name).filter(|_| name.starts_with("Picture_")))
             .or_else(|| crate::win32::catmgr::arg_count(name))
             .or_else(|| crate::win32::msxml::arg_count(name))
             .or_else(|| crate::win32::filedialog::arg_count(name))
@@ -322,7 +323,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
             .or_else(|| crate::win32::com::arg_count(name))
             .or_else(|| ole32_args(name)),
         ("oleaut32.dll", ImportName::Ordinal(ordinal)) => oleaut32_args(*ordinal),
-        ("oleaut32.dll", ImportName::ByName(name)) => oleaut32_ordinal(name).and_then(oleaut32_args),
+        ("oleaut32.dll", ImportName::ByName(name)) => oleaut32_ordinal(name)
+            .and_then(oleaut32_args)
+            .or_else(|| crate::win32::picture::arg_count(name).filter(|_| name == "OleLoadPicturePath")),
         ("winspool.drv", ImportName::ByName(name)) => match name.as_str() {
             "ClosePrinter" => Some(1),
             "OpenPrinterA" => Some(3),
@@ -463,6 +466,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             if lower == "ole32.dll" && crate::win32::msxml::arg_count(name).is_some() {
                 return crate::win32::msxml::dispatch(ctx, memory, name, args);
+            }
+            if (lower == "ole32.dll" && name.starts_with("Picture_")) || (lower == "oleaut32.dll" && name == "OleLoadPicturePath") {
+                return crate::win32::picture::dispatch(ctx, memory, name, args);
             }
             if lower == "ole32.dll" && crate::win32::bindctx::arg_count(name).is_some() {
                 return crate::win32::bindctx::dispatch(ctx, memory, name, args);
