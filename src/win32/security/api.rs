@@ -26,13 +26,16 @@ const NOT_ALL_ASSIGNED: u32 = 1300;
 const CALL_NOT_IMPLEMENTED: u32 = 120;
 /// ERROR_NO_SUCH_LOGON_SESSION: a token with no linked token.
 const NO_SUCH_LOGON_SESSION: u32 = 1312;
+const E_INVALIDARG: u32 = 0x8007_0057;
+/// HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED).
+const HRESULT_NOT_SUPPORTED: u32 = 0x8007_0032;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "IsUserAnAdmin" | "RevertToSelf" | "RegDisablePredefinedCache" | "RegDisablePredefinedCacheEx" => 0,
         "SetKernelObjectSecurity" => 3,
         "IsValidAcl" => 1,
-        "BuildTrusteeWithSidW" | "BuildTrusteeWithSidA" => 2,
+        "BuildTrusteeWithSidW" | "BuildTrusteeWithSidA" | "DeriveAppContainerSidFromAppContainerName" => 2,
         "ImpersonateLoggedOnUser" | "ImpersonateSelf" | "IsTokenRestricted" => 1,
         "SetThreadToken" => 2,
         "SetTokenInformation" => 4,
@@ -721,6 +724,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ctx.shared.borrow_mut().heap.free(args[0]);
             0
         }
+        // USERENV's DeriveAppContainerSidFromAppContainerName(name, &sid):
+        // OTW has no AppContainers (no lowbox tokens, no kernelbase
+        // AppContainerRegisterSid), so it says so, with no SID. A sandbox
+        // (Firefox's broker, for its utility processes) then starts the
+        // process without one, as it does where AppContainers are missing;
+        // with a SID it goes on to register it and fails a CHECK.
+        "DeriveAppContainerSidFromAppContainerName" => {
+            if args[1] != 0 {
+                let _ = memory.write_ptr(args[1], 0);
+            }
+            if args[0] == 0 || args[1] == 0 { E_INVALIDARG } else { HRESULT_NOT_SUPPORTED }
+        }
         "EqualSid" => u32::from(matches!((read_sid(memory, args[0]), read_sid(memory, args[1])), (Some(a), Some(b)) if a == b)),
         // Pointers into the SID itself.
         "GetSidSubAuthority" => args[0] + 8 + 4 * args[1],
@@ -1070,6 +1085,23 @@ mod tests {
         // A trustee by SID.
         call(&mut m, "BuildTrusteeWithSidW", &[0x4000, 0x5000]);
         assert_eq!((m.read_u32(0x4008), m.read_u32(0x4010)), (Some(0), Some(0x5000)));
+    }
+
+    #[test]
+    fn app_containers_are_not_supported() {
+        // Firefox's sandbox broker asks for one when about:support starts a
+        // utility process: a failed HRESULT and no SID make it start the
+        // process without (it checks the HRESULT, then the SID).
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        let name: Vec<u8> = "Firefox.Utility".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        m.write_bytes(0x3000, &name).unwrap();
+        m.write_u32(0x1000, 0xDEAD_BEEF).unwrap();
+        let hr = call(&mut m, "DeriveAppContainerSidFromAppContainerName", &[0x3000, 0x1000]);
+        assert!(hr & 0x8000_0000 != 0, "FAILED({hr:#x})");
+        assert_eq!(m.read_u32(0x1000), Some(0), "no SID");
+        assert_eq!(call(&mut m, "DeriveAppContainerSidFromAppContainerName", &[0x3000, 0]), E_INVALIDARG);
     }
 
     #[test]
