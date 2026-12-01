@@ -1871,6 +1871,8 @@ pub fn api_set_host(dll: &str) -> Option<&'static str> {
 /// 32-bit programs call too: their arguments are all one slot wide.
 const NT_FOR_32_BIT: &[&str] = &[
     // Waitable timers (with completion routines, `apc`).
+    // .NET's thread pool asks it of its workers.
+    "GetThreadIOPendingFlag",
     "CreateWaitableTimerW", "CreateWaitableTimerA", "SetWaitableTimer", "CancelWaitableTimer",
     "GetFileInformationByHandle", "CreateHardLinkW", "GlobalMemoryStatusEx", "IsWow64Process", "HeapSetInformation",
     "CommandLineToArgvW", "InterlockedFlushSList", "InitializeAcl", "SetSecurityDescriptorOwner",

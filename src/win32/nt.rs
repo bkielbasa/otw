@@ -144,7 +144,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetCurrentPackageFullName" | "GetUserDefaultLocaleName"
         | "UnregisterWaitEx" | "GetThreadContext" | "SetThreadContext" | "GetFileInformationByHandle"
         | "WindowsGetStringRawBuffer" | "RoInitialize" | "WerRegisterRuntimeExceptionModule"
-        | "WerUnregisterRuntimeExceptionModule" | "GetProcessId" => 2,
+        | "WerUnregisterRuntimeExceptionModule" | "GetProcessId" | "GetThreadIOPendingFlag" => 2,
         "FlushInstructionCache" | "RtlCompareMemory" | "RtlRunOnceComplete" | "RtlCompareUnicodeString" | "RtlEqualUnicodeString"
         | "RtlDuplicateUnicodeString" | "RtlAnsiStringToUnicodeString" | "RtlUnicodeStringToAnsiString"
         | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "CreateThreadpoolTimer" | "CreateThreadpoolWait" | "SetThreadpoolWait"
@@ -401,6 +401,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "GetThreadId" => ok(crate::win32::sync::thread_id_of(ctx, memory, p(0)).unwrap_or(0) as u64),
+        // (thread, &pending): OTW finishes every I/O request before the
+        // call that made it returns, so no thread ever has one pending
+        // (.NET's thread pool asks before letting an idle worker go).
+        "GetThreadIOPendingFlag" => {
+            if crate::win32::sync::thread_id_of(ctx, memory, p(0)).is_none() {
+                set_error(ctx, 6); // ERROR_INVALID_HANDLE
+                return ok(0);
+            }
+            if p(1) == 0 {
+                set_error(ctx, 998); // ERROR_NOACCESS
+                return ok(0);
+            }
+            let _ = memory.write_u32(p(1), 0);
+            ok(1)
+        }
         "GetProcessId" => ok(1),
         // (process, module, buffer, size): this process's modules.
         "K32GetModuleFileNameExW" => {
@@ -2234,6 +2249,35 @@ mod tests {
         let (second, mut second_memory) = with_thunks(true);
         // The second process has made other dynamic thunks first.
         let _ = crate::win32::kernel32::dynamic_thunk(&second, "KERNEL32.dll", "GetTickCount");
+    /// GetProcAddress(`module`, `name`).
+    fn proc_address(ctx: &crate::win32::ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, module: u32, name: &str) -> u32 {
+        use crate::win32::GuestMemory;
+        let _ = memory.write_bytes(0x10400, &[name.as_bytes(), b"\0"].concat());
+        let import = crate::kernel::pe::ImportName::ByName("GetProcAddress".into());
+        crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &import, &[module, 0x10400], 0).unwrap().value
+    }
+
+
+    #[test]
+    fn no_io_is_ever_pending_for_a_thread() {
+        // .NET's portable thread pool asks GetThreadIOPendingFlag before
+        // an idle worker leaves (GHelper died with EntryPointNotFound).
+        let (ctx, mut memory) = with_thunks(true);
+        use crate::win32::GuestMemory;
+        let _ = memory.write_u32(0x500, 0xAAAA_AAAA);
+        let current = u64::MAX - 1; // GetCurrentThread()
+        assert_eq!(super::call(&ctx, &mut memory, "GetThreadIOPendingFlag", &[current, 0x500]).unwrap().wide, Some(1));
+        assert_eq!(memory.read_u32(0x500), Some(0));
+        // Not a thread: ERROR_INVALID_HANDLE.
+        assert_eq!(super::call(&ctx, &mut memory, "GetThreadIOPendingFlag", &[0x1234, 0x500]).unwrap().wide, Some(0));
+        assert_eq!(ctx.shared.borrow().last_error, 6);
+        // GetProcAddress finds it in KERNEL32, in both kinds of process.
+        let kernel32 = module_handle(&ctx, &mut memory, "kernel32.dll");
+        assert_ne!(proc_address(&ctx, &mut memory, kernel32, "GetThreadIOPendingFlag"), 0);
+        let (ctx, mut memory) = with_thunks(false);
+        let kernel32 = module_handle(&ctx, &mut memory, "kernel32.dll");
+        assert_ne!(proc_address(&ctx, &mut memory, kernel32, "GetThreadIOPendingFlag"), 0);
+    }
         for memory in [&mut first_memory, &mut second_memory] {
             for (base, _, headers) in crate::kernel::memory::system_images64() {
                 let _ = crate::win32::GuestMemory::write_bytes(memory, base, &headers);
