@@ -80,6 +80,31 @@ pub fn report() {
             })
             .collect();
         log!("OTW kernel: [threads] {}", threads.join(" "));
+        // The stacks of threads blocked for a while: the return
+        // addresses in program modules (module+offset) from their stack
+        // pointer up.
+        let modules: Vec<(String, u64, u64)> =
+            runner.modules.borrow().iter().map(|m| (m.name.clone(), m.image_base as u64, m.size as u64)).collect();
+        for (task, (_, at, _)) in runner.last_call.0.borrow().iter() {
+            if now - at < 3_000_000 && otw_vm::platform::env::var_os("OTW_TRACE_STACKS").is_none() {
+                continue;
+            }
+            let Some(&rsp) = runner.last_rsp.0.borrow().get(task) else { continue };
+            let mut found: Vec<String> = Vec::new();
+            let mut address = rsp & !7;
+            while found.len() < 24 && address < rsp + 0x3000 {
+                let mut word = [0u8; 8];
+                if !runner.space.is_mapped(address & !(PAGE - 1)) || !runner.space.read(address, &mut word) {
+                    break;
+                }
+                let value = u64::from_le_bytes(word);
+                if let Some((name, base, _)) = modules.iter().find(|(_, base, size)| value > *base && value < base + size) {
+                    found.push(alloc::format!("{name}+{:#x}", value - base));
+                }
+                address += 8;
+            }
+            log!("OTW kernel: [stack] {task}: {}", found.join(" "));
+        }
         log!(
             "OTW kernel: [status] {} calls, {} threads on CPUs; last: {}",
             runner.api_calls.get(),
@@ -141,6 +166,7 @@ pub fn profile_report() {
     let mut kernel: BTreeMap<String, u64> = BTreeMap::new();
     let mut by_module: BTreeMap<String, u64> = BTreeMap::new();
     let mut places: BTreeMap<String, u64> = BTreeMap::new();
+    let mut kernel_code: BTreeMap<String, u64> = BTreeMap::new();
     let mut user = 0u64;
     for s in &samples {
         match s.kind {
@@ -164,6 +190,10 @@ pub fn profile_report() {
                 *by_module.entry(module_name).or_default() += 1;
                 *places.entry(place).or_default() += 1;
             }
+            crate::profile::KERNEL_CODE => {
+                *kernel.entry(alloc::format!("[task {}]", s.task)).or_default() += 1;
+                *kernel_code.entry(alloc::format!("{}@{:#x}", s.task, s.at & !0xF)).or_default() += 1;
+            }
             _ => {
                 let name = crate::profile::name(s.at as usize);
                 let key = if name.is_empty() { alloc::format!("[task {}]", s.task) } else { String::from(name) };
@@ -185,6 +215,7 @@ pub fn profile_report() {
         kernel_total as f64 * 100.0 / total as f64
     );
     log!("OTW kernel: [profile] kernel: {}", top(kernel, 25));
+    log!("OTW kernel: [profile] kernel code (image offsets): {}", top(kernel_code, 80));
     log!("OTW kernel: [profile] modules: {}", top(by_module, 12));
     log!("OTW kernel: [profile] places: {}", top(places, 25));
 }
@@ -287,6 +318,9 @@ struct Runner {
     trace_status: bool,
     /// Each thread's last call, when it was made, and its calls so far.
     last_call: PerTask<(alloc::collections::VecDeque<String>, u64, u64)>,
+    /// Each thread's stack pointer at its last call (OTW_TRACE_STATUS:
+    /// the status report shows the stacks of threads blocked long).
+    last_rsp: PerTask<u64>,
     /// Calls by name since the last status report.
     counts: RefCell<alloc::collections::BTreeMap<String, u64>>,
     /// Exception handling's request to continue elsewhere.
@@ -783,6 +817,7 @@ impl Runner {
                 }
                 last.1 = crate::apic::now_us();
                 last.2 += 1;
+                self.last_rsp.set(regs.rsp);
             }
             recent.push_back(index);
         }
@@ -1614,6 +1649,7 @@ pub fn run(path: &str, command_line: &str, token: Option<otw_vm::win32::security
 /// closed.
 fn finish_process(pid: u32, path: &str, ended: &Ended) {
     let code = exit_code(path, ended);
+    log!("OTW kernel: process {pid:#x} is gone, its memory freed (at {} ms)", apic::now_us() / 1000);
     kobj::with(|k| {
         k.end(pid, code);
         k.close_all(pid);
@@ -1686,6 +1722,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             if let Ended::Failed(why) = &ended {
                 log!("OTW kernel: process {pid:#x} failed: {why}");
             }
+            log!("OTW kernel: process {pid:#x} is gone, its memory freed (at {} ms)", apic::now_us() / 1000);
             spawn::ended(&shared, exit_code(&path, &ended));
             crate::sched::current().pid = 0;
             crate::load::forget(pid);
@@ -1727,6 +1764,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         api_calls: Cell::new(0),
         counts: RefCell::new(alloc::collections::BTreeMap::new()),
         last_call: PerTask::new(),
+        last_rsp: PerTask::new(),
         trace_status: otw_vm::platform::env::var("OTW_TRACE_STATUS").is_ok_and(|v| v != "0"),
         resume: PerTask::new(),
         resume_full: PerTask::new(),
@@ -1936,10 +1974,11 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     write_msr(0xC000_0100, 0);
     let ended = runner.ended.borrow_mut().take().unwrap_or(Ended::Failed(String::from("stopped")));
     log!(
-        "OTW kernel: {path} ran {} ms, {} system calls, {} threads",
+        "OTW kernel: {path} ran {} ms, {} system calls, {} threads (at {} ms)",
         (apic::now_us() - ran) / 1000,
         runner.api_calls.get(),
-        runner.next_thread.get() - 1
+        runner.next_thread.get() - 1,
+        apic::now_us() / 1000
     );
     if !matches!(ended, Ended::Exited(0)) {
         log!("OTW kernel: its last calls: {}", runner.recent_calls(40).join(", "));

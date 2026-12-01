@@ -18,6 +18,10 @@ const SAMPLES: usize = 1 << 16;
 pub const IDLE: u64 = 0;
 pub const USER: u64 = 1;
 pub const KERNEL: u64 = 2;
+/// Kernel code outside any tagged work (any kernel code, in a kernel built
+/// with OTW_PROFILE_RIPS=1): `at` is where, as an offset in the kernel's
+/// image (look it up in the linker's map: `-C link-arg=/MAP:...`).
+pub const KERNEL_CODE: u64 = 3;
 
 struct Slot {
     /// Kind | task id << 8.
@@ -52,6 +56,8 @@ pub fn sample(user: bool, rip: u64) {
         (USER, rip)
     } else if idle {
         (IDLE, 0)
+    } else if tag == 0 || option_env!("OTW_PROFILE_RIPS").is_some() {
+        (KERNEL_CODE, rip.wrapping_sub(image_base()))
     } else {
         (KERNEL, tag as u64)
     };
@@ -59,6 +65,15 @@ pub fn sample(user: bool, rip: u64) {
     RING[n].what.store(kind | id << 8, Ordering::Relaxed);
     RING[n].at.store(at, Ordering::Relaxed);
     RING[n].space.store(cr3, Ordering::Relaxed);
+}
+
+/// Where the kernel's image starts (offsets in the report are from
+/// here, as in the linker's map).
+fn image_base() -> u64 {
+    extern "C" {
+        static __ImageBase: u8;
+    }
+    core::ptr::addr_of!(__ImageBase) as u64
 }
 
 /// A sample: kind, task, address or tag, address space.
