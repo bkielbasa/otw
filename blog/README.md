@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [1,800 certificates in a folder: path lookups that listed every directory, and a cache every write threw away](2026-12-01-firefox-certificate-import-fat32.md) (#93, #82)
 - [Which windows get a taskbar button: an installer that re-ran itself elevated](2026-12-01-which-windows-get-a-taskbar-button.md) (#100, #97)
 - [A build of master that wanted to "update" to an older release](2026-12-01-dev-build-offered-old-release.md) (#98)
 - [An installer that runs on timer callbacks: Firefox's stub, a WebBrowser control and APCs](2026-12-01-stub-installer-timers.md) (#95)
