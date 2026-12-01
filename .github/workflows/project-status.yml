@@ -1,0 +1,114 @@
+# Keeps the project board (https://github.com/users/bkielbasa/projects/2) in
+# step with the issues:
+# - the `in-progress` label is added  -> the issue is on the board, "In progress"
+# - the label is removed (still open) -> back to "Todo"
+# - an in-progress issue is closed    -> "Done" (close it before taking the
+#   label off; removing the label from a closed issue moves nothing)
+# - it is reopened with the label     -> "In progress" again
+# Run by hand (workflow_dispatch), it syncs every open issue that has the label.
+#
+# A user's project can't be reached with the workflow's own GITHUB_TOKEN, so
+# this needs the secret PROJECT_TOKEN: a personal access token with the
+# `project` scope (classic), or a fine-grained token with read and write access
+# to Projects.
+name: Project board
+
+on:
+  issues:
+    types: [labeled, unlabeled, closed, reopened]
+  workflow_dispatch:
+
+permissions:
+  issues: read
+
+concurrency:
+  group: project-board-${{ github.event.issue.number || 'sync' }}
+
+env:
+  PROJECT_OWNER: bkielbasa
+  PROJECT_NUMBER: 2
+  LABEL: in-progress
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'in-progress') ||
+      (github.event.action == 'unlabeled' && github.event.label.name == 'in-progress' && github.event.issue.state == 'open') ||
+      (github.event.action == 'closed' && contains(github.event.issue.labels.*.name, 'in-progress')) ||
+      (github.event.action == 'reopened' && contains(github.event.issue.labels.*.name, 'in-progress'))
+    steps:
+      - name: Move the issue on the board
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          REPO_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          ISSUE_ID: ${{ github.event.issue.node_id }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::the PROJECT_TOKEN secret is missing (a token with the project scope)"
+            exit 1
+          fi
+
+          # The project, its Status field and the field's options, by name.
+          project=$(gh api graphql -f query='
+            query($login: String!, $number: Int!) {
+              user(login: $login) {
+                projectV2(number: $number) {
+                  id
+                  field(name: "Status") {
+                    ... on ProjectV2SingleSelectField { id options { id name } }
+                  }
+                }
+              }
+            }' -f login="$PROJECT_OWNER" -F number="$PROJECT_NUMBER")
+          project_id=$(jq -r '.data.user.projectV2.id' <<<"$project")
+          field_id=$(jq -r '.data.user.projectV2.field.id' <<<"$project")
+          # "In progress", "In Progress" and "in-progress" are the same column.
+          option() {
+            jq -r --arg want "$1" '.data.user.projectV2.field.options[]
+              | select((.name | ascii_downcase | gsub("[^a-z]"; "")) == ($want | ascii_downcase | gsub("[^a-z]"; "")))
+              | .id' <<<"$project" | head -1
+          }
+
+          # Puts issue $1 (a node id) on the board and sets its Status to $2.
+          move() {
+            local option_id item_id
+            option_id=$(option "$2")
+            if [[ -z "$option_id" ]]; then
+              echo "::error::the project's Status field has no \"$2\" option"
+              exit 1
+            fi
+            item_id=$(gh api graphql -f query='
+              mutation($project: ID!, $content: ID!) {
+                addProjectV2ItemById(input: {projectId: $project, contentId: $content}) { item { id } }
+              }' -f project="$project_id" -f content="$1" --jq '.data.addProjectV2ItemById.item.id')
+            gh api graphql -f query='
+              mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
+                updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field,
+                  value: {singleSelectOptionId: $option}}) { projectV2Item { id } }
+              }' -f project="$project_id" -f item="$item_id" -f field="$field_id" -f option="$option_id" >/dev/null
+            echo "moved to \"$2\""
+          }
+
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            # Every open issue with the label.
+            GH_TOKEN="$REPO_TOKEN" gh issue list --repo "$GITHUB_REPOSITORY" --state open --label "$LABEL" \
+              --limit 500 --json id,number --jq '.[] | "\(.id) \(.number)"' |
+            while read -r id number; do
+              echo -n "#$number: "
+              move "$id" "In progress"
+            done
+            exit 0
+          fi
+
+          echo -n "#$ISSUE_NUMBER ($ACTION): "
+          case "$ACTION" in
+            labeled|reopened) move "$ISSUE_ID" "In progress" ;;
+            unlabeled) move "$ISSUE_ID" "Todo" ;;
+            closed) move "$ISSUE_ID" "Done" ;;
+          esac
