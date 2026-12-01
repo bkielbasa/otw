@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A minute to close Firefox: a kernel heap that walked its free list on every free](2026-12-01-firefox-linger-kernel-heap.md) (#82, #93)
 - [Ctrl+L, then a URL in the page: a lock that a hundred threads took turns not giving up](2026-12-01-ctrl-l-and-the-process-lock.md) (#79)
 - [Black wizard pictures and "Browse?": the three small gaps behind Firefox's setup wizard](2026-12-01-firefox-wizard-black-bitmaps.md) (#81)
 - [Empty about:support in one runner, full in the other: a debugging switch left on, and a page Firefox refuses to show](2026-12-01-two-runners-one-stub.md) (#69)
