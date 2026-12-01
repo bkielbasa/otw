@@ -870,6 +870,31 @@ fn the_first_account_is_made_on_a_computer_without_any() {
 }
 
 #[test]
+fn a_shortcut_on_the_old_and_the_public_desktop_shows_once() {
+    // Issue #96: the image puts the App Center's shortcut on both the
+    // desktop of a drive without accounts and the public one.
+    let mut f = fixture("one-app-center");
+    std::fs::create_dir_all(disk(&f, "Users/Public/Desktop")).unwrap();
+    std::fs::write(disk(&f, "WINDOWS/Desktop/App Center.lnk"), b"link").unwrap();
+    std::fs::write(disk(&f, "Users/Public/Desktop/App Center.lnk"), b"link").unwrap();
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    assert_eq!(f.shell.user().unwrap().user.name, "Alice");
+    // The migration did not give Alice her own copy...
+    assert!(!disk(&f, "Users/Alice/Desktop/App Center.lnk").exists());
+    let count = |f: &Fixture| f.shell.icons.iter().filter(|i| i.label == "App Center").count();
+    assert_eq!(count(&f), 1);
+    // ...and a desktop that has one already (migrated by v0.2.0) shows
+    // the shortcut once too: her own.
+    std::fs::write(disk(&f, "Users/Alice/Desktop/App Center.lnk"), b"link").unwrap();
+    f.shell.refresh();
+    assert_eq!(count(&f), 1);
+    let icon = f.shell.icons.iter().find(|i| i.label == "App Center").unwrap();
+    assert!(matches!(&icon.target, Target::Path(p) if p.iter().any(|s| s == "Alice")), "{:?}", icon.target);
+    end_accounts();
+}
+
+#[test]
 fn logging_off_and_on_again_checks_the_password() {
     let mut f = fixture("log-on");
     with_accounts(&mut f);

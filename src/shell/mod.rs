@@ -1585,8 +1585,15 @@ impl Shell {
         }
         let common = self.places.common_desktop.clone().filter(|_| self.volume.as_ref().is_some_and(Volume::writable));
         let dirs: Vec<VolPath> = self.desktop_dir().into_iter().chain(common).collect();
+        // A name on both the user's and the public desktop shows once, the
+        // user's, as Explorer merges the two.
+        let mut shown: Vec<String> = Vec::new();
         for (volume, dir) in dirs.iter().filter_map(|d| Some((self.volume.as_ref()?, d.clone()))) {
             for entry in volume.list(&dir).unwrap_or_default() {
+                if shown.iter().any(|n| n.eq_ignore_ascii_case(&entry.name)) {
+                    continue;
+                }
+                shown.push(entry.name.clone());
                 let label = if extension(&entry.name) == "LNK" {
                     stem(&entry.name).to_string()
                 } else {

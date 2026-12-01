@@ -13,7 +13,7 @@ use crate::platform::prelude::*;
 
 use std::path::Path;
 
-use super::profile::{Folders, COMMON_START_MENU};
+use super::profile::{Folders, COMMON_DESKTOP, COMMON_START_MENU};
 use super::token::Token;
 use crate::win32::crt;
 
@@ -111,6 +111,28 @@ pub fn merge_into(from: &Path, to: &Path) -> std::io::Result<usize> {
     Ok(moved)
 }
 
+/// Remove the files of `from` that `shared` has too, by the same name and
+/// with the same bytes: what every user sees already need not be anyone's
+/// own copy. Returns how many went.
+pub fn drop_shared_copies(from: &Path, shared: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return 0;
+    };
+    let mut dropped = 0;
+    for entry in entries.filter_map(Result::ok) {
+        let source = entry.path();
+        if !source.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let same = find(shared, &name).filter(|s| s.is_file()).is_some_and(|s| std::fs::read(&s).ok() == std::fs::read(&source).ok());
+        if same && std::fs::remove_file(&source).is_ok() {
+            dropped += 1;
+        }
+    }
+    dropped
+}
+
 /// Give the first administrator what the drive had before it had users.
 /// Returns what was moved, for the log.
 pub fn adopt_legacy(token: &Token) -> Vec<String> {
@@ -124,6 +146,13 @@ pub fn adopt_legacy(token: &Token) -> Vec<String> {
         };
         if !from_host.is_dir() {
             continue;
+        }
+        // A shortcut the image put on both the old desktop and the public
+        // one (the App Center's) would show twice on the new desktop.
+        if from.eq_ignore_ascii_case("C:\\WINDOWS\\Desktop") {
+            if let Some(public) = crt::host_path(COMMON_DESKTOP.as_bytes()) {
+                drop_shared_copies(&from_host, &public);
+            }
         }
         match merge_into(&from_host, &to_host) {
             Ok(0) => {}
@@ -180,6 +209,29 @@ mod tests {
         // The old folder is left, empty.
         assert!(from.is_dir());
         assert_eq!(std::fs::read_dir(&from).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copies_of_shared_files_are_dropped_others_stay() {
+        let root = std::env::temp_dir().join(format!("otw-migrate-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (old, public) = (root.join("old"), root.join("public"));
+        std::fs::create_dir_all(old.join("App Center.lnk.d")).unwrap();
+        std::fs::create_dir_all(&public).unwrap();
+        // The image's App Center shortcut, on both desktops (issue #96).
+        std::fs::write(old.join("App Center.lnk"), b"same link").unwrap();
+        std::fs::write(public.join("app center.LNK"), b"same link").unwrap();
+        // The same name with other bytes is the user's own: kept.
+        std::fs::write(old.join("Notes.txt"), b"mine").unwrap();
+        std::fs::write(public.join("Notes.txt"), b"everyone's").unwrap();
+        std::fs::write(old.join("only-mine.txt"), b"x").unwrap();
+        assert_eq!(drop_shared_copies(&old, &public), 1);
+        assert!(!old.join("App Center.lnk").exists());
+        assert!(old.join("Notes.txt").is_file() && old.join("only-mine.txt").is_file());
+        assert!(old.join("App Center.lnk.d").is_dir(), "folders are left alone");
+        assert!(public.join("app center.LNK").is_file());
+        assert_eq!(drop_shared_copies(&root.join("missing"), &public), 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 
