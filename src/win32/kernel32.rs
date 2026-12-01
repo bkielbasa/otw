@@ -1193,7 +1193,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let to = read_cstr(memory, args[1]);
             let from_op = if name == "MoveFileA" { FileOp::Delete } else { FileOp::Read };
             let moving = name == "MoveFileA";
-            let fail_if_exists = args[2] != 0;
+            // MoveFileA has two arguments; only CopyFileA has bFailIfExists.
+            let fail_if_exists = !moving && args.get(2).is_some_and(|&a| a != 0);
             // Moved or copied (whole, on the bare-metal kernel) without
             // the process's lock (`slow`): Ok(done), Err(error code).
             let paths = crt::Paths::of(ctx);
@@ -1756,6 +1757,28 @@ mod tests {
         assert_eq!(mkdir("C:\\Users\\U\\AppData\\Local\\Temp\\nsa1.tmp").0, 1);
         assert!(root.join("Users/U/AppData/Local/Temp/nsa1.tmp").is_dir());
         assert_eq!(mkdir("C:\\Program Files"), (0, 5), "not there, and not the user's to make");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn move_file_takes_two_arguments_and_copy_file_three() {
+        // IE5's setup calls MoveFileA with its two arguments only; reading a
+        // third (CopyFileA's bFailIfExists) went past the argument list.
+        let root = std::env::temp_dir().join(format!("otw-kernel32-move-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+        std::fs::write(root.join("a.txt"), b"a").unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let ctx = ApiContext::default();
+        let mut memory = Small(Default::default());
+        let _ = memory.write_bytes(0x100, b"C:\\a.txt\0");
+        let _ = memory.write_bytes(0x200, b"C:\\b.txt\0");
+        let _ = memory.write_bytes(0x300, b"C:\\c.txt\0");
+        assert_eq!(dispatch(&ctx, &mut memory, "MoveFileA", &[0x100, 0x200]).unwrap().value, 1);
+        assert!(root.join("b.txt").is_file() && !root.join("a.txt").exists());
+        assert_eq!(dispatch(&ctx, &mut memory, "CopyFileA", &[0x200, 0x300, 0]).unwrap().value, 1);
+        assert_eq!(dispatch(&ctx, &mut memory, "CopyFileA", &[0x200, 0x300, 1]).unwrap().value, 0, "bFailIfExists");
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }
