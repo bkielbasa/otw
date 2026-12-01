@@ -400,6 +400,52 @@ struct Runner {
     recent: RefCell<alloc::collections::VecDeque<usize>>,
 }
 
+/// A thread's own stack, [low, high), as a call made without the process's
+/// lock may use it (`Runner::lockless_call`): pages mapped (and, to write,
+/// writable) already; nothing else.
+struct StackMemory<'a> {
+    space: &'a AddressSpace,
+    low: u64,
+    high: u64,
+}
+
+impl StackMemory<'_> {
+    fn within(&self, va: u64, len: usize) -> bool {
+        va >= self.low && va.checked_add(len as u64).is_some_and(|end| end <= self.high)
+    }
+}
+
+impl otw_vm::win32::lockless::Memory for StackMemory<'_> {
+    fn read(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+        if !self.within(va, len) {
+            return None;
+        }
+        let mut bytes = vec![0u8; len];
+        self.space.read(va, &mut bytes).then_some(bytes)
+    }
+
+    fn write(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+        if !self.within(va, bytes.len()) {
+            return None;
+        }
+        // Every page writable first: nothing is written unless all is.
+        let mut page = va & !(PAGE - 1);
+        while page < va + bytes.len() as u64 {
+            self.space.translate_writable(page)?;
+            page += PAGE;
+        }
+        let mut done = 0;
+        while done < bytes.len() {
+            let at = va + done as u64;
+            let pointer = self.space.translate_writable(at)?;
+            let n = (bytes.len() - done).min(4096 - (at & 0xFFF) as usize);
+            unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr().add(done), pointer, n) };
+            done += n;
+        }
+        Some(())
+    }
+}
+
 /// What the subsystem sees of the program (`GuestMemory`), while it runs a
 /// system call made with `regs`.
 struct NativeMemory<'a> {
@@ -546,12 +592,20 @@ impl Runner {
                     log!("OTW kernel: [lock] program code entered without the lock, in {:?}", crate::profile::name(crate::sched::current().tag));
                 }
             }
-            user::run(regs);
-            let vector = regs.vector as u8;
-            if vector == arch::TIMER_VECTOR {
-                // Another task wanted this CPU.
-                crate::sched::yield_now();
-            }
+            let vector = loop {
+                user::run(regs);
+                let vector = regs.vector as u8;
+                if vector == arch::TIMER_VECTOR {
+                    // Another task wanted this CPU.
+                    crate::sched::yield_now();
+                }
+                // A call that needs nothing of the process (a clock): answered
+                // without taking the lock, back to program code (#102).
+                if vector == arch::SYSTEM_CALL_VECTOR && self.lockless_call(regs) {
+                    continue;
+                }
+                break vector;
+            };
             // Nothing of the process's own (its state, its RefCells: not
             // thread-safe) is touched before the lock is taken again:
             // another thread of the process may be in the subsystem, in
@@ -592,6 +646,47 @@ impl Runner {
                 return stop;
             }
         }
+    }
+
+    /// A 64-bit program's call that needs nothing of the process
+    /// (`win32::lockless`: a clock, random bytes), answered without the
+    /// process's lock: true if it was (the thread goes back to program
+    /// code), false to make it the usual way. Only what never changes
+    /// while the program runs (its imports, whether it is 64-bit) and the
+    /// thread's own stack are touched: no RefCell of the process, no page
+    /// made or copied.
+    fn lockless_call(&self, regs: &mut UserRegs) -> bool {
+        if !self.x64 {
+            return false;
+        }
+        let thunk = regs.rip.wrapping_sub(2);
+        let index = thunk.wrapping_sub(THUNK_BASE as u64) / THUNK_STRIDE as u64;
+        let Some(entry) = self.entries.get(index as usize).filter(|e| e.thunk_va as u64 == thunk) else { return false };
+        let Some(name) = entry.name.as_str() else { return false };
+        if !otw_vm::win32::lockless::handles(&entry.dll, name) {
+            return false;
+        }
+        // The thread's stack (its TEB's StackLimit..StackBase): the only
+        // memory such a call reads or writes (no other thread frees it
+        // while this one is in a call).
+        let teb = crate::sched::current().gs_base;
+        let mut word = [0u8; 16];
+        if teb == 0 || !self.space.read(teb + 8, &mut word) {
+            return false;
+        }
+        let base = u64::from_le_bytes(word[..8].try_into().unwrap());
+        let limit = u64::from_le_bytes(word[8..].try_into().unwrap());
+        let mut memory = StackMemory { space: &self.space, low: limit, high: base };
+        let esp = regs.rsp;
+        let Some(return_address) = otw_vm::win32::lockless::Memory::read(&mut memory, esp, 8).map(|b| u64::from_le_bytes(b.try_into().unwrap())) else {
+            return false;
+        };
+        let args = [regs.rcx, regs.rdx, regs.r8, regs.r9];
+        let Some(value) = otw_vm::win32::lockless::call(name, &args, &mut memory) else { return false };
+        regs.rax = value;
+        regs.rsp = esp + 8;
+        regs.rip = return_address;
+        true
     }
 
     /// Carry out a `sgdt`, `sidt`, `sldt`, `str` or `smsw` that faulted

@@ -70,6 +70,7 @@ pub mod inf;
 pub mod kernel32;
 pub mod keystate;
 pub mod kobj;
+pub mod lockless;
 pub mod locks;
 pub mod shares;
 pub mod slow;

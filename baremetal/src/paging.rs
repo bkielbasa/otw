@@ -526,6 +526,15 @@ impl AddressSpace {
         (value & PRESENT != 0).then(|| (to_virtual(value & ADDRESS) + (address & 0xFFF)) as *mut u8)
     }
 
+    /// Where the kernel may write the byte at `address` without changing
+    /// the page tables: mapped and writable already (not a page shared
+    /// copy-on-write). What a call made without the process's lock uses.
+    pub fn translate_writable(&self, address: u64) -> Option<*mut u8> {
+        let entry = self.entry(address, false)?;
+        let value = unsafe { *entry };
+        (value & PRESENT != 0 && value & WRITABLE != 0 && !needs_copy(value)).then(|| (to_virtual(value & ADDRESS) + (address & 0xFFF)) as *mut u8)
+    }
+
     pub fn is_mapped(&self, address: u64) -> bool {
         self.translate(address).is_some()
     }

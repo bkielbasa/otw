@@ -1,0 +1,192 @@
+//! Calls that need nothing of the process's state — the clocks, a time
+//! conversion, random bytes — answered without the process's lock (#102).
+//!
+//! Every call a program makes takes its process's lock. Firefox makes tens
+//! of thousands a second that touch nothing of the process (`timeGetTime`,
+//! `GetSystemTime`, `SystemTimeToFileTime`, `ProcessPrng`: a quarter of its
+//! main process's calls during its first run), and each one that found the
+//! lock held waited for it. The bare-metal kernel answers these with the
+//! lock not taken, from the thread that made the call: they read the
+//! machine's clock, and read or write only the caller's own memory,
+//! through [`Memory`] (which answers only for memory the call may touch
+//! without the lock: the thread's own stack). Whatever they cannot do so
+//! (another place in memory, a date out of range) goes the usual way,
+//! with the lock, and nothing was done yet.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+/// The program's memory, as a call without the lock may use it: `None`
+/// where it may not (the call then goes the usual way).
+pub trait Memory {
+    fn read(&mut self, va: u64, len: usize) -> Option<Vec<u8>>;
+    fn write(&mut self, va: u64, bytes: &[u8]) -> Option<()>;
+}
+
+/// The calls answered without the lock.
+const CALLS: &[&str] = &[
+    "timeGetTime",
+    "GetTickCount",
+    "GetTickCount64",
+    "GetSystemTimeAsFileTime",
+    "GetSystemTimePreciseAsFileTime",
+    "GetSystemTime",
+    "SystemTimeToFileTime",
+    "ProcessPrng",
+];
+
+/// The DLLs those come from (a program's own DLL of the same name is not
+/// one: its imports are bound to its code, not to the system).
+fn system_dll(dll: &str) -> bool {
+    let dll = dll.to_ascii_lowercase();
+    dll.starts_with("api-ms-win-")
+        || ["kernel32.dll", "kernelbase.dll", "winmm.dll", "bcryptprimitives.dll", "ntdll.dll"].contains(&dll.as_str())
+}
+
+/// Whether `dll!name` is answered without the lock (for a 64-bit program).
+pub fn handles(dll: &str, name: &str) -> bool {
+    CALLS.contains(&name) && system_dll(dll)
+}
+
+/// A SYSTEMTIME as a FILETIME, None for a date Windows refuses (year
+/// 1601-30827, month 1-12, day 1-31).
+pub fn system_time_to_filetime(bytes: &[u8]) -> Option<u64> {
+    let f = |i: usize| u16::from_le_bytes([bytes[i * 2], bytes[i * 2 + 1]]) as i64;
+    let (year, month, day) = (f(0), f(1), f(3));
+    if !(1601..=30827).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    let secs = days * 86400 + f(4) * 3600 + f(5) * 60 + f(6);
+    Some(((secs + 11_644_473_600) as u64) * 10_000_000 + f(7) as u64 * 10_000)
+}
+
+/// The most random bytes one call asks for without the lock.
+const RANDOM_MAX: usize = 4096;
+
+/// Answer `name(args)` (a 64-bit program's call: the value for RAX), or
+/// None: the call goes the usual way, with the lock (nothing was done).
+pub fn call(name: &str, args: &[u64], memory: &mut dyn Memory) -> Option<u64> {
+    let arg = |i: usize| args.get(i).copied();
+    match name {
+        "timeGetTime" | "GetTickCount" => Some(crate::win32::clock::uptime_ms() & 0xFFFF_FFFF),
+        "GetTickCount64" => Some(crate::win32::clock::uptime_ms()),
+        "GetSystemTimeAsFileTime" | "GetSystemTimePreciseAsFileTime" => {
+            memory.write(arg(0)?, &crate::win32::clock::now_filetime().to_le_bytes())?;
+            Some(0)
+        }
+        "GetSystemTime" => {
+            let now = crate::win32::clock::SystemTime::of_us(crate::win32::clock::now_us());
+            memory.write(arg(0)?, &now.to_bytes())?;
+            Some(0)
+        }
+        "SystemTimeToFileTime" => {
+            let bytes = memory.read(arg(0)?, 16)?;
+            // (A date it refuses sets the last error: the usual way.)
+            let value = system_time_to_filetime(&bytes)?;
+            memory.write(arg(1)?, &value.to_le_bytes())?;
+            Some(1)
+        }
+        "ProcessPrng" => {
+            let (buffer, length) = (arg(0)?, arg(1)? as usize);
+            if length > RANDOM_MAX {
+                return None;
+            }
+            let mut bytes = vec![0u8; length];
+            crate::win32::nt::fill_random(&mut bytes, buffer as u32);
+            memory.write(buffer, &bytes)?;
+            Some(1)
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use std::collections::BTreeMap;
+
+    /// Memory the call may use from `start` (to 0x10000), like a thread's
+    /// stack; elsewhere it may not.
+    struct Stack(BTreeMap<u64, u8>, u64);
+
+    impl Memory for Stack {
+        fn read(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+            (va >= self.1 && va + len as u64 <= 0x10000).then(|| (0..len as u64).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+            if va < self.1 || va + bytes.len() as u64 > 0x10000 {
+                return None;
+            }
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u64, b);
+            }
+            Some(())
+        }
+    }
+
+    impl Stack {
+        fn u64(&mut self, va: u64) -> u64 {
+            u64::from_le_bytes(self.read(va, 8).unwrap().try_into().unwrap())
+        }
+    }
+
+    #[test]
+    fn only_system_calls_that_touch_nothing_of_the_process_go_without_the_lock() {
+        assert!(handles("WINMM.dll", "timeGetTime"));
+        assert!(handles("api-ms-win-core-sysinfo-l1-2-0.dll", "GetSystemTimeAsFileTime"));
+        assert!(handles("bcryptprimitives.dll", "ProcessPrng"));
+        assert!(!handles("KERNEL32.dll", "PeekMessageW"));
+        assert!(!handles("KERNEL32.dll", "WakeByAddressSingle"), "it changes the process's wait state");
+        assert!(!handles("mozglue.dll", "GetTickCount"));
+    }
+
+    #[test]
+    fn the_clocks_answer_as_the_usual_calls_do() {
+        let mut memory = Stack(BTreeMap::new(), 0x8000);
+        let ticks = call("GetTickCount64", &[], &mut memory).unwrap();
+        assert!(ticks.abs_diff(crate::win32::clock::uptime_ms()) < 1000);
+        assert_eq!(call("timeGetTime", &[], &mut memory).unwrap() >> 32, 0);
+        assert_eq!(call("GetSystemTimeAsFileTime", &[0x9000], &mut memory), Some(0));
+        let filetime = memory.u64(0x9000);
+        assert!(filetime.abs_diff(crate::win32::clock::now_filetime()) < 10_000_000 * 5);
+        // GetSystemTime, then SystemTimeToFileTime of it: the same moment
+        // (to the millisecond SYSTEMTIME keeps).
+        assert_eq!(call("GetSystemTime", &[0x9100], &mut memory), Some(0));
+        assert_eq!(call("SystemTimeToFileTime", &[0x9100, 0x9200], &mut memory), Some(1));
+        assert!(memory.u64(0x9200).abs_diff(filetime) < 10_000_000 * 5);
+    }
+
+    #[test]
+    fn a_date_or_a_place_it_may_not_use_goes_the_usual_way_untouched() {
+        let mut memory = Stack(BTreeMap::new(), 0x8000);
+        // 1 January 2000, 00:00:00.000 UTC.
+        let date: Vec<u8> = [2000u16, 1, 6, 1, 0, 0, 0, 0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        memory.write(0x9000, &date);
+        assert_eq!(call("SystemTimeToFileTime", &[0x9000, 0x9100], &mut memory), Some(1));
+        assert_eq!(memory.u64(0x9100), 125_911_584_000_000_000);
+        // Month 13: the usual call sets ERROR_INVALID_PARAMETER.
+        memory.write(0x9002, &13u16.to_le_bytes());
+        assert_eq!(call("SystemTimeToFileTime", &[0x9000, 0x9200], &mut memory), None);
+        assert_eq!(memory.u64(0x9200), 0, "nothing written");
+        // Off the stack (a heap buffer): the usual way.
+        assert_eq!(call("GetSystemTimeAsFileTime", &[0x1000], &mut memory), None);
+        assert_eq!(call("ProcessPrng", &[0x1000, 16], &mut memory), None);
+        // Random bytes on the stack; too many: the usual way.
+        assert_eq!(call("ProcessPrng", &[0x9300, 32], &mut memory), Some(1));
+        assert_ne!(memory.read(0x9300, 32).unwrap(), vec![0; 32]);
+        assert_eq!(call("ProcessPrng", &[0x8000, RANDOM_MAX as u64 + 1], &mut memory), None);
+        assert_eq!(call("PeekMessageW", &[0, 0, 0, 0], &mut memory), None);
+    }
+}

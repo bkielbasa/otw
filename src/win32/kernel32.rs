@@ -1522,20 +1522,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let bytes = memory
                 .read_bytes(args[0], 16)
                 .unwrap_or_else(|| vec![0; 16]);
-            let f = |i: usize| u16::from_le_bytes([bytes[i * 2], bytes[i * 2 + 1]]) as i64;
-            let (year, month, day) = (f(0), f(1), f(3));
-            if !(1601..=30827).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+            let Some(value) = crate::win32::lockless::system_time_to_filetime(&bytes) else {
                 set_error(ctx, 87);
                 return ok(0);
-            }
-            let y = if month <= 2 { year - 1 } else { year };
-            let era = y.div_euclid(400);
-            let yoe = y - era * 400;
-            let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-            let days = era * 146097 + doe - 719468;
-            let secs = days * 86400 + f(4) * 3600 + f(5) * 60 + f(6);
-            let value = ((secs + 11_644_473_600) as u64) * 10_000_000 + f(7) as u64 * 10_000;
+            };
             write_filetime(memory, args[1], value);
             ok(1)
         }
