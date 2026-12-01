@@ -63,13 +63,25 @@ pub const CP1252: [(u16, u8); 16] = [
     (0x0178, 0x9F), // Ÿ
 ];
 
+/// Windows-1252 characters whose own byte `SYMBOLS` holds, at bytes
+/// Windows-1252 leaves undefined: the font draws them there. NSIS's
+/// "Browse…" buttons and the like keep their ellipsis.
+pub const MOVED: [(u16, u8); 1] = [
+    (0x2026, 0x8D), // …
+];
+
+/// Every character the ANSI code page has above Latin-1, with its byte.
+fn extra() -> impl Iterator<Item = &'static (u16, u8)> {
+    SYMBOLS.iter().chain(CP1252.iter()).chain(MOVED.iter())
+}
+
 pub fn wide_to_ansi(units: &[u16]) -> Vec<u8> {
     units
         .iter()
         .filter(|&&unit| unit != 0xFEFF) // byte-order mark / zero-width no-break space
         .map(|&unit| match unit {
             0..=0xFF => unit as u8,
-            _ => SYMBOLS.iter().chain(CP1252.iter()).find(|(c, _)| *c == unit).map(|(_, b)| *b).unwrap_or_else(|| {
+            _ => extra().find(|(c, _)| *c == unit).map(|(_, b)| *b).unwrap_or_else(|| {
                 if std::env::var_os("OTW_TRACE_UNMAPPED").is_some() {
                     eprintln!("[unicode] no ANSI form for U+{unit:04X}");
                 }
@@ -92,7 +104,7 @@ pub fn string_to_ansi(text: &str) -> Vec<u8> {
 pub fn ansi_to_wide(bytes: &[u8]) -> Vec<u16> {
     bytes
         .iter()
-        .map(|&byte| SYMBOLS.iter().chain(CP1252.iter()).find(|(_, b)| *b == byte).map(|(c, _)| *c).unwrap_or(byte as u16))
+        .map(|&byte| extra().find(|(_, b)| *b == byte).map(|(c, _)| *c).unwrap_or(byte as u16))
         .collect()
 }
 
@@ -1638,6 +1650,10 @@ mod tests {
     fn text_converts_through_latin_1() {
         assert_eq!(wide_to_ansi(&"Grüße €".encode_utf16().collect::<Vec<_>>()), b"Gr\xfc\xdfe ?");
         assert_eq!(ansi_to_wide(b"A\xe9"), vec![0x41, 0xE9]);
+        // The ellipsis of NSIS's "Browse…" keeps its character.
+        let browse: Vec<u16> = "Browse\u{2026}".encode_utf16().collect();
+        assert_eq!(wide_to_ansi(&browse), b"Browse\x8d");
+        assert_eq!(ansi_to_wide(&wide_to_ansi(&browse)), browse);
         assert_eq!(logfont_a_to_w(&logfont_w_to_a(&{
             let mut font = vec![0u8; 92];
             font[28] = b'T';

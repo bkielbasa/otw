@@ -1176,9 +1176,37 @@ pub fn font_faces() -> &'static [FontFace] {
         let mut faces = parse_font(FONT_BLOB);
         for face in &mut faces {
             draw_symbols(face);
+            draw_ellipsis(face);
         }
         faces
     })
+}
+
+/// The ellipsis (`unicode::MOVED`'s byte for U+2026): three of the face's
+/// full stops, side by side.
+fn draw_ellipsis(face: &mut FontFace) {
+    let Some(&(_, byte)) = crate::win32::unicode::MOVED.iter().find(|(c, _)| *c == 0x2026) else {
+        return;
+    };
+    let dot = face.glyph(b'.');
+    let (width, height) = (dot.advance, face.height);
+    let advance = width * 3;
+    let stride = (advance as usize).div_ceil(8);
+    let mut bits = vec![0u8; stride * height as usize];
+    for copy in 0..3 {
+        for y in 0..height {
+            for x in 0..width {
+                if face.pixel(b'.', x, y) {
+                    let at = copy * width + x;
+                    bits[y as usize * stride + at as usize / 8] |= 0x80 >> (at % 8);
+                }
+            }
+        }
+    }
+    let index = (byte - 32) as usize;
+    if index < face.glyphs.len() {
+        face.glyphs[index] = Glyph { advance, stride, bits };
+    }
 }
 
 /// Draw the symbols of `unicode::SYMBOLS` (triangles, crosses, plus signs)
@@ -1357,6 +1385,17 @@ mod tests {
         assert_eq!(area, 100 - 36);
         assert!(!region.contains(5, 5));
         assert!(region.contains(1, 5));
+    }
+
+    #[test]
+    fn every_face_draws_the_ellipsis_as_three_full_stops() {
+        for face in font_faces() {
+            let dot = face.advance(b'.');
+            assert_eq!(face.advance(0x8D), dot * 3);
+            let lit = |byte: u8, width: i32| (0..face.height).flat_map(|y| (0..width).map(move |x| (x, y))).filter(|&(x, y)| face.pixel(byte, x, y)).count();
+            assert!(lit(b'.', dot) > 0);
+            assert_eq!(lit(0x8D, dot * 3), lit(b'.', dot) * 3);
+        }
     }
 
     #[test]
