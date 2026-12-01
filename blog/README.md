@@ -1,8 +1,27 @@
 # OTW blog
 
-Write-ups of interesting findings made while building OTW: surprising root
-causes, how real Windows programs and real hardware actually behave, and the
-debugging techniques that found them. One post per finding, newest first.
+Write-ups of findings made while building OTW, an operating system in Rust
+that boots on bare metal and runs unmodified Windows programs by
+reimplementing the Win32 API. Each post covers one finding: the symptom, how
+it was tracked down, the root cause, the fix, and what it teaches. They are
+written for readers who know Windows or OS internals but not OTW, and every
+detail comes from the project's issues, commits and code.
+
+One Markdown file per finding, named `YYYY-MM-DD-short-slug.md` after the
+date of the fixing commit, with `title`, `date`, `issue` and `tags` in the
+front matter.
 
 ## Posts
 
+- [What Firefox's real installer needed: UPX, _EH_prolog, an unquoted space and a newline default](2026-11-30-firefox-installer.md) (#9)
+- [Eight copies of xul.dll: how a 3 GiB machine panicked, and copy-on-write pages fixed it](2026-11-30-copy-on-write-xul.md) (#77)
+- [A Windows 95 address in a 64-bit Firefox: why KERNEL32 needs real export tables](2026-11-30-kernel32-at-0xbff70000.md) (#78)
+- [No key was dropped: GetKeyState, MsgWaitForMultipleObjects, and two Firefox input bugs that weren't where they looked](2026-11-30-getkeystate-and-msgwait.md) (#70, #71)
+- [Running Firefox's Windows sandbox for real: tokens, a broker that patches NTDLL, and the road from level 7 to 9](2026-11-30-firefox-sandbox-level-9.md) (#10, #67)
+- [A software Direct3D 11: a DXBC interpreter, a depth buffer that cleared to zero, and 55,719 WaitForVBlank calls](2026-11-30-software-d3d11-and-waitforvblank.md) (#7)
+- [An HD Audio codec that answered only once: RINTCNT, RIRBSTS and QEMU's controller](2026-11-30-hda-qemu-rintcnt.md) (#6)
+- [Writing a Bluetooth host with no Bluetooth adapter: sans-I/O, packet traces and SMP's byte-order trap](2026-11-30-bluetooth-without-an-adapter.md) (#13)
+- [Running CoreCLR: IL-only DLLs, and a 2 TiB section mapped twice](2026-11-30-dotnet-il-only-and-sec-reserve.md)
+- [When CreateProcess stopped blocking: the bugs a synchronous child had been hiding](2026-11-29-createprocess-alongside.md) (#3)
+- [4.4 seconds per keystroke: a log window that logged itself, and a lock the desktop always lost](2026-11-29-a-log-that-logs-itself.md) (#1)
+- [XCHG is always atomic, except in Unicorn: lost wake-ups in a multi-CPU emulator](2026-11-26-unicorn-xchg-not-atomic.md)
