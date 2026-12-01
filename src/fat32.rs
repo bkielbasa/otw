@@ -16,7 +16,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use alloc::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     format,
     string::{String, ToString},
     sync::Arc,
@@ -144,6 +144,27 @@ struct LfnSlot {
 
 /// A parsed, read-only FAT32 volume. The volume is shared so host-side UI
 /// can keep it alive without borrowing from a temporary buffer.
+/// Directories as read from the volume, by first cluster: every path
+/// looked up walks the directories from the root, and a program's file
+/// calls look up the same deep paths again and again (Firefox's profile,
+/// a dozen folders down: each call read and decoded every one of them, and
+/// its threads waited for the call). Forgotten whenever something is
+/// written (`write::Writing`).
+#[derive(Default)]
+struct Directories {
+    by_cluster: BTreeMap<u32, Arc<Vec<(Fat32Entry, write::Place)>>>,
+    /// Counts the writes begun and ended: what was read while one went on
+    /// (or across one) is not kept.
+    generation: u64,
+    /// Writes going on now.
+    writing: usize,
+}
+
+impl Directories {
+    /// How many directories are kept at most.
+    const KEPT: usize = 256;
+}
+
 #[derive(Clone)]
 pub struct Fat32FileSystem {
     volume: Arc<dyn Volume>,
@@ -161,6 +182,9 @@ pub struct Fat32FileSystem {
     fsinfo_sector: u32,
     /// What writers share: one writes at a time.
     writer: Arc<std::sync::Mutex<write::WriteState>>,
+    /// Directories read, kept until something is written (see
+    /// [`Directories`]).
+    directories: Arc<std::sync::Mutex<Directories>>,
     /// The time to put on what is written (Unix seconds).
     clock: fn() -> u64,
 }
@@ -303,6 +327,7 @@ impl Fat32FileSystem {
             volume_label,
             fsinfo_sector: if fsinfo_sector < reserved_sectors { fsinfo_sector } else { 0 },
             writer: Arc::new(std::sync::Mutex::new(write::WriteState::default())),
+            directories: Arc::default(),
             clock: || 0,
         })
     }
@@ -496,6 +521,29 @@ impl Fat32FileSystem {
     /// short entry among the directory's 32-byte slots, and how many long
     /// name slots come before it.
     fn read_directory_at(&self, cluster: u32) -> Result<Vec<(Fat32Entry, write::Place)>, Fat32Error> {
+        let generation = {
+            let directories = self.directories.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if directories.writing == 0 {
+                if let Some(entries) = directories.by_cluster.get(&cluster) {
+                    return Ok(entries.as_ref().clone());
+                }
+            }
+            directories.generation
+        };
+        let entries = self.read_directory_from_volume(cluster)?;
+        let mut directories = self.directories.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Not while something is written, nor if something was meanwhile
+        // (what was read may be from before).
+        if directories.writing == 0 && directories.generation == generation {
+            if directories.by_cluster.len() >= Directories::KEPT {
+                directories.by_cluster.clear();
+            }
+            directories.by_cluster.insert(cluster, Arc::new(entries.clone()));
+        }
+        Ok(entries)
+    }
+
+    fn read_directory_from_volume(&self, cluster: u32) -> Result<Vec<(Fat32Entry, write::Place)>, Fat32Error> {
         let mut entries = Vec::new();
         let mut slot = 0u32;
         let mut lfn: Vec<Option<LfnSlot>> = vec![None; 20];

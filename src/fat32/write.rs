@@ -34,6 +34,35 @@ pub(super) struct WriteState {
     fsinfo_cleared: bool,
 }
 
+/// The writer's state while it writes: directories read meanwhile are not
+/// kept (see `Directories`), and none read before is kept once it is done.
+pub(super) struct Writing<'a> {
+    state: std::sync::MutexGuard<'a, WriteState>,
+    directories: &'a std::sync::Mutex<super::Directories>,
+}
+
+impl core::ops::Deref for Writing<'_> {
+    type Target = WriteState;
+    fn deref(&self) -> &WriteState {
+        &self.state
+    }
+}
+
+impl core::ops::DerefMut for Writing<'_> {
+    fn deref_mut(&mut self) -> &mut WriteState {
+        &mut self.state
+    }
+}
+
+impl Drop for Writing<'_> {
+    fn drop(&mut self) {
+        let mut directories = self.directories.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        directories.by_cluster.clear();
+        directories.generation += 1;
+        directories.writing -= 1;
+    }
+}
+
 /// Where an entry is in its directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Place {
@@ -263,11 +292,19 @@ impl Fat32FileSystem {
         self.sectors_per_cluster as usize * self.bytes_per_sector as usize
     }
 
-    fn lock_writer(&self) -> Result<std::sync::MutexGuard<'_, WriteState>, Fat32Error> {
+    fn lock_writer(&self) -> Result<Writing<'_>, Fat32Error> {
         if !self.volume.writable() {
             return Err(Fat32Error::ReadOnly);
         }
-        let mut state = self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // The directories read so far may change now.
+        {
+            let mut directories = self.directories.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            directories.by_cluster.clear();
+            directories.generation += 1;
+            directories.writing += 1;
+        }
+        let mut state = Writing { state, directories: &self.directories };
         if !state.fsinfo_cleared {
             state.fsinfo_cleared = true;
             // Free count and next free cluster: unknown (others count).
@@ -911,5 +948,65 @@ mod tests {
         let target = fs.list("/Target").unwrap()[0].cluster;
         assert_eq!(fs.list("/Target/Docs").unwrap()[1].cluster, target);
         assert!(fs.rename("/Target", "/Target/Docs/Inside").is_err());
+    }
+
+    /// A volume that counts its reads.
+    struct Counting(MemoryVolume, std::sync::atomic::AtomicUsize);
+
+    impl Volume for Counting {
+        fn size(&self) -> u64 {
+            self.0.size()
+        }
+        fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), Fat32Error> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.0.read_at(offset, buffer)
+        }
+        fn writable(&self) -> bool {
+            true
+        }
+        fn write_at(&self, offset: u64, data: &[u8]) -> Result<(), Fat32Error> {
+            self.0.write_at(offset, data)
+        }
+    }
+
+    #[test]
+    fn directories_looked_up_again_are_not_read_again() {
+        // Every file call walks its path's directories from the root: a
+        // program asking about the same deep path again and again (Firefox,
+        // its profile a dozen folders down) had each one read and decoded
+        // again each time, its threads waiting meanwhile (#79).
+        let volume = Arc::new(Counting(MemoryVolume::new(test_image()), Default::default()));
+        let fs = Fat32FileSystem::from_volume(volume.clone()).unwrap();
+        let reads = || volume.1.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(fs.read_file("/Documents/readme.txt").unwrap(), b"ok\n");
+        let before = reads();
+        for _ in 0..10 {
+            assert!(fs.list("/Documents").unwrap().iter().any(|e| e.name.eq_ignore_ascii_case("readme.txt")));
+        }
+        assert_eq!(reads(), before, "the directories were read again");
+    }
+
+    #[test]
+    fn what_is_written_is_seen_by_lookups_made_before() {
+        // The directories kept are forgotten when something is written:
+        // made, replaced, renamed and removed files show at once.
+        let (_, fs) = writable(test_image());
+        assert!(!names(&fs, "/Documents").contains(&"new.txt".to_string()));
+        fs.write_file("/Documents/new.txt", b"1").unwrap();
+        assert!(names(&fs, "/Documents").contains(&"new.txt".to_string()));
+        assert_eq!(fs.read_file("/Documents/new.txt").unwrap(), b"1");
+        fs.write_file("/Documents/new.txt", b"22").unwrap();
+        assert_eq!(fs.read_file("/Documents/new.txt").unwrap(), b"22");
+        assert_eq!(fs.list("/Documents").unwrap().into_iter().find(|e| e.name == "new.txt").unwrap().size, 2);
+        fs.rename("/Documents/new.txt", "/Documents/old.txt").unwrap();
+        let after = names(&fs, "/Documents");
+        assert!(after.contains(&"old.txt".to_string()) && !after.contains(&"new.txt".to_string()), "{after:?}");
+        fs.create_dir("/Documents/Inside").unwrap();
+        assert!(names(&fs, "/Documents/Inside").is_empty());
+        fs.write_file("/Documents/Inside/a.txt", b"a").unwrap();
+        assert_eq!(names(&fs, "/Documents/Inside"), ["a.txt"]);
+        fs.remove("/Documents/old.txt").unwrap();
+        assert!(!names(&fs, "/Documents").contains(&"old.txt".to_string()));
+        assert!(fs.read_file("/Documents/old.txt").is_err());
     }
 }
