@@ -206,6 +206,22 @@ mod tests {
     use super::*;
     use crate::manifest::parse_manifest;
 
+    /// Mozilla.Firefox 160.0.1 as winget-pkgs has it (installers only):
+    /// one NSIS installer per architecture, URL-encoded spaces in the name.
+    const FIREFOX: &str = "PackageIdentifier: Mozilla.Firefox\nPackageVersion: 160.0.1\nInstallerType: nullsoft\nScope: machine\nInstallers:\n- Architecture: x86\n  InstallerUrl: https://download-installer.cdn.mozilla.net/pub/firefox/releases/160.0.1/win32/en-US/Firefox%20Setup%20160.0.1.exe\n  InstallerSha256: 812E92FD57E53F67A38DE114678AF4A185AA17B095E3D9BB80DDCDE1F5F5E4B4\n- Architecture: x64\n  InstallerUrl: https://download-installer.cdn.mozilla.net/pub/firefox/releases/160.0.1/win64/en-US/Firefox%20Setup%20160.0.1.exe\n  InstallerSha256: 768E29619F3463C157F20C5AB1E4D480ACFB0D84F1A39EE60EF3151FED91CEB2\n- Architecture: arm64\n  InstallerUrl: https://download-installer.cdn.mozilla.net/pub/firefox/releases/160.0.1/win64-aarch64/en-US/Firefox%20Setup%20160.0.1.exe\n  InstallerSha256: EA224E8DD160D007D7B1075A5E129127F551728915DD1800F29EDC27EC9C9145\n";
+
+    #[test]
+    fn firefox_gets_its_64_bit_installer_saved_under_its_real_name() {
+        let m = parse_manifest(FIREFOX).unwrap();
+        let chosen = rank(&m.installers, &Preferences::default());
+        let first = chosen.first().expect("an installer");
+        assert_eq!(first.architecture, Some(Arch::X64));
+        assert_eq!(first.installer_type, "nullsoft");
+        assert!(first.url.contains("/win64/en-US/"), "{}", first.url);
+        // Saved decoded, as the shell then starts it (issue #94).
+        assert_eq!(first.file_name("fallback.bin"), "Firefox Setup 160.0.1.exe");
+    }
+
     fn inst(arch: Option<Arch>, ty: &str, nested: Option<&str>, url: &str) -> Installer {
         Installer {
             architecture: arch,

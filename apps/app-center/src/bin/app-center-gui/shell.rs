@@ -69,7 +69,7 @@ fn check(code: isize, what: &str) -> Result<(), String> {
     if code > 32 {
         Ok(())
     } else {
-        Err(format!("Couldn't open {what} (error {code})"))
+        Err(app_center::util::open_error(what, code))
     }
 }
 
