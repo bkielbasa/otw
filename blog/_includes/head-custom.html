@@ -1,14 +1,39 @@
-<!-- Renders ```mermaid blocks in posts as diagrams (GitHub renders them itself). -->
+<!-- Renders ```mermaid blocks in posts as diagrams (GitHub renders them itself),
+     in Mermaid's dark theme when the reader's system is dark, and again when
+     that setting changes. -->
 <script type="module">
   import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
-  const blocks = document.querySelectorAll("div.language-mermaid, pre > code.language-mermaid");
-  for (const block of blocks) {
-    const box = block.closest("div.language-mermaid") || block.parentElement;
-    const diagram = document.createElement("pre");
-    diagram.className = "mermaid";
-    diagram.textContent = block.textContent;
-    box.replaceWith(diagram);
+
+  const dark = window.matchMedia("(prefers-color-scheme: dark)");
+  const diagrams = [];
+
+  function collect() {
+    for (const block of document.querySelectorAll("div.language-mermaid, pre > code.language-mermaid")) {
+      const box = block.closest("div.language-mermaid") || block.parentElement;
+      const diagram = document.createElement("pre");
+      diagram.className = "mermaid";
+      diagrams.push({ node: diagram, source: block.textContent });
+      box.replaceWith(diagram);
+    }
   }
-  mermaid.initialize({ startOnLoad: false, theme: "neutral" });
-  await mermaid.run();
+
+  async function render() {
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: dark.matches ? "dark" : "default",
+      themeVariables: { fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" },
+    });
+    for (const d of diagrams) {
+      d.node.removeAttribute("data-processed");
+      d.node.textContent = d.source;
+    }
+    await mermaid.run({ nodes: diagrams.map((d) => d.node) });
+  }
+
+  if (document.readyState === "loading") {
+    await new Promise((done) => document.addEventListener("DOMContentLoaded", done, { once: true }));
+  }
+  collect();
+  await render();
+  dark.addEventListener("change", render);
 </script>
