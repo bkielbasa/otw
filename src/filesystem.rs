@@ -138,13 +138,11 @@ impl FileSystem for Fat32FileSystem {
 
     fn info(&self, path: &str) -> Result<FsEntry, FsError> {
         let parts: Vec<&str> = path.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").collect();
-        let Some((name, parent)) = parts.split_last() else {
+        if parts.is_empty() {
             return Ok(FsEntry { directory: true, ..FsEntry::default() });
-        };
-        FileSystem::list(self, &parent.join("/"))?
-            .into_iter()
-            .find(|e| e.name.eq_ignore_ascii_case(name) || e.short_name.eq_ignore_ascii_case(name))
-            .ok_or_else(|| FsError::from(Fat32Error::NotFound(path.into())))
+        }
+        let e = self.entry(path)?;
+        Ok(FsEntry { directory: e.is_directory(), size: e.size as u64, modified: e.modified, name: e.name, short_name: e.short_name })
     }
 
     fn read_file(&self, path: &str) -> Result<Vec<u8>, FsError> {

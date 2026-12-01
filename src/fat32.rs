@@ -148,16 +148,19 @@ struct LfnSlot {
 /// looked up walks the directories from the root, and a program's file
 /// calls look up the same deep paths again and again (Firefox's profile,
 /// a dozen folders down: each call read and decoded every one of them, and
-/// its threads waited for the call). Forgotten whenever something is
-/// written (`write::Writing`).
+/// its threads waited for the call). A write forgets only the directories
+/// it changes (`write::Writing::changing`): forgetting them all made every
+/// lookup after a write read the whole path again, and Firefox's first run
+/// writes several files a record for 1,800 records (#93).
 #[derive(Default)]
 struct Directories {
     by_cluster: BTreeMap<u32, Arc<Vec<(Fat32Entry, write::Place)>>>,
-    /// Counts the writes begun and ended: what was read while one went on
-    /// (or across one) is not kept.
+    /// Counts the changes: what was read from the volume across one is not
+    /// kept (it may be from before).
     generation: u64,
-    /// Writes going on now.
-    writing: usize,
+    /// Directories the writer is changing now (by first cluster): not kept
+    /// until it is done.
+    changing: BTreeSet<u32>,
 }
 
 impl Directories {
@@ -471,6 +474,47 @@ impl Fat32FileSystem {
         Ok(contents)
     }
 
+    /// The entry at `path` (by its name in any case, or its 8.3 alias),
+    /// without listing its directory: asking about one file in a directory
+    /// of thousands (GetFileAttributes, CreateFile) copied all of them.
+    /// The root has none.
+    pub fn entry(&self, path: &str) -> Result<Fat32Entry, Fat32Error> {
+        let components = normalize_path(path);
+        if components.is_empty() {
+            return Err(Fat32Error::InvalidName(path.to_string()));
+        }
+        self.resolve(&components)
+    }
+
+    /// The names of `components` below the directory `directory` as the
+    /// volume spells them (matched in any case, or by 8.3 alias), as far
+    /// as they are there: one walk down, where looking each prefix up
+    /// walked from the root again for every component (a program's file
+    /// call translates its whole path, a dozen folders deep).
+    pub fn spell(&self, directory: &str, components: &[&str]) -> Vec<String> {
+        let mut names = Vec::new();
+        let start = if normalize_path(directory).is_empty() {
+            Ok(self.root_cluster)
+        } else {
+            self.entry(directory).and_then(|e| if e.is_directory() { Ok(e.cluster) } else { Err(Fat32Error::NotADirectory(directory.into())) })
+        };
+        let Ok(mut cluster) = start else { return names };
+        for component in components {
+            let Ok(entries) = self.read_directory_at(cluster) else { break };
+            let Some((entry, _)) = entries.iter().find(|(e, _)| {
+                e.name != "." && e.name != ".." && (e.name.eq_ignore_ascii_case(component) || e.short_name.eq_ignore_ascii_case(component))
+            }) else {
+                break;
+            };
+            names.push(entry.name.clone());
+            if !entry.is_directory() {
+                break;
+            }
+            cluster = entry.cluster;
+        }
+        names
+    }
+
     pub fn list(&self, path: &str) -> Result<Vec<Fat32Entry>, Fat32Error> {
         let components = normalize_path(path);
         let cluster = if components.is_empty() {
@@ -496,9 +540,9 @@ impl Fat32FileSystem {
             modified: 0,
         };
         for (index, component) in components.iter().enumerate() {
-            let entries = self.read_directory(cluster)?;
+            let entries = self.read_directory_at(cluster)?;
             let last = index + 1 == components.len();
-            let Some(entry) = entries.iter().find(|entry| {
+            let Some((entry, _)) = entries.iter().find(|(entry, _)| {
                 entry.name.eq_ignore_ascii_case(component)
                     || entry.short_name.eq_ignore_ascii_case(component)
             }) else {
@@ -514,31 +558,33 @@ impl Fat32FileSystem {
     }
 
     fn read_directory(&self, cluster: u32) -> Result<Vec<Fat32Entry>, Fat32Error> {
-        Ok(self.read_directory_at(cluster)?.into_iter().map(|(entry, _)| entry).collect())
+        Ok(self.read_directory_at(cluster)?.iter().map(|(entry, _)| entry.clone()).collect())
     }
 
     /// A directory's entries, each with where it is: the index of its
     /// short entry among the directory's 32-byte slots, and how many long
-    /// name slots come before it.
-    fn read_directory_at(&self, cluster: u32) -> Result<Vec<(Fat32Entry, write::Place)>, Fat32Error> {
+    /// name slots come before it. Shared, not copied: a lookup in a big
+    /// directory (Firefox's IndexedDB keeps a file per record in one) only
+    /// compares names.
+    fn read_directory_at(&self, cluster: u32) -> Result<Arc<Vec<(Fat32Entry, write::Place)>>, Fat32Error> {
         let generation = {
             let directories = self.directories.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if directories.writing == 0 {
+            if !directories.changing.contains(&cluster) {
                 if let Some(entries) = directories.by_cluster.get(&cluster) {
-                    return Ok(entries.as_ref().clone());
+                    return Ok(entries.clone());
                 }
             }
             directories.generation
         };
-        let entries = self.read_directory_from_volume(cluster)?;
+        let entries = Arc::new(self.read_directory_from_volume(cluster)?);
         let mut directories = self.directories.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Not while something is written, nor if something was meanwhile
-        // (what was read may be from before).
-        if directories.writing == 0 && directories.generation == generation {
+        // Not while the writer changes it, nor if something changed
+        // meanwhile (what was read may be from before).
+        if !directories.changing.contains(&cluster) && directories.generation == generation {
             if directories.by_cluster.len() >= Directories::KEPT {
                 directories.by_cluster.clear();
             }
-            directories.by_cluster.insert(cluster, Arc::new(entries.clone()));
+            directories.by_cluster.insert(cluster, entries.clone());
         }
         Ok(entries)
     }

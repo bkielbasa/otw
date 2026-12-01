@@ -34,8 +34,8 @@ pub(super) struct WriteState {
     fsinfo_cleared: bool,
 }
 
-/// The writer's state while it writes: directories read meanwhile are not
-/// kept (see `Directories`), and none read before is kept once it is done.
+/// The writer's state while it writes: the directories it changes are
+/// forgotten, and not kept again until it is done (see `Directories`).
 pub(super) struct Writing<'a> {
     state: std::sync::MutexGuard<'a, WriteState>,
     directories: &'a std::sync::Mutex<super::Directories>,
@@ -54,12 +54,26 @@ impl core::ops::DerefMut for Writing<'_> {
     }
 }
 
+impl Writing<'_> {
+    /// The directory whose first cluster is `cluster` is about to change
+    /// (its entries, or its clusters given back): forgotten until the
+    /// write is done.
+    fn changing(&self, cluster: u32) {
+        let mut directories = self.directories.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        directories.changing.insert(cluster);
+        directories.by_cluster.remove(&cluster);
+        directories.generation += 1;
+    }
+}
+
 impl Drop for Writing<'_> {
     fn drop(&mut self) {
         let mut directories = self.directories.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        directories.by_cluster.clear();
+        let changed = core::mem::take(&mut directories.changing);
+        for cluster in changed {
+            directories.by_cluster.remove(&cluster);
+        }
         directories.generation += 1;
-        directories.writing -= 1;
     }
 }
 
@@ -297,13 +311,6 @@ impl Fat32FileSystem {
             return Err(Fat32Error::ReadOnly);
         }
         let state = self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        // The directories read so far may change now.
-        {
-            let mut directories = self.directories.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            directories.by_cluster.clear();
-            directories.generation += 1;
-            directories.writing += 1;
-        }
         let mut state = Writing { state, directories: &self.directories };
         if !state.fsinfo_cleared {
             state.fsinfo_cleared = true;
@@ -336,9 +343,9 @@ impl Fat32FileSystem {
     fn find_in(&self, directory: u32, name: &str) -> Result<Option<Found>, Fat32Error> {
         Ok(self
             .read_directory_at(directory)?
-            .into_iter()
+            .iter()
             .find(|(e, _)| e.name != "." && e.name != ".." && (e.name.eq_ignore_ascii_case(name) || e.short_name.eq_ignore_ascii_case(name)))
-            .map(|(entry, place)| Found { entry, place, parent: directory }))
+            .map(|(entry, place)| Found { entry: entry.clone(), place: *place, parent: directory }))
     }
 
     /// The entry at `path` (not the root).
@@ -435,11 +442,12 @@ impl Fat32FileSystem {
         self.set_fat(&changes)
     }
 
-    /// Give a chain's clusters back.
-    fn free_chain(&self, state: &mut WriteState, first: u32) -> Result<(), Fat32Error> {
+    /// Give a chain's clusters back (a directory's too: it is forgotten).
+    fn free_chain(&self, state: &mut Writing<'_>, first: u32) -> Result<(), Fat32Error> {
         if first < 2 {
             return Ok(());
         }
+        state.changing(first);
         let clusters = self.cluster_chain(first)?;
         let changes: Vec<(u32, u32)> = clusters.iter().map(|&c| (c, 0)).collect();
         self.set_fat(&changes)?;
@@ -487,8 +495,10 @@ impl Fat32FileSystem {
         Ok(self.cluster_offset(cluster)? + (slot % per_cluster) as u64 * DIR_ENTRY_SIZE as u64)
     }
 
-    /// Write consecutive slots from `first`.
-    fn write_slots(&self, chain: &[u32], first: u32, slots: &[[u8; 32]]) -> Result<(), Fat32Error> {
+    /// Write consecutive slots from `first` of the directory whose
+    /// clusters are `chain`.
+    fn write_slots(&self, state: &Writing<'_>, chain: &[u32], first: u32, slots: &[[u8; 32]]) -> Result<(), Fat32Error> {
+        state.changing(chain[0]);
         let per_cluster = (self.cluster_bytes() / DIR_ENTRY_SIZE) as u32;
         let mut i = 0usize;
         while i < slots.len() {
@@ -508,19 +518,25 @@ impl Fat32FileSystem {
         Ok(raw)
     }
 
-    /// Mark an entry's slots (its long name's too) deleted.
-    fn delete_slots(&self, directory: u32, place: Place) -> Result<(), Fat32Error> {
+    /// Mark an entry's slots (its long name's too) deleted, in one write
+    /// (each a write to the disk, which the program waits for).
+    fn delete_slots(&self, state: &Writing<'_>, directory: u32, place: Place) -> Result<(), Fat32Error> {
         let chain = self.cluster_chain(directory)?;
-        for slot in place.slot - place.lfn_slots..=place.slot {
-            self.volume.write_at(self.slot_offset(&chain, slot)?, &[0xE5])?;
+        let first = place.slot - place.lfn_slots;
+        let mut slots = Vec::with_capacity(place.lfn_slots as usize + 1);
+        for slot in first..=place.slot {
+            let mut raw = self.read_slot(&chain, slot)?;
+            raw[0] = 0xE5;
+            slots.push(raw);
         }
-        Ok(())
+        self.write_slots(state, &chain, first, &slots)
     }
 
     /// Add an entry named `name` to a directory (`short`: the short
     /// entry's fields but its name), growing the directory if it is full.
-    fn add_entry(&self, state: &mut WriteState, directory: u32, name: &str, short: &[u8; 32]) -> Result<(), Fat32Error> {
+    fn add_entry(&self, state: &mut Writing<'_>, directory: u32, name: &str, short: &[u8; 32]) -> Result<(), Fat32Error> {
         valid_name(name)?;
+        state.changing(directory);
         let mut chain = self.cluster_chain(directory)?;
         let per_cluster = self.cluster_bytes() / DIR_ENTRY_SIZE;
         // Every slot's first byte and the short names taken.
@@ -580,7 +596,7 @@ impl Fat32FileSystem {
             }
         };
         let after = start + slots.len();
-        self.write_slots(&chain, start as u32, &slots)?;
+        self.write_slots(state, &chain, start as u32, &slots)?;
         // The entry took the end's place: the slot after it ends the
         // directory now.
         if after > end && after < firsts.len() && firsts[after] != 0 {
@@ -616,7 +632,7 @@ impl Fat32FileSystem {
                 short[24..26].copy_from_slice(&now.0.to_le_bytes());
                 short[18..20].copy_from_slice(&now.0.to_le_bytes());
                 short[11] |= 0x20; // archive: changed
-                self.write_slots(&chain, found.place.slot, &[short])?;
+                self.write_slots(&state, &chain, found.place.slot, &[short])?;
                 self.free_chain(&mut state, found.entry.cluster)?;
             }
             None => {
@@ -641,6 +657,7 @@ impl Fat32FileSystem {
         }
         let now = fat_time((self.clock)());
         let cluster = self.free_clusters(&mut state, 1)?[0];
+        state.changing(cluster);
         let mut data = vec![0u8; self.cluster_bytes()];
         let mut dot = new_short_entry(0x10, cluster, 0, now);
         dot[..11].copy_from_slice(b".          ");
@@ -666,7 +683,7 @@ impl Fat32FileSystem {
                 return Err(Fat32Error::DirectoryNotEmpty(path.to_string()));
             }
         }
-        self.delete_slots(found.parent, found.place)?;
+        self.delete_slots(&state, found.parent, found.place)?;
         self.free_chain(&mut state, found.entry.cluster)?;
         self.volume.flush()
     }
@@ -694,7 +711,7 @@ impl Fat32FileSystem {
                 if target.entry.is_directory() || source.entry.is_directory() {
                     return Err(Fat32Error::AlreadyExists(to.to_string()));
                 }
-                self.delete_slots(target.parent, target.place)?;
+                self.delete_slots(&state, target.parent, target.place)?;
                 self.free_chain(&mut state, target.entry.cluster)?;
             }
         }
@@ -703,13 +720,13 @@ impl Fat32FileSystem {
         self.add_entry(&mut state, parent, name, &short)?;
         // The old entry's slots may have moved in the directory if it grew;
         // they stay where they were (directories only grow at the end).
-        self.delete_slots(source.parent, source.place)?;
+        self.delete_slots(&state, source.parent, source.place)?;
         if source.entry.is_directory() && parent != source.parent && source.entry.cluster >= 2 {
             let chain = self.cluster_chain(source.entry.cluster)?;
             let mut dotdot = self.read_slot(&chain, 1)?;
             if &dotdot[..2] == b".." {
                 set_entry_cluster(&mut dotdot, if parent == self.root_cluster { 0 } else { parent });
-                self.write_slots(&chain, 1, &[dotdot])?;
+                self.write_slots(&state, &chain, 1, &[dotdot])?;
             }
         }
         self.volume.flush()
@@ -1008,5 +1025,83 @@ mod tests {
         fs.remove("/Documents/old.txt").unwrap();
         assert!(!names(&fs, "/Documents").contains(&"old.txt".to_string()));
         assert!(fs.read_file("/Documents/old.txt").is_err());
+    }
+
+    #[test]
+    fn a_write_forgets_only_the_directories_it_changes() {
+        // Firefox's first run stores a file per record in one IndexedDB
+        // folder, a dozen folders down; forgetting every directory kept at
+        // each write made every lookup after it read the whole path again
+        // (#93).
+        let volume = Arc::new(Counting(MemoryVolume::new(test_image()), Default::default()));
+        let fs = Fat32FileSystem::from_volume(volume.clone()).unwrap();
+        let reads = || volume.1.load(std::sync::atomic::Ordering::SeqCst);
+        fs.create_dir("/Busy").unwrap();
+        assert_eq!(fs.read_file("/Documents/readme.txt").unwrap(), b"ok\n");
+        for i in 0..20 {
+            fs.write_file(&alloc::format!("/Busy/{i}"), b"record").unwrap();
+            fs.remove(&alloc::format!("/Busy/{i}")).ok();
+            fs.write_file(&alloc::format!("/Busy/{i}"), b"record").unwrap();
+            let before = reads();
+            assert_eq!(fs.entry("/Documents/readme.txt").unwrap().size, 3);
+            assert_eq!(reads(), before, "a directory the write did not change was read again");
+        }
+        assert_eq!(names(&fs, "/Busy").len(), 20);
+    }
+
+    #[test]
+    fn a_directory_given_back_is_not_remembered_for_its_clusters() {
+        // A removed directory's cluster goes to the next one made: the new
+        // one is empty, not the old one's entries.
+        let (_, fs) = writable(test_image());
+        fs.create_dir("/Old").unwrap();
+        fs.write_file("/Old/a.txt", b"a").unwrap();
+        assert_eq!(names(&fs, "/Old"), ["a.txt"]);
+        fs.remove("/Old/a.txt").unwrap();
+        assert!(names(&fs, "/Old").is_empty());
+        fs.remove("/Old").unwrap();
+        fs.create_dir("/New").unwrap();
+        assert!(names(&fs, "/New").is_empty());
+        fs.write_file("/New/b.txt", b"b").unwrap();
+        assert_eq!(names(&fs, "/New"), ["b.txt"]);
+        assert!(fs.entry("/Old").is_err());
+    }
+
+    #[test]
+    fn an_entry_is_found_without_listing_its_directory() {
+        let (_, fs) = writable(test_image());
+        let entry = fs.entry("/DOCUMENTS/README.TXT").unwrap();
+        assert_eq!(entry.name, "readme.txt", "the name as the directory spells it");
+        assert_eq!(fs.entry("/documents/readme~1.txt").unwrap().name, "readme.txt", "by its 8.3 alias");
+        assert!(fs.entry("/Documents").unwrap().is_directory());
+        assert!(matches!(fs.entry("/Documents/missing.txt"), Err(Fat32Error::NotFound(_))));
+        assert!(fs.entry("/").is_err());
+    }
+
+    #[test]
+    fn a_deleted_long_name_is_gone_with_all_its_slots() {
+        // Its slots are marked in one write now (each a disk command).
+        let (_, fs) = writable(test_image());
+        fs.write_file("/Documents/a rather long file name.sqlite-journal", b"j").unwrap();
+        fs.remove("/Documents/a rather long file name.sqlite-journal").unwrap();
+        assert!(!names(&fs, "/Documents").iter().any(|n| n.ends_with("journal")));
+        fs.write_file("/Documents/again.txt", b"x").unwrap();
+        assert!(names(&fs, "/Documents").contains(&"again.txt".to_string()));
+    }
+
+    #[test]
+    fn a_path_is_spelled_as_stored_in_one_walk() {
+        // Every file call translates its path to the drive's spelling: the
+        // folders are walked once, matching any case or an 8.3 alias, and
+        // what is not there is left to the caller.
+        let (_, fs) = writable(test_image());
+        fs.create_dir("/Documents/Deep Folder").unwrap();
+        fs.write_file("/Documents/Deep Folder/Record.bin", b"r").unwrap();
+        assert_eq!(fs.spell("", &["DOCUMENTS", "deep folder", "record.BIN"]), ["Documents", "Deep Folder", "Record.bin"]);
+        assert_eq!(fs.spell("/", &["documents", "readme~1.txt"]), ["Documents", "readme.txt"]);
+        assert_eq!(fs.spell("documents", &["DEEP FOLDER", "missing", "x"]), ["Deep Folder"]);
+        assert_eq!(fs.spell("", &["Documents", "readme.txt", "inside a file"]), ["Documents", "readme.txt"]);
+        assert!(fs.spell("/nowhere", &["a"]).is_empty());
+        assert!(fs.spell("/Documents/readme.txt", &["a"]).is_empty());
     }
 }
