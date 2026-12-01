@@ -16,6 +16,7 @@ pub mod context64;
 #[cfg(feature = "std")]
 pub mod cpu;
 pub mod eh;
+pub mod heap;
 pub mod iat;
 pub mod layout;
 pub mod image;

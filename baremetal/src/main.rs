@@ -107,6 +107,11 @@ pub fn memory() -> (usize, usize) {
     (HEAP.total(), HEAP.free_bytes())
 }
 
+/// Blocks on the kernel heap's address-ordered free list (OTW_PROFILE).
+pub fn heap_blocks() -> usize {
+    HEAP.free_blocks()
+}
+
 static BOOT_INFO: AtomicPtr<BootInfo> = AtomicPtr::new(null_mut());
 /// The time-stamp counter when the firmware started the kernel.
 static BOOT_TSC: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
