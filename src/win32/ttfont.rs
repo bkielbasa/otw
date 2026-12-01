@@ -120,25 +120,16 @@ pub struct Font {
     pub charset: u8,
 }
 
-/// Names Windows maps to other fonts (FontSubstitutes, and the raster
-/// fonts it has no TrueType form of here).
-const SUBSTITUTES: &[(&str, &str)] = &[
-    ("MS Sans Serif", "Microsoft Sans Serif"),
-    ("Helv", "Microsoft Sans Serif"),
-    ("System", "Microsoft Sans Serif"),
-    ("MS Serif", "Times New Roman"),
-    ("Tms Rmn", "Times New Roman"),
-    ("Courier", "Courier New"),
-    ("Fixedsys", "Courier New"),
-    ("Terminal", "Courier New"),
-];
-
-fn find(state: &State, name: &str, weight: i32, italic: bool, pitch: u8) -> Option<(Face, Arc<FaceData>)> {
+/// The face a LOGFONT's name, weight, italic and pitch select among `db`'s
+/// and the program's own fonts.
+fn find_in(db: &fonts::FontDb, state: &State, name: &str, weight: i32, italic: bool, pitch: u8) -> Option<(Face, Arc<FaceData>)> {
     let cost = |f: &Face| {
         let style = i32::from((f.style != 0) != italic);
         style * 100_000 + (f.stretch as i32 - 5).abs() * 1000 + (f.weight as i32 - weight).abs()
     };
-    let name = SUBSTITUTES.iter().find(|(from, _)| from.eq_ignore_ascii_case(name)).map_or(name, |(_, to)| *to);
+    // Names Windows maps to other fonts (FontSubstitutes, and the raster
+    // fonts it has no TrueType form of here).
+    let name = fonts::substitute(name);
     let named = |text: &str| !name.is_empty() && text.eq_ignore_ascii_case(name);
     if let Some((face, data)) = state
         .private
@@ -149,7 +140,6 @@ fn find(state: &State, name: &str, weight: i32, italic: bool, pitch: u8) -> Opti
     {
         return Some((face.clone(), data.clone()));
     }
-    let db = fonts::db();
     let mut faces: Vec<usize> = (0..db.faces.len()).filter(|&i| named(&db.faces[i].win_family)).collect();
     if faces.is_empty() {
         faces = (0..db.faces.len()).filter(|&i| named(&db.faces[i].full_name)).collect();
@@ -180,9 +170,14 @@ fn be32(bytes: &[u8], at: usize) -> u32 {
 
 impl Font {
     pub fn realize(state: &State, lf: &LogFont) -> Option<Font> {
+        Self::realize_in(fonts::db(), state, lf)
+    }
+
+    /// The font a LOGFONT selects among `db`'s.
+    pub fn realize_in(db: &fonts::FontDb, state: &State, lf: &LogFont) -> Option<Font> {
         let name = unicode::ansi_to_string(&lf.face);
         let weight = if lf.weight <= 0 { 400 } else { lf.weight };
-        let (face, data) = find(state, name.trim(), weight, lf.italic, lf.pitch)?;
+        let (face, data) = find_in(db, state, name.trim(), weight, lf.italic, lf.pitch)?;
         let mut font = Font {
             face,
             data,

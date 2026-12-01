@@ -24,7 +24,7 @@ An operating system, written in Rust, that runs unmodified Windows programs. OTW
 
 ## Try it
 
-Each [GitHub release](https://github.com/bkielbasa/otw/releases) has a ready disk image: `otw-<version>.img.xz`, with OTW's own test programs, free fonts and the App Center on drive C: (no third-party programs). Each release also has OTW's parts as files and their signed manifest (`otw-update.json`), from which a running OTW updates itself. It is a GPT disk image, not an ISO: write it to a USB stick and boot it with UEFI and Secure Boot off.
+Each [GitHub release](https://github.com/bkielbasa/otw/releases) has a ready disk image: `otw-<version>.img.xz`, with OTW's own test programs, free fonts standing in for Windows' ([`docs/fonts.md`](docs/fonts.md)) and the App Center on drive C: (no third-party programs). Each release also has OTW's parts as files and their signed manifest (`otw-update.json`), from which a running OTW updates itself. It is a GPT disk image, not an ISO: write it to a USB stick and boot it with UEFI and Secure Boot off.
 
 ```sh
 xz -dc otw-<version>.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
@@ -95,4 +95,4 @@ See [`docs/`](docs/) for details.
 
 ## License
 
-GPL-2.0-only (see [`LICENSE`](LICENSE)). The UI font is rendered from DejaVu Sans (`binaries/fonts/LICENSE.DejaVu`). Not affiliated with Microsoft.
+GPL-2.0-only (see [`LICENSE`](LICENSE)). The UI font is rendered from DejaVu Sans (`binaries/fonts/LICENSE.DejaVu`). The fonts on drive C: (Liberation, Carlito, Caladea, Gelasio, Selawik, Inconsolata, DejaVu, Wine's Tahoma, Symbol and Wingdings, Droid Sans Fallback, Nanum Gothic, Noto Emoji) are not part of the repository: images download them, pinned and checked, and carry their licenses in `C:\WINDOWS\FONTS\LICENSES` (OFL-1.1, Apache-2.0, LGPL-2.1-or-later, Bitstream Vera; see [`docs/fonts.md`](docs/fonts.md)). Not affiliated with Microsoft.

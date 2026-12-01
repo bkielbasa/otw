@@ -4,8 +4,9 @@
 //! a device context, solid brushes and pens; drawing goes through GDI.
 //!
 //! Objects are opaque handles here (programs never look inside a GpFont).
-//! Font metrics are those of a typical UI face (Segoe UI's design units),
-//! as OTW draws every family with its own fonts anyway.
+//! A family's metrics are those of the font standing for it (Calibri's
+//! are Carlito's: `fonts::ALIASES`), Segoe UI's design units when there is
+//! none.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -142,14 +143,28 @@ fn from_logfont(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> (String, f
         let bytes: Vec<u8> = memory.read_bytes(va + 28, 32).unwrap_or_default().into_iter().take_while(|&b| b != 0).collect();
         String::from_utf8_lossy(&bytes).into_owned()
     };
+    let face = if face.is_empty() { "Microsoft Sans Serif".into() } else { face };
     // A negative height is the em size; a positive one the cell's.
+    let (em, ascent, descent) = design_units(&face);
     let size = match height {
         0 => 12.0,
         h if h < 0 => -h as f32,
-        h => h as f32 * EM as f32 / (ASCENT + DESCENT) as f32,
+        h => h as f32 * em as f32 / (ascent as f32 + descent as f32),
     };
     let style = u32::from(weight >= 600) | u32::from(flags[0] != 0) << 1 | u32::from(flags[1] != 0) << 2 | u32::from(flags[2] != 0) << 3;
-    (if face.is_empty() { "Microsoft Sans Serif".into() } else { face }, size, style)
+    (face, size, style)
+}
+
+/// A family's design units, as GDI+ gives them: em, cell ascent and cell
+/// descent (the OS/2 Windows metrics) of the font that stands for it
+/// (Calibri: Carlito's), else Segoe UI's.
+fn design_units(family: &str) -> (u16, u16, u16) {
+    let db = crate::win32::fonts::db();
+    db.family_index(family)
+        .and_then(|f| db.best_match(f, 400, 5, 0))
+        .map(|i| (db.faces[i].units_per_em, db.faces[i].win_ascent, db.faces[i].win_descent))
+        .filter(|&(em, ascent, _)| em > 0 && ascent > 0)
+        .unwrap_or((EM, ASCENT, DESCENT))
 }
 
 /// LOGFONTW (92 bytes) or LOGFONTA (60) of a font.
@@ -283,11 +298,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         "GdipGetEmHeight" | "GdipGetCellAscent" | "GdipGetCellDescent" | "GdipGetLineSpacing" => {
             // (family, style, &UINT16)
+            let family = match get(ctx, p(0)) {
+                Some(Object::Family(family)) => family,
+                _ => String::new(),
+            };
+            let (em, ascent, descent) = design_units(&family);
             let value = match name {
-                "GdipGetEmHeight" => EM,
-                "GdipGetCellAscent" => ASCENT,
-                "GdipGetCellDescent" => DESCENT,
-                _ => ASCENT + DESCENT,
+                "GdipGetEmHeight" => em,
+                "GdipGetCellAscent" => ascent,
+                "GdipGetCellDescent" => descent,
+                _ => ascent.saturating_add(descent),
             };
             let _ = memory.write_bytes(p(2), &value.to_le_bytes());
             OK
@@ -370,10 +390,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "GdipGetFontHeight" | "GdipGetFontHeightGivenDPI" => match get(ctx, p(0)) {
             // (font, graphics or DPI, &height): the line spacing, in the
             // graphics' unit (pixels) or at that DPI.
-            Some(Object::Font { size, unit, .. }) => {
+            Some(Object::Font { family, size, unit, .. }) => {
                 let dpi = if name == "GdipGetFontHeightGivenDPI" { float(memory, &a, 1) } else { DPI };
                 let px = pixels(size, unit) * dpi / DPI;
-                put_float(memory, p(2), px * (ASCENT + DESCENT) as f32 / EM as f32);
+                let (em, ascent, descent) = design_units(&family);
+                put_float(memory, p(2), px * (ascent as f32 + descent as f32) / em as f32);
                 OK
             }
             _ => INVALID_PARAMETER,
@@ -577,12 +598,30 @@ mod tests {
         assert_eq!(read_wide(&mut m, 0x400), "Segoe UI");
         assert_eq!(status(&ctx, &mut m, "GdipGetFontHeight", &[font, 0, 0x330]), OK);
         let height = f32::from_bits(m.read_u32(0x330).unwrap());
-        assert!((15.0..17.0).contains(&height), "{height}");
+        // The cell of Segoe UI's stand-in (Selawik's is Segoe UI's: 16 px).
+        let (em, ascent, descent) = design_units("Segoe UI");
+        assert!((height - 12.0 * (ascent as f32 + descent as f32) / em as f32).abs() < 0.01, "{height}");
+        assert!((11.0..19.0).contains(&height), "{height}");
         assert_eq!(status(&ctx, &mut m, "GdipGetLogFontW", &[font, 0, 0x500]), OK);
         assert_eq!(m.read_u32(0x500), Some((-12i32) as u32));
         assert_eq!(m.read_bytes(0x500 + 28, 16).unwrap(), wide("Segoe UI")[..16]);
         assert_eq!(status(&ctx, &mut m, "GdipDeleteFont", &[font]), OK);
         assert_eq!(status(&ctx, &mut m, "GdipDeleteFont", &[font]), INVALID_PARAMETER, "gone");
+    }
+
+    #[test]
+    fn a_family_has_the_metrics_of_the_font_standing_for_it() {
+        // No font: Segoe UI's design units.
+        assert_eq!(design_units("No Such Family"), (EM, ASCENT, DESCENT));
+        // Calibri's are Carlito's (where the fonts folder has it): em 2048,
+        // cell 1950 + 550, as Calibri's.
+        let db = crate::win32::fonts::db();
+        if db.family_index("Carlito").is_some() {
+            assert_eq!(design_units("Calibri"), (2048, 1950, 550));
+        }
+        if db.family_index("Selawik").is_some() {
+            assert_eq!(design_units("Segoe UI"), (EM, ASCENT, DESCENT), "Selawik's are Segoe UI's");
+        }
     }
 
     #[test]

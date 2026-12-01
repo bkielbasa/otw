@@ -434,6 +434,16 @@ impl Registry {
         for (name, value) in [("CurrentMajorVersionNumber", 10u32), ("CurrentMinorVersionNumber", 0), ("UBR", 0)] {
             key.set_value(name, REG_DWORD, value.to_le_bytes().to_vec());
         }
+        // The names OTW's fonts stand in for (Calibri: Carlito), as OTW
+        // resolves them (`fonts`); what a user changed stays.
+        let substitutes = split(FONT_SUBSTITUTES);
+        self.root.create(&substitutes);
+        let key = self.root.find_mut(&substitutes).expect("created");
+        for (name, value) in crate::win32::fonts::registry_substitutes() {
+            if key.value(name).is_none() {
+                key.set_value(name, REG_SZ, sz(value.as_bytes()));
+            }
+        }
         // User Account Control is on: administrators run unelevated until
         // they agree to elevate (installers' UAC plug-ins read this).
         let policies = split(UAC_POLICIES);
@@ -590,6 +600,7 @@ fn replace_subtree(root: &mut Key, path: &[String], from: Option<&Key>) {
 }
 
 const NT_CURRENT_VERSION: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+const FONT_SUBSTITUTES: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes";
 
 /// Whether a key is one Windows 95 programs must not find: Windows NT's
 /// (many tell Windows NT from Windows 95 by it).
@@ -1701,6 +1712,37 @@ mod tests {
         assert!(hidden_from_95(&split("HKEY_LOCAL_MACHINE\\software\\Microsoft\\windows nt\\CurrentVersion")));
         assert!(hidden_from_95(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT")));
         assert!(!hidden_from_95(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion")));
+    }
+
+    #[test]
+    fn font_substitutes_name_the_fonts_standing_in() {
+        let mut registry = Registry {
+            file: std::path::PathBuf::from("/nonexistent/REGISTRY.REG"),
+            root: Key::default(),
+            handles: HashMap::new(),
+            next_handle: 0x0C00_0010,
+            dirty: false,
+            saved: Instant::now(),
+            shared_dirty: false,
+            synced: 0,
+        };
+        registry.seed_nt();
+        let path = split(FONT_SUBSTITUTES);
+        let value = |registry: &Registry, name: &str| registry.root.find(&path).unwrap().value(name).map(|v| v.data.clone());
+        // Windows' own, and OTW's stand-ins.
+        assert_eq!(value(&registry, "MS Shell Dlg 2"), Some(sz(b"Tahoma")));
+        assert_eq!(value(&registry, "Helv"), Some(sz(b"MS Sans Serif")));
+        assert_eq!(value(&registry, "Calibri"), Some(sz(b"Carlito")));
+        assert_eq!(value(&registry, "Cambria"), Some(sz(b"Caladea")));
+        assert_eq!(value(&registry, "Segoe UI"), Some(sz(b"Selawik")));
+        assert_eq!(value(&registry, "Arial"), Some(sz(b"Liberation Sans")));
+        assert_eq!(value(&registry, "Consolas"), Some(sz(b"Inconsolata SemiExpanded")));
+        assert_eq!(value(&registry, "SimSun"), Some(sz(b"Droid Sans Fallback")));
+        assert_eq!(value(&registry, "Tahoma"), None, "Wine's Tahoma is Tahoma");
+        // A user's change stays.
+        registry.root.find_mut(&path).unwrap().set_value("Calibri", REG_SZ, sz(b"DejaVu Sans"));
+        registry.seed_nt();
+        assert_eq!(value(&registry, "Calibri"), Some(sz(b"DejaVu Sans")));
     }
 
     #[test]

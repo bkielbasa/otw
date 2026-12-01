@@ -448,3 +448,102 @@ fn names_and_pitches_choose_a_face() {
     let italic = Font::realize(&state, &lf("Arial", 0, true, 400)).unwrap();
     assert!(italic.face.style != 0 || italic.oblique);
 }
+
+/// The fonts `scripts/fetch-fonts.py` installed: OTW_FONTS_DIR, else
+/// target/fonts.
+fn fetched_fonts() -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("OTW_FONTS_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/fonts"));
+    if !dir.join("LICENSES").join("FONTS.TXT").is_file() {
+        eprintln!("skipping: no fonts in {} (scripts/fetch-fonts.py)", dir.display());
+        return None;
+    }
+    Some(dir)
+}
+
+fn logfont(face: &str, weight: i32, italic: bool) -> LogFont {
+    LogFont { height: -16, width: 0, escapement: 0, weight, italic, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() }
+}
+
+#[test]
+#[ignore = "reads the fonts scripts/fetch-fonts.py downloads; `make test-real`"]
+fn the_fetched_set_parses_and_stands_in_for_windows_fonts() {
+    let Some(dir) = fetched_fonts() else { return };
+    // Every font of the manifest is there and parses as TrueType here,
+    // under the Windows family the manifest says.
+    let manifest = include_str!("../../../scripts/fonts.manifest");
+    let mut count = 0;
+    for line in manifest.lines().filter(|l| l.trim().starts_with("font ")) {
+        let fields: Vec<&str> = line.split('|').map(str::trim).collect();
+        let (file, family) = (fields[3], fields[4]);
+        let bytes = std::fs::read(dir.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let faces = parse_faces(bytes);
+        assert_eq!(faces.len(), 1, "{file}");
+        let (face, data) = &faces[0];
+        assert_eq!(face.win_family, family, "{file}");
+        assert!(data.glyph_count() > 1, "{file}");
+        // A glyph with an outline: a letter, else a symbol at U+F0xx.
+        let code = ['A' as u32, 0x4E2D, 0x1F600, 0xF06C, 0xF041].into_iter().find(|&c| data.glyph_index(c) != 0).unwrap_or_else(|| panic!("{file}: no glyph"));
+        assert!(!data.outline(data.glyph_index(code)).is_empty(), "{file}: U+{code:04X} has no outline");
+        count += 1;
+    }
+    assert!(count >= 40, "{count} fonts");
+    let db = fonts::FontDb::load(&[dir]);
+    let state = State::default();
+    // GDI: CreateFont with the Windows names.
+    let gdi = |name: &str, weight: i32| Font::realize_in(&db, &state, &logfont(name, weight, false)).unwrap();
+    for (name, weight, full_name) in [
+        ("Arial", 400, "Liberation Sans"),
+        ("Times New Roman", 700, "Liberation Serif Bold"),
+        ("Courier New", 400, "Liberation Mono"),
+        ("Calibri", 400, "Carlito"),
+        ("Calibri", 700, "Carlito Bold"),
+        ("Cambria", 400, "Caladea"),
+        ("Georgia", 400, "Gelasio Regular"),
+        ("Segoe UI", 400, "Selawik"),
+        ("Segoe UI", 700, "Selawik Bold"),
+        ("Segoe UI Semibold", 400, "Selawik Semibold"),
+        ("Segoe UI Light", 400, "Selawik Light"),
+        ("Consolas", 400, "Inconsolata SemiExpanded"),
+        ("Consolas", 700, "Inconsolata SemiExpanded Bold"),
+        ("Tahoma", 400, "Tahoma"),
+        ("MS Shell Dlg 2", 400, "Tahoma"),
+        ("MS Shell Dlg", 700, "Tahoma Bold"),
+        ("Verdana", 400, "DejaVu Sans"),
+        ("Symbol", 400, "Symbol"),
+        ("Wingdings", 400, "Wingdings"),
+        ("SimSun", 400, "Droid Sans Fallback"),
+        ("MS Gothic", 400, "Droid Sans Fallback"),
+        ("Malgun Gothic", 400, "NanumGothic"),
+        ("Segoe UI Emoji", 400, "Noto Emoji Regular"),
+    ] {
+        assert_eq!(gdi(name, weight).face.full_name, full_name, "{name} {weight}");
+    }
+    // Their characters: CJK, emoji, Symbol's Greek and Wingdings' check
+    // mark at the codes programs use (0x61 'a' is alpha in Symbol).
+    let has = |name: &str, code: u32| {
+        let font = gdi(name, 400);
+        let glyph = font.glyph(code);
+        glyph != 0 && !font.data.outline(glyph).is_empty()
+    };
+    assert!(has("SimSun", 0x4E2D) && has("MS Gothic", 0x3042) && has("Malgun Gothic", 0xAC00));
+    assert!(has("Segoe UI Emoji", 0x1F600));
+    assert!(has("Symbol", 'a' as u32) && has("Wingdings", 0xFC));
+    // Metric-compatible: Carlito's advances are Calibri's ('a' 981 of
+    // 2048), Liberation Sans' Arial's ('a' 1139); Consolas' advance is
+    // 0.55 em (1126 of 2048).
+    let advance = |name: &str, c: char| {
+        let font = gdi(name, 400);
+        font.data.horizontal(font.glyph(c as u32)).0 as f32 / font.data.units_per_em as f32 * 2048.0
+    };
+    assert_eq!(advance("Calibri", 'a'), 981.0);
+    assert_eq!(advance("Arial", 'a'), 1139.0);
+    assert!((advance("Consolas", 'M') - 1126.4).abs() < 1.0, "{}", advance("Consolas", 'M'));
+    // DirectWrite finds the same families.
+    for (name, family) in [("Calibri", "Carlito"), ("Segoe UI", "Selawik"), ("Consolas", "Inconsolata"), ("MS Shell Dlg 2", "Tahoma")] {
+        let index = db.family_index(name).unwrap_or_else(|| panic!("{name}"));
+        let face = db.best_match(index, 400, 5, 0).unwrap();
+        assert_eq!(db.faces[face].family, family, "{name}");
+    }
+}

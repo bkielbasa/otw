@@ -1,0 +1,108 @@
+# Fonts
+
+OTW's drive C: has a fixed set of openly licensed fonts in
+`C:\WINDOWS\FONTS`, standing in for the fonts Windows ships. Programs ask
+for fonts by Windows' names (Arial, Calibri, Segoe UI, Consolas, MS Gothic);
+OTW gives them the font of its set that is drawn the same size, so that
+text wraps, fits its buttons and lines up in columns as it does on Windows.
+
+The set is pinned in [`scripts/fonts.manifest`](../scripts/fonts.manifest):
+each source's version, upstream URL (a release, or a file at a fixed commit),
+SHA-256 and license. No font is committed to the repository.
+[`scripts/fetch-fonts.py`](../scripts/fetch-fonts.py) downloads them,
+checks the sums and installs them, with their licenses in
+`C:\WINDOWS\FONTS\LICENSES` (and an index, `LICENSES\FONTS.TXT`).
+`scripts/build-os-image.sh` runs it for every image, and so does the
+release workflow, so local and release images have the same fonts.
+
+## The set
+
+All 50 files are TrueType (`glyf` outlines), as OTW's renderer needs; none
+is a variable font except Noto Emoji, of which OTW draws the default
+instance. 21.2 MiB in all.
+
+| Font | Version | Stands in for | Why | License |
+|---|---|---|---|---|
+| Liberation Sans, Serif, Mono (4 styles each) | 2.1.5 | Arial, Times New Roman, Courier New (and Helvetica, Times, Courier) | Metric-compatible: every advance width is Arial's, Times New Roman's, Courier New's. | OFL-1.1 |
+| Carlito (4 styles) | 1.104 | Calibri, Calibri Light | Metric-compatible with Calibri (Office's default since 2007). | OFL-1.1 |
+| Caladea (4 styles) | 1.001 | Cambria, Cambria Math | Metric-compatible with Cambria. | OFL-1.1 |
+| Gelasio (4 styles) | 1.008 | Georgia | Georgia's advance widths; its line spacing is taller (Windows ascent + descent 1.66 em). | OFL-1.1 |
+| Selawik (Regular, Bold, Light, Semilight, Semibold) | 1.01 | Segoe UI, Segoe UI Light/Semilight/Semibold/Black | Microsoft's own open stand-in for Segoe UI, with its metrics (Windows ascent 2210, descent 514 of 2048). Latin only. | OFL-1.1 |
+| Tahoma, Tahoma Bold (Wine's) | wine-10.0 | Tahoma, MS Shell Dlg 2, Microsoft Sans Serif, MS Shell Dlg, MS Sans Serif | Wine made it with Tahoma's metrics (Windows ascent 2049 and descent 423 of 2048); Tahoma is the dialog font of Windows 2000 and later. | LGPL-2.1-or-later (based on Bitstream Vera) |
+| Symbol (Wine's) | wine-10.0 | Symbol | The same characters at the same codes (U+F020-U+F0FF, symbol cmap): a program writing "a" in Symbol gets alpha. | LGPL-2.1-or-later |
+| Wingdings (Wine's) | wine-10.0 | Wingdings | Same codes as Windows'; 49 of its 224 glyphs, the ones programs use most: bullets, check marks and boxes, arrows. | LGPL-2.1-or-later |
+| Inconsolata SemiExpanded, Bold | 3.000 | Consolas | The closest free monospace: its advance is 0.550 em, Consolas' 0.550 (1126/2048). Not metric-compatible: its Windows line (GDI's cell) is 1.46 em; DirectWrite uses its typographic line, 1.05 em. Static instances of the variable font. | OFL-1.1 |
+| DejaVu Sans, Serif, Sans Mono (4 styles each) | 2.37 | Verdana, Trebuchet MS, Lucida Sans Unicode, Lucida Console, Segoe UI Symbol | Wide Unicode coverage (Latin, Greek, Cyrillic, Armenian, Georgian, Hebrew, Arabic, maths, box drawing, symbols). Not metric-compatible with anything: DejaVu Sans (from Bitstream Vera) is, like Verdana, a wide sans with a large x-height, and DejaVu Sans Mono's advance (1233/2048) is within a unit of Lucida Console's (1234/2048). | Bitstream Vera license + public domain changes |
+| Droid Sans Fallback | android-14.0.0_r1 | MS Gothic, MS PGothic, MS UI Gothic, MS Mincho, Meiryo, Yu Gothic, SimSun, NSimSun, SimHei, Microsoft YaHei, DengXian, PMingLiU, MingLiU, Microsoft JhengHei (and their Japanese/Chinese names) | Chinese and Japanese in TrueType outlines: 20,902 of the 20,992 CJK Unified Ideographs, all of Hiragana and Katakana, in 3.8 MiB. | Apache-2.0 |
+| NanumGothic | 3.020 | Malgun Gothic, Gulim, Dotum, Batang (and their Korean names) | Droid Sans Fallback has 3 of the 11,172 Hangul syllables; Nanum Gothic has all of them, in TrueType outlines. | OFL-1.1 |
+| Noto Emoji | 3.002 | Segoe UI Emoji | Monochrome emoji in TrueType outlines (OTW draws no colour fonts: COLR, CBDT, sbix). | OFL-1.1 |
+
+### What was looked at and left out
+
+* **Verdana, Trebuchet MS, Consolas**: no free metric-compatible font
+  exists. DejaVu Sans and Inconsolata SemiExpanded are the closest.
+* **Cascadia Mono** (Microsoft, OFL): a Windows 11 font itself, but its
+  advance is 0.586 em, further from Consolas' than Inconsolata
+  SemiExpanded's; its static TTFs come only in a 25 MB release archive.
+* **OpenSymbol** (LibreOffice): maps its symbols to Unicode and the private
+  use area, not to Symbol's codes, so a program writing "a" in Symbol would
+  not get alpha. Wine's Symbol does.
+* **Webdings** (Wine's): 7 glyphs of 224.
+* **Noto Sans CJK, Source Han Sans**: CFF outlines, which OTW does not draw.
+* **Noto Color Emoji, Twemoji**: colour formats (CBDT, COLR, SVG).
+
+## How a name finds a font
+
+The same tables serve GDI (`CreateFont`, `EnumFontFamilies`), DirectWrite
+(`FindFamilyName`, `CreateFontFromLOGFONT`) and GDI+ (`GdipCreateFontFamilyFromName`, whose
+family metrics are the stand-in's), all in
+[`src/win32/fonts.rs`](../src/win32/fonts.rs):
+
+1. `SUBSTITUTES`: names that stand for other names, as Windows' own
+   FontSubstitutes (MS Shell Dlg 2 is Tahoma, Helv is MS Sans Serif) and
+   its raster fonts, which OTW has no form of (MS Sans Serif is Microsoft
+   Sans Serif).
+2. A font with the name itself (Wine's Tahoma is Tahoma).
+3. `ALIASES`: the stand-ins for a Windows name, the first that is there. The
+   first is always one of the set; the others are what a Linux host may
+   have, for running OTW there.
+
+OTW writes the result into
+`HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes`
+(Calibri = Carlito, MS Shell Dlg 2 = Tahoma, ...) for programs that read
+it; values a user changed stay.
+
+A font that asks for its typographic metrics (OS/2 `USE_TYPO_METRICS`, as
+Inconsolata, Gelasio and Caladea do) gets them in DirectWrite, as on
+Windows; GDI keeps the Windows ascent and descent.
+
+## Building
+
+    scripts/fetch-fonts.py                 # into target/fonts
+    scripts/fetch-fonts.py --dest DIR      # elsewhere
+    OTW_FONTS_OFFLINE=1 make image         # from the cache only
+
+Downloads are kept in `~/.cache/otw/fonts` (`OTW_FONT_CACHE`), one folder
+per SHA-256, so a source is downloaded once; a file put into the cache by
+hand (under its URL's last part) is used when its sum is right. A failed
+download, a wrong sum or a missing archive member stops the build with the
+source's name. `OTW_IMAGE_EXTRA_FONT_DIRS` adds more `.ttf` files to an
+image.
+
+To update a font, change its `source` line's version and URL, run
+`scripts/fetch-fonts.py --print-sums` and put the new sum in the manifest.
+
+## Tests
+
+* `src/win32/fonts.rs`: each Windows name finds its stand-in (Calibri:
+  Carlito, Segoe UI Semibold: Selawik Semibold alone, MS Shell Dlg 2:
+  Tahoma, SimSun: Droid Sans Fallback, Malgun Gothic: NanumGothic), the
+  manifest pins every source and licenses every font, and each name's first
+  stand-in is in the manifest.
+* `src/win32/registry.rs`: FontSubstitutes as above.
+* `src/win32/ttfont/tests.rs`, `make test-real`: every font of the set as
+  fetched parses in OTW's TrueType code, and GDI and DirectWrite select the
+  stand-ins, with their glyphs and advance widths.
+* `tests/fonts_vm.rs`, `make test-real`: FONTS.EXE
+  (`scripts/guests/fonts.c`) draws a line in each face as TrueType glyphs,
+  and no character lacks a glyph.

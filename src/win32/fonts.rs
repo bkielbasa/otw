@@ -46,8 +46,12 @@ pub struct Face {
     pub style: u32,
     pub symbol: bool,
     pub units_per_em: u16,
+    /// DirectWrite's ascent and descent (see `describe`).
     pub ascent: u16,
     pub descent: u16,
+    /// The OS/2 Windows ascent and descent (GDI's cell), else hhea's.
+    pub win_ascent: u16,
+    pub win_descent: u16,
     pub line_gap: i16,
     pub cap_height: u16,
     pub x_height: u16,
@@ -234,6 +238,8 @@ pub(crate) fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> O
         units_per_em,
         ascent: be16(data, hhea + 4),
         descent: (be16(data, hhea + 6) as i16).unsigned_abs(),
+        win_ascent: be16(data, hhea + 4),
+        win_descent: (be16(data, hhea + 6) as i16).unsigned_abs(),
         line_gap: be16(data, hhea + 8) as i16,
         glyph_count: be16(data, maxp + 4),
         underline_position: -(units_per_em as i16 / 10),
@@ -251,9 +257,21 @@ pub(crate) fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> O
         face.style = if selection & 1 != 0 { 2 } else if selection & 0x200 != 0 { 1 } else { 0 };
         face.strikeout_thickness = be16(data, os2 + 26);
         face.strikeout_position = be16(data, os2 + 28) as i16;
-        // Windows uses the OS/2 Windows metrics for ascent and descent.
+        // DirectWrite uses the OS/2 Windows metrics for ascent and descent,
+        // or the typographic ones of a font that asks for them
+        // (USE_TYPO_METRICS: Inconsolata's Windows descent is half an em
+        // deep, its line one em).
         let (win_ascent, win_descent) = (be16(data, os2 + 74), be16(data, os2 + 76));
+        let (typo_ascent, typo_descent, typo_gap) = (be16(data, os2 + 68) as i16, be16(data, os2 + 70) as i16, be16(data, os2 + 72) as i16);
         if win_ascent != 0 {
+            face.win_ascent = win_ascent;
+            face.win_descent = win_descent;
+        }
+        if selection & 0x80 != 0 && typo_ascent > 0 && typo_descent <= 0 {
+            face.ascent = typo_ascent as u16;
+            face.descent = typo_descent.unsigned_abs();
+            face.line_gap = typo_gap;
+        } else if win_ascent != 0 {
             face.ascent = win_ascent;
             face.descent = win_descent;
         }
@@ -294,33 +312,182 @@ pub(crate) fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> O
     Some(face)
 }
 
-/// Windows names programs ask for, and what stands in for them.
-const ALIASES: &[(&str, &[&str])] = &[
+/// Windows names programs ask for, and what stands in for them: the first
+/// that is there. The first of each is in OTW's own set of fonts
+/// (scripts/fonts.manifest; docs/fonts.md says why each); the others are
+/// what a Linux host may have instead. A name is a family, else a face's
+/// Windows family or full name (with its styles: "Selawik Light" is that
+/// face alone).
+pub const ALIASES: &[(&str, &[&str])] = &[
+    // Metric-compatible: text lays out as with Windows' fonts.
     ("Arial", &["Liberation Sans", "Arimo", "DejaVu Sans", "Noto Sans"]),
-    ("Helvetica", &["Liberation Sans", "Arimo", "DejaVu Sans", "Noto Sans"]),
     ("Times New Roman", &["Liberation Serif", "Tinos", "DejaVu Serif", "Noto Serif"]),
     ("Courier New", &["Liberation Mono", "Cousine", "DejaVu Sans Mono", "Noto Sans Mono"]),
-    ("Consolas", &["DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono"]),
-    ("Segoe UI", &["Noto Sans", "DejaVu Sans", "Liberation Sans"]),
-    ("Tahoma", &["DejaVu Sans", "Noto Sans", "Liberation Sans"]),
-    ("Verdana", &["DejaVu Sans", "Noto Sans", "Liberation Sans"]),
-    ("Microsoft Sans Serif", &["DejaVu Sans", "Liberation Sans", "Noto Sans"]),
-    ("MS Shell Dlg", &["DejaVu Sans", "Liberation Sans", "Noto Sans"]),
-    ("MS Shell Dlg 2", &["DejaVu Sans", "Liberation Sans", "Noto Sans"]),
     ("Calibri", &["Carlito", "Noto Sans", "DejaVu Sans"]),
+    ("Calibri Light", &["Carlito", "Noto Sans", "DejaVu Sans"]),
     ("Cambria", &["Caladea", "Noto Serif", "DejaVu Serif"]),
-    ("Georgia", &["DejaVu Serif", "Noto Serif", "Liberation Serif"]),
-    ("Trebuchet MS", &["DejaVu Sans", "Noto Sans"]),
+    ("Cambria Math", &["Caladea", "Noto Serif", "DejaVu Serif"]),
+    ("Segoe UI", &["Selawik", "Noto Sans", "DejaVu Sans", "Liberation Sans"]),
+    ("Segoe UI Light", &["Selawik Light", "Selawik", "Noto Sans", "DejaVu Sans"]),
+    ("Segoe UI Semilight", &["Selawik Semilight", "Selawik", "Noto Sans", "DejaVu Sans"]),
+    ("Segoe UI Semibold", &["Selawik Semibold", "Selawik", "Noto Sans", "DejaVu Sans"]),
+    ("Segoe UI Black", &["Selawik Bold", "Selawik", "Noto Sans", "DejaVu Sans"]),
+    // Wine's Tahoma has Tahoma's metrics; it is "Tahoma" itself, so this
+    // is for hosts without it.
+    ("Tahoma", &["DejaVu Sans", "Noto Sans", "Liberation Sans"]),
+    ("Microsoft Sans Serif", &["Tahoma", "Liberation Sans", "DejaVu Sans", "Noto Sans"]),
+    // Advance widths as Windows' (Georgia's; Consolas' 0.55 em), line
+    // spacing not.
+    ("Georgia", &["Gelasio", "DejaVu Serif", "Noto Serif", "Liberation Serif"]),
+    ("Consolas", &["Inconsolata SemiExpanded", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono"]),
+    // No free font has these metrics: the closest in shape and width.
+    ("Verdana", &["DejaVu Sans", "Noto Sans", "Liberation Sans"]),
+    ("Trebuchet MS", &["DejaVu Sans", "Noto Sans", "Liberation Sans"]),
+    ("Lucida Sans Unicode", &["DejaVu Sans", "Noto Sans", "Liberation Sans"]),
     ("Lucida Console", &["DejaVu Sans Mono", "Liberation Mono"]),
+    ("Segoe UI Symbol", &["DejaVu Sans", "Noto Sans Symbols"]),
+    ("Segoe UI Emoji", &["Noto Emoji", "DejaVu Sans"]),
+    // Chinese and Japanese: Droid Sans Fallback; Korean: Nanum Gothic
+    // (Droid Sans Fallback has 3 of the 11,172 Hangul syllables).
+    ("MS Gothic", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("MS PGothic", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("MS UI Gothic", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("MS Mincho", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("MS PMincho", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("Meiryo", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("Meiryo UI", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("Yu Gothic", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("Yu Gothic UI", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("Yu Mincho", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("SimSun", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("NSimSun", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("SimHei", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("Microsoft YaHei", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("Microsoft YaHei UI", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("DengXian", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("PMingLiU", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("MingLiU", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("Microsoft JhengHei", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("Microsoft JhengHei UI", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("Malgun Gothic", &["NanumGothic", "Nanum Gothic", "Droid Sans Fallback"]),
+    ("Gulim", &["NanumGothic", "Nanum Gothic", "Droid Sans Fallback"]),
+    ("Dotum", &["NanumGothic", "Nanum Gothic", "Droid Sans Fallback"]),
+    ("Batang", &["NanumGothic", "Nanum Gothic", "Droid Sans Fallback"]),
+    // The same, by the names localized programs use.
+    ("ＭＳ ゴシック", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("ＭＳ Ｐゴシック", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("ＭＳ 明朝", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("メイリオ", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("宋体", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("新宋体", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("黑体", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("微软雅黑", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("新細明體", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("細明體", &["Droid Sans Fallback", "WenQuanYi Micro Hei"]),
+    ("굴림", &["NanumGothic", "Nanum Gothic", "Droid Sans Fallback"]),
+    ("돋움", &["NanumGothic", "Nanum Gothic", "Droid Sans Fallback"]),
+    ("바탕", &["NanumGothic", "Nanum Gothic", "Droid Sans Fallback"]),
+    ("맑은 고딕", &["NanumGothic", "Nanum Gothic", "Droid Sans Fallback"]),
     ("Segoe Fluent Icons", &["OTW Caption Icons"]),
     ("Segoe MDL2 Assets", &["OTW Caption Icons"]),
 ];
 
-fn build() -> FontDb {
-    let mut paths = Vec::new();
-    for dir in font_dirs() {
-        walk(&dir, &mut paths, 0);
+/// Names that stand for other names before a font is looked for: Windows'
+/// own FontSubstitutes, and its raster fonts, which OTW has no form of.
+pub const SUBSTITUTES: &[(&str, &str)] = &[
+    // HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes.
+    ("MS Shell Dlg", "Microsoft Sans Serif"),
+    ("MS Shell Dlg 2", "Tahoma"),
+    ("Helv", "MS Sans Serif"),
+    ("Helvetica", "Arial"),
+    ("Times", "Times New Roman"),
+    ("Tms Rmn", "MS Serif"),
+    ("Courier", "Courier New"),
+    // Raster fonts.
+    ("MS Sans Serif", "Microsoft Sans Serif"),
+    ("System", "Microsoft Sans Serif"),
+    ("MS Serif", "Times New Roman"),
+    ("Fixedsys", "Courier New"),
+    ("Terminal", "Courier New"),
+];
+
+/// What a name stands for after `SUBSTITUTES` (the name itself when
+/// nothing).
+pub fn substitute(name: &str) -> &str {
+    let mut name = name;
+    for _ in 0..4 {
+        match SUBSTITUTES.iter().find(|(from, _)| from.eq_ignore_ascii_case(name)) {
+            Some((_, to)) => name = to,
+            None => break,
+        }
     }
+    name
+}
+
+/// FontSubstitutes as OTW writes it into the registry: the table above,
+/// and each Windows name with the font of OTW's set standing in for it.
+pub fn registry_substitutes() -> Vec<(&'static str, &'static str)> {
+    let mut out: Vec<(&str, &str)> = SUBSTITUTES.to_vec();
+    out.extend(
+        ALIASES
+            .iter()
+            .filter(|(name, targets)| name.is_ascii() && !OWN_NAMES.contains(name) && targets[0] != "OTW Caption Icons")
+            .map(|(name, targets)| (*name, targets[0])),
+    );
+    out
+}
+
+/// Windows names that a font of OTW's set has itself (Wine's Tahoma).
+const OWN_NAMES: &[&str] = &["Tahoma"];
+
+/// The faces standing for `target`: a family's, else those whose Windows
+/// family or full name it is, or begins (with their styles).
+fn target_faces(faces: &[Face], families: &[Family], target: &str) -> Vec<usize> {
+    if let Some(family) = families.iter().find(|f| f.name.eq_ignore_ascii_case(target)) {
+        return family.faces.clone();
+    }
+    let styled = |name: &str| {
+        name.eq_ignore_ascii_case(target)
+            || (name.len() > target.len() && name.is_char_boundary(target.len()) && name[..target.len()].eq_ignore_ascii_case(target) && name.as_bytes()[target.len()] == b' ')
+    };
+    (0..faces.len()).filter(|&i| styled(&faces[i].win_family) || styled(&faces[i].full_name)).collect()
+}
+
+/// The families of these faces, by name, and the Windows names standing
+/// for them (`ALIASES`) that are not there themselves.
+fn families_of(faces: &[Face]) -> Vec<Family> {
+    let mut by_family: HashMap<String, Vec<usize>> = HashMap::new();
+    for (index, face) in faces.iter().enumerate() {
+        by_family.entry(face.family.clone()).or_default().push(index);
+    }
+    let mut families: Vec<Family> = by_family.into_iter().map(|(name, faces)| Family { name, faces }).collect();
+    families.sort_by_key(|f| f.name.to_lowercase());
+    for (alias, targets) in ALIASES {
+        if families.iter().any(|f| f.name.eq_ignore_ascii_case(alias)) {
+            continue;
+        }
+        if let Some(found) = targets.iter().map(|t| target_faces(faces, &families, t)).find(|found| !found.is_empty()) {
+            families.push(Family { name: alias.to_string(), faces: found });
+        }
+    }
+    families
+}
+
+fn build() -> FontDb {
+    FontDb::load(&font_dirs())
+}
+
+impl FontDb {
+    /// The fonts of these folders (and OTW's own).
+    pub fn load(dirs: &[PathBuf]) -> FontDb {
+        let mut paths = Vec::new();
+        for dir in dirs {
+            walk(dir, &mut paths, 0);
+        }
+        Self::from_paths(paths)
+    }
+
+    fn from_paths(paths: Vec<PathBuf>) -> FontDb {
     let mut files = Vec::new();
     let mut faces = Vec::new();
     let mut names: HashMap<String, usize> = HashMap::new();
@@ -353,27 +520,13 @@ fn build() -> FontDb {
             faces.push(face);
         }
     }
-    let mut by_family: HashMap<String, Vec<usize>> = HashMap::new();
-    for (index, face) in faces.iter().enumerate() {
-        by_family.entry(face.family.clone()).or_default().push(index);
-    }
-    let mut families: Vec<Family> = by_family.into_iter().map(|(name, faces)| Family { name, faces }).collect();
-    families.sort_by_key(|f| f.name.to_lowercase());
-    for (alias, targets) in ALIASES {
-        if families.iter().any(|f| f.name.eq_ignore_ascii_case(alias)) {
-            continue;
-        }
-        if let Some(target) = targets.iter().find_map(|t| families.iter().find(|f| f.name.eq_ignore_ascii_case(t))) {
-            families.push(Family { name: alias.to_string(), faces: target.faces.clone() });
-        }
-    }
+    let families = families_of(&faces);
     if std::env::var_os("OTW_TRACE_FONTS").is_some() {
         eprintln!("[fonts] {} files, {} faces, {} families", files.len(), faces.len(), families.len());
     }
     FontDb { files, faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()) }
-}
+    }
 
-impl FontDb {
     /// A whole font file.
     pub fn file_data(&self, file: usize) -> Arc<Vec<u8>> {
         let mut cache = self.data.lock().expect("font cache");
@@ -401,8 +554,10 @@ impl FontDb {
         parsed
     }
 
+    /// A family by its name, or by the name it stands for (`substitute`).
     pub fn family_index(&self, name: &str) -> Option<usize> {
-        self.families.iter().position(|f| f.name.eq_ignore_ascii_case(name))
+        let find = |name: &str| self.families.iter().position(|f| f.name.eq_ignore_ascii_case(name));
+        find(name).or_else(|| find(substitute(name)))
     }
 
     /// The face of a family closest to a weight, stretch and style.
@@ -960,5 +1115,241 @@ mod tests {
         assert_eq!(coverage[3 * 8 + 3], 255);
         assert_eq!(coverage[0], 0);
         assert_eq!(coverage[3 * 8 + 6], 0);
+    }
+
+    /// A face as `describe` makes it: family (name ID 16, else 1), Windows
+    /// family (1), full name (4) and weight.
+    fn face(family: &str, win_family: &str, full_name: &str, weight: u32) -> Face {
+        Face { family: family.into(), win_family: win_family.into(), full_name: full_name.into(), weight, stretch: 5, ..Face::default() }
+    }
+
+    /// The faces of OTW's set (scripts/fonts.manifest), named as their
+    /// files name them.
+    fn the_set() -> Vec<Face> {
+        vec![
+            face("Liberation Sans", "Liberation Sans", "Liberation Sans", 400),
+            face("Liberation Serif", "Liberation Serif", "Liberation Serif", 400),
+            face("Liberation Mono", "Liberation Mono", "Liberation Mono", 400),
+            face("Carlito", "Carlito", "Carlito", 400),
+            face("Carlito", "Carlito", "Carlito Bold", 700),
+            face("Caladea", "Caladea", "Caladea", 400),
+            face("Gelasio", "Gelasio", "Gelasio Regular", 400),
+            face("Selawik", "Selawik", "Selawik", 400),
+            face("Selawik", "Selawik", "Selawik Bold", 700),
+            face("Selawik", "Selawik Light", "Selawik Light", 300),
+            face("Selawik", "Selawik Semilight", "Selawik Semilight", 300),
+            face("Selawik", "Selawik Semibold", "Selawik Semibold", 600),
+            face("Inconsolata", "Inconsolata SemiExpanded", "Inconsolata SemiExpanded", 400),
+            face("Inconsolata", "Inconsolata SemiExpanded Bold", "Inconsolata SemiExpanded Bold", 700),
+            face("Tahoma", "Tahoma", "Tahoma", 400),
+            face("Tahoma", "Tahoma", "Tahoma Bold", 700),
+            face("Symbol", "Symbol", "Symbol", 400),
+            face("DejaVu Sans", "DejaVu Sans", "DejaVu Sans", 400),
+            face("DejaVu Sans Mono", "DejaVu Sans Mono", "DejaVu Sans Mono", 400),
+            face("DejaVu Serif", "DejaVu Serif", "DejaVu Serif", 400),
+            face("Droid Sans Fallback", "Droid Sans Fallback", "Droid Sans Fallback", 400),
+            face("NanumGothic", "NanumGothic", "NanumGothic", 400),
+            face("Noto Emoji", "Noto Emoji", "Noto Emoji Regular", 400),
+        ]
+    }
+
+    fn db_of(faces: Vec<Face>) -> FontDb {
+        let families = families_of(&faces);
+        FontDb { files: Vec::new(), faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()) }
+    }
+
+    /// The full names of the faces a name finds.
+    fn found(db: &FontDb, name: &str) -> Vec<String> {
+        let Some(family) = db.family_index(name) else { return Vec::new() };
+        let mut names: Vec<String> = db.families[family].faces.iter().map(|&f| db.faces[f].full_name.clone()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn windows_names_find_the_fonts_standing_in_for_them() {
+        let db = db_of(the_set());
+        assert_eq!(found(&db, "Arial"), ["Liberation Sans"]);
+        assert_eq!(found(&db, "times new roman"), ["Liberation Serif"]);
+        assert_eq!(found(&db, "Courier New"), ["Liberation Mono"]);
+        assert_eq!(found(&db, "Calibri"), ["Carlito", "Carlito Bold"]);
+        assert_eq!(found(&db, "Calibri Light"), ["Carlito", "Carlito Bold"]);
+        assert_eq!(found(&db, "Cambria"), ["Caladea"]);
+        assert_eq!(found(&db, "Georgia"), ["Gelasio Regular"]);
+        assert_eq!(found(&db, "Segoe UI"), ["Selawik", "Selawik Bold", "Selawik Light", "Selawik Semibold", "Selawik Semilight"]);
+        // A Segoe UI weight with a family of its own is that face alone.
+        assert_eq!(found(&db, "Segoe UI Semibold"), ["Selawik Semibold"]);
+        assert_eq!(found(&db, "Segoe UI Light"), ["Selawik Light"]);
+        assert_eq!(found(&db, "Segoe UI Semilight"), ["Selawik Semilight"]);
+        // Inconsolata SemiExpanded, with its bold (a Windows family of its own).
+        assert_eq!(found(&db, "Consolas"), ["Inconsolata SemiExpanded", "Inconsolata SemiExpanded Bold"]);
+        assert_eq!(found(&db, "Microsoft Sans Serif"), ["Tahoma", "Tahoma Bold"]);
+        assert_eq!(found(&db, "Verdana"), ["DejaVu Sans"]);
+        assert_eq!(found(&db, "Lucida Console"), ["DejaVu Sans Mono"]);
+        assert_eq!(found(&db, "Segoe UI Emoji"), ["Noto Emoji Regular"]);
+        for cjk in ["MS Gothic", "SimSun", "Microsoft YaHei", "PMingLiU", "Meiryo", "ＭＳ ゴシック", "宋体"] {
+            assert_eq!(found(&db, cjk), ["Droid Sans Fallback"], "{cjk}");
+        }
+        for korean in ["Malgun Gothic", "Gulim", "맑은 고딕"] {
+            assert_eq!(found(&db, korean), ["NanumGothic"], "{korean}");
+        }
+        // Real fonts of the set are themselves, not stand-ins.
+        assert_eq!(found(&db, "Tahoma"), ["Tahoma", "Tahoma Bold"]);
+        assert_eq!(found(&db, "Symbol"), ["Symbol"]);
+        assert!(db.family_index("Wingdings").is_none(), "not in this set: no stand-in with other letters");
+    }
+
+    #[test]
+    fn substituted_names_find_their_fonts() {
+        assert_eq!(substitute("MS Shell Dlg 2"), "Tahoma");
+        assert_eq!(substitute("ms shell dlg"), "Microsoft Sans Serif");
+        assert_eq!(substitute("Helv"), "Microsoft Sans Serif", "Helv, MS Sans Serif, Microsoft Sans Serif");
+        assert_eq!(substitute("Tms Rmn"), "Times New Roman");
+        assert_eq!(substitute("Helvetica"), "Arial");
+        assert_eq!(substitute("Calibri"), "Calibri");
+        let db = db_of(the_set());
+        assert_eq!(found(&db, "MS Shell Dlg 2"), ["Tahoma", "Tahoma Bold"]);
+        assert_eq!(found(&db, "MS Shell Dlg"), ["Tahoma", "Tahoma Bold"]);
+        assert_eq!(found(&db, "Helvetica"), ["Liberation Sans"]);
+        assert_eq!(found(&db, "Courier"), ["Liberation Mono"]);
+    }
+
+    #[test]
+    fn without_the_set_a_host_font_stands_in() {
+        let db = db_of(vec![face("DejaVu Sans", "DejaVu Sans", "DejaVu Sans", 400), face("DejaVu Sans Mono", "DejaVu Sans Mono", "DejaVu Sans Mono", 400)]);
+        assert_eq!(found(&db, "Calibri"), ["DejaVu Sans"]);
+        assert_eq!(found(&db, "Segoe UI Semibold"), ["DejaVu Sans"]);
+        assert_eq!(found(&db, "Consolas"), ["DejaVu Sans Mono"]);
+        assert_eq!(found(&db, "MS Shell Dlg 2"), ["DejaVu Sans"], "Tahoma's stand-in");
+        assert!(db.family_index("SimSun").is_none());
+    }
+
+    /// The manifest's fonts: (file, Windows family).
+    fn manifest_fonts() -> Vec<(String, String)> {
+        include_str!("../../scripts/fonts.manifest")
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("font "))
+            .map(|l| {
+                let fields: Vec<&str> = l.split('|').map(str::trim).collect();
+                (fields[3].to_string(), fields[4].to_string())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_windows_name_has_a_font_of_the_set_first() {
+        let families: Vec<String> = manifest_fonts().into_iter().map(|(_, family)| family).collect();
+        let in_set = |name: &str| families.iter().any(|f| f == name || name.strip_prefix(f.as_str()).is_some_and(|rest| rest.starts_with(' ')));
+        for (alias, targets) in ALIASES {
+            if targets[0] == "OTW Caption Icons" || OWN_NAMES.contains(alias) {
+                continue;
+            }
+            assert!(in_set(targets[0]), "{alias}: {} is not in scripts/fonts.manifest", targets[0]);
+        }
+        for (name, value) in registry_substitutes() {
+            assert!(name.is_ascii() && value.is_ascii(), "{name}");
+        }
+        for own in OWN_NAMES {
+            assert!(families.iter().any(|f| f == own), "{own}");
+        }
+    }
+
+    #[test]
+    fn the_manifest_pins_every_source() {
+        let text = include_str!("../../scripts/fonts.manifest");
+        let mut sources = Vec::new();
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            let fields: Vec<&str> = line.split('|').map(str::trim).collect();
+            match fields[0] {
+                "source" => {
+                    assert_eq!(fields.len(), 6, "{line}");
+                    assert!(fields[4].len() == 64 && fields[4].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)), "{line}");
+                    assert!(fields[5].starts_with("https://"), "{line}");
+                    sources.push(fields[1]);
+                }
+                "font" | "license" => assert!(sources.contains(&fields[1]), "{line}: no such source"),
+                _ => panic!("{line}"),
+            }
+        }
+        // Every font has a license (its source id's first part: carlito-*).
+        let licensed: Vec<&str> = text.lines().filter(|l| l.trim().starts_with("license ")).map(|l| l.split('|').nth(1).unwrap().trim().split('-').next().unwrap()).collect();
+        for line in text.lines().filter(|l| l.trim().starts_with("font ")) {
+            let source = line.split('|').nth(1).unwrap().trim();
+            assert!(licensed.contains(&source.split('-').next().unwrap()), "{line}: no license");
+        }
+        // The file names fit C:\WINDOWS\FONTS and are unique.
+        let files: Vec<String> = manifest_fonts().into_iter().map(|(file, _)| file.to_ascii_uppercase()).collect();
+        let mut unique = files.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), files.len());
+        assert!(files.iter().all(|f| f.ends_with(".TTF")));
+    }
+
+    /// An sfnt of these tables.
+    fn sfnt(tables: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut out = vec![0, 1, 0, 0];
+        out.extend_from_slice(&(tables.len() as u16).to_be_bytes());
+        out.extend_from_slice(&[0; 6]);
+        let mut at = 12 + 16 * tables.len();
+        let mut body = Vec::new();
+        for (tag, data) in tables {
+            out.extend_from_slice(*tag);
+            out.extend_from_slice(&[0; 4]);
+            out.extend_from_slice(&(at as u32).to_be_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            body.extend_from_slice(data);
+            while body.len() % 4 != 0 {
+                body.push(0);
+            }
+            at = 12 + 16 * tables.len() + body.len();
+        }
+        out.extend_from_slice(&body);
+        out
+    }
+
+    /// A font of no glyphs, named "Test", with this OS/2 fsSelection,
+    /// Windows ascent and descent, and typographic ascent and descent.
+    fn font_with_metrics(selection: u16, win: (u16, u16), typo: (i16, i16)) -> Vec<u8> {
+        let name = {
+            let text: Vec<u8> = "Test".encode_utf16().flat_map(u16::to_be_bytes).collect();
+            let mut t = vec![0, 0, 0, 1, 0, 18];
+            for v in [3u16, 1, 0x409, 1, text.len() as u16, 0] {
+                t.extend_from_slice(&v.to_be_bytes());
+            }
+            t.extend_from_slice(&text);
+            t
+        };
+        let mut head = vec![0u8; 54];
+        head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+        let mut hhea = vec![0u8; 36];
+        hhea[4..6].copy_from_slice(&900u16.to_be_bytes());
+        hhea[6..8].copy_from_slice(&(-300i16).to_be_bytes());
+        let mut os2 = vec![0u8; 96];
+        os2[0..2].copy_from_slice(&4u16.to_be_bytes());
+        os2[4..6].copy_from_slice(&400u16.to_be_bytes());
+        os2[6..8].copy_from_slice(&5u16.to_be_bytes());
+        os2[62..64].copy_from_slice(&selection.to_be_bytes());
+        os2[68..70].copy_from_slice(&typo.0.to_be_bytes());
+        os2[70..72].copy_from_slice(&typo.1.to_be_bytes());
+        os2[74..76].copy_from_slice(&win.0.to_be_bytes());
+        os2[76..78].copy_from_slice(&win.1.to_be_bytes());
+        sfnt(&[(b"OS/2", os2), (b"glyf", vec![0; 4]), (b"head", head), (b"hhea", hhea), (b"loca", vec![0; 4]), (b"maxp", vec![0, 0, 0x50, 0, 0, 0]), (b"name", name)])
+    }
+
+    #[test]
+    fn a_font_asking_for_its_typographic_metrics_gets_them() {
+        // Inconsolata's: USE_TYPO_METRICS, a line of 859 + 190 where the
+        // Windows metrics say 1004 + 454.
+        let data = font_with_metrics(0x40 | 0x80, (1004, 454), (859, -190));
+        let face = describe(&data, 0, 0, 0).expect("a face");
+        assert_eq!(face.family, "Test");
+        assert_eq!((face.ascent, face.descent), (859, 190));
+        assert_eq!((face.win_ascent, face.win_descent), (1004, 454), "GDI's cell stays");
+        // Without the flag, the Windows metrics (DejaVu, Liberation...).
+        let face = describe(&font_with_metrics(0x40, (1004, 454), (859, -190)), 0, 0, 0).unwrap();
+        assert_eq!((face.ascent, face.descent), (1004, 454));
+        assert_eq!((face.win_ascent, face.win_descent), (1004, 454));
     }
 }
