@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build the graphics test programs in binaries/guests from scripts/guests:
 #   GLTRI.EXE, GLTRI32.EXE  OpenGL 1.1 (gltri.c), 64- and 32-bit
+#   FONTS.EXE               text in the fonts programs ask for by name
+#                           (fonts.c), as TrueType glyphs, 64-bit
 #   D3D11TRI.EXE            Direct3D 11 (d3d11tri.c, with mingw-w64's
 #                           d3d11.h; its shaders are
 #                           src/win32/d3d11/dxbc/testdata/tri_*.hlsl)
@@ -19,8 +21,9 @@ trap 'rm -rf "$work"' EXIT
 # name@bytes of arguments (32-bit stdcall), per DLL.
 def_kernel32="GetModuleHandleA@4 ExitProcess@4 LoadLibraryA@4 GetProcAddress@8"
 def_user32="RegisterClassA@4 CreateWindowExA@48 GetMessageA@16 TranslateMessage@4 DispatchMessageA@4 DefWindowProcA@16
-  PostQuitMessage@4 GetDC@4 GetClientRect@8 ValidateRect@8"
-def_gdi32="ChoosePixelFormat@8 SetPixelFormat@12 SwapBuffers@4"
+  PostQuitMessage@4 GetDC@4 GetClientRect@8 ValidateRect@8 FillRect@12"
+def_gdi32="ChoosePixelFormat@8 SetPixelFormat@12 SwapBuffers@4 CreateFontW@56 SelectObject@8 DeleteObject@4
+  GetGlyphIndicesW@20 ExtTextOutW@32 SetBkMode@8 SetTextColor@8 CreateSolidBrush@4"
 def_opengl32="wglCreateContext@4 wglMakeCurrent@8 glViewport@16 glClearColor@16 glClear@4 glEnable@4 glMatrixMode@4
   glLoadIdentity@0 glOrtho@48 glBegin@4 glEnd@0 glColor3f@12 glColor3ub@12 glVertex2f@8 glVertex3d@24
   glEnableClientState@4 glVertexPointer@16 glDrawArrays@12 glPushMatrix@0 glPopMatrix@0 glTranslatef@12
@@ -69,6 +72,7 @@ build() {
 
 build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GLTRI.EXE" scripts/guests/gltri.c
 build i686-pc-windows-msvc x86 "$work/x86" "$out/GLTRI32.EXE" scripts/guests/gltri.c
+build x86_64-pc-windows-msvc x64 "$work/x64" "$out/FONTS.EXE" scripts/guests/fonts.c
 
 # The shaders as DXBC (shader model 4.0), into a header of byte arrays.
 header="$work/d3d11tri_shaders.h"
@@ -85,4 +89,4 @@ done
 mingw="$(nix-build '<nixpkgs>' -A pkgsCross.mingwW64.windows.mingw_w64_headers --no-out-link)/include"
 cflags=(-O1 -fno-builtin -fno-stack-protector -mno-stack-arg-probe -Wall -Wno-unused-variable -I"$work" -isystem "$mingw")
 build x86_64-w64-windows-gnu x64 "$work/x64" "$out/D3D11TRI.EXE" scripts/guests/d3d11tri.c
-ls -l "$out"/GLTRI*.EXE "$out"/D3D11TRI.EXE 2>/dev/null
+ls -l "$out"/GLTRI*.EXE "$out"/FONTS.EXE "$out"/D3D11TRI.EXE 2>/dev/null
