@@ -1937,6 +1937,11 @@ pub struct Process<'a> {
 
 impl Drop for Process<'_> {
     fn drop(&mut self) {
+        // The subsystem tells what it noticed (`SystemCalls::ended`).
+        let subsystem = self.state.borrow().subsystem.clone();
+        if let Some(subsystem) = subsystem {
+            subsystem.ended();
+        }
         let process = self.state.borrow().process.clone();
         // The other threads stop; the space forgets this CPU; the host
         // thread gives up the process's lock.
@@ -2459,13 +2464,19 @@ fn install_hooks<'a>(
                 thunk_calls.arg_count(&entry.dll, &entry.name)
             };
             let Some(arg_count) = arg_count else {
-                // Exploring a program: OTW_STUB_MISSING lets unimplemented
-                // functions return 0 (and says which), to see what comes next.
-                if x64 && crate::kernel::stub_missing() {
-                    eprintln!("[stub] {} returns 0", thunk_calls.describe(&entry.dll, &entry.name));
+                // A 64-bit program may go on past a function OTW lacks when
+                // the subsystem stubs it (OTW_STUB_MISSING: `win32::stubs`,
+                // which records it and chooses what it returns).
+                let stubbed = if x64 {
+                    let mut memory = UnicornGuestMemory { uc, run: Some(&thunk_state) };
+                    thunk_calls.missing(&mut memory, &entry.dll, &entry.name)
+                } else {
+                    None
+                };
+                if let Some(value) = stubbed {
                     let mut bytes = [0u8; 8];
                     let _ = uc.mem_read(esp as u64, &mut bytes);
-                    let _ = uc.reg_write(Reg::RAX, 0);
+                    let _ = uc.reg_write(Reg::RAX, value);
                     let _ = uc.reg_write(Reg::RSP, esp as u64 + 8);
                     let _ = uc.reg_write(Reg::RIP, u64::from_le_bytes(bytes));
                     return;

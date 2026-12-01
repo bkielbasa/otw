@@ -19,6 +19,9 @@
 //! (from https://aka.ms/vs/17/release/vc_redist.x64.exe) in the
 //! repository root or in `binaries/apps/` to run this test.
 
+#[path = "common/stubs.rs"]
+mod stubs;
+
 use std::{cell::RefCell, fs, path::{Path, PathBuf}, rc::Rc};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
@@ -74,6 +77,8 @@ fn vcredist_installs_is_found_installed_and_uninstalls() {
     let Some(setup) = installer() else {
         return;
     };
+    // Functions OTW lacks: stubbed, as on bare metal, and checked (#88).
+    let _stubs = stubs::Watch::start();
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(600));
         eprintln!("the installer did not finish in 10 minutes");

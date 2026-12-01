@@ -16,6 +16,9 @@
 //! full installer, win64, from https://www.mozilla.org/firefox/all/) in the
 //! repository root or in `binaries/apps/` to run these tests.
 
+#[path = "common/stubs.rs"]
+mod stubs;
+
 use std::{cell::RefCell, fs, path::{Path, PathBuf}, rc::Rc};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
@@ -93,6 +96,8 @@ fn firefox_installs_silently_and_uninstalls() {
     let Some(setup) = installer() else {
         return;
     };
+    // Functions OTW lacks: stubbed, as on bare metal, and checked (#88).
+    let _stubs = stubs::Watch::start();
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(1800));
         eprintln!("the installer did not finish in 30 minutes");

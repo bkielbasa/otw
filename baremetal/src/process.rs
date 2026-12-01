@@ -856,14 +856,19 @@ impl Runner {
             self.syscalls.arg_count(&entry.dll, &entry.name)
         };
         let Some(arg_count) = arg_count else {
-            // OTW_STUB_MISSING: functions OTW lacks return 0 (64-bit
-            // programs), named in the log, to see what comes next.
-            if x64 && otw_vm::win32::stub_missing() {
-                let name = self.syscalls.describe(&entry.dll, &entry.name);
-                if self.recent.borrow().iter().filter(|&&n| n == index).count() <= 1 {
-                    log!("[stub] {name} returns 0");
-                }
-                regs.rax = 0;
+            // A function OTW lacks: a 64-bit program goes on when the
+            // subsystem stubs it (OTW_STUB_MISSING, which this kernel
+            // sets: `otw_vm::win32::stubs` records it, logs it the first
+            // time and chooses a value that fails the function's way).
+            let stubbed = if x64 {
+                let syscalls = self.syscalls.clone();
+                let mut memory = NativeMemory { runner: self, regs };
+                syscalls.missing(&mut memory, &entry.dll, &entry.name)
+            } else {
+                None
+            };
+            if let Some(value) = stubbed {
+                regs.rax = value;
                 regs.rsp = esp + 8;
                 regs.rip = return_address;
                 return None;
@@ -2012,6 +2017,8 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     if !matches!(ended, Ended::Exited(0)) {
         log!("OTW kernel: its last calls: {}", runner.recent_calls(40).join(", "));
     }
+    // The functions OTW lacks that it called (stubbed), in the log.
+    runner.syscalls.ended();
     otw_vm::win32::registry::flush();
     ended
 }

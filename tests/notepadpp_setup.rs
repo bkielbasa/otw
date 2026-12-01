@@ -8,6 +8,9 @@
 //! `npp.8.9.9.1.Installer.exe` in the repository root or in
 //! `binaries/apps/` to run this test.
 
+#[path = "common/stubs.rs"]
+mod stubs;
+
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
 use otw_vm::{kernel::pe::PeImage, vm::Vm, win32::SharedState};
@@ -29,6 +32,8 @@ fn notepadpp_installs_and_finish_closes_setup() {
     let Some(setup) = installer() else {
         return;
     };
+    // Functions OTW lacks: stubbed, as on bare metal, and checked (#88).
+    let _stubs = stubs::Watch::start();
     // A Finish button that does nothing leaves the installer waiting for
     // good: fail rather than hang.
     std::thread::spawn(|| {

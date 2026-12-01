@@ -1,0 +1,14 @@
+# Functions OTW lacks that real programs call, reviewed (#88).
+#
+# On bare metal (and in tests that watch, tests/common/stubs.rs) a 64-bit
+# program that calls a function OTW lacks gets a stub: a failure of the
+# function's kind (src/win32/stubs.rs) and a line in the log. A test of a
+# real program fails when it needed one not listed here. List a function
+# only once it is clear the program copes with the failure; say why.
+#
+# One `dll!Function` per line (as the log names it); `#` starts a comment.
+#
+# Empty for now: Firefox's first 150 s (tests/firefox_start.rs) and the
+# installer tests call none. Firefox on bare metal, later (about:support,
+# its profile's first run), called ktmw32.dll!CreateTransaction and
+# advapi32.dll!RegCreateKeyTransactedW: not listed, being added (#85).

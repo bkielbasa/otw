@@ -82,6 +82,7 @@ pub mod module;
 pub mod dlls;
 pub mod ole;
 pub mod storage;
+pub mod stubs;
 pub mod sync;
 pub mod tid;
 pub mod treeview;
@@ -1036,6 +1037,9 @@ pub struct SharedState {
     /// id (`tid`), set as the process starts (1 for code run without a
     /// runner, such as unit tests).
     pub main_thread: u32,
+    /// The functions OTW lacks that the process called, stubbed
+    /// (`OTW_STUB_MISSING`), with how often: told as it ends (`stubs`).
+    pub stubbed: std::collections::BTreeMap<String, u64>,
     /// The wait threads' code (RegisterWaitForSingleObject, `waits`), and
     /// the waits registered.
     pub wait_stub: Option<u32>,
@@ -1129,6 +1133,7 @@ impl Default for SharedState {
             pending_token: None,
             current_thread: 1,
             main_thread: 1,
+            stubbed: Default::default(),
             wait_stub: None,
             waits: Default::default(),
             ipc: ipc::State::default(),
@@ -1671,6 +1676,22 @@ impl SystemCalls for ApiContext {
 
     fn new_thread_id(&self, _local: u32) -> u32 {
         tid::new_thread(self.shared.borrow().pid)
+    }
+
+    fn missing(&self, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName) -> Option<u64> {
+        if !stub_missing() {
+            return None;
+        }
+        // (Named as the log names it: an API set as the DLL behind it.)
+        let (dll, name) = match self.resolve(dll, name) {
+            Some((dll, name)) => (dll.into_owned(), name.display()),
+            None => (dll.to_string(), name.display()),
+        };
+        Some(stubs::stub(self, memory, &dll, &name))
+    }
+
+    fn ended(&self) {
+        stubs::ended(self);
     }
 
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, id: u32, code: u32) {

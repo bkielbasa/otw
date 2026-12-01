@@ -122,6 +122,18 @@ pub trait SystemCalls {
         local
     }
 
+    /// A 64-bit program called an import the subsystem lacks
+    /// (`arg_count64` said `None`). `Some(value)`: the call returns
+    /// `value` and the program goes on (a stub, `OTW_STUB_MISSING`);
+    /// `None`: the program ends, naming the function.
+    fn missing(&self, _memory: &mut dyn GuestMemory, _dll: &str, _name: &ImportName) -> Option<u64> {
+        None
+    }
+
+    /// The process ended (however it did): the subsystem tells what it
+    /// noticed (the functions it stubbed).
+    fn ended(&self) {}
+
     /// Thread `id`, which ran on a CPU of its own, ended.
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, _id: u32, _code: u32) {}
 

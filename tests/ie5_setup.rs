@@ -14,6 +14,9 @@
 //! The package is not distributed with OTW. Put `ie5setup.zip` in the
 //! repository root or in `binaries/apps/` to run this test.
 
+#[path = "common/stubs.rs"]
+mod stubs;
+
 use std::{cell::RefCell, fs, path::{Path, PathBuf}, rc::Rc};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
@@ -75,6 +78,8 @@ fn ie5_installs_and_shows_a_page() {
     let Some(zip) = package() else {
         return;
     };
+    // Functions OTW lacks: stubbed, as on bare metal, and checked (#88).
+    let _stubs = stubs::Watch::start();
     let drive = std::env::temp_dir().join(format!("otw-ie5-{}", std::process::id()));
     let _ = fs::remove_dir_all(&drive);
     fs::create_dir_all(drive.join("IE5")).unwrap();

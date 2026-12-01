@@ -10,6 +10,9 @@
 //! `NotepadNext-v0.14-Installer.exe` in the repository root or in
 //! `binaries/apps/` to run this test.
 
+#[path = "common/stubs.rs"]
+mod stubs;
+
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
@@ -69,6 +72,8 @@ fn notepadnext_runs_on_the_runtime_vc_redist_installed() {
     let (Some(redist), Some(setup)) = (find(REDIST), find(SETUP)) else {
         return;
     };
+    // Functions OTW lacks: stubbed, as on bare metal, and checked (#88).
+    let _stubs = stubs::Watch::start();
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(1200));
         eprintln!("did not finish in 20 minutes");
