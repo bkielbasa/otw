@@ -1,7 +1,7 @@
 ---
 title: "Reading a file without holding the door: slow work outside a process's lock"
 date: 2026-12-01
-issue: [89, 90, 91, 79]
+issue: [89, 90, 91, 102, 79]
 description: Firefox's file calls, name lookups and even OTW's own profiler held a process's lock while the disk or the network worked, and every other thread of Firefox waited. Doing that work without the lock means taking what it needs first, and looking again at everything afterwards.
 tags: [performance, locking, concurrency, firefox, kernel32, filesystem, winsock, profiling]
 ---
@@ -197,6 +197,31 @@ keys (its steps took up to 330 ms), so they arrive in a burst (#105). The
 same session with a kernel built without the profiler put the whole URL
 in the address bar in 8 rounds of 8, with Ctrl+L taking 56 to 83 ms, and
 had one wait of 250 ms or more for Firefox's lock in all.
+
+## And the calls that need no lock at all
+
+With no call holding the lock for long, a different cost showed (#102):
+Firefox's main process takes the lock some 200,000 times in ten seconds,
+and a contended acquisition still cost 150-280 µs on average although
+almost no call holds it that long. Two changes:
+
+- **Spin before sleeping.** A thread that found the lock held spun for
+  well under a microsecond and went to sleep; being woken again by the
+  bare-metal scheduler costs about 200 µs. It now spins up to 40 µs
+  first. (150 µs was no better: spinning threads take CPUs the holder
+  needs.)
+- **No lock for calls that touch nothing of the process.** A quarter of
+  the calls were clocks and random numbers: `timeGetTime`,
+  `GetSystemTime`, `SystemTimeToFileTime`, `ProcessPrng`. The kernel now
+  answers those right where program code stopped, before taking the lock,
+  reading and writing only the calling thread's own stack (which no other
+  thread can free while this one is in a call), through pages already
+  mapped and writable. Anything else, a buffer on the heap or a date out
+  of range, goes the usual way, with nothing done yet.
+
+The busy phase's average contended wait went from 80-600 µs to 48-163 µs
+with more acquisitions per second. What remains is the scheduler's own
+wake-up of a sleeping waiter, still about 190 µs.
 
 ## What it teaches
 
