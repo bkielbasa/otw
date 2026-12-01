@@ -421,7 +421,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             for index in 2..5 {
                 let _ = memory.write_u64(p(index), 0);
             }
-            let start = memory.read_u64(p(1)).unwrap_or(0).saturating_sub(ctx.shared.borrow().ticks() * 10_000);
+            let start = memory.read_u64(p(1)).unwrap_or(0).saturating_sub(ctx.shared.borrow().started.elapsed().as_micros() as u64 * 10);
             let _ = memory.write_u64(p(1), start);
             ok(1)
         }
@@ -1225,7 +1225,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // period and the last vertical blank in performance-counter ticks
         // (microseconds).
         "DwmGetCompositionTimingInfo" => {
-            let now = ctx.shared.borrow().started.elapsed().as_micros() as u64;
+            let now = crate::win32::clock::uptime_us();
             let period = 16_667u64;
             let vblank = now - now % period;
             let mut bytes = vec![0u8; 0x120];

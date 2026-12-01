@@ -909,7 +909,7 @@ pub struct SharedState {
     pub gdi: crate::win32::gdi::GdiState,
     /// Host files opened by CreateFileA/_lopen/fopen, keyed by guest handle.
     pub files: HashMap<u32, std::fs::File>,
-    /// Process start, the origin of GetTickCount.
+    /// Process start (GetProcessTimes' creation time).
     pub started: std::time::Instant,
     pub crt_tables: crate::win32::crt::CrtTables,
     pub ucrt: ucrt::State,
@@ -1181,9 +1181,10 @@ impl SharedState {
         self.sync = sync::SyncState::default();
     }
 
-    /// Milliseconds since the process started.
+    /// Milliseconds since the machine started (GetTickCount): one clock for
+    /// every process, as on Windows (see `clock::boot`).
     pub fn ticks(&self) -> u64 {
-        self.started.elapsed().as_millis() as u64
+        crate::win32::clock::uptime_ms()
     }
 
     pub(crate) fn alloc_handle(&mut self) -> u32 {

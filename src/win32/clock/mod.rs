@@ -21,6 +21,35 @@ pub use zone::Zone;
 /// FILETIME ticks (100 ns) from 1601 to 1970.
 pub const FILETIME_UNIX: i64 = 116_444_736_000_000_000;
 
+/// When the machine started: the origin of the clocks that count from
+/// then (GetTickCount, QueryPerformanceCounter, timeGetTime), the same
+/// for every process, as on Windows. Programs compare these readings
+/// across processes: Firefox stamps input events and vertical blanks in
+/// one process and reads the stamps in another; with a clock per process,
+/// a content process started later saw its parent's stamps tens of seconds
+/// in the future (#79). Bare metal: the kernel's start. Linux: the first
+/// reading, which every process of the run then shares.
+pub fn boot() -> std::time::Instant {
+    static BOOT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    *BOOT.get_or_init(|| {
+        let now = std::time::Instant::now();
+        #[cfg(not(feature = "std"))]
+        let now = now.checked_sub(std::time::Duration::from_micros(now.micros())).unwrap_or(now);
+        now
+    })
+}
+
+/// Milliseconds since the machine started ([`boot`]).
+pub fn uptime_ms() -> u64 {
+    boot().elapsed().as_millis() as u64
+}
+
+/// Microseconds since the machine started ([`boot`]): the performance
+/// counter, at a million a second.
+pub fn uptime_us() -> u64 {
+    boot().elapsed().as_micros() as u64
+}
+
 #[cfg(feature = "std")]
 std::thread_local! {
     /// How far the clock was set from the host's (Linux: a program's

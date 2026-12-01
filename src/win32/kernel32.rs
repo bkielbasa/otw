@@ -1750,4 +1750,33 @@ mod tests {
         let _ = memory.write_bytes(0x100, b"C:\\x\\hostpolicy.dll\0");
         assert_eq!(dispatch(&ctx, &mut memory, "GetModuleHandleA", &[0x100]).unwrap().value, 0);
     }
+
+    #[test]
+    fn processes_started_apart_read_the_same_clocks() {
+        // Firefox stamps an input event or a vertical blank with
+        // QueryPerformanceCounter in its parent process and reads the
+        // stamp in a content process started later: on Windows both count
+        // from the machine's start. Counted from each process's start, the
+        // parent's stamps were tens of seconds in the content process's
+        // future (#79).
+        let parent = ApiContext::default();
+        let mut memory = Small(Default::default());
+        let tick = |ctx: &ApiContext, memory: &mut Small| dispatch(ctx, memory, "GetTickCount", &[]).unwrap().value;
+        let counter = |ctx: &ApiContext, memory: &mut Small| {
+            crate::win32::xp::dispatch(ctx, memory, "QueryPerformanceCounter", &[0x200]).unwrap();
+            u64::from_le_bytes(memory.read_bytes(0x200, 8).unwrap().try_into().unwrap())
+        };
+        // The parent has been running a while when the child starts.
+        let (parent_tick, parent_counter) = (tick(&parent, &mut memory), counter(&parent, &mut memory));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let child = ApiContext::default();
+        let (child_tick, child_counter) = (tick(&child, &mut memory), counter(&child, &mut memory));
+        assert!(child_tick >= parent_tick + 50, "the child's GetTickCount went on from the parent's: {parent_tick} then {child_tick}");
+        assert!(child_counter >= parent_counter + 50_000, "and its performance counter: {parent_counter} then {child_counter}");
+        // Read at the same moment, the two processes agree.
+        let (a, b) = (tick(&parent, &mut memory), tick(&child, &mut memory));
+        assert!(b.abs_diff(a) <= 2, "{a} and {b}");
+        let (a, b) = (counter(&parent, &mut memory), counter(&child, &mut memory));
+        assert!(b >= a && b - a < 20_000, "{a} and {b}");
+    }
 }

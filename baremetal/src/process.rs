@@ -1830,11 +1830,11 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         let peb = tib + 0x2000;
         runner.write(peb + 0x20, &(peb + 0x400).to_le_bytes());
         // The clock the program's own QueryPerformanceCounter reads
-        // (native.rs): microseconds since the process's start, as the
-        // subsystem counts them.
-        let started = vm.api_context().shared.borrow().started.micros();
+        // (native.rs): microseconds since the machine's start, as the
+        // subsystem counts them (one clock for every process).
+        let origin = otw_vm::win32::clock::boot().micros();
         let clock = peb + otw_vm::win32::native::PEB_CLOCK as u64;
-        for (offset, value) in [(0u64, apic::boot_tsc()), (8, apic::tsc_mhz()), (16, started)] {
+        for (offset, value) in [(0u64, apic::boot_tsc()), (8, apic::tsc_mhz()), (16, origin)] {
             runner.write(clock + offset, &value.to_le_bytes());
         }
     } else {

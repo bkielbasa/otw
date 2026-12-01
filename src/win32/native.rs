@@ -35,8 +35,8 @@ pub const TLS_SLOTS: u32 = 64;
 /// The clock in the PEB (from `PEB_CLOCK`): the time-stamp counter at
 /// the kernel's start, its ticks per microsecond (0: no clock published,
 /// the system call answers) and the microsecond (of the kernel's clock)
-/// the process started at. QueryPerformanceCounter counts microseconds
-/// since the process started, as the subsystem's own does.
+/// the counter starts from: the machine's start (`clock::boot`), the same
+/// for every process, as the subsystem's own counter.
 pub const PEB_CLOCK: u32 = 0xC00;
 
 /// Critical section fields (see above).
@@ -270,8 +270,9 @@ const WAIT_ON_ADDRESS: &[u8] = &[
     0xE9, 0x00, 0x00, 0x00, 0x00, // slow: jmp WaitOnAddress
 ];
 
-/// QueryPerformanceCounter(&count): microseconds since the process started,
-/// from the time-stamp counter and the clock in the PEB.
+/// QueryPerformanceCounter(&count): microseconds since the clock's origin
+/// (the machine's start), from the time-stamp counter and the clock in the
+/// PEB.
 const QUERY_PERFORMANCE_COUNTER: &[u8] = &[
     0x65, 0x4C, 0x8B, 0x04, 0x25, 0x60, 0x00, 0x00, 0x00, // mov r8, gs:[0x60] (the PEB)
     0x4D, 0x8B, 0x88, 0x08, 0x0C, 0x00, 0x00, // mov r9, [r8+0xC08] (ticks per microsecond)
@@ -283,7 +284,7 @@ const QUERY_PERFORMANCE_COUNTER: &[u8] = &[
     0x49, 0x2B, 0x80, 0x00, 0x0C, 0x00, 0x00, // sub rax, [r8+0xC00] (counter at the start)
     0x31, 0xD2, // xor edx, edx
     0x49, 0xF7, 0xF1, // div r9
-    0x49, 0x2B, 0x80, 0x10, 0x0C, 0x00, 0x00, // sub rax, [r8+0xC10] (the process's start)
+    0x49, 0x2B, 0x80, 0x10, 0x0C, 0x00, 0x00, // sub rax, [r8+0xC10] (the origin)
     0x48, 0x89, 0x01, // mov [rcx], rax
     0xB8, 0x01, 0x00, 0x00, 0x00, // mov eax, 1
     0xC3, // ret
@@ -611,8 +612,8 @@ mod tests {
         let out = DATA + 0x400;
         // No clock published: the subsystem answers.
         assert_eq!(cpu.call("QueryPerformanceCounter", [out, 0, 0, 0]), Ran::SystemCall);
-        // A counter at 1 tick per microsecond since 0, the process started
-        // at 0: the counter itself, which only grows.
+        // A counter at 1 tick per microsecond since 0, the origin at 0: the
+        // counter itself, which only grows.
         let clock = peb + PEB_CLOCK as u64;
         cpu.0.mem_write(clock, &0u64.to_le_bytes()).unwrap();
         cpu.0.mem_write(clock + 8, &1u64.to_le_bytes()).unwrap();
@@ -626,7 +627,7 @@ mod tests {
         assert!(first > 0);
         cpu.call("QueryPerformanceCounter", [out, 0, 0, 0]);
         assert!(read(&cpu) >= first);
-        // A process that started later counts from its start.
+        // A later origin counts from there.
         cpu.0.mem_write(clock + 16, &first.to_le_bytes()).unwrap();
         cpu.call("QueryPerformanceCounter", [out, 0, 0, 0]);
         assert!(read(&cpu) < first);

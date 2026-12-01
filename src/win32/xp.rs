@@ -69,7 +69,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     };
     match name {
         "QueryPerformanceCounter" => {
-            let micros = ctx.shared.borrow().started.elapsed().as_micros() as u64;
+            let micros = crate::win32::clock::uptime_us();
             write_u64(memory, args[0], micros);
             ok(1)
         }
