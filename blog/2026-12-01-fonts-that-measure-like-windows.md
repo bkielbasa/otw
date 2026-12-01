@@ -193,7 +193,13 @@ fetched font is parsed by OTW's own TrueType code and selected through GDI,
 and a small test program, FONTS.EXE, draws a line in each Windows name with
 `ExtTextOutW(ETO_GLYPH_INDEX)` after `GetGlyphIndicesW(...,
 GGI_MARK_NONEXISTING_GLYPHS)`, ending with the number of characters no font
-had.
+had. On bare metal (QEMU, the image built by `build-os-image.sh` with the
+fetched set), FONTS.EXE started from the Run dialog draws all 22 lines:
+Carlito, Caladea and Gelasio for the Office fonts, Selawik's Regular,
+Semibold and Light for the three Segoe UI names, Wine's Tahoma for MS
+Shell Dlg 2, Inconsolata for Consolas, α β γ from Symbol's "abg", check
+marks and arrows from Wingdings, Japanese, Chinese and Korean, and the
+monochrome emoji.
 
 ## What it teaches
 
