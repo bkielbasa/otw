@@ -26,6 +26,10 @@ use std::{
 /// before it is handed the lock (see [`Owner::handoff`]).
 const STARVING: std::time::Duration = std::time::Duration::from_millis(2);
 
+/// How long a thread spins for the lock, while another holds it, before
+/// it goes to sleep for it.
+const SPIN: std::time::Duration = std::time::Duration::from_micros(40);
+
 /// A thread waiting for the lock.
 struct Waiter {
     thread: ThreadId,
@@ -117,6 +121,9 @@ pub struct BigLock {
     doing: std::sync::atomic::AtomicUsize,
     /// Where the holder took it (a `&'static Location`'s address).
     taken_at: std::sync::atomic::AtomicUsize,
+    /// How many times a thread went to sleep for it (the rest of the
+    /// contended acquisitions spun).
+    slept: std::sync::atomic::AtomicU64,
 }
 
 /// OTW_TRACE_LONG_WAITS: log waits at least this many milliseconds long.
@@ -181,21 +188,34 @@ impl BigLock {
     #[track_caller]
     fn acquire_as(self: &Arc<Self>, urgent: bool) {
         let me = std::thread::current().id();
-        // Briefly spin before sleeping: the lock is held for short spells
-        // (a system call), and waking a sleeper costs more.
-        for _ in 0..100 {
-            if !self.busy.load(std::sync::atomic::Ordering::Relaxed) {
-                break;
+        // Spin a while before sleeping: the lock is held for short spells
+        // (a system call, tens of microseconds), and a thread that went to
+        // sleep for it costs far more to wake (on the bare-metal kernel
+        // ~150-280 us a hand-off, most of Firefox's waits: #102).
+        let contended = self.busy.load(std::sync::atomic::Ordering::Relaxed);
+        let started = contended.then(std::time::Instant::now);
+        if let Some(started) = started {
+            let mut spins = 0u32;
+            while self.busy.load(std::sync::atomic::Ordering::Relaxed) {
+                std::hint::spin_loop();
+                spins += 1;
+                if spins % 64 == 0 && started.elapsed() >= SPIN {
+                    break;
+                }
             }
-            std::hint::spin_loop();
         }
         let mut owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
         // Taken by another thread, given to one, or left for an urgent one
         // (a thread holding it already takes it again in any case).
-        if owner.blocked(me, urgent) {
-            let started = std::time::Instant::now();
+        if !owner.blocked(me, urgent) {
+            if let Some(started) = started {
+                note_lock_wait(started.elapsed());
+            }
+        } else {
+            let started = started.unwrap_or_else(std::time::Instant::now);
             let holder = self.doing.load(std::sync::atomic::Ordering::Relaxed);
             let taken_at = self.taken_at.load(std::sync::atomic::Ordering::Relaxed);
+            self.slept.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let wake = Arc::new(Condvar::new());
             owner.queue.push_back(Waiter { thread: me, urgent, since: started, wake: wake.clone() });
             owner.waiting += 1;
@@ -628,6 +648,43 @@ mod tests {
         lock.release();
         drop(hold);
         assert!(!lock.held());
+    }
+
+    #[test]
+    fn a_thread_spins_rather_than_sleeps_for_a_lock_held_briefly() {
+        // Firefox's threads take the lock for tens of microseconds at a
+        // time; going to sleep for it and being woken cost ~200 us a time
+        // on the bare-metal kernel (#102). A thread finding it held spins
+        // first, and gets it without sleeping.
+        let lock = BigLock::new();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let busy = {
+            let (lock, stop) = (lock.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let began = std::time::Instant::now();
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) && began.elapsed() < std::time::Duration::from_secs(3) {
+                    lock.acquire();
+                    let held = std::time::Instant::now();
+                    while held.elapsed() < std::time::Duration::from_micros(5) {
+                        std::hint::spin_loop();
+                    }
+                    lock.release();
+                    let gap = std::time::Instant::now();
+                    while gap.elapsed() < std::time::Duration::from_micros(5) {
+                        std::hint::spin_loop();
+                    }
+                }
+            })
+        };
+        until(&lock, |o| o.thread.is_some());
+        for _ in 0..2000 {
+            lock.acquire();
+            lock.release();
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        busy.join().unwrap();
+        let slept = lock.slept.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(slept < 1000, "went to sleep {slept} times (of 2000 acquisitions here and as many there)");
     }
 
     /// The in-use check of the tests below: the flag `argument` points at.
