@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Which windows get a taskbar button: an installer that re-ran itself elevated](2026-12-01-which-windows-get-a-taskbar-button.md) (#100, #97)
+- [A build of master that wanted to "update" to an older release](2026-12-01-dev-build-offered-old-release.md) (#98)
 - [An installer that runs on timer callbacks: Firefox's stub, a WebBrowser control and APCs](2026-12-01-stub-installer-timers.md) (#95)
 - ["Error 2": a Firefox installer failure that no way of starting it would reproduce](2026-12-01-error-2-that-would-not-reproduce.md) (#94, #95)
 - [A minute to close Firefox: a kernel heap that walked its free list on every free](2026-12-01-firefox-linger-kernel-heap.md) (#82, #93)
