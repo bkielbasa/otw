@@ -67,6 +67,10 @@ pub fn report() {
         counts.sort_by(|a, b| b.1.cmp(&a.1));
         let top: Vec<String> = counts.iter().map(|(n, c)| alloc::format!("{n} {c}")).collect();
         log!("OTW kernel: [calls] {}", top.join(", "));
+        let mut times: Vec<(String, (u64, u64, u64))> = core::mem::take(&mut *runner.times.borrow_mut()).into_iter().collect();
+        times.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
+        let times: Vec<String> = times.iter().take(25).map(|(n, (c, total, max))| alloc::format!("{n} {}ms/{c} (max {}ms)", total / 1000, max / 1000)).collect();
+        log!("OTW kernel: [time] {}", times.join(", "));
         let now = crate::apic::now_us();
         let threads: Vec<String> = runner
             .last_call
@@ -324,6 +328,9 @@ struct Runner {
     last_rsp: PerTask<u64>,
     /// Calls by name since the last status report.
     counts: RefCell<alloc::collections::BTreeMap<String, u64>>,
+    /// Calls by name since the last status report: how many, the time
+    /// they took in all and at most (microseconds).
+    times: RefCell<alloc::collections::BTreeMap<String, (u64, u64, u64)>>,
     /// Exception handling's request to continue elsewhere.
     resume: PerTask<Option<Resume>>,
     resume_full: PerTask<Option<FullRegisters>>,
@@ -881,6 +888,7 @@ impl Runner {
                 None => return Some(self.fail(format!("cannot read argument {i} of {}", entry.dll))),
             }
         }
+        let started = self.trace_status.then(crate::apic::now_us);
         let outcome = {
             let mut memory = NativeMemory { runner: self, regs };
             if kernel_entry && x64 {
@@ -894,6 +902,16 @@ impl Runner {
                 self.syscalls.call(&mut memory, &entry.dll, &entry.name, &Args::new(args, x64), return_address as u32)
             }
         };
+        if let Some(started) = started {
+            let took = crate::apic::now_us() - started;
+            let described = self.syscalls.describe(&entry.dll, &entry.name);
+            let short: String = described.rsplit('!').next().unwrap_or("").into();
+            let mut times = self.times.borrow_mut();
+            let t = times.entry(short).or_default();
+            t.0 += 1;
+            t.1 += took;
+            t.2 = t.2.max(took);
+        }
         if self.has_ended() {
             return Some(Stop::Ended);
         }
@@ -1764,6 +1782,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         ended: RefCell::new(None),
         api_calls: Cell::new(0),
         counts: RefCell::new(alloc::collections::BTreeMap::new()),
+        times: RefCell::new(alloc::collections::BTreeMap::new()),
         last_call: PerTask::new(),
         last_rsp: PerTask::new(),
         trace_status: otw_vm::platform::env::var("OTW_TRACE_STATUS").is_ok_and(|v| v != "0"),
