@@ -273,11 +273,7 @@ pub fn spawn(
     request: &LaunchRequest,
     screen: (i32, i32),
 ) -> Result<u32, String> {
-    let command_line = if request.arguments.is_empty() {
-        request.name.clone()
-    } else {
-        format!("{} {}", request.name, request.arguments)
-    };
+    let command_line = command_line(&request.name, &request.arguments);
     session.spawn(&request.name, screen, |shared| {
         if let Some(token) = &request.token {
             shared.borrow_mut().token = token.clone();
