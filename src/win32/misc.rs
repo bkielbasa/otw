@@ -932,6 +932,41 @@ pub fn table_message(data: &[u8], id: u32) -> Option<Vec<u16>> {
     None
 }
 
+/// Windows' text for a system error code (FormatMessage with
+/// FORMAT_MESSAGE_FROM_SYSTEM), for the codes programs show most. A
+/// program that reports a failure with it says what went wrong ("The
+/// system cannot find the file specified.") rather than "Error 2.".
+pub fn system_message(code: u32) -> Option<&'static str> {
+    Some(match code {
+        0 => "The operation completed successfully.",
+        1 => "Incorrect function.",
+        2 => "The system cannot find the file specified.",
+        3 => "The system cannot find the path specified.",
+        4 => "The system cannot open the file.",
+        5 => "Access is denied.",
+        6 => "The handle is invalid.",
+        8 => "Not enough memory resources are available to process this command.",
+        14 => "Not enough memory resources are available to complete this operation.",
+        15 => "The system cannot find the drive specified.",
+        18 => "There are no more files.",
+        32 => "The process cannot access the file because it is being used by another process.",
+        80 => "The file exists.",
+        87 => "The parameter is incorrect.",
+        112 => "There is not enough space on the disk.",
+        122 => "The data area passed to a system call is too small.",
+        123 => "The filename, directory name, or volume label syntax is incorrect.",
+        126 => "The specified module could not be found.",
+        127 => "The specified procedure could not be found.",
+        183 => "Cannot create a file when that file already exists.",
+        193 => "%1 is not a valid Win32 application.",
+        206 => "The filename or extension is too long.",
+        740 => "The requested operation requires elevation.",
+        1155 => "No application is associated with the specified file for this operation.",
+        1223 => "The operation was canceled by the user.",
+        _ => return None,
+    })
+}
+
 /// FormatMessageA/W(flags, source, id, language, buffer, size, arguments):
 /// strings from the caller, a module's message table or a generic text
 /// for system messages, with `%1`... inserted from an argument array or a
@@ -962,7 +997,10 @@ pub fn format_message<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
     } else if let Some(units) = table {
         crate::win32::unicode::wide_to_ansi(&units)
     } else if flags & FROM_SYSTEM != 0 || flags & FROM_HMODULE == 0 {
-        format!("Error {}.\r\n", args[2]).into_bytes()
+        match system_message(args[2]) {
+            Some(message) => format!("{message}\r\n").into_bytes(),
+            None => format!("Error {}.\r\n", args[2]).into_bytes(),
+        }
     } else {
         ctx.shared.borrow_mut().last_error = 317; // ERROR_MR_MID_NOT_FOUND
         return 0;
@@ -1248,6 +1286,27 @@ mod tests {
         assert_eq!(dispatch(&ctx, &mut memory, "ToUnicode", &[0x70, 0x3B, 0x100, 0x200, 4, 0]).unwrap().value, 0); // F1
         assert_eq!(dispatch(&ctx, &mut memory, "ToAscii", &[b'Q' as u32, 0x10, 0x100, 0x300, 0]).unwrap().value, 1);
         assert_eq!(memory.read_bytes(0x300, 1), Some(vec![b'Q']));
+    }
+
+    #[test]
+    fn system_errors_are_told_in_windows_words() {
+        const FROM_SYSTEM: u32 = 0x1000;
+        const IGNORE_INSERTS: u32 = 0x200;
+        let ctx = ApiContext::default();
+        let mut memory = Small(Default::default());
+        let flags = FROM_SYSTEM | IGNORE_INSERTS;
+        // ERROR_FILE_NOT_FOUND, as a self-extractor shows a failed CreateProcess.
+        let length = format_message(&ctx, &mut memory, &[flags, 0, 2, 0, 0x400, 200, 0], false);
+        let text = memory.read_bytes(0x400, length as usize).unwrap();
+        assert_eq!(text, b"The system cannot find the file specified.\r\n");
+        // The wide version, and a code without a text of its own.
+        let length = format_message(&ctx, &mut memory, &[flags, 0, 1223, 0, 0x600, 200, 0], true);
+        let units: Vec<u16> = memory.read_bytes(0x600, length as usize * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(String::from_utf16(&units).unwrap(), "The operation was canceled by the user.\r\n");
+        let length = format_message(&ctx, &mut memory, &[flags, 0, 12345, 0, 0x800, 200, 0], false);
+        assert_eq!(memory.read_bytes(0x800, length as usize).unwrap(), b"Error 12345.\r\n");
+        // %1 is kept with FORMAT_MESSAGE_IGNORE_INSERTS.
+        assert_eq!(system_message(193), Some("%1 is not a valid Win32 application."));
     }
 
     #[test]
