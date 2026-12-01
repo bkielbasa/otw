@@ -90,6 +90,33 @@ pub fn is_newer(offered: &str, installed: Option<&str>) -> bool {
     }
 }
 
+/// Whether `version` names a development build: its build metadata
+/// starts with "dev" ("0.2.0+dev.15.gabc1234", "0.1.0+dev"); a release's
+/// has none.
+pub fn is_development(version: &str) -> bool {
+    version.split_once('+').is_some_and(|(_, build)| build.split('.').next() == Some("dev"))
+}
+
+/// Whether a development build knows the release it was made from:
+/// build.rs writes "+dev.<commits since>.<commit>" when it found the last
+/// release tag, only "+dev" when it found none.
+fn knows_its_release(version: &str) -> bool {
+    version.split_once('+').is_some_and(|(_, build)| build.split('.').nth(1).is_some_and(|n| n.parse::<u64>().is_ok()))
+}
+
+/// Whether release `offered` is offered to an OTW of version `installed`:
+/// when it is newer. A development build counts as the release it was
+/// made from (build metadata is not compared), so a build of master made
+/// after v0.2.0 is not offered v0.2.0; one that does not know its release
+/// is offered releases only when someone asks (`explicit`: Settings'
+/// check), never by itself.
+pub fn is_offered(offered: &str, installed: &str, explicit: bool) -> bool {
+    if is_development(installed) && !knows_its_release(installed) {
+        return explicit && Version::parse(offered).is_some();
+    }
+    is_newer(offered, Some(installed))
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -134,5 +161,43 @@ mod tests {
         assert!(is_newer("0.1.0", Some("unknown")));
         // An offer that is not a version is never taken.
         assert!(!is_newer("latest", Some("0.1.0")));
+    }
+
+    #[test]
+    fn development_builds_know_they_are_not_releases() {
+        assert!(is_development("0.2.0+dev.15.gabc1234"));
+        assert!(is_development("0.1.0+dev"));
+        assert!(!is_development("0.2.0"));
+        assert!(!is_development("1.0.0-rc.1"));
+        assert!(!is_development("1.2.3+build.5"));
+        assert!(!is_development("0.2.0+devel"));
+    }
+
+    #[test]
+    fn a_development_build_is_offered_only_releases_newer_than_its_own() {
+        // A build of master after v0.2.0 (issue #98): not v0.2.0 again,
+        // nor older ones; the next release, yes.
+        let master = "0.2.0+dev.15.gabc1234";
+        for explicit in [false, true] {
+            assert!(!is_offered("0.2.0", master, explicit));
+            assert!(!is_offered("0.1.0", master, explicit));
+            assert!(is_offered("0.2.1", master, explicit));
+            assert!(is_offered("0.3.0-rc.1", master, explicit));
+        }
+        // Built at the tag itself, it is that release.
+        assert!(!is_offered("0.2.0", "0.2.0+dev.0.g0123456", false));
+        // Without git it does not know its release: offered one only when
+        // someone asks.
+        assert!(!is_offered("0.2.0", "0.1.0+dev", false));
+        assert!(is_offered("0.2.0", "0.1.0+dev", true));
+        assert!(!is_offered("latest", "0.1.0+dev", true));
+        // Releases compare as before.
+        assert!(is_offered("0.2.0", "0.1.0", false));
+        assert!(!is_offered("0.2.0", "0.2.0", true));
+    }
+
+    #[test]
+    fn this_build_has_a_readable_version() {
+        assert!(Version::parse(crate::update::VERSION).is_some(), "{}", crate::update::VERSION);
     }
 }

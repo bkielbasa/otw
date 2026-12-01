@@ -84,7 +84,7 @@ fn the_generator_makes_manifests_the_verifier_accepts() {
     assert_eq!(found.parts[1].files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["app-center.exe", "libunwind.dll"]);
     // What an OTW 0.1.0 with App Center 0.1.0 is offered.
     let installed = check::Installed { kernel: "0.1.0".into(), app_center_installed: true, app_center: Some("0.1.0".into()) };
-    assert_eq!(check::offers(&found, &installed, &[]).len(), 2);
+    assert_eq!(check::offers(&found, &installed, &[], false).len(), 2);
 
     // Another key's signature, or a changed manifest, is refused.
     let other_dir = dir.0.join("other");

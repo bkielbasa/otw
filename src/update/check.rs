@@ -13,7 +13,7 @@ use crate::platform::prelude::*;
 use std::time::Duration;
 
 use super::manifest::{Manifest, Part};
-use super::version::is_newer;
+use super::version::{is_newer, is_offered};
 use super::{APP_CENTER, KERNEL};
 
 /// The first look, after logging on.
@@ -44,16 +44,18 @@ pub struct Offer {
 
 /// The parts of `manifest` newer than what is installed. Kernel versions
 /// in `refused` (they failed to start here) are not offered again; parts
-/// this OTW does not know are left alone.
-pub fn offers(manifest: &Manifest, installed: &Installed, refused: &[String]) -> Vec<Offer> {
+/// this OTW does not know are left alone. `explicit`: someone asked
+/// (Settings), which a development build that does not know its release
+/// needs before it is offered a kernel ([`is_offered`]).
+pub fn offers(manifest: &Manifest, installed: &Installed, refused: &[String], explicit: bool) -> Vec<Offer> {
     let mut found = Vec::new();
     for part in &manifest.parts {
         let current = match part.id.as_str() {
             KERNEL => {
-                if refused.iter().any(|v| v == &part.version) {
-                    continue;
+                if !refused.iter().any(|v| v == &part.version) && is_offered(&part.version, &installed.kernel, explicit) {
+                    found.push(Offer { part: part.clone(), installed: Some(installed.kernel.clone()) });
                 }
-                Some(installed.kernel.clone())
+                continue;
             }
             APP_CENTER if installed.app_center_installed => installed.app_center.clone(),
             _ => continue,
@@ -122,32 +124,48 @@ mod tests {
     #[test]
     fn newer_parts_are_offered() {
         let installed = Installed { kernel: "0.1.0".into(), app_center_installed: true, app_center: Some("0.1.0".into()) };
-        assert_eq!(ids(&offers(&release("0.2.0", "0.1.0"), &installed, &[])), ["kernel"]);
-        assert_eq!(ids(&offers(&release("0.1.0", "0.1.1"), &installed, &[])), ["app-center"]);
-        assert_eq!(ids(&offers(&release("0.2.0", "0.2.0"), &installed, &[])), ["kernel", "app-center"]);
+        assert_eq!(ids(&offers(&release("0.2.0", "0.1.0"), &installed, &[], false)), ["kernel"]);
+        assert_eq!(ids(&offers(&release("0.1.0", "0.1.1"), &installed, &[], false)), ["app-center"]);
+        assert_eq!(ids(&offers(&release("0.2.0", "0.2.0"), &installed, &[], false)), ["kernel", "app-center"]);
         // Nothing newer: nothing (the unknown part is never offered).
-        assert!(offers(&release("0.1.0", "0.1.0"), &installed, &[]).is_empty());
-        assert!(offers(&release("0.0.9", "0.1.0"), &installed, &[]).is_empty());
-        let offer = &offers(&release("0.2.0", "0.1.0"), &installed, &[])[0];
+        assert!(offers(&release("0.1.0", "0.1.0"), &installed, &[], false).is_empty());
+        assert!(offers(&release("0.0.9", "0.1.0"), &installed, &[], false).is_empty());
+        let offer = &offers(&release("0.2.0", "0.1.0"), &installed, &[], false)[0];
         assert_eq!(offer.installed.as_deref(), Some("0.1.0"));
     }
 
     #[test]
     fn an_app_center_without_a_version_is_offered_one_not_there_is_not() {
         let unknown = Installed { kernel: "0.1.0".into(), app_center_installed: true, app_center: None };
-        let found = offers(&release("0.1.0", "0.1.0"), &unknown, &[]);
+        let found = offers(&release("0.1.0", "0.1.0"), &unknown, &[], false);
         assert_eq!(ids(&found), ["app-center"]);
         assert_eq!(found[0].installed, None);
         let removed = Installed { kernel: "0.1.0".into(), app_center_installed: false, app_center: None };
-        assert!(offers(&release("0.1.0", "0.2.0"), &removed, &[]).is_empty());
+        assert!(offers(&release("0.1.0", "0.2.0"), &removed, &[], false).is_empty());
     }
 
     #[test]
     fn a_kernel_that_failed_to_start_is_not_offered_again() {
         let installed = Installed { kernel: "0.1.0".into(), app_center_installed: true, app_center: Some("0.1.0".into()) };
-        assert!(offers(&release("0.2.0", "0.1.0"), &installed, &["0.2.0".into()]).is_empty());
+        assert!(offers(&release("0.2.0", "0.1.0"), &installed, &["0.2.0".into()], false).is_empty());
         // A later one is.
-        assert_eq!(ids(&offers(&release("0.2.1", "0.1.0"), &installed, &["0.2.0".into()])), ["kernel"]);
+        assert_eq!(ids(&offers(&release("0.2.1", "0.1.0"), &installed, &["0.2.0".into()], false)), ["kernel"]);
+    }
+
+    #[test]
+    fn a_development_build_is_not_offered_the_release_it_came_from() {
+        // Issue #98: an image built from master after v0.2.0 was offered
+        // v0.2.0.
+        let master = Installed { kernel: "0.2.0+dev.15.gabc1234".into(), app_center_installed: false, app_center: None };
+        for explicit in [false, true] {
+            assert!(offers(&release("0.2.0", "0.1.0"), &master, &[], explicit).is_empty());
+            assert!(offers(&release("0.1.0", "0.1.0"), &master, &[], explicit).is_empty());
+            assert_eq!(ids(&offers(&release("0.3.0", "0.1.0"), &master, &[], explicit)), ["kernel"]);
+        }
+        // One built without git does not know its release: only when asked.
+        let unknown = Installed { kernel: "0.1.0+dev".into(), ..master };
+        assert!(offers(&release("0.2.0", "0.1.0"), &unknown, &[], false).is_empty());
+        assert_eq!(ids(&offers(&release("0.2.0", "0.1.0"), &unknown, &[], true)), ["kernel"]);
     }
 
     #[test]

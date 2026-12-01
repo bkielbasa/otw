@@ -6,7 +6,8 @@
 # UEFI boot partition and drive C: holding OTW's own test programs, free
 # fonts and the App Center (no third-party programs: OTW_DRIVE_C is left
 # empty). The kernel is built with the release's version (OTW_VERSION, the
-# tag without its "v"), which Settings shows and updates compare.
+# tag without its "v"), which Settings shows and updates compare; run by
+# hand, with a development version from git describe (see build.rs).
 #
 # Attached to the release:
 # - the image, compressed with xz, and its checksum;
@@ -37,6 +38,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The tags: a build that is not a release names the last one
+          # (git describe), as build.rs does for any other build.
+          fetch-depth: 0
 
       - name: Rust for UEFI
         run: |
@@ -62,7 +67,10 @@ jobs:
           if [[ "${{ github.event_name }}" == release ]]; then
             tag="${{ github.event.release.tag_name }}"
           else
-            tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dev.${{ github.run_number }}"
+            # A development build: the last release and the commits since
+            # ("v0.2.0+dev.15.gabc1234"), never offered that release again.
+            tag="$(git describe --tags --long --match 'v[0-9]*' | sed -E 's/^(v[0-9.]+)-([0-9]+)-(g[0-9a-f]+)$/\1+dev.\2.\3/')"
+            [[ "$tag" == *+dev.* ]] || tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)+dev"
           fi
           app_center="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/app-center/Cargo.toml | head -1)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"

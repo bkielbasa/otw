@@ -453,7 +453,7 @@ impl Updates {
         let installed = Installed { kernel: releases::VERSION.into(), app_center_installed: app_center.is_some(), app_center: app_center.flatten() };
         // What is staged already is not offered again.
         let staged = self.staged.clone();
-        self.offers = check::offers(&found, &installed, &refused).into_iter().filter(|o| !(o.part.id == KERNEL && Some(&o.part.version) == staged.as_ref())).collect();
+        self.offers = check::offers(&found, &installed, &refused, manual).into_iter().filter(|o| !(o.part.id == KERNEL && Some(&o.part.version) == staged.as_ref())).collect();
         let release = found.release.clone();
         self.manifest = Some(found);
         if !self.message.as_deref().is_some_and(|m| m.starts_with("The App Center is open")) {
@@ -747,7 +747,7 @@ impl Page {
         for (name, installed, size) in &v.rows {
             icons::draw(p, &icons::builtin(Builtin::Update), left, y + 1, 16, false);
             p.text(left + 24, y + 2, &bytes(name), theme::TEXT, true);
-            p.text(left + 200, y + 2, &bytes(installed), theme::TEXT_DIM, false);
+            p.text(left + 200, y + 2, &fit(installed, 152), theme::TEXT_DIM, false);
             p.text(left + 360, y + 2, &bytes(size), theme::TEXT_DIM, false);
             y += ROW;
         }

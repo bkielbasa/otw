@@ -26,18 +26,17 @@ use crate::platform::prelude::*;
 
 pub mod boot;
 pub mod check;
+pub mod describe;
 pub mod json;
 pub mod manifest;
 pub mod sha256;
 pub mod version;
 
-/// The version of this OTW (the kernel, the shell and Settings): the
-/// release's, baked in when the kernel was built (OTW_VERSION), else the
-/// crate's.
-pub const VERSION: &str = match option_env!("OTW_VERSION") {
-    Some(version) => version,
-    None => env!("CARGO_PKG_VERSION"),
-};
+/// The version of this OTW (the kernel, the shell and Settings), from
+/// build.rs: a release's ("0.2.0", OTW_VERSION when it was built), or a
+/// development build's, which says so ("0.2.0+dev.15.gabc1234": the
+/// last release and the commits since; "0.1.0+dev" without git).
+pub const VERSION: &str = env!("OTW_BUILD_VERSION");
 
 /// OTW's release key: the public half of the Ed25519 key the release
 /// workflow signs manifests with.
