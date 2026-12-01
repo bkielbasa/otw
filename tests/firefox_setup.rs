@@ -143,5 +143,25 @@ fn firefox_installs_silently_and_uninstalls() {
     assert!(!drive.join("WINDOWS/Desktop/Firefox.lnk").exists(), "the desktop shortcut is still there");
     let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
     assert!(!apps.iter().any(|a| a.name.starts_with("Mozilla Firefox")), "{apps:?}");
+    // NSIS's uninstaller runs from a copy of itself in TEMP and asks for
+    // that copy and its folder to go at the next start (MoveFileEx with
+    // MOVEFILE_DELAY_UNTIL_REBOOT, recorded in PendingFileRenameOperations
+    // rather than in WININIT.INI). The next start carries them out (the
+    // kernel does so before its desktop).
+    let pending = || otw_vm::win32::pending_moves::pending().iter().map(|o| String::from_utf8_lossy(&o.from).into_owned()).collect::<Vec<_>>();
+    for _ in 0..120 {
+        if pending().iter().any(|p| p.ends_with("Un_A.exe")) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    assert!(pending().iter().any(|p| p.ends_with("Un_A.exe")), "{:?}", pending());
+    assert!(!drive.join("WINDOWS/WININIT.INI").exists(), "NSIS fell back to WININIT.INI");
+    let report = otw_vm::win32::pending_moves::carry_out();
+    assert!(report.failed.is_empty(), "{report:?}");
+    assert!(pending().is_empty());
+    assert!(!drive.join("TEMP/~nsuA.tmp").exists(), "the uninstaller's copy is still there");
+    assert!(!drive.join("Firefox/firefox.exe.moz-delete").exists());
+    assert!(!drive.join("WINDOWS/WININIT.INI").exists());
     let _ = fs::remove_dir_all(&drive);
 }
