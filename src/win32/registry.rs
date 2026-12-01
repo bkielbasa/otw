@@ -134,6 +134,163 @@ struct Registry {
     /// The `SHARED_GENERATION` this tree's shared subtrees were last read
     /// from drive C: (or written) at.
     synced: u64,
+    /// Kernel transactions (`ktmw32`) and the keys opened in them.
+    transactions: Transactions,
+}
+
+/// Transactions: each sees the tree as it was when it first touched it,
+/// with its own changes; others see none of them until it commits.
+#[derive(Default)]
+struct Transactions {
+    /// By id (`transaction_id`).
+    active: HashMap<u64, Transaction>,
+    /// Committed or rolled back: what is still done through their keys
+    /// fails.
+    finished: std::collections::HashSet<u64>,
+    /// Key handles opened in a transaction (`RegCreateKeyTransacted`, or
+    /// under such a key), with it.
+    keys: HashMap<u32, u64>,
+    /// The tree is the running transaction's (saving would write it).
+    swapped: bool,
+}
+
+#[derive(Default)]
+struct Transaction {
+    /// The tree when the transaction first touched it, and the
+    /// transaction's own (its changes made on it).
+    trees: Option<(Key, Key)>,
+}
+
+/// ERROR_TRANSACTION_NOT_ACTIVE.
+const TRANSACTION_NOT_ACTIVE: u32 = 6707;
+
+/// A process's transaction handle as the registry knows it.
+fn transaction_id(pid: u32, handle: u32) -> u64 {
+    u64::from(pid) << 32 | u64::from(handle)
+}
+
+thread_local! {
+    /// The transaction the registry call under way on this host thread
+    /// runs in.
+    static IN_TRANSACTION: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Apply what a transaction changed (`work` against `base`, the tree it
+/// started from) to `real`, noting each key changed in `changed`. What
+/// others changed meanwhile and the transaction did not stays.
+fn merge(real: &mut Key, base: Option<&Key>, work: &Key, path: &mut Vec<String>, changed: &mut Vec<Vec<String>>) {
+    let mut touched = false;
+    for value in &work.values {
+        if base.and_then(|b| b.value(&value.name)) != Some(value) {
+            real.set_value(&value.name, value.kind, value.data.clone());
+            touched = true;
+        }
+    }
+    for value in base.map(|b| b.values.as_slice()).unwrap_or_default() {
+        if work.value(&value.name).is_none() {
+            real.values.retain(|v| !v.name.eq_ignore_ascii_case(&value.name));
+            touched = true;
+        }
+    }
+    for sub in &work.subkeys {
+        let before = base.and_then(|b| b.child(&sub.name));
+        if real.child(&sub.name).is_none() {
+            real.subkeys.push(Key::named(&sub.name));
+            touched = true;
+        }
+        path.push(sub.name.clone());
+        merge(real.child_mut(&sub.name).expect("made"), before, sub, path, changed);
+        path.pop();
+    }
+    for sub in base.map(|b| b.subkeys.as_slice()).unwrap_or_default() {
+        if work.child(&sub.name).is_none() {
+            real.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(&sub.name));
+            touched = true;
+        }
+    }
+    if touched {
+        changed.push(path.clone());
+    }
+}
+
+/// CreateTransaction: process `pid`'s new transaction `handle`.
+pub fn create_transaction(pid: u32, handle: u32) {
+    TRANSACTIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    with(|r| r.transactions.active.insert(transaction_id(pid, handle), Transaction::default()));
+}
+
+/// Transactions made and not closed yet, in any process (CloseHandle
+/// looks for them only while there are any).
+static TRANSACTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// CommitTransaction: the transaction's changes go into the registry,
+/// all at once. Err is the Win32 error.
+pub fn commit_transaction(pid: u32, handle: u32) -> Result<(), u32> {
+    let id = transaction_id(pid, handle);
+    with(|r| {
+        let Some(transaction) = r.transactions.active.remove(&id) else {
+            return Err(if r.transactions.finished.contains(&id) { TRANSACTION_NOT_ACTIVE } else { BAD_HANDLE });
+        };
+        r.transactions.finished.insert(id);
+        if let Some((base, work)) = transaction.trees {
+            let mut changed = Vec::new();
+            merge(&mut r.root, Some(&base), &work, &mut Vec::new(), &mut changed);
+            for path in changed {
+                r.changed(&path);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// RollbackTransaction: its changes are let go.
+pub fn rollback_transaction(pid: u32, handle: u32) -> Result<(), u32> {
+    let id = transaction_id(pid, handle);
+    with(|r| {
+        if r.transactions.active.remove(&id).is_none() {
+            return Err(if r.transactions.finished.contains(&id) { TRANSACTION_NOT_ACTIVE } else { BAD_HANDLE });
+        }
+        r.transactions.finished.insert(id);
+        Ok(())
+    })
+}
+
+/// CloseHandle of what may be a transaction: one not committed is rolled
+/// back, as when Windows closes a transaction's last handle.
+pub fn transaction_closed(pid: u32, handle: u32) {
+    if TRANSACTIONS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return;
+    }
+    let id = transaction_id(pid, handle);
+    with(|r| {
+        if r.transactions.active.remove(&id).is_some() || r.transactions.finished.remove(&id) {
+            r.transactions.keys.retain(|_, t| *t != id);
+            TRANSACTIONS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+}
+
+impl Registry {
+    /// Run `f` on transaction `id`'s tree (made from the registry's as it
+    /// is now when the transaction first touches it).
+    fn in_transaction<R>(&mut self, id: u64, f: impl FnOnce(&mut Registry) -> R) -> R {
+        let Some(transaction) = self.transactions.active.get_mut(&id) else {
+            return f(self);
+        };
+        let (base, mut tree) = transaction.trees.take().unwrap_or_else(|| (self.root.clone(), self.root.clone()));
+        let (dirty, shared_dirty) = (self.dirty, self.shared_dirty);
+        std::mem::swap(&mut self.root, &mut tree);
+        self.transactions.swapped = true;
+        let result = f(self);
+        self.transactions.swapped = false;
+        std::mem::swap(&mut self.root, &mut tree);
+        // Nothing of the registry itself changed (yet).
+        (self.dirty, self.shared_dirty) = (dirty, shared_dirty);
+        if let Some(transaction) = self.transactions.active.get_mut(&id) {
+            transaction.trees = Some((base, tree));
+        }
+        result
+    }
 }
 
 /// Subtrees every process sees at once, rather than when the process that
@@ -237,6 +394,7 @@ impl Registry {
             saved: Instant::now(),
             shared_dirty: false,
             synced: shared_generation(),
+            transactions: Transactions::default(),
         };
         match std::fs::read(&registry.file) {
             Ok(text) => registry.root = parse(&String::from_utf8_lossy(&text)),
@@ -328,7 +486,7 @@ impl Registry {
     }
 
     fn save(&mut self) {
-        if !self.dirty || READ_ONLY.with(|r| r.get()) {
+        if !self.dirty || self.transactions.swapped || READ_ONLY.with(|r| r.get()) {
             return;
         }
         // What other processes put in the shared subtrees stays.
@@ -445,7 +603,10 @@ fn with<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     let mut registries = REGISTRIES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let registry = take_registry(&mut registries, file, Registry::load);
     registry.sync_shared();
-    let result = f(registry);
+    let result = match IN_TRANSACTION.with(std::cell::Cell::get) {
+        Some(id) => registry.in_transaction(id, f),
+        None => f(registry),
+    };
     if registry.shared_dirty {
         registry.publish_shared();
     }
@@ -872,6 +1033,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RegEnumKeyEx" | "RegEnumValue" => 8,
         "RegCreateKeyEx" => 9,
         "RegQueryInfoKey" => 12,
+        // The non-transacted forms' arguments, then the transaction and
+        // a reserved pointer.
+        "RegDeleteKeyTransacted" => 6,
+        "RegOpenKeyTransacted" => 7,
+        "RegCreateKeyTransacted" => 11,
         _ => return None,
     })
 }
@@ -992,7 +1158,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
         }
     }
-    let status = call(memory, &token, base, wide, args);
+    let pid = ctx.shared.borrow().pid;
+    let status = call_transacted(memory, &token, pid, base, wide, args);
     if std::env::var_os("OTW_TRACE_REGISTRY").is_some() {
         let sub = match base {
             "RegCloseKey" | "RegFlushKey" | "RegEnumKey" | "RegEnumKeyEx" | "RegEnumValue"
@@ -1003,6 +1170,63 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         eprintln!("[reg] {name} {path} {sub:?} -> {status}");
     }
     Some(ApiOutcome::new(status, count))
+}
+
+/// A registry function of process `pid`, in the transaction it names
+/// (`Reg*Transacted`) or its key was opened in, if any: what it reads
+/// and changes is the transaction's view of the tree, and the keys it
+/// opens are in the transaction too.
+fn call_transacted<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, pid: u32, name: &str, wide: bool, args: &[u32]) -> u32 {
+    let (name, args, named) = match name {
+        "RegCreateKeyTransacted" => ("RegCreateKeyEx", &args[..9], Some(args[9])),
+        "RegOpenKeyTransacted" => ("RegOpenKeyEx", &args[..5], Some(args[5])),
+        "RegDeleteKeyTransacted" => ("RegDeleteKey", &args[..2], Some(args[4])),
+        _ => (name, args, None),
+    };
+    let transaction = match named {
+        Some(handle) => {
+            let id = transaction_id(pid, handle);
+            let known = with(|r| {
+                if r.transactions.active.contains_key(&id) {
+                    Ok(())
+                } else if r.transactions.finished.contains(&id) {
+                    Err(TRANSACTION_NOT_ACTIVE)
+                } else {
+                    Err(BAD_HANDLE)
+                }
+            });
+            if let Err(code) = known {
+                return code;
+            }
+            Some(id)
+        }
+        None if TRANSACTIONS.load(std::sync::atomic::Ordering::Relaxed) == 0 => None,
+        None => args.first().and_then(|key| with(|r| r.transactions.keys.get(key).copied())),
+    };
+    let Some(id) = transaction else {
+        return call(memory, token, name, wide, args);
+    };
+    if name == "RegCloseKey" {
+        with(|r| r.transactions.keys.remove(&args[0]));
+        return call(memory, token, name, wide, args);
+    }
+    if !with(|r| r.transactions.active.contains_key(&id)) {
+        return TRANSACTION_NOT_ACTIVE;
+    }
+    let outer = IN_TRANSACTION.with(|t| t.replace(Some(id)));
+    let status = call(memory, token, name, wide, args);
+    IN_TRANSACTION.with(|t| t.set(outer));
+    let out = match name {
+        "RegOpenKey" | "RegCreateKey" => Some(args[2]),
+        "RegOpenKeyEx" => Some(args[4]),
+        "RegCreateKeyEx" => Some(args[7]),
+        _ => None,
+    };
+    if let Some(out) = out.filter(|_| status == SUCCESS) {
+        let key = memory.read_ptr(out).unwrap_or(0) as u32;
+        with(|r| r.transactions.keys.insert(key, id));
+    }
+    status
 }
 
 /// Where a write to the key at `path` goes, if the token allows it: the
@@ -1468,6 +1692,7 @@ mod tests {
             saved: Instant::now(),
             shared_dirty: false,
             synced: 0,
+            transactions: Transactions::default(),
         };
         registry.seed_nt();
         let key = registry.root.find(&split(NT_CURRENT_VERSION)).unwrap();
@@ -1560,6 +1785,7 @@ mod tests {
             saved: Instant::now(),
             shared_dirty: false,
             synced: shared_generation(),
+            transactions: Transactions::default(),
         };
         for file in &files {
             take_registry(&mut registries, file.clone(), empty);
@@ -1859,5 +2085,165 @@ mod tests {
         assert_eq!(query("HKEY_USERS\\S-1-5-21-1-2-3-1005\\Control Panel\\Desktop", "Wallpaper").unwrap().1, b"x.bmp");
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    // ── Transactions ──
+
+    /// The process the transactions below are made in.
+    const PID: u32 = 0x77;
+
+    impl Calls {
+        /// A registry function as process `PID` calls it.
+        fn tx(&mut self, name: &str, args: &[u32]) -> u32 {
+            call_transacted(&mut self.memory, &self.token, PID, name, false, args)
+        }
+        /// RegCreateKeyTransacted(root, path, ..., transaction).
+        fn create_in(&mut self, transaction: u32, root: u32, path: &str) -> Result<u32, u32> {
+            self.put(NAME, path);
+            let status = self.tx("RegCreateKeyTransacted", &[root, NAME, 0, 0, 0, 0xF003F, 0, OUT, 0, transaction, 0]);
+            if status == SUCCESS { Ok(self.memory.read_u32(OUT).unwrap()) } else { Err(status) }
+        }
+        fn set_in(&mut self, key: u32, value: &str, data: &str) -> u32 {
+            self.put(VALUE, value);
+            self.put(DATA, data);
+            self.tx("RegSetValueEx", &[key, VALUE, 0, REG_SZ, DATA, data.len() as u32 + 1])
+        }
+        fn get_in(&mut self, key: u32, value: &str) -> Option<String> {
+            self.put(VALUE, value);
+            let _ = self.memory.write_u32(0x20, 0x80);
+            let status = self.tx("RegQueryValueEx", &[key, VALUE, 0, 0, 0x400, 0x20]);
+            (status == SUCCESS).then(|| String::from_utf8_lossy(&read_cstr(&mut self.memory, 0x400)).into_owned())
+        }
+    }
+
+    fn string(path: &str, value: &str) -> Option<String> {
+        query(path, value).map(|(_, data)| String::from_utf8_lossy(&data).into_owned())
+    }
+
+    const USER_CHOICE: &str = "HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice";
+
+    #[test]
+    fn what_a_transaction_writes_appears_when_it_commits() {
+        // Firefox: CreateTransaction, RegCreateKeyTransactedW(UserChoice),
+        // RegSetValueExW (ProgId, Hash), CommitTransaction.
+        let root = drive("txn-commit");
+        let mut firefox = Calls::new(user(1000, false));
+        let transaction = 0x900;
+        create_transaction(PID, transaction);
+        let key = firefox.create_in(transaction, HKCU, "Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice").unwrap();
+        assert_eq!(firefox.set_in(key, "ProgId", "FirefoxURL-308046B0AF4A39CB"), SUCCESS);
+        assert_eq!(firefox.set_in(key, "Hash", "abc="), SUCCESS);
+        // The transaction sees its own writes; nobody else does yet.
+        assert_eq!(firefox.get_in(key, "ProgId").as_deref(), Some("FirefoxURL-308046B0AF4A39CB"));
+        assert!(!key_exists(USER_CHOICE));
+        assert_eq!(commit_transaction(PID, transaction), Ok(()));
+        assert_eq!(string(USER_CHOICE, "ProgId").as_deref(), Some("FirefoxURL-308046B0AF4A39CB"));
+        assert_eq!(string(USER_CHOICE, "Hash").as_deref(), Some("abc="));
+        // Its keys can only be closed now.
+        assert_eq!(firefox.set_in(key, "Hash", "x"), TRANSACTION_NOT_ACTIVE);
+        assert_eq!(commit_transaction(PID, transaction), Err(TRANSACTION_NOT_ACTIVE));
+        assert_eq!(firefox.tx("RegCloseKey", &[key]), SUCCESS);
+        transaction_closed(PID, transaction);
+        assert_eq!(commit_transaction(PID, transaction), Err(BAD_HANDLE));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_transaction_rolled_back_or_closed_leaves_nothing() {
+        let root = drive("txn-rollback");
+        let mut app = Calls::new(user(1000, false));
+        for close in [false, true] {
+            let transaction = 0x904;
+            create_transaction(PID, transaction);
+            let key = app.create_in(transaction, HKCU, "Software\\Undone").unwrap();
+            assert_eq!(app.set_in(key, "A", "1"), SUCCESS);
+            if close {
+                // Closing a transaction not committed rolls it back.
+                transaction_closed(PID, transaction);
+            } else {
+                assert_eq!(rollback_transaction(PID, transaction), Ok(()));
+                assert_eq!(rollback_transaction(PID, transaction), Err(TRANSACTION_NOT_ACTIVE));
+                transaction_closed(PID, transaction);
+            }
+            assert!(!key_exists("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Undone"));
+        }
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_commit_keeps_what_others_changed_meanwhile() {
+        let root = drive("txn-merge");
+        let mut app = Calls::new(user(1000, false));
+        let plain = app.create(HKCU, "Software\\App").unwrap();
+        assert_eq!(app.set(plain, "Kept", "old"), SUCCESS);
+        assert_eq!(app.set(plain, "Gone", "x"), SUCCESS);
+        let transaction = 0x908;
+        create_transaction(PID, transaction);
+        let key = app.create_in(transaction, HKCU, "Software\\App").unwrap();
+        // Keys opened under a transacted key are in the transaction too.
+        app.put(NAME, "Sub");
+        assert_eq!(app.tx("RegCreateKeyEx", &[key, NAME, 0, 0, 0, 0xF003F, 0, OUT, 0]), SUCCESS);
+        let sub = app.memory.read_u32(OUT).unwrap();
+        assert_eq!(app.set_in(sub, "New", "1"), SUCCESS);
+        app.put(VALUE, "Gone");
+        assert_eq!(app.tx("RegDeleteValue", &[key, VALUE]), SUCCESS);
+        // Meanwhile, outside the transaction.
+        assert_eq!(app.set(plain, "Kept", "changed"), SUCCESS);
+        assert_eq!(app.set(plain, "Other", "y"), SUCCESS);
+        assert_eq!(app.get(plain, "Gone").as_deref(), Some("x"));
+        // The transaction does not see that.
+        assert_eq!(app.get_in(key, "Kept").as_deref(), Some("old"));
+        assert_eq!(commit_transaction(PID, transaction), Ok(()));
+        let path = "HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\App";
+        assert_eq!(string(path, "Kept").as_deref(), Some("changed"));
+        assert_eq!(string(path, "Other").as_deref(), Some("y"));
+        assert_eq!(string(path, "Gone"), None);
+        assert_eq!(string(&format!("{path}\\Sub"), "New").as_deref(), Some("1"));
+        transaction_closed(PID, transaction);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn keys_deleted_in_a_transaction_go_when_it_commits() {
+        let root = drive("txn-delete");
+        let mut app = Calls::new(user(1000, false));
+        app.create(HKCU, "Software\\Old\\Child").unwrap();
+        let transaction = 0x90C;
+        create_transaction(PID, transaction);
+        app.put(NAME, "Software\\Old\\Child");
+        assert_eq!(app.tx("RegDeleteKeyTransacted", &[HKCU, NAME, 0, 0, transaction, 0]), SUCCESS);
+        assert!(key_exists("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Old\\Child"));
+        assert_eq!(commit_transaction(PID, transaction), Ok(()));
+        assert!(!key_exists("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Old\\Child"));
+        assert!(key_exists("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Old"));
+        transaction_closed(PID, transaction);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_transaction_that_is_not_there_is_a_bad_handle() {
+        let root = drive("txn-bad");
+        let mut app = Calls::new(user(1000, false));
+        assert_eq!(app.create_in(0x1234, HKCU, "Software\\X"), Err(BAD_HANDLE));
+        app.put(NAME, "Software");
+        assert_eq!(app.tx("RegOpenKeyTransacted", &[HKCU, NAME, 0, 1, OUT, 0x1234, 0]), BAD_HANDLE);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_transacted_functions_have_their_arguments_counted() {
+        assert_eq!(arg_count("RegCreateKeyTransactedW"), Some(11));
+        assert_eq!(arg_count("RegOpenKeyTransactedW"), Some(7));
+        assert_eq!(arg_count("RegDeleteKeyTransactedW"), Some(6));
+        let import = |name: &str| crate::kernel::pe::ImportName::ByName(name.into());
+        for name in ["CreateTransaction", "CommitTransaction", "RollbackTransaction"] {
+            assert!(crate::win32::has_implementation("ktmw32.dll", &import(name)), "{name}");
+        }
+        assert!(crate::win32::has_implementation("ADVAPI32.dll", &import("RegCreateKeyTransactedW")));
     }
 }

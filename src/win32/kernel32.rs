@@ -920,6 +920,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let pid = ctx.shared.borrow().pid;
             crate::win32::locks::with(|locks| locks.release(pid, Some(args[0])));
             crate::win32::shares::with(|shares| shares.release(pid, Some(args[0])));
+            crate::win32::registry::transaction_closed(pid, args[0]);
             ctx.shared.borrow_mut().file_paths.remove(&args[0]);
             let closed = crt::close_file(ctx, args[0]);
             ok(if name == "_lclose" {

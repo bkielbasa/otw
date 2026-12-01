@@ -34,6 +34,7 @@ pub mod rebar;
 pub mod remote;
 pub mod ntfile;
 pub mod ntnative;
+pub mod ktm;
 pub mod waits;
 pub mod modern;
 pub mod native;
@@ -2023,6 +2024,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if dll.eq_ignore_ascii_case(jobs::DLL) {
         return jobs::arg_count(name);
     }
+    if dll.eq_ignore_ascii_case(ktm::DLL) {
+        return ktm::arg_count(name);
+    }
     if dll.eq_ignore_ascii_case("msi.dll") {
         return msi::api::arg_count(name);
     }
@@ -2308,6 +2312,9 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         }
         if dll.eq_ignore_ascii_case(jobs::DLL) {
             return jobs::dispatch(ctx, memory, text, args);
+        }
+        if dll.eq_ignore_ascii_case(ktm::DLL) {
+            return ktm::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("msi.dll") {
             return msi::api::dispatch(ctx, memory, text, args);
