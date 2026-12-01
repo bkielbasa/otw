@@ -1,0 +1,136 @@
+# The fonts on OTW's drive C: (C:\WINDOWS\FONTS): openly licensed stand-ins
+# for Windows' core fonts, pinned to an upstream release or commit with the
+# SHA-256 of what is downloaded. scripts/fetch-fonts.py fetches, checks and
+# installs them; docs/fonts.md says why each is here. No font is committed.
+#
+# Lines (fields separated by `|`, spaces around them ignored):
+#   source  | id | version | license (SPDX) | sha256 | url
+#   font    | source id | member | file in C:\WINDOWS\FONTS | Windows family (name ID 1)
+#   license | source id | member | file in C:\WINDOWS\FONTS\LICENSES
+# A member is a path inside an archive source (.tar.gz, .tar.bz2, .zip), or
+# `-` for a source that is the file itself.
+#
+# Updating: change a source's version/url, run
+# `scripts/fetch-fonts.py --print-sums` and copy the new sum here.
+
+# Liberation 2.x: metric-compatible with Arial, Times New Roman, Courier New.
+source  | liberation | 2.1.5 | OFL-1.1 | 7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0 | https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationSans-Regular.ttf    | LiberationSans-Regular.ttf    | Liberation Sans
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationSans-Bold.ttf       | LiberationSans-Bold.ttf       | Liberation Sans
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationSans-Italic.ttf     | LiberationSans-Italic.ttf     | Liberation Sans
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationSans-BoldItalic.ttf | LiberationSans-BoldItalic.ttf | Liberation Sans
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationSerif-Regular.ttf    | LiberationSerif-Regular.ttf    | Liberation Serif
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationSerif-Bold.ttf       | LiberationSerif-Bold.ttf       | Liberation Serif
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationSerif-Italic.ttf     | LiberationSerif-Italic.ttf     | Liberation Serif
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationSerif-BoldItalic.ttf | LiberationSerif-BoldItalic.ttf | Liberation Serif
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationMono-Regular.ttf    | LiberationMono-Regular.ttf    | Liberation Mono
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationMono-Bold.ttf       | LiberationMono-Bold.ttf       | Liberation Mono
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationMono-Italic.ttf     | LiberationMono-Italic.ttf     | Liberation Mono
+font    | liberation | liberation-fonts-ttf-2.1.5/LiberationMono-BoldItalic.ttf | LiberationMono-BoldItalic.ttf | Liberation Mono
+license | liberation | liberation-fonts-ttf-2.1.5/LICENSE | Liberation.txt
+
+# Carlito: metric-compatible with Calibri.
+source  | carlito-regular    | 1.104 | OFL-1.1 | f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/carlito/Carlito-Regular.ttf
+source  | carlito-bold       | 1.104 | OFL-1.1 | bb5d20f79b82599ec72983597437373a80f2d2085fa91fc144fd74e876a594db | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/carlito/Carlito-Bold.ttf
+source  | carlito-italic     | 1.104 | OFL-1.1 | 0b019225e58d702bfedcbd35c21696769f8ee115cb6343f84c2f240312450d1c | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/carlito/Carlito-Italic.ttf
+source  | carlito-bolditalic | 1.104 | OFL-1.1 | b32928186c119599e03ca6a1ffc680fdcb7fac95772f4b95d989cf6cd3861517 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/carlito/Carlito-BoldItalic.ttf
+source  | carlito-license    | 1.104 | OFL-1.1 | 58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/carlito/OFL.txt
+font    | carlito-regular    | - | Carlito-Regular.ttf    | Carlito
+font    | carlito-bold       | - | Carlito-Bold.ttf       | Carlito
+font    | carlito-italic     | - | Carlito-Italic.ttf     | Carlito
+font    | carlito-bolditalic | - | Carlito-BoldItalic.ttf | Carlito
+license | carlito-license    | - | Carlito.txt
+
+# Caladea: metric-compatible with Cambria.
+source  | caladea-regular    | 1.001 | OFL-1.1 | f1e899278b7b4491aba5b6a8253c4b04c050cc59b21865be5c37559a775153cd | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/caladea/Caladea-Regular.ttf
+source  | caladea-bold       | 1.001 | OFL-1.1 | ae3cb2dcbc925809dd29d2a44e9802211cab66be541bacbfc9c08c74b27c3742 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/caladea/Caladea-Bold.ttf
+source  | caladea-italic     | 1.001 | OFL-1.1 | 4359a8e24f748b6447b1ff6d7a174febe70961d29f8bb8634b56dacd740a3deb | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/caladea/Caladea-Italic.ttf
+source  | caladea-bolditalic | 1.001 | OFL-1.1 | ccabaa7b7e2fdf253d2b1a5fa699dd8a3df8d835a9eb285ad82631a677eb76c0 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/caladea/Caladea-BoldItalic.ttf
+source  | caladea-license    | 1.001 | OFL-1.1 | ccdab61d371d8c8683a128a92cd7d498dbdb1d37689f7cb21f1bf6b16658d213 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/caladea/OFL.txt
+font    | caladea-regular    | - | Caladea-Regular.ttf    | Caladea
+font    | caladea-bold       | - | Caladea-Bold.ttf       | Caladea
+font    | caladea-italic     | - | Caladea-Italic.ttf     | Caladea
+font    | caladea-bolditalic | - | Caladea-BoldItalic.ttf | Caladea
+license | caladea-license    | - | Caladea.txt
+
+# Gelasio: Georgia's advance widths (its line spacing is taller).
+source  | gelasio-regular    | 1.008 | OFL-1.1 | 48c797fbe0e07c48a18cb962e7bdfa23f19618327dddf54093265328dc9eb39d | https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-Regular.ttf
+source  | gelasio-bold       | 1.008 | OFL-1.1 | e0ef3addf1acf35f5c6aef2be00d0a2c01363bf70a5950e16650976051a0c462 | https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-Bold.ttf
+source  | gelasio-italic     | 1.008 | OFL-1.1 | 1d8bda4ff258bb8251eae4f7d7500c8d97d084136192bb264bc2305168765d1b | https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-Italic.ttf
+source  | gelasio-bolditalic | 1.008 | OFL-1.1 | aa87e21b46aef3dcb50a68dc6e1946f0c0a9819d067e4be6a98a6daa8f5b3c16 | https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-BoldItalic.ttf
+source  | gelasio-license    | 1.008 | OFL-1.1 | b393cb01867c919b44381512120dc3e4c954c7b47e2035c405f3a324799a4d29 | https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/OFL.txt
+font    | gelasio-regular    | - | Gelasio-Regular.ttf    | Gelasio
+font    | gelasio-bold       | - | Gelasio-Bold.ttf       | Gelasio
+font    | gelasio-italic     | - | Gelasio-Italic.ttf     | Gelasio
+font    | gelasio-bolditalic | - | Gelasio-BoldItalic.ttf | Gelasio
+license | gelasio-license    | - | Gelasio.txt
+
+# Selawik (Microsoft): metric-compatible with Segoe UI.
+source  | selawik         | 1.01 | OFL-1.1 | 3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423 | https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip
+source  | selawik-license | 1.01 | OFL-1.1 | 77b7c2506d4efb22e09c8ccf10159f4956eab3ef7c007fef95de136bcf45300c | https://raw.githubusercontent.com/microsoft/Selawik/b65ff9ce7c4673e75ec5c622924a6b6f61f2f876/LICENSE.txt
+font    | selawik | selawk.ttf   | selawk.ttf   | Selawik
+font    | selawik | selawkb.ttf  | selawkb.ttf  | Selawik
+font    | selawik | selawkl.ttf  | selawkl.ttf  | Selawik Light
+font    | selawik | selawksl.ttf | selawksl.ttf | Selawik Semilight
+font    | selawik | selawksb.ttf | selawksb.ttf | Selawik Semibold
+license | selawik-license | - | Selawik.txt
+
+# Inconsolata SemiExpanded: Consolas' advance width (0.55 em), not its
+# line spacing; static instances of the variable font.
+source  | inconsolata-regular | 3.000 | OFL-1.1 | 164455b92f2bd549b28cbcb344d97ff17f79f520654b19f653f9edf46a13c913 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/inconsolata/static/Inconsolata-SemiExpanded.ttf
+source  | inconsolata-bold    | 3.000 | OFL-1.1 | 05ba7a06a4da343ebad20a46c290202494c39d41c83b9acd941306722c6528b0 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/inconsolata/static/Inconsolata-SemiExpandedBold.ttf
+source  | inconsolata-license | 3.000 | OFL-1.1 | 29bd0cfd0fb2a45f9b057c834a057724bae1f63b525a8ac83d3e7525706d9f80 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/inconsolata/OFL.txt
+font    | inconsolata-regular | - | Inconsolata-SemiExpanded.ttf     | Inconsolata SemiExpanded
+font    | inconsolata-bold    | - | Inconsolata-SemiExpandedBold.ttf | Inconsolata SemiExpanded Bold
+license | inconsolata-license | - | Inconsolata.txt
+
+# Wine's fonts (wine-10.0): Tahoma's metrics; Symbol and Wingdings at the
+# code points Windows' have (U+F020-U+F0FF). Wine's Wingdings has 49 of
+# Windows' 224 glyphs.
+source  | wine-tahoma   | wine-10.0 | LGPL-2.1-or-later | 90f1abad4da0ce03da5d2277ee75a9600ce812d37c90eab76e0838ffa7937e55 | https://gitlab.winehq.org/wine/wine/-/raw/wine-10.0/fonts/tahoma.ttf
+source  | wine-tahomabd | wine-10.0 | LGPL-2.1-or-later | c29342ba99a04f983193756f01eb6de946fd4d33ba0bb7061aff11e70871b6f2 | https://gitlab.winehq.org/wine/wine/-/raw/wine-10.0/fonts/tahomabd.ttf
+source  | wine-symbol   | wine-10.0 | LGPL-2.1-or-later | d79da0fbd9a9f3cf806059bb1f2c9d7ce43dd9e3e4c7d4dcc5d9f2759b81196f | https://gitlab.winehq.org/wine/wine/-/raw/wine-10.0/fonts/symbol.ttf
+source  | wine-wingding | wine-10.0 | LGPL-2.1-or-later | cf5784b53e365ecfad1661b8b23d133effa1d3b54fb7a51137c8a9548f0db08e | https://gitlab.winehq.org/wine/wine/-/raw/wine-10.0/fonts/wingding.ttf
+source  | wine-license  | wine-10.0 | LGPL-2.1-or-later | e237fa56668030e928551ddd60f05df5fe957f75eab874bbd017e085ed722e7c | https://gitlab.winehq.org/wine/wine/-/raw/wine-10.0/COPYING.LIB
+font    | wine-tahoma   | - | tahoma.ttf   | Tahoma
+font    | wine-tahomabd | - | tahomabd.ttf | Tahoma
+font    | wine-symbol   | - | symbol.ttf   | Symbol
+font    | wine-wingding | - | wingding.ttf | Wingdings
+license | wine-license  | - | Wine-LGPL-2.1.txt
+
+# DejaVu: wide Unicode coverage (Latin, Greek, Cyrillic, Arabic, Hebrew,
+# Armenian, Georgian, symbols); the closest to Verdana.
+source  | dejavu | 2.37 | Bitstream-Vera | fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7 | https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSans.ttf                 | DejaVuSans.ttf                 | DejaVu Sans
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSans-Bold.ttf            | DejaVuSans-Bold.ttf            | DejaVu Sans
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSans-Oblique.ttf         | DejaVuSans-Oblique.ttf         | DejaVu Sans
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSans-BoldOblique.ttf     | DejaVuSans-BoldOblique.ttf     | DejaVu Sans
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSerif.ttf                | DejaVuSerif.ttf                | DejaVu Serif
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSerif-Bold.ttf           | DejaVuSerif-Bold.ttf           | DejaVu Serif
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSerif-Italic.ttf         | DejaVuSerif-Italic.ttf         | DejaVu Serif
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSerif-BoldItalic.ttf     | DejaVuSerif-BoldItalic.ttf     | DejaVu Serif
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSansMono.ttf             | DejaVuSansMono.ttf             | DejaVu Sans Mono
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSansMono-Bold.ttf        | DejaVuSansMono-Bold.ttf        | DejaVu Sans Mono
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSansMono-Oblique.ttf     | DejaVuSansMono-Oblique.ttf     | DejaVu Sans Mono
+font    | dejavu | dejavu-fonts-ttf-2.37/ttf/DejaVuSansMono-BoldOblique.ttf | DejaVuSansMono-BoldOblique.ttf | DejaVu Sans Mono
+license | dejavu | dejavu-fonts-ttf-2.37/LICENSE | DejaVu.txt
+
+# Droid Sans Fallback: Chinese and Japanese (and Korean jamo, but only 3 of
+# the 11,172 Hangul syllables) in TrueType outlines.
+source  | droid-fallback | android-14.0.0_r1 | Apache-2.0 | 2392015530438bafc48edfc4aee6d9de2387f627a6134d8ab3dfcc99d21c8240 | https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/android-14.0.0_r1/data/fonts/DroidSansFallbackFull.ttf
+source  | droid-license  | android-14.0.0_r1 | Apache-2.0 | 38751245389e1e23f73e6f5384b5cbe7fa972cc4410c5adc9c04b082a0b9561a | https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/android-14.0.0_r1/data/fonts/NOTICE
+font    | droid-fallback | - | DroidSansFallbackFull.ttf | Droid Sans Fallback
+license | droid-license  | - | DroidSansFallback-Apache-2.0.txt
+
+# Nanum Gothic: Korean, all the Hangul syllables, in TrueType outlines.
+source  | nanum-gothic  | 3.020 | OFL-1.1 | 76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/nanumgothic/NanumGothic-Regular.ttf
+source  | nanum-license | 3.020 | OFL-1.1 | eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/nanumgothic/OFL.txt
+font    | nanum-gothic  | - | NanumGothic-Regular.ttf | NanumGothic
+license | nanum-license | - | NanumGothic.txt
+
+# Noto Emoji: monochrome emoji in TrueType outlines (the variable font's
+# default instance, Regular; OTW does not read its gvar).
+source  | noto-emoji         | 3.002 | OFL-1.1 | de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551 | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf
+source  | noto-emoji-license | 3.002 | OFL-1.1 | 500bb1ccf43df7bbb522112f9133a52b16e1c35e809632f5d8609b179152de5b | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/notoemoji/OFL.txt
+font    | noto-emoji         | - | NotoEmoji-Regular.ttf | Noto Emoji
+license | noto-emoji-license | - | NotoEmoji.txt

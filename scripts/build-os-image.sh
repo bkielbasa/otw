@@ -32,11 +32,14 @@ EXTRA="$OUT/extra"
 rm -rf "$EXTRA"
 mkdir -p "$EXTRA/OTW"
 cp "$ROOT"/binaries/guests/*.EXE "$EXTRA/OTW/"
-# TrueType fonts for programs (DejaVu and Liberation, free fonts) from this
-# machine, in C:\WINDOWS\FONTS. OTW_FONT_DIRS (colon-separated) names other
-# folders, for systems that keep fonts elsewhere (NixOS).
-mkdir -p "$EXTRA/WINDOWS/FONTS"
-IFS=: read -ra font_dirs <<<"${OTW_FONT_DIRS:-/usr/share/fonts/truetype/dejavu:/usr/share/fonts/truetype/liberation:/usr/share/fonts/truetype/liberation2}"
+# The pinned set of free fonts standing in for Windows' (scripts/fonts.manifest,
+# docs/fonts.md) in C:\WINDOWS\FONTS, their licenses in its LICENSES folder:
+# downloaded once into ~/.cache/otw/fonts (OTW_FONT_CACHE) and checked;
+# OTW_FONTS_OFFLINE=1 builds from that cache without the network.
+echo "==> fonts"
+python3 -I "$ROOT/scripts/fetch-fonts.py" --dest "$EXTRA/WINDOWS/FONTS"
+# OTW_IMAGE_EXTRA_FONT_DIRS (colon-separated): more .ttf files to add.
+IFS=: read -ra font_dirs <<<"${OTW_IMAGE_EXTRA_FONT_DIRS:-}"
 for dir in "${font_dirs[@]}"; do
   [[ -d "$dir" ]] && cp "$dir"/*.ttf "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
 done
