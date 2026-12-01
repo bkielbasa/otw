@@ -87,6 +87,20 @@ pub fn find(image: &PeImage, kind: u32, name: Option<u32>) -> Option<&[u8]> {
     bytes.get(offset..offset.checked_add(size)?)
 }
 
+/// The names (ids, or string names with their high bit set) of the
+/// resources of type `kind`, in the directory's order: how Windows numbers
+/// a file's icons (`ExtractIcon`'s index, a shortcut's icon index).
+pub fn names(image: &PeImage, kind: u32) -> Vec<u32> {
+    let bytes = &image.bytes;
+    let Some(root) = resource_root(image) else {
+        return Vec::new();
+    };
+    let Some((_, types, _)) = entries(bytes, root, 0).into_iter().find(|&(id, _, dir)| id == kind && dir) else {
+        return Vec::new();
+    };
+    entries(bytes, root, types).into_iter().filter(|&(_, _, dir)| dir).map(|(id, _, _)| id).collect()
+}
+
 /// The program's manifest as text (UTF-8, or UTF-16 with its mark).
 pub fn manifest(image: &PeImage) -> Option<String> {
     let data = find(image, RT_MANIFEST, Some(PROCESS_MANIFEST))?;

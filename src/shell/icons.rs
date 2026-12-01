@@ -535,83 +535,32 @@ pub fn draw_shortcut_overlay(p: &mut Painter<'_>, x: i32, y: i32, size: i32) {
 
 // ── Icons inside PE files ────────────────────────────────────────────────
 
-fn u16_at(bytes: &[u8], offset: usize) -> Option<u32> {
-    Some(u16::from_le_bytes(bytes.get(offset..offset + 2)?.try_into().ok()?) as u32)
-}
-
-fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(
-        bytes.get(offset..offset + 4)?.try_into().ok()?,
-    ))
-}
-
-struct Resources<'a> {
-    bytes: &'a [u8],
-    image: &'a crate::kernel::pe::PeImage,
-    base: usize,
-}
-
-impl Resources<'_> {
-    /// Entries of the directory at `offset` (relative to the section) as
-    /// (name or id, offset to data, is subdirectory).
-    fn entries(&self, offset: usize) -> Vec<(u32, usize, bool)> {
-        let at = self.base + offset;
-        let count =
-            u16_at(self.bytes, at + 12).unwrap_or(0) + u16_at(self.bytes, at + 14).unwrap_or(0);
-        (0..count.min(512) as usize)
-            .filter_map(|index| {
-                let entry = at + 16 + index * 8;
-                let name = u32_at(self.bytes, entry)?;
-                let data = u32_at(self.bytes, entry + 4)?;
-                Some((name, (data & 0x7FFF_FFFF) as usize, data & 0x8000_0000 != 0))
-            })
-            .collect()
-    }
-
-    /// Data of the first language of resource (`kind`, `name`); `None`
-    /// name takes the first resource of the type.
-    fn find(&self, kind: u32, name: Option<u32>) -> Option<&[u8]> {
-        let (_, types, _) = self
-            .entries(0)
-            .into_iter()
-            .find(|(id, _, dir)| *id == kind && *dir)?;
-        let (_, names, _) = self
-            .entries(types)
-            .into_iter()
-            .find(|(id, _, dir)| *dir && name.map_or(true, |n| *id == n))?;
-        let (_, leaf, _) = *self.entries(names).first()?;
-        let rva = u32_at(self.bytes, self.base + leaf)?;
-        let size = u32_at(self.bytes, self.base + leaf + 4)? as usize;
-        let offset = self.image.rva_to_offset(rva)?;
-        self.bytes.get(offset..offset + size)
-    }
-}
-
 /// The program's first icon at `size` (16 or 32), decoded.
 pub fn from_pe(bytes: &[u8], size: i32) -> Option<Bitmap> {
+    from_pe_at(bytes, size, 0)
+}
+
+/// Icon `index` of a program file (32- or 64-bit) at `size`, as a
+/// shortcut's icon location names it: the index-th icon group, or with a
+/// negative index the group with the resource id -`index`.
+pub fn from_pe_at(bytes: &[u8], size: i32, index: i32) -> Option<Bitmap> {
+    use crate::kernel::resources;
+    const RT_ICON: u32 = 3;
+    const RT_GROUP_ICON: u32 = 14;
     let image = crate::kernel::pe::PeImage::parse(bytes.to_vec()).ok()?;
-    let pe = u32_at(bytes, 0x3C)? as usize;
-    let optional = pe + 24;
-    if u16_at(bytes, optional)? != 0x10B {
-        return None;
-    }
-    let rsrc_rva = u32_at(bytes, optional + 96 + 2 * 8)?;
-    if rsrc_rva == 0 {
-        return None;
-    }
-    let resources = Resources {
-        bytes,
-        image: &image,
-        base: image.rva_to_offset(rsrc_rva)?,
+    let name = if index < 0 {
+        index.unsigned_abs()
+    } else {
+        *resources::names(&image, RT_GROUP_ICON).get(index as usize)?
     };
-    let group = resources.find(14, None)?;
+    let group = resources::find(&image, RT_GROUP_ICON, Some(name))?;
     let id = icon::pick(group, size)?;
-    let bitmap = icon::decode_dib(resources.find(3, Some(id))?)?;
+    let bitmap = icon::decode_dib(resources::find(&image, RT_ICON, Some(id))?)?;
     Some(icon::scale(&bitmap, size))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;
     #[allow(unused_imports)]
@@ -641,6 +590,47 @@ mod tests {
         }
         let bluetooth = builtin(Builtin::Bluetooth);
         assert_eq!((bluetooth.width, bluetooth.height), (16, 16));
+    }
+
+    /// An icon group naming one 2x2 icon `id`, and that icon: a 32-bit
+    /// DIB of `color` with an all-opaque mask.
+    pub(crate) fn icon_resources(group: u32, id: u32, color: u32) -> Vec<(u32, u32, Vec<u8>)> {
+        let mut dib = Vec::new();
+        for value in [40u32, 2, 4] {
+            dib.extend(value.to_le_bytes());
+        }
+        dib.extend(1u16.to_le_bytes());
+        dib.extend(32u16.to_le_bytes());
+        dib.extend([0u8; 24]);
+        for _ in 0..4 {
+            dib.extend((color | 0xFF00_0000).to_le_bytes());
+        }
+        dib.extend([0u8; 8]); // AND mask: two rows of 4 bytes
+        let mut entry = vec![2u8, 2, 0, 0, 1, 0, 32, 0];
+        entry.extend((dib.len() as u32).to_le_bytes());
+        entry.extend((id as u16).to_le_bytes());
+        let mut directory = vec![0u8, 0, 1, 0, 1, 0];
+        directory.extend(entry);
+        vec![(14, group, directory), (3, id, dib)]
+    }
+
+    #[test]
+    fn a_64_bit_programs_icons_are_read_by_index_or_id() {
+        // Firefox is a 64-bit program: its shortcut shows its own icon.
+        let mut resources = icon_resources(1, 1, 0xFF0000);
+        resources.extend(icon_resources(32, 2, 0x00FF00));
+        for is64 in [true, false] {
+            let bytes = crate::kernel::resources::tests::image_with(is64, &resources);
+            let first = from_pe(&bytes, 16).expect("an icon");
+            assert_eq!((first.width, first.height), (16, 16));
+            assert_eq!(first.pixels[0], Some(0xFF0000));
+            // Index 1: the second group; -32: the group with id 32.
+            for index in [1, -32] {
+                let second = from_pe_at(&bytes, 32, index).expect("the second icon");
+                assert_eq!(second.pixels[0], Some(0x00FF00), "{index}");
+            }
+            assert!(from_pe_at(&bytes, 32, 2).is_none());
+        }
     }
 
     #[test]

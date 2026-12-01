@@ -1,6 +1,6 @@
 //! Windows shell links (`.LNK`), in the Win95 binary format: a
 //! `ShellLinkHeader`, a `LinkInfo` naming the local target path, and ANSI
-//! string data (description, working directory, arguments).
+//! string data (description, working directory, arguments, icon location).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -27,6 +27,11 @@ pub struct ShellLink {
     pub arguments: String,
     pub working_dir: String,
     pub description: String,
+    /// The file the shortcut takes its icon from (`IconLocation`), empty
+    /// for its target's; with `icon_index`, which of that file's icons (a
+    /// negative index names a resource id).
+    pub icon_location: String,
+    pub icon_index: i32,
 }
 
 fn put_string(out: &mut Vec<u8>, text: &str) {
@@ -45,6 +50,9 @@ pub fn write(link: &ShellLink) -> Vec<u8> {
     if !link.arguments.is_empty() {
         flags |= HAS_ARGUMENTS;
     }
+    if !link.icon_location.is_empty() {
+        flags |= HAS_ICON_LOCATION;
+    }
     let mut out = Vec::new();
     out.extend_from_slice(&HEADER_SIZE.to_le_bytes());
     out.extend_from_slice(&LINK_CLSID);
@@ -52,7 +60,7 @@ pub fn write(link: &ShellLink) -> Vec<u8> {
     out.extend_from_slice(&0x20u32.to_le_bytes()); // FILE_ATTRIBUTE_ARCHIVE
     out.extend_from_slice(&[0u8; 24]); // creation, access, write times
     out.extend_from_slice(&0u32.to_le_bytes()); // file size
-    out.extend_from_slice(&0u32.to_le_bytes()); // icon index
+    out.extend_from_slice(&link.icon_index.to_le_bytes());
     out.extend_from_slice(&1u32.to_le_bytes()); // SW_SHOWNORMAL
     out.extend_from_slice(&[0u8; 12]); // hot key, reserved
 
@@ -89,6 +97,9 @@ pub fn write(link: &ShellLink) -> Vec<u8> {
     }
     if flags & HAS_ARGUMENTS != 0 {
         put_string(&mut out, &link.arguments);
+    }
+    if flags & HAS_ICON_LOCATION != 0 {
+        put_string(&mut out, &link.icon_location);
     }
     out.extend_from_slice(&0u32.to_le_bytes()); // terminal extra block
     out
@@ -166,10 +177,12 @@ pub fn read(bytes: &[u8]) -> Option<ShellLink> {
     let relative = next(flags & HAS_RELATIVE_PATH != 0)?;
     let working_dir = next(flags & HAS_WORKING_DIR != 0)?;
     let arguments = next(flags & HAS_ARGUMENTS != 0)?;
-    let _icon = next(flags & HAS_ICON_LOCATION != 0)?;
+    let icon = next(flags & HAS_ICON_LOCATION != 0)?;
     link.description = description.unwrap_or_default();
     link.working_dir = working_dir.unwrap_or_default();
     link.arguments = arguments.unwrap_or_default();
+    link.icon_location = icon.unwrap_or_default();
+    link.icon_index = u32_at(bytes, 0x38)? as i32;
     if link.target.is_empty() {
         link.target = relative?;
     }
@@ -191,10 +204,28 @@ mod tests {
             arguments: "C:\\README.TXT".into(),
             working_dir: "C:\\WINDOWS".into(),
             description: "Notepad".into(),
+            ..Default::default()
         };
         let bytes = write(&link);
         assert_eq!(&bytes[..4], &[0x4C, 0, 0, 0]);
         assert_eq!(read(&bytes), Some(link));
+    }
+
+    #[test]
+    fn a_links_icon_location_is_kept() {
+        let link = ShellLink {
+            target: "C:\\Firefox\\firefox.exe".into(),
+            icon_location: "C:\\Firefox\\firefox.exe".into(),
+            icon_index: 2,
+            ..Default::default()
+        };
+        let bytes = write(&link);
+        assert_eq!(u32::from_le_bytes(bytes[0x38..0x3C].try_into().unwrap()), 2);
+        assert_eq!(read(&bytes), Some(link));
+        // Without one, the flag stays clear: the target's icon.
+        let plain = write(&ShellLink { target: "C:\\A.EXE".into(), ..Default::default() });
+        assert_eq!(u32::from_le_bytes(plain[20..24].try_into().unwrap()) & HAS_ICON_LOCATION, 0);
+        assert_eq!(read(&plain).unwrap().icon_location, "");
     }
 
     #[test]

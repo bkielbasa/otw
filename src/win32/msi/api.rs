@@ -381,6 +381,7 @@ impl System for OtwSystem<'_> {
             arguments: arguments.into(),
             working_dir: directory.into(),
             description: description.into(),
+            ..Default::default()
         });
         self.write(link, &bytes)
     }

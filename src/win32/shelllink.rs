@@ -275,13 +275,25 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             });
             ok(S_OK)
         }
+        // The file and index of the shortcut's icon: the desktop shows it
+        // (with none, the target's).
         "GetIconLocation" => {
-            put(memory, args[1], args[2], "", wide);
-            let _ = memory.write_u32(args[3], 0);
+            let link = get(ctx);
+            put(memory, args[1], args[2], &link.icon_location, wide);
+            if args[3] != 0 {
+                let _ = memory.write_u32(args[3], link.icon_index as u32);
+            }
             ok(S_OK)
         }
-        // The shell takes icons from the target, so the location is not kept.
-        "SetIconLocation" => ok(S_OK),
+        "SetIconLocation" => {
+            let path = string(memory, args[1], wide);
+            let index = args[2] as i32;
+            edit(ctx, &|link| {
+                link.icon_location = path.clone();
+                link.icon_index = index;
+            });
+            ok(S_OK)
+        }
         // IPersistFile
         "GetClassID" => {
             let _ = memory.write_bytes(args[1], &CLSID_SHELL_LINK);
@@ -342,5 +354,28 @@ mod tests {
         assert_eq!(SHELL_LINK_METHODS.iter().filter(|n| n.starts_with("ShellLinkW_")).count(), 21);
         assert_eq!(SHELL_LINK_METHODS.iter().filter(|n| n.starts_with("PersistFile_")).count(), 9);
         assert_eq!(SHELL_LINK_METHODS.iter().filter(|n| n.starts_with("ShellLinkA_")).count(), 21);
+    }
+
+    #[test]
+    fn the_icon_location_set_is_kept_and_saved() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let out = 0x7000;
+        assert_eq!(create(&ctx, &mut memory, &IID_ISHELL_LINK_W, out), S_OK);
+        let this = memory.read_u32(out).unwrap();
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
+        let path = 0x7100;
+        memory.write_bytes(path, &crate::win32::nt6::testing::wide("C:\\Firefox\\firefox.exe"));
+        assert_eq!(call(&mut memory, "ShellLinkW_SetPath", &[this, path]), S_OK);
+        assert_eq!(call(&mut memory, "ShellLinkW_SetIconLocation", &[this, path, 1]), S_OK);
+        let (buffer, index) = (0x7400, 0x7800);
+        assert_eq!(call(&mut memory, "ShellLinkW_GetIconLocation", &[this, buffer, 260, index]), S_OK);
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, buffer)), "C:\\Firefox\\firefox.exe");
+        assert_eq!(memory.read_u32(index), Some(1));
+        // What Save writes: the location in the link.
+        let object = this.wrapping_sub(scaled(&ctx, 0));
+        let link = ctx.shared.borrow().shell_links[&object].link.clone();
+        let saved = lnk::read(&lnk::write(&link)).unwrap();
+        assert_eq!((saved.icon_location.as_str(), saved.icon_index), ("C:\\Firefox\\firefox.exe", 1));
     }
 }

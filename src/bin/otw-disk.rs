@@ -155,6 +155,7 @@ fn shortcut(target: &str, description: &str) -> Vec<u8> {
         arguments: String::new(),
         working_dir,
         description: description.to_string(),
+        ..Default::default()
     })
 }
 

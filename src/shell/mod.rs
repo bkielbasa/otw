@@ -1658,12 +1658,15 @@ impl Shell {
                     false,
                 )
             }
-            "LNK" if depth < 4 => match self.resolve_link(path) {
-                Some((target, _)) => {
-                    let dir = self.volume.as_ref().is_some_and(|v| v.is_dir(&target));
-                    (self.icon_for(&target, dir, size, depth + 1).0, true)
-                }
-                None => builtin(Builtin::Document),
+            "LNK" if depth < 4 => match self.link_icon(path, size) {
+                Some(icon) => (icon, true),
+                None => match self.resolve_link(path) {
+                    Some((target, _)) => {
+                        let dir = self.volume.as_ref().is_some_and(|v| v.is_dir(&target));
+                        (self.icon_for(&target, dir, size, depth + 1).0, true)
+                    }
+                    None => builtin(Builtin::Document),
+                },
             },
             "TXT" | "INI" | "INF" | "LOG" | "BAT" => builtin(Builtin::TextDocument),
             "BMP" => builtin(Builtin::Picture),
@@ -1683,6 +1686,24 @@ impl Shell {
             parse_path(&path_text(&base))
         };
         Some((target, link.arguments))
+    }
+
+    /// The icon a shortcut names (its `IconLocation`: a program or DLL and
+    /// an index), when it names one that is there.
+    fn link_icon(&self, path: &[String], size: i32) -> Option<Bitmap> {
+        let volume = self.volume.as_ref()?;
+        let link = lnk::read(&volume.read(path).ok()?)?;
+        if link.icon_location.is_empty() {
+            return None;
+        }
+        let file = parse_path(&link.icon_location);
+        let key = format!("{}:{size}:{}", path_text(&file).to_ascii_lowercase(), link.icon_index);
+        let cached = self.icon_cache.borrow().get(&key).cloned();
+        cached.unwrap_or_else(|| {
+            let icon = volume.read(&file).ok().and_then(|bytes| icons::from_pe_at(&bytes, size, link.icon_index));
+            self.icon_cache.borrow_mut().insert(key, icon.clone());
+            icon
+        })
     }
 
     // ── Opening things ───────────────────────────────────────────────────

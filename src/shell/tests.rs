@@ -2556,3 +2556,24 @@ fn the_bluetooth_icon_shows_with_an_adapter_and_opens_its_page() {
     bt::set_test_status(None);
     bluetooth::forget_tray();
 }
+
+#[test]
+fn a_shortcut_shows_the_icon_it_names_or_its_targets() {
+    let f = fixture("link-icon");
+    // A 64-bit program with two icons: red first, green second.
+    let mut resources = icons::tests::icon_resources(1, 1, 0xFF0000);
+    resources.extend(icons::tests::icon_resources(2, 2, 0x00FF00));
+    std::fs::create_dir_all(disk(&f, "Firefox")).unwrap();
+    std::fs::write(disk(&f, "Firefox/firefox.exe"), crate::kernel::resources::tests::image_with(true, &resources)).unwrap();
+    let target = "C:\\Firefox\\firefox.exe".to_string();
+    let plain = lnk::ShellLink { target: target.clone(), ..Default::default() };
+    let named = lnk::ShellLink { target: target.clone(), icon_location: target.clone(), icon_index: 1, ..Default::default() };
+    // A location that is not there: the target's icon after all.
+    let missing = lnk::ShellLink { target, icon_location: "C:\\gone.dll".into(), ..Default::default() };
+    for (name, link, color) in [("plain", plain, 0xFF0000), ("named", named, 0x00FF00), ("missing", missing, 0xFF0000)] {
+        std::fs::write(disk(&f, &format!("{name}.lnk")), lnk::write(&link)).unwrap();
+        let (icon, shortcut) = f.shell.icon_for(&parse_path(&format!("\\{name}.lnk")), false, 32, 0);
+        assert!(shortcut);
+        assert_eq!((icon.width, icon.pixels[0]), (32, Some(color)), "{name}");
+    }
+}
