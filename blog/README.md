@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [CreateTransaction returned NULL: giving Firefox's registry writes a real commit](2026-12-01-registry-transactions.md) (#85, #84)
+- ["parking_lot requires either NT Keyed Events or WaitOnAddress": a Rust crash that waited for a contended lock](2026-12-01-parking-lot-api-set.md) (#92)
 - [1,800 certificates in a folder: path lookups that listed every directory, and a cache every write threw away](2026-12-01-firefox-certificate-import-fat32.md) (#93, #82)
 - [Which windows get a taskbar button: an installer that re-ran itself elevated](2026-12-01-which-windows-get-a-taskbar-button.md) (#100, #97)
 - [A build of master that wanted to "update" to an older release](2026-12-01-dev-build-offered-old-release.md) (#98)
