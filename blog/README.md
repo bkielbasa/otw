@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Reading a file without holding the door: slow work outside a process's lock](2026-12-01-slow-work-without-the-lock.md) (#89, #90, #91, #79)
 - [Fonts that measure like Windows': choosing free stand-ins by their numbers](2026-12-01-fonts-that-measure-like-windows.md) (#101)
 - [Thread 3 of which process? System-wide thread ids, and stubs that say what they hid](2026-12-01-thread-ids-and-silent-stubs.md) (#86, #88)
 - [CreateTransaction returned NULL: giving Firefox's registry writes a real commit](2026-12-01-registry-transactions.md) (#85, #84)
