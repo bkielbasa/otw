@@ -158,7 +158,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "InitializeCriticalSectionAndSpinCount" => 2,
         "InitializeCriticalSectionEx" => 3,
         "CreateMutexA" | "CreateMutexW" | "OpenMutexA" | "OpenMutexW" | "OpenEventA" | "OpenEventW"
-        | "OpenSemaphoreA" | "OpenSemaphoreW" | "ReleaseSemaphore" | "WaitForSingleObjectEx" => 3,
+        | "OpenSemaphoreA" | "OpenSemaphoreW" | "ReleaseSemaphore" | "WaitForSingleObjectEx" | "OpenThread" => 3,
         "CreateEventA" | "CreateEventW" | "CreateSemaphoreA" | "CreateSemaphoreW"
         | "WaitForMultipleObjects" => 4,
         "WaitForMultipleObjectsEx" | "MsgWaitForMultipleObjects" => 5,
@@ -1877,6 +1877,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let _ = memory.write_u32(args[1], code);
             ok(1)
         }
+        "OpenThread" => {
+            // (access, inherit, id): a handle to a thread of this process
+            // that has not ended. Another process's threads (and ended
+            // ones) cannot be opened: NULL and ERROR_INVALID_PARAMETER, as
+            // Windows says for an id it does not know.
+            let id = args[2];
+            if !thread_exists(ctx, id) {
+                ctx.shared.borrow_mut().last_error = 87;
+                return ok(0);
+            }
+            ok(create(ctx, None, Object::Thread { id, exit: None }))
+        }
         "ResumeThread" | "SuspendThread" => {
             let id = match ctx.shared.borrow().sync.objects.get(&args[0]) {
                 Some(Object::Thread { id, .. }) => *id,
@@ -2323,6 +2335,32 @@ mod tests {
         assert_eq!(memory.read_u32(lock), Some(SRW_EXCLUSIVE | SRW_WAITERS));
         srw_waiting(&ctx, &mut memory, lock, false);
         assert_eq!(memory.read_u32(lock), Some(SRW_EXCLUSIVE));
+    }
+
+    #[test]
+    fn open_thread_opens_this_processs_running_threads() {
+        // Firefox's about:support (ChromeUtils.requestProcInfo) opens each
+        // thread NtQuerySystemInformation lists, for its times and name.
+        let ctx = ApiContext::default();
+        let mut memory = Flat(vec![0; 0x100], 1, 0);
+        let worker = create(&ctx, None, Object::Thread { id: 7, exit: None });
+        let mut open = |id: u32| dispatch(&ctx, &mut memory, "OpenThread", &[0x40, 0, id]).unwrap().value as u32;
+        for id in [1, 7] {
+            let handle = open(id);
+            assert!(handle != 0 && handle != worker, "a handle of its own to thread {id}");
+            assert_eq!(thread_id_of(&ctx, &Flat(vec![], 1, 0), handle), Some(id));
+        }
+        // A thread that ended, or one it does not know: NULL and
+        // ERROR_INVALID_PARAMETER.
+        for object in ctx.shared.borrow_mut().sync.objects.values_mut() {
+            if let Object::Thread { id: 7, exit } = object {
+                *exit = Some(0);
+            }
+        }
+        for id in [7, 99] {
+            assert_eq!(open(id), 0);
+            assert_eq!(ctx.shared.borrow().last_error, 87);
+        }
     }
 
     #[test]
