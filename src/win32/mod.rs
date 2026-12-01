@@ -1483,6 +1483,11 @@ pub fn entry_points() -> Vec<(String, String)> {
 
 /// Win32 is the environment subsystem of its processes.
 impl SystemCalls for ApiContext {
+    fn windows_version(&self) -> (u32, u32, u32) {
+        let version = unicode::os_version(self);
+        (version.major, version.minor, version.build)
+    }
+
     fn starting(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
         // The PEB names the program's image (a broker reads it there).
         let teb = memory.current_tib();

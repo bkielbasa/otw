@@ -2929,6 +2929,14 @@ fn build<'a>(
                 .map_err(|error| RunError::Unicorn("mapping NTDLL's and KERNEL32's headers", error))?;
         }
     }
+    // KUSER_SHARED_DATA, as the bare-metal kernel maps it, with the
+    // Windows version the program is told.
+    {
+        let (major, minor, build) = syscalls.windows_version();
+        map_in(&mut uc, &state, memory::SHARED_USER_DATA as u64, PAGE_SIZE as u64)
+            .and_then(|()| uc.mem_write(memory::SHARED_USER_DATA as u64, &memory::shared_user_data(major, minor, build)))
+            .map_err(|error| RunError::Unicorn("mapping KUSER_SHARED_DATA", error))?;
+    }
 
     map_in(&mut uc, &state, TIB_BASE as u64, if x64 { TEB64_SIZE } else { TIB_SIZE } as u64)
         .map_err(|error| RunError::Unicorn("mapping guest TIB", error))?;

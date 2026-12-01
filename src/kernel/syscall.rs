@@ -106,6 +106,12 @@ pub trait SystemCalls {
 
     /// Thread `id`, which ran on a CPU of its own, ended.
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, _id: u32, _code: u32) {}
+
+    /// The Windows version the program is told, as (major, minor, build),
+    /// for KUSER_SHARED_DATA.
+    fn windows_version(&self) -> (u32, u32, u32) {
+        (4, 0, 950)
+    }
 }
 
 /// The arguments of a call: one 64-bit value per argument from 64-bit
