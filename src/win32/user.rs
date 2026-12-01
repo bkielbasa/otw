@@ -47,6 +47,7 @@ pub const WS_EX_DLGMODALFRAME: u32 = 0x0000_0001;
 pub const WS_EX_NOPARENTNOTIFY: u32 = 0x0000_0004;
 pub const WS_EX_TOPMOST: u32 = 0x0000_0008;
 pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+pub const WS_EX_APPWINDOW: u32 = 0x0004_0000;
 pub const WS_EX_WINDOWEDGE: u32 = 0x0000_0100;
 pub const WS_EX_CLIENTEDGE: u32 = 0x0000_0200;
 pub const WS_EX_STATICEDGE: u32 = 0x0002_0000;
@@ -519,9 +520,15 @@ pub fn child_at(gui: &GuiState, hwnd: u32, sx: i32, sy: i32) -> u32 {
 }
 
 /// The windows a program shows on the taskbar, in its order: visible
-/// top-level windows with a title (minimized ones too).
+/// top-level windows with a title (minimized ones too), by Windows' rule:
+/// not owned by another window and not a tool window, unless
+/// WS_EX_APPWINDOW asks for a button. A process with no such window has
+/// none (the waiting half of an installer that re-ran itself elevated).
 pub fn taskbar_windows(gui: &GuiState) -> impl Iterator<Item = &GuestWindow> {
-    gui.windows.iter().filter(|w| w.visible && w.parent == 0 && w.style & WS_CHILD == 0 && !w.title.is_empty())
+    gui.windows.iter().filter(|w| {
+        let own_button = w.ex_style & WS_EX_APPWINDOW != 0 || (w.owner == 0 && w.ex_style & WS_EX_TOOLWINDOW == 0);
+        w.visible && w.parent == 0 && w.style & WS_CHILD == 0 && !w.title.is_empty() && own_button
+    })
 }
 
 /// The user clicked a window's taskbar button: the program's own thread
@@ -7890,6 +7897,30 @@ mod tests {
         gui.pending_activate = None;
         activate_from_taskbar(&mut gui, 0x99);
         assert_eq!(gui.pending_activate, None, "a window gone meanwhile");
+    }
+
+    #[test]
+    fn an_installer_that_re_ran_itself_elevated_has_one_button() {
+        // Issue #100, Firefox's stub installer (NSIS with the UAC plug-in),
+        // as OTW's window trace showed it. The unelevated outer copy keeps
+        // an IPC window off screen and, while it waits, a full-screen
+        // layered tool window titled with its file name; the elevated
+        // inner copy has the wizard and, at the end, a message box it owns.
+        let window = |hwnd: u32, class: &str, title: &str, ex_style: u32, owner: u32| GuestWindow { hwnd, class: class.into(), title: title.into(), visible: true, ex_style, owner, ..Default::default() };
+        let mut outer = GuiState::default();
+        outer.windows = vec![
+            GuestWindow { visible: false, ..window(0x50_1000, "NSISUACIPC", "", WS_EX_TOOLWINDOW, 0) },
+            window(0x50_1002, "Button", "setup-stub.exe", 0x8_00A0, 0),
+        ];
+        let mut inner = GuiState::default();
+        inner.windows = vec![window(0x60_1000, "#32770", "Firefox Installer", 0, 0), window(0x60_1016, "#32770", "Firefox Installer", WS_EX_DLGMODALFRAME, 0x60_1000)];
+        let buttons: Vec<u32> = taskbar_windows(&outer).chain(taskbar_windows(&inner)).map(|w| w.hwnd).collect();
+        assert_eq!(buttons, [0x60_1000], "one button: the wizard's");
+        // WS_EX_APPWINDOW gives an owned or tool window its button.
+        inner.windows[1].ex_style |= WS_EX_APPWINDOW;
+        outer.windows[1].ex_style |= WS_EX_APPWINDOW;
+        assert_eq!(taskbar_windows(&inner).count(), 2);
+        assert_eq!(taskbar_windows(&outer).count(), 1);
     }
 
     /// Memory of a program on the desktop (a host is there), noting how
