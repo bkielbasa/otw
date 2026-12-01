@@ -1,0 +1,17 @@
+title: OTW blog
+description: >-
+  Findings from building OTW, an operating system in Rust that boots on bare
+  metal and runs unmodified Windows programs: root causes, how real programs
+  and hardware behave, and the debugging that found them.
+repository: bkielbasa/otw
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+highlighter: rouge
+# The posts are the dated Markdown files in this folder (not _posts/), so the
+# templates pick them out of site.pages by their `date`.
+exclude: [README.md]
+defaults:
+  - scope: { path: "" }
+    values: { layout: post }

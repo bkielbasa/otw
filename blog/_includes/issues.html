@@ -1,0 +1,5 @@
+{%- if include.issue and include.issue.size > 0 -%}
+{%- for n in include.issue -%}
+<a href="https://github.com/{{ site.repository }}/issues/{{ n }}">#{{ n }}</a>{% unless forloop.last %}, {% endunless %}
+{%- endfor -%}
+{%- endif -%}

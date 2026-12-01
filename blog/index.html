@@ -1,0 +1,26 @@
+---
+layout: default
+---
+{% include posts.html %}
+<section class="intro">
+  <p>{{ site.description }}</p>
+  <p>Each post covers one finding: the symptom, how it was tracked down, the
+  root cause, the fix, and what it teaches. They are written for readers who
+  know Windows or OS internals but not OTW.</p>
+</section>
+{%- assign all_tags = "" | split: "" -%}
+{%- for p in posts %}{% if p.tags %}{% assign all_tags = all_tags | concat: p.tags %}{% endif %}{% endfor -%}
+{%- assign all_tags = all_tags | uniq | sort -%}
+<details class="tag-cloud">
+  <summary>Browse by tag ({{ all_tags.size }})</summary>
+  {% include tags.html tags=all_tags %}
+</details>
+{%- assign by_month = posts | group_by_exp: "p", "p.date | date: '%B %Y'" -%}
+{%- for month in by_month %}
+<h2 class="month">{{ month.name }}</h2>
+<ul class="post-list">
+  {%- for p in month.items %}
+  {% include post-item.html post=p %}
+  {%- endfor %}
+</ul>
+{%- endfor %}

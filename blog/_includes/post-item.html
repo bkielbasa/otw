@@ -1,0 +1,8 @@
+<li class="post-item">
+  <time datetime="{{ include.post.date | date_to_xmlschema }}">{{ include.post.date | date: "%-d %b %Y" }}</time>
+  <a class="post-title" href="{{ include.post.url | relative_url }}">{{ include.post.title }}</a>
+  {%- if include.post.description %}
+  <p class="summary">{{ include.post.description }}</p>
+  {%- endif %}
+  {% include tags.html tags=include.post.tags %}
+</li>

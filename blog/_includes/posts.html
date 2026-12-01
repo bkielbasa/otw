@@ -1,0 +1,2 @@
+{%- comment -%} Sets `posts`: every page with a date, newest first. {%- endcomment -%}
+{%- assign posts = site.pages | where_exp: "p", "p.date" | sort: "date" | reverse -%}

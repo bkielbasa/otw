@@ -11,6 +11,10 @@ One Markdown file per finding, named `YYYY-MM-DD-short-slug.md` after the
 date of the fixing commit, with `title`, `date`, `issue` and `tags` in the
 front matter.
 
+The blog site is built from this folder with Jekyll (GitHub Pages): the
+post list, tag pages and Atom feed come from each post's front matter, using
+the templates in `_layouts/` and `_includes/`.
+
 ## Posts
 
 - [Black wizard pictures and "Browse?": the three small gaps behind Firefox's setup wizard](2026-12-01-firefox-wizard-black-bitmaps.md) (#81)
