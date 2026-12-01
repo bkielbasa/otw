@@ -378,13 +378,21 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "RegLoadKeyA" | "RegUnLoadKeyA" | "RegSaveKeyA" => 120,
         "MoveFileExA" => {
-            // (from, to, flags): a delayed move (until restart) is not
-            // available on Windows 95.
-            const MOVEFILE_REPLACE_EXISTING: u32 = 1;
-            const MOVEFILE_DELAY_UNTIL_REBOOT: u32 = 4;
+            // (from, to, flags): a delayed move is recorded for the next
+            // start (`pending_moves`).
+            use crate::win32::pending_moves::{MOVEFILE_DELAY_UNTIL_REBOOT, MOVEFILE_REPLACE_EXISTING};
             if args[2] & MOVEFILE_DELAY_UNTIL_REBOOT != 0 {
-                ctx.shared.borrow_mut().last_error = 120;
-                0
+                let from = crate::win32::crt::absolute(ctx, &crate::win32::read_cstr(memory, args[0]));
+                let to = if args[1] == 0 { Vec::new() } else { crate::win32::read_cstr(memory, args[1]) };
+                let to = (!to.is_empty()).then(|| crate::win32::crt::absolute(ctx, &to));
+                let token = crate::win32::security::handles::effective(ctx);
+                match crate::win32::pending_moves::record(&token, &from, to.as_deref(), args[2]) {
+                    Ok(()) => 1,
+                    Err(code) => {
+                        ctx.shared.borrow_mut().last_error = code;
+                        0
+                    }
+                }
             } else {
                 let from = crate::win32::read_cstr(memory, args[0]);
                 let to = if args[1] == 0 { Vec::new() } else { crate::win32::read_cstr(memory, args[1]) };

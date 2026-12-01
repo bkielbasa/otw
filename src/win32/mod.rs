@@ -71,6 +71,7 @@ pub mod shares;
 pub mod ipc;
 pub mod menu;
 pub mod misc;
+pub mod pending_moves;
 pub mod msvcrt;
 pub mod msvcrt64;
 pub mod module;

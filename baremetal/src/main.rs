@@ -311,6 +311,17 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
     // OTW's library gets its clock, files and log from here on.
     let kernel: &'static system::Kernel = alloc::boxed::Box::leak(alloc::boxed::Box::new(system::Kernel::new(drive_c.clone())));
     otw_vm::platform::set_system(kernel);
+    // What programs asked to move or delete at this start (MoveFileEx with
+    // MOVEFILE_DELAY_UNTIL_REBOOT, WININIT.INI), before any program runs.
+    if drive_c.is_some() {
+        let report = otw_vm::win32::pending_moves::carry_out();
+        if report.done > 0 || !report.failed.is_empty() {
+            log!("OTW kernel: {} file(s) moved or deleted as asked at the last run", report.done);
+            for failure in &report.failed {
+                log!("OTW kernel: a pending move was not carried out: {failure}");
+            }
+        }
+    }
     // The machine's power: its AML, the power button, the battery.
     power::init(&machine);
     // Sound: an HD Audio controller, fed from the mixer by a task of its
