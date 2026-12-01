@@ -137,8 +137,10 @@ thread_local! {
     /// Contended acquisitions: count, total wait, last report.
     static WAITED: RefCell<(u64, std::time::Duration, std::time::Instant)> = RefCell::new((0, std::time::Duration::ZERO, std::time::Instant::now()));
     /// The processes this host thread is in the system for (entered with
-    /// a `Hold`), innermost last: the one whose waits give up its lock.
-    static ACTIVE: RefCell<Vec<Arc<BigLock>>> = const { RefCell::new(Vec::new()) };
+    /// a `Hold`), innermost last: the one whose waits give up its lock;
+    /// with whether it was taken urgently (the desktop looking at a
+    /// program, which slow work never gives up: see [`released`]).
+    static ACTIVE: RefCell<Vec<(Arc<BigLock>, bool)>> = const { RefCell::new(Vec::new()) };
 }
 
 impl BigLock {
@@ -344,7 +346,7 @@ impl BigLock {
 /// system for (sleeping, waiting for another thread or process).
 #[track_caller]
 pub fn unlocked<R>(f: impl FnOnce() -> R) -> R {
-    let lock = ACTIVE.with(|active| active.borrow().last().cloned());
+    let lock = ACTIVE.with(|active| active.borrow().last().map(|(lock, _)| lock.clone()));
     match lock {
         Some(lock) => {
             lock.check_not_in_use();
@@ -358,6 +360,53 @@ pub fn unlocked<R>(f: impl FnOnce() -> R) -> R {
     }
 }
 
+/// How often [`released`] gave a process's lock up (for the profiler).
+pub static RELEASED_FOR_WORK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Run `f`, slow work that touches nothing of the process's own (the
+/// disk, the network: reading a whole file, asking a name server), without
+/// the lock of the process this host thread is in the system for, when
+/// that is safe; with the lock held otherwise. While a call holds the
+/// lock every other thread of the process waits for it, Firefox's main
+/// thread among them (#89, #90).
+///
+/// The lock is given up only when all of these hold:
+/// - this thread holds it, taken by a program's own thread (`Hold::new`),
+///   not by the desktop looking at a program (`Hold::urgent`: what it
+///   looks at must not change under it);
+/// - the process says its state is not in use (`set_in_use_check`; a
+///   process that says nothing keeps its lock: the hosted runner's, whose
+///   threads also keep their own copies of the memory map);
+/// - an enclosing `released` has not given it up already (then `f` just
+///   runs).
+///
+/// The caller must hold no other lock that a thread holding this one may
+/// wait for (the lock is taken again at the end: the other way round, two
+/// threads would wait for each other), and must look again, after it, at
+/// anything of the process it decided on before (another thread may have
+/// changed it meanwhile).
+#[track_caller]
+pub fn released<R>(f: impl FnOnce() -> R) -> R {
+    let lock = ACTIVE.with(|active| active.borrow().last().filter(|(_, urgent)| !urgent).map(|(lock, _)| lock.clone()));
+    let Some(lock) = lock else { return f() };
+    let Some(&(in_use, argument)) = lock.in_use.get() else { return f() };
+    if !lock.held() || in_use(argument) {
+        return f();
+    }
+    RELEASED_FOR_WORK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let depth = lock.release_all_unchecked();
+    let result = f();
+    let _doing = std::doing("lock: again after slow work");
+    lock.reacquire(depth);
+    result
+}
+
+/// Whether this host thread holds the lock of the process it is in the
+/// system for (false outside any).
+pub fn holding() -> bool {
+    ACTIVE.with(|active| active.borrow().last().is_some_and(|(lock, _)| lock.held()))
+}
+
 /// Holds a lock for a scope.
 pub struct Hold(Arc<BigLock>);
 
@@ -366,7 +415,7 @@ impl Hold {
     #[track_caller]
     pub fn new(lock: &Arc<BigLock>) -> Self {
         lock.acquire();
-        ACTIVE.with(|active| active.borrow_mut().push(lock.clone()));
+        ACTIVE.with(|active| active.borrow_mut().push((lock.clone(), false)));
         Self(lock.clone())
     }
 
@@ -375,7 +424,7 @@ impl Hold {
     #[track_caller]
     pub fn urgent(lock: &Arc<BigLock>) -> Self {
         lock.acquire_urgent();
-        ACTIVE.with(|active| active.borrow_mut().push(lock.clone()));
+        ACTIVE.with(|active| active.borrow_mut().push((lock.clone(), true)));
         Self(lock.clone())
     }
 }
@@ -384,7 +433,7 @@ impl Drop for Hold {
     fn drop(&mut self) {
         ACTIVE.with(|active| {
             let mut active = active.borrow_mut();
-            if let Some(index) = active.iter().rposition(|l| Arc::ptr_eq(l, &self.0)) {
+            if let Some(index) = active.iter().rposition(|(l, _)| Arc::ptr_eq(l, &self.0)) {
                 active.remove(index);
             }
         });
@@ -579,6 +628,103 @@ mod tests {
         lock.release();
         drop(hold);
         assert!(!lock.held());
+    }
+
+    /// The in-use check of the tests below: the flag `argument` points at.
+    fn flag_in_use(argument: usize) -> bool {
+        unsafe { &*(argument as *const std::sync::atomic::AtomicBool) }.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// A lock whose process state is in use while the flag says so.
+    fn checked_lock() -> (Arc<BigLock>, &'static std::sync::atomic::AtomicBool) {
+        let lock = BigLock::new();
+        let flag: &'static std::sync::atomic::AtomicBool = Box::leak(Box::new(std::sync::atomic::AtomicBool::new(false)));
+        lock.set_in_use_check(flag_in_use, flag as *const _ as usize);
+        (lock, flag)
+    }
+
+    /// Whether another thread could take the lock while this one was in
+    /// `released`.
+    fn taken_meanwhile(lock: &Arc<BigLock>) -> bool {
+        let other = lock.clone();
+        released(move || {
+            std::thread::spawn(move || {
+                // (It would wait for good while the lock is held: give up.)
+                let started = std::time::Instant::now();
+                while started.elapsed() < std::time::Duration::from_millis(200) {
+                    if !other.busy.load(std::sync::atomic::Ordering::SeqCst) {
+                        other.acquire();
+                        other.release();
+                        return true;
+                    }
+                    std::thread::yield_now();
+                }
+                false
+            })
+            .join()
+            .unwrap()
+        })
+    }
+
+    #[test]
+    fn slow_work_runs_without_the_lock() {
+        // A program's file call reading a whole file from the disk: the
+        // process's other threads take the lock meanwhile (#89), and the
+        // call has it again, as deep as before, when the work is done.
+        let (lock, _) = checked_lock();
+        let hold = Hold::new(&lock);
+        lock.acquire();
+        assert!(released(|| !lock.held()));
+        assert!(taken_meanwhile(&lock));
+        assert!(lock.held());
+        assert_eq!(lock.owner.lock().unwrap().depth, 2);
+        lock.release();
+        drop(hold);
+        assert!(!lock.held());
+    }
+
+    #[test]
+    fn slow_work_keeps_the_lock_while_the_state_is_in_use() {
+        // A caller in the middle of using the process's state (a borrow
+        // held across the call) must not let another thread at it.
+        let (lock, in_use) = checked_lock();
+        let _hold = Hold::new(&lock);
+        in_use.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(released(|| lock.held()));
+        assert!(!taken_meanwhile(&lock));
+    }
+
+    #[test]
+    fn slow_work_keeps_a_lock_the_desktop_took() {
+        // The desktop looking at a program (an urgent hold) does not let
+        // the program's threads change what it looks at.
+        let (lock, _) = checked_lock();
+        let _hold = Hold::urgent(&lock);
+        assert!(released(|| lock.held()));
+    }
+
+    #[test]
+    fn slow_work_keeps_the_lock_of_a_process_that_says_nothing_of_its_state() {
+        // (The hosted runner's processes: no in-use check.)
+        let lock = BigLock::new();
+        let hold = Hold::new(&lock);
+        assert!(released(|| lock.held()));
+        // Outside any process, the work just runs.
+        drop(hold);
+        assert_eq!(released(|| 7), 7);
+    }
+
+    #[test]
+    fn slow_work_within_slow_work_gives_the_lock_up_once() {
+        let (lock, _) = checked_lock();
+        let _hold = Hold::new(&lock);
+        released(|| {
+            assert!(!lock.held());
+            released(|| assert!(!lock.held()));
+            assert!(!lock.held());
+        });
+        assert!(lock.held());
+        assert_eq!(lock.owner.lock().unwrap().depth, 1);
     }
 
     #[test]
