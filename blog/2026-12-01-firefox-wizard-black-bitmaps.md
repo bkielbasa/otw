@@ -2,7 +2,8 @@
 title: "Black wizard pictures and \"Browse?\": the three small gaps behind Firefox's setup wizard"
 date: 2026-12-01
 issue: [81]
-tags: [win32, oleaut32, gdi, nsis, unicode, shell, firefox]
+tags: [installer, nsis, firefox, oleaut32, gdi, unicode]
+description: "Three small gaps behind Firefox's setup wizard: a missing OleLoadPicturePath that blackened its pictures, an ellipsis with no ANSI byte, and PE32+ icons."
 ---
 
 OTW reimplements the Win32 API so that unmodified Windows programs run on

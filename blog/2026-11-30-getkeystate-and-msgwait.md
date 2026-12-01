@@ -2,7 +2,8 @@
 title: "No key was dropped: GetKeyState, MsgWaitForMultipleObjects, and two Firefox input bugs that weren't where they looked"
 date: 2026-11-30
 issue: [70, 71]
-tags: [user32, input, message-queue, firefox, debugging]
+tags: [input, user32, firefox, debugging]
+description: "Why Ctrl+L became a plain l and Firefox looked hung: GetKeyState must follow the messages a thread takes, and MsgWaitForMultipleObjects counts as waiting for messages."
 ---
 
 Two bugs were reported together while checking Firefox on OTW's bare-metal

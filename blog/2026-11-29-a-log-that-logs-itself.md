@@ -2,7 +2,8 @@
 title: "4.4 seconds per keystroke: a log window that logged itself, and a lock the desktop always lost"
 date: 2026-11-29
 issue: [1]
-tags: [performance, profiling, directwrite, locking, desktop]
+tags: [performance, concurrency, debugging, qt, firefox, directwrite]
+description: "How a latency profiler found a Qt log window rendering its own DirectWrite warnings and a desktop starved by an unfair lock, taking typing from 4.4 s to 77 ms."
 ---
 
 The first issue filed against OTW's bare-metal desktop was a list of

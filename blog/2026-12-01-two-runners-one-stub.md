@@ -2,7 +2,8 @@
 title: "Empty about:support in one runner, full in the other: a debugging switch left on, and a page Firefox refuses to show"
 date: 2026-12-01
 issue: [69]
-tags: [firefox, testing, win32, sandbox, debugging]
+tags: [debugging, testing, firefox, sandbox, kernel32]
+description: "Why about:support was empty in one OTW runner and full in the other: a stub switch on by default, and why refusing an AppContainer SID beats implementing it."
 ---
 
 OTW runs Windows programs two ways. On its bare-metal kernel, programs run

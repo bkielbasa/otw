@@ -2,7 +2,8 @@
 title: "XCHG is always atomic, except in Unicorn: lost wake-ups in a multi-CPU emulator"
 date: 2026-11-26
 issue: []
-tags: [emulation, unicorn, qemu, concurrency, testing]
+tags: [emulation, concurrency, unicorn, qemu, testing]
+description: "Why xchg, always atomic on x86, lost wake-ups when several Unicorn engines shared memory, and how host atomics in its TCG helpers fixed it."
 ---
 
 OTW runs Windows programs natively on its own bare-metal kernel, but for

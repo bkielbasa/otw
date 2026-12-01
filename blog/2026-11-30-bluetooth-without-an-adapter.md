@@ -2,7 +2,8 @@
 title: "Writing a Bluetooth host with no Bluetooth adapter: sans-I/O, packet traces and SMP's byte-order trap"
 date: 2026-11-30
 issue: [13]
-tags: [bluetooth, usb, smp, cryptography, testing, kernel]
+tags: [bluetooth, drivers, kernel, testing]
+description: "How a sans-I/O Bluetooth host is tested with packet traces and published vectors, and how one byte-order rule keeps SMP's cryptography right."
 ---
 
 OTW's kernel has a Bluetooth host stack: HCI over USB, L2CAP, Secure Simple

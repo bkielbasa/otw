@@ -2,7 +2,8 @@
 title: "Running Firefox's Windows sandbox for real: tokens, a broker that patches NTDLL, and the road from level 7 to 9"
 date: 2026-11-30
 issue: [10, 67]
-tags: [security, sandbox, tokens, ntdll, firefox]
+tags: [sandbox, firefox, ntdll, advapi32, processes]
+description: "What it takes to run Firefox's Chromium-based sandbox for real: tokens, a broker that patches NTDLL syscall stubs, and three bugs between level 7 and level 9."
 ---
 
 Firefox on Windows isolates web content using Chromium's sandbox code:

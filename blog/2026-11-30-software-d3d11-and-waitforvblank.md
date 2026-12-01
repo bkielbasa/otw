@@ -2,7 +2,8 @@
 title: "A software Direct3D 11: a DXBC interpreter, a depth buffer that cleared to zero, and 55,719 WaitForVBlank calls"
 date: 2026-11-30
 issue: [7]
-tags: [graphics, d3d11, dxgi, dxbc, opengl, firefox]
+tags: [graphics, d3d11, opengl, firefox, performance]
+description: "Building a software Direct3D 11: a DXBC interpreter, a float argument in XMM3, depth 1.0 overflowing in f32, and a WaitForVBlank that returned at once."
 ---
 
 OTW draws everything on the CPU into a linear framebuffer. The first step

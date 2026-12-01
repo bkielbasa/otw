@@ -2,7 +2,8 @@
 title: "When CreateProcess stopped blocking: the bugs a synchronous child had been hiding"
 date: 2026-11-29
 issue: [3]
-tags: [kernel32, processes, registry, concurrency, installers]
+tags: [processes, concurrency, registry, installer, kernel32]
+description: "What changed when CreateProcess stopped running the child inside the parent's call, and the shared-state bugs, like a last-writer-wins registry, that serial children hid."
 ---
 
 For a long time OTW's `CreateProcess` had an unusual implementation: the

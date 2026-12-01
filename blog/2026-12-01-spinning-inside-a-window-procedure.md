@@ -2,7 +2,8 @@
 title: "A thread spinning inside a window procedure, on a scheduler that cannot take it off the CPU"
 date: 2026-12-01
 issue: [59, 84]
-tags: [threads, scheduling, emulation, dotnet, winforms, unicorn]
+tags: [scheduling, emulation, dotnet, user32, unicorn]
+description: "How a .NET thread spinning inside a window procedure livelocked a cooperative scheduler built on nested emulation, and the grace period that fixed it."
 ---
 
 # A thread spinning inside a window procedure, on a scheduler that cannot take it off the CPU

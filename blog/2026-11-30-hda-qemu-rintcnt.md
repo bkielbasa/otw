@@ -2,7 +2,8 @@
 title: "An HD Audio codec that answered only once: RINTCNT, RIRBSTS and QEMU's controller"
 date: 2026-11-30
 issue: [6]
-tags: [audio, hda, drivers, qemu, kernel]
+tags: [audio, drivers, kernel, qemu, testing]
+description: "Why QEMU's HD Audio codec answered only the first command of a polling driver, and how to test an audio driver with fake codecs and a pitch measurement."
 ---
 
 OTW's kernel drives Intel High Definition Audio controllers: QEMU's

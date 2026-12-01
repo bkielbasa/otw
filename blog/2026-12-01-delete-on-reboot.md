@@ -2,7 +2,8 @@
 title: "Delete on reboot: how NSIS uninstallers clean up after themselves, and the two places Windows keeps that list"
 date: 2026-12-01
 issue: [80]
-tags: [kernel32, MoveFileEx, registry, NSIS, uninstallers, boot]
+tags: [installer, nsis, kernel32, registry, boot, firefox]
+description: "How MoveFileEx with MOVEFILE_DELAY_UNTIL_REBOOT works on Windows NT and 9x, and what NSIS uninstallers do when it fails."
 ---
 
 # Delete on reboot

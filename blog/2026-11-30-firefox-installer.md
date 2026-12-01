@@ -2,7 +2,8 @@
 title: "What Firefox's real installer needed: UPX, _EH_prolog, an unquoted space and a newline default"
 date: 2026-11-30
 issue: [9]
-tags: [installers, nsis, msvcrt, kernel32, firefox]
+tags: [installer, nsis, firefox, msvcrt, kernel32]
+description: "The chain of silent failures behind Firefox's real NSIS installer on OTW: a UPX stub, _EH_prolog, an unquoted space, IsOS and a newline INI default."
 ---
 
 Firefox had run on OTW for a while from a copied installation folder. The

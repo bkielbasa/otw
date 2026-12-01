@@ -2,7 +2,8 @@
 title: "Running CoreCLR: IL-only DLLs, and a 2 TiB section mapped twice"
 date: 2026-11-30
 issue: []
-tags: [dotnet, coreclr, pe-loader, memory, sections]
+tags: [dotnet, pe-loader, memory, kernel32]
+description: "What CoreCLR needs from a Windows loader and memory manager: IL-only DLLs that are mapped but never run, and a SEC_RESERVE section whose two views share memory."
 ---
 
 Getting the .NET 8 runtime (CoreCLR) to run a managed program on OTW turned

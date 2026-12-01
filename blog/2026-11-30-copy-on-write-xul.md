@@ -2,7 +2,8 @@
 title: "Eight copies of xul.dll: how a 3 GiB machine panicked, and copy-on-write pages fixed it"
 date: 2026-11-30
 issue: [77]
-tags: [kernel, memory, pe-loader, copy-on-write, firefox]
+tags: [memory, kernel, pe-loader, firefox]
+description: "How eight Firefox processes loading a 180 MB xul.dll panicked a 3 GiB kernel, and how shared copy-on-write pages fixed it, as section-backed images do on Windows."
 ---
 
 OTW is an operating system written in Rust that boots on bare metal and runs
