@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Thread 3 of which process? System-wide thread ids, and stubs that say what they hid](2026-12-01-thread-ids-and-silent-stubs.md) (#86, #88)
 - [CreateTransaction returned NULL: giving Firefox's registry writes a real commit](2026-12-01-registry-transactions.md) (#85, #84)
 - ["parking_lot requires either NT Keyed Events or WaitOnAddress": a Rust crash that waited for a contended lock](2026-12-01-parking-lot-api-set.md) (#92)
 - [1,800 certificates in a folder: path lookups that listed every directory, and a cache every write threw away](2026-12-01-firefox-certificate-import-fat32.md) (#93, #82)
