@@ -77,7 +77,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "GetThreadTimes" => {
             // (thread, &creation, &exit, &kernel, &user): created when the
-            // process started; the time it ran is not counted.
+            // process started; the time it ran is not counted. Another
+            // process's thread (OpenThread): when that process started.
+            if let Some(pid) = crate::win32::sync::remote_thread_process(ctx, a[0] as u32) {
+                let created = crate::win32::procs::find(pid).map_or(0, |info| crate::win32::clock::filetime_of_us(info.created));
+                for (va, value) in [(p(1), created), (p(2), 0), (p(3), 0), (p(4), 0)] {
+                    if va != 0 {
+                        let _ = memory.write_u64(va, value);
+                    }
+                }
+                return Some(1);
+            }
             crate::win32::nt::call(ctx, memory, "GetProcessTimes", &[a[0], a[1], a[2], a[3], a[4]])?;
             1
         }

@@ -104,6 +104,24 @@ pub trait SystemCalls {
         None
     }
 
+    /// The process's id (the TEB's ClientId.UniqueProcess).
+    fn process_id(&self) -> u32 {
+        1
+    }
+
+    /// The id of the process's first thread. Thread ids are unique in the
+    /// whole system, as on Windows (the subsystem gives them out); without
+    /// one, the first thread is 1.
+    fn first_thread_id(&self) -> u32 {
+        1
+    }
+
+    /// An id for a new thread of the process; `local` is the runner's own
+    /// count of its threads (the id without a subsystem to give one).
+    fn new_thread_id(&self, local: u32) -> u32 {
+        local
+    }
+
     /// Thread `id`, which ran on a CPU of its own, ended.
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, _id: u32, _code: u32) {}
 

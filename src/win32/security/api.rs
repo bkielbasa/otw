@@ -96,7 +96,7 @@ fn thread_of(ctx: &ApiContext, handle: u32) -> Option<(u32, u32)> {
     }
     match shared.sync.objects.get(&handle) {
         Some(crate::win32::sync::Object::Thread { id, .. }) => Some((shared.pid, *id)),
-        Some(crate::win32::sync::Object::Process { pid, .. }) => Some((*pid, super::handles::MAIN_THREAD)),
+        Some(crate::win32::sync::Object::Process { pid, .. }) => Some((*pid, super::handles::main_thread(*pid))),
         _ => None,
     }
 }
@@ -1314,11 +1314,11 @@ mod tests {
         let thread = crate::win32::sync::open_process(&ctx, 0x7202);
         memory.write_u64(0x120, u64::from(thread));
         assert_eq!(call(&ctx, &mut memory, "SetThreadToken", &[0x120, impersonation]), 1);
-        assert!(super::super::handles::thread_token(0x7202, super::super::handles::MAIN_THREAD).is_some());
+        assert!(super::super::handles::thread_token(0x7202, super::super::handles::main_thread(0x7202)).is_some());
         // The parent's own thread is not impersonating.
         assert_eq!(super::super::handles::effective(&ctx), alice(false));
         super::super::handles::process_ended(0x7202);
-        assert!(super::super::handles::thread_token(0x7202, super::super::handles::MAIN_THREAD).is_none());
+        assert!(super::super::handles::thread_token(0x7202, super::super::handles::main_thread(0x7202)).is_none());
     }
 
     /// A 64-bit program's calls reach these, not a stub elsewhere: a

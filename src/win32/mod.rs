@@ -83,6 +83,7 @@ pub mod dlls;
 pub mod ole;
 pub mod storage;
 pub mod sync;
+pub mod tid;
 pub mod treeview;
 pub mod unicode;
 pub mod version;
@@ -1031,6 +1032,10 @@ pub struct SharedState {
     /// The thread making the current call (whose impersonation token
     /// access checks use).
     pub current_thread: u32,
+    /// The id of the process's first thread: system-wide, as every thread
+    /// id (`tid`), set as the process starts (1 for code run without a
+    /// runner, such as unit tests).
+    pub main_thread: u32,
     /// The wait threads' code (RegisterWaitForSingleObject, `waits`), and
     /// the waits registered.
     pub wait_stub: Option<u32>,
@@ -1123,6 +1128,7 @@ impl Default for SharedState {
             std_handles: [0; 3],
             pending_token: None,
             current_thread: 1,
+            main_thread: 1,
             wait_stub: None,
             waits: Default::default(),
             ipc: ipc::State::default(),
@@ -1650,6 +1656,21 @@ impl SystemCalls for ApiContext {
 
     fn thread_suspended(&self, id: u32) -> bool {
         sync::thread_suspended(self, id)
+    }
+
+    fn process_id(&self) -> u32 {
+        self.shared.borrow().pid
+    }
+
+    fn first_thread_id(&self) -> u32 {
+        let pid = self.shared.borrow().pid;
+        let id = tid::first_thread(pid);
+        self.shared.borrow_mut().main_thread = id;
+        id
+    }
+
+    fn new_thread_id(&self, _local: u32) -> u32 {
+        tid::new_thread(self.shared.borrow().pid)
     }
 
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, id: u32, code: u32) {
@@ -3170,7 +3191,7 @@ mod kernel32_base {
                 }
             }
             "SetErrorMode" => ApiOutcome::new(0, count),
-            "GetCurrentThreadId" => ApiOutcome::new(1, count),
+            "GetCurrentThreadId" => ApiOutcome::new(memory.current_thread(), count),
             "CloseHandle" | "WaitForSingleObject" => ApiOutcome::new(0, count),
             "CreateEventA" => {
                 let handle = ctx.shared.borrow_mut().alloc_handle();

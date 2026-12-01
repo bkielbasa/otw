@@ -30,8 +30,10 @@ pub const CURRENT_PROCESS_TOKEN: u32 = 0xFFFF_FFFC;
 pub const CURRENT_THREAD_TOKEN: u32 = 0xFFFF_FFFB;
 pub const CURRENT_THREAD_EFFECTIVE_TOKEN: u32 = 0xFFFF_FFFA;
 
-/// The first thread of every process.
-pub const MAIN_THREAD: u32 = 1;
+/// The first thread of process `pid` (thread ids are system-wide: `tid`).
+pub fn main_thread(pid: u32) -> u32 {
+    crate::win32::tid::first_thread(pid)
+}
 
 /// Threads impersonating anywhere: while none do, access checks need not
 /// look.

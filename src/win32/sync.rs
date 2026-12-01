@@ -31,6 +31,8 @@ pub enum Object {
     Mutex { owner: u32, count: u32 },
     Semaphore { count: u32, max: u32 },
     Thread { id: u32, exit: Option<u32> },
+    /// A thread of another process (OpenThread): signalled once it ended.
+    RemoteThread { id: u32, pid: u32 },
     /// A program started with CreateProcess (its process or main thread).
     Process { pid: u32, exit: Option<u32> },
     /// A waitable timer: signalled from its due time (in VM ticks); an
@@ -224,10 +226,15 @@ pub fn process_handle(ctx: &ApiContext, pid: u32) -> u32 {
     create(ctx, None, Object::Process { pid, exit: None })
 }
 
-/// Whether `id` is a thread of this process that has not ended (the
-/// first thread is 1).
+/// Whether `id` is a thread of this process that has not ended.
 pub fn thread_exists(ctx: &ApiContext, id: u32) -> bool {
-    id == 1 || ctx.shared.borrow().sync.objects.values().any(|o| matches!(o, Object::Thread { id: t, exit: None } if *t == id))
+    let shared = ctx.shared.borrow();
+    id == shared.main_thread || shared.sync.objects.values().any(|o| matches!(o, Object::Thread { id: t, exit: None } if *t == id))
+}
+
+/// Whether `id` is this process's first thread.
+pub fn is_main_thread(ctx: &ApiContext, id: u32) -> bool {
+    ctx.shared.borrow().main_thread == id
 }
 
 /// What a handle of this process's synchronization objects is.
@@ -255,7 +262,15 @@ pub fn thread_id_of(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) -> 
         return Some(memory.current_thread());
     }
     match ctx.shared.borrow().sync.objects.get(&handle) {
-        Some(Object::Thread { id, .. }) => Some(*id),
+        Some(Object::Thread { id, .. }) | Some(Object::RemoteThread { id, .. }) => Some(*id),
+        _ => None,
+    }
+}
+
+/// The process of another process's thread a handle names (OpenThread).
+pub fn remote_thread_process(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    match ctx.shared.borrow().sync.objects.get(&handle) {
+        Some(Object::RemoteThread { pid, .. }) => Some(*pid),
         _ => None,
     }
 }
@@ -332,6 +347,7 @@ fn signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
         Some(Object::Mutex { owner, .. }) => *owner == 0 || *owner == thread,
         Some(Object::Semaphore { count, .. }) => *count > 0,
         Some(Object::Thread { exit, .. }) | Some(Object::Process { exit, .. }) => exit.is_some(),
+        Some(Object::RemoteThread { id, .. }) => !crate::win32::tid::alive(*id),
         Some(Object::Timer { due, .. }) => due.is_some_and(|due| due <= sync.now),
         None => true,
     }
@@ -737,6 +753,7 @@ pub fn run_ready_threads<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut
 /// A thread ended: its handle is signalled, its waits and thread-local
 /// storage go, mutexes it held are abandoned.
 pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
+    crate::win32::tid::thread_ended(thread);
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.sync.waits.remove(&thread);
@@ -1316,6 +1333,7 @@ fn describe_wait(ctx: &ApiContext, wait: &Wait) -> String {
             Some(Object::Mutex { .. }) => format!("mutex {h:#x}"),
             Some(Object::Semaphore { .. }) => format!("semaphore {h:#x}"),
             Some(Object::Thread { id, .. }) => format!("thread {id}'s end"),
+            Some(Object::RemoteThread { id, pid }) => format!("thread {id}'s end (process {pid:#x})"),
             Some(Object::Process { pid, .. }) => format!("process {pid:#x}'s end"),
             Some(Object::Timer { .. }) => format!("timer {h:#x}"),
             None => format!("handle {h:#x}"),
@@ -1756,7 +1774,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             let spec = Wait::default();
             let timeout = args[0];
-            if memory.waiting_threads().is_empty() && memory.current_thread() == 1 && !memory.others_running() {
+            if memory.waiting_threads().is_empty() && is_main_thread(ctx, memory.current_thread()) && !memory.others_running() {
                 // Alone: sleep a little, as before threads.
                 crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(timeout.min(50) as u64)));
                 return ok(0);
@@ -1962,16 +1980,30 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(1)
         }
         "OpenThread" => {
-            // (access, inherit, id): a handle to a thread of this process
-            // that has not ended. Another process's threads (and ended
-            // ones) cannot be opened: NULL and ERROR_INVALID_PARAMETER, as
-            // Windows says for an id it does not know.
-            let id = args[2];
-            if !thread_exists(ctx, id) {
+            // (access, inherit, id): thread ids are system-wide (`tid`), so
+            // the id names one thread anywhere. One of this process's that
+            // has not ended: a handle to it. Another process's: a handle to
+            // that thread, when its security lets this process have the
+            // access asked for (`procs::may_open_thread`; else NULL and
+            // ERROR_ACCESS_DENIED). An id no thread has (one that ended):
+            // NULL and ERROR_INVALID_PARAMETER, as Windows says.
+            let (access, id) = (args[0], args[2]);
+            let me = ctx.shared.borrow().pid;
+            let owner = crate::win32::tid::process_of(id);
+            if thread_exists(ctx, id) || owner == Some(me) {
+                return ok(create(ctx, None, Object::Thread { id, exit: None }));
+            }
+            let Some(owner) = owner else {
                 ctx.shared.borrow_mut().last_error = 87;
                 return ok(0);
+            };
+            let actor = crate::win32::security::handles::effective(ctx);
+            let target = crate::win32::security::handles::process_token(ctx, owner);
+            if !crate::win32::procs::may_open_thread(&actor, &target, access) {
+                ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
+                return ok(0);
             }
-            ok(create(ctx, None, Object::Thread { id, exit: None }))
+            ok(create(ctx, None, Object::RemoteThread { id, pid: owner }))
         }
         "ResumeThread" | "SuspendThread" => {
             let id = match ctx.shared.borrow().sync.objects.get(&args[0]) {
@@ -2068,7 +2100,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "TlsGetValue" => {
             let mut shared = ctx.shared.borrow_mut();
-            let value = if thread == 1 {
+            let value = if thread == shared.main_thread {
                 shared.tls_slots.get(args[0] as usize).and_then(|slot| *slot).unwrap_or(0)
             } else {
                 shared.sync.tls.get(&(thread, args[0])).copied().unwrap_or(0)
@@ -2083,7 +2115,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 shared.last_error = 87;
                 return ok(0);
             }
-            if thread == 1 {
+            if thread == shared.main_thread {
                 shared.tls_slots[args[0] as usize] = Some(args[1]);
             } else {
                 shared.sync.tls.insert((thread, args[0]), args[1]);
@@ -2454,6 +2486,104 @@ mod tests {
             assert_eq!(open(id), 0);
             assert_eq!(ctx.shared.borrow().last_error, 87);
         }
+    }
+
+    /// Two processes with system-wide thread ids, as the runners start
+    /// them: each with its first thread, the second with a thread more.
+    fn two_processes(token: crate::win32::security::Token) -> ((ApiContext, u32), (ApiContext, u32, u32)) {
+        use crate::kernel::syscall::SystemCalls;
+        let (a_pid, b_pid) = crate::win32::kobj::with(|k| (k.new_pid(0, false), k.new_pid(0, false)));
+        let a = ApiContext::default();
+        let b = ApiContext::default();
+        for (ctx, pid) in [(&a, a_pid), (&b, b_pid)] {
+            ctx.shared.borrow_mut().pid = pid;
+            ctx.shared.borrow_mut().token = token.clone();
+            crate::win32::security::handles::register_process(pid, &token);
+        }
+        let a_main = a.first_thread_id();
+        let b_main = b.first_thread_id();
+        let b_worker = b.new_thread_id(2);
+        create(&b, None, Object::Thread { id: b_worker, exit: None });
+        ((a, a_main), (b, b_main, b_worker))
+    }
+
+    fn alice() -> crate::win32::security::Token {
+        use crate::win32::security::{Sid, Token};
+        Token::user("Alice", Sid::parse("S-1-5-21-7-8-9-1000").unwrap(), false, "C:\\Users\\Alice", false)
+    }
+
+    #[test]
+    fn threads_of_two_processes_never_share_an_id() {
+        let ((a, a_main), (b, b_main, b_worker)) = two_processes(alice());
+        assert_ne!(a_main, b_main);
+        assert!(![a_main, b_main, b_worker].contains(&a.shared.borrow().pid));
+        assert!([a_main, b_main, b_worker].iter().all(|id| id % 4 == 0));
+        assert_eq!(a.shared.borrow().main_thread, a_main);
+        assert!(thread_exists(&a, a_main) && !thread_exists(&a, b_main) && !thread_exists(&a, b_worker));
+        assert!(thread_exists(&b, b_main) && thread_exists(&b, b_worker));
+        // GetCurrentThreadId on each process's first thread.
+        assert_eq!(dispatch(&a, &mut Flat(vec![], a_main, 0), "GetCurrentThreadId", &[]).unwrap().value, a_main);
+    }
+
+    #[test]
+    fn open_thread_of_another_process_opens_that_thread_not_one_of_the_callers() {
+        // Firefox's requestProcInfo opens each thread of a child process
+        // that NtQuerySystemInformation lists (#86).
+        let ((a, a_main), (b, b_main, b_worker)) = two_processes(alice());
+        let mut memory = Flat(vec![0; 0x100], a_main, 0);
+        for id in [b_main, b_worker] {
+            let handle = dispatch(&a, &mut memory, "OpenThread", &[0x800, 0, id]).unwrap().value;
+            assert_ne!(handle, 0, "thread {id:#x}");
+            assert_eq!(thread_id_of(&a, &memory, handle), Some(id));
+            assert_eq!(remote_thread_process(&a, handle), Some(b.shared.borrow().pid));
+            assert!(!signaled(&a.shared.borrow().sync, handle, a_main), "it runs");
+        }
+        // Its end signals the handle; then the id opens nothing.
+        let handle = dispatch(&a, &mut memory, "OpenThread", &[0x0010_0000, 0, b_worker]).unwrap().value;
+        thread_exited(&b, b_worker, 0);
+        assert!(signaled(&a.shared.borrow().sync, handle, a_main));
+        assert_eq!(dispatch(&a, &mut memory, "OpenThread", &[0x800, 0, b_worker]).unwrap().value, 0);
+        assert_eq!(a.shared.borrow().last_error, 87);
+    }
+
+    #[test]
+    fn open_thread_of_another_process_checks_the_threads_security() {
+        use crate::win32::security::{token, Sid, Token};
+        const THREAD_SET_INFORMATION: u32 = 0x20;
+        const THREAD_QUERY_LIMITED_INFORMATION: u32 = 0x800;
+        let ((a, a_main), (_b, b_main, _)) = two_processes(alice());
+        let mut memory = Flat(vec![0; 0x100], a_main, 0);
+        let mut open = |token: &Token, access: u32| {
+            a.shared.borrow_mut().token = token.clone();
+            let handle = dispatch(&a, &mut memory, "OpenThread", &[access, 0, b_main]).unwrap().value;
+            (handle != 0, a.shared.borrow().last_error)
+        };
+        // The same user: anything.
+        assert!(open(&alice(), THREAD_SET_INFORMATION).0);
+        // Another user: nothing.
+        let bob = Token::user("Bob", Sid::parse("S-1-5-21-7-8-9-1001").unwrap(), false, "C:\\Users\\Bob", false);
+        assert_eq!(open(&bob, THREAD_QUERY_LIMITED_INFORMATION), (false, 5));
+        // A lower integrity level: looking only (no write-up).
+        let mut low = alice();
+        low.set_integrity(token::LOW);
+        assert!(open(&low, THREAD_QUERY_LIMITED_INFORMATION).0);
+        assert_eq!(open(&low, THREAD_SET_INFORMATION), (false, 5));
+        // A sandbox's restricted token (restricting SID: NULL): nothing.
+        let locked = alice().restricted(&[], true, &[Sid::parse(crate::win32::security::sid::NULL).unwrap()]);
+        assert_eq!(open(&locked, THREAD_QUERY_LIMITED_INFORMATION), (false, 5));
+    }
+
+    #[test]
+    fn post_thread_message_to_another_processs_thread_reaches_that_threads_queue() {
+        let ((a, a_main), (b, _, b_worker)) = two_processes(alice());
+        let mut memory = Flat(vec![0; 0x100], a_main, 0);
+        let name = crate::kernel::pe::ImportName::ByName("PostThreadMessageA".into());
+        let posted = crate::win32::user::dispatch(&a, &mut memory, &name, &[b_worker, 0x8001, 7, 9], 0).unwrap().value;
+        assert_eq!(posted, 1);
+        assert!(a.shared.borrow().gui.thread_posted.is_empty(), "not the poster's own queue");
+        assert!(crate::win32::xmsg::take(&b));
+        let queue: Vec<(u32, u32)> = b.shared.borrow().gui.thread_posted.iter().map(|(t, m)| (*t, m.message)).collect();
+        assert_eq!(queue, vec![(b_worker, 0x8001)]);
     }
 
     #[test]

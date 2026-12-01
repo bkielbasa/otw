@@ -203,6 +203,12 @@ pub fn take(ctx: &ApiContext) -> bool {
             vec![message.hwnd]
         };
         match message.kind {
+            // PostThreadMessage from another process: `thread` is the
+            // thread it is for.
+            Kind::Posted if message.hwnd == 0 => {
+                let posted = crate::win32::GuestMessage { hwnd: 0, message: message.message, wparam: message.wparam, lparam: message.lparam };
+                shared.gui.thread_posted.push_back((message.thread, posted));
+            }
             Kind::Posted => {
                 for hwnd in targets {
                     shared.gui.posted.push_back(crate::win32::GuestMessage { hwnd, message: message.message, wparam: message.wparam, lparam: message.lparam });

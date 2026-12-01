@@ -1563,7 +1563,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             match apartment {
                 Some(kind) => {
                     // APTTYPE_STA 0 (APTTYPE_MAINSTA 3 on the first thread), APTTYPE_MTA 1.
-                    let kind = if kind == 0 && thread == 1 { 3 } else { kind };
+                    let kind = if kind == 0 && crate::win32::sync::is_main_thread(ctx, thread) { 3 } else { kind };
                     let _ = memory.write_u32(p(0), kind);
                     let _ = memory.write_u32(p(1), 0);
                     ok(0)

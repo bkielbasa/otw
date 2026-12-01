@@ -341,7 +341,11 @@ struct Runner {
     /// others from inside its waits.
     running: RefCell<Vec<(u32, u64)>>,
     waiting: RefCell<Vec<Thread>>,
+    /// How many threads it made (the first is 1).
     next_thread: Cell<u32>,
+    /// The first thread's id: thread ids are system-wide, given out by the
+    /// subsystem (`SystemCalls::first_thread_id`, #86).
+    first_thread: Cell<u32>,
     signal: PerTask<Option<Signal>>,
     /// The subsystem's lock: one thread at a time in the subsystem; program
     /// code runs without it.
@@ -1099,7 +1103,8 @@ impl Runner {
 
     fn init_teb64(&self, teb: u64, top: u64, bottom: u64, thread: u32) {
         let peb = TIB_BASE as u64 + 0x2000;
-        for (offset, value) in [(0x00u64, u64::MAX), (0x08, top), (0x10, bottom), (0x30, teb), (0x40, 1), (0x48, thread as u64), (0x60, peb)] {
+        let pid = self.syscalls.process_id() as u64;
+        for (offset, value) in [(0x00u64, u64::MAX), (0x08, top), (0x10, bottom), (0x30, teb), (0x40, pid), (0x48, thread as u64), (0x60, peb)] {
             self.write(teb + offset, &value.to_le_bytes());
         }
     }
@@ -1132,8 +1137,9 @@ impl Runner {
             data.push((tib, tib + tib_size));
         }
         let top = stack + stack_size;
-        let id = self.next_thread.get();
-        self.next_thread.set(id + 1);
+        let local = self.next_thread.get();
+        self.next_thread.set(local + 1);
+        let id = self.syscalls.new_thread_id(local);
         let mut regs = Box::new(UserRegs::new(self.x64, entry, 0));
         if self.x64 {
             self.init_teb64(tib, top, stack, id);
@@ -1467,7 +1473,7 @@ impl GuestMemory for NativeMemory<'_> {
         if let Some(&(id, _)) = self.runner.workers.borrow().get(&crate::sched::current_id()) {
             return id;
         }
-        self.runner.running.borrow().last().map(|&(id, _)| id).unwrap_or(1)
+        self.runner.running.borrow().last().map(|&(id, _)| id).unwrap_or(self.runner.first_thread.get())
     }
 
     fn current_tib(&self) -> u32 {
@@ -1792,6 +1798,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         running: RefCell::new(Vec::new()),
         waiting: RefCell::new(Vec::new()),
         next_thread: Cell::new(2),
+        first_thread: Cell::new(1),
         signal: PerTask::new(),
         lock: otw_vm::kernel::lock::BigLock::new(),
         parallel: x64 && apic::cpu_count() > 1 && otw_vm::platform::env::var("OTW_PARALLEL_THREADS").map_or(true, |v| v != "0"),
@@ -1804,6 +1811,8 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         code: Cell::new((0, 0)),
         data: RefCell::new(Vec::new()),
     };
+    // The first thread's id, system-wide (#86).
+    runner.first_thread.set(runner.syscalls.first_thread_id());
     // Data must not run as code (DEP), as Windows decides by default.
     let dep = otw_vm::platform::env::var("OTW_DEP").unwrap_or_default();
     if otw_vm::kernel::pe::dep_for(&dep, x64, main.dll_characteristics()) && runner.space.keep_data_from_running() {
@@ -1888,7 +1897,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     let tib = TIB_BASE as u64;
     runner.reserve(tib, if x64 { TEB64_SIZE } else { TIB_SIZE });
     if x64 {
-        runner.init_teb64(tib, STACK_TOP as u64, X64_STACK_LOW, 1);
+        runner.init_teb64(tib, STACK_TOP as u64, X64_STACK_LOW, runner.first_thread.get());
         let peb = tib + 0x2000;
         runner.write(peb + 0x20, &(peb + 0x400).to_le_bytes());
         // The clock the program's own QueryPerformanceCounter reads
@@ -1939,7 +1948,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     let hold = otw_vm::kernel::lock::Hold::new(&runner.lock);
     // Its memory, its thread block.
     runner.space.activate();
-    runner.running.borrow_mut().push((1, tib));
+    runner.running.borrow_mut().push((runner.first_thread.get(), tib));
     runner.set_thread_block(tib);
     {
         // Created suspended: it waits here, loaded, to be resumed.

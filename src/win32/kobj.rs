@@ -168,7 +168,6 @@ pub struct Kernel {
     next_handle: u32,
     pub pipes: HashMap<u64, Pipe>,
     pub processes: HashMap<u32, Process>,
-    next_pid: u32,
     /// Named sections, by lower-case name.
     names: HashMap<String, u64>,
     pub jobs: HashMap<u64, Job>,
@@ -472,6 +471,7 @@ impl Kernel {
             return false;
         }
         process.exit = Some(code);
+        crate::win32::tid::process_ended(pid);
         if process.terminated {
             // Its threads may be running program code on a CPU: the kernel
             // looks again (`TERMINATIONS`).
@@ -533,8 +533,8 @@ impl Kernel {
 
     /// A process id for a new process.
     pub fn new_pid(&mut self, parent: u32, suspended: bool) -> u32 {
-        self.next_pid += 4;
-        let pid = 0x1000 + self.next_pid;
+        // From the counter thread ids come from too (`tid`).
+        let pid = crate::win32::tid::next_id();
         self.processes.insert(pid, Process { exit: None, suspended, parent, terminated: false });
         self.new_slot(pid);
         // It joins its parent's jobs, desktop and what CreateProcess asked.

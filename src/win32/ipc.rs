@@ -392,7 +392,7 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
         Some(sync::Object::Event { .. }) => "Event",
         Some(sync::Object::Mutex { .. }) => "Mutant",
         Some(sync::Object::Semaphore { .. }) => "Semaphore",
-        Some(sync::Object::Thread { .. }) => "Thread",
+        Some(sync::Object::Thread { .. } | sync::Object::RemoteThread { .. }) => "Thread",
         Some(sync::Object::Process { .. }) => "Process",
         Some(sync::Object::Timer { .. }) => "Timer",
         None => "File",

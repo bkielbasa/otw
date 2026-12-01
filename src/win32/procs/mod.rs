@@ -273,6 +273,38 @@ pub fn may_end(actor: &Token, target: &Token) -> bool {
     actor.is_admin() || actor.is_legacy() || (actor.user.sid == target.user.sid && (actor.elevated || !target.elevated))
 }
 
+/// THREAD_QUERY_LIMITED_INFORMATION and SYNCHRONIZE: what only looks.
+pub const THREAD_LOOK_ONLY: u32 = 0x0800 | 0x0010_0000;
+
+/// Whether `actor` may open a thread of a process running as `target`
+/// with `access` (OpenThread of another process's thread). As Windows
+/// decides it from the thread's security:
+/// - its DACL (the owning token's default) gives everything to the
+///   process's user, or to Administrators when that process is elevated,
+///   and to SYSTEM; the user may still look at an elevated process's
+///   threads (its logon session's read access);
+/// - a restricted token (a sandbox's) must also be granted through one of
+///   its restricting SIDs, and deny-only SIDs grant nothing (`granted_by`);
+/// - the label (the process's integrity level) keeps a lower level from
+///   anything beyond looking (no write-up).
+///
+/// Windows 95 programs (the legacy token) know no security: anything.
+pub fn may_open_thread(actor: &Token, target: &Token, access: u32) -> bool {
+    use crate::win32::security::{sid, Sid};
+    if actor.is_legacy() {
+        return true;
+    }
+    let well_known = |text: &str| Sid::parse(text).expect("well-known SIDs parse");
+    let system = well_known(sid::LOCAL_SYSTEM);
+    let owners = if target.elevated && target.user.admin { well_known(sid::ADMINISTRATORS) } else { target.user.sid.clone() };
+    let full = [owners, system.clone()];
+    let looks = access & !THREAD_LOOK_ONLY == 0;
+    if looks {
+        return actor.granted_by(&full) || actor.granted_by(&[target.user.sid.clone(), system]);
+    }
+    actor.granted_by(&full) && actor.integrity_rid() >= target.integrity_rid()
+}
+
 /// End process `pid` with `code` (TerminateProcess): its threads stop, its
 /// handles close. Whether it ran.
 pub fn terminate(pid: u32, code: u32) -> bool {
@@ -424,7 +456,7 @@ pub fn describe<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> In
     peak.1 = peak.1.max(private);
     let peak = *peak;
     let pid = shared.pid;
-    let mut threads = vec![1];
+    let mut threads = vec![shared.main_thread];
     for object in shared.sync.objects.values() {
         if let crate::win32::sync::Object::Thread { id, exit: None } = object {
             if !threads.contains(id) {

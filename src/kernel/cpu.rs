@@ -125,6 +125,9 @@ pub(crate) struct ProcessShared {
     /// Each thread's TEB (TIB).
     tibs: Mutex<Vec<(u32, u32)>>,
     next_thread: AtomicU32,
+    /// The first thread's id (thread ids are system-wide: the subsystem
+    /// gives them out, `SystemCalls::first_thread_id`).
+    first_thread: AtomicU32,
     /// Static thread-local storage templates (`__declspec(thread)`), one
     /// per module with a TLS directory, in index order.
     tls_templates: Mutex<Vec<Vec<u8>>>,
@@ -156,6 +159,7 @@ impl ProcessShared {
             space: AddressSpace::new(),
             tibs: Mutex::new(Vec::new()),
             next_thread: AtomicU32::new(2),
+            first_thread: AtomicU32::new(1),
             tls_templates: Mutex::new(Vec::new()),
             ending: AtomicBool::new(false),
             exit_request: Mutex::new(None),
@@ -174,6 +178,17 @@ impl ProcessShared {
 
     fn templates(&self) -> Vec<Vec<u8>> {
         self.tls_templates.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    fn first_thread(&self) -> u32 {
+        self.first_thread.load(Ordering::SeqCst)
+    }
+
+    /// An id for a new thread: the subsystem's, else the next of this
+    /// process's own count.
+    fn new_thread_id(&self, subsystem: Option<&Rc<dyn SystemCalls>>) -> u32 {
+        let local = self.next_thread.fetch_add(1, Ordering::SeqCst);
+        subsystem.map_or(local, |calls| calls.new_thread_id(local))
     }
 
     fn tib_of(&self, id: u32) -> Option<u32> {
@@ -458,14 +473,14 @@ impl Fault {
 /// Raise the pending fault in the guest, as Windows does: push an
 /// A 64-bit thread environment block at `teb`, made current through the GS
 /// base: stack bounds, the self pointer, the client id and an (empty) PEB.
-fn init_teb64(uc: &mut Unicorn<'_, ()>, teb: u32, top: u32, bottom: u32, thread: u32) -> Result<(), RunError> {
+fn init_teb64(uc: &mut Unicorn<'_, ()>, teb: u32, top: u32, bottom: u32, pid: u32, thread: u32) -> Result<(), RunError> {
     let peb = teb + 0x2000;
     for (offset, value) in [
         (0x00u32, u64::MAX),       // ExceptionList (unused on x64)
         (0x08, top as u64),        // StackBase
         (0x10, bottom as u64),     // StackLimit
         (0x30, teb as u64),        // Self
-        (0x40, 1),                 // ClientId.UniqueProcess
+        (0x40, pid as u64),        // ClientId.UniqueProcess
         (0x48, thread as u64),     // ClientId.UniqueThread
         (0x60, peb as u64),        // ProcessEnvironmentBlock
         // PEB.ProcessParameters: an all-zero RTL_USER_PROCESS_PARAMETERS in
@@ -596,7 +611,7 @@ fn hide_sse42(uc: &mut Unicorn<'_, ()>) -> Result<(), uc_error> {
 
 /// The running thread's TIB.
 fn current_tib(state: &RunState<'_>) -> u32 {
-    let id = state.running.last().copied().unwrap_or(1);
+    let id = state.running.last().copied().unwrap_or_else(|| state.process.first_thread());
     state.process.tib_of(id).unwrap_or(TIB_BASE)
 }
 
@@ -619,7 +634,7 @@ fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) ->
         let rsp = uc.reg_read(unicorn_engine::RegisterX86::RSP).unwrap_or(0);
         let mut ret = [0u8; 8];
         let _ = uc.mem_read(rsp, &mut ret);
-        let thread = state.borrow().running.last().copied().unwrap_or(1);
+        let thread = { let s = state.borrow(); s.running.last().copied().unwrap_or_else(|| s.process.first_thread()) };
         eprintln!(
             "[eh] {} ({}, thread {thread}, rsp {rsp:#x}, [rsp] {:#x})",
             fault.describe(),
@@ -1103,11 +1118,13 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
     fn create_thread64(&mut self, entry: u32, param: u32, stack: u32, top: u32, teb: u32) -> Option<u32> {
         let run = self.run?;
         let process = run.borrow().process.clone();
-        let id = process.next_thread.fetch_add(1, Ordering::SeqCst);
+        let subsystem = run.borrow().subsystem.clone();
+        let id = process.new_thread_id(subsystem.as_ref());
+        let pid = subsystem.as_ref().map_or(1, |calls| calls.process_id());
         let thread_return = run.borrow().thread_return;
         let mut current = self.uc.context_alloc().ok()?;
         self.uc.context_save(&mut current).ok()?;
-        init_teb64(self.uc, teb, top, stack, id).ok()?;
+        init_teb64(self.uc, teb, top, stack, pid, id).ok()?;
         let templates = process.templates();
         install_tls(self.uc, run, &templates, teb, true).ok()?;
         let rsp = ((top - 0x40) & !0xF) - 8;
@@ -1386,7 +1403,8 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         let _ = self.uc.mem_write((GDT_BASE + FS_SELECTOR) as u64, &fs_descriptor(current_tib));
         self.uc.context_restore(&current).ok()?;
         let process = run.borrow().process.clone();
-        let id = process.next_thread.fetch_add(1, Ordering::SeqCst);
+        let subsystem = run.borrow().subsystem.clone();
+        let id = process.new_thread_id(subsystem.as_ref());
         process.tibs().push((id, tib));
         let mut state = run.borrow_mut();
         state.threads.push(ThreadSlot {
@@ -1401,7 +1419,10 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
 
     fn current_thread(&self) -> u32 {
         self.run
-            .and_then(|run| run.borrow().running.last().copied())
+            .map(|run| {
+                let state = run.borrow();
+                state.running.last().copied().unwrap_or_else(|| state.process.first_thread())
+            })
             .unwrap_or(1)
     }
 
@@ -2500,7 +2521,7 @@ fn install_hooks<'a>(
                     names.iter().any(|n| name == n)
                 });
             if traced {
-                let thread = thunk_state.borrow().running.last().copied().unwrap_or(1);
+                let thread = { let s = thunk_state.borrow(); s.running.last().copied().unwrap_or_else(|| s.process.first_thread()) };
                 eprintln!(
                     "api {} esp={esp:#010x} ret={return_address:#010x} args={:08x?} t={thread}",
                     thunk_calls.describe(&entry.dll, &entry.name),
@@ -2854,6 +2875,9 @@ fn build<'a>(
     }
     state.borrow_mut().denied_fetch = process_shared.space.install_dep(&mut uc).map_err(|error| RunError::Unicorn("keeping data from running", error))?;
     state.borrow_mut().subsystem = Some(syscalls.clone());
+    // The first thread's id, system-wide (#86).
+    let first_thread = syscalls.first_thread_id();
+    process_shared.first_thread.store(first_thread, Ordering::SeqCst);
     {
         let cursor = process_shared.space.attach(&mut uc);
         process_shared.space.register(cursor, uc.get_handle() as usize, state.borrow().flags.clone());
@@ -2941,7 +2965,7 @@ fn build<'a>(
     map_in(&mut uc, &state, TIB_BASE as u64, if x64 { TEB64_SIZE } else { TIB_SIZE } as u64)
         .map_err(|error| RunError::Unicorn("mapping guest TIB", error))?;
     if x64 {
-        init_teb64(&mut uc, TIB_BASE, STACK_TOP, X64_STACK_LOW, 1)?;
+        init_teb64(&mut uc, TIB_BASE, STACK_TOP, X64_STACK_LOW, syscalls.process_id(), first_thread)?;
     } else {
         // Win95 TIB: a terminated SEH chain, stack bounds and a pointer to the TIB
         // itself. MFC's CRT and SEH prologues consult all four during startup.
@@ -3098,13 +3122,13 @@ fn build<'a>(
             .entry_point(KERNEL_DLL, EXCEPTION_DISPATCHER)
             .unwrap_or(0);
         initial_state.thread_return = thread_return;
-        initial_state.running = vec![1];
+        initial_state.running = vec![first_thread];
     }
     let templates = tls_templates(process, &mut uc);
     *process_shared.tls_templates.lock().unwrap_or_else(|p| p.into_inner()) = templates.clone();
     install_tls(&mut uc, &state, &templates, TIB_BASE, x64)
         .map_err(|error| RunError::Unicorn("setting up thread-local storage", error))?;
-    process_shared.tibs().push((1, TIB_BASE));
+    process_shared.tibs().push((first_thread, TIB_BASE));
 
     let (code_trace, trace_code) = install_hooks(&mut uc, &state, iat, syscalls.clone(), thunk_end)?;
     state.borrow_mut().recipe = Some(Rc::new(Recipe { iat: iat.clone(), syscalls: syscalls.clone(), thunk_end }));
