@@ -186,13 +186,28 @@ pub fn elevated_token(current: &Token, answer: &Answer, accounts: &Accounts) -> 
     Ok(token)
 }
 
-/// ShellExecute's return value and last error for how starting went.
+/// ShellExecute's return value and last error for how starting went: the
+/// SE_ERR_* value Windows gives for the error (file or path not found,
+/// access denied, out of memory, a bad program file, a sharing violation,
+/// a missing DLL), so that "error 2" means the file was not found rather
+/// than any failure at all; the last error is the error itself.
 pub fn shell_execute_result(outcome: Result<(), u32>) -> (u32, u32) {
     match outcome {
         Ok(()) => (SHELL_EXECUTE_OK, 0),
-        Err(ERROR_CANCELLED) => (SE_ERR_ACCESSDENIED, ERROR_CANCELLED),
-        Err(5) => (SE_ERR_ACCESSDENIED, 5),
-        Err(code) => (SE_ERR_FNF, code),
+        Err(code) => {
+            let value = match code {
+                2 => SE_ERR_FNF,
+                3 => 3,                               // SE_ERR_PNF
+                5 | ERROR_CANCELLED => SE_ERR_ACCESSDENIED,
+                8 | 14 => 8,                          // SE_ERR_OOM
+                11 | 193 | 216 => 11,                 // ERROR_BAD_FORMAT
+                32 => 26,                             // SE_ERR_SHARE
+                126 | 127 => 32,                      // SE_ERR_DLLNOTFOUND
+                1155 => 31,                           // SE_ERR_NOASSOC
+                _ => SE_ERR_FNF,
+            };
+            (value, code)
+        }
     }
 }
 
@@ -340,6 +355,13 @@ mod tests {
         assert_eq!(shell_execute_result(Ok(())), (42, 0));
         assert_eq!(shell_execute_result(Err(ERROR_CANCELLED)), (SE_ERR_ACCESSDENIED, ERROR_CANCELLED));
         assert_eq!(shell_execute_result(Err(2)), (SE_ERR_FNF, 2));
+        // Not every failure is "file not found": a program file that does
+        // not load, memory, a missing DLL, a sharing violation say so.
+        assert_eq!(shell_execute_result(Err(193)), (11, 193));
+        assert_eq!(shell_execute_result(Err(8)), (8, 8));
+        assert_eq!(shell_execute_result(Err(126)), (32, 126));
+        assert_eq!(shell_execute_result(Err(32)), (26, 32));
+        assert_eq!(shell_execute_result(Err(3)), (3, 3));
         assert!(verb_elevates("runas") && verb_elevates("RunAs") && !verb_elevates("open") && !verb_elevates(""));
         assert_eq!(ask_for(&admin(false)), Ask::Consent);
         assert_eq!(ask_for(&standard()), Ask::Credentials);

@@ -1126,9 +1126,28 @@ pub(crate) fn shell_start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
             Ok(process)
         }
         Err(error) => {
-            eprintln!("[shell] {} did not start: {error}", String::from_utf8_lossy(&path));
-            Err(2)
+            let code = start_error_code(&error);
+            eprintln!("[shell] {} did not start (error {code}): {error}", String::from_utf8_lossy(&path));
+            Err(code)
         }
+    }
+}
+
+/// The Win32 error for a launcher's failure to start a program (from its
+/// message): a file that is not there is ERROR_FILE_NOT_FOUND, one that
+/// cannot be read ERROR_ACCESS_DENIED, memory ERROR_NOT_ENOUGH_MEMORY,
+/// anything else a file it cannot load as a program, ERROR_BAD_EXE_FORMAT.
+/// ShellExecute used to answer "file not found" for all of them (#94).
+pub(crate) fn start_error_code(message: &str) -> u32 {
+    let text = message.to_ascii_lowercase();
+    if ["not found", "no such file", "not on a drive", "cannot find"].iter().any(|t| text.contains(t)) {
+        2 // ERROR_FILE_NOT_FOUND
+    } else if text.contains("denied") || text.contains("permission") {
+        5 // ERROR_ACCESS_DENIED
+    } else if text.contains("memory") || text.contains("allocat") {
+        8 // ERROR_NOT_ENOUGH_MEMORY
+    } else {
+        193 // ERROR_BAD_EXE_FORMAT
     }
 }
 
@@ -2018,6 +2037,15 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::native::{SRW_EXCLUSIVE, SRW_READER, SRW_WAITERS};
+
+    #[test]
+    fn a_program_that_does_not_start_says_why() {
+        assert_eq!(start_error_code("not on a drive"), 2);
+        assert_eq!(start_error_code("The system cannot find the file specified. (os error 2)"), 2);
+        assert_eq!(start_error_code("Access is denied."), 5);
+        assert_eq!(start_error_code("memory allocation of 180000000 bytes failed"), 8);
+        assert_eq!(start_error_code("invalid PE image: no PE signature"), 193);
+    }
 
     #[test]
     fn programs_started_through_explorer_start_themselves() {

@@ -62,8 +62,26 @@ pub fn image_is64(path: &[u8]) -> Result<bool, String> {
     }
     let host = crate::win32::crt::host_path(path).ok_or_else(|| "not on a drive".to_string())?;
     let bytes = std::fs::read(&host).map_err(|error| error.to_string())?;
-    let image = crate::kernel::pe::PeImage::parse(bytes).map_err(|error| error.to_string())?;
-    Ok(image.is64)
+    headers_are_64bit(&bytes).ok_or_else(|| "invalid PE image: no PE header".to_string())
+}
+
+/// Whether a program file's headers say it is a 64-bit (PE32+) program;
+/// None if they are not a PE program's.
+pub fn headers_are_64bit(bytes: &[u8]) -> Option<bool> {
+    if bytes.get(..2)? != b"MZ" {
+        return None;
+    }
+    let pe = u32::from_le_bytes(bytes.get(0x3C..0x40)?.try_into().ok()?) as usize;
+    if bytes.get(pe..pe.checked_add(4)?)? != b"PE\0\0" {
+        return None;
+    }
+    // The optional header's magic, after the 20-byte file header.
+    let magic = pe.checked_add(24)?;
+    match u16::from_le_bytes(bytes.get(magic..magic + 2)?.try_into().ok()?) {
+        0x20B => Some(true),
+        0x10B => Some(false),
+        _ => None,
+    }
 }
 
 /// Whether a 64-bit program `parent` starts is its helper: a 64-bit child
@@ -379,6 +397,21 @@ mod tests {
     use super::*;
 
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+    #[test]
+    fn a_programs_bitness_comes_from_its_headers() {
+        let mut image = vec![0u8; 0x200];
+        image[..2].copy_from_slice(b"MZ");
+        image[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        image[0x80..0x84].copy_from_slice(b"PE\0\0");
+        image[0x98..0x9A].copy_from_slice(&0x10Bu16.to_le_bytes());
+        assert_eq!(headers_are_64bit(&image), Some(false));
+        image[0x98..0x9A].copy_from_slice(&0x20Bu16.to_le_bytes());
+        assert_eq!(headers_are_64bit(&image), Some(true));
+        assert_eq!(headers_are_64bit(b"MZ OTW: msiexec runs built in\\r\\n"), None);
+        assert_eq!(headers_are_64bit(&image[..0x90]), None, "cut short");
+        assert_eq!(headers_are_64bit(b"#!/bin/sh"), None);
+    }
 
     use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
     use crate::win32::{nt6::testing::Sparse, GuestMemory, Launcher, LauncherSlot};
