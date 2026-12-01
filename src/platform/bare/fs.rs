@@ -176,6 +176,14 @@ pub fn metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
     Ok(Metadata { info })
 }
 
+/// `components` below `directory` as the drive spells them, in one walk
+/// (not `std`'s): those not there are kept as given.
+pub fn spelled(directory: impl AsRef<Path>, components: &[&str]) -> Vec<String> {
+    let mut names = system().spell(text(&directory), components);
+    names.extend(components[names.len()..].iter().map(|c| String::from(*c)));
+    names
+}
+
 pub fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
     metadata(path)
 }

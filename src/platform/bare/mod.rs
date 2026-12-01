@@ -72,6 +72,12 @@ pub trait System: Send + Sync {
     fn write_file(&self, path: &str, data: &[u8]) -> bool;
     fn info(&self, path: &str) -> Option<FileInfo>;
     fn list(&self, path: &str) -> Option<Vec<FileInfo>>;
+    /// The names of `components` below the directory `directory` as its
+    /// drive spells them (any case, or an 8.3 alias, names an entry), as
+    /// far as they are there.
+    fn spell(&self, directory: &str, components: &[&str]) -> Vec<String> {
+        spell_each(|path| self.info(path), directory, components)
+    }
     fn create_dir(&self, path: &str) -> bool;
     fn remove(&self, path: &str) -> bool;
     fn rename(&self, from: &str, to: &str) -> bool;
@@ -215,6 +221,24 @@ static SYSTEM: core::sync::atomic::AtomicPtr<&'static dyn System> = core::sync::
 pub fn set_system(system: &'static dyn System) {
     let boxed: &'static mut &'static dyn System = alloc::boxed::Box::leak(alloc::boxed::Box::new(system));
     SYSTEM.store(boxed, core::sync::atomic::Ordering::SeqCst);
+}
+
+/// [`System::spell`] by looking each component up with `info`.
+pub fn spell_each(info: impl Fn(&str) -> Option<FileInfo>, directory: &str, components: &[&str]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut path = String::from(directory.trim_end_matches('/'));
+    for component in components {
+        path.push('/');
+        path.push_str(component);
+        let Some(found) = info(&path) else { break };
+        path.truncate(path.len() - component.len());
+        path.push_str(&found.name);
+        names.push(found.name);
+        if !found.directory {
+            break;
+        }
+    }
+    names
 }
 
 pub fn system() -> &'static dyn System {

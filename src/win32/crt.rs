@@ -134,19 +134,35 @@ pub fn host_path(guest: &[u8]) -> Option<PathBuf> {
     translate(guest).map(|(host, _)| host)
 }
 
-/// Whether a directory entry is the one a path component names: its name
-/// in any case, or (on FAT) its 8.3 alias.
-fn names_entry(entry: &std::fs::DirEntry, component: &str) -> bool {
-    if entry.file_name().to_string_lossy().eq_ignore_ascii_case(component) {
-        return true;
+/// `components` below `root`, each spelled as its directory stores it
+/// when it is there (any case names an entry), else as given.
+#[cfg(feature = "std")]
+fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
+    let mut path = root.to_path_buf();
+    let mut names = Vec::new();
+    for component in components {
+        let matched = std::fs::read_dir(&path).ok().and_then(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .find(|entry| entry.file_name().to_string_lossy().eq_ignore_ascii_case(component))
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        });
+        let name = matched.unwrap_or_else(|| component.to_string());
+        path.push(&name);
+        names.push(name);
     }
-    #[cfg(not(feature = "std"))]
-    {
-        let short = entry.short_name();
-        !short.is_empty() && short.eq_ignore_ascii_case(component)
-    }
-    #[cfg(feature = "std")]
-    false
+    names
+}
+
+/// `components` below `root`, each spelled as its directory stores it
+/// when it is there, else as given. The drive matches names in any case
+/// and by 8.3 alias in one walk down the path: translating a path listed
+/// every folder on it, a component at a time (each a walk from the root),
+/// on every file call, and one of the folders was IndexedDB's, with a file
+/// per record (Firefox's first run, #93).
+#[cfg(not(feature = "std"))]
+fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
+    std::fs::spelled(root, components)
 }
 
 /// A guest path's host file and the path spelled as the drive stores it
@@ -172,32 +188,20 @@ fn translate(guest: &[u8]) -> Option<(PathBuf, String)> {
     }
     let root = root_of(drive)?;
     let _ = std::fs::create_dir_all(&root);
-    let mut path = root.clone();
-    let mut stored: Vec<String> = Vec::new();
+    // `..` goes up (not above the drive's root), then the names are
+    // looked up as the drive spells them.
+    let mut parts: Vec<&str> = Vec::new();
     for component in rest.split('\\').filter(|c| !c.is_empty() && *c != ".") {
         if component == ".." {
-            if path != root {
-                path.pop();
-                stored.pop();
-            }
-            continue;
+            parts.pop();
+        } else {
+            parts.push(component);
         }
-        let matched = std::fs::read_dir(&path).ok().and_then(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .find(|entry| names_entry(entry, component))
-                .map(|entry| entry.file_name())
-        });
-        match matched {
-            Some(name) => {
-                stored.push(name.to_string_lossy().into_owned());
-                path.push(name);
-            }
-            None => {
-                stored.push(component.to_string());
-                path.push(component);
-            }
-        }
+    }
+    let stored = stored_names(&root, &parts);
+    let mut path = root.clone();
+    for name in &stored {
+        path.push(name);
     }
     let guest = format!("{}:\\{}", drive.to_ascii_uppercase() as char, stored.join("\\"));
     Some((path, guest))

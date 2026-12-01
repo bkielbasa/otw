@@ -210,8 +210,16 @@ impl Kernel {
         if path.is_empty() {
             return Some(FileInfo { name: String::new(), directory: true, size: 0, modified: self.boot_unix_time, ..FileInfo::default() });
         }
-        let wanted = name(path);
-        self.volume_list(parent(path))?.into_iter().find(|e| e.name.eq_ignore_ascii_case(wanted))
+        // The entry alone, not its directory listed (#93: a file in
+        // IndexedDB's folder of thousands).
+        let entry = self.drive.as_ref()?.entry(path).ok()?;
+        Some(FileInfo {
+            directory: entry.is_directory(),
+            size: entry.size as u64,
+            name: entry.name,
+            modified: if entry.modified != 0 { entry.modified } else { self.boot_unix_time },
+            short_name: entry.short_name,
+        })
     }
 }
 
@@ -386,6 +394,14 @@ impl System for Kernel {
             }
         }
         Some(entries)
+    }
+
+    fn spell(&self, directory: &str, components: &[&str]) -> Vec<String> {
+        // Drive C: in one walk down (#93); elsewhere, a lookup a component.
+        if let (Some(drive), Some(path)) = (self.writable_drive(), on_drive(directory)) {
+            return drive.spell(&path, components);
+        }
+        otw_vm::platform::spell_each(|path| self.info(path), directory, components)
     }
 
     fn create_dir(&self, path: &str) -> bool {
