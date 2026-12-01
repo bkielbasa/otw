@@ -13,6 +13,7 @@ front matter.
 
 ## Posts
 
+- [Delete on reboot: how NSIS uninstallers clean up after themselves](2026-12-01-delete-on-reboot.md) (#80)
 - [What Firefox's real installer needed: UPX, _EH_prolog, an unquoted space and a newline default](2026-11-30-firefox-installer.md) (#9)
 - [Eight copies of xul.dll: how a 3 GiB machine panicked, and copy-on-write pages fixed it](2026-11-30-copy-on-write-xul.md) (#77)
 - [A Windows 95 address in a 64-bit Firefox: why KERNEL32 needs real export tables](2026-11-30-kernel32-at-0xbff70000.md) (#78)
