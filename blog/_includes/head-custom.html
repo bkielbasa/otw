@@ -1,0 +1,14 @@
+<!-- Renders ```mermaid blocks in posts as diagrams (GitHub renders them itself). -->
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  const blocks = document.querySelectorAll("div.language-mermaid, pre > code.language-mermaid");
+  for (const block of blocks) {
+    const box = block.closest("div.language-mermaid") || block.parentElement;
+    const diagram = document.createElement("pre");
+    diagram.className = "mermaid";
+    diagram.textContent = block.textContent;
+    box.replaceWith(diagram);
+  }
+  mermaid.initialize({ startOnLoad: false, theme: "neutral" });
+  await mermaid.run();
+</script>
