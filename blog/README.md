@@ -13,6 +13,7 @@ front matter.
 
 ## Posts
 
+- [Empty about:support in one runner, full in the other: a debugging switch left on, and a page Firefox refuses to show](2026-12-01-two-runners-one-stub.md) (#69)
 - [A thread spinning inside a window procedure, on a scheduler that cannot take it off the CPU](2026-12-01-spinning-inside-a-window-procedure.md) (#59)
 - [Delete on reboot: how NSIS uninstallers clean up after themselves](2026-12-01-delete-on-reboot.md) (#80)
 - [What Firefox's real installer needed: UPX, _EH_prolog, an unquoted space and a newline default](2026-11-30-firefox-installer.md) (#9)
