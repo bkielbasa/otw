@@ -318,6 +318,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
             .or_else(|| crate::win32::catmgr::arg_count(name))
             .or_else(|| crate::win32::msxml::arg_count(name))
             .or_else(|| crate::win32::filedialog::arg_count(name))
+            .or_else(|| crate::win32::webbrowser::arg_count(name))
             .or_else(|| crate::win32::audio::wasapi::arg_count(name))
             .or_else(|| crate::win32::storage::api_args(name))
             .or_else(|| crate::win32::com::arg_count(name))
@@ -478,6 +479,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             if lower == "ole32.dll" && crate::win32::filedialog::arg_count(name).is_some() {
                 return crate::win32::filedialog::dispatch(ctx, memory, name, args);
+            }
+            if lower == "ole32.dll" && crate::win32::webbrowser::arg_count(name).is_some() {
+                return crate::win32::webbrowser::dispatch(ctx, memory, name, args);
+            }
+            // OleCreate(clsid, iid, render option, format, client site,
+            // storage, out): the WebBrowser control is OTW's own.
+            if lower == "ole32.dll" && name == "OleCreate" {
+                let clsid = memory.read_bytes(args[0], 16).unwrap_or_default();
+                if crate::win32::webbrowser::is_web_browser(&clsid) {
+                    let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+                    return ok(crate::win32::webbrowser::create(ctx, memory, 0, &iid, args[4], args[6]));
+                }
             }
             if lower == "ole32.dll" && crate::win32::audio::wasapi::arg_count(name).is_some() {
                 return crate::win32::audio::wasapi::dispatch(ctx, memory, name, args);

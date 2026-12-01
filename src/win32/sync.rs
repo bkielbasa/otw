@@ -63,6 +63,9 @@ pub struct Wait {
     /// ends the wait: the address's wake count when it began.
     wake_key: u32,
     wake_count: u64,
+    /// An alertable wait: the calls of timers' completion routines due to
+    /// the thread end it (`apc`).
+    alertable: bool,
 }
 
 /// Wake-ups of a condition variable or address: all waiters (a count),
@@ -131,6 +134,8 @@ pub struct SyncState {
     /// Events shared with other processes (their state in `kobj`): each
     /// handle with this process's id.
     shared: HashMap<u32, u32>,
+    /// Waitable timers' completion routines.
+    pub apcs: crate::win32::apc::Apcs,
 }
 
 impl SyncState {
@@ -161,7 +166,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "OpenSemaphoreA" | "OpenSemaphoreW" | "ReleaseSemaphore" | "WaitForSingleObjectEx" | "OpenThread" => 3,
         "CreateEventA" | "CreateEventW" | "CreateSemaphoreA" | "CreateSemaphoreW"
         | "WaitForMultipleObjects" => 4,
-        "WaitForMultipleObjectsEx" | "MsgWaitForMultipleObjects" => 5,
+        "WaitForMultipleObjectsEx" | "MsgWaitForMultipleObjects" | "MsgWaitForMultipleObjectsEx" => 5,
         "CreateThread" => 6,
         "CreateProcessA" | "CreateProcessW" => 10,
         _ => return None,
@@ -540,7 +545,7 @@ pub fn nap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: u32, 
     let wake_count = ctx.shared.borrow().sync.wakes.get(&key).map(|w| w.all).unwrap_or(0);
     let spec = Wait { wake_key: key, wake_count, ..Wait::default() };
     match wait(ctx, memory, spec, timeout) {
-        Outcome::Signaled(_) => Nap::Woken,
+        Outcome::Signaled(_) | Outcome::Alerted => Nap::Woken,
         Outcome::Timeout => Nap::Timeout,
         Outcome::Suspended => Nap::OffCpu,
     }
@@ -640,6 +645,9 @@ fn ready<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32,
         }
     };
     if wait.deadline.is_some_and(|deadline| now >= deadline) {
+        return true;
+    }
+    if wait.alertable && ctx.shared.borrow().sync.apcs.pending(thread, now) {
         return true;
     }
     if wait.section != 0 {
@@ -1269,6 +1277,8 @@ enum Outcome {
     Timeout,
     /// The thread came off the CPU; the call is made again later.
     Suspended,
+    /// An alertable wait: completion routines are due.
+    Alerted,
 }
 
 /// Wait as `wait` says (its deadline in milliseconds from now, or none).
@@ -1433,6 +1443,9 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
                 crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_secs(1)));
             }
         }
+        if wait.alertable && apc_pending(ctx, thread) {
+            return Outcome::Alerted;
+        }
         {
             let mut shared = ctx.shared.borrow_mut();
             shared.sync.now = shared.ticks();
@@ -1490,7 +1503,8 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
             memory.pump(true);
             continue;
         }
-        if memory.waiting_threads().is_empty() && wait.deadline.is_none() && !wait.messages && !memory.others_running() && !crate::win32::audio::busy(ctx) {
+        let apcs_to_come = wait.alertable && ctx.shared.borrow().sync.apcs.next_due(thread).is_some();
+        if memory.waiting_threads().is_empty() && wait.deadline.is_none() && !wait.messages && !apcs_to_come && !memory.others_running() && !crate::win32::audio::busy(ctx) {
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                 eprintln!("[thread] {thread} wait on {:?}: nothing else can run; it succeeds", wait.handles);
             }
@@ -1517,6 +1531,8 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
                 PARK_LIMIT_MS
             };
             let cap = next_timer(ctx, &wait).map_or(cap, |due| due.saturating_sub(now).min(cap));
+            let next_apc = if wait.alertable { ctx.shared.borrow().sync.apcs.next_due(thread) } else { None };
+            let cap = next_apc.map_or(cap, |due| due.saturating_sub(now).min(cap));
             // Playing sound is looked at often (its events are due every
             // few milliseconds).
             let cap = if crate::win32::audio::busy(ctx) { cap.min(3) } else { cap };
@@ -1540,7 +1556,33 @@ fn result_of(outcome: Outcome) -> u32 {
         Outcome::Signaled(index) => WAIT_OBJECT_0 + index,
         Outcome::Timeout => WAIT_TIMEOUT,
         Outcome::Suspended => 0,
+        Outcome::Alerted => crate::win32::apc::WAIT_IO_COMPLETION,
     }
+}
+
+/// Forget the completion routines of timers no longer open.
+pub fn forget_closed_timers(ctx: &ApiContext) {
+    let mut shared = ctx.shared.borrow_mut();
+    let sync = &mut shared.sync;
+    let objects = &sync.objects;
+    sync.apcs.forget_closed(|timer| matches!(objects.get(&timer), Some(Object::Timer { .. })));
+}
+
+/// Whether `thread` has completion routines to call now.
+fn apc_pending(ctx: &ApiContext, thread: u32) -> bool {
+    forget_closed_timers(ctx);
+    let shared = ctx.shared.borrow();
+    shared.sync.apcs.pending(thread, shared.ticks())
+}
+
+/// A wait's result; for an alertable wait that ended for completion
+/// routines, after calling them.
+fn finish<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, outcome: Outcome) -> u32 {
+    if matches!(outcome, Outcome::Alerted) {
+        let thread = memory.current_thread();
+        crate::win32::apc::run_due(ctx, memory, thread);
+    }
+    result_of(outcome)
 }
 
 pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
@@ -1660,28 +1702,46 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(1)
         }
         "WaitForSingleObject" | "WaitForSingleObjectEx" => {
-            let spec = Wait { handles: vec![args[0]], ..Wait::default() };
-            ok(result_of(wait(ctx, memory, spec, args[1])))
+            // (handle, timeout[, alertable])
+            let alertable = name == "WaitForSingleObjectEx" && args[2] != 0;
+            let spec = Wait { handles: vec![args[0]], alertable, ..Wait::default() };
+            let outcome = wait(ctx, memory, spec, args[1]);
+            ok(finish(ctx, memory, outcome))
         }
-        "WaitForMultipleObjects" | "WaitForMultipleObjectsEx" | "MsgWaitForMultipleObjects" => {
-            // (count, handles, wait all, timeout[, wake mask or alertable])
+        "WaitForMultipleObjects" | "WaitForMultipleObjectsEx" | "MsgWaitForMultipleObjects" | "MsgWaitForMultipleObjectsEx" => {
+            // (count, handles, wait all, timeout[, wake mask or alertable]);
+            // MsgWaitForMultipleObjectsEx: (count, handles, timeout, wake
+            // mask, flags: MWMO_WAITALL 1, MWMO_ALERTABLE 2).
             // HANDLEs: pointer-sized.
+            let (all, timeout, alertable) = match name {
+                "MsgWaitForMultipleObjectsEx" => (args[4] & 1 != 0, args[2], args[4] & 2 != 0),
+                "WaitForMultipleObjectsEx" => (args[2] != 0, args[3], args[4] != 0),
+                _ => (args[2] != 0, args[3], false),
+            };
             let size = memory.ptr_size();
             let handles: Vec<u32> = (0..args[0].min(64)).map(|i| memory.read_ptr(args[1] + i * size).unwrap_or(0) as u32).collect();
-            let messages = name == "MsgWaitForMultipleObjects";
-            let spec = Wait { handles, all: args[2] != 0, messages, ..Wait::default() };
+            let messages = name.starts_with("MsgWait");
+            let spec = Wait { handles, all, messages, alertable, ..Wait::default() };
             if !messages {
-                return ok(result_of(wait(ctx, memory, spec, args[3])));
+                let outcome = wait(ctx, memory, spec, timeout);
+                return ok(finish(ctx, memory, outcome));
             }
             // A thread waiting here for its messages answers (as one
             // blocked in GetMessage): its windows are not "not responding"
             // however long it waits. Firefox's threads wait here when idle.
             crate::win32::procs::waits(ctx, thread);
-            let outcome = wait(ctx, memory, spec, args[3]);
+            let outcome = wait(ctx, memory, spec, timeout);
             if !matches!(outcome, Outcome::Suspended) {
                 crate::win32::procs::pumped(ctx, memory, thread);
             }
-            ok(result_of(outcome))
+            ok(finish(ctx, memory, outcome))
+        }
+        // (milliseconds, alertable)
+        "SleepEx" if args[1] != 0 => {
+            let spec = Wait { alertable: true, ..Wait::default() };
+            let outcome = wait(ctx, memory, spec, args[0]);
+            // Its time up: 0.
+            ok(if matches!(outcome, Outcome::Timeout) { 0 } else { finish(ctx, memory, outcome) })
         }
         "Sleep" | "SleepEx" => {
             if args[0] == 0 {

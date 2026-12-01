@@ -15,6 +15,7 @@ pub mod adapter;
 pub mod audio;
 pub mod assoc;
 pub mod advpack;
+pub mod apc;
 pub mod bindctx;
 pub mod picture;
 pub mod d3d11;
@@ -85,6 +86,7 @@ pub mod unicode;
 pub mod version;
 pub mod user;
 pub mod wallpaper;
+pub mod webbrowser;
 pub mod winsock;
 pub mod ws2;
 pub mod nt6;
@@ -990,6 +992,8 @@ pub struct SharedState {
     pub shell_enumerations: HashMap<u32, shellfolder::Enumeration>,
     /// Common item dialogs and their shell items, by guest address.
     pub file_dialog_objects: HashMap<u32, filedialog::Object>,
+    /// WebBrowser controls (CLSID_WebBrowser), by guest address.
+    pub web_browsers: HashMap<u32, webbrowser::Browser>,
     pub desktop_folder: u32,
     pub bind_contexts: HashMap<u32, bindctx::BindCtx>,
     pub categories: catmgr::CatState,
@@ -1097,6 +1101,7 @@ impl Default for SharedState {
             shell_folders: HashMap::new(),
             shell_enumerations: HashMap::new(),
             file_dialog_objects: HashMap::new(),
+            web_browsers: HashMap::new(),
             desktop_folder: 0,
             bind_contexts: HashMap::new(),
             categories: catmgr::CatState::default(),
@@ -1468,6 +1473,7 @@ pub fn entry_points() -> Vec<(String, String)> {
             .chain(catmgr::methods())
             .chain(msxml::methods())
             .chain(filedialog::methods())
+            .chain(webbrowser::methods())
             .map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())),
     );
     entries.extend(dwrite::entry_names().into_iter().map(|name| ("DWrite.dll".to_owned(), name)));
@@ -1863,6 +1869,8 @@ pub fn api_set_host(dll: &str) -> Option<&'static str> {
 /// Functions of the NT layer (`nt`, written for 64-bit programs) that
 /// 32-bit programs call too: their arguments are all one slot wide.
 const NT_FOR_32_BIT: &[&str] = &[
+    // Waitable timers (with completion routines, `apc`).
+    "CreateWaitableTimerW", "CreateWaitableTimerA", "SetWaitableTimer", "CancelWaitableTimer",
     "GetFileInformationByHandle", "CreateHardLinkW", "GlobalMemoryStatusEx", "IsWow64Process", "HeapSetInformation",
     "CommandLineToArgvW", "InterlockedFlushSList", "InitializeAcl", "SetSecurityDescriptorOwner",
     "SetSecurityDescriptorGroup", "GetUserPreferredUILanguages", "GetThreadPreferredUILanguages",
@@ -1877,6 +1885,8 @@ const NT6_FOR_32_BIT: &[&str] = &[
     "InternetOpenW", "InternetOpenA", "InternetConnectW", "InternetConnectA", "HttpOpenRequestW", "HttpOpenRequestA",
     "HttpSendRequestW", "HttpSendRequestA", "HttpQueryInfoW", "HttpQueryInfoA", "HttpAddRequestHeadersW", "HttpAddRequestHeadersA",
     "InternetReadFile", "InternetQueryDataAvailable", "InternetCloseHandle", "InternetSetOptionW", "InternetSetOptionA",
+    // URLMON's feature controls (the WebBrowser control's host sets them).
+    "CoInternetSetFeatureEnabled", "CoInternetIsFeatureEnabled",
 ];
 
 /// Shared memory between processes (`ipc`: named sections in the paging

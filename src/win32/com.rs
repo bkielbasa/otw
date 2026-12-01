@@ -228,6 +228,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             } else if clsid == crate::win32::audio::wasapi::guid(crate::win32::audio::wasapi::CLSID_MM_DEVICE_ENUMERATOR) && args[1] == 0 {
                 let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
                 crate::win32::audio::wasapi::create(ctx, memory, &iid, args[4])
+            } else if crate::win32::webbrowser::is_web_browser(&clsid) {
+                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
+                crate::win32::webbrowser::create(ctx, memory, args[1], &iid, 0, args[4])
             } else if clsid == crate::win32::shelllink::CLSID_SHELL_LINK.as_slice() && args[1] == 0 {
                 let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
                 crate::win32::shelllink::create(ctx, memory, &iid, args[4])

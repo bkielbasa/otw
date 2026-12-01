@@ -819,7 +819,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (security, name, flags: 1 manual reset, access)
         "CreateWaitableTimerExW" | "CreateWaitableTimerExA" => ok(crate::win32::sync::create_timer(ctx, p(2) & 1 != 0) as u64),
         "CreateWaitableTimerW" | "CreateWaitableTimerA" => ok(crate::win32::sync::create_timer(ctx, p(1) != 0) as u64),
-        "CancelWaitableTimer" => ok(u64::from(crate::win32::sync::cancel_timer(ctx, p(0)))),
+        "CancelWaitableTimer" => {
+            ctx.shared.borrow_mut().sync.apcs.cancel(p(0));
+            ok(u64::from(crate::win32::sync::cancel_timer(ctx, p(0))))
+        }
         "SetWaitableTimerEx" | "SetWaitableTimer" => {
             // (timer, &due time, period ms, ...): a negative due time is
             // relative in 100 ns units, a positive one a FILETIME.
@@ -833,7 +836,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     .unwrap_or(0);
                 (due as u64).saturating_sub(now) / 10_000
             };
-            ok(u64::from(crate::win32::sync::set_timer(ctx, p(0), delay, p(2) as u64)))
+            let set = crate::win32::sync::set_timer(ctx, p(0), delay, p(2) as u64);
+            // A completion routine (and its argument): called by the thread
+            // setting it, in its alertable waits (`apc`).
+            if set {
+                let thread = memory.current_thread();
+                let mut shared = ctx.shared.borrow_mut();
+                let now = shared.ticks();
+                shared.sync.apcs.set(p(0), thread, arg(3), arg(4), now, delay, p(2) as u64);
+            }
+            ok(u64::from(set))
         }
         // ── Completion ports ──
         "CreateIoCompletionPort" => {
@@ -1251,7 +1263,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (count, handles, timeout, wake mask, flags: 1 = wait for all)
         "MsgWaitForMultipleObjectsEx" => {
-            ok(win32(ctx, memory, "USER32.dll", "MsgWaitForMultipleObjects", &[p(0), p(1), p(4) & 1, p(2), p(3)]) as u64)
+            ok(win32(ctx, memory, "USER32.dll", "MsgWaitForMultipleObjectsEx", &[p(0), p(1), p(2), p(3), p(4)]) as u64)
         }
         // LockFileEx(file, flags, reserved, length low, high, overlapped)
         // and UnlockFileEx(file, reserved, length low, high, overlapped):

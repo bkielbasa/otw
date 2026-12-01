@@ -2,8 +2,8 @@
 //! current 64-bit programs call (Firefox among them), by DLL: process
 //! memory and machine information (KERNEL32, PSAPI), the display and input
 //! (USER32, GDI32, DWMAPI, IMM32, WTSAPI32), the network's configuration
-//! (WININET, WINHTTP, IPHLPAPI, DNSAPI), certificate stores (CRYPT32) and COM's
-//! process-wide settings (OLE32, OLEAUT32).
+//! (WININET, WINHTTP, IPHLPAPI, DNSAPI), certificate stores (CRYPT32), COM's
+//! process-wide settings (OLE32, OLEAUT32) and URLMON's feature controls.
 //!
 //! Arguments arrive in full width, as in `nt`. Each answers for OTW's
 //! machine: one display, the user's token, the network the host gives.
@@ -36,6 +36,7 @@ mod nls;
 mod path;
 mod process;
 mod sspi;
+mod urlmon;
 mod winhttp;
 
 pub use display::set_graphics_mode;
@@ -68,6 +69,8 @@ pub struct State {
     pub table_callbacks: Vec<clr::TableCallback>,
     /// GDI+'s objects.
     pub gdiplus: gdiplus::State,
+    /// URLMON's feature controls the process set.
+    pub features: urlmon::Features,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -85,6 +88,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| kernel::arg_count(name))
         .or_else(|| clr::arg_count(name))
         .or_else(|| nls::arg_count(name))
+        .or_else(|| urlmon::arg_count(name))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
@@ -107,7 +111,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| sspi::call(ctx, memory, name, &a))
         .or_else(|| kernel::call(ctx, memory, name, &a))
         .or_else(|| clr::call(ctx, memory, name, &a))
-        .or_else(|| nls::call(ctx, memory, name, &a))?;
+        .or_else(|| nls::call(ctx, memory, name, &a))
+        .or_else(|| urlmon::call(ctx, memory, name, &a))?;
     Some(ApiOutcome::wide(value, count))
 }
 
