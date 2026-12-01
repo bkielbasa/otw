@@ -61,6 +61,23 @@ Chromium's broker does unusual things to the process it spawns. Commit
 - `RegisterWaitForSingleObject` in 64-bit processes waits on a thread of its
   own and calls back, which is the broker's IPC thread pool.
 
+```mermaid
+sequenceDiagram
+    participant B as Broker (parent)
+    participant C as Child, suspended
+    participant N as Child's NTDLL stubs
+    participant O as OTW
+    B->>C: CreateProcess(CREATE_SUSPENDED)
+    Note over C: fully loaded, PEB names its image
+    B->>N: Read/WriteProcessMemory, VirtualAllocEx:<br/>patch NtCreateFile to its interception
+    B->>C: ResumeThread
+    C->>N: CreateFile, denied to it
+    N->>N: patched stub: the interception
+    N->>O: the original stub's syscall
+    Note over O: bare metal: invalid opcode caught<br/>Unicorn runner: a hook
+    O-->>N: NtCreateFile's implementation, as a system service
+```
+
 Commit 1110348 added the further native functions the broker intercepts
 (`NtOpenProcess`, `NtOpenThread`, `NtOpenProcessToken(Ex)`,
 `NtSetInformationThread`, `NtOpenSection`, `NtOpenKey(Ex)`, `NtCreateKey`,
@@ -105,6 +122,18 @@ Failed to launch utility subprocess @SB::LA::SpawnTarget (Error:-2147024774)
 
 -2147024774 is `0x8007007A`, `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)`.
 
+The road from there to level 9:
+
+```mermaid
+flowchart TD
+    A["otw.js: RDD and utility processes off"] --> L7["not all decoders remote:<br/>level capped at 7"]
+    L7 --> B["turn the RDD and utility processes on"]
+    B --> E1["utility process: SpawnTarget fails<br/>ERROR_INSUFFICIENT_BUFFER"]
+    E1 -- "Bug A: a four-byte privilege list" --> E2["SpawnTarget fails<br/>ERROR_BAD_IMPERSONATION_LEVEL"]
+    E2 -- "Bug B: .NET stubs shadowed SetThreadToken" --> L9["Level 9, Effective 9,<br/>Win32k Lockdown"]
+    E2 -. "same commit" .-> C["Bug C: a target killed while<br/>suspended must never run"]
+```
+
 ## Bug A: a four-byte privilege list
 
 The utility process uses `USER_LOCKDOWN`, and Chromium's
@@ -134,6 +163,19 @@ its target it terminates it while it is still suspended. OTW's process went
 on to run its code, without the token its broker would have given it.
 Now `SystemCalls::starting` reports the termination, and neither runner
 runs the process's DLL entry points or its program.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    Suspended: Created suspended
+    Running: Running
+    Ended: Ended
+    [*] --> Suspended
+    Suspended --> Running: ResumeThread (token set by the broker)
+    Suspended --> Ended: TerminateProcess (after f724e34)
+    Suspended --> Running: TerminateProcess before the fix, ran anyway without the token
+    Running --> Ended
+```
 
 ## Level 9
 

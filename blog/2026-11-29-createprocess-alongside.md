@@ -31,7 +31,38 @@ From the issue:
 `CreateProcess` now returns at once with handles to the new process, which
 runs on its own: on bare metal as a kernel task of its own, on whatever CPU
 the scheduler gives it; in the headless Linux test runner on a host thread
-with its own emulated CPU. Both use one module, `src/win32/spawn.rs`, which
+with its own emulated CPU.
+
+```mermaid
+sequenceDiagram
+    participant P as Parent
+    participant O as OTW
+    participant C as Child
+    rect rgba(200, 0, 0, 0.08)
+    Note over P,C: Before: the child runs inside the parent's call
+    P->>O: CreateProcess
+    O->>C: run
+    Note over P: frozen
+    C-->>O: ends
+    O-->>P: returns (the child is already gone)
+    end
+    rect rgba(0, 160, 0, 0.08)
+    Note over P,C: After: the child runs alongside
+    P->>O: CreateProcess
+    O->>C: start (own task or host thread)
+    O-->>P: returns at once with process and thread handles
+    par
+        P->>P: keeps running, reads the child's pipe
+    and
+        C->>C: runs
+    end
+    P->>O: WaitForSingleObject(process)
+    C-->>O: ends
+    O-->>P: wait satisfied, GetExitCodeProcess gives the code
+    end
+```
+
+Both use one module, `src/win32/spawn.rs`, which
 replaced the separate `ShellExecute` and elevation paths. The commit
 (c10c1b1) lists what had to work as on Windows:
 
@@ -59,7 +90,23 @@ task, kept **its own copy** of the registry and wrote all of it back when
 it saved. When processes ran one after another that was indistinguishable
 from a shared registry. As soon as two ran at once, a program did not see
 what another had not yet saved, and the last one to save overwrote the
-other's changes. The fix (commit 53b99aa) made every process work on the
+other's changes:
+
+```mermaid
+sequenceDiagram
+    participant A as Process A (own copy)
+    participant D as Saved registry
+    participant B as Process B (own copy)
+    D->>A: load the whole tree
+    D->>B: load the whole tree
+    A->>A: write key X
+    B->>B: write key Y
+    A->>D: save the whole tree (has X)
+    B->>D: save the whole tree (has Y, not X)
+    Note over D: X is lost, and B never saw it
+```
+
+The fix (commit 53b99aa) made every process work on the
 same tree, as on Windows: one per drive C:, with the eight most recently
 used trees kept in memory.
 

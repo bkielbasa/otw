@@ -33,6 +33,17 @@ process is mapped, with its imports left unbound, and nothing of it is run,
 not even for new threads. The runtime reads the metadata from the mapping
 itself.
 
+```mermaid
+flowchart TD
+    L["LoadLibraryEx(assembly.dll) in a 64-bit process"] --> Q{"PE32 with<br/>COMIMAGE_FLAGS_ILONLY?"}
+    Q -- "no: a native DLL" --> N["map, bind imports, run DllMain"]
+    Q -- yes --> V1["OTW at first:<br/>ERROR_BAD_EXE_FORMAT<br/>(EEFileLoadException)"]
+    Q -- yes --> V2["OTW next:<br/>bind mscoree.dll!_CorDllMain,<br/>run the entry point<br/>(also DLL_THREAD_ATTACH)"]
+    V2 --> Z["jump to address 0"]
+    Q -- yes --> W["Windows, and OTW after a5c0b8c:<br/>map it, imports unbound,<br/>nothing of it run"]
+    W --> M["the runtime reads the metadata<br/>from the mapping"]
+```
+
 The same commit fixed three other loader assumptions the host made:
 
 - `dotnet.exe` pins `hostfxr.dll` with
@@ -63,7 +74,34 @@ works if both views are the same physical memory.
 
 OTW implemented views of paging-file-backed sections by **copying**. What
 the runtime wrote through one view never reached the code it ran through
-the other. The symptom was a failed check in the runtime's write barrier:
+the other.
+
+```mermaid
+flowchart LR
+    subgraph RT["CoreCLR"]
+        W["JIT writes code"]
+        X["thread runs code"]
+    end
+    subgraph VIEWS["two views of one 64 KiB piece"]
+        RW["RW view<br/>MapViewOfFile, anywhere"]
+        RX["RX view<br/>MapViewOfFileEx, at a reserved address"]
+    end
+    W --> RW
+    X --> RX
+    subgraph BEFORE["OTW before: each view a copy"]
+        C1["copy 1"]
+        C2["copy 2"]
+    end
+    subgraph AFTER["OTW after 6f157fe"]
+        P["one piece of the 2 TiB SEC_RESERVE section,<br/>created when a view first reaches it"]
+    end
+    RW -. before .-> C1
+    RX -. before .-> C2
+    RW -- after --> P
+    RX -- after --> P
+```
+
+The symptom was a failed check in the runtime's write barrier:
 
 ```
 0xf0f0f0f0f0f0f0f0 == *(UINT64*)m_pRegionToGenTableImmediate
@@ -88,6 +126,18 @@ page; OTW's `VirtualQuery` did not describe one, so the runtime concluded
 the stack was spent. `VirtualQuery` now describes a 64-bit thread's stack
 (bounds from its TEB) as Windows lays it out: reserved at the bottom, a
 guard page, then committed.
+
+```mermaid
+flowchart TB
+    T["stack base, from the TEB: high addresses"] ~~~ C
+    C["committed: the stack in use, growing down"]
+    G["guard page: committed, PAGE_GUARD"]
+    R["reserved"]
+    B["stack limit, from the TEB: low addresses"]
+    C --- G --- R ~~~ B
+    G:::guard
+    classDef guard stroke:#c60,stroke-width:2px
+```
 
 ## 4. A trait that returned (start, size) instead of (first, last)
 

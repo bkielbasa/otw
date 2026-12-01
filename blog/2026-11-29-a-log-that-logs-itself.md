@@ -43,6 +43,17 @@ window. Showing a warning meant laying out its text with DirectWrite and
 drawing it, which asked for `IDWriteFactory2` again, which logged another
 warning.
 
+```mermaid
+flowchart TD
+    A["Qt draws a glyph"] --> B["asks the factory for IDWriteFactory2<br/>(or calls GetGlyphRunOutline)"]
+    B --> C{"implemented in OTW?"}
+    C -- no --> D["Qt logs a warning"]
+    D --> E["NotepadNext's log window shows the warning"]
+    E --> F["lays out the warning's text with DirectWrite"]
+    F --> A
+    C -- "yes (after 2cbd581)" --> G["glyph drawn, nothing logged"]
+```
+
 So the editor was busy rendering complaints about rendering, forever, and a
 typed character waited its turn.
 
@@ -67,6 +78,32 @@ the victim.
 
 The fix (commit bae8e02): the desktop takes a program's lock *urgently*.
 While it waits, no other thread may take the lock, and a release wakes it.
+
+```mermaid
+sequenceDiagram
+    participant D as Desktop
+    participant L as Program's lock
+    participant T as Program's threads
+    rect rgba(200, 0, 0, 0.08)
+    Note over D,T: Before: the desktop loses every race
+    T->>L: take
+    D->>L: wait
+    T->>L: release (wakes the desktop)
+    T->>L: take again
+    D->>L: finds it taken, waits again
+    Note over D: repeated for up to 2.4 s
+    end
+    rect rgba(0, 160, 0, 0.08)
+    Note over D,T: After: the desktop waits urgently
+    T->>L: take
+    D->>L: wait (urgent)
+    T->>L: release (wakes the desktop)
+    T-xL: take again: must wait, the desktop is waiting
+    D->>L: take
+    D->>L: release after looking at the windows
+    end
+```
+
 Measured the same way, Menu click to menu while Firefox starts: **median
 2376 ms before, 82 ms after**.
 

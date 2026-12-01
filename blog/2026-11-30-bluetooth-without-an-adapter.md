@@ -28,6 +28,31 @@ on the interrupt endpoint, ACL data on the bulk endpoints, with packets put
 together across transfers, one command at a time, and ACL flow control by
 the adapter's buffer counts.
 
+```mermaid
+flowchart LR
+    subgraph HOST["Bluetooth host: pure, bytes in and bytes out"]
+        direction TB
+        HCI["HCI"] --- L2CAP["L2CAP"]
+        L2CAP --- SMP["SMP"]
+        L2CAP --- SDP["SDP"]
+        L2CAP --- GATT["GATT / HOGP"]
+        L2CAP --- HIDP["HIDP"]
+        KS["key store, firmware parsers"]
+    end
+    subgraph KERNEL["On bare metal"]
+        USB["USB class driver E0/01/01"]
+        AD["adapter"]
+        USB -- "HCI commands: control endpoint" --> AD
+        AD -- "events: interrupt endpoint" --> USB
+        USB <-- "ACL data: bulk endpoints" --> AD
+    end
+    subgraph TESTS["On the build host"]
+        TR["90 hand-built packet traces<br/>playing the device's side"]
+    end
+    HOST <-- bytes --> USB
+    HOST <-- bytes --> TR
+```
+
 The kernel crate only builds for bare metal, so the test file
 `tests/baremetal_bluetooth.rs` includes the same source files by path and
 runs them on the build host:
@@ -85,7 +110,20 @@ OTW settles it once, in the module documentation, and keeps it everywhere:
 ```
 
 The reversal lives in one helper, `cmac_le`, which reverses key and message,
-runs CMAC in RFC order, and reverses the result. Addresses get the same
+runs CMAC in RFC order, and reverses the result.
+
+```mermaid
+flowchart LR
+    IN["key and message<br/>little-endian, as in a PDU"] --> R1["reverse key<br/>reverse message"]
+    R1 --> CMAC["aes_cmac<br/>RFC 4493 byte order"]
+    CMAC --> R2["reverse result"]
+    R2 --> OUT["result little-endian,<br/>ready for a PDU or HCI command"]
+    subgraph SPEC["most significant byte first, as the specification prints its samples"]
+        CMAC
+    end
+```
+
+Addresses get the same
 treatment: for `f5` and `f6` an address is 7 bytes, the little-endian
 address followed by its type, which read as one little-endian 56-bit number
 is the specification's `type || address`.

@@ -24,6 +24,19 @@ stub does not use the import table the normal way: it calls
 
 Three things failed (commit b6c3afe):
 
+```mermaid
+sequenceDiagram
+    participant S as UPX stub
+    participant O as OTW
+    S->>O: LoadLibrary("MSVCRT.dll")
+    O--xS: NULL (no module handle for MSVCRT)
+    S->>O: GetProcAddress(msvcrt, "_acmdln")
+    O--xS: NULL (a variable, not a function)
+    S->>O: GetProcAddress(msvcrt, "_EH_prolog")
+    O--xS: NULL
+    Note over S: any NULL: exit code 0, no message
+```
+
 - `LoadLibrary("MSVCRT.dll")` failed, because OTW's MSVCRT had no synthetic
   module handle of its own like the other built-in DLLs.
 - `GetProcAddress(msvcrt, "_acmdln")` returned nothing. `_acmdln` is not a
@@ -55,7 +68,17 @@ Rust-implemented API; OTW writes it as machine code into the process:
 
 That is an exception registration `{ next, handler, state = -1 }` linked in
 at `FS:[0]`, with `EBP` set up as the caller's `push ebp; mov ebp, esp`
-would have, and a return to the caller.
+would have, and a return to the caller. When the helper returns, the
+caller's frame looks like this:
+
+```
+            higher addresses
+ EBP    ->  saved EBP           (where the return address was)
+ EBP-4      state = -1
+ EBP-8      handler             (from EAX)
+ EBP-0Ch    next = old FS:[0]   <- FS:[0] and ESP point here
+            lower addresses
+```
 
 When any of these failed, the stub simply exited with code 0. No error, no
 message box.
@@ -91,7 +114,21 @@ NSIS's `ReadINIStr` passes `"\n"` as the default to
 `GetPrivateProfileString` and treats getting `"\n"` back as "key missing".
 OTW converted the default to ANSI and stripped **all** white space, so it
 returned `""`. Firefox's installer, looking for a free `ShortcutN` key in
-its shortcut log, never found a missing one and looped forever. Windows only
+its shortcut log, never found a missing one and looped forever.
+
+```mermaid
+flowchart TD
+    A["N = next number"] --> B["ReadINIStr ShortcutN<br/>default: newline"]
+    B --> C["GetPrivateProfileString:<br/>key missing, returns the default"]
+    C -- "OTW before: white space stripped" --> D["empty string"]
+    C -- "Windows, OTW after 8a3ed19" --> E["newline"]
+    D --> F{"newline came back?"}
+    E --> F
+    F -- "no: the key exists" --> A
+    F -- "yes: the key is free" --> G["write the shortcut entry"]
+```
+
+Windows only
 strips trailing spaces; OTW now does the same, and the W version copies the
 default's UTF-16 unconverted (commit 8a3ed19).
 
@@ -105,6 +142,24 @@ came back. Firefox's uninstaller hung leaving its first page ("Checking
 existing installation"), on bare metal and headless. `WaitMessage` now
 comes off the CPU while waiting for messages, as `GetMessage` does (commit
 70a9ad5).
+
+```mermaid
+sequenceDiagram
+    participant I as Installer thread
+    participant B as Banner thread (run nested on it)
+    I->>B: start the banner thread
+    I->>I: sleep until the banner is up
+    Note over I,B: the banner thread runs nested on the installer's thread
+    B->>B: show the banner window
+    B->>B: WaitMessage
+    alt before 70a9ad5
+        Note over B: WaitMessage holds the CPU
+        Note over I: never comes back: "not responding"
+    else after
+        B-->>I: WaitMessage comes off the CPU
+        I->>I: carries on to the next page
+    end
+```
 
 ## 7. The long tail
 

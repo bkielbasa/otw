@@ -75,6 +75,26 @@ function was a silent zero on one and a fatal stop on the other. Firefox
 copes with `OpenThread` failing (it skips that thread), so on bare metal the
 page filled in.
 
+```mermaid
+sequenceDiagram
+    participant P as about:support (Troubleshoot.sys.mjs)
+    participant F as Firefox: requestProcInfo()
+    participant O as OTW
+    P->>F: await the Processes section
+    F->>O: NtQuerySystemInformation(SystemProcessInformation)
+    O-->>F: processes and their threads
+    F->>O: OpenThread(THREAD_QUERY_LIMITED_INFORMATION), for each thread
+    alt bare metal: OTW_STUB_MISSING on
+        O-->>F: 0, logged as [stub]
+        F->>F: skips that thread
+        F-->>P: answers
+        Note over P: every provider answered: tables filled
+    else headless runner: OTW_STUB_MISSING off
+        O--xF: unimplemented import: guest execution stops
+        Note over P: the snapshot never resolves: every table empty
+    end
+```
+
 ## The second missing function, and why the real answer is "no"
 
 With `OpenThread` in place the runner went further and stopped at
@@ -103,6 +123,16 @@ is the path bare metal took by accident (S_OK, but a NULL SID that fails
 to register them in, so the honest answer is the failure:
 `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)` and a NULL SID. The broker then
 starts the process without one.
+
+```mermaid
+flowchart TD
+    A["broker: SID pointer zeroed,<br/>DeriveAppContainerSidFromAppContainerName"] --> B{"HRESULT"}
+    B -- "S_OK, valid SID<br/>(a real implementation)" --> C["CreateMutexW(_app_container_profile_lock_...)<br/>GetModuleHandleW(kernelbase.dll) = 0<br/>GetProcAddress(0, AppContainerRegisterSid) = 0"]
+    C --> X["CHECK failure: int3"]
+    B -- "S_OK, NULL SID<br/>(bare metal's stub, by accident)" --> V["fails IsValidSid:<br/>container invalid"]
+    B -- "failed: ERROR_NOT_SUPPORTED, NULL SID<br/>(the fix)" --> V
+    V --> S["utility process started<br/>without an AppContainer"]
+```
 
 After both changes, with a fresh profile, the runner's screenshot of
 `about:support` shows the same filled tables as the VM.

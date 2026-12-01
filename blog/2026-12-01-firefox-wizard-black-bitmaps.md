@@ -51,6 +51,48 @@ worked on nothing: `GetObject(0)` and `GetDIBits(0)` failed, `StretchDIBits`
 had no bits, and the fresh `CreateCompatibleBitmap` went to the control
 still black. The header picture went through the same macro on every page.
 
+```mermaid
+sequenceDiagram
+    participant M as SetStretchedImageOLE (NSIS System plugin)
+    participant OA as OTW's OLEAUT32
+    participant G as OTW's GDI
+    participant S as SS_BITMAP static
+    Note over S: already shows modern-wizard.bmp<br/>(LoadImage + STM_SETIMAGE: correct)
+    M->>OA: GetProcAddress(oleaut32, "OleLoadPicturePath")
+    OA-->>M: NULL before the fix: the call quietly does nothing
+    Note over M: IPicture stays 0, so its HBITMAP is 0
+    M->>G: CreateCompatibleBitmap(screen DC, 191, 314)
+    G-->>M: 0x2002c, black
+    M->>G: GetObject(0)
+    G-->>M: 0 (fails)
+    M->>G: GetDIBits(dc, 0, ...)
+    G-->>M: 0 (fails)
+    M->>G: StretchDIBits(... NULL bits ...)
+    Note over G: nothing to draw
+    M->>S: STM_SETIMAGE(0x2002c)
+    S-->>M: old bitmap 0x20018
+    Note over S: the correct picture replaced by a black one
+```
+
+After the fix the same sequence runs on a real picture:
+
+```mermaid
+sequenceDiagram
+    participant M as SetStretchedImageOLE
+    participant OA as OTW's OLEAUT32
+    participant G as OTW's GDI
+    participant S as SS_BITMAP static
+    M->>OA: OleLoadPicturePath(path, IID_IPicture)
+    OA-->>M: IPicture over a decoded BMP or JPEG
+    M->>OA: IPicture::get_Handle
+    OA-->>M: HBITMAP
+    M->>G: GetObject(HBITMAP): its size
+    M->>G: GetDIBits: its pixels
+    M->>G: StretchDIBits into a bitmap the size of the control
+    M->>S: STM_SETIMAGE(new bitmap)
+    Note over S: the picture, scaled to the control
+```
+
 The fix is a small Rust-backed `IPicture`: `OleLoadPicturePath` decodes a
 BMP or JPEG file into a GDI bitmap and hands out an object whose
 `get_Handle`, `get_Type` (`PICTYPE_BITMAP`), `get_Width`/`get_Height` (in
@@ -79,6 +121,15 @@ every face of the built-in font gets a glyph there made of three of its
 own full stops, so it matches the face's weight and size. TrueType text
 goes through the same conversion back to U+2026 and draws the font's own
 ellipsis.
+
+```mermaid
+flowchart LR
+    W["W call: 'Browse' + U+2026"] --> C{"to the ANSI code page"}
+    C -- "before: 0x85 taken by OTW's symbols,<br/>no byte for U+2026" --> Q["'?': Browse?"]
+    C -- "after: 0x8D, undefined in Windows-1252" --> B["0x8D"]
+    B --> F1["built-in bitmap font:<br/>three of the face's own full stops"]
+    B --> F2["TrueType: back to U+2026,<br/>the font's own ellipsis"]
+```
 
 ## The shortcut icon: PE32+ and a forgotten IconLocation
 

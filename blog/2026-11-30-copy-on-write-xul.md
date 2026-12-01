@@ -76,6 +76,24 @@ Windows does not pay this cost because image pages are backed by the section
 object and shared between processes until someone writes to them. OTW needed
 the same thing.
 
+```mermaid
+flowchart TB
+    subgraph BEFORE["Before: every process has its own pages"]
+        direction LR
+        P1["firefox.exe (browser)"] --> I1["xul.dll image, 181 MB<br/>omni.ja, 50 MB"]
+        P2["content process"] --> I2["xul.dll image, 181 MB<br/>omni.ja, 50 MB"]
+        P3["... about eight processes"] --> I3["xul.dll image, 181 MB<br/>omni.ja, 50 MB"]
+    end
+    subgraph AFTER["After 90cd88b: one set of frames, mapped copy-on-write"]
+        direction LR
+        Q1["firefox.exe (browser)"] --> S["SharedPages<br/>xul.dll laid out and relocated once<br/>per file and base address;<br/>omni.ja view read once"]
+        Q2["content process"] --> S
+        Q3["... about eight processes"] --> S
+        Q2 -. "after its first write" .-> C["the written page:<br/>a private copy"]
+    end
+    BEFORE ~~~ AFTER
+```
+
 ## The fix: shared pages, copy-on-write
 
 Commit 90cd88b introduced `SharedPages`:
@@ -107,7 +125,21 @@ pub fn copied_entry(old: u64, physical: u64) -> u64 {
 
 A write fault on such a page copies it into a frame the process owns,
 writable and exactly as executable as it was (the `NO_EXECUTE` bit carries
-over). The detail that is easy to miss is the second writer: **the kernel
+over).
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    Shared: Shared frame, PTE read-only<br/>PRESENT, USER, SHARED, COPY_ON_WRITE
+    Own: Private frame, PTE writable<br/>PRESENT, WRITABLE, USER (+ old NO_EXECUTE)
+    [*] --> Shared: process maps a big DLL or file view
+    Shared --> Shared: reads, by any process
+    Shared --> Own: program writes, page fault
+    Shared --> Own: kernel writes for it, the write checks the bit
+    Own --> Own: further reads and writes
+```
+
+The detail that is easy to miss is the second writer: **the kernel
 writing into a process on its behalf**. `WriteProcessMemory`, a system call
 filling an output buffer, or a compare-exchange done by the kernel do not
 take a page fault the way user-mode code does, so `AddressSpace::write` and
@@ -120,6 +152,16 @@ headless Unicorn test runner keeps private copies; only the bare-metal kernel
 shares.
 
 ## The result
+
+The three panics on the way, and what each fix moved on to:
+
+```mermaid
+flowchart LR
+    A["panic: 180,561,024 bytes<br/>xul.dll's file size"] -- "d55f643: one cached copy, Arc" --> B["panic: 181,227,520 bytes<br/>xul.dll's SizeOfImage"]
+    B -- "d55f643: map 4 MiB at a time" --> C["panic: 50,417,953 bytes<br/>omni.ja, at the 7th content process"]
+    C -- "90cd88b: SharedPages, copy-on-write" --> D["no panic at 3 GiB<br/>sandbox level 9"]
+```
+
 
 At 3 GiB, Firefox started from the Start menu on a fresh profile, opened a
 local page and showed Content Process Sandbox Level 9 in `about:support`;

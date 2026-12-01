@@ -47,6 +47,20 @@ into the middle of `CreateWindowExW`, not to thread 1. So `suspend_thread`
 refuses while `levels` (the stack pointers where callbacks began) is not
 empty, and the thread keeps the CPU until the callback returns.
 
+```mermaid
+flowchart BT
+    subgraph HOST["one host stack, growing up the page"]
+        direction BT
+        E1["emu_start: thread 1's guest code"]
+        S1["Rust: thread 1's wait (SwitchToThread)"]
+        R7["run_thread(7): nested emu_start"]
+        C7["Rust: CreateWindowExW, for thread 7"]
+        G7["call_guest_full → emulate():<br/>thread 7's window procedure<br/>(callback level 0x5440f9d8)"]
+        E1 --> S1 --> R7 --> C7 --> G7
+    end
+    G7 -. "stop here and the host returns into<br/>CreateWindowExW, not to thread 1" .-> C7
+```
+
 ## What thread 7 was doing
 
 A deduplicated API trace (`OTW_TRACE_API=1 | uniq -c`) showed it:
@@ -89,6 +103,22 @@ on the grounds that a window procedure should not have other threads run
 under it. For a short callback that rule is reasonable. For one that
 never returns until another thread runs, it is a livelock.
 
+```mermaid
+sequenceDiagram
+    participant T1 as Thread 1
+    participant T7 as Thread 7 (in its window procedure)
+    participant P as preempt()
+    T1->>T7: SwitchToThread: thread 7 runs nested
+    T7->>T7: CreateWindowExW, callback into WndProc
+    loop about 650 calls per 15 ms slice
+        T7->>T7: FlushInstructionCache, waiting for another thread
+    end
+    T7->>P: next API call after 15 ms
+    P-->>T7: cannot suspend: inside a callback
+    Note over P: before: in a callback, no nested run either
+    Note over T7: spins for the rest of the run, nothing else runs
+```
+
 Note that the explicit yields were never the problem. `Sleep(0)`,
 `SwitchToThread` (implemented as `Sleep(0)`) and waits with a timeout
 already ran the other threads nested when the caller could not come
@@ -114,7 +144,20 @@ fn kept_cpu_in_callback(ctx, thread, outermost: Option<u32>, now) -> bool {
 Short window procedures behave exactly as before. A thread that is still
 in the same callback 100 ms later lets the ready threads run nested in
 it once per slice, which is the closest the single-stack design gets to
-real preemption. After the change, the same GHelper run goes on:
+real preemption.
+
+```mermaid
+flowchart TD
+    A["API call after a 15 ms slice: preempt()"] --> B{"can the thread<br/>come off the CPU?"}
+    B -- yes --> S["suspend it, run the next thread"]
+    B -- "no" --> C{"inside a callback?"}
+    C -- no --> N["run the ready threads nested in it"]
+    C -- yes --> D{"same thread, same outermost<br/>callback, for 100 ms or more?"}
+    D -- "no: start or keep the clock" --> K["keep the CPU (short callbacks: as before)"]
+    D -- yes --> N
+```
+
+After the change, the same GHelper run goes on:
 
 ```
 [thread] 7 created: start 0x501419e0(0xa83240)

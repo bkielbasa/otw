@@ -40,6 +40,20 @@ Windows 9x, `WININIT.EXE` worked through that file in real mode during
 startup and then renamed it to `WININIT.BAK`. OTW had no such step at
 startup, so the operations were never carried out.
 
+```mermaid
+sequenceDiagram
+    participant U as NSIS uninstaller
+    participant O as OTW (before)
+    participant W as C:\WINDOWS\WININIT.INI
+    participant K as next boot
+    U->>O: MoveFileExW(path, NULL, MOVEFILE_DELAY_UNTIL_REBOOT)
+    O-->>U: 0, ERROR_CALL_NOT_IMPLEMENTED (as Windows 95)
+    U->>W: MoveFileOnReboot fallback: [rename] NUL=C:\path
+    Note over U: "Reboot now / I want to manually reboot later"
+    K->>K: no WININIT.EXE step at startup
+    Note over W,K: files and WININIT.INI left behind
+```
+
 ## How Windows NT does it
 
 On NT-family Windows, `MoveFileEx` with `MOVEFILE_DELAY_UNTIL_REBOOT` touches
@@ -82,6 +96,26 @@ redirect this write to the virtual store.
   mounts drive C: and before the desktop starts, then deletes the value. It
   does the same for a `WININIT.INI` `[rename]` section, so old 9x-style
   installers also get their cleanup, and renames that file to `WININIT.BAK`.
+
+```mermaid
+sequenceDiagram
+    participant U as NSIS uninstaller
+    participant O as OTW's MoveFileEx
+    participant R as HKLM Session Manager
+    participant K as OTW kernel, next boot
+    U->>O: MoveFileExW(path, NULL, MOVEFILE_DELAY_UNTIL_REBOOT)
+    alt token may write to Session Manager
+        O->>R: append pair to PendingFileRenameOperations
+        O-->>U: TRUE
+    else it may not
+        O-->>U: FALSE, ERROR_ACCESS_DENIED
+    end
+    Note over K: boot: drive C: mounted
+    K->>R: carry out each pair: delete or move
+    K->>R: delete the value
+    K->>K: WININIT.INI [rename], then rename it to WININIT.BAK
+    Note over K: then the desktop starts
+```
 
 ## Evidence
 

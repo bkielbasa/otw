@@ -41,6 +41,29 @@ key state as each event became a message. So for the burst
 all four had become messages, and `GetKeyState` already said Ctrl was up.
 Firefox also saw Shift and Ctrl reported up on their own `WM_KEYDOWN`s.
 
+```mermaid
+sequenceDiagram
+    participant D as Desktop input
+    participant O as OTW (the thread's queue)
+    participant F as Firefox's thread
+    D->>O: Ctrl down, L down, L up, Ctrl up (one burst)
+    F->>O: GetMessage
+    O-->>F: WM_KEYDOWN VK_CONTROL
+    F->>O: PeekMessage, filtered for WM_CHAR
+    Note over O: turns everything waiting into messages:<br/>L down, L up, Ctrl up
+    Note over O: before: the single key state now says Ctrl up
+    F->>O: GetMessage
+    O-->>F: WM_KEYDOWN 'L'
+    F->>O: GetKeyState(VK_CONTROL)
+    alt before 0a05fb5: one state, followed as input became messages
+        O-->>F: up
+        Note over F: a plain "l", typed into the page
+    else after: the thread's state, followed as it takes messages
+        O-->>F: down
+        Note over F: Ctrl+L, focus to the address bar
+    end
+```
+
 **Fix (commit 0a05fb5).** A new module, `src/win32/keystate.rs`, keeps both
 states, as Windows does:
 
@@ -57,6 +80,14 @@ states, as Windows does:
   It answers `GetKeyState`, `GetKeyboardState`, accelerators and controls.
 - Mouse buttons, and keys a modal loop takes straight from the input with
   no message, change both at once. A key held down toggles once.
+
+```mermaid
+flowchart LR
+    IN["desktop input"] -- "becomes a message" --> Q["thread's message queue"]
+    Q -- "thread takes the key message" --> P["program's WM_KEYDOWN handler"]
+    IN -. "sets, as it becomes a message" .-> A["async_keys<br/>GetAsyncKeyState, MK_ flags"]
+    Q -. "sets, as the thread takes it" .-> K["keys<br/>GetKeyState, GetKeyboardState,<br/>accelerators, controls"]
+```
 
 A remaining delay before Firefox moves focus to the address bar was split
 out to its own issue.
@@ -90,6 +121,25 @@ Firefox's idle threads do not sit in `GetMessage`; they wait in
 of its last `PeekMessage`, so after five seconds of idling its windows
 counted as hung, and the user's click went to the "not responding" dialog
 instead of Firefox.
+
+```mermaid
+sequenceDiagram
+    participant T as Firefox's idle thread
+    participant O as OTW
+    participant U as User's click
+    T->>O: PeekMessage (heartbeat updated)
+    T->>O: MsgWaitForMultipleObjects (blocks)
+    alt before d3489ec
+        Note over O: heartbeat stays at the last PeekMessage
+        Note over O: 5 s later: its windows count as hung
+        U->>O: click on Firefox's window
+        O-->>U: "Firefox is not responding" dialog
+    else after
+        Note over O: counts as waiting for messages while it blocks
+        U->>O: click on Firefox's window
+        O-->>T: the click, MsgWaitForMultipleObjects returns
+    end
+```
 
 Fix (commit d3489ec): as in `GetMessage`, a thread counts as waiting for
 messages for as long as `MsgWaitForMultipleObjects` blocks, and looks for

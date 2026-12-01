@@ -61,6 +61,19 @@ general-purpose register. OTW reads each function's arguments by its
 signature (floats and doubles from x64's XMM registers, doubles as two
 slots on 32-bit stacks), and getting this place right was one of the fixes.
 
+```mermaid
+flowchart LR
+    subgraph CALL["ClearDepthStencilView, as a COM call on x64"]
+        A1["1: this"] --> R1["RCX"]
+        A2["2: view"] --> R2["RDX"]
+        A3["3: flags"] --> R3["R8"]
+        A4["4: depth, FLOAT"] --> R4["XMM3, not R9"]
+        A5["5: stencil"] --> R5["stack"]
+    end
+    R4:::hot
+    classDef hot stroke:#c00,stroke-width:2px
+```
+
 **1.0 does not fit in 24 bits, in f32.** The depth buffer was
 `D24_UNORM_S8_UINT`. Converting depth 1.0 to a 24-bit UNORM means
 `1.0 * 16777215 + 0.5`, truncated. Computed in `f32`, that sum is not
@@ -80,6 +93,17 @@ Kind::Unorm => (f64::from(f.clamp(0.0, 1.0)) * f64::from(max) + 0.5) as u32,
 and `format.rs` has a test that writing depth 1.0 next to stencil `0x5A`
 gives the bytes `[0xFF, 0xFF, 0xFF, 0x5A]`.
 
+```mermaid
+flowchart TD
+    D["ClearDepthStencilView: depth 1.0, D24_UNORM_S8_UINT"] --> F32["in f32:<br/>1.0 * 16777215 + 0.5"]
+    D --> F64["in f64 (the fix):<br/>1.0 * 16777215 + 0.5 = 16777215.5"]
+    F32 --> R["16777215.5 is not representable:<br/>rounds to 16777216 = 0x1000000"]
+    R --> B1["depth bits 0x000000,<br/>carry into the stencil byte"]
+    B1 --> X["depth buffer cleared to 0:<br/>nothing drawn"]
+    F64 --> T["truncated: 16777215 = 0xFFFFFF"]
+    T --> B2["bytes FF FF FF, then the stencil<br/>(0x5A in format.rs's test)"]
+```
+
 ## Firefox and WaitForVBlank
 
 With the device in place, `CreateDXGIFactory1` succeeded for Firefox for the
@@ -91,6 +115,24 @@ OTW's first `WaitForVBlank` returned at once. Measured on bare metal over a
 three-minute session, Firefox called it **55,719 times**, spinning a
 processor. After the fix (commit f1c440b), which sleeps until the next
 60 Hz blank as `DwmFlush` does, the same session made **747 calls**.
+
+```mermaid
+sequenceDiagram
+    participant V as Firefox's vsync thread
+    participant O as OTW's IDXGIOutput
+    alt before f1c440b: 55,719 calls in three minutes
+        loop spinning a processor
+            V->>O: WaitForVBlank
+            O-->>V: returns at once
+        end
+    else after: 747 calls in the same session
+        loop
+            V->>O: WaitForVBlank
+            Note over O: sleeps until the next 60 Hz blank
+            O-->>V: returns at the blank
+        end
+    end
+```
 
 Firefox otherwise behaved as with Direct3D off (`OTW_NO_D3D11=1`): the page
 drew and scrolled the same.

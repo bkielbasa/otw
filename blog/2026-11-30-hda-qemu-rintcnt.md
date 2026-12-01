@@ -21,6 +21,15 @@ Software talks to the codecs through two rings in memory:
 - **RIRB** (Response Inbound Ring Buffer): the controller writes 64-bit
   responses and advances `RIRBWP`.
 
+```mermaid
+flowchart LR
+    D["driver"] -- "32-bit verb, advance CORBWP" --> CORB[("CORB in memory")]
+    CORB --> C["controller"]
+    C <--> K["codec"]
+    C -- "64-bit response, advance RIRBWP" --> RIRB[("RIRB in memory")]
+    RIRB -- "polled: spin on RIRBWP" --> D
+```
+
 Two registers control the response side's interrupt: `RINTCNT` (after how
 many responses to raise the response interrupt) and `RIRBCTL` (bit 0:
 response interrupt enable; bit 1: DMA enable). `RIRBSTS` holds the
@@ -49,6 +58,35 @@ So with `RINTCNT = 1`, after one response the controller waits for the
 flag in `RIRBSTS` to be cleared. With the RIRB interrupt disabled, the flag
 was never set, so there was nothing a driver could clear, and the
 controller never took another command.
+
+```mermaid
+sequenceDiagram
+    participant D as Driver
+    participant C as QEMU's controller
+    participant K as Codec
+    rect rgba(200, 0, 0, 0.08)
+    Note over D,K: Before: RINTCNT = 1, RIRBCTL = 2 (DMA on, RIRB interrupt off)
+    D->>C: verb 1 (CORBWP)
+    C->>K: verb 1
+    K-->>C: response
+    C-->>D: response 1 (RIRBWP)
+    Note over C: count of 1 reached: stop taking commands<br/>until the flag is cleared
+    Note over C: RIRB interrupt off: the flag is never set
+    D->>C: verb 2
+    Note over D: spins on RIRBWP, no response ever
+    end
+    rect rgba(0, 160, 0, 0.08)
+    Note over D,K: After: RINTCNT = 255, RIRBCTL = 3, INTCTL = 0
+    loop every command
+        D->>C: write RIRBSTS: clear the flag
+        D->>C: verb (CORBWP)
+        C->>K: verb
+        K-->>C: response
+        C-->>D: response (RIRBWP)
+    end
+    Note over C,D: nothing reaches the CPU: INTCTL is 0
+    end
+```
 
 ## The fix
 
@@ -96,6 +134,16 @@ to the stream's 48 kHz. QEMU records what the VM's HDA card plays to a WAV
 file (`VM_AUDIO=wav=FILE`), and the test measures the frequency from sign
 changes, accepting 430 to 452 Hz. On bare metal the recorded tone measured
 443.9 Hz.
+
+```mermaid
+flowchart LR
+    S["SOUND.EXE<br/>441 Hz square wave<br/>22,050 Hz, 16-bit"] -- "waveOut, PlaySound" --> M["mixer<br/>resamples to 48 kHz"]
+    M --> B["cyclic buffer, 8 BDL pieces<br/>kept 30 ms ahead"]
+    B -- DMA --> H["QEMU's HDA card"]
+    H -- "VM_AUDIO=wav=FILE" --> W["WAV file"]
+    W --> P{"frequency from<br/>sign changes"}
+    P -- "430 to 452 Hz" --> OK["pass"]
+```
 
 ## What it teaches
 

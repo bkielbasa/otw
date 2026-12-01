@@ -46,13 +46,58 @@ ret = *haddr;
 ```
 
 Two emulated CPUs could both read 0 and both write 1, and both believe they
-had taken the lock. Or one CPU's store could be lost under another's: a
-release written by one thread overwritten by a stale exchange on another,
-which is exactly a lost wake-up.
+had taken the lock:
+
+```mermaid
+sequenceDiagram
+    participant A as CPU A (xchg [lock], 1)
+    participant M as lock in shared memory
+    participant B as CPU B (xchg [lock], 1)
+    Note over M: lock = 0 (free)
+    A->>M: ret = *haddr
+    M-->>A: 0
+    B->>M: ret = *haddr
+    M-->>B: 0
+    A->>M: *haddr = 1
+    B->>M: *haddr = 1
+    Note over A,B: both saw 0: both think they hold the lock
+```
+
+Or one CPU's store could be lost under another's: a release written by one
+thread overwritten by a stale exchange on another, which is exactly a lost
+wake-up.
+
+```mermaid
+sequenceDiagram
+    participant A as CPU A (waiting, xchg [lock], 1)
+    participant M as lock in shared memory
+    participant B as CPU B (holds the lock)
+    Note over M: lock = 1 (held by B)
+    A->>M: ret = *haddr
+    M-->>A: 1 (still held)
+    B->>M: release: *haddr = 0
+    A->>M: *haddr = 1 (stale exchange)
+    Note over M: lock = 1, but nobody holds it
+    Note over A: B's release was overwritten: the wake-up is lost
+```
 
 The read-modify-write helpers built from a macro in the same file (used,
 per OTW's notes, for the min/max operations) had the same problem: a plain
-load, compute, plain store.
+load, compute, plain store. So after the first patch, locked instructions
+took two different roads through TCG:
+
+```mermaid
+flowchart LR
+    G["guest instruction"] --> L["lock cmpxchg, lock xadd"]
+    G --> X["xchg with memory (implicit LOCK)"]
+    G --> R["min/max read-modify-write"]
+    L --> HA["atomic helpers: host atomics (CF_PARALLEL)"]
+    X --> HX["exchange helper: plain load + plain store"]
+    R --> HR["macro-built helpers: plain load, compute, plain store"]
+    HX:::bad
+    HR:::bad
+    classDef bad stroke:#c00,stroke-width:2px
+```
 
 ## The fix
 
