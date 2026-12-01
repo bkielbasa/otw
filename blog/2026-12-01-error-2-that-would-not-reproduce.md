@@ -3,7 +3,7 @@ title: "\"Error 2\": a Firefox installer failure that no way of starting it woul
 date: 2026-12-01
 issue: [94, 95]
 tags: [installer, firefox, nsis, kernel32, debugging, testing]
-description: "A user's Firefox installer failed at once with \"error 2\". Ten ways of starting it on bare metal all reached the wizard; what turned up instead was the other Firefox installer, and a FormatMessage that said \"Error 2.\" for every file it could not find."
+description: "A user's Firefox installer, started from the App Center, failed at once with \"error 2\". Every way of starting it on bare metal reached the wizard; what turned up was a ShellExecute that called every failure \"file not found\", a FormatMessage that said \"Error 2.\", and the other Firefox installer."
 ---
 
 The report was one line: *when I start the Firefox installer, it fails
@@ -138,6 +138,51 @@ It now has Windows' wording for the codes programs show most (file and path
 not found, access denied, sharing violation, bad parameter, disk full,
 module or procedure not found, elevation required, cancelled by the user),
 and keeps the generic text for the rest.
+
+## The user's answer: App Center, and a "2" that meant anything
+
+Asked, the user said they had downloaded Firefox with OTW's App Center
+and started it there. So the message was the second box above: App
+Center's "Run installer" calls `ShellExecuteW(hwnd, "open", path, NULL,
+folder)` and, when the result is 32 or less, shows "Couldn't open … (error
+N)".
+
+What App Center does with Firefox is deterministic, and checking it
+removed the obvious suspects. From `Mozilla.Firefox`'s winget manifest
+(160.0.1 today: one NSIS installer each for x86, x64 and arm64) it picks
+the x64 one, saves it under the account's Downloads folder as given by
+`SHGetKnownFolderPath(FOLDERID_Downloads)`, with the name decoded from the
+URL (`Firefox%20Setup%20160.0.1.exe` becomes `Firefox Setup 160.0.1.exe`),
+and passes that absolute path to `ShellExecuteW`. Repeated on bare metal
+with the App Center binary from the v0.2.0 release, on master and on
+v0.2.0, from an NVMe and from a SATA disk, with "Download again" over an
+existing file and with "Run installer" clicked twice, it started the
+installer every time, through to Firefox's own first-run page.
+
+What reading `ShellExecute` on OTW did show is why "error 2" said nothing
+at all:
+
+```mermaid
+flowchart LR
+    S["ShellExecute(path)"] --> L{"launcher.start"}
+    L -- "file missing" --> E2["Err(2)"]
+    L -- "PE headers unreadable" --> E2
+    L -- "out of memory" --> E2
+    L -- "anything else" --> E2
+    E2 --> R["shell_execute_result:<br/>every code but 5 and 1223 → SE_ERR_FNF (2)"]
+    R --> M["App Center: Couldn't open … (error 2)"]
+```
+
+Every failure to start a program became `ERROR_FILE_NOT_FOUND`, and every
+error code but "access denied" and "cancelled" became `SE_ERR_FNF`. Windows
+does not do that: `ShellExecute` returns `SE_ERR_PNF` (3) for a missing
+folder, `SE_ERR_OOM` (8), `ERROR_BAD_FORMAT` (11) for a file it cannot run,
+`SE_ERR_SHARE` (26), `SE_ERR_NOASSOC` (31), `SE_ERR_DLLNOTFOUND` (32), and
+sets the last error to the real code. OTW now does the same, a launcher's
+failure is classified (not found, access denied, memory, not a loadable
+program) and logged with its reason, and App Center's message says what the
+number means ("the file was not found (error 2)"). The next report will
+name the cause, even where an emulator could not reproduce it.
 
 ## What the user's way is now covered by
 
