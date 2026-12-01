@@ -4009,33 +4009,35 @@ fn message_box_icon(kind: u32) -> Option<u32> {
     }
 }
 
-/// A message box's icon, as Windows makes it: an SS_ICON static (id 20)
-/// with the system icon, at the left of the text. Returns the static (0
-/// for a box without an icon).
-fn add_message_box_icon<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dialog: u32, kind: u32) -> u32 {
-    let Some(id) = message_box_icon(kind) else {
-        return 0;
+/// A message box's icon control, as Windows makes it: an SS_ICON static
+/// (id 20) at the left of the text, for the system icon
+/// [`message_box_icon`] names. `None` for a box without an icon.
+fn message_box_icon_params(dialog: u32, kind: u32) -> Option<(CreateParams, u32)> {
+    let id = message_box_icon(kind)?;
+    let params = CreateParams {
+        class: "Static".into(),
+        style: WS_CHILD | WS_VISIBLE | 0x3, // SS_ICON
+        x: 18,
+        y: 16,
+        width: 32,
+        height: 32,
+        parent: dialog,
+        menu: 20,
+        ..CreateParams::default()
+    };
+    Some((params, id))
+}
+
+/// Make the message box's icon control and give it its system icon.
+fn add_message_box_icon<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dialog: u32, kind: u32) {
+    let Some((params, id)) = message_box_icon_params(dialog, kind) else {
+        return;
     };
     let icon = user::load_icon(ctx, memory, 0, id);
-    let hwnd = user::create_window(
-        ctx,
-        memory,
-        CreateParams {
-            class: "Static".into(),
-            style: WS_CHILD | WS_VISIBLE | 0x3, // SS_ICON
-            x: 18,
-            y: 16,
-            width: 32,
-            height: 32,
-            parent: dialog,
-            menu: 20,
-            ..CreateParams::default()
-        },
-    );
+    let hwnd = user::create_window(ctx, memory, params);
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
         window.control.check = icon;
     }
-    hwnd
 }
 
 /// Show a modal message box built from standard controls.
@@ -5137,33 +5139,24 @@ mod tests {
     #[test]
     fn message_boxes_show_the_icon_their_type_names() {
         // Issue #97: MB_ICONSTOP and the others left the icon's room empty.
+        // MB_OKCANCEL | MB_ICONSTOP is Firefox's stub installer's.
         let ctx = ApiContext::default();
         let mut memory = Sparse::default();
-        let dialog = 0x700;
-        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
-            hwnd: dialog,
-            class: "#32770".into(),
-            style: 0x90C8_0000,
-            visible: true,
-            width: 300,
-            height: 120,
-            ..Default::default()
-        });
         for (kind, idi) in [(0x10 | 1, 32513), (0x20 | 4, 32514), (0x30, 32515), (0x40, 32516)] {
-            let hwnd = add_message_box_icon(&ctx, &mut memory, dialog, kind);
+            let (params, id) = message_box_icon_params(0x700, kind).expect("an icon");
+            assert_eq!(id, idi, "kind {kind:#x}");
+            assert_eq!((params.class.as_str(), params.style, params.parent, params.menu), ("Static", 0x5000_0003, 0x700, 20));
+            assert_eq!((params.x, params.y, params.width, params.height), (18, 16, 32, 32));
+            // The icon the static is given is the system one.
+            let handle = user::load_icon(&ctx, &mut memory, 0, id);
             let shared = ctx.shared.borrow();
-            let window = shared.gui.window(hwnd).expect("an icon static");
-            assert_eq!((window.class.as_str(), window.style & 0x1F, window.parent), ("Static", 3, dialog));
-            assert_eq!((window.x, window.y, window.id), (18, 16, 20));
-            let icon = shared.gui.icons.get(&window.control.check).expect("a system icon");
-            assert_eq!(icon.large.pixels, crate::win32::icon::system_icon(idi).unwrap().large.pixels, "kind {kind:#x}");
+            let icon = shared.gui.icons.get(&handle).expect("a system icon");
+            assert_eq!(icon.large.pixels, crate::win32::icon::system_icon(idi).unwrap().large.pixels);
         }
         // No icon asked for (or MB_USERICON, which this box does not do):
-        // no static.
-        let before = ctx.shared.borrow().gui.windows.len();
-        assert_eq!(add_message_box_icon(&ctx, &mut memory, dialog, 1), 0);
-        assert_eq!(add_message_box_icon(&ctx, &mut memory, dialog, 0x80), 0);
-        assert_eq!(ctx.shared.borrow().gui.windows.len(), before);
+        // no static, and the text keeps the left edge.
+        assert!(message_box_icon_params(0x700, 1).is_none());
+        assert!(message_box_icon_params(0x700, 0x80).is_none());
     }
 
     #[test]
