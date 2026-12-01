@@ -1725,6 +1725,7 @@ mod tests {
             saved: Instant::now(),
             shared_dirty: false,
             synced: 0,
+            transactions: Transactions::default(),
         };
         registry.seed_nt();
         let path = split(FONT_SUBSTITUTES);
