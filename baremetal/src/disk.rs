@@ -10,6 +10,7 @@ use alloc::vec::Vec;
 
 pub use otw_vm::fat32;
 
+use crate::lazy_flush::{self, LazyFlush};
 use crate::sync::SpinLock;
 
 pub trait Disk: Send + Sync {
@@ -170,9 +171,46 @@ pub fn register(disk: &Arc<dyn Disk>) {
     DISKS.lock().push(disk.clone());
 }
 
+/// Disks written to, each with when it is next flushed (`lazy_flush`).
+static WRITTEN: SpinLock<Vec<(Arc<dyn Disk>, Arc<LazyFlush>)>> = SpinLock::new(Vec::new());
+
+/// A volume on `disk` asked for what it wrote to reach the medium: it does
+/// a while later, from a task of its own, not while the writer waits.
+fn flush_soon(disk: &Arc<dyn Disk>) {
+    let now = crate::apic::now_us();
+    let first = {
+        let mut written = WRITTEN.lock();
+        let first = written.is_empty();
+        match written.iter().find(|(d, _)| Arc::ptr_eq(d, disk)) {
+            Some((_, flush)) => flush.wrote(now),
+            None => {
+                let flush = Arc::new(LazyFlush::new());
+                flush.wrote(now);
+                written.push((disk.clone(), flush));
+            }
+        }
+        first
+    };
+    if first {
+        crate::sched::spawn(|| loop {
+            crate::sched::sleep_us(lazy_flush::PERIOD_US / 4);
+            let now = crate::apic::now_us();
+            let due: Vec<Arc<dyn Disk>> = WRITTEN.lock().iter().filter(|(_, f)| f.due(now) && f.take()).map(|(d, _)| d.clone()).collect();
+            for disk in due {
+                if let Err(error) = disk.flush() {
+                    crate::log!("OTW kernel: disk {} cannot be flushed: {error}", disk.name());
+                }
+            }
+        });
+    }
+}
+
 /// Have what was written to every disk reach its medium (out of the
 /// disks' caches): before the machine is turned off or restarted.
 pub fn flush_all() {
+    for (_, flush) in WRITTEN.lock().iter() {
+        flush.take();
+    }
     let disks: Vec<Arc<dyn Disk>> = DISKS.lock().clone();
     for disk in disks.iter().filter(|d| d.writable()) {
         match disk.flush() {
@@ -352,7 +390,8 @@ impl fat32::Volume for PartitionVolume {
     }
 
     fn flush(&self) -> Result<(), fat32::Fat32Error> {
-        self.disk.flush().map_err(fat32::Fat32Error::Io)
+        flush_soon(&self.disk);
+        Ok(())
     }
 }
 

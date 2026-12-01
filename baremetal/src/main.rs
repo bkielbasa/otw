@@ -24,6 +24,7 @@ mod heap;
 mod io;
 mod keymap;
 mod latency;
+mod lazy_flush;
 mod load;
 mod intel_net;
 mod net;
