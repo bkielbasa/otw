@@ -3995,6 +3995,49 @@ fn wrap_text(face: &gfx::FontFace, text: &[u8], max_width: i32) -> Vec<u8> {
     out
 }
 
+/// The system icon (IDI_*) a message box of type `kind` shows: MB_ICONHAND
+/// (MB_ICONSTOP, MB_ICONERROR) the stop sign, MB_ICONQUESTION the
+/// question mark, MB_ICONEXCLAMATION (MB_ICONWARNING) the warning
+/// triangle, MB_ICONASTERISK (MB_ICONINFORMATION) the "i".
+fn message_box_icon(kind: u32) -> Option<u32> {
+    match kind & 0xF0 {
+        0x10 => Some(32513), // IDI_HAND
+        0x20 => Some(32514), // IDI_QUESTION
+        0x30 => Some(32515), // IDI_EXCLAMATION
+        0x40 => Some(32516), // IDI_ASTERISK
+        _ => None,
+    }
+}
+
+/// A message box's icon, as Windows makes it: an SS_ICON static (id 20)
+/// with the system icon, at the left of the text. Returns the static (0
+/// for a box without an icon).
+fn add_message_box_icon<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dialog: u32, kind: u32) -> u32 {
+    let Some(id) = message_box_icon(kind) else {
+        return 0;
+    };
+    let icon = user::load_icon(ctx, memory, 0, id);
+    let hwnd = user::create_window(
+        ctx,
+        memory,
+        CreateParams {
+            class: "Static".into(),
+            style: WS_CHILD | WS_VISIBLE | 0x3, // SS_ICON
+            x: 18,
+            y: 16,
+            width: 32,
+            height: 32,
+            parent: dialog,
+            menu: 20,
+            ..CreateParams::default()
+        },
+    );
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        window.control.check = icon;
+    }
+    hwnd
+}
+
 /// Show a modal message box built from standard controls.
 pub fn message_box<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
@@ -4029,7 +4072,7 @@ pub fn message_box<M: GuestMemory + ?Sized>(
     let lines: Vec<&[u8]> = text.split(|b| *b == b'\n').collect();
     let text_w = lines.iter().map(|l| face.text_width(l)).max().unwrap_or(0);
     let text_h = face.height * lines.len() as i32;
-    let icon = kind & 0xF0 != 0;
+    let icon = message_box_icon(kind).is_some();
     let button_row = buttons.len() as i32 * 81 - 6;
     let client_w = (text_w + if icon { 60 } else { 24 } + 12)
         .max(button_row + 24)
@@ -4083,6 +4126,7 @@ pub fn message_box<M: GuestMemory + ?Sized>(
             window.extra.resize(12, 0);
         }
     }
+    add_message_box_icon(ctx, memory, dialog, kind);
     let text_x = if icon { 60 } else { 18 };
     user::create_window(
         ctx,
@@ -5088,6 +5132,38 @@ mod tests {
         stretched.style |= 0x40;
         paint_static_bitmap(&ctx, &mut memory, &stretched, hdc);
         assert_eq!(pixels(&ctx)[4], Some(0xFFFFFF));
+    }
+
+    #[test]
+    fn message_boxes_show_the_icon_their_type_names() {
+        // Issue #97: MB_ICONSTOP and the others left the icon's room empty.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let dialog = 0x700;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+            hwnd: dialog,
+            class: "#32770".into(),
+            style: 0x90C8_0000,
+            visible: true,
+            width: 300,
+            height: 120,
+            ..Default::default()
+        });
+        for (kind, idi) in [(0x10 | 1, 32513), (0x20 | 4, 32514), (0x30, 32515), (0x40, 32516)] {
+            let hwnd = add_message_box_icon(&ctx, &mut memory, dialog, kind);
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(hwnd).expect("an icon static");
+            assert_eq!((window.class.as_str(), window.style & 0x1F, window.parent), ("Static", 3, dialog));
+            assert_eq!((window.x, window.y, window.id), (18, 16, 20));
+            let icon = shared.gui.icons.get(&window.control.check).expect("a system icon");
+            assert_eq!(icon.large.pixels, crate::win32::icon::system_icon(idi).unwrap().large.pixels, "kind {kind:#x}");
+        }
+        // No icon asked for (or MB_USERICON, which this box does not do):
+        // no static.
+        let before = ctx.shared.borrow().gui.windows.len();
+        assert_eq!(add_message_box_icon(&ctx, &mut memory, dialog, 1), 0);
+        assert_eq!(add_message_box_icon(&ctx, &mut memory, dialog, 0x80), 0);
+        assert_eq!(ctx.shared.borrow().gui.windows.len(), before);
     }
 
     #[test]
