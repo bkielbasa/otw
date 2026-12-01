@@ -104,7 +104,11 @@ pub fn profile_report() {
         "OTW kernel: [profile] waits: {} notifications woke {} threads, {} woken by key, {} parks ({} woken)",
         counts[0], counts[1], counts[2], counts[3], counts[4]
     );
-    for (what, counts) in [("pipe data", &otw_vm::win32::kobj::PIPE_WAITS), ("completion packets", &otw_vm::win32::kobj::PORT_WAITS)] {
+    for (what, counts) in [
+        ("pipe data", &otw_vm::win32::kobj::PIPE_WAITS),
+        ("completion packets", &otw_vm::win32::kobj::PORT_WAITS),
+        ("process locks", &otw_vm::kernel::lock::LOCK_WAITS),
+    ] {
         let c: Vec<u64> = counts.iter().map(|c| c.swap(0, core::sync::atomic::Ordering::Relaxed)).collect();
         if c[0] > 0 {
             log!(

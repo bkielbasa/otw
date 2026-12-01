@@ -22,6 +22,20 @@ use std::{
     thread::ThreadId,
 };
 
+/// How long a thread may wait for the lock while others keep taking it
+/// before it is handed the lock (see [`Owner::handoff`]).
+const STARVING: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// A thread waiting for the lock.
+struct Waiter {
+    thread: ThreadId,
+    urgent: bool,
+    /// When it began to wait.
+    since: std::time::Instant,
+    /// What wakes it (each its own: a release wakes the one it means to).
+    wake: Arc<Condvar>,
+}
+
 #[derive(Default)]
 struct Owner {
     thread: Option<ThreadId>,
@@ -36,12 +50,62 @@ struct Owner {
     /// which the user waits on): while one waits, no other thread takes
     /// the lock, however often the program's own threads come back for it.
     urgent: usize,
+    /// The waiting threads, in the order they came.
+    queue: std::collections::VecDeque<Waiter>,
+    /// The thread the lock was given to on its release (it has yet to wake
+    /// up and take it): no other takes it meanwhile. A release hands it to
+    /// an urgent thread, or to the thread that has waited longest once that
+    /// one has waited [`STARVING`]: otherwise a thread coming back for it
+    /// takes it first, again and again, while the woken one is still on
+    /// its way, and with a hundred threads of Firefox doing so its main
+    /// thread waited seconds for the lock (keys and messages piled up: #79).
+    handoff: Option<ThreadId>,
+}
+
+impl Owner {
+    /// Whether `me` must wait (`urgent`: as an urgent thread).
+    fn blocked(&self, me: ThreadId, urgent: bool) -> bool {
+        match (self.thread, self.handoff) {
+            (Some(t), _) => t != me,
+            (None, Some(t)) => t != me,
+            (None, None) => !urgent && self.urgent > 0,
+        }
+    }
+
+    /// The lock was given up: hand it to the waiter that must have it next
+    /// (an urgent one, or one that has waited too long), or wake the one
+    /// that has waited longest to try for it. Returns what wakes it.
+    fn next(&mut self) -> Option<Arc<Condvar>> {
+        let index = self.queue.iter().position(|w| w.urgent).or((!self.queue.is_empty()).then_some(0))?;
+        let waiter = &self.queue[index];
+        if waiter.urgent || waiter.since.elapsed() >= STARVING {
+            self.handoff = Some(waiter.thread);
+        }
+        Some(waiter.wake.clone())
+    }
+}
+
+/// How long threads waited for a process's lock, for the profiler: waits,
+/// the sum and the longest in microseconds, waits over 1 ms, over 5 ms
+/// and over 20 ms (as `kobj::PIPE_WAITS`).
+pub static LOCK_WAITS: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
+
+fn note_lock_wait(waited: std::time::Duration) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let us = waited.as_micros() as u64;
+    LOCK_WAITS[0].fetch_add(1, Relaxed);
+    LOCK_WAITS[1].fetch_add(us, Relaxed);
+    LOCK_WAITS[2].fetch_max(us, Relaxed);
+    for (index, limit) in [(3, 1_000), (4, 5_000), (5, 20_000)] {
+        if us > limit {
+            LOCK_WAITS[index].fetch_add(1, Relaxed);
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct BigLock {
     owner: Mutex<Owner>,
-    free: Condvar,
     /// Whether some thread holds it (what spinning threads look at,
     /// without taking `owner`).
     busy: std::sync::atomic::AtomicBool,
@@ -124,23 +188,28 @@ impl BigLock {
             std::hint::spin_loop();
         }
         let mut owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
-        // Taken by another thread, or left for an urgent one (a thread
-        // holding it already takes it again in any case).
-        let blocked = |owner: &Owner| match owner.thread {
-            Some(t) => t != me,
-            None => !urgent && owner.urgent > 0,
-        };
-        if blocked(&owner) {
+        // Taken by another thread, given to one, or left for an urgent one
+        // (a thread holding it already takes it again in any case).
+        if owner.blocked(me, urgent) {
             let started = std::time::Instant::now();
             let holder = self.doing.load(std::sync::atomic::Ordering::Relaxed);
             let taken_at = self.taken_at.load(std::sync::atomic::Ordering::Relaxed);
+            let wake = Arc::new(Condvar::new());
+            owner.queue.push_back(Waiter { thread: me, urgent, since: started, wake: wake.clone() });
             owner.waiting += 1;
             owner.urgent += usize::from(urgent);
-            while blocked(&owner) {
-                owner = self.free.wait(owner).unwrap_or_else(|p| p.into_inner());
+            while owner.blocked(me, urgent) {
+                owner = wake.wait(owner).unwrap_or_else(|p| p.into_inner());
+            }
+            if let Some(index) = owner.queue.iter().position(|w| w.thread == me) {
+                owner.queue.remove(index);
+            }
+            if owner.handoff == Some(me) {
+                owner.handoff = None;
             }
             owner.waiting -= 1;
             owner.urgent -= usize::from(urgent);
+            note_lock_wait(started.elapsed());
             if let Some(threshold) = long_wait_threshold() {
                 let ms = started.elapsed().as_millis() as u64;
                 if ms >= threshold {
@@ -200,11 +269,8 @@ impl BigLock {
                     }
                 });
             }
-            if owner.urgent > 0 {
-                // The one woken must be the urgent one.
-                self.free.notify_all();
-            } else if owner.waiting > 0 {
-                self.free.notify_one();
+            if let Some(wake) = owner.next() {
+                wake.notify_one();
             }
         }
     }
@@ -423,10 +489,83 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         assert!(!taken.load(std::sync::atomic::Ordering::SeqCst), "took a lock an urgent thread waits for");
         // The urgent thread has had it: the others go on.
-        lock.owner.lock().unwrap().urgent = 0;
-        lock.free.notify_all();
+        {
+            let mut owner = lock.owner.lock().unwrap();
+            owner.urgent = 0;
+            for waiter in &owner.queue {
+                waiter.wake.notify_one();
+            }
+        }
         thread.join().unwrap();
         assert!(taken.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_lock_given_to_a_waiting_thread_is_left_to_it() {
+        // Handed to a thread that has yet to wake up, the lock is free but
+        // not for a thread arriving meanwhile.
+        let lock = BigLock::new();
+        let elsewhere = std::thread::spawn(|| std::thread::current().id()).join().unwrap();
+        lock.owner.lock().unwrap().handoff = Some(elsewhere);
+        let other = lock.clone();
+        let taken = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let thread = {
+            let taken = taken.clone();
+            std::thread::spawn(move || {
+                other.acquire();
+                taken.store(true, std::sync::atomic::Ordering::SeqCst);
+                other.release();
+            })
+        };
+        until(&lock, |o| o.waiting == 1);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(!taken.load(std::sync::atomic::Ordering::SeqCst), "took a lock given to another thread");
+        {
+            let mut owner = lock.owner.lock().unwrap();
+            owner.handoff = None;
+            owner.queue[0].wake.notify_one();
+        }
+        thread.join().unwrap();
+        assert!(taken.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_thread_waits_for_the_lock_only_briefly_while_another_keeps_taking_it() {
+        // Firefox's threads make system calls one after the other: each
+        // gave the lock up and took it again before the thread woken for
+        // it was on a CPU, and the main thread waited seconds for it (keys
+        // reached its window in bursts, the address bar's Ctrl+L came too
+        // late: #79). A thread that has waited a while is handed the lock.
+        let lock = BigLock::new();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let busy = {
+            let (lock, stop) = (lock.clone(), stop.clone());
+            std::thread::spawn(move || {
+                // (For a while at most: a lock never given up would leave
+                // the test waiting for good.)
+                let began = std::time::Instant::now();
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) && began.elapsed() < std::time::Duration::from_secs(3) {
+                    lock.acquire();
+                    let started = std::time::Instant::now();
+                    while started.elapsed() < std::time::Duration::from_micros(200) {
+                        std::hint::spin_loop();
+                    }
+                    lock.release();
+                }
+            })
+        };
+        until(&lock, |o| o.thread.is_some());
+        let mut longest = std::time::Duration::ZERO;
+        for _ in 0..20 {
+            let started = std::time::Instant::now();
+            lock.acquire();
+            longest = longest.max(started.elapsed());
+            lock.release();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        busy.join().unwrap();
+        assert!(longest < std::time::Duration::from_millis(100), "waited {longest:?} for the lock");
     }
 
     #[test]
