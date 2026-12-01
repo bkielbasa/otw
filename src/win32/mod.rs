@@ -34,6 +34,7 @@ pub mod rebar;
 pub mod remote;
 pub mod ntfile;
 pub mod ntnative;
+pub mod keyed;
 pub mod ktm;
 pub mod waits;
 pub mod modern;
@@ -917,6 +918,8 @@ pub struct SharedState {
     pub crt_tables: crate::win32::crt::CrtTables,
     pub ucrt: ucrt::State,
     pub nt: nt::State,
+    /// NT keyed events and the releases kept for their keys.
+    pub keyed: keyed::State,
     pub nt6: nt6::State,
     pub seh: seh64::State,
     pub dwrite: dwrite::State,
@@ -1070,6 +1073,7 @@ impl Default for SharedState {
             crt_tables: crate::win32::crt::CrtTables::default(),
             ucrt: ucrt::State::default(),
             nt: nt::State::default(),
+            keyed: keyed::State::default(),
             nt6: nt6::State::default(),
             seh: seh64::State::default(),
             dwrite: dwrite::State::default(),
@@ -1871,9 +1875,9 @@ pub fn api_set_host(dll: &str) -> Option<&'static str> {
 /// 32-bit programs call too: their arguments are all one slot wide.
 const NT_FOR_32_BIT: &[&str] = &[
     // Waitable timers (with completion routines, `apc`).
+    "CreateWaitableTimerW", "CreateWaitableTimerA", "SetWaitableTimer", "CancelWaitableTimer",
     // .NET's thread pool asks it of its workers.
     "GetThreadIOPendingFlag",
-    "CreateWaitableTimerW", "CreateWaitableTimerA", "SetWaitableTimer", "CancelWaitableTimer",
     "GetFileInformationByHandle", "CreateHardLinkW", "GlobalMemoryStatusEx", "IsWow64Process", "HeapSetInformation",
     "CommandLineToArgvW", "InterlockedFlushSList", "InitializeAcl", "SetSecurityDescriptorOwner",
     "SetSecurityDescriptorGroup", "GetUserPreferredUILanguages", "GetThreadPreferredUILanguages",

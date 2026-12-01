@@ -147,6 +147,11 @@ impl SyncState {
     pub fn set_last_error_of(&mut self, thread: u32, error: u32) {
         self.last_errors.insert(thread, error);
     }
+
+    /// Whether `thread` is off the CPU, waiting.
+    pub fn waits_for_thread(&self, thread: u32) -> bool {
+        self.waits.contains_key(&thread)
+    }
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {

@@ -123,7 +123,10 @@ pub fn lock_range(ctx: &ApiContext, file: u32, start: u64, length: u64, lock: Op
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
-    if let Some(count) = crate::win32::ntfile::arg_count(name).or_else(|| crate::win32::ntnative::arg_count(name)) {
+    if let Some(count) = crate::win32::ntfile::arg_count(name)
+        .or_else(|| crate::win32::ntnative::arg_count(name))
+        .or_else(|| crate::win32::keyed::arg_count(name))
+    {
         return Some(count);
     }
     Some(match name {
@@ -357,6 +360,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     if crate::win32::ntnative::arg_count(name).is_some() {
         return crate::win32::ntnative::call(ctx, memory, name, a);
+    }
+    if crate::win32::keyed::arg_count(name).is_some() {
+        return crate::win32::keyed::call(ctx, memory, name, a);
     }
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
@@ -2249,6 +2255,21 @@ mod tests {
         let (second, mut second_memory) = with_thunks(true);
         // The second process has made other dynamic thunks first.
         let _ = crate::win32::kernel32::dynamic_thunk(&second, "KERNEL32.dll", "GetTickCount");
+        for memory in [&mut first_memory, &mut second_memory] {
+            for (base, _, headers) in crate::kernel::memory::system_images64() {
+                let _ = crate::win32::GuestMemory::write_bytes(memory, base, &headers);
+            }
+        }
+        super::ntdll_exports(&first, &mut first_memory);
+        super::ntdll_exports(&second, &mut second_memory);
+        let base = crate::kernel::memory::KERNEL32_HANDLE64;
+        for name in ["FlushInstructionCache", "GetModuleHandleW", "GetSystemInfo", "VirtualProtect"] {
+            let rva = export_rva(&mut first_memory, base, name);
+            assert!(rva.is_some(), "{name}");
+            assert_eq!(rva, export_rva(&mut second_memory, base, name), "{name}");
+        }
+    }
+
     /// GetProcAddress(`module`, `name`).
     fn proc_address(ctx: &crate::win32::ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, module: u32, name: &str) -> u32 {
         use crate::win32::GuestMemory;
@@ -2257,6 +2278,75 @@ mod tests {
         crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &import, &[module, 0x10400], 0).unwrap().value
     }
 
+    #[test]
+    fn parking_lot_finds_wait_on_address_through_its_api_set() {
+        // Rust's parking_lot (Firefox's xul.dll) picks its thread parker
+        // with GetModuleHandleA("api-ms-win-core-synch-l1-2-0.dll") and
+        // GetProcAddress; with neither that nor NT keyed events it stops
+        // the program ("parking_lot requires either NT Keyed Events
+        // (WinXP+) or WaitOnAddress/WakeByAddress (Win8+)").
+        let (ctx, mut memory) = with_thunks(true);
+        let synch = module_handle(&ctx, &mut memory, "api-ms-win-core-synch-l1-2-0.dll");
+        assert_eq!(synch, crate::kernel::memory::KERNEL32_HANDLE64);
+        for name in ["WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll"] {
+            assert_ne!(proc_address(&ctx, &mut memory, synch, name), 0, "{name}");
+        }
+        // KERNELBASE, where the API set lives on Windows, and without the
+        // extension.
+        assert_eq!(module_handle(&ctx, &mut memory, "KERNELBASE.dll"), synch);
+        assert_eq!(module_handle(&ctx, &mut memory, "api-ms-win-core-synch-l1-2-0"), synch);
+        // A DLL that is not there still is not.
+        assert_eq!(module_handle(&ctx, &mut memory, "no-such-library.dll"), 0);
+        assert_eq!(module_handle(&ctx, &mut memory, "ext-ms-win-no-such-set-l1-1-0.dll"), 0);
+    }
+
+    #[test]
+    fn parking_lot_finds_nt_keyed_events_in_ntdll() {
+        let (ctx, mut memory) = with_thunks(true);
+        let ntdll = module_handle(&ctx, &mut memory, "ntdll.dll");
+        assert_eq!(ntdll, crate::kernel::memory::NTDLL_HANDLE);
+        for name in ["NtCreateKeyedEvent", "NtReleaseKeyedEvent", "NtWaitForKeyedEvent"] {
+            assert_ne!(proc_address(&ctx, &mut memory, ntdll, name), 0, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_lookups_give_the_same_answers_from_every_thread() {
+        // Issue #92: it failed in one thread of many, while modules
+        // loaded. The answers depend on nothing a thread has.
+        use crate::win32::GuestMemory;
+        struct Thread<'a>(&'a mut crate::win32::nt6::testing::Sparse, u32);
+        impl GuestMemory for Thread<'_> {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.0.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 {
+                8
+            }
+            fn current_thread(&self) -> u32 {
+                self.1
+            }
+        }
+        let (ctx, mut memory) = with_thunks(true);
+        let mut answers = Vec::new();
+        for thread in [1, 7, 1, 7] {
+            let mut memory = Thread(&mut memory, thread);
+            let _ = memory.write_bytes(0x100, b"api-ms-win-core-synch-l1-2-0.dll\0");
+            let name = crate::kernel::pe::ImportName::ByName("GetModuleHandleA".into());
+            let synch = crate::win32::dispatch_with_memory(&ctx, &mut memory, "KERNEL32.dll", &name, &[0x100], 0).unwrap().value;
+            let _ = memory.write_bytes(0x10400, b"WaitOnAddress\0");
+            let name = crate::kernel::pe::ImportName::ByName("GetProcAddress".into());
+            let wait = crate::win32::dispatch_with_memory(&ctx, &mut memory, "KERNEL32.dll", &name, &[synch, 0x10400], 0).unwrap().value;
+            answers.push((synch, wait));
+        }
+        assert!(answers.iter().all(|&answer| answer == answers[0] && answer.1 != 0), "{answers:x?}");
+    }
 
     #[test]
     fn no_io_is_ever_pending_for_a_thread() {
@@ -2277,20 +2367,6 @@ mod tests {
         let (ctx, mut memory) = with_thunks(false);
         let kernel32 = module_handle(&ctx, &mut memory, "kernel32.dll");
         assert_ne!(proc_address(&ctx, &mut memory, kernel32, "GetThreadIOPendingFlag"), 0);
-    }
-        for memory in [&mut first_memory, &mut second_memory] {
-            for (base, _, headers) in crate::kernel::memory::system_images64() {
-                let _ = crate::win32::GuestMemory::write_bytes(memory, base, &headers);
-            }
-        }
-        super::ntdll_exports(&first, &mut first_memory);
-        super::ntdll_exports(&second, &mut second_memory);
-        let base = crate::kernel::memory::KERNEL32_HANDLE64;
-        for name in ["FlushInstructionCache", "GetModuleHandleW", "GetSystemInfo", "VirtualProtect"] {
-            let rva = export_rva(&mut first_memory, base, name);
-            assert!(rva.is_some(), "{name}");
-            assert_eq!(rva, export_rva(&mut second_memory, base, name), "{name}");
-        }
     }
 
     #[test]

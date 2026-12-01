@@ -697,9 +697,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 n == requested
                     || n.trim_end_matches(".dll").trim_end_matches(".exe") == requested_base
             }).map(|m| m.image_base);
+            // An API set (api-ms-win-core-synch-l1-2-0.dll, which Rust's
+            // parking_lot asks for) is always there: it is its host DLL.
+            let api_set = || {
+                let set = requested.starts_with("api-ms-win-") || requested_base == "kernelbase";
+                set.then(|| crate::win32::api_set_host(&requested)).flatten().and_then(|host| process_module_handle(ctx, host))
+            };
             match found {
                 Some(base) => ok(base),
-                None => match process_module_handle(ctx, &requested) {
+                None => match process_module_handle(ctx, &requested).or_else(api_set) {
                     Some(handle) => {
                         if matches!(handle, crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64) {
                             crate::win32::nt::ntdll_exports(ctx, memory);
