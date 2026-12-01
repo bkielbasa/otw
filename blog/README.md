@@ -13,6 +13,7 @@ front matter.
 
 ## Posts
 
+- [A thread spinning inside a window procedure, on a scheduler that cannot take it off the CPU](2026-12-01-spinning-inside-a-window-procedure.md) (#59)
 - [Delete on reboot: how NSIS uninstallers clean up after themselves](2026-12-01-delete-on-reboot.md) (#80)
 - [What Firefox's real installer needed: UPX, _EH_prolog, an unquoted space and a newline default](2026-11-30-firefox-installer.md) (#9)
 - [Eight copies of xul.dll: how a 3 GiB machine panicked, and copy-on-write pages fixed it](2026-11-30-copy-on-write-xul.md) (#77)
