@@ -31,7 +31,7 @@ pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {
 }
 
 pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    system().write_file(text(&path), contents.as_ref()).then_some(()).ok_or_else(failed)
+    OPEN.writing(&[text(&path)], || system().write_file(text(&path), contents.as_ref())).then_some(()).ok_or_else(failed)
 }
 
 pub fn create_dir(path: impl AsRef<Path>) -> io::Result<()> {
@@ -64,7 +64,7 @@ pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
 static OPEN: super::super::open_files::OpenFiles = super::super::open_files::OpenFiles::new();
 
 pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
-    system().remove(text(&path)).then(|| OPEN.remove(text(&path))).ok_or_else(not_found)
+    OPEN.writing(&[text(&path)], || system().remove(text(&path))).then(|| OPEN.remove(text(&path))).ok_or_else(not_found)
 }
 
 pub fn remove_dir(path: impl AsRef<Path>) -> io::Result<()> {
@@ -92,7 +92,9 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     if let Some(shared) = OPEN.get(text(&from)) {
         flush_contents(&mut shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner))?;
     }
-    system().rename(text(&from), text(&to)).then(|| OPEN.rename(text(&from), text(&to))).ok_or_else(failed)
+    OPEN.writing(&[text(&from), text(&to)], || system().rename(text(&from), text(&to)))
+        .then(|| OPEN.rename(text(&from), text(&to)))
+        .ok_or_else(failed)
 }
 
 pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
@@ -459,6 +461,7 @@ impl OpenOptions {
         let mut found = true;
         let contents = OPEN
             .open(path.as_str(), || {
+                found = true;
                 system().read_file(path.as_str()).or_else(|| {
                     found = false;
                     (self.create || self.create_new).then(Vec::new)

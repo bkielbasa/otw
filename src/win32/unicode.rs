@@ -1011,7 +1011,9 @@ fn native<M: GuestMemory + ?Sized>(
         }
         "GetFileAttributesExW" => {
             let path = wide_to_ansi(&read_wstr(memory, args[0]));
-            match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(p).ok()) {
+            let paths = crate::win32::crt::Paths::of(ctx);
+            let found = crate::win32::slow::io(ctx, || paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(p).ok()));
+            match found {
                 Err(code) => {
                     set_last_error(ctx, code);
                     0

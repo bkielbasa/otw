@@ -851,10 +851,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             crate::win32::shares::with(|s| s.release(me, Some(p(0))));
             crate::win32::locks::with(|locks| locks.release(me, Some(p(0))));
             kobj::notify();
-            {
+            let file = {
                 let mut shared = ctx.shared.borrow_mut();
-                shared.files.remove(&p(0));
                 shared.file_paths.remove(&p(0));
+                shared.files.remove(&p(0))
+            };
+            // Written back without the process's lock (`slow`).
+            if let Some(file) = file {
+                crate::win32::crt::drop_file(ctx, file);
             }
             if trace(ctx) {
                 eprintln!("[ipc {me}] CloseHandle {:#x}", p(0));
@@ -954,10 +958,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let new = kobj::with(|k| k.create(target, Object::File { file: std::sync::Arc::new(file), path }));
                     crate::win32::shares::with(|s| s.duplicate((me, p(1)), (target, new)));
                     if close_source {
-                        let mut shared = ctx.shared.borrow_mut();
-                        shared.files.remove(&p(1));
-                        shared.file_paths.remove(&p(1));
+                        let closed = {
+                            let mut shared = ctx.shared.borrow_mut();
+                            shared.file_paths.remove(&p(1));
+                            shared.files.remove(&p(1))
+                        };
                         crate::win32::shares::with(|s| s.release(me, Some(p(1))));
+                        drop(closed);
                     }
                     if trace(ctx) {
                         eprintln!("[ipc {me}] DuplicateHandle file {:#x} into {target} = {new:#x}", p(1));

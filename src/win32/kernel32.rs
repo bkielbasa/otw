@@ -838,9 +838,43 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 _ => (false, false, false),
             };
             let op = if write || create || truncate { FileOp::Write } else { FileOp::Read };
-            let host = match crt::resolve(ctx, &path, op) {
-                Ok(host) => host,
-                Err(code) => {
+            let (uses, share) = (crate::win32::shares::uses(access), args[2]);
+            // Found, checked and read (whole, on the bare-metal kernel)
+            // without the process's lock (`slow`); the handle is made
+            // with it, below.
+            enum Failed {
+                Resolve(u32),
+                Missing,
+                Sharing(u32),
+                Open(u32),
+            }
+            let paths = crt::Paths::of(ctx);
+            let null_device = crt::is_null_device(&path);
+            let opened = crate::win32::slow::io(ctx, || {
+                let host = paths.resolve(&path, op).map_err(Failed::Resolve)?;
+                if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                    eprintln!("[file] CreateFile {:?} access {access:#x} disposition {disposition} -> {:?}", String::from_utf8_lossy(&path), host);
+                }
+                if !create && !host.exists() {
+                    return Err(Failed::Missing);
+                }
+                // Share modes (`shares`): checked before the file is
+                // touched (an open that truncates must not, if it may not
+                // open).
+                let share_key = (!host.is_dir()).then(|| host.to_string_lossy().into_owned());
+                if let Some(key) = &share_key {
+                    crate::win32::shares::with(|s| s.check(key, uses, share)).map_err(Failed::Sharing)?;
+                }
+                let file = if null_device {
+                    None
+                } else {
+                    Some(crt::open_host(&host, read, write || create || truncate, create, truncate, must_not_exist).map_err(Failed::Open)?)
+                };
+                Ok((share_key, file))
+            });
+            let opened = match opened {
+                Ok((share_key, file)) => Ok((share_key, file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file)))),
+                Err(Failed::Resolve(code)) => {
                     // A sandboxed process: its broker may open it for it
                     // (through its interception of NtCreateFile).
                     let text = String::from_utf8_lossy(&path).into_owned();
@@ -851,36 +885,20 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     set_error(ctx, code);
                     return ok(INVALID);
                 }
-            };
-            if std::env::var_os("OTW_TRACE_FILES").is_some() {
-                eprintln!("[file] CreateFile {:?} access {access:#x} disposition {disposition} -> {:?}", String::from_utf8_lossy(&path), host);
-            }
-            if !create && !host.exists() {
-                trace_io_path(&path, format_args!("not opened (access {access:#x}, disposition {disposition}): not found"));
-                set_error(ctx, 2);
-                return ok(INVALID);
-            }
-            // Share modes (`shares`): checked before the file is touched
-            // (an open that truncates must not, if it may not open).
-            let share_key = (!host.is_dir()).then(|| host.to_string_lossy().into_owned());
-            let (uses, share) = (crate::win32::shares::uses(access), args[2]);
-            if let Some(key) = &share_key {
-                if let Err(code) = crate::win32::shares::with(|s| s.check(key, uses, share)) {
+                Err(Failed::Missing) => {
+                    trace_io_path(&path, format_args!("not opened (access {access:#x}, disposition {disposition}): not found"));
+                    set_error(ctx, 2);
+                    return ok(INVALID);
+                }
+                Err(Failed::Sharing(code)) => {
                     trace_io_path(&path, format_args!("not opened (access {access:#x}, share {share:#x}): sharing violation"));
                     set_error(ctx, code);
                     return ok(INVALID);
                 }
-            }
-            match crt::open_file(
-                ctx,
-                &path,
-                read,
-                write || create || truncate,
-                create,
-                truncate,
-                must_not_exist,
-            ) {
-                Ok(handle) => {
+                Err(Failed::Open(code)) => Err(code),
+            };
+            match opened {
+                Ok((share_key, handle)) => {
                     if let Some(key) = &share_key {
                         let pid = ctx.shared.borrow().pid;
                         if let Err(code) = crate::win32::shares::with(|s| s.open(key, (pid, handle), uses, share)) {
@@ -1110,7 +1128,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 let found = crt::host_path_in(ctx, &path).is_some_and(|p| p.exists());
                 eprintln!("[file] GetFileAttributes {:?}: {}", String::from_utf8_lossy(&path), if found { "found" } else { "missing" });
             }
-            match crt::resolve(ctx, &path, FileOp::Read).map(|p| std::fs::metadata(p).ok()) {
+            let paths = crt::Paths::of(ctx);
+            match crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).map(|p| std::fs::metadata(p).ok())) {
                 Ok(Some(metadata)) => ok(if metadata.is_dir() { 0x10 } else { 0x20 }),
                 Ok(None) => {
                     set_error(ctx, 2);
@@ -1140,25 +1159,30 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "DeleteFileA" => {
             let path = read_cstr(memory, args[0]);
-            match crt::resolve(ctx, &path, FileOp::Delete) {
-                Ok(host) => {
-                    // Not while a handle that does not share delete has it.
-                    if let Err(code) = crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)) {
-                        trace_io_path(&path, format_args!("not deleted: sharing violation"));
-                        set_error(ctx, code);
-                        return ok(0);
-                    }
-                    let result = std::fs::remove_file(&host);
-                    if std::env::var_os("OTW_TRACE_FILES").is_some() {
-                        eprintln!("[file] DeleteFile {:?} ({host:?}) -> {result:?}", String::from_utf8_lossy(&path));
-                    }
-                    let removed = result.is_ok();
+            // Found, checked and deleted without the process's lock
+            // (`slow`): Ok(deleted), Err((code, a sharing violation)).
+            let paths = crt::Paths::of(ctx);
+            let result = crate::win32::slow::io(ctx, || {
+                let host = paths.resolve(&path, FileOp::Delete).map_err(|code| (code, false))?;
+                // Not while a handle that does not share delete has it.
+                crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)).map_err(|code| (code, true))?;
+                let result = std::fs::remove_file(&host);
+                if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                    eprintln!("[file] DeleteFile {:?} ({host:?}) -> {result:?}", String::from_utf8_lossy(&path));
+                }
+                Ok(result.is_ok())
+            });
+            match result {
+                Ok(removed) => {
                     if !removed {
                         set_error(ctx, 2);
                     }
                     ok(removed as u32)
                 }
-                Err(code) => {
+                Err((code, sharing)) => {
+                    if sharing {
+                        trace_io_path(&path, format_args!("not deleted: sharing violation"));
+                    }
                     set_error(ctx, code);
                     ok(0)
                 }
@@ -1168,37 +1192,36 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let from = read_cstr(memory, args[0]);
             let to = read_cstr(memory, args[1]);
             let from_op = if name == "MoveFileA" { FileOp::Delete } else { FileOp::Read };
-            let done = match (crt::resolve(ctx, &from, from_op), crt::resolve(ctx, &to, FileOp::Write)) {
-                (Err(code), _) | (_, Err(code)) => {
-                    set_error(ctx, code);
-                    false
-                }
-                (Ok(from), Ok(to)) => {
-                    if name == "MoveFileA" {
-                        // The file, and the one it replaces, must allow
-                        // deleting.
-                        let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
-                        let allowed = crate::win32::shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())));
-                        if let Err(code) = allowed {
-                            set_error(ctx, code);
-                            return ok(0);
-                        }
-                        let moved = std::fs::rename(&from, &to).is_ok();
-                        if moved {
-                            crate::win32::shares::with(|s| s.rename(&from_key, &to_key));
-                        } else {
-                            set_error(ctx, crt::move_error(&from, &to));
-                        }
-                        moved
-                    } else {
-                        if args[2] != 0 && to.exists() {
-                            false
-                        } else {
-                            std::fs::copy(from, to).is_ok()
-                        }
+            let moving = name == "MoveFileA";
+            let fail_if_exists = args[2] != 0;
+            // Moved or copied (whole, on the bare-metal kernel) without
+            // the process's lock (`slow`): Ok(done), Err(error code).
+            let paths = crt::Paths::of(ctx);
+            let done = crate::win32::slow::io(ctx, || {
+                let (from, to) = match (paths.resolve(&from, from_op), paths.resolve(&to, FileOp::Write)) {
+                    (Err(code), _) | (_, Err(code)) => return Err(code),
+                    (Ok(from), Ok(to)) => (from, to),
+                };
+                if moving {
+                    // The file, and the one it replaces, must allow
+                    // deleting.
+                    let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
+                    crate::win32::shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))?;
+                    if std::fs::rename(&from, &to).is_err() {
+                        return Err(crt::move_error(&from, &to));
                     }
+                    crate::win32::shares::with(|s| s.rename(&from_key, &to_key));
+                    Ok(true)
+                } else if fail_if_exists && to.exists() {
+                    Ok(false)
+                } else {
+                    Ok(std::fs::copy(from, to).is_ok())
                 }
-            };
+            });
+            let done = done.unwrap_or_else(|code| {
+                set_error(ctx, code);
+                false
+            });
             ok(done as u32)
         }
         "CreateDirectoryA" | "RemoveDirectoryA" => {
@@ -1207,7 +1230,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // (before whether they may make folders in its parent):
             // NSIS makes each folder of a path in turn, and a standard
             // user may not make one in C:\ but finds C:\Users there.
-            if name == "CreateDirectoryA" && crt::resolve(ctx, &path, FileOp::Read).is_ok_and(|host| host.exists()) {
+            let paths = crt::Paths::of(ctx);
+            if name == "CreateDirectoryA" && crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).is_ok_and(|host| host.exists())) {
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
                     eprintln!("[file] {name} {:?} -> already there", String::from_utf8_lossy(&path));
                 }
@@ -1228,9 +1252,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 }
             }
             let op = if name == "CreateDirectoryA" { FileOp::CreateFolder } else { FileOp::Delete };
-            let result = match crt::resolve(ctx, &path, op) {
-                Ok(p) if name == "CreateDirectoryA" => std::fs::create_dir(p),
-                Ok(p) => std::fs::remove_dir(p),
+            let creating = name == "CreateDirectoryA";
+            let result = crate::win32::slow::io(ctx, || {
+                paths.resolve(&path, op).map(|p| if creating { std::fs::create_dir(p) } else { std::fs::remove_dir(p) })
+            });
+            let result = match result {
+                Ok(result) => result,
                 Err(code) => {
                     set_error(ctx, code);
                     return ok(0);
@@ -1301,7 +1328,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     })
                     .unwrap_or_default()
             };
-            let mut entries = list(&host_dir);
+            // (Listed without the process's lock: `slow`.)
+            let mut entries = crate::win32::slow::io(ctx, || list(&host_dir));
             // A virtualized program sees what it put in its virtual store
             // as if it were in the folder.
             if let Some(store) = crt::virtual_dir(ctx, dir) {

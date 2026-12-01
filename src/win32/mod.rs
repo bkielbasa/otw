@@ -72,6 +72,7 @@ pub mod keystate;
 pub mod kobj;
 pub mod locks;
 pub mod shares;
+pub mod slow;
 pub mod ipc;
 pub mod menu;
 pub mod misc;
@@ -1558,6 +1559,8 @@ impl SystemCalls for ApiContext {
     ) -> Option<ApiOutcome> {
         let (dll_in, name_in) = (dll, name);
         let (dll, name) = self.resolve(dll, name)?;
+        // A file call's disk work may run without the process's lock (`slow`).
+        let _file_call = name.as_str().and_then(slow::file_call);
         // Now and then the process tells the others about itself (`procs`).
         procs::tick(self, memory);
         // What its sound has done since (buffers played, events due).

@@ -216,8 +216,35 @@ fn translate(guest: &[u8]) -> Option<(PathBuf, String)> {
 /// a write to a file only the original has, a copy of the original first,
 /// so the program changes its own copy of what was there.
 pub fn resolve(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
-    let token = crate::win32::security::handles::effective(ctx);
-    resolve_as(&token, &absolute(ctx, guest), op)
+    let paths = Paths::of(ctx);
+    // (Matching each component lists its folder: disk work.)
+    crate::win32::slow::io(ctx, || paths.resolve(guest, op))
+}
+
+/// What turning a process's guest paths into host files needs from the
+/// process — who it acts as and its current directory — taken out of it,
+/// so that the disk work can be done without the process's lock (`slow`).
+#[derive(Clone, Debug)]
+pub struct Paths {
+    token: Token,
+    current_dir: Vec<u8>,
+}
+
+impl Paths {
+    pub fn of(ctx: &ApiContext) -> Self {
+        let token = crate::win32::security::handles::effective(ctx);
+        Self { token, current_dir: ctx.shared.borrow().current_dir.clone() }
+    }
+
+    /// [`absolute`] against the process's current directory.
+    pub fn absolute(&self, guest: &[u8]) -> Vec<u8> {
+        absolute_in(&self.current_dir, guest)
+    }
+
+    /// [`resolve`].
+    pub fn resolve(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+        resolve_as(&self.token, &self.absolute(guest), op)
+    }
 }
 
 /// [`resolve`] for a full guest path, as `token` (the shell acting for
@@ -251,6 +278,12 @@ pub fn resolve_as(token: &Token, guest: &[u8], op: FileOp) -> Result<PathBuf, u3
 /// A guest path made absolute against the process's current directory
 /// (`C:\` unless SetCurrentDirectory changed it).
 pub fn absolute(ctx: &ApiContext, guest: &[u8]) -> Vec<u8> {
+    let current = ctx.shared.borrow().current_dir.clone();
+    absolute_in(&current, guest)
+}
+
+/// [`absolute`] against `current` (a current directory).
+fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
     let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
     let has_drive = guest.len() >= 2 && guest[1] == b':';
     if has_drive {
@@ -258,11 +291,10 @@ pub fn absolute(ctx: &ApiContext, guest: &[u8]) -> Vec<u8> {
     }
     if guest.first().is_some_and(|b| *b == b'\\' || *b == b'/') {
         // The root of the current drive.
-        let current = ctx.shared.borrow().current_dir.clone();
         let drive = if current.len() >= 2 && current[1] == b':' { current[..2].to_vec() } else { b"C:".to_vec() };
         return [drive.as_slice(), guest].concat();
     }
-    let mut path = ctx.shared.borrow().current_dir.clone();
+    let mut path = current.to_vec();
     if !path.ends_with(b"\\") {
         path.push(b'\\');
     }
@@ -391,13 +423,29 @@ pub fn open_file(
     must_not_exist: bool,
 ) -> Result<u32, u32> {
     if is_null_device(path) {
-        let mut shared = ctx.shared.borrow_mut();
-        let handle = shared.alloc_handle() | 0x0070_0000;
-        shared.file_paths.insert(handle, NUL_DEVICE.to_vec());
-        return Ok(handle);
+        return Ok(register_null_device(ctx));
     }
     let op = if write || create || truncate { FileOp::Write } else { FileOp::Read };
-    let host = resolve(ctx, path, op)?;
+    let paths = Paths::of(ctx);
+    // The file is read (whole, on the bare-metal kernel) without the
+    // process's lock; the handle is made with it.
+    let file = crate::win32::slow::io(ctx, || {
+        let host = paths.resolve(path, op)?;
+        open_host(&host, read, write, create, truncate, must_not_exist)
+    })?;
+    Ok(register_file(ctx, file))
+}
+
+/// Open a host file (no process state: what `open_file` does without the
+/// process's lock).
+pub fn open_host(
+    host: &std::path::Path,
+    read: bool,
+    write: bool,
+    create: bool,
+    truncate: bool,
+    must_not_exist: bool,
+) -> Result<std::fs::File, u32> {
     if must_not_exist && host.exists() {
         return Err(80); // ERROR_FILE_EXISTS
     }
@@ -407,19 +455,34 @@ pub fn open_file(
         .write(write)
         .create(create && write)
         .truncate(truncate && write);
-    match options.open(&host) {
-        Ok(file) => {
-            let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_handle() | 0x0070_0000;
-            shared.files.insert(handle, file);
-            Ok(handle)
-        }
-        Err(error) => Err(match error.kind() {
-            std::io::ErrorKind::NotFound => 2,
-            std::io::ErrorKind::PermissionDenied => 5,
-            _ => 31,
-        }),
-    }
+    options.open(host).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => 2,
+        std::io::ErrorKind::PermissionDenied => 5,
+        _ => 31,
+    })
+}
+
+/// A new guest handle for an open file.
+pub fn register_file(ctx: &ApiContext, file: std::fs::File) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0070_0000;
+    shared.files.insert(handle, file);
+    handle
+}
+
+/// A new guest handle for the NUL device.
+pub fn register_null_device(ctx: &ApiContext) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0070_0000;
+    shared.file_paths.insert(handle, NUL_DEVICE.to_vec());
+    handle
+}
+
+/// Let go of a file a handle had: what its handles changed is written
+/// back (the whole file, on the bare-metal kernel) without the process's
+/// lock, once the handle is out of the process's tables.
+pub fn drop_file(ctx: &ApiContext, file: std::fs::File) {
+    crate::win32::slow::io(ctx, move || drop(file));
 }
 
 pub fn read_file(ctx: &ApiContext, handle: u32, length: usize) -> Option<Vec<u8>> {
@@ -436,7 +499,13 @@ pub fn read_file(ctx: &ApiContext, handle: u32, length: usize) -> Option<Vec<u8>
     }
     let mut shared = ctx.shared.borrow_mut();
     let file = shared.files.get_mut(&handle)?;
-    let mut buffer = vec![0u8; length.min(64 << 20)];
+    // No more than the file has left: a program reading a small file with
+    // a big buffer does not have that much memory cleared for nothing.
+    let left = match (file.stream_position(), file.metadata()) {
+        (Ok(at), Ok(metadata)) if metadata.is_file() => metadata.len().saturating_sub(at) as usize,
+        _ => length,
+    };
+    let mut buffer = vec![0u8; length.min(left).min(64 << 20)];
     let mut filled = 0;
     while filled < buffer.len() {
         match file.read(&mut buffer[filled..]) {
@@ -492,7 +561,14 @@ pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
     if is_null_handle(ctx, handle) {
         return ctx.shared.borrow_mut().file_paths.remove(&handle).is_some();
     }
-    ctx.shared.borrow_mut().files.remove(&handle).is_some()
+    let file = ctx.shared.borrow_mut().files.remove(&handle);
+    match file {
+        Some(file) => {
+            drop_file(ctx, file);
+            true
+        }
+        None => false,
+    }
 }
 
 // ── C runtime ────────────────────────────────────────────────────────────

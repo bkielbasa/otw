@@ -397,12 +397,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 let from = crate::win32::read_cstr(memory, args[0]);
                 let to = if args[1] == 0 { Vec::new() } else { crate::win32::read_cstr(memory, args[1]) };
                 use crate::win32::security::FileOp;
-                let from_host = crate::win32::crt::resolve(ctx, &from, FileOp::Delete);
                 use crate::win32::shares;
-                let result = match (from_host, to.is_empty()) {
+                let replace = args[2] & MOVEFILE_REPLACE_EXISTING != 0;
+                // Found, checked and moved (what open handles wrote is
+                // written first: the whole file, on the bare-metal kernel)
+                // without the process's lock (`slow`).
+                let paths = crate::win32::crt::Paths::of(ctx);
+                let result = crate::win32::slow::io(ctx, || match (paths.resolve(&from, FileOp::Delete), to.is_empty()) {
                     (Ok(from), true) => shares::with(|s| s.may_delete(&from.to_string_lossy(), None)).and_then(|()| std::fs::remove_file(from).map_err(|_| 5)),
-                    (Ok(from), false) => match crate::win32::crt::resolve(ctx, &to, FileOp::Write) {
-                        Ok(to) if to.exists() && args[2] & MOVEFILE_REPLACE_EXISTING == 0 => Err(183), // ERROR_ALREADY_EXISTS
+                    (Ok(from), false) => match paths.resolve(&to, FileOp::Write) {
+                        Ok(to) if to.exists() && !replace => Err(183), // ERROR_ALREADY_EXISTS
                         Ok(to) => {
                             let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
                             shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))
@@ -412,7 +416,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                         Err(code) => Err(code),
                     },
                     (Err(code), _) => Err(code),
-                };
+                });
                 if let Err(code) = result {
                     ctx.shared.borrow_mut().last_error = code;
                 }

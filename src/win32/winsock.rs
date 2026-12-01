@@ -212,15 +212,15 @@ fn receive_allowed(socket: &UdpSocket, filter: &Filter, program: &str, buffer: &
     }
 }
 
-/// Start a TCP connection: at once with `nonblocking` where the platform
-/// can (the second value: still being made), else made before it returns.
-fn start_connect(address: SocketAddr, nonblocking: bool) -> io::Result<(TcpStream, bool)> {
+/// Start a TCP connection: at once where the platform can (the second
+/// value: still being made; a blocking socket's is waited for by
+/// `connect_waiting`, without the process's lock), else made before it
+/// returns.
+fn start_connect(address: SocketAddr) -> io::Result<(TcpStream, bool)> {
     #[cfg(not(feature = "std"))]
-    if nonblocking {
-        return TcpStream::connect_started(&address).map(|stream| (stream, true));
-    }
-    let _ = nonblocking;
-    TcpStream::connect_timeout(&address, Duration::from_secs(20)).map(|stream| (stream, false))
+    return TcpStream::connect_started(&address).map(|stream| (stream, true));
+    #[cfg(feature = "std")]
+    TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map(|stream| (stream, false))
 }
 
 /// Whether a socket's non-blocking connect is still under way (noting it
@@ -520,6 +520,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     if args.len() < count {
         return None;
     }
+    // A name lookup waits for the name servers: asked here, without the
+    // process's lock (#90), and the call below finds the answer kept.
+    if let Some(host) = looked_up(memory, name, args) {
+        crate::win32::slow::blocking(ctx, || {
+            resolve_host(&host);
+        });
+    }
     if name == "select" {
         return Some(select_waiting(ctx, memory, args, count));
     }
@@ -529,7 +536,55 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     if WAITING_CALLS.contains(&name.as_str()) {
         return Some(waiting_call(ctx, memory, name, args, count));
     }
+    if name == "connect" {
+        let outcome = dispatch_once(ctx, memory, name, args, count)?;
+        return Some(connect_waiting(ctx, memory, args, count, outcome));
+    }
     dispatch_once(ctx, memory, name, args, count)
+}
+
+/// How long a blocking socket's connect waits at most.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// A blocking socket's connect: started (`connect`) without waiting where
+/// the platform can, then waited for here, a millisecond at a time without
+/// the process's lock, so the program's other threads go on meanwhile
+/// (#90).
+fn connect_waiting<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], count: usize, outcome: ApiOutcome) -> ApiOutcome {
+    let waits = ctx.shared.borrow().winsock.sockets.get(&args[0]).is_some_and(|entry| !entry.nonblocking && entry.connecting);
+    if !waits {
+        return outcome;
+    }
+    let started = Instant::now();
+    loop {
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(entry) = shared.winsock.sockets.get_mut(&args[0]) else {
+                return fail(&mut shared.winsock, WSAENOTSOCK, count);
+            };
+            if !still_connecting(entry) {
+                let error = entry.error;
+                if error != 0 {
+                    return fail(&mut shared.winsock, error, count);
+                }
+                post_async(&mut shared, args[0], FD_CONNECT);
+                post_async(&mut shared, args[0], FD_WRITE);
+                return ok(&mut shared.winsock, 0, count);
+            }
+            if started.elapsed() >= CONNECT_TIMEOUT {
+                entry.connecting = false;
+                entry.error = WSAETIMEDOUT;
+                return fail(&mut shared.winsock, WSAETIMEDOUT, count);
+            }
+        }
+        if memory.stopping() {
+            return fail(&mut ctx.shared.borrow_mut().winsock, WSAEINTR, count);
+        }
+        if crate::win32::sync::run_ready_threads(ctx, memory) {
+            continue;
+        }
+        crate::win32::slow::blocking(ctx, || std::thread::sleep(Duration::from_millis(1)));
+    }
 }
 
 /// Calls that wait on a blocking socket (for data, or a connection).
@@ -1427,7 +1482,7 @@ fn connect<M: GuestMemory + ?Sized>(
     // its lock meanwhile) is not held up for the network's round trip.
     let mut connecting = false;
     let result = match kind {
-        SOCK_STREAM => start_connect(address.into(), nonblocking).map(|(stream, pending)| {
+        SOCK_STREAM => start_connect(address.into()).map(|(stream, pending)| {
             connecting = pending;
             let _ = stream.set_nonblocking(nonblocking);
             GuestSocket::TcpStream(stream)
@@ -1940,6 +1995,18 @@ pub fn local_ipv4() -> Option<Ipv4Addr> {
         SocketAddr::V4(address) if !address.ip().is_unspecified() && !address.ip().is_loopback() => Some(*address.ip()),
         _ => None,
     }
+}
+
+/// The host name a lookup call asks for (None: not a lookup, or none).
+fn looked_up<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, args: &[u32]) -> Option<String> {
+    let host = match name {
+        "gethostbyname" => String::from_utf8_lossy(&read_cstr_limited(memory, args[0], 256)).into_owned(),
+        "getaddrinfo" if args[0] != 0 => String::from_utf8_lossy(&read_cstr_limited(memory, args[0], 256)).into_owned(),
+        "GetAddrInfoW" if args[0] != 0 => String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, args[0])),
+        "WSAAsyncGetHostByName" => String::from_utf8_lossy(&read_cstr_limited(memory, args[2], 256)).into_owned(),
+        _ => return None,
+    };
+    (!host.is_empty()).then_some(host)
 }
 
 /// A name's addresses: the hosts file, the DNS cache, the name servers.

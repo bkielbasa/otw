@@ -37,23 +37,60 @@ pub struct Contents {
 
 pub type Shared = Arc<Mutex<Contents>>;
 
+/// How many groups of paths `OpenFiles` counts writes in.
+const WRITE_GROUPS: usize = 64;
+
 /// The files open now, by path in lower case.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct OpenFiles {
     open: Mutex<BTreeMap<String, Weak<Mutex<Contents>>>>,
+    /// Writes to the disk begun and ended, counted by group of paths (a
+    /// path's hash). An open reads a file without `open` locked and keeps
+    /// what it read only if no write to the file was under way when it
+    /// began, and none began meanwhile.
+    begun: [std::sync::atomic::AtomicU64; WRITE_GROUPS],
+    ended: [std::sync::atomic::AtomicU64; WRITE_GROUPS],
+}
+
+impl Default for OpenFiles {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 fn key(path: &str) -> String {
     path.replace('\\', "/").to_lowercase()
 }
 
+/// The group of paths `key` counts its writes in.
+fn group(key: &str) -> usize {
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3));
+    (hash % WRITE_GROUPS as u64) as usize
+}
+
 impl OpenFiles {
     pub const fn new() -> Self {
-        Self { open: Mutex::new(BTreeMap::new()) }
+        Self {
+            open: Mutex::new(BTreeMap::new()),
+            begun: [const { std::sync::atomic::AtomicU64::new(0) }; WRITE_GROUPS],
+            ended: [const { std::sync::atomic::AtomicU64::new(0) }; WRITE_GROUPS],
+        }
     }
 
     fn map(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Weak<Mutex<Contents>>>> {
         self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Writes to `key`'s group begun so far, if none is under way now.
+    fn quiet(&self, key: &str) -> Option<u64> {
+        let group = group(key);
+        let ended = self.ended[group].load(std::sync::atomic::Ordering::SeqCst);
+        let begun = self.begun[group].load(std::sync::atomic::Ordering::SeqCst);
+        (begun == ended).then_some(begun)
+    }
+
+    fn begun(&self, key: &str) -> u64 {
+        self.begun[group(key)].load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The contents of `path` if a handle has it open.
@@ -63,17 +100,64 @@ impl OpenFiles {
 
     /// The contents of `path` for a new handle: those of the handles that
     /// have it open, else what `load` reads (`None`: no such file).
-    pub fn open(&self, path: &str, load: impl FnOnce() -> Option<Vec<u8>>) -> Option<Shared> {
-        let mut map = self.map();
+    ///
+    /// `load` reads the whole file from the disk, which takes a while for
+    /// a big one, and runs without the list of open files locked: every
+    /// other file's open, and every question about an open file's size,
+    /// would wait for it (while their callers hold their processes'
+    /// locks). If another handle opened the file meanwhile, its contents
+    /// win (they may have been written to already); if the file was
+    /// written meanwhile (`writing`), it is read again.
+    pub fn open(&self, path: &str, mut load: impl FnMut() -> Option<Vec<u8>>) -> Option<Shared> {
         let key = key(path);
+        let publish = |map: &mut BTreeMap<String, Weak<Mutex<Contents>>>, data: Vec<u8>| {
+            let shared = Arc::new(Mutex::new(Contents { path: path.into(), data, dirty: false, deleted: false }));
+            map.retain(|_, weak| weak.strong_count() > 0);
+            map.insert(key.clone(), Arc::downgrade(&shared));
+            shared
+        };
+        for _ in 0..3 {
+            if let Some(shared) = self.get(path) {
+                return Some(shared);
+            }
+            let Some(before) = self.quiet(&key) else {
+                // Being written now.
+                std::thread::yield_now();
+                continue;
+            };
+            let data = load();
+            let mut map = self.map();
+            if let Some(shared) = map.get(&key).and_then(Weak::upgrade) {
+                return Some(shared);
+            }
+            if self.begun(&key) == before {
+                return data.map(|data| publish(&mut map, data));
+            }
+        }
+        // Written again and again: read with the list locked (no other
+        // open of it can come in between).
+        let mut map = self.map();
         if let Some(shared) = map.get(&key).and_then(Weak::upgrade) {
             return Some(shared);
         }
-        let data = load()?;
-        let shared = Arc::new(Mutex::new(Contents { path: path.into(), data, dirty: false, deleted: false }));
-        map.retain(|_, weak| weak.strong_count() > 0);
-        map.insert(key, Arc::downgrade(&shared));
-        Some(shared)
+        load().map(|data| publish(&mut map, data))
+    }
+
+    /// Run `write`, which writes the files at `paths` on the disk (written
+    /// back, renamed, deleted), so that an open reading one of them
+    /// meanwhile reads it again (`open`).
+    pub fn writing<R>(&self, paths: &[&str], write: impl FnOnce() -> R) -> R {
+        let mut groups: Vec<usize> = paths.iter().map(|path| group(&key(path))).collect();
+        groups.sort_unstable();
+        groups.dedup();
+        for &group in &groups {
+            self.begun[group].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        let result = write();
+        for &group in &groups {
+            self.ended[group].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        result
     }
 
     /// `from` was renamed `to`: its open handles now write to `to`, and an
@@ -133,6 +217,80 @@ mod tests {
         let again = files.open("/C/a.txt", || Some(b"new".to_vec())).unwrap();
         assert_eq!(lock(&again).data, b"new");
         assert!(files.open("/C/missing.txt", || None).is_none());
+    }
+
+    #[test]
+    fn a_file_is_read_without_the_list_of_open_files_locked() {
+        // Reading a big file takes a while: another thread asking about
+        // an open file meanwhile (GetFileSize, metadata) does not wait for
+        // it (#89). Here the read itself asks, which would wait for good
+        // with the list locked.
+        let files = Arc::new(OpenFiles::new());
+        let other = files.open("/C/open.txt", || Some(b"open".to_vec())).unwrap();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        {
+            let files = files.clone();
+            std::thread::spawn(move || {
+                let big = files.open("/C/big.bin", || {
+                    assert!(files.get("/C/open.txt").is_some());
+                    Some(vec![7; 1000])
+                });
+                done_tx.send(big.map(|b| b.lock().unwrap().data.len())).unwrap();
+            });
+        }
+        let read = done_rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the read waited for the list of open files");
+        assert_eq!(read, Some(1000));
+        drop(other);
+    }
+
+    #[test]
+    fn an_open_while_another_opens_the_same_file_shares_its_contents() {
+        // Two threads open one file at once: the one that comes second
+        // takes what the first published (perhaps written to already),
+        // not its own copy.
+        let files = OpenFiles::new();
+        let mut inner = None;
+        let outer = files
+            .open("/C/places.sqlite", || {
+                inner = files.open("/C/places.sqlite", || Some(b"first".to_vec()));
+                lock(inner.as_ref().unwrap()).data.push(b'!');
+                Some(b"second".to_vec())
+            })
+            .unwrap();
+        assert!(Arc::ptr_eq(&outer, inner.as_ref().unwrap()));
+        assert_eq!(lock(&outer).data, b"first!");
+    }
+
+    #[test]
+    fn a_file_written_while_it_was_read_is_read_again() {
+        // A handle's contents written back (closed) while another open
+        // was reading the file: what that open read may be the old file.
+        let files = OpenFiles::new();
+        let mut reads = 0;
+        let mut disk = b"old".to_vec();
+        let opened = files
+            .open("/C/prefs.js", || {
+                reads += 1;
+                let read = disk.clone();
+                if reads == 1 {
+                    files.writing(&["/C/PREFS.JS"], || disk = b"new".to_vec());
+                }
+                Some(read)
+            })
+            .unwrap();
+        assert_eq!(reads, 2);
+        assert_eq!(lock(&opened).data, b"new");
+        // Another file's write does not make it read again (unless the
+        // two happen to count their writes together).
+        drop(opened);
+        let mut reads = 0;
+        let other = (0..).map(|n| format!("/C/other{n}.txt")).find(|p| group(&key(p)) != group(&key("/C/prefs.js"))).unwrap();
+        files.open("/C/prefs.js", || {
+            reads += 1;
+            files.writing(&[other.as_str()], || ());
+            Some(Vec::new())
+        });
+        assert_eq!(reads, 1);
     }
 
     #[test]

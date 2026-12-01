@@ -1,0 +1,459 @@
+//! Slow work of a program's call — files read or written whole on the
+//! disk, a name asked of the name servers — done without the process's
+//! lock (#89, #90).
+//!
+//! Every call a program makes runs with its process's lock
+//! (`kernel::lock`), so the subsystem stays single-threaded. On the
+//! bare-metal kernel the files of drive C: are read and written whole, and
+//! opening, closing (writing back), renaming or deleting a big file took
+//! up to two seconds; a name lookup waits for the name servers. Every
+//! other thread of the process waited for the lock meanwhile, Firefox's
+//! main thread among them (its keys and messages piled up: #79).
+//!
+//! A call that does such work does it in three steps:
+//! 1. with the lock, it takes what the work needs out of the process's
+//!    state (its token and current directory: [`crate::win32::crt::Paths`]);
+//! 2. without it, it does the work ([`io`], [`blocking`]); the work is a
+//!    `Send` closure, so it cannot reach the process's state (`Rc`,
+//!    `RefCell`): only its own copies and what is shared between
+//!    processes anyway (the drive, the share modes, the name cache);
+//! 3. with the lock again, it publishes the result (a new handle in the
+//!    process's tables).
+//!
+//! The work runs without the lock only when nothing of the process is in
+//! use (no borrow of its state is held across the call: then it keeps the
+//! lock, as before), and only in the calls named in [`file_call`] for files
+//! (others, such as LoadLibrary, may rely on nothing changing under them
+//! while they read a file). What another thread changes meanwhile is
+//! looked at again when the lock is back: a handle closed in between is
+//! simply not there any more, a file another thread opened in between
+//! makes the share check fail as it would have before. The per-call
+//! state the process keeps for the thread making the call (its last
+//! error, which thread it is) is put back, since another thread's call
+//! may have set it meanwhile.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::cell::Cell;
+
+use super::{ApiContext, SharedState};
+
+thread_local! {
+    /// How deep this host thread is in calls named in `file_call`.
+    static FILE_CALL: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The calls whose file work may run without the process's lock: those
+/// that open, close, rename, delete, list or ask about files by name.
+const FILE_CALLS: &[&str] = &[
+    "CreateFileA",
+    "CreateFileW",
+    "CreateFile2",
+    "OpenFile",
+    "_lopen",
+    "_lcreat",
+    "CloseHandle",
+    "_lclose",
+    "MoveFileA",
+    "MoveFileW",
+    "MoveFileExA",
+    "MoveFileExW",
+    "MoveFileWithProgressA",
+    "MoveFileWithProgressW",
+    "ReplaceFileA",
+    "ReplaceFileW",
+    "CopyFileA",
+    "CopyFileW",
+    "CopyFileExA",
+    "CopyFileExW",
+    "DeleteFileA",
+    "DeleteFileW",
+    "CreateDirectoryA",
+    "CreateDirectoryW",
+    "CreateDirectoryExA",
+    "CreateDirectoryExW",
+    "RemoveDirectoryA",
+    "RemoveDirectoryW",
+    "GetFileAttributesA",
+    "GetFileAttributesW",
+    "GetFileAttributesExA",
+    "GetFileAttributesExW",
+    "SetFileAttributesA",
+    "SetFileAttributesW",
+    "FindFirstFileA",
+    "FindFirstFileW",
+    "FindFirstFileExA",
+    "FindFirstFileExW",
+    "PathFileExistsA",
+    "PathFileExistsW",
+    "NtCreateFile",
+    "NtOpenFile",
+    "NtClose",
+    "NtDeleteFile",
+    "NtQueryAttributesFile",
+    "NtQueryFullAttributesFile",
+    "NtSetInformationFile",
+    "ZwCreateFile",
+    "ZwOpenFile",
+    "ZwClose",
+    "ZwDeleteFile",
+    "ZwQueryAttributesFile",
+    "ZwQueryFullAttributesFile",
+    "ZwSetInformationFile",
+];
+
+/// While it lives, the thread is in one of [`FILE_CALLS`].
+pub struct Scope(());
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        FILE_CALL.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
+
+/// A scope for a call a program made, if it is one of the file calls
+/// whose disk work may run without the process's lock.
+pub fn file_call(name: &str) -> Option<Scope> {
+    FILE_CALLS.contains(&name).then(|| {
+        FILE_CALL.with(|depth| depth.set(depth.get() + 1));
+        Scope(())
+    })
+}
+
+/// Run `f`, a file call's disk work, without the process's lock when in
+/// one of the file calls (`file_call`) and nothing of the process is in
+/// use; with it otherwise.
+pub fn io<R>(ctx: &ApiContext, f: impl FnOnce() -> R + Send) -> R {
+    if FILE_CALL.with(Cell::get) == 0 {
+        return f();
+    }
+    blocking(ctx, f)
+}
+
+/// Run `f`, slow work that touches nothing of the process's (it is
+/// `Send`: it cannot), without the process's lock unless something of the
+/// process is in use; whatever the call. For a caller that knows its
+/// work cannot change what the call relies on (a name lookup).
+pub fn blocking<R>(ctx: &ApiContext, f: impl FnOnce() -> R + Send) -> R {
+    // A borrow held across the call: another thread must not get at it.
+    if ctx.shared.try_borrow_mut().is_err() || ctx.modules.try_borrow_mut().is_err() {
+        return f();
+    }
+    let saved = CallState::of(&ctx.shared.borrow());
+    let result = crate::kernel::lock::released(|| {
+        #[cfg(test)]
+        RELEASED.with(|r| r.borrow_mut().push(!crate::kernel::lock::holding()));
+        f()
+    });
+    saved.restore(&mut ctx.shared.borrow_mut());
+    result
+}
+
+/// What the process keeps about the call being made, for the thread
+/// making it: another thread's call, made while this one's work ran
+/// without the lock, sets it to its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CallState {
+    current_thread: u32,
+    last_error: u32,
+    in_service: bool,
+}
+
+impl CallState {
+    pub fn of(shared: &SharedState) -> Self {
+        Self { current_thread: shared.current_thread, last_error: shared.last_error, in_service: shared.nt.in_service }
+    }
+
+    pub fn restore(self, shared: &mut SharedState) {
+        shared.current_thread = self.current_thread;
+        shared.last_error = self.last_error;
+        shared.nt.in_service = self.in_service;
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For each piece of work `blocking` ran: whether without the lock.
+    static RELEASED: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What `blocking` did on this thread since the last time asked: for each
+/// piece of work, whether it ran without the lock.
+#[cfg(test)]
+pub fn take_released() -> Vec<bool> {
+    RELEASED.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
+/// For tests of the calls: `ctx`'s process as the bare-metal kernel has
+/// it (a lock, held by this thread, that knows when the process's state
+/// is in use).
+#[cfg(test)]
+pub mod testing {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    use crate::kernel::lock::{BigLock, Hold};
+    use crate::win32::{ApiContext, SharedState};
+    use std::cell::RefCell;
+
+    fn in_use(state: usize) -> bool {
+        unsafe { &*(state as *const RefCell<SharedState>) }.try_borrow_mut().is_err()
+    }
+
+    /// In the system for `ctx`'s process (until the hold goes), in a call
+    /// named `call`.
+    pub fn enter(ctx: &ApiContext, call: &str) -> (Hold, Option<super::Scope>) {
+        let lock = BigLock::new();
+        lock.set_in_use_check(in_use, std::rc::Rc::as_ptr(&ctx.shared) as usize);
+        let hold = Hold::new(&lock);
+        super::take_released();
+        (hold, super::file_call(call))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn file_work_runs_without_the_lock_only_in_a_file_call() {
+        let ctx = ApiContext::default();
+        let (_hold, scope) = testing::enter(&ctx, "CreateFileW");
+        assert!(scope.is_some());
+        assert_eq!(io(&ctx, || 5), 5);
+        assert_eq!(take_released(), [true]);
+        drop(scope);
+        // Not a file call: LoadLibrary reads files too, but relies on its
+        // modules not changing while it does.
+        assert!(file_call("LoadLibraryW").is_none());
+        io(&ctx, || ());
+        assert!(take_released().is_empty());
+        assert!(crate::kernel::lock::holding());
+    }
+
+    #[test]
+    fn file_work_keeps_the_lock_while_the_state_is_borrowed() {
+        let ctx = ApiContext::default();
+        let (_hold, _scope) = testing::enter(&ctx, "CloseHandle");
+        let shared = ctx.shared.borrow();
+        assert!(io(&ctx, crate::kernel::lock::holding));
+        drop(shared);
+        let modules = ctx.modules.borrow();
+        assert!(io(&ctx, crate::kernel::lock::holding));
+        drop(modules);
+        assert!(!io(&ctx, crate::kernel::lock::holding));
+    }
+
+    #[test]
+    fn the_calls_own_state_comes_back_after_work_without_the_lock() {
+        // Thread 7's call (last error 32) gives the lock up; thread 9's
+        // call sets its own meanwhile; thread 7 goes on with its own.
+        let mut shared = SharedState::default();
+        shared.current_thread = 7;
+        shared.last_error = 32;
+        let saved = CallState::of(&shared);
+        shared.current_thread = 9;
+        shared.last_error = 0;
+        shared.nt.in_service = true;
+        saved.restore(&mut shared);
+        assert_eq!((shared.current_thread, shared.last_error, shared.nt.in_service), (7, 32, false));
+    }
+
+    #[test]
+    fn a_lookup_runs_without_the_lock_in_any_call() {
+        let ctx = ApiContext::default();
+        let (_hold, _scope) = testing::enter(&ctx, "gethostbyname");
+        assert!(!blocking(&ctx, crate::kernel::lock::holding));
+        assert!(crate::kernel::lock::holding());
+    }
+}
+
+/// The calls, each with its disk work done without the lock: what they
+/// find, refuse and make is what they did with it held.
+#[cfg(test)]
+mod call_tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::kernel::pe::ImportName;
+    use crate::win32::nt6::testing::Sparse;
+    use crate::win32::GuestMemory;
+    use std::path::PathBuf;
+
+    /// A test's own drive C:.
+    struct Drive(PathBuf);
+
+    impl Drive {
+        fn new(tag: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("otw-slow-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("Profile")).unwrap();
+            crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+            Self(root)
+        }
+    }
+
+    impl Drop for Drive {
+        fn drop(&mut self) {
+            crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const PATH: u32 = 0x1000;
+    const OTHER: u32 = 0x1400;
+    const DATA: u32 = 0x2000;
+
+    /// Make the call a program makes, as the bare-metal kernel runs it
+    /// (its own thread holding the process's lock); its value, and
+    /// whether its work ran without the lock each time it did some.
+    fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> (u32, Vec<bool>) {
+        let (_hold, _scope) = testing::enter(ctx, name);
+        let value = crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        assert!(crate::kernel::lock::holding(), "{name} returned without the lock");
+        (value, take_released())
+    }
+
+    fn text(memory: &mut Sparse, va: u32, text: &str) {
+        memory.write_bytes(va, format!("{text}\0").as_bytes());
+    }
+
+    fn last_error(ctx: &ApiContext) -> u32 {
+        ctx.shared.borrow().last_error
+    }
+
+    #[test]
+    fn a_file_is_opened_and_written_back_without_the_lock() {
+        // Firefox's IndexedDB and SQLite files: opening one read it whole,
+        // closing it wrote it whole, with every other thread of Firefox
+        // waiting for the lock (#89).
+        let drive = Drive::new("open");
+        std::fs::write(drive.0.join("Profile/prefs.js"), b"user_pref(1);").unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        text(&mut memory, PATH, "C:\\PROFILE\\PREFS.JS");
+        // GENERIC_READ | GENERIC_WRITE, no sharing, OPEN_EXISTING.
+        let (handle, released) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0xC000_0000, 0, 0, 3, 0x80, 0]);
+        assert_ne!(handle, u32::MAX);
+        assert_eq!(released, [true], "found and read without the lock (once)");
+        assert_eq!(last_error(&ctx), 0);
+        assert_eq!(ctx.shared.borrow().file_paths.get(&handle).map(Vec::as_slice), Some(b"C:\\PROFILE\\PREFS.JS".as_slice()));
+        // Its share mode was taken when it was published: another open
+        // is refused (ERROR_SHARING_VIOLATION), its work done without the
+        // lock too.
+        let (refused, released) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0x8000_0000, 1, 0, 3, 0x80, 0]);
+        assert_eq!((refused, last_error(&ctx), released.as_slice()), (u32::MAX, 32, [true].as_slice()));
+        // Written (in memory), then written back as the handle closes.
+        assert_eq!(crate::win32::crt::seek_file(&ctx, handle, 0, 0), Some(0));
+        assert_eq!(crate::win32::crt::write_file(&ctx, handle, b"user_pref(2);"), Some(13));
+        let (closed, released) = call(&ctx, &mut memory, "CloseHandle", &[handle]);
+        assert_eq!(closed, 1);
+        assert!(released.contains(&true), "written back without the lock");
+        assert!(!ctx.shared.borrow().files.contains_key(&handle));
+        assert_eq!(std::fs::read(drive.0.join("Profile/prefs.js")).unwrap(), b"user_pref(2);");
+        // Closed, it no longer holds its share: the file opens again.
+        let (again, _) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0x8000_0000, 1, 0, 3, 0x80, 0]);
+        assert_ne!(again, u32::MAX);
+    }
+
+    #[test]
+    fn what_a_file_call_finds_without_the_lock_is_reported_as_before() {
+        let drive = Drive::new("errors");
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        // Not there (OPEN_EXISTING): ERROR_FILE_NOT_FOUND.
+        text(&mut memory, PATH, "C:\\Profile\\missing.sqlite");
+        let (handle, released) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0x8000_0000, 3, 0, 3, 0x80, 0]);
+        assert_eq!((handle, last_error(&ctx), released.as_slice()), (u32::MAX, 2, [true].as_slice()));
+        // CREATE_NEW over a file that is there: ERROR_FILE_EXISTS.
+        std::fs::write(drive.0.join("Profile/there.txt"), b"x").unwrap();
+        text(&mut memory, PATH, "C:\\Profile\\there.txt");
+        let (handle, _) = call(&ctx, &mut memory, "CreateFileA", &[PATH, 0x4000_0000, 0, 0, 1, 0x80, 0]);
+        assert_eq!((handle, last_error(&ctx)), (u32::MAX, 80));
+        // Attributes: a folder, a file, nothing.
+        text(&mut memory, PATH, "C:\\Profile");
+        assert_eq!(call(&ctx, &mut memory, "GetFileAttributesA", &[PATH]), (0x10, vec![true]));
+        text(&mut memory, PATH, "C:\\Profile\\there.txt");
+        assert_eq!(call(&ctx, &mut memory, "GetFileAttributesA", &[PATH]).0, 0x20);
+        text(&mut memory, PATH, "C:\\Profile\\gone.txt");
+        assert_eq!(call(&ctx, &mut memory, "GetFileAttributesA", &[PATH]).0, u32::MAX);
+        assert_eq!(last_error(&ctx), 2);
+        memory.write_bytes(PATH, &crate::win32::nt6::testing::wide("C:\\Profile\\there.txt"));
+        let (found, released) = call(&ctx, &mut memory, "GetFileAttributesExW", &[PATH, 0, DATA]);
+        assert_eq!((found, released.as_slice()), (1, [true].as_slice()));
+        assert_eq!(memory.read_u32(DATA + 32), Some(1), "its size");
+    }
+
+    #[test]
+    fn folders_are_made_listed_and_files_moved_and_deleted_without_the_lock() {
+        let drive = Drive::new("folders");
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        text(&mut memory, PATH, "C:\\Profile\\storage");
+        assert_eq!(call(&ctx, &mut memory, "CreateDirectoryA", &[PATH, 0]), (1, vec![true, true]));
+        assert!(drive.0.join("Profile/storage").is_dir());
+        // There already: ERROR_ALREADY_EXISTS.
+        assert_eq!(call(&ctx, &mut memory, "CreateDirectoryA", &[PATH, 0]).0, 0);
+        assert_eq!(last_error(&ctx), 183);
+        for name in ["1", "2", "3"] {
+            std::fs::write(drive.0.join("Profile/storage").join(name), name).unwrap();
+        }
+        text(&mut memory, PATH, "C:\\Profile\\storage\\*");
+        let (search, released) = call(&ctx, &mut memory, "FindFirstFileA", &[PATH, DATA]);
+        assert_ne!(search, u32::MAX);
+        assert!(!released.is_empty() && released.iter().all(|r| *r), "{released:?}");
+        assert_eq!(ctx.shared.borrow().finds[&search].entries.len(), 3);
+        // MoveFileEx (MOVEFILE_REPLACE_EXISTING) over a file there.
+        text(&mut memory, PATH, "C:\\Profile\\storage\\1");
+        text(&mut memory, OTHER, "C:\\Profile\\storage\\2");
+        assert_eq!(call(&ctx, &mut memory, "MoveFileExA", &[PATH, OTHER, 1]), (1, vec![true]));
+        assert_eq!(std::fs::read(drive.0.join("Profile/storage/2")).unwrap(), b"1");
+        assert!(!drive.0.join("Profile/storage/1").exists());
+        // Without MOVEFILE_REPLACE_EXISTING: ERROR_ALREADY_EXISTS, nothing moved.
+        text(&mut memory, PATH, "C:\\Profile\\storage\\3");
+        assert_eq!(call(&ctx, &mut memory, "MoveFileExA", &[PATH, OTHER, 0]).0, 0);
+        assert_eq!(last_error(&ctx), 183);
+        assert!(drive.0.join("Profile/storage/3").exists());
+        // Deleted; a file open without FILE_SHARE_DELETE is not.
+        assert_eq!(call(&ctx, &mut memory, "DeleteFileA", &[PATH]), (1, vec![true]));
+        assert!(!drive.0.join("Profile/storage/3").exists());
+        let (open, _) = call(&ctx, &mut memory, "CreateFileA", &[OTHER, 0x8000_0000, 1, 0, 3, 0x80, 0]);
+        assert_ne!(open, u32::MAX);
+        assert_eq!(call(&ctx, &mut memory, "DeleteFileA", &[OTHER]), (0, vec![true]));
+        assert_eq!(last_error(&ctx), 32);
+        call(&ctx, &mut memory, "CloseHandle", &[open]);
+        assert_eq!(call(&ctx, &mut memory, "DeleteFileA", &[OTHER]).0, 1);
+    }
+
+    #[test]
+    fn a_name_is_looked_up_without_the_lock() {
+        // gethostbyname waited for the name servers with the lock held:
+        // Firefox's threads waited up to 400 ms behind it (#90).
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        text(&mut memory, PATH, "192.0.2.7");
+        let (_hold, _scope) = testing::enter(&ctx, "gethostbyname");
+        let hostent = crate::win32::winsock::dispatch(&ctx, &mut memory, &ImportName::ByName("gethostbyname".into()), &[PATH]).unwrap().value;
+        assert_eq!(take_released(), [true]);
+        assert_ne!(hostent, 0);
+        // hostent: name, aliases, type 2 (AF_INET) and length 4, list.
+        assert_eq!(memory.read_u32(hostent + 8), Some(0x0004_0002));
+        let list = memory.read_u32(hostent + 12).unwrap();
+        let first = memory.read_u32(list).unwrap();
+        assert_eq!(memory.read_bytes(first, 4).unwrap(), [192, 0, 2, 7]);
+        // Not a lookup: nothing done without the lock.
+        crate::win32::winsock::dispatch(&ctx, &mut memory, &ImportName::ByName("WSAGetLastError".into()), &[]);
+        assert!(take_released().is_empty());
+    }
+}
