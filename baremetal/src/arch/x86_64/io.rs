@@ -41,41 +41,26 @@ fn serial_write(byte: u8) {
     }
 }
 
+pub fn serial_write_str(s: &str) {
+    for byte in s.bytes() {
+        if byte == b'\n' {
+            serial_write(b'\r');
+        }
+        serial_write(byte);
+    }
+}
+
 pub struct Serial;
 
 impl fmt::Write for Serial {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        for byte in s.bytes() {
-            if byte == b'\n' {
-                serial_write(b'\r');
-            }
-            serial_write(byte);
-        }
+        serial_write_str(s);
         Ok(())
     }
 }
 
-static LOG_BUSY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
-/// Write a line to the log, whole (CPUs take turns; one that waits long,
-/// as an interrupt handler on the CPU writing would, goes ahead).
-pub fn log_line(args: fmt::Arguments<'_>) {
-    use core::sync::atomic::Ordering;
-    let mut spins = 0u32;
-    while LOG_BUSY.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() && spins < 20_000_000 {
-        spins += 1;
-        core::hint::spin_loop();
-    }
-    let _ = fmt::Write::write_fmt(&mut Serial, format_args!("{args}\n"));
-    LOG_BUSY.store(false, Ordering::Release);
-}
-
-#[macro_export]
-macro_rules! log {
-    ($($arg:tt)*) => {{
-        $crate::io::log_line(format_args!($($arg)*));
-    }};
-}
+#[allow(unused_imports)]
+pub use crate::console::{log_line, Input};
 
 // ── PS/2 controller ──
 
@@ -170,19 +155,6 @@ pub fn ps2_set_lights(lights: u8) {
 /// The PS/2 mouse has a wheel (and sends 4-byte packets).
 pub fn ps2_mouse_wheel() -> bool {
     MOUSE_WHEEL.load(core::sync::atomic::Ordering::Acquire)
-}
-
-pub enum Input {
-    /// A scan code (set 1) from the keyboard (PS/2 or USB).
-    Key(u8),
-    /// A byte of a PS/2 mouse packet.
-    Mouse(u8),
-    /// A USB mouse moved (y grows downwards), turned its wheel (notches,
-    /// positive away from the user; `pan`: to the right) or its buttons
-    /// (bit 0 left, 1 right, 2 middle) changed.
-    Pointer { dx: i32, dy: i32, wheel: i32, pan: i32, buttons: u8 },
-    /// A USB tablet's pointer is at (x, y), 0..=0x7FFF across the screen.
-    Tablet { x: u16, y: u16, wheel: i32, pan: i32, buttons: u8 },
 }
 
 /// The next byte from the keyboard or mouse: from what the interrupt

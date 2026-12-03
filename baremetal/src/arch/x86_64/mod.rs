@@ -7,6 +7,10 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::log;
 
+mod switch;
+#[allow(unused_imports)]
+pub use switch::{otw_switch, otw_task_entry, init_task_stack};
+
 // ── Segments ──
 
 pub const KERNEL_CODE: u16 = 0x08;
@@ -582,6 +586,16 @@ pub fn rdtsc() -> u64 {
 }
 
 pub use crate::paging::{load_page_attributes, map_device, page_table_root};
+
+#[allow(dead_code)]
+pub fn dma_wmb() {
+    core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
+}
+
+#[allow(dead_code)]
+pub fn dma_rmb() {
+    core::sync::atomic::fence(core::sync::atomic::Ordering::Acquire);
+}
 
 /// Wait `ms` milliseconds by the time-stamp counter (interrupts may be
 /// off).

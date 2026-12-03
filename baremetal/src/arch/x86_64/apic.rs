@@ -60,7 +60,7 @@ pub fn enable_on_this_cpu() {
     write(SPURIOUS, 0x100 | arch::SPURIOUS_VECTOR as u32);
 }
 
-pub fn init_boot_cpu() {
+pub fn init_boot_cpu(_machine: &crate::acpi::Machine) {
     let x2 = arch::cpuid(1, 0)[2] & (1 << 21) != 0;
     X2APIC.store(x2, Ordering::Relaxed);
     let base = read_msr(0x1B) & 0x000F_FFFF_FFFF_F000;

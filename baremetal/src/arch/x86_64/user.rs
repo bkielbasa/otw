@@ -171,15 +171,11 @@ pub fn run(regs: &mut UserRegs) {
     let task = crate::sched::current();
     // The task's program: its memory and thread block (it may have run
     // on another CPU, or another program ran here).
-    unsafe {
-        let cr3: u64;
-        core::arch::asm!("mov {}, cr3", out(reg) cr3);
-        if task.cr3 != 0 && task.cr3 != cr3 {
-            core::arch::asm!("mov cr3, {}", in(reg) task.cr3);
-        }
-        if task.compat {
-            core::arch::asm!("mov fs, {0:x}", in(reg) arch::USER_DATA as u64);
-        }
+    if task.cr3 != 0 {
+        crate::paging::activate_root_if_needed(task.cr3);
+    }
+    if task.compat {
+        unsafe { core::arch::asm!("mov fs, {0:x}", in(reg) arch::USER_DATA as u64) };
     }
     arch::write_msr(0xC000_0100, task.fs_base);
     arch::write_msr(0xC000_0101, task.gs_base);

@@ -15,13 +15,17 @@ extern crate alloc;
 mod acpi;
 mod acpi_tables;
 mod ahci;
+#[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/apic.rs")]
 mod apic;
+#[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/mod.rs")]
 mod arch;
 mod bluetooth;
+mod console;
 mod desktop;
 mod disk;
 mod hda;
 mod heap;
+#[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/io.rs")]
 mod io;
 mod keymap;
 mod latency;
@@ -31,9 +35,11 @@ mod intel_net;
 mod net;
 mod nic;
 mod nvme;
+#[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/paging.rs")]
 mod paging;
 mod pci;
 mod power;
+#[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/process.rs")]
 mod process;
 mod profile;
 mod ps2mouse;
@@ -41,14 +47,18 @@ mod protection;
 mod realtek_net;
 mod sched;
 mod screen;
+#[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/smp.rs")]
 mod smp;
 mod sync;
 mod system;
 mod uefi;
 mod update;
 mod vga;
+#[cfg(target_arch = "x86_64")]
+#[path = "arch/x86_64/umip.rs"]
 mod umip;
 mod usb;
+#[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/user.rs")]
 mod user;
 mod virtio_net;
 
@@ -251,7 +261,8 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
         reclaimed >> 20
     );
 
-    apic::init_boot_cpu();
+    let machine = acpi::parse(info.rsdp);
+    apic::init_boot_cpu(&machine);
     arch::register_tss(tss);
     sched::init_this_cpu(false);
     apic::start_timer(1000);
@@ -268,7 +279,6 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
         let xcr0 = if cr4 & (1 << 18) != 0 { unsafe { core::arch::x86_64::_xgetbv(0) } } else { 0 };
         log!("OTW kernel: CR4 {cr4:#x}, XCR0 {xcr0:#x}");
     }
-    let machine = acpi::parse(info.rsdp);
     if info.trampoline != 0 && machine.cpus.len() > 1 {
         smp::start_others(&machine.cpus, info.trampoline);
     }
