@@ -72,6 +72,7 @@ impl Port {
                 return Err("the disk stayed busy");
             }
         }
+        arch::dma_wmb();
         set(r + 0x38, 1); // issue slot 0
         let deadline = apic::now_us() + 5_000_000;
         loop {
@@ -89,6 +90,7 @@ impl Port {
         if get(r + 0x20) & 1 != 0 {
             return Err("the disk reported an error");
         }
+        arch::dma_rmb();
         Ok(())
     }
 }
@@ -129,6 +131,7 @@ pub fn probe(device: &pci::Device) -> Vec<Arc<dyn Disk>> {
         set(r + 0x08, port.received.address() as u32);
         set(r + 0x0C, (port.received.address() >> 32) as u32);
         set(r + 0x30, u32::MAX); // clear errors
+        arch::dma_wmb();
         set(r + 0x18, get(r + 0x18) | 0x10); // receive FISes
         set(r + 0x18, get(r + 0x18) | 0x01); // start
         // IDENTIFY DEVICE: the size (LBA48 sectors) and model.

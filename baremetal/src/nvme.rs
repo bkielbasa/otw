@@ -85,6 +85,7 @@ impl Controller {
             }
         }
         queue.tail = (queue.tail + 1) % QUEUE;
+        arch::dma_wmb();
         let doorbell = registers + 0x1000 + (2 * queue.id as u64) * (4 << stride);
         unsafe { write_volatile(doorbell as *mut u32, queue.tail as u32) };
         let deadline = apic::now_us() + 5_000_000;
@@ -92,6 +93,7 @@ impl Controller {
             let entry = unsafe { (queue.completion.pointer as *const u32).add(queue.head * 4) };
             let status = unsafe { read_volatile(entry.add(3)) };
             if (status >> 16) & 1 == queue.phase {
+                arch::dma_rmb();
                 queue.head = (queue.head + 1) % QUEUE;
                 if queue.head == 0 {
                     queue.phase ^= 1;
@@ -179,6 +181,7 @@ pub fn probe(device: &pci::Device) -> Option<Nvme> {
     controller.set32(0x24, ((QUEUE as u32 - 1) << 16) | (QUEUE as u32 - 1));
     controller.set64(0x28, controller.admin.submission.address());
     controller.set64(0x30, controller.admin.completion.address());
+    arch::dma_wmb();
     controller.set32(0x14, 1 | (6 << 16) | (4 << 20)); // enable; 64-byte commands, 16-byte completions
     if !wait_ready(&controller, true) {
         log!("OTW kernel: NVMe controller did not start");

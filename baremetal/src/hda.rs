@@ -94,13 +94,14 @@ impl Controller {
         let write = (regs.r16(hda::CORBWP) as usize & 0xFF) + 1;
         let write = write % self.corb_entries;
         unsafe { core::ptr::write_volatile((self.corb.pointer as *mut u32).add(write), command) };
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        crate::arch::dma_wmb();
         regs.w16(hda::CORBWP, write as u16);
         loop {
             let entries = self.rirb_entries;
             if !wait_for(20_000, || regs.r16(hda::RIRBWP) as usize & 0xFF != self.rirb_read) {
                 return None;
             }
+            crate::arch::dma_rmb();
             self.rirb_read = (self.rirb_read + 1) % entries;
             let at = self.rirb_read * 8;
             let bytes: [u8; 8] = unsafe { core::ptr::read_volatile(self.rirb.pointer.add(at) as *const [u8; 8]) };
@@ -148,6 +149,7 @@ impl Output {
         regs.w8(at + sd::CTL + 2, STREAM << 4);
         // Silence to start with, as far ahead as the buffer is kept.
         let output = Self { regs, at, ring, _list: list, write: AHEAD };
+        crate::arch::dma_wmb();
         regs.w8(at + sd::CTL, sd::CTL_RUN as u8);
         output
     }
@@ -181,7 +183,7 @@ impl Output {
             core::ptr::copy_nonoverlapping(bytes.as_ptr(), self.ring.pointer.add(self.write), first);
             core::ptr::copy_nonoverlapping(bytes[first..].as_ptr(), self.ring.pointer, need - first);
         }
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        crate::arch::dma_wmb();
         self.write = (self.write + need) % RING;
     }
 }

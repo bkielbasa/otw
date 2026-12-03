@@ -92,6 +92,9 @@ pub struct BootInfo {
     /// The GPT GUID of the partition the kernel was loaded from (the EFI
     /// system partition where the screen mode is kept), if known.
     pub boot_partition: Option<[u8; 16]>,
+    /// Seconds since 1970 from UEFI RuntimeServices->GetTime before
+    /// ExitBootServices, or 0.
+    pub boot_unix_time: u64,
 }
 
 /// A region of the firmware's memory map.
@@ -262,6 +265,7 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
     );
 
     let machine = acpi::parse(info.rsdp);
+    pci::init(&machine.mcfg);
     apic::init_boot_cpu(&machine);
     arch::register_tss(tss);
     sched::init_this_cpu(false);
@@ -413,6 +417,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     // A kernel update waiting: try it (this returns only to boot this
     // kernel).
     update::at_boot(image, system);
+    uefi::connect_pci_controllers(system);
 
     let mut gop: *mut c_void = null_mut();
     let status = ((*boot).locate_protocol)(&uefi::GRAPHICS_OUTPUT_GUID, null_mut(), &mut gop);
@@ -431,6 +436,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     let mode = &*(*gop).mode;
     let mode_info = &*mode.info;
     let rsdp = uefi::find_acpi(system);
+    let boot_unix_time = uefi::boot_unix_time(system);
 
     // The memory map, in a buffer on the stack; ExitBootServices needs the
     // key of the latest map, so read it again right before.
@@ -496,6 +502,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         modes,
         mode_count,
         boot_partition,
+        boot_unix_time,
     };
     (info, regions, count)
 }
