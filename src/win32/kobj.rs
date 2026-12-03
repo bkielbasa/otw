@@ -177,8 +177,9 @@ pub struct Kernel {
     packets: HashMap<u32, Vec<Packet>>,
     /// Each process's slot in window handles (see [`window_process`]).
     slots: HashMap<u32, u32>,
-    /// The windows there are, each with its process.
-    windows: HashMap<u32, u32>,
+    /// The windows there are, each with its process and the thread that
+    /// made it (0: not known yet, the process's first thread).
+    windows: HashMap<u32, (u32, u32)>,
     next_slot: u32,
     /// Window messages for windows of each process, from other processes.
     pub inbox: HashMap<u32, VecDeque<crate::win32::xmsg::Message>>,
@@ -479,7 +480,7 @@ impl Kernel {
         }
         // What was sent to its windows goes unanswered; they are gone.
         crate::win32::xmsg::process_ended(self, pid);
-        self.windows.retain(|_, owner| *owner != pid);
+        self.windows.retain(|_, (owner, _)| *owner != pid);
         // A screen mode it showed and did not keep goes with it.
         crate::win32::adapter::process_ended(pid);
         // So does what it asked SetThreadExecutionState for.
@@ -562,12 +563,26 @@ impl Kernel {
 
     /// The process a window belongs to (None: no such window).
     pub fn window_process(&self, hwnd: u32) -> Option<u32> {
-        self.windows.get(&hwnd).copied()
+        self.windows.get(&hwnd).map(|&(pid, _)| pid)
+    }
+
+    /// The thread that made a window (None: no such window, or its thread
+    /// not noted).
+    pub fn window_thread(&self, hwnd: u32) -> Option<u32> {
+        self.windows.get(&hwnd).map(|&(_, thread)| thread).filter(|&thread| thread != 0)
     }
 
     /// A window `pid` made.
     pub fn add_window(&mut self, hwnd: u32, pid: u32) {
-        self.windows.insert(hwnd, pid);
+        self.windows.insert(hwnd, (pid, 0));
+    }
+
+    /// Note which thread made window `hwnd` (its process's
+    /// `GetWindowThreadProcessId` answer to other processes).
+    pub fn set_window_thread(&mut self, hwnd: u32, thread: u32) {
+        if let Some(entry) = self.windows.get_mut(&hwnd) {
+            entry.1 = thread;
+        }
     }
 
     /// Process `pid` ended with what is left of the scripted input it was
@@ -603,7 +618,7 @@ impl Kernel {
 
     /// The processes that have windows.
     pub fn window_owners(&self) -> Vec<u32> {
-        let mut pids: Vec<u32> = self.windows.values().copied().collect();
+        let mut pids: Vec<u32> = self.windows.values().map(|&(pid, _)| pid).collect();
         pids.sort_unstable();
         pids.dedup();
         pids

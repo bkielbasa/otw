@@ -2053,6 +2053,11 @@ pub fn create_window<M: GuestMemory + ?Sized>(
         }
         hwnd
     };
+    // Other processes' GetWindowThreadProcessId names this thread (#111).
+    let thread = memory.current_thread();
+    if thread != 0 {
+        crate::win32::kobj::with(|k| k.set_window_thread(hwnd, thread));
+    }
 
     // CREATESTRUCT in guest memory, in the process's layout, followed by
     // the CBT_CREATEWND that points to it.
@@ -2152,9 +2157,10 @@ pub fn window_owner(ctx: &ApiContext, hwnd: u32) -> (u32, u32) {
     }
     let me = shared.pid;
     drop(shared);
-    match crate::win32::kobj::with(|k| k.window_process(hwnd).filter(|&pid| pid != me && k.running(pid))) {
-        // (Its first thread: thread ids are system-wide, `tid`.)
-        Some(pid) => (pid, crate::win32::tid::first_thread(pid)),
+    // The thread that made it (#111), as its process noted it; thread ids
+    // are system-wide (`tid`).
+    match crate::win32::kobj::with(|k| k.window_process(hwnd).filter(|&pid| pid != me && k.running(pid)).map(|pid| (pid, k.window_thread(hwnd)))) {
+        Some((pid, thread)) => (pid, thread.unwrap_or_else(|| crate::win32::tid::first_thread(pid))),
         None => (0, 0),
     }
 }
@@ -7535,7 +7541,7 @@ mod tests {
         let (owner, other) = (receiver.shared.borrow().pid, sender.shared.borrow().pid);
         assert_eq!(xmsg::other_process(&sender, hwnd), Some(owner));
         assert_eq!(xmsg::other_process(&receiver, hwnd), None, "its own window");
-        assert_eq!(window_owner(&sender, hwnd), (owner, crate::win32::tid::first_thread(owner)), "another process's window: its first thread");
+        assert_eq!(window_owner(&sender, hwnd), (owner, crate::win32::tid::first_thread(owner)), "its thread not noted: the first thread");
         assert_eq!(window_owner(&receiver, hwnd), (owner, 2));
         let send = |message, wparam| Message { id: 0, from: other, thread: 1, hwnd, message, wparam, lparam: 0, wide: false, kind: Kind::Sent, data: None };
         let id = xmsg::deliver_to(owner, send(PBM_SETPOS, 40));
@@ -7552,6 +7558,38 @@ mod tests {
         deliver_sent(&receiver, &mut thread2);
         assert_eq!(xmsg::take_answer(id).map(|r| r.result), Some(40));
         assert!(receiver.shared.borrow().gui.sent.is_empty() && receiver.shared.borrow().gui.remote.is_empty());
+    }
+
+    #[test]
+    fn another_process_is_told_the_thread_that_made_a_window() {
+        // Issue #111: a window made by a second thread of process B (an
+        // installer's progress window, Firefox's windows): process A's
+        // GetWindowThreadProcessId named B's first thread.
+        let (b, a) = crate::win32::kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let maker = ApiContext {
+            procs: std::rc::Rc::new([(PROGRESS_PROC, "OTW_ProgressProc".to_string())].into_iter().collect()),
+            builtin: std::rc::Rc::new([("OTW_ProgressProc".to_string(), PROGRESS_PROC)].into_iter().collect()),
+            ..ApiContext::default()
+        };
+        maker.shared.borrow_mut().pid = b;
+        let asker = ApiContext::default();
+        asker.shared.borrow_mut().pid = a;
+        let first = crate::win32::tid::first_thread(b);
+        let second = crate::win32::tid::new_thread(b);
+        let params = |class: &str| CreateParams { class: class.into(), title: b"Progress".to_vec(), style: WS_POPUP, width: 100, height: 20, ..CreateParams::default() };
+        let mut on_second = Sparse(Default::default(), second);
+        let hwnd = create_window(&maker, &mut on_second, params("msctls_progress32"));
+        assert_ne!(hwnd, 0);
+        assert_eq!(window_owner(&asker, hwnd), (b, second), "the thread that made it");
+        assert_eq!(window_owner(&maker, hwnd), (b, second), "its own process agrees");
+        let mut on_first = Sparse(Default::default(), first);
+        let main = create_window(&maker, &mut on_first, params("msctls_progress32"));
+        assert_eq!(window_owner(&asker, main), (b, first));
+        // A window whose thread was not noted: the process's first thread.
+        let unnoted = crate::win32::kobj::window_slot(b) << crate::win32::kobj::HWND_SLOT_SHIFT | 0x7FF0;
+        crate::win32::kobj::with(|k| k.add_window(unnoted, b));
+        assert_eq!(window_owner(&asker, unnoted), (b, first));
+        crate::win32::kobj::with(|k| k.end(b, 0));
     }
 
     #[test]
