@@ -3447,6 +3447,9 @@ mod shell32 {
                         ctx.shared.borrow_mut().last_error = error;
                     }
                     value
+                } else if crate::win32::assoc::unopened_url(&file) {
+                    ctx.shared.borrow_mut().last_error = 1155; // ERROR_NO_ASSOCIATION
+                    31 // SE_ERR_NOASSOC
                 } else {
                     42
                 }

@@ -837,6 +837,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 info.set(memory, 14, if mask & 0x40 != 0 { process } else { 0 });
                 return ok(1);
             }
+            if crate::win32::assoc::unopened_url(&file) {
+                info.set(memory, 8, 31); // SE_ERR_NOASSOC
+                ctx.shared.borrow_mut().last_error = 1155; // ERROR_NO_ASSOCIATION
+                return ok(0);
+            }
             eprintln!(
                 "[shell] ShellExecuteEx {} {} {} (only programs are started)",
                 String::from_utf8_lossy(&verb),

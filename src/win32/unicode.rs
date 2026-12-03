@@ -1468,6 +1468,10 @@ fn native<M: GuestMemory + ?Sized>(
                 }
                 return ok(value);
             }
+            if crate::win32::assoc::unopened_url(file.as_bytes()) {
+                ctx.shared.borrow_mut().last_error = 1155; // ERROR_NO_ASSOCIATION
+                return ok(31); // SE_ERR_NOASSOC
+            }
             eprintln!("[shell] ShellExecute {operation:?} {file:?} (only programs are started)");
             42 // > 32: success
         }
