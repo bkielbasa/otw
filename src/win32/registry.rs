@@ -51,6 +51,9 @@ struct Key {
     name: String,
     subkeys: Vec<Key>,
     values: Vec<Value>,
+    /// When the key or one of its values last changed (a FILETIME; 0:
+    /// not known), as `RegQueryInfoKey` reports it.
+    written: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -370,7 +373,9 @@ fn split(path: &str) -> Vec<String> {
 
 fn root_path(key: u32) -> Option<Vec<String>> {
     Some(split(match key {
-        0x8000_0000 => "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes",
+        // A view, not a key: the user's classes over the machine's
+        // (`classes_view`).
+        0x8000_0000 => CLASSES_ROOT,
         0x8000_0001 => return Some(current_user()),
         0x8000_0002 => "HKEY_LOCAL_MACHINE",
         0x8000_0003 => "HKEY_USERS",
@@ -510,8 +515,21 @@ impl Registry {
         self.saved = Instant::now();
     }
 
-    /// Note a change to the key at `path` (or to one of its values).
+    /// Note a change to the key at `path` (or to one of its values): its
+    /// last write time is now (a deleted key's parent's, as on Windows).
     fn changed(&mut self, path: &[String]) {
+        let now = crate::win32::clock::now_filetime();
+        let mut at = path;
+        loop {
+            if let Some(key) = self.root.find_mut(at) {
+                if !at.is_empty() {
+                    key.written = now;
+                }
+                break;
+            }
+            let Some((_, parent)) = at.split_last() else { break };
+            at = parent;
+        }
         self.dirty = true;
         GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.shared_dirty |= is_shared(path);
@@ -720,6 +738,12 @@ pub fn create_key(path: &str) {
     });
 }
 
+/// When the key at `path` last changed (a FILETIME), if it is there.
+pub fn last_write(path: &str) -> Option<u64> {
+    let path = canonical(path);
+    with(|r| r.root.find(&path).map(|k| k.written))
+}
+
 /// Whether a key exists.
 pub fn key_exists(path: &str) -> bool {
     let path = canonical(path);
@@ -770,7 +794,8 @@ fn canonical(path: &str) -> Vec<String> {
         "HKEY_USERS" | "HKU" => 0x8000_0003,
         _ => return parts,
     };
-    let mut full = root_path(root).unwrap_or_default();
+    // The subsystem's own lookups read the machine's classes.
+    let mut full = if root == 0x8000_0000 { split(MACHINE_CLASSES) } else { root_path(root).unwrap_or_default() };
     full.extend(parts.drain(1..));
     full
 }
@@ -897,6 +922,10 @@ fn format(root: &Key) -> String {
     fn walk(key: &Key, path: &str, out: &mut String) {
         if !path.is_empty() {
             out.push_str(&format!("\r\n[{path}]\r\n"));
+            // A comment to other readers of REGEDIT4 files.
+            if key.written != 0 {
+                out.push_str(&format!("{LAST_WRITE}{:016x}\r\n", key.written));
+            }
             for value in &key.values {
                 let name = if value.name.is_empty() {
                     "@".to_owned()
@@ -951,6 +980,9 @@ fn format_data(value: &Value) -> String {
     }
 }
 
+/// The comment line after a key's name that holds its last write time.
+const LAST_WRITE: &str = ";LastWrite=";
+
 fn parse(text: &str) -> Key {
     let mut root = Key::default();
     let mut current: Option<Vec<String>> = None;
@@ -974,6 +1006,12 @@ fn parse(text: &str) -> Key {
         let Some(path) = &current else {
             continue;
         };
+        if let Some(hex) = line.strip_prefix(LAST_WRITE) {
+            if let (Some(key), Ok(time)) = (root.find_mut(path), u64::from_str_radix(hex.trim(), 16)) {
+                key.written = time;
+            }
+            continue;
+        }
         let Some((name, data)) = parse_value(line) else {
             continue;
         };
@@ -1037,7 +1075,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match base {
         "RegCloseKey" | "RegFlushKey" => 1,
         "RegDeleteKey" | "RegDeleteValue" | "RegDeleteTree" => 2,
-        "RegOpenKey" | "RegCreateKey" => 3,
+        "RegOpenKey" | "RegCreateKey" | "RegRenameKey" => 3,
         "RegQueryValue" | "RegEnumKey" => 4,
         "RegOpenKeyEx" | "RegSetValue" | "RegNotifyChangeKeyValue" => 5,
         "RegQueryValueEx" | "RegSetValueEx" | "RegSetKeyValue" => 6,
@@ -1155,7 +1193,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     if args.len() < count {
         return None;
     }
-    let wide = name.ends_with('W');
+    // RegRenameKey has only a Unicode form.
+    let wide = name.ends_with('W') || name == "RegRenameKey";
     let base = name.strip_suffix('A').or_else(|| name.strip_suffix('W')).unwrap_or(name);
     let token = crate::win32::security::handles::effective(ctx);
     set_current_user(&token.hkcu());
@@ -1240,9 +1279,43 @@ fn call_transacted<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, pid: 
     status
 }
 
+/// `HKEY_CLASSES_ROOT`'s handles name keys under this pseudo root.
+const CLASSES_ROOT: &str = "HKEY_CLASSES_ROOT";
+const MACHINE_CLASSES: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
+
+/// A key under `HKEY_CLASSES_ROOT` as Windows (2000 on) merges it: the
+/// user's (`HKCU\Software\Classes\X`) and the machine's
+/// (`HKLM\SOFTWARE\Classes\X`), in that order. None for other keys.
+/// Firefox registers its classes in the user's when it may not write the
+/// machine's, and then looks them up through `HKEY_CLASSES_ROOT`.
+fn classes_view(token: &Token, path: &[String]) -> Option<(Vec<String>, Vec<String>)> {
+    if !path.first().is_some_and(|root| root.eq_ignore_ascii_case(CLASSES_ROOT)) {
+        return None;
+    }
+    let mut user = token.hkcu();
+    user.extend(["Software", "Classes"].map(String::from));
+    let mut machine = split(MACHINE_CLASSES);
+    user.extend(path[1..].iter().cloned());
+    machine.extend(path[1..].iter().cloned());
+    Some((user, machine))
+}
+
+/// How many of `path`'s parts below `root` (its first `root` parts) are
+/// keys that are there.
+fn depth_there(path: &[String], root: usize) -> usize {
+    with(|r| (root..=path.len()).rev().find(|&n| r.root.find(&path[..n]).is_some()).map_or(0, |n| n - root))
+}
+
 /// Where a write to the key at `path` goes, if the token allows it: the
-/// key itself, or its copy in the virtual store.
+/// key itself, or its copy in the virtual store. Under
+/// `HKEY_CLASSES_ROOT`: the user's classes when the key (or the most of
+/// its path) is theirs, else the machine's, as Windows decides it.
 fn write_target(token: &Token, path: &[String]) -> Result<Vec<String>, u32> {
+    if let Some((user, machine)) = classes_view(token, path) {
+        let (user_root, machine_root) = (user.len() - (path.len() - 1), machine.len() - (path.len() - 1));
+        let (in_user, in_machine) = (depth_there(&user, user_root), depth_there(&machine, machine_root));
+        return if in_user > 0 && in_user >= in_machine { write_target(token, &user) } else { write_target(token, &machine) };
+    }
     match access::registry(token, RegOp::Write, path) {
         Decision::Allow => Ok(path.to_vec()),
         Decision::Deny => Err(ACCESS_DENIED),
@@ -1251,12 +1324,21 @@ fn write_target(token: &Token, path: &[String]) -> Result<Vec<String>, u32> {
 }
 
 fn may_read(token: &Token, path: &[String]) -> bool {
+    if let Some((user, machine)) = classes_view(token, path) {
+        return may_read(token, &user) || may_read(token, &machine);
+    }
     access::registry(token, RegOp::Read, path) != Decision::Deny
 }
 
 /// The keys a read of `path` looks at, the one that wins first: the
-/// virtual store's copy (for a virtualized process), then the key.
+/// virtual store's copy (for a virtualized process), then the key; under
+/// `HKEY_CLASSES_ROOT`, the user's classes, then the machine's.
 fn read_paths(token: &Token, path: &[String]) -> Vec<Vec<String>> {
+    if let Some((user, machine)) = classes_view(token, path) {
+        let mut paths = vec![user];
+        paths.extend(read_paths(token, &machine));
+        return paths;
+    }
     let mut paths = Vec::new();
     if let Some(store) = access::registry_virtual_path(token, path) {
         paths.push(store);
@@ -1455,6 +1537,50 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide
                     SUCCESS
                 }
                 None => NOT_FOUND,
+            })
+        }
+        // RegRenameKey(key, subkey, new name): the key (or its subkey)
+        // takes the new name; handles to it and under it follow it.
+        // Firefox renames an association key around its UserChoice write.
+        "RegRenameKey" => {
+            let path = sub_path(memory, args[1]);
+            let new_name = read_name(memory, args[2], true);
+            if new_name.is_empty() || new_name.contains('\\') {
+                return INVALID_PARAMETER;
+            }
+            let target = match write_target(token, &path) {
+                Ok(target) => target,
+                Err(code) => return code,
+            };
+            if target.len() < 3 {
+                return INVALID_PARAMETER;
+            }
+            let (_, parent) = target.split_last().expect("a key under a root");
+            with(|r| {
+                let Some(parent_key) = r.root.find_mut(parent) else {
+                    return NOT_FOUND;
+                };
+                let last = target.last().expect("a key under a root");
+                if !last.eq_ignore_ascii_case(&new_name) && parent_key.child(&new_name).is_some() {
+                    return ACCESS_DENIED;
+                }
+                let Some(key) = parent_key.child_mut(last) else {
+                    return NOT_FOUND;
+                };
+                key.name = new_name.clone();
+                // Handles name keys by path (the key's own, or its
+                // virtual-store copy's).
+                for prefix in [&path, &target] {
+                    for handle_path in r.handles.values_mut() {
+                        if handle_path.len() >= prefix.len() && handle_path.iter().zip(prefix.iter()).all(|(a, b)| a.eq_ignore_ascii_case(b)) {
+                            handle_path[prefix.len() - 1] = new_name.clone();
+                        }
+                    }
+                }
+                let mut new_path = target.clone();
+                *new_path.last_mut().expect("a key") = new_name;
+                r.changed(&new_path);
+                SUCCESS
             })
         }
         "RegDeleteValue" => {
@@ -1659,7 +1785,8 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide
                 }
             }
             if args[11] != 0 {
-                let _ = memory.write_bytes(args[11], &[0; 8]);
+                let written = with(|r| paths.iter().find_map(|p| r.root.find(p)).map_or(0, |k| k.written));
+                let _ = memory.write_bytes(args[11], &written.to_le_bytes());
             }
             SUCCESS
         }
@@ -2288,5 +2415,99 @@ mod tests {
             assert!(crate::win32::has_implementation("ktmw32.dll", &import(name)), "{name}");
         }
         assert!(crate::win32::has_implementation("ADVAPI32.dll", &import("RegCreateKeyTransactedW")));
+    }
+
+    #[test]
+    fn keys_keep_their_last_write_time_for_reg_query_info_key() {
+        let root = drive("written");
+        let mut app = Calls::new(user(1000, false));
+        let before = crate::win32::clock::now_filetime();
+        let key = app.create(HKCU, "Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice").unwrap();
+        assert_eq!(app.set(key, "ProgId", "FirefoxURL-1"), SUCCESS);
+        // RegQueryInfoKey's last argument: the FILETIME of the last write.
+        let mut args = [0u32; 12];
+        args[0] = key;
+        args[11] = 0x40;
+        assert_eq!(call(&mut app.memory, &app.token, "RegQueryInfoKey", true, &args), SUCCESS);
+        let reported = u64::from_le_bytes(app.memory.read_bytes(0x40, 8).unwrap().try_into().unwrap());
+        assert!(reported >= before && reported <= crate::win32::clock::now_filetime(), "{reported:#x}");
+        // It is kept in the registry's file (a comment line REGEDIT4
+        // readers skip).
+        let mut tree = Key::default();
+        let path = split("HKEY_USERS\\S\\UserChoice");
+        tree.create(&path);
+        tree.find_mut(&path).unwrap().written = 0x01dd_82ff_df6d_4ed0;
+        let text = format(&tree);
+        assert!(text.contains(";LastWrite=01dd82ffdf6d4ed0"), "{text}");
+        assert_eq!(parse(&text), tree);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn hkey_classes_root_is_the_users_classes_over_the_machines() {
+        const HKCR: u32 = 0x8000_0000;
+        let root = drive("classes");
+        // The machine's .html (an installer, elevated).
+        let mut admin = Calls::new(user(1000, true));
+        let key = admin.create(HKLM, "SOFTWARE\\Classes\\.html").unwrap();
+        assert_eq!(admin.set(key, "", "htmlfile"), SUCCESS);
+        // Firefox, unelevated, may not write the machine's classes...
+        let mut firefox = Calls::new(user(1000, false));
+        assert_eq!(firefox.create(HKCR, "FirefoxURL-1\\shell\\open\\command"), Err(ACCESS_DENIED));
+        // ...so it registers its class in the user's.
+        let key = firefox.create(HKCU, "Software\\Classes\\FirefoxURL-1\\shell\\open\\command").unwrap();
+        assert_eq!(firefox.set(key, "", "\"C:\\ff\\firefox.exe\" -osint -url \"%1\""), SUCCESS);
+        // Through HKEY_CLASSES_ROOT it sees both.
+        let key = firefox.open(HKCR, "FirefoxURL-1\\shell\\open\\command", 1).unwrap();
+        assert_eq!(firefox.get(key, "").as_deref(), Some("\"C:\\ff\\firefox.exe\" -osint -url \"%1\""));
+        let key = firefox.open(HKCR, ".html", 1).unwrap();
+        assert_eq!(firefox.get(key, "").as_deref(), Some("htmlfile"));
+        // A write to a class that is the user's goes there; to the
+        // machine's, it is refused.
+        let key = firefox.open(HKCR, "FirefoxURL-1", 0x2_0006).unwrap();
+        assert_eq!(firefox.set(key, "FriendlyTypeName", "Firefox URL"), SUCCESS);
+        assert_eq!(query("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Classes\\FirefoxURL-1", "FriendlyTypeName").map(|(_, d)| d), Some(b"Firefox URL".to_vec()));
+        assert_eq!(firefox.open(HKCR, ".html", 0x2_0006), Err(ACCESS_DENIED));
+        // Elevated, a new class goes to the machine's, as before.
+        let key = admin.create(HKCR, "Elevated").unwrap();
+        assert_eq!(admin.set(key, "", "x"), SUCCESS);
+        assert!(key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\Elevated"));
+        // The subsystem's own lookups of HKEY_CLASSES_ROOT read the machine's.
+        assert!(key_exists("HKEY_CLASSES_ROOT\\.html"));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_renamed_key_keeps_its_handles() {
+        // Firefox: open UrlAssociations\https, rename it to a GUID, write
+        // its UserChoice through the same handle, rename it back.
+        let root = drive("rename");
+        let mut app = Calls::new(user(1000, false));
+        let parent = "Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations";
+        app.create(HKCU, &format!("{parent}\\https\\UserChoice")).unwrap();
+        let key = app.open(HKCU, &format!("{parent}\\https"), 0x2_0019 | 0x2_0006).unwrap();
+        let wide = |memory: &mut Flat, at: u32, text: &str| {
+            let bytes: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+            let _ = memory.write_bytes(at, &bytes);
+        };
+        wide(&mut app.memory, NAME, "{temp}");
+        assert_eq!(call(&mut app.memory, &app.token, "RegRenameKey", true, &[key, 0, NAME]), SUCCESS);
+        assert!(app.open(HKCU, &format!("{parent}\\https"), 1).is_err());
+        assert!(app.open(HKCU, &format!("{parent}\\{{temp}}\\UserChoice"), 1).is_ok());
+        let choice = app.create(key, "UserChoice").unwrap();
+        assert_eq!(app.set(choice, "ProgId", "FirefoxURL-1"), SUCCESS);
+        wide(&mut app.memory, NAME, "https");
+        assert_eq!(call(&mut app.memory, &app.token, "RegRenameKey", true, &[key, 0, NAME]), SUCCESS);
+        let choice = app.open(HKCU, &format!("{parent}\\https\\UserChoice"), 1).unwrap();
+        assert_eq!(app.get(choice, "ProgId").as_deref(), Some("FirefoxURL-1"));
+        // A sibling of that name already there: refused.
+        app.create(HKCU, &format!("{parent}\\http")).unwrap();
+        wide(&mut app.memory, NAME, "http");
+        assert_eq!(call(&mut app.memory, &app.token, "RegRenameKey", true, &[key, 0, NAME]), ACCESS_DENIED);
+        assert_eq!(arg_count("RegRenameKey"), Some(3));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
     }
 }
