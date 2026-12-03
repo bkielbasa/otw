@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The hand-off was cheap: a process lock that was simply busy, and the APIC id read that kept it so](2026-12-03-the-hand-off-was-cheap.md) (#102, #82, #93)
 - [98 GetProcAddress misses: the functions a program only asks about, and why "just return NULL" was not enough](2026-12-03-functions-firefox-looks-up.md) (#108)
 - [fs:[0x24] and the window's thread: the places a program finds a thread id](2026-12-03-where-a-thread-finds-its-id.md) (#112, #111, #104)
 - [The profiler in the input path: a report that stalled the keys it was timing](2026-12-03-the-profiler-in-the-input-path.md) (#105, #79)
