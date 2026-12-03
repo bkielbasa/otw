@@ -182,7 +182,7 @@ esac
 netdev="user,id=net0"
 if [[ -n "${VM_HOSTFWD:-}" ]]; then
   IFS=, read -ra forwards <<< "$VM_HOSTFWD"
-  for forward in "${forwards[@]}"; do
+  for forward in ${forwards[@]+"${forwards[@]}"}; do
     netdev+=",hostfwd=$forward"
   done
 fi
@@ -194,7 +194,7 @@ args+=(-netdev "$netdev" -device "${VM_NIC:-virtio-net-pci},netdev=net0")
 if [[ -n "$usb_spec" ]]; then
   args+=(-device qemu-xhci,id=xhci)
   IFS=, read -ra usb_devices <<< "$usb_spec"
-  for device in "${usb_devices[@]}"; do
+  for device in ${usb_devices[@]+"${usb_devices[@]}"}; do
     if [[ "$device" == *@* ]]; then
       args+=(-device "usb-${device%@*},bus=xhci.0,port=${device#*@},id=usb-${device%@*}-${device#*@}")
     else
@@ -230,4 +230,4 @@ exec "$qemu_bin" \
   "${disk_args[@]}" \
   "${video_args[@]}" \
   "${display_args[@]}" \
-  "${args[@]}"
+  ${args[@]+"${args[@]}"}

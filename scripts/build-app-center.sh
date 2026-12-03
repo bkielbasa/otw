@@ -36,7 +36,7 @@ if [[ "${1:-}" == --fetch ]]; then
 fi
 
 MINGW="$(find_mingw)"
-if ! rustup target list --installed | grep -qx "$TARGET" || [[ -z "$MINGW" || ! -x "$MINGW/bin/x86_64-w64-mingw32-clang" ]]; then
+if ! command -v rustup >/dev/null 2>&1 || ! rustup target list --installed | grep -qx "$TARGET" || [[ -z "$MINGW" || ! -x "$MINGW/bin/x86_64-w64-mingw32-clang" ]]; then
   echo "no Windows toolchain for the App Center (scripts/build-app-center.sh --fetch installs one)" >&2
   exit 2
 fi

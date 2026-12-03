@@ -91,13 +91,15 @@ cp "$ROOT"/binaries/guests/*.EXE "$EXTRA/OTW/"
 echo "==> fonts"
 python3 -I "$ROOT/scripts/fetch-fonts.py" --dest "$EXTRA/WINDOWS/FONTS"
 # OTW_IMAGE_EXTRA_FONT_DIRS (colon-separated): more .ttf files to add.
-IFS=: read -ra font_dirs <<<"${OTW_IMAGE_EXTRA_FONT_DIRS:-}"
-for dir in "${font_dirs[@]}"; do
-  if [[ -d "$dir" ]]; then
-    cp "$dir"/*.ttf "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
-    cp "$dir"/*.TTF "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
-  fi
-done
+if [[ -n "${OTW_IMAGE_EXTRA_FONT_DIRS:-}" ]]; then
+  IFS=: read -ra font_dirs <<<"$OTW_IMAGE_EXTRA_FONT_DIRS"
+  for dir in ${font_dirs[@]+"${font_dirs[@]}"}; do
+    if [[ -d "$dir" ]]; then
+      cp "$dir"/*.ttf "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
+      cp "$dir"/*.TTF "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
+    fi
+  done
+fi
 # The App Center (apps/app-center), built for Windows when the toolchain
 # is there (scripts/build-app-center.sh --fetch installs it), in
 # C:\Program Files\App Center with a shortcut on the desktop and in the
