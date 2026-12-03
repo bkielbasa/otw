@@ -13,14 +13,14 @@ An operating system, written in Rust, that runs unmodified Windows programs. OTW
 
 ## What it has
 
-- **Its own kernel** (`baremetal/`): UEFI boot, all CPUs, the timer, PS/2 keyboard and mouse, NVMe and SATA (AHCI) disks, and network cards: virtio, Intel (e1000, e1000e including the I217/I218/I219 in Intel chipsets, igb/igc) and Realtek (RTL8169/8168/8111/8125). TCP/IP with DHCP and DNS (smoltcp).
+- **Its own kernel** (`baremetal/`, on `x86_64` and `aarch64`): UEFI boot, all CPUs, the timer, USB xHCI and PS/2 keyboard and mouse, NVMe and SATA (AHCI) disks, and network cards: virtio, Intel (e1000, e1000e including the I217/I218/I219 in Intel chipsets, igb/igc) and Realtek (RTL8169/8168/8111/8125). TCP/IP with DHCP and DNS (smoltcp).
 - **Protection**: programs in user mode with their own address spaces; DEP (no-execute data, per program as on Windows), UMIP, and write-protected kernel code.
 - **Files**: drive C: is FAT32; NTFS disks (a Windows disk, say) are read, compressed system files included, and can be written. Share modes and byte-range locks work as on Windows.
 - **Accounts**: administrators and standard users, the elevation prompt, per-user profiles and registry, access checks on system folders and machine-wide settings.
 - **A firewall** that decides each connection before it is made, with prompts when a program wants to accept connections.
 - **The desktop**: a menu with search, a taskbar, Settings (your account and password, the desktop's background — OTW's own or your picture: BMP, PNG, JPEG —, user accounts, screen resolution — live on QEMU's standard VGA, otherwise at the next start —, the firewall, and what the computer has).
 - **Updates**: OTW looks for new releases on GitHub and, with an administrator's approval, installs them: the App Center at once, the kernel (with the shell and Settings) at the next start, going back by itself if the new one does not reach its desktop. Releases are signed; OTW checks the signature and every file before installing ([`docs/updates.md`](docs/updates.md)).
-- **Programs**: 32- and 64-bit Windows programs. Firefox; Internet Explorer 5, IrfanView and Notepad++, installed with their own installers; Windows Installer packages (`.msi`, opened with OTW's own msiexec, and WiX bundles such as the Visual C++ Redistributable, which programs built with Visual C++ need); and the App Center, which finds and downloads programs from the winget repository.
+- **Programs**: 32- and 64-bit Windows programs on `x86_64` (native ARM64 Windows program execution on `aarch64` comes in the next milestone). Firefox; Internet Explorer 5, IrfanView and Notepad++, installed with their own installers; Windows Installer packages (`.msi`, opened with OTW's own msiexec, and WiX bundles such as the Visual C++ Redistributable, which programs built with Visual C++ need); and the App Center, which finds and downloads programs from the winget repository.
 
 ## Try it
 
@@ -41,15 +41,17 @@ qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 4G \
   -vga std -netdev user,id=n -device virtio-net-pci,netdev=n
 ```
 
-(`my-vars.fd`: a copy of `/usr/share/OVMF/OVMF_VARS_4M.fd`.) On the first start OTW asks for the first account, which is an administrator.
+(`my-vars.fd`: a copy of `/usr/share/OVMF/OVMF_VARS_4M.fd`.) On ARM64 (`otw-aarch64.img`), boot with `qemu-system-aarch64 -machine virt,gic-version=max` (`accel=hvf` on Apple Silicon macOS, `accel=kvm` or `accel=tcg` on Linux), AAVMF / `edk2-aarch64-code.fd`, `-device ramfb`, and USB xHCI keyboard + tablet (`make os ARCH=aarch64` sets this up automatically). On the first start OTW asks for the first account, which is an administrator.
 
 ## Build it
 
-Requirements: Rust (stable) with the `x86_64-unknown-uefi` target, a C toolchain with CMake and Python 3 with `libclang` (for the tests), and QEMU with OVMF to try the image.
+Requirements: Rust (`x86_64-unknown-uefi` or `aarch64-unknown-uefi`, or `lld-link` + `rust-src` for `-Z build-std`), a C toolchain with CMake and Python 3 with `libclang` (for the tests), and QEMU with UEFI firmware (OVMF for `x86_64`, AAVMF / `edk2-aarch64` for `aarch64`) to try the image.
 
 ```sh
-make image      # build target/os/otw.img (the kernel, plus drive C:)
-make os         # boot it in QEMU
+make image               # build target/os/otw.img (x86_64 kernel, plus drive C:)
+make os                  # boot it in QEMU (KVM on Linux, HVF on Intel macOS, else TCG)
+make image ARCH=aarch64  # build target/os/otw-aarch64.img (ARM64 kernel + desktop)
+make os ARCH=aarch64     # boot it in QEMU (HVF on Apple Silicon macOS, KVM/TCG on Linux)
 ```
 
 Drive C: is a FAT32 partition named `OTW-C`, filled from `~/.otw/C` when the image is built (`OTW_DRIVE_C` to choose another folder). What programs save, download and install there stays on the disk. Running `make image` again keeps it: the kernel is replaced, OTW's own files on C: are brought up to date and new files from `~/.otw/C` are added, but nothing already on C: is removed or overwritten (`OTW_FRESH=1 make image` starts from an empty drive). It refuses while a VM is running on the image. Drive C: has 2 GiB free (`OTW_DRIVE_C_FREE`, in MiB, when the image is made anew).

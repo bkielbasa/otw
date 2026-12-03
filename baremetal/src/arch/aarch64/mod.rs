@@ -231,11 +231,11 @@ pub fn flush_icache_all() {
     let mut addr = base & !(dline - 1);
     let end = base + size;
     while addr < end {
-        unsafe { asm!("dc cvau, {}", in(reg) addr, options(nostack)) };
+        unsafe { asm!("dc civac, {}", in(reg) addr, options(nostack)) };
         addr += dline;
     }
     unsafe {
-        asm!("dsb ish", "ic iallu", "dsb ish", "isb", options(nostack));
+        asm!("dsb ish", "ic ialluis", "dsb ish", "isb", options(nostack));
     }
 }
 

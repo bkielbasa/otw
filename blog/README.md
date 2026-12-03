@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [94 ms to the desktop on ARM64: a TRB read backwards, an emptied TTBR0, and MADV_DONTNEED on 16 KiB pages](2026-12-03-arm64-kernel-tso-and-caches.md) (#14)
 - [An installer that runs on timer callbacks: Firefox's stub, a WebBrowser control and APCs](2026-12-01-stub-installer-timers.md) (#95)
 - ["Error 2": a Firefox installer failure that no way of starting it would reproduce](2026-12-01-error-2-that-would-not-reproduce.md) (#94, #95)
 - [A minute to close Firefox: a kernel heap that walked its free list on every free](2026-12-01-firefox-linger-kernel-heap.md) (#82, #93)

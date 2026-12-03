@@ -1,64 +1,36 @@
 #!/usr/bin/env bash
-# Boot target/os/otw.img (scripts/build-os-image.sh) in QEMU with UEFI, as a
-# real machine would: the PC's own PS/2 keyboard and mouse (or USB ones,
-# VM_USB), a plain VGA card. The kernel logs to the serial port (VM_SERIAL).
-# Settings: OS_IMAGE, VM_CPUS (8), VM_MEMORY (8G), VM_DISK (nvme; sata),
-# VM_DISPLAY (gtk; none), VM_NIC (virtio-net-pci; e1000, e1000e, igb),
-# VM_MONITOR (unix socket for the QEMU monitor), VM_QMP (unix socket for
-# QMP), VM_SERIAL (serial log file), VM_DISK2 (an image attached as a
-# second disk: an NTFS volume, say; VM_DISK2_FORMAT, raw by default, or
-# qcow2 for an overlay), VM_HOSTFWD (ports of this computer forwarded to
-# the VM's: "tcp::18080-:8080,udp::15353-:5353"), VM_PCAP (a file the
-# VM's network traffic is written to), VM_PIDFILE, VM_VARS (the UEFI
-# variables file, target/os/efivars.fd by default), VM_USB (USB devices on
-# an xHCI controller, comma-separated: kbd, mouse, tablet, hub, each with
-# @port to choose where; e.g. VM_USB=kbd,tablet or
-# VM_USB=hub@1,kbd@1.1,tablet@1.2), VM_PS2 (off: no PS/2 controller at all, so that
-# keyboard and mouse input can only come from USB), VM_S3 (1: the machine
-# can sleep, S3; QMP system_wakeup wakes it), VM_AUDIO (an Intel HD Audio
-# card with a duplex codec: wav=FILE writes what it plays to a WAV file,
-# none plays to nothing, any other value names QEMU's audio driver: pa,
-# pipewire, alsa, sdl...).
+# Boot target/os/otw.img (or target/os/otw-aarch64.img with ARCH=aarch64) in
+# QEMU with UEFI, as a real machine would. The kernel logs to the serial port
+# (VM_SERIAL).
+# Settings: ARCH (x86_64; aarch64), OS_IMAGE, VM_CPUS (8), VM_MEMORY (8G),
+# VM_DISK (nvme; sata), VM_DISPLAY (cocoa on macOS, gtk on Linux; none),
+# VM_NIC (virtio-net-pci; e1000, e1000e, igb), VM_MONITOR, VM_QMP, VM_SERIAL,
+# VM_DISK2 (VM_DISK2_FORMAT, raw by default), VM_HOSTFWD, VM_PCAP, VM_PIDFILE,
+# VM_VARS, VM_USB (on xHCI: kbd, mouse, tablet, hub, optional @port; defaults
+# to kbd,tablet on aarch64), VM_PS2 (off on x86_64 disables i8042), VM_VGA
+# (aarch64: ramfb by default, or bochs), VM_S3 (x86_64: 1 enables S3), VM_AUDIO.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-IMAGE="${OS_IMAGE:-$ROOT/target/os/otw.img}"
-OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
-OVMF_VARS="${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
-VARS="${VM_VARS:-$ROOT/target/os/efivars.fd}"
+ARCH="${ARCH:-x86_64}"
+[[ "$ARCH" == arm64 ]] && ARCH=aarch64
 
-if [[ ! -f "$IMAGE" ]]; then
-  echo "no image at $IMAGE: build it with 'make image'" >&2
-  exit 1
-fi
-# The firmware writes its variables: the copy must be writable even when the
-# template is read-only (as in the Nix store).
-if [[ ! -f "$VARS" ]]; then
-  cp "$OVMF_VARS" "$VARS"
-  chmod u+w "$VARS"
-fi
+find_first_file() {
+  local p
+  for p in "$@"; do
+    if [[ -n "$p" && -f "$p" ]]; then
+      printf "%s" "$p"
+      return 0
+    fi
+  done
+  return 1
+}
 
-# The disk: NVMe (VM_DISK=nvme, as in most new PCs) or SATA (VM_DISK=sata).
-case "${VM_DISK:-nvme}" in
-  sata) disk_args=(-device ide-hd,drive=disk,bus=ide.0,bootindex=0) ;;
-  *) disk_args=(-device nvme,drive=disk,serial=OTW0001,bootindex=0) ;;
-esac
-# KVM where this user may use it; emulated (slower) otherwise.
-if [[ -r /dev/kvm && -w /dev/kvm ]]; then
-  machine=q35,accel=kvm
-  cpu_args=(-cpu "${VM_CPU:-host}")
-else
-  echo "no access to /dev/kvm: emulating the CPU (slow)" >&2
-  machine=q35,accel=tcg
-  cpu_args=(-cpu max)
-fi
-[[ "${VM_PS2:-on}" == off ]] && machine+=,i8042=off
-cpu_args=(-machine "$machine" "${cpu_args[@]}")
-# A window where there is a desktop to show it on (GTK, else SDL); a VNC
-# server (vnc://localhost:5901) otherwise.
 display="${VM_DISPLAY:-}"
 if [[ -z "$display" ]]; then
-  if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+  if [[ "$(uname -s)" == Darwin ]]; then
+    display=cocoa
+  elif [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
     display=gtk
   else
     display=vnc=127.0.0.1:1
@@ -67,6 +39,145 @@ if [[ -z "$display" ]]; then
 fi
 display_args=(-display "$display")
 args=()
+
+case "$ARCH" in
+  x86_64)
+    IMAGE="${OS_IMAGE:-$ROOT/target/os/otw.img}"
+    VARS="${VM_VARS:-$ROOT/target/os/efivars.fd}"
+    if [[ ! -f "$IMAGE" ]]; then
+      echo "no image at $IMAGE: build it with 'make image'" >&2
+      exit 1
+    fi
+    OVMF_CODE="$(find_first_file \
+      "${OVMF_CODE:-}" \
+      /usr/share/OVMF/OVMF_CODE_4M.fd \
+      /usr/share/OVMF/OVMF_CODE.fd \
+      /usr/share/edk2/x64/OVMF_CODE.4m.fd \
+      /opt/homebrew/share/qemu/edk2-x86_64-code.fd \
+      /usr/local/share/qemu/edk2-x86_64-code.fd)" || {
+      echo "no OVMF_CODE firmware found; set OVMF_CODE=/path/to/OVMF_CODE.fd" >&2
+      exit 1
+    }
+    if [[ ! -f "$VARS" ]]; then
+      OVMF_VARS="$(find_first_file \
+        "${OVMF_VARS:-}" \
+        /usr/share/OVMF/OVMF_VARS_4M.fd \
+        /usr/share/OVMF/OVMF_VARS.fd \
+        /usr/share/edk2/x64/OVMF_VARS.4m.fd \
+        /opt/homebrew/share/qemu/edk2-i386-vars.fd \
+        /usr/local/share/qemu/edk2-i386-vars.fd)" || {
+        echo "no OVMF_VARS template found; set OVMF_VARS=/path/to/OVMF_VARS.fd" >&2
+        exit 1
+      }
+      mkdir -p "$(dirname "$VARS")"
+      cp "$OVMF_VARS" "$VARS"
+      chmod u+w "$VARS"
+    fi
+    case "${VM_DISK:-nvme}" in
+      sata) disk_args=(-device ide-hd,drive=disk,bus=ide.0,bootindex=0) ;;
+      *) disk_args=(-device nvme,drive=disk,serial=OTW0001,bootindex=0) ;;
+    esac
+    if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+      machine=q35,accel=kvm
+      cpu_args=(-cpu "${VM_CPU:-host}")
+    elif [[ "$(uname -s)" == Darwin && "$(uname -m)" == x86_64 ]]; then
+      machine=q35,accel=hvf
+      cpu_args=(-cpu "${VM_CPU:-host}")
+    else
+      echo "no hardware virtualization for x86_64 here: emulating the CPU (slow)" >&2
+      machine=q35,accel=tcg
+      cpu_args=(-cpu "${VM_CPU:-max}")
+    fi
+    [[ "${VM_PS2:-on}" == off ]] && machine+=,i8042=off
+    cpu_args=(-machine "$machine" "${cpu_args[@]}")
+    firmware_code="$OVMF_CODE"
+    video_args=(-vga std)
+    usb_spec="${VM_USB:-}"
+    [[ "${VM_S3:-0}" == 1 ]] && args+=(-global ICH9-LPC.disable_s3=0)
+    qemu_bin=qemu-system-x86_64
+    ;;
+
+  aarch64)
+    IMAGE="${OS_IMAGE:-$ROOT/target/os/otw-aarch64.img}"
+    VARS="${VM_VARS:-$ROOT/target/os/efivars-aarch64.fd}"
+    if [[ ! -f "$IMAGE" ]]; then
+      echo "no image at $IMAGE: build it with 'make image ARCH=aarch64'" >&2
+      exit 1
+    fi
+    AAVMF_CODE="$(find_first_file \
+      "${AAVMF_CODE:-}" \
+      /opt/homebrew/share/qemu/edk2-aarch64-code.fd \
+      /usr/local/share/qemu/edk2-aarch64-code.fd \
+      /usr/share/AAVMF/AAVMF_CODE.fd \
+      /usr/share/AAVMF/AAVMF_CODE.ms.fd \
+      /usr/share/qemu-efi-aarch64/QEMU_EFI.fd \
+      /usr/share/edk2/aarch64/QEMU_EFI-pflash.raw \
+      /usr/share/edk2-ovmf/aarch64/QEMU_EFI.fd)" || {
+      echo "no AAVMF/QEMU_EFI firmware found; set AAVMF_CODE=/path/to/edk2-aarch64-code.fd" >&2
+      exit 1
+    }
+    code_size="$(python3 -I -c 'import os, sys; print(os.path.getsize(sys.argv[1]))' "$AAVMF_CODE")"
+    if [[ "$code_size" != 67108864 ]]; then
+      padded_code="$ROOT/target/os/edk2-aarch64-code-64m.fd"
+      mkdir -p "$(dirname "$padded_code")"
+      python3 -I -c 'import sys
+data = open(sys.argv[1], "rb").read()
+assert len(data) <= 67108864, "AAVMF_CODE larger than 64 MiB"
+with open(sys.argv[2], "wb") as f:
+    f.write(data)
+    f.truncate(67108864)' "$AAVMF_CODE" "$padded_code"
+      AAVMF_CODE="$padded_code"
+    fi
+    if [[ ! -f "$VARS" ]]; then
+      AAVMF_VARS="$(find_first_file \
+        "${AAVMF_VARS:-}" \
+        /opt/homebrew/share/qemu/edk2-arm-vars.fd \
+        /usr/local/share/qemu/edk2-arm-vars.fd \
+        /usr/share/AAVMF/AAVMF_VARS.fd \
+        /usr/share/edk2/aarch64/vars-template-pflash.raw || true)"
+      mkdir -p "$(dirname "$VARS")"
+      python3 -I -c 'import os, sys
+src, dst = sys.argv[1], sys.argv[2]
+data = open(src, "rb").read() if src and os.path.isfile(src) else b""
+assert len(data) <= 67108864, "AAVMF_VARS larger than 64 MiB"
+with open(dst, "wb") as f:
+    if data:
+        f.write(data)
+    f.truncate(67108864)
+os.chmod(dst, 0o644)' "$AAVMF_VARS" "$VARS"
+    fi
+    case "${VM_DISK:-nvme}" in
+      sata) disk_args=(-device ich9-ahci,id=ahci -device ide-hd,drive=disk,bus=ahci.0,bootindex=0) ;;
+      *) disk_args=(-device nvme,drive=disk,serial=OTW0001,bootindex=0) ;;
+    esac
+    if [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]]; then
+      machine=virt,gic-version=max,accel=hvf
+      cpu_args=(-cpu "${VM_CPU:-host}")
+    elif [[ "$(uname -s)" == Linux && "$(uname -m)" == aarch64 && -r /dev/kvm && -w /dev/kvm ]]; then
+      machine=virt,gic-version=max,accel=kvm
+      cpu_args=(-cpu "${VM_CPU:-host}")
+    else
+      echo "no hardware virtualization for aarch64 here: emulating the CPU (slow)" >&2
+      machine=virt,gic-version=max,accel=tcg
+      cpu_args=(-cpu "${VM_CPU:-max}")
+    fi
+    cpu_args=(-machine "$machine" "${cpu_args[@]}")
+    firmware_code="$AAVMF_CODE"
+    if [[ "${VM_VGA:-ramfb}" == bochs ]]; then
+      video_args=(-device bochs-display)
+    else
+      video_args=(-device ramfb)
+    fi
+    usb_spec="${VM_USB-kbd,tablet}"
+    qemu_bin=qemu-system-aarch64
+    ;;
+
+  *)
+    echo "unsupported ARCH=$ARCH (expected x86_64 or aarch64)" >&2
+    exit 1
+    ;;
+esac
+
 # The network: QEMU's user-mode NAT, with VM_HOSTFWD's forwarded ports.
 netdev="user,id=net0"
 if [[ -n "${VM_HOSTFWD:-}" ]]; then
@@ -80,11 +191,10 @@ args+=(-netdev "$netdev" -device "${VM_NIC:-virtio-net-pci},netdev=net0")
 [[ -n "${VM_DISK2:-}" ]] && args+=(-drive "file=$VM_DISK2,if=none,id=disk2,format=${VM_DISK2_FORMAT:-raw}" -device nvme,drive=disk2,serial=OTW0002)
 # USB devices: each on the xHCI controller, with an id (usb-kbd, ...) that
 # QMP's input-send-event can name.
-if [[ -n "${VM_USB:-}" ]]; then
+if [[ -n "$usb_spec" ]]; then
   args+=(-device qemu-xhci,id=xhci)
-  IFS=, read -ra usb_devices <<< "$VM_USB"
+  IFS=, read -ra usb_devices <<< "$usb_spec"
   for device in "${usb_devices[@]}"; do
-    # device@port: on that port ("hub@1,kbd@1.1": a keyboard behind a hub).
     if [[ "$device" == *@* ]]; then
       args+=(-device "usb-${device%@*},bus=xhci.0,port=${device#*@},id=usb-${device%@*}-${device#*@}")
     else
@@ -100,21 +210,24 @@ if [[ -n "${VM_AUDIO:-}" ]]; then
   esac
   args+=(-audiodev "$audiodev" -device intel-hda -device hda-duplex,audiodev=snd0)
 fi
-[[ "${VM_S3:-0}" == 1 ]] && args+=(-global ICH9-LPC.disable_s3=0)
-[[ -n "${VM_MONITOR:-}" ]] && args+=(-monitor "unix:$VM_MONITOR,server,nowait")
-[[ -n "${VM_QMP:-}" ]] && args+=(-qmp "unix:$VM_QMP,server,nowait")
+if [[ -n "${VM_MONITOR:-}" ]]; then
+  [[ "$VM_MONITOR" == stdio ]] && args+=(-monitor stdio) || args+=(-monitor "unix:$VM_MONITOR,server,nowait")
+fi
+if [[ -n "${VM_QMP:-}" ]]; then
+  [[ "$VM_QMP" == stdio ]] && args+=(-qmp stdio) || args+=(-qmp "unix:$VM_QMP,server,nowait")
+fi
 [[ -n "${VM_PIDFILE:-}" ]] && args+=(-pidfile "$VM_PIDFILE")
 [[ -n "${VM_SERIAL:-}" ]] && args+=(-serial "file:$VM_SERIAL")
 
-exec qemu-system-x86_64 \
+exec "$qemu_bin" \
   -name OTW \
   "${cpu_args[@]}" \
   -smp "${VM_CPUS:-8}" \
   -m "${VM_MEMORY:-8G}" \
-  -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
+  -drive "if=pflash,format=raw,readonly=on,file=$firmware_code" \
   -drive "if=pflash,format=raw,file=$VARS" \
   -drive "file=$IMAGE,if=none,id=disk,format=raw" \
   "${disk_args[@]}" \
-  -vga std \
+  "${video_args[@]}" \
   "${display_args[@]}" \
   "${args[@]}"
