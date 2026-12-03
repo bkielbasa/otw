@@ -12,7 +12,6 @@
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
-use core::arch::global_asm;
 use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
 use crate::apic::{self, MAX_CPUS};
@@ -68,32 +67,6 @@ static IDLE: [AtomicPtr<Task>; MAX_CPUS] = [const { AtomicPtr::new(core::ptr::nu
 /// stack.
 static PREVIOUS: [AtomicPtr<Task>; MAX_CPUS] = [const { AtomicPtr::new(core::ptr::null_mut()) }; MAX_CPUS];
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-
-// otw_switch(save: *mut u64 /* rdi */, load: u64 /* rsi */): save the
-// callee-saved registers and the stack pointer, continue on the other
-// stack.
-global_asm!(
-    ".global otw_switch",
-    "otw_switch:",
-    "push rbx", "push rbp", "push r12", "push r13", "push r14", "push r15",
-    "mov [rdi], rsp",
-    "mov rsp, rsi",
-    "pop r15", "pop r14", "pop r13", "pop r12", "pop rbp", "pop rbx",
-    "ret",
-    "",
-    // A new task starts here, its Task in r12.
-    ".global otw_task_entry",
-    "otw_task_entry:",
-    "mov rdi, r12",
-    "call {main}",
-    "ud2",
-    main = sym task_main,
-);
-
-extern "sysv64" {
-    fn otw_switch(save: *mut u64, load: u64);
-    fn otw_task_entry();
-}
 
 fn cpu() -> usize {
     apic::cpu_index().min(MAX_CPUS - 1)
@@ -188,15 +161,7 @@ fn spawn_task(start: Box<dyn FnOnce()>, ready: bool) -> *mut Task {
     let top = (stack.as_ptr() as u64 + STACK_SIZE as u64) & !15;
     let task = new_task(Some(stack));
     unsafe {
-        // What otw_switch pops: r15, r14, r13, r12 (the task), rbp, rbx,
-        // then returns to the entry; the call there leaves the stack
-        // aligned as the ABI wants.
-        let frame = (top - 8 * 8) as *mut u64;
-        let values = [0, 0, 0, task as u64, 0, 0, otw_task_entry as *const () as u64, 0];
-        for (i, value) in values.iter().enumerate() {
-            *frame.add(i) = *value;
-        }
-        (*task).rsp = frame as u64;
+        (*task).rsp = crate::arch::init_task_stack(top, task as u64);
         (*task).start = Some(start);
         (*task).state = State::Ready;
     }
@@ -217,13 +182,12 @@ pub fn spawn(f: impl FnOnce() + 'static) -> u64 {
 fn wake_others() {
     let me = cpu();
     for index in (0..apic::cpu_count()).filter(|&i| i != me) {
-        if let Some(id) = apic::apic_id_of(index) {
-            apic::send_ipi(id, crate::arch::WAKE_VECTOR as u32);
-        }
+        apic::wake_cpu(index);
     }
 }
 
-extern "sysv64" fn task_main(task: *mut Task) -> ! {
+#[inline(always)]
+pub(crate) fn task_main(task: *mut Task) -> ! {
     finish_switch();
     crate::arch::enable_interrupts();
     let start = unsafe { (*task).start.take() };
@@ -279,12 +243,8 @@ fn switch_to(next: *mut Task, state: State) {
         // program): a CPU must not stay in a program's tables, which go
         // when the program ends.
         let wanted = if (*next).cr3 != 0 { (*next).cr3 } else { crate::paging::page_table_root() };
-        let current: u64;
-        core::arch::asm!("mov {}, cr3", out(reg) current);
-        if current & !0xFFF != wanted {
-            core::arch::asm!("mov cr3, {}", in(reg) wanted);
-        }
-        otw_switch(&mut (*me).rsp, (*next).rsp);
+        crate::paging::activate_root(wanted);
+        crate::arch::otw_switch(&mut (*me).rsp, (*next).rsp);
     }
     // Back on this task (possibly on another CPU).
     finish_switch();
@@ -404,9 +364,7 @@ fn wake_a_halted_cpu() {
         return;
     }
     let index = halted.trailing_zeros() as usize;
-    if let Some(id) = apic::apic_id_of(index) {
-        apic::send_ipi(id, crate::arch::WAKE_VECTOR as u32);
-    }
+    apic::wake_cpu(index);
 }
 
 /// End the running task.

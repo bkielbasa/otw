@@ -141,6 +141,7 @@ pub fn rx_done(descriptor: &[u8], advanced: bool) -> Option<usize> {
         if status & 1 == 0 {
             return None;
         }
+        crate::arch::dma_rmb();
         // End of packet; errors in the top byte.
         let good = status & 2 != 0 && status >> 20 == 0;
         Some(if good { u16::from_le_bytes([descriptor[12], descriptor[13]]) as usize } else { 0 })
@@ -149,6 +150,7 @@ pub fn rx_done(descriptor: &[u8], advanced: bool) -> Option<usize> {
         if status & 1 == 0 {
             return None;
         }
+        crate::arch::dma_rmb();
         let good = status & 2 != 0 && descriptor[13] == 0;
         Some(if good { u16::from_le_bytes([descriptor[8], descriptor[9]]) as usize } else { 0 })
     }
@@ -172,7 +174,12 @@ pub fn tx_descriptor(descriptor: &mut [u8], buffer: u64, length: usize, advanced
 
 /// Whether the card has sent what a send descriptor holds.
 pub fn tx_done(descriptor: &[u8]) -> bool {
-    descriptor[12] & 1 != 0
+    if descriptor[12] & 1 != 0 {
+        crate::arch::dma_rmb();
+        true
+    } else {
+        false
+    }
 }
 
 pub fn probe(device: &pci::Device) -> Option<IntelNet> {
@@ -274,6 +281,7 @@ impl IntelNet {
         }
         // Enabled; broadcasts and multicasts too; the checksum stripped;
         // 2 KiB buffers.
+        crate::arch::dma_wmb();
         regs.w32(RCTL, 1 << 1 | 1 << 4 | 1 << 15 | 1 << 26);
         regs.w32(card.rx_tail, (RING - 1) as u32);
 
@@ -377,7 +385,7 @@ impl Nic for IntelNet {
             } else {
                 legacy_rx(self.receive_ring.get(i), address);
             }
-            core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+            crate::arch::dma_wmb();
             // Hand it back: the tail is the last descriptor the card may use.
             self.regs.w32(self.rx_tail, i as u32);
             self.rx_next = (i + 1) % RING;
@@ -402,8 +410,8 @@ impl Nic for IntelNet {
         self.send.get(i)[..length].copy_from_slice(&frame[..length]);
         let address = self.send.address(i);
         tx_descriptor(self.send_ring.get(i), address, length, self.family.advanced());
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         self.tx_next = (i + 1) % RING;
+        crate::arch::dma_wmb();
         self.regs.w32(self.tx_tail, self.tx_next as u32);
         self.sent += 1;
     }

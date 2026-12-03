@@ -1,24 +1,28 @@
-//! The screen's modes. On QEMU's (and Bochs') standard VGA the kernel
-//! changes the mode itself, at once: the Bochs VBE extensions ("DISPI"),
-//! an index port (0x1CE) and a data port (0x1CF), with the screen in the
-//! linear framebuffer at BAR0 (where the firmware's mode is too). On any
-//! other card the screen keeps the firmware's (UEFI GOP) mode; a mode
-//! chosen in Settings is kept on the EFI system partition
-//! (`\EFI\OTW\DISPLAY.TXT`), which the boot path reads before
-//! ExitBootServices to pick that GOP mode.
+//! The screen's modes. On QEMU's (and Bochs') standard VGA or `bochs-display`
+//! the kernel changes the mode itself, at once: the Bochs VBE extensions
+//! ("DISPI"), via MMIO BAR2 (`BAR2 + 0x500 + (reg << 1)`) when present or the
+//! `x86_64` index/data ports (`0x1CE`/`0x1CF`), with the screen in the linear
+//! framebuffer at BAR0 (where the firmware's mode is too). On any other card
+//! the screen keeps the firmware's (UEFI GOP) mode; a mode chosen in Settings
+//! is kept on the EFI system partition (`\EFI\OTW\DISPLAY.TXT`), which the
+//! boot path reads before ExitBootServices to pick that GOP mode.
 
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::ptr::{read_volatile, write_volatile};
 
 use otw_vm::win32::adapter::{self, Adapter, Mode, Takes};
 
 use crate::sync::SpinLock;
 use crate::{log, BootInfo};
 
+#[cfg(target_arch = "x86_64")]
 const INDEX: u16 = 0x01CE;
+#[cfg(target_arch = "x86_64")]
 const DATA: u16 = 0x01CF;
+const MMIO_DISPI_OFFSET: u64 = 0x500;
 const REG_ID: u16 = 0;
 const REG_XRES: u16 = 1;
 const REG_YRES: u16 = 2;
@@ -38,24 +42,67 @@ const LARGEST: Mode = Mode::new(1920, 1200);
 /// partition (the boot path reads it there).
 pub const SAVED_PATH: &str = "EFI/OTW/DISPLAY.TXT";
 
+#[cfg(target_arch = "x86_64")]
 fn outw(port: u16, value: u16) {
     unsafe { core::arch::asm!("out dx, ax", in("dx") port, in("ax") value, options(nomem, nostack)) };
 }
 
+#[cfg(target_arch = "x86_64")]
 fn inw(port: u16) -> u16 {
     let value: u16;
     unsafe { core::arch::asm!("in ax, dx", out("ax") value, in("dx") port, options(nomem, nostack)) };
     value
 }
 
-fn read(register: u16) -> u16 {
-    outw(INDEX, register);
-    inw(DATA)
+#[derive(Clone, Copy)]
+enum Dispi {
+    Mmio(u64),
+    #[cfg(target_arch = "x86_64")]
+    Ports,
 }
 
-fn write(register: u16, value: u16) {
-    outw(INDEX, register);
-    outw(DATA, value);
+impl Dispi {
+    fn probe(device: &crate::pci::Device) -> Option<Self> {
+        device.enable();
+        let (bar2_base, bar2_size) = device.bar(2);
+        if bar2_base != 0 && bar2_size >= 0x1000 {
+            return Some(Self::Mmio(crate::arch::map_device(bar2_base, 0x1000)));
+        }
+        #[cfg(target_arch = "x86_64")]
+        {
+            Some(Self::Ports)
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            None
+        }
+    }
+
+    fn read(self, register: u16) -> u16 {
+        match self {
+            Self::Mmio(mmio_base) => unsafe {
+                read_volatile((mmio_base + MMIO_DISPI_OFFSET + (register as u64) * 2) as *const u16)
+            },
+            #[cfg(target_arch = "x86_64")]
+            Self::Ports => {
+                outw(INDEX, register);
+                inw(DATA)
+            }
+        }
+    }
+
+    fn write(self, register: u16, value: u16) {
+        match self {
+            Self::Mmio(mmio_base) => unsafe {
+                write_volatile((mmio_base + MMIO_DISPI_OFFSET + (register as u64) * 2) as *mut u16, value)
+            },
+            #[cfg(target_arch = "x86_64")]
+            Self::Ports => {
+                outw(INDEX, register);
+                outw(DATA, value);
+            }
+        }
+    }
 }
 
 /// What the screen is now: where its pixels are and how they lie.
@@ -115,8 +162,9 @@ fn write_saved(mode: Option<Mode>) -> Result<(), String> {
     fs.write_file(SAVED_PATH, text.as_bytes()).map_err(|e| format!("The mode could not be kept: {e:?}"))
 }
 
-/// QEMU's standard VGA (or Bochs'): modes change at once.
+/// QEMU's standard VGA or `bochs-display`: modes change at once.
 struct Bochs {
+    dispi: Dispi,
     /// Where the framebuffer is mapped.
     virtual_base: u64,
     memory: u64,
@@ -124,19 +172,19 @@ struct Bochs {
 }
 
 impl Bochs {
-    fn current_mode() -> Mode {
-        Mode::new(read(REG_XRES) as u32, read(REG_YRES) as u32)
+    fn current_mode(&self) -> Mode {
+        Mode::new(self.dispi.read(REG_XRES) as u32, self.dispi.read(REG_YRES) as u32)
     }
 
     fn set(&self, mode: Mode) {
-        write(REG_ENABLE, 0);
-        write(REG_XRES, mode.width as u16);
-        write(REG_YRES, mode.height as u16);
-        write(REG_BPP, 32);
-        write(REG_ENABLE, ENABLED | LINEAR);
-        write(REG_X_OFFSET, 0);
-        write(REG_Y_OFFSET, 0);
-        let stride = (read(REG_VIRT_WIDTH) as usize).max(mode.width as usize);
+        self.dispi.write(REG_ENABLE, 0);
+        self.dispi.write(REG_XRES, mode.width as u16);
+        self.dispi.write(REG_YRES, mode.height as u16);
+        self.dispi.write(REG_BPP, 32);
+        self.dispi.write(REG_ENABLE, ENABLED | LINEAR);
+        self.dispi.write(REG_X_OFFSET, 0);
+        self.dispi.write(REG_Y_OFFSET, 0);
+        let stride = (self.dispi.read(REG_VIRT_WIDTH) as usize).max(mode.width as usize);
         *SCREEN.lock() = Some(Screen { framebuffer: self.virtual_base as *mut u32, width: mode.width as usize, height: mode.height as usize, stride, bgr: true });
         log!("OTW kernel: screen now {}x{} (stride {stride})", mode.width, mode.height);
     }
@@ -150,7 +198,7 @@ impl Adapter for Bochs {
         self.modes.clone()
     }
     fn current(&self) -> Mode {
-        Self::current_mode()
+        self.current_mode()
     }
     fn takes(&self) -> Takes {
         Takes::Now
@@ -207,23 +255,25 @@ pub fn init(info: &BootInfo, devices: &[crate::pci::Device]) {
     *SCREEN.lock() = Some(Screen::of(info));
     let current = Mode::new(info.width as u32, info.height as u32);
     let vga = devices.iter().find(|d| (d.vendor, d.device) == (0x1234, 0x1111) && d.class == 0x03);
-    let id = vga.map(|_| read(REG_ID)).unwrap_or(0);
-    if let (Some(device), true) = (vga, IDS.contains(&id)) {
+    if let Some((device, dispi)) = vga.and_then(|d| Dispi::probe(d).map(|dispi| (d, dispi))) {
+        let id = dispi.read(REG_ID);
         let (physical, size) = device.bar(0);
-        let reported = read(REG_VIDEO_MEMORY_64K) as u64 * 64 * 1024;
-        let memory = if reported == 0 { size } else { reported.min(size) };
-        // The whole framebuffer, for every mode it holds.
-        let virtual_base = crate::paging::map_framebuffer(physical, memory);
-        let modes = adapter::fitting(LARGEST, memory, Some(current));
-        log!("OTW kernel: display: Bochs VBE {id:#x}, {} MiB at {physical:#x}, {} modes", memory >> 20, modes.len());
-        // The firmware's framebuffer is the start of the same memory.
-        *SCREEN.lock() = Some(Screen { framebuffer: virtual_base as *mut u32, ..Screen::of(info) });
-        let bochs = Bochs { virtual_base, memory, modes };
-        if let Some(saved) = read_saved().filter(|m| *m != current && bochs.modes.contains(m)) {
-            bochs.set(saved);
+        if IDS.contains(&id) && physical != 0 && size != 0 {
+            let reported = dispi.read(REG_VIDEO_MEMORY_64K) as u64 * 64 * 1024;
+            let memory = if reported == 0 { size } else { reported.min(size) };
+            // The whole framebuffer, for every mode it holds.
+            let virtual_base = crate::paging::map_framebuffer(physical, memory);
+            let modes = adapter::fitting(LARGEST, memory, Some(current));
+            log!("OTW kernel: display: Bochs VBE {id:#x}, {} MiB at {physical:#x}, {} modes", memory >> 20, modes.len());
+            // The firmware's framebuffer is the start of the same memory.
+            *SCREEN.lock() = Some(Screen { framebuffer: virtual_base as *mut u32, ..Screen::of(info) });
+            let bochs = Bochs { dispi, virtual_base, memory, modes };
+            if let Some(saved) = read_saved().filter(|m| *m != current && bochs.modes.contains(m)) {
+                bochs.set(saved);
+            }
+            adapter::install(Box::new(bochs));
+            return;
         }
-        adapter::install(Box::new(bochs));
-        return;
     }
     let mut modes: Vec<Mode> = info.modes[..info.mode_count].iter().map(|&(w, h)| Mode::new(w as u32, h as u32)).collect();
     if !modes.contains(&current) {

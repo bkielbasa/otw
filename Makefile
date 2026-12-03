@@ -9,6 +9,7 @@ TARGET ?= --hello
 ARGS ?= --run
 FEATURES ?=
 
+ARCH ?= x86_64
 QEMU ?= qemu-system-i386
 QEMU_DISPLAY ?= vnc=:1
 
@@ -28,10 +29,10 @@ qemu:
 # OTW on bare metal: a bootable UEFI disk image of the kernel in baremetal/
 # (real machines, or QEMU with `make os`).
 image:
-	$(ROOT)scripts/build-os-image.sh
+	ARCH='$(ARCH)' $(ROOT)scripts/build-os-image.sh
 
 os:
-	$(ROOT)scripts/run-os.sh
+	ARCH='$(ARCH)' $(ROOT)scripts/run-os.sh
 
 test:
 	$(CARGO) test $(if $(strip $(FEATURES)),--features "$(strip $(FEATURES))")

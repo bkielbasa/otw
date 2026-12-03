@@ -114,10 +114,12 @@ impl TrbMemory for Page {
 
     fn read(&self, index: usize) -> Trb {
         let at = index * 16;
+        let control = self.read32(at + 12);
+        arch::dma_rmb();
         Trb {
             parameter: self.read32(at) as u64 | (self.read32(at + 4) as u64) << 32,
             status: self.read32(at + 8),
-            control: self.read32(at + 12),
+            control,
         }
     }
 
@@ -125,6 +127,7 @@ impl TrbMemory for Page {
         let at = index * 16;
         self.write64(at, trb.parameter);
         self.write32(at + 8, trb.status);
+        arch::dma_wmb();
         // The cycle bit hands the entry over: last.
         self.write32(at + 12, trb.control);
     }
@@ -332,6 +335,7 @@ impl Xhci {
         let event_table = Page::new();
         event_table.write64(0, event_page.address());
         event_table.write32(8, RING_TRBS as u32);
+        arch::dma_wmb();
         write32(runtime + ERSTSZ, 1);
         write64(runtime + ERDP, event_page.address());
         write64(runtime + ERSTBA, event_table.address());
@@ -446,6 +450,7 @@ impl Xhci {
     }
 
     fn ring_doorbell(&self, slot: u8, target: u8) {
+        arch::dma_wmb();
         write32(self.doorbells + slot as u64 * 4, target as u32);
     }
 
@@ -453,6 +458,7 @@ impl Xhci {
 
     fn next_event(&mut self) -> Option<Event> {
         let trb = self.events.pop(&self.event_page)?;
+        arch::dma_rmb();
         write64(self.runtime + ERDP, self.events.dequeue_pointer(self.event_page.address()) | ERDP_BUSY);
         Some(Event::decode(&trb))
     }
@@ -493,6 +499,7 @@ impl Xhci {
         let data = pipe.buffer.read(pipe.length.saturating_sub(remaining) as usize);
         let (address, function) = (pipe.address, pipe.function);
         pipe.pending = pipe.ring.push(&mut pipe.ring_page, Trb::normal(pipe.buffer.address(), pipe.length));
+        arch::dma_wmb();
         write32(doorbells + slot as u64 * 4, dci as u32);
         if device.functions_out {
             self.deferred.push((slot, dci, data));

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build target/os/otw.img: a bootable (UEFI) disk image of OTW running on
-# the machine by itself (baremetal/: no other operating system underneath).
+# Build target/os/otw.img (or target/os/otw-aarch64.img with ARCH=aarch64):
+# a bootable (UEFI) disk image of OTW running on the machine by itself
+# (baremetal/: no other operating system underneath).
 # Drive C: is a second partition (OTW-C) filled from OTW_DRIVE_C (default
 # ~/.otw/C); OTW_DRIVE_C= (empty) leaves it out. It has OTW_DRIVE_C_FREE MiB
 # (default 2048) free for what is saved and downloaded there: the kernel
@@ -19,12 +20,63 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/target/os"
 ESP="$OUT/esp"
 
-echo "==> building the kernel"
-(cd "$ROOT/baremetal" && cargo build --release)
+ARCH="${ARCH:-x86_64}"
+[[ "$ARCH" == arm64 ]] && ARCH=aarch64
+case "$ARCH" in
+  x86_64)
+    UEFI_TARGET=x86_64-unknown-uefi
+    EFI_BOOT=BOOTX64.EFI
+    IMAGE="${OS_IMAGE:-$OUT/otw.img}"
+    default_app_center=1
+    ;;
+  aarch64)
+    UEFI_TARGET=aarch64-unknown-uefi
+    EFI_BOOT=BOOTAA64.EFI
+    IMAGE="${OS_IMAGE:-$OUT/otw-aarch64.img}"
+    default_app_center=0
+    ;;
+  *)
+    echo "unsupported ARCH=$ARCH (expected x86_64 or aarch64)" >&2
+    exit 1
+    ;;
+esac
+
+extra_cargo_flags=()
+if [[ -n "${CARGO_BUILD_FLAGS:-}" ]]; then
+  read -ra extra_cargo_flags <<<"$CARGO_BUILD_FLAGS"
+fi
+
+echo "==> building the kernel ($ARCH)"
+sysroot="$(rustc --print sysroot)"
+if [[ -d "$sysroot/lib/rustlib/$UEFI_TARGET" ]]; then
+  (cd "$ROOT/baremetal" && cargo build --release --target "$UEFI_TARGET" ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"})
+else
+  target_upper="$(printf "%s" "$UEFI_TARGET" | tr "[:lower:]-" "[:upper:]_")"
+  linker_var="CARGO_TARGET_${target_upper}_LINKER"
+  host_triple="$(rustc -vV | sed -n "s/^host: //p")"
+  if [[ -z "${!linker_var:-}" ]] && ! command -v rust-lld >/dev/null 2>&1 && [[ ! -x "$sysroot/lib/rustlib/$host_triple/bin/rust-lld" ]]; then
+    for candidate in \
+      "$(command -v lld-link 2>/dev/null || true)" \
+      /opt/homebrew/opt/lld/bin/lld-link \
+      /opt/homebrew/opt/llvm/bin/lld-link \
+      /usr/local/opt/lld/bin/lld-link \
+      /usr/local/opt/llvm/bin/lld-link; do
+      if [[ -n "$candidate" && -x "$candidate" ]]; then
+        export "$linker_var=$candidate"
+        break
+      fi
+    done
+  fi
+  (cd "$ROOT/baremetal" && RUSTC_BOOTSTRAP=1 cargo build --release \
+    -Z build-std=core,alloc,compiler_builtins \
+    -Z build-std-features=compiler-builtins-mem \
+    --target "$UEFI_TARGET" \
+    ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"})
+fi
 
 rm -rf "$ESP"
 mkdir -p "$ESP/EFI/BOOT"
-cp "$ROOT/baremetal/target/x86_64-unknown-uefi/release/otw-kernel.efi" "$ESP/EFI/BOOT/BOOTX64.EFI"
+cp "$ROOT/baremetal/target/$UEFI_TARGET/release/otw-kernel.efi" "$ESP/EFI/BOOT/$EFI_BOOT"
 
 partitions=("esp:OTW:40:$ESP")
 # OTW's own test programs, in C:\OTW.
@@ -41,15 +93,19 @@ python3 -I "$ROOT/scripts/fetch-fonts.py" --dest "$EXTRA/WINDOWS/FONTS"
 # OTW_IMAGE_EXTRA_FONT_DIRS (colon-separated): more .ttf files to add.
 IFS=: read -ra font_dirs <<<"${OTW_IMAGE_EXTRA_FONT_DIRS:-}"
 for dir in "${font_dirs[@]}"; do
-  [[ -d "$dir" ]] && cp "$dir"/*.ttf "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
+  if [[ -d "$dir" ]]; then
+    cp "$dir"/*.ttf "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
+    cp "$dir"/*.TTF "$EXTRA/WINDOWS/FONTS/" 2>/dev/null || true
+  fi
 done
 # The App Center (apps/app-center), built for Windows when the toolchain
 # is there (scripts/build-app-center.sh --fetch installs it), in
 # C:\Program Files\App Center with a shortcut on the desktop and in the
-# Start menu. OTW_APP_CENTER=0 leaves it out.
-(cd "$ROOT" && scripts/cargo.sh build --quiet --bin otw-disk)
+# Start menu. OTW_APP_CENTER=0 leaves it out (the default on aarch64 until
+# native ARM64 Windows program execution lands).
+(cd "$ROOT" && scripts/cargo.sh build --quiet --no-default-features --features std ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"} --bin otw-disk)
 APPS="$ROOT/apps/app-center/target/x86_64-pc-windows-gnullvm/release"
-if [[ "${OTW_APP_CENTER:-1}" != 0 ]] && "$ROOT/scripts/build-app-center.sh" >/dev/null; then
+if [[ "${OTW_APP_CENTER:-$default_app_center}" != 0 ]] && "$ROOT/scripts/build-app-center.sh" >/dev/null; then
   # The shortcuts go where every user sees them (the public desktop, the
   # all-users Start Menu), and where a drive without accounts has them.
   SHARED_DESKTOP="$EXTRA/Users/Public/Desktop"
@@ -62,11 +118,10 @@ if [[ "${OTW_APP_CENTER:-1}" != 0 ]] && "$ROOT/scripts/build-app-center.sh" >/de
     done
   fi
 else
-  echo "==> the App Center is left out (no Windows toolchain: scripts/build-app-center.sh --fetch)"
+  echo "==> the App Center is left out"
 fi
 DRIVE_C="${OTW_DRIVE_C-$HOME/.otw/C}"
 FREE="${OTW_DRIVE_C_FREE:-2048}"
-IMAGE="${OS_IMAGE:-$OUT/otw.img}"
 
 # An image with a drive C: already: keep it.
 if [[ "${OTW_FRESH:-0}" != 1 && -f "$IMAGE" ]] && grep -qa "O.T.W.-.C" <(head -c 32768 "$IMAGE"); then
@@ -94,5 +149,5 @@ if [[ -n "$DRIVE_C" && -d "$DRIVE_C" ]]; then
 else
   partitions+=("data:OTW-C:auto+$FREE:$EXTRA")
 fi
-echo "==> making the disk"
+echo "==> making the disk ($IMAGE)"
 python3 -I "$ROOT/scripts/make-disk.py" "$IMAGE" "${partitions[@]}"

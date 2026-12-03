@@ -343,7 +343,7 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
     let name = card.name();
     let mut card = Card { nic: card, filter: FrameFilter::new() };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(mac)));
-    config.random_seed = apic::now_us() ^ unsafe { core::arch::x86_64::_rdtsc() };
+    config.random_seed = apic::now_us() ^ crate::arch::rdtsc();
     let iface = Interface::new(config, &mut card, now());
     let mut sockets = SocketSet::new(Vec::new());
     let dhcp = sockets.add(dhcpv4::Socket::new());

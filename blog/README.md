@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [94 ms to the desktop on ARM64: a TRB read backwards, an emptied TTBR0, and MADV_DONTNEED on 16 KiB pages](2026-12-03-arm64-kernel-tso-and-caches.md) (#14)
 - [Reading a file without holding the door: slow work outside a process's lock](2026-12-01-slow-work-without-the-lock.md) (#89, #90, #91, #102, #79)
 - [Reading a file without holding the door: slow work outside a process's lock](2026-12-01-slow-work-without-the-lock.md) (#89, #90, #91, #79)
 - [Fonts that measure like Windows': choosing free stand-ins by their numbers](2026-12-01-fonts-that-measure-like-windows.md) (#101)

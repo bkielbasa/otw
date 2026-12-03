@@ -192,6 +192,20 @@ pub fn page_table_root() -> u64 {
     ROOT.load(Ordering::SeqCst)
 }
 
+/// The physical address of the root page table currently loaded on this CPU.
+pub fn current_root() -> u64 {
+    let current: u64;
+    unsafe { asm!("mov {}, cr3", out(reg) current, options(nomem, nostack, preserves_flags)) };
+    current & !0xFFF
+}
+
+/// Load `wanted` as this CPU's active page table root if it is not already loaded.
+pub fn activate_root(wanted: u64) {
+    if current_root() != wanted {
+        unsafe { asm!("mov cr3, {}", in(reg) wanted) };
+    }
+}
+
 /// The kernel's own tables down to `levels`, made where missing. They are
 /// for the kernel alone (no user bit at any level: programs cannot reach
 /// the direct map, the heap, stacks, the framebuffer or devices' registers,
@@ -575,7 +589,7 @@ impl AddressSpace {
     }
 
     pub fn activate(&self) {
-        unsafe { asm!("mov cr3, {}", in(reg) self.root) };
+        activate_root(self.root);
     }
 }
 

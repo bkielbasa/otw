@@ -278,19 +278,35 @@ pub(crate) fn fill_random(bytes: &mut [u8], salt: u32) {
     if from_host.is_some() {
         return;
     }
+    fn cpu_counter() -> u64 {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: RDTSC is present on every x86_64 processor.
+        return unsafe { core::arch::x86_64::_rdtsc() };
+        #[cfg(target_arch = "aarch64")]
+        // SAFETY: CNTVCT_EL0 is readable in user mode and kernel mode.
+        return unsafe {
+            let count: u64;
+            core::arch::asm!("mrs {}, cntvct_el0", out(reg) count, options(nomem, nostack, preserves_flags));
+            count
+        };
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        0
+    }
+    #[cfg(target_arch = "x86_64")]
     let rdrand = core::arch::x86_64::__cpuid(1).ecx & (1 << 30) != 0;
     static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let calls = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut state = unsafe { core::arch::x86_64::_rdtsc() }
+    let mut state = cpu_counter()
         ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64
         ^ calls.wrapping_mul(0xD6E8_FEB8_6659_FD93)
         ^ (salt as u64).rotate_left(29);
     for chunk in bytes.chunks_mut(8) {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = state ^ unsafe { core::arch::x86_64::_rdtsc() }.rotate_left(17);
+        let mut z = state ^ cpu_counter().rotate_left(17);
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^= z >> 31;
+        #[cfg(target_arch = "x86_64")]
         if rdrand {
             let mut hardware = 0u64;
             // SAFETY: the CPU says it has RDRAND.

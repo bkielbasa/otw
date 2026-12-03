@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(dead_code))]
+
 //! The little of UEFI the kernel uses before it owns the machine: the
 //! graphics output protocol (the framebuffer), the memory map, and
 //! ExitBootServices. Layouts from the UEFI specification (2.10).
@@ -29,7 +31,7 @@ pub struct SystemTable {
     pub con_out: *mut SimpleTextOutput,
     pub standard_error_handle: Handle,
     pub std_err: *mut c_void,
-    pub runtime_services: *mut c_void,
+    pub runtime_services: *mut RuntimeServices,
     pub boot_services: *mut BootServices,
     pub number_of_table_entries: usize,
     pub configuration_table: *mut c_void,
@@ -45,6 +47,28 @@ pub struct SimpleTextOutput {
 pub struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
 pub const GRAPHICS_OUTPUT_GUID: Guid = Guid(0x9042a9de, 0x23dc, 0x4a38, [0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a]);
+pub const PCI_ROOT_BRIDGE_IO_GUID: Guid = Guid(0x2f707ebb, 0x4a1a, 0x11d4, [0x9a, 0x38, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d]);
+
+#[repr(C)]
+pub struct Time {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+    pub pad1: u8,
+    pub nanosecond: u32,
+    pub time_zone: i16,
+    pub daylight: u8,
+    pub pad2: u8,
+}
+
+#[repr(C)]
+pub struct RuntimeServices {
+    pub header: TableHeader,
+    pub get_time: unsafe extern "efiapi" fn(*mut Time, *mut c_void) -> Status,
+}
 
 #[repr(C)]
 pub struct BootServices {
@@ -79,13 +103,13 @@ pub struct BootServices {
     get_next_monotonic_count: usize,
     stall: usize,
     pub set_watchdog_timer: unsafe extern "efiapi" fn(usize, u64, usize, *const u16) -> Status,
-    connect_controller: usize,
+    pub connect_controller: unsafe extern "efiapi" fn(Handle, *const Handle, *const c_void, bool) -> Status,
     disconnect_controller: usize,
     open_protocol: usize,
     close_protocol: usize,
     open_protocol_information: usize,
     protocols_per_handle: usize,
-    locate_handle_buffer: usize,
+    pub locate_handle_buffer: unsafe extern "efiapi" fn(u32, *const Guid, *mut c_void, *mut usize, *mut *mut Handle) -> Status,
     pub locate_protocol: unsafe extern "efiapi" fn(*const Guid, *mut c_void, *mut *mut c_void) -> Status,
 }
 
@@ -137,6 +161,7 @@ const LOADER_DATA: u32 = 2;
 
 /// The GPT partition GUID of the partition the kernel was loaded from
 /// (from its device's device path), if the firmware says.
+#[cfg(not(test))]
 pub unsafe fn boot_partition(image: Handle, system: *mut SystemTable) -> Option<[u8; 16]> {
     let boot = (*system).boot_services;
     let mut loaded: *mut c_void = core::ptr::null_mut();
@@ -417,4 +442,274 @@ pub unsafe fn find_acpi(system: *mut SystemTable) -> u64 {
         }
     }
     found
+}
+
+
+/// Seconds since 1970-01-01 00:00:00 UTC from a UEFI civil timestamp.
+pub fn efi_time_to_unix(year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> u64 {
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour >= 24 || minute >= 60 || second >= 60 {
+        return 0;
+    }
+    // Days from a civil date (Howard Hinnant's algorithm).
+    let year = year as i64;
+    let month = month as i64;
+    let day = day as i64;
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    if days < 0 {
+        return 0;
+    }
+    (days * 86_400 + hour as i64 * 3600 + minute as i64 * 60 + second as i64) as u64
+}
+
+/// Read the wall-clock time via RuntimeServices->GetTime before ExitBootServices.
+pub unsafe fn boot_unix_time(system: *mut SystemTable) -> u64 {
+    if system.is_null() {
+        return 0;
+    }
+    let runtime = (*system).runtime_services;
+    if runtime.is_null() {
+        return 0;
+    }
+    let mut time = Time {
+        year: 0,
+        month: 0,
+        day: 0,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        pad1: 0,
+        nanosecond: 0,
+        time_zone: 0,
+        daylight: 0,
+        pad2: 0,
+    };
+    if ((*runtime).get_time)(&mut time, core::ptr::null_mut()) != SUCCESS {
+        return 0;
+    }
+    efi_time_to_unix(time.year, time.month, time.day, time.hour, time.minute, time.second)
+}
+
+/// Connect all PCI root bridge handles recursively so UEFI assigns PCIe BARs
+/// and attaches drivers (including GOP on PCIe display adapters) before
+/// ExitBootServices.
+pub unsafe fn connect_pci_controllers(system: *mut SystemTable) {
+    const BY_PROTOCOL: u32 = 2;
+    if system.is_null() {
+        return;
+    }
+    let boot = (*system).boot_services;
+    if boot.is_null() {
+        return;
+    }
+    let mut count = 0usize;
+    let mut handles: *mut Handle = core::ptr::null_mut();
+    let status = ((*boot).locate_handle_buffer)(
+        BY_PROTOCOL,
+        &PCI_ROOT_BRIDGE_IO_GUID,
+        core::ptr::null_mut(),
+        &mut count,
+        &mut handles,
+    );
+    if status != SUCCESS || handles.is_null() {
+        return;
+    }
+    for i in 0..count {
+        let handle = *handles.add(i);
+        let _ = ((*boot).connect_controller)(handle, core::ptr::null(), core::ptr::null(), true);
+    }
+    let _ = ((*boot).free_pool)(handles as *mut c_void);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::mem::{offset_of, size_of};
+
+    #[test]
+    fn uefi_table_and_time_layouts_match_spec() {
+        assert_eq!(size_of::<Time>(), 16);
+        assert_eq!(offset_of!(RuntimeServices, get_time), 24);
+        assert_eq!(offset_of!(BootServices, connect_controller), 264);
+        assert_eq!(offset_of!(BootServices, locate_handle_buffer), 312);
+        assert_eq!(offset_of!(BootServices, locate_protocol), 320);
+    }
+
+    #[test]
+    fn efi_time_to_unix_converts_epoch_leap_years_and_modern_dates() {
+        assert_eq!(efi_time_to_unix(1970, 1, 1, 0, 0, 0), 0);
+        assert_eq!(efi_time_to_unix(1970, 1, 2, 1, 1, 1), 86_400 + 3600 + 60 + 1);
+        assert_eq!(efi_time_to_unix(2000, 2, 29, 0, 0, 0), 951_782_400);
+        assert_eq!(efi_time_to_unix(2000, 3, 1, 0, 0, 0), 951_868_800);
+        // 2100 is a non-leap century year (2028..2100 rule).
+        assert_eq!(
+            efi_time_to_unix(2100, 3, 1, 0, 0, 0) - efi_time_to_unix(2100, 2, 28, 0, 0, 0),
+            86_400
+        );
+        assert_eq!(efi_time_to_unix(2024, 2, 29, 12, 30, 45), 1_709_209_845);
+        assert_eq!(efi_time_to_unix(2026, 12, 2, 17, 19, 58), 1_796_231_998);
+    }
+
+    #[test]
+    fn efi_time_to_unix_rejects_pre_epoch_and_invalid_fields() {
+        assert_eq!(efi_time_to_unix(1969, 12, 31, 23, 59, 59), 0);
+        assert_eq!(efi_time_to_unix(2026, 0, 1, 0, 0, 0), 0);
+        assert_eq!(efi_time_to_unix(2026, 13, 1, 0, 0, 0), 0);
+        assert_eq!(efi_time_to_unix(2026, 1, 0, 0, 0, 0), 0);
+        assert_eq!(efi_time_to_unix(2026, 1, 32, 0, 0, 0), 0);
+        assert_eq!(efi_time_to_unix(2026, 1, 1, 24, 0, 0), 0);
+        assert_eq!(efi_time_to_unix(2026, 1, 1, 0, 60, 0), 0);
+        assert_eq!(efi_time_to_unix(2026, 1, 1, 0, 0, 60), 0);
+    }
+
+    #[test]
+    fn connect_pci_controllers_and_boot_unix_time_drive_uefi_tables() {
+        use core::sync::atomic::{AtomicUsize, Ordering};
+
+        static LOCATED: AtomicUsize = AtomicUsize::new(0);
+        static CONNECTED: AtomicUsize = AtomicUsize::new(0);
+        static FREED: AtomicUsize = AtomicUsize::new(0);
+        static mut HANDLES: [Handle; 2] = [0x1111 as Handle, 0x2222 as Handle];
+
+        unsafe extern "efiapi" fn fake_get_time(time: *mut Time, caps: *mut c_void) -> Status {
+            assert!(caps.is_null());
+            (*time) = Time {
+                year: 2026,
+                month: 12,
+                day: 2,
+                hour: 17,
+                minute: 19,
+                second: 58,
+                pad1: 0,
+                nanosecond: 0,
+                time_zone: 0,
+                daylight: 0,
+                pad2: 0,
+            };
+            SUCCESS
+        }
+
+        unsafe extern "efiapi" fn fake_locate_handle_buffer(
+            search_type: u32,
+            protocol: *const Guid,
+            search_key: *mut c_void,
+            no_handles: *mut usize,
+            buffer: *mut *mut Handle,
+        ) -> Status {
+            assert_eq!(search_type, 2); // ByProtocol
+            assert_eq!((*protocol).0, PCI_ROOT_BRIDGE_IO_GUID.0);
+            assert_eq!((*protocol).1, PCI_ROOT_BRIDGE_IO_GUID.1);
+            assert_eq!((*protocol).2, PCI_ROOT_BRIDGE_IO_GUID.2);
+            assert_eq!((*protocol).3, PCI_ROOT_BRIDGE_IO_GUID.3);
+            assert!(search_key.is_null());
+            LOCATED.fetch_add(1, Ordering::SeqCst);
+            *no_handles = 2;
+            *buffer = core::ptr::addr_of_mut!(HANDLES) as *mut Handle;
+            SUCCESS
+        }
+
+        unsafe extern "efiapi" fn fake_connect_controller(
+            controller: Handle,
+            driver: *const Handle,
+            remaining: *const c_void,
+            recursive: bool,
+        ) -> Status {
+            assert!(driver.is_null());
+            assert!(remaining.is_null());
+            assert!(recursive);
+            assert!(controller == 0x1111 as Handle || controller == 0x2222 as Handle);
+            CONNECTED.fetch_add(1, Ordering::SeqCst);
+            SUCCESS
+        }
+
+        unsafe extern "efiapi" fn fake_free_pool(buffer: *mut c_void) -> Status {
+            assert_eq!(buffer, core::ptr::addr_of_mut!(HANDLES) as *mut c_void);
+            FREED.fetch_add(1, Ordering::SeqCst);
+            SUCCESS
+        }
+
+        unsafe extern "efiapi" fn stub_memmap(_: *mut usize, _: *mut u8, _: *mut usize, _: *mut usize, _: *mut u32) -> Status { 1 }
+        unsafe extern "efiapi" fn stub_alloc(_: u32, _: usize, _: *mut *mut c_void) -> Status { 1 }
+        unsafe extern "efiapi" fn stub_handle(_: Handle, _: *const Guid, _: *mut *mut c_void) -> Status { 1 }
+        unsafe extern "efiapi" fn stub_load(_: bool, _: Handle, _: *const u8, _: *const c_void, _: usize, _: *mut Handle) -> Status { 1 }
+        unsafe extern "efiapi" fn stub_start(_: Handle, _: *mut usize, _: *mut *mut u16) -> Status { 1 }
+        unsafe extern "efiapi" fn stub_ebs(_: Handle, _: usize) -> Status { 1 }
+        unsafe extern "efiapi" fn stub_wd(_: usize, _: u64, _: usize, _: *const u16) -> Status { 1 }
+        unsafe extern "efiapi" fn stub_loc(_: *const Guid, _: *mut c_void, _: *mut *mut c_void) -> Status { 1 }
+
+        let hdr = TableHeader { signature: 0, revision: 0, header_size: 0, crc32: 0, reserved: 0 };
+        let hdr2 = TableHeader { signature: 0, revision: 0, header_size: 0, crc32: 0, reserved: 0 };
+        let hdr3 = TableHeader { signature: 0, revision: 0, header_size: 0, crc32: 0, reserved: 0 };
+
+        let mut runtime = RuntimeServices { header: hdr, get_time: fake_get_time };
+        let mut boot = BootServices {
+            header: hdr2,
+            raise_tpl: 0,
+            restore_tpl: 0,
+            allocate_pages: 0,
+            free_pages: 0,
+            get_memory_map: stub_memmap,
+            allocate_pool: stub_alloc,
+            free_pool: fake_free_pool,
+            create_event: 0,
+            set_timer: 0,
+            wait_for_event: 0,
+            signal_event: 0,
+            close_event: 0,
+            check_event: 0,
+            install_protocol_interface: 0,
+            reinstall_protocol_interface: 0,
+            uninstall_protocol_interface: 0,
+            handle_protocol: stub_handle,
+            reserved: 0,
+            register_protocol_notify: 0,
+            locate_handle: 0,
+            locate_device_path: 0,
+            install_configuration_table: 0,
+            load_image: stub_load,
+            start_image: stub_start,
+            exit: 0,
+            unload_image: 0,
+            exit_boot_services: stub_ebs,
+            get_next_monotonic_count: 0,
+            stall: 0,
+            set_watchdog_timer: stub_wd,
+            connect_controller: fake_connect_controller,
+            disconnect_controller: 0,
+            open_protocol: 0,
+            close_protocol: 0,
+            open_protocol_information: 0,
+            protocols_per_handle: 0,
+            locate_handle_buffer: fake_locate_handle_buffer,
+            locate_protocol: stub_loc,
+        };
+        let mut system = SystemTable {
+            header: hdr3,
+            firmware_vendor: core::ptr::null(),
+            firmware_revision: 0,
+            console_in_handle: core::ptr::null_mut(),
+            con_in: core::ptr::null_mut(),
+            console_out_handle: core::ptr::null_mut(),
+            con_out: core::ptr::null_mut(),
+            standard_error_handle: core::ptr::null_mut(),
+            std_err: core::ptr::null_mut(),
+            runtime_services: &mut runtime,
+            boot_services: &mut boot,
+            number_of_table_entries: 0,
+            configuration_table: core::ptr::null_mut(),
+        };
+
+        unsafe {
+            assert_eq!(boot_unix_time(&mut system), 1_796_231_998);
+            connect_pci_controllers(&mut system);
+        }
+        assert_eq!(LOCATED.load(Ordering::SeqCst), 1);
+        assert_eq!(CONNECTED.load(Ordering::SeqCst), 2);
+        assert_eq!(FREED.load(Ordering::SeqCst), 1);
+    }
 }

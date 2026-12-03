@@ -4,7 +4,6 @@
 
 use alloc::vec::Vec;
 use core::ptr::{read_volatile, write_volatile};
-use core::sync::atomic::{fence, Ordering};
 
 use crate::disk::DmaBuffer;
 use crate::{arch, pci};
@@ -63,10 +62,10 @@ impl Queue {
         let ring = self.available.pointer;
         unsafe {
             write_volatile(ring.add(4 + 2 * (self.index % self.size) as usize) as *mut u16, i);
-            fence(Ordering::SeqCst);
+            arch::dma_wmb();
             self.index = self.index.wrapping_add(1);
             write_volatile(ring.add(2) as *mut u16, self.index);
-            fence(Ordering::SeqCst);
+            arch::dma_wmb();
             write_volatile(self.notify as *mut u16, self.number);
         }
     }
@@ -78,7 +77,7 @@ impl Queue {
         if index == self.seen {
             return None;
         }
-        fence(Ordering::SeqCst);
+        arch::dma_rmb();
         let entry = unsafe { ring.add(4 + 8 * (self.seen % self.size) as usize) };
         let id = unsafe { read_volatile(entry as *const u32) } as u16;
         let length = unsafe { read_volatile(entry.add(4) as *const u32) };

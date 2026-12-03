@@ -13,8 +13,11 @@ use otw_vm::acpi::fadt::Fadt;
 use otw_vm::acpi::{Event, Platform, S3, S5};
 use otw_vm::platform::sync::Mutex;
 
-use crate::{apic, io, log};
+use crate::{apic, log};
+#[cfg(target_arch = "x86_64")]
+use crate::io;
 
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 pub const SCI_VECTOR: u8 = 42;
 
 /// The ACPI platform, run by one task at a time.
@@ -26,6 +29,7 @@ static ACPI: Mutex<Option<Acpi>> = Mutex::new(None);
 /// The SCI came and is masked until its events are handled.
 static SCI_PENDING: AtomicBool = AtomicBool::new(false);
 /// Where the SCI's line is: I/O APIC base and index (0: not routed).
+#[cfg(target_arch = "x86_64")]
 static SCI_LINE: Mutex<Option<(u64, u32)>> = Mutex::new(None);
 /// Drive C:, marked clean when the machine goes off.
 static DRIVE_C: Mutex<Option<otw_vm::fat32::Fat32FileSystem>> = Mutex::new(None);
@@ -37,6 +41,7 @@ static LAST_PERCENT: AtomicU32 = AtomicU32::new(u32::MAX);
 /// The hardware AML reaches.
 struct KernelHost;
 
+#[cfg(target_arch = "x86_64")]
 fn port_read(port: u16, bits: u8) -> u64 {
     unsafe {
         match bits {
@@ -55,6 +60,7 @@ fn port_read(port: u16, bits: u8) -> u64 {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
 fn port_write(port: u16, bits: u8, value: u64) {
     unsafe {
         match bits {
@@ -76,6 +82,7 @@ fn memory_at(address: u64, bytes: u64) -> u64 {
 impl Host for KernelHost {
     fn read(&mut self, space: Space, address: u64, bits: u8) -> Result<u64, AmlError> {
         match space {
+            #[cfg(target_arch = "x86_64")]
             Space::Io => {
                 if bits == 64 {
                     return Ok(port_read(address as u16, 32) | port_read(address as u16 + 4, 32) << 32);
@@ -93,6 +100,7 @@ impl Host for KernelHost {
                     }
                 })
             }
+            #[cfg(target_arch = "x86_64")]
             Space::Cmos => {
                 let mut v = 0;
                 for i in 0..(bits / 8) as u64 {
@@ -107,6 +115,7 @@ impl Host for KernelHost {
 
     fn write(&mut self, space: Space, address: u64, bits: u8, value: u64) -> Result<(), AmlError> {
         match space {
+            #[cfg(target_arch = "x86_64")]
             Space::Io => {
                 if bits == 64 {
                     port_write(address as u16, 32, value);
@@ -128,6 +137,7 @@ impl Host for KernelHost {
                 }
                 Ok(())
             }
+            #[cfg(target_arch = "x86_64")]
             Space::Cmos => {
                 for i in 0..(bits / 8) as u64 {
                     port_write(0x70, 8, address + i);
@@ -194,6 +204,14 @@ impl Host for KernelHost {
 /// Load the machine's AML, switch to ACPI mode, and let the SCI tell of
 /// the power button and the rest.
 pub fn init(machine: &crate::acpi::Machine) {
+    #[cfg(target_arch = "aarch64")]
+    if machine.arm_boot.psci_compliant {
+        otw_vm::win32::power::set_capabilities(otw_vm::win32::power::Capabilities {
+            sleep: false,
+            hibernate: false,
+            power_off: true,
+        });
+    }
     let Some(fadt) = machine.table(b"FACP").and_then(|t| Fadt::parse(&t.bytes())) else {
         log!("OTW kernel: no FADT: no ACPI power management");
         return;
@@ -232,7 +250,7 @@ pub fn init(machine: &crate::acpi::Machine) {
         // waking, which it does not yet (issue: S3 resume).
         sleep: false,
         hibernate: false,
-        power_off: s5.is_some(),
+        power_off: s5.is_some() || (cfg!(target_arch = "aarch64") && machine.arm_boot.psci_compliant),
     });
     let sci = platform.fadt.sci_interrupt;
     *ACPI.lock().unwrap() = Some(Acpi(platform));
@@ -243,6 +261,7 @@ pub fn init(machine: &crate::acpi::Machine) {
 
 /// Wire the SCI through the I/O APIC to this CPU: level-triggered and
 /// active low (as ACPI says), unless the MADT says otherwise for its line.
+#[cfg(target_arch = "x86_64")]
 fn route_sci(machine: &crate::acpi::Machine, sci: u16) {
     let (line, flags) = machine
         .overrides
@@ -270,6 +289,10 @@ fn route_sci(machine: &crate::acpi::Machine, sci: u16) {
     log!("OTW kernel: SCI on line {line} ({})", if low & (1 << 15) != 0 { "level" } else { "edge" });
 }
 
+#[cfg(not(target_arch = "x86_64"))]
+fn route_sci(_machine: &crate::acpi::Machine, _sci: u16) {}
+
+#[cfg(target_arch = "x86_64")]
 fn set_sci_masked(masked: bool) {
     if let Ok(line) = SCI_LINE.try_lock() {
         if let Some((base, index)) = *line {
@@ -280,8 +303,12 @@ fn set_sci_masked(masked: bool) {
     }
 }
 
+#[cfg(not(target_arch = "x86_64"))]
+fn set_sci_masked(_masked: bool) {}
+
 /// The SCI interrupted: mask it (it is level-triggered and stays up until
 /// its events are cleared) and let the events task handle it.
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 pub fn sci_interrupt() {
     set_sci_masked(true);
     SCI_PENDING.store(true, Ordering::Release);
@@ -416,6 +443,8 @@ pub fn power_off() -> ! {
             }
         }
     }
+    #[cfg(target_arch = "aarch64")]
+    crate::smp::psci_system_off();
     // Still here: the firmware did not turn it off.
     apic::delay_us(2_000_000);
     crate::arch::disable_interrupts();

@@ -74,7 +74,44 @@ pub fn uptime_us() -> u64 {
 pub fn memory() -> Option<(u64, u64)> {
     #[cfg(not(feature = "std"))]
     return super::bare::system().memory();
-    #[cfg(feature = "std")]
+    #[cfg(all(feature = "std", target_os = "macos"))]
+    {
+        // SAFETY: reading integer sysctls into matching stack variables.
+        unsafe {
+            let mut total: u64 = 0;
+            let mut total_len = core::mem::size_of::<u64>();
+            if libc::sysctlbyname(
+                c"hw.memsize".as_ptr(),
+                &mut total as *mut u64 as *mut libc::c_void,
+                &mut total_len,
+                core::ptr::null_mut(),
+                0,
+            ) != 0
+                || total == 0
+            {
+                return None;
+            }
+            let mut free_pages: u32 = 0;
+            let mut free_len = core::mem::size_of::<u32>();
+            if libc::sysctlbyname(
+                c"vm.page_free_count".as_ptr(),
+                &mut free_pages as *mut u32 as *mut libc::c_void,
+                &mut free_len,
+                core::ptr::null_mut(),
+                0,
+            ) != 0
+            {
+                return None;
+            }
+            let page_size = libc::sysconf(libc::_SC_PAGESIZE);
+            if page_size <= 0 {
+                return None;
+            }
+            let free = (free_pages as u64).saturating_mul(page_size as u64).min(total);
+            Some((total, free))
+        }
+    }
+    #[cfg(all(feature = "std", not(target_os = "macos")))]
     {
         // /proc/meminfo: MemTotal and MemAvailable, in kB.
         let text = ::std::fs::read_to_string("/proc/meminfo").ok()?;
@@ -86,5 +123,18 @@ pub fn memory() -> Option<(u64, u64)> {
                 .map(|kb| kb * 1024)
         };
         Some((field("MemTotal:")?, field("MemAvailable:")?))
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_memory_reports_nonzero_total_when_available() {
+        if let Some((total, free)) = memory() {
+            assert!(total > 0);
+            assert!(free <= total);
+        }
     }
 }

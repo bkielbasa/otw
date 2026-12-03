@@ -53,5 +53,18 @@ if [[ -n "$python" ]]; then
   fi
 fi
 
+if [[ -z "${LIBCLANG_PATH:-}" ]]; then
+  for clang_lib in \
+    /opt/homebrew/opt/llvm/lib \
+    /usr/local/opt/llvm/lib \
+    /Library/Developer/CommandLineTools/usr/lib \
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib; do
+    if [[ -f "$clang_lib/libclang.dylib" || -f "$clang_lib/libclang.so" ]]; then
+      export LIBCLANG_PATH="$clang_lib"
+      break
+    fi
+  done
+fi
+
 cd "$ROOT"
 exec cargo "$@"

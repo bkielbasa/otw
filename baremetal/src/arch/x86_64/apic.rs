@@ -60,7 +60,7 @@ pub fn enable_on_this_cpu() {
     write(SPURIOUS, 0x100 | arch::SPURIOUS_VECTOR as u32);
 }
 
-pub fn init_boot_cpu() {
+pub fn init_boot_cpu(_machine: &crate::acpi::Machine) {
     let x2 = arch::cpuid(1, 0)[2] & (1 << 21) != 0;
     X2APIC.store(x2, Ordering::Relaxed);
     let base = read_msr(0x1B) & 0x000F_FFFF_FFFF_F000;
@@ -193,5 +193,11 @@ pub fn send_ipi(target: u32, command: u32) {
         while read(ICR_LOW) & (1 << 12) != 0 {
             core::hint::spin_loop();
         }
+    }
+}
+
+pub fn wake_cpu(index: usize) {
+    if let Some(id) = apic_id_of(index) {
+        send_ipi(id, crate::arch::WAKE_VECTOR as u32);
     }
 }

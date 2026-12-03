@@ -57,10 +57,11 @@ pub fn chip(vendor: u16, device: u16) -> Option<Chip> {
 
 /// A receive descriptor the card may fill.
 pub fn rx_descriptor(descriptor: &mut [u8], buffer: u64, last: bool) {
-    let opts = OWN | if last { END_OF_RING } else { 0 } | BUFFER as u32;
-    descriptor[0..4].copy_from_slice(&opts.to_le_bytes());
     descriptor[4..8].fill(0);
     descriptor[8..16].copy_from_slice(&buffer.to_le_bytes());
+    crate::arch::dma_wmb();
+    let opts = OWN | if last { END_OF_RING } else { 0 } | BUFFER as u32;
+    descriptor[0..4].copy_from_slice(&opts.to_le_bytes());
 }
 
 /// A filled receive descriptor's frame length without its checksum, if
@@ -70,6 +71,7 @@ pub fn rx_done(descriptor: &[u8]) -> Option<usize> {
     if opts & OWN != 0 {
         return None;
     }
+    crate::arch::dma_rmb();
     let whole = opts & (FIRST | LAST) == FIRST | LAST && opts & RX_ERROR == 0;
     let length = (opts & 0x3FFF) as usize;
     Some(if whole && length > 4 { length - 4 } else { 0 })
@@ -80,12 +82,17 @@ pub fn tx_descriptor(descriptor: &mut [u8], buffer: u64, length: usize, last: bo
     descriptor[4..8].fill(0);
     descriptor[8..16].copy_from_slice(&buffer.to_le_bytes());
     let opts = OWN | FIRST | LAST | if last { END_OF_RING } else { 0 } | length as u32;
-    core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+    crate::arch::dma_wmb();
     descriptor[0..4].copy_from_slice(&opts.to_le_bytes());
 }
 
 pub fn tx_done(descriptor: &[u8]) -> bool {
-    u32::from_le_bytes(descriptor[0..4].try_into().unwrap()) & OWN == 0
+    if u32::from_le_bytes(descriptor[0..4].try_into().unwrap()) & OWN == 0 {
+        crate::arch::dma_rmb();
+        true
+    } else {
+        false
+    }
 }
 
 pub struct RealtekNet {
@@ -171,6 +178,7 @@ impl RealtekNet {
         let ring = card.receive_ring.address(0);
         regs.w32(RDSAR, ring as u32);
         regs.w32(RDSAR + 4, (ring >> 32) as u32);
+        crate::arch::dma_wmb();
         regs.w8(CHIP_CMD, 0x0C); // receive and send
         // Gap between frames (96 bits), any size of DMA burst.
         regs.w32(TX_CONFIG, 3 << 24 | 7 << 8);
@@ -234,6 +242,7 @@ impl Nic for RealtekNet {
         let address = self.send.address(i);
         tx_descriptor(self.send_ring.get(i), address, length, i == RING - 1);
         self.tx_next = (i + 1) % RING;
+        crate::arch::dma_wmb();
         if self.chip == Chip::Rtl8125 {
             self.regs.w16(TX_POLL_8125, 1);
         } else {

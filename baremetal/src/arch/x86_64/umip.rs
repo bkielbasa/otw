@@ -5,7 +5,7 @@
 //! them with made-up values that say nothing about where it is.
 //!
 //! Plain decoding here (no hardware), so that it can be tested on the
-//! host: `rustc --edition 2021 --test src/umip.rs`.
+//! host: `rustc --edition 2021 --test src/arch/x86_64/umip.rs`.
 
 #[cfg(not(test))]
 use alloc::vec::Vec;

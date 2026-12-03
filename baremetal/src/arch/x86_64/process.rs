@@ -1732,7 +1732,7 @@ fn worker_main(runner: usize, id: u32, mut regs: Box<UserRegs>, tib: u64) {
     runner.workers.borrow_mut().remove(&crate::sched::current_id());
     let task = crate::sched::current();
     task.cr3 = 0;
-    unsafe { core::arch::asm!("mov cr3, {}", in(reg) crate::paging::page_table_root()) };
+    crate::paging::activate_root(crate::paging::page_table_root());
     drop(hold);
 }
 
@@ -2123,7 +2123,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     task.cr3 = 0;
     task.fs_base = 0;
     task.gs_base = 0;
-    unsafe { core::arch::asm!("mov cr3, {}", in(reg) crate::paging::page_table_root()) };
+    crate::paging::activate_root(crate::paging::page_table_root());
     write_msr(0xC000_0101, 0);
     write_msr(0xC000_0100, 0);
     let ended = runner.ended.borrow_mut().take().unwrap_or(Ended::Failed(String::from("stopped")));

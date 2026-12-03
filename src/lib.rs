@@ -63,7 +63,7 @@ pub mod platform;
 /// space, PE loading and structured exception dispatch.
 pub mod kernel;
 /// A desktop session: several programs running side by side.
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 pub mod session;
 /// The desktop shell: Start menu, folder windows, launching programs.
 pub mod shell;
@@ -89,7 +89,7 @@ pub mod ntfs;
 /// A drive's file system, FAT32 or NTFS, behind one interface.
 pub mod filesystem;
 /// Bare-metal PC machine for boot sectors (separate from the process VM).
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 pub mod machine;
 
 /// Test support: a file under `binaries/`, or `None` (with a note) when it

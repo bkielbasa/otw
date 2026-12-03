@@ -8,6 +8,11 @@ publish = false
 # `cargo run` runs the VM (src/bin/ has tools besides).
 default-run = "otw-vm"
 
+[[bin]]
+name = "otw-vm"
+path = "src/main.rs"
+required-features = ["emulator"]
+
 [dependencies]
 # x86-only CPU backend for the VM. Other architectures are not needed yet.
 unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86"], optional = true }
@@ -21,11 +26,13 @@ libm = "0.2"
 ed25519-compact = { version = "2.1", default-features = false }
 
 [features]
-default = ["std"]
-# Linux: std, the Unicorn CPU, the host's files, clock and network. Without
+default = ["std", "emulator"]
+# Host OS services: std, libc, the host's files, clock and network. Without
 # it the library builds for bare metal (baremetal/), where the kernel
 # provides those through `platform`.
-std = ["dep:unicorn-engine", "dep:libc"]
+std = ["dep:libc"]
+# The Unicorn x86/x64 CPU backend and host VM runner.
+emulator = ["std", "dep:unicorn-engine"]
 # Embed the genuine Win95 NOTEPAD.EXE so the packaged binary is self-contained.
 embedded-target = []
 

@@ -1,2 +1,2 @@
-[build]
-target = "x86_64-unknown-uefi"
+# Target is passed explicitly via `--target x86_64-unknown-uefi` or
+# `--target aarch64-unknown-uefi`.
