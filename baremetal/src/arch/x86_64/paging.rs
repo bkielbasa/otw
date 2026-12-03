@@ -199,15 +199,10 @@ pub fn current_root() -> u64 {
     current & !0xFFF
 }
 
-/// Load `wanted` as this CPU's active page table root.
-pub fn activate_root(wanted: u64) {
-    unsafe { asm!("mov cr3, {}", in(reg) wanted, options(nostack, preserves_flags)) };
-}
-
 /// Load `wanted` as this CPU's active page table root if it is not already loaded.
-pub fn activate_root_if_needed(wanted: u64) {
+pub fn activate_root(wanted: u64) {
     if current_root() != wanted {
-        activate_root(wanted);
+        unsafe { asm!("mov cr3, {}", in(reg) wanted) };
     }
 }
 

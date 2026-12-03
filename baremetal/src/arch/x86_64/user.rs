@@ -172,7 +172,7 @@ pub fn run(regs: &mut UserRegs) {
     // The task's program: its memory and thread block (it may have run
     // on another CPU, or another program ran here).
     if task.cr3 != 0 {
-        crate::paging::activate_root_if_needed(task.cr3);
+        crate::paging::activate_root(task.cr3);
     }
     if task.compat {
         unsafe { core::arch::asm!("mov fs, {0:x}", in(reg) arch::USER_DATA as u64) };

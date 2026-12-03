@@ -3,7 +3,6 @@
 //! clock.
 
 use core::arch::asm;
-use core::fmt;
 
 pub unsafe fn outb(port: u16, value: u8) {
     asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags));
@@ -47,15 +46,6 @@ pub fn serial_write_str(s: &str) {
             serial_write(b'\r');
         }
         serial_write(byte);
-    }
-}
-
-pub struct Serial;
-
-impl fmt::Write for Serial {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        serial_write_str(s);
-        Ok(())
     }
 }
 

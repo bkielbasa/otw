@@ -245,7 +245,7 @@ fn switch_to(next: *mut Task, state: State) {
         // program): a CPU must not stay in a program's tables, which go
         // when the program ends.
         let wanted = if (*next).cr3 != 0 { (*next).cr3 } else { crate::paging::page_table_root() };
-        crate::paging::activate_root_if_needed(wanted);
+        crate::paging::activate_root(wanted);
         crate::arch::otw_switch(&mut (*me).rsp, (*next).rsp);
     }
     // Back on this task (possibly on another CPU).

@@ -5,6 +5,15 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 static LOG_BUSY: AtomicBool = AtomicBool::new(false);
 
+struct Writer;
+
+impl fmt::Write for Writer {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        crate::io::serial_write_str(s);
+        Ok(())
+    }
+}
+
 /// Write a line to the log, whole (CPUs take turns; one that waits long,
 /// as an interrupt handler on the CPU writing would, goes ahead).
 pub fn log_line(args: fmt::Arguments<'_>) {
@@ -13,7 +22,7 @@ pub fn log_line(args: fmt::Arguments<'_>) {
         spins += 1;
         core::hint::spin_loop();
     }
-    let _ = fmt::Write::write_fmt(&mut crate::io::Serial, format_args!("{args}\n"));
+    let _ = fmt::Write::write_fmt(&mut Writer, format_args!("{args}\n"));
     LOG_BUSY.store(false, Ordering::Release);
 }
 
