@@ -204,6 +204,14 @@ impl Host for KernelHost {
 /// Load the machine's AML, switch to ACPI mode, and let the SCI tell of
 /// the power button and the rest.
 pub fn init(machine: &crate::acpi::Machine) {
+    #[cfg(target_arch = "aarch64")]
+    if machine.arm_boot.psci_compliant {
+        otw_vm::win32::power::set_capabilities(otw_vm::win32::power::Capabilities {
+            sleep: false,
+            hibernate: false,
+            power_off: true,
+        });
+    }
     let Some(fadt) = machine.table(b"FACP").and_then(|t| Fadt::parse(&t.bytes())) else {
         log!("OTW kernel: no FADT: no ACPI power management");
         return;
@@ -242,7 +250,7 @@ pub fn init(machine: &crate::acpi::Machine) {
         // waking, which it does not yet (issue: S3 resume).
         sleep: false,
         hibernate: false,
-        power_off: s5.is_some(),
+        power_off: s5.is_some() || (cfg!(target_arch = "aarch64") && machine.arm_boot.psci_compliant),
     });
     let sci = platform.fadt.sci_interrupt;
     *ACPI.lock().unwrap() = Some(Acpi(platform));
@@ -435,6 +443,8 @@ pub fn power_off() -> ! {
             }
         }
     }
+    #[cfg(target_arch = "aarch64")]
+    crate::smp::psci_system_off();
     // Still here: the firmware did not turn it off.
     apic::delay_us(2_000_000);
     crate::arch::disable_interrupts();

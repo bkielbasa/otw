@@ -381,7 +381,10 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
 
     let machine = acpi::parse(info.rsdp);
     #[cfg(target_arch = "aarch64")]
-    io::init_spcr(machine.spcr);
+    {
+        io::init_spcr(machine.spcr);
+        smp::init_psci(machine.arm_boot);
+    }
     pci::init(&machine.mcfg);
     apic::init_boot_cpu(&machine);
     arch::register_tss(tss);
@@ -412,10 +415,11 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     };
     #[cfg(target_arch = "aarch64")]
     let total_cpus = {
-        if machine.gicc.len() > 1 {
+        let enabled = machine.gicc.iter().filter(|c| c.enabled).count().max(1);
+        if enabled > 1 {
             smp::start_others(&machine);
         }
-        machine.gicc.len().max(1)
+        enabled
     };
     log!("OTW kernel: {} of {} CPUs running ({} ms)", apic::cpu_count(), total_cpus, ms_since_start());
     // The keyboard and mouse interrupt (rather than being asked 100 times

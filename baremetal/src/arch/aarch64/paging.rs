@@ -25,6 +25,7 @@ static BOOT_TABLES: AtomicBool = AtomicBool::new(true);
 static BOOT_NEXT: AtomicU64 = AtomicU64::new(0);
 static BOOT_END: AtomicU64 = AtomicU64::new(0);
 
+static BOOT_TTBR0: AtomicU64 = AtomicU64::new(0);
 static DEFAULT_TTBR0: AtomicU64 = AtomicU64::new(0);
 static KERNEL_TTBR1: AtomicU64 = AtomicU64::new(0);
 static TCR_CACHED: AtomicU64 = AtomicU64::new(0);
@@ -71,6 +72,10 @@ pub fn flush_done() {}
 
 pub fn kernel_ttbr1() -> u64 {
     KERNEL_TTBR1.load(Ordering::SeqCst)
+}
+
+pub fn boot_ttbr0() -> u64 {
+    BOOT_TTBR0.load(Ordering::SeqCst)
 }
 
 pub fn empty_ttbr0() -> u64 {
@@ -225,6 +230,7 @@ pub fn take_over_arm64(regions: &[crate::Region], fb: (u64, u64), frames: u64, s
     BOOT_END.store(frames + size, Ordering::SeqCst);
     let boot_ttbr0 = new_table();
     let kernel_ttbr1 = new_table();
+    BOOT_TTBR0.store(boot_ttbr0, Ordering::SeqCst);
     DEFAULT_TTBR0.store(boot_ttbr0, Ordering::SeqCst);
     KERNEL_TTBR1.store(kernel_ttbr1, Ordering::SeqCst);
 
