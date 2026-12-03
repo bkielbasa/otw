@@ -182,9 +182,7 @@ pub fn spawn(f: impl FnOnce() + 'static) -> u64 {
 fn wake_others() {
     let me = cpu();
     for index in (0..apic::cpu_count()).filter(|&i| i != me) {
-        if let Some(id) = apic::apic_id_of(index) {
-            apic::send_ipi(id, crate::arch::WAKE_VECTOR as u32);
-        }
+        apic::wake_cpu(index);
     }
 }
 
@@ -366,9 +364,7 @@ fn wake_a_halted_cpu() {
         return;
     }
     let index = halted.trailing_zeros() as usize;
-    if let Some(id) = apic::apic_id_of(index) {
-        apic::send_ipi(id, crate::arch::WAKE_VECTOR as u32);
-    }
+    apic::wake_cpu(index);
 }
 
 /// End the running task.

@@ -195,3 +195,9 @@ pub fn send_ipi(target: u32, command: u32) {
         }
     }
 }
+
+pub fn wake_cpu(index: usize) {
+    if let Some(id) = apic_id_of(index) {
+        send_ipi(id, crate::arch::WAKE_VECTOR as u32);
+    }
+}

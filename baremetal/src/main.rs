@@ -16,38 +16,50 @@ mod acpi;
 mod acpi_tables;
 mod ahci;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/apic.rs")]
+#[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/irq.rs")]
 mod apic;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/mod.rs")]
+#[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/mod.rs")]
 mod arch;
 mod bluetooth;
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod console;
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod desktop;
 mod disk;
 mod hda;
 mod heap;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/io.rs")]
+#[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/io.rs")]
 mod io;
 mod keymap;
 mod latency;
 mod lazy_flush;
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod load;
 mod intel_net;
 mod net;
 mod nic;
 mod nvme;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/paging.rs")]
+#[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/paging.rs")]
 mod paging;
 mod pci;
 mod power;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/process.rs")]
+#[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/process.rs")]
 mod process;
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod profile;
 mod ps2mouse;
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 mod protection;
 mod realtek_net;
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod sched;
 mod screen;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/smp.rs")]
+#[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/smp.rs")]
 mod smp;
 mod sync;
 mod system;
@@ -59,6 +71,7 @@ mod vga;
 mod umip;
 mod usb;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/user.rs")]
+#[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/user.rs")]
 mod user;
 mod virtio_net;
 
@@ -99,10 +112,12 @@ pub struct BootInfo {
 
 /// A region of the firmware's memory map.
 #[derive(Clone, Copy)]
-struct Region {
-    kind: u32,
-    start: u64,
-    size: u64,
+pub(crate) struct Region {
+    pub(crate) kind: u32,
+    pub(crate) start: u64,
+    pub(crate) size: u64,
+    #[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+    pub(crate) wb: bool,
 }
 
 /// What the machine turned out to have, for the desktop.
@@ -135,6 +150,16 @@ pub fn ms_since_start() -> u64 {
     (arch::rdtsc() - BOOT_TSC.load(Ordering::SeqCst)) / apic::tsc_mhz().max(1) / 1000
 }
 
+#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+pub fn boot_unix_time() -> u64 {
+    let info = BOOT_INFO.load(Ordering::SeqCst);
+    if info.is_null() {
+        0
+    } else {
+        unsafe { (*info).boot_unix_time }
+    }
+}
+
 /// Page tables are made in this much memory before there is a heap.
 const BOOT_TABLES: u64 = 16 << 20;
 
@@ -144,7 +169,22 @@ pub extern "efiapi" fn efi_main(image: uefi::Handle, system: *mut uefi::SystemTa
     io::serial_init();
     log!("OTW kernel: starting");
     let (info, mut regions, count) = unsafe { take_machine(image, system) };
+    #[cfg(target_arch = "aarch64")]
+    {
+        let info_end = (&info as *const BootInfo as u64) + core::mem::size_of::<BootInfo>() as u64;
+        let regs_end = (regions.as_ptr() as u64) + core::mem::size_of_val(&regions) as u64;
+        let cnt_end = (&count as *const usize as u64) + core::mem::size_of::<usize>() as u64;
+        let mut stack_high = (info_end.max(regs_end).max(cnt_end) + 4095) & !4095;
+        let sp_now: u64;
+        unsafe { core::arch::asm!("mov {}, sp", out(reg) sp_now, options(nomem, nostack)) };
+        if let Some(r) = regions[..count].iter().find(|r| sp_now >= r.start && sp_now < r.start.saturating_add(r.size)) {
+            stack_high = stack_high.min(r.start.saturating_add(r.size));
+        }
+        arch::drop_to_el1(stack_high);
+        BOOT_TSC.store(arch::rdtsc(), Ordering::SeqCst);
+    }
     // Memory for the first page tables: the start of a big free region.
+    #[cfg(target_arch = "x86_64")]
     let tables = regions[..count]
         .iter_mut()
         .find(|r| r.kind == 7 && r.start >= 0x10_0000 && r.size >= 2 * BOOT_TABLES && r.start + BOOT_TABLES < 1 << 32)
@@ -155,28 +195,70 @@ pub extern "efiapi" fn efi_main(image: uefi::Handle, system: *mut uefi::SystemTa
             start
         })
         .unwrap_or_else(|| fatal("no memory for page tables"));
+    #[cfg(target_arch = "aarch64")]
+    let tables = regions[..count]
+        .iter_mut()
+        .find(|r| r.kind == 7 && r.start >= 0x10_0000 && r.size >= 2 * BOOT_TABLES)
+        .map(|r| {
+            let start = r.start;
+            r.start += BOOT_TABLES;
+            r.size -= BOOT_TABLES;
+            start
+        })
+        .unwrap_or_else(|| fatal("no memory for page tables"));
+    #[cfg(target_arch = "x86_64")]
     paging::take_over(info.memory_end.max(4 << 30), tables, BOOT_TABLES);
+    #[cfg(target_arch = "aarch64")]
+    paging::take_over_arm64(
+        &regions[..count],
+        (info.framebuffer as u64, (info.stride * info.height * 4) as u64),
+        tables,
+        BOOT_TABLES,
+    );
     // Into the direct map: fix the kernel's absolute addresses, then move
     // the stack and continue there.
     unsafe { relocate(paging::DIRECT_BASE) };
-    let rsp: u64;
-    unsafe { core::arch::asm!("mov {}, rsp", out(reg) rsp) };
-    let stack = ((rsp + paging::DIRECT_BASE - 4096) & !15) - 8;
+    #[cfg(target_arch = "aarch64")]
+    arch::flush_icache_all();
     let main = kernel_main as *const () as u64;
     let main = if main < paging::DIRECT_BASE { main + paging::DIRECT_BASE } else { main };
     let regions_high = regions.as_ptr() as u64 + paging::DIRECT_BASE;
     let info_high = &info as *const BootInfo as u64 + paging::DIRECT_BASE;
-    unsafe {
-        core::arch::asm!(
-            "mov rsp, {stack}",
-            "jmp {main}",
-            stack = in(reg) stack,
-            main = in(reg) main,
-            in("rdi") regions_high,
-            in("rsi") count,
-            in("rdx") info_high,
-            options(noreturn)
-        )
+    #[cfg(target_arch = "x86_64")]
+    {
+        let rsp: u64;
+        unsafe { core::arch::asm!("mov {}, rsp", out(reg) rsp) };
+        let stack = ((rsp + paging::DIRECT_BASE - 4096) & !15) - 8;
+        unsafe {
+            core::arch::asm!(
+                "mov rsp, {stack}",
+                "jmp {main}",
+                stack = in(reg) stack,
+                main = in(reg) main,
+                in("rdi") regions_high,
+                in("rsi") count,
+                in("rdx") info_high,
+                options(noreturn)
+            )
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        let sp: u64;
+        unsafe { core::arch::asm!("mov {}, sp", out(reg) sp) };
+        let stack = (sp + paging::DIRECT_BASE - 4096) & !15;
+        unsafe {
+            core::arch::asm!(
+                "mov sp, {stack}",
+                "br {main}",
+                stack = in(reg) stack,
+                main = in(reg) main,
+                in("x0") regions_high,
+                in("x1") count,
+                in("x2") info_high,
+                options(noreturn)
+            )
+        }
     }
 }
 
@@ -217,7 +299,17 @@ unsafe fn relocate(delta: u64) {
 }
 
 /// Now in the direct map: make the heap, and leave the firmware's stack.
+#[cfg(target_arch = "x86_64")]
 extern "sysv64" fn kernel_main(regions: *const Region, count: usize, info: *const BootInfo) -> ! {
+    kernel_main_body(regions, count, info)
+}
+
+#[cfg(target_arch = "aarch64")]
+extern "C" fn kernel_main(regions: *const Region, count: usize, info: *const BootInfo) -> ! {
+    kernel_main_body(regions, count, info)
+}
+
+fn kernel_main_body(regions: *const Region, count: usize, info: *const BootInfo) -> ! {
     paging::set_direct();
     let regions = unsafe { core::slice::from_raw_parts(regions, count) };
     for r in regions.iter().filter(|r| r.kind == 7 && r.start >= 0x10_0000) {
@@ -232,6 +324,7 @@ extern "sysv64" fn kernel_main(regions: *const Region, count: usize, info: *cons
     let regions = alloc::boxed::Box::leak(alloc::boxed::Box::new(regions));
     let stack = alloc::boxed::Box::leak(alloc::vec![0u8; 1 << 20].into_boxed_slice());
     let top = (stack.as_ptr() as u64 + stack.len() as u64) & !15;
+    #[cfg(target_arch = "x86_64")]
     unsafe {
         core::arch::asm!(
             "mov rsp, {top}",
@@ -242,9 +335,31 @@ extern "sysv64" fn kernel_main(regions: *const Region, count: usize, info: *cons
             options(noreturn)
         )
     }
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        core::arch::asm!(
+            "mov sp, {top}",
+            "bl {main}",
+            "brk #1",
+            top = in(reg) top,
+            main = sym kernel_main2,
+            in("x0") regions as *const Vec<Region>,
+            options(noreturn)
+        )
+    }
 }
 
+#[cfg(target_arch = "x86_64")]
 extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
+    kernel_main2_body(regions)
+}
+
+#[cfg(target_arch = "aarch64")]
+extern "C" fn kernel_main2(regions: &Vec<Region>) -> ! {
+    kernel_main2_body(regions)
+}
+
+fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     let info = unsafe { *BOOT_INFO.load(Ordering::SeqCst) };
     let tss = arch::load_cpu_tables();
     arch::load_idt();
@@ -265,28 +380,44 @@ extern "sysv64" fn kernel_main2(regions: &Vec<Region>) -> ! {
     );
 
     let machine = acpi::parse(info.rsdp);
+    #[cfg(target_arch = "aarch64")]
+    io::init_spcr(machine.spcr);
     pci::init(&machine.mcfg);
     apic::init_boot_cpu(&machine);
     arch::register_tss(tss);
     sched::init_this_cpu(false);
     apic::start_timer(1000);
     arch::enable_interrupts();
-    log!(
-        "OTW kernel: APIC ({}), clock {} MHz",
-        if apic::x2apic() { "x2APIC" } else { "xAPIC" },
-        apic::tsc_mhz()
-    );
-
+    #[cfg(target_arch = "x86_64")]
     {
+        log!(
+            "OTW kernel: APIC ({}), clock {} MHz",
+            if apic::x2apic() { "x2APIC" } else { "xAPIC" },
+            apic::tsc_mhz()
+        );
         let cr4: u64;
         unsafe { core::arch::asm!("mov {}, cr4", out(reg) cr4) };
         let xcr0 = if cr4 & (1 << 18) != 0 { unsafe { core::arch::x86_64::_xgetbv(0) } } else { 0 };
         log!("OTW kernel: CR4 {cr4:#x}, XCR0 {xcr0:#x}");
     }
-    if info.trampoline != 0 && machine.cpus.len() > 1 {
-        smp::start_others(&machine.cpus, info.trampoline);
-    }
-    log!("OTW kernel: {} of {} CPUs running ({} ms)", apic::cpu_count(), machine.cpus.len().max(1), ms_since_start());
+    #[cfg(target_arch = "aarch64")]
+    log!("OTW kernel: GIC + Generic Timer, clock {} MHz", apic::tsc_mhz());
+
+    #[cfg(target_arch = "x86_64")]
+    let total_cpus = {
+        if info.trampoline != 0 && machine.cpus.len() > 1 {
+            smp::start_others(&machine.cpus, info.trampoline);
+        }
+        machine.cpus.len().max(1)
+    };
+    #[cfg(target_arch = "aarch64")]
+    let total_cpus = {
+        if machine.gicc.len() > 1 {
+            smp::start_others(&machine);
+        }
+        machine.gicc.len().max(1)
+    };
+    log!("OTW kernel: {} of {} CPUs running ({} ms)", apic::cpu_count(), total_cpus, ms_since_start());
     // The keyboard and mouse interrupt (rather than being asked 100 times
     // a second).
     let ps2 = io::ps2_init();
@@ -464,9 +595,9 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     }
     // The firmware is gone: no more boot services, and no interrupts until
     // the kernel has its own handlers.
-    core::arch::asm!("cli");
+    arch::disable_interrupts();
 
-    let mut regions = [Region { kind: 0, start: 0, size: 0 }; 512];
+    let mut regions = [Region { kind: 0, start: 0, size: 0, wb: false }; 512];
     let mut count = 0;
     let mut memory_end = mode.frame_buffer_base + mode.frame_buffer_size as u64;
     let mut trampoline = 0;
@@ -474,7 +605,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     while offset + descriptor_size <= map_size && count < regions.len() {
         let d = &*(buffer.as_ptr().add(offset) as *const uefi::MemoryDescriptor);
         let size = d.number_of_pages * 4096;
-        regions[count] = Region { kind: d.kind, start: d.physical_start, size };
+        regions[count] = Region { kind: d.kind, start: d.physical_start, size, wb: d.attribute & 0x8 != 0 };
         count += 1;
         // RAM (not device ranges, which are mapped when a driver asks).
         if (1..=10).contains(&d.kind) && d.kind != 8 {
@@ -568,9 +699,7 @@ pub fn screen_message(text: &str) {
 }
 
 pub fn halt() -> ! {
-    loop {
-        unsafe { core::arch::asm!("cli; hlt") };
-    }
+    arch::halt_forever()
 }
 
 /// Stop the machine with `message` on the screen (and in the log).

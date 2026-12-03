@@ -3,6 +3,8 @@
 //! Kept free of inline assembly so all rules run as host unit tests:
 //! `rustc --edition 2021 --test baremetal/src/arch/aarch64/tables.rs`.
 
+#![cfg_attr(not(test), allow(dead_code))]
+
 #[cfg(test)]
 #[path = "../../protection.rs"]
 #[allow(dead_code)]

@@ -566,6 +566,12 @@ pub fn wait_for_interrupt() {
     unsafe { asm!("sti; hlt", options(nomem, nostack)) };
 }
 
+pub fn halt_forever() -> ! {
+    loop {
+        unsafe { asm!("cli; hlt", options(nomem, nostack)) };
+    }
+}
+
 pub fn read_msr(msr: u32) -> u64 {
     let (low, high): (u32, u32);
     unsafe { asm!("rdmsr", in("ecx") msr, out("eax") low, out("edx") high, options(nomem, nostack)) };
