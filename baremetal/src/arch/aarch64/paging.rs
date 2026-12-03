@@ -346,8 +346,16 @@ pub fn map_framebuffer(physical: u64, size: u64) -> u64 {
                     };
                     let l3_slot = table(l3_phys).add(((direct_va >> 12) & 0x1FF) as usize);
                     if (*l3_slot & DESC_VALID) != 0 {
+                        let ctr: u64;
+                        asm!("mrs {}, ctr_el0", out(reg) ctr, options(nomem, nostack, preserves_flags));
+                        let line = (4usize << ((ctr >> 16) & 0xF)).max(16);
+                        let mut off = 0usize;
+                        while off < FOUR_KIB as usize {
+                            let line_va = direct_va + off as u64;
+                            asm!("dc civac, {}", in(reg) line_va, options(nostack, preserves_flags));
+                            off += line;
+                        }
                         *l3_slot = nc_desc;
-                        asm!("dc civac, {}", in(reg) direct_va, options(nostack, preserves_flags));
                     }
                 }
             }
