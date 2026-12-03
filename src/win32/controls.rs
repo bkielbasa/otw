@@ -4040,6 +4040,20 @@ fn add_message_box_icon<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut 
     }
 }
 
+/// The owner of a message box asked for with `owner`, and the window it
+/// is centred on: `MessageBox(hwnd, ...)` is owned by `hwnd`'s top-level
+/// window and centred on it; `MessageBox(NULL, ...)` is unowned, as on
+/// Windows (it gets its own taskbar button and disables nothing), and is
+/// centred on the active window, or on the screen when there is none.
+fn message_box_owner(gui: &crate::win32::GuiState, owner: u32) -> (u32, u32) {
+    if owner != 0 {
+        let top = gui.top_level_for(owner).unwrap_or(owner);
+        (top, top)
+    } else {
+        (0, gui.active_hwnd)
+    }
+}
+
 /// Show a modal message box built from standard controls.
 pub fn message_box<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
@@ -4085,17 +4099,9 @@ pub fn message_box<M: GuestMemory + ?Sized>(
     let (sw, sh) = ctx.shared.borrow().gui.screen;
     let w = client_w + l + r;
     let h = client_h + t + b;
-    let owner_top = if owner != 0 {
-        ctx.shared
-            .borrow()
-            .gui
-            .top_level_for(owner)
-            .unwrap_or(owner)
-    } else {
-        ctx.shared.borrow().gui.active_hwnd
-    };
-    let area = if owner_top != 0 {
-        user::window_screen_rect(&ctx.shared.borrow().gui, owner_top)
+    let (owner_top, centre_on) = message_box_owner(&ctx.shared.borrow().gui, owner);
+    let area = if centre_on != 0 {
+        user::window_screen_rect(&ctx.shared.borrow().gui, centre_on)
     } else {
         Rect::new(0, 0, sw, sh)
     };
@@ -5134,6 +5140,31 @@ mod tests {
         stretched.style |= 0x40;
         paint_static_bitmap(&ctx, &mut memory, &stretched, hdc);
         assert_eq!(pixels(&ctx)[4], Some(0xFFFFFF));
+    }
+
+    #[test]
+    fn a_message_box_without_a_window_is_unowned() {
+        // Issue #104: MessageBox(NULL, ...) was owned by the active window,
+        // so (since #100) it had no taskbar button, and the active window
+        // was disabled behind it. On Windows such a box has no owner.
+        let mut gui = crate::win32::GuiState::default();
+        let window = |hwnd: u32, parent: u32, owner: u32| crate::win32::GuestWindow { hwnd, parent, owner, visible: true, title: "w".into(), ..Default::default() };
+        gui.windows = vec![window(0x10, 0, 0), window(0x11, 0x10, 0), window(0x20, 0, 0x10)];
+        gui.active_hwnd = 0x10;
+        // NULL: no owner, centred on the active window.
+        assert_eq!(message_box_owner(&gui, 0), (0, 0x10));
+        // A window: owned by (and centred on) its top-level window.
+        assert_eq!(message_box_owner(&gui, 0x11), (0x10, 0x10));
+        assert_eq!(message_box_owner(&gui, 0x10), (0x10, 0x10));
+        assert_eq!(message_box_owner(&gui, 0x20), (0x20, 0x20), "an owned popup is a top-level window");
+        // Nothing active: centred on the screen.
+        gui.active_hwnd = 0;
+        assert_eq!(message_box_owner(&gui, 0), (0, 0));
+        // The unowned box gets its own taskbar button, an owned one none.
+        gui.windows.push(window(0x30, 0, 0));
+        gui.windows.push(window(0x31, 0, 0x10));
+        let buttons: Vec<u32> = user::taskbar_windows(&gui).map(|w| w.hwnd).collect();
+        assert!(buttons.contains(&0x30) && !buttons.contains(&0x31));
     }
 
     #[test]
