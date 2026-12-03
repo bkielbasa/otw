@@ -138,6 +138,7 @@ pub fn run(system: &System) -> ! {
     // The network as Settings left it (addresses, name servers, the
     // computer's name, the hosts file).
     otw_vm::win32::netcfg::start();
+    crate::report::start();
     crate::sched::spawn(|| loop {
         let uptime = apic::now_us() / 1_000_000;
         otw_vm::win32::clock::sntp::step(uptime);
@@ -423,17 +424,10 @@ impl Desktop {
         }
         self.dirty |= self.shell.clock_changed();
         static LAST_REPORT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-        // Every ten seconds (OTW_PROFILE_SECONDS for the profiler's).
-        static INTERVAL: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-        if INTERVAL.load(Ordering::Relaxed) == 0 {
-            let seconds = otw_vm::platform::env::var("OTW_PROFILE_SECONDS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&s| s > 0);
-            INTERVAL.store(seconds.unwrap_or(10), Ordering::Relaxed);
-        }
-        let now_s = apic::now_us() / (INTERVAL.load(Ordering::Relaxed) * 1_000_000);
+        // The status and profile reports run on a task of their own
+        // (`crate::report`); the windows' list is the desktop's to tell.
+        let now_s = apic::now_us() / (crate::report::interval_s() * 1_000_000);
         if LAST_REPORT.swap(now_s, Ordering::Relaxed) != now_s {
-            crate::process::report();
-            crate::process::profile_report();
-            crate::latency::report();
             if otw_vm::platform::env::var("OTW_TRACE_STATUS").is_ok_and(|v| v != "0") {
                 each_program(|shared, name| {
                     for w in shared.gui.windows.iter().filter(|w| w.style & WS_CHILD == 0) {

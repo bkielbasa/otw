@@ -57,6 +57,9 @@ pub fn report() {
     }
     // (The list stays locked: a program that ends leaves it first, and
     // its Runner goes only after.)
+    // The lines are written once the program's lock is given back (the
+    // serial port is slow: its threads would wait for the lock meanwhile).
+    let mut lines: Vec<String> = Vec::new();
     let runners = RUNNERS.lock().unwrap();
     for &runner in runners.iter() {
         let runner = unsafe { &*(runner as *const Runner) };
@@ -66,11 +69,11 @@ pub fn report() {
         let mut counts: Vec<(String, u64)> = core::mem::take(&mut *runner.counts.borrow_mut()).into_iter().collect();
         counts.sort_by(|a, b| b.1.cmp(&a.1));
         let top: Vec<String> = counts.iter().map(|(n, c)| alloc::format!("{n} {c}")).collect();
-        log!("OTW kernel: [calls] {}", top.join(", "));
+        lines.push(alloc::format!("OTW kernel: [calls] {}", top.join(", ")));
         let mut times: Vec<(String, (u64, u64, u64))> = core::mem::take(&mut *runner.times.borrow_mut()).into_iter().collect();
         times.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
         let times: Vec<String> = times.iter().take(25).map(|(n, (c, total, max))| alloc::format!("{n} {}ms/{c} (max {}ms)", total / 1000, max / 1000)).collect();
-        log!("OTW kernel: [time] {}", times.join(", "));
+        lines.push(alloc::format!("OTW kernel: [time] {}", times.join(", ")));
         let now = crate::apic::now_us();
         let threads: Vec<String> = runner
             .last_call
@@ -83,7 +86,7 @@ pub fn report() {
                 alloc::format!("{task}:{}@{}ms/{calls}", names.join(">"), (now - at) / 1000)
             })
             .collect();
-        log!("OTW kernel: [threads] {}", threads.join(" "));
+        lines.push(alloc::format!("OTW kernel: [threads] {}", threads.join(" ")));
         // The stacks of threads blocked for a while: the return
         // addresses in program modules (module+offset) from their stack
         // pointer up.
@@ -107,14 +110,19 @@ pub fn report() {
                 }
                 address += 8;
             }
-            log!("OTW kernel: [stack] {task}: {}", found.join(" "));
+            lines.push(alloc::format!("OTW kernel: [stack] {task}: {}", found.join(" ")));
         }
-        log!(
+        lines.push(alloc::format!(
             "OTW kernel: [status] {} calls, {} threads on CPUs; last: {}",
             runner.api_calls.get(),
             runner.workers.borrow().len(),
             recent.join(", ")
-        );
+        ));
+    }
+    drop(runners);
+    for line in lines {
+        log!("{line}");
+        crate::sched::yield_now();
     }
 }
 
@@ -193,43 +201,66 @@ pub fn profile_report() {
             }
         }
     }
+    // Summed by what they were, as numbers (cheap), and named once per
+    // place; stepping aside now and then for the desktop (`report`: a
+    // format! per sample, in the desktop's loop, held its input up: #105).
     let total = samples.len() as u64;
     let mut idle = 0u64;
-    let mut kernel: BTreeMap<String, u64> = BTreeMap::new();
-    let mut by_module: BTreeMap<String, u64> = BTreeMap::new();
-    let mut places: BTreeMap<String, u64> = BTreeMap::new();
-    let mut kernel_code: BTreeMap<String, u64> = BTreeMap::new();
     let mut user = 0u64;
+    // Program code: (module, offset in it), or (none, address).
+    let mut program: BTreeMap<(Option<(usize, usize)>, u64), u64> = BTreeMap::new();
+    // Kernel work: (tag, 0), or (0, task) when not tagged.
+    let mut work: BTreeMap<(usize, u64), u64> = BTreeMap::new();
+    // Kernel code outside tagged work: (task, address).
+    let mut code: BTreeMap<(u64, u64), u64> = BTreeMap::new();
+    let mut steps = crate::report::Steps::new();
     for s in &samples {
+        steps.step();
         match s.kind {
             crate::profile::IDLE => idle += 1,
             crate::profile::USER => {
                 user += 1;
-                let (module_name, place) = match module_of(s.space, s.at) {
-                    Some((space, module)) => {
-                        let (name, base, _) = &spaces[space].2[module];
-                        let rva = (s.at - base) as u32;
-                        let place = match names.get(&(space, module, rva)) {
-                            Some((e, n)) if rva - e < 0x1000 => alloc::format!("{name}!{n}+{:#x}", rva - e),
-                            _ => alloc::format!("{name}+{:#x}", rva & !0xFF),
-                        };
-                        (name.clone(), place)
-                    }
-                    None => (String::from("?"), alloc::format!("{:#x}", s.at & !0xFF)),
+                let key = match module_of(s.space, s.at) {
+                    Some((space, module)) => (Some((space, module)), s.at - spaces[space].2[module].1),
+                    None => (None, s.at & !0xFF),
                 };
-                *by_module.entry(module_name).or_default() += 1;
-                *places.entry(place).or_default() += 1;
+                *program.entry(key).or_default() += 1;
             }
-            crate::profile::KERNEL_CODE => {
-                *kernel.entry(alloc::format!("[task {}]", s.task)).or_default() += 1;
-                *kernel_code.entry(alloc::format!("{}@{:#x}", s.task, s.at & !0xF)).or_default() += 1;
-            }
+            crate::profile::KERNEL_CODE => *code.entry((s.task, s.at & !0xF)).or_default() += 1,
             _ => {
-                let name = crate::profile::name(s.at as usize);
-                let key = if name.is_empty() { alloc::format!("[task {}]", s.task) } else { String::from(name) };
-                *kernel.entry(key).or_default() += 1;
+                let key = if crate::profile::name(s.at as usize).is_empty() { (0, s.task) } else { (s.at as usize, 0) };
+                *work.entry(key).or_default() += 1;
             }
         }
+    }
+    let mut kernel: BTreeMap<String, u64> = BTreeMap::new();
+    let mut by_module: BTreeMap<String, u64> = BTreeMap::new();
+    let mut places: BTreeMap<String, u64> = BTreeMap::new();
+    let mut kernel_code: BTreeMap<String, u64> = BTreeMap::new();
+    for ((module, at), count) in program {
+        steps.step();
+        let (module_name, place) = match module {
+            Some((space, module)) => {
+                let name = &spaces[space].2[module].0;
+                let rva = at as u32;
+                let place = match names.get(&(space, module, rva)) {
+                    Some((e, n)) if rva - e < 0x1000 => alloc::format!("{name}!{n}+{:#x}", rva - e),
+                    _ => alloc::format!("{name}+{:#x}", rva & !0xFF),
+                };
+                (name.clone(), place)
+            }
+            None => (String::from("?"), alloc::format!("{at:#x}")),
+        };
+        *by_module.entry(module_name).or_default() += count;
+        *places.entry(place).or_default() += count;
+    }
+    for ((tag, task), count) in work {
+        let key = if tag == 0 { alloc::format!("[task {task}]") } else { String::from(crate::profile::name(tag)) };
+        *kernel.entry(key).or_default() += count;
+    }
+    for ((task, at), count) in code {
+        *kernel.entry(alloc::format!("[task {task}]")).or_default() += count;
+        *kernel_code.entry(alloc::format!("{task}@{at:#x}")).or_default() += count;
     }
     let top = |map: BTreeMap<String, u64>, n: usize| -> String {
         let mut v: Vec<(String, u64)> = map.into_iter().collect();
@@ -237,17 +268,23 @@ pub fn profile_report() {
         v.iter().take(n).map(|(k, c)| alloc::format!("{k} {:.1}%", *c as f64 * 100.0 / total as f64)).collect::<Vec<_>>().join(", ")
     };
     let kernel_total = total - idle - user;
-    log!(
-        "OTW kernel: [profile] {} samples: idle {:.1}%, programs {:.1}%, kernel {:.1}%",
-        total,
-        idle as f64 * 100.0 / total as f64,
-        user as f64 * 100.0 / total as f64,
-        kernel_total as f64 * 100.0 / total as f64
-    );
-    log!("OTW kernel: [profile] kernel: {}", top(kernel, 25));
-    log!("OTW kernel: [profile] kernel code (image offsets): {}", top(kernel_code, 80));
-    log!("OTW kernel: [profile] modules: {}", top(by_module, 12));
-    log!("OTW kernel: [profile] places: {}", top(places, 25));
+    let lines = [
+        alloc::format!(
+            "OTW kernel: [profile] {} samples: idle {:.1}%, programs {:.1}%, kernel {:.1}%",
+            total,
+            idle as f64 * 100.0 / total as f64,
+            user as f64 * 100.0 / total as f64,
+            kernel_total as f64 * 100.0 / total as f64
+        ),
+        alloc::format!("OTW kernel: [profile] kernel: {}", top(kernel, 25)),
+        alloc::format!("OTW kernel: [profile] kernel code (image offsets): {}", top(kernel_code, 80)),
+        alloc::format!("OTW kernel: [profile] modules: {}", top(by_module, 12)),
+        alloc::format!("OTW kernel: [profile] places: {}", top(places, 25)),
+    ];
+    for line in lines {
+        crate::sched::yield_now();
+        log!("{line}");
+    }
 }
 
 /// How a program run ended.
