@@ -320,6 +320,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
             .or_else(|| crate::win32::filedialog::arg_count(name))
             .or_else(|| crate::win32::webbrowser::arg_count(name))
             .or_else(|| crate::win32::audio::wasapi::arg_count(name))
+            .or_else(|| crate::win32::appassoc::arg_count(name))
             .or_else(|| crate::win32::storage::api_args(name))
             .or_else(|| crate::win32::com::arg_count(name))
             .or_else(|| ole32_args(name)),
@@ -497,6 +498,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             if lower == "ole32.dll" && crate::win32::shelllink::arg_count(name).is_some() {
                 return crate::win32::shelllink::dispatch(ctx, memory, name, args);
+            }
+            if lower == "ole32.dll" && crate::win32::appassoc::arg_count(name).is_some() {
+                return crate::win32::appassoc::dispatch(ctx, memory, name, args);
             }
             if lower == "ole32.dll" && crate::win32::com::arg_count(name).is_some() {
                 return crate::win32::com::dispatch(ctx, memory, name, args);

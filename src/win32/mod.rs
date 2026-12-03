@@ -14,6 +14,8 @@ use crate::platform::prelude::*;
 pub mod adapter;
 pub mod audio;
 pub mod assoc;
+pub mod appassoc;
+pub mod userchoice;
 pub mod advpack;
 pub mod apc;
 pub mod bindctx;
@@ -1498,6 +1500,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.extend(d3d11::com::entry_names().into_iter().map(|name| ("d3d11.dll".to_owned(), name)));
     entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
     entries.extend(audio::wasapi::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
+    entries.extend(appassoc::methods().map(|name| ("OLE32.dll".to_owned(), name.to_owned())));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_WaveCallbacks".to_owned()));
     entries.extend(

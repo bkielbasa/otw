@@ -131,9 +131,11 @@ pub fn default_token() -> Token {
 }
 
 /// Make the user's profile (its folders, the shared ones, its registry
-/// hive from the defaults) if it is not there yet.
+/// hive from the defaults) if it is not there yet, and sign their choices
+/// of browser (`userchoice`).
 pub fn prepare_profile(token: &Token) {
     if token.is_legacy() {
+        crate::win32::userchoice::ensure_browser_choices(&token.hkcu().join("\\"));
         return;
     }
     let folders = Folders::of(token);
@@ -146,4 +148,5 @@ pub fn prepare_profile(token: &Token) {
     crate::win32::registry::ensure_user_hive(&hkcu);
     crate::win32::registry::ensure_shell_folders(&hkcu, &folders);
     crate::win32::registry::ensure_internet_cache_settings();
+    crate::win32::userchoice::ensure_browser_choices(&hkcu);
 }

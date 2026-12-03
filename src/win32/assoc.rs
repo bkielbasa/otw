@@ -87,13 +87,27 @@ pub fn prog_id(ext: &str, hkcu: &str) -> Option<String> {
     if let Some(choice) = user_choice(&ext, hkcu) {
         return Some(choice);
     }
-    class_value(hkcu, &ext, "")
+    registered_class(hkcu, &ext)
 }
 
-/// The class the user chose for `ext` (Default apps, Open with).
+/// The class the user chose for `ext` (Default apps, Open with), if it
+/// is registered: a choice of a class not (or no longer) there does not
+/// count, as on Windows (the choice OTW gives every user for `.html` names
+/// `htmlfile` before any browser registers it).
 pub fn user_choice(ext: &str, hkcu: &str) -> Option<String> {
     let ext = normal_ext(ext);
-    string(&format!("{hkcu}\\{FILE_EXTS}\\{ext}\\UserChoice"), "ProgId")
+    string(&format!("{hkcu}\\{FILE_EXTS}\\{ext}\\UserChoice"), "ProgId").filter(|id| class_exists(hkcu, id))
+}
+
+/// The class extension `ext` names (the user's classes over the
+/// machine's), whatever the user chose.
+pub fn registered_class(hkcu: &str, ext: &str) -> Option<String> {
+    class_value(hkcu, &normal_ext(ext), "")
+}
+
+/// Whether class `prog_id` is registered (the user's or the machine's).
+pub fn class_exists(hkcu: &str, prog_id: &str) -> bool {
+    roots(hkcu).iter().any(|root| registry::key_exists(&format!("{root}\\{prog_id}")))
 }
 
 fn normal_ext(ext: &str) -> String {
@@ -336,8 +350,8 @@ pub fn choose(ext: &str, handler: &Handler, hkcu: &str) {
     if command(&handler.prog_id, "open", hkcu).is_none() {
         registry::set_string(&format!("{hkcu}\\Software\\Classes\\{}\\shell\\open\\command", handler.prog_id), "", handler.command.as_bytes());
     }
-    let key = format!("{hkcu}\\{FILE_EXTS}\\{ext}\\UserChoice");
-    registry::set_string(&key, "ProgId", handler.prog_id.as_bytes());
+    // Signed, as Windows signs it (Firefox checks the browser's).
+    crate::win32::userchoice::choose(hkcu, &ext, &handler.prog_id);
     registry::set(&format!("{hkcu}\\Software\\Classes\\{ext}\\OpenWithProgids"), &handler.prog_id, 0, &[]);
     remember(&ext, handler, hkcu);
 }
@@ -471,13 +485,27 @@ pub fn arguments(template: &str, file: &str, parameters: &str) -> String {
     out.trim().to_string()
 }
 
+/// A URL's scheme (`https` of `https://example.com`); None for a path.
+pub fn url_scheme(file: &str) -> Option<&str> {
+    let (scheme, _) = file.split_once("://")?;
+    (scheme.len() > 1 && scheme.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-')).then_some(scheme)
+}
+
+/// For `ShellExecute`: `file` is a URL that nothing opens (it stayed as
+/// it was): SE_ERR_NOASSOC, ERROR_NO_ASSOCIATION, as Windows fails.
+pub fn unopened_url(file: &[u8]) -> bool {
+    url_scheme(&String::from_utf8_lossy(file)).is_some()
+}
+
 /// How to open `file` with `verb` for the user `hkcu` (a document, or a
 /// URL by its scheme): the program and its arguments. None: nothing in
 /// the registry opens it.
 pub fn open_command(file: &str, verb: &str, parameters: &str, hkcu: &str) -> Option<(String, String)> {
-    let prog_id = match file.split_once("://") {
-        Some((scheme, _)) if scheme.len() > 1 && scheme.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-') => {
-            string(&format!("{hkcu}\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\{scheme}\\UserChoice"), "ProgId").unwrap_or_else(|| scheme.to_ascii_lowercase())
+    let prog_id = match url_scheme(file) {
+        Some(scheme) => {
+            string(&format!("{hkcu}\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\{scheme}\\UserChoice"), "ProgId")
+                .filter(|id| class_exists(hkcu, id))
+                .unwrap_or_else(|| scheme.to_ascii_lowercase())
         }
         _ => {
             let ext = extension(file)?;
@@ -579,6 +607,24 @@ mod tests {
         assert_eq!(args, "\"C:\\My Documents\\notes.txt\"");
         // Another user is not affected.
         assert_eq!(default_handler(".txt", "HKEY_USERS\\S-1-5-21-1-2-3-1002").unwrap().prog_id, "txtfile");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_url_opens_in_the_browser_the_user_chose() {
+        let root = drive("url");
+        // Nothing opens https yet: ShellExecute fails as Windows does.
+        assert_eq!(open_command("https://www.mozilla.org/", "open", "", HKCU), None);
+        assert!(unopened_url(b"https://www.mozilla.org/"));
+        assert!(!unopened_url(b"C:\\WINDOWS\\NOTEPAD.EXE"));
+        // Firefox registers its class and makes itself the default.
+        class(MACHINE, "FirefoxURL-1", "\"C:\\ff\\firefox.exe\" -osint -url \"%1\"");
+        crate::win32::userchoice::choose(HKCU, "https", "FirefoxURL-1");
+        let (program, args) = open_command("https://www.mozilla.org/", "open", "", HKCU).unwrap();
+        assert_eq!((program.as_str(), args.as_str()), ("C:\\ff\\firefox.exe", "-osint -url \"https://www.mozilla.org/\""));
+        // A choice of a class that is gone does not count.
+        crate::win32::userchoice::choose(HKCU, "https", "Uninstalled");
+        assert_eq!(open_command("https://www.mozilla.org/", "open", "", HKCU), None);
         let _ = std::fs::remove_dir_all(root);
     }
 

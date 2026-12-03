@@ -1,0 +1,304 @@
+//! `IApplicationAssociationRegistration` (`CLSID_ApplicationAssociationRegistration`,
+//! served by SHELL32 through OLE32): which class opens an extension or a
+//! protocol for the user, and whether it is an application's. Firefox asks
+//! it whether it is the default browser at every start (`http`'s class,
+//! then that class's command against its own path) and, after making
+//! itself the default, whether the choice took.
+//!
+//! The answers are `userchoice`'s. An object holds only its vtable and
+//! its reference count.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32::{audio::wasapi::guid, unicode, userchoice, ApiContext, ApiOutcome, GuestMemory};
+
+const S_OK: u32 = 0;
+const E_NOINTERFACE: u32 = 0x8000_4002;
+const E_POINTER: u32 = 0x8000_4003;
+const E_OUTOFMEMORY: u32 = 0x8007_000E;
+/// HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION).
+pub const NO_ASSOCIATION: u32 = 0x8007_0483;
+
+pub const CLSID: &str = "591209C7-767B-42B2-9FBA-44EE4615F2C7";
+const IID: &str = "4E530B0A-E611-4C77-A3AC-9031D022281B";
+const IID_IUNKNOWN: &str = "00000000-0000-0000-C000-000000000046";
+
+/// The methods in vtable order, with their argument counts (`this` first).
+const METHODS: [(&str, usize); 9] = [
+    ("AppAssoc_QueryInterface", 3),
+    ("AppAssoc_AddRef", 1),
+    ("AppAssoc_Release", 1),
+    ("AppAssoc_QueryCurrentDefault", 5),
+    ("AppAssoc_QueryAppIsDefault", 6),
+    ("AppAssoc_QueryAppIsDefaultAll", 4),
+    ("AppAssoc_SetAppAsDefault", 4),
+    ("AppAssoc_SetAppAsDefaultAll", 2),
+    ("AppAssoc_ClearUserAssociations", 1),
+];
+
+/// The vtable's entry points (OLE32's thunks).
+pub fn methods() -> impl Iterator<Item = &'static str> {
+    METHODS.iter().map(|(name, _)| *name)
+}
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    METHODS.iter().find(|(m, _)| *m == name).map(|(_, n)| *n)
+}
+
+/// Whether `clsid` is the class served here.
+pub fn is_class(clsid: &[u8]) -> bool {
+    clsid == guid(CLSID)
+}
+
+fn refs<M: GuestMemory + ?Sized>(memory: &mut M, object: u32) -> u32 {
+    let size = memory.ptr_size();
+    memory.read_u32(object + size).unwrap_or(0)
+}
+
+fn set_refs<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, count: u32) {
+    let size = memory.ptr_size();
+    let _ = memory.write_u32(object + size, count);
+}
+
+/// `CoCreateInstance` of the class: the interface `iid` asks for.
+pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[u8], out: u32) -> u32 {
+    if out == 0 {
+        return E_POINTER;
+    }
+    if iid != guid(IID) && iid != guid(IID_IUNKNOWN) {
+        let _ = memory.write_ptr(out, 0);
+        return E_NOINTERFACE;
+    }
+    let size = memory.ptr_size();
+    let Some(object) = ctx.shared.borrow_mut().heap.alloc(2 * size) else {
+        let _ = memory.write_ptr(out, 0);
+        return E_OUTOFMEMORY;
+    };
+    let names: Vec<&str> = methods().collect();
+    crate::win32::set_vtable(ctx, memory, object, &names);
+    set_refs(memory, object, 1);
+    let _ = memory.write_ptr(out, u64::from(object));
+    S_OK
+}
+
+fn wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+    if va == 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+}
+
+/// A string the caller frees with CoTaskMemFree.
+fn task_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str) -> u32 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let Some(address) = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2 + 2) else { return 0 };
+    unicode::write_wide(memory, address, &units, true);
+    address
+}
+
+/// What a query of `query` is: an extension, or a protocol.
+fn kind_of(query: &str) -> u32 {
+    if query.starts_with('.') {
+        userchoice::AT_FILEEXTENSION
+    } else {
+        userchoice::AT_URLPROTOCOL
+    }
+}
+
+pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    let this = args[0];
+    let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+    let value = match name {
+        "AppAssoc_QueryInterface" => {
+            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+            if args[2] == 0 {
+                E_POINTER
+            } else if iid == guid(IID) || iid == guid(IID_IUNKNOWN) {
+                let count = refs(memory, this) + 1;
+                set_refs(memory, this, count);
+                let _ = memory.write_ptr(args[2], u64::from(this));
+                S_OK
+            } else {
+                let _ = memory.write_ptr(args[2], 0);
+                E_NOINTERFACE
+            }
+        }
+        "AppAssoc_AddRef" => {
+            let count = refs(memory, this) + 1;
+            set_refs(memory, this, count);
+            count
+        }
+        "AppAssoc_Release" => {
+            let count = refs(memory, this).saturating_sub(1);
+            set_refs(memory, this, count);
+            if count == 0 {
+                ctx.shared.borrow_mut().heap.free(this);
+            }
+            count
+        }
+        // (query, type, level, &class)
+        "AppAssoc_QueryCurrentDefault" => {
+            if args[4] == 0 {
+                return Some(ApiOutcome::new(E_POINTER, count));
+            }
+            let query = wide(memory, args[1]);
+            match userchoice::current_default(&hkcu, &query, args[2], args[3]) {
+                Some(class) => {
+                    let text = task_string(ctx, memory, &class);
+                    let _ = memory.write_ptr(args[4], u64::from(text));
+                    if text == 0 {
+                        E_OUTOFMEMORY
+                    } else {
+                        S_OK
+                    }
+                }
+                None => {
+                    let _ = memory.write_ptr(args[4], 0);
+                    NO_ASSOCIATION
+                }
+            }
+        }
+        // (query, type, level, application, &is default)
+        "AppAssoc_QueryAppIsDefault" => {
+            let (query, app) = (wide(memory, args[1]), wide(memory, args[4]));
+            let current = userchoice::current_default(&hkcu, &query, args[2], args[3]);
+            let class = userchoice::app_class(&hkcu, &app, &query);
+            let yes = matches!((current, class), (Some(a), Some(b)) if a.eq_ignore_ascii_case(&b));
+            if args[5] != 0 {
+                let _ = memory.write_u32(args[5], u32::from(yes));
+            }
+            S_OK
+        }
+        // (level, application, &is default): for all it registered.
+        "AppAssoc_QueryAppIsDefaultAll" => {
+            let app = wide(memory, args[2]);
+            let caps = userchoice::capabilities(&hkcu, &app);
+            let yes = !caps.is_empty()
+                && caps.iter().all(|(query, class)| {
+                    userchoice::current_default(&hkcu, query, kind_of(query), args[1]).is_some_and(|c| c.eq_ignore_ascii_case(class))
+                });
+            if args[3] != 0 {
+                let _ = memory.write_u32(args[3], u32::from(yes));
+            }
+            S_OK
+        }
+        // (application, extension or protocol, type): the user's choice.
+        "AppAssoc_SetAppAsDefault" => {
+            let (app, query) = (wide(memory, args[1]), wide(memory, args[2]));
+            match userchoice::app_class(&hkcu, &app, &query) {
+                Some(class) => {
+                    let query = if query.starts_with('.') { query.to_ascii_lowercase() } else { query };
+                    userchoice::choose(&hkcu, &query, &class);
+                    S_OK
+                }
+                None => NO_ASSOCIATION,
+            }
+        }
+        "AppAssoc_SetAppAsDefaultAll" => {
+            let app = wide(memory, args[1]);
+            let caps = userchoice::capabilities(&hkcu, &app);
+            for (query, class) in &caps {
+                let query = if query.starts_with('.') { query.to_ascii_lowercase() } else { query.clone() };
+                userchoice::choose(&hkcu, &query, class);
+            }
+            if caps.is_empty() {
+                NO_ASSOCIATION
+            } else {
+                S_OK
+            }
+        }
+        // The user's choices go back to the classes registered: not
+        // offered (Windows 8 on does not either).
+        "AppAssoc_ClearUserAssociations" => 0x8000_4001, // E_NOTIMPL
+        _ => return None,
+    };
+    Some(ApiOutcome::new(value, count))
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::{nt6::testing::Sparse, registry};
+
+    fn drive(tag: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("otw-appassoc-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        root
+    }
+
+    fn put_wide(memory: &mut Sparse, at: u32, text: &str) {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        unicode::write_wide(memory, at, &units, true);
+    }
+
+    #[test]
+    fn firefox_finds_itself_the_default_browser_once_it_chose_itself() {
+        let root = drive("firefox");
+        let ctx = ApiContext::default();
+        let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+        let mut memory = Sparse::new(4);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
+        // CoCreateInstance(CLSID_ApplicationAssociationRegistration, ...,
+        // IID_IApplicationAssociationRegistration, &object)
+        assert!(is_class(&guid(CLSID)));
+        assert_eq!(create(&ctx, &mut memory, &guid(IID), 0x100), S_OK);
+        let object = memory.read_u32(0x100).unwrap();
+        // Before: no browser at all.
+        put_wide(&mut memory, 0x200, "http");
+        assert_eq!(call(&mut memory, "AppAssoc_QueryCurrentDefault", &[object, 0x200, 1, 1, 0x108]), NO_ASSOCIATION);
+        // Firefox's class and its choice of it, as Firefox writes them.
+        registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\FirefoxURL-1\\shell\\open\\command", "", b"\"C:\\ff\\firefox.exe\" -osint -url \"%1\"");
+        userchoice::choose(&hkcu, "http", "FirefoxURL-1");
+        assert_eq!(call(&mut memory, "AppAssoc_QueryCurrentDefault", &[object, 0x200, 1, 1, 0x108]), S_OK);
+        let text = memory.read_u32(0x108).unwrap();
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, text)), "FirefoxURL-1");
+        // Its capabilities say the same.
+        let caps = "Software\\Clients\\StartMenuInternet\\Firefox-1\\Capabilities";
+        registry::set_string("HKEY_LOCAL_MACHINE\\Software\\RegisteredApplications", "Firefox-1", caps.as_bytes());
+        registry::set_string(&format!("HKEY_LOCAL_MACHINE\\{caps}\\URLAssociations"), "http", b"FirefoxURL-1");
+        put_wide(&mut memory, 0x300, "Firefox-1");
+        assert_eq!(call(&mut memory, "AppAssoc_QueryAppIsDefault", &[object, 0x200, 1, 1, 0x300, 0x10C]), S_OK);
+        assert_eq!(memory.read_u32(0x10C), Some(1));
+        assert_eq!(call(&mut memory, "AppAssoc_QueryAppIsDefaultAll", &[object, 1, 0x300, 0x10C]), S_OK);
+        assert_eq!(memory.read_u32(0x10C), Some(1));
+        // Another interface: none.
+        let _ = memory.write_bytes(0x400, &guid("00000001-0000-0000-C000-000000000046"));
+        assert_eq!(call(&mut memory, "AppAssoc_QueryInterface", &[object, 0x400, 0x110]), E_NOINTERFACE);
+        assert_eq!(call(&mut memory, "AppAssoc_Release", &[object]), 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn set_app_as_default_makes_a_signed_choice() {
+        let root = drive("set");
+        let ctx = ApiContext::default();
+        let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+        let mut memory = Sparse::new(4);
+        let caps = "Software\\Clients\\StartMenuInternet\\Browser\\Capabilities";
+        registry::set_string(&format!("{hkcu}\\Software\\RegisteredApplications"), "Browser", caps.as_bytes());
+        registry::set_string(&format!("{hkcu}\\{caps}\\FileAssociations"), ".HTM", b"BrowserHTML");
+        registry::set_string(&format!("{hkcu}\\Software\\Classes\\BrowserHTML\\shell\\open\\command"), "", b"browser.exe %1");
+        assert_eq!(create(&ctx, &mut memory, &guid(IID), 0x100), S_OK);
+        let object = memory.read_u32(0x100).unwrap();
+        put_wide(&mut memory, 0x300, "Browser");
+        assert_eq!(dispatch(&ctx, &mut memory, "AppAssoc_SetAppAsDefaultAll", &[object, 0x300]).unwrap().value, S_OK);
+        assert_eq!(userchoice::chosen(&hkcu, ".htm").as_deref(), Some("BrowserHTML"));
+        assert!(userchoice::signed(&hkcu, ".htm"));
+        put_wide(&mut memory, 0x300, "Nobody");
+        assert_eq!(dispatch(&ctx, &mut memory, "AppAssoc_SetAppAsDefaultAll", &[object, 0x300]).unwrap().value, NO_ASSOCIATION);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
