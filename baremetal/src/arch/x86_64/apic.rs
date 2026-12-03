@@ -95,6 +95,11 @@ pub fn register_this_cpu() -> usize {
     let index = CPUS.fetch_add(1, Ordering::SeqCst) as usize;
     if index < MAX_CPUS {
         CPU_IDS[index].store(apic_id(), Ordering::SeqCst);
+        // (Leaf 0x8000_0001, EDX bit 27: rdtscp.)
+        if arch::cpuid(0x8000_0000, 0)[0] >= 0x8000_0001 && arch::cpuid(0x8000_0001, 0)[3] & (1 << 27) != 0 {
+            write_msr(TSC_AUX, index as u64 + 1);
+            RDTSCP.store(true, Ordering::Relaxed);
+        }
     }
     index
 }
@@ -108,8 +113,26 @@ pub fn cpu_count() -> usize {
     CPUS.load(Ordering::SeqCst) as usize
 }
 
+/// IA32_TSC_AUX: what `rdtscp` returns in ECX. Each CPU keeps its index
+/// there (plus one: 0 is "not yet"), as Windows keeps the processor number.
+const TSC_AUX: u32 = 0xC000_0103;
+/// Whether the CPUs have `rdtscp` (and so their index in TSC_AUX).
+static RDTSCP: AtomicBool = AtomicBool::new(false);
+
 /// This CPU's index (0 for the one that booted).
+///
+/// From TSC_AUX by `rdtscp`, which runs without leaving a virtual machine:
+/// the APIC id (an MSR or a memory-mapped register) is read through the
+/// hypervisor, ~1-2 us under KVM, and the scheduler, the process lock and
+/// each system call ask for this CPU's index many times (#102).
 pub fn cpu_index() -> usize {
+    if RDTSCP.load(Ordering::Relaxed) {
+        let aux: u32;
+        unsafe { core::arch::asm!("rdtscp", out("eax") _, out("edx") _, out("ecx") aux, options(nomem, nostack)) };
+        if let Some(index) = (aux as usize).checked_sub(1).filter(|&i| i < cpu_count()) {
+            return index;
+        }
+    }
     let id = apic_id();
     let count = cpu_count().min(MAX_CPUS);
     (0..count).find(|&i| CPU_IDS[i].load(Ordering::Relaxed) == id).unwrap_or(usize::MAX)
