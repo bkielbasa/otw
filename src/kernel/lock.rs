@@ -38,6 +38,8 @@ struct Waiter {
     since: std::time::Instant,
     /// What wakes it (each its own: a release wakes the one it means to).
     wake: Arc<Condvar>,
+    /// Whether a release woke it (since it last looked).
+    notified: bool,
 }
 
 #[derive(Default)]
@@ -64,6 +66,20 @@ struct Owner {
     /// its way, and with a hundred threads of Firefox doing so its main
     /// thread waited seconds for the lock (keys and messages piled up: #79).
     handoff: Option<ThreadId>,
+    /// When the holder took it (for the profiler).
+    held_since: Option<std::time::Instant>,
+    /// Holds by what the holder did (`BigLock::note_doing`; 0: not said):
+    /// how many and how long in all, in microseconds ([`PROFILING`]).
+    holds: std::collections::BTreeMap<usize, (u64, u64)>,
+}
+
+/// Whether locks keep the profiler's counts (`BigLock::take_stats`,
+/// `take_holds`; the bare-metal kernel's OTW_PROFILE): what took a
+/// process's lock, how long it was held and how its waiters fared.
+pub static PROFILING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn profiling() -> bool {
+    PROFILING.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Owner {
@@ -81,7 +97,8 @@ impl Owner {
     /// that has waited longest to try for it. Returns what wakes it.
     fn next(&mut self) -> Option<Arc<Condvar>> {
         let index = self.queue.iter().position(|w| w.urgent).or((!self.queue.is_empty()).then_some(0))?;
-        let waiter = &self.queue[index];
+        let waiter = &mut self.queue[index];
+        waiter.notified = true;
         if waiter.urgent || waiter.since.elapsed() >= STARVING {
             self.handoff = Some(waiter.thread);
         }
@@ -127,7 +144,35 @@ pub struct BigLock {
     /// How many times a thread went to sleep for it (the rest of the
     /// contended acquisitions spun).
     slept: std::sync::atomic::AtomicU64,
+    /// For the profiler (see [`LockStats`]).
+    stats: [std::sync::atomic::AtomicU64; 6],
 }
+
+/// What a process's lock went through, for the profiler.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LockStats {
+    /// Times a thread took it (not counting holds of a thread that held
+    /// it already).
+    pub taken: u64,
+    /// Microseconds it was held, all holds together.
+    pub held_us: u64,
+    /// Times a thread found it held and waited (spinning, or asleep).
+    pub contended: u64,
+    /// Microseconds those waited, all together.
+    pub waited_us: u64,
+    /// Times a thread went to sleep for it.
+    pub slept: u64,
+    /// Times a release woke a sleeping thread and that thread found it
+    /// taken again (by a thread that had not slept for it).
+    pub beaten: u64,
+}
+
+const TAKEN: usize = 0;
+const HELD_US: usize = 1;
+const CONTENDED: usize = 2;
+const WAITED_US: usize = 3;
+const SLEPT: usize = 4;
+const BEATEN: usize = 5;
 
 /// OTW_TRACE_LONG_WAITS: log waits at least this many milliseconds long.
 pub fn long_wait_threshold() -> Option<u64> {
@@ -223,7 +268,7 @@ impl BigLock {
         // (a thread holding it already takes it again in any case).
         if !owner.blocked(me, urgent) {
             if let Some(started) = started {
-                note_lock_wait(started.elapsed());
+                self.note_wait(started.elapsed());
             }
         } else {
             let started = started.unwrap_or_else(std::time::Instant::now);
@@ -231,11 +276,18 @@ impl BigLock {
             let taken_at = self.taken_at.load(std::sync::atomic::Ordering::Relaxed);
             self.slept.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let wake = Arc::new(Condvar::new());
-            owner.queue.push_back(Waiter { thread: me, urgent, since: started, wake: wake.clone() });
+            owner.queue.push_back(Waiter { thread: me, urgent, since: started, wake: wake.clone(), notified: false });
             owner.waiting += 1;
             owner.urgent += usize::from(urgent);
             while owner.blocked(me, urgent) {
+                if profiling() {
+                    self.stats[SLEPT].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
                 owner = wake.wait(owner).unwrap_or_else(|p| p.into_inner());
+                let notified = owner.queue.iter_mut().find(|w| w.thread == me).is_some_and(|w| std::mem::take(&mut w.notified));
+                if notified && owner.blocked(me, urgent) && profiling() {
+                    self.stats[BEATEN].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
             }
             if let Some(index) = owner.queue.iter().position(|w| w.thread == me) {
                 owner.queue.remove(index);
@@ -245,7 +297,7 @@ impl BigLock {
             }
             owner.waiting -= 1;
             owner.urgent -= usize::from(urgent);
-            note_lock_wait(started.elapsed());
+            self.note_wait(started.elapsed());
             if let Some(threshold) = long_wait_threshold() {
                 let ms = started.elapsed().as_millis() as u64;
                 if ms >= threshold {
@@ -277,9 +329,39 @@ impl BigLock {
             self.taken_at.store(at as *const _ as usize, std::sync::atomic::Ordering::Relaxed);
             self.doing.store(0, std::sync::atomic::Ordering::Relaxed);
         }
+        if owner.thread.is_none() && profiling() {
+            owner.held_since = Some(std::time::Instant::now());
+            self.doing.store(0, std::sync::atomic::Ordering::Relaxed);
+            self.stats[TAKEN].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         owner.thread = Some(me);
         self.busy.store(true, std::sync::atomic::Ordering::Relaxed);
         owner.depth += 1;
+    }
+
+    /// A thread waited for the lock this long (spinning, or asleep).
+    fn note_wait(&self, waited: std::time::Duration) {
+        note_lock_wait(waited);
+        if profiling() {
+            self.stats[CONTENDED].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.stats[WAITED_US].fetch_add(waited.as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Its holds since the last call by what the holder did (with
+    /// [`PROFILING`] on): name, count, microseconds; longest first.
+    pub fn take_holds(&self) -> Vec<(&'static str, u64, u64)> {
+        let holds = std::mem::take(&mut self.owner.lock().unwrap_or_else(|p| p.into_inner()).holds);
+        let mut holds: Vec<(&'static str, u64, u64)> =
+            holds.into_iter().map(|(doing, (n, us))| (if doing == 0 { "(not said)" } else { unsafe { *(doing as *const &'static str) } }, n, us)).collect();
+        holds.sort_by(|a, b| b.2.cmp(&a.2));
+        holds
+    }
+
+    /// What the lock went through since the last call (for the profiler).
+    pub fn take_stats(&self) -> LockStats {
+        let take = |i: usize| self.stats[i].swap(0, std::sync::atomic::Ordering::Relaxed);
+        LockStats { taken: take(TAKEN), held_us: take(HELD_US), contended: take(CONTENDED), waited_us: take(WAITED_US), slept: take(SLEPT), beaten: take(BEATEN) }
     }
 
     /// Give up one hold.
@@ -292,6 +374,16 @@ impl BigLock {
         if owner.depth == 0 {
             owner.thread = None;
             self.busy.store(false, std::sync::atomic::Ordering::Relaxed);
+            if let Some(since) = owner.held_since.take() {
+                let us = since.elapsed().as_micros() as u64;
+                self.stats[HELD_US].fetch_add(us, std::sync::atomic::Ordering::Relaxed);
+                {
+                    let doing = self.doing.load(std::sync::atomic::Ordering::Relaxed);
+                    let entry = owner.holds.entry(doing).or_default();
+                    entry.0 += 1;
+                    entry.1 += us;
+                }
+            }
             if let Some(since) = owner.since.take() {
                 let held = since.elapsed();
                 HELD.with(|h| {
@@ -722,6 +814,42 @@ mod tests {
         busy.join().unwrap();
         let slept = lock.slept.load(std::sync::atomic::Ordering::Relaxed);
         assert!(slept < 1000, "went to sleep {slept} times (of 2000 acquisitions here and as many there)");
+    }
+
+    #[test]
+    fn the_profiler_sees_how_busy_a_lock_is_and_what_held_it() {
+        // Firefox's main-process lock was held 70-85% of the time, ~25 us
+        // a hold, when its threads waited ~150 us each for it (#102): the
+        // counts that showed it.
+        PROFILING.store(true, std::sync::atomic::Ordering::Relaxed);
+        let lock = BigLock::new();
+        static CALL: &str = "KERNEL32.dll!ReadFile";
+        for _ in 0..3 {
+            lock.acquire();
+            lock.acquire(); // (Again: one hold.)
+            lock.note_doing(&CALL);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            lock.release();
+            lock.release();
+        }
+        lock.acquire();
+        let other = lock.clone();
+        let waiter = std::thread::spawn(move || {
+            other.acquire();
+            other.release();
+        });
+        until(&lock, |o| o.waiting == 1);
+        lock.release();
+        waiter.join().unwrap();
+        let stats = lock.take_stats();
+        assert_eq!(stats.taken, 5);
+        assert!(stats.held_us >= 3 * 2_000, "{stats:?}");
+        assert_eq!(stats.contended, 1);
+        assert!(stats.waited_us >= 40 && stats.slept >= 1, "{stats:?}");
+        let holds = lock.take_holds();
+        assert_eq!(holds.iter().find(|h| h.0 == CALL).map(|h| h.1), Some(3));
+        assert_eq!(holds.iter().map(|h| h.1).sum::<u64>(), 5);
+        assert_eq!(lock.take_stats(), LockStats::default(), "taken since the last look only");
     }
 
     /// The in-use check of the tests below: the flag `argument` points at.

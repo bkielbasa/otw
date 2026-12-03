@@ -449,6 +449,7 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     // ten seconds (a kernel built with OTW_PROFILE=1).
     if option_env!("OTW_PROFILE").is_some_and(|v| v != "0") {
         profile::start();
+        otw_vm::kernel::lock::PROFILING.store(true, core::sync::atomic::Ordering::Relaxed);
     }
     // USB keyboards and mice (and what else is plugged in), found and
     // driven by tasks of their own.
