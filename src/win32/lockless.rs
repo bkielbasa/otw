@@ -35,6 +35,9 @@ const CALLS: &[&str] = &[
     "GetSystemTime",
     "SystemTimeToFileTime",
     "ProcessPrng",
+    // Only when no thread waits on the address (`wake_by_address`).
+    "WakeByAddressSingle",
+    "WakeByAddressAll",
 ];
 
 /// The DLLs those come from (a program's own DLL of the same name is not
@@ -48,6 +51,102 @@ fn system_dll(dll: &str) -> bool {
 /// Whether `dll!name` is answered without the lock (for a 64-bit program).
 pub fn handles(dll: &str, name: &str) -> bool {
     CALLS.contains(&name) && system_dll(dll)
+}
+
+/// The threads of a process waiting for a wake-up on an address
+/// (`WaitOnAddress`, a condition variable), counted by the address's
+/// bucket: what `WakeByAddressSingle`/`All` look at without the lock. A
+/// wake-up with no thread waiting on its bucket wakes no one, and is
+/// answered at once (on Windows too it is lost); one that may have a
+/// thread to wake goes the usual way. Firefox makes ~10,000 of these calls
+/// a second, most with no one waiting (#102).
+///
+/// No wake-up is missed: a waiter is counted (`enter`) before it last
+/// looks at its address's value and goes to sleep, and a waker changes
+/// the value before it looks at the count, so either the waiter sees the
+/// new value or the waker sees the waiter (both in sequentially
+/// consistent order).
+pub struct AddressWaiters([std::sync::atomic::AtomicU32; 256]);
+
+impl Default for AddressWaiters {
+    fn default() -> Self {
+        Self([const { std::sync::atomic::AtomicU32::new(0) }; 256])
+    }
+}
+
+impl core::fmt::Debug for AddressWaiters {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("AddressWaiters")
+    }
+}
+
+impl AddressWaiters {
+    fn bucket(&self, address: u64) -> &std::sync::atomic::AtomicU32 {
+        // (Addresses of locks are 4- or 8-aligned: the bits above.)
+        &self.0[((address >> 2) ^ (address >> 10)) as usize % self.0.len()]
+    }
+
+    /// A thread waits on `address` (from before its last look at it).
+    pub fn enter(&self, address: u64) {
+        self.bucket(address).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// It no longer does.
+    pub fn leave(&self, address: u64) {
+        let bucket = self.bucket(address);
+        let mut n = bucket.load(std::sync::atomic::Ordering::SeqCst);
+        while n > 0 {
+            match bucket.compare_exchange_weak(n, n - 1, std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst) {
+                Ok(_) => break,
+                Err(now) => n = now,
+            }
+        }
+    }
+
+    /// Whether a thread may be waiting on `address`.
+    pub fn any(&self, address: u64) -> bool {
+        self.bucket(address).load(std::sync::atomic::Ordering::SeqCst) != 0
+    }
+}
+
+/// `WakeByAddressSingle`/`WakeByAddressAll(address)` without the lock:
+/// Some(0) when no thread waits on the address (nothing to do), None when
+/// one may (the usual way, with the lock).
+pub fn wake_by_address(name: &str, args: &[u64], waiters: &AddressWaiters) -> Option<u64> {
+    if !matches!(name, "WakeByAddressSingle" | "WakeByAddressAll") {
+        return None;
+    }
+    // The caller's store of the new value before the look at the count
+    // (on x86 a store may otherwise wait in the store buffer past a later
+    // load, as in Dekker's algorithm).
+    std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
+    // (Keyed as the subsystem keys waits: the low 32 bits.)
+    (!waiters.any(*args.first()? as u32 as u64)).then_some(0)
+}
+
+/// What an import is, for the calls answered without the lock, kept as a
+/// byte a thread may read without the lock: [`UNKNOWN`] until looked at,
+/// [`NOT_HANDLED`], or one of these calls (see [`code`], [`name_of`]).
+pub const UNKNOWN: u8 = 0;
+pub const NOT_HANDLED: u8 = 0xFF;
+
+/// The code of an import described as `dll!name` as it resolves
+/// (`SystemCalls::describe`). Calls made through `GetProcAddress` reach
+/// the subsystem through a thunk of its own (`OTW_DYNAMIC!slotN`) whose
+/// name says nothing until resolved. Firefox's main process makes most of
+/// its clock calls that way (`timeGetTime` is in none of its import
+/// tables), and every one of them took the lock (#102).
+pub fn code(described: &str) -> u8 {
+    let Some((dll, name)) = described.rsplit_once('!') else { return NOT_HANDLED };
+    match CALLS.iter().position(|&call| call == name) {
+        Some(index) if system_dll(dll) => index as u8 + 1,
+        _ => NOT_HANDLED,
+    }
+}
+
+/// The call a [`code`] stands for (None: unknown, or not one of them).
+pub fn name_of(code: u8) -> Option<&'static str> {
+    CALLS.get((code as usize).checked_sub(1)?).copied()
 }
 
 /// A SYSTEMTIME as a FILETIME, None for a date Windows refuses (year
@@ -148,8 +247,49 @@ mod tests {
         assert!(handles("api-ms-win-core-sysinfo-l1-2-0.dll", "GetSystemTimeAsFileTime"));
         assert!(handles("bcryptprimitives.dll", "ProcessPrng"));
         assert!(!handles("KERNEL32.dll", "PeekMessageW"));
-        assert!(!handles("KERNEL32.dll", "WakeByAddressSingle"), "it changes the process's wait state");
+        // A wake-up only through `wake_by_address`, which knows who waits.
+        let mut memory = Stack(BTreeMap::new(), 0x8000);
+        assert_eq!(call("WakeByAddressSingle", &[0x9000], &mut memory), None);
         assert!(!handles("mozglue.dll", "GetTickCount"));
+    }
+
+    #[test]
+    fn a_wake_up_no_thread_waits_for_needs_no_lock() {
+        let waiters = AddressWaiters::default();
+        assert_eq!(wake_by_address("WakeByAddressSingle", &[0x1000], &waiters), Some(0));
+        assert_eq!(wake_by_address("WakeByAddressAll", &[0x1000], &waiters), Some(0));
+        // A thread waits on it: the usual way (it has someone to wake).
+        waiters.enter(0x1000);
+        assert_eq!(wake_by_address("WakeByAddressSingle", &[0x1000], &waiters), None);
+        assert_eq!(wake_by_address("WakeByAddressAll", &[0x1000], &waiters), None);
+        // Other calls, or no argument: never here.
+        assert_eq!(wake_by_address("WakeAllConditionVariable", &[0x2000], &waiters), None);
+        assert_eq!(wake_by_address("WakeByAddressSingle", &[], &waiters), None);
+        waiters.leave(0x1000);
+        assert_eq!(wake_by_address("WakeByAddressSingle", &[0x1000], &waiters), Some(0));
+        // (Leaving more often than entering does not wrap around.)
+        waiters.leave(0x1000);
+        assert!(!waiters.any(0x1000));
+        // Addresses next to each other are told apart.
+        waiters.enter(0x1000);
+        assert!(!waiters.any(0x1004) && !waiters.any(0x1008));
+        // A waiter is keyed by the address's low 32 bits, as the
+        // subsystem keys waits: a wake-up of the full address finds it.
+        assert_eq!(wake_by_address("WakeByAddressSingle", &[0x7_0000_1000], &waiters), None);
+    }
+
+    #[test]
+    fn an_import_is_known_by_what_it_resolves_to() {
+        // A thunk GetProcAddress handed out is described as the function
+        // behind it (timeGetTime from winmm.dll, loaded late by xul.dll).
+        let code = super::code("winmm.dll!timeGetTime");
+        assert_eq!(name_of(code), Some("timeGetTime"));
+        assert_eq!(name_of(super::code("api-ms-win-core-sysinfo-l1-1-0.dll!GetSystemTime")), Some("GetSystemTime"));
+        for described in ["OTW_DYNAMIC!slot7", "KERNEL32.dll!PeekMessageW", "mozglue.dll!GetTickCount", "no separator"] {
+            assert_eq!(super::code(described), NOT_HANDLED, "{described}");
+        }
+        assert_eq!(name_of(NOT_HANDLED), None);
+        assert_eq!(name_of(UNKNOWN), None);
     }
 
     #[test]

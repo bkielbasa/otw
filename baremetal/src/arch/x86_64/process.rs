@@ -155,6 +155,46 @@ pub fn profile_report() {
             );
         }
     }
+    {
+        let n: Vec<u64> = LOCKLESS.iter().map(|c| c.swap(0, core::sync::atomic::Ordering::Relaxed)).collect();
+        if n[1..].iter().any(|&c| c > 0) {
+            log!(
+                "OTW kernel: [profile] calls without the lock: {} answered; went the usual way: {} no entry, {} no TEB, {} off the stack, {} refused or someone to wake",
+                n[5], n[1], n[2], n[3], n[4]
+            );
+        }
+    }
+    // Each busy program's lock: how much of the time it was held (a lock
+    // held nearly all the time makes threads wait however it is handed
+    // over), and how its waiters fared.
+    {
+        static LAST: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+        let now = apic::now_us();
+        let span = now.saturating_sub(LAST.swap(now, core::sync::atomic::Ordering::Relaxed)).max(1);
+        let runners = RUNNERS.lock().unwrap();
+        for &runner in runners.iter() {
+            let runner = unsafe { &*(runner as *const Runner) };
+            let holds = runner.lock.take_holds();
+            let s = runner.lock.take_stats();
+            if s.taken < 1000 {
+                continue;
+            }
+            let top: Vec<String> = holds.iter().take(16).map(|(what, n, us)| alloc::format!("{what} {n}x {} ms", us / 1000)).collect();
+            log!("OTW kernel: [profile] lock of {} (space {:#x}) held for: {}", runner.name, runner.space.root, top.join(", "));
+            log!(
+                "OTW kernel: [profile] lock of {} (space {:#x}): taken {}, held {}% of the time ({} us a hold); {} waited, {} us on average; {} slept, {} woken and beaten to it",
+                runner.name,
+                runner.space.root,
+                s.taken,
+                s.held_us * 100 / span,
+                s.held_us / s.taken,
+                s.contended,
+                s.waited_us / s.contended.max(1),
+                s.slept,
+                s.beaten
+            );
+        }
+    }
     // Each program's address space and modules: their names and places
     // only, under its lock (copying every export, tens of thousands of
     // names for xul.dll, held Firefox's lock a second per report: #91).
@@ -260,7 +300,9 @@ pub fn profile_report() {
     }
     for ((task, at), count) in code {
         *kernel.entry(alloc::format!("[task {task}]")).or_default() += count;
-        *kernel_code.entry(alloc::format!("{task}@{at:#x}")).or_default() += count;
+        // (With OTW_PROFILE_RIPS, by place only: see them with the linker's map.)
+        let key = if option_env!("OTW_PROFILE_RIPS").is_some() { alloc::format!("{at:#x}") } else { alloc::format!("{task}@{at:#x}") };
+        *kernel_code.entry(key).or_default() += count;
     }
     let top = |map: BTreeMap<String, u64>, n: usize| -> String {
         let mut v: Vec<(String, u64)> = map.into_iter().collect();
@@ -277,7 +319,7 @@ pub fn profile_report() {
             kernel_total as f64 * 100.0 / total as f64
         ),
         alloc::format!("OTW kernel: [profile] kernel: {}", top(kernel, 25)),
-        alloc::format!("OTW kernel: [profile] kernel code (image offsets): {}", top(kernel_code, 80)),
+        alloc::format!("OTW kernel: [profile] kernel code (image offsets): {}", top(kernel_code, if option_env!("OTW_PROFILE_RIPS").is_some() { 400 } else { 80 })),
         alloc::format!("OTW kernel: [profile] modules: {}", top(by_module, 12)),
         alloc::format!("OTW kernel: [profile] places: {}", top(places, 25)),
     ];
@@ -367,6 +409,14 @@ struct Runner {
     state: Rc<RefCell<SharedState>>,
     x64: bool,
     entries: Vec<IatEntry>,
+    /// For each entry, whether it is a call answered without the lock
+    /// (`win32::lockless::code`), as the import resolves (a thunk that
+    /// `GetProcAddress` handed out names its function only then): set
+    /// under the lock by the entry's first call, read without it.
+    lockless: Vec<core::sync::atomic::AtomicU8>,
+    /// The threads waiting for a wake-up on an address (what a wake-up
+    /// made without the lock looks at: `win32::lockless::AddressWaiters`).
+    address_waiters: alloc::sync::Arc<otw_vm::win32::lockless::AddressWaiters>,
     /// The program's file name.
     name: String,
     /// Each entry's profile tag (OTW_PROFILE), made when first called.
@@ -380,6 +430,8 @@ struct Runner {
     /// touched.
     reserved: RefCell<Vec<(u64, u64)>>,
     ended: RefCell<Option<Ended>>,
+    /// Whether `ended` is set (looked at without the lock).
+    ended_flag: core::sync::atomic::AtomicBool,
     api_calls: Cell<u64>,
     /// Collect the calls for the status report (OTW_TRACE_STATUS).
     trace_status: bool,
@@ -436,6 +488,26 @@ struct Runner {
     /// (Entries, by index: named only when shown.)
     recent: RefCell<alloc::collections::VecDeque<usize>>,
 }
+
+/// How a call that may go without the process's lock went (OTW_PROFILE).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lockless {
+    /// Not one such call: the usual way.
+    NotHandled,
+    /// Its thunk is not where its index says.
+    NoEntry,
+    /// The thread's TEB could not be read.
+    NoTeb,
+    /// The return address is not on the thread's stack (as its TEB says).
+    OffStack,
+    /// The call itself could not (memory off the stack, a bad date, a
+    /// thread to wake).
+    Refused,
+    Answered,
+}
+
+/// Each [`Lockless`] outcome's count since the last profile report.
+static LOCKLESS: [core::sync::atomic::AtomicU64; 6] = [const { core::sync::atomic::AtomicU64::new(0) }; 6];
 
 /// A thread's own stack, [low, high), as a call made without the process's
 /// lock may use it (`Runner::lockless_call`): pages mapped (and, to write,
@@ -565,10 +637,19 @@ impl Runner {
         search(from).or_else(|| search(memory::SEPARATE_BASE as u64))
     }
 
+    /// Whether the process ends or was ended, looked at without its lock
+    /// (it may say so a little late: a thread that sees it later comes
+    /// back to the kernel at its next call or interrupt).
+    fn ending(&self) -> bool {
+        let pid = crate::sched::current().pid;
+        self.ended_flag.load(core::sync::atomic::Ordering::Acquire) || pid == 0 || kobj::terminated(pid)
+    }
+
     fn end(&self, how: Ended) {
         let mut ended = self.ended.borrow_mut();
         if ended.is_none() {
             *ended = Some(how);
+            self.ended_flag.store(true, core::sync::atomic::Ordering::Release);
             drop(ended);
             self.kick_workers();
         }
@@ -636,6 +717,13 @@ impl Runner {
                     // Another task wanted this CPU.
                     crate::sched::yield_now();
                 }
+                // Back from the timer or a wake-up with the process going
+                // on: program code again, without taking the lock only to
+                // look (Firefox's main-process lock was held 70-85% of the
+                // time: every acquisition not needed counts; #102).
+                if (vector == arch::TIMER_VECTOR || vector == arch::WAKE_VECTOR) && !self.ending() {
+                    continue;
+                }
                 // A call that needs nothing of the process (a clock): answered
                 // without taking the lock, back to program code (#102).
                 if vector == arch::SYSTEM_CALL_VECTOR && self.lockless_call(regs) {
@@ -650,6 +738,18 @@ impl Runner {
             {
                 let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[lock]")));
                 self.lock.reacquire(depth);
+            }
+            if crate::profile::on() {
+                static TIMER: &str = "[timer: back to the kernel]";
+                static WAKE: &str = "[wake-up: back to the kernel]";
+                static FAULT: &str = "[page fault]";
+                static OTHER: &str = "[fault or callback return]";
+                self.lock.note_doing(match vector {
+                    arch::TIMER_VECTOR => &TIMER,
+                    arch::WAKE_VECTOR => &WAKE,
+                    14 => &FAULT,
+                    _ => &OTHER,
+                });
             }
             // Ended from outside (TerminateProcess, its user logging off):
             // no more of its code runs.
@@ -693,37 +793,55 @@ impl Runner {
     /// thread's own stack are touched: no RefCell of the process, no page
     /// made or copied.
     fn lockless_call(&self, regs: &mut UserRegs) -> bool {
+        let outcome = self.try_lockless_call(regs);
+        if crate::profile::on() {
+            LOCKLESS[outcome as usize].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        }
+        outcome == Lockless::Answered
+    }
+
+    fn try_lockless_call(&self, regs: &mut UserRegs) -> Lockless {
         if !self.x64 {
-            return false;
+            return Lockless::NotHandled;
         }
         let thunk = regs.rip.wrapping_sub(2);
         let index = thunk.wrapping_sub(THUNK_BASE as u64) / THUNK_STRIDE as u64;
-        let Some(entry) = self.entries.get(index as usize).filter(|e| e.thunk_va as u64 == thunk) else { return false };
-        let Some(name) = entry.name.as_str() else { return false };
-        if !otw_vm::win32::lockless::handles(&entry.dll, name) {
-            return false;
+        if self.entries.get(index as usize).is_none_or(|e| e.thunk_va as u64 != thunk) {
+            return Lockless::NoEntry;
         }
+        let code = self.lockless.get(index as usize).map_or(otw_vm::win32::lockless::NOT_HANDLED, |c| c.load(core::sync::atomic::Ordering::Acquire));
+        let Some(name) = otw_vm::win32::lockless::name_of(code) else { return Lockless::NotHandled };
         // The thread's stack (its TEB's StackLimit..StackBase): the only
         // memory such a call reads or writes (no other thread frees it
         // while this one is in a call).
         let teb = crate::sched::current().gs_base;
         let mut word = [0u8; 16];
         if teb == 0 || !self.space.read(teb + 8, &mut word) {
-            return false;
+            return Lockless::NoTeb;
         }
         let base = u64::from_le_bytes(word[..8].try_into().unwrap());
         let limit = u64::from_le_bytes(word[8..].try_into().unwrap());
         let mut memory = StackMemory { space: &self.space, low: limit, high: base };
         let esp = regs.rsp;
         let Some(return_address) = otw_vm::win32::lockless::Memory::read(&mut memory, esp, 8).map(|b| u64::from_le_bytes(b.try_into().unwrap())) else {
-            return false;
+            return Lockless::OffStack;
         };
         let args = [regs.rcx, regs.rdx, regs.r8, regs.r9];
-        let Some(value) = otw_vm::win32::lockless::call(name, &args, &mut memory) else { return false };
+        let value = if name.starts_with("WakeByAddress") {
+            // (Threads that come off the CPU to wait, without tasks of
+            // their own, are not all counted as waiting: the usual way.)
+            if !self.parallel {
+                return Lockless::NotHandled;
+            }
+            otw_vm::win32::lockless::wake_by_address(name, &args, &self.address_waiters)
+        } else {
+            otw_vm::win32::lockless::call(name, &args, &mut memory)
+        };
+        let Some(value) = value else { return Lockless::Refused };
         regs.rax = value;
         regs.rsp = esp + 8;
         regs.rip = return_address;
-        true
+        Lockless::Answered
     }
 
     /// Carry out a `sgdt`, `sidt`, `sldt`, `str` or `smsw` that faulted
@@ -959,6 +1077,10 @@ impl Runner {
         };
         self.api_calls.set(self.api_calls.get() + 1);
         let index = (entry as *const IatEntry as usize - self.entries.as_ptr() as usize) / core::mem::size_of::<IatEntry>();
+        if let Some(code) = self.lockless.get(index).filter(|c| c.load(core::sync::atomic::Ordering::Relaxed) == otw_vm::win32::lockless::UNKNOWN) {
+            // (Its next calls go without the lock, if it is one of those.)
+            code.store(otw_vm::win32::lockless::code(&self.syscalls.describe(&entry.dll, &entry.name)), core::sync::atomic::Ordering::Release);
+        }
         let _tag = crate::profile::on().then(|| {
             let mut tags = self.tags.borrow_mut();
             if tags[index] == 0 {
@@ -1939,6 +2061,8 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         space: AddressSpace::new(),
         x64,
         entries: vm.iat().entries.clone(),
+        lockless: vm.iat().entries.iter().map(|_| core::sync::atomic::AtomicU8::new(otw_vm::win32::lockless::UNKNOWN)).collect(),
+        address_waiters: shared.borrow().sync.address_waiters.clone(),
         name: path.rsplit('\\').next().unwrap_or(path).into(),
         tags: RefCell::new(alloc::vec![0; vm.iat().entries.len()]),
         syscalls: Rc::new(vm.api_context().clone()),
@@ -1947,6 +2071,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         thread_return: image.entry_point(KERNEL_DLL, THREAD_RETURN).unwrap_or(0) as u64,
         reserved: RefCell::new(Vec::new()),
         ended: RefCell::new(None),
+        ended_flag: core::sync::atomic::AtomicBool::new(false),
         api_calls: Cell::new(0),
         counts: RefCell::new(alloc::collections::BTreeMap::new()),
         times: RefCell::new(alloc::collections::BTreeMap::new()),

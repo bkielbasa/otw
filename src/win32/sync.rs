@@ -95,6 +95,14 @@ pub fn wait_on_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
 #[derive(Debug, Default)]
 pub struct SyncState {
     pub objects: HashMap<u32, Object>,
+    /// The handles of `objects` made as processes not known to have ended
+    /// (what `refresh_processes` looks at: going through every object made
+    /// each wait took a large part of Firefox's main-process lock, with
+    /// thousands of events open: #102).
+    processes: Vec<u32>,
+    /// The threads waiting for a wake-up on an address, by bucket: what
+    /// a wake-up made without the lock looks at (`lockless`).
+    pub address_waiters: std::sync::Arc<crate::win32::lockless::AddressWaiters>,
     /// The time waits are checked at (VM ticks), for timers.
     now: u64,
     /// Named objects (`CreateEvent(..., "name")`), by lower-case name.
@@ -285,6 +293,9 @@ fn create(ctx: &ApiContext, name: Option<String>, object: Object) -> u32 {
         }
     }
     let handle = shared.alloc_handle();
+    if matches!(object, Object::Process { exit: None, .. }) {
+        shared.sync.processes.push(handle);
+    }
     shared.sync.objects.insert(handle, object);
     if let Some(name) = name {
         shared.sync.names.insert(name, handle);
@@ -804,16 +815,17 @@ fn refresh_processes(ctx: &ApiContext) {
     // catches up.)
     let Ok(mut shared) = ctx.shared.try_borrow_mut() else { return };
     let mut ended = Vec::new();
-    for (&handle, object) in shared.sync.objects.iter_mut() {
-        if let Object::Process { pid, exit } = object {
-            if exit.is_none() {
-                *exit = launcher.as_ref().and_then(|l| l.exit_code(*pid)).or_else(|| crate::win32::kobj::exit_code(*pid));
-                if exit.is_some() {
-                    ended.push(handle);
-                }
-            }
+    let sync = &mut shared.sync;
+    let objects = &mut sync.objects;
+    sync.processes.retain(|&handle| {
+        // (Closed, or the handle made again as something else: forgotten.)
+        let Some(Object::Process { pid, exit: exit @ None }) = objects.get_mut(&handle) else { return false };
+        *exit = launcher.as_ref().and_then(|l| l.exit_code(*pid)).or_else(|| crate::win32::kobj::exit_code(*pid));
+        if exit.is_some() {
+            ended.push(handle);
         }
-    }
+        exit.is_none()
+    });
     drop(shared);
     // The threads waiting for them (the thread that looked may be another).
     for handle in ended {
@@ -1307,6 +1319,25 @@ enum Outcome {
 /// With OTW_TRACE_LONG_WAITS=ms, waits that took at least that long and
 /// ended because what they waited for came are logged.
 fn wait<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wait, timeout: u32) -> Outcome {
+    // Counted as waiting on its wake-up address before it first looks at
+    // the address (see `lockless::AddressWaiters`): a thread that changes
+    // the value and wakes it without the lock either finds it counted or
+    // changed the value before that look.
+    let key = wait.wake_key;
+    let waiters = (key != 0).then(|| ctx.shared.borrow().sync.address_waiters.clone());
+    if let Some(waiters) = &waiters {
+        waiters.enter(key as u64);
+    }
+    let outcome = wait_logged(ctx, memory, wait, timeout);
+    // (A thread that came off the CPU still waits, and stays counted: the
+    // count may only err towards a wake-up taking the lock.)
+    if let Some(waiters) = waiters.filter(|_| !matches!(outcome, Outcome::Suspended)) {
+        waiters.leave(key as u64);
+    }
+    outcome
+}
+
+fn wait_logged<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wait, timeout: u32) -> Outcome {
     let Some(threshold) = crate::kernel::lock::long_wait_threshold() else {
         return wait_for(ctx, memory, wait, timeout);
     };
@@ -2394,6 +2425,50 @@ mod tests {
         crate::win32::kobj::end(pid, 0);
         assert!(run_ready_threads(&ctx, &mut threads));
         assert!(!ctx.shared.borrow().sync.waits.contains_key(&2));
+    }
+
+    #[test]
+    fn a_thread_waiting_on_an_address_is_counted_while_it_waits() {
+        // WakeByAddress* without the lock looks at these counts (#102): a
+        // waiter is counted while it waits, also off the CPU, and not once
+        // its wait is over.
+        let ctx = ApiContext::default();
+        let waiters = ctx.shared.borrow().sync.address_waiters.clone();
+        let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![2], run: |_, _| ThreadRun::Waiting };
+        // The value is not what the thread expects: no wait.
+        assert!(wait_on_address(&ctx, &mut threads, 0x40, vec![1, 0, 0, 0], INFINITE));
+        assert!(!waiters.any(0x40));
+        // It is: the thread (a worker) comes off the CPU, still waiting.
+        assert!(wait_on_address(&ctx, &mut threads, 0x40, vec![0, 0, 0, 0], INFINITE));
+        assert!(ctx.shared.borrow().sync.waits.contains_key(&2));
+        assert!(waiters.any(0x40));
+        assert!(!waiters.any(0x80));
+    }
+
+    #[test]
+    fn looking_for_ended_programs_looks_at_programs_only() {
+        // Firefox keeps thousands of events open; each wait looked through
+        // all of them for started programs that had ended (#102). Only the
+        // processes are looked at, and each until it has ended or is
+        // closed.
+        let ctx = ApiContext::default();
+        for _ in 0..1000 {
+            create(&ctx, None, Object::Event { manual: false, signaled: false });
+        }
+        let (a, b) = (crate::win32::kobj::with(|k| k.new_pid(0, false)), crate::win32::kobj::with(|k| k.new_pid(0, false)));
+        let first = create(&ctx, None, Object::Process { pid: a, exit: None });
+        let second = create(&ctx, None, Object::Process { pid: b, exit: None });
+        assert_eq!(ctx.shared.borrow().sync.processes, [first, second]);
+        refresh_processes(&ctx);
+        assert_eq!(ctx.shared.borrow().sync.processes.len(), 2, "both still run");
+        crate::win32::kobj::end(a, 7);
+        refresh_processes(&ctx);
+        assert!(matches!(ctx.shared.borrow().sync.objects.get(&first), Some(Object::Process { exit: Some(7), .. })));
+        assert_eq!(ctx.shared.borrow().sync.processes, [second]);
+        // Closed: forgotten.
+        ctx.shared.borrow_mut().sync.objects.remove(&second);
+        refresh_processes(&ctx);
+        assert!(ctx.shared.borrow().sync.processes.is_empty());
     }
 
     #[test]
