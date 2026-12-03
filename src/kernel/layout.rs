@@ -1,6 +1,9 @@
 //! Where things are in a 32-bit process's address space (shared by the
 //! CPU backend and the subsystem).
 
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
 pub const STACK_BASE: u32 = 0x0010_0000;
 
 pub const STACK_SIZE: u32 = 0x0010_0000;
@@ -18,3 +21,69 @@ pub const TIB_BASE: u32 = 0x7FFF_0000;
 /// A single `ret` instruction used as the return address for synthetic
 /// DllMain calls. Unicorn stops before executing it.
 pub const SENTINEL_BASE: u32 = 0x6FFF_0000;
+
+/// Where a 32-bit TEB keeps NT's ClientId: UniqueProcess at 0x20,
+/// UniqueThread at 0x24 (`mov eax, fs:[0x24]` is NT's GetCurrentThreadId,
+/// and MSVC's runtimes read it inline). Windows 95's thread block has
+/// other things there (a debug context, a pointer to the priority), so
+/// only NT-flavoured programs get it.
+pub const TIB32_CLIENT_ID: usize = 0x20;
+
+/// The (offset, value) pairs a 32-bit program's first thread block gets
+/// for its ids: the process and thread id when the program is told it
+/// runs on NT (`nt`), none for a Windows 95 program.
+pub fn tib32_client_id(nt: bool, pid: u32, thread: u32) -> Option<[(usize, u32); 2]> {
+    nt.then_some([(TIB32_CLIENT_ID, pid), (TIB32_CLIENT_ID + 4, thread)])
+}
+
+/// A new 32-bit thread's information block: a copy of the first thread's
+/// (`first`), with its own exception chain (none yet), stack bounds, self
+/// pointer and, for NT-flavoured programs, ClientId naming it.
+pub fn thread_tib32(first: &[u8], top: u32, bottom: u32, tib: u32, client_id: Option<[(usize, u32); 2]>) -> Vec<u8> {
+    let mut page = first.to_vec();
+    let fields = [(0usize, u32::MAX), (4, top), (8, bottom), (0x18, tib)];
+    for (offset, value) in fields.into_iter().chain(client_id.into_iter().flatten()) {
+        if let Some(slot) = page.get_mut(offset..offset + 4) {
+            slot.copy_from_slice(&value.to_le_bytes());
+        }
+    }
+    page
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(page: &[u8], offset: usize) -> u32 {
+        u32::from_le_bytes(page[offset..offset + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn an_nt_programs_new_thread_block_names_its_process_and_itself() {
+        // Issue #112: 32-bit thread blocks had nothing at fs:[0x20] and
+        // fs:[0x24], so code reading its ids inline got 0; and a new thread
+        // copied the first thread's block, ids included.
+        let mut first = vec![0u8; 0x1000];
+        first[0x2C..0x30].copy_from_slice(&0x1234u32.to_le_bytes()); // TLS slots
+        first[0x30..0x34].copy_from_slice(&0x7FFF_0800u32.to_le_bytes()); // PEB
+        for (offset, value) in tib32_client_id(true, 0x1008, 0x100C).unwrap() {
+            first[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        assert_eq!((word(&first, 0x20), word(&first, 0x24)), (0x1008, 0x100C));
+        let page = thread_tib32(&first, 0x2001_0000, 0x2000_0000, 0x1000_0000, tib32_client_id(true, 0x1008, 0x1010));
+        assert_eq!(word(&page, 0), u32::MAX, "no exception handler yet");
+        assert_eq!((word(&page, 4), word(&page, 8)), (0x2001_0000, 0x2000_0000));
+        assert_eq!(word(&page, 0x18), 0x1000_0000, "its own self pointer");
+        assert_eq!((word(&page, 0x20), word(&page, 0x24)), (0x1008, 0x1010), "its process, and its own id");
+        assert_eq!((word(&page, 0x2C), word(&page, 0x30)), (0x1234, 0x7FFF_0800), "the rest copied");
+    }
+
+    #[test]
+    fn a_windows_95_programs_thread_block_keeps_its_own_fields() {
+        assert_eq!(tib32_client_id(false, 0x1008, 0x100C), None);
+        let mut first = vec![0u8; 0x1000];
+        first[0x20..0x28].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        let page = thread_tib32(&first, 0x2001_0000, 0x2000_0000, 0x1000_0000, None);
+        assert_eq!(&page[0x20..0x28], &[1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+}

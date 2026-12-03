@@ -1359,12 +1359,15 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         if run.borrow().x64 {
             return self.create_thread64(entry, param, stack, top, tib);
         }
+        // Its id now: its thread block names it (NT programs, #112).
+        let process = run.borrow().process.clone();
+        let subsystem = run.borrow().subsystem.clone();
+        let id = process.new_thread_id(subsystem.as_ref());
+        let client_id = subsystem.as_ref().and_then(|calls| super::layout::tib32_client_id(calls.windows_version().0 >= 5, calls.process_id(), id));
         // A copy of the first thread's TIB with its own exception chain,
         // stack bounds and self pointer.
-        let mut page = self.uc.mem_read_as_vec(TIB_BASE as u64, TIB_SIZE as usize).ok()?;
-        for (offset, value) in [(0usize, u32::MAX), (4, top), (8, stack), (0x18, tib)] {
-            page[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-        }
+        let first = self.uc.mem_read_as_vec(TIB_BASE as u64, TIB_SIZE as usize).ok()?;
+        let page = super::layout::thread_tib32(&first, top, stack, tib, client_id);
         self.uc.mem_write(tib as u64, &page).ok()?;
         let templates = run.borrow().process.templates();
         install_tls(self.uc, run, &templates, tib, false).ok()?;
@@ -1402,9 +1405,6 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         };
         let _ = self.uc.mem_write((GDT_BASE + FS_SELECTOR) as u64, &fs_descriptor(current_tib));
         self.uc.context_restore(&current).ok()?;
-        let process = run.borrow().process.clone();
-        let subsystem = run.borrow().subsystem.clone();
-        let id = process.new_thread_id(subsystem.as_ref());
         process.tibs().push((id, tib));
         let mut state = run.borrow_mut();
         state.threads.push(ThreadSlot {
@@ -2998,7 +2998,10 @@ fn build<'a>(
             // zero so the simple (non-thunking) allocation path is used.
             (0x0c, GS_SELECTOR),
         ];
-        for (offset, value) in tib_init {
+        // NT's ClientId at 0x20/0x24 for a program told it runs on NT (#112).
+        let nt = syscalls.windows_version().0 >= 5;
+        let client_id = super::layout::tib32_client_id(nt, syscalls.process_id(), first_thread).into_iter().flatten().map(|(offset, value)| (offset as u32, value));
+        for (offset, value) in tib_init.into_iter().chain(client_id) {
             uc.mem_write((TIB_BASE + offset) as u64, &value.to_le_bytes())
                 .map_err(|error| RunError::Unicorn("initialising guest TIB", error))?;
         }

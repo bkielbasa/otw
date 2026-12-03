@@ -23,7 +23,7 @@ use otw_vm::kernel::context64;
 use otw_vm::kernel::eh;
 use otw_vm::kernel::iat::{IatEntry, THUNK_BASE, THUNK_STRIDE};
 use otw_vm::kernel::image::{Image, EXCEPTION_DISPATCHER, KERNEL_DLL, THREAD_RETURN};
-use otw_vm::kernel::layout::{SENTINEL_BASE, STACK_BASE, STACK_SIZE, STACK_TOP, TIB_BASE};
+use otw_vm::kernel::layout::{self, SENTINEL_BASE, STACK_BASE, STACK_SIZE, STACK_TOP, TIB_BASE};
 use otw_vm::kernel::memory::{self, FullRegisters, GuestMemory, Registers, Resume, ThreadRun};
 use otw_vm::kernel::pe::ImportName;
 use otw_vm::kernel::syscall::{widen, Args, SystemCalls};
@@ -1311,12 +1311,11 @@ impl Runner {
             regs.rcx = param;
         } else {
             // A copy of the first thread's TIB with its own exception
-            // chain, stack bounds and self pointer.
-            let mut page = self.read(TIB_BASE as u64, PAGE as usize)?;
-            for (offset, value) in [(0usize, u32::MAX), (4, top as u32), (8, stack as u32), (0x18, tib as u32)] {
-                page[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-            }
-            self.write(tib, &page);
+            // chain, stack bounds, self pointer and (NT programs, #112)
+            // ClientId naming it.
+            let first = self.read(TIB_BASE as u64, PAGE as usize)?;
+            let client_id = layout::tib32_client_id(self.syscalls.windows_version().0 >= 5, self.syscalls.process_id(), id);
+            self.write(tib, &layout::thread_tib32(&first, top as u32, stack as u32, tib as u32, client_id));
             let esp = top - 0x10;
             self.write(esp, &(self.thread_return as u32).to_le_bytes());
             self.write(esp + 4, &(param as u32).to_le_bytes());
@@ -2076,6 +2075,11 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         // a program ends).
         for (offset, value) in [(0u64, u32::MAX), (4, STACK_TOP), (8, STACK_BASE), (0x18, TIB_BASE), (0x30, TIB_BASE + 0x800), (0x810, TIB_BASE + 0xC00)] {
             runner.write(tib + offset, &value.to_le_bytes());
+        }
+        // NT's ClientId for a program told it runs on NT (#112).
+        let nt = otw_vm::win32::unicode::os_version(&vm.api_context()).major >= 5;
+        for (offset, value) in layout::tib32_client_id(nt, runner.syscalls.process_id(), runner.first_thread.get()).into_iter().flatten() {
+            runner.write(tib + offset as u64, &value.to_le_bytes());
         }
     }
     *runner.tls.borrow_mut() = tls_templates(image, &runner);
