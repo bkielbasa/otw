@@ -34,9 +34,21 @@ const USER_EXPERIENCE: &str = "User Choice set via Windows User Experience {D18B
 pub const BROWSER: [&str; 4] = ["http", "https", ".htm", ".html"];
 
 /// Kinds of file a browser makes itself the default for besides, whose
-/// association key Windows always has (Firefox opens `FileExts\.pdf` to
-/// write its choice there, and fails the whole change without it).
+/// choice Windows always has (Edge's): Firefox opens `FileExts\.pdf` and
+/// deletes its `UserChoice` before writing its own, and fails the whole
+/// change, the browser's choices with it, when either is missing.
 pub const BROWSER_FILES: [&str; 1] = [".pdf"];
+
+/// The class a choice OTW makes names when nothing is registered: Windows'
+/// usual class for the kind (`htmlfile`, `pdffile`), a protocol's own
+/// name. It counts once a program registers it.
+fn usual_class(ext: &str) -> String {
+    match ext.strip_prefix('.') {
+        Some("htm" | "html") => "htmlfile".to_string(),
+        Some(kind) => format!("{kind}file"),
+        None => ext.to_string(),
+    }
+}
 
 /// FILETIME units in a minute.
 const MINUTE: u64 = 600_000_000;
@@ -163,27 +175,17 @@ fn registered(hkcu: &str, ext: &str) -> Option<String> {
     }
 }
 
-/// At log on: the user's choices for the browser's associations, signed.
-/// A missing one names what the registry has (else Windows' classes for
-/// them, `htmlfile` or the protocol's own), which counts only once a
-/// program registers that class; one whose hash fails (signed for another
-/// user, or written before OTW signed its choices) is signed again. The
-/// association keys of `BROWSER_FILES` are made (without a choice).
+/// At log on: the user's choices for the browser's associations (and
+/// `BROWSER_FILES`), signed. A missing one names what the registry has
+/// (else `usual_class`), which counts only once a program registers that
+/// class; one whose hash fails (signed for another user, or written before
+/// OTW signed its choices) is signed again.
 pub fn ensure_browser_choices(hkcu: &str) {
-    for ext in BROWSER_FILES {
-        let key = association_key(hkcu, ext);
-        if !registry::key_exists(&key) {
-            registry::create_key(&key);
-        }
-    }
-    for ext in BROWSER {
+    for ext in BROWSER.into_iter().chain(BROWSER_FILES) {
         match chosen(hkcu, ext) {
             Some(_) if signed(hkcu, ext) => {}
             Some(prog_id) => choose(hkcu, ext, &prog_id),
-            None => {
-                let prog_id = registered(hkcu, ext).unwrap_or_else(|| if ext.starts_with('.') { "htmlfile".to_string() } else { ext.to_string() });
-                choose(hkcu, ext, &prog_id);
-            }
+            None => choose(hkcu, ext, &registered(hkcu, ext).unwrap_or_else(|| usual_class(ext))),
         }
     }
 }
@@ -342,9 +344,9 @@ mod tests {
         assert_eq!(chosen(HKCU, ".html").as_deref(), Some("htmlfile"));
         assert_eq!(chosen(HKCU, ".htm").as_deref(), Some("Notepad++_file"), "the user's choice stays");
         assert_eq!(chosen(HKCU, "http").as_deref(), Some("http"));
-        // .pdf's key is there for Firefox to write its choice in; no choice.
-        assert!(registry::key_exists(&association_key(HKCU, ".pdf")));
-        assert_eq!(chosen(HKCU, ".pdf"), None);
+        // .pdf has one too, for Firefox to replace with its own.
+        assert_eq!(chosen(HKCU, ".pdf").as_deref(), Some("pdffile"));
+        assert!(signed(HKCU, ".pdf"));
         // Signed choices are left as they are.
         let before = registry::last_write(&choice_key(HKCU, "http"));
         ensure_browser_choices(HKCU);
