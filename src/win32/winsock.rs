@@ -2100,6 +2100,20 @@ mod tests {
         String::from_utf8(bytes).expect("guest string must be ASCII")
     }
 
+    /// Whether the host environment permits outbound loopback sockets (macOS
+    /// Seatbelt with network access disabled denies `connect`/`send_to` with
+    /// `PermissionDenied` even on `127.0.0.1`, which would leave blocking
+    /// `accept` tests waiting forever).
+    fn outbound_sockets_permitted() -> bool {
+        let Ok(listener) = TcpListener::bind("127.0.0.1:0") else {
+            return false;
+        };
+        let Ok(addr) = listener.local_addr() else {
+            return false;
+        };
+        !matches!(std::net::TcpStream::connect(addr), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied)
+    }
+
     #[test]
     fn getaddrinfo_gives_ipv4_addresses() {
         let ctx = ApiContext::default();
@@ -2173,6 +2187,9 @@ mod tests {
 
     #[test]
     fn wsasend_and_wsarecv_move_buffers() {
+        if !outbound_sockets_permitted() {
+            return;
+        }
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = thread::spawn(move || {
@@ -2213,6 +2230,9 @@ mod tests {
 
     #[test]
     fn loopback_connect_send_recv_round_trip() {
+        if !outbound_sockets_permitted() {
+            return;
+        }
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = thread::spawn(move || {
@@ -2316,6 +2336,9 @@ mod tests {
 
     #[test]
     fn async_select_posts_connect_and_write_notifications() {
+        if !outbound_sockets_permitted() {
+            return;
+        }
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = thread::spawn(move || {
@@ -2463,9 +2486,11 @@ mod tests {
         assert_eq!(invoke(&ctx, &mut memory, "connect", &[udp, 0x2000, 16]).value, SOCKET_ERROR);
         assert_eq!(last_error(&ctx), WSAEACCES);
         // Loopback is never stopped.
-        let local = UdpSocket::bind("127.0.0.1:0").unwrap();
-        put_sockaddr(&mut memory, 0x2100, &local.local_addr().unwrap().to_string());
-        assert_eq!(invoke(&ctx, &mut memory, "sendto", &[udp, 0x3000, 4, 0, 0x2100, 16]).value, 4);
+        if outbound_sockets_permitted() {
+            let local = UdpSocket::bind("127.0.0.1:0").unwrap();
+            put_sockaddr(&mut memory, 0x2100, &local.local_addr().unwrap().to_string());
+            assert_eq!(invoke(&ctx, &mut memory, "sendto", &[udp, 0x3000, 4, 0, 0x2100, 16]).value, 4);
+        }
         firewall::set_test_policy(None);
     }
 
@@ -2481,13 +2506,15 @@ mod tests {
         assert_eq!(last_error(&ctx), WSAEACCES);
         assert_eq!(ctx.shared.borrow().winsock.program, "C:\\GAMES\\CHEAT.EXE");
         // Another program's datagram is let out (it may not arrive: TEST-NET).
-        let (other, mut memory) = started();
-        other.shared.borrow_mut().program_path = b"C:\\WINDOWS\\NOTEPAD.EXE".to_vec();
-        put_sockaddr(&mut memory, 0x2000, "192.0.2.1:80");
-        memory.write_bytes(0x3000, b"ping");
-        let udp = invoke(&other, &mut memory, "socket", &[2, 2, 0]).value;
-        invoke(&other, &mut memory, "sendto", &[udp, 0x3000, 4, 0, 0x2000, 16]);
-        assert_ne!(last_error(&other), WSAEACCES);
+        if outbound_sockets_permitted() {
+            let (other, mut memory) = started();
+            other.shared.borrow_mut().program_path = b"C:\\WINDOWS\\NOTEPAD.EXE".to_vec();
+            put_sockaddr(&mut memory, 0x2000, "192.0.2.1:80");
+            memory.write_bytes(0x3000, b"ping");
+            let udp = invoke(&other, &mut memory, "socket", &[2, 2, 0]).value;
+            invoke(&other, &mut memory, "sendto", &[udp, 0x3000, 4, 0, 0x2000, 16]);
+            assert_ne!(last_error(&other), WSAEACCES);
+        }
         firewall::set_test_policy(None);
     }
 
@@ -2520,6 +2547,9 @@ mod tests {
 
     #[test]
     fn programs_with_no_rule_listen_and_loopback_connections_get_through() {
+        if !outbound_sockets_permitted() {
+            return;
+        }
         with_rules(Vec::new());
         let (ctx, mut memory) = started();
         put_sockaddr(&mut memory, 0x2000, "0.0.0.0:0");
@@ -2571,6 +2601,9 @@ mod tests {
 
     #[test]
     fn blocking_accept_and_recv_wait_for_the_other_end() {
+        if !outbound_sockets_permitted() {
+            return;
+        }
         // A blocking accept waited for nothing before: it failed at once
         // with WSAEWOULDBLOCK. Now both wait (off the process's lock).
         let (ctx, mut memory) = started();
@@ -2611,14 +2644,19 @@ mod tests {
         assert_eq!(last_error(&ctx), WSAETIMEDOUT);
         assert!(start.elapsed() >= Duration::from_millis(150));
         // What comes within the time is received.
-        let port = ctx.shared.borrow().winsock.sockets[&udp].local_addr.unwrap().port();
-        let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
-        sender.send_to(b"ping", ("127.0.0.1", port)).unwrap();
-        assert_eq!(invoke(&ctx, &mut memory, "recvfrom", &[udp, 0x3000, 64, 0, 0, 0]).value, 4);
+        if outbound_sockets_permitted() {
+            let port = ctx.shared.borrow().winsock.sockets[&udp].local_addr.unwrap().port();
+            let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+            sender.send_to(b"ping", ("127.0.0.1", port)).unwrap();
+            assert_eq!(invoke(&ctx, &mut memory, "recvfrom", &[udp, 0x3000, 64, 0, 0, 0]).value, 4);
+        }
     }
 
     #[test]
     fn a_receive_timeout_does_not_end_accept() {
+        if !outbound_sockets_permitted() {
+            return;
+        }
         // On Windows SO_RCVTIMEO is for receiving only: accept waits for
         // ever.
         let (ctx, mut memory) = started();

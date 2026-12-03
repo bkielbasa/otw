@@ -15,7 +15,7 @@ use std::{
     rc::Rc,
 };
 
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 use crate::kernel::cpu::{self, RunError, RunResult};
 use crate::{
     kernel::{
@@ -26,7 +26,7 @@ use crate::{
     },
     win32::{self, ApiContext, SharedState, Win32Imports},
 };
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 use crate::win32::{Launcher, LauncherSlot};
 
 const DEFAULT_COMMAND_LINE: &str = "NOTEPAD.EXE";
@@ -140,7 +140,7 @@ impl Vm {
         self.image.write_u32(va, value)
     }
 
-    #[cfg(feature = "std")]
+    #[cfg(feature = "emulator")]
     /// Execute the program until it calls `ExitProcess` or the CPU reports
     /// an error.
     pub fn run(&self) -> Result<RunResult, RunError> {
@@ -149,7 +149,7 @@ impl Vm {
         result
     }
 
-    #[cfg(feature = "std")]
+    #[cfg(feature = "emulator")]
     /// Execute with a host callback that pumps window-system events into the
     /// guest message queue before blocking message APIs.
     pub fn run_with_pump<'a>(
@@ -159,7 +159,7 @@ impl Vm {
         cpu::run(&self.image, Rc::new(self.api_ctx.clone()), Some(pump))
     }
 
-    #[cfg(feature = "std")]
+    #[cfg(feature = "emulator")]
     /// Load the program as a process that shares the CPU with others: it
     /// yields whenever it waits for messages. Drive it with
     /// [`cpu::Process::resume`].
@@ -326,14 +326,14 @@ impl Vm {
     }
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 /// Starts the programs a program creates: each on a host thread of its
 /// own, with a VM of its own, to run alongside the others (see
 /// `win32::spawn`). They share only the kernel objects in [`win32::kobj`]
 /// with each other (and the drive and its registry).
 pub struct NestedLauncher;
 
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 impl NestedLauncher {
     pub fn new() -> Rc<Self> {
         Rc::new(Self)
@@ -345,7 +345,7 @@ impl NestedLauncher {
     }
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 impl Launcher for NestedLauncher {
     fn start(&self, parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: win32::LaunchOptions) -> Result<u32, String> {
         let child64 = win32::spawn::image_is64(path)?;

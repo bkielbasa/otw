@@ -18,10 +18,11 @@ use std::{
 };
 
 use crate::fat32::Fat32FileSystem;
+#[cfg(feature = "emulator")]
+use crate::session::Session;
 #[cfg(feature = "std")]
 use crate::{
     kernel::pe::PeImage,
-    session::Session,
     shell::volume::{parse_path, Volume},
     vm::Vm,
     win32::{is_rust_backed_dll, SharedState},
@@ -264,7 +265,7 @@ pub fn build_vm(
     Ok(vm)
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 /// Start a program from the volume in a desktop session, running beside
 /// the others. Returns its process id.
 pub fn spawn(

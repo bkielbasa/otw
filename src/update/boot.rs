@@ -38,7 +38,20 @@ use crate::platform::prelude::*;
 use super::sha256;
 use super::version::Version;
 
+/// The kernel path the UEFI firmware boots for `arch`.
+pub const fn boot_file_for_arch(arch: &str) -> &'static str {
+    if matches!(arch.as_bytes(), b"aarch64") {
+        "EFI/BOOT/BOOTAA64.EFI"
+    } else {
+        "EFI/BOOT/BOOTX64.EFI"
+    }
+}
+
 /// The kernel the firmware boots.
+#[cfg(all(not(feature = "std"), target_arch = "aarch64"))]
+pub const BOOT_FILE: &str = "EFI/BOOT/BOOTAA64.EFI";
+/// The kernel the firmware boots.
+#[cfg(not(all(not(feature = "std"), target_arch = "aarch64")))]
 pub const BOOT_FILE: &str = "EFI/BOOT/BOOTX64.EFI";
 pub const DIR: &str = "EFI/OTW";
 pub const STAGED: &str = "EFI/OTW/STAGED.EFI";
@@ -524,5 +537,11 @@ pub(crate) mod tests {
         assert_eq!(staged(&fs), None);
         assert!(fs.read_file(STAGED).is_err() && fs.read_file(TRIAL).is_err());
         assert_eq!(Notice::take(&fs, "0.2.0"), Some(Notice::Updated("0.2.0".into())));
+    }
+
+    #[test]
+    fn boot_file_matches_target_architecture() {
+        assert_eq!(boot_file_for_arch("aarch64"), "EFI/BOOT/BOOTAA64.EFI");
+        assert_eq!(boot_file_for_arch("x86_64"), "EFI/BOOT/BOOTX64.EFI");
     }
 }

@@ -401,7 +401,7 @@ pub fn address<M: crate::win32::GuestMemory + ?Sized>(
     Some(at)
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(all(test, feature = "emulator"))]
 mod tests {
     use super::*;
     use unicorn_engine::{unicorn_const::{Arch, Mode}, Prot, RegisterX86 as Reg, Unicorn};
@@ -648,7 +648,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std", target_arch = "x86_64", target_os = "linux"))]
 mod native_tests {
     use super::*;
 

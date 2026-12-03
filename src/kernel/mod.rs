@@ -13,7 +13,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod context64;
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 pub mod cpu;
 pub mod eh;
 pub mod heap;
@@ -25,9 +25,9 @@ pub mod lock;
 pub mod memory;
 pub mod pe;
 pub mod resources;
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 pub mod scheduler;
-#[cfg(feature = "std")]
+#[cfg(feature = "emulator")]
 pub mod space;
 pub mod syscall;
 

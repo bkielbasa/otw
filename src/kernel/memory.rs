@@ -115,6 +115,20 @@ pub struct SharedMemory {
 unsafe impl Send for SharedMemory {}
 unsafe impl Sync for SharedMemory {}
 
+#[cfg(feature = "std")]
+fn host_page_size() -> usize {
+    static PAGE_SIZE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *PAGE_SIZE.get_or_init(|| {
+        // SAFETY: reading _SC_PAGESIZE has no preconditions.
+        let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        if size > 0 && (size as usize).is_power_of_two() {
+            size as usize
+        } else {
+            0x1000
+        }
+    })
+}
+
 impl SharedMemory {
     /// `size` zeroed bytes, rounded up to whole pages (reserved from the
     /// host lazily: untouched pages cost nothing).
@@ -127,6 +141,10 @@ impl SharedMemory {
             let pointer = unsafe { alloc::alloc::alloc_zeroed(layout) };
             return (!pointer.is_null()).then(|| std::sync::Arc::new(Self { pointer, size }));
         }
+        #[cfg(all(feature = "std", target_os = "linux"))]
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_NORESERVE;
+        #[cfg(all(feature = "std", not(target_os = "linux")))]
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANON;
         // SAFETY: an anonymous private mapping, owned by this value.
         #[cfg(feature = "std")]
         let pointer = unsafe {
@@ -134,7 +152,7 @@ impl SharedMemory {
                 std::ptr::null_mut(),
                 size,
                 libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
+                flags,
                 -1,
                 0,
             )
@@ -168,20 +186,41 @@ impl SharedMemory {
     /// Zero `len` bytes from `offset` (whole pages are given back to the
     /// host, which hands out zero pages again).
     pub fn zero(&self, offset: usize, len: usize) {
-        let end = (offset + len).min(self.size);
+        let end = offset.saturating_add(len).min(self.size);
         let start = offset.min(end);
         #[cfg(feature = "std")]
-        let page_start = (start + 0xFFF) & !0xFFF;
+        let mask = host_page_size() - 1;
         #[cfg(feature = "std")]
-        let page_end = end & !0xFFF;
-        // SAFETY: inside the allocation.
+        let page_start = (start + mask) & !mask;
+        #[cfg(feature = "std")]
+        let page_end = end & !mask;
+        // SAFETY: inside the allocation; `page_start..page_end` is aligned
+        // to the host page size because `mmap` returns a host-page-aligned base.
         unsafe {
             #[cfg(not(feature = "std"))]
             std::ptr::write_bytes(self.pointer.add(start), 0, end - start);
             #[cfg(feature = "std")]
             if page_end > page_start {
                 std::ptr::write_bytes(self.pointer.add(start), 0, page_start - start);
+                #[cfg(target_os = "linux")]
                 libc::madvise(self.pointer.add(page_start) as *mut libc::c_void, page_end - page_start, libc::MADV_DONTNEED);
+                #[cfg(not(target_os = "linux"))]
+                {
+                    // On macOS/BSD, MADV_DONTNEED does not zero anonymous private
+                    // pages; replacing the span via MAP_FIXED reclaims physical
+                    // backing and guarantees fresh zero-filled pages.
+                    let mapped = libc::mmap(
+                        self.pointer.add(page_start) as *mut libc::c_void,
+                        page_end - page_start,
+                        libc::PROT_READ | libc::PROT_WRITE,
+                        libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_FIXED,
+                        -1,
+                        0,
+                    );
+                    if mapped == libc::MAP_FAILED {
+                        std::ptr::write_bytes(self.pointer.add(page_start), 0, page_end - page_start);
+                    }
+                }
                 std::ptr::write_bytes(self.pointer.add(page_end), 0, end - page_end);
             } else {
                 std::ptr::write_bytes(self.pointer.add(start), 0, end - start);
@@ -854,5 +893,35 @@ mod tests {
         assert_eq!(page[0x268], 1);
         let root: Vec<u16> = page[0x30..0x44].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(String::from_utf16_lossy(&root), "C:\\WINDOWS");
+    }
+
+    #[test]
+    fn shared_memory_zero_clears_exact_ranges_across_host_pages() {
+        let size = 128 * 1024;
+        let mem = SharedMemory::new(size).expect("SharedMemory::new(128 KiB)");
+        assert_eq!(mem.len(), size);
+
+        // Span crossing multiple 4 KiB and 16 KiB pages, with unaligned edges.
+        unsafe { std::ptr::write_bytes(mem.pointer(0), 0xAA, size) };
+        mem.zero(100, 90_000);
+        let bytes = mem.read(0, size);
+        assert!(bytes[..100].iter().all(|&b| b == 0xAA), "prefix before zeroed span stays 0xAA");
+        assert!(
+            bytes[100..90_100].iter().all(|&b| b == 0),
+            "every byte in zero(100, 90_000) must be 0, first non-zero at {:?}",
+            bytes[100..90_100].iter().position(|&b| b != 0).map(|i| 100 + i)
+        );
+        assert!(bytes[90_100..].iter().all(|&b| b == 0xAA), "suffix after zeroed span stays 0xAA");
+
+        // A single 4 KiB guest page at offset 0 (sub-page on 16 KiB hosts).
+        unsafe { std::ptr::write_bytes(mem.pointer(0), 0xAA, size) };
+        mem.zero(0, 4096);
+        let bytes = mem.read(0, size);
+        assert!(
+            bytes[..4096].iter().all(|&b| b == 0),
+            "every byte in zero(0, 4096) must be 0, first non-zero at {:?}",
+            bytes[..4096].iter().position(|&b| b != 0)
+        );
+        assert!(bytes[4096..].iter().all(|&b| b == 0xAA), "bytes past 4096 stay 0xAA");
     }
 }

@@ -240,6 +240,7 @@ pub fn volume_root(path: &str, current_drive: char) -> String {
 /// (leaf 4, or 0x8000001D on AMD): level, associativity, line size,
 /// size and type (PROCESSOR_CACHE_TYPE: 0 unified, 1 instruction,
 /// 2 data). None for the end of the list.
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 pub fn decode_cache(eax: u32, ebx: u32, ecx: u32) -> Option<(u8, u8, u16, u32, u32)> {
     let kind = match eax & 0x1F {
         0 => return None,
@@ -257,21 +258,33 @@ pub fn decode_cache(eax: u32, ebx: u32, ecx: u32) -> Option<(u8, u8, u16, u32, u
     Some((level, associativity, line as u16, ways * partitions * line * sets, kind))
 }
 
-/// The processor's caches, as CPUID describes them.
+/// The processor's caches, as CPUID describes them (or typical x86-style
+/// cache descriptors on non-x86_64 targets).
 fn caches() -> Vec<(u8, u8, u16, u32, u32)> {
-    let vendor = core::arch::x86_64::__cpuid(0);
-    let amd = vendor.ebx == 0x6874_7541; // "Auth"enticAMD
-    let leaf = if amd { 0x8000_001D } else { 4 };
-    let highest = if amd { core::arch::x86_64::__cpuid(0x8000_0000).eax } else { vendor.eax };
-    if highest < leaf {
-        return Vec::new();
+    #[cfg(target_arch = "x86_64")]
+    {
+        let vendor = core::arch::x86_64::__cpuid(0);
+        let amd = vendor.ebx == 0x6874_7541; // "Auth"enticAMD
+        let leaf = if amd { 0x8000_001D } else { 4 };
+        let highest = if amd { core::arch::x86_64::__cpuid(0x8000_0000).eax } else { vendor.eax };
+        if highest < leaf {
+            return Vec::new();
+        }
+        (0..8)
+            .map_while(|index| {
+                let r = core::arch::x86_64::__cpuid_count(leaf, index);
+                decode_cache(r.eax, r.ebx, r.ecx)
+            })
+            .collect()
     }
-    (0..8)
-        .map_while(|index| {
-            let r = core::arch::x86_64::__cpuid_count(leaf, index);
-            decode_cache(r.eax, r.ebx, r.ecx)
-        })
-        .collect()
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        vec![
+            (1, 8, 64, 32 * 1024, 2),
+            (1, 8, 64, 32 * 1024, 1),
+            (2, 8, 64, 512 * 1024, 0),
+        ]
+    }
 }
 
 /// SYSTEM_LOGICAL_PROCESSOR_INFORMATION entries for the one processor
