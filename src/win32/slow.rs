@@ -142,14 +142,12 @@ pub fn blocking<R>(ctx: &ApiContext, f: impl FnOnce() -> R + Send) -> R {
     if ctx.shared.try_borrow_mut().is_err() || ctx.modules.try_borrow_mut().is_err() {
         return f();
     }
-    let saved = CallState::of(&ctx.shared.borrow());
-    let result = crate::kernel::lock::released(|| {
+    // The call's own state comes back with the lock (`keep_call_state`).
+    crate::kernel::lock::released(|| {
         #[cfg(test)]
         RELEASED.with(|r| r.borrow_mut().push(!crate::kernel::lock::holding()));
         f()
-    });
-    saved.restore(&mut ctx.shared.borrow_mut());
-    result
+    })
 }
 
 /// What the process keeps about the call being made, for the thread
@@ -172,6 +170,37 @@ impl CallState {
         shared.last_error = self.last_error;
         shared.nt.in_service = self.in_service;
     }
+
+    fn pack(self) -> crate::kernel::lock::CallState {
+        [self.current_thread, self.last_error, self.in_service as u32]
+    }
+
+    fn unpack([current_thread, last_error, in_service]: crate::kernel::lock::CallState) -> Self {
+        Self { current_thread, last_error, in_service: in_service != 0 }
+    }
+}
+
+/// Have `lock`, the lock of the process whose state is `shared`, keep the
+/// state of the call a thread is in while the thread gives it up (a wait,
+/// a sleep, slow work, program code run in the middle of a call): another
+/// thread's call sets the process's to its own meanwhile, and the thread
+/// would go on with the other's last error, thread id and service flag
+/// (#103). `shared` must outlive the lock's use.
+pub fn keep_call_state(lock: &crate::kernel::lock::BigLock, shared: *const std::cell::RefCell<SharedState>) {
+    fn save(state: usize) -> Option<crate::kernel::lock::CallState> {
+        // SAFETY: the caller of `keep_call_state` keeps the state alive.
+        let state = unsafe { &*(state as *const std::cell::RefCell<SharedState>) };
+        // In use (borrowed across the release): nobody else gets at it.
+        state.try_borrow().ok().map(|shared| CallState::of(&shared).pack())
+    }
+    fn restore(state: usize, saved: crate::kernel::lock::CallState) {
+        // SAFETY: as in `save`.
+        let state = unsafe { &*(state as *const std::cell::RefCell<SharedState>) };
+        if let Ok(mut shared) = state.try_borrow_mut() {
+            CallState::unpack(saved).restore(&mut shared);
+        }
+    }
+    lock.set_call_state(save, restore, shared as usize);
 }
 
 #[cfg(test)]
@@ -208,11 +237,18 @@ pub mod testing {
     /// In the system for `ctx`'s process (until the hold goes), in a call
     /// named `call`.
     pub fn enter(ctx: &ApiContext, call: &str) -> (Hold, Option<super::Scope>) {
+        let (_, hold, scope) = enter_with_lock(ctx, call);
+        (hold, scope)
+    }
+
+    /// As [`enter`], with the lock (for another thread to take).
+    pub fn enter_with_lock(ctx: &ApiContext, call: &str) -> (std::sync::Arc<BigLock>, Hold, Option<super::Scope>) {
         let lock = BigLock::new();
         lock.set_in_use_check(in_use, std::rc::Rc::as_ptr(&ctx.shared) as usize);
+        super::keep_call_state(&lock, std::rc::Rc::as_ptr(&ctx.shared));
         let hold = Hold::new(&lock);
         super::take_released();
-        (hold, super::file_call(call))
+        (lock, hold, super::file_call(call))
     }
 }
 
@@ -265,6 +301,24 @@ mod tests {
         shared.last_error = 0;
         shared.nt.in_service = true;
         saved.restore(&mut shared);
+        assert_eq!((shared.current_thread, shared.last_error, shared.nt.in_service), (7, 32, false));
+    }
+
+    #[test]
+    fn the_calls_own_state_comes_back_with_the_lock() {
+        // Whatever gives the lock up in the middle of a call (here
+        // `unlocked`, as every wait does) gets the call's state back.
+        let ctx = ApiContext::default();
+        let (_hold, _scope) = testing::enter(&ctx, "WaitForSingleObject");
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            (shared.current_thread, shared.last_error) = (7, 32);
+        }
+        crate::kernel::lock::unlocked(|| {
+            let mut shared = ctx.shared.borrow_mut();
+            (shared.current_thread, shared.last_error, shared.nt.in_service) = (9, 0, true);
+        });
+        let shared = ctx.shared.borrow();
         assert_eq!((shared.current_thread, shared.last_error, shared.nt.in_service), (7, 32, false));
     }
 
@@ -331,6 +385,48 @@ mod call_tests {
 
     fn last_error(ctx: &ApiContext) -> u32 {
         ctx.shared.borrow().last_error
+    }
+
+    #[test]
+    fn a_sleep_comes_back_with_the_sleeping_threads_last_error() {
+        // Thread 7's call failed (last error 32), then it sleeps; thread
+        // 9's call, made meanwhile, sets the process's to its own. Thread
+        // 7's GetLastError after the sleep must still say 32 (#103).
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let state = std::rc::Rc::as_ptr(&ctx.shared) as usize;
+        for _ in 0..20 {
+            let (lock, hold, _scope) = testing::enter_with_lock(&ctx, "Sleep");
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                (shared.current_thread, shared.last_error) = (7, 32);
+            }
+            let other = lock.clone();
+            let thread = std::thread::spawn(move || {
+                other.acquire();
+                // SAFETY: the process's state, touched only with its lock
+                // (as another thread of the process does).
+                let shared = unsafe { &*(state as *const std::cell::RefCell<SharedState>) };
+                {
+                    let mut shared = shared.borrow_mut();
+                    (shared.current_thread, shared.last_error) = (9, 0);
+                }
+                other.release();
+            });
+            crate::win32::dispatch_with_memory(&ctx, &mut memory, "KERNEL32.dll", &ImportName::ByName("Sleep".into()), &[30], 0).unwrap();
+            assert!(crate::kernel::lock::holding());
+            // The other call ran during the sleep (the lock was held
+            // otherwise); if it did not get to, try again.
+            let ran_meanwhile = thread.is_finished();
+            let shared = (ctx.shared.borrow().current_thread, ctx.shared.borrow().last_error);
+            drop(hold);
+            thread.join().unwrap();
+            if ran_meanwhile {
+                assert_eq!(shared, (7, 32));
+                return;
+            }
+        }
+        panic!("the other thread never took the lock during a sleep");
     }
 
     #[test]

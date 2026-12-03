@@ -2067,6 +2067,9 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         unsafe { &*(state as *const RefCell<SharedState>) }.try_borrow_mut().is_err()
     }
     runner.lock.set_in_use_check(state_in_use, Rc::as_ptr(&runner.state) as usize);
+    // A thread giving the lock up in the middle of a call (a wait, a
+    // callback) gets its own last error and thread id back with it (#103).
+    otw_vm::win32::slow::keep_call_state(&runner.lock, Rc::as_ptr(&runner.state));
     RUNNERS.lock().unwrap().push(&runner as *const Runner as usize);
     let on_desktop = crate::desktop::program_started(shared, &runner.lock, path.rsplit('\\').next().unwrap_or(path));
     // In the subsystem (until program code runs).

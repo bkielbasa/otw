@@ -116,6 +116,9 @@ pub struct BigLock {
     /// What tells whether the process's state is in use (it must not be
     /// when the lock is given up): a function and its argument.
     in_use: std::sync::OnceLock<(fn(usize) -> bool, usize)>,
+    /// What reads and puts back the process's state of the call a thread
+    /// is in ([`CallState`]): two functions and their argument.
+    call_state: std::sync::OnceLock<(fn(usize) -> Option<CallState>, fn(usize, CallState), usize)>,
     /// What the holder is doing (a `&'static str`'s address, 0: not
     /// said), for OTW_TRACE_LONG_WAITS.
     doing: std::sync::atomic::AtomicUsize,
@@ -148,7 +151,18 @@ thread_local! {
     /// with whether it was taken urgently (the desktop looking at a
     /// program, which slow work never gives up: see [`released`]).
     static ACTIVE: RefCell<Vec<(Arc<BigLock>, bool)>> = const { RefCell::new(Vec::new()) };
+    /// The call states this host thread saved on giving locks up
+    /// (`release_all`), innermost last, with the lock each is for.
+    static KEPT: RefCell<Vec<(usize, Option<CallState>)>> = const { RefCell::new(Vec::new()) };
 }
+
+/// What a process keeps about the call a thread is in, though it is the
+/// thread's own (its last error, which thread it is, whether in a system
+/// service; the subsystem says what it is: `set_call_state`). While the
+/// thread has given the lock up (it waits, sleeps, or runs program code —
+/// a callback — in the middle of the call), another thread's call sets it
+/// to its own; the thread gets its own back with the lock (#103).
+pub type CallState = [u32; 3];
 
 impl BigLock {
     pub fn new() -> Arc<Self> {
@@ -316,6 +330,13 @@ impl BigLock {
         let _ = self.in_use.set((check, argument));
     }
 
+    /// Name what reads (`None`: it cannot now, the state is in use) and
+    /// puts back the process's state of the call a thread is in: read
+    /// whenever a thread gives the lock up, put back when it has it again.
+    pub fn set_call_state(&self, save: fn(usize) -> Option<CallState>, restore: fn(usize, CallState), argument: usize) {
+        let _ = self.call_state.set((save, restore, argument));
+    }
+
     #[track_caller]
     fn check_not_in_use(&self) {
         if let Some(&(check, argument)) = self.in_use.get() {
@@ -347,17 +368,33 @@ impl BigLock {
             }
             owner.depth
         };
+        if depth > 0 {
+            let saved = self.call_state.get().and_then(|&(save, _, argument)| save(argument));
+            KEPT.with(|kept| kept.borrow_mut().push((Arc::as_ptr(self) as usize, saved)));
+        }
         for _ in 0..depth {
             self.release();
         }
         depth
     }
 
-    /// Take the lock again as many times as `release_all` gave it up.
+    /// Take the lock again as many times as `release_all` gave it up, and
+    /// put back the call's state it saved then.
     #[track_caller]
     pub fn reacquire(self: &Arc<Self>, depth: usize) {
         for _ in 0..depth {
             self.acquire();
+        }
+        if depth > 0 {
+            let me = Arc::as_ptr(self) as usize;
+            let saved = KEPT.with(|kept| {
+                let mut kept = kept.borrow_mut();
+                let index = kept.iter().rposition(|&(lock, _)| lock == me)?;
+                kept.remove(index).1
+            });
+            if let (Some(saved), Some(&(_, restore, argument))) = (saved, self.call_state.get()) {
+                restore(argument, saved);
+            }
         }
     }
 }
@@ -808,5 +845,101 @@ mod tests {
         thread.join().unwrap();
         drop(hold);
         assert!(!lock.held());
+    }
+
+    /// A process's call state for the tests: [thread, last error, in a
+    /// service], `None` while "in use".
+    fn save_state(argument: usize) -> Option<CallState> {
+        *unsafe { &*(argument as *const Mutex<Option<CallState>>) }.lock().unwrap()
+    }
+
+    fn restore_state(argument: usize, saved: CallState) {
+        *unsafe { &*(argument as *const Mutex<Option<CallState>>) }.lock().unwrap() = Some(saved);
+    }
+
+    fn lock_keeping_call_state() -> (Arc<BigLock>, &'static Mutex<Option<CallState>>) {
+        let lock = BigLock::new();
+        let state: &'static Mutex<Option<CallState>> = Box::leak(Box::new(Mutex::new(Some([7, 32, 0]))));
+        // (Never in use: slow work gives it up.)
+        lock.set_in_use_check(|_| false, 0);
+        lock.set_call_state(save_state, restore_state, state as *const _ as usize);
+        (lock, state)
+    }
+
+    /// Another thread's call, made while this one has given the lock up:
+    /// it sets the process's call state to its own.
+    fn other_call(lock: &Arc<BigLock>, state: &'static Mutex<Option<CallState>>) {
+        let other = lock.clone();
+        std::thread::spawn(move || {
+            other.acquire();
+            *state.lock().unwrap() = Some([9, 0, 1]);
+            other.release();
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn a_wait_comes_back_with_its_own_call_state() {
+        // Thread 7 (last error 32) waits without the lock; thread 9's call
+        // sets its own meanwhile; thread 7 goes on with its own (#103).
+        let (lock, state) = lock_keeping_call_state();
+        let hold = Hold::new(&lock);
+        unlocked(|| other_call(&lock, state));
+        assert_eq!(*state.lock().unwrap(), Some([7, 32, 0]));
+        // So does slow work, and program code run in the middle of a call
+        // (a callback: `release_all`).
+        *state.lock().unwrap() = Some([7, 5, 0]);
+        released(|| other_call(&lock, state));
+        let depth = lock.release_all();
+        other_call(&lock, state);
+        lock.reacquire(depth);
+        assert_eq!(*state.lock().unwrap(), Some([7, 5, 0]));
+        drop(hold);
+    }
+
+    #[test]
+    fn what_the_thread_changes_while_it_holds_the_lock_is_kept() {
+        // A callback's own calls (SetLastError) are the thread's: what it
+        // has when it gives the lock up again is what comes back.
+        let (lock, state) = lock_keeping_call_state();
+        let hold = Hold::new(&lock);
+        let depth = lock.release_all();
+        lock.reacquire(depth);
+        *state.lock().unwrap() = Some([7, 6, 0]);
+        unlocked(|| other_call(&lock, state));
+        assert_eq!(*state.lock().unwrap(), Some([7, 6, 0]));
+        drop(hold);
+    }
+
+    #[test]
+    fn nested_locks_each_get_their_own_call_state_back() {
+        // A program started inside another's call runs on its parent's
+        // host thread with a lock of its own.
+        let (outer, outer_state) = lock_keeping_call_state();
+        let (inner, inner_state) = lock_keeping_call_state();
+        *inner_state.lock().unwrap() = Some([20, 2, 0]);
+        let outer_hold = Hold::new(&outer);
+        let depth = outer.release_all();
+        other_call(&outer, outer_state);
+        let inner_hold = Hold::new(&inner);
+        unlocked(|| other_call(&inner, inner_state));
+        assert_eq!(*inner_state.lock().unwrap(), Some([20, 2, 0]));
+        drop(inner_hold);
+        outer.reacquire(depth);
+        assert_eq!(*outer_state.lock().unwrap(), Some([7, 32, 0]));
+        drop(outer_hold);
+    }
+
+    #[test]
+    fn a_state_in_use_when_given_up_is_left_alone() {
+        // It could not be read (borrowed across the wait): nothing is put
+        // back over what is there.
+        let (lock, state) = lock_keeping_call_state();
+        let hold = Hold::new(&lock);
+        *state.lock().unwrap() = None;
+        unlocked(|| other_call(&lock, state));
+        assert_eq!(*state.lock().unwrap(), Some([9, 0, 1]));
+        drop(hold);
     }
 }
