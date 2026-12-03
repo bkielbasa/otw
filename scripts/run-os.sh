@@ -77,7 +77,7 @@ case "$ARCH" in
       sata) disk_args=(-device ide-hd,drive=disk,bus=ide.0,bootindex=0) ;;
       *) disk_args=(-device nvme,drive=disk,serial=OTW0001,bootindex=0) ;;
     esac
-    if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+    if [[ "$(uname -m)" == x86_64 && -r /dev/kvm && -w /dev/kvm ]]; then
       machine=q35,accel=kvm
       cpu_args=(-cpu "${VM_CPU:-host}")
     elif [[ "$(uname -s)" == Darwin && "$(uname -m)" == x86_64 ]]; then

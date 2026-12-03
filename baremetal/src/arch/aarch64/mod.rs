@@ -84,6 +84,11 @@ pub fn drop_to_el1(stack_high: u64) {
 
             // Architectural RES1 bits in SCTLR_EL1 with M=0, C=0, I=0 until
             // take_over_arm64 turns on the kernel MMU.
+            // Enable EL1/EL0 FP/NEON before eret so +neon Rust code in EL1
+            // never traps prior to enable_vector_state.
+            let cpacr: u64 = 3 << 20;
+            asm!("msr cpacr_el1, {}", in(reg) cpacr, options(nomem, nostack));
+
             let sctlr: u64 = 0x30D0_0800;
             asm!("msr sctlr_el1, {}", "isb", in(reg) sctlr, options(nomem, nostack));
 

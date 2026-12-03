@@ -2,7 +2,7 @@
 
 use alloc::boxed::Box;
 use core::arch::{asm, global_asm};
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use crate::arch::tables::{PSCI_CPU_ON_64, PSCI_SYSTEM_OFF, PSCI_SYSTEM_RESET};
 
@@ -10,6 +10,7 @@ const SECONDARY_STACK_SIZE: usize = 512 * 1024;
 
 static PSCI_COMPLIANT: AtomicBool = AtomicBool::new(false);
 static PSCI_USE_HVC: AtomicBool = AtomicBool::new(false);
+static NEXT_CPU_IDX: AtomicUsize = AtomicUsize::new(1);
 
 pub fn init_psci(arm_boot: crate::acpi_tables::ArmBootArch) {
     PSCI_COMPLIANT.store(arm_boot.psci_compliant, Ordering::SeqCst);
@@ -133,6 +134,9 @@ global_asm!(
     "isb",
     "eret",
     "2:",
+    "mov x1, #(3 << 20)",
+    "msr cpacr_el1, x1",
+    "isb",
     "ldr x1, [x19, #16]",
     "msr mair_el1, x1",
     "ldr x1, [x19, #24]",
@@ -157,11 +161,11 @@ global_asm!(
 );
 
 extern "C" fn secondary_rust_entry(boot: &SecondaryBoot) -> ! {
+    crate::arch::load_idt_on_this_cpu();
+    crate::arch::enable_vector_state(false);
     crate::paging::activate_root(crate::paging::page_table_root());
     let idx = boot.cpu_index as usize;
     crate::apic::init_secondary_cpu(idx, boot.mpidr);
-    crate::arch::load_idt_on_this_cpu();
-    crate::arch::enable_vector_state(false);
     crate::arch::protect_kernel(false);
     crate::sched::init_this_cpu(true);
     crate::apic::start_timer(1000);
@@ -197,7 +201,7 @@ pub fn start_others(machine: &crate::acpi::Machine) {
         if !gicc.enabled || target_mpidr == boot_mpidr {
             continue;
         }
-        let idx = crate::apic::cpu_count();
+        let idx = NEXT_CPU_IDX.load(Ordering::Relaxed);
         if idx >= crate::apic::MAX_CPUS {
             break;
         }
@@ -225,6 +229,7 @@ pub fn start_others(machine: &crate::acpi::Machine) {
             crate::log!("OTW kernel: PSCI CPU_ON failed for MPIDR {target_mpidr:#x}: {rc}");
             continue;
         }
+        NEXT_CPU_IDX.store(idx + 1, Ordering::Relaxed);
 
         let start = crate::apic::now_us();
         while boot.started.load(Ordering::Acquire) == 0 {

@@ -144,7 +144,7 @@ fn table(physical: u64) -> *mut u64 {
 }
 
 fn new_table() -> u64 {
-    if BOOT_TABLES.load(Ordering::SeqCst) {
+    let phys = if BOOT_TABLES.load(Ordering::SeqCst) {
         let phys = BOOT_NEXT.fetch_add(FOUR_KIB, Ordering::SeqCst);
         let end = BOOT_END.load(Ordering::SeqCst);
         assert!(phys + FOUR_KIB <= end, "boot page table frames exhausted");
@@ -157,7 +157,9 @@ fn new_table() -> u64 {
         let ptr = unsafe { alloc::alloc::alloc_zeroed(layout) };
         assert!(!ptr.is_null(), "out of memory allocating page table");
         to_physical(ptr as u64)
-    }
+    };
+    unsafe { asm!("dsb ishst", options(nostack, preserves_flags)) };
+    phys
 }
 
 unsafe fn walk_to_l2(root: u64, va: u64, make: bool) -> Option<*mut u64> {
@@ -187,6 +189,7 @@ unsafe fn split_l2_block(l2_slot: *mut u64) -> u64 {
         let page_phys = block_phys + (i as u64) * FOUR_KIB;
         *l3.add(i) = (page_phys & ADDR_MASK_4K) | attrs | DESC_VALID | DESC_PAGE;
     }
+    asm!("dsb ishst", options(nostack, preserves_flags));
     *l2_slot = l3_phys | DESC_VALID | DESC_TABLE;
     l3_phys
 }
@@ -438,6 +441,7 @@ pub fn protect_kernel_memory(
                                 let kind = classify_kernel_page(page, image_phys, image_end, sections);
                                 *l3.add(i3) = kernel_page_desc(page, kind);
                             }
+                            asm!("dsb ishst", options(nostack, preserves_flags));
                             *l2_slot = l3_phys | DESC_VALID | DESC_TABLE;
                         } else {
                             *l2_slot = e2 | PXN | UXN;
@@ -622,6 +626,7 @@ impl AddressSpace {
                     if frame.is_null() {
                         return false;
                     }
+                    asm!("dsb ishst", options(nostack, preserves_flags));
                     *entry = self.user_entry(to_physical(frame as u64), false);
                     mapped_any = true;
                 }
@@ -706,6 +711,7 @@ impl AddressSpace {
         let new_phys = to_physical(frame as u64);
         unsafe {
             core::ptr::copy_nonoverlapping(to_virtual(old & ADDR_MASK_4K) as *const u8, frame, 4096);
+            asm!("dsb ishst", options(nostack, preserves_flags));
             *entry = copied_cow_desc(old, new_phys);
         }
         if (old & UXN) == 0 {
