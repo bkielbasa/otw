@@ -54,8 +54,10 @@ mod profile;
 mod ps2mouse;
 #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 mod protection;
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod pace;
 mod realtek_net;
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod report;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod sched;
