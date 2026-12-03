@@ -233,7 +233,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 crate::win32::webbrowser::create(ctx, memory, args[1], &iid, 0, args[4])
             } else if crate::win32::appassoc::is_class(&clsid) && args[1] == 0 {
                 let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                crate::win32::appassoc::create(ctx, memory, &iid, args[4])
+                crate::win32::appassoc::create(ctx, memory, &clsid, &iid, args[4])
             } else if clsid == crate::win32::shelllink::CLSID_SHELL_LINK.as_slice() && args[1] == 0 {
                 let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
                 crate::win32::shelllink::create(ctx, memory, &iid, args[4])

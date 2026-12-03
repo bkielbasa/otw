@@ -5,6 +5,15 @@
 //! then that class's command against its own path) and, after making
 //! itself the default, whether the choice took.
 //!
+//! `IApplicationAssociationRegistrationUI` (`LaunchAdvancedAssociationUI`)
+//! is Windows' "Set Program Associations" page for one application. Firefox
+//! opens it when it could not make itself the default with one click (its
+//! classes not registered yet: a copy of Firefox that was never installed
+//! registers them in the user's classes through its helper only then). The
+//! user asked to make the program the default, so OTW makes its registered
+//! associations the user's choices at once, signed, rather than showing a
+//! page to tick them on.
+//!
 //! The answers are `userchoice`'s. An object holds only its vtable and
 //! its reference count.
 
@@ -24,10 +33,12 @@ pub const NO_ASSOCIATION: u32 = 0x8007_0483;
 
 pub const CLSID: &str = "591209C7-767B-42B2-9FBA-44EE4615F2C7";
 const IID: &str = "4E530B0A-E611-4C77-A3AC-9031D022281B";
+pub const CLSID_UI: &str = "1968106D-F3B5-44CF-890E-116FCB9ECEF1";
+const IID_UI: &str = "1F76A169-F994-40AC-8FC8-0959E8874710";
 const IID_IUNKNOWN: &str = "00000000-0000-0000-C000-000000000046";
 
 /// The methods in vtable order, with their argument counts (`this` first).
-const METHODS: [(&str, usize); 9] = [
+const METHODS: [(&str, usize); 13] = [
     ("AppAssoc_QueryInterface", 3),
     ("AppAssoc_AddRef", 1),
     ("AppAssoc_Release", 1),
@@ -37,7 +48,20 @@ const METHODS: [(&str, usize); 9] = [
     ("AppAssoc_SetAppAsDefault", 4),
     ("AppAssoc_SetAppAsDefaultAll", 2),
     ("AppAssoc_ClearUserAssociations", 1),
+    ("AppAssocUI_QueryInterface", 3),
+    ("AppAssocUI_AddRef", 1),
+    ("AppAssocUI_Release", 1),
+    ("AppAssocUI_LaunchAdvancedAssociationUI", 2),
 ];
+
+/// An interface's method-name prefix and IID.
+fn interface(ui: bool) -> (&'static str, &'static str) {
+    if ui {
+        ("AppAssocUI_", IID_UI)
+    } else {
+        ("AppAssoc_", IID)
+    }
+}
 
 /// The vtable's entry points (OLE32's thunks).
 pub fn methods() -> impl Iterator<Item = &'static str> {
@@ -48,9 +72,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     METHODS.iter().find(|(m, _)| *m == name).map(|(_, n)| *n)
 }
 
-/// Whether `clsid` is the class served here.
+/// Whether `clsid` is a class served here.
 pub fn is_class(clsid: &[u8]) -> bool {
-    clsid == guid(CLSID)
+    clsid == guid(CLSID) || clsid == guid(CLSID_UI)
 }
 
 fn refs<M: GuestMemory + ?Sized>(memory: &mut M, object: u32) -> u32 {
@@ -63,12 +87,13 @@ fn set_refs<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, count: u32) {
     let _ = memory.write_u32(object + size, count);
 }
 
-/// `CoCreateInstance` of the class: the interface `iid` asks for.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[u8], out: u32) -> u32 {
+/// `CoCreateInstance` of class `clsid`: the interface `iid` asks for.
+pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, clsid: &[u8], iid: &[u8], out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    if iid != guid(IID) && iid != guid(IID_IUNKNOWN) {
+    let (prefix, own) = interface(clsid == guid(CLSID_UI));
+    if iid != guid(own) && iid != guid(IID_IUNKNOWN) {
         let _ = memory.write_ptr(out, 0);
         return E_NOINTERFACE;
     }
@@ -77,7 +102,7 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[
         let _ = memory.write_ptr(out, 0);
         return E_OUTOFMEMORY;
     };
-    let names: Vec<&str> = methods().collect();
+    let names: Vec<&str> = methods().filter(|name| name.starts_with(prefix)).collect();
     crate::win32::set_vtable(ctx, memory, object, &names);
     set_refs(memory, object, 1);
     let _ = memory.write_ptr(out, u64::from(object));
@@ -116,11 +141,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     let this = args[0];
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let value = match name {
-        "AppAssoc_QueryInterface" => {
+        "AppAssoc_QueryInterface" | "AppAssocUI_QueryInterface" => {
             let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+            let (_, own) = interface(name.starts_with("AppAssocUI_"));
             if args[2] == 0 {
                 E_POINTER
-            } else if iid == guid(IID) || iid == guid(IID_IUNKNOWN) {
+            } else if iid == guid(own) || iid == guid(IID_IUNKNOWN) {
                 let count = refs(memory, this) + 1;
                 set_refs(memory, this, count);
                 let _ = memory.write_ptr(args[2], u64::from(this));
@@ -130,12 +156,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 E_NOINTERFACE
             }
         }
-        "AppAssoc_AddRef" => {
+        "AppAssoc_AddRef" | "AppAssocUI_AddRef" => {
             let count = refs(memory, this) + 1;
             set_refs(memory, this, count);
             count
         }
-        "AppAssoc_Release" => {
+        "AppAssoc_Release" | "AppAssocUI_Release" => {
             let count = refs(memory, this).saturating_sub(1);
             set_refs(memory, this, count);
             if count == 0 {
@@ -201,7 +227,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 None => NO_ASSOCIATION,
             }
         }
-        "AppAssoc_SetAppAsDefaultAll" => {
+        // SetAppAsDefaultAll(application), and the "Set Program
+        // Associations" page for it: every association it registered.
+        "AppAssoc_SetAppAsDefaultAll" | "AppAssocUI_LaunchAdvancedAssociationUI" => {
             let app = wide(memory, args[1]);
             let caps = userchoice::capabilities(&hkcu, &app);
             for (query, class) in &caps {
@@ -254,7 +282,7 @@ mod tests {
         // CoCreateInstance(CLSID_ApplicationAssociationRegistration, ...,
         // IID_IApplicationAssociationRegistration, &object)
         assert!(is_class(&guid(CLSID)));
-        assert_eq!(create(&ctx, &mut memory, &guid(IID), 0x100), S_OK);
+        assert_eq!(create(&ctx, &mut memory, &guid(CLSID), &guid(IID), 0x100), S_OK);
         let object = memory.read_u32(0x100).unwrap();
         // Before: no browser at all.
         put_wide(&mut memory, 0x200, "http");
@@ -291,7 +319,7 @@ mod tests {
         registry::set_string(&format!("{hkcu}\\Software\\RegisteredApplications"), "Browser", caps.as_bytes());
         registry::set_string(&format!("{hkcu}\\{caps}\\FileAssociations"), ".HTM", b"BrowserHTML");
         registry::set_string(&format!("{hkcu}\\Software\\Classes\\BrowserHTML\\shell\\open\\command"), "", b"browser.exe %1");
-        assert_eq!(create(&ctx, &mut memory, &guid(IID), 0x100), S_OK);
+        assert_eq!(create(&ctx, &mut memory, &guid(CLSID), &guid(IID), 0x100), S_OK);
         let object = memory.read_u32(0x100).unwrap();
         put_wide(&mut memory, 0x300, "Browser");
         assert_eq!(dispatch(&ctx, &mut memory, "AppAssoc_SetAppAsDefaultAll", &[object, 0x300]).unwrap().value, S_OK);
@@ -299,6 +327,33 @@ mod tests {
         assert!(userchoice::signed(&hkcu, ".htm"));
         put_wide(&mut memory, 0x300, "Nobody");
         assert_eq!(dispatch(&ctx, &mut memory, "AppAssoc_SetAppAsDefaultAll", &[object, 0x300]).unwrap().value, NO_ASSOCIATION);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_program_associations_page_makes_the_programs_choices() {
+        // Firefox's fallback when it could not set itself with one click:
+        // its helper registered its classes and capabilities in the
+        // user's keys, then LaunchAdvancedAssociationUI("Firefox-1").
+        let root = drive("ui");
+        let ctx = ApiContext::default();
+        let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+        let mut memory = Sparse::new(4);
+        let caps = "Software\\Clients\\StartMenuInternet\\Firefox-1\\Capabilities";
+        registry::set_string(&format!("{hkcu}\\Software\\RegisteredApplications"), "Firefox-1", caps.as_bytes());
+        registry::set_string(&format!("{hkcu}\\{caps}\\URLAssociations"), "https", b"FirefoxURL-1");
+        registry::set_string(&format!("{hkcu}\\{caps}\\FileAssociations"), ".html", b"FirefoxHTML-1");
+        assert!(is_class(&guid(CLSID_UI)));
+        // Not the registration interface: only its own.
+        assert_eq!(create(&ctx, &mut memory, &guid(CLSID_UI), &guid(IID), 0x100), E_NOINTERFACE);
+        assert_eq!(create(&ctx, &mut memory, &guid(CLSID_UI), &guid(IID_UI), 0x100), S_OK);
+        let object = memory.read_u32(0x100).unwrap();
+        put_wide(&mut memory, 0x300, "Firefox-1");
+        assert_eq!(dispatch(&ctx, &mut memory, "AppAssocUI_LaunchAdvancedAssociationUI", &[object, 0x300]).unwrap().value, S_OK);
+        assert_eq!(userchoice::chosen(&hkcu, "https").as_deref(), Some("FirefoxURL-1"));
+        assert_eq!(userchoice::chosen(&hkcu, ".html").as_deref(), Some("FirefoxHTML-1"));
+        assert!(userchoice::signed(&hkcu, "https") && userchoice::signed(&hkcu, ".html"));
+        assert_eq!(dispatch(&ctx, &mut memory, "AppAssocUI_Release", &[object]).unwrap().value, 0);
         let _ = std::fs::remove_dir_all(root);
     }
 }
