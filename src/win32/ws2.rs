@@ -45,6 +45,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "inet_ntop" | "InetNtopW" | "inet_pton" | "InetPtonW" | "WSCEnumProtocols" | "WSCGetProviderPath" => 4,
         "WSAEnumProtocolsW" | "WSAEnumProtocolsA" => 3,
         "WSCGetProviderInfo" => 6,
+        "getnameinfo" | "GetNameInfoW" => 7,
         _ => return None,
     })
 }
@@ -208,9 +209,96 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             providers.len() as u32
         }
+        // (address, its length, host, host length, service, service
+        // length, flags): 0, or the error (also the last error).
+        "getnameinfo" | "GetNameInfoW" => {
+            let wide = name == "GetNameInfoW";
+            let address = memory.read_bytes(args[0], (args[1] as usize).min(128)).filter(|_| args[0] != 0).unwrap_or_default();
+            let result = name_info(&address, args[6], &crate::win32::netcfg::host_name()).and_then(|(host, service)| {
+                let wanted_host = args[2] != 0 && args[3] != 0;
+                let wanted_service = args[4] != 0 && args[5] != 0;
+                if !wanted_host && !wanted_service {
+                    return Err(WSAHOST_NOT_FOUND);
+                }
+                let fits = |text: &str, room: u32| (text.len() as u32) < room;
+                if (wanted_host && !fits(&host, args[3])) || (wanted_service && !fits(&service, args[5])) {
+                    return Err(WSAEFAULT);
+                }
+                for (wanted, at, text) in [(wanted_host, args[2], &host), (wanted_service, args[4], &service)] {
+                    if !wanted {
+                        continue;
+                    }
+                    if wide {
+                        let units: Vec<u16> = text.encode_utf16().collect();
+                        crate::win32::unicode::write_wide(memory, at, &units, true);
+                    } else {
+                        let _ = memory.write_bytes(at, &[text.as_bytes(), &[0]].concat());
+                    }
+                }
+                Ok(())
+            });
+            match result {
+                Ok(()) => 0,
+                Err(code) => {
+                    set_error(code);
+                    code
+                }
+            }
+        }
         _ => return None,
     };
     Some(ApiOutcome::new(value, count))
+}
+
+const WSAHOST_NOT_FOUND: u32 = 11001;
+/// getnameinfo's flags.
+const NI_NUMERICHOST: u32 = 0x02;
+const NI_NAMEREQD: u32 = 0x04;
+const NI_NUMERICSERV: u32 = 0x08;
+const NI_DGRAM: u32 = 0x10;
+
+/// getnameinfo's host and service for a SOCKADDR (`address`, as long as
+/// the caller said), or the error. OTW looks no names up in reverse DNS:
+/// a host is its address in text, but this machine's own (loopback) is
+/// its name, as on Windows; with NI_NAMEREQD an address with no name
+/// fails. A service is its name where it has a well-known one.
+pub fn name_info(address: &[u8], flags: u32, local: &str) -> Result<(String, String), u32> {
+    if address.len() < 2 {
+        return Err(WSAEFAULT);
+    }
+    let family = u16::from_le_bytes([address[0], address[1]]) as u32;
+    let (numeric, loopback) = match family {
+        AF_INET if address.len() >= 16 => {
+            let ip = Ipv4Addr::new(address[4], address[5], address[6], address[7]);
+            (ip.to_string(), ip.is_loopback())
+        }
+        AF_INET6 if address.len() >= 28 => {
+            let text = ipv6_text(&address[8..24]);
+            let scope = u32::from_le_bytes([address[24], address[25], address[26], address[27]]);
+            let mut octets = [0u8; 16];
+            octets.copy_from_slice(&address[8..24]);
+            let loopback = Ipv6Addr::from(octets).is_loopback();
+            (if scope != 0 { format!("{text}%{scope}") } else { text }, loopback)
+        }
+        AF_INET | AF_INET6 => return Err(WSAEFAULT),
+        _ => return Err(WSAEAFNOSUPPORT),
+    };
+    let host = if flags & NI_NUMERICHOST != 0 {
+        numeric
+    } else if loopback && !local.is_empty() {
+        local.to_string()
+    } else if flags & NI_NAMEREQD != 0 {
+        return Err(WSAHOST_NOT_FOUND);
+    } else {
+        numeric
+    };
+    let port = u16::from_be_bytes([address[2], address[3]]);
+    let protocol: &[u8] = if flags & NI_DGRAM != 0 { b"udp" } else { b"tcp" };
+    let service = match crate::win32::winsock::service_name(port, protocol) {
+        Some((name, _)) if flags & NI_NUMERICSERV == 0 => name.to_string(),
+        _ => port.to_string(),
+    };
+    Ok((host, service))
 }
 
 /// IPv6 text as Windows writes it (RFC 5952; an IPv4-mapped address
@@ -389,6 +477,60 @@ mod tests {
         fn ptr_size(&self) -> u32 {
             8
         }
+    }
+
+    /// A sockaddr_in for `ip`:`port`.
+    fn v4(ip: [u8; 4], port: u16) -> Vec<u8> {
+        let mut bytes = vec![0u8; 16];
+        bytes[0..2].copy_from_slice(&2u16.to_le_bytes());
+        bytes[2..4].copy_from_slice(&port.to_be_bytes());
+        bytes[4..8].copy_from_slice(&ip);
+        bytes
+    }
+
+    #[test]
+    fn name_info_gives_addresses_and_services() {
+        let host = "OTW-PC";
+        // No reverse lookup: the address, its well-known service.
+        assert_eq!(name_info(&v4([93, 184, 216, 34], 443), 0, host), Ok(("93.184.216.34".into(), "https".into())));
+        assert_eq!(name_info(&v4([93, 184, 216, 34], 443), NI_NUMERICSERV, host), Ok(("93.184.216.34".into(), "443".into())));
+        assert_eq!(name_info(&v4([10, 0, 0, 1], 8080), 0, host), Ok(("10.0.0.1".into(), "8080".into())));
+        // This machine has its name.
+        assert_eq!(name_info(&v4([127, 0, 0, 1], 80), 0, host), Ok((host.into(), "http".into())));
+        assert_eq!(name_info(&v4([127, 0, 0, 1], 80), NI_NUMERICHOST, host).unwrap().0, "127.0.0.1");
+        // A name required where there is none.
+        assert_eq!(name_info(&v4([10, 0, 0, 1], 80), NI_NAMEREQD, host), Err(WSAHOST_NOT_FOUND));
+        // Datagram services: http is TCP's.
+        assert_eq!(name_info(&v4([10, 0, 0, 1], 80), NI_DGRAM, host).unwrap().1, "80");
+        // IPv6, with its scope.
+        let mut v6 = vec![0u8; 28];
+        v6[0..2].copy_from_slice(&23u16.to_le_bytes());
+        v6[2..4].copy_from_slice(&80u16.to_be_bytes());
+        v6[8..10].copy_from_slice(&[0xFE, 0x80]);
+        v6[23] = 1;
+        v6[24] = 5;
+        assert_eq!(name_info(&v6, 0, host), Ok(("fe80::1%5".into(), "http".into())));
+        // Too short, or not an address family OTW has.
+        assert_eq!(name_info(&v4([1, 2, 3, 4], 1)[..8], 0, host), Err(WSAEFAULT));
+        let mut other = v4([1, 2, 3, 4], 1);
+        other[0] = 17;
+        assert_eq!(name_info(&other, 0, host), Err(WSAEAFNOSUPPORT));
+    }
+
+    #[test]
+    fn getnameinfo_writes_what_fits() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let _ = memory.write_bytes(0x1000, &v4([10, 0, 0, 1], 443));
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: [u32; 7]| dispatch(&ctx, memory, name, &args).unwrap().value;
+        assert_eq!(call(&mut memory, "getnameinfo", [0x1000, 16, 0x2000, 64, 0x3000, 32, 0]), 0);
+        assert_eq!(crate::win32::read_cstr(&mut memory, 0x2000), b"10.0.0.1");
+        assert_eq!(crate::win32::read_cstr(&mut memory, 0x3000), b"https");
+        assert_eq!(call(&mut memory, "GetNameInfoW", [0x1000, 16, 0x4000, 64, 0, 0, 0]), 0);
+        assert_eq!(String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut memory, 0x4000)), "10.0.0.1");
+        // A host buffer too small; nothing asked for.
+        assert_eq!(call(&mut memory, "getnameinfo", [0x1000, 16, 0x2000, 8, 0, 0, 0]), WSAEFAULT);
+        assert_eq!(call(&mut memory, "getnameinfo", [0x1000, 16, 0, 0, 0, 0, 0]), WSAHOST_NOT_FOUND);
     }
 
     #[test]

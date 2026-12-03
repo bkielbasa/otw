@@ -1190,7 +1190,7 @@ fn service_port(name: &[u8], protocol: &[u8]) -> Option<(u16, &'static str)> {
     Some((port, canonical))
 }
 
-fn service_name(port: u16, protocol: &[u8]) -> Option<(&'static str, &'static str)> {
+pub(crate) fn service_name(port: u16, protocol: &[u8]) -> Option<(&'static str, &'static str)> {
     let protocol = std::str::from_utf8(protocol).ok()?.to_ascii_lowercase();
     let (name, canonical) = match port {
         21 => ("ftp", "tcp"),

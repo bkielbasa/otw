@@ -22,6 +22,7 @@ use crate::{
     win32::{ApiContext, ApiOutcome, GuestMemory},
 };
 
+mod alloc2;
 pub mod clr;
 mod com;
 mod crypt;
@@ -36,7 +37,10 @@ mod nls;
 mod path;
 mod process;
 mod sspi;
+mod minidump;
+mod ui10;
 mod urlmon;
+pub mod win10;
 mod winhttp;
 
 pub use display::set_graphics_mode;
@@ -71,6 +75,11 @@ pub struct State {
     pub gdiplus: gdiplus::State,
     /// URLMON's feature controls the process set.
     pub features: urlmon::Features,
+    /// CoIncrementMTAUsage's cookies held, and how many were handed out.
+    pub mta_usage: HashSet<u32>,
+    pub mta_cookies: u32,
+    /// Input scopes set for windows (SetInputScopes).
+    pub input_scopes: HashMap<u32, Vec<u32>>,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -89,6 +98,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| clr::arg_count(name))
         .or_else(|| nls::arg_count(name))
         .or_else(|| urlmon::arg_count(name))
+        .or_else(|| win10::arg_count(name))
+        .or_else(|| ui10::arg_count(name))
+        .or_else(|| minidump::arg_count(name))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
@@ -97,6 +109,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     a.resize(count.max(args.len()), 0);
     if name == "RaiseFailFastException" {
         return Some(clr::fail_fast(memory, a[0] as u32));
+    }
+    if name == "BaseThreadInitThunk" {
+        return win10::thread_returned(ctx, memory, a[0]);
     }
     let value = process::call(ctx, memory, name, &a)
         .or_else(|| geo::call(ctx, memory, name, &a))
@@ -112,7 +127,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| kernel::call(ctx, memory, name, &a))
         .or_else(|| clr::call(ctx, memory, name, &a))
         .or_else(|| nls::call(ctx, memory, name, &a))
-        .or_else(|| urlmon::call(ctx, memory, name, &a))?;
+        .or_else(|| urlmon::call(ctx, memory, name, &a))
+        .or_else(|| win10::call(ctx, memory, name, &a))
+        .or_else(|| ui10::call(ctx, memory, name, &a))
+        .or_else(|| minidump::call(ctx, memory, name, &a))?;
     Some(ApiOutcome::wide(value, count))
 }
 

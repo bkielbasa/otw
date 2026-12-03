@@ -489,6 +489,8 @@ impl Kernel {
         crate::audio::mixer::with(|mixer| mixer.close_owner(pid));
         // And its window station and desktop handles.
         crate::win32::sandbox::process_ended(pid);
+        // And what SetProcessInformation set for it.
+        crate::win32::nt6::win10::forget(pid);
         // Its files are closed: their locks and share modes go (a
         // process another ended keeps them in the way no longer).
         crate::win32::locks::with(|locks| locks.release(pid, None));

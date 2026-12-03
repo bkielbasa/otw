@@ -298,6 +298,21 @@ const QUERY_PERFORMANCE_FREQUENCY: &[u8] = &[
     0xC3, // ret
 ];
 
+/// BaseThreadInitThunk(initial thread, routine, parameter): where every
+/// thread of Windows starts (from RtlUserThreadStart). It calls the
+/// routine with its parameter and ends the thread with what it returns:
+/// its system call (`nt6::win10::thread_returned`) is ExitThread with the
+/// code first. Code, as on Windows, so that a program can hook it
+/// (Firefox's DLL blocklist does).
+const BASE_THREAD_INIT_THUNK: &[u8] = &[
+    0x48, 0x83, 0xEC, 0x28, // sub rsp, 0x28
+    0x49, 0x8B, 0xC8, // mov rcx, r8
+    0x48, 0x8B, 0xC2, // mov rax, rdx
+    0xFF, 0xD0, // call rax
+    0x8B, 0xC8, // mov ecx, eax
+    0xE9, 0x00, 0x00, 0x00, 0x00, // jmp BaseThreadInitThunk: ExitThread
+];
+
 /// The code for a KERNEL32 (or NTDLL, or API set) function, by name.
 pub fn kernel_native(name: &str) -> Option<Native> {
     let (code, slow) = match name {
@@ -321,6 +336,7 @@ pub fn kernel_native(name: &str) -> Option<Native> {
         "WaitOnAddress" => (WAIT_ON_ADDRESS, true),
         "QueryPerformanceCounter" | "RtlQueryPerformanceCounter" => (QUERY_PERFORMANCE_COUNTER, true),
         "QueryPerformanceFrequency" | "RtlQueryPerformanceFrequency" => (QUERY_PERFORMANCE_FREQUENCY, false),
+        "BaseThreadInitThunk" => (BASE_THREAD_INIT_THUNK, true),
         _ => return None,
     };
     Some(Native { code, slow })
@@ -645,6 +661,34 @@ mod tests {
         assert_eq!(code[code.len() - 5], 0xE9);
         assert!(kernel_native("strlen").is_none());
         assert!(is_kernel_dll("api-ms-win-core-synch-l1-2-0.dll") && is_kernel_dll("KERNEL32.dll") && !is_kernel_dll("user32.dll"));
+    }
+
+    #[test]
+    fn a_thread_starts_through_base_thread_init_thunk() {
+        // The routine (at DATA): eax = parameter + 1, with the stack
+        // aligned for a call (rsp % 16 == 8 on entry) kept in r9.
+        let routine: &[u8] = &[
+            0x8D, 0x41, 0x01, // lea eax, [rcx + 1]
+            0x49, 0x89, 0xE1, // mov r9, rsp
+            0xC3, // ret
+        ];
+        let mut cpu = Cpu::new(1);
+        cpu.0.mem_write(DATA, routine).unwrap();
+        let code = placed(kernel_native("BaseThreadInitThunk").unwrap(), CODE, THUNK);
+        cpu.0.mem_write(CODE, &code).unwrap();
+        // Entered as a call would: the return address on the stack, which
+        // was 16-byte aligned before the call.
+        let sp = STACK + 0x7F8;
+        cpu.0.mem_write(sp, &RETURN.to_le_bytes()).unwrap();
+        for (reg, value) in [(Reg::RSP, sp), (Reg::RCX, 0), (Reg::RDX, DATA), (Reg::R8, 41)] {
+            cpu.0.reg_write(reg, value).unwrap();
+        }
+        let _ = cpu.0.emu_start(CODE, 0, 0, 10_000);
+        let rip = cpu.0.reg_read(Reg::RIP).unwrap();
+        assert!(rip == THUNK || rip == THUNK + 1, "stopped at {rip:#x}");
+        // The routine's result goes to the system call (ExitThread).
+        assert_eq!(cpu.0.reg_read(Reg::RCX).unwrap(), 42);
+        assert_eq!(cpu.0.reg_read(Reg::R9).unwrap() % 16, 8, "the routine is called with the stack aligned");
     }
 }
 

@@ -76,6 +76,8 @@ fn firefox_starts_without_new_missing_functions() {
         .env("OTW_STUB_MISSING", "1")
         .env("OTW_STUB_REPORT", &report)
         .env("OTW_ENV_MOZ_CRASHREPORTER_DISABLE", "1")
+        // GetProcAddress misses go to the log (`LOOKED_UP`).
+        .env("OTW_TRACE_MODULES", "1")
         .stdout(Stdio::null())
         .stderr(fs::File::create(&log).unwrap())
         .spawn()
@@ -96,4 +98,22 @@ fn firefox_starts_without_new_missing_functions() {
     // lacks in a 32-bit program, a crash) did not show what it needs.
     assert!(ended.is_none(), "otw-vm ended after {:?} ({ended:?}); see {}", started.elapsed(), log.display());
     stubs::check(lines.lines().filter_map(|line| line.rsplit(' ').next()));
+    // Functions Firefox looks up with GetProcAddress at start and takes a
+    // fallback for when they are missing (#108): all found.
+    let trace = fs::read_to_string(&log).unwrap_or_default();
+    let missed: Vec<&str> = trace
+        .lines()
+        .filter(|line| line.contains("GetProcAddress(") && line.ends_with("not found"))
+        .filter(|line| LOOKED_UP.iter().any(|name| line.contains(&format!(", {name})"))))
+        .collect();
+    assert!(missed.is_empty(), "GetProcAddress missed: {missed:#?}");
 }
+
+/// What Firefox looks up at start (#108).
+const LOOKED_UP: &[&str] = &[
+    "GetCurrentPackageId", "GetCurrentPackageFamilyName", "VirtualAlloc2", "ApiSetQueryApiSetPresence",
+    "SetProcessDEPPolicy", "IsUserCetAvailableInEnvironment", "QueryInterruptTime", "PrefetchVirtualMemory",
+    "GetCurrentThreadStackLimits", "SetProcessInformation", "BaseThreadInitThunk", "D3DKMTQueryStatistics",
+    "CoIncrementMTAUsage", "GetPointerInfo", "GetPointerPenInfo", "IsWindowArranged", "MiniDumpWriteDump",
+    "getnameinfo", "SetInputScopes", "DllGetActivationFactory",
+];
