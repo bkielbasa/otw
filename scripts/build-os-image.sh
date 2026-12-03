@@ -20,7 +20,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/target/os"
 ESP="$OUT/esp"
 
-ARCH="${ARCH:-x86_64}"
+ARCH="${ARCH:-$(uname -m)}"
 [[ "$ARCH" == arm64 ]] && ARCH=aarch64
 case "$ARCH" in
   x86_64)

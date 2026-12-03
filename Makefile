@@ -9,7 +9,8 @@ TARGET ?= --hello
 ARGS ?= --run
 FEATURES ?=
 
-ARCH ?= x86_64
+HOST_ARCH := $(patsubst arm64,aarch64,$(shell uname -m))
+ARCH ?= $(HOST_ARCH)
 QEMU ?= qemu-system-i386
 QEMU_DISPLAY ?= vnc=:1
 

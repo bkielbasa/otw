@@ -2,7 +2,7 @@
 # Boot target/os/otw.img (or target/os/otw-aarch64.img with ARCH=aarch64) in
 # QEMU with UEFI, as a real machine would. The kernel logs to the serial port
 # (VM_SERIAL).
-# Settings: ARCH (x86_64; aarch64), OS_IMAGE, VM_CPUS (8), VM_MEMORY (8G),
+# Settings: ARCH (this machine's by default: x86_64 or aarch64), OS_IMAGE, VM_CPUS (8), VM_MEMORY (8G),
 # VM_DISK (nvme; sata), VM_DISPLAY (cocoa on macOS, gtk on Linux; none),
 # VM_NIC (virtio-net-pci; e1000, e1000e, igb), VM_MONITOR, VM_QMP, VM_SERIAL,
 # VM_DISK2 (VM_DISK2_FORMAT, raw by default), VM_HOSTFWD, VM_PCAP, VM_PIDFILE,
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ARCH="${ARCH:-x86_64}"
+ARCH="${ARCH:-$(uname -m)}"
 [[ "$ARCH" == arm64 ]] && ARCH=aarch64
 
 find_first_file() {

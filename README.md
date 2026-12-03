@@ -48,10 +48,10 @@ qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 4G \
 Requirements: Rust (`x86_64-unknown-uefi` or `aarch64-unknown-uefi`, or `lld-link` + `rust-src` for `-Z build-std`), a C toolchain with CMake and Python 3 with `libclang` (for the tests), and QEMU with UEFI firmware (OVMF for `x86_64`, AAVMF / `edk2-aarch64` for `aarch64`) to try the image.
 
 ```sh
-make image               # build target/os/otw.img (x86_64 kernel, plus drive C:)
-make os                  # boot it in QEMU (KVM on Linux, HVF on Intel macOS, else TCG)
-make image ARCH=aarch64  # build target/os/otw-aarch64.img (ARM64 kernel + desktop)
-make os ARCH=aarch64     # boot it in QEMU (HVF on Apple Silicon macOS, KVM/TCG on Linux)
+make image               # build the disk image for this machine's CPU (otw.img on x86_64, otw-aarch64.img on ARM64)
+make os                  # boot it in QEMU (KVM on Linux, HVF on macOS, else TCG)
+make image ARCH=aarch64  # cross-build target/os/otw-aarch64.img explicitly (or ARCH=x86_64 for otw.img)
+make os ARCH=aarch64     # boot the chosen architecture in QEMU
 ```
 
 Drive C: is a FAT32 partition named `OTW-C`, filled from `~/.otw/C` when the image is built (`OTW_DRIVE_C` to choose another folder). What programs save, download and install there stays on the disk. Running `make image` again keeps it: the kernel is replaced, OTW's own files on C: are brought up to date and new files from `~/.otw/C` are added, but nothing already on C: is removed or overwritten (`OTW_FRESH=1 make image` starts from an empty drive). It refuses while a VM is running on the image. Drive C: has 2 GiB free (`OTW_DRIVE_C_FREE`, in MiB, when the image is made anew).
