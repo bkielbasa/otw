@@ -2,6 +2,10 @@
 //! providers; no keys are kept) and hash objects for SHA-1, SHA-256 and
 //! MD5. Installers check what they unpacked against the hashes in their
 //! manifests this way (WiX's Burn: SHA-1).
+//!
+//! BCRYPT's hashing (CNG: an algorithm provider, hash objects) on the same
+//! hashes, and CRYPT32's `CryptBinaryToString` (Base64, hex): Firefox
+//! hashes a UserChoice with them when it makes itself the default browser.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -234,6 +238,267 @@ impl Hash {
 pub struct CryptState {
     providers: HashMap<u32, ()>,
     hashes: HashMap<u32, Hash>,
+    /// CNG algorithm providers: their algorithm (a CALG).
+    algorithms: HashMap<u32, u32>,
+}
+
+/// The functions of `dll` served here, with their argument counts.
+pub fn serves(dll: &str, name: &str) -> Option<usize> {
+    match dll.to_ascii_lowercase().as_str() {
+        "advapi32.dll" => arg_count(name),
+        "bcrypt.dll" => cng_arg_count(name),
+        "crypt32.dll" => matches!(name, "CryptBinaryToStringA" | "CryptBinaryToStringW").then_some(5),
+        _ => None,
+    }
+}
+
+fn cng_arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "BCryptDestroyHash" => 1,
+        "BCryptCloseAlgorithmProvider" => 2,
+        "BCryptOpenAlgorithmProvider" | "BCryptHashData" | "BCryptFinishHash" => 4,
+        "BCryptDuplicateHash" => 5,
+        "BCryptGetProperty" => 6,
+        "BCryptCreateHash" => 7,
+        _ => return None,
+    })
+}
+
+const STATUS_SUCCESS: u32 = 0;
+const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
+const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
+const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
+const STATUS_NOT_SUPPORTED: u32 = 0xC000_00BB;
+const STATUS_NOT_FOUND: u32 = 0xC000_0225;
+
+/// A CNG algorithm name's CALG (`MD5`, `SHA1`, `SHA256`).
+fn cng_algorithm(name: &str) -> Option<u32> {
+    match name.to_ascii_uppercase().as_str() {
+        "MD5" => Some(CALG_MD5),
+        "SHA1" => Some(CALG_SHA1),
+        "SHA256" => Some(CALG_SHA_256),
+        _ => None,
+    }
+}
+
+fn wide_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+    if va == 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+}
+
+/// BCRYPT's hashing. Every function returns an NTSTATUS.
+fn cng<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> u32 {
+    match name {
+        // (&algorithm, id, implementation, flags): no HMAC, no others.
+        "BCryptOpenAlgorithmProvider" => {
+            let Some(algorithm) = cng_algorithm(&wide_text(memory, args[1])) else {
+                return STATUS_NOT_FOUND;
+            };
+            if args[3] & 0x8 != 0 {
+                return STATUS_NOT_SUPPORTED; // BCRYPT_ALG_HANDLE_HMAC_FLAG
+            }
+            let handle = new_handle(ctx);
+            ctx.shared.borrow_mut().crypt.algorithms.insert(handle, algorithm);
+            let _ = memory.write_ptr(args[0], u64::from(handle));
+            STATUS_SUCCESS
+        }
+        "BCryptCloseAlgorithmProvider" => match ctx.shared.borrow_mut().crypt.algorithms.remove(&args[0]) {
+            Some(_) => STATUS_SUCCESS,
+            None => STATUS_INVALID_HANDLE,
+        },
+        // (object, property, out, out size, &size, flags): of a provider
+        // or of a hash.
+        "BCryptGetProperty" => {
+            let algorithm = {
+                let shared = ctx.shared.borrow();
+                shared.crypt.algorithms.get(&args[0]).copied().or_else(|| shared.crypt.hashes.get(&args[0]).map(|h| h.algorithm))
+            };
+            let Some(algorithm) = algorithm else {
+                return STATUS_INVALID_HANDLE;
+            };
+            let value: u32 = match wide_text(memory, args[1]).as_str() {
+                "HashDigestLength" => Hash::new(algorithm).map_or(0, |h| h.size()),
+                // The caller's buffer for the hash object (not used).
+                "ObjectLength" | "BlockLength" | "HashBlockLength" => 64,
+                _ => return STATUS_NOT_SUPPORTED,
+            };
+            if args[4] != 0 {
+                let _ = memory.write_u32(args[4], 4);
+            }
+            if args[2] == 0 {
+                return STATUS_SUCCESS;
+            }
+            if args[3] < 4 {
+                return STATUS_BUFFER_TOO_SMALL;
+            }
+            let _ = memory.write_u32(args[2], value);
+            STATUS_SUCCESS
+        }
+        // (algorithm, &hash, object, object size, secret, secret size,
+        // flags): a keyed hash (HMAC) is not served.
+        "BCryptCreateHash" => {
+            let Some(algorithm) = ctx.shared.borrow().crypt.algorithms.get(&args[0]).copied() else {
+                return STATUS_INVALID_HANDLE;
+            };
+            if args[5] != 0 {
+                return STATUS_NOT_SUPPORTED;
+            }
+            let Some(hash) = Hash::new(algorithm) else {
+                return STATUS_NOT_SUPPORTED;
+            };
+            let handle = new_handle(ctx);
+            ctx.shared.borrow_mut().crypt.hashes.insert(handle, hash);
+            let _ = memory.write_ptr(args[1], u64::from(handle));
+            STATUS_SUCCESS
+        }
+        // (hash, &copy, object, object size, flags)
+        "BCryptDuplicateHash" => {
+            let Some(hash) = ctx.shared.borrow().crypt.hashes.get(&args[0]).cloned() else {
+                return STATUS_INVALID_HANDLE;
+            };
+            let handle = new_handle(ctx);
+            ctx.shared.borrow_mut().crypt.hashes.insert(handle, hash);
+            let _ = memory.write_ptr(args[1], u64::from(handle));
+            STATUS_SUCCESS
+        }
+        // (hash, data, size, flags)
+        "BCryptHashData" => {
+            let data = memory.read_bytes(args[1], args[2] as usize).unwrap_or_default();
+            match ctx.shared.borrow_mut().crypt.hashes.get_mut(&args[0]).map(|hash| hash.update(&data)) {
+                Some(true) => STATUS_SUCCESS,
+                Some(false) => STATUS_INVALID_PARAMETER,
+                None => STATUS_INVALID_HANDLE,
+            }
+        }
+        // (hash, out, size, flags): the size is the digest's.
+        "BCryptFinishHash" => {
+            let Some(mut hash) = ctx.shared.borrow().crypt.hashes.get(&args[0]).cloned() else {
+                return STATUS_INVALID_HANDLE;
+            };
+            if args[2] != hash.size() {
+                return STATUS_INVALID_PARAMETER;
+            }
+            let value = hash.value();
+            ctx.shared.borrow_mut().crypt.hashes.insert(args[0], hash);
+            let _ = memory.write_bytes(args[1], &value);
+            STATUS_SUCCESS
+        }
+        "BCryptDestroyHash" => match ctx.shared.borrow_mut().crypt.hashes.remove(&args[0]) {
+            Some(_) => STATUS_SUCCESS,
+            None => STATUS_INVALID_HANDLE,
+        },
+        _ => STATUS_NOT_SUPPORTED,
+    }
+}
+
+/// Base64 (RFC 4648, with padding).
+pub fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = u32::from(chunk[0]) << 16 | u32::from(*chunk.get(1).unwrap_or(&0)) << 8 | u32::from(*chunk.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+const CRYPT_STRING_BASE64: u32 = 0x1;
+const CRYPT_STRING_HEX: u32 = 0x4;
+const CRYPT_STRING_HEXRAW: u32 = 0xC;
+const CRYPT_STRING_NOCR: u32 = 0x8000_0000;
+const CRYPT_STRING_NOCRLF: u32 = 0x4000_0000;
+
+/// What `CryptBinaryToString` makes of `bytes` with `flags`, or None for
+/// a format not served.
+pub fn binary_to_string(bytes: &[u8], flags: u32) -> Option<String> {
+    let eol = if flags & CRYPT_STRING_NOCRLF != 0 {
+        ""
+    } else if flags & CRYPT_STRING_NOCR != 0 {
+        "\n"
+    } else {
+        "\r\n"
+    };
+    let mut out = String::new();
+    match flags & 0xFFFF {
+        // In lines of 64 characters, each ended.
+        CRYPT_STRING_BASE64 => {
+            for line in base64(bytes).as_bytes().chunks(64) {
+                out.push_str(core::str::from_utf8(line).unwrap_or_default());
+                out.push_str(eol);
+            }
+        }
+        CRYPT_STRING_HEXRAW => {
+            out.extend(bytes.iter().map(|b| format!("{b:02x}")));
+            out.push_str(eol);
+        }
+        // Bytes separated by spaces, 16 to a line.
+        CRYPT_STRING_HEX => {
+            for line in bytes.chunks(16) {
+                out.push_str(&line.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "));
+                out.push_str(eol);
+            }
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// CryptBinaryToString(bytes, size, flags, out, &length): without `out`,
+/// the length needed with the terminator; with it, the length written
+/// without.
+fn binary_to_string_api<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wide: bool, args: &[u32]) -> u32 {
+    let fail = |code: u32| {
+        ctx.shared.borrow_mut().last_error = code;
+        0
+    };
+    if args[4] == 0 {
+        return fail(87); // ERROR_INVALID_PARAMETER
+    }
+    let bytes = memory.read_bytes(args[0], args[1] as usize).unwrap_or_default();
+    let Some(text) = binary_to_string(&bytes, args[2]) else {
+        return fail(87);
+    };
+    let needed = text.len() as u32 + 1;
+    if args[3] == 0 {
+        let _ = memory.write_u32(args[4], needed);
+        return 1;
+    }
+    if memory.read_u32(args[4]).unwrap_or(0) < needed {
+        let _ = memory.write_u32(args[4], needed);
+        return fail(234); // ERROR_MORE_DATA
+    }
+    if wide {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        crate::win32::unicode::write_wide(memory, args[3], &units, true);
+    } else {
+        let _ = memory.write_bytes(args[3], &[text.as_bytes(), b"\0"].concat());
+    }
+    let _ = memory.write_u32(args[4], needed - 1);
+    1
+}
+
+/// A function `serves` names for `dll`.
+pub fn dispatch_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let count = serves(dll, name)?;
+    if args.len() < count {
+        return None;
+    }
+    if cng_arg_count(name).is_some() {
+        return Some(ApiOutcome::new(cng(ctx, memory, name, args), count));
+    }
+    match name {
+        "CryptBinaryToStringA" => Some(ApiOutcome::new(binary_to_string_api(ctx, memory, false, args), count)),
+        "CryptBinaryToStringW" => Some(ApiOutcome::new(binary_to_string_api(ctx, memory, true, args), count)),
+        _ => dispatch(ctx, memory, name, args),
+    }
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -394,5 +659,76 @@ mod tests {
         assert_eq!(call(&mut memory, "CryptDestroyHash", &[hash]), 1);
         assert_eq!(call(&mut memory, "CryptCreateHash", &[provider, 0x1234, 0, 0, 0x104]), 0);
         assert_eq!(call(&mut memory, "CryptReleaseContext", &[provider, 0]), 1);
+    }
+
+    fn put_wide(memory: &mut Sparse, at: u32, text: &str) {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        crate::win32::unicode::write_wide(memory, at, &units, true);
+    }
+
+    #[test]
+    fn cng_hashes_md5_as_firefox_asks() {
+        // Firefox's UserChoice hash: open MD5, make a hash, hash the
+        // bytes, finish into 16 bytes.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch_for(&ctx, memory, "bcrypt.dll", name, args).unwrap().value;
+        put_wide(&mut memory, 0x400, "MD5");
+        assert_eq!(call(&mut memory, "BCryptOpenAlgorithmProvider", &[0x100, 0x400, 0, 0]), 0);
+        let algorithm = memory.read_u32(0x100).unwrap();
+        put_wide(&mut memory, 0x500, "HashDigestLength");
+        assert_eq!(call(&mut memory, "BCryptGetProperty", &[algorithm, 0x500, 0x108, 4, 0x10C, 0]), 0);
+        assert_eq!(memory.read_u32(0x108), Some(16));
+        assert_eq!(call(&mut memory, "BCryptCreateHash", &[algorithm, 0x104, 0, 0, 0, 0, 0]), 0);
+        let hash = memory.read_u32(0x104).unwrap();
+        let text = b"The quick brown fox jumps over the lazy dog";
+        let _ = memory.write_bytes(0x200, &text[..10]);
+        let _ = memory.write_bytes(0x240, &text[10..]);
+        assert_eq!(call(&mut memory, "BCryptHashData", &[hash, 0x200, 10, 0]), 0);
+        assert_eq!(call(&mut memory, "BCryptHashData", &[hash, 0x240, text.len() as u32 - 10, 0]), 0);
+        // The size must be the digest's.
+        assert_eq!(call(&mut memory, "BCryptFinishHash", &[hash, 0x300, 20, 0]), STATUS_INVALID_PARAMETER);
+        assert_eq!(call(&mut memory, "BCryptFinishHash", &[hash, 0x300, 16, 0]), 0);
+        assert_eq!(hex(&memory.read_bytes(0x300, 16).unwrap()), "9e107d9d372bb6826bd81d3542a419d6");
+        assert_eq!(call(&mut memory, "BCryptDestroyHash", &[hash]), 0);
+        assert_eq!(call(&mut memory, "BCryptDestroyHash", &[hash]), STATUS_INVALID_HANDLE);
+        assert_eq!(call(&mut memory, "BCryptCloseAlgorithmProvider", &[algorithm, 0]), 0);
+        put_wide(&mut memory, 0x400, "RC4");
+        assert_eq!(call(&mut memory, "BCryptOpenAlgorithmProvider", &[0x100, 0x400, 0, 0]), STATUS_NOT_FOUND);
+        // Each DLL's own: CryptoAPI's names stay ADVAPI32's.
+        assert!(serves("bcrypt.dll", "CryptCreateHash").is_none());
+        assert!(serves("advapi32.dll", "BCryptCreateHash").is_none());
+    }
+
+    #[test]
+    fn binary_to_string_writes_base64_as_crypt32_does() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        // Lines end in CR LF, unless told otherwise.
+        assert_eq!(binary_to_string(b"foo", CRYPT_STRING_BASE64).unwrap(), "Zm9v\r\n");
+        assert_eq!(binary_to_string(b"foo", CRYPT_STRING_BASE64 | CRYPT_STRING_NOCR).unwrap(), "Zm9v\n");
+        assert_eq!(binary_to_string(&[0xAB; 8], CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF).unwrap(), "q6urq6urq6s=");
+        assert_eq!(binary_to_string(&[1, 0xFE], CRYPT_STRING_HEXRAW | CRYPT_STRING_NOCRLF).unwrap(), "01fe");
+        assert!(binary_to_string(b"x", 0x7).is_none());
+
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch_for(&ctx, memory, "crypt32.dll", name, args).unwrap().value;
+        let _ = memory.write_bytes(0x200, &[0xAB; 8]);
+        let flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
+        // Asked for the length: with the terminator.
+        let _ = memory.write_u32(0x100, 0);
+        assert_eq!(call(&mut memory, "CryptBinaryToStringW", &[0x200, 8, flags, 0, 0x100]), 1);
+        assert_eq!(memory.read_u32(0x100), Some(13));
+        // Too small a buffer.
+        let _ = memory.write_u32(0x100, 12);
+        assert_eq!(call(&mut memory, "CryptBinaryToStringW", &[0x200, 8, flags, 0x300, 0x100]), 0);
+        // Written: the length without it.
+        let _ = memory.write_u32(0x100, 13);
+        assert_eq!(call(&mut memory, "CryptBinaryToStringW", &[0x200, 8, flags, 0x300, 0x100]), 1);
+        assert_eq!(memory.read_u32(0x100), Some(12));
+        assert_eq!(String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut memory, 0x300)), "q6urq6urq6s=");
     }
 }

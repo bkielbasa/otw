@@ -2056,7 +2056,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = security::api::arg_count(name) {
         return Some(count);
     }
-    if let Some(count) = cryptapi::arg_count(name).filter(|_| dll.eq_ignore_ascii_case("advapi32.dll")) {
+    if let Some(count) = cryptapi::serves(dll, name) {
         return Some(count);
     }
     if dll.eq_ignore_ascii_case("advapi32.dll") {
@@ -2350,8 +2350,8 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         if security::api::arg_count(text).is_some() {
             return security::api::dispatch(ctx, memory, text, args);
         }
-        if dll.eq_ignore_ascii_case("advapi32.dll") && cryptapi::arg_count(text).is_some() {
-            return cryptapi::dispatch(ctx, memory, text, args);
+        if cryptapi::serves(dll, text).is_some() {
+            return cryptapi::dispatch_for(ctx, memory, dll, text, args);
         }
         if dll.eq_ignore_ascii_case("rpcrt4.dll") {
             return rpcrt4::dispatch(ctx, memory, text, args);
