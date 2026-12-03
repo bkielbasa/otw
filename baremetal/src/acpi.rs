@@ -4,6 +4,11 @@
 
 use alloc::vec::Vec;
 
+use crate::acpi_tables::{
+    parse_fadt_arm_boot, parse_gtdt, parse_madt, parse_mcfg, parse_spcr, ArmBootArch, EcamSegment, GiccEntry, GicdInfo, GicrRange, SerialPort,
+    TimerInfo,
+};
+
 #[derive(Default)]
 pub struct Machine {
     /// APIC ids of the CPUs that can run.
@@ -15,6 +20,27 @@ pub struct Machine {
     /// Every table: its signature, physical address and length (the DSDT
     /// and FACS too, which the FADT points to).
     pub tables: Vec<Table>,
+    /// ARM64 GIC CPU interfaces (MADT 0x0B).
+    #[allow(dead_code)]
+    pub gicc: Vec<GiccEntry>,
+    /// ARM64 GIC distributor (MADT 0x0C).
+    #[allow(dead_code)]
+    pub gicd: Option<GicdInfo>,
+    /// ARM64 GICv3 redistributor discovery ranges (MADT 0x0E).
+    #[allow(dead_code)]
+    pub gicr: Vec<GicrRange>,
+    /// FADT ARM_BOOT_ARCH flags (PSCI compliance and HVC/SMC conduit).
+    #[allow(dead_code)]
+    pub arm_boot: ArmBootArch,
+    /// PCIe ECAM configuration space segments (MCFG).
+    #[allow(dead_code)]
+    pub mcfg: Vec<EcamSegment>,
+    /// Generic Timer Description Table virtual timer info (GTDT).
+    #[allow(dead_code)]
+    pub gtdt: Option<TimerInfo>,
+    /// Serial Port Console Redirection MMIO UART (SPCR).
+    #[allow(dead_code)]
+    pub spcr: Option<SerialPort>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -84,30 +110,53 @@ pub fn parse(rsdp: u64) -> Machine {
             if table == 0 {
                 continue;
             }
-            machine.tables.push(table_at(table));
-            if &read::<[u8; 4]>(table) == b"APIC" {
-                madt(table, &mut machine);
-            }
-            // The FADT points to the DSDT and the FACS (64-bit addresses
-            // when given, else the 32-bit ones).
-            if &read::<[u8; 4]>(table) == b"FACP" {
-                let length = read::<u32>(table + 4) as u64;
-                let pick = |wide_at: u64, narrow_at: u64| -> u64 {
-                    let wide = if length >= wide_at + 8 { read::<u64>(table + wide_at) } else { 0 };
-                    if wide != 0 {
-                        wide
-                    } else {
-                        read::<u32>(table + narrow_at) as u64
+            let entry = table_at(table);
+            machine.tables.push(entry);
+            match &entry.signature {
+                b"APIC" => {
+                    let parsed = parse_madt(&entry.bytes());
+                    for cpu in parsed.cpus {
+                        if !machine.cpus.contains(&cpu) {
+                            machine.cpus.push(cpu);
+                        }
                     }
-                };
-                let dsdt = pick(140, 40);
-                if dsdt != 0 {
-                    machine.tables.push(table_at(dsdt));
+                    machine.io_apics.extend(parsed.io_apics);
+                    machine.overrides.extend(parsed.overrides);
+                    machine.gicc.extend(parsed.gicc);
+                    if parsed.gicd.is_some() {
+                        machine.gicd = parsed.gicd;
+                    }
+                    machine.gicr.extend(parsed.gicr);
                 }
-                let facs = pick(132, 36);
-                if facs != 0 {
-                    machine.tables.push(table_at(facs));
+                // The FADT points to the DSDT and the FACS (64-bit addresses
+                // when given, else the 32-bit ones), and carries ARM_BOOT_ARCH.
+                b"FACP" => {
+                    let bytes = entry.bytes();
+                    machine.arm_boot = parse_fadt_arm_boot(&bytes);
+                    let length = read::<u32>(table + 4) as u64;
+                    let pick = |wide_at: u64, narrow_at: u64| -> u64 {
+                        let wide = if length >= wide_at + 8 { read::<u64>(table + wide_at) } else { 0 };
+                        if wide != 0 {
+                            wide
+                        } else if length >= narrow_at + 4 {
+                            read::<u32>(table + narrow_at) as u64
+                        } else {
+                            0
+                        }
+                    };
+                    let dsdt = pick(140, 40);
+                    if dsdt != 0 {
+                        machine.tables.push(table_at(dsdt));
+                    }
+                    let facs = pick(132, 36);
+                    if facs != 0 {
+                        machine.tables.push(table_at(facs));
+                    }
                 }
+                b"MCFG" => machine.mcfg.extend(parse_mcfg(&entry.bytes())),
+                b"GTDT" => machine.gtdt = parse_gtdt(&entry.bytes()),
+                b"SPCR" => machine.spcr = parse_spcr(&entry.bytes()),
+                _ => {}
             }
         }
     }
@@ -133,39 +182,5 @@ fn dump(table: &Table) {
             let _ = core::fmt::write(&mut line, format_args!("{b:02x}"));
         }
         crate::log!("[acpi-dump] {} {:#x} {:06x} {line}", table.name(), table.address, index * 64);
-    }
-}
-
-unsafe fn madt(table: u64, machine: &mut Machine) {
-    let length: u32 = read(table + 4);
-    let mut at = table + 44;
-    while at + 2 <= table + length as u64 {
-        let kind: u8 = read(at);
-        let size: u8 = read(at + 1);
-        if size < 2 {
-            break;
-        }
-        match kind {
-            // Local APIC: processor id, APIC id, flags (enabled, or can be).
-            0 => {
-                let id: u8 = read(at + 3);
-                let flags: u32 = read(at + 4);
-                if flags & 3 != 0 && !machine.cpus.contains(&(id as u32)) {
-                    machine.cpus.push(id as u32);
-                }
-            }
-            1 => machine.io_apics.push((read::<u32>(at + 4) as u64, read::<u32>(at + 8))),
-            2 => machine.overrides.push((read::<u8>(at + 3), read::<u32>(at + 4), read::<u16>(at + 8))),
-            // Local x2APIC: APIC id, flags.
-            9 => {
-                let id: u32 = read(at + 4);
-                let flags: u32 = read(at + 8);
-                if flags & 3 != 0 && !machine.cpus.contains(&id) {
-                    machine.cpus.push(id);
-                }
-            }
-            _ => {}
-        }
-        at += size as u64;
     }
 }

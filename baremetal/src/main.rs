@@ -13,6 +13,7 @@
 extern crate alloc;
 
 mod acpi;
+mod acpi_tables;
 mod ahci;
 mod apic;
 mod arch;
