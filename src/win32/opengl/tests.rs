@@ -1,4 +1,4 @@
-use super::api::{arg_count, handles, signature};
+use super::api::{arg_count, handles, signature, Args};
 use super::context::*;
 use super::glu;
 
@@ -345,4 +345,82 @@ fn a_glu_sphere_covers_a_disc() {
     // The centre is covered, a corner is not.
     assert_eq!(c.read(10, 10), Some([1.0; 4]));
     assert_eq!(c.read(0, 0), Some([0.0; 4]));
+}
+
+#[test]
+fn arm64_reads_float_and_double_registers_independently_of_integer_arguments() {
+    struct Arm64Mem {
+        arm64: bool,
+        q: [u64; 8],
+    }
+
+    impl crate::win32::GuestMemory for Arm64Mem {
+        fn read_bytes(&mut self, _va: u32, _len: usize) -> Option<Vec<u8>> {
+            None
+        }
+        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+            None
+        }
+        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+            None
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn is_arm64(&self) -> bool {
+            self.arm64
+        }
+        fn xmm(&mut self, index: usize) -> u64 {
+            self.q.get(index).copied().unwrap_or(0)
+        }
+    }
+
+    let mut mem = Arm64Mem {
+        arm64: true,
+        q: [
+            1.25f32.to_bits() as u64,
+            (-3.5f32).to_bits() as u64,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+    };
+    // "iiiiffii": 6 ints in X0..X5 (raw[0..6]) and 2 floats in S0..S1 (xmm(0..2)).
+    let raw = [10u64, 20, 30, 40, 50, 60, 999, 888];
+    let args = Args::read("iiiiffii", &raw, true, &mut mem);
+    assert_eq!([args.u(0), args.u(1), args.u(2), args.u(3)], [10, 20, 30, 40]);
+    assert_eq!((args.f(4), args.f(5)), (1.25, -3.5));
+    assert_eq!([args.u(6), args.u(7)], [50, 60]);
+
+    // "dddddd" (glOrtho): all 6 doubles come from D0..D5 (xmm(0..6)), not raw[4..6].
+    mem.q = [-1.0f64, 1.0, -2.0, 2.0, 0.5, 100.0, 0.0, 0.0].map(|v| v.to_bits());
+    let ortho_args = Args::read("dddddd", &[0; 6], true, &mut mem);
+    assert_eq!(
+        [ortho_args.d(0), ortho_args.d(1), ortho_args.d(2), ortho_args.d(3), ortho_args.d(4), ortho_args.d(5)],
+        [-1.0, 1.0, -2.0, 2.0, 0.5, 100.0]
+    );
+
+    // "ddddddddd" (gluLookAt): D0..D7 in xmm(0..8), 9th double in raw[8] ([SP+0]).
+    mem.q = [1.0f64, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0].map(f64::to_bits);
+    let mut look_raw = [0u64; 9];
+    look_raw[8] = 9.0f64.to_bits();
+    assert_eq!(arg_count("gluLookAt", true), Some(9));
+    let look_args = Args::read("ddddddddd", &look_raw, true, &mut mem);
+    for i in 0..9 {
+        assert_eq!(look_args.d(i), (i + 1) as f64);
+    }
+
+    // Overflow invariance: for any (int_count, fp_count) in 0..=12, raw of length sig.len()
+    // covers both X0..X7 and all stack overflow slots [8..8 + stack_slots].
+    for int_count in 0..=12usize {
+        for fp_count in 0..=12usize {
+            let overflow = int_count.saturating_sub(8) + fp_count.saturating_sub(8);
+            if overflow > 0 {
+                assert!(8 + overflow <= int_count + fp_count);
+            }
+        }
+    }
 }

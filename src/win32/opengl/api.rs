@@ -226,15 +226,61 @@ enum Value {
 }
 
 /// Arguments read by signature.
-struct Args(Vec<Value>);
+///
+/// On ARM64 (`x64 && memory.is_arm64()`), the CPU runner supplies `raw` as
+/// `[X0..X7, stack[0], stack[1], ...]` of length `arg_count(name, true) ==
+/// sig.len()`, and `memory.xmm(0..8)` returns `Q0..Q7` low 64 bits. Under
+/// AAPCS64, integer and floating-point registers advance independently
+/// (`int_reg < 8 => raw[int_reg]`, `fp_reg < 8 => memory.xmm(fp_reg)`), and
+/// any >8 overflow shares `raw[8 + stack_slot]`. Since `stack_slot > 0`
+/// implies `int_count > 8` or `fp_count > 8`, `8 + stack_slot <= sig.len()`
+/// holds for every signature without altering `arg_count`.
+pub(super) struct Args(Vec<Value>);
 
 impl Args {
-    fn read(sig: &str, raw: &[u64], x64: bool, memory: &mut dyn GuestMemory) -> Args {
+    pub(super) fn read(sig: &str, raw: &[u64], x64: bool, memory: &mut dyn GuestMemory) -> Args {
         let mut values = Vec::with_capacity(sig.len());
+        let arm64 = x64 && memory.is_arm64();
         let mut slot = 0usize;
+        let mut int_reg = 0usize;
+        let mut fp_reg = 0usize;
+        let mut stack_slot = 0usize;
+        let raw_at = |i: usize| raw.get(i).copied().unwrap_or(0);
         for (index, kind) in sig.chars().enumerate() {
-            let raw_at = |i: usize| raw.get(i).copied().unwrap_or(0);
-            let value = if x64 {
+            let value = if arm64 {
+                match kind {
+                    'f' if fp_reg < 8 => {
+                        let bits = memory.xmm(fp_reg) as u32;
+                        fp_reg += 1;
+                        Value::Float(f32::from_bits(bits))
+                    }
+                    'd' if fp_reg < 8 => {
+                        let bits = memory.xmm(fp_reg);
+                        fp_reg += 1;
+                        Value::Double(f64::from_bits(bits))
+                    }
+                    'f' => {
+                        let bits = raw_at(8 + stack_slot) as u32;
+                        stack_slot += 1;
+                        Value::Float(f32::from_bits(bits))
+                    }
+                    'd' => {
+                        let bits = raw_at(8 + stack_slot);
+                        stack_slot += 1;
+                        Value::Double(f64::from_bits(bits))
+                    }
+                    _ if int_reg < 8 => {
+                        let v = raw_at(int_reg);
+                        int_reg += 1;
+                        Value::Int(v)
+                    }
+                    _ => {
+                        let v = raw_at(8 + stack_slot);
+                        stack_slot += 1;
+                        Value::Int(v)
+                    }
+                }
+            } else if x64 {
                 match kind {
                     'f' if index < 4 => Value::Float(f32::from_bits(memory.xmm(index) as u32)),
                     'd' if index < 4 => Value::Double(f64::from_bits(memory.xmm(index))),
@@ -259,7 +305,7 @@ impl Args {
         Args(values)
     }
 
-    fn u(&self, i: usize) -> u32 {
+    pub(super) fn u(&self, i: usize) -> u32 {
         match self.0.get(i) {
             Some(Value::Int(v)) => *v as u32,
             Some(Value::Float(f)) => *f as i32 as u32,
@@ -268,15 +314,15 @@ impl Args {
         }
     }
 
-    fn i(&self, i: usize) -> i32 {
+    pub(super) fn i(&self, i: usize) -> i32 {
         self.u(i) as i32
     }
 
-    fn f(&self, i: usize) -> f32 {
+    pub(super) fn f(&self, i: usize) -> f32 {
         self.d(i) as f32
     }
 
-    fn d(&self, i: usize) -> f64 {
+    pub(super) fn d(&self, i: usize) -> f64 {
         match self.0.get(i) {
             Some(Value::Int(v)) => *v as u32 as i32 as f64,
             Some(Value::Float(f)) => *f as f64,

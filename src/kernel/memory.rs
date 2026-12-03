@@ -60,34 +60,146 @@ pub fn shared_user_data(major: u32, minor: u32, build: u32) -> Vec<u8> {
 /// NTDLL's headers, for programs that read their own module list or look
 /// functions up in its export table (filled by `win32::nt::ntdll_exports`).
 pub fn ntdll_headers() -> Vec<u8> {
-    image_headers(NTDLL_HANDLE, NTDLL_SIZE)
+    ntdll_headers_for(super::pe::IMAGE_FILE_MACHINE_AMD64)
+}
+
+/// NTDLL's headers for a 64-bit `machine` (`0x8664` or `0xAA64`).
+pub fn ntdll_headers_for(machine: u16) -> Vec<u8> {
+    image_headers_for(machine, NTDLL_HANDLE, NTDLL_SIZE)
 }
 
 /// KERNEL32's headers in a 64-bit process (its export table is filled by
-/// `win32::nt::kernel32_exports`).
+/// `win32::nt::ntdll_exports`).
 pub fn kernel32_headers() -> Vec<u8> {
-    image_headers(KERNEL32_HANDLE64, KERNEL32_SIZE64)
+    kernel32_headers_for(super::pe::IMAGE_FILE_MACHINE_AMD64)
 }
 
-/// The images of the subsystem's DLLs a 64-bit process has from its
+/// KERNEL32's headers for a 64-bit `machine` (`0x8664` or `0xAA64`).
+pub fn kernel32_headers_for(machine: u16) -> Vec<u8> {
+    image_headers_for(machine, KERNEL32_HANDLE64, KERNEL32_SIZE64)
+}
+
+/// The images of the subsystem's DLLs an x64 process has from its
 /// start, each (base, size, headers): NTDLL's, KERNEL32's and
 /// KERNELBASE's.
 pub fn system_images64() -> [(u32, u32, Vec<u8>); 3] {
+    system_images64_for(super::pe::IMAGE_FILE_MACHINE_AMD64)
+}
+
+/// The images of the subsystem's DLLs a 64-bit process of `machine` has
+/// from its start, each (base, size, headers): NTDLL's, KERNEL32's and
+/// KERNELBASE's.
+pub fn system_images64_for(machine: u16) -> [(u32, u32, Vec<u8>); 3] {
     [
-        (NTDLL_HANDLE, NTDLL_SIZE, ntdll_headers()),
-        (KERNEL32_HANDLE64, KERNEL32_SIZE64, kernel32_headers()),
-        (KERNELBASE_HANDLE64, KERNELBASE_SIZE64, image_headers(KERNELBASE_HANDLE64, KERNELBASE_SIZE64)),
+        (NTDLL_HANDLE, NTDLL_SIZE, ntdll_headers_for(machine)),
+        (KERNEL32_HANDLE64, KERNEL32_SIZE64, kernel32_headers_for(machine)),
+        (KERNELBASE_HANDLE64, KERNELBASE_SIZE64, image_headers_for(machine, KERNELBASE_HANDLE64, KERNELBASE_SIZE64)),
     ]
 }
 
+/// Full synthetic NTDLL PE32+ image for x64 (`0x8664`).
+pub fn ntdll_image64() -> Vec<u8> {
+    ntdll_image64_for(super::pe::IMAGE_FILE_MACHINE_AMD64)
+}
+
+/// Full synthetic NTDLL PE32+ image for `machine` (`0x8664` or `0xAA64`).
+pub fn ntdll_image64_for(machine: u16) -> Vec<u8> {
+    synthetic_image64_for(machine, NTDLL_HANDLE, NTDLL_SIZE, "ntdll.dll", &[])
+}
+
+/// Full synthetic KERNEL32 PE32+ image for x64 (`0x8664`) with `exports`.
+pub fn kernel32_image64(exports: &[(&str, u64)]) -> Vec<u8> {
+    kernel32_image64_for(super::pe::IMAGE_FILE_MACHINE_AMD64, exports)
+}
+
+/// Full synthetic KERNEL32 PE32+ image for `machine` (`0x8664` or `0xAA64`)
+/// with export stubs jumping to `exports`.
+pub fn kernel32_image64_for(machine: u16, exports: &[(&str, u64)]) -> Vec<u8> {
+    synthetic_image64_for(machine, KERNEL32_HANDLE64, KERNEL32_SIZE64, "KERNEL32.dll", exports)
+}
+
+fn synthetic_image64_for(machine: u16, base: u32, size: u32, dll: &str, exports: &[(&str, u64)]) -> Vec<u8> {
+    let mut image = vec![0u8; size as usize];
+    let headers = image_headers_for(machine, base, size);
+    image[..headers.len()].copy_from_slice(&headers);
+    // One mapped section covering [0x1000, size) so PeImage::parse resolves export RVAs.
+    image[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
+    let sec = 0x98 + 0xF0;
+    let span = size.saturating_sub(0x1000);
+    image[sec..sec + 8].copy_from_slice(b".text\0\0\0");
+    image[sec + 8..sec + 12].copy_from_slice(&span.to_le_bytes());
+    image[sec + 12..sec + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+    image[sec + 16..sec + 20].copy_from_slice(&span.to_le_bytes());
+    image[sec + 20..sec + 24].copy_from_slice(&0x1000u32.to_le_bytes());
+    image[sec + 36..sec + 40].copy_from_slice(&0x6000_0020u32.to_le_bytes());
+
+    if exports.is_empty() {
+        return image;
+    }
+
+    let mut sorted: Vec<(&str, u64)> = exports.to_vec();
+    sorted.sort_unstable_by_key(|&(name, _)| name);
+    sorted.dedup_by_key(|entry| entry.0);
+
+    let count = sorted.len() as u32;
+    let directory = 0x1000u32;
+    let functions = directory + 40;
+    let name_table = functions + 4 * count;
+    let ordinals = name_table + 4 * count;
+    let mut strings = ordinals + 2 * count;
+    let dll_name = strings;
+    let put = |image: &mut Vec<u8>, at: u32, bytes: &[u8]| {
+        let at = at as usize;
+        image[at..at + bytes.len()].copy_from_slice(bytes);
+    };
+    put(&mut image, dll_name, dll.as_bytes());
+    image[(dll_name as usize) + dll.len()] = 0;
+    strings += dll.len() as u32 + 1;
+
+    let arm64 = machine == super::pe::IMAGE_FILE_MACHINE_ARM64;
+    let stride = if arm64 { 16u32 } else { 32u32 };
+    for (index, &(name, target)) in sorted.iter().enumerate() {
+        let idx = index as u32;
+        let stub = 0x8000 + idx * stride;
+        if arm64 {
+            // ldr x16, #8; br x16; .quad target
+            put(&mut image, stub, &0x5800_0050u32.to_le_bytes());
+            put(&mut image, stub + 4, &0xD61F_0200u32.to_le_bytes());
+            put(&mut image, stub + 8, &target.to_le_bytes());
+        } else {
+            // jmp [rip+0]; .quad target, int3-padded
+            let mut code = vec![0xFF, 0x25, 0, 0, 0, 0];
+            code.extend_from_slice(&target.to_le_bytes());
+            code.resize(stride as usize, 0xCC);
+            put(&mut image, stub, &code);
+        }
+        put(&mut image, functions + 4 * idx, &stub.to_le_bytes());
+        put(&mut image, name_table + 4 * idx, &strings.to_le_bytes());
+        put(&mut image, ordinals + 2 * idx, &(idx as u16).to_le_bytes());
+        put(&mut image, strings, name.as_bytes());
+        image[(strings as usize) + name.len()] = 0;
+        strings += name.len() as u32 + 1;
+    }
+
+    for (slot, value) in [0u32, 0, 0, dll_name, 1, count, count, functions, name_table, ordinals]
+        .into_iter()
+        .enumerate()
+    {
+        put(&mut image, directory + (slot as u32) * 4, &value.to_le_bytes());
+    }
+    put(&mut image, 0x98 + 112, &directory.to_le_bytes());
+    put(&mut image, 0x98 + 116, &(strings - directory).to_le_bytes());
+    image
+}
+
 /// A page of PE32+ headers for a DLL image of `size` bytes at `base`
-/// (a DLL, x64, no sections; the export directory is filled in later).
-fn image_headers(base: u32, size: u32) -> Vec<u8> {
+/// (a DLL, `machine`, no sections; the export directory is filled in later).
+fn image_headers_for(machine: u16, base: u32, size: u32) -> Vec<u8> {
     let mut headers = vec![0u8; 0x1000];
     headers[0..2].copy_from_slice(b"MZ");
     headers[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
     headers[0x80..0x84].copy_from_slice(b"PE\0\0");
-    headers[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes());
+    headers[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
     headers[0x94..0x96].copy_from_slice(&0xF0u16.to_le_bytes());
     headers[0x96..0x98].copy_from_slice(&0x2022u16.to_le_bytes());
     let o = 0x98;
@@ -590,8 +702,13 @@ pub trait GuestMemory {
         None
     }
 
-    /// The low 64 bits of XMM register `index` (an x64 floating-point
-    /// argument).
+    /// Whether the running guest process uses the ARM64 (`0xAA64`) ABI.
+    fn is_arm64(&self) -> bool {
+        false
+    }
+
+    /// The low 64 bits of XMM register `index` on x64, or NEON `Q0..Q7`
+    /// (`S0..S7` / `D0..D7`) on ARM64.
     fn xmm(&mut self, _index: usize) -> u64 {
         0
     }
@@ -755,6 +872,13 @@ pub struct FullRegisters {
     pub eflags: u64,
     pub mxcsr: u32,
     pub xmm: [[u8; 16]; 16],
+    pub arm64_x: [u64; 31],
+    pub arm64_sp: u64,
+    pub arm64_pc: u64,
+    pub cpsr: u32,
+    pub fpcr: u32,
+    pub fpsr: u32,
+    pub v: [[u8; 16]; 32],
 }
 
 /// A non-local transfer of control requested by exception handling.
@@ -946,5 +1070,35 @@ mod tests {
             bytes[..4096].iter().position(|&b| b != 0)
         );
         assert!(bytes[4096..].iter().all(|&b| b == 0xAA), "bytes past 4096 stay 0xAA");
+    }
+
+    #[test]
+    fn synthetic_arm64_ntdll_and_kernel32_images_emit_16_byte_br_x16_stubs() {
+        use crate::kernel::pe::{PeArch, PeImage, IMAGE_FILE_MACHINE_ARM64};
+
+        let ntdll = ntdll_image64_for(IMAGE_FILE_MACHINE_ARM64);
+        let parsed_ntdll = PeImage::parse(ntdll).unwrap();
+        assert_eq!(parsed_ntdll.arch(), Some(PeArch::Arm64));
+        assert!(parsed_ntdll.is_arm64());
+
+        let k32 = kernel32_image64_for(
+            IMAGE_FILE_MACHINE_ARM64,
+            &[("VirtualAlloc", 0x5000_0020), ("ExitProcess", 0x5000_0010)],
+        );
+        let parsed_k32 = PeImage::parse(k32.clone()).unwrap();
+        assert_eq!(parsed_k32.arch(), Some(PeArch::Arm64));
+        let exports = parsed_k32.export_directory.as_ref().unwrap();
+        let exit_rva = exports.rva_for_name("ExitProcess").unwrap() as usize;
+        let valloc_rva = exports.rva_for_name("VirtualAlloc").unwrap() as usize;
+        assert_eq!(valloc_rva - exit_rva, 16);
+
+        for (rva, expected) in [(exit_rva, 0x5000_0010u64), (valloc_rva, 0x5000_0020u64)] {
+            let ldr = u32::from_le_bytes(k32[rva..rva + 4].try_into().unwrap());
+            let br = u32::from_le_bytes(k32[rva + 4..rva + 8].try_into().unwrap());
+            let target = u64::from_le_bytes(k32[rva + 8..rva + 16].try_into().unwrap());
+            assert_eq!(ldr, 0x5800_0050);
+            assert_eq!(br, 0xD61F_0200);
+            assert_eq!(target, expected);
+        }
     }
 }

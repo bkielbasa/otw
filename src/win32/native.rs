@@ -413,6 +413,9 @@ pub fn address<M: crate::win32::GuestMemory + ?Sized>(
         return crate::win32::jobs::native_address(ctx, memory, dll, name)
             .or_else(|| crate::win32::msvcrt::native_address(ctx, memory, dll, name));
     }
+    if memory.is_arm64() || ctx.shared.borrow().arm64 {
+        return None;
+    }
     let native = ctx.native_x64(dll, &crate::win32::ImportName::ByName(name.into()))?;
     if let Some(&at) = ctx.shared.borrow().ucrt.native.get(name) {
         return Some(at);

@@ -489,11 +489,13 @@ fn served(ctx: &ApiContext, object: u32) -> u32 {
     ctx.shared.borrow().audio.objects.get(&object).and_then(Object::owner).unwrap_or(0)
 }
 
-/// A float argument: 32-bit code passes it on the stack, 64-bit code in
-/// the XMM register of its position.
+/// A float argument: 32-bit code passes it on the stack, x64 in the XMM
+/// register of its position, and ARM64 in `S0` (every WASAPI volume call
+/// takes at most one float parameter).
 fn float_arg<M: GuestMemory + ?Sized>(memory: &mut M, args: &[u32], index: usize) -> f32 {
     if memory.ptr_size() == 8 {
-        f32::from_bits(memory.xmm(index) as u32)
+        let reg = if memory.is_arm64() { 0 } else { index };
+        f32::from_bits(memory.xmm(reg) as u32)
     } else {
         f32::from_bits(args.get(index).copied().unwrap_or(0))
     }
@@ -1541,5 +1543,20 @@ mod tests {
         assert_eq!(arg_count("WASAPI_Client_Initialize"), Some(9));
         assert_eq!(arg_count("WASAPI_Render_Release"), Some(1));
         assert_eq!(arg_count("WASAPI_Nothing_Release"), None);
+    }
+
+    #[test]
+    fn arm64_float_arg_reads_s0_regardless_of_integer_position() {
+        struct Arm64Mem(u64);
+        impl GuestMemory for Arm64Mem {
+            fn read_bytes(&mut self, _va: u32, _len: usize) -> Option<Vec<u8>> { None }
+            fn write_bytes(&mut self, _va: u32, _data: &[u8]) -> Option<()> { None }
+            fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> { None }
+            fn ptr_size(&self) -> u32 { 8 }
+            fn is_arm64(&self) -> bool { true }
+            fn xmm(&mut self, index: usize) -> u64 { if index == 0 { self.0 } else { 0 } }
+        }
+        let mut mem = Arm64Mem(0.625f32.to_bits() as u64);
+        assert_eq!(float_arg(&mut mem, &[0, 1, 0], 2), 0.625);
     }
 }

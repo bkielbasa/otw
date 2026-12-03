@@ -714,16 +714,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Factory, "CreateCustomRenderingParams") => {
-            // (gamma, contrast, cleartype level: XMM1-3, geometry, mode, &params)
+            // (gamma, contrast, cleartype level: XMM1-3 or S0-2, geometry, mode, &params)
+            let arm64 = memory.is_arm64();
+            let (g_reg, c_reg, ct_reg) = if arm64 { (0, 1, 2) } else { (1, 2, 3) };
+            let (geometry, mode, out) = if arm64 { (p(1), p(2), p(3)) } else { (p(4), p(5), p(6)) };
             let params = Object::Params {
-                gamma: f32::from_bits(memory.xmm(1) as u32),
-                contrast: f32::from_bits(memory.xmm(2) as u32),
-                cleartype: f32::from_bits(memory.xmm(3) as u32),
-                geometry: p(4),
-                mode: p(5),
+                gamma: f32::from_bits(memory.xmm(g_reg) as u32),
+                contrast: f32::from_bits(memory.xmm(c_reg) as u32),
+                cleartype: f32::from_bits(memory.xmm(ct_reg) as u32),
+                geometry,
+                mode,
             };
             let object = new_object(ctx, memory, params);
-            put_ptr(memory, p(6), object);
+            put_ptr(memory, out, object);
             ok(S_OK)
         }
         (Object::Factory, "RegisterFontFileLoader" | "UnregisterFontFileLoader" | "RegisterFontCollectionLoader" | "UnregisterFontCollectionLoader") => {
@@ -738,12 +741,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (run, transform, rendering mode, measuring mode, grid fit
             // mode, antialias mode, origin x, origin y, &analysis): with
             // grayscale antialiasing the coverage is a 1x1 texture.
-            let origin = (f32_at(arg(7)), f32_at(arg(8)));
+            let arm64 = memory.is_arm64();
+            let origin = if arm64 {
+                (f32::from_bits(memory.xmm(0) as u32), f32::from_bits(memory.xmm(1) as u32))
+            } else {
+                (f32_at(arg(7)), f32_at(arg(8)))
+            };
+            let out = if arm64 { p(7) } else { p(9) };
             match analyse(ctx, memory, db, p(1), 1.0, p(2), p(3), origin) {
                 Some(Object::Analysis { rendered, aliased }) => {
                     let aliased = aliased || p(6) == 1;
                     let object = new_object(ctx, memory, Object::Analysis { rendered, aliased });
-                    put_ptr(memory, p(9), object);
+                    put_ptr(memory, out, object);
                     ok(S_OK)
                 }
                 _ => ok(E_INVALIDARG),
@@ -752,7 +761,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Factory, "TranslateColorGlyphRun") => {
             // (x, y, run, description, measuring mode, transform, palette,
             // &enumerator): no font here has colour glyphs.
-            put_ptr(memory, p(8), 0);
+            let out = if memory.is_arm64() { p(6) } else { p(8) };
+            put_ptr(memory, out, 0);
             ok(DWRITE_E_NOCOLOR)
         }
         (Object::Factory, "GetEudcFontCollection" | "GetSystemFontFallback" | "CreateFontFallbackBuilder") => {
@@ -760,14 +770,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(E_NOTIMPL)
         }
         (Object::Factory, "CreateGlyphRunAnalysis") => {
-            // (run, pixels per dip: XMM2, transform, rendering mode,
+            // (run, pixels per dip: XMM2/S0, transform, rendering mode,
             // measuring mode, origin x, origin y, &analysis)
-            let ppd = f32::from_bits(memory.xmm(2) as u32);
-            let origin = (f32_at(arg(6)), f32_at(arg(7)));
-            match analyse(ctx, memory, db, p(1), ppd, p(3), p(4), origin) {
+            let arm64 = memory.is_arm64();
+            let ppd = f32::from_bits(memory.xmm(if arm64 { 0 } else { 2 }) as u32);
+            let origin = if arm64 {
+                (f32::from_bits(memory.xmm(1) as u32), f32::from_bits(memory.xmm(2) as u32))
+            } else {
+                (f32_at(arg(6)), f32_at(arg(7)))
+            };
+            let (transform, mode, out) = if arm64 { (p(2), p(3), p(5)) } else { (p(3), p(4), p(8)) };
+            match analyse(ctx, memory, db, p(1), ppd, transform, mode, origin) {
                 Some(analysis) => {
                     let object = new_object(ctx, memory, analysis);
-                    put_ptr(memory, p(8), object);
+                    put_ptr(memory, out, object);
                     ok(S_OK)
                 }
                 None => ok(E_INVALIDARG),
@@ -989,8 +1005,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Face(face, _), "GetDesignGlyphMetrics") | (Object::Face(face, _), "GetGdiCompatibleGlyphMetrics") => {
             // (indices, count, metrics) — after the size arguments for the
             // GDI-compatible form.
-            let (indices, count, out) =
-                if method == "GetDesignGlyphMetrics" { (p(1), p(2), p(3)) } else { (p(5), p(6), p(7)) };
+            let (indices, count, out) = if method == "GetDesignGlyphMetrics" {
+                (p(1), p(2), p(3))
+            } else if memory.is_arm64() {
+                (p(3), p(4), p(5))
+            } else {
+                (p(5), p(6), p(7))
+            };
             let data = db.face_data(face);
             let glyphs = memory.read_bytes(indices, count as usize * 2).unwrap_or_default();
             let mut bytes = Vec::with_capacity(count as usize * 28);
@@ -1004,10 +1025,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Face(face, _), "GetGlyphRunOutline") => {
-            // (em size: XMM1, indices, advances, offsets, count, sideways,
+            // (em size: XMM1/S0, indices, advances, offsets, count, sideways,
             // right to left, sink)
-            let em = f32::from_bits(memory.xmm(1) as u32);
-            let (indices, advances, offsets, count, rtl, sink) = (p(2), p(3), p(4), p(5).min(4096), p(7) != 0, p(8));
+            let arm64 = memory.is_arm64();
+            let em = f32::from_bits(memory.xmm(if arm64 { 0 } else { 1 }) as u32);
+            let (indices, advances, offsets, count, rtl, sink) = if arm64 {
+                (p(1), p(2), p(3), p(4).min(4096), p(6) != 0, p(7))
+            } else {
+                (p(2), p(3), p(4), p(5).min(4096), p(7) != 0, p(8))
+            };
             if sink == 0 || indices == 0 {
                 return ok(E_INVALIDARG);
             }
@@ -1082,11 +1108,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Face(..), "GetRecommendedRenderingMode") => {
             // (em size, pixels per dip, measuring mode, params, &mode)
-            put32(memory, p(5), 5); // NATURAL_SYMMETRIC
+            let out = if memory.is_arm64() { p(3) } else { p(5) };
+            put32(memory, out, 5); // NATURAL_SYMMETRIC
             ok(S_OK)
         }
         (Object::Face(face, _), "GetGdiCompatibleMetrics") => {
-            let _ = memory.write_bytes(p(4), &font_metrics(&db.faces[face]));
+            let out = if memory.is_arm64() { p(2) } else { p(4) };
+            let _ = memory.write_bytes(out, &font_metrics(&db.faces[face]));
             ok(S_OK)
         }
         // ── Files, the loader, streams ──
@@ -1451,5 +1479,50 @@ mod tests {
         assert_eq!(slot("CreateGlyphRunAnalysis2"), 30);
         // No colour glyphs.
         assert_eq!(call(&mut memory, "DW_Factory_TranslateColorGlyphRun", &[factory, 0, 0, 0x400, 0, 0, 0, 0, 0x500]), DWRITE_E_NOCOLOR);
+    }
+
+    #[test]
+    fn arm64_custom_rendering_params_reads_s0_through_s2_and_x1_through_x3() {
+        struct Arm64Mem {
+            inner: crate::win32::nt6::testing::Sparse,
+            s: [f32; 4],
+            out_s0: u64,
+        }
+        impl GuestMemory for Arm64Mem {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.inner.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.inner.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.inner.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 { 8 }
+            fn is_arm64(&self) -> bool { true }
+            fn xmm(&mut self, index: usize) -> u64 {
+                self.s.get(index).copied().unwrap_or(0.0).to_bits() as u64
+            }
+            fn set_xmm0(&mut self, bits: u64) {
+                self.out_s0 = bits;
+            }
+        }
+
+        let (ctx, inner) = crate::win32::nt6::testing::x64();
+        let mut m = Arm64Mem { inner, s: [2.2, 0.75, 0.5, 0.0], out_s0: 0 };
+        assert_eq!(super::call(&ctx, &mut m, "DWriteCreateFactory", &[0, 0, 0x100]).unwrap().wide, Some(S_OK));
+        let factory = m.read_u64(0x100).unwrap();
+        // (this=X0, gamma=S0, contrast=S1, cleartype=S2, geometry=X1(2), mode=X2(4), &params=X3(0x200))
+        assert_eq!(
+            super::call(&ctx, &mut m, "DW_Factory_CreateCustomRenderingParams", &[factory, 2, 4, 0x200]).unwrap().wide,
+            Some(S_OK)
+        );
+        let params = m.read_u64(0x200).unwrap();
+        super::call(&ctx, &mut m, "DW_Params_GetGamma", &[params]).unwrap();
+        assert_eq!(f32::from_bits(m.out_s0 as u32), 2.2);
+        super::call(&ctx, &mut m, "DW_Params_GetClearTypeLevel", &[params]).unwrap();
+        assert_eq!(f32::from_bits(m.out_s0 as u32), 0.5);
+        assert_eq!(super::call(&ctx, &mut m, "DW_Params_GetPixelGeometry", &[params]).unwrap().wide, Some(2));
+        assert_eq!(super::call(&ctx, &mut m, "DW_Params_GetRenderingMode", &[params]).unwrap().wide, Some(4));
     }
 }

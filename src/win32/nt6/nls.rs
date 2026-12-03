@@ -272,7 +272,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // WOW64, on an x64 machine.
             let _ = memory.write_bytes(p(1), &0u16.to_le_bytes());
             if p(2) != 0 {
-                let _ = memory.write_bytes(p(2), &0x8664u16.to_le_bytes());
+                let native_machine = if memory.is_arm64() || ctx.shared.borrow().arm64 {
+                    crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64
+                } else {
+                    crate::kernel::pe::IMAGE_FILE_MACHINE_AMD64
+                };
+                let _ = memory.write_bytes(p(2), &native_machine.to_le_bytes());
             }
             1
         }

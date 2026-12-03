@@ -126,6 +126,18 @@ impl Section {
     }
 }
 
+pub const IMAGE_FILE_MACHINE_I386: u16 = 0x014C;
+pub const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
+pub const IMAGE_FILE_MACHINE_ARM64: u16 = 0xAA64;
+
+/// Architecture of a PE32 or PE32+ image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeArch {
+    X86,
+    X64,
+    Arm64,
+}
+
 /// IMAGE_DLLCHARACTERISTICS_NX_COMPAT.
 pub const NX_COMPAT: u16 = 0x0100;
 
@@ -199,6 +211,11 @@ impl PeImage {
             0x20b => true,
             other => return Err(PeError::UnsupportedOptionalHeader(other)),
         };
+        if (matches!(machine, IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64) && !is64)
+            || (machine == IMAGE_FILE_MACHINE_I386 && is64)
+        {
+            return Err(PeError::UnsupportedOptionalHeader(magic));
+        }
         // PE32+ widens the image base (and the stack/heap sizes), which moves
         // the data directories 16 bytes on.
         let directories = if is64 { optional + 112 } else { optional + 96 };
@@ -357,6 +374,19 @@ impl PeImage {
             rva: directory_rva,
             size,
         })
+    }
+
+    pub fn arch(&self) -> Option<PeArch> {
+        match (self.machine, self.is64) {
+            (IMAGE_FILE_MACHINE_I386, false) => Some(PeArch::X86),
+            (IMAGE_FILE_MACHINE_AMD64, true) => Some(PeArch::X64),
+            (IMAGE_FILE_MACHINE_ARM64, true) => Some(PeArch::Arm64),
+            _ => None,
+        }
+    }
+
+    pub fn is_arm64(&self) -> bool {
+        self.machine == IMAGE_FILE_MACHINE_ARM64 && self.is64
     }
 
     pub fn entry_va(&self) -> u32 {
@@ -754,6 +784,16 @@ pub mod testing {
     /// A PE file (64-bit or 32-bit) importing `imports` (DLL, functions)
     /// and exporting `exports` by name. `dll`: a DLL, else a program.
     pub fn pe(is64: bool, dll: bool, imports: &[(&str, &[&str])], exports: &[&str]) -> Vec<u8> {
+        pe_for_machine(
+            if is64 { super::IMAGE_FILE_MACHINE_AMD64 } else { super::IMAGE_FILE_MACHINE_I386 },
+            is64,
+            dll,
+            imports,
+            exports,
+        )
+    }
+
+    pub fn pe_for_machine(machine: u16, is64: bool, dll: bool, imports: &[(&str, &[&str])], exports: &[&str]) -> Vec<u8> {
         const SECTION_RVA: u32 = 0x1000;
         const RAW: usize = 0x200;
         let mut data: Vec<u8> = vec![0xC3; 16]; // the exported functions: `ret`
@@ -846,7 +886,7 @@ pub mod testing {
         put32(&mut file, 0x3C, 0x40);
         file[0x40..0x44].copy_from_slice(b"PE\0\0");
         let optional_size = if is64 { 0xF0 } else { 0xE0 };
-        put16(&mut file, 0x44, if is64 { 0x8664 } else { 0x14C });
+        put16(&mut file, 0x44, machine);
         put16(&mut file, 0x46, 1);
         put16(&mut file, 0x54, optional_size);
         put16(&mut file, 0x56, if dll { 0x2022 } else { 0x0022 });
@@ -894,5 +934,43 @@ pub mod testing {
             assert!(exports.rva_for_name("one").is_some() && exports.rva_for_name("two").is_some());
             assert!(exports.forwarder_for_index(0).is_none());
         }
+    }
+
+    #[test]
+    fn arm64_pe32_plus_parses_and_rejects_pe32_optional_header() {
+        let arm64 = pe_for_machine(
+            super::IMAGE_FILE_MACHINE_ARM64,
+            true,
+            false,
+            &[("KERNEL32.dll", &["ExitProcess"])],
+            &[],
+        );
+        let parsed = super::PeImage::parse(arm64).unwrap();
+        assert_eq!(parsed.machine, super::IMAGE_FILE_MACHINE_ARM64);
+        assert!(parsed.is64);
+        assert!(parsed.is_arm64());
+        assert_eq!(parsed.arch(), Some(super::PeArch::Arm64));
+
+        let x64 = pe(true, false, &[], &[]);
+        let parsed_x64 = super::PeImage::parse(x64).unwrap();
+        assert!(!parsed_x64.is_arm64());
+        assert_eq!(parsed_x64.arch(), Some(super::PeArch::X64));
+
+        let x86 = pe(false, false, &[], &[]);
+        let parsed_x86 = super::PeImage::parse(x86).unwrap();
+        assert!(!parsed_x86.is_arm64());
+        assert_eq!(parsed_x86.arch(), Some(super::PeArch::X86));
+
+        let bad_arm64_pe32 = pe_for_machine(
+            super::IMAGE_FILE_MACHINE_ARM64,
+            false,
+            false,
+            &[],
+            &[],
+        );
+        assert_eq!(
+            super::PeImage::parse(bad_arm64_pe32).unwrap_err(),
+            super::PeError::UnsupportedOptionalHeader(0x10B)
+        );
     }
 }

@@ -1771,6 +1771,19 @@ const STUB_SIZE: u32 = 32;
 /// of the function's thunk, see `SystemCalls::service_thunk`); for the
 /// rest a jump to the thunk.
 pub fn export_stub(name: &str, index: u32, thunk: u32) -> Vec<u8> {
+    export_stub_for(crate::kernel::pe::IMAGE_FILE_MACHINE_AMD64, name, index, thunk)
+}
+
+/// Export stub in a synthetic 64-bit module image for `machine` (`0x8664` or
+/// `0xAA64`). On ARM64, emits a 16-byte `ldr x16, #8; br x16; .quad target`.
+pub fn export_stub_for(machine: u16, name: &str, index: u32, thunk: u32) -> Vec<u8> {
+    if machine == crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64 {
+        let mut code = Vec::with_capacity(16);
+        code.extend_from_slice(&0x5800_0050u32.to_le_bytes());
+        code.extend_from_slice(&0xD61F_0200u32.to_le_bytes());
+        code.extend_from_slice(&(thunk as u64).to_le_bytes());
+        return code;
+    }
     let mut code = if name.starts_with("Nt") || name.starts_with("Zw") {
         let mut code = vec![0x4C, 0x8B, 0xD1, 0xB8];
         code.extend_from_slice(&index.to_le_bytes());
@@ -1972,10 +1985,21 @@ fn write_exports<M: GuestMemory + ?Sized>(
     let dll_name = strings;
     let _ = memory.write_bytes(base + dll_name, &[dll.as_bytes(), b"\0"].concat());
     strings += dll.len() as u32 + 1;
+    let arm64 = memory.is_arm64()
+        || ctx.shared.borrow().arm64
+        || memory.read_bytes(base + 0x84, 2).as_deref()
+            == Some(&crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64.to_le_bytes());
+    let machine = if arm64 {
+        let _ = memory.write_bytes(base + 0x84, &crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64.to_le_bytes());
+        crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64
+    } else {
+        crate::kernel::pe::IMAGE_FILE_MACHINE_AMD64
+    };
+    let stub_stride = if arm64 { 16 } else { STUB_SIZE };
     for (index, (name, thunk)) in thunks.iter().enumerate() {
         let index = index as u32;
-        let stub = 0x8000 + index * STUB_SIZE;
-        let _ = memory.write_bytes(base + stub, &export_stub(name, index, *thunk));
+        let stub = 0x8000 + index * stub_stride;
+        let _ = memory.write_bytes(base + stub, &export_stub_for(machine, name, index, *thunk));
         let _ = memory.write_u32(base + functions + 4 * index, stub);
         let _ = memory.write_u32(base + name_table + 4 * index, strings);
         let _ = memory.write_bytes(base + ordinals + 2 * index, &(index as u16).to_le_bytes());
@@ -2471,5 +2495,32 @@ mod tests {
     fn a_32_bit_process_keeps_windows_95s_kernel32_handle() {
         let (ctx, mut memory) = with_thunks(false);
         assert_eq!(module_handle(&ctx, &mut memory, "kernel32.dll"), 0xBFF7_0000);
+    }
+
+    #[test]
+    fn arm64_processes_get_16_byte_export_stubs_and_skip_native_x64() {
+        use crate::kernel::memory::{system_images64_for, KERNEL32_HANDLE64, NTDLL_HANDLE};
+        use crate::kernel::pe::{ImportName, IMAGE_FILE_MACHINE_ARM64};
+        use crate::kernel::syscall::SystemCalls;
+        use crate::win32::GuestMemory;
+
+        let (ctx, mut memory) = with_thunks(true);
+        ctx.shared.borrow_mut().arm64 = true;
+        assert!(ctx.native_x64("ucrtbase.dll", &ImportName::ByName("strlen".into())).is_none());
+        assert!(ctx.native_x64("KERNEL32.dll", &ImportName::ByName("GetLastError".into())).is_none());
+
+        for (base, _, headers) in system_images64_for(IMAGE_FILE_MACHINE_ARM64) {
+            let _ = memory.write_bytes(base, &headers);
+        }
+        super::ntdll_exports(&ctx, &mut memory);
+
+        for (base, name) in [(KERNEL32_HANDLE64, "VirtualProtect"), (NTDLL_HANDLE, "NtAllocateVirtualMemory")] {
+            let rva = export_rva(&mut memory, base, name).unwrap_or_else(|| panic!("{name} not exported"));
+            let stub = memory.read_bytes(base + rva, 16).unwrap();
+            assert_eq!(u32::from_le_bytes(stub[0..4].try_into().unwrap()), 0x5800_0050, "{name}");
+            assert_eq!(u32::from_le_bytes(stub[4..8].try_into().unwrap()), 0xD61F_0200, "{name}");
+            let target = u64::from_le_bytes(stub[8..16].try_into().unwrap());
+            assert_ne!(target, 0, "{name}");
+        }
     }
 }

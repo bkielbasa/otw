@@ -204,7 +204,7 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
         let found = dirs.iter().filter_map(|dir| find_in(dir, &dll)).find_map(|path| {
             let bytes = fs::read(&path).ok()?;
             match PeImage::parse(bytes.clone()) {
-                Ok(parsed) if parsed.is64 != image.is64 => None,
+                Ok(parsed) if parsed.is64 != image.is64 || parsed.machine != image.machine => None,
                 Ok(parsed) => Some((path, bytes, parsed.imports.iter().map(|import| import.dll.clone()).collect::<Vec<_>>())),
                 Err(_) => Some((path, bytes, Vec::new())),
             }
@@ -411,7 +411,7 @@ impl Launcher for NestedLauncher {
 #[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
-    use crate::kernel::pe::testing::pe;
+    use crate::kernel::pe::{testing::{pe, pe_for_machine}, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64};
     use crate::win32::dlls::Missing;
 
     /// A drive C: of this test's own, removed after it.
@@ -523,5 +523,58 @@ mod tests {
         let error = Vm::from_drive(b"C:\\Program Files\\App\\App.exe", b"App.exe", Rc::new(RefCell::new(SharedState::default()))).err();
         assert_eq!(error, Some(StartError::Missing(Missing::EntryPoint { dll: "MSVCP140.dll".into(), name: "_Thrd_yield".into() })));
         drop(c);
+    }
+
+    #[test]
+    fn companion_modules_skips_x64_dlls_when_loading_an_arm64_program() {
+        let arm64_exe = pe_for_machine(
+            IMAGE_FILE_MACHINE_ARM64,
+            true,
+            false,
+            &[("KERNEL32.dll", &["Sleep"]), ("MSVCP140.dll", &["_Thrd_yield"]), ("VCRUNTIME140.dll", &["memcpy"])],
+            &[],
+        );
+        let x64_msvcp = pe_for_machine(
+            IMAGE_FILE_MACHINE_AMD64,
+            true,
+            true,
+            &[("VCRUNTIME140.dll", &["memcpy"])],
+            &["_Thrd_yield"],
+        );
+        let arm64_msvcp = pe_for_machine(
+            IMAGE_FILE_MACHINE_ARM64,
+            true,
+            true,
+            &[("VCRUNTIME140.dll", &["memcpy"])],
+            &["_Thrd_yield"],
+        );
+        let arm64_vcruntime = pe_for_machine(
+            IMAGE_FILE_MACHINE_ARM64,
+            true,
+            true,
+            &[("KERNEL32.dll", &["RtlUnwindEx"])],
+            &["memcpy"],
+        );
+        let c = drive(
+            "arm64-companions",
+            &[
+                ("Program Files/App/App.exe", arm64_exe.clone()),
+                ("Program Files/App/MSVCP140.dll", x64_msvcp),
+                ("Program Files/App/VCRUNTIME140.dll", vcruntime140(true)),
+                ("WINDOWS/SYSTEM32/MSVCP140.dll", arm64_msvcp),
+                ("WINDOWS/SYSTEM32/VCRUNTIME140.dll", arm64_vcruntime),
+            ],
+        );
+        let main = PeImage::parse(arm64_exe).unwrap();
+        let found = companion_modules(&c.0.join("Program Files/App/App.exe"), &main);
+        let places: Vec<String> = found
+            .iter()
+            .map(|(name, path, bytes)| {
+                let parsed = PeImage::parse(bytes.clone()).unwrap();
+                assert_eq!(parsed.machine, IMAGE_FILE_MACHINE_ARM64);
+                format!("{name} {}", path.parent().unwrap().file_name().unwrap().to_string_lossy())
+            })
+            .collect();
+        assert_eq!(places, ["MSVCP140.dll SYSTEM32", "VCRUNTIME140.dll SYSTEM32"]);
     }
 }

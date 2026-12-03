@@ -13,6 +13,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod context64;
+pub mod context_arm64;
 #[cfg(feature = "emulator")]
 pub mod cpu;
 pub mod eh;

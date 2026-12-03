@@ -1511,6 +1511,7 @@ fn full_registers(regs: &UserRegs) -> FullRegisters {
         eflags: regs.rflags,
         mxcsr: u32::from_le_bytes(regs.fx[24..28].try_into().unwrap()),
         xmm,
+        ..FullRegisters::default()
     }
 }
 

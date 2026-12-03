@@ -1583,11 +1583,13 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             0
         }
         "ClearDepthStencilView" => {
-            // (this, view, flags, depth (the fourth argument, a float: XMM3), stencil)
+            // (this, view, flags, depth (XMM3 on x64, S0 on ARM64), stencil)
             let Some(view) = view_of(ctx, p(1)) else { return 0 };
-            let depth = f32::from_bits(memory.xmm(3) as u32);
+            let arm64 = memory.is_arm64();
+            let depth = f32::from_bits(memory.xmm(if arm64 { 0 } else { 3 }) as u32);
+            let stencil = p(if arm64 { 3 } else { 4 }) as u8;
             let mut shared = ctx.shared.borrow_mut();
-            pipeline::clear_depth_stencil(&mut shared.d3d11.resources, &view, p(2), depth, p(4) as u8);
+            pipeline::clear_depth_stencil(&mut shared.d3d11.resources, &view, p(2), depth, stencil);
             0
         }
         "GenerateMips" => {

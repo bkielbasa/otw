@@ -298,12 +298,14 @@ fn read_units(memory: &mut dyn GuestMemory, va: u64, count: usize, wide: bool) -
     }
 }
 
-fn f64_arg(memory: &mut dyn GuestMemory, index: usize) -> f64 {
-    f64::from_bits(memory.xmm(index))
+/// Floating-point argument `fp_ordinal` (`XMM` slot on x64, `D0..D7` on ARM64).
+fn f64_arg(memory: &mut dyn GuestMemory, fp_ordinal: usize) -> f64 {
+    f64::from_bits(memory.xmm(fp_ordinal))
 }
 
-fn f32_arg(memory: &mut dyn GuestMemory, index: usize) -> f32 {
-    f32::from_bits(memory.xmm(index) as u32)
+/// Single-precision argument `fp_ordinal` (`XMM` slot on x64, `S0..S7` on ARM64).
+fn f32_arg(memory: &mut dyn GuestMemory, fp_ordinal: usize) -> f32 {
+    f32::from_bits(memory.xmm(fp_ordinal) as u32)
 }
 
 // ── Character classes of the "C" locale ──────────────────────────────────
@@ -2592,16 +2594,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "ldexp" | "scalbn" => {
-            let v = f64_arg(memory, 0) * 2f64.powi(p(1) as i32);
+            let exp = p(usize::from(!memory.is_arm64())) as i32;
+            let v = f64_arg(memory, 0) * 2f64.powi(exp);
             memory.set_xmm0(v.to_bits());
             ok(0)
         }
         "scalbnf" => {
-            let v = f32_arg(memory, 0) * 2f32.powi(p(1) as i32);
+            let exp = p(usize::from(!memory.is_arm64())) as i32;
+            let v = f32_arg(memory, 0) * 2f32.powi(exp);
             memory.set_xmm0(v.to_bits() as u64);
             ok(0)
         }
         "frexp" => {
+            let out = p(usize::from(!memory.is_arm64()));
             let v = f64_arg(memory, 0);
             let (mantissa, exponent) = if v == 0.0 || !v.is_finite() {
                 (v, 0)
@@ -2610,21 +2615,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let m = v / 2f64.powi(e);
                 if m.abs() >= 1.0 { (m / 2.0, e + 1) } else if m.abs() < 0.5 { (m * 2.0, e - 1) } else { (m, e) }
             };
-            let _ = memory.write_u32(p(1), exponent as u32);
+            let _ = memory.write_u32(out, exponent as u32);
             memory.set_xmm0(mantissa.to_bits());
             ok(0)
         }
         "modf" => {
+            let out = p(usize::from(!memory.is_arm64()));
             let v = f64_arg(memory, 0);
             let whole = v.trunc();
-            let _ = memory.write_u64(p(1), whole.to_bits());
+            let _ = memory.write_u64(out, whole.to_bits());
             memory.set_xmm0(if v.is_infinite() { 0.0f64.copysign(v) } else { v - whole }.to_bits());
             ok(0)
         }
         "modff" => {
+            let out = p(usize::from(!memory.is_arm64()));
             let v = f32_arg(memory, 0);
             let whole = v.trunc();
-            let _ = memory.write_u32(p(1), whole.to_bits());
+            let _ = memory.write_u32(out, whole.to_bits());
             memory.set_xmm0((v - whole).to_bits() as u64);
             ok(0)
         }
@@ -3691,6 +3698,45 @@ mod tests {
         let args = split_command_line(&units(r#"prog.exe "a b" c\"d e\\"#));
         let text: Vec<String> = args.iter().map(|a| String::from_utf16_lossy(a)).collect();
         assert_eq!(text, ["prog.exe", "a b", "c\"d", "e\\\\"]);
+    }
+
+    #[test]
+    fn arm64_mixed_float_and_int_ucrt_calls_use_x0_after_d0() {
+        struct Arm64Mem {
+            mem: std::collections::BTreeMap<u32, u8>,
+            d0: u64,
+            out_d0: u64,
+        }
+        impl GuestMemory for Arm64Mem {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                Some((0..len as u32).map(|i| self.mem.get(&(va + i)).copied().unwrap_or(0)).collect())
+            }
+            fn write_bytes(&mut self, va: u32, data: &[u8]) -> Option<()> {
+                for (i, &b) in data.iter().enumerate() {
+                    self.mem.insert(va + i as u32, b);
+                }
+                Some(())
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.write_bytes(va, &value.to_le_bytes())
+            }
+            fn ptr_size(&self) -> u32 { 8 }
+            fn is_arm64(&self) -> bool { true }
+            fn xmm(&mut self, index: usize) -> u64 { if index == 0 { self.d0 } else { 0 } }
+            fn set_xmm0(&mut self, bits: u64) { self.out_d0 = bits; }
+        }
+
+        let ctx = ApiContext::default();
+        let mut m = Arm64Mem { mem: Default::default(), d0: 3.0f64.to_bits(), out_d0: 0 };
+        // ldexp(3.0, 4): 3.0 in D0, 4 in X0 (a[0]).
+        call(&ctx, &mut m, "ldexp", &[4, 99]).unwrap();
+        assert_eq!(f64::from_bits(m.out_d0), 48.0);
+
+        // frexp(6.0, &exp): 6.0 in D0, &exp in X0 (a[0]).
+        m.d0 = 6.0f64.to_bits();
+        call(&ctx, &mut m, "frexp", &[0x200, 0]).unwrap();
+        assert_eq!(f64::from_bits(m.out_d0), 0.75);
+        assert_eq!(m.read_u32(0x200), Some(3));
     }
 }
 

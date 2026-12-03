@@ -134,7 +134,7 @@ pub fn load_library<M: GuestMemory + ?Sized>(
     // A 64-bit process loads only 64-bit DLLs, a 32-bit one 32-bit DLLs;
     // a system DLL of the other kind is the subsystem's own. (Resources
     // are read from either, as on Windows.)
-    if image.is64 != (memory.ptr_size() == 8) && flags & AS_DATAFILE == 0 {
+    if (image.is64 != (memory.ptr_size() == 8) || image.is_arm64() != memory.is_arm64()) && flags & AS_DATAFILE == 0 {
         return kernel32::process_module_handle(ctx, &file).ok_or(193);
     }
     // Everything it needs is there, or nothing of it is loaded.
@@ -248,7 +248,7 @@ fn missing_dependency(ctx: &ApiContext, image: &PeImage) -> Option<dlls::Missing
             })));
         }
         let (_, bytes) = find_file(ctx, dll)?;
-        let found = PeImage::parse(bytes).ok().filter(|found| found.is64 == x64)?;
+        let found = PeImage::parse(bytes).ok().filter(|found| found.is64 == x64 && found.is_arm64() == image.is_arm64())?;
         Some(dlls::Found::File(found))
     })
 }

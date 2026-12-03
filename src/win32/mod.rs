@@ -904,6 +904,8 @@ pub struct SharedState {
     pub gui: GuiState,
     /// A 64-bit process (see [`x64`]).
     pub x64: bool,
+    /// An ARM64 (`0xAA64`) 64-bit process.
+    pub arm64: bool,
     /// A 32-bit program that needs Windows NT: told Windows 10
     /// (`unicode::needs_nt`).
     pub needs_nt: bool,
@@ -1078,6 +1080,7 @@ impl Default for SharedState {
         Self {
             gui: GuiState::default(),
             x64: false,
+            arm64: false,
             needs_nt: false,
             heap_next: HEAP_BASE,
             next_handle: 0x200,
@@ -1185,6 +1188,7 @@ impl SharedState {
     /// The `Rc` itself is preserved so the host GUI keeps observing it.
     pub fn reset_for_process(&mut self) {
         self.gui = GuiState::default();
+        self.arm64 = false;
         self.heap_next = HEAP_BASE;
         self.next_handle = 0x200;
         self.registered_messages = 0xC000;
@@ -1369,6 +1373,7 @@ impl ApiContext {
             shared.borrow_mut().heap.reserve(start, end);
         }
         shared.borrow_mut().x64 = image.main().is64;
+        shared.borrow_mut().arm64 = image.main().is_arm64();
         shared.borrow_mut().needs_nt = !image.main().is64 && unicode::needs_nt(image.main());
         {
             // UAC virtualization: an old 32-bit program, unelevated, that
@@ -1715,6 +1720,9 @@ impl SystemCalls for ApiContext {
     }
 
     fn native_x64(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {
+        if self.shared.borrow().arm64 {
+            return None;
+        }
         let (dll, name) = self.resolve(dll, name)?;
         let text = name.as_str()?;
         if is_ucrt(api_set_host(&dll).unwrap_or(&dll)) {

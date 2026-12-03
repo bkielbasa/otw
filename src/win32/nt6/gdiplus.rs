@@ -105,13 +105,20 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// A float argument: the first four in XMM registers, the rest on the
-/// stack (the low half of their slot).
-fn float(memory: &mut dyn GuestMemory, a: &[u64], index: usize) -> f32 {
-    if index < 4 {
-        f32::from_bits(memory.xmm(index) as u32)
+/// A float argument: on ARM64 in `S0..S7` by floating-point ordinal; on x64
+/// the first four in `XMM0..XMM3` by parameter position and the rest on the
+/// stack.
+fn float(memory: &mut dyn GuestMemory, a: &[u64], param_index: usize, fp_ordinal: usize) -> f32 {
+    if memory.is_arm64() {
+        if fp_ordinal < 8 {
+            f32::from_bits(memory.xmm(fp_ordinal) as u32)
+        } else {
+            f32::from_bits(a[8 + (fp_ordinal - 8)] as u32)
+        }
+    } else if param_index < 4 {
+        f32::from_bits(memory.xmm(param_index) as u32)
     } else {
-        f32::from_bits(a[index] as u32)
+        f32::from_bits(a[param_index] as u32)
     }
 }
 
@@ -333,12 +340,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "GdipCreateFont" => match get(ctx, p(0)) {
             // (family, em size, style, unit, &font)
             Some(Object::Family(family)) => {
-                let size = float(memory, &a, 1);
+                let size = float(memory, &a, 1, 0);
                 if !(size > 0.0) {
                     return Some(ApiOutcome::wide(INVALID_PARAMETER, count));
                 }
-                let font = new(ctx, Object::Font { family, size, style: p(2), unit: p(3) });
-                handle_out(memory, p(4), font)
+                let (style, unit, out) = if memory.is_arm64() { (p(1), p(2), p(3)) } else { (p(2), p(3), p(4)) };
+                let font = new(ctx, Object::Font { family, size, style, unit });
+                handle_out(memory, out, font)
             }
             _ => INVALID_PARAMETER,
         },
@@ -391,10 +399,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             // (font, graphics or DPI, &height): the line spacing, in the
             // graphics' unit (pixels) or at that DPI.
             Some(Object::Font { family, size, unit, .. }) => {
-                let dpi = if name == "GdipGetFontHeightGivenDPI" { float(memory, &a, 1) } else { DPI };
+                let dpi = if name == "GdipGetFontHeightGivenDPI" { float(memory, &a, 1, 0) } else { DPI };
+                let out = if name == "GdipGetFontHeightGivenDPI" && memory.is_arm64() { p(1) } else { p(2) };
                 let px = pixels(size, unit) * dpi / DPI;
                 let (em, ascent, descent) = design_units(&family);
-                put_float(memory, p(2), px * (ascent as f32 + descent as f32) / em as f32);
+                put_float(memory, out, px * (ascent as f32 + descent as f32) / em as f32);
                 OK
             }
             _ => INVALID_PARAMETER,
@@ -443,7 +452,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             _ => INVALID_PARAMETER,
         },
         "GdipSetPageUnit" | "GdipSetPageScale" => {
-            let scale = if name == "GdipSetPageScale" { float(memory, &a, 1) } else { 0.0 };
+            let scale = if name == "GdipSetPageScale" { float(memory, &a, 1, 0) } else { 0.0 };
             let mut shared = ctx.shared.borrow_mut();
             match shared.nt6.gdiplus.objects.get_mut(&p(0)) {
                 Some(Object::Graphics { page_unit, page_scale, .. }) => {
@@ -504,9 +513,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         "GdipCreatePen1" => {
             // (colour, width, unit, &pen)
-            let width = float(memory, &a, 1);
+            let width = float(memory, &a, 1, 0);
+            let out = if memory.is_arm64() { p(2) } else { p(3) };
             let pen = new(ctx, Object::Pen { color: p(0), width });
-            handle_out(memory, p(3), pen)
+            handle_out(memory, out, pen)
         }
         "GdipGetPenColor" | "GdipGetPenWidth" => match get(ctx, p(0)) {
             Some(Object::Pen { color, width }) => {
@@ -520,7 +530,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             _ => INVALID_PARAMETER,
         },
         "GdipSetPenColor" | "GdipSetPenWidth" => {
-            let width = if name == "GdipSetPenWidth" { float(memory, &a, 1) } else { 0.0 };
+            let width = if name == "GdipSetPenWidth" { float(memory, &a, 1, 0) } else { 0.0 };
             if let Some(Object::Pen { color, width: w }) = ctx.shared.borrow_mut().nt6.gdiplus.objects.get_mut(&p(0)) {
                 if name == "GdipSetPenColor" {
                     *color = p(1);
@@ -535,7 +545,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         | "GdipDrawLineI" => {
             // (graphics, brush or pen, x, y, width or x2, height or y2)
             let numbers: Vec<i32> = (2..6)
-                .map(|i| if name.ends_with('I') { a[i] as u32 as i32 } else { float(memory, &a, i).round() as i32 })
+                .map(|i| if name.ends_with('I') { a[i] as u32 as i32 } else { float(memory, &a, i, i - 2).round() as i32 })
                 .collect();
             let (Some(Object::Graphics { hdc, .. }), Some(tool)) = (get(ctx, p(0)), get(ctx, p(1))) else {
                 return Some(ApiOutcome::wide(INVALID_PARAMETER, count));
@@ -642,5 +652,46 @@ mod tests {
         assert_eq!(pixels(12.0, 2), 12.0);
         assert_eq!(colorref(0xFF11_2233), 0x0033_2211);
         assert!(call(&ctx, &mut m, "GdipDrawArc", &[]).is_none(), "not offered");
+    }
+
+    #[test]
+    fn arm64_gdiplus_reads_s_registers_separately_from_integer_arguments() {
+        struct Arm64Sparse {
+            inner: Sparse,
+            s: [f32; 8],
+        }
+        impl crate::win32::GuestMemory for Arm64Sparse {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.inner.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.inner.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.inner.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 { 8 }
+            fn is_arm64(&self) -> bool { true }
+            fn xmm(&mut self, index: usize) -> u64 {
+                self.s.get(index).copied().unwrap_or(0.0).to_bits() as u64
+            }
+        }
+
+        let (ctx, inner) = x64();
+        let mut m = Arm64Sparse { inner, s: [14.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] };
+        let _ = crate::win32::GuestMemory::write_bytes(&mut m, 0x100, &wide("Arial"));
+        assert_eq!(call(&ctx, &mut m, "GdipCreateFontFamilyFromName", &[0x100, 0, 0x200]).unwrap().wide, Some(OK));
+        let family = crate::win32::GuestMemory::read_u64(&mut m, 0x200).unwrap();
+
+        // GdipCreateFont(family=X0, emSize=S0, style=X1, unit=X2, &font=X3)
+        assert_eq!(
+            call(&ctx, &mut m, "GdipCreateFont", &[family, 1, UNIT_POINT as u64, 0x400]).unwrap().wide,
+            Some(OK)
+        );
+        let font = crate::win32::GuestMemory::read_u64(&mut m, 0x400).unwrap();
+        assert_eq!(call(&ctx, &mut m, "GdipGetFontSize", &[font, 0x410]).unwrap().wide, Some(OK));
+        assert_eq!(f32::from_bits(crate::win32::GuestMemory::read_u32(&mut m, 0x410).unwrap()), 14.0);
+        assert_eq!(call(&ctx, &mut m, "GdipGetFontStyle", &[font, 0x414]).unwrap().wide, Some(OK));
+        assert_eq!(crate::win32::GuestMemory::read_u32(&mut m, 0x414), Some(1));
     }
 }
