@@ -757,6 +757,15 @@ impl Shell {
         Some((self.program_on_drive(&program)?, arguments))
     }
 
+    /// How the user's associations open URL `url` (`https://...`, by its
+    /// scheme: the browser the user chose, else the protocol's own class):
+    /// the program and its arguments.
+    pub(super) fn url_handler(&self, url: &str) -> Option<(VolPath, String)> {
+        assoc::url_scheme(url)?;
+        let (program, arguments) = assoc::open_command(url, "open", "", &self.user_hkcu())?;
+        Some((self.program_on_drive(&program)?, arguments))
+    }
+
     /// The folder window's "Open with" for a document: the programs that
     /// open its kind, and the choice of the default.
     pub(super) fn open_with_menu(&self, path: &[String]) -> Option<Item> {

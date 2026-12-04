@@ -460,6 +460,35 @@ fn run_dialog_starts_programs_with_arguments() {
 }
 
 #[test]
+fn run_dialog_opens_a_url_in_the_default_browser() {
+    let mut f = fixture("run-url");
+    let run = |f: &mut Fixture, text: &str| {
+        f.shell.key(Key::Logo, Mods::default());
+        type_text(&mut f.shell, "run");
+        press(&mut f.shell, Key::Enter);
+        type_text(&mut f.shell, text);
+        press(&mut f.shell, Key::Enter);
+    };
+    // Nothing opens https yet: the user is told, nothing starts.
+    run(&mut f, "https://example.com/");
+    assert!(f.shell.take_launch().is_none());
+    assert_eq!(f.shell.dialog_title(), Some("https://example.com/"));
+    assert!(f.shell.dialog.as_ref().is_some_and(|d| d.lines.join(" ").contains("no program associated")));
+    press(&mut f.shell, Key::Enter);
+    // Firefox registered and chosen as the default browser (its signed
+    // UserChoice names its FirefoxURL class): the URL opens in Firefox.
+    installed_program(&f, "HKEY_LOCAL_MACHINE\\SOFTWARE", "Firefox", "C:\\ff\\firefox.exe");
+    let class = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\FirefoxURL-308046B0AF4A39CB\\shell\\open\\command";
+    crate::win32::registry::set_string(class, "", b"\"C:\\ff\\firefox.exe\" -osint -url \"%1\"");
+    let hkcu = f.shell.user_hkcu();
+    let choice = format!("{hkcu}\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice");
+    crate::win32::registry::set_string(&choice, "ProgId", b"FirefoxURL-308046B0AF4A39CB");
+    run(&mut f, "https://example.com/");
+    let launch = f.shell.take_launch().expect("Firefox starts");
+    assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\ff\\firefox.exe", "-osint -url \"https://example.com/\""));
+}
+
+#[test]
 fn programs_start_while_others_run_and_are_asked_at_shut_down() {
     let mut f = fixture("busy");
     f.shell.running = vec!["NOTEPAD.EXE".into()];

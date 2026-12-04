@@ -1966,6 +1966,14 @@ impl Shell {
         let Some(volume) = self.volume.clone() else {
             return;
         };
+        // A URL opens in the program its scheme is associated with (the
+        // default browser for http and https), as ShellExecute opens it.
+        if crate::win32::assoc::url_scheme(first).is_some() {
+            return match self.url_handler(first) {
+                Some((program, arguments)) => self.start_program(program, arguments),
+                None => self.message(first, &format!("There is no program associated with '{first}'. Install a program that opens it, or choose one in Settings, Default apps.")),
+            };
+        }
         // An unquoted path with spaces names one file or folder when it exists.
         if !text.starts_with('"') && text.contains(' ') && volume.exists(&parse_path(text)) {
             let path = volume.canonical(&parse_path(text));
