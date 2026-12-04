@@ -781,6 +781,16 @@ fn ready<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32,
     if wait.address != 0 {
         return address_changed(memory, &wait);
     }
+    if wait.messages && !memory.has_host() && ctx.shared.borrow().x64 {
+        // Headless, the script's next step is due for a thread off the CPU
+        // until a message comes, as for one waiting on it (wait_for): VLC's
+        // Qt thread waits so with no timeout, and a timed step (`t n`)
+        // brings no message (#126).
+        let due = ctx.shared.borrow().gui.script_until.is_none_or(|until| std::time::Instant::now() >= until);
+        if due {
+            crate::win32::user::feed_script(ctx);
+        }
+    }
     if wait.messages && messages_waiting(ctx, thread) {
         return true;
     }
@@ -2389,6 +2399,32 @@ mod tests {
         assert_eq!(outcome.value, 1);
         let wait = ctx.shared.borrow().sync.waits.get(&2).cloned().expect("thread 2 waits");
         assert!(wait.messages && wait.timeout == INFINITE, "{wait:?}");
+    }
+
+    #[test]
+    fn a_due_script_step_wakes_a_thread_off_the_cpu_for_its_messages() {
+        // #126: VLC's Qt thread is off the CPU in MsgWaitForMultipleObjectsEx
+        // (INFINITE) while the first thread waits for it. A timed step of
+        // the headless script (`t n`) brings no message, so the steps after
+        // it come when the thread is looked at, as a waiting thread would
+        // feed them.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut threads = Threads { memory: Flat(vec![0; 0x100], 1, 0), ctx: &ctx, waiting: vec![2], run: |_, _| ThreadRun::Waiting };
+        ctx.shared.borrow_mut().sync.waits.insert(2, Wait { messages: true, timeout: INFINITE, ..Wait::default() });
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.script = Some(["m 10 20", "d"].into_iter().map(String::from).collect());
+            shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(3600));
+        }
+        let now = ctx.shared.borrow().ticks();
+        // Not yet due: nothing for it.
+        assert!(!ready(&ctx, &mut threads, 2, now));
+        assert_eq!(ctx.shared.borrow().gui.script.as_ref().map(|s| s.len()), Some(2));
+        // Due: the steps come, the mouse moves, and it goes on.
+        ctx.shared.borrow_mut().gui.script_until = None;
+        assert!(ready(&ctx, &mut threads, 2, now));
+        assert!(!ctx.shared.borrow().gui.input.is_empty());
     }
 
     /// The running thread inside a callback the subsystem made (a window
