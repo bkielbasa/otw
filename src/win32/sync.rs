@@ -934,12 +934,12 @@ fn refresh_processes(ctx: &ApiContext) {
 /// (returns true: the call is made again when it next runs); the main
 /// thread lets the threads that can go on run first.
 pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
-    const SLICE: std::time::Duration = std::time::Duration::from_millis(15);
+    let slice = time_slice();
     {
         let mut shared = ctx.shared.borrow_mut();
         let now = std::time::Instant::now();
         let started = *shared.sync.slice_start.get_or_insert(now);
-        if now.duration_since(started) < SLICE || shared.sync.preempting {
+        if now.duration_since(started) < slice || shared.sync.preempting {
             return false;
         }
         shared.sync.slice_start = Some(now);
@@ -959,6 +959,17 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     shared.sync.preempting = false;
     shared.sync.slice_start = Some(std::time::Instant::now());
     false
+}
+
+/// How long a thread of a 64-bit process keeps the CPU before it gives it
+/// up at its next API call: 15 ms, or OTW_SLICE_MS (to shake out bugs
+/// that depend on where threads change places, #124).
+fn time_slice() -> std::time::Duration {
+    static SLICE: std::sync::OnceLock<std::time::Duration> = std::sync::OnceLock::new();
+    *SLICE.get_or_init(|| {
+        let ms = std::env::var("OTW_SLICE_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(15);
+        std::time::Duration::from_millis(ms)
+    })
 }
 
 /// How long a thread may keep the CPU inside one callback before the

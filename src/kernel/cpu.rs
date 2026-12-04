@@ -150,6 +150,9 @@ pub(crate) struct ProcessShared {
     /// that is never code (the first thread's stack), as [start, end).
     code: Mutex<Vec<(u64, u64)>>,
     data: Mutex<Vec<(u64, u64)>>,
+    /// OTW_LAST_CALLS=N: each thread's last N calls, for the log when the
+    /// process ends in a fault (#124).
+    recent: Mutex<Option<super::recent::Recent>>,
 }
 
 impl ProcessShared {
@@ -169,6 +172,7 @@ impl ProcessShared {
             live_workers: AtomicU32::new(0),
             code: Mutex::new(Vec::new()),
             data: Mutex::new(Vec::new()),
+            recent: Mutex::new(super::recent::Recent::from_env()),
         })
     }
 
@@ -1734,6 +1738,14 @@ fn read_guest_u32(uc: &Unicorn<'_, ()>, va: u32) -> Result<u32, uc_error> {
 }
 
 fn abort(state: &Rc<RefCell<RunState<'_>>>, uc: &mut Unicorn<'_, ()>, message: String) {
+    {
+        let state = state.borrow();
+        let recent = state.process.recent.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(recent) = recent.as_ref() {
+            let thread = state.running.last().copied().unwrap_or_else(|| state.process.first_thread());
+            eprintln!("[calls] {message}; the last calls:\n{}", recent.report(thread));
+        }
+    }
     state.borrow_mut().error = Some(message);
     let _ = uc.emu_stop();
 }
@@ -2556,6 +2568,17 @@ fn install_hooks<'a>(
                 );
             }
 
+            // OTW_LAST_CALLS: the call goes on this thread's list.
+            let recorded = {
+                let state = thunk_state.borrow();
+                let mut recent = state.process.recent.lock().unwrap_or_else(|p| p.into_inner());
+                recent.as_mut().map(|recent| {
+                    let thread = state.running.last().copied().unwrap_or_else(|| state.process.first_thread());
+                    let shown = &wide_args[..wide_args.len().min(4)];
+                    let what = format!("{}({shown:x?}) from {return_address:#x}", thunk_calls.describe(&entry.dll, &entry.name));
+                    (thread, recent.begin(thread, what))
+                })
+            };
             let stats_started = api_stats::enabled().then(std::time::Instant::now);
             let outcome = {
                 let mut memory = UnicornGuestMemory {
@@ -2578,6 +2601,18 @@ fn install_hooks<'a>(
             };
             if let Some(started) = stats_started {
                 api_stats::record(&thunk_calls.describe(&entry.dll, &entry.name), started.elapsed());
+            }
+            if let Some((thread, number)) = recorded {
+                let state = thunk_state.borrow();
+                let ended = match (&outcome, state.thread_signal) {
+                    (_, Some(ThreadSignal::Suspend)) => super::recent::Ended::OffCpu,
+                    (Some(outcome), _) => super::recent::Ended::Returned(outcome.wide.unwrap_or(outcome.value as u64)),
+                    (None, _) => super::recent::Ended::Running,
+                };
+                let mut recent = state.process.recent.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(recent) = recent.as_mut() {
+                    recent.end(thread, number, ended);
+                }
             }
             // A nested guest callback may have exited the process or faulted.
             {
