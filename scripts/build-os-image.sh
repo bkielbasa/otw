@@ -86,10 +86,10 @@ mkdir -p "$EXTRA/OTW"
 cp "$ROOT"/binaries/guests/*.EXE "$EXTRA/OTW/"
 # The pinned set of free fonts standing in for Windows' (scripts/fonts.manifest,
 # docs/fonts.md) in C:\WINDOWS\FONTS, their licenses in its LICENSES folder:
-# downloaded once into ~/.cache/otw/fonts (OTW_FONT_CACHE) and checked;
-# OTW_FONTS_OFFLINE=1 builds from that cache without the network.
+# committed in fonts/ (scripts/fetch-fonts.py re-creates it from the manifest).
 echo "==> fonts"
-python3 -I "$ROOT/scripts/fetch-fonts.py" --dest "$EXTRA/WINDOWS/FONTS"
+mkdir -p "$EXTRA/WINDOWS/FONTS"
+cp -R "$ROOT/fonts/." "$EXTRA/WINDOWS/FONTS/"
 # OTW_IMAGE_EXTRA_FONT_DIRS (colon-separated): more .ttf files to add.
 if [[ -n "${OTW_IMAGE_EXTRA_FONT_DIRS:-}" ]]; then
   IFS=: read -ra font_dirs <<<"$OTW_IMAGE_EXTRA_FONT_DIRS"

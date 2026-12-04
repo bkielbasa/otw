@@ -1,0 +1,105 @@
+The fonts in C:\WINDOWS\FONTS that OTW installs, their sources and licenses.
+
+LiberationSans-Regular.ttf: Liberation Sans 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationSans-Bold.ttf: Liberation Sans 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationSans-Italic.ttf: Liberation Sans 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationSans-BoldItalic.ttf: Liberation Sans 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationSerif-Regular.ttf: Liberation Serif 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationSerif-Bold.ttf: Liberation Serif 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationSerif-Italic.ttf: Liberation Serif 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationSerif-BoldItalic.ttf: Liberation Serif 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationMono-Regular.ttf: Liberation Mono 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationMono-Bold.ttf: Liberation Mono 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationMono-Italic.ttf: Liberation Mono 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+LiberationMono-BoldItalic.ttf: Liberation Mono 2.1.5, OFL-1.1 (LICENSES\Liberation.txt)
+    https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+Carlito-Regular.ttf: Carlito 1.104, OFL-1.1 (LICENSES\Carlito.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/carlito/Carlito-Regular.ttf
+Carlito-Bold.ttf: Carlito 1.104, OFL-1.1 (LICENSES\Carlito.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/carlito/Carlito-Bold.ttf
+Carlito-Italic.ttf: Carlito 1.104, OFL-1.1 (LICENSES\Carlito.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/carlito/Carlito-Italic.ttf
+Carlito-BoldItalic.ttf: Carlito 1.104, OFL-1.1 (LICENSES\Carlito.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/carlito/Carlito-BoldItalic.ttf
+Caladea-Regular.ttf: Caladea 1.001, OFL-1.1 (LICENSES\Caladea.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/caladea/Caladea-Regular.ttf
+Caladea-Bold.ttf: Caladea 1.001, OFL-1.1 (LICENSES\Caladea.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/caladea/Caladea-Bold.ttf
+Caladea-Italic.ttf: Caladea 1.001, OFL-1.1 (LICENSES\Caladea.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/caladea/Caladea-Italic.ttf
+Caladea-BoldItalic.ttf: Caladea 1.001, OFL-1.1 (LICENSES\Caladea.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/caladea/Caladea-BoldItalic.ttf
+Gelasio-Regular.ttf: Gelasio 1.008, OFL-1.1 (LICENSES\Gelasio.txt)
+    https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-Regular.ttf
+Gelasio-Bold.ttf: Gelasio 1.008, OFL-1.1 (LICENSES\Gelasio.txt)
+    https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-Bold.ttf
+Gelasio-Italic.ttf: Gelasio 1.008, OFL-1.1 (LICENSES\Gelasio.txt)
+    https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-Italic.ttf
+Gelasio-BoldItalic.ttf: Gelasio 1.008, OFL-1.1 (LICENSES\Gelasio.txt)
+    https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-BoldItalic.ttf
+selawk.ttf: Selawik 1.01, OFL-1.1 (LICENSES\Selawik.txt)
+    https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip
+selawkb.ttf: Selawik 1.01, OFL-1.1 (LICENSES\Selawik.txt)
+    https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip
+selawkl.ttf: Selawik Light 1.01, OFL-1.1 (LICENSES\Selawik.txt)
+    https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip
+selawksl.ttf: Selawik Semilight 1.01, OFL-1.1 (LICENSES\Selawik.txt)
+    https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip
+selawksb.ttf: Selawik Semibold 1.01, OFL-1.1 (LICENSES\Selawik.txt)
+    https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip
+Inconsolata-SemiExpanded.ttf: Inconsolata SemiExpanded 3.000, OFL-1.1 (LICENSES\Inconsolata.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/inconsolata/static/Inconsolata-SemiExpanded.ttf
+Inconsolata-SemiExpandedBold.ttf: Inconsolata SemiExpanded Bold 3.000, OFL-1.1 (LICENSES\Inconsolata.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/inconsolata/static/Inconsolata-SemiExpandedBold.ttf
+tahoma.ttf: Tahoma wine-10.0, LGPL-2.1-or-later (LICENSES\Wine-LGPL-2.1.txt)
+    https://gitlab.winehq.org/wine/wine/-/raw/wine-10.0/fonts/tahoma.ttf
+tahomabd.ttf: Tahoma wine-10.0, LGPL-2.1-or-later (LICENSES\Wine-LGPL-2.1.txt)
+    https://gitlab.winehq.org/wine/wine/-/raw/wine-10.0/fonts/tahomabd.ttf
+symbol.ttf: Symbol wine-10.0, LGPL-2.1-or-later (LICENSES\Wine-LGPL-2.1.txt)
+    https://gitlab.winehq.org/wine/wine/-/raw/wine-10.0/fonts/symbol.ttf
+wingding.ttf: Wingdings wine-10.0, LGPL-2.1-or-later (LICENSES\Wine-LGPL-2.1.txt)
+    https://gitlab.winehq.org/wine/wine/-/raw/wine-10.0/fonts/wingding.ttf
+DejaVuSans.ttf: DejaVu Sans 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSans-Bold.ttf: DejaVu Sans 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSans-Oblique.ttf: DejaVu Sans 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSans-BoldOblique.ttf: DejaVu Sans 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSerif.ttf: DejaVu Serif 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSerif-Bold.ttf: DejaVu Serif 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSerif-Italic.ttf: DejaVu Serif 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSerif-BoldItalic.ttf: DejaVu Serif 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSansMono.ttf: DejaVu Sans Mono 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSansMono-Bold.ttf: DejaVu Sans Mono 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSansMono-Oblique.ttf: DejaVu Sans Mono 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DejaVuSansMono-BoldOblique.ttf: DejaVu Sans Mono 2.37, Bitstream-Vera (LICENSES\DejaVu.txt)
+    https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+DroidSansFallbackFull.ttf: Droid Sans Fallback android-14.0.0_r1, Apache-2.0 (LICENSES\DroidSansFallback-Apache-2.0.txt)
+    https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/android-14.0.0_r1/data/fonts/DroidSansFallbackFull.ttf
+NanumGothic-Regular.ttf: NanumGothic 3.020, OFL-1.1 (LICENSES\NanumGothic.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/nanumgothic/NanumGothic-Regular.ttf
+NotoEmoji-Regular.ttf: Noto Emoji 3.002, OFL-1.1 (LICENSES\NotoEmoji.txt)
+    https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf
+
+tahoma.ttf and tahomabd.ttf are Wine's, based on Bitstream Vera Sans: the
+Bitstream Vera license is in DejaVu.txt.

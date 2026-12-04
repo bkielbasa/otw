@@ -8,12 +8,18 @@ text wraps, fits its buttons and lines up in columns as it does on Windows.
 
 The set is pinned in [`scripts/fonts.manifest`](../scripts/fonts.manifest):
 each source's version, upstream URL (a release, or a file at a fixed commit),
-SHA-256 and license. No font is committed to the repository.
-[`scripts/fetch-fonts.py`](../scripts/fetch-fonts.py) downloads them,
-checks the sums and installs them, with their licenses in
-`C:\WINDOWS\FONTS\LICENSES` (and an index, `LICENSES\FONTS.TXT`).
-`scripts/build-os-image.sh` runs it for every image, and so does the
-release workflow, so local and release images have the same fonts.
+SHA-256 and license. The installed set is committed in [`fonts/`](../fonts),
+exactly as `C:\WINDOWS\FONTS` gets it, with the licenses in `LICENSES`
+(and an index, `LICENSES\FONTS.TXT`), so builds, tests and the release
+workflow need no network: `scripts/build-os-image.sh` copies `fonts/` into
+every image. [`scripts/fetch-fonts.py`](../scripts/fetch-fonts.py)
+re-creates `fonts/` from the manifest: it downloads each source, checks its
+sum and installs the fonts and licenses.
+
+Every font is under a licence that allows redistributing it (SIL OFL 1.1,
+Apache 2.0, the Bitstream Vera license, and LGPL 2.1 or later for Wine's
+Tahoma, Symbol and Wingdings, whose sources are Wine's `fonts/*.sfd` at the
+pinned tag, `wine-10.0`).
 
 ## The set
 
@@ -78,9 +84,9 @@ Windows; GDI keeps the Windows ascent and descent.
 
 ## Building
 
-    scripts/fetch-fonts.py                 # into target/fonts
+    scripts/fetch-fonts.py                 # re-create fonts/ (commit it)
     scripts/fetch-fonts.py --dest DIR      # elsewhere
-    OTW_FONTS_OFFLINE=1 make image         # from the cache only
+    OTW_FONTS_OFFLINE=1 scripts/fetch-fonts.py   # from the cache only
 
 Downloads are kept in `~/.cache/otw/fonts` (`OTW_FONT_CACHE`), one folder
 per SHA-256, so a source is downloaded once; a file put into the cache by
@@ -90,7 +96,9 @@ source's name. `OTW_IMAGE_EXTRA_FONT_DIRS` adds more `.ttf` files to an
 image.
 
 To update a font, change its `source` line's version and URL, run
-`scripts/fetch-fonts.py --print-sums` and put the new sum in the manifest.
+`scripts/fetch-fonts.py --print-sums`, put the new sum in the manifest, run
+`scripts/fetch-fonts.py` and commit the manifest and `fonts/` together. A
+unit test checks that `fonts/` holds exactly the manifest's files.
 
 ## Tests
 

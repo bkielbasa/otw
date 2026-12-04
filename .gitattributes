@@ -1,0 +1,3 @@
+# OTW's committed fonts (fonts/): binary, no text diffs.
+*.ttf binary
+*.TTF binary

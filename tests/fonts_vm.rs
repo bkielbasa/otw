@@ -3,7 +3,7 @@
 //! line in each (Calibri, Cambria, Segoe UI, Consolas, Symbol, Wingdings,
 //! MS Gothic, SimSun, Malgun Gothic, Segoe UI Emoji...) as TrueType glyphs
 //! and ends with the number of characters no font had a glyph for. With
-//! OTW's set of fonts (scripts/fetch-fonts.py, in target/fonts) every
+//! OTW's set of fonts (committed in fonts/) every
 //! character has one, and every line draws.
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
@@ -19,13 +19,10 @@ const FONTS_EXE: &[u8] = include_bytes!("../binaries/guests/FONTS.EXE");
 const WM_CLOSE: u32 = 0x0010;
 
 #[test]
-#[ignore = "needs the fonts scripts/fetch-fonts.py downloads; `make test-real`"]
+#[ignore = "runs a guest program through the whole GDI path: slow; `make test-real`"]
 fn every_line_draws_in_the_font_standing_in() {
-    let fonts = std::env::var_os("OTW_FONTS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/fonts"));
-    if !fonts.join("LICENSES/FONTS.TXT").is_file() {
-        eprintln!("skipping: no fonts in {} (scripts/fetch-fonts.py)", fonts.display());
-        return;
-    }
+    let fonts = std::env::var_os("OTW_FONTS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
+    assert!(fonts.join("LICENSES/FONTS.TXT").is_file(), "no fonts in {}", fonts.display());
     // The fonts folder is read once, at the first font asked for: this
     // test is alone in its process.
     std::env::set_var("OTW_FONT_DIRS", &fonts);

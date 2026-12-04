@@ -39,11 +39,8 @@ test:
 	$(CARGO) test $(if $(strip $(FEATURES)),--features "$(strip $(FEATURES))")
 
 # The real installers (Notepad++, IE5, IrfanView) under the emulated CPU: slow,
-# for confirming a change against real software, not for every run. The fonts
-# of scripts/fonts.manifest are fetched into target/fonts first (the font
-# tests skip without them).
+# for confirming a change against real software, not for every run.
 test-real:
-	-python3 -I $(ROOT)scripts/fetch-fonts.py --quiet
 	$(CARGO) test $(if $(strip $(FEATURES)),--features "$(strip $(FEATURES))") -- --ignored
 
 fmt:

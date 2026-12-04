@@ -449,16 +449,12 @@ fn names_and_pitches_choose_a_face() {
     assert!(italic.face.style != 0 || italic.oblique);
 }
 
-/// The fonts `scripts/fetch-fonts.py` installed: OTW_FONTS_DIR, else
-/// target/fonts.
+/// OTW's committed set of fonts: OTW_FONTS_DIR, else fonts/.
 fn fetched_fonts() -> Option<std::path::PathBuf> {
     let dir = std::env::var_os("OTW_FONTS_DIR")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/fonts"));
-    if !dir.join("LICENSES").join("FONTS.TXT").is_file() {
-        eprintln!("skipping: no fonts in {} (scripts/fetch-fonts.py)", dir.display());
-        return None;
-    }
+        .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
+    assert!(dir.join("LICENSES").join("FONTS.TXT").is_file(), "no fonts in {} (scripts/fetch-fonts.py re-creates them)", dir.display());
     Some(dir)
 }
 
@@ -467,8 +463,7 @@ fn logfont(face: &str, weight: i32, italic: bool) -> LogFont {
 }
 
 #[test]
-#[ignore = "reads the fonts scripts/fetch-fonts.py downloads; `make test-real`"]
-fn the_fetched_set_parses_and_stands_in_for_windows_fonts() {
+fn the_committed_set_parses_and_stands_in_for_windows_fonts() {
     let Some(dir) = fetched_fonts() else { return };
     // Every font of the manifest is there and parses as TrueType here,
     // under the Windows family the manifest says.

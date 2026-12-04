@@ -1256,6 +1256,34 @@ mod tests {
     }
 
     #[test]
+    fn the_committed_fonts_folder_is_the_manifests_set() {
+        // fonts/ is what scripts/fetch-fonts.py installs: the manifest's fonts,
+        // its licenses in LICENSES with the index, and nothing else.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        let listed = |path: &std::path::Path| -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(path).unwrap().map(|e| e.unwrap()).filter(|e| e.file_type().unwrap().is_file()).map(|e| e.file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        let mut fonts: Vec<String> = manifest_fonts().into_iter().map(|(file, _)| file).collect();
+        fonts.sort();
+        assert_eq!(listed(&dir), fonts, "fonts/ differs from scripts/fonts.manifest: run scripts/fetch-fonts.py");
+        let mut licenses: Vec<String> = include_str!("../../scripts/fonts.manifest")
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("license "))
+            .map(|l| l.split('|').nth(3).unwrap().trim().to_string())
+            .chain(["FONTS.TXT".to_string()])
+            .collect();
+        licenses.sort();
+        assert_eq!(listed(&dir.join("LICENSES")), licenses);
+        for file in &fonts {
+            let head = std::fs::read(dir.join(file)).unwrap();
+            assert!(head.starts_with(&[0, 1, 0, 0]) || head.starts_with(b"true"), "{file}: not TrueType");
+        }
+    }
+
+    #[test]
     fn the_manifest_pins_every_source() {
         let text = include_str!("../../scripts/fonts.manifest");
         let mut sources = Vec::new();

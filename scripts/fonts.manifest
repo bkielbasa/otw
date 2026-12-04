@@ -1,7 +1,8 @@
 # The fonts on OTW's drive C: (C:\WINDOWS\FONTS): openly licensed stand-ins
 # for Windows' core fonts, pinned to an upstream release or commit with the
 # SHA-256 of what is downloaded. scripts/fetch-fonts.py fetches, checks and
-# installs them; docs/fonts.md says why each is here. No font is committed.
+# installs them into fonts/, which is committed (builds and tests read it and
+# need no network); docs/fonts.md says why each is here.
 #
 # Lines (fields separated by `|`, spaces around them ignored):
 #   source  | id | version | license (SPDX) | sha256 | url
@@ -11,7 +12,8 @@
 # `-` for a source that is the file itself.
 #
 # Updating: change a source's version/url, run
-# `scripts/fetch-fonts.py --print-sums` and copy the new sum here.
+# `scripts/fetch-fonts.py --print-sums`, copy the new sum here, run
+# `scripts/fetch-fonts.py` to re-create fonts/ and commit both.
 
 # Liberation 2.x: metric-compatible with Arial, Times New Roman, Courier New.
 source  | liberation | 2.1.5 | OFL-1.1 | 7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0 | https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz

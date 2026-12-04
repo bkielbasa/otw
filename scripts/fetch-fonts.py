@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Fetch, check and install the fonts of scripts/fonts.manifest.
 
+The installed set is committed in fonts/ (what C:\\WINDOWS\\FONTS gets), so
+builds and tests need no network; run this to re-create fonts/ after changing
+the manifest, and commit the result.
+
     scripts/fetch-fonts.py [--dest DIR] [--cache DIR] [--offline]
     scripts/fetch-fonts.py --print-sums
 
 Every source is downloaded once into the cache (OTW_FONT_CACHE, default
 ~/.cache/otw/fonts) and its SHA-256 compared with the manifest's; a wrong sum
 or a failed download stops with an error naming the source. The fonts go to
-DIR (default target/fonts), their licenses to DIR/LICENSES with an index,
+DIR (default fonts/), their licenses to DIR/LICENSES with an index,
 LICENSES/FONTS.TXT. Built from the cache, nothing is downloaded: --offline
 (or OTW_FONTS_OFFLINE=1) makes a missing file an error instead of a download.
 A file put into the cache by hand, under its URL's last part, is used when its
@@ -202,7 +206,7 @@ def print_sums(manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--manifest", default=MANIFEST)
-    parser.add_argument("--dest",default=os.path.join(ROOT, "target", "fonts"))
+    parser.add_argument("--dest", default=os.path.join(ROOT, "fonts"))
     parser.add_argument("--cache", default=os.environ.get("OTW_FONT_CACHE") or os.path.join(os.path.expanduser("~"), ".cache", "otw", "fonts"))
     parser.add_argument("--offline", action="store_true", default=os.environ.get("OTW_FONTS_OFFLINE") == "1")
     parser.add_argument("--print-sums", action="store_true")
