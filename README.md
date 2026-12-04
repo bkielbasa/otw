@@ -56,6 +56,16 @@ make os ARCH=aarch64     # boot the chosen architecture in QEMU
 
 Drive C: is a FAT32 partition named `OTW-C`, filled from `~/.otw/C` when the image is built (`OTW_DRIVE_C` to choose another folder). What programs save, download and install there stays on the disk. Running `make image` again keeps it: the kernel is replaced, OTW's own files on C: are brought up to date and new files from `~/.otw/C` are added, but nothing already on C: is removed or overwritten (`OTW_FRESH=1 make image` starts from an empty drive). It refuses while a VM is running on the image. Drive C: has 2 GiB free (`OTW_DRIVE_C_FREE`, in MiB, when the image is made anew).
 
+Before it changes anything, the update works out how much of C:'s free space it needs (new files, the growth of replaced ones, folders). If that isn't there it stops, says how much is missing, and leaves the image as it was. To make room, uninstall programs or delete downloads in OTW, or grow drive C::
+
+```sh
+OTW_DRIVE_C_GROW=2048 make image                   # update, with drive C: 2 GiB larger (set it for one run only)
+target/debug/otw-disk grow target/os/otw.img OTW-C 2048   # or grow it by itself
+target/debug/otw-disk check target/os/otw.img OTW-C       # check drive C: as fsck.fat -n would
+```
+
+Growing extends the image file and drive C:'s partition (the last one), and enlarges the FAT32 volume. Its FATs grow with it, and the files move up past them. The grown image is written next to the old one and checked (partition table, FATs, every file and folder) before it replaces it, so the host needs room for a copy while it runs.
+
 The App Center (`apps/app-center`) is put in `C:\Program Files\App Center`, with a shortcut on the desktop, when the Windows toolchain is installed: `scripts/build-app-center.sh --fetch` adds the Rust target `x86_64-pc-windows-gnullvm` and llvm-mingw (in `~/.local/share/otw-toolchain`, no root needed). Without it the image is built without the App Center (`OTW_APP_CENTER=0` leaves it out on purpose).
 
 `make os` opens a window in a desktop session; without one the screen is at `vnc://127.0.0.1:5901` (`VM_DISPLAY=gtk` or `sdl` to choose). Other settings, all in `scripts/run-os.sh`: `OS_IMAGE`, `VM_CPUS`, `VM_MEMORY`, `VM_DISK` (`nvme` or `sata`), `VM_NIC` (`e1000`, `e1000e` or `igb` for an Intel card instead of virtio), `VM_DISK2` (a second disk, such as an NTFS volume), `VM_HOSTFWD`, `VM_PCAP`, `VM_QMP`, `VM_SERIAL` (the kernel's log goes to the serial port).

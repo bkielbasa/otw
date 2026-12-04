@@ -10,7 +10,14 @@
 # kernel's partition is made again, OTW's own files on C: (C:\OTW, the
 # fonts) are brought up to date, and files from OTW_DRIVE_C that are not
 # on C: yet are added; nothing saved, downloaded or installed there is
-# lost. OTW_FRESH=1 makes the whole image anew instead.
+# lost. OTW_FRESH=1 makes the whole image anew instead. What that takes of
+# C:'s free space is worked out first: if it does not fit, the update says
+# how much is missing and stops with the image untouched.
+# OTW_DRIVE_C_GROW=<MiB> makes drive C: that much larger on this update
+# (the image file, its partition and the FAT32 volume in it; once per run:
+# don't leave it set). The grown image is written beside the old one and
+# checked before it replaces it, so it needs room on the host for a copy.
+# Or by itself: target/debug/otw-disk grow IMAGE OTW-C <MiB>.
 # Write it to a USB stick or disk for a real machine
 # (sudo dd if=target/os/otw.img of=/dev/sdX bs=4M conv=fsync status=progress)
 # and boot it with UEFI and Secure Boot off; or try it with `make os`.
@@ -138,11 +145,25 @@ except OSError:
     exit 1
   fi
   echo "==> updating $IMAGE (drive C: is kept; OTW_FRESH=1 to start anew)"
-  python3 -I "$ROOT/scripts/make-disk.py" --update "$IMAGE" "${partitions[0]}"
-  "$ROOT/target/debug/otw-disk" sync "$IMAGE" OTW-C --replace "$EXTRA"
+  DISK="$ROOT/target/debug/otw-disk"
+  # OTW's own files replace those on C:; OTW_DRIVE_C's are added.
+  groups=(--replace "$EXTRA")
   if [[ -n "$DRIVE_C" && -d "$DRIVE_C" ]]; then
-    "$ROOT/target/debug/otw-disk" sync "$IMAGE" OTW-C "$DRIVE_C"
+    groups+=("$DRIVE_C")
   fi
+  grow=()
+  if [[ -n "${OTW_DRIVE_C_GROW:-}" ]]; then
+    grow=(--grow "$OTW_DRIVE_C_GROW")
+  fi
+  # Whether it fits on drive C: (grown by OTW_DRIVE_C_GROW MiB), before
+  # anything is changed: if not, it says how much is missing and stops
+  # with the image as it was, the ESP too.
+  "$DISK" space "$IMAGE" OTW-C ${grow[@]+"${grow[@]}"} "${groups[@]}"
+  if [[ -n "${OTW_DRIVE_C_GROW:-}" ]]; then
+    "$DISK" grow "$IMAGE" OTW-C "$OTW_DRIVE_C_GROW"
+  fi
+  python3 -I "$ROOT/scripts/make-disk.py" --update "$IMAGE" "${partitions[0]}"
+  "$DISK" sync "$IMAGE" OTW-C "${groups[@]}"
   exit 0
 fi
 

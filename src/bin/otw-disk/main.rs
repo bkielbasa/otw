@@ -2,13 +2,29 @@
 //! with OTW's own FAT32 writer (what the kernel uses at run time), so a
 //! rebuilt image keeps what was saved, downloaded and installed on it.
 //!
-//!     otw-disk sync IMAGE LABEL [--replace] DIRECTORY[+DIRECTORY...]
+//!     otw-disk sync IMAGE LABEL [--replace] DIRECTORY[+DIRECTORY...]...
+//!     otw-disk space IMAGE LABEL [--grow MIB] [--replace] DIRECTORY[+DIRECTORY...]...
+//!     otw-disk grow IMAGE LABEL MIB
+//!     otw-disk check IMAGE LABEL
 //!     otw-disk link FILE TARGET [DESCRIPTION]
 //!
-//! Copies each directory's tree into partition LABEL (by its GPT name):
-//! folders and files that are not there are added; with `--replace`, files
-//! that are there with other contents are written again. Nothing on the
-//! partition is removed.
+//! `sync` copies each directory's tree into partition LABEL (by its GPT
+//! name), the groups of directories in turn: folders and files that are
+//! not there are added; with `--replace` (before a group), files that are
+//! there with other contents are written again. Nothing on the partition
+//! is removed. It works out first what it will take of the free space,
+//! and stops before writing anything if that is not there.
+//!
+//! `space` says what such a sync would take and what is free, and fails
+//! (saying what to do) if it does not fit; with `--grow`, what is free
+//! once the partition is MIB MiB larger.
+//!
+//! `grow` makes partition LABEL, the disk's last, MIB MiB larger, and the
+//! FAT32 volume in it: the image file grows and the partition table's
+//! backup moves to its new end. The grown image is checked before it takes
+//! the old one's place.
+//!
+//! `check` checks the volume as `fsck.fat -n` would.
 //!
 //! `link` writes a Windows shell link (.lnk) to TARGET (a path on the
 //! guest, `C:\...`) into the host file FILE: a desktop or Start menu
@@ -22,7 +38,11 @@ use std::sync::{Arc, Mutex};
 
 use otw_vm::fat32::{Fat32Error, Fat32FileSystem, Volume};
 
-const SECTOR: u64 = 512;
+mod gpt;
+mod grow;
+mod plan;
+
+use gpt::{Gpt, SECTOR};
 
 /// A partition of an image file, as a FAT32 volume.
 struct PartitionFile {
@@ -61,29 +81,6 @@ impl Volume for PartitionFile {
     fn flush(&self) -> Result<(), Fat32Error> {
         Ok(())
     }
-}
-
-/// The first and last sector of the GPT partition named `label`.
-fn find_partition(file: &mut File, label: &str) -> Result<(u64, u64), String> {
-    let mut header = [0u8; 92];
-    file.seek(SeekFrom::Start(SECTOR)).map_err(|e| e.to_string())?;
-    file.read_exact(&mut header).map_err(|e| e.to_string())?;
-    if &header[0..8] != b"EFI PART" {
-        return Err("no GPT partition table".into());
-    }
-    let u32_at = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
-    let u64_at = |b: &[u8], o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
-    let (entries_lba, count, size) = (u64_at(&header, 72), u32_at(&header, 80) as usize, u32_at(&header, 84) as usize);
-    let mut entries = vec![0u8; count * size];
-    file.seek(SeekFrom::Start(entries_lba * SECTOR)).map_err(|e| e.to_string())?;
-    file.read_exact(&mut entries).map_err(|e| e.to_string())?;
-    for entry in entries.chunks(size) {
-        let units: Vec<u16> = entry[56..128].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
-        if String::from_utf16_lossy(&units) == label {
-            return Ok((u64_at(entry, 32), u64_at(entry, 40)));
-        }
-    }
-    Err(format!("no partition named {label}"))
 }
 
 #[derive(Default)]
@@ -159,34 +156,151 @@ fn shortcut(target: &str, description: &str) -> Vec<u8> {
     })
 }
 
-fn run(args: &[String]) -> Result<String, String> {
-    let usage = "usage: otw-disk sync IMAGE LABEL [--replace] DIRECTORY[+DIRECTORY...]\n       otw-disk link FILE TARGET [DESCRIPTION]";
-    if let [command, file, target, rest @ ..] = args {
-        if command == "link" {
-            let description = rest.first().map(String::as_str).unwrap_or("");
-            std::fs::write(file, shortcut(target, description)).map_err(|e| format!("{file}: {e}"))?;
-            return Ok(format!("{file}: a shortcut to {target}"));
-        }
-    }
-    let [command, image, label, rest @ ..] = args else { return Err(usage.into()) };
-    if command != "sync" {
-        return Err(usage.into());
-    }
-    let replace = rest.first().is_some_and(|a| a == "--replace");
-    let [directories] = &rest[usize::from(replace)..] else { return Err(usage.into()) };
+const USAGE: &str = "usage: otw-disk sync IMAGE LABEL [--replace] DIRECTORY[+DIRECTORY...]...
+       otw-disk space IMAGE LABEL [--grow MIB] [--replace] DIRECTORY[+DIRECTORY...]...
+       otw-disk grow IMAGE LABEL MIB
+       otw-disk check IMAGE LABEL
+       otw-disk link FILE TARGET [DESCRIPTION]";
+
+/// The volume in partition `label` of `image`.
+fn open_volume(image: &str, label: &str) -> Result<Fat32FileSystem, String> {
     let mut file = OpenOptions::new().read(true).write(true).open(image).map_err(|e| format!("{image}: {e}"))?;
-    let (first, last) = find_partition(&mut file, label)?;
-    let volume = Arc::new(PartitionFile { file: Mutex::new(file), offset: first * SECTOR, size: (last + 1 - first) * SECTOR });
+    let partition = Gpt::read(&mut file).map_err(|e| format!("{image}: {e}"))?.find(label)?;
+    let volume = Arc::new(PartitionFile { file: Mutex::new(file), offset: partition.first * SECTOR, size: (partition.last + 1 - partition.first) * SECTOR });
     let mut fs = Fat32FileSystem::from_volume(volume).map_err(|e| format!("{label}: {e}"))?;
     fs.set_clock(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
-    let mut counts = Counts::default();
-    for directory in directories.split('+').filter(|d| !d.is_empty()) {
-        sync(&fs, Path::new(directory), "", replace, &mut counts)?;
+    Ok(fs)
+}
+
+/// Groups of directories, each `[--replace] DIRECTORY[+DIRECTORY...]`.
+fn groups(args: &[String]) -> Result<Vec<(Vec<String>, bool)>, String> {
+    let mut groups = Vec::new();
+    let mut replace = false;
+    for arg in args {
+        if arg == "--replace" {
+            replace = true;
+            continue;
+        }
+        groups.push((arg.split('+').filter(|d| !d.is_empty()).map(str::to_string).collect(), replace));
+        replace = false;
     }
-    Ok(format!(
-        "{label}: {} files added, {} replaced, {} kept; {} folders made",
-        counts.added, counts.replaced, counts.kept, counts.folders
+    if groups.is_empty() || replace {
+        return Err(USAGE.into());
+    }
+    Ok(groups)
+}
+
+fn mib(clusters: u64, cluster_size: u64) -> String {
+    format!("{:.1} MiB", plan::Space::mib(clusters, cluster_size))
+}
+
+/// Whether what a sync takes (`space`) fits, once grown by `grown` (MiB,
+/// clusters added); what to do if not (`smallest_growth`: the fewest MiB
+/// that add that many clusters).
+fn fits(label: &str, space: &plan::Space, grown: Option<(u64, u64)>, smallest_growth: impl Fn(u64) -> Option<u64>) -> Result<String, String> {
+    let size = space.cluster_size;
+    let free = space.free + grown.map_or(0, |(_, clusters)| clusters);
+    let after = grown.map_or(String::new(), |(mib, _)| format!(" once grown by {mib} MiB"));
+    if space.needed <= free {
+        return Ok(format!("{label}: this takes {} of the {} free{after}", mib(space.needed, size), mib(free, size)));
+    }
+    let grow_hint = match smallest_growth(space.needed - space.free) {
+        Some(at_least) => format!(
+            "or grow drive C: by at least {at_least} MiB, more to leave room for programs \
+             (e.g. OTW_DRIVE_C_GROW={} make image)",
+            at_least.max(1024)
+        ),
+        None => String::from("or grow drive C: (OTW_DRIVE_C_GROW=<MiB> make image)"),
+    };
+    Err(format!(
+        "{label}: not enough room: this needs {} and {} is free{after} ({} short).\n\
+         Nothing was changed. Make room on C: (uninstall programs, delete downloads), \
+         {grow_hint}, or start over with an empty drive C: (OTW_FRESH=1 make image).",
+        mib(space.needed, size),
+        mib(free, size),
+        mib(space.needed - free, size),
     ))
+}
+
+/// An error if a program (QEMU) holds a lock on the image.
+fn in_use(image: &str) -> Result<(), String> {
+    use std::os::fd::AsRawFd;
+    let file = OpenOptions::new().read(true).write(true).open(image).map_err(|e| format!("{image}: {e}"))?;
+    // SAFETY: lockf only tests for a lock on a descriptor owned here.
+    if unsafe { libc::lockf(file.as_raw_fd(), libc::F_TEST, 0) } != 0 {
+        return Err(format!("{image} is in use (a VM is running on it): stop it first"));
+    }
+    Ok(())
+}
+
+fn megabytes(text: &str) -> Result<u64, String> {
+    text.parse().ok().filter(|&m| m > 0).ok_or_else(|| format!("not a number of MiB: {text}"))
+}
+
+fn run(args: &[String]) -> Result<String, String> {
+    let sectors = |mib: u64| mib * (1 << 20) / SECTOR;
+    match args {
+        [command, file, target, rest @ ..] if command == "link" => {
+            let description = rest.first().map(String::as_str).unwrap_or("");
+            std::fs::write(file, shortcut(target, description)).map_err(|e| format!("{file}: {e}"))?;
+            Ok(format!("{file}: a shortcut to {target}"))
+        }
+        [command, image, label, mib] if command == "grow" => {
+            let mib = megabytes(mib)?;
+            in_use(image)?;
+            grow::grow(Path::new(image), label, sectors(mib))
+        }
+        [command, image, label] if command == "check" => {
+            let report = open_volume(image, label)?.check().map_err(|e| e.to_string())?;
+            let summary = format!(
+                "{label}: {} files, {} folders; {} clusters used, {} free, {} lost",
+                report.files, report.directories, report.used_clusters, report.free_clusters, report.lost_clusters
+            );
+            if report.problems.is_empty() {
+                Ok(summary)
+            } else {
+                Err(format!("{summary}\n  {}", report.problems.join("\n  ")))
+            }
+        }
+        [command, image, label, rest @ ..] if command == "space" => {
+            let (grow_mib, rest) = match rest {
+                [flag, mib, rest @ ..] if flag == "--grow" => (Some(megabytes(mib)?), rest),
+                _ => (None, rest),
+            };
+            let groups = groups(rest)?;
+            let space = plan::space(&open_volume(image, label)?, &groups)?;
+            let added = |mib: u64| -> Result<u64, String> {
+                let mut file = File::open(image).map_err(|e| format!("{image}: {e}"))?;
+                Ok(grow::plan(&mut file, label, sectors(mib))?.added_clusters() as u64)
+            };
+            let grown = match grow_mib {
+                Some(mib) => Some((mib, added(mib)?)),
+                None => None,
+            };
+            // The fewest MiB that add `clusters`.
+            let smallest = |clusters: u64| {
+                let start = (clusters * space.cluster_size).div_ceil(1 << 20).max(1);
+                (start..start + 64).find(|&mib| added(mib).is_ok_and(|added| added >= clusters))
+            };
+            fits(label, &space, grown, smallest)
+        }
+        [command, image, label, rest @ ..] if command == "sync" => {
+            let groups = groups(rest)?;
+            let fs = open_volume(image, label)?;
+            fits(label, &plan::space(&fs, &groups)?, None, |_| None)?;
+            let mut counts = Counts::default();
+            for (directories, replace) in &groups {
+                for directory in directories {
+                    sync(&fs, Path::new(directory), "", *replace, &mut counts)?;
+                }
+            }
+            Ok(format!(
+                "{label}: {} files added, {} replaced, {} kept; {} folders made",
+                counts.added, counts.replaced, counts.kept, counts.folders
+            ))
+        }
+        _ => Err(USAGE.into()),
+    }
 }
 
 fn main() -> ExitCode {
@@ -214,5 +328,58 @@ mod tests {
         assert_eq!(link.target, "C:\\Program Files\\App Center\\app-center-gui.exe");
         assert_eq!(link.working_dir, "C:\\Program Files\\App Center");
         assert_eq!(link.description, "App Center");
+    }
+
+    #[test]
+    fn groups_of_folders_each_with_or_without_replace() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            groups(&args(&["--replace", "extra", "c+d"])).unwrap(),
+            vec![(vec!["extra".to_string()], true), (vec!["c".to_string(), "d".to_string()], false)]
+        );
+        assert!(groups(&args(&["--replace"])).is_err());
+        assert!(groups(&[]).is_err());
+    }
+
+    #[test]
+    fn an_update_that_does_not_fit_says_by_how_much_and_what_to_do() {
+        let space = plan::Space { needed: 1000, free: 40, cluster_size: 8192 };
+        let error = fits("OTW-C", &space, None, |clusters| Some(clusters * 8192 / (1 << 20) + 1)).unwrap_err();
+        assert!(error.contains("needs 7.8 MiB and 0.3 MiB is free (7.5 MiB short)"), "{error}");
+        assert!(error.contains("Nothing was changed"), "{error}");
+        assert!(error.contains("by at least 8 MiB"), "{error}");
+        assert!(error.contains("OTW_DRIVE_C_GROW=1024 make image"), "{error}");
+        // Grown enough, it fits.
+        let fine = fits("OTW-C", &space, Some((1024, 130_000)), |_| None).unwrap();
+        assert!(fine.contains("once grown by 1024 MiB"), "{fine}");
+        assert!(fits("OTW-C", &space, Some((1, 100)), |_| None).unwrap_err().contains("once grown by 1 MiB"));
+    }
+
+    #[test]
+    fn a_sync_that_does_not_fit_writes_nothing() {
+        let path = grow::tests::image("sync-full.img", 8192, 1);
+        let image = path.to_string_lossy().into_owned();
+        let fs = open_volume(&image, "OTW-C").unwrap();
+        let free = fs.free_cluster_count().unwrap() as usize;
+        fs.write_file("/big.bin", &vec![5u8; (free - 2) * 512]).unwrap();
+        let host = gpt::tests::scratch("sync-full");
+        std::fs::remove_dir_all(&host).ok();
+        std::fs::create_dir_all(host.join("A")).unwrap();
+        std::fs::write(host.join("A/one.bin"), [1u8; 100]).unwrap();
+        std::fs::write(host.join("A/two.bin"), [2u8; 2000]).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let args: Vec<String> = ["sync", &image, "OTW-C", "--replace", &host.to_string_lossy()].iter().map(|s| s.to_string()).collect();
+        let error = run(&args).unwrap_err();
+        assert!(error.contains("not enough room"), "{error}");
+        assert_eq!(std::fs::read(&path).unwrap(), before, "the image was changed");
+        // Grown, it fits and goes through.
+        run(&["grow", &image, "OTW-C", "1"].map(String::from)).unwrap();
+        let space = run(&["space".to_string(), image.clone(), "OTW-C".into(), "--replace".into(), host.to_string_lossy().into()]).unwrap();
+        assert!(space.contains("this takes"), "{space}");
+        run(&args).unwrap();
+        let fs = open_volume(&image, "OTW-C").unwrap();
+        assert_eq!(fs.read_file("/A/two.bin").unwrap(), [2u8; 2000]);
+        assert!(run(&["check", &image, "OTW-C"].map(String::from)).unwrap().contains("0 lost"));
+        std::fs::remove_file(path).ok();
     }
 }
