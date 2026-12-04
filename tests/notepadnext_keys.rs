@@ -121,18 +121,23 @@ fn notepadnext_saves_on_ctrl_s_and_closes_on_alt_f4() {
     }
 
     // Type, Ctrl+S (with the control character the keyboard gives),
-    // the file's name in the Save As dialog, Enter; then Alt+F4.
+    // the file's name in the Save As dialog, Enter. Once that dialog has
+    // closed, type more and Alt+F4: "Save file?" comes up, Escape cancels
+    // it. Then Ctrl+S again (#136: Qt runs its shortcuts only for the window
+    // that is active again, after a common dialog and after a message box
+    // of its own), and Alt+F4 ends it.
     let saved = "C:\\Users\\admin\\Documents\\keys.txt";
     let _ = fs::remove_file(drive.join("Users/admin/Documents/keys.txt"));
     std::env::set_var("OTW_IDLE_EXIT", "60");
     let script = format!(
-        "t 30; {}t 2; kd 0x11; k 0x53 #19; ku 0x11; t 4; {}k 13 #13; t 5; kd 0x12; k 0x73; ku 0x12",
+        "t 30; {}t 2; kd 0x11; k 0x53 #19; ku 0x11; t 4; {}k 13 #13; t 5; {}t 2; kd 0x12; k 0x73; ku 0x12; t 4; k 0x1B #27; t 3; kd 0x11; k 0x53 #19; ku 0x11; t 5; kd 0x12; k 0x73; ku 0x12",
         typing("hello"),
-        typing(saved)
+        typing(saved),
+        typing("again")
     );
     let (code, idle) = run(PROGRAM, &format!("\"{PROGRAM}\""), &script);
     let text = fs::read_to_string(drive.join("Users/admin/Documents/keys.txt"));
-    assert_eq!(text.ok().as_deref(), Some("hello"), "Ctrl+S saved the document");
+    assert_eq!(text.ok().as_deref(), Some("helloagain"), "Ctrl+S saved the document, and again after Save As and a message box closed");
     assert_eq!(idle, 0, "Alt+F4 ended NotepadNext, not the end of the script");
     assert_eq!(code, 0, "NotepadNext ends cleanly");
     if !keep {
