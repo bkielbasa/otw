@@ -110,7 +110,7 @@ pub fn load_library<M: GuestMemory + ?Sized>(
 ) -> Result<u32, u32> {
     let requested = requested.trim();
     // An API set name (api-ms-win-*) is its host DLL.
-    if let Some(host) = crate::win32::api_set_host(&file_name(requested)) {
+    if let Some(host) = kernel32::api_set_module(&file_name(requested)) {
         if let Some(handle) = kernel32::process_module_handle(ctx, host) {
             return Ok(handle);
         }
@@ -423,6 +423,11 @@ pub fn proc_address<M: GuestMemory + ?Sized>(
             ImportName::ByName(name) => name.clone(),
             ImportName::Ordinal(ordinal) => format!("#{ordinal}"),
         };
+        if !kernel32::exports(dll, &name) {
+            return None;
+        }
+        // KERNELBASE's functions are KERNEL32's (the same thunks).
+        let dll = crate::win32::api_set_host(dll).unwrap_or(dll);
         // MSVCRT's variables are data, not functions.
         if memory.ptr_size() == 4 && crate::win32::msvcrt::is_msvcrt(dll) {
             if let Some(variable) = crate::win32::msvcrt::variable(ctx, memory, &name) {

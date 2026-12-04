@@ -2314,7 +2314,7 @@ mod tests {
         // (WinXP+) or WaitOnAddress/WakeByAddress (Win8+)").
         let (ctx, mut memory) = with_thunks(true);
         let synch = module_handle(&ctx, &mut memory, "api-ms-win-core-synch-l1-2-0.dll");
-        assert_eq!(synch, crate::kernel::memory::KERNEL32_HANDLE64);
+        assert_eq!(synch, crate::kernel::memory::KERNELBASE_HANDLE64);
         for name in ["WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll"] {
             assert_ne!(proc_address(&ctx, &mut memory, synch, name), 0, "{name}");
         }
@@ -2325,6 +2325,59 @@ mod tests {
         // A DLL that is not there still is not.
         assert_eq!(module_handle(&ctx, &mut memory, "no-such-library.dll"), 0);
         assert_eq!(module_handle(&ctx, &mut memory, "ext-ms-win-no-such-set-l1-1-0.dll"), 0);
+    }
+
+    #[test]
+    fn kernel32_does_not_export_wait_on_address_as_on_windows() {
+        // VLC 3's libvlccore (DllMain) looks WaitOnAddress,
+        // WakeByAddressAll and WakeByAddressSingle up in KERNEL32; only
+        // when they are missing, as on Windows, does it look up
+        // InitializeConditionVariable, which it then calls. Found, VLC
+        // called a null pointer (#126). They are KERNELBASE's, through
+        // its API set.
+        for x64 in [true, false] {
+            let (ctx, mut memory) = with_thunks(x64);
+            let kernel32 = module_handle(&ctx, &mut memory, "kernel32.dll");
+            for name in ["WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll"] {
+                ctx.shared.borrow_mut().last_error = 0;
+                assert_eq!(proc_address(&ctx, &mut memory, kernel32, name), 0, "{name} (x64: {x64})");
+                assert_eq!(ctx.shared.borrow().last_error, 127, "ERROR_PROC_NOT_FOUND");
+            }
+            // KERNEL32's other functions are there, and the condition
+            // variables VLC then looks up.
+            for name in ["InitializeConditionVariable", "SleepConditionVariableCS", "WakeAllConditionVariable", "GetTickCount"] {
+                assert_ne!(proc_address(&ctx, &mut memory, kernel32, name), 0, "{name} (x64: {x64})");
+            }
+            // KERNELBASE is a module of its own, with both kinds; its
+            // KERNEL32 functions are the same as KERNEL32's.
+            let kernelbase = module_handle(&ctx, &mut memory, "KERNELBASE.dll");
+            assert_ne!(kernelbase, 0);
+            assert_ne!(kernelbase, kernel32);
+            assert_eq!(module_handle(&ctx, &mut memory, "api-ms-win-core-synch-l1-2-0.dll"), kernelbase);
+            assert_eq!(crate::win32::kernel32::system_module_name(kernelbase), Some("KERNELBASE.dll"));
+            if x64 {
+                assert_ne!(proc_address(&ctx, &mut memory, kernelbase, "WaitOnAddress"), 0);
+            }
+            assert_eq!(proc_address(&ctx, &mut memory, kernelbase, "GetTickCount"), proc_address(&ctx, &mut memory, kernel32, "GetTickCount"));
+            // LoadLibrary of the API set: KERNELBASE too.
+            use crate::win32::GuestMemory;
+            let _ = memory.write_bytes(0x300, b"api-ms-win-core-synch-l1-2-0.dll\0");
+            let load = crate::kernel::pe::ImportName::ByName("LoadLibraryA".into());
+            assert_eq!(crate::win32::dispatch_with_memory(&ctx, &mut memory, "KERNEL32.dll", &load, &[0x300], 0).unwrap().value, kernelbase);
+        }
+    }
+
+    #[test]
+    fn kernelbase_has_headers_of_its_own_in_a_64_bit_process() {
+        use crate::kernel::memory::{system_images64, KERNEL32_HANDLE64, KERNEL32_SIZE64, KERNELBASE_HANDLE64};
+        let images = system_images64();
+        let (base, size, headers) = &images[2];
+        assert_eq!(*base, KERNELBASE_HANDLE64);
+        assert!(KERNEL32_HANDLE64 + KERNEL32_SIZE64 <= *base, "clear of KERNEL32's image");
+        assert!(u64::from(*base) + u64::from(*size) <= 1 << 32);
+        assert_eq!(&headers[..2], b"MZ");
+        let image_base = u64::from_le_bytes(headers[0x98 + 24..0x98 + 32].try_into().unwrap());
+        assert_eq!(image_base, u64::from(KERNELBASE_HANDLE64));
     }
 
     #[test]

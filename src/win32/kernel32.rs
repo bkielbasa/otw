@@ -110,6 +110,9 @@ fn system_module(name: &str) -> Option<u32> {
         // Its functions are the subsystem's (`msvcrt.rs`); programs that
         // load it themselves (UPX-packed ones) get them too.
         "msvcrt" => 0xBE6C_0000,
+        // The API sets' DLL (`api-ms-win-core-*`): KERNEL32's functions,
+        // and a few it does not export (`KERNELBASE_ONLY`).
+        "kernelbase" => KERNELBASE_HANDLE,
         _ => return None,
     })
 }
@@ -118,6 +121,7 @@ fn system_module(name: &str) -> Option<u32> {
 pub fn system_module_name(handle: u32) -> Option<&'static str> {
     Some(match handle {
         0xBFF7_0000 | crate::kernel::memory::KERNEL32_HANDLE64 => "KERNEL32.dll",
+        KERNELBASE_HANDLE | crate::kernel::memory::KERNELBASE_HANDLE64 => "KERNELBASE.dll",
         0xBFF6_0000 => "USER32.dll",
         0xBFF3_0000 => "GDI32.dll",
         0xBFEF_0000 => "ADVAPI32.dll",
@@ -257,7 +261,40 @@ pub fn system_module_handle(name: &str) -> Option<u32> {
 /// its memory pool (Firefox reads KERNEL32's headers at its handle).
 pub fn process_module_handle(ctx: &ApiContext, name: &str) -> Option<u32> {
     let handle = system_module(name)?;
-    Some(if handle == 0xBFF7_0000 && ctx.shared.borrow().x64 { crate::kernel::memory::KERNEL32_HANDLE64 } else { handle })
+    if !ctx.shared.borrow().x64 {
+        return Some(handle);
+    }
+    Some(match handle {
+        0xBFF7_0000 => crate::kernel::memory::KERNEL32_HANDLE64,
+        KERNELBASE_HANDLE => crate::kernel::memory::KERNELBASE_HANDLE64,
+        _ => handle,
+    })
+}
+
+/// KERNELBASE's handle in a 32-bit process.
+pub const KERNELBASE_HANDLE: u32 = 0xBE38_0000;
+
+/// Functions OTW serves with KERNEL32's that Windows' KERNEL32.dll does
+/// not export: only KERNELBASE.dll and its API set
+/// (`api-ms-win-core-synch-l1-2-0.dll`) have them. Programs rely on
+/// GetProcAddress(kernel32, ...) failing for them: VLC 3's libvlccore
+/// looks WaitOnAddress up in KERNEL32, and only when it is not there
+/// sets up the condition variables it then uses (#126).
+const KERNELBASE_ONLY: &[&str] = &["WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll"];
+
+/// Whether GetProcAddress finds `name` in the subsystem's DLL `dll`
+/// (as `system_module_name` names it): not KERNELBASE's own functions in
+/// KERNEL32.
+pub fn exports(dll: &str, name: &str) -> bool {
+    !(dll.eq_ignore_ascii_case("KERNEL32.dll") && KERNELBASE_ONLY.contains(&name))
+}
+
+/// The DLL an API set name (`api-ms-win-core-synch-l1-2-0.dll`) or
+/// `KERNELBASE.dll` is, for its module handle: KERNELBASE where the
+/// functions are KERNEL32's (`win32::api_set_host` names the DLL whose
+/// functions serve the calls).
+pub fn api_set_module(name: &str) -> Option<&'static str> {
+    crate::win32::api_set_host(name).map(|host| if host == "KERNEL32.dll" { "KERNELBASE.dll" } else { host })
 }
 
 /// What GetModuleFileName writes into a buffer of `size` characters, what
@@ -701,7 +738,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // parking_lot asks for) is always there: it is its host DLL.
             let api_set = || {
                 let set = requested.starts_with("api-ms-win-") || requested_base == "kernelbase";
-                set.then(|| crate::win32::api_set_host(&requested)).flatten().and_then(|host| process_module_handle(ctx, host))
+                set.then(|| api_set_module(&requested)).flatten().and_then(|host| process_module_handle(ctx, host))
             };
             match found {
                 Some(base) => ok(base),

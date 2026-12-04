@@ -27,6 +27,12 @@ pub const NTDLL_SIZE: u32 = 0x1_0000;
 pub const KERNEL32_HANDLE64: u32 = NTDLL_HANDLE + NTDLL_SIZE;
 /// The size of KERNEL32's image in a 64-bit process.
 pub const KERNEL32_SIZE64: u32 = 0x1_0000;
+/// KERNELBASE's module handle in a 64-bit process (a page of headers
+/// right above KERNEL32's image): the API sets (`api-ms-win-core-*`) are
+/// it, not KERNEL32, and it exports functions KERNEL32 does not.
+pub const KERNELBASE_HANDLE64: u32 = KERNEL32_HANDLE64 + KERNEL32_SIZE64;
+/// The size of KERNELBASE's image in a 64-bit process.
+pub const KERNELBASE_SIZE64: u32 = 0x1_0000;
 
 /// Where Windows maps KUSER_SHARED_DATA, the page of system facts every
 /// process can read (installers read the Windows version from it).
@@ -64,9 +70,14 @@ pub fn kernel32_headers() -> Vec<u8> {
 }
 
 /// The images of the subsystem's DLLs a 64-bit process has from its
-/// start, each (base, size, headers): NTDLL's and KERNEL32's.
-pub fn system_images64() -> [(u32, u32, Vec<u8>); 2] {
-    [(NTDLL_HANDLE, NTDLL_SIZE, ntdll_headers()), (KERNEL32_HANDLE64, KERNEL32_SIZE64, kernel32_headers())]
+/// start, each (base, size, headers): NTDLL's, KERNEL32's and
+/// KERNELBASE's.
+pub fn system_images64() -> [(u32, u32, Vec<u8>); 3] {
+    [
+        (NTDLL_HANDLE, NTDLL_SIZE, ntdll_headers()),
+        (KERNEL32_HANDLE64, KERNEL32_SIZE64, kernel32_headers()),
+        (KERNELBASE_HANDLE64, KERNELBASE_SIZE64, image_headers(KERNELBASE_HANDLE64, KERNELBASE_SIZE64)),
+    ]
 }
 
 /// A page of PE32+ headers for a DLL image of `size` bytes at `base`

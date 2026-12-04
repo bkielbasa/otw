@@ -3208,6 +3208,10 @@ mod kernel32_base {
                     let dll = crate::win32::kernel32::system_module_name(args[0])?;
                     // Functions of Rust-backed DLLs by name, or "#ordinal".
                     let name = requested.clone().unwrap_or_else(|| format!("#{}", args[1]));
+                    if !crate::win32::kernel32::exports(dll, &name) {
+                        return None;
+                    }
+                    let dll = api_set_host(dll).unwrap_or(dll);
                     crate::win32::kernel32::dynamic_thunk(ctx, dll, &name).or_else(|| {
                         crate::win32::nt::declared_delay_import(ctx, memory, dll, &name)
                             .then(|| crate::win32::kernel32::import_thunk(ctx, dll, &name))
