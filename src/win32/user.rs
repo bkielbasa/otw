@@ -1884,6 +1884,27 @@ pub fn find_window(gui: &GuiState, parent: u32, after: u32, class: Option<&str>,
         .unwrap_or(0)
 }
 
+/// HWND_MESSAGE, the parent of message-only windows.
+pub const HWND_MESSAGE: u32 = 0xFFFF_FFFD;
+
+/// `FindWindow` / `FindWindowEx`: the process's own windows first, then,
+/// for top-level windows (`parent` 0, or HWND_MESSAGE for message-only
+/// ones), every other process's, as Windows looks through the whole
+/// desktop: a program's second instance finds the first one's window
+/// (Firefox's remote window, #120).
+pub fn find_any_window(ctx: &ApiContext, parent: u32, after: u32, class: Option<&str>, title: Option<&str>) -> u32 {
+    let (own, me) = {
+        let shared = ctx.shared.borrow();
+        (find_window(&shared.gui, parent, after, class, title), shared.pid)
+    };
+    if own != 0 || (parent != 0 && parent != HWND_MESSAGE) {
+        return own;
+    }
+    // After one of its own windows: the others' come below them.
+    let after = if after != 0 && ctx.shared.borrow().gui.window(after).is_some() { 0 } else { after };
+    crate::win32::kobj::with(|k| k.find_top_level(me, after, parent == HWND_MESSAGE, class, title))
+}
+
 /// Parameters of `CreateWindowExA`.
 #[derive(Clone, Debug, Default)]
 pub struct CreateParams {
@@ -2057,6 +2078,17 @@ pub fn create_window<M: GuestMemory + ?Sized>(
     let thread = memory.current_thread();
     if thread != 0 {
         crate::win32::kobj::with(|k| k.set_window_thread(hwnd, thread));
+    }
+    // Other processes' FindWindow finds a top-level window (#120).
+    if !child {
+        let window = crate::win32::kobj::TopLevel {
+            hwnd,
+            pid: ctx.shared.borrow().pid,
+            class: class_record.name.clone(),
+            title: crate::win32::unicode::ansi_to_string(&params.title),
+            message_only: parent == HWND_MESSAGE,
+        };
+        crate::win32::kobj::with(|k| k.add_top_level(window));
     }
 
     // CREATESTRUCT in guest memory, in the process's layout, followed by
@@ -2896,6 +2928,9 @@ pub fn def_window_proc<M: GuestMemory + ?Sized>(
                     let mut shared = ctx.shared.borrow_mut();
                     if let Some(window) = shared.gui.window_mut(hwnd) {
                         window.title = crate::win32::unicode::ansi_to_string(&title);
+                        if window.style & WS_CHILD == 0 {
+                            crate::win32::kobj::with(|k| k.set_top_level_title(hwnd, &window.title));
+                        }
                     }
                 }
             }
@@ -2987,6 +3022,9 @@ pub fn def_window_proc<M: GuestMemory + ?Sized>(
             if let Some(window) = shared.gui.window_mut(hwnd) {
                 window.title = crate::win32::unicode::ansi_to_string(&text);
                 window.nc_dirty = true;
+                if window.style & WS_CHILD == 0 {
+                    crate::win32::kobj::with(|k| k.set_top_level_title(hwnd, &window.title));
+                }
             }
             shared.gui.dirty = true;
             1
@@ -5664,8 +5702,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             } else {
                 None
             };
-            let shared = ctx.shared.borrow();
-            ok(find_window(&shared.gui, 0, 0, class.as_deref(), title.as_deref()))
+            ok(find_any_window(ctx, 0, 0, class.as_deref(), title.as_deref()))
         }
 
         // ── Window data ──
@@ -7590,6 +7627,107 @@ mod tests {
         crate::win32::kobj::with(|k| k.add_window(unnoted, b));
         assert_eq!(window_owner(&asker, unnoted), (b, first));
         crate::win32::kobj::with(|k| k.end(b, 0));
+    }
+
+    /// A process that registered `class` (its procedure the progress
+    /// bar's, built in) and made a window of it with `style`, `parent` and
+    /// `title` on its first thread.
+    fn process_with_window(class: &str, style: u32, parent: u32, title: &str) -> (ApiContext, u32) {
+        let pid = crate::win32::kobj::with(|k| k.new_pid(1, false));
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new([(PROGRESS_PROC, "OTW_ProgressProc".to_string())].into_iter().collect()),
+            builtin: std::rc::Rc::new([("OTW_ProgressProc".to_string(), PROGRESS_PROC)].into_iter().collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().pid = pid;
+        ctx.shared.borrow_mut().gui.classes.push(crate::win32::GuestClass { name: class.into(), wndproc: PROGRESS_PROC, atom: 0xC123, ..Default::default() });
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let params = CreateParams { class: class.into(), title: title.as_bytes().to_vec(), style, parent, width: 10, height: 10, ..CreateParams::default() };
+        let hwnd = create_window(&ctx, &mut memory, params);
+        assert_ne!(hwnd, 0);
+        (ctx, hwnd)
+    }
+
+    fn another_process() -> ApiContext {
+        let asker = ApiContext::default();
+        asker.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(1, false));
+        asker
+    }
+
+    fn end_process(ctx: &ApiContext) {
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::kobj::with(|k| k.end(pid, 0));
+    }
+
+    #[test]
+    fn find_window_finds_another_processs_top_level_window_by_its_class() {
+        // Issue #120: a second firefox.exe looks for the running one's
+        // remote window, a hidden WS_CAPTION top-level window of a class
+        // named after the program and profile, with no title
+        // (FindWindowW(class, NULL)), and sends it its command line in a
+        // WM_COPYDATA. FindWindow looked only at the caller's own
+        // windows: it found none, and Firefox said the running one was
+        // not responding.
+        let class = "Firefox_Test01_RemoteWindow";
+        let (firefox, hwnd) = process_with_window(class, WS_CAPTION, 0, "");
+        let firefox_pid = firefox.shared.borrow().pid;
+        let second = another_process();
+        assert_eq!(find_any_window(&second, 0, 0, Some(class), None), hwnd);
+        assert_eq!(find_any_window(&second, 0, 0, Some(&class.to_ascii_lowercase()), None), hwnd, "class names are not case-sensitive");
+        assert_eq!(find_any_window(&second, 0, 0, Some(class), Some("")), hwnd, "with its (empty) title");
+        assert_eq!(find_any_window(&second, 0, 0, Some(class), Some("Mozilla Firefox")), 0, "the title must match too");
+        assert_eq!(find_any_window(&second, 0, 0, Some("Firefox_Other_RemoteWindow"), None), 0, "another profile's");
+        // It is that process's window: a message to it goes there.
+        assert_eq!(crate::win32::xmsg::other_process(&second, hwnd), Some(firefox_pid));
+        // FindWindowEx: not among another window's children, and none
+        // after it.
+        assert_eq!(find_any_window(&second, hwnd, 0, Some(class), None), 0);
+        assert_eq!(find_any_window(&second, 0, hwnd, Some(class), None), 0);
+        // Gone with its process.
+        end_process(&firefox);
+        assert_eq!(find_any_window(&second, 0, 0, Some(class), None), 0);
+        end_process(&second);
+    }
+
+    #[test]
+    fn find_window_prefers_the_callers_own_window_and_forgets_destroyed_ones() {
+        let class = "OTW_Shared_Class_120";
+        let (first, theirs) = process_with_window(class, WS_POPUP, 0, "Theirs");
+        let (mine_ctx, mine) = process_with_window(class, WS_POPUP, 0, "Mine");
+        assert_eq!(find_any_window(&mine_ctx, 0, 0, Some(class), None), mine, "its own window first");
+        assert_eq!(find_any_window(&mine_ctx, 0, mine, Some(class), None), theirs, "then the other process's");
+        assert_eq!(find_any_window(&first, 0, 0, Some(class), Some("Mine")), mine);
+        destroy_window_record(&mine_ctx, mine);
+        assert_eq!(find_any_window(&first, 0, 0, Some(class), Some("Mine")), 0, "destroyed");
+        end_process(&first);
+        end_process(&mine_ctx);
+    }
+
+    #[test]
+    fn find_window_passes_over_message_only_windows_and_findwindowex_hwnd_message_finds_them() {
+        let class = "OTW_MessageOnly_120";
+        let (owner, hwnd) = process_with_window(class, 0, HWND_MESSAGE, "");
+        let asker = another_process();
+        assert_eq!(find_any_window(&asker, 0, 0, Some(class), None), 0, "FindWindow does not see message-only windows");
+        assert_eq!(find_any_window(&asker, HWND_MESSAGE, 0, Some(class), None), hwnd);
+        end_process(&owner);
+        end_process(&asker);
+    }
+
+    #[test]
+    fn another_process_finds_a_window_by_the_title_it_was_given_later() {
+        let class = "OTW_Retitled_120";
+        let (owner, hwnd) = process_with_window(class, WS_POPUP, 0, "Before #120");
+        let asker = another_process();
+        assert_eq!(find_any_window(&asker, 0, 0, None, Some("Before #120")), hwnd);
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(owner.shared.borrow().pid));
+        memory.write_bytes(0x5000, b"After #120\0").unwrap();
+        def_window_proc(&owner, &mut memory, hwnd, WM_SETTEXT, 0, 0x5000);
+        assert_eq!(owner.shared.borrow().gui.window(hwnd).map(|w| w.title.clone()), Some("After #120".into()));
+        assert_eq!(find_any_window(&asker, 0, 0, None, Some("Before #120")), 0);
+        assert_eq!(find_any_window(&asker, 0, 0, None, Some("After #120")), hwnd);
+        end_process(&owner);
+        end_process(&asker);
     }
 
     #[test]

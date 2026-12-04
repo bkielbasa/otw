@@ -149,6 +149,21 @@ pub struct Job {
     pub limits: crate::win32::sandbox::job::Limits,
 }
 
+/// A top-level window as other processes see it: `FindWindow` looks
+/// through every process's top-level windows (Firefox's second instance
+/// finds the running one's remote window by its class, #120).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TopLevel {
+    pub hwnd: u32,
+    pub pid: u32,
+    pub class: String,
+    pub title: String,
+    /// A message-only window (made with HWND_MESSAGE as its parent):
+    /// `FindWindow` passes over it, `FindWindowEx(HWND_MESSAGE, ...)`
+    /// looks only among those.
+    pub message_only: bool,
+}
+
 /// A completion packet for a port of another process: (port, bytes,
 /// key, overlapped).
 pub type Packet = (u32, u32, u64, u64);
@@ -180,6 +195,10 @@ pub struct Kernel {
     /// The windows there are, each with its process and the thread that
     /// made it (0: not known yet, the process's first thread).
     windows: HashMap<u32, (u32, u32)>,
+    /// The top-level windows there are, oldest first, with what
+    /// `FindWindow` in another process looks them up by (see
+    /// [`TopLevel`]).
+    top_levels: Vec<TopLevel>,
     next_slot: u32,
     /// Window messages for windows of each process, from other processes.
     pub inbox: HashMap<u32, VecDeque<crate::win32::xmsg::Message>>,
@@ -481,6 +500,7 @@ impl Kernel {
         // What was sent to its windows goes unanswered; they are gone.
         crate::win32::xmsg::process_ended(self, pid);
         self.windows.retain(|_, (owner, _)| *owner != pid);
+        self.top_levels.retain(|w| w.pid != pid);
         // A screen mode it showed and did not keep goes with it.
         crate::win32::adapter::process_ended(pid);
         // So does what it asked SetThreadExecutionState for.
@@ -629,6 +649,40 @@ impl Kernel {
     /// A window that was destroyed.
     pub fn remove_window(&mut self, hwnd: u32) {
         self.windows.remove(&hwnd);
+        self.top_levels.retain(|w| w.hwnd != hwnd);
+    }
+
+    /// Note a top-level window for other processes' `FindWindow`.
+    pub fn add_top_level(&mut self, window: TopLevel) {
+        self.top_levels.retain(|w| w.hwnd != window.hwnd);
+        self.top_levels.push(window);
+    }
+
+    /// A top-level window's title changed.
+    pub fn set_top_level_title(&mut self, hwnd: u32, title: &str) {
+        if let Some(window) = self.top_levels.iter_mut().find(|w| w.hwnd == hwnd) {
+            window.title = title.to_string();
+        }
+    }
+
+    /// `FindWindow` / `FindWindowEx` among the top-level windows of the
+    /// processes other than `me` that run: the newest first (the top of
+    /// the z-order), after `after` when it is one of them, the class
+    /// (case-insensitive) and the title asked for, message-only windows
+    /// or the others. 0: none.
+    pub fn find_top_level(&self, me: u32, after: u32, message_only: bool, class: Option<&str>, title: Option<&str>) -> u32 {
+        let mut windows = self
+            .top_levels
+            .iter()
+            .rev()
+            .filter(|w| w.pid != me && w.message_only == message_only && self.running(w.pid) && self.windows.contains_key(&w.hwnd));
+        if after != 0 && self.top_levels.iter().any(|w| w.hwnd == after) && !windows.by_ref().any(|w| w.hwnd == after) {
+            return 0;
+        }
+        windows
+            .find(|w| class.is_none_or(|c| w.class.eq_ignore_ascii_case(c)) && title.is_none_or(|t| w.title == t))
+            .map(|w| w.hwnd)
+            .unwrap_or(0)
     }
 
     /// Whether process `pid` runs (the Linux runner's first program, 1,

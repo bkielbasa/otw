@@ -1258,8 +1258,7 @@ fn native<M: GuestMemory + ?Sized>(
                 text(args[2])
             };
             let title = text(args[3]);
-            let shared = ctx.shared.borrow();
-            crate::win32::user::find_window(&shared.gui, args[0], args[1], class.as_deref(), title.as_deref())
+            crate::win32::user::find_any_window(ctx, args[0], args[1], class.as_deref(), title.as_deref())
         }
         "SetMenuItemInfoW" => {
             // MENUITEMINFOW in the process's layout: fMask, fState, wID, dwTypeData.
