@@ -16,7 +16,7 @@ use std::{
 };
 
 #[cfg(feature = "emulator")]
-use crate::kernel::cpu::{self, RunError, RunResult};
+use crate::kernel::{cpu::{self, RunError, RunResult}, cpu_arm64};
 use crate::{
     kernel::{
         iat::Iat,
@@ -144,7 +144,12 @@ impl Vm {
     /// Execute the program until it calls `ExitProcess` or the CPU reports
     /// an error.
     pub fn run(&self) -> Result<RunResult, RunError> {
-        let result = cpu::run(&self.image, Rc::new(self.api_ctx.clone()), None);
+        let syscalls = Rc::new(self.api_ctx.clone());
+        let result = if self.image.main().is_arm64() {
+            cpu_arm64::run_arm64(&self.image, syscalls, None)
+        } else {
+            cpu::run(&self.image, syscalls, None)
+        };
         win32::registry::flush();
         result
     }
@@ -156,7 +161,12 @@ impl Vm {
         &self,
         pump: Box<dyn FnMut(bool) + 'a>,
     ) -> Result<RunResult, RunError> {
-        cpu::run(&self.image, Rc::new(self.api_ctx.clone()), Some(pump))
+        let syscalls = Rc::new(self.api_ctx.clone());
+        if self.image.main().is_arm64() {
+            cpu_arm64::run_arm64(&self.image, syscalls, Some(pump))
+        } else {
+            cpu::run(&self.image, syscalls, Some(pump))
+        }
     }
 
     #[cfg(feature = "emulator")]

@@ -382,6 +382,9 @@ ARMCPU *cpu_aarch64_init(struct uc_struct *uc)
 
     // Backward compatability to enable FULL 64bits address space.
     env->pstate = PSTATE_MODE_EL1h;
+    // OTW: enable FP/NEON (CPACR_EL1.FPEN = 3) at reset so user/EL1
+    // floating-point and SIMD instructions do not trap with EXCP_UDEF.
+    env->cp15.cpacr_el1 = 3U << 20;
 
     arm_rebuild_hflags(env);
 

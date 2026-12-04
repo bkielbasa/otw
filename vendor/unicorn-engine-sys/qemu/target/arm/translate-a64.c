@@ -2449,11 +2449,8 @@ static void gen_store_exclusive(DisasContext *s, int rd, int rt, int rt2,
                                        get_mem_index(s),
                                        MO_64 | MO_ALIGN | s->be_data);
             tcg_gen_setcond_i64(tcg_ctx, TCG_COND_NE, tmp, tmp, tcg_ctx->cpu_exclusive_val);
-        } else if (tb_cflags(s->base.tb) & CF_PARALLEL) {
-            if (!HAVE_CMPXCHG128) {
-                gen_helper_exit_atomic(tcg_ctx, tcg_ctx->cpu_env);
-                s->base.is_jmp = DISAS_NORETURN;
-            } else if (s->be_data == MO_LE) {
+        } else if ((tb_cflags(s->base.tb) & CF_PARALLEL) && HAVE_CMPXCHG128) {
+            if (s->be_data == MO_LE) {
                 gen_helper_paired_cmpxchg64_le_parallel(tcg_ctx, tmp, tcg_ctx->cpu_env,
                                                         tcg_ctx->cpu_exclusive_addr,
                                                         cpu_reg(s, rt),
@@ -2542,21 +2539,16 @@ static void gen_compare_and_swap_pair(DisasContext *s, int rs, int rt,
             tcg_gen_extr32_i64(tcg_ctx, s2, s1, cmp);
         }
         tcg_temp_free_i64(tcg_ctx, cmp);
-    } else if (tb_cflags(s->base.tb) & CF_PARALLEL) {
-        if (HAVE_CMPXCHG128) {
-            TCGv_i32 tcg_rs = tcg_const_i32(tcg_ctx, rs);
-            if (s->be_data == MO_LE) {
-                gen_helper_casp_le_parallel(tcg_ctx, tcg_ctx->cpu_env, tcg_rs,
-                                            clean_addr, t1, t2);
-            } else {
-                gen_helper_casp_be_parallel(tcg_ctx, tcg_ctx->cpu_env, tcg_rs,
-                                            clean_addr, t1, t2);
-            }
-            tcg_temp_free_i32(tcg_ctx, tcg_rs);
+    } else if ((tb_cflags(s->base.tb) & CF_PARALLEL) && HAVE_CMPXCHG128) {
+        TCGv_i32 tcg_rs = tcg_const_i32(tcg_ctx, rs);
+        if (s->be_data == MO_LE) {
+            gen_helper_casp_le_parallel(tcg_ctx, tcg_ctx->cpu_env, tcg_rs,
+                                        clean_addr, t1, t2);
         } else {
-            gen_helper_exit_atomic(tcg_ctx, tcg_ctx->cpu_env);
-            s->base.is_jmp = DISAS_NORETURN;
+            gen_helper_casp_be_parallel(tcg_ctx, tcg_ctx->cpu_env, tcg_rs,
+                                        clean_addr, t1, t2);
         }
+        tcg_temp_free_i32(tcg_ctx, tcg_rs);
     } else {
         TCGv_i64 d1 = tcg_temp_new_i64(tcg_ctx);
         TCGv_i64 d2 = tcg_temp_new_i64(tcg_ctx);

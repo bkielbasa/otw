@@ -14,8 +14,8 @@ path = "src/main.rs"
 required-features = ["emulator"]
 
 [dependencies]
-# x86-only CPU backend for the VM. Other architectures are not needed yet.
-unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86"], optional = true }
+# x86/x64 and ARM64 CPU backends for the VM.
+unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86", "arch_aarch64"], optional = true }
 # Local time for the taskbar clock.
 libc = { version = "0.2", optional = true }
 # Hash maps without std (the bare-metal build).

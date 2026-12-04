@@ -227,7 +227,15 @@ void resume_all_vcpus(struct uc_struct* uc)
         uc_exit_invalidate_iter((gpointer)&uc->exits[uc->nested_level - 1], NULL, (gpointer)uc);
     }
 
-    cpu->created = false;
+    if (uc->nested_level > 1) {
+        // OTW: an inner uc_emu_start stopping at its exit address (DISAS_WFI
+        // on AArch64) sets cpu->halted = 1; restore running state for the
+        // outer emulation level.
+        cpu->halted = 0;
+        cpu->created = true;
+    } else {
+        cpu->created = false;
+    }
 }
 
 void vm_start(struct uc_struct* uc)

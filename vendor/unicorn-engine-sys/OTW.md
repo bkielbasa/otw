@@ -8,9 +8,25 @@ shared host memory, and so that hooks can run guest code:
   `CF_PARALLEL` once `otw_set_parallel_cpus(1)` was called, so locked
   instructions (`lock cmpxchg`, `lock xadd`, ...) are translated to host atomic
   operations instead of plain loads and stores.
-- `qemu/target/i386/mem_helper.c`: `cmpxchg16b` without 128-bit host atomics
-  falls back to the unlocked helper instead of an atomic-step exit Unicorn does
+- `qemu/configure`: use compiler-builtin `__atomic_*_n` / `__atomic_fetch_add`
+  in the 64-bit atomics probe instead of undeclared libatomic `__atomic_*_8`
+  calls rejected by Clang 16+, so `CONFIG_ATOMIC64` is enabled and 64-bit guest
+  atomics (`stxr`/`cas`/`lock cmpxchgq`) do not spin on `EXCP_ATOMIC` under
+  `CF_PARALLEL`.
+- `qemu/target/i386/mem_helper.c`, `qemu/target/arm/translate-a64.c`:
+  `cmpxchg16b` and AArch64 128-bit `stlxp`/`casp` without 128-bit host atomics
+  fall back to the unlocked helpers instead of an atomic-step exit Unicorn does
   not implement.
+- `qemu/target/arm/cpu64.c`, `qemu/target/arm/unicorn_aarch64.c`: enable
+  `CPACR_EL1.FPEN = 3` at AArch64 CPU reset and rebuild `hflags` when
+  `UC_ARM64_REG_CPACR_EL1` is written so NEON/FP instructions do not trap.
+- `qemu/accel/tcg/cpu-exec.c`, `qemu/softmmu/cpus.c`,
+  `qemu/include/tcg/tcg-apple-jit.h`: clear `cpu->exception_index` before
+  `UC_HOOK_INTR` callbacks, clear `cpu->halted` when returning from a nested
+  `uc_emu_start`, and keep `uc->current_executable` synchronized with
+  `jit_write_protect(executable)` in `JIT_CALLBACK_GUARD`, so AArch64 `svc`
+  hooks can call guest callbacks (`call_guest_wide`) and flush TBs nested
+  without Apple Silicon `MAP_JIT` APRR state drifting (`SIGBUS`).
 
 - `qemu/accel/tcg/atomic_template.h`: the exchange helpers (`xchg`, and so
   every `xchg` with memory) and the min/max read-modify-write helpers use host

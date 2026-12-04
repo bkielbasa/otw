@@ -403,18 +403,21 @@ static inline bool cpu_handle_exception(CPUState *cpu, int *ret)
         env->nip += 4;
 #endif
         // Unicorn: call registered interrupt callbacks
+        // OTW: clear exception_index before invoking UC_HOOK_INTR so nested
+        // uc_emu_start inside an SVC/interrupt hook does not re-fire it.
+        int intno = cpu->exception_index;
+        cpu->exception_index = -1;
         catched = false;
         HOOK_FOREACH_VAR_DECLARE;
         HOOK_FOREACH(uc, hook, UC_HOOK_INTR) {
             if (hook->to_delete) {
                 continue;
             }
-            JIT_CALLBACK_GUARD(((uc_cb_hookintr_t)hook->callback)(uc, cpu->exception_index, hook->user_data));
+            JIT_CALLBACK_GUARD(((uc_cb_hookintr_t)hook->callback)(uc, intno, hook->user_data));
             catched = true;
         }
         // Unicorn: If un-catched interrupt, stop executions.
         if (!catched) {
-            // printf("AAAAAAAAAAAA\n"); qq
             if (uc->invalid_error == UC_ERR_OK) {
                 uc->invalid_error = UC_ERR_EXCEPTION;
             }
@@ -422,8 +425,6 @@ static inline bool cpu_handle_exception(CPUState *cpu, int *ret)
             *ret = EXCP_HLT;
             return true;
         }
-
-        cpu->exception_index = -1;
     }
 
     *ret = EXCP_INTERRUPT;

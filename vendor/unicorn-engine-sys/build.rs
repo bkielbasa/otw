@@ -166,6 +166,10 @@ fn watch_source_files() {
         "cargo:rerun-if-changed={}",
         project_root.join("list.c").display()
     );
+    println!(
+        "cargo:rerun-if-changed={}",
+        project_root.join("qemu/configure").display()
+    );
 
     // Directories to watch for changes
     let watch_dirs = vec!["qemu", "include", "bindings", "glib_compat"];

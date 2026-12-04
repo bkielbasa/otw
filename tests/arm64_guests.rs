@@ -1,0 +1,302 @@
+//! Host integration tests running native 64-bit ARM64 Windows (`0xAA64` PE32+)
+//! guests and `app-center.exe` on Unicorn `Arch::ARM64`.
+
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    rc::Rc,
+    sync::Once,
+};
+
+use otw_vm::{
+    kernel::pe::{PeArch, PeImage},
+    session::Session,
+    vm::{companion_modules, Vm},
+    win32::{GuestMessage, SharedState},
+};
+
+const WM_CLOSE: u32 = 0x0010;
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn ensure_arm64_guests() -> PathBuf {
+    static BUILD: Once = Once::new();
+    let root = repo_root();
+    let out = root.join("target/os/guests-aarch64");
+    BUILD.call_once(|| {
+        let needed = [
+            "HELLO64.EXE",
+            "SEH64.EXE",
+            "THREADS64.EXE",
+            "GLTRI.EXE",
+            "FONTS.EXE",
+            "DEPNX.EXE",
+        ];
+        if needed.iter().all(|name| out.join(name).is_file()) {
+            return;
+        }
+        let status = Command::new("bash")
+            .arg(root.join("scripts/build-arm64-guests.sh"))
+            .arg(&out)
+            .status()
+            .expect("invoke scripts/build-arm64-guests.sh");
+        assert!(status.success(), "scripts/build-arm64-guests.sh failed: {status}");
+    });
+    out
+}
+
+fn ensure_arm64_app_center() -> PathBuf {
+    static BUILD: Once = Once::new();
+    let root = repo_root();
+    let dir = root.join("apps/app-center/target/aarch64-pc-windows-gnullvm/release");
+    BUILD.call_once(|| {
+        if dir.join("app-center.exe").is_file() && dir.join("libunwind.dll").is_file() {
+            return;
+        }
+        let status = Command::new("bash")
+            .arg(root.join("scripts/build-app-center.sh"))
+            .env("ARCH", "aarch64")
+            .status()
+            .expect("invoke scripts/build-app-center.sh");
+        assert!(status.success(), "scripts/build-app-center.sh failed: {status}");
+    });
+    dir
+}
+
+fn load_guest(name: &str) -> PeImage {
+    let path = ensure_arm64_guests().join(name);
+    let bytes = fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let image = PeImage::parse(bytes).unwrap_or_else(|e| panic!("parse {}: {e}", path.display()));
+    assert_eq!(image.arch(), Some(PeArch::Arm64), "{name} must be ARM64 PE32+");
+    assert!(image.is_arm64());
+    image
+}
+
+fn capture_stdout_file(tag: &str, shared: &Rc<RefCell<SharedState>>) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("otw-arm64-{tag}-{}.out", std::process::id()));
+    let _ = fs::remove_file(&path);
+    let file = fs::File::create(&path).expect("create stdout capture file");
+    let mut state = shared.borrow_mut();
+    let handle = 0x540;
+    state.files.insert(handle, file);
+    state.std_handles[1] = handle;
+    path
+}
+
+#[test]
+fn hello64_arm64_relocates_prints_and_shows_messagebox() {
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    let image = load_guest("HELLO64.EXE");
+    assert_eq!(image.preferred_base, 0x1_4000_0000);
+    assert_eq!(image.image_base, 0x0040_0000, "ARM64 PE32+ relocated below 4 GiB");
+
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    let out_path = capture_stdout_file("hello64", &shared);
+    let vm = Vm::with_modules_shared(
+        vec![("HELLO64.EXE".to_owned(), image)],
+        shared,
+        "HELLO64.EXE".to_owned(),
+    )
+    .expect("map HELLO64.EXE");
+    let result = vm.run().expect("run HELLO64.EXE");
+    let stdout = fs::read_to_string(&out_path).unwrap_or_default();
+    let _ = fs::remove_file(&out_path);
+
+    assert_eq!(stdout, "Hello from a 64-bit program on OTW!\r\n");
+    assert_eq!(result.exit_code, 41);
+}
+
+#[test]
+fn seh64_arm64_unwinds_software_and_hardware_exceptions() {
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    let image = load_guest("SEH64.EXE");
+    let vm = Vm::new(image).expect("map SEH64.EXE");
+    let result = vm.run().expect("run SEH64.EXE");
+    assert_eq!(result.exit_code, 0x1234);
+}
+
+#[test]
+fn threads64_arm64_runs_parallel_threads() {
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    std::env::set_var("OTW_PARALLEL_THREADS", "1");
+    let image = load_guest("THREADS64.EXE");
+    let vm = Vm::new(image).expect("map THREADS64.EXE");
+    let result = vm.run().expect("run THREADS64.EXE");
+    assert_eq!(result.exit_code, 0);
+}
+
+#[test]
+fn gltri_and_fonts_arm64_render_frames() {
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    if std::env::var_os("OTW_FONT_DIRS").is_none() {
+        let candidate_dirs: Vec<PathBuf> = [
+            repo_root().join("target/fonts"),
+            PathBuf::from("/System/Library/Fonts/Supplemental"),
+            PathBuf::from("/System/Library/Fonts"),
+            PathBuf::from("/usr/share/fonts"),
+            repo_root().join("binaries/fonts"),
+        ]
+        .into_iter()
+        .filter(|p| p.is_dir())
+        .collect();
+        if let Ok(joined) = std::env::join_paths(&candidate_dirs) {
+            std::env::set_var("OTW_FONT_DIRS", joined);
+        }
+    }
+
+    // 1. GLTRI.EXE: OpenGL triangle & quads rendered via AAPCS64 float/double ABI.
+    {
+        let gltri = load_guest("GLTRI.EXE");
+        let session = Session::new();
+        let pid = session
+            .spawn("GLTRI.EXE", (1024, 700), move |shared| {
+                shared.borrow_mut().gui.script =
+                    Some(["w 2"].into_iter().map(String::from).collect());
+                Vm::with_modules_shared(
+                    vec![("GLTRI.EXE".to_owned(), gltri)],
+                    shared,
+                    "GLTRI.EXE".to_owned(),
+                )
+                .map_err(|e| e.to_string())
+            })
+            .expect("spawn GLTRI.EXE");
+        for _ in 0..8 {
+            session.run_programs();
+        }
+        let program = session.program(pid).expect("GLTRI.EXE running");
+        let hwnd = {
+            let shared = program.shared.borrow();
+            let window = shared
+                .gui
+                .windows
+                .iter()
+                .find(|w| w.title == "OpenGL test")
+                .expect("OpenGL test window");
+            let surface = shared.gdi.surfaces.get(&window.hwnd).expect("GLTRI surface");
+            let non_black = surface.pixels.iter().filter(|&&p| (p & 0xFF_FFFF) != 0).count();
+            assert!(non_black > 1000, "GLTRI non-black pixels: {non_black}");
+            let count = |rgb: u32| surface.pixels.iter().filter(|&&p| p == rgb).count();
+            for (what, rgb) in [
+                ("clear", 0x00_0080),
+                ("yellow", 0xFF_FF00),
+                ("white", 0xFF_FFFF),
+                ("magenta", 0xFF_00FF),
+                ("green", 0x00_FF00),
+            ] {
+                assert!(count(rgb) > 20, "GLTRI {what} ({rgb:06x}): {}", count(rgb));
+            }
+            window.hwnd
+        };
+        program.shared.borrow_mut().gui.enqueue(GuestMessage {
+            hwnd,
+            message: WM_CLOSE,
+            wparam: 0,
+            lparam: 0,
+        });
+        for _ in 0..8 {
+            session.run_programs();
+        }
+        let exits = session.take_exits();
+        assert_eq!(exits.len(), 1);
+        assert_eq!(exits[0].result.as_ref().map(|r| r.exit_code), Ok(0));
+    }
+
+    // 2. FONTS.EXE: GDI TrueType glyph rendering on ARM64.
+    {
+        let fonts = load_guest("FONTS.EXE");
+        let session = Session::new();
+        let pid = session
+            .spawn("FONTS.EXE", (1024, 768), move |shared| {
+                shared.borrow_mut().gui.script =
+                    Some(["w 2"].into_iter().map(String::from).collect());
+                Vm::with_modules_shared(
+                    vec![("FONTS.EXE".to_owned(), fonts)],
+                    shared,
+                    "FONTS.EXE".to_owned(),
+                )
+                .map_err(|e| e.to_string())
+            })
+            .expect("spawn FONTS.EXE");
+        for _ in 0..8 {
+            session.run_programs();
+        }
+        let program = session.program(pid).expect("FONTS.EXE running");
+        {
+            let shared = program.shared.borrow();
+            let window = shared
+                .gui
+                .windows
+                .iter()
+                .find(|w| w.title == "Fonts")
+                .expect("Fonts window");
+            let surface = shared.gdi.surfaces.get(&window.hwnd).expect("Fonts surface");
+            let non_black = surface.pixels.iter().filter(|&&p| (p & 0xFF_FFFF) != 0).count();
+            assert!(non_black > 10_000, "FONTS non-black pixels: {non_black}");
+        }
+        {
+            let mut shared = program.shared.borrow_mut();
+            shared.gui.quit = true;
+            shared.gui.quit_code = 0;
+        }
+        for _ in 0..8 {
+            session.run_programs();
+        }
+        let exits = session.take_exits();
+        assert_eq!(exits.len(), 1);
+        assert_eq!(exits[0].result.as_ref().map(|r| r.exit_code), Ok(0));
+    }
+}
+
+#[test]
+fn depnx_arm64_blocks_executing_heap_data() {
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    let depnx = load_guest("DEPNX.EXE");
+    assert!(depnx.wants_dep());
+    let vm = Vm::new(depnx).expect("map DEPNX.EXE");
+    let result = vm.run().expect("DEPNX.EXE terminates via unhandled DEP fault");
+    assert_eq!(result.exit_code, 0xC000_0005);
+}
+
+#[test]
+fn app_center_cli_arm64_prints_help() {
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    let dir = ensure_arm64_app_center();
+    let exe_path = dir.join("app-center.exe");
+    let exe_bytes = fs::read(&exe_path).expect("read app-center.exe");
+    let exe_image = PeImage::parse(exe_bytes).expect("parse app-center.exe");
+    assert!(exe_image.is_arm64());
+
+    let unwind_bytes = fs::read(dir.join("libunwind.dll")).expect("read libunwind.dll");
+    let unwind_image = PeImage::parse(unwind_bytes).expect("parse libunwind.dll");
+    assert!(unwind_image.is_arm64(), "libunwind.dll must be ARM64 PE32+");
+
+    let mut inputs = vec![("app-center.exe".to_owned(), exe_image)];
+    for (dll_name, _, dll_bytes) in companion_modules(Path::new(&exe_path), &inputs[0].1) {
+        let dll = PeImage::parse(dll_bytes)
+            .unwrap_or_else(|e| panic!("parse companion {dll_name}: {e}"));
+        assert!(dll.is_arm64(), "companion {dll_name} must be ARM64");
+        inputs.push((dll_name, dll));
+    }
+
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    let out_path = capture_stdout_file("app-center-help", &shared);
+    let vm = Vm::with_modules_shared(
+        inputs,
+        shared,
+        "\"C:\\WINDOWS\\SYSTEM32\\app-center.exe\" --help".to_owned(),
+    )
+    .expect("map app-center.exe");
+    vm.set_program_path(b"C:\\WINDOWS\\SYSTEM32\\app-center.exe");
+
+    let result = vm.run().expect("run app-center.exe --help");
+    let stdout = fs::read_to_string(&out_path).unwrap_or_default();
+    let _ = fs::remove_file(&out_path);
+
+    assert_eq!(result.exit_code, 0);
+    assert!(stdout.contains("Usage:"), "expected usage in stdout, got: {stdout:?}");
+    assert!(stdout.contains("app-center search"), "expected subcommands in stdout, got: {stdout:?}");
+}

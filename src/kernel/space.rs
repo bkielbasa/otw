@@ -613,8 +613,12 @@ impl AddressSpace {
                 // Unicorn also looks at the page before a block it ends a
                 // run at: only the block's own page (and the next, for an
                 // instruction across) is the program's code.
-                let pc = uc.reg_read(unicorn_engine::RegisterX86::RIP).unwrap_or(0);
-                let pc = if pc == 0 { uc.reg_read(unicorn_engine::RegisterX86::EIP).unwrap_or(0) } else { pc };
+                let pc = if uc.get_arch() == unicorn_engine::Arch::ARM64 {
+                    uc.reg_read(unicorn_engine::RegisterARM64::PC).unwrap_or(0)
+                } else {
+                    let rip = uc.reg_read(unicorn_engine::RegisterX86::RIP).unwrap_or(0);
+                    if rip == 0 { uc.reg_read(unicorn_engine::RegisterX86::EIP).unwrap_or(0) } else { rip }
+                };
                 let block = pc & !0xFFF;
                 if page != block && page != block + 0x1000 {
                     runs = true;
@@ -626,7 +630,10 @@ impl AddressSpace {
             if trace {
                 eprintln!("[dep] tlb {address:#x} {access:?} runs {runs} gen {} ranges {}", copy.0, copy.1.len());
             }
-            Some(unicorn_engine::TlbEntry { paddr: page, perms: if runs { EXECUTE } else { DATA } })
+            // Unicorn passes `address` pre-masked with `TARGET_PAGE_MASK`
+            // (4 KiB on x86, 1 KiB on ARM64), so `paddr` must keep `address`
+            // rather than 4 KiB `page` to preserve 1:1 sub-page identity.
+            Some(unicorn_engine::TlbEntry { paddr: address, perms: if runs { EXECUTE } else { DATA } })
         })?;
         Ok(Some(denied))
     }

@@ -1954,7 +1954,14 @@ pub fn run<'a>(
 /// A loaded program with its own CPU. [`Process::resume`] runs it until it
 /// exits or, when yielding is enabled, until it waits for messages with
 /// nothing to do; the next `resume` continues where it stopped.
-pub struct Process<'a> {
+pub struct Process<'a>(ProcessBackend<'a>);
+
+enum ProcessBackend<'a> {
+    X86(X86Process<'a>),
+    Arm64(super::cpu_arm64::Process<'a>),
+}
+
+struct X86Process<'a> {
     uc: Unicorn<'a, ()>,
     state: Rc<RefCell<RunState<'a>>>,
     code_trace: Rc<RefCell<VecDeque<String>>>,
@@ -1963,7 +1970,7 @@ pub struct Process<'a> {
     started: bool,
 }
 
-impl Drop for Process<'_> {
+impl Drop for X86Process<'_> {
     fn drop(&mut self) {
         // The subsystem tells what it noticed (`SystemCalls::ended`).
         let subsystem = self.state.borrow().subsystem.clone();
@@ -1989,13 +1996,26 @@ impl<'a> Process<'a> {
         pump: Option<Box<dyn FnMut(bool) + 'a>>,
         can_yield: bool,
     ) -> Result<Self, RunError> {
+        if image.main().is_arm64() {
+            return super::cpu_arm64::Process::new(image, syscalls, pump, can_yield)
+                .map(|p| Self(ProcessBackend::Arm64(p)));
+        }
         let process = build(image, syscalls, pump)?;
         process.state.borrow_mut().can_yield = can_yield;
-        Ok(process)
+        Ok(Self(ProcessBackend::X86(process)))
     }
 
     /// Run until the program exits (`Some`) or yields (`None`).
     pub fn resume(&mut self) -> Result<Option<RunResult>, RunError> {
+        match &mut self.0 {
+            ProcessBackend::X86(process) => process.resume(),
+            ProcessBackend::Arm64(process) => process.resume(),
+        }
+    }
+}
+
+impl<'a> X86Process<'a> {
+    fn resume(&mut self) -> Result<Option<RunResult>, RunError> {
         // In the system for this process (the lock is given up while its
         // guest code runs).
         let lock = self.state.borrow().process.lock.clone();
@@ -2915,7 +2935,7 @@ fn build<'a>(
     process: &Image,
     syscalls: Rc<dyn SystemCalls>,
     pump: Option<Box<dyn FnMut(bool) + 'a>>,
-) -> Result<Process<'a>, RunError> {
+) -> Result<X86Process<'a>, RunError> {
     let image = process.main();
     let iat = &process.iat;
 
@@ -3283,7 +3303,7 @@ fn build<'a>(
     if let Err(error) = uc.reg_write(Reg::EIP, image.entry_va() as u64) {
         return Err(RunError::Unicorn("resetting entry EIP", error));
     }
-    Ok(Process {
+    Ok(X86Process {
         uc,
         state,
         code_trace,

@@ -118,6 +118,7 @@ static inline void jit_write_protect(int enabled)
     assert_executable(executable);                  \
     x;                                              \
     jit_write_protect(executable);                  \
+    uc->current_executable = executable;            \
 }                                                   \
 
 
@@ -127,6 +128,7 @@ static inline void jit_write_protect(int enabled)
     assert_executable(executable);                      \
     var = x;                                            \
     jit_write_protect(executable);                      \
+    uc->current_executable = executable;                \
 }                                                       \
 
 

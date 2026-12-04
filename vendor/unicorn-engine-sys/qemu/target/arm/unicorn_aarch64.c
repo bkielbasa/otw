@@ -342,6 +342,7 @@ uc_err reg_write(void *_env, int mode, unsigned int regid, const void *value,
         case UC_ARM64_REG_CPACR_EL1:
             CHECK_REG_TYPE(uint32_t);
             env->cp15.cpacr_el1 = *(uint32_t *)value;
+            arm_rebuild_hflags(env);
             break;
         case UC_ARM64_REG_TPIDR_EL0:
             CHECK_REG_TYPE(uint64_t);
