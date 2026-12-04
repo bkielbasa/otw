@@ -43,9 +43,14 @@ pub struct Task {
     /// The program's address space and thread block while it runs program
     /// code (0: the kernel's).
     pub cr3: u64,
+    #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
     pub fs_base: u64,
+    #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
     pub gs_base: u64,
+    #[cfg_attr(target_arch = "x86_64", allow(dead_code))]
+    pub teb: u64,
     /// 32-bit program code: FS holds a data selector.
+    #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
     pub compat: bool,
     /// What kernel work it does, for OTW_PROFILE (`profile::tag`; 0: none).
     pub tag: usize,
@@ -84,6 +89,7 @@ fn new_task(stack: Option<Box<[u8]>>) -> *mut Task {
         cr3: 0,
         fs_base: 0,
         gs_base: 0,
+        teb: 0,
         compat: false,
         tag: 0,
         pid: 0,
@@ -93,6 +99,16 @@ fn new_task(stack: Option<Box<[u8]>>) -> *mut Task {
 /// The running task.
 pub fn current() -> &'static mut Task {
     unsafe { &mut *CURRENT[cpu()].load(Ordering::SeqCst) }
+}
+
+#[cfg_attr(target_arch = "x86_64", allow(dead_code))]
+pub fn current_teb() -> u64 {
+    current().teb
+}
+
+#[cfg_attr(target_arch = "x86_64", allow(dead_code))]
+pub fn set_current_teb(teb: u64) {
+    current().teb = teb;
 }
 
 pub fn current_id() -> u64 {

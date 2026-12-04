@@ -366,27 +366,43 @@ fn dispatch_intid(intid: u32, from_el0: bool, pc: u64) {
     }
 }
 
-pub fn handle_irq(from_el0: bool, pc: u64) {
-    if USE_GICV3.load(Ordering::Relaxed) {
+const WAKE_SGI: u32 = 0;
+static SEEN_TERMINATIONS: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
+
+fn should_preempt_el0(intid: u32) -> bool {
+    let timer_gsiv = TIMER_GSIV.load(Ordering::Relaxed);
+    let ended = intid == timer_gsiv && {
+        let now = otw_vm::win32::kobj::TERMINATIONS.load(Ordering::Relaxed);
+        let seen = &SEEN_TERMINATIONS[cpu_index().min(MAX_CPUS - 1)];
+        seen.swap(now, Ordering::Relaxed) != now
+    };
+    intid == WAKE_SGI || ended || (intid == timer_gsiv && crate::sched::others_ready())
+}
+
+pub fn handle_irq(from_el0: bool, pc: u64) -> bool {
+    let intid = if USE_GICV3.load(Ordering::Relaxed) {
         let iar: u64;
         unsafe { asm!("mrs {}, s3_0_c12_c12_0", out(reg) iar, options(nostack)) };
         let intid = (iar & 0xFF_FFFF) as u32;
         if intid >= 1020 {
-            return;
+            return false;
         }
         dispatch_intid(intid, from_el0, pc);
         unsafe { asm!("msr s3_0_c12_c12_1, {}", "isb", in(reg) iar, options(nostack)) };
+        intid
     } else {
         let gicc = GICC_BASE.load(Ordering::Relaxed);
         if gicc == 0 {
-            return;
+            return false;
         }
         let iar = unsafe { read_u32(gicc + 0x000C) };
         let intid = iar & 0x3FF;
         if intid >= 1020 {
-            return;
+            return false;
         }
         dispatch_intid(intid, from_el0, pc);
         unsafe { write_u32(gicc + 0x0010, iar) };
-    }
+        intid
+    };
+    from_el0 && should_preempt_el0(intid)
 }

@@ -690,6 +690,11 @@ pub trait GuestMemory {
         false
     }
 
+    /// Clean the data cache to PoU and invalidate the instruction cache
+    /// over `[va, va + size)` (or all mapped executable/writable user pages
+    /// when `va == 0` or `size == 0`) on targets with split I/D caches.
+    fn flush_instruction_cache(&mut self, _va: u64, _size: u64) {}
+
     /// The mapped ranges, as (first, last) addresses inclusive.
     fn mapped(&mut self) -> Vec<(u64, u64)> {
         Vec::new()

@@ -113,6 +113,7 @@ global_asm!(
     "msr cptr_el2, x1",
     "mov x1, #(1 << 31)",
     "msr hcr_el2, x1",
+    "msr mdcr_el2, xzr",
     "mrs x1, id_aa64pfr0_el1",
     "ubfx x1, x1, #24, #4",
     "cmp x1, #1",

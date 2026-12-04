@@ -148,7 +148,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "UnregisterWaitEx" | "GetThreadContext" | "SetThreadContext" | "GetFileInformationByHandle"
         | "WindowsGetStringRawBuffer" | "RoInitialize" | "WerRegisterRuntimeExceptionModule"
         | "WerUnregisterRuntimeExceptionModule" | "GetProcessId" | "GetThreadIOPendingFlag" => 2,
-        "FlushInstructionCache" | "RtlCompareMemory" | "RtlRunOnceComplete" | "RtlCompareUnicodeString" | "RtlEqualUnicodeString"
+        "FlushInstructionCache" | "NtFlushInstructionCache" | "ZwFlushInstructionCache"
+        | "RtlCompareMemory" | "RtlRunOnceComplete" | "RtlCompareUnicodeString" | "RtlEqualUnicodeString"
         | "RtlDuplicateUnicodeString" | "RtlAnsiStringToUnicodeString" | "RtlUnicodeStringToAnsiString"
         | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "CreateThreadpoolTimer" | "CreateThreadpoolWait" | "SetThreadpoolWait"
         | "WaitForThreadpoolTimerCallbacks" | "WaitForThreadpoolWaitCallbacks" | "SetHandleInformation"
@@ -411,7 +412,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(x.iter().zip(&y).take_while(|(a, b)| a == b).count() as u64)
         }
         // ── Processor, time, processes ──
-        "FlushProcessWriteBuffers" | "FlushInstructionCache" | "SwitchToThread" => {
+        "FlushInstructionCache" => {
+            memory.flush_instruction_cache(arg(1), arg(2));
+            ok(1)
+        }
+        "NtFlushInstructionCache" | "ZwFlushInstructionCache" => {
+            memory.flush_instruction_cache(arg(1), arg(2));
+            ok(STATUS_SUCCESS)
+        }
+        "FlushProcessWriteBuffers" | "SwitchToThread" => {
             if name == "SwitchToThread" {
                 win32(ctx, memory, "KERNEL32.dll", "Sleep", &[0]);
             }
@@ -2522,5 +2531,49 @@ mod tests {
             let target = u64::from_le_bytes(stub[8..16].try_into().unwrap());
             assert_ne!(target, 0, "{name}");
         }
+    }
+
+    #[test]
+    fn flush_instruction_cache_handles_null_and_mapped_ranges_safely() {
+        struct FlushRecording {
+            inner: crate::win32::nt6::testing::Sparse,
+            flushes: Vec<(u64, u64)>,
+        }
+        impl crate::win32::GuestMemory for FlushRecording {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.inner.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.inner.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.inner.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 {
+                8
+            }
+            fn flush_instruction_cache(&mut self, va: u64, size: u64) {
+                self.flushes.push((va, size));
+            }
+        }
+
+        let (ctx, sparse) = with_thunks(true);
+        let mut memory = FlushRecording { inner: sparse, flushes: Vec::new() };
+        let _ = crate::win32::GuestMemory::write_bytes(&mut memory, 0x0040_1000, &[0xC0, 0x03, 0x5F, 0xD6].repeat(16));
+        let current_process = u64::MAX;
+
+        assert_eq!(
+            super::call(&ctx, &mut memory, "FlushInstructionCache", &[current_process, 0, 0]).unwrap().wide,
+            Some(1)
+        );
+        assert_eq!(
+            super::call(&ctx, &mut memory, "FlushInstructionCache", &[current_process, 0x0040_1000, 64]).unwrap().wide,
+            Some(1)
+        );
+        assert_eq!(
+            super::call(&ctx, &mut memory, "NtFlushInstructionCache", &[current_process, 0x0040_1000, 64]).unwrap().wide,
+            Some(0)
+        );
+        assert_eq!(memory.flushes, vec![(0, 0), (0x0040_1000, 64), (0x0040_1000, 64)]);
     }
 }

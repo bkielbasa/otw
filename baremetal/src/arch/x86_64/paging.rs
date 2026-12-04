@@ -605,6 +605,8 @@ impl AddressSpace {
         true
     }
 
+    pub fn flush_instruction_cache(&self, _address: u64, _size: u64) {}
+
     pub fn activate(&self) {
         activate_root(self.root);
     }

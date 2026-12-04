@@ -1376,6 +1376,10 @@ impl GuestMemory for NativeMemory<'_> {
         self.runner.space.set_keep_data_from_running(on)
     }
 
+    fn flush_instruction_cache(&mut self, va: u64, size: u64) {
+        self.runner.space.flush_instruction_cache(va, size);
+    }
+
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
         self.runner.write(va as u64, bytes).then_some(())
     }

@@ -757,6 +757,26 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         }
     }
 
+    fn keeps_data_from_running(&mut self) -> Option<bool> {
+        let run = self.run?;
+        let space = run.borrow().process.space.clone();
+        Some(space.keeps_data_from_running())
+    }
+
+    fn set_keep_data_from_running(&mut self, on: bool) -> bool {
+        let Some(run) = self.run else { return false };
+        let (space, cursor) = {
+            let state = run.borrow();
+            (state.process.space.clone(), state.cursor)
+        };
+        let Some(mut cursor) = cursor else { return false };
+        space.set_keep_data_from_running(self.uc, &mut cursor, on)
+    }
+
+    fn flush_instruction_cache(&mut self, _va: u64, _size: u64) {
+        let _ = self.uc.ctl_flush_tb();
+    }
+
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
         self.uc.mem_write(va as u64, bytes).ok()
     }

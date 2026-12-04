@@ -7,9 +7,9 @@ use core::arch::asm;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::arch::tables::{
-    ADDR_MASK_2M, ADDR_MASK_4K, AF, AP_RW_EL1, DESC_PAGE, DESC_TABLE, DESC_VALID, MAIR_VALUE,
-    PXN, SH_INNER, SOFTWARE_SHARED, UXN, block_2m_desc, copied_cow_desc, cow_page_desc,
-    device_page_desc, kernel_page_desc, needs_cow, tcr_el1, user_page_desc,
+    ADDR_MASK_2M, ADDR_MASK_4K, AF, AP_RW_EL0, AP_RW_EL1, DESC_PAGE, DESC_TABLE, DESC_VALID,
+    MAIR_VALUE, PXN, SH_INNER, SOFTWARE_SHARED, UXN, block_2m_desc, copied_cow_desc,
+    cow_page_desc, device_page_desc, kernel_page_desc, needs_cow, tcr_el1, user_page_desc,
 };
 use crate::protection::KernelPage;
 use crate::sync::SpinLock;
@@ -114,6 +114,7 @@ pub fn activate_root(wanted: u64) {
                 "msr ttbr0_el1, {wanted}",
                 "isb",
                 "tlbi vmalle1is",
+                "ic iallu",
                 "dsb ish",
                 "isb",
                 wanted = in(reg) wanted,
@@ -280,8 +281,20 @@ pub fn take_over_arm64(regions: &[crate::Region], fb: (u64, u64), frames: u64, s
 
         let mut sctlr: u64;
         asm!("mrs {}, sctlr_el1", out(reg) sctlr, options(nomem, nostack, preserves_flags));
-        let set_bits = (1u64 << 0) | (1u64 << 2) | (1u64 << 3) | (1u64 << 4) | (1u64 << 12);
-        let clear_bits = (1u64 << 1) | (1u64 << 19) | (1u64 << 24) | (1u64 << 25);
+        // Enable MMU (M=0), D/I caches (C=2, I=12), SP alignment (SA=3, SA0=4),
+        // EL0 DC ZVA (DZE=14), EL0 CTR_EL0 reads (UCT=15), EL0 WFE (nTWE=18),
+        // and EL0 cache maintenance (UCI=26); keep alignment trapping (A=1),
+        // EL0 DAIF writes (UMA=9), WXN (19), and big-endian (E0E=24, EE=25) off.
+        let set_bits = (1u64 << 0)
+            | (1u64 << 2)
+            | (1u64 << 3)
+            | (1u64 << 4)
+            | (1u64 << 12)
+            | (1u64 << 14)
+            | (1u64 << 15)
+            | (1u64 << 18)
+            | (1u64 << 26);
+        let clear_bits = (1u64 << 1) | (1u64 << 9) | (1u64 << 19) | (1u64 << 24) | (1u64 << 25);
         sctlr = (sctlr | set_bits) & !clear_bits;
         SCTLR_CACHED.store(sctlr, Ordering::SeqCst);
         asm!(
@@ -682,10 +695,14 @@ impl AddressSpace {
 
     pub fn map_frames(&self, address: u64, physical: u64, size: u64) -> bool {
         self.unmap(address, size);
+        let executable = !self.keeps_data_from_running();
         let mut offset = 0;
         while offset < size {
             let Some(entry) = self.entry(address + offset, true) else { return false };
             unsafe { *entry = self.user_entry(physical + offset, true) };
+            if executable {
+                sync_icache_page(physical + offset);
+            }
             offset += FOUR_KIB;
         }
         flush_tlb_all();
@@ -699,6 +716,9 @@ impl AddressSpace {
         for &page in pages {
             let Some(entry) = self.entry(address + offset, true) else { return false };
             unsafe { *entry = cow_page_desc(page, executable) };
+            if executable {
+                sync_icache_page(page);
+            }
             offset += FOUR_KIB;
         }
         flush_tlb_all();
@@ -712,7 +732,7 @@ impl AddressSpace {
             return false;
         }
         if !needs_cow(old) {
-            return (old & (1 << 7)) == 0;
+            return (old & (0b11 << 6)) == AP_RW_EL0;
         }
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
         let frame = unsafe { alloc::alloc::alloc(layout) };
@@ -747,7 +767,7 @@ impl AddressSpace {
         let entry = self.entry(address, false)?;
         let value = unsafe { *entry };
         ((value & (DESC_VALID | DESC_PAGE)) == (DESC_VALID | DESC_PAGE)
-            && (value & (1 << 7)) == 0
+            && (value & (0b11 << 6)) == AP_RW_EL0
             && !needs_cow(value))
         .then(|| (to_virtual(value & ADDR_MASK_4K) + (address & 0xFFF)) as *mut u8)
     }
@@ -788,6 +808,73 @@ impl AddressSpace {
             done += n;
         }
         true
+    }
+
+    pub fn flush_instruction_cache(&self, address: u64, size: u64) {
+        let ctr: u64;
+        unsafe {
+            asm!("mrs {}, ctr_el0", out(reg) ctr, options(nomem, nostack, preserves_flags));
+        }
+        let line = (4usize << ((ctr >> 16) & 0xF)).max(16);
+        let mask = !(line - 1);
+        if address != 0 && size != 0 && size <= (64 << 20) {
+            if let Some(end) = address.checked_add(size) {
+                let mut cur_page = address & !0xFFF;
+                let end_page = end.div_ceil(FOUR_KIB) * FOUR_KIB;
+                while cur_page < end_page {
+                    if let Some(page_ptr) = self.translate(cur_page) {
+                        let page_base = (page_ptr as usize) & !0xFFF;
+                        let start_off = if cur_page < address { (address - cur_page) as usize } else { 0 };
+                        let end_off = (end.saturating_sub(cur_page) as usize).min(FOUR_KIB as usize);
+                        let mut addr = (page_base + start_off) & mask;
+                        let limit = page_base + end_off;
+                        while addr < limit {
+                            unsafe {
+                                asm!("dc cvau, {}", in(reg) addr, options(nostack, preserves_flags));
+                            }
+                            addr += line;
+                        }
+                    }
+                    cur_page += FOUR_KIB;
+                }
+                unsafe {
+                    asm!("dsb ish", "ic ialluis", "dsb ish", "isb", options(nostack, preserves_flags));
+                }
+                return;
+            }
+        }
+        unsafe fn clean_level(physical: u64, level: u32, line: usize) {
+            let t = table(physical);
+            for i in 0..512 {
+                let entry = *t.add(i);
+                if (entry & DESC_VALID) == 0 {
+                    continue;
+                }
+                if level > 1 {
+                    if (entry & DESC_TABLE) != 0 {
+                        clean_level(entry & ADDR_MASK_4K, level - 1, line);
+                    }
+                } else if (entry & (1 << 7)) == 0 || (entry & UXN) == 0 {
+                    let base = to_virtual(entry & ADDR_MASK_4K) as usize;
+                    let mut off = 0usize;
+                    while off < FOUR_KIB as usize {
+                        let addr = base + off;
+                        asm!("dc cvau, {}", in(reg) addr, options(nostack, preserves_flags));
+                        off += line;
+                    }
+                }
+            }
+        }
+        unsafe {
+            let root = table(self.root);
+            for i in 0..512 {
+                let entry = *root.add(i);
+                if (entry & (DESC_VALID | DESC_TABLE)) == (DESC_VALID | DESC_TABLE) {
+                    clean_level(entry & ADDR_MASK_4K, 3, line);
+                }
+            }
+            asm!("dsb ish", "ic ialluis", "dsb ish", "isb", options(nostack, preserves_flags));
+        }
     }
 
     pub fn activate(&self) {

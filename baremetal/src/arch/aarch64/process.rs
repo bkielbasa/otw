@@ -1,26 +1,34 @@
-//! AArch64 Win32 user-mode process backend for [`crate::runner`].
-//!
-//! Full EL0 entry/exit (`otw_enter_user` / `otw_leave_user`) and synchronous
-//! `svc` / fault handling land in the next step; [`Arch::supports_image`]
-//! gates user-mode execution until then while exercising the shared runner on
-//! both UEFI targets.
+//! AArch64 (`0xAA64`) Win32 user-mode process backend for [`crate::runner`]:
+//! `svc #0` IAT thunks, `svc #1` callback return sentinel, `X18` TEB state,
+//! AAPCS64 integer/NEON argument routing, CoW/DEP fault handling, ID-register
+//! `MRS` emulation, and Windows ARM64 SEH exception frame delivery.
 
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec::Vec;
+use core::arch::asm;
 
+use otw_vm::kernel::context_arm64;
+use otw_vm::kernel::eh;
 use otw_vm::kernel::iat::{THUNK_BASE, THUNK_STRIDE};
 use otw_vm::kernel::memory::{ApiOutcome, FullRegisters, Registers, Resume};
 use otw_vm::kernel::pe::PeImage;
 use otw_vm::kernel::syscall::widen;
 
 use crate::runner::{ArchProcess, Runner, UserStep, CALLBACK_RETURN, PAGE};
-use crate::user::{self, UserRegs};
+use crate::user::{self, UserExit, UserRegs};
 
 pub use crate::runner::{profile_report, report, run, Ended};
 
 const INSN_SVC_0: u32 = 0xD400_0001;
 const INSN_SVC_1: u32 = 0xD400_0021;
+
+const STATUS_DATATYPE_MISALIGNMENT: u32 = 0x8000_0002;
+const STATUS_BREAKPOINT: u32 = 0x8000_0003;
+const STATUS_SINGLE_STEP: u32 = 0x8000_0004;
+const STATUS_ILLEGAL_INSTRUCTION: u32 = 0xC000_001D;
+const STATUS_FLOAT_INVALID_OPERATION: u32 = 0xC000_0090;
+const STATUS_STACK_BUFFER_OVERRUN: u32 = 0xC000_0409;
 
 pub(crate) struct Arch;
 
@@ -31,7 +39,7 @@ impl ArchProcess for Arch {
         if !image.is_arm64() {
             return Err("x86/x64 Windows programs on ARM64 come in a later milestone.");
         }
-        Err("Windows programs on ARM64 come in the next milestone.")
+        Ok(())
     }
 
     fn write_thunks_and_sentinel(runner: &Runner) {
@@ -45,9 +53,15 @@ impl ArchProcess for Arch {
         }
         runner.write(THUNK_BASE as u64, &code);
         runner.code.set((THUNK_BASE as u64, thunk_end));
+        let mut page = THUNK_BASE as u64;
+        while page < thunk_end {
+            runner.space.allow_execute(page);
+            page += PAGE;
+        }
 
         runner.reserve(CALLBACK_RETURN, PAGE);
         runner.write(CALLBACK_RETURN, &INSN_SVC_1.to_le_bytes());
+        runner.space.allow_execute(CALLBACK_RETURN);
     }
 
     fn init_peb64(_runner: &Runner, _peb: u64) {}
@@ -56,14 +70,14 @@ impl ArchProcess for Arch {
         let task = crate::sched::current();
         task.cr3 = root;
         task.compat = false;
-        task.gs_base = tib;
+        crate::sched::set_current_teb(tib);
+        crate::paging::activate_root(root);
     }
 
     fn clear_thread_block() {
         let task = crate::sched::current();
         task.cr3 = 0;
-        task.fs_base = 0;
-        task.gs_base = 0;
+        crate::sched::set_current_teb(0);
         crate::paging::activate_root(crate::paging::page_table_root());
     }
 
@@ -90,7 +104,7 @@ impl ArchProcess for Arch {
     }
 
     fn dll_init_caller(_x64: bool, tib: u64, sp: u64) -> UserRegs {
-        let mut regs = UserRegs::new(true, 0, sp);
+        let mut regs = UserRegs::new(true, 0, sp & !0xF);
         regs.x[18] = tib;
         regs
     }
@@ -98,14 +112,22 @@ impl ArchProcess for Arch {
     fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
         loop {
             user::run(regs);
+            if regs.exit_kind == UserExit::Preempt as u64 {
+                crate::sched::yield_now();
+                if !runner.ending() {
+                    continue;
+                }
+                return true;
+            }
             let ec = (regs.esr >> 26) & 0x3F;
             let iss = regs.esr & 0x01FF_FFFF;
             if ec == 0x15 && (iss & 0xFFFF) == 0 {
                 let thunk = regs.pc.wrapping_sub(4);
                 let (code_start, code_end) = runner.code.get();
+                let teb = if regs.x[18] != 0 { regs.x[18] } else { crate::sched::current_teb() };
                 let args = [regs.x[0], regs.x[1], regs.x[2], regs.x[3]];
                 if (code_start..code_end).contains(&thunk) {
-                    if let Some((value, _)) = runner.lockless_call(thunk, regs.x[18], &args, None) {
+                    if let Some((value, _)) = runner.lockless_call(thunk, teb, &args, None) {
                         regs.x[0] = value;
                         regs.pc = regs.x[30];
                         continue;
@@ -117,8 +139,10 @@ impl ArchProcess for Arch {
     }
 
     fn step_sync(runner: &Runner, regs: &mut UserRegs) -> UserStep {
-        let ec = (regs.esr >> 26) & 0x3F;
-        let iss = regs.esr & 0x01FF_FFFF;
+        let ec = ((regs.esr >> 26) & 0x3F) as u8;
+        let iss = (regs.esr & 0x01FF_FFFF) as u32;
+        let _tag = (crate::profile::on() && matches!(ec, 0x20 | 0x24))
+            .then(|| crate::sched::tagged(crate::profile::tag("[page fault]")));
         match ec {
             0x15 if (iss & 0xFFFF) == 1 => UserStep::CallbackReturn(regs.x[0]),
             0x15 => {
@@ -127,36 +151,64 @@ impl ArchProcess for Arch {
                 if (iss & 0xFFFF) == 0 && (code_start..code_end).contains(&svc_addr) {
                     return UserStep::SystemCall { thunk: svc_addr };
                 }
-                let service = if (iss & 0xFFFF) >= 2 { (iss & 0xFFFF) as u32 } else { regs.x[8] as u32 };
+                let service = if (iss & 0xFFFF) >= 2 { iss & 0xFFFF } else { regs.x[8] as u32 };
                 match runner.syscalls.service_thunk(service) {
                     Some(thunk) => regs.pc = thunk,
                     None => regs.x[0] = 0xC000_001C,
                 }
                 UserStep::Resume
             }
-            0x20 if runner.may_run(regs, regs.far) => UserStep::Resume,
-            0x24 if (iss & (1 << 6)) != 0 && runner.space.copy_on_write(regs.far) => UserStep::Resume,
-            0x24 if runner.space.is_mapped(regs.far) || runner.fault_in(regs.far) => UserStep::Resume,
+            0x20 => {
+                let ifsc = iss & 0x3F;
+                if (ifsc & 0x3C) == 0x04
+                    && (runner.space.is_mapped(regs.far) || runner.fault_in(regs.far))
+                    && (!runner.space.keeps_data_from_running() || runner.may_run(regs, regs.far))
+                {
+                    return UserStep::Resume;
+                }
+                if (ifsc & 0x3C) == 0x0C && runner.may_run(regs, regs.far) {
+                    return UserStep::Resume;
+                }
+                raise_fault(runner, regs, eh::STATUS_ACCESS_VIOLATION, &[8, regs.far])
+            }
+            0x24 => {
+                let dfsc = iss & 0x3F;
+                let wnr = (iss & (1 << 6)) != 0 && (iss & (1 << 8)) == 0;
+                if dfsc == 0x21 {
+                    return raise_fault(runner, regs, STATUS_DATATYPE_MISALIGNMENT, &[]);
+                }
+                if wnr && (dfsc & 0x3C) == 0x0C && runner.space.copy_on_write(regs.far) {
+                    return UserStep::Resume;
+                }
+                if (dfsc & 0x3C) == 0x04
+                    && (runner.space.is_mapped(regs.far) || runner.fault_in(regs.far))
+                {
+                    return UserStep::Resume;
+                }
+                raise_fault(runner, regs, eh::STATUS_ACCESS_VIOLATION, &[u64::from(wnr), regs.far])
+            }
             0x3C if (iss & 0xFFFF) == 0xF003 => {
-                runner.end(Ended::Exited(0xC000_0409));
+                crate::log!("OTW kernel: the program failed fast (reason {}) at {:#x}", regs.x[0], regs.pc);
+                runner.end(Ended::Exited(STATUS_STACK_BUFFER_OVERRUN));
                 UserStep::Ended
             }
-            _ => {
-                let insn = runner.read_u32(regs.pc).unwrap_or(0);
-                runner.log_fault_context(regs.pc, regs.far, regs.sp, &[("x0", regs.x[0]), ("x1", regs.x[1])]);
-                crate::log!(
-                    "[eh] insn {insn:#010x} sp {:#x} x0 {:#x} x1 {:#x} lr {:#x} esr {:#x}",
-                    regs.sp, regs.x[0], regs.x[1], regs.x[30], regs.esr
-                );
-                runner.fail_step(format!("ARM64 user exception EC={ec:#x} at {:#x}", regs.pc))
-            }
+            0x30 | 0x38 | 0x3C => raise_fault(runner, regs, STATUS_BREAKPOINT, &[]),
+            0x32 => raise_fault(runner, regs, STATUS_SINGLE_STEP, &[]),
+            0x22 | 0x26 => raise_fault(runner, regs, STATUS_DATATYPE_MISALIGNMENT, &[]),
+            0x28 | 0x2C => raise_fault(runner, regs, STATUS_FLOAT_INVALID_OPERATION, &[]),
+            0x18 if emulate_el0_mrs(regs, iss) => UserStep::Resume,
+            _ => raise_fault(runner, regs, STATUS_ILLEGAL_INSTRUCTION, &[]),
         }
     }
 
     fn exit_doing(regs: &UserRegs) -> &'static &'static str {
+        static PREEMPT: &str = "[timer: back to the kernel]";
         static FAULT: &str = "[page fault]";
         static OTHER: &str = "[fault or callback return]";
-        match (regs.esr >> 26) & 0x3F {
+        if regs.exit_kind == UserExit::Preempt as u64 {
+            return &PREEMPT;
+        }
+        match ((regs.esr >> 26) & 0x3F) as u8 {
             0x20 | 0x24 => &FAULT,
             _ => &OTHER,
         }
@@ -207,6 +259,8 @@ impl ArchProcess for Arch {
         }
         let mut regs = Box::new(UserRegs::new(true, function, sp));
         regs.q = caller.q;
+        regs.fpcr = caller.fpcr;
+        regs.fpsr = caller.fpsr;
         for (i, &value) in args.iter().take(8).enumerate() {
             regs.x[i] = value;
         }
@@ -225,11 +279,12 @@ impl ArchProcess for Arch {
     }
 
     fn xmm(regs: &UserRegs, index: usize) -> u64 {
-        regs.q[index.min(31)][0]
+        u64::from_le_bytes(regs.q[index.min(31)][..8].try_into().unwrap())
     }
 
     fn set_xmm0(regs: &mut UserRegs, bits: u64) {
-        regs.q[0][0] = bits;
+        regs.q[0][..8].copy_from_slice(&bits.to_le_bytes());
+        regs.q[0][8..].fill(0);
     }
 
     fn to_registers(r: &UserRegs) -> Registers {
@@ -246,17 +301,14 @@ impl ArchProcess for Arch {
     }
 
     fn to_full_registers(regs: &UserRegs) -> FullRegisters {
-        let mut v = [[0u8; 16]; 32];
-        for (i, q) in regs.q.iter().enumerate() {
-            v[i][..8].copy_from_slice(&q[0].to_le_bytes());
-            v[i][8..].copy_from_slice(&q[1].to_le_bytes());
-        }
         FullRegisters {
             arm64_x: regs.x,
             arm64_sp: regs.sp,
             arm64_pc: regs.pc,
-            cpsr: regs.pstate as u32,
-            v,
+            cpsr: (regs.pstate as u32) & 0xF000_0000,
+            fpcr: regs.fpcr as u32,
+            fpsr: regs.fpsr as u32,
+            v: regs.q,
             ..FullRegisters::default()
         }
     }
@@ -269,10 +321,9 @@ impl ArchProcess for Arch {
             regs.pc = full.arm64_pc;
             regs.pstate = (full.cpsr as u64) & 0xF000_0000;
         }
-        for (i, bytes) in full.v.iter().enumerate() {
-            regs.q[i][0] = u64::from_le_bytes(bytes[..8].try_into().unwrap());
-            regs.q[i][1] = u64::from_le_bytes(bytes[8..].try_into().unwrap());
-        }
+        regs.fpcr = full.fpcr as u64;
+        regs.fpsr = full.fpsr as u64;
+        regs.q = full.v;
     }
 
     fn resume_from_full(registers: &FullRegisters) -> Resume {
@@ -295,4 +346,97 @@ impl ArchProcess for Arch {
             }
         }
     }
+}
+
+fn emulate_el0_mrs(regs: &mut UserRegs, iss: u32) -> bool {
+    if (iss & 1) == 0 {
+        return false;
+    }
+    let op0 = (iss >> 20) & 3;
+    let op2 = (iss >> 17) & 7;
+    let op1 = (iss >> 14) & 7;
+    let crn = (iss >> 10) & 0xF;
+    let rt = ((iss >> 5) & 0x1F) as usize;
+    let crm = (iss >> 1) & 0xF;
+    if op0 != 3 || op1 != 0 || crn != 0 {
+        return false;
+    }
+    let value: u64 = match (crm, op2) {
+        (0, 0) => {
+            let v: u64;
+            unsafe { asm!("mrs {}, midr_el1", out(reg) v, options(nomem, nostack, preserves_flags)) };
+            v
+        }
+        (0, 6) => 0,
+        (4, 0) => {
+            let v: u64;
+            unsafe { asm!("mrs {}, id_aa64pfr0_el1", out(reg) v, options(nomem, nostack, preserves_flags)) };
+            v & !(0xFu64 << 32)
+        }
+        (6, 0) => {
+            let v: u64;
+            unsafe { asm!("mrs {}, id_aa64isar0_el1", out(reg) v, options(nomem, nostack, preserves_flags)) };
+            v
+        }
+        (6, 1) => {
+            let v: u64;
+            unsafe { asm!("mrs {}, id_aa64isar1_el1", out(reg) v, options(nomem, nostack, preserves_flags)) };
+            v & !0xFF00_0FF0u64
+        }
+        (7, 0) => {
+            let v: u64;
+            unsafe { asm!("mrs {}, id_aa64mmfr0_el1", out(reg) v, options(nomem, nostack, preserves_flags)) };
+            v
+        }
+        (7, 1) => {
+            let v: u64;
+            unsafe { asm!("mrs {}, id_aa64mmfr1_el1", out(reg) v, options(nomem, nostack, preserves_flags)) };
+            v
+        }
+        (4..=7, _) => 0,
+        _ => return false,
+    };
+    if rt < 31 {
+        regs.x[rt] = value;
+    }
+    regs.pc = regs.pc.wrapping_add(4);
+    true
+}
+
+fn raise_fault(runner: &Runner, regs: &mut UserRegs, code: u32, params: &[u64]) -> UserStep {
+    let at = regs.pc;
+    let (ec_name, ec, iss) = crate::arch::tables::esr_summary(regs.esr);
+    let insn = runner.read_u32(at).unwrap_or(0);
+    crate::log!("OTW kernel: {ec_name} (EC={ec:#04x}, ISS={iss:#x}) at {at:#x} ({:#x})", regs.far);
+    runner.log_fault_context(
+        at,
+        regs.far,
+        regs.sp,
+        &[("x0", regs.x[0]), ("x1", regs.x[1]), ("x2", regs.x[2]), ("x8", regs.x[8]), ("lr", regs.x[30])],
+    );
+    crate::log!(
+        "[eh] insn {insn:#010x} sp {:#x} x0 {:#x} x1 {:#x} x29 {:#x} lr {:#x} esr {:#x}",
+        regs.sp, regs.x[0], regs.x[1], regs.x[29], regs.x[30], regs.esr
+    );
+    if runner.dispatcher == 0 {
+        return runner.fail_step(format!("{ec_name} at {at:#x}"));
+    }
+    let mut full = Arch::to_full_registers(regs);
+    full.arm64_pc = at;
+    let sp = full.arm64_sp;
+    let alloc_bytes = (0x200 + context_arm64::RECORD_SIZE + context_arm64::CONTEXT_SIZE) as u64;
+    let base = sp.wrapping_sub(alloc_bytes) & !0xF;
+    let record = base + 0x30;
+    let context = (record + context_arm64::RECORD_SIZE as u64 + 15) & !15;
+    let written = runner.write(record, &context_arm64::record(code, 0, at, params))
+        && runner.write(context, &context_arm64::encode(&full));
+    if !written {
+        return runner.fail_step(format!("{ec_name} at {at:#x} (cannot raise it)"));
+    }
+    regs.sp = base;
+    regs.x[0] = record;
+    regs.x[1] = context;
+    regs.x[30] = at;
+    regs.pc = runner.dispatcher;
+    UserStep::Resume
 }

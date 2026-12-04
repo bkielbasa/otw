@@ -67,9 +67,10 @@ pub fn drop_to_el1(stack_high: u64) {
             let cptr: u64 = 0x33FF;
             asm!("msr cptr_el2, {}", in(reg) cptr, options(nomem, nostack));
 
-            // EL1 executes AArch64 (HCR_EL2.RW = 1).
+            // EL1 executes AArch64 (HCR_EL2.RW = 1); do not route EL0/EL1 BRK to EL2.
             let hcr: u64 = 1u64 << 31;
             asm!("msr hcr_el2, {}", in(reg) hcr, options(nomem, nostack));
+            asm!("msr mdcr_el2, xzr", options(nomem, nostack));
 
             // Enable GICv3 system register access at EL1 when present.
             let pfr0: u64;
@@ -152,7 +153,13 @@ pub fn load_idt_on_this_cpu() {
 pub fn enable_vector_state(_boot: bool) {
     unsafe {
         let cpacr: u64 = 3u64 << 20;
-        asm!("msr cpacr_el1, {}", "isb", in(reg) cpacr, options(nomem, nostack));
+        asm!("msr cpacr_el1, {}", in(reg) cpacr, options(nomem, nostack));
+        // Allow EL0 reads of CNTFRQ_EL0, CNTVCT_EL0, and CNTPCT_EL0 while
+        // keeping EL0 timer control registers (EL0VTEN/EL0PTEN) privileged.
+        let mut cntkctl: u64;
+        asm!("mrs {}, cntkctl_el1", out(reg) cntkctl, options(nomem, nostack));
+        cntkctl = (cntkctl | 0b11) & !(0b11 << 8);
+        asm!("msr cntkctl_el1, {}", "isb", in(reg) cntkctl, options(nomem, nostack));
     }
 }
 
