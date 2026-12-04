@@ -18,6 +18,7 @@ use crate::version::Version;
 use crate::{hash, mszip, util, zip};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const DEFAULT_SOURCE: &str = "https://cdn.winget.microsoft.com/cache";
@@ -81,20 +82,69 @@ pub enum IndexProgress {
     Unpacking,
 }
 
-/// HTTPS through ureq with rustls and compiled-in root certificates, so
-/// it needs neither OpenSSL nor the system's certificate store.
+const WINDOWS_CA_BUNDLE: &str = r"C:\ProgramData\OTW\ca-certificates.crt";
+
+fn extra_ca_bundle_path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("SSL_CERT_FILE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    {
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    if cfg!(windows) {
+        let default_win = PathBuf::from(WINDOWS_CA_BUNDLE);
+        if default_win.is_file() {
+            return Some(default_win);
+        }
+    }
+    None
+}
+
+fn root_store_with_pem(pem: &[u8]) -> (rustls::RootCertStore, usize) {
+    use rustls_pki_types::pem::PemObject;
+    use rustls_pki_types::CertificateDer;
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(pem)
+        .filter_map(|item| item.ok())
+        .collect();
+    let (added, _) = roots.add_parsable_certificates(certs);
+    (roots, added)
+}
+
+fn custom_tls_config(path: &Path) -> Option<Arc<rustls::ClientConfig>> {
+    let pem = std::fs::read(path).ok()?;
+    let (roots, added) = root_store_with_pem(&pem);
+    if added == 0 {
+        return None;
+    }
+    let config = rustls::ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Some(Arc::new(config))
+}
+
+/// HTTPS through ureq with rustls and compiled-in root certificates (plus
+/// optional PEM roots from `SSL_CERT_FILE` or `C:\ProgramData\OTW\ca-certificates.crt`),
+/// so it needs no OpenSSL.
 pub struct Http {
     agent: ureq::Agent,
 }
 
 impl Http {
     pub fn new() -> Http {
+        let mut builder = ureq::AgentBuilder::new()
+            .user_agent(concat!("app-center/", env!("CARGO_PKG_VERSION")))
+            .timeout_connect(Duration::from_secs(30))
+            .timeout_read(Duration::from_secs(120));
+        if let Some(tls) = extra_ca_bundle_path().and_then(|p| custom_tls_config(&p)) {
+            builder = builder.tls_config(tls);
+        }
         Http {
-            agent: ureq::AgentBuilder::new()
-                .user_agent(concat!("app-center/", env!("CARGO_PKG_VERSION")))
-                .timeout_connect(Duration::from_secs(30))
-                .timeout_read(Duration::from_secs(120))
-                .build(),
+            agent: builder.build(),
         }
     }
 }
@@ -552,5 +602,35 @@ pub(crate) mod tests {
         let err = pick(Some("3")).unwrap_err().to_string();
         assert!(err.contains("2.0.0, 1.10, 1.9"), "{err}");
         assert!(Source::<FakeFetch>::pick_version(&[], None).is_err());
+    }
+
+    #[test]
+    fn loads_extra_pem_root_certificates() {
+        const TEST_CA_PEM: &str = "\
+-----BEGIN CERTIFICATE-----
+MIIBQjCB6KADAgECAgkAnc+cr2tASXYwCgYIKoZIzj0EAwIwHDEaMBgGA1UEAwwR
+T1RXIFRlc3QgUHJveHkgQ0EwHhcNMjYxMjA0MjAxNDQ5WhcNMzYxMjAxMjAxNDQ5
+WjAcMRowGAYDVQQDDBFPVFcgVGVzdCBQcm94eSBDQTBZMBMGByqGSM49AgEGCCqG
+SM49AwEHA0IABDR9muKsm6yqJg3vhoS7N5HfDJBSNKvMqsG+dYXLaSwLXkdYl7iA
+xN+I+QDRIeIfgG+KhhHCUH3X0ofmtdY8kbyjEzARMA8GA1UdEwEB/wQFMAMBAf8w
+CgYIKoZIzj0EAwIDSQAwRgIhAMpQw2jqeXA4YvY3snJkbVm1JOfCJKxskHo2nHeP
+VcDQAiEAvvMc9hldOfOimPzF5/W4/qjSQ6o0Hu9SO/nd91SyiHw=
+-----END CERTIFICATE-----
+";
+        let base_count = webpki_roots::TLS_SERVER_ROOTS.len();
+        let (roots, added) = root_store_with_pem(TEST_CA_PEM.as_bytes());
+        assert_eq!(added, 1);
+        assert_eq!(roots.len(), base_count + 1);
+
+        let (empty_roots, empty_added) = root_store_with_pem(b"# no certs here\n");
+        assert_eq!(empty_added, 0);
+        assert_eq!(empty_roots.len(), base_count);
+
+        let dir = temp_dir("ca-bundle");
+        let bundle = dir.join("ca-certificates.crt");
+        std::fs::write(&bundle, TEST_CA_PEM).unwrap();
+        assert!(custom_tls_config(&bundle).is_some());
+        assert!(custom_tls_config(&dir.join("missing.crt")).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

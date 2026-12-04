@@ -16,7 +16,7 @@ use crate::error::{Error, Result};
 use crate::index::{Index, Package};
 use crate::manifest::Installer;
 use crate::search;
-use crate::select::{self, Preferences};
+use crate::select::Preferences;
 use crate::source::{IndexOrigin, IndexProgress};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -1327,7 +1327,11 @@ mod tests {
             panic!("{fx:?}")
         };
         assert_eq!(id, "7zip.7zip");
-        assert!(installer.url.ends_with("x64.exe"));
+        assert!(
+            installer.url.ends_with(&format!("{}.exe", crate::select::native_arch())),
+            "{}",
+            installer.url
+        );
         assert_eq!(dir, Path::new("C:\\My Documents\\Downloads"));
         assert_eq!(fallback_name, "7zip.7zip-26.06.bin");
         // Only one download at a time.

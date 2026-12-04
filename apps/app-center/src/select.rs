@@ -16,6 +16,14 @@
 
 use crate::manifest::{Arch, Installer};
 
+pub const fn native_arch() -> Arch {
+    if cfg!(target_arch = "aarch64") {
+        Arch::Arm64
+    } else {
+        Arch::X64
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preferences {
     pub arch: Arch,
@@ -28,7 +36,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Preferences {
-            arch: Arch::X64,
+            arch: native_arch(),
             allow_packaged: false,
             locale: Some("en-US".into()),
         }
@@ -213,13 +221,17 @@ mod tests {
     #[test]
     fn firefox_gets_its_64_bit_installer_saved_under_its_real_name() {
         let m = parse_manifest(FIREFOX).unwrap();
-        let chosen = rank(&m.installers, &Preferences::default());
-        let first = chosen.first().expect("an installer");
-        assert_eq!(first.architecture, Some(Arch::X64));
-        assert_eq!(first.installer_type, "nullsoft");
-        assert!(first.url.contains("/win64/en-US/"), "{}", first.url);
-        // Saved decoded, as the shell then starts it (issue #94).
-        assert_eq!(first.file_name("fallback.bin"), "Firefox Setup 160.0.1.exe");
+        assert_eq!(Preferences::default().arch, native_arch());
+
+        for (wanted, expected_dir) in [(Arch::X64, "/win64/en-US/"), (Arch::Arm64, "/win64-aarch64/en-US/")] {
+            let chosen = rank(&m.installers, &prefs(wanted.clone()));
+            let first = chosen.first().expect("an installer");
+            assert_eq!(first.architecture, Some(wanted));
+            assert_eq!(first.installer_type, "nullsoft");
+            assert!(first.url.contains(expected_dir), "{}", first.url);
+            // Saved decoded, as the shell then starts it (issue #94).
+            assert_eq!(first.file_name("fallback.bin"), "Firefox Setup 160.0.1.exe");
+        }
     }
 
     fn inst(arch: Option<Arch>, ty: &str, nested: Option<&str>, url: &str) -> Installer {

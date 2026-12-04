@@ -92,9 +92,19 @@ mod tests {
         assert_eq!(d.versions[0], "26.06");
         assert!(d.versions.len() > 10);
         let inst = d.installer().unwrap();
-        assert_eq!(inst.architecture, Some(Arch::X64));
-        assert!(inst.url.ends_with("-x64.exe"), "{}", inst.url);
-        assert!(d.choice.as_ref().unwrap().reason.contains("x64"));
+        let expected_arch = crate::select::native_arch();
+        assert_eq!(inst.architecture, Some(expected_arch.clone()));
+        assert!(
+            inst.url.ends_with(&format!("-{expected_arch}.exe")),
+            "{}",
+            inst.url
+        );
+        assert!(d
+            .choice
+            .as_ref()
+            .unwrap()
+            .reason
+            .contains(&expected_arch.to_string()));
         assert_eq!(d.fallback_file_name(), "7zip.7zip-26.06.bin");
         std::fs::remove_dir_all(cache).unwrap();
     }

@@ -9,8 +9,8 @@ App Center: find and download Windows applications from the winget community rep
 
 Usage:
   app-center search <query> [--limit N]
-  app-center show <id> [--version V] [--arch x64|x86] [--versions]
-  app-center download <id> [--version V] [--arch x64|x86] [--dir PATH] [--any-type]
+  app-center show <id> [--version V] [--arch x64|x86|arm64] [--versions]
+  app-center download <id> [--version V] [--arch x64|x86|arm64] [--dir PATH] [--any-type]
   app-center update
 
 <id> is a package identifier such as 7zip.7zip, or a name or moniker that
@@ -18,7 +18,7 @@ only one package has.
 
 Options:
   --version V     a specific version (default: the newest)
-  --arch A        installer architecture: x64 (default) or x86
+  --arch A        installer architecture: x64, x86 or arm64 (default: native)
   --dir PATH      where to save the installer (default: the current directory)
   --any-type      also accept MSIX/AppX installers, which OTW cannot install
   --versions      list every version (show)
@@ -63,7 +63,7 @@ fn parse_arch(s: &str) -> Result<Arch> {
     match Arch::parse(s) {
         a @ (Arch::X64 | Arch::X86 | Arch::Arm64) => Ok(a),
         _ => Err(Error::Usage(format!(
-            "unknown architecture {s:?}; use x64 or x86"
+            "unknown architecture {s:?}; use x64, x86 or arm64"
         ))),
     }
 }
@@ -71,7 +71,7 @@ fn parse_arch(s: &str) -> Result<Arch> {
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Options> {
     let mut positional = Vec::new();
     let mut version = None;
-    let mut arch = Arch::X64;
+    let mut arch = crate::select::native_arch();
     let mut dir = PathBuf::from(".");
     let mut any_type = false;
     let mut all_versions = false;
@@ -238,12 +238,22 @@ mod tests {
             Command::Show {
                 id: "7zip.7zip".into(),
                 version: None,
-                arch: Arch::X64,
+                arch: crate::select::native_arch(),
                 all_versions: false
             }
         );
         assert!(!o.refresh);
         assert_eq!(o.source, None);
+        let o_arm64 = p(&["show", "7zip.7zip", "--arch", "arm64"]).unwrap();
+        assert_eq!(
+            o_arm64.command,
+            Command::Show {
+                id: "7zip.7zip".into(),
+                version: None,
+                arch: Arch::Arm64,
+                all_versions: false
+            }
+        );
     }
 
     #[test]

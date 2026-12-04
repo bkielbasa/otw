@@ -14,8 +14,11 @@ version = "0.1.0"
 dependencies = [
  "dlmalloc",
  "miniz_oxide",
+ "rustls",
+ "rustls-pki-types",
  "sha2",
  "ureq",
+ "webpki-roots 0.26.11",
  "windows-sys",
  "yaml-rust2",
 ]

@@ -145,13 +145,18 @@ impl ArchProcess for Arch {
             .then(|| crate::sched::tagged(crate::profile::tag("[page fault]")));
         match ec {
             0x15 if (iss & 0xFFFF) == 1 && regs.pc.wrapping_sub(4) == CALLBACK_RETURN => UserStep::CallbackReturn(regs.x[0]),
+            0x15 if (iss & 0xFFFF) == 1 => {
+                regs.x[0] = 0xC000_001C;
+                UserStep::Resume
+            }
             0x15 => {
                 let svc_addr = regs.pc.wrapping_sub(4);
+                let imm16 = iss & 0xFFFF;
                 let (code_start, code_end) = runner.code.get();
-                if (iss & 0xFFFF) == 0 && (code_start..code_end).contains(&svc_addr) {
+                if imm16 == 0 && (code_start..code_end).contains(&svc_addr) {
                     return UserStep::SystemCall { thunk: svc_addr };
                 }
-                let service = if (iss & 0xFFFF) >= 2 { iss & 0xFFFF } else { regs.x[8] as u32 };
+                let service = if imm16 == 0 { regs.x[8] as u32 } else { imm16 };
                 match runner.syscalls.service_thunk(service) {
                     Some(thunk) => regs.pc = thunk,
                     None => regs.x[0] = 0xC000_001C,
