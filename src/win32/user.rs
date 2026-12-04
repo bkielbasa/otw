@@ -1442,6 +1442,18 @@ pub fn deliver_sent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -
     }
 }
 
+/// WH_GETMESSAGE: the message GetMessage or PeekMessage is about to return
+/// (written at `msg`) goes to the thread's hooks first, with whether it is
+/// taken off the queue (PM_REMOVE). Qt's event dispatcher has one: it is
+/// where it lets itself be woken for posted events again (#126).
+fn get_message_hooks<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, msg: u32, remove: bool) {
+    if ctx.shared.borrow().gui.hooks.iter().any(|h| h.kind == WH_GETMESSAGE) {
+        let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, 0, u32::from(remove), msg);
+    }
+}
+
+const WH_GETMESSAGE: i32 = 3;
+
 /// Call the hook chain of `kind` starting after `after` (0 = from the top).
 fn call_hooks<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
@@ -1452,14 +1464,16 @@ fn call_hooks<M: GuestMemory + ?Sized>(
     wparam: u32,
     lparam: u32,
 ) -> Option<u32> {
+    let thread = memory.current_thread();
     let hook = {
         let shared = ctx.shared.borrow();
+        // A hook set for one thread sees only that thread's calls.
         let hooks: Vec<GuestHook> = shared
             .gui
             .hooks
             .iter()
             .rev()
-            .filter(|h| h.kind == kind)
+            .filter(|h| h.kind == kind && (h.thread == 0 || h.thread == thread))
             .copied()
             .collect();
         let start = if after == 0 {
@@ -4062,6 +4076,9 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
     let Some(command) = shared.gui.script.as_mut().and_then(|s| s.pop_front()) else {
         return false;
     };
+    if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+        eprintln!("[script] {command}");
+    }
     let parts: Vec<&str> = command.split_whitespace().collect();
     let num = |i: usize| -> i32 {
         parts
@@ -6218,6 +6235,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     fetch_message(ctx, memory, args[1], args[2], args[3], true, false)
                 {
                     write_message(ctx, memory, args[0], message);
+                    get_message_hooks(ctx, memory, args[0], true);
                     return ok((message.message != WM_QUIT) as u32);
                 }
                 crate::win32::procs::waits(ctx, memory.current_thread());
@@ -6230,6 +6248,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // loop on the first thread, its user interface's on another).
             if let Some(message) = fetch_message(ctx, memory, args[1], args[2], args[3], true, false) {
                 write_message(ctx, memory, args[0], message);
+                get_message_hooks(ctx, memory, args[0], true);
                 return ok((message.message != WM_QUIT) as u32);
             }
             if crate::win32::sync::suspend_for_messages(ctx, memory) {
@@ -6243,6 +6262,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 lparam: 0,
             });
             write_message(ctx, memory, args[0], message);
+            get_message_hooks(ctx, memory, args[0], true);
             ok((message.message != WM_QUIT) as u32)
         }
         "PeekMessageA" => {
@@ -6250,6 +6270,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             match fetch_message(ctx, memory, args[1], args[2], args[3], remove, false) {
                 Some(message) => {
                     write_message(ctx, memory, args[0], message);
+                    get_message_hooks(ctx, memory, args[0], remove);
                     ok(1)
                 }
                 None => ok(0),
@@ -6431,10 +6452,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "SetWindowsHookExA" => {
             let mut shared = ctx.shared.borrow_mut();
             let handle = shared.alloc_handle();
+            // (kind, procedure, module, thread id: 0 for all threads)
             shared.gui.hooks.push(GuestHook {
                 handle,
                 kind: a(0),
                 proc_va: args[1],
+                thread: args[3],
             });
             ok(handle)
         }
@@ -7495,6 +7518,76 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::{GuestWindow, SentMessage};
+
+    /// Memory of a thread (`thread`) that records the guest calls made.
+    #[derive(Default)]
+    struct HookedThread {
+        bytes: std::collections::BTreeMap<u32, u8>,
+        calls: Vec<(u32, Vec<u32>)>,
+        thread: u32,
+    }
+    impl GuestMemory for HookedThread {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            self.calls.push((func, args.to_vec()));
+            Some(0)
+        }
+        fn current_thread(&self) -> u32 {
+            self.thread
+        }
+    }
+
+    /// #126: Qt's event dispatcher sets a WH_GETMESSAGE hook on its thread
+    /// and is woken for posted events again only from there. Each message
+    /// PeekMessage or GetMessage returns goes to the thread's hooks first
+    /// (HC_ACTION, PM_REMOVE or not, the MSG); other threads' messages do
+    /// not.
+    #[test]
+    fn get_message_hooks_see_their_threads_messages() {
+        const HOOK: u32 = 0x5800_0ed0;
+        const MSG: u32 = 0x10_0000;
+        let ctx = ApiContext::default();
+        fn call(ctx: &ApiContext, memory: &mut HookedThread, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+            dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0)
+        }
+        let mut qt = HookedThread { thread: 4120, ..Default::default() };
+        let hook = call(&ctx, &mut qt, "SetWindowsHookExA", &[3, HOOK, 0, 4120]).unwrap().value;
+        assert_ne!(hook, 0);
+        let post = |ctx: &ApiContext, message: u32| ctx.shared.borrow_mut().gui.posted.push_back(GuestMessage { hwnd: 0, message, wparam: 0, lparam: 0 });
+
+        post(&ctx, 0x401);
+        assert_eq!(call(&ctx, &mut qt, "PeekMessageA", &[MSG, 0, 0, 0, 0]).unwrap().value, 1);
+        assert_eq!(qt.calls, vec![(HOOK, vec![0, 0, MSG])], "PM_NOREMOVE");
+        assert_eq!(call(&ctx, &mut qt, "PeekMessageA", &[MSG, 0, 0, 0, 1]).unwrap().value, 1);
+        assert_eq!(qt.calls[1], (HOOK, vec![0, 1, MSG]), "PM_REMOVE");
+        assert_eq!(qt.read_u32(MSG + 4), Some(0x401), "the hook is given the message");
+        // Nothing to return: no call.
+        assert_eq!(call(&ctx, &mut qt, "PeekMessageA", &[MSG, 0, 0, 0, 1]).unwrap().value, 0);
+        assert_eq!(qt.calls.len(), 2);
+
+        // Another thread's PeekMessage: not this hook's.
+        let mut other = HookedThread { thread: 4100, ..Default::default() };
+        post(&ctx, 0x402);
+        assert_eq!(call(&ctx, &mut other, "PeekMessageA", &[MSG, 0, 0, 0, 1]).unwrap().value, 1);
+        assert!(other.calls.is_empty());
+
+        // Unhooked: no more calls.
+        assert_eq!(call(&ctx, &mut qt, "UnhookWindowsHookEx", &[hook]).unwrap().value, 1);
+        post(&ctx, 0x403);
+        assert_eq!(call(&ctx, &mut qt, "PeekMessageA", &[MSG, 0, 0, 0, 1]).unwrap().value, 1);
+        assert_eq!(qt.calls.len(), 2);
+    }
 
     #[test]
     fn a_hidden_window_placed_and_shown_is_visible_when_sized() {

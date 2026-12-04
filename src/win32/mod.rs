@@ -502,6 +502,8 @@ pub struct GuestHook {
     pub handle: u32,
     pub kind: i32,
     pub proc_va: u32,
+    /// The thread it hooks (0: every thread of the program).
+    pub thread: u32,
 }
 
 /// A `SetTimer` registration.
