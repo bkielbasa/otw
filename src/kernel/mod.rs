@@ -33,6 +33,7 @@ pub mod scheduler;
 pub mod space;
 pub mod symbols;
 pub mod syscall;
+pub mod unwind_arm64;
 
 /// `OTW_STUB_MISSING` (set, and not `0`): a function a built-in system DLL
 /// lacks returns 0 (and is named in the log) instead of ending the

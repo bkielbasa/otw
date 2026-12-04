@@ -26,9 +26,10 @@ use std::rc::Rc;
 
 use crate::{
     kernel::{
-        context64,
+        context64, context_arm64,
         layout::SENTINEL_BASE,
         memory::FullRegisters,
+        unwind_arm64,
     },
     win32::{ApiContext, ApiOutcome, GuestMemory},
 };
@@ -48,17 +49,19 @@ const STATUS_UNWIND_CONSOLIDATE: u32 = 0x8000_0029;
 const STATUS_NONCONTINUABLE_EXCEPTION: u32 = 0xC000_0025;
 
 const DISPATCHER_CONTEXT_SIZE: u32 = 0x50;
+const DISPATCHER_CONTEXT_ARM64_SIZE: u32 = 0x58;
+const DISPATCHER_CONTEXT_ARM64_ALLOC: u32 = DISPATCHER_CONTEXT_ARM64_SIZE + 0xA0;
 
 #[derive(Debug, Default)]
 pub struct State {
-    /// Each module's function table: (begin, end, unwind) RVAs, sorted.
+    /// Each module's function table: (begin, end, unwind_or_entry) RVAs, sorted.
     tables: HashMap<u32, Rc<Vec<[u32; 3]>>>,
     /// Where a stack walk continues past a call the subsystem made into
     /// guest code for exception handling: the stack pointer at the call,
-    /// and the context beyond it — the exception's for handlers called
-    /// while dispatching, the target frame's for a consolidation callback
-    /// running a catch block (as a machine frame would).
-    boundaries: Vec<(u32, FullRegisters)>,
+    /// and the `(context, unwound_to_call)` beyond it — the exception's for
+    /// handlers called while dispatching, the target frame's for a
+    /// consolidation callback running a catch block (as a machine frame would).
+    boundaries: Vec<(u32, (FullRegisters, bool))>,
 }
 
 fn trace() -> bool {
@@ -77,16 +80,103 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
+fn rd_bytes(memory: &mut dyn GuestMemory, va: u64, len: usize) -> Option<Vec<u8>> {
+    memory.read_bytes_at(va, len).or_else(|| memory.read_bytes(va as u32, len))
+}
+
 fn rd32(memory: &mut dyn GuestMemory, va: u64) -> u32 {
-    memory.read_u32(va as u32).unwrap_or(0)
+    rd_bytes(memory, va, 4)
+        .and_then(|b| b.try_into().ok())
+        .map(u32::from_le_bytes)
+        .unwrap_or(0)
 }
 
 fn rd64(memory: &mut dyn GuestMemory, va: u64) -> u64 {
-    memory.read_u64(va as u32).unwrap_or(0)
+    rd_bytes(memory, va, 8)
+        .and_then(|b| b.try_into().ok())
+        .map(u64::from_le_bytes)
+        .unwrap_or(0)
 }
 
 fn rd8(memory: &mut dyn GuestMemory, va: u64) -> u8 {
-    memory.read_bytes(va as u32, 1).and_then(|b| b.first().copied()).unwrap_or(0)
+    rd_bytes(memory, va, 1).and_then(|b| b.first().copied()).unwrap_or(0)
+}
+
+fn reg_pc(arm64: bool, regs: &FullRegisters) -> u64 {
+    if arm64 { regs.arm64_pc } else { regs.rip }
+}
+
+fn set_reg_pc(arm64: bool, regs: &mut FullRegisters, pc: u64) {
+    if arm64 {
+        regs.arm64_pc = pc;
+    } else {
+        regs.rip = pc;
+    }
+}
+
+fn reg_sp(arm64: bool, regs: &FullRegisters) -> u64 {
+    if arm64 { regs.arm64_sp } else { regs.gpr[4] }
+}
+
+fn set_reg_sp(arm64: bool, regs: &mut FullRegisters, sp: u64) {
+    if arm64 {
+        regs.arm64_sp = sp;
+    } else {
+        regs.gpr[4] = sp;
+    }
+}
+
+fn set_reg_ret(arm64: bool, regs: &mut FullRegisters, value: u64) {
+    if arm64 {
+        regs.arm64_x[0] = value;
+    } else {
+        regs.gpr[0] = value;
+    }
+}
+
+fn ctx_size(arm64: bool) -> u32 {
+    if arm64 { context_arm64::CONTEXT_SIZE } else { context64::CONTEXT_SIZE }
+}
+
+fn dc_alloc_size(arm64: bool) -> u32 {
+    if arm64 { DISPATCHER_CONTEXT_ARM64_ALLOC } else { DISPATCHER_CONTEXT_SIZE }
+}
+
+fn ctx_read(memory: &mut dyn GuestMemory, va: u32) -> FullRegisters {
+    if memory.is_arm64() {
+        context_arm64::read(memory, va)
+    } else {
+        context64::read(memory, va)
+    }
+}
+
+fn ctx_write(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters, unwound_to_call: bool) {
+    if memory.is_arm64() {
+        context_arm64::write(memory, va, regs);
+        if unwound_to_call {
+            let flags = rd32(memory, va as u64);
+            let _ = memory.write_u32(va, flags | unwind_arm64::CONTEXT_UNWOUND_TO_CALL);
+        }
+    } else {
+        context64::write(memory, va, regs);
+    }
+}
+
+fn is_arm64_base(memory: &mut dyn GuestMemory, base: u64) -> bool {
+    if base != 0 {
+        let pe = rd32(memory, base + 0x3C) as u64;
+        if rd32(memory, base + pe) == 0x4550 {
+            if let Some(m) = rd_bytes(memory, base + pe + 4, 2) {
+                if m == [0x64, 0xAA] {
+                    return true;
+                }
+                if m == [0x64, 0x86] {
+                    return false;
+                }
+            }
+        }
+    }
+    memory.is_arm64()
 }
 
 fn alloc(ctx: &ApiContext, size: u32) -> u32 {
@@ -133,11 +223,35 @@ fn table_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) -> Rc<Vec
     let directory = base + pe + 24 + 112 + 3 * 8;
     let (rva, size) = (rd32(memory, directory as u64), rd32(memory, directory as u64 + 4));
     let bytes = if rva != 0 { memory.read_bytes(base + rva, size as usize).unwrap_or_default() } else { Vec::new() };
-    let mut entries: Vec<[u32; 3]> = bytes
-        .chunks_exact(12)
-        .map(|c| [0, 4, 8].map(|o| u32::from_le_bytes([c[o], c[o + 1], c[o + 2], c[o + 3]])))
-        .collect();
-    entries.sort_by_key(|e| e[0]);
+    let entries: Vec<[u32; 3]> = if is_arm64_base(memory, base as u64) {
+        let image_size = rd32(memory, (base + pe + 24 + 56) as u64);
+        let mut raw: Vec<(unwind_arm64::PdataEntry, u32)> = bytes
+            .chunks_exact(8)
+            .enumerate()
+            .filter_map(|(i, c)| {
+                let begin_rva = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+                let unwind_data = u32::from_le_bytes([c[4], c[5], c[6], c[7]]);
+                (!(begin_rva == 0 && unwind_data == 0))
+                    .then_some((unwind_arm64::PdataEntry { begin_rva, unwind_data }, rva + (i as u32) * 8))
+            })
+            .collect();
+        raw.sort_by_key(|(e, _)| e.begin_rva);
+        (0..raw.len())
+            .map(|i| {
+                let (pentry, entry_rva) = raw[i];
+                let next_begin = raw.get(i + 1).map(|(e, _)| e.begin_rva);
+                let end_rva = unwind_arm64::function_end_rva(memory, base as u64, pentry, next_begin, image_size);
+                [pentry.begin_rva, end_rva, entry_rva]
+            })
+            .collect()
+    } else {
+        let mut entries: Vec<[u32; 3]> = bytes
+            .chunks_exact(12)
+            .map(|c| [0, 4, 8].map(|o| u32::from_le_bytes([c[o], c[o + 1], c[o + 2], c[o + 3]])))
+            .collect();
+        entries.sort_by_key(|e| e[0]);
+        entries
+    };
     let table = Rc::new(entries);
     ctx.shared.borrow_mut().seh.tables.insert(base, table.clone());
     table
@@ -156,6 +270,9 @@ pub fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option
         let entry = table[index - 1];
         if rva >= entry[1] {
             return None;
+        }
+        if is_arm64_base(memory, base as u64) {
+            return Some((base as u64, base as u64 + entry[2] as u64));
         }
         // The address of that entry in the image.
         let pe = rd32(memory, base as u64 + 0x3C);
@@ -185,11 +302,28 @@ pub fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option
             continue;
         }
         let rva = pc - base;
-        for index in 0..count as u64 {
-            let at = table + index * 12;
-            let (begin, end) = (rd32(memory, at) as u64, rd32(memory, at + 4) as u64);
-            if begin <= rva && rva < end {
-                return Some((base, at));
+        if is_arm64_base(memory, base) {
+            for index in 0..count as u64 {
+                let at = table + index * 8;
+                let pentry = unwind_arm64::PdataEntry {
+                    begin_rva: rd32(memory, at),
+                    unwind_data: rd32(memory, at + 4),
+                };
+                if pentry.begin_rva == 0 && pentry.unwind_data == 0 {
+                    continue;
+                }
+                let end = unwind_arm64::function_end_rva(memory, base, pentry, None, u32::MAX) as u64;
+                if (pentry.begin_rva as u64) <= rva && rva < end {
+                    return Some((base, at));
+                }
+            }
+        } else {
+            for index in 0..count as u64 {
+                let at = table + index * 12;
+                let (begin, end) = (rd32(memory, at) as u64, rd32(memory, at + 4) as u64);
+                if begin <= rva && rva < end {
+                    return Some((base, at));
+                }
             }
         }
     }
@@ -296,6 +430,19 @@ pub fn virtual_unwind(
     entry: u64,
     regs: &mut FullRegisters,
 ) -> (u64, u64, u64) {
+    if is_arm64_base(memory, base) {
+        let pentry = if entry != 0 {
+            unwind_arm64::PdataEntry {
+                begin_rva: rd32(memory, entry),
+                unwind_data: rd32(memory, entry + 4),
+            }
+        } else {
+            unwind_arm64::PdataEntry::default()
+        };
+        let res = unwind_arm64::virtual_unwind(memory, kind, base, pentry, regs);
+        let handler = res.handler_rva.map(|rva| base + rva as u64).unwrap_or(0);
+        return (handler, res.handler_data_va, res.establisher_frame);
+    }
     let pc = regs.rip;
     let mut function = entry;
     let mut frame = regs.gpr[4];
@@ -409,45 +556,63 @@ pub fn virtual_unwind(
 /// handler, its data, the establisher frame, the image base and the
 /// function entry; None at the end of the stack.
 struct Step {
+    control_pc: u64,
+    unwound: bool,
     handler: u64,
     data: u64,
     frame: u64,
     base: u64,
     entry: u64,
     next: FullRegisters,
+    next_unwound: bool,
 }
 
-fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: u32, regs: &FullRegisters, levels: &mut Vec<u32>) -> Option<Step> {
+fn step(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    kind: u32,
+    regs: &FullRegisters,
+    unwound_to_call: bool,
+    levels: &mut Vec<u32>,
+) -> Option<Step> {
+    let arm64 = memory.is_arm64();
     let mut regs = regs.clone();
+    let mut unwound = unwound_to_call;
     // Through a callback from the subsystem: on from its caller.
-    while regs.rip == SENTINEL_BASE as u64 {
-        let level = levels.pop()?;
-        let consolidation =
-            ctx.shared.borrow().seh.boundaries.iter().rev().find(|(at, _)| *at == level).map(|(_, target)| target.clone());
-        match consolidation {
-            Some(target) => regs = target,
-            None => {
-                regs.rip = rd64(memory, level as u64);
-                regs.gpr[4] = level as u64 + 8;
-            }
-        }
-    }
-    if regs.rip == 0 {
+    if !settle(ctx, memory, &mut regs, &mut unwound, levels) {
         return None;
     }
+    let raw_pc = reg_pc(arm64, &regs);
+    if raw_pc == 0 {
+        return None;
+    }
+    let control_pc = if arm64 && unwound { raw_pc.saturating_sub(2) } else { raw_pc };
     let mut next = regs.clone();
-    match lookup(ctx, memory, regs.rip) {
+    match lookup(ctx, memory, control_pc) {
         Some((base, entry)) => {
+            if arm64 {
+                next.arm64_pc = control_pc;
+            }
             let (handler, data, frame) = virtual_unwind(memory, kind, base, entry, &mut next);
-            Some(Step { handler, data, frame, base, entry, next })
+            Some(Step { control_pc, unwound, handler, data, frame, base, entry, next, next_unwound: true })
         }
         None => {
             // A leaf function (inside a module), or the end of the stack.
-            module_of(ctx, memory, regs.rip)?;
-            let frame = regs.gpr[4];
-            next.rip = rd64(memory, frame);
-            next.gpr[4] = frame + 8;
-            Some(Step { handler: 0, data: 0, frame, base: 0, entry: 0, next })
+            module_of(ctx, memory, control_pc)?;
+            if arm64 {
+                if !unwound && regs.arm64_x[30] != 0 && regs.arm64_x[30] != raw_pc {
+                    let frame = regs.arm64_sp;
+                    next.arm64_pc = regs.arm64_x[30];
+                    Some(Step { control_pc, unwound, handler: 0, data: 0, frame, base: 0, entry: 0, next, next_unwound: true })
+                } else {
+                    None
+                }
+            } else {
+                let frame = regs.gpr[4];
+                next.rip = rd64(memory, frame);
+                next.gpr[4] = frame + 8;
+                Some(Step { control_pc, unwound, handler: 0, data: 0, frame, base: 0, entry: 0, next, next_unwound: true })
+            }
         }
     }
 }
@@ -462,6 +627,37 @@ fn fill_dispatcher_context(
     target_ip: u64,
     context: u32,
 ) {
+    if memory.is_arm64() {
+        let mut bytes = vec![0u8; DISPATCHER_CONTEXT_ARM64_ALLOC as usize];
+        let nonvol_va = (dc + DISPATCHER_CONTEXT_ARM64_SIZE) as u64;
+        for (index, value) in [
+            step.control_pc,
+            step.base,
+            step.entry,
+            step.frame,
+            target_ip,
+            context as u64,
+            step.handler,
+            step.data,
+            0,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            bytes[index * 8..index * 8 + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes[0x4C] = u8::from(step.unwound);
+        bytes[0x50..0x58].copy_from_slice(&nonvol_va.to_le_bytes());
+        let nv = DISPATCHER_CONTEXT_ARM64_SIZE as usize;
+        for i in 0..12 {
+            bytes[nv + i * 8..nv + (i + 1) * 8].copy_from_slice(&regs.arm64_x[19 + i].to_le_bytes());
+        }
+        for i in 0..8 {
+            bytes[nv + 96 + i * 8..nv + 96 + (i + 1) * 8].copy_from_slice(&regs.v[8 + i][..8]);
+        }
+        let _ = memory.write_bytes(dc, &bytes);
+        return;
+    }
     let mut bytes = vec![0u8; DISPATCHER_CONTEXT_SIZE as usize];
     for (index, value) in [regs.rip, step.base, step.entry, step.frame, target_ip, context as u64, step.handler, step.data, 0]
         .into_iter()
@@ -474,16 +670,30 @@ fn fill_dispatcher_context(
 
 /// Follow callback boundaries so `regs` is a real guest frame (the
 /// handler sees that frame's instruction pointer as ControlPc).
-fn settle(ctx: &ApiContext, memory: &mut dyn GuestMemory, regs: &mut FullRegisters, levels: &mut Vec<u32>) -> bool {
-    while regs.rip == SENTINEL_BASE as u64 {
+fn settle(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    regs: &mut FullRegisters,
+    unwound_to_call: &mut bool,
+    levels: &mut Vec<u32>,
+) -> bool {
+    let arm64 = memory.is_arm64();
+    while reg_pc(arm64, regs) == SENTINEL_BASE as u64 {
         let Some(level) = levels.pop() else { return false };
         let consolidation =
             ctx.shared.borrow().seh.boundaries.iter().rev().find(|(at, _)| *at == level).map(|(_, target)| target.clone());
         match consolidation {
-            Some(target) => *regs = target,
+            Some((target, unwound)) => {
+                *regs = target;
+                *unwound_to_call = unwound;
+            }
             None => {
-                regs.rip = rd64(memory, level as u64);
-                regs.gpr[4] = level as u64 + 8;
+                if arm64 {
+                    regs.arm64_pc = 0;
+                } else {
+                    regs.rip = rd64(memory, level as u64);
+                    regs.gpr[4] = level as u64 + 8;
+                }
             }
         }
     }
@@ -517,25 +727,28 @@ fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context
         }
         release(ctx, pointers);
     }
-    let mut regs = context64::read(memory, context);
+    let arm64 = memory.is_arm64();
+    let mut regs = ctx_read(memory, context);
+    let mut unwound = arm64 && (rd32(memory, context as u64) & unwind_arm64::CONTEXT_UNWOUND_TO_CALL != 0);
     let mut levels = memory.callback_levels();
-    let (work, dc) = (alloc(ctx, context64::CONTEXT_SIZE), alloc(ctx, DISPATCHER_CONTEXT_SIZE));
+    let (work, dc) = (alloc(ctx, ctx_size(arm64)), alloc(ctx, dc_alloc_size(arm64)));
     let mut outcome = Outcome::Unhandled;
     // Handlers that walk the stack (unwinding) continue past their own
     // call at the exception's context.
-    let boundary = memory.full_registers().map(|r| r.gpr[4] as u32).unwrap_or(0);
-    ctx.shared.borrow_mut().seh.boundaries.push((boundary, regs.clone()));
+    let boundary = memory.full_registers().map(|r| reg_sp(arm64, &r) as u32).unwrap_or(0);
+    ctx.shared.borrow_mut().seh.boundaries.push((boundary, (regs.clone(), unwound)));
     for _ in 0..4096 {
-        if !settle(ctx, memory, &mut regs, &mut levels) {
+        if !settle(ctx, memory, &mut regs, &mut unwound, &mut levels) {
             break;
         }
-        let Some(step) = step(ctx, memory, UNW_FLAG_EHANDLER, &regs, &mut levels) else { break };
+        let Some(step) = step(ctx, memory, UNW_FLAG_EHANDLER, &regs, unwound, &mut levels) else { break };
         if step.handler != 0 {
             if trace() {
-                let module = module_of(ctx, memory, regs.rip).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
-                eprintln!("[eh64] frame {:#x} at {:#x} ({module}): handler {:#x}", step.frame, regs.rip, step.handler);
+                let pc = reg_pc(arm64, &regs);
+                let module = module_of(ctx, memory, pc).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
+                eprintln!("[eh64] frame {:#x} at {pc:#x} ({module}): handler {:#x}", step.frame, step.handler);
             }
-            context64::write(memory, work, &regs);
+            ctx_write(memory, work, &regs, unwound);
             fill_dispatcher_context(memory, dc, &regs, &step, 0, work);
             let result = memory.call_guest_wide(step.handler as u32, &[record as u64, step.frame, context as u64, dc as u64]);
             if memory.resume_pending() || memory.stopping() || result.is_none() {
@@ -548,6 +761,7 @@ fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context
             }
         }
         regs = step.next;
+        unwound = step.next_unwound;
     }
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -576,7 +790,7 @@ fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u
             terminate(STATUS_NONCONTINUABLE_EXCEPTION)
         }
         Outcome::Continue => {
-            let regs = context64::read(memory, context);
+            let regs = ctx_read(memory, context);
             memory.request_resume_full(regs);
             ApiOutcome::new(0, count)
         }
@@ -596,7 +810,7 @@ fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u
                 }
                 // EXCEPTION_CONTINUE_EXECUTION: go on with the context.
                 if verdict == Some(-1) {
-                    let regs = context64::read(memory, context);
+                    let regs = ctx_read(memory, context);
                     memory.request_resume_full(regs);
                     return ApiOutcome::new(0, count);
                 }
@@ -613,31 +827,43 @@ fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u
 /// The registers of the code that called the import being handled.
 fn caller(memory: &mut dyn GuestMemory) -> FullRegisters {
     let mut regs = memory.full_registers().unwrap_or_default();
-    let rsp = regs.gpr[4];
-    regs.rip = rd64(memory, rsp);
-    regs.gpr[4] = rsp + 8;
+    if memory.is_arm64() {
+        regs.arm64_pc = regs.arm64_x[30];
+    } else {
+        let rsp = regs.gpr[4];
+        regs.rip = rd64(memory, rsp);
+        regs.gpr[4] = rsp + 8;
+    }
     regs
 }
 
 /// Put a record and context below the current stack and move the stack
 /// pointer under them, so that calls into handlers leave them intact.
-fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: &[u8], regs: &FullRegisters) -> (u32, u32) {
+fn place(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    record: &[u8],
+    regs: &FullRegisters,
+    unwound_to_call: bool,
+) -> (u32, u32) {
     let _ = ctx;
+    let arm64 = memory.is_arm64();
     let mut current = memory.full_registers().unwrap_or_default();
-    let rsp = current.gpr[4] as u32;
-    let base = rsp.wrapping_sub(0x200 + context64::RECORD_SIZE + context64::CONTEXT_SIZE) & !0xF;
+    let sp = reg_sp(arm64, &current) as u32;
+    let base = sp.wrapping_sub(0x200 + context64::RECORD_SIZE + ctx_size(arm64)) & !0xF;
     let record_va = base + 0x30;
     let context_va = (record_va + context64::RECORD_SIZE + 15) & !15;
     let _ = memory.write_bytes(record_va, record);
-    context64::write(memory, context_va, regs);
-    current.gpr[4] = base as u64;
+    ctx_write(memory, context_va, regs, unwound_to_call);
+    set_reg_sp(arm64, &mut current, base as u64);
     memory.set_full_registers(&current);
     (record_va, context_va)
 }
 
 /// Resume at `regs` after an unwind; a consolidation (C++ catch) or long
 /// jump record changes where.
-fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: FullRegisters, record: u32) {
+fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: FullRegisters, unwound: bool, record: u32) {
+    let arm64 = memory.is_arm64();
     let code = memory.read_u32(record).unwrap_or(0);
     let count = memory.read_u32(record + 0x18).unwrap_or(0);
     let info = |memory: &mut dyn GuestMemory, i: u32| memory.read_u64(record + 0x20 + i * 8).unwrap_or(0);
@@ -648,13 +874,18 @@ fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: FullRegiste
         let callback = info(memory, 0);
         let saved = memory.full_registers().unwrap_or_default();
         let mut entry = saved.clone();
-        for index in [3usize, 5, 6, 7, 12, 13, 14, 15] {
-            entry.gpr[index] = regs.gpr[index];
+        if arm64 {
+            entry.arm64_x[19..=29].copy_from_slice(&regs.arm64_x[19..=29]);
+            entry.v[8..16].copy_from_slice(&regs.v[8..16]);
+        } else {
+            for index in [3usize, 5, 6, 7, 12, 13, 14, 15] {
+                entry.gpr[index] = regs.gpr[index];
+            }
+            entry.xmm[6..].copy_from_slice(&regs.xmm[6..]);
         }
-        entry.xmm[6..].copy_from_slice(&regs.xmm[6..]);
         memory.set_full_registers(&entry);
-        let at = saved.gpr[4] as u32;
-        ctx.shared.borrow_mut().seh.boundaries.push((at, regs.clone()));
+        let at = reg_sp(arm64, &saved) as u32;
+        ctx.shared.borrow_mut().seh.boundaries.push((at, (regs.clone(), unwound)));
         if trace() {
             eprintln!("[eh64] consolidate: callback {callback:#x}");
         }
@@ -670,23 +901,40 @@ fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: FullRegiste
         }
         memory.set_full_registers(&saved);
         let Some(continuation) = result else { return };
-        regs.rip = continuation;
+        set_reg_pc(arm64, &mut regs, continuation);
     } else if code == STATUS_LONGJUMP && count >= 1 {
-        // _JUMP_BUFFER: frame, rbx, rsp, rbp, rsi, rdi, r12-r15, rip,
-        // mxcsr, fpcsr, spare, xmm6-15.
         let buffer = info(memory, 0) as u32;
         let read = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u64(buffer + offset).unwrap_or(0);
-        for (index, offset) in [(3usize, 0x08), (4, 0x10), (5, 0x18), (6, 0x20), (7, 0x28), (12, 0x30), (13, 0x38), (14, 0x40), (15, 0x48)] {
-            regs.gpr[index] = read(memory, offset);
-        }
-        regs.rip = read(memory, 0x50);
-        for index in 0..10 {
-            let bytes = memory.read_bytes(buffer + 0x60 + index * 16, 16).unwrap_or_else(|| vec![0; 16]);
-            regs.xmm[6 + index as usize].copy_from_slice(&bytes);
+        if arm64 {
+            // ARM64 _JUMP_BUFFER: Frame, X19..X28, Fp, Lr, Sp, Fpcr, Fpsr, D8..D15.
+            for i in 0..10usize {
+                regs.arm64_x[19 + i] = read(memory, 0x08 + (i as u32) * 8);
+            }
+            regs.arm64_x[29] = read(memory, 0x58);
+            regs.arm64_x[30] = read(memory, 0x60);
+            regs.arm64_pc = regs.arm64_x[30];
+            regs.arm64_sp = read(memory, 0x68);
+            regs.fpcr = memory.read_u32(buffer + 0x70).unwrap_or(0);
+            regs.fpsr = memory.read_u32(buffer + 0x74).unwrap_or(0);
+            for i in 0..8usize {
+                let d = read(memory, 0x78 + (i as u32) * 8);
+                regs.v[8 + i][..8].copy_from_slice(&d.to_le_bytes());
+            }
+        } else {
+            // _JUMP_BUFFER: frame, rbx, rsp, rbp, rsi, rdi, r12-r15, rip,
+            // mxcsr, fpcsr, spare, xmm6-15.
+            for (index, offset) in [(3usize, 0x08), (4, 0x10), (5, 0x18), (6, 0x20), (7, 0x28), (12, 0x30), (13, 0x38), (14, 0x40), (15, 0x48)] {
+                regs.gpr[index] = read(memory, offset);
+            }
+            regs.rip = read(memory, 0x50);
+            for index in 0..10 {
+                let bytes = memory.read_bytes(buffer + 0x60 + index * 16, 16).unwrap_or_else(|| vec![0; 16]);
+                regs.xmm[6 + index as usize].copy_from_slice(&bytes);
+            }
         }
     }
     if trace() {
-        eprintln!("[eh64] resume at {:#x} rsp {:#x}", regs.rip, regs.gpr[4]);
+        eprintln!("[eh64] resume at {:#x} sp {:#x}", reg_pc(arm64, &regs), reg_sp(arm64, &regs));
     }
     memory.request_resume_full(regs);
 }
@@ -694,24 +942,26 @@ fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: FullRegiste
 /// RtlUnwindEx: call the termination handlers of every frame up to the
 /// target, then resume at `target_ip` in it.
 fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, target_ip: u64, record: u32, value: u64) {
+    let arm64 = memory.is_arm64();
     let mut regs = caller(memory);
+    let mut unwound = arm64;
     let record = if record != 0 {
         record
     } else {
         let block = alloc(ctx, context64::RECORD_SIZE);
-        let _ = memory.write_bytes(block, &context64::record(STATUS_UNWIND, 0, regs.rip, &[]));
+        let _ = memory.write_bytes(block, &context64::record(STATUS_UNWIND, 0, reg_pc(arm64, &regs), &[]));
         block
     };
     let flags = memory.read_u32(record + 4).unwrap_or(0);
     let _ = memory.write_u32(record + 4, flags | EH_UNWINDING | if target_frame == 0 { EH_EXIT_UNWIND } else { 0 });
     let mut levels = memory.callback_levels();
-    let (work, dc) = (alloc(ctx, context64::CONTEXT_SIZE), alloc(ctx, DISPATCHER_CONTEXT_SIZE));
+    let (work, dc) = (alloc(ctx, ctx_size(arm64)), alloc(ctx, dc_alloc_size(arm64)));
     let mut reached = false;
     for _ in 0..4096 {
-        if !settle(ctx, memory, &mut regs, &mut levels) {
+        if !settle(ctx, memory, &mut regs, &mut unwound, &mut levels) {
             break;
         }
-        let Some(step) = step(ctx, memory, UNW_FLAG_UHANDLER, &regs, &mut levels) else { break };
+        let Some(step) = step(ctx, memory, UNW_FLAG_UHANDLER, &regs, unwound, &mut levels) else { break };
         if target_frame != 0 && step.frame > target_frame && step.base != 0 {
             eprintln!("[eh64] unwind passed its target frame {target_frame:#x} (at {:#x})", step.frame);
             break;
@@ -723,9 +973,9 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, tar
         }
         if step.handler != 0 {
             if trace() {
-                eprintln!("[eh64] unwind frame {:#x} at {:#x}: handler {:#x}", step.frame, regs.rip, step.handler);
+                eprintln!("[eh64] unwind frame {:#x} at {:#x}: handler {:#x}", step.frame, reg_pc(arm64, &regs), step.handler);
             }
-            context64::write(memory, work, &regs);
+            ctx_write(memory, work, &regs, unwound);
             fill_dispatcher_context(memory, dc, &regs, &step, target_ip, work);
             memory.call_guest_wide(step.handler as u32, &[record as u64, step.frame, work as u64, dc as u64]);
             if memory.resume_pending() || memory.stopping() {
@@ -739,15 +989,16 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, tar
             break;
         }
         regs = step.next;
+        unwound = step.next_unwound;
     }
     release(ctx, work);
     release(ctx, dc);
     if !reached && target_frame != 0 {
         eprintln!("[eh64] unwind did not reach its target frame {target_frame:#x}");
     }
-    regs.gpr[0] = value;
-    regs.rip = target_ip;
-    restore(ctx, memory, regs, record);
+    set_reg_ret(arm64, &mut regs, value);
+    set_reg_pc(arm64, &mut regs, target_ip);
+    restore(ctx, memory, regs, unwound, record);
 }
 
 /// For the trace: the texts a .NET exception object refers to (its
@@ -780,13 +1031,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "OTW_DispatchException64" => Some(dispatch_and_finish(ctx, memory, arg(0) as u32, arg(1) as u32, count)),
         "RaiseException" => {
             // (code, flags, count, arguments): ULONG_PTR arguments.
+            let arm64 = memory.is_arm64();
             let regs = caller(memory);
+            let pc = reg_pc(arm64, &regs);
             let params: Vec<u64> = (0..arg(2).min(15)).map(|i| memory.read_u64(arg(3) as u32 + i as u32 * 8).unwrap_or(0)).collect();
-            let record = context64::record(arg(0) as u32, arg(1) as u32 & EH_NONCONTINUABLE, regs.rip, &params);
-            let (record, context) = place(ctx, memory, &record, &regs);
+            let record = context64::record(arg(0) as u32, arg(1) as u32 & EH_NONCONTINUABLE, pc, &params);
+            let (record, context) = place(ctx, memory, &record, &regs, true);
             if trace() {
-                let module = module_of(ctx, memory, regs.rip).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
-                eprintln!("[eh64] RaiseException {:#010x} from {:#x} ({module}) {params:x?}", arg(0), regs.rip);
+                let module = module_of(ctx, memory, pc).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
+                eprintln!("[eh64] RaiseException {:#010x} from {pc:#x} ({module}) {params:x?}", arg(0));
                 if arg(0) == 0xE06D_7363 && params.len() >= 4 {
                     eprintln!("[eh64]   C++ exception: {}", thrown_types(memory, params[2], params[3]).join(", "));
                 }
@@ -799,12 +1052,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RtlRaiseException" => {
             let regs = caller(memory);
             let bytes = memory.read_bytes(arg(0) as u32, context64::RECORD_SIZE as usize).unwrap_or_default();
-            let (record, context) = place(ctx, memory, &bytes, &regs);
+            let (record, context) = place(ctx, memory, &bytes, &regs, true);
             Some(dispatch_and_finish(ctx, memory, record, context, count))
         }
         "RtlCaptureContext" => {
             let regs = caller(memory);
-            context64::write(memory, arg(0) as u32, &regs);
+            ctx_write(memory, arg(0) as u32, &regs, true);
             ok(0)
         }
         "RtlLookupFunctionEntry" => match lookup(ctx, memory, arg(0)) {
@@ -823,10 +1076,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         },
         "RtlVirtualUnwind" => {
             // (type, base, pc, entry, context, &data, &frame, pointers)
-            let mut regs = context64::read(memory, arg(4) as u32);
-            regs.rip = arg(2);
+            let arm64 = memory.is_arm64();
+            let mut regs = ctx_read(memory, arg(4) as u32);
+            set_reg_pc(arm64, &mut regs, arg(2));
             let (handler, data, frame) = virtual_unwind(memory, arg(0) as u32, arg(1), arg(3), &mut regs);
-            context64::write(memory, arg(4) as u32, &regs);
+            ctx_write(memory, arg(4) as u32, &regs, true);
             if arg(5) != 0 {
                 let _ = memory.write_u64(arg(5) as u32, data);
             }
@@ -841,9 +1095,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "__C_specific_handler" => ok(c_specific_handler(ctx, memory, arg(0) as u32, arg(1), arg(2) as u32, arg(3) as u32)),
         "RtlRestoreContext" => {
-            let regs = context64::read(memory, arg(0) as u32);
+            let arm64 = memory.is_arm64();
+            let regs = ctx_read(memory, arg(0) as u32);
+            let unwound = arm64 && (rd32(memory, arg(0)) & unwind_arm64::CONTEXT_UNWOUND_TO_CALL != 0);
             if arg(1) != 0 {
-                restore(ctx, memory, regs, arg(1) as u32);
+                restore(ctx, memory, regs, unwound, arg(1) as u32);
             } else {
                 memory.request_resume_full(regs);
             }
@@ -867,6 +1123,16 @@ fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u3
     let table = rd64(memory, dc as u64 + 0x38);
     let first = rd32(memory, dc as u64 + 0x48);
     let flags = rd32(memory, record as u64 + 4);
+    let funclet_frame = if memory.is_arm64() {
+        let nonvol = rd64(memory, dc as u64 + 0x50);
+        if nonvol != 0 {
+            rd64(memory, nonvol + 10 * 8)
+        } else {
+            frame
+        }
+    } else {
+        frame
+    };
     let scopes = c_scopes(memory, table);
     let pc = control_pc.wrapping_sub(base);
     if flags & (EH_UNWINDING | EH_EXIT_UNWIND) != 0 {
@@ -883,7 +1149,7 @@ fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u3
                 continue; // an __except block
             }
             let _ = memory.write_u32(dc + 0x48, index as u32 + 1);
-            memory.call_guest_wide((base + scope.handler as u64) as u32, &[1, frame]);
+            memory.call_guest_wide((base + scope.handler as u64) as u32, &[1, funclet_frame]);
         }
         return CONTINUE_SEARCH;
     }
@@ -897,7 +1163,7 @@ fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u3
             let pointers = alloc(ctx, 16);
             let _ = memory.write_u64(pointers, record as u64);
             let _ = memory.write_u64(pointers + 8, context as u64);
-            let verdict = memory.call_guest_wide((base + scope.handler as u64) as u32, &[pointers as u64, frame]).unwrap_or(0) as i32;
+            let verdict = memory.call_guest_wide((base + scope.handler as u64) as u32, &[pointers as u64, funclet_frame]).unwrap_or(0) as i32;
             release(ctx, pointers);
             match verdict {
                 -1 => return CONTINUE_EXECUTION,
@@ -1090,5 +1356,270 @@ mod tests {
         assert_eq!(filter, 0x8800);
         assert_eq!(memory.read_u64(args[0] as u32), Some(RECORD as u64), "EXCEPTION_POINTERS");
         assert_eq!(memory.read_u64(args[0] as u32 + 8), Some(0x4000));
+    }
+
+    #[derive(Default)]
+    struct Arm64Recorded {
+        bytes: std::collections::BTreeMap<u32, u8>,
+        regs: FullRegisters,
+        resumed: Option<FullRegisters>,
+        calls: Vec<(u32, Vec<u64>)>,
+        levels: Vec<u32>,
+        handler_fn: u32,
+        filter_fn: u32,
+    }
+
+    impl GuestMemory for Arm64Recorded {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va.wrapping_add(i))).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va.wrapping_add(i as u32), b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn is_arm64(&self) -> bool {
+            true
+        }
+        fn full_registers(&mut self) -> Option<FullRegisters> {
+            Some(self.regs.clone())
+        }
+        fn set_full_registers(&mut self, registers: &FullRegisters) {
+            self.regs = registers.clone();
+        }
+        fn request_resume_full(&mut self, registers: FullRegisters) {
+            self.resumed = Some(registers);
+        }
+        fn resume_pending(&self) -> bool {
+            self.resumed.is_some()
+        }
+        fn callback_levels(&self) -> Vec<u32> {
+            self.levels.clone()
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            self.calls.push((func, args.to_vec()));
+            if func == self.handler_fn {
+                // Route guest language-handler call into __C_specific_handler,
+                // simulating a callback frame with LR = SENTINEL_BASE!
+                let saved_regs = self.regs.clone();
+                let sp_at_call = self.regs.arm64_sp as u32;
+                self.levels.push(sp_at_call);
+                self.regs.arm64_sp = (sp_at_call - 0x80) as u64;
+                self.regs.arm64_x[30] = SENTINEL_BASE as u64;
+                let ctx = SHARED_TEST_CTX.with(|c| c.borrow().clone().unwrap());
+                let res = c_specific_handler(&ctx, self, args[0] as u32, args[1], args[2] as u32, args[3] as u32);
+                self.levels.pop();
+                self.regs = saved_regs;
+                if self.resumed.is_some() {
+                    return None;
+                }
+                return Some(res);
+            }
+            if func == self.filter_fn {
+                // Filter checks local variable at [x1 - 4] == 17!
+                let fp = args[1];
+                let local = self.read_u32((fp - 4) as u32).unwrap_or(0);
+                return Some(if local == 17 { 1 } else { 0 });
+            }
+            Some(0)
+        }
+    }
+
+    std::thread_local! {
+        static SHARED_TEST_CTX: core::cell::RefCell<Option<ApiContext>> = const { core::cell::RefCell::new(None) };
+    }
+
+    fn write_arm64_pe_header(mem: &mut Arm64Recorded, base: u32, image_size: u32, pdata_rva: u32, pdata_size: u32) {
+        mem.write_bytes(base, b"MZ").unwrap();
+        mem.write_u32(base + 0x3C, 0x80).unwrap();
+        let pe = base + 0x80;
+        mem.write_bytes(pe, b"PE\0\0").unwrap();
+        mem.write_bytes(pe + 4, &0xAA64u16.to_le_bytes()).unwrap(); // IMAGE_FILE_MACHINE_ARM64
+        let opt = pe + 24;
+        mem.write_bytes(opt, &0x020Bu16.to_le_bytes()).unwrap(); // PE32+
+        mem.write_u64(opt + 24, base as u64).unwrap();
+        mem.write_u32(opt + 56, image_size).unwrap();
+        mem.write_u32(opt + 108, 16).unwrap();
+        // Exception directory (index 3)
+        mem.write_u32(opt + 112 + 3 * 8, pdata_rva).unwrap();
+        mem.write_u32(opt + 112 + 3 * 8 + 4, pdata_size).unwrap();
+    }
+
+    #[test]
+    fn arm64_capture_lookup_and_virtual_unwind_roundtrip() {
+        let mut ctx = ApiContext::default();
+        ctx.image_base = BASE as u32;
+        let mut mem = Arm64Recorded::default();
+        write_arm64_pe_header(&mut mem, BASE as u32, 0x10000, 0x5000, 16);
+
+        // Function 0 at 0x1000..0x1050: packed Flag=1, len=20 insns, RegF=0, RegI=2, H=0, CR=3, FrameSize=32 (savsz=16, locsz=16)
+        let packed_word = 1 | (20 << 2) | (2 << 16) | (3 << 21) | ((32 / 16) << 23);
+        mem.write_u32(BASE as u32 + 0x5000, 0x1000).unwrap();
+        mem.write_u32(BASE as u32 + 0x5004, packed_word).unwrap();
+
+        // Function 1 at 0x2000..0x2060: unpacked .xdata at 0x6000 (len=24 insns, X=1, E=1, CodeWords=1)
+        mem.write_u32(BASE as u32 + 0x5008, 0x2000).unwrap();
+        mem.write_u32(BASE as u32 + 0x500C, 0x6000).unwrap();
+        mem.write_u32(BASE as u32 + 0x6000, 24 | (1 << 20) | (1 << 21) | (1 << 27)).unwrap();
+        // prolog: mov fp, sp (0xE1); stp x29, x30, [sp, #-32]! (0x83); end (0xE4); nop (0xE3)
+        mem.write_bytes(BASE as u32 + 0x6004, &[0xE1, 0x83, 0xE4, 0xE3]).unwrap();
+        mem.write_u32(BASE as u32 + 0x6008, 0x7000).unwrap(); // handler RVA
+        mem.write_u32(BASE as u32 + 0x600C, 0xABCD).unwrap(); // handler data
+
+        // 1) RtlCaptureContext
+        mem.regs.arm64_sp = 0x0070_F000;
+        mem.regs.arm64_x[29] = 0x0070_F000;
+        mem.regs.arm64_x[30] = BASE + 0x2020; // caller return PC inside Function 1
+        mem.regs.arm64_x[19] = 0xCAFE_1919;
+        let ctx_buf = 0x0020_0000u64;
+        call(&ctx, &mut mem, "RtlCaptureContext", &[ctx_buf]).unwrap();
+        let captured = crate::kernel::context_arm64::read(&mut mem, ctx_buf as u32);
+        assert_eq!(captured.arm64_pc, BASE + 0x2020);
+        assert_eq!(captured.arm64_sp, 0x0070_F000);
+        assert_eq!(captured.arm64_x[19], 0xCAFE_1919);
+        let flags = mem.read_u32(ctx_buf as u32).unwrap();
+        assert_ne!(flags & crate::kernel::context_arm64::CONTEXT_ARM64, 0);
+        assert_ne!(flags & crate::kernel::unwind_arm64::CONTEXT_UNWOUND_TO_CALL, 0);
+
+        // 2) RtlLookupFunctionEntry on both functions + out-of-range
+        let base_out = 0x0020_1000u64;
+        let e0 = call(&ctx, &mut mem, "RtlLookupFunctionEntry", &[BASE + 0x1020, base_out, 0]).unwrap();
+        assert_eq!(e0.wide, Some(BASE + 0x5000));
+        assert_eq!(mem.read_u64(base_out as u32), Some(BASE));
+
+        let e1 = call(&ctx, &mut mem, "RtlLookupFunctionEntry", &[BASE + 0x2020, base_out, 0]).unwrap();
+        assert_eq!(e1.wide, Some(BASE + 0x5008));
+
+        let miss = call(&ctx, &mut mem, "RtlLookupFunctionEntry", &[BASE + 0x1060, base_out, 0]).unwrap();
+        assert_eq!(miss.wide, Some(0));
+
+        // 3) RtlVirtualUnwind on Function 1
+        mem.write_u64(0x0070_F000, 0x0070_F800).unwrap(); // saved caller FP
+        mem.write_u64(0x0070_F008, BASE + 0x1024).unwrap(); // saved caller LR
+        let data_out = 0x0020_1010u64;
+        let frame_out = 0x0020_1018u64;
+        let handler = call(
+            &ctx,
+            &mut mem,
+            "RtlVirtualUnwind",
+            &[1, BASE, BASE + 0x2020, BASE + 0x5008, ctx_buf, data_out, frame_out, 0],
+        )
+        .unwrap();
+        assert_eq!(handler.wide, Some(BASE + 0x7000));
+        assert_eq!(mem.read_u64(data_out as u32), Some(BASE + 0x600C));
+        assert_eq!(mem.read_u64(frame_out as u32), Some(0x0070_F020), "EstablisherFrame = caller SP");
+        let unwound = crate::kernel::context_arm64::read(&mut mem, ctx_buf as u32);
+        assert_eq!(unwound.arm64_sp, 0x0070_F020);
+        assert_eq!(unwound.arm64_x[29], 0x0070_F800);
+        assert_eq!(unwound.arm64_pc, BASE + 0x1024);
+    }
+
+    #[test]
+    fn arm64_raise_exception_runs_finally_with_fp_and_resumes_at_except_via_rtl_unwind_ex() {
+        let mut ctx = ApiContext::default();
+        ctx.image_base = BASE as u32;
+
+        let mut mem = Arm64Recorded::default();
+        mem.handler_fn = (BASE + 0x8000) as u32;
+        mem.filter_fn = (BASE + 0x8100) as u32;
+        let dtor_fn = (BASE + 0x8200) as u32;
+        write_arm64_pe_header(&mut mem, BASE as u32, 0x10000, 0x5000, 16);
+
+        // Outer function `main_fn` at RVA 0x1000..0x1080 (32 insns):
+        //   sub sp, sp, #48; stp x29, x30, [sp, #16]; add x29, sp, #16
+        //   caller_sp = 0x0070_F000 -> main_sp = 0x0070_EFD0, main_fp = 0x0070_EFE0
+        //   local_var = 17 at [main_fp - 4] = 0x0070_EFDC
+        //   __try [0x1018, 0x1030), filter = 0x8100, __except jump = 0x1060
+        mem.write_u32(BASE as u32 + 0x5000, 0x1000).unwrap();
+        mem.write_u32(BASE as u32 + 0x5004, 0x6000).unwrap();
+        mem.write_u32(BASE as u32 + 0x6000, 32 | (1 << 20) | (1 << 21) | (2 << 27)).unwrap();
+        mem.write_bytes(BASE as u32 + 0x6004, &[0xE2, 0x02, 0x42, 0x03, 0xE4, 0xE3, 0xE3, 0xE3]).unwrap();
+        mem.write_u32(BASE as u32 + 0x600C, 0x8000).unwrap(); // __C_specific_handler stub
+        mem.write_u32(BASE as u32 + 0x6010, 1).unwrap(); // 1 scope
+        mem.write_u32(BASE as u32 + 0x6014, 0x1018).unwrap(); // begin
+        mem.write_u32(BASE as u32 + 0x6018, 0x1030).unwrap(); // end
+        mem.write_u32(BASE as u32 + 0x601C, 0x8100).unwrap(); // filter RVA
+        mem.write_u32(BASE as u32 + 0x6020, 0x1060).unwrap(); // __except target RVA
+
+        // Inner function `inner_fn` at RVA 0x2000..0x2060 (24 insns):
+        //   sub sp, sp, #64; stp x19, x20, [sp, #0]; stp x29, x30, [sp, #16]; str d8, [sp, #32]; add x29, sp, #16
+        //   entry SP = main_sp = 0x0070_EFD0 -> inner_sp = 0x0070_EF90, inner_fp = 0x0070_EFA0
+        //   __try [0x2018, 0x2030) where `bl RaiseException` is at 0x202C, so LR == BASE + 0x2030 == LabelEnd!
+        //   __finally dtor = 0x8200, jump = 0
+        mem.write_u32(BASE as u32 + 0x5008, 0x2000).unwrap();
+        mem.write_u32(BASE as u32 + 0x500C, 0x6100).unwrap();
+        mem.write_u32(BASE as u32 + 0x6100, 24 | (1 << 20) | (1 << 21) | (3 << 27)).unwrap();
+        mem.write_bytes(
+            BASE as u32 + 0x6104,
+            &[
+                0xE2, 0x02, // add fp, sp, #16
+                0xDC, 0x04, // str d8, [sp, #32]
+                0x42,       // stp x29, x30, [sp, #16]
+                0xC8, 0x00, // stp x19, x20, [sp, #0]
+                0x04,       // sub sp, #64
+                0xE4, 0xE3, 0xE3, 0xE3,
+            ],
+        )
+        .unwrap();
+        mem.write_u32(BASE as u32 + 0x6110, 0x8000).unwrap(); // __C_specific_handler stub
+        mem.write_u32(BASE as u32 + 0x6114, 1).unwrap(); // 1 scope
+        mem.write_u32(BASE as u32 + 0x6118, 0x2018).unwrap(); // begin
+        mem.write_u32(BASE as u32 + 0x611C, 0x2030).unwrap(); // end (== LR offset!)
+        mem.write_u32(BASE as u32 + 0x6120, 0x8200).unwrap(); // finally dtor RVA
+        mem.write_u32(BASE as u32 + 0x6124, 0).unwrap(); // jump = 0 (__finally)
+
+        // Populate stack frames in memory
+        let caller_sp = 0x0070_F000u64;
+        let main_sp = caller_sp - 48; // 0x0070_EFD0
+        let main_fp = main_sp + 16;   // 0x0070_EFE0
+        let inner_sp = main_sp - 64;  // 0x0070_EF90
+        let inner_fp = inner_sp + 16; // 0x0070_EFA0
+
+        mem.write_u64(main_sp as u32 + 16, 0x0070_F900).unwrap(); // caller FP
+        mem.write_u64(main_sp as u32 + 24, BASE + 0x0900).unwrap(); // caller LR
+        mem.write_u32((main_fp - 4) as u32, 17).unwrap(); // local_var == 17 so filter returns 1!
+
+        mem.write_u64(inner_sp as u32, 0x7777_1919).unwrap(); // saved main X19
+        mem.write_u64(inner_sp as u32 + 8, 0x7777_2020).unwrap(); // saved main X20
+        mem.write_u64(inner_sp as u32 + 16, main_fp).unwrap(); // saved main FP (X29)
+        mem.write_u64(inner_sp as u32 + 24, BASE + 0x1024).unwrap(); // saved LR inside main's __try [0x1018, 0x1030)
+        mem.write_u64(inner_sp as u32 + 32, 0x8888_D8D8).unwrap(); // saved main D8
+
+        // State at entry to RaiseException called via BL from 0x202C inside inner_fn:
+        mem.regs.arm64_sp = inner_sp;
+        mem.regs.arm64_x[29] = inner_fp;
+        mem.regs.arm64_x[30] = BASE + 0x2030; // LR == LabelEnd!
+        mem.regs.arm64_x[19] = 0xDEAD; // clobbered in inner_fn
+
+        SHARED_TEST_CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
+        let outcome = call(&ctx, &mut mem, "RaiseException", &[0xE000_0001, 0, 0, 0]).unwrap();
+        SHARED_TEST_CTX.with(|c| *c.borrow_mut() = None);
+        assert_eq!(outcome.exit_code, None);
+
+        // Verify filter got main_fp in X1, and inner __finally dtor got inner_fp in X1!
+        let filter_calls: Vec<_> = mem.calls.iter().filter(|(f, _)| *f == mem.filter_fn).collect();
+        assert_eq!(filter_calls.len(), 1);
+        assert_eq!(filter_calls[0].1[1], main_fp, "filter X1 must be main_fn's FP (X29)");
+
+        let dtor_calls: Vec<_> = mem.calls.iter().filter(|(f, _)| *f == dtor_fn).collect();
+        assert_eq!(dtor_calls.len(), 1);
+        assert_eq!(dtor_calls[0].1, vec![1, inner_fp], "finally funclet X1 must be inner_fn's FP (X29)");
+
+        // Verify resumed registers at main_fn's __except landing block!
+        let resumed = mem.resumed.expect("RtlUnwindEx must request_resume_full");
+        assert_eq!(resumed.arm64_pc, BASE + 0x1060);
+        assert_eq!(resumed.arm64_x[0], 0xE000_0001);
+        assert_eq!(resumed.arm64_sp, main_sp);
+        assert_eq!(resumed.arm64_x[29], main_fp);
+        assert_eq!(resumed.arm64_x[19], 0x7777_1919);
+        assert_eq!(resumed.arm64_x[20], 0x7777_2020);
+        assert_eq!(u64::from_le_bytes(resumed.v[8][..8].try_into().unwrap()), 0x8888_D8D8);
     }
 }
