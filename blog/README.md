@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Seven registry tests that failed only at 16 threads: a cache that threw away its handles with its tree](2026-12-04-registry-handles-outlive-the-tree.md) (#117)
+- [IsValidLocaleName and FlsGetValue2: which locale names Windows knows, and a getter that leaves the last error alone](2026-12-04-is-valid-locale-name.md) (#114)
 - [The hand-off was cheap: a process lock that was simply busy, and the APIC id read that kept it so](2026-12-03-the-hand-off-was-cheap.md) (#102, #82, #93)
 - [98 GetProcAddress misses: the functions a program only asks about, and why "just return NULL" was not enough](2026-12-03-functions-firefox-looks-up.md) (#108)
 - [fs:[0x24] and the window's thread: the places a program finds a thread id](2026-12-03-where-a-thread-finds-its-id.md) (#112, #111, #104)
