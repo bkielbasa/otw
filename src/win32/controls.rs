@@ -1586,8 +1586,11 @@ fn edit_proc<M: GuestMemory + ?Sized>(
         WM_GETDLGCODE => {
             let mut code = 0x1 | 0x2 | 0x80 | 0x8000; // WANTARROWS | WANTTAB? | HASSETSEL | WANTCHARS
             code &= !0x2;
-            if multiline {
-                code |= 0x4; // DLGC_WANTALLKEYS
+            // DLGC_WANTALLKEYS, but for Enter only with ES_WANTRETURN:
+            // without it Enter in a dialog presses the default button
+            // (Windows' edit hands it on to the dialog).
+            if multiline && (wparam != 0x0D || style & 0x1000 != 0) {
+                code |= 0x4;
             }
             code
         }
@@ -3326,8 +3329,25 @@ pub fn def_dlg_proc<M: GuestMemory + ?Sized>(
                 _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
             }
         }
-        0x0400 => make_long(1, 0x534B), // DM_GETDEFID
-        0x0401 => 1,
+        DM_GETDEFID => make_long(default_id(ctx, hwnd) as i32, DC_HASDEFID as i32),
+        DM_SETDEFID => {
+            // The new default push button looks it; the old one no more.
+            let old = default_id(ctx, hwnd);
+            let mut shared = ctx.shared.borrow_mut();
+            for (id, kind) in [(old, 0), (wparam, 1)] {
+                let control = shared.gui.windows.iter().find(|w| w.parent == hwnd && w.style & WS_CHILD != 0 && w.id == id).map(|w| w.hwnd);
+                if let Some(w) = control.and_then(|c| shared.gui.window_mut(c)) {
+                    if w.class.eq_ignore_ascii_case("Button") && w.style & 0xF <= 1 {
+                        w.style = w.style & !0xF | kind;
+                    }
+                }
+            }
+            if let Some(w) = shared.gui.window_mut(hwnd) {
+                w.props.retain(|(k, _)| k != "otw_defid");
+                w.props.push(("otw_defid".into(), wparam));
+            }
+            1
+        }
         0x0028 => {
             // WM_NEXTDLGCTL
             let target = if lparam & 0xFFFF != 0 {
@@ -3354,6 +3374,23 @@ pub fn def_dlg_proc<M: GuestMemory + ?Sized>(
         }
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
+}
+
+/// The id of a dialog's default push button: the one DM_SETDEFID named,
+/// else the BS_DEFPUSHBUTTON among its controls, else IDOK (as Windows
+/// starts every dialog).
+fn default_id(ctx: &ApiContext, dialog: u32) -> u32 {
+    let shared = ctx.shared.borrow();
+    if let Some(id) = shared.gui.window(dialog).and_then(|w| w.props.iter().find(|(k, _)| k == "otw_defid").map(|(_, v)| *v)) {
+        return id;
+    }
+    user::children(&shared.gui, dialog)
+        .into_iter()
+        .rev()
+        .filter_map(|h| shared.gui.window(h))
+        .find(|w| w.class.eq_ignore_ascii_case("Button") && w.style & 0xF == 1)
+        .map(|w| w.id)
+        .unwrap_or(1)
 }
 
 /// A dialog's control with the given id (0 if none).
@@ -3830,6 +3867,7 @@ fn is_dialog_message<M: GuestMemory + ?Sized>(
     if message.hwnd != dialog && !is_descendant(&ctx.shared.borrow().gui, message.hwnd, dialog) {
         return false;
     }
+    let dialog = msg_destination(ctx, dialog);
     if message.message == WM_KEYDOWN {
         let code = send(ctx, memory, message.hwnd, WM_GETDLGCODE, message.wparam, 0);
         match message.wparam {
@@ -3843,39 +3881,35 @@ fn is_dialog_message<M: GuestMemory + ?Sized>(
                     .retain(|m| m.hwnd != message.hwnd);
                 return true;
             }
-            0x0D if code & 0x4 == 0 => {
+            0x0D if code & DLGC_WANTMESSAGE == 0 => {
+                // Enter (Windows' IsDialogMessage): a focused push button
+                // of the dialog is pressed; else the default button
+                // DM_GETDEFID names, if it is enabled; else IDOK.
                 let focus = ctx.shared.borrow().gui.focus_hwnd;
-                let focus_is_push = ctx
-                    .shared
-                    .borrow()
-                    .gui
-                    .window(focus)
-                    .map(|w| w.class.eq_ignore_ascii_case("Button") && w.style & 0xF <= 1)
-                    .unwrap_or(false);
-                let id = if focus_is_push {
-                    ctx.shared
-                        .borrow()
-                        .gui
-                        .window(focus)
-                        .map(|w| w.id)
-                        .unwrap_or(1)
+                let inside = focus != 0 && is_descendant(&ctx.shared.borrow().gui, focus, dialog);
+                let focus_push = inside && send(ctx, memory, focus, WM_GETDLGCODE, 0, 0) & (DLGC_DEFPUSHBUTTON | DLGC_UNDEFPUSHBUTTON) != 0;
+                let command = if focus_push {
+                    let id = ctx.shared.borrow().gui.window(focus).map(|w| w.id).unwrap_or(1);
+                    Some((id, focus))
                 } else {
-                    lo(send(ctx, memory, dialog, 0x0400, 0, 0)) as u32
+                    let defid = send(ctx, memory, dialog, DM_GETDEFID, 0, 0);
+                    if hi(defid) as u32 == DC_HASDEFID {
+                        let id = lo(defid) as u32;
+                        let control = dialog_item(ctx, dialog, id);
+                        let enabled = control == 0 || ctx.shared.borrow().gui.window(control).is_some_and(|w| !w.disabled);
+                        enabled.then_some((id, control))
+                    } else {
+                        Some((1, dialog_item(ctx, dialog, 1)))
+                    }
                 };
-                let control = dialog_item(ctx, dialog, id);
                 ctx.shared
                     .borrow_mut()
                     .gui
                     .pending_chars
                     .retain(|m| m.hwnd != message.hwnd);
-                send(
-                    ctx,
-                    memory,
-                    dialog,
-                    WM_COMMAND,
-                    make_long(id as i32, 0),
-                    control,
-                );
+                if let Some((id, control)) = command {
+                    send(ctx, memory, dialog, WM_COMMAND, make_long(id as i32, 0), control);
+                }
                 return true;
             }
             0x1B => {
@@ -3908,66 +3942,123 @@ fn is_dialog_message<M: GuestMemory + ?Sized>(
             _ => {}
         }
     }
-    // Plain letters act as mnemonics unless the focused control wants
-    // characters itself (edit boxes, list boxes).
+    // A character the focused control does not take (or any with Alt
+    // held) is a mnemonic: the control whose text marks it with & acts.
     let plain_mnemonic = message.message == WM_CHAR
+        && message.wparam != 0x09
         && (message.hwnd == dialog
-            || send(ctx, memory, message.hwnd, WM_GETDLGCODE, message.wparam, 0) & 0x80 == 0)
-        && (message.wparam as u8).is_ascii_alphanumeric();
-    if message.message == WM_SYSCHAR || plain_mnemonic {
-        // Mnemonic: find a control whose text has &<char>.
-        let ch = (message.wparam as u8).to_ascii_lowercase();
-        let target = {
-            let shared = ctx.shared.borrow();
-            user::children(&shared.gui, dialog)
-                .into_iter()
-                .rev()
-                .find(|h| {
-                    shared
-                        .gui
-                        .window(*h)
-                        .map(|w| {
-                            let t = w.title.as_bytes();
-                            t.windows(2)
-                                .any(|p| p[0] == b'&' && p[1].to_ascii_lowercase() == ch)
-                        })
-                        .unwrap_or(false)
-                })
-        };
-        if let Some(target) = target {
-            let kind = window_style(ctx, target) & 0xF;
-            let is_button = ctx
-                .shared
-                .borrow()
-                .gui
-                .window(target)
-                .map(|w| w.class.eq_ignore_ascii_case("Button"))
-                .unwrap_or(false);
-            if is_button && kind != 7 {
-                set_focus(ctx, memory, target);
-                button_click(ctx, memory, target);
-            } else {
-                // A static label focuses the next control.
-                let next = {
-                    let shared = ctx.shared.borrow();
-                    let siblings: Vec<u32> = user::children(&shared.gui, dialog)
-                        .into_iter()
-                        .rev()
-                        .collect();
-                    siblings
-                        .iter()
-                        .position(|h| *h == target)
-                        .and_then(|p| siblings.get(p + 1).copied())
-                };
-                if let Some(next) = next {
-                    set_focus(ctx, memory, next);
-                }
-            }
-            return true;
-        }
+            || send(ctx, memory, message.hwnd, WM_GETDLGCODE, message.wparam, 0) & (DLGC_WANTCHARS | DLGC_WANTMESSAGE) == 0);
+    if (message.message == WM_SYSCHAR || plain_mnemonic) && dialog_accelerator(ctx, memory, dialog, message.hwnd, message.wparam) {
+        return true;
     }
     translate_and_dispatch(ctx, memory, message);
     true
+}
+
+/// The dialog IsDialogMessage works for (Windows' DIALOG_FindMsgDestination):
+/// a dialog made a control of another (DS_CONTROL: a wizard's page, a
+/// property sheet's) hands it on to the dialog it is in, so Tab, Enter
+/// and mnemonics take in the whole window. nsDialogs' pages run
+/// IsDialogMessage on the page; Enter must press the wizard's Finish.
+fn msg_destination(ctx: &ApiContext, mut dialog: u32) -> u32 {
+    let shared = ctx.shared.borrow();
+    for _ in 0..16 {
+        let Some(window) = shared.gui.window(dialog) else { break };
+        if window.style & DS_CONTROL == 0 || window.style & WS_CHILD == 0 || window.parent == 0 {
+            break;
+        }
+        let parent_is_dialog = shared.gui.window(window.parent).is_some_and(|p| p.class == "#32770" || p.dlg_proc != 0);
+        if !parent_is_dialog {
+            break;
+        }
+        dialog = window.parent;
+    }
+    dialog
+}
+
+const DS_CONTROL: u32 = 0x0400;
+const DLGC_WANTMESSAGE: u32 = 0x0004;
+const DLGC_WANTCHARS: u32 = 0x0080;
+const DLGC_STATIC: u32 = 0x0100;
+const DLGC_BUTTON: u32 = 0x2000;
+const BM_CLICK: u32 = 0x00F5;
+const DLGC_DEFPUSHBUTTON: u32 = 0x0010;
+const DLGC_UNDEFPUSHBUTTON: u32 = 0x0020;
+const DM_GETDEFID: u32 = 0x0400;
+const DM_SETDEFID: u32 = 0x0401;
+/// DM_GETDEFID's high word when the dialog has a default button.
+const DC_HASDEFID: u32 = 0x534B;
+
+/// The character a control's text marks with `&` (the first `&` that is
+/// not doubled), in upper case.
+fn mnemonic_of(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '&' {
+            match chars.next() {
+                Some('&') => continue,
+                Some(m) => return m.to_uppercase().next(),
+                None => return None,
+            }
+        }
+    }
+    None
+}
+
+/// The windows of `parent` a mnemonic can reach, in the order
+/// IsDialogMessage looks through them: each visible, enabled child, then
+/// its own children (a page inside a wizard), in creation order.
+fn mnemonic_candidates(gui: &crate::win32::GuiState, parent: u32, out: &mut Vec<u32>) {
+    for child in user::children(gui, parent).into_iter().rev() {
+        if gui.window(child).is_some_and(|w| w.visible && !w.disabled) {
+            out.push(child);
+            mnemonic_candidates(gui, child, out);
+        }
+    }
+}
+
+/// IsDialogMessage's mnemonics (Windows' DIALOG_IsAccelerator): from the
+/// control after `from` on, round the dialog, the first visible, enabled
+/// button or label whose text marks `ch` with `&`. A button is clicked
+/// (BM_CLICK, after taking the focus as a click gives it); a label (or a
+/// group box) moves the focus to the next control after it that takes the
+/// focus. Hidden controls do not count: a window that shows and hides
+/// pages of controls (WiX's installer has a "&Close" on several, #36)
+/// must press the one on show.
+fn dialog_accelerator<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dialog: u32, from: u32, ch: u32) -> bool {
+    let Some(wanted) = char::from_u32(ch).filter(|c| *c != '\0').and_then(|c| c.to_uppercase().next()) else {
+        return false;
+    };
+    let order = {
+        let mut order = Vec::new();
+        mnemonic_candidates(&ctx.shared.borrow().gui, dialog, &mut order);
+        order
+    };
+    let start = order.iter().position(|h| *h == from).map(|p| p + 1).unwrap_or(0);
+    for index in 0..order.len() {
+        let control = order[(start + index) % order.len()];
+        let text = ctx.shared.borrow().gui.window(control).map(|w| w.title.clone()).unwrap_or_default();
+        if mnemonic_of(&text) != Some(wanted) {
+            continue;
+        }
+        let code = send(ctx, memory, control, WM_GETDLGCODE, 0, 0);
+        if code & (DLGC_BUTTON | DLGC_STATIC) == 0 {
+            continue;
+        }
+        if code & DLGC_STATIC != 0 || window_style(ctx, control) & 0xF == 7 {
+            let next = (1..order.len())
+                .map(|step| order[(start + index + step) % order.len()])
+                .find(|h| window_style(ctx, *h) & WS_TABSTOP != 0);
+            if let Some(next) = next {
+                set_focus(ctx, memory, next);
+            }
+        } else {
+            set_focus(ctx, memory, control);
+            send(ctx, memory, control, BM_CLICK, 0, 0);
+        }
+        return true;
+    }
+    false
 }
 
 /// Break lines longer than `max_width` at spaces (or anywhere, for one
@@ -5340,6 +5431,206 @@ mod tests {
             None,
         );
         assert_eq!(out, b"Paint -5% 00ab z  |");
+    }
+
+    /// A program's memory: its procedures (at [`PROGRAM_PROC`]) note every
+    /// message they are sent and answer 0 (a dialog procedure: not
+    /// handled).
+    #[derive(Default)]
+    struct Program {
+        memory: Sparse,
+        sent: Vec<(u32, u32, u32, u32)>,
+    }
+
+    const PROGRAM_PROC: u32 = 0x40_9000;
+    const BUTTON_PROC: u32 = 0x7000_0200;
+    const STATIC_PROC: u32 = 0x7000_0204;
+    const EDIT_PROC: u32 = 0x7000_0208;
+    const DEF_DLG_PROC: u32 = 0x7000_020C;
+
+    impl GuestMemory for Program {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            assert_eq!(func, PROGRAM_PROC);
+            self.sent.push((args[0], args[1], args[2], args[3]));
+            Some(0)
+        }
+    }
+
+    impl Program {
+        /// The buttons pressed: the WM_COMMAND BN_CLICKEDs the program's
+        /// procedures were sent (and forget all it was sent): (window, id,
+        /// notification, control). Focus notifications (EN_SETFOCUS) are
+        /// left out.
+        fn commands(&mut self) -> Vec<(u32, u32, u32, u32)> {
+            let commands = self.sent.iter().filter(|m| m.1 == WM_COMMAND && m.2 >> 16 == BN_CLICKED).map(|m| (m.0, m.2 & 0xFFFF, m.2 >> 16, m.3)).collect();
+            self.sent.clear();
+            commands
+        }
+    }
+
+    fn with_controls() -> ApiContext {
+        ApiContext {
+            procs: std::rc::Rc::new(
+                [(BUTTON_PROC, "OTW_ButtonProc"), (STATIC_PROC, "OTW_StaticProc"), (EDIT_PROC, "OTW_EditProc"), (DEF_DLG_PROC, "DefDlgProcA")]
+                    .into_iter()
+                    .map(|(va, name)| (va, name.to_string()))
+                    .collect(),
+            ),
+            ..ApiContext::default()
+        }
+    }
+
+    /// Children of `parent`, given in creation (tab) order.
+    fn add_children(ctx: &ApiContext, parent: u32, children: &[(u32, &str, u32, &str, u32, bool)]) {
+        // The newest child is first among its siblings (as CreateWindow
+        // leaves them).
+        for &(hwnd, class, style, title, id, visible) in children.iter().rev() {
+            let wndproc = match class {
+                "Button" => BUTTON_PROC,
+                "Static" => STATIC_PROC,
+                _ => EDIT_PROC,
+            };
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+                hwnd,
+                parent,
+                class: class.into(),
+                style: WS_CHILD | style,
+                title: title.into(),
+                id,
+                visible,
+                wndproc,
+                width: 80,
+                height: 20,
+                ..Default::default()
+            });
+        }
+    }
+
+    fn key(hwnd: u32, message: u32, wparam: u32) -> GuestMessage {
+        GuestMessage { hwnd, message, wparam, lparam: user::key_lparam(wparam & 0xFF) | 1 << 29 }
+    }
+
+    #[test]
+    fn alt_and_a_mnemonic_press_the_shown_control_of_a_window_driven_by_is_dialog_message() {
+        // #36: WiX's installer window is a plain window (not a dialog)
+        // that shows and hides pages of controls; its message loop hands
+        // every message to IsDialogMessage. "&Close" is on several pages.
+        let ctx = with_controls();
+        let mut program = Program::default();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+        add_children(
+            &ctx,
+            0x20,
+            &[
+                (0x21, "Button", WS_TABSTOP, "&Close", 10, false), // another page's
+                (0x22, "Button", WS_TABSTOP, "&Install", 11, true),
+                (0x23, "Button", WS_TABSTOP | 3, "I &agree", 12, true), // BS_AUTOCHECKBOX
+                (0x24, "Button", WS_TABSTOP, "&Close", 13, true),
+                (0x25, "Static", 0, "&Name:", 14, true),
+                (0x26, "Edit", WS_TABSTOP, "", 15, true),
+                (0x27, "Button", WS_TABSTOP | 0x0800_0000, "&Uninstall", 16, true),
+            ],
+        );
+        ctx.shared.borrow_mut().gui.windows.iter_mut().find(|w| w.hwnd == 0x27).unwrap().disabled = true;
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x22;
+
+        // Alt+C: the "&Close" on show is pressed and takes the focus.
+        assert!(is_dialog_message(&ctx, &mut program, 0x20, key(0x22, WM_SYSCHAR, 'c' as u32)));
+        assert_eq!(program.commands(), [(0x20, 13, BN_CLICKED, 0x24)]);
+        assert_eq!(ctx.shared.borrow().gui.focus_hwnd, 0x24);
+        // Alt+A ticks the check box.
+        assert!(is_dialog_message(&ctx, &mut program, 0x20, key(0x24, WM_SYSCHAR, 'A' as u32)));
+        assert_eq!(program.commands(), [(0x20, 12, BN_CLICKED, 0x23)]);
+        assert_eq!(ctx.shared.borrow().gui.window(0x23).unwrap().control.check, 1);
+        // A label's mnemonic: the focus goes to the control after it.
+        assert!(is_dialog_message(&ctx, &mut program, 0x20, key(0x23, WM_SYSCHAR, 'n' as u32)));
+        assert_eq!(ctx.shared.borrow().gui.focus_hwnd, 0x26);
+        assert!(program.commands().is_empty());
+        // A disabled button's mnemonic, or no control's: nothing pressed
+        // (DefWindowProc gets the WM_SYSCHAR: the menu bar's).
+        assert!(is_dialog_message(&ctx, &mut program, 0x20, key(0x26, WM_SYSCHAR, 'u' as u32)));
+        assert!(is_dialog_message(&ctx, &mut program, 0x20, key(0x26, WM_SYSCHAR, 'z' as u32)));
+        assert!(program.commands().is_empty());
+        // Without Alt, a letter is a mnemonic unless the focused control
+        // takes characters: not in the edit box, but from a button.
+        assert!(is_dialog_message(&ctx, &mut program, 0x20, GuestMessage { hwnd: 0x26, message: WM_CHAR, wparam: 'i' as u32, lparam: 0x0017_0001 }));
+        assert!(program.commands().is_empty());
+        assert_eq!(ctx.shared.borrow().gui.window(0x26).unwrap().text, b"i");
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x23;
+        assert!(is_dialog_message(&ctx, &mut program, 0x20, GuestMessage { hwnd: 0x23, message: WM_CHAR, wparam: 'i' as u32, lparam: 0x0017_0001 }));
+        assert_eq!(program.commands(), [(0x20, 11, BN_CLICKED, 0x22)]);
+    }
+
+    #[test]
+    fn mnemonics_skip_doubled_ampersands() {
+        assert_eq!(mnemonic_of("Fish && &Chips"), Some('C'));
+        assert_eq!(mnemonic_of("R&&D"), None);
+        assert_eq!(mnemonic_of("&close"), Some('C'));
+        assert_eq!(mnemonic_of("trailing &"), None);
+    }
+
+    #[test]
+    fn enter_presses_the_default_button_from_a_control_that_does_not_take_it() {
+        // #36: NSIS's wizard is a dialog with its pages as dialogs inside
+        // it (DS_CONTROL); Enter on the last page's check box presses
+        // Finish (IDOK, the wizard's BS_DEFPUSHBUTTON), though nsDialogs
+        // hands its messages to IsDialogMessage for the page.
+        let ctx = with_controls();
+        let mut program = Program::default();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x30, class: "#32770".into(), wndproc: DEF_DLG_PROC, dlg_proc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+        add_children(&ctx, 0x30, &[(0x31, "Page", DS_CONTROL, "", 0, true), (0x32, "Button", WS_TABSTOP | 1, "&Finish", 1, true), (0x33, "Button", WS_TABSTOP, "Cancel", 2, true)]);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let page = shared.gui.windows.iter_mut().find(|w| w.hwnd == 0x31).unwrap();
+            page.wndproc = DEF_DLG_PROC;
+            page.dlg_proc = PROGRAM_PROC;
+        }
+        add_children(
+            &ctx,
+            0x31,
+            &[
+                (0x34, "Button", WS_TABSTOP | 3, "&Run Notepad++", 1200, true),
+                (0x35, "Edit", WS_TABSTOP | 0x4, "", 1201, true),           // ES_MULTILINE
+                (0x36, "Edit", WS_TABSTOP | 0x4 | 0x1000, "", 1202, true), // and ES_WANTRETURN
+            ],
+        );
+        let enter = |hwnd: u32| GuestMessage { hwnd, message: WM_KEYDOWN, wparam: 0x0D, lparam: user::key_lparam(0x0D) };
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x34;
+        assert!(is_dialog_message(&ctx, &mut program, 0x31, enter(0x34)));
+        assert_eq!(program.commands(), [(0x30, 1, BN_CLICKED, 0x32)], "Finish, from the check box");
+        // From a multi-line edit box without ES_WANTRETURN too; with it the
+        // box takes the Enter.
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x35;
+        assert!(is_dialog_message(&ctx, &mut program, 0x30, enter(0x35)));
+        assert_eq!(program.commands(), [(0x30, 1, BN_CLICKED, 0x32)]);
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x36;
+        assert!(is_dialog_message(&ctx, &mut program, 0x30, enter(0x36)));
+        assert!(program.commands().is_empty());
+        // A focused push button is pressed itself.
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x33;
+        assert!(is_dialog_message(&ctx, &mut program, 0x30, enter(0x33)));
+        assert_eq!(program.commands(), [(0x30, 2, BN_CLICKED, 0x33)]);
+        // A disabled default button is not.
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x34;
+        ctx.shared.borrow_mut().gui.windows.iter_mut().find(|w| w.hwnd == 0x32).unwrap().disabled = true;
+        assert!(is_dialog_message(&ctx, &mut program, 0x30, enter(0x34)));
+        assert!(program.commands().is_empty());
+        // DM_SETDEFID moves the default (and its look).
+        assert_eq!(send(&ctx, &mut program, 0x30, DM_SETDEFID, 2, 0), 1);
+        assert_eq!(send(&ctx, &mut program, 0x30, DM_GETDEFID, 0, 0), make_long(2, DC_HASDEFID as i32));
+        assert_eq!(window_style(&ctx, 0x32) & 0xF, 0, "Finish: BS_PUSHBUTTON now");
+        assert_eq!(window_style(&ctx, 0x33) & 0xF, 1, "Cancel: BS_DEFPUSHBUTTON");
+        assert!(is_dialog_message(&ctx, &mut program, 0x30, enter(0x34)));
+        assert_eq!(program.commands(), [(0x30, 2, BN_CLICKED, 0x33)]);
     }
 }
 
