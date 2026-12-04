@@ -1175,6 +1175,22 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         }
     }
 
+    fn keeps_data_from_running(&mut self) -> Option<bool> {
+        let run = self.run?;
+        let space = run.borrow().process.space.clone();
+        Some(space.keeps_data_from_running())
+    }
+
+    fn set_keep_data_from_running(&mut self, on: bool) -> bool {
+        let Some(run) = self.run else { return false };
+        let (space, cursor) = {
+            let state = run.borrow();
+            (state.process.space.clone(), state.cursor)
+        };
+        let Some(mut cursor) = cursor else { return false };
+        space.set_keep_data_from_running(self.uc, &mut cursor, on)
+    }
+
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
         self.uc.mem_write(va as u64, bytes).ok()
     }

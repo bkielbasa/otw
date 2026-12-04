@@ -46,6 +46,10 @@ const GRANULARITY: u64 = 0x1_0000;
 const PAGE: u64 = 0x1000;
 /// The top of a 64-bit process's user space (inclusive).
 const USER_SPACE_TOP: u64 = 0x7FFF_FFFE_FFFF;
+/// A 32-bit process's: 2 GiB, or 4 GiB under WOW64 for one that is large
+/// address aware.
+const SMALL_ADDRESS_TOP: u64 = 0x7FFE_FFFF;
+const LARGE_ADDRESS_TOP: u64 = 0xFFFE_FFFF;
 /// The search covers the low 4 GiB.
 const LOW_TOP: u64 = 0xFFFF_FFFF;
 
@@ -64,9 +68,10 @@ impl Requirements {
     }
 }
 
-/// The extended parameters (`count` of them at `at`, 16 bytes each): the
-/// address requirements, or the Win32 error they earn.
-pub fn parameters(memory: &mut dyn GuestMemory, at: u32, count: u32) -> Result<Requirements, u32> {
+/// The extended parameters (`count` of them at `at`, 16 bytes each in
+/// 32-bit and 64-bit processes alike): the address requirements, or the
+/// Win32 error they earn. `top` is the highest user address (inclusive).
+pub fn parameters(memory: &mut dyn GuestMemory, at: u32, count: u32, top: u64) -> Result<Requirements, u32> {
     let mut found = Requirements { lowest: 0, highest: 0, alignment: 0 };
     if count != 0 && at == 0 {
         return Err(ERROR_INVALID_PARAMETER);
@@ -83,17 +88,18 @@ pub fn parameters(memory: &mut dyn GuestMemory, at: u32, count: u32) -> Result<R
         seen |= 1 << kind;
         match kind {
             ADDRESS_REQUIREMENTS => {
+                // MEM_ADDRESS_REQUIREMENTS: two pointers and a SIZE_T.
                 let pointer = value as u32;
-                let lowest = memory.read_u64(pointer).ok_or(ERROR_INVALID_PARAMETER)?;
-                let highest = memory.read_u64(pointer + 8).ok_or(ERROR_INVALID_PARAMETER)?;
-                let alignment = memory.read_u64(pointer + 16).ok_or(ERROR_INVALID_PARAMETER)?;
+                let width = memory.ptr_size();
+                let mut field = |index: u32| memory.read_ptr(pointer + index * width).ok_or(ERROR_INVALID_PARAMETER);
+                let (lowest, highest, alignment) = (field(0)?, field(1)?, field(2)?);
                 if alignment != 0 && (!alignment.is_power_of_two() || alignment < GRANULARITY) {
                     return Err(ERROR_INVALID_PARAMETER);
                 }
-                if lowest != 0 && (lowest >= USER_SPACE_TOP || lowest % GRANULARITY != 0) {
+                if lowest != 0 && (lowest >= top || lowest % GRANULARITY != 0) {
                     return Err(ERROR_INVALID_PARAMETER);
                 }
-                if highest != 0 && (highest > USER_SPACE_TOP || highest <= lowest || (highest + 1) % PAGE != 0) {
+                if highest != 0 && (highest > top || highest <= lowest || (highest + 1) % PAGE != 0) {
                     return Err(ERROR_INVALID_PARAMETER);
                 }
                 found = Requirements { lowest, highest, alignment };
@@ -169,9 +175,9 @@ impl Space for Local<'_> {
 
     fn reserve(&mut self, address: u64) -> Result<u64, u32> {
         let args = [address, self.size, self.kind as u64, self.protect as u64];
-        match crate::win32::nt::call(self.ctx, self.memory, "VirtualAlloc", &args).and_then(|o| o.wide) {
-            Some(base) if base != 0 => Ok(base),
-            _ => Err(self.ctx.shared.borrow().last_error),
+        match allocate(self.ctx, self.memory, "VirtualAlloc", &args) {
+            0 => Err(self.ctx.shared.borrow().last_error),
+            base => Ok(base),
         }
     }
 }
@@ -212,12 +218,41 @@ impl Space for Remote {
     }
 }
 
+/// VirtualAlloc or VirtualAllocEx (`name`) of a 64-bit process (`nt`) or
+/// a 32-bit one (KERNEL32's): the address, or 0 with the last error set.
+fn allocate(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> u64 {
+    if ctx.shared.borrow().x64 {
+        return crate::win32::nt::call(ctx, memory, name, args).and_then(|o| o.wide).unwrap_or(0);
+    }
+    let narrow: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+    u64::from(super::win32(ctx, memory, "KERNEL32.dll", name, &narrow))
+}
+
+/// The process's highest user address (inclusive): a 64-bit process's,
+/// or a 32-bit one's under WOW64, 2 GiB, or 4 GiB for an image marked
+/// IMAGE_FILE_LARGE_ADDRESS_AWARE.
+fn user_top(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
+    if ctx.shared.borrow().x64 {
+        return USER_SPACE_TOP;
+    }
+    let base = ctx.image_base;
+    let header = if base == 0 { None } else { memory.read_u32(base + 0x3C) };
+    // The file header's Characteristics.
+    let characteristics = header.and_then(|h| memory.read_bytes(base.wrapping_add(h).wrapping_add(22), 2)).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+    if characteristics & 0x20 != 0 {
+        LARGE_ADDRESS_TOP
+    } else {
+        SMALL_ADDRESS_TOP
+    }
+}
+
 /// VirtualAlloc2(process, address, size, type, protection, parameters,
 /// count).
 pub fn virtual_alloc2(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
     let (process, address, size) = (a[0], a[1], a[2]);
     let (kind, protect) = (a[3] as u32, a[4] as u32);
-    let wanted = match parameters(memory, a[5] as u32, a[6] as u32) {
+    let top = user_top(ctx, memory);
+    let wanted = match parameters(memory, a[5] as u32, a[6] as u32, top) {
         Ok(wanted) => wanted,
         Err(code) => return fail(ctx, code),
     };
@@ -240,11 +275,13 @@ pub fn virtual_alloc2(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
             None => ("VirtualAlloc", vec![address, size, kind as u64, protect as u64]),
             Some(_) => ("VirtualAllocEx", vec![process, address, size, kind as u64, protect as u64]),
         };
-        return crate::win32::nt::call(ctx, memory, name, &args).and_then(|o| o.wide).unwrap_or(0);
+        return allocate(ctx, memory, name, &args);
     }
     if size == 0 {
         return fail(ctx, ERROR_INVALID_PARAMETER);
     }
+    // No higher than the process's user space goes.
+    let wanted = Requirements { highest: if wanted.highest == 0 { top } else { wanted.highest }, ..wanted };
     let found = match remote {
         None => search(wanted, size, &mut Local { ctx, memory, size, kind, protect }),
         Some(pid) => search(wanted, size, &mut Remote { pid, size, kind, protect }),
@@ -351,35 +388,65 @@ mod tests {
     fn parameters_are_checked_as_windows_does() {
         let (_, mut memory) = x64();
         requirements(&mut memory, 0x1000_0000, 0x7FFF_FFFF, 0x10_0000);
-        assert_eq!(parameters(&mut memory, 0x2000, 1), Ok(wanted(0x1000_0000, 0x7FFF_FFFF, 0x10_0000)));
+        assert_eq!(parameters(&mut memory, 0x2000, 1, USER_SPACE_TOP), Ok(wanted(0x1000_0000, 0x7FFF_FFFF, 0x10_0000)));
         // Alignment below 64 KiB or not a power of two.
         requirements(&mut memory, 0, 0, 0x1000);
-        assert_eq!(parameters(&mut memory, 0x2000, 1), Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(parameters(&mut memory, 0x2000, 1, USER_SPACE_TOP), Err(ERROR_INVALID_PARAMETER));
         requirements(&mut memory, 0, 0, 0x3_0000);
-        assert_eq!(parameters(&mut memory, 0x2000, 1), Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(parameters(&mut memory, 0x2000, 1, USER_SPACE_TOP), Err(ERROR_INVALID_PARAMETER));
         // The lowest address off the granularity; the highest not a page's
         // last byte, or not above the lowest.
         requirements(&mut memory, 0x1000, 0, 0);
-        assert_eq!(parameters(&mut memory, 0x2000, 1), Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(parameters(&mut memory, 0x2000, 1, USER_SPACE_TOP), Err(ERROR_INVALID_PARAMETER));
         requirements(&mut memory, 0, 0x8000_0000, 0);
-        assert_eq!(parameters(&mut memory, 0x2000, 1), Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(parameters(&mut memory, 0x2000, 1, USER_SPACE_TOP), Err(ERROR_INVALID_PARAMETER));
         requirements(&mut memory, 0x2000_0000, 0x1FFF_FFFF, 0);
-        assert_eq!(parameters(&mut memory, 0x2000, 1), Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(parameters(&mut memory, 0x2000, 1, USER_SPACE_TOP), Err(ERROR_INVALID_PARAMETER));
         // The one NUMA node; a second of the same type; unknown types.
         requirements(&mut memory, 0, 0, 0);
         parameter(&mut memory, 1, NUMA_NODE, 0);
-        assert!(parameters(&mut memory, 0x2000, 2).is_ok());
+        assert!(parameters(&mut memory, 0x2000, 2, USER_SPACE_TOP).is_ok());
         parameter(&mut memory, 1, NUMA_NODE, 1);
-        assert_eq!(parameters(&mut memory, 0x2000, 2), Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(parameters(&mut memory, 0x2000, 2, USER_SPACE_TOP), Err(ERROR_INVALID_PARAMETER));
         parameter(&mut memory, 1, ADDRESS_REQUIREMENTS, 0x3000);
-        assert_eq!(parameters(&mut memory, 0x2000, 2), Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(parameters(&mut memory, 0x2000, 2, USER_SPACE_TOP), Err(ERROR_INVALID_PARAMETER));
         parameter(&mut memory, 1, 0, 0);
-        assert_eq!(parameters(&mut memory, 0x2000, 2), Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(parameters(&mut memory, 0x2000, 2, USER_SPACE_TOP), Err(ERROR_INVALID_PARAMETER));
         parameter(&mut memory, 1, PARTITION_HANDLE, 0x44);
-        assert_eq!(parameters(&mut memory, 0x2000, 2), Err(ERROR_NOT_SUPPORTED));
+        assert_eq!(parameters(&mut memory, 0x2000, 2, USER_SPACE_TOP), Err(ERROR_NOT_SUPPORTED));
         // A count with no array.
-        assert_eq!(parameters(&mut memory, 0, 1), Err(ERROR_INVALID_PARAMETER));
-        assert_eq!(parameters(&mut memory, 0, 0), Ok(wanted(0, 0, 0)));
+        assert_eq!(parameters(&mut memory, 0, 1, USER_SPACE_TOP), Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(parameters(&mut memory, 0, 0, USER_SPACE_TOP), Ok(wanted(0, 0, 0)));
+    }
+
+    #[test]
+    fn a_32_bit_process_gives_its_requirements_in_pointers_of_4_bytes() {
+        // Issue #116. MEM_EXTENDED_PARAMETER stays 16 bytes (8-aligned);
+        // MEM_ADDRESS_REQUIREMENTS is two pointers and a SIZE_T: 12 bytes.
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        parameter(&mut memory, 0, ADDRESS_REQUIREMENTS, 0x3000);
+        for (at, value) in [(0x3000, 0x1000_0000u32), (0x3004, 0x1FFF_FFFF), (0x3008, 0x2_0000)] {
+            let _ = memory.write_u32(at, value);
+        }
+        assert_eq!(parameters(&mut memory, 0x2000, 1, SMALL_ADDRESS_TOP), Ok(wanted(0x1000_0000, 0x1FFF_FFFF, 0x2_0000)));
+        // Above 2 GiB only for a large-address-aware program.
+        let _ = memory.write_u32(0x3004, 0x9FFF_FFFF);
+        assert_eq!(parameters(&mut memory, 0x2000, 1, SMALL_ADDRESS_TOP), Err(ERROR_INVALID_PARAMETER));
+        assert!(parameters(&mut memory, 0x2000, 1, LARGE_ADDRESS_TOP).is_ok());
+    }
+
+    #[test]
+    fn a_32_bit_process_s_user_space_is_2_or_4_gib() {
+        let mut ctx = ApiContext::default();
+        ctx.image_base = 0x40_0000;
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let _ = memory.write_u32(0x40_003C, 0x80);
+        assert_eq!(user_top(&ctx, &mut memory), SMALL_ADDRESS_TOP);
+        // IMAGE_FILE_LARGE_ADDRESS_AWARE in the file header.
+        let _ = memory.write_bytes(0x40_0080 + 22, &0x0122u16.to_le_bytes());
+        assert_eq!(user_top(&ctx, &mut memory), LARGE_ADDRESS_TOP);
+        let (ctx, mut memory) = x64();
+        assert_eq!(user_top(&ctx, &mut memory), USER_SPACE_TOP);
     }
 
     #[test]

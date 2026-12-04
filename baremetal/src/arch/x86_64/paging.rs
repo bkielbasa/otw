@@ -339,6 +339,23 @@ impl AddressSpace {
         self.no_execute.load(Ordering::Relaxed)
     }
 
+    /// Start or stop keeping data from running while the program runs
+    /// (its SetProcessDEPPolicy; a 32-bit program, so its pages are below
+    /// 4 GiB). On: every page it has loses the right to run code, to get
+    /// it back page by page as at the start (the fault asks the
+    /// subsystem). Off: pages keep their no-execute bit until code runs
+    /// there, then lose it (`may_run`). False without the no-execute bit.
+    pub fn set_keep_data_from_running(&self, on: bool) -> bool {
+        if on && !nx() {
+            return false;
+        }
+        let was = self.no_execute.swap(on, Ordering::SeqCst);
+        if on && !was {
+            self.forbid_execute(0, 1 << 32);
+        }
+        true
+    }
+
     /// A new program page's entry.
     fn user_entry(&self, physical: u64, shared: bool) -> u64 {
         user_page_entry(physical, shared) | if self.keeps_data_from_running() { NO_EXECUTE } else { 0 }

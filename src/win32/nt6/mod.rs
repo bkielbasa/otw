@@ -81,6 +81,8 @@ pub struct State {
     pub mta_cookies: u32,
     /// Input scopes set for windows (SetInputScopes).
     pub input_scopes: HashMap<u32, Vec<u32>>,
+    /// A 32-bit process's DEP (SetProcessDEPPolicy), once asked or set.
+    pub dep: Option<win10::Dep>,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {

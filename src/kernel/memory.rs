@@ -555,6 +555,18 @@ pub trait GuestMemory {
     /// code run in, and asks again (`SystemCalls::page_executable`).
     fn protection_changed(&mut self, _va: u32, _size: u32) {}
 
+    /// Whether the CPU back end keeps this process's data from running
+    /// (DEP); None for a view that does not know (no back end).
+    fn keeps_data_from_running(&mut self) -> Option<bool> {
+        None
+    }
+
+    /// Start or stop keeping data from running (SetProcessDEPPolicy).
+    /// False where the back end cannot change it now.
+    fn set_keep_data_from_running(&mut self, _on: bool) -> bool {
+        false
+    }
+
     /// The mapped ranges, as (first, last) addresses inclusive.
     fn mapped(&mut self) -> Vec<(u64, u64)> {
         Vec::new()

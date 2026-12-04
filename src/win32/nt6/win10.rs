@@ -6,8 +6,11 @@
 //!
 //! Each answers for OTW's machine: no program runs as a packaged app, the
 //! API sets are those the loader serves (an API set resolves to its host
-//! DLL), a 64-bit process always has DEP and never has CET shadow stacks,
-//! and OTW maps memory whole (there is nothing to prefetch).
+//! DLL), a 64-bit process always has DEP (a 32-bit one has it as the
+//! system policy and its image say, and may set it as on Windows), no
+//! process has CET shadow stacks, and OTW maps memory whole (there is
+//! nothing to prefetch). 32-bit processes get these too (#116), but the
+//! thread start routine, which is x64 code.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -19,6 +22,7 @@ use std::{collections::BTreeMap, sync::Mutex};
 use super::{fail, own_process};
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
+const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_BAD_LENGTH: u32 = 24;
 const ERROR_NOT_SUPPORTED: u32 = 50;
@@ -50,6 +54,7 @@ const PROTECTION_LEVEL_NONE: u32 = 0xFFFF_FFFE;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
+        "GetSystemDEPPolicy" => 0,
         "IsUserCetAvailableInEnvironment" | "SetProcessDEPPolicy" | "QueryInterruptTime" | "QueryInterruptTimePrecise"
         | "IsApiSetImplemented" => 1,
         "GetCurrentPackageId" | "GetCurrentPackageFamilyName" | "GetCurrentPackagePath" | "GetCurrentThreadStackLimits"
@@ -115,7 +120,44 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // "Supported for 32-bit processes only. If this function is called
         // on a 64-bit process, it fails with ERROR_NOT_SUPPORTED" (a 64-bit
         // process always has DEP); the same for asking.
-        "SetProcessDEPPolicy" | "GetProcessDEPPolicy" => fail(ctx, ERROR_NOT_SUPPORTED),
+        "SetProcessDEPPolicy" | "GetProcessDEPPolicy" if ctx.shared.borrow().x64 => fail(ctx, ERROR_NOT_SUPPORTED),
+        // (flags): a 32-bit process's, see `Dep::set`; the CPU back end
+        // follows a change.
+        "SetProcessDEPPolicy" => {
+            let mut dep = dep_of(ctx, memory);
+            match dep.set(p(0)) {
+                Ok(change) => {
+                    ctx.shared.borrow_mut().nt6.dep = Some(dep);
+                    if let Some(on) = change {
+                        let done = memory.set_keep_data_from_running(on);
+                        if std::env::var_os("OTW_TRACE_DEP").is_some() {
+                            let how = if done { "" } else { " (recorded only: the CPU back end cannot change it now)" };
+                            eprintln!("[dep] SetProcessDEPPolicy({:#x}): DEP {}{how}", p(0), if on { "on" } else { "off" });
+                        }
+                    }
+                    1
+                }
+                Err(code) => fail(ctx, code),
+            }
+        }
+        // (process, &flags, &permanent): this process's; OTW does not
+        // keep another's.
+        "GetProcessDEPPolicy" => {
+            match own_process(ctx, a[0]) {
+                Some(true) => {}
+                Some(false) => return Some(fail(ctx, ERROR_NOT_SUPPORTED)),
+                None => return Some(fail(ctx, ERROR_INVALID_HANDLE)),
+            }
+            if p(1) == 0 || p(2) == 0 {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            let dep = dep_of(ctx, memory);
+            let _ = memory.write_u32(p(1), dep.flags());
+            let _ = memory.write_u32(p(2), u32::from(dep.permanent));
+            1
+        }
+        // (): DEP_SYSTEM_POLICY_TYPE, OTW_DEP's (OptIn by default).
+        "GetSystemDEPPolicy" => u64::from(system_dep_policy(&std::env::var("OTW_DEP").unwrap_or_default())),
         // (environment): user-mode CET (shadow stacks) is not offered.
         "IsUserCetAvailableInEnvironment" => 0,
 
@@ -187,6 +229,112 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 pub fn thread_returned(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u64) -> Option<ApiOutcome> {
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("ExitThread".into()), &[code as u32], 0)
         .map(|outcome| ApiOutcome { arg_count: 3, ..outcome })
+}
+
+/// DEP_SYSTEM_POLICY_TYPE.
+pub const DEP_ALWAYS_OFF: u32 = 0;
+pub const DEP_ALWAYS_ON: u32 = 1;
+pub const DEP_OPT_IN: u32 = 2;
+pub const DEP_OPT_OUT: u32 = 3;
+
+/// SetProcessDEPPolicy's and GetProcessDEPPolicy's flags.
+const PROCESS_DEP_ENABLE: u32 = 0x1;
+const PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION: u32 = 0x2;
+
+/// The system's DEP policy for an `OTW_DEP` setting (`pe::dep_for`).
+pub fn system_dep_policy(mode: &str) -> u32 {
+    match mode.to_ascii_lowercase().as_str() {
+        "alwaysoff" => DEP_ALWAYS_OFF,
+        "alwayson" => DEP_ALWAYS_ON,
+        "optout" => DEP_OPT_OUT,
+        _ => DEP_OPT_IN,
+    }
+}
+
+/// A 32-bit process's DEP, as Windows keeps it (its execute options).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dep {
+    /// Data may not run as code.
+    pub enabled: bool,
+    /// ATL thunk emulation is off (the code ATL 7.1 and older writes into
+    /// data is not emulated when it faults).
+    pub atl_thunks_off: bool,
+    /// The setting can no longer change.
+    pub permanent: bool,
+}
+
+impl Dep {
+    /// At the start, under the system policy `policy`: on or off as the
+    /// CPU back end has it (`enabled`, `pe::dep_for`'s choice). An image
+    /// marked NX_COMPAT gets DEP for good, with ATL thunk emulation off
+    /// (Windows Vista SP1 and later); AlwaysOn and AlwaysOff leave no
+    /// choice either. An old program under OptIn or OptOut may still set
+    /// it.
+    pub fn at_start(policy: u32, nx_compat: bool, enabled: bool) -> Self {
+        let permanent = matches!(policy, DEP_ALWAYS_ON | DEP_ALWAYS_OFF) || nx_compat;
+        Dep { enabled, atl_thunks_off: enabled && nx_compat, permanent }
+    }
+
+    /// GetProcessDEPPolicy's flags.
+    pub fn flags(&self) -> u32 {
+        if !self.enabled {
+            return 0;
+        }
+        PROCESS_DEP_ENABLE | if self.atl_thunks_off { PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION } else { 0 }
+    }
+
+    /// SetProcessDEPPolicy(flags), as KERNEL32 does it through
+    /// NtSetInformationProcess(ProcessExecuteFlags): PROCESS_DEP_ENABLE
+    /// turns DEP on for good (MEM_EXECUTE_OPTION_PERMANENT: "after DEP is
+    /// enabled for a process, subsequent calls ... are ignored", by
+    /// failing), with ATL thunk emulation off if asked; 0 turns it off.
+    /// The emulation flag alone, or unknown flags: ERROR_INVALID_PARAMETER.
+    /// Where the setting is permanent (from the start, or an earlier call):
+    /// ERROR_ACCESS_DENIED (STATUS_ACCESS_DENIED), what an NX_COMPAT
+    /// program such as Firefox gets. Ok with DEP's new state when it
+    /// changes, for the CPU back end.
+    pub fn set(&mut self, flags: u32) -> Result<Option<bool>, u32> {
+        if flags & !(PROCESS_DEP_ENABLE | PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION) != 0
+            || flags == PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION
+        {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        if self.permanent {
+            return Err(ERROR_ACCESS_DENIED);
+        }
+        let enable = flags & PROCESS_DEP_ENABLE != 0;
+        let change = (enable != self.enabled).then_some(enable);
+        *self = Dep { enabled: enable, atl_thunks_off: flags & PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION != 0, permanent: enable };
+        Ok(change)
+    }
+}
+
+/// This process's DEP: kept once asked or set; at first from the CPU
+/// back end (without one, `pe::dep_for`'s choice) and the program's image.
+fn dep_of(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Dep {
+    if let Some(dep) = ctx.shared.borrow().nt6.dep {
+        return dep;
+    }
+    let mode = std::env::var("OTW_DEP").unwrap_or_default();
+    let x64 = ctx.shared.borrow().x64;
+    let characteristics = image_dll_characteristics(memory, ctx.image_base);
+    let enabled = memory
+        .keeps_data_from_running()
+        .unwrap_or_else(|| crate::kernel::pe::dep_for(&mode, x64, characteristics));
+    let nx_compat = characteristics & crate::kernel::pe::NX_COMPAT != 0;
+    let dep = Dep::at_start(system_dep_policy(&mode), nx_compat, enabled);
+    ctx.shared.borrow_mut().nt6.dep = Some(dep);
+    dep
+}
+
+/// The DllCharacteristics of the image mapped at `base` (0 if it cannot
+/// be read): at 70 in the optional header, of PE32 and PE32+ alike.
+fn image_dll_characteristics(memory: &mut dyn GuestMemory, base: u32) -> u16 {
+    if base == 0 {
+        return 0;
+    }
+    let Some(header) = memory.read_u32(base + 0x3C) else { return 0 };
+    memory.read_bytes(base.wrapping_add(header).wrapping_add(24 + 70), 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
 }
 
 /// The text of a UNICODE_STRING at `va`.
@@ -400,6 +548,201 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "SetProcessDEPPolicy", &[1]), 0);
         assert_eq!(last_error(&ctx), ERROR_NOT_SUPPORTED);
         assert_eq!(call(&ctx, &mut memory, "IsUserCetAvailableInEnvironment", &[0]), 0);
+    }
+
+    /// A 32-bit process's memory with its CPU back end's DEP: on or off
+    /// (`None`: no back end), and whether the back end can change it.
+    struct X86 {
+        memory: crate::win32::nt6::testing::Sparse,
+        dep: Option<bool>,
+        can_change: bool,
+        changes: Vec<bool>,
+    }
+
+    impl GuestMemory for X86 {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn keeps_data_from_running(&mut self) -> Option<bool> {
+            self.dep
+        }
+        fn set_keep_data_from_running(&mut self, on: bool) -> bool {
+            self.changes.push(on);
+            if self.can_change {
+                self.dep = Some(on);
+            }
+            self.can_change
+        }
+    }
+
+    const IMAGE: u32 = 0x40_0000;
+
+    /// A 32-bit process whose image (at IMAGE) has `dll_characteristics`
+    /// and whose CPU keeps data from running if `dep`.
+    fn x86(dll_characteristics: u16, dep: Option<bool>) -> (ApiContext, X86) {
+        let mut ctx = ApiContext::default();
+        ctx.image_base = IMAGE;
+        let mut memory = X86 { memory: crate::win32::nt6::testing::Sparse::new(4), dep, can_change: true, changes: Vec::new() };
+        let _ = memory.write_u32(IMAGE + 0x3C, 0x80);
+        let _ = memory.write_bytes(IMAGE + 0x80 + 24 + 70, &dll_characteristics.to_le_bytes());
+        (ctx, memory)
+    }
+
+    /// A 32-bit program's call, as its import or GetProcAddress makes it.
+    fn call32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        SystemCalls::call(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), &Args::narrow(args), 0)
+            .unwrap_or_else(|| panic!("{name}: no 32-bit implementation"))
+            .value
+    }
+
+    /// GetProcessDEPPolicy's (flags, permanent).
+    fn policy(ctx: &ApiContext, memory: &mut X86) -> (u32, u32) {
+        assert_eq!(call32(ctx, memory, "GetProcessDEPPolicy", &[u32::MAX, 0x1000, 0x1004]), 1);
+        (memory.read_u32(0x1000).unwrap(), memory.read_u32(0x1004).unwrap())
+    }
+
+    #[test]
+    fn a_32_bit_process_finds_the_windows_10_functions() {
+        // Issue #116: 32-bit Firefox and installers look them up with
+        // GetProcAddress; only 64-bit processes found them.
+        use crate::kernel::pe::ImportName;
+        for (name, count) in [
+            ("SetProcessDEPPolicy", 1), ("GetProcessDEPPolicy", 3), ("GetSystemDEPPolicy", 0),
+            ("ApiSetQueryApiSetPresence", 2), ("GetCurrentPackageId", 2), ("QueryInterruptTime", 1),
+            ("VirtualAlloc2", 7), ("GetCurrentThreadStackLimits", 2), ("SetProcessInformation", 4),
+            ("IsUserCetAvailableInEnvironment", 1), ("PrefetchVirtualMemory", 4),
+        ] {
+            assert_eq!(crate::win32::arg_count("KERNEL32.dll", &ImportName::ByName(name.into())), Some(count), "{name}");
+        }
+        for (dll, name) in [
+            ("USER32.dll", "GetPointerInfo"), ("USER32.dll", "IsWindowArranged"), ("GDI32.dll", "D3DKMTQueryStatistics"),
+            ("OLE32.dll", "CoIncrementMTAUsage"), ("MSCTF.dll", "SetInputScopes"), ("dbghelp.dll", "MiniDumpWriteDump"),
+        ] {
+            assert!(crate::win32::arg_count(dll, &ImportName::ByName(name.into())).is_some(), "{dll}!{name}");
+        }
+        // As 32-bit calls: no package, the stack from the 32-bit TEB.
+        let (ctx, mut memory) = x86(0, None);
+        assert_eq!(call32(&ctx, &mut memory, "GetCurrentPackageId", &[0x1000, 0]), APPMODEL_ERROR_NO_PACKAGE as u32);
+        let teb = memory.current_tib();
+        let _ = memory.write_u32(teb + 4, 0x30_0000);
+        let _ = memory.write_u32(teb + 8, 0x2F_0000);
+        let _ = memory.write_u32(teb + 0xE0C, 0x20_0000);
+        let _ = memory.write_bytes(0x1000, &[0xEE; 16]);
+        call32(&ctx, &mut memory, "GetCurrentThreadStackLimits", &[0x1000, 0x1004]);
+        assert_eq!(memory.read_bytes(0x1000, 12).unwrap(), [0x20_0000u32, 0x30_0000, 0xEEEE_EEEE].iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>(), "ULONG_PTRs of 4 bytes");
+        let (ctx, mut memory) = x86(0, None);
+        ctx.shared.borrow_mut().pid = 0x7_7200;
+        assert_eq!(call32(&ctx, &mut memory, "GetProcessInformation", &[u32::MAX, 9, 0x2000, 8]), 1);
+        assert_eq!((memory.read_u32(0x2000), memory.read_u32(0x2004)), (Some(0x14C), Some(0x5)), "i386, user mode, WOW64");
+        forget(0x7_7200);
+    }
+
+    #[test]
+    fn an_nx_compat_program_has_dep_for_good() {
+        // Firefox: DEP on from the start, permanent, ATL thunks not
+        // emulated; SetProcessDEPPolicy then fails with ERROR_ACCESS_DENIED.
+        let (ctx, mut memory) = x86(crate::kernel::pe::NX_COMPAT, Some(true));
+        assert_eq!(policy(&ctx, &mut memory), (PROCESS_DEP_ENABLE | PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION, 1));
+        for flags in [PROCESS_DEP_ENABLE, 0, 3] {
+            assert_eq!(call32(&ctx, &mut memory, "SetProcessDEPPolicy", &[flags]), 0, "{flags}");
+            assert_eq!(last_error(&ctx), ERROR_ACCESS_DENIED);
+        }
+        assert!(memory.changes.is_empty(), "the CPU is left as it is");
+    }
+
+    #[test]
+    fn an_old_program_turns_dep_on_once() {
+        // Not NX_COMPAT, under OptIn: DEP off and still the program's to
+        // set (tests/dep_vm.rs: such a program may run its data).
+        let (ctx, mut memory) = x86(0, Some(false));
+        assert_eq!(policy(&ctx, &mut memory), (0, 0));
+        // Unknown flags; the emulation flag without PROCESS_DEP_ENABLE.
+        for flags in [4, PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION] {
+            assert_eq!(call32(&ctx, &mut memory, "SetProcessDEPPolicy", &[flags]), 0);
+            assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
+        }
+        assert_eq!(policy(&ctx, &mut memory), (0, 0));
+        // On, for good: the CPU stops data from running.
+        assert_eq!(call32(&ctx, &mut memory, "SetProcessDEPPolicy", &[PROCESS_DEP_ENABLE]), 1);
+        assert_eq!(memory.changes, [true]);
+        assert_eq!(memory.dep, Some(true));
+        assert_eq!(policy(&ctx, &mut memory), (PROCESS_DEP_ENABLE, 1));
+        assert_eq!(call32(&ctx, &mut memory, "SetProcessDEPPolicy", &[0]), 0);
+        assert_eq!(last_error(&ctx), ERROR_ACCESS_DENIED);
+        assert_eq!(memory.dep, Some(true));
+
+        // With ATL thunk emulation off too.
+        let (ctx, mut memory) = x86(0, Some(false));
+        assert_eq!(call32(&ctx, &mut memory, "SetProcessDEPPolicy", &[3]), 1);
+        assert_eq!(policy(&ctx, &mut memory), (3, 1));
+
+        // A back end that cannot change it now: what the program is told
+        // stays Windows'.
+        let (ctx, mut memory) = x86(0, Some(false));
+        memory.can_change = false;
+        assert_eq!(call32(&ctx, &mut memory, "SetProcessDEPPolicy", &[PROCESS_DEP_ENABLE]), 1);
+        assert_eq!(policy(&ctx, &mut memory), (PROCESS_DEP_ENABLE, 1));
+    }
+
+    #[test]
+    fn under_opt_out_an_old_program_may_turn_dep_off() {
+        // OTW_DEP=OptOut: DEP on for every program, but not for good for
+        // one not marked NX_COMPAT.
+        let mut dep = Dep::at_start(DEP_OPT_OUT, false, true);
+        assert_eq!((dep.flags(), dep.permanent), (PROCESS_DEP_ENABLE, false));
+        assert_eq!(dep.set(0), Ok(Some(false)));
+        assert_eq!((dep.flags(), dep.permanent), (0, false));
+        // Off again changes nothing; on is for good.
+        assert_eq!(dep.set(0), Ok(None));
+        assert_eq!(dep.set(PROCESS_DEP_ENABLE), Ok(Some(true)));
+        assert_eq!(dep.set(0), Err(ERROR_ACCESS_DENIED));
+        // Through the call: the CPU follows.
+        let (ctx, mut memory) = x86(0, Some(true));
+        ctx.shared.borrow_mut().nt6.dep = Some(Dep::at_start(DEP_OPT_OUT, false, true));
+        assert_eq!(call32(&ctx, &mut memory, "SetProcessDEPPolicy", &[0]), 1);
+        assert_eq!(memory.dep, Some(false));
+        assert_eq!(policy(&ctx, &mut memory), (0, 0));
+    }
+
+    #[test]
+    fn always_on_and_always_off_leave_no_choice() {
+        assert_eq!(system_dep_policy(""), DEP_OPT_IN);
+        assert_eq!(system_dep_policy("optin"), DEP_OPT_IN);
+        assert_eq!(system_dep_policy("OptOut"), DEP_OPT_OUT);
+        assert_eq!(system_dep_policy("AlwaysOn"), DEP_ALWAYS_ON);
+        assert_eq!(system_dep_policy("AlwaysOff"), DEP_ALWAYS_OFF);
+        let mut on = Dep::at_start(DEP_ALWAYS_ON, false, true);
+        assert_eq!((on.flags(), on.permanent), (PROCESS_DEP_ENABLE, true));
+        assert_eq!(on.set(0), Err(ERROR_ACCESS_DENIED));
+        let mut off = Dep::at_start(DEP_ALWAYS_OFF, true, false);
+        assert_eq!((off.flags(), off.permanent), (0, true));
+        assert_eq!(off.set(PROCESS_DEP_ENABLE), Err(ERROR_ACCESS_DENIED));
+        // Without a CPU back end, the loader's choice (pe::dep_for).
+        let (ctx, mut memory) = x86(crate::kernel::pe::NX_COMPAT, None);
+        if std::env::var_os("OTW_DEP").is_none() {
+            assert_eq!(policy(&ctx, &mut memory), (3, 1));
+            assert_eq!(call32(&ctx, &mut memory, "GetSystemDEPPolicy", &[]), DEP_OPT_IN);
+        }
+    }
+
+    #[test]
+    fn get_process_dep_policy_checks_its_arguments() {
+        let (ctx, mut memory) = x86(0, Some(false));
+        assert_eq!(call32(&ctx, &mut memory, "GetProcessDEPPolicy", &[u32::MAX, 0, 0x1004]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
+        assert_eq!(call32(&ctx, &mut memory, "GetProcessDEPPolicy", &[0x1234, 0x1000, 0x1004]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_HANDLE);
+        // A 64-bit process has DEP and cannot ask so.
+        let (ctx, mut memory) = x64();
+        assert_eq!(call(&ctx, &mut memory, "GetProcessDEPPolicy", &[u64::MAX, 0x1000, 0x1004]), 0);
+        assert_eq!(last_error(&ctx), ERROR_NOT_SUPPORTED);
     }
 
     #[test]

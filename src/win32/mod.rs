@@ -1948,6 +1948,21 @@ const NT6_FOR_32_BIT: &[&str] = &[
     "InternetReadFile", "InternetQueryDataAvailable", "InternetCloseHandle", "InternetSetOptionW", "InternetSetOptionA",
     // URLMON's feature controls (the WebBrowser control's host sets them).
     "CoInternetSetFeatureEnabled", "CoInternetIsFeatureEnabled",
+    // Windows 8 and 10 functions programs look up at start (#108, #116):
+    // packaged apps, API sets, DEP (SetProcessDEPPolicy is for 32-bit
+    // processes only), CET, the interrupt clock, memory, the stack,
+    // process information; pointer input, window arrangement, input
+    // scopes, the graphics kernel's statistics, the MTA's usage; dumps.
+    // (Not BaseThreadInitThunk, which is x64 code, nor
+    // DllGetActivationFactory, whose WinRT objects are 64-bit ones.)
+    "GetCurrentPackageId", "GetCurrentPackageFamilyName", "GetCurrentPackagePath", "GetCurrentPackageInfo",
+    "ApiSetQueryApiSetPresence", "ApiSetQueryApiSetPresenceEx", "IsApiSetImplemented",
+    "SetProcessDEPPolicy", "GetProcessDEPPolicy", "GetSystemDEPPolicy", "IsUserCetAvailableInEnvironment",
+    "QueryInterruptTime", "QueryInterruptTimePrecise", "PrefetchVirtualMemory", "VirtualAlloc2",
+    "GetCurrentThreadStackLimits", "SetProcessInformation", "GetProcessInformation",
+    "GetPointerInfo", "GetPointerPenInfo", "GetPointerTouchInfo", "GetPointerType", "IsWindowArranged",
+    "SetInputScope", "SetInputScopes", "D3DKMTQueryStatistics", "CoIncrementMTAUsage", "CoDecrementMTAUsage",
+    "MiniDumpWriteDump",
 ];
 
 /// Shared memory between processes (`ipc`: named sections in the paging

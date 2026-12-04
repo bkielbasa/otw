@@ -900,7 +900,10 @@ impl Runner {
     /// knows; false if it is data (an access violation).
     fn may_run(&self, regs: &mut UserRegs, address: u64) -> bool {
         if !self.space.keeps_data_from_running() {
-            return false;
+            // DEP was turned off while the program ran
+            // (SetProcessDEPPolicy): its pages keep their no-execute bit
+            // until code runs there.
+            return self.space.may_execute(address) || self.space.allow_execute(address);
         }
         if self.space.may_execute(address) {
             // Another CPU let it meanwhile.
@@ -1586,6 +1589,14 @@ impl GuestMemory for NativeMemory<'_> {
 
     fn protection_changed(&mut self, va: u32, size: u32) {
         self.runner.space.forbid_execute(va as u64, size as u64);
+    }
+
+    fn keeps_data_from_running(&mut self) -> Option<bool> {
+        Some(self.runner.space.keeps_data_from_running())
+    }
+
+    fn set_keep_data_from_running(&mut self, on: bool) -> bool {
+        self.runner.space.set_keep_data_from_running(on)
     }
 
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {

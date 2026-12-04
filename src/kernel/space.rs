@@ -72,6 +72,9 @@ struct Inner {
     /// (`install_dep`), memory itself stays mapped for every use.
     dep: bool,
     executable: BTreeMap<u64, u64>,
+    /// The CPUs got the TLB fill hook (`install_dep`): DEP can be turned
+    /// off and on again while the process runs (SetProcessDEPPolicy).
+    dep_hooked: bool,
 }
 
 struct Pool {
@@ -122,6 +125,17 @@ impl Inner {
     /// How memory is mapped (DEP is the TLB's business).
     fn prot(&self) -> Prot {
         Prot::ALL
+    }
+
+    /// DEP off: the whole address space is one executable range (the TLB
+    /// hook reads only the ranges); on: none is, until the subsystem lets
+    /// code run page by page.
+    fn set_dep(&mut self, on: bool) {
+        self.dep = on;
+        self.executable.clear();
+        if !on {
+            self.executable.insert(0, u64::MAX);
+        }
     }
 
     /// Take [start, end) out of the executable ranges; the parts that
@@ -517,6 +531,30 @@ impl AddressSpace {
         self.lock().dep
     }
 
+    /// Stop or start keeping data from running while the process runs
+    /// (its SetProcessDEPPolicy), from this CPU. Only where the CPUs have
+    /// the TLB fill hook, that is where DEP was on when they were made:
+    /// false otherwise (a hook cannot be added to a CPU mid-run).
+    /// Off, every page may run code; on again, code runs where the
+    /// subsystem says it may, asked page by page as at the start.
+    pub fn set_keep_data_from_running(&self, uc: &mut Unicorn<'_, ()>, cursor: &mut Cursor, on: bool) -> bool {
+        self.sync(uc, cursor);
+        let mut inner = self.lock();
+        if !inner.dep_hooked {
+            return false;
+        }
+        if inner.dep == on {
+            return true;
+        }
+        inner.set_dep(on);
+        inner.push(cursor.0, Change::Execute);
+        drop(inner);
+        self.bump();
+        let _ = uc.ctl_flush_tlb();
+        self.barrier(cursor.0);
+        true
+    }
+
     /// Whether code may run at `address` (as far as the record knows).
     pub fn may_execute(&self, address: u64) -> bool {
         let inner = self.lock();
@@ -552,8 +590,14 @@ impl AddressSpace {
     /// returned slot (`NO_FETCH` when there is none).
     pub fn install_dep(self: &Arc<Self>, uc: &mut Unicorn<'_, ()>) -> Result<Option<Arc<std::sync::atomic::AtomicU64>>, unicorn_engine::uc_error> {
         use std::sync::atomic::{AtomicU64, Ordering};
-        if !self.keeps_data_from_running() {
-            return Ok(None);
+        {
+            // A CPU made while DEP is off for a while (SetProcessDEPPolicy)
+            // gets the hook too, so that DEP can come back on.
+            let mut inner = self.lock();
+            if !inner.dep && !inner.dep_hooked {
+                return Ok(None);
+            }
+            inner.dep_hooked = true;
         }
         uc.ctl_set_tlb_type(unicorn_engine::TlbType::VIRTUAL)?;
         let space = self.clone();
@@ -677,5 +721,19 @@ mod tests {
         space.lock().executable.insert(0x1000, 0x2000);
         assert!(space.may_execute(0x1234));
         assert!(!space.may_execute(0x2000));
+    }
+
+    #[test]
+    fn dep_turned_off_lets_every_page_run_and_on_again_none_until_asked() {
+        // SetProcessDEPPolicy(0) under OptOut, then (PROCESS_DEP_ENABLE).
+        let mut inner = Inner::default();
+        inner.dep = true;
+        inner.executable.insert(0x1000, 0x2000);
+        inner.set_dep(false);
+        assert!(!inner.dep);
+        // The TLB hook reads the ranges only: everything is in one.
+        assert_eq!(inner.executable, BTreeMap::from([(0, u64::MAX)]));
+        inner.set_dep(true);
+        assert!(inner.dep && inner.executable.is_empty(), "code runs where the subsystem lets it, page by page");
     }
 }
