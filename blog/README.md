@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [start https://example.com/: what cmd's start hands to CreateProcess and what to the shell](2026-12-04-what-start-hands-to-the-shell.md) (#119, #113)
 - [Seven registry tests that failed only at 16 threads: a cache that threw away its handles with its tree](2026-12-04-registry-handles-outlive-the-tree.md) (#117)
 - [IsValidLocaleName and FlsGetValue2: which locale names Windows knows, and a getter that leaves the last error alone](2026-12-04-is-valid-locale-name.md) (#114)
 - [The hand-off was cheap: a process lock that was simply busy, and the APIC id read that kept it so](2026-12-03-the-hand-off-was-cheap.md) (#102, #82, #93)
