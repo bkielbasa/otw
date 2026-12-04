@@ -96,18 +96,29 @@ pub fn other_process(ctx: &ApiContext, hwnd: u32) -> Option<u32> {
 
 /// What a message's `lparam` points to, read from the sender's memory
 /// (`read(address, length)`), to be copied into the receiver's. None
-/// when the message carries no pointer (or a null one).
-pub fn marshal(message: u32, wparam: u32, lparam: u32, wide: bool, read: &mut dyn FnMut(u32, u32) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+/// when the message carries no pointer (or a null one). `x64`: the
+/// sender is a 64-bit process (its structures have 64-bit pointers).
+pub fn marshal(message: u32, wparam: u32, lparam: u32, wide: bool, x64: bool, read: &mut dyn FnMut(u32, u32) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
     if lparam == 0 {
         return None;
     }
     match message {
-        // COPYDATASTRUCT { dwData, cbData, lpData }: the header and data.
+        // COPYDATASTRUCT { ULONG_PTR dwData; DWORD cbData; PVOID lpData }:
+        // 12 bytes in a 32-bit process, 24 in a 64-bit one (dwData and
+        // lpData 8 bytes, cbData padded to 8). Copied as dwData (8 bytes),
+        // cbData (4) and the data, whatever the layout, so that either
+        // kind of process can receive it (#120).
         WM_COPYDATA => {
-            let header = read(lparam, 12)?;
-            let size = u32::from_le_bytes(header[4..8].try_into().ok()?);
-            let at = u32::from_le_bytes(header[8..12].try_into().ok()?);
-            let mut out = header[..8].to_vec();
+            let (size_at, pointer_at, header_len) = if x64 { (8, 16, 24) } else { (4, 8, 12) };
+            let header = read(lparam, header_len)?;
+            let word = |at: usize| header.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+            let dw_data = if x64 { u64::from_le_bytes(header.get(0..8)?.try_into().ok()?) } else { word(0)? as u64 };
+            let size = word(size_at)?;
+            // Guest pointers are below 4 GiB (the high half of a 64-bit
+            // one is 0).
+            let at = word(pointer_at)?;
+            let mut out = dw_data.to_le_bytes().to_vec();
+            out.extend_from_slice(&size.to_le_bytes());
             if size > 0 && at != 0 {
                 out.extend(read(at, size.min(64 << 20))?);
             }
@@ -134,17 +145,34 @@ pub fn marshal(message: u32, wparam: u32, lparam: u32, wide: bool, read: &mut dy
     }
 }
 
-/// Lay out a marshalled `data` in the receiver at `at`: the bytes to
-/// write there and the `lparam` the window procedure gets.
-pub fn unmarshal(message: u32, data: &[u8], at: u32) -> (Vec<u8>, u32) {
+/// Lay out a marshalled `data` in the receiver at `at` (`x64`: a 64-bit
+/// receiver): the bytes to write there and the `lparam` the window
+/// procedure gets.
+pub fn unmarshal(message: u32, data: &[u8], at: u32, x64: bool) -> (Vec<u8>, u32) {
     match message {
         WM_COPYDATA => {
-            // The header, then the data, its pointer fixed up.
-            let mut out = data[..8.min(data.len())].to_vec();
-            out.resize(8, 0);
-            let has_data = data.len() > 8;
-            out.extend_from_slice(&if has_data { at + 12 } else { 0 }.to_le_bytes());
-            out.extend_from_slice(data.get(8..).unwrap_or(&[]));
+            // The header in the receiver's layout, then the data, the
+            // header's pointer to it fixed up.
+            let field = |range: std::ops::Range<usize>| {
+                let mut bytes = data.get(range.clone()).unwrap_or(&[]).to_vec();
+                bytes.resize(range.len(), 0);
+                bytes
+            };
+            let (dw_data, size, bytes) = (field(0..8), field(8..12), data.get(12..).unwrap_or(&[]));
+            let header_len = if x64 { 24 } else { 12 };
+            let pointer = if bytes.is_empty() { 0 } else { at + header_len };
+            let mut out = Vec::with_capacity(header_len as usize + bytes.len());
+            if x64 {
+                out.extend_from_slice(&dw_data);
+                out.extend_from_slice(&size);
+                out.extend_from_slice(&[0; 4]);
+                out.extend_from_slice(&(pointer as u64).to_le_bytes());
+            } else {
+                out.extend_from_slice(&dw_data[..4]);
+                out.extend_from_slice(&size);
+                out.extend_from_slice(&pointer.to_le_bytes());
+            }
+            out.extend_from_slice(bytes);
             (out, at)
         }
         _ => (data.to_vec(), at),
@@ -267,12 +295,12 @@ pub fn deliver<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, id: u6
     let mut out_len = 0;
     let lparam = match &incoming.data {
         Some(data) => {
-            let size = (data.len() as u32 + 12).max(16);
+            let size = (data.len() as u32 + 24).max(16);
             block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
             if block == 0 {
                 lparam
             } else {
-                let (bytes, at) = unmarshal(message, data, block);
+                let (bytes, at) = unmarshal(message, data, block, memory.ptr_size() == 8);
                 out_len = data.len() as u32;
                 let _ = memory.write_bytes(block, &bytes);
                 at
@@ -370,7 +398,8 @@ pub fn send<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: u
             if !kobj::with(|k| k.answers(target)) {
                 return Sent::NoWindow;
             }
-            let data = marshal(message, wparam, lparam, wide, &mut |at, len| memory.read_bytes(at, len as usize));
+            let x64 = memory.ptr_size() == 8;
+            let data = marshal(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize));
             let id = deliver_to(target, Message { id: 0, from: me, thread, hwnd, message, wparam, lparam, wide, kind: Kind::Sent, data });
             if trace() {
                 eprintln!("[xmsg {me:#x}] thread {thread} sends {message:#x} to {hwnd:#x} of process {target:#x} (id {id})");
@@ -435,7 +464,10 @@ pub fn post<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: O
     let thread = memory.current_thread();
     let data = match kind {
         Kind::Posted => None,
-        _ => marshal(message, wparam, lparam, wide, &mut |at, len| memory.read_bytes(at, len as usize)),
+        _ => {
+            let x64 = memory.ptr_size() == 8;
+            marshal(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize))
+        }
     };
     // A pointer means nothing in another process's queue.
     if kind == Kind::Posted && matches!(message, WM_COPYDATA | WM_SETTEXT | WM_GETTEXT) {
@@ -488,10 +520,11 @@ mod tests {
         // COPYDATASTRUCT { dwData 7, cbData 3, lpData 0x2000 } at 0x1000.
         put(&mut memory, 0x1000, &[7, 0, 0, 0, 3, 0, 0, 0, 0x00, 0x20, 0, 0]);
         put(&mut memory, 0x2000, b"abc");
-        let data = marshal(WM_COPYDATA, 0, 0x1000, false, &mut memory_reader(&memory)).unwrap();
-        assert_eq!(data, [7, 0, 0, 0, 3, 0, 0, 0, b'a', b'b', b'c']);
+        let data = marshal(WM_COPYDATA, 0, 0x1000, false, false, &mut memory_reader(&memory)).unwrap();
+        // dwData (8 bytes), cbData, the data.
+        assert_eq!(data, [7, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, b'a', b'b', b'c']);
         // In the receiver at 0x9000: the header points at the data after it.
-        let (bytes, lparam) = unmarshal(WM_COPYDATA, &data, 0x9000);
+        let (bytes, lparam) = unmarshal(WM_COPYDATA, &data, 0x9000, false);
         assert_eq!(lparam, 0x9000);
         assert_eq!(bytes, [7, 0, 0, 0, 3, 0, 0, 0, 0x0C, 0x90, 0, 0, b'a', b'b', b'c']);
     }
@@ -500,34 +533,83 @@ mod tests {
     fn copydata_without_data_has_a_null_pointer() {
         let mut memory = std::collections::HashMap::new();
         put(&mut memory, 0x1000, &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        let data = marshal(WM_COPYDATA, 0, 0x1000, false, &mut memory_reader(&memory)).unwrap();
-        let (bytes, _) = unmarshal(WM_COPYDATA, &data, 0x9000);
+        let data = marshal(WM_COPYDATA, 0, 0x1000, false, false, &mut memory_reader(&memory)).unwrap();
+        let (bytes, _) = unmarshal(WM_COPYDATA, &data, 0x9000, false);
         assert_eq!(bytes, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let (bytes, _) = unmarshal(WM_COPYDATA, &data, 0x9000, true);
+        assert_eq!(bytes, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    /// A 64-bit COPYDATASTRUCT { dwData, cbData, (padding), lpData }.
+    fn copydata64(dw_data: u64, size: u32, at: u64) -> Vec<u8> {
+        let mut header = dw_data.to_le_bytes().to_vec();
+        header.extend_from_slice(&size.to_le_bytes());
+        header.extend_from_slice(&[0xCC; 4]);
+        header.extend_from_slice(&at.to_le_bytes());
+        header
+    }
+
+    #[test]
+    fn a_64_bit_programs_copydata_keeps_its_data() {
+        // Issue #120: a second (64-bit) firefox.exe sends its command line
+        // in a WM_COPYDATA whose COPYDATASTRUCT has 64-bit fields. It was
+        // read as the 32-bit one: cbData came from dwData's high half (0),
+        // so the running Firefox got no command line, and lpData from
+        // cbData.
+        let mut memory = std::collections::HashMap::new();
+        put(&mut memory, 0x1000, &copydata64(2, 5, 0x2000));
+        put(&mut memory, 0x2000, b"-url\0");
+        let data = marshal(WM_COPYDATA, 0, 0x1000, false, true, &mut memory_reader(&memory)).unwrap();
+        assert_eq!(data, [2, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, b'-', b'u', b'r', b'l', 0]);
+        // A 64-bit receiver at 0x9000 gets the 64-bit layout, its pointer
+        // to the data that follows the 24-byte header.
+        let (bytes, lparam) = unmarshal(WM_COPYDATA, &data, 0x9000, true);
+        assert_eq!(lparam, 0x9000);
+        let mut expected = copydata64(2, 5, 0x9018);
+        expected[12..16].copy_from_slice(&[0; 4]);
+        expected.extend_from_slice(b"-url\0");
+        assert_eq!(bytes, expected);
+        // A 32-bit receiver gets the 32-bit one.
+        let (bytes, _) = unmarshal(WM_COPYDATA, &data, 0x9000, false);
+        assert_eq!(bytes, [2, 0, 0, 0, 5, 0, 0, 0, 0x0C, 0x90, 0, 0, b'-', b'u', b'r', b'l', 0]);
+    }
+
+    #[test]
+    fn a_32_bit_programs_copydata_reaches_a_64_bit_window() {
+        let mut memory = std::collections::HashMap::new();
+        put(&mut memory, 0x1000, &[9, 0, 0, 0, 2, 0, 0, 0, 0x00, 0x20, 0, 0]);
+        put(&mut memory, 0x2000, b"ok");
+        let data = marshal(WM_COPYDATA, 0, 0x1000, false, false, &mut memory_reader(&memory)).unwrap();
+        let (bytes, _) = unmarshal(WM_COPYDATA, &data, 0x9000, true);
+        let mut expected = copydata64(9, 2, 0x9018);
+        expected[12..16].copy_from_slice(&[0; 4]);
+        expected.extend_from_slice(b"ok");
+        assert_eq!(bytes, expected);
     }
 
     #[test]
     fn settext_copies_the_text_and_its_end() {
         let mut memory = std::collections::HashMap::new();
         put(&mut memory, 0x1000, b"hi\0junk");
-        assert_eq!(marshal(WM_SETTEXT, 0, 0x1000, false, &mut memory_reader(&memory)).unwrap(), b"hi\0");
+        assert_eq!(marshal(WM_SETTEXT, 0, 0x1000, false, false, &mut memory_reader(&memory)).unwrap(), b"hi\0");
         put(&mut memory, 0x3000, &[b'h', 0, b'i', 0, 0, 0, b'x', 0]);
-        assert_eq!(marshal(WM_SETTEXT, 0, 0x3000, true, &mut memory_reader(&memory)).unwrap(), [b'h', 0, b'i', 0, 0, 0]);
+        assert_eq!(marshal(WM_SETTEXT, 0, 0x3000, true, false, &mut memory_reader(&memory)).unwrap(), [b'h', 0, b'i', 0, 0, 0]);
     }
 
     #[test]
     fn gettext_gets_a_buffer_that_comes_back() {
         let memory = std::collections::HashMap::new();
         let mut read = memory_reader(&memory);
-        assert_eq!(marshal(WM_GETTEXT, 5, 0x1000, true, &mut read).unwrap().len(), 10);
-        assert_eq!(marshal(WM_GETTEXT, 5, 0x1000, false, &mut read).unwrap().len(), 5);
+        assert_eq!(marshal(WM_GETTEXT, 5, 0x1000, true, false, &mut read).unwrap().len(), 10);
+        assert_eq!(marshal(WM_GETTEXT, 5, 0x1000, false, false, &mut read).unwrap().len(), 5);
         assert!(copied_back(WM_GETTEXT) && !copied_back(WM_SETTEXT) && !copied_back(WM_COPYDATA));
     }
 
     #[test]
     fn values_pass_as_they_are() {
         let memory = std::collections::HashMap::new();
-        assert_eq!(marshal(0x8004, 0x539, 0x1234, false, &mut memory_reader(&memory)), None);
-        assert_eq!(marshal(WM_COPYDATA, 0, 0, false, &mut memory_reader(&memory)), None);
+        assert_eq!(marshal(0x8004, 0x539, 0x1234, false, false, &mut memory_reader(&memory)), None);
+        assert_eq!(marshal(WM_COPYDATA, 0, 0, false, false, &mut memory_reader(&memory)), None);
     }
 
     #[test]
