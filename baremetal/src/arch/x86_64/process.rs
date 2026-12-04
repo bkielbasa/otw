@@ -157,10 +157,11 @@ pub fn profile_report() {
     }
     {
         let n: Vec<u64> = LOCKLESS.iter().map(|c| c.swap(0, core::sync::atomic::Ordering::Relaxed)).collect();
+        let w: Vec<u64> = LOCKLESS_WAKES.iter().map(|c| c.swap(0, core::sync::atomic::Ordering::Relaxed)).collect();
         if n[1..].iter().any(|&c| c > 0) {
             log!(
-                "OTW kernel: [profile] calls without the lock: {} answered; went the usual way: {} no entry, {} no TEB, {} off the stack, {} refused or someone to wake",
-                n[5], n[1], n[2], n[3], n[4]
+                "OTW kernel: [profile] calls without the lock: {} answered ({} WakeByAddress with nobody waiting); went the usual way: {} no entry, {} no TEB, {} off the stack, {} refused or someone to wake ({} WakeByAddress)",
+                n[5], w[0], n[1], n[2], n[3], n[4], w[1]
             );
         }
     }
@@ -508,6 +509,10 @@ enum Lockless {
 
 /// Each [`Lockless`] outcome's count since the last profile report.
 static LOCKLESS: [core::sync::atomic::AtomicU64; 6] = [const { core::sync::atomic::AtomicU64::new(0) }; 6];
+/// Of those, `WakeByAddressSingle`/`All`: answered without the lock (no
+/// thread waiting on the address's bucket), and gone the usual way
+/// (someone to wake), for the profiler.
+static LOCKLESS_WAKES: [core::sync::atomic::AtomicU64; 2] = [const { core::sync::atomic::AtomicU64::new(0) }; 2];
 
 /// A thread's own stack, [low, high), as a call made without the process's
 /// lock may use it (`Runner::lockless_call`): pages mapped (and, to write,
@@ -833,7 +838,11 @@ impl Runner {
             if !self.parallel {
                 return Lockless::NotHandled;
             }
-            otw_vm::win32::lockless::wake_by_address(name, &args, &self.address_waiters)
+            let value = otw_vm::win32::lockless::wake_by_address(name, &args, &self.address_waiters);
+            if crate::profile::on() {
+                LOCKLESS_WAKES[usize::from(value.is_none())].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            }
+            value
         } else {
             otw_vm::win32::lockless::call(name, &args, &mut memory)
         };
