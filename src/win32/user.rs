@@ -3868,7 +3868,7 @@ pub fn messages_for(gui: &GuiState, now: u64, thread: u32) -> bool {
     gui.posted.iter().chain(&gui.queue).any(|m| owned_by(gui, m.hwnd, thread))
         || gui.thread_posted.iter().any(|(t, _)| *t == thread)
         || gui.sent.iter().any(|s| !s.taken && gui.window(s.hwnd).is_some_and(|w| w.thread == thread))
-        || !gui.input.is_empty()
+        || input_waits_for(gui, thread)
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread))
 }
@@ -3979,8 +3979,9 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
                 }
             }
         }
-        // Raw input is converted lazily, one event at a time.
-        let event = take_input(ctx);
+        // Raw input is converted lazily, one event at a time, by the
+        // thread it is for.
+        let event = take_input_for(ctx, thread);
         if let Some(event) = event {
             route_input(ctx, memory, event);
             continue;
@@ -4096,7 +4097,7 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
         // time for the next timer.
         let idle = {
             let shared = ctx.shared.borrow();
-            shared.gui.input.is_empty()
+            !input_waits_for(&shared.gui, thread)
                 && shared.gui.queue.is_empty()
                 && shared.gui.posted.is_empty()
                 && !shared.gui.dirty
@@ -4388,6 +4389,41 @@ pub fn dispatch_message<M: GuestMemory + ?Sized>(
 // ── Modal tracking loops ─────────────────────────────────────────────────
 
 /// The next raw input event, noting when it came (GetLastInputInfo).
+/// The thread whose message loop turns raw input `event` into a message,
+/// None when any may. A mouse event goes to the thread of the window under
+/// the pointer (or of the one with the mouse captured): making its message
+/// calls that window's procedure (WM_NCHITTEST, WM_SETCURSOR,
+/// WM_MOUSEACTIVATE), and a window procedure runs on its window's thread,
+/// as Windows sends these. Taken by whichever thread looked for messages
+/// first, they ran Qt's window procedure on a thread of VLC's that was not
+/// Qt's (#137). Keys and the wheel are only queued: any thread may.
+pub fn input_thread(gui: &GuiState, event: &RawInput) -> Option<u32> {
+    let (x, y) = match *event {
+        RawInput::Move { x, y } | RawInput::Button { x, y, .. } => (x, y),
+        _ => return None,
+    };
+    let capture = gui.capture;
+    let target = if capture != 0 && gui.window(capture).is_some() {
+        capture
+    } else {
+        child_at(gui, top_level_at(gui, x, y)?, x, y)
+    };
+    gui.window(target).map(|w| w.thread).filter(|&thread| thread != 0 && crate::win32::tid::alive(thread))
+}
+
+/// Whether the next raw input event is `thread`'s to route.
+fn input_waits_for(gui: &GuiState, thread: u32) -> bool {
+    gui.input.front().is_some_and(|event| input_thread(gui, event).is_none_or(|owner| owner == thread))
+}
+
+/// The next raw input event, if it is `thread`'s to route (`input_thread`).
+pub fn take_input_for(ctx: &ApiContext, thread: u32) -> Option<RawInput> {
+    if !input_waits_for(&ctx.shared.borrow().gui, thread) {
+        return None;
+    }
+    take_input(ctx)
+}
+
 pub fn take_input(ctx: &ApiContext) -> Option<RawInput> {
     let mut shared = ctx.shared.borrow_mut();
     let event = shared.gui.pop_input();
@@ -7695,6 +7731,49 @@ mod tests {
         post(&ctx, 0x403);
         assert_eq!(call(&ctx, &mut qt, "PeekMessageA", &[MSG, 0, 0, 0, 1]).unwrap().value, 1);
         assert_eq!(qt.calls.len(), 2);
+    }
+
+    /// #137: the mouse over a window is made a message by the window's own
+    /// thread, since that calls its window procedure (WM_NCHITTEST,
+    /// WM_SETCURSOR): another thread looking for messages leaves it. VLC's
+    /// threads that looked first ran Qt's window procedure for Qt's
+    /// windows, and Qt took each for a thread of its own (an adopted
+    /// QThread) in the middle of the interface's work.
+    #[test]
+    fn the_mouse_over_a_window_is_routed_by_the_windows_thread() {
+        const PROC: u32 = 0x5800_1000;
+        const MSG: u32 = 0x10_0000;
+        let (qt, other) = (crate::win32::tid::new_thread(0x2004), crate::win32::tid::new_thread(0x2004));
+        let ctx = ApiContext::default();
+        let window = GuestWindow { hwnd: 0x10, visible: true, x: 100, y: 100, width: 300, height: 200, wndproc: PROC, thread: qt, ..Default::default() };
+        ctx.shared.borrow_mut().gui.windows.push(window);
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Move { x: 150, y: 160 });
+        let peek = |ctx: &ApiContext, memory: &mut HookedThread| dispatch(ctx, memory, &ImportName::ByName("PeekMessageA".into()), &[MSG, 0, 0, 0, 1], 0).unwrap().value;
+
+        let mut vlc = HookedThread { thread: other, ..Default::default() };
+        assert_eq!(peek(&ctx, &mut vlc), 0, "not this thread's");
+        assert!(vlc.calls.is_empty(), "no window procedure ran on it");
+        assert_eq!(ctx.shared.borrow().gui.input.len(), 1, "the event waits");
+        assert!(!messages_for(&ctx.shared.borrow().gui, 0, other));
+        assert!(messages_for(&ctx.shared.borrow().gui, 0, qt));
+
+        let mut gui = HookedThread { thread: qt, ..Default::default() };
+        assert_eq!(peek(&ctx, &mut gui), 1);
+        // (The test's window procedure answers HTNOWHERE: a non-client move.)
+        assert_eq!((gui.read_u32(MSG), gui.read_u32(MSG + 4)), (Some(0x10), Some(WM_NCMOUSEMOVE)));
+        assert!(gui.calls.iter().any(|(func, args)| *func == PROC && args[1] == WM_NCHITTEST), "hit-tested on the window's thread");
+
+        // Keys go to the focus's queue: any thread may.
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: None });
+        assert_eq!(peek(&ctx, &mut vlc), 0, "the key's message is the window's");
+        assert!(ctx.shared.borrow().gui.input.is_empty());
+        // A window whose thread ended: whoever looks.
+        let ended = crate::win32::tid::new_thread(0x2004);
+        crate::win32::tid::thread_ended(ended);
+        ctx.shared.borrow_mut().gui.windows[0].thread = ended;
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Move { x: 151, y: 160 });
+        assert!(take_input_for(&ctx, other).is_some());
     }
 
     #[test]

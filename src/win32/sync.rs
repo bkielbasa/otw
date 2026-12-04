@@ -666,6 +666,26 @@ pub fn sleep_condition<M: GuestMemory + ?Sized>(
 }
 
 /// Whether thread `id` has ended.
+/// A new handle to thread `id` of this process (DuplicateHandle of a
+/// thread's handle, or of GetCurrentThread's pseudo handle): signalled
+/// when the thread ends, as each of its handles is.
+pub fn new_thread_handle(ctx: &ApiContext, id: u32) -> u32 {
+    let exit = ctx.shared.borrow().sync.objects.values().find_map(|o| match o {
+        Object::Thread { id: t, exit } if *t == id => *exit,
+        _ => None,
+    });
+    create(ctx, None, Object::Thread { id, exit })
+}
+
+/// The thread a handle of this process names, if it is a thread's (not
+/// the pseudo handle).
+pub fn thread_of_handle(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    match ctx.shared.borrow().sync.objects.get(&handle) {
+        Some(Object::Thread { id, .. }) => Some(*id),
+        _ => None,
+    }
+}
+
 pub fn thread_ended(ctx: &ApiContext, id: u32) -> bool {
     ctx.shared.borrow().sync.objects.values().any(|o| matches!(o, Object::Thread { id: t, exit: Some(_) } if *t == id))
 }
@@ -2876,6 +2896,40 @@ mod tests {
         assert!(crate::win32::xmsg::take(&b));
         let queue: Vec<(u32, u32)> = b.shared.borrow().gui.thread_posted.iter().map(|(t, m)| (*t, m.message)).collect();
         assert_eq!(queue, vec![(b_worker, 0x8001)]);
+    }
+
+    /// #137: Qt watches each thread it adopts through
+    /// DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), ...) and
+    /// frees the thread's QThreadData once a wait on that handle returns.
+    /// The copy is a handle to the calling thread that is signalled only
+    /// when the thread ends (the pseudo handle itself named no object, and
+    /// a wait took it as signalled at once: VLC's interface lost a
+    /// thread's QThreadData while the thread was using it).
+    #[test]
+    fn a_copy_of_the_current_threads_pseudo_handle_is_signalled_when_it_ends() {
+        let ctx = ApiContext::default();
+        let mut memory = Flat(vec![0; 0x100], 0x1018, 0);
+        let duplicate = |ctx: &ApiContext, memory: &mut Flat, handle: u32| {
+            let name = crate::kernel::pe::ImportName::ByName("DuplicateHandle".into());
+            let done = crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &name, &[u32::MAX, handle, u32::MAX, 0x40, 0, 0, 2], 0).unwrap().value;
+            assert_eq!(done, 1);
+            memory.read_u32(0x40).unwrap()
+        };
+        let watched = duplicate(&ctx, &mut memory, 0xFFFF_FFFE);
+        assert_ne!(watched, 0xFFFF_FFFE, "a real handle");
+        assert_eq!(thread_id_of(&ctx, &memory, watched), Some(0x1018), "to the thread that asked");
+        // Another thread (Qt's watcher) waits on it: the thread runs.
+        memory.1 = 0x1020;
+        assert_eq!(dispatch(&ctx, &mut memory, "WaitForSingleObject", &[watched, 0]).unwrap().value, 0x102, "WAIT_TIMEOUT");
+        // A copy of that handle names the same thread.
+        let copy = duplicate(&ctx, &mut memory, watched);
+        assert_ne!(copy, watched);
+        assert_eq!(thread_id_of(&ctx, &memory, copy), Some(0x1018));
+        assert_eq!(dispatch(&ctx, &mut memory, "WaitForSingleObject", &[copy, 0]).unwrap().value, 0x102);
+        // The thread ends: both are signalled.
+        thread_exited(&ctx, 0x1018, 0);
+        assert_eq!(dispatch(&ctx, &mut memory, "WaitForSingleObject", &[watched, 0]).unwrap().value, 0);
+        assert_eq!(dispatch(&ctx, &mut memory, "WaitForSingleObject", &[copy, 0]).unwrap().value, 0);
     }
 
     #[test]

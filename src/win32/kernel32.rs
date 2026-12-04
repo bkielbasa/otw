@@ -1140,6 +1140,24 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             ok(1)
         }
         "DuplicateHandle" => {
+            // GetCurrentThread's pseudo handle (or a thread's handle): a
+            // real handle to that thread, signalled only when it ends. Qt
+            // watches the threads it adopts with such handles and frees a
+            // thread's data once its handle is signalled (#137); the pseudo
+            // handle itself named no object, which every wait took as
+            // signalled at once.
+            let thread = if args[1] == 0xFFFF_FFFE {
+                Some(memory.current_thread())
+            } else {
+                crate::win32::sync::thread_of_handle(ctx, args[1])
+            };
+            if let Some(thread) = thread {
+                let handle = crate::win32::sync::new_thread_handle(ctx, thread);
+                if args[3] != 0 {
+                    let _ = memory.write_ptr(args[3], crate::kernel::syscall::widen(handle));
+                }
+                return ok(1);
+            }
             let duplicate = {
                 let mut shared = ctx.shared.borrow_mut();
                 let clone = shared.files.get(&args[1]).and_then(|f| f.try_clone().ok());
