@@ -36,7 +36,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "StartDocW" | "MapVirtualKeyA" | "MapVirtualKeyW" => 2,
         "MapVirtualKeyExW" | "MapVirtualKeyExA" | "GetKeyNameTextW" | "GetKeyNameTextA" | "AttachThreadInput"
         | "GetMetaFileBitsEx" | "GetEnhMetaFileHeader" | "GetEnhMetaFilePaletteEntries" | "PlayEnhMetaFile"
-        | "SetClassLongW" | "SetClassLongA" | "ExtractIconW" | "ExtractIconA" | "IsTextUnicode" => 3,
+        | "SetClassLongW" | "SetClassLongA" | "ExtractIconW" | "ExtractIconA" | "IsTextUnicode" | "SHGetStockIconInfo" => 3,
         "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo"
         | "DrawFrameControl" | "AppendMenuW" | "GetSystemPaletteEntries" | "CreateEnhMetaFileW"
         | "SetWinMetaFileBits" | "GetMenuItemInfoW" | "GetMenuItemInfoA" | "DragQueryFileW" | "DragQueryFileA"
@@ -927,6 +927,34 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             ok(1)
         }
+        "SHGetStockIconInfo" => {
+            // SHGetStockIconInfo(siid, flags, SHSTOCKICONINFO*): Qt's message
+            // boxes ask for their icon this way. The four message-box icons
+            // are the system's (LoadIcon's IDI_*); the rest are not here.
+            const SHGSI_ICON: u32 = 0x100;
+            let idi = match args[0] {
+                23 => 32514, // SIID_HELP: IDI_QUESTION
+                78 => 32515, // SIID_WARNING: IDI_WARNING
+                79 => 32516, // SIID_INFO: IDI_INFORMATION
+                80 => 32513, // SIID_ERROR: IDI_ERROR
+                _ => return ok(0x8007_0057), // E_INVALIDARG
+            };
+            let info = args[2];
+            if info == 0 || memory.read_u32(info).unwrap_or(0) == 0 {
+                return ok(0x8007_0057);
+            }
+            let icon = if args[1] & SHGSI_ICON != 0 { call(ctx, memory, "USER32.dll", "LoadIconW", &[0, idi]) } else { 0 };
+            // hIcon is pointer-sized: the fields after it move.
+            let wide_pointer = memory.ptr_size() == 8;
+            let (icon_at, rest) = if wide_pointer { (8, 16) } else { (4, 8) };
+            let _ = memory.write_u32(info + icon_at, icon);
+            if wide_pointer {
+                let _ = memory.write_u32(info + icon_at + 4, 0);
+            }
+            // iSysImageIndex, iIcon, and an empty szPath.
+            let _ = memory.write_bytes(info + rest, &[0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0]);
+            ok(0)
+        }
         "DragQueryFileW" | "DragQueryFileA" => ok(0),
         "ExtractIconW" | "ExtractIconA" => ok(0),
         // ── ADVAPI32 ──
@@ -970,6 +998,23 @@ mod tests {
                 assert_eq!(scan_of(vk), scan);
             }
         }
+    }
+
+    #[test]
+    fn stock_icons_of_message_boxes_come_from_the_system_icons() {
+        // Qt 6's QMessageBox asks SHGetStockIconInfo(SIID_HELP, SHGSI_ICON |
+        // SHGSI_LARGEICON) for "Save file?" (64-bit: hIcon at offset 8).
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let info = 0x5000;
+        let _ = memory.write_u32(info, 0x218);
+        assert_eq!(dispatch(&ctx, &mut memory, "SHGetStockIconInfo", &[23, 0x100, info]).unwrap().value, 0);
+        let icon = memory.read_u32(info + 8).unwrap();
+        assert_ne!(icon, 0);
+        assert_eq!(memory.read_u32(info + 16), Some(u32::MAX));
+        // An icon OTW does not have, or no cbSize: E_INVALIDARG.
+        assert_eq!(dispatch(&ctx, &mut memory, "SHGetStockIconInfo", &[3, 0x100, info]).unwrap().value, 0x8007_0057);
+        assert_eq!(dispatch(&ctx, &mut memory, "SHGetStockIconInfo", &[23, 0x100, 0x6000]).unwrap().value, 0x8007_0057);
     }
 }
 
