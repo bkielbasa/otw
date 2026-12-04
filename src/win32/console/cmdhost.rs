@@ -14,7 +14,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::cmd::host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenMode, Process, Stamp, StartInfo, Volume};
+use crate::win32::cmd::host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenInfo, OpenMode, Process, Stamp, StartInfo, Volume};
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
 /// Where the calls keep their strings and structures (allocated once).
@@ -32,6 +32,7 @@ const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_WRITE: u32 = 0x4000_0000;
 const STARTF_USESTDHANDLES: u32 = 0x100;
 const CREATE_NEW_CONSOLE: u32 = 0x10;
+const SEE_MASK_NOCLOSEPROCESS: u32 = 0x40;
 
 impl<'a> Win32Host<'a> {
     pub fn new(ctx: &'a ApiContext, memory: &'a mut dyn GuestMemory) -> Self {
@@ -41,8 +42,24 @@ impl<'a> Win32Host<'a> {
 
     /// A KERNEL32 call, as the program would make it.
     fn api(&mut self, name: &str, args: &[u32]) -> u32 {
+        self.api_in("KERNEL32.dll", name, args)
+    }
+
+    /// A call to another DLL's function.
+    fn api_in(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
         let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), false);
-        SystemCalls::call(self.ctx, self.memory, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).map(|o| o.value).unwrap_or(0)
+        SystemCalls::call(self.ctx, self.memory, dll, &ImportName::ByName(name.into()), &args, 0).map(|o| o.value).unwrap_or(0)
+    }
+
+    /// Text in the ANSI code page, NUL-terminated, at scratch `offset`
+    /// (at most `room` bytes).
+    fn put_text(&mut self, offset: u32, text: &str, room: usize) -> u32 {
+        let mut bytes = crate::win32::unicode::string_to_ansi(text);
+        bytes.truncate(room - 1);
+        bytes.push(0);
+        let va = self.at(offset);
+        let _ = self.memory.write_bytes(va, &bytes);
+        va
     }
 
     fn last_error(&self) -> u32 {
@@ -112,6 +129,7 @@ fn error_of(code: u32) -> Error {
         32 | 33 => Error::SharingViolation,
         39 | 112 => Error::DiskFull,
         193 | 216 => Error::NotExecutable,
+        1155 => Error::NoAssociation,
         0 => Error::Other("The operation failed.".into()),
         code => Error::Other(format!("The operation failed (error {code}).")),
     }
@@ -493,6 +511,30 @@ impl Host for Win32Host<'_> {
         let thread = self.memory.read_u32(process_info + 4).unwrap_or(0);
         self.api("CloseHandle", &[thread]);
         Ok(Process(process as u64))
+    }
+
+    fn shell_open(&mut self, info: &OpenInfo) -> Result<Option<Process>, Error> {
+        // ShellExecuteEx, as Windows' cmd hands `start` what is not a
+        // program: SHELLEXECUTEINFOA in the process's own layout.
+        let file = self.put_text(0x4000, info.file, 0x4000);
+        let parameters = if info.parameters.is_empty() { 0 } else { self.put_text(0x8000, info.parameters, 0x4000) };
+        let directory = self.put_path(0x400, info.directory);
+        let at = self.at(0xB00);
+        let layout = &crate::win32::x64::SHELLEXECUTEINFO;
+        let size = layout.size(self.memory.ptr_size() == 8);
+        let _ = self.memory.write_bytes(at, &vec![0u8; size as usize]);
+        let view = crate::win32::x64::View::new(&*self.memory, layout, at);
+        view.set(self.memory, 0, size);
+        view.set(self.memory, 1, SEE_MASK_NOCLOSEPROCESS);
+        view.set(self.memory, 4, file);
+        view.set(self.memory, 5, parameters);
+        view.set(self.memory, 6, directory);
+        view.set(self.memory, 7, 1); // SW_SHOWNORMAL
+        if self.api_in("SHELL32.dll", "ShellExecuteExA", &[at]) == 0 {
+            return Err(self.error());
+        }
+        let process = view.get32(self.memory, 14);
+        Ok((process != 0).then_some(Process(u64::from(process))))
     }
 
     fn wait(&mut self, process: Process) -> u32 {

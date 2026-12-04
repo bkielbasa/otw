@@ -714,6 +714,86 @@ fn start_runs_without_waiting_in_a_new_console() {
 }
 
 #[test]
+fn start_opens_a_url_through_the_shell() {
+    let mut host = MemoryHost::new();
+    host.associations.insert("https".into(), 0);
+    assert_eq!(run(&mut host, "start https://example.com/"), 0);
+    assert!(host.started.is_empty(), "a URL is not a program to start");
+    assert_eq!(host.opened[0].file, "https://example.com/");
+    assert_eq!(host.opened[0].directory, "C:\\");
+    assert_eq!(host.err(), "");
+}
+
+#[test]
+fn start_opens_a_document_in_its_program() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\Docs\\notes.txt", "hello");
+    host.associations.insert(".txt".into(), 0);
+    host.cwd = "C:\\Docs".into();
+    assert_eq!(run(&mut host, "start notes.txt"), 0);
+    assert!(host.started.is_empty());
+    // Found in the current directory: opened by its full path.
+    assert_eq!(host.opened[0].file, "C:\\Docs\\notes.txt");
+    assert_eq!(host.opened[0].directory, "C:\\Docs");
+}
+
+#[test]
+fn start_takes_a_title_switches_and_quotes_before_what_it_opens() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\My Docs\\read me.txt", "hello");
+    host.associations.insert(".txt".into(), 7);
+    // The first quoted word is the title; /d is the directory; /wait waits
+    // for the program that opened the document and gives its exit code.
+    assert_eq!(run(&mut host, "start \"Notes\" /d C:\\Windows /wait \"C:\\My Docs\\read me.txt\" -x \"y z\""), 7);
+    let opened = &host.opened[0];
+    assert_eq!(opened.file, "C:\\My Docs\\read me.txt");
+    assert_eq!(opened.parameters, "-x \"y z\"");
+    assert_eq!(opened.directory, "C:\\Windows");
+    // A URL with /wait and without a title.
+    host.associations.insert("http".into(), 4);
+    assert_eq!(run(&mut host, "start /wait http://example.com/a?b=c"), 4);
+    assert_eq!(host.opened[1].file, "http://example.com/a?b=c");
+}
+
+#[test]
+fn start_says_what_it_cannot_open() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\a.xyz", "");
+    assert_eq!(run(&mut host, "start nothing-here.txt"), 9059);
+    assert_eq!(host.err(), "The system cannot find the file nothing-here.txt.\r\n");
+    host.clear_output();
+    assert_eq!(run(&mut host, "start a.xyz"), 9059);
+    assert_eq!(host.err(), "No application is associated with the specified file for this operation.\r\n");
+    host.clear_output();
+    // Nothing opens the scheme.
+    assert_eq!(run(&mut host, "start ftp://example.com/"), 9059);
+    assert!(host.started.is_empty());
+}
+
+#[test]
+fn start_opens_a_folder() {
+    let mut host = MemoryHost::new();
+    assert_eq!(run(&mut host, "start C:\\Windows"), 0);
+    assert_eq!(host.opened[0].file, "C:\\Windows");
+    assert!(host.started.is_empty());
+    assert_eq!(host.err(), "");
+}
+
+#[test]
+fn start_still_starts_programs_and_batch_files() {
+    let mut host = MemoryHost::new();
+    host.program("C:\\Windows\\System32\\cmd.exe", |_| 0);
+    host.program("C:\\tool.com", |_| 0);
+    host.file("C:\\go.bat", "@echo off");
+    run(&mut host, "start tool");
+    run(&mut host, "start go.bat x");
+    assert!(host.opened.is_empty());
+    assert_eq!(host.started[0].program, "C:\\tool.com");
+    assert_eq!(host.started[1].program, "C:\\Windows\\System32\\cmd.exe");
+    assert_eq!(host.started[1].command_line, "cmd /K go.bat x");
+}
+
+#[test]
 fn nested_cmd_without_a_program() {
     assert_eq!(out("cmd /c echo inner"), "inner\r\n");
     let mut host = MemoryHost::new();

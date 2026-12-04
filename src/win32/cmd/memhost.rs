@@ -14,7 +14,7 @@ use crate::platform::prelude::*;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
-use super::host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenMode, Process, StartInfo, Stamp, Volume};
+use super::host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenInfo, OpenMode, Process, StartInfo, Stamp, Volume};
 use super::path;
 
 /// A file or a directory.
@@ -70,6 +70,14 @@ impl ProgramRun<'_> {
     }
 }
 
+/// What the shell was asked to open (a document, folder or URL).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opened {
+    pub file: String,
+    pub parameters: String,
+    pub directory: String,
+}
+
 /// What a program was started with.
 #[derive(Clone, Debug)]
 pub struct Started {
@@ -109,6 +117,11 @@ pub struct MemoryHost {
     pub console: Vec<u8>,
     pub programs: BTreeMap<String, Program>,
     pub started: Vec<Started>,
+    /// What the shell opened, as ShellExecuteEx would.
+    pub opened: Vec<Opened>,
+    /// The documents and URLs the shell opens, by extension (`.txt`) or
+    /// scheme (`https`): the exit code of the program that opens them.
+    pub associations: BTreeMap<String, u32>,
     pub title: String,
     pub cleared: usize,
     pub now: Stamp,
@@ -151,6 +164,8 @@ impl MemoryHost {
             console: Vec::new(),
             programs: BTreeMap::new(),
             started: Vec::new(),
+            opened: Vec::new(),
+            associations: BTreeMap::new(),
             title: String::new(),
             cleared: 0,
             now: Stamp { year: 2026, month: 11, day: 30, hour: 10, minute: 15, second: 30, centisecond: 45 },
@@ -561,6 +576,30 @@ impl Host for MemoryHost {
         self.next += 1;
         self.exits.insert(self.next, code);
         Ok(Process(self.next))
+    }
+
+    fn shell_open(&mut self, info: &OpenInfo) -> Result<Option<Process>, Error> {
+        self.opened.push(Opened {
+            file: info.file.to_string(),
+            parameters: info.parameters.to_string(),
+            directory: info.directory.to_string(),
+        });
+        let kind = match info.file.split_once("://") {
+            Some((scheme, _)) => scheme.to_ascii_lowercase(),
+            None => {
+                let full = if path::drive_of(info.file).is_some() { info.file.to_string() } else { path::join(info.directory, info.file) };
+                match self.metadata(&full) {
+                    // A folder opens in a folder window: no process.
+                    Ok(meta) if meta.is_dir() => return Ok(None),
+                    Ok(_) => path::split_ext(path::file_name(&full)).1.to_ascii_lowercase(),
+                    Err(error) => return Err(error),
+                }
+            }
+        };
+        let code = *self.associations.get(&kind).ok_or(Error::NoAssociation)?;
+        self.next += 1;
+        self.exits.insert(self.next, code);
+        Ok(Some(Process(self.next)))
     }
 
     fn wait(&mut self, process: Process) -> u32 {

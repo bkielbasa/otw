@@ -41,7 +41,7 @@ mod tests;
 
 
 pub use env::Env;
-pub use host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenMode, Process, StartInfo, Stamp, Volume};
+pub use host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenInfo, OpenMode, Process, StartInfo, Stamp, Volume};
 
 use batch::Frame;
 use parse::ParseError;

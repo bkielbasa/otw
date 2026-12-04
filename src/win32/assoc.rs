@@ -497,6 +497,24 @@ pub fn unopened_url(file: &[u8]) -> bool {
     url_scheme(&String::from_utf8_lossy(file)).is_some()
 }
 
+/// For `ShellExecute` of what no program opens (`file`, which is `found`
+/// on the drive as a folder (`Some(true)`), a file (`Some(false)`), or
+/// not at all): the failure, as hInstApp and the error code, or None when
+/// it opens without a program (a folder). A URL whose scheme nothing
+/// handles and a document nothing is associated with: SE_ERR_NOASSOC,
+/// ERROR_NO_ASSOCIATION; a file that is not there: SE_ERR_FNF,
+/// ERROR_FILE_NOT_FOUND.
+pub fn unopened_failure(file: &[u8], found: Option<bool>) -> Option<(u32, u32)> {
+    if unopened_url(file) {
+        return Some((31, 1155));
+    }
+    match found {
+        Some(true) => None,
+        Some(false) => Some((31, 1155)),
+        None => Some((2, 2)),
+    }
+}
+
 /// How to open `file` with `verb` for the user `hkcu` (a document, or a
 /// URL by its scheme): the program and its arguments. None: nothing in
 /// the registry opens it.
@@ -565,6 +583,14 @@ mod tests {
 
     fn class(root: &str, id: &str, command: &str) {
         registry::set_string(&format!("{root}\\{id}\\shell\\open\\command"), "", command.as_bytes());
+    }
+
+    #[test]
+    fn shell_execute_fails_as_windows_for_what_nothing_opens() {
+        assert_eq!(unopened_failure(b"https://example.com/", None), Some((31, 1155)));
+        assert_eq!(unopened_failure(b"C:\\a.xyz", Some(false)), Some((31, 1155)));
+        assert_eq!(unopened_failure(b"C:\\nothing.txt", None), Some((2, 2)));
+        assert_eq!(unopened_failure(b"C:\\WINDOWS", Some(true)), None);
     }
 
     #[test]

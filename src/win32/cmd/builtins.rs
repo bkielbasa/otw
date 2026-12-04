@@ -11,7 +11,7 @@ use super::arith;
 use super::exec::{split_command, split_words};
 use super::parse::is_delimiter;
 use super::path::{self, drive_of, normalize};
-use super::{Cmd, Flow, Io, Run, StartInfo};
+use super::{Cmd, Error, Flow, Io, OpenInfo, Run, StartInfo};
 
 /// A switch at the start of argument text (`/d rest`), case-insensitive:
 /// the text after it.
@@ -389,7 +389,11 @@ impl Cmd<'_> {
             }
             text = rest;
         }
-        let (word, rest) = split_command(text);
+        // What to start ends at a space or tab only: `=`, `,` and `;` are
+        // part of a URL (`start https://example.com/?q=a,b`).
+        let (word, rest) = split_target(text);
+        let rest = rest.trim_start_matches([' ', '\t']);
+        let directory = directory.unwrap_or_else(|| self.cwd());
         let (program, command_line) = if word.is_empty() {
             match self.find_program("cmd") {
                 Some(cmd) => (cmd, "cmd".to_string()),
@@ -397,19 +401,21 @@ impl Cmd<'_> {
             }
         } else {
             match self.find_program(&path::unquote(word)) {
-                Some(found) if found.to_ascii_lowercase().ends_with(".bat") || found.to_ascii_lowercase().ends_with(".cmd") => {
+                Some(found) if has_extension(&found, &[".bat", ".cmd"]) => {
                     let cmd = self.find_program("cmd").unwrap_or_else(|| "cmd.exe".to_string());
                     (cmd, format!("cmd /K {text}"))
                 }
-                Some(found) => (found, text.to_string()),
-                // Not a program: the host may still open it (a document,
-                // a folder, a URL).
-                None => (path::unquote(word), text.to_string()),
+                Some(found) if has_extension(&found, &[".exe", ".com"]) => (found, text.to_string()),
+                // A document (found), or what is not a file here: a URL, a
+                // folder. As on Windows, the shell opens it (ShellExecuteEx)
+                // in the program associated with it.
+                found => {
+                    let file = found.unwrap_or_else(|| path::unquote(word));
+                    return self.start_open(&file, rest, &directory, wait, io);
+                }
             }
         };
-        let _ = rest;
         let environment = self.environment_block();
-        let directory = directory.unwrap_or_else(|| self.cwd());
         let info = StartInfo {
             program: &program,
             command_line: &command_line,
@@ -430,6 +436,28 @@ impl Cmd<'_> {
             Err(_) => {
                 let name = path::unquote(word);
                 self.errln(io, &format!("The system cannot find the file {name}."));
+                9059
+            }
+        }
+    }
+
+    /// `start` of a document, folder or URL: opened through the shell,
+    /// waited for with `/wait` when a process opened it.
+    fn start_open(&mut self, file: &str, parameters: &str, directory: &str, wait: bool, io: Io) -> i32 {
+        let info = OpenInfo { file, parameters, directory };
+        match self.host.shell_open(&info) {
+            Ok(Some(process)) if wait => self.host.wait(process) as i32,
+            Ok(Some(process)) => {
+                self.host.release(process);
+                0
+            }
+            Ok(None) => 0,
+            Err(Error::FileNotFound | Error::PathNotFound) => {
+                self.errln(io, &format!("The system cannot find the file {file}."));
+                9059
+            }
+            Err(error) => {
+                self.errln(io, error.message());
                 9059
             }
         }
@@ -494,6 +522,27 @@ impl Cmd<'_> {
         self.out(io, &text);
         0
     }
+}
+
+/// `start`'s target and the text after it: the first word, quotes kept,
+/// ending at an unquoted space or tab.
+fn split_target(text: &str) -> (&str, &str) {
+    let mut quoted = false;
+    for (i, c) in text.char_indices() {
+        if c == '"' {
+            quoted = !quoted;
+        } else if !quoted && matches!(c, ' ' | '\t' | '\n') {
+            return (&text[..i], &text[i..]);
+        }
+    }
+    (text, "")
+}
+
+/// Whether file `name` ends in one of `extensions` (lower case, with the
+/// dot), case-insensitively.
+fn has_extension(name: &str, extensions: &[&str]) -> bool {
+    let ext = path::split_ext(path::file_name(name)).1.to_ascii_lowercase();
+    extensions.contains(&ext.as_str())
 }
 
 /// The two lines about a volume `dir` and `vol` start with.

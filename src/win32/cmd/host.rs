@@ -91,6 +91,9 @@ pub enum Error {
     DiskFull,
     /// The file exists but is not a program the host can start.
     NotExecutable,
+    /// No program is associated with the document or URL
+    /// (ERROR_NO_ASSOCIATION).
+    NoAssociation,
     /// Anything else, with the text to show.
     Other(String),
 }
@@ -110,9 +113,22 @@ impl Error {
             }
             Error::DiskFull => "There is not enough space on the disk.",
             Error::NotExecutable => "The system cannot execute the specified program.",
+            Error::NoAssociation => "No application is associated with the specified file for this operation.",
             Error::Other(text) => text,
         }
     }
+}
+
+/// What `start` opens through the shell (ShellExecuteEx) rather than
+/// starting it: a document, a folder or a URL.
+#[derive(Clone, Copy, Debug)]
+pub struct OpenInfo<'a> {
+    /// The document (a full path when it was found), folder or URL.
+    pub file: &'a str,
+    /// The argument text after it.
+    pub parameters: &'a str,
+    /// The current directory of what opens it.
+    pub directory: &'a str,
 }
 
 /// A drive's volume.
@@ -244,6 +260,12 @@ pub trait Host {
 
     /// Start a program; it runs alongside the interpreter until waited for.
     fn start(&mut self, info: &StartInfo) -> Result<Process, Error>;
+    /// Open a document, folder or URL as ShellExecuteEx does, in the
+    /// program associated with it. The process that opened it, when
+    /// there is one to wait for.
+    fn shell_open(&mut self, _info: &OpenInfo) -> Result<Option<Process>, Error> {
+        Err(Error::NoAssociation)
+    }
     /// Wait for a started program to end and return its exit code.
     fn wait(&mut self, process: Process) -> u32;
     /// Let a started program run on without ever waiting for it.

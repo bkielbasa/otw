@@ -837,13 +837,21 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 info.set(memory, 14, if mask & 0x40 != 0 { process } else { 0 });
                 return ok(1);
             }
-            if crate::win32::assoc::unopened_url(&file) {
-                info.set(memory, 8, 31); // SE_ERR_NOASSOC
-                ctx.shared.borrow_mut().last_error = 1155; // ERROR_NO_ASSOCIATION
+            // What nothing opens fails as on Windows: a URL or document
+            // with no program (SE_ERR_NOASSOC), a missing file (SE_ERR_FNF).
+            let found = if crate::win32::assoc::unopened_url(&file) {
+                None
+            } else {
+                let path = String::from_utf8_lossy(&file).trim().trim_matches('"').as_bytes().to_vec();
+                crt::host_path_in(ctx, &path).filter(|p| p.exists()).map(|p| p.is_dir())
+            };
+            if let Some((value, error)) = crate::win32::assoc::unopened_failure(&file, found) {
+                info.set(memory, 8, value);
+                ctx.shared.borrow_mut().last_error = error;
                 return ok(0);
             }
             eprintln!(
-                "[shell] ShellExecuteEx {} {} {} (only programs are started)",
+                "[shell] ShellExecuteEx {} {} {} (folders do not open yet)",
                 String::from_utf8_lossy(&verb),
                 String::from_utf8_lossy(&file),
                 String::from_utf8_lossy(&params)
