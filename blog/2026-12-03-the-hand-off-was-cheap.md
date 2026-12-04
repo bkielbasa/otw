@@ -210,9 +210,59 @@ lock is free more than half the time. The certificate import itself
 followed: about 1,000-1,300 `CreateDirectoryW` per ten seconds in its
 writing phase before, about 2,900 after; about 700 `CreateFileW` per ten
 seconds while reading the certificates back before, 5,400 after, i.e. from
-~70 records a second to several hundred. In the runs before, closing
-Firefox while it imported left the process alive 50-60 s; after, it ended
-about a second after its window closed.
+~70 records a second to several hundred.
+
+## Closing Firefox in the middle of it
+
+The case that started all this (#82, #93): close Firefox with Alt+F4
+while its first-run certificate import runs, and wait for the process to
+end. A script watched the serial log for the import (a ten-second report
+with 300 or more `DeleteFileW`), then pressed Alt+F4 at once or 30 seconds
+later. Fresh profile, 8 vCPUs, `OTW_PROFILE=1`; master is the commit before
+this work:
+
+| run | closed | Alt+F4 to `firefox.exe exited with 0` |
+|---|---|---|
+| master b1 | as the import starts | 11 s |
+| master b2 | as the import starts | 13 s |
+| master b3 | 30 s into the import | **81 s** |
+| fixed f1 | as the import starts | 2 s |
+| fixed f2 | as the import starts | 3 s |
+| fixed f4 | 30 s into the import | **2 s** |
+
+(A fourth fixed run, f3, never started the import within five minutes:
+Firefox sat on its welcome page, responsive, and closed in 2 s. The import
+is not run on every first start.) No watchdog fired and nothing was left
+hanging in any run. The later the close, the more of the import is queued
+behind the lock, which is why the baseline's exit time grew from ~12 s to
+81 s. While the fixed runs imported, the main process lock was held 23-54%
+of the time (4-6 us a hold, 14-39 us average contended wait), against
+waits of 110-610 us on master in the same phase. Between 58,000 and 187,000
+`WakeByAddressSingle`/`All` calls per ten seconds were answered without the
+lock (nobody waiting on the address), with 20,000-54,000 more going the
+usual way because a thread was waiting.
+
+One more cost turned up while pinning the profiler with a unit test. A
+thread that already holds the lock and takes it again (nested holds are
+common: a call that makes another call) saw the lock busy, and spun the
+full 40 us spin window waiting *for itself*, counted as a contended wait.
+The lock now keeps its holder's thread tag in an atomic, so a nested
+acquire goes straight through:
+
+```mermaid
+sequenceDiagram
+    participant T as thread T (holds the lock)
+    participant L as process lock
+    Note over T,L: before
+    T->>L: acquire (nested)
+    L-->>T: busy
+    T->>T: spin 40 us, waiting for itself
+    T->>L: owner == T, depth + 1
+    Note over T,L: after
+    T->>L: acquire (nested)
+    L-->>T: busy, holder == T
+    T->>L: depth + 1
+```
 
 ## What it teaches
 
