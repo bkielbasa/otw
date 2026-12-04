@@ -86,6 +86,7 @@ pub mod msvcrt64;
 pub mod module;
 pub mod dlls;
 pub mod ole;
+pub mod once;
 pub mod storage;
 pub mod stubs;
 pub mod sync;

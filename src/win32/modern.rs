@@ -207,47 +207,61 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             ok(u32::from(woken))
         }
-        // One-time initialisation: the INIT_ONCE holds 0 (not started), 1
-        // (running) or 2 (done).
+        // One-time initialisation (win32::once).
         "InitOnceInitialize" => {
             let _ = memory.write_ptr(args[0], 0);
             ok(0)
         }
         "InitOnceBeginInitialize" => {
-            // Another thread's initialisation runs: wait for its end.
-            while memory.read_ptr(args[0]).unwrap_or(0) == 1 && args[1] & 2 == 0 && memory.others_running() {
-                call(ctx, memory, "KERNEL32.dll", "Sleep", &[1]);
-            }
-            let state = memory.read_ptr(args[0]).unwrap_or(0);
-            let pending = state != 2;
-            if pending {
-                let _ = memory.write_ptr(args[0], 1);
-            }
+            // (once, flags, &pending, &context)
+            use crate::win32::once::Begin;
+            let (pending, context) = match crate::win32::once::begin(ctx, memory, args[0], args[1]) {
+                Begin::Done(context) => (false, context),
+                Begin::Pending => (true, 0),
+                // The call is made again.
+                Begin::OffCpu => return ok(0),
+                Begin::NotDone => {
+                    set_error(ctx, 31); // ERROR_GEN_FAILURE
+                    return ok(0);
+                }
+                Begin::Invalid => {
+                    set_error(ctx, 87); // ERROR_INVALID_PARAMETER
+                    return ok(0);
+                }
+            };
             let _ = memory.write_u32(args[2], u32::from(pending));
             if args[3] != 0 {
-                let _ = memory.write_ptr(args[3], 0);
+                let _ = memory.write_ptr(args[3], context);
             }
             ok(1)
         }
         "InitOnceComplete" => {
-            let done = args[1] & 4 == 0; // INIT_ONCE_INIT_FAILED
-            let _ = memory.write_ptr(args[0], if done { 2 } else { 0 });
-            ok(1)
-        }
-        "InitOnceExecuteOnce" => {
-            loop {
-                match memory.read_ptr(args[0]).unwrap_or(0) {
-                    2 => return ok(1),
-                    // Another thread runs the initialisation.
-                    1 if memory.others_running() => {
-                        call(ctx, memory, "KERNEL32.dll", "Sleep", &[1]);
-                    }
-                    _ => break,
+            // (once, flags, context)
+            match crate::win32::once::complete(ctx, memory, args[0], args[1], u64::from(args[2])) {
+                Ok(()) => ok(1),
+                Err(lost) => {
+                    set_error(ctx, if lost { 183 } else { 87 }); // ERROR_ALREADY_EXISTS, ERROR_INVALID_PARAMETER
+                    ok(0)
                 }
             }
-            let _ = memory.write_ptr(args[0], 1);
+        }
+        "InitOnceExecuteOnce" => {
+            // (once, function, parameter, &context)
+            use crate::win32::once::Begin;
+            match crate::win32::once::begin(ctx, memory, args[0], 0) {
+                Begin::Done(context) => {
+                    if args[3] != 0 {
+                        let _ = memory.write_ptr(args[3], context);
+                    }
+                    return ok(1);
+                }
+                Begin::Pending => {}
+                _ => return ok(0),
+            }
             let result = memory.call_guest(args[1], &[args[0], args[2], args[3]]).unwrap_or(0);
-            let _ = memory.write_ptr(args[0], if result != 0 { 2 } else { 0 });
+            let context = if result != 0 && args[3] != 0 { memory.read_ptr(args[3]).unwrap_or(0) & !3 } else { 0 };
+            let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
+            let _ = crate::win32::once::complete(ctx, memory, args[0], flags, context);
             ok(result)
         }
         // Thread-pool work runs at once on the submitting thread.

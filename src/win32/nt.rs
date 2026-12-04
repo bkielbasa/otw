@@ -781,30 +781,48 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "RtlRunOnceBeginInitialize" => {
-            let state = memory.read_ptr(p(0)).unwrap_or(0);
-            if state == 2 {
-                return ok(STATUS_SUCCESS);
+            // (once, flags, &context) (win32::once)
+            use crate::win32::once::Begin;
+            match crate::win32::once::begin(ctx, memory, p(0), arg(1) as u32) {
+                Begin::Done(context) => {
+                    if p(2) != 0 {
+                        let _ = memory.write_ptr(p(2), context);
+                    }
+                    ok(STATUS_SUCCESS)
+                }
+                Begin::Pending => ok(0x0000_0103), // STATUS_PENDING
+                // The call is made again.
+                Begin::OffCpu => ok(STATUS_SUCCESS),
+                Begin::NotDone => ok(0xC000_0001), // STATUS_UNSUCCESSFUL
+                Begin::Invalid => ok(0xC000_000D), // STATUS_INVALID_PARAMETER
             }
-            let _ = memory.write_ptr(p(0), 1);
-            ok(0x0000_0103) // STATUS_PENDING
         }
         "RtlRunOnceComplete" => {
-            let _ = memory.write_ptr(p(0), if arg(1) & 4 == 0 { 2 } else { 0 });
-            ok(STATUS_SUCCESS)
+            // (once, flags, context)
+            match crate::win32::once::complete(ctx, memory, p(0), arg(1) as u32, arg(2)) {
+                Ok(()) => ok(STATUS_SUCCESS),
+                Err(true) => ok(0xC000_0035), // STATUS_OBJECT_NAME_COLLISION
+                Err(false) => ok(0xC000_000D),
+            }
         }
         "RtlRunOnceExecuteOnce" => {
-            loop {
-                match memory.read_ptr(p(0)).unwrap_or(0) {
-                    2 => return ok(STATUS_SUCCESS),
-                    1 if memory.others_running() => {
-                        win32(ctx, memory, "KERNEL32.dll", "Sleep", &[1]);
+            // (once, function, parameter, &context)
+            use crate::win32::once::Begin;
+            match crate::win32::once::begin(ctx, memory, p(0), 0) {
+                Begin::Done(context) => {
+                    if p(3) != 0 {
+                        let _ = memory.write_ptr(p(3), context);
                     }
-                    _ => break,
+                    return ok(STATUS_SUCCESS);
                 }
+                Begin::Pending => {}
+                Begin::OffCpu => return ok(STATUS_SUCCESS),
+                _ => return ok(0xC000_0001),
             }
-            let _ = memory.write_ptr(p(0), 1);
             let result = memory.call_guest_wide(p(1), &[arg(0), arg(2), arg(3)]).unwrap_or(0) as u32;
-            let _ = memory.write_ptr(p(0), if result != 0 { 2 } else { 0 });
+            let context = if result != 0 && p(3) != 0 { memory.read_ptr(p(3)).unwrap_or(0) & !3 } else { 0 };
+            let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
+            let _ = crate::win32::once::complete(ctx, memory, p(0), flags, context);
             if result != 0 {
                 ok(STATUS_SUCCESS)
             } else {
