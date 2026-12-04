@@ -321,6 +321,44 @@ confirms, and the next start's `IsDefaultBrowser` reads Firefox's own
 command lines through `HKEY_CLASSES_ROOT`, so the question does not come
 back.
 
+## The whole thing, on the desktop
+
+The last check was the issue's own steps on the bare-metal OS: a fresh
+drive C: with Firefox copied to `C:\ff`, a new account, Firefox started
+from the Run dialog. The first start shows Firefox's welcome pages. The
+second start shows the "Make Firefox your default browser?" dialog; one
+click on **Set as default browser** runs `helper.exe
+/SetAsDefaultAppUser` (519 ms on the serial log) and the dialog goes
+away. Close Firefox, start it again: no dialog, and Firefox's own
+Settings page says "Firefox is your default browser. Good choice."
+
+That run found one more gap, outside Firefox. Typing
+`https://example.com/` in OTW's Run dialog answered "Cannot find the file
+'https://example.com/'": the Run dialog is OTW's own shell, which looked
+only for files and programs on drive C:, not the associations
+`ShellExecute` uses. On Windows, Run hands what it is given to
+`ShellExecuteEx`, so a URL goes to the protocol's handler. The shell's
+Run now does the same for a URL: the user's `UrlAssociations` choice (or
+the protocol's own class) gives the command, here `"C:\ff\firefox.exe"
+-osint -url "https://example.com/"`, and with no handler at all it says
+that no program is associated instead of claiming the file is missing.
+On the VM, with Firefox closed, Run `https://example.com/` now opens the
+page in a new Firefox. With Firefox already open, the new `firefox.exe`
+does not yet manage to hand the URL to the running one and shows
+Firefox's "already running, but is not responding" message instead (#120).
+
+```mermaid
+flowchart LR
+    R[Run: https://example.com/] --> S{a URL?}
+    S -->|no| F[file or program on C:]
+    S -->|yes| C[UrlAssociations\https\UserChoice]
+    C -->|FirefoxURL-…, registered| X[FirefoxURL-…\shell\open\command]
+    C -->|none| P[HKCR\https\shell\open\command]
+    X --> L[start firefox.exe -osint -url …]
+    P --> L
+    P -->|missing| N[no program associated]
+```
+
 ## What it teaches
 
 - A "does nothing, no error" bug can be several independent failures
