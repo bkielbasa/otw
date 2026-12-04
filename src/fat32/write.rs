@@ -3,7 +3,9 @@
 //!
 //! Each change writes in an order that keeps the volume readable at every
 //! step: a file's new clusters are filled and chained before its directory
-//! entry points at them, and its old ones are freed only after. One writer
+//! entry points at them, and its old ones are freed only after (on a
+//! volume without room for both, a replaced file's new contents go into
+//! its own clusters instead: `replace_in_place`). One writer
 //! at a time (`WriteState`); readers do not wait.
 
 #[allow(unused_imports)]
@@ -227,6 +229,16 @@ fn generated_short_name(name: &str, taken: &[[u8; 11]]) -> Result<[u8; 11], Fat3
         }
     }
     Err(Fat32Error::Full)
+}
+
+/// The directory slots an entry named `name` takes at most: its long
+/// name's and its short one.
+pub fn slots_for_name(name: &str) -> u32 {
+    if exact_short_name(name).is_some() {
+        1
+    } else {
+        1 + name.encode_utf16().count().div_ceil(13) as u32
+    }
 }
 
 fn valid_name(name: &str) -> Result<(), Fat32Error> {
@@ -605,6 +617,29 @@ impl Fat32FileSystem {
         Ok(())
     }
 
+    // ── Room for entries ──
+
+    /// The slots a directory cluster holds.
+    pub fn slots_per_cluster(&self) -> u32 {
+        (self.cluster_bytes() / DIR_ENTRY_SIZE) as u32
+    }
+
+    /// The slots after the last entry of the directory at `path`, in the
+    /// clusters it has: entries added there take no more clusters.
+    pub fn free_slots_at_end(&self, path: &str) -> Result<u32, Fat32Error> {
+        let components = normalize_path(path);
+        let cluster = self.directory_cluster(&components, path)?;
+        let chain = self.cluster_chain(cluster)?;
+        let per_cluster = self.slots_per_cluster();
+        for (index, &cluster) in chain.iter().enumerate() {
+            let data = self.read_cluster(cluster)?;
+            if let Some(slot) = data.chunks_exact(DIR_ENTRY_SIZE).position(|raw| raw[0] == 0) {
+                return Ok((chain.len() - index) as u32 * per_cluster - slot as u32);
+            }
+        }
+        Ok(0)
+    }
+
     // ── What programs do ──
 
     /// Make the file at `path` hold `data` (made, or replaced).
@@ -620,19 +655,20 @@ impl Fat32FileSystem {
         if existing.as_ref().is_some_and(|f| f.entry.is_directory()) {
             return Err(Fat32Error::IsADirectory(path.to_string()));
         }
-        let first = self.store(&mut state, data)?;
         let now = fat_time((self.clock)());
+        let first = match self.store(&mut state, data) {
+            Ok(first) => first,
+            // No room for a second copy: the old file's clusters take the
+            // new data (#125).
+            Err(Fat32Error::Full) if existing.as_ref().is_some_and(|f| f.entry.cluster >= 2) => {
+                self.replace_in_place(&mut state, parent, existing.as_ref().unwrap(), data, now)?;
+                return self.volume.flush();
+            }
+            Err(error) => return Err(error),
+        };
         match existing {
             Some(found) => {
-                let chain = self.cluster_chain(parent)?;
-                let mut short = self.read_slot(&chain, found.place.slot)?;
-                set_entry_cluster(&mut short, first);
-                short[28..32].copy_from_slice(&(data.len() as u32).to_le_bytes());
-                short[22..24].copy_from_slice(&now.1.to_le_bytes());
-                short[24..26].copy_from_slice(&now.0.to_le_bytes());
-                short[18..20].copy_from_slice(&now.0.to_le_bytes());
-                short[11] |= 0x20; // archive: changed
-                self.write_slots(&state, &chain, found.place.slot, &[short])?;
+                self.point_entry(&state, parent, &found, first, data.len() as u32, now)?;
                 self.free_chain(&mut state, found.entry.cluster)?;
             }
             None => {
@@ -641,6 +677,64 @@ impl Fat32FileSystem {
             }
         }
         self.volume.flush()
+    }
+
+    /// Point a file's short entry at `first`, `size` bytes long, written
+    /// `now`.
+    fn point_entry(&self, state: &Writing<'_>, parent: u32, found: &Found, first: u32, size: u32, now: (u16, u16)) -> Result<(), Fat32Error> {
+        let chain = self.cluster_chain(parent)?;
+        let mut short = self.read_slot(&chain, found.place.slot)?;
+        set_entry_cluster(&mut short, first);
+        short[28..32].copy_from_slice(&size.to_le_bytes());
+        short[22..24].copy_from_slice(&now.1.to_le_bytes());
+        short[24..26].copy_from_slice(&now.0.to_le_bytes());
+        short[18..20].copy_from_slice(&now.0.to_le_bytes());
+        short[11] |= 0x20; // archive: changed
+        self.write_slots(state, &chain, found.place.slot, &[short])
+    }
+
+    /// Replace a file's contents in its own clusters, when the volume has
+    /// no room for the new contents beside the old (#125): it then needs
+    /// only what it grows by. The volume stays consistent at every step,
+    /// as with a copy written beside the old: the clusters it grows by are
+    /// filled and chained before the file's chain reaches them, its size
+    /// is set before a shorter chain is cut, and what it gives back is
+    /// freed last. Its contents are the one thing not kept whole: cut off
+    /// part-way (the power, a disk error), the file holds part old, part
+    /// new data, which a copy beside the old would not; there was no room
+    /// for that copy.
+    fn replace_in_place(&self, state: &mut Writing<'_>, parent: u32, found: &Found, data: &[u8], now: (u16, u16)) -> Result<(), Fat32Error> {
+        let old = self.cluster_chain(found.entry.cluster)?;
+        let needed = data.len().div_ceil(self.cluster_bytes());
+        let kept = needed.min(old.len());
+        // Growing: the clusters added (none if there is no room for them),
+        // filled and chained among themselves first.
+        let added = self.free_clusters(state, needed - kept)?;
+        let split = kept * self.cluster_bytes();
+        if !added.is_empty() {
+            self.write_clusters(&added, &data[split..])?;
+            self.chain(&added)?;
+        }
+        if kept > 0 {
+            self.write_clusters(&old[..kept], &data[..split.min(data.len())])?;
+        }
+        if let Some(&first_added) = added.first() {
+            self.set_fat(&[(old[kept - 1], first_added)])?;
+        }
+        let first = if needed == 0 { 0 } else { old[0] };
+        self.point_entry(state, parent, found, first, data.len() as u32, now)?;
+        // Shrinking: the rest of the old chain cut off and given back.
+        if kept < old.len() {
+            if kept > 0 {
+                self.set_fat(&[(old[kept - 1], END_OF_CHAIN)])?;
+            }
+            let freed: Vec<(u32, u32)> = old[kept..].iter().map(|&c| (c, 0)).collect();
+            self.set_fat(&freed)?;
+            if let Some(&lowest) = old[kept..].iter().min() {
+                state.next_free = state.next_free.min(lowest);
+            }
+        }
+        Ok(())
     }
 
     /// Make a directory at `path` (its parent must be there).
@@ -1103,5 +1197,168 @@ mod tests {
         assert_eq!(fs.spell("", &["Documents", "readme.txt", "inside a file"]), ["Documents", "readme.txt"]);
         assert!(fs.spell("/nowhere", &["a"]).is_empty());
         assert!(fs.spell("/Documents/readme.txt", &["a"]).is_empty());
+    }
+
+    /// A volume of 512 one-sector clusters (as make-disk.py lays it out)
+    /// with a few files, then filled up with one more.
+    fn full_volume() -> (Arc<MemoryVolume>, Fat32FileSystem) {
+        let (volume, fs) = writable(super::super::format(600, 1, "OTW-C"));
+        fs.create_dir("/WINDOWS").unwrap();
+        fs.create_dir("/WINDOWS/FONTS").unwrap();
+        fs.write_file("/WINDOWS/FONTS/LiberationMono-Bold.ttf", &pattern(3000, 1)).unwrap();
+        fs.write_file("/WINDOWS/FONTS/other.ttf", &pattern(1500, 2)).unwrap();
+        let free = fs.free_cluster_count().unwrap() as usize;
+        fs.write_file("/filler.bin", &pattern(free * 512, 3)).unwrap();
+        assert_eq!(fs.free_cluster_count().unwrap(), 0);
+        (volume, fs)
+    }
+
+    fn pattern(len: usize, seed: u8) -> Vec<u8> {
+        (0..len).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed)).collect()
+    }
+
+    fn assert_sound(fs: &Fat32FileSystem) {
+        let report = fs.check().unwrap();
+        assert!(report.clean(), "{report:?}");
+    }
+
+    #[test]
+    fn a_file_is_replaced_on_a_full_volume_in_its_own_clusters() {
+        // make image died replacing a 308,068-byte font with a 307,996-byte
+        // one on a drive C: with 0.3 MiB free: the new data was written
+        // beside the old, which needs room for both (#125).
+        let (_, fs) = full_volume();
+        let font = "/WINDOWS/FONTS/LiberationMono-Bold.ttf";
+        let first = fs.entry(font).unwrap().cluster;
+        // A little smaller, the same number of clusters.
+        fs.write_file(font, &pattern(2950, 4)).unwrap();
+        assert_eq!(fs.read_file(font).unwrap(), pattern(2950, 4));
+        assert_eq!(fs.entry(font).unwrap().cluster, first, "in its own clusters");
+        assert_sound(&fs);
+        // Much smaller: what it no longer needs is free again.
+        fs.write_file(font, &pattern(1000, 5)).unwrap();
+        assert_eq!(fs.read_file(font).unwrap(), pattern(1000, 5));
+        assert_eq!(fs.free_cluster_count().unwrap(), 4);
+        assert_sound(&fs);
+        // Larger by what is free: it grows into it.
+        fs.write_file(font, &pattern(3000, 6)).unwrap();
+        assert_eq!(fs.read_file(font).unwrap(), pattern(3000, 6));
+        assert_eq!(fs.free_cluster_count().unwrap(), 0);
+        assert_sound(&fs);
+        // Larger than that: refused, and the file is as it was.
+        assert_eq!(fs.write_file(font, &pattern(3600, 7)), Err(Fat32Error::Full));
+        assert_eq!(fs.read_file(font).unwrap(), pattern(3000, 6));
+        assert_sound(&fs);
+        // Emptied: every cluster back.
+        fs.write_file(font, b"").unwrap();
+        assert_eq!(fs.free_cluster_count().unwrap(), 6);
+        assert_sound(&fs);
+        // The others are untouched.
+        assert_eq!(fs.read_file("/WINDOWS/FONTS/other.ttf").unwrap(), pattern(1500, 2));
+    }
+
+    #[test]
+    fn with_room_a_replaced_file_is_still_written_beside_the_old() {
+        // The copy beside the old one keeps the old contents whole if the
+        // write is cut off: kept wherever there is room for it.
+        let (_, fs) = writable(super::super::format(600, 1, "OTW-C"));
+        fs.write_file("/a.bin", &pattern(2000, 1)).unwrap();
+        let first = fs.entry("/a.bin").unwrap().cluster;
+        fs.write_file("/a.bin", &pattern(2000, 2)).unwrap();
+        assert_ne!(fs.entry("/a.bin").unwrap().cluster, first);
+        assert_eq!(fs.read_file("/a.bin").unwrap(), pattern(2000, 2));
+        assert_sound(&fs);
+    }
+
+    #[test]
+    fn a_replacement_cut_off_part_way_leaves_the_volume_sound() {
+        // Every write the in-place replacement makes, cut off after each
+        // one in turn: the volume checks clean (at most clusters lost),
+        // and the file reads as one of its sizes.
+        struct Cut(MemoryVolume, std::sync::atomic::AtomicUsize);
+        impl Volume for Cut {
+            fn size(&self) -> u64 {
+                self.0.size()
+            }
+            fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), Fat32Error> {
+                self.0.read_at(offset, buffer)
+            }
+            fn writable(&self) -> bool {
+                true
+            }
+            fn write_at(&self, offset: u64, data: &[u8]) -> Result<(), Fat32Error> {
+                if self.1.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    self.1.store(0, std::sync::atomic::Ordering::SeqCst);
+                    return Err(Fat32Error::Io("cut off"));
+                }
+                self.0.write_at(offset, data)
+            }
+        }
+        let font = "/WINDOWS/FONTS/LiberationMono-Bold.ttf";
+        let (full, fs) = full_volume();
+        fs.remove("/WINDOWS/FONTS/other.ttf").unwrap();
+        let three_free = full.image();
+        let (full, _) = full_volume();
+        // Smaller in as many clusters; much smaller; larger.
+        for (image, size, seed) in [(full.image(), 2950, 8), (full.image(), 1000, 9), (three_free, 4000, 10)] {
+            let mut cut_at = 0;
+            loop {
+                let volume = Arc::new(Cut(MemoryVolume::new(image.clone()), std::sync::atomic::AtomicUsize::new(cut_at)));
+                let fs = Fat32FileSystem::from_volume(volume.clone()).unwrap();
+                let done = fs.write_file(font, &pattern(size, seed)).is_ok();
+                let after = Fat32FileSystem::new(volume.0.image()).unwrap();
+                let report = after.check().unwrap();
+                // At most a chain longer than the file's size, between the
+                // size set and the chain cut (or the chain grown and the
+                // size set): the file reads whole, and fsck trims it. Or
+                // the second FAT behind the first, cut off between them
+                // (as with every FAT change: fsck goes by the first).
+                let longer = |p: &String| {
+                    p.starts_with(font) && (p.contains(" bytes in 6 clusters") || p.contains(" bytes in 8 clusters"))
+                        || p.starts_with("FAT copy 1 differs")
+                };
+                assert!(report.problems.iter().all(longer), "cut after {cut_at} writes: {report:?}");
+                let length = after.read_file(font).unwrap().len();
+                assert!(length == 3000 || length == size, "cut after {cut_at} writes: {length} bytes");
+                if done {
+                    assert_eq!(after.read_file(font).unwrap(), pattern(size, seed));
+                    assert!(report.clean(), "{report:?}");
+                    break;
+                }
+                cut_at += 1;
+            }
+            assert!(cut_at > 1);
+        }
+    }
+
+    #[test]
+    fn a_check_finds_what_is_wrong() {
+        let (volume, fs) = full_volume();
+        let report = fs.check().unwrap();
+        assert!(report.clean(), "{report:?}");
+        assert_eq!((report.files, report.directories, report.free_clusters), (3, 3, 0));
+        // The test image's two files share a cluster.
+        let shared = Fat32FileSystem::new(super::super::tests::test_image()).unwrap().check().unwrap();
+        assert!(shared.problems.iter().any(|p| p.contains("in another chain")), "{shared:?}");
+        // The FAT copies disagree; a cluster is lost; FSInfo is wrong.
+        let mut image = volume.image();
+        let fat_sectors = u32::from_le_bytes(image[36..40].try_into().unwrap()) as usize;
+        let second = (32 + fat_sectors) * 512;
+        image[second + 8 * 4] ^= 1;
+        image[512 + 488..512 + 492].copy_from_slice(&7u32.to_le_bytes());
+        let broken = Fat32FileSystem::new(image.clone()).unwrap().check().unwrap();
+        assert!(broken.problems.iter().any(|p| p.contains("FAT copy 1 differs")), "{broken:?}");
+        assert!(broken.problems.iter().any(|p| p.contains("FSInfo says 7")), "{broken:?}");
+        // A file's last cluster marked free: its chain is short.
+        let fs = Fat32FileSystem::new(volume.image()).unwrap();
+        let other = fs.entry("/WINDOWS/FONTS/other.ttf").unwrap().cluster as usize;
+        let mut image = volume.image();
+        for copy in 0..2 {
+            let at = (32 + copy * fat_sectors) * 512 + other * 4;
+            image[at..at + 4].copy_from_slice(&0x0FFF_FFFFu32.to_le_bytes());
+        }
+        let short = Fat32FileSystem::new(image).unwrap().check().unwrap();
+        assert!(short.problems.iter().any(|p| p.contains("other.ttf: 1500 bytes in 1 clusters, not 3")), "{short:?}");
+        assert_eq!(short.lost_clusters, 2);
     }
 }

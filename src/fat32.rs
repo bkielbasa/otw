@@ -6,9 +6,13 @@
 //! builds it too, over a disk instead of an image in memory (`Volume`); its
 //! drive C: keeps what programs write there.
 
+mod check;
+mod format;
 mod write;
 
-pub use write::MemoryVolume;
+pub use check::CheckReport;
+pub use format::format;
+pub use write::{slots_for_name, MemoryVolume};
 
 #[allow(unused_imports)]
 use crate::platform as std;
