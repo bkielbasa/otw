@@ -1048,6 +1048,10 @@ pub struct SharedState {
     /// the waits registered.
     pub wait_stub: Option<u32>,
     pub waits: std::collections::HashSet<u32>,
+    /// Waits UnregisterWaitEx(INVALID_HANDLE_VALUE) has stopped and still
+    /// waits for the thread of (a call made again after the caller came
+    /// off the CPU goes on waiting: #124).
+    pub waits_stopping: std::collections::HashSet<u32>,
     /// Pipes, sections and completion ports of this process.
     pub ipc: ipc::State,
     /// What confines this process (jobs, desktop, mitigations), as last
@@ -1140,6 +1144,7 @@ impl Default for SharedState {
             stubbed: Default::default(),
             wait_stub: None,
             waits: Default::default(),
+            waits_stopping: Default::default(),
             ipc: ipc::State::default(),
             sandbox: sandbox::Local::default(),
             procs: procs::Local::default(),

@@ -275,6 +275,16 @@ pub fn thread_id_of(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) -> 
     }
 }
 
+/// Whether the thread a handle names has ended (a handle that names no
+/// thread: ended).
+pub fn thread_handle_ended(ctx: &ApiContext, handle: u32) -> bool {
+    match ctx.shared.borrow().sync.objects.get(&handle) {
+        Some(Object::Thread { exit, .. }) => exit.is_some(),
+        Some(Object::RemoteThread { id, .. }) => !crate::win32::tid::alive(*id),
+        _ => true,
+    }
+}
+
 /// The process of another process's thread a handle names (OpenThread).
 pub fn remote_thread_process(ctx: &ApiContext, handle: u32) -> Option<u32> {
     match ctx.shared.borrow().sync.objects.get(&handle) {

@@ -119,17 +119,36 @@ pub fn register<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, objec
 /// UnregisterWait(Ex)(wait, completion): the thread stops waiting; with
 /// INVALID_HANDLE_VALUE as completion, the call returns once a callback
 /// under way has returned.
+///
+/// The caller may come off the CPU while it waits for the wait's thread
+/// (a worker thread's wait does at once); the call is then made again
+/// when it runs next, and that call goes on waiting (#124). Answered at
+/// once (the wait no longer registered), it let Firefox's sandbox broker
+/// free a channel's context while the channel's callback could still run
+/// on it.
 pub fn unregister<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: u32, completion: u32) -> bool {
-    if !ctx.shared.borrow_mut().waits.remove(&wait) {
+    let first = ctx.shared.borrow_mut().waits.remove(&wait);
+    let again = !first && ctx.shared.borrow().waits_stopping.contains(&wait);
+    if !first && !again {
         return false;
     }
-    let stop = memory.read_u64(wait + STOP).unwrap_or(0) as u32;
     let thread = memory.read_u64(wait + THREAD).unwrap_or(0) as u32;
-    call(ctx, memory, "SetEvent", &[stop]);
-    if completion == u32::MAX {
-        call(ctx, memory, "WaitForSingleObject", &[thread, 5000]);
-    } else if completion != 0 {
-        call(ctx, memory, "SetEvent", &[completion]);
+    if first {
+        let stop = memory.read_u64(wait + STOP).unwrap_or(0) as u32;
+        call(ctx, memory, "SetEvent", &[stop]);
+        if completion != u32::MAX && completion != 0 {
+            call(ctx, memory, "SetEvent", &[completion]);
+        }
+    }
+    if completion == u32::MAX || again {
+        ctx.shared.borrow_mut().waits_stopping.insert(wait);
+        let result = call(ctx, memory, "WaitForSingleObject", &[thread, 5000]);
+        // WAIT_OBJECT_0 with the thread still running: the caller came off
+        // the CPU, and makes the call again.
+        let off_cpu = result == 0 && !crate::win32::sync::thread_handle_ended(ctx, thread);
+        if !off_cpu {
+            ctx.shared.borrow_mut().waits_stopping.remove(&wait);
+        }
     }
     true
 }
@@ -137,6 +156,90 @@ pub fn unregister<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wai
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::win32::sync::Object;
+
+    /// A worker thread (2) of a 64-bit process: it comes off the CPU when
+    /// it waits.
+    struct Worker(Vec<u8>);
+    impl GuestMemory for Worker {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.get(va as usize..va as usize + len).map(<[u8]>::to_vec)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.get_mut(va as usize..va as usize + bytes.len())?.copy_from_slice(bytes);
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            2
+        }
+        fn suspend_thread(&mut self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn unregister_wait_ex_made_again_still_waits_for_the_callback() {
+        // Firefox's parent (its sandbox broker's channels) calls
+        // UnregisterWaitEx(wait, INVALID_HANDLE_VALUE) from a worker
+        // thread, then frees what the callback uses. The worker comes off
+        // the CPU waiting for the wait's thread; the call it makes again
+        // must go on waiting, not return at once (#124).
+        let ctx = ApiContext::default();
+        let mut memory = Worker(vec![0; 0x200]);
+        let (wait, stop, thread) = (0x100, 0x5000_0004, 0x5000_0008);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.sync.objects.insert(stop, Object::Event { manual: true, signaled: false });
+            shared.sync.objects.insert(thread, Object::Thread { id: 7, exit: None });
+            shared.waits.insert(wait);
+        }
+        memory.write_u64(wait + STOP, u64::from(stop)).unwrap();
+        memory.write_u64(wait + THREAD, u64::from(thread)).unwrap();
+
+        assert!(unregister(&ctx, &mut memory, wait, u32::MAX));
+        assert!(matches!(ctx.shared.borrow().sync.objects.get(&stop), Some(Object::Event { signaled: true, .. })), "the wait's thread is told to stop");
+        assert!(ctx.shared.borrow().sync.waits_for_thread(2), "the caller came off the CPU waiting for the thread");
+        ctx.shared.borrow_mut().sync.objects.insert(stop, Object::Event { manual: true, signaled: false });
+
+        // Made again while the wait's thread still runs (its callback under
+        // way): it waits again, and does not stop the thread a second time.
+        assert!(unregister(&ctx, &mut memory, wait, u32::MAX));
+        assert!(ctx.shared.borrow().sync.waits_for_thread(2), "still waiting for the callback");
+        assert!(matches!(ctx.shared.borrow().sync.objects.get(&stop), Some(Object::Event { signaled: false, .. })));
+
+        // The thread ended: the call made again returns, and the wait is gone.
+        ctx.shared.borrow_mut().sync.objects.insert(thread, Object::Thread { id: 7, exit: Some(0) });
+        assert!(unregister(&ctx, &mut memory, wait, u32::MAX));
+        assert!(!ctx.shared.borrow().waits_stopping.contains(&wait));
+        assert!(!unregister(&ctx, &mut memory, wait, u32::MAX), "no longer a wait");
+    }
+
+    #[test]
+    fn unregister_wait_without_waiting_does_not_wait() {
+        let ctx = ApiContext::default();
+        let mut memory = Worker(vec![0; 0x200]);
+        let (wait, stop, thread, done) = (0x100, 0x5000_0004, 0x5000_0008, 0x5000_000C);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.sync.objects.insert(stop, Object::Event { manual: true, signaled: false });
+            shared.sync.objects.insert(done, Object::Event { manual: true, signaled: false });
+            shared.sync.objects.insert(thread, Object::Thread { id: 7, exit: None });
+            shared.waits.insert(wait);
+        }
+        memory.write_u64(wait + STOP, u64::from(stop)).unwrap();
+        memory.write_u64(wait + THREAD, u64::from(thread)).unwrap();
+        assert!(unregister(&ctx, &mut memory, wait, done));
+        assert!(!ctx.shared.borrow().sync.waits_for_thread(2));
+        assert!(matches!(ctx.shared.borrow().sync.objects.get(&done), Some(Object::Event { signaled: true, .. })));
+        assert!(!ctx.shared.borrow().waits_stopping.contains(&wait));
+        assert!(!unregister(&ctx, &mut memory, wait, done));
+    }
 
     #[test]
     fn the_stub_jumps_land_on_instructions() {
