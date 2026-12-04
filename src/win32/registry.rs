@@ -325,9 +325,29 @@ pub fn shared_generation() -> u64 {
 /// last). Every process works on the same tree, as on Windows: what a
 /// program started alongside another writes, the other reads at once, and
 /// neither writes the other's changes over when it saves.
-static REGISTRIES: std::sync::Mutex<Vec<Registry>> = std::sync::Mutex::new(Vec::new());
+static REGISTRIES: std::sync::Mutex<Registries> = std::sync::Mutex::new(Registries { kept: Vec::new(), let_go: std::collections::BTreeMap::new() });
 /// Drives whose registries stay in memory at once (tests use many).
 const KEPT: usize = 8;
+
+/// The registries in memory, and what processes still hold of those let
+/// go (their trees are on drive C:, their open keys only here).
+struct Registries {
+    /// The most recently used last.
+    kept: Vec<Registry>,
+    /// By registry file: what a registry let go of had open, given back
+    /// when it is loaded again.
+    let_go: std::collections::BTreeMap<PathBuf, Open>,
+}
+
+/// What a registry has open for processes, as opposed to its tree: the
+/// key handles and kernel transactions. Letting a registry's tree go must
+/// not close them: a process holding an `HKEY` on a drive not used for a
+/// while still uses it.
+struct Open {
+    handles: HashMap<u32, Vec<String>>,
+    next_handle: u32,
+    transactions: Transactions,
+}
 
 thread_local! {
     /// This host thread leaves the registry file to others: it runs a
@@ -644,22 +664,38 @@ fn with<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
 
 /// The registry of the drive whose file is `file` (`load`ed when no
 /// process uses it yet), made the most recently used. The least recently
-/// used beyond `KEPT` are saved and let go.
-fn take_registry(registries: &mut Vec<Registry>, file: PathBuf, load: impl FnOnce(PathBuf) -> Registry) -> &mut Registry {
-    match registries.iter().position(|r| r.file == file) {
-        Some(index) if index + 1 == registries.len() => {}
+/// used beyond `KEPT` are saved and their trees let go; the keys and
+/// transactions processes have open in them stay, and are theirs again
+/// when the registry is loaded again.
+fn take_registry(registries: &mut Registries, file: PathBuf, load: impl FnOnce(PathBuf) -> Registry) -> &mut Registry {
+    let Registries { kept, let_go } = registries;
+    match kept.iter().position(|r| r.file == file) {
+        Some(index) if index + 1 == kept.len() => {}
         Some(index) => {
-            let registry = registries.remove(index);
-            registries.push(registry);
+            let registry = kept.remove(index);
+            kept.push(registry);
         }
         None => {
-            while registries.len() >= KEPT {
-                registries.remove(0).save();
+            while kept.len() >= KEPT {
+                let mut old = kept.remove(0);
+                old.save();
+                let open = Open {
+                    handles: std::mem::take(&mut old.handles),
+                    next_handle: old.next_handle,
+                    transactions: std::mem::take(&mut old.transactions),
+                };
+                let_go.insert(old.file, open);
             }
-            registries.push(load(file));
+            let mut registry = load(file);
+            if let Some(open) = let_go.remove(&registry.file) {
+                registry.handles = open.handles;
+                registry.next_handle = open.next_handle;
+                registry.transactions = open.transactions;
+            }
+            kept.push(registry);
         }
     }
-    registries.last_mut().expect("loaded")
+    kept.last_mut().expect("loaded")
 }
 
 /// A value, for the subsystem's own lookups: `path` is a full key path
@@ -899,7 +935,7 @@ pub fn ensure_internet_cache_settings() {
 pub fn flush() {
     let file = crt::drive_root().join("WINDOWS").join("REGISTRY.REG");
     let mut registries = REGISTRIES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(registry) = registries.iter_mut().find(|r| r.file == file) {
+    if let Some(registry) = registries.kept.iter_mut().find(|r| r.file == file) {
         registry.save();
     }
 }
@@ -1944,7 +1980,7 @@ mod tests {
     fn registries_of_drives_no_longer_used_are_saved_and_let_go() {
         let dir = std::env::temp_dir().join(format!("otw-registry-kept-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut registries = Vec::new();
+        let mut registries = Registries { kept: Vec::new(), let_go: std::collections::BTreeMap::new() };
         let files: Vec<PathBuf> = (0..=KEPT).map(|i| dir.join(format!("{i}/REGISTRY.REG"))).collect();
         let empty = |file: PathBuf| Registry {
             file,
@@ -1960,14 +1996,44 @@ mod tests {
         for file in &files {
             take_registry(&mut registries, file.clone(), empty);
         }
-        assert_eq!(registries.len(), KEPT);
+        assert_eq!(registries.kept.len(), KEPT);
         // The first was saved as it went.
         assert!(files[0].is_file());
         assert!(!files[1].is_file());
         // Using one again makes it the most recently used, without loading.
         let again = take_registry(&mut registries, files[1].clone(), |_| unreachable!());
         assert_eq!(again.file, files[1]);
-        assert_eq!(registries.last().map(|r| r.file.clone()), Some(files[1].clone()));
+        assert_eq!(registries.kept.last().map(|r| r.file.clone()), Some(files[1].clone()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #117: a process's keys on a drive whose registry was let go (more
+    /// than `KEPT` drives used since) are still its keys when it comes back.
+    #[test]
+    fn keys_stay_open_while_their_registry_is_let_go() {
+        let dir = std::env::temp_dir().join(format!("otw-registry-let-go-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut registries = Registries { kept: Vec::new(), let_go: std::collections::BTreeMap::new() };
+        let files: Vec<PathBuf> = (0..=KEPT + 1).map(|i| dir.join(format!("{i}/REGISTRY.REG"))).collect();
+        let path = split("HKEY_USERS\\.DEFAULT\\Software\\OTW\\Kept");
+        let r = take_registry(&mut registries, files[0].clone(), Registry::load);
+        r.root.create(&path);
+        r.changed(&path);
+        let handle = r.open(path.clone());
+        r.transactions.active.insert(7, Transaction::default());
+        // Nine other drives: the first's tree is saved and let go.
+        for file in &files[1..] {
+            take_registry(&mut registries, file.clone(), Registry::load);
+        }
+        assert!(registries.kept.iter().all(|r| r.file != files[0]));
+        // Back on the first drive: loaded again, with the key still open.
+        let r = take_registry(&mut registries, files[0].clone(), Registry::load);
+        assert_eq!(r.path(handle), Some(path.clone()));
+        assert!(r.root.find(&path).is_some());
+        assert!(r.transactions.active.contains_key(&7));
+        // New keys get handles of their own.
+        assert_ne!(r.open(path.clone()), handle);
+        assert!(!registries.let_go.contains_key(&files[0]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
