@@ -42,6 +42,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "AlphaBlend" | "GdiAlphaBlend" | "CryptQueryObject" => 11,
         "ReportEventW" | "ReportEventA" => 9,
         "DeregisterEventSource" => 1,
+        // Layered windows (Qt 5 will not start without them: VLC).
+        "UpdateLayeredWindow" => 9,
+        "UpdateLayeredWindowIndirect" => 2,
+        "GetLayeredWindowAttributes" => 4,
         // Vista-era functions 32-bit installers import (WiX's Burn).
         "RtlGetVersion" | "CloseEventLog" | "Wow64DisableWow64FsRedirection" | "Wow64RevertWow64FsRedirection"
         | "Wow64EnableWow64FsRedirection" => 1,
@@ -450,6 +454,41 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "ChangeWindowMessageFilterEx" | "ChangeWindowMessageFilter" | "SetLayeredWindowAttributes"
         | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" => ok(1),
         "NotifyWinEvent" | "mouse_event" | "FlashWindowEx" | "GetScrollBarInfo" => ok(0),
+        // (window, screen DC, &position, &size, source DC, &source point,
+        // colour key, &blend, flags)
+        "UpdateLayeredWindow" => ok(update_layered(ctx, memory, &Layered {
+            window: args[0],
+            position: args[2],
+            size: args[3],
+            source: args[4],
+            source_point: args[5],
+        })),
+        // (window, &UPDATELAYEREDWINDOWINFO)
+        "UpdateLayeredWindowIndirect" => {
+            let wide = memory.ptr_size() == 8;
+            let info = memory.read_bytes(args[1], if wide { 80 } else { 40 }).unwrap_or_default();
+            match Layered::from_info(args[0], &info, wide) {
+                Some(layered) => ok(update_layered(ctx, memory, &layered)),
+                None => {
+                    set_error(ctx, 87); // ERROR_INVALID_PARAMETER
+                    ok(0)
+                }
+            }
+        }
+        // (window, &colour key, &alpha, &flags): no attributes were kept
+        // (SetLayeredWindowAttributes draws the window opaque).
+        "GetLayeredWindowAttributes" => {
+            for at in [args[1], args[3]] {
+                if at != 0 {
+                    let _ = memory.write_u32(at, 0);
+                }
+            }
+            // (The alpha is a BYTE.)
+            if args[2] != 0 {
+                let _ = memory.write_bytes(args[2], &[255]);
+            }
+            ok(1)
+        }
         "IsCharLowerW" | "IsCharUpperW" | "IsCharAlphaW" | "IsCharAlphaNumericW" => {
             let c = char::from_u32(args[0] & 0xFFFF).unwrap_or('\0');
             ok(u32::from(match name {
@@ -939,6 +978,75 @@ pub fn get_locale_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
     needed
 }
 
+/// What UpdateLayeredWindow is asked: the window, where it goes and how
+/// big it is (pointers to a POINT and a SIZE, 0 to keep them), and the DC
+/// and point its new picture is taken from (0: no new picture).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Layered {
+    window: u32,
+    position: u32,
+    size: u32,
+    source: u32,
+    source_point: u32,
+}
+
+impl Layered {
+    /// From an UPDATELAYEREDWINDOWINFO: cbSize, hdcDst, pptDst, psize,
+    /// hdcSrc, pptSrc, crKey, pblend, dwFlags, prcDirty (pointers and
+    /// handles 8 bytes wide in a 64-bit process). None if cbSize is not
+    /// the structure's.
+    fn from_info(window: u32, info: &[u8], wide: bool) -> Option<Self> {
+        let size = if wide { 80 } else { 40 };
+        let word = if wide { 8 } else { 4 };
+        let at = |index: usize| info.get(word * index..word * index + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+        let cb = info.get(0..4).map(|b| u32::from_le_bytes(b.try_into().unwrap()))?;
+        // (Windows takes the size without the dirty rectangle too.)
+        if cb != size && cb != size - word as u32 {
+            return None;
+        }
+        Some(Self { window, position: at(2), size: at(3), source: at(4), source_point: at(5) })
+    }
+
+    /// SetWindowPos's flags: SWP_NOZORDER | SWP_NOACTIVATE, and
+    /// SWP_NOMOVE / SWP_NOSIZE for what is not given.
+    fn position_flags(&self) -> u32 {
+        0x4 | 0x10 | if self.position == 0 { 0x2 } else { 0 } | if self.size == 0 { 0x1 } else { 0 }
+    }
+}
+
+/// UpdateLayeredWindow: move and size the window as asked, then copy the
+/// picture from the source DC into it. OTW composes windows opaque, so the
+/// blend and colour key are not applied: a layered window looks as it
+/// would with an opaque picture (Qt's translucent popups).
+fn update_layered<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, layered: &Layered) -> u32 {
+    if call(ctx, memory, "USER32.dll", "IsWindow", &[layered.window]) == 0 {
+        set_error(ctx, 1400); // ERROR_INVALID_WINDOW_HANDLE
+        return 0;
+    }
+    let pair = |memory: &mut M, at: u32| (memory.read_u32(at).unwrap_or(0), memory.read_u32(at + 4).unwrap_or(0));
+    let (x, y) = if layered.position != 0 { pair(memory, layered.position) } else { (0, 0) };
+    let (width, height) = if layered.size != 0 { pair(memory, layered.size) } else { (0, 0) };
+    if layered.position != 0 || layered.size != 0 {
+        call(ctx, memory, "USER32.dll", "SetWindowPos", &[layered.window, 0, x, y, width, height, layered.position_flags()]);
+    }
+    if layered.source != 0 {
+        let (width, height) = if layered.size != 0 {
+            (width, height)
+        } else {
+            let rect = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
+            call(ctx, memory, "USER32.dll", "GetWindowRect", &[layered.window, rect]);
+            let r: Vec<u32> = (0..4).map(|i| memory.read_u32(rect + 4 * i).unwrap_or(0)).collect();
+            ctx.shared.borrow_mut().heap.free(rect);
+            (r[2].wrapping_sub(r[0]), r[3].wrapping_sub(r[1]))
+        };
+        let (sx, sy) = if layered.source_point != 0 { pair(memory, layered.source_point) } else { (0, 0) };
+        let dc = call(ctx, memory, "USER32.dll", "GetWindowDC", &[layered.window]);
+        call(ctx, memory, "GDI32.dll", "BitBlt", &[dc, 0, 0, width, height, layered.source, sx, sy, 0x00CC_0020]);
+        call(ctx, memory, "USER32.dll", "ReleaseDC", &[layered.window, dc]);
+    }
+    1
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -960,6 +1068,35 @@ mod tests {
         assert!(!is_os(0, false, false) && !is_os(29, false, false), "not OS_WINDOWS (9x), not OS_ANYSERVER");
         // A program told it runs on Windows 95.
         assert!(is_os(0, true, false) && !is_os(1, true, false) && !is_os(30, true, false));
+    }
+
+    #[test]
+    fn layered_windows_are_there_for_qt() {
+        // Qt 5 (VLC 3's interface) looks UpdateLayeredWindow up in USER32
+        // at start and stops ("This version of Windows is not supported")
+        // without it.
+        for name in ["UpdateLayeredWindow", "UpdateLayeredWindowIndirect", "SetLayeredWindowAttributes", "GetLayeredWindowAttributes"] {
+            assert!(crate::win32::has_implementation("USER32.dll", &crate::kernel::pe::ImportName::ByName(name.into())), "{name}");
+        }
+        // UPDATELAYEREDWINDOWINFO, 64-bit: cbSize 80, pptDst at 16, psize
+        // at 24, hdcSrc at 32, pptSrc at 40.
+        let mut info = vec![0u8; 80];
+        info[0..4].copy_from_slice(&80u32.to_le_bytes());
+        for (at, value) in [(16, 0x100u32), (24, 0x108), (32, 0x5_0000), (40, 0x110)] {
+            info[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let layered = Layered::from_info(7, &info, true).unwrap();
+        assert_eq!(layered, Layered { window: 7, position: 0x100, size: 0x108, source: 0x5_0000, source_point: 0x110 });
+        assert_eq!(layered.position_flags(), 0x14, "moved and sized");
+        // 32-bit: 40 bytes, 4-byte fields.
+        let mut info = vec![0u8; 40];
+        info[0..4].copy_from_slice(&40u32.to_le_bytes());
+        info[12..16].copy_from_slice(&0x108u32.to_le_bytes());
+        let layered = Layered::from_info(7, &info, false).unwrap();
+        assert_eq!((layered.position, layered.size), (0, 0x108));
+        assert_eq!(layered.position_flags(), 0x16, "sized, not moved");
+        info[0..4].copy_from_slice(&12u32.to_le_bytes());
+        assert_eq!(Layered::from_info(7, &info, false), None, "a wrong cbSize");
     }
 
     /// Memory that records the guest calls made through it.

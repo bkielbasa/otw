@@ -20,7 +20,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetSystemDefaultLCID" | "GetLogicalDrives" | "GetEnvironmentStrings" | "GetEnvironmentStringsA" => 0,
         "HeapDestroy" | "SetHandleCount" | "SetEvent" | "ResetEvent" | "PulseEvent"
         | "UnmapViewOfFile" | "SetDllDirectoryW" | "SetDllDirectoryA" | "FreeEnvironmentStringsA" => 1,
-        "IsValidLocale" | "EnumSystemLocalesA" | "EnumSystemLocalesW" | "InterlockedExchangeAdd" => 2,
+        "IsValidLocale" | "EnumSystemLocalesA" | "EnumSystemLocalesW" | "InterlockedExchangeAdd"
+        | "IsValidLanguageGroup" => 2,
         "HeapCreate" | "VirtualFree" | "GetProcessAffinityMask" | "VirtualQuery" => 3,
         "VirtualAlloc" | "GetDiskFreeSpaceExW" | "GetDiskFreeSpaceExA" | "CreateEventW" => 4,
         "MapViewOfFile" => 5,
@@ -35,6 +36,17 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "HeapQueryInformation" | "ReadConsoleW" | "WriteConsoleW" | "SetFilePointerEx" => 5,
         _ => return None,
     })
+}
+
+/// IsValidLanguageGroup(group, LGRPID_INSTALLED (1) or LGRPID_SUPPORTED
+/// (2)): Windows knows groups 1 to 17; OTW, an English system, has only
+/// Western Europe and United States (1) installed.
+fn language_group_valid(group: u32, flags: u32) -> bool {
+    match flags {
+        1 => group == 1,
+        2 => (1..=17).contains(&group),
+        _ => false,
+    }
 }
 
 /// FILETIME (100 ns since 1601) of a Unix time.
@@ -349,6 +361,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "GetUserDefaultLCID" | "GetSystemDefaultLCID" => ok(0x0409),
         "IsValidLocale" => ok(u32::from(args[0] & 0x3FF == 0x09)),
+        "IsValidLanguageGroup" => ok(u32::from(language_group_valid(args[0], args[1]))),
         "EnumSystemLocalesA" | "EnumSystemLocalesW" => ok(1),
         "GetLogicalDrives" => ok(crate::win32::crt::drive_letters()), // C: (D:, ...)
         "SetHandleCount" => ok(args[0]),
@@ -534,6 +547,16 @@ fn sync_section_views<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
 mod tests {
     use super::*;
     use crate::kernel::memory::SharedPages;
+
+    #[test]
+    fn the_western_language_group_is_installed_and_the_others_supported() {
+        // Qt 5 (VLC's interface) asks which scripts it can show.
+        assert!(language_group_valid(1, 1), "Western Europe and US, installed");
+        assert!(!language_group_valid(7, 1), "Japanese is not installed");
+        assert!(language_group_valid(7, 2), "but supported");
+        assert!(!language_group_valid(18, 2) && !language_group_valid(0, 2), "no such group");
+        assert!(!language_group_valid(1, 3), "flags other than one of the two");
+    }
 
     /// A 64-bit process's memory: bytes written, pages shared with it, and
     /// whether it can share pages at all (or write anything).
