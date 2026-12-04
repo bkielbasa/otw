@@ -1990,8 +1990,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 }
             }
             let registers = memory.registers()?;
-            // The parameter: on the stack (stdcall), or in RCX (x64).
-            let regs = if memory.ptr_size() == 8 {
+            // The parameter: on the stack (stdcall), in X0 (ARM64), or in RCX (x64).
+            let regs = if memory.is_arm64() {
+                Some([parameter, 0, 0, 0, 0, 0])
+            } else if memory.ptr_size() == 8 {
                 Some([0, 0, parameter, 0, 0, 0])
             } else {
                 let _ = memory.write_u32(registers.esp + 4, parameter);
@@ -2993,5 +2995,43 @@ mod tests {
         assert_eq!(memory.read_u64(second + TEB_TLS_SLOTS + index * 8), Some(0));
         assert_eq!(tls64(&ctx, &mut memory, first, "TlsGetValue", &Args::new(vec![64], true)).unwrap().value, 0);
         assert_eq!(ctx.shared.borrow().last_error, 87);
+    }
+
+    #[test]
+    fn thread_start_passes_parameter_in_x0_on_arm64_and_rcx_on_x64() {
+        struct Mock64 {
+            arm64: bool,
+            resumed: Option<crate::win32::Resume>,
+        }
+        impl GuestMemory for Mock64 {
+            fn ptr_size(&self) -> u32 { 8 }
+            fn is_arm64(&self) -> bool { self.arm64 }
+            fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> { Some(vec![0; len]) }
+            fn write_bytes(&mut self, _va: u32, _data: &[u8]) -> Option<()> { Some(()) }
+            fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> { Some(()) }
+            fn create_thread(&mut self, _entry: u32, _param: u32, _stack_size: u32) -> Option<u32> { Some(8) }
+            fn registers(&mut self) -> Option<crate::kernel::memory::Registers> {
+                Some(crate::kernel::memory::Registers { esp: 0x10_ff00, ..Default::default() })
+            }
+            fn request_resume(&mut self, resume: crate::win32::Resume) {
+                self.resumed = Some(resume);
+            }
+        }
+
+        for (arm64, expected_regs) in [
+            (false, [0, 0, 0xCAFE_1234, 0, 0, 0]),
+            (true, [0xCAFE_1234, 0, 0, 0, 0, 0]),
+        ] {
+            let ctx = ApiContext::default();
+            let mut mem = Mock64 { arm64, resumed: None };
+            let handle = dispatch(&ctx, &mut mem, "CreateThread", &[0, 0, 0x0040_2000, 0xCAFE_1234, 0, 0]).unwrap().value;
+            assert_ne!(handle, 0);
+            let token = ctx.shared.borrow().sync.next_start;
+            dispatch(&ctx, &mut mem, "OTW_ThreadStart", &[token]).unwrap();
+            let resume = mem.resumed.expect("OTW_ThreadStart must request_resume");
+            assert_eq!(resume.eip, 0x0040_2000);
+            assert_eq!(resume.esp, 0x10_ff00);
+            assert_eq!(resume.regs, Some(expected_regs));
+        }
     }
 }

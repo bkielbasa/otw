@@ -144,7 +144,7 @@ impl ArchProcess for Arch {
         let _tag = (crate::profile::on() && matches!(ec, 0x20 | 0x24))
             .then(|| crate::sched::tagged(crate::profile::tag("[page fault]")));
         match ec {
-            0x15 if (iss & 0xFFFF) == 1 => UserStep::CallbackReturn(regs.x[0]),
+            0x15 if (iss & 0xFFFF) == 1 && regs.pc.wrapping_sub(4) == CALLBACK_RETURN => UserStep::CallbackReturn(regs.x[0]),
             0x15 => {
                 let svc_addr = regs.pc.wrapping_sub(4);
                 let (code_start, code_end) = runner.code.get();
@@ -339,6 +339,14 @@ impl ArchProcess for Arch {
         match full {
             Some(full) => Self::from_full_registers(regs, &full, teb, true),
             None => {
+                if let Some([eax, ebx, ecx, edx, esi, edi]) = resume.regs {
+                    regs.x[0] = eax as u64;
+                    regs.x[19] = ebx as u64;
+                    regs.x[1] = ecx as u64;
+                    regs.x[2] = edx as u64;
+                    regs.x[20] = esi as u64;
+                    regs.x[21] = edi as u64;
+                }
                 regs.sp = resume.esp as u64;
                 regs.x[29] = resume.ebp as u64;
                 regs.pc = resume.eip as u64;

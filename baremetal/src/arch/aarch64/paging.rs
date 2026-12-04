@@ -817,7 +817,7 @@ impl AddressSpace {
         }
         let line = (4usize << ((ctr >> 16) & 0xF)).max(16);
         let mask = !(line - 1);
-        if address != 0 && size != 0 && size <= (64 << 20) {
+        if address != 0 && address < (1u64 << 48) && size != 0 && size <= (64 << 20) {
             if let Some(end) = address.checked_add(size) {
                 let mut cur_page = address & !0xFFF;
                 let end_page = end.div_ceil(FOUR_KIB) * FOUR_KIB;

@@ -586,6 +586,19 @@ fn apply_resume_full(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>
     match full {
         Some(full) => write_full(uc, &full, teb),
         None => {
+            if let Some([eax, ebx, ecx, edx, esi, edi]) = resume.regs {
+                for (register, value) in [
+                    (Reg::X0, eax),
+                    (Reg::X19, ebx),
+                    (Reg::X1, ecx),
+                    (Reg::X2, edx),
+                    (Reg::X20, esi),
+                    (Reg::X21, edi),
+                ] {
+                    uc.reg_write(register, value as u64)?;
+                }
+            }
+            uc.reg_write(Reg::X18, teb as u64)?;
             uc.reg_write(Reg::SP, resume.esp as u64)?;
             uc.reg_write(Reg::X29, resume.ebp as u64)?;
             uc.reg_write(Reg::PC, resume.eip as u64)

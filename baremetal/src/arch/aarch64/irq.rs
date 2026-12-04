@@ -112,13 +112,12 @@ pub fn init_boot_cpu(machine: &crate::acpi::Machine) {
         return;
     };
 
-    let pfr0: u64;
-    unsafe { asm!("mrs {}, id_aa64pfr0_el1", out(reg) pfr0, options(nomem, nostack, preserves_flags)) };
-    let has_gic_sysregs = ((pfr0 >> 24) & 0xF) >= 1;
-    let use_gicv3 = has_gic_sysregs
-        && (gicd.version >= 3
-            || !machine.gicr.is_empty()
-            || machine.gicc.iter().any(|c| c.gicr_base != 0));
+    // Trust ACPI MADT for GICv3 vs GICv2: under Apple Silicon HVF (-cpu host),
+    // hardware ID_AA64PFR0_EL1.GIC is 0 (Apple AIC) even though QEMU's virt
+    // machine provides a GICv3 redistributor and trap-emulates ICC_*_EL1.
+    let use_gicv3 = gicd.version >= 3
+        || !machine.gicr.is_empty()
+        || machine.gicc.iter().any(|c| c.gicr_base != 0);
     USE_GICV3.store(use_gicv3, Ordering::SeqCst);
 
     let gicd_va = crate::paging::map_device(gicd.base, 0x1_0000);

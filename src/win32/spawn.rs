@@ -434,8 +434,74 @@ pub fn builtin_program(file: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// [`stub_program`] as a 64-bit ARM64 (`0xAA64` PE32+) image whose entry
+/// loads the 64-bit IAT slot at `BASE + 0x1050` into `X16` and branches to it.
+pub fn stub_program_arm64_for(function: &str, subsystem: u16) -> Vec<u8> {
+    let mut file = vec![0u8; 0x400];
+    let put = |file: &mut Vec<u8>, at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
+    let put64 = |file: &mut Vec<u8>, at: usize, value: u64| file[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    let put32 = |file: &mut Vec<u8>, at: usize, value: u32| file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    let put16 = |file: &mut Vec<u8>, at: usize, value: u16| file[at..at + 2].copy_from_slice(&value.to_le_bytes());
+    const BASE: u64 = 0x0040_0000;
+    put(&mut file, 0, b"MZ");
+    put32(&mut file, 0x3C, 0x40);
+    put(&mut file, 0x40, b"PE\0\0");
+    // COFF: ARM64 (0xAA64), one section, PE32+ optional header (0xF0), executable + large-address-aware.
+    put16(&mut file, 0x44, 0xAA64);
+    put16(&mut file, 0x46, 1);
+    put16(&mut file, 0x54, 0xF0);
+    put16(&mut file, 0x56, 0x0022);
+    // Optional header (PE32+ = 0x20B).
+    let o = 0x58;
+    put16(&mut file, o, 0x020B);
+    put32(&mut file, o + 16, 0x1000); // entry point
+    put32(&mut file, o + 20, 0x1000); // base of code
+    put64(&mut file, o + 24, BASE);   // 64-bit image base
+    put32(&mut file, o + 32, 0x1000); // section alignment
+    put32(&mut file, o + 36, 0x200);  // file alignment
+    put16(&mut file, o + 40, 10);
+    put16(&mut file, o + 48, 10);
+    put32(&mut file, o + 56, 0x2000); // size of image
+    put32(&mut file, o + 60, 0x200);  // size of headers
+    put16(&mut file, o + 68, subsystem);
+    put16(&mut file, o + 70, 0x0100); // NX_COMPAT
+    put64(&mut file, o + 72, 0x10_0000);
+    put64(&mut file, o + 80, 0x1000);
+    put64(&mut file, o + 88, 0x10_0000);
+    put64(&mut file, o + 96, 0x1000);
+    put32(&mut file, o + 108, 16);
+    put32(&mut file, o + 112 + 8, 0x1010); // import directory RVA
+    put32(&mut file, o + 112 + 12, 40);    // import directory size
+    // The one section.
+    let section = o + 0xF0;
+    put(&mut file, section, b".text\0\0\0");
+    put32(&mut file, section + 8, 0x1000);
+    put32(&mut file, section + 12, 0x1000);
+    put32(&mut file, section + 16, 0x200);
+    put32(&mut file, section + 20, 0x200);
+    put32(&mut file, section + 36, 0xE000_0060);
+    // Code at RVA 0x1000: ldr x16, #0x50 (RVA 0x1050); br x16.
+    let text = 0x200;
+    put32(&mut file, text, 0x5800_0290);
+    put32(&mut file, text + 4, 0xD61F_0200);
+    put32(&mut file, text + 0x10, 0x1040); // original first thunk
+    put32(&mut file, text + 0x10 + 12, 0x1080); // DLL name
+    put32(&mut file, text + 0x10 + 16, 0x1050); // first thunk (IAT)
+    put64(&mut file, text + 0x40, 0x1060);
+    put64(&mut file, text + 0x50, 0x1060);
+    put(&mut file, text + 0x62, function.as_bytes());
+    put(&mut file, text + 0x80, b"KERNEL32.dll");
+    file
+}
+
 /// [`stub_program`] for a subsystem: 2 a window program, 3 a console one.
 pub fn stub_program_for(function: &str, subsystem: u16) -> Vec<u8> {
+    #[cfg(all(not(feature = "std"), target_arch = "aarch64"))]
+    {
+        return stub_program_arm64_for(function, subsystem);
+    }
+    #[cfg(not(all(not(feature = "std"), target_arch = "aarch64")))]
+    {
     let mut file = vec![0u8; 0x400];
     let put = |file: &mut Vec<u8>, at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
     let put32 = |file: &mut Vec<u8>, at: usize, value: u32| file[at..at + 4].copy_from_slice(&value.to_le_bytes());
@@ -489,6 +555,7 @@ pub fn stub_program_for(function: &str, subsystem: u16) -> Vec<u8> {
     put(&mut file, text + 0x62, function.as_bytes());
     put(&mut file, text + 0x80, b"KERNEL32.dll");
     file
+    }
 }
 
 #[cfg(test)]
@@ -514,6 +581,22 @@ mod tests {
         assert_eq!(headers_are_64bit(b"MZ OTW: msiexec runs built in\\r\\n"), None);
         assert_eq!(headers_are_64bit(&image[..0x90]), None, "cut short");
         assert_eq!(headers_are_64bit(b"#!/bin/sh"), None);
+    }
+
+    #[test]
+    fn arm64_stub_program_parses_and_imports_kernel32_entry() {
+        let bytes = stub_program_arm64_for("OTW_ConHost", 2);
+        assert_eq!(headers_are_64bit(&bytes), Some(true));
+        let pe = crate::kernel::pe::PeImage::parse(bytes).expect("valid ARM64 PE32+");
+        assert!(pe.is_arm64());
+        assert_eq!(pe.machine, 0xAA64);
+        assert_eq!(pe.subsystem(), 2);
+        assert_eq!(pe.entry_rva, 0x1000);
+        assert_eq!(pe.imports.len(), 1);
+        assert_eq!(pe.imports[0].dll, "KERNEL32.dll");
+        assert_eq!(pe.imports[0].first_thunk_rva, 0x1050);
+        assert_eq!(pe.imports[0].names.len(), 1);
+        assert_eq!(pe.imports[0].names[0].as_str(), Some("OTW_ConHost"));
     }
 
     use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};

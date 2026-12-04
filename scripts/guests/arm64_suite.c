@@ -105,8 +105,14 @@ static SRWLOCK thread_lock = SRWLOCK_INIT;
 static HANDLE thread_start_event;
 static volatile unsigned int thread_counter;
 
+#define THREAD_PARAM_MAGIC ((ULONG_PTR)0x0A641234u)
+static volatile unsigned int thread_bad_param;
+
 static DWORD WINAPI thread_worker(LPVOID param) {
-    (void)param;
+    if ((ULONG_PTR)param != THREAD_PARAM_MAGIC) {
+        thread_bad_param = 1u;
+        return 1;
+    }
     WaitForSingleObject(thread_start_event, INFINITE);
     for (int i = 0; i < THREAD_ITERS; i++) {
         AcquireSRWLockExclusive(&thread_lock);
@@ -124,7 +130,7 @@ void start(void) {
     }
     HANDLE handles[THREAD_WORKERS];
     for (int i = 0; i < THREAD_WORKERS; i++) {
-        handles[i] = CreateThread(NULL, 0, thread_worker, NULL, 0, NULL);
+        handles[i] = CreateThread(NULL, 0, thread_worker, (LPVOID)THREAD_PARAM_MAGIC, 0, NULL);
         if (!handles[i]) {
             ExitProcess(3);
         }
@@ -135,7 +141,7 @@ void start(void) {
         CloseHandle(handles[i]);
     }
     CloseHandle(thread_start_event);
-    ExitProcess(thread_counter == (unsigned int)(THREAD_WORKERS * THREAD_ITERS) ? 0u : 1u);
+    ExitProcess((!thread_bad_param && thread_counter == (unsigned int)(THREAD_WORKERS * THREAD_ITERS)) ? 0u : 1u);
 }
 #endif
 
