@@ -4054,6 +4054,24 @@ fn message_box_owner(gui: &crate::win32::GuiState, owner: u32) -> (u32, u32) {
     }
 }
 
+const MB_TASKMODAL: u32 = 0x2000;
+
+/// The windows an MB_TASKMODAL box with no owner disables while it is
+/// up, as on Windows: the calling thread's top-level windows that are
+/// enabled (and only those, so that they are the ones enabled again).
+fn task_modal_windows(gui: &crate::win32::GuiState, thread: u32) -> Vec<u32> {
+    gui.windows.iter().filter(|w| w.parent == 0 && w.thread == thread && !w.disabled).map(|w| w.hwnd).collect()
+}
+
+/// Enable or disable each of `windows` that still exists.
+fn set_windows_disabled(gui: &mut crate::win32::GuiState, windows: &[u32], disabled: bool) {
+    for &hwnd in windows {
+        if let Some(window) = gui.window_mut(hwnd) {
+            window.disabled = disabled;
+        }
+    }
+}
+
 /// Show a modal message box built from standard controls.
 pub fn message_box<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
@@ -4100,6 +4118,15 @@ pub fn message_box<M: GuestMemory + ?Sized>(
     let w = client_w + l + r;
     let h = client_h + t + b;
     let (owner_top, centre_on) = message_box_owner(&ctx.shared.borrow().gui, owner);
+    // MB_TASKMODAL with no owner: the thread's top-level windows take no
+    // input while the box is up.
+    let task_modal = if owner == 0 && kind & MB_TASKMODAL != 0 {
+        let windows = task_modal_windows(&ctx.shared.borrow().gui, memory.current_thread());
+        set_windows_disabled(&mut ctx.shared.borrow_mut().gui, &windows, true);
+        windows
+    } else {
+        Vec::new()
+    };
     let area = if centre_on != 0 {
         user::window_screen_rect(&ctx.shared.borrow().gui, centre_on)
     } else {
@@ -4126,6 +4153,7 @@ pub fn message_box<M: GuestMemory + ?Sized>(
         },
     );
     if dialog == 0 {
+        set_windows_disabled(&mut ctx.shared.borrow_mut().gui, &task_modal, false);
         return buttons[0].0;
     }
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
@@ -4183,7 +4211,15 @@ pub fn message_box<M: GuestMemory + ?Sized>(
     if first != 0 {
         set_focus(ctx, memory, first);
     }
-    run_modal(ctx, memory, dialog, owner_top)
+    let result = run_modal(ctx, memory, dialog, owner_top);
+    if !task_modal.is_empty() {
+        set_windows_disabled(&mut ctx.shared.borrow_mut().gui, &task_modal, false);
+        // The window that was active before the box is again.
+        if task_modal.contains(&centre_on) && is_window(ctx, centre_on) {
+            user::activate(ctx, memory, centre_on, 1);
+        }
+    }
+    result
 }
 
 // ── Common file dialogs ──────────────────────────────────────────────────
@@ -5140,6 +5176,32 @@ mod tests {
         stretched.style |= 0x40;
         paint_static_bitmap(&ctx, &mut memory, &stretched, hdc);
         assert_eq!(pixels(&ctx)[4], Some(0xFFFFFF));
+    }
+
+    #[test]
+    fn a_task_modal_message_box_disables_the_threads_top_level_windows() {
+        // Issue #113: MessageBox(NULL, ..., MB_TASKMODAL) disables every
+        // enabled top-level window of the calling thread (not its child
+        // windows, not other threads' windows, not ones already disabled,
+        // which must stay disabled afterwards).
+        let mut gui = crate::win32::GuiState::default();
+        let window = |hwnd: u32, parent: u32, thread: u32, disabled: bool| crate::win32::GuestWindow { hwnd, parent, thread, disabled, visible: true, title: "w".into(), ..Default::default() };
+        gui.windows = vec![
+            window(0x10, 0, 7, false),
+            window(0x11, 0x10, 7, false),
+            window(0x20, 0, 7, false),
+            window(0x30, 0, 8, false),
+            window(0x40, 0, 7, true),
+        ];
+        let disabled = task_modal_windows(&gui, 7);
+        assert_eq!(disabled, [0x10, 0x20]);
+        set_windows_disabled(&mut gui, &disabled, true);
+        let state = |gui: &crate::win32::GuiState| gui.windows.iter().map(|w| w.disabled).collect::<Vec<_>>();
+        assert_eq!(state(&gui), [true, false, true, false, true]);
+        // One of them destroyed while the box was up: the others come back.
+        gui.windows.retain(|w| w.hwnd != 0x20);
+        set_windows_disabled(&mut gui, &disabled, false);
+        assert_eq!(state(&gui), [false, false, false, true]);
     }
 
     #[test]
