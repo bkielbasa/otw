@@ -1,0 +1,129 @@
+//! VLC media player 3.0.24 (64-bit; `VideoLAN.VLC` in the App Center)
+//! installs silently with its NSIS installer (`/S`, for all users, run
+//! elevated as its manifest asks), and vlc.exe, started from
+//! where it was installed, shows its main window.
+//!
+//! The installer is not distributed with OTW. Put `vlc-3.0.24-win64.exe`
+//! (from download.videolan.org, SHA-256 D711E1E1...2FF3 as in the winget
+//! catalog) in the repository root or in `binaries/apps/` to run this test.
+
+#[path = "common/stubs.rs"]
+mod stubs;
+
+use std::{
+    cell::RefCell,
+    fs,
+    path::PathBuf,
+    process::{Command, Stdio},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
+
+const SETUP: &str = "vlc-3.0.24-win64.exe";
+
+fn find(name: &str) -> Option<PathBuf> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let found = [root.join(name), root.join("binaries/apps").join(name)].into_iter().find(|path| path.is_file());
+    if found.is_none() {
+        eprintln!("skipping: {name} is not present");
+    }
+    found
+}
+
+fn accounts(drive: &std::path::Path) {
+    use otw_vm::win32::security::accounts::{AccountType, Accounts};
+    let mut accounts = Accounts::new([1, 2, 3]);
+    accounts.iterations = 3;
+    accounts.create("admin", "pw", AccountType::Administrator, &[7; 16]).unwrap();
+    let sam = drive.join("WINDOWS/system32/config/SAM");
+    fs::create_dir_all(sam.parent().unwrap()).unwrap();
+    fs::write(sam, accounts.serialize()).unwrap();
+}
+
+/// Run `path` with `command_line`: its exit code.
+fn run(path: &str, command_line: &str) -> u32 {
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    NestedLauncher::new().install(&shared);
+    let vm = Vm::from_drive(path.as_bytes(), command_line.as_bytes(), shared.clone()).unwrap();
+    vm.run().expect("it exits cleanly").exit_code
+}
+
+#[test]
+#[ignore = "runs a real installer and VLC; `make test-real`"]
+fn vlc_installs_silently_and_shows_its_main_window() {
+    let Some(setup) = find(SETUP) else {
+        return;
+    };
+    let _stubs = stubs::Watch::start();
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(1200));
+        eprintln!("did not finish in 20 minutes");
+        std::process::exit(1);
+    });
+    let drive = std::env::var_os("OTW_TEST_DRIVE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("otw-vlc-{}", std::process::id())));
+    let _ = fs::remove_dir_all(&drive);
+    fs::create_dir_all(&drive).unwrap();
+    accounts(&drive);
+    std::env::set_var("OTW_DRIVE_C", &drive);
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    std::env::set_var("OTW_USER", "admin");
+    fs::copy(&setup, drive.join(SETUP)).unwrap();
+
+    std::env::set_var("OTW_IDLE_EXIT", "10");
+    assert_eq!(run(&format!("C:\\{SETUP}"), &format!("{SETUP} /S")), 0, "the installer succeeds");
+    let install = drive.join("Program Files/VideoLAN/VLC");
+    for file in ["vlc.exe", "libvlc.dll", "libvlccore.dll", "plugins/gui/libqt_plugin.dll", "uninstall.exe"] {
+        assert!(install.join(file).is_file(), "{file} was not installed");
+    }
+
+    // VLC, in the headless runner (`otw-vm --run`, as Firefox's test does,
+    // so that the script's `q` ends it). Its Qt interface runs on a thread
+    // of its own, off the CPU until its messages come, while the first
+    // thread waits for it. After a minute the first-start dialog ("Privacy
+    // and Network Access Policy") is shown over the main window: Continue
+    // is clicked (Qt takes the click only when its WH_GETMESSAGE hook is
+    // called), then the windows are listed and OTW ends.
+    let report = drive.join("stubs.txt");
+    let log = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_setup.log");
+    let shot = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_setup.ppm");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+        .arg("--run")
+        .arg(install.join("vlc.exe"))
+        .env("OTW_DRIVE_C", &drive)
+        .env("OTW_HOST_CLIPBOARD", "0")
+        .env("OTW_USER", "admin")
+        .env("OTW_STUB_MISSING", "1")
+        .env("OTW_STUB_REPORT", &report)
+        .env("OTW_DEBUG_WINDOWS", "1")
+        .env("OTW_INPUT", format!("t 60; m 462 385; t 1; d; t 1; u; t 10; s {}; q", shot.display()))
+        .env_remove("OTW_IDLE_EXIT")
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .expect("otw-vm starts");
+    let started = Instant::now();
+    let mut ended = None;
+    while started.elapsed() < Duration::from_secs(600) && ended.is_none() {
+        ended = child.try_wait().unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let trace = fs::read_to_string(&log).unwrap_or_default();
+    let stubbed = fs::read_to_string(&report).unwrap_or_default();
+    let _ = fs::remove_dir_all(&drive);
+    assert!(!trace.contains("unhandled exception"), "vlc.exe crashed; see {}", log.display());
+    assert!(ended.is_some_and(|status| status.success()), "otw-vm did not end through the script ({ended:?}); see {}", log.display());
+    let shown = |title: &str| {
+        trace
+            .lines()
+            .any(|line| line.starts_with("[window]") && line.contains(&format!("title=\"{title}\"")) && line.contains("parent=0x0") && line.contains("visible=true"))
+    };
+    assert!(shown("VLC media player"), "VLC's main window is shown; see {} and {}", log.display(), shot.display());
+    assert!(!shown("Privacy and Network Access Policy"), "Continue closed the first-start dialog; see {}", shot.display());
+    stubs::check(stubbed.lines().filter_map(|line| line.rsplit(' ').next()));
+}
