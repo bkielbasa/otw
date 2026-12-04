@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Double-free? An int3 in mozjemalloc, and a blocking UnregisterWaitEx that stopped blocking the second time it was called](2026-12-04-unregister-wait-made-again.md) (#124)
 - [A publish that was never made: a helper process's firewall change, and a counter shared by every drive](2026-12-04-a-publish-that-was-never-made.md) (#123)
 - [Whose changes are these? A per-thread "don't save" flag that outlived the per-thread registry](2026-12-04-read-only-belongs-to-the-data.md) (#121)
 - ["Firefox is already running, but is not responding": a FindWindow that saw one process, and a COPYDATASTRUCT read at the wrong width](2026-12-04-firefox-remote-findwindow.md) (#120)
