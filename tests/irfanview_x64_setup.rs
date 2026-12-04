@@ -93,10 +93,24 @@ fn irfanview_64_installs_and_shows_a_picture() {
     assert_eq!(link.target, "C:\\Program Files\\IrfanView\\i_view64.exe");
     assert_eq!(link.arguments, "/thumbs");
     let menu = drive.join("WINDOWS/Start Menu/Programs/IrfanView");
-    // On Windows 8 and later (64-bit programs are told Windows 10) the
-    // installer leaves the uninstall shortcut out of the Start menu.
-    assert_eq!(fs::read_dir(&menu).unwrap().count(), 8);
-    assert!(!menu.join("Uninstall IrfanView.lnk").exists());
+    // On Windows 10 the installer adds "Uninstall IrfanView.lnk": it leaves
+    // the uninstall shortcut out on Windows 8 only (issue #43). From its
+    // code (iview476_x64_setup.exe, disassembled):
+    // - its version helper (0x140003830) zeroes a 276-byte
+    //   RTL_OSVERSIONINFOW, calls ntdll!RtlGetVersion through
+    //   GetProcAddress and, for a major version of 10 or more, answers 11
+    //   if the build is 22000 or later and 10 otherwise; below 10 it asks
+    //   VerifyVersionInfoW for 6.2 (answering 8), 6.1 (7), 6.0 (6), 5.1...
+    //   (the installer has no supportedOS manifest, so on Windows 10
+    //   VerifyVersionInfo itself would say 6.2: hence RtlGetVersion);
+    // - before saving the shortcut (0x1400079c2) it skips it only when
+    //   that answer is exactly 8 (`cmp eax, 8; je`).
+    // OTW tells 64-bit programs 10.0.19045, so: 10, and 9 entries. (With
+    // RtlGetVersion missing, the zeroed structure sent it down the
+    // VerifyVersionInfo path to 8, the 8 entries this test used to expect.)
+    assert_eq!(fs::read_dir(&menu).unwrap().count(), 9);
+    let uninstall = otw_vm::win32::lnk::read(&fs::read(menu.join("Uninstall IrfanView.lnk")).unwrap()).unwrap();
+    assert_eq!(uninstall.target, "C:\\Program Files\\IrfanView\\iv_uninstall.exe");
 
     // Start IrfanView on a picture.
     const COLOUR: u32 = 0x3366CC;

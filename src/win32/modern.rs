@@ -397,22 +397,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             };
             ok(u32::from(is_os(args[0], windows_95, x64)))
         }
-        // NTDLL's: the version programs are told, without compatibility
-        // shims (RTL_OSVERSIONINFOW, or the Ex form with its product type).
-        // (For 32-bit programs, as WiX's Burn needs it. 64-bit ones keep
-        // what they had, the missing function's success with the structure
-        // left as it was, until issue #43 settles what they should see.)
-        "RtlGetVersion" if ctx.shared.borrow().x64 => ok(0),
+        // NTDLL's: the version programs are told, the same as
+        // GetVersionExW's (RTL_OSVERSIONINFOW, or the Ex form with its
+        // product type), STATUS_SUCCESS. On Windows it is the one version
+        // query no compatibility shim lowers, so programs without a
+        // Windows 10 manifest use it to tell Windows 10 from 8: WiX's Burn,
+        // the .NET runtime (Environment.OSVersion), IrfanView's installer
+        // (which leaves its uninstall shortcut out on Windows 8 only).
         "RtlGetVersion" => {
-            let v = unicode::os_version(ctx);
-            let size = memory.read_u32(args[0]).unwrap_or(0);
-            for (offset, value) in [(4, v.major), (8, v.minor), (12, v.build), (16, v.platform)] {
-                let _ = memory.write_u32(args[0] + offset, value);
-            }
-            let _ = memory.write_bytes(args[0] + 20, &[0; 256]);
-            if size >= 284 {
-                let _ = memory.write_bytes(args[0] + 276, &[0, 0, 0, 0, 0, 0, 1, 0]);
-            }
+            unicode::write_version_info(memory, args[0], &unicode::os_version(ctx), true);
             ok(0)
         }
         // OTW keeps one system folder: there is no redirection to turn off.
@@ -981,6 +974,96 @@ mod tests {
             self.0.push((func, args.to_vec()));
             Some(0)
         }
+    }
+
+    /// Flat guest memory from address 0.
+    struct Flat(Vec<u8>);
+    impl GuestMemory for Flat {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.get(va as usize..va as usize + len).map(<[u8]>::to_vec)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.get_mut(va as usize..va as usize + bytes.len())?.copy_from_slice(bytes);
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+    }
+
+    /// The structure at 0x100 (`size` bytes, its size field set, the rest
+    /// 0xCC) after `dll!name` filled it in, the byte after it, and the
+    /// call's result.
+    fn version_struct(ctx: &ApiContext, dll: &str, name: &str, size: u32) -> (u32, Vec<u8>, u8) {
+        let mut memory = Flat(vec![0xCC; 0x400]);
+        memory.write_u32(0x100, size).unwrap();
+        let result = call(ctx, &mut memory, dll, name, &[0x100]);
+        (result, memory.read_bytes(0x100, size as usize).unwrap(), memory.0[0x100 + size as usize])
+    }
+
+    fn version_of(info: &[u8]) -> [u32; 4] {
+        let at = |offset: usize| u32::from_le_bytes(info[offset..offset + 4].try_into().unwrap());
+        [at(4), at(8), at(12), at(16)]
+    }
+
+    #[test]
+    fn rtl_get_version_tells_64_bit_programs_windows_10_as_get_version_ex_does() {
+        // Issue #43: 64-bit programs got the missing function's
+        // STATUS_SUCCESS with the structure left as it was. IrfanView 64's
+        // installer zeroes it first, so it saw major version 0, fell back
+        // to VerifyVersionInfo and took the system for Windows 8; the .NET
+        // runtime saw 0.0.0.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        assert_eq!(arg_count("RtlGetVersion"), Some(1));
+        // RTL_OSVERSIONINFOW (276 bytes).
+        let (status, info, after) = version_struct(&ctx, "ntdll.dll", "RtlGetVersion", 276);
+        assert_eq!(status, 0, "STATUS_SUCCESS");
+        assert_eq!(&info[..4], &276u32.to_le_bytes(), "the size is the caller's");
+        assert_eq!(version_of(&info), [10, 0, 19045, 2], "10.0.19045, VER_PLATFORM_WIN32_NT");
+        assert!(info[20..].iter().all(|&b| b == 0), "an empty szCSDVersion");
+        assert_eq!(after, 0xCC, "nothing written past RTL_OSVERSIONINFOW");
+        // The same bytes as GetVersionExW's OSVERSIONINFOW.
+        let (ok, by_kernel32, _) = version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 276);
+        assert_eq!(ok, 1);
+        assert_eq!(info, by_kernel32);
+
+        // RTL_OSVERSIONINFOEXW (284 bytes): service pack 0.0, no suites,
+        // VER_NT_WORKSTATION.
+        let (status, ex, _) = version_struct(&ctx, "ntdll.dll", "RtlGetVersion", 284);
+        assert_eq!(status, 0);
+        assert_eq!(version_of(&ex), [10, 0, 19045, 2]);
+        assert_eq!(&ex[276..], &[0, 0, 0, 0, 0, 0, 1, 0]);
+        assert_eq!(ex, version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 284).1);
+
+        // VerifyVersionInfoW agrees (VER_MAJORVERSION | VER_MINORVERSION).
+        let verify = |major: u32, minor: u32, condition: u32| {
+            let mut memory = Flat(vec![0; 0x400]);
+            memory.write_u32(0x100, 284).unwrap();
+            memory.write_u32(0x104, major).unwrap();
+            memory.write_u32(0x108, minor).unwrap();
+            let mask = condition << 3 | condition;
+            call(&ctx, &mut memory, "KERNEL32.dll", "VerifyVersionInfoW", &[0x100, 3, mask, 0])
+        };
+        assert_eq!(verify(10, 0, 3), 1, "VER_GREATER_EQUAL 10.0");
+        assert_eq!(verify(10, 0, 1), 1, "VER_EQUAL 10.0");
+        assert_eq!(verify(6, 2, 1), 0, "not Windows 8");
+    }
+
+    #[test]
+    fn rtl_get_version_tells_32_bit_programs_what_get_version_ex_tells_them() {
+        // WiX's Burn (a 32-bit program that needs NT): Windows 10.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        let (status, info, _) = version_struct(&ctx, "ntdll.dll", "RtlGetVersion", 284);
+        assert_eq!(status, 0);
+        assert_eq!(version_of(&info), [10, 0, 19045, 2]);
+        assert_eq!(info, version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 284).1);
+        // A program told it runs on Windows 95 is told so here too.
+        let ctx = ApiContext::default();
+        let (_, info, _) = version_struct(&ctx, "ntdll.dll", "RtlGetVersion", 276);
+        assert_eq!(version_of(&info)[..3], [4, 0, 950]);
+        assert_eq!(info, version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 276).1);
     }
 
     #[test]

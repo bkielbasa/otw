@@ -858,18 +858,7 @@ fn native<M: GuestMemory + ?Sized>(
         "GetVersionExW" | "GetVersionExA" => {
             // OSVERSIONINFO: Windows 95 (4.0.950), XP for programs that
             // need NT, Windows 10 for 64-bit ones (see `os_version`).
-            let size = memory.read_u32(args[0]).unwrap_or(0);
-            let version = os_version(ctx);
-            for (offset, value) in [(4, version.major), (8, version.minor), (12, version.build), (16, version.platform)] {
-                let _ = memory.write_u32(args[0] + offset, value);
-            }
-            let csd_size = if name == "GetVersionExW" { 256 } else { 128 };
-            let _ = memory.write_bytes(args[0] + 20, &vec![0u8; csd_size]);
-            if size >= 20 + csd_size as u32 + 8 {
-                // OSVERSIONINFOEX: service pack, suite, product type.
-                let at = args[0] + 20 + csd_size as u32;
-                let _ = memory.write_bytes(at, &[version.service_pack as u8, 0, 0, 0, 0, 0, 1, 0]);
-            }
+            write_version_info(memory, args[0], &os_version(ctx), name == "GetVersionExW");
             1
         }
         "CompareStringW" => {
@@ -1722,6 +1711,27 @@ pub fn os_version(ctx: &ApiContext) -> OsVersion {
         OsVersion { major: 10, minor: 0, build: 19045, platform: 2, service_pack: 0 }
     } else {
         OsVersion { major: 4, minor: 0, build: 950, platform: 1, service_pack: 0 }
+    }
+}
+
+/// Fills the OSVERSIONINFO at `info` (its size field already set by the
+/// caller) with `version`: major, minor, build, platform, an empty CSD
+/// string (128 characters for the A form, 256 for W), and, when the size
+/// says it is the Ex form (OSVERSIONINFOEX, RTL_OSVERSIONINFOEXW), the
+/// service pack, an empty suite mask and VER_NT_WORKSTATION.
+/// GetVersionEx and ntdll's RtlGetVersion share it: they tell the same
+/// version, for 32-bit and 64-bit programs alike (issue #43).
+pub fn write_version_info<M: GuestMemory + ?Sized>(memory: &mut M, info: u32, version: &OsVersion, wide: bool) {
+    let size = memory.read_u32(info).unwrap_or(0);
+    for (offset, value) in [(4, version.major), (8, version.minor), (12, version.build), (16, version.platform)] {
+        let _ = memory.write_u32(info + offset, value);
+    }
+    let csd_size: u32 = if wide { 256 } else { 128 };
+    let _ = memory.write_bytes(info + 20, &vec![0u8; csd_size as usize]);
+    if size >= 20 + csd_size + 8 {
+        // wServicePackMajor, wServicePackMinor, wSuiteMask, wProductType
+        // (VER_NT_WORKSTATION), wReserved.
+        let _ = memory.write_bytes(info + 20 + csd_size, &[version.service_pack as u8, 0, 0, 0, 0, 0, 1, 0]);
     }
 }
 
