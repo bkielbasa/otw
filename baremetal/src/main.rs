@@ -57,6 +57,7 @@ mod protection;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod pace;
 mod realtek_net;
+mod runner;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod report;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]

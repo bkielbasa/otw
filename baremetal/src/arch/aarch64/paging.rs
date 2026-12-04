@@ -537,6 +537,17 @@ impl AddressSpace {
         self.no_execute.load(Ordering::Relaxed)
     }
 
+    pub fn set_keep_data_from_running(&self, on: bool) -> bool {
+        if on && !nx() {
+            return false;
+        }
+        let was = self.no_execute.swap(on, Ordering::SeqCst);
+        if on && !was {
+            self.forbid_execute(0, 1 << 32);
+        }
+        true
+    }
+
     fn user_entry(&self, physical: u64, shared: bool) -> u64 {
         user_page_desc(physical, shared, !self.keeps_data_from_running())
     }
