@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Made again from the start: SignalObjectAndWait, UnregisterWaitEx's event and a condition variable that slept through its wake-up](2026-12-04-calls-made-again.md) (#127, #128, #130)
 - [Eight shortcuts or nine: an installer that asked RtlGetVersion, got zeros, and decided it was on Windows 8](2026-12-04-a-version-check-that-meant-windows-8.md) (#43)
 - [A full drive C: that couldn't take a smaller file: copy-on-write replacement, an update that checks first, and growing FAT32 in place](2026-12-04-a-full-drive-c.md) (#125)
 - [Double-free? An int3 in mozjemalloc, and a blocking UnregisterWaitEx that stopped blocking the second time it was called](2026-12-04-unregister-wait-made-again.md) (#124)
