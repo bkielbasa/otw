@@ -764,10 +764,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (condition, lock, timeout*, flags)
             let timeout = if p(2) == 0 { u32::MAX } else { ((memory.read_u64(p(2)).unwrap_or(0) as i64).unsigned_abs() / 10_000).min(u32::MAX as u64 - 1) as u32 };
             let exclusive = p(3) & 1 == 0;
-            crate::win32::sync::srw_release(ctx, memory, p(1), exclusive);
-            let woken = crate::win32::sync::sleep_on(ctx, memory, p(0), timeout);
-            crate::win32::sync::srw_acquire(ctx, memory, p(1), exclusive);
-            ok(if woken { STATUS_SUCCESS } else { 0x102 }) // STATUS_TIMEOUT
+            let lock = p(1);
+            // (Off the CPU, the call is made again: see `sleep_condition`.)
+            let key = [p(0), lock, timeout, u32::from(exclusive)];
+            let woken = crate::win32::sync::sleep_condition(
+                ctx,
+                memory,
+                "RtlSleepConditionVariableSRW",
+                &key,
+                |ctx, memory| crate::win32::sync::srw_release(ctx, memory, lock, exclusive),
+                |ctx, memory| crate::win32::sync::srw_acquire(ctx, memory, lock, exclusive),
+            );
+            match woken {
+                Some(true) | None => ok(STATUS_SUCCESS),
+                Some(false) => ok(0x102), // STATUS_TIMEOUT
+            }
         }
         "RtlRunOnceBeginInitialize" => {
             let state = memory.read_ptr(p(0)).unwrap_or(0);

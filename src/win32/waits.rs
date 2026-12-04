@@ -6,9 +6,13 @@
 //! registers a wait on each IPC channel's "ping" event and answers the
 //! target's call in the callback.
 //!
-//! The thread runs [`STUB`] on a block of its own: the object and a stop
-//! event (waited on together), the callback, its context, the timeout,
-//! the WT_* flags and WaitForMultipleObjects' thunk.
+//! The thread runs [`STUB`] on a block of its own: a stop event and the
+//! object (waited on together, the stop event first: a signalled object
+//! must not keep the thread from stopping), the callback, its context,
+//! the timeout, the WT_* flags, WaitForMultipleObjects' thunk, and the
+//! completion event UnregisterWaitEx hands it with SetEvent's thunk: the
+//! thread sets that event on its way out, once no callback is under way
+//! any more (#128).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -27,13 +31,16 @@ pub const EXECUTE_ONLY_ONCE: u32 = 8;
 /// again:
 ///     r = WaitForMultipleObjects(2, &block.handles, FALSE, block.timeout)
 ///     if r == WAIT_TIMEOUT: fired = TRUE
-///     else if r != 0: return          (the stop event, or an error)
+///     else if r != 1: goto done       (the stop event, or an error)
 ///     else fired = FALSE
 ///     block.callback(block.context, fired)
 ///     if !(block.flags & WT_EXECUTEONLYONCE): goto again
+/// done:
+///     event = xchg(block.completion, EXITED)
+///     if event: block.set_event(event)
 ///     add rsp, 0x20; pop rbx; return 0
 /// ```
-pub const STUB: [u8; 67] = [
+pub const STUB: [u8; 82] = [
     0x53, // push rbx
     0x48, 0x83, 0xEC, 0x20, // sub rsp, 0x20
     0x48, 0x89, 0xCB, // mov rbx, rcx
@@ -44,7 +51,7 @@ pub const STUB: [u8; 67] = [
     0xFF, 0x53, 0x28, // call [rbx + 0x28]
     0x3D, 0x02, 0x01, 0x00, 0x00, // cmp eax, 0x102
     0x74, 0x08, // je timed_out
-    0x85, 0xC0, // test eax, eax
+    0xFF, 0xC8, // dec eax (the object: 1)
     0x75, 0x16, // jne done
     0x31, 0xD2, // xor edx, edx
     0xEB, 0x05, // jmp call
@@ -53,15 +60,21 @@ pub const STUB: [u8; 67] = [
     0xFF, 0x53, 0x10, // call [rbx + 0x10]
     0xF6, 0x43, 0x24, 0x08, // test byte [rbx + 0x24], WT_EXECUTEONLYONCE
     0x74, 0xCD, // jz again
-    0x48, 0x83, 0xC4, 0x20, // done: add rsp, 0x20
+    0xB9, 0x01, 0x00, 0x00, 0x00, // done: mov ecx, EXITED
+    0x87, 0x4B, 0x38, // xchg [rbx + 0x38], ecx
+    0x85, 0xC9, // test ecx, ecx
+    0x74, 0x03, // jz out
+    0xFF, 0x53, 0x40, // call [rbx + 0x40]
+    0x48, 0x83, 0xC4, 0x20, // out: add rsp, 0x20
     0x5B, // pop rbx
     0x31, 0xC0, // xor eax, eax
     0xC3, // ret
 ];
 
-/// The block's layout.
-const HANDLES: u32 = 0x00;
-const STOP: u32 = 0x08;
+/// The block's layout. The handles waited on: the stop event first.
+const STOP: u32 = 0x00;
+/// The object (the second).
+const OBJECT: u32 = 0x08;
 const CALLBACK: u32 = 0x10;
 const CONTEXT: u32 = 0x18;
 const TIMEOUT: u32 = 0x20;
@@ -69,7 +82,15 @@ const FLAGS: u32 = 0x24;
 const WAIT: u32 = 0x28;
 /// The thread's handle (for UnregisterWaitEx to wait for it).
 const THREAD: u32 = 0x30;
-const BLOCK_SIZE: u32 = 0x40;
+/// UnregisterWaitEx's completion event (32 bits), for the thread to set on
+/// its way out; [`EXITED`] once the thread is on its way out.
+const COMPLETION: u32 = 0x38;
+/// SetEvent's thunk.
+const SET_EVENT: u32 = 0x40;
+const BLOCK_SIZE: u32 = 0x48;
+
+/// What the thread leaves in `COMPLETION` on its way out (not a handle).
+const EXITED: u32 = 1;
 
 fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
@@ -95,15 +116,17 @@ fn stub<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Option<u32
 pub fn register<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, callback: u32, context: u64, timeout: u32, flags: u32) -> Option<u32> {
     let code = stub(ctx, memory)?;
     let wait = crate::win32::kernel32::import_thunk(ctx, "KERNEL32.dll", "WaitForMultipleObjects")?;
+    let set_event = crate::win32::kernel32::import_thunk(ctx, "KERNEL32.dll", "SetEvent")?;
     let block = ctx.shared.borrow_mut().heap.alloc(BLOCK_SIZE)?;
     let stop = call(ctx, memory, "CreateEventW", &[0, 1, 0, 0]);
     let mut bytes = vec![0u8; BLOCK_SIZE as usize];
     let mut put = |at: u32, value: u64| bytes[at as usize..at as usize + 8].copy_from_slice(&value.to_le_bytes());
-    put(HANDLES, u64::from(object));
     put(STOP, u64::from(stop));
+    put(OBJECT, u64::from(object));
     put(CALLBACK, u64::from(callback));
     put(CONTEXT, context);
     put(WAIT, u64::from(wait));
+    put(SET_EVENT, u64::from(set_event));
     bytes[TIMEOUT as usize..TIMEOUT as usize + 4].copy_from_slice(&timeout.to_le_bytes());
     bytes[FLAGS as usize..FLAGS as usize + 4].copy_from_slice(&flags.to_le_bytes());
     memory.write_bytes(block, &bytes)?;
@@ -118,7 +141,10 @@ pub fn register<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, objec
 
 /// UnregisterWait(Ex)(wait, completion): the thread stops waiting; with
 /// INVALID_HANDLE_VALUE as completion, the call returns once a callback
-/// under way has returned.
+/// under way has returned (however long that takes, as on Windows); with
+/// an event, the event is set then: the thread sets it on its way out
+/// (set at once, it let a program free a callback's context under the
+/// callback, #128).
 ///
 /// The caller may come off the CPU while it waits for the wait's thread
 /// (a worker thread's wait does at once); the call is then made again
@@ -134,15 +160,27 @@ pub fn unregister<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wai
     }
     let thread = memory.read_u64(wait + THREAD).unwrap_or(0) as u32;
     if first {
+        // The completion event goes to the thread before it is told to
+        // stop; a thread already on its way out (a WT_EXECUTEONLYONCE
+        // wait whose callback returned) has left EXITED there instead,
+        // and the event is set here.
+        let event = completion != u32::MAX && completion != 0;
+        let handed = event && matches!(memory.compare_exchange_u32(wait + COMPLETION, 0, completion), Some(Ok(_)));
         let stop = memory.read_u64(wait + STOP).unwrap_or(0) as u32;
         call(ctx, memory, "SetEvent", &[stop]);
-        if completion != u32::MAX && completion != 0 {
+        if event && !handed {
             call(ctx, memory, "SetEvent", &[completion]);
         }
     }
-    if completion == u32::MAX || again {
+    // A blocking unregister made in the wait's own callback would wait for
+    // itself: the thread stops once the callback returns.
+    let own = matches!(
+        ctx.shared.borrow().sync.objects.get(&thread),
+        Some(crate::win32::sync::Object::Thread { id, .. }) if *id == memory.current_thread()
+    );
+    if (completion == u32::MAX || again) && !own {
         ctx.shared.borrow_mut().waits_stopping.insert(wait);
-        let result = call(ctx, memory, "WaitForSingleObject", &[thread, 5000]);
+        let result = call(ctx, memory, "WaitForSingleObject", &[thread, u32::MAX]);
         // WAIT_OBJECT_0 with the thread still running: the caller came off
         // the CPU, and makes the call again.
         let off_cpu = result == 0 && !crate::win32::sync::thread_handle_ended(ctx, thread);
@@ -220,39 +258,105 @@ mod tests {
         assert!(!unregister(&ctx, &mut memory, wait, u32::MAX), "no longer a wait");
     }
 
-    #[test]
-    fn unregister_wait_without_waiting_does_not_wait() {
-        let ctx = ApiContext::default();
-        let mut memory = Worker(vec![0; 0x200]);
-        let (wait, stop, thread, done) = (0x100, 0x5000_0004, 0x5000_0008, 0x5000_000C);
+    /// A wait's block, its stop event and thread (7, running), registered.
+    fn registered(ctx: &ApiContext, memory: &mut Worker) -> (u32, u32, u32) {
+        let (wait, stop, thread) = (0x100, 0x5000_0004, 0x5000_0008);
         {
             let mut shared = ctx.shared.borrow_mut();
             shared.sync.objects.insert(stop, Object::Event { manual: true, signaled: false });
-            shared.sync.objects.insert(done, Object::Event { manual: true, signaled: false });
             shared.sync.objects.insert(thread, Object::Thread { id: 7, exit: None });
             shared.waits.insert(wait);
         }
         memory.write_u64(wait + STOP, u64::from(stop)).unwrap();
         memory.write_u64(wait + THREAD, u64::from(thread)).unwrap();
+        (wait, stop, thread)
+    }
+
+    fn signaled(ctx: &ApiContext, event: u32) -> bool {
+        matches!(ctx.shared.borrow().sync.objects.get(&event), Some(Object::Event { signaled: true, .. }))
+    }
+
+    #[test]
+    fn unregister_wait_ex_with_an_event_leaves_it_to_the_thread() {
+        // UnregisterWaitEx(wait, event): the event is set once a callback
+        // under way has returned, so the thread sets it on its way out;
+        // set at once, a program freeing the callback's context when it is
+        // set frees it under the callback (#128).
+        let ctx = ApiContext::default();
+        let mut memory = Worker(vec![0; 0x200]);
+        let (wait, stop, _) = registered(&ctx, &mut memory);
+        let done = 0x5000_000C;
+        ctx.shared.borrow_mut().sync.objects.insert(done, Object::Event { manual: true, signaled: false });
         assert!(unregister(&ctx, &mut memory, wait, done));
-        assert!(!ctx.shared.borrow().sync.waits_for_thread(2));
-        assert!(matches!(ctx.shared.borrow().sync.objects.get(&done), Some(Object::Event { signaled: true, .. })));
+        assert!(signaled(&ctx, stop), "the wait's thread is told to stop");
+        assert!(!signaled(&ctx, done), "not before the thread is out of the callback");
+        assert_eq!(memory.read_u32(wait + COMPLETION), Some(done), "the thread's to set");
+        assert!(!ctx.shared.borrow().sync.waits_for_thread(2), "the caller does not wait");
         assert!(!ctx.shared.borrow().waits_stopping.contains(&wait));
         assert!(!unregister(&ctx, &mut memory, wait, done));
     }
 
     #[test]
+    fn unregister_wait_ex_after_the_thread_left_sets_the_event_itself() {
+        // A WT_EXECUTEONLYONCE wait whose callback returned: its thread is
+        // on its way out (it left EXITED), and will not set the event.
+        let ctx = ApiContext::default();
+        let mut memory = Worker(vec![0; 0x200]);
+        let (wait, _, _) = registered(&ctx, &mut memory);
+        let done = 0x5000_000C;
+        ctx.shared.borrow_mut().sync.objects.insert(done, Object::Event { manual: true, signaled: false });
+        memory.write_u32(wait + COMPLETION, EXITED).unwrap();
+        assert!(unregister(&ctx, &mut memory, wait, done));
+        assert!(signaled(&ctx, done));
+    }
+
+    #[test]
+    fn a_blocking_unregister_waits_as_long_as_the_callback_runs() {
+        // Windows waits until the callback has returned, however long; a
+        // five-second limit let the caller go on under a long callback.
+        let ctx = ApiContext::default();
+        let mut memory = Worker(vec![0; 0x200]);
+        let (wait, _, _) = registered(&ctx, &mut memory);
+        assert!(unregister(&ctx, &mut memory, wait, u32::MAX));
+        assert_eq!(ctx.shared.borrow().sync.wait_timeout_of(2), Some(u32::MAX));
+    }
+
+    #[test]
+    fn a_blocking_unregister_in_the_callback_does_not_wait_for_itself() {
+        let ctx = ApiContext::default();
+        let mut memory = Worker(vec![0; 0x200]);
+        let (wait, stop, thread) = registered(&ctx, &mut memory);
+        // The wait's thread is the caller (2).
+        ctx.shared.borrow_mut().sync.objects.insert(thread, Object::Thread { id: 2, exit: None });
+        assert!(unregister(&ctx, &mut memory, wait, u32::MAX));
+        assert!(signaled(&ctx, stop));
+        assert!(!ctx.shared.borrow().sync.waits_for_thread(2));
+        assert!(!ctx.shared.borrow().waits_stopping.contains(&wait));
+    }
+
+    #[test]
     fn the_stub_jumps_land_on_instructions() {
         let target = |at: usize| (at as isize + 2 + STUB[at + 1] as i8 as isize) as usize;
-        // je timed_out, jne done, jmp call, jz again.
+        // je timed_out, jne done, jmp call, jz again, jz out.
         assert_eq!(target(31), 41);
         assert_eq!(target(35), 59);
         assert_eq!(target(39), 46);
         assert_eq!(target(57), 8);
+        assert_eq!(target(69), 74);
         assert_eq!(STUB[8], 0xB9, "again: mov ecx, 2");
         assert_eq!(STUB[41], 0xBA, "timed_out: mov edx, 1");
         assert_eq!(&STUB[46..48], &[0x48, 0x8B], "call: mov rcx, [rbx + 0x18]");
-        assert_eq!(&STUB[59..63], &[0x48, 0x83, 0xC4, 0x20], "done: add rsp, 0x20");
+        assert_eq!(&STUB[59..64], &[0xB9, EXITED as u8, 0, 0, 0], "done: mov ecx, EXITED");
+        assert_eq!(&STUB[64..66], &[0x87, 0x4B], "xchg [rbx + d8], ecx");
+        assert_eq!(&STUB[71..73], &[0xFF, 0x53], "call [rbx + d8]");
+        assert_eq!(&STUB[74..78], &[0x48, 0x83, 0xC4, 0x20], "out: add rsp, 0x20");
+        // WaitForMultipleObjects' 1 (the object) calls back; 0 (the stop
+        // event, which comes first) ends the thread.
+        assert_eq!(&STUB[33..37], &[0xFF, 0xC8, 0x75, 0x16], "dec eax; jne done");
+        assert_eq!((STOP, OBJECT), (0, 8));
+        assert_eq!(STUB[66], COMPLETION as u8);
+        assert_eq!(STUB[73], SET_EVENT as u8);
+        assert!(BLOCK_SIZE >= SET_EVENT + 8);
         // The block's fields the code reads.
         assert_eq!(STUB[22], TIMEOUT as u8);
         assert_eq!(STUB[25], WAIT as u8);

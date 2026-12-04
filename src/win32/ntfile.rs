@@ -320,15 +320,36 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 }
 
 /// SignalObjectAndWait's work: WAIT_OBJECT_0, WAIT_TIMEOUT or WAIT_FAILED.
+///
+/// A thread that comes off the CPU in the wait makes the call again when
+/// it next runs: that call only waits (signalled twice, a semaphore got an
+/// extra count, and an auto-reset event a waiter had taken was set again:
+/// a second "ping" to a sandbox broker, #127).
 fn signal_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, wait: u32, milliseconds: u32) -> u32 {
-    let signalled = kernel(ctx, memory, "SetEvent", &[signal]) != 0
-        || win32(ctx, memory, "ReleaseMutex", &[signal]) != 0
-        || win32(ctx, memory, "ReleaseSemaphore", &[signal, 1, 0]) != 0;
-    if !signalled {
-        ctx.shared.borrow_mut().last_error = 6;
-        return u32::MAX;
+    use crate::win32::sync;
+    let thread = memory.current_thread();
+    let call = [signal, wait, milliseconds];
+    if sync::made_again(ctx, thread, "SignalObjectAndWait", &call).is_none() {
+        // By the object's kind (SetEvent answers TRUE for any handle that
+        // is not an event: tried first, it left mutexes and semaphores
+        // as they were).
+        let kind = ctx.shared.borrow().sync.objects.get(&signal).cloned();
+        let signalled = match kind {
+            Some(sync::Object::Mutex { .. }) => win32(ctx, memory, "ReleaseMutex", &[signal]),
+            Some(sync::Object::Semaphore { .. }) => win32(ctx, memory, "ReleaseSemaphore", &[signal, 1, 0]),
+            _ => kernel(ctx, memory, "SetEvent", &[signal]),
+        } != 0;
+        if !signalled {
+            // (ReleaseMutex of a mutex the thread does not own, or a
+            // semaphore at its maximum, set their own errors.)
+            return u32::MAX;
+        }
     }
-    win32(ctx, memory, "WaitForSingleObject", &[wait, milliseconds])
+    let result = win32(ctx, memory, "WaitForSingleObject", &[wait, milliseconds]);
+    if ctx.shared.borrow().sync.waits_for_thread(thread) {
+        sync::came_off_in(ctx, thread, "SignalObjectAndWait", &call, 0);
+    }
+    result
 }
 
 /// Where NTDLL's stub for `name` is, if NTDLL has it (a 64-bit process).
@@ -410,6 +431,107 @@ pub fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::win32::sync::Object;
+
+    /// A worker thread (2) of a 64-bit process: it comes off the CPU when
+    /// it waits.
+    struct Worker(Vec<u8>);
+    impl GuestMemory for Worker {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.get(va as usize..va as usize + len).map(<[u8]>::to_vec)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.get_mut(va as usize..va as usize + bytes.len())?.copy_from_slice(bytes);
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            2
+        }
+        fn suspend_thread(&mut self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn signal_object_and_wait_made_again_only_waits() {
+        // SignalObjectAndWait(semaphore, event) from a worker: it comes off
+        // the CPU in the wait, and the call is made again when it runs
+        // next. That call must not release the semaphore a second time
+        // (#127).
+        let ctx = ApiContext::default();
+        let mut memory = Worker(vec![0; 0x100]);
+        let (semaphore, event) = (0x5000_0004, 0x5000_0008);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.sync.objects.insert(semaphore, Object::Semaphore { count: 0, max: 10 });
+            shared.sync.objects.insert(event, Object::Event { manual: false, signaled: false });
+        }
+        let count = |ctx: &ApiContext| match ctx.shared.borrow().sync.objects.get(&semaphore) {
+            Some(Object::Semaphore { count, .. }) => *count,
+            _ => panic!("no semaphore"),
+        };
+        signal_and_wait(&ctx, &mut memory, semaphore, event, u32::MAX);
+        assert_eq!(count(&ctx), 1);
+        assert!(ctx.shared.borrow().sync.waits_for_thread(2), "off the CPU, waiting");
+        signal_and_wait(&ctx, &mut memory, semaphore, event, u32::MAX);
+        assert_eq!(count(&ctx), 1, "released once");
+        assert!(ctx.shared.borrow().sync.waits_for_thread(2), "still waiting");
+        // The event is set: the call made again returns, and a new call
+        // signals again.
+        ctx.shared.borrow_mut().sync.objects.insert(event, Object::Event { manual: false, signaled: true });
+        assert_eq!(signal_and_wait(&ctx, &mut memory, semaphore, event, u32::MAX), 0);
+        assert_eq!(count(&ctx), 1);
+        assert!(!ctx.shared.borrow().sync.waits_for_thread(2));
+        signal_and_wait(&ctx, &mut memory, semaphore, event, u32::MAX);
+        assert_eq!(count(&ctx), 2);
+    }
+
+    #[test]
+    fn signal_object_and_wait_releases_a_mutex() {
+        // SetEvent answers TRUE for a handle that is no event: tried first,
+        // it left the mutex owned.
+        let ctx = ApiContext::default();
+        let mut memory = Worker(vec![0; 0x100]);
+        let (mutex, event) = (0x5000_0004, 0x5000_0008);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.sync.objects.insert(mutex, Object::Mutex { owner: 2, count: 1 });
+            shared.sync.objects.insert(event, Object::Event { manual: true, signaled: true });
+        }
+        assert_eq!(signal_and_wait(&ctx, &mut memory, mutex, event, 0), 0);
+        assert!(matches!(ctx.shared.borrow().sync.objects.get(&mutex), Some(Object::Mutex { owner: 0, count: 0 })));
+        // Not its owner any more: WAIT_FAILED, ERROR_NOT_OWNER.
+        assert_eq!(signal_and_wait(&ctx, &mut memory, mutex, event, 0), u32::MAX);
+        assert_eq!(ctx.shared.borrow().last_error, 288);
+    }
+
+    #[test]
+    fn signal_object_and_wait_sets_an_auto_reset_event_once() {
+        // Chromium's sandbox IPC: SignalObjectAndWait(ping, pong). The
+        // broker's wait takes the ping while the caller is off the CPU; the
+        // call made again must not ping a second time.
+        let ctx = ApiContext::default();
+        let mut memory = Worker(vec![0; 0x100]);
+        let (ping, pong) = (0x5000_0004, 0x5000_0008);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.sync.objects.insert(ping, Object::Event { manual: false, signaled: false });
+            shared.sync.objects.insert(pong, Object::Event { manual: false, signaled: false });
+        }
+        let pinged = |ctx: &ApiContext| matches!(ctx.shared.borrow().sync.objects.get(&ping), Some(Object::Event { signaled: true, .. }));
+        signal_and_wait(&ctx, &mut memory, ping, pong, 1000);
+        assert!(pinged(&ctx));
+        // The broker takes the ping.
+        ctx.shared.borrow_mut().sync.objects.insert(ping, Object::Event { manual: false, signaled: false });
+        signal_and_wait(&ctx, &mut memory, ping, pong, 1000);
+        assert!(!pinged(&ctx), "no second ping");
+    }
 
     #[test]
     fn native_paths_are_win32_paths() {

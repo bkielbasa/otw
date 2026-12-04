@@ -176,22 +176,28 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "SleepConditionVariableSRW" | "SleepConditionVariableCS" => {
             // (condition, lock, timeout[, flags]): give up the lock, sleep
             // until woken, take the lock again.
-            let shared_mode = name == "SleepConditionVariableSRW" && args[3] & 1 != 0;
-            if args[1] != 0 {
-                if name == "SleepConditionVariableCS" {
-                    call(ctx, memory, "KERNEL32.dll", "LeaveCriticalSection", &[args[1]]);
-                } else {
-                    crate::win32::sync::srw_release(ctx, memory, args[1], !shared_mode);
+            // (A thread that comes off the CPU makes the call again: see
+            // `sleep_condition`.)
+            let section = name == "SleepConditionVariableCS";
+            let shared_mode = !section && args[3] & 1 != 0;
+            let (cv, lock) = (args[0], args[1]);
+            let release = |ctx: &ApiContext, memory: &mut M| match (lock, section) {
+                (0, _) => {}
+                (_, true) => {
+                    call(ctx, memory, "KERNEL32.dll", "LeaveCriticalSection", &[lock]);
                 }
-            }
-            let woken = crate::win32::sync::sleep_on(ctx, memory, args[0], args[2]);
-            if args[1] != 0 {
-                if name == "SleepConditionVariableCS" {
-                    call(ctx, memory, "KERNEL32.dll", "EnterCriticalSection", &[args[1]]);
-                } else {
-                    crate::win32::sync::srw_acquire(ctx, memory, args[1], !shared_mode);
-                }
-            }
+                (_, false) => crate::win32::sync::srw_release(ctx, memory, lock, !shared_mode),
+            };
+            let acquire = |ctx: &ApiContext, memory: &mut M| match (lock, section) {
+                (0, _) => true,
+                (_, true) => call(ctx, memory, "KERNEL32.dll", "EnterCriticalSection", &[lock]) != 0,
+                (_, false) => crate::win32::sync::srw_acquire(ctx, memory, lock, !shared_mode),
+            };
+            let id = if section { "SleepConditionVariableCS" } else { "SleepConditionVariableSRW" };
+            let key = [cv, lock, args[2], u32::from(shared_mode)];
+            let Some(woken) = crate::win32::sync::sleep_condition(ctx, memory, id, &key, release, acquire) else {
+                return ok(0);
+            };
             if !woken {
                 ctx.shared.borrow_mut().last_error = 1460; // ERROR_TIMEOUT
             }

@@ -113,6 +113,10 @@ pub struct SyncState {
     /// they make again keeps its deadline. (Only then: a thread that goes on
     /// does not wait any more, whatever it does next.)
     resumed: HashMap<u32, Wait>,
+    /// Calls that do something before they wait, by the thread off the CPU
+    /// in their wait: the call, its arguments and the step it waits at
+    /// (`made_again`).
+    before_wait: HashMap<u32, (&'static str, Vec<u32>, u32)>,
     /// Threads created suspended, not yet resumed.
     suspended: HashSet<u32>,
     /// Wake-ups by address.
@@ -162,6 +166,27 @@ impl SyncState {
     pub fn waits_for_thread(&self, thread: u32) -> bool {
         self.waits.contains_key(&thread)
     }
+
+    /// The timeout of the wait `thread` is off the CPU in.
+    pub fn wait_timeout_of(&self, thread: u32) -> Option<u32> {
+        self.waits.get(&thread).map(|w| w.timeout)
+    }
+}
+
+/// If the running thread's `call(args)` is the call it came off the CPU
+/// in, made again: the step it came off the CPU at (what the call did
+/// before that wait, a signal or a lock given up, is done, and the call
+/// only goes on from there: #127). Forgotten either way (the call
+/// remembers it again if it comes off the CPU again).
+pub fn made_again(ctx: &ApiContext, thread: u32, call: &'static str, args: &[u32]) -> Option<u32> {
+    let (c, a, step) = ctx.shared.borrow_mut().sync.before_wait.remove(&thread)?;
+    (c == call && a == args).then_some(step)
+}
+
+/// The running thread comes off the CPU in `call(args)`'s wait at `step`:
+/// the call made again goes on from there.
+pub fn came_off_in(ctx: &ApiContext, thread: u32, call: &'static str, args: &[u32], step: u32) {
+    ctx.shared.borrow_mut().sync.before_wait.insert(thread, (call, args.to_vec(), step));
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -593,6 +618,53 @@ pub fn nap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: u32, 
     }
 }
 
+/// SleepConditionVariable*, `args` (condition variable, lock, timeout,
+/// mode): give the lock up (`release`), sleep on the condition variable
+/// until woken or the timeout passes, take the lock again (`acquire`:
+/// whether it has it; not, the thread came off the CPU waiting for it).
+/// Whether it was woken, or `None`: the thread came off the CPU, and the
+/// call is made again when it next runs. That call goes on from where the
+/// first one stopped: it does not give up a second time a lock it no
+/// longer holds (perhaps another thread's by then), it does not sleep
+/// again once woken, and the thread does not hold the lock while it is
+/// off the CPU sleeping (#130).
+pub fn sleep_condition<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    call: &'static str,
+    args: &[u32; 4],
+    release: impl FnOnce(&ApiContext, &mut M),
+    acquire: impl FnOnce(&ApiContext, &mut M) -> bool,
+) -> Option<bool> {
+    // The steps it comes off the CPU at: sleeping, or taking the lock
+    // back after a wake-up or after its time was up.
+    const SLEEPING: u32 = 0;
+    const WOKEN: u32 = 1;
+    const TIMED_OUT: u32 = 2;
+    let thread = memory.current_thread();
+    let step = made_again(ctx, thread, call, args);
+    if step.is_none() {
+        release(ctx, memory);
+    }
+    let woken = match step {
+        Some(WOKEN) => true,
+        Some(TIMED_OUT) => false,
+        _ => match nap(ctx, memory, args[0], args[2]) {
+            Nap::Woken => true,
+            Nap::Timeout => false,
+            Nap::OffCpu => {
+                came_off_in(ctx, thread, call, args, SLEEPING);
+                return None;
+            }
+        },
+    };
+    if !acquire(ctx, memory) {
+        came_off_in(ctx, thread, call, args, if woken { WOKEN } else { TIMED_OUT });
+        return None;
+    }
+    Some(woken)
+}
+
 /// Whether thread `id` has ended.
 pub fn thread_ended(ctx: &ApiContext, id: u32) -> bool {
     ctx.shared.borrow().sync.objects.values().any(|o| matches!(o, Object::Thread { id: t, exit: Some(_) } if *t == id))
@@ -781,6 +853,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         let mut shared = ctx.shared.borrow_mut();
         shared.sync.waits.remove(&thread);
         shared.sync.resumed.remove(&thread);
+        shared.sync.before_wait.remove(&thread);
         shared.sync.tls.retain(|(t, _), _| *t != thread);
         shared.sync.last_errors.remove(&thread);
         shared.sync.tebs.remove(&thread);
@@ -1427,6 +1500,12 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
             && p.timeout == timeout
     });
     wait.timeout = timeout;
+    // ... and the wake-ups it counts from: a wake-all that came while the
+    // thread was off the CPU (the one that put it back) ends the wait made
+    // again; counted from now, it was lost.
+    if let Some(previous) = &previous {
+        wait.wake_count = previous.wake_count;
+    }
     wait.deadline = match previous {
         Some(previous) => previous.deadline,
         None if timeout == INFINITE => None,
@@ -2500,6 +2579,85 @@ mod tests {
             memory.write_u64(0x100 + 80 + 8 * index as u32, *handle).unwrap();
         }
         assert_eq!(startup_std_handles(&mut memory, 0x100), Some([0x44, 0x55, 0x66]));
+    }
+
+    #[test]
+    fn the_wake_up_that_put_a_thread_back_ends_the_wait_made_again() {
+        // Thread 2 sleeps on 0x60 and comes off the CPU; a wake-all puts it
+        // back, and the call it makes again must see that wake-up (counted
+        // from the first call's wait), not sleep on.
+        let ctx = ApiContext::default();
+        let mut threads = Threads {
+            memory: Flat(vec![0; 0x100], 2, 0),
+            ctx: &ctx,
+            waiting: vec![2],
+            run: |ctx, threads| match nap(ctx, threads, 0x60, INFINITE) {
+                Nap::OffCpu => ThreadRun::Waiting,
+                _ => {
+                    threads.write_u32(0x80, 1).unwrap();
+                    ThreadRun::Exited(0)
+                }
+            },
+        };
+        assert_eq!(nap(&ctx, &mut threads, 0x60, INFINITE), Nap::OffCpu);
+        threads.memory.1 = 1;
+        wake(&ctx, 0x60, true);
+        assert!(run_ready_threads(&ctx, &mut threads));
+        assert_eq!(threads.read_u32(0x80), Some(1), "woken");
+    }
+
+    #[test]
+    fn sleep_condition_variable_srw_made_again_gives_the_lock_up_once() {
+        use crate::win32::native::SRW_EXCLUSIVE;
+        let ctx = ApiContext::default();
+        let (cv, lock) = (0x60, 0x40);
+        // Thread 2 holds the lock and sleeps on the condition variable.
+        let mut memory = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![], run: |_, _| ThreadRun::Waiting };
+        memory.write_u32(lock, SRW_EXCLUSIVE).unwrap();
+        let sleep = |memory: &mut Threads<'_>| crate::win32::modern::dispatch(&ctx, memory, "SleepConditionVariableSRW", &[cv, lock, INFINITE, 0]).unwrap().value;
+        sleep(&mut memory);
+        assert!(ctx.shared.borrow().sync.waits_for_thread(2), "off the CPU, sleeping");
+        assert_eq!(memory.read_u32(lock), Some(0), "the lock is given up, and not taken back off the CPU");
+        // Thread 1 takes the lock and wakes it.
+        memory.write_u32(lock, SRW_EXCLUSIVE).unwrap();
+        wake(&ctx, cv, true);
+        // Made again: woken, it waits for the lock thread 1 holds (and
+        // does not give that up as its own).
+        sleep(&mut memory);
+        assert_eq!(memory.read_u32(lock).map(|w| w & SRW_EXCLUSIVE), Some(SRW_EXCLUSIVE), "thread 1 still holds it");
+        assert_eq!(ctx.shared.borrow().sync.waits.get(&2).map(|w| w.srw), Some(lock), "waits for the lock");
+        // Thread 1 gives it back, and thread 2 is put back on the CPU: made
+        // again, the call takes the lock and returns.
+        memory.write_u32(lock, 0).unwrap();
+        let wait = ctx.shared.borrow_mut().sync.waits.remove(&2).unwrap();
+        ctx.shared.borrow_mut().sync.resumed.insert(2, wait);
+        assert_eq!(sleep(&mut memory), 1, "woken");
+        assert_eq!(memory.read_u32(lock), Some(SRW_EXCLUSIVE));
+        assert!(!ctx.shared.borrow().sync.waits_for_thread(2));
+        assert!(ctx.shared.borrow().sync.before_wait.is_empty());
+    }
+
+    #[test]
+    fn sleep_condition_variable_cs_off_the_cpu_does_not_hold_the_section() {
+        use crate::win32::native::{CS_OWNER, CS_RECURSION};
+        let ctx = ApiContext::default();
+        let (cv, section) = (0x60, 0x20);
+        let mut memory = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![], run: |_, _| ThreadRun::Waiting };
+        memory.write_u32(section + CS_OWNER, 2).unwrap();
+        memory.write_u32(section + CS_RECURSION, 1).unwrap();
+        let sleep = |memory: &mut Threads<'_>| crate::win32::modern::dispatch(&ctx, memory, "SleepConditionVariableCS", &[cv, section, INFINITE]).unwrap().value;
+        sleep(&mut memory);
+        assert!(ctx.shared.borrow().sync.waits_for_thread(2));
+        assert_eq!(memory.read_u32(section + CS_OWNER), Some(0), "given up");
+        // Thread 1 enters, wakes it; made again, it waits for the section.
+        memory.write_u32(section + CS_OWNER, 1).unwrap();
+        wake(&ctx, cv, true);
+        sleep(&mut memory);
+        assert_eq!(ctx.shared.borrow().sync.waits.get(&2).map(|w| w.section), Some(section));
+        assert_eq!(memory.read_u32(section + CS_OWNER), Some(1));
+        memory.write_u32(section + CS_OWNER, 0).unwrap();
+        assert_eq!(sleep(&mut memory), 1);
+        assert_eq!(memory.read_u32(section + CS_OWNER), Some(2));
     }
 
     #[test]
