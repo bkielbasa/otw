@@ -520,8 +520,20 @@ impl Registry {
         handle
     }
 
+    /// Write the tree to drive C: when it has unsaved changes, unless
+    /// this host thread leaves that to others (`READ_ONLY`).
     fn save(&mut self) {
-        if !self.dirty || self.transactions.swapped || READ_ONLY.with(|r| r.get()) {
+        if READ_ONLY.with(|r| r.get()) {
+            return;
+        }
+        self.write();
+    }
+
+    /// Write the tree to drive C: when it has unsaved changes, whatever
+    /// thread asks: the tree is every process's of the drive, so what is
+    /// unsaved in it may be any of theirs.
+    fn write(&mut self) {
+        if !self.dirty || self.transactions.swapped {
             return;
         }
         // What other processes put in the shared subtrees stays.
@@ -678,7 +690,10 @@ fn take_registry(registries: &mut Registries, file: PathBuf, load: impl FnOnce(P
         None => {
             while kept.len() >= KEPT {
                 let mut old = kept.remove(0);
-                old.save();
+                // Its tree goes now: what any process left unsaved in it
+                // is written, even when the call that lets it go is a
+                // helper process's (#121).
+                old.write();
                 let open = Open {
                     handles: std::mem::take(&mut old.handles),
                     next_handle: old.next_handle,
@@ -2004,6 +2019,42 @@ mod tests {
         let again = take_registry(&mut registries, files[1].clone(), |_| unreachable!());
         assert_eq!(again.file, files[1]);
         assert_eq!(registries.kept.last().map(|r| r.file.clone()), Some(files[1].clone()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #121: a helper process's host thread (read-only) whose call lets
+    /// another drive's registry go still writes that registry's unsaved
+    /// changes: they are other processes' (every process of a drive works
+    /// on the one tree), and the tree is dropped right after.
+    #[test]
+    fn a_registry_let_go_by_a_read_only_thread_is_saved() {
+        let dir = std::env::temp_dir().join(format!("otw-registry-let-go-read-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let files: Vec<PathBuf> = (0..=KEPT).map(|i| dir.join(format!("{i}/REGISTRY.REG"))).collect();
+        let path = split("HKEY_LOCAL_MACHINE\\SOFTWARE\\OTW\\Unsaved");
+        let mut registries = Registries { kept: Vec::new(), let_go: std::collections::BTreeMap::new() };
+        // A process on the first drive changes a key and has not saved.
+        let r = take_registry(&mut registries, files[0].clone(), Registry::load);
+        r.root.create(&path);
+        r.changed(&path);
+        let mut registries = std::thread::spawn(move || {
+            // A helper process's thread uses eight other drives: the
+            // first's tree is let go.
+            set_read_only();
+            for file in &files[1..] {
+                take_registry(&mut registries, file.clone(), Registry::load);
+            }
+            registries
+        })
+        .join()
+        .unwrap();
+        let first = dir.join("0/REGISTRY.REG");
+        assert!(registries.kept.iter().all(|r| r.file != first));
+        let disk = parse(&String::from_utf8_lossy(&std::fs::read(&first).expect("saved as it was let go")));
+        assert!(disk.find(&path).is_some());
+        // Loaded again, the change is there.
+        let r = take_registry(&mut registries, first.clone(), Registry::load);
+        assert!(r.root.find(&path).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
