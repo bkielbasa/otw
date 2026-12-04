@@ -220,6 +220,8 @@ pub struct Kernel {
     /// What each process runs as, for other processes to look at
     /// (OpenProcessToken of another process).
     pub process_tokens: HashMap<u32, crate::win32::security::Token>,
+    /// Who has the foreground window (`foreground`).
+    pub foreground: crate::win32::foreground::Foreground,
 }
 
 fn kernel() -> MutexGuard<'static, Kernel> {
@@ -627,10 +629,19 @@ impl Kernel {
             }
         }
         let slot = self.scripts.entry(to).or_default();
-        slot.commands.extend(script.commands);
-        slot.wait = script.wait;
-        slot.until = script.until;
+        // (An empty one, from a process that had handed its script on,
+        // leaves what waits there as it is.)
+        if !script.commands.is_empty() || script.wait != 0 || script.until.is_some() {
+            slot.commands.extend(script.commands);
+            slot.wait = script.wait;
+            slot.until = script.until;
+        }
         self.woken.push((to, KEY_MESSAGES));
+    }
+
+    /// Wake `pid`'s threads that wait for messages (or scripted input).
+    pub fn wake_messages(&mut self, pid: u32) {
+        self.woken.push((pid, KEY_MESSAGES));
     }
 
     /// Whether `pid` can answer a message: it runs.

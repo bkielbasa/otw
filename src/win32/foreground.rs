@@ -1,0 +1,265 @@
+//! The foreground window: the one window, of all processes, the user works
+//! with. The keyboard goes to it (its thread), whichever process started
+//! last.
+//!
+//! Each process activates its own windows (`user::activate`: its active
+//! window, WM_ACTIVATE, its focus); taking the foreground as well is
+//! subject to Windows' rules (`SetForegroundWindow`'s documentation). A
+//! process may take it when:
+//!
+//! * no window has it (none ever had, the one that had it was hidden or
+//!   destroyed, or its process ended),
+//! * it has it already,
+//! * the foreground process started it,
+//! * the foreground process allowed it (`AllowSetForegroundWindow`),
+//! * the user clicked one of its windows or picked it on the taskbar
+//!   ([`set_by_user`]).
+//!
+//! A hidden window (WiX Burn's elevated engine has only a hidden message
+//! window) never takes it (#135).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32::kobj::{self, Kernel};
+
+/// `AllowSetForegroundWindow(ASFW_ANY)`.
+pub const ASFW_ANY: u32 = u32::MAX;
+
+/// Who has the foreground.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Foreground {
+    /// Its process (0: none).
+    pub pid: u32,
+    /// Its window (0: none any more; the next one to be activated, of
+    /// any process, takes it).
+    pub hwnd: u32,
+    /// The process the foreground process let take it, or `ASFW_ANY`.
+    pub allowed: Option<u32>,
+    /// Counts changes of process (the desktop follows them).
+    pub generation: u64,
+}
+
+impl Kernel {
+    /// Whether process `pid` may take the foreground now (see the module's
+    /// rules; the user's own choice is [`Kernel::set_foreground`]).
+    pub fn may_take_foreground(&self, pid: u32) -> bool {
+        let fg = self.foreground;
+        if fg.pid == 0 || fg.hwnd == 0 || fg.pid == pid || !self.running(fg.pid) {
+            return true;
+        }
+        if self.processes.get(&pid).is_some_and(|p| p.parent == fg.pid) {
+            return true;
+        }
+        matches!(fg.allowed, Some(allowed) if allowed == ASFW_ANY || allowed == pid)
+    }
+
+    /// Process `pid` asks for the foreground for its visible top-level
+    /// window `hwnd`: whether it has it now.
+    pub fn take_foreground(&mut self, pid: u32, hwnd: u32) -> bool {
+        if !self.may_take_foreground(pid) {
+            return false;
+        }
+        self.set_foreground(pid, hwnd);
+        true
+    }
+
+    /// The foreground goes to `hwnd` of `pid` (the user chose it; 0, 0:
+    /// the desktop or OTW's own shell).
+    pub fn set_foreground(&mut self, pid: u32, hwnd: u32) {
+        let fg = &mut self.foreground;
+        if fg.pid != pid {
+            fg.generation += 1;
+            fg.allowed = None;
+        }
+        fg.pid = pid;
+        fg.hwnd = hwnd;
+    }
+
+    /// `hwnd` of `pid` was hidden or destroyed: if it was the foreground
+    /// window, no window has the foreground until the next one is
+    /// activated.
+    pub fn foreground_window_gone(&mut self, pid: u32, hwnd: u32) {
+        if self.foreground.pid == pid && self.foreground.hwnd == hwnd {
+            self.foreground.hwnd = 0;
+        }
+    }
+
+    /// `AllowSetForegroundWindow(target)` by `pid`: only a process that
+    /// could take the foreground itself may hand it on.
+    pub fn allow_foreground(&mut self, pid: u32, target: u32) -> bool {
+        if !self.may_take_foreground(pid) {
+            return false;
+        }
+        if self.foreground.pid == pid {
+            self.foreground.allowed = Some(target);
+        }
+        true
+    }
+}
+
+/// Who has the foreground now.
+pub fn current() -> Foreground {
+    kobj::with(|k| k.foreground)
+}
+
+/// See [`Kernel::take_foreground`].
+pub fn take(pid: u32, hwnd: u32) -> bool {
+    let (before, taken) = kobj::with(|k| (k.foreground, k.take_foreground(pid, hwnd)));
+    if std::env::var_os("OTW_TRACE_INPUT").is_some() && (before.pid, before.hwnd) != (pid, hwnd) {
+        let verdict = if taken { "takes it" } else { "may not take it" };
+        eprintln!("[input] foreground {:#x} (process {:#x}): window {hwnd:#x} of process {pid:#x} {verdict}", before.hwnd, before.pid);
+    }
+    taken
+}
+
+/// See [`Kernel::set_foreground`].
+pub fn set_by_user(pid: u32, hwnd: u32) {
+    kobj::with(|k| k.set_foreground(pid, hwnd));
+}
+
+/// See [`Kernel::foreground_window_gone`].
+pub fn window_gone(pid: u32, hwnd: u32) {
+    kobj::with(|k| k.foreground_window_gone(pid, hwnd));
+}
+
+/// Which program gets the keyboard, of the programs on the desktop
+/// (back to front: each one's process and whether it shows a top-level
+/// window): the foreground process if it shows a window; else the front
+/// one that shows a window (a process started later with none, such as
+/// WiX Burn's elevated engine or Firefox's content processes, never takes
+/// the keys); else the front one.
+pub fn keyboard_program(programs: &[(u32, bool)], fg: Foreground) -> Option<usize> {
+    if fg.pid != 0 {
+        if let Some(index) = programs.iter().rposition(|&(pid, shows)| pid == fg.pid && shows) {
+            return Some(index);
+        }
+    }
+    programs.iter().rposition(|&(_, shows)| shows).or_else(|| programs.len().checked_sub(1))
+}
+
+/// Whether `pid`, a process started by `ancestor` or one of its children,
+/// or `ancestor` itself.
+pub fn descends(k: &Kernel, pid: u32, ancestor: u32) -> bool {
+    let mut at = pid;
+    for _ in 0..64 {
+        if at == ancestor {
+            return true;
+        }
+        match k.processes.get(&at) {
+            Some(process) if process.parent != at => at = process.parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    /// A kernel with the user interface 0x100 (started by the shell) and
+    /// the processes it started: 0x200 (an elevated engine) and 0x300 (a
+    /// helper of 0x200); 0x400 was started by nobody running here.
+    fn kernel() -> Kernel {
+        let mut k = Kernel::default();
+        for (pid, parent) in [(0x100, 0), (0x200, 0x100), (0x300, 0x200), (0x400, 0)] {
+            k.processes.insert(pid, kobj::Process { exit: None, suspended: false, parent, terminated: false });
+        }
+        k
+    }
+
+    #[test]
+    fn the_first_window_shown_takes_the_foreground_and_keeps_it_from_unrelated_processes() {
+        let mut k = kernel();
+        assert!(k.take_foreground(0x100, 0x1010));
+        assert_eq!((k.foreground.pid, k.foreground.hwnd), (0x100, 0x1010));
+        // Another of its windows (a dialog): still its own.
+        assert!(k.take_foreground(0x100, 0x1020));
+        // A process it did not start may not.
+        assert!(!k.take_foreground(0x400, 0x4010));
+        assert!(!k.take_foreground(0x300, 0x3010), "a grandchild is not started by the foreground process");
+        assert_eq!(k.foreground.pid, 0x100);
+    }
+
+    #[test]
+    fn a_process_the_foreground_process_started_may_take_it() {
+        let mut k = kernel();
+        k.set_foreground(0x100, 0x1010);
+        let generation = k.foreground.generation;
+        assert!(k.take_foreground(0x200, 0x2010));
+        assert_eq!(k.foreground.pid, 0x200);
+        assert_eq!(k.foreground.generation, generation + 1);
+        // And the parent, no longer the foreground, may not take it back
+        // on its own (the user can: set_foreground).
+        assert!(!k.take_foreground(0x100, 0x1010));
+        k.set_foreground(0x100, 0x1010);
+        assert_eq!(k.foreground.pid, 0x100);
+    }
+
+    #[test]
+    fn allow_set_foreground_window_lets_a_named_process_or_any_take_it() {
+        let mut k = kernel();
+        k.set_foreground(0x100, 0x1010);
+        // A background process cannot hand on what it does not have.
+        assert!(!k.allow_foreground(0x400, ASFW_ANY));
+        assert!(k.allow_foreground(0x100, 0x300));
+        assert!(!k.take_foreground(0x400, 0x4010));
+        assert!(k.take_foreground(0x300, 0x3010));
+        // The permission went with the change.
+        assert_eq!(k.foreground.allowed, None);
+        k.set_foreground(0x100, 0x1010);
+        assert!(k.allow_foreground(0x100, ASFW_ANY));
+        assert!(k.take_foreground(0x400, 0x4010));
+    }
+
+    #[test]
+    fn a_hidden_or_destroyed_foreground_window_or_an_ended_process_frees_it() {
+        let mut k = kernel();
+        k.set_foreground(0x100, 0x1010);
+        // Another process's window that is not the foreground one: no change.
+        k.foreground_window_gone(0x100, 0x1020);
+        assert!(!k.may_take_foreground(0x400));
+        k.foreground_window_gone(0x100, 0x1010);
+        assert!(k.take_foreground(0x400, 0x4010));
+        k.processes.get_mut(&0x400).unwrap().exit = Some(0);
+        assert!(k.take_foreground(0x300, 0x3010));
+    }
+
+    #[test]
+    fn the_keyboard_goes_to_the_foreground_program_not_the_one_started_last() {
+        let fg = |pid| Foreground { pid, hwnd: 0x1010, ..Default::default() };
+        // The user interface (0x100) in front of another program, and its
+        // elevated engine (0x200) started later, with no window on show.
+        let programs = [(0x400, true), (0x100, true), (0x200, false)];
+        assert_eq!(keyboard_program(&programs, fg(0x100)), Some(1));
+        // Even if the engine showed a window it was not let make the
+        // foreground one, the keys stay with the foreground program.
+        let programs = [(0x400, true), (0x100, true), (0x200, true)];
+        assert_eq!(keyboard_program(&programs, fg(0x100)), Some(1));
+        assert_eq!(keyboard_program(&programs, fg(0x400)), Some(0));
+        // No foreground (the user clicked the desktop), or one that shows
+        // nothing any more: the front program with a window.
+        assert_eq!(keyboard_program(&programs, fg(0)), Some(2));
+        let programs = [(0x400, true), (0x100, false), (0x200, false)];
+        assert_eq!(keyboard_program(&programs, fg(0x100)), Some(0));
+        // No window anywhere: the front one.
+        assert_eq!(keyboard_program(&[(0x100, false), (0x200, false)], fg(0)), Some(1));
+        assert_eq!(keyboard_program(&[], fg(0)), None);
+    }
+
+    #[test]
+    fn descends_follows_parents() {
+        let k = kernel();
+        assert!(descends(&k, 0x300, 0x100));
+        assert!(descends(&k, 0x200, 0x200));
+        assert!(!descends(&k, 0x100, 0x200));
+        assert!(!descends(&k, 0x400, 0x100));
+    }
+}

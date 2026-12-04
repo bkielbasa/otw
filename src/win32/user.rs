@@ -2300,7 +2300,7 @@ pub fn destroy_window<M: GuestMemory + ?Sized>(
         destroy_window(ctx, memory, kid);
     }
     send(ctx, memory, hwnd, WM_NCDESTROY, 0, 0);
-    let (was_active, was_focus, is_main) = {
+    let (was_active, was_focus, is_main, owner) = {
         let shared = ctx.shared.borrow();
         let focus_inside = shared.gui.focus_hwnd == hwnd
             || is_descendant(&shared.gui, shared.gui.focus_hwnd, hwnd);
@@ -2308,9 +2308,14 @@ pub fn destroy_window<M: GuestMemory + ?Sized>(
             shared.gui.active_hwnd == hwnd,
             focus_inside,
             shared.gui.main_hwnd == hwnd,
+            shared.gui.window(hwnd).map(|w| w.owner).unwrap_or(0),
         )
     };
     destroy_window_record(ctx, hwnd);
+    if !child {
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::foreground::window_gone(pid, hwnd);
+    }
     {
         let mut shared = ctx.shared.borrow_mut();
         if was_focus {
@@ -2323,29 +2328,37 @@ pub fn destroy_window<M: GuestMemory + ?Sized>(
     }
     if was_active {
         ctx.shared.borrow_mut().gui.active_hwnd = 0;
-        let next = {
-            let shared = ctx.shared.borrow();
-            let owner = shared.gui.window(hwnd).map(|w| w.owner).unwrap_or(0);
-            shared
-                .gui
-                .windows
-                .iter()
-                .rev()
-                .find(|w| {
-                    (w.parent == 0 || w.style & WS_CHILD == 0)
-                        && w.visible
-                        && !w.minimized
-                        && !w.disabled
-                        && (owner == 0 || w.hwnd == owner)
-                        && w.class != "#32768"
-                })
-                .map(|w| w.hwnd)
-        };
+        let next = other_window(&ctx.shared.borrow().gui, hwnd, owner);
         if let Some(next) = next {
             activate(ctx, memory, next, 1);
         }
     }
     true
+}
+
+/// The window activated when the active window `hwnd` (owned by `owner`)
+/// is hidden or destroyed (Wine's `WINPOS_ActivateOtherWindow`): its
+/// owner's top-level window if that can be activated, else the topmost
+/// window that can (on show, enabled, not a menu), else none. (Owned by a
+/// window that is still disabled, it is not the owner: a modal dialog's
+/// owner is enabled again before the dialog goes.)
+pub fn other_window(gui: &GuiState, hwnd: u32, owner: u32) -> Option<u32> {
+    const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+    let can_activate = |w: &GuestWindow| {
+        w.hwnd != hwnd
+            && (w.parent == 0 || w.style & WS_CHILD == 0)
+            && w.visible
+            && !w.disabled
+            && w.ex_style & WS_EX_NOACTIVATE == 0
+            && w.class != "#32768"
+    };
+    if owner != 0 {
+        let top = gui.top_level_for(owner).unwrap_or(owner);
+        if gui.window(top).is_some_and(|w| can_activate(w)) {
+            return Some(top);
+        }
+    }
+    gui.windows.iter().rev().find(|w| can_activate(w) && !w.minimized).map(|w| w.hwnd)
 }
 
 /// `ShowWindow`. Returns whether the window was previously visible.
@@ -2528,6 +2541,10 @@ pub fn show_window<M: GuestMemory + ?Sized>(
             shared.gui.dirty = true;
         }
         if !show {
+            if !child {
+                let pid = ctx.shared.borrow().pid;
+                crate::win32::foreground::window_gone(pid, hwnd);
+            }
             let (focus_inside, active) = {
                 let shared = ctx.shared.borrow();
                 (
@@ -2543,22 +2560,7 @@ pub fn show_window<M: GuestMemory + ?Sized>(
                 let next = {
                     let shared = ctx.shared.borrow();
                     let owner = shared.gui.window(hwnd).map(|w| w.owner).unwrap_or(0);
-                    if owner != 0 {
-                        Some(owner)
-                    } else {
-                        shared
-                            .gui
-                            .windows
-                            .iter()
-                            .rev()
-                            .find(|w| {
-                                w.hwnd != hwnd
-                                    && (w.parent == 0 || w.style & WS_CHILD == 0)
-                                    && w.visible
-                                    && w.class != "#32768"
-                            })
-                            .map(|w| w.hwnd)
-                    }
+                    other_window(&shared.gui, hwnd, owner)
                 };
                 ctx.shared.borrow_mut().gui.active_hwnd = 0;
                 if let Some(next) = next {
@@ -2573,6 +2575,13 @@ pub fn show_window<M: GuestMemory + ?Sized>(
     was_visible
 }
 
+/// Whether a top-level window is one the user can see: on show and with
+/// an area (a WS_VISIBLE window of size 0 x 0, such as WiX Burn's message
+/// window, is not; a minimized one is, on the taskbar).
+pub fn shown_to_the_user(window: &GuestWindow) -> bool {
+    window.visible && window.width > 0 && window.height > 0
+}
+
 /// Activate a top-level window: z-order, WM_NCACTIVATE, WM_ACTIVATE, focus.
 pub fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, how: u32) {
     let top = {
@@ -2583,6 +2592,17 @@ pub fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
         return;
     };
     let previous = ctx.shared.borrow().gui.active_hwnd;
+    // A window on show takes the foreground too, as far as Windows' rules
+    // let its process. One nobody can see never does (#135: WiX Burn's
+    // "WixBurnMessageWindow" is a WS_VISIBLE popup of size 0 x 0, made by
+    // its elevated engine as soon as it starts).
+    let (visible, pid) = {
+        let shared = ctx.shared.borrow();
+        (shared.gui.window(top).is_some_and(shown_to_the_user), shared.pid)
+    };
+    if visible {
+        crate::win32::foreground::take(pid, top);
+    }
     // Bring the window and its owned popups to the top of the z-order.
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -2652,8 +2672,11 @@ pub fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
         let shared = ctx.shared.borrow();
         focus == top || is_descendant(&shared.gui, focus, top)
     };
+    // A disabled window too: an owner that a modal dialog (or the
+    // program, as Qt does with WS_DISABLED) still disables when the
+    // dialog goes takes the activation and the focus (#136).
     if !inside && is_window(ctx, top) && ctx.shared.borrow().gui.active_hwnd == top {
-        set_focus(ctx, memory, top);
+        focus_window(ctx, memory, top);
     }
 }
 
@@ -2707,7 +2730,19 @@ pub fn set_focus<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd
             }
         }
     }
+    focus_window(ctx, memory, hwnd)
+}
+
+/// Move the focus to `hwnd` (0: none): WM_KILLFOCUS, WM_SETFOCUS. Unlike
+/// `SetFocus` it takes a disabled window: activation gives the window
+/// activated the focus whether or not it is enabled, as Windows' does
+/// (Wine's `set_focus_window` from `set_active_window`). Returns the window
+/// that had it.
+fn focus_window<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> u32 {
     let previous = ctx.shared.borrow().gui.focus_hwnd;
+    if hwnd == previous {
+        return previous;
+    }
     ctx.shared.borrow_mut().gui.focus_hwnd = hwnd;
     if std::env::var_os("OTW_TRACE_INPUT").is_some() {
         let class = ctx.shared.borrow().gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
@@ -4105,8 +4140,9 @@ fn advance_timed_script<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) {
 /// `q` end OTW (every program) at once.
 /// Returns true if an event was fed.
 pub fn feed_script(ctx: &ApiContext) -> bool {
-    // Lent to a program this one started, until that ends.
-    if !crate::win32::spawn::reclaim_script(ctx) {
+    // Lent to a program this one started, until that ends (or, while this
+    // one's window is the foreground one, until that looks for input).
+    if !crate::win32::spawn::reclaim_script(ctx) && !crate::win32::spawn::take_back_unclaimed(ctx) {
         return false;
     }
     let mut shared = ctx.shared.borrow_mut();
@@ -4126,6 +4162,13 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
     let Some(command) = shared.gui.script.as_mut().and_then(|s| s.pop_front()) else {
         return false;
     };
+    // Input goes to the foreground window's process (#134).
+    let pid = shared.pid;
+    if let Some(to) = crate::win32::kobj::with(|k| crate::win32::spawn::script_destination(k, pid, &command)) {
+        drop(shared);
+        crate::win32::spawn::hand_over(ctx, to, command);
+        return true;
+    }
     if std::env::var_os("OTW_TRACE_INPUT").is_some() {
         eprintln!("[script] {command}");
     }
@@ -5246,6 +5289,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetLastActivePopup"
         | "SetFocus"
         | "SetForegroundWindow"
+        | "AllowSetForegroundWindow"
+        | "LockSetForegroundWindow"
         | "SetActiveWindow"
         | "DispatchMessageA"
         | "TranslateMessage"
@@ -5828,7 +5873,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 -8 => std::mem::replace(&mut window.owner, value),
                 -12 => std::mem::replace(&mut window.id, value),
                 -16 => {
-                    let previous = window.style;
+                    // (As GetWindowLong gives it.)
+                    let previous = window.style
+                        | if window.visible { WS_VISIBLE } else { 0 }
+                        | if window.disabled { WS_DISABLED } else { 0 }
+                        | if window.maximized { WS_MAXIMIZE } else { 0 }
+                        | if window.minimized { WS_MINIMIZE } else { 0 };
                     window.style = value & !(WS_VISIBLE | WS_DISABLED | WS_MAXIMIZE | WS_MINIMIZE);
                     window.visible = value & WS_VISIBLE != 0;
                     window.disabled = value & WS_DISABLED != 0;
@@ -6584,6 +6634,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 1
             })
         }
+        "AllowSetForegroundWindow" => {
+            let pid = ctx.shared.borrow().pid;
+            ok(crate::win32::kobj::with(|k| k.allow_foreground(pid, args[0])) as u32)
+        }
+        // (The lock only keeps background processes from taking the
+        // foreground, which they may not here anyway.)
+        "LockSetForegroundWindow" => ok(1),
         "GetCapture" => ok(ctx.shared.borrow().gui.capture),
         "SetCapture" => {
             let mut shared = ctx.shared.borrow_mut();
@@ -8548,5 +8605,111 @@ mod tests {
         assert_eq!(call("GetKeyboardState", 0x2000), 1);
         let keys = memory.read_bytes(0x2000, 256).unwrap();
         assert_eq!((keys[0xA2], keys[0xA3], keys[0xA4], keys[0xA5]), (0x81, 0, 0x80, 0));
+    }
+
+    /// A Qt-like main window 0x10 that disabled itself (WS_DISABLED, as Qt
+    /// blocks a window under a modal dialog) and the modal dialog 0x20 it
+    /// owns, active, with the focus on its edit box 0x22.
+    fn main_window_under_a_modal_dialog(ctx: &ApiContext) {
+        let mut shared = ctx.shared.borrow_mut();
+        let window = |hwnd: u32, class: &str| GuestWindow { hwnd, class: class.into(), wndproc: PROGRAM_PROC, visible: true, width: 300, height: 200, ..Default::default() };
+        shared.gui.windows.push(GuestWindow { disabled: true, ..window(0x10, "Qt653QWindowIcon") });
+        shared.gui.windows.push(GuestWindow { owner: 0x10, ..window(0x20, "#32770") });
+        shared.gui.windows.push(GuestWindow { parent: 0x20, style: WS_CHILD, ..window(0x22, "Edit") });
+        shared.gui.active_hwnd = 0x20;
+        shared.gui.focus_hwnd = 0x22;
+    }
+
+    #[test]
+    fn the_owner_of_a_common_dialog_that_closes_is_activated_and_focused_even_while_disabled() {
+        // #136: NotepadNext (Qt 6) disables its window itself while the Save
+        // As dialog is up and enables it only after the dialog is gone. The
+        // common dialog activates its owner as it closes (Wine's EndDialog:
+        // SetForegroundWindow(owner)); activation gives the focus to the
+        // window activated even though it is disabled, so Qt sees
+        // WM_SETFOCUS, makes it its focus window again, and runs its Ctrl
+        // shortcuts for it.
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_under_a_modal_dialog(&ctx);
+        // What the file dialog does as it ends (controls.rs).
+        destroy_window(&ctx, &mut program, 0x20);
+        // The owner is disabled: destroying the dialog activates nothing.
+        assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0);
+        program.sent.clear();
+        activate(&ctx, &mut program, 0x10, 1);
+        assert_eq!(
+            program.sent,
+            [(0x10, WM_ACTIVATEAPP, 1, 0), (0x10, WM_NCACTIVATE, 1, 0), (0x10, WM_ACTIVATE, 1, 0), (0x10, WM_SETFOCUS, 0, 0)]
+        );
+        let shared = ctx.shared.borrow();
+        assert_eq!((shared.gui.active_hwnd, shared.gui.focus_hwnd), (0x10, 0x10));
+        drop(shared);
+        // SetFocus itself still refuses a disabled window.
+        assert_eq!(set_focus(&ctx, &mut program, 0x10), 0x10);
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0;
+        assert_eq!(set_focus(&ctx, &mut program, 0x10), 0);
+        assert_eq!(ctx.shared.borrow().gui.focus_hwnd, 0);
+    }
+
+    #[test]
+    fn an_active_owned_window_that_goes_passes_the_activation_to_its_owner_if_it_can_take_it() {
+        // Wine's WINPOS_ActivateOtherWindow: the owner if it is on show and
+        // enabled, else the topmost window that can be activated.
+        for destroy in [false, true] {
+            let ctx = ApiContext::default();
+            let mut program = Program::default();
+            main_window_under_a_modal_dialog(&ctx);
+            // Another window, above the owner in the z-order.
+            ctx.shared.borrow_mut().gui.windows.insert(1, GuestWindow { hwnd: 0x30, wndproc: PROGRAM_PROC, visible: true, ..Default::default() });
+            // Enabled again first (as a modal dialog's owner is): the owner.
+            ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().disabled = false;
+            if destroy {
+                destroy_window(&ctx, &mut program, 0x20);
+            } else {
+                show_window(&ctx, &mut program, 0x20, 0);
+            }
+            let shared = ctx.shared.borrow();
+            assert_eq!((shared.gui.active_hwnd, shared.gui.focus_hwnd), (0x10, 0x10), "destroyed: {destroy}");
+            drop(shared);
+            assert!(program.sent.iter().any(|&(hwnd, message, _, _)| (hwnd, message) == (0x10, WM_SETFOCUS)));
+            // Still disabled: not the owner, but the next window that can be.
+            let ctx = ApiContext::default();
+            main_window_under_a_modal_dialog(&ctx);
+            ctx.shared.borrow_mut().gui.windows.insert(0, GuestWindow { hwnd: 0x30, wndproc: PROGRAM_PROC, visible: true, ..Default::default() });
+            if destroy {
+                destroy_window(&ctx, &mut program, 0x20);
+            } else {
+                show_window(&ctx, &mut program, 0x20, 0);
+            }
+            assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0x30, "destroyed: {destroy}");
+        }
+    }
+
+    #[test]
+    fn a_window_of_size_zero_is_not_one_the_user_sees() {
+        // #135: WiX Burn's message window, CreateWindowExW(WS_EX_TOOLWINDOW,
+        // "WixBurnMessageWindow", NULL, WS_POPUP | WS_VISIBLE,
+        // CW_USEDEFAULT, 8, 0, 0, ...): on show, but nothing to see; it may
+        // not take the foreground (nor the keyboard on the desktop).
+        let burn = GuestWindow { hwnd: 0x10, style: 0x8000_0000, ex_style: 0x80, visible: true, ..Default::default() };
+        assert!(!shown_to_the_user(&burn));
+        assert!(shown_to_the_user(&GuestWindow { width: 485, height: 300, ..burn.clone() }));
+        assert!(!shown_to_the_user(&GuestWindow { width: 485, height: 300, visible: false, ..burn }));
+    }
+
+    #[test]
+    fn set_window_long_gives_back_the_style_get_window_long_gave() {
+        // Qt reads the style, sets or clears WS_DISABLED and writes it back;
+        // the value SetWindowLong returns has WS_VISIBLE and WS_DISABLED as
+        // GetWindowLong has them.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, style: 0x00CF_0000, visible: true, ..Default::default() });
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        assert_eq!(call("GetWindowLongA", &[0x10, (-16i32) as u32]), 0x10CF_0000);
+        assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x18CF_0000]), 0x10CF_0000);
+        assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x10CF_0000]), 0x18CF_0000);
+        assert_eq!(call("IsWindowEnabled", &[0x10]), 1);
     }
 }

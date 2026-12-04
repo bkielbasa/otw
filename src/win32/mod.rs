@@ -25,6 +25,7 @@ pub mod dwrite;
 pub mod opengl;
 pub mod raster;
 pub mod fonts;
+pub mod foreground;
 pub mod seh64;
 pub mod env;
 pub mod vmem;

@@ -222,11 +222,19 @@ impl Child {
             state.helper = self.helper;
             state.token = self.token.clone();
             state.gui.screen = self.screen;
-            let script = self.script.take().unwrap_or_default();
             // (Some even when empty: none would read OTW_INPUT afresh.)
-            state.gui.script = Some(script.commands);
-            state.gui.script_wait = script.wait;
-            state.gui.script_until = script.until;
+            state.gui.script = Some(VecDeque::new());
+            // What it is lent waits for it where its parent can take it back
+            // while it has not looked for input yet (#134: WiX Burn's
+            // elevated engine never does; its parent's window is the
+            // foreground one).
+            if let Some(script) = self.script.take() {
+                kobj::with(|k| {
+                    k.scripts.insert(self.pid, script);
+                });
+                HANDED_OVER.store(true, std::sync::atomic::Ordering::SeqCst);
+                state.gui.script_lent = true;
+            }
             state.std_handles = self.std_handles;
             for (handle, file, path) in self.files.drain(..) {
                 state.files.insert(handle, file);
@@ -287,12 +295,97 @@ pub fn reclaim_script(ctx: &ApiContext) -> bool {
     reclaim(&ctx.shared)
 }
 
+/// A script was handed over to a running process ([`hand_over`]): one
+/// that holds the script looks for more.
+static HANDED_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The scripted input goes where the keyboard goes: to the foreground
+/// window's process (#134). Before this process feeds input command
+/// `command`, whether to hand the script over instead: to the process
+/// with the foreground window when that is not this one but one of its
+/// family (it started this one, or this one started it), such as a WiX
+/// Burn user interface whose elevated engine (with no window on show) was
+/// lent the script when it started. Returns the process to hand it to.
+pub fn script_destination(k: &crate::win32::kobj::Kernel, me: u32, command: &str) -> Option<u32> {
+    let input = matches!(command.split_whitespace().next(), Some("m" | "d" | "u" | "rd" | "ru" | "k" | "kd" | "ku"));
+    let fg = k.foreground;
+    if !input || fg.pid == 0 || fg.hwnd == 0 || fg.pid == me || !k.running(fg.pid) {
+        return None;
+    }
+    let family = crate::win32::foreground::descends(k, fg.pid, me) || crate::win32::foreground::descends(k, me, fg.pid);
+    family.then_some(fg.pid)
+}
+
+/// Hand what is left of this process's scripted input (`command` first)
+/// to process `to` (see [`script_destination`]); this one waits for it to
+/// come back, as when it lends it to a child.
+pub fn hand_over(ctx: &ApiContext, to: u32, command: String) {
+    let (me, script) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let mut commands = shared.gui.script.take().unwrap_or_default();
+        commands.push_front(command);
+        shared.gui.script = Some(VecDeque::new());
+        shared.gui.script_lent = true;
+        let script = Script { commands, wait: std::mem::take(&mut shared.gui.script_wait), until: shared.gui.script_until.take() };
+        (shared.pid, script)
+    };
+    if trace() || std::env::var_os("OTW_TRACE_INPUT").is_some() {
+        eprintln!("[process] {me:#x} hands the input to {to:#x}, whose window is the foreground one: {:?}", script.commands);
+    }
+    kobj::with(|k| {
+        let slot = k.scripts.entry(to).or_default();
+        // What it has meanwhile (nothing, as only one process holds it)
+        // comes after.
+        let later = std::mem::take(&mut slot.commands);
+        slot.commands = script.commands;
+        slot.commands.extend(later);
+        slot.wait = script.wait;
+        slot.until = script.until;
+        k.wake_messages(to);
+    });
+    HANDED_OVER.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// This process lent the script, but its window is the foreground one: it
+/// takes back what a process it started was lent and has not taken up
+/// (that one has not looked for input since it started: WiX Burn's
+/// elevated engine, with only a 0 x 0 window, never does). Whether it has
+/// the script now.
+pub fn take_back_unclaimed(ctx: &ApiContext) -> bool {
+    let me = ctx.shared.borrow().pid;
+    let script = kobj::with(|k| {
+        let fg = k.foreground;
+        if fg.pid != me || fg.hwnd == 0 {
+            return None;
+        }
+        let child = k.scripts.keys().copied().find(|&pid| pid != me && k.running(pid) && crate::win32::foreground::descends(k, pid, me))?;
+        k.scripts.remove(&child)
+    });
+    let Some(script) = script else {
+        return false;
+    };
+    if trace() || std::env::var_os("OTW_TRACE_INPUT").is_some() {
+        eprintln!("[process] {me:#x}, whose window is the foreground one, takes back the input it lent: {:?}", script.commands);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.script_lent = false;
+    take_back(&mut shared, script);
+    true
+}
+
 fn reclaim(state: &RefCell<SharedState>) -> bool {
     let (pid, lent) = {
         let shared = state.borrow();
         (shared.pid, shared.gui.script_lent)
     };
     if !lent {
+        // A process that has the script may still be given more of it (a
+        // family member it handed the script to ended, or handed it back).
+        if HANDED_OVER.load(std::sync::atomic::Ordering::SeqCst) {
+            if let Some(script) = kobj::with(|k| k.scripts.remove(&pid)) {
+                take_back(&mut state.borrow_mut(), script);
+            }
+        }
         return true;
     }
     let Some(script) = kobj::with(|k| k.scripts.remove(&pid)) else {
@@ -300,14 +393,24 @@ fn reclaim(state: &RefCell<SharedState>) -> bool {
     };
     let mut shared = state.borrow_mut();
     shared.gui.script_lent = false;
+    take_back(&mut shared, script);
+    true
+}
+
+/// Put `script`, given back, before what this process has (what it was
+/// given meanwhile, by another child, comes after). An empty one (from a
+/// process that had handed its script on) leaves the wait under way.
+fn take_back(shared: &mut SharedState, script: Script) {
+    if script.commands.is_empty() && script.wait == 0 && script.until.is_none() {
+        shared.gui.script.get_or_insert_with(VecDeque::new);
+        return;
+    }
     let commands = shared.gui.script.get_or_insert_with(VecDeque::new);
-    // What it was given meanwhile (by another child) comes after.
     let later = std::mem::take(commands);
     commands.extend(script.commands);
     commands.extend(later);
     shared.gui.script_wait = script.wait;
     shared.gui.script_until = script.until;
-    true
 }
 
 /// A minimal Windows program whose entry point jumps to the subsystem
@@ -715,6 +818,9 @@ mod tests {
         ctx.shared.borrow_mut().gui.script = Some(["a", "b"].map(String::from).into());
         let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
         let state = child.state();
+        // It takes it up when it first looks for input.
+        assert_eq!(state.borrow().gui.script, Some(Default::default()));
+        assert!(reclaim(&state));
         assert_eq!(state.borrow().gui.script, Some(["a", "b"].map(String::from).into()));
         // Meanwhile the parent has none: it neither reads OTW_INPUT again
         // nor counts as idle.
@@ -734,6 +840,98 @@ mod tests {
         assert!(helper_state.borrow().helper);
         ended(&helper_state, 0);
         let _ = parent_pid;
+    }
+
+    #[test]
+    fn scripted_input_goes_to_the_family_member_whose_window_is_the_foreground_one() {
+        // #134: WiX Burn's user interface (0x100) starts its elevated
+        // engine (0x200), which is lent the script but shows no window: the
+        // next key goes back to the user interface, whose window is the
+        // foreground one.
+        use crate::win32::kobj::{Kernel, Process};
+        let mut k = Kernel::default();
+        for (pid, parent) in [(0x100, 1), (0x200, 0x100), (0x300, 0)] {
+            k.processes.insert(pid, Process { exit: None, suspended: false, parent, terminated: false });
+        }
+        k.set_foreground(0x100, 0x1010);
+        assert_eq!(script_destination(&k, 0x200, "kd 0x12"), Some(0x100));
+        assert_eq!(script_destination(&k, 0x200, "m 10 20"), Some(0x100));
+        // Waits, screenshots and the like stay where they are.
+        assert_eq!(script_destination(&k, 0x200, "t 150"), None);
+        assert_eq!(script_destination(&k, 0x200, "s shot.ppm"), None);
+        // The one with the foreground keeps it.
+        assert_eq!(script_destination(&k, 0x100, "k 65 a"), None);
+        // A setup program's child that shows its wizard (it may take the
+        // foreground: its parent had it) gets the parent's keys.
+        assert!(k.take_foreground(0x200, 0x2010));
+        assert_eq!(script_destination(&k, 0x100, "k 13"), Some(0x200));
+        // Not to a process of another family, nor while no window has the
+        // foreground, nor to one that ended.
+        k.set_foreground(0x300, 0x3010);
+        assert_eq!(script_destination(&k, 0x100, "k 13"), None);
+        k.set_foreground(0x200, 0);
+        assert_eq!(script_destination(&k, 0x100, "k 13"), None);
+        k.set_foreground(0x200, 0x2010);
+        k.processes.get_mut(&0x200).unwrap().exit = Some(0);
+        assert_eq!(script_destination(&k, 0x100, "k 13"), None);
+    }
+
+    #[test]
+    fn a_script_handed_over_goes_on_where_it_stopped_and_comes_back() {
+        let (ctx, _) = parent(|_, _| 0);
+        let wait = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.script = Some(["t 150", "k 13"].map(String::from).into());
+            shared.gui.script_until = Some(wait);
+        }
+        let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
+        let child_pid = child.pid;
+        let state = child.state();
+        let child_ctx = ApiContext { shared: state.clone(), ..ApiContext::default() };
+        assert!(reclaim(&state));
+        // The child hands it back to its parent (with "kd 0x12" first).
+        let parent_pid = ctx.shared.borrow().pid;
+        hand_over(&child_ctx, parent_pid, String::from("kd 0x12"));
+        assert!(state.borrow().gui.script_lent);
+        assert!(reclaim_script(&ctx));
+        let shared = ctx.shared.borrow();
+        assert_eq!(shared.gui.script, Some(["kd 0x12", "t 150", "k 13"].map(String::from).into()));
+        assert_eq!(shared.gui.script_until, Some(wait));
+        assert!(!shared.gui.script_lent);
+        drop(shared);
+        // The child ends with nothing: the parent's script stays as it is.
+        ended(&state, 0);
+        assert!(reclaim_script(&ctx));
+        assert_eq!(ctx.shared.borrow().gui.script.as_ref().map(|s| s.len()), Some(3));
+        assert_eq!(ctx.shared.borrow().gui.script_until, Some(wait));
+        let _ = child_pid;
+    }
+
+    #[test]
+    fn a_program_whose_window_is_the_foreground_one_takes_back_what_a_child_never_took_up() {
+        // #134: WiX Burn's user interface starts its elevated engine, which
+        // is lent the script but never looks for input (its message window
+        // is 0 x 0 and its first thread waits on a pipe). The user
+        // interface's window is the foreground one: it takes the script
+        // back and goes on.
+        let (ctx, _) = parent(|_, _| 0);
+        let me = ctx.shared.borrow().pid;
+        ctx.shared.borrow_mut().gui.script = Some(["k 67 c"].map(String::from).into());
+        let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
+        let child_state = child.state();
+        // Not while another window has the foreground.
+        kobj::with(|k| k.set_foreground(0, 0));
+        assert!(!take_back_unclaimed(&ctx));
+        kobj::with(|k| k.set_foreground(me, 0x1010));
+        assert!(take_back_unclaimed(&ctx));
+        assert_eq!(ctx.shared.borrow().gui.script, Some(["k 67 c"].map(String::from).into()));
+        assert!(!ctx.shared.borrow().gui.script_lent);
+        // The child finds nothing when it looks, and gives nothing back.
+        assert!(!reclaim(&child_state));
+        ended(&child_state, 0);
+        assert!(reclaim_script(&ctx));
+        assert_eq!(ctx.shared.borrow().gui.script.as_ref().map(|s| s.len()), Some(1));
     }
 
     #[test]

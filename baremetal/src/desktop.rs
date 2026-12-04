@@ -89,6 +89,8 @@ pub struct Desktop {
     last_frame: u64,
     /// The display adapter's changes the desktop has followed.
     mode_generation: u64,
+    /// The foreground changes the desktop has followed.
+    foreground_generation: u64,
     /// A button press went to a program: until every button is up, the
     /// pointer is that program's (resizing its window, dragging).
     program_pressed: bool,
@@ -173,6 +175,7 @@ pub fn run(system: &System) -> ! {
         shell_focused: true,
         last_frame: 0,
         mode_generation: otw_vm::win32::adapter::generation(),
+        foreground_generation: 0,
         program_pressed: false,
         last_shape: 0,
         last_step: 0,
@@ -244,6 +247,9 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
     let command_line = otw_vm::shell::launch::command_line(name, arguments);
     let name = String::from(name);
     log!("OTW kernel: asked to run {path}");
+    // The user asked the shell for it: the shell has the foreground, and
+    // the program it starts may take it (as Explorer's do).
+    otw_vm::win32::foreground::set_by_user(0, 0);
     if let Some(token) = &token {
         log!("OTW kernel: {path} runs elevated as {}", token.user.name);
     }
@@ -410,6 +416,38 @@ impl Desktop {
         self.dirty = true;
     }
 
+    /// A program took the foreground (Windows' rules let it: a program the
+    /// foreground one started, or allowed): it comes to the front, and the
+    /// others' active windows become inactive.
+    fn follow_foreground(&mut self) {
+        let fg = otw_vm::win32::foreground::current();
+        if fg.generation == self.foreground_generation {
+            return;
+        }
+        self.foreground_generation = fg.generation;
+        if fg.pid == 0 {
+            return;
+        }
+        let mut running = RUNNING.lock().unwrap();
+        let list = &mut running.0;
+        let Some(at) = list.iter().position(|r| {
+            let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
+            unsafe { &*r.shared }.borrow().pid == fg.pid
+        }) else {
+            return;
+        };
+        let front = list.remove(at);
+        list.push(front);
+        for r in &list[..list.len() - 1] {
+            let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
+            let mut shared = unsafe { &*r.shared }.borrow_mut();
+            if shared.gui.active_hwnd != 0 {
+                shared.gui.pending_deactivate = true;
+            }
+        }
+        self.dirty = true;
+    }
+
     fn step(&mut self, block: bool) {
         let step_started = apic::now_us();
         if self.last_step != 0 {
@@ -417,6 +455,7 @@ impl Desktop {
         }
         self.last_step = step_started;
         self.follow_screen();
+        self.follow_foreground();
         let pointer_before = self.input.pointer;
         let dirty_before = self.dirty;
         while let Some(byte) = io::ps2_poll().or_else(crate::usb::poll_input) {
@@ -540,6 +579,7 @@ impl Desktop {
             let hwnd = otw_vm::win32::user::taskbar_windows(&shared.gui).nth(index - seen).map(|w| w.hwnd);
             match hwnd {
                 Some(hwnd) => {
+                    otw_vm::win32::foreground::set_by_user(shared.pid, hwnd);
                     otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
                     drop(shared);
                     drop(_hold);
@@ -670,24 +710,30 @@ impl Desktop {
                     on_screen(&shared) && top_level_at(&shared.gui, x, y).is_some()
                 })
             })
-            // Keys: the front program that shows a window (one started
-            // later without any, such as Firefox's content processes, must
-            // not take them).
+            // Keys: the foreground program's, else the front program that
+            // shows a window (one started later without any, such as
+            // Firefox's content processes or WiX Burn's elevated engine,
+            // must not take them, #135).
             .or_else(|| {
-                list.iter().rposition(|r| {
-                    let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
-                    let shared = unsafe { &*r.shared }.borrow();
-                    on_screen(&shared) && has_window(&shared.gui)
-                })
-            })
-            .or_else(|| {
-                // No program shows a window: the front one on this desktop.
-                list.iter().rposition(|r| {
-                    let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
-                    on_screen(&unsafe { &*r.shared }.borrow())
-                })
+                let shown: Vec<(usize, (u32, bool))> = list
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, r)| {
+                        let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
+                        let shared = unsafe { &*r.shared }.borrow();
+                        on_screen(&shared).then(|| (index, (shared.pid, has_window(&shared.gui))))
+                    })
+                    .collect();
+                let programs: Vec<(u32, bool)> = shown.iter().map(|&(_, p)| p).collect();
+                otw_vm::win32::foreground::keyboard_program(&programs, otw_vm::win32::foreground::current()).map(|at| shown[at].0)
             });
         let Some(index) = target else { return };
+        // A click makes the program the user chose the foreground one.
+        if let (RawInput::Button { down: true, x, y, .. }, Some(r)) = (event, list.get(index)) {
+            let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
+            let shared = unsafe { &*r.shared }.borrow();
+            otw_vm::win32::foreground::set_by_user(shared.pid, top_level_at(&shared.gui, x, y).unwrap_or(0));
+        }
         if matches!(event, RawInput::Button { down: true, .. }) && index + 1 != list.len() {
             let front = list.remove(index);
             list.push(front);
@@ -870,6 +916,8 @@ fn set_lights(locks: crate::keymap::Locks) {
 /// Make every program's active window inactive (each program's own thread
 /// sends the messages).
 fn deactivate_programs() {
+    // The shell (OTW's own) has the foreground now.
+    otw_vm::win32::foreground::set_by_user(0, 0);
     let running = RUNNING.lock().unwrap();
     for r in &running.0 {
         let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
@@ -1120,7 +1168,8 @@ impl FrameStats {
     }
 }
 
-/// Whether a program shows a top-level window.
+/// Whether a program shows a top-level window the user can see (WiX
+/// Burn's elevated engine has only a WS_VISIBLE window of size 0 x 0, #135).
 fn has_window(gui: &otw_vm::win32::GuiState) -> bool {
-    gui.windows.iter().any(|w| w.style & WS_CHILD == 0 && w.visible && !w.minimized)
+    gui.windows.iter().any(|w| w.style & WS_CHILD == 0 && !w.minimized && otw_vm::win32::user::shown_to_the_user(w))
 }
