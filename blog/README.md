@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A button that did nothing: Qt 5 wakes its event loop from a WH_GETMESSAGE hook](2026-12-04-qt-wakes-itself-from-a-hook.md) (#126)
+- [A function KERNEL32 does not have: VLC, WaitOnAddress, and a condition variable that was never looked up](2026-12-04-a-function-kernel32-does-not-have.md) (#126)
 - [Made again from the start: SignalObjectAndWait, UnregisterWaitEx's event and a condition variable that slept through its wake-up](2026-12-04-calls-made-again.md) (#127, #128, #130)
 - [Eight shortcuts or nine: an installer that asked RtlGetVersion, got zeros, and decided it was on Windows 8](2026-12-04-a-version-check-that-meant-windows-8.md) (#43)
 - [A full drive C: that couldn't take a smaller file: copy-on-write replacement, an update that checks first, and growing FAT32 in place](2026-12-04-a-full-drive-c.md) (#125)
