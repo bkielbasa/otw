@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Who gets the keyboard? A Qt window that was activated while disabled, and a 0 x 0 window that took the foreground](2026-12-04-who-gets-the-keyboard.md) (#134, #135, #136)
 - [Alt+F4 and the sign of GetKeyState: why Qt saw no modifiers, and a Find box that Alt+F4 destroyed](2026-12-04-alt-f4-and-the-sign-of-getkeystate.md) (#34, #36, #55)
 - [A button that did nothing: Qt 5 wakes its event loop from a WH_GETMESSAGE hook](2026-12-04-qt-wakes-itself-from-a-hook.md) (#126)
 - [A function KERNEL32 does not have: VLC, WaitOnAddress, and a condition variable that was never looked up](2026-12-04-a-function-kernel32-does-not-have.md) (#126)
