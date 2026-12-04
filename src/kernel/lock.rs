@@ -78,6 +78,15 @@ struct Owner {
 /// process's lock, how long it was held and how its waiters fared.
 pub static PROFILING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// A number telling this host thread from the others alive (never 0):
+/// the address of a thread-local.
+fn thread_tag() -> usize {
+    thread_local! {
+        static TAG: u8 = const { 0 };
+    }
+    TAG.with(|t| t as *const u8 as usize)
+}
+
 fn profiling() -> bool {
     PROFILING.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -130,6 +139,9 @@ pub struct BigLock {
     /// Whether some thread holds it (what spinning threads look at,
     /// without taking `owner`).
     busy: std::sync::atomic::AtomicBool,
+    /// The holder's [`thread_tag`] (0: none): a thread taking the lock
+    /// again sees it holds it, without spinning for itself.
+    holder: std::sync::atomic::AtomicUsize,
     /// What tells whether the process's state is in use (it must not be
     /// when the lock is given up): a function and its argument.
     in_use: std::sync::OnceLock<(fn(usize) -> bool, usize)>,
@@ -251,7 +263,9 @@ impl BigLock {
         // (a system call, tens of microseconds), and a thread that went to
         // sleep for it costs far more to wake (on the bare-metal kernel
         // ~150-280 us a hand-off, most of Firefox's waits: #102).
-        let contended = self.busy.load(std::sync::atomic::Ordering::Relaxed);
+        // (A thread holding it already takes it again at once: it spun for
+        // itself, 40 us a nested hold, counted as a contended wait.)
+        let contended = self.busy.load(std::sync::atomic::Ordering::Relaxed) && self.holder.load(std::sync::atomic::Ordering::Relaxed) != thread_tag();
         let started = contended.then(std::time::Instant::now);
         if let Some(started) = started {
             let mut spins = 0u32;
@@ -335,6 +349,7 @@ impl BigLock {
             self.stats[TAKEN].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         owner.thread = Some(me);
+        self.holder.store(thread_tag(), std::sync::atomic::Ordering::Relaxed);
         self.busy.store(true, std::sync::atomic::Ordering::Relaxed);
         owner.depth += 1;
     }
@@ -373,6 +388,7 @@ impl BigLock {
         owner.depth -= 1;
         if owner.depth == 0 {
             owner.thread = None;
+            self.holder.store(0, std::sync::atomic::Ordering::Relaxed);
             self.busy.store(false, std::sync::atomic::Ordering::Relaxed);
             if let Some(since) = owner.held_since.take() {
                 let us = since.elapsed().as_micros() as u64;
@@ -814,6 +830,25 @@ mod tests {
         busy.join().unwrap();
         let slept = lock.slept.load(std::sync::atomic::Ordering::Relaxed);
         assert!(slept < 1000, "went to sleep {slept} times (of 2000 acquisitions here and as many there)");
+    }
+
+    #[test]
+    fn a_thread_takes_a_lock_it_holds_again_without_waiting_for_itself() {
+        // The thread holding the lock found it busy and spun the full
+        // 40 us for itself on each nested hold, counted as a contended
+        // wait (#102).
+        PROFILING.store(true, std::sync::atomic::Ordering::Relaxed);
+        let lock = BigLock::new();
+        lock.acquire();
+        let started = std::time::Instant::now();
+        for _ in 0..1000 {
+            lock.acquire();
+            lock.release();
+        }
+        let took = started.elapsed();
+        lock.release();
+        assert_eq!(lock.take_stats().contended, 0);
+        assert!(took < SPIN * 500, "1000 nested holds took {took:?}");
     }
 
     #[test]
