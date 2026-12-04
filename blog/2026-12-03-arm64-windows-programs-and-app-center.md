@@ -1,7 +1,7 @@
 ---
 title: "Running native ARM64 Windows programs and the App Center in EL0: separate float registers, .pdata opcodes, a 1 KiB Unicorn TLB, and GICv3 on Apple Silicon"
 date: 2026-12-03
-issue: 14
+issue: [14]
 tags: [arm64, kernel, pe, seh, win32]
 description: "Bringing native 64-bit ARM64 Windows (0xAA64 PE32+) programs and OTW's App Center up in both Unicorn and bare-metal EL0t uncovered four places where Win64 x64 assumptions, Unicorn softmmu internals, and Apple Silicon HVF diverge sharply from AArch64 hardware."
 ---
@@ -16,9 +16,9 @@ Center (`app-center-gui.exe`, `app-center.exe`, `otw-update.exe`) and the 16
 
 On a 4-CPU Apple Silicon VM (`qemu-system-aarch64 -machine virt,gic-version=max,accel=hvf -cpu host -smp 4 -m 4G`),
 OTW now reaches the desktop in 73 ms, loads the 3.4 MiB ARM64 App Center GUI
-(`17,894` imports) in 8 ms, runs `SEH64.EXE` hardware-fault unwinding in 3 ms,
+(`17,894` imports) in 13 ms, runs `SEH64.EXE` hardware-fault unwinding in 3 ms,
 completes `40,026` synchronised calls across 5 SMP threads in `THREADS64.EXE`
-in 369 ms, renders `FONTS.EXE`, `GLTRI.EXE`, and `D3D11TRI.EXE` side by side,
+in 109 ms, renders `FONTS.EXE`, `GLTRI.EXE`, and `D3D11TRI.EXE` side by side,
 and preempts and terminates an infinite `b .` loop (`HANG.EXE`) from Task
 Manager:
 
@@ -26,10 +26,10 @@ Manager:
 OTW kernel: 4 of 4 CPUs running (9 ms)
 OTW kernel: shell ready in 2 ms (70 ms since start)
 OTW kernel: desktop on the screen (73 ms since start)
-OTW kernel: running C:\Program Files\App Center\app-center-gui.exe (64-bit, 1 modules, 17894 imports) after 8 ms of loading
+OTW kernel: running C:\Program Files\App Center\app-center-gui.exe (64-bit, 1 modules, 17894 imports) after 13 ms of loading
 ...
 OTW kernel: SEH64.EXE exited with 4660
-OTW kernel: C:\OTW\THREADS64.EXE ran 369 ms, 40026 system calls, 5 threads
+OTW kernel: C:\OTW\THREADS64.EXE ran 109 ms, 40026 system calls, 5 threads
 OTW kernel: THREADS64.EXE exited with 0
 OTW kernel: DEP: DEPNX.EXE tried to run data at 0x50010000
 OTW kernel: instruction abort from lower EL (EC=0x20, ISS=0xf) at 0x50010000 (0x50010000)
@@ -57,10 +57,9 @@ Windows on ARM64 follows AAPCS64 instead:
   once their respective 8-register bank is exhausted (with no 32-byte shadow
   space and the return address in `X30`/`LR` rather than on the stack). Calling
   `ldexp(double x, int exp)` passes `x` in `D0` and `exp` in `W0` (not `W1` as
-  `EDX` on x64); an OpenGL signature like `glCopyTexSubImage2D` or a mixed
-  `iiiiffii` call consumes `X0..X5` for the six `GLint` arguments and `S0..S1`
-  for the two `GLfloat` arguments rather than pushing arguments 5–8 onto the
-  stack.
+  `EDX` on x64); an OpenGL `iiiiffii` call like `wglUseFontOutlinesW` consumes
+  `X0..X5` for its six integer/pointer arguments and `S0..S1` for its two
+  `FLOAT` arguments rather than pushing arguments 5–8 onto the stack.
 - **The `OTW_ThreadStart` `X0` collision:** when a process calls `CreateThread`,
   OTW starts the new thread at a synthetic `KERNEL32!OTW_ThreadStart` thunk
   with a start token so `DLL_THREAD_ATTACH` callbacks run in the new thread's
@@ -159,9 +158,9 @@ with clean, focused user-mode entry, trap, and paging paths:
 
 ```mermaid
 flowchart LR
-    EL0["ARM64 Guest (EL0t)<br/>X18 = TEB, SP_EL0"] -- "svc #0 / #1, Page/DEP Fault,<br/>MRS ID_AA64*, IRQ" --> VEC["VBAR_EL1 (EL1h)<br/>816-byte GPR + Q0..Q31 Frame"]
-    VEC -- "Sync (slot 8)" --> STEP["aarch64/process.rs<br/>Lockless Call / CoW / DEP /<br/>MRS Emulation / SEH / Win32"]
-    VEC -- "IRQ (slot 9)<br/>GIC EOI first!" --> PRE["Preempt Check<br/>WAKE_SGI / TERMINATIONS / Timer"]
+    EL0["ARM64 Guest (EL0t): X18 = TEB, SP_EL0"] -- "svc #0/#1, Page/DEP Fault, MRS, IRQ" --> VEC["VBAR_EL1 (EL1h): 816-byte GPR + Q0..Q31 Frame"]
+    VEC -- "Sync (slot 8)" --> STEP["aarch64/process.rs: Lockless / CoW / DEP / MRS / SEH / Win32"]
+    VEC -- "IRQ (slot 9, GIC EOI first)" --> PRE["Preempt Check: WAKE_SGI / TERMINATIONS / Timer"]
     STEP -- "otw_enter_user (eret)" --> EL0
     PRE -- "sched::yield_now()" --> STEP
 ```
@@ -204,4 +203,5 @@ flowchart LR
   IRQ). Trusting `MADT` (`gicd.version >= 3` / `GICR`) — and issuing GIC EOI
   *before* `user::leave` unwinds the IRQ stack frame on preemption — brought
   1 kHz timer preemption, CPU load accounting, and `HANG.EXE` termination to
-  life across all 4 cores, and shaved boot-to-desktop down to **73 ms**.
+  life across all 4 cores, cut `THREADS64.EXE`'s 5-thread SMP run from 369 ms
+  to **109 ms**, and shaved boot-to-desktop down to **73 ms**.
