@@ -113,6 +113,10 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_onexit" => 1,
         "wcscat" | "wcsspn" | "wcscspn" | "iswctype" | "_setjmp" | "setjmp" | "longjmp" | "_setjmpex" => 2,
         "wcsncat" | "_assert" | "__dllonexit" => 3,
+        "_findclose" | "_filbuf" => 1,
+        "_flsbuf" => 2,
+        "_findfirst" | "_wfindfirst" | "_findnext" | "_wfindnext" | "_findfirst64i32" | "_wfindfirst64i32"
+        | "_findnext64i32" | "_wfindnext64i32" => 2,
         "__getmainargs" | "__wgetmainargs" => 5,
         _ => return None,
     })
@@ -233,8 +237,87 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             long_jump(memory, p(0), arg(1));
             ok(arg(1))
         }
+        "_findfirst" | "_wfindfirst" | "_findnext" | "_wfindnext" | "_findfirst64i32" | "_wfindfirst64i32"
+        | "_findnext64i32" | "_wfindnext64i32" | "_findclose" => ok(find(ctx, memory, name, p(0), p(1))),
+        // MinGW's putc and getc macros count down the FILE's _cnt (at 8)
+        // and call these when it runs out; OTW's streams keep no buffer
+        // in the FILE (_cnt stays 0): each character goes through.
+        "_flsbuf" => {
+            let _ = memory.write_u32(p(1) + 8, 0);
+            ok(ucrt_value(ctx, memory, "fputc", &[arg(0), arg(1)]))
+        }
+        "_filbuf" => {
+            let _ = memory.write_u32(p(0) + 8, 0);
+            ok(ucrt_value(ctx, memory, "fgetc", &[arg(0)]))
+        }
         _ => None,
     }
+}
+
+/// `_findfirst`, `_findnext` and `_findclose` (and their wide forms):
+/// a folder's entries, as MinGW-w64's `opendir` and `readdir` read them
+/// (VLC finds its plugins with them). KERNEL32's FindFirstFile does the
+/// search; the entry is copied into MSVCRT's `_finddata_t`, which for a
+/// 64-bit program is `_finddata64i32_t`: the attributes (u32), the
+/// creation, access and write times (64-bit Unix times at 8, 16 and 24),
+/// the size (u32 at 32) and the name at 36. Failure: -1, errno ENOENT.
+fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a0: u32, a1: u32) -> u64 {
+    const FAILED: u64 = u64::MAX;
+    const ENOENT: u64 = 2;
+    let kernel32 = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {
+        let import = crate::kernel::pe::ImportName::ByName(function.into());
+        crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &import, args, 0).map_or(0, |o| o.value)
+    };
+    let fail = |memory: &mut dyn GuestMemory| {
+        let _ = ucrt::call(ctx, memory, "_set_errno", &[ENOENT]);
+        FAILED
+    };
+    if name == "_findclose" {
+        return if kernel32(memory, "FindClose", &[a0]) != 0 { 0 } else { fail(memory) };
+    }
+    let wide = name.starts_with("_w");
+    let first = name.contains("first");
+    // WIN32_FIND_DATAA or W, for the search to fill.
+    let size = if wide { 592 } else { 320 };
+    let Some(data) = ctx.shared.borrow_mut().heap.alloc(size) else {
+        return fail(memory);
+    };
+    let suffix = if wide { "W" } else { "A" };
+    let found = if first {
+        kernel32(memory, &format!("FindFirstFile{suffix}"), &[a0, data])
+    } else {
+        kernel32(memory, &format!("FindNextFile{suffix}"), &[a0, data])
+    };
+    let result = if (first && found == u32::MAX) || (!first && found == 0) {
+        fail(memory)
+    } else {
+        let entry = memory.read_bytes(data, size as usize).unwrap_or_default();
+        let _ = memory.write_bytes(a1, &finddata(&entry, wide));
+        if first { u64::from(found) } else { 0 }
+    };
+    ctx.shared.borrow_mut().heap.free(data);
+    result
+}
+
+/// MSVCRT's `_finddata64i32_t` (`_wfinddata64i32_t` when `wide`) for a
+/// WIN32_FIND_DATA.
+fn finddata(entry: &[u8], wide: bool) -> Vec<u8> {
+    let u32_at = |at: usize| entry.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    // FILETIME (100 ns since 1601) to seconds since 1970.
+    let unix = |at: usize| {
+        let filetime = u64::from(u32_at(at)) | u64::from(u32_at(at + 4)) << 32;
+        (filetime / 10_000_000) as i64 - 11_644_473_600
+    };
+    let mut out = vec![0u8; if wide { 560 } else { 296 }];
+    out[0..4].copy_from_slice(&u32_at(0).to_le_bytes());
+    for (i, at) in [4, 12, 20].into_iter().enumerate() {
+        let time = if u32_at(at) | u32_at(at + 4) == 0 { -1 } else { unix(at) };
+        out[8 + 8 * i..16 + 8 * i].copy_from_slice(&time.to_le_bytes());
+    }
+    out[32..36].copy_from_slice(&u32_at(32).to_le_bytes());
+    let name = &entry[44..(44 + if wide { 520 } else { 260 }).min(entry.len())];
+    out[36..36 + name.len()].copy_from_slice(name);
+    out
 }
 
 /// Point `_pgmptr` and `_wpgmptr` at the program's full path, which the
@@ -478,6 +561,106 @@ mod tests {
         assert_eq!(m.read_bytes(0x1000, 10).unwrap(), wide("abcd"));
         m.write_bytes(0x1200, b"-12x\0").unwrap();
         assert_eq!(value(&ctx, &mut m, "_strtoi64", &[0x1200, 0, 10]) as i64, -12);
+    }
+
+    #[test]
+    fn putc_and_getc_through_flsbuf_and_filbuf() {
+        // MinGW's putc(c, stderr) when the FILE's count is spent (VLC's
+        // log lines): _flsbuf writes the character and gives it back.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let iob = value(&ctx, &mut m, "__iob_func", &[]);
+        let stderr = iob + 2 * 48;
+        m.write_u32(stderr as u32 + 8, u32::MAX).unwrap(); // _cnt, counted down to -1
+        assert_eq!(value(&ctx, &mut m, "_flsbuf", &[u64::from(b'x'), stderr]), u64::from(b'x'));
+        assert_eq!(m.read_u32(stderr as u32 + 8), Some(0), "the count is 0 again");
+        assert_eq!(arg_count("_filbuf"), Some(1));
+    }
+
+    #[test]
+    fn finddata_is_the_64_bit_msvcrt_layout() {
+        // WIN32_FIND_DATAW: a folder, written 2001-09-09 01:46:40 UTC
+        // (10^9 seconds after 1970), 0x1234 bytes, "plugins".
+        let mut entry = vec![0u8; 592];
+        entry[0..4].copy_from_slice(&0x10u32.to_le_bytes());
+        let filetime: u64 = (1_000_000_000 + 11_644_473_600) * 10_000_000;
+        entry[20..28].copy_from_slice(&filetime.to_le_bytes());
+        entry[32..36].copy_from_slice(&0x1234u32.to_le_bytes());
+        entry[44..60].copy_from_slice(&wide("plugins")[..16]);
+        let out = finddata(&entry, true);
+        assert_eq!(out.len(), 560);
+        assert_eq!(u32::from_le_bytes(out[0..4].try_into().unwrap()), 0x10, "attrib");
+        assert_eq!(i64::from_le_bytes(out[8..16].try_into().unwrap()), -1, "no creation time");
+        assert_eq!(i64::from_le_bytes(out[24..32].try_into().unwrap()), 1_000_000_000, "time_write");
+        assert_eq!(u32::from_le_bytes(out[32..36].try_into().unwrap()), 0x1234, "size");
+        assert_eq!(&out[36..52], &wide("plugins")[..16]);
+        // The ANSI form: 260 bytes of name.
+        let mut entry = vec![0u8; 320];
+        entry[44..48].copy_from_slice(b"a.d\0");
+        assert_eq!(&finddata(&entry, false)[36..40], b"a.d\0");
+    }
+
+    #[test]
+    fn the_find_functions_list_a_folder() {
+        // MinGW-w64's opendir/readdir (VLC's plugin scan): _wfindfirst,
+        // _wfindnext until -1, _findclose.
+        let drive = std::env::temp_dir().join(format!("otw-msvcrt-find-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&drive);
+        std::fs::create_dir_all(drive.join("plugins/gui")).unwrap();
+        std::fs::write(drive.join("plugins/libone_plugin.dll"), b"12345").unwrap();
+        let ctx = ApiContext::default();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(drive.clone()));
+        use crate::win32::security::{Sid, Token};
+        ctx.shared.borrow_mut().token = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", false);
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = Sparse::default();
+        m.write_bytes(0x10_0000, &wide("C:\\plugins\\*")).unwrap();
+        let handle = value(&ctx, &mut m, "_wfindfirst", &[0x10_0000, 0x10_2000]);
+        assert_ne!(handle as i64, -1, "last error {}", ctx.shared.borrow().last_error);
+        let mut names = Vec::new();
+        loop {
+            let name: Vec<u16> = m.read_bytes(0x10_2000 + 36, 520).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            let attributes = m.read_u32(0x10_2000).unwrap();
+            let size = m.read_u32(0x10_2000 + 32).unwrap();
+            names.push((String::from_utf16_lossy(&name), attributes & 0x10 != 0, size));
+            if value(&ctx, &mut m, "_wfindnext", &[handle, 0x10_2000]) as i64 == -1 {
+                break;
+            }
+        }
+        names.sort();
+        assert!(names.contains(&("gui".into(), true, 0)), "{names:?}");
+        assert!(names.contains(&("libone_plugin.dll".into(), false, 5)), "{names:?}");
+        assert_eq!(value(&ctx, &mut m, "_findclose", &[handle]), 0);
+        // No such folder: -1.
+        m.write_bytes(0x10_0000, &wide("C:\\nothing\\*")).unwrap();
+        assert_eq!(value(&ctx, &mut m, "_wfindfirst", &[0x10_0000, 0x10_2000]) as i64, -1);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&drive);
+    }
+
+    #[test]
+    fn stat64_answers_for_an_ansi_path() {
+        // VLC checks its configuration file with MinGW's stat, msvcrt's
+        // _stat64 (64-bit times and size): found, its size at 24; missing,
+        // -1. (It said "configuration file is read-only" without it.)
+        let drive = std::env::temp_dir().join(format!("otw-msvcrt-stat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&drive);
+        std::fs::create_dir_all(&drive).unwrap();
+        std::fs::write(drive.join("vlcrc"), b"[core]\n").unwrap();
+        let ctx = ApiContext::default();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(drive.clone()));
+        use crate::win32::security::{Sid, Token};
+        ctx.shared.borrow_mut().token = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", false);
+        let mut m = Sparse::default();
+        m.write_bytes(0x10_0000, b"C:\\vlcrc\0").unwrap();
+        assert_eq!(value(&ctx, &mut m, "_stat64", &[0x10_0000, 0x10_2000]), 0);
+        let mode = u16::from_le_bytes(m.read_bytes(0x10_2000 + 6, 2).unwrap().try_into().unwrap());
+        assert_eq!(mode & 0xF000, 0x8000, "a regular file");
+        assert_eq!(m.read_bytes(0x10_2000 + 24, 8).unwrap(), 7u64.to_le_bytes());
+        m.write_bytes(0x10_0000, b"C:\\nothing\0").unwrap();
+        assert_eq!(value(&ctx, &mut m, "_stat64", &[0x10_0000, 0x10_2000]) as i32, -1);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&drive);
     }
 
     #[test]

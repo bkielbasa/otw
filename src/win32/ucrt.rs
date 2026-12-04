@@ -142,7 +142,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_wsetlocale" | "_create_locale" | "_putenv_s" | "_wputenv_s" | "fopen" | "_wfopen"
         | "fputc" | "fputs" | "fputwc" | "fgetpos" | "fsetpos" | "ungetc" | "ungetwc" | "setbuf" | "ftell"
         | "_ftelli64" | "_access" | "_waccess" | "_wrename" | "_wchmod" | "_setmode" | "_open_osfhandle"
-        | "_fstat64i32" | "_wstat64" | "_wstat64i32" | "_fdopen" | "_wgetcwd" | "_mktemp_s" | "_wmktemp_s"
+        | "_fstat64i32" | "_wstat64" | "_wstat64i32" | "_stat64" | "_stat64i32" | "_fdopen" | "_wgetcwd" | "_mktemp_s" | "_wmktemp_s"
         | "_chsize" | "__std_exception_copy" | "_rotl" | "div"
         | "_difftime64" | "_wcsupr_s" | "ldexp" | "scalbn" | "scalbnf" | "frexp" | "modf" | "modff"
         | "_control87" | "strchr" | "strrchr" | "wcschr" | "wcsrchr" | "strstr" | "wcsstr" => 2,
@@ -2948,11 +2948,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 ok(0)
             }
         },
-        "_wstat64" | "_wstat64i32" => {
-            let path = path_arg(memory, arg(0), true);
+        "_wstat64" | "_wstat64i32" | "_stat64" | "_stat64i32" => {
+            let path = path_arg(memory, arg(0), name.starts_with("_w"));
             match crt::host_path_in(ctx, &path).and_then(|host| std::fs::metadata(host).ok()) {
                 Some(metadata) => {
-                    write_stat(memory, p(1), &metadata, name == "_wstat64i32");
+                    write_stat(memory, p(1), &metadata, name.ends_with("i32"));
                     ok(0)
                 }
                 None => {
