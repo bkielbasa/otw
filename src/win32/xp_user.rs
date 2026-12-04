@@ -113,7 +113,10 @@ const KEYS: &[(u32, u32, &str)] = &[
 const LETTER_SCANS: &[u8; 26] = b"\x1e\x30\x2e\x20\x12\x21\x22\x23\x17\x24\x25\x26\x32\x31\x18\x19\x10\x13\x1f\x14\x16\x2f\x11\x2d\x15\x2c";
 const DIGIT_SCANS: [u32; 10] = [0x0B, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A];
 
-fn scan_of(vk: u32) -> u32 {
+/// The scan code (set 1) of a virtual key on a US keyboard: what
+/// MapVirtualKey(MAPVK_VK_TO_VSC) answers, and what key messages carry in
+/// lParam bits 16-23.
+pub(crate) fn scan_of(vk: u32) -> u32 {
     match vk {
         0x30..=0x39 => DIGIT_SCANS[(vk - 0x30) as usize],
         0x41..=0x5A => LETTER_SCANS[(vk - 0x41) as usize] as u32,

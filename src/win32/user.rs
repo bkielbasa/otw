@@ -95,6 +95,9 @@ pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_KEYUP: u32 = 0x0101;
 pub const WM_CHAR: u32 = 0x0102;
 pub const WM_SYSKEYDOWN: u32 = 0x0104;
+pub const SC_CLOSE: u32 = 0xF060;
+/// A class whose windows have no Close command (no Alt+F4).
+pub const CS_NOCLOSE: u32 = 0x0200;
 pub const WM_SYSKEYUP: u32 = 0x0105;
 pub const WM_SYSCHAR: u32 = 0x0106;
 pub const WM_INITDIALOG: u32 = 0x0110;
@@ -3280,10 +3283,21 @@ pub fn def_window_proc<M: GuestMemory + ?Sized>(
                 && lparam & 0x4000_0000 == 0
                 || (wparam == 0x12 && ctx.shared.borrow().gui.alt_alone);
             if wparam == 0x73 && lparam & (1 << 29) != 0 {
-                // Alt+F4
-                send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF060, 0);
-            } else if wparam == 0x12 || wparam == 0x79 {
-                // Alt or F10 alone: arm the menu bar (handled on key up).
+                // Alt+F4: SC_CLOSE posted to the top-level window, as
+                // Windows does, whichever of its windows has the focus.
+                // (Sent to a focused child, DefWindowProc's WM_CLOSE would
+                // destroy that child under the program: Notepad++ went on
+                // using its destroyed editor and faulted, #55.)
+                let top = {
+                    let shared = ctx.shared.borrow();
+                    let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
+                    let class = shared.gui.window(top).map(|w| w.class.clone()).unwrap_or_default();
+                    let no_close = find_class(&shared.gui, &class).is_some_and(|c| c.style & CS_NOCLOSE != 0);
+                    (!no_close).then_some(top)
+                };
+                if let Some(top) = top {
+                    post(ctx, top, WM_SYSCOMMAND, SC_CLOSE, 0);
+                }
             }
             0
         }
@@ -3489,6 +3503,42 @@ fn modal_popup_for(gui: &GuiState, top: u32) -> Option<u32> {
         .rev()
         .find(|w| w.owner == top && w.visible && w.style & WS_CHILD == 0 && !w.disabled)
         .map(|w| w.hwnd)
+}
+
+/// GetKeyState's answer for a key whose state byte is `state`: the SHORT
+/// 0xFF80 when it is down (the byte's 0x80 sign-extended, as Windows
+/// gives it), with bit 0 when it is toggled on. Programs test either bit:
+/// Qt's key mapper asks `GetKeyState(VK_LCONTROL) & 0x80`, and with only
+/// 0x8000 set it saw no Ctrl, Alt or Shift held at all (#34): Ctrl+S
+/// typed an S and Alt+F4 never reached DefWindowProc.
+fn key_state_value(state: u8) -> u32 {
+    (if state & 0x80 != 0 { 0xFFFF_FF80 } else { 0 }) | (state & 1) as u32
+}
+
+/// The state of a left or right Shift, Ctrl or Alt (VK_LSHIFT..VK_RMENU).
+/// The keyboard OTW reads gives the keys without their side, so the key
+/// held is the left one, and the right one is up: a right Alt held with a
+/// left Ctrl is AltGr to programs (Qt reads them so), and Ctrl, Alt or
+/// Shift on both sides is not something a single key press makes.
+fn side_state(keys: &[u8], vk: usize) -> Option<u8> {
+    match vk {
+        0xA0 => Some(keys[0x10]),
+        0xA2 => Some(keys[0x11]),
+        0xA4 => Some(keys[0x12]),
+        0xA1 | 0xA3 | 0xA5 => Some(0),
+        _ => None,
+    }
+}
+
+/// A key message's lParam for `vk` pressed once: repeat count 1, the
+/// key's scan code in bits 16-23 (programs such as Qt's look their key
+/// map up by it) and bit 24 for the keys of the extended set (the
+/// separate arrow and editing keys, keypad /, the logo keys). Alt, release
+/// and previous-state bits are the caller's.
+pub fn key_lparam(vk: u32) -> u32 {
+    let scan = crate::win32::xp_user::scan_of(vk) & 0xFF;
+    let extended = matches!(vk, 0x21..=0x28 | 0x2C | 0x2D | 0x2E | 0x5B..=0x5D | 0x6F | 0x90 | 0xA3 | 0xA5);
+    1 | scan << 16 | u32::from(extended) << 24
 }
 
 /// Convert one raw input event into a queued message. Returns `true` when a
@@ -3740,7 +3790,7 @@ fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event:
                 (true, true) => WM_SYSKEYDOWN,
                 (false, true) => WM_SYSKEYUP,
             };
-            let mut lparam = 1 | (vk & 0xFF) << 16;
+            let mut lparam = key_lparam(vk);
             if alt {
                 lparam |= 1 << 29;
             }
@@ -6554,17 +6604,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // GetKeyState: as of the key messages taken; GetAsyncKeyState:
             // the keyboard now (`keystate`).
             let keys = if name == "GetKeyState" { &shared.gui.keys } else { &shared.gui.async_keys };
-            let state = match vk {
-                0xA0 | 0xA1 => keys[0x10],
-                0xA2 | 0xA3 => keys[0x11],
-                0xA4 | 0xA5 => keys[0x12],
-                _ => key_state(keys, vk),
-            };
-            let value: u32 = if state & 0x80 != 0 { 0xFFFF_8000 } else { 0 } | (state & 1) as u32;
+            let state = side_state(keys, vk).unwrap_or_else(|| key_state(keys, vk));
             ok(if name == "GetKeyState" {
-                value
+                key_state_value(state)
+            } else if state & 0x80 != 0 {
+                0xFFFF_8000
             } else {
-                value & 0xFFFF_8000
+                0
             })
         }
         "GetKeyboardState" => {
@@ -6572,6 +6618,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             for vk in [0x14, 0x90, 0x91] {
                 if vk < keys.len() {
                     keys[vk] = key_state(&keys, vk);
+                }
+            }
+            for vk in 0xA0..=0xA5 {
+                if let Some(state) = side_state(&keys, vk) {
+                    keys[vk] = state;
                 }
             }
             let _ = memory.write_bytes(args[0], &keys);
@@ -8338,5 +8389,164 @@ mod tests {
             [(WM_KEYDOWN, 0x11, true), (WM_KEYDOWN, 0x4C, true), (WM_KEYUP, 0x4C, true), (WM_KEYUP, 0x11, false)],
             "Ctrl held from its WM_KEYDOWN to its WM_KEYUP"
         );
+    }
+
+    /// A program's memory whose window procedure (at [`PROGRAM_PROC`])
+    /// notes every message it is sent and answers 0.
+    #[derive(Default)]
+    struct Program {
+        memory: Option<crate::win32::nt6::testing::Sparse>,
+        sent: Vec<(u32, u32, u32, u32)>,
+    }
+
+    const PROGRAM_PROC: u32 = 0x40_9000;
+
+    impl Program {
+        fn memory(&mut self) -> &mut crate::win32::nt6::testing::Sparse {
+            self.memory.get_or_insert_with(|| crate::win32::nt6::testing::Sparse::new(4))
+        }
+    }
+
+    impl GuestMemory for Program {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory().read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory().write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory().write_u32(va, value)
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            assert_eq!(func, PROGRAM_PROC);
+            self.sent.push((args[0], args[1], args[2], args[3]));
+            Some(0)
+        }
+    }
+
+    /// Every message waiting for the program, in the order it takes them.
+    fn take_all(ctx: &ApiContext, memory: &mut Program) -> Vec<(u32, u32, u32, u32)> {
+        let mut taken = Vec::new();
+        while let Some(m) = fetch_message(ctx, memory, 0, 0, 0, true, false) {
+            taken.push((m.hwnd, m.message, m.wparam, m.lparam));
+        }
+        taken
+    }
+
+    /// A main window 0x10 of class `class` with a child 0x12 (an editor)
+    /// that has the focus; both the program's.
+    fn main_window_with_editor(ctx: &ApiContext, class_style: u32) {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.classes.push(crate::win32::GuestClass { name: "Main".into(), style: class_style, ..Default::default() });
+        shared.gui.windows.push(GuestWindow { hwnd: 0x10, class: "Main".into(), wndproc: PROGRAM_PROC, visible: true, width: 400, height: 300, ..Default::default() });
+        shared.gui.windows.push(GuestWindow { hwnd: 0x12, parent: 0x10, class: "Scintilla".into(), style: WS_CHILD, wndproc: PROGRAM_PROC, visible: true, ..Default::default() });
+        shared.gui.active_hwnd = 0x10;
+        shared.gui.focus_hwnd = 0x12;
+    }
+
+    #[test]
+    fn alt_f4_on_a_focused_child_closes_its_top_level_window() {
+        // #55: Notepad++'s focus is its Scintilla editor, which hands
+        // WM_SYSKEYDOWN to DefWindowProc. SC_CLOSE must go to the
+        // top-level window (posted, lParam 0), never to the child: a
+        // child's WM_CLOSE would destroy the editor under the program.
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, 0);
+        for (vk, down) in [(0x12, true), (0x73, true), (0x73, false), (0x12, false)] {
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None });
+        }
+        // Alt and F4 down: WM_SYSKEYDOWN, Alt's context bit (29) set and
+        // each key's scan code (0x38, 0x3E) in bits 16-23.
+        let first = fetch_message(&ctx, &mut program, 0, 0, 0, true, false).unwrap();
+        assert_eq!((first.hwnd, first.message, first.wparam, first.lparam), (0x12, WM_SYSKEYDOWN, 0x12, 0x2038_0001));
+        def_window_proc(&ctx, &mut program, 0x12, first.message, first.wparam, first.lparam);
+        let f4 = fetch_message(&ctx, &mut program, 0, 0, 0, true, false).unwrap();
+        assert_eq!((f4.hwnd, f4.message, f4.wparam, f4.lparam), (0x12, WM_SYSKEYDOWN, 0x73, 0x203E_0001));
+        def_window_proc(&ctx, &mut program, 0x12, f4.message, f4.wparam, f4.lparam);
+        assert!(program.sent.is_empty(), "nothing sent to the editor: {:x?}", program.sent);
+        // The program's queue: WM_SYSCOMMAND SC_CLOSE for the main window
+        // (posted, so before the keys' releases), then the releases.
+        let rest = take_all(&ctx, &mut program);
+        assert_eq!(
+            rest,
+            [(0x10, WM_SYSCOMMAND, SC_CLOSE, 0), (0x12, WM_SYSKEYUP, 0x73, 0xE03E_0001), (0x12, WM_SYSKEYUP, 0x12, 0xC038_0001)]
+        );
+        // The main window's procedure hands SC_CLOSE on: WM_CLOSE to it.
+        def_window_proc(&ctx, &mut program, 0x10, WM_SYSCOMMAND, SC_CLOSE, 0);
+        assert_eq!(program.sent, [(0x10, WM_CLOSE, 0, 0)]);
+        assert!(is_window(&ctx, 0x12), "the editor is still there");
+    }
+
+    #[test]
+    fn alt_f4_does_not_close_a_window_whose_class_has_no_close() {
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, CS_NOCLOSE);
+        def_window_proc(&ctx, &mut program, 0x12, WM_SYSKEYDOWN, 0x73, 0x203E_0001);
+        assert!(take_all(&ctx, &mut program).is_empty());
+        // F10 then F4 (WM_SYSKEYDOWN without Alt's bit): no close either.
+        let ctx = ApiContext::default();
+        main_window_with_editor(&ctx, 0);
+        def_window_proc(&ctx, &mut program, 0x12, WM_SYSKEYDOWN, 0x73, 0x003E_0001);
+        assert!(take_all(&ctx, &mut program).is_empty());
+        assert!(program.sent.is_empty());
+    }
+
+    #[test]
+    fn key_messages_carry_the_scan_code_and_ctrl_letters_their_control_character() {
+        // #34: Qt looks its key map up by the scan code in lParam and asks
+        // GetKeyState(VK_LCONTROL) whether Ctrl is held. Ctrl+S as the
+        // keyboard gives it (WM_CHAR 0x13), and an arrow key (extended).
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, 0);
+        for (vk, down, ch) in [(0x11, true, None), (0x53, true, Some(0x13)), (0x53, false, None), (0x11, false, None), (0x25, true, None)] {
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch });
+        }
+        let mut seen = Vec::new();
+        while let Some(m) = fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYUP, true, false) {
+            let lctrl = dispatch(&ctx, &mut program, &ImportName::ByName("GetKeyState".into()), &[0xA2], 0).unwrap().value & 0x8000 != 0;
+            seen.push((m.message, m.wparam, m.lparam, lctrl));
+        }
+        assert_eq!(
+            seen,
+            [
+                (WM_KEYDOWN, 0x11, 0x001D_0001, true),
+                (WM_KEYDOWN, 0x53, 0x001F_0001, true),
+                (WM_KEYUP, 0x53, 0xC01F_0001, true),
+                (WM_KEYUP, 0x11, 0xC01D_0001, false),
+                (WM_KEYDOWN, 0x25, 0x014B_0001, false),
+            ]
+        );
+        // The S's character waits for TranslateMessage, with its lParam.
+        let chars: Vec<(u32, u32, u32)> = ctx.shared.borrow().gui.pending_chars.iter().map(|m| (m.message, m.wparam, m.lparam)).collect();
+        assert_eq!(chars, [(WM_CHAR, 0x13, 0x001F_0001)]);
+        // MapVirtualKey agrees with the lParam.
+        assert_eq!(key_lparam(0x53) >> 16 & 0xFF, crate::win32::xp_user::scan_of(0x53));
+    }
+
+    #[test]
+    fn get_key_state_answers_as_windows_does_for_each_side() {
+        // #34: Qt tests GetKeyState(VK_LCONTROL) & 0x80. Windows gives a
+        // held key as the SHORT 0xFF80 (bit 0 when toggled), so both 0x80
+        // and 0x8000 are set; the right-hand keys are up when the left
+        // ones (the only ones OTW's keyboard gives) are held.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        ctx.shared.borrow_mut().gui.keys[0x11] = 0x81;
+        ctx.shared.borrow_mut().gui.keys[0x12] = 0x80;
+        ctx.shared.borrow_mut().gui.async_keys[0x11] = 0x81;
+        let mut call = |name: &str, vk: u32| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), &[vk], 0).unwrap().value;
+        assert_eq!(call("GetKeyState", 0x11), 0xFFFF_FF81);
+        assert_eq!(call("GetKeyState", 0xA2), 0xFFFF_FF81, "VK_LCONTROL");
+        assert_eq!(call("GetKeyState", 0xA3), 0, "VK_RCONTROL");
+        assert_eq!(call("GetKeyState", 0xA4), 0xFFFF_FF80, "VK_LMENU");
+        assert_eq!(call("GetKeyState", 0xA5), 0, "VK_RMENU: no AltGr");
+        assert_eq!(call("GetKeyState", 0x41), 0);
+        assert_eq!(call("GetAsyncKeyState", 0xA2), 0xFFFF_8000);
+        assert_eq!(call("GetKeyboardState", 0x2000), 1);
+        let keys = memory.read_bytes(0x2000, 256).unwrap();
+        assert_eq!((keys[0xA2], keys[0xA3], keys[0xA4], keys[0xA5]), (0x81, 0, 0x80, 0));
     }
 }
