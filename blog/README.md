@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A full drive C: that couldn't take a smaller file: copy-on-write replacement, an update that checks first, and growing FAT32 in place](2026-12-04-a-full-drive-c.md) (#125)
 - [Double-free? An int3 in mozjemalloc, and a blocking UnregisterWaitEx that stopped blocking the second time it was called](2026-12-04-unregister-wait-made-again.md) (#124)
 - [A publish that was never made: a helper process's firewall change, and a counter shared by every drive](2026-12-04-a-publish-that-was-never-made.md) (#123)
 - [Whose changes are these? A per-thread "don't save" flag that outlived the per-thread registry](2026-12-04-read-only-belongs-to-the-data.md) (#121)
