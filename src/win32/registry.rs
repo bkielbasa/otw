@@ -26,7 +26,7 @@ use crate::platform::prelude::*;
 use std::{
     cell::RefCell,
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -312,6 +312,15 @@ pub fn generation() -> u64 {
 
 /// Bumped whenever a process writes a shared subtree to drive C:.
 static SHARED_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// By registry file: how many times a shared subtree was written to it
+/// (a tree's shared subtrees are taken from its file again only when that
+/// file's moved, not when another drive's did).
+static FILE_GENERATIONS: std::sync::Mutex<std::collections::BTreeMap<PathBuf, u64>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// How many times a shared subtree was written to registry file `file`.
+fn file_generation(file: &Path) -> u64 {
+    FILE_GENERATIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(file).copied().unwrap_or(0)
+}
 /// Held while a shared subtree is merged into the registry file.
 static PUBLISHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -418,9 +427,10 @@ impl Registry {
             dirty: false,
             saved: Instant::now(),
             shared_dirty: false,
-            synced: shared_generation(),
+            synced: 0,
             transactions: Transactions::default(),
         };
+        registry.synced = file_generation(&registry.file);
         match std::fs::read(&registry.file) {
             Ok(text) => registry.root = parse(&String::from_utf8_lossy(&text)),
             Err(_) => {
@@ -570,8 +580,10 @@ impl Registry {
     /// Take the shared subtrees from drive C: when another process
     /// changed them since this tree last did.
     fn sync_shared(&mut self) {
-        let generation = shared_generation();
-        if self.synced == generation {
+        let generation = file_generation(&self.file);
+        // A change of this tree's not on the drive yet stays (it is
+        // published next).
+        if self.synced == generation || self.shared_dirty {
             return;
         }
         self.synced = generation;
@@ -587,17 +599,18 @@ impl Registry {
 
     /// Put this tree's shared subtrees on drive C: (merged into the file
     /// as it is there, so other processes' unsaved changes are not
-    /// written over), for other processes to take.
+    /// written over), for other processes to take. Whatever thread asks,
+    /// a helper process's too (#123): the tree is every process's of the
+    /// drive, and only the shared subtrees go to the file. What could not
+    /// be written stays to be published (`shared_dirty`).
     fn publish_shared(&mut self) {
-        self.shared_dirty = false;
-        if READ_ONLY.with(|r| r.get()) {
-            return;
-        }
         let _guard = PUBLISHING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Ok(text) = std::fs::read(&self.file) else {
             // No file yet: all of this tree goes there.
-            self.save();
-            self.synced = SHARED_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            self.write();
+            if !self.dirty {
+                self.published();
+            }
             return;
         };
         let mut disk = parse(&String::from_utf8_lossy(&text));
@@ -606,8 +619,18 @@ impl Registry {
             replace_subtree(&mut disk, &path, self.root.find(&path));
         }
         if std::fs::write(&self.file, format(&disk)).is_ok() {
-            self.synced = SHARED_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            self.published();
         }
+    }
+
+    /// The shared subtrees on drive C: are this tree's now.
+    fn published(&mut self) {
+        self.shared_dirty = false;
+        SHARED_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut generations = FILE_GENERATIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let generation = generations.entry(self.file.clone()).or_default();
+        *generation += 1;
+        self.synced = *generation;
     }
 
     /// Save now and then while keys are being written.
@@ -2005,7 +2028,7 @@ mod tests {
             dirty: true,
             saved: Instant::now(),
             shared_dirty: false,
-            synced: shared_generation(),
+            synced: 0,
             transactions: Transactions::default(),
         };
         for file in &files {
@@ -2109,7 +2132,7 @@ mod tests {
         assert!(first.shared_dirty);
         first.publish_shared();
         assert!(!first.shared_dirty);
-        assert_eq!(first.synced, shared_generation());
+        assert_eq!(first.synced, file_generation(&file));
         // The second takes it (keeping its own change), and saving keeps it.
         second.sync_shared();
         assert!(second.root.find(&rules).and_then(|k| k.value("R1")).is_some());
@@ -2118,6 +2141,73 @@ mod tests {
         let disk = parse(&String::from_utf8_lossy(&std::fs::read(&file).unwrap()));
         assert!(disk.find(&rules).and_then(|k| k.value("R1")).is_some());
         assert!(disk.find(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Second")).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #123: a helper process's host thread (read-only) changing a shared
+    /// subtree publishes it like any other: another drive's publish
+    /// afterwards does not take it back, and other processes see it.
+    #[test]
+    fn a_read_only_threads_shared_change_is_published_and_kept() {
+        let dir = std::env::temp_dir().join(format!("otw-registry-shared-read-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("C")).unwrap();
+        std::fs::create_dir_all(dir.join("D")).unwrap();
+        let file = dir.join("C/REGISTRY.REG");
+        let mut registry = Registry::load(file.clone());
+        registry.save();
+        let rules = split(&format!("{}\\FirewallRules", SHARED[0]));
+        let firewall = shared_generation();
+        let mut registry = std::thread::spawn(move || {
+            set_read_only();
+            registry.root.create(&rules);
+            registry.root.find_mut(&rules).unwrap().set_value("Helper", REG_SZ, sz(b"v2.10|Action=Block|"));
+            registry.changed(&rules);
+            registry.publish_shared();
+            registry
+        })
+        .join()
+        .unwrap();
+        let rules = split(&format!("{}\\FirewallRules", SHARED[0]));
+        // On the drive, for every process (and their firewall caches).
+        let disk = parse(&String::from_utf8_lossy(&std::fs::read(&file).unwrap()));
+        assert!(disk.find(&rules).and_then(|k| k.value("Helper")).is_some(), "published");
+        assert!(shared_generation() > firewall);
+        // Another drive publishes its own shared subtree.
+        let mut other = Registry::load(dir.join("D/REGISTRY.REG"));
+        other.root.create(&rules);
+        other.changed(&rules);
+        other.publish_shared();
+        registry.sync_shared();
+        assert!(registry.root.find(&rules).and_then(|k| k.value("Helper")).is_some(), "kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #123: a shared change not on the drive yet (its publish failed) is
+    /// not replaced by what is there.
+    #[test]
+    fn an_unpublished_shared_change_is_not_synced_over() {
+        let dir = std::env::temp_dir().join(format!("otw-registry-shared-unpublished-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("REGISTRY.REG");
+        let mut first = Registry::load(file.clone());
+        first.save();
+        let mut second = Registry::load(file.clone());
+        let rules = split(&format!("{}\\FirewallRules", SHARED[0]));
+        // The first's change is still only in memory.
+        first.root.create(&rules);
+        first.root.find_mut(&rules).unwrap().set_value("Mine", REG_SZ, sz(b"x"));
+        first.changed(&rules);
+        assert!(first.shared_dirty);
+        // The second publishes meanwhile.
+        second.root.create(&rules);
+        second.root.find_mut(&rules).unwrap().set_value("Theirs", REG_SZ, sz(b"y"));
+        second.changed(&rules);
+        second.publish_shared();
+        first.sync_shared();
+        assert!(first.root.find(&rules).and_then(|k| k.value("Mine")).is_some());
+        assert!(first.shared_dirty, "still to be published");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
