@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# Shared host-toolchain helpers for macOS (Darwin) and Linux:
+#   ensure_llvm_mingw   locates or downloads mstorsjo/llvm-mingw into
+#                       $OTW_TOOLCHAIN_DIR and exports MINGW and PATH.
+#   ensure_cmake_ninja  locates or downloads portable CMake and Ninja into
+#                       $OTW_TOOLCHAIN_DIR/bin and exports PATH.
+#
+# Set OTW_LLVM_MINGW to use a specific llvm-mingw checkout, OTW_TOOLCHAIN_DIR
+# to relocate the cache (default ~/.local/share/otw-toolchain), or
+# OTW_NO_FETCH=1 to forbid network downloads (returns 2 when missing).
+
+OTW_TOOLCHAIN_DIR="${OTW_TOOLCHAIN_DIR:-$HOME/.local/share/otw-toolchain}"
+
+otw_prepend_path() {
+  local dir="$1"
+  [[ -d "$dir" ]] || return 0
+  case ":$PATH:" in
+    *":$dir:"*) ;;
+    *) export PATH="$dir:$PATH" ;;
+  esac
+}
+
+find_llvm_mingw() {
+  if [[ -n "${OTW_LLVM_MINGW:-}" ]]; then
+    printf '%s\n' "$OTW_LLVM_MINGW"
+    return 0
+  fi
+  local found="" candidate
+  for candidate in "$OTW_TOOLCHAIN_DIR"/llvm-mingw-*; do
+    if [[ -d "$candidate" ]]; then
+      found="$candidate"
+    fi
+  done
+  if [[ -n "$found" ]]; then
+    printf '%s\n' "$found"
+  fi
+}
+
+llvm_mingw_asset_suffix() {
+  local os arch
+  os="$(uname -s)"
+  arch="$(uname -m)"
+  case "$os:$arch" in
+    Darwin:*)
+      printf '%s\n' "ucrt-macos-universal.tar.xz"
+      ;;
+    Linux:aarch64 | Linux:arm64)
+      printf '%s\n' "ucrt-ubuntu-22.04-aarch64.tar.xz"
+      ;;
+    Linux:x86_64)
+      printf '%s\n' "ucrt-ubuntu-22.04-x86_64.tar.xz"
+      ;;
+    *)
+      echo "unsupported host $os/$arch for llvm-mingw auto-fetch" >&2
+      return 2
+      ;;
+  esac
+}
+
+ensure_llvm_mingw() {
+  MINGW="$(find_llvm_mingw)"
+  if [[ -z "$MINGW" || ! -x "$MINGW/bin/aarch64-w64-mingw32-clang" || ! -x "$MINGW/bin/x86_64-w64-mingw32-clang" ]]; then
+    if [[ "${OTW_NO_FETCH:-0}" == 1 ]]; then
+      echo "llvm-mingw not found in $OTW_TOOLCHAIN_DIR (unset OTW_NO_FETCH to download it)" >&2
+      return 2
+    fi
+    local suffix api_json="" url="" fallback_tag
+    suffix="$(llvm_mingw_asset_suffix)" || return 2
+    api_json="$(curl -fsSL https://api.github.com/repos/mstorsjo/llvm-mingw/releases/latest 2>/dev/null || true)"
+    if [[ -n "$api_json" ]]; then
+      url="$(printf '%s\n' "$api_json" |
+        grep -o "\"browser_download_url\": *\"[^\"]*${suffix}\"" |
+        head -n 1 |
+        sed 's/.*"browser_download_url": *"//;s/"$//' || true)"
+    fi
+    if [[ -z "$url" ]]; then
+      fallback_tag="${OTW_LLVM_MINGW_TAG:-20261202}"
+      url="https://github.com/mstorsjo/llvm-mingw/releases/download/${fallback_tag}/llvm-mingw-${fallback_tag}-${suffix}"
+    fi
+    mkdir -p "$OTW_TOOLCHAIN_DIR"
+    echo "==> fetching $url" >&2
+    curl -fL "$url" | tar -xJ -C "$OTW_TOOLCHAIN_DIR"
+    MINGW="$(find_llvm_mingw)"
+  fi
+  if [[ -z "$MINGW" || ! -d "$MINGW/bin" ]]; then
+    echo "llvm-mingw installation in $OTW_TOOLCHAIN_DIR is incomplete" >&2
+    return 2
+  fi
+  otw_prepend_path "$MINGW/bin"
+  export MINGW
+}
+
+ensure_cmake_ninja() {
+  otw_prepend_path "$OTW_TOOLCHAIN_DIR/bin"
+  if command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ "${OTW_NO_FETCH:-0}" == 1 ]]; then
+    echo "cmake/ninja not found (unset OTW_NO_FETCH to download portable copies)" >&2
+    return 2
+  fi
+
+  local os arch
+  os="$(uname -s)"
+  arch="$(uname -m)"
+  [[ "$arch" == arm64 ]] && arch=aarch64
+  mkdir -p "$OTW_TOOLCHAIN_DIR/bin"
+
+  if ! command -v cmake >/dev/null 2>&1; then
+    local cmake_ver="${OTW_CMAKE_VERSION:-3.31.6}" cmake_dir="" cmake_bin=""
+    case "$os:$arch" in
+      Darwin:*)
+        cmake_dir="cmake-${cmake_ver}-macos-universal"
+        cmake_bin="$OTW_TOOLCHAIN_DIR/$cmake_dir/CMake.app/Contents/bin/cmake"
+        ;;
+      Linux:aarch64)
+        cmake_dir="cmake-${cmake_ver}-linux-aarch64"
+        cmake_bin="$OTW_TOOLCHAIN_DIR/$cmake_dir/bin/cmake"
+        ;;
+      Linux:x86_64)
+        cmake_dir="cmake-${cmake_ver}-linux-x86_64"
+        cmake_bin="$OTW_TOOLCHAIN_DIR/$cmake_dir/bin/cmake"
+        ;;
+      *)
+        echo "unsupported host $os/$arch for portable CMake" >&2
+        return 2
+        ;;
+    esac
+    if [[ ! -x "$cmake_bin" ]]; then
+      local cmake_url="https://github.com/Kitware/CMake/releases/download/v${cmake_ver}/${cmake_dir}.tar.gz"
+      echo "==> fetching $cmake_url" >&2
+      curl -fL "$cmake_url" | tar -xz -C "$OTW_TOOLCHAIN_DIR"
+    fi
+    ln -sf "$cmake_bin" "$OTW_TOOLCHAIN_DIR/bin/cmake"
+  fi
+
+  if ! command -v ninja >/dev/null 2>&1; then
+    local ninja_ver="${OTW_NINJA_VERSION:-1.12.1}" ninja_zip=""
+    case "$os:$arch" in
+      Darwin:*) ninja_zip="ninja-mac.zip" ;;
+      Linux:aarch64) ninja_zip="ninja-linux-aarch64.zip" ;;
+      Linux:x86_64) ninja_zip="ninja-linux.zip" ;;
+      *)
+        echo "unsupported host $os/$arch for portable Ninja" >&2
+        return 2
+        ;;
+    esac
+    local ninja_url="https://github.com/ninja-build/ninja/releases/download/v${ninja_ver}/${ninja_zip}"
+    local tmp_zip
+    tmp_zip="$(mktemp "${TMPDIR:-/tmp}/otw-ninja.XXXXXX")"
+    echo "==> fetching $ninja_url" >&2
+    curl -fL "$ninja_url" -o "$tmp_zip"
+    python3 -I -c '
+import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as zf:
+    data = zf.read("ninja")
+out = sys.argv[2]
+with open(out, "wb") as fh:
+    fh.write(data)
+os.chmod(out, 0o755)
+' "$tmp_zip" "$OTW_TOOLCHAIN_DIR/bin/ninja"
+    rm -f "$tmp_zip"
+  fi
+
+  otw_prepend_path "$OTW_TOOLCHAIN_DIR/bin"
+}

@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Run cargo with the x86 backend's build-time toolchain configured.
+# Run cargo with the host backend's build-time toolchain configured.
 #
-# Unicorn's bindings need libclang, and its CMake build prefers ninja. When a
-# Python environment with the `libclang`, `cmake`, and `ninja` packages is
-# available, use it automatically. Callers can still override PATH,
-# LIBCLANG_PATH, and BINDGEN_EXTRA_CLANG_ARGS themselves.
+# Unicorn's bindings need libclang, and its CMake build uses cmake and ninja.
+# When a Python environment with `libclang` (and optionally `cmake`/`ninja`)
+# is available, use it; otherwise ensure_cmake_ninja provides portable copies
+# from $OTW_TOOLCHAIN_DIR/bin. Callers can still override PATH, LIBCLANG_PATH,
+# and BINDGEN_EXTRA_CLANG_ARGS themselves.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/toolchain.sh
+source "$ROOT/scripts/toolchain.sh"
 
 # A previous build may have configured Unicorn's CMake with tools from a
 # temporary Python environment. If that environment disappears, the cached
@@ -52,6 +55,8 @@ if [[ -n "$python" ]]; then
     export LIBCLANG_PATH
   fi
 fi
+
+ensure_cmake_ninja || true
 
 if [[ -z "${LIBCLANG_PATH:-}" ]]; then
   for clang_lib in \

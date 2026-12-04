@@ -1,53 +1,88 @@
 #!/usr/bin/env bash
 # Build the App Center (apps/app-center) as Windows programs for OTW:
-# apps/app-center/target/x86_64-pc-windows-gnullvm/release/*.exe.
+# apps/app-center/target/{x86_64,aarch64}-pc-windows-gnullvm/release/*.exe.
 #
-# It needs the Rust target x86_64-pc-windows-gnullvm and an llvm-mingw
-# toolchain (the linker, and the C compiler the TLS library needs):
-# OTW_LLVM_MINGW names its directory, else the newest
-# ~/.local/share/otw-toolchain/llvm-mingw-* is used. With --fetch, both
-# are installed first when missing (rustup, and llvm-mingw from
-# github.com/mstorsjo/llvm-mingw, into ~/.local/share/otw-toolchain).
-# Exits 2 when the toolchain is missing (make image goes on without it).
+# ARCH defaults to the host architecture (x86_64 or aarch64). Uses
+# scripts/toolchain.sh to locate or auto-fetch llvm-mingw unless --no-fetch
+# or OTW_NO_FETCH=1 is set. Builds with an installed rustup target when
+# present, or -Z build-std=std,panic_unwind when rust-src is installed
+# (e.g. Homebrew Rust). Exits 2 when the toolchain is unavailable.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGET=x86_64-pc-windows-gnullvm
-TOOLS="$HOME/.local/share/otw-toolchain"
+# shellcheck source=scripts/toolchain.sh
+source "$ROOT/scripts/toolchain.sh"
 
-find_mingw() {
-  if [[ -n "${OTW_LLVM_MINGW:-}" ]]; then
-    echo "$OTW_LLVM_MINGW"
-  else
-    ls -d "$TOOLS"/llvm-mingw-* 2>/dev/null | sort | tail -1
-  fi
-}
+ARCH="${ARCH:-$(uname -m)}"
+[[ "$ARCH" == arm64 ]] && ARCH=aarch64
+case "$ARCH" in
+  x86_64)
+    TARGET=x86_64-pc-windows-gnullvm
+    TRIPLE=x86_64-w64-mingw32
+    TARGET_UPPER=X86_64_PC_WINDOWS_GNULLVM
+    ;;
+  aarch64)
+    TARGET=aarch64-pc-windows-gnullvm
+    TRIPLE=aarch64-w64-mingw32
+    TARGET_UPPER=AARCH64_PC_WINDOWS_GNULLVM
+    ;;
+  *)
+    echo "unsupported ARCH=$ARCH (expected x86_64 or aarch64)" >&2
+    exit 1
+    ;;
+esac
 
-if [[ "${1:-}" == --fetch ]]; then
-  rustup target list --installed | grep -qx "$TARGET" || rustup target add "$TARGET"
-  if [[ -z "$(find_mingw)" ]]; then
-    url=$(curl -fsSL https://api.github.com/repos/mstorsjo/llvm-mingw/releases/latest |
-      grep -o '"browser_download_url": "[^"]*ucrt-ubuntu-[^"]*x86_64\.tar\.xz"' | head -1 | cut -d'"' -f4)
-    mkdir -p "$TOOLS"
-    echo "==> fetching $url"
-    curl -fsSL "$url" | tar -xJ -C "$TOOLS"
-  fi
-  shift
-fi
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --fetch)
+      OTW_NO_FETCH=0
+      shift
+      ;;
+    --no-fetch)
+      OTW_NO_FETCH=1
+      shift
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
 
-MINGW="$(find_mingw)"
-if ! command -v rustup >/dev/null 2>&1 || ! rustup target list --installed | grep -qx "$TARGET" || [[ -z "$MINGW" || ! -x "$MINGW/bin/x86_64-w64-mingw32-clang" ]]; then
-  echo "no Windows toolchain for the App Center (scripts/build-app-center.sh --fetch installs one)" >&2
+if ! ensure_llvm_mingw || [[ ! -x "$MINGW/bin/${TRIPLE}-clang" ]]; then
+  echo "no Windows llvm-mingw toolchain for $ARCH App Center" >&2
   exit 2
 fi
 
-export PATH="$MINGW/bin:$PATH"
-export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
-export CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang
-export AR_x86_64_pc_windows_gnullvm=llvm-ar
+extra_cargo_flags=()
+if [[ -n "${CARGO_BUILD_FLAGS:-}" ]]; then
+  read -ra extra_cargo_flags <<<"$CARGO_BUILD_FLAGS"
+fi
+
+target_underscores="${TARGET//-/_}"
+export "CARGO_TARGET_${TARGET_UPPER}_LINKER=${TRIPLE}-clang"
+export "CC_${target_underscores}=${TRIPLE}-clang"
+export "AR_${target_underscores}=llvm-ar"
+export WINDRES="${WINDRES:-${TRIPLE}-windres}"
+
+sysroot="$(rustc --print sysroot)"
+if [[ ! -d "$sysroot/lib/rustlib/$TARGET" ]] && command -v rustup >/dev/null 2>&1 && [[ "${OTW_NO_FETCH:-0}" != 1 ]]; then
+  rustup target list --installed | grep -qx "$TARGET" || rustup target add "$TARGET" || true
+fi
+
 cd "$ROOT/apps/app-center"
-cargo build --release --target "$TARGET" "$@"
-# Rust's unwinding (panics) is llvm-mingw's libunwind.dll: it goes with
-# the programs.
-cp "$MINGW/x86_64-w64-mingw32/bin/libunwind.dll" "$ROOT/apps/app-center/target/$TARGET/release/"
+if [[ -d "$sysroot/lib/rustlib/$TARGET" ]]; then
+  cargo build --release --target "$TARGET" --bins ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"} "$@"
+elif [[ -d "$sysroot/lib/rustlib/src/rust/library" ]]; then
+  RUSTC_BOOTSTRAP=1 cargo build --release \
+    -Z build-std=std,panic_unwind \
+    --target "$TARGET" \
+    --bins \
+    ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"} "$@"
+else
+  echo "no Rust target $TARGET or rust-src for the App Center" >&2
+  exit 2
+fi
+
+# Rust's unwinding (panics) uses llvm-mingw's libunwind.dll alongside the binaries.
+cp "$MINGW/$TRIPLE/bin/libunwind.dll" "$ROOT/apps/app-center/target/$TARGET/release/"
 ls "$ROOT/apps/app-center/target/$TARGET/release/"*.exe

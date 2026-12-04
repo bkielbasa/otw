@@ -32,15 +32,17 @@ ARCH="${ARCH:-$(uname -m)}"
 case "$ARCH" in
   x86_64)
     UEFI_TARGET=x86_64-unknown-uefi
+    APP_TARGET=x86_64-pc-windows-gnullvm
     EFI_BOOT=BOOTX64.EFI
     IMAGE="${OS_IMAGE:-$OUT/otw.img}"
     default_app_center=1
     ;;
   aarch64)
     UEFI_TARGET=aarch64-unknown-uefi
+    APP_TARGET=aarch64-pc-windows-gnullvm
     EFI_BOOT=BOOTAA64.EFI
     IMAGE="${OS_IMAGE:-$OUT/otw-aarch64.img}"
-    default_app_center=0
+    default_app_center=1
     ;;
   *)
     echo "unsupported ARCH=$ARCH (expected x86_64 or aarch64)" >&2
@@ -90,7 +92,13 @@ partitions=("esp:OTW:40:$ESP")
 EXTRA="$OUT/extra"
 rm -rf "$EXTRA"
 mkdir -p "$EXTRA/OTW"
-cp "$ROOT"/binaries/guests/*.EXE "$EXTRA/OTW/"
+if [[ "$ARCH" == aarch64 ]]; then
+  echo "==> building ARM64 guest programs"
+  "$ROOT/scripts/build-arm64-guests.sh" "$OUT/guests-aarch64"
+  cp "$OUT/guests-aarch64"/*.EXE "$EXTRA/OTW/"
+else
+  cp "$ROOT"/binaries/guests/*.EXE "$EXTRA/OTW/"
+fi
 # The pinned set of free fonts standing in for Windows' (scripts/fonts.manifest,
 # docs/fonts.md) in C:\WINDOWS\FONTS, their licenses in its LICENSES folder:
 # committed in fonts/ (scripts/fetch-fonts.py re-creates it from the manifest).
@@ -107,14 +115,13 @@ if [[ -n "${OTW_IMAGE_EXTRA_FONT_DIRS:-}" ]]; then
     fi
   done
 fi
-# The App Center (apps/app-center), built for Windows when the toolchain
-# is there (scripts/build-app-center.sh --fetch installs it), in
+# The App Center (apps/app-center), built for Windows with llvm-mingw
+# (scripts/build-app-center.sh fetches it automatically), in
 # C:\Program Files\App Center with a shortcut on the desktop and in the
-# Start menu. OTW_APP_CENTER=0 leaves it out (the default on aarch64 until
-# native ARM64 Windows program execution lands).
+# Start menu. OTW_APP_CENTER=0 leaves it out.
 (cd "$ROOT" && scripts/cargo.sh build --quiet --no-default-features --features std ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"} --bin otw-disk)
-APPS="$ROOT/apps/app-center/target/x86_64-pc-windows-gnullvm/release"
-if [[ "${OTW_APP_CENTER:-$default_app_center}" != 0 ]] && "$ROOT/scripts/build-app-center.sh" >/dev/null; then
+APPS="$ROOT/apps/app-center/target/$APP_TARGET/release"
+if [[ "${OTW_APP_CENTER:-$default_app_center}" != 0 ]] && ARCH="$ARCH" "$ROOT/scripts/build-app-center.sh" >/dev/null; then
   # The shortcuts go where every user sees them (the public desktop, the
   # all-users Start Menu), and where a drive without accounts has them.
   SHARED_DESKTOP="$EXTRA/Users/Public/Desktop"
