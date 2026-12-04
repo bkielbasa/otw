@@ -87,9 +87,32 @@ fn capture_stdout_file(tag: &str, shared: &Rc<RefCell<SharedState>>) -> PathBuf 
     path
 }
 
+fn init_env() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+        std::env::set_var("OTW_PARALLEL_THREADS", "1");
+        if std::env::var_os("OTW_FONT_DIRS").is_none() {
+            let candidate_dirs: Vec<PathBuf> = [
+                repo_root().join("target/fonts"),
+                PathBuf::from("/System/Library/Fonts/Supplemental"),
+                PathBuf::from("/System/Library/Fonts"),
+                PathBuf::from("/usr/share/fonts"),
+                repo_root().join("binaries/fonts"),
+            ]
+            .into_iter()
+            .filter(|p| p.is_dir())
+            .collect();
+            if let Ok(joined) = std::env::join_paths(&candidate_dirs) {
+                std::env::set_var("OTW_FONT_DIRS", joined);
+            }
+        }
+    });
+}
+
 #[test]
 fn hello64_arm64_relocates_prints_and_shows_messagebox() {
-    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    init_env();
     let image = load_guest("HELLO64.EXE");
     assert_eq!(image.preferred_base, 0x1_4000_0000);
     assert_eq!(image.image_base, 0x0040_0000, "ARM64 PE32+ relocated below 4 GiB");
@@ -112,7 +135,7 @@ fn hello64_arm64_relocates_prints_and_shows_messagebox() {
 
 #[test]
 fn seh64_arm64_unwinds_software_and_hardware_exceptions() {
-    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    init_env();
     let image = load_guest("SEH64.EXE");
     let vm = Vm::new(image).expect("map SEH64.EXE");
     let result = vm.run().expect("run SEH64.EXE");
@@ -121,8 +144,7 @@ fn seh64_arm64_unwinds_software_and_hardware_exceptions() {
 
 #[test]
 fn threads64_arm64_runs_parallel_threads() {
-    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
-    std::env::set_var("OTW_PARALLEL_THREADS", "1");
+    init_env();
     let image = load_guest("THREADS64.EXE");
     let vm = Vm::new(image).expect("map THREADS64.EXE");
     let result = vm.run().expect("run THREADS64.EXE");
@@ -131,22 +153,7 @@ fn threads64_arm64_runs_parallel_threads() {
 
 #[test]
 fn gltri_and_fonts_arm64_render_frames() {
-    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
-    if std::env::var_os("OTW_FONT_DIRS").is_none() {
-        let candidate_dirs: Vec<PathBuf> = [
-            repo_root().join("target/fonts"),
-            PathBuf::from("/System/Library/Fonts/Supplemental"),
-            PathBuf::from("/System/Library/Fonts"),
-            PathBuf::from("/usr/share/fonts"),
-            repo_root().join("binaries/fonts"),
-        ]
-        .into_iter()
-        .filter(|p| p.is_dir())
-        .collect();
-        if let Ok(joined) = std::env::join_paths(&candidate_dirs) {
-            std::env::set_var("OTW_FONT_DIRS", joined);
-        }
-    }
+    init_env();
 
     // 1. GLTRI.EXE: OpenGL triangle & quads rendered via AAPCS64 float/double ABI.
     {
@@ -253,7 +260,7 @@ fn gltri_and_fonts_arm64_render_frames() {
 
 #[test]
 fn depnx_arm64_blocks_executing_heap_data() {
-    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    init_env();
     let depnx = load_guest("DEPNX.EXE");
     assert!(depnx.wants_dep());
     let vm = Vm::new(depnx).expect("map DEPNX.EXE");
@@ -263,7 +270,7 @@ fn depnx_arm64_blocks_executing_heap_data() {
 
 #[test]
 fn app_center_cli_arm64_prints_help() {
-    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    init_env();
     let dir = ensure_arm64_app_center();
     let exe_path = dir.join("app-center.exe");
     let exe_bytes = fs::read(&exe_path).expect("read app-center.exe");

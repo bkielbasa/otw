@@ -601,17 +601,17 @@ fn resume_belongs_here(state: &RunState<'_>, resume: &memory::Resume) -> bool {
 }
 
 fn parallel_threads() -> bool {
-    static PARALLEL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *PARALLEL.get_or_init(|| {
-        let on = std::env::var_os("OTW_PARALLEL_THREADS").is_some_and(|v| v != "0");
-        if on {
+    static ENABLE: std::sync::Once = std::sync::Once::new();
+    let on = std::env::var_os("OTW_PARALLEL_THREADS").is_some_and(|v| v != "0");
+    if on {
+        ENABLE.call_once(|| {
             unsafe extern "C" {
                 fn otw_set_parallel_cpus(parallel: i32);
             }
             unsafe { otw_set_parallel_cpus(1) };
-        }
-        on
-    })
+        });
+    }
+    on
 }
 
 struct HookEntry {
@@ -1679,31 +1679,38 @@ fn install_hooks<'a>(
             2 => {
                 let svc_addr = pc.wrapping_sub(4);
                 let insn = read_guest_u32(uc, svc_addr as u32).unwrap_or(0);
-                let imm16 = (insn >> 5) & 0xFFFF;
-                if imm16 == 1
-                    || svc_addr == SENTINEL_BASE as u64
+                if svc_addr == SENTINEL_BASE as u64
                     || svc_addr == YIELD_ADDRESS as u64
                     || svc_addr == THREAD_STOP as u64
                 {
                     let _ = uc.emu_stop();
                     return;
                 }
-                if imm16 == 0 && (THUNK_BASE as u64..thunk_end as u64).contains(&svc_addr) {
-                    dispatch_thunk(
-                        uc,
-                        &intr_state,
-                        &intr_iat,
-                        &intr_calls,
-                        svc_addr as u32,
-                        &mut last_pump,
-                        trace_api,
-                        &trace_filter,
-                        trace_results,
-                    );
-                    return;
-                }
                 if (insn & 0xFFE0_001F) == INSN_SVC_0 {
-                    let service = uc.reg_read(Reg::X8).unwrap_or(u64::MAX) as u32;
+                    let imm16 = (insn >> 5) & 0xFFFF;
+                    if imm16 == 1 {
+                        let _ = uc.emu_stop();
+                        return;
+                    }
+                    if imm16 == 0 && (THUNK_BASE as u64..thunk_end as u64).contains(&svc_addr) {
+                        dispatch_thunk(
+                            uc,
+                            &intr_state,
+                            &intr_iat,
+                            &intr_calls,
+                            svc_addr as u32,
+                            &mut last_pump,
+                            trace_api,
+                            &trace_filter,
+                            trace_results,
+                        );
+                        return;
+                    }
+                    let service = if imm16 >= 2 {
+                        imm16
+                    } else {
+                        uc.reg_read(Reg::X8).unwrap_or(u64::MAX) as u32
+                    };
                     match intr_calls.service_thunk(service) {
                         Some(thunk) => {
                             let _ = uc.reg_write(Reg::PC, thunk);
@@ -1900,12 +1907,12 @@ fn build<'a>(
     let image = process.main();
     let iat = &process.iat;
 
+    let parallel = parallel_threads();
     let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN)
         .map_err(|error| RunError::Unicorn("creating the ARM64 CPU", error))?;
     uc.reg_write(Reg::CPACR_EL1, CPACR_FPEN_ALL)
         .map_err(|error| RunError::Unicorn("enabling ARM64 FP/NEON", error))?;
 
-    let parallel = parallel_threads();
     let process_shared = ProcessShared::new(parallel);
     let _hold = super::lock::Hold::new(&process_shared.lock);
     let state = Rc::new(RefCell::new(RunState::new(process_shared.clone())));

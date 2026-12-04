@@ -106,7 +106,7 @@ impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RunError::Unicorn(operation, error) => {
-                write!(f, "x86 backend failed while {operation}: {error:?}")
+                write!(f, "CPU backend failed while {operation}: {error:?}")
             }
             RunError::Guest(message) => write!(f, "guest execution error: {message}"),
             RunError::NoExit => write!(f, "guest stopped without calling ExitProcess"),
