@@ -109,11 +109,11 @@ fn firefox_starts_without_new_missing_functions() {
     assert!(missed.is_empty(), "GetProcAddress missed: {missed:#?}");
 }
 
-/// What Firefox looks up at start (#108).
+/// What Firefox looks up at start (#108, and later in it: #114).
 const LOOKED_UP: &[&str] = &[
     "GetCurrentPackageId", "GetCurrentPackageFamilyName", "VirtualAlloc2", "ApiSetQueryApiSetPresence",
     "SetProcessDEPPolicy", "IsUserCetAvailableInEnvironment", "QueryInterruptTime", "PrefetchVirtualMemory",
     "GetCurrentThreadStackLimits", "SetProcessInformation", "BaseThreadInitThunk", "D3DKMTQueryStatistics",
     "CoIncrementMTAUsage", "GetPointerInfo", "GetPointerPenInfo", "IsWindowArranged", "MiniDumpWriteDump",
-    "getnameinfo", "SetInputScopes", "DllGetActivationFactory",
+    "getnameinfo", "SetInputScopes", "DllGetActivationFactory", "IsValidLocaleName", "FlsGetValue2",
 ];

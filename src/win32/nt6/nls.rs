@@ -32,6 +32,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "EnumTimeFormatsEx" => 4,
         "SetThreadDescription" | "GetThreadDescription" | "GetTempPath2W" => 2,
         "IsWow64Process2" => 3,
+        "IsValidLocaleName" => 1,
         _ => return None,
     })
 }
@@ -120,6 +121,19 @@ fn guest_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32
     va
 }
 
+/// Whether Windows knows a locale by `name` (case does not matter; ""
+/// is the invariant locale): CLDR's locales, as Windows 10 has them, with
+/// Windows' own sort orders and pseudo-locales (`locale_names`).
+pub fn is_valid_locale_name(name: &str) -> bool {
+    name.is_empty()
+        || super::locale_names::LOCALE_NAMES
+            .binary_search_by(|known| {
+                let known = known.bytes().map(|b| b.to_ascii_lowercase());
+                known.cmp(name.bytes().map(|b| b.to_ascii_lowercase()))
+            })
+            .is_ok()
+}
+
 /// Copy `text` out as a W function does: the length with the terminator,
 /// the length needed when there is no room, 0 when it does not fit.
 fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, buffer: u32, capacity: u32) -> u64 {
@@ -186,6 +200,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let asked = if p(0) != 0 { String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(0))) } else { String::new() };
             let resolved = if asked.is_empty() { "en-US".to_string() } else { asked };
             give_text(ctx, memory, &resolved, p(1), p(2))
+        }
+        "IsValidLocaleName" => {
+            // (name): one of the locales Windows knows, by name in any
+            // case; "" is the invariant locale. The last error stays.
+            if p(0) == 0 {
+                return Some(0);
+            }
+            let name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(0)));
+            u64::from(is_valid_locale_name(&name))
         }
         "GetNLSVersionEx" => {
             // (function, locale, NLSVERSIONINFOEX): its size stays, the
@@ -307,6 +330,36 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "GetCalendarInfoEx", &[0, 1, 0, 48 | CAL_RETURN_NUMBER as u64, 0, 0, 0x500]), 2);
         assert_eq!(m.read_u32(0x500), Some(2049));
         assert_eq!(call(&ctx, &mut m, "GetCalendarInfoEx", &[0, 1, 0, 33, 0x400, 64, 0]), 1, "no 13th month");
+    }
+
+    #[test]
+    fn the_locale_names_are_sorted_without_case() {
+        // `is_valid_locale_name` looks them up by binary search.
+        let names = super::super::locale_names::LOCALE_NAMES;
+        assert!(names.len() > 800);
+        assert!(names.windows(2).all(|w| w[0].to_ascii_lowercase() < w[1].to_ascii_lowercase()), "sorted, no duplicates");
+    }
+
+    #[test]
+    fn locale_names_windows_knows_are_valid() {
+        for name in ["en-US", "en", "EN-us", "de-DE", "pl-PL", "zh-CN", "zh-TW", "zh-Hans", "zh-Hant-HK", "sr-Latn-RS", "ca-ES-valencia", "es-419", "de-DE_phoneb", "qps-ploc", ""] {
+            assert!(is_valid_locale_name(name), "{name:?}");
+        }
+        for name in ["en_US", "en-XX", "xx", "english", "en-", "-US", "root", "und", "en-US "] {
+            assert!(!is_valid_locale_name(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn is_valid_locale_name_answers_without_touching_the_last_error() {
+        let (ctx, mut m) = x64();
+        ctx.shared.borrow_mut().last_error = 1234;
+        let _ = m.write_bytes(0x100, &wide("fr-CA"));
+        assert_eq!(call(&ctx, &mut m, "IsValidLocaleName", &[0x100]), 1);
+        let _ = m.write_bytes(0x100, &wide("fr_CA"));
+        assert_eq!(call(&ctx, &mut m, "IsValidLocaleName", &[0x100]), 0);
+        assert_eq!(call(&ctx, &mut m, "IsValidLocaleName", &[0]), 0, "no name");
+        assert_eq!(ctx.shared.borrow().last_error, 1234);
     }
 
     #[test]

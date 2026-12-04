@@ -32,6 +32,7 @@ mod geo;
 mod inet;
 mod iphlp;
 mod kernel;
+mod locale_names;
 mod net;
 mod nls;
 mod path;

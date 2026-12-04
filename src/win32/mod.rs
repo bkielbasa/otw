@@ -1936,7 +1936,7 @@ const NT_FOR_32_BIT: &[&str] = &[
 
 /// NT 6 functions (`nt6`) for 32-bit programs too.
 const NT6_FOR_32_BIT: &[&str] = &[
-    "GetVolumePathNameW", "CoInitializeSecurity",
+    "GetVolumePathNameW", "CoInitializeSecurity", "IsValidLocaleName",
     // WinINet's sessions (there are none: Firefox's installer's ping).
     "InternetOpenW", "InternetOpenA", "InternetConnectW", "InternetConnectA", "HttpOpenRequestW", "HttpOpenRequestA",
     "HttpSendRequestW", "HttpSendRequestA", "HttpQueryInfoW", "HttpQueryInfoA", "HttpAddRequestHeadersW", "HttpAddRequestHeadersA",

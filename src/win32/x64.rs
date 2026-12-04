@@ -513,6 +513,16 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
 
+    /// #114: what Firefox looks up with GetProcAddress later in its start.
+    #[test]
+    fn kernel32_has_what_firefox_looks_up_late() {
+        let ctx = ApiContext::default();
+        for (name, count) in [("IsValidLocaleName", 1), ("FlsGetValue2", 1)] {
+            assert_eq!(arg_count(&ctx, "KERNEL32.dll", &ImportName::ByName(name.into())), Some(count), "{name}");
+        }
+        assert!(crate::win32::native::kernel_native("FlsGetValue2").is_some(), "the program runs it itself");
+    }
+
     #[test]
     fn layouts_have_their_windows_sizes() {
         for (layout, x86, x64) in [

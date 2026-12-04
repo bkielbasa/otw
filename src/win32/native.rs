@@ -96,6 +96,18 @@ const TLS_GET: &[u8] = &[
     0xC3, // ret
 ];
 
+/// FlsGetValue2(index) (Windows 11 24H2): FlsGetValue that leaves the
+/// last error as it is, a bad index giving NULL.
+const FLS_GET2: &[u8] = &[
+    0x89, 0xC9, // mov ecx, ecx
+    0x83, 0xF9, 0x40, // cmp ecx, 64
+    0x73, 0x0A, // jae bad
+    0x65, 0x48, 0x8B, 0x04, 0xCD, 0x80, 0x14, 0x00, 0x00, // mov rax, gs:[rcx*8+0x1480]
+    0xC3, // ret
+    0x31, 0xC0, // bad: xor eax, eax
+    0xC3, // ret
+];
+
 const TLS_SET: &[u8] = &[
     0x89, 0xC9, // mov ecx, ecx
     0x83, 0xF9, 0x40, // cmp ecx, 64
@@ -323,6 +335,7 @@ pub fn kernel_native(name: &str) -> Option<Native> {
         "GetCurrentProcess" => (CURRENT_PROCESS, false),
         "GetProcessHeap" => (PROCESS_HEAP, false),
         "TlsGetValue" | "FlsGetValue" => (TLS_GET, false),
+        "FlsGetValue2" => (FLS_GET2, false),
         "TlsSetValue" | "FlsSetValue" => (TLS_SET, false),
         "EnterCriticalSection" | "RtlEnterCriticalSection" => (ENTER_CRITICAL_SECTION, true),
         "LeaveCriticalSection" | "RtlLeaveCriticalSection" => (LEAVE_CRITICAL_SECTION, true),
@@ -546,6 +559,18 @@ mod tests {
         assert_eq!(cpu.call("TlsGetValue", [64, 0, 0, 0]), Ran::Returned(0));
         assert_eq!(cpu.u32_at(TEB + 0x68), 87);
         assert_eq!(cpu.call("TlsSetValue", [100, 1, 0, 0]), Ran::Returned(0));
+    }
+
+    #[test]
+    fn fls_get_value2_leaves_the_last_error_alone() {
+        let mut cpu = Cpu::new(1);
+        let value = 0x0102_0304_0506_0708;
+        assert_eq!(cpu.call("FlsSetValue", [5, value, 0, 0]), Ran::Returned(1));
+        cpu.set_u32(TEB + 0x68, 99);
+        assert_eq!(cpu.call("FlsGetValue2", [0xFFFF_FFFF_0000_0005, 0, 0, 0]), Ran::Returned(value));
+        assert_eq!(cpu.u32_at(TEB + 0x68), 99, "a value found: the last error stays");
+        assert_eq!(cpu.call("FlsGetValue2", [64, 0, 0, 0]), Ran::Returned(0));
+        assert_eq!(cpu.u32_at(TEB + 0x68), 99, "a bad index: NULL, the last error still stays");
     }
 
     #[test]

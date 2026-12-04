@@ -620,6 +620,8 @@ pub fn tls64(ctx: &ApiContext, memory: &mut dyn GuestMemory, teb: u32, name: &st
             ctx.shared.borrow_mut().last_error = 0;
             Some(ApiOutcome::wide(value, count))
         }
+        // FlsGetValue2: the same without touching the last error.
+        "FlsGetValue2" => Some(ApiOutcome::wide(slot(teb).map_or(0, |at| memory.read_u64(at).unwrap_or(0)), count)),
         "TlsSetValue" | "FlsSetValue" => {
             let Some(at) = slot(teb) else { return invalid() };
             let _ = memory.write_u64(at, args.wide(1));
@@ -2709,6 +2711,10 @@ mod tests {
         tls64(&ctx, &mut memory, first, "TlsSetValue", &Args::new(vec![index as u64, value], true)).unwrap();
         assert_eq!(memory.read_u64(first + TEB_TLS_SLOTS + index * 8), Some(value));
         assert_eq!(tls64(&ctx, &mut memory, first, "FlsGetValue", &Args::new(vec![index as u64], true)).unwrap().wide, Some(value));
+        ctx.shared.borrow_mut().last_error = 99;
+        assert_eq!(tls64(&ctx, &mut memory, first, "FlsGetValue2", &Args::new(vec![index as u64], true)).unwrap().wide, Some(value));
+        assert_eq!(tls64(&ctx, &mut memory, first, "FlsGetValue2", &Args::new(vec![64], true)).unwrap().wide, Some(0));
+        assert_eq!(ctx.shared.borrow().last_error, 99, "FlsGetValue2 leaves the last error");
         assert_eq!(tls64(&ctx, &mut memory, second, "TlsGetValue", &Args::new(vec![index as u64], true)).unwrap().wide, Some(0));
         // A slot given back and taken again starts empty in every thread.
         memory.write_u64(second + TEB_TLS_SLOTS + index * 8, 5).unwrap();
