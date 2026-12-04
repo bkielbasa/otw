@@ -505,6 +505,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CryptAcquireContextW" | "CryptAcquireContextA" | "CryptCreateHash" | "CryptGetHashParam" => 5,
         "CryptHashData" | "CryptDuplicateHash" => 4,
+        "CryptGenRandom" => 3,
         "CryptReleaseContext" => 2,
         "CryptDestroyHash" => 1,
         _ => return None,
@@ -537,6 +538,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "CryptReleaseContext" => {
             if ctx.shared.borrow_mut().crypt.providers.remove(&args[0]).is_none() {
                 return fail(ERROR_INVALID_HANDLE);
+            }
+            ok(1)
+        }
+        // (provider, length, buffer): the system's random bytes (VLC's
+        // vlc_rand_bytes, for its random play order and its keys).
+        "CryptGenRandom" => {
+            if !ctx.shared.borrow().crypt.providers.contains_key(&args[0]) {
+                return fail(ERROR_INVALID_HANDLE);
+            }
+            let mut bytes = vec![0u8; args[1] as usize];
+            crate::win32::nt::fill_random(&mut bytes, args[2]);
+            if memory.write_bytes(args[2], &bytes).is_none() {
+                return fail(87); // ERROR_INVALID_PARAMETER
             }
             ok(1)
         }
@@ -658,6 +672,27 @@ mod tests {
         assert_eq!(call(&mut memory, "CryptHashData", &[hash, 0x200, 3, 0]), 0);
         assert_eq!(call(&mut memory, "CryptDestroyHash", &[hash]), 1);
         assert_eq!(call(&mut memory, "CryptCreateHash", &[provider, 0x1234, 0, 0, 0x104]), 0);
+        assert_eq!(call(&mut memory, "CryptReleaseContext", &[provider, 0]), 1);
+    }
+
+    #[test]
+    fn crypt_gen_random_fills_the_buffer_from_a_provider() {
+        // VLC's vlc_rand_bytes: CryptAcquireContext(CRYPT_VERIFYCONTEXT),
+        // CryptGenRandom, CryptReleaseContext.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch_for(&ctx, memory, "ADVAPI32.dll", name, args).unwrap().value;
+        assert_eq!(call(&mut memory, "CryptAcquireContextW", &[0x100, 0, 0, 1, 0xF000_0040]), 1);
+        let provider = memory.read_u32(0x100).unwrap();
+        let _ = memory.write_bytes(0x200, &[0; 64]);
+        assert_eq!(call(&mut memory, "CryptGenRandom", &[provider, 64, 0x200]), 1);
+        let first = memory.read_bytes(0x200, 64).unwrap();
+        assert_ne!(first, vec![0; 64], "random bytes, not zeros");
+        assert_eq!(call(&mut memory, "CryptGenRandom", &[provider, 64, 0x200]), 1);
+        assert_ne!(memory.read_bytes(0x200, 64).unwrap(), first, "different each time");
+        // Not a provider: ERROR_INVALID_HANDLE.
+        assert_eq!(call(&mut memory, "CryptGenRandom", &[0x1234, 8, 0x200]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, ERROR_INVALID_HANDLE);
         assert_eq!(call(&mut memory, "CryptReleaseContext", &[provider, 0]), 1);
     }
 
