@@ -542,3 +542,109 @@ fn the_committed_set_parses_and_stands_in_for_windows_fonts() {
         assert_eq!(db.faces[face].family, family, "{name}");
     }
 }
+
+/// The family of the font each glyph of linked text comes from.
+fn linked_families(db: &fonts::FontDb, face: &str, weight: i32, text: &str) -> (Linked, Vec<String>) {
+    let state = State::default();
+    let lf = logfont(face, weight, false);
+    let base = Font::realize_in(db, &state, &lf).unwrap();
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let linked = link_text(db, &state, &lf, &base, &units);
+    let families = linked.glyphs.iter().map(|g| linked.fonts[g.font].face.family.clone()).collect();
+    (linked, families)
+}
+
+#[test]
+fn a_latin_face_takes_chinese_korean_and_emoji_from_its_linked_fonts() {
+    // Selawik (Segoe UI) has 348 characters, Latin alone (#107).
+    let Some(dir) = fetched_fonts() else { return };
+    let db = fonts::FontDb::load(&[dir]);
+    let (linked, families) = linked_families(&db, "Segoe UI", 400, "Hi 中文 한국어 😀 жΣ");
+    let expected = [
+        "Selawik", "Selawik", "Selawik", // "Hi "
+        "Droid Sans Fallback", "Droid Sans Fallback", "Selawik", // "中文 "
+        "NanumGothic", "NanumGothic", "NanumGothic", "Selawik", // "한국어 "
+        "Noto Emoji", "Selawik", // "😀 ": one glyph for the pair
+        "DejaVu Sans", "DejaVu Sans", // Cyrillic, Greek
+    ];
+    assert_eq!(families, expected);
+    assert_eq!(linked.starts[10..12], [10, 12], "the emoji's pair is one glyph");
+    for (g, family) in linked.glyphs.iter().zip(&families) {
+        assert!(g.visible && g.glyph != 0, "{family}: a glyph");
+    }
+    // At the DC font's em, whatever each font's own cell.
+    assert!(linked.fonts.iter().all(|f| f.ppem == 16.0));
+    // Bold text links to the bold faces.
+    let (linked, _) = linked_families(&db, "Segoe UI", 700, "Aж");
+    assert_eq!(linked.fonts[linked.glyphs[1].font].face.full_name, "DejaVu Sans Bold");
+}
+
+#[test]
+fn a_cjk_face_takes_latin_from_liberation_sans() {
+    // Droid Sans Fallback (MS Gothic) has no Latin letters: FONTS.EXE's
+    // CJK lines lost their labels (#107).
+    let Some(dir) = fetched_fonts() else { return };
+    let db = fonts::FontDb::load(&[dir]);
+    let (linked, families) = linked_families(&db, "MS Gothic", 400, "Ab日本語한");
+    assert_eq!(&families[..2], ["Liberation Sans", "Liberation Sans"]);
+    assert_eq!(&families[2..5], ["Droid Sans Fallback"; 3]);
+    // Droid Sans Fallback's few Hangul syllables are passed over: Korean
+    // is Nanum Gothic's, whole.
+    assert_eq!(families[5], "NanumGothic");
+    assert!(linked.glyphs.iter().all(|g| g.glyph != 0));
+    // Korean's own face keeps what it has; emoji are linked.
+    let (_, families) = linked_families(&db, "Malgun Gothic", 400, "A한😀");
+    assert_eq!(families, ["NanumGothic", "NanumGothic", "Noto Emoji"]);
+}
+
+#[test]
+fn what_no_font_has_is_the_faces_missing_glyph_and_symbols_are_not_linked() {
+    let Some(dir) = fetched_fonts() else { return };
+    let db = fonts::FontDb::load(&[dir]);
+    // A private-use character: nobody's.
+    let (linked, families) = linked_families(&db, "Segoe UI", 400, "a\u{E123}b");
+    assert_eq!(families, ["Selawik"; 3]);
+    assert_eq!(linked.glyphs[1], LinkedGlyph { font: 0, glyph: 0, visible: true });
+    // A variation selector stays with the character before it, and is
+    // not drawn as a box: its font's empty glyph, or nothing.
+    let (linked, families) = linked_families(&db, "Segoe UI", 400, "\u{263A}\u{FE0F}");
+    assert_eq!(families[0], families[1]);
+    let selector = linked.glyphs[1];
+    assert!(!selector.visible || linked.fonts[selector.font].data.outline(selector.glyph).is_empty());
+    let (linked, _) = linked_families(&db, "Segoe UI", 400, "a\u{FE0F}");
+    assert!(!linked.glyphs[1].visible, "Selawik has no selector");
+    // Symbol's codes are not characters: nothing is linked to it.
+    let (linked, _) = linked_families(&db, "Symbol", 400, "a中");
+    assert_eq!(linked.fonts.len(), 1);
+    assert_eq!(linked.glyphs[1].glyph, 0);
+}
+
+#[test]
+fn linked_glyphs_are_laid_out_on_the_dc_fonts_baseline_with_their_own_advances() {
+    let Some(dir) = fetched_fonts() else { return };
+    let db = fonts::FontDb::load(&[dir]);
+    let (linked, _) = linked_families(&db, "Segoe UI", 400, "a中");
+    let attrs = DcAttrs::default();
+    let run = layout_linked(&linked.fonts, &attrs, 0, 0, &linked.glyphs, None, false);
+    let (a, han) = (linked.glyphs[0], linked.glyphs[1]);
+    let a_width = linked.fonts[0].advance(a.glyph);
+    let width = a_width + linked.fonts[han.font].advance(han.glyph);
+    let (left, top, right, bottom, baseline) = run.cell.unwrap();
+    let tm = linked.fonts[0].text_metrics();
+    assert_eq!((left, right, top, bottom, baseline), (0, width, 0, tm.height, tm.ascent));
+    // 中's outline is right of 'a', about an em (16 pixels) wide.
+    let xs: Vec<f32> = run.contours.iter().flatten().map(|p| p.0).filter(|&x| x >= a_width as f32).collect();
+    assert!(!xs.is_empty());
+    let span = xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min);
+    assert!(span > 10.0 && span < 17.0, "中 is {span} wide");
+    // lpDx per code unit: a surrogate pair's two make one glyph's.
+    assert_eq!(glyph_dx(&[5, 7, 3, 9], &[0, 1, 3], 4, false), [5, 10, 9]);
+    assert_eq!(glyph_dx(&[1, 2, 3, 4, 5, 6], &[0, 1], 3, true), [1, 2, 8, 10]);
+}
+
+#[test]
+fn only_text_past_latin_1_leaves_the_bitmap_faces() {
+    assert!(!beyond_bitmap(&"Caf\u{E9} \u{FF}".encode_utf16().collect::<Vec<_>>()));
+    assert!(beyond_bitmap(&"Segoe UI: \u{4E2D}".encode_utf16().collect::<Vec<_>>()));
+    assert!(beyond_bitmap(&"\u{2026}".encode_utf16().collect::<Vec<_>>()));
+}

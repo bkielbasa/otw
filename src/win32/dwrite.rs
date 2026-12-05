@@ -6,7 +6,9 @@
 //! rendering parameters, glyph-run analyses that draw glyphs into alpha
 //! textures, glyph outlines, and GDI interop for LOGFONTs. Of the
 //! interfaces added after Windows 7, IDWriteFactory2's glyph-run analysis
-//! (no colour glyphs, no system font fallback).
+//! (no colour glyphs) and its system font fallback (IDWriteFontFallback:
+//! the fonts a character the asked-for family lacks comes from, as GDI
+//! links them, `fontlink`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -43,6 +45,7 @@ enum Kind {
     Params,
     Analysis,
     Interop,
+    Fallback,
 }
 
 const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
@@ -139,10 +142,11 @@ fn methods(kind: Kind) -> &'static [&'static str] {
             "CreateFontFaceFromHdc",
             "CreateBitmapRenderTarget",
         ],
+        Kind::Fallback => &["MapCharacters"],
     }
 }
 
-const KINDS: [Kind; 13] = [
+const KINDS: [Kind; 14] = [
     Kind::Factory,
     Kind::Collection,
     Kind::Family,
@@ -156,6 +160,7 @@ const KINDS: [Kind; 13] = [
     Kind::Params,
     Kind::Analysis,
     Kind::Interop,
+    Kind::Fallback,
 ];
 
 fn prefix(kind: Kind) -> String {
@@ -195,6 +200,7 @@ fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Params => &["2f0da53a-2add-47cd-82ee-d9ec34688e75"],
         Kind::Analysis => &["7d97dbf7-e085-42d4-81e3-6a883bded118"],
         Kind::Interop => &["1edd9491-9853-4299-898f-6432983b6f3a"],
+        Kind::Fallback => &["efa008f9-f7a1-48bf-b05c-f224713cc0ff"],
     }
 }
 
@@ -227,6 +233,7 @@ enum Object {
     Params { gamma: f32, contrast: f32, cleartype: f32, geometry: u32, mode: u32 },
     Analysis { rendered: fonts::Rendered, aliased: bool },
     Interop,
+    Fallback,
 }
 
 impl Object {
@@ -245,6 +252,7 @@ impl Object {
             Object::Params { .. } => Kind::Params,
             Object::Analysis { .. } => Kind::Analysis,
             Object::Interop => Kind::Interop,
+            Object::Fallback => Kind::Fallback,
         }
     }
 }
@@ -278,6 +286,9 @@ fn trace() -> bool {
 pub fn arg_count(name: &str) -> Option<usize> {
     if name == "DWriteCreateFactory" {
         return Some(3);
+    }
+    if name == "DW_Fallback_MapCharacters" {
+        return Some(12);
     }
     name.starts_with("DW_").then_some(10)
 }
@@ -651,6 +662,95 @@ fn face_for_logfont(memory: &mut dyn GuestMemory, at: u32) -> Option<usize> {
     family.and_then(|f| db.best_match(f, if weight == 0 { 400 } else { weight }, 5, if italic { 2 } else { 0 }))
 }
 
+/// Up to `length` code units of a program's IDWriteTextAnalysisSource
+/// from `position` on: GetTextAtPosition (slot 3) as many times as it
+/// takes, each giving a pointer to its text and how many units there are.
+fn analysis_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u32, position: u32, length: u32) -> Vec<u16> {
+    const GET_TEXT_AT_POSITION: u32 = 3;
+    let table = if source == 0 { 0 } else { memory.read_u64(source).unwrap_or(0) as u32 };
+    let method = if table == 0 { 0 } else { memory.read_u64(table + GET_TEXT_AT_POSITION * 8).unwrap_or(0) as u32 };
+    if method == 0 {
+        return Vec::new();
+    }
+    let out = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
+    if out == 0 {
+        return Vec::new();
+    }
+    let length = length.min(1 << 16);
+    let mut text = Vec::new();
+    while (text.len() as u32) < length {
+        let at = position + text.len() as u32;
+        let _ = memory.write_bytes(out, &[0; 16]);
+        memory.call_guest_wide(method, &[source as u64, at as u64, out as u64, out as u64 + 8]);
+        let (va, count) = (memory.read_u64(out).unwrap_or(0) as u32, memory.read_u32(out + 8).unwrap_or(0));
+        let count = count.min(length - text.len() as u32);
+        if va == 0 || count == 0 {
+            break;
+        }
+        let units: Vec<u16> = memory.read_bytes(va, count as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        if units.is_empty() {
+            break;
+        }
+        text.extend(units);
+    }
+    ctx.shared.borrow_mut().heap.free(out);
+    text
+}
+
+/// IDWriteFontFallback::MapCharacters over `text`: how many code units
+/// from its start one font draws, and that font — the base family's face
+/// when it has the first character, else the first of the families linked
+/// to it (`fontlink`, as GDI links them) that has; None, for the run of
+/// characters no font has. No base family (or one not found) is Segoe
+/// UI's.
+pub(crate) fn map_characters(
+    db: &FontDb,
+    data: &dyn Fn(usize) -> std::sync::Arc<fonts::FaceData>,
+    family: &str,
+    weight: u32,
+    style: u32,
+    stretch: u32,
+    text: &[u16],
+) -> (u32, Option<usize>) {
+    let (weight, stretch) = (if weight == 0 { 400 } else { weight }, if stretch == 0 { 5 } else { stretch });
+    let face_of = |name: &str| db.family_index(name).and_then(|f| db.best_match(f, weight, stretch, style));
+    let base = face_of(family).or_else(|| face_of("Segoe UI"));
+    // The faces to try, in order, with the family each stands for.
+    let mut faces: Vec<(String, usize)> = Vec::new();
+    if let Some(base) = base {
+        let face = &db.faces[base];
+        faces.push((face.family.clone(), base));
+        for name in crate::win32::fontlink::links(&face.family, face.symbol) {
+            if let Some(linked) = face_of(name).filter(|&f| db.faces[f].family.eq_ignore_ascii_case(name)) {
+                faces.push((name.to_string(), linked));
+            }
+        }
+    }
+    let mut loaded: Vec<Option<std::sync::Arc<fonts::FaceData>>> = vec![None; faces.len()];
+    let mut pick = |code: u32| -> Option<usize> {
+        (0..faces.len()).find(|&k| {
+            let d = loaded[k].get_or_insert_with(|| data(faces[k].1));
+            crate::win32::fontlink::covers(&faces[k].0, d, code)
+        })
+    };
+    let points = crate::win32::fontlink::code_points(text);
+    let end = |i: usize| points.get(i + 1).map_or(text.len(), |p| p.0) as u32;
+    let first = points[0].1;
+    let chosen = if crate::win32::fontlink::invisible(first) { Some(0) } else { pick(first) };
+    let mut mapped = end(0);
+    for (i, &(_, code)) in points.iter().enumerate().skip(1) {
+        let this = if crate::win32::fontlink::invisible(code) && chosen.is_some() { chosen } else { pick(code) };
+        // A font's run goes on while it is the first to have each
+        // character (the base's characters stay the base's); no font's
+        // run while no font has them.
+        if this != chosen {
+            break;
+        }
+        mapped = end(i);
+    }
+    (mapped, chosen.and_then(|k| faces.get(k)).map(|f| f.1))
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = 10;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
@@ -796,7 +896,34 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             put_ptr(memory, out, 0);
             ok(DWRITE_E_NOCOLOR)
         }
-        (Object::Factory, "GetEudcFontCollection" | "GetSystemFontFallback" | "CreateFontFallbackBuilder") => {
+        (Object::Factory, "GetSystemFontFallback") => {
+            let fallback = singleton(ctx, memory, Object::Fallback);
+            put_ptr(memory, p(1), fallback);
+            ok(S_OK)
+        }
+        // ── System font fallback ──
+        (Object::Fallback, "MapCharacters") => {
+            // (source, position, length, base collection, base family,
+            // weight, style, stretch, &mapped length, &font, &scale)
+            let family = if p(5) != 0 { String::from_utf16_lossy(&unicode::read_wstr(memory, p(5))) } else { String::new() };
+            let text = analysis_text(ctx, memory, p(1), p(2), p(3));
+            if text.is_empty() {
+                put32(memory, p(9), 0);
+                put_ptr(memory, p(10), 0);
+                put32(memory, p(11), 1.0f32.to_bits());
+                return ok(if p(3) == 0 { S_OK } else { E_INVALIDARG });
+            }
+            let (mapped, face) = map_characters(db, &|face| face_data(ctx, db, face), &family, p(6), p(7), p(8), &text);
+            let font = face.map_or(0, |face| new_object(ctx, memory, Object::Font(face)));
+            if trace() {
+                eprintln!("[dwrite] MapCharacters {family:?} {:?}: {mapped} to {:?}", String::from_utf16_lossy(&text), face.map(|f| &db.faces[f].full_name));
+            }
+            put32(memory, p(9), mapped);
+            put_ptr(memory, p(10), font);
+            put32(memory, p(11), 1.0f32.to_bits());
+            ok(S_OK)
+        }
+        (Object::Factory, "GetEudcFontCollection" | "CreateFontFallbackBuilder") => {
             put_ptr(memory, p(1), 0);
             ok(E_NOTIMPL)
         }
@@ -1558,6 +1685,125 @@ mod tests {
         assert_eq!(slot("CreateGlyphRunAnalysis2"), 30);
         // No colour glyphs.
         assert_eq!(call(&mut memory, "DW_Factory_TranslateColorGlyphRun", &[factory, 0, 0, 0x400, 0, 0, 0, 0, 0x500]), DWRITE_E_NOCOLOR);
+    }
+
+    /// OTW's committed set of fonts.
+    fn committed_fonts() -> FontDb {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        assert!(dir.join("LICENSES").join("FONTS.TXT").is_file(), "no fonts in {}", dir.display());
+        FontDb::load(&[dir])
+    }
+
+    /// MapCharacters over the whole text: each run and its font's family.
+    fn runs(db: &FontDb, family: &str, text: &str) -> Vec<(String, Option<String>)> {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut at = 0;
+        let mut out = Vec::new();
+        while at < units.len() {
+            let (mapped, face) = map_characters(db, &|f| db.face_data(f), family, 400, 0, 5, &units[at..]);
+            assert!(mapped > 0, "progress at {at}");
+            out.push((String::from_utf16_lossy(&units[at..at + mapped as usize]), face.map(|f| db.faces[f].family.clone())));
+            at += mapped as usize;
+        }
+        out
+    }
+
+    #[test]
+    fn system_font_fallback_maps_each_run_to_the_first_font_that_has_it() {
+        // The same chain as GDI's SystemLink (#107).
+        let db = committed_fonts();
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(
+            runs(&db, "Segoe UI", "Hi 中文 한국어 😀"),
+            [
+                ("Hi ".into(), some("Selawik")),
+                ("中文".into(), some("Droid Sans Fallback")),
+                (" ".into(), some("Selawik")),
+                ("한국어".into(), some("NanumGothic")),
+                (" ".into(), some("Selawik")),
+                ("😀".into(), some("Noto Emoji")),
+            ]
+        );
+        // A CJK family: Latin from Liberation Sans; a run no font has.
+        assert_eq!(runs(&db, "MS Gothic", "日本ab")[1], ("ab".into(), some("Liberation Sans")));
+        assert_eq!(runs(&db, "Segoe UI", "\u{E123}\u{E124}a"), [("\u{E123}\u{E124}".into(), None), ("a".into(), some("Selawik"))]);
+        // No family named, or one not there: Segoe UI's chain.
+        assert_eq!(runs(&db, "", "a中"), [("a".into(), some("Selawik")), ("中".into(), some("Droid Sans Fallback"))]);
+        assert_eq!(runs(&db, "No Such Font", "中")[0].1, some("Droid Sans Fallback"));
+        // A variation selector stays with the character before it.
+        assert_eq!(runs(&db, "Segoe UI", "中\u{FE0F}a").len(), 2);
+    }
+
+    /// Memory with a program's IDWriteTextAnalysisSource: GetTextAtPosition
+    /// gives its text in chunks of at most `chunk` units.
+    struct Source {
+        memory: crate::win32::nt6::testing::Sparse,
+        text: u32,
+        length: u32,
+        chunk: u32,
+        calls: u32,
+    }
+
+    impl GuestMemory for Source {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            // GetTextAtPosition(this, position, &text, &length).
+            assert_eq!(func, 0x7003);
+            self.calls += 1;
+            let position = args[1] as u32;
+            let (va, count) = if position < self.length { (self.text + position * 2, (self.length - position).min(self.chunk)) } else { (0, 0) };
+            let _ = self.memory.write_bytes(args[2] as u32, &(va as u64).to_le_bytes());
+            let _ = self.memory.write_u32(args[3] as u32, count);
+            Some(0)
+        }
+    }
+
+    #[test]
+    fn map_characters_reads_the_programs_text_source_and_answers_a_font() {
+        let (ctx, memory) = crate::win32::nt6::testing::x64();
+        let mut source = Source { memory, text: 0x8000, length: 5, chunk: 2, calls: 0 };
+        // The source object at 0x6000, its vtable at 0x7000: slot 3 is
+        // GetTextAtPosition ("at" 0x7003).
+        let _ = source.write_bytes(0x6000, &0x7000u64.to_le_bytes());
+        let _ = source.write_bytes(0x7000 + 3 * 8, &0x7003u64.to_le_bytes());
+        let text: Vec<u8> = "ab中cd".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = source.write_bytes(0x8000, &text);
+        // From position 1, four units: two calls of two units each.
+        assert_eq!(analysis_text(&ctx, &mut source, 0x6000, 1, 4), "b中cd".encode_utf16().collect::<Vec<_>>());
+        assert_eq!(source.calls, 2);
+        assert_eq!(analysis_text(&ctx, &mut source, 0x6000, 3, 10), "cd".encode_utf16().collect::<Vec<_>>());
+        // The factory's system font fallback, an IDWriteFontFallback.
+        let call = |memory: &mut Source, name: &str, args: &[u64]| super::call(&ctx, memory, name, args).and_then(|o| o.wide).unwrap();
+        assert_eq!(call(&mut source, "DWriteCreateFactory", &[0, 0, 0x100]), S_OK);
+        let factory = source.read_u64(0x100).unwrap();
+        assert_eq!(call(&mut source, "DW_Factory_GetSystemFontFallback", &[factory, 0x108]), S_OK);
+        let fallback = source.read_u64(0x108).unwrap();
+        assert_ne!(fallback, 0);
+        let _ = source.write_bytes(0x200, &guid_bytes("efa008f9-f7a1-48bf-b05c-f224713cc0ff"));
+        assert_eq!(call(&mut source, "DW_Fallback_QueryInterface", &[fallback, 0x200, 0x300]), S_OK);
+        assert_eq!(arg_count("DW_Fallback_MapCharacters"), Some(12));
+        // MapCharacters(source, 0, 5, collection, family, weight, style,
+        // stretch, &length, &font, &scale): a run, and the scale 1.
+        let family: Vec<u8> = "Segoe UI\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = source.write_bytes(0x400, &family);
+        assert_eq!(call(&mut source, "DW_Fallback_MapCharacters", &[fallback, 0x6000, 0, 5, 0, 0x400, 400, 0, 5, 0x500, 0x508, 0x510]), S_OK);
+        let mapped = source.read_u32(0x500).unwrap();
+        assert!((1..=5).contains(&mapped), "{mapped}");
+        assert_eq!(source.read_u32(0x510), Some(1.0f32.to_bits()));
+        // Nothing to map: no font.
+        assert_eq!(call(&mut source, "DW_Fallback_MapCharacters", &[fallback, 0x6000, 9, 0, 0, 0x400, 400, 0, 5, 0x500, 0x508, 0x510]), S_OK);
+        assert_eq!((source.read_u32(0x500), source.read_u64(0x508)), (Some(0), Some(0)));
     }
 
     #[test]

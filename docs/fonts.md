@@ -82,6 +82,35 @@ A font that asks for its typographic metrics (OS/2 `USE_TYPO_METRICS`, as
 Inconsolata, Gelasio and Caladea do) gets them in DirectWrite, as on
 Windows; GDI keeps the Windows ascent and descent.
 
+## Characters a face lacks: linked fonts
+
+Several stand-ins cover less than the font they stand for: Selawik (Segoe
+UI) is Latin alone, Droid Sans Fallback (MS Gothic, SimSun...) has no Latin
+letters, Nanum Gothic is Korean. As on Windows, text drawn by character
+takes the characters its face lacks from linked fonts
+([`src/win32/fontlink.rs`](../src/win32/fontlink.rs)), the first in this
+order that has each:
+
+| Face | Linked fonts |
+| --- | --- |
+| Latin faces (Selawik, Carlito, Liberation, Tahoma, ...) | DejaVu Sans, Droid Sans Fallback, NanumGothic, Noto Emoji |
+| Droid Sans Fallback (Chinese, Japanese) | Liberation Sans, DejaVu Sans, NanumGothic, Noto Emoji |
+| NanumGothic (Korean) | Liberation Sans, DejaVu Sans, Droid Sans Fallback, Noto Emoji |
+| Noto Emoji | DejaVu Sans, Liberation Sans, Droid Sans Fallback, NanumGothic |
+| Symbol, Wingdings, OTW's caption icons | none |
+
+Droid Sans Fallback's three Hangul syllables are passed over, so a Korean
+word is drawn in one font. GDI uses the chain for ExtTextOutW and TextOutW
+by character (and GetTextExtentPoint32W, GetTextExtentExPointW) of text past
+Latin-1, which is drawn with the TrueType font (the rest of text by
+character stays with OTW's bitmap faces until #47); DirectWrite's
+`IDWriteFactory2::GetSystemFontFallback` and `IDWriteFontFallback::
+MapCharacters` use the same chain. Text by glyph index and
+`GetGlyphIndices` stay with the face's own glyphs, as on Windows. OTW writes
+the chain into `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontLink\
+SystemLink` (Segoe UI = `DEJAVUSANS.TTF,DejaVu Sans`,
+`DROIDSANSFALLBACKFULL.TTF,Droid Sans Fallback`, ...).
+
 ## Building
 
     scripts/fetch-fonts.py                 # re-create fonts/ (commit it)
@@ -113,4 +142,10 @@ unit test checks that `fonts/` holds exactly the manifest's files.
   stand-ins, with their glyphs and advance widths.
 * `tests/fonts_vm.rs`, `make test-real`: FONTS.EXE
   (`scripts/guests/fonts.c`) draws a line in each face as TrueType glyphs,
-  and no character lacks a glyph.
+  and no character lacks a glyph; its CJK lines and a "Segoe UI" line with
+  Chinese, Korean and an emoji, drawn by character, take what the face
+  lacks from the linked fonts, and each such character draws as itself,
+  not as the missing glyph.
+* `src/win32/fontlink.rs`, `src/win32/ttfont/tests.rs` and
+  `src/win32/dwrite.rs`: the font each character comes from, in GDI and in
+  DirectWrite's MapCharacters; `src/win32/registry.rs`: SystemLink.

@@ -20,7 +20,12 @@
 //!
 //! TextOut, DrawText and the character-based width functions still use
 //! OTW's bitmap face (`gfx`), so that what they measure is what they
-//! draw.
+//! draw — but for wide text the bitmap face cannot draw (a character past
+//! U+00FF): ExtTextOutW and TextOutW draw it, and GetTextExtentPoint32W
+//! and GetTextExtentExPointW measure it, with the TrueType font. Text by
+//! character takes the characters the face lacks from its linked fonts
+//! (`fontlink`, as Windows' SystemLink); text by glyph index and
+//! GetGlyphIndices stay with the face's own glyphs.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -33,7 +38,7 @@ use crate::win32::{
     dwrite::{outline_figures, Segment},
     fonts::{self, Face, FaceData},
     gdi::{self, DcAttrs, LogFont, IDENTITY},
-    gdipath, unicode, ApiContext, ApiOutcome, GuestMemory,
+    fontlink, gdipath, unicode, ApiContext, ApiOutcome, GuestMemory,
 };
 
 pub const GDI_ERROR: u32 = u32::MAX;
@@ -797,24 +802,159 @@ pub struct Run {
     pub font: Font,
 }
 
+/// A glyph of linked text: the font it comes from (an index into
+/// `Linked::fonts`, 0 the DC's own), the glyph, and whether it is drawn
+/// at all (a joiner or variation selector no font has is not).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinkedGlyph {
+    pub font: usize,
+    pub glyph: u16,
+    pub visible: bool,
+}
+
+/// Text by character as glyphs of the DC's font and of the fonts linked
+/// to it.
+pub struct Linked {
+    pub fonts: Vec<Font>,
+    pub glyphs: Vec<LinkedGlyph>,
+    /// The code unit each glyph starts at.
+    pub starts: Vec<usize>,
+}
+
+/// A linked font for `base`: the LOGFONT's weight and italic in family
+/// `name`, at the base font's em; None when there is no such family.
+fn linked_font(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, name: &str) -> Option<Font> {
+    let mut lf = lf.clone();
+    lf.face = name.as_bytes().to_vec();
+    let mut font = Font::realize_in(db, state, &lf)?;
+    let named = |text: &str| text.eq_ignore_ascii_case(name);
+    if !(named(&font.face.family) || named(&font.face.win_family)) {
+        return None;
+    }
+    font.ppem = base.ppem;
+    font.x_scale = base.x_scale;
+    Some(font)
+}
+
+/// UTF-16 text as glyphs: each character from `base` when it has it,
+/// else from the first of its linked fonts that has (`fontlink`), else
+/// `base`'s missing glyph.
+pub fn link_text(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, units: &[u16]) -> Linked {
+    let names = fontlink::links(&base.face.family, base.face.symbol);
+    // Each linked family's font, realised when first needed.
+    let mut realized: Vec<Option<Option<usize>>> = vec![None; names.len()];
+    let mut fonts = vec![base.clone()];
+    let mut glyphs: Vec<LinkedGlyph> = Vec::with_capacity(units.len());
+    let mut starts = Vec::with_capacity(units.len());
+    for (start, code) in fontlink::code_points(units) {
+        starts.push(start);
+        let own = base.glyph(code);
+        if own != 0 {
+            glyphs.push(LinkedGlyph { font: 0, glyph: own, visible: true });
+            continue;
+        }
+        if fontlink::invisible(code) {
+            // With the text before it; not drawn when that font lacks it.
+            let previous = glyphs.last().map_or(0, |g| g.font);
+            let glyph = fonts[previous].data.glyph_index(code);
+            glyphs.push(LinkedGlyph { font: previous, glyph, visible: glyph != 0 });
+            continue;
+        }
+        let mut found = None;
+        for (k, name) in names.iter().enumerate() {
+            let index = *realized[k].get_or_insert_with(|| {
+                linked_font(db, state, lf, base, name).map(|font| {
+                    fonts.push(font);
+                    fonts.len() - 1
+                })
+            });
+            if let Some(index) = index {
+                if fontlink::covers(name, &fonts[index].data, code) {
+                    found = Some((index, fonts[index].data.glyph_index(code)));
+                    break;
+                }
+            }
+        }
+        let (font, glyph) = found.unwrap_or((0, 0));
+        glyphs.push(LinkedGlyph { font, glyph, visible: true });
+    }
+    Linked { fonts, glyphs, starts }
+}
+
+/// The DC's font linked for `units`. The linked families a character
+/// needs are read and parsed first (once, for every process) without the
+/// process's lock: Droid Sans Fallback is megabytes.
+pub fn link_on_dc(ctx: &ApiContext, attrs: &DcAttrs, base: &Font, units: &[u16]) -> Linked {
+    let db = fonts::db();
+    let lf = ctx.shared.borrow().gdi.font(attrs.font);
+    let missing: Vec<u32> = fontlink::code_points(units).into_iter().map(|(_, c)| c).filter(|&c| !fontlink::invisible(c) && base.glyph(c) == 0).collect();
+    if !missing.is_empty() {
+        let (weight, style) = (if lf.weight <= 0 { 400 } else { lf.weight as u32 }, if lf.italic { 2 } else { 0 });
+        let mut left = missing;
+        for name in fontlink::links(&base.face.family, base.face.symbol) {
+            let Some(face) = db.family_index(name).and_then(|f| db.best_match(f, weight, 5, style)) else { continue };
+            let data = db.cached_face_data(face).unwrap_or_else(|| crate::win32::slow::blocking(ctx, || db.face_data(face)));
+            left.retain(|&c| !fontlink::covers(name, &data, c));
+            if left.is_empty() {
+                break;
+            }
+        }
+    }
+    let shared = ctx.shared.borrow();
+    link_text(db, &shared.ttfont, &lf, base, units)
+}
+
+/// Per-glyph advances from per-code-unit ones (ExtTextOut's lpDx): a
+/// glyph of two code units (a surrogate pair) takes both.
+fn glyph_dx(dx: &[i32], starts: &[usize], units: usize, pdy: bool) -> Vec<i32> {
+    let mut out = Vec::with_capacity(starts.len() * if pdy { 2 } else { 1 });
+    for (k, &start) in starts.iter().enumerate() {
+        let end = starts.get(k + 1).copied().unwrap_or(units);
+        if pdy {
+            let (mut x, mut y) = (0, 0);
+            for u in start..end {
+                x += dx.get(u * 2).copied().unwrap_or(0);
+                y += dx.get(u * 2 + 1).copied().unwrap_or(0);
+            }
+            out.extend([x, y]);
+        } else {
+            out.push((start..end).map(|u| dx.get(u).copied().unwrap_or(0)).sum());
+        }
+    }
+    out
+}
+
 /// Text (characters or glyph indices) laid out as ExtTextOut would draw
-/// it on this DC.
+/// it on this DC: characters with the fonts linked to the DC's.
 #[allow(clippy::too_many_arguments)]
 pub fn run_contours(ctx: &ApiContext, hdc: u32, attrs: &DcAttrs, x: i32, y: i32, text: &[u16], indices: bool, dx: Option<&[i32]>, pdy: bool) -> Option<Run> {
     let (font, _) = dc_font(ctx, hdc)?;
-    let glyphs: Vec<u16> = if indices { text.to_vec() } else { text.iter().map(|&c| font.glyph(c as u32)).collect() };
-    Some(layout(&font, attrs, x, y, &glyphs, dx, pdy))
+    if indices {
+        return Some(layout(&font, attrs, x, y, text, dx, pdy));
+    }
+    let linked = link_on_dc(ctx, attrs, &font, text);
+    let dx = dx.map(|dx| glyph_dx(dx, &linked.starts, text.len(), pdy));
+    Some(layout_linked(&linked.fonts, attrs, x, y, &linked.glyphs, dx.as_deref(), pdy))
 }
 
 pub fn layout(font: &Font, attrs: &DcAttrs, x: i32, y: i32, glyphs: &[u16], dx: Option<&[i32]>, pdy: bool) -> Run {
+    let glyphs: Vec<LinkedGlyph> = glyphs.iter().map(|&glyph| LinkedGlyph { font: 0, glyph, visible: true }).collect();
+    layout_linked(core::slice::from_ref(font), attrs, x, y, &glyphs, dx, pdy)
+}
+
+/// Glyphs of several fonts laid out on one baseline, the first font's
+/// (the DC's): its cell, ascent and descent place the run.
+pub fn layout_linked(fonts: &[Font], attrs: &DcAttrs, x: i32, y: i32, glyphs: &[LinkedGlyph], dx: Option<&[i32]>, pdy: bool) -> Run {
+    let font = &fonts[0];
     let tm = font.text_metrics();
     let advances: Vec<(f32, f32)> = glyphs
         .iter()
         .enumerate()
-        .map(|(i, &g)| match dx {
+        .map(|(i, g)| match dx {
             Some(dx) if pdy => (dx.get(i * 2).copied().unwrap_or(0) as f32, dx.get(i * 2 + 1).copied().unwrap_or(0) as f32),
             Some(dx) => (dx.get(i).copied().unwrap_or(0) as f32, 0.0),
-            None => (font.advance(g) as f32, 0.0),
+            None if !g.visible => (0.0, 0.0),
+            None => (fonts[g.font].advance(g.glyph) as f32, 0.0),
         })
         .collect();
     let total: f32 = advances.iter().map(|a| a.0).sum();
@@ -841,10 +981,16 @@ pub fn layout(font: &Font, attrs: &DcAttrs, x: i32, y: i32, glyphs: &[u16], dx: 
     oy += down.1 * drop;
     let lin = gdipath::linear(attrs);
     let plain = lin == [1.0, 0.0, 0.0, 1.0] && font.angle == 0.0;
-    let m = font.matrix(true);
+    let matrices: Vec<[f32; 4]> = fonts.iter().map(|f| f.matrix(true)).collect();
     let mut contours = Vec::new();
     let (mut pen_x, mut pen_y) = (0.0f32, 0.0f32);
-    for (&glyph, advance) in glyphs.iter().zip(&advances) {
+    for (g, advance) in glyphs.iter().zip(&advances) {
+        if !g.visible {
+            pen_x += advance.0;
+            pen_y += advance.1;
+            continue;
+        }
+        let m = matrices[g.font];
         let lx = ox + along.0 * pen_x + down.0 * -pen_y;
         let ly = oy + along.1 * pen_x + down.1 * -pen_y;
         let (mut gx, mut gy) = gdipath::to_device(attrs, lx, ly);
@@ -852,7 +998,7 @@ pub fn layout(font: &Font, attrs: &DcAttrs, x: i32, y: i32, glyphs: &[u16], dx: 
             gx = gx.round();
             gy = gy.round();
         }
-        for contour in font.data.outline(glyph) {
+        for contour in fonts[g.font].data.outline(g.glyph) {
             contours.push(
                 contour
                     .into_iter()
@@ -876,21 +1022,25 @@ pub fn layout(font: &Font, attrs: &DcAttrs, x: i32, y: i32, glyphs: &[u16], dx: 
     Run { contours, end, cell, font: font.clone() }
 }
 
-/// ExtTextOut with ETO_GLYPH_INDEX: glyphs of the DC's TrueType font,
-/// smoothed unless the font asked for NONANTIALIASED_QUALITY.
+/// ExtTextOut (or TextOut) with the DC's TrueType font: glyph indices
+/// (ETO_GLYPH_INDEX), or characters with the fonts linked to it; smoothed
+/// unless the font asked for NONANTIALIASED_QUALITY. `args` are
+/// ExtTextOut's.
 pub fn text_out_glyphs<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32]) -> u32 {
     let (hdc, x, y, options, rect_va, text_va, length, dx_va) = (args[0], args[1] as i32, args[2] as i32, args[3], args[4], args[5], args[6].min(8192), args[7]);
     let Some((_, attrs)) = dc_font(ctx, hdc) else { return 0 };
-    let glyphs: Vec<u16> = memory.read_bytes(text_va, length as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let glyphs: Vec<u16> = read_u16s(memory, text_va, length);
     let pdy = options & ETO_PDY != 0;
     let dx: Option<Vec<i32>> = (dx_va != 0).then(|| {
         let n = glyphs.len() * if pdy { 2 } else { 1 };
         memory.read_bytes(dx_va, n * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
     });
-    let Some(run) = run_contours(ctx, hdc, &attrs, x, y, &glyphs, true, dx.as_deref(), pdy) else { return 0 };
+    let indices = options & ETO_GLYPH_INDEX != 0;
+    let Some(run) = run_contours(ctx, hdc, &attrs, x, y, &glyphs, indices, dx.as_deref(), pdy) else { return 0 };
     let rect = gdi::read_rect(memory, rect_va);
     if std::env::var_os("OTW_TRACE_GDI").is_some() {
-        eprintln!("[gdi] ExtTextOut glyphs hdc={hdc:#x} at ({x},{y}) opts={options:#x} {glyphs:?} face={:?} ppem={}", run.font.face.full_name, run.font.ppem);
+        let what = if indices { format!("glyphs {glyphs:?}") } else { format!("text {:?}", String::from_utf16_lossy(&glyphs)) };
+        eprintln!("[gdi] ExtTextOut {what} hdc={hdc:#x} at ({x},{y}) opts={options:#x} face={:?} ppem={}", run.font.face.full_name, run.font.ppem);
     }
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let (ox, oy) = dctx.origin;
@@ -1298,13 +1448,87 @@ fn font_call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, args: &[u32], 
     }
 }
 
-/// ExtTextOut by glyph index goes here; other text stays with GDI's
-/// bitmap faces.
-pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
-    if !matches!(name, "ExtTextOutW" | "ExtTextOutA") || args.len() < 8 || args[3] & ETO_GLYPH_INDEX == 0 {
-        return None;
+/// Whether wide text is past what GDI's bitmap faces draw (Latin-1):
+/// such text is drawn and measured with the TrueType font.
+pub fn beyond_bitmap(units: &[u16]) -> bool {
+    units.iter().any(|&u| u > 0xFF)
+}
+
+/// The advances of text by character in the DC's font and the fonts
+/// linked to it, and the font's height; None without a TrueType font.
+pub fn linked_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<i32>, i32)> {
+    let (font, attrs) = dc_font(ctx, hdc)?;
+    let linked = link_on_dc(ctx, &attrs, &font, units);
+    // Per code unit, as GetTextExtentExPoint reports them: the second of
+    // a surrogate pair adds nothing.
+    let mut advances = vec![0; units.len()];
+    for (g, &start) in linked.glyphs.iter().zip(&linked.starts) {
+        advances[start] = if g.visible { linked.fonts[g.font].advance(g.glyph) } else { 0 };
     }
-    Some(ApiOutcome::new(text_out_glyphs(ctx, memory, args), 8))
+    Some((advances, font.text_metrics().height))
+}
+
+/// Text GDI's bitmap faces cannot draw (`beyond_bitmap`), and text by
+/// glyph index, go here: ExtTextOut and TextOut with the TrueType font,
+/// and the extents of wide text. The rest stays with the bitmap faces.
+pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    match name {
+        "ExtTextOutW" | "ExtTextOutA" if args.len() >= 8 => {
+            let glyphs = args[3] & ETO_GLYPH_INDEX != 0;
+            if !glyphs && (name == "ExtTextOutA" || !beyond_bitmap(&read_u16s(memory, args[5], args[6].min(8192)))) {
+                return None;
+            }
+            dc_font(ctx, args[0])?;
+            Some(ApiOutcome::new(text_out_glyphs(ctx, memory, args), 8))
+        }
+        "TextOutW" if args.len() >= 5 => {
+            if !beyond_bitmap(&read_u16s(memory, args[3], args[4].min(8192))) {
+                return None;
+            }
+            dc_font(ctx, args[0])?;
+            let ext = [args[0], args[1], args[2], 0, 0, args[3], args[4], 0];
+            Some(ApiOutcome::new(text_out_glyphs(ctx, memory, &ext), 5))
+        }
+        // (dc, text, length, &size)
+        "GetTextExtentPoint32W" | "GetTextExtentPointW" if args.len() >= 4 => {
+            let units = read_u16s(memory, args[1], args[2].min(8192));
+            if !beyond_bitmap(&units) {
+                return None;
+            }
+            let (advances, height) = linked_advances(ctx, args[0], &units)?;
+            let width: i32 = advances.iter().sum();
+            let ok = args[3] != 0 && memory.write_u32(args[3], width as u32).is_some() && memory.write_u32(args[3] + 4, height as u32).is_some();
+            Some(ApiOutcome::new(u32::from(ok), 4))
+        }
+        // (dc, text, length, max width, &fit, extents, &size)
+        "GetTextExtentExPointW" if args.len() >= 7 => {
+            let units = read_u16s(memory, args[1], args[2].min(8192));
+            if !beyond_bitmap(&units) {
+                return None;
+            }
+            let (advances, height) = linked_advances(ctx, args[0], &units)?;
+            let mut extents = Vec::with_capacity(advances.len());
+            let mut width = 0;
+            for a in &advances {
+                width += a;
+                extents.push(width);
+            }
+            if args[4] != 0 {
+                let fit = extents.iter().take_while(|&&e| e <= args[3] as i32).count();
+                let _ = memory.write_u32(args[4], fit as u32);
+            }
+            if args[5] != 0 {
+                let bytes: Vec<u8> = extents.iter().flat_map(|e| e.to_le_bytes()).collect();
+                let _ = memory.write_bytes(args[5], &bytes);
+            }
+            if args[6] != 0 {
+                let _ = memory.write_u32(args[6], width as u32);
+                let _ = memory.write_u32(args[6] + 4, height as u32);
+            }
+            Some(ApiOutcome::new(1, 7))
+        }
+        _ => None,
+    }
 }
 
 #[cfg(test)]

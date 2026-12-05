@@ -479,6 +479,16 @@ impl Registry {
                 key.set_value(name, REG_SZ, sz(value.as_bytes()));
             }
         }
+        // The fonts each face's missing characters come from (#107), as
+        // OTW links them (`fontlink`); what a user changed stays.
+        let links = split(SYSTEM_LINK);
+        self.root.create(&links);
+        let key = self.root.find_mut(&links).expect("created");
+        for (name, entries) in crate::win32::fontlink::system_link() {
+            if key.value(name).is_none() {
+                key.set_value(name, REG_MULTI_SZ, crate::win32::fontlink::multi_sz(&entries));
+            }
+        }
         // User Account Control is on: administrators run unelevated until
         // they agree to elevate (installers' UAC plug-ins read this).
         let policies = split(UAC_POLICIES);
@@ -674,6 +684,7 @@ fn replace_subtree(root: &mut Key, path: &[String], from: Option<&Key>) {
 
 const NT_CURRENT_VERSION: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 const FONT_SUBSTITUTES: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes";
+const SYSTEM_LINK: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\FontLink\\SystemLink";
 
 /// Whether a key is one Windows 95 programs must not find: Windows NT's
 /// (many tell Windows NT from Windows 95 by it).
@@ -1941,6 +1952,14 @@ mod tests {
         assert_eq!(value(&registry, "Consolas"), Some(sz(b"Inconsolata SemiExpanded")));
         assert_eq!(value(&registry, "SimSun"), Some(sz(b"Droid Sans Fallback")));
         assert_eq!(value(&registry, "Tahoma"), None, "Wine's Tahoma is Tahoma");
+        // The fonts linked to each face (#107).
+        let links = split(SYSTEM_LINK);
+        let link = |registry: &Registry, name: &str| registry.root.find(&links).unwrap().value(name).map(|v| (v.kind, v.data.clone()));
+        assert_eq!(
+            link(&registry, "Segoe UI"),
+            Some((REG_MULTI_SZ, b"DEJAVUSANS.TTF,DejaVu Sans\0DROIDSANSFALLBACKFULL.TTF,Droid Sans Fallback\0NANUMGOTHIC-REGULAR.TTF,NanumGothic\0NOTOEMOJI-REGULAR.TTF,Noto Emoji\0\0".to_vec()))
+        );
+        assert!(link(&registry, "SimSun").is_some_and(|(_, d)| d.starts_with(b"LIBERATIONSANS-REGULAR.TTF,Liberation Sans\0")));
         // A user's change stays.
         registry.root.find_mut(&path).unwrap().set_value("Calibri", REG_SZ, sz(b"DejaVu Sans"));
         registry.seed_nt();

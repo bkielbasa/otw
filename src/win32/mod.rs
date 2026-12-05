@@ -24,6 +24,7 @@ pub mod d3d11;
 pub mod dwrite;
 pub mod opengl;
 pub mod raster;
+pub mod fontlink;
 pub mod fonts;
 pub mod explorer;
 pub mod foreground;
