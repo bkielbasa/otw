@@ -919,6 +919,10 @@ pub struct SharedState {
     /// A 32-bit program that needs Windows NT: told Windows 10
     /// (`unicode::needs_nt`).
     pub needs_nt: bool,
+    /// The newest Windows the program's manifest says it supports
+    /// (`<supportedOS>`): what GetVersionEx and VerifyVersionInfo tell it
+    /// (`unicode::compat_version`).
+    pub supported_os: Option<crate::kernel::resources::SupportedOs>,
     pub heap_next: u32,
     pub next_handle: u32,
     pub registered_messages: u32,
@@ -1092,6 +1096,7 @@ impl Default for SharedState {
             x64: false,
             arm64: false,
             needs_nt: false,
+            supported_os: None,
             heap_next: HEAP_BASE,
             next_handle: 0x200,
             registered_messages: 0xC000,
@@ -1385,6 +1390,7 @@ impl ApiContext {
         shared.borrow_mut().x64 = image.main().is64;
         shared.borrow_mut().arm64 = image.main().is_arm64();
         shared.borrow_mut().needs_nt = !image.main().is64 && unicode::needs_nt(image.main());
+        shared.borrow_mut().supported_os = image.main().supported_os().into_iter().max();
         {
             // UAC virtualization: an old 32-bit program, unelevated, that
             // does not say what it needs (no requestedExecutionLevel).
@@ -3068,7 +3074,7 @@ mod kernel32_base {
             // Windows 95 RTM: major 4, minor 0, build 950.
             // Windows 95 4.00.950: the high bit marks Windows 95, not NT.
             "GetVersion" => {
-                let v = crate::win32::unicode::os_version(ctx);
+                let v = crate::win32::unicode::compat_version(ctx);
                 // Windows 95 sets the top bit (not NT) and leaves the build high word.
                 let value = if v.platform == 2 { v.build << 16 | v.minor << 8 | v.major } else { 0xC3B6_0004 };
                 ApiOutcome::new(value, count)

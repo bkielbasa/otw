@@ -145,6 +145,62 @@ pub fn execution_level(manifest: &str) -> Option<ExecutionLevel> {
     None
 }
 
+/// A Windows version a manifest's compatibility section says the program
+/// was written for (`<supportedOS Id="{GUID}"/>`), oldest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SupportedOs {
+    Vista,
+    Windows7,
+    Windows8,
+    Windows81,
+    /// Windows 10 and 11 (one GUID for both).
+    Windows10,
+}
+
+impl SupportedOs {
+    /// The version's GUID, as manifests write it (without braces).
+    pub const fn guid(self) -> &'static str {
+        match self {
+            SupportedOs::Vista => "e2011457-1546-43c5-a5fe-008deee3d3f0",
+            SupportedOs::Windows7 => "35138b9a-5d96-4fbd-8e2d-a2440225f93a",
+            SupportedOs::Windows8 => "4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38",
+            SupportedOs::Windows81 => "1f676c76-80e1-4239-95bb-83d0f6d0da78",
+            SupportedOs::Windows10 => "8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a",
+        }
+    }
+
+    const ALL: [SupportedOs; 5] = [SupportedOs::Vista, SupportedOs::Windows7, SupportedOs::Windows8, SupportedOs::Windows81, SupportedOs::Windows10];
+}
+
+/// The Windows versions a manifest's `<supportedOS Id="..."/>` elements
+/// name (any namespace prefix, comments left out, GUIDs in any case, with
+/// or without braces), in the manifest's order; unknown GUIDs left out.
+pub fn supported_os(manifest: &str) -> Vec<SupportedOs> {
+    let text = strip_comments(manifest);
+    let lower = text.to_ascii_lowercase();
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = lower[from..].find("supportedos").map(|found| from + found) {
+        from = at + 1;
+        let before = &lower[..at];
+        let is_element = before.ends_with('<') || (before.ends_with(':') && before.rfind('<').is_some_and(|lt| before[lt..].chars().all(|c| c != '>' && !c.is_whitespace())));
+        let after = &lower[at + "supportedos".len()..];
+        if !is_element || !after.starts_with(|c: char| c.is_whitespace() || c == '/' || c == '>') {
+            continue;
+        }
+        let end = after.find('>').unwrap_or(after.len());
+        let tag = &text[at + "supportedos".len()..][..end];
+        let Some(id) = attribute(tag, "id") else { continue };
+        let id = id.trim().trim_start_matches('{').trim_end_matches('}').to_ascii_lowercase();
+        if let Some(os) = SupportedOs::ALL.into_iter().find(|os| os.guid() == id) {
+            if !found.contains(&os) {
+                found.push(os);
+            }
+        }
+    }
+    found
+}
+
 fn strip_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -416,6 +472,43 @@ pub mod tests {
         let none = PeImage::parse(image_with(false, &[(RT_VERSION, 1, version_block(&[]))])).unwrap();
         assert_eq!(manifest(&none), None);
         assert!(!none.requests_execution_level());
+    }
+
+    #[test]
+    fn supported_os_entries_are_read_from_the_compatibility_section() {
+        // Firefox's, Notepad++'s, VLC's installers: Vista to 10.
+        let firefox = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <ms_compatibility:compatibility xmlns:ms_compatibility="urn:schemas-microsoft-com:compatibility.v1">
+    <ms_compatibility:application>
+      <ms_compatibility:supportedOS Id="{e2011457-1546-43c5-a5fe-008deee3d3f0}"/>
+      <ms_compatibility:supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
+      <ms_compatibility:supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+      <ms_compatibility:supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+      <ms_compatibility:supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </ms_compatibility:application>
+  </ms_compatibility:compatibility>
+</assembly>"#;
+        use SupportedOs::*;
+        assert_eq!(supported_os(firefox), vec![Vista, Windows7, Windows8, Windows81, Windows10]);
+        // Upper-case GUIDs, no braces, single quotes, other attributes;
+        // up to 8.1 only.
+        let older = r#"<assembly><compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application>
+            <supportedOS Id='{1F676C76-80E1-4239-95BB-83D0F6D0DA78}' /><supportedOS Id="35138b9a-5d96-4fbd-8e2d-a2440225f93a"></supportedOS>
+            <maxversiontested Id="10.0.18362.1"/></application></compatibility></assembly>"#;
+        assert_eq!(supported_os(older), vec![Windows81, Windows7]);
+        assert_eq!(supported_os(older).into_iter().max(), Some(Windows81));
+        // IrfanView's installers: a manifest without a compatibility
+        // section; one in a comment does not count, nor an unknown GUID.
+        assert!(supported_os(&manifest_text("highestAvailable")).is_empty());
+        let commented = r#"<assembly><!-- <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/> -->
+            <supportedOS Id="{00000000-0000-0000-0000-000000000000}"/><supportedOSes Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></assembly>"#;
+        assert!(supported_os(commented).is_empty());
+        // From the program file's resources.
+        let image = PeImage::parse(image_with(true, &[(RT_MANIFEST, 1, firefox.as_bytes().to_vec())])).unwrap();
+        assert_eq!(image.supported_os().into_iter().max(), Some(Windows10));
+        let none = PeImage::parse(image_with(true, &[(RT_VERSION, 1, version_block(&[]))])).unwrap();
+        assert!(none.supported_os().is_empty());
     }
 
     #[test]

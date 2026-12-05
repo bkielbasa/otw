@@ -443,6 +443,12 @@ impl PeImage {
         super::resources::manifest(self).and_then(|text| super::resources::execution_level(&text))
     }
 
+    /// The Windows versions the program's manifest says it supports
+    /// (`<supportedOS>`): none without a manifest or a compatibility section.
+    pub fn supported_os(&self) -> Vec<super::resources::SupportedOs> {
+        super::resources::manifest(self).map(|text| super::resources::supported_os(&text)).unwrap_or_default()
+    }
+
     /// The strings of the program's version resource (name, value).
     pub fn version_strings(&self) -> Vec<(String, String)> {
         super::resources::version_strings(self)

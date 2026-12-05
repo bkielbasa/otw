@@ -421,7 +421,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             };
             ok(u32::from(is_os(args[0], windows_95, x64)))
         }
-        // NTDLL's: the version programs are told, the same as
+        // NTDLL's: the real version (`os_version`), in the layout of
         // GetVersionExW's (RTL_OSVERSIONINFOW, or the Ex form with its
         // product type), STATUS_SUCCESS. On Windows it is the one version
         // query no compatibility shim lowers, so programs without a
@@ -1097,6 +1097,7 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+    use crate::kernel::resources::SupportedOs;
 
     #[test]
     fn is_os_answers_for_windows_10_x64() {
@@ -1199,8 +1200,11 @@ mod tests {
         // installer zeroes it first, so it saw major version 0, fell back
         // to VerifyVersionInfo and took the system for Windows 8; the .NET
         // runtime saw 0.0.0.
+        // (A program whose manifest says it supports Windows 10: told
+        // the same by GetVersionEx.)
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().supported_os = Some(SupportedOs::Windows10);
         assert_eq!(arg_count("RtlGetVersion"), Some(1));
         // RTL_OSVERSIONINFOW (276 bytes).
         let (status, info, after) = version_struct(&ctx, "ntdll.dll", "RtlGetVersion", 276);
@@ -1223,24 +1227,65 @@ mod tests {
         assert_eq!(ex, version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 284).1);
 
         // VerifyVersionInfoW agrees (VER_MAJORVERSION | VER_MINORVERSION).
-        let verify = |major: u32, minor: u32, condition: u32| {
-            let mut memory = Flat(vec![0; 0x400]);
-            memory.write_u32(0x100, 284).unwrap();
-            memory.write_u32(0x104, major).unwrap();
-            memory.write_u32(0x108, minor).unwrap();
-            let mask = condition << 3 | condition;
-            call(&ctx, &mut memory, "KERNEL32.dll", "VerifyVersionInfoW", &[0x100, 3, mask, 0])
-        };
+        let verify = |major: u32, minor: u32, condition: u32| verify_version(&ctx, major, minor, condition);
         assert_eq!(verify(10, 0, 3), 1, "VER_GREATER_EQUAL 10.0");
         assert_eq!(verify(10, 0, 1), 1, "VER_EQUAL 10.0");
         assert_eq!(verify(6, 2, 1), 0, "not Windows 8");
     }
 
+    /// VerifyVersionInfoW(major.minor, VER_MAJORVERSION | VER_MINORVERSION,
+    /// `condition` for both).
+    fn verify_version(ctx: &ApiContext, major: u32, minor: u32, condition: u32) -> u32 {
+        let mut memory = Flat(vec![0; 0x400]);
+        memory.write_u32(0x100, 284).unwrap();
+        memory.write_u32(0x104, major).unwrap();
+        memory.write_u32(0x108, minor).unwrap();
+        let mask = condition << 3 | condition;
+        call(ctx, &mut memory, "KERNEL32.dll", "VerifyVersionInfoW", &[0x100, 3, mask, 0])
+    }
+
+    #[test]
+    fn programs_without_a_windows_10_manifest_are_told_windows_8_but_by_rtl_get_version() {
+        // Issue #131: as on Windows 8.1 and later. IrfanView's installers
+        // have no <supportedOS>: GetVersionEx and VerifyVersionInfo say
+        // 6.2 (build 9200), RtlGetVersion the real 10.0.19045, which is
+        // what their version helper asks first.
+        for (x64, needs_nt) in [(true, false), (false, true)] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            ctx.shared.borrow_mut().needs_nt = needs_nt;
+            for (supported, told) in [
+                (None, [6, 2, 9200, 2]),
+                (Some(SupportedOs::Windows7), [6, 2, 9200, 2]),
+                (Some(SupportedOs::Windows8), [6, 2, 9200, 2]),
+                (Some(SupportedOs::Windows81), [6, 3, 9600, 2]),
+                (Some(SupportedOs::Windows10), [10, 0, 19045, 2]),
+            ] {
+                ctx.shared.borrow_mut().supported_os = supported;
+                let (ok, info, _) = version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 284);
+                assert_eq!((ok, version_of(&info)), (1, told), "{supported:?}");
+                assert_eq!(version_of(&version_struct(&ctx, "KERNEL32.dll", "GetVersionExA", 156).1), told);
+                let (status, info, _) = version_struct(&ctx, "ntdll.dll", "RtlGetVersion", 284);
+                assert_eq!((status, version_of(&info)), (0, [10, 0, 19045, 2]), "RtlGetVersion is not lowered");
+                let at_least_10 = verify_version(&ctx, 10, 0, 3);
+                assert_eq!(at_least_10, u32::from(told[0] == 10), "{supported:?}");
+                assert_eq!(verify_version(&ctx, 6, 2, 3), 1);
+                assert_eq!(verify_version(&ctx, told[0], told[1], 1), 1, "VER_EQUAL to what it is told");
+            }
+        }
+        // A program told Windows 95 is told Windows 95, manifest or not.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().supported_os = None;
+        assert_eq!(version_of(&version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 276).1)[..3], [4, 0, 950]);
+    }
+
     #[test]
     fn rtl_get_version_tells_32_bit_programs_what_get_version_ex_tells_them() {
-        // WiX's Burn (a 32-bit program that needs NT): Windows 10.
+        // WiX's Burn (a 32-bit program that needs NT, its manifest naming
+        // Windows 10): Windows 10.
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().needs_nt = true;
+        ctx.shared.borrow_mut().supported_os = Some(SupportedOs::Windows10);
         let (status, info, _) = version_struct(&ctx, "ntdll.dll", "RtlGetVersion", 284);
         assert_eq!(status, 0);
         assert_eq!(version_of(&info), [10, 0, 19045, 2]);

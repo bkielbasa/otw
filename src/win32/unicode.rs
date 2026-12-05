@@ -856,9 +856,10 @@ fn native<M: GuestMemory + ?Sized>(
             0
         }
         "GetVersionExW" | "GetVersionExA" => {
-            // OSVERSIONINFO: Windows 95 (4.0.950), XP for programs that
-            // need NT, Windows 10 for 64-bit ones (see `os_version`).
-            write_version_info(memory, args[0], &os_version(ctx), name == "GetVersionExW");
+            // OSVERSIONINFO: Windows 95 (4.0.950), or for programs that
+            // need NT and 64-bit ones Windows 10 if their manifest says
+            // they support it, else 8.1 or 8 (`compat_version`).
+            write_version_info(memory, args[0], &compat_version(ctx), name == "GetVersionExW");
             1
         }
         "CompareStringW" => {
@@ -1697,6 +1698,7 @@ pub fn needs_nt(image: &crate::kernel::pe::PeImage) -> bool {
 }
 
 /// The Windows version programs are told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OsVersion {
     pub major: u32,
     pub minor: u32,
@@ -1718,13 +1720,39 @@ pub fn os_version(ctx: &ApiContext) -> OsVersion {
     }
 }
 
+/// What GetVersion(Ex) and VerifyVersionInfo tell a program (#131): on
+/// Windows 8.1 and later, the version its manifest says it supports
+/// (`<supportedOS>`) at most: 6.3 (build 9600) with Windows 8.1 the
+/// newest, 6.2 (Windows 8, build 9200) with an older one or none, the
+/// real version with Windows 10. RtlGetVersion (and KUSER_SHARED_DATA)
+/// tell the real version (`os_version`): that is how such programs tell
+/// Windows 10 from 8. A program told Windows 95 is told it everywhere.
+pub fn compat_version(ctx: &ApiContext) -> OsVersion {
+    let supported = ctx.shared.borrow().supported_os;
+    lowered_version(os_version(ctx), supported)
+}
+
+/// `real`, as a program whose manifest's newest supported Windows is
+/// `supported` is told it.
+pub fn lowered_version(real: OsVersion, supported: Option<crate::kernel::resources::SupportedOs>) -> OsVersion {
+    use crate::kernel::resources::SupportedOs;
+    if real.platform != 2 || (real.major, real.minor) < (6, 3) {
+        return real;
+    }
+    match supported {
+        Some(SupportedOs::Windows10) => real,
+        Some(SupportedOs::Windows81) => OsVersion { major: 6, minor: 3, build: 9600, ..real },
+        _ => OsVersion { major: 6, minor: 2, build: 9200, ..real },
+    }
+}
+
 /// Fills the OSVERSIONINFO at `info` (its size field already set by the
 /// caller) with `version`: major, minor, build, platform, an empty CSD
 /// string (128 characters for the A form, 256 for W), and, when the size
 /// says it is the Ex form (OSVERSIONINFOEX, RTL_OSVERSIONINFOEXW), the
 /// service pack, an empty suite mask and VER_NT_WORKSTATION.
-/// GetVersionEx and ntdll's RtlGetVersion share it: they tell the same
-/// version, for 32-bit and 64-bit programs alike (issue #43).
+/// GetVersionEx and ntdll's RtlGetVersion share it (the layout; the
+/// version GetVersionEx tells may be lowered: `compat_version`, #43, #131).
 pub fn write_version_info<M: GuestMemory + ?Sized>(memory: &mut M, info: u32, version: &OsVersion, wide: bool) {
     let size = memory.read_u32(info).unwrap_or(0);
     for (offset, value) in [(4, version.major), (8, version.minor), (12, version.build), (16, version.platform)] {
@@ -1744,7 +1772,7 @@ pub fn verify_version<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
     let (info, types) = (args[0], args[1]);
     let mask = args[2] as u64 | (args[3] as u64) << 32;
     let condition = |bit: u32| ((mask >> (bit.trailing_zeros() * 3)) & 7) as u32;
-    let ours = os_version(ctx);
+    let ours = compat_version(ctx);
     let csd = if wide { 256 } else { 128 };
     let read = |memory: &mut M, offset: u32, size: u32| -> u32 {
         let bytes = memory.read_bytes(info + offset, size as usize).unwrap_or_default();
