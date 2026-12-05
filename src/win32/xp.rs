@@ -174,11 +174,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             .unwrap_or(u32::MAX);
             let high_value = memory.read_u32(high).unwrap_or(0);
             ctx.shared.borrow_mut().heap.free(high);
-            if args[3] != 0 {
+            // INVALID_SET_FILE_POINTER is a position too when the error
+            // is NO_ERROR.
+            let done = low != u32::MAX || ctx.shared.borrow().last_error == 0;
+            if done && args[3] != 0 {
                 let _ = memory.write_u32(args[3], low);
                 let _ = memory.write_u32(args[3] + 4, high_value);
             }
-            ok(u32::from(low != u32::MAX))
+            ok(u32::from(done))
         }
         "HeapCreate" => {
             // HEAP_CREATE_ENABLE_EXECUTE: code may run in what it hands out.

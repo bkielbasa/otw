@@ -570,7 +570,44 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             0
         }
         // ── ADVAPI32 ──
-        "InitializeSecurityDescriptor" | "SetSecurityDescriptorDacl" => 1,
+        // An absolute SECURITY_DESCRIPTOR: revision 1, no control bits,
+        // no owner, group, SACL or DACL (20 bytes; 40 with 8-byte
+        // pointers). What a program builds before SetServiceObjectSecurity
+        // or CreateEvent with attributes; it has to be in memory.
+        "InitializeSecurityDescriptor" => {
+            if args[1] != 1 {
+                ctx.shared.borrow_mut().last_error = 1338; // ERROR_INVALID_SECURITY_DESCR
+                return Some(ApiOutcome::new(0, count));
+            }
+            let size = if memory.ptr_size() == 8 { 40 } else { 20 };
+            let mut bytes = vec![0u8; size];
+            bytes[0] = 1;
+            let _ = memory.write_bytes(args[0], &bytes);
+            1
+        }
+        // (descriptor, present, DACL, defaulted)
+        "SetSecurityDescriptorDacl" => {
+            let ptr64 = memory.ptr_size() == 8;
+            let head = memory.read_bytes(args[0], 4).unwrap_or_default();
+            if head.first() != Some(&1) || head[3] & 0x80 != 0 {
+                // Not initialised, or self-relative.
+                ctx.shared.borrow_mut().last_error = 1338;
+                return Some(ApiOutcome::new(0, count));
+            }
+            let mut control = u16::from_le_bytes([head[2], head[3]]) & !(0x0004 | 0x0008);
+            let dacl = if args[1] != 0 {
+                control |= 0x0004; // SE_DACL_PRESENT
+                if args[3] != 0 {
+                    control |= 0x0008; // SE_DACL_DEFAULTED
+                }
+                args[2]
+            } else {
+                0
+            };
+            let _ = memory.write_bytes(args[0] + 2, &control.to_le_bytes());
+            let _ = memory.write_ptr(args[0] + if ptr64 { 32 } else { 16 }, u64::from(dacl));
+            1
+        }
         "FormatMessageA" => format_message(ctx, memory, args, false),
         "GetThreadLocale" => 0x0409,
         "SetThreadLocale" => 1,

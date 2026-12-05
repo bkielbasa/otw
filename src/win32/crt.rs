@@ -542,7 +542,10 @@ pub fn seek_file(ctx: &ApiContext, handle: u32, offset: i64, whence: u32) -> Opt
     let mut shared = ctx.shared.borrow_mut();
     let file = shared.files.get_mut(&handle)?;
     let from = match whence {
-        0 => SeekFrom::Start(offset.max(0) as u64),
+        // Before the start: refused (ERROR_NEGATIVE_SEEK, see
+        // SetFilePointer).
+        0 if offset < 0 => return None,
+        0 => SeekFrom::Start(offset as u64),
         1 => SeekFrom::Current(offset),
         _ => SeekFrom::End(offset),
     };

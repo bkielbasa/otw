@@ -744,19 +744,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // CreateWellKnownSid(type, domain, sid, &size): the WELL_KNOWN_SID_TYPEs
         // programs use.
         "CreateWellKnownSid" => {
-            let text = match args[0] {
-                1 => sid::EVERYONE,
-                13 => sid::INTERACTIVE,
-                17 => sid::AUTHENTICATED_USERS,
-                22 => sid::LOCAL_SYSTEM,
-                26 => sid::ADMINISTRATORS,
-                27 => sid::USERS,
-                // Network service, local service.
-                23 => "S-1-5-19",
-                24 => "S-1-5-20",
-                66 => "S-1-16-8192",
-                68 => "S-1-16-12288",
-                _ => return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count)),
+            let Some(text) = well_known_sid(args[0]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
             let bytes = Sid::parse(text).expect("well-known SIDs parse").to_bytes();
             let capacity = memory.read_u32(args[3]).unwrap_or(0);
@@ -1028,8 +1017,58 @@ fn set_entries_in_acl<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
     Ok(block)
 }
 
+/// A WELL_KNOWN_SID_TYPE (winnt.h) that needs no domain: its SID.
+fn well_known_sid(kind: u32) -> Option<&'static str> {
+    Some(match kind {
+        0 => sid::NULL,
+        1 => sid::EVERYONE,
+        2 => "S-1-2-0",           // WinLocalSid
+        3 => "S-1-3-0",           // WinCreatorOwnerSid
+        4 => "S-1-3-1",           // WinCreatorGroupSid
+        7 => "S-1-5",             // WinNtAuthoritySid
+        9 => "S-1-5-2",           // WinNetworkSid
+        10 => "S-1-5-3",          // WinBatchSid
+        11 => sid::INTERACTIVE,   // WinInteractiveSid
+        12 => "S-1-5-6",          // WinServiceSid
+        13 => "S-1-5-7",          // WinAnonymousSid
+        17 => sid::AUTHENTICATED_USERS,
+        18 => sid::RESTRICTED,    // WinRestrictedCodeSid
+        22 => sid::LOCAL_SYSTEM,
+        23 => "S-1-5-19",         // WinLocalServiceSid
+        24 => "S-1-5-20",         // WinNetworkServiceSid
+        25 => "S-1-5-32",         // WinBuiltinDomainSid
+        26 => sid::ADMINISTRATORS,
+        27 => sid::USERS,
+        28 => "S-1-5-32-546",     // WinBuiltinGuestsSid
+        65 => sid::UNTRUSTED_INTEGRITY,
+        66 => sid::LOW_INTEGRITY,
+        67 => sid::MEDIUM_INTEGRITY,
+        68 => sid::HIGH_INTEGRITY,
+        69 => sid::SYSTEM_INTEGRITY,
+        84 => "S-1-15-2-1",       // WinBuiltinAnyPackageSid
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    /// WELL_KNOWN_SID_TYPE numbers as winnt.h has them (Mozilla's
+    /// maintenance service asks for WinInteractiveSid, 11, and Firefox for
+    /// WinMediumLabelSid, 67).
+    #[test]
+    fn well_known_sid_types_follow_winnt_h() {
+        use super::{sid, well_known_sid};
+        assert_eq!(well_known_sid(11), Some(sid::INTERACTIVE));
+        assert_eq!(well_known_sid(13), Some("S-1-5-7"));
+        assert_eq!(well_known_sid(27), Some(sid::USERS));
+        assert_eq!(well_known_sid(66), Some(sid::LOW_INTEGRITY));
+        assert_eq!(well_known_sid(67), Some(sid::MEDIUM_INTEGRITY));
+        assert_eq!(well_known_sid(68), Some(sid::HIGH_INTEGRITY));
+        assert_eq!(well_known_sid(84), Some("S-1-15-2-1"));
+        assert_eq!(well_known_sid(1000), None);
+        assert!((0..100).filter_map(well_known_sid).all(|text| super::Sid::parse(text).is_some()));
+    }
+
     #[allow(unused_imports)]
     use crate::platform as std;
     #[allow(unused_imports)]
