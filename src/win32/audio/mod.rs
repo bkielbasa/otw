@@ -1,6 +1,7 @@
-//! Sound for programs: winmm's `waveOut` functions and `PlaySound`
-//! (`winmm`), and WASAPI's endpoint, client and render objects
-//! (`wasapi`), all over the system's mixer (`crate::audio::mixer`).
+//! Sound for programs: winmm's `waveOut` and `waveIn` functions and
+//! `PlaySound` (`winmm`), WASAPI's endpoints, clients, render and capture
+//! objects (`wasapi`), and DirectSound (`dsound`), all over the system's
+//! mixer (`crate::audio::mixer`) and recorder (`crate::audio::input`).
 //!
 //! A program's frames go into the mixer when it hands them over
 //! (`waveOutWrite`, `IAudioRenderClient::ReleaseBuffer`); what the program
@@ -22,6 +23,7 @@ use crate::{
     win32::{ApiContext, ApiOutcome, GuestMemory},
 };
 
+pub mod dsound;
 pub mod wasapi;
 pub mod winmm;
 
@@ -42,10 +44,14 @@ pub enum Notice {
 #[derive(Debug, Default)]
 pub struct State {
     pub wave_outs: HashMap<u32, winmm::WaveOut>,
+    /// Open `waveIn` devices.
+    pub wave_ins: HashMap<u32, winmm::WaveIn>,
     /// `PlaySound`'s stream, while it plays.
     pub play_sound: Option<u32>,
     /// WASAPI's objects, by guest address.
     pub objects: HashMap<u32, wasapi::Object>,
+    /// DirectSound's objects, by guest address.
+    pub dsound: HashMap<u32, dsound::Object>,
     /// The volume of `waveOut` devices named by number (low word left,
     /// high word right), once set.
     pub wave_volume: Option<u32>,
@@ -65,7 +71,7 @@ pub struct State {
 impl State {
     /// Whether anything needs looking at.
     fn busy(&self) -> bool {
-        !self.wave_outs.is_empty() || self.play_sound.is_some() || self.objects.values().any(wasapi::Object::running) || !self.notices.is_empty()
+        !self.wave_outs.is_empty() || !self.wave_ins.is_empty() || self.play_sound.is_some() || self.objects.values().any(wasapi::Object::running) || self.dsound.values().any(dsound::Object::playing) || !self.notices.is_empty()
     }
 }
 
@@ -85,6 +91,7 @@ pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
     match stem(dll).as_str() {
         "winmm" | "mmsystem" => winmm::arg_count(name),
         "avrt" => wasapi::avrt_arg_count(name),
+        "dsound" => dsound::dll_arg_count(name),
         "kernel32" if name == "Beep" => Some(2),
         "kernel32" if name == "OTW_WaveCallbacks" => Some(1),
         _ => None,
@@ -96,6 +103,7 @@ pub fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str
     let count = arg_count(dll, name)?;
     let outcome = match stem(dll).as_str() {
         "avrt" => wasapi::avrt_call(ctx, name, args, count),
+        "dsound" => dsound::dll_call(ctx, memory, name, args, count),
         "kernel32" if name == "OTW_WaveCallbacks" => {
             let token = args.first().copied().unwrap_or(0) as u32;
             Some(ApiOutcome::wide(u64::from(winmm::callback_thread(ctx, memory, token)), count))
@@ -131,6 +139,7 @@ pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
     crate::audio::catch_up();
     winmm::poll(ctx, memory);
     wasapi::poll(ctx, memory);
+    dsound::poll(ctx, memory);
     deliver(ctx, memory);
 }
 

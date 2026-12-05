@@ -71,7 +71,7 @@ const WINDOWS_DLLS: &[&str] = &[
     "msvcp_win", "msvcp60", "msvcirt", "mfc30", "mfco30", "mfcans32", "mfcuia32", "mfcd30", "mfcn30",
     "authz", "avicap32", "avifil32", "bcp47langs", "bluetoothapis", "cabinet", "clbcatq", "comsvcs", "coremessaging",
     "cryptnet", "cryptui", "ctl3d32", "d3d10", "d3d10_1", "d3d10core", "d3d12", "d3d8", "dciman32", "ddraw",
-    "dhcpcsvc", "dinput", "dinput8", "dpapi", "dsound", "dxcore", "dxva2", "esent", "evr", "faultrep", "fwpuclnt",
+    "dhcpcsvc", "dinput", "dinput8", "dpapi", "dxcore", "dxva2", "esent", "evr", "faultrep", "fwpuclnt",
     "gdi32full", "glu32", "hlink", "icm32", "icmp", "ieframe", "iertutil", "imagehlp", "inetmib1", "ksuser",
     "mapi32", "mlang", "mmdevapi", "msacm32", "msasn1", "mscms", "msdmo", "msftedit", "mshtml", "msls31", "msvfw32",
     "netutils", "newdev", "ninput", "normaliz", "ntdsapi", "odbc32", "olecli32", "oledlg", "olepro32", "olesvr32",

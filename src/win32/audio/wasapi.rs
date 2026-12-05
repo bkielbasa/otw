@@ -1,15 +1,18 @@
 //! WASAPI, the audio API of Windows Vista and later (what Firefox and
-//! most current programs play sound with): `MMDeviceEnumerator` and its one
-//! render endpoint, the endpoint's property store and volume, and audio
-//! clients in shared mode with their render, volume, clock and session
-//! services. Also AVRT's thread characteristics, which audio threads ask
-//! for.
+//! most current programs play sound with): `MMDeviceEnumerator` and its two
+//! endpoints, the speakers (render) and the line in (capture), the
+//! endpoints' property stores and volumes, and audio clients in shared
+//! mode with their render, capture, volume, clock and session services.
+//! Also AVRT's thread characteristics, which audio threads ask for.
 //!
-//! A client's buffer is guest memory the program fills (`GetBuffer`); what
-//! it releases (`ReleaseBuffer`) is copied into the client's stream in the
-//! mixer, which plays it. The padding is what the stream still has
-//! queued. An event-driven client's event is set every device period
-//! while it runs, as Windows' audio engine does.
+//! A render client's buffer is guest memory the program fills
+//! (`GetBuffer`); what it releases (`ReleaseBuffer`) is copied into the
+//! client's stream in the mixer, which plays it. The padding is what the
+//! stream still has queued. A capture client's stream is in the recorder
+//! (`crate::audio::input`): `IAudioCaptureClient::GetBuffer` hands out a
+//! device period of what it recorded, in the client's format, and
+//! `ReleaseBuffer` takes it. An event-driven client's event is set every
+//! device period while it runs, as Windows' audio engine does.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -31,6 +34,8 @@ const E_OUTOFMEMORY: u32 = 0x8007_000E;
 const E_NOTFOUND: u32 = 0x8007_0490;
 const AUDCLNT_E_NOT_INITIALIZED: u32 = 0x8889_0001;
 const AUDCLNT_E_ALREADY_INITIALIZED: u32 = 0x8889_0002;
+const AUDCLNT_E_WRONG_ENDPOINT_TYPE: u32 = 0x8889_0003;
+const AUDCLNT_S_BUFFER_EMPTY: u32 = 0x0889_0001;
 const AUDCLNT_E_NOT_STOPPED: u32 = 0x8889_0005;
 const AUDCLNT_E_BUFFER_TOO_LARGE: u32 = 0x8889_0006;
 const AUDCLNT_E_OUT_OF_ORDER: u32 = 0x8889_0007;
@@ -45,9 +50,20 @@ const AUDCLNT_BUFFERFLAGS_SILENT: u32 = 0x2;
 const DEFAULT_PERIOD: u64 = 100_000;
 const MINIMUM_PERIOD: u64 = 30_000;
 
-/// The endpoint's ID and names.
+/// The endpoints' IDs and names: the speakers, and the line in.
 pub const DEVICE_ID: &str = "{0.0.0.00000000}.{6f2b1e4c-0d1a-4e5b-9a7f-0f7a0a0d0001}";
 pub const DEVICE_NAME: &str = "Speakers (OTW Audio)";
+pub const CAPTURE_ID: &str = "{0.0.1.00000000}.{6f2b1e4c-0d1a-4e5b-9a7f-0f7a0a0d0002}";
+pub const CAPTURE_NAME: &str = "Line In (OTW Audio)";
+
+/// An endpoint's ID.
+fn device_id(capture: bool) -> &'static str {
+    if capture {
+        CAPTURE_ID
+    } else {
+        DEVICE_ID
+    }
+}
 
 /// GUIDs in their usual text form, as bytes.
 pub fn guid(text: &str) -> [u8; 16] {
@@ -78,6 +94,8 @@ const IID_AUDIO_CLIENT: &str = "1CB9AD4C-DBFA-4C32-B178-C2F568A703B2";
 const IID_AUDIO_CLIENT2: &str = "726778CD-F60A-4EDA-82DE-E47610CD78AA";
 const IID_AUDIO_CLIENT3: &str = "7ED4EE07-8E67-4CD4-8C1A-2B7A5987AD42";
 const IID_RENDER_CLIENT: &str = "F294ACFC-3146-4483-A7BF-ADDCA7C260E2";
+const IID_CAPTURE_CLIENT: &str = "C8ADBD64-E71E-48A0-A4DE-185C395CD317";
+const IID_ENDPOINT: &str = "1BE09788-6894-4089-8586-9A2A6C265AC5";
 const IID_SIMPLE_VOLUME: &str = "87CE5498-68D6-44E5-9215-6DA47EF883D8";
 const IID_CLOCK: &str = "CD63314F-3FBA-4A1B-812C-EF96358728E7";
 const IID_STREAM_VOLUME: &str = "93014887-242D-4068-8A15-CF5E93B90FE3";
@@ -102,9 +120,11 @@ pub enum Kind {
     Session,
     EndpointVolume,
     SessionManager,
+    Capture,
+    Endpoint,
 }
 
-const KINDS: [Kind; 12] = [
+const KINDS: [Kind; 14] = [
     Kind::Enumerator,
     Kind::Device,
     Kind::Collection,
@@ -117,6 +137,8 @@ const KINDS: [Kind; 12] = [
     Kind::Session,
     Kind::EndpointVolume,
     Kind::SessionManager,
+    Kind::Capture,
+    Kind::Endpoint,
 ];
 
 /// Each method and its argument count (with the object; a 64-bit value
@@ -156,6 +178,8 @@ fn methods(kind: Kind) -> &'static [(&'static str, usize)] {
             ("InitializeSharedAudioStream", 5),
         ],
         Kind::Render => &[("GetBuffer", 3), ("ReleaseBuffer", 3)],
+        Kind::Capture => &[("GetBuffer", 6), ("ReleaseBuffer", 2), ("GetNextPacketSize", 2)],
+        Kind::Endpoint => &[("GetDataFlow", 2)],
         Kind::SimpleVolume => &[("SetMasterVolume", 3), ("GetMasterVolume", 2), ("SetMute", 3), ("GetMute", 2)],
         Kind::Clock => &[("GetFrequency", 2), ("GetPosition", 3), ("GetCharacteristics", 2)],
         Kind::StreamVolume => &[
@@ -224,6 +248,8 @@ fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Properties => &[IID_PROPERTY_STORE],
         Kind::Client => &[IID_AUDIO_CLIENT, IID_AUDIO_CLIENT2, IID_AUDIO_CLIENT3],
         Kind::Render => &[IID_RENDER_CLIENT],
+        Kind::Capture => &[IID_CAPTURE_CLIENT],
+        Kind::Endpoint => &[IID_ENDPOINT],
         Kind::SimpleVolume => &[IID_SIMPLE_VOLUME],
         Kind::Clock => &[IID_CLOCK],
         Kind::StreamVolume => &[IID_STREAM_VOLUME],
@@ -286,14 +312,18 @@ pub struct Client {
     pub signalled: u64,
     /// Each channel's volume (IAudioStreamVolume).
     pub channels: Vec<f32>,
+    /// A client of the line in: its stream is the recorder's.
+    pub capture: bool,
 }
 
 #[derive(Clone, Debug)]
 pub enum Object {
     Enumerator,
-    Device,
-    Collection { devices: u32 },
-    Properties,
+    /// An endpoint: the line in (true) or the speakers.
+    Device(bool),
+    /// Endpoints listed: the speakers, the line in, or both.
+    Collection { render: bool, capture: bool },
+    Properties(bool),
     Client(Client),
     /// The services of a client (its address); 0: the process's session.
     Render(u32),
@@ -301,32 +331,48 @@ pub enum Object {
     Clock(u32),
     StreamVolume(u32),
     Session(u32),
-    EndpointVolume,
+    /// The master volume of the speakers, or the line in's level.
+    EndpointVolume(bool),
     SessionManager,
+    Capture(u32),
+    /// IMMEndpoint of an endpoint.
+    Endpoint(bool),
+}
+
+impl Object {
+    /// The endpoints a collection lists, in order (true: the line in).
+    fn listed(&self) -> Vec<bool> {
+        match self {
+            Object::Collection { render, capture } => [(*render, false), (*capture, true)].into_iter().filter(|(on, _)| *on).map(|(_, c)| c).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 impl Object {
     fn kind(&self) -> Kind {
         match self {
             Object::Enumerator => Kind::Enumerator,
-            Object::Device => Kind::Device,
+            Object::Device(_) => Kind::Device,
             Object::Collection { .. } => Kind::Collection,
-            Object::Properties => Kind::Properties,
+            Object::Properties(_) => Kind::Properties,
             Object::Client(_) => Kind::Client,
             Object::Render(_) => Kind::Render,
             Object::SimpleVolume(_) => Kind::SimpleVolume,
             Object::Clock(_) => Kind::Clock,
             Object::StreamVolume(_) => Kind::StreamVolume,
             Object::Session(_) => Kind::Session,
-            Object::EndpointVolume => Kind::EndpointVolume,
+            Object::EndpointVolume(_) => Kind::EndpointVolume,
             Object::SessionManager => Kind::SessionManager,
+            Object::Capture(_) => Kind::Capture,
+            Object::Endpoint(_) => Kind::Endpoint,
         }
     }
 
     /// The client a service object keeps alive.
     fn owner(&self) -> Option<u32> {
         match self {
-            Object::Render(c) | Object::SimpleVolume(c) | Object::Clock(c) | Object::StreamVolume(c) | Object::Session(c) => {
+            Object::Render(c) | Object::SimpleVolume(c) | Object::Clock(c) | Object::StreamVolume(c) | Object::Session(c) | Object::Capture(c) => {
                 Some(*c).filter(|&c| c != 0)
             }
             _ => None,
@@ -381,7 +427,9 @@ fn release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u3
         let gone = ctx.shared.borrow_mut().audio.objects.remove(&object);
         match gone {
             Some(Object::Client(client)) => {
-                if client.stream != 0 {
+                if client.stream != 0 && client.capture {
+                    crate::audio::input::with(|r| r.close(client.stream));
+                } else if client.stream != 0 {
                     mixer::with(|m| m.close(client.stream));
                 }
                 let mut shared = ctx.shared.borrow_mut();
@@ -427,6 +475,12 @@ fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
     let Some(kind) = ctx.shared.borrow().audio.objects.get(&object).map(Object::kind) else {
         return E_NOINTERFACE;
     };
+    // An endpoint's IMMEndpoint: an object of its own.
+    if let (Kind::Device, true) = (kind, guid(IID_ENDPOINT) == iid) {
+        let capture = matches!(ctx.shared.borrow().audio.objects.get(&object), Some(Object::Device(true)));
+        let endpoint = new_object(ctx, memory, Object::Endpoint(capture));
+        return give(memory, out, endpoint);
+    }
     let known = [IID_IUNKNOWN, IID_IAGILE_OBJECT].iter().chain(interfaces(kind)).any(|text| guid(text) == iid);
     if !known {
         if out != 0 {
@@ -533,7 +587,7 @@ fn streams_of(ctx: &ApiContext, client: u32) -> Vec<u32> {
         .iter()
         .filter(|(&address, _)| client == 0 || address == client)
         .filter_map(|(_, o)| match o {
-            Object::Client(c) if c.stream != 0 => Some(c.stream),
+            Object::Client(c) if c.stream != 0 && !c.capture => Some(c.stream),
             _ => None,
         })
         .collect()
@@ -572,28 +626,31 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 
         // ── IMMDeviceEnumerator ──
         (Kind::Enumerator, "EnumAudioEndpoints") => {
-            // (flow, state mask, &collection): the one render endpoint,
-            // active, for eRender or eAll.
-            let devices = u32::from(matches!(arg(1), 0 | 2) && arg(2) & 1 != 0);
-            let object = new_object(ctx, memory, Object::Collection { devices });
+            // (flow: eRender, eCapture or eAll, state mask, &collection):
+            // the endpoints are active.
+            let active = arg(2) & 1 != 0;
+            let render = active && matches!(arg(1), 0 | 2);
+            let capture = active && matches!(arg(1), 1 | 2);
+            let object = new_object(ctx, memory, Object::Collection { render, capture });
             give(memory, arg(3), object)
         }
         (Kind::Enumerator, "GetDefaultAudioEndpoint") => {
-            // (flow, role, &device): no capture endpoint.
-            if arg(1) != 0 {
+            // (flow, role, &device)
+            if arg(1) > 1 {
                 if arg(3) != 0 {
                     let _ = memory.write_ptr(arg(3), 0);
                 }
-                E_NOTFOUND
+                E_INVALIDARG
             } else {
-                let object = new_object(ctx, memory, Object::Device);
+                let object = new_object(ctx, memory, Object::Device(arg(1) == 1));
                 give(memory, arg(3), object)
             }
         }
         (Kind::Enumerator, "GetDevice") => {
             let id = String::from_utf16_lossy(&unicode::read_wstr(memory, arg(1)));
-            if id.eq_ignore_ascii_case(DEVICE_ID) {
-                let object = new_object(ctx, memory, Object::Device);
+            let capture = id.eq_ignore_ascii_case(CAPTURE_ID);
+            if capture || id.eq_ignore_ascii_case(DEVICE_ID) {
+                let object = new_object(ctx, memory, Object::Device(capture));
                 give(memory, arg(2), object)
             } else {
                 E_NOTFOUND
@@ -603,22 +660,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 
         // ── IMMDeviceCollection ──
         (Kind::Collection, "GetCount") => {
-            let devices = match ctx.shared.borrow().audio.objects.get(&this) {
-                Some(Object::Collection { devices }) => *devices,
-                _ => 0,
-            };
-            put_u32(memory, arg(1), devices)
+            let listed = ctx.shared.borrow().audio.objects.get(&this).map(Object::listed).unwrap_or_default();
+            put_u32(memory, arg(1), listed.len() as u32)
         }
         (Kind::Collection, "Item") => {
-            let devices = match ctx.shared.borrow().audio.objects.get(&this) {
-                Some(Object::Collection { devices }) => *devices,
-                _ => 0,
-            };
-            if arg(1) >= devices {
-                E_INVALIDARG
-            } else {
-                let object = new_object(ctx, memory, Object::Device);
-                give(memory, arg(2), object)
+            let listed = ctx.shared.borrow().audio.objects.get(&this).map(Object::listed).unwrap_or_default();
+            match listed.get(arg(1) as usize) {
+                Some(&capture) => {
+                    let object = new_object(ctx, memory, Object::Device(capture));
+                    give(memory, arg(2), object)
+                }
+                None => E_INVALIDARG,
             }
         }
 
@@ -627,10 +679,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             // (iid, context, parameters, &interface)
             let iid = memory.read_bytes(arg(1), 16).unwrap_or_default();
             let is = |text: &str| guid(text) == iid.as_slice();
+            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::Device(true)));
             let object = if is(IID_AUDIO_CLIENT) || is(IID_AUDIO_CLIENT2) || is(IID_AUDIO_CLIENT3) {
-                Some(Object::Client(Client::default()))
+                Some(Object::Client(Client { capture, ..Client::default() }))
             } else if is(IID_ENDPOINT_VOLUME) {
-                Some(Object::EndpointVolume)
+                Some(Object::EndpointVolume(capture))
             } else if is(IID_SESSION_MANAGER) || is(IID_SESSION_MANAGER2) {
                 Some(Object::SessionManager)
             } else {
@@ -650,12 +703,20 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
         }
         (Kind::Device, "OpenPropertyStore") => {
-            let object = new_object(ctx, memory, Object::Properties);
+            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::Device(true)));
+            let object = new_object(ctx, memory, Object::Properties(capture));
             give(memory, arg(2), object)
         }
         (Kind::Device, "GetId") => {
-            let text = task_string(ctx, memory, DEVICE_ID);
+            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::Device(true)));
+            let text = task_string(ctx, memory, device_id(capture));
             give(memory, arg(1), text)
+        }
+
+        // ── IMMEndpoint ──
+        (Kind::Endpoint, "GetDataFlow") => {
+            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::Endpoint(true)));
+            put_u32(memory, arg(1), u32::from(capture))
         }
         (Kind::Device, "GetState") => put_u32(memory, arg(1), 1), // DEVICE_STATE_ACTIVE
 
@@ -671,7 +732,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 None => E_INVALIDARG,
             }
         }
-        (Kind::Properties, "GetValue") => get_property(ctx, memory, arg(1), arg(2)),
+        (Kind::Properties, "GetValue") => {
+            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::Properties(true)));
+            get_property(ctx, memory, capture, arg(1), arg(2))
+        }
         (Kind::Properties, "SetValue") => 0x8003_0005, // STG_E_ACCESSDENIED
         (Kind::Properties, _) => S_OK,
 
@@ -702,7 +766,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         (Kind::Client, "GetCurrentPadding") => match client(ctx, this) {
             Some(c) if c.format.is_some() => {
                 super::poll(ctx, memory);
-                let queued = mixer::with(|m| m.queued(c.stream)) as u32;
+                // Render: what is still to play; capture: what is there to
+                // read.
+                let queued = if c.capture {
+                    crate::audio::input::with(|r| r.available(c.stream)) as u32
+                } else {
+                    mixer::with(|m| m.queued(c.stream)) as u32
+                };
                 put_u32(memory, arg(1), queued.min(c.buffer_frames))
             }
             _ => AUDCLNT_E_NOT_INITIALIZED,
@@ -735,7 +805,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             Some(c) if c.running => AUDCLNT_E_NOT_STOPPED,
             Some(c) if c.flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK != 0 && c.event == 0 => AUDCLNT_E_EVENTHANDLE_NOT_SET,
             Some(c) => {
-                mixer::with(|m| m.set_running(c.stream, true));
+                set_running(&c, true);
                 with_client(ctx, this, |c| {
                     c.running = true;
                     c.signalled = 0;
@@ -749,7 +819,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             Some(c) if c.format.is_none() => AUDCLNT_E_NOT_INITIALIZED,
             Some(c) if !c.running => S_FALSE,
             Some(c) => {
-                mixer::with(|m| m.set_running(c.stream, false));
+                set_running(&c, false);
                 with_client(ctx, this, |c| c.running = false);
                 S_OK
             }
@@ -759,7 +829,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             Some(c) if c.format.is_none() => AUDCLNT_E_NOT_INITIALIZED,
             Some(c) if c.running => AUDCLNT_E_NOT_STOPPED,
             Some(c) => {
-                mixer::with(|m| m.reset(c.stream));
+                if c.capture {
+                    crate::audio::input::with(|r| r.reset(c.stream));
+                } else {
+                    mixer::with(|m| m.reset(c.stream));
+                }
                 S_OK
             }
             None => E_INVALIDARG,
@@ -779,11 +853,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             if arg(2) != 0 {
                 let _ = memory.write_ptr(arg(2), 0);
             }
+            let capture = client(ctx, this).is_some_and(|c| c.capture);
             if client(ctx, this).is_none_or(|c| c.format.is_none()) {
                 AUDCLNT_E_NOT_INITIALIZED
+            } else if (is(IID_RENDER_CLIENT) && capture) || (is(IID_CAPTURE_CLIENT) && !capture) {
+                AUDCLNT_E_WRONG_ENDPOINT_TYPE
             } else {
                 let object = if is(IID_RENDER_CLIENT) {
                     Some(Object::Render(this))
+                } else if is(IID_CAPTURE_CLIENT) {
+                    Some(Object::Capture(this))
                 } else if is(IID_SIMPLE_VOLUME) {
                     Some(Object::SimpleVolume(this))
                 } else if is(IID_CLOCK) {
@@ -870,6 +949,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
         }
 
+        // ── IAudioCaptureClient ──
+        (Kind::Capture, method) => capture_call(ctx, memory, method, served(ctx, this), args),
+
         // ── ISimpleAudioVolume (a client's, or the session's) ──
         (Kind::SimpleVolume, "SetMasterVolume") => {
             let level = float_arg(memory, args, 1);
@@ -909,9 +991,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             S_OK
         }
         (Kind::Clock, "GetPosition") => match client(ctx, served(ctx, this)) {
-            Some(Client { format: Some(format), stream, .. }) => {
+            Some(Client { format: Some(format), stream, capture, .. }) => {
                 super::poll(ctx, memory);
-                let played = mixer::with(|m| m.played(stream));
+                let played = if capture { crate::audio::input::with(|r| r.recorded(stream)) } else { mixer::with(|m| m.played(stream)) };
                 put_u64(memory, arg(1), played * format.block_align() as u64);
                 // The performance counter then, in 100 ns units.
                 put_u64(memory, arg(2), crate::audio::now_us() * 10);
@@ -938,7 +1020,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             S_OK
         }
         (Kind::Session, "GetSessionIdentifier" | "GetSessionInstanceIdentifier") => {
-            let id = format!("{DEVICE_ID}|{}", super::stream_name(ctx));
+            let capture = client(ctx, served(ctx, this)).is_some_and(|c| c.capture);
+            let id = format!("{}|{}", device_id(capture), super::stream_name(ctx));
             let text = task_string(ctx, memory, &id);
             give(memory, arg(1), text)
         }
@@ -947,7 +1030,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         (Kind::Session, _) => S_OK,
 
         // ── IAudioEndpointVolume: the master volume ──
-        (Kind::EndpointVolume, method) => endpoint_volume(memory, method, args),
+        (Kind::EndpointVolume, method) => {
+            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::EndpointVolume(true)));
+            endpoint_volume(memory, capture, method, args)
+        }
 
         // ── IAudioSessionManager(2) ──
         (Kind::SessionManager, "GetAudioSessionControl") => {
@@ -978,8 +1064,9 @@ const ENDPOINT: &str = "1da5d803-d492-4edd-8c23-e0c0ffee7f0e";
 /// PKEY_AudioEngine_DeviceFormat (0).
 const ENGINE_FORMAT: &str = "f19f064d-082c-4e27-bc73-6882a1bb8e4c";
 
-/// IPropertyStore::GetValue(key, &PROPVARIANT).
-fn get_property<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: u32, out: u32) -> u32 {
+/// IPropertyStore::GetValue(key, &PROPVARIANT) of the speakers' or the
+/// line in's store.
+fn get_property<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, capture: bool, key: u32, out: u32) -> u32 {
     if out == 0 || key == 0 {
         return E_POINTER;
     }
@@ -988,13 +1075,13 @@ fn get_property<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: 
     let is = |text: &str, id: u32| guid(text) == fmtid.as_slice() && pid == id;
     let _ = memory.write_bytes(out, &[0u8; 24]);
     let text = if is(FRIENDLY_NAME, 14) {
-        Some(DEVICE_NAME)
+        Some(if capture { CAPTURE_NAME } else { DEVICE_NAME })
     } else if is(FRIENDLY_NAME, 2) {
-        Some("Speakers")
+        Some(if capture { "Line In" } else { "Speakers" })
     } else if is(INTERFACE_NAME, 2) {
         Some("OTW Audio")
     } else if is(ENDPOINT, 4) {
-        Some("{6f2b1e4c-0d1a-4e5b-9a7f-0f7a0a0d0001}")
+        Some(device_id(capture).split('.').nth(4).unwrap_or(""))
     } else {
         None
     };
@@ -1003,8 +1090,9 @@ fn get_property<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: 
         let _ = memory.write_bytes(out, &31u16.to_le_bytes()); // VT_LPWSTR
         let _ = memory.write_ptr(out + 8, u64::from(string));
     } else if is(ENDPOINT, 0) {
-        let _ = memory.write_bytes(out, &19u16.to_le_bytes()); // VT_UI4: Speakers
-        let _ = memory.write_u32(out + 8, 1);
+        // VT_UI4: Speakers (1), or LineLevel (2).
+        let _ = memory.write_bytes(out, &19u16.to_le_bytes());
+        let _ = memory.write_u32(out + 8, if capture { 2 } else { 1 });
     } else if is(ENGINE_FORMAT, 0) {
         // VT_BLOB: the size, then the pointer.
         let bytes = mix_format().extensible();
@@ -1044,13 +1132,17 @@ fn initialize<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object:
     }
     let (owner, name) = (super::pid(ctx), super::stream_name(ctx));
     let session = ctx.shared.borrow().audio.session_volume;
-    let stream = mixer::with(|m| {
-        let id = m.open(owner, format.rate, &name);
-        if let (Some(level), Some(s)) = (session, m.stream_mut(id)) {
-            s.volume = [level; 2];
-        }
-        id
-    });
+    let stream = if existing.capture {
+        crate::audio::input::with(|r| r.open(owner, format.rate, &name))
+    } else {
+        mixer::with(|m| {
+            let id = m.open(owner, format.rate, &name);
+            if let (Some(level), Some(s)) = (session, m.stream_mut(id)) {
+                s.volume = [level; 2];
+            }
+            id
+        })
+    };
     with_client(ctx, object, |c| {
         c.format = Some(format);
         c.flags = flags;
@@ -1071,6 +1163,9 @@ fn stream_volume<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, meth
     let apply = |channels: &[f32]| {
         let left = channels.first().copied().unwrap_or(1.0);
         let right = channels.get(1).copied().unwrap_or(left);
+        if c.capture {
+            return;
+        }
         mixer::with(|m| {
             if let Some(s) = m.stream_mut(c.stream) {
                 s.volume = [left, right];
@@ -1118,11 +1213,41 @@ fn stream_volume<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, meth
     }
 }
 
-/// IAudioEndpointVolume's methods: the system's master volume.
-fn endpoint_volume<M: GuestMemory + ?Sized>(memory: &mut M, method: &str, args: &[u32]) -> u32 {
+/// Start or stop a client's stream: in the mixer, or the recorder.
+fn set_running(c: &Client, running: bool) {
+    if c.capture {
+        crate::audio::input::with(|r| r.set_running(c.stream, running));
+    } else {
+        mixer::with(|m| m.set_running(c.stream, running));
+    }
+}
+
+/// The level and mute of the speakers (the master volume) or the line in.
+fn endpoint_level(capture: bool) -> (f32, bool) {
+    if capture {
+        crate::audio::input::with(|r| (r.volume, r.muted))
+    } else {
+        mixer::with(|m| (m.volume, m.muted))
+    }
+}
+
+fn set_endpoint_level(capture: bool, volume: f32, muted: bool) {
+    if capture {
+        crate::audio::input::with(|r| {
+            r.volume = volume.clamp(0.0, 1.0);
+            r.muted = muted;
+        });
+    } else {
+        mixer::with(|m| m.set_master(volume, muted));
+    }
+}
+
+/// IAudioEndpointVolume's methods: the system's master volume, or the
+/// line in's level.
+fn endpoint_volume<M: GuestMemory + ?Sized>(memory: &mut M, capture: bool, method: &str, args: &[u32]) -> u32 {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
-    let (volume, muted) = mixer::with(|m| (m.volume, m.muted));
-    let set = |volume: f32| mixer::with(|m| m.set_master(volume, m.muted));
+    let (volume, muted) = endpoint_level(capture);
+    let set = |volume: f32| set_endpoint_level(capture, volume, muted);
     match method {
         "RegisterControlChangeNotify" | "UnregisterControlChangeNotify" => S_OK,
         "GetChannelCount" => put_u32(memory, arg(1), 2),
@@ -1161,7 +1286,7 @@ fn endpoint_volume<M: GuestMemory + ?Sized>(memory: &mut M, method: &str, args: 
             put_f32(memory, arg(2), volume)
         }
         "SetMute" => {
-            mixer::with(|m| m.set_master(m.volume, arg(1) != 0));
+            set_endpoint_level(capture, volume, arg(1) != 0);
             S_OK
         }
         "GetMute" => put_u32(memory, arg(1), u32::from(muted)),
@@ -1184,6 +1309,61 @@ fn endpoint_volume<M: GuestMemory + ?Sized>(memory: &mut M, method: &str, args: 
             put_f32(memory, arg(2), 0.0);
             put_f32(memory, arg(3), 0.75)
         }
+        _ => E_NOTIMPL,
+    }
+}
+
+/// A capture client's frames a packet: a device period's.
+fn packet_frames(format: &Format) -> u32 {
+    (format.rate / 100).max(1)
+}
+
+/// IAudioCaptureClient's methods for the client `owner`: packets of a
+/// device period each, from the recorder.
+fn capture_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, method: &str, owner: u32, args: &[u32]) -> u32 {
+    let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    let Some(c) = client(ctx, owner) else { return AUDCLNT_E_NOT_INITIALIZED };
+    let Some(format) = c.format else { return AUDCLNT_E_NOT_INITIALIZED };
+    super::poll(ctx, memory);
+    let packet = packet_frames(&format).min(c.buffer_frames.max(1));
+    let available = crate::audio::input::with(|r| r.available(c.stream)) as u32;
+    match method {
+        "GetNextPacketSize" => put_u32(memory, arg(1), if available >= packet { packet } else { 0 }),
+        "GetBuffer" => {
+            // (&data, &frames, &flags, &device position, &QPC position)
+            if arg(1) == 0 || arg(2) == 0 || arg(3) == 0 {
+                return E_POINTER;
+            }
+            if c.pending.is_some() {
+                return AUDCLNT_E_OUT_OF_ORDER;
+            }
+            if available < packet {
+                let _ = memory.write_ptr(arg(1), 0);
+                put_u32(memory, arg(2), 0);
+                put_u32(memory, arg(3), 0);
+                return AUDCLNT_S_BUFFER_EMPTY;
+            }
+            let (frames, recorded) = crate::audio::input::with(|r| (r.peek(c.stream, packet as usize), r.recorded(c.stream)));
+            let bytes = crate::audio::format::encode(&frames, &format);
+            let _ = memory.write_bytes(c.buffer, &bytes);
+            let _ = memory.write_ptr(arg(1), u64::from(c.buffer));
+            put_u32(memory, arg(2), packet);
+            put_u32(memory, arg(3), 0);
+            // The packet's first frame, counted from the stream's start.
+            put_u64(memory, arg(4), recorded - u64::from(available));
+            put_u64(memory, arg(5), crate::audio::now_us() * 10);
+            with_client(ctx, owner, |c| c.pending = Some(packet));
+            S_OK
+        }
+        "ReleaseBuffer" => match c.pending {
+            None => AUDCLNT_E_OUT_OF_ORDER,
+            Some(given) if arg(1) != 0 && arg(1) != given => AUDCLNT_E_INVALID_SIZE,
+            Some(_) => {
+                crate::audio::input::with(|r| r.read(c.stream, arg(1) as usize));
+                with_client(ctx, owner, |c| c.pending = None);
+                S_OK
+            }
+        },
         _ => E_NOTIMPL,
     }
 }
@@ -1316,18 +1496,53 @@ mod tests {
             let iid = guid(IID_ENUMERATOR);
             assert_eq!(create(&t.ctx, &mut t.memory, &iid, 0x7000), S_OK);
             let enumerator = t.out();
-            // Render endpoints: one; capture: none.
+            // Render endpoints: one; capture: one; all: both.
             assert_eq!(t.call(Kind::Enumerator, "EnumAudioEndpoints", &[enumerator, 0, 1, 0x7000]), S_OK);
             let collection = t.out();
             t.call(Kind::Collection, "GetCount", &[collection, 0x7100]);
             assert_eq!(t.memory.read_u32(0x7100), Some(1));
             assert_eq!(t.call(Kind::Collection, "Item", &[collection, 0, 0x7000]), S_OK);
             let device = t.out();
+            assert_eq!(t.call(Kind::Collection, "Item", &[collection, 1, 0x7000]), E_INVALIDARG);
             assert_eq!(t.call(Kind::Enumerator, "EnumAudioEndpoints", &[enumerator, 1, 1, 0x7000]), S_OK);
             let captures = t.out();
             t.call(Kind::Collection, "GetCount", &[captures, 0x7100]);
+            assert_eq!(t.memory.read_u32(0x7100), Some(1));
+            assert_eq!(t.call(Kind::Enumerator, "EnumAudioEndpoints", &[enumerator, 2, 1, 0x7000]), S_OK);
+            let all = t.out();
+            t.call(Kind::Collection, "GetCount", &[all, 0x7100]);
+            assert_eq!(t.memory.read_u32(0x7100), Some(2));
+            // The second of all is the line in.
+            t.call(Kind::Collection, "Item", &[all, 1, 0x7000]);
+            let line_in = t.out();
+            t.call(Kind::Device, "GetId", &[line_in, 0x7000]);
+            let id = t.out();
+            assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut t.memory, id)), CAPTURE_ID);
+            // Disabled or unplugged endpoints only: none.
+            t.call(Kind::Enumerator, "EnumAudioEndpoints", &[enumerator, 2, 2, 0x7000]);
+            let none = t.out();
+            t.call(Kind::Collection, "GetCount", &[none, 0x7100]);
             assert_eq!(t.memory.read_u32(0x7100), Some(0));
-            assert_eq!(t.call(Kind::Enumerator, "GetDefaultAudioEndpoint", &[enumerator, 1, 0, 0x7000]), E_NOTFOUND);
+            // The default capture endpoint is the line in; its IMMEndpoint
+            // says so, and its name.
+            assert_eq!(t.call(Kind::Enumerator, "GetDefaultAudioEndpoint", &[enumerator, 1, 0, 0x7000]), S_OK);
+            let capture = t.out();
+            let iid = t.iid(IID_ENDPOINT);
+            assert_eq!(t.call(Kind::Device, "QueryInterface", &[capture, iid, 0x7000]), S_OK);
+            let endpoint = t.out();
+            t.call(Kind::Endpoint, "GetDataFlow", &[endpoint, 0x7100]);
+            assert_eq!(t.memory.read_u32(0x7100), Some(1), "eCapture");
+            assert_eq!(t.call(Kind::Device, "OpenPropertyStore", &[capture, 0, 0x7000]), S_OK);
+            let store = t.out();
+            let key = t.iid(FRIENDLY_NAME);
+            let _ = t.memory.write_u32(key + 16, 14);
+            t.call(Kind::Properties, "GetValue", &[store, key, 0x7200]);
+            let name = t.memory.read_ptr(0x7208).unwrap() as u32;
+            assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut t.memory, name)), CAPTURE_NAME);
+            assert_eq!(t.call(Kind::Enumerator, "GetDefaultAudioEndpoint", &[enumerator, 2, 0, 0x7000]), E_INVALIDARG);
+            let id_text = t.iid("00000000-0000-0000-0000-000000000000");
+            let _ = t.memory.write_bytes(id_text, &[b'x', 0, 0, 0]);
+            assert_eq!(t.call(Kind::Enumerator, "GetDevice", &[enumerator, id_text, 0x7000]), E_NOTFOUND);
             // The device's ID finds it again; its name is in its properties.
             assert_eq!(t.call(Kind::Device, "GetId", &[device, 0x7000]), S_OK);
             let id = t.out();
@@ -1499,6 +1714,112 @@ mod tests {
         let db = f32::from_bits(t.memory.read_u32(0x7100).unwrap());
         assert!((db - 20.0 * 0.75f32.log10()).abs() < 1e-4, "{db}");
         mixer::with(|m| m.set_master(before.0, before.1));
+    }
+
+    /// The default line in's audio client.
+    fn capture_client(t: &mut Test) -> u32 {
+        let iid = guid(IID_ENUMERATOR);
+        create(&t.ctx, &mut t.memory, &iid, 0x7000);
+        let enumerator = t.out();
+        assert_eq!(t.call(Kind::Enumerator, "GetDefaultAudioEndpoint", &[enumerator, 1, 0, 0x7000]), S_OK);
+        let device = t.out();
+        let iid = t.iid(IID_AUDIO_CLIENT);
+        assert_eq!(t.call(Kind::Device, "Activate", &[device, iid, 1, 0, 0x7000]), S_OK);
+        let client = t.out();
+        t.call(Kind::Device, "Release", &[device]);
+        t.call(Kind::Enumerator, "Release", &[enumerator]);
+        client
+    }
+
+    #[test]
+    fn a_capture_client_reads_what_the_line_in_recorded_a_period_at_a_time() {
+        let _mixer = mixer_lock();
+        crate::audio::input::with(|r| r.attach_hardware("test"));
+        for ptr_size in [4, 8] {
+            let mut t = Test::new(ptr_size);
+            let client = capture_client(&mut t);
+            // 16-bit stereo at 48 kHz, event driven.
+            let format = Format::pcm(48_000, 2, 16).extensible();
+            let _ = t.memory.write_bytes(0x6000, &format);
+            assert_eq!(t.call(Kind::Client, "Initialize", &[client, 0, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 1_000_000, 0, 0, 0, 0x6000, 0]), S_OK);
+            t.call(Kind::Client, "SetEventHandle", &[client, 0x77]);
+            // A render client it is not.
+            let iid = t.iid(IID_RENDER_CLIENT);
+            assert_eq!(t.call(Kind::Client, "GetService", &[client, iid, 0x7000]), AUDCLNT_E_WRONG_ENDPOINT_TYPE);
+            let iid = t.iid(IID_CAPTURE_CLIENT);
+            assert_eq!(t.call(Kind::Client, "GetService", &[client, iid, 0x7000]), S_OK);
+            let capture = t.out();
+            let stream = client_stream(&t, client);
+            // Before it starts, nothing is recorded.
+            crate::audio::input::with(|r| r.push(&[[0.5; 2]; 960]));
+            t.call(Kind::Capture, "GetNextPacketSize", &[capture, 0x7100]);
+            assert_eq!(t.memory.read_u32(0x7100), Some(0));
+            assert_eq!(t.call(Kind::Client, "Start", &[client]), S_OK);
+            assert_eq!(t.ctx.shared.borrow().audio.notices, vec![super::super::Notice::Event(0x77)]);
+            // 1.5 periods: one packet (480 frames), the rest waits.
+            let frames: Vec<[f32; 2]> = (0..720).map(|i| [i as f32 / 1024.0, -0.25]).collect();
+            crate::audio::input::with(|r| r.push(&frames));
+            t.call(Kind::Client, "GetCurrentPadding", &[client, 0x7100]);
+            assert_eq!(t.memory.read_u32(0x7100), Some(720));
+            t.call(Kind::Capture, "GetNextPacketSize", &[capture, 0x7100]);
+            assert_eq!(t.memory.read_u32(0x7100), Some(480));
+            assert_eq!(t.call(Kind::Capture, "GetBuffer", &[capture, 0x7200, 0x7210, 0x7214, 0x7218, 0x7220]), S_OK);
+            assert_eq!(t.memory.read_u32(0x7210), Some(480));
+            assert_eq!(t.memory.read_u64(0x7218), Some(0), "the stream's first frame");
+            let data = t.memory.read_ptr(0x7200).unwrap() as u32;
+            let bytes = t.memory.read_bytes(data, 8).unwrap();
+            assert_eq!(bytes, crate::audio::format::encode(&frames[..2], &Format::pcm(48_000, 2, 16)));
+            assert_eq!(t.call(Kind::Capture, "GetBuffer", &[capture, 0x7200, 0x7210, 0x7214, 0x7218, 0x7220]), AUDCLNT_E_OUT_OF_ORDER);
+            assert_eq!(t.call(Kind::Capture, "ReleaseBuffer", &[capture, 100]), AUDCLNT_E_INVALID_SIZE);
+            assert_eq!(t.call(Kind::Capture, "ReleaseBuffer", &[capture, 480]), S_OK);
+            assert_eq!(t.call(Kind::Capture, "ReleaseBuffer", &[capture, 480]), AUDCLNT_E_OUT_OF_ORDER);
+            // 240 frames left: not a whole packet.
+            assert_eq!(t.call(Kind::Capture, "GetBuffer", &[capture, 0x7200, 0x7210, 0x7214, 0x7218, 0x7220]), AUDCLNT_S_BUFFER_EMPTY);
+            assert_eq!(t.memory.read_u32(0x7210), Some(0));
+            crate::audio::input::with(|r| r.push(&frames[..240]));
+            assert_eq!(t.call(Kind::Capture, "GetBuffer", &[capture, 0x7200, 0x7210, 0x7214, 0x7218, 0x7220]), S_OK);
+            assert_eq!(t.memory.read_u64(0x7218), Some(480), "the second packet's first frame");
+            t.call(Kind::Capture, "ReleaseBuffer", &[capture, 480]);
+            // The clock counts what was recorded.
+            let iid = t.iid(IID_CLOCK);
+            t.call(Kind::Client, "GetService", &[client, iid, 0x7000]);
+            let clock = t.out();
+            t.call(Kind::Clock, "GetPosition", &[clock, 0x7100, 0]);
+            assert_eq!(t.memory.read_u64(0x7100), Some(960 * 4));
+            assert_eq!(t.call(Kind::Client, "Stop", &[client]), S_OK);
+            assert_eq!(t.call(Kind::Client, "Reset", &[client]), S_OK);
+            assert_eq!(crate::audio::input::with(|r| r.recorded(stream)), 0);
+            // The mixer's streams are not the recorder's: the volume of a
+            // capture client leaves the mixer alone.
+            assert!(streams_of(&t.ctx, client).is_empty());
+            t.call(Kind::Clock, "Release", &[clock]);
+            t.call(Kind::Capture, "Release", &[capture]);
+            assert!(crate::audio::input::with(|r| r.stream(stream).is_some()));
+            t.call(Kind::Client, "Release", &[client]);
+            assert!(crate::audio::input::with(|r| r.stream(stream).is_none()), "the stream goes with the client");
+        }
+    }
+
+    #[test]
+    fn the_line_ins_level_is_its_endpoint_volume() {
+        let _mixer = mixer_lock();
+        let mut t = Test::new(8);
+        let iid = guid(IID_ENUMERATOR);
+        create(&t.ctx, &mut t.memory, &iid, 0x7000);
+        let enumerator = t.out();
+        t.call(Kind::Enumerator, "GetDefaultAudioEndpoint", &[enumerator, 1, 0, 0x7000]);
+        let device = t.out();
+        let iid = t.iid(IID_ENDPOINT_VOLUME);
+        t.call(Kind::Device, "Activate", &[device, iid, 1, 0, 0x7000]);
+        let endpoint = t.out();
+        let master = mixer::with(|m| m.volume);
+        // x64: the float in XMM1 (Sparse keeps none: 0.0).
+        t.call(Kind::EndpointVolume, "SetMute", &[endpoint, 1, 0]);
+        assert!(crate::audio::input::with(|r| r.muted));
+        assert!(!mixer::with(|m| m.muted), "the speakers stay as they were");
+        t.call(Kind::EndpointVolume, "SetMute", &[endpoint, 0, 0]);
+        assert!(!crate::audio::input::with(|r| r.muted));
+        assert_eq!(mixer::with(|m| m.volume), master);
     }
 
     #[test]

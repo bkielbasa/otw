@@ -1544,6 +1544,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
     entries.extend(taskschd::entry_names().into_iter().map(|name| ("taskschd.dll".to_owned(), name)));
     entries.extend(audio::wasapi::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
+    entries.extend(audio::dsound::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
     entries.extend(appassoc::methods().map(|name| ("OLE32.dll".to_owned(), name.to_owned())));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ServiceMainStart".to_owned()));

@@ -1,10 +1,17 @@
-//! WINMM's sound output: the `waveOut` functions (one device, any PCM or
-//! float format the mixer takes) and `PlaySound`/`sndPlaySound`.
+//! WINMM's sound: the `waveOut` functions (one device, any PCM or float
+//! format the mixer takes), `PlaySound`/`sndPlaySound`, and recording
+//! with the `waveIn` functions (one device: the sound card's input).
 //!
 //! A buffer handed to `waveOutWrite` is copied into the device's stream
 //! in the mixer at once; it is marked done (`WHDR_DONE`) and the program
 //! told (`WOM_DONE`, by the callback it chose) when the mixer has played
 //! its last frame.
+//!
+//! A buffer handed to `waveInAddBuffer` waits in the device's queue; once
+//! started, what the recorder (`crate::audio::input`) takes is written
+//! into the first buffer in the program's format, and a full buffer is
+//! done (`WIM_DATA`) with its `dwBytesRecorded` set. Stopping returns the
+//! buffer being filled; resetting returns them all.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -31,6 +38,9 @@ pub const WAVERR_UNPREPARED: u32 = 34;
 pub const WOM_OPEN: u32 = 0x3BB;
 pub const WOM_CLOSE: u32 = 0x3BC;
 pub const WOM_DONE: u32 = 0x3BD;
+pub const WIM_OPEN: u32 = 0x3BE;
+pub const WIM_CLOSE: u32 = 0x3BF;
+pub const WIM_DATA: u32 = 0x3C0;
 
 pub const WHDR_DONE: u32 = 0x01;
 pub const WHDR_PREPARED: u32 = 0x02;
@@ -64,22 +74,43 @@ pub enum Callback {
     Event(u32),
 }
 
+/// How a device tells the program: its callback, the instance value it
+/// gave, and its callback thread (`Callbacks`, for a function: 0 when it
+/// has none).
+#[derive(Clone, Copy, Debug)]
+pub struct Notify {
+    callback: Callback,
+    instance: u64,
+    token: u32,
+}
+
 /// An open `waveOut` device.
 #[derive(Debug)]
 pub struct WaveOut {
     pub stream: u32,
     pub format: Format,
-    callback: Callback,
-    instance: u64,
+    notify: Notify,
     /// Buffers written and not yet done: (WAVEHDR address, the stream's
     /// frame count when its last frame has played).
     queue: VecDeque<(u32, u64)>,
     /// Frames written since the device opened (or was reset).
     written: u64,
     paused: bool,
-    /// The device's callback thread (`Callbacks`), for a function: 0
-    /// when it has none.
-    token: u32,
+}
+
+/// An open `waveIn` device.
+#[derive(Debug)]
+pub struct WaveIn {
+    /// Its stream in the recorder.
+    pub stream: u32,
+    pub format: Format,
+    notify: Notify,
+    /// Buffers added and not yet done (WAVEHDR addresses), the first
+    /// being filled.
+    queue: VecDeque<u32>,
+    /// Bytes in the first buffer so far.
+    filled: u32,
+    started: bool,
 }
 
 /// What a callback thread calls: a device's function and its arguments
@@ -94,10 +125,10 @@ pub struct Callbacks {
 }
 
 /// Tell the program `message` by the device's callback.
-fn tell(notices: &mut Vec<Notice>, callbacks: &mut HashMap<u32, Callbacks>, device: &WaveOut, handle: u32, message: u32, parameter: u64) {
+fn tell(notices: &mut Vec<Notice>, callbacks: &mut HashMap<u32, Callbacks>, device: Notify, handle: u32, message: u32, parameter: u64) {
     if let Some(thread) = callbacks.get_mut(&device.token) {
         thread.queue.push_back([u64::from(handle), u64::from(message), device.instance, parameter, 0]);
-        thread.open &= message != WOM_CLOSE;
+        thread.open &= message != WOM_CLOSE && message != WIM_CLOSE;
         return;
     }
     notices.extend(notice(device, handle, message, parameter));
@@ -133,14 +164,17 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "waveOutGetNumDevs" | "waveInGetNumDevs" | "midiOutGetNumDevs" | "midiInGetNumDevs" | "auxGetNumDevs"
         | "mixerGetNumDevs" | "joyGetNumDevs" => 0,
-        "waveOutReset" | "waveOutPause" | "waveOutRestart" | "waveOutBreakLoop" | "waveOutClose" => 1,
-        "waveOutGetVolume" | "waveOutSetVolume" | "waveOutGetID" | "sndPlaySoundA" | "sndPlaySoundW" => 2,
+        "waveOutReset" | "waveOutPause" | "waveOutRestart" | "waveOutBreakLoop" | "waveOutClose" | "waveInStart"
+        | "waveInStop" | "waveInReset" | "waveInClose" => 1,
+        "waveOutGetVolume" | "waveOutSetVolume" | "waveOutGetID" | "sndPlaySoundA" | "sndPlaySoundW" | "waveInGetID" => 2,
         "waveOutPrepareHeader" | "waveOutUnprepareHeader" | "waveOutWrite" | "waveOutGetPosition"
         | "waveOutGetDevCapsA" | "waveOutGetDevCapsW" | "waveOutGetErrorTextA" | "waveOutGetErrorTextW"
         | "PlaySoundA" | "PlaySoundW" | "PlaySound" | "waveInGetDevCapsA" | "waveInGetDevCapsW"
-        | "midiOutGetDevCapsA" | "midiOutGetDevCapsW" | "auxGetDevCapsA" | "auxGetDevCapsW" => 3,
+        | "midiOutGetDevCapsA" | "midiOutGetDevCapsW" | "auxGetDevCapsA" | "auxGetDevCapsW" | "waveInPrepareHeader"
+        | "waveInUnprepareHeader" | "waveInAddBuffer" | "waveInGetPosition" | "waveInGetErrorTextA"
+        | "waveInGetErrorTextW" => 3,
         "waveOutMessage" | "waveOutGetPitch" | "waveOutSetPitch" | "waveOutGetPlaybackRate"
-        | "waveOutSetPlaybackRate" => 4,
+        | "waveOutSetPlaybackRate" | "waveInMessage" => 4,
         "waveOutOpen" | "waveInOpen" | "midiOutOpen" => 6,
         _ => return None,
     })
@@ -155,6 +189,11 @@ fn header_fields<M: GuestMemory + ?Sized>(memory: &M) -> (u32, u32) {
     }
 }
 
+/// Where a WAVEHDR's `dwBytesRecorded` is (after `dwBufferLength`).
+fn recorded_field<M: GuestMemory + ?Sized>(memory: &M) -> u32 {
+    header_fields(memory).0 + 4
+}
+
 fn read_flags<M: GuestMemory + ?Sized>(memory: &mut M, header: u32) -> u32 {
     memory.read_u32(header + header_fields(memory).1).unwrap_or(0)
 }
@@ -165,7 +204,7 @@ fn write_flags<M: GuestMemory + ?Sized>(memory: &mut M, header: u32, flags: u32)
 }
 
 /// The notice for `message` by a device's callback.
-fn notice(device: &WaveOut, handle: u32, message: u32, parameter: u64) -> Option<Notice> {
+fn notice(device: Notify, handle: u32, message: u32, parameter: u64) -> Option<Notice> {
     let (wparam, lparam) = (u64::from(handle), parameter);
     match device.callback {
         Callback::None => None,
@@ -184,12 +223,22 @@ pub fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &st
     let ok = |value: u32| Some(ApiOutcome::wide(u64::from(value), count));
     super::poll(ctx, memory);
     match name {
-        "waveOutGetNumDevs" => ok(1),
-        // No input, MIDI, auxiliary devices or joysticks.
-        "waveInGetNumDevs" | "midiOutGetNumDevs" | "midiInGetNumDevs" | "auxGetNumDevs" | "mixerGetNumDevs"
-        | "joyGetNumDevs" => ok(0),
-        "waveInGetDevCapsA" | "waveInGetDevCapsW" | "midiOutGetDevCapsA" | "midiOutGetDevCapsW" | "auxGetDevCapsA"
-        | "auxGetDevCapsW" | "waveInOpen" | "midiOutOpen" => ok(MMSYSERR_BADDEVICEID),
+        "waveOutGetNumDevs" | "waveInGetNumDevs" => ok(1),
+        // No MIDI, auxiliary devices or joysticks.
+        "midiOutGetNumDevs" | "midiInGetNumDevs" | "auxGetNumDevs" | "mixerGetNumDevs" | "joyGetNumDevs" => ok(0),
+        "midiOutGetDevCapsA" | "midiOutGetDevCapsW" | "auxGetDevCapsA" | "auxGetDevCapsW" | "midiOutOpen" => {
+            ok(MMSYSERR_BADDEVICEID)
+        }
+        "waveInGetDevCapsA" | "waveInGetDevCapsW" => {
+            if p(0) != 0 && p(0) != WAVE_MAPPER && !owns_in(ctx, p(0)) {
+                return ok(MMSYSERR_BADDEVICEID);
+            }
+            let caps = input_caps(name.ends_with('W'));
+            let size = (p(2) as usize).min(caps.len());
+            let _ = memory.write_bytes(p(1), &caps[..size]);
+            ok(MMSYSERR_NOERROR)
+        }
+        name if name.starts_with("waveIn") => wave_in(ctx, memory, name, a, count),
         "waveOutGetDevCapsA" | "waveOutGetDevCapsW" => {
             // (device, &caps, size)
             if p(0) != 0 && p(0) != WAVE_MAPPER && !owns(ctx, p(0)) {
@@ -200,22 +249,7 @@ pub fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &st
             let _ = memory.write_bytes(p(1), &caps[..size]);
             ok(MMSYSERR_NOERROR)
         }
-        "waveOutGetErrorTextA" | "waveOutGetErrorTextW" => {
-            let text = error_text(p(0));
-            let capacity = p(2) as usize;
-            if capacity == 0 || p(1) == 0 {
-                return ok(MMSYSERR_INVALPARAM);
-            }
-            if name.ends_with('W') {
-                let units: Vec<u16> = text.encode_utf16().take(capacity - 1).collect();
-                unicode::write_wide(memory, p(1), &units, true);
-            } else {
-                let mut bytes: Vec<u8> = text.bytes().take(capacity - 1).collect();
-                bytes.push(0);
-                let _ = memory.write_bytes(p(1), &bytes);
-            }
-            ok(MMSYSERR_NOERROR)
-        }
+        "waveOutGetErrorTextA" | "waveOutGetErrorTextW" => ok(write_error_text(memory, p(0), p(1), p(2), name.ends_with('W'))),
         "waveOutOpen" => ok(open(ctx, memory, p(0), p(1), p(2), arg(3), arg(4), p(5))),
         "waveOutClose" => {
             let handle = p(0);
@@ -229,7 +263,7 @@ pub fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &st
             let mut shared = ctx.shared.borrow_mut();
             let State { wave_outs, notices, callbacks, .. } = &mut shared.audio;
             if let Some(device) = wave_outs.remove(&handle) {
-                tell(notices, callbacks, &device, handle, WOM_CLOSE, 0);
+                tell(notices, callbacks, device.notify, handle, WOM_CLOSE, 0);
             }
             ok(MMSYSERR_NOERROR)
         }
@@ -336,6 +370,28 @@ fn owns(ctx: &ApiContext, handle: u32) -> bool {
     ctx.shared.borrow().audio.wave_outs.contains_key(&handle)
 }
 
+fn owns_in(ctx: &ApiContext, handle: u32) -> bool {
+    ctx.shared.borrow().audio.wave_ins.contains_key(&handle)
+}
+
+/// `wave*GetErrorText(error, text, capacity)`.
+fn write_error_text<M: GuestMemory + ?Sized>(memory: &mut M, error: u32, at: u32, capacity: u32, wide: bool) -> u32 {
+    let text = error_text(error);
+    let capacity = capacity as usize;
+    if capacity == 0 || at == 0 {
+        return MMSYSERR_INVALPARAM;
+    }
+    if wide {
+        let units: Vec<u16> = text.encode_utf16().take(capacity - 1).collect();
+        unicode::write_wide(memory, at, &units, true);
+    } else {
+        let mut bytes: Vec<u8> = text.bytes().take(capacity - 1).collect();
+        bytes.push(0);
+        let _ = memory.write_bytes(at, &bytes);
+    }
+    MMSYSERR_NOERROR
+}
+
 /// The volume word (left in the low half, right in the high) as gains.
 pub fn from_word(word: u32) -> [f32; 2] {
     [(word & 0xFFFF) as f32 / 65535.0, (word >> 16) as f32 / 65535.0]
@@ -354,6 +410,25 @@ pub fn position(kind: u32, frames: u64, format: &Format) -> (u32, u32) {
         2 => (2, frames as u32),
         _ => (4, (frames * format.block_align() as u64) as u32),
     }
+}
+
+/// The recording device's name.
+pub const INPUT_NAME: &str = "Line In (OTW Audio)";
+
+/// WAVEINCAPSA or WAVEINCAPSW: the name, every format, stereo.
+fn input_caps(wide: bool) -> Vec<u8> {
+    let mut caps = device_caps(wide);
+    let name_end = 8 + if wide { 64 } else { 32 };
+    let mut name: Vec<u8> = if wide {
+        INPUT_NAME.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    } else {
+        INPUT_NAME.as_bytes().to_vec()
+    };
+    name.resize(name_end - 8, 0);
+    caps[8..name_end].copy_from_slice(&name);
+    // No dwSupport: dwFormats, wChannels, wReserved1.
+    caps.truncate(name_end + 8);
+    caps
 }
 
 /// WAVEOUTCAPSA or WAVEOUTCAPSW.
@@ -404,9 +479,7 @@ fn open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, dev
     if format == 0 {
         return MMSYSERR_INVALPARAM;
     }
-    let size = memory.read_u32(format + 16).map_or(0, |cb| cb & 0xFFFF);
-    let bytes = memory.read_bytes(format, 18 + size.min(64) as usize).unwrap_or_default();
-    let Some(format) = Format::parse(&bytes).filter(Format::supported) else {
+    let Some(format) = read_format(memory, format) else {
         return WAVERR_BADFORMAT;
     };
     if flags & WAVE_FORMAT_QUERY != 0 {
@@ -415,13 +488,6 @@ fn open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, dev
     if out == 0 {
         return MMSYSERR_INVALPARAM;
     }
-    let callback = match flags & CALLBACK_TYPEMASK {
-        CALLBACK_WINDOW => Callback::Window(callback as u32),
-        CALLBACK_THREAD => Callback::Thread(callback as u32),
-        CALLBACK_FUNCTION => Callback::Function(callback),
-        CALLBACK_EVENT => Callback::Event(callback as u32),
-        _ => Callback::None,
-    };
     let (owner, name) = (super::pid(ctx), super::stream_name(ctx));
     let volume = ctx.shared.borrow().audio.wave_volume;
     let stream = mixer::with(|m| {
@@ -432,7 +498,27 @@ fn open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, dev
         id
     });
     let handle = ctx.shared.borrow_mut().alloc_handle();
-    // A function is called on a thread of the device's own.
+    let notify = notify_for(ctx, memory, handle, callback, instance, flags);
+    let mut shared = ctx.shared.borrow_mut();
+    let device = WaveOut { stream, format, notify, queue: VecDeque::new(), written: 0, paused: false };
+    let State { wave_outs, notices, callbacks, .. } = &mut shared.audio;
+    tell(notices, callbacks, notify, handle, WOM_OPEN, 0);
+    wave_outs.insert(handle, device);
+    drop(shared);
+    let _ = memory.write_ptr(out, u64::from(handle));
+    MMSYSERR_NOERROR
+}
+
+/// How the device `handle` tells the program, by the callback it chose
+/// (`flags`): a function is called on a thread of the device's own.
+fn notify_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, callback: u64, instance: u64, flags: u32) -> Notify {
+    let callback = match flags & CALLBACK_TYPEMASK {
+        CALLBACK_WINDOW => Callback::Window(callback as u32),
+        CALLBACK_THREAD => Callback::Thread(callback as u32),
+        CALLBACK_FUNCTION => Callback::Function(callback),
+        CALLBACK_EVENT => Callback::Event(callback as u32),
+        _ => Callback::None,
+    };
     let mut token = 0;
     if let Callback::Function(function) = callback {
         let start = ctx.builtin_proc("OTW_WaveCallbacks");
@@ -441,14 +527,226 @@ fn open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, dev
             ctx.shared.borrow_mut().audio.callbacks.insert(token, Callbacks { function, queue: VecDeque::new(), open: true });
         }
     }
+    Notify { callback, instance, token }
+}
+
+/// A WAVEFORMATEX a program gave, if the mixer and recorder take it.
+fn read_format<M: GuestMemory + ?Sized>(memory: &mut M, format: u32) -> Option<Format> {
+    let size = memory.read_u32(format + 16).map_or(0, |cb| cb & 0xFFFF);
+    let bytes = memory.read_bytes(format, 18 + size.min(64) as usize).unwrap_or_default();
+    Format::parse(&bytes).filter(Format::supported)
+}
+
+/// The `waveIn` functions.
+fn wave_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &[u64], count: usize) -> Option<ApiOutcome> {
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let p = |i: usize| arg(i) as u32;
+    let ok = |value: u32| Some(ApiOutcome::wide(u64::from(value), count));
+    let handle = p(0);
+    let known = owns_in(ctx, handle);
+    match name {
+        "waveInOpen" => ok(open_in(ctx, memory, p(0), p(1), p(2), arg(3), arg(4), p(5))),
+        "waveInGetErrorTextA" | "waveInGetErrorTextW" => ok(write_error_text(memory, p(0), p(1), p(2), name.ends_with('W'))),
+        _ if !known => ok(MMSYSERR_INVALHANDLE),
+        "waveInClose" => {
+            let busy = ctx.shared.borrow().audio.wave_ins.get(&handle).is_some_and(|d| !d.queue.is_empty());
+            if busy {
+                return ok(WAVERR_STILLPLAYING);
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let State { wave_ins, notices, callbacks, .. } = &mut shared.audio;
+            if let Some(device) = wave_ins.remove(&handle) {
+                crate::audio::input::with(|r| r.close(device.stream));
+                tell(notices, callbacks, device.notify, handle, WIM_CLOSE, 0);
+            }
+            ok(MMSYSERR_NOERROR)
+        }
+        "waveInPrepareHeader" | "waveInUnprepareHeader" => {
+            if p(1) == 0 {
+                return ok(MMSYSERR_INVALPARAM);
+            }
+            let flags = read_flags(memory, p(1));
+            if name == "waveInPrepareHeader" {
+                write_flags(memory, p(1), flags | WHDR_PREPARED);
+            } else {
+                if flags & WHDR_INQUEUE != 0 {
+                    return ok(WAVERR_STILLPLAYING);
+                }
+                write_flags(memory, p(1), flags & !WHDR_PREPARED);
+            }
+            ok(MMSYSERR_NOERROR)
+        }
+        "waveInAddBuffer" => {
+            let header = p(1);
+            if header == 0 {
+                return ok(MMSYSERR_INVALPARAM);
+            }
+            let flags = read_flags(memory, header);
+            if flags & WHDR_PREPARED == 0 {
+                return ok(WAVERR_UNPREPARED);
+            }
+            if flags & WHDR_INQUEUE != 0 {
+                return ok(WAVERR_STILLPLAYING);
+            }
+            let at = header + recorded_field(memory);
+            let _ = memory.write_u32(at, 0);
+            write_flags(memory, header, (flags | WHDR_INQUEUE) & !WHDR_DONE);
+            if let Some(device) = ctx.shared.borrow_mut().audio.wave_ins.get_mut(&handle) {
+                device.queue.push_back(header);
+            }
+            poll_in(ctx, memory);
+            ok(MMSYSERR_NOERROR)
+        }
+        "waveInStart" | "waveInStop" => {
+            let start = name == "waveInStart";
+            let stream = {
+                let mut shared = ctx.shared.borrow_mut();
+                let device = shared.audio.wave_ins.get_mut(&handle).expect("known");
+                device.started = start;
+                device.stream
+            };
+            if !start {
+                // What has been recorded goes into the buffers first.
+                poll_in(ctx, memory);
+            }
+            crate::audio::input::with(|r| r.set_running(stream, start));
+            if !start {
+                // The buffer being filled is done, with what it has.
+                finish_in(ctx, memory, handle, false);
+            }
+            ok(MMSYSERR_NOERROR)
+        }
+        "waveInReset" => {
+            let stream = {
+                let mut shared = ctx.shared.borrow_mut();
+                let device = shared.audio.wave_ins.get_mut(&handle).expect("known");
+                device.started = false;
+                device.stream
+            };
+            crate::audio::input::with(|r| {
+                r.set_running(stream, false);
+                r.reset(stream);
+            });
+            finish_in(ctx, memory, handle, true);
+            ok(MMSYSERR_NOERROR)
+        }
+        "waveInGetPosition" => {
+            let (stream, format) = {
+                let shared = ctx.shared.borrow();
+                let device = &shared.audio.wave_ins[&handle];
+                (device.stream, device.format)
+            };
+            if p(2) < 8 {
+                return ok(MMSYSERR_INVALPARAM);
+            }
+            let recorded = crate::audio::input::with(|r| r.recorded(stream));
+            let (kind, value) = position(memory.read_u32(p(1)).unwrap_or(0), recorded, &format);
+            let _ = memory.write_u32(p(1), kind);
+            let _ = memory.write_u32(p(1) + 4, value);
+            ok(MMSYSERR_NOERROR)
+        }
+        "waveInGetID" => {
+            let _ = memory.write_u32(p(1), 0);
+            ok(MMSYSERR_NOERROR)
+        }
+        _ => ok(MMSYSERR_NOTSUPPORTED),
+    }
+}
+
+/// `waveInOpen(&handle, device, format, callback, instance, flags)`.
+#[allow(clippy::too_many_arguments)]
+fn open_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, device: u32, format: u32, callback: u64, instance: u64, flags: u32) -> u32 {
+    if device != 0 && device != WAVE_MAPPER {
+        return MMSYSERR_BADDEVICEID;
+    }
+    if format == 0 {
+        return MMSYSERR_INVALPARAM;
+    }
+    let Some(format) = read_format(memory, format) else { return WAVERR_BADFORMAT };
+    if flags & WAVE_FORMAT_QUERY != 0 {
+        return MMSYSERR_NOERROR;
+    }
+    if out == 0 {
+        return MMSYSERR_INVALPARAM;
+    }
+    let (owner, name) = (super::pid(ctx), super::stream_name(ctx));
+    let stream = crate::audio::input::with(|r| r.open(owner, format.rate, &name));
+    let handle = ctx.shared.borrow_mut().alloc_handle();
+    let notify = notify_for(ctx, memory, handle, callback, instance, flags);
     let mut shared = ctx.shared.borrow_mut();
-    let device = WaveOut { stream, format, callback, instance, queue: VecDeque::new(), written: 0, paused: false, token };
-    let State { wave_outs, notices, callbacks, .. } = &mut shared.audio;
-    tell(notices, callbacks, &device, handle, WOM_OPEN, 0);
-    wave_outs.insert(handle, device);
+    let device = WaveIn { stream, format, notify, queue: VecDeque::new(), filled: 0, started: false };
+    let State { wave_ins, notices, callbacks, .. } = &mut shared.audio;
+    tell(notices, callbacks, notify, handle, WIM_OPEN, 0);
+    wave_ins.insert(handle, device);
     drop(shared);
     let _ = memory.write_ptr(out, u64::from(handle));
     MMSYSERR_NOERROR
+}
+
+/// Give back the buffer being filled (if it has anything, or `all`), or
+/// every buffer (`all`), done, with what was recorded into them.
+fn finish_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, all: bool) {
+    let done: Vec<u32> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let State { wave_ins, notices, callbacks, .. } = &mut shared.audio;
+        let Some(device) = wave_ins.get_mut(&handle) else { return };
+        let done: Vec<u32> = if all {
+            device.queue.drain(..).collect()
+        } else if device.filled > 0 {
+            device.queue.pop_front().into_iter().collect()
+        } else {
+            Vec::new()
+        };
+        device.filled = 0;
+        for &header in &done {
+            tell(notices, callbacks, device.notify, handle, WIM_DATA, u64::from(header));
+        }
+        done
+    };
+    for header in done {
+        let flags = read_flags(memory, header);
+        write_flags(memory, header, (flags & !WHDR_INQUEUE) | WHDR_DONE);
+    }
+}
+
+/// Write what the recorder has into the started devices' buffers; a full
+/// buffer is done.
+pub fn poll_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+    let handles: Vec<u32> = ctx.shared.borrow().audio.wave_ins.iter().filter(|(_, d)| d.started && !d.queue.is_empty()).map(|(&h, _)| h).collect();
+    let (length_at, recorded_at) = (header_fields(memory).0, recorded_field(memory));
+    for handle in handles {
+        loop {
+            let Some((stream, format, header, filled)) = ctx.shared.borrow().audio.wave_ins.get(&handle).and_then(|d| Some((d.stream, d.format, *d.queue.front()?, d.filled))) else {
+                break;
+            };
+            let block = format.block_align() as u32;
+            let length = memory.read_u32(header + length_at).unwrap_or(0) / block * block;
+            let want = (length.saturating_sub(filled) / block) as usize;
+            let frames = crate::audio::input::with(|r| r.read(stream, want));
+            let bytes = crate::audio::format::encode(&frames, &format);
+            let data = memory.read_ptr(header).unwrap_or(0) as u32;
+            if !bytes.is_empty() {
+                let _ = memory.write_bytes(data + filled, &bytes);
+            }
+            let filled = filled + bytes.len() as u32;
+            let _ = memory.write_u32(header + recorded_at, filled);
+            let full = filled + block > length;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let State { wave_ins, notices, callbacks, .. } = &mut shared.audio;
+                let Some(device) = wave_ins.get_mut(&handle) else { break };
+                if !full {
+                    device.filled = filled;
+                    break;
+                }
+                device.queue.pop_front();
+                device.filled = 0;
+                tell(notices, callbacks, device.notify, handle, WIM_DATA, u64::from(header));
+            }
+            let flags = read_flags(memory, header);
+            write_flags(memory, header, (flags & !WHDR_INQUEUE) | WHDR_DONE);
+        }
+    }
 }
 
 /// `waveOutWrite(device, header, size)`.
@@ -503,7 +801,7 @@ fn reset<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32)
     device.written = 0;
     let headers: Vec<u32> = device.queue.drain(..).map(|(h, _)| h).collect();
     for &header in &headers {
-        tell(notices, callbacks, device, handle, WOM_DONE, u64::from(header));
+        tell(notices, callbacks, device.notify, handle, WOM_DONE, u64::from(header));
     }
     drop(shared);
     for header in headers {
@@ -516,6 +814,7 @@ fn reset<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32)
 /// Mark the buffers the mixer has played as done; end `PlaySound`'s
 /// stream when it has played.
 pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+    poll_in(ctx, memory);
     let mut done: Vec<u32> = Vec::new();
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -532,7 +831,7 @@ pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
                     }
                     device.queue.pop_front();
                     done.push(header);
-                    tell(notices, callbacks, device, handle, WOM_DONE, u64::from(header));
+                    tell(notices, callbacks, device.notify, handle, WOM_DONE, u64::from(header));
                 }
             }
             if let Some(stream) = *play_sound {
@@ -891,6 +1190,113 @@ mod tests {
         assert!((volume[0] - 1.0).abs() < 1e-6 && (volume[1] - 0.5).abs() < 1e-4, "{volume:?}");
         call(&ctx, &mut memory, "waveOutClose", &[device as u64]);
         assert_eq!(to_word([1.0, 0.0]), 0xFFFF);
+    }
+
+    /// The recorder, taking only what a test pushes.
+    fn recorder_lock() -> std::sync::MutexGuard<'static, ()> {
+        let guard = mixer_lock();
+        crate::audio::input::with(|r| r.attach_hardware("test"));
+        guard
+    }
+
+    fn record(frames: &[[f32; 2]]) {
+        crate::audio::input::with(|r| r.push(frames));
+    }
+
+    fn recorded(memory: &mut Sparse, header: u32) -> u32 {
+        memory.read_u32(header + recorded_field(memory)).unwrap()
+    }
+
+    #[test]
+    fn recording_fills_the_buffers_in_turn_and_stop_gives_back_the_one_being_filled() {
+        let _recorder = recorder_lock();
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().audio.delivering = true;
+            let mut memory = Sparse::new(ptr_size);
+            // 16-bit mono at the card's rate.
+            format(&mut memory, 48_000, 1);
+            assert_eq!(call(&ctx, &mut memory, "waveInGetNumDevs", &[]), 1);
+            assert_eq!(call(&ctx, &mut memory, "waveInOpen", &[0x900, WAVE_MAPPER as u64, 0x1000, 0x1234, 0x77, u64::from(CALLBACK_WINDOW)]), 0);
+            let device = memory.read_u32(0x900).unwrap();
+            let window = |message: u32, lparam: u64| Notice::Window { hwnd: 0x1234, message, wparam: device as u64, lparam };
+            assert_eq!(ctx.shared.borrow().audio.notices, vec![window(WIM_OPEN, 0)]);
+            ctx.shared.borrow_mut().audio.notices.clear();
+            header(&mut memory, 0x2000, 0x3000, 4);
+            header(&mut memory, 0x2100, 0x3100, 4);
+            assert_eq!(call(&ctx, &mut memory, "waveInAddBuffer", &[device as u64, 0x2000, 32]), WAVERR_UNPREPARED);
+            for at in [0x2000u64, 0x2100] {
+                call(&ctx, &mut memory, "waveInPrepareHeader", &[device as u64, at, 32]);
+                assert_eq!(call(&ctx, &mut memory, "waveInAddBuffer", &[device as u64, at, 32]), 0);
+            }
+            assert_eq!(flags(&mut memory, 0x2000), WHDR_PREPARED | WHDR_INQUEUE);
+            // Not started: nothing is recorded.
+            record(&[[0.9; 2]; 3]);
+            poll(&ctx, &mut memory);
+            assert_eq!(recorded(&mut memory, 0x2000), 0);
+            assert_eq!(call(&ctx, &mut memory, "waveInStart", &[device as u64]), 0);
+            let ramp: Vec<[f32; 2]> = (1..=6).map(|i| [i as f32 / 8.0; 2]).collect();
+            record(&ramp);
+            poll(&ctx, &mut memory);
+            // The first buffer full and done, in the program's format.
+            assert_eq!(flags(&mut memory, 0x2000), WHDR_PREPARED | WHDR_DONE);
+            assert_eq!(recorded(&mut memory, 0x2000), 8);
+            assert_eq!(memory.read_bytes(0x3000, 8).unwrap(), crate::audio::format::encode(&ramp[..4], &Format::pcm(48_000, 1, 16)));
+            // The second has two frames so far.
+            assert_eq!((flags(&mut memory, 0x2100), recorded(&mut memory, 0x2100)), (WHDR_PREPARED | WHDR_INQUEUE, 4));
+            assert_eq!(ctx.shared.borrow().audio.notices, vec![window(WIM_DATA, 0x2000)]);
+            let _ = memory.write_u32(0x5000, 2);
+            call(&ctx, &mut memory, "waveInGetPosition", &[device as u64, 0x5000, 12]);
+            assert_eq!(memory.read_u32(0x5004), Some(6), "six samples recorded");
+            assert_eq!(call(&ctx, &mut memory, "waveInClose", &[device as u64]), WAVERR_STILLPLAYING);
+            // Stop: the buffer being filled comes back with what it has.
+            assert_eq!(call(&ctx, &mut memory, "waveInStop", &[device as u64]), 0);
+            assert_eq!((flags(&mut memory, 0x2100), recorded(&mut memory, 0x2100)), (WHDR_PREPARED | WHDR_DONE, 4));
+            record(&ramp);
+            poll(&ctx, &mut memory);
+            assert_eq!(call(&ctx, &mut memory, "waveInUnprepareHeader", &[device as u64, 0x2000, 32]), 0);
+            assert_eq!(call(&ctx, &mut memory, "waveInClose", &[device as u64]), 0);
+            assert_eq!(ctx.shared.borrow().audio.notices.last(), Some(&window(WIM_CLOSE, 0)));
+            assert!(ctx.shared.borrow().audio.wave_ins.is_empty());
+            assert_eq!(call(&ctx, &mut memory, "waveInStart", &[device as u64]), MMSYSERR_INVALHANDLE);
+        }
+    }
+
+    #[test]
+    fn reset_gives_back_every_buffer_and_a_stereo_recording_at_its_own_rate() {
+        let _recorder = recorder_lock();
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        // 16-bit stereo at 24 kHz: a frame for every two of the card's.
+        format(&mut memory, 24_000, 2);
+        assert_eq!(call(&ctx, &mut memory, "waveInOpen", &[0x900, 0, 0x1000, 0, 0, 0]), 0);
+        let device = memory.read_u32(0x900).unwrap() as u64;
+        for at in [0x2000u64, 0x2100] {
+            // Four bytes a frame: 8 frames each.
+            header(&mut memory, at as u32, 0x3000 + (at as u32 - 0x2000), 16);
+            call(&ctx, &mut memory, "waveInPrepareHeader", &[device, at, 32]);
+            call(&ctx, &mut memory, "waveInAddBuffer", &[device, at, 32]);
+        }
+        call(&ctx, &mut memory, "waveInStart", &[device]);
+        record(&[[0.5, -0.5]; 8]);
+        poll(&ctx, &mut memory);
+        assert_eq!(recorded(&mut memory, 0x2000), 16, "four frames of four bytes");
+        assert_eq!(memory.read_bytes(0x3004, 4).unwrap(), [0x00, 0x40, 0x00, 0xC0]);
+        assert_eq!(call(&ctx, &mut memory, "waveInReset", &[device]), 0);
+        for at in [0x2000, 0x2100] {
+            assert_eq!(flags(&mut memory, at), WHDR_PREPARED | WHDR_DONE);
+        }
+        let _ = memory.write_u32(0x5000, 4);
+        call(&ctx, &mut memory, "waveInGetPosition", &[device, 0x5000, 12]);
+        assert_eq!(memory.read_u32(0x5004), Some(0), "back to the start");
+        assert_eq!(call(&ctx, &mut memory, "waveInClose", &[device]), 0);
+        // Its capabilities: the line in, every format.
+        assert_eq!(call(&ctx, &mut memory, "waveInGetDevCapsA", &[0, 0x6000, 48]), 0);
+        assert_eq!(memory.read_bytes(0x6008, 7).unwrap(), b"Line In".to_vec());
+        assert_eq!(memory.read_u32(0x6000 + 40), Some(0x000F_FFFF));
+        assert_eq!(call(&ctx, &mut memory, "waveInGetDevCapsW", &[0, 0x6000, 80]), 0);
+        assert_eq!(memory.read_bytes(0x6008, 4).unwrap(), [b'L', 0, b'i', 0]);
+        assert_eq!(call(&ctx, &mut memory, "waveInOpen", &[0x900, 3, 0x1000, 0, 0, 0]), MMSYSERR_BADDEVICEID);
     }
 
     #[test]

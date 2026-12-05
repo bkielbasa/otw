@@ -154,6 +154,14 @@ impl Mixer {
         }
     }
 
+    /// Play the stream at another rate from now on (DirectSound's
+    /// `SetFrequency`): what is queued plays faster or slower.
+    pub fn set_rate(&mut self, id: u32, rate: u32) {
+        if let Some(stream) = self.stream_mut(id) {
+            stream.rate = rate.max(1);
+        }
+    }
+
     pub fn set_running(&mut self, id: u32, running: bool) {
         if let Some(stream) = self.stream_mut(id) {
             stream.running = running;

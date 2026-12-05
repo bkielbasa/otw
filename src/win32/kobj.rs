@@ -513,6 +513,7 @@ impl Kernel {
         crate::win32::power::process_ended(pid);
         // And its sound.
         crate::audio::mixer::with(|mixer| mixer.close_owner(pid));
+        crate::audio::input::with(|recorder| recorder.close_owner(pid));
         // And its window station and desktop handles.
         crate::win32::sandbox::process_ended(pid);
         // And what SetProcessInformation set for it.

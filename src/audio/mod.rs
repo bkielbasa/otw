@@ -7,6 +7,11 @@
 //! runner) the clock takes it instead, so that programs see their sound
 //! play for as long as it lasts; with OTW_AUDIO_WAV=path (Linux) it is
 //! written to that WAV file.
+//!
+//! Recording goes the other way (`input`): the card's driver hands what
+//! its input recorded to every program recording (`waveIn`, WASAPI
+//! capture clients); without a card the clock records silence (or, on
+//! Linux, the WAV file OTW_AUDIO_IN names).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -15,6 +20,7 @@ use crate::platform::prelude::*;
 
 pub mod format;
 pub mod hda;
+pub mod input;
 pub mod mixer;
 pub mod wav;
 
@@ -31,10 +37,12 @@ pub fn now_us() -> u64 {
     }
 }
 
-/// Let the clock take what has played by now, where no card does.
+/// Let the clock take what has played by now, and record what it would
+/// have, where no card does.
 pub fn catch_up() {
     let now = now_us();
     mixer::with(|mixer| mixer.catch_up(now, capture::write));
+    input::with(|recorder| recorder.catch_up(now, input::clock_source));
 }
 
 #[cfg(feature = "std")]

@@ -161,6 +161,36 @@ pub fn decode(bytes: &[u8], format: &Format) -> Vec<[f32; 2]> {
         .collect()
 }
 
+/// The mixer's stereo frames as `format`'s bytes (what a recording
+/// program gets): mono takes the average of left and right; more than two
+/// channels get left and right in the first two and silence in the rest.
+pub fn encode(frames: &[[f32; 2]], format: &Format) -> Vec<u8> {
+    let mut out = Vec::with_capacity(frames.len() * format.block_align());
+    let put = |out: &mut Vec<u8>, value: f32| {
+        let value = value.clamp(-1.0, 1.0);
+        match (format.float, format.bits) {
+            (true, _) => out.extend_from_slice(&value.to_le_bytes()),
+            (false, 8) => out.push((to_i16(value) as i32 / 256 + 128) as u8),
+            (false, 16) => out.extend_from_slice(&to_i16(value).to_le_bytes()),
+            (false, 24) => out.extend_from_slice(&((value as f64 * 8_388_607.0).round() as i32).to_le_bytes()[..3]),
+            (false, _) => out.extend_from_slice(&((value as f64 * 2_147_483_647.0).round() as i32).to_le_bytes()),
+        }
+    };
+    for frame in frames {
+        match format.channels {
+            1 => put(&mut out, (frame[0] + frame[1]) / 2.0),
+            n => {
+                put(&mut out, frame[0]);
+                put(&mut out, frame[1]);
+                for _ in 2..n {
+                    put(&mut out, 0.0);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// A float sample as a 16-bit integer, clipped.
 pub fn to_i16(value: f32) -> i16 {
     let scaled = value * 32767.0;
@@ -269,5 +299,22 @@ mod tests {
         assert_eq!(to_i16(-7.0), -32768);
         assert_eq!(to_i16(0.5), 16384);
         assert_eq!(to_i16(f32::NAN), 0);
+    }
+
+    #[test]
+    fn recorded_frames_are_encoded_in_the_programs_format() {
+        let frames = [[0.5, -0.5], [1.0, 0.0]];
+        let pcm16 = encode(&frames, &Format::pcm(44_100, 2, 16));
+        assert_eq!(pcm16, [0x00, 0x40, 0x00, 0xC0, 0xFF, 0x7F, 0, 0]);
+        // Mono: the average.
+        assert_eq!(encode(&frames, &Format::pcm(8_000, 1, 16)), [0, 0, 0x00, 0x40]);
+        assert_eq!(encode(&[[0.0, 0.0]], &Format::pcm(8_000, 1, 8)), [128]);
+        let float = encode(&frames, &Format::float(48_000, 2));
+        assert_eq!(decode(&float, &Format::float(48_000, 2)), frames.to_vec());
+        // Round trips within a step of the format.
+        for format in [Format::pcm(48_000, 2, 24), Format::pcm(48_000, 2, 32), Format::pcm(48_000, 4, 16)] {
+            let back = decode(&encode(&frames, &format), &format);
+            assert!((back[0][0] - 0.5).abs() < 1e-3 && (back[0][1] + 0.5).abs() < 1e-3, "{format:?}: {back:?}");
+        }
     }
 }
