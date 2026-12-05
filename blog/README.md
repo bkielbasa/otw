@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [start C:\WINDOWS: asking for a folder window from a shell that is not a process](2026-12-05-a-shell-that-is-not-a-process.md) (#122, #118, #138)
 - [One font, forty threads waiting: DirectWrite and CreateProcess without the process lock](2026-12-05-font-tables-and-new-processes-without-the-lock.md) (#110, #106)
 - [A thread handle that was always signalled: how VLC's Qt interface lost its thread data 13 ms after making it](2026-12-04-a-thread-handle-that-was-always-signalled.md) (#137, #126)
 - [Who gets the keyboard? A Qt window that was activated while disabled, and a 0 x 0 window that took the foreground](2026-12-04-who-gets-the-keyboard.md) (#134, #135, #136)
