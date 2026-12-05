@@ -181,6 +181,36 @@ state, and a window that a background program shows while it may not take
 the foreground flashes too, which is what Windows does when a program
 started long ago pops up a window while you type elsewhere.
 
+## Checking it
+
+In the headless runner, OTW's `cmd` on an empty drive:
+
+```
+cmd /c start C:\WINDOWS              [shell] folder window C:\WINDOWS (no desktop shell to show it)
+cmd /c start "" "C:\WINDOWS\SYSTEM"  [shell] folder window C:\WINDOWS\SYSTEM (no desktop shell to show it)
+cmd /c cd C:\WINDOWS && start SYSTEM [shell] folder window C:\WINDOWS\SYSTEM (no desktop shell to show it)
+cmd /c start ms-settings:defaultapps [shell] Settings, page "defaultapps" (no desktop shell to show it)
+cmd /c start C:\NOWHERE              The system cannot find the file C:\NOWHERE.
+```
+
+For the browser, a test runs the real Firefox 161's `uninstall\helper.exe
+/SetAsDefaultAppUser` in the headless runner and then reads the drive's
+registry the way the shell does: the browsers found are `["Firefox"]`, and
+choosing it leaves four signed choices and `https://` links opening with
+`firefox.exe`.
+
+On bare metal (QEMU, a fresh image whose drive C: had Firefox registered
+by that helper), after creating the first account: the Menu's search
+finds `cmd`, and `start C:\WINDOWS` at its prompt brings up the folder
+window titled WINDOWS over the Command Prompt, listing Desktop, FONTS,
+Start Menu, SYSTEM, System32, TEMP, REGISTRY.REG and RUNDLL32.EXE, with
+its taskbar button the one in use. `start ms-settings:defaultapps` opens
+Settings on Apps, Default apps, with *Web browser: Firefox* as the first
+row selected (the helper had already made Firefox the default for the
+new account, whose hive starts as a copy of `.DEFAULT`), and clicking
+Firefox under "Open web links with" answers "Web links open with Firefox
+from now on."
+
 ## What it teaches
 
 * On Windows the shell is a process, and a lot of "simple" shell32 calls
