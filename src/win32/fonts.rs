@@ -527,31 +527,50 @@ impl FontDb {
     FontDb { files, faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()) }
     }
 
-    /// A whole font file.
+    /// A whole font file, read once. The read is done with the cache
+    /// unlocked (a thread asking for another file, of any process, does
+    /// not wait for it); when two threads read the same file at once, the
+    /// first to finish is kept.
     pub fn file_data(&self, file: usize) -> Arc<Vec<u8>> {
-        let mut cache = self.data.lock().expect("font cache");
-        cache
-            .entry(file)
-            .or_insert_with(|| {
-                let bytes = self.files.get(file).and_then(|f| match f.embedded {
-                    Some(bytes) => Some(bytes.to_vec()),
-                    None => std::fs::read(&f.path).ok(),
-                });
-                Arc::new(bytes.unwrap_or_default())
-            })
-            .clone()
+        if let Some(data) = self.data.lock().expect("font cache").get(&file) {
+            return data.clone();
+        }
+        let bytes = self.files.get(file).and_then(|f| match f.embedded {
+            Some(bytes) => Some(bytes.to_vec()),
+            None => std::fs::read(&f.path).ok(),
+        });
+        let bytes = Arc::new(bytes.unwrap_or_default());
+        self.data.lock().expect("font cache").entry(file).or_insert(bytes).clone()
     }
 
-    /// A face's tables, cmap and metrics, parsed once.
+    /// A face's tables, cmap and metrics, parsed once (its file read first
+    /// when it was not yet). The cache is shared by all processes and
+    /// locked on its own, and neither the read nor the parse is done with
+    /// it locked; the first parse to finish is kept.
     pub fn face_data(&self, face: usize) -> Arc<FaceData> {
-        if let Some(data) = self.parsed.lock().expect("font cache").get(&face) {
-            return data.clone();
+        if let Some(data) = self.cached_face_data(face) {
+            return data;
         }
         let info = &self.faces[face];
         let file = self.file_data(info.file);
         let parsed = Arc::new(FaceData::parse(file, info.index));
-        self.parsed.lock().expect("font cache").insert(face, parsed.clone());
-        parsed
+        self.parsed.lock().expect("font cache").entry(face).or_insert(parsed).clone()
+    }
+
+    /// A face's data, when it was read and parsed already.
+    pub fn cached_face_data(&self, face: usize) -> Option<Arc<FaceData>> {
+        self.parsed.lock().expect("font cache").get(&face).cloned()
+    }
+
+    /// A database of OTW's own caption font alone, nothing read or parsed
+    /// yet (for tests).
+    #[cfg(test)]
+    pub fn caption_only() -> Self {
+        let face = describe(CAPTION_FONT, 0, 0, 0).expect("the caption font");
+        let file = FontFile { path: PathBuf::new(), guest_name: "OTWCAPTION.TTF".into(), size: CAPTION_FONT.len() as u64, embedded: Some(CAPTION_FONT) };
+        let faces = vec![face];
+        let families = families_of(&faces);
+        FontDb { files: vec![file], faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()) }
     }
 
     /// A family by its name, or by the name it stands for (`substitute`).

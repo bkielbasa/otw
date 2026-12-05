@@ -257,8 +257,12 @@ pub struct State {
     faces: HashMap<(usize, u32), u32>,
     /// Font files copied into guest memory for streams.
     file_views: HashMap<usize, u32>,
-    /// Font tables handed out (TryGetFontTable), freed on release.
-    tables: HashMap<u32, u32>,
+    /// Font tables copied into guest memory (TryGetFontTable), by font
+    /// file and the table's place in it: (address, length). Each is copied
+    /// once and handed out again on every later call (#110), as Windows
+    /// hands out a pointer into the font file; ReleaseFontTable leaves it
+    /// there for the next.
+    tables: HashMap<(usize, usize, usize), (u32, u32)>,
 }
 
 impl std::fmt::Debug for State {
@@ -318,6 +322,33 @@ fn face_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, face: usize, simu
     let va = new_object(ctx, memory, Object::Face(face, simulations));
     ctx.shared.borrow_mut().dwrite.faces.insert((face, simulations), va);
     va
+}
+
+/// A face's tables, cmap and metrics. On a face's first use (by any
+/// process: the font cache is shared, and locked on its own) its file is
+/// read and parsed, slow work done without the process's lock (#110).
+fn face_data(ctx: &ApiContext, db: &FontDb, face: usize) -> std::sync::Arc<fonts::FaceData> {
+    db.cached_face_data(face).unwrap_or_else(|| crate::win32::slow::blocking(ctx, || db.face_data(face)))
+}
+
+/// Font table `tag` of `face` in guest memory: (address, length), or None
+/// when the face has no such table. Copied once per process and font-file
+/// place (faces of a collection share tables), then handed out again.
+fn font_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, db: &FontDb, face: usize, tag: &[u8; 4]) -> Option<(u32, u32)> {
+    let data = face_data(ctx, db, face);
+    let &(at, length) = data.tables.get(tag)?;
+    let table = data.table(tag)?;
+    let key = (db.faces[face].file, at, length);
+    if let Some(&copied) = ctx.shared.borrow().dwrite.tables.get(&key) {
+        return Some(copied);
+    }
+    let block = ctx.shared.borrow_mut().heap.alloc((table.len() as u32).max(1)).unwrap_or(0);
+    if block == 0 {
+        return None;
+    }
+    let _ = memory.write_bytes(block, table);
+    ctx.shared.borrow_mut().dwrite.tables.insert(key, (block, table.len() as u32));
+    Some((block, table.len() as u32))
 }
 
 fn object(ctx: &ApiContext, va: u32) -> Option<Object> {
@@ -442,7 +473,7 @@ fn analyse(
     let count = memory.read_u32(run + 12)? as usize;
     let (indices, advances, offsets) = (memory.read_u64(run + 16)? as u32, memory.read_u64(run + 24)? as u32, memory.read_u64(run + 32)? as u32);
     let Some(Object::Face(face, _)) = object(ctx, face_va) else { return None };
-    let data = db.face_data(face);
+    let data = face_data(ctx, db, face);
     let m: [f32; 6] = if transform != 0 {
         let bytes = memory.read_bytes(transform, 24)?;
         std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4])))
@@ -911,13 +942,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Font(face), "GetMetrics1") => {
-            let data = db.face_data(face);
+            let data = face_data(ctx, db, face);
             let _ = memory.write_bytes(p(1), &font_metrics1(&db.faces[face], data.table(b"head"), data.table(b"OS/2")));
             ok(S_OK)
         }
         (Object::Font(face), "GetPanose") => {
             // DWRITE_PANOSE: the OS/2 table's ten bytes.
-            let data = db.face_data(face);
+            let data = face_data(ctx, db, face);
             let panose = data.table(b"OS/2").and_then(|t| t.get(32..42)).map(<[u8]>::to_vec).unwrap_or_else(|| vec![0; 10]);
             let _ = memory.write_bytes(p(1), &panose);
             ok(S_OK)
@@ -925,7 +956,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Font(face), "GetUnicodeRanges") => {
             // (max, ranges, &count): one range, the characters the font
             // maps (first to last).
-            let data = db.face_data(face);
+            let data = face_data(ctx, db, face);
             let (first, last) = mapped_range(&data);
             put32(memory, p(3), 1);
             if p(1) < 1 {
@@ -937,12 +968,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Font(face), "IsMonospacedFont") => {
             // The post table's isFixedPitch.
-            let data = db.face_data(face);
+            let data = face_data(ctx, db, face);
             let fixed = data.table(b"post").and_then(|t| t.get(12..16)).is_some_and(|b| b != [0, 0, 0, 0]);
             ok(u64::from(fixed))
         }
         (Object::Font(face), "HasCharacter") => {
-            let data = db.face_data(face);
+            let data = face_data(ctx, db, face);
             put32(memory, p(2), u32::from(data.glyph_index(p(1)) != 0));
             ok(S_OK)
         }
@@ -1001,7 +1032,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Face(face, _), "GetIndex") => ok(db.faces[face].index as u64),
         (Object::Face(_, simulations), "GetSimulations") => ok(simulations as u64),
-        (Object::Face(face, _), "GetGlyphCount") => ok(db.face_data(face).glyph_count() as u64),
+        (Object::Face(face, _), "GetGlyphCount") => ok(face_data(ctx, db, face).glyph_count() as u64),
         (Object::Face(face, _), "GetDesignGlyphMetrics") | (Object::Face(face, _), "GetGdiCompatibleGlyphMetrics") => {
             // (indices, count, metrics) — after the size arguments for the
             // GDI-compatible form.
@@ -1012,7 +1043,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 (p(5), p(6), p(7))
             };
-            let data = db.face_data(face);
+            let data = face_data(ctx, db, face);
             let glyphs = memory.read_bytes(indices, count as usize * 2).unwrap_or_default();
             let mut bytes = Vec::with_capacity(count as usize * 28);
             for chunk in glyphs.chunks_exact(2) {
@@ -1037,7 +1068,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if sink == 0 || indices == 0 {
                 return ok(E_INVALIDARG);
             }
-            let data = db.face_data(face);
+            let data = face_data(ctx, db, face);
             let scale = em / data.units_per_em as f32;
             let mut figures = Vec::new();
             let mut pen = 0.0f32;
@@ -1063,7 +1094,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Face(face, _), "GetGlyphIndices") => {
-            let data = db.face_data(face);
+            let data = face_data(ctx, db, face);
             let codes = memory.read_bytes(p(1), p(2) as usize * 4).unwrap_or_default();
             let glyphs: Vec<u8> = codes
                 .chunks_exact(4)
@@ -1080,14 +1111,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Face(face, _), "TryGetFontTable") => {
             // (tag, &data, &size, &context, &exists): the tag's bytes in order.
             let tag = p(1).to_le_bytes();
-            let data = db.face_data(face);
-            match data.table(&tag) {
-                Some(table) => {
-                    let block = ctx.shared.borrow_mut().heap.alloc((table.len() as u32).max(1)).unwrap_or(0);
-                    let _ = memory.write_bytes(block, table);
-                    ctx.shared.borrow_mut().dwrite.tables.insert(block, table.len() as u32);
+            match font_table(ctx, memory, db, face, &tag) {
+                Some((block, length)) => {
                     put_ptr(memory, p(2), block);
-                    put32(memory, p(3), table.len() as u32);
+                    put32(memory, p(3), length);
                     put_ptr(memory, p(4), block);
                     put32(memory, p(5), 1);
                 }
@@ -1100,12 +1127,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(S_OK)
         }
-        (Object::Face(..), "ReleaseFontTable") => {
-            if ctx.shared.borrow_mut().dwrite.tables.remove(&p(1)).is_some() {
-                ctx.shared.borrow_mut().heap.free(p(1));
-            }
-            ok(0)
-        }
+        // (context): the table stays, for the next TryGetFontTable (as the
+        // font file Windows' pointer is into stays mapped).
+        (Object::Face(..), "ReleaseFontTable") => ok(0),
         (Object::Face(..), "GetRecommendedRenderingMode") => {
             // (em size, pixels per dip, measuring mode, params, &mode)
             let out = if memory.is_arm64() { p(3) } else { p(5) };
@@ -1316,6 +1340,61 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_faces_file_is_read_and_parsed_without_the_lock_once() {
+        // Firefox's threads waited ~300 ms for its lock behind
+        // TryGetFontTable reading and parsing a font file (#110).
+        let db = FontDb::caption_only();
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        let (_hold, _scope) = crate::win32::slow::testing::enter(&ctx, "DW_Face_TryGetFontTable");
+        let (head, length) = font_table(&ctx, &mut memory, &db, 0, b"head").expect("a head table");
+        assert_eq!(crate::win32::slow::take_released(), [true], "read and parsed without the lock");
+        assert!(crate::kernel::lock::holding());
+        assert_eq!(memory.read_bytes(head, length as usize).unwrap(), db.face_data(0).table(b"head").unwrap());
+        // Parsed once, for every process: the next table needs no work.
+        let (cmap, _) = font_table(&ctx, &mut memory, &db, 0, b"cmap").expect("a cmap table");
+        assert_ne!(cmap, head);
+        assert!(crate::win32::slow::take_released().is_empty());
+        // With the process's state in use, the work keeps the lock.
+        let other = FontDb::caption_only();
+        let shared = ctx.shared.borrow();
+        let data = face_data(&ctx, &other, 0);
+        drop(shared);
+        assert!(data.table(b"head").is_some());
+        assert!(crate::win32::slow::take_released().is_empty());
+    }
+
+    #[test]
+    fn a_font_table_is_copied_once_and_handed_out_again() {
+        // A glyf or CFF table can be megabytes; Windows hands out a
+        // pointer into the font file, valid until ReleaseFontTable (#110).
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        let db = fonts::db();
+        let face = db.files.iter().position(|f| f.embedded.is_some()).and_then(|file| db.faces.iter().position(|f| f.file == file)).expect("the caption font");
+        let object = face_object(&ctx, &mut memory, face, 0) as u64;
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u64]| super::call(&ctx, memory, name, args).and_then(|o| o.wide).unwrap();
+        let get = |memory: &mut crate::win32::nt6::testing::Sparse, tag: &[u8; 4]| {
+            // (tag, &data, &size, &context, &exists)
+            assert_eq!(call(memory, "DW_Face_TryGetFontTable", &[object, u32::from_le_bytes(*tag) as u64, 0x100, 0x108, 0x110, 0x118]), S_OK);
+            let (data, size, context, exists) = (memory.read_u64(0x100).unwrap() as u32, memory.read_u32(0x108).unwrap(), memory.read_u64(0x110).unwrap() as u32, memory.read_u32(0x118).unwrap());
+            (data, size, context, exists)
+        };
+        let (data, size, context, exists) = get(&mut memory, b"head");
+        assert_eq!((exists, context), (1, data));
+        let table = db.face_data(face).table(b"head").unwrap().to_vec();
+        assert_eq!(memory.read_bytes(data, size as usize).unwrap(), table);
+        let copies = ctx.shared.borrow().dwrite.tables.len();
+        // Released, then asked for again: the same copy, nothing new.
+        assert_eq!(call(&mut memory, "DW_Face_ReleaseFontTable", &[object, context as u64]), 0);
+        assert_eq!(get(&mut memory, b"head"), (data, size, context, 1));
+        assert_eq!(get(&mut memory, b"head"), (data, size, context, 1));
+        assert_eq!(ctx.shared.borrow().dwrite.tables.len(), copies);
+        assert_eq!(memory.read_bytes(data, size as usize).unwrap(), table);
+        // A table the face has not: none, and nothing copied.
+        assert_eq!(get(&mut memory, b"zzzz"), (0, 0, 0, 0));
+        assert_eq!(ctx.shared.borrow().dwrite.tables.len(), copies);
+    }
 
     #[test]
     fn font_metrics1_extend_the_metrics_with_the_box_and_scripts() {
