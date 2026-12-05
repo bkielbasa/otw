@@ -6,7 +6,7 @@
 //! the calling program finds Explorer's window and asks it to open the
 //! folder (or starts `explorer.exe` when none runs). OTW's shell is no
 //! process: its folder window and Settings belong to the desktop
-//! (`crate::shell::Shell`), which runs in the kernel on bare metal. So a
+//! (OTW's `Shell`), which runs in the kernel on bare metal. So a
 //! program posts a [`Request`] here and goes on, as with system prompts
 //! (`prompt`); the desktop takes the requests on its next step and shows
 //! them (`Shell::poll_prompts`).
