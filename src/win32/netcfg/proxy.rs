@@ -161,6 +161,59 @@ impl WinHttpDefault {
     }
 }
 
+/// The proxy (host, port) a request for `host` goes through, as WinINet
+/// picks it from a proxy list ("host:port", "http://host:port", or per
+/// scheme "http=a:80;https=b:443") and a bypass list ("<local>" for names
+/// without dots, `*` patterns; the machine itself is always reached
+/// directly). `None`: directly.
+pub fn proxy_for(list: &str, bypass: &str, secure: bool, host: &str) -> Option<(String, u16)> {
+    if bypassed(bypass, host) {
+        return None;
+    }
+    let wanted = if secure { "https" } else { "http" };
+    let entries: Vec<&str> = list.split([';', ' ', '\t']).filter(|e| !e.is_empty()).collect();
+    let mut generic = None;
+    let mut chosen = None;
+    for entry in entries {
+        match entry.split_once('=') {
+            Some((scheme, server)) if scheme.trim().eq_ignore_ascii_case(wanted) => chosen = chosen.or(Some(server.trim())),
+            Some(_) => {}
+            None => generic = generic.or(Some(entry.trim())),
+        }
+    }
+    let server = chosen.or(generic)?;
+    let server = server.split_once("://").map_or(server, |(_, rest)| rest).trim_end_matches('/');
+    match server.rsplit_once(':') {
+        Some((name, port)) if !name.is_empty() => Some((name.to_string(), port.parse().ok()?)),
+        _ if !server.is_empty() => Some((server.to_string(), 80)),
+        _ => None,
+    }
+}
+
+/// Whether `host` is reached without the proxy.
+pub fn bypassed(bypass: &str, host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    if host == "localhost" || host.starts_with("127.") || host == "::1" {
+        return true;
+    }
+    bypass.split([';', ',', ' ', '\t']).map(str::trim).filter(|p| !p.is_empty()).any(|pattern| {
+        let pattern = pattern.to_ascii_lowercase();
+        if pattern == "<local>" {
+            return !host.contains('.') && !host.contains(':');
+        }
+        let pattern = pattern.split_once("://").map_or(pattern.as_str(), |(_, rest)| rest);
+        wildcard(pattern.as_bytes(), host.as_bytes())
+    })
+}
+
+fn wildcard(pattern: &[u8], text: &[u8]) -> bool {
+    match pattern.split_first() {
+        None => text.is_empty(),
+        Some((b'*', rest)) => (0..=text.len()).any(|i| wildcard(rest, &text[i..])),
+        Some((&c, rest)) => text.first() == Some(&c) && wildcard(rest, &text[1..]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -196,6 +249,21 @@ mod tests {
         assert_eq!(ProxySettings::load_user(hkcu), script, "the server's values go");
         WinHttpDefault::of(&manual).save();
         assert_eq!(WinHttpDefault::load().proxy.as_deref(), Some("10.0.2.2:3128"));
+    }
+
+    #[test]
+    fn the_proxy_is_picked_per_scheme_and_bypassed_as_wininet_does() {
+        assert_eq!(proxy_for("proxy.lan:3128", "", true, "example.com"), Some(("proxy.lan".into(), 3128)));
+        assert_eq!(proxy_for("http=a:80;https=b:443", "", true, "example.com"), Some(("b".into(), 443)));
+        assert_eq!(proxy_for("http=a:81;https=b:443", "", false, "example.com"), Some(("a".into(), 81)));
+        assert_eq!(proxy_for("ftp=f:21", "", false, "example.com"), None);
+        assert_eq!(proxy_for("http://proxy:8080/", "", false, "x.org"), Some(("proxy".into(), 8080)));
+        assert_eq!(proxy_for("proxy", "", false, "x.org"), Some(("proxy".into(), 80)));
+        assert_eq!(proxy_for("proxy:8080", "<local>", false, "intranet"), None);
+        assert_eq!(proxy_for("proxy:8080", "<local>;*.lan", false, "build.LAN"), None);
+        assert_eq!(proxy_for("proxy:8080", "*.lan", false, "example.com"), Some(("proxy".into(), 8080)));
+        assert_eq!(proxy_for("proxy:8080", "", false, "127.0.0.1"), None);
+        assert_eq!(proxy_for("proxy:8080", "10.*", false, "10.0.2.2"), None);
     }
 
     #[test]

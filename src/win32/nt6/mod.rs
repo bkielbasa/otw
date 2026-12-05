@@ -46,6 +46,7 @@ mod winhttp;
 
 pub use display::set_graphics_mode;
 pub use process::Counters;
+pub use inet::FUNCTIONS as INET_FUNCTIONS;
 
 #[derive(Debug, Default)]
 pub struct State {
@@ -83,6 +84,8 @@ pub struct State {
     pub input_scopes: HashMap<u32, Vec<u32>>,
     /// A 32-bit process's DEP (SetProcessDEPPolicy), once asked or set.
     pub dep: Option<win10::Dep>,
+    /// WinINet's handles (sessions, connections, requests).
+    pub inet: crate::win32::inet::handles::Handles,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {

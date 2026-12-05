@@ -24,6 +24,23 @@ hashbrown = { version = "0.15", default-features = false, features = ["default-h
 libm = "0.2"
 # Checking the signature of update manifests (Ed25519; pure Rust, no_std).
 ed25519-compact = { version = "2.1", default-features = false }
+# TLS for WinINet's https (#75): rustls without std, RustCrypto's pure-Rust
+# primitives (no C or assembly: they build for the UEFI kernels; see
+# baremetal/.cargo/config.toml for their portable code there) and
+# Mozilla's root certificates.
+rustls = { version = "0.23", default-features = false, features = ["tls12"] }
+rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["alloc", "tls12"] }
+webpki-roots = "0.26"
+# rustls's random numbers: on UEFI, OTW's own source (inet::tls).
+getrandom = { version = "0.2", features = ["custom"] }
+# SHA-2 without the CPU's SHA or SIMD instructions (the x86_64 kernel has
+# no SSE).
+sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
+
+[dev-dependencies]
+# The local HTTPS server WinINet's tests talk to.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["std", "tls12"] }
 
 [features]
 default = ["std", "emulator"]

@@ -1,2 +1,15 @@
 # Target is passed explicitly via `--target x86_64-unknown-uefi` or
 # `--target aarch64-unknown-uefi`.
+
+# The x86_64 kernel is built without SSE (soft-float): the TLS primitives
+# (RustCrypto, for WinINet's https) use their portable code, not the SIMD
+# and AES-NI paths LLVM cannot build for this target (or, where it can,
+# would pick at run time).
+[target.x86_64-unknown-uefi]
+rustflags = [
+    "--cfg", "aes_force_soft",
+    "--cfg", "polyval_force_soft",
+    "--cfg", "poly1305_force_soft",
+    "--cfg", "chacha20_force_soft",
+    "--cfg", 'curve25519_dalek_backend="serial"',
+]

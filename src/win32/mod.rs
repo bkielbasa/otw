@@ -48,6 +48,7 @@ pub mod x64;
 pub mod catmgr;
 pub mod clock;
 pub mod netcfg;
+pub mod inet;
 pub mod cab;
 pub mod jobs;
 pub mod gdiplus;
@@ -1675,7 +1676,7 @@ impl SystemCalls for ApiContext {
             let outcome = if text.starts_with("WR_") { winrt::call(self, memory, text, &wide) } else { nt::call(self, memory, text, &wide) };
             return outcome.map(|outcome| ApiOutcome { arg_count: count, ..outcome });
         }
-        if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text)) {
+        if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || nt6::INET_FUNCTIONS.contains(text)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt6::call(self, memory, text, &wide);
         }
@@ -1982,10 +1983,6 @@ const NT_FOR_32_BIT: &[&str] = &[
 /// NT 6 functions (`nt6`) for 32-bit programs too.
 const NT6_FOR_32_BIT: &[&str] = &[
     "GetVolumePathNameW", "CoInitializeSecurity", "IsValidLocaleName",
-    // WinINet's sessions (there are none: Firefox's installer's ping).
-    "InternetOpenW", "InternetOpenA", "InternetConnectW", "InternetConnectA", "HttpOpenRequestW", "HttpOpenRequestA",
-    "HttpSendRequestW", "HttpSendRequestA", "HttpQueryInfoW", "HttpQueryInfoA", "HttpAddRequestHeadersW", "HttpAddRequestHeadersA",
-    "InternetReadFile", "InternetQueryDataAvailable", "InternetCloseHandle", "InternetSetOptionW", "InternetSetOptionA",
     // URLMON's feature controls (the WebBrowser control's host sets them).
     "CoInternetSetFeatureEnabled", "CoInternetIsFeatureEnabled",
     // Windows 8 and 10 functions programs look up at start (#108, #116):
@@ -2055,7 +2052,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = name.as_str().and_then(winrt::arg_count32) {
         return Some(count);
     }
-    if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text)) {
+    if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || nt6::INET_FUNCTIONS.contains(text)) {
         return nt6::arg_count(text);
     }
     if let Some(text) = name.as_str().filter(|&text| text == "OpenFileMappingW" || PIPES_FOR_32_BIT.contains(&text)) {
