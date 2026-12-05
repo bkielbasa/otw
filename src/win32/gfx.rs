@@ -1177,9 +1177,26 @@ pub fn font_faces() -> &'static [FontFace] {
         for face in &mut faces {
             draw_symbols(face);
             draw_ellipsis(face);
+            draw_underscore(face);
         }
         faces
     })
+}
+
+/// A face whose cell is too short for the underscore (DejaVu draws it below
+/// the descent, so the 13-pixel cell clips it away) gets the underscore as a
+/// line on the underline row, the full width of the glyph.
+fn draw_underscore(face: &mut FontFace) {
+    let index = (b'_' - 32) as usize;
+    let (advance, stride) = (face.glyphs[index].advance, face.glyphs[index].stride);
+    if face.glyphs[index].bits.iter().any(|&b| b != 0) || advance == 0 {
+        return;
+    }
+    let row = (face.ascent + 1).min(face.height - 1) as usize;
+    let glyph = &mut face.glyphs[index];
+    for x in 0..advance as usize {
+        glyph.bits[row * stride + x / 8] |= 0x80 >> (x % 8);
+    }
 }
 
 /// The ellipsis (`unicode::MOVED`'s byte for U+2026): three of the face's
@@ -1395,6 +1412,39 @@ mod tests {
             let lit = |byte: u8, width: i32| (0..face.height).flat_map(|y| (0..width).map(move |x| (x, y))).filter(|&(x, y)| face.pixel(byte, x, y)).count();
             assert!(lit(b'.', dot) > 0);
             assert_eq!(lit(0x8D, dot * 3), lit(b'.', dot) * 3);
+        }
+    }
+
+    #[test]
+    fn every_face_leaves_ink_in_the_cell_for_each_printable_ascii_character() {
+        for face in font_faces() {
+            for byte in 0x21u8..=0x7E {
+                let advance = face.advance(byte);
+                let lit = (0..face.height)
+                    .flat_map(|y| (0..advance).map(move |x| (x, y)))
+                    .filter(|&(x, y)| face.pixel(byte, x, y))
+                    .count();
+                assert!(
+                    lit > 0,
+                    "{:?} is blank in the {}px {} face",
+                    byte as char,
+                    face.height,
+                    if face.bold { "bold" } else { "regular" }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_ui_font_draws_the_underscore_on_the_underline_row_across_its_advance() {
+        for bold in [false, true] {
+            let face = pick_face(13, bold);
+            let advance = face.advance(b'_');
+            assert!(advance > 0);
+            let row = face.ascent + 1;
+            for x in 0..advance {
+                assert!(face.pixel(b'_', x, row), "x={x}, bold={bold}");
+            }
         }
     }
 
