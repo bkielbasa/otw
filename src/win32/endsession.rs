@@ -330,6 +330,40 @@ mod tests {
     }
 
     #[test]
+    fn logging_off_asks_everyone_before_telling_anyone() {
+        let mut fake = Fake::default();
+        let mut session = EndSession::start(programs(), true, false, false, &mut fake);
+        assert_eq!(session.step(&mut fake), Progress::Ending);
+        assert_eq!(session.step(&mut fake), Progress::Finished(vec![1, 2]));
+        let all: Vec<_> = fake.sent.iter().map(|&(h, m, w, l)| (h, m, w, l == ENDSESSION_LOGOFF)).collect();
+        assert_eq!(
+            all,
+            [
+                (0x10, WM_QUERYENDSESSION, 0, true),
+                (0x11, WM_QUERYENDSESSION, 0, true),
+                (0x20, WM_QUERYENDSESSION, 0, true),
+                (0x10, WM_ENDSESSION, 1, true),
+                (0x11, WM_ENDSESSION, 1, true),
+                (0x20, WM_ENDSESSION, 1, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn cancelling_a_log_off_keeps_the_session_and_says_so() {
+        let mut fake = Fake::default();
+        fake.query.insert(0x20, Some(0));
+        let mut session = EndSession::start(programs(), true, false, false, &mut fake);
+        assert_eq!(session.step(&mut fake), Progress::Blocked(vec![(2, "Paint".into(), Holdup::Refused)]));
+        session.cancel(&mut fake);
+        assert_eq!(session.step(&mut fake), Progress::Cancelled);
+        let ends: Vec<_> = fake.sent.iter().filter(|s| s.1 == WM_ENDSESSION).map(|s| (s.0, s.2, s.3)).collect();
+        // The ones that agreed learn the log-off is off (FALSE, still
+        // flagged as a log-off).
+        assert_eq!(ends, [(0x10, 0, ENDSESSION_LOGOFF), (0x11, 0, ENDSESSION_LOGOFF)]);
+    }
+
+    #[test]
     fn a_program_that_refuses_holds_it_up_until_forced() {
         let mut fake = Fake::default();
         fake.query.insert(0x20, Some(0));
