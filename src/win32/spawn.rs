@@ -511,6 +511,9 @@ pub fn builtin_program(file: &str) -> Option<Vec<u8>> {
         "REGSVR32.EXE" => Some(stub_program("OTW_RegSvr32")),
         // The service control manager's command line (`services::sc`).
         "SC.EXE" => Some(stub_program_for("OTW_Sc", 3)),
+        // The service control manager at boot: the automatic services
+        // started (`services::boot`); no console, no window.
+        "SERVICES.EXE" => Some(stub_program("OTW_Services")),
         _ => None,
     }
 }

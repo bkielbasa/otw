@@ -134,7 +134,7 @@ pub fn config_text(config: &Config) -> String {
         config.service_type,
         type_name(config.service_type),
         config.start,
-        start_name(config.start),
+        if config.start == SERVICE_AUTO_START && config.delayed { "AUTO_START  (DELAYED)" } else { start_name(config.start) },
         config.error_control,
         ["IGNORE", "NORMAL", "SEVERE", "CRITICAL"].get(config.error_control as usize).unwrap_or(&"NORMAL"),
         config.image_path,
@@ -277,6 +277,8 @@ pub fn command<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, words:
                     Some("disabled") => Some(SERVICE_DISABLED),
                     Some(_) => return Err(fail(failure_text("ChangeServiceConfig", ERROR_INVALID_PARAMETER))),
                 };
+                // `start= delayed-auto`: automatic, after the others.
+                let delayed = get("start").map(|s| s.eq_ignore_ascii_case("delayed-auto"));
                 let service_type = match get("type").map(|s| s.to_ascii_lowercase()).as_deref() {
                     None => None,
                     Some("own") => Some(SERVICE_WIN32_OWN_PROCESS),
@@ -296,6 +298,7 @@ pub fn command<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, words:
                         display_name: get("displayname").unwrap_or_default(),
                         account: get("obj").unwrap_or_default(),
                         dependencies: get("depend").map(|d| d.split('/').filter(|s| !s.is_empty()).map(str::to_string).collect()).unwrap_or_default(),
+                        delayed: delayed.unwrap_or(false),
                         ..Config::default()
                     };
                     create(&config).map_err(|code| fail(failure_text("CreateService", code)))?;
@@ -303,8 +306,12 @@ pub fn command<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, words:
                 } else {
                     manager(SC_MANAGER_CONNECT).map_err(fail)?;
                     let service = open(SERVICE_CHANGE_CONFIG).map_err(fail)?;
-                    let change = Change { service_type, start, image_path: get("binpath"), display_name: get("displayname"), account: get("obj"), ..Change::default() };
+                    let dependencies = get("depend").map(|d| d.split('/').filter(|s| !s.is_empty()).map(str::to_string).collect());
+                    let change = Change { service_type, start, image_path: get("binpath"), display_name: get("displayname"), account: get("obj"), dependencies, ..Change::default() };
                     super::change(&service, &change).map_err(|code| fail(failure_text("ChangeServiceConfig", code)))?;
+                    if let Some(delayed) = delayed {
+                        set_delayed(&service, delayed).map_err(|code| fail(failure_text("ChangeServiceConfig2", code)))?;
+                    }
                     Ok("[SC] ChangeServiceConfig SUCCESS\r\n".to_string())
                 }
             }

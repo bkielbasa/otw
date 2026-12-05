@@ -713,3 +713,240 @@ fn sc_creates_queries_and_deletes() {
     let (text, code) = sc::command(&ctx, &mut m, &sc::words("create Nope binPath= C:\\x.exe"));
     assert!(code == ERROR_ACCESS_DENIED && text.starts_with("[SC] OpenSCManager FAILED 5:"), "{text}");
 }
+
+// ── At boot, and shutting down (#143) ──
+
+fn auto(name: &str, dependencies: &[&str]) -> Config {
+    Config { start: SERVICE_AUTO_START, dependencies: dependencies.iter().map(|d| d.to_string()).collect(), ..service(name) }
+}
+
+fn planned(steps: &[boot::Planned]) -> Vec<String> {
+    steps
+        .iter()
+        .map(|p| match p {
+            boot::Planned::Start { name, needs } if needs.is_empty() => name.clone(),
+            boot::Planned::Start { name, needs } => format!("{name}<{}", needs.join(",")),
+            boot::Planned::Fail { name, error } => format!("{name}!{error}"),
+        })
+        .collect()
+}
+
+#[test]
+fn automatic_services_start_after_what_they_depend_on() {
+    let mut demand = service("Rpc2");
+    demand.start = SERVICE_DEMAND_START;
+    let mut disabled = auto("Off", &[]);
+    disabled.start = SERVICE_DISABLED;
+    let services = [
+        // Named first, but it needs Zeta, which needs Rpc2 (started on
+        // demand: started for it) and Windows' own RpcSs (OTW's, built in).
+        auto("Alpha", &["Zeta"]),
+        auto("Zeta", &["rpc2", "RpcSs"]),
+        demand,
+        disabled,
+        auto("Beta", &[]),
+    ];
+    let plan = boot::plan(&services, &[]);
+    assert_eq!(planned(&plan.first), ["Rpc2", "Zeta<Rpc2", "Alpha<Zeta", "Beta"]);
+    assert!(plan.delayed.is_empty());
+}
+
+#[test]
+fn what_cannot_start_is_said_and_holds_up_only_its_dependents() {
+    let services = [
+        // A dependency that is not there: 1075; a circle: 1059; what
+        // depends on either: 1068. The rest start.
+        auto("Lost", &["NoSuchService"]),
+        auto("NeedsLost", &["Lost"]),
+        auto("Ping", &["Pong"]),
+        auto("Pong", &["Ping"]),
+        auto("Fine", &[]),
+    ];
+    let plan = boot::plan(&services, &[]);
+    assert_eq!(planned(&plan.first), ["Fine", "Lost!1075", "NeedsLost!1068", "Pong!1059", "Ping!1068"]);
+}
+
+#[test]
+fn group_dependencies_delayed_services_and_drivers() {
+    let mut grouped = auto("Member", &[]);
+    grouped.group = "Net Group".into();
+    let mut other = auto("Early", &[]);
+    other.group = "First".into();
+    let mut late = auto("Late", &["Helper"]);
+    late.delayed = true;
+    let mut helper = service("Helper");
+    helper.start = SERVICE_DEMAND_START;
+    let mut driver = auto("Drv", &[]);
+    driver.service_type = SERVICE_KERNEL_DRIVER;
+    let services = vec![auto("Client", &["+net group", "Drv"]), grouped, other, late, helper, driver];
+    // ServiceGroupOrder: "First" before the rest. A group's automatic
+    // members come before what depends on the group; a driver (OTW loads
+    // none) is neither started nor waited for; the delayed service and
+    // what it needs come after the rest.
+    let plan = boot::plan(&services, &["First".to_string()]);
+    assert_eq!(planned(&plan.first), ["Early", "Member", "Client<Member"]);
+    assert_eq!(planned(&plan.delayed), ["Helper", "Late<Helper"]);
+    // What a delayed service needs that started already is not started
+    // again.
+    let mut needed_early = auto("Early2", &["Helper"]);
+    needed_early.group = "First".into();
+    let mut services = services;
+    services.push(needed_early);
+    let plan = boot::plan(&services, &["First".to_string()]);
+    assert_eq!(planned(&plan.first), ["Early", "Helper", "Early2<Helper", "Member", "Client<Member"]);
+    assert_eq!(planned(&plan.delayed), ["Late<Helper"]);
+}
+
+#[test]
+fn group_dependencies_and_the_delayed_flag_are_kept_as_windows_keeps_them() {
+    let _drive = drive("groupdeps");
+    let mut config = auto("GrpDep", &["RpcSs", "+NetworkProvider"]);
+    config.delayed = true;
+    create(&config).unwrap();
+    let path = format!("{SERVICES}\\GrpDep");
+    assert_eq!(crate::win32::registry::query(&path, "DependOnService").unwrap(), (7, b"RpcSs\0".to_vec()));
+    assert_eq!(crate::win32::registry::query(&path, "DependOnGroup").unwrap(), (7, b"NetworkProvider\0".to_vec()));
+    assert_eq!(crate::win32::registry::query(&path, "DelayedAutostart").unwrap(), (4, 1u32.to_le_bytes().to_vec()));
+    let read = config_of("GrpDep");
+    assert_eq!(read.dependencies, ["RpcSs", "+NetworkProvider"]);
+    assert!(read.delayed);
+    // ChangeServiceConfig2(SERVICE_CONFIG_DELAYED_AUTO_START_INFO), and
+    // QueryServiceConfig2 of it.
+    let (ctx, mut m) = process(alice(true), 4);
+    let scm = call(&ctx, &mut m, "OpenSCManagerW", &[0, 0, SC_MANAGER_ALL_ACCESS]);
+    let name = put_wide(&mut m, 0x1000, "GrpDep");
+    let svc = call(&ctx, &mut m, "OpenServiceW", &[scm, name, SERVICE_ALL_ACCESS]);
+    let _ = m.write_u32(0x2000, 0);
+    assert_eq!(call(&ctx, &mut m, "ChangeServiceConfig2W", &[svc, 3, 0x2000]), 1);
+    assert!(!config_of("GrpDep").delayed);
+    let _ = m.write_u32(0x2000, 1);
+    assert_eq!(call(&ctx, &mut m, "ChangeServiceConfig2W", &[svc, 3, 0x2000]), 1);
+    let _ = m.write_u32(0x3000, 0xFFFF);
+    assert_eq!(call(&ctx, &mut m, "QueryServiceConfig2W", &[svc, 3, 0x3000, 4, 0x3100]), 1);
+    assert_eq!(m.read_u32(0x3000), Some(1));
+    // sc: `start= delayed-auto`, and qc says so.
+    let (text, code) = sc::command(&ctx, &mut m, &sc::words("create ScLate binPath= C:\\Svc\\svc.exe start= delayed-auto"));
+    assert_eq!(code, 0, "{text}");
+    assert!(config_of("ScLate").delayed);
+    let (text, _) = sc::command(&ctx, &mut m, &sc::words("qc ScLate"));
+    assert!(text.contains("START_TYPE         : 2   AUTO_START  (DELAYED)"), "{text}");
+    let (_, code) = sc::command(&ctx, &mut m, &sc::words("config ScLate start= auto depend= BtX/+Grp"));
+    assert_eq!(code, 0);
+    let late = config_of("ScLate");
+    assert!(!late.delayed);
+    assert_eq!(late.dependencies, ["BtX", "+Grp"]);
+}
+
+/// The controls the boot test's services got.
+fn boot_controls() -> MutexGuard<'static, Vec<(String, u32)>> {
+    static CONTROLS: OnceLock<Mutex<Vec<(String, u32)>>> = OnceLock::new();
+    CONTROLS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// A service's program for the boot test: running at once; it takes
+/// STOP and (but `BtI`) SHUTDOWN, and stops on either.
+fn boot_service(pid: u32) {
+    let (name, args) = connect(pid).expect("started as a service");
+    assert_eq!(args, [name.clone()], "no arguments at boot");
+    let handle = register_handler(pid, &name, Handler { function: 1, context: 0, ex: true }).unwrap();
+    let accepts = if name == "BtI" { SERVICE_ACCEPT_STOP } else { SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN };
+    let running = Status { service_type: 0x10, state: SERVICE_RUNNING, controls_accepted: accepts, ..Status::default() };
+    set_status(pid, handle, running).unwrap();
+    loop {
+        if let Some((service, _, control, number)) = take_control(pid) {
+            boot_controls().push((name.clone(), control));
+            set_status(pid, handle, Status { state: SERVICE_STOPPED, controls_accepted: 0, ..running }).unwrap();
+            control_done(&service, number);
+        }
+        if all_stopped(pid) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    crate::win32::kobj::with(|k| k.end(pid, 0));
+}
+
+#[test]
+fn services_exe_starts_the_automatic_services_at_boot_and_shuts_them_down() {
+    let drive = drive("boot");
+    std::fs::create_dir_all(drive.0.join("Svc")).unwrap();
+    std::fs::write(drive.0.join("Svc/svc.exe"), crate::win32::spawn::stub_program("OTW_Nothing")).unwrap();
+    let svc = |name: &str, start: u32, dependencies: &[&str]| Config {
+        image_path: "\"C:\\Svc\\svc.exe\"".into(),
+        start,
+        dependencies: dependencies.iter().map(|d| d.to_string()).collect(),
+        ..service(name)
+    };
+    create(&svc("BtA", SERVICE_AUTO_START, &[])).unwrap();
+    create(&svc("BtB", SERVICE_AUTO_START, &["BtA", "RpcSs"])).unwrap();
+    create(&svc("BtC", SERVICE_DEMAND_START, &[])).unwrap();
+    create(&Config { delayed: true, ..svc("BtD", SERVICE_AUTO_START, &["BtC"]) }).unwrap();
+    create(&svc("BtE", SERVICE_AUTO_START, &["NoSuchSvc"])).unwrap();
+    create(&svc("BtF", SERVICE_AUTO_START, &["BtG"])).unwrap();
+    create(&Config { image_path: "C:\\Missing\\gone.exe".into(), ..svc("BtG", SERVICE_AUTO_START, &[]) }).unwrap();
+    create(&svc("BtH", SERVICE_DISABLED, &[])).unwrap();
+    create(&Config { group: "BtGrp".into(), ..svc("BtI", SERVICE_AUTO_START, &[]) }).unwrap();
+    create(&svc("BtJ", SERVICE_AUTO_START, &["+BtGrp"])).unwrap();
+    create(&svc("BtK", SERVICE_DEMAND_START, &[])).unwrap();
+    // services.exe: LocalSystem, starting them through its launcher.
+    let (ctx, mut m) = process(local_system(), 4);
+    let launcher: std::rc::Rc<dyn crate::win32::Launcher> = std::rc::Rc::new(Programs(boot_service));
+    ctx.shared.borrow_mut().launcher = crate::win32::LauncherSlot(Some(launcher));
+    let outcome = boot::run(&ctx, &mut m, 0);
+    let said: Vec<String> = outcome
+        .iter()
+        .map(|(name, result)| match result {
+            Ok(()) => name.clone(),
+            Err(code) => format!("{name}!{code}"),
+        })
+        .collect();
+    // In dependency order, the delayed one last; a missing program (2)
+    // holds up only what depends on it (1068); a missing dependency: 1075.
+    assert_eq!(said, ["BtA", "BtB", "BtE!1075", "BtG!2", "BtF!1068", "BtI", "BtJ", "BtC", "BtD"]);
+    for name in ["BtA", "BtB", "BtC", "BtD", "BtI", "BtJ"] {
+        let s = status(name);
+        assert_eq!(s.state, SERVICE_RUNNING, "{name}");
+        assert!(is_service_process(s.pid), "{name}");
+    }
+    for name in ["BtE", "BtF", "BtG", "BtH", "BtK"] {
+        assert_eq!(status(name).state, SERVICE_STOPPED, "{name}");
+    }
+    // Only the system sends SERVICE_CONTROL_SHUTDOWN.
+    assert_eq!(send_control("BtA", SERVICE_CONTROL_SHUTDOWN), Err(ERROR_INVALID_SERVICE_CONTROL));
+    // Shutting down: SERVICE_CONTROL_SHUTDOWN to those that accept it
+    // (not BtI), until they stop.
+    let names: Vec<String> = ["BtA", "BtB", "BtC", "BtD", "BtI", "BtJ"].iter().map(|s| s.to_string()).collect();
+    let sent = shutdown_services(&names);
+    assert_eq!(sent.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["BtA", "BtB", "BtC", "BtD", "BtJ"]);
+    for _ in 0..2000 {
+        if shutdown_done(&sent) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(shutdown_done(&sent));
+    {
+        let controls = boot_controls();
+        for name in ["BtA", "BtB", "BtC", "BtD", "BtJ"] {
+            assert!(controls.contains(&(name.to_string(), SERVICE_CONTROL_SHUTDOWN)), "{name}: {controls:?}");
+        }
+        assert!(!controls.iter().any(|(n, _)| n == "BtI"));
+    }
+    assert_eq!(status("BtI").state, SERVICE_RUNNING);
+    // (On bare metal BtI's process is ended with the rest; here, stopped.)
+    send_control("BtI", SERVICE_CONTROL_STOP).unwrap();
+    for _ in 0..2000 {
+        if status("BtI").state == SERVICE_STOPPED {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(status("BtI").state, SERVICE_STOPPED);
+    assert_eq!(shutdown_wait_ms(), 5_000);
+}
+
+#[test]
+fn services_exe_is_built_in() {
+    assert!(crate::win32::spawn::builtin_program("services.exe").is_some());
+    assert_eq!(boot::PROGRAM, "C:\\WINDOWS\\SYSTEM\\services.exe");
+}

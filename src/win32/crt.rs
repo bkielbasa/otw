@@ -53,6 +53,7 @@ pub fn prepare_drive() {
         ("WINDOWS/SYSTEM/CONHOST.EXE", "the console host"),
         ("WINDOWS/SYSTEM/regsvr32.exe", "regsvr32"),
         ("WINDOWS/SYSTEM/sc.exe", "the service control manager's sc"),
+        ("WINDOWS/SYSTEM/services.exe", "the service control manager"),
     ] {
         let path = root.join(file);
         if !path.exists() {

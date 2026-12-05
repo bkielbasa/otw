@@ -142,6 +142,9 @@ pub fn run(system: &System) -> ! {
     // The network as Settings left it (addresses, name servers, the
     // computer's name, the hosts file).
     otw_vm::win32::netcfg::start();
+    // The services set to start automatically, before anyone logs on
+    // (#143).
+    start_services();
     crate::report::start();
     crate::sched::spawn(|| loop {
         let uptime = apic::now_us() / 1_000_000;
@@ -207,6 +210,27 @@ pub fn run(system: &System) -> ! {
         // Shutting down and restarting: programs are asked first.
         desktop.power_step();
     }
+}
+
+/// Start services.exe (built in, `otw_vm::win32::services::boot`) as
+/// LocalSystem, outside any session, when a service is set to start
+/// automatically: it starts them in dependency order and logs what fails.
+fn start_services() {
+    use otw_vm::win32::services;
+    let automatic = services::boot::services().iter().filter(|s| s.start == services::SERVICE_AUTO_START).count();
+    if automatic == 0 {
+        log!("OTW kernel: no service starts automatically");
+        return;
+    }
+    log!("OTW kernel: services.exe starts {automatic} automatic services");
+    crate::sched::spawn(|| {
+        let ended = crate::process::run(services::boot::PROGRAM, services::boot::COMMAND_LINE, Some(services::local_system()));
+        match ended {
+            crate::process::Ended::Exited(code) | crate::process::Ended::Terminated(code) => log!("OTW kernel: services.exe is done ({code})"),
+            crate::process::Ended::Failed(why) => log!("OTW kernel: services.exe failed: {why}"),
+            crate::process::Ended::Missing(missing) => log!("OTW kernel: services.exe cannot run: {missing}"),
+        }
+    });
 }
 
 /// The processor, memory, disks and network, as Settings' About page

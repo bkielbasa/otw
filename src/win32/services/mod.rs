@@ -23,7 +23,10 @@
 //! The same holds on bare metal (a kernel task) and headless (a host
 //! thread): both start it through the caller's launcher.
 //!
-//! Services marked to start automatically are not started at boot yet.
+//! At boot, `services.exe` (built in, `boot`) starts every service marked
+//! to start automatically, in dependency order, delayed ones last; when
+//! OTW shuts down, running services that accept it get
+//! SERVICE_CONTROL_SHUTDOWN (`shutdown_begin`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -38,6 +41,7 @@ use std::{
 use crate::win32::security::{descriptor, Sid, Token};
 
 pub mod api;
+pub mod boot;
 pub mod sc;
 
 /// Where services are kept.
@@ -124,6 +128,9 @@ pub const ERROR_SERVICE_MARKED_FOR_DELETE: u32 = 1072;
 pub const ERROR_SERVICE_EXISTS: u32 = 1073;
 pub const ERROR_DUPLICATE_SERVICE_NAME: u32 = 1078;
 pub const ERROR_SERVICE_NOT_IN_EXE: u32 = 1083;
+pub const ERROR_CIRCULAR_DEPENDENCY: u32 = 1059;
+pub const ERROR_SERVICE_DEPENDENCY_FAIL: u32 = 1068;
+pub const ERROR_SERVICE_DEPENDENCY_DELETED: u32 = 1075;
 
 /// How long StartService and ControlService wait for a service (as
 /// Windows' 30 s).
@@ -140,11 +147,17 @@ pub struct Config {
     /// The command line that starts it.
     pub image_path: String,
     pub group: String,
+    /// What it depends on: services by name, and load-order groups as
+    /// `+Group` (SC_GROUP_IDENTIFIER), as QueryServiceConfig gives them;
+    /// kept in `DependOnService` and `DependOnGroup`.
     pub dependencies: Vec<String>,
     /// The account it runs as (`LocalSystem`).
     pub account: String,
     pub display_name: String,
     pub description: String,
+    /// An automatic service started after the others
+    /// (SERVICE_CONFIG_DELAYED_AUTO_START_INFO; `DelayedAutostart`).
+    pub delayed: bool,
 }
 
 /// A service's status (SERVICE_STATUS_PROCESS).
@@ -274,9 +287,13 @@ pub fn key_name(display: &str) -> Option<String> {
 pub fn config(name: &str) -> Option<Config> {
     let name = find(name)?;
     let path = key(&name);
-    let dependencies = crate::win32::registry::query(&path, "DependOnService")
-        .map(|(_, data)| data.split(|&b| b == 0).filter(|s| !s.is_empty()).map(crate::win32::unicode::ansi_to_string).collect())
-        .unwrap_or_default();
+    let list = |value: &str| -> Vec<String> {
+        crate::win32::registry::query(&path, value)
+            .map(|(_, data)| data.split(|&b| b == 0).filter(|s| !s.is_empty()).map(crate::win32::unicode::ansi_to_string).collect())
+            .unwrap_or_default()
+    };
+    let mut dependencies = list("DependOnService");
+    dependencies.extend(list("DependOnGroup").into_iter().map(|group| format!("+{group}")));
     Some(Config {
         service_type: dword(&path, "Type").unwrap_or(SERVICE_WIN32_OWN_PROCESS),
         start: dword(&path, "Start").unwrap_or(SERVICE_DEMAND_START),
@@ -287,6 +304,7 @@ pub fn config(name: &str) -> Option<Config> {
         account: string(&path, "ObjectName"),
         display_name: string(&path, "DisplayName"),
         description: string(&path, "Description"),
+        delayed: dword(&path, "DelayedAutostart").is_some_and(|d| d != 0),
         name,
     })
 }
@@ -304,12 +322,22 @@ fn write_config(config: &Config) {
     } else {
         set_text(&path, "Group", 1, &config.group);
     }
-    if config.dependencies.is_empty() {
-        crate::win32::registry::delete_value(&path, "DependOnService");
+    // Services in DependOnService, `+Group`s in DependOnGroup.
+    let services: Vec<&str> = config.dependencies.iter().map(String::as_str).filter(|d| !d.starts_with('+')).collect();
+    let groups: Vec<&str> = config.dependencies.iter().filter_map(|d| d.strip_prefix('+')).filter(|g| !g.is_empty()).collect();
+    for (value, items) in [("DependOnService", services), ("DependOnGroup", groups)] {
+        if items.is_empty() {
+            crate::win32::registry::delete_value(&path, value);
+        } else {
+            let mut data: Vec<u8> = items.iter().flat_map(|d| crate::win32::unicode::string_to_ansi(d).into_iter().chain([0])).collect();
+            data.push(0);
+            crate::win32::registry::set(&path, value, 7, &data); // REG_MULTI_SZ
+        }
+    }
+    if config.delayed {
+        set_dword(&path, "DelayedAutostart", 1);
     } else {
-        let mut data: Vec<u8> = config.dependencies.iter().flat_map(|d| crate::win32::unicode::string_to_ansi(d).into_iter().chain([0])).collect();
-        data.push(0);
-        crate::win32::registry::set(&path, "DependOnService", 7, &data); // REG_MULTI_SZ
+        crate::win32::registry::delete_value(&path, "DelayedAutostart");
     }
     if config.description.is_empty() {
         crate::win32::registry::delete_value(&path, "Description");
@@ -622,6 +650,14 @@ pub fn set_description(name: &str, description: &str) -> Result<(), u32> {
     Ok(())
 }
 
+/// ChangeServiceConfig2(SERVICE_CONFIG_DELAYED_AUTO_START_INFO).
+pub fn set_delayed(name: &str, delayed: bool) -> Result<(), u32> {
+    let mut config = config(name).ok_or(ERROR_SERVICE_DOES_NOT_EXIST)?;
+    config.delayed = delayed;
+    write_config(&config);
+    Ok(())
+}
+
 /// DeleteService: marked, and gone once stopped with no handle open to it
 /// (but the caller's, which it closes).
 pub fn delete(name: &str) -> Result<(), u32> {
@@ -810,6 +846,16 @@ pub fn all_stopped(pid: u32) -> bool {
 /// ControlService: queue `control` for the service's handler. Its number,
 /// for [`control_handled`].
 pub fn send_control(name: &str, control: u32) -> Result<u64, u32> {
+    queue_control(name, control, false)
+}
+
+/// `control` from the system itself (SERVICE_CONTROL_SHUTDOWN, which no
+/// program may send), to a service that accepts it.
+pub fn send_system_control(name: &str, control: u32) -> Result<u64, u32> {
+    queue_control(name, control, true)
+}
+
+fn queue_control(name: &str, control: u32, system: bool) -> Result<u64, u32> {
     let current = status(name);
     let mut scm = scm();
     let runtime = scm.runtime.get_mut(&id(name));
@@ -823,7 +869,7 @@ pub fn send_control(name: &str, control: u32) -> Result<u64, u32> {
         SERVICE_CONTROL_PAUSE | SERVICE_CONTROL_CONTINUE => accepted & SERVICE_ACCEPT_PAUSE_CONTINUE != 0,
         SERVICE_CONTROL_INTERROGATE => true,
         // (Only the system sends SERVICE_CONTROL_SHUTDOWN.)
-        SERVICE_CONTROL_SHUTDOWN => false,
+        SERVICE_CONTROL_SHUTDOWN => system && accepted & SERVICE_ACCEPT_SHUTDOWN != 0,
         // SERVICE_CONTROL_PARAMCHANGE; the NETBIND ones.
         6 => accepted & 0x8 != 0,
         7..=10 => accepted & 0x10 != 0,
@@ -872,6 +918,66 @@ pub fn control_done(name: &str, number: u64) {
         runtime.handled = runtime.handled.max(number);
     }
     crate::win32::kobj::notify();
+}
+
+// ── Shutting down ──
+
+/// The processes that run services (started, not stopped): they are not
+/// asked to end with the session's programs; the SCM shuts them down.
+pub fn service_pids() -> Vec<u32> {
+    let names: Vec<String> = scm().runtime.keys().cloned().collect();
+    let mut pids: Vec<u32> = names.iter().map(|n| status(n)).filter(|s| s.state != SERVICE_STOPPED && s.pid != 0).map(|s| s.pid).collect();
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
+
+/// Whether process `pid` runs a service.
+pub fn is_service_process(pid: u32) -> bool {
+    pid != 0 && service_pids().contains(&pid)
+}
+
+/// OTW shuts down: SERVICE_CONTROL_SHUTDOWN to each running service that
+/// accepts it (as Windows' SCM does once the session has ended). The
+/// services it was sent to, with their controls' numbers.
+pub fn shutdown_begin() -> Vec<(String, u64)> {
+    let keys: Vec<String> = scm().runtime.keys().cloned().collect();
+    let mut names: Vec<String> = keys.into_iter().map(|k| find(&k).unwrap_or(k)).collect();
+    names.sort();
+    shutdown_services(&names)
+}
+
+/// [`shutdown_begin`] for these services.
+pub fn shutdown_services(names: &[String]) -> Vec<(String, u64)> {
+    let mut sent = Vec::new();
+    for name in names.iter().cloned() {
+        let current = status(&name);
+        if current.state == SERVICE_STOPPED || current.controls_accepted & SERVICE_ACCEPT_SHUTDOWN == 0 {
+            continue;
+        }
+        match send_system_control(&name, SERVICE_CONTROL_SHUTDOWN) {
+            Ok(number) => {
+                eprintln!("[services] shutting down: SERVICE_CONTROL_SHUTDOWN to {name}");
+                sent.push((name, number));
+            }
+            Err(code) => eprintln!("[services] shutting down: {name} cannot take SERVICE_CONTROL_SHUTDOWN ({code})"),
+        }
+    }
+    sent
+}
+
+/// Whether the services told to shut down have all stopped (they said
+/// STOPPED, or their processes ended).
+pub fn shutdown_done(sent: &[(String, u64)]) -> bool {
+    sent.iter().all(|(name, _)| status(name).state == SERVICE_STOPPED)
+}
+
+/// How long the SCM waits for services to stop when shutting down:
+/// `WaitToKillServiceTimeout` (milliseconds, as a string) under
+/// `HKLM\SYSTEM\CurrentControlSet\Control`; 5000 when it is not set.
+pub fn shutdown_wait_ms() -> u64 {
+    let text = string("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control", "WaitToKillServiceTimeout");
+    text.trim().parse::<u64>().ok().filter(|&ms| ms > 0).map_or(5_000, |ms| ms.min(WAIT_MS * 4))
 }
 
 /// Split a service's command line (ImagePath, environment variables

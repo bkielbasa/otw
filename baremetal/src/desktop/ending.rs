@@ -26,6 +26,11 @@ pub struct Flow {
     /// When the programs were ended (the machine goes off once they are
     /// gone, or a while after).
     ended_at: Option<u64>,
+    /// The services told to shut down then (SERVICE_CONTROL_SHUTDOWN),
+    /// and when their processes were ended (once they stopped, or after
+    /// WaitToKillServiceTimeout).
+    services: Vec<(String, u64)>,
+    services_ended_at: Option<u64>,
 }
 
 /// A shutdown a program asked for with a delay: when it is due.
@@ -64,12 +69,15 @@ impl Messenger for Desk {
 /// The programs running, with their top-level windows; with `only` (a log
 /// off), just those of that user.
 fn programs(only: Option<&otw_vm::win32::security::Token>) -> Vec<Program> {
+    // Services are not the session's: the service control manager shuts
+    // them down after it (`services::shutdown_begin`).
+    let services = otw_vm::win32::services::service_pids();
     let running = RUNNING.lock().unwrap();
     let mut out: Vec<Program> = Vec::new();
     for r in &running.0 {
         let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
         let shared = unsafe { &*r.shared }.borrow();
-        if only.is_some_and(|user| shared.token.user.sid != user.user.sid) {
+        if only.is_some_and(|user| shared.token.user.sid != user.user.sid) || services.contains(&shared.pid) {
             continue;
         }
         let windows = shared.gui.windows.iter().filter(|w| w.style & otw_vm::win32::user::WS_CHILD == 0).map(|w| w.hwnd).collect();
@@ -102,10 +110,27 @@ impl Desktop {
         }
         let Some(flow) = &mut self.ending else { return };
         if let Some(at) = flow.ended_at {
-            // The programs were ended: off once they are gone (or after a
-            // few seconds in any case).
+            // The programs were ended; the services told to shut down get
+            // WaitToKillServiceTimeout to stop, then their processes end
+            // too.
+            let now = apic::now_us();
+            let at = match flow.services_ended_at {
+                Some(at) => at,
+                None => {
+                    let waited = now - at > otw_vm::win32::services::shutdown_wait_ms() * 1000;
+                    if !otw_vm::win32::services::shutdown_done(&flow.services) && !waited {
+                        return;
+                    }
+                    let left = otw_vm::win32::services::service_pids();
+                    log!("OTW kernel: services {}; ending {} service processes", if waited { "did not all stop in time" } else { "stopped" }, left.len());
+                    end_processes(&left);
+                    flow.services_ended_at = Some(now);
+                    now
+                }
+            };
+            // Off once they are gone (or after a few seconds in any case).
             let gone = RUNNING.lock().unwrap().0.is_empty();
-            if gone || apic::now_us() - at > 3_000_000 {
+            if gone || now - at > 3_000_000 {
                 match flow.ending {
                     Ending::Restart => crate::power::restart(),
                     _ => crate::power::power_off(),
@@ -152,12 +177,16 @@ impl Desktop {
                 log!("OTW kernel: the session ended: ending {} programs", pids.len());
                 end_processes(&pids);
                 if flow.ending == Ending::LogOff {
-                    // The machine stays on: back to the log-on screen.
+                    // The machine stays on: back to the log-on screen. The
+                    // services keep running.
                     self.ending = None;
                     self.shell.show_power(None);
                     self.shell.log_off();
                     self.background_stale = true;
                 } else {
+                    // Then the services, as Windows' SCM: SERVICE_CONTROL_SHUTDOWN
+                    // to those that accept it (#143).
+                    flow.services = otw_vm::win32::services::shutdown_begin();
                     flow.ended_at = Some(apic::now_us());
                     self.shell.show_power(Some(Screen::Ending { ending: flow.ending, programs: 0 }));
                 }
@@ -179,7 +208,7 @@ impl Desktop {
         let session = EndSession::start(programs, ending == Ending::LogOff, force, force_if_hung, &mut Desk);
         // While the programs are asked their windows stay in view (one may
         // ask whether to save first).
-        self.ending = Some(Flow { ending, session, shown: None, ended_at: None });
+        self.ending = Some(Flow { ending, session, shown: None, ended_at: None, services: Vec::new(), services_ended_at: None });
     }
 
     /// What asks for the session to end: the shell (its menu, the

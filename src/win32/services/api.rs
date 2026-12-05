@@ -23,7 +23,7 @@ use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "OTW_Sc" => 0,
+        "OTW_Sc" | "OTW_Services" => 0,
         "CloseServiceHandle" | "DeleteService" | "StartServiceCtrlDispatcherW" | "StartServiceCtrlDispatcherA" | "OTW_ServiceMainStart" => 1,
         "QueryServiceStatus" | "SetServiceStatus" | "RegisterServiceCtrlHandlerW" | "RegisterServiceCtrlHandlerA" => 2,
         "OpenSCManagerW" | "OpenSCManagerA" | "OpenServiceW" | "OpenServiceA" | "StartServiceW" | "StartServiceA" | "ControlService"
@@ -241,6 +241,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             crate::win32::registry::flush();
             return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) });
         }
+        // services.exe at boot: the automatic services started (`boot`).
+        "OTW_Services" => {
+            boot::run(ctx, memory, boot::delayed_wait_ms());
+            crate::win32::registry::flush();
+            return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(0) });
+        }
         // (machine, database, access)
         "OpenSCManagerW" | "OpenSCManagerA" => {
             let database = read_text(memory, args[1], wide).unwrap_or_default();
@@ -287,6 +293,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 dependencies: read_list(memory, args[10], wide).unwrap_or_default(),
                 account: read_text(memory, args[11], wide).unwrap_or_default(),
                 description: String::new(),
+                delayed: false,
             };
             match create(&config) {
                 Ok(()) => {
@@ -355,10 +362,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     }
                     // SERVICE_FAILURE_ACTIONS: none.
                     2 => Some(vec![0u8; if ptr64 { 40 } else { 20 }]),
-                    // Delayed auto-start, failure actions flag, the SID
-                    // type, the required privileges, the preshutdown
-                    // time-out: none, or Windows' defaults.
-                    3 | 4 | 5 => Some(vec![0u8; 4]),
+                    // SERVICE_DELAYED_AUTO_START_INFO: its BOOL.
+                    3 => Some(u32::from(config(&service).is_some_and(|c| c.delayed)).to_le_bytes().to_vec()),
+                    // The failure actions flag, the SID type, the required
+                    // privileges, the preshutdown time-out: none, or
+                    // Windows' defaults.
+                    4 | 5 => Some(vec![0u8; 4]),
                     6 => Some(vec![0u8; ptr + 2]),
                     7 => Some(180_000u32.to_le_bytes().to_vec()),
                     _ => None,
@@ -403,6 +412,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     if let Some(description) = read_text(memory, text, wide) {
                         let _ = set_description(&service, &description);
                     }
+                }
+                // SERVICE_DELAYED_AUTO_START_INFO: started after the other
+                // automatic services at boot (`boot`).
+                if args[1] == 3 && args[2] != 0 {
+                    let _ = set_delayed(&service, memory.read_u32(args[2]).unwrap_or(0) != 0);
                 }
                 // (Failure actions and the rest: taken, not acted on.)
                 succeed(ctx, 1)
