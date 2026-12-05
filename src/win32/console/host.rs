@@ -550,14 +550,12 @@ fn copy_selection<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
     })
     .unwrap_or_default();
     let text = selection_text(&rows, first, selection);
-    let bytes = crate::win32::unicode::wide_to_ansi(&text);
-    crate::win32::clipboard::set_text(ctx, memory, hwnd, &bytes);
+    crate::win32::clipboard::set_unicode_text(ctx, memory, hwnd, &text);
     true
 }
 
 fn paste<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
-    let Some(text) = crate::win32::clipboard::get_text(ctx, memory) else { return };
-    let mut units = crate::win32::unicode::ansi_to_wide(&text);
+    let Some(mut units) = crate::win32::clipboard::get_unicode_text(ctx, memory) else { return };
     while units.last() == Some(&0) {
         units.pop();
     }
@@ -926,6 +924,32 @@ mod tests {
         assert_eq!(colors(0x1E, true), (bg, fg));
         assert_eq!(blend(0xFFFFFF, 0, 255), 0xFFFFFF);
         assert_eq!(blend(0xFFFFFF, 0, 0), 0);
+    }
+
+    /// A console with `text` on its screen, and a window showing a
+    /// selection over the first `len` cells of its first row (#48).
+    fn copied(text: &str) -> (ApiContext, crate::win32::nt6::testing::Sparse) {
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        ctx.shared.borrow_mut().pid = pid;
+        let console = crate::win32::console::with(|s| {
+            let id = s.create("test");
+            s.attach(pid, id);
+            let units: Vec<u16> = text.encode_utf16().collect();
+            s.consoles.get_mut(&id).unwrap().screen_mut().write(&units);
+            id
+        });
+        let hwnd = 0x5000;
+        views().insert((pid, hwnd), View { console, selection: Some(((0, 0), (text.chars().count() as i32 - 1, 0))), ..View::default() });
+        copy_selection(&ctx, &mut memory, hwnd);
+        (ctx, memory)
+    }
+
+    #[test]
+    fn a_console_copy_keeps_the_text_as_unicode() {
+        let (ctx, memory) = copied("Zażółć");
+        let copied = crate::win32::clipboard::get_unicode_text(&ctx, &memory).expect("copied");
+        assert_eq!(String::from_utf16_lossy(&copied), "Zażółć");
     }
 
     #[test]
