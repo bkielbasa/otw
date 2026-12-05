@@ -741,10 +741,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 
         // ── IAudioClient ──
         (Kind::Client, "Initialize") => {
-            // (share mode, flags, duration, period (two halves each),
-            // format, session)
-            let duration = u64::from(arg(3)) | u64::from(arg(4)) << 32;
-            initialize(ctx, memory, this, arg(2), duration, arg(7))
+            // (share mode, flags, duration, period, format, session): the
+            // two REFERENCE_TIMEs take two stack slots each from 32-bit
+            // code, one register or slot each from 64-bit code.
+            let (duration, format) = if memory.ptr_size() == 8 {
+                (u64::from(arg(3)), arg(5))
+            } else {
+                (u64::from(arg(3)) | u64::from(arg(4)) << 32, arg(7))
+            };
+            initialize(ctx, memory, this, arg(2), duration, format)
         }
         (Kind::Client, "InitializeSharedAudioStream") => {
             // (flags, period in frames, format, session)
@@ -1455,6 +1460,19 @@ mod tests {
             dispatch(&self.ctx, &mut self.memory, &name, args).unwrap_or_else(|| panic!("{name}")).value
         }
 
+        /// IAudioClient::Initialize(shared, flags, duration, 0, format,
+        /// no session) as the program's bitness passes it: a 64-bit
+        /// program one argument a register, 32-bit code each
+        /// REFERENCE_TIME in two stack slots.
+        fn initialize(&mut self, client: u32, flags: u32, duration: u32, format: u32) -> u32 {
+            if self.memory.ptr_size() == 8 {
+                // What follows the six arguments is not the call's.
+                self.call(Kind::Client, "Initialize", &[client, 0, flags, duration, 0, format, 0, 0xDEAD, 0xDEAD])
+            } else {
+                self.call(Kind::Client, "Initialize", &[client, 0, flags, duration, 0, 0, 0, format, 0])
+            }
+        }
+
         fn out(&mut self) -> u32 {
             self.memory.read_ptr(0x7000).unwrap() as u32
         }
@@ -1579,8 +1597,8 @@ mod tests {
             assert_eq!(t.call(Kind::Client, "GetBufferSize", &[client, 0x7100]), AUDCLNT_E_NOT_INITIALIZED);
             // Shared mode, event driven, 100 ms (two halves: 1_000_000).
             let flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
-            assert_eq!(t.call(Kind::Client, "Initialize", &[client, 0, flags, 1_000_000, 0, 0, 0, format, 0]), S_OK);
-            assert_eq!(t.call(Kind::Client, "Initialize", &[client, 0, flags, 1_000_000, 0, 0, 0, format, 0]), AUDCLNT_E_ALREADY_INITIALIZED);
+            assert_eq!(t.initialize(client, flags, 1_000_000, format), S_OK);
+            assert_eq!(t.initialize(client, flags, 1_000_000, format), AUDCLNT_E_ALREADY_INITIALIZED);
             t.call(Kind::Client, "GetBufferSize", &[client, 0x7100]);
             assert_eq!(t.memory.read_u32(0x7100), Some(4800));
             assert_eq!(t.call(Kind::Client, "Start", &[client]), AUDCLNT_E_EVENTHANDLE_NOT_SET);
@@ -1651,7 +1669,7 @@ mod tests {
         let format = Format::pcm(48_000, 2, 16).extensible();
         let _ = t.memory.write_bytes(0x6000, &format);
         assert_eq!(t.call(Kind::Client, "IsFormatSupported", &[client, 0, 0x6000, 0x7000]), S_OK);
-        assert_eq!(t.call(Kind::Client, "Initialize", &[client, 0, 0, 0, 0, 0, 0, 0x6000, 0]), S_OK);
+        assert_eq!(t.initialize(client, 0, 0, 0x6000), S_OK);
         let iid = t.iid(IID_RENDER_CLIENT);
         t.call(Kind::Client, "GetService", &[client, iid, 0x7000]);
         let render = t.out();
@@ -1677,7 +1695,7 @@ mod tests {
         let mut t = Test::new(4);
         let client = t.client();
         let format = t.mix_format(client);
-        t.call(Kind::Client, "Initialize", &[client, 0, 0, 0, 0, 0, 0, format, 0]);
+        t.initialize(client, 0, 0, format);
         let stream = client_stream(&t, client);
         let iid = t.iid(IID_SIMPLE_VOLUME);
         t.call(Kind::Client, "GetService", &[client, iid, 0x7000]);
@@ -1741,7 +1759,7 @@ mod tests {
             // 16-bit stereo at 48 kHz, event driven.
             let format = Format::pcm(48_000, 2, 16).extensible();
             let _ = t.memory.write_bytes(0x6000, &format);
-            assert_eq!(t.call(Kind::Client, "Initialize", &[client, 0, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 1_000_000, 0, 0, 0, 0x6000, 0]), S_OK);
+            assert_eq!(t.initialize(client, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 1_000_000, 0x6000), S_OK);
             t.call(Kind::Client, "SetEventHandle", &[client, 0x77]);
             // A render client it is not.
             let iid = t.iid(IID_RENDER_CLIENT);
@@ -1836,7 +1854,7 @@ mod tests {
         let mut t = Test::new(8);
         let client = t.client();
         let format = t.mix_format(client);
-        t.call(Kind::Client, "Initialize", &[client, 0, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, 0, 0, 0, format, 0]);
+        t.initialize(client, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, format);
         t.call(Kind::Client, "SetEventHandle", &[client, 0x99]);
         t.call(Kind::Client, "Start", &[client]);
         poll(&t.ctx, &mut t.memory);
