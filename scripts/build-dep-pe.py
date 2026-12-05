@@ -6,7 +6,9 @@ Each one VirtualAllocs a page with PAGE_EXECUTE_READWRITE, writes
 then pushes a `ret` on its stack and calls that (data). DEPNX.EXE is marked
 NX_COMPAT, so DEP stops it there: it ends with an access violation
 (0xC0000005). DEPOLD.EXE is not marked, so it runs on and exits with
-0x11234.
+0x11234. DEPSET.EXE is not marked either but first calls
+SetProcessDEPPolicy(PROCESS_DEP_ENABLE), so DEP comes on mid-run and stops
+it at its stack like DEPNX.EXE (#132).
 """
 
 from pathlib import Path
@@ -15,6 +17,8 @@ import struct
 ROOT = Path(__file__).resolve().parents[1]
 GUESTS = Path(__file__).resolve().parents[1] / "binaries" / "guests"
 NX = 0
+# DEPSET.EXE: turn DEP on first (SetProcessDEPPolicy(1)).
+SET_POLICY = False
 
 IMAGE_BASE = 0x00400000
 PE_OFFSET = 0x80
@@ -40,6 +44,16 @@ MESSAGE_LEN = len(MESSAGE) - 1
 IMPORT_NAMES = ["VirtualAlloc", "WriteFile", "ExitProcess"]
 
 
+def import_names() -> list[str]:
+    return IMPORT_NAMES + (["SetProcessDEPPolicy"] if SET_POLICY else [])
+
+
+def dll_name_off() -> int:
+    # Four imports' name table runs past 0x250: the DLL name goes after
+    # the address table (the first two guests keep their layout).
+    return 0x2E0 if SET_POLICY else DLL_NAME_OFF
+
+
 def rva(section_offset: int) -> int:
     return SECTION_RVA + section_offset
 
@@ -60,6 +74,8 @@ def build_code() -> bytes:
     bytes_written_va = va(BYTES_WRITTEN_OFF)
 
     code = bytearray()
+    if SET_POLICY:
+        code += b"\x6a\x01\xff\x15" + u32(va(IAT_OFF + 12))  # SetProcessDEPPolicy(1)
     valloc = virtual_alloc_iat
     code += b"\x6a\x40\x68\x00\x30\x00\x00\x68\x00\x10\x00\x00\x6a\x00"
     code += b"\xff\x15" + u32(valloc)            # VirtualAlloc(0, 4096, commit|reserve, RWX)
@@ -78,7 +94,7 @@ def build_code() -> bytes:
 def build_hint_names() -> tuple[bytes, list[int]]:
     blob = bytearray()
     entries: list[int] = []
-    for name in IMPORT_NAMES:
+    for name in import_names():
         entries.append(rva(HINT_NAMES_OFF + len(blob)))
         blob += struct.pack("<H", len(entries))
         blob += name.encode("ascii") + b"\0"
@@ -102,13 +118,13 @@ def build_section() -> bytes:
         rva(INT_OFF),
         0,
         0,
-        rva(DLL_NAME_OFF),
+        rva(dll_name_off()),
         rva(IAT_OFF),
     )
     section[IMPORT_DESC_OFF:IMPORT_DESC_OFF + 20] = descriptor
     section[IMPORT_DESC_OFF + 20:IMPORT_DESC_OFF + 40] = b"\0" * 20
 
-    section[DLL_NAME_OFF:DLL_NAME_OFF + len(b"KERNEL32.dll\0")] = b"KERNEL32.dll\0"
+    section[dll_name_off():dll_name_off() + len(b"KERNEL32.dll\0")] = b"KERNEL32.dll\0"
 
     for index, hint_rva in enumerate(hint_name_rvas):
         offset = INT_OFF + index * 4
@@ -185,10 +201,11 @@ def build_pe() -> bytes:
 
 
 def main() -> None:
-    global NX
+    global NX, SET_POLICY
     GUESTS.mkdir(parents=True, exist_ok=True)
-    for name, flags in (("DEPNX.EXE", 0x0100), ("DEPOLD.EXE", 0)):
+    for name, flags, set_policy in (("DEPNX.EXE", 0x0100, False), ("DEPOLD.EXE", 0, False), ("DEPSET.EXE", 0, True)):
         NX = flags
+        SET_POLICY = set_policy
         pe = build_pe()
         (GUESTS / name).write_bytes(pe)
         print(f"wrote binaries/guests/{name} ({len(pe)} bytes)")

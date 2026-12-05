@@ -101,8 +101,45 @@ fn setup_tls<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> Vec<u32> {
 /// `_AS_DATAFILE_EXCLUSIVE`: map for resources only.
 pub const AS_DATAFILE: u32 = 0x2 | 0x20 | 0x40;
 
+/// `LOAD_WITH_ALTERED_SEARCH_PATH`: a DLL given by its path has the DLLs
+/// it needs looked for in its own folder first (not the program's).
+pub const WITH_ALTERED_SEARCH_PATH: u32 = 0x8;
+
+/// The folders of the DLLs being loaded with an altered search path, by
+/// process: where `find_dll` looks first while they and what they import
+/// load.
+fn altered_folders() -> std::sync::MutexGuard<'static, std::collections::HashMap<u32, Vec<Vec<u8>>>> {
+    static FOLDERS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u32, Vec<Vec<u8>>>>> = std::sync::OnceLock::new();
+    FOLDERS.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// Load (or find) a DLL. Returns its module handle, or the Win32 error.
 pub fn load_library<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    requested: &str,
+    flags: u32,
+) -> Result<u32, u32> {
+    let trimmed = requested.trim();
+    if flags & WITH_ALTERED_SEARCH_PATH == 0 || !trimmed.contains(['\\', '/', ':']) {
+        return load_library_from(ctx, memory, trimmed, flags);
+    }
+    let path = crt::absolute(ctx, trimmed.as_bytes());
+    let folder = path[..path.iter().rposition(|&b| b == b'\\').unwrap_or(0)].to_vec();
+    let pid = ctx.shared.borrow().pid;
+    altered_folders().entry(pid).or_default().push(folder);
+    let result = load_library_from(ctx, memory, trimmed, flags);
+    let mut folders = altered_folders();
+    if let Some(stack) = folders.get_mut(&pid) {
+        stack.pop();
+        if stack.is_empty() {
+            folders.remove(&pid);
+        }
+    }
+    result
+}
+
+fn load_library_from<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
     memory: &mut M,
     requested: &str,
@@ -328,6 +365,11 @@ fn find_dll(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, std::sync::Ar
     if has_dir {
         candidates.push(crt::absolute(ctx, &with_ext));
     } else {
+        // Loading a DLL with an altered search path: its folder first.
+        let pid = ctx.shared.borrow().pid;
+        if let Some(folder) = altered_folders().get(&pid).and_then(|stack| stack.last().cloned()) {
+            candidates.push(folder);
+        }
         let shared = ctx.shared.borrow();
         let program = &shared.program_path;
         if let Some(end) = program.iter().rposition(|&b| b == b'\\') {
@@ -529,6 +571,34 @@ mod tests {
         // The C++ runtime is not the system's: without a file, it is not
         // there.
         assert_eq!(load_library(&ctx, &mut Unmapped, "vcruntime140.dll", 0), Err(126));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// LOAD_WITH_ALTERED_SEARCH_PATH (regsvr32's): the DLLs a DLL given by
+    /// its path needs are found in its own folder, wherever the program
+    /// and the current directory are; without the flag, they are not.
+    #[test]
+    fn an_altered_search_path_finds_what_a_dll_needs_in_its_own_folder() {
+        let root = std::env::temp_dir().join(format!("otw-altered-search-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("MS")).unwrap();
+        std::fs::create_dir_all(root.join("WINDOWS/SYSTEM")).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let proxy = pe(false, true, &[("KERNEL32.dll", &["Sleep"]), ("VCRUNTIME140.dll", &["memcpy"])], &["DllRegisterServer"]);
+        std::fs::write(root.join("MS/AccessibleMarshal.dll"), proxy).unwrap();
+        std::fs::write(root.join("MS/VCRUNTIME140.dll"), pe(false, true, &[], &["memcpy"])).unwrap();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = 0x7FF1; // its own, apart from other tests
+        ctx.shared.borrow_mut().program_path = b"C:\\WINDOWS\\SYSTEM\\regsvr32.exe".to_vec();
+        ctx.shared.borrow_mut().current_dir = b"C:\\WINDOWS\\SYSTEM".to_vec();
+        let dll = "C:\\MS\\AccessibleMarshal.dll";
+        assert_eq!(load_library(&ctx, &mut Unmapped, dll, 0), Err(126), "not in the program's folder or the current one");
+        // Found: the load goes on to map it.
+        assert_eq!(load_library(&ctx, &mut Unmapped, dll, WITH_ALTERED_SEARCH_PATH), Err(8));
+        assert!(!altered_folders().contains_key(&0x7FF1), "the folder is forgotten afterwards");
+        // A bare name has no folder of its own to look in.
+        assert_eq!(load_library(&ctx, &mut Unmapped, "AccessibleMarshal.dll", WITH_ALTERED_SEARCH_PATH), Err(126));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
     }

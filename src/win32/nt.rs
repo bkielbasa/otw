@@ -1654,7 +1654,31 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
         }
-        "SetSecurityDescriptorGroup" | "SetSecurityDescriptorOwner" | "IsValidSid" => ok(1),
+        // (absolute descriptor, SID, defaulted): the pointer kept in it.
+        "SetSecurityDescriptorGroup" | "SetSecurityDescriptorOwner" => {
+            let ptr64 = memory.ptr_size() == 8;
+            let head = memory.read_bytes(p(0), 4).unwrap_or_default();
+            if head.first() != Some(&1) || head[3] & 0x80 != 0 {
+                set_error(ctx, 1338); // ERROR_INVALID_SECURITY_DESCR
+                return ok(0);
+            }
+            let owner = name == "SetSecurityDescriptorOwner";
+            let flag: u16 = if owner { 0x0001 } else { 0x0002 }; // SE_OWNER/GROUP_DEFAULTED
+            let mut control = u16::from_le_bytes([head[2], head[3]]) & !flag;
+            if arg(2) != 0 {
+                control |= flag;
+            }
+            let field = match (owner, ptr64) {
+                (true, false) => 4,
+                (false, false) => 8,
+                (true, true) => 8,
+                (false, true) => 16,
+            };
+            let _ = memory.write_bytes(p(0) + 2, &control.to_le_bytes());
+            let _ = memory.write_ptr(p(0) + field, arg(1));
+            ok(1)
+        }
+        "IsValidSid" => ok(1),
         "GetLengthSid" => {
             let count = memory.read_bytes(p(0) + 1, 1).and_then(|b| b.first().copied()).unwrap_or(0) as u64;
             ok(8 + 4 * count)

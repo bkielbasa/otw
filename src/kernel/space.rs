@@ -534,7 +534,7 @@ impl AddressSpace {
     /// Stop or start keeping data from running while the process runs
     /// (its SetProcessDEPPolicy), from this CPU. Only where the CPUs have
     /// the TLB fill hook, that is where DEP was on when they were made:
-    /// false otherwise (a hook cannot be added to a CPU mid-run).
+    /// false otherwise (`hook_data_from_running` adds it).
     /// Off, every page may run code; on again, code runs where the
     /// subsystem says it may, asked page by page as at the start.
     pub fn set_keep_data_from_running(&self, uc: &mut Unicorn<'_, ()>, cursor: &mut Cursor, on: bool) -> bool {
@@ -553,6 +553,50 @@ impl AddressSpace {
         let _ = uc.ctl_flush_tlb();
         self.barrier(cursor.0);
         true
+    }
+
+    /// Whether the CPUs have the TLB fill hook (`install_dep`).
+    pub fn dep_hooked(&self) -> bool {
+        self.lock().dep_hooked
+    }
+
+    /// Start keeping data from running in a process whose CPUs have no
+    /// TLB fill hook (DEP was off when they were made; an old 32-bit
+    /// program's SetProcessDEPPolicy(PROCESS_DEP_ENABLE)), from this CPU:
+    /// it gets the hook now, and code runs where the subsystem says it
+    /// may, asked page by page as at the start. Only where this CPU is the
+    /// process's only one (a hook cannot be added to another CPU from
+    /// here): None otherwise. The slot is `install_dep`'s.
+    pub fn hook_data_from_running(
+        self: &Arc<Self>,
+        uc: &mut Unicorn<'_, ()>,
+        cursor: &mut Cursor,
+    ) -> Result<Option<Arc<std::sync::atomic::AtomicU64>>, unicorn_engine::uc_error> {
+        self.sync(uc, cursor);
+        {
+            let mut inner = self.lock();
+            if inner.dep_hooked || inner.cpus.keys().any(|&id| id != cursor.0) {
+                return Ok(None);
+            }
+            inner.set_dep(true);
+            inner.push(cursor.0, Change::Execute);
+        }
+        self.bump();
+        let slot = match self.install_dep(uc) {
+            Ok(slot) => slot,
+            Err(error) => {
+                // No hook: data still runs, as the record says again.
+                let mut inner = self.lock();
+                inner.set_dep(false);
+                inner.dep_hooked = false;
+                drop(inner);
+                self.bump();
+                return Err(error);
+            }
+        };
+        // Translations cached before (every page runnable) go.
+        uc.ctl_flush_tlb()?;
+        Ok(slot)
     }
 
     /// Whether code may run at `address` (as far as the record knows).
@@ -742,5 +786,43 @@ mod tests {
         assert_eq!(inner.executable, BTreeMap::from([(0, u64::MAX)]));
         inner.set_dep(true);
         assert!(inner.dep && inner.executable.is_empty(), "code runs where the subsystem lets it, page by page");
+    }
+
+    #[test]
+    fn dep_turned_on_mid_run_hooks_the_only_cpu_and_stops_data() {
+        // An old 32-bit program, DEP off at the start: its CPU has no TLB
+        // hook, then SetProcessDEPPolicy(PROCESS_DEP_ENABLE) (#132).
+        use unicorn_engine::{Arch, Mode};
+        let space = AddressSpace::new();
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        assert!(space.install_dep(&mut uc).unwrap().is_none(), "no hook while DEP is off");
+        let mut cursor = space.attach(&mut uc);
+        assert!(space.map(&mut uc, &mut cursor, 0x10000, 0x1000));
+        uc.mem_write(0x10000, &[0x90, 0x90]).unwrap();
+        uc.emu_start(0x10000, 0x10002, 0, 0).expect("data runs while DEP is off");
+        assert!(!space.set_keep_data_from_running(&mut uc, &mut cursor, true), "no hook to turn it on with");
+        let slot = space.hook_data_from_running(&mut uc, &mut cursor).unwrap().expect("the only CPU gets the hook");
+        assert!(space.dep_hooked() && space.keeps_data_from_running());
+        assert_eq!(uc.emu_start(0x10000, 0x10002, 0, 0), Err(unicorn_engine::uc_error::EXCEPTION), "the data page is stopped");
+        assert_eq!(slot.load(std::sync::atomic::Ordering::SeqCst), 0x10000);
+        // Code runs where the subsystem lets it, as at the start.
+        assert!(space.allow_execute(&mut uc, &mut cursor, 0x10000, 0x11000));
+        uc.emu_start(0x10000, 0x10002, 0, 0).expect("allowed page runs");
+        // Off and on again goes through the hook it now has.
+        assert!(space.set_keep_data_from_running(&mut uc, &mut cursor, false));
+        assert!(space.set_keep_data_from_running(&mut uc, &mut cursor, true));
+        assert!(space.hook_data_from_running(&mut uc, &mut cursor).unwrap().is_none(), "hooked once");
+    }
+
+    #[test]
+    fn dep_is_not_hooked_mid_run_with_another_cpu_attached() {
+        use unicorn_engine::{Arch, Mode};
+        let space = AddressSpace::new();
+        let mut first = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        let mut second = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        let mut cursor = space.attach(&mut first);
+        let _other = space.attach(&mut second);
+        assert!(space.hook_data_from_running(&mut first, &mut cursor).unwrap().is_none());
+        assert!(!space.keeps_data_from_running() && !space.dep_hooked(), "the record still says data runs");
     }
 }

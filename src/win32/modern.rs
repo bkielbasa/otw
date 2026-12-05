@@ -50,13 +50,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RtlGetVersion" | "CloseEventLog" | "Wow64DisableWow64FsRedirection" | "Wow64RevertWow64FsRedirection"
         | "Wow64EnableWow64FsRedirection" => 1,
         "ProcessIdToSessionId" | "GetComputerNameW" | "GetSystemWow64DirectoryW" | "SHAutoComplete" | "OpenEventLogW"
-        | "DecryptFileW" | "QueryServiceStatus" => 2,
-        "OpenSCManagerW" | "OpenServiceW" | "ControlService" | "SystemFunction040" | "SystemFunction041" => 3,
+        | "DecryptFileW" => 2,
+        "SystemFunction040" | "SystemFunction041" => 3,
         // (condition mask as two stack slots, type mask, condition)
-        "VerSetConditionMask" | "QueryServiceConfigW" | "IUnknown_QueryService" => 4,
+        "VerSetConditionMask" | "IUnknown_QueryService" => 4,
         "InitiateSystemShutdownExW" => 6,
         "SetNamedSecurityInfoW" => 7,
-        "ChangeServiceConfigW" => 11,
         _ => return None,
     })
 }
@@ -452,13 +451,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // file security is the folder's.
         "DecryptFileW" => ok(1),
         "SetNamedSecurityInfoW" => ok(0),
-        // No service control manager (as misc's A functions); no restarts
-        // started by programs.
-        "OpenSCManagerW" | "OpenServiceW" | "QueryServiceStatus" | "QueryServiceConfigW" | "ChangeServiceConfigW"
-        | "ControlService" => {
-            set_error(ctx, 1060); // ERROR_SERVICE_DOES_NOT_EXIST
-            ok(0)
-        }
+        // No restarts started by programs.
         "InitiateSystemShutdownExW" => {
             set_error(ctx, 5); // ERROR_ACCESS_DENIED
             ok(0)

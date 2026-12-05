@@ -1198,6 +1198,17 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
             (state.process.space.clone(), state.cursor)
         };
         let Some(mut cursor) = cursor else { return false };
+        if on && !space.dep_hooked() {
+            // DEP was off when this CPU was made (#132): it gets the TLB
+            // fill hook now.
+            return match space.hook_data_from_running(self.uc, &mut cursor) {
+                Ok(Some(slot)) => {
+                    run.borrow_mut().denied_fetch = Some(slot);
+                    true
+                }
+                _ => false,
+            };
+        }
         space.set_keep_data_from_running(self.uc, &mut cursor, on)
     }
 

@@ -355,7 +355,7 @@ fn plan(name: &str) -> Option<Plan> {
         }
         // SHLWAPI
         "PathFindFileNameW" | "PathFindExtensionW" | "PathIsUNCW" | "PathStripToRootW" | "PathFileExistsW"
-        | "PathRemoveFileSpecW" | "PathAddBackslashW" => Native(1),
+        | "PathRemoveFileSpecW" | "PathAddBackslashW" | "PathQuoteSpacesW" | "PathUnquoteSpacesW" => Native(1),
         "PathAppendW" | "PathCombineW" => Native(if name == "PathAppendW" { 2 } else { 3 }),
         // SHELL32
         "SHGetSpecialFolderLocation" | "SHGetPathFromIDListW" | "SHGetSpecialFolderPathW" | "SHBrowseForFolderW"
@@ -1385,6 +1385,27 @@ fn native<M: GuestMemory + ?Sized>(
             }
             args[0] + path.len() as u32 * 2
         }
+        // A path with a space in quotes (it fits in MAX_PATH), as a
+        // command line or a service's ImagePath wants it; and back.
+        "PathQuoteSpacesW" => {
+            let path = read_wstr(memory, args[0]);
+            if path.contains(&(b' ' as u16)) && path.len() + 3 <= 260 {
+                let quoted: Vec<u16> = [b'"' as u16].into_iter().chain(path).chain([b'"' as u16]).collect();
+                write_wide(memory, args[0], &quoted, true);
+                1
+            } else {
+                0
+            }
+        }
+        "PathUnquoteSpacesW" => {
+            let path = read_wstr(memory, args[0]);
+            if path.len() >= 2 && path.first() == Some(&(b'"' as u16)) && path.last() == Some(&(b'"' as u16)) {
+                write_wide(memory, args[0], &path[1..path.len() - 1], true);
+                1
+            } else {
+                0
+            }
+        }
         "PathAppendW" | "PathCombineW" => {
             let (target, first, second) = if name == "PathAppendW" { (args[0], args[0], args[1]) } else { (args[0], args[1], args[2]) };
             let mut path = read_wstr(memory, first);
@@ -1575,6 +1596,28 @@ mod tests {
         assert_eq!(call(&mut m, 5), 4);
         let units: Vec<u16> = m.0[0x100..0x10A].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(units, "C:\\\0\0".encode_utf16().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn paths_with_spaces_are_quoted_and_unquoted() {
+        let ctx = ApiContext::default();
+        let mut m = Flat(vec![0; 0x400]);
+        let put = |m: &mut Flat, text: &str| {
+            let units: Vec<u8> = text.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
+            let _ = m.write_bytes(0x100, &units);
+        };
+        let read = |m: &mut Flat| String::from_utf16_lossy(&read_wstr(m, 0x100));
+        let call = |m: &mut Flat, name: &str| native(&ctx, m, "SHLWAPI.dll", name, &[0x100], 1, 0).unwrap().value;
+        // What Mozilla's maintenance service makes its ImagePath with.
+        put(&mut m, r"C:\Program Files\Mozilla Maintenance Service\maintenanceservice.exe");
+        assert_eq!(call(&mut m, "PathQuoteSpacesW"), 1);
+        assert_eq!(read(&mut m), r#""C:\Program Files\Mozilla Maintenance Service\maintenanceservice.exe""#);
+        assert_eq!(call(&mut m, "PathUnquoteSpacesW"), 1);
+        assert_eq!(read(&mut m), r"C:\Program Files\Mozilla Maintenance Service\maintenanceservice.exe");
+        put(&mut m, r"C:\WINDOWS\notepad.exe");
+        assert_eq!(call(&mut m, "PathQuoteSpacesW"), 0);
+        assert_eq!(read(&mut m), r"C:\WINDOWS\notepad.exe");
+        assert_eq!(call(&mut m, "PathUnquoteSpacesW"), 0);
     }
 
     #[test]

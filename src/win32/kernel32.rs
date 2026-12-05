@@ -1077,10 +1077,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     if name == "SetFilePointer" && args[2] != 0 {
                         let _ = memory.write_u32(args[2], (position >> 32) as u32);
                     }
+                    // NO_ERROR: a low part of 0xFFFFFFFF is a position.
+                    set_error(ctx, 0);
                     ok(position as u32)
                 }
                 None => {
-                    set_error(ctx, 6);
+                    // A file, sought before its start: ERROR_NEGATIVE_SEEK.
+                    // The CRT counts on it: opening a file for text
+                    // read/write, it seeks to the end less one to look for
+                    // a Ctrl+Z, and only an empty file's
+                    // ERROR_NEGATIVE_SEEK lets the open go on.
+                    let is_file = ctx.shared.borrow().files.contains_key(&args[0]);
+                    set_error(ctx, if is_file { 131 } else { 6 });
                     ok(INVALID)
                 }
             }
@@ -1834,6 +1842,40 @@ mod tests {
         assert!(root.join("b.txt").is_file() && !root.join("a.txt").exists());
         assert_eq!(dispatch(&ctx, &mut memory, "CopyFileA", &[0x200, 0x300, 0]).unwrap().value, 1);
         assert_eq!(dispatch(&ctx, &mut memory, "CopyFileA", &[0x200, 0x300, 1]).unwrap().value, 0, "bFailIfExists");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Seeking before a file's start fails with ERROR_NEGATIVE_SEEK, and a
+    /// seek that works sets NO_ERROR. The CRT opens a file for text
+    /// read/write by seeking to its end less one (a Ctrl+Z check) and goes
+    /// on only when an empty file answers ERROR_NEGATIVE_SEEK: Mozilla's
+    /// maintenance service lost its whole log to error 6.
+    #[test]
+    fn seeking_before_the_start_is_error_negative_seek() {
+        let root = std::env::temp_dir().join(format!("otw-kernel32-seek-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let ctx = ApiContext::default();
+        let mut memory = Small(Default::default());
+        let _ = memory.write_bytes(0x100, b"C:\\log.txt\0");
+        // CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL).
+        let file = dispatch(&ctx, &mut memory, "CreateFileA", &[0x100, 0xC000_0000, 0, 0, 2, 0, 0]).unwrap().value;
+        assert_ne!(file, u32::MAX);
+        // SetFilePointer(file, -1, &high = -1, FILE_END) on the empty file.
+        let _ = memory.write_u32(0x200, u32::MAX);
+        assert_eq!(dispatch(&ctx, &mut memory, "SetFilePointer", &[file, u32::MAX, 0x200, 2]).unwrap().value, u32::MAX);
+        assert_eq!(ctx.shared.borrow().last_error, 131, "ERROR_NEGATIVE_SEEK");
+        assert_eq!(dispatch(&ctx, &mut memory, "SetFilePointer", &[file, u32::MAX, 0, 0]).unwrap().value, u32::MAX, "-1 from the start");
+        assert_eq!(ctx.shared.borrow().last_error, 131);
+        // A good seek: NO_ERROR.
+        assert_eq!(dispatch(&ctx, &mut memory, "SetFilePointer", &[file, 0, 0, 2]).unwrap().value, 0);
+        assert_eq!(ctx.shared.borrow().last_error, 0);
+        // Not a file at all: ERROR_INVALID_HANDLE.
+        assert_eq!(dispatch(&ctx, &mut memory, "SetFilePointer", &[0x7777, 0, 0, 0]).unwrap().value, u32::MAX);
+        assert_eq!(ctx.shared.borrow().last_error, 6);
+        let _ = dispatch(&ctx, &mut memory, "CloseHandle", &[file]);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }

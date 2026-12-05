@@ -98,7 +98,8 @@ pub trait SystemCalls {
     /// ntdll!RtlUserThreadStart calls it): the address of
     /// kernel32!BaseThreadInitThunk's code in the process, called as
     /// BaseThreadInitThunk(initial thread, start routine, parameter) (x64:
-    /// RCX, RDX, R8; x86: `__fastcall`, the parameter on the stack). It
+    /// RCX, RDX, R8; x86: `__fastcall`, the parameter on the stack; ARM64:
+    /// X0, X1, X2, LR the thread-end thunk). It
     /// calls the routine and ends the thread with its result. `None`:
     /// threads start at their routine, returning to the thread-end thunk.
     fn thread_start(&self, _memory: &mut dyn GuestMemory) -> Option<u64> {
@@ -279,6 +280,14 @@ pub fn first_thread(x64: bool, top: u64, thread_return: u64, entry: u64, peb: u6
     }
 }
 
+/// The first thread's start in an ARM64 process: BaseThreadInitThunk(TRUE,
+/// entry point, PEB) in X0, X1, X2, SP 16-byte aligned at `top` and
+/// nothing on the stack (the return address is LR, the thread-end thunk,
+/// which the runner sets).
+pub fn first_thread_arm64(top: u64, entry: u64, peb: u64) -> FirstThread {
+    FirstThread { sp: top & !0xF, stack: Vec::new(), registers: [1, entry, peb] }
+}
+
 /// `native`'s code as placed at `at`, its slow path jumping to `thunk`.
 pub fn placed(native: Native, at: u64, thunk: u64) -> Vec<u8> {
     let mut code = native.code.to_vec();
@@ -321,5 +330,15 @@ mod tests {
         assert_eq!(first.sp, 0x000F_FFF8);
         assert_eq!(first.registers, [1, 0x0040_1000, 0]);
         assert_eq!(first.stack, vec![(0x000F_FFF8, vec![0x10, 0, 0, 0x70, 0, 0xF0, 0xFD, 0x7F])]);
+    }
+
+    #[test]
+    fn the_first_arm64_thread_enters_base_thread_init_thunk_with_x0_to_x2() {
+        // #140: X0 = TRUE, X1 = entry, X2 = PEB; SP aligned, no frame on
+        // the stack (LR holds the return address).
+        let first = first_thread_arm64(0x0010_0008, 0x1_4000_1000, 0x7FFD_F000);
+        assert_eq!(first.sp, 0x0010_0000);
+        assert_eq!(first.registers, [1, 0x1_4000_1000, 0x7FFD_F000]);
+        assert!(first.stack.is_empty());
     }
 }

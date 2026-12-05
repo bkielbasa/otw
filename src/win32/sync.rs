@@ -192,6 +192,19 @@ pub fn came_off_in(ctx: &ApiContext, thread: u32, call: &'static str, args: &[u3
     ctx.shared.borrow_mut().sync.before_wait.insert(thread, (call, args.to_vec(), step));
 }
 
+/// Wait up to `ms` in a call the subsystem carries out for the program
+/// (the service dispatcher's), letting the process's other threads run
+/// meanwhile, as Sleep does. False when the thread came off the CPU: the
+/// call is made again when it next runs, and must go on from where it was.
+pub fn pause<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ms: u32) -> bool {
+    if memory.waiting_threads().is_empty() && is_main_thread(ctx, memory.current_thread()) && !memory.others_running() {
+        // Alone: sleep a little.
+        crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(ms.min(50) as u64)));
+        return true;
+    }
+    !matches!(wait(ctx, memory, Wait::default(), ms), Outcome::Suspended)
+}
+
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetCurrentThreadId" => 0,
@@ -200,7 +213,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "TryEnterCriticalSection" | "InitializeCriticalSection" | "DeleteCriticalSection"
         | "ReinitializeCriticalSection" | "OTW_ThreadStart" | "TlsGetValue"
         | "DisableThreadLibraryCalls" => 1,
-        "OTW_RunDll32" | "OTW_MsiExec" => 0,
+        "OTW_RunDll32" | "OTW_MsiExec" | "OTW_RegSvr32" => 0,
         "WaitForSingleObject" | "SleepEx" | "GetExitCodeThread" | "TlsSetValue" | "TerminateThread"
         | "GetExitCodeProcess"
         | "InitializeCriticalSectionAndSpinCount" => 2,
@@ -1151,6 +1164,7 @@ pub(crate) fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: 
         title: if args[8] != 0 { startup_title(memory, args[8], wide) } else { None },
         sandbox,
         image64: None,
+        service: false,
     }
 }
 
@@ -2042,10 +2056,25 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     // Whether a program detoured it (its first bytes now
                     // a jump somewhere else).
                     let first = memory.read_bytes(thunk, 5).unwrap_or_default();
-                    let hooked = first.first().is_some_and(|&b| b == 0xE9 || b == 0xFF || b == 0x49 || (b == 0x48 && first.get(1) == Some(&0xB8)));
+                    let hooked = if memory.is_arm64() {
+                        // Not OTW's `stp x29, x30, [sp, #-16]!`.
+                        first.get(..4).is_some_and(|b| b != [0xFD, 0x7B, 0xBF, 0xA9])
+                    } else {
+                        first.first().is_some_and(|&b| b == 0xE9 || b == 0xFF || b == 0x49 || (b == 0x48 && first.get(1) == Some(&0xB8)))
+                    };
                     eprintln!("[thread] starts {start:#x}({parameter:#x}) through BaseThreadInitThunk at {thunk:#x}{}: {first:02x?}", if hooked { " (hooked)" } else { "" });
                 }
-                if memory.ptr_size() == 8 {
+                if memory.is_arm64() {
+                    // X0, X1, X2; the stack and LR (the thread-end thunk)
+                    // as the kernel set them up.
+                    let mut full = memory.full_registers()?;
+                    full.arm64_pc = thunk as u64;
+                    full.arm64_x[0] = 0; // not the initial thread
+                    full.arm64_x[1] = start as u64;
+                    full.arm64_x[2] = parameter as u64;
+                    full.arm64_x[29] = 0;
+                    memory.request_resume_full(full);
+                } else if memory.ptr_size() == 8 {
                     let mut full = memory.full_registers()?;
                     full.rip = thunk as u64;
                     full.gpr[4] = registers.esp as u64; // rsp: the return address
@@ -2087,6 +2116,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "OTW_MsiExec" => {
             let line = String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned();
             let code = crate::win32::msi::msiexec::run(ctx, memory, &line);
+            Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
+        }
+        // REGSVR32.EXE's program.
+        "OTW_RegSvr32" => {
+            let line = crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(memory, ctx.command_line_va));
+            let code = crate::win32::regsvr32::run(ctx, memory, &line);
             Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
         }
         "OTW_RunDll32" => {
@@ -2162,9 +2197,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 !(token.elevated || token.is_legacy())
             };
             let pending = ctx.shared.borrow_mut().pending_token.take();
+            // (A built-in program's width may depend on what it is given.)
+            let probe_line = command_line.clone();
+            let probe_directory = if directory.is_empty() {
+                ctx.shared.borrow().current_dir.clone()
+            } else {
+                crate::win32::crt::absolute(ctx, &directory)
+            };
             let found = crate::win32::slow::blocking(ctx, move || {
                 let path = first_program(candidates)?;
-                let probe = crate::win32::spawn::probe(&path, elevation);
+                let probe = crate::win32::spawn::probe(&path, elevation, &probe_line, &probe_directory);
                 Some((path, probe))
             });
             ctx.shared.borrow_mut().pending_token = pending;
@@ -3182,6 +3224,7 @@ mod tests {
     #[derive(Default)]
     struct Thread {
         x64: bool,
+        arm64: bool,
         bytes: HashMap<u32, u8>,
         resumed: Option<crate::win32::Resume>,
         resumed_full: Option<crate::kernel::memory::FullRegisters>,
@@ -3189,7 +3232,10 @@ mod tests {
 
     impl GuestMemory for Thread {
         fn ptr_size(&self) -> u32 {
-            if self.x64 { 8 } else { 4 }
+            if self.x64 || self.arm64 { 8 } else { 4 }
+        }
+        fn is_arm64(&self) -> bool {
+            self.arm64
         }
         fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
             Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
@@ -3216,6 +3262,10 @@ mod tests {
             let mut full = crate::kernel::memory::FullRegisters { rip: 0x7000_0000, ..Default::default() };
             full.gpr[4] = 0x10_ff00;
             full.gpr[3] = 0x1234; // rbx: kept
+            full.arm64_pc = 0x7000_0000;
+            full.arm64_sp = 0x10_ff00;
+            full.arm64_x[19] = 0x1234; // kept
+            full.arm64_x[30] = 0x7000_0010; // the thread-end thunk
             Some(full)
         }
         fn request_resume(&mut self, resume: crate::win32::Resume) {
@@ -3303,5 +3353,31 @@ mod tests {
         // None given.
         let _ = memory.write_u32(0x1000 + 12, 0);
         assert_eq!(startup_title(&mut memory, 0x1000, true), None);
+    }
+
+    #[test]
+    fn arm64_threads_start_in_base_thread_init_thunk() {
+        // #140: BaseThreadInitThunk(FALSE, start, parameter) in X0, X1,
+        // X2, at the ARM64 code GetProcAddress gives for it, LR the
+        // thread-end thunk the kernel set.
+        let ctx = context(true, false);
+        ctx.shared.borrow_mut().arm64 = true;
+        let mut memory = Thread { arm64: true, ..Default::default() };
+        start_thread(&ctx, &mut memory, 0x0040_2000, 0xCAFE_1234);
+        let full = memory.resumed_full.clone().expect("a resume with every register");
+        assert!(memory.resumed.is_none());
+        let thunk = crate::win32::native::thread_start(&ctx, &mut memory).unwrap();
+        assert_eq!(full.arm64_pc, thunk as u64);
+        assert_eq!(crate::win32::native::address(&ctx, &mut memory, "KERNEL32.dll", "BaseThreadInitThunk", || None), Some(thunk), "one copy: GetProcAddress's");
+        assert_eq!(full.arm64_x[..3], [0, 0x0040_2000, 0xCAFE_1234]);
+        assert_eq!((full.arm64_sp, full.arm64_x[30], full.arm64_x[19]), (0x10_ff00, 0x7000_0010, 0x1234));
+        assert_eq!(full.arm64_x[29], 0, "the outermost frame");
+        // ARM64 code (stp x29, x30, [sp, #-16]!), its literal the
+        // system call's thunk (a dynamic one, at __dynamic_base).
+        let code = memory.read_bytes(thunk, 40).unwrap();
+        assert_eq!(code[..4], [0xFD, 0x7B, 0xBF, 0xA9]);
+        let literal = u64::from_le_bytes(code[32..40].try_into().unwrap());
+        assert_eq!(literal & !0xFFFF, 0x7000_0000);
+        assert_eq!(thunk % 16, 0);
     }
 }

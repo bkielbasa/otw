@@ -1996,17 +1996,27 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         } else {
             runner.read(tib + 0x30, 4).map(|b| u32::from_le_bytes(b[..4].try_into().unwrap_or_default()) as u64)
         };
-        let first = otw_vm::kernel::syscall::first_thread(x64, top, runner.thread_return, entry, peb.unwrap_or(0));
-        for (va, bytes) in &first.stack {
-            runner.write(*va, bytes);
-        }
         let mut full = Arch::to_full_registers(&regs);
-        let [rcx, rdx, r8] = first.registers;
-        full.rip = thunk;
-        full.gpr[4] = first.sp;
-        full.gpr[1] = rcx;
-        full.gpr[2] = rdx;
-        full.gpr[8] = r8;
+        if Arch::IS_ARM64 {
+            // X0, X1, X2; LR stays the thread-end thunk (#140).
+            let first = otw_vm::kernel::syscall::first_thread_arm64(top, entry, peb.unwrap_or(0));
+            full.arm64_pc = thunk;
+            full.arm64_sp = first.sp;
+            full.arm64_x[..3].copy_from_slice(&first.registers);
+            full.arm64_x[29] = 0;
+            full.arm64_x[30] = runner.thread_return;
+        } else {
+            let first = otw_vm::kernel::syscall::first_thread(x64, top, runner.thread_return, entry, peb.unwrap_or(0));
+            for (va, bytes) in &first.stack {
+                runner.write(*va, bytes);
+            }
+            let [rcx, rdx, r8] = first.registers;
+            full.rip = thunk;
+            full.gpr[4] = first.sp;
+            full.gpr[1] = rcx;
+            full.gpr[2] = rdx;
+            full.gpr[8] = r8;
+        }
         Arch::from_full_registers(&mut regs, &full, tib, true);
     }
     let ran = apic::now_us();
