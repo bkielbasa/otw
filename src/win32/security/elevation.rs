@@ -48,6 +48,8 @@ pub struct Program {
     pub file_name: String,
     /// Its version resource's strings (name, value).
     pub version: Vec<(String, String)>,
+    /// Who signed it, when its Authenticode signature checks out (#141).
+    pub signer: Option<String>,
 }
 
 impl Program {
@@ -57,6 +59,7 @@ impl Program {
             level: image.execution_level(),
             file_name: path.rsplit(['\\', '/']).next().unwrap_or(path).to_string(),
             version: image.version_strings(),
+            signer: None,
         }
     }
 
@@ -64,6 +67,13 @@ impl Program {
     pub fn read(path: &str, host: &std::path::Path) -> Option<Self> {
         let bytes = std::fs::read(host).ok()?;
         PeImage::parse(bytes).ok().map(|image| Self::of(path, &image))
+    }
+
+    /// The program with its signer: the verified publisher, from the
+    /// Authenticode signature of `file` (its bytes), when that checks out
+    /// (#141). Only for the prompt: it hashes the whole file.
+    pub fn signed_by(self, file: &[u8]) -> Self {
+        Self { signer: crate::win32::trust::publisher(file), ..self }
     }
 
     /// The name to show for it: its description, else its file name.
@@ -74,9 +84,10 @@ impl Program {
             .unwrap_or_else(|| self.file_name.clone())
     }
 
-    /// Its publisher as it says (OTW checks no signatures: "Unknown").
+    /// Its verified publisher: who signed it, "Unknown" when it is not
+    /// signed or its signature does not check out.
     pub fn publisher(&self) -> String {
-        "Unknown".into()
+        self.signer.clone().unwrap_or_else(|| "Unknown".into())
     }
 
     fn version_string(&self, name: &str) -> Option<&str> {
@@ -246,6 +257,12 @@ pub fn ask(token: &Token, path: &str, program: &Program, mut wait: impl FnMut() 
         eprintln!("[uac] {path}: no desktop to ask on; cancelled");
         return Err(ERROR_CANCELLED);
     }
+    // The verified publisher, from the file's signature (#141).
+    let file = program.signer.is_none().then(|| crate::win32::crt::host_path(path.as_bytes()).and_then(|host| std::fs::read(host).ok())).flatten();
+    let program = match file {
+        Some(file) => program.clone().signed_by(&file),
+        None => program.clone(),
+    };
     let id = crate::win32::prompt::post_elevation(&program.display_name(), path, &program.publisher(), &token.user.name, token.user.admin);
     loop {
         if let Some(answer) = crate::win32::prompt::take_elevation(id) {
@@ -277,7 +294,21 @@ mod tests {
     }
 
     fn program(name: &str, is64: bool, level: Option<ExecutionLevel>) -> Program {
-        Program { is64, level, file_name: name.into(), version: Vec::new() }
+        Program { is64, level, file_name: name.into(), version: Vec::new(), signer: None }
+    }
+
+    #[test]
+    fn the_verified_publisher_is_who_signed_the_file() {
+        crate::win32::trust::trust_test_root();
+        let signed = include_bytes!("../trust/testdata/signed32.exe");
+        let app = program("SETUP.EXE", false, None);
+        assert_eq!(app.publisher(), "Unknown");
+        assert_eq!(app.clone().signed_by(signed).publisher(), "OTW Test Signer");
+        // A file changed after signing has no verified publisher.
+        let mut tampered = signed.to_vec();
+        tampered[0x400] ^= 1; // in its code
+        assert_eq!(app.clone().signed_by(&tampered).publisher(), "Unknown");
+        assert_eq!(app.signed_by(b"MZ not a program").publisher(), "Unknown");
     }
 
     #[test]

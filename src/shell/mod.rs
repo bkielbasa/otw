@@ -1466,7 +1466,12 @@ impl Shell {
         let bytes = volume.read(program).ok()?;
         let image = crate::kernel::pe::PeImage::parse(bytes).ok()?;
         let info = elevation::Program::of(&volume.guest_path(program), &image);
-        elevation::needs_elevation(&info, &token).then_some(info)
+        if !elevation::needs_elevation(&info, &token) {
+            return None;
+        }
+        // Only for the prompt: its signature, checked (#141).
+        let file = volume.read(program).ok()?;
+        Some(info.signed_by(&file))
     }
 
     /// Do `action` with an administrator's full rights: at once when the
@@ -1981,7 +1986,7 @@ impl Shell {
         // it looks like an installer) is asked about first.
         if let Some(info) = self.program_needs_elevation(&program) {
             let guest = self.volume.as_ref().map(|v| v.guest_path(&program)).unwrap_or_default();
-            return self.elevate_then(Pending::Launch(request), &info.display_name(), &guest);
+            return self.elevate_then_from(Pending::Launch(request), &info.display_name(), &guest, &info.publisher());
         }
         self.launch = Some(request);
         self.focus = Focus::Program;

@@ -49,6 +49,17 @@ pub fn roots() -> Vec<Vec<u8>> {
     out
 }
 
+/// Who signed the PE file `file`, as User Account Control names the
+/// verified publisher: the signer's display name when its Authenticode
+/// signature checks out against [`roots`], else `None`.
+pub fn publisher(file: &[u8]) -> Option<String> {
+    let roots = roots();
+    let anchors = authenticode::anchors(&roots);
+    let verified = authenticode::verify_file(file, &anchors, crate::win32::clock::now_secs()).ok()?;
+    let signer = pkcs7::Certificate::parse(&verified.signer)?;
+    Some(pkcs7::simple_display(signer.subject)).filter(|name| !name.is_empty())
+}
+
 #[cfg(test)]
 thread_local! {
     /// Roots a test trusts too, on its own thread.
