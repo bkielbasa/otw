@@ -47,6 +47,10 @@ pub enum Builtin {
     Bluetooth,
     /// A loudspeaker (sound).
     Speaker,
+    /// The loudspeaker with one wave (a low volume).
+    SpeakerLow,
+    /// The loudspeaker crossed out (muted).
+    SpeakerMuted,
 }
 
 const FOLDER: &str = "\
@@ -439,6 +443,44 @@ kkkkkLLk..l..l.l\
 ................\
 ................";
 
+/// The loudspeaker with its nearest wave only (a low volume).
+const SPEAKER_LOW: &str = "\
+................\
+................\
+.......k........\
+......kk........\
+.....kLk........\
+kkkkkLLk..l.....\
+kLLLLLLk...l....\
+kLLLLLLk...l....\
+kLLLLLLk...l....\
+kLLLLLLk...l....\
+kkkkkLLk..l.....\
+.....kLk........\
+......kk........\
+.......k........\
+................\
+................";
+
+/// The loudspeaker with a red cross where the waves were (muted).
+const SPEAKER_MUTED: &str = "\
+................\
+................\
+.......k........\
+......kk........\
+.....kLk........\
+kkkkkLLk........\
+kLLLLLLk.r...r..\
+kLLLLLLk..r.r...\
+kLLLLLLk...r....\
+kLLLLLLk..r.r...\
+kkkkkLLk.r...r..\
+.....kLk........\
+......kk........\
+.......k........\
+................\
+................";
+
 /// The shortcut overlay arrow, drawn at the icon's bottom-left.
 const SHORTCUT: &str = "\
 kkkkkkkk\
@@ -505,6 +547,8 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Tasks => TASKS,
         Builtin::Bluetooth => BLUETOOTH,
         Builtin::Speaker => SPEAKER,
+        Builtin::SpeakerLow => SPEAKER_LOW,
+        Builtin::SpeakerMuted => SPEAKER_MUTED,
     })
 }
 
@@ -584,6 +628,8 @@ pub(crate) mod tests {
             Builtin::Tasks,
             Builtin::Bluetooth,
             Builtin::Speaker,
+            Builtin::SpeakerLow,
+            Builtin::SpeakerMuted,
         ] {
             let bitmap = builtin(icon);
             assert_eq!(bitmap.pixels.len() as i32, bitmap.width * bitmap.height);

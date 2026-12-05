@@ -188,6 +188,8 @@ impl Shell {
         // Task Manager's figures, and the programs it asked to close.
         let tasks = self.tick_task_manager();
         self.forget_waits();
+        // The master volume, kept across restarts once it stays still.
+        self.keep_volume(std::time::Instant::now());
         let slice = self.job_slice;
         let Some(window) = self.job.as_mut().filter(|w| !w.waiting) else {
             return tasks;

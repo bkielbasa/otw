@@ -592,6 +592,10 @@ pub struct Shell {
     waited: Vec<u32>,
     /// The registry's changes the Apps page has shown.
     apps_generation: u64,
+    /// The volume panel over the speaker in the notification area.
+    volume_flyout: Option<sound::Flyout>,
+    /// Keeping the master volume across restarts.
+    volume_saver: sound::Saver,
 }
 
 /// The shell's windows that can be resized.
@@ -875,9 +879,12 @@ impl Shell {
             closing: Vec::new(),
             waited: Vec::new(),
             apps_generation: 0,
+            volume_flyout: None,
+            volume_saver: sound::Saver::default(),
         };
         shell.refresh();
         shell.load_wallpaper();
+        shell.restore_volume();
         shell
     }
 
@@ -3181,7 +3188,10 @@ impl Shell {
     /// Slots before the programs' icons: OTW's own update icon, then the
     /// network's (on a computer with a network card).
     fn own_tray_icons(&self) -> i32 {
-        i32::from(self.updates.attention().is_some() && self.login.is_none()) + i32::from(self.network_icon().is_some()) + i32::from(self.bluetooth_icon())
+        i32::from(self.updates.attention().is_some() && self.login.is_none())
+            + i32::from(self.network_icon().is_some())
+            + i32::from(self.bluetooth_icon())
+            + i32::from(self.speaker_icon())
     }
 
     /// OTW's update icon in the notification area, when it shows.
@@ -3530,6 +3540,9 @@ impl Shell {
             self.job_down(x, y, button);
             return PointerOutcome::Handled;
         }
+        if self.volume_flyout_down(x, y, button == Button::Left) {
+            return PointerOutcome::Handled;
+        }
         if let Some(open) = &mut self.menu {
             if open.menu.contains(x, y) {
                 if button == Button::Left {
@@ -3620,6 +3633,10 @@ impl Shell {
         }
         if self.bluetooth_icon_rect().is_some_and(|r| r.contains(x, y)) {
             self.open_settings(settings::Section::Bluetooth);
+            return PointerOutcome::Handled;
+        }
+        if self.speaker_icon_rect().is_some_and(|r| r.contains(x, y)) {
+            self.speaker_click(button == Button::Left);
             return PointerOutcome::Handled;
         }
         if let Some(index) = (0..self.tray.len()).find(|&i| self.tray_icon_rect(i).contains(x, y)) {
@@ -3768,6 +3785,9 @@ impl Shell {
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
         self.resize = None;
+        if self.volume_flyout_up() {
+            return PointerOutcome::Handled;
+        }
         // Files dragged out of a ZIP file, dropped on the desktop.
         if let Some((_, _, true)) = self.zip_drag.take() {
             if button == Button::Left && !program_hit && !self.in_explorer(x, y) && y < self.screen.1 - TASKBAR_HEIGHT {
@@ -3909,6 +3929,9 @@ impl Shell {
         if self.secure_shown() {
             return false;
         }
+        if self.volume_flyout_drag(x) {
+            return true;
+        }
         // Tooltips over the notification area.
         let over_tray = self.tray_rect().contains(x, y);
         let previous = self.hover_target();
@@ -3964,6 +3987,9 @@ impl Shell {
     pub fn wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
         if self.secure_shown() {
             return false;
+        }
+        if self.speaker_wheel(x, y, lines) {
+            return true;
         }
         if let Some(window) = self.taskmgr.as_mut().filter(|w| w.rect.contains(x, y)) {
             window.wheel(lines);
@@ -4066,6 +4092,9 @@ impl Shell {
         if let Some(login) = &mut self.login {
             let request = login.key(key, mods);
             return self.login_request(request);
+        }
+        if key == Key::Escape && self.volume_flyout.take().is_some() {
+            return true;
         }
         // Ctrl+Shift+Esc: Task Manager, whoever has the keyboard.
         if key == Key::Escape && mods.ctrl && mods.shift {
@@ -4371,6 +4400,7 @@ impl Shell {
                 }
                 self.paint_taskbar(&mut p, tasks);
                 self.paint_tray(&mut p);
+                self.paint_volume_flyout(&mut p);
                 if let Some(toast) = &self.toast {
                     updates::paint_toast(&mut p, toast, self.screen);
                 }
@@ -4751,6 +4781,7 @@ impl Shell {
             .or_else(|| self.update_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 1))
             .or_else(|| self.network_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 2))
             .or_else(|| self.bluetooth_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(bluetooth::TRAY_HOVER))
+            .or_else(|| self.speaker_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(sound::TRAY_HOVER))
             .or_else(|| self.clock_rect().contains(x, y).then_some(usize::MAX))
     }
 
@@ -4763,6 +4794,7 @@ impl Shell {
             icons::draw(p, &icons::builtin(if on { Builtin::Network } else { Builtin::NoNetwork }), rect.left, rect.top, 16, false);
         }
         self.paint_bluetooth_icon(p);
+        self.paint_speaker_icon(p);
         for (index, item) in self.tray.iter().enumerate() {
             let rect = self.tray_icon_rect(index);
             match &item.icon {
@@ -4801,6 +4833,7 @@ impl Shell {
             Some(index) if index == usize::MAX - 1 => self.updates.attention().unwrap_or_default(),
             Some(index) if index == usize::MAX - 2 => network::tray_tip(),
             Some(bluetooth::TRAY_HOVER) => bluetooth::tray_tip(),
+            Some(sound::TRAY_HOVER) => crate::audio::mixer::with(|m| sound::tray_tip(m.volume, m.muted)),
             Some(index) => self
                 .tray
                 .get(index)

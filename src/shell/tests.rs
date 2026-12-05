@@ -2789,3 +2789,76 @@ fn scheduled_tasks_start_from_the_session_when_their_time_comes() {
     f.shell.poll_prompts();
     assert!(f.shell.take_launch().is_some());
 }
+
+#[test]
+fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
+    // The system's mixer, which the sound tests share.
+    let _mixer = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let master = || crate::audio::mixer::with(|m| (m.volume, m.muted));
+    crate::audio::mixer::with(|m| m.set_master(1.0, false));
+    let mut f = fixture("speaker");
+    assert_eq!(master(), (1.0, false), "nothing kept yet: the volume as it was");
+    let icon = f.shell.speaker_icon_rect().expect("the speaker shows");
+    let (x, y) = center(icon);
+    // Its tooltip.
+    f.shell.pointer_move(x, y);
+    assert_eq!(f.shell.hover_target(), Some(sound::TRAY_HOVER));
+    // The wheel over it: three notches down.
+    assert!(f.shell.wheel(x, y, -3));
+    assert_eq!(master(), (0.94, false));
+    // A click opens the panel above it; its slider sets the volume.
+    click(&mut f.shell, (x, y));
+    let flyout = f.shell.volume_flyout.clone().expect("the panel is open");
+    assert!(flyout.rect.bottom < f.shell.screen.1 - TASKBAR_HEIGHT);
+    let slider = flyout.slider_rect();
+    click(&mut f.shell, (slider.left + (slider.width() - 1) / 2, slider.top + 4));
+    assert!((master().0 - 0.5).abs() < 0.01, "{:?}", master());
+    // The knob dragged to the left.
+    f.shell.pointer_down(slider.left + (slider.width() - 1) / 2, slider.top + 4, Button::Left, false, &[]);
+    f.shell.pointer_move(slider.left + (slider.width() - 1) / 5, slider.top + 4);
+    f.shell.pointer_up(slider.left + (slider.width() - 1) / 5, slider.top + 4, Button::Left, false);
+    assert!((master().0 - 0.2).abs() < 0.01, "{:?}", master());
+    f.shell.pointer_move(slider.right, slider.top + 4);
+    assert!((master().0 - 0.2).abs() < 0.01, "let go: the knob stays");
+    // The speaker button mutes; the wheel over the panel unmutes.
+    click(&mut f.shell, center(flyout.mute_rect()));
+    assert!(master().1);
+    assert_eq!(sound::tray_icon(master().0, master().1), icons::Builtin::SpeakerMuted);
+    assert!(f.shell.wheel(flyout.rect.left + 4, flyout.rect.top + 4, 1));
+    assert!(!master().1);
+    let volume = master().0;
+    assert!((volume - 0.22).abs() < 0.011, "{volume}");
+    // A click elsewhere closes the panel; so does the speaker again.
+    click(&mut f.shell, (300, 200));
+    assert!(f.shell.volume_flyout.is_none());
+    click(&mut f.shell, (x, y));
+    assert!(f.shell.volume_flyout.is_some());
+    click(&mut f.shell, (x, y));
+    assert!(f.shell.volume_flyout.is_none());
+    // Escape closes it too.
+    click(&mut f.shell, (x, y));
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.volume_flyout.is_none());
+    // Its link leads to the Sound page.
+    click(&mut f.shell, (x, y));
+    click(&mut f.shell, center(flyout.settings_rect()));
+    assert!(f.shell.volume_flyout.is_none());
+    assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Sound));
+    // Kept once it has stayed still a moment, in the registry.
+    let now = Instant::now();
+    assert_eq!(f.shell.keep_volume(now), None, "not while it may still move");
+    let kept = f.shell.keep_volume(now + sound::SAVE_AFTER).expect("kept");
+    assert_eq!(kept, master());
+    assert_eq!(f.shell.keep_volume(now + 2 * sound::SAVE_AFTER), None, "once");
+    let percent = (volume * 100.0).round() as u32;
+    assert_eq!(crate::win32::registry::query(sound::SAVED, "MasterVolume").unwrap().1, percent.to_le_bytes());
+    // Muted and kept, then a restart: the mixer starts at full volume
+    // again, and the desktop sets what was kept.
+    crate::audio::mixer::with(|m| m.set_master(m.volume, true));
+    f.shell.keep_volume(now);
+    f.shell.keep_volume(now + sound::SAVE_AFTER);
+    crate::audio::mixer::with(|m| m.set_master(1.0, false));
+    let _again = Shell::new(f.shell.volume().cloned(), Vec::new());
+    assert_eq!(master(), (percent as f32 / 100.0, true));
+    crate::audio::mixer::with(|m| m.set_master(1.0, false));
+}
