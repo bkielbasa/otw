@@ -358,7 +358,7 @@ impl NestedLauncher {
 #[cfg(feature = "emulator")]
 impl Launcher for NestedLauncher {
     fn start(&self, parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: win32::LaunchOptions) -> Result<u32, String> {
-        let child64 = win32::spawn::image_is64(path)?;
+        let child64 = win32::spawn::child_is64(path, &options)?;
         let helper = win32::spawn::is_helper(parent, child64, &options);
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
             for entry in options.environment.iter().flatten().filter(|e| e.starts_with("MOZ_") || e.starts_with("XRE_")) {

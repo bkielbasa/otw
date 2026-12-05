@@ -65,6 +65,49 @@ pub fn image_is64(path: &[u8]) -> Result<bool, String> {
     headers_are_64bit(&bytes).ok_or_else(|| "invalid PE image: no PE header".to_string())
 }
 
+/// Whether the program CreateProcess starts is a 64-bit one: what
+/// CreateProcess already read of it (`LaunchOptions::image64`), else read
+/// now ([`image_is64`]).
+pub fn child_is64(path: &[u8], options: &LaunchOptions) -> Result<bool, String> {
+    match options.image64 {
+        Some(is64) => Ok(is64),
+        None => image_is64(path),
+    }
+}
+
+/// What CreateProcess reads of a program's file before it starts it, read
+/// once: whether it is a 64-bit program (as [`image_is64`] says) and, when
+/// `elevation` asks, the program as User Account Control sees it. The disk
+/// work of starting a process; it touches nothing of the process's, so it
+/// runs without the parent's lock (#106).
+pub struct Probe {
+    pub is64: Result<bool, String>,
+    pub elevation: Option<crate::win32::security::elevation::Program>,
+}
+
+pub fn probe(path: &[u8], elevation: bool) -> Probe {
+    let name = String::from_utf8_lossy(path).into_owned();
+    let file = path.rsplit(|&b| b == b'\\').next().unwrap_or(path);
+    let host = crate::win32::crt::host_path(path);
+    if builtin_program(&String::from_utf8_lossy(file)).is_some() {
+        // OTW's own, built in (`vm::Vm::from_drive`).
+        let elevation = elevation.then(|| host.and_then(|host| crate::win32::security::elevation::Program::read(&name, &host))).flatten();
+        return Probe { is64: Ok(false), elevation };
+    }
+    let Some(host) = host else {
+        return Probe { is64: Err("not on a drive".to_string()), elevation: None };
+    };
+    let bytes = match std::fs::read(&host) {
+        Ok(bytes) => bytes,
+        Err(error) => return Probe { is64: Err(error.to_string()), elevation: None },
+    };
+    let is64 = headers_are_64bit(&bytes).ok_or_else(|| "invalid PE image: no PE header".to_string());
+    let elevation = elevation
+        .then(|| crate::kernel::pe::PeImage::parse(bytes).ok().map(|image| crate::win32::security::elevation::Program::of(&name, &image)))
+        .flatten();
+    Probe { is64, elevation }
+}
+
 /// Whether a program file's headers say it is a 64-bit (PE32+) program;
 /// None if they are not a PE program's.
 pub fn headers_are_64bit(bytes: &[u8]) -> Option<bool> {
@@ -617,12 +660,19 @@ mod tests {
     /// own process's context and memory.
     type Program = fn(&ApiContext, &mut Sparse) -> u32;
 
+    thread_local! {
+        /// What the last CreateProcess on this thread told the launcher of
+        /// the program's bitness (`LaunchOptions::image64`).
+        static IMAGE64: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    }
+
     /// Starts every program as `.0`, alongside its parent on a host thread
     /// (as `vm::NestedLauncher` does a VM), through `spawn`.
     struct Programs(Program);
 
     impl Launcher for Programs {
         fn start(&self, parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: LaunchOptions) -> Result<u32, String> {
+            IMAGE64.with(|i| i.set(options.image64));
             let mut child = prepare(parent, path, command_line, directory, options, false);
             let pid = child.pid;
             let program = self.0;
@@ -814,6 +864,60 @@ mod tests {
         FIRST_READ.store(true, Ordering::SeqCst);
         assert_eq!(read_all(&ctx, &mut memory, read), b"from the child");
         assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+    }
+
+    #[test]
+    fn the_program_is_read_without_the_parents_lock_and_its_handles_are_as_before() {
+        // Firefox's threads waited ~300 ms for its lock while
+        // CreateProcessAsUserW found and read the new program's file (#106).
+        static STD_OUT: AtomicU32 = AtomicU32::new(0);
+        static OWNS_PIPE: AtomicBool = AtomicBool::new(false);
+        static PIPE_WRITE: AtomicU32 = AtomicU32::new(0);
+        fn child(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+            STD_OUT.store(call(ctx, memory, "GetStdHandle", &[(-11i32) as u32]), Ordering::SeqCst);
+            let pid = ctx.shared.borrow().pid;
+            OWNS_PIPE.store(kobj::with(|k| k.owns(pid, PIPE_WRITE.load(Ordering::SeqCst))), Ordering::SeqCst);
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        // A 32-bit program's file.
+        let root = crate::win32::crt::TEST_DRIVE.with(|d| d.borrow().clone()).unwrap();
+        std::fs::write(root.join("CHILD.EXE"), stub_program_for("OTW_RunDll32", 2)).unwrap();
+        let (read, write_end) = pipe(&ctx, &mut memory);
+        PIPE_WRITE.store(write_end, Ordering::SeqCst);
+        assert_eq!(call(&ctx, &mut memory, "SetHandleInformation", &[read, 1, 0]), 1);
+        let (process, thread) = {
+            // As the bare-metal kernel runs the call: with the lock.
+            let (_hold, _scope) = crate::win32::slow::testing::enter(&ctx, "CreateProcessA");
+            let made = create_process(&ctx, &mut memory, true, 0, Some([0, write_end, write_end]));
+            assert_eq!(crate::win32::slow::take_released(), [true], "found and read without the lock, once");
+            assert!(crate::kernel::lock::holding());
+            made
+        };
+        // What was read went to the launcher: it reads the file no more.
+        assert_eq!(IMAGE64.with(std::cell::Cell::get), Some(false));
+        // The handles, as before: the process and its thread, the child's
+        // id in PROCESS_INFORMATION, the inherited pipe by its number as
+        // the child's standard output.
+        let pid = memory.read_u32(INFO + 8).unwrap();
+        assert_eq!(memory.read_u32(INFO + 12), Some(pid));
+        for handle in [process, thread] {
+            match ctx.shared.borrow().sync.objects.get(&handle) {
+                Some(crate::win32::sync::Object::Process { pid: of, .. }) => assert_eq!(*of, pid),
+                other => panic!("{handle:#x}: {other:?}"),
+            }
+        }
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+        assert_eq!(STD_OUT.load(Ordering::SeqCst), write_end);
+        assert!(OWNS_PIPE.load(Ordering::SeqCst));
+        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeProcess", process), 0);
+        // A program that is not there: ERROR_FILE_NOT_FOUND, looked for
+        // without the lock too.
+        let (_hold, _scope) = crate::win32::slow::testing::enter(&ctx, "CreateProcessA");
+        let _ = memory.write_bytes(COMMAND, b"C:\\MISSING.EXE\0");
+        assert_eq!(call(&ctx, &mut memory, "CreateProcessA", &[0, COMMAND, 0, 0, 0, 0, 0, 0, STARTUP, INFO]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 2);
+        assert_eq!(crate::win32::slow::take_released(), [true]);
     }
 
     #[test]

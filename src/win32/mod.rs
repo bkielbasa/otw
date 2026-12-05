@@ -184,6 +184,10 @@ pub struct LaunchOptions {
     pub hidden: bool,
     /// Its jobs, desktop and mitigations (`sandbox`).
     pub sandbox: sandbox::Launch,
+    /// Whether it is a 64-bit program, when CreateProcess read its file
+    /// already (without the lock: `spawn::probe`); `None` for the launcher
+    /// to read it.
+    pub image64: Option<bool>,
 }
 
 /// A program's [`Launcher`], if it may start others.

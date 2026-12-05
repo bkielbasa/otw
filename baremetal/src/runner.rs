@@ -1786,7 +1786,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             crate::desktop::launch_with(&path, &name, arguments.trim_start(), token);
             return Ok(0);
         }
-        let child64 = spawn::image_is64(path)?;
+        let child64 = spawn::child_is64(path, &options)?;
         let helper = spawn::is_helper(parent, child64, &options);
         let parent_pid = parent.shared.borrow().pid;
         let mut child = spawn::prepare(parent, path, command_line, directory, options, helper);

@@ -1137,6 +1137,7 @@ pub(crate) fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: 
         creation_flags: flags,
         hidden: startup_hidden(memory, args[8]),
         sandbox,
+        image64: None,
     }
 }
 
@@ -1199,16 +1200,6 @@ pub(crate) fn is_program(file: &[u8]) -> bool {
 fn elevation_program(path: &[u8]) -> Option<crate::win32::security::elevation::Program> {
     let host = crate::win32::crt::host_path(path)?;
     crate::win32::security::elevation::Program::read(&String::from_utf8_lossy(path), &host)
-}
-
-/// Whether this process may not start the program at `path` as it is: it
-/// needs an administrator's full rights and the process has not got them.
-pub(crate) fn requires_elevation(ctx: &ApiContext, path: &[u8]) -> bool {
-    let token = ctx.shared.borrow().token.clone();
-    if token.elevated || token.is_legacy() {
-        return false;
-    }
-    elevation_program(path).is_some_and(|program| crate::win32::security::elevation::needs_elevation(&program, &token))
 }
 
 /// Start the program `file` with `parameters` as ShellExecute does with
@@ -1324,6 +1315,19 @@ pub(crate) fn start_error_code(message: &str) -> u32 {
 /// names a file), found as Windows searches: the current directory, the
 /// program's directory, `C:\WINDOWS\SYSTEM`, `C:\WINDOWS`.
 fn program_path(ctx: &ApiContext, application: &[u8], command_line: &[u8]) -> Option<Vec<u8>> {
+    first_program(program_candidates(ctx, application, command_line))
+}
+
+/// The first of `candidates` (from [`program_candidates`]) that is a file
+/// on the drive. Touches nothing of the process's: it may run without its
+/// lock.
+fn first_program(candidates: Vec<Vec<u8>>) -> Option<Vec<u8>> {
+    candidates.into_iter().find(|candidate| crate::win32::crt::host_path(candidate).is_some_and(|host| host.is_file()))
+}
+
+/// The places, in the order Windows looks, where the program a
+/// `CreateProcess` call names may be (see [`program_path`]).
+fn program_candidates(ctx: &ApiContext, application: &[u8], command_line: &[u8]) -> Vec<Vec<u8>> {
     let mut names: Vec<Vec<u8>> = Vec::new();
     if !application.is_empty() {
         names.push(application.to_vec());
@@ -1344,6 +1348,7 @@ fn program_path(ctx: &ApiContext, application: &[u8], command_line: &[u8]) -> Op
         let dir = program.iter().rposition(|&b| b == b'\\').map(|end| program[..end].to_vec()).unwrap_or_default();
         (dir, shared.current_dir.clone())
     };
+    let mut all = Vec::new();
     for name in names {
         let name: Vec<u8> = name.iter().copied().filter(|&b| b != b'"').collect();
         let file = name.rsplit(|&b| b == b'\\').next().unwrap_or(&name);
@@ -1360,13 +1365,9 @@ fn program_path(ctx: &ApiContext, application: &[u8], command_line: &[u8]) -> Op
                 }
             }
         }
-        for candidate in candidates {
-            if crate::win32::crt::host_path(&candidate).is_some_and(|host| host.is_file()) {
-                return Some(candidate);
-            }
-        }
+        all.extend(candidates);
     }
-    None
+    all
 }
 
 /// `rundll32 dll,entry arguments`: load the DLL and call
@@ -2073,7 +2074,26 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 ctx.shared.borrow_mut().last_error = 8;
                 return ok(0);
             };
-            let Some(path) = program_path(ctx, &application, &command_line) else {
+            // Finding the program and reading its file is the disk work
+            // of starting it, done without the lock (#106: Firefox's
+            // threads waited ~300 ms behind each content process it
+            // started). Taken first: where to look and whether to ask
+            // about elevation; a token CreateProcessAsUser left for this
+            // call is kept aside meanwhile, so that another thread's call
+            // neither takes it nor leaves this one its own.
+            let candidates = program_candidates(ctx, &application, &command_line);
+            let elevation = explorer.is_none() && {
+                let token = &ctx.shared.borrow().token;
+                !(token.elevated || token.is_legacy())
+            };
+            let pending = ctx.shared.borrow_mut().pending_token.take();
+            let found = crate::win32::slow::blocking(ctx, move || {
+                let path = first_program(candidates)?;
+                let probe = crate::win32::spawn::probe(&path, elevation);
+                Some((path, probe))
+            });
+            ctx.shared.borrow_mut().pending_token = pending;
+            let Some((path, probe)) = found else {
                 ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
                 return ok(0);
             };
@@ -2091,13 +2111,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             // started from an unelevated process (ShellExecute asks for
             // them; CreateProcess does not), as on Windows. Explorer
             // starting one for an installer runs it as the user.
-            if explorer.is_none() && requires_elevation(ctx, &path) {
+            let token = ctx.shared.borrow().token.clone();
+            if probe.elevation.as_ref().is_some_and(|program| crate::win32::security::elevation::needs_elevation(program, &token)) {
                 eprintln!("[uac] CreateProcess {}: elevation required", String::from_utf8_lossy(&path));
                 ctx.shared.borrow_mut().last_error = crate::win32::security::elevation::ERROR_ELEVATION_REQUIRED;
                 return ok(0);
             }
             let mut options = launch_options(ctx, memory, args, wide);
             options.detached = explorer.is_some();
+            // (A file that is no program: the launcher says so, as before.)
+            options.image64 = probe.is64.ok();
             // What confines the process and the child (`sandbox`).
             if let Err(code) = crate::win32::sandbox::launching(ctx, &options.sandbox, options.creation_flags) {
                 ctx.shared.borrow_mut().last_error = code;
