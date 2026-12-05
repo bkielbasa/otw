@@ -299,6 +299,9 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if let Some(text) = by_name(name).filter(|text| crate::win32::d3d11::handles(dll, text)) {
         return crate::win32::d3d11::arg_count(text);
     }
+    if let Some(count) = by_name(name).and_then(crate::win32::taskschd::arg_count) {
+        return Some(count);
+    }
     if let Some(count) = by_name(name).and_then(crate::win32::winrt::arg_count) {
         return Some(count);
     }
@@ -378,6 +381,9 @@ pub fn call(
     }
     if let Some(text) = by_name(name).filter(|text| crate::win32::d3d11::handles(dll, text)) {
         return crate::win32::d3d11::call(ctx, memory, text, args);
+    }
+    if let Some(text) = by_name(name).filter(|text| text.starts_with("TS_")) {
+        return crate::win32::taskschd::call(ctx, memory, text, args);
     }
     if let Some(text) = by_name(name).filter(|text| text.starts_with("WR_")) {
         return crate::win32::winrt::call(ctx, memory, text, args);

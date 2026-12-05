@@ -37,6 +37,7 @@ pub mod settings;
 pub mod setup;
 pub mod sound;
 pub mod taskmgr;
+mod tasks;
 pub mod updates;
 pub mod users;
 pub mod volume;
@@ -500,6 +501,10 @@ pub struct Shell {
     clock_minute: Cell<i32>,
     last_click: Option<(ClickTarget, Instant)>,
     launch: Option<LaunchRequest>,
+    /// Scheduled tasks' runs waiting to be started (`tasks`).
+    task_launches: std::collections::VecDeque<LaunchRequest>,
+    /// The Task Scheduler's runs, once enabled (`enable_tasks`).
+    tasks: Option<crate::win32::taskschd::runner::Runner>,
     screen: (i32, i32),
     icon_cache: RefCell<HashMap<String, Option<Bitmap>>>,
     /// What the Menu button's search can find, gathered when first needed.
@@ -823,6 +828,8 @@ impl Shell {
             clock_minute: Cell::new(-1),
             last_click: None,
             launch: None,
+            task_launches: std::collections::VecDeque::new(),
+            tasks: None,
             screen: (1024, 700),
             icon_cache: RefCell::new(HashMap::new()),
             search_index: RefCell::new(None),
@@ -1188,7 +1195,7 @@ impl Shell {
 
     /// The next program the user asked to start.
     pub fn take_launch(&mut self) -> Option<LaunchRequest> {
-        self.launch.take()
+        self.launch.take().or_else(|| self.task_launches.pop_front())
     }
 
     /// A program window was activated by the window system.
@@ -3306,6 +3313,7 @@ impl Shell {
         changed |= self.poll_wallpaper();
         changed |= self.tick_settings();
         changed |= self.tick_updates();
+        changed |= self.tick_tasks();
         // Folders and pages programs asked for (not over the log-on
         // screen: they wait).
         if self.login.is_none() && !self.secure_shown() {

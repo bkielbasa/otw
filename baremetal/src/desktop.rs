@@ -126,6 +126,8 @@ pub fn run(system: &System) -> ! {
     let mut shell = Shell::new(Some(Volume::drive_c()), Vec::new());
     // Updates of OTW's parts.
     shell.set_update_host(Box::new(UpdateHost));
+    // Scheduled tasks run in the desktop's session (#73).
+    shell.enable_tasks();
     shell.set_screen(width as i32, height as i32);
     // Someone logs on first (or makes the first account).
     shell.enable_accounts(Box::new(otw_vm::shell::DriveAccounts));

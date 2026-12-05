@@ -126,6 +126,7 @@ pub mod xp;
 pub mod xp_user;
 pub mod xmsg;
 pub mod winrt;
+pub mod taskschd;
 
 use std::{
     cell::RefCell,
@@ -958,6 +959,8 @@ pub struct SharedState {
     /// Each DC's path (BeginPath).
     pub gdipath: gdipath::State,
     pub winrt: winrt::State,
+    /// The Task Scheduler's objects (`taskschd`).
+    pub taskschd: taskschd::State,
     /// Sound: waveOut devices, PlaySound, WASAPI objects.
     pub audio: audio::State,
     pub vmem: vmem::State,
@@ -1123,6 +1126,7 @@ impl Default for SharedState {
             ttfont: ttfont::State::default(),
             gdipath: gdipath::State::default(),
             winrt: winrt::State::default(),
+            taskschd: taskschd::State::default(),
             audio: audio::State::default(),
             vmem: vmem::State::default(),
             env: env::State::default(),
@@ -1531,6 +1535,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.extend(dwrite::entry_names().into_iter().map(|name| ("DWrite.dll".to_owned(), name)));
     entries.extend(d3d11::com::entry_names().into_iter().map(|name| ("d3d11.dll".to_owned(), name)));
     entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
+    entries.extend(taskschd::entry_names().into_iter().map(|name| ("taskschd.dll".to_owned(), name)));
     entries.extend(audio::wasapi::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
     entries.extend(appassoc::methods().map(|name| ("OLE32.dll".to_owned(), name.to_owned())));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
@@ -1671,6 +1676,12 @@ impl SystemCalls for ApiContext {
         }
         // The Windows Runtime (#133): HSTRINGs, activation, the objects'
         // methods, each popping its own stack slots.
+        // The Task Scheduler's objects (#73): each method pops its own
+        // stack slots.
+        if let Some((text, count)) = name.as_str().and_then(|text| Some((text, taskschd::arg_count32(text)?))) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            return taskschd::call(self, memory, text, &wide).map(|outcome| ApiOutcome { arg_count: count, ..outcome });
+        }
         if let Some((text, count)) = name.as_str().and_then(|text| Some((text, winrt::arg_count32(text)?))) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             let outcome = if text.starts_with("WR_") { winrt::call(self, memory, text, &wide) } else { nt::call(self, memory, text, &wide) };
@@ -2048,6 +2059,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
         return nt::arg_count(text);
+    }
+    if let Some(count) = name.as_str().and_then(taskschd::arg_count32) {
+        return Some(count);
     }
     if let Some(count) = name.as_str().and_then(winrt::arg_count32) {
         return Some(count);

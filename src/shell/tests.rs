@@ -2726,3 +2726,35 @@ fn a_program_opens_a_folder_in_the_folder_window_with_its_items_selected() {
     assert_eq!(volume::from_guest("D:\\setup\\x"), ["D:", "setup", "x"]);
     assert_eq!(volume::from_guest("C:\\WINDOWS"), ["WINDOWS"]);
 }
+
+#[test]
+fn scheduled_tasks_start_from_the_session_when_their_time_comes() {
+    // #73: a task registered with the Task Scheduler (here a logon task
+    // and one asked to run now) is started as programs are, as the user
+    // on the desktop (the legacy user: no accounts).
+    use crate::win32::taskschd::{runner, store, task};
+    let mut f = fixture("tasks");
+    let mut def = task::TaskDef::default();
+    def.triggers.push(task::Trigger { kind: task::LOGON, props: task::Props::default() });
+    let mut action = task::Action::default();
+    action.props.set("Path", Some("C:\\Program Files\\Mozilla Firefox\\default-browser-agent.exe".into()));
+    action.props.set("Arguments", Some("do-task \"308046B0AF4A39CB\"".into()));
+    def.actions.push(action);
+    assert!(store::create_folder("\\Mozilla"));
+    assert!(store::write("\\Mozilla\\Agent", &def, 0));
+    // Not without a session.
+    f.shell.poll_prompts();
+    assert!(f.shell.take_launch().is_none());
+    f.shell.enable_tasks();
+    f.shell.poll_prompts();
+    let run = f.shell.take_launch().expect("the logon task runs");
+    assert_eq!(run.path, "C:\\Program Files\\Mozilla Firefox\\default-browser-agent.exe");
+    assert_eq!(run.name, "default-browser-agent.exe");
+    assert_eq!(run.arguments, "do-task \"308046B0AF4A39CB\"");
+    assert!(run.token.is_none(), "as the user, unelevated");
+    f.shell.poll_prompts();
+    assert!(f.shell.take_launch().is_none(), "once per logon");
+    runner::request("\\Mozilla\\Agent");
+    f.shell.poll_prompts();
+    assert!(f.shell.take_launch().is_some());
+}
