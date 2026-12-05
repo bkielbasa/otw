@@ -360,6 +360,20 @@ pub fn console_of(pid: u32) -> Option<u32> {
     with(|s| s.console_of(pid))
 }
 
+/// The console whose input handle `handle` of process `pid` names, if one.
+pub fn input_of(pid: u32, handle: u32) -> Option<u32> {
+    with(|s| match s.target(pid, handle) {
+        Some(Target::Input(console)) => Some(console),
+        _ => None,
+    })
+}
+
+/// Whether input waits in console `console` (a record, or a character put
+/// back): what its input handle being signalled means.
+pub fn input_waiting(console: u32) -> bool {
+    with(|s| s.consoles.get(&console).is_some_and(|c| !c.input.is_empty() || !c.ready.is_empty()))
+}
+
 fn pid(ctx: &ApiContext) -> u32 {
     ctx.shared.borrow().pid
 }

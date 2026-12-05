@@ -661,6 +661,24 @@ mod tests {
     }
 
     #[test]
+    fn a_32_bit_program_reads_its_keys_with_conio() {
+        // msvcrt has no conio of its own; its 32-bit programs get the
+        // console's keys all the same.
+        use crate::win32::nt6::testing::{call32, x86};
+        let (ctx, mut m) = x86();
+        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        ctx.shared.borrow_mut().pid = pid;
+        let console = crate::win32::console::with(|s| {
+            let id = s.create("msvcrt");
+            s.attach(pid, id);
+            id
+        });
+        crate::win32::console::with(|s| s.consoles.get_mut(&console).unwrap().type_text(&[b'k' as u16]));
+        assert_eq!(call32(&ctx, &mut m, "msvcrt.dll", "_kbhit", &[]), 1);
+        assert_eq!(call32(&ctx, &mut m, "msvcrt.dll", "_getch", &[]), u64::from(b'k'));
+    }
+
+    #[test]
     fn exported_variables_by_name() {
         // A UPX-packed program asks GetProcAddress for `_acmdln`: the
         // address of a `char *` to its command line, the same each time.

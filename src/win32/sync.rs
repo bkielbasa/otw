@@ -68,6 +68,9 @@ pub struct Wait {
     /// An alertable wait: the calls of timers' completion routines due to
     /// the thread end it (`apc`).
     alertable: bool,
+    /// The handles that are a console's input (handle, console): signalled
+    /// while input waits in the console.
+    inputs: Vec<(u32, u32)>,
 }
 
 /// Wake-ups of a condition variable or address: all waiters (a count),
@@ -399,6 +402,15 @@ fn signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
     }
 }
 
+/// Whether `handle` is signalled for a wait: a console's input while input
+/// waits in it (`Wait::inputs`), any other handle as `signaled` says.
+fn signaled_in(sync: &SyncState, wait: &Wait, handle: u32, thread: u32) -> bool {
+    match wait.inputs.iter().find(|(h, _)| *h == handle) {
+        Some(&(_, console)) => crate::win32::console::input_waiting(console),
+        None => signaled(sync, handle, thread),
+    }
+}
+
 /// Take what a satisfied wait takes (an auto-reset event, a mutex, a
 /// semaphore count).
 fn acquire(sync: &mut SyncState, handle: u32, thread: u32) {
@@ -457,7 +469,7 @@ fn try_wait(sync: &mut SyncState, wait: &Wait, thread: u32) -> Option<u32> {
         return None;
     }
     if wait.all {
-        if wait.handles.iter().all(|&h| signaled(sync, h, thread)) {
+        if wait.handles.iter().all(|&h| signaled_in(sync, wait, h, thread)) {
             for &handle in &wait.handles {
                 acquire(sync, handle, thread);
             }
@@ -465,7 +477,7 @@ fn try_wait(sync: &mut SyncState, wait: &Wait, thread: u32) -> Option<u32> {
         }
         return None;
     }
-    let index = wait.handles.iter().position(|&h| signaled(sync, h, thread))?;
+    let index = wait.handles.iter().position(|&h| signaled_in(sync, wait, h, thread))?;
     acquire(sync, wait.handles[index], thread);
     Some(index as u32)
 }
@@ -816,9 +828,9 @@ fn ready<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32,
     }
     let shared = ctx.shared.borrow();
     if wait.all {
-        !wait.handles.is_empty() && wait.handles.iter().all(|&h| signaled(&shared.sync, h, thread))
+        !wait.handles.is_empty() && wait.handles.iter().all(|&h| signaled_in(&shared.sync, &wait, h, thread))
     } else {
-        wait.handles.iter().any(|&h| signaled(&shared.sync, h, thread))
+        wait.handles.iter().any(|&h| signaled_in(&shared.sync, &wait, h, thread))
     }
 }
 
@@ -1558,6 +1570,16 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
             && p.timeout == timeout
     });
     wait.timeout = timeout;
+    // The console input handles among the handles (the others are the
+    // synchronisation objects, and not a console's).
+    wait.inputs = {
+        let (pid, candidates) = {
+            let shared = ctx.shared.borrow();
+            let candidates: Vec<u32> = wait.handles.iter().copied().filter(|h| !shared.sync.objects.contains_key(h) && !shared.sync.shared.contains_key(h)).collect();
+            (shared.pid, candidates)
+        };
+        candidates.into_iter().filter_map(|h| crate::win32::console::input_of(pid, h).map(|console| (h, console))).collect()
+    };
     // ... and the wake-ups it counts from: a wake-all that came while the
     // thread was off the CPU (the one that put it back) ends the wait made
     // again; counted from now, it was lost.
