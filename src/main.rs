@@ -347,6 +347,10 @@ fn main() -> ExitCode {
 
     otw_vm::vm::NestedLauncher::new().install(&machine.api_context().shared);
     let result = machine.run();
+    // A program it started that was lent the scripted input (a launcher
+    // that starts the real program and exits, Firefox restarting itself)
+    // plays the rest of it before the run ends (#87).
+    otw_vm::win32::spawn::wait_for_script_holders(std::time::Duration::from_millis(200));
 
     match result {
         Ok(result) => {

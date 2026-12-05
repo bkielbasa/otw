@@ -30,6 +30,29 @@ pub struct Script {
     pub until: Option<std::time::Instant>,
 }
 
+impl Script {
+    /// Whether anything is left of it: commands, or a wait under way.
+    pub fn has_input(&self) -> bool {
+        !self.commands.is_empty() || self.wait != 0 || self.until.is_some()
+    }
+}
+
+/// The headless runner's first program ended: wait while the programs
+/// it (or they) started hold the scripted input it lent them, so that a
+/// launcher which starts the real program and exits (Firefox restarting
+/// itself, an installer's self-extractor) does not end the run before the
+/// script is played (#87). Without input lent, it returns at once; the
+/// script's `q` still ends everything.
+pub fn wait_for_script_holders(poll: std::time::Duration) {
+    loop {
+        let since = kobj::generation();
+        if !kobj::with(|k| k.script_held()) {
+            return;
+        }
+        kobj::wait_change(since, poll);
+    }
+}
+
 /// A program about to start, with what it takes from its parent.
 pub struct Child {
     pub pid: u32,
@@ -212,6 +235,9 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     if let Some(script) = script.as_ref().filter(|_| trace()) {
         eprintln!("[process] {pid:#x} takes the input from {parent_pid:#x}: {:?} (waits {})", script.commands, script.wait);
     }
+    if script.as_ref().is_some_and(Script::has_input) {
+        kobj::with(|k| k.script_holders.insert(pid));
+    }
     Child {
         pid,
         helper,
@@ -376,6 +402,7 @@ pub fn hand_over(ctx: &ApiContext, to: u32, command: String) {
         eprintln!("[process] {me:#x} hands the input to {to:#x}, whose window is the foreground one: {:?}", script.commands);
     }
     kobj::with(|k| {
+        k.script_holders.insert(to);
         let slot = k.scripts.entry(to).or_default();
         // What it has meanwhile (nothing, as only one process holds it)
         // comes after.
@@ -444,7 +471,7 @@ fn reclaim(state: &RefCell<SharedState>) -> bool {
 /// given meanwhile, by another child, comes after). An empty one (from a
 /// process that had handed its script on) leaves the wait under way.
 fn take_back(shared: &mut SharedState, script: Script) {
-    if script.commands.is_empty() && script.wait == 0 && script.until.is_none() {
+    if !script.has_input() {
         shared.gui.script.get_or_insert_with(VecDeque::new);
         return;
     }
@@ -1027,6 +1054,54 @@ mod tests {
         assert!(helper_state.borrow().helper);
         ended(&helper_state, 0);
         let _ = parent_pid;
+    }
+
+    #[test]
+    fn the_headless_runner_waits_for_the_program_holding_the_script_its_first_one_lent() {
+        // #87: the first program (process 1 of the headless runner) starts
+        // another, lends it the script and exits: the run ends only after
+        // the one it started does.
+        static GO: AtomicBool = AtomicBool::new(false);
+        fn child(_: &ApiContext, _: &mut Sparse) -> u32 {
+            while !GO.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        ctx.shared.borrow_mut().pid = 1;
+        ctx.shared.borrow_mut().gui.script = Some(["t 60", "s shot.ppm", "q"].map(String::from).into());
+        let (process, _) = create_process(&ctx, &mut memory, false, 0, None);
+        let pid = call(&ctx, &mut memory, "GetProcessId", &[process]);
+        assert!(kobj::with(|k| k.script_holders.contains(&pid)), "it holds the script");
+        let waiter = std::thread::spawn(|| {
+            wait_for_script_holders(std::time::Duration::from_millis(5));
+            std::time::Instant::now()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        assert!(!waiter.is_finished(), "the run waits while the program it started runs");
+        let released = std::time::Instant::now();
+        GO.store(true, Ordering::SeqCst);
+        let done = waiter.join().unwrap();
+        assert!(done >= released, "it ended only after the second program did");
+        assert!(!kobj::with(|k| k.script_held()));
+    }
+
+    #[test]
+    fn a_program_started_without_scripted_input_left_is_not_waited_for() {
+        // Nothing to play: the headless runner ends with its first program,
+        // as before (a program left running is not waited for).
+        let (ctx, _) = parent(|_, _| 0);
+        ctx.shared.borrow_mut().pid = 1;
+        ctx.shared.borrow_mut().gui.script = Some(Default::default());
+        let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
+        assert!(!kobj::with(|k| k.script_holders.contains(&child.pid)));
+        // A helper takes no input, so it holds none either.
+        ctx.shared.borrow_mut().gui.script = Some(["t 5"].map(String::from).into());
+        let mut helper = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), true);
+        assert!(!kobj::with(|k| k.script_holders.contains(&helper.pid)));
+        ended(&child.state(), 0);
+        ended(&helper.state(), 0);
     }
 
     #[test]

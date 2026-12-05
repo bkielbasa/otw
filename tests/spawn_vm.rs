@@ -43,3 +43,44 @@ fn programs_started_run_alongside_the_one_that_started_them() {
     let running = otw_vm::win32::kobj::with(|k| k.processes.values().filter(|p| p.exit.is_none()).count());
     assert_eq!(running, 1, "the child still runs");
 }
+
+/// `otw-vm --run C:\OTW\SPAWN.EXE r` with `input` as OTW_INPUT: how long
+/// the run took and what it printed.
+fn headless(tag: &str, input: Option<&str>) -> (std::time::Duration, String) {
+    let drive = std::env::temp_dir().join(format!("otw-spawn-headless-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&drive);
+    fs::create_dir_all(drive.join("OTW")).unwrap();
+    fs::write(drive.join("OTW/SPAWN.EXE"), SPAWN_EXE).unwrap();
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"));
+    command
+        .arg("--run")
+        .arg(drive.join("OTW/SPAWN.EXE"))
+        .args(["--args", "r"])
+        .env("OTW_DRIVE_C", &drive)
+        .env("OTW_HOST_CLIPBOARD", "0")
+        .env_remove("OTW_IDLE_EXIT");
+    match input {
+        Some(input) => command.env("OTW_INPUT", input),
+        None => command.env_remove("OTW_INPUT"),
+    };
+    let started = Instant::now();
+    let output = command.output().expect("otw-vm runs");
+    let elapsed = started.elapsed();
+    let _ = fs::remove_dir_all(&drive);
+    assert!(output.status.success(), "otw-vm failed: {}", String::from_utf8_lossy(&output.stderr));
+    (elapsed, String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+#[test]
+fn the_headless_runner_waits_for_the_program_its_first_one_lent_the_input() {
+    // #87: SPAWN.EXE `r` starts `SPAWN.EXE w` (3 seconds) and exits at
+    // once. With scripted input left, the program it started holds it: the
+    // run ends only after that one does, with the first program's status.
+    let (elapsed, stdout) = headless("input", Some("t 30"));
+    assert!(elapsed.as_secs_f32() >= 3.0, "the run ended after {elapsed:?}, before the program holding the input");
+    assert!(stdout.contains("guest exited with status 0x00000000"), "{stdout}");
+    // Without input to play, it ends with its first program, as before.
+    let (elapsed, stdout) = headless("none", None);
+    assert!(elapsed.as_secs_f32() < 2.5, "the run waited ({elapsed:?}) with no input lent");
+    assert!(stdout.contains("guest exited with status 0x00000000"), "{stdout}");
+}

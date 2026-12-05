@@ -214,6 +214,10 @@ pub struct Kernel {
     /// Scripted input programs gave back when they ended, for the process
     /// each goes back to (see `spawn`).
     pub scripts: HashMap<u32, crate::win32::spawn::Script>,
+    /// The processes lent scripted input with something left to do (see
+    /// `spawn::script_held`): the headless runner waits for them after
+    /// its first program ends (#87).
+    pub script_holders: std::collections::BTreeSet<u32>,
     /// The tokens threads impersonate (SetThreadToken), by (process,
     /// thread): a parent sets its suspended child's first.
     pub thread_tokens: HashMap<(u32, u32), crate::win32::security::Token>,
@@ -698,6 +702,24 @@ impl Kernel {
 
     /// Whether process `pid` runs (the Linux runner's first program, 1,
     /// is not among the processes started).
+    /// Whether a program the first one started (or one of theirs) still
+    /// runs with the scripted input it was lent (see `spawn`).
+    pub fn script_held(&self) -> bool {
+        self.script_holders.iter().any(|&pid| {
+            let running = self.processes.get(&pid).is_some_and(|p| p.exit.is_none());
+            // Started (directly or not) by the headless runner's first
+            // program, process 1.
+            let mut ancestor = pid;
+            for _ in 0..64 {
+                match self.processes.get(&ancestor) {
+                    Some(process) => ancestor = process.parent,
+                    None => break,
+                }
+            }
+            running && ancestor == 1
+        })
+    }
+
     pub fn running(&self, pid: u32) -> bool {
         match self.processes.get(&pid) {
             Some(process) => process.exit.is_none(),
