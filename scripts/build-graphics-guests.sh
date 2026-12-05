@@ -3,6 +3,8 @@
 #   GLTRI.EXE, GLTRI32.EXE  OpenGL 1.1 (gltri.c), 64- and 32-bit
 #   FONTS.EXE               text in the fonts programs ask for by name
 #                           (fonts.c), as TrueType glyphs, 64-bit
+#   AUDIO.EXE               records the line in (waveIn) and plays it back
+#                           through DirectSound (audio.c), 64-bit
 #   D3D11TRI.EXE            Direct3D 11 (d3d11tri.c, with mingw-w64's
 #                           d3d11.h; its shaders are
 #                           src/win32/d3d11/dxbc/testdata/tri_*.hlsl)
@@ -19,9 +21,9 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # name@bytes of arguments (32-bit stdcall), per DLL.
-def_kernel32="GetModuleHandleA@4 ExitProcess@4 LoadLibraryA@4 GetProcAddress@8"
+def_kernel32="GetModuleHandleA@4 ExitProcess@4 LoadLibraryA@4 GetProcAddress@8 Sleep@4"
 def_user32="RegisterClassA@4 CreateWindowExA@48 GetMessageA@16 TranslateMessage@4 DispatchMessageA@4 DefWindowProcA@16
-  PostQuitMessage@4 GetDC@4 GetClientRect@8 ValidateRect@8 FillRect@12"
+  PostQuitMessage@4 GetDC@4 GetClientRect@8 ValidateRect@8 FillRect@12 GetDesktopWindow@0"
 def_gdi32="ChoosePixelFormat@8 SetPixelFormat@12 SwapBuffers@4 CreateFontW@56 SelectObject@8 DeleteObject@4
   GetGlyphIndicesW@20 ExtTextOutW@32 SetBkMode@8 SetTextColor@8 CreateSolidBrush@4"
 def_opengl32="wglCreateContext@4 wglMakeCurrent@8 glViewport@16 glClearColor@16 glClear@4 glEnable@4 glMatrixMode@4
@@ -30,12 +32,14 @@ def_opengl32="wglCreateContext@4 wglMakeCurrent@8 glViewport@16 glClearColor@16 
   glRotatef@16 glRectf@16 glGenLists@4 glNewList@8 glEndList@0 glCallList@4 glReadPixels@28 glGetString@4
   glGetError@0"
 def_d3d11="D3D11CreateDeviceAndSwapChain@48"
+def_winmm="waveInOpen@24 waveInPrepareHeader@12 waveInUnprepareHeader@12 waveInAddBuffer@12 waveInStart@4 waveInClose@4"
+def_dsound="DirectSoundCreate8@12"
 
 # Import libraries for machine $1 (i386 or i386:x86-64) into $2.
 import_libs() {
   local machine="$1" dir="$2"
   mkdir -p "$dir"
-  for dll in kernel32 user32 gdi32 opengl32 d3d11; do
+  for dll in kernel32 user32 gdi32 opengl32 d3d11 winmm dsound; do
     local var="def_$dll"
     {
       echo "LIBRARY $dll.dll"
@@ -73,6 +77,7 @@ build() {
 build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GLTRI.EXE" scripts/guests/gltri.c
 build i686-pc-windows-msvc x86 "$work/x86" "$out/GLTRI32.EXE" scripts/guests/gltri.c
 build x86_64-pc-windows-msvc x64 "$work/x64" "$out/FONTS.EXE" scripts/guests/fonts.c
+build x86_64-pc-windows-msvc x64 "$work/x64" "$out/AUDIO.EXE" scripts/guests/audio.c
 
 # The shaders as DXBC (shader model 4.0), into a header of byte arrays.
 header="$work/d3d11tri_shaders.h"
@@ -89,4 +94,4 @@ done
 mingw="$(nix-build '<nixpkgs>' -A pkgsCross.mingwW64.windows.mingw_w64_headers --no-out-link)/include"
 cflags=(-O1 -fno-builtin -fno-stack-protector -mno-stack-arg-probe -Wall -Wno-unused-variable -I"$work" -isystem "$mingw")
 build x86_64-w64-windows-gnu x64 "$work/x64" "$out/D3D11TRI.EXE" scripts/guests/d3d11tri.c
-ls -l "$out"/GLTRI*.EXE "$out"/FONTS.EXE "$out"/D3D11TRI.EXE 2>/dev/null
+ls -l "$out"/GLTRI*.EXE "$out"/FONTS.EXE "$out"/AUDIO.EXE "$out"/D3D11TRI.EXE 2>/dev/null
