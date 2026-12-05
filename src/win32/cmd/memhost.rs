@@ -128,6 +128,9 @@ pub struct MemoryHost {
     pub volume: Option<Volume>,
     /// Where the interpreter said its current directory is.
     pub reported_cwd: Option<String>,
+    /// Programs the launcher refuses to start, and why (CreateProcess's
+    /// error): a program that needs elevation, say.
+    refused: BTreeMap<String, Error>,
     streams: BTreeMap<u64, Stream>,
     pipes: BTreeMap<u64, Pipe>,
     exits: BTreeMap<u64, u32>,
@@ -171,6 +174,7 @@ impl MemoryHost {
             now: Stamp { year: 2026, month: 11, day: 30, hour: 10, minute: 15, second: 30, centisecond: 45 },
             volume: Some(Volume { label: "OTW".into(), serial: 0x1234_ABCD, free_bytes: 1_000_000 }),
             reported_cwd: None,
+            refused: BTreeMap::new(),
             streams: BTreeMap::new(),
             pipes: BTreeMap::new(),
             exits: BTreeMap::new(),
@@ -219,6 +223,14 @@ impl MemoryHost {
     pub fn program(&mut self, full: &str, run: impl Fn(&mut ProgramRun) -> u32 + 'static) {
         self.file(full, "MZ");
         self.programs.insert(key(full), Rc::new(run));
+    }
+
+    /// Install a program the launcher refuses to start with `error`
+    /// (CreateProcess failing, as for a program whose manifest asks for
+    /// elevation from an unelevated prompt: 740).
+    pub fn refuse(&mut self, full: &str, error: Error) {
+        self.file(full, "MZ");
+        self.refused.insert(key(full), error);
     }
 
     /// A file's content, when it exists.
@@ -538,6 +550,9 @@ impl Host for MemoryHost {
             new_console: info.new_console,
             title: info.title.map(str::to_string),
         });
+        if let Some(error) = self.refused.get(&key(info.program)) {
+            return Err(error.clone());
+        }
         let program = match self.programs.get(&key(info.program)) {
             Some(program) => program.clone(),
             None if self.exists(info.program) => return Err(Error::NotExecutable),

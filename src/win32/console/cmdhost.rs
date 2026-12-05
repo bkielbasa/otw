@@ -131,7 +131,9 @@ fn error_of(code: u32) -> Error {
         193 | 216 => Error::NotExecutable,
         1155 => Error::NoAssociation,
         0 => Error::Other("The operation failed.".into()),
-        code => Error::Other(format!("The operation failed (error {code}).")),
+        // ERROR_ELEVATION_REQUIRED and the rest: Windows' text, the code
+        // kept (cmd leaves it in ERRORLEVEL).
+        code => Error::system(code),
     }
 }
 
@@ -629,6 +631,13 @@ mod tests {
         assert_eq!(error_of(2), Error::FileNotFound);
         assert_eq!(error_of(3), Error::PathNotFound);
         assert_eq!(error_of(145), Error::DirNotEmpty);
+        // A program that needs elevation (#144): Windows' text and 740.
+        let elevation = error_of(740);
+        assert_eq!(elevation.message(), "The requested operation requires elevation.");
+        assert_eq!(elevation.code(), 740);
+        // A code with no text: the number, kept.
+        assert_eq!(error_of(9876).message(), "The operation failed (error 9876).");
+        assert_eq!(error_of(9876).code(), 9876);
     }
 
     #[test]

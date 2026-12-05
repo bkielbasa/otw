@@ -326,10 +326,14 @@ impl Cmd<'_> {
                 Outcome::Done(code)
             }
             Ok(process) => Outcome::Running(process),
+            // As Windows' cmd: CreateProcess's error, its text and its
+            // code (740 for a program that needs elevation); 9009 is for a
+            // command that is not found at all.
             Err(error) => {
                 self.errln(io, error.message());
-                self.errorlevel = 9009;
-                Outcome::Done(9009)
+                let code = error.code() as i32;
+                self.errorlevel = code;
+                Outcome::Done(code)
             }
         }
     }

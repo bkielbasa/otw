@@ -96,6 +96,10 @@ pub enum Error {
     NoAssociation,
     /// Anything else, with the text to show.
     Other(String),
+    /// A system error code and Windows' text for it (FormatMessage's):
+    /// what CreateProcess refused with, such as ERROR_ELEVATION_REQUIRED
+    /// (740, "The requested operation requires elevation.").
+    System(u32, String),
 }
 
 impl Error {
@@ -114,8 +118,34 @@ impl Error {
             Error::DiskFull => "There is not enough space on the disk.",
             Error::NotExecutable => "The system cannot execute the specified program.",
             Error::NoAssociation => "No application is associated with the specified file for this operation.",
-            Error::Other(text) => text,
+            Error::Other(text) | Error::System(_, text) => text,
         }
+    }
+
+    /// The system error code it stands for: what cmd.exe leaves in
+    /// ERRORLEVEL when a program it found could not be started.
+    pub fn code(&self) -> u32 {
+        match self {
+            Error::FileNotFound => 2,
+            Error::PathNotFound => 3,
+            Error::AccessDenied => 5,
+            Error::AlreadyExists => 183,
+            Error::DirNotEmpty => 145,
+            Error::InvalidName => 123,
+            Error::SharingViolation => 32,
+            Error::DiskFull => 112,
+            Error::NotExecutable => 193,
+            Error::NoAssociation => 1155,
+            Error::Other(_) => 1,
+            Error::System(code, _) => *code,
+        }
+    }
+
+    /// The error for a system error code, with Windows' text for it (or
+    /// "The operation failed (error N)." for a code OTW has no text for).
+    pub fn system(code: u32) -> Error {
+        let text = crate::win32::misc::system_message(code).map_or_else(|| format!("The operation failed (error {code})."), str::to_string);
+        Error::System(code, text)
     }
 }
 

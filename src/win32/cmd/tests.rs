@@ -57,6 +57,27 @@ fn sequences_and_conditions() {
 }
 
 #[test]
+fn a_program_that_needs_elevation_gives_windows_message_and_740() {
+    // CreateProcess refuses it (its manifest asks for requireAdministrator,
+    // the prompt is not elevated): Windows' cmd prints the system message
+    // and leaves 740 in ERRORLEVEL (#144).
+    let mut host = MemoryHost::new();
+    host.refuse("C:\\MS\\maintenanceservice.exe", super::host::Error::system(740));
+    assert_eq!(run(&mut host, "C:\\MS\\maintenanceservice.exe install"), 740);
+    assert_eq!(host.err(), "The requested operation requires elevation.\r\n");
+    host.clear_output();
+    host.file("C:\\t.bat", "@echo off\r\nC:\\MS\\maintenanceservice.exe install\r\necho %ERRORLEVEL%\r\n");
+    run(&mut host, "C:\\t.bat");
+    assert_eq!(host.out(), "740\r\n");
+    // Another refusal: its own text and code, not 9009 (which is for a
+    // command that is not found).
+    let mut host = MemoryHost::new();
+    host.refuse("C:\\Windows\\System32\\bad.exe", super::host::Error::NotExecutable);
+    assert_eq!(run(&mut host, "bad"), 193);
+    assert_eq!(host.err(), "The system cannot execute the specified program.\r\n");
+}
+
+#[test]
 fn unknown_commands_set_9009() {
     let mut host = MemoryHost::new();
     assert_eq!(run(&mut host, "frobnicate x"), 9009);
