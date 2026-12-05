@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [One font, forty threads waiting: DirectWrite and CreateProcess without the process lock](2026-12-05-font-tables-and-new-processes-without-the-lock.md) (#110, #106)
 - [A thread handle that was always signalled: how VLC's Qt interface lost its thread data 13 ms after making it](2026-12-04-a-thread-handle-that-was-always-signalled.md) (#137, #126)
 - [Who gets the keyboard? A Qt window that was activated while disabled, and a 0 x 0 window that took the foreground](2026-12-04-who-gets-the-keyboard.md) (#134, #135, #136)
 - [Alt+F4 and the sign of GetKeyState: why Qt saw no modifiers, and a Find box that Alt+F4 destroyed](2026-12-04-alt-f4-and-the-sign-of-getkeystate.md) (#34, #36, #55)
