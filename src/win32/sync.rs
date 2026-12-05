@@ -1652,12 +1652,16 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
         if address_changed(memory, &wait) {
             return Outcome::Signaled(0);
         }
-        if wait.messages && !memory.has_host() && !memory.is_worker() && ctx.shared.borrow().x64 {
+        if wait.messages && !memory.has_host() && ctx.shared.borrow().x64 {
             // Headless, scripted input (OTW_INPUT) stands in for the
             // host's, also while other threads keep running. (Only for
             // 64-bit programs, which wait in MsgWaitForMultipleObjects
             // rather than GetMessage; fed here too, the script would run
-            // ahead of the older programs it was timed for.)
+            // ahead of the older programs it was timed for.) A thread on a
+            // CPU of its own feeds it too (OTW_PARALLEL_THREADS=1): VLC's
+            // Qt interface waits for its messages on one while the first
+            // thread waits for the interface without them, and the script
+            // never went on (#139).
             let due = ctx.shared.borrow().gui.script_until.is_none_or(|until| std::time::Instant::now() >= until);
             if due {
                 crate::win32::user::feed_script(ctx);
@@ -2514,6 +2518,51 @@ mod tests {
         ctx.shared.borrow_mut().gui.script_until = None;
         assert!(ready(&ctx, &mut threads, 2, now));
         assert!(!ctx.shared.borrow().gui.input.is_empty());
+    }
+
+    /// A thread on a CPU of its own (`OTW_PARALLEL_THREADS=1`).
+    struct Worker(Flat);
+    impl GuestMemory for Worker {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            self.0.1
+        }
+        fn is_worker(&self) -> bool {
+            true
+        }
+        fn others_running(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_thread_on_a_cpu_of_its_own_waiting_for_messages_plays_the_script() {
+        // #139: with OTW_PARALLEL_THREADS=1, VLC's Qt thread waits for its
+        // messages (MsgWaitForMultipleObjectsEx) on a CPU of its own while
+        // the first thread waits for it without messages: the script
+        // (`t 60; s shot.ppm; q`) must go on from the Qt thread's wait.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().gui.script = Some(["m 10 20", "d"].into_iter().map(String::from).collect());
+        let mut worker = Worker(Flat(vec![0; 0x100], 5, 0));
+        let _ = wait_for(&ctx, &mut worker, Wait { messages: true, ..Wait::default() }, 0);
+        assert!(!ctx.shared.borrow().gui.input.is_empty(), "the script's step came from the worker's wait");
+        // A timed step not yet due waits.
+        ctx.shared.borrow_mut().gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(3600));
+        let left = ctx.shared.borrow().gui.script.as_ref().map(|s| s.len());
+        let _ = wait_for(&ctx, &mut worker, Wait { messages: true, ..Wait::default() }, 0);
+        assert_eq!(ctx.shared.borrow().gui.script.as_ref().map(|s| s.len()), left);
     }
 
     /// The running thread inside a callback the subsystem made (a window

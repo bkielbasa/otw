@@ -120,18 +120,58 @@ fn vlc_installs_silently_and_shows_its_main_window() {
     let _ = child.wait();
     let trace = fs::read_to_string(&log).unwrap_or_default();
     let stubbed = fs::read_to_string(&report).unwrap_or_default();
+
+    // Again with each thread on a host thread and CPU of its own
+    // (OTW_PARALLEL_THREADS=1): the Qt thread, waiting for its messages on
+    // its own CPU while the first thread waits for it, plays the script
+    // (#139: nothing did, and the run never ended).
+    let parallel_log = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_setup_parallel.log");
+    let parallel_shot = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_setup_parallel.ppm");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+        .arg("--run")
+        .arg(install.join("vlc.exe"))
+        .env("OTW_DRIVE_C", &drive)
+        .env("OTW_HOST_CLIPBOARD", "0")
+        .env("OTW_USER", "admin")
+        .env("OTW_STUB_MISSING", "1")
+        .env("OTW_DEBUG_WINDOWS", "1")
+        .env("OTW_PARALLEL_THREADS", "1")
+        .env("OTW_INPUT", format!("t 60; s {}; q", parallel_shot.display()))
+        .env_remove("OTW_IDLE_EXIT")
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&parallel_log).unwrap())
+        .spawn()
+        .expect("otw-vm starts");
+    let started = Instant::now();
+    let mut parallel_ended = None;
+    while started.elapsed() < Duration::from_secs(300) && parallel_ended.is_none() {
+        parallel_ended = child.try_wait().unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let parallel_trace = fs::read_to_string(&parallel_log).unwrap_or_default();
+
     if std::env::var_os("OTW_TEST_DRIVE").is_none() {
         // (A drive asked for is kept, with VLC installed.)
         let _ = fs::remove_dir_all(&drive);
     }
     assert!(!trace.contains("unhandled exception"), "vlc.exe crashed; see {}", log.display());
     assert!(ended.is_some_and(|status| status.success()), "otw-vm did not end through the script ({ended:?}); see {}", log.display());
-    let shown = |title: &str| {
+    let shown_in = |trace: &str, title: &str| {
         trace
             .lines()
             .any(|line| line.starts_with("[window]") && line.contains(&format!("title=\"{title}\"")) && line.contains("parent=0x0") && line.contains("visible=true"))
     };
+    let shown = |title: &str| shown_in(&trace, title);
     assert!(shown("VLC media player"), "VLC's main window is shown; see {} and {}", log.display(), shot.display());
     assert!(!shown("Privacy and Network Access Policy"), "Continue closed the first-start dialog; see {}", shot.display());
+    assert!(!parallel_trace.contains("unhandled exception"), "vlc.exe crashed with threads in parallel; see {}", parallel_log.display());
+    assert!(
+        parallel_ended.is_some_and(|status| status.success()),
+        "with threads in parallel, otw-vm did not end through the script ({parallel_ended:?}); see {}",
+        parallel_log.display()
+    );
+    assert!(shown_in(&parallel_trace, "VLC media player"), "with threads in parallel, VLC's main window is shown; see {}", parallel_log.display());
     stubs::check(stubbed.lines().filter_map(|line| line.rsplit(' ').next()));
 }
