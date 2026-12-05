@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [中文 in Segoe UI: font linking, and why GetGlyphIndices must still say no](2026-12-05-characters-a-face-lacks.md) (#107, #47)
 - [Idle, not hung: VLC waited for input that no thread was allowed to play](2026-12-05-idle-not-hung.md) (#139)
 - [A program that must live above 4 GiB: mapping vlc-cache-gen.exe twice](2026-12-05-a-program-that-must-live-above-4-gib.md) (#129)
 - [The run that ended too soon: a launcher exits, and the program it started still has the script](2026-12-05-the-run-that-ended-too-soon.md) (#87)
