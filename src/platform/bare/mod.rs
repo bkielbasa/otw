@@ -176,6 +176,10 @@ pub trait Network: Send + Sync {
     }
     /// The computer's name, sent with DHCP requests.
     fn set_host_name(&self, _name: &str) {}
+    /// The cards' saved settings have all been applied (`configure`): the
+    /// DHCP client, held since the stack started, may now ask for a lease
+    /// for a card set to DHCP. A card set by hand never does.
+    fn settings_applied(&self) {}
 }
 
 struct NoSystem;

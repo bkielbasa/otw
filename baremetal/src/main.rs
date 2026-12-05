@@ -26,6 +26,7 @@ mod bluetooth;
 mod console;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod desktop;
+mod dhcp_hold;
 mod disk;
 mod hda;
 mod heap;

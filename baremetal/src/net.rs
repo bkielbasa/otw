@@ -17,10 +17,11 @@ use otw_vm::platform::{NetError, NetFilter as Filter, Network, SocketId};
 use otw_vm::win32::firewall::frames::FrameFilter;
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
-use smoltcp::socket::{dhcpv4, dns, tcp, udp};
+use smoltcp::socket::{dhcpv4, dns, tcp, udp, Socket};
 use smoltcp::time::Instant;
 use smoltcp::wire::{DhcpOption, EthernetAddress, HardwareAddress, IpAddress, IpCidr, IpEndpoint, IpListenEndpoint, Ipv4Cidr};
 
+use crate::dhcp_hold::DhcpHold;
 use crate::sync::SpinLock;
 use crate::nic::Nic;
 use crate::{apic, sched};
@@ -118,7 +119,13 @@ struct Stack {
     card: Card,
     iface: Interface,
     sockets: SocketSet<'static>,
-    dhcp: SocketHandle,
+    /// The DHCP client: among the stack's sockets while it may ask for a
+    /// lease, else parked beside them (`dhcp_parked`; exactly one is set).
+    dhcp: Option<SocketHandle>,
+    dhcp_parked: Option<Box<dhcpv4::Socket<'static>>>,
+    /// Whether it may ask yet: not before the saved settings are applied,
+    /// and never for a card set by hand (#41).
+    hold: DhcpHold,
     dns: SocketHandle,
     address: Option<Ipv4Addr>,
     /// How the addresses are set (Settings), and what is in use.
@@ -150,7 +157,8 @@ fn is_local(ip: IpAddr) -> bool {
 impl Stack {
     fn poll(&mut self) {
         self.iface.poll(now(), &mut self.card, &mut self.sockets);
-        let event = match self.sockets.get_mut::<dhcpv4::Socket>(self.dhcp).poll() {
+        let polled = self.dhcp.and_then(|handle| self.sockets.get_mut::<dhcpv4::Socket>(handle).poll());
+        let event = match polled {
             Some(dhcpv4::Event::Configured(config)) => {
                 Some(Some((config.address, config.router, config.dns_servers.iter().copied().collect::<Vec<_>>(), config.server.identifier)))
             }
@@ -196,6 +204,32 @@ impl Stack {
         });
     }
 
+    /// The DHCP client, wherever it is.
+    fn dhcp_socket(&mut self) -> &mut dhcpv4::Socket<'static> {
+        match (self.dhcp, self.dhcp_parked.as_deref_mut()) {
+            (Some(handle), _) => self.sockets.get_mut::<dhcpv4::Socket>(handle),
+            (None, Some(socket)) => socket,
+            (None, None) => unreachable!("the DHCP client is in the sockets or parked"),
+        }
+    }
+
+    /// Let the DHCP client ask for a lease, or park it, as `hold` says: a
+    /// parked client sends nothing.
+    fn sync_dhcp(&mut self) {
+        if self.hold.runs() {
+            if let Some(mut socket) = self.dhcp_parked.take() {
+                // It asks afresh.
+                socket.reset();
+                self.dhcp = Some(self.sockets.add(*socket));
+                crate::log!("OTW kernel: network: asking DHCP for an address");
+            }
+        } else if let Some(handle) = self.dhcp.take() {
+            if let Socket::Dhcpv4(socket) = self.sockets.remove(handle) {
+                self.dhcp_parked = Some(Box::new(socket));
+            }
+        }
+    }
+
     /// The card's address (and prefix) and the default route.
     fn set_addresses(&mut self, address: Option<Ipv4Cidr>, router: Option<Ipv4Addr>) {
         self.iface.update_ip_addrs(|addrs| {
@@ -228,17 +262,19 @@ impl Stack {
     fn configure(&mut self, config: &CardConfig) {
         let was_dhcp = self.config.dhcp;
         self.config = config.clone();
+        self.hold.set_automatic(config.dhcp);
         if config.dhcp {
             if !was_dhcp {
-                // Back to DHCP: a new lease is asked for.
+                // Back to DHCP: the address by hand goes, and a new lease
+                // is asked for (`sync_dhcp` starts the client afresh).
                 self.set_addresses(None, None);
-                self.sockets.get_mut::<dhcpv4::Socket>(self.dhcp).reset();
             }
         } else {
             let address = config.address.map(|(ip, prefix)| Ipv4Cidr::new(ip, prefix));
             self.set_addresses(address, config.gateway);
             self.dhcp_server = None;
         }
+        self.sync_dhcp();
         self.use_name_servers();
         crate::log!(
             "OTW kernel: network set {} (address {:?}/{}, router {:?}, name servers {:?})",
@@ -346,7 +382,9 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
     config.random_seed = apic::now_us() ^ crate::arch::rdtsc();
     let iface = Interface::new(config, &mut card, now());
     let mut sockets = SocketSet::new(Vec::new());
-    let dhcp = sockets.add(dhcpv4::Socket::new());
+    // DHCP is held until the saved settings are applied (#41): a card set
+    // by hand must never ask for a lease.
+    let dhcp = Box::new(dhcpv4::Socket::new());
     let dns = sockets.add(dns::Socket::new(&[], Vec::new()));
     crate::log!(
         "OTW kernel: network card ({}) {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
@@ -357,7 +395,9 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
         card,
         iface,
         sockets,
-        dhcp,
+        dhcp: None,
+        dhcp_parked: Some(dhcp),
+        hold: DhcpHold::new(),
         dns,
         address: None,
         config: CardConfig::automatic(),
@@ -772,7 +812,14 @@ impl Network for Net {
         let name: &'static [u8] = Box::leak(name.as_bytes().to_vec().into_boxed_slice());
         let options: &'static [DhcpOption<'static>] = Box::leak(alloc::vec![DhcpOption { kind: 12, data: name }].into_boxed_slice());
         if let Some(stack) = STACK.lock().as_mut() {
-            stack.sockets.get_mut::<dhcpv4::Socket>(stack.dhcp).set_outgoing_options(options);
+            stack.dhcp_socket().set_outgoing_options(options);
+        }
+    }
+
+    fn settings_applied(&self) {
+        if let Some(stack) = STACK.lock().as_mut() {
+            stack.hold.settings_applied();
+            stack.sync_dhcp();
         }
     }
 
