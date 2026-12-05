@@ -73,44 +73,57 @@ fn run(session: &Session, desk: &mut Desk, end: &mut EndSession) -> Progress {
     panic!("the programs did not answer");
 }
 
-// The headless runner gives every program of a session the same process
-// id (and the message inboxes are a process's), so each program here has
-// its session alone, one after the other in one test.
+// Each program has its own process id, so a willing one and one with
+// unsaved work run in the same session.
 #[test]
 fn programs_are_asked_and_the_one_with_work_holds_it_up() {
-    // A program that agrees: the session ends.
     let session = Session::new();
     let willing = start(&session, "ENDSESS.EXE");
-    let mut desk = Desk { session: &session, looks: 0 };
-    let mut end = EndSession::start(vec![willing.clone()], false, false, false, &mut desk);
-    assert_eq!(run(&session, &mut desk, &mut end), Progress::Finished(vec![willing.pid]));
-    // Answered by its window procedure well before the 5 s timeout.
-    assert!(desk.looks < 100, "{} looks", desk.looks);
-    drop(desk);
-    drop(session);
-
-    // One with unsaved work holds it up, until "Shut down anyway".
-    let session = Session::new();
     let unwilling = start(&session, "ENDSESS.EXE /refuse");
+    let both = vec![willing.clone(), unwilling.clone()];
+
+    // The one with unsaved work holds it up, until "Shut down anyway".
     let mut desk = Desk { session: &session, looks: 0 };
-    let mut end = EndSession::start(vec![unwilling.clone()], false, false, false, &mut desk);
+    let mut end = EndSession::start(both.clone(), false, false, false, &mut desk);
     assert_eq!(run(&session, &mut desk, &mut end), Progress::Blocked(vec![(unwilling.pid, "ENDSESS.EXE /refuse".into(), Holdup::Refused)]));
+    // Answered by their window procedures well before the 5 s timeout.
     assert!(desk.looks < 100, "{} looks", desk.looks);
     end.force(&mut desk);
-    assert_eq!(run(&session, &mut desk, &mut end), Progress::Finished(vec![unwilling.pid]));
-    drop(desk);
-    drop(session);
+    assert_eq!(run(&session, &mut desk, &mut end), Progress::Finished(vec![willing.pid, unwilling.pid]));
 
-    // Going back: it runs on.
-    let session = Session::new();
-    let unwilling = start(&session, "ENDSESS.EXE /refuse");
-    let mut desk = Desk { session: &session, looks: 0 };
-    let mut end = EndSession::start(vec![unwilling.clone()], false, false, false, &mut desk);
+    // Going back: both run on.
+    let mut end = EndSession::start(both, false, false, false, &mut desk);
     assert!(matches!(run(&session, &mut desk, &mut end), Progress::Blocked(_)));
     end.cancel(&mut desk);
     assert_eq!(end.step(&mut desk), Progress::Cancelled);
     for _ in 0..8 {
         session.run_programs();
     }
+    assert!(desk.alive(willing.pid));
     assert!(desk.alive(unwilling.pid));
+}
+
+// A session of one program that agrees: the session ends.
+#[test]
+fn a_program_that_agrees_lets_the_session_end() {
+    let session = Session::new();
+    let willing = start(&session, "ENDSESS.EXE");
+    let mut desk = Desk { session: &session, looks: 0 };
+    let mut end = EndSession::start(vec![willing.clone()], false, false, false, &mut desk);
+    assert_eq!(run(&session, &mut desk, &mut end), Progress::Finished(vec![willing.pid]));
+    assert!(desk.looks < 100, "{} looks", desk.looks);
+}
+
+#[test]
+fn programs_started_in_one_session_have_their_own_process_ids() {
+    let session = Session::new();
+    let first = start(&session, "ENDSESS.EXE");
+    let second = start(&session, "ENDSESS.EXE /refuse");
+    assert_ne!(first.pid, second.pid);
+    // The id the session knows a program by is the one it reports and is
+    // addressed by.
+    for (spawned, program) in [(&first, "first"), (&second, "second")] {
+        let running = session.program(spawned.pid).unwrap_or_else(|| panic!("{program} is running"));
+        assert_eq!(running.shared.borrow().pid, spawned.pid);
+    }
 }

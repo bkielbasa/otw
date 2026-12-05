@@ -12,7 +12,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     rc::Rc,
 };
 
@@ -37,20 +37,11 @@ type Slot = Rc<RefCell<Option<Process<'static>>>>;
 pub struct Scheduler {
     /// In the order they get turns.
     processes: RefCell<Vec<(u32, Slot)>>,
-    next_pid: Cell<u32>,
 }
 
 impl Scheduler {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Reserve a process id (before the process exists, so its system
-    /// calls can know it).
-    pub fn allocate_pid(&self) -> u32 {
-        let pid = self.next_pid.get() + 1;
-        self.next_pid.set(pid);
-        pid
     }
 
     pub fn add(&self, pid: u32, process: Process<'static>) {
