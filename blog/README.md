@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [DirectSound's two cursors on a mixer that has no hardware buffer, and a line in fed from a file](2026-12-05-directsound-cursors-and-a-line-in.md) (#63, #62, #61)
 - [A service control manager for Firefox's maintenance service, and three small calls that only looked like they worked](2026-12-05-a-service-control-manager.md) (#72, #74)
 - [regsvr32 for a 64-bit DLL from a 32-bit installer, and what NdrDllRegisterProxy writes](2026-12-05-regsvr32-as-wide-as-its-dll.md) (#74)
 - [Forty bytes of ARM64: giving ARM64 processes a BaseThreadInitThunk their threads start in](2026-12-05-arm64-base-thread-init-thunk.md) (#140)
