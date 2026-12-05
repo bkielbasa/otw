@@ -530,6 +530,9 @@ pub struct Shell {
     user: Option<Token>,
     /// A user logged off: the host ends their programs.
     session_end: Option<Token>,
+    /// Set when the user asks to log off: the host asks their programs
+    /// first, then calls `log_off`.
+    pub log_off_requested: bool,
     places: Places,
     /// The User Account Control screen, when an elevation prompt shows.
     elevation: Option<elevate::Screen>,
@@ -842,6 +845,7 @@ impl Shell {
             login: None,
             user: None,
             session_end: None,
+            log_off_requested: false,
             places: Places::of(&Token::legacy()),
             elevation: None,
             pending: Vec::new(),
@@ -961,7 +965,7 @@ impl Shell {
             }
             Choice::LogOff => {
                 self.power = None;
-                self.log_off();
+                self.request_log_off();
             }
             Choice::Sleep => {
                 self.power = None;
@@ -1071,8 +1075,18 @@ impl Shell {
         self.login = Some(login::Login::locked(tile));
     }
 
-    /// Log off: the user's programs end (the host's part,
-    /// `take_session_end`), their windows close, the log-on screen shows.
+    /// The user asks to log off: the host asks their programs first (as
+    /// for a shut down), then calls `log_off` unless they hold it up.
+    fn request_log_off(&mut self) {
+        if self.user.is_some() {
+            self.menu = None;
+            self.log_off_requested = true;
+        }
+    }
+
+    /// Log off, once the user's programs were asked and ended: whatever is
+    /// left of them ends (the host's part, `take_session_end`), their
+    /// windows close, the log-on screen shows.
     pub fn log_off(&mut self) {
         let Some(user) = self.user.take() else {
             return;
@@ -2547,7 +2561,7 @@ impl Shell {
             Command::OpenWith(path, prog_id) => self.open_with(path, &prog_id),
             Command::ChooseDefault(ext) => self.choose_default(&ext),
             Command::Lock => self.lock(),
-            Command::LogOff => self.log_off(),
+            Command::LogOff => self.request_log_off(),
             Command::ShutDown => {
                 // Programs still running are asked to close as it shuts
                 // down (and can hold it up).

@@ -1,8 +1,9 @@
-//! Shutting down and restarting from the desktop: what asks for it (the
-//! shell's menu and Ctrl+Alt+Del screen, a program's ExitWindowsEx, the
-//! power button), the programs asked first and ended
+//! Shutting down, restarting and logging off from the desktop: what asks
+//! for it (the shell's menu and Ctrl+Alt+Del screen, a program's
+//! ExitWindowsEx, the power button), the programs asked first and ended
 //! (`otw_vm::win32::endsession`, its messages delivered across processes),
-//! the screens the user sees meanwhile, then `crate::power`.
+//! the screens the user sees meanwhile, then `crate::power` (a log off
+//! returns to the log-on screen instead).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -60,13 +61,17 @@ impl Messenger for Desk {
     }
 }
 
-/// The programs running, with their top-level windows.
-fn programs() -> Vec<Program> {
+/// The programs running, with their top-level windows; with `only` (a log
+/// off), just those of that user.
+fn programs(only: Option<&otw_vm::win32::security::Token>) -> Vec<Program> {
     let running = RUNNING.lock().unwrap();
     let mut out: Vec<Program> = Vec::new();
     for r in &running.0 {
         let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
         let shared = unsafe { &*r.shared }.borrow();
+        if only.is_some_and(|user| shared.token.user.sid != user.user.sid) {
+            continue;
+        }
         let windows = shared.gui.windows.iter().filter(|w| w.style & otw_vm::win32::user::WS_CHILD == 0).map(|w| w.hwnd).collect();
         if !out.iter().any(|p| p.pid == shared.pid) {
             out.push(Program { pid: shared.pid, name: r.name.clone(), windows });
@@ -146,15 +151,25 @@ impl Desktop {
             Progress::Finished(pids) => {
                 log!("OTW kernel: the session ended: ending {} programs", pids.len());
                 end_processes(&pids);
-                flow.ended_at = Some(apic::now_us());
-                self.shell.show_power(Some(Screen::Ending { ending: flow.ending, programs: 0 }));
+                if flow.ending == Ending::LogOff {
+                    // The machine stays on: back to the log-on screen.
+                    self.ending = None;
+                    self.shell.show_power(None);
+                    self.shell.log_off();
+                    self.background_stale = true;
+                } else {
+                    flow.ended_at = Some(apic::now_us());
+                    self.shell.show_power(Some(Screen::Ending { ending: flow.ending, programs: 0 }));
+                }
                 self.dirty = true;
             }
         }
     }
 
     fn start_ending(&mut self, ending: Ending, force: bool, force_if_hung: bool) {
-        let programs = programs();
+        // A log off is the user's own: only their programs are asked.
+        let user = if ending == Ending::LogOff { self.shell.user().cloned() } else { None };
+        let programs = programs(user.as_ref());
         log!(
             "OTW kernel: {:?}: asking {} programs ({})",
             ending,
@@ -178,6 +193,9 @@ impl Desktop {
         if core::mem::take(&mut self.shell.restart) {
             wanted = Some((Ending::Restart, false, false));
         }
+        if core::mem::take(&mut self.shell.log_off_requested) {
+            wanted = Some((Ending::LogOff, false, false));
+        }
         if core::mem::take(&mut self.shell.sleep) {
             self.shell.show_message("Sleep", "This computer cannot sleep yet.");
             self.dirty = true;
@@ -195,11 +213,9 @@ impl Desktop {
             let ending = match request.action {
                 Action::ShutDown => Ending::ShutDown,
                 Action::Restart => Ending::Restart,
-                Action::LogOff => {
-                    self.shell.log_off();
-                    self.dirty = true;
-                    continue;
-                }
+                // No one logged on: nothing to log off.
+                Action::LogOff if self.shell.user().is_none() => continue,
+                Action::LogOff => Ending::LogOff,
                 Action::Sleep | Action::Hibernate => {
                     log!("OTW kernel: process {:#x} asked to sleep: this computer cannot", request.pid);
                     continue;

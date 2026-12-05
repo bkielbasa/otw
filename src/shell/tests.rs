@@ -934,6 +934,9 @@ fn logging_off_and_on_again_checks_the_password() {
     press(&mut f.shell, Key::Logo);
     assert!(f.shell.menu_item_rect("Lock").is_some());
     click_item(&mut f.shell, "Log Off Alice...");
+    // The host asks her programs first, then logs her off.
+    assert!(f.shell.log_off_requested);
+    f.shell.log_off();
     assert_eq!(f.shell.take_session_end().unwrap().user.name, "Alice");
     assert!(f.shell.user().is_none());
     assert!(crate::win32::security::store::session().is_none());
@@ -948,6 +951,34 @@ fn logging_off_and_on_again_checks_the_password() {
     press(&mut f.shell, Key::Enter);
     assert!(!f.shell.login_shown());
     assert_eq!(f.shell.user().unwrap().user.name, "Alice");
+    end_accounts();
+}
+
+#[test]
+fn log_off_asks_the_host_to_ask_the_programs_first() {
+    let mut f = fixture("log-off-asks");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    // From the Start menu: nothing ends yet, she is still on.
+    press(&mut f.shell, Key::Logo);
+    click_item(&mut f.shell, "Log Off Alice...");
+    assert!(f.shell.log_off_requested);
+    assert!(f.shell.take_session_end().is_none(), "her programs are asked before they end");
+    assert_eq!(f.shell.user().unwrap().user.name, "Alice");
+    assert!(!f.shell.login_shown());
+    // The host took the request and Cancel was chosen: she stays.
+    f.shell.log_off_requested = false;
+    // From Ctrl+Alt+Del the same.
+    f.shell.security_options();
+    press(&mut f.shell, Key::Char('o'));
+    assert!(f.shell.log_off_requested);
+    assert!(f.shell.take_session_end().is_none());
+    assert!(f.shell.user().is_some() && !f.shell.login_shown());
+    assert!(f.shell.power_screen().is_none());
+    // Once the programs are gone the host logs her off: the log-on screen.
+    f.shell.log_off();
+    assert_eq!(f.shell.take_session_end().unwrap().user.name, "Alice");
+    assert!(f.shell.user().is_none() && f.shell.login_shown());
     end_accounts();
 }
 
