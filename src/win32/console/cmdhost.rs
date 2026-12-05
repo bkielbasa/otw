@@ -497,10 +497,13 @@ impl Host for Win32Host<'_> {
                 si[56 + 4 * i..60 + 4 * i].copy_from_slice(&(handle.0 as u32).to_le_bytes());
             }
         }
-        let _ = self.memory.write_bytes(startup, &si);
+        // STARTUPINFOA's lpTitle (offset 12: this process is 32-bit): the
+        // title of the new console window.
         if let Some(title) = info.title {
-            let _ = title;
+            let va = self.put_text(0xC00, title, 0x400);
+            si[12..16].copy_from_slice(&va.to_le_bytes());
         }
+        let _ = self.memory.write_bytes(startup, &si);
         let process_info = self.at(0xA80);
         let flags = if info.new_console { CREATE_NEW_CONSOLE } else { 0 };
         let made = self.api("CreateProcessA", &[program, line, 0, 0, 1, flags, environment, directory, startup, process_info]);

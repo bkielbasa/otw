@@ -186,6 +186,8 @@ pub struct LaunchOptions {
     pub creation_flags: u32,
     /// Its window is to be hidden (STARTUPINFO's `SW_HIDE`).
     pub hidden: bool,
+    /// The title of the console window it gets (STARTUPINFO's lpTitle).
+    pub title: Option<String>,
     /// Its jobs, desktop and mitigations (`sandbox`).
     pub sandbox: sandbox::Launch,
     /// Whether it is a 64-bit program, when CreateProcess read its file

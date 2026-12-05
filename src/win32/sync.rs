@@ -1136,6 +1136,7 @@ pub(crate) fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: 
         std_handles,
         creation_flags: flags,
         hidden: startup_hidden(memory, args[8]),
+        title: if args[8] != 0 { startup_title(memory, args[8], wide) } else { None },
         sandbox,
         image64: None,
     }
@@ -1143,6 +1144,21 @@ pub(crate) fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: 
 
 /// Whether a STARTUPINFO at `info` hides the program's window
 /// (`STARTF_USESHOWWINDOW` with `SW_HIDE`).
+/// STARTUPINFO's lpTitle: the title of the console window a program in a
+/// console of its own gets (`start "title" program`).
+fn startup_title<M: GuestMemory + ?Sized>(memory: &mut M, info: u32, wide: bool) -> Option<String> {
+    let at = memory.read_ptr(info + memory.ptr_size() * 3).unwrap_or(0) as u32;
+    if at == 0 {
+        return None;
+    }
+    let text = if wide {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at))
+    } else {
+        String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
+    };
+    (!text.is_empty()).then_some(text)
+}
+
 fn startup_hidden<M: GuestMemory + ?Sized>(memory: &mut M, info: u32) -> bool {
     if info == 0 {
         return false;
@@ -3248,5 +3264,22 @@ mod tests {
         assert_eq!((resume.eip, resume.regs), (0x0040_2000, None));
         assert_eq!(memory.read_u32(0x10_ff04), Some(0xCAFE_1234));
         assert!(crate::win32::native::thread_start(&ctx, &mut memory).is_none());
+    }
+
+    #[test]
+    fn startup_info_gives_the_console_title() {
+        use crate::win32::nt6::testing::Sparse;
+        let mut memory = Sparse::new(4);
+        // STARTUPINFOA's lpTitle (offset 12) points at "My App".
+        let _ = memory.write_u32(0x1000 + 12, 0x2000);
+        let _ = memory.write_bytes(0x2000, b"My App\0");
+        assert_eq!(startup_title(&mut memory, 0x1000, false).as_deref(), Some("My App"));
+        // STARTUPINFOW's: UTF-16 text.
+        let _ = memory.write_u32(0x1000 + 12, 0x3000);
+        let _ = memory.write_bytes(0x3000, &crate::win32::nt6::testing::wide("Zażółć"));
+        assert_eq!(startup_title(&mut memory, 0x1000, true).as_deref(), Some("Zażółć"));
+        // None given.
+        let _ = memory.write_u32(0x1000 + 12, 0);
+        assert_eq!(startup_title(&mut memory, 0x1000, true), None);
     }
 }

@@ -226,11 +226,13 @@ pub enum Target {
 
 /// What a new process does about a console, decided when its parent
 /// created it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Starting {
     parent_console: Option<u32>,
     flags: u32,
     hidden: bool,
+    /// STARTUPINFO's lpTitle, for a console the program gets.
+    title: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -432,10 +434,10 @@ pub fn set_title(ctx: &ApiContext, title: &str) {
 /// A process `parent` creates: what it gets of a console follows its
 /// creation flags (`DETACHED_PROCESS`, `CREATE_NEW_CONSOLE`,
 /// `CREATE_NO_WINDOW`) and whether its window would be hidden.
-pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool) {
+pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool, title: Option<String>) {
     with(|s| {
         let parent_console = s.console_of(parent);
-        s.starting.insert(child, Starting { parent_console, flags, hidden });
+        s.starting.insert(child, Starting { parent_console, flags, hidden, title });
     });
 }
 
@@ -445,6 +447,8 @@ pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool) {
 pub fn process_starting(ctx: &ApiContext, console_program: bool, title: &str) {
     let me = pid(ctx);
     let start = with(|s| s.starting.remove(&me));
+    // The title the program's STARTUPINFO gave, else the program's own.
+    let title = start.as_ref().and_then(|s| s.title.clone()).unwrap_or_else(|| title.to_string());
     if trace() {
         eprintln!("[console] process {me:#x} starts ({}a console program): {start:?}", if console_program { "" } else { "not " });
     }
@@ -466,7 +470,7 @@ pub fn process_starting(ctx: &ApiContext, console_program: bool, title: &str) {
         return;
     }
     let console = with(|s| {
-        let id = s.create(title);
+        let id = s.create(&title);
         s.attach(me, id);
         id
     });
