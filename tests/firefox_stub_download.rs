@@ -11,6 +11,10 @@
 //! certificate of a test authority the drive trusts
 //! (`C:\ProgramData\OTW\ca-certificates.crt`).
 //!
+//! Then the stub checks the download's Authenticode signature
+//! (WinVerifyTrust and its CertCheck plug-in's signer names, #141) and
+//! runs it: the full installer installs Firefox.
+//!
 //! The installers are not distributed with OTW. Put `Firefox
 //! Installer.exe` and `Firefox Setup.exe` in the repository root or in
 //! `binaries/apps/` to run this test.
@@ -138,9 +142,25 @@ fn proxy(full: Arc<Vec<u8>>, seen: Arc<Seen>) -> u16 {
     port
 }
 
+/// Files named `name` under `dir`, outside the program folders (the
+/// stub downloads into its `$PLUGINSDIR`, in the user's TEMP).
+fn find_on_drive(dir: &std::path::Path, name: &str, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if entry.file_name() != "Program Files" && entry.file_name() != "Program Files (x86)" {
+                find_on_drive(&path, name, out);
+            }
+        } else if entry.file_name().to_string_lossy().eq_ignore_ascii_case(name) {
+            out.push(path);
+        }
+    }
+}
+
 #[test]
-#[ignore = "runs Firefox's stub installer and its download (minutes); `make test-real`"]
-fn the_stub_installer_downloads_firefox_through_a_proxy_over_tls() {
+#[ignore = "runs Firefox's stub installer, its download and the full installer (many minutes); `make test-real`"]
+fn the_stub_installer_downloads_verifies_and_installs_firefox() {
     let (Some(stub), Some(full)) = (find(STUB), find(FULL)) else {
         return;
     };
@@ -151,6 +171,8 @@ fn the_stub_installer_downloads_firefox_through_a_proxy_over_tls() {
     std::fs::copy(&stub, drive.join(STUB)).unwrap();
     std::fs::write(drive.join("ProgramData/OTW/ca-certificates.crt"), include_bytes!("../src/win32/inet/testdata/ca.pem")).unwrap();
     std::env::set_var("OTW_DRIVE_C", &drive);
+    // WinVerifyTrust says what it found (#141).
+    std::env::set_var("OTW_TRACE_TRUST", "1");
 
     let full = Arc::new(std::fs::read(&full).unwrap());
     let seen = Arc::new(Seen::default());
@@ -163,37 +185,65 @@ fn the_stub_installer_downloads_firefox_through_a_proxy_over_tls() {
     let program = format!("C:\\{STUB}");
     let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\"").as_bytes(), shared).unwrap();
 
-    // The stub cannot end on its own yet: OTW's WinVerifyTrust rejects the
-    // downloaded installer (#141), and after the "couldn't be installed"
-    // box the stub hangs (#142). So the test ends from the proxy's side:
-    // it passes once both requests were seen and the whole file was
-    // served, and fails after 10 minutes without that.
+    // The stub downloads the full installer into its plug-ins folder
+    // (`download.exe`), checks its signature (WinVerifyTrust: Mozilla's,
+    // through DigiCert, to a root OTW trusts for code signing, #141) and
+    // its signer's names (CertCheck), and only then writes `config.ini`
+    // and runs it (`/LaunchedFromStub /INI=...`). The full installer
+    // installs Firefox where config.ini says and writes `install.log`
+    // there when it is done. The test passes once that install is
+    // finished: Firefox's files and its install.log in the folder the
+    // stub chose. Had the signature check failed, the stub would have
+    // said "couldn't be installed" without running it.
+    //
+    // The stub itself waits 240 s (2400 ticks of its 100 ms timer) for
+    // that install.log. Under this runner the full installer's 7-Zip
+    // self-extractor alone unpacks for about four minutes (emulated
+    // LZMA), so the stub may give up just before the install is done;
+    // on bare metal it does not (see the blog post for #141).
     let (watched, size, drive_dir) = (seen.clone(), full.len() as u64, drive.clone());
     std::thread::spawn(move || {
         let start = std::time::Instant::now();
+        let mut downloaded_to: Option<PathBuf> = None;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
             let requests = watched.requests.lock().unwrap().clone();
             let served = watched.served.load(Ordering::SeqCst);
             let asked = requests.iter().any(|r| r.starts_with("download.mozilla.org: GET /?"));
             let followed = requests.iter().any(|r| r.starts_with(&format!("{CDN}: GET /pub/")));
-            if asked && followed && served >= size {
-                eprintln!("requests: {requests:#?}");
-                eprintln!("served {served} of {size} bytes in {:?}", start.elapsed());
-                let _ = std::fs::remove_dir_all(&drive_dir);
-                std::process::exit(0);
+            if downloaded_to.is_none() {
+                let mut found = Vec::new();
+                find_on_drive(&drive_dir, "download.exe", &mut found);
+                downloaded_to = found.into_iter().next();
             }
-            if start.elapsed() > std::time::Duration::from_secs(600) {
+            // The install folder is config.ini's InstallDirectoryPath (per
+            // user or per machine, as the stub decided).
+            let mut logs = Vec::new();
+            find_on_drive(&drive_dir, "install.log", &mut logs);
+            find_on_drive(&drive_dir.join("Program Files"), "install.log", &mut logs);
+            let installed = logs.into_iter().find(|log| log.parent().is_some_and(|dir| dir.join("firefox.exe").is_file() && dir.join("xul.dll").is_file()));
+            if asked && followed && served >= size {
+                if let Some(log) = &installed {
+                    let stub_done = downloaded_to.as_ref().is_some_and(|path| !path.exists());
+                    eprintln!("requests: {requests:#?}");
+                    eprintln!("served {served} of {size} bytes; Firefox installed ({}) after {:?}; the stub saw it: {stub_done}", log.display(), start.elapsed());
+                    let _ = std::fs::remove_dir_all(&drive_dir);
+                    std::process::exit(0);
+                }
+            }
+            if start.elapsed() > std::time::Duration::from_secs(1800) {
                 eprintln!("requests: {requests:#?}");
-                eprintln!("FAILED after 10 minutes: asked {asked}, redirect followed {followed}, served {served} of {size} bytes");
+                eprintln!("FAILED after 30 minutes: asked {asked}, redirect followed {followed}, served {served} of {size} bytes, downloaded to {downloaded_to:?}, installed {installed:?}");
                 std::process::exit(1);
             }
         }
     });
     let result = vm.run().expect("exits cleanly");
-    panic!(
-        "the stub ended (exit code {}) before its download was served: {:#?}",
-        result.exit_code,
-        seen.requests.lock().unwrap()
-    );
+    // The watcher ends the test, either way. The stub may end first: when
+    // it gave up waiting (and said so in its box, answered OK headless,
+    // #142), the installer it started goes on in processes of its own.
+    eprintln!("the stub ended (exit code {}); the installer it started goes on", result.exit_code);
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
 }
