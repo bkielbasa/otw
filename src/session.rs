@@ -98,8 +98,11 @@ impl Session {
         screen: (i32, i32),
         load: impl FnOnce(Rc<RefCell<SharedState>>) -> Result<Vm, String>,
     ) -> Result<u32, String> {
-        let pid = self.scheduler.allocate_pid();
+        // The id bare metal gives a process (`kobj::new_pid`), so it is
+        // unique among the session's programs and the ones they start.
+        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
         let shared = Rc::new(RefCell::new(SharedState::default()));
+        shared.borrow_mut().pid = pid;
         let generation = {
             let clipboard = self.clipboard.borrow();
             let mut state = shared.borrow_mut();
@@ -180,6 +183,10 @@ impl Session {
                 continue;
             };
             self.remove(&program);
+            // Its process is over for the ones that wait for it, and its
+            // handles are closed, as on bare metal.
+            let code = exit.result.as_ref().map_or(0xC000_0005, |result| result.exit_code);
+            crate::win32::spawn::ended(&program.shared, code);
             self.exits.borrow_mut().push(Exit {
                 pid: exit.pid,
                 name: program.name.clone(),
