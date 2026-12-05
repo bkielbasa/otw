@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A WinINet for OTW: HTTPS inside a kernel that has no SSE, and a stub installer that finally downloads](2026-12-05-wininet-tls-in-a-kernel-without-sse.md) (#75)
 - [中文 in Segoe UI: font linking, and why GetGlyphIndices must still say no](2026-12-05-characters-a-face-lacks.md) (#107, #47)
 - [Idle, not hung: VLC waited for input that no thread was allowed to play](2026-12-05-idle-not-hung.md) (#139)
 - [A program that must live above 4 GiB: mapping vlc-cache-gen.exe twice](2026-12-05-a-program-that-must-live-above-4-gib.md) (#129)
