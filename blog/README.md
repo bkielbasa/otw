@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A hook that was installed and never called: starting every thread in BaseThreadInitThunk](2026-12-05-threads-start-in-base-thread-init-thunk.md) (#115, #133)
+- [Windows 8 for programs that never said 10: GetVersionEx, VerifyVersionInfo and the manifest's supportedOS](2026-12-05-windows-8-for-programs-that-never-said-10.md) (#131)
 - [start C:\WINDOWS: asking for a folder window from a shell that is not a process](2026-12-05-a-shell-that-is-not-a-process.md) (#122, #118, #138)
 - [One font, forty threads waiting: DirectWrite and CreateProcess without the process lock](2026-12-05-font-tables-and-new-processes-without-the-lock.md) (#110, #106)
 - [A thread handle that was always signalled: how VLC's Qt interface lost its thread data 13 ms after making it](2026-12-04-a-thread-handle-that-was-always-signalled.md) (#137, #126)
