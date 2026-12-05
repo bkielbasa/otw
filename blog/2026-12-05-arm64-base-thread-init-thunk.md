@@ -157,6 +157,24 @@ Before this change `GetProcAddress` gave Firefox the function's system-call
 thunk, a single `svc #0` word in a row of them, 4 bytes apart; whatever an
 interceptor did there, no thread started through it.
 
+On the ARM64 bare-metal kernel (QEMU `virt`, emulated Cortex `max` CPU, 8
+CPUs), two of the test programs started from the Run dialog. Their first
+threads now begin in this code, and `THREADS64.EXE`'s workers come in
+through `OTW_ThreadStart`:
+
+```text
+OTW kernel: running C:\THREADS64.EXE (64-bit, 1 modules, 17732 imports) after 115 ms of loading
+OTW kernel: C:\THREADS64.EXE ran 9687 ms, 40026 system calls, 5 threads (at 76862 ms)
+OTW kernel: THREADS64.EXE exited with 0
+OTW kernel: running C:\GLTRI.EXE (64-bit, 1 modules, 17767 imports) after 108 ms of loading
+```
+
+`THREADS64.EXE` exits with 0 only if each of its four workers got its
+parameter (`0x0A641234`, which the thunk moves from `X2` to `X0`) and their
+20000 locked increments all happened; it waits for the workers to end, and
+each one ends by returning from its routine into the thunk's `ExitThread`.
+`GLTRI.EXE` drew its OpenGL triangle and quads in its window.
+
 ## Tests
 
 - `native::tests::an_arm64_thread_starts_through_base_thread_init_thunk`
