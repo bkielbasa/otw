@@ -68,14 +68,22 @@ impl Part {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct File {
-    /// The release asset's name, which is also the file's name when
-    /// installed.
+    /// The release asset's name.
     pub name: String,
+    /// The file's name when installed (`"as"` in the manifest), when the
+    /// release asset is named for its architecture (e.g.
+    /// `app-center-aarch64.exe` installed as `app-center.exe`).
+    pub install_as: Option<String>,
     pub size: u64,
     pub sha256: [u8; 32],
 }
 
 impl File {
+    /// The file's name when installed.
+    pub fn install_name(&self) -> &str {
+        self.install_as.as_deref().unwrap_or(&self.name)
+    }
+
     /// Whether `bytes` are this file: its size and SHA-256.
     pub fn check(&self, bytes: &[u8]) -> Result<(), String> {
         if bytes.len() as u64 != self.size {
@@ -134,15 +142,29 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest, String> {
             if !safe_name(&name) {
                 return Err(format!("part {id}: bad file name {name:?}"));
             }
+            let install_as = match file.get("as").and_then(Value::as_str) {
+                Some(target) => {
+                    if !safe_name(target) {
+                        return Err(format!("part {id}: bad target file name {target:?}"));
+                    }
+                    Some(target.to_string())
+                }
+                None => None,
+            };
             let size = file.get("size").and_then(Value::as_u64).ok_or_else(|| format!("{name}: no \"size\""))?;
             if size > MAX_FILE {
                 return Err(format!("{name}: too big ({size} bytes)"));
             }
             let sha256 = sha256::from_hex::<32>(text(file, "sha256")?).ok_or_else(|| format!("{name}: bad \"sha256\""))?;
-            files.push(File { name, size, sha256 });
+            files.push(File { name, install_as, size, sha256 });
         }
         if files.is_empty() {
             return Err(format!("part {id} has no files"));
+        }
+        let mut installed_names: Vec<&str> = files.iter().map(File::install_name).collect();
+        installed_names.sort_unstable();
+        if installed_names.windows(2).any(|w| w[0].eq_ignore_ascii_case(w[1])) {
+            return Err(format!("part {id}: two files installed under one name"));
         }
         let name = part.get("name").and_then(Value::as_str).unwrap_or(&id).to_string();
         parts.push(Part { id, name, version, files });
@@ -275,11 +297,32 @@ pub(crate) mod tests {
 
     #[test]
     fn a_tampered_file_fails_its_check() {
-        let file = File { name: "app-center.exe".into(), size: 5, sha256: sha256::digest(b"right") };
+        let file = File { name: "app-center.exe".into(), install_as: None, size: 5, sha256: sha256::digest(b"right") };
+        assert_eq!(file.install_name(), "app-center.exe");
         assert!(file.check(b"right").is_ok());
         assert!(file.check(b"wrong").unwrap_err().contains("SHA-256"));
         assert!(file.check(b"short").is_err());
         assert!(file.check(b"longer").unwrap_err().contains("bytes"));
+    }
+
+    #[test]
+    fn an_arch_suffixed_asset_installs_under_its_target_name_and_validates_it() {
+        let sha = sha256::hex(&sha256::digest(b"arm64"));
+        let good = format!(
+            "{{\"format\": 1, \"release\": \"v0.2.0\", \"parts\": [{{\"id\": \"app-center\", \"name\": \"App Center\", \"version\": \"0.2.0\", \"files\": [{{\"name\": \"app-center-aarch64.exe\", \"as\": \"app-center.exe\", \"size\": 5, \"sha256\": \"{sha}\"}}]}}]}}"
+        );
+        let parsed = verify(good.as_bytes(), &sign(good.as_bytes()), &public()).unwrap();
+        let file = &parsed.parts[0].files[0];
+        assert_eq!(file.name, "app-center-aarch64.exe");
+        assert_eq!(file.install_name(), "app-center.exe");
+
+        let bad_target = good.replace("\"as\": \"app-center.exe\"", "\"as\": \"../app-center.exe\"");
+        assert!(matches!(verify(bad_target.as_bytes(), &sign(bad_target.as_bytes()), &public()), Err(Refused::Malformed(_))));
+
+        let dup_target = format!(
+            "{{\"format\": 1, \"release\": \"v0.2.0\", \"parts\": [{{\"id\": \"app-center\", \"name\": \"App Center\", \"version\": \"0.2.0\", \"files\": [{{\"name\": \"a.exe\", \"as\": \"app-center.exe\", \"size\": 5, \"sha256\": \"{sha}\"}}, {{\"name\": \"b.exe\", \"as\": \"APP-CENTER.EXE\", \"size\": 5, \"sha256\": \"{sha}\"}}]}}]}}"
+        );
+        assert!(matches!(verify(dup_target.as_bytes(), &sign(dup_target.as_bytes()), &public()), Err(Refused::Malformed(_))));
     }
 
     #[test]

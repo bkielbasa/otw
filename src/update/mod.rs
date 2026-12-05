@@ -1,13 +1,15 @@
 //! Updates of OTW's own parts from its GitHub releases.
 //!
-//! The parts are the kernel (`EFI\BOOT\BOOTX64.EFI`, which has the shell
-//! and Settings in it) and the App Center (`C:\Program Files\App Center`).
-//! Each release has every part's files as assets, and a manifest of them
-//! ([`manifest`]) signed with OTW's release key (Ed25519, [`RELEASE_KEY`]).
-//! OTW downloads the manifest and its signature from the latest release
-//! (`<base>/latest/download/otw-update.json`, `.sig`), and the files from
-//! that release (`<base>/download/<tag>/<name>`), where `<base>` is
-//! [`base_url`].
+//! The parts are the kernel (`EFI\BOOT\BOOTX64.EFI` on `x86_64`,
+//! `EFI\BOOT\BOOTAA64.EFI` on `aarch64`, which has the shell and Settings
+//! in it) and the App Center (`C:\Program Files\App Center`). Each release
+//! has every part's files as assets, and a manifest of them ([`manifest`])
+//! for each architecture (`otw-update.json` on `x86_64`,
+//! `otw-update-aarch64.json` on `aarch64`) signed with OTW's release key
+//! (Ed25519, [`RELEASE_KEY`]). OTW downloads its manifest and signature
+//! from the latest release (`<base>/latest/download/<manifest>`, `.sig`),
+//! and the files from that release (`<base>/download/<tag>/<name>`), where
+//! `<base>` is [`base_url`].
 //!
 //! The downloads go through a Windows helper (`otw-update.exe`, made with
 //! the App Center), which has HTTPS (rustls with compiled-in roots, as the
@@ -70,9 +72,26 @@ pub fn file_url(base: &str, release: &str, name: &str) -> String {
     format!("{base}/download/{release}/{name}")
 }
 
+/// The manifest and signature asset names for `arch`.
+pub const fn manifest_for_arch(arch: &str) -> (&'static str, &'static str) {
+    if matches!(arch.as_bytes(), b"aarch64") {
+        ("otw-update-aarch64.json", "otw-update-aarch64.json.sig")
+    } else {
+        ("otw-update.json", "otw-update.json.sig")
+    }
+}
+
 /// The manifest's asset name.
+#[cfg(all(not(feature = "std"), target_arch = "aarch64"))]
+pub const MANIFEST: &str = "otw-update-aarch64.json";
+/// The manifest's asset name.
+#[cfg(not(all(not(feature = "std"), target_arch = "aarch64")))]
 pub const MANIFEST: &str = "otw-update.json";
 /// Its signature's.
+#[cfg(all(not(feature = "std"), target_arch = "aarch64"))]
+pub const SIGNATURE: &str = "otw-update-aarch64.json.sig";
+/// Its signature's.
+#[cfg(not(all(not(feature = "std"), target_arch = "aarch64")))]
 pub const SIGNATURE: &str = "otw-update.json.sig";
 
 /// The parts OTW updates.
@@ -93,6 +112,8 @@ mod tests {
         assert_eq!(manifest, "https://github.com/bkielbasa/otw/releases/latest/download/otw-update.json");
         assert_eq!(signature, "https://github.com/bkielbasa/otw/releases/latest/download/otw-update.json.sig");
         assert_eq!(file_url(RELEASES, "v0.2.0", "otw-kernel.efi"), "https://github.com/bkielbasa/otw/releases/download/v0.2.0/otw-kernel.efi");
+        assert_eq!(manifest_for_arch("x86_64"), ("otw-update.json", "otw-update.json.sig"));
+        assert_eq!(manifest_for_arch("aarch64"), ("otw-update-aarch64.json", "otw-update-aarch64.json.sig"));
     }
 
     #[test]

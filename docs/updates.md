@@ -4,14 +4,14 @@ OTW updates its own parts from its GitHub releases:
 
 | Part | Files | Installed at | Its version |
 |---|---|---|---|
-| `kernel`: the kernel, with the shell and Settings | `otw-kernel.efi` | `EFI\BOOT\BOOTX64.EFI` on the EFI system partition (ESP) | `OTW_VERSION` when built (the release tag without `v`), else the crate's (`otw_vm::update::VERSION`); About shows it |
-| `app-center`: the App Center and the updater | `app-center.exe`, `app-center-gui.exe`, `otw-update.exe`, `libunwind.dll` | `C:\Program Files\App Center` | the programs' version resource (`ProductVersion`, from `apps/app-center/Cargo.toml`, `APP_CENTER_VERSION` to override) |
+| `kernel`: the kernel, with the shell and Settings | `otw-kernel.efi` (`x86_64`), `otw-kernel-aarch64.efi` (`aarch64`) | `EFI\BOOT\BOOTX64.EFI` (`x86_64`) or `EFI\BOOT\BOOTAA64.EFI` (`aarch64`) on the EFI system partition (ESP) | `OTW_VERSION` when built (the release tag without `v`), else the crate's (`otw_vm::update::VERSION`); About shows it |
+| `app-center`: the App Center and the updater | `app-center.exe`, `app-center-gui.exe`, `otw-update.exe`, `libunwind.dll` (`*-aarch64.*` in the ARM64 release assets, installed under those names via `"as"`) | `C:\Program Files\App Center` | the programs' version resource (`ProductVersion`, from `apps/app-center/Cargo.toml`, `APP_CENTER_VERSION` to override) |
 
 The code: `src/update/` (manifest, signature, versions, the kernel's staging and rollback, when to look), `src/shell/updates.rs` (the Updates page, the notifications, downloading and installing), `baremetal/src/update.rs` (the boot path), `apps/app-center/src/fetch.rs` (the updater), `scripts/make-update-manifest.py` (the release's manifest), `.github/workflows/release.yml`.
 
 ## The release
 
-Each release has, besides the disk image, every part's files as assets, and:
+Each release has, besides the `x86_64` (`otw-<tag>.img.xz`) and ARM64 (`otw-<tag>-aarch64.img.xz`) disk images, every part's files as assets, and a signed manifest per architecture (`otw-update.json` for `x86_64` and `otw-update-aarch64.json` for `aarch64`):
 
 - `otw-update.json`, the manifest:
 

@@ -1,29 +1,36 @@
-# A bootable OTW disk image for each release, and OTW's updates.
+# Bootable OTW disk images for each release (x86_64 and ARM64), and OTW's updates.
 #
 # Builds the kernel (baremetal/), the App Center (apps/app-center, with the
-# llvm-mingw toolchain that scripts/build-app-center.sh --fetch installs)
-# and target/os/otw.img with scripts/build-os-image.sh: a GPT disk with the
-# UEFI boot partition and drive C: holding OTW's own test programs, free
-# fonts and the App Center (no third-party programs: OTW_DRIVE_C is left
-# empty). The kernel is built with the release's version (OTW_VERSION, the
-# tag without its "v"), which Settings shows and updates compare; run by
-# hand, with a development version from git describe (see build.rs).
+# llvm-mingw toolchain that scripts/build-app-center.sh --fetch installs),
+# the ARM64 C:\OTW\*.EXE guest suite, and both GPT disk images
+# (target/os/otw.img for x86_64 and target/os/otw-aarch64.img for aarch64)
+# with scripts/build-os-image.sh: each has the UEFI boot partition and
+# drive C: holding OTW's own test programs, free fonts and the App Center
+# (no third-party programs: OTW_DRIVE_C is left empty). The kernels are built
+# with the release's version (OTW_VERSION, the tag without its "v"), which
+# Settings shows and updates compare; run by hand, with a development version
+# from git describe (see build.rs).
 #
 # Attached to the release:
-# - the image, compressed with xz, and its checksum;
-# - each part OTW updates, as its own file: the kernel (otw-kernel.efi:
-#   EFI\BOOT\BOOTX64.EFI, the shell and Settings in it) and the App
-#   Center's programs (app-center.exe, app-center-gui.exe, otw-update.exe,
-#   libunwind.dll);
-# - the update manifest (otw-update.json: each part's version, files,
-#   sizes and SHA-256) and its Ed25519 signature (otw-update.json.sig),
-#   made by scripts/make-update-manifest.py with the private key in the
-#   OTW_UPDATE_SIGNING_KEY secret (PEM). OTW checks it against the public
-#   key in the kernel (src/update/mod.rs) before installing anything.
+# - both images, compressed with xz, and their checksums:
+#   otw-<tag>.img.xz (+ .sha256) for x86_64 and
+#   otw-<tag>-aarch64.img.xz (+ .sha256) for ARM64;
+# - each part OTW updates, as its own file:
+#   - x86_64: otw-kernel.efi (EFI\BOOT\BOOTX64.EFI) and the App Center's
+#     programs (app-center.exe, app-center-gui.exe, otw-update.exe,
+#     libunwind.dll);
+#   - ARM64: otw-kernel-aarch64.efi (EFI\BOOT\BOOTAA64.EFI) and the ARM64
+#     App Center's programs (app-center-aarch64.exe, app-center-gui-aarch64.exe,
+#     otw-update-aarch64.exe, libunwind-aarch64.dll);
+# - the signed update manifests and their Ed25519 signatures:
+#   otw-update.json (+ .sig) for x86_64 and otw-update-aarch64.json (+ .sig)
+#   for ARM64, made by scripts/make-update-manifest.py with the private key in
+#   the OTW_UPDATE_SIGNING_KEY secret (PEM). OTW checks them against the
+#   public key in the kernel (src/update/mod.rs) before installing anything.
 #
 # Run by hand (workflow_dispatch), it keeps them as a workflow artifact
 # instead (signed only if the secret is there).
-name: Release image
+name: Release images
 
 on:
   release:
@@ -43,9 +50,14 @@ jobs:
           # (git describe), as build.rs does for any other build.
           fetch-depth: 0
 
-      - name: Rust for UEFI
+      - name: Rust for UEFI and Windows
         run: |
-          rustup toolchain install stable --profile minimal --target x86_64-unknown-uefi
+          rustup toolchain install stable --profile minimal \
+            --component rust-src \
+            --target x86_64-unknown-uefi \
+            --target aarch64-unknown-uefi \
+            --target x86_64-pc-windows-gnullvm \
+            --target aarch64-pc-windows-gnullvm
           rustup default stable
 
       - uses: actions/cache@v4
@@ -56,7 +68,7 @@ jobs:
             ~/.local/share/otw-toolchain
             baremetal/target
             apps/app-center/target
-          key: release-${{ hashFiles('baremetal/Cargo.lock', 'Cargo.lock', 'apps/app-center/Cargo.lock') }}
+          key: release-all-${{ hashFiles('baremetal/Cargo.lock', 'Cargo.lock', 'apps/app-center/Cargo.lock') }}
 
       - name: Versions
         id: version
@@ -75,32 +87,66 @@ jobs:
           echo "app_center=$app_center" >> "$GITHUB_OUTPUT"
           echo "OTW $tag (kernel ${tag#v}), App Center $app_center"
 
-      - name: Windows toolchain and the App Center
-        run: scripts/build-app-center.sh --fetch
+      - name: Windows toolchain and the App Center (x86_64 and ARM64)
+        run: |
+          ARCH=x86_64 scripts/build-app-center.sh --fetch
+          ARCH=aarch64 scripts/build-app-center.sh --fetch
 
-      - name: Build the disk image
+      - name: Build and compress the x86_64 disk image
         env:
+          ARCH: x86_64
           OTW_DRIVE_C: ""
           OTW_VERSION: ${{ steps.version.outputs.version }}
         run: |
           # A release kernel trusts only the release key and GitHub.
           unset OTW_UPDATE_URL OTW_UPDATE_KEY OTW_TEST_FAIL_BOOT
           scripts/build-os-image.sh
-          test -f "target/os/extra/Program Files/App Center/otw-update.exe" || { echo "the image has no App Center" >&2; exit 1; }
+          test -f "target/os/extra/Program Files/App Center/otw-update.exe" || { echo "the x86_64 image has no App Center" >&2; exit 1; }
+          mkdir -p dist
+          name="otw-${{ steps.version.outputs.tag }}.img"
+          mv target/os/otw.img "dist/$name"
+          xz -T0 -9 "dist/$name"
+          (cd dist && sha256sum "$name.xz" > "$name.xz.sha256")
+
+      - name: Build and compress the ARM64 disk image
+        env:
+          ARCH: aarch64
+          OTW_DRIVE_C: ""
+          OTW_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          unset OTW_UPDATE_URL OTW_UPDATE_KEY OTW_TEST_FAIL_BOOT
+          scripts/build-os-image.sh
+          test -f "target/os/extra/Program Files/App Center/otw-update.exe" || { echo "the ARM64 image has no App Center" >&2; exit 1; }
+          test -f "target/os/extra/OTW/SEH64.EXE" || { echo "the ARM64 image has no ARM64 guest suite" >&2; exit 1; }
+          mkdir -p dist
+          name="otw-${{ steps.version.outputs.tag }}-aarch64.img"
+          mv target/os/otw-aarch64.img "dist/$name"
+          xz -T0 -9 "dist/$name"
+          (cd dist && sha256sum "$name.xz" > "$name.xz.sha256")
 
       - name: The parts
         run: |
           mkdir -p dist
           cp baremetal/target/x86_64-unknown-uefi/release/otw-kernel.efi dist/otw-kernel.efi
-          apps=apps/app-center/target/x86_64-pc-windows-gnullvm/release
-          cp "$apps"/app-center.exe "$apps"/app-center-gui.exe "$apps"/otw-update.exe "$apps"/libunwind.dll dist/
-          # The kernel knows OTW's release key, and no test server.
-          key="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' src/update/mod.rs)"
-          LC_ALL=C grep -qa "$key" dist/otw-kernel.efi
-          ! LC_ALL=C grep -qa "10.0.2.2" dist/otw-kernel.efi
-          ls -l dist
+          apps_x64=apps/app-center/target/x86_64-pc-windows-gnullvm/release
+          cp "$apps_x64"/app-center.exe "$apps_x64"/app-center-gui.exe "$apps_x64"/otw-update.exe "$apps_x64"/libunwind.dll dist/
 
-      - name: The update manifest, signed
+          cp baremetal/target/aarch64-unknown-uefi/release/otw-kernel.efi dist/otw-kernel-aarch64.efi
+          apps_aa64=apps/app-center/target/aarch64-pc-windows-gnullvm/release
+          cp "$apps_aa64/app-center.exe" dist/app-center-aarch64.exe
+          cp "$apps_aa64/app-center-gui.exe" dist/app-center-gui-aarch64.exe
+          cp "$apps_aa64/otw-update.exe" dist/otw-update-aarch64.exe
+          cp "$apps_aa64/libunwind.dll" dist/libunwind-aarch64.dll
+
+          # Both kernels know OTW's release key, and no test server.
+          key="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' src/update/mod.rs)"
+          for efi in dist/otw-kernel.efi dist/otw-kernel-aarch64.efi; do
+            LC_ALL=C grep -qa "$key" "$efi"
+            ! LC_ALL=C grep -qa "10.0.2.2" "$efi"
+          done
+          ls -lh dist
+
+      - name: The update manifests, signed
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNING_KEY: ${{ secrets.OTW_UPDATE_SIGNING_KEY }}
@@ -108,10 +154,10 @@ jobs:
           tag="${{ steps.version.outputs.tag }}"
           if [[ -z "$SIGNING_KEY" ]]; then
             if [[ "${{ github.event_name }}" == release ]]; then
-              echo "the OTW_UPDATE_SIGNING_KEY secret is missing: a release needs its signed manifest" >&2
+              echo "the OTW_UPDATE_SIGNING_KEY secret is missing: a release needs its signed manifests" >&2
               exit 1
             fi
-            echo "::warning::no OTW_UPDATE_SIGNING_KEY: the manifest is not made"
+            echo "::warning::no OTW_UPDATE_SIGNING_KEY: the manifests are not made"
             exit 0
           fi
           notes="$RUNNER_TEMP/notes.md"
@@ -124,26 +170,34 @@ jobs:
           (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$key")
           python3 -I scripts/make-update-manifest.py \
             --release "$tag" --key "$key" --out dist \
+            --manifest-name otw-update.json \
             --notes-file "$notes" \
             --notes-url "https://github.com/${{ github.repository }}/releases/tag/$tag" \
             --part kernel OTW "${{ steps.version.outputs.version }}" dist/otw-kernel.efi \
             --part app-center "App Center" "${{ steps.version.outputs.app_center }}" \
               dist/app-center.exe dist/app-center-gui.exe dist/otw-update.exe dist/libunwind.dll
+
+          python3 -I scripts/make-update-manifest.py \
+            --release "$tag" --key "$key" --out dist \
+            --manifest-name otw-update-aarch64.json \
+            --notes-file "$notes" \
+            --notes-url "https://github.com/${{ github.repository }}/releases/tag/$tag" \
+            --part kernel OTW "${{ steps.version.outputs.version }}" dist/otw-kernel-aarch64.efi \
+            --part app-center "App Center" "${{ steps.version.outputs.app_center }}" \
+              dist/app-center-aarch64.exe:app-center.exe \
+              dist/app-center-gui-aarch64.exe:app-center-gui.exe \
+              dist/otw-update-aarch64.exe:otw-update.exe \
+              dist/libunwind-aarch64.dll:libunwind.dll
           rm -f "$key"
-          # Checked as OTW checks it: the release key's signature.
+
+          # Checked as OTW checks them: the release key's signature.
           pub="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' src/update/mod.rs)"
           printf '302a300506032b6570032100%s' "$pub" | xxd -r -p > "$RUNNER_TEMP/release.der"
-          openssl pkeyutl -verify -pubin -keyform DER -inkey "$RUNNER_TEMP/release.der" -rawin \
-            -in dist/otw-update.json -sigfile dist/otw-update.json.sig
-          cat dist/otw-update.json
-
-      - name: Compress the image
-        run: |
-          name="otw-${{ steps.version.outputs.tag }}.img"
-          mv target/os/otw.img "dist/$name"
-          xz -T0 -9 "dist/$name"
-          (cd dist && sha256sum "$name.xz" > "$name.xz.sha256")
-          ls -l dist
+          for manifest in dist/otw-update.json dist/otw-update-aarch64.json; do
+            openssl pkeyutl -verify -pubin -keyform DER -inkey "$RUNNER_TEMP/release.der" -rawin \
+              -in "$manifest" -sigfile "$manifest.sig"
+            cat "$manifest"
+          done
 
       - name: Attach to the release
         if: github.event_name == 'release'
@@ -155,5 +209,5 @@ jobs:
         if: github.event_name != 'release'
         uses: actions/upload-artifact@v4
         with:
-          name: otw-image
+          name: otw-images
           path: dist/*

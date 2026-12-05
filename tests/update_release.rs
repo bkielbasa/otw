@@ -95,6 +95,32 @@ fn the_generator_makes_manifests_the_verifier_accepts() {
     let at = changed.windows(5).position(|w| w == b"0.2.0").unwrap();
     changed[at + 4] = b'9';
     assert_eq!(manifest::verify(&changed, &signature, &public), Err(manifest::Refused::Signature));
+
+    // ARM64 manifest in the same dist/ folder, mapping arch-suffixed assets to their installed names.
+    std::fs::write(assets.join("otw-kernel-aarch64.efi"), b"arm64 kernel").unwrap();
+    std::fs::write(assets.join("app-center-aarch64.exe"), b"arm64 app center").unwrap();
+    std::fs::write(assets.join("libunwind-aarch64.dll"), b"arm64 unwind").unwrap();
+    run(Command::new("python3")
+        .arg("-I")
+        .arg(&script)
+        .args(["--release", "v0.2.0", "--manifest-name", "otw-update-aarch64.json", "--out"])
+        .arg(&assets)
+        .arg("--key")
+        .arg(&key)
+        .args(["--part", "kernel", "OTW", "0.2.0"])
+        .arg(assets.join("otw-kernel-aarch64.efi"))
+        .args(["--part", "app-center", "App Center", "0.1.1"])
+        .arg(format!("{}:app-center.exe", assets.join("app-center-aarch64.exe").display()))
+        .arg(format!("{}:libunwind.dll", assets.join("libunwind-aarch64.dll").display())));
+    let arm_json = std::fs::read(assets.join("otw-update-aarch64.json")).unwrap();
+    let arm_sig = std::fs::read(assets.join("otw-update-aarch64.json.sig")).unwrap();
+    let arm_found = manifest::verify(&arm_json, &arm_sig, &public).expect("the verifier accepts the ARM64 manifest");
+    assert_eq!(arm_found.parts[0].files[0].name, "otw-kernel-aarch64.efi");
+    assert_eq!(arm_found.parts[0].files[0].install_name(), "otw-kernel-aarch64.efi");
+    assert_eq!(arm_found.parts[1].files[0].name, "app-center-aarch64.exe");
+    assert_eq!(arm_found.parts[1].files[0].install_name(), "app-center.exe");
+    assert_eq!(arm_found.parts[1].files[1].name, "libunwind-aarch64.dll");
+    assert_eq!(arm_found.parts[1].files[1].install_name(), "libunwind.dll");
 }
 
 #[test]

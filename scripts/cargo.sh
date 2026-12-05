@@ -58,6 +58,17 @@ fi
 
 ensure_cmake_ninja || true
 
+# macOS ships LibreSSL at /usr/bin/openssl, which lacks Ed25519 genpkey for
+# tests/update_release.rs; prefer Homebrew's keg-only OpenSSL 3 when installed.
+if openssl version 2>/dev/null | grep -q '^LibreSSL'; then
+  for ssl_bin in /opt/homebrew/opt/openssl@3/bin /usr/local/opt/openssl@3/bin; do
+    if [[ -x "$ssl_bin/openssl" ]]; then
+      otw_prepend_path "$ssl_bin"
+      break
+    fi
+  done
+fi
+
 if [[ -z "${LIBCLANG_PATH:-}" ]]; then
   for clang_lib in \
     /opt/homebrew/opt/llvm/lib \

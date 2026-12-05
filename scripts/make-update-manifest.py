@@ -4,14 +4,17 @@ signature (otw-update.json.sig: the 64 signature bytes), as OTW reads them
 (src/update/manifest.rs).
 
   make-update-manifest.py --release v0.2.0 --key signing.pem --out dist \
+      [--manifest-name otw-update.json] \
       [--notes-file notes.md] [--notes-url URL] [--published 2026-12-01T10:00:00Z] \
       --part kernel OTW 0.2.0 path/to/otw-kernel.efi \
       --part app-center "App Center" 0.1.0 path/to/app-center.exe path/to/libunwind.dll
 
-Each file is a release asset of its own name (its base name). The key is
-an Ed25519 private key in PEM (openssl genpkey -algorithm ed25519); the
-signature is made with openssl. The manifest is written to --out, which
-should be where the assets are.
+Each file is a release asset of its own name (its base name), or
+`path/to/asset:installed-name` when the release asset carries an
+architecture suffix (for example `dist/app-center-aarch64.exe:app-center.exe`
+in `otw-update-aarch64.json`). The key is an Ed25519 private key in PEM
+(openssl genpkey -algorithm ed25519); the signature is made with openssl.
+The manifest is written to --out, which should be where the assets are.
 """
 import argparse
 import datetime
@@ -45,18 +48,29 @@ def summary(text):
     return out
 
 
-def describe(path):
+def describe(spec):
+    install_as = None
+    path = spec
+    if ":" in spec and not os.path.exists(spec):
+        path, install_as = spec.rsplit(":", 1)
     data = open(path, "rb").read()
     if len(data) > MAX_FILE:
         sys.exit(f"{path} is bigger than OTW takes ({len(data)} bytes)")
-    return {"name": os.path.basename(path), "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    name = os.path.basename(path)
+    entry = {"name": name}
+    if install_as and install_as != name:
+        entry["as"] = install_as
+    entry["size"] = len(data)
+    entry["sha256"] = hashlib.sha256(data).hexdigest()
+    return entry
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--release", required=True, help="the release's tag, v0.2.0")
     parser.add_argument("--key", required=True, help="the Ed25519 private key (PEM)")
-    parser.add_argument("--out", required=True, help="where to write otw-update.json and .sig")
+    parser.add_argument("--out", required=True, help="where to write the manifest and .sig")
+    parser.add_argument("--manifest-name", default="otw-update.json", help="manifest asset name (default otw-update.json)")
     parser.add_argument("--notes-file", help="the release notes (their start goes in the manifest)")
     parser.add_argument("--notes-url", help="where the release notes are")
     parser.add_argument("--published", help="when (ISO 8601, UTC); now by default")
@@ -65,6 +79,8 @@ def main():
 
     if not SAFE.match(args.release):
         sys.exit(f"bad release name {args.release!r}")
+    if not SAFE.match(args.manifest_name) or not args.manifest_name.endswith(".json"):
+        sys.exit(f"bad manifest name {args.manifest_name!r}")
     parts = []
     names = set()
     for spec in args.part:
@@ -74,12 +90,19 @@ def main():
         if not VERSION.match(version):
             sys.exit(f"part {part_id}: bad version {version!r}")
         described = [describe(f) for f in files]
+        installed_in_part = set()
         for f in described:
             if not SAFE.match(f["name"]):
                 sys.exit(f"bad file name {f['name']!r}")
             if f["name"].lower() in names:
                 sys.exit(f"two files named {f['name']}")
             names.add(f["name"].lower())
+            target = f.get("as", f["name"])
+            if not SAFE.match(target):
+                sys.exit(f"bad target file name {target!r}")
+            if target.lower() in installed_in_part:
+                sys.exit(f"part {part_id}: two files installed as {target}")
+            installed_in_part.add(target.lower())
         parts.append({"id": part_id, "name": name, "version": version, "files": described})
 
     notes = summary(open(args.notes_file, encoding="utf-8").read()) if args.notes_file else ""
@@ -93,12 +116,22 @@ def main():
         "parts": parts,
     }
     os.makedirs(args.out, exist_ok=True)
-    path = os.path.join(args.out, "otw-update.json")
+    path = os.path.join(args.out, args.manifest_name)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
         f.write("\n")
     signature = path + ".sig"
-    subprocess.run(["openssl", "pkeyutl", "-sign", "-inkey", args.key, "-rawin", "-in", path, "-out", signature], check=True)
+    openssl = "openssl"
+    try:
+        ver = subprocess.check_output([openssl, "version"], text=True)
+    except OSError:
+        ver = ""
+    if ver.startswith("LibreSSL"):
+        for candidate in ("/opt/homebrew/opt/openssl@3/bin/openssl", "/usr/local/opt/openssl@3/bin/openssl"):
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                openssl = candidate
+                break
+    subprocess.run([openssl, "pkeyutl", "-sign", "-inkey", args.key, "-rawin", "-in", path, "-out", signature], check=True)
     if os.path.getsize(signature) != 64:
         sys.exit("the signature is not 64 bytes: is the key an Ed25519 key?")
     print(f"wrote {path} and {signature}")

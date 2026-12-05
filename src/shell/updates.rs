@@ -500,7 +500,7 @@ impl Updates {
                     }
                     return Vec::new();
                 }
-                files.push((file.name.clone(), data));
+                files.push((file.install_name().to_string(), data));
             }
             checked.push((part.clone(), files));
         }
@@ -1169,6 +1169,44 @@ mod tests {
         // Looking again does not offer the staged kernel.
         s.check_now();
         assert!(s.updates.offers.is_empty());
+    }
+
+    #[test]
+    fn installing_arch_suffixed_assets_writes_them_under_their_installed_names() {
+        let mut s = setup("install-arch");
+        let exe = app_center_exe("0.9.0");
+        let k_sha = crate::update::sha256::hex(&crate::update::sha256::digest(NEW_KERNEL));
+        let a_sha = crate::update::sha256::hex(&crate::update::sha256::digest(&exe));
+        let u_sha = crate::update::sha256::hex(&crate::update::sha256::digest(b"unwind-arm64"));
+        let text = format!(
+            "{{\"format\": 1, \"release\": \"v0.9.0\", \"published\": \"2026-12-01T10:00:00Z\", \"notes\": \"ARM64.\", \"notes_url\": \"https://example.test/v0.9.0\", \"parts\": [\
+             {{\"id\": \"kernel\", \"name\": \"OTW\", \"version\": \"0.9.0\", \"files\": [{{\"name\": \"otw-kernel-aarch64.efi\", \"size\": {}, \"sha256\": \"{k_sha}\"}}]}},\
+             {{\"id\": \"app-center\", \"name\": \"App Center\", \"version\": \"0.9.0\", \"files\": [\
+               {{\"name\": \"app-center-aarch64.exe\", \"as\": \"app-center.exe\", \"size\": {}, \"sha256\": \"{a_sha}\"}},\
+               {{\"name\": \"libunwind-aarch64.dll\", \"as\": \"libunwind.dll\", \"size\": 12, \"sha256\": \"{u_sha}\"}}\
+             ]}}\
+             ]}}",
+            NEW_KERNEL.len(),
+            exe.len()
+        );
+        let (manifest_url, signature_url) = releases::manifest_urls(releases::base_url());
+        {
+            let mut served = s.fake.served.borrow_mut();
+            served.insert(manifest_url, text.as_bytes().to_vec());
+            served.insert(signature_url, sign(text.as_bytes()));
+            served.insert(releases::file_url(releases::base_url(), "v0.9.0", "otw-kernel-aarch64.efi"), NEW_KERNEL.to_vec());
+            served.insert(releases::file_url(releases::base_url(), "v0.9.0", "app-center-aarch64.exe"), exe);
+            served.insert(releases::file_url(releases::base_url(), "v0.9.0", "libunwind-aarch64.dll"), b"unwind-arm64".to_vec());
+        }
+        s.check_now();
+        let events = s.install();
+        assert_eq!(titles(&events), ["Restart to finish installing OTW 0.9.0"]);
+        let folder = parse_path(APP_CENTER_DIR);
+        assert_eq!(s.volume().read(&join(&folder, "libunwind.dll")).unwrap(), b"unwind-arm64");
+        assert!(!s.volume().exists(&join(&folder, "libunwind-aarch64.dll")));
+        assert!(!s.volume().exists(&join(&folder, "app-center-aarch64.exe")));
+        assert_eq!(app_center_version(s.volume()), Some(Some(String::from("0.9.0"))));
+        assert!(boot::staged(&s.fake.esp).unwrap().matches(NEW_KERNEL));
     }
 
     #[test]
