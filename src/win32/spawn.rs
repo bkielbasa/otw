@@ -1250,6 +1250,36 @@ mod tests {
     }
 
     #[test]
+    fn a_child_lent_an_empty_script_answers_its_message_box_at_once() {
+        // #142: the headless runner had no input to give (no OTW_INPUT).
+        // Firefox's stub installer, started by its self-extractor, was
+        // still lent that empty script when it put up "Firefox couldn't
+        // be installed": its message loop only peeks and waits alertably,
+        // so it never took the script up, and the box waited for input
+        // forever. A box looks for input: it takes the script up, finds
+        // nothing, and is answered with its first button.
+        let (ctx, mut memory) = parent(|_, _| 0);
+        ctx.shared.borrow_mut().gui.script = Some(VecDeque::new());
+        let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
+        let child_ctx = ApiContext { shared: child.state(), ..ApiContext::default() };
+        assert!(child_ctx.shared.borrow().gui.script_lent);
+        assert!(!crate::win32::user::interactive(&child_ctx, &memory));
+        assert!(!child_ctx.shared.borrow().gui.script_lent);
+        // MB_OKCANCEL | MB_ICONSTOP: OK.
+        assert_eq!(crate::win32::controls::message_box(&child_ctx, &mut memory, 0, b"It looks like Firefox couldn't be installed.", b"Firefox Installer", 0x11), 1);
+    }
+
+    #[test]
+    fn a_child_lent_a_script_with_input_shows_its_box_to_it() {
+        let (ctx, memory) = parent(|_, _| 0);
+        ctx.shared.borrow_mut().gui.script = Some(["k 13"].map(String::from).into());
+        let mut child = prepare(&ctx, b"C:\\CHILD.EXE", b"", b"", LaunchOptions::default(), false);
+        let child_ctx = ApiContext { shared: child.state(), ..ApiContext::default() };
+        assert!(crate::win32::user::interactive(&child_ctx, &memory));
+        assert_eq!(child_ctx.shared.borrow().gui.script, Some(["k 13"].map(String::from).into()));
+    }
+
+    #[test]
     fn a_script_given_back_to_a_program_that_then_ends_goes_on_to_its_parent() {
         // The parent waits for a child that waits for its own: the
         // grandchild gives the input back to the child, which ends at once

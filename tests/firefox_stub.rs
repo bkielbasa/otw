@@ -15,8 +15,11 @@
 //!
 //! Here it has no network (its proxy is a port nothing listens on), so
 //! the download fails; after its retries the stub says "It looks like
-//! Firefox couldn't be installed" and should end (exit code 0); for now it
-//! hangs after that box, on master too (#142). The download itself,
+//! Firefox couldn't be installed", the box is answered OK (there is no
+//! input), and it ends with exit code 0. (It used to wait for that box
+//! forever, #142: its message loop never looked for the input its
+//! self-extractor lent it, so the box thought input was still to come.)
+//! The download itself,
 //! through a proxy and TLS, is `firefox_stub_download.rs`. Before OTW had
 //! URLMON's feature controls the
 //! elevated `setup-stub.exe` ended at once ("Entry Point Not Found:

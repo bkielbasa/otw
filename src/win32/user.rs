@@ -4563,6 +4563,12 @@ pub fn interactive<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> boo
     if memory.has_host() {
         return true;
     }
+    // A program its parent lent the script to takes it up when it first
+    // looks for input; a box or a dialog is that (#142: Firefox's stub
+    // installer, whose message loop only peeks and waits alertably, put
+    // up its failure box with the script still lent, waiting in the
+    // kernel objects with nothing in it, and waited for it forever).
+    crate::win32::spawn::reclaim_script(ctx);
     let shared = ctx.shared.borrow();
     let pending = match &shared.gui.script {
         Some(script) => !script.is_empty() || shared.gui.script_wait > 0 || shared.gui.script_until.is_some(),
