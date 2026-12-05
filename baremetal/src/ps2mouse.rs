@@ -89,4 +89,20 @@ mod tests {
         // The 5-button mouse's upper bits (buttons 4 and 5) are not the wheel.
         assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x32]), Some(Report { dx: 0, dy: 0, wheel: -2, buttons: 0 }));
     }
+
+    #[test]
+    fn wheel_packets_after_a_middle_click() {
+        let mut packets = Packets::new(true);
+        // A notch first, then the middle button down and up (each a whole
+        // 4-byte packet), then notches both ways.
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x0F]), Some(Report { dx: 0, dy: 0, wheel: 1, buttons: 0 }));
+        assert_eq!(feed(&mut packets, &[0x0C, 0, 0, 0x00]), Some(Report { dx: 0, dy: 0, wheel: 0, buttons: 4 }));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x00]), Some(Report { dx: 0, dy: 0, wheel: 0, buttons: 0 }));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x0F]), Some(Report { dx: 0, dy: 0, wheel: 1, buttons: 0 }));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x01]), Some(Report { dx: 0, dy: 0, wheel: -1, buttons: 0 }));
+        // The same with the pointer moving (Y sign bit) and a notch in the
+        // button's own packets.
+        assert_eq!(feed(&mut packets, &[0x2C, 1, 0xFF, 0x01]), Some(Report { dx: 1, dy: 1, wheel: -1, buttons: 4 }));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x0F]), Some(Report { dx: 0, dy: 0, wheel: 1, buttons: 0 }));
+    }
 }
