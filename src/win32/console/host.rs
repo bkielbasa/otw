@@ -55,13 +55,14 @@ const CW_USEDEFAULT: u32 = 0x8000_0000;
 /// Start the host for `console`: a process of its own, as if started from
 /// the desktop.
 pub fn start(ctx: &ApiContext, console: u32) {
-    let launcher = ctx.shared.borrow().launcher.0.clone();
+    // Without a launcher there is no host, and the console's text stays
+    // with OTW's own output (`wants_host` would hide it).
+    let Some(launcher) = ctx.shared.borrow().launcher.0.clone() else { return };
     super::with(|s| {
         if let Some(c) = s.consoles.get_mut(&console) {
             c.wants_host = true;
         }
     });
-    let Some(launcher) = launcher else { return };
     let line = format!("CONHOST.EXE {console}");
     let options = crate::win32::LaunchOptions { detached: true, standalone: true, ..Default::default() };
     if let Err(error) = launcher.start(ctx, PROGRAM, line.as_bytes(), b"C:\\WINDOWS", options) {
@@ -399,6 +400,21 @@ fn guest_bytes<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, bytes:
     va
 }
 
+/// The console window's class.
+fn register_class(ctx: &ApiContext) {
+    let wndproc = ctx.builtin_proc(PROC);
+    crate::win32::user::ensure_builtin_classes(ctx);
+    let mut shared = ctx.shared.borrow_mut();
+    let atom = 0xC000 + shared.gui.classes.len() as u32;
+    shared.gui.classes.push(crate::win32::GuestClass {
+        name: String::from_utf8_lossy(CLASS).into_owned(),
+        wndproc,
+        style: 0x0008 | 0x0003,
+        atom,
+        ..Default::default()
+    });
+}
+
 /// `CONHOST.EXE <console>`: show the console in a window until its last
 /// process ends.
 pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
@@ -413,20 +429,7 @@ pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
         None => None,
     });
     let Some(title) = known else { return 1 };
-    // The window class.
-    {
-        let wndproc = ctx.builtin_proc(PROC);
-        crate::win32::user::ensure_builtin_classes(ctx);
-        let mut shared = ctx.shared.borrow_mut();
-        let atom = 0xC000 + shared.gui.classes.len() as u32;
-        shared.gui.classes.push(crate::win32::GuestClass {
-            name: String::from_utf8_lossy(CLASS).into_owned(),
-            wndproc,
-            style: 0x0008 | 0x0003,
-            atom,
-            ..Default::default()
-        });
-    }
+    register_class(ctx);
     // As big as the console's window, if the screen has room.
     let (cw, ch) = cell_size();
     let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
@@ -950,6 +953,127 @@ mod tests {
         let (ctx, memory) = copied("Zażółć");
         let copied = crate::win32::clipboard::get_unicode_text(&ctx, &memory).expect("copied");
         assert_eq!(String::from_utf16_lossy(&copied), "Zażółć");
+    }
+
+    /// A console window of a new console, painted nowhere yet.
+    fn window() -> (ApiContext, crate::win32::nt6::testing::Sparse, u32, u32) {
+        // The window procedure's address, as the image gives it.
+        const PROC_VA: u32 = 0x6F00_0100;
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new([(PROC_VA, PROC.to_string())].into_iter().collect()),
+            builtin: std::rc::Rc::new([(PROC.to_string(), PROC_VA)].into_iter().collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().x64 = true;
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        ctx.shared.borrow_mut().pid = pid;
+        let console = crate::win32::console::with(|s| s.create("paint"));
+        register_class(&ctx);
+        let class = guest_bytes(&ctx, &mut memory, CLASS);
+        let caption = guest_bytes(&ctx, &mut memory, b"paint");
+        let hwnd = call(&ctx, &mut memory, "USER32.dll", "CreateWindowExA", &[0, class, caption, WS_OVERLAPPEDWINDOW | WS_VSCROLL, CW_USEDEFAULT, CW_USEDEFAULT, 640, 480, 0, 0, 0, 0]);
+        call(&ctx, &mut memory, "USER32.dll", "ShowWindow", &[hwnd, 1]);
+        views().insert((pid, hwnd), View { console, ..View::default() });
+        (ctx, memory, hwnd, console)
+    }
+
+    /// The colour of the window's client pixel (x, y).
+    fn pixel(ctx: &ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, hwnd: u32, x: i32, y: i32) -> Rgb {
+        let hdc = call(ctx, memory, "USER32.dll", "GetDC", &[hwnd]);
+        crate::win32::gfx::colorref_to_rgb(call(ctx, memory, "GDI32.dll", "GetPixel", &[hdc, x as u32, y as u32]))
+    }
+
+    fn screen_of(console: u32, f: impl FnOnce(&mut super::super::screen::Screen)) {
+        crate::win32::console::with(|s| f(s.consoles.get_mut(&console).unwrap().screen_mut()));
+    }
+
+    #[test]
+    fn the_grid_paints_each_cell_in_its_place() {
+        let (ctx, mut memory, hwnd, console) = window();
+        screen_of(console, |screen| {
+            screen.write_attrs_at(4, 1, &[0x1E]);
+        });
+        paint(&ctx, &mut memory, hwnd, true);
+        let (cw, ch) = cell_size();
+        assert_eq!(pixel(&ctx, &mut memory, hwnd, 4 * cw, ch), colors(0x1E, false).1, "the blue cell");
+        assert_eq!(pixel(&ctx, &mut memory, hwnd, 3 * cw, ch), colors(7, false).1, "a blank cell beside it");
+        assert_eq!(pixel(&ctx, &mut memory, hwnd, 4 * cw, 0), colors(7, false).1, "the cell above");
+    }
+
+    #[test]
+    fn a_selection_paints_its_cells_reversed() {
+        let (ctx, mut memory, hwnd, _) = window();
+        let pid = ctx.shared.borrow().pid;
+        views().get_mut(&(pid, hwnd)).unwrap().selection = Some(((2, 2), (3, 2)));
+        paint(&ctx, &mut memory, hwnd, true);
+        let (cw, ch) = cell_size();
+        assert_eq!(pixel(&ctx, &mut memory, hwnd, 2 * cw, 2 * ch), colors(7, true).1, "selected");
+        assert_eq!(pixel(&ctx, &mut memory, hwnd, 3 * cw, 2 * ch), colors(7, true).1, "selected to its end");
+        assert_eq!(pixel(&ctx, &mut memory, hwnd, 4 * cw, 2 * ch), colors(7, false).1, "past the selection");
+    }
+
+    #[test]
+    fn the_cursor_paints_a_bar_and_its_old_cell_is_repainted() {
+        let (ctx, mut memory, hwnd, console) = window();
+        screen_of(console, |screen| {
+            screen.cursor = (5, 3);
+        });
+        paint(&ctx, &mut memory, hwnd, true);
+        let (cw, ch) = cell_size();
+        let (fg, bg) = colors(7, false);
+        assert_eq!(pixel(&ctx, &mut memory, hwnd, 5 * cw, 3 * ch + ch - 1), fg, "the bar at the bottom of the cell");
+        assert_eq!(pixel(&ctx, &mut memory, hwnd, 5 * cw, 3 * ch), bg, "not at its top");
+        // The cursor moves: the cell it left is painted as a blank again,
+        // on a repaint that only paints what changed.
+        screen_of(console, |screen| {
+            screen.cursor = (6, 3);
+        });
+        paint(&ctx, &mut memory, hwnd, false);
+        assert_eq!(pixel(&ctx, &mut memory, hwnd, 5 * cw, 3 * ch + ch - 1), bg, "the old cell is blank");
+        assert_eq!(pixel(&ctx, &mut memory, hwnd, 6 * cw, 3 * ch + ch - 1), fg, "the new one has the bar");
+    }
+
+    /// A console with 40 numbered rows and its window on rows 20 to 44.
+    fn scrolled() -> u32 {
+        crate::win32::console::with(|s| {
+            let id = s.create("scroll");
+            let screen = s.consoles.get_mut(&id).unwrap().screen_mut();
+            for n in 0..40 {
+                let text: Vec<u16> = format!("row {n}\r\n").encode_utf16().collect();
+                screen.write(&text);
+            }
+            screen.set_window(0, 20, 79, 44);
+            id
+        })
+    }
+
+    fn first_row(snap: &Snapshot) -> String {
+        snap.cells[..snap.columns as usize].iter().map(|c| char::from_u32(u32::from(c.ch)).unwrap_or(' ')).collect::<String>().trim_end().to_string()
+    }
+
+    #[test]
+    fn the_window_shows_its_rows_and_scrolls_back_to_the_rows_above() {
+        let console = scrolled();
+        let live = snapshot(console, None).unwrap();
+        assert_eq!(live.window_top, 20);
+        assert_eq!(first_row(&live), "row 20", "the window's first row");
+        let back = snapshot(console, Some(0)).unwrap();
+        assert_eq!(first_row(&back), "row 0", "scrolled back to the top");
+        assert_eq!(back.origin, (0, 0));
+    }
+
+    #[test]
+    fn the_cursor_shows_only_while_it_is_in_the_rows_shown() {
+        let console = scrolled();
+        // (Not set_cursor: it brings the window to the cursor.)
+        screen_of(console, |screen| {
+            screen.cursor = (0, 5);
+        });
+        assert_eq!(snapshot(console, None).unwrap().cursor, None, "above the window");
+        let back = snapshot(console, Some(0)).unwrap();
+        let size = super::super::with(|s| s.consoles[&console].screen().cursor_size);
+        assert_eq!(back.cursor, Some((0, 5, size)), "in the rows scrolled back to");
     }
 
     #[test]

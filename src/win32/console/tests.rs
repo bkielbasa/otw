@@ -387,3 +387,36 @@ fn a_pseudo_console_writes_to_its_pipe() {
     assert_eq!(with(|s| s.consoles[&console].screen().size()), (80, DEFAULT_HEIGHT));
     assert_eq!(call(&ctx, &mut memory, "ClosePseudoConsole", &[hpcon]), 0);
 }
+
+#[test]
+fn a_wait_on_the_console_input_ends_when_input_waits_and_takes_nothing() {
+    // The console input handle is signalled while input waits in it (a
+    // key, any record), and a wait on it leaves the input where it is.
+    let (ctx, mut memory, console) = process();
+    let event = call(&ctx, &mut memory, "CreateEventA", &[0, 1, 0, 0]);
+    assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[STD_INPUT, 0]), 0x102, "no input: WAIT_TIMEOUT");
+    let _ = memory.write_u32(BUFFER, event);
+    let _ = memory.write_u32(BUFFER + 4, STD_INPUT);
+    assert_eq!(call(&ctx, &mut memory, "WaitForMultipleObjects", &[2, BUFFER, 0, 0]), 0x102, "neither signalled");
+    type_text(console, "k");
+    assert_eq!(call(&ctx, &mut memory, "WaitForMultipleObjects", &[2, BUFFER, 0, 0]), 1, "the input is the one signalled");
+    assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[STD_INPUT, 0]), 0, "still signalled: not taken");
+    assert_eq!(call(&ctx, &mut memory, "GetNumberOfConsoleInputEvents", &[STD_INPUT, OUT]), 1);
+    assert_eq!(memory.read_u32(OUT), Some(2), "the key down and up are both there");
+}
+
+#[test]
+fn a_console_without_a_launcher_keeps_its_output_for_the_standard_output() {
+    // No program can start the console's window here (no launcher): the
+    // console has no host, so its text still goes to OTW's output.
+    let (ctx, _, _) = process();
+    let parent = super::pid(&ctx);
+    let child = ApiContext::default();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(parent, false));
+    child.shared.borrow_mut().pid = pid;
+    child_created(parent, pid, CREATE_NEW_CONSOLE, false, None);
+    process_starting(&child, true, "child");
+    let console = console_of(pid).expect("a console of its own");
+    assert!(!with(|s| s.consoles[&console].wants_host), "no host was started");
+    process_ended(pid);
+}
