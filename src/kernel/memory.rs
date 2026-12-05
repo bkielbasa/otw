@@ -220,8 +220,10 @@ pub const SEPARATE_BASE: u32 = 0x2000_0000;
 /// (the upper half stays free for large reservations: a JIT's 2 GiB).
 pub const POOL_BASE: u32 = 0x4000_0000;
 
-/// More heap for 64-bit processes, whose programs allocate far more.
-pub const HEAP64_EXTRA_BASE: u32 = 0x4000_0000;
+/// More heap for 64-bit processes, whose programs allocate far more. (Not
+/// at the pool's start: a program linked without relocations at
+/// 0x1_4000_0000, MinGW's default, is mapped at 0x4000_0000 too, #129.)
+pub const HEAP64_EXTRA_BASE: u32 = 0x5000_0000;
 pub const HEAP64_EXTRA_SIZE: u32 = 0x1000_0000;
 
 /// Memory several processes map (a section backed by the paging file):

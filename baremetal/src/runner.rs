@@ -1884,6 +1884,26 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     // The modules, where the loader placed them.
     for module in &image.modules {
         let base = module.image.image_base as u64;
+        if let Some(high) = module.image.high_base() {
+            // Linked without relocations above 4 GiB (#129): the same
+            // frames at its preferred base, where it runs, and at that base
+            // cut to 32 bits, where the subsystem (32-bit addresses) finds
+            // it.
+            let size = (module.memory.len() as u64 + PAGE - 1) & !(PAGE - 1);
+            let Some(section) = memory::SharedMemory::new(size as usize) else {
+                return Ended::Failed(format!("no memory for {path}"));
+            };
+            // SAFETY: the new memory is `size` bytes, at least the image's.
+            unsafe { core::ptr::copy_nonoverlapping(module.memory.as_ptr(), section.pointer(0), module.memory.len()) };
+            let physical = crate::paging::to_physical(section.pointer(0) as u64);
+            if !runner.space.map_frames(base, physical, size) || !runner.space.map_frames(high, physical, size) {
+                return Ended::Failed(format!("cannot map {path} at {high:#x}"));
+            }
+            runner.reserve(base, size);
+            runner.reserve(high, size);
+            runner.shared.borrow_mut().insert(high, (size, Some(base), section));
+            continue;
+        }
         runner.reserve(base, module.memory.len() as u64);
         if !runner.write(base, &module.memory) {
             return Ended::Failed(format!("cannot map {path}"));
@@ -1933,7 +1953,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     runner.install_tls(tib);
 
     // The entry point, returning to the thread's end.
-    let entry = main.image_base as u64 + main.entry_rva as u64;
+    let entry = main.start_va();
     let top = (STACK_TOP as u64) & !0xF;
     let mut regs = Box::new(Arch::init_thread_regs(&runner, x64, tib, top, entry, None, runner.thread_return));
     log!(

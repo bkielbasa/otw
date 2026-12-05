@@ -748,7 +748,7 @@ fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) ->
 fn emulate(
     uc: &mut Unicorn<'_, ()>,
     state: &Rc<RefCell<RunState<'_>>>,
-    begin: u32,
+    begin: u64,
     until: u32,
     timeout: u64,
     count: usize,
@@ -829,10 +829,10 @@ fn emulate(
         lock.reacquire(depth);
         result
     };
-    let mut result = run(uc, begin as u64);
+    let mut result = run(uc, begin);
     while result.is_err() && deliver_fault(uc, state) {
-        let eip = uc.reg_read(Reg::EIP).unwrap_or(0);
-        result = run(uc, eip);
+        let pc = program_counter(uc, state.borrow().x64);
+        result = run(uc, pc);
     }
     if result.is_err() {
         let mut run = state.borrow_mut();
@@ -843,6 +843,12 @@ fn emulate(
         }
     }
     result
+}
+
+/// Where the CPU is: all of RIP in a 64-bit process (code may run above
+/// 4 GiB: a program mapped at its preferred base there, #129), EIP else.
+fn program_counter(uc: &Unicorn<'_, ()>, x64: bool) -> u64 {
+    uc.reg_read(if x64 { Reg::RIP } else { Reg::EIP }).unwrap_or(0)
 }
 
 /// Write a resume target into the CPU registers.
@@ -1082,7 +1088,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
             state.callback_depth += 1;
             state.levels.push(esp);
         }
-        let result = emulate(self.uc, run, func, SENTINEL_BASE, 0, 0);
+        let result = emulate(self.uc, run, func.into(), SENTINEL_BASE, 0, 0);
         {
             let mut state = run.borrow_mut();
             state.callback_depth -= 1;
@@ -1484,9 +1490,8 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         let tib = run.borrow().process.tib_of(id).unwrap_or(TIB_BASE);
         let _ = self.uc.mem_write((GDT_BASE + FS_SELECTOR) as u64, &fs_descriptor(tib));
         let _ = self.uc.context_restore(&slot.context);
-        let begin = slot
-            .retry_eip
-            .unwrap_or_else(|| self.uc.reg_read(Reg::EIP).unwrap_or(0) as u32);
+        let x64 = run.borrow().x64;
+        let begin = slot.retry_eip.map(u64::from).unwrap_or_else(|| program_counter(self.uc, x64));
         let result = emulate(self.uc, run, begin, THREAD_STOP, 0, 0);
         let signal = run.borrow_mut().thread_signal.take();
         let outcome = match signal {
@@ -1966,7 +1971,7 @@ struct X86Process<'a> {
     state: Rc<RefCell<RunState<'a>>>,
     code_trace: Rc<RefCell<VecDeque<String>>>,
     trace_code: bool,
-    entry: u32,
+    entry: u64,
     started: bool,
 }
 
@@ -2026,11 +2031,11 @@ impl<'a> X86Process<'a> {
             }
         }
         let begin = if self.started {
-            let eip = self.uc.reg_read(Reg::EIP).unwrap_or(0) as u32;
-            if eip == YIELD_ADDRESS {
-                self.state.borrow().yield_eip
+            let pc = program_counter(&self.uc, self.state.borrow().x64);
+            if pc == YIELD_ADDRESS as u64 {
+                self.state.borrow().yield_eip.into()
             } else {
-                eip
+                pc
             }
         } else {
             self.started = true;
@@ -2067,7 +2072,7 @@ impl<'a> X86Process<'a> {
             emulation = emulate(
                 uc,
                 &state,
-                resume.eip,
+                resume.eip.into(),
                 YIELD_ADDRESS,
                 TIMEOUT_SECONDS * SECOND_SCALE,
                 MAX_INSTRUCTIONS,
@@ -2259,7 +2264,7 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
         while recipe.syscalls.thread_suspended(id) && !process.ending.load(Ordering::SeqCst) {
             memory::idle_wait(std::time::Duration::from_millis(5));
         }
-        let result = if process.ending.load(Ordering::SeqCst) { Ok(()) } else { emulate(&mut uc, &state, entry, THREAD_STOP, 0, 0) };
+        let result = if process.ending.load(Ordering::SeqCst) { Ok(()) } else { emulate(&mut uc, &state, entry.into(), THREAD_STOP, 0, 0) };
         let signal = state.borrow_mut().thread_signal.take();
         let (exit_code, error) = {
             let s = state.borrow();
@@ -2973,6 +2978,25 @@ fn build<'a>(
     }
 
     for module in &process.modules {
+        if let Some(high) = module.image.high_base() {
+            // Linked without relocations above 4 GiB (#129): the same
+            // memory at its preferred base, where it runs, and at the low
+            // address that base cut to 32 bits gives, where OTW (which
+            // reads guest memory through 32-bit addresses) finds it.
+            let low = module.image.image_base as u64;
+            let size = align_up(module.memory.len() as u32, PAGE_SIZE) as u64;
+            let memory = memory::SharedMemory::new(size as usize).ok_or(RunError::Unicorn("mapping guest image", uc_error::NOMEM))?;
+            // SAFETY: the new memory is `size` bytes, at least the image's.
+            unsafe { std::ptr::copy_nonoverlapping(module.memory.as_ptr(), memory.pointer(0), module.memory.len()) };
+            let (space, mut cursor) = {
+                let state = state.borrow();
+                (state.process.space.clone(), state.cursor.ok_or(RunError::Unicorn("mapping guest image", uc_error::ARG))?)
+            };
+            if !space.map_memory(&mut uc, &mut cursor, low, size, memory.clone(), 0) || !space.map_memory(&mut uc, &mut cursor, high, size, memory, 0) {
+                return Err(RunError::Unicorn("mapping guest image above 4 GiB", uc_error::MAP));
+            }
+            continue;
+        }
         let image_start = align_down(module.image.image_base, PAGE_SIZE);
         let image_end = align_up(
             module
@@ -3277,7 +3301,7 @@ fn build<'a>(
         if let Err(error) = emulate(
             &mut uc,
             &state,
-            module.image.entry_va(),
+            module.image.entry_va().into(),
             SENTINEL_BASE,
             TIMEOUT_SECONDS * SECOND_SCALE,
             MAX_INSTRUCTIONS,
@@ -3304,7 +3328,8 @@ fn build<'a>(
     // kernel32!BaseThreadInitThunk(TRUE, entry point, PEB) when the
     // subsystem has it (#115): it calls the entry point and ends the
     // thread with what it returns.
-    let mut entry = image.entry_va();
+    // (A program mapped at its preferred base above 4 GiB starts there.)
+    let mut entry = image.start_va();
     let thunk = {
         let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
         syscalls.thread_start(&mut memory)
@@ -3316,7 +3341,7 @@ fn build<'a>(
         } else {
             uc.mem_read_as_vec(TIB_BASE as u64 + 0x30, 4).ok().map(|b| u32::from_le_bytes(b[..4].try_into().unwrap_or_default()) as u64)
         };
-        let first = super::syscall::first_thread(x64, STACK_TOP as u64, thread_return as u64, entry as u64, peb.unwrap_or(0));
+        let first = super::syscall::first_thread(x64, STACK_TOP as u64, thread_return as u64, entry, peb.unwrap_or(0));
         for (va, bytes) in &first.stack {
             uc.mem_write(*va, bytes).map_err(|error| RunError::Unicorn("initialising the stack", error))?;
         }
@@ -3325,9 +3350,9 @@ fn build<'a>(
         for (register, value) in [(Reg::ESP, first.sp)].into_iter().chain(registers) {
             uc.reg_write(register, value).map_err(|error| RunError::Unicorn("initialising the first thread", error))?;
         }
-        entry = thunk as u32;
+        entry = thunk as u64;
     }
-    if let Err(error) = uc.reg_write(Reg::EIP, entry as u64) {
+    if let Err(error) = uc.reg_write(if x64 { Reg::RIP } else { Reg::EIP }, entry) {
         return Err(RunError::Unicorn("resetting entry EIP", error));
     }
     Ok(X86Process {

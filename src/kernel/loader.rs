@@ -86,7 +86,7 @@ pub fn load(
     // parsed: lay them out one after another instead.
     let mut next_base = 0x1000_0000u32;
     for (name, mut image) in inputs {
-        if image.is64 && image.preferred_base > u32::MAX as u64 && image.image_base != 0x0040_0000 {
+        if image.is64 && image.preferred_base > u32::MAX as u64 && image.image_base != 0x0040_0000 && image.high_base().is_none() {
             image.image_base = next_base;
             next_base = next_base + ((image.size_of_image + 0xFFFF) & !0xFFFF);
         }
@@ -270,7 +270,8 @@ pub fn map_image(name: &str, image: &PeImage) -> Result<Vec<u8>, LoadError> {
         let raw = section.raw_offset as usize;
         memory[start..end].copy_from_slice(&image.bytes[raw..raw + available]);
     }
-    if image.is64 && image.preferred_base != image.image_base as u64 {
+    // (An image mapped at its preferred base above 4 GiB keeps it.)
+    if image.is64 && image.preferred_base != image.image_base as u64 && image.high_base().is_none() {
         let delta = (image.image_base as u64).wrapping_sub(image.preferred_base);
         relocate64(&mut memory, image.relocations, delta);
         // The header records the base the image now has.

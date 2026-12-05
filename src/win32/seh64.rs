@@ -190,7 +190,36 @@ fn release(ctx: &ApiContext, va: u32) {
 // ── Function tables ──────────────────────────────────────────────────────
 
 /// The 64-bit module containing an address: its base and size.
+/// An address in a program mapped at its preferred base above 4 GiB as
+/// well as low (#129, `PeImage::high_base`) as the same place in the low
+/// view, where the system knows the image; any other address as it is.
+/// (The image's header keeps the base it was linked for: the high one.)
+pub fn image_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> u64 {
+    if pc <= u32::MAX as u64 {
+        return pc;
+    }
+    let low = pc as u32;
+    let mut bases = vec![ctx.image_base];
+    bases.extend(ctx.modules.borrow().iter().map(|m| m.image_base));
+    for base in bases {
+        if base == 0 || low < base {
+            continue;
+        }
+        let pe = rd32(memory, base as u64 + 0x3C);
+        if rd32(memory, (base + pe) as u64) != 0x4550 || memory.read_bytes(base + pe + 24, 2) != Some(vec![0x0B, 0x02]) {
+            continue;
+        }
+        let size = rd32(memory, (base + pe + 24 + 56) as u64);
+        let linked = rd64(memory, (base + pe + 24 + 24) as u64);
+        if (low as u64) < base as u64 + size as u64 && linked > u32::MAX as u64 && linked as u32 == base && pc - linked < size as u64 {
+            return low as u64;
+        }
+    }
+    pc
+}
+
 fn module_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option<(u32, u32)> {
+    let pc = image_view(ctx, memory, pc);
     let mut bases = vec![ctx.image_base];
     bases.extend(ctx.modules.borrow().iter().map(|m| m.image_base));
     for base in bases {
@@ -260,6 +289,7 @@ fn table_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) -> Rc<Vec
 /// RtlLookupFunctionEntry: the image (or table) base and the address of
 /// the RUNTIME_FUNCTION covering `pc`.
 pub fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option<(u64, u64)> {
+    let pc = image_view(ctx, memory, pc);
     if let Some((base, _)) = module_of(ctx, memory, pc) {
         let table = table_of(ctx, memory, base);
         let rva = (pc - base as u64) as u32;

@@ -79,6 +79,11 @@ fn vlc_installs_silently_and_shows_its_main_window() {
     for file in ["vlc.exe", "libvlc.dll", "libvlccore.dll", "plugins/gui/libqt_plugin.dll", "uninstall.exe"] {
         assert!(install.join(file).is_file(), "{file} was not installed");
     }
+    // The installer ran vlc-cache-gen.exe (64-bit, linked without
+    // relocations at 0x1_4000_0000: #129), which wrote the plugin cache.
+    let cache = install.join("plugins/plugins.dat");
+    assert!(cache.is_file(), "vlc-cache-gen.exe did not write plugins\\plugins.dat");
+    assert!(fs::metadata(&cache).unwrap().len() > 10_000, "the plugin cache is cut short");
 
     // VLC, in the headless runner (`otw-vm --run`, as Firefox's test does,
     // so that the script's `q` ends it). Its Qt interface runs on a thread
@@ -115,7 +120,10 @@ fn vlc_installs_silently_and_shows_its_main_window() {
     let _ = child.wait();
     let trace = fs::read_to_string(&log).unwrap_or_default();
     let stubbed = fs::read_to_string(&report).unwrap_or_default();
-    let _ = fs::remove_dir_all(&drive);
+    if std::env::var_os("OTW_TEST_DRIVE").is_none() {
+        // (A drive asked for is kept, with VLC installed.)
+        let _ = fs::remove_dir_all(&drive);
+    }
     assert!(!trace.contains("unhandled exception"), "vlc.exe crashed; see {}", log.display());
     assert!(ended.is_some_and(|status| status.success()), "otw-vm did not end through the script ({ended:?}); see {}", log.display());
     let shown = |title: &str| {

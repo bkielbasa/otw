@@ -157,6 +157,28 @@ pub fn dep_for(mode: &str, is64: bool, dll_characteristics: u16) -> bool {
     }
 }
 
+/// The low address a 64-bit program linked without relocations at
+/// `preferred` (above 4 GiB) is mapped at too, besides `preferred`: that
+/// base cut to 32 bits. OTW reads guest memory through 32-bit addresses,
+/// so a pointer into the image handed to the system arrives cut to its
+/// low half and still finds the image's bytes there (as the low windows
+/// of reservations above 4 GiB do, `win32::vmem`). It must lie in the
+/// 64-bit layout's free window, between the separate views' start and
+/// the DllMain sentinel, clear of the larger heap. None when it cannot
+/// (the program does not load), and for DLLs and other machines (x64
+/// programs only).
+pub fn high_alias(machine: u16, is_dll: bool, preferred: u64, size_of_image: u32) -> Option<u32> {
+    use super::{layout::SENTINEL_BASE, memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, SEPARATE_BASE}};
+    if machine != IMAGE_FILE_MACHINE_AMD64 || is_dll || preferred <= u32::MAX as u64 || preferred & 0xFFFF != 0 {
+        return None;
+    }
+    let low = preferred as u32;
+    let end = low as u64 + ((size_of_image as u64 + 0xFFFF) & !0xFFFF);
+    let heap = (HEAP64_EXTRA_BASE as u64, HEAP64_EXTRA_BASE as u64 + HEAP64_EXTRA_SIZE as u64);
+    let fits = low >= SEPARATE_BASE && end <= SENTINEL_BASE as u64 && (end <= heap.0 || low as u64 >= heap.1);
+    (fits && size_of_image != 0).then_some(low)
+}
+
 /// Parsed PE32 image. The original bytes are retained so the caller can map
 /// sections into emulator memory without re-reading the file. They are
 /// shared, not copied: every Firefox process loads its 180 MB xul.dll
@@ -254,15 +276,22 @@ impl PeImage {
         };
         // The emulated address space is 32 bits wide: a 64-bit image linked
         // above it is loaded low, where 32-bit programs go.
+        let is_dll = read_u16(&bytes, coff + 18)? & 0x2000 != 0;
         let image_base = match u32::try_from(preferred_base) {
             Ok(base) => base,
             // (So can one with no code: a DLL of resources only, such as the
             // .NET runtime's mscorrc.dll, holds RVAs alone.)
-            Err(_) if relocations.is_some() || read_u32(&bytes, optional + 16)? == 0 => {
-                let is_dll = read_u16(&bytes, coff + 18)? & 0x2000 != 0;
+            Err(_) if relocations.is_some() || entry_rva == 0 => {
                 if is_dll { 0x1000_0000 } else { 0x0040_0000 }
             }
-            Err(_) => return Err(PeError::UnsupportedOptionalHeader(magic)),
+            // A program linked without relocations (MinGW's, such as VLC's
+            // vlc-cache-gen.exe at 0x1_4000_0000) can only run where it was
+            // linked: it is mapped there and at the low address that base
+            // cut to 32 bits gives (#129; see `high_alias`).
+            Err(_) => match high_alias(machine, is_dll, preferred_base, size_of_image) {
+                Some(low) => low,
+                None => return Err(PeError::UnsupportedOptionalHeader(magic)),
+            },
         };
 
         let section_table = optional + optional_size;
@@ -391,6 +420,25 @@ impl PeImage {
 
     pub fn entry_va(&self) -> u32 {
         self.image_base.wrapping_add(self.entry_rva)
+    }
+
+    /// Where a program linked without relocations above 4 GiB runs: its
+    /// preferred base, where it is mapped as well as at `image_base` (the
+    /// same memory; see [`high_alias`]). None for every other image, which
+    /// is mapped once, at `image_base`.
+    pub fn high_base(&self) -> Option<u64> {
+        (self.is64
+            && self.relocations.is_none()
+            && self.entry_rva != 0
+            && self.preferred_base > u32::MAX as u64
+            && self.image_base as u64 == self.preferred_base & 0xFFFF_FFFF)
+            .then_some(self.preferred_base)
+    }
+
+    /// Where the image's entry point is: at its preferred base above 4 GiB
+    /// for an image mapped there ([`PeImage::high_base`]).
+    pub fn start_va(&self) -> u64 {
+        self.high_base().unwrap_or(self.image_base as u64) + self.entry_rva as u64
     }
 
     /// A .NET assembly of IL only (its CLR header has
@@ -741,6 +789,61 @@ mod tests {
         // With code to run (an entry point) it would need them.
         file[0x58 + 16..0x58 + 20].copy_from_slice(&0x1000u32.to_le_bytes());
         assert!(PeImage::parse(file).is_err());
+    }
+
+    /// A 64-bit program (or DLL) with code, linked at `base`, with no
+    /// relocations (MinGW's `IMAGE_FILE_RELOCS_STRIPPED`).
+    fn unrelocatable(dll: bool, base: u64) -> Vec<u8> {
+        let mut file = testing::pe(true, dll, &[], &[]);
+        file[0x58 + 24..0x58 + 32].copy_from_slice(&base.to_le_bytes());
+        file[0x58 + 16..0x58 + 20].copy_from_slice(&0x1000u32.to_le_bytes());
+        file
+    }
+
+    #[test]
+    fn a_64_bit_program_without_relocations_runs_at_its_base_above_4_gib() {
+        // #129: VLC's vlc-cache-gen.exe (MinGW), ImageBase 0x1_4000_0000
+        // and no .reloc: mapped there, and at 0x4000_0000 for the system.
+        let image = PeImage::parse(unrelocatable(false, 0x1_4000_0000)).expect("it loads");
+        assert_eq!(image.relocations, None);
+        assert_eq!(image.image_base, 0x4000_0000, "the low view: the base cut to 32 bits");
+        assert_eq!(image.high_base(), Some(0x1_4000_0000));
+        assert_eq!(image.start_va(), 0x1_4000_1000, "it starts where it was linked");
+        assert_eq!(image.entry_va(), 0x4000_1000);
+        // Mapped as linked: nothing moved, the header keeps its base.
+        let memory = crate::kernel::loader::map_image("vlc-cache-gen.exe", &image).unwrap();
+        assert_eq!(&memory[0x58 + 24..0x58 + 32], &0x1_4000_0000u64.to_le_bytes());
+        let loaded = crate::kernel::loader::load(vec![("vlc-cache-gen.exe".into(), image)], &crate::kernel::syscall::GenuineFirst).unwrap();
+        assert_eq!(loaded.modules[0].image.image_base, 0x4000_0000, "the loader keeps it there");
+
+        // Relocatable programs and those with nothing to run load low, once.
+        let relocatable = PeImage::parse(testing::pe(true, false, &[], &[])).unwrap();
+        assert_eq!(relocatable.high_base(), None);
+        assert_eq!(relocatable.start_va(), relocatable.entry_va() as u64);
+
+        // A DLL without relocations still does not load (none is known).
+        assert!(PeImage::parse(unrelocatable(true, 0x1_8000_0000)).is_err());
+    }
+
+    #[test]
+    fn the_low_view_of_a_program_mapped_above_4_gib_must_fit_the_64_bit_layout() {
+        const X64: u16 = IMAGE_FILE_MACHINE_AMD64;
+        assert_eq!(high_alias(X64, false, 0x1_4000_0000, 0x5_C000), Some(0x4000_0000));
+        assert_eq!(high_alias(X64, false, 0x1_2000_0000, 0x1000), Some(0x2000_0000));
+        // On the larger heap (0x5000_0000), or reaching it.
+        assert_eq!(high_alias(X64, false, 0x1_5000_0000, 0x1000), None);
+        assert_eq!(high_alias(X64, false, 0x1_4000_0000, 0x1000_0001), None);
+        // Low (stack, heap, the DLLs' window), at 0, or up at the
+        // sentinel, the thread blocks and NTDLL.
+        assert_eq!(high_alias(X64, false, 0x4_0000_0000, 0x1000), None);
+        assert_eq!(high_alias(X64, false, 0x1_0040_0000, 0x1000), None);
+        assert_eq!(high_alias(X64, false, 0x1_6FFF_0000, 0x1000), None);
+        assert_eq!(high_alias(X64, false, 0x1_FFF0_0000, 0x1000), None);
+        // Not on a 64 KiB boundary; a DLL; ARM64; below 4 GiB.
+        assert_eq!(high_alias(X64, false, 0x1_4000_1000, 0x1000), None);
+        assert_eq!(high_alias(X64, true, 0x1_4000_0000, 0x1000), None);
+        assert_eq!(high_alias(IMAGE_FILE_MACHINE_ARM64, false, 0x1_4000_0000, 0x1000), None);
+        assert_eq!(high_alias(X64, false, 0x4000_0000, 0x1000), None);
     }
 
     #[test]
