@@ -88,6 +88,13 @@ pub struct State {
     pub inet: crate::win32::inet::handles::Handles,
 }
 
+/// IP Helper, DNS and WinHTTP's proxy functions (`iphlp`, `net`,
+/// `winhttp`), for the 32-bit programs' list (`NT6_FOR_32_BIT`): they write
+/// their results in the process's layout (`GuestMemory::ptr_size`).
+pub fn is_network_function(name: &str) -> bool {
+    net::arg_count(name).is_some() || iphlp::arg_count(name).is_some() || winhttp::arg_count(name).is_some()
+}
+
 pub fn arg_count(name: &str) -> Option<usize> {
     process::arg_count(name)
         .or_else(|| geo::arg_count(name))
@@ -251,6 +258,23 @@ pub(crate) mod testing {
 
     pub fn last_error(ctx: &ApiContext) -> u32 {
         ctx.shared.borrow().last_error
+    }
+
+    /// A 32-bit process's context and memory.
+    pub fn x86() -> (ApiContext, Sparse) {
+        (ApiContext::default(), Sparse::new(4))
+    }
+
+    /// A 32-bit program's call of `name` in `dll`, as its import makes it:
+    /// through the system call interface, the arguments on its stack.
+    pub fn call32(ctx: &ApiContext, memory: &mut Sparse, dll: &str, name: &str, args: &[u32]) -> u64 {
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        let import = ImportName::ByName(name.into());
+        let count = SystemCalls::arg_count(ctx, dll, &import).unwrap_or_else(|| panic!("{name}: no 32-bit implementation"));
+        assert_eq!(count, args.len(), "{name}'s stack arguments");
+        SystemCalls::call(ctx, memory, dll, &import, &Args::narrow(args), 0)
+            .map(|outcome| u64::from(outcome.value))
+            .unwrap_or_else(|| panic!("{name}: not handled for 32-bit programs"))
     }
 
     pub fn wide(text: &str) -> Vec<u8> {

@@ -432,6 +432,53 @@ mod tests {
         }
     }
 
+    /// What 32-bit programs get of IP Helper, DNS and WinHTTP's proxy
+    /// functions: the same answers, in their layouts (#40).
+    #[test]
+    fn programs_of_32_bits_reach_the_network_functions() {
+        use super::super::testing::{call32, x86};
+        let _drive = netcfg::tests::Drive::new("iphlp32");
+        netcfg::set_test_cards(Some(vec![qemu()]));
+        let (ctx, mut m) = x86();
+        // GetAdaptersInfo and GetNetworkParams ask for room first: the
+        // 32-bit sizes (648 bytes an adapter).
+        let _ = m.write_u32(0xC000, 0);
+        assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "GetAdaptersInfo", &[0, 0xC000]), ERROR_BUFFER_OVERFLOW);
+        assert_eq!(m.read_u32(0xC000), Some(648));
+        assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "GetAdaptersInfo", &[0xD000, 0xC000]), NO_ERROR);
+        assert_eq!(cstr(&m.read_bytes(0xD000 + 428 + 4, 16).unwrap()), "10.0.2.15");
+        let _ = m.write_u32(0xC000, 0);
+        assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "GetNetworkParams", &[0, 0xC000]), ERROR_BUFFER_OVERFLOW);
+        assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "GetNetworkParams", &[0x10000, 0xC000]), NO_ERROR);
+        assert_eq!(crate::win32::read_cstr(&mut m, 0x10000), b"OTW");
+        // The identifiers and the best interface.
+        assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "ConvertInterfaceIndexToLuid", &[2, 0x100]), NO_ERROR);
+        assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "ConvertInterfaceLuidToIndex", &[0x100, 0x200]), NO_ERROR);
+        assert_eq!(m.read_u32(0x200), Some(2));
+        assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "GetBestInterface", &[u32::from_be_bytes([8, 8, 8, 8]).to_be(), 0xB000]), NO_ERROR);
+        assert_eq!(m.read_u32(0xB000), Some(2));
+        // GetAdaptersAddresses: its 32-bit layout (376 bytes an adapter
+        // before the addresses it points to).
+        let _ = m.write_u32(0xC100, 0);
+        assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "GetAdaptersAddresses", &[2, 0, 0, 0, 0xC100]), ERROR_BUFFER_OVERFLOW);
+        assert!(m.read_u32(0xC100).unwrap() >= 376);
+        // DnsQuery's records, with 4-byte pointers.
+        let _ = m.write_bytes(0x100, b"127.0.0.1\0");
+        assert_eq!(call32(&ctx, &mut m, "DNSAPI.dll", "DnsQuery_A", &[0x100, 1, 0, 0, 0x300, 0]), NO_ERROR);
+        let record = m.read_u32(0x300).unwrap();
+        assert_ne!(record, 0);
+        assert_eq!(m.read_u32(record), Some(0), "the only record");
+        assert_eq!(m.read_bytes(record + 24, 4).unwrap(), [127, 0, 0, 1]);
+        assert_eq!(call32(&ctx, &mut m, "DNSAPI.dll", "DnsRecordListFree", &[record, 1]), 0);
+        // WinHTTP's proxy: WINHTTP_PROXY_INFO has 4-byte pointers.
+        assert_eq!(call32(&ctx, &mut m, "WINHTTP.dll", "WinHttpGetDefaultProxyConfiguration", &[0x400]), 1);
+        assert_eq!(m.read_u32(0x400), Some(1), "no proxy");
+        assert_eq!((m.read_u32(0x404), m.read_u32(0x408)), (Some(0), Some(0)));
+        // The cards' lack of an address.
+        netcfg::set_test_cards(Some(vec![]));
+        assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "GetAdaptersInfo", &[0xD000, 0xC000]), ERROR_NO_DATA);
+    }
+
     fn cstr(bytes: &[u8]) -> String {
         String::from_utf8_lossy(bytes.split(|&b| b == 0).next().unwrap()).into_owned()
     }
