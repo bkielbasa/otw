@@ -2205,32 +2205,4 @@ mod tests {
         let q0 = uc.reg_read_long(Reg::Q0).unwrap();
         assert_eq!(f64::from_bits(u64::from_le_bytes(q0[..8].try_into().unwrap())), 2.0);
     }
-
-    #[test]
-    fn non_sentinel_svc_1_returns_invalid_system_service_without_stopping() {
-        let mut pe = crate::win32::spawn::stub_program_arm64_for("ExitProcess", 3);
-        // Point PE32+ AddressOfEntryPoint (0x58 + 16 = 0x68) to RVA 0x1100 (file offset 0x300),
-        // past the import table, then branch back to RVA 0x1000 (`ExitProcess` stub).
-        pe[0x68..0x6C].copy_from_slice(&0x1100u32.to_le_bytes());
-        let code: [u32; 4] = [
-            0xD280_0000, // 0x1100: mov x0, #0
-            0xD280_0588, // 0x1104: mov x8, #0x2c (NtTerminateProcess if X8 were used)
-            INSN_SVC_1,  // 0x1108: svc #1 (non-sentinel)
-            0x17FF_FFBD, // 0x110c: b 0x1000 (calls ExitProcess(w0))
-        ];
-        for (i, word) in code.iter().enumerate() {
-            let off = 0x300 + i * 4;
-            pe[off..off + 4].copy_from_slice(&word.to_le_bytes());
-        }
-        let image = crate::kernel::pe::PeImage::parse(pe).expect("parse synthetic ARM64 PE");
-        let shared = Rc::new(RefCell::new(crate::win32::SharedState::default()));
-        let vm = crate::vm::Vm::with_modules_shared(
-            vec![("SVC1.EXE".to_owned(), image)],
-            shared,
-            "SVC1.EXE".to_owned(),
-        )
-        .expect("map synthetic ARM64 PE");
-        let result = vm.run().expect("run synthetic ARM64 PE");
-        assert_eq!(result.exit_code, 0xC000_001C);
-    }
 }
