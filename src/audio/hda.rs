@@ -3,7 +3,8 @@
 //! commands ("verbs") and their encoding, the controller's registers and
 //! buffer descriptors, finding a codec's widgets and a path from a
 //! converter (DAC) to an output pin, and the commands that set that path up
-//! to play a stream.
+//! to play a stream; and the other way, a path from an input pin (line in,
+//! microphone) to a converter (ADC) and the commands that make it record.
 //!
 //! The specification is Intel's "High Definition Audio Specification"
 //! revision 1.0a. A codec is a tree of nodes: the root (node 0), its
@@ -56,6 +57,16 @@ pub mod sd {
 
     pub const CTL_RESET: u32 = 1 << 0;
     pub const CTL_RUN: u32 = 1 << 1;
+}
+
+/// Where input stream descriptor `index` starts: the first ones.
+pub fn input_stream(index: u32) -> u32 {
+    0x80 + index * 0x20
+}
+
+/// How many input streams the controller has (GCAP bits 8..12).
+pub fn input_streams(gcap: u16) -> u32 {
+    (gcap >> 8 & 0xF) as u32
 }
 
 /// Where output stream descriptor `index` starts: after the input
@@ -221,6 +232,8 @@ pub enum Device {
     Speaker,
     Headphones,
     LineOut,
+    LineIn,
+    Microphone,
     Other,
 }
 
@@ -256,11 +269,17 @@ impl Widget {
     pub fn is_output_pin(&self) -> bool {
         self.kind() == Kind::Pin && self.pin_caps & 1 << 4 != 0 && self.config >> 30 != 1
     }
+    /// A pin that can take an input (and is wired to something).
+    pub fn is_input_pin(&self) -> bool {
+        self.kind() == Kind::Pin && self.pin_caps & 1 << 5 != 0 && self.config >> 30 != 1
+    }
     pub fn device(&self) -> Device {
         match self.config >> 20 & 0xF {
             0 => Device::LineOut,
             1 => Device::Speaker,
             2 => Device::Headphones,
+            8 => Device::LineIn,
+            0xA => Device::Microphone,
             _ => Device::Other,
         }
     }
@@ -376,6 +395,89 @@ impl Codec {
             paths = next;
         }
         None
+    }
+
+    /// A path from the ADC `adc` back to an input pin (the ADC first, the
+    /// pin last), the shortest, through mixers and selectors: line ins
+    /// before microphones before other inputs.
+    fn path_to_input(&self, adc: u8) -> Option<Vec<u8>> {
+        let mut paths = vec![vec![adc]];
+        let mut found: Vec<Vec<u8>> = Vec::new();
+        for _ in 0..6 {
+            let mut next = Vec::new();
+            for path in paths {
+                let last = self.widget(*path.last()?)?;
+                for &source in &last.connections {
+                    let Some(widget) = self.widget(source) else { continue };
+                    if path.contains(&source) {
+                        continue;
+                    }
+                    let mut longer = path.clone();
+                    longer.push(source);
+                    if widget.is_input_pin() {
+                        found.push(longer);
+                    } else if matches!(widget.kind(), Kind::Mixer | Kind::Selector) {
+                        next.push(longer);
+                    }
+                }
+            }
+            if !found.is_empty() || next.is_empty() {
+                break;
+            }
+            paths = next;
+        }
+        found.into_iter().min_by_key(|path| path.last().and_then(|&pin| self.widget(pin)).map(Widget::device))
+    }
+
+    /// The path to record from: an ADC and the input pin it takes from,
+    /// a line in rather than a microphone where there is a choice.
+    pub fn input_path(&self) -> Option<Vec<u8>> {
+        let adcs: Vec<u8> = self.widgets.iter().filter(|w| w.kind() == Kind::Input).map(|w| w.node).collect();
+        let paths: Vec<Vec<u8>> = adcs.into_iter().filter_map(|adc| self.path_to_input(adc)).collect();
+        paths.into_iter().min_by_key(|path| (path.last().and_then(|&pin| self.widget(pin)).map(Widget::device), path.len()))
+    }
+
+    /// The commands that make `path` (an ADC back to a pin) record into
+    /// stream `stream` (its format word `format`): the ADC given the
+    /// stream, the amplifiers on the way unmuted at 0 dB, selectors
+    /// switched to the path, the pin's input on.
+    pub fn record_commands(&self, path: &[u8], stream: u8, format: u16) -> Vec<u32> {
+        let a = self.address;
+        let mut commands = vec![command(a, self.afg, verb::SET_POWER_STATE, 0)];
+        for (position, &node) in path.iter().enumerate() {
+            let Some(widget) = self.widget(node) else { continue };
+            // The input this widget takes from the next node on the path.
+            let input = path.get(position + 1).and_then(|next| widget.connections.iter().position(|c| c == next));
+            if widget.has_power_control() {
+                commands.push(command(a, node, verb::SET_POWER_STATE, 0));
+            }
+            if let Some(input) = input {
+                if widget.kind() != Kind::Mixer && widget.connections.len() > 1 {
+                    commands.push(command(a, node, verb::SET_CONNECTION_SELECT, input as u8));
+                }
+                if widget.has_in_amp() {
+                    commands.push(command16(a, node, verb::SET_AMP_GAIN_MUTE, amp_payload(false, input as u8, zero_db(widget.amp_in), false)));
+                }
+            }
+            if widget.has_out_amp() && widget.kind() != Kind::Pin {
+                commands.push(command16(a, node, verb::SET_AMP_GAIN_MUTE, amp_payload(true, 0, zero_db(widget.amp_out), false)));
+            }
+            match widget.kind() {
+                Kind::Input => {
+                    commands.push(command16(a, node, verb::SET_CONVERTER_FORMAT, format));
+                    commands.push(command(a, node, verb::SET_CHANNEL_STREAM, stream << 4));
+                }
+                Kind::Pin => {
+                    // Input enable.
+                    commands.push(command(a, node, verb::SET_PIN_CONTROL, 0x20));
+                    if widget.has_in_amp() {
+                        commands.push(command16(a, node, verb::SET_AMP_GAIN_MUTE, amp_payload(false, 0, zero_db(widget.amp_in), false)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        commands
     }
 
     /// The paths to play through: from each output pin that has one to a
@@ -631,6 +733,56 @@ mod tests {
         let formats = commands.iter().filter(|&&c| c == command16(0, 2, verb::SET_CONVERTER_FORMAT, 0x0011)).count();
         assert_eq!(formats, 1);
         assert!(commands.contains(&command(0, 2, verb::SET_CHANNEL_STREAM, 0x30)));
+    }
+
+    #[test]
+    fn the_duplex_codec_records_from_its_line_in() {
+        let mut fake = duplex();
+        // QEMU's input pin is a line in; its ADC has an input amplifier.
+        fake.nodes.insert(5, (0x0040_0000, 1 << 5, 0x0081_0020, vec![]));
+        fake.nodes.insert(4, (0x0010_0101 | 1 << 1, 0, 0, vec![5]));
+        let codec = discover(0, |c| fake.answer(c)).unwrap();
+        assert!(codec.widget(5).unwrap().is_input_pin());
+        assert_eq!(codec.widget(5).unwrap().device(), Device::LineIn);
+        assert!(!codec.widget(3).unwrap().is_input_pin());
+        let path = codec.input_path().expect("a path");
+        assert_eq!(path, vec![4, 5]);
+        assert_eq!(
+            codec.record_commands(&path, 2, 0x0011),
+            vec![
+                command(0, 1, verb::SET_POWER_STATE, 0),
+                command16(0, 4, verb::SET_AMP_GAIN_MUTE, 0x704A), // the ADC's input 0, unmuted at 0 dB
+                command16(0, 4, verb::SET_CONVERTER_FORMAT, 0x0011),
+                command(0, 4, verb::SET_CHANNEL_STREAM, 0x20),
+                command(0, 5, verb::SET_PIN_CONTROL, 0x20),
+            ]
+        );
+        assert_eq!((input_streams(0x4401), input_stream(0), input_stream(3)), (4, 0x80, 0xE0));
+    }
+
+    #[test]
+    fn a_line_in_through_a_selector_is_chosen_over_the_microphone() {
+        // ADC 0x08 takes a selector 0x23 choosing between a microphone
+        // (0x18) and a line in (0x1A); ADC 0x09 takes the microphone only.
+        let nodes = HashMap::from([
+            (0x08, (0x0010_0101, 0, 0, vec![0x23])),
+            (0x09, (0x0010_0101, 0, 0, vec![0x18])),
+            (0x23, (SELECTOR, 0, 0, vec![0x18, 0x1A])),
+            (0x18, (0x0040_0000, 1 << 5, 0x04A1_1030, vec![])),
+            (0x1A, (0x0040_0000, 1 << 5, 0x0181_3040, vec![])),
+            (0x14, (PIN, PIN_OUT, 0x9017_0110, vec![0x0C])),
+            (0x0C, (DAC, 0, 0, vec![])),
+        ]);
+        let mut fake = FakeCodec { nodes, afg_amp: 0x0003_2727, sent: Vec::new() };
+        let codec = discover(0, |c| fake.answer(c)).unwrap();
+        let path = codec.input_path().unwrap();
+        assert_eq!(path, vec![0x08, 0x23, 0x1A]);
+        let commands = codec.record_commands(&path, 1, 0x0011);
+        // The selector switched to the line in (its second input).
+        assert!(commands.contains(&command(0, 0x23, verb::SET_CONNECTION_SELECT, 1)));
+        // A codec with no input pin has nothing to record from.
+        let mut fake = laptop();
+        assert_eq!(discover(0, |c| fake.answer(c)).unwrap().input_path(), None);
     }
 
     #[test]

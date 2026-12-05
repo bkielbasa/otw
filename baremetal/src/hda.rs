@@ -6,6 +6,12 @@
 //! pieces (a buffer descriptor list). A task of its own then keeps the
 //! buffer filled from the system's mixer a little ahead of where the
 //! controller plays (its link position), polled: no interrupts.
+//!
+//! Where the codec has an input (a line in or microphone, through an
+//! ADC: QEMU's hda-duplex has a line in), an input stream records into a
+//! cyclic buffer of its own, and the same task hands what the controller
+//! has written (up to its link position) to the system's recorder
+//! (`otw_vm::audio::input`), which programs record from.
 
 use alloc::vec::Vec;
 
@@ -22,8 +28,9 @@ const PIECES: usize = 8;
 const FRAME: usize = 4;
 /// How far ahead of the controller the buffer is kept filled: 30 ms.
 const AHEAD: usize = 1440 * FRAME;
-/// The stream's number (its tag on the link): any of 1–15.
+/// The streams' numbers (their tags on the link): any of 1–15.
 const STREAM: u8 = 1;
+const INPUT_STREAM: u8 = 2;
 
 struct Controller {
     regs: Registers,
@@ -126,32 +133,39 @@ struct Output {
     write: usize,
 }
 
+/// Set up stream descriptor `at` on a cyclic buffer of `PIECES` pieces
+/// with stream number `tag`, and start it: the buffer and its list.
+fn start_stream(regs: Registers, at: u32, format: u16, tag: u8) -> (DmaBuffer, DmaBuffer) {
+    // Reset the stream descriptor.
+    regs.w8(at + sd::CTL, sd::CTL_RESET as u8);
+    wait_for(10_000, || regs.r8(at + sd::CTL) & 1 != 0);
+    regs.w8(at + sd::CTL, 0);
+    wait_for(10_000, || regs.r8(at + sd::CTL) & 1 == 0);
+    let ring = DmaBuffer::new(RING);
+    let list = DmaBuffer::new(PIECES * 16);
+    let piece = RING / PIECES;
+    for i in 0..PIECES {
+        let entry = hda::bdl_entry(ring.address() + (i * piece) as u64, piece as u32, false);
+        unsafe { core::ptr::copy_nonoverlapping(entry.as_ptr(), list.pointer.add(i * 16), 16) };
+    }
+    regs.w32(at + sd::BDPL, list.address() as u32);
+    regs.w32(at + sd::BDPU, (list.address() >> 32) as u32);
+    regs.w32(at + sd::CBL, RING as u32);
+    regs.w16(at + sd::LVI, (PIECES - 1) as u16);
+    regs.w16(at + sd::FMT, format);
+    // The stream number in the top half of the control's third byte.
+    regs.w8(at + sd::CTL + 2, tag << 4);
+    crate::arch::dma_wmb();
+    regs.w8(at + sd::CTL, sd::CTL_RUN as u8);
+    (ring, list)
+}
+
 impl Output {
     fn start(regs: Registers, at: u32, format: u16) -> Self {
-        // Reset the stream descriptor.
-        regs.w8(at + sd::CTL, sd::CTL_RESET as u8);
-        wait_for(10_000, || regs.r8(at + sd::CTL) & 1 != 0);
-        regs.w8(at + sd::CTL, 0);
-        wait_for(10_000, || regs.r8(at + sd::CTL) & 1 == 0);
-        let ring = DmaBuffer::new(RING);
-        let list = DmaBuffer::new(PIECES * 16);
-        let piece = RING / PIECES;
-        for i in 0..PIECES {
-            let entry = hda::bdl_entry(ring.address() + (i * piece) as u64, piece as u32, false);
-            unsafe { core::ptr::copy_nonoverlapping(entry.as_ptr(), list.pointer.add(i * 16), 16) };
-        }
-        regs.w32(at + sd::BDPL, list.address() as u32);
-        regs.w32(at + sd::BDPU, (list.address() >> 32) as u32);
-        regs.w32(at + sd::CBL, RING as u32);
-        regs.w16(at + sd::LVI, (PIECES - 1) as u16);
-        regs.w16(at + sd::FMT, format);
-        // The stream number in the top half of the control's third byte.
-        regs.w8(at + sd::CTL + 2, STREAM << 4);
-        // Silence to start with, as far ahead as the buffer is kept.
-        let output = Self { regs, at, ring, _list: list, write: AHEAD };
-        crate::arch::dma_wmb();
-        regs.w8(at + sd::CTL, sd::CTL_RUN as u8);
-        output
+        // Silence to start with (the buffer is zeroed), as far ahead as
+        // the buffer is kept.
+        let (ring, list) = start_stream(regs, at, format, STREAM);
+        Self { regs, at, ring, _list: list, write: AHEAD }
     }
 
     /// Where the controller is playing, in the ring.
@@ -185,6 +199,49 @@ impl Output {
         }
         crate::arch::dma_wmb();
         self.write = (self.write + need) % RING;
+    }
+}
+
+/// An input stream recording into its cyclic buffer.
+struct Input {
+    regs: Registers,
+    at: u32,
+    ring: DmaBuffer,
+    _list: DmaBuffer,
+    /// Where in the ring the next frames to hand on are.
+    read: usize,
+    /// Frames handed to the recorder, for the log.
+    taken: u64,
+}
+
+impl Input {
+    fn start(regs: Registers, at: u32, format: u16) -> Self {
+        let (ring, list) = start_stream(regs, at, format, INPUT_STREAM);
+        Self { regs, at, ring, _list: list, read: 0, taken: 0 }
+    }
+
+    /// Hand what the controller has written since the last time to the
+    /// recorder.
+    fn drain(&mut self, samples: &mut Vec<i16>) {
+        let written = self.regs.r32(self.at + sd::LPIB) as usize % RING / FRAME * FRAME;
+        let count = (written + RING - self.read) % RING;
+        if count == 0 {
+            return;
+        }
+        crate::arch::dma_rmb();
+        samples.clear();
+        let mut at = self.read;
+        let mut left = count;
+        while left > 0 {
+            let n = left.min(RING - at);
+            let piece = unsafe { core::slice::from_raw_parts(self.ring.pointer.add(at) as *const i16, n / 2) };
+            samples.extend_from_slice(piece);
+            at = (at + n) % RING;
+            left -= n;
+        }
+        self.read = written;
+        self.taken += (count / FRAME) as u64;
+        otw_vm::audio::input::with(|recorder| recorder.push_i16(samples));
     }
 }
 
@@ -230,18 +287,45 @@ pub fn start(devices: &[pci::Device]) -> bool {
         }
         let output = Output::start(regs, hda::output_stream(gcap, 0), format);
         otw_vm::audio::mixer::with(|mixer| mixer.attach_hardware("HD Audio"));
-        sched::spawn(move || run(controller, output));
+        // Recording, where the codec has an input and the controller an
+        // input stream.
+        let mut input = None;
+        match codec.input_path() {
+            Some(path) if hda::input_streams(gcap) > 0 => {
+                log!("OTW kernel: HD Audio: recording from {path:?}");
+                for command in codec.record_commands(&path, INPUT_STREAM, format) {
+                    if controller.send(command).is_none() {
+                        log!("OTW kernel: HD Audio: command {command:#010x} got no response");
+                    }
+                }
+                input = Some(Input::start(regs, hda::input_stream(0), format));
+                otw_vm::audio::input::with(|recorder| recorder.attach_hardware("HD Audio"));
+            }
+            _ => log!("OTW kernel: HD Audio: no input to record from"),
+        }
+        sched::spawn(move || run(controller, output, input));
         return true;
     }
     false
 }
 
-/// The task: keep the buffer filled.
-fn run(controller: Controller, mut output: Output) {
+/// The task: keep the output buffer filled, and hand on what the input
+/// recorded.
+fn run(controller: Controller, mut output: Output, mut input: Option<Input>) {
     let _keep = controller;
     let mut samples = Vec::with_capacity(AHEAD / 2);
+    let mut recorded = Vec::with_capacity(RING / 2);
+    let mut logged = false;
     loop {
         output.fill(&mut samples);
+        if let Some(input) = input.as_mut() {
+            input.drain(&mut recorded);
+            // Once, that the input moves: what a bare-metal check looks for.
+            if !logged && input.taken >= otw_vm::audio::mixer::RATE as u64 {
+                logged = true;
+                log!("OTW kernel: HD Audio: the input records ({} frames)", input.taken);
+            }
+        }
         sched::sleep_us(2_000);
     }
 }
