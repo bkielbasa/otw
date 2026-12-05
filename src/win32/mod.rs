@@ -1663,6 +1663,13 @@ impl SystemCalls for ApiContext {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt::call(self, memory, text, &wide);
         }
+        // The Windows Runtime (#133): HSTRINGs, activation, the objects'
+        // methods, each popping its own stack slots.
+        if let Some((text, count)) = name.as_str().and_then(|text| Some((text, winrt::arg_count32(text)?))) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            let outcome = if text.starts_with("WR_") { winrt::call(self, memory, text, &wide) } else { nt::call(self, memory, text, &wide) };
+            return outcome.map(|outcome| ApiOutcome { arg_count: count, ..outcome });
+        }
         if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt6::call(self, memory, text, &wide);
@@ -1981,8 +1988,9 @@ const NT6_FOR_32_BIT: &[&str] = &[
     // processes only), CET, the interrupt clock, memory, the stack,
     // process information; pointer input, window arrangement, input
     // scopes, the graphics kernel's statistics, the MTA's usage; dumps.
-    // (Not BaseThreadInitThunk, which is x64 code, nor
-    // DllGetActivationFactory, whose WinRT objects are 64-bit ones.)
+    // Where threads start (its x86 code, `native`, #133) and WinRT
+    // activation (`winrt`'s objects in the process's pointer size).
+    "BaseThreadInitThunk", "DllGetActivationFactory",
     "GetCurrentPackageId", "GetCurrentPackageFamilyName", "GetCurrentPackagePath", "GetCurrentPackageInfo",
     "ApiSetQueryApiSetPresence", "ApiSetQueryApiSetPresenceEx", "IsApiSetImplemented",
     "SetProcessDEPPolicy", "GetProcessDEPPolicy", "GetSystemDEPPolicy", "IsUserCetAvailableInEnvironment",
@@ -2038,6 +2046,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
         return nt::arg_count(text);
+    }
+    if let Some(count) = name.as_str().and_then(winrt::arg_count32) {
+        return Some(count);
     }
     if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text)) {
         return nt6::arg_count(text);

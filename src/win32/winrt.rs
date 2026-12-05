@@ -7,7 +7,10 @@
 //! `ActivateInstance` gives a UISettings object answering IUISettings,
 //! IUISettings2 and IUISettings3 (`GetColorValue`: a light theme with
 //! Windows' default blue accent). Other classes stay unregistered.
-//! 64-bit programs only (WinRT came with Windows 8, for 64-bit Qt 6).
+//! For 64-bit programs and 32-bit ones (#133): the objects' vtables and
+//! interface pointers are the process's pointer size, and 32-bit callers'
+//! methods are `stdcall`, each taking its own number of stack slots
+//! (`arg_count32`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -89,6 +92,31 @@ pub fn arg_count(name: &str) -> Option<usize> {
     name.starts_with("WR_").then_some(4)
 }
 
+/// The stack slots (4 bytes each, `this` first) a 32-bit caller passes to
+/// a method (`WR_...`) or to one of the Windows Runtime's functions OTW
+/// answers 32-bit programs for (`stdcall`: the callee pops them).
+pub fn arg_count32(name: &str) -> Option<usize> {
+    if let Some(rest) = name.strip_prefix("WR_") {
+        let (_, method) = rest.split_once('_')?;
+        return Some(match method {
+            "AddRef" | "Release" => 1,
+            "QueryInterface" | "GetIids" | "UIElementColor" | "GetColorValue" => 3,
+            // (this, handler, &token); (this, token: an INT64 by value).
+            "AddTextScaleFactorChanged" | "AddColorValuesChanged" | "RemoveTextScaleFactorChanged" | "RemoveColorValuesChanged" => 3,
+            // (this, &value): GetRuntimeClassName, GetTrustLevel,
+            // ActivateInstance and the properties.
+            _ => 2,
+        });
+    }
+    Some(match name {
+        "RoInitialize" | "WindowsDeleteString" => 1,
+        "WindowsGetStringRawBuffer" => 2,
+        "RoGetActivationFactory" | "WindowsCreateString" => 3,
+        "WindowsCreateStringReference" => 4,
+        _ => return None,
+    })
+}
+
 /// A GUID's bytes as stored, from its text.
 pub fn guid_bytes(text: &str) -> [u8; 16] {
     let hex: String = text.chars().filter(|c| *c != '-').collect();
@@ -148,9 +176,10 @@ fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
         return table;
     }
     let names: Vec<String> = INSPECTABLE.iter().chain(methods(kind)).map(|m| format!("{}{m}", prefix(kind))).collect();
-    let table = ctx.shared.borrow_mut().heap.alloc(8 * names.len() as u32).unwrap_or(0);
+    let size = memory.ptr_size();
+    let table = ctx.shared.borrow_mut().heap.alloc(size * names.len() as u32).unwrap_or(0);
     for (index, name) in names.iter().enumerate() {
-        let _ = memory.write_u64(table + 8 * index as u32, ctx.builtin_proc(name) as u64);
+        let _ = memory.write_ptr(table + size * index as u32, ctx.builtin_proc(name) as u64);
     }
     ctx.shared.borrow_mut().winrt.vtables.insert(kind, table);
     table
@@ -162,9 +191,10 @@ fn interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, kind: 
         return va;
     }
     let table = vtable(ctx, memory, kind);
-    let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
-    let _ = memory.write_u64(va, table as u64);
-    let _ = memory.write_u64(va + 8, 0);
+    let size = memory.ptr_size();
+    let va = ctx.shared.borrow_mut().heap.alloc(2 * size).unwrap_or(0);
+    let _ = memory.write_ptr(va, table as u64);
+    let _ = memory.write_ptr(va + size, 0);
     let object = if object == 0 { va } else { object };
     let mut shared = ctx.shared.borrow_mut();
     shared.winrt.objects.insert(va, (object, kind));
@@ -174,7 +204,7 @@ fn interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, kind: 
 
 fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u64) {
     if at != 0 {
-        let _ = memory.write_u64(at, value);
+        let _ = memory.write_ptr(at, value);
     }
 }
 
@@ -198,7 +228,8 @@ pub fn activation_factory(ctx: &ApiContext, memory: &mut dyn GuestMemory, class:
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
-    let ok = |value: u64| Some(ApiOutcome::wide(value, 4));
+    let count = if memory.ptr_size() == 8 { 4 } else { arg_count32(name)? };
+    let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let rest = name.strip_prefix("WR_")?;
     let (_, method) = rest.split_once('_')?;
     let this = p(0);
@@ -302,7 +333,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u32(p(1), 5);
             ok(S_OK)
         }
-        // Sizes (two floats), the hand preference (right).
+        // HandPreference_RightHanded (an enum: 32 bits).
+        "HandPreference" => {
+            let _ = memory.write_u32(p(1), 1);
+            ok(S_OK)
+        }
+        // Sizes (two floats).
         _ => {
             let _ = memory.write_u64(p(1), 0);
             ok(S_OK)
@@ -327,6 +363,61 @@ mod tests {
         assert_eq!(settings_interface(&guid_bytes(iid(Kind::Settings3))), Some(Kind::Settings3));
         assert_eq!(settings_interface(&guid_bytes(IINSPECTABLE)), Some(Kind::Settings));
         assert_eq!(settings_interface(&guid_bytes("00000000-0000-0000-0000-000000000001")), None);
+    }
+
+    #[test]
+    fn a_32_bit_program_activates_uisettings_with_32_bit_objects() {
+        // #133: DllGetActivationFactory and the objects' methods for a
+        // 32-bit program: 4-byte vtable entries and interface pointers,
+        // stdcall methods popping their own arguments.
+        use crate::win32::nt6::testing::Sparse;
+        use crate::win32::ImportName;
+        let mut ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        let procs: HashMap<String, u32> = entry_names().into_iter().enumerate().map(|(i, name)| (name, 0x7100_0000 + 4 * i as u32)).collect();
+        ctx.builtin = std::rc::Rc::new(procs);
+        let mut memory = Sparse::new(4);
+        // The class's name, an HSTRING made by WindowsCreateString.
+        let units: Vec<u8> = UI_SETTINGS.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = memory.write_bytes(0x2000, &units);
+        let made = crate::win32::nt::call(&ctx, &mut memory, "WindowsCreateString", &[0x2000, UI_SETTINGS.len() as u64, 0x3000]).unwrap();
+        assert_eq!(made.wide, Some(0));
+        let class = memory.read_u32(0x3000).unwrap();
+        assert_eq!(memory.read_u32(0x3004), Some(0), "a 4-byte HSTRING");
+        assert_eq!(crate::win32::nt::hstring_text(&mut memory, class), UI_SETTINGS);
+        // The DLL's factory.
+        let got = crate::win32::nt6::call(&ctx, &mut memory, "DllGetActivationFactory", &[class as u64, 0x4100]).unwrap();
+        assert_eq!(got.wide, Some(S_OK));
+        let factory = memory.read_u32(0x4100).unwrap();
+        assert_ne!(factory, 0);
+        assert_eq!(memory.read_u32(0x4104), Some(0), "a 4-byte pointer");
+        let vtable = memory.read_u32(factory).unwrap();
+        assert_eq!(memory.read_u32(vtable + 4 * 6), Some(ctx.builtin_proc("WR_Factory_ActivateInstance")));
+        // ActivateInstance(this, &instance): two stack slots.
+        let activated = call(&ctx, &mut memory, "WR_Factory_ActivateInstance", &[factory as u64, 0x4200]).unwrap();
+        assert_eq!((activated.wide, activated.arg_count), (Some(S_OK), 2));
+        let settings = memory.read_u32(0x4200).unwrap();
+        assert_eq!(memory.read_u32(0x4204), Some(0));
+        // QueryInterface(this, iid, &out) for IUISettings3, then
+        // GetColorValue(this, Accent, &color).
+        let _ = memory.write_bytes(0x5000, &guid_bytes(iid(Kind::Settings3)));
+        let asked = call(&ctx, &mut memory, "WR_Settings_QueryInterface", &[settings as u64, 0x5000, 0x5100]).unwrap();
+        assert_eq!((asked.wide, asked.arg_count), (Some(S_OK), 3));
+        let settings3 = memory.read_u32(0x5100).unwrap();
+        let color = call(&ctx, &mut memory, "WR_Settings3_GetColorValue", &[settings3 as u64, 5, 0x5200]).unwrap();
+        assert_eq!(color.arg_count, 3);
+        assert_eq!(memory.read_bytes(0x5200, 4).unwrap(), color_value(5));
+        // AddRef(this); RemoveColorValuesChanged(this, INT64 token).
+        assert_eq!(call(&ctx, &mut memory, "WR_Settings3_AddRef", &[settings3 as u64]).unwrap().arg_count, 1);
+        assert_eq!(call(&ctx, &mut memory, "WR_Settings3_RemoveColorValuesChanged", &[settings3 as u64, 1, 0]).unwrap().arg_count, 3);
+        // HandPreference: RightHanded, 32 bits.
+        let _ = memory.write_u32(0x5304, 0xCCCC_CCCC);
+        call(&ctx, &mut memory, "WR_Settings_HandPreference", &[settings as u64, 0x5300]).unwrap();
+        assert_eq!((memory.read_u32(0x5300), memory.read_u32(0x5304)), (Some(1), Some(0xCCCC_CCCC)));
+        // The subsystem's stack slots for 32-bit callers.
+        for (name, count) in [("WindowsCreateString", 3), ("WindowsCreateStringReference", 4), ("WindowsDeleteString", 1), ("RoGetActivationFactory", 3), ("RoInitialize", 1), ("DllGetActivationFactory", 2), ("WR_Factory_ActivateInstance", 2)] {
+            assert_eq!(crate::win32::arg_count("combase.dll", &ImportName::ByName(name.into())), Some(count), "{name}");
+        }
     }
 
     #[test]
