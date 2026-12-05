@@ -1991,6 +1991,39 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 }
             }
             let registers = memory.registers()?;
+            // As on Windows, through kernel32!BaseThreadInitThunk(FALSE,
+            // start, parameter) (#115, #133), which a program may have
+            // hooked (Firefox's DLL blocklist refuses threads started at
+            // LoadLibrary): it calls the routine and ends the thread.
+            if let Some(thunk) = crate::win32::native::thread_start(ctx, memory) {
+                if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+                    // Whether a program detoured it (its first bytes now
+                    // a jump somewhere else).
+                    let first = memory.read_bytes(thunk, 5).unwrap_or_default();
+                    let hooked = first.first().is_some_and(|&b| b == 0xE9 || b == 0xFF || b == 0x49 || (b == 0x48 && first.get(1) == Some(&0xB8)));
+                    eprintln!("[thread] starts {start:#x}({parameter:#x}) through BaseThreadInitThunk at {thunk:#x}{}: {first:02x?}", if hooked { " (hooked)" } else { "" });
+                }
+                if memory.ptr_size() == 8 {
+                    let mut full = memory.full_registers()?;
+                    full.rip = thunk as u64;
+                    full.gpr[4] = registers.esp as u64; // rsp: the return address
+                    full.gpr[5] = 0; // rbp
+                    full.gpr[1] = 0; // rcx: not the initial thread
+                    full.gpr[2] = start as u64; // rdx
+                    full.gpr[8] = parameter as u64; // r8
+                    memory.request_resume_full(full);
+                } else {
+                    // __fastcall: ECX, EDX, the parameter on the stack.
+                    let _ = memory.write_u32(registers.esp + 4, parameter);
+                    memory.request_resume(crate::win32::Resume {
+                        esp: registers.esp,
+                        ebp: 0,
+                        eip: thunk,
+                        regs: Some([0, 0, 0, start, 0, 0]),
+                    });
+                }
+                return ok(0);
+            }
             // The parameter: on the stack (stdcall), in X0 (ARM64), or in RCX (x64).
             let regs = if memory.is_arm64() {
                 Some([parameter, 0, 0, 0, 0, 0])
@@ -3056,5 +3089,115 @@ mod tests {
             assert_eq!(resume.esp, 0x10_ff00);
             assert_eq!(resume.regs, Some(expected_regs));
         }
+    }
+
+    /// A process's memory as a map, with the registers of one system call.
+    #[derive(Default)]
+    struct Thread {
+        x64: bool,
+        bytes: HashMap<u32, u8>,
+        resumed: Option<crate::win32::Resume>,
+        resumed_full: Option<crate::kernel::memory::FullRegisters>,
+    }
+
+    impl GuestMemory for Thread {
+        fn ptr_size(&self) -> u32 {
+            if self.x64 { 8 } else { 4 }
+        }
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, data: &[u8]) -> Option<()> {
+            for (i, &b) in data.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn map_region(&mut self, preferred: u32, _size: u32) -> Option<u32> {
+            Some(preferred)
+        }
+        fn create_thread(&mut self, _entry: u32, _param: u32, _stack_size: u32) -> Option<u32> {
+            Some(8)
+        }
+        fn registers(&mut self) -> Option<crate::kernel::memory::Registers> {
+            Some(crate::kernel::memory::Registers { esp: 0x10_ff00, ..Default::default() })
+        }
+        fn full_registers(&mut self) -> Option<crate::kernel::memory::FullRegisters> {
+            let mut full = crate::kernel::memory::FullRegisters { rip: 0x7000_0000, ..Default::default() };
+            full.gpr[4] = 0x10_ff00;
+            full.gpr[3] = 0x1234; // rbx: kept
+            Some(full)
+        }
+        fn request_resume(&mut self, resume: crate::win32::Resume) {
+            self.resumed = Some(resume);
+        }
+        fn request_resume_full(&mut self, registers: crate::kernel::memory::FullRegisters) {
+            self.resumed_full = Some(registers);
+        }
+    }
+
+    /// CreateThread(start, parameter), then the new thread's first call.
+    fn start_thread(ctx: &ApiContext, memory: &mut Thread, start: u32, parameter: u32) {
+        assert_ne!(dispatch(ctx, memory, "CreateThread", &[0, 0, start, parameter, 0, 0]).unwrap().value, 0);
+        let token = ctx.shared.borrow().sync.next_start;
+        dispatch(ctx, memory, "OTW_ThreadStart", &[token]).unwrap();
+    }
+
+    fn context(x64: bool, nt: bool) -> ApiContext {
+        let mut ctx = ApiContext::default();
+        ctx.builtin = std::rc::Rc::new([("__dynamic_base".to_owned(), 0x7000_0000)].into_iter().collect());
+        ctx.shared.borrow_mut().x64 = x64;
+        ctx.shared.borrow_mut().needs_nt = nt;
+        ctx
+    }
+
+    #[test]
+    fn x64_threads_start_in_base_thread_init_thunk() {
+        // #115: BaseThreadInitThunk(FALSE, start, parameter) in RCX, RDX,
+        // R8, at the code GetProcAddress gives for it (where Firefox's
+        // DLL blocklist puts its hook), returning to the thread-end thunk.
+        let ctx = context(true, false);
+        let mut memory = Thread { x64: true, ..Default::default() };
+        start_thread(&ctx, &mut memory, 0x0040_2000, 0xCAFE_1234);
+        let full = memory.resumed_full.clone().expect("a resume with every register");
+        assert!(memory.resumed.is_none());
+        let thunk = crate::win32::native::thread_start(&ctx, &mut memory).unwrap();
+        assert_eq!(full.rip, thunk as u64);
+        let got = crate::win32::native::address(&ctx, &mut memory, "kernel32.dll", "BaseThreadInitThunk", || None);
+        assert_eq!(got, Some(thunk), "one copy: GetProcAddress's");
+        assert_eq!((full.gpr[1], full.gpr[2], full.gpr[8]), (0, 0x0040_2000, 0xCAFE_1234));
+        assert_eq!(full.gpr[4], 0x10_ff00, "the stack as the thread was given it");
+        assert_eq!(full.gpr[3], 0x1234);
+        // Its code: x64's, the routine called through RAX.
+        let code = memory.read_bytes(thunk, 12).unwrap();
+        assert_eq!(code[..4], [0x48, 0x83, 0xEC, 0x28]);
+    }
+
+    #[test]
+    fn x86_threads_start_in_base_thread_init_thunk_for_nt_programs() {
+        // #133: __fastcall, ECX = FALSE, EDX = start, the parameter on the
+        // stack above the return address.
+        let ctx = context(false, true);
+        let mut memory = Thread::default();
+        start_thread(&ctx, &mut memory, 0x0040_2000, 0xCAFE_1234);
+        let resume = memory.resumed.expect("a resume");
+        let thunk = crate::win32::native::thread_start(&ctx, &mut memory).unwrap();
+        assert_eq!(resume.eip, thunk);
+        assert_eq!(resume.esp, 0x10_ff00);
+        assert_eq!(resume.regs, Some([0, 0, 0, 0x0040_2000, 0, 0]));
+        assert_eq!(memory.read_u32(0x10_ff04), Some(0xCAFE_1234));
+        assert_eq!(memory.read_bytes(thunk, 5).unwrap(), [0x8B, 0xFF, 0x55, 0x8B, 0xEC], "hot-patchable");
+        assert_eq!(crate::win32::native::address(&ctx, &mut memory, "KERNEL32.dll", "BaseThreadInitThunk", || None), Some(thunk));
+        // A program told Windows 95 starts its threads at their routine.
+        let ctx = context(false, false);
+        let mut memory = Thread::default();
+        start_thread(&ctx, &mut memory, 0x0040_2000, 0xCAFE_1234);
+        let resume = memory.resumed.expect("a resume");
+        assert_eq!((resume.eip, resume.regs), (0x0040_2000, None));
+        assert_eq!(memory.read_u32(0x10_ff04), Some(0xCAFE_1234));
+        assert!(crate::win32::native::thread_start(&ctx, &mut memory).is_none());
     }
 }

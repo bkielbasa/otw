@@ -325,6 +325,24 @@ const BASE_THREAD_INIT_THUNK: &[u8] = &[
     0xE9, 0x00, 0x00, 0x00, 0x00, // jmp BaseThreadInitThunk: ExitThread
 ];
 
+/// BaseThreadInitThunk for a 32-bit process: `__fastcall`, as Windows'
+/// (the initial-thread flag in ECX, the routine in EDX, its parameter on
+/// the stack), starting with the hot-patchable prologue of Windows'
+/// functions (`mov edi, edi; push ebp; mov ebp, esp`: the five bytes a
+/// detour replaces; 32-bit Firefox's DLL blocklist hooks it too). It
+/// calls the routine and goes on to its system call with the result as
+/// the one argument (`nt6::win10::thread_returned`: ExitThread).
+const BASE_THREAD_INIT_THUNK_X86: &[u8] = &[
+    0x8B, 0xFF, // mov edi, edi
+    0x55, // push ebp
+    0x8B, 0xEC, // mov ebp, esp
+    0xFF, 0x75, 0x08, // push dword [ebp + 8] (the parameter)
+    0xFF, 0xD2, // call edx
+    0x50, // push eax (the exit code: the system call's argument)
+    0x50, // push eax (where a call's return address would be)
+    0xE9, 0x00, 0x00, 0x00, 0x00, // jmp BaseThreadInitThunk: ExitThread
+];
+
 /// The code for a KERNEL32 (or NTDLL, or API set) function, by name.
 pub fn kernel_native(name: &str) -> Option<Native> {
     let (code, slow) = match name {
@@ -377,6 +395,9 @@ const CHAR_PREV_W: &[u8] = &[
 /// installers (NSIS) call hundreds of thousands of times, each a system
 /// call otherwise.
 pub fn x86_native(dll: &str, name: &str) -> Option<Native> {
+    if is_kernel_dll(dll) && name == "BaseThreadInitThunk" {
+        return Some(Native { code: BASE_THREAD_INIT_THUNK_X86, slow: true });
+    }
     if !dll.eq_ignore_ascii_case("user32.dll") {
         return None;
     }
@@ -410,13 +431,36 @@ pub fn address<M: crate::win32::GuestMemory + ?Sized>(
 ) -> Option<u32> {
     use crate::kernel::syscall::SystemCalls;
     if memory.ptr_size() != 8 {
-        return crate::win32::jobs::native_address(ctx, memory, dll, name)
-            .or_else(|| crate::win32::msvcrt::native_address(ctx, memory, dll, name));
+        if let Some(at) = crate::win32::jobs::native_address(ctx, memory, dll, name)
+            .or_else(|| crate::win32::msvcrt::native_address(ctx, memory, dll, name))
+        {
+            return Some(at);
+        }
+        // KERNEL32's own code (BaseThreadInitThunk): one copy, where the
+        // threads start and GetProcAddress points (a hook placed there
+        // sees every thread).
+        if !is_kernel_dll(dll) {
+            return None;
+        }
+        let native = ctx.native_x86(dll, &crate::win32::ImportName::ByName(name.into()))?;
+        return place(ctx, memory, name, native, thunk);
     }
     if memory.is_arm64() || ctx.shared.borrow().arm64 {
         return None;
     }
     let native = ctx.native_x64(dll, &crate::win32::ImportName::ByName(name.into()))?;
+    place(ctx, memory, name, native, thunk)
+}
+
+/// `native` written out in the process's page of such code, once (by
+/// `name`), its slow path jumping to the system call `thunk` gives.
+fn place<M: crate::win32::GuestMemory + ?Sized>(
+    ctx: &crate::win32::ApiContext,
+    memory: &mut M,
+    name: &str,
+    native: Native,
+    thunk: impl FnOnce() -> Option<u32>,
+) -> Option<u32> {
     if let Some(&at) = ctx.shared.borrow().ucrt.native.get(name) {
         return Some(at);
     }
@@ -431,6 +475,23 @@ pub fn address<M: crate::win32::GuestMemory + ?Sized>(
     shared.ucrt.native_page = Some((page, (used + native.code.len() as u32 + 15) & !15));
     shared.ucrt.native.insert(name.into(), at);
     Some(at)
+}
+
+/// Where the process's threads start (`SystemCalls::thread_start`):
+/// BaseThreadInitThunk's code, for x64 programs and for 32-bit ones told
+/// an NT 6 or later Windows (where KERNEL32 has the function; a program
+/// told Windows 95 starts its threads as Windows 95 does). ARM64
+/// processes have no ARM64 code for it: their threads start at the
+/// routine.
+pub fn thread_start<M: crate::win32::GuestMemory + ?Sized>(ctx: &crate::win32::ApiContext, memory: &mut M) -> Option<u32> {
+    if memory.is_arm64() || ctx.shared.borrow().arm64 {
+        return None;
+    }
+    if memory.ptr_size() != 8 && crate::win32::unicode::os_version(ctx).major < 6 {
+        return None;
+    }
+    let (dll, name) = ("KERNEL32.dll", "BaseThreadInitThunk");
+    address(ctx, memory, dll, name, || crate::win32::kernel32::dynamic_thunk(ctx, dll, name))
 }
 
 #[cfg(all(test, feature = "emulator"))]
@@ -717,6 +778,38 @@ mod tests {
         // The routine's result goes to the system call (ExitThread).
         assert_eq!(cpu.0.reg_read(Reg::RCX).unwrap(), 42);
         assert_eq!(cpu.0.reg_read(Reg::R9).unwrap() % 16, 8, "the routine is called with the stack aligned");
+    }
+
+    #[test]
+    fn a_32_bit_thread_starts_through_base_thread_init_thunk() {
+        // __fastcall (ECX: initial thread, EDX: routine, the parameter on
+        // the stack); the routine is stdcall: eax = parameter + 1, ret 4.
+        let routine: &[u8] = &[
+            0x8B, 0x44, 0x24, 0x04, // mov eax, [esp + 4]
+            0x40, // inc eax
+            0xC2, 0x04, 0x00, // ret 4
+        ];
+        let mut cpu = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        cpu.mem_map(0, 0x50000, Prot::ALL).unwrap();
+        cpu.mem_write(DATA, routine).unwrap();
+        let native = x86_native("KERNEL32.dll", "BaseThreadInitThunk").unwrap();
+        assert!(native.slow);
+        cpu.mem_write(CODE, &placed(native, CODE, THUNK)).unwrap();
+        let sp = STACK + 0x7F8;
+        cpu.mem_write(sp, &(RETURN as u32).to_le_bytes()).unwrap();
+        cpu.mem_write(sp + 4, &41u32.to_le_bytes()).unwrap();
+        for (reg, value) in [(Reg::ESP, sp), (Reg::ECX, 0), (Reg::EDX, DATA)] {
+            cpu.reg_write(reg, value).unwrap();
+        }
+        let _ = cpu.emu_start(CODE, THUNK, 0, 10_000);
+        assert_eq!(cpu.reg_read(Reg::EIP).unwrap(), THUNK);
+        // The system call (ExitThread) sees the result as its argument,
+        // after a return address's slot, as a stdcall call would.
+        let esp = cpu.reg_read(Reg::ESP).unwrap();
+        let mut arg = [0u8; 4];
+        cpu.mem_read(esp + 4, &mut arg).unwrap();
+        assert_eq!(u32::from_le_bytes(arg), 42);
+        assert!(x86_native("USER32.dll", "BaseThreadInitThunk").is_none());
     }
 }
 

@@ -1959,13 +1959,35 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     runner.space.activate();
     runner.running.borrow_mut().push((runner.first_thread.get(), tib));
     runner.set_thread_block(tib);
-    {
+    let thread_start = {
         // Created suspended: it waits here, loaded, to be resumed.
         let mut memory = NativeMemory { runner: &runner, regs: &mut *regs as *mut UserRegs };
         if let Some(code) = runner.syscalls.starting(&mut memory) {
             // Ended before it ran (its creator gave up on it).
             runner.end(Ended::Terminated(code));
         }
+        runner.syscalls.thread_start(&mut memory)
+    };
+    if let Some(thunk) = thread_start {
+        // As on Windows, the first thread starts in
+        // kernel32!BaseThreadInitThunk(TRUE, entry point, PEB) (#115).
+        let peb = if x64 {
+            runner.read(tib + 0x60, 8).map(|b| u64::from_le_bytes(b[..8].try_into().unwrap_or_default()))
+        } else {
+            runner.read(tib + 0x30, 4).map(|b| u32::from_le_bytes(b[..4].try_into().unwrap_or_default()) as u64)
+        };
+        let first = otw_vm::kernel::syscall::first_thread(x64, top, runner.thread_return, entry, peb.unwrap_or(0));
+        for (va, bytes) in &first.stack {
+            runner.write(*va, bytes);
+        }
+        let mut full = Arch::to_full_registers(&regs);
+        let [rcx, rdx, r8] = first.registers;
+        full.rip = thunk;
+        full.gpr[4] = first.sp;
+        full.gpr[1] = rcx;
+        full.gpr[2] = rdx;
+        full.gpr[8] = r8;
+        Arch::from_full_registers(&mut regs, &full, tib, true);
     }
     let ran = apic::now_us();
     // The program's own DLLs initialise first: DllMain(module,

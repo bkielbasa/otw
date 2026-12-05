@@ -3300,7 +3300,34 @@ fn build<'a>(
 
     let _ = uc.reg_write(Reg::ESP, STACK_TOP as u64);
     let _ = uc.reg_write(Reg::EBP, 0);
-    if let Err(error) = uc.reg_write(Reg::EIP, image.entry_va() as u64) {
+    // As on Windows, the first thread starts in
+    // kernel32!BaseThreadInitThunk(TRUE, entry point, PEB) when the
+    // subsystem has it (#115): it calls the entry point and ends the
+    // thread with what it returns.
+    let mut entry = image.entry_va();
+    let thunk = {
+        let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
+        syscalls.thread_start(&mut memory)
+    };
+    if let Some(thunk) = thunk {
+        // The PEB, from the thread block (GS:[0x60], FS:[0x30]).
+        let peb = if x64 {
+            uc.mem_read_as_vec(TIB_BASE as u64 + 0x60, 8).ok().map(|b| u64::from_le_bytes(b[..8].try_into().unwrap_or_default()))
+        } else {
+            uc.mem_read_as_vec(TIB_BASE as u64 + 0x30, 4).ok().map(|b| u32::from_le_bytes(b[..4].try_into().unwrap_or_default()) as u64)
+        };
+        let first = super::syscall::first_thread(x64, STACK_TOP as u64, thread_return as u64, entry as u64, peb.unwrap_or(0));
+        for (va, bytes) in &first.stack {
+            uc.mem_write(*va, bytes).map_err(|error| RunError::Unicorn("initialising the stack", error))?;
+        }
+        let [rcx, rdx, r8] = first.registers;
+        let registers = if x64 { [(Reg::RCX, rcx), (Reg::RDX, rdx), (Reg::R8, r8)] } else { [(Reg::ECX, rcx), (Reg::EDX, rdx), (Reg::EAX, 0)] };
+        for (register, value) in [(Reg::ESP, first.sp)].into_iter().chain(registers) {
+            uc.reg_write(register, value).map_err(|error| RunError::Unicorn("initialising the first thread", error))?;
+        }
+        entry = thunk as u32;
+    }
+    if let Err(error) = uc.reg_write(Reg::EIP, entry as u64) {
         return Err(RunError::Unicorn("resetting entry EIP", error));
     }
     Ok(X86Process {
@@ -3308,7 +3335,7 @@ fn build<'a>(
         state,
         code_trace,
         trace_code,
-        entry: image.entry_va(),
+        entry,
         started: false,
     })
 }

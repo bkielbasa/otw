@@ -94,6 +94,17 @@ pub trait SystemCalls {
         None
     }
 
+    /// Where the process's threads start, as on Windows (where
+    /// ntdll!RtlUserThreadStart calls it): the address of
+    /// kernel32!BaseThreadInitThunk's code in the process, called as
+    /// BaseThreadInitThunk(initial thread, start routine, parameter) (x64:
+    /// RCX, RDX, R8; x86: `__fastcall`, the parameter on the stack). It
+    /// calls the routine and ends the thread with its result. `None`:
+    /// threads start at their routine, returning to the thread-end thunk.
+    fn thread_start(&self, _memory: &mut dyn GuestMemory) -> Option<u64> {
+        None
+    }
+
     /// A `syscall` instruction ran with service number `service` (EAX), in
     /// a 64-bit process: the thunk of the NTDLL function it stands for, if
     /// any. The CPU then goes on there with RCX = R10, as though the stub
@@ -241,6 +252,33 @@ pub struct Native {
     pub slow: bool,
 }
 
+/// How a process's first thread enters BaseThreadInitThunk(TRUE, entry
+/// point, PEB) (`SystemCalls::thread_start`), as Windows' RtlUserThreadStart
+/// calls it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FirstThread {
+    /// The stack pointer, at a call's return address (the thread-end
+    /// thunk), the stack 16-byte aligned before that call.
+    pub sp: u64,
+    /// What goes on the stack: (address, bytes).
+    pub stack: Vec<(u64, Vec<u8>)>,
+    /// RCX (ECX), RDX (EDX), R8: the initial-thread flag, the entry point
+    /// and, for x64, the PEB (x86's `__fastcall` has it on the stack).
+    pub registers: [u64; 3],
+}
+
+/// The first thread's start for a stack ending at `top`.
+pub fn first_thread(x64: bool, top: u64, thread_return: u64, entry: u64, peb: u64) -> FirstThread {
+    let sp = (top & !0xF) - 8;
+    if x64 {
+        FirstThread { sp, stack: vec![(sp, thread_return.to_le_bytes().to_vec())], registers: [1, entry, peb] }
+    } else {
+        let mut frame = (thread_return as u32).to_le_bytes().to_vec();
+        frame.extend_from_slice(&(peb as u32).to_le_bytes());
+        FirstThread { sp, stack: vec![(sp, frame)], registers: [1, entry, 0] }
+    }
+}
+
 /// `native`'s code as placed at `at`, its slow path jumping to `thunk`.
 pub fn placed(native: Native, at: u64, thunk: u64) -> Vec<u8> {
     let mut code = native.code.to_vec();
@@ -261,5 +299,27 @@ pub fn widen(value: u32) -> u64 {
         value as i32 as i64 as u64
     } else {
         value as u64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_thread_enters_base_thread_init_thunk_as_if_called() {
+        // x64: BaseThreadInitThunk(TRUE, entry, PEB) in RCX, RDX, R8, the
+        // thread-end thunk as its return address, RSP % 16 == 8.
+        let first = first_thread(true, 0x0010_0004, 0x7000_0010, 0x1_4000_1000, 0x7FFD_F000);
+        assert_eq!(first.sp, 0x000F_FFF8);
+        assert_eq!(first.sp % 16, 8);
+        assert_eq!(first.registers, [1, 0x1_4000_1000, 0x7FFD_F000]);
+        assert_eq!(first.stack, vec![(0x000F_FFF8, 0x7000_0010u64.to_le_bytes().to_vec())]);
+        // x86 (__fastcall): ECX, EDX; the PEB on the stack above the
+        // return address.
+        let first = first_thread(false, 0x0010_0000, 0x7000_0010, 0x0040_1000, 0x7FFD_F000);
+        assert_eq!(first.sp, 0x000F_FFF8);
+        assert_eq!(first.registers, [1, 0x0040_1000, 0]);
+        assert_eq!(first.stack, vec![(0x000F_FFF8, vec![0x10, 0, 0, 0x70, 0, 0xF0, 0xFD, 0x7F])]);
     }
 }

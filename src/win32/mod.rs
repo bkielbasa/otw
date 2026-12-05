@@ -1578,6 +1578,10 @@ impl SystemCalls for ApiContext {
         nt::service_thunk(self, service).map(u64::from)
     }
 
+    fn thread_start(&self, memory: &mut dyn GuestMemory) -> Option<u64> {
+        native::thread_start(self, memory).map(u64::from)
+    }
+
     fn arg_count(&self, dll: &str, name: &ImportName) -> Option<usize> {
         let (dll, name) = self.resolve(dll, name)?;
         arg_count(&dll, &name)
