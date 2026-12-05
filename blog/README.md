@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Idle, not hung: VLC waited for input that no thread was allowed to play](2026-12-05-idle-not-hung.md) (#139)
+- [A program that must live above 4 GiB: mapping vlc-cache-gen.exe twice](2026-12-05-a-program-that-must-live-above-4-gib.md) (#129)
 - [The run that ended too soon: a launcher exits, and the program it started still has the script](2026-12-05-the-run-that-ended-too-soon.md) (#87)
 - [A hook that was installed and never called: starting every thread in BaseThreadInitThunk](2026-12-05-threads-start-in-base-thread-init-thunk.md) (#115, #133)
 - [Windows 8 for programs that never said 10: GetVersionEx, VerifyVersionInfo and the manifest's supportedOS](2026-12-05-windows-8-for-programs-that-never-said-10.md) (#131)
