@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A service control manager for Firefox's maintenance service, and three small calls that only looked like they worked](2026-12-05-a-service-control-manager.md) (#72, #74)
+- [regsvr32 for a 64-bit DLL from a 32-bit installer, and what NdrDllRegisterProxy writes](2026-12-05-regsvr32-as-wide-as-its-dll.md) (#74)
 - [Forty bytes of ARM64: giving ARM64 processes a BaseThreadInitThunk their threads start in](2026-12-05-arm64-base-thread-init-thunk.md) (#140)
 - [DEP switched on mid-run: giving a running emulated CPU a TLB hook it was not born with](2026-12-05-dep-switched-on-mid-run.md) (#132)
 - [A Task Scheduler without a service: ITaskService, task XML on drive C: and runs from the session](2026-12-05-a-task-scheduler-without-a-service.md) (#73)
