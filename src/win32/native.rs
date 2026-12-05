@@ -343,6 +343,45 @@ const BASE_THREAD_INIT_THUNK_X86: &[u8] = &[
     0xE9, 0x00, 0x00, 0x00, 0x00, // jmp BaseThreadInitThunk: ExitThread
 ];
 
+/// BaseThreadInitThunk for an ARM64 process, as Windows on ARM's: the
+/// initial-thread flag in X0, the routine in X1, its parameter in X2 (the
+/// routine's X0). A frame record first (as Windows' prologue: a stack
+/// walk finds the caller), then it calls the routine and goes on to its
+/// system call with the result in X0 (`nt6::win10::thread_returned`:
+/// ExitThread). Its first four instructions are plain register and stack
+/// moves, the 16 bytes an ARM64 detour (`ldr x16, #8; br x16; .quad`)
+/// replaces and relocates. The system call is reached through a literal
+/// (`ldr x16`; `b` reaches only 128 MiB): its last 8 bytes, the thunk's
+/// address (`placed_arm64`).
+const BASE_THREAD_INIT_THUNK_ARM64: &[u8] = &[
+    0xFD, 0x7B, 0xBF, 0xA9, // stp x29, x30, [sp, #-16]!
+    0xFD, 0x03, 0x00, 0x91, // mov x29, sp
+    0xE8, 0x03, 0x01, 0xAA, // mov x8, x1 (the routine)
+    0xE0, 0x03, 0x02, 0xAA, // mov x0, x2 (its parameter)
+    0x00, 0x01, 0x3F, 0xD6, // blr x8
+    0x70, 0x00, 0x00, 0x58, // ldr x16, #12 (the literal below)
+    0x00, 0x02, 0x1F, 0xD6, // br x16: BaseThreadInitThunk: ExitThread(x0)
+    0x00, 0x00, 0x20, 0xD4, // brk #0 (not reached)
+    0, 0, 0, 0, 0, 0, 0, 0, // .quad the system call's thunk
+];
+
+/// ARM64 code of KERNEL32's own, by name: BaseThreadInitThunk, the one
+/// function ARM64 processes run as OTW's machine code (#140).
+pub fn arm64_native(dll: &str, name: &str) -> Option<Native> {
+    (is_kernel_dll(dll) && name == "BaseThreadInitThunk").then_some(Native { code: BASE_THREAD_INIT_THUNK_ARM64, slow: true })
+}
+
+/// `native`'s ARM64 code with its slow path's literal (the last 8 bytes,
+/// 8-byte aligned in the code) set to `thunk`'s address.
+pub fn placed_arm64(native: Native, thunk: u64) -> Vec<u8> {
+    let mut code = native.code.to_vec();
+    if native.slow {
+        let len = code.len();
+        code[len - 8..].copy_from_slice(&thunk.to_le_bytes());
+    }
+    code
+}
+
 /// The code for a KERNEL32 (or NTDLL, or API set) function, by name.
 pub fn kernel_native(name: &str) -> Option<Native> {
     let (code, slow) = match name {
@@ -446,7 +485,10 @@ pub fn address<M: crate::win32::GuestMemory + ?Sized>(
         return place(ctx, memory, name, native, thunk);
     }
     if memory.is_arm64() || ctx.shared.borrow().arm64 {
-        return None;
+        // KERNEL32's ARM64 code (BaseThreadInitThunk), the one copy as
+        // above; the rest are system calls.
+        let native = arm64_native(dll, name)?;
+        return place(ctx, memory, name, native, thunk);
     }
     let native = ctx.native_x64(dll, &crate::win32::ImportName::ByName(name.into()))?;
     place(ctx, memory, name, native, thunk)
@@ -470,7 +512,8 @@ fn place<M: crate::win32::GuestMemory + ?Sized>(
         _ => (memory.map_region(crate::kernel::memory::POOL_BASE, 0x1000)?, 0),
     };
     let at = page + used;
-    memory.write_bytes(at, &placed(native, at as u64, thunk as u64))?;
+    let code = if memory.is_arm64() || ctx.shared.borrow().arm64 { placed_arm64(native, thunk as u64) } else { placed(native, at as u64, thunk as u64) };
+    memory.write_bytes(at, &code)?;
     let mut shared = ctx.shared.borrow_mut();
     shared.ucrt.native_page = Some((page, (used + native.code.len() as u32 + 15) & !15));
     shared.ucrt.native.insert(name.into(), at);
@@ -480,13 +523,9 @@ fn place<M: crate::win32::GuestMemory + ?Sized>(
 /// Where the process's threads start (`SystemCalls::thread_start`):
 /// BaseThreadInitThunk's code, for x64 programs and for 32-bit ones told
 /// an NT 6 or later Windows (where KERNEL32 has the function; a program
-/// told Windows 95 starts its threads as Windows 95 does). ARM64
-/// processes have no ARM64 code for it: their threads start at the
-/// routine.
+/// told Windows 95 starts its threads as Windows 95 does), and for ARM64
+/// ones (ARM64 code of its own, #140).
 pub fn thread_start<M: crate::win32::GuestMemory + ?Sized>(ctx: &crate::win32::ApiContext, memory: &mut M) -> Option<u32> {
-    if memory.is_arm64() || ctx.shared.borrow().arm64 {
-        return None;
-    }
     if memory.ptr_size() != 8 && crate::win32::unicode::os_version(ctx).major < 6 {
         return None;
     }
@@ -810,6 +849,42 @@ mod tests {
         cpu.mem_read(esp + 4, &mut arg).unwrap();
         assert_eq!(u32::from_le_bytes(arg), 42);
         assert!(x86_native("USER32.dll", "BaseThreadInitThunk").is_none());
+    }
+
+    #[test]
+    fn an_arm64_thread_starts_through_base_thread_init_thunk() {
+        // #140: X0 = initial thread, X1 = routine, X2 = its parameter; the
+        // routine (x0 + 1) returns, and the code goes on to its system
+        // call (far away: through the literal) with the result in X0.
+        use unicorn_engine::RegisterARM64 as A;
+        const FAR_THUNK: u64 = 0x2000_0000;
+        let routine: &[u8] = &[
+            0x00, 0x04, 0x00, 0x91, // add x0, x0, #1
+            0xC0, 0x03, 0x5F, 0xD6, // ret
+        ];
+        let mut cpu = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
+        cpu.mem_map(0, 0x50000, Prot::ALL).unwrap();
+        cpu.mem_map(FAR_THUNK, 0x1000, Prot::ALL).unwrap();
+        cpu.mem_write(DATA, routine).unwrap();
+        let native = arm64_native("KERNEL32.dll", "BaseThreadInitThunk").unwrap();
+        assert!(native.slow);
+        let code = placed_arm64(native, FAR_THUNK);
+        assert_eq!(code.len() % 8, 0, "the literal 8-byte aligned");
+        cpu.mem_write(CODE, &code).unwrap();
+        let sp = STACK + 0x800;
+        for (reg, value) in [(A::SP, sp), (A::X0, 0), (A::X1, DATA), (A::X2, 41), (A::X29, 0), (A::X30, RETURN)] {
+            cpu.reg_write(reg, value).unwrap();
+        }
+        cpu.emu_start(CODE, FAR_THUNK, 0, 10_000).unwrap();
+        assert_eq!(cpu.reg_read(A::PC).unwrap(), FAR_THUNK);
+        assert_eq!(cpu.reg_read(A::X0).unwrap(), 42, "ExitThread(the routine's result)");
+        // A frame record: the caller's FP and LR (the thread-end thunk).
+        assert_eq!(cpu.reg_read(A::SP).unwrap(), sp - 16);
+        let mut record = [0u8; 16];
+        cpu.mem_read(sp - 16, &mut record).unwrap();
+        assert_eq!(u64::from_le_bytes(record[8..].try_into().unwrap()), RETURN);
+        assert!(arm64_native("USER32.dll", "BaseThreadInitThunk").is_none());
+        assert!(arm64_native("KERNEL32.dll", "TlsGetValue").is_none());
     }
 }
 

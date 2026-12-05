@@ -2144,7 +2144,26 @@ fn build<'a>(
     let _ = uc.reg_write(Reg::X29, 0);
     let _ = uc.reg_write(Reg::X30, thread_return as u64);
     let _ = uc.reg_write(Reg::X18, TIB_BASE as u64);
-    uc.reg_write(Reg::PC, image.entry_va() as u64)
+    // As on Windows, the first thread starts in
+    // kernel32!BaseThreadInitThunk(TRUE, entry point, PEB) (#140): its
+    // ARM64 code calls the entry point and ends the thread with what it
+    // returns.
+    let mut entry = image.entry_va();
+    let thunk = {
+        let mut memory = Arm64GuestMemory { uc: &mut uc, run: Some(&state) };
+        syscalls.thread_start(&mut memory)
+    };
+    if let Some(thunk) = thunk {
+        // The PEB, from the TEB (X18 + 0x60).
+        let peb = uc.mem_read_as_vec(TIB_BASE as u64 + 0x60, 8).ok().map(|b| u64::from_le_bytes(b[..8].try_into().unwrap_or_default()));
+        let first = super::syscall::first_thread_arm64(initial_sp as u64, entry as u64, peb.unwrap_or(0));
+        let [x0, x1, x2] = first.registers;
+        for (register, value) in [(Reg::SP, first.sp), (Reg::X0, x0), (Reg::X1, x1), (Reg::X2, x2)] {
+            uc.reg_write(register, value).map_err(|error| RunError::Unicorn("initialising the first ARM64 thread", error))?;
+        }
+        entry = thunk as u32;
+    }
+    uc.reg_write(Reg::PC, entry as u64)
         .map_err(|error| RunError::Unicorn("setting ARM64 entry PC", error))?;
 
     Ok(Process {
@@ -2152,7 +2171,7 @@ fn build<'a>(
         state,
         code_trace,
         trace_code,
-        entry: image.entry_va(),
+        entry,
         started: false,
     })
 }
