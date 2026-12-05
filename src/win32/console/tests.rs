@@ -272,13 +272,28 @@ fn ctrl_c_typed_goes_to_the_processes_and_ends_the_read() {
 }
 
 #[test]
+fn a_new_console_takes_the_title_its_startup_info_gives() {
+    let (ctx, _, _) = process();
+    let parent = super::pid(&ctx);
+    let child = ApiContext::default();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(parent, false));
+    child.shared.borrow_mut().pid = pid;
+    // `start "My App" prog.exe`: a program in a console of its own.
+    child_created(parent, pid, CREATE_NEW_CONSOLE, false, Some("My App".into()));
+    process_starting(&child, true, "PROG.EXE");
+    let console = console_of(pid).expect("a console of its own");
+    assert_eq!(String::from_utf16_lossy(&with(|s| s.consoles[&console].title.clone())), "My App");
+    process_ended(pid);
+}
+
+#[test]
 fn children_share_their_parents_console() {
     let (ctx, _, console) = process();
     let parent = super::pid(&ctx);
     let child = ApiContext::default();
     let pid = crate::win32::kobj::with(|k| k.new_pid(parent, false));
     child.shared.borrow_mut().pid = pid;
-    child_created(parent, pid, 0, false);
+    child_created(parent, pid, 0, false, None);
     process_starting(&child, true, "child");
     assert_eq!(console_of(pid), Some(console));
     // A window program does not attach; DETACHED_PROCESS has none.
@@ -286,7 +301,7 @@ fn children_share_their_parents_console() {
         let other = ApiContext::default();
         let pid = crate::win32::kobj::with(|k| k.new_pid(parent, false));
         other.shared.borrow_mut().pid = pid;
-        child_created(parent, pid, flags, false);
+        child_created(parent, pid, flags, false, None);
         process_starting(&other, !gui, "other");
         assert_eq!(console_of(pid), None);
     }
