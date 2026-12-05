@@ -4,7 +4,10 @@
 //! MS Gothic, SimSun, Malgun Gothic, Segoe UI Emoji...) as TrueType glyphs
 //! and ends with the number of characters no font had a glyph for. With
 //! OTW's set of fonts (committed in fonts/) every
-//! character has one, and every line draws.
+//! character has one, and every line draws. The CJK lines (with Latin
+//! labels Droid Sans Fallback has no glyphs for) and a "Segoe UI" line
+//! with Chinese, Korean and an emoji are drawn by character: what the
+//! face lacks comes from the fonts linked to it (#107).
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
@@ -45,13 +48,28 @@ fn every_line_draws_in_the_font_standing_in() {
         // Each line (28 pixels apart from y 8, a 20-pixel em) has dark
         // pixels: its glyphs drew.
         let width = surface.width as usize;
-        for line in 0..22 {
+        let dark = |x: usize, y: usize| surface.pixels.get(y * width + x).is_some_and(|&p| (p >> 16 & 0xFF) < 0x80 && (p >> 8 & 0xFF) < 0x80 && (p & 0xFF) < 0x80);
+        const LINES: usize = 23;
+        for line in 0..LINES {
             let top = oy as usize + 8 + line * 28;
-            let dark = (top..top + 26)
-                .flat_map(|y| (ox as usize..width).map(move |x| (x, y)))
-                .filter(|&(x, y)| surface.pixels.get(y * width + x).is_some_and(|&p| (p >> 16 & 0xFF) < 0x80 && (p >> 8 & 0xFF) < 0x80 && (p & 0xFF) < 0x80))
-                .count();
-            assert!(dark > 30, "line {line}: {dark} dark pixels");
+            let count = (top..top + 26).flat_map(|y| (ox as usize..width).map(move |x| (x, y))).filter(|&(x, y)| dark(x, y)).count();
+            assert!(count > 30, "line {line}: {count} dark pixels");
+        }
+        // The last row: 中, 文, 한, 국, 어 and 😀 drawn one by one in
+        // "Segoe UI" (Selawik, Latin alone), 40 pixels apart, then
+        // Selawik's missing glyph (empty: Selawik's .notdef has no
+        // outline). Each character drew, and not as the missing glyph:
+        // from a linked font.
+        let top = oy as usize + 8 + LINES * 28;
+        let cell = |c: usize| -> Vec<bool> {
+            let left = ox as usize + 12 + c * 40;
+            (top..top + 28).flat_map(|y| (left..left + 40).map(move |x| (x, y))).map(|(x, y)| dark(x, y)).collect()
+        };
+        let notdef = cell(6);
+        for c in 0..6 {
+            let ink = cell(c);
+            assert!(ink.iter().filter(|&&d| d).count() > 20, "character {c} drew");
+            assert_ne!(ink, notdef, "character {c} is not the missing glyph");
         }
         window.hwnd
     };
