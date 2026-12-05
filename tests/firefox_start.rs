@@ -78,6 +78,9 @@ fn firefox_starts_without_new_missing_functions() {
         .env("OTW_ENV_MOZ_CRASHREPORTER_DISABLE", "1")
         // GetProcAddress misses go to the log (`LOOKED_UP`).
         .env("OTW_TRACE_MODULES", "1")
+        // Where each thread starts, and whether the code there was
+        // detoured (#115).
+        .env("OTW_TRACE_THREADS", "1")
         .stdout(Stdio::null())
         .stderr(fs::File::create(&log).unwrap())
         .spawn()
@@ -107,6 +110,13 @@ fn firefox_starts_without_new_missing_functions() {
         .filter(|line| LOOKED_UP.iter().any(|name| line.contains(&format!(", {name})"))))
         .collect();
     assert!(missed.is_empty(), "GetProcAddress missed: {missed:#?}");
+    // Its threads start in BaseThreadInitThunk, and Firefox's DLL
+    // blocklist detours it (patched_BaseThreadInitThunk refuses threads
+    // started at LoadLibrary): the hook is on the path every thread
+    // takes (#115).
+    let starts = trace.lines().filter(|line| line.contains("through BaseThreadInitThunk")).count();
+    let hooked = trace.lines().filter(|line| line.contains("through BaseThreadInitThunk") && line.contains("(hooked)")).count();
+    assert!(starts > 0 && hooked > 0, "threads through BaseThreadInitThunk: {starts}, hooked: {hooked}");
 }
 
 /// What Firefox looks up at start (#108, and later in it: #114).
