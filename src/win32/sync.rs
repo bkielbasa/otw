@@ -189,6 +189,19 @@ pub fn came_off_in(ctx: &ApiContext, thread: u32, call: &'static str, args: &[u3
     ctx.shared.borrow_mut().sync.before_wait.insert(thread, (call, args.to_vec(), step));
 }
 
+/// Wait up to `ms` in a call the subsystem carries out for the program
+/// (the service dispatcher's), letting the process's other threads run
+/// meanwhile, as Sleep does. False when the thread came off the CPU: the
+/// call is made again when it next runs, and must go on from where it was.
+pub fn pause<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ms: u32) -> bool {
+    if memory.waiting_threads().is_empty() && is_main_thread(ctx, memory.current_thread()) && !memory.others_running() {
+        // Alone: sleep a little.
+        crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(ms.min(50) as u64)));
+        return true;
+    }
+    !matches!(wait(ctx, memory, Wait::default(), ms), Outcome::Suspended)
+}
+
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetCurrentThreadId" => 0,
@@ -197,7 +210,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "TryEnterCriticalSection" | "InitializeCriticalSection" | "DeleteCriticalSection"
         | "ReinitializeCriticalSection" | "OTW_ThreadStart" | "TlsGetValue"
         | "DisableThreadLibraryCalls" => 1,
-        "OTW_RunDll32" | "OTW_MsiExec" => 0,
+        "OTW_RunDll32" | "OTW_MsiExec" | "OTW_RegSvr32" => 0,
         "WaitForSingleObject" | "SleepEx" | "GetExitCodeThread" | "TlsSetValue" | "TerminateThread"
         | "GetExitCodeProcess"
         | "InitializeCriticalSectionAndSpinCount" => 2,
@@ -1139,6 +1152,7 @@ pub(crate) fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: 
         title: if args[8] != 0 { startup_title(memory, args[8], wide) } else { None },
         sandbox,
         image64: None,
+        service: false,
     }
 }
 
@@ -2082,6 +2096,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let code = crate::win32::msi::msiexec::run(ctx, memory, &line);
             Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
         }
+        // REGSVR32.EXE's program.
+        "OTW_RegSvr32" => {
+            let line = crate::win32::unicode::ansi_to_string(&crate::win32::read_cstr(memory, ctx.command_line_va));
+            let code = crate::win32::regsvr32::run(ctx, memory, &line);
+            Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
+        }
         "OTW_RunDll32" => {
             // RUNDLL32.EXE's program: its command line names the DLL call.
             let line = crate::win32::read_cstr(memory, ctx.command_line_va);
@@ -2155,9 +2175,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 !(token.elevated || token.is_legacy())
             };
             let pending = ctx.shared.borrow_mut().pending_token.take();
+            // (A built-in program's width may depend on what it is given.)
+            let probe_line = command_line.clone();
+            let probe_directory = if directory.is_empty() {
+                ctx.shared.borrow().current_dir.clone()
+            } else {
+                crate::win32::crt::absolute(ctx, &directory)
+            };
             let found = crate::win32::slow::blocking(ctx, move || {
                 let path = first_program(candidates)?;
-                let probe = crate::win32::spawn::probe(&path, elevation);
+                let probe = crate::win32::spawn::probe(&path, elevation, &probe_line, &probe_directory);
                 Some((path, probe))
             });
             ctx.shared.borrow_mut().pending_token = pending;

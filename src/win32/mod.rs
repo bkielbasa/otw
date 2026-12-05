@@ -113,6 +113,8 @@ pub mod lnk;
 pub mod profile;
 pub mod registry;
 pub mod rpcrt4;
+pub mod regsvr32;
+pub mod services;
 pub mod sandbox;
 pub mod shell;
 pub mod filedialog;
@@ -194,6 +196,9 @@ pub struct LaunchOptions {
     /// already (without the lock: `spawn::probe`); `None` for the launcher
     /// to read it.
     pub image64: Option<bool>,
+    /// A service's process, started by the service control manager
+    /// (`services`): nobody's child, in no job, with no scripted input.
+    pub service: bool,
 }
 
 /// A program's [`Launcher`], if it may start others.
@@ -1541,6 +1546,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.extend(audio::wasapi::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
     entries.extend(appassoc::methods().map(|name| ("OLE32.dll".to_owned(), name.to_owned())));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), "OTW_ServiceMainStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_WaveCallbacks".to_owned()));
     entries.extend(
         (0..kernel32::DYNAMIC_SLOTS).map(|slot| (DYNAMIC_DLL.to_owned(), format!("slot{slot}"))),
@@ -2136,6 +2142,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = security::api::arg_count(name) {
         return Some(count);
     }
+    if let Some(count) = services::api::arg_count(name) {
+        return Some(count);
+    }
     if let Some(count) = cryptapi::serves(dll, name) {
         return Some(count);
     }
@@ -2429,6 +2438,9 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         }
         if security::api::arg_count(text).is_some() {
             return security::api::dispatch(ctx, memory, text, args);
+        }
+        if services::api::arg_count(text).is_some() {
+            return services::api::dispatch(ctx, memory, text, args);
         }
         if cryptapi::serves(dll, text).is_some() {
             return cryptapi::dispatch_for(ctx, memory, dll, text, args);

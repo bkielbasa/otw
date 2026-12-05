@@ -108,14 +108,16 @@ pub struct Probe {
     pub elevation: Option<crate::win32::security::elevation::Program>,
 }
 
-pub fn probe(path: &[u8], elevation: bool) -> Probe {
+pub fn probe(path: &[u8], elevation: bool, command_line: &[u8], directory: &[u8]) -> Probe {
     let name = String::from_utf8_lossy(path).into_owned();
     let file = path.rsplit(|&b| b == b'\\').next().unwrap_or(path);
     let host = crate::win32::crt::host_path(path);
-    if builtin_program(&String::from_utf8_lossy(file)).is_some() {
-        // OTW's own, built in (`vm::Vm::from_drive`).
+    let file = String::from_utf8_lossy(file).into_owned();
+    if builtin_program(&file).is_some() {
+        // OTW's own, built in (`vm::Vm::from_drive`), as wide as it is
+        // for this command line.
         let elevation = elevation.then(|| host.and_then(|host| crate::win32::security::elevation::Program::read(&name, &host))).flatten();
-        return Probe { is64: Ok(false), elevation };
+        return Probe { is64: Ok(builtin_is64(&file, command_line, directory)), elevation };
     }
     let Some(host) = host else {
         return Probe { is64: Err("not on a drive".to_string()), elevation: None };
@@ -173,7 +175,8 @@ fn is_console(handle: u32) -> bool {
 /// handles, its token and environment, and (unless it is a helper) the
 /// scripted input, which its parent lends it until it ends.
 pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: LaunchOptions, helper: bool) -> Child {
-    let parent_pid = parent.shared.borrow().pid;
+    // A service's process is nobody's child (`services`).
+    let parent_pid = if options.service { 0 } else { parent.shared.borrow().pid };
     let pid = kobj::with(|k| {
         let pid = k.new_pid(parent_pid, options.suspended);
         if options.inherit {
@@ -200,7 +203,9 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     let std_handles = wanted.map(|handle| std_handle_for(parent, parent_pid, pid, handle));
     // What it gets of a console.
     crate::win32::console::child_created(parent_pid, pid, options.creation_flags, options.hidden, options.title.clone());
-    if !helper {
+    // (A service takes none of the caller's scripted input.)
+    let lent = !helper && !options.service;
+    if lent {
         // What a program it started before gave back comes first.
         reclaim_script(parent);
     }
@@ -223,7 +228,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     // It runs as its parent (or elevated, as the user agreed).
     let token = state.pending_token.take().unwrap_or_else(|| state.token.clone());
     crate::win32::security::handles::register_process(pid, &token);
-    let script = (!helper).then(|| {
+    let script = lent.then(|| {
         state.gui.script_lent = true;
         Script {
             // (Read now if it was not yet.)
@@ -355,6 +360,7 @@ pub fn ended(shared: &Rc<RefCell<SharedState>>, code: u32) {
         k.close_all(pid);
     });
     crate::win32::console::process_ended(pid);
+    crate::win32::services::process_ended(pid);
     kobj::notify();
 }
 
@@ -500,8 +506,55 @@ pub fn builtin_program(file: &str) -> Option<Vec<u8>> {
         "CONHOST.EXE" => Some(stub_program("OTW_ConHost")),
         // A console program.
         "CMD.EXE" => Some(stub_program_for("OTW_Cmd", 3)),
+        // COM servers' registration (`regsvr32`); 64-bit for a 64-bit DLL
+        // (`builtin_program_for`).
+        "REGSVR32.EXE" => Some(stub_program("OTW_RegSvr32")),
+        // The service control manager's command line (`services::sc`).
+        "SC.EXE" => Some(stub_program_for("OTW_Sc", 3)),
         _ => None,
     }
+}
+
+/// [`builtin_program`] for the command line it is started with: REGSVR32.EXE
+/// is as wide as the DLL it registers (Windows' 32-bit regsvr32 hands a
+/// 64-bit DLL to the 64-bit one), found from `directory` when its path is
+/// relative.
+pub fn builtin_program_for(file: &str, command_line: &[u8], directory: &[u8]) -> Option<Vec<u8>> {
+    let program = builtin_program(file)?;
+    if builtin_is64(file, command_line, directory) {
+        return Some(stub_program_x64_for("OTW_RegSvr32", 2));
+    }
+    Some(program)
+}
+
+/// Whether the built-in program `file` started with `command_line` runs
+/// as a 64-bit process (x86-64 only: on ARM64 the built-in programs are
+/// ARM64 ones).
+pub fn builtin_is64(file: &str, command_line: &[u8], directory: &[u8]) -> bool {
+    if cfg!(all(not(feature = "std"), target_arch = "aarch64")) || !file.eq_ignore_ascii_case("REGSVR32.EXE") {
+        return false;
+    }
+    let line = crate::win32::unicode::ansi_to_string(command_line);
+    crate::win32::regsvr32::dlls_named(&line).iter().any(|dll| {
+        let name = crate::win32::unicode::string_to_ansi(dll);
+        let guest = crate::win32::crt::absolute_in(directory, &name);
+        let found = crate::win32::crt::host_path(&guest).filter(|host| host.is_file()).or_else(|| {
+            // A bare name: the system folder.
+            let system = [b"C:\\WINDOWS\\SYSTEM\\".as_slice(), &name].concat();
+            crate::win32::crt::host_path(&system).filter(|host| host.is_file())
+        });
+        found.and_then(|host| std::fs::read(host).ok()).and_then(|bytes| headers_are_64bit(&bytes)) == Some(true)
+    })
+}
+
+/// [`stub_program_for`] as a 64-bit x86-64 (PE32+) image whose entry
+/// jumps through the IAT slot at `BASE + 0x1050` (`jmp [rip+0x4A]`).
+pub fn stub_program_x64_for(function: &str, subsystem: u16) -> Vec<u8> {
+    let mut file = stub_program_arm64_for(function, subsystem);
+    // The same layout; an AMD64 machine and its jump.
+    file[0x44..0x46].copy_from_slice(&0x8664u16.to_le_bytes());
+    file[0x200..0x208].copy_from_slice(&[0xFF, 0x25, 0x4A, 0x00, 0x00, 0x00, 0xCC, 0xCC]);
+    file
 }
 
 /// [`stub_program`] as a 64-bit ARM64 (`0xAA64` PE32+) image whose entry
@@ -1249,5 +1302,29 @@ mod tests {
         assert!(packets.contains(&(port, kobj::JOB_MSG_NEW_PROCESS, 0x55, pid as u64)));
         assert!(packets.contains(&(port, kobj::JOB_MSG_EXIT_PROCESS, 0x55, pid as u64)));
         assert!(packets.contains(&(port, kobj::JOB_MSG_ACTIVE_PROCESS_ZERO, 0x55, 0)));
+    }
+
+    /// regsvr32 is as wide as the DLL it is given: a 64-bit DLL, by a
+    /// relative or full path, gets the x86-64 stub; a 32-bit one (or none
+    /// found) the 32-bit stub; other built-in programs stay 32-bit.
+    #[test]
+    fn regsvr32_is_as_wide_as_its_dll() {
+        let root = std::env::temp_dir().join(format!("otw-regsvr32-width-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("App")).unwrap();
+        std::fs::write(root.join("App/WIDE.DLL"), stub_program_x64_for("OTW_Nothing", 2)).unwrap();
+        std::fs::write(root.join("App/NARROW.DLL"), stub_program("OTW_Nothing")).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let x64 = stub_program_x64_for("OTW_RegSvr32", 2);
+        assert_eq!(headers_are_64bit(&x64), Some(true));
+        assert_eq!(&x64[0x44..0x46], &0x8664u16.to_le_bytes());
+        let wide = builtin_program_for("REGSVR32.EXE", br#"regsvr32.exe /s "C:\App\WIDE.DLL""#, b"C:\\").unwrap();
+        assert_eq!(wide, x64);
+        assert!(builtin_is64("regsvr32.exe", b"regsvr32 /s WIDE.DLL", b"C:\\App"));
+        assert!(!builtin_is64("REGSVR32.EXE", b"regsvr32 /s NARROW.DLL", b"C:\\App"));
+        assert!(!builtin_is64("REGSVR32.EXE", b"regsvr32 /s MISSING.DLL", b"C:\\App"));
+        assert_eq!(builtin_program_for("REGSVR32.EXE", b"regsvr32 NARROW.DLL", b"C:\\App"), builtin_program("REGSVR32.EXE"));
+        assert!(!builtin_is64("SC.EXE", b"sc query WIDE.DLL", b"C:\\App"));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

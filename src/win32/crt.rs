@@ -47,7 +47,13 @@ pub fn prepare_drive() {
     }
     // Windows programs that programs run: OTW carries them out itself
     // (see CreateProcess); installers check that the files exist.
-    for (file, what) in [("WINDOWS/RUNDLL32.EXE", "rundll32"), ("WINDOWS/SYSTEM/CMD.EXE", "the command prompt"), ("WINDOWS/SYSTEM/CONHOST.EXE", "the console host")] {
+    for (file, what) in [
+        ("WINDOWS/RUNDLL32.EXE", "rundll32"),
+        ("WINDOWS/SYSTEM/CMD.EXE", "the command prompt"),
+        ("WINDOWS/SYSTEM/CONHOST.EXE", "the console host"),
+        ("WINDOWS/SYSTEM/regsvr32.exe", "regsvr32"),
+        ("WINDOWS/SYSTEM/sc.exe", "the service control manager's sc"),
+    ] {
         let path = root.join(file);
         if !path.exists() {
             let _ = std::fs::write(path, format!("MZ OTW: {what} runs built in\r\n"));
@@ -283,7 +289,7 @@ pub fn absolute(ctx: &ApiContext, guest: &[u8]) -> Vec<u8> {
 }
 
 /// [`absolute`] against `current` (a current directory).
-fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
+pub(crate) fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
     let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
     let has_drive = guest.len() >= 2 && guest[1] == b':';
     if has_drive {

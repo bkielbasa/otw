@@ -85,18 +85,17 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "ImmSetCandidateWindow" | "ImmSetCompositionFontA" | "ImmGetProperty" => 2,
         "ImmGetConversionStatus" | "ImmGetCandidateWindow" | "ImmAssociateContextEx" => 3,
         "ImmGetCompositionStringA" | "ImmGetCompositionStringW" | "ImmNotifyIME" | "ImmEscapeA" | "ImmEscapeW" => 4,
-        "RegisterEventSourceW" | "RegisterEventSourceA" | "RegisterServiceCtrlHandlerW"
-        | "RegisterServiceCtrlHandlerA" | "CreateToolhelp32Snapshot" | "Process32First" | "Process32Next" => 2,
+        "RegisterEventSourceW" | "RegisterEventSourceA"
+        | "CreateToolhelp32Snapshot" | "Process32First" | "Process32Next" => 2,
         "RegSetKeySecurity" | "SetProcessWorkingSetSize" => 3,
         "ReadProcessMemory" => 5,
         "GetKeyboardType" | "DdeFreeDataHandle" | "DdeUnaccessData" | "DdeGetLastError"
         | "LZClose" => 1,
-        "OpenServiceA" | "RegLoadKeyA" | "RegSaveKeyA" | "MoveFileExA" | "EnumResourceTypesA" | "SetWindowWord"
+        "RegLoadKeyA" | "RegSaveKeyA" | "MoveFileExA" | "EnumResourceTypesA" | "SetWindowWord"
         | "CreateDiscardableBitmap" | "WNetCancelConnection2A" | "WNetAddConnectionA" | "LZOpenFileA" => 3,
-        "QueryServiceConfigA" | "CreateScalableFontResourceA" | "WNetAddConnection2A" => 4,
+        "CreateScalableFontResourceA" | "WNetAddConnection2A" => 4,
         "WNetGetLastErrorA" => 5,
         "VerFindFileA" => 8,
-        "ChangeServiceConfigA" => 11,
         "GetQueueStatus" | "WindowFromDC" | "CoFileTimeNow" => 1,
         "GetExitCodeThread" | "ValidateRgn" | "SetEnhMetaFileBits" | "SetMetaFileBitsEx" => 2,
         "OpenFileMappingA" | "OpenFileMappingW" | "OpenFile" | "GetRegionData"
@@ -109,13 +108,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ScrollDC" => 7,
         "MaskBlt" => 12,
         "CreateMetaFileW" | "RegisterClipboardFormatW" | "IsWindowUnicode"
-        | "VkKeyScanA" | "VkKeyScanW" | "MessageBoxIndirectA" | "MessageBoxIndirectW"
-        | "CloseServiceHandle" => 1,
+        | "VkKeyScanA" | "VkKeyScanW" | "MessageBoxIndirectA" | "MessageBoxIndirectW" => 1,
         "SleepEx" | "FlushViewOfFile" | "GetComputerNameA" | "CallMsgFilterW" | "CharToOemW"
         | "OemToCharW" | "SetMenuContextHelpId" | "CryptReleaseContext" => 2,
         "ExpandEnvironmentStringsA" | "ExpandEnvironmentStringsW" | "QueueUserAPC"
         | "FileTimeToDosDateTime" | "GetClipboardFormatNameW" | "GetMenuDefaultItem"
-        | "GetTextFaceW" | "OpenSCManagerA" => 3,
+        | "GetTextFaceW" => 3,
         "EnumFontFamiliesW" | "CryptSetProvParam" | "CreateIconFromResource" => 4,
         "GetStringTypeExW" | "WaitForMultipleObjectsEx" | "BroadcastSystemMessage"
         | "LookupIconIdFromDirectoryEx" | "CryptAcquireContextA" | "CryptGetProvParam" => 5,
@@ -367,15 +365,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             0
         }
         "SetProcessWorkingSetSize" => 1,
-        // No event log or service control manager.
+        // No event log. (Services: `services`.)
         "RegisterEventSourceW" | "RegisterEventSourceA" => 0x5E0,
-        "RegisterServiceCtrlHandlerW" | "RegisterServiceCtrlHandlerA" => 0,
         "RegSetKeySecurity" => 0,
-        // No services; registry hives cannot be loaded or saved.
-        "OpenServiceA" | "QueryServiceConfigA" | "ChangeServiceConfigA" => {
-            ctx.shared.borrow_mut().last_error = 120;
-            0
-        }
+        // Registry hives cannot be loaded or saved.
         "RegLoadKeyA" | "RegUnLoadKeyA" | "RegSaveKeyA" => 120,
         "MoveFileExA" => {
             // (from, to, flags): a delayed move is recorded for the next
@@ -557,12 +550,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 1
             }
         }
-        // No services, no cryptographic providers.
-        "OpenSCManagerA" => {
-            ctx.shared.borrow_mut().last_error = 120; // ERROR_CALL_NOT_IMPLEMENTED
-            0
-        }
-        "CloseServiceHandle" | "CryptReleaseContext" => 1,
+        // No cryptographic providers.
+        "CryptReleaseContext" => 1,
         "EnumServicesStatusA" | "CryptGetProvParam" | "CryptSetProvParam" => 0,
         "CryptAcquireContextA" => {
             let _ = memory.write_u32(args[0], 0);
@@ -1002,6 +991,20 @@ pub fn system_message(code: u32) -> Option<&'static str> {
         193 => "%1 is not a valid Win32 application.",
         206 => "The filename or extension is too long.",
         740 => "The requested operation requires elevation.",
+        // The service control manager's.
+        1052 => "The requested control is not valid for this service.",
+        1053 => "The service did not respond to the start or control request in a timely fashion.",
+        1056 => "An instance of the service is already running.",
+        1058 => "The service cannot be started, either because it is disabled or because it has no enabled devices associated with it.",
+        1060 => "The specified service does not exist as an installed service.",
+        1061 => "The service cannot accept control messages at this time.",
+        1062 => "The service has not been started.",
+        1063 => "The service process could not connect to the service controller.",
+        1067 => "The process terminated unexpectedly.",
+        1072 => "The specified service has been marked for deletion.",
+        1073 => "The specified service already exists.",
+        1077 => "No attempts to start the service have been made since the last boot.",
+        1078 => "The name is already in use as either a service name or a service display name.",
         1155 => "No application is associated with the specified file for this operation.",
         1223 => "The operation was canceled by the user.",
         _ => return None,

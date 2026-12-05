@@ -233,7 +233,7 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
     modules
 }
 
-pub use crate::win32::spawn::{builtin_program, stub_program, stub_program_for};
+pub use crate::win32::spawn::{builtin_program, builtin_program_for, stub_program, stub_program_for};
 
 /// Why a program could not be started.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -297,7 +297,8 @@ impl Vm {
             _ => String::from("not on drive C:"),
         })?;
         let file = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).to_ascii_uppercase();
-        let bytes = match builtin_program(&file) {
+        let directory = shared.borrow().current_dir.clone();
+        let bytes = match builtin_program_for(&file, command_line, &directory) {
             Some(bytes) => bytes,
             None => fs::read(&host).map_err(|error| error.to_string())?,
         };

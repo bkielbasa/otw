@@ -219,6 +219,8 @@ fn oleaut32_args(ordinal: u16) -> Option<usize> {
         5 | 15 | 19 | 20 | 25 | 26 | 31 | 35 => 3,
         12 | 29 | 32 | 33 => 4,
         28 => 5,
+        283..=285 => 3,
+        286 => 2,
         30 => 8,
         _ => return None,
     })
@@ -383,6 +385,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 ok(1)
             }
             201 => ok(0),
+            // BSTR_UserSize, BSTR_UserMarshal, BSTR_UserUnmarshal (flags,
+            // size or buffer, &BSTR), BSTR_UserFree: what proxy/stub DLLs
+            // import to marshal strings; nothing is marshalled (`rpcrt4`).
+            283..=285 => ok(args[1]),
+            286 => ok(0),
             2 | 4 => {
                 // SysAllocString(Len): length-prefixed wide string.
                 let length = if *ordinal == 4 {
