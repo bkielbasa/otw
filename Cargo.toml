@@ -31,6 +31,9 @@ ed25519-compact = { version = "2.1", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["tls12"] }
 rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["alloc", "tls12"] }
 webpki-roots = "0.26"
+# Certificate chains for Authenticode (WinVerifyTrust, #141): the webpki
+# rustls already uses, with RustCrypto's signature algorithms.
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["alloc"] }
 # rustls's random numbers: on UEFI, OTW's own source (inet::tls).
 getrandom = { version = "0.2", features = ["custom"] }
 # SHA-2 without the CPU's SHA or SIMD instructions (the x86_64 kernel has

@@ -43,10 +43,12 @@ mod ui10;
 mod urlmon;
 pub mod win10;
 mod winhttp;
+mod wintrust;
 
 pub use display::set_graphics_mode;
 pub use process::Counters;
 pub use inet::FUNCTIONS as INET_FUNCTIONS;
+pub use wintrust::FUNCTIONS as TRUST_FUNCTIONS;
 
 #[derive(Debug, Default)]
 pub struct State {
@@ -86,6 +88,8 @@ pub struct State {
     pub dep: Option<win10::Dep>,
     /// WinINet's handles (sessions, connections, requests).
     pub inet: crate::win32::inet::handles::Handles,
+    /// WinVerifyTrust's results, signed messages and their certificates.
+    pub trust: wintrust::State,
 }
 
 /// IP Helper, DNS and WinHTTP's proxy functions (`iphlp`, `net`,
@@ -103,6 +107,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| net::arg_count(name))
         .or_else(|| iphlp::arg_count(name))
         .or_else(|| winhttp::arg_count(name))
+        .or_else(|| wintrust::arg_count(name))
         .or_else(|| crypt::arg_count(name))
         .or_else(|| com::arg_count(name))
         .or_else(|| path::arg_count(name))
@@ -133,6 +138,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| net::call(ctx, memory, name, &a))
         .or_else(|| iphlp::call(ctx, memory, name, &a))
         .or_else(|| winhttp::call(ctx, memory, name, &a))
+        .or_else(|| wintrust::call(ctx, memory, name, &a))
         .or_else(|| crypt::call(ctx, memory, name, &a))
         .or_else(|| com::call(ctx, memory, name, &a))
         .or_else(|| path::call(ctx, memory, name, &a))

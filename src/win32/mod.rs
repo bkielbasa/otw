@@ -129,6 +129,7 @@ pub mod xp_user;
 pub mod xmsg;
 pub mod winrt;
 pub mod taskschd;
+pub mod trust;
 
 use std::{
     cell::RefCell,
@@ -1696,7 +1697,7 @@ impl SystemCalls for ApiContext {
             let outcome = if text.starts_with("WR_") { winrt::call(self, memory, text, &wide) } else { nt::call(self, memory, text, &wide) };
             return outcome.map(|outcome| ApiOutcome { arg_count: count, ..outcome });
         }
-        if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || nt6::INET_FUNCTIONS.contains(text) || nt6::is_network_function(text)) {
+        if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || nt6::INET_FUNCTIONS.contains(text) || nt6::is_network_function(text) || nt6::TRUST_FUNCTIONS.contains(text)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt6::call(self, memory, text, &wide);
         }
@@ -2075,7 +2076,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = name.as_str().and_then(winrt::arg_count32) {
         return Some(count);
     }
-    if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || nt6::INET_FUNCTIONS.contains(text) || nt6::is_network_function(text)) {
+    if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || nt6::INET_FUNCTIONS.contains(text) || nt6::is_network_function(text) || nt6::TRUST_FUNCTIONS.contains(text)) {
         return nt6::arg_count(text);
     }
     if let Some(text) = name.as_str().filter(|&text| text == "OpenFileMappingW" || PIPES_FOR_32_BIT.contains(&text)) {

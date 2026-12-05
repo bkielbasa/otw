@@ -601,6 +601,7 @@ dependencies = [
  "libm",
  "rustls",
  "rustls-rustcrypto",
+ "rustls-webpki 0.103.17",
  "sha2",
  "unicorn-engine",
  "webpki-roots 0.26.11",
