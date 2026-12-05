@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A Task Scheduler without a service: ITaskService, task XML on drive C: and runs from the session](2026-12-05-a-task-scheduler-without-a-service.md) (#73)
 - [A WinINet for OTW: HTTPS inside a kernel that has no SSE, and a stub installer that finally downloads](2026-12-05-wininet-tls-in-a-kernel-without-sse.md) (#75)
 - [中文 in Segoe UI: font linking, and why GetGlyphIndices must still say no](2026-12-05-characters-a-face-lacks.md) (#107, #47)
 - [Idle, not hung: VLC waited for input that no thread was allowed to play](2026-12-05-idle-not-hung.md) (#139)
