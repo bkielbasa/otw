@@ -437,13 +437,13 @@ pub fn set_data<M: GuestMemory + ?Sized>(
         },
         CF_UNICODETEXT => match global_bytes(ctx, memory, handle) {
             Some(bytes) => {
-                let text: Vec<u8> = bytes
-                    .chunks_exact(2)
-                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                    .take_while(|u| *u != 0)
-                    .map(|u| if u < 0x100 { u as u8 } else { b'?' })
-                    .collect();
-                (ClipFormat::Standard(CF_TEXT), text)
+                // Kept as Unicode too: readers of CF_UNICODETEXT get the
+                // characters outside the ANSI code page.
+                let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect();
+                let wide: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+                ctx.shared.borrow_mut().clipboard.entries.retain(|(f, _)| *f != ClipFormat::Standard(CF_UNICODETEXT));
+                ctx.shared.borrow_mut().clipboard.entries.push((ClipFormat::Standard(CF_UNICODETEXT), wide));
+                (ClipFormat::Standard(CF_TEXT), crate::win32::unicode::wide_to_ansi(&units))
             }
             None => return false,
         },
@@ -496,6 +496,29 @@ pub fn get_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> Option
     stored(ctx, &ClipFormat::Standard(CF_TEXT))
 }
 
+/// Put Unicode text on the clipboard (the console's copy): its UTF-16 form
+/// and the ANSI form for programs that ask for CF_TEXT.
+pub fn set_unicode_text<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    owner: u32,
+    units: &[u16],
+) {
+    set_text(ctx, memory, owner, &crate::win32::unicode::wide_to_ansi(units));
+    let wide: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+    ctx.shared.borrow_mut().clipboard.entries.push((ClipFormat::Standard(CF_UNICODETEXT), wide));
+}
+
+/// Clipboard text as UTF-16 (the console's paste): the Unicode form when
+/// there is one, else the ANSI text.
+pub fn get_unicode_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> Option<Vec<u16>> {
+    poll_host(ctx, memory);
+    if let Some(wide) = stored(ctx, &ClipFormat::Standard(CF_UNICODETEXT)) {
+        return Some(wide.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect());
+    }
+    stored(ctx, &ClipFormat::Standard(CF_TEXT)).map(|text| crate::win32::unicode::ansi_to_wide(&text))
+}
+
 /// Allocate a fresh guest handle holding the data for `cf`.
 pub fn render<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, cf: u32) -> Option<u32> {
     poll_host(ctx, memory);
@@ -511,11 +534,13 @@ pub fn render<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, cf: u32
             )
         }
         CF_TEXT | CF_OEMTEXT | CF_UNICODETEXT => {
-            let text = stored(ctx, &ClipFormat::Standard(CF_TEXT))?;
             let bytes: Vec<u8> = if cf == CF_UNICODETEXT {
-                text.iter().flat_map(|b| [*b, 0]).chain([0, 0]).collect()
+                match stored(ctx, &ClipFormat::Standard(CF_UNICODETEXT)) {
+                    Some(wide) => wide.into_iter().chain([0, 0]).collect(),
+                    None => stored(ctx, &ClipFormat::Standard(CF_TEXT))?.iter().flat_map(|b| [*b, 0]).chain([0, 0]).collect(),
+                }
             } else {
-                text.iter().copied().chain([0]).collect()
+                stored(ctx, &ClipFormat::Standard(CF_TEXT))?.iter().copied().chain([0]).collect()
             };
             let handle = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32)?;
             memory.write_bytes(handle, &bytes)?;
@@ -816,6 +841,22 @@ mod tests {
         let back = dib_to_surface(&dib).unwrap();
         assert_eq!(back.get(0, 0), Some(0xFF0000));
         assert_eq!(back.get(4, 2), Some(0x00FF00));
+    }
+
+    #[test]
+    fn unicode_text_keeps_the_characters_outside_the_ansi_page() {
+        use crate::win32::nt6::testing::x64;
+        let (ctx, mut memory) = x64();
+        let units: Vec<u16> = "Zażółć".encode_utf16().collect();
+        set_unicode_text(&ctx, &mut memory, 0, &units);
+        // Unicode readers get every character back.
+        assert_eq!(get_unicode_text(&ctx, &memory), Some(units.clone()));
+        let handle = render(&ctx, &mut memory, CF_UNICODETEXT).unwrap();
+        let bytes = memory.read_bytes(handle, units.len() * 2 + 2).unwrap();
+        let back: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect();
+        assert_eq!(back, units);
+        // ANSI readers get the code page's form: ó is in Latin-1, ż ł ć are not.
+        assert_eq!(get_text(&ctx, &memory), Some(b"Za?\xF3??".to_vec()));
     }
 
     #[test]
