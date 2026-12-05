@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Services that start with the machine, and stop after the session](2026-12-06-services-at-boot.md) (#143, #144)
 - [A box waiting for input nobody had: the stub installer that never took up its script](2026-12-05-a-box-waiting-for-input-nobody-had.md) (#142)
 - [WinVerifyTrust for real: checking Authenticode signatures, and which roots a code-signing OS trusts](2026-12-05-checking-authenticode-signatures.md) (#141)
 - [DirectSound's two cursors on a mixer that has no hardware buffer, and a line in fed from a file](2026-12-05-directsound-cursors-and-a-line-in.md) (#63, #62, #61)
