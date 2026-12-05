@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Forty bytes of ARM64: giving ARM64 processes a BaseThreadInitThunk their threads start in](2026-12-05-arm64-base-thread-init-thunk.md) (#140)
+- [DEP switched on mid-run: giving a running emulated CPU a TLB hook it was not born with](2026-12-05-dep-switched-on-mid-run.md) (#132)
 - [A Task Scheduler without a service: ITaskService, task XML on drive C: and runs from the session](2026-12-05-a-task-scheduler-without-a-service.md) (#73)
 - [A WinINet for OTW: HTTPS inside a kernel that has no SSE, and a stub installer that finally downloads](2026-12-05-wininet-tls-in-a-kernel-without-sse.md) (#75)
 - [中文 in Segoe UI: font linking, and why GetGlyphIndices must still say no](2026-12-05-characters-a-face-lacks.md) (#107, #47)
