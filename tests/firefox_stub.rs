@@ -13,9 +13,12 @@
 //! start the download (the InetBgDL plug-in, WinINet), look at it, start
 //! the full installer.
 //!
-//! OTW's WinINet makes no connections, so the download fails; after its
-//! retries the stub says "It looks like Firefox couldn't be installed"
-//! and ends (exit code 0). Before OTW had URLMON's feature controls the
+//! Here it has no network (its proxy is a port nothing listens on), so
+//! the download fails; after its retries the stub says "It looks like
+//! Firefox couldn't be installed" and should end (exit code 0); for now it
+//! hangs after that box, on master too (#142). The download itself,
+//! through a proxy and TLS, is `firefox_stub_download.rs`. Before OTW had
+//! URLMON's feature controls the
 //! elevated `setup-stub.exe` ended at once ("Entry Point Not Found:
 //! CoInternetSetFeatureEnabled"); without the control or the timers'
 //! routines it would wait forever on an empty page.
@@ -55,6 +58,11 @@ fn the_stub_installer_runs_its_script_to_the_end() {
     std::fs::create_dir_all(&drive).unwrap();
     std::fs::copy(&installer, drive.join(NAME)).unwrap();
     std::env::set_var("OTW_DRIVE_C", &drive);
+    // No network: WinINet's requests go to a proxy that is not there and
+    // fail at once, as they would offline.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let proxy = otw_vm::win32::netcfg::proxy::ProxySettings { enabled: true, server: Some(format!("127.0.0.1:{closed}")), ..Default::default() };
+    proxy.save_user("HKEY_USERS\\.DEFAULT");
 
     let shared = Rc::new(RefCell::new(SharedState::default()));
     NestedLauncher::new().install(&shared);
