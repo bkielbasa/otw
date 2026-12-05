@@ -327,7 +327,8 @@ pub fn set_computer_name(name: &str) -> Result<(), String> {
 }
 
 /// At start-up: the hosts file where programs look for it, the computer's
-/// name for DHCP, and each card's saved settings applied.
+/// name for DHCP, and each card's saved settings applied, before the
+/// kernel's DHCP client may ask for a lease.
 pub fn start() {
     hosts::ensure_file();
     #[cfg(not(feature = "std"))]
@@ -342,6 +343,34 @@ pub fn start() {
             }
         }
     }
+    release_dhcp();
+}
+
+/// Every card has its saved settings: the kernel's DHCP client, held since
+/// the stack started (before drive C: could be read), may now ask for a
+/// lease for the cards that want one (#41).
+fn release_dhcp() {
+    #[cfg(not(feature = "std"))]
+    if let Some(network) = crate::platform::system().network() {
+        network.settings_applied();
+    }
+    #[cfg(all(test, feature = "std"))]
+    {
+        let cards = cards();
+        TEST_RELEASED.with(|r| *r.borrow_mut() = Some(cards));
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+thread_local! {
+    /// The cards as they were when DHCP was released (tests).
+    static TEST_RELEASED: std::cell::RefCell<Option<Vec<CardStatus>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The cards when `start` released DHCP, if it did (tests).
+#[cfg(all(test, feature = "std"))]
+fn released_with() -> Option<Vec<CardStatus>> {
+    TEST_RELEASED.with(|r| r.borrow().clone())
 }
 
 #[cfg(test)]
@@ -464,6 +493,31 @@ pub(crate) mod tests {
         assert!(set_computer_name("-pc").is_err());
         assert!(set_computer_name("1234").is_err());
         assert_eq!(computer_name(), "OFFICE-PC", "unchanged by a refused name");
+    }
+
+    /// #41: the kernel holds DHCP until the saved settings are applied, so a
+    /// card set by hand is told its address before DHCP may ask for one.
+    #[test]
+    fn dhcp_is_released_only_after_the_saved_settings_are_applied() {
+        let _drive = Drive::new("release");
+        set_test_cards(Some(vec![qemu_card()]));
+        let g = guid(&qemu_card().mac);
+        let fixed = CardConfig { dhcp: false, address: Some((Ipv4Addr::new(10, 0, 2, 50), 24)), gateway: Some(Ipv4Addr::new(10, 0, 2, 2)), dns: vec![] };
+        save(&g, &Settings { config: fixed, suffix: String::new() });
+        assert_eq!(released_with(), None, "not before start-up");
+        start();
+        let cards = released_with().expect("start-up releases DHCP");
+        assert!(!cards[0].dhcp, "the card was already set by hand when DHCP was released");
+        assert_eq!(cards[0].address, Some((Ipv4Addr::new(10, 0, 2, 50), 24)));
+    }
+
+    #[test]
+    fn dhcp_is_released_for_a_card_with_automatic_settings_too() {
+        let _drive = Drive::new("release-auto");
+        set_test_cards(Some(vec![qemu_card()]));
+        start();
+        let cards = released_with().expect("start-up releases DHCP");
+        assert!(cards[0].dhcp);
     }
 
     #[test]
