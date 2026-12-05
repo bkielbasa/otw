@@ -18,6 +18,10 @@ use crate::win32::user::Painter;
 pub const TASKBAR: Rgb = 0x0B0B0D;
 /// A taskbar button for the window in use, or a pressed one.
 pub const TASKBAR_ACTIVE: Rgb = 0x2A2A30;
+/// A taskbar button that flashes (its program wants attention), and the
+/// line under it.
+pub const TASKBAR_FLASH: Rgb = 0x6B4A12;
+pub const TASKBAR_FLASH_LINE: Rgb = 0xF0A030;
 /// The accent: the active window's outline, the task in use, focus.
 pub const ACCENT: Rgb = 0x4C8DFF;
 /// The accent as a fill under white text (a dialog's default button).

@@ -133,6 +133,9 @@ pub enum Button {
 pub struct Task {
     pub label: String,
     pub active: bool,
+    /// Its button flashes: the program wants the user's attention
+    /// (`FlashWindowEx`, a refused `SetForegroundWindow`).
+    pub flashing: bool,
     /// File name of the program the window belongs to, for its icon.
     pub program: String,
 }
@@ -1783,6 +1786,45 @@ impl Shell {
         self.focus_explorer();
     }
 
+    /// What a program asked the shell to show (`win32::explorer`): a
+    /// folder in the folder window, its items selected (`ShellExecute` of
+    /// a folder, `SHOpenFolderAndSelectItems`), or a Settings page
+    /// (`ms-settings:`). Returns whether the screen changed.
+    pub fn show_requested(&mut self, request: crate::win32::explorer::Request) -> bool {
+        use crate::win32::explorer::Request;
+        match request {
+            Request::Folder { path, select } => {
+                let Some(volume) = &self.volume else { return false };
+                let path = volume.canonical(&volume::from_guest(&path));
+                if !path.is_empty() && !volume.is_dir(&path) {
+                    return false;
+                }
+                self.explore(path.clone());
+                let Some(explorer) = self.explorer.as_mut().filter(|e| e.path == path) else { return true };
+                let marked: Vec<usize> = select.iter().filter_map(|name| explorer.entries.iter().position(|e| e.name.eq_ignore_ascii_case(name))).collect();
+                explorer.selected = marked.first().copied();
+                explorer.marked = if marked.len() > 1 { marked } else { Vec::new() };
+                self.ensure_visible();
+                true
+            }
+            Request::Settings(page) => {
+                let (section, defaults) = settings::section_of_page(&page);
+                match section {
+                    Some(section) => self.open_settings(section),
+                    None => self.open_settings_home(),
+                }
+                if defaults {
+                    // On the web browser: what a browser sends the user
+                    // there for.
+                    if let Some(page) = self.apps_page() {
+                        page.show_kind(apps::WEB_BROWSER);
+                    }
+                }
+                true
+            }
+        }
+    }
+
     /// Show a folder inside a ZIP file (`inner`: its path in the archive)
     /// in the folder window.
     fn explore_zip(&mut self, zip: VolPath, inner: VolPath) {
@@ -3264,6 +3306,13 @@ impl Shell {
         changed |= self.poll_wallpaper();
         changed |= self.tick_settings();
         changed |= self.tick_updates();
+        // Folders and pages programs asked for (not over the log-on
+        // screen: they wait).
+        if self.login.is_none() && !self.secure_shown() {
+            while let Some(request) = crate::win32::explorer::take_next() {
+                changed |= self.show_requested(request);
+            }
+        }
         // An elevation prompt whose asker ended goes away.
         if self.elevation.as_ref().is_some_and(|screen| !prompt::is_shown(screen.id)) {
             self.elevation = None;
@@ -4776,6 +4825,7 @@ impl Shell {
         );
 
         let mut buttons: Vec<(String, bool, Bitmap)> = Vec::new();
+        let mut flashing: Vec<bool> = Vec::new();
         if let Some(e) = &self.explorer {
             let title = self.volume.as_ref().map(|v| v.title(&e.path)).unwrap_or_default();
             buttons.push((
@@ -4783,6 +4833,7 @@ impl Shell {
                 self.focus == Focus::Explorer,
                 icons::builtin(Builtin::Folder),
             ));
+            flashing.push(false);
         }
         for task in tasks {
             let program = if task.program.is_empty() {
@@ -4795,6 +4846,7 @@ impl Shell {
                 task.active && self.focus == Focus::Program,
                 program,
             ));
+            flashing.push(task.flashing);
         }
         // Each program has a window in use of its own; only the front one
         // (the last) is the window in use on the screen.
@@ -4803,8 +4855,12 @@ impl Shell {
                 button.1 &= index == front;
             }
         }
-        for ((label, active, icon), rect) in buttons.iter().zip(self.task_rects(buttons.len())) {
-            if *active {
+        for (((label, active, icon), rect), flash) in buttons.iter().zip(self.task_rects(buttons.len())).zip(flashing) {
+            if flash && !*active {
+                // Wants the user's attention: lit until it is used.
+                theme::rounded(p, rect, 4, theme::TASKBAR_FLASH);
+                p.fill(Rect::new(rect.left + 4, rect.bottom - 2, rect.right - 4, rect.bottom), theme::TASKBAR_FLASH_LINE);
+            } else if *active {
                 theme::rounded(p, rect, 4, theme::TASKBAR_ACTIVE);
                 // The window in use: an accent line under its button.
                 let mid = rect.left + rect.width() / 2;

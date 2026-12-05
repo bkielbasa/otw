@@ -25,6 +25,7 @@ pub mod dwrite;
 pub mod opengl;
 pub mod raster;
 pub mod fonts;
+pub mod explorer;
 pub mod foreground;
 pub mod seh64;
 pub mod env;
@@ -635,6 +636,10 @@ pub struct GuiState {
     pub pending_activate: Option<u32>,
     /// Another program became the foreground: deactivate this one.
     pub pending_deactivate: bool,
+    /// Top-level windows whose taskbar buttons flash (`FlashWindowEx`, a
+    /// `SetForegroundWindow` the foreground rules refused) until they are
+    /// activated.
+    pub flashing: Vec<u32>,
     /// The screen changed size (`user::screen_changed`): these top-level
     /// windows are yet to hear of it, each from its own thread.
     pub display_pending: Vec<u32>,
@@ -725,6 +730,7 @@ impl Default for GuiState {
             pending_activate: None,
             display_pending: Vec::new(),
             pending_deactivate: false,
+            flashing: Vec::new(),
             icons: HashMap::new(),
             tray: Vec::new(),
             unicode_procs: std::collections::HashSet::new(),
@@ -3477,6 +3483,10 @@ mod shell32 {
                 // verb is "runas"); other files have nothing to open them.
                 let read = |memory: &mut M, va: u32| if va == 0 { Vec::new() } else { read_cstr(memory, va) };
                 let (verb, file, parameters, directory) = (read(memory, args[1]), read(memory, args[2]), read(memory, args[3]), read(memory, args[4]));
+                if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {
+                    // A folder: the shell's folder window (#122).
+                    return Some(ApiOutcome::new(42, count));
+                }
                 // A document: the program associated with it opens it.
                 let (file, parameters) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &parameters);
                 let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");

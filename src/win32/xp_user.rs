@@ -818,6 +818,21 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let (verb, file, params) = (read(memory, verb_va), read(memory, file_va), read(memory, params_va));
             let directory_va = info.get32(memory, 6);
             let directory = read(memory, directory_va);
+            // SEE_MASK_IDLIST (or INVOKEIDLIST) without a file: the item
+            // is lpIDList's.
+            let file = if file.is_empty() && info.get32(memory, 1) & 0x4 != 0 {
+                let pidl = info.get32(memory, 9);
+                crate::win32::shellfolder::pidl_path(memory, pidl).unwrap_or_default()
+            } else {
+                file
+            };
+            // A folder opens in the shell's folder window (#122), an
+            // `ms-settings:` link in Settings.
+            if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {
+                info.set(memory, 8, 42);
+                info.set(memory, 14, 0);
+                return ok(1);
+            }
             // A document: the program associated with it opens it.
             let (file, params) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &params);
             // Programs start (opening one, a downloaded installer say);
@@ -854,7 +869,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 return ok(0);
             }
             eprintln!(
-                "[shell] ShellExecuteEx {} {} {} (folders do not open yet)",
+                "[shell] ShellExecuteEx {} {} {} (only programs and folders are opened)",
                 String::from_utf8_lossy(&verb),
                 String::from_utf8_lossy(&file),
                 String::from_utf8_lossy(&params)

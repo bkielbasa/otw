@@ -556,7 +556,7 @@ impl Desktop {
         each_program(|shared, name| {
             tasks.extend(otw_vm::win32::user::taskbar_windows(&shared.gui).map(|w| {
                 let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
-                Task { label, active: w.hwnd == shared.gui.active_hwnd, program: String::from(name) }
+                Task { label, active: w.hwnd == shared.gui.active_hwnd, flashing: shared.gui.flashing.contains(&w.hwnd), program: String::from(name) }
             }));
             false
         });

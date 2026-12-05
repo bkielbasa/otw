@@ -61,6 +61,29 @@ pub enum Section {
     About,
 }
 
+/// The section an `ms-settings:` link's page names (`defaultapps`), and
+/// whether it is Default apps (the Apps section's second tab); None: the
+/// first section.
+pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
+    let page = page.to_ascii_lowercase();
+    let section = match page.as_str() {
+        "defaultapps" | "appsfeatures" | "appsfeatures-app" | "optionalfeatures" => Section::Apps,
+        "display" | "screenrotation" => Section::Display,
+        "sound" | "sound-devices" | "apps-volume" => Section::Sound,
+        "dateandtime" | "regionformatting" => Section::DateTime,
+        "bluetooth" | "connecteddevices" => Section::Bluetooth,
+        "about" => Section::About,
+        "windowsupdate" | "windowsupdate-action" => Section::Updates,
+        "yourinfo" | "signinoptions" => Section::Account,
+        "otherusers" | "family-group" => Section::Users,
+        "windowsdefender" | "network-firewall" => Section::Firewall,
+        page if page.starts_with("network") || page == "proxy" => Section::Network,
+        page if page.starts_with("personalization") || page == "themes" || page == "colors" || page == "lockscreen" => Section::Personalise,
+        _ => return (None, false),
+    };
+    (Some(section), page == "defaultapps")
+}
+
 /// The sections, in the order the list shows them.
 pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Users, Section::Display, Section::Sound, Section::DateTime, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::About];
 

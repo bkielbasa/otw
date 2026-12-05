@@ -46,6 +46,10 @@ pub enum Kind {
     Notify,
     /// PostMessage: into the window's thread's queue.
     Posted,
+    /// Not a message: another process's `SetForegroundWindow` of the
+    /// window. `wparam` 1: it has the foreground now, its thread activates
+    /// it; 0: the rules refused, its taskbar button flashes.
+    Activate,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -236,6 +240,15 @@ pub fn take(ctx: &ApiContext) -> bool {
             Kind::Posted if message.hwnd == 0 => {
                 let posted = crate::win32::GuestMessage { hwnd: 0, message: message.message, wparam: message.wparam, lparam: message.lparam };
                 shared.gui.thread_posted.push_back((message.thread, posted));
+            }
+            Kind::Activate => {
+                let Some(top) = shared.gui.top_level_for(message.hwnd) else { continue };
+                if message.wparam != 0 {
+                    shared.gui.pending_activate = Some(top);
+                } else if !shared.gui.flashing.contains(&top) && shared.gui.active_hwnd != top {
+                    shared.gui.flashing.push(top);
+                }
+                shared.gui.dirty = true;
             }
             Kind::Posted => {
                 for hwnd in targets {
@@ -453,6 +466,15 @@ pub struct Pending {
     pub message: u32,
     pub id: u64,
     pub since: u64,
+}
+
+/// `SetForegroundWindow` of `hwnd`, a window of process `target`: its
+/// thread activates it (`taken`: the caller could give it the
+/// foreground) or flashes its taskbar button.
+pub fn activate_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: u32, hwnd: u32, taken: bool) {
+    let me = ctx.shared.borrow().pid;
+    let thread = memory.current_thread();
+    deliver_to(target, Message { id: 0, from: me, thread, hwnd, message: 0, wparam: taken as u32, lparam: 0, wide: false, kind: Kind::Activate, data: None });
 }
 
 /// PostMessage (`kind` Posted) or SendNotifyMessage to a window of process

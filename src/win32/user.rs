@@ -2582,6 +2582,55 @@ pub fn shown_to_the_user(window: &GuestWindow) -> bool {
     window.visible && window.width > 0 && window.height > 0
 }
 
+/// `SetForegroundWindow(hwnd)`: whether the window is the foreground one
+/// now. As far as Windows' rules let the calling process (`foreground`),
+/// its own window is activated, another process's is activated by that
+/// process's thread; when they do not, nothing is activated and the
+/// window's taskbar button flashes instead (#138).
+pub fn set_foreground_window<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> bool {
+    let me = ctx.shared.borrow().pid;
+    if let Some(owner) = crate::win32::xmsg::other_process(ctx, hwnd) {
+        if !crate::win32::kobj::with(|k| k.running(owner)) {
+            ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+            return false;
+        }
+        let taken = crate::win32::kobj::with(|k| k.give_foreground(me, owner, hwnd));
+        crate::win32::xmsg::activate_in(ctx, memory, owner, hwnd, taken);
+        return taken;
+    }
+    let top = ctx.shared.borrow().gui.top_level_for(hwnd);
+    let Some(top) = top else {
+        ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+        return false;
+    };
+    if !crate::win32::kobj::with(|k| k.may_take_foreground(me)) {
+        if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+            let fg = crate::win32::foreground::current();
+            eprintln!("[input] SetForegroundWindow {top:#x} of process {me:#x} refused: the foreground is {:#x} of process {:#x}", fg.hwnd, fg.pid);
+        }
+        flash_window(ctx, top, true);
+        return false;
+    }
+    activate(ctx, memory, top, 1);
+    true
+}
+
+/// Start (`on`) or stop a top-level window's taskbar button flashing;
+/// whether the window was active (FlashWindow's result).
+pub fn flash_window(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(top) = shared.gui.top_level_for(hwnd) else { return 0 };
+    let was_active = shared.gui.active_hwnd == top;
+    let flashing = &mut shared.gui.flashing;
+    flashing.retain(|&w| w != top);
+    // The window in use does not flash.
+    if on && !was_active {
+        flashing.push(top);
+    }
+    shared.gui.dirty = true;
+    was_active as u32
+}
+
 /// Activate a top-level window: z-order, WM_NCACTIVATE, WM_ACTIVATE, focus.
 pub fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, how: u32) {
     let top = {
@@ -2600,8 +2649,15 @@ pub fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
         let shared = ctx.shared.borrow();
         (shared.gui.window(top).is_some_and(shown_to_the_user), shared.pid)
     };
-    if visible {
-        crate::win32::foreground::take(pid, top);
+    // One the rules keep from the foreground flashes on the taskbar
+    // instead, as a background program's new window does on Windows.
+    let refused = visible && !crate::win32::foreground::take(pid, top);
+    {
+        let flashing = &mut ctx.shared.borrow_mut().gui.flashing;
+        flashing.retain(|&w| w != top);
+        if refused {
+            flashing.push(top);
+        }
     }
     // Bring the window and its owned popups to the top of the z-order.
     {
@@ -5327,6 +5383,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "SetForegroundWindow"
         | "AllowSetForegroundWindow"
         | "LockSetForegroundWindow"
+        | "FlashWindowEx"
         | "SetActiveWindow"
         | "DispatchMessageA"
         | "TranslateMessage"
@@ -5392,6 +5449,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetWindowThreadProcessId"
         | "KillTimer"
         | "SetWindowTextA"
+        | "FlashWindow"
         | "SetCaretPos" => 2,
         "SetPropA" | "GetDCEx" | "FillRect" | "FrameRect" | "InflateRect" | "IntersectRect"
         | "OffsetRect" | "PtInRect" | "UnionRect" | "SubtractRect" | "DrawFocusRect"
@@ -6660,15 +6718,26 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         // ── Input state ──
         "GetFocus" => ok(ctx.shared.borrow().gui.focus_hwnd),
         "SetFocus" => ok(set_focus(ctx, memory, args[0])),
-        "GetActiveWindow" | "GetForegroundWindow" => ok(ctx.shared.borrow().gui.active_hwnd),
-        "SetActiveWindow" | "SetForegroundWindow" => {
+        "GetActiveWindow" => ok(ctx.shared.borrow().gui.active_hwnd),
+        // The system's, whichever process's window it is (#138).
+        "GetForegroundWindow" => ok(crate::win32::kobj::with(|k| k.foreground_window())),
+        "SetActiveWindow" => {
             let previous = ctx.shared.borrow().gui.active_hwnd;
             activate(ctx, memory, args[0], 1);
-            ok(if name == "SetActiveWindow" {
-                previous
-            } else {
-                1
-            })
+            ok(previous)
+        }
+        "SetForegroundWindow" => ok(set_foreground_window(ctx, memory, args[0]) as u32),
+        // FlashWindow(hwnd, invert): the previous state, whether active.
+        "FlashWindow" => ok(flash_window(ctx, args[0], args[1] != 0)),
+        // FlashWindowEx(FLASHWINFO*): cbSize, hwnd, dwFlags, uCount,
+        // dwTimeout (the handle pointer-sized).
+        "FlashWindowEx" => {
+            let x64 = memory.ptr_size() == 8;
+            let (hwnd_at, flags_at) = if x64 { (8, 16) } else { (4, 8) };
+            let hwnd = memory.read_u32(args[0] + hwnd_at).unwrap_or(0);
+            let flags = memory.read_u32(args[0] + flags_at).unwrap_or(0);
+            // FLASHW_CAPTION (1), FLASHW_TRAY (2); FLASHW_STOP is 0.
+            ok(flash_window(ctx, hwnd, flags & 2 != 0))
         }
         "AllowSetForegroundWindow" => {
             let pid = ctx.shared.borrow().pid;
@@ -7967,6 +8036,85 @@ mod tests {
         end_process(&firefox);
         assert_eq!(find_any_window(&second, 0, 0, Some(class), None), 0);
         end_process(&second);
+    }
+
+    #[test]
+    fn set_foreground_window_follows_the_foreground_rules_and_flashes_when_refused() {
+        // Issue #138: SetForegroundWindow was SetActiveWindow, and
+        // GetForegroundWindow the caller's own active window.
+        let (front, front_hwnd) = process_with_window("OTW_Front_138", WS_POPUP | WS_VISIBLE, 0, "Front");
+        let front_pid = front.shared.borrow().pid;
+        // The user chose it: no other process may take the foreground on
+        // its own while it runs.
+        crate::win32::foreground::set_by_user(front_pid, front_hwnd);
+        let (back, back_hwnd) = process_with_window("OTW_Back_138", WS_POPUP | WS_VISIBLE, 0, "Back");
+        let back_pid = back.shared.borrow().pid;
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(back_pid));
+        let foreground = || crate::win32::kobj::with(|k| k.foreground_window());
+        // Shown in the background: its button flashes.
+        assert!(back.shared.borrow().gui.flashing.contains(&back_hwnd));
+        back.shared.borrow_mut().gui.flashing.clear();
+        back.shared.borrow_mut().gui.active_hwnd = 0;
+        // Refused: FALSE, not activated, the button flashes; the
+        // foreground window is the other process's, whoever asks.
+        assert!(!set_foreground_window(&back, &mut memory, back_hwnd));
+        assert_eq!(back.shared.borrow().gui.active_hwnd, 0, "not activated");
+        assert_eq!(back.shared.borrow().gui.flashing, [back_hwnd]);
+        assert_eq!(foreground(), front_hwnd);
+        // The foreground process lets it (AllowSetForegroundWindow): it
+        // takes the foreground, and stops flashing.
+        assert!(crate::win32::kobj::with(|k| k.allow_foreground(front_pid, back_pid)));
+        assert!(set_foreground_window(&back, &mut memory, back_hwnd));
+        assert_eq!(foreground(), back_hwnd);
+        assert_eq!(back.shared.borrow().gui.active_hwnd, back_hwnd);
+        assert!(back.shared.borrow().gui.flashing.is_empty());
+        // Now the foreground process, it hands it to the other process's
+        // window: that process's thread activates it.
+        assert!(set_foreground_window(&back, &mut memory, front_hwnd));
+        assert_eq!(foreground(), front_hwnd);
+        assert!(crate::win32::xmsg::take(&front));
+        assert_eq!(front.shared.borrow().gui.pending_activate, Some(front_hwnd));
+        // It gave the foreground away: in the background again, it may
+        // not take it back.
+        assert!(!set_foreground_window(&back, &mut memory, back_hwnd));
+        assert_eq!(foreground(), front_hwnd);
+        // Not a window: FALSE.
+        assert!(!set_foreground_window(&back, &mut memory, 0x1234_5678));
+        end_process(&back);
+        end_process(&front);
+    }
+
+    #[test]
+    fn a_window_of_another_process_flashes_when_its_set_foreground_window_is_refused() {
+        let (owner, hwnd) = process_with_window("OTW_Flash_138", WS_POPUP, 0, "Flash");
+        let pid = owner.shared.borrow().pid;
+        let asker = another_process();
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(asker.shared.borrow().pid));
+        crate::win32::xmsg::activate_in(&asker, &mut memory, pid, hwnd, false);
+        assert!(crate::win32::xmsg::take(&owner));
+        assert_eq!(owner.shared.borrow().gui.flashing, [hwnd]);
+        assert_eq!(owner.shared.borrow().gui.pending_activate, None);
+        crate::win32::xmsg::activate_in(&asker, &mut memory, pid, hwnd, true);
+        assert!(crate::win32::xmsg::take(&owner));
+        assert_eq!(owner.shared.borrow().gui.pending_activate, Some(hwnd));
+        end_process(&owner);
+        end_process(&asker);
+    }
+
+    #[test]
+    fn flash_window_lights_the_taskbar_button_until_stopped_or_activated() {
+        let (ctx, hwnd) = process_with_window("OTW_FlashWindow_138", WS_POPUP, 0, "Flash");
+        ctx.shared.borrow_mut().gui.active_hwnd = 0;
+        assert_eq!(flash_window(&ctx, hwnd, true), 0, "was not active");
+        assert_eq!(ctx.shared.borrow().gui.flashing, [hwnd]);
+        assert_eq!(flash_window(&ctx, hwnd, false), 0);
+        assert!(ctx.shared.borrow().gui.flashing.is_empty(), "FLASHW_STOP");
+        flash_window(&ctx, hwnd, true);
+        // The window in use does not flash.
+        ctx.shared.borrow_mut().gui.active_hwnd = hwnd;
+        assert_eq!(flash_window(&ctx, hwnd, true), 1);
+        assert!(ctx.shared.borrow().gui.flashing.is_empty());
+        end_process(&ctx);
     }
 
     #[test]

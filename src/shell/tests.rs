@@ -245,6 +245,7 @@ fn only_the_front_window_in_use_is_marked_on_the_taskbar() {
     let task = |label: &str| Task {
         label: label.into(),
         active: true,
+        flashing: false,
         program: String::new(),
     };
     let tasks = [task("Back"), task("Front")];
@@ -566,6 +567,7 @@ fn programs_get_the_keyboard_only_when_focused() {
     let tasks = [Task {
         label: "Untitled - Notepad".into(),
         active: true,
+        flashing: false,
         program: "NOTEPAD.EXE".into(),
     }];
     let button = f.shell.task_rects(1)[0];
@@ -589,6 +591,7 @@ fn every_layer_paints() {
             &[Task {
                 label: "Paint".into(),
                 active: false,
+                flashing: false,
                 program: "MSPAINT.EXE".into(),
             }],
         );
@@ -2630,4 +2633,96 @@ fn a_shortcut_shows_the_icon_it_names_or_its_targets() {
         assert!(shortcut);
         assert_eq!((icon.width, icon.pixels[0]), (32, Some(color)), "{name}");
     }
+}
+
+#[test]
+fn default_apps_choose_the_web_browser_links_open_with() {
+    // Issue #118: Default apps had kinds of file only, no web browser.
+    use crate::win32::registry;
+    let mut f = fixture("default-browser");
+    let hkcu = f.shell.user_hkcu();
+    for (client, name, folder) in [("Firefox-1", "Firefox", "Mozilla Firefox"), ("Brave-1", "Brave", "Brave")] {
+        let program = format!("C:\\Program Files\\{folder}\\{}.exe", name.to_ascii_lowercase());
+        std::fs::create_dir_all(disk(&f, &format!("Program Files/{folder}"))).unwrap();
+        std::fs::write(disk(&f, &program[3..].replace('\\', "/")), b"MZ").unwrap();
+        let caps = format!("Software\\Clients\\StartMenuInternet\\{client}\\Capabilities");
+        registry::set_string("HKEY_LOCAL_MACHINE\\Software\\RegisteredApplications", client, caps.as_bytes());
+        registry::set_string(&format!("HKEY_LOCAL_MACHINE\\{caps}"), "ApplicationName", name.as_bytes());
+        for (assoc, section, class) in [("http", "URLAssociations", "URL"), ("https", "URLAssociations", "URL"), (".htm", "FileAssociations", "HTML"), (".html", "FileAssociations", "HTML")] {
+            registry::set_string(&format!("HKEY_LOCAL_MACHINE\\{caps}\\{section}"), assoc, format!("{client}{class}").as_bytes());
+            registry::set_string(&format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{client}{class}\\shell\\open\\command"), "", format!("\"{program}\" -osint -url \"%1\"").as_bytes());
+        }
+    }
+    f.shell.open_settings(settings::Section::Apps);
+    let page = f.shell.apps_page().unwrap();
+    page.show_kind(apps::WEB_BROWSER);
+    assert_eq!(page.kind, Some(0), "the first row");
+    let kind = &page.kinds[0];
+    assert_eq!(kind.current, None, "none chosen yet");
+    let names: Vec<&str> = kind.choices.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(names, ["Brave", "Firefox"]);
+    let at = center(page.choice_rect(1));
+    let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    click(&mut f.shell, at);
+    assert_eq!(crate::win32::userchoice::chosen(&hkcu, "https").as_deref(), Some("Firefox-1URL"));
+    assert!(crate::win32::userchoice::signed(&hkcu, ".html"));
+    let page = f.shell.apps_page().unwrap();
+    assert_eq!(page.kinds[0].current.as_ref().map(|h| h.name.as_str()), Some("Firefox"));
+    assert_eq!(page.message.as_ref().map(|(m, _)| m.as_str()), Some("Web links open with Firefox from now on."));
+    // A link opens with it.
+    let (program, _) = f.shell.url_handler("https://example.com/").unwrap();
+    assert_eq!(program.last().map(String::as_str), Some("firefox.exe"));
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+}
+
+#[test]
+fn a_program_opens_a_folder_in_the_folder_window_with_its_items_selected() {
+    use crate::win32::explorer::{self, Request};
+    // Issue #122: `start C:\WINDOWS` in cmd (ShellExecuteEx of a folder)
+    // succeeded and opened nothing.
+    let mut f = fixture("open-folder");
+    crate::win32::prompt::attach_host();
+    assert!(explorer::ask(Request::Folder { path: "c:\\windows".into(), select: Vec::new() }));
+    assert!(f.shell.poll_prompts());
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\WINDOWS"), "its own spelling");
+    assert!(f.shell.foreground_explorer(), "in front, the keyboard's");
+    let selected = |shell: &Shell| {
+        let e = shell.explorer.as_ref().unwrap();
+        let mut names: Vec<String> = e.marked.iter().map(|&i| e.entries[i].name.clone()).collect();
+        if names.is_empty() {
+            names.extend(e.selected.map(|i| e.entries[i].name.clone()));
+        }
+        names
+    };
+    assert!(selected(&f.shell).is_empty());
+    // SHOpenFolderAndSelectItems of one file (Firefox's "Show in
+    // Folder"): its folder, the file selected.
+    explorer::ask(explorer::select_items("C:\\WINDOWS\\notepad.exe", &[]));
+    f.shell.poll_prompts();
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\WINDOWS"));
+    assert_eq!(selected(&f.shell), ["NOTEPAD.EXE"]);
+    // Several items of a folder.
+    explorer::ask(explorer::select_items("C:\\WINDOWS", &["C:\\WINDOWS\\NOTEPAD.EXE".into(), "MSPAINT.EXE".into()]));
+    f.shell.poll_prompts();
+    let mut both = selected(&f.shell);
+    both.sort();
+    assert_eq!(both, ["MSPAINT.EXE", "NOTEPAD.EXE"]);
+    // The drive's root; then a folder that is not there changes nothing.
+    explorer::ask(Request::Folder { path: "C:\\".into(), select: Vec::new() });
+    f.shell.poll_prompts();
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\"));
+    explorer::ask(Request::Folder { path: "C:\\Nowhere".into(), select: Vec::new() });
+    f.shell.poll_prompts();
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\"));
+    // ms-settings:defaultapps: Settings, on Default apps.
+    explorer::ask(Request::Settings("defaultapps".into()));
+    f.shell.poll_prompts();
+    let page = f.shell.settings.as_ref().and_then(|w| w.apps.as_ref()).expect("the Apps page");
+    assert_eq!(page.tab, apps::Tab::Defaults);
+    assert_eq!(page.kind.and_then(|k| page.kinds.get(k)).map(|k| k.ext.as_str()), Some(apps::WEB_BROWSER));
+    assert_eq!(settings::section_of_page("network-proxy"), (Some(settings::Section::Network), false));
+    assert_eq!(settings::section_of_page("nosuchpage"), (None, false));
+    assert_eq!(volume::from_guest("D:\\setup\\x"), ["D:", "setup", "x"]);
+    assert_eq!(volume::from_guest("C:\\WINDOWS"), ["WINDOWS"]);
 }

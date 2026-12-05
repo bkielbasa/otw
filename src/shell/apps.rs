@@ -9,8 +9,10 @@
 //! administrator's rights (User Account Control first). Windows Installer
 //! products uninstall the same way, through their `MsiExec.exe /X{...}`.
 //!
-//! Default apps: for each kind of file some program opens, which one the
-//! user wants (`win32::assoc`: their UserChoice).
+//! Default apps: the web browser links open with (the browsers registered
+//! for `http`, `win32::userchoice::browsers`), and for each kind of file
+//! some program opens, which one the user wants (`win32::assoc`: their
+//! UserChoice).
 //!
 //! The page changes nothing itself: it gives [`Outcome`]s for the shell.
 
@@ -162,6 +164,10 @@ pub enum Sort {
 }
 
 pub const SORTS: [(Sort, &str); 3] = [(Sort::Name, "Name"), (Sort::Size, "Size"), (Sort::Date, "Install date")];
+
+/// The first row of Default apps: the web browser (its choices are the
+/// browsers, each `Handler`'s class its registered application's name).
+pub const WEB_BROWSER: &str = "Web browser";
 
 /// A kind of file and the programs that open it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -570,16 +576,22 @@ impl Page {
             if self.kind == Some(index) {
                 p.fill(Rect::new(row.left + 1, row.top, row.right - 1, row.bottom), theme::SELECTION);
             }
-            p.text(row.left + 8, row.top + 5, &bytes(&kind.ext), theme::TEXT, true);
+            let label = bytes(&kind.ext);
+            p.text(row.left + 8, row.top + 5, &label, theme::TEXT, true);
             let name = kind.current.as_ref().map_or("(none)", |h| h.name.as_str());
-            p.text(row.left + 70, row.top + 5, &fit(name, row.width() - 78), theme::TEXT_DIM, false);
+            let at = 70.max(crate::win32::user::text_width(&label) + 18);
+            p.text(row.left + at, row.top + 5, &fit(name, row.width() - at - 8), theme::TEXT_DIM, false);
         }
         let left = list.right + 20;
         let Some(kind) = self.kind.and_then(|k| self.kinds.get(k)) else {
             p.text(left, self.top() + 84, b"Choose a kind of file.", theme::TEXT_DIM, false);
             return;
         };
-        p.text(left, self.top() + 84, &fit(&format!("Open {} files with", kind.ext), self.rect.right - 18 - left), theme::TEXT, false);
+        let title = if kind.ext == WEB_BROWSER { "Open web links with".to_string() } else { format!("Open {} files with", kind.ext) };
+        p.text(left, self.top() + 84, &fit(&title, self.rect.right - 18 - left), theme::TEXT, false);
+        if kind.choices.is_empty() && kind.ext == WEB_BROWSER {
+            p.text(left, self.top() + 108, &fit("No web browser is installed.", self.rect.right - 18 - left), theme::TEXT_DIM, false);
+        }
         for (index, handler) in kind.choices.iter().enumerate() {
             let chosen = kind.current.as_ref().is_some_and(|c| c.program().eq_ignore_ascii_case(&handler.program()));
             form::choice(p, self.choice_rect(index), &handler.name, chosen, true);
@@ -624,10 +636,12 @@ impl Shell {
             .collect();
         // (Programs uninstalled since are left out.)
         let there = |h: &Handler| self.program_on_drive(&h.program()).is_some();
-        let kinds: Vec<Kind> = assoc::extensions(&hkcu)
-            .into_iter()
-            .map(|ext| Kind { current: assoc::default_handler(&ext, &hkcu).filter(there), choices: assoc::candidates(&ext, &hkcu).into_iter().filter(there).collect(), ext })
-            .collect();
+        let mut kinds: Vec<Kind> = vec![self.web_browser_kind(&hkcu)];
+        kinds.extend(
+            assoc::extensions(&hkcu)
+                .into_iter()
+                .map(|ext| Kind { current: assoc::default_handler(&ext, &hkcu).filter(there), choices: assoc::candidates(&ext, &hkcu).into_iter().filter(there).collect(), ext }),
+        );
         let generation = registry::generation();
         let window = self.settings.as_mut().expect("open");
         let content = window.content_rect();
@@ -641,6 +655,20 @@ impl Shell {
         page.icons = icons;
         page.kinds = kinds;
         self.apps_generation = generation;
+    }
+
+    /// Default apps' web browser: the browsers installed, the one links
+    /// open with (else, whatever opens them).
+    fn web_browser_kind(&self, hkcu: &str) -> Kind {
+        let handler = |b: crate::win32::userchoice::Browser| Handler { prog_id: b.app, name: b.name, command: b.command };
+        let there = |h: &Handler| self.program_on_drive(&h.program()).is_some();
+        let current = crate::win32::userchoice::default_browser(hkcu).map(handler).or_else(|| {
+            let (program, _) = assoc::open_command("http://", "open", "", hkcu)?;
+            let file = program.rsplit('\\').next().unwrap_or(&program).to_string();
+            Some(Handler { prog_id: String::new(), name: assoc::friendly(&file), command: format!("\"{program}\" %1") })
+        });
+        let choices = crate::win32::userchoice::browsers(hkcu).into_iter().map(handler).filter(there).collect();
+        Kind { ext: WEB_BROWSER.to_string(), current: current.filter(there), choices }
     }
 
     /// The size of a folder on drive C: (`C:\...`), its files all the way
@@ -686,6 +714,13 @@ impl Shell {
         match outcome {
             Outcome::Nothing | Outcome::Redraw => {}
             Outcome::Uninstall(app, quiet) => self.uninstall_app(&app, quiet),
+            Outcome::Choose(ext, handler) if ext == WEB_BROWSER => {
+                let hkcu = self.user_hkcu();
+                let Some(browser) = crate::win32::userchoice::browsers(&hkcu).into_iter().find(|b| b.app == handler.prog_id) else { return };
+                crate::win32::userchoice::choose_browser(&hkcu, &browser);
+                self.show_apps();
+                self.apps_said(format!("Web links open with {} from now on.", browser.name), false);
+            }
             Outcome::Choose(ext, handler) => {
                 let hkcu = self.user_hkcu();
                 assoc::choose(&ext, &handler, &hkcu);

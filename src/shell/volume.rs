@@ -84,6 +84,19 @@ pub fn parse_path(text: &str) -> VolPath {
     parts
 }
 
+/// A program's path (`C:\WINDOWS`, `D:\setup`) as the shell keeps it:
+/// drive C:'s from its root, another drive's under its letter.
+pub fn from_guest(text: &str) -> VolPath {
+    let text = text.trim().trim_matches('"');
+    let bytes = text.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() && !bytes[0].eq_ignore_ascii_case(&b'C') {
+        let mut out = vec![format!("{}:", bytes[0].to_ascii_uppercase() as char)];
+        out.extend(parse_path(&text[2..]));
+        return out;
+    }
+    parse_path(text)
+}
+
 pub fn join(dir: &[String], name: &str) -> VolPath {
     let mut path = dir.to_vec();
     path.push(name.to_string());

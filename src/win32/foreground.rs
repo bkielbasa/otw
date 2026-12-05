@@ -87,6 +87,29 @@ impl Kernel {
         }
     }
 
+    /// `GetForegroundWindow`: the foreground window, of whichever process
+    /// (0: none, when the desktop or OTW's own shell has the foreground,
+    /// or the window that had it went).
+    pub fn foreground_window(&self) -> u32 {
+        let fg = self.foreground;
+        if fg.pid != 0 && !self.running(fg.pid) {
+            return 0;
+        }
+        fg.hwnd
+    }
+
+    /// `SetForegroundWindow` by process `pid` of window `hwnd` of process
+    /// `owner` (another one): as far as the rules let `pid` take the
+    /// foreground, it goes to `owner` (whose thread then activates the
+    /// window). Whether it did.
+    pub fn give_foreground(&mut self, pid: u32, owner: u32, hwnd: u32) -> bool {
+        if !self.may_take_foreground(pid) {
+            return false;
+        }
+        self.set_foreground(owner, hwnd);
+        true
+    }
+
     /// `AllowSetForegroundWindow(target)` by `pid`: only a process that
     /// could take the foreground itself may hand it on.
     pub fn allow_foreground(&mut self, pid: u32, target: u32) -> bool {
@@ -230,6 +253,39 @@ mod tests {
         assert!(k.take_foreground(0x400, 0x4010));
         k.processes.get_mut(&0x400).unwrap().exit = Some(0);
         assert!(k.take_foreground(0x300, 0x3010));
+    }
+
+    #[test]
+    fn get_foreground_window_answers_for_the_system_not_the_caller() {
+        let mut k = kernel();
+        // Nothing has it yet.
+        assert_eq!(k.foreground_window(), 0);
+        k.set_foreground(0x100, 0x1010);
+        // Whichever process asks: 0x400's own window is not the answer.
+        assert_eq!(k.foreground_window(), 0x1010);
+        // The shell (the desktop) took it: no window.
+        k.set_foreground(0, 0);
+        assert_eq!(k.foreground_window(), 0);
+        // Its window went, or its process ended.
+        k.set_foreground(0x100, 0x1010);
+        k.foreground_window_gone(0x100, 0x1010);
+        assert_eq!(k.foreground_window(), 0);
+        k.set_foreground(0x400, 0x4010);
+        k.processes.get_mut(&0x400).unwrap().exit = Some(0);
+        assert_eq!(k.foreground_window(), 0);
+    }
+
+    #[test]
+    fn set_foreground_window_of_another_process_follows_the_callers_rights() {
+        let mut k = kernel();
+        k.set_foreground(0x100, 0x1010);
+        // A background process cannot hand it to anyone.
+        assert!(!k.give_foreground(0x400, 0x200, 0x2010));
+        assert_eq!(k.foreground_window(), 0x1010);
+        // The foreground process can: another process's window (Firefox's
+        // second start brings the first one's window up so).
+        assert!(k.give_foreground(0x100, 0x400, 0x4010));
+        assert_eq!((k.foreground.pid, k.foreground_window()), (0x400, 0x4010));
     }
 
     #[test]

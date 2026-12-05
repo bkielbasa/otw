@@ -29,7 +29,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "IsOS" => 1,
         "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "IsThemeActive" | "IsAppThemed" | "BufferedPaintInit" | "BufferedPaintUnInit" | "UnregisterApplicationRestart" => 0,
-        "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "SubmitThreadpoolWork" | "CloseThreadpoolWork" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "FlashWindowEx" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "CloseThemeData" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "CryptMsgClose" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
+        "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "SubmitThreadpoolWork" | "CloseThreadpoolWork" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "CloseThemeData" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "CryptMsgClose" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "SetDCBrushColor" | "WaitForThreadpoolWorkCallbacks" | "FreeLibraryWhenCallbackReturns" | "PathMatchSpecW" | "PathCanonicalizeW" | "OpenThemeData" | "DragQueryPoint" | "Shell_NotifyIconW" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "CertCloseStore" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" | "EnableThemeDialogTexture" => 2,
         "TrySubmitThreadpoolCallback" | "InitOnceComplete" | "SetWindowTheme" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "WinVerifyTrust" | "GetLongPathNameW" | "CreateThreadpoolWork" | "DrawThemeParentBackground" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "PathCreateFromUrlW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "InternetCrackUrlW" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
@@ -467,7 +467,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "GetCaretBlinkTime" => ok(530),
         "ChangeWindowMessageFilterEx" | "ChangeWindowMessageFilter" | "SetLayeredWindowAttributes"
         | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" => ok(1),
-        "NotifyWinEvent" | "mouse_event" | "FlashWindowEx" | "GetScrollBarInfo" => ok(0),
+        "NotifyWinEvent" | "mouse_event" | "GetScrollBarInfo" => ok(0),
         // (window, screen DC, &position, &size, source DC, &source point,
         // colour key, &blend, flags)
         "UpdateLayeredWindow" => ok(update_layered(ctx, memory, &Layered {
@@ -784,11 +784,40 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(S_OK)
         }
         // ── SHELL32, IMM32, WININET, network ──
-        "SHParseDisplayName" | "SHOpenFolderAndSelectItems" => {
-            if name == "SHParseDisplayName" {
-                let _ = memory.write_ptr(args[2], 0);
+        // SHParseDisplayName(name, bind context, &pidl, sfgaoIn,
+        // &sfgaoOut): a file-system path's ID list.
+        "SHParseDisplayName" => {
+            let _ = memory.write_ptr(args[2], 0);
+            let path = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0]));
+            let full = crate::win32::crt::absolute(ctx, path.as_bytes());
+            let error = ctx.shared.borrow().last_error;
+            let there = crate::win32::crt::host_path_in(ctx, &full).is_some_and(|p| p.exists());
+            ctx.shared.borrow_mut().last_error = error;
+            if path.is_empty() || !there || crate::win32::assoc::url_scheme(&path).is_some() {
+                return ok(0x8007_0002); // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
             }
-            ok(E_NOTIMPL)
+            let pidl = unicode::make_pidl(ctx, memory, &String::from_utf8_lossy(&full));
+            let _ = memory.write_ptr(args[2], u64::from(pidl));
+            if args[4] != 0 {
+                let _ = memory.write_u32(args[4], 0);
+            }
+            ok(if pidl != 0 { 0 } else { E_FAIL })
+        }
+        // SHOpenFolderAndSelectItems(folder, count, items, flags): the
+        // folder in the shell's folder window, the items selected (#122).
+        "SHOpenFolderAndSelectItems" => {
+            let Some(folder) = crate::win32::shellfolder::pidl_path(memory, args[0]) else { return ok(E_INVALIDARG) };
+            let folder = String::from_utf8_lossy(&folder).into_owned();
+            let ptr = memory.ptr_size();
+            let items: Vec<String> = (0..args[1].min(256))
+                .filter_map(|i| {
+                    let item = memory.read_ptr(args[2] + i * ptr).unwrap_or(0) as u32;
+                    let list = crate::win32::shellfolder::read_items(memory, item);
+                    crate::win32::shellfolder::items_path(&folder, &list)
+                })
+                .collect();
+            crate::win32::explorer::ask(crate::win32::explorer::select_items(&folder, &items));
+            ok(0)
         }
         "DragQueryPoint" => ok(0),
         "Shell_NotifyIconW" => ok(1),

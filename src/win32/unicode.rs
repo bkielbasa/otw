@@ -1445,6 +1445,10 @@ fn native<M: GuestMemory + ?Sized>(
             let opens = operation.is_empty() || operation.eq_ignore_ascii_case("open") || operation.eq_ignore_ascii_case("runas");
             let read = |memory: &mut M, va: u32| if va == 0 { Vec::new() } else { wide_to_ansi(&read_wstr(memory, va)) };
             let (parameters, directory) = (read(memory, args[3]), read(memory, args[4]));
+            // A folder: the shell's folder window (#122).
+            if crate::win32::explorer::shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &directory) {
+                return ok(42);
+            }
             // A document: the program associated with it opens it.
             let (file, parameters) = crate::win32::assoc::for_shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &parameters);
             let file = String::from_utf8_lossy(&file).into_owned();

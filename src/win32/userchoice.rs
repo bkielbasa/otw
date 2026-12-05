@@ -253,6 +253,96 @@ pub fn app_class(hkcu: &str, app: &str, query: &str) -> Option<String> {
     capabilities(hkcu, app).into_iter().find(|(name, _)| name.eq_ignore_ascii_case(query)).map(|(_, class)| class)
 }
 
+/// A web browser, as Settings' Default apps offers it: an application in
+/// `RegisteredApplications` whose capabilities take `http` or `https`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Browser {
+    /// Its name among the registered applications
+    /// (`Firefox-308046B0AF4A39CB`).
+    pub app: String,
+    /// What to call it (`ApplicationName`).
+    pub name: String,
+    /// How its class for `http` opens a link (`%1` the link).
+    pub command: String,
+    /// The browser's associations it registered: (protocol or extension,
+    /// its class).
+    pub classes: Vec<(String, String)>,
+}
+
+impl Browser {
+    /// Its class for `assoc` (`http`, `.html`).
+    pub fn class(&self, assoc: &str) -> Option<&str> {
+        self.classes.iter().find(|(name, _)| name.eq_ignore_ascii_case(assoc)).map(|(_, class)| class.as_str())
+    }
+}
+
+/// The registered applications (the user's, then the machine's): name,
+/// the root key its `Capabilities` path is under, and that path.
+fn registered_applications(hkcu: &str) -> Vec<(String, String, String)> {
+    let mut out: Vec<(String, String, String)> = Vec::new();
+    for root in [hkcu, "HKEY_LOCAL_MACHINE"] {
+        for (name, kind, data) in registry::values(&format!("{root}\\Software\\RegisteredApplications")) {
+            if !matches!(kind, 1 | 2) || name.is_empty() || out.iter().any(|(n, _, _)| n.eq_ignore_ascii_case(&name)) {
+                continue;
+            }
+            let path = String::from_utf8_lossy(&data).trim_end_matches('\0').to_string();
+            out.push((name, root.to_string(), path));
+        }
+    }
+    out
+}
+
+/// The web browsers installed (`RegisteredApplications` with `http` or
+/// `https` among their URL associations, and a command for it), by name.
+pub fn browsers(hkcu: &str) -> Vec<Browser> {
+    let mut out: Vec<Browser> = Vec::new();
+    for (app, root, path) in registered_applications(hkcu) {
+        let classes = capabilities(hkcu, &app);
+        let link_class = ["http", "https"].iter().find_map(|p| classes.iter().find(|(n, _)| n.eq_ignore_ascii_case(p)).map(|(_, c)| c.clone()));
+        let Some(link_class) = link_class else { continue };
+        let Some(command) = assoc::command(&link_class, "open", hkcu) else { continue };
+        // Its client key (`...\StartMenuInternet\Firefox-1`) names it too.
+        let client = path.rsplit_once('\\').filter(|(_, last)| last.eq_ignore_ascii_case("Capabilities")).map(|(client, _)| format!("{root}\\{client}"));
+        let program = assoc::split_command(&command).0;
+        let file = program.rsplit('\\').next().unwrap_or(&program).to_string();
+        let name = text(&format!("{root}\\{path}"), "ApplicationName")
+            .filter(|n| !n.starts_with('@'))
+            .or_else(|| client.as_ref().and_then(|c| text(c, "")).filter(|n| !n.starts_with('@')))
+            .unwrap_or_else(|| assoc::friendly(&file));
+        out.push(Browser { app, name, command, classes });
+    }
+    out.sort_by_key(|b| b.name.to_ascii_lowercase());
+    out
+}
+
+/// The browser links open with for the user: the one whose class the
+/// user's choice for `http` (or, failing that, the class registered)
+/// names.
+pub fn default_browser(hkcu: &str) -> Option<Browser> {
+    let class = current_default(hkcu, "http", AT_URLPROTOCOL, AL_EFFECTIVE)?;
+    browsers(hkcu).into_iter().find(|b| b.class("http").or_else(|| b.class("https")).is_some_and(|c| c.eq_ignore_ascii_case(&class)))
+}
+
+/// The user chose `browser` as their web browser (Settings' Default
+/// apps): signed choices of its classes for `http`, `https`, `.htm` and
+/// `.html` (what Windows' Web browser choice sets, and Firefox checks),
+/// and the start menu's Internet client.
+pub fn choose_browser(hkcu: &str, browser: &Browser) {
+    for assoc in BROWSER {
+        let Some(class) = browser.class(assoc) else { continue };
+        choose(hkcu, assoc, class);
+        if assoc.starts_with('.') {
+            // Among the kind's programs from now on.
+            registry::set(&format!("{hkcu}\\Software\\Classes\\{assoc}\\OpenWithProgids"), class, 0, &[]);
+        }
+    }
+    let path = registered_applications(hkcu).into_iter().find(|(app, _, _)| app.eq_ignore_ascii_case(&browser.app)).map(|(_, _, path)| path);
+    let client = path.as_deref().and_then(|p| p.rsplit_once('\\')).and_then(|(client, _)| client.rsplit_once('\\'));
+    if let Some((_, client)) = client.filter(|(parent, _)| parent.to_ascii_lowercase().ends_with("clients\\startmenuinternet")) {
+        registry::set_string(&format!("{hkcu}\\Software\\Clients\\StartMenuInternet"), "", client.as_bytes());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -374,6 +464,66 @@ mod tests {
         // A MIME type is its extension's.
         registry::set_string(&format!("{CLASSES}\\MIME\\Database\\Content Type\\text/html"), "Extension", b".html");
         assert_eq!(current_default(HKCU, "text/html", AT_MIMETYPE, AL_EFFECTIVE).as_deref(), Some("htmlfile"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A browser registered as Firefox registers itself: its classes, its
+    /// capabilities and its `RegisteredApplications` entry (`root`: the
+    /// machine's or the user's).
+    fn register_browser(root: &str, client: &str, name: &str, program: &str) {
+        let caps = format!("Software\\Clients\\StartMenuInternet\\{client}\\Capabilities");
+        registry::set_string(&format!("{root}\\Software\\RegisteredApplications"), client, caps.as_bytes());
+        registry::set_string(&format!("{root}\\Software\\Clients\\StartMenuInternet\\{client}"), "", format!("{name} (full name)").as_bytes());
+        registry::set_string(&format!("{root}\\{caps}"), "ApplicationName", name.as_bytes());
+        for assoc in ["http", "https"] {
+            registry::set_string(&format!("{root}\\{caps}\\URLAssociations"), assoc, format!("{client}URL").as_bytes());
+        }
+        for assoc in [".htm", ".html", ".pdf"] {
+            registry::set_string(&format!("{root}\\{caps}\\FileAssociations"), assoc, format!("{client}HTML").as_bytes());
+        }
+        let classes = if root == "HKEY_LOCAL_MACHINE" { CLASSES.to_string() } else { format!("{root}\\Software\\Classes") };
+        for class in [format!("{client}URL"), format!("{client}HTML")] {
+            registry::set_string(&format!("{classes}\\{class}\\shell\\open\\command"), "", format!("\"{program}\" -osint -url \"%1\"").as_bytes());
+        }
+    }
+
+    #[test]
+    fn the_browsers_are_the_applications_registered_for_web_links() {
+        let root = drive("browsers");
+        // Issue #118: Default apps offers a web browser choice.
+        register_browser("HKEY_LOCAL_MACHINE", "Firefox-1", "Firefox", "C:\\Program Files\\Mozilla Firefox\\firefox.exe");
+        register_browser(HKCU, "Brave", "Brave", "C:\\Users\\ann\\Brave\\brave.exe");
+        // An application without web links is no browser.
+        let caps = "Software\\Notepad++\\Capabilities";
+        registry::set_string("HKEY_LOCAL_MACHINE\\Software\\RegisteredApplications", "Notepad++", caps.as_bytes());
+        registry::set_string(&format!("HKEY_LOCAL_MACHINE\\{caps}\\FileAssociations"), ".txt", b"Notepad++_file");
+        let found = browsers(HKCU);
+        let names: Vec<&str> = found.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["Brave", "Firefox"]);
+        assert_eq!(found[1].app, "Firefox-1");
+        assert_eq!(found[1].class("HTTPS"), Some("Firefox-1URL"));
+        assert!(found[1].command.contains("firefox.exe"));
+        // Nothing chosen yet: none of them is the default.
+        assert_eq!(default_browser(HKCU), None);
+        // The user picks Firefox: its four associations, signed.
+        choose_browser(HKCU, &found[1]);
+        for assoc in BROWSER {
+            assert!(signed(HKCU, assoc), "{assoc}");
+        }
+        assert_eq!(chosen(HKCU, "http").as_deref(), Some("Firefox-1URL"));
+        assert_eq!(chosen(HKCU, ".html").as_deref(), Some("Firefox-1HTML"));
+        assert_eq!(chosen(HKCU, ".pdf"), None, "only what the browser choice covers");
+        assert_eq!(default_browser(HKCU).map(|b| b.app).as_deref(), Some("Firefox-1"));
+        assert_eq!(current_default(HKCU, "StartMenuInternet", AT_STARTMENUCLIENT, AL_USER).as_deref(), Some("Firefox-1"));
+        // A link opens with it.
+        let (program, arguments) = assoc::open_command("https://example.com/", "open", "", HKCU).unwrap();
+        assert!(program.ends_with("firefox.exe"));
+        assert!(arguments.contains("https://example.com/"));
+        // Then Brave.
+        choose_browser(HKCU, &found[0]);
+        assert_eq!(default_browser(HKCU).map(|b| b.name).as_deref(), Some("Brave"));
+        let (program, _) = assoc::open_command("http://example.com/", "open", "", HKCU).unwrap();
+        assert!(program.ends_with("brave.exe"));
         let _ = std::fs::remove_dir_all(root);
     }
 
