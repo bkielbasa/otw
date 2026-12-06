@@ -1603,3 +1603,19 @@ fn short_name_modifier_uses_8_3_names() {
     batch(&mut host, "@echo off\necho %~s1^|%~snx1^|%~dps1", "\"C:\\Program Files\\Long File Name.txt\"");
     assert_eq!(host.out(), "C:\\PROGRA~1\\LONGFI~1.TXT|LONGFI~1.TXT|C:\\PROGRA~1\\\r\n");
 }
+
+#[test]
+fn ctrl_c_in_a_batch_file_asks_to_terminate_it() {
+    // Y ends the batch job.
+    let mut host = MemoryHost::new();
+    host.interrupts = 1;
+    host.type_input("y\r\n");
+    batch(&mut host, "@echo off\necho a\necho b\n", "");
+    assert_eq!(host.out(), "^CTerminate batch job (Y/N)? ");
+    // N goes on with it.
+    let mut host = MemoryHost::new();
+    host.interrupts = 1;
+    host.type_input("n\r\n");
+    batch(&mut host, "@echo off\necho a\necho b\n", "");
+    assert_eq!(host.out(), "^CTerminate batch job (Y/N)? a\r\nb\r\n");
+}

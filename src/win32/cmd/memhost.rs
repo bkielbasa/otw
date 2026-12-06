@@ -134,6 +134,8 @@ pub struct MemoryHost {
     pub shares: BTreeMap<String, Vec<(String, Option<Vec<u8>>)>>,
     /// The shares mapped to drives now.
     pub mapped: BTreeMap<char, String>,
+    /// Ctrl+C presses still to report to the interpreter.
+    pub interrupts: usize,
     /// The milliseconds the interpreter waited, in each wait.
     pub slept: Vec<u32>,
     /// The console window's size.
@@ -200,6 +202,7 @@ impl MemoryHost {
             reported_cwd: None,
             shares: BTreeMap::new(),
             mapped: BTreeMap::new(),
+            interrupts: 0,
             slept: Vec::new(),
             window: (80, 25),
             refused: BTreeMap::new(),
@@ -465,6 +468,12 @@ impl Host for MemoryHost {
 
     fn console_size(&mut self) -> (usize, usize) {
         self.window
+    }
+
+    fn interrupted(&mut self) -> bool {
+        let pressed = self.interrupts > 0;
+        self.interrupts = self.interrupts.saturating_sub(1);
+        pressed
     }
 
     fn sleep(&mut self, ms: u32) {

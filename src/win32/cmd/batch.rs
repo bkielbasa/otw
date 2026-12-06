@@ -97,8 +97,11 @@ impl Cmd<'_> {
     fn batch_loop(&mut self, io: Io) -> Run {
         loop {
             if self.host.interrupted() {
-                self.errln(io, "^C");
-                return Err(Flow::ExitBatch);
+                // Ctrl+C: end the batch job, or go on with it.
+                self.out(io, "^C");
+                if self.confirm("Terminate batch job", io) || self.host.interrupted() {
+                    return Err(Flow::ExitBatch);
+                }
             }
             let Some((text, parsed)) = self.next_command() else { return Ok(self.errorlevel) };
             let node = match parsed {

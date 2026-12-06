@@ -220,7 +220,7 @@ impl Cmd<'_> {
     }
 
     /// Ask `question (Y/N)? ` on the console; whether the answer was yes.
-    fn confirm(&mut self, question: &str, io: Io) -> bool {
+    pub(super) fn confirm(&mut self, question: &str, io: Io) -> bool {
         self.out(io, &format!("{question} (Y/N)? "));
         match self.host.read_line(io.stdin) {
             Ok(Some(answer)) => answer.trim_start().starts_with(['y', 'Y']),
