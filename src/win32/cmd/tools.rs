@@ -389,13 +389,59 @@ impl Cmd<'_> {
         0
     }
 
-    /// `more [files]`: the text as it is (there is no paging).
+    /// `more [/s] [/c] [+n] [files]`: the text a screen at a time when
+    /// the output is the console (`-- More --`, a key goes on, `q` quits).
     pub(super) fn more(&mut self, args: &str, io: Io) -> i32 {
-        let args = Args::parse(args);
-        let (inputs, ok) = self.inputs(&args.words, io, &|name| format!("Cannot access file {name}"));
-        for (_, text) in inputs {
-            let text: String = split_text_lines(&text).iter().map(|l| format!("{l}\r\n")).collect();
-            self.out(io, &text);
+        let (mut squeeze, mut clear, mut start) = (false, false, 1usize);
+        let mut names = Vec::new();
+        for word in split_words(args) {
+            let lower = word.to_ascii_lowercase();
+            if lower == "/s" {
+                squeeze = true;
+            } else if lower == "/c" {
+                clear = true;
+            } else if let Some(n) = lower.strip_prefix('+') {
+                start = n.parse().unwrap_or(1).max(1);
+            } else if !lower.starts_with('/') {
+                names.push(word);
+            }
+        }
+        let (inputs, ok) = self.inputs(&names, io, &|name| format!("Cannot access file {name}"));
+        let page = if self.host.is_console(io.stdout) { Some(self.host.console_size().1.saturating_sub(1).max(1)) } else { None };
+        if clear && page.is_some() {
+            self.host.clear_screen(io.stdout);
+        }
+        let mut used = 0;
+        for (name, text) in inputs {
+            let mut lines = split_text_lines(&text);
+            if squeeze {
+                lines.dedup_by(|a, b| a.is_empty() && b.is_empty());
+            }
+            let lines: Vec<String> = lines.into_iter().skip(start - 1).collect();
+            let total: usize = lines.iter().map(|l| l.len() + 2).sum();
+            let mut shown = 0;
+            for line in &lines {
+                if let Some(page) = page {
+                    if used >= page {
+                        let prompt = if name.is_empty() {
+                            "-- More --".to_string()
+                        } else {
+                            format!("-- More ({}%) --", shown * 100 / total.max(1))
+                        };
+                        self.out(io, &prompt);
+                        let stdin = self.io.stdin;
+                        let key = self.host.read_key(stdin);
+                        self.out(io, &format!("\r{}\r", " ".repeat(prompt.len())));
+                        if matches!(key, Some('q' | 'Q')) {
+                            return 0;
+                        }
+                        used = 0;
+                    }
+                }
+                self.out(io, &format!("{line}\r\n"));
+                shown += line.len() + 2;
+                used += 1;
+            }
         }
         if ok {
             0

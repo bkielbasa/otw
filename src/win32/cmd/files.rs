@@ -51,6 +51,13 @@ impl Args {
     }
 }
 
+/// Whether `copy`, `move` and `xcopy` ask before replacing a file, and
+/// whether the answer was "All".
+pub(super) struct Overwrite {
+    prompt: bool,
+    all: bool,
+}
+
 /// A number with thousands separators (`1,234,567`).
 pub(super) fn grouped(n: u64) -> String {
     let digits = n.to_string();
@@ -133,6 +140,27 @@ pub(super) fn wildcard_name(name: &str, pattern: &str) -> String {
     }
 }
 
+/// How `dir` shows each entry besides its name.
+#[derive(Clone, Copy)]
+struct DirStyle {
+    bare: bool,
+    recurse: bool,
+    lower: bool,
+    /// `/w`: names across the screen.
+    wide: bool,
+    /// `/x`: the short name before the name.
+    short: bool,
+    /// `/q`: the owner before the name.
+    owner: bool,
+}
+
+/// `dir /p`: pausing after each screenful of output.
+struct Pager {
+    /// Lines to a page; `None` when not paging.
+    page: Option<usize>,
+    used: usize,
+}
+
 /// One listed directory of `dir`: its entries and their totals.
 struct Listing {
     lines: String,
@@ -192,10 +220,51 @@ impl Cmd<'_> {
     }
 
     /// Ask `question (Y/N)? ` on the console; whether the answer was yes.
-    fn confirm(&mut self, question: &str, io: Io) -> bool {
+    pub(super) fn confirm(&mut self, question: &str, io: Io) -> bool {
         self.out(io, &format!("{question} (Y/N)? "));
         match self.host.read_line(io.stdin) {
             Ok(Some(answer)) => answer.trim_start().starts_with(['y', 'Y']),
+            _ => false,
+        }
+    }
+
+    /// How `copy`, `move` and `xcopy` treat an existing destination: they
+    /// ask unless `/y` (or `COPYCMD=/Y`) says not to; `/-y` on the line
+    /// overrides `COPYCMD`. `copy` and `move` do not ask in a batch file
+    /// unless told to with `/-y`; `xcopy` always does.
+    pub(super) fn overwrite_policy(&self, args: &Args, batch_exempt: bool) -> Overwrite {
+        let mut prompt = !(batch_exempt && !self.frames.is_empty());
+        let preset = Args::parse(self.env.get("COPYCMD").unwrap_or(""));
+        for switch in preset.switches.iter().chain(args.switches.iter()) {
+            match switch.as_str() {
+                "y" => prompt = false,
+                "-y" => prompt = true,
+                _ => {}
+            }
+        }
+        Overwrite { prompt, all: false }
+    }
+
+    /// Whether `target` may be written: it does not exist, the policy
+    /// does not ask, or the answer to the question was yes (or all).
+    /// `copy` and `move` ask `Overwrite file? (Yes/No/All): `, `xcopy`
+    /// `Overwrite file (Yes/No/All)? `.
+    pub(super) fn may_replace(&mut self, target: &str, policy: &mut Overwrite, xcopy: bool, io: Io) -> bool {
+        if !policy.prompt || policy.all || self.host.metadata(target).is_err() {
+            return true;
+        }
+        let question = if xcopy { format!("Overwrite {target} (Yes/No/All)? ") } else { format!("Overwrite {target}? (Yes/No/All): ") };
+        self.out(io, &question);
+        let answer = match self.host.read_line(io.stdin) {
+            Ok(Some(answer)) => answer.trim_start().chars().next().map(|c| c.to_ascii_lowercase()),
+            _ => None,
+        };
+        match answer {
+            Some('a') => {
+                policy.all = true;
+                true
+            }
+            Some('y') => true,
             _ => false,
         }
     }
@@ -207,6 +276,9 @@ impl Cmd<'_> {
         let bare = args.has("b");
         let recurse = args.has("s");
         let lower = args.has("l");
+        let style = DirStyle { bare, recurse, lower, wide: args.has("w"), short: args.has("x"), owner: args.has("q") };
+        let page = (args.has("p") && self.host.is_console(io.stdout)).then(|| self.host.console_size().1.saturating_sub(1).max(1));
+        let mut pager = Pager { page, used: 0 };
         let attrs = args.value('a');
         let order = args.value('o');
         let targets = if args.words.is_empty() { vec![".".to_string()] } else { args.words.clone() };
@@ -226,7 +298,7 @@ impl Cmd<'_> {
                     Some(volume) => volume_header(drive, &volume),
                     None => format!(" Volume in drive {drive} has no label.\r\n"),
                 };
-                self.out(io, &header);
+                self.dir_out(io, &header, &mut pager);
             }
             if !self.is_dir(&dir) {
                 self.errln(io, "The system cannot find the path specified.");
@@ -252,7 +324,7 @@ impl Cmd<'_> {
                     dirs.extend(children);
                     dirs.extend(tail);
                 }
-                let listing = self.dir_listing(&current, &pattern, bare, recurse, lower, attrs.as_deref(), order.as_deref());
+                let listing = self.dir_listing(&current, &pattern, style, attrs.as_deref(), order.as_deref());
                 if listing.files + listing.dirs == 0 {
                     continue;
                 }
@@ -261,7 +333,7 @@ impl Cmd<'_> {
                 subdirs += listing.dirs;
                 bytes += listing.bytes;
                 if bare {
-                    self.out(io, &listing.lines);
+                    self.dir_out(io, &listing.lines, &mut pager);
                     continue;
                 }
                 let mut text = format!("\r\n Directory of {current}\r\n\r\n{}", listing.lines);
@@ -270,7 +342,7 @@ impl Cmd<'_> {
                     let free = self.host.volume(drive).map(|v| v.free_bytes).unwrap_or(0);
                     text.push_str(&format!("{:>16} Dir(s) {:>15} bytes free\r\n", grouped(listing.dirs), grouped(free)));
                 }
-                self.out(io, &text);
+                self.dir_out(io, &text, &mut pager);
             }
             if listed == 0 {
                 self.errln(io, "File Not Found");
@@ -284,23 +356,34 @@ impl Cmd<'_> {
                     grouped(subdirs),
                     grouped(free)
                 );
-                self.out(io, &text);
+                self.dir_out(io, &text, &mut pager);
             }
         }
         code
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn dir_listing(
-        &mut self,
-        dir: &str,
-        pattern: &str,
-        bare: bool,
-        recurse: bool,
-        lower: bool,
-        attrs: Option<&str>,
-        order: Option<&str>,
-    ) -> Listing {
+    /// Write `dir`'s output, pausing for a key after each page when
+    /// `/p` asked for it (the keys come from the console).
+    fn dir_out(&mut self, io: Io, text: &str, pager: &mut Pager) {
+        let Some(page) = pager.page else {
+            self.out(io, text);
+            return;
+        };
+        for line in text.split_inclusive("\r\n") {
+            if pager.used >= page {
+                self.out(io, "Press any key to continue . . . ");
+                let stdin = self.io.stdin;
+                self.host.wait_key(stdin);
+                self.out(io, "\r\n");
+                pager.used = 0;
+            }
+            self.out(io, line);
+            pager.used += 1;
+        }
+    }
+
+    fn dir_listing(&mut self, dir: &str, pattern: &str, style: DirStyle, attrs: Option<&str>, order: Option<&str>) -> Listing {
+        let DirStyle { bare, recurse, lower, wide, short, owner } = style;
         let mut entries: Vec<DirEntry> = Vec::new();
         if !bare && !is_root(dir) && path::matches(pattern, ".") {
             let own = self.host.metadata(dir).unwrap_or_default();
@@ -324,6 +407,11 @@ impl Cmd<'_> {
             Some(letters) => attributes_match(e.meta.attributes, letters),
         });
         let mut listing = Listing { lines: String::new(), files: 0, dirs: 0, bytes: 0 };
+        let mut cells: Vec<String> = Vec::new();
+        let default_owner = {
+            let domain = self.env.get("USERDOMAIN").or(self.env.get("COMPUTERNAME")).unwrap_or("OTW");
+            format!("{domain}\\{}", self.env.get("USERNAME").unwrap_or("user"))
+        };
         for entry in entries {
             let name = if lower { entry.name.to_lowercase() } else { entry.name.clone() };
             if entry.meta.is_dir() {
@@ -337,11 +425,43 @@ impl Cmd<'_> {
                 listing.lines.push_str(&format!("{shown}\r\n"));
                 continue;
             }
+            if wide {
+                cells.push(if entry.meta.is_dir() { format!("[{name}]") } else { name });
+                continue;
+            }
             let stamp = format!("{}  {}", day_text(&entry.meta.modified), clock_text(&entry.meta.modified));
+            let mut extra = String::new();
+            if short {
+                let short_name = entry.short_name.clone().unwrap_or_default();
+                extra.push_str(&format!("{short_name:<12} "));
+            }
+            if owner {
+                let own = if entry.name == "." || entry.name == ".." {
+                    None
+                } else {
+                    self.host.owner(&path::join(dir, &entry.name))
+                };
+                extra.push_str(&format!("{:<22} ", own.unwrap_or_else(|| default_owner.clone())));
+            }
             if entry.meta.is_dir() {
-                listing.lines.push_str(&format!("{stamp}    <DIR>          {name}\r\n"));
+                listing.lines.push_str(&format!("{stamp}    <DIR>          {extra}{name}\r\n"));
             } else {
-                listing.lines.push_str(&format!("{stamp} {:>17} {name}\r\n", grouped(entry.meta.size)));
+                listing.lines.push_str(&format!("{stamp} {:>17} {extra}{name}\r\n", grouped(entry.meta.size)));
+            }
+        }
+        if wide {
+            let width = cells.iter().map(|c| c.chars().count()).max().unwrap_or(0) + 2;
+            let columns = (self.host.console_size().0 / width).max(1);
+            for row in cells.chunks(columns) {
+                let mut line = String::new();
+                for (i, cell) in row.iter().enumerate() {
+                    line.push_str(cell);
+                    if i + 1 < row.len() {
+                        line.push_str(&" ".repeat(width - cell.chars().count()));
+                    }
+                }
+                listing.lines.push_str(&line);
+                listing.lines.push_str("\r\n");
             }
         }
         listing
@@ -440,6 +560,11 @@ impl Cmd<'_> {
             self.errln(io, "The syntax of the command is incorrect.");
             return 1;
         }
+        let mut policy = self.overwrite_policy(&args, true);
+        let is_con = |word: &str| matches!(path::unquote(word).to_ascii_lowercase().as_str(), "con" | "con:");
+        if groups[0].len() == 1 && is_con(&groups[0][0]) {
+            return self.copy_console(groups.get(1).and_then(|g| g.first()), &mut policy, io);
+        }
         let wildcard = groups[0].iter().any(|s| has_wildcards(s));
         let mut files = Vec::new();
         for source in &groups[0] {
@@ -449,6 +574,21 @@ impl Cmd<'_> {
             self.errln(io, "The system cannot find the file specified.");
             self.out(io, "        0 file(s) copied.\r\n");
             return 1;
+        }
+        if groups.get(1).and_then(|g| g.first()).is_some_and(|d| is_con(d)) {
+            for file in &files {
+                match self.read_file(file) {
+                    Ok(data) => {
+                        let _ = self.host.write(io.stdout, &data);
+                    }
+                    Err(error) => {
+                        self.errln(io, error.message());
+                        return 1;
+                    }
+                }
+            }
+            self.out(io, "        1 file(s) copied.\r\n");
+            return 0;
         }
         let dest = match groups.get(1).and_then(|g| g.first()) {
             Some(dest) => self.full_path(dest),
@@ -472,6 +612,10 @@ impl Cmd<'_> {
                     }
                 }
             }
+            if !self.may_replace(&dest, &mut policy, false, io) {
+                self.out(io, "        0 file(s) copied.\r\n");
+                return 1;
+            }
             if let Err(error) = self.write_file(&dest, &data) {
                 self.errln(io, error.message());
                 self.out(io, "        0 file(s) copied.\r\n");
@@ -481,6 +625,7 @@ impl Cmd<'_> {
             return 0;
         }
         let mut copied = 0;
+        let mut declined = false;
         for file in &files {
             let target = if dest_is_dir { path::join(&dest, path::file_name(file)) } else { dest.clone() };
             if target.eq_ignore_ascii_case(file) {
@@ -492,6 +637,10 @@ impl Cmd<'_> {
                 let name = path::file_name(file).to_string();
                 self.outln(io, &name);
             }
+            if !self.may_replace(&target, &mut policy, false, io) {
+                declined = true;
+                continue;
+            }
             if let Err(error) = self.host.copy_file(file, &target) {
                 self.errln(io, error.message());
                 self.out(io, &format!("{copied:>9} file(s) copied.\r\n"));
@@ -500,6 +649,44 @@ impl Cmd<'_> {
             copied += 1;
         }
         self.out(io, &format!("{copied:>9} file(s) copied.\r\n"));
+        if declined && copied == 0 {
+            1
+        } else {
+            0
+        }
+    }
+
+    /// `copy con file`: the lines typed (or read from the standard input)
+    /// up to Ctrl+Z become the file.
+    fn copy_console(&mut self, dest: Option<&String>, policy: &mut Overwrite, io: Io) -> i32 {
+        let Some(dest) = dest else {
+            self.errln(io, "The syntax of the command is incorrect.");
+            return 1;
+        };
+        let dest = self.full_path(dest);
+        if !self.may_replace(&dest, policy, false, io) {
+            self.out(io, "        0 file(s) copied.\r\n");
+            return 1;
+        }
+        let mut text = String::new();
+        while let Ok(Some(line)) = self.host.read_line(io.stdin) {
+            if let Some(at) = line.find('\u{1a}') {
+                if at > 0 {
+                    text.push_str(&line[..at]);
+                    text.push_str("\r\n");
+                }
+                break;
+            }
+            text.push_str(&line);
+            text.push_str("\r\n");
+        }
+        let bytes = self.host.encode(&text);
+        if let Err(error) = self.write_file(&dest, &bytes) {
+            self.errln(io, error.message());
+            self.out(io, "        0 file(s) copied.\r\n");
+            return 1;
+        }
+        self.out(io, "        1 file(s) copied.\r\n");
         0
     }
 
@@ -616,11 +803,17 @@ impl Cmd<'_> {
             self.errln(io, "The system cannot find the file specified.");
             return 1;
         }
+        let mut policy = self.overwrite_policy(&args, true);
         let (mut moved_files, mut moved_dirs) = (0, 0);
+        let mut declined = false;
         for file in files {
             let is_dir = self.is_dir(&file);
             let target = if dest_is_dir { path::join(&dest, path::file_name(&file)) } else { dest.clone() };
             if !target.eq_ignore_ascii_case(&file) && self.is_file(&target) && !is_dir {
+                if !self.may_replace(&target, &mut policy, false, io) {
+                    declined = true;
+                    continue;
+                }
                 let _ = self.host.remove_file(&target);
             }
             match self.host.rename(&file, &target) {
@@ -637,7 +830,11 @@ impl Cmd<'_> {
         } else {
             self.out(io, &format!("{moved_files:>9} file(s) moved.\r\n"));
         }
-        0
+        if declined && moved_files + moved_dirs == 0 {
+            1
+        } else {
+            0
+        }
     }
 
     /// `md dir...`, making the directories on the way too.

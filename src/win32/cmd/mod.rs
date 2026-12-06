@@ -32,6 +32,7 @@ mod files;
 pub mod host;
 mod parse;
 pub mod path;
+mod progs;
 mod tools;
 
 #[cfg(test)]
@@ -101,6 +102,9 @@ pub struct Cmd<'h> {
     locals: Vec<Saved>,
     /// `pushd`'s directories.
     pushd: Vec<String>,
+    /// The drive each `pushd` mapped for a network path, to remove at its
+    /// `popd`.
+    pushd_drives: Vec<Option<char>>,
     /// The `for` variables bound now, innermost last.
     for_vars: Vec<(char, String)>,
     /// `call` is running a command: a batch file it starts returns to it.
@@ -152,6 +156,7 @@ impl<'h> Cmd<'h> {
             frames: Vec::new(),
             locals: Vec::new(),
             pushd: Vec::new(),
+            pushd_drives: Vec::new(),
             for_vars: Vec::new(),
             calling: false,
             seed: seed ^ 0x2545_F491,
@@ -176,6 +181,7 @@ impl<'h> Cmd<'h> {
             frames: Vec::new(),
             locals: Vec::new(),
             pushd: Vec::new(),
+            pushd_drives: Vec::new(),
             for_vars: Vec::new(),
             calling: false,
             seed: self.seed.wrapping_mul(747796405).wrapping_add(1),

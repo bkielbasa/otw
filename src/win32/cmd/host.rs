@@ -39,6 +39,7 @@ pub mod attr {
     pub const SYSTEM: u32 = 0x4;
     pub const DIRECTORY: u32 = 0x10;
     pub const ARCHIVE: u32 = 0x20;
+    pub const NOT_INDEXED: u32 = 0x2000;
 }
 
 /// A point in local time.
@@ -225,6 +226,22 @@ pub trait Host {
     fn rename(&mut self, from: &str, to: &str) -> Result<(), Error>;
     /// Copy a file, replacing `to` when it exists.
     fn copy_file(&mut self, from: &str, to: &str) -> Result<(), Error>;
+    /// Set a file's or directory's attributes ([`attr`] bits).
+    fn set_attributes(&mut self, _path: &str, _attributes: u32) -> Result<(), Error> {
+        Err(Error::AccessDenied)
+    }
+    /// The owner of a file or directory as `DOMAIN\name`, when the file
+    /// system knows it (`dir /q`).
+    fn owner(&mut self, _path: &str) -> Option<String> {
+        None
+    }
+    /// Map a network share (`\\server\share`) to a free drive letter, the
+    /// last one first, for `pushd \\server\share`.
+    fn connect_share(&mut self, _share: &str) -> Result<char, Error> {
+        Err(Error::Other("The network path was not found.".to_string()))
+    }
+    /// Remove the mapping of a drive `connect_share` made.
+    fn disconnect_share(&mut self, _drive: char) {}
     /// The volume of a drive (an upper-case letter), when there is one.
     fn volume(&mut self, _drive: char) -> Option<Volume> {
         None
@@ -278,6 +295,25 @@ pub trait Host {
     /// line.
     fn wait_key(&mut self, handle: Handle) {
         let _ = self.read_line(handle);
+    }
+    /// Wait for a key press on the console and give the key (`\r` for
+    /// Enter). The default reads a line and takes its first character.
+    fn read_key(&mut self, handle: Handle) -> Option<char> {
+        let line = self.read_line(handle).ok()??;
+        Some(line.chars().next().unwrap_or('\r'))
+    }
+    /// The console window's size in characters: columns and rows.
+    fn console_size(&mut self) -> (usize, usize) {
+        (80, 25)
+    }
+    /// Wait for `ms` milliseconds.
+    fn sleep(&mut self, _ms: u32) {}
+    /// Wait up to `ms` milliseconds for a key press on the console: the
+    /// key (`\r` for Enter), or `None` when the time ran out. The default
+    /// only waits.
+    fn read_key_timeout(&mut self, _handle: Handle, ms: u32) -> Option<char> {
+        self.sleep(ms);
+        None
     }
     /// The bytes text is written as (the console's code page, or UTF-8).
     fn encode(&mut self, text: &str) -> Vec<u8> {

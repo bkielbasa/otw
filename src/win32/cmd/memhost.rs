@@ -128,6 +128,18 @@ pub struct MemoryHost {
     pub volume: Option<Volume>,
     /// Where the interpreter said its current directory is.
     pub reported_cwd: Option<String>,
+    /// The network shares there are (lower-case `\\server\share`) and
+    /// what is in them: a path in the share, and the content of a file
+    /// (`None` for a directory).
+    pub shares: BTreeMap<String, Vec<(String, Option<Vec<u8>>)>>,
+    /// The shares mapped to drives now.
+    pub mapped: BTreeMap<char, String>,
+    /// Ctrl+C presses still to report to the interpreter.
+    pub interrupts: usize,
+    /// The milliseconds the interpreter waited, in each wait.
+    pub slept: Vec<u32>,
+    /// The console window's size.
+    pub window: (usize, usize),
     /// Programs the launcher refuses to start, and why (CreateProcess's
     /// error): a program that needs elevation, say.
     refused: BTreeMap<String, Error>,
@@ -135,6 +147,20 @@ pub struct MemoryHost {
     pipes: BTreeMap<u64, Pipe>,
     exits: BTreeMap<u64, u32>,
     next: u64,
+}
+
+/// The 8.3 name NTFS would give a name that is not one itself:
+/// `LONGFI~1.TXT`; none for a name that already fits.
+fn short_name(name: &str) -> Option<String> {
+    let (stem, ext) = path::split_ext(name);
+    let ext = ext.strip_prefix('.').unwrap_or(ext);
+    let plain = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || "_-$~!#%&'()@^{}".contains(c));
+    if stem.len() <= 8 && ext.len() <= 3 && plain(stem) && plain(ext) && !stem.is_empty() {
+        return None;
+    }
+    let letters: String = stem.chars().filter(|c| plain(&c.to_string())).take(6).collect::<String>().to_uppercase();
+    let ext: String = ext.chars().filter(|c| plain(&c.to_string())).take(3).collect::<String>().to_uppercase();
+    Some(if ext.is_empty() { format!("{letters}~1") } else { format!("{letters}~1.{ext}") })
 }
 
 fn key(path: &str) -> String {
@@ -174,6 +200,11 @@ impl MemoryHost {
             now: Stamp { year: 2026, month: 11, day: 30, hour: 10, minute: 15, second: 30, centisecond: 45 },
             volume: Some(Volume { label: "OTW".into(), serial: 0x1234_ABCD, free_bytes: 1_000_000 }),
             reported_cwd: None,
+            shares: BTreeMap::new(),
+            mapped: BTreeMap::new(),
+            interrupts: 0,
+            slept: Vec::new(),
+            window: (80, 25),
             refused: BTreeMap::new(),
             streams: BTreeMap::new(),
             pipes: BTreeMap::new(),
@@ -217,6 +248,16 @@ impl MemoryHost {
             key(&full),
             FsNode { name: full, dir: false, data: content.to_vec(), attributes: attr::ARCHIVE, modified: now },
         );
+    }
+
+    /// A file in a network share (which `pushd` maps to a drive).
+    pub fn share_file(&mut self, share: &str, relative: &str, content: &str) {
+        self.shares.entry(share.to_lowercase()).or_default().push((relative.to_string(), Some(content.as_bytes().to_vec())));
+    }
+
+    /// An empty network share.
+    pub fn share(&mut self, share: &str) {
+        self.shares.entry(share.to_lowercase()).or_default();
     }
 
     /// Install a program at a path.
@@ -328,7 +369,7 @@ impl Host for MemoryHost {
             .filter(|(k, _)| **k != dir && key(&path::parent(k)) == dir)
             .map(|(_, node)| DirEntry {
                 name: path::file_name(&node.name).to_string(),
-                short_name: None,
+                short_name: short_name(path::file_name(&node.name)),
                 meta: Self::meta_of(node),
             })
             .collect())
@@ -412,6 +453,72 @@ impl Host for MemoryHost {
         }
         self.nodes.insert(key(to), FsNode { name: to.to_string(), ..node });
         Ok(())
+    }
+
+    fn set_attributes(&mut self, full: &str, attributes: u32) -> Result<(), Error> {
+        let node = self.nodes.get_mut(&key(full)).ok_or(Error::FileNotFound)?;
+        let kept = if node.dir { attr::DIRECTORY } else { 0 };
+        node.attributes = attributes | kept;
+        Ok(())
+    }
+
+    fn owner(&mut self, _full: &str) -> Option<String> {
+        None
+    }
+
+    fn console_size(&mut self) -> (usize, usize) {
+        self.window
+    }
+
+    fn interrupted(&mut self) -> bool {
+        let pressed = self.interrupts > 0;
+        self.interrupts = self.interrupts.saturating_sub(1);
+        pressed
+    }
+
+    fn sleep(&mut self, ms: u32) {
+        self.slept.push(ms);
+    }
+
+    /// A line queued as console input is a key press: its first character
+    /// (Enter for an empty line); with none queued the time runs out.
+    fn read_key_timeout(&mut self, _handle: Handle, ms: u32) -> Option<char> {
+        if self.input.is_empty() {
+            self.slept.push(ms);
+            return None;
+        }
+        let mut line = Vec::new();
+        while let Some(byte) = self.input.pop_front() {
+            if byte == b'\n' {
+                break;
+            }
+            line.push(byte);
+        }
+        let text = String::from_utf8_lossy(&line).into_owned();
+        Some(text.chars().next().filter(|c| *c != '\r').unwrap_or('\r'))
+    }
+
+    fn connect_share(&mut self, share: &str) -> Result<char, Error> {
+        let content = self.shares.get(&share.to_lowercase()).cloned().ok_or(Error::Other("The network path was not found.".to_string()))?;
+        let letter = ('A'..='Z').rev().find(|c| !self.nodes.contains_key(&key(&format!("{c}:\\")))).ok_or(Error::DiskFull)?;
+        let root = format!("{letter}:\\");
+        self.mkdir(&root);
+        for (relative, data) in content {
+            let full = path::join(&root, &relative);
+            match data {
+                Some(data) => self.file_bytes(&full, &data),
+                None => self.mkdir(&full),
+            }
+        }
+        self.mapped.insert(letter, share.to_lowercase());
+        Ok(letter)
+    }
+
+    fn disconnect_share(&mut self, drive: char) {
+        if self.mapped.remove(&drive).is_some() {
+            let prefix = key(&format!("{drive}:\\"));
+            self.nodes.retain(|k, _| !k.starts_with(&prefix));
+        }
     }
 
     fn volume(&mut self, _drive: char) -> Option<Volume> {
