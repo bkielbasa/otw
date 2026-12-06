@@ -112,14 +112,18 @@ pub fn ps2_init() -> bool {
     unsafe { outb(PS2_DATA, config) };
     ps2_mouse_write(0xF6); // defaults
     // An IntelliMouse (a wheel) answers this knock (sample rates 200, 100,
-    // 80) by calling itself mouse 3, and sends 4-byte packets from then on.
+    // 80) by calling itself mouse 3, and sends 4-byte packets from then on
+    // (one left as mouse 4, with 5 buttons, says so).
     for rate in [200, 100, 80] {
         ps2_mouse_write(0xF3);
         ps2_mouse_write(rate);
     }
-    if ps2_mouse_write(0xF2) == Some(0xFA) && ps2_wait_read() && matches!(unsafe { inb(PS2_DATA) }, 3 | 4) {
-        MOUSE_WHEEL.store(true, core::sync::atomic::Ordering::Release);
-        crate::log!("OTW kernel: the PS/2 mouse has a wheel");
+    if ps2_mouse_write(0xF2) == Some(0xFA) && ps2_wait_read() {
+        let id = unsafe { inb(PS2_DATA) };
+        if matches!(id, 3 | 4) {
+            MOUSE_ID.store(id, core::sync::atomic::Ordering::Release);
+            crate::log!("OTW kernel: the PS/2 mouse has a wheel (mouse {id})");
+        }
     }
     ps2_mouse_write(0xF3);
     ps2_mouse_write(100); // back to the usual rate
@@ -142,9 +146,10 @@ pub fn ps2_set_lights(lights: u8) {
     unsafe { outb(PS2_DATA, lights & 7) };
 }
 
-/// The PS/2 mouse has a wheel (and sends 4-byte packets).
-pub fn ps2_mouse_wheel() -> bool {
-    MOUSE_WHEEL.load(core::sync::atomic::Ordering::Acquire)
+/// What the PS/2 mouse said it is: 0 a plain mouse (3-byte packets), 3 or
+/// 4 one with a wheel (4-byte packets, `crate::ps2mouse`).
+pub fn ps2_mouse_id() -> u8 {
+    MOUSE_ID.load(core::sync::atomic::Ordering::Acquire)
 }
 
 /// The next byte from the keyboard or mouse: from what the interrupt
@@ -162,32 +167,36 @@ pub fn ps2_poll() -> Option<Input> {
             return None;
         }
         let entry = RING[tail % RING.len()].load(Ordering::Acquire);
+        let at_us = RING_AT[tail % RING.len()].load(Ordering::Relaxed);
         if crate::profile::on() {
-            crate::latency::PS2.add(crate::apic::now_us().saturating_sub(RING_AT[tail % RING.len()].load(Ordering::Relaxed)));
+            crate::latency::PS2.add(crate::apic::now_us().saturating_sub(at_us));
         }
         TAIL.store(tail + 1, Ordering::Release);
         let byte = entry as u8;
-        return Some(if entry & 0x100 != 0 { Input::Mouse(byte) } else { Input::Key(byte) });
+        return Some(if entry & 0x100 != 0 { Input::Mouse { byte, at_us, lost: entry & 0x200 != 0 } } else { Input::Key(byte) });
     }
     let status = unsafe { inb(PS2_STATUS) };
     if status & 1 == 0 {
         return None;
     }
     let byte = unsafe { inb(PS2_DATA) };
-    Some(if status & 0x20 != 0 { Input::Mouse(byte) } else { Input::Key(byte) })
+    Some(if status & 0x20 != 0 { Input::Mouse { byte, at_us: crate::apic::now_us(), lost: false } } else { Input::Key(byte) })
 }
 
-use core::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize};
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU8, AtomicUsize};
 
 /// A PS/2 controller is there (`ps2_init`).
 static PRESENT: AtomicBool = AtomicBool::new(false);
-static MOUSE_WHEEL: AtomicBool = AtomicBool::new(false);
+static MOUSE_ID: AtomicU8 = AtomicU8::new(0);
 static INTERRUPTS: AtomicBool = AtomicBool::new(false);
-/// Bytes the interrupt handler read (bit 8: from the mouse); the handler
-/// adds at HEAD, the desktop takes from TAIL.
+/// Bytes the interrupt handler read (bit 8: from the mouse; bit 9: mouse
+/// bytes before it were lost, the ring being full); the handler adds at
+/// HEAD, the desktop takes from TAIL.
 static RING: [AtomicU16; 512] = [const { AtomicU16::new(0) }; 512];
-/// When each byte came (OTW_PROFILE).
+/// When each byte came.
 static RING_AT: [core::sync::atomic::AtomicU64; 512] = [const { core::sync::atomic::AtomicU64::new(0) }; 512];
+/// Mouse bytes were lost since the last one the ring took.
+static MOUSE_LOST: AtomicBool = AtomicBool::new(false);
 static HEAD: AtomicUsize = AtomicUsize::new(0);
 static TAIL: AtomicUsize = AtomicUsize::new(0);
 
@@ -203,15 +212,19 @@ pub fn ps2_interrupt() {
             break;
         }
         let byte = unsafe { inb(PS2_DATA) } as u16;
-        let entry = byte | if status & 0x20 != 0 { 0x100 } else { 0 };
+        let mouse = status & 0x20 != 0;
         let head = HEAD.load(Ordering::Relaxed);
         if head - TAIL.load(Ordering::Acquire) < RING.len() {
+            let lost = mouse && MOUSE_LOST.swap(false, Ordering::Relaxed);
+            let entry = byte | if mouse { 0x100 } else { 0 } | if lost { 0x200 } else { 0 };
+            RING_AT[head % RING.len()].store(crate::apic::now_us(), Ordering::Relaxed);
             RING[head % RING.len()].store(entry, Ordering::Release);
-            if crate::profile::on() {
-                RING_AT[head % RING.len()].store(crate::apic::now_us(), Ordering::Relaxed);
-            }
             HEAD.store(head + 1, Ordering::Release);
         } else {
+            // A mouse byte lost puts its packets out of step.
+            if mouse {
+                MOUSE_LOST.store(true, Ordering::Relaxed);
+            }
             crate::latency::DROPPED.fetch_add(1, Ordering::Relaxed);
         }
     }

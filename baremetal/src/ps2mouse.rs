@@ -4,12 +4,14 @@
 
 /// A whole packet, as the desktop takes it: a move in screen directions
 /// (y grows downwards), the wheel (notches, positive away from the user),
-/// the buttons (bit 0 left, 1 right, 2 middle).
+/// the horizontal wheel (`pan`, to the right), the buttons (bit 0 left,
+/// 1 right, 2 middle).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Report {
     pub dx: i32,
     pub dy: i32,
     pub wheel: i32,
+    pub pan: i32,
     pub buttons: u8,
 }
 
@@ -18,33 +20,85 @@ pub struct Report {
 pub struct Packets {
     bytes: [u8; 4],
     have: usize,
-    length: usize,
+    id: u8,
+    /// When the last byte came (microseconds).
+    last_at: u64,
+    /// Out of step: the next packet starts with the first byte after a
+    /// pause.
+    resync: bool,
 }
 
+/// A packet's bytes come within a few milliseconds of each other: a part
+/// of one left waiting longer lost the rest.
+const TIMEOUT_US: u64 = 30_000;
+/// Packets come apart (a mouse sends at most 100 a second here; QEMU sends
+/// what each move or click makes at once): out of step, a byte after a
+/// pause this long starts one.
+const PAUSE_US: u64 = 3_000;
+
 impl Packets {
-    pub const fn new(wheel: bool) -> Self {
-        Self { bytes: [0; 4], have: 0, length: if wheel { 4 } else { 3 } }
+    /// For the mouse that answered `id`: 0 a plain mouse, 3 an IntelliMouse
+    /// (a wheel), 4 an IntelliMouse Explorer (a wheel and 5 buttons).
+    pub const fn new(id: u8) -> Self {
+        Self { bytes: [0; 4], have: 0, id, last_at: 0, resync: false }
     }
 
-    /// The next byte; a report when it ends a packet.
-    pub fn push(&mut self, byte: u8) -> Option<Report> {
-        // The first byte always has bit 3 set: anything else is the middle
-        // of a packet whose start was lost.
-        if self.have == 0 && byte & 0x08 == 0 {
-            return None;
+    /// The last whole packet's bytes.
+    pub fn packet(&self) -> &[u8] {
+        &self.bytes[..if self.id == 0 { 3 } else { 4 }]
+    }
+
+    /// Bytes were lost just before the next one (the desktop's queue was
+    /// full): where packets start is not known until the next pause.
+    pub fn lost(&mut self) {
+        self.have = 0;
+        self.resync = true;
+        self.last_at = u64::MAX;
+    }
+
+    /// The next byte, which came at `at_us` (microseconds); a report when it
+    /// ends a packet.
+    pub fn push(&mut self, byte: u8, at_us: u64) -> Option<Report> {
+        let pause = at_us.saturating_sub(self.last_at);
+        self.last_at = at_us;
+        if self.have > 0 && pause >= TIMEOUT_US {
+            self.have = 0;
+        }
+        if self.have == 0 {
+            // The first byte always has bit 3 set: anything else is the
+            // middle of a packet whose start was lost, and the rest of that
+            // packet may have bit 3 set too (a notch's Z, a small move left).
+            if byte & 0x08 == 0 || (self.resync && pause < PAUSE_US) {
+                self.resync = true;
+                return None;
+            }
+            self.resync = false;
         }
         self.bytes[self.have] = byte;
         self.have += 1;
-        if self.have < self.length {
+        if self.have < if self.id == 0 { 3 } else { 4 } {
             return None;
         }
         self.have = 0;
         let [flags, dx, dy, z] = self.bytes;
         let dx = dx as i32 - if flags & 0x10 != 0 { 256 } else { 0 };
         let dy = dy as i32 - if flags & 0x20 != 0 { 256 } else { 0 };
-        // The wheel's 4 bits (signed): positive towards the user.
-        let wheel = if self.length == 4 { -(((z << 4) as i8) >> 4) as i32 } else { 0 };
-        Some(Report { dx, dy: -dy, wheel, buttons: flags & 7 })
+        let (wheel, pan) = match self.id {
+            0 => (0, 0),
+            // Z: a signed byte, positive towards the user.
+            3 => (-(z as i8 as i32), 0),
+            // Buttons 4 and 5 above a 4-bit Z, or a 6-bit wheel marked by
+            // the top bits (as Linux reads them).
+            _ => {
+                let six = ((z << 2) as i8 >> 2) as i32;
+                match z & 0xC0 {
+                    0x40 => (0, six),
+                    0x80 => (six, 0),
+                    _ => (-(((z << 4) as i8 >> 4) as i32), 0),
+                }
+            }
+        };
+        Some(Report { dx, dy: -dy, wheel, pan, buttons: flags & 7 })
     }
 }
 
@@ -52,57 +106,127 @@ impl Packets {
 mod tests {
     use super::*;
 
-    fn feed(packets: &mut Packets, bytes: &[u8]) -> Option<Report> {
+    const MS: u64 = 1000;
+
+    /// `bytes` all come at `at`; the last byte's report.
+    fn feed(packets: &mut Packets, bytes: &[u8], at: u64) -> Option<Report> {
         let mut last = None;
         for &b in bytes {
-            last = packets.push(b);
+            last = packets.push(b, at);
         }
         last
     }
 
+    /// Every report from bursts of bytes, each burst at its time.
+    fn reports(packets: &mut Packets, bursts: &[(u64, &[u8])]) -> Vec<Report> {
+        bursts.iter().flat_map(|&(at, bytes)| bytes.iter().filter_map(|&b| packets.push(b, at)).collect::<Vec<_>>()).collect()
+    }
+
+    fn report(dx: i32, dy: i32, wheel: i32, buttons: u8) -> Report {
+        Report { dx, dy, wheel, pan: 0, buttons }
+    }
+
     #[test]
     fn three_byte_packets() {
-        let mut packets = Packets::new(false);
+        let mut packets = Packets::new(0);
         // Right a bit, up a bit (PS/2's Y grows upwards), left button.
-        assert_eq!(packets.push(0x09), None);
-        assert_eq!(packets.push(5), None);
-        assert_eq!(packets.push(3), Some(Report { dx: 5, dy: -3, wheel: 0, buttons: 1 }));
+        assert_eq!(packets.push(0x09, 0), None);
+        assert_eq!(packets.push(5, 0), None);
+        assert_eq!(packets.push(3, 0), Some(report(5, -3, 0, 1)));
         // Negative moves: the sign bits in the first byte.
-        assert_eq!(feed(&mut packets, &[0x38, 0xFE, 0xFC]), Some(Report { dx: -2, dy: 4, wheel: 0, buttons: 0 }));
+        assert_eq!(feed(&mut packets, &[0x38, 0xFE, 0xFC], 10 * MS), Some(report(-2, 4, 0, 0)));
         // Middle button.
-        assert_eq!(feed(&mut packets, &[0x0C, 0, 0]), Some(Report { dx: 0, dy: 0, wheel: 0, buttons: 4 }));
+        assert_eq!(feed(&mut packets, &[0x0C, 0, 0], 20 * MS), Some(report(0, 0, 0, 4)));
     }
 
     #[test]
     fn a_lost_start_is_skipped() {
-        let mut packets = Packets::new(false);
-        assert_eq!(packets.push(0x05), None, "bit 3 clear: not a first byte");
-        assert_eq!(feed(&mut packets, &[0x08, 1, 1]), Some(Report { dx: 1, dy: -1, wheel: 0, buttons: 0 }));
+        let mut packets = Packets::new(0);
+        assert_eq!(packets.push(0x05, 0), None, "bit 3 clear: not a first byte");
+        assert_eq!(feed(&mut packets, &[0x08, 1, 1], 10 * MS), Some(report(1, -1, 0, 0)));
     }
 
     #[test]
     fn intellimouse_wheel() {
-        let mut packets = Packets::new(true);
-        assert_eq!(feed(&mut packets, &[0x08, 0, 0]), None, "4 bytes a packet");
-        assert_eq!(packets.push(0x0F), Some(Report { dx: 0, dy: 0, wheel: 1, buttons: 0 }), "Z = -1: a notch away");
-        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x01]), Some(Report { dx: 0, dy: 0, wheel: -1, buttons: 0 }));
-        // The 5-button mouse's upper bits (buttons 4 and 5) are not the wheel.
-        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x32]), Some(Report { dx: 0, dy: 0, wheel: -2, buttons: 0 }));
+        let mut packets = Packets::new(3);
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0], 0), None, "4 bytes a packet");
+        assert_eq!(packets.push(0xFF, 0), Some(report(0, 0, 1, 0)), "Z = -1: a notch away");
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x01], 10 * MS), Some(report(0, 0, -1, 0)));
+    }
+
+    #[test]
+    fn an_intellimouse_wheel_is_a_whole_signed_byte() {
+        // Mouse 3's Z is a signed byte: a quick spin's 8 notches or more
+        // are neither turned around nor lost.
+        let mut packets = Packets::new(3);
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x08], 0), Some(report(0, 0, -8, 0)));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0xF0], 10 * MS), Some(report(0, 0, 16, 0)));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x81], 20 * MS), Some(report(0, 0, 127, 0)));
+    }
+
+    #[test]
+    fn an_explorer_mouse_has_buttons_4_and_5_above_its_wheel() {
+        // Mouse 4: Z in the low 4 bits, buttons 4 and 5 in bits 4 and 5
+        // (not the wheel); 0x40 marks the horizontal wheel, 0x80 a 6-bit
+        // vertical one (as Linux reads them).
+        let mut packets = Packets::new(4);
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x32], 0), Some(report(0, 0, -2, 0)));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x0F], 10 * MS), Some(report(0, 0, 1, 0)));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x41], 20 * MS), Some(Report { pan: 1, ..report(0, 0, 0, 0) }));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x7F], 30 * MS), Some(Report { pan: -1, ..report(0, 0, 0, 0) }));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0xBF], 40 * MS), Some(report(0, 0, -1, 0)));
     }
 
     #[test]
     fn wheel_packets_after_a_middle_click() {
-        let mut packets = Packets::new(true);
+        let mut packets = Packets::new(3);
         // A notch first, then the middle button down and up (each a whole
         // 4-byte packet), then notches both ways.
-        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x0F]), Some(Report { dx: 0, dy: 0, wheel: 1, buttons: 0 }));
-        assert_eq!(feed(&mut packets, &[0x0C, 0, 0, 0x00]), Some(Report { dx: 0, dy: 0, wheel: 0, buttons: 4 }));
-        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x00]), Some(Report { dx: 0, dy: 0, wheel: 0, buttons: 0 }));
-        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x0F]), Some(Report { dx: 0, dy: 0, wheel: 1, buttons: 0 }));
-        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x01]), Some(Report { dx: 0, dy: 0, wheel: -1, buttons: 0 }));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0xFF], 0), Some(report(0, 0, 1, 0)));
+        assert_eq!(feed(&mut packets, &[0x0C, 0, 0, 0x00], 10 * MS), Some(report(0, 0, 0, 4)));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x00], 20 * MS), Some(report(0, 0, 0, 0)));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0xFF], 30 * MS), Some(report(0, 0, 1, 0)));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x01], 40 * MS), Some(report(0, 0, -1, 0)));
         // The same with the pointer moving (Y sign bit) and a notch in the
         // button's own packets.
-        assert_eq!(feed(&mut packets, &[0x2C, 1, 0xFF, 0x01]), Some(Report { dx: 1, dy: 1, wheel: -1, buttons: 4 }));
-        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x0F]), Some(Report { dx: 0, dy: 0, wheel: 1, buttons: 0 }));
+        assert_eq!(feed(&mut packets, &[0x2C, 1, 0xFF, 0x01], 50 * MS), Some(report(1, 1, -1, 4)));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0xFF], 60 * MS), Some(report(0, 0, 1, 0)));
+    }
+
+    #[test]
+    fn bytes_lost_after_a_middle_click_make_no_click() {
+        // QEMU sends a notch as two packets at once (the wheel "button"
+        // down, then up). The desktop stalled after the middle click (the
+        // program opening a tab): its queue filled and the start of the
+        // next notch was lost. The rest of it, FF 08 00 00, read as a
+        // packet would press all three buttons and throw the pointer
+        // across the screen, away from the window being scrolled.
+        let mut packets = Packets::new(3);
+        let mut got = reports(&mut packets, &[(0, &[0x08, 0, 0, 0xFF, 0x08, 0, 0, 0]), (10 * MS, &[0x0C, 0, 0, 0]), (20 * MS, &[0x08, 0, 0, 0])]);
+        packets.lost();
+        got.extend(reports(&mut packets, &[(30 * MS, &[0xFF, 0x08, 0, 0, 0]), (50 * MS, &[0x08, 0, 0, 0xFF, 0x08, 0, 0, 0])]));
+        let notch = [report(0, 0, 1, 0), report(0, 0, 0, 0)];
+        let click = [report(0, 0, 0, 4), report(0, 0, 0, 0)];
+        assert_eq!(got, [&notch[..], &click, &notch].concat());
+    }
+
+    #[test]
+    fn a_packet_left_waiting_is_thrown_away() {
+        // The rest of a packet never came: what comes after a pause starts
+        // a new one.
+        let mut packets = Packets::new(3);
+        assert_eq!(feed(&mut packets, &[0x08, 0], 0), None);
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0xFF], 100 * MS), Some(report(0, 0, 1, 0)));
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0x01], 110 * MS), Some(report(0, 0, -1, 0)));
+    }
+
+    #[test]
+    fn out_of_step_the_next_packet_starts_after_a_pause() {
+        // A byte that cannot start a packet: the rest of its packet (here
+        // a notch's FF) is not taken for a start either; the next packet
+        // (after a pause) is.
+        let mut packets = Packets::new(3);
+        assert_eq!(feed(&mut packets, &[0x00, 0xFF, 0x08, 0x00, 0x00], 0), None);
+        assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0xFF], 10 * MS), Some(report(0, 0, 1, 0)));
     }
 }

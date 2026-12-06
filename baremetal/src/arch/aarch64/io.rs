@@ -127,8 +127,8 @@ pub fn ps2_poll() -> Option<Input> {
 
 pub fn ps2_set_lights(_lights: u8) {}
 
-pub fn ps2_mouse_wheel() -> bool {
-    false
+pub fn ps2_mouse_id() -> u8 {
+    0
 }
 
 // ── Wall-clock time (UEFI GetTime at boot + uptime + software offset) ──
