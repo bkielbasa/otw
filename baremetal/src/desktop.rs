@@ -780,13 +780,13 @@ impl Desktop {
     fn handle(&mut self, byte: Input) -> bool {
         let (width, height) = (self.width, self.height);
         match byte {
-            Input::Mouse { byte, at_us, lost } => {
+            Input::Mouse { byte, at_us, lost_at } => {
                 let trace = || otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok();
-                if lost {
+                if let Some(lost_at) = lost_at {
                     if trace() {
                         log!("OTW kernel: [input] PS/2 mouse bytes lost (the queue was full): waiting for the next packet");
                     }
-                    self.input.mouse.lost();
+                    self.input.mouse.lost(lost_at);
                 }
                 match self.input.mouse.push(byte, at_us) {
                     Some(r) => {

@@ -48,12 +48,13 @@ impl Packets {
         &self.bytes[..if self.id == 0 { 3 } else { 4 }]
     }
 
-    /// Bytes were lost just before the next one (the desktop's queue was
-    /// full): where packets start is not known until the next pause.
-    pub fn lost(&mut self) {
+    /// Bytes were lost before the next one (the desktop's queue was full),
+    /// the last at `at_us`: where packets start is not known until the next
+    /// pause.
+    pub fn lost(&mut self, at_us: u64) {
         self.have = 0;
         self.resync = true;
-        self.last_at = u64::MAX;
+        self.last_at = at_us;
     }
 
     /// The next byte, which came at `at_us` (microseconds); a report when it
@@ -203,11 +204,23 @@ mod tests {
         // across the screen, away from the window being scrolled.
         let mut packets = Packets::new(3);
         let mut got = reports(&mut packets, &[(0, &[0x08, 0, 0, 0xFF, 0x08, 0, 0, 0]), (10 * MS, &[0x0C, 0, 0, 0]), (20 * MS, &[0x08, 0, 0, 0])]);
-        packets.lost();
+        packets.lost(30 * MS);
         got.extend(reports(&mut packets, &[(30 * MS, &[0xFF, 0x08, 0, 0, 0]), (50 * MS, &[0x08, 0, 0, 0xFF, 0x08, 0, 0, 0])]));
         let notch = [report(0, 0, 1, 0), report(0, 0, 0, 0)];
         let click = [report(0, 0, 0, 4), report(0, 0, 0, 0)];
         assert_eq!(got, [&notch[..], &click, &notch].concat());
+    }
+
+    #[test]
+    fn a_packet_well_after_the_loss_is_kept() {
+        // The queue was full while the desktop stalled and took bytes again
+        // after the mouse went quiet: the first byte it kept starts a
+        // packet (a pause since the last one lost), half of one before it
+        // does not finish.
+        let mut packets = Packets::new(3);
+        assert_eq!(feed(&mut packets, &[0x08, 0], 0), None);
+        packets.lost(10 * MS);
+        assert_eq!(feed(&mut packets, &[0x0C, 0, 0, 0], 2000 * MS), Some(report(0, 0, 0, 4)));
     }
 
     #[test]

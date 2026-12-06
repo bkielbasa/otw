@@ -173,14 +173,16 @@ pub fn ps2_poll() -> Option<Input> {
         }
         TAIL.store(tail + 1, Ordering::Release);
         let byte = entry as u8;
-        return Some(if entry & 0x100 != 0 { Input::Mouse { byte, at_us, lost: entry & 0x200 != 0 } } else { Input::Key(byte) });
+        // (Lost again since, the later time: a pause is only shorter.)
+        let lost_at = (entry & 0x200 != 0).then(|| MOUSE_LOST_AT.load(Ordering::Relaxed));
+        return Some(if entry & 0x100 != 0 { Input::Mouse { byte, at_us, lost_at } } else { Input::Key(byte) });
     }
     let status = unsafe { inb(PS2_STATUS) };
     if status & 1 == 0 {
         return None;
     }
     let byte = unsafe { inb(PS2_DATA) };
-    Some(if status & 0x20 != 0 { Input::Mouse { byte, at_us: crate::apic::now_us(), lost: false } } else { Input::Key(byte) })
+    Some(if status & 0x20 != 0 { Input::Mouse { byte, at_us: crate::apic::now_us(), lost_at: None } } else { Input::Key(byte) })
 }
 
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU8, AtomicUsize};
@@ -195,8 +197,10 @@ static INTERRUPTS: AtomicBool = AtomicBool::new(false);
 static RING: [AtomicU16; 512] = [const { AtomicU16::new(0) }; 512];
 /// When each byte came.
 static RING_AT: [core::sync::atomic::AtomicU64; 512] = [const { core::sync::atomic::AtomicU64::new(0) }; 512];
-/// Mouse bytes were lost since the last one the ring took.
+/// Mouse bytes were lost since the last one the ring took; when the last
+/// was.
 static MOUSE_LOST: AtomicBool = AtomicBool::new(false);
+static MOUSE_LOST_AT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 static HEAD: AtomicUsize = AtomicUsize::new(0);
 static TAIL: AtomicUsize = AtomicUsize::new(0);
 
@@ -223,6 +227,7 @@ pub fn ps2_interrupt() {
         } else {
             // A mouse byte lost puts its packets out of step.
             if mouse {
+                MOUSE_LOST_AT.store(crate::apic::now_us(), Ordering::Relaxed);
                 MOUSE_LOST.store(true, Ordering::Relaxed);
             }
             crate::latency::DROPPED.fetch_add(1, Ordering::Relaxed);
