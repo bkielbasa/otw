@@ -514,6 +514,15 @@ pub fn idle_wait(timeout: std::time::Duration) {
     })
 }
 
+/// Interrupt guest CPUs of `pid` at the next instruction boundary so an
+/// external event queued for the process can be serviced immediately.
+pub fn interrupt_process(pid: u32) {
+    #[cfg(feature = "emulator")]
+    super::space::interrupt_process(pid);
+    #[cfg(not(feature = "emulator"))]
+    let _ = pid;
+}
+
 /// What became of a thread given the CPU.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThreadRun {

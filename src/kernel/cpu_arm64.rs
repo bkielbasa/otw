@@ -515,7 +515,12 @@ fn emulate(
             if let Some(slot) = state.borrow().denied_fetch.as_ref() {
                 slot.store(super::space::NO_FETCH, Ordering::SeqCst);
             }
-            let result = uc.emu_start(pc, until as u64, timeout, count);
+            let result = if flags.stop.load(Ordering::SeqCst) {
+                let _ = uc.reg_write(Reg::PC, pc);
+                Ok(())
+            } else {
+                uc.emu_start(pc, until as u64, timeout, count)
+            };
             flags.in_guest.store(false, Ordering::SeqCst);
 
             let denied_page = state
@@ -549,13 +554,69 @@ fn emulate(
                 });
             }
             last_grant = None;
-            if flags.stop.swap(false, Ordering::SeqCst) && result.is_ok() {
-                let cur_pc = uc.reg_read(Reg::PC).unwrap_or(until as u64);
-                let done = cur_pc == until as u64 || state.borrow().exit_code.is_some() || state.borrow().error.is_some();
-                if !done {
-                    pc = cur_pc;
-                    continue;
+            let stopped = flags.stop.swap(false, Ordering::SeqCst);
+            let interrupted = flags.interrupt.swap(false, Ordering::SeqCst);
+            if (stopped || interrupted) && result.is_ok() {
+                let (worker, process) = {
+                    let s = state.borrow();
+                    (s.worker, s.process.clone())
+                };
+                if worker && process.ending.load(Ordering::SeqCst) {
+                    break result;
                 }
+                if !worker {
+                    if let Some(code) = *process.exit_request.lock().unwrap_or_else(|p| p.into_inner()) {
+                        lock.reacquire(depth);
+                        state.borrow_mut().exit_code = Some(code);
+                        depth = lock.release_all();
+                        break result;
+                    }
+                }
+                let cur_pc = uc.reg_read(Reg::PC).unwrap_or(until as u64);
+                let done = {
+                    let s = state.borrow();
+                    cur_pc == until as u64
+                        || s.exit_code.is_some()
+                        || s.error.is_some()
+                        || s.thread_signal.is_some()
+                        || s.fault.is_some()
+                        || s.resume.is_some()
+                };
+                if done {
+                    if interrupted && state.borrow().exit_code.is_none() {
+                        flags.interrupt.store(true, Ordering::SeqCst);
+                        flags.stop.store(true, Ordering::SeqCst);
+                    }
+                    break result;
+                }
+                if interrupted {
+                    lock.reacquire(depth);
+                    let syscalls = state.borrow().subsystem.clone();
+                    if let Some(calls) = syscalls {
+                        let mut memory = Arm64GuestMemory { uc, run: Some(state) };
+                        if let Some(code) = calls.interrupted(&mut memory) {
+                            if worker {
+                                process.exit_request.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(code);
+                                process.ending.store(true, Ordering::SeqCst);
+                                process.space.interrupt();
+                                depth = lock.release_all();
+                                break result;
+                            } else if state.borrow().exit_code.is_none() {
+                                state.borrow_mut().exit_code = Some(code);
+                            }
+                        }
+                    }
+                    let stop_now = {
+                        let s = state.borrow();
+                        s.exit_code.is_some() || s.error.is_some() || (worker && process.ending.load(Ordering::SeqCst))
+                    };
+                    depth = lock.release_all();
+                    if stop_now {
+                        break result;
+                    }
+                }
+                pc = uc.reg_read(Reg::PC).unwrap_or(until as u64);
+                continue;
             }
             break result;
         };
@@ -1375,6 +1436,7 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
         if let Some(code) = exit_code.or(failed.map(|_| 0xC000_0005)) {
             process.exit_request.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(code);
             process.ending.store(true, Ordering::SeqCst);
+            process.space.interrupt();
         }
         {
             let mut memory = Arm64GuestMemory { uc: &mut uc, run: Some(&state) };
@@ -1961,6 +2023,7 @@ fn build<'a>(
     state.borrow_mut().subsystem = Some(syscalls.clone());
     let first_thread = syscalls.first_thread_id();
     process_shared.first_thread.store(first_thread, Ordering::SeqCst);
+    super::space::register_process(syscalls.process_id(), &process_shared.space);
     {
         let cursor = process_shared.space.attach(&mut uc);
         process_shared.space.register(cursor, uc.get_handle() as usize, state.borrow().flags.clone());
