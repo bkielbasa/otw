@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod io;
+mod process;
 pub mod runtime;
 
 pub(crate) use io::msvcrt_iob;
@@ -72,6 +73,8 @@ pub struct State {
     thread_parameter_handler: u64,
     /// `_umask`'s mask.
     umask: u32,
+    /// The streams `_popen` made and the process handle of each (`process`).
+    popen: HashMap<u32, u32>,
 }
 
 /// The maths functions and how many arguments each takes: their
@@ -174,7 +177,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "_seh_filter_exe" | "_seh_filter_dll" => 2,
         "getenv_s" | "_wgetenv_s" | "memcpy_s" | "wmemcpy_s" | "strncpy_s" | "wcsncpy_s" => 4,
         "_makepath_s" | "_wsopen_dispatch" => 6,
-        _ => return io::arg_count(name).or_else(|| runtime::arg_count(name)),
+        _ => return io::arg_count(name).or_else(|| runtime::arg_count(name)).or_else(|| process::arg_count(name)),
     })
 }
 
@@ -1346,7 +1349,16 @@ fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8> {
     }
     if out.len() < length {
         let more = fd_read(ctx, stream.fd, length - out.len()).unwrap_or_default();
+        let mut more_came = !more.is_empty();
         out.extend_from_slice(&more);
+        // A pipe gives what its writer has written so far: a short read of
+        // it is not its end (a `_popen` stream, a standard input a parent
+        // gave a pipe); only an empty one is.
+        while more_came && out.len() < length && is_pipe(ctx, stream.fd) {
+            let more = fd_read(ctx, stream.fd, length - out.len()).unwrap_or_default();
+            more_came = !more.is_empty();
+            out.extend_from_slice(&more);
+        }
     }
     let eof = out.len() < length;
     update_stream(ctx, file, |s| {
@@ -1356,6 +1368,15 @@ fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8> {
         }
     });
     out
+}
+
+/// Whether descriptor `fd` is an end of a pipe (a handle that is not one of
+/// the process's own files).
+fn is_pipe(ctx: &ApiContext, fd: i32) -> bool {
+    match fd_of(ctx, fd) {
+        Some(Fd::File(handle)) => handle != 0 && !ctx.shared.borrow().files.contains_key(&handle) && !crt::is_null_handle(ctx, handle),
+        _ => false,
+    }
 }
 
 fn stream_seek(ctx: &ApiContext, file: u64, offset: i64, whence: u32) -> Option<u64> {
@@ -3386,7 +3407,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(p(0) + size, &[0]);
             ok(0)
         }
-        _ => io::call(ctx, memory, name, a).or_else(|| runtime::call(ctx, memory, name, a)),
+        _ => io::call(ctx, memory, name, a).or_else(|| runtime::call(ctx, memory, name, a)).or_else(|| process::call(ctx, memory, name, a)),
     }
 }
 
