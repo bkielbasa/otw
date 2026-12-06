@@ -561,6 +561,10 @@ impl Cmd<'_> {
             return 1;
         }
         let mut policy = self.overwrite_policy(&args, true);
+        let is_con = |word: &str| matches!(path::unquote(word).to_ascii_lowercase().as_str(), "con" | "con:");
+        if groups[0].len() == 1 && is_con(&groups[0][0]) {
+            return self.copy_console(groups.get(1).and_then(|g| g.first()), &mut policy, io);
+        }
         let wildcard = groups[0].iter().any(|s| has_wildcards(s));
         let mut files = Vec::new();
         for source in &groups[0] {
@@ -570,6 +574,21 @@ impl Cmd<'_> {
             self.errln(io, "The system cannot find the file specified.");
             self.out(io, "        0 file(s) copied.\r\n");
             return 1;
+        }
+        if groups.get(1).and_then(|g| g.first()).is_some_and(|d| is_con(d)) {
+            for file in &files {
+                match self.read_file(file) {
+                    Ok(data) => {
+                        let _ = self.host.write(io.stdout, &data);
+                    }
+                    Err(error) => {
+                        self.errln(io, error.message());
+                        return 1;
+                    }
+                }
+            }
+            self.out(io, "        1 file(s) copied.\r\n");
+            return 0;
         }
         let dest = match groups.get(1).and_then(|g| g.first()) {
             Some(dest) => self.full_path(dest),
@@ -635,6 +654,40 @@ impl Cmd<'_> {
         } else {
             0
         }
+    }
+
+    /// `copy con file`: the lines typed (or read from the standard input)
+    /// up to Ctrl+Z become the file.
+    fn copy_console(&mut self, dest: Option<&String>, policy: &mut Overwrite, io: Io) -> i32 {
+        let Some(dest) = dest else {
+            self.errln(io, "The syntax of the command is incorrect.");
+            return 1;
+        };
+        let dest = self.full_path(dest);
+        if !self.may_replace(&dest, policy, false, io) {
+            self.out(io, "        0 file(s) copied.\r\n");
+            return 1;
+        }
+        let mut text = String::new();
+        while let Ok(Some(line)) = self.host.read_line(io.stdin) {
+            if let Some(at) = line.find('\u{1a}') {
+                if at > 0 {
+                    text.push_str(&line[..at]);
+                    text.push_str("\r\n");
+                }
+                break;
+            }
+            text.push_str(&line);
+            text.push_str("\r\n");
+        }
+        let bytes = self.host.encode(&text);
+        if let Err(error) = self.write_file(&dest, &bytes) {
+            self.errln(io, error.message());
+            self.out(io, "        0 file(s) copied.\r\n");
+            return 1;
+        }
+        self.out(io, "        1 file(s) copied.\r\n");
+        0
     }
 
     /// `del [/p] [/f] [/s] [/q] [/a[:attrs]] names`.

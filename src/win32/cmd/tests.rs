@@ -1452,3 +1452,42 @@ fn more_skips_lines_and_squeezes_blank_ones() {
     assert_eq!(run(&mut host, "more C:\\nope.txt"), 1);
     assert_eq!(host.err(), "Cannot access file C:\\nope.txt\r\n");
 }
+
+#[test]
+fn copy_con_writes_the_typed_lines_up_to_ctrl_z() {
+    let mut host = MemoryHost::new();
+    host.type_input("hello\r\nworld\r\n\x1a\r\n");
+    assert_eq!(run(&mut host, "copy con C:\\out.txt"), 0);
+    assert_eq!(host.out(), "        1 file(s) copied.\r\n");
+    assert_eq!(host.read_file("C:\\out.txt").unwrap(), "hello\r\nworld\r\n");
+    // Ctrl+Z ends a line too: what comes before it is kept.
+    host.clear_output();
+    host.type_input("abc\x1a\r\nignored\r\n");
+    run(&mut host, "COPY CON C:\\two.txt");
+    assert_eq!(host.read_file("C:\\two.txt").unwrap(), "abc\r\n");
+}
+
+#[test]
+fn copy_con_without_a_destination_is_a_syntax_error() {
+    let mut host = MemoryHost::new();
+    assert_eq!(run(&mut host, "copy con"), 1);
+    assert_eq!(host.err(), "The syntax of the command is incorrect.\r\n");
+}
+
+#[test]
+fn copy_con_asks_before_replacing_a_file() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\out.txt", "OLD");
+    host.type_input("n\r\n");
+    assert_eq!(run(&mut host, "copy con C:\\out.txt"), 1);
+    assert_eq!(host.read_file("C:\\out.txt").unwrap(), "OLD");
+    assert!(host.out().starts_with("Overwrite C:\\out.txt? (Yes/No/All): "));
+}
+
+#[test]
+fn copy_to_con_shows_the_file() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\a.txt", "text\r\n");
+    run(&mut host, "copy C:\\a.txt con");
+    assert_eq!(host.out(), "text\r\n        1 file(s) copied.\r\n");
+}
