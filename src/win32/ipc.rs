@@ -1254,6 +1254,77 @@ mod tests {
         assert!(!m.views.contains_key(&0x5000_0000));
     }
 
+    /// What Firefox's AudioIPC (audioipc2, over mio) does between the
+    /// parent's cubeb server and a sandboxed content process (#145): the
+    /// server makes an overlapped pipe (`FILE_FLAG_FIRST_PIPE_INSTANCE`),
+    /// opens its client end itself, passes that end to the content process
+    /// with `DuplicateHandle` and closes its own copy; both ends report to
+    /// completion ports, the client's read waits, and the server's write
+    /// finishes it in the other process, a packet for
+    /// `GetQueuedCompletionStatusEx`.
+    #[test]
+    fn a_pipe_end_passed_to_another_process_completes_its_reads_on_that_ones_port() {
+        const SERVER: u32 = 0x7A10;
+        const CLIENT: u32 = 0x7A14;
+        let (server, mut sm) = crate::win32::nt6::testing::x64();
+        server.shared.borrow_mut().pid = SERVER;
+        let (client, mut cm) = crate::win32::nt6::testing::x64();
+        client.shared.borrow_mut().pid = CLIENT;
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        let name: Vec<u8> = "\\\\.\\pipe\\LOCAL\\cubeb-pipe-otw-test-0\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        sm.write_bytes(0x100, &name).unwrap();
+        // PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED
+        let open_mode = 3 | 0x8_0000 | 0x4000_0000;
+        let pipe = wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, open_mode, 0, 1, 65536, 65536, 0, 0])) as u32;
+        assert_ne!(pipe, u32::MAX);
+        // A second first instance of the name is refused.
+        assert_eq!(wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, open_mode, 0, 1, 65536, 65536, 0, 0])), u32::MAX as u64);
+        // The client end, opened by the server (overlapped).
+        let end = wide(call(&server, &mut sm, "CreateFileW", &[0x100, 0xC000_0000, 0, 0, 3, 0x4000_0000, 0])) as u32;
+        assert_ne!(end, u32::MAX);
+        // To the content process, then closed here (DUPLICATE_SAME_ACCESS).
+        let process = crate::win32::sync::open_process(&server, CLIENT);
+        assert_eq!(wide(call(&server, &mut sm, "DuplicateHandle", &[u64::MAX, end as u64, process as u64, 0x200, 0, 0, 2])), 1);
+        let passed = sm.read_u32(0x200).unwrap();
+        assert!(call(&server, &mut sm, "CloseHandle", &[end as u64]).is_some());
+        assert!(kobj::with(|k| k.owns(CLIENT, passed)));
+        // Each end on its process's completion port.
+        let client_port = wide(call(&client, &mut cm, "CreateIoCompletionPort", &[passed as u64, 0, 7, 0])) as u32;
+        assert_ne!(client_port, 0);
+        let server_port = wide(call(&server, &mut sm, "CreateIoCompletionPort", &[pipe as u64, 0, 9, 0])) as u32;
+        assert_ne!(server_port, 0);
+        // The client's read waits: nothing was written yet.
+        let overlapped = 0x300;
+        assert_eq!(wide(call(&client, &mut cm, "ReadFile", &[passed as u64, 0x400, 64, 0, overlapped])), 0);
+        assert_eq!(client.shared.borrow().last_error, ERROR_IO_PENDING);
+        assert_eq!(cm.read_u64(overlapped as u32).unwrap(), STATUS_PENDING);
+        // The server writes (ClientConnect): it finished at once, and its own
+        // port has the packet for it.
+        sm.write_bytes(0x500, b"ClientConnect").unwrap();
+        assert_eq!(wide(call(&server, &mut sm, "WriteFile", &[pipe as u64, 0x500, 13, 0x510, 0x600])), 1);
+        assert_eq!(sm.read_u32(0x510), Some(13));
+        assert_eq!(wide(call(&server, &mut sm, "GetQueuedCompletionStatus", &[server_port as u64, 0x700, 0x708, 0x710, 0])), 1);
+        assert_eq!((sm.read_u32(0x700), sm.read_u64(0x708), sm.read_u64(0x710)), (Some(13), Some(9), Some(0x600)));
+        // The client's port: the read, done, with the bytes in its buffer.
+        // OVERLAPPED_ENTRY: key, overlapped, internal, bytes.
+        assert_eq!(wide(call(&client, &mut cm, "GetQueuedCompletionStatusEx", &[client_port as u64, 0x800, 4, 0x880, 0, 0])), 1);
+        assert_eq!(cm.read_u32(0x880), Some(1));
+        assert_eq!((cm.read_u64(0x800), cm.read_u64(0x808), cm.read_u32(0x818)), (Some(7), Some(overlapped), Some(13)));
+        assert_eq!(cm.read_bytes(0x400, 13).unwrap(), b"ClientConnect");
+        assert_eq!(cm.read_u64(overlapped as u32), Some(STATUS_SUCCESS));
+        // With FILE_SKIP_COMPLETION_PORT_ON_SUCCESS a write that finishes at
+        // once posts nothing.
+        assert_eq!(wide(call(&server, &mut sm, "SetFileCompletionNotificationModes", &[pipe as u64, 1])), 1);
+        assert_eq!(wide(call(&server, &mut sm, "WriteFile", &[pipe as u64, 0x500, 6, 0x510, 0x600])), 1);
+        assert_eq!(wide(call(&server, &mut sm, "GetQueuedCompletionStatusEx", &[server_port as u64, 0x800, 4, 0x880, 0, 0])), 0);
+        // The content process's end closed: the server's next read sees the
+        // pipe broken (how a stream's pipe tells the server it is gone).
+        assert!(call(&client, &mut cm, "CloseHandle", &[passed as u64]).is_some());
+        assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe as u64, 0x900, 64, 0, 0x980])), 0);
+        assert_eq!(server.shared.borrow().last_error, ERROR_BROKEN_PIPE);
+        assert!(call(&server, &mut sm, "CloseHandle", &[pipe as u64]).is_some());
+    }
+
     #[test]
     fn waiting_for_a_pipe_by_its_ansi_name() {
         // Firefox's background tasks (firefox.exe --backgroundtask, run by
