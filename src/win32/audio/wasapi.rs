@@ -648,6 +648,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         (Kind::Enumerator, "GetDevice") => {
             let id = String::from_utf16_lossy(&unicode::read_wstr(memory, arg(1)));
+            if super::tracing() {
+                eprintln!("[audio] GetDevice {id:?}");
+            }
             let capture = id.eq_ignore_ascii_case(CAPTURE_ID);
             if capture || id.eq_ignore_ascii_case(DEVICE_ID) {
                 let object = new_object(ctx, memory, Object::Device(capture));
@@ -742,14 +745,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // ── IAudioClient ──
         (Kind::Client, "Initialize") => {
             // (share mode, flags, duration, period, format, session): the
-            // two REFERENCE_TIMEs take two stack slots each from 32-bit
-            // code, one register or slot each from 64-bit code.
-            let (duration, format) = if memory.ptr_size() == 8 {
-                (u64::from(arg(3)), arg(5))
-            } else {
-                (u64::from(arg(3)) | u64::from(arg(4)) << 32, arg(7))
-            };
-            initialize(ctx, memory, this, arg(2), duration, format)
+            // two REFERENCE_TIMEs come in two halves each, from 32-bit code
+            // (two stack slots) and from 64-bit code alike (`x64` splits
+            // them), so the format is the eighth argument either way.
+            let duration = u64::from(arg(3)) | u64::from(arg(4)) << 32;
+            initialize(ctx, memory, this, arg(2), duration, arg(7))
         }
         (Kind::Client, "InitializeSharedAudioStream") => {
             // (flags, period in frames, format, session)
@@ -1461,16 +1461,10 @@ mod tests {
         }
 
         /// IAudioClient::Initialize(shared, flags, duration, 0, format,
-        /// no session) as the program's bitness passes it: a 64-bit
-        /// program one argument a register, 32-bit code each
-        /// REFERENCE_TIME in two stack slots.
+        /// no session) as the subsystem gets it from either bitness: each
+        /// REFERENCE_TIME in two halves.
         fn initialize(&mut self, client: u32, flags: u32, duration: u32, format: u32) -> u32 {
-            if self.memory.ptr_size() == 8 {
-                // What follows the six arguments is not the call's.
-                self.call(Kind::Client, "Initialize", &[client, 0, flags, duration, 0, format, 0, 0xDEAD, 0xDEAD])
-            } else {
-                self.call(Kind::Client, "Initialize", &[client, 0, flags, duration, 0, 0, 0, format, 0])
-            }
+            self.call(Kind::Client, "Initialize", &[client, 0, flags, duration, 0, 0, 0, format, 0])
         }
 
         fn out(&mut self) -> u32 {
@@ -1504,6 +1498,28 @@ mod tests {
     fn guids_are_laid_out_as_windows_does() {
         assert_eq!(guid(IID_IUNKNOWN), [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
         assert_eq!(&guid(IID_AUDIO_CLIENT)[..4], &[0x4C, 0xAD, 0xB9, 0x1C]);
+    }
+
+    /// Firefox's cubeb server (64-bit) initialises its client with the
+    /// arguments in registers and on the stack, one each: the call comes
+    /// here through `x64`, which hands over each REFERENCE_TIME in two
+    /// halves, so the format is where 32-bit code has it. Reading it from
+    /// the sixth argument for 64-bit callers saw the period's high half (0)
+    /// and answered E_POINTER (#61).
+    #[test]
+    fn a_64_bit_program_initializes_its_client_through_the_x64_calls() {
+        let _mixer = mixer_lock();
+        let mut t = Test::new(8);
+        t.ctx.shared.borrow_mut().x64 = true;
+        let client = t.client();
+        let format = t.mix_format(client);
+        let args = crate::kernel::syscall::Args::new(vec![client as u64, 0, AUDCLNT_STREAMFLAGS_EVENTCALLBACK as u64, 1_000_000, 0, format as u64, 0], true);
+        let name = crate::kernel::pe::ImportName::ByName("WASAPI_Client_Initialize".into());
+        let outcome = crate::win32::x64::call(&t.ctx, &mut t.memory, "OLE32.dll", &name, &args, 0).expect("Initialize");
+        assert_eq!(outcome.value, S_OK);
+        assert_eq!(t.call(Kind::Client, "GetBufferSize", &[client, 0x7100]), S_OK);
+        assert_eq!(t.memory.read_u32(0x7100), Some(4800));
+        t.call(Kind::Client, "Release", &[client]);
     }
 
     #[test]
