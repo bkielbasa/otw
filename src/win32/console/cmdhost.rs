@@ -277,6 +277,27 @@ impl Host for Win32Host<'_> {
         if self.api("CopyFileA", &[a, b, 0]) != 0 { Ok(()) } else { Err(self.error()) }
     }
 
+    fn set_attributes(&mut self, path: &str, attributes: u32) -> Result<(), Error> {
+        let va = self.put_path(0, path);
+        if self.api("SetFileAttributesA", &[va, attributes]) != 0 { Ok(()) } else { Err(self.error()) }
+    }
+
+    fn console_size(&mut self) -> (usize, usize) {
+        let out = self.api("GetStdHandle", &[-11i32 as u32]);
+        let info = self.at(0x800);
+        if self.api("GetConsoleScreenBufferInfo", &[out, info]) == 0 {
+            return (80, 25);
+        }
+        let b = self.memory.read_bytes(info, 22).unwrap_or_else(|| vec![0; 22]);
+        let v = |i: usize| i16::from_le_bytes([b[i], b[i + 1]]) as i32;
+        let (columns, rows) = (v(14) - v(10) + 1, v(16) - v(12) + 1);
+        if columns > 0 && rows > 0 { (columns as usize, rows as usize) } else { (80, 25) }
+    }
+
+    fn sleep(&mut self, ms: u32) {
+        self.api("Sleep", &[ms]);
+    }
+
     fn volume(&mut self, drive: char) -> Option<Volume> {
         let root = self.put_path(0, &format!("{drive}:\\"));
         let (label, serial) = (self.at(0x400), self.at(0x800));

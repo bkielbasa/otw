@@ -435,7 +435,7 @@ fn copy_files() {
     run(&mut host, "copy C:\\a.txt+C:\\b.txt C:\\ab.txt");
     assert_eq!(host.read_file("C:\\ab.txt").unwrap(), "AB");
     host.clear_output();
-    run(&mut host, "copy C:\\?.txt C:\\dest");
+    run(&mut host, "copy /y C:\\?.txt C:\\dest");
     assert_eq!(host.out(), "a.txt\r\nb.txt\r\n        2 file(s) copied.\r\n");
     host.clear_output();
     assert_eq!(run(&mut host, "copy C:\\none.txt C:\\dest"), 1);
@@ -950,4 +950,186 @@ fn setlocal_at_the_prompt_does_nothing() {
     cmd.execute("set q=1");
     cmd.execute("endlocal");
     assert_eq!(cmd.var("q"), Some("1"));
+}
+
+fn two_files() -> MemoryHost {
+    let mut host = MemoryHost::new();
+    host.file("C:\\a.txt", "NEW");
+    host.file("C:\\b.txt", "OLD");
+    host
+}
+
+#[test]
+fn copy_asks_before_overwriting() {
+    let mut host = two_files();
+    host.type_input("y\r\n");
+    assert_eq!(run(&mut host, "copy C:\\a.txt C:\\b.txt"), 0);
+    assert_eq!(host.out(), "Overwrite C:\\b.txt? (Yes/No/All):         1 file(s) copied.\r\n");
+    assert_eq!(host.read_file("C:\\b.txt").unwrap(), "NEW");
+}
+
+#[test]
+fn copy_answered_no_leaves_the_file() {
+    let mut host = two_files();
+    host.type_input("n\r\n");
+    assert_eq!(run(&mut host, "copy C:\\a.txt C:\\b.txt"), 1);
+    assert_eq!(host.out(), "Overwrite C:\\b.txt? (Yes/No/All):         0 file(s) copied.\r\n");
+    assert_eq!(host.read_file("C:\\b.txt").unwrap(), "OLD");
+}
+
+#[test]
+fn copy_y_and_copycmd_do_not_ask() {
+    let mut host = two_files();
+    run(&mut host, "copy /y C:\\a.txt C:\\b.txt");
+    assert_eq!(host.out(), "        1 file(s) copied.\r\n");
+    assert_eq!(host.read_file("C:\\b.txt").unwrap(), "NEW");
+    let mut host = two_files();
+    run(&mut host, "set COPYCMD=/Y& copy C:\\a.txt C:\\b.txt");
+    assert_eq!(host.out(), "        1 file(s) copied.\r\n");
+    // /-Y on the line overrides COPYCMD.
+    let mut host = two_files();
+    host.type_input("n\r\n");
+    run(&mut host, "set COPYCMD=/Y& copy /-y C:\\a.txt C:\\b.txt");
+    assert!(host.out().starts_with("Overwrite C:\\b.txt? (Yes/No/All): "), "{}", host.out());
+    assert_eq!(host.read_file("C:\\b.txt").unwrap(), "OLD");
+}
+
+#[test]
+fn copy_in_a_batch_file_asks_only_with_minus_y() {
+    let mut host = two_files();
+    batch(&mut host, "@copy C:\\a.txt C:\\b.txt\n", "");
+    assert_eq!(host.out(), "        1 file(s) copied.\r\n");
+    assert_eq!(host.read_file("C:\\b.txt").unwrap(), "NEW");
+    let mut host = two_files();
+    host.type_input("n\r\n");
+    batch(&mut host, "@copy /-y C:\\a.txt C:\\b.txt\n", "");
+    assert!(host.out().starts_with("Overwrite C:\\b.txt? (Yes/No/All): "), "{}", host.out());
+    assert_eq!(host.read_file("C:\\b.txt").unwrap(), "OLD");
+}
+
+#[test]
+fn copy_all_answers_the_rest() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\s\\1.txt", "N1");
+    host.file("C:\\s\\2.txt", "N2");
+    host.file("C:\\d\\1.txt", "O1");
+    host.file("C:\\d\\2.txt", "O2");
+    host.type_input("a\r\n");
+    run(&mut host, "copy C:\\s\\*.txt C:\\d");
+    assert_eq!(
+        host.out(),
+        "1.txt\r\nOverwrite C:\\d\\1.txt? (Yes/No/All): 2.txt\r\n        2 file(s) copied.\r\n"
+    );
+    assert_eq!(host.read_file("C:\\d\\2.txt").unwrap(), "N2");
+}
+
+#[test]
+fn move_asks_before_overwriting() {
+    let mut host = two_files();
+    host.type_input("n\r\n");
+    assert_eq!(run(&mut host, "move C:\\a.txt C:\\b.txt"), 1);
+    assert_eq!(host.out(), "Overwrite C:\\b.txt? (Yes/No/All):         0 file(s) moved.\r\n");
+    assert!(host.exists("C:\\a.txt"));
+    assert_eq!(host.read_file("C:\\b.txt").unwrap(), "OLD");
+    host.clear_output();
+    host.type_input("Y\r\n");
+    assert_eq!(run(&mut host, "move C:\\a.txt C:\\b.txt"), 0);
+    assert_eq!(host.out(), "Overwrite C:\\b.txt? (Yes/No/All):         1 file(s) moved.\r\n");
+    assert!(!host.exists("C:\\a.txt"));
+    assert_eq!(host.read_file("C:\\b.txt").unwrap(), "NEW");
+    let mut host = two_files();
+    run(&mut host, "move /y C:\\a.txt C:\\b.txt");
+    assert_eq!(host.out(), "        1 file(s) moved.\r\n");
+    let mut host = two_files();
+    batch(&mut host, "@move C:\\a.txt C:\\b.txt\n", "");
+    assert_eq!(host.out(), "        1 file(s) moved.\r\n");
+}
+
+#[test]
+fn dir_w_lists_names_across_the_screen() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\d\\a.txt", "hello");
+    host.file("C:\\d\\big.bin", &"x".repeat(1234));
+    host.mkdir("C:\\d\\sub");
+    run(&mut host, "dir /w C:\\d");
+    let expected = [
+        " Volume in drive C is OTW".to_string(),
+        " Volume Serial Number is 1234-ABCD".to_string(),
+        String::new(),
+        " Directory of C:\\d".to_string(),
+        String::new(),
+        "[.]      [..]     a.txt    big.bin  [sub]".to_string(),
+        format!("{:>16} File(s) {:>14} bytes", 2, "1,239"),
+        format!("{:>16} Dir(s) {:>15} bytes free", 3, "1,000,000"),
+        String::new(),
+    ]
+    .join("\r\n");
+    assert_eq!(host.out(), expected);
+}
+
+#[test]
+fn dir_w_wraps_at_the_console_width() {
+    let mut host = MemoryHost::new();
+    for i in 0..10 {
+        host.file(&format!("C:\\d\\file{i:02}.txt"), "");
+    }
+    run(&mut host, "dir /w C:\\d\\*.txt");
+    // 10 characters and 2 apart: 6 columns fit in 80.
+    let text = host.out();
+    assert!(
+        text.contains("file00.txt  file01.txt  file02.txt  file03.txt  file04.txt  file05.txt\r\nfile06.txt  file07.txt  file08.txt  file09.txt\r\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn dir_x_shows_short_names() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\d\\Long File Name.txt", "12");
+    host.file("C:\\d\\a.txt", "1");
+    host.mkdir("C:\\d\\Program Files");
+    run(&mut host, "dir /x /b C:\\d");
+    assert_eq!(host.out(), "a.txt\r\nLong File Name.txt\r\nProgram Files\r\n");
+    host.clear_output();
+    run(&mut host, "dir /x C:\\d");
+    let stamp = "11/30/2026  10:15 AM";
+    let text = host.out();
+    assert!(text.contains(&format!("{stamp}    <DIR>          PROGRA~1     Program Files\r\n")), "{text}");
+    assert!(text.contains(&format!("{stamp} {:>17} LONGFI~1.TXT Long File Name.txt\r\n", "2")), "{text}");
+    assert!(text.contains(&format!("{stamp} {:>17}              a.txt\r\n", "1")), "{text}");
+    assert!(text.contains(&format!("{stamp}    <DIR>                       .\r\n")), "{text}");
+}
+
+#[test]
+fn dir_q_shows_the_owner() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\d\\a.txt", "1");
+    host.mkdir("C:\\d\\sub");
+    host.env.push(("USERDOMAIN".into(), "OTWBOX".into()));
+    run(&mut host, "dir /q C:\\d");
+    let stamp = "11/30/2026  10:15 AM";
+    let text = host.out();
+    assert!(text.contains(&format!("{stamp} {:>17} {:<22} a.txt\r\n", "1", "OTWBOX\\User")), "{text}");
+    assert!(text.contains(&format!("{stamp}    <DIR>          {:<22} sub\r\n", "OTWBOX\\User")), "{text}");
+}
+
+#[test]
+fn dir_p_pauses_after_each_screenful() {
+    let mut host = MemoryHost::new();
+    for i in 0..30 {
+        host.file(&format!("C:\\d\\f{i:02}.txt"), "");
+    }
+    host.type_input("\r\n\r\n");
+    run(&mut host, "dir /p /b C:\\d");
+    let text = host.out();
+    let lines: Vec<&str> = text.split("\r\n").collect();
+    // 24 lines, then the prompt, which ends in a line break.
+    assert_eq!(lines[23], "f23.txt");
+    assert_eq!(lines[24], "Press any key to continue . . . ");
+    assert_eq!(lines[25], "f24.txt");
+    assert_eq!(text.matches("Press any key").count(), 1, "{text}");
+    // Without /p, nothing pauses.
+    host.clear_output();
+    run(&mut host, "dir /b C:\\d");
+    assert!(!host.out().contains("Press any key"));
 }
