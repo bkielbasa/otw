@@ -44,6 +44,12 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The tags: the build's version comes from `git describe`
+          # (build.rs), and the update tests expect a development build
+          # that knows its release, as on a developer's checkout. Without
+          # tags it is "0.1.0+dev", which is never offered updates.
+          fetch-depth: 0
 
       - name: Packages
         # Unicorn's bindings need libclang, and its CMake build cmake and
@@ -69,7 +75,8 @@ jobs:
           restore-keys: test-${{ matrix.name }}-
 
       - name: Tests
-        run: scripts/cargo.sh test --locked
+        # --no-fail-fast: every failing test target shows, not the first.
+        run: scripts/cargo.sh test --locked --no-fail-fast
 
   kernel:
     name: Kernel (${{ matrix.name }})
