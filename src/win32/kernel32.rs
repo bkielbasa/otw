@@ -1610,6 +1610,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
 
         // ── Strings ──
         "WideCharToMultiByte" => {
+            // No string, or a length of 0: an error (as MultiByteToWideChar).
+            if args[2] == 0 || args[3] == 0 {
+                ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+                return ok(0);
+            }
             let length = args[3] as i32;
             let units: Vec<u16> = if length < 0 {
                 let mut units = Vec::new();

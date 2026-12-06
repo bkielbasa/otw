@@ -3351,35 +3351,43 @@ mod kernel32_base {
             "lstrlenA" => ApiOutcome::new(crate::kernel::memory::read_long_cstr(memory, args[0]).len() as u32, count),
             "lstrlenW" => ApiOutcome::new(wide_len(memory, args[0]), count),
             "MultiByteToWideChar" => {
-                // An explicit length converts exactly that many bytes (any
-                // terminator among them included); -1 converts through the
-                // terminator.
-                let mut source = if (args[3] as i32) < 0 {
-                    crate::kernel::memory::read_long_cstr(memory, args[2])
-                } else {
-                    memory.read_bytes(args[2], args[3] as usize).unwrap_or_default()
-                };
-                if (args[3] as i32) < 0 {
-                    source.push(0);
-                }
-                // UTF-8 (CP_UTF8) or the ANSI code page.
-                let units: Vec<u16> = if args[0] == 65001 {
-                    String::from_utf8_lossy(&source).encode_utf16().collect()
-                } else {
-                    crate::win32::unicode::ansi_to_wide(&source)
-                };
-                let needed = units.len() as u32;
-                let capacity = args[5];
-                let destination = args[4];
-                if capacity == 0 {
-                    ApiOutcome::new(needed, count)
-                } else if capacity < needed || destination == 0 {
-                    ctx.shared.borrow_mut().last_error = 122; // ERROR_INSUFFICIENT_BUFFER
+                // No string, or a length of 0, is an error, not an empty
+                // string: cubeb converts the device ID it was given (none
+                // for the default device) and takes 0 to mean none.
+                if args[2] == 0 || args[3] == 0 {
+                    ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
                     ApiOutcome::new(0, count)
                 } else {
-                    let wide: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-                    let _ = memory.write_bytes(destination, &wide);
-                    ApiOutcome::new(needed, count)
+                    // An explicit length converts exactly that many bytes (any
+                    // terminator among them included); -1 converts through the
+                    // terminator.
+                    let mut source = if (args[3] as i32) < 0 {
+                        crate::kernel::memory::read_long_cstr(memory, args[2])
+                    } else {
+                        memory.read_bytes(args[2], args[3] as usize).unwrap_or_default()
+                    };
+                    if (args[3] as i32) < 0 {
+                        source.push(0);
+                    }
+                    // UTF-8 (CP_UTF8) or the ANSI code page.
+                    let units: Vec<u16> = if args[0] == 65001 {
+                        String::from_utf8_lossy(&source).encode_utf16().collect()
+                    } else {
+                        crate::win32::unicode::ansi_to_wide(&source)
+                    };
+                    let needed = units.len() as u32;
+                    let capacity = args[5];
+                    let destination = args[4];
+                    if capacity == 0 {
+                        ApiOutcome::new(needed, count)
+                    } else if capacity < needed || destination == 0 {
+                        ctx.shared.borrow_mut().last_error = 122; // ERROR_INSUFFICIENT_BUFFER
+                        ApiOutcome::new(0, count)
+                    } else {
+                        let wide: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+                        let _ = memory.write_bytes(destination, &wide);
+                        ApiOutcome::new(needed, count)
+                    }
                 }
             }
             "lstrcpyA" => {
@@ -3984,6 +3992,54 @@ mod tests {
         assert_eq!(call(&mut memory, "lstrlenA", &[0x0090_0000]), 10452);
         call(&mut memory, "lstrcatA", &[0x0090_0000, 0x0080_2010]);
         assert_eq!(call(&mut memory, "lstrlenA", &[0x0090_0000]), 2 * 10452);
+    }
+
+    /// cubeb (Firefox's audio library) turns the device ID it is given into
+    /// a wide string, and a null ID (the default device) must come back as
+    /// no string: Windows fails a conversion of no string, or of 0 bytes,
+    /// with ERROR_INVALID_PARAMETER. An empty string instead made it ask
+    /// for the device "" and the page's <audio> stayed silent (#145).
+    #[test]
+    fn converting_no_string_fails_rather_than_giving_an_empty_one() {
+        #[derive(Default)]
+        struct Sparse(std::collections::BTreeMap<u32, u8>);
+        impl super::GuestMemory for Sparse {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                for (i, &b) in bytes.iter().enumerate() {
+                    self.0.insert(va + i as u32, b);
+                }
+                Some(())
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.write_bytes(va, &value.to_le_bytes())
+            }
+        }
+        let ctx = super::ApiContext::default();
+        let mut memory = Sparse::default();
+        let _ = super::GuestMemory::write_bytes(&mut memory, 0x1000, b"{0.0.0}\0");
+        let _ = super::GuestMemory::write_bytes(&mut memory, 0x2000, &[b'a', 0, b'b', 0, 0, 0]);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| {
+            super::dispatch_with_memory(&ctx, memory, "KERNEL32.dll", &super::ImportName::ByName(name.into()), args, 0)
+                .expect(name)
+                .value
+        };
+        let error = || ctx.shared.borrow().last_error;
+        const CP_UTF8: u32 = 65001;
+        // MultiByteToWideChar(code page, flags, source, bytes, destination, units)
+        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 0, 0, u32::MAX, 0, 0]), 0);
+        assert_eq!(error(), 87);
+        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 0, 0x1000, 0, 0, 0]), 0);
+        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 0, 0x1000, u32::MAX, 0, 0]), 8);
+        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 0, 0x1000, u32::MAX, 0x3000, 8]), 8);
+        assert_eq!(super::GuestMemory::read_bytes(&mut memory, 0x3000, 4), Some(vec![b'{', 0, b'0', 0]));
+        // WideCharToMultiByte(code page, flags, source, units, destination, bytes, default, used)
+        assert_eq!(call(&mut memory, "WideCharToMultiByte", &[CP_UTF8, 0, 0, u32::MAX, 0, 0, 0, 0]), 0);
+        assert_eq!(error(), 87);
+        assert_eq!(call(&mut memory, "WideCharToMultiByte", &[CP_UTF8, 0, 0x2000, 0, 0, 0, 0, 0]), 0);
+        assert_eq!(call(&mut memory, "WideCharToMultiByte", &[CP_UTF8, 0, 0x2000, u32::MAX, 0, 0, 0, 0]), 3);
     }
 
     #[test]
