@@ -1,13 +1,16 @@
 # Checks on every pull request (and on master): OTW's tests and its kernel,
-# on both of its platforms, x86_64 and ARM64.
+# on every host OS (Linux, macOS, Windows) and architecture (x86_64, ARM64).
 #
-# - Tests: `cargo test` on a runner of each architecture (the host backend
-#   runs the x86/x64 and ARM64 guests under Unicorn, so both are covered on
-#   both). Tests that need programs that are not in the repository (the
-#   Win95 files, installers) skip themselves.
-# - Kernel: baremetal/ builds for each UEFI target, as the release does
-#   (scripts/build-os-image.sh).
+# - Tests: `cargo test` on a runner of each OS and architecture (the host
+#   backend runs the x86/x64 and ARM64 guests under Unicorn, so both kinds
+#   are covered on every host). Tests that need programs that are not in the
+#   repository (the Win95 files, installers) skip themselves.
+# - Kernel: baremetal/ builds for each UEFI target (x86_64 and ARM64) on
+#   each host OS, as the release does on Linux (scripts/build-os-image.sh).
 # - "All checks": the one check to require before merging.
+#
+# A matrix entry with `experimental: true` is run and reported but does not
+# hold up a merge (continue-on-error): a host that OTW does not support yet.
 name: CI
 
 on:
@@ -29,19 +32,26 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   test:
     name: Tests (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    continue-on-error: ${{ matrix.experimental || false }}
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: x86_64
-            runner: ubuntu-24.04
-          - name: ARM64
-            runner: ubuntu-24.04-arm
+          - { name: Linux x86_64, runner: ubuntu-24.04 }
+          - { name: Linux ARM64, runner: ubuntu-24.04-arm }
+          - { name: macOS ARM64, runner: macos-15 }
+          - { name: macOS x86_64, runner: macos-15-intel }
+          - { name: Windows x86_64, runner: windows-2025, experimental: true }
+          - { name: Windows ARM64, runner: windows-11-arm, experimental: true }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,13 +61,31 @@ jobs:
           # tags it is "0.1.0+dev", which is never offered updates.
           fetch-depth: 0
 
-      - name: Packages
+      - name: Packages (Linux)
+        if: runner.os == 'Linux'
         # Unicorn's bindings need libclang, and its CMake build cmake and
         # ninja; the DejaVu fonts are what the TrueType tests draw with.
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang libclang-dev cmake ninja-build pkg-config python3 openssl fonts-dejavu-core
+
+      - name: Packages (macOS)
+        if: runner.os == 'macOS'
+        # scripts/cargo.sh finds Homebrew's LLVM and OpenSSL 3 (the system
+        # openssl is LibreSSL, which cannot make Ed25519 keys).
+        run: |
+          brew install cmake ninja llvm openssl@3
+          brew install --cask font-dejavu || true
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          which -a openssl; openssl version
+
+      - name: Packages (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          choco install -y --no-progress cmake ninja llvm || true
+          echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS=-I$(cygpath -m "$GITHUB_WORKSPACE")/.cargo/clang-include" >> "$GITHUB_ENV"
 
       - name: Rust
         run: |
@@ -71,25 +99,34 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: test-${{ matrix.name }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: test-${{ matrix.name }}-
+          key: test-${{ matrix.runner }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: test-${{ matrix.runner }}-
 
       - name: Tests
         # --no-fail-fast: every failing test target shows, not the first.
-        run: scripts/cargo.sh test --locked --no-fail-fast
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cargo test --locked --no-fail-fast
+          else
+            scripts/cargo.sh test --locked --no-fail-fast
+          fi
 
   kernel:
-    name: Kernel (${{ matrix.name }})
-    runs-on: ubuntu-24.04
+    name: Kernel ${{ matrix.arch }} (${{ matrix.host }})
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.experimental || false }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
+        arch: [x86_64, ARM64]
+        host: [Linux, macOS, Windows]
         include:
-          - name: x86_64
-            target: x86_64-unknown-uefi
-          - name: ARM64
-            target: aarch64-unknown-uefi
+          - { arch: x86_64, target: x86_64-unknown-uefi }
+          - { arch: ARM64, target: aarch64-unknown-uefi }
+          - { host: Linux, runner: ubuntu-24.04 }
+          - { host: macOS, runner: macos-15 }
+          - { host: Windows, runner: windows-2025, experimental: true }
     steps:
       - uses: actions/checkout@v4
 
@@ -104,8 +141,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             baremetal/target
-          key: kernel-${{ matrix.name }}-${{ hashFiles('baremetal/Cargo.lock', 'Cargo.lock') }}
-          restore-keys: kernel-${{ matrix.name }}-
+          key: kernel-${{ matrix.runner }}-${{ matrix.arch }}-${{ hashFiles('baremetal/Cargo.lock', 'Cargo.lock') }}
+          restore-keys: kernel-${{ matrix.runner }}-${{ matrix.arch }}-
 
       - name: Build the kernel
         working-directory: baremetal
