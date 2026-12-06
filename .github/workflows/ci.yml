@@ -1,0 +1,119 @@
+# Checks on every pull request (and on master): OTW's tests and its kernel,
+# on both of its platforms, x86_64 and ARM64.
+#
+# - Tests: `cargo test` on a runner of each architecture (the host backend
+#   runs the x86/x64 and ARM64 guests under Unicorn, so both are covered on
+#   both). Tests that need programs that are not in the repository (the
+#   Win95 files, installers) skip themselves.
+# - Kernel: baremetal/ builds for each UEFI target, as the release does
+#   (scripts/build-os-image.sh).
+# - "All checks": the one check to require before merging.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Smaller caches and faster builds: nothing here debugs a test binary.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  test:
+    name: Tests (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x86_64
+            runner: ubuntu-24.04
+          - name: ARM64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Packages
+        # Unicorn's bindings need libclang, and its CMake build cmake and
+        # ninja; the DejaVu fonts are what the TrueType tests draw with.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang libclang-dev cmake ninja-build pkg-config python3 openssl fonts-dejavu-core
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc -vV
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: test-${{ matrix.name }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: test-${{ matrix.name }}-
+
+      - name: Tests
+        run: scripts/cargo.sh test --locked
+
+  kernel:
+    name: Kernel (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x86_64
+            target: x86_64-unknown-uefi
+          - name: ARM64
+            target: aarch64-unknown-uefi
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust for UEFI
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            baremetal/target
+          key: kernel-${{ matrix.name }}-${{ hashFiles('baremetal/Cargo.lock', 'Cargo.lock') }}
+          restore-keys: kernel-${{ matrix.name }}-
+
+      - name: Build the kernel
+        working-directory: baremetal
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }}
+          test -f target/${{ matrix.target }}/release/otw-kernel.efi
+          ls -lh target/${{ matrix.target }}/release/otw-kernel.efi
+
+  all:
+    name: All checks
+    if: always()
+    needs: [test, kernel]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every check passed
+        run: |
+          echo "tests: ${{ needs.test.result }}, kernel: ${{ needs.kernel.result }}"
+          [[ "${{ needs.test.result }}" == success && "${{ needs.kernel.result }}" == success ]]
