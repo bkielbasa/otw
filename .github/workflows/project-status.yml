@@ -1,9 +1,10 @@
 # Keeps the project board (https://github.com/users/bkielbasa/projects/2) in
 # step with the issues:
 # - the `in-progress` label is added  -> the issue is on the board, "In progress"
-# - the label is removed (still open) -> back to "Todo"
-# - an in-progress issue is closed    -> "Done" (close it before taking the
-#   label off; removing the label from a closed issue moves nothing)
+# - the label is removed (still open) -> back to "Todo" (or "Backlog"; when the
+#   Status field has neither, the issue's Status is cleared)
+# - an issue that is on the board is closed -> "Done", whether or not it still
+#   has the label (so the order of "take the label off" and "close" is free)
 # - it is reopened with the label     -> "In progress" again
 # Run by hand (workflow_dispatch), it syncs every open issue that has the label.
 #
@@ -35,8 +36,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'labeled' && github.event.label.name == 'in-progress') ||
-      (github.event.action == 'unlabeled' && github.event.label.name == 'in-progress' && github.event.issue.state == 'open') ||
-      (github.event.action == 'closed' && contains(github.event.issue.labels.*.name, 'in-progress')) ||
+      (github.event.action == 'unlabeled' && github.event.label.name == 'in-progress') ||
+      github.event.action == 'closed' ||
       (github.event.action == 'reopened' && contains(github.event.issue.labels.*.name, 'in-progress'))
     steps:
       - name: Move the issue on the board
@@ -75,18 +76,44 @@ jobs:
               | .id' <<<"$project" | head -1
           }
 
+          # Is issue $1 (a node id) on the board?
+          on_board() {
+            local projects
+            projects=$(gh api graphql -f query='
+              query($id: ID!) {
+                node(id: $id) { ... on Issue { projectItems(first: 50) { nodes { project { id } } } } }
+              }' -f id="$1" --jq '.data.node.projectItems.nodes[].project.id')
+            grep -qx "$project_id" <<<"$projects"
+          }
+
           # Puts issue $1 (a node id) on the board and sets its Status to $2.
+          # "Todo" falls back to "Backlog", and then to no Status at all.
           move() {
             local option_id item_id
-            option_id=$(option "$2")
-            if [[ -z "$option_id" ]]; then
-              echo "::error::the project's Status field has no \"$2\" option"
-              exit 1
+            if [[ "$2" == Todo ]]; then
+              option_id=$(option Todo)
+              [[ -n "$option_id" ]] || option_id=$(option Backlog)
+            else
+              option_id=$(option "$2")
+              if [[ -z "$option_id" ]]; then
+                echo "::error::the project's Status field has no \"$2\" option"
+                exit 1
+              fi
             fi
             item_id=$(gh api graphql -f query='
               mutation($project: ID!, $content: ID!) {
                 addProjectV2ItemById(input: {projectId: $project, contentId: $content}) { item { id } }
               }' -f project="$project_id" -f content="$1" --jq '.data.addProjectV2ItemById.item.id')
+            if [[ -z "$option_id" ]]; then
+              gh api graphql -f query='
+                mutation($project: ID!, $item: ID!, $field: ID!) {
+                  clearProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field}) {
+                    projectV2Item { id }
+                  }
+                }' -f project="$project_id" -f item="$item_id" -f field="$field_id" >/dev/null
+              echo "Status cleared (the board has no \"$2\" option)"
+              return
+            fi
             gh api graphql -f query='
               mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
                 updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field,
@@ -109,6 +136,21 @@ jobs:
           echo -n "#$ISSUE_NUMBER ($ACTION): "
           case "$ACTION" in
             labeled|reopened) move "$ISSUE_ID" "In progress" ;;
-            unlabeled) move "$ISSUE_ID" "Todo" ;;
-            closed) move "$ISSUE_ID" "Done" ;;
+            unlabeled)
+              # The issue may have been closed a moment after the label came
+              # off: go by its state now, not the event's.
+              state=$(GH_TOKEN="$REPO_TOKEN" gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json state --jq .state)
+              if [[ "$state" != CLOSED ]]; then
+                move "$ISSUE_ID" "Todo"
+              elif on_board "$ISSUE_ID"; then
+                move "$ISSUE_ID" "Done"
+              else
+                echo "closed, and not on the board"
+              fi ;;
+            closed)
+              if on_board "$ISSUE_ID"; then
+                move "$ISSUE_ID" "Done"
+              else
+                echo "not on the board"
+              fi ;;
           esac
