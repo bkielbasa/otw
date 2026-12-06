@@ -154,6 +154,13 @@ pub trait SystemCalls {
     fn windows_version(&self) -> (u32, u32, u32) {
         (4, 0, 950)
     }
+
+    /// A CPU of the process was interrupted between instructions for an
+    /// external event (such as Ctrl+C): service what waits, returning
+    /// `Some(code)` if the process ends with `code`.
+    fn interrupted(&self, _memory: &mut dyn GuestMemory) -> Option<u32> {
+        None
+    }
 }
 
 /// The arguments of a call: one 64-bit value per argument from 64-bit

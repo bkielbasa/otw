@@ -900,6 +900,29 @@ pub fn run_ready_threads<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut
     ran
 }
 
+/// Run a newly created internal thread (`OTW_CtrlRoutine`) right away on a
+/// single-CPU process; on a multi-CPU process (`OTW_PARALLEL_THREADS=1` or
+/// bare metal SMP) it already runs on its own CPU.
+pub fn run_new_thread<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32) {
+    if !memory.waiting_threads().contains(&thread) {
+        return;
+    }
+    let last_error = {
+        let mut shared = ctx.shared.borrow_mut();
+        let own = shared.sync.last_errors.get(&thread).copied().unwrap_or(0);
+        std::mem::replace(&mut shared.last_error, own)
+    };
+    let outcome = memory.run_thread(thread);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let own = std::mem::replace(&mut shared.last_error, last_error);
+        shared.sync.last_errors.insert(thread, own);
+    }
+    if let Some(ThreadRun::Exited(code)) = outcome {
+        thread_exited(ctx, thread, code);
+    }
+}
+
 /// A thread ended: its handle is signalled, its waits and thread-local
 /// storage go, mutexes it held are abandoned.
 pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
@@ -1667,6 +1690,10 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
         drop(doing);
         // Sound played meanwhile: buffers done, events set.
         crate::win32::audio::poll(ctx, memory);
+        let _ = crate::win32::console::poll(ctx, memory);
+        if memory.stopping() {
+            return Outcome::Timeout;
+        }
         let doing = std::doing("wait: objects");
         let me = ctx.shared.borrow().pid;
         if crate::win32::kobj::terminated(me) {

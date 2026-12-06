@@ -1,0 +1,145 @@
+//! Ctrl+C and Ctrl+Break interrupt a console guest stuck in a pure CPU busy
+//! loop (including a child process awaited by CMD.EXE) and run registered
+//! console control handlers last-to-first on a separate guest thread (#48).
+
+use std::{
+    cell::RefCell,
+    fs,
+    rc::Rc,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+
+use otw_vm::{
+    vm::{NestedLauncher, Vm},
+    win32::{console, SharedState},
+};
+
+const CTRLC_EXE: &[u8] = include_bytes!("../binaries/guests/CTRLC.EXE");
+const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
+const CTRL_C_EVENT: u32 = 0;
+const CTRL_BREAK_EVENT: u32 = 1;
+
+fn console_text(id: u32) -> String {
+    console::with(|s| {
+        let Some(c) = s.consoles.get(&id) else {
+            return String::new();
+        };
+        let screen = c.screen();
+        (0..=screen.cursor.1)
+            .map(|y| screen.line_text(y))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
+}
+
+fn wait_for_ready(console_id: u32) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if console_text(console_id).contains("READY") {
+            // Let the guest settle millions of instructions into its spin loop.
+            thread::sleep(Duration::from_millis(25));
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    panic!(
+        "guest did not reach READY on console {console_id}; text={:?}",
+        console_text(console_id)
+    );
+}
+
+fn spawn_console_vm(program: &'static [u8], cmdline: &'static [u8]) -> (u32, mpsc::Receiver<u32>) {
+    let pid = otw_vm::win32::kobj::with(|k| k.new_pid(0, false));
+    let console_id = console::with(|s| {
+        let id = s.create("ctrlc-vm");
+        s.attach(pid, id);
+        id
+    });
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let shared = Rc::new(RefCell::new(SharedState::default()));
+        shared.borrow_mut().pid = pid;
+        NestedLauncher::new().install(&shared);
+        let vm = Vm::from_drive(program, cmdline, shared).expect("loads guest");
+        let code = vm.run().expect("runs guest").exit_code;
+        let _ = tx.send(code);
+    });
+    (console_id, rx)
+}
+
+#[test]
+fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
+    let drive = std::env::temp_dir().join(format!("otw-ctrlc-vm-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&drive);
+    fs::create_dir_all(drive.join("OTW")).unwrap();
+    fs::write(drive.join("OTW/CTRLC.EXE"), CTRLC_EXE).unwrap();
+    std::env::set_var("OTW_DRIVE_C", &drive);
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+
+    // 1. Pure busy loop (`jmp $`, zero API calls): Ctrl+C interrupts and exits with 0xC000013A.
+    let (con0, rx0) = spawn_console_vm(b"C:\\OTW\\CTRLC.EXE", b"CTRLC.EXE 0");
+    wait_for_ready(con0);
+    console::raise(con0, CTRL_C_EVENT);
+    let code0 = rx0
+        .recv_timeout(Duration::from_secs(2))
+        .expect("spinning guest must be interrupted by Ctrl+C");
+    assert_eq!(code0, STATUS_CONTROL_C_EXIT);
+
+    // 2. Registered handlers H1 then H2 while main thread spins on memory (`while (done == 0) {}`):
+    //    H2 runs first on CtrlRoutine thread (!= main thread, matching fs:[0x24]) and returns FALSE;
+    //    H1 runs second on same CtrlRoutine thread, sets done=1 and returns TRUE; main thread exits 0.
+    let (con1, rx1) = spawn_console_vm(b"C:\\OTW\\CTRLC.EXE", b"CTRLC.EXE 1");
+    wait_for_ready(con1);
+    console::raise(con1, CTRL_C_EVENT);
+    let code1 = rx1
+        .recv_timeout(Duration::from_secs(2))
+        .expect("spinning guest with handler must be interrupted by Ctrl+C");
+    assert_eq!(code1, 0, "handler check failure code: {code1}");
+
+    // 3. Handler returning FALSE on separate thread falls through to default 0xC000013A exit.
+    let (con2, rx2) = spawn_console_vm(b"C:\\OTW\\CTRLC.EXE", b"CTRLC.EXE 2");
+    wait_for_ready(con2);
+    console::raise(con2, CTRL_C_EVENT);
+    let code2 = rx2
+        .recv_timeout(Duration::from_secs(2))
+        .expect("spinning guest with FALSE handler must exit on Ctrl+C");
+    assert_eq!(code2, STATUS_CONTROL_C_EXIT);
+    assert!(
+        console_text(con2).contains("RAN"),
+        "handler returning FALSE must have run on separate thread: {:?}",
+        console_text(con2)
+    );
+
+    // 4. SetConsoleCtrlHandler(NULL, TRUE) ignores Ctrl+C while spinning, but Ctrl+Break ends it.
+    let (con3, rx3) = spawn_console_vm(b"C:\\OTW\\CTRLC.EXE", b"CTRLC.EXE 3");
+    wait_for_ready(con3);
+    console::raise(con3, CTRL_C_EVENT);
+    assert!(
+        rx3.recv_timeout(Duration::from_millis(120)).is_err(),
+        "Ctrl+C must be ignored after SetConsoleCtrlHandler(NULL, TRUE)"
+    );
+    console::raise(con3, CTRL_BREAK_EVENT);
+    let code3 = rx3
+        .recv_timeout(Duration::from_secs(2))
+        .expect("Ctrl+Break must interrupt guest even when Ctrl+C is ignored");
+    assert_eq!(code3, STATUS_CONTROL_C_EXIT);
+
+    // 5. CMD.EXE waiting on a spinning child: Ctrl+C terminates the child with 0xC000013A
+    //    (-1073741510) while CMD.EXE survives and runs the next command.
+    let (con4, rx4) = spawn_console_vm(
+        b"C:\\WINDOWS\\SYSTEM\\CMD.EXE",
+        b"CMD.EXE /v:on /c \"C:\\OTW\\CTRLC.EXE 0 & echo CHILD_CODE=!ERRORLEVEL! > C:\\OTW\\after.txt & exit /b 0\"",
+    );
+    wait_for_ready(con4);
+    console::raise(con4, CTRL_C_EVENT);
+    let code4 = rx4
+        .recv_timeout(Duration::from_secs(3))
+        .expect("CMD.EXE waiting on spinning child must wake when Ctrl+C kills child");
+    assert_eq!(code4, 0);
+    let after = fs::read_to_string(drive.join("OTW/after.txt")).unwrap();
+    assert_eq!(after.trim(), format!("CHILD_CODE={}", STATUS_CONTROL_C_EXIT as i32));
+
+    let _ = fs::remove_dir_all(&drive);
+}

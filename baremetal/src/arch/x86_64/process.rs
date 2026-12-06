@@ -170,7 +170,7 @@ impl ArchProcess for Arch {
             // on: program code again, without taking the lock only to
             // look (Firefox's main-process lock was held 70-85% of the
             // time: every acquisition not needed counts; #102).
-            if (vector == arch::TIMER_VECTOR || vector == arch::WAKE_VECTOR) && !runner.ending() {
+            if (vector == arch::TIMER_VECTOR || vector == arch::WAKE_VECTOR) && !runner.ending() && !runner.interrupted() {
                 continue;
             }
             // A call that needs nothing of the process (a clock): answered

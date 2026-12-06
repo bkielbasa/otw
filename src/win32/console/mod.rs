@@ -213,6 +213,8 @@ struct Process {
     ignore_ctrl_c: bool,
     /// Ctrl events for it, not yet handled.
     events: VecDeque<u32>,
+    /// Exit code produced by `OTW_CtrlRoutine` when unhandled.
+    exit_code: Option<u32>,
     /// Handled in Rust (OTW's own programs): events only wake its reads.
     internal: bool,
 }
@@ -332,27 +334,50 @@ impl State {
     }
 
     /// Queue ctrl event `event` for every process of `console` (or the one
-    /// `only`).
-    fn raise(&mut self, console: u32, event: u32, only: Option<u32>) {
+    /// `only`), returning the guest PIDs that should be interrupted.
+    fn raise_targets(&mut self, console: u32, event: u32, only: Option<u32>) -> Vec<u32> {
         let pids = self.processes_of(console);
+        let mut targets = Vec::new();
         for pid in pids {
             if only.is_some_and(|o| o != pid) {
                 continue;
             }
             let process = self.processes.get_mut(&pid).expect("attached");
-            if event == CTRL_C_EVENT && process.ignore_ctrl_c && process.handlers.is_empty() {
+            if event == CTRL_C_EVENT && process.ignore_ctrl_c {
                 continue;
             }
             process.events.push_back(event);
             PENDING.fetch_add(1, Ordering::SeqCst);
+            if !process.internal {
+                targets.push(pid);
+            }
         }
+        targets
     }
+
+    #[cfg(test)]
+    fn raise(&mut self, console: u32, event: u32, only: Option<u32>) {
+        let _ = self.raise_targets(console, event, only);
+    }
+}
+
+fn raise_for(console: u32, event: u32, only: Option<u32>) {
+    let targets = with(|s| s.raise_targets(console, event, only));
+    for pid in targets {
+        crate::kernel::memory::interrupt_process(pid);
+    }
+    crate::win32::kobj::TERMINATIONS.fetch_add(1, Ordering::SeqCst);
+    crate::win32::kobj::notify();
 }
 
 /// Raise a ctrl event in the processes of a console (the host's Ctrl+C).
 pub fn raise(console: u32, event: u32) {
-    with(|s| s.raise(console, event, None));
-    crate::win32::kobj::notify();
+    raise_for(console, event, None);
+}
+
+/// Whether any process has a ctrl event queued.
+pub fn has_pending() -> bool {
+    PENDING.load(Ordering::Relaxed) != 0
 }
 
 /// The console process `pid` is attached to.
@@ -725,12 +750,71 @@ pub fn read_std(ctx: &ApiContext, len: usize) -> Option<Vec<u8>> {
 
 // ── Ctrl events ──
 
-/// Handle the ctrl events waiting for this process: its handlers run (the
-/// last one set first); when none of them takes one, the process ends as
-/// Windows ends it. Returns the outcome that ends it.
-fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<ApiOutcome> {
+const CTRL_ROUTINE_FALLBACK_VA: u32 = 0x6F00_0C00;
+
+/// Run one ctrl event's handler chain on the `OTW_CtrlRoutine` thread (or
+/// inline when no CPU backend exists): last registered handler first until
+/// one returns `TRUE`, then UCRT's signal handler, then default exit with
+/// `STATUS_CONTROL_C_EXIT`.
+fn ctrl_routine<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event: u32) -> Option<u32> {
     let me = pid(ctx);
-    let (events, handlers, internal) = with(|s| {
+    let (handlers, ignore_ctrl_c, internal) = with(|s| {
+        let p = s.processes.get(&me)?;
+        Some((p.handlers.clone(), p.ignore_ctrl_c, p.internal))
+    })?;
+    if internal || (event == CTRL_C_EVENT && ignore_ctrl_c) {
+        return None;
+    }
+    let mut handled = false;
+    for &handler in handlers.iter().rev() {
+        if trace() {
+            eprintln!(
+                "[console] process {me:#x} thread {}: ctrl event {event} to handler {handler:#x}",
+                memory.current_thread()
+            );
+        }
+        let ret = memory.call_guest_wide(handler as u32, &[event as u64]);
+        if memory.stopping() {
+            return None;
+        }
+        if ret.unwrap_or(0) as u32 != 0 {
+            handled = true;
+            break;
+        }
+    }
+    if !handled && event <= CTRL_BREAK_EVENT {
+        // The C library's handler (`signal(SIGINT, ...)`; SIGBREAK for
+        // Ctrl+Break), as its own console handler would call it.
+        let number = if event == CTRL_C_EVENT { 2 } else { 21 };
+        if let Some(handler) = crate::win32::ucrt::runtime::take_signal_handler(ctx, number) {
+            if handler != 1 {
+                memory.call_guest_wide(handler as u32, &[number as u64]);
+                if memory.stopping() {
+                    return None;
+                }
+            }
+            handled = true;
+        }
+    }
+    if !handled {
+        if trace() {
+            eprintln!("[console] process {me:#x} ends on ctrl event {event}");
+        }
+        crate::win32::registry::flush();
+        return Some(STATUS_CONTROL_C_EXIT);
+    }
+    None
+}
+
+/// Service any ctrl events waiting for this process by spawning a fresh
+/// guest thread (`OTW_CtrlRoutine`) per event, as Windows' `CtrlRoutine`
+/// does. Returns `Some(STATUS_CONTROL_C_EXIT)` if unhandled.
+pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Option<u32> {
+    if PENDING.load(Ordering::Relaxed) == 0 {
+        return None;
+    }
+    let me = pid(ctx);
+    let events = with(|s| {
         let p = s.processes.get_mut(&me)?;
         // OTW's own programs take theirs themselves (`take_events`).
         if p.events.is_empty() || p.internal {
@@ -738,42 +822,42 @@ fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<ApiOutcome>
         }
         let events: Vec<u32> = p.events.drain(..).collect();
         PENDING.fetch_sub(events.len().min(PENDING.load(Ordering::SeqCst)), Ordering::SeqCst);
-        Some((events, p.handlers.clone(), p.internal))
+        Some(events)
     })?;
-    if internal {
-        return None;
-    }
+    let start = match ctx.builtin_proc("OTW_CtrlRoutine") {
+        0 => CTRL_ROUTINE_FALLBACK_VA,
+        va => va,
+    };
     for event in events {
-        let mut handled = false;
-        for &handler in handlers.iter().rev() {
-            if trace() {
-                eprintln!("[console] process {me:#x}: ctrl event {event} to handler {handler:#x}");
-            }
-            if memory.call_guest_wide(handler as u32, &[event as u64]).unwrap_or(0) as u32 != 0 {
-                handled = true;
-                break;
-            }
+        if memory.stopping() {
+            break;
         }
-        if !handled && event <= CTRL_BREAK_EVENT {
-            // The C library's handler (`signal(SIGINT, ...)`; SIGBREAK for
-            // Ctrl+Break), as its own console handler would call it.
-            let number = if event == CTRL_C_EVENT { 2 } else { 21 };
-            if let Some(handler) = crate::win32::ucrt::runtime::take_signal_handler(ctx, number) {
-                if handler != 1 {
-                    memory.call_guest_wide(handler as u32, &[number as u64]);
+        if with(|s| s.processes.get(&me).is_some_and(|p| event == CTRL_C_EVENT && p.ignore_ctrl_c)) {
+            continue;
+        }
+        match memory.create_thread(start, event, 0x4_0000) {
+            Some(tid) => {
+                crate::win32::sync::run_new_thread(ctx, memory, tid);
+                if let Some(code) = with(|s| s.processes.get_mut(&me).and_then(|p| p.exit_code.take())) {
+                    return Some(code);
                 }
-                handled = true;
             }
-        }
-        if !handled {
-            if trace() {
-                eprintln!("[console] process {me:#x} ends on ctrl event {event}");
+            None => {
+                if let Some(code) = ctrl_routine(ctx, memory, event) {
+                    return Some(code);
+                }
             }
-            crate::win32::registry::flush();
-            return Some(ApiOutcome { value: 0, wide: None, arg_count: 0, exit_code: Some(STATUS_CONTROL_C_EXIT) });
         }
     }
     None
+}
+
+/// Handle the ctrl events waiting for this process: its handlers run (the
+/// last one set first) on a new guest thread; when none of them takes one,
+/// the process ends as Windows ends it. Returns the outcome that ends it.
+fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<ApiOutcome> {
+    let code = poll(ctx, memory)?;
+    Some(ApiOutcome { value: 0, wide: None, arg_count: 0, exit_code: Some(code) })
 }
 
 // ── The API ──
@@ -784,7 +868,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "AttachConsole" | "SetConsoleCP" | "SetConsoleOutputCP" | "FlushConsoleInputBuffer" | "SetConsoleActiveScreenBuffer"
         | "SetConsoleTitleA" | "SetConsoleTitleW" | "GetLargestConsoleWindowSize" | "GetConsoleDisplayMode"
         | "GetConsoleSelectionInfo" | "GetNumberOfConsoleMouseButtons" | "VerifyConsoleIoHandle" | "ClosePseudoConsole"
-        | "GetConsoleHistoryInfo" | "SetConsoleHistoryInfo" | "GetConsoleKeyboardLayoutNameA" | "GetConsoleKeyboardLayoutNameW" => 1,
+        | "GetConsoleHistoryInfo" | "SetConsoleHistoryInfo" | "GetConsoleKeyboardLayoutNameA" | "GetConsoleKeyboardLayoutNameW"
+        | "OTW_CtrlRoutine" => 1,
         "GetConsoleMode" | "SetConsoleMode" | "GetNumberOfConsoleInputEvents" | "GetConsoleScreenBufferInfo"
         | "GetConsoleScreenBufferInfoEx" | "SetConsoleScreenBufferInfoEx" | "SetConsoleScreenBufferSize"
         | "SetConsoleCursorPosition" | "GetConsoleCursorInfo" | "SetConsoleCursorInfo" | "SetConsoleTextAttribute"
@@ -891,7 +976,7 @@ pub fn call32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: 
 /// handle. `None` when it is not one of these (the rest of the subsystem
 /// answers).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
-    if PENDING.load(Ordering::Relaxed) > 0 {
+    if name != "OTW_CtrlRoutine" && PENDING.load(Ordering::Relaxed) > 0 {
         if let Some(exit) = deliver(ctx, memory) {
             return Some(exit);
         }
@@ -1568,10 +1653,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(0) > CTRL_BREAK_EVENT {
                 return fail(ERROR_INVALID_PARAMETER);
             }
-            with(|s| s.raise(console, p(0), (p(1) != 0).then_some(p(1))));
-            crate::win32::kobj::notify();
+            raise_for(console, p(0), (p(1) != 0).then_some(p(1)));
             ok(1)
         }
+        "OTW_CtrlRoutine" => match ctrl_routine(ctx, memory, p(0)) {
+            Some(code) => {
+                with(|s| {
+                    if let Some(process) = s.processes.get_mut(&me) {
+                        process.exit_code = Some(code);
+                    }
+                });
+                Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
+            }
+            None => ok(0),
+        },
         // ── ConPTY ──
         "CreatePseudoConsole" => {
             // (COORD size, input pipe, output pipe, flags, HPCON*)

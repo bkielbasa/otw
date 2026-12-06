@@ -101,6 +101,36 @@ pub struct CpuFlags {
     pub in_guest: std::sync::atomic::AtomicBool,
     /// It was stopped to apply address-space changes; it goes on after.
     pub stop: std::sync::atomic::AtomicBool,
+    /// It was interrupted to service an external event for its process.
+    pub interrupt: std::sync::atomic::AtomicBool,
+}
+
+static PROCESSES: std::sync::OnceLock<
+    Mutex<std::collections::HashMap<u32, std::sync::Weak<AddressSpace>>>,
+> = std::sync::OnceLock::new();
+
+fn processes() -> &'static Mutex<std::collections::HashMap<u32, std::sync::Weak<AddressSpace>>> {
+    PROCESSES.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn register_process(pid: u32, space: &Arc<AddressSpace>) {
+    if pid == 0 {
+        return;
+    }
+    let mut map = processes().lock().unwrap_or_else(|p| p.into_inner());
+    map.retain(|_, weak| weak.strong_count() > 0);
+    map.insert(pid, Arc::downgrade(space));
+}
+
+pub fn interrupt_process(pid: u32) {
+    let space = processes()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&pid)
+        .and_then(std::sync::Weak::upgrade);
+    if let Some(space) = space {
+        space.interrupt();
+    }
 }
 
 impl Inner {
@@ -479,6 +509,58 @@ impl AddressSpace {
     /// Register a CPU's engine and flags (for `barrier`).
     pub fn register(&self, cursor: Cursor, engine: usize, flags: Arc<CpuFlags>) {
         self.lock().engines.insert(cursor.0, (engine, flags));
+    }
+
+    /// Stop every CPU of this process at the next instruction boundary so
+    /// an external event (Ctrl+C, worker process exit) can be serviced.
+    pub fn interrupt(&self) {
+        use std::sync::atomic::Ordering;
+        unsafe extern "C" {
+            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
+        }
+        let running: Vec<(u32, usize, Arc<CpuFlags>)> = {
+            let inner = self.lock();
+            let mut running = Vec::new();
+            for (&id, &(handle, ref flags)) in &inner.engines {
+                flags.interrupt.store(true, Ordering::SeqCst);
+                flags.stop.store(true, Ordering::SeqCst);
+                if flags.in_guest.load(Ordering::SeqCst) {
+                    // SAFETY: an engine leaves `engines` (detach) before close;
+                    // `uc_emu_stop` is safe to call from another host thread.
+                    unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
+                    running.push((id, handle, flags.clone()));
+                }
+            }
+            running
+        };
+        if running.is_empty() {
+            return;
+        }
+        // Close Unicorn's tiny window in `uc_emu_start` where `stop_request`
+        // is cleared right before entering `vm_start`: if a CPU stayed in
+        // `in_guest` with `stop` still set, nudge `uc_emu_stop` again.
+        let started = std::time::Instant::now();
+        loop {
+            let still_in_guest = {
+                let inner = self.lock();
+                let mut any = false;
+                for (id, _, flags) in &running {
+                    if let Some(&(handle, _)) = inner.engines.get(id) {
+                        if flags.in_guest.load(Ordering::SeqCst)
+                            && flags.stop.load(Ordering::SeqCst)
+                        {
+                            unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
+                            any = true;
+                        }
+                    }
+                }
+                any
+            };
+            if !still_in_guest || started.elapsed() > std::time::Duration::from_millis(20) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_micros(50));
+        }
     }
 
     /// Attach a CPU: map everything mapped now into it (none for the

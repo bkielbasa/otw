@@ -114,7 +114,7 @@ impl ArchProcess for Arch {
             user::run(regs);
             if regs.exit_kind == UserExit::Preempt as u64 {
                 crate::sched::yield_now();
-                if !runner.ending() {
+                if !runner.ending() && !runner.interrupted() {
                     continue;
                 }
                 return true;
