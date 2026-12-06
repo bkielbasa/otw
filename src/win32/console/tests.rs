@@ -420,3 +420,302 @@ fn a_console_without_a_launcher_keeps_its_output_for_the_standard_output() {
     assert!(!with(|s| s.consoles[&console].wants_host), "no host was started");
     process_ended(pid);
 }
+
+struct Threaded<'a> {
+    ctx: &'a ApiContext,
+    inner: crate::win32::nt6::testing::Sparse,
+    current: u32,
+    next_tid: u32,
+    waiting: std::collections::HashMap<u32, (u32, u32)>,
+    exit_code: Option<u32>,
+    /// `(thread_id, handler_va, ctrl_event)` for every guest handler invocation.
+    calls: Vec<(u32, u32, u32)>,
+    /// `Some(ret)` returns `ret`; `None` simulates the handler calling `ExitProcess(42)`.
+    results: std::collections::HashMap<u32, Option<u32>>,
+}
+
+impl<'a> Threaded<'a> {
+    fn new(ctx: &'a ApiContext, inner: crate::win32::nt6::testing::Sparse) -> Self {
+        Self {
+            ctx,
+            inner,
+            current: 1,
+            next_tid: 2,
+            waiting: std::collections::HashMap::new(),
+            exit_code: None,
+            calls: Vec::new(),
+            results: std::collections::HashMap::new(),
+        }
+    }
+}
+
+impl GuestMemory for Threaded<'_> {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.inner.read_bytes(va, len)
+    }
+
+    fn write_bytes(&mut self, va: u32, data: &[u8]) -> Option<()> {
+        self.inner.write_bytes(va, data)
+    }
+
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.inner.write_u32(va, value)
+    }
+
+    fn ptr_size(&self) -> u32 {
+        self.inner.ptr_size()
+    }
+
+    fn current_thread(&self) -> u32 {
+        self.current
+    }
+
+    fn stopping(&self) -> bool {
+        self.exit_code.is_some()
+    }
+
+    fn create_thread(&mut self, start: u32, parameter: u32, _stack_size: u32) -> Option<u32> {
+        let tid = self.next_tid;
+        self.next_tid += 1;
+        self.waiting.insert(tid, (start, parameter));
+        Some(tid)
+    }
+
+    fn waiting_threads(&self) -> Vec<u32> {
+        let mut ids: Vec<u32> = self.waiting.keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn run_thread(&mut self, id: u32) -> Option<crate::kernel::memory::ThreadRun> {
+        use crate::kernel::{
+            pe::ImportName,
+            syscall::{Args, SystemCalls},
+        };
+        let (start, parameter) = self.waiting.remove(&id)?;
+        let prev = self.current;
+        self.current = id;
+        let name = self
+            .ctx
+            .procs
+            .get(&start)
+            .cloned()
+            .unwrap_or_else(|| "OTW_CtrlRoutine".into());
+        let outcome = SystemCalls::call(
+            self.ctx,
+            self,
+            "KERNEL32.dll",
+            &ImportName::ByName(name),
+            &Args::narrow(&[parameter]),
+            0,
+        );
+        if let Some(code) = outcome.and_then(|o| o.exit_code) {
+            self.exit_code = Some(code);
+        }
+        self.current = prev;
+        Some(crate::kernel::memory::ThreadRun::Exited(0))
+    }
+
+    fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+        let event = args.first().copied().unwrap_or(0) as u32;
+        self.calls.push((self.current, func, event));
+        match self.results.get(&func).copied() {
+            Some(Some(ret)) => Some(u64::from(ret)),
+            Some(None) => {
+                self.exit_code = Some(42);
+                None
+            }
+            None => Some(0),
+        }
+    }
+}
+
+#[test]
+fn ctrl_c_runs_handlers_last_to_first_on_a_new_thread() {
+    use crate::{
+        kernel::{
+            pe::ImportName,
+            syscall::{Args, SystemCalls},
+        },
+        win32::nt6::testing::{call32, x86},
+    };
+    let (ctx, mut sparse) = x86();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    ctx.shared.borrow_mut().pid = pid;
+    let console = with(|s| {
+        let id = s.create("test");
+        s.attach(pid, id);
+        id
+    });
+
+    assert_eq!(call32(&ctx, &mut sparse, "KERNEL32.dll", "SetConsoleCtrlHandler", &[0x401000, 1]), 1);
+    assert_eq!(call32(&ctx, &mut sparse, "KERNEL32.dll", "SetConsoleCtrlHandler", &[0x402000, 1]), 1);
+    assert_eq!(call32(&ctx, &mut sparse, "KERNEL32.dll", "SetConsoleCtrlHandler", &[0x403000, 1]), 1);
+
+    let mut mem = Threaded::new(&ctx, sparse);
+    mem.results.insert(0x403000, Some(0)); // FALSE -> continue
+    mem.results.insert(0x402000, Some(1)); // TRUE  -> handled, stop before 0x401000
+    mem.results.insert(0x401000, Some(1));
+
+    raise(console, CTRL_C_EVENT);
+    let outcome = SystemCalls::call(
+        &ctx,
+        &mut mem,
+        "KERNEL32.dll",
+        &ImportName::ByName("GetConsoleCP".into()),
+        &Args::narrow(&[]),
+        0,
+    )
+    .unwrap();
+    assert_eq!(outcome.exit_code, None);
+    assert_eq!(mem.exit_code, None);
+    assert_eq!(
+        mem.calls,
+        vec![(2, 0x403000, CTRL_C_EVENT), (2, 0x402000, CTRL_C_EVENT)],
+        "handlers must run last-to-first on a new thread (tid 2 != main tid 1)"
+    );
+    assert_eq!(mem.current_thread(), 1);
+    process_ended(pid);
+}
+
+#[test]
+fn unhandled_ctrl_c_exits_with_status_control_c_exit_from_ctrl_thread() {
+    use crate::{
+        kernel::{
+            pe::ImportName,
+            syscall::{Args, SystemCalls},
+        },
+        win32::nt6::testing::{call32, x64},
+    };
+    let (ctx, mut sparse) = x64();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, true));
+    ctx.shared.borrow_mut().pid = pid;
+    let console = with(|s| {
+        let id = s.create("test64");
+        s.attach(pid, id);
+        id
+    });
+
+    // Register two handlers that both return FALSE.
+    assert_eq!(
+        super::call(&ctx, &mut sparse, "SetConsoleCtrlHandler", &[0x401000, 1]).unwrap().value,
+        1
+    );
+    assert_eq!(
+        super::call(&ctx, &mut sparse, "SetConsoleCtrlHandler", &[0x402000, 1]).unwrap().value,
+        1
+    );
+
+    let mut mem = Threaded::new(&ctx, sparse);
+    raise(console, CTRL_C_EVENT);
+    let outcome = SystemCalls::call(
+        &ctx,
+        &mut mem,
+        "KERNEL32.dll",
+        &ImportName::ByName("GetConsoleCP".into()),
+        &Args::new(vec![], true),
+        0,
+    )
+    .unwrap();
+    let code = mem.exit_code.or(outcome.exit_code);
+    assert_eq!(code, Some(STATUS_CONTROL_C_EXIT));
+    assert_eq!(
+        mem.calls,
+        vec![(2, 0x402000, CTRL_C_EVENT), (2, 0x401000, CTRL_C_EVENT)],
+        "all handlers returning FALSE run last-to-first on a new thread before default exit"
+    );
+
+    // Sanity check 32-bit helper import stays used too.
+    let _ = call32;
+    process_ended(pid);
+}
+
+#[test]
+fn ignore_ctrl_c_blocks_ctrl_c_even_with_handlers_but_ctrl_break_still_delivers() {
+    use crate::{
+        kernel::{
+            pe::ImportName,
+            syscall::{Args, SystemCalls},
+        },
+        win32::nt6::testing::{call32, x86},
+    };
+    let (ctx, mut sparse) = x86();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    ctx.shared.borrow_mut().pid = pid;
+    let console = with(|s| {
+        let id = s.create("ignore");
+        s.attach(pid, id);
+        id
+    });
+
+    // Register a handler returning FALSE, and ignore Ctrl+C via SetConsoleCtrlHandler(NULL, TRUE).
+    assert_eq!(call32(&ctx, &mut sparse, "KERNEL32.dll", "SetConsoleCtrlHandler", &[0x401000, 1]), 1);
+    assert_eq!(call32(&ctx, &mut sparse, "KERNEL32.dll", "SetConsoleCtrlHandler", &[0, 1]), 1);
+
+    let mut mem = Threaded::new(&ctx, sparse);
+    raise(console, CTRL_C_EVENT);
+    let outcome = SystemCalls::call(
+        &ctx,
+        &mut mem,
+        "KERNEL32.dll",
+        &ImportName::ByName("GetConsoleCP".into()),
+        &Args::narrow(&[]),
+        0,
+    )
+    .unwrap();
+    assert_eq!(outcome.exit_code, None);
+    assert_eq!(mem.exit_code, None);
+    assert!(mem.calls.is_empty(), "CTRL_C_EVENT is ignored when SetConsoleCtrlHandler(NULL, TRUE) is active");
+
+    // CTRL_BREAK_EVENT ignores the ignore_ctrl_c flag, calls the handler on a new thread, and exits 0xC000013A.
+    raise(console, CTRL_BREAK_EVENT);
+    let outcome = SystemCalls::call(
+        &ctx,
+        &mut mem,
+        "KERNEL32.dll",
+        &ImportName::ByName("GetConsoleCP".into()),
+        &Args::narrow(&[]),
+        0,
+    )
+    .unwrap();
+    assert_eq!(mem.calls, vec![(2, 0x401000, CTRL_BREAK_EVENT)]);
+    assert_eq!(mem.exit_code.or(outcome.exit_code), Some(STATUS_CONTROL_C_EXIT));
+    process_ended(pid);
+}
+
+#[test]
+fn handler_calling_exit_process_is_not_overwritten_by_status_control_c_exit() {
+    use crate::{
+        kernel::{
+            pe::ImportName,
+            syscall::{Args, SystemCalls},
+        },
+        win32::nt6::testing::{call32, x86},
+    };
+    let (ctx, mut sparse) = x86();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    ctx.shared.borrow_mut().pid = pid;
+    let console = with(|s| {
+        let id = s.create("exit42");
+        s.attach(pid, id);
+        id
+    });
+
+    assert_eq!(call32(&ctx, &mut sparse, "KERNEL32.dll", "SetConsoleCtrlHandler", &[0x401000, 1]), 1);
+    let mut mem = Threaded::new(&ctx, sparse);
+    mem.results.insert(0x401000, None); // simulates ExitProcess(42) inside the handler
+
+    raise(console, CTRL_C_EVENT);
+    let outcome = SystemCalls::call(
+        &ctx,
+        &mut mem,
+        "KERNEL32.dll",
+        &ImportName::ByName("GetConsoleCP".into()),
+        &Args::narrow(&[]),
+        0,
+    );
+    assert_eq!(mem.exit_code, Some(42));
+    assert_ne!(outcome.and_then(|o| o.exit_code), Some(STATUS_CONTROL_C_EXIT));
+    process_ended(pid);
+}
+

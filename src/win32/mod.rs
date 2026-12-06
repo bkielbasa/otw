@@ -1550,6 +1550,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ServiceMainStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_WaveCallbacks".to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), "OTW_CtrlRoutine".to_owned()));
     entries.extend(
         (0..kernel32::DYNAMIC_SLOTS).map(|slot| (DYNAMIC_DLL.to_owned(), format!("slot{slot}"))),
     );
@@ -1561,6 +1562,11 @@ impl SystemCalls for ApiContext {
     fn windows_version(&self) -> (u32, u32, u32) {
         let version = unicode::os_version(self);
         (version.major, version.minor, version.build)
+    }
+
+    fn interrupted(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
+        self.shared.borrow_mut().current_thread = memory.current_thread();
+        console::poll(self, memory)
     }
 
     fn starting(&self, memory: &mut dyn GuestMemory) -> Option<u32> {

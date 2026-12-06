@@ -749,6 +749,10 @@ impl Runner {
         self.ended.borrow().is_some()
     }
 
+    pub(crate) fn interrupted(&self) -> bool {
+        otw_vm::win32::console::has_pending()
+    }
+
     /// Another process (or the desktop, at log off) ended this one.
     fn terminated(&self) -> bool {
         // Its state is the subsystem's: only with the lock.
@@ -805,6 +809,17 @@ impl Runner {
                 let code = kobj::exit_code(self.state.try_borrow().map_or(0, |s| s.pid)).unwrap_or(0);
                 self.end(Ended::Terminated(code));
                 return Stop::Ended;
+            }
+            if otw_vm::win32::console::has_pending() {
+                let mut memory = NativeMemory { runner: self, regs };
+                if let Some(code) = self.syscalls.interrupted(&mut memory) {
+                    if !self.has_ended() {
+                        self.end(Ended::Exited(code));
+                    }
+                }
+                if self.has_ended() {
+                    return Stop::Ended;
+                }
             }
             if preempted {
                 // (Or the program is ending.)
