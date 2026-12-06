@@ -235,6 +235,13 @@ pub trait Host {
     fn owner(&mut self, _path: &str) -> Option<String> {
         None
     }
+    /// Map a network share (`\\server\share`) to a free drive letter, the
+    /// last one first, for `pushd \\server\share`.
+    fn connect_share(&mut self, _share: &str) -> Result<char, Error> {
+        Err(Error::Other("The network path was not found.".to_string()))
+    }
+    /// Remove the mapping of a drive `connect_share` made.
+    fn disconnect_share(&mut self, _drive: char) {}
     /// The volume of a drive (an upper-case letter), when there is one.
     fn volume(&mut self, _drive: char) -> Option<Volume> {
         None

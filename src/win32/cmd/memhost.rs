@@ -128,6 +128,12 @@ pub struct MemoryHost {
     pub volume: Option<Volume>,
     /// Where the interpreter said its current directory is.
     pub reported_cwd: Option<String>,
+    /// The network shares there are (lower-case `\\server\share`) and
+    /// what is in them: a path in the share, and the content of a file
+    /// (`None` for a directory).
+    pub shares: BTreeMap<String, Vec<(String, Option<Vec<u8>>)>>,
+    /// The shares mapped to drives now.
+    pub mapped: BTreeMap<char, String>,
     /// The milliseconds the interpreter waited, in each wait.
     pub slept: Vec<u32>,
     /// The console window's size.
@@ -192,6 +198,8 @@ impl MemoryHost {
             now: Stamp { year: 2026, month: 11, day: 30, hour: 10, minute: 15, second: 30, centisecond: 45 },
             volume: Some(Volume { label: "OTW".into(), serial: 0x1234_ABCD, free_bytes: 1_000_000 }),
             reported_cwd: None,
+            shares: BTreeMap::new(),
+            mapped: BTreeMap::new(),
             slept: Vec::new(),
             window: (80, 25),
             refused: BTreeMap::new(),
@@ -237,6 +245,16 @@ impl MemoryHost {
             key(&full),
             FsNode { name: full, dir: false, data: content.to_vec(), attributes: attr::ARCHIVE, modified: now },
         );
+    }
+
+    /// A file in a network share (which `pushd` maps to a drive).
+    pub fn share_file(&mut self, share: &str, relative: &str, content: &str) {
+        self.shares.entry(share.to_lowercase()).or_default().push((relative.to_string(), Some(content.as_bytes().to_vec())));
+    }
+
+    /// An empty network share.
+    pub fn share(&mut self, share: &str) {
+        self.shares.entry(share.to_lowercase()).or_default();
     }
 
     /// Install a program at a path.
@@ -469,6 +487,29 @@ impl Host for MemoryHost {
         }
         let text = String::from_utf8_lossy(&line).into_owned();
         Some(text.chars().next().filter(|c| *c != '\r').unwrap_or('\r'))
+    }
+
+    fn connect_share(&mut self, share: &str) -> Result<char, Error> {
+        let content = self.shares.get(&share.to_lowercase()).cloned().ok_or(Error::Other("The network path was not found.".to_string()))?;
+        let letter = ('A'..='Z').rev().find(|c| !self.nodes.contains_key(&key(&format!("{c}:\\")))).ok_or(Error::DiskFull)?;
+        let root = format!("{letter}:\\");
+        self.mkdir(&root);
+        for (relative, data) in content {
+            let full = path::join(&root, &relative);
+            match data {
+                Some(data) => self.file_bytes(&full, &data),
+                None => self.mkdir(&full),
+            }
+        }
+        self.mapped.insert(letter, share.to_lowercase());
+        Ok(letter)
+    }
+
+    fn disconnect_share(&mut self, drive: char) {
+        if self.mapped.remove(&drive).is_some() {
+            let prefix = key(&format!("{drive}:\\"));
+            self.nodes.retain(|k, _| !k.starts_with(&prefix));
+        }
     }
 
     fn volume(&mut self, _drive: char) -> Option<Volume> {

@@ -395,6 +395,25 @@ impl Cmd<'_> {
         self.frames.last().map(|frame| frame.args_text.clone()).unwrap_or_default()
     }
 
+    /// A full path with each part in its 8.3 form where it has one.
+    fn short_path(&mut self, full: &str) -> String {
+        let Some(drive) = path::drive_of(full) else { return full.to_string() };
+        let mut out = format!("{drive}:\\");
+        let mut long = out.clone();
+        for part in full[3.min(full.len())..].split('\\').filter(|p| !p.is_empty()) {
+            let short = self
+                .host
+                .list_dir(&long)
+                .ok()
+                .and_then(|entries| entries.into_iter().find(|e| e.name.eq_ignore_ascii_case(part)))
+                .map(|e| e.short_name.unwrap_or(e.name))
+                .unwrap_or_else(|| part.to_string());
+            out = path::join(&out, &short);
+            long = path::join(&long, part);
+        }
+        out
+    }
+
     /// Apply `%~` modifiers to a value: `f` full path, `d` drive, `p`
     /// directory, `n` name, `x` extension, `s` (as `f`), `a` attributes,
     /// `t` time, `z` size; `$VAR:` searches the directories in VAR. With
@@ -435,7 +454,10 @@ impl Cmd<'_> {
             }
         }
         let wants = |c: char| mods.contains(c);
-        let path_part = if wants('f') || wants('s') || (search.is_some() && !mods.contains(['d', 'p', 'n', 'x'])) {
+        // `s`: the short names of the parts of the path (alone, as `f`).
+        let full = if wants('s') { self.short_path(&full) } else { full };
+        let parts_wanted = mods.contains(['d', 'p', 'n', 'x']);
+        let path_part = if wants('f') || (wants('s') && !parts_wanted) || (search.is_some() && !parts_wanted) {
             Some(full.clone())
         } else if mods.contains(['d', 'p', 'n', 'x']) {
             let name = path::file_name(&full);

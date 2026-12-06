@@ -1491,3 +1491,115 @@ fn copy_to_con_shows_the_file() {
     run(&mut host, "copy C:\\a.txt con");
     assert_eq!(host.out(), "text\r\n        1 file(s) copied.\r\n");
 }
+
+fn delayed(lines: &str) -> String {
+    batch_out(&format!("@echo off\nsetlocal enabledelayedexpansion\n{lines}"))
+}
+
+#[test]
+fn delayed_expansion_substrings_and_replacements() {
+    assert_eq!(delayed("set s=hello world\necho !s:~1,3! !s:~-5! !s:~0,-6! !s:o=0! !s:*o=!"), "ell world hello hell0 w0rld  world\r\n");
+    assert_eq!(delayed("set a=1\nset b=2\necho !a!!b! !a!-!b!"), "12 1-2\r\n");
+}
+
+#[test]
+fn delayed_expansion_of_undefined_variables_and_lone_marks() {
+    // A variable that is not set expands to nothing in a batch file; a
+    // single `!` is dropped.
+    assert_eq!(delayed("echo [!nosuch!]"), "[]\r\n");
+    assert_eq!(delayed("echo wow!"), "wow\r\n");
+    assert_eq!(delayed("echo [!!]"), "[]\r\n");
+    assert_eq!(delayed("set x=1\necho !x"), "x\r\n");
+}
+
+#[test]
+fn delayed_expansion_caret_escapes_the_mark() {
+    // An unquoted `!` needs two carets: the first pass takes one, the
+    // delayed expansion the other. With one, the `!` is a lone mark.
+    assert_eq!(delayed("echo a^^!b"), "a!b\r\n");
+    assert_eq!(delayed("echo a^!b"), "ab\r\n");
+    assert_eq!(delayed("set v=1\necho ^^!v^^!"), "!v!\r\n");
+    assert_eq!(delayed("set v=1\necho ^^^^!v!"), "^1\r\n");
+}
+
+#[test]
+fn delayed_expansion_follows_assignments_inside_blocks() {
+    let text = "set n=0\nfor %%i in (a b c) do (\n  set /a n+=1\n  echo %%i !n! %n%\n)\nif !n!==3 (set r=ok) else (set r=bad)\necho !r!";
+    assert_eq!(delayed(text), "a 1 0\r\nb 2 0\r\nc 3 0\r\nok\r\n");
+}
+
+#[test]
+fn delayed_expansion_with_percents_and_exclamations_together() {
+    assert_eq!(delayed("set v=x\nset w=!v!!v!\necho %w% !w!"), "xx xx\r\n");
+    assert_eq!(delayed("set \"p=50%%\"\necho !p!"), "50%\r\n");
+    assert_eq!(delayed("set t=a!b\necho !t!"), "ab\r\n");
+}
+
+#[test]
+fn delayed_expansion_is_off_by_default_and_after_endlocal() {
+    assert_eq!(batch_out("@echo off\nset v=1\necho !v!"), "!v!\r\n");
+    assert_eq!(batch_out("@echo off\nsetlocal enabledelayedexpansion\nendlocal\nset v=1\necho !v!"), "!v!\r\n");
+    assert_eq!(batch_out("@echo off\nsetlocal enabledelayedexpansion\nsetlocal disabledelayedexpansion\nset v=1\necho !v!"), "!v!\r\n");
+}
+
+#[test]
+fn batch_name_modifiers_in_every_form() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\bat\\sub dir\\tool.cmd", "@echo off\r\necho %~dp0^|%~nx0^|%~f0^|%~d0^|%~p0^|%~n0^|%~x0\r\n");
+    run(&mut host, "\"C:\\bat\\sub dir\\tool.cmd\"");
+    assert_eq!(
+        host.out(),
+        "C:\\bat\\sub dir\\|tool.cmd|C:\\bat\\sub dir\\tool.cmd|C:|\\bat\\sub dir\\|tool|.cmd\r\n"
+    );
+}
+
+#[test]
+fn batch_name_modifiers_in_a_called_label() {
+    // In a `call :label`, %0 is the label but `%~dp0`, `%~f0`, `%~nx0` still
+    // name the batch file.
+    let text = "@echo off\ncall :sub arg\\one.txt\ngoto :eof\n:sub\necho %0 %~0 %~dp0 %~nx0 %~f0 %~n1%~x1 %~dp1\n";
+    let mut host = MemoryHost::new();
+    host.file("C:\\bat\\x.bat", &text.replace('\n', "\r\n"));
+    run(&mut host, "cd /d C:\\bat & x.bat");
+    assert_eq!(host.out(), ":sub :sub C:\\bat\\ x.bat C:\\bat\\x.bat one.txt C:\\bat\\arg\\\r\n");
+}
+
+#[test]
+fn argument_modifiers_in_combination() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\data\\Report.TXT", "12345");
+    let text = "@echo off\necho %~z1^|%~a1^|%~dpnx1^|%~snx1^|%~$PATH:2^|%~1^|%~nx1";
+    host.file("C:\\Windows\\tool.exe", "");
+    batch(&mut host, text, "\"C:\\data\\Report.TXT\" tool.exe");
+    assert_eq!(
+        host.out(),
+        "5|--a------|C:\\data\\Report.TXT|Report.TXT|C:\\Windows\\tool.exe|C:\\data\\Report.TXT|Report.TXT\r\n"
+    );
+}
+
+#[test]
+fn pushd_to_a_unc_path_maps_a_drive_until_popd() {
+    let mut host = MemoryHost::new();
+    host.share_file("\\\\srv\\data", "inside\\f.txt", "");
+    run(&mut host, "pushd \\\\srv\\data\\inside & cd & dir /b & popd & cd");
+    assert_eq!(host.out(), "Z:\\inside\r\nf.txt\r\nC:\\\r\n");
+    assert!(!host.exists("Z:\\"), "the mapped drive is gone after popd");
+}
+
+#[test]
+fn pushd_to_a_missing_unc_path_fails() {
+    let mut host = MemoryHost::new();
+    assert_eq!(run(&mut host, "pushd \\\\nowhere\\share"), 1);
+    assert_eq!(host.err(), "The network path was not found.\r\n");
+    host.clear_output();
+    run(&mut host, "pushd & cd");
+    assert_eq!(host.out(), "C:\\\r\n");
+}
+
+#[test]
+fn short_name_modifier_uses_8_3_names() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\Program Files\\Long File Name.txt", "");
+    batch(&mut host, "@echo off\necho %~s1^|%~snx1^|%~dps1", "\"C:\\Program Files\\Long File Name.txt\"");
+    assert_eq!(host.out(), "C:\\PROGRA~1\\LONGFI~1.TXT|LONGFI~1.TXT|C:\\PROGRA~1\\\r\n");
+}

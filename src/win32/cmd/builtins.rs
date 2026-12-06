@@ -297,20 +297,43 @@ impl Cmd<'_> {
             return 0;
         }
         let here = self.cwd();
+        // A network path: its share is mapped to a drive until `popd`.
+        let (target, mapped) = if target.starts_with("\\\\") || target.starts_with("//") {
+            let unc = normalize(&target);
+            let share_len = unc[2..].splitn(3, '\\').take(2).map(|part| part.len() + 1).sum::<usize>() + 1;
+            let (share, rest) = unc.split_at(share_len.min(unc.len()));
+            match self.host.connect_share(share) {
+                Ok(letter) => (format!("{letter}:\\{}", rest.trim_start_matches('\\')), Some(letter)),
+                Err(error) => {
+                    self.errln(io, error.message());
+                    return 1;
+                }
+            }
+        } else {
+            (target, None)
+        };
         let code = self.change_dir(&target, true, io);
         if code == 0 {
             self.pushd.push(here);
+            self.pushd_drives.push(mapped);
+        } else if let Some(letter) = mapped {
+            self.host.disconnect_share(letter);
         }
         code
     }
 
     fn popd(&mut self) -> i32 {
         if let Some(dir) = self.pushd.pop() {
+            let mapped = self.pushd_drives.pop().flatten();
             let drive = drive_of(&dir).unwrap_or(self.drive);
             self.dirs.insert(drive, dir);
             self.drive = drive;
             let cwd = self.cwd();
             self.host.current_directory_changed(&cwd);
+            if let Some(letter) = mapped {
+                self.dirs.remove(&letter);
+                self.host.disconnect_share(letter);
+            }
         }
         0
     }
