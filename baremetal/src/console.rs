@@ -36,8 +36,10 @@ macro_rules! log {
 pub enum Input {
     /// A scan code (set 1) from the keyboard (PS/2 or USB).
     Key(u8),
-    /// A byte of a PS/2 mouse packet.
-    Mouse(u8),
+    /// A byte of a PS/2 mouse packet, which came at `at_us` (microseconds);
+    /// `lost_at`: bytes before it were lost (the queue was full), the last
+    /// then.
+    Mouse { byte: u8, at_us: u64, lost_at: Option<u64> },
     /// A USB mouse moved (y grows downwards), turned its wheel (notches,
     /// positive away from the user; `pan`: to the right) or its buttons
     /// (bit 0 left, 1 right, 2 middle) changed.

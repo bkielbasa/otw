@@ -163,7 +163,7 @@ pub fn run(system: &System) -> ! {
         input: Input8042 {
             pointer: (width as i32 / 2, height as i32 / 2),
             buttons: 0,
-            mouse: crate::ps2mouse::Packets::new(io::ps2_mouse_wheel()),
+            mouse: crate::ps2mouse::Packets::new(io::ps2_mouse_id()),
             keyboard: crate::keymap::Keyboard::default(),
             extended: false,
         },
@@ -780,13 +780,25 @@ impl Desktop {
     fn handle(&mut self, byte: Input) -> bool {
         let (width, height) = (self.width, self.height);
         match byte {
-            Input::Mouse(byte) => match self.input.mouse.push(byte) {
-                Some(r) => {
-                    let (x, y) = self.input.pointer;
-                    self.pointer(x + r.dx, y + r.dy, r.buttons, r.wheel, 0)
+            Input::Mouse { byte, at_us, lost_at } => {
+                let trace = || otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok();
+                if let Some(lost_at) = lost_at {
+                    if trace() {
+                        log!("OTW kernel: [input] PS/2 mouse bytes lost (the queue was full): waiting for the next packet");
+                    }
+                    self.input.mouse.lost(lost_at);
                 }
-                None => false,
-            },
+                match self.input.mouse.push(byte, at_us) {
+                    Some(r) => {
+                        if (r.wheel != 0 || r.pan != 0 || r.buttons != self.input.buttons) && trace() {
+                            log!("OTW kernel: [input] PS/2 mouse packet {:02x?}: {r:?}", self.input.mouse.packet());
+                        }
+                        let (x, y) = self.input.pointer;
+                        self.pointer(x + r.dx, y + r.dy, r.buttons, r.wheel, r.pan)
+                    }
+                    None => false,
+                }
+            }
             // USB mice and tablets (`crate::usb`).
             Input::Pointer { dx, dy, wheel, pan, buttons } => self.pointer(self.input.pointer.0 + dx, self.input.pointer.1 + dy, buttons, wheel, pan),
             Input::Tablet { x, y, wheel, pan, buttons } => {
