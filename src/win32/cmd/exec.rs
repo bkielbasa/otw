@@ -420,7 +420,7 @@ pub(super) const BUILTINS: &[&str] = &[
 /// The tools real Windows has as programs, used when no program of the
 /// name is found.
 pub(super) const TOOLS: &[&str] =
-    &["cmd", "find", "findstr", "help", "hostname", "more", "sort", "where", "whoami"];
+    &["attrib", "choice", "cmd", "find", "findstr", "help", "hostname", "more", "sort", "timeout", "where", "whoami", "xcopy"];
 
 /// Whether the first word names a built-in: its name and its argument
 /// text. A built-in's name may run straight into its arguments with one

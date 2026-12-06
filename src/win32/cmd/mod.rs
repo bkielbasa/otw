@@ -32,6 +32,7 @@ mod files;
 pub mod host;
 mod parse;
 pub mod path;
+mod progs;
 mod tools;
 
 #[cfg(test)]

@@ -289,6 +289,12 @@ pub trait Host {
     fn wait_key(&mut self, handle: Handle) {
         let _ = self.read_line(handle);
     }
+    /// Wait for a key press on the console and give the key (`\r` for
+    /// Enter). The default reads a line and takes its first character.
+    fn read_key(&mut self, handle: Handle) -> Option<char> {
+        let line = self.read_line(handle).ok()??;
+        Some(line.chars().next().unwrap_or('\r'))
+    }
     /// The console window's size in characters: columns and rows.
     fn console_size(&mut self) -> (usize, usize) {
         (80, 25)

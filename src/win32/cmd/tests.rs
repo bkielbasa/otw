@@ -1133,3 +1133,322 @@ fn dir_p_pauses_after_each_screenful() {
     run(&mut host, "dir /b C:\\d");
     assert!(!host.out().contains("Press any key"));
 }
+
+#[test]
+fn timeout_counts_down_and_any_key_ends_it() {
+    let mut host = MemoryHost::new();
+    assert_eq!(run(&mut host, "timeout /t 2"), 0);
+    assert_eq!(
+        host.out(),
+        "\r\nWaiting for 2 seconds, press a key to continue ...\rWaiting for 1 seconds, press a key to continue ...\rWaiting for 0 seconds, press a key to continue ...\r\n"
+    );
+    assert_eq!(host.slept, vec![1000, 1000]);
+    host.clear_output();
+    host.slept.clear();
+    host.type_input("x\r\n");
+    run(&mut host, "timeout 5");
+    assert_eq!(host.out(), "\r\nWaiting for 5 seconds, press a key to continue ...\r\n");
+    assert!(host.slept.is_empty());
+}
+
+#[test]
+fn timeout_nobreak_ignores_keys() {
+    let mut host = MemoryHost::new();
+    host.type_input("x\r\n");
+    assert_eq!(run(&mut host, "timeout /t 1 /nobreak"), 0);
+    assert_eq!(
+        host.out(),
+        "\r\nWaiting for 1 seconds, press CTRL+C to quit ...\rWaiting for 0 seconds, press CTRL+C to quit ...\r\n"
+    );
+    assert_eq!(host.slept, vec![1000]);
+}
+
+#[test]
+fn timeout_checks_its_arguments() {
+    let mut host = MemoryHost::new();
+    assert_eq!(run(&mut host, "timeout /t abc"), 1);
+    assert_eq!(host.err(), "ERROR: Invalid value for timeout (/T) specified. Valid range is -1 to 99999.\r\n");
+    host.clear_output();
+    assert_eq!(run(&mut host, "timeout /t 100000"), 1);
+    assert_eq!(host.err(), "ERROR: Invalid value for timeout (/T) specified. Valid range is -1 to 99999.\r\n");
+    host.clear_output();
+    assert_eq!(run(&mut host, "timeout"), 1);
+    assert_eq!(host.err(), "ERROR: Invalid syntax. Value expected for '/T'.\r\nType \"TIMEOUT /?\" for usage.\r\n");
+    host.clear_output();
+    host.file("C:\\in.txt", "");
+    assert_eq!(run(&mut host, "timeout /t 1 < C:\\in.txt"), 1);
+    assert_eq!(host.err(), "ERROR: Input redirection is not supported, exiting the process immediately.\r\n");
+}
+
+#[test]
+fn timeout_minus_one_waits_for_a_key() {
+    let mut host = MemoryHost::new();
+    host.type_input("\r\n");
+    assert_eq!(run(&mut host, "timeout /t -1"), 0);
+    assert_eq!(host.out(), "\r\nWaiting indefinitely, press a key to continue ...\r\n");
+}
+
+#[test]
+fn choice_sets_the_errorlevel_to_the_key() {
+    let mut host = MemoryHost::new();
+    host.type_input("y\r\n");
+    assert_eq!(run(&mut host, "choice"), 1);
+    assert_eq!(host.out(), "[Y,N]?Y\r\n");
+    host.clear_output();
+    host.type_input("n\r\n");
+    batch(&mut host, "@choice\n@echo level %ERRORLEVEL%\n", "");
+    assert_eq!(host.out(), "[Y,N]?N\r\nlevel 2\r\n");
+    host.clear_output();
+    host.type_input("x\r\nB\r\n");
+    assert_eq!(run(&mut host, "choice /c abc /m \"Pick one\""), 2);
+    assert_eq!(host.out(), "Pick one [A,B,C]?B\r\n");
+}
+
+#[test]
+fn choice_n_and_case_sensitivity() {
+    let mut host = MemoryHost::new();
+    host.type_input("2\r\n");
+    assert_eq!(run(&mut host, "choice /c 123 /n /m \"Number: \""), 2);
+    assert_eq!(host.out(), "Number: 2\r\n");
+    host.clear_output();
+    // /cs: `y` is not `Y`.
+    host.type_input("y\r\nY\r\n");
+    assert_eq!(run(&mut host, "choice /c Yn /cs"), 1);
+    assert_eq!(host.out(), "[Y,n]?Y\r\n");
+}
+
+#[test]
+fn choice_takes_its_default_after_the_timeout() {
+    let mut host = MemoryHost::new();
+    assert_eq!(run(&mut host, "choice /t 5 /d n"), 2);
+    assert_eq!(host.out(), "[Y,N]?N\r\n");
+    assert_eq!(host.slept, vec![5000]);
+    host.clear_output();
+    assert_eq!(run(&mut host, "choice /t 5"), 255);
+    assert_eq!(
+        host.err(),
+        "ERROR: Invalid syntax. The timeout (/T) and the default choice (/D) must be given together.\r\nType \"CHOICE /?\" for usage.\r\n"
+    );
+}
+
+fn attributes(host: &MemoryHost, path: &str) -> u32 {
+    host.nodes.get(&path.to_lowercase()).unwrap().attributes
+}
+
+#[test]
+fn attrib_shows_attributes() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\d\\a.txt", "");
+    host.file("C:\\d\\h.sys", "");
+    host.nodes.get_mut("c:\\d\\h.sys").unwrap().attributes = super::attr::ARCHIVE | super::attr::SYSTEM | super::attr::HIDDEN;
+    host.file("C:\\d\\r.txt", "");
+    host.nodes.get_mut("c:\\d\\r.txt").unwrap().attributes = super::attr::READONLY;
+    run(&mut host, "attrib C:\\d\\*");
+    let expected = format!(
+        "{:<12}C:\\d\\a.txt\r\n{:<12}C:\\d\\h.sys\r\n{:<12}C:\\d\\r.txt\r\n",
+        "A", "A  SH", "     R"
+    );
+    assert_eq!(host.out(), expected);
+    host.clear_output();
+    assert_eq!(run(&mut host, "attrib C:\\d\\none.txt"), 1);
+    assert_eq!(host.err(), "File not found - C:\\d\\none.txt\r\n");
+}
+
+#[test]
+fn attrib_sets_and_clears_attributes() {
+    use super::attr;
+    let mut host = MemoryHost::new();
+    host.file("C:\\d\\a.txt", "");
+    host.file("C:\\d\\b.txt", "");
+    host.file("C:\\d\\sub\\c.txt", "");
+    assert_eq!(run(&mut host, "attrib +r +h -a C:\\d\\*.txt"), 0);
+    assert_eq!(host.out(), "");
+    assert_eq!(attributes(&host, "C:\\d\\a.txt"), attr::READONLY | attr::HIDDEN);
+    assert_eq!(attributes(&host, "C:\\d\\b.txt"), attr::READONLY | attr::HIDDEN);
+    assert_eq!(attributes(&host, "C:\\d\\sub\\c.txt"), attr::ARCHIVE);
+    run(&mut host, "attrib -r -h C:\\d\\a.txt");
+    assert_eq!(attributes(&host, "C:\\d\\a.txt"), 0);
+    // /s goes into the subdirectories, /d includes the directories.
+    run(&mut host, "attrib +s /s C:\\d\\*.txt");
+    assert_eq!(attributes(&host, "C:\\d\\sub\\c.txt"), attr::ARCHIVE | attr::SYSTEM);
+    assert_eq!(attributes(&host, "C:\\d\\sub"), attr::DIRECTORY);
+    run(&mut host, "attrib +r /s /d C:\\d\\sub");
+    assert_eq!(attributes(&host, "C:\\d\\sub"), attr::DIRECTORY | attr::READONLY);
+}
+
+#[test]
+fn attrib_does_not_reset_hidden_and_system_files_unasked() {
+    use super::attr;
+    let mut host = MemoryHost::new();
+    host.file("C:\\h.txt", "");
+    host.nodes.get_mut("c:\\h.txt").unwrap().attributes = attr::HIDDEN | attr::ARCHIVE;
+    assert_eq!(run(&mut host, "attrib +r C:\\h.txt"), 0);
+    assert_eq!(host.err(), "Not resetting hidden file - C:\\h.txt\r\n");
+    assert_eq!(attributes(&host, "C:\\h.txt"), attr::HIDDEN | attr::ARCHIVE);
+    host.clear_output();
+    run(&mut host, "attrib -h +r C:\\h.txt");
+    assert_eq!(host.err(), "");
+    assert_eq!(attributes(&host, "C:\\h.txt"), attr::ARCHIVE | attr::READONLY);
+}
+
+fn xcopy_tree() -> MemoryHost {
+    let mut host = MemoryHost::new();
+    host.file("C:\\src\\a.txt", "A");
+    host.file("C:\\src\\b.log", "B");
+    host.file("C:\\src\\sub\\c.txt", "C");
+    host.mkdir("C:\\src\\empty");
+    host
+}
+
+#[test]
+fn xcopy_copies_the_files_of_a_directory() {
+    let mut host = xcopy_tree();
+    assert_eq!(run(&mut host, "xcopy C:\\src C:\\dst /i"), 0);
+    assert_eq!(host.out(), "C:\\src\\a.txt\r\nC:\\src\\b.log\r\n2 File(s) copied\r\n");
+    assert_eq!(host.read_file("C:\\dst\\a.txt").unwrap(), "A");
+    assert!(!host.exists("C:\\dst\\sub"));
+    host.clear_output();
+    run(&mut host, "xcopy C:\\src\\*.txt C:\\dst2 /i /q");
+    assert_eq!(host.out(), "1 File(s) copied\r\n");
+    assert!(host.exists("C:\\dst2\\a.txt") && !host.exists("C:\\dst2\\b.log"));
+}
+
+#[test]
+fn xcopy_s_and_e_go_into_subdirectories() {
+    let mut host = xcopy_tree();
+    run(&mut host, "xcopy C:\\src C:\\dst /i /s");
+    assert_eq!(host.out(), "C:\\src\\a.txt\r\nC:\\src\\b.log\r\nC:\\src\\sub\\c.txt\r\n3 File(s) copied\r\n");
+    assert_eq!(host.read_file("C:\\dst\\sub\\c.txt").unwrap(), "C");
+    assert!(!host.exists("C:\\dst\\empty"), "/s leaves the empty directories out");
+    run(&mut host, "xcopy C:\\src C:\\dst3 /i /e /q");
+    assert!(host.exists("C:\\dst3\\empty") && host.exists("C:\\dst3\\sub\\c.txt"));
+    run(&mut host, "xcopy C:\\src C:\\dst4 /i /t /e /q");
+    assert!(host.exists("C:\\dst4\\empty") && host.exists("C:\\dst4\\sub") && !host.exists("C:\\dst4\\a.txt"));
+}
+
+#[test]
+fn xcopy_asks_what_a_new_destination_is() {
+    let mut host = xcopy_tree();
+    host.type_input("d\r\n");
+    run(&mut host, "xcopy C:\\src\\a.txt C:\\dst");
+    assert_eq!(
+        host.out(),
+        "Does C:\\dst specify a file name\r\nor directory name on the target\r\n(F = file, D = directory)? C:\\src\\a.txt\r\n1 File(s) copied\r\n"
+    );
+    assert_eq!(host.read_file("C:\\dst\\a.txt").unwrap(), "A");
+    let mut host = xcopy_tree();
+    host.type_input("f\r\n");
+    run(&mut host, "xcopy C:\\src\\a.txt C:\\new.txt /q");
+    assert_eq!(host.read_file("C:\\new.txt").unwrap(), "A");
+}
+
+#[test]
+fn xcopy_asks_before_overwriting() {
+    let mut host = xcopy_tree();
+    host.file("C:\\dst\\a.txt", "OLD");
+    host.type_input("n\r\n");
+    assert_eq!(run(&mut host, "xcopy C:\\src\\a.txt C:\\dst\\"), 0);
+    assert_eq!(host.out(), "C:\\src\\a.txt\r\nOverwrite C:\\dst\\a.txt (Yes/No/All)? 0 File(s) copied\r\n");
+    assert_eq!(host.read_file("C:\\dst\\a.txt").unwrap(), "OLD");
+    host.clear_output();
+    run(&mut host, "xcopy /y C:\\src\\a.txt C:\\dst\\");
+    assert_eq!(host.out(), "C:\\src\\a.txt\r\n1 File(s) copied\r\n");
+    assert_eq!(host.read_file("C:\\dst\\a.txt").unwrap(), "A");
+    // COPYCMD=/Y; xcopy asks in batch files too without it.
+    host.file("C:\\dst\\a.txt", "OLD");
+    host.clear_output();
+    run(&mut host, "set COPYCMD=/Y& xcopy C:\\src\\a.txt C:\\dst\\ /q");
+    assert_eq!(host.read_file("C:\\dst\\a.txt").unwrap(), "A");
+}
+
+#[test]
+fn xcopy_reports_missing_files_and_lists_with_l_and_f() {
+    let mut host = xcopy_tree();
+    assert_eq!(run(&mut host, "xcopy C:\\src\\nope.txt C:\\dst\\"), 1);
+    assert_eq!(host.err(), "File not found - C:\\src\\nope.txt\r\n");
+    assert_eq!(host.out(), "0 File(s) copied\r\n");
+    host.clear_output();
+    run(&mut host, "xcopy C:\\src\\*.txt C:\\dst\\ /l");
+    assert_eq!(host.out(), "C:\\src\\a.txt\r\n1 File(s)\r\n");
+    assert!(!host.exists("C:\\dst\\a.txt"));
+    host.clear_output();
+    run(&mut host, "xcopy C:\\src\\*.txt C:\\dst\\ /f");
+    assert_eq!(host.out(), "C:\\src\\a.txt -> C:\\dst\\a.txt\r\n1 File(s) copied\r\n");
+}
+
+#[test]
+fn xcopy_skips_hidden_files_unless_asked_and_copies_newer_with_d() {
+    use super::attr;
+    let mut host = xcopy_tree();
+    host.nodes.get_mut("c:\\src\\b.log").unwrap().attributes |= attr::HIDDEN;
+    run(&mut host, "xcopy C:\\src C:\\dst /i /q");
+    assert_eq!(host.out(), "1 File(s) copied\r\n");
+    host.clear_output();
+    run(&mut host, "xcopy C:\\src C:\\dst /i /q /h /y");
+    assert_eq!(host.out(), "2 File(s) copied\r\n");
+    // /d: only the files newer than those at the destination.
+    host.clear_output();
+    run(&mut host, "xcopy C:\\src C:\\dst /i /q /h /d");
+    assert_eq!(host.out(), "0 File(s) copied\r\n");
+    host.nodes.get_mut("c:\\src\\a.txt").unwrap().modified.year = 2027;
+    host.clear_output();
+    run(&mut host, "xcopy C:\\src C:\\dst /i /q /h /d /y");
+    assert_eq!(host.out(), "1 File(s) copied\r\n");
+}
+
+#[test]
+fn xcopy_m_copies_the_changed_files_and_clears_the_archive_bit() {
+    use super::attr;
+    let mut host = xcopy_tree();
+    host.nodes.get_mut("c:\\src\\b.log").unwrap().attributes = 0;
+    run(&mut host, "xcopy C:\\src C:\\dst /i /q /m");
+    assert_eq!(host.out(), "1 File(s) copied\r\n");
+    assert_eq!(attributes(&host, "C:\\src\\a.txt") & attr::ARCHIVE, 0);
+    host.clear_output();
+    run(&mut host, "xcopy C:\\src C:\\dst /i /q /m");
+    assert_eq!(host.out(), "0 File(s) copied\r\n");
+}
+
+fn numbered(count: usize) -> String {
+    (1..=count).map(|i| format!("l{i:02}\r\n")).collect()
+}
+
+#[test]
+fn more_pauses_a_full_screen_on_the_console() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\f.txt", &numbered(30));
+    host.type_input("\r\n");
+    run(&mut host, "more C:\\f.txt");
+    let prompt = "-- More (80%) --";
+    let expected = format!("{}{prompt}\r{}\r{}", numbered(24), " ".repeat(prompt.len()), &numbered(30)[24 * 5..]);
+    assert_eq!(host.out(), expected);
+    // `q` quits.
+    host.clear_output();
+    host.type_input("q\r\n");
+    run(&mut host, "more C:\\f.txt");
+    assert_eq!(host.out(), format!("{}{prompt}\r{}\r", numbered(24), " ".repeat(prompt.len())));
+}
+
+#[test]
+fn more_does_not_pause_into_a_file_or_a_pipe() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\f.txt", &numbered(30));
+    run(&mut host, "more C:\\f.txt > C:\\out.txt");
+    assert_eq!(host.read_file("C:\\out.txt").unwrap(), numbered(30));
+    run(&mut host, "more C:\\f.txt | find /c \"l\"");
+    assert_eq!(host.out(), "30\r\n");
+}
+
+#[test]
+fn more_skips_lines_and_squeezes_blank_ones() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\f.txt", "a\r\n\r\n\r\n\r\nb\r\nc\r\n");
+    run(&mut host, "more /s C:\\f.txt");
+    assert_eq!(host.out(), "a\r\n\r\nb\r\nc\r\n");
+    host.clear_output();
+    run(&mut host, "more +2 C:\\f.txt");
+    assert_eq!(host.out(), "\r\n\r\n\r\nb\r\nc\r\n");
+    host.clear_output();
+    assert_eq!(run(&mut host, "more C:\\nope.txt"), 1);
+    assert_eq!(host.err(), "Cannot access file C:\\nope.txt\r\n");
+}

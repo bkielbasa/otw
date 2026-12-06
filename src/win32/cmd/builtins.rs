@@ -94,6 +94,10 @@ impl Cmd<'_> {
             "sort" => self.sort(args, io),
             "more" => self.more(args, io),
             "where" => self.where_command(args, io),
+            "timeout" => self.timeout(args, io),
+            "choice" => self.choice(args, io),
+            "attrib" => self.attrib(args, io),
+            "xcopy" => self.xcopy(args, io),
             "hostname" => {
                 let name = self.env.get("COMPUTERNAME").unwrap_or("OTW").to_string();
                 self.outln(io, &name);
@@ -483,8 +487,10 @@ impl Cmd<'_> {
 
     fn help(&mut self, io: Io) -> i32 {
         const TOPICS: &[(&str, &str)] = &[
+            ("ATTRIB", "Displays or changes file attributes."),
             ("CALL", "Calls one batch program from another."),
             ("CD", "Displays the name of or changes the current directory."),
+            ("CHOICE", "Waits for the user to choose one item from a set of choices."),
             ("CLS", "Clears the screen."),
             ("COPY", "Copies one or more files to another location."),
             ("DEL", "Deletes one or more files."),
@@ -512,11 +518,13 @@ impl Cmd<'_> {
             ("SHIFT", "Shifts the position of replaceable parameters in batch files."),
             ("SORT", "Sorts input."),
             ("START", "Starts a separate window to run a specified program or command."),
+            ("TIMEOUT", "Pauses the command processor for the specified number of seconds."),
             ("TITLE", "Sets the window title for a CMD.EXE session."),
             ("TYPE", "Displays the contents of a text file."),
             ("VER", "Displays the version."),
             ("VOL", "Displays a disk volume label and serial number."),
             ("WHERE", "Displays the location of files that match a search pattern."),
+            ("XCOPY", "Copies files and directory trees."),
         ];
         let text: String = TOPICS.iter().map(|(name, what)| format!("{name:<14}{what}\r\n")).collect();
         self.out(io, &text);
