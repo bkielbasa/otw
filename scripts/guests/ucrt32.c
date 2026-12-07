@@ -104,14 +104,18 @@ int main(void) {
     check(15, code == 0 && errno == ERANGE, "errno is per thread");
 
     /* A 64-bit file position in two stack slots. */
-    FILE *file = fopen("C:\\ucrt32.tmp", "w+b");
+    /* In %TEMP%: a standard user may not create files in C:\'s root. */
+    char path[300];
+    const char *temp = getenv("TEMP");
+    snprintf(path, sizeof path, "%s\\ucrt32.tmp", temp && *temp ? temp : "C:");
+    FILE *file = fopen(path, "w+b");
     check(16, file != NULL, "fopen for writing");
     if (file) {
         fputs("0123456789", file);
         check(17, _fseeki64(file, 4LL, SEEK_SET) == 0 && _ftelli64(file) == 4LL && fgetc(file) == '4',
               "_fseeki64 and _ftelli64");
         fclose(file);
-        remove("C:\\ucrt32.tmp");
+        remove(path);
     }
 
     atexit(at_exit);
