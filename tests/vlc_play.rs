@@ -140,9 +140,10 @@ fn vlc_plays_a_short_clip_and_reports_a_broken_one() {
     assert!(!trace.contains("unhandled exception"), "vlc.exe crashed playing the clip; see {}", log("vlc_play"));
     assert!(ended, "otw-vm did not end through the script; see {}", log("vlc_play"));
     // Decoded in software (OTW's Direct3D 11 has no video decoder: VLC
-    // tries it and DXVA2 first) and shown through GDI.
+    // tries it and DXVA2 first) and shown (through GDI, or OpenGL where
+    // it has the shaders VLC needs).
     assert!(trace.contains("Received first picture"), "no picture was decoded; see {}", log("vlc_play"));
-    assert!(trace.contains("using vout display module \"wingdi\""), "no video output opened; see {}", log("vlc_play"));
+    assert!(trace.contains("using vout display module"), "no video output opened; see {}", log("vlc_play"));
     assert!(trace.contains("EOF reached"), "the clip did not play to its end; see {}", log("vlc_play"));
     // The sound through WASAPI (#158: IAudioClient::Initialize answered
     // E_POINTER to every 64-bit program).
