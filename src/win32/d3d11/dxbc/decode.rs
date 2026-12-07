@@ -518,7 +518,7 @@ impl Program {
     /// after its endloop; endloop: the instruction after its loop; break(c):
     /// the instruction after the endloop or endswitch it leaves;
     /// continue(c): its loop's endloop; switch: its entry in `switches`.
-    fn link(&mut self) -> Result<(), String> {
+    pub(crate) fn link(&mut self) -> Result<(), String> {
         enum Open {
             If { at: usize, otherwise: Option<usize> },
             Loop { at: usize, breaks: Vec<usize>, continues: Vec<usize> },

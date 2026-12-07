@@ -1,0 +1,272 @@
+//! GLSL's types and how values of them sit in registers: a scalar or
+//! vector in one four-component register, a matrix in one per column, an
+//! array or struct in consecutive registers (samplers in none).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::rc::Rc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Base {
+    Bool,
+    Int,
+    Uint,
+    Float,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SamplerKind {
+    /// sampler1D, sampler2D, sampler2DRect, sampler2DArray, sampler3D
+    /// (all sampled as 2D: the first two coordinates).
+    D2,
+    Cube,
+    /// The shadow forms: a comparison.
+    Shadow,
+    /// isampler/usampler: integer texels.
+    Integer,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StructType {
+    pub name: String,
+    pub fields: Vec<(String, Type)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Type {
+    Void,
+    /// A scalar (1) or vector (2..4).
+    Vec(Base, u8),
+    /// Columns, rows.
+    Mat(u8, u8),
+    Sampler(SamplerKind),
+    Struct(Rc<StructType>),
+    Array(Box<Type>, u32),
+}
+
+pub const FLOAT: Type = Type::Vec(Base::Float, 1);
+pub const INT: Type = Type::Vec(Base::Int, 1);
+pub const BOOL: Type = Type::Vec(Base::Bool, 1);
+
+impl Type {
+    /// Registers a value takes.
+    pub fn regs(&self) -> u32 {
+        match self {
+            Type::Void | Type::Sampler(_) => 0,
+            Type::Vec(..) => 1,
+            Type::Mat(c, _) => u32::from(*c),
+            Type::Struct(s) => s.fields.iter().map(|(_, t)| t.regs()).sum(),
+            Type::Array(t, n) => t.regs() * n,
+        }
+    }
+
+    /// Components of a vector (1 for a scalar), rows of a matrix column.
+    pub fn size(&self) -> u8 {
+        match self {
+            Type::Vec(_, n) => *n,
+            Type::Mat(_, r) => *r,
+            _ => 0,
+        }
+    }
+
+    pub fn base(&self) -> Option<Base> {
+        match self {
+            Type::Vec(b, _) => Some(*b),
+            Type::Mat(..) => Some(Base::Float),
+            _ => None,
+        }
+    }
+
+    pub fn is_scalar(&self) -> bool {
+        matches!(self, Type::Vec(_, 1))
+    }
+
+    pub fn is_vector(&self) -> bool {
+        matches!(self, Type::Vec(..))
+    }
+
+    /// Each register of a value: (register offset, components, base).
+    pub fn leaves(&self) -> Vec<(u32, u8, Base)> {
+        let mut out = Vec::new();
+        self.collect_leaves(0, &mut out);
+        out
+    }
+
+    fn collect_leaves(&self, at: u32, out: &mut Vec<(u32, u8, Base)>) {
+        match self {
+            Type::Vec(b, n) => out.push((at, *n, *b)),
+            Type::Mat(c, r) => {
+                for i in 0..u32::from(*c) {
+                    out.push((at + i, *r, Base::Float));
+                }
+            }
+            Type::Struct(s) => {
+                let mut offset = at;
+                for (_, t) in &s.fields {
+                    t.collect_leaves(offset, out);
+                    offset += t.regs();
+                }
+            }
+            Type::Array(t, n) => {
+                for i in 0..*n {
+                    t.collect_leaves(at + i * t.regs(), out);
+                }
+            }
+            Type::Void | Type::Sampler(_) => {}
+        }
+    }
+
+    /// Whether a value contains a sampler (it cannot be in registers).
+    pub fn has_sampler(&self) -> bool {
+        match self {
+            Type::Sampler(_) => true,
+            Type::Array(t, _) => t.has_sampler(),
+            Type::Struct(s) => s.fields.iter().any(|(_, t)| t.has_sampler()),
+            _ => false,
+        }
+    }
+
+    pub fn name(&self) -> String {
+        match self {
+            Type::Void => "void".into(),
+            Type::Vec(b, 1) => match b {
+                Base::Bool => "bool",
+                Base::Int => "int",
+                Base::Uint => "uint",
+                Base::Float => "float",
+            }
+            .into(),
+            Type::Vec(b, n) => format!(
+                "{}vec{n}",
+                match b {
+                    Base::Bool => "b",
+                    Base::Int => "i",
+                    Base::Uint => "u",
+                    Base::Float => "",
+                }
+            ),
+            Type::Mat(c, r) if c == r => format!("mat{c}"),
+            Type::Mat(c, r) => format!("mat{c}x{r}"),
+            Type::Sampler(SamplerKind::Cube) => "samplerCube".into(),
+            Type::Sampler(SamplerKind::Shadow) => "sampler2DShadow".into(),
+            Type::Sampler(_) => "sampler2D".into(),
+            Type::Struct(s) => s.name.clone(),
+            Type::Array(t, n) => format!("{}[{n}]", t.name()),
+        }
+    }
+
+    /// The GL type enum of glGetActiveUniform / glGetActiveAttrib.
+    pub fn gl_enum(&self) -> u32 {
+        match self {
+            Type::Vec(Base::Float, n) => [0x1406, 0x8B50, 0x8B51, 0x8B52][usize::from(*n - 1)],
+            Type::Vec(Base::Int, n) => [0x1404, 0x8B53, 0x8B54, 0x8B55][usize::from(*n - 1)],
+            Type::Vec(Base::Uint, n) => [0x1405, 0x8DC6, 0x8DC7, 0x8DC8][usize::from(*n - 1)],
+            Type::Vec(Base::Bool, n) => [0x8B56, 0x8B57, 0x8B58, 0x8B59][usize::from(*n - 1)],
+            Type::Mat(2, 2) => 0x8B5A,
+            Type::Mat(3, 3) => 0x8B5B,
+            Type::Mat(4, 4) => 0x8B5C,
+            Type::Mat(2, 3) => 0x8B65,
+            Type::Mat(2, 4) => 0x8B66,
+            Type::Mat(3, 2) => 0x8B67,
+            Type::Mat(3, 4) => 0x8B68,
+            Type::Mat(4, 2) => 0x8B69,
+            Type::Mat(4, 3) => 0x8B6A,
+            Type::Sampler(SamplerKind::Cube) => 0x8B60,
+            Type::Sampler(SamplerKind::Shadow) => 0x8B62,
+            Type::Sampler(SamplerKind::Integer) => 0x8DCA,
+            Type::Sampler(_) => 0x8B5E,
+            Type::Array(t, _) => t.gl_enum(),
+            _ => 0,
+        }
+    }
+}
+
+/// A basic type by name.
+pub fn basic(name: &str) -> Option<Type> {
+    use Base::*;
+    Some(match name {
+        "void" => Type::Void,
+        "float" | "double" => Type::Vec(Float, 1),
+        "int" => Type::Vec(Int, 1),
+        "uint" => Type::Vec(Uint, 1),
+        "bool" => Type::Vec(Bool, 1),
+        "vec2" | "dvec2" => Type::Vec(Float, 2),
+        "vec3" | "dvec3" => Type::Vec(Float, 3),
+        "vec4" | "dvec4" => Type::Vec(Float, 4),
+        "ivec2" => Type::Vec(Int, 2),
+        "ivec3" => Type::Vec(Int, 3),
+        "ivec4" => Type::Vec(Int, 4),
+        "uvec2" => Type::Vec(Uint, 2),
+        "uvec3" => Type::Vec(Uint, 3),
+        "uvec4" => Type::Vec(Uint, 4),
+        "bvec2" => Type::Vec(Bool, 2),
+        "bvec3" => Type::Vec(Bool, 3),
+        "bvec4" => Type::Vec(Bool, 4),
+        "mat2" | "mat2x2" => Type::Mat(2, 2),
+        "mat3" | "mat3x3" => Type::Mat(3, 3),
+        "mat4" | "mat4x4" => Type::Mat(4, 4),
+        "mat2x3" => Type::Mat(2, 3),
+        "mat2x4" => Type::Mat(2, 4),
+        "mat3x2" => Type::Mat(3, 2),
+        "mat3x4" => Type::Mat(3, 4),
+        "mat4x2" => Type::Mat(4, 2),
+        "mat4x3" => Type::Mat(4, 3),
+        "samplerCube" => Type::Sampler(SamplerKind::Cube),
+        "isamplerCube" | "usamplerCube" => Type::Sampler(SamplerKind::Cube),
+        "sampler1DShadow" | "sampler2DShadow" | "samplerCubeShadow" | "sampler2DArrayShadow" | "sampler2DRectShadow" => {
+            Type::Sampler(SamplerKind::Shadow)
+        }
+        "isampler2D" | "usampler2D" | "isampler3D" | "usampler3D" => Type::Sampler(SamplerKind::Integer),
+        n if n.starts_with("sampler") => Type::Sampler(SamplerKind::D2),
+        _ => return None,
+    })
+}
+
+/// std140 placement of a uniform block member: for each register leaf
+/// (register offset within the member, components), its byte offset in
+/// the buffer. Returns the member's size in bytes.
+pub fn std140(ty: &Type, offset: u32, reg: u32, out: &mut Vec<(u32, u32, u8)>) -> u32 {
+    let align = |v: u32, a: u32| v.div_ceil(a) * a;
+    match ty {
+        Type::Vec(_, n) => {
+            let a = match n {
+                1 => 4,
+                2 => 8,
+                _ => 16,
+            };
+            let at = align(offset, a);
+            out.push((at, reg, *n));
+            at + 4 * u32::from(*n) - offset
+        }
+        Type::Mat(c, r) => {
+            let at = align(offset, 16);
+            for i in 0..u32::from(*c) {
+                out.push((at + 16 * i, reg + i, *r));
+            }
+            at + 16 * u32::from(*c) - offset
+        }
+        Type::Array(t, n) => {
+            let at = align(offset, 16);
+            let mut probe = Vec::new();
+            let element = align(std140(t, 0, 0, &mut probe), 16);
+            for i in 0..*n {
+                std140(t, at + i * element, reg + i * t.regs(), out);
+            }
+            at + element * n - offset
+        }
+        Type::Struct(s) => {
+            let mut at = align(offset, 16);
+            let start = at;
+            let mut r = reg;
+            for (_, t) in &s.fields {
+                at += std140(t, at, r, out);
+                r += t.regs();
+            }
+            align(at, 16) - start + (start - offset)
+        }
+        _ => 0,
+    }
+}

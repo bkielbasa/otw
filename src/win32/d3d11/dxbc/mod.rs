@@ -32,6 +32,9 @@ mod exec;
 mod tests;
 
 pub use exec::execute;
+/// The decoded form, for front ends that build programs themselves (the
+/// GLSL compiler of `opengl::glsl`).
+pub(crate) use decode::{file, op, Instruction, Operand, Program, Relative};
 
 /// The pipeline stage a program is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +75,14 @@ pub struct Shader {
 }
 
 impl Shader {
+    /// A shader from a program built in its decoded form (by another front
+    /// end than DXBC: OpenGL's GLSL), with its flow linked. Registers are
+    /// sized by the program's counts; there are no signatures.
+    pub(crate) fn assemble(stage: Stage, mut program: Program) -> Result<Shader, String> {
+        program.link()?;
+        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), program })
+    }
+
     /// Decode a DXBC container: its signatures (ISGN/ISG1, OSGN/OSG5/OSG1)
     /// and program (SHDR/SHEX). The checksum is not verified.
     pub fn parse(bytes: &[u8]) -> Result<Shader, String> {
