@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The same C runtime for 32-bit callers: doubles on the x87 stack, and an errno that was never OTW's to set](2026-12-07-the-same-c-runtime-for-32-bit-callers.md) (#153, #160)
 - [GDI+ for WinForms: one renderer, three calling conventions, and the float hiding in FillPieI](2026-12-07-gdiplus-one-engine-three-abis.md) (#56)
 - [Every store on the slow path: why 7-Zip unpacked at 1.4 MB/s under Unicorn](2026-12-07-every-store-on-the-slow-path.md) (#147)
 - [A heap that could not grow: 346 MiB for one patched DLL in Firefox's updater](2026-12-07-a-heap-that-could-not-grow.md) (#157)
