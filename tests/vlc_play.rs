@@ -46,8 +46,15 @@ fn accounts(drive: &Path) {
     fs::write(sam, accounts.serialize()).unwrap();
 }
 
+/// One install at a time: the installer runs in this process, and reads
+/// its drive from the process's environment, which `install` sets (two
+/// tests installing at once ran each other's installer on the wrong drive,
+/// and NSIS failed with exit code 2).
+static INSTALLING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Install VLC on `drive` (unless it already is there).
 fn install(drive: &Path, setup: &Path) -> PathBuf {
+    let _one = INSTALLING.lock().unwrap_or_else(|p| p.into_inner());
     let install = drive.join("Program Files/VideoLAN/VLC");
     if install.join("plugins/plugins.dat").is_file() {
         return install;
@@ -257,16 +264,19 @@ fn vlc_plays_a_1080p_clip() {
     let first_frame = first_frame.expect("a frame was shown");
     assert!(first_frame < Duration::from_secs(60), "the first frame came after {first_frame:?}; see {log}");
     assert!(frames.len() >= 10, "{} frames shown; see {log}", frames.len());
-    // About 0.1 s each on an idle build host, 0.25 s on a busy one.
+    // The call: since #168 the thread comes off the CPU while its frame
+    // is shaded (about 0.1 s on an idle build host), so a draw call
+    // headless is the setup and putting the picture back, under 1 ms.
     assert!(draws < 500_000, "a frame's draw takes {draws} us; see {log}");
     // A floor of 2 frames a second reaching the screen (VLC drops the rest).
     assert!(gaps < 500_000, "{gaps} us between frames; see {log}");
-    // Headless, VLC does not reach the clip's end yet and the script's `q`
-    // never runs (#168: the hosted runner keeps the process lock through
-    // the draw); on the bare-metal kernel the clip plays to its end.
-    if trace.contains("EOF reached") {
-        assert!(ended, "otw-vm did not end through the script; see {log}");
-    } else {
-        eprintln!("vlc_1080: no EOF yet (#168), ended {ended}");
-    }
+    // To its end, and the script's `q` ends otw-vm. Before #168 VLC
+    // redrew the frame every 80 ms, each draw took 100 ms in the call,
+    // and on the hosted runner's one CPU for the process's threads its
+    // decoder and input hardly ran: no EOF in 10 minutes, and the script
+    // never went on. The thread now comes off the CPU while it shades.
+    assert!(trace.contains("Decoder wait done"), "the input never stopped waiting for its decoders; see {log}");
+    assert!(trace.contains("EOF reached"), "the clip did not play to its end; see {log}");
+    assert!(trace.contains("[script] quit"), "the input script did not reach its `q`; see {log}");
+    assert!(ended, "otw-vm did not end through the script; see {log}");
 }
