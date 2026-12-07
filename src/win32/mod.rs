@@ -1671,6 +1671,11 @@ impl SystemCalls for ApiContext {
         if msvcrt::is_msvcrt(&dll) {
             return msvcrt::call(self, memory, &name, args);
         }
+        // The Universal C Runtime (ucrtbase, the api-ms-win-crt-* sets):
+        // the 64-bit code, through the 32-bit convention (#153).
+        if is_ucrt(api_set_host(&dll).unwrap_or(&dll)) {
+            return ucrt::x86::call(self, memory, name.as_str()?, args);
+        }
         if let Some(text) = name.as_str().filter(|text| audio::arg_count(&dll, text).is_some()) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return audio::call(self, memory, &dll, text, &wide);
@@ -1780,6 +1785,7 @@ impl SystemCalls for ApiContext {
 
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, id: u32, code: u32) {
         sync::thread_exited(self, id, code);
+        ucrt::thread_exited(self, id);
     }
 
     fn native_x64(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {
@@ -1801,6 +1807,9 @@ impl SystemCalls for ApiContext {
 
     fn native_x86(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {
         let (dll, name) = self.resolve(dll, name)?;
+        if is_ucrt(api_set_host(&dll).unwrap_or(&dll)) {
+            return ucrt::x86::native(name.as_str()?);
+        }
         native::x86_native(&dll, name.as_str()?)
     }
 
@@ -2100,7 +2109,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     let dll = api_set_host(dll).unwrap_or(dll);
     if is_ucrt(dll) {
-        return ucrt::arg_count(name.as_str()?);
+        return ucrt::x86::arg_count(name.as_str()?);
     }
     if let Some(count) = name.as_str().and_then(clock::api::arg_count) {
         return Some(count);

@@ -237,14 +237,14 @@ fn units_bytes_nul(units: &[u16]) -> Vec<u8> {
     units.iter().chain([&0u16]).flat_map(|u| u.to_le_bytes()).collect()
 }
 
-/// The errno for a Win32 error, as the CRT maps it.
+/// The errno for a Win32 error, as the CRT maps it (BAD_EXE_FORMAT and
+/// EXE_MACHINE_TYPE_MISMATCH, which `_dosmaperr` does not list, as the
+/// spawn functions report them: ENOEXEC).
 fn errno_of(error: u32) -> u32 {
     match error {
-        2 | 3 => ENOENT,
-        5 => EACCES,
-        8 | 14 => ENOMEM,
-        193 | 11 | 216 => ENOEXEC,
-        _ => EINVAL,
+        193 | 216 => ENOEXEC,
+        14 => ENOMEM,
+        _ => dosmaperr(error),
     }
 }
 
@@ -401,7 +401,7 @@ fn key_of(a: &[u64]) -> [u32; 3] {
 
 fn fail(ctx: &ApiContext, memory: &mut dyn GuestMemory, errno: u32) -> u64 {
     set_errno(ctx, memory, errno);
-    let block = static_block(ctx, memory, "doserrno", 8);
+    let block = errno_block(ctx, memory) + 4;
     let _ = memory.write_u32(block, errno);
     u64::MAX
 }

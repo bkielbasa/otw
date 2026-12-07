@@ -260,16 +260,21 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
 /// search; the entry is copied into MSVCRT's `_finddata_t`, which for a
 /// 64-bit program is `_finddata64i32_t`: the attributes (u32), the
 /// creation, access and write times (64-bit Unix times at 8, 16 and 24),
-/// the size (u32 at 32) and the name at 36. Failure: -1, errno ENOENT.
+/// the size (u32 at 32) and the name at 36. Failure: -1, errno from the
+/// search's Win32 error (ENOENT for a name not found).
 fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a0: u32, a1: u32) -> u64 {
     const FAILED: u64 = u64::MAX;
-    const ENOENT: u64 = 2;
     let kernel32 = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {
         let import = crate::kernel::pe::ImportName::ByName(function.into());
         crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &import, args, 0).map_or(0, |o| o.value)
     };
     let fail = |memory: &mut dyn GuestMemory| {
-        let _ = ucrt::call(ctx, memory, "_set_errno", &[ENOENT]);
+        // FindFirstFile's error (no such file or folder: ENOENT).
+        let error = match ctx.shared.borrow().last_error {
+            0 => 2,
+            error => error,
+        };
+        ucrt::set_dos_error(ctx, memory, error);
         FAILED
     };
     if name == "_findclose" {

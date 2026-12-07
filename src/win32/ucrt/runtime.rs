@@ -85,7 +85,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         }
         "_get_thread_local_invalid_parameter_handler" => ok(state(ctx, |s| s.thread_parameter_handler)),
         "_get_errno" | "_get_doserrno" => {
-            let block = static_block(ctx, memory, if name == "_get_errno" { "errno" } else { "doserrno" }, 8);
+            let block = errno_block(ctx, memory) + if name == "_get_errno" { 0 } else { 4 };
             let value = memory.read_u32(block).unwrap_or(0);
             if p(0) == 0 {
                 return ok(EINVAL as u64);

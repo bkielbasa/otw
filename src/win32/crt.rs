@@ -590,8 +590,6 @@ pub struct CrtTables {
     pub pctype_slot: u32,
     pub mbctype: u32,
     pub mb_cur_max: u32,
-    pub errno: u32,
-    pub doserrno: u32,
     pub tm: u32,
     pub strtok: u32,
 }
@@ -609,8 +607,6 @@ fn tables<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> CrtTable
         pctype_slot: base + 0x400,
         mbctype: base + 0x410,
         mb_cur_max: base + 0x520,
-        errno: base + 0x524,
-        doserrno: base + 0x528,
         tm: base + 0x530,
         strtok: base + 0x560,
     };
@@ -1116,8 +1112,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "__p___mb_cur_max" => cdecl(t.mb_cur_max),
         "__p__mbctype" => cdecl(t.mbctype),
         "__p__pctype" => cdecl(t.pctype_slot),
-        "__doserrno" => cdecl(t.doserrno),
-        "_errno" => cdecl(t.errno),
+        // The calling thread's, shared with the UCRT's functions MSVCRT
+        // hands on (#160).
+        "__doserrno" => cdecl(crate::win32::ucrt::errno_block(ctx, memory) + 4),
+        "_errno" => cdecl(crate::win32::ucrt::errno_block(ctx, memory)),
         "strtol" | "strtoul" | "atol" => {
             let text = read_cstr(memory, args[0]);
             let base = if name == "atol" { 10 } else { args[2] };
@@ -1368,7 +1366,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     }
                     cdecl(new_stream(ctx, memory, handle))
                 }
-                Err(_) => cdecl(0),
+                // errno and _doserrno from the Win32 error (#160).
+                Err(error) => {
+                    crate::win32::ucrt::set_dos_error(ctx, memory, error);
+                    cdecl(0)
+                }
             }
         }
         "fclose" => {

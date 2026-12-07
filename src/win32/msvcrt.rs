@@ -107,7 +107,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     }
     own_arg_count(name)
         .or_else(|| super::msvcrt20::arg_count(name))
-        .or_else(|| (!floating_point(name)).then(|| ucrt::arg_count(name)).flatten())
+        .or_else(|| (!floating_point(name)).then(|| ucrt::x86::arg_count(name)).flatten())
 }
 
 /// Call an MSVCRT function from 32-bit code.
@@ -120,8 +120,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
     } else if super::msvcrt20::arg_count(text).is_some() {
         super::msvcrt20::dispatch(ctx, memory, name, args)
     } else if !floating_point(text) && ucrt::arg_count(text).is_some() {
-        let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
-        ucrt::call(ctx, memory, text, &wide)
+        // Through the 32-bit convention (a 64-bit integer in two slots).
+        ucrt::x86::call(ctx, memory, text, args)
     } else {
         None
     }?;
@@ -663,6 +663,28 @@ mod tests {
         fn map_region(&mut self, preferred: u32, _size: u32) -> Option<u32> {
             Some(preferred)
         }
+    }
+
+    #[test]
+    fn errno_is_the_one_the_ucrt_functions_set() {
+        // #160: MSVCRT's _errno (the older C library's) gave a block of its
+        // own, which none of the UCRT functions MSVCRT hands on wrote: a
+        // failed fopen left the program's errno 0.
+        let root = std::env::temp_dir().join(format!("otw-msvcrt-errno-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root));
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        m.write_bytes(0x100, b"C:\\MISSING.TXT\0").unwrap();
+        m.write_bytes(0x180, b"r\0").unwrap();
+        let by_name = |name: &str| ImportName::ByName(name.into());
+        let file = call(&ctx, &mut m, &by_name("fopen"), &[0x100, 0x180]).unwrap();
+        assert_eq!((file.value, file.arg_count), (0, 0), "failed, cdecl");
+        let errno = call(&ctx, &mut m, &by_name("_errno"), &[]).unwrap().value;
+        let doserrno = call(&ctx, &mut m, &by_name("__doserrno"), &[]).unwrap().value;
+        assert_eq!(m.read_u32(errno), Some(2), "ENOENT");
+        assert_eq!(m.read_u32(doserrno), Some(2), "ERROR_FILE_NOT_FOUND");
     }
 
     #[test]

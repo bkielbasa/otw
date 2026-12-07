@@ -282,30 +282,21 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             match result {
                 Ok(Ok(())) => ok(0),
                 Ok(Err(error)) => {
-                    let code = match error.kind() {
-                        std::io::ErrorKind::AlreadyExists => 17, // EEXIST
-                        std::io::ErrorKind::NotFound => ENOENT,
-                        _ => EACCES,
-                    };
-                    set_errno(ctx, memory, code);
+                    set_dos_error(ctx, memory, win32_error_of(&error));
                     signed(-1)
                 }
-                Err(_) => {
-                    set_errno(ctx, memory, EACCES);
+                Err(error) => {
+                    set_dos_error(ctx, memory, error);
                     signed(-1)
                 }
             }
         }
         "rename" => {
             let (from, to) = (path_arg(memory, arg(0), false), path_arg(memory, arg(1), false));
-            match (crt::resolve(ctx, &from, FileOp::Delete), crt::resolve(ctx, &to, FileOp::Write)) {
-                (Ok(from), Ok(to)) if std::fs::rename(&from, &to).is_ok() => ok(0),
-                (Err(_), _) | (_, Err(_)) => {
-                    set_errno(ctx, memory, EACCES);
-                    signed(-1)
-                }
-                _ => {
-                    set_errno(ctx, memory, ENOENT);
+            match super::rename(ctx, &from, &to) {
+                Ok(()) => ok(0),
+                Err(error) => {
+                    set_dos_error(ctx, memory, error);
                     signed(-1)
                 }
             }

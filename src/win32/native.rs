@@ -475,6 +475,12 @@ pub fn address<M: crate::win32::GuestMemory + ?Sized>(
         {
             return Some(at);
         }
+        // The Universal C Runtime's functions with a floating-point
+        // result: the code that puts it on the x87 stack (#153).
+        if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
+            let native = crate::win32::ucrt::x86::native(name)?;
+            return place(ctx, memory, name, native, thunk);
+        }
         // KERNEL32's own code (BaseThreadInitThunk): one copy, where the
         // threads start and GetProcAddress points (a hook placed there
         // sees every thread).

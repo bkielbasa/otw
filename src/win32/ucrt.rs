@@ -24,6 +24,7 @@ use crate::{
 mod io;
 mod process;
 pub mod runtime;
+pub mod x86;
 
 pub(crate) use io::msvcrt_iob;
 pub(crate) use runtime::{release_scratch, scratch, static_slot, static_text};
@@ -35,6 +36,12 @@ const EACCES: u32 = 13;
 const EBADF: u32 = 9;
 const STRUNCATE: u32 = 80;
 const TRUNCATE: u64 = u64::MAX;
+
+/// Whether a count is `_TRUNCATE` (`(size_t)-1`: all 32 bits set when a
+/// 32-bit program passes it).
+fn truncating(count: u64) -> bool {
+    count == TRUNCATE || count == u64::from(u32::MAX)
+}
 
 /// A stream (`FILE`): a descriptor plus the C library's read-ahead.
 #[derive(Clone, Debug, Default)]
@@ -73,6 +80,8 @@ pub struct State {
     thread_parameter_handler: u64,
     /// `_umask`'s mask.
     umask: u32,
+    /// Each thread's `errno` and `_doserrno` (`errno_block`).
+    errno: HashMap<u32, u32>,
     /// The streams `_popen` made and the process handle of each (`process`).
     popen: HashMap<u32, u32>,
 }
@@ -102,9 +111,18 @@ pub fn is_math(name: &str) -> bool {
     math_args(name.strip_prefix("_o_").unwrap_or(name)).is_some()
 }
 
+/// What the UCRT exports under a second name.
+fn alias(name: &str) -> &str {
+    match name {
+        "_strtoi64" => "strtoll",
+        "_wcstoi64" => "wcstoll",
+        _ => name,
+    }
+}
+
 /// The functions implemented here and how many arguments each takes.
 pub fn arg_count(name: &str) -> Option<usize> {
-    let name = name.strip_prefix("_o_").unwrap_or(name);
+    let name = alias(name.strip_prefix("_o_").unwrap_or(name));
     if let Some(count) = math_args(name) {
         return Some(count);
     }
@@ -153,7 +171,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "_aligned_realloc" | "_aligned_offset_malloc"
         | "_recalloc" | "strcpy_s" | "wcscpy_s" | "strcat_s" | "wcscat_s" | "strncmp" | "wcsncmp" | "_strnicmp"
         | "_wcsnicmp" | "strncpy" | "wcsncpy" | "strncat" | "strtol" | "strtoul" | "strtoll" | "strtoull"
-        | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoull" | "_wcstoui64" | "_i64toa" | "_ui64toa" | "wcstombs"
+        | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoll" | "wcstoull" | "_wcstoui64" | "_i64toa" | "_ui64toa" | "wcstombs"
         | "wcstok_s" | "_wcsicmp_l" | "strerror_s" | "_wfullpath" | "_fullpath" | "_read"
         | "memcpy" | "memmove" | "memset" | "memcmp" | "memchr" | "_swab"
         | "_write" | "_lseek" | "_wgetdcwd" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" | "fseek" | "_fseeki64" | "fgets"
@@ -173,7 +191,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "_beginthreadex" | "__stdio_common_vsprintf" | "__stdio_common_vswprintf" | "__stdio_common_vsprintf_s"
         | "__stdio_common_vswprintf_s" | "__stdio_common_vsscanf" | "__stdio_common_vswscanf" => 6,
         "__stdio_common_vsnprintf_s" | "__stdio_common_vsnwprintf_s" => 7,
-        "_splitpath_s" => 9,
+        "_splitpath_s" | "_wsplitpath_s" => 9,
         "_seh_filter_exe" | "_seh_filter_dll" => 2,
         "getenv_s" | "_wgetenv_s" | "memcpy_s" | "wmemcpy_s" | "strncpy_s" | "wcsncpy_s" => 4,
         "_makepath_s" | "_wsopen_dispatch" => 6,
@@ -213,9 +231,97 @@ fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, 
         .unwrap_or(0)
 }
 
+/// The calling thread's `errno` (at the address) and `_doserrno` (4 bytes
+/// on), made on its first use: each thread has its own, as in Windows' C
+/// runtimes (one thread's failed call does not change what another reads
+/// back). Every C runtime of a process (MSVCRT's, the older ones', the
+/// UCRT's) shares them.
+pub(crate) fn errno_block<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+    let thread = memory.current_thread();
+    if let Some(va) = state(ctx, |s| s.errno.get(&thread).copied()) {
+        return va;
+    }
+    let va = alloc(ctx, 8);
+    let _ = memory.write_bytes(va, &[0; 8]);
+    state(ctx, |s| s.errno.insert(thread, va));
+    va
+}
+
+/// A thread has ended: its `errno` goes.
+pub fn thread_exited(ctx: &ApiContext, thread: u32) {
+    if let Some(va) = state(ctx, |s| s.errno.remove(&thread)) {
+        release(ctx, va);
+    }
+}
+
 fn set_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, value: u32) {
-    let block = static_block(ctx, memory, "errno", 8);
+    let block = errno_block(ctx, memory);
     let _ = memory.write_u32(block, value);
+}
+
+/// A call failed with Win32 error `error`: `_doserrno` is it, and `errno`
+/// what the C runtime makes of it (`_dosmaperr`). Gives the errno.
+pub(crate) fn set_dos_error<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, error: u32) -> u32 {
+    let errno = dosmaperr(error);
+    let block = errno_block(ctx, memory);
+    let _ = memory.write_u32(block, errno);
+    let _ = memory.write_u32(block + 4, error);
+    errno
+}
+
+/// The errno for a Win32 error, by the C runtime's own table
+/// (`_dosmaperr`): EINVAL for an error it does not list.
+pub(crate) fn dosmaperr(error: u32) -> u32 {
+    const E2BIG: u32 = 7;
+    const ENOEXEC: u32 = 8;
+    const ECHILD: u32 = 10;
+    const EAGAIN: u32 = 11;
+    const ENOMEM: u32 = 12;
+    const EEXIST: u32 = 17;
+    const EXDEV: u32 = 18;
+    const EMFILE: u32 = 24;
+    const ENOSPC: u32 = 28;
+    const EPIPE: u32 = 32;
+    const ENOTEMPTY: u32 = 41;
+    match error {
+        // FILE_NOT_FOUND, PATH_NOT_FOUND, INVALID_DRIVE, NO_MORE_FILES,
+        // BAD_NETPATH, BAD_NET_NAME, BAD_PATHNAME, FILENAME_EXCED_RANGE.
+        2 | 3 | 15 | 18 | 53 | 67 | 161 | 206 => ENOENT,
+        4 => EMFILE,
+        // ACCESS_DENIED, CURRENT_DIRECTORY, NETWORK_ACCESS_DENIED,
+        // CANNOT_MAKE, FAIL_I24, DRIVE_LOCKED, SEEK_ON_DEVICE, NOT_LOCKED,
+        // LOCK_FAILED, and WRITE_PROTECT to SHARING_BUFFER_EXCEEDED
+        // (sharing and lock violations among them).
+        5 | 16 | 65 | 82 | 83 | 108 | 132 | 158 | 167 | 19..=36 => EACCES,
+        // INVALID_HANDLE, INVALID_TARGET_HANDLE, DIRECT_ACCESS_HANDLE.
+        6 | 114 | 130 => EBADF,
+        // ARENA_TRASHED, NOT_ENOUGH_MEMORY, INVALID_BLOCK, NOT_ENOUGH_QUOTA.
+        7 | 8 | 9 | 1816 => ENOMEM,
+        10 => E2BIG,
+        // BAD_FORMAT, and INVALID_STARTING_CODESEG to INFLOOP_IN_RELOC_CHAIN.
+        11 | 188..=202 => ENOEXEC,
+        17 => EXDEV,
+        // FILE_EXISTS, ALREADY_EXISTS.
+        80 | 183 => EEXIST,
+        // NO_PROC_SLOTS, MAX_THRDS_REACHED, NESTING_NOT_ALLOWED.
+        89 | 164 | 215 => EAGAIN,
+        109 => EPIPE,
+        112 => ENOSPC,
+        // WAIT_NO_CHILDREN, CHILD_NOT_COMPLETE.
+        128 | 129 => ECHILD,
+        145 => ENOTEMPTY,
+        _ => EINVAL,
+    }
+}
+
+/// The Win32 error for a failed host file operation.
+pub(crate) fn win32_error_of(error: &std::io::Error) -> u32 {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => 2,
+        std::io::ErrorKind::PermissionDenied => 5,
+        std::io::ErrorKind::AlreadyExists => 183,
+        _ => 31, // ERROR_GEN_FAILURE
+    }
 }
 
 /// A zeroed block made once and kept for the process's life.
@@ -1271,7 +1377,8 @@ fn fd_read(ctx: &ApiContext, fd: i32, length: usize) -> Option<Vec<u8>> {
     }
 }
 
-/// Open a file by C library flags (`_O_*`).
+/// Open a file by C library flags (`_O_*`): its descriptor, or the Win32
+/// error (for `set_dos_error`).
 fn open_path(ctx: &ApiContext, path: &[u8], flags: u32) -> Result<i32, u32> {
     let access = flags & 3;
     let (read, write) = (access != 1, access != 0);
@@ -1285,11 +1392,15 @@ fn open_path(ctx: &ApiContext, path: &[u8], flags: u32) -> Result<i32, u32> {
             }
             Ok(new_fd(ctx, Fd::File(handle)))
         }
-        Err(80) => Err(17), // EEXIST
-        Err(2 | 3) => Err(ENOENT),
-        Err(5) => Err(13), // EACCES
-        Err(_) => Err(EINVAL),
+        Err(error) => Err(error),
     }
+}
+
+/// Rename a file (guest paths): the Win32 error if it failed.
+fn rename(ctx: &ApiContext, from: &[u8], to: &[u8]) -> Result<(), u32> {
+    let from = crt::resolve(ctx, from, FileOp::Delete)?;
+    let to = crt::resolve(ctx, to, FileOp::Write)?;
+    std::fs::rename(&from, &to).map_err(|error| win32_error_of(&error))
 }
 
 /// C library flags for an `fopen` mode.
@@ -1975,7 +2086,7 @@ fn math(memory: &mut dyn GuestMemory, name: &str) -> Option<Option<u64>> {
 
 /// Perform a C library call.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
-    let name = name.strip_prefix("_o_").unwrap_or(name);
+    let name = alias(name.strip_prefix("_o_").unwrap_or(name));
     let count = arg_count(name)?;
     if let Some(outcome) = crate::win32::console::conio::call(ctx, memory, name, a) {
         return Some(outcome);
@@ -2104,10 +2215,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             Some(ApiOutcome { value: 3, wide: None, arg_count: count, exit_code: Some(3) })
         }
-        "_errno" => ok(static_block(ctx, memory, "errno", 8) as u64),
-        "__doserrno" => ok(static_block(ctx, memory, "doserrno", 8) as u64),
+        "_errno" => ok(errno_block(ctx, memory) as u64),
+        "__doserrno" => ok(errno_block(ctx, memory) as u64 + 4),
         "_set_errno" | "_set_doserrno" => {
-            let block = static_block(ctx, memory, if name == "_set_errno" { "errno" } else { "doserrno" }, 8);
+            let block = errno_block(ctx, memory) + if name == "_set_errno" { 0 } else { 4 };
             let _ = memory.write_u32(block, p(0));
             ok(0)
         }
@@ -2323,7 +2434,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "strncpy_s" | "wcsncpy_s" => {
             let wide = name == "wcsncpy_s";
             let text = counted_units(memory, arg(2), arg(3), wide);
-            ok(secure_copy(memory, p(0), arg(1), &text, wide, arg(3) == TRUNCATE) as u64)
+            ok(secure_copy(memory, p(0), arg(1), &text, wide, truncating(arg(3))) as u64)
         }
         "strcat_s" | "wcscat_s" => {
             let wide = name == "wcscat_s";
@@ -2404,7 +2515,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let wide = name == "wcsncat_s";
             let mut text = units_at(memory, arg(0), wide);
             text.extend(counted_units(memory, arg(2), arg(3), wide));
-            ok(secure_copy(memory, p(0), arg(1), &text, wide, arg(3) == TRUNCATE) as u64)
+            ok(secure_copy(memory, p(0), arg(1), &text, wide, truncating(arg(3))) as u64)
         }
         "strtok_s" => {
             // strtok_s(string, delimiters, &context)
@@ -2512,8 +2623,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(table as u64 + 2)
         }
         // ── Numbers ──
-        "strtol" | "strtoul" | "strtoll" | "strtoull" | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoull" | "_wcstoui64"
-        | "atoi" | "atol" | "_atoi64" | "_wtoi" => {
+        "strtol" | "strtoul" | "strtoll" | "strtoull" | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoll" | "wcstoull"
+        | "_wcstoui64" | "atoi" | "atol" | "_atoi64" | "_wtoi" => {
             let wide = name.starts_with('w') || name.starts_with("_w");
             let text = units_at(memory, arg(0), wide);
             let base = if name.contains("ato") || name == "_wtoi" { 10 } else { p(2) };
@@ -2522,7 +2633,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = memory.write_ptr(p(1), if used == 0 { arg(0) } else { arg(0) + used as u64 * if wide { 2 } else { 1 } });
             }
             let bits = match name {
-                "strtoll" | "strtoull" | "_strtoui64" | "wcstoull" | "_wcstoui64" | "_atoi64" => 64,
+                "strtoll" | "strtoull" | "_strtoui64" | "wcstoll" | "wcstoull" | "_wcstoui64" | "_atoi64" => 64,
                 _ => 32,
             };
             let unsigned = name.contains("toul") || name.contains("toui");
@@ -2932,13 +3043,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let _ = memory.write_u32(out, fd as u32);
                     ok(0)
                 }
-                (Err(code), 0) => {
-                    set_errno(ctx, memory, code);
+                (Err(error), 0) => {
+                    set_dos_error(ctx, memory, error);
                     signed(-1)
                 }
-                (Err(code), out) => {
+                (Err(error), out) => {
                     let _ = memory.write_u32(out, u32::MAX);
-                    ok(code as u64)
+                    ok(set_dos_error(ctx, memory, error) as u64)
                 }
             }
         }
@@ -3012,7 +3123,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     ok(0)
                 }
                 None => {
-                    set_errno(ctx, memory, ENOENT);
+                    set_dos_error(ctx, memory, 2); // ERROR_FILE_NOT_FOUND
                     signed(-1)
                 }
             }
@@ -3022,7 +3133,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if crt::host_path_in(ctx, &path).is_some_and(|host| host.exists()) {
                 ok(0)
             } else {
-                set_errno(ctx, memory, ENOENT);
+                set_dos_error(ctx, memory, 2); // ERROR_FILE_NOT_FOUND
                 signed(-1)
             }
         }
@@ -3036,26 +3147,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             });
             match result {
                 Ok(Ok(())) => ok(0),
-                Err(_) => {
-                    set_errno(ctx, memory, EACCES);
+                Err(error) => {
+                    set_dos_error(ctx, memory, error);
                     signed(-1)
                 }
-                Ok(Err(_)) => {
-                    set_errno(ctx, memory, ENOENT);
+                Ok(Err(error)) => {
+                    set_dos_error(ctx, memory, win32_error_of(&error));
                     signed(-1)
                 }
             }
         }
         "_wrename" => {
             let (from, to) = (path_arg(memory, arg(0), true), path_arg(memory, arg(1), true));
-            match (crt::resolve(ctx, &from, FileOp::Delete), crt::resolve(ctx, &to, FileOp::Write)) {
-                (Ok(from), Ok(to)) if std::fs::rename(&from, &to).is_ok() => ok(0),
-                (Err(_), _) | (_, Err(_)) => {
-                    set_errno(ctx, memory, EACCES);
-                    signed(-1)
-                }
-                _ => {
-                    set_errno(ctx, memory, ENOENT);
+            match rename(ctx, &from, &to) {
+                Ok(()) => ok(0),
+                Err(error) => {
+                    set_dos_error(ctx, memory, error);
                     signed(-1)
                 }
             }
@@ -3064,7 +3171,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_chdir" | "_wchdir" => {
             let function = if name == "_chdir" { "SetCurrentDirectoryA" } else { "SetCurrentDirectoryW" };
             let done = win32(ctx, memory, "KERNEL32.dll", function, &[p(0)]);
-            if done != 0 { ok(0) } else { signed(-1) }
+            if done != 0 {
+                ok(0)
+            } else {
+                let error = ctx.shared.borrow().last_error;
+                set_dos_error(ctx, memory, error);
+                signed(-1)
+            }
         }
         "_wgetcwd" | "_wgetdcwd" => {
             let (buffer, capacity) = if name == "_wgetcwd" { (p(0), p(1)) } else { (p(1), p(2)) };
@@ -3092,9 +3205,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             write_units(memory, target, &text, wide, true);
             ok(target as u64)
         }
-        "_splitpath_s" => {
+        "_splitpath_s" | "_wsplitpath_s" => {
             // (path, drive, size, dir, size, name, size, ext, size)
-            let path = units_at(memory, arg(0), false);
+            let wide = name == "_wsplitpath_s";
+            let path = units_at(memory, arg(0), wide);
             let drive_end = if path.get(1) == Some(&(b':' as u16)) { 2 } else { 0 };
             let dir_end = path.iter().rposition(|&u| u == b'\\' as u16 || u == b'/' as u16).map(|i| i + 1).unwrap_or(drive_end).max(drive_end);
             let ext_start = path[dir_end..].iter().rposition(|&u| u == b'.' as u16).map(|i| i + dir_end).unwrap_or(path.len());
@@ -3104,7 +3218,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             {
                 let (target, capacity) = (p(1 + index * 2), arg(2 + index * 2));
                 if target != 0 {
-                    secure_copy(memory, target, capacity, part, false, false);
+                    secure_copy(memory, target, capacity, part, wide, false);
                 }
             }
             ok(0)
@@ -3165,8 +3279,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         ok(new_stream(ctx, memory, fd) as u64)
                     }
                 }
-                Err(code) => {
-                    set_errno(ctx, memory, code);
+                Err(error) => {
+                    set_dos_error(ctx, memory, error);
                     ok(0)
                 }
             }
@@ -3265,7 +3379,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "perror" => {
             let prefix = cstr(memory, arg(0));
-            let errno = static_block(ctx, memory, "errno", 8);
+            let errno = errno_block(ctx, memory);
             let code = memory.read_u32(errno).unwrap_or(0);
             eprintln!("{}: {}", String::from_utf8_lossy(&prefix), error_text(code));
             ok(0)
@@ -3344,12 +3458,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(n);
             }
             if snprintf_s {
-                let limit = if max_count == TRUNCATE { capacity.saturating_sub(1) } else { max_count.min(capacity.saturating_sub(1)) };
+                let limit = if truncating(max_count) { capacity.saturating_sub(1) } else { max_count.min(capacity.saturating_sub(1)) };
                 if n <= limit {
                     write_units(memory, buffer, &text, wide, true);
                     return ok(n);
                 }
-                if max_count == TRUNCATE || max_count < capacity {
+                if truncating(max_count) || max_count < capacity {
                     write_units(memory, buffer, &text[..limit as usize], wide, true);
                     return signed(-1);
                 }
@@ -3387,7 +3501,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "__stdio_common_vsscanf" | "__stdio_common_vswscanf" => {
             let wide = name.contains("vsw");
             let mut input = units_at(memory, arg(1), wide);
-            if arg(2) != TRUNCATE && (arg(2) as usize) < input.len() {
+            if !truncating(arg(2)) && (arg(2) as usize) < input.len() {
                 input.truncate(arg(2) as usize);
             }
             let fmt = read_format(memory, arg(3), wide);
@@ -3799,6 +3913,154 @@ mod tests {
         call(&ctx, &mut m, "frexp", &[0x200, 0]).unwrap();
         assert_eq!(f64::from_bits(m.out_d0), 0.75);
         assert_eq!(m.read_u32(0x200), Some(3));
+    }
+
+    #[test]
+    fn win32_errors_map_to_errno_as_dosmaperr_does() {
+        // #160: a failed open is ENOENT, not "No error".
+        for (error, errno) in [
+            (2, ENOENT),   // ERROR_FILE_NOT_FOUND
+            (3, ENOENT),   // ERROR_PATH_NOT_FOUND
+            (15, ENOENT),  // ERROR_INVALID_DRIVE
+            (18, ENOENT),  // ERROR_NO_MORE_FILES
+            (123, EINVAL), // ERROR_INVALID_NAME: not in the table
+            (206, ENOENT), // ERROR_FILENAME_EXCED_RANGE
+            (4, 24),       // ERROR_TOO_MANY_OPEN_FILES: EMFILE
+            (5, EACCES),   // ERROR_ACCESS_DENIED
+            (32, EACCES),  // ERROR_SHARING_VIOLATION (19..=36)
+            (33, EACCES),  // ERROR_LOCK_VIOLATION
+            (6, EBADF),    // ERROR_INVALID_HANDLE
+            (8, 12),       // ERROR_NOT_ENOUGH_MEMORY: ENOMEM
+            (11, 8),       // ERROR_BAD_FORMAT: ENOEXEC
+            (193, 8),      // ERROR_BAD_EXE_FORMAT (188..=202): ENOEXEC
+            (17, 18),      // ERROR_NOT_SAME_DEVICE: EXDEV
+            (80, 17),      // ERROR_FILE_EXISTS: EEXIST
+            (183, 17),     // ERROR_ALREADY_EXISTS: EEXIST
+            (87, EINVAL),  // ERROR_INVALID_PARAMETER
+            (109, 32),     // ERROR_BROKEN_PIPE: EPIPE
+            (112, 28),     // ERROR_DISK_FULL: ENOSPC
+            (128, 10),     // ERROR_WAIT_NO_CHILDREN: ECHILD
+            (145, 41),     // ERROR_DIR_NOT_EMPTY: ENOTEMPTY
+            (0, EINVAL),
+        ] {
+            assert_eq!(dosmaperr(error), errno, "Win32 error {error}");
+        }
+    }
+
+    /// Memory whose running thread can be changed.
+    #[derive(Default)]
+    struct Threads {
+        memory: Sparse,
+        thread: u32,
+    }
+    impl GuestMemory for Threads {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            self.thread
+        }
+    }
+
+    fn errno_of(ctx: &ApiContext, m: &mut dyn GuestMemory) -> (u32, u32) {
+        let errno = call(ctx, m, "_errno", &[]).unwrap().wide.unwrap() as u32;
+        let doserrno = call(ctx, m, "__doserrno", &[]).unwrap().wide.unwrap() as u32;
+        (m.read_u32(errno).unwrap(), m.read_u32(doserrno).unwrap())
+    }
+
+    #[test]
+    fn errno_is_each_threads_own() {
+        let ctx = ApiContext::default();
+        let mut m = Threads { thread: 1, ..Threads::default() };
+        let first = call(&ctx, &mut m, "_errno", &[]).unwrap().wide.unwrap();
+        call(&ctx, &mut m, "_set_errno", &[ERANGE as u64]).unwrap();
+        m.thread = 2;
+        let second = call(&ctx, &mut m, "_errno", &[]).unwrap().wide.unwrap();
+        assert_ne!(first, second, "each thread has its own");
+        assert_eq!(errno_of(&ctx, &mut m), (0, 0), "a new thread starts with 0");
+        call(&ctx, &mut m, "_set_errno", &[EACCES as u64]).unwrap();
+        m.thread = 1;
+        assert_eq!(errno_of(&ctx, &mut m).0, ERANGE, "the other thread's did not change it");
+        assert_eq!(call(&ctx, &mut m, "_errno", &[]).unwrap().wide, Some(first), "the same place each time");
+        // _doserrno sits next to it, per thread too.
+        assert_eq!(call(&ctx, &mut m, "__doserrno", &[]).unwrap().wide, Some(first + 4));
+        // A thread that ended gives its up.
+        thread_exited(&ctx, 2);
+        assert!(state(&ctx, |s| !s.errno.contains_key(&2)));
+    }
+
+    /// A process on its own drive C: (empty but for `EXISTS.TXT` and the
+    /// folder `DIR`).
+    fn on_drive(name: &str) -> (ApiContext, Sparse) {
+        let root = std::env::temp_dir().join(format!("otw-ucrt-errno-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("DIR")).unwrap();
+        std::fs::write(root.join("EXISTS.TXT"), b"x").unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root));
+        (ApiContext::default(), Sparse::default())
+    }
+
+    #[test]
+    fn a_failed_open_sets_errno_and_doserrno_from_the_win32_error() {
+        // #160: VLC's first start logged "cannot open config file
+        // (...vlcrc): No error".
+        let (ctx, mut m) = on_drive("open");
+        m.write_bytes(0x100, b"C:\\MISSING.TXT\0").unwrap();
+        m.write_bytes(0x180, b"r\0").unwrap();
+        let wide: Vec<u8> = "C:\\MISSING.TXT\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        m.write_bytes(0x200, &wide).unwrap();
+        let wmode: Vec<u8> = "rt\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        m.write_bytes(0x280, &wmode).unwrap();
+        for (function, args) in [
+            ("fopen", vec![0x100, 0x180]),
+            ("_wfopen", vec![0x200, 0x280]),
+            ("_fsopen", vec![0x100, 0x180, 0]),
+            ("_open", vec![0x100, 0, 0]),
+            ("_wopen", vec![0x200, 0x4000, 0]),
+        ] {
+            call(&ctx, &mut m, "_set_errno", &[0]).unwrap();
+            let result = call(&ctx, &mut m, function, &args).unwrap().wide.unwrap();
+            assert!(result == 0 || result == u64::MAX, "{function} failed");
+            assert_eq!(errno_of(&ctx, &mut m), (ENOENT, 2), "{function}");
+        }
+        // _sopen_s gives the errno back too, and -1 as the descriptor.
+        call(&ctx, &mut m, "_set_errno", &[0]).unwrap();
+        assert_eq!(call(&ctx, &mut m, "_sopen_s", &[0x300, 0x100, 0, 0x40, 0]).unwrap().wide, Some(ENOENT as u64));
+        assert_eq!(m.read_u32(0x300), Some(u32::MAX));
+        assert_eq!(errno_of(&ctx, &mut m), (ENOENT, 2));
+        // Creating a file that must not exist (_O_CREAT | _O_EXCL).
+        m.write_bytes(0x400, b"C:\\EXISTS.TXT\0").unwrap();
+        assert_eq!(call(&ctx, &mut m, "_open", &[0x400, 0x0501, 0x180]).unwrap().wide, Some(u64::MAX));
+        assert_eq!(errno_of(&ctx, &mut m), (17, 80), "EEXIST, ERROR_FILE_EXISTS");
+    }
+
+    #[test]
+    fn failed_file_calls_set_errno_and_doserrno() {
+        let (ctx, mut m) = on_drive("calls");
+        m.write_bytes(0x100, b"C:\\MISSING.TXT\0").unwrap();
+        m.write_bytes(0x200, b"C:\\DIR\0").unwrap();
+        m.write_bytes(0x300, b"C:\\ELSEWHERE.TXT\0").unwrap();
+        let mut failing = |function: &str, args: &[u64], expected: (u32, u32)| {
+            call(&ctx, &mut m, "_set_errno", &[0]).unwrap();
+            call(&ctx, &mut m, "_set_doserrno", &[0]).unwrap();
+            assert_eq!(call(&ctx, &mut m, function, args).unwrap().wide, Some(u64::MAX), "{function} failed");
+            assert_eq!(errno_of(&ctx, &mut m), expected, "{function}");
+        };
+        failing("_access", &[0x100, 0], (ENOENT, 2));
+        failing("_stat64", &[0x100, 0x1000], (ENOENT, 2));
+        failing("remove", &[0x100], (ENOENT, 2));
+        failing("rename", &[0x100, 0x300], (ENOENT, 2));
+        failing("_mkdir", &[0x200], (17, 183)); // EEXIST, ERROR_ALREADY_EXISTS
+        failing("_rmdir", &[0x100], (ENOENT, 2));
     }
 }
 
