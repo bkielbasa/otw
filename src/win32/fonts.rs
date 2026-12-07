@@ -474,7 +474,33 @@ fn families_of(faces: &[Face]) -> Vec<Family> {
 }
 
 fn build() -> FontDb {
-    FontDb::load(&font_dirs())
+    let dirs = font_dirs();
+    let own = if std::env::var_os("OTW_FONT_DIRS").is_some() { None } else { own_fonts_dir() };
+    FontDb::from_paths(font_paths(&dirs, own.as_deref()))
+}
+
+/// OTW's own set of fonts (`fonts/` beside the sources: what bare metal
+/// has in C:\WINDOWS\FONTS), for a run on a host.
+fn own_fonts_dir() -> Option<PathBuf> {
+    #[cfg(feature = "std")]
+    return Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
+    #[allow(unreachable_code)]
+    None
+}
+
+/// The font files in `dirs`; when they have none, those in `own` (#167:
+/// on a host with no fonts where they are looked for, such as macOS, or
+/// NixOS outside a shell that names some, programs drew their text with
+/// no font at all: blank dialogs, buttons in other places).
+fn font_paths(dirs: &[PathBuf], own: Option<&std::path::Path>) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for dir in dirs {
+        walk(dir, &mut paths, 0);
+    }
+    if let (true, Some(own)) = (paths.is_empty(), own) {
+        walk(own, &mut paths, 0);
+    }
+    paths
 }
 
 impl FontDb {
@@ -1124,6 +1150,28 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn a_host_with_no_fonts_gets_otws_own() {
+        // #167: on macOS none of the folders looked in exist, and every
+        // program's text was drawn with no font (blank dialogs).
+        let own = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        let scratch = std::env::temp_dir().join(format!("otw-no-fonts-{}", std::process::id()));
+        let empty = scratch.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let dirs = [scratch.join("missing"), empty.clone()];
+        let paths = font_paths(&dirs, Some(&own));
+        assert!(paths.iter().any(|p| p.ends_with("tahoma.ttf")), "{paths:?}");
+        assert!(paths.iter().all(|p| p.starts_with(&own)));
+        let db = FontDb::from_paths(paths);
+        assert!(db.families.iter().any(|f| f.name == "Tahoma"));
+        // Without a set of its own (OTW_FONT_DIRS names the folders): none.
+        assert!(font_paths(&dirs, None).is_empty());
+        // A host with fonts keeps them and gets no others.
+        std::fs::copy(own.join("DejaVuSans.ttf"), empty.join("host.ttf")).unwrap();
+        assert_eq!(font_paths(&dirs, Some(&own)), vec![empty.join("host.ttf")]);
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
 
     #[test]
     fn a_square_fills_its_pixels() {
