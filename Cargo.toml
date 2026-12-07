@@ -62,6 +62,13 @@ embedded-target = []
 [profile.dev]
 opt-level = 1
 
+# Tests keep line tables (backtraces still have files and line numbers)
+# but not full debuginfo: with it, the lib test build peaked at 14.4 GB
+# in one process; with line tables only, 7.9 GB (#156). `cargo build`
+# (the dev profile) keeps full debuginfo for debuggers.
+[profile.test]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 2
 lto = true
