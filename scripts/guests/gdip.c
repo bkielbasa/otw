@@ -1,0 +1,1075 @@
+/* GDIP.EXE (64-bit) and GDIP32.EXE (32-bit): the flat GDI+ API as
+ * System.Drawing (WinForms) calls it. First it draws on GDI+ bitmaps and
+ * checks their pixels: images (PNG, BMP and JPEG loaded from a file and
+ * from an IStream it implements itself, DrawImage scaled, LockBits, saved
+ * as PNG to a file and to a stream), text (DrawString, MeasureString,
+ * fonts, StringFormat alignment, MeasureCharacterRanges), paths (lines,
+ * Béziers, arcs, ellipses, Fill/DrawPath, widening), regions (from a
+ * rectangle or a path, combined, as the clip), transforms (world
+ * translate, rotate and scale; page units), pens (widths, dash styles,
+ * joins, caps), brushes (solid, linear gradient, texture, hatch) and
+ * antialiasing. Then it opens a window and paints a scene in it through
+ * a Graphics made from its DC, for a test to compare (tests/gdiplus_vm.rs).
+ * When its window is closed it ends with 0 when every check passed, else
+ * 100 * (the first failed check) + the number failed. */
+#include "win.h"
+
+typedef unsigned short WCHAR;
+typedef const WCHAR *LPCWSTR;
+typedef DWORD ARGB;
+typedef int GpStatus;
+typedef void GpImage, GpGraphics, GpBrush, GpPen, GpPath, GpRegion, GpMatrix, GpFontFamily, GpFont, GpStringFormat,
+    GpImageAttributes, GpFontCollection;
+typedef struct { float X, Y; } PointF;
+typedef struct { float X, Y, Width, Height; } RectF;
+typedef struct { int X, Y, Width, Height; } Rect;
+typedef struct {
+    UINT Width, Height;
+    int Stride;
+    int PixelFormat;
+    void *Scan0;
+    UINT_PTR Reserved;
+} BitmapData;
+typedef struct {
+    UINT GdiplusVersion;
+    void *DebugEventCallback;
+    BOOL SuppressBackgroundThread, SuppressExternalCodecs;
+} GdiplusStartupInput;
+typedef struct { DWORD Data1; WORD Data2, Data3; BYTE Data4[8]; } GUID;
+typedef struct {
+    GUID Clsid, FormatID;
+    const WCHAR *CodecName, *DllName, *FormatDescription, *FilenameExtension, *MimeType;
+    DWORD Flags, Version, SigCount, SigSize;
+    const BYTE *SigPattern, *SigMask;
+} ImageCodecInfo;
+typedef struct { int First, Length; } CharacterRange;
+
+#define GDIP IMPORT GpStatus WINAPI
+#define PixelFormat24bppRGB 0x00021808
+#define PixelFormat32bppRGB 0x00022009
+#define PixelFormat32bppARGB 0x0026200A
+#define PixelFormat32bppPARGB 0x000E200B
+#define UnitWorld 0
+#define UnitPixel 2
+#define UnitPoint 3
+#define UnitInch 4
+#define UnitMillimeter 6
+#define SmoothingModeAntiAlias 4
+#define SmoothingModeNone 3
+#define InterpolationModeNearestNeighbor 5
+#define InterpolationModeBilinear 3
+#define PixelOffsetModeHalf 4
+#define TextRenderingHintSingleBitPerPixelGridFit 1
+#define TextRenderingHintAntiAlias 4
+#define CombineModeReplace 0
+#define CombineModeIntersect 1
+#define CombineModeUnion 2
+#define CombineModeXor 3
+#define CombineModeExclude 4
+#define MatrixOrderPrepend 0
+#define MatrixOrderAppend 1
+#define DashStyleDash 1
+#define DashStyleDot 2
+#define LineJoinMiter 0
+#define LineJoinBevel 1
+#define LineJoinRound 2
+#define LineCapFlat 0
+#define LineCapSquare 1
+#define LineCapRound 2
+#define WrapModeTile 0
+#define LinearGradientModeHorizontal 0
+#define HatchStyleCross 4
+#define FillModeAlternate 0
+#define FillModeWinding 1
+#define StringAlignmentCenter 1
+#define StringAlignmentFar 2
+#define ImageLockModeRead 1
+#define ImageLockModeWrite 2
+#define FontStyleRegular 0
+#define FontStyleBold 1
+
+GDIP GdiplusStartup(UINT_PTR *, const GdiplusStartupInput *, void *);
+IMPORT void WINAPI GdiplusShutdown(UINT_PTR);
+/* Images */
+GDIP GdipCreateBitmapFromScan0(int, int, int, int, BYTE *, GpImage **);
+GDIP GdipCreateBitmapFromFile(const WCHAR *, GpImage **);
+GDIP GdipLoadImageFromFile(const WCHAR *, GpImage **);
+GDIP GdipCreateBitmapFromStream(void *, GpImage **);
+GDIP GdipLoadImageFromStream(void *, GpImage **);
+GDIP GdipDisposeImage(GpImage *);
+GDIP GdipGetImageWidth(GpImage *, UINT *);
+GDIP GdipGetImageHeight(GpImage *, UINT *);
+GDIP GdipGetImagePixelFormat(GpImage *, int *);
+GDIP GdipGetImageRawFormat(GpImage *, GUID *);
+GDIP GdipBitmapGetPixel(GpImage *, int, int, ARGB *);
+GDIP GdipBitmapSetPixel(GpImage *, int, int, ARGB);
+GDIP GdipBitmapLockBits(GpImage *, const Rect *, UINT, int, BitmapData *);
+GDIP GdipBitmapUnlockBits(GpImage *, BitmapData *);
+GDIP GdipGetImageGraphicsContext(GpImage *, GpGraphics **);
+GDIP GdipGetImageEncodersSize(UINT *, UINT *);
+GDIP GdipGetImageEncoders(UINT, UINT, ImageCodecInfo *);
+GDIP GdipSaveImageToFile(GpImage *, const WCHAR *, const GUID *, const void *);
+GDIP GdipSaveImageToStream(GpImage *, void *, const GUID *, const void *);
+GDIP GdipDrawImageRectI(GpGraphics *, GpImage *, int, int, int, int);
+GDIP GdipDrawImageI(GpGraphics *, GpImage *, int, int);
+GDIP GdipDrawImageRectRectI(GpGraphics *, GpImage *, int, int, int, int, int, int, int, int, int, GpImageAttributes *,
+                            void *, void *);
+GDIP GdipCreateImageAttributes(GpImageAttributes **);
+GDIP GdipSetImageAttributesColorKeys(GpImageAttributes *, int, BOOL, ARGB, ARGB);
+GDIP GdipDisposeImageAttributes(GpImageAttributes *);
+/* Graphics */
+GDIP GdipCreateFromHDC(HDC, GpGraphics **);
+GDIP GdipDeleteGraphics(GpGraphics *);
+GDIP GdipGraphicsClear(GpGraphics *, ARGB);
+GDIP GdipSetSmoothingMode(GpGraphics *, int);
+GDIP GdipSetInterpolationMode(GpGraphics *, int);
+GDIP GdipSetPixelOffsetMode(GpGraphics *, int);
+GDIP GdipSetTextRenderingHint(GpGraphics *, int);
+GDIP GdipSetPageUnit(GpGraphics *, int);
+GDIP GdipSetPageScale(GpGraphics *, float);
+GDIP GdipTranslateWorldTransform(GpGraphics *, float, float, int);
+GDIP GdipRotateWorldTransform(GpGraphics *, float, int);
+GDIP GdipScaleWorldTransform(GpGraphics *, float, float, int);
+GDIP GdipResetWorldTransform(GpGraphics *);
+GDIP GdipTransformPoints(GpGraphics *, int, int, PointF *, int);
+GDIP GdipSaveGraphics(GpGraphics *, UINT *);
+GDIP GdipRestoreGraphics(GpGraphics *, UINT);
+GDIP GdipSetClipRectI(GpGraphics *, int, int, int, int, int);
+GDIP GdipSetClipRegion(GpGraphics *, GpRegion *, int);
+GDIP GdipSetClipPath(GpGraphics *, GpPath *, int);
+GDIP GdipResetClip(GpGraphics *);
+GDIP GdipGetClipBoundsI(GpGraphics *, Rect *);
+/* Drawing */
+GDIP GdipFillRectangleI(GpGraphics *, GpBrush *, int, int, int, int);
+GDIP GdipFillRectangle(GpGraphics *, GpBrush *, float, float, float, float);
+GDIP GdipFillEllipseI(GpGraphics *, GpBrush *, int, int, int, int);
+GDIP GdipFillPieI(GpGraphics *, GpBrush *, int, int, int, int, float, float);
+GDIP GdipFillPolygonI(GpGraphics *, GpBrush *, const POINT *, int, int);
+GDIP GdipFillPath(GpGraphics *, GpBrush *, GpPath *);
+GDIP GdipFillRegion(GpGraphics *, GpBrush *, GpRegion *);
+GDIP GdipDrawLineI(GpGraphics *, GpPen *, int, int, int, int);
+GDIP GdipDrawLinesI(GpGraphics *, GpPen *, const POINT *, int);
+GDIP GdipDrawRectangleI(GpGraphics *, GpPen *, int, int, int, int);
+GDIP GdipDrawEllipseI(GpGraphics *, GpPen *, int, int, int, int);
+GDIP GdipDrawArcI(GpGraphics *, GpPen *, int, int, int, int, float, float);
+GDIP GdipDrawBezierI(GpGraphics *, GpPen *, int, int, int, int, int, int, int, int);
+GDIP GdipDrawPath(GpGraphics *, GpPen *, GpPath *);
+/* Brushes */
+GDIP GdipCreateSolidFill(ARGB, GpBrush **);
+GDIP GdipCreateLineBrushFromRectI(const Rect *, ARGB, ARGB, int, int, GpBrush **);
+GDIP GdipCreateLineBrushI(const POINT *, const POINT *, ARGB, ARGB, int, GpBrush **);
+GDIP GdipCreateHatchBrush(int, ARGB, ARGB, GpBrush **);
+GDIP GdipCreateTexture(GpImage *, int, GpBrush **);
+GDIP GdipDeleteBrush(GpBrush *);
+/* Pens */
+GDIP GdipCreatePen1(ARGB, float, int, GpPen **);
+GDIP GdipSetPenDashStyle(GpPen *, int);
+GDIP GdipSetPenLineJoin(GpPen *, int);
+GDIP GdipSetPenLineCap197819(GpPen *, int, int, int);
+GDIP GdipDeletePen(GpPen *);
+/* Paths */
+GDIP GdipCreatePath(int, GpPath **);
+GDIP GdipDeletePath(GpPath *);
+GDIP GdipAddPathLineI(GpPath *, int, int, int, int);
+GDIP GdipAddPathBezierI(GpPath *, int, int, int, int, int, int, int, int);
+GDIP GdipAddPathArcI(GpPath *, int, int, int, int, float, float);
+GDIP GdipAddPathEllipseI(GpPath *, int, int, int, int);
+GDIP GdipAddPathRectangleI(GpPath *, int, int, int, int);
+GDIP GdipClosePathFigure(GpPath *);
+GDIP GdipGetPointCount(GpPath *, int *);
+GDIP GdipWidenPath(GpPath *, GpPen *, GpMatrix *, float);
+GDIP GdipIsVisiblePathPointI(GpPath *, int, int, GpGraphics *, BOOL *);
+GDIP GdipGetPathWorldBoundsI(GpPath *, Rect *, const GpMatrix *, const GpPen *);
+/* Regions */
+GDIP GdipCreateRegionRectI(const Rect *, GpRegion **);
+GDIP GdipCreateRegionPath(GpPath *, GpRegion **);
+GDIP GdipCombineRegionRectI(GpRegion *, const Rect *, int);
+GDIP GdipCombineRegionPath(GpRegion *, GpPath *, int);
+GDIP GdipIsVisibleRegionPointI(GpRegion *, int, int, GpGraphics *, BOOL *);
+GDIP GdipGetRegionBoundsI(GpRegion *, GpGraphics *, Rect *);
+GDIP GdipDeleteRegion(GpRegion *);
+/* Matrices */
+GDIP GdipCreateMatrix2(float, float, float, float, float, float, GpMatrix **);
+GDIP GdipDeleteMatrix(GpMatrix *);
+/* Text */
+GDIP GdipCreateFontFamilyFromName(const WCHAR *, GpFontCollection *, GpFontFamily **);
+GDIP GdipDeleteFontFamily(GpFontFamily *);
+GDIP GdipCreateFont(const GpFontFamily *, float, int, int, GpFont **);
+GDIP GdipDeleteFont(GpFont *);
+GDIP GdipGetFontHeight(const GpFont *, const GpGraphics *, float *);
+GDIP GdipCreateStringFormat(int, WORD, GpStringFormat **);
+GDIP GdipStringFormatGetGenericTypographic(GpStringFormat **);
+GDIP GdipSetStringFormatAlign(GpStringFormat *, int);
+GDIP GdipSetStringFormatLineAlign(GpStringFormat *, int);
+GDIP GdipSetStringFormatMeasurableCharacterRanges(GpStringFormat *, int, const CharacterRange *);
+GDIP GdipDeleteStringFormat(GpStringFormat *);
+GDIP GdipDrawString(GpGraphics *, const WCHAR *, int, const GpFont *, const RectF *, const GpStringFormat *,
+                    const GpBrush *);
+GDIP GdipMeasureString(GpGraphics *, const WCHAR *, int, const GpFont *, const RectF *, const GpStringFormat *,
+                       RectF *, int *, int *);
+GDIP GdipMeasureCharacterRanges(GpGraphics *, const WCHAR *, int, const GpFont *, const RectF *,
+                                const GpStringFormat *, int, GpRegion **);
+GDIP GdipCreateRegion(GpRegion **);
+GDIP GdipGetRegionBounds(GpRegion *, GpGraphics *, RectF *);
+
+/* kernel32 */
+IMPORT HANDLE WINAPI CreateFileW(LPCWSTR, DWORD, DWORD, void *, DWORD, DWORD, HANDLE);
+IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, DWORD, DWORD *, void *);
+IMPORT BOOL WINAPI ReadFile(HANDLE, void *, DWORD, DWORD *, void *);
+IMPORT BOOL WINAPI CloseHandle(HANDLE);
+IMPORT BOOL WINAPI DeleteFileW(LPCWSTR);
+IMPORT DWORD WINAPI GetTempPathW(DWORD, WCHAR *);
+IMPORT HANDLE WINAPI GetProcessHeap(void);
+IMPORT void *WINAPI HeapAlloc(HANDLE, DWORD, UINT_PTR);
+IMPORT void *WINAPI HeapReAlloc(HANDLE, DWORD, void *, UINT_PTR);
+IMPORT BOOL WINAPI HeapFree(HANDLE, DWORD, void *);
+/* user32 */
+IMPORT int WINAPI ReleaseDC(HWND, HDC);
+
+#define GENERIC_READ 0x80000000
+#define GENERIC_WRITE 0x40000000
+#define CREATE_ALWAYS 2
+#define OPEN_EXISTING 3
+#define INVALID_HANDLE ((HANDLE)(LONG_PTR)-1)
+
+int _fltused;
+
+void *memset(void *d, int c, UINT_PTR n) {
+    unsigned char *p = d;
+    while (n--) *p++ = (unsigned char)c;
+    return d;
+}
+
+void *memcpy(void *d, const void *s, UINT_PTR n) {
+    unsigned char *p = d;
+    const unsigned char *q = s;
+    while (n--) *p++ = *q++;
+    return d;
+}
+
+/* The test pictures, made by the build script: a 16x16 picture of four
+ * 8x8 quadrants, red, green / blue, white, as png (with a half
+ * transparent top-left pixel), bmp (24-bit) and jpeg. */
+#include "gdip_images.h"
+
+/* ── Checks ── */
+
+static int failed, first_failed, checks;
+
+static void check(int ok) {
+    checks++;
+    if (!ok) {
+        failed++;
+        if (!first_failed) first_failed = checks;
+    }
+}
+
+static int near(DWORD a, DWORD b, int tolerance) {
+    for (int shift = 0; shift < 32; shift += 8) {
+        int x = (int)(a >> shift & 0xFF), y = (int)(b >> shift & 0xFF);
+        if (x - y > tolerance || y - x > tolerance) return 0;
+    }
+    return 1;
+}
+
+static ARGB pixel(GpImage *bitmap, int x, int y) {
+    ARGB c = 0xDEADBEEF;
+    GdipBitmapGetPixel(bitmap, x, y, &c);
+    return c;
+}
+
+static GpImage *canvas(int w, int h, GpGraphics **g) {
+    GpImage *b = 0;
+    check(GdipCreateBitmapFromScan0(w, h, 0, PixelFormat32bppARGB, 0, &b) == 0);
+    check(GdipGetImageGraphicsContext(b, g) == 0);
+    return b;
+}
+
+static GpBrush *solid(ARGB c) {
+    GpBrush *b = 0;
+    GdipCreateSolidFill(c, &b);
+    return b;
+}
+
+static GpPen *pen(ARGB c, float width) {
+    GpPen *p = 0;
+    GdipCreatePen1(c, width, UnitPixel, &p);
+    return p;
+}
+
+#define RED 0xFFFF0000u
+#define GREEN 0xFF00FF00u
+#define BLUE 0xFF0000FFu
+#define WHITE 0xFFFFFFFFu
+#define BLACK 0xFF000000u
+
+/* ── A COM stream over a growable buffer (as System.Drawing's GPStream
+ * wraps a .NET Stream) ── */
+
+typedef struct Stream Stream;
+typedef struct {
+    long(WINAPI *QueryInterface)(Stream *, const GUID *, void **);
+    DWORD(WINAPI *AddRef)(Stream *);
+    DWORD(WINAPI *Release)(Stream *);
+    long(WINAPI *Read)(Stream *, void *, DWORD, DWORD *);
+    long(WINAPI *Write)(Stream *, const void *, DWORD, DWORD *);
+    long(WINAPI *Seek)(Stream *, long long, DWORD, unsigned long long *);
+    long(WINAPI *SetSize)(Stream *, unsigned long long);
+    long(WINAPI *CopyTo)(Stream *, void *, unsigned long long, void *, void *);
+    long(WINAPI *Commit)(Stream *, DWORD);
+    long(WINAPI *Revert)(Stream *);
+    long(WINAPI *LockRegion)(Stream *, unsigned long long, unsigned long long, DWORD);
+    long(WINAPI *UnlockRegion)(Stream *, unsigned long long, unsigned long long, DWORD);
+    long(WINAPI *Stat)(Stream *, void *, DWORD);
+    long(WINAPI *Clone)(Stream *, Stream **);
+} StreamVtbl;
+struct Stream {
+    const StreamVtbl *vtbl;
+    BYTE *data;
+    DWORD size, capacity, position, refs;
+};
+
+static long WINAPI s_query(Stream *s, const GUID *iid, void **out) {
+    (void)iid;
+    *out = s;
+    s->refs++;
+    return 0;
+}
+static DWORD WINAPI s_addref(Stream *s) { return ++s->refs; }
+static DWORD WINAPI s_release(Stream *s) { return --s->refs; }
+static long WINAPI s_read(Stream *s, void *buffer, DWORD count, DWORD *done) {
+    DWORD left = s->size - s->position;
+    if (count > left) count = left;
+    memcpy(buffer, s->data + s->position, count);
+    s->position += count;
+    if (done) *done = count;
+    return count ? 0 : 1;
+}
+static long WINAPI s_write(Stream *s, const void *buffer, DWORD count, DWORD *done) {
+    if (s->position + count > s->capacity) {
+        DWORD capacity = (s->position + count) * 2;
+        BYTE *data = s->data ? HeapReAlloc(GetProcessHeap(), 0, s->data, capacity) : HeapAlloc(GetProcessHeap(), 0, capacity);
+        if (!data) return 0x8007000E;
+        s->data = data;
+        s->capacity = capacity;
+    }
+    memcpy(s->data + s->position, buffer, count);
+    s->position += count;
+    if (s->position > s->size) s->size = s->position;
+    if (done) *done = count;
+    return 0;
+}
+static long WINAPI s_seek(Stream *s, long long move, DWORD origin, unsigned long long *to) {
+    long long base = origin == 0 ? 0 : origin == 1 ? s->position : s->size;
+    s->position = (DWORD)(base + move);
+    if (to) *to = s->position;
+    return 0;
+}
+static long WINAPI s_setsize(Stream *s, unsigned long long size) {
+    (void)s;
+    (void)size;
+    return 0;
+}
+static long WINAPI s_copyto(Stream *s, void *a, unsigned long long b, void *c, void *d) {
+    (void)s, (void)a, (void)b, (void)c, (void)d;
+    return 0x80004001;
+}
+static long WINAPI s_commit(Stream *s, DWORD f) {
+    (void)s, (void)f;
+    return 0;
+}
+static long WINAPI s_revert(Stream *s) {
+    (void)s;
+    return 0;
+}
+static long WINAPI s_lock(Stream *s, unsigned long long a, unsigned long long b, DWORD c) {
+    (void)s, (void)a, (void)b, (void)c;
+    return 0x80030001;
+}
+/* STATSTG: the name, the type, then the size (at 8 on 32-bit, 16 on
+ * 64-bit). */
+static long WINAPI s_stat(Stream *s, void *stat, DWORD flags) {
+    (void)flags;
+    memset(stat, 0, sizeof(void *) == 8 ? 80 : 72);
+    *(unsigned long long *)((BYTE *)stat + (sizeof(void *) == 8 ? 16 : 8)) = s->size;
+    return 0;
+}
+static long WINAPI s_clone(Stream *s, Stream **out) {
+    (void)s;
+    *out = 0;
+    return 0x80004001;
+}
+static const StreamVtbl stream_vtbl = {s_query, s_addref, s_release, s_read,   s_write, s_seek, s_setsize,
+                                       s_copyto, s_commit, s_revert, s_lock, s_lock,  s_stat, s_clone};
+
+/* ── Files ── */
+
+static WCHAR temp[260];
+
+static const WCHAR *temp_file(const WCHAR *name) {
+    static WCHAR path[2][300];
+    static int which;
+    WCHAR *p = path[which ^= 1];
+    DWORD n = GetTempPathW(260, temp);
+    int i = 0;
+    for (DWORD k = 0; k < n && k < 260; k++) p[i++] = temp[k];
+    for (int k = 0; name[k]; k++) p[i++] = name[k];
+    p[i] = 0;
+    return p;
+}
+
+static int write_file(const WCHAR *path, const BYTE *data, DWORD size) {
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+    if (f == INVALID_HANDLE) return 0;
+    DWORD done = 0;
+    WriteFile(f, data, size, &done, 0);
+    CloseHandle(f);
+    return done == size;
+}
+
+static DWORD read_file(const WCHAR *path, BYTE *data, DWORD size) {
+    HANDLE f = CreateFileW(path, GENERIC_READ, 0, 0, OPEN_EXISTING, 0, 0);
+    if (f == INVALID_HANDLE) return 0;
+    DWORD done = 0;
+    ReadFile(f, data, size, &done, 0);
+    CloseHandle(f);
+    return done;
+}
+
+static int find_encoder(const WCHAR *mime, GUID *clsid) {
+    UINT count = 0, size = 0;
+    if (GdipGetImageEncodersSize(&count, &size) != 0 || !count) return 0;
+    ImageCodecInfo *codecs = HeapAlloc(GetProcessHeap(), 0, size);
+    int found = 0;
+    if (GdipGetImageEncoders(count, size, codecs) == 0) {
+        for (UINT i = 0; i < count && !found; i++) {
+            const WCHAR *m = codecs[i].MimeType;
+            int k = 0;
+            while (m[k] && m[k] == mime[k]) k++;
+            if (!m[k] && !mime[k]) {
+                *clsid = codecs[i].Clsid;
+                found = 1;
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, codecs);
+    return found;
+}
+
+/* ── The checks ── */
+
+/* A picture of the four quadrants: red, green / blue, white. */
+static void check_quadrants(GpImage *image, int tolerance, int alpha_corner) {
+    UINT w = 0, h = 0;
+    GdipGetImageWidth(image, &w);
+    GdipGetImageHeight(image, &h);
+    check(w == 16 && h == 16);
+    check(near(pixel(image, 4, 4), RED, tolerance));
+    check(near(pixel(image, 12, 4), GREEN, tolerance));
+    check(near(pixel(image, 4, 12), BLUE, tolerance));
+    check(near(pixel(image, 12, 12), WHITE, tolerance));
+    if (alpha_corner) check(pixel(image, 0, 0) == 0x80FF0000u);
+}
+
+static void images(void) {
+    GpImage *png = 0, *bmp = 0, *jpeg = 0;
+    /* From a file. */
+    const WCHAR *path = temp_file(L"gdip-test.png");
+    check(write_file(path, png_data, sizeof png_data));
+    check(GdipCreateBitmapFromFile(path, &png) == 0);
+    if (png) check_quadrants(png, 0, 1);
+    int format = 0;
+    GdipGetImagePixelFormat(png, &format);
+    check(format == PixelFormat32bppARGB);
+    GUID raw;
+    GdipGetImageRawFormat(png, &raw);
+    check(raw.Data1 == 0xb96b3caf); /* ImageFormatPNG */
+    check(GdipLoadImageFromFile(L"Z:\\no\\such\\file.png", &bmp) != 0);
+    /* From a stream. */
+    Stream stream = {&stream_vtbl, (BYTE *)bmp_data, sizeof bmp_data, sizeof bmp_data, 0, 1};
+    bmp = 0;
+    check(GdipCreateBitmapFromStream(&stream, &bmp) == 0);
+    if (bmp) check_quadrants(bmp, 0, 0);
+    GdipGetImagePixelFormat(bmp, &format);
+    check(format == PixelFormat24bppRGB);
+    Stream jstream = {&stream_vtbl, (BYTE *)jpeg_data, sizeof jpeg_data, sizeof jpeg_data, 0, 1};
+    check(GdipLoadImageFromStream(&jstream, &jpeg) == 0);
+    if (jpeg) check_quadrants(jpeg, 24, 0);
+
+    /* Drawn scaled: nearest neighbour gives blocks; bilinear blends. */
+    GpGraphics *g;
+    GpImage *c = canvas(64, 64, &g);
+    GdipSetInterpolationMode(g, InterpolationModeNearestNeighbor);
+    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+    GdipDrawImageRectI(g, bmp, 0, 0, 64, 64);
+    check(pixel(c, 1, 1) == RED && pixel(c, 31, 31) == RED && pixel(c, 32, 31) == GREEN);
+    check(pixel(c, 31, 32) == BLUE && pixel(c, 63, 63) == WHITE);
+    GdipSetInterpolationMode(g, InterpolationModeBilinear);
+    GdipGraphicsClear(g, 0);
+    GdipDrawImageRectI(g, bmp, 0, 0, 64, 64);
+    ARGB mid = pixel(c, 32, 10);
+    check(pixel(c, 10, 10) == RED && (mid >> 16 & 0xFF) > 0x40 && (mid >> 8 & 0xFF) > 0x40);
+    /* At its own size, and a part of it. */
+    GdipGraphicsClear(g, 0);
+    GdipDrawImageI(g, png, 40, 40);
+    check(pixel(c, 44, 44) == RED && pixel(c, 52, 52) == WHITE && pixel(c, 56, 56) == 0);
+    GdipDrawImageRectRectI(g, bmp, 0, 0, 4, 4, 8, 8, 8, 8, UnitPixel, 0, 0, 0);
+    check(pixel(c, 2, 2) == WHITE);
+    /* A colour key makes white transparent. */
+    GpImageAttributes *attributes;
+    GdipCreateImageAttributes(&attributes);
+    GdipSetImageAttributesColorKeys(attributes, 0, 1, WHITE, WHITE);
+    GdipGraphicsClear(g, 0);
+    GdipDrawImageRectRectI(g, bmp, 0, 0, 16, 16, 0, 0, 16, 16, UnitPixel, attributes, 0, 0);
+    check(pixel(c, 12, 12) == 0 && pixel(c, 4, 4) == RED);
+    GdipDisposeImageAttributes(attributes);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+
+    /* LockBits: read 24-bit rows, write 32-bit ones. */
+    BitmapData data;
+    Rect r = {8, 0, 8, 8};
+    check(GdipBitmapLockBits(bmp, &r, ImageLockModeRead, PixelFormat24bppRGB, &data) == 0);
+    check(data.Width == 8 && data.Height == 8 && data.Stride >= 24);
+    BYTE *row = data.Scan0;
+    check(row[0] == 0 && row[1] == 0xFF && row[2] == 0); /* green, as BGR */
+    check(GdipBitmapLockBits(bmp, &r, ImageLockModeRead, PixelFormat24bppRGB, &data) != 0); /* already locked */
+    GdipBitmapUnlockBits(bmp, &data);
+    check(GdipBitmapLockBits(bmp, 0, ImageLockModeWrite | ImageLockModeRead, PixelFormat32bppARGB, &data) == 0);
+    DWORD *pixels = data.Scan0;
+    check(pixels[0] == RED && pixels[15 * (data.Stride / 4) + 15] == WHITE);
+    pixels[1] = 0xFF123456;
+    GdipBitmapUnlockBits(bmp, &data);
+    check(pixel(bmp, 1, 0) == 0xFF123456);
+    /* A bitmap over this program's memory. */
+    static DWORD mine[4 * 4];
+    GpImage *over = 0;
+    check(GdipCreateBitmapFromScan0(4, 4, 16, PixelFormat32bppARGB, (BYTE *)mine, &over) == 0);
+    GdipGetImageGraphicsContext(over, &g);
+    GpBrush *blue = solid(BLUE);
+    GdipFillRectangleI(g, blue, 1, 1, 2, 2);
+    check(mine[5] == BLUE && mine[0] == 0);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(over);
+
+    /* Saved as PNG to a file and to a stream, and read back. */
+    GUID png_encoder;
+    check(find_encoder(L"image/png", &png_encoder));
+    const WCHAR *saved = temp_file(L"gdip-saved.png");
+    check(GdipSaveImageToFile(png, saved, &png_encoder, 0) == 0);
+    GpImage *again = 0;
+    check(GdipLoadImageFromFile(saved, &again) == 0);
+    if (again) check_quadrants(again, 0, 1);
+    GdipDisposeImage(again);
+    static BYTE file[4096];
+    DWORD size = read_file(saved, file, sizeof file);
+    check(size > 8 && file[1] == 'P' && file[2] == 'N' && file[3] == 'G');
+    DeleteFileW(saved);
+    DeleteFileW(path);
+    Stream out = {&stream_vtbl, 0, 0, 0, 0, 1};
+    check(GdipSaveImageToStream(bmp, &out, &png_encoder, 0) == 0);
+    check(out.size > 8 && out.data[1] == 'P');
+    out.position = 0;
+    again = 0;
+    check(GdipLoadImageFromStream(&out, &again) == 0);
+    if (again) check(pixel(again, 1, 0) == 0xFF123456 && pixel(again, 12, 12) == WHITE);
+    GdipDisposeImage(again);
+    if (out.data) HeapFree(GetProcessHeap(), 0, out.data);
+    GdipDeleteBrush(blue);
+    GdipDisposeImage(png);
+    GdipDisposeImage(bmp);
+    GdipDisposeImage(jpeg);
+}
+
+static void shapes(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(120, 120, &g);
+    GpBrush *red = solid(RED), *blue = solid(BLUE);
+    /* A rectangle covers its pixels and no more. */
+    GdipFillRectangleI(g, red, 10, 10, 20, 20);
+    check(pixel(c, 10, 10) == RED && pixel(c, 29, 29) == RED);
+    check(pixel(c, 30, 29) == 0 && pixel(c, 9, 10) == 0);
+    /* Antialiased: an ellipse's edge is partly covered. */
+    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    GdipFillEllipseI(g, blue, 40, 0, 60, 60);
+    ARGB edge = pixel(c, 70, 0);
+    check(pixel(c, 70, 30) == BLUE && pixel(c, 41, 1) == 0);
+    check((edge >> 24) > 0x10 && (edge >> 24) < 0xF0);
+    /* Aliased: only whole pixels. */
+    GdipSetSmoothingMode(g, SmoothingModeNone);
+    GdipGraphicsClear(g, 0);
+    GdipFillEllipseI(g, blue, 40, 0, 60, 60);
+    int partial = 0;
+    for (int x = 40; x < 100; x++) {
+        DWORD a = pixel(c, x, 5) >> 24;
+        if (a != 0 && a != 0xFF) partial++;
+    }
+    check(partial == 0 && pixel(c, 70, 30) == BLUE);
+    /* A pie: the quarter from 0 to 90 degrees, clockwise (down). */
+    GdipGraphicsClear(g, 0);
+    GdipFillPieI(g, red, 0, 0, 100, 100, 0.0f, 90.0f);
+    check(pixel(c, 70, 70) == RED && pixel(c, 30, 70) == 0 && pixel(c, 70, 30) == 0);
+    /* A polygon by its fill mode: a pentagram's middle is empty when
+     * alternate, filled when winding. */
+    static const POINT star[5] = {{50, 0}, {79, 90}, {2, 34}, {98, 34}, {21, 90}};
+    GdipGraphicsClear(g, 0);
+    GdipFillPolygonI(g, red, star, 5, FillModeAlternate);
+    check(pixel(c, 50, 50) == 0 && pixel(c, 50, 10) == RED);
+    GdipFillPolygonI(g, red, star, 5, FillModeWinding);
+    check(pixel(c, 50, 50) == RED);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+    GdipDeleteBrush(red);
+    GdipDeleteBrush(blue);
+}
+
+static void pens(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(120, 120, &g);
+    /* Widths: 1 pixel, then 5 about the line. */
+    GpPen *thin = pen(BLUE, 1.0f), *thick = pen(RED, 5.0f);
+    GdipDrawLineI(g, thin, 10, 5, 100, 5);
+    check(pixel(c, 50, 5) == BLUE && pixel(c, 50, 4) == 0 && pixel(c, 50, 6) == 0);
+    check(pixel(c, 11, 5) == BLUE && pixel(c, 99, 5) == BLUE);
+    GdipDrawLineI(g, thick, 10, 20, 100, 20);
+    check(pixel(c, 50, 18) == RED && pixel(c, 50, 22) == RED && pixel(c, 50, 24) == 0 && pixel(c, 50, 16) == 0);
+    /* An outline includes both edges. */
+    GdipDrawRectangleI(g, thin, 10, 30, 20, 20);
+    check(pixel(c, 10, 40) == BLUE && pixel(c, 30, 40) == BLUE && pixel(c, 20, 50) == BLUE && pixel(c, 20, 40) == 0);
+    /* Dashes: 3 widths on, 1 off. */
+    GpPen *dash = pen(BLUE, 2.0f);
+    GdipSetPenDashStyle(dash, DashStyleDash);
+    GdipDrawLineI(g, dash, 40, 60, 110, 60);
+    check(pixel(c, 42, 60) == BLUE && pixel(c, 47, 60) == 0 && pixel(c, 49, 60) == BLUE);
+    /* Caps: square ones reach half the width past the ends; round too. */
+    GpPen *capped = pen(RED, 8.0f);
+    GdipSetPenLineCap197819(capped, LineCapSquare, LineCapRound, 0);
+    GdipDrawLineI(g, capped, 50, 80, 80, 80);
+    check(pixel(c, 47, 80) == RED && pixel(c, 44, 80) == 0);
+    check(pixel(c, 83, 80) == RED && pixel(c, 83, 77) == 0);
+    /* Joins: a miter fills the corner, a bevel cuts it. */
+    static const POINT corner[3] = {{10, 70}, {30, 70}, {30, 90}};
+    GpPen *join = pen(BLUE, 8.0f);
+    GdipSetPenLineJoin(join, LineJoinMiter);
+    GdipDrawLinesI(g, join, corner, 3);
+    check(pixel(c, 33, 67) == BLUE);
+    GdipGraphicsClear(g, 0);
+    GdipSetPenLineJoin(join, LineJoinBevel);
+    GdipDrawLinesI(g, join, corner, 3);
+    check(pixel(c, 33, 67) == 0 && pixel(c, 30, 70) == BLUE);
+    /* Arcs and Béziers. */
+    GdipGraphicsClear(g, 0);
+    GdipDrawArcI(g, thin, 0, 0, 100, 100, 180.0f, 90.0f);
+    check(pixel(c, 0, 45) == BLUE && pixel(c, 45, 0) == BLUE && pixel(c, 99, 50) == 0);
+    GdipDrawBezierI(g, thin, 10, 110, 40, 80, 70, 80, 100, 110);
+    check(pixel(c, 11, 109) == BLUE || pixel(c, 11, 110) == BLUE);
+    GdipDeletePen(thin);
+    GdipDeletePen(thick);
+    GdipDeletePen(dash);
+    GdipDeletePen(capped);
+    GdipDeletePen(join);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+}
+
+static void brushes(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(100, 60, &g);
+    /* Red to blue, left to right. */
+    Rect across = {0, 0, 100, 10};
+    GpBrush *gradient;
+    check(GdipCreateLineBrushFromRectI(&across, RED, BLUE, LinearGradientModeHorizontal, WrapModeTile, &gradient) == 0);
+    GdipFillRectangleI(g, gradient, 0, 0, 100, 10);
+    check(near(pixel(c, 0, 5), RED, 6) && near(pixel(c, 99, 5), BLUE, 6));
+    check(near(pixel(c, 50, 5), 0xFF7F007F, 8));
+    /* Between two points, vertical, tiled past them. */
+    POINT a = {0, 10}, b = {0, 20};
+    GpBrush *stripes;
+    GdipCreateLineBrushI(&a, &b, BLACK, WHITE, WrapModeTile, &stripes);
+    GdipFillRectangleI(g, stripes, 0, 10, 10, 20);
+    ARGB p11 = pixel(c, 5, 11), p18 = pixel(c, 5, 18), p21 = pixel(c, 5, 21);
+    check((p11 & 0xFF) < 64 && (p18 & 0xFF) > 190 && (p21 & 0xFF) < 64 && p11 >> 24 == 0xFF);
+    /* A cross hatch: in each 8x8 cell, a row and a column. */
+    GpBrush *hatch;
+    GdipCreateHatchBrush(HatchStyleCross, BLACK, WHITE, &hatch);
+    GdipFillRectangleI(g, hatch, 16, 16, 16, 16);
+    int fore = 0;
+    for (int y = 16; y < 24; y++)
+        for (int x = 16; x < 24; x++) fore += pixel(c, x, y) == BLACK;
+    check(fore == 15);
+    check(pixel(c, 20, 20) == WHITE || pixel(c, 20, 20) == BLACK);
+    /* A texture: a 2x1 red and blue picture, tiled. */
+    GpImage *tile;
+    GdipCreateBitmapFromScan0(2, 1, 0, PixelFormat32bppARGB, 0, &tile);
+    GdipBitmapSetPixel(tile, 0, 0, RED);
+    GdipBitmapSetPixel(tile, 1, 0, BLUE);
+    GpBrush *texture;
+    check(GdipCreateTexture(tile, WrapModeTile, &texture) == 0);
+    GdipFillRectangleI(g, texture, 40, 40, 10, 10);
+    check(pixel(c, 40, 45) == RED && pixel(c, 41, 45) == BLUE && pixel(c, 42, 45) == RED);
+    /* Half transparent over opaque: blended. */
+    GpBrush *pink = solid(0x80FF0000);
+    GdipFillRectangleI(g, solid(WHITE), 60, 40, 10, 10);
+    GdipFillRectangleI(g, pink, 60, 40, 10, 10);
+    check(near(pixel(c, 65, 45), 0xFFFF7F7F, 2));
+    GdipDeleteBrush(gradient);
+    GdipDeleteBrush(stripes);
+    GdipDeleteBrush(hatch);
+    GdipDeleteBrush(texture);
+    GdipDeleteBrush(pink);
+    GdipDisposeImage(tile);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+}
+
+static void paths_and_regions(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(120, 120, &g);
+    GpBrush *red = solid(RED);
+    /* A line, a Bézier, an arc, closed. */
+    GpPath *path;
+    GdipCreatePath(FillModeAlternate, &path);
+    GdipAddPathLineI(path, 10, 10, 60, 10);
+    GdipAddPathBezierI(path, 60, 10, 90, 10, 90, 60, 60, 60);
+    GdipAddPathArcI(path, 10, 40, 40, 40, 90.0f, 90.0f);
+    GdipClosePathFigure(path);
+    int count = 0;
+    GdipGetPointCount(path, &count);
+    check(count == 2 + 3 + 4);
+    GdipFillPath(g, red, path);
+    check(pixel(c, 40, 30) == RED && pixel(c, 75, 35) == RED && pixel(c, 95, 35) == 0);
+    Rect bounds;
+    GdipGetPathWorldBoundsI(path, &bounds, 0, 0);
+    check(bounds.X == 10 && bounds.Y == 10 && bounds.Width == 80 && bounds.Height == 70); /* control points too */
+    /* Drawn: an outline only. */
+    GpPen *blue = pen(BLUE, 3.0f);
+    GdipGraphicsClear(g, 0);
+    GdipDrawPath(g, blue, path);
+    check(pixel(c, 30, 10) == BLUE && pixel(c, 40, 30) == 0);
+    /* Widened: the outline's area. */
+    GpPath *line;
+    GdipCreatePath(FillModeAlternate, &line);
+    GdipAddPathLineI(line, 0, 50, 100, 50);
+    GpPen *wide = pen(BLACK, 10.0f);
+    check(GdipWidenPath(line, wide, 0, 0.25f) == 0);
+    BOOL in = 0, out = 1;
+    GdipIsVisiblePathPointI(line, 50, 54, 0, &in);
+    GdipIsVisiblePathPointI(line, 50, 56, 0, &out);
+    check(in && !out);
+
+    /* Regions: two rectangles, a hole, an ellipse. */
+    Rect left = {0, 0, 40, 40}, right = {60, 0, 40, 40}, hole = {10, 10, 10, 10};
+    GpRegion *region;
+    GdipCreateRegionRectI(&left, &region);
+    GdipCombineRegionRectI(region, &right, CombineModeUnion);
+    GdipCombineRegionRectI(region, &hole, CombineModeExclude);
+    BOOL v1 = 0, v2 = 1, v3 = 1;
+    GdipIsVisibleRegionPointI(region, 70, 20, 0, &v1);
+    GdipIsVisibleRegionPointI(region, 50, 20, 0, &v2);
+    GdipIsVisibleRegionPointI(region, 15, 15, 0, &v3);
+    check(v1 && !v2 && !v3);
+    Rect rb;
+    GdipGetRegionBoundsI(region, g, &rb);
+    check(rb.X == 0 && rb.Y == 0 && rb.Width == 100 && rb.Height == 40);
+    /* As the clip. */
+    GdipGraphicsClear(g, 0);
+    GdipSetClipRegion(g, region, CombineModeReplace);
+    GdipFillRectangleI(g, red, 0, 0, 120, 120);
+    check(pixel(c, 5, 5) == RED && pixel(c, 15, 15) == 0 && pixel(c, 50, 5) == 0 && pixel(c, 70, 5) == RED);
+    check(pixel(c, 5, 50) == 0);
+    Rect clip;
+    GdipGetClipBoundsI(g, &clip);
+    check(clip.X == 0 && clip.Width == 100 && clip.Height == 40);
+    /* A path region: a circle, intersected with the clip. */
+    GpPath *circle;
+    GdipCreatePath(FillModeAlternate, &circle);
+    GdipAddPathEllipseI(circle, 0, 0, 120, 120);
+    GdipGraphicsClear(g, 0);
+    GdipSetClipPath(g, circle, CombineModeReplace);
+    GdipSetClipRectI(g, 0, 60, 120, 60, CombineModeIntersect);
+    GdipFillRectangleI(g, red, 0, 0, 120, 120);
+    check(pixel(c, 60, 100) == RED && pixel(c, 60, 30) == 0 && pixel(c, 3, 117) == 0);
+    GdipResetClip(g);
+    /* Filling a region. */
+    GpRegion *disc;
+    GdipCreateRegionPath(circle, &disc);
+    GdipCombineRegionRectI(disc, &left, CombineModeXor);
+    GdipGraphicsClear(g, 0);
+    GdipFillRegion(g, red, disc);
+    check(pixel(c, 60, 60) == RED && pixel(c, 30, 30) == 0 && pixel(c, 2, 2) == RED);
+    GdipDeleteRegion(region);
+    GdipDeleteRegion(disc);
+    GdipDeletePath(path);
+    GdipDeletePath(line);
+    GdipDeletePath(circle);
+    GdipDeletePen(blue);
+    GdipDeletePen(wide);
+    GdipDeleteBrush(red);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+}
+
+static void transforms(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(120, 120, &g);
+    GpBrush *red = solid(RED), *blue = solid(BLUE);
+    /* Scaled, then moved: (0,0,10,10) lands on (50,10)-(70,30). */
+    GdipTranslateWorldTransform(g, 50.0f, 10.0f, MatrixOrderPrepend);
+    GdipScaleWorldTransform(g, 2.0f, 2.0f, MatrixOrderPrepend);
+    GdipFillRectangleI(g, red, 0, 0, 10, 10);
+    check(pixel(c, 50, 10) == RED && pixel(c, 69, 29) == RED && pixel(c, 70, 30) == 0);
+    PointF p[2] = {{0, 0}, {10, 0}};
+    GdipTransformPoints(g, 2 /* device */, 0 /* world */, p, 2);
+    check(p[1].X == 70.0f && p[1].Y == 10.0f);
+    /* Turned a quarter, clockwise, about (20, 60). */
+    GdipResetWorldTransform(g);
+    GdipTranslateWorldTransform(g, 20.0f, 60.0f, MatrixOrderPrepend);
+    GdipRotateWorldTransform(g, 90.0f, MatrixOrderPrepend);
+    GdipFillRectangleI(g, blue, 0, 0, 30, 4);
+    check(pixel(c, 18, 80) == BLUE && pixel(c, 40, 61) == 0);
+    /* Saved and restored. */
+    UINT state;
+    GdipSaveGraphics(g, &state);
+    GdipResetWorldTransform(g);
+    GdipRestoreGraphics(g, state);
+    GdipGraphicsClear(g, 0);
+    GdipFillRectangleI(g, blue, 0, 0, 30, 4);
+    check(pixel(c, 18, 80) == BLUE);
+    /* Page units: 72 points are an inch, 96 pixels; a millimetre at
+     * scale 10 is 37.8 pixels. */
+    GdipResetWorldTransform(g);
+    GdipGraphicsClear(g, 0);
+    GdipSetPageUnit(g, UnitPoint);
+    GdipFillRectangle(g, red, 0.0f, 0.0f, 72.0f, 36.0f);
+    check(pixel(c, 95, 47) == RED && pixel(c, 96, 47) == 0 && pixel(c, 95, 48) == 0);
+    GdipSetPageUnit(g, UnitInch);
+    GdipSetPageScale(g, 0.5f);
+    GdipFillRectangle(g, blue, 0.0f, 2.0f, 1.0f, 0.25f);
+    check(pixel(c, 47, 100) == BLUE && pixel(c, 48, 100) == 0);
+    GdipSetPageUnit(g, UnitMillimeter);
+    GdipSetPageScale(g, 10.0f);
+    GdipGraphicsClear(g, 0);
+    GdipFillRectangle(g, red, 0.0f, 0.0f, 1.0f, 1.0f);
+    check(pixel(c, 37, 37) == RED && pixel(c, 38, 10) == 0);
+    GdipDeleteBrush(red);
+    GdipDeleteBrush(blue);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+}
+
+static int ink_outside(GpImage *c, int w, int h, RectF box, int *ink, int *partial) {
+    int outside = 0;
+    *ink = *partial = 0;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            DWORD a = pixel(c, x, y) >> 24;
+            if (a && a != 0xFF) (*partial)++;
+            if (a > 0x80) {
+                (*ink)++;
+                if (x < box.X - 1 || x > box.X + box.Width + 1 || y < box.Y - 1 || y > box.Y + box.Height + 1)
+                    outside++;
+            }
+        }
+    return outside;
+}
+
+static void text(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(200, 80, &g);
+    GpFontFamily *family = 0;
+    check(GdipCreateFontFamilyFromName(L"Arial", 0, &family) == 0);
+    GpFont *font = 0;
+    check(GdipCreateFont(family, 20.0f, FontStyleRegular, UnitPixel, &font) == 0);
+    float height = 0;
+    GdipGetFontHeight(font, g, &height);
+    check(height > 21.0f && height < 25.0f); /* Arial: 20 * 2355 / 2048 = 23 */
+    RectF at = {10, 10, 0, 0}, box;
+    int fitted = 0, lines = 0;
+    check(GdipMeasureString(g, L"Hello", -1, font, &at, 0, &box, &fitted, &lines) == 0);
+    check(fitted == 5 && lines == 1);
+    check(box.X == 10.0f && box.Width > 45.0f && box.Width < 70.0f && box.Height > 21.0f && box.Height < 25.0f);
+    /* Drawn antialiased: inside the box, with soft edges. */
+    GpBrush *black = solid(BLACK);
+    GdipSetTextRenderingHint(g, TextRenderingHintAntiAlias);
+    GdipDrawString(g, L"Hello", -1, font, &at, 0, black);
+    int ink, partial;
+    check(ink_outside(c, 200, 80, box, &ink, &partial) == 0);
+    check(ink > 80 && partial > 20);
+    /* One bit per pixel: no soft edges. */
+    GdipGraphicsClear(g, 0);
+    GdipSetTextRenderingHint(g, TextRenderingHintSingleBitPerPixelGridFit);
+    GdipDrawString(g, L"Hello", -1, font, &at, 0, black);
+    check(ink_outside(c, 200, 80, box, &ink, &partial) == 0);
+    check(ink > 80 && partial == 0);
+    /* Centred in a rectangle, both ways. */
+    GpStringFormat *format;
+    GdipCreateStringFormat(0, 0, &format);
+    GdipSetStringFormatAlign(format, StringAlignmentCenter);
+    GdipSetStringFormatLineAlign(format, StringAlignmentCenter);
+    RectF area = {0, 0, 200, 80}, centred;
+    GdipMeasureString(g, L"Hello", 5, font, &area, format, &centred, &fitted, &lines);
+    float cx = centred.X + centred.Width / 2, cy = centred.Y + centred.Height / 2;
+    check(cx > 99.5f && cx < 100.5f && cy > 39.5f && cy < 40.5f);
+    /* Right aligned: ends at the right. */
+    GdipSetStringFormatAlign(format, StringAlignmentFar);
+    RectF right;
+    GdipMeasureString(g, L"Hello", 5, font, &area, format, &right, &fitted, &lines);
+    check(right.X + right.Width > 199.0f && right.X + right.Width < 201.0f);
+    /* Wrapped in a narrow rectangle: lines. */
+    RectF narrow = {0, 0, 60, 200}, wrapped;
+    GdipMeasureString(g, L"Hello there world", -1, font, &narrow, 0, &wrapped, &fitted, &lines);
+    check(lines == 3 && fitted == 17 && wrapped.Width <= 60.0f);
+    /* The typographic format has no margins: narrower. */
+    GpStringFormat *typographic;
+    GdipStringFormatGetGenericTypographic(&typographic);
+    RectF tight;
+    GdipMeasureString(g, L"Hello", 5, font, &at, typographic, &tight, &fitted, &lines);
+    check(tight.Width < box.Width - 4.0f && tight.Width > box.Width - 10.0f);
+    /* A character's range: 'e' lies between 'H' and the end. */
+    CharacterRange range = {1, 1};
+    GdipSetStringFormatAlign(format, 0);
+    GdipSetStringFormatLineAlign(format, 0);
+    GdipSetStringFormatMeasurableCharacterRanges(format, 1, &range);
+    GpRegion *region;
+    GdipCreateRegion(&region);
+    check(GdipMeasureCharacterRanges(g, L"Hello", 5, font, &area, format, 1, &region) == 0);
+    RectF e;
+    GdipGetRegionBounds(region, g, &e);
+    check(e.X > 10.0f && e.X < 20.0f && e.Width > 8.0f && e.Width < 14.0f);
+    /* Bold is wider. */
+    GpFont *bold;
+    GdipCreateFont(family, 20.0f, FontStyleBold, UnitPixel, &bold);
+    RectF wider;
+    GdipMeasureString(g, L"Hello", 5, bold, &at, 0, &wider, &fitted, &lines);
+    check(wider.Width > box.Width);
+    /* Points: 15 points are 20 pixels. */
+    GpFont *points;
+    GdipCreateFont(family, 15.0f, FontStyleRegular, UnitPoint, &points);
+    RectF same;
+    GdipMeasureString(g, L"Hello", 5, points, &at, 0, &same, &fitted, &lines);
+    check(same.Width > box.Width - 0.5f && same.Width < box.Width + 0.5f);
+    GdipDeleteRegion(region);
+    GdipDeleteStringFormat(format);
+    GdipDeleteFont(font);
+    GdipDeleteFont(bold);
+    GdipDeleteFont(points);
+    GdipDeleteFontFamily(family);
+    GdipDeleteBrush(black);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+}
+
+/* ── The window: a scene for a test to compare ── */
+
+static GpImage *picture;
+
+/* Client coordinates (tests/gdiplus_vm.rs checks them):
+ *   (10,10)-(90,70)    red rectangle
+ *   (110,10)-(190,70)  blue ellipse, antialiased
+ *   (10,90)-(190,110)  red to blue gradient, left to right
+ *   (10,130)-(74,194)  the picture, 4x, nearest neighbour
+ *   (100,130)-(180,170) "OTW" in black, 28 px Arial, antialiased
+ *   (220,10)-(300,90)  a green square turned 45 degrees about (260,50)
+ *   (220,110)-(300,190) a hatch clipped to a circle */
+static void scene(HWND h) {
+    HDC dc = GetDC(h);
+    GpGraphics *g;
+    if (GdipCreateFromHDC(dc, &g) != 0) {
+        ReleaseDC(h, dc);
+        return;
+    }
+    GdipGraphicsClear(g, WHITE);
+    GpBrush *red = solid(RED), *blue = solid(BLUE), *green = solid(GREEN), *black = solid(BLACK);
+    GdipFillRectangleI(g, red, 10, 10, 80, 60);
+    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    GdipFillEllipseI(g, blue, 110, 10, 80, 60);
+    GdipSetSmoothingMode(g, SmoothingModeNone);
+    Rect across = {10, 90, 180, 20};
+    GpBrush *gradient;
+    GdipCreateLineBrushFromRectI(&across, RED, BLUE, LinearGradientModeHorizontal, WrapModeTile, &gradient);
+    GdipFillRectangleI(g, gradient, 10, 90, 180, 20);
+    GdipSetInterpolationMode(g, InterpolationModeNearestNeighbor);
+    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+    if (picture) GdipDrawImageRectI(g, picture, 10, 130, 64, 64);
+    GdipSetPixelOffsetMode(g, 0);
+    GpFontFamily *family;
+    GdipCreateFontFamilyFromName(L"Arial", 0, &family);
+    GpFont *font;
+    GdipCreateFont(family, 28.0f, FontStyleRegular, UnitPixel, &font);
+    RectF at = {100, 130, 80, 40};
+    GdipSetTextRenderingHint(g, TextRenderingHintAntiAlias);
+    GdipDrawString(g, L"OTW", -1, font, &at, 0, black);
+    UINT state;
+    GdipSaveGraphics(g, &state);
+    GdipTranslateWorldTransform(g, 260.0f, 50.0f, MatrixOrderPrepend);
+    GdipRotateWorldTransform(g, 45.0f, MatrixOrderPrepend);
+    GdipFillRectangleI(g, green, -28, -28, 56, 56);
+    GdipRestoreGraphics(g, state);
+    GpPath *circle;
+    GdipCreatePath(FillModeAlternate, &circle);
+    GdipAddPathEllipseI(circle, 220, 110, 80, 80);
+    GdipSetClipPath(g, circle, CombineModeReplace);
+    GpBrush *hatch;
+    GdipCreateHatchBrush(HatchStyleCross, BLACK, 0xFFFFFF00, &hatch);
+    GdipFillRectangleI(g, hatch, 200, 100, 120, 120);
+    GdipResetClip(g);
+    GdipDeletePath(circle);
+    GdipDeleteBrush(hatch);
+    GdipDeleteBrush(gradient);
+    GdipDeleteBrush(red);
+    GdipDeleteBrush(blue);
+    GdipDeleteBrush(green);
+    GdipDeleteBrush(black);
+    GdipDeleteFont(font);
+    GdipDeleteFontFamily(family);
+    GdipDeleteGraphics(g);
+    ReleaseDC(h, dc);
+}
+
+static LRESULT WINAPI proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_PAINT) {
+        ValidateRect(h, 0);
+        scene(h);
+        return 0;
+    }
+    if (m == WM_DESTROY) {
+        PostQuitMessage(failed ? first_failed * 100 + (failed > 99 ? 99 : failed) : 0);
+        return 0;
+    }
+    return DefWindowProcA(h, m, w, l);
+}
+
+void start(void) {
+    UINT_PTR token;
+    GdiplusStartupInput input;
+    memset(&input, 0, sizeof input);
+    input.GdiplusVersion = 1;
+    check(GdiplusStartup(&token, &input, 0) == 0);
+    images();
+    shapes();
+    pens();
+    brushes();
+    paths_and_regions();
+    transforms();
+    text();
+    Stream stream = {&stream_vtbl, (BYTE *)bmp_data, sizeof bmp_data, sizeof bmp_data, 0, 1};
+    GdipCreateBitmapFromStream(&stream, &picture);
+
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = proc;
+    wc.hInstance = GetModuleHandleA(0);
+    wc.lpszClassName = "GDIP";
+    RegisterClassA(&wc);
+    HWND window = CreateWindowExA(0, "GDIP", "GDI+", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 20, 4, 340, 260, 0, 0,
+                                  wc.hInstance, 0);
+    scene(window);
+    MSG msg;
+    while (GetMessageA(&msg, 0, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+    GdipDisposeImage(picture);
+    GdiplusShutdown(token);
+    ExitProcess((UINT)msg.wParam);
+}
