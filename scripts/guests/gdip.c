@@ -167,6 +167,28 @@ GDIP GdipSetPenDashStyle(GpPen *, int);
 GDIP GdipSetPenLineJoin(GpPen *, int);
 GDIP GdipSetPenLineCap197819(GpPen *, int, int, int);
 GDIP GdipDeletePen(GpPen *);
+/* Pens: compound bands, alignment, the pen's own transform, anchor and
+ * custom caps; path gradients from paths */
+typedef void GpCustomLineCap;
+#define LineCapSquareAnchor 0x11
+#define LineCapArrowAnchor 0x14
+#define PenAlignmentInset 1
+GDIP GdipSetPenCompoundArray(GpPen *, const float *, int);
+GDIP GdipSetPenMode(GpPen *, int);
+GDIP GdipSetPenStartCap(GpPen *, int);
+GDIP GdipSetPenEndCap(GpPen *, int);
+GDIP GdipScalePenTransform(GpPen *, float, float, int);
+GDIP GdipSetPenCustomStartCap(GpPen *, GpCustomLineCap *);
+GDIP GdipSetPenCustomEndCap(GpPen *, GpCustomLineCap *);
+GDIP GdipCreateAdjustableArrowCap(float, float, BOOL, GpCustomLineCap **);
+GDIP GdipSetAdjustableArrowCapMiddleInset(GpCustomLineCap *, float);
+GDIP GdipCreateCustomLineCap(GpPath *, GpPath *, int, float, GpCustomLineCap **);
+GDIP GdipSetCustomLineCapWidthScale(GpCustomLineCap *, float);
+GDIP GdipGetCustomLineCapBaseInset(GpCustomLineCap *, float *);
+GDIP GdipDeleteCustomLineCap(GpCustomLineCap *);
+GDIP GdipCreatePathGradientFromPath(const GpPath *, GpBrush **);
+GDIP GdipGetPathGradientCenterPoint(GpBrush *, PointF *);
+GDIP GdipSetPathGradientSurroundColorsWithCount(GpBrush *, const ARGB *, int *);
 /* Paths */
 GDIP GdipCreatePath(int, GpPath **);
 GDIP GdipDeletePath(GpPath *);
@@ -672,6 +694,112 @@ static void pens(void) {
     GdipDisposeImage(c);
 }
 
+/* What GDI+ draws with a pen besides its width (#170), at the sizes
+ * Windows gives them (GdipWidenPath's shapes as Wine's tests recorded
+ * them): compound bands, an inset pen, a pen scaled one way, anchor caps,
+ * an adjustable arrow and a custom cap; a path gradient from a path. */
+static void pen_shapes(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(120, 120, &g);
+    /* Compound: 10 wide, bands at 0-30% and 70-100% across: y 15-18 and
+     * 22-25 about y = 20, nothing between. */
+    static const float bands[4] = {0.0f, 0.3f, 0.7f, 1.0f};
+    GpPen *compound = pen(BLUE, 10.0f);
+    check(GdipSetPenCompoundArray(compound, bands, 3) != 0); /* an odd count */
+    check(GdipSetPenCompoundArray(compound, bands, 4) == 0);
+    GdipDrawLineI(g, compound, 5, 20, 35, 20);
+    check(pixel(c, 20, 16) == BLUE && pixel(c, 20, 24) == BLUE);
+    check(pixel(c, 20, 20) == 0 && pixel(c, 20, 13) == 0 && pixel(c, 20, 27) == 0);
+    /* Inset: a 6-wide outline of a square, all inside it. */
+    GdipGraphicsClear(g, 0);
+    GpPen *inset = pen(RED, 6.0f);
+    check(GdipSetPenMode(inset, PenAlignmentInset) == 0);
+    GdipDrawRectangleI(g, inset, 5, 5, 30, 30);
+    check(pixel(c, 20, 6) == RED && pixel(c, 20, 10) == RED && pixel(c, 30, 20) == RED);
+    check(pixel(c, 20, 4) == 0 && pixel(c, 20, 12) == 0 && pixel(c, 36, 20) == 0);
+    /* A pen scaled (1, 4): 8 across a horizontal line, 2 across a
+     * vertical one. */
+    GpPen *scaled = pen(BLUE, 2.0f);
+    check(GdipScalePenTransform(scaled, 1.0f, 4.0f, MatrixOrderPrepend) == 0);
+    GdipDrawLineI(g, scaled, 5, 50, 40, 50);
+    check(pixel(c, 20, 47) == BLUE && pixel(c, 20, 53) == BLUE && pixel(c, 20, 56) == 0);
+    GdipDrawLineI(g, scaled, 60, 5, 60, 55);
+    check(pixel(c, 60, 30) == BLUE && pixel(c, 62, 30) == 0 && pixel(c, 57, 30) == 0);
+    /* A square anchor √2 widths across: 30 wide, x and y 38.8-81.2 about
+     * (60, 60). */
+    GdipGraphicsClear(g, 0);
+    GpPen *square = pen(RED, 30.0f);
+    GdipSetPenEndCap(square, LineCapSquareAnchor);
+    GdipDrawLineI(g, square, 10, 60, 60, 60);
+    check(pixel(c, 81, 60) == RED && pixel(c, 82, 60) == 0);
+    check(pixel(c, 70, 39) == RED && pixel(c, 70, 38) == 0);
+    /* An arrow anchor: tip on the end, 10√3 long, 20 across. */
+    GdipGraphicsClear(g, 0);
+    GpPen *arrow = pen(RED, 10.0f);
+    GdipSetPenEndCap(arrow, LineCapArrowAnchor);
+    GdipDrawLineI(g, arrow, 10, 100, 100, 100);
+    check(pixel(c, 99, 100) == RED && pixel(c, 101, 100) == 0);
+    check(pixel(c, 84, 91) == RED && pixel(c, 84, 89) == 0);
+    /* An adjustable arrow (4, 4, filled, middle inset 1) at both ends of
+     * a 1-wide line: two units a width; the line a width short. */
+    GdipGraphicsClear(g, 0);
+    GpCustomLineCap *adjustable = 0;
+    check(GdipCreateAdjustableArrowCap(4.0f, 4.0f, 1, &adjustable) == 0);
+    float base_inset = 0;
+    GdipGetCustomLineCapBaseInset(adjustable, &base_inset);
+    check(base_inset == 1.0f);
+    GdipSetAdjustableArrowCapMiddleInset(adjustable, 1.0f);
+    GpPen *capped = pen(RED, 1.0f);
+    check(GdipSetPenCustomStartCap(capped, adjustable) == 0 && GdipSetPenCustomEndCap(capped, adjustable) == 0);
+    GdipDrawLineI(g, capped, 5, 10, 25, 10);
+    check(pixel(c, 6, 10) == RED && pixel(c, 12, 7) == RED && pixel(c, 12, 13) == RED);
+    check(pixel(c, 14, 7) == 0 && pixel(c, 4, 10) == 0 && pixel(c, 15, 10) == RED && pixel(c, 18, 7) == RED);
+    /* A custom cap from a fill path: a box two across, one out, at width
+     * scale 2 on a 2-wide line: x 60-64, y 26-34 past (60, 30). */
+    GpPath *box;
+    GdipCreatePath(FillModeAlternate, &box);
+    GdipAddPathRectangleI(box, -1, 0, 2, 1);
+    GpCustomLineCap *custom = 0;
+    check(GdipCreateCustomLineCap(box, 0, LineCapFlat, 0.0f, &custom) == 0);
+    GdipSetCustomLineCapWidthScale(custom, 2.0f);
+    GpPen *boxed = pen(BLUE, 2.0f);
+    GdipSetPenCustomEndCap(boxed, custom);
+    GdipDrawLineI(g, boxed, 40, 30, 60, 30);
+    check(pixel(c, 63, 27) == BLUE && pixel(c, 63, 33) == BLUE && pixel(c, 65, 30) == 0 && pixel(c, 59, 27) == 0);
+    /* A path gradient from an ellipse's path: centred on the mean of its
+     * 13 points (700/13, 25), white there, to black at the curve. */
+    GdipGraphicsClear(g, 0);
+    GpPath *ellipse;
+    GdipCreatePath(FillModeAlternate, &ellipse);
+    GdipAddPathEllipseI(ellipse, 0, 0, 100, 50);
+    GpBrush *gradient = 0;
+    check(GdipCreatePathGradientFromPath(ellipse, &gradient) == 0);
+    PointF center = {0, 0};
+    GdipGetPathGradientCenterPoint(gradient, &center);
+    check(center.X > 53.84f && center.X < 53.85f && center.Y > 24.99f && center.Y < 25.01f);
+    ARGB black = BLACK;
+    int one = 1;
+    GdipSetPathGradientSurroundColorsWithCount(gradient, &black, &one);
+    GdipFillPath(g, gradient, ellipse);
+    check((pixel(c, 54, 25) & 0xFF) > 240 && (pixel(c, 97, 25) & 0xFF) < 40);
+    ARGB mid = pixel(c, 76, 25) & 0xFF;
+    check(mid > 80 && mid < 180 && pixel(c, 2, 2) == 0);
+    GdipDeleteBrush(gradient);
+    GdipDeletePath(ellipse);
+    GdipDeletePath(box);
+    GdipDeleteCustomLineCap(custom);
+    GdipDeleteCustomLineCap(adjustable);
+    GdipDeletePen(compound);
+    GdipDeletePen(inset);
+    GdipDeletePen(scaled);
+    GdipDeletePen(square);
+    GdipDeletePen(arrow);
+    GdipDeletePen(capped);
+    GdipDeletePen(boxed);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+}
+
 static void brushes(void) {
     GpGraphics *g;
     GpImage *c = canvas(100, 60, &g);
@@ -1048,6 +1176,7 @@ void start(void) {
     images();
     shapes();
     pens();
+    pen_shapes();
     brushes();
     paths_and_regions();
     transforms();
