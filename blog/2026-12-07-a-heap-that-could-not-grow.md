@@ -154,6 +154,15 @@ wrote says
 `LastVersion=161.0.1_20261130185826/20261130185826`: Firefox 161.0.1,
 running under OTW, patched by its own updater under OTW.
 
+The same check on the bare-metal kernel, in a QEMU VM with 3 GiB: drive C:
+held Firefox 161.0 and the update, and an elevated Command Prompt ran the
+same command line. The updater finished in under a minute, and its log ends
+with `FINISH PATCH xul.dll`, `succeeded` and `Writing status to file:
+applied`. (From an unelevated Command Prompt it stopped at once with
+`failed: 44`. That is a different bug: removing a lock file that does not
+exist in Program Files said "access denied" where Windows says "not found",
+#162.)
+
 ```mermaid
 sequenceDiagram
     participant U as updater.exe (CRT)
