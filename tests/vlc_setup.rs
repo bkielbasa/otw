@@ -24,6 +24,9 @@ use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
 const SETUP: &str = "vlc-3.0.24-win64.exe";
 
 fn find(name: &str) -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OTW_VLC_SETUP").map(PathBuf::from).filter(|path| path.is_file()) {
+        return Some(path);
+    }
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let found = [root.join(name), root.join("binaries/apps").join(name)].into_iter().find(|path| path.is_file());
     if found.is_none() {
