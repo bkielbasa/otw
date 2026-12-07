@@ -8,16 +8,7 @@
 #
 # One `dll!Function` per line (as the log names it); `#` starts a comment.
 #
-# Firefox's first 150 s (tests/firefox_start.rs) start its updater
-# (`updater.exe 3 <updates\0> ...`), which checks an update archive's
-# (MAR) signature: CryptQueryObject loads Mozilla's certificate (#141), then
-# CryptImportPublicKeyInfo would make a key of it for CryptVerifySignature.
-# Stubbed, the check fails: the updater applies no update and exits 1,
-# Firefox goes on (as on Windows with a MAR whose signature does not
-# verify). Implementing it is #148.
-crypt32.dll!CryptImportPublicKeyInfo
-#
-# Otherwise Firefox's start and the installer tests call none. Firefox
+# Firefox's start and the installer tests call none. Firefox
 # on bare metal, later (about:support, its profile's first run), called
 # ktmw32.dll!CreateTransaction and advapi32.dll!RegCreateKeyTransactedW:
 # not listed, being added (#85).

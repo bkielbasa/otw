@@ -10,6 +10,13 @@
 //! fails when any of its processes needed a function that is not in
 //! `tests/stubs-allowed.txt`.
 //!
+//! Firefox checks for an update in its first minutes and, when Mozilla
+//! offers one, downloads it and starts its updater to stage it (#148):
+//! the updater checks the archive's signature (CryptoAPI) and patches a
+//! copy of the program in `updated`. The test lets it: it works on the
+//! test's own copy of the program folder, and an updater that ends in the
+//! run reports what it needed like any other process.
+//!
 //! Firefox is not distributed with OTW. Put its program folder (a
 //! `Mozilla Firefox` folder, win64, as an installation leaves it) in
 //! `binaries/apps/`, or name it in `OTW_FIREFOX_DIR`, to run this test.
