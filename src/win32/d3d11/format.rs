@@ -162,13 +162,15 @@ fn layout(format: u32) -> Option<Layout> {
 }
 
 /// Bytes per element (texel or vertex attribute); None for formats OTW
-/// does not know (block-compressed ones among them).
+/// does not know, and for block-compressed ones (see `bc::block_bytes`).
 pub fn size(format: u32) -> Option<u32> {
     layout(format).map(|l| l.size)
 }
 
+/// Whether OTW knows the format: an element layout, or a block-compressed
+/// format it decodes (`bc`).
 pub fn is_known(format: u32) -> bool {
-    layout(format).is_some()
+    layout(format).is_some() || super::bc::is_compressed(format)
 }
 
 /// Whether shaders see the format as integers.
