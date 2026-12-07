@@ -17,7 +17,8 @@
 //!
 //! The installers are not distributed with OTW. Put `Firefox
 //! Installer.exe` and `Firefox Setup.exe` in the repository root or in
-//! `binaries/apps/` to run this test.
+//! `binaries/apps/` (or in the folder of the `Firefox Setup.exe` that
+//! `OTW_FIREFOX_SETUP` names) to run this test.
 
 #[path = "common/stubs.rs"]
 mod stubs;
@@ -42,7 +43,9 @@ const CDN: &str = "download-installer.cdn.mozilla.net";
 
 fn find(name: &str) -> Option<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let found = [root.join(name), root.join("binaries/apps").join(name)].into_iter().find(|path| path.is_file());
+    // Or next to the full installer `OTW_FIREFOX_SETUP` names.
+    let beside = std::env::var_os("OTW_FIREFOX_SETUP").and_then(|setup| PathBuf::from(setup).parent().map(|dir| dir.join(name)));
+    let found = [root.join(name), root.join("binaries/apps").join(name)].into_iter().chain(beside).find(|path| path.is_file());
     if found.is_none() {
         eprintln!("skipping: {name} is not present");
     }
@@ -192,19 +195,21 @@ fn the_stub_installer_downloads_verifies_and_installs_firefox() {
     // and runs it (`/LaunchedFromStub /INI=...`). The full installer
     // installs Firefox where config.ini says and writes `install.log`
     // there when it is done. The test passes once that install is
-    // finished: Firefox's files and its install.log in the folder the
-    // stub chose. Had the signature check failed, the stub would have
-    // said "couldn't be installed" without running it.
+    // finished (Firefox's files and its install.log in the folder the
+    // stub chose) and the stub saw it finish: it deleted the download.
+    // Had the signature check failed, the stub would have said "couldn't
+    // be installed" without running it.
     //
     // The stub itself waits 240 s (2400 ticks of its 100 ms timer) for
-    // that install.log. Under this runner the full installer's 7-Zip
-    // self-extractor alone unpacks for about four minutes (emulated
-    // LZMA), so the stub may give up just before the install is done;
-    // on bare metal it does not (see the blog post for #141).
+    // that install.log. The full installer's 7-Zip self-extractor used to
+    // unpack for about four minutes under this runner, and the stub gave
+    // up just before the install was done; since #147 it takes under a
+    // minute (`firefox_sfx_speed.rs`).
     let (watched, size, drive_dir) = (seen.clone(), full.len() as u64, drive.clone());
     std::thread::spawn(move || {
         let start = std::time::Instant::now();
         let mut downloaded_to: Option<PathBuf> = None;
+        let mut installed_at: Option<std::time::Duration> = None;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
             let requests = watched.requests.lock().unwrap().clone();
@@ -224,11 +229,17 @@ fn the_stub_installer_downloads_verifies_and_installs_firefox() {
             let installed = logs.into_iter().find(|log| log.parent().is_some_and(|dir| dir.join("firefox.exe").is_file() && dir.join("xul.dll").is_file()));
             if asked && followed && served >= size {
                 if let Some(log) = &installed {
+                    // The stub's own verdict: it deletes the download once
+                    // it saw the install finish (#147). Given up waiting,
+                    // it cannot: the installer still runs from that file.
                     let stub_done = downloaded_to.as_ref().is_some_and(|path| !path.exists());
-                    eprintln!("requests: {requests:#?}");
-                    eprintln!("served {served} of {size} bytes; Firefox installed ({}) after {:?}; the stub saw it: {stub_done}", log.display(), start.elapsed());
-                    let _ = std::fs::remove_dir_all(&drive_dir);
-                    std::process::exit(0);
+                    let at = *installed_at.get_or_insert_with(|| start.elapsed());
+                    if stub_done || start.elapsed() > at + std::time::Duration::from_secs(120) {
+                        eprintln!("requests: {requests:#?}");
+                        eprintln!("served {served} of {size} bytes; Firefox installed ({}) after {at:?}; the stub saw it: {stub_done}", log.display());
+                        let _ = std::fs::remove_dir_all(&drive_dir);
+                        std::process::exit(if stub_done { 0 } else { 1 });
+                    }
                 }
             }
             if start.elapsed() > std::time::Duration::from_secs(1800) {
