@@ -40,3 +40,5 @@ pub use api::{arg_count, call, handles};
 mod tests;
 #[cfg(test)]
 mod tests_modern;
+#[cfg(test)]
+mod tests_video;

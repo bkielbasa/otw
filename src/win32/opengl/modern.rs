@@ -1603,7 +1603,15 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
                 ShadedVertex { fixed: vertex, generic: g, id: index, instance }
             })
             .collect();
-        cur(ctx, thread, |c, _| c.draw_program(mode, &vertices));
+        // The fragments are shaded without the process's lock (#161): a
+        // frame of a 1080p video took seconds, and the desktop, which looks
+        // at every program's windows, and the program's other threads
+        // waited for the lock all that time.
+        let Some(mut pass) = with_current(ctx, thread, |c, _| c.begin_program(mode, &vertices)).flatten() else { continue };
+        crate::win32::slow::rendering(ctx, || pass.run());
+        if with_current(ctx, thread, |c, _| pass.finish(c)).is_none() {
+            // Its context is gone.
+        }
     }
     Cmd::Nop
 }

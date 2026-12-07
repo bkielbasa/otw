@@ -14,12 +14,12 @@ use crate::platform::prelude::*;
 use std::{collections::HashMap, rc::Rc};
 
 use super::{
-    context::*,
+    context::{Pass, *},
     glsl::{Linked, StageCode, Type},
     objects::MAX_ATTRIBS,
 };
 use crate::win32::{
-    d3d11::dxbc::{self, Bindings, Invocation, Lod},
+    d3d11::dxbc::{self, affine::Affine, Bindings, Invocation, Lod},
     raster::{
         self,
         texture::{sample_2d, Address, Sampler},
@@ -72,6 +72,34 @@ pub(super) struct FragmentProgram {
     pub(super) textures: HashMap<u32, Texture>,
     height: u32,
     pub(super) early_depth: bool,
+    /// The program as affine forms, when it is one (`dxbc::affine`).
+    affine: Option<Affine>,
+    scratch: Vec<f32>,
+}
+
+/// Whether simple programs take the affine path (OTW_GL_INTERPRET=1:
+/// every program through the interpreter, to compare).
+fn fast_path() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    !*OFF.get_or_init(|| std::env::var_os("OTW_GL_INTERPRET").is_some_and(|v| v != "0"))
+}
+
+/// The value of a fragment shader input register's component.
+#[inline]
+fn input_value(source: Source, f: &raster::Fragment, height: u32, c: usize) -> u32 {
+    match source {
+        Source::Values(at) => f.values.get(at + c).copied().unwrap_or(0.0).to_bits(),
+        Source::FragCoord => [f.x as f32 + 0.5, height as f32 - f.y as f32 - 0.5, f.z, f.inv_w][c].to_bits(),
+        Source::FrontFacing => {
+            if f.front {
+                u32::MAX
+            } else {
+                0
+            }
+        }
+        Source::PointCoord => [0.5f32.to_bits(), 0.5f32.to_bits(), 0, 0][c],
+        Source::Zero => 0,
+    }
 }
 
 /// The textures and uniforms a running shader reads.
@@ -305,8 +333,17 @@ impl Context {
 
     /// Draw a primitive of program-shaded vertices.
     pub fn draw_program(&mut self, mode: u32, vertices: &[ShadedVertex]) {
-        let Some(program) = self.objects.programs.get(&self.program) else { return };
-        let Some(linked) = program.linked.clone() else { return };
+        if let Some(mut pass) = self.begin_program(mode, vertices) {
+            pass.run();
+            pass.finish(self);
+        }
+    }
+
+    /// Run the vertex stage of a draw with the current program, and take
+    /// the rest of it out of the context (`begin_pass`).
+    pub(super) fn begin_program(&mut self, mode: u32, vertices: &[ShadedVertex]) -> Option<Pass> {
+        let program = self.objects.programs.get(&self.program)?;
+        let linked = program.linked.clone()?;
         let constants = self.program_constants(&linked, program.constants.clone(), &program.block_bindings);
         let sampler_units = program.sampler_units.clone();
         let attributes = program.attributes.clone();
@@ -374,12 +411,34 @@ impl Context {
         // The fragment stage.
         let fragment = linked.fragment.as_ref().map(|fs| {
             let inputs = fragment_sources(fs, linked.vertex.as_ref());
+            let units = self.texture_units();
+            // A program that only mixes its texels by constants (VLC's
+            // YUV to RGB): shaded by its affine forms, not interpreted.
+            let affine = if fast_path() && !self.interpret {
+                let none = HashMap::new();
+                let bound = Bound { constants: &constants, textures: &none, units: &units, sampler_units: &sampler_units };
+                Affine::analyse(&fs.shader.program, &bound)
+            } else {
+                None
+            };
+            if super::api::frames::trace() {
+                // Said once a program.
+                static LAST: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+                let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+                let this = Rc::as_ptr(&linked) as usize;
+                if *last != this {
+                    *last = this;
+                    eprintln!("[gl frames] program {:#x}: {}", this, if affine.is_some() { "affine" } else { "interpreted" });
+                }
+            }
             FragmentProgram {
                 invocation: Invocation::new(&fs.shader),
                 inputs,
                 constants,
                 sampler_units,
-                units: self.texture_units(),
+                units,
+                affine,
+                scratch: Vec::new(),
                 textures: HashMap::new(),
                 height: self.height,
                 early_depth: !fs.writes_depth && !fs.uses_discard,
@@ -389,7 +448,7 @@ impl Context {
         let mut setup = self.setup_public();
         setup.flat = flat;
         let program = fragment.map(Box::new);
-        self.rasterize_with(mode, &transformed, &sizes, &setup, program);
+        self.begin_pass(mode, transformed, sizes, setup, program)
     }
 
     /// The texture bound to each unit.
@@ -402,22 +461,186 @@ impl Context {
     }
 }
 
+/// One sample of [`FragmentProgram::fill_rect`]: a texture read in
+/// integers, its coordinates stepped in 32.32 fixed point.
+struct RectSample<'t> {
+    texels: &'t [u32],
+    width: i32,
+    height: i32,
+    linear: bool,
+    address: (Address, Address),
+    border: u32,
+    /// Texel x and y (less half a texel when filtered) as planes
+    /// a + b·x + c·y over pixel centres.
+    u: [f64; 3],
+    v: [f64; 3],
+    /// The components (shifts in ARGB) the colour uses.
+    shifts: Vec<(u8, u32)>,
+}
+
+impl RectSample<'_> {
+    #[inline]
+    fn texel(&self, x: i32, y: i32) -> u32 {
+        match (raster::texture::address(x, self.width, self.address.0), raster::texture::address(y, self.height, self.address.1)) {
+            (Some(x), Some(y)) => self.texels[(y * self.width + x) as usize],
+            _ => self.border,
+        }
+    }
+}
+
+/// Fixed-point scale of the colour's weights (2^12) and of a filtered
+/// texel component (component · 256): a channel is their product, 2^20.
+const WEIGHT_BITS: u32 = 12;
+const CHANNEL_SHIFT: u32 = 20;
+
 impl FragmentProgram {
+    /// Shade every pixel of `rect` (a rectangle two triangles tile, its
+    /// values `plane(i)`: a + b·x + c·y at pixel centres) into `color`
+    /// (`width` pixels a row, top row first) in integers: when the program
+    /// is affine, its colour is its texels' alone, and its textures are
+    /// plain 2D ones. A 1080p frame of VLC's interpreted took 2.9 s on
+    /// the bare-metal kernel, whose code has no SSE: every float operation
+    /// there is a call (#161). False, with nothing written, otherwise.
+    pub(super) fn fill_rect(&self, rect: raster::Rect, plane: &dyn Fn(usize) -> Option<[f64; 3]>, color: &mut [u32], width: u32) -> bool {
+        use crate::win32::d3d11::dxbc::affine::{Linear, Term};
+        let Some(affine) = &self.affine else { return false };
+        if affine.samples() > 4 || rect.x0 >= rect.x1 || rect.y0 >= rect.y1 || (rect.y1 as u32) * width > color.len() as u32 || rect.x1 as u32 > width {
+            return false;
+        }
+        let bound = Bound { constants: &self.constants, textures: &self.textures, units: &self.units, sampler_units: &self.sampler_units };
+        let input_plane = |reg: u32, comp: u8| -> Option<[f64; 3]> {
+            let source = self.inputs.iter().find(|(r, _)| *r == reg as usize).map_or(Source::Zero, |(_, s)| *s);
+            match source {
+                Source::Values(at) => plane(at + comp as usize),
+                Source::FragCoord => match comp {
+                    0 => Some([0.0, 1.0, 0.0]),
+                    1 => Some([f64::from(self.height), 0.0, -1.0]),
+                    _ => None,
+                },
+                Source::PointCoord => Some([[0.5, 0.5, 0.0, 0.0][comp as usize & 3], 0.0, 0.0]),
+                Source::Zero => Some([0.0; 3]),
+                Source::FrontFacing => None,
+            }
+        };
+        let form_plane = |l: &Linear| -> Option<[f64; 3]> {
+            let mut p = [f64::from(l.constant), 0.0, 0.0];
+            for &(term, w) in &l.terms {
+                let Term::Input(reg, comp) = term else { return None };
+                let q = input_plane(reg, comp)?;
+                for i in 0..3 {
+                    p[i] += f64::from(w) * q[i];
+                }
+            }
+            Some(p)
+        };
+        // The colour: per channel, a constant and weights of texel
+        // components, in fixed point.
+        let Some(out) = affine.output_form(0) else { return false };
+        let mut channels: [(i64, Vec<(usize, u32, i64)>); 4] = Default::default();
+        let shift_of = |comp: u8| [16u32, 8, 0, 24][comp as usize & 3];
+        let mut used: Vec<Vec<(u8, u32)>> = vec![Vec::new(); affine.samples()];
+        for (channel, form) in channels.iter_mut().zip(&out) {
+            channel.0 = (f64::from(form.constant) * 255.0 * f64::from(1u32 << CHANNEL_SHIFT)).round() as i64;
+            for &(term, w) in &form.terms {
+                let Term::Texel(n, comp) = term else { return false };
+                let weight = (f64::from(w) * f64::from(1u32 << WEIGHT_BITS)).round() as i64;
+                let shift = shift_of(comp);
+                if !used[n].iter().any(|&(c, _)| c == comp) {
+                    used[n].push((comp, shift));
+                }
+                channel.1.push((n, shift, weight));
+            }
+        }
+        let mut samples = Vec::new();
+        for (form, shifts) in affine.sample_forms().iter().zip(used) {
+            let Some(t) = bound.texture(form.texture) else { return false };
+            if t.depth.is_some() || form.level.is_some_and(|l| l.round() != 0.0 && !t.levels.is_empty()) {
+                return false;
+            }
+            let sampler = t.sampler();
+            let (Some(u), Some(v)) = (form_plane(&form.coord[0]), form_plane(&form.coord[1])) else { return false };
+            let half = if sampler.linear { 0.5 } else { 0.0 };
+            let (w, h) = (f64::from(t.width), f64::from(t.height));
+            samples.push(RectSample {
+                texels: &t.texels,
+                width: t.width as i32,
+                height: t.height as i32,
+                linear: sampler.linear,
+                address: (sampler.address_u, sampler.address_v),
+                border: raster::pack_argb(sampler.border),
+                u: [u[0] * w - half, u[1] * w, u[2] * w],
+                v: [v[0] * h - half, v[1] * h, v[2] * h],
+                shifts,
+            });
+        }
+        const ONE: f64 = 4_294_967_296.0;
+        let mut at = [(0i64, 0i64, 0i64, 0i64); 4];
+        // Filtered components of each sample, by ARGB shift.
+        let mut texel = [[0i64; 32]; 4];
+        for py in rect.y0..rect.y1 {
+            let y = f64::from(py) + 0.5;
+            let x = f64::from(rect.x0) + 0.5;
+            for (s, a) in samples.iter().zip(at.iter_mut()) {
+                *a = (
+                    ((s.u[0] + s.u[1] * x + s.u[2] * y) * ONE) as i64,
+                    (s.u[1] * ONE) as i64,
+                    ((s.v[0] + s.v[1] * x + s.v[2] * y) * ONE) as i64,
+                    (s.v[1] * ONE) as i64,
+                );
+            }
+            let row = &mut color[(py as u32 * width) as usize..][..width as usize];
+            for pixel in &mut row[rect.x0 as usize..rect.x1 as usize] {
+                for ((s, a), out) in samples.iter().zip(at.iter_mut()).zip(texel.iter_mut()) {
+                    let (x0, y0) = ((a.0 >> 32) as i32, (a.2 >> 32) as i32);
+                    if s.linear {
+                        let (fx, fy) = ((a.0 >> 24) & 0xFF, (a.2 >> 24) & 0xFF);
+                        let (p, q, r, t) = (s.texel(x0, y0), s.texel(x0 + 1, y0), s.texel(x0, y0 + 1), s.texel(x0 + 1, y0 + 1));
+                        for &(_, shift) in &s.shifts {
+                            let c = |v: u32| i64::from((v >> shift) & 0xFF);
+                            let top = c(p) * (256 - fx) + c(q) * fx;
+                            let bottom = c(r) * (256 - fx) + c(t) * fx;
+                            out[shift as usize] = (top * (256 - fy) + bottom * fy) >> 8;
+                        }
+                    } else {
+                        let p = s.texel(x0, y0);
+                        for &(_, shift) in &s.shifts {
+                            out[shift as usize] = i64::from((p >> shift) & 0xFF) << 8;
+                        }
+                    }
+                    a.0 += a.1;
+                    a.2 += a.3;
+                }
+                let channel = |c: &(i64, Vec<(usize, u32, i64)>)| -> u32 {
+                    let mut sum = c.0 + (1 << (CHANNEL_SHIFT - 1));
+                    for &(n, shift, weight) in &c.1 {
+                        sum += weight * texel[n][shift as usize];
+                    }
+                    (sum >> CHANNEL_SHIFT).clamp(0, 255) as u32
+                };
+                *pixel = channel(&channels[3]) << 24 | channel(&channels[0]) << 16 | channel(&channels[1]) << 8 | channel(&channels[2]);
+            }
+        }
+        true
+    }
+
+
     /// Shade a fragment: its colour and depth, or None (discarded).
     pub(super) fn shade(&mut self, f: &raster::Fragment) -> Option<([f32; 4], Option<f32>)> {
-        let FragmentProgram { linked, invocation, inputs, constants, sampler_units, units, textures, height, .. } = self;
+        let FragmentProgram { linked, invocation, inputs, constants, sampler_units, units, textures, height, affine, scratch, .. } = self;
         let fs = linked.fragment.as_ref()?;
+        let bound = Bound { constants, textures, units, sampler_units };
+        if let Some(affine) = affine {
+            let input = |reg: u32, c: u8| {
+                let source = inputs.iter().find(|(r, _)| *r == reg as usize).map_or(Source::Zero, |(_, s)| *s);
+                f32::from_bits(input_value(source, f, *height, c as usize))
+            };
+            affine.run(input, &bound, scratch, &mut invocation.outputs);
+            return Some((floats(invocation.outputs.first().copied().unwrap_or([0; 4])), None));
+        }
         for (reg, source) in inputs.iter() {
             let Some(slot) = invocation.inputs.get_mut(*reg) else { continue };
-            *slot = match *source {
-                Source::Values(at) => core::array::from_fn(|i| f.values.get(at + i).copied().unwrap_or(0.0).to_bits()),
-                Source::FragCoord => [f.x as f32 + 0.5, *height as f32 - f.y as f32 - 0.5, f.z, f.inv_w].map(f32::to_bits),
-                Source::FrontFacing => [if f.front { u32::MAX } else { 0 }; 4],
-                Source::PointCoord => [0.5f32.to_bits(), 0.5f32.to_bits(), 0, 0],
-                Source::Zero => [0; 4],
-            };
+            *slot = core::array::from_fn(|c| input_value(*source, f, *height, c));
         }
-        let bound = Bound { constants, textures, units, sampler_units };
         if dxbc::execute(&fs.shader, invocation, &bound).is_err() || invocation.discarded {
             return None;
         }

@@ -162,6 +162,27 @@ fn to_screen(setup: &Setup, p: [f32; 4]) -> Screen {
 }
 
 /// The clip planes, as distances (inside when >= 0).
+/// Where a clip-space position lands: x and y in pixels from the top
+/// left, as triangles are rasterized; None outside the clip volume
+/// (a triangle with such a corner is clipped first).
+pub fn on_screen(setup: &Setup, p: [f32; 4]) -> Option<(f32, f32)> {
+    if !plane_distances(setup.convention, &p).iter().all(|&d| d >= 0.0) {
+        return None;
+    }
+    let s = to_screen(setup, p);
+    Some((s.x, s.y))
+}
+
+/// The pixels whose centres lie in [x0, x1) x [y0, y1) (screen
+/// coordinates), as a rectangle two triangles that tile it cover: their
+/// corners snapped to the rasterizer's grid, the left and top edges in.
+pub fn covered(x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
+    let snap = |v: f32| (v * SUB).round() as i64;
+    // The first pixel whose centre (p * 256 + 128) is on or past the edge.
+    let first = |edge: i64| (edge - 128 + 255).div_euclid(256) as i32;
+    Rect::new(first(snap(x0)), first(snap(y0)), first(snap(x1)), first(snap(y1)))
+}
+
 fn plane_distances(convention: Convention, p: &[f32; 4]) -> [f32; 6] {
     let near = match convention {
         Convention::OpenGl => p[2] + p[3],

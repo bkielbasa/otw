@@ -26,6 +26,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod affine;
 mod decode;
 mod exec;
 #[cfg(test)]

@@ -133,6 +133,24 @@ pub fn io<R>(ctx: &ApiContext, f: impl FnOnce() -> R + Send) -> R {
     blocking(ctx, f)
 }
 
+/// Run `f`, drawing over what a call took out of the process's state
+/// (OpenGL's framebuffer and textures, `opengl::context::Pass`), without
+/// the process's lock unless something of the process is in use (#161).
+/// Unlike [`blocking`]'s, the work need not be `Send` (it holds the
+/// shaders' `Rc`s), so the caller vouches that nothing it reaches is
+/// reachable from the process's state while it runs: no other thread can
+/// use what it took out.
+pub fn rendering<R>(ctx: &ApiContext, f: impl FnOnce() -> R) -> R {
+    if ctx.shared.try_borrow_mut().is_err() || ctx.modules.try_borrow_mut().is_err() {
+        return f();
+    }
+    crate::kernel::lock::released(|| {
+        #[cfg(test)]
+        RELEASED.with(|r| r.borrow_mut().push(!crate::kernel::lock::holding()));
+        f()
+    })
+}
+
 /// Run `f`, slow work that touches nothing of the process's (it is
 /// `Send`: it cannot), without the process's lock unless something of the
 /// process is in use; whatever the call. For a caller that knows its

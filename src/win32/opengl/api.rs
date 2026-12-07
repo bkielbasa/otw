@@ -994,6 +994,11 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
             Some((w, h, color, _)) => (*w, *h, color.iter().map(|c| c & 0xFF_FFFF).collect::<Vec<u32>>()),
             None => (context.width, context.height, context.color.iter().map(|c| c & 0xFF_FFFF).collect::<Vec<u32>>()),
         };
+        // Another thread's draw has the framebuffer (`Pass`): nothing to
+        // show yet.
+        if frame.2.len() != (frame.0 * frame.1) as usize {
+            return false;
+        }
         if let Some((w, h)) = size {
             context.resize(w, h);
         }
@@ -1055,6 +1060,17 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
 }
 
 /// Call `f` with the thread's current context, if any.
+/// For tests: `context` made current on `thread` (on no DC).
+#[cfg(test)]
+pub(super) fn make_current(ctx: &ApiContext, thread: u32, context: Context) {
+    let mut shared = ctx.shared.borrow_mut();
+    let state = &mut shared.opengl;
+    state.next_context += 1;
+    let handle = 0x0001_0000 + state.next_context;
+    state.contexts.insert(handle, (context, Client::default()));
+    state.current.insert(thread, (handle, 0));
+}
+
 pub(super) fn with_current<R>(ctx: &ApiContext, thread: u32, f: impl FnOnce(&mut Context, &mut Client) -> R) -> Option<R> {
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.opengl;
@@ -1129,31 +1145,60 @@ pub(super) fn read_texels(
             _ => b(0) as f32 / 255.0,
         }
     };
+    // An internal format without alpha drops it.
+    let opaque = matches!(internal, 3 | 0x1907 | 0x8051 | 0x1909 | 1);
+    // Bytes (what video and most pictures are): straight into ARGB, with
+    // no conversion to floats and back. A video's frame is three million
+    // texels; converted one by one through floats (and a Vec for each)
+    // its upload took 210 ms on bare metal (#161).
+    if kind == GL_UNSIGNED_BYTE && !packed {
+        for row in 0..height {
+            let start = (row * stride) as usize;
+            let Some(line) = bytes.get(start..start + (width * texel_size) as usize) else {
+                out.resize((width * height) as usize, 0xFFFF_FFFF);
+                break;
+            };
+            out.extend(line.chunks_exact(texel_size as usize).map(|c| {
+                let [r, g, b, a] = arrange(format, |i| c.get(i).copied().unwrap_or(0), 0xFF, 0);
+                u32::from_be_bytes([if opaque { 0xFF } else { a }, r, g, b])
+            }));
+        }
+        return out;
+    }
     for row in 0..height {
         for column in 0..width {
             let base = (row * stride + column * texel_size) as usize;
-            let c: Vec<f32> = if packed {
-                // Bytes B, G, R, A for GL_BGRA (_REV, little-endian).
-                (0..4).map(|i| bytes.get(base + i).copied().unwrap_or(0) as f32 / 255.0).collect()
-            } else {
-                (0..components).map(|i| component(base + (i * type_size(kind)) as usize)).collect()
+            let c = |i: usize| {
+                if packed {
+                    // Bytes B, G, R, A for GL_BGRA (_REV, little-endian).
+                    bytes.get(base + i).copied().unwrap_or(0) as f32 / 255.0
+                } else if i < components as usize {
+                    component(base + (i as u32 * type_size(kind)) as usize)
+                } else {
+                    0.0
+                }
             };
-            let rgba = match format {
-                0x1907 => [c[0], c[1], c[2], 1.0],
-                0x80E0 => [c[2], c[1], c[0], 1.0],
-                0x1908 => [c[0], c[1], c[2], c[3]],
-                0x80E1 => [c[2], c[1], c[0], c[3]],
-                0x190A => [c[0], c[0], c[0], c[1]],
-                0x1906 => [1.0, 1.0, 1.0, c[0]],      // GL_ALPHA
-                0x1903 => [c[0], 0.0, 0.0, 1.0],      // GL_RED
-                _ => [c[0], c[0], c[0], 1.0],         // GL_LUMINANCE
-            };
-            // An internal format without alpha drops it.
-            let rgba = if matches!(internal, 3 | 0x1907 | 0x8051 | 0x1909 | 1) { [rgba[0], rgba[1], rgba[2], 1.0] } else { rgba };
+            let rgba = arrange(format, c, 1.0, 0.0);
+            let rgba = if opaque { [rgba[0], rgba[1], rgba[2], 1.0] } else { rgba };
             out.push(crate::win32::raster::pack_argb(rgba));
         }
     }
     out
+}
+
+/// A texel's red, green, blue and alpha from its components `c` in
+/// `format`'s order (`one` and `zero`: full and none).
+fn arrange<T: Copy>(format: u32, c: impl Fn(usize) -> T, one: T, zero: T) -> [T; 4] {
+    match format {
+        0x1907 => [c(0), c(1), c(2), one],
+        0x80E0 => [c(2), c(1), c(0), one],
+        0x1908 => [c(0), c(1), c(2), c(3)],
+        0x80E1 => [c(2), c(1), c(0), c(3)],
+        0x190A => [c(0), c(0), c(0), c(1)],
+        0x1906 => [one, one, one, c(0)],   // GL_ALPHA
+        0x1903 => [c(0), zero, zero, one], // GL_RED
+        _ => [c(0), c(0), c(0), one],      // GL_LUMINANCE
+    }
 }
 
 /// The vertex `index` of the enabled arrays (what they leave out, from

@@ -459,6 +459,9 @@ pub struct Context {
     pub version: (u32, u32),
     pub core: bool,
     pub polygon_offset: (f32, f32),
+    /// Every program through the interpreter (no affine path): tests
+    /// compare the two.
+    pub interpret: bool,
     pub line_width: f32,
     /// The raster position (window x, y, z) and colour; None: invalid.
     pub raster_pos: Option<([f32; 3], [f32; 4])>,
@@ -536,6 +539,7 @@ impl Context {
             version: (2, 1),
             core: false,
             polygon_offset: (0.0, 0.0),
+            interpret: false,
             line_width: 1.0,
             raster_pos: Some(([0.0, 0.0, 0.0], [1.0; 4])),
         };
@@ -552,6 +556,10 @@ impl Context {
             return;
         }
         if (width, height) == (self.width, self.height) {
+            return;
+        }
+        // A draw has the framebuffer (`Pass`): it changes size after.
+        if self.color.len() != (self.width * self.height) as usize {
             return;
         }
         let mut color = vec![0u32; (width * height) as usize];
@@ -1105,26 +1113,30 @@ impl Context {
         let transformed: Vec<Vertex> = vertices.iter().map(|v| self.transform_vertex(v)).collect();
         let setup = self.setup();
         let sizes = vec![self.point_size; transformed.len()];
-        self.rasterize_with(mode, &transformed, &sizes, &setup, None);
+        self.rasterize_with(mode, transformed, sizes, setup, None);
     }
 
     /// Assemble `mode`'s primitives from transformed vertices and draw
     /// them, shading fragments with `program` (else the fixed function).
-    pub(super) fn rasterize_with(&mut self, mode: u32, transformed: &[Vertex], sizes: &[f32], setup: &Setup, program: Option<Box<FragmentProgram>>) {
+    pub(super) fn rasterize_with(&mut self, mode: u32, transformed: Vec<Vertex>, sizes: Vec<f32>, setup: Setup, program: Option<Box<FragmentProgram>>) {
+        if let Some(mut pass) = self.begin_pass(mode, transformed, sizes, setup, program) {
+            pass.run();
+            pass.finish(self);
+        }
+    }
+
+    /// Take a draw out of the context (its framebuffer and textures go
+    /// with it): `Pass::run` draws it without the context, so without the
+    /// process's lock (#161); `Pass::finish` puts the result back. None
+    /// for a mode that is not one (GL_INVALID_ENUM).
+    pub(super) fn begin_pass(&mut self, mode: u32, transformed: Vec<Vertex>, sizes: Vec<f32>, setup: Setup, program: Option<Box<FragmentProgram>>) -> Option<Pass> {
         let n = transformed.len();
         // Triangles as (a, b, c, provoking).
         let mut triangles: Vec<(usize, usize, usize, usize)> = Vec::new();
         let mut lines: Vec<(usize, usize)> = Vec::new();
+        let mut points = false;
         match mode {
-            GL_POINTS => {
-                let mut target = Target::new(self, program);
-                for (i, v) in transformed.iter().enumerate() {
-                    let size = sizes.get(i).copied().unwrap_or(1.0);
-                    raster::point(setup, v, size, &mut |f| target.fragment(f));
-                }
-                target.finish(self);
-                return;
-            }
+            GL_POINTS => points = true,
             GL_LINES => lines.extend((0..n / 2).map(|i| (2 * i, 2 * i + 1))),
             GL_LINE_STRIP => lines.extend((1..n).map(|i| (i - 1, i))),
             GL_LINE_LOOP => {
@@ -1160,42 +1172,26 @@ impl Context {
                 }
             }
             GL_POLYGON => triangles.extend((2..n).map(|i| (0, i - 1, i, 0))),
-            _ => return self.set_error(GL_INVALID_ENUM),
-        }
-        let mut target = Target::new(self, program);
-        let wide = self.line_width.round().max(1.0) as i32;
-        for (a, b) in lines {
-            // A wider line: the line again, moved across its direction.
-            let (pa, pb) = (&transformed[a], &transformed[b]);
-            let w = |p: &Vertex| if p.position[3].abs() > 1e-6 { p.position[3] } else { 1.0 };
-            let dx = (pb.position[0] / w(pb) - pa.position[0] / w(pa)) * self.width as f32;
-            let dy = (pb.position[1] / w(pb) - pa.position[1] / w(pa)) * self.height as f32;
-            let along_x = dx.abs() >= dy.abs();
-            for k in 0..wide {
-                let shift = k - (wide - 1) / 2;
-                if shift == 0 {
-                    raster::line(setup, pa, pb, 1, &mut |f| target.fragment(f));
-                    continue;
-                }
-                let mut s = setup.clone();
-                if along_x {
-                    s.viewport.y += shift as f32;
-                } else {
-                    s.viewport.x += shift as f32;
-                }
-                raster::line(&s, pa, pb, 1, &mut |f| target.fragment(f));
+            _ => {
+                self.set_error(GL_INVALID_ENUM);
+                return None;
             }
         }
         // glPolygonOffset's units (GL_POLYGON_OFFSET_FILL): steps of a
         // 24-bit depth buffer; the slope factor is left out.
-        if self.is_enabled(0x8037) {
-            target.depth_offset = self.polygon_offset.1 / 16_777_216.0;
-        }
-        for (a, b, c, provoking) in triangles {
-            let index = [a, b, c].iter().position(|&i| i == provoking).unwrap_or(2);
-            raster::triangle(setup, [&transformed[a], &transformed[b], &transformed[c]], index, &mut |f| target.fragment(f));
-        }
-        target.finish(self);
+        let polygon_offset = if self.is_enabled(0x8037) { self.polygon_offset.1 / 16_777_216.0 } else { 0.0 };
+        Some(Pass {
+            target: Target::new(self, program),
+            transformed,
+            sizes,
+            setup,
+            points,
+            lines,
+            triangles,
+            size: (self.width, self.height),
+            line_width: self.line_width,
+            polygon_offset,
+        })
     }
 
     /// The colour at (x, y) from the bottom-left, for glReadPixels.
@@ -1235,6 +1231,211 @@ fn gl_factor(f: u32) -> Option<Factor> {
         0x8004 => Factor::InvConstantAlpha,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Draws `Pass::rect` drew (for tests).
+    pub(super) static RECTS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+}
+
+/// A draw taken out of its context (`Context::begin_pass`): the
+/// primitives, and the framebuffer and textures they are drawn into. It
+/// owns all it reads, so it is drawn without the process's state.
+pub(super) struct Pass {
+    target: Target,
+    transformed: Vec<Vertex>,
+    sizes: Vec<f32>,
+    setup: Setup,
+    points: bool,
+    lines: Vec<(usize, usize)>,
+    triangles: Vec<(usize, usize, usize, usize)>,
+    /// The context's size when the pass began.
+    size: (u32, u32),
+    line_width: f32,
+    /// The depth offset of filled triangles (GL_POLYGON_OFFSET_FILL).
+    polygon_offset: f32,
+}
+
+impl Pass {
+    /// Draw it.
+    pub(super) fn run(&mut self) {
+        if self.rect() {
+            return;
+        }
+        let Pass { target, transformed, sizes, setup, points, lines, triangles, size, line_width, polygon_offset } = self;
+        if *points {
+            for (i, v) in transformed.iter().enumerate() {
+                let size = sizes.get(i).copied().unwrap_or(1.0);
+                raster::point(setup, v, size, &mut |f| target.fragment(f));
+            }
+            return;
+        }
+        let wide = line_width.round().max(1.0) as i32;
+        for &(a, b) in lines.iter() {
+            // A wider line: the line again, moved across its direction.
+            let (pa, pb) = (&transformed[a], &transformed[b]);
+            let w = |p: &Vertex| if p.position[3].abs() > 1e-6 { p.position[3] } else { 1.0 };
+            let dx = (pb.position[0] / w(pb) - pa.position[0] / w(pa)) * size.0 as f32;
+            let dy = (pb.position[1] / w(pb) - pa.position[1] / w(pa)) * size.1 as f32;
+            let along_x = dx.abs() >= dy.abs();
+            for k in 0..wide {
+                let shift = k - (wide - 1) / 2;
+                if shift == 0 {
+                    raster::line(setup, pa, pb, 1, &mut |f| target.fragment(f));
+                    continue;
+                }
+                let mut s = setup.clone();
+                if along_x {
+                    s.viewport.y += shift as f32;
+                } else {
+                    s.viewport.x += shift as f32;
+                }
+                raster::line(&s, pa, pb, 1, &mut |f| target.fragment(f));
+            }
+        }
+        target.depth_offset = *polygon_offset;
+        for &(a, b, c, provoking) in triangles.iter() {
+            let index = [a, b, c].iter().position(|&i| i == provoking).unwrap_or(2);
+            raster::triangle(setup, [&transformed[a], &transformed[b], &transformed[c]], index, &mut |f| target.fragment(f));
+        }
+    }
+
+    /// Draw it as a whole rectangle in integers (`FragmentProgram::
+    /// fill_rect`), when it is one: two triangles that tile an upright
+    /// rectangle with their corners at its corners and no perspective (a
+    /// video's frame, a picture), shaded by an affine program and written
+    /// as they are (no depth or alpha test, no blending). False, with
+    /// nothing drawn, when it is not.
+    fn rect(&mut self) -> bool {
+        // OTW_TRACE_GL_FRAMES: why a draw is not one (when that changes).
+        fn no(why: &'static str) -> bool {
+            static LAST: std::sync::Mutex<&'static str> = std::sync::Mutex::new("-");
+            if super::api::frames::trace() {
+                let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+                if *last != why {
+                    *last = why;
+                    match why {
+                        "" => eprintln!("[gl frames] draws are whole rectangles in integers"),
+                        why => eprintln!("[gl frames] a draw is not a whole rectangle: {why}"),
+                    }
+                }
+            }
+            false
+        }
+        let Pass { target, transformed, setup, points, lines, triangles, .. } = self;
+        if *points || !lines.is_empty() || triangles.len() != 2 || setup.cull == Cull::Both || setup.wireframe {
+            return no("not two triangles alone");
+        }
+        if target.depth_test.is_some() || target.alpha_test.is_some() || target.blend.enabled || target.blend.write_mask & 0xF != 0xF || target.texture.is_some() {
+            return no("depth, alpha test, blending or texturing");
+        }
+        let Some(program) = &target.program else { return no("no fragment program") };
+        // The corners on the screen, all at the same w.
+        let corner = |i: usize| -> Option<(f32, f32)> { raster::on_screen(setup, transformed.get(i)?.position) };
+        let w0 = transformed[triangles[0].0].position[3];
+        let mut corners = Vec::new();
+        for &(a, b, c, _) in triangles.iter() {
+            let mut triangle = Vec::new();
+            for i in [a, b, c] {
+                let v = &transformed[i];
+                if (v.position[3] - w0).abs() > 1e-6 * w0.abs().max(1.0) {
+                    return no("w differs");
+                }
+                let Some(p) = corner(i) else { return no("a corner is clipped") };
+                triangle.push((p, i));
+            }
+            // Culled (VLC culls back faces): drawn by the triangles, which
+            // leave it out. The rasterizer's test: clockwise on the
+            // screen (y down) is the front unless front faces are
+            // counter-clockwise.
+            if setup.cull != Cull::None {
+                let [(p, _), (q, _), (r, _)] = [triangle[0], triangle[1], triangle[2]];
+                let area = (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0);
+                let front = (area > 0.0) != setup.front_ccw;
+                if (setup.cull == Cull::Front) == front {
+                    return no("a triangle is culled");
+                }
+            }
+            corners.push(triangle);
+        }
+        let xs: Vec<f32> = corners.iter().flatten().map(|((x, _), _)| *x).collect();
+        let ys: Vec<f32> = corners.iter().flatten().map(|((_, y), _)| *y).collect();
+        let (x0, x1) = (xs.iter().copied().fold(f32::MAX, f32::min), xs.iter().copied().fold(f32::MIN, f32::max));
+        let (y0, y1) = (ys.iter().copied().fold(f32::MAX, f32::min), ys.iter().copied().fold(f32::MIN, f32::max));
+        if !(x1 > x0 && y1 > y0) {
+            return no("empty");
+        }
+        // Each corner of each triangle is a corner of the rectangle; each
+        // triangle has three different ones (half the rectangle), and the
+        // two share one diagonal and differ in their third corner.
+        let at = |(x, y): (f32, f32)| -> Option<u8> {
+            let cx = if x == x0 { 0 } else if x == x1 { 1 } else { return None };
+            let cy = if y == y0 { 0 } else if y == y1 { 2 } else { return None };
+            Some(cx | cy)
+        };
+        let mut sets = [0u8; 2];
+        for (set, triangle) in sets.iter_mut().zip(&corners) {
+            for &(p, _) in triangle {
+                let Some(c) = at(p) else { return no("a corner off the rectangle") };
+                *set |= 1 << c;
+            }
+            if set.count_ones() != 3 {
+                return no("a triangle short of three corners");
+            }
+        }
+        let shared = sets[0] & sets[1];
+        if sets[0] | sets[1] != 0xF || !(shared == 0b1001 || shared == 0b0110) {
+            return no("the triangles do not tile it");
+        }
+        // The values as planes a + b·x + c·y, from the first triangle's
+        // corners; the fourth corner must agree (else the two triangles
+        // interpolate differently).
+        let first: Vec<((f32, f32), usize)> = corners[0].clone();
+        let fourth = corners[1].iter().find(|&&(p, _)| at(p).is_some_and(|c| sets[0] & (1 << c) == 0)).copied();
+        let Some(fourth) = fourth else { return no("no fourth corner") };
+        let ((ax, ay), ia) = first[0];
+        let ((bx, by), ib) = first[1];
+        let ((cx, cy), ic) = first[2];
+        let (ax, ay, bx, by, cx, cy) = (f64::from(ax), f64::from(ay), f64::from(bx), f64::from(by), f64::from(cx), f64::from(cy));
+        let det = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+        if det == 0.0 {
+            return no("degenerate");
+        }
+        let flat = &setup.flat;
+        let plane = |i: usize| -> Option<[f64; 3]> {
+            let value = |v: usize| transformed[v].values.get(i).copied().map(f64::from);
+            let (va, vb, vc, vd) = (value(ia)?, value(ib)?, value(ic)?, value(fourth.1)?);
+            if flat.get(i).copied().unwrap_or(false) && !(va == vb && vb == vc && vc == vd) {
+                return None;
+            }
+            let b = ((vb - va) * (cy - ay) - (vc - va) * (by - ay)) / det;
+            let c = ((bx - ax) * (vc - va) - (cx - ax) * (vb - va)) / det;
+            let a = va - b * ax - c * ay;
+            let ((dx, dy), _) = fourth;
+            let expected = a + b * f64::from(dx) + c * f64::from(dy);
+            ((expected - vd).abs() <= 1e-4 * (1.0 + vd.abs())).then_some([a, b, c])
+        };
+        let covered = raster::covered(x0, y0, x1, y1).intersect(&setup.clip);
+        if covered.x0 >= covered.x1 || covered.y0 >= covered.y1 {
+            return true;
+        }
+        let filled = program.fill_rect(covered, &plane, &mut target.color, target.width);
+        #[cfg(test)]
+        RECTS.with(|n| n.set(n.get() + u32::from(filled)));
+        if !filled {
+            return no("its program or textures");
+        }
+        no("");
+        true
+    }
+
+    /// Put the drawn framebuffer and the textures back into `context`
+    /// (unless it changed size meanwhile: then the drawing is lost, as on
+    /// a resize).
+    pub(super) fn finish(self, context: &mut Context) {
+        self.target.finish(context, self.size);
+    }
 }
 
 /// The per-fragment stage of a draw: texturing, the alpha test, the
@@ -1297,11 +1498,16 @@ impl Target {
         }
     }
 
-    fn finish(self, context: &mut Context) {
-        context.color = self.color;
-        context.depth = self.depth;
+    fn finish(self, context: &mut Context, size: (u32, u32)) {
+        if (context.width, context.height) == size && context.color.is_empty() {
+            context.color = self.color;
+            context.depth = self.depth;
+        }
         if let Some(p) = self.program {
-            context.textures = p.textures;
+            // A texture (re)made meanwhile by name stays as it is now.
+            let mut textures = p.textures;
+            textures.extend(core::mem::take(&mut context.textures));
+            context.textures = textures;
         }
     }
 
