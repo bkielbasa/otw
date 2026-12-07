@@ -1,7 +1,10 @@
-//! ADVAPI32's CryptoAPI hashing: a provider context (any of the base
-//! providers; no keys are kept) and hash objects for SHA-1, SHA-256 and
-//! MD5. Installers check what they unpacked against the hashes in their
-//! manifests this way (WiX's Burn: SHA-1).
+//! ADVAPI32's CryptoAPI: a provider context (any of the base providers),
+//! hash objects for SHA-1, SHA-256, SHA-384, SHA-512 and MD5, and RSA
+//! public keys that check signatures (`cryptkey`). Installers check what
+//! they unpacked against the hashes in their manifests this way (WiX's
+//! Burn: SHA-1); Firefox's updater checks an update's signature (#148):
+//! CRYPT32's `CryptImportPublicKeyInfo` makes a key of its certificate,
+//! SHA-384 hashes the archive, `CryptVerifySignature` checks.
 //!
 //! BCRYPT's hashing (CNG: an algorithm provider, hash objects) on the same
 //! hashes, and CRYPT32's `CryptBinaryToString` (Base64, hex): Firefox
@@ -14,21 +17,29 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
-use crate::win32::{security::sha256::Sha256, ApiContext, ApiOutcome, GuestMemory};
-
-const CALG_MD5: u32 = 0x8003;
-const CALG_SHA1: u32 = 0x8004;
-const CALG_SHA_256: u32 = 0x800C;
+use crate::win32::{
+    cryptkey::{self, Key, CALG_MD5, CALG_SHA1, CALG_SHA_256, CALG_SHA_384, CALG_SHA_512},
+    security::sha256::Sha256,
+    ApiContext, ApiOutcome, GuestMemory,
+};
 
 const HP_ALGID: u32 = 1;
 const HP_HASHVAL: u32 = 2;
 const HP_HASHSIZE: u32 = 4;
 
+/// CryptGetKeyParam's parameters.
+const KP_ALGID: u32 = 7;
+const KP_BLOCKLEN: u32 = 8;
+const KP_KEYLEN: u32 = 9;
+
 const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_MORE_DATA: u32 = 234;
 const NTE_BAD_ALGID: u32 = 0x8009_0008;
 const NTE_BAD_TYPE: u32 = 0x8009_000A;
 const NTE_BAD_HASH_STATE: u32 = 0x8009_000B;
+/// CRYPT_E_BAD_ENCODE: an encoding other than X.509's.
+const CRYPT_E_BAD_ENCODE: u32 = 0x8009_2002;
 
 /// SHA-1 (FIPS 180-4).
 #[derive(Clone, Debug)]
@@ -180,6 +191,8 @@ impl Md5 {
 enum Hasher {
     Sha1(Sha1),
     Sha256(Sha256),
+    Sha384(sha2::Sha384),
+    Sha512(sha2::Sha512),
     Md5(Md5),
 }
 
@@ -193,9 +206,12 @@ struct Hash {
 
 impl Hash {
     fn new(algorithm: u32) -> Option<Self> {
+        use sha2::Digest;
         let hasher = match algorithm {
             CALG_SHA1 => Hasher::Sha1(Sha1::new()),
             CALG_SHA_256 => Hasher::Sha256(Sha256::new()),
+            CALG_SHA_384 => Hasher::Sha384(sha2::Sha384::new()),
+            CALG_SHA_512 => Hasher::Sha512(sha2::Sha512::new()),
             CALG_MD5 => Hasher::Md5(Md5::default()),
             _ => return None,
         };
@@ -206,27 +222,35 @@ impl Hash {
         match self.algorithm {
             CALG_SHA1 => 20,
             CALG_SHA_256 => 32,
+            CALG_SHA_384 => 48,
+            CALG_SHA_512 => 64,
             _ => 16,
         }
     }
 
     fn update(&mut self, data: &[u8]) -> bool {
+        use sha2::Digest;
         if self.value.is_some() {
             return false;
         }
         match &mut self.hasher {
             Hasher::Sha1(h) => h.update(data),
             Hasher::Sha256(h) => h.update(data),
+            Hasher::Sha384(h) => h.update(data),
+            Hasher::Sha512(h) => h.update(data),
             Hasher::Md5(h) => h.update(data),
         }
         true
     }
 
     fn value(&mut self) -> Vec<u8> {
+        use sha2::Digest;
         if self.value.is_none() {
             self.value = Some(match self.hasher.clone() {
                 Hasher::Sha1(h) => h.finish().to_vec(),
                 Hasher::Sha256(h) => h.finish().to_vec(),
+                Hasher::Sha384(h) => h.finalize().to_vec(),
+                Hasher::Sha512(h) => h.finalize().to_vec(),
                 Hasher::Md5(h) => h.finish().to_vec(),
             });
         }
@@ -238,8 +262,20 @@ impl Hash {
 pub struct CryptState {
     providers: HashMap<u32, ()>,
     hashes: HashMap<u32, Hash>,
+    /// RSA public keys (CryptImportPublicKeyInfo).
+    keys: HashMap<u32, Key>,
     /// CNG algorithm providers: their algorithm (a CALG).
     algorithms: HashMap<u32, u32>,
+}
+
+/// CRYPT32's functions served here, with their argument counts.
+fn crypt32_arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "CryptBinaryToStringA" | "CryptBinaryToStringW" => 5,
+        "CryptImportPublicKeyInfo" => 4,
+        "CryptImportPublicKeyInfoEx" => 7,
+        _ => return None,
+    })
 }
 
 /// The functions of `dll` served here, with their argument counts.
@@ -247,7 +283,7 @@ pub fn serves(dll: &str, name: &str) -> Option<usize> {
     match dll.to_ascii_lowercase().as_str() {
         "advapi32.dll" => arg_count(name),
         "bcrypt.dll" => cng_arg_count(name),
-        "crypt32.dll" => matches!(name, "CryptBinaryToStringA" | "CryptBinaryToStringW").then_some(5),
+        "crypt32.dll" => crypt32_arg_count(name),
         _ => None,
     }
 }
@@ -271,12 +307,14 @@ const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
 const STATUS_NOT_SUPPORTED: u32 = 0xC000_00BB;
 const STATUS_NOT_FOUND: u32 = 0xC000_0225;
 
-/// A CNG algorithm name's CALG (`MD5`, `SHA1`, `SHA256`).
+/// A CNG algorithm name's CALG (`MD5`, `SHA1`, `SHA256`, `SHA384`, `SHA512`).
 fn cng_algorithm(name: &str) -> Option<u32> {
     match name.to_ascii_uppercase().as_str() {
         "MD5" => Some(CALG_MD5),
         "SHA1" => Some(CALG_SHA1),
         "SHA256" => Some(CALG_SHA_256),
+        "SHA384" => Some(CALG_SHA_384),
+        "SHA512" => Some(CALG_SHA_512),
         _ => None,
     }
 }
@@ -485,6 +523,63 @@ fn binary_to_string_api<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut 
     1
 }
 
+/// CRYPT32's CryptImportPublicKeyInfo(provider, encoding, &info, &key)
+/// and CryptImportPublicKeyInfoEx(provider, encoding, &info, algorithm,
+/// flags, aux, &key): a key of a CERT_PUBLIC_KEY_INFO (an algorithm
+/// identifier, then the key's bits), as a certificate's CERT_INFO holds
+/// it. RSA keys only.
+fn import_public_key_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], ex: bool) -> u32 {
+    let (provider, encoding, info) = (args[0], args[1], args[2]);
+    let (algorithm, out) = if ex { (args[3], args[6]) } else { (0, args[3]) };
+    let fail = |code: u32| {
+        ctx.shared.borrow_mut().last_error = code;
+        0
+    };
+    if !ctx.shared.borrow().crypt.providers.contains_key(&provider) {
+        return fail(ERROR_INVALID_HANDLE);
+    }
+    // X509_ASN_ENCODING, with or without PKCS_7_ASN_ENCODING.
+    if encoding & 0xFFFF != 1 {
+        return fail(CRYPT_E_BAD_ENCODE);
+    }
+    if info == 0 || out == 0 {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    // { LPSTR pszObjId; CRYPT_OBJID_BLOB Parameters { cbData, pbData } }
+    // Algorithm, then CRYPT_BIT_STRING PublicKey { cbData, pbData,
+    // cUnusedBits }; pointers of the process's size (their low halves:
+    // its addresses fit in 32 bits).
+    let p = memory.ptr_size();
+    let oid_at = memory.read_u32(info).unwrap_or(0);
+    let oid = read_ansi(memory, oid_at);
+    let size = memory.read_u32(info + 3 * p).unwrap_or(0);
+    let bits_at = memory.read_u32(info + 4 * p).unwrap_or(0);
+    if bits_at == 0 || size > 0x1_0000 {
+        return fail(cryptkey::CRYPT_E_ASN1_BADTAG);
+    }
+    let bits = memory.read_bytes(bits_at, size as usize).unwrap_or_default();
+    let key = match cryptkey::import_public_key_info(&oid, &bits, algorithm) {
+        Ok(key) => key,
+        Err(code) => return fail(code),
+    };
+    let handle = new_handle(ctx);
+    ctx.shared.borrow_mut().crypt.keys.insert(handle, key);
+    let _ = memory.write_ptr(out, u64::from(handle));
+    1
+}
+
+/// A terminated ANSI string (an OID's dotted text).
+fn read_ansi<M: GuestMemory + ?Sized>(memory: &mut M, at: u32) -> String {
+    let mut text = Vec::new();
+    while at != 0 && text.len() < 256 {
+        match memory.read_bytes(at + text.len() as u32, 1).and_then(|b| b.first().copied()) {
+            Some(0) | None => break,
+            Some(byte) => text.push(byte),
+        }
+    }
+    String::from_utf8_lossy(&text).into_owned()
+}
+
 /// A function `serves` names for `dll`.
 pub fn dispatch_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = serves(dll, name)?;
@@ -497,17 +592,20 @@ pub fn dispatch_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, d
     match name {
         "CryptBinaryToStringA" => Some(ApiOutcome::new(binary_to_string_api(ctx, memory, false, args), count)),
         "CryptBinaryToStringW" => Some(ApiOutcome::new(binary_to_string_api(ctx, memory, true, args), count)),
+        "CryptImportPublicKeyInfo" => Some(ApiOutcome::new(import_public_key_info(ctx, memory, args, false), count)),
+        "CryptImportPublicKeyInfoEx" => Some(ApiOutcome::new(import_public_key_info(ctx, memory, args, true), count)),
         _ => dispatch(ctx, memory, name, args),
     }
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "CryptAcquireContextW" | "CryptAcquireContextA" | "CryptCreateHash" | "CryptGetHashParam" => 5,
+        "CryptVerifySignatureA" | "CryptVerifySignatureW" => 6,
+        "CryptAcquireContextW" | "CryptAcquireContextA" | "CryptCreateHash" | "CryptGetHashParam" | "CryptGetKeyParam" => 5,
         "CryptHashData" | "CryptDuplicateHash" => 4,
         "CryptGenRandom" => 3,
         "CryptReleaseContext" => 2,
-        "CryptDestroyHash" => 1,
+        "CryptDestroyHash" | "CryptDestroyKey" => 1,
         _ => return None,
     })
 }
@@ -612,6 +710,55 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 return fail(ERROR_MORE_DATA);
             }
             let _ = memory.write_bytes(args[2], &bytes);
+            ok(1)
+        }
+        // (hash, signature, length, key, description, flags): the
+        // signature, little-endian, is the key's RSA PKCS#1 v1.5 signature
+        // of the hash's value. The hash is finished by it.
+        "CryptVerifySignatureA" | "CryptVerifySignatureW" => {
+            let Some(mut hash) = ctx.shared.borrow().crypt.hashes.get(&args[0]).cloned() else {
+                return fail(ERROR_INVALID_HANDLE);
+            };
+            let Some(key) = ctx.shared.borrow().crypt.keys.get(&args[3]).cloned() else {
+                return fail(ERROR_INVALID_HANDLE);
+            };
+            if args[1] == 0 || args[2] > 0x1_0000 {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            let signature = memory.read_bytes(args[1], args[2] as usize).unwrap_or_default();
+            let digest = hash.value();
+            let algorithm = hash.algorithm;
+            ctx.shared.borrow_mut().crypt.hashes.insert(args[0], hash);
+            match cryptkey::verify_signature(&key, algorithm, &digest, &signature, args[5]) {
+                Ok(()) => ok(1),
+                Err(code) => fail(code),
+            }
+        }
+        // (key, parameter, data, &length, flags)
+        "CryptGetKeyParam" => {
+            let Some(key) = ctx.shared.borrow().crypt.keys.get(&args[0]).cloned() else {
+                return fail(ERROR_INVALID_HANDLE);
+            };
+            let value = match args[1] {
+                KP_ALGID => key.algorithm,
+                KP_KEYLEN | KP_BLOCKLEN => key.bits(),
+                _ => return fail(NTE_BAD_TYPE),
+            };
+            let room = memory.read_u32(args[3]).unwrap_or(0);
+            let _ = memory.write_u32(args[3], 4);
+            if args[2] == 0 {
+                return ok(1);
+            }
+            if room < 4 {
+                return fail(ERROR_MORE_DATA);
+            }
+            let _ = memory.write_u32(args[2], value);
+            ok(1)
+        }
+        "CryptDestroyKey" => {
+            if ctx.shared.borrow_mut().crypt.keys.remove(&args[0]).is_none() {
+                return fail(ERROR_INVALID_HANDLE);
+            }
             ok(1)
         }
         "CryptDestroyHash" => {
@@ -765,5 +912,227 @@ mod tests {
         assert_eq!(call(&mut memory, "CryptBinaryToStringW", &[0x200, 8, flags, 0x300, 0x100]), 1);
         assert_eq!(memory.read_u32(0x100), Some(12));
         assert_eq!(String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut memory, 0x300)), "q6urq6urq6s=");
+    }
+
+    #[test]
+    fn sha_384_and_512_through_the_api() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
+        assert_eq!(call(&mut memory, "CryptAcquireContextW", &[0x100, 0, 0, 24, 0xF000_0000]), 1);
+        let provider = memory.read_u32(0x100).unwrap();
+        let _ = memory.write_bytes(0x200, b"abc");
+        for (algorithm, size, expected) in [
+            (CALG_SHA_384, 48, "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"),
+            (
+                CALG_SHA_512,
+                64,
+                "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+            ),
+        ] {
+            assert_eq!(call(&mut memory, "CryptCreateHash", &[provider, algorithm, 0, 0, 0x104]), 1);
+            let hash = memory.read_u32(0x104).unwrap();
+            // In two pieces.
+            assert_eq!(call(&mut memory, "CryptHashData", &[hash, 0x200, 1, 0]), 1);
+            assert_eq!(call(&mut memory, "CryptHashData", &[hash, 0x201, 2, 0]), 1);
+            let _ = memory.write_u32(0x108, 4);
+            assert_eq!(call(&mut memory, "CryptGetHashParam", &[hash, HP_HASHSIZE, 0x300, 0x108, 0]), 1);
+            assert_eq!(memory.read_u32(0x300), Some(size));
+            let _ = memory.write_u32(0x108, size);
+            assert_eq!(call(&mut memory, "CryptGetHashParam", &[hash, HP_HASHVAL, 0x300, 0x108, 0]), 1);
+            assert_eq!(hex(&memory.read_bytes(0x300, size as usize).unwrap()), expected);
+            assert_eq!(call(&mut memory, "CryptDestroyHash", &[hash]), 1);
+        }
+    }
+
+    /// The test signer's certificate and a MAR it signed
+    /// (trust/testdata/mkmar.py; the key was not kept).
+    const MAR_CERTIFICATE: &[u8] = include_bytes!("trust/testdata/test-mar.der");
+    const SIGNED_MAR: &[u8] = include_bytes!("trust/testdata/signed.mar");
+
+    /// A process calling as Firefox's updater does, 64-bit (`x64::call`,
+    /// the path a 64-bit import takes) or 32-bit (`call32`).
+    struct Updater {
+        ctx: ApiContext,
+        memory: Sparse,
+    }
+
+    const PROVIDER_OUT: u32 = 0x100;
+    const PROVIDER_NAME: u32 = 0x180;
+    const OUT: u32 = 0x110;
+    const CERT_BLOB: u32 = 0x200;
+    const CERT_BYTES: u32 = 0x1000;
+    const BUFFER: u32 = 0x4000;
+    const SIGNATURE: u32 = 0x8000;
+
+    impl Updater {
+        fn new(wide: bool) -> Self {
+            let (ctx, memory) = if wide { crate::win32::nt6::testing::x64() } else { crate::win32::nt6::testing::x86() };
+            Self { ctx, memory }
+        }
+
+        fn wide(&self) -> bool {
+            self.memory.1 == 8
+        }
+
+        fn call(&mut self, dll: &str, name: &str, args: &[u64]) -> u64 {
+            if self.wide() {
+                let args = crate::kernel::syscall::Args::new(args.to_vec(), true);
+                let import = crate::kernel::pe::ImportName::ByName(name.into());
+                let outcome = crate::win32::x64::call(&self.ctx, &mut self.memory, dll, &import, &args, 0);
+                let outcome = outcome.unwrap_or_else(|| panic!("{name} not handled"));
+                outcome.wide.unwrap_or(u64::from(outcome.value))
+            } else {
+                let narrow: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+                crate::win32::nt6::testing::call32(&self.ctx, &mut self.memory, dll, name, &narrow)
+            }
+        }
+
+        fn pointer(&mut self, at: u32) -> u64 {
+            if self.wide() {
+                u64::from_le_bytes(self.memory.read_bytes(at, 8).unwrap().try_into().unwrap())
+            } else {
+                u64::from(self.memory.read_u32(at).unwrap())
+            }
+        }
+
+        fn last_error(&self) -> u32 {
+            self.ctx.shared.borrow().last_error
+        }
+
+        /// The certificate's CERT_CONTEXT, from CryptQueryObject
+        /// (CERT_QUERY_OBJECT_BLOB, CERT_QUERY_CONTENT_FLAG_CERT,
+        /// CERT_QUERY_FORMAT_FLAG_BINARY, ..., &context).
+        fn certificate_context(&mut self, certificate: &[u8]) -> u64 {
+            let p = self.memory.1;
+            let _ = self.memory.write_bytes(CERT_BYTES, certificate);
+            let _ = self.memory.write_u32(CERT_BLOB, certificate.len() as u32);
+            let _ = self.memory.write_u32(CERT_BLOB + p, CERT_BYTES);
+            assert_eq!(self.call("CRYPT32.dll", "CryptQueryObject", &[2, u64::from(CERT_BLOB), 2, 2, 0, 0, 0, 0, 0, 0, u64::from(OUT)]), 1);
+            self.pointer(OUT)
+        }
+
+        /// &context->pCertInfo->SubjectPublicKeyInfo.
+        fn public_key_info(&mut self, context: u64) -> u64 {
+            let info = self.pointer(context as u32 + if self.wide() { 24 } else { 12 });
+            info + if self.wide() { 96 } else { 56 }
+        }
+
+        /// cryptox.c's CryptoAPI_InitCryptoContext and
+        /// CryptoAPI_LoadPublicKey: a provider, the certificate through
+        /// CryptQueryObject, a key of its SubjectPublicKeyInfo.
+        fn load_public_key(&mut self, certificate: &[u8]) -> (u64, u64) {
+            let _ = self.memory.write_bytes(PROVIDER_NAME, b"Microsoft Enhanced RSA and AES Cryptographic Provider\0");
+            // PROV_RSA_AES, CRYPT_VERIFYCONTEXT.
+            let args = [u64::from(PROVIDER_OUT), 0, u64::from(PROVIDER_NAME), 24, 0xF000_0000];
+            assert_eq!(self.call("ADVAPI32.dll", "CryptAcquireContextA", &args), 1);
+            let provider = self.pointer(PROVIDER_OUT);
+            let context = self.certificate_context(certificate);
+            let public_key_info = self.public_key_info(context);
+            let encoding = 0x0001_0001; // PKCS_7_ASN_ENCODING | X509_ASN_ENCODING
+            let imported = self.call("CRYPT32.dll", "CryptImportPublicKeyInfo", &[provider, encoding, public_key_info, u64::from(OUT)]);
+            assert_eq!(imported, 1, "error {:#x}", self.last_error());
+            let key = self.pointer(OUT);
+            assert_eq!(self.call("CRYPT32.dll", "CertFreeCertificateContext", &[context]), 1);
+            (provider, key)
+        }
+
+        fn hash_data(&mut self, hash: u64, data: &[u8]) {
+            let _ = self.memory.write_bytes(BUFFER, data);
+            assert_eq!(self.call("ADVAPI32.dll", "CryptHashData", &[hash, u64::from(BUFFER), data.len() as u64, 0]), 1);
+        }
+
+        /// mar_verify.c's mar_verify_extracted_signatures with cryptox.c's
+        /// CryptoAPI functions: SHA-384 of the MAR without its
+        /// signatures' bytes, read as it reads them, and each signature,
+        /// turned little-endian, checked with CryptVerifySignatureA.
+        fn verify_mar(&mut self, provider: u64, key: u64, mar: &[u8]) -> bool {
+            let be = |at: usize| u32::from_be_bytes(mar[at..at + 4].try_into().unwrap()) as usize;
+            let count = be(16);
+            assert_eq!(self.call("ADVAPI32.dll", "CryptCreateHash", &[provider, u64::from(CALG_SHA_384), 0, 0, u64::from(OUT)]), 1);
+            let hash = self.pointer(OUT);
+            // "MAR1", the index's offset, the file's size, the number of signatures.
+            self.hash_data(hash, &mar[..20]);
+            let mut at = 20;
+            let mut signatures = Vec::new();
+            for _ in 0..count {
+                self.hash_data(hash, &mar[at..at + 4]); // algorithm
+                self.hash_data(hash, &mar[at + 4..at + 8]); // length
+                let length = be(at + 4);
+                signatures.push(mar[at + 8..at + 8 + length].to_vec());
+                at += 8 + length;
+            }
+            for block in mar[at..].chunks(256) {
+                self.hash_data(hash, block);
+            }
+            let mut verified = true;
+            for signature in signatures {
+                let reversed: Vec<u8> = signature.iter().rev().copied().collect();
+                let _ = self.memory.write_bytes(SIGNATURE, &reversed);
+                let args = [hash, u64::from(SIGNATURE), reversed.len() as u64, key, 0, 0];
+                verified &= self.call("ADVAPI32.dll", "CryptVerifySignatureA", &args) == 1;
+            }
+            assert_eq!(self.call("ADVAPI32.dll", "CryptDestroyHash", &[hash]), 1);
+            verified
+        }
+
+        fn key_param(&mut self, key: u64, parameter: u32) -> Option<u32> {
+            let _ = self.memory.write_u32(OUT + 8, 4);
+            let args = [key, u64::from(parameter), u64::from(OUT), u64::from(OUT + 8), 0];
+            (self.call("ADVAPI32.dll", "CryptGetKeyParam", &args) == 1).then(|| self.memory.read_u32(OUT).unwrap())
+        }
+    }
+
+    #[test]
+    fn firefoxs_updater_verifies_a_signed_mar_and_refuses_a_changed_one() {
+        for wide in [true, false] {
+            let mut updater = Updater::new(wide);
+            let (provider, key) = updater.load_public_key(MAR_CERTIFICATE);
+            assert!(updater.verify_mar(provider, key, SIGNED_MAR), "64-bit: {wide}, error {:#x}", updater.last_error());
+            // A byte of a file in it, of the index, of the header (the
+            // index's offset), or of the signature itself.
+            for at in [SIGNED_MAR.len() - 60, SIGNED_MAR.len() - 1, 5, 300] {
+                let mut changed = SIGNED_MAR.to_vec();
+                changed[at] ^= 0x01;
+                assert!(!updater.verify_mar(provider, key, &changed), "changed at {at}, 64-bit: {wide}");
+                assert_eq!(updater.last_error(), cryptkey::NTE_BAD_SIGNATURE);
+            }
+            // The key: RSA, 4096 bits.
+            assert_eq!(updater.key_param(key, KP_KEYLEN), Some(4096));
+            assert_eq!(updater.key_param(key, KP_ALGID), Some(cryptkey::CALG_RSA_KEYX));
+            assert_eq!(updater.call("ADVAPI32.dll", "CryptDestroyKey", &[key]), 1);
+            // Gone.
+            assert_eq!(updater.call("ADVAPI32.dll", "CryptDestroyKey", &[key]), 0);
+            assert_eq!(updater.last_error(), ERROR_INVALID_HANDLE);
+            assert_eq!(updater.call("ADVAPI32.dll", "CryptReleaseContext", &[provider, 0]), 1);
+        }
+    }
+
+    #[test]
+    fn import_public_key_info_ex_and_its_failures() {
+        let mut updater = Updater::new(true);
+        let (provider, _) = updater.load_public_key(MAR_CERTIFICATE);
+        let context = updater.certificate_context(MAR_CERTIFICATE);
+        let info = updater.public_key_info(context);
+        // The Ex form, asking for a signature key.
+        let args = [provider, 0x0001_0001, info, u64::from(cryptkey::CALG_RSA_SIGN), 0, 0, u64::from(OUT)];
+        assert_eq!(updater.call("CRYPT32.dll", "CryptImportPublicKeyInfoEx", &args), 1);
+        let key = updater.pointer(OUT);
+        assert_eq!(updater.key_param(key, KP_ALGID), Some(cryptkey::CALG_RSA_SIGN));
+        assert_eq!(updater.key_param(key, 99), None);
+        assert_eq!(updater.last_error(), NTE_BAD_TYPE);
+        // Not a provider; not X.509's encoding.
+        assert_eq!(updater.call("CRYPT32.dll", "CryptImportPublicKeyInfo", &[0x4321, 0x0001_0001, info, u64::from(OUT)]), 0);
+        assert_eq!(updater.last_error(), ERROR_INVALID_HANDLE);
+        assert_eq!(updater.call("CRYPT32.dll", "CryptImportPublicKeyInfo", &[provider, 0x0001_0000, info, u64::from(OUT)]), 0);
+        assert_eq!(updater.last_error(), CRYPT_E_BAD_ENCODE);
+        // A key that is not RSA: the OID made id-ecPublicKey's.
+        let _ = updater.memory.write_bytes(0x7000, b"1.2.840.10045.2.1\0");
+        let _ = updater.memory.write_bytes(info as u32, &0x7000u64.to_le_bytes());
+        assert_eq!(updater.call("CRYPT32.dll", "CryptImportPublicKeyInfo", &[provider, 0x0001_0001, info, u64::from(OUT)]), 0);
+        assert_eq!(updater.last_error(), cryptkey::NTE_BAD_ALGID);
+        // A signature check with a hash that is not one.
+        assert_eq!(updater.call("ADVAPI32.dll", "CryptVerifySignatureA", &[0x4321, u64::from(SIGNATURE), 512, key, 0, 0]), 0);
+        assert_eq!(updater.last_error(), ERROR_INVALID_HANDLE);
     }
 }

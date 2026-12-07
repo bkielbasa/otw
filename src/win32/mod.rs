@@ -53,6 +53,7 @@ pub mod cab;
 pub mod jobs;
 pub mod gdiplus;
 pub mod cryptapi;
+pub mod cryptkey;
 pub mod fdi;
 pub mod clipboard;
 pub mod cmd;
