@@ -242,4 +242,24 @@ mod tests {
         assert_eq!(feed(&mut packets, &[0x00, 0xFF, 0x08, 0x00, 0x00], 0), None);
         assert_eq!(feed(&mut packets, &[0x08, 0, 0, 0xFF], 10 * MS), Some(report(0, 0, 1, 0)));
     }
+
+    #[test]
+    fn a_press_that_comes_with_a_move_is_where_the_move_ends() {
+        // #165, the bytes QEMU sent: a move of (1000, 554) in one event
+        // fills its 16-byte queue with four packets (127, 127 each); the
+        // rest waits for the next event, the press, and comes with it. The
+        // press is where that packet's move ends, (635, 554), as Windows
+        // and Linux take it: the move and the buttons are one report.
+        let mut packets = Packets::new(3);
+        let mut at = (0, 0);
+        for step in 0..4 {
+            let r = feed(&mut packets, &[0x28, 0x7F, 0x81, 0x00], step * MS).unwrap();
+            at = (at.0 + r.dx, at.1 + r.dy);
+            assert_eq!(r.buttons, 0);
+        }
+        assert_eq!(at, (508, 508));
+        let press = feed(&mut packets, &[0x29, 0x7F, 0xD2, 0x00], 1000 * MS).unwrap();
+        assert_eq!(press, report(127, 46, 0, 1));
+        assert_eq!((at.0 + press.dx, at.1 + press.dy), (635, 554));
+    }
 }
