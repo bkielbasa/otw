@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [GDI+ for WinForms: one renderer, three calling conventions, and the float hiding in FillPieI](2026-12-07-gdiplus-one-engine-three-abis.md) (#56)
 - [Every store on the slow path: why 7-Zip unpacked at 1.4 MB/s under Unicorn](2026-12-07-every-store-on-the-slow-path.md) (#147)
 - [A heap that could not grow: 346 MiB for one patched DLL in Firefox's updater](2026-12-07-a-heap-that-could-not-grow.md) (#157)
 - [An error message that crashed VLC: msvcrt's data exports, and a WASAPI argument split twice](2026-12-07-an-error-message-that-crashed-vlc.md) (#158)
