@@ -43,6 +43,22 @@ shared host memory, and so that hooks can run guest code:
   hooked instruction itself without calling its hooks again); callbacks are
   always called through that helper (no inline hooks).
 
+- `qemu/accel/tcg/cputlb.c`, `qemu/accel/tcg/translate-all.c`,
+  `qemu/include/exec/exec-all.h`, `uc.c`, `include/uc_priv.h` (#147): a
+  guest store to a page marks the page dirty in the TLB (later stores take
+  the fast path) once the page holds no translated code, as in QEMU.
+  Unicorn kept every store on the slow path (`notdirty_write`: a region
+  lookup, a page lock, an invalidation check) for any page code may run in,
+  and for every page once any memory hook was installed, fault hooks
+  included; only access hooks (read, write) keep it there now.
+  `otw_slow_writes()` counts the stores that took that path (for tests).
+- `qemu/tcg/tcg-op.c`, `qemu/accel/tcg/cputlb.c` (#147): on x86 and AArch64
+  no helper call after every guest load and store to check for an exit
+  (`check_exit_request`); the slow path of an access, where hooks run,
+  checks instead (`uc_exit_after_access`), and an exit asked for from
+  another thread is seen at the next block. With access hooks installed the
+  per-access check stays.
+
 - `build.rs` watches the sources in this crate (upstream looks three levels
   up, where it lives in its own repository): watching missing paths made
   cargo rebuild Unicorn on every run.

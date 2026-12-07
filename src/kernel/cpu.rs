@@ -3531,6 +3531,163 @@ mod tests {
         assert_eq!(denied_target(0x8013_f010, 0x8015_0000), None);
     }
 
+    /// How many guest stores took Unicorn's slow path for a page not
+    /// marked dirty in the TLB (`notdirty_write`, OTW's counter).
+    fn slow_writes(uc: &Unicorn<'_, ()>) -> u64 {
+        unsafe extern "C" {
+            fn otw_slow_writes(uc: *mut std::ffi::c_void) -> u64;
+        }
+        // SAFETY: the handle is a live engine.
+        unsafe { otw_slow_writes(uc.get_handle() as *mut std::ffi::c_void) }
+    }
+
+    /// A 32-bit engine set up as OTW runs a program: memory mapped for
+    /// every use (DEP off), the fault hook over the whole address space;
+    /// `dep`: DEP's TLB fill hook too. Code at 0x1000 and 0x2000, data at
+    /// 0x10000, the stack below 0x30000.
+    fn engine32(dep: bool) -> Unicorn<'static, ()> {
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        uc.mem_map(0x1000, 0x2000, unicorn_engine::Prot::ALL).unwrap();
+        uc.mem_map(0x10000, 0x10000, unicorn_engine::Prot::ALL).unwrap();
+        uc.mem_map(0x2F000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        uc.reg_write(Reg::ESP, 0x30000).unwrap();
+        uc.add_mem_hook(
+            HookType::MEM_READ_UNMAPPED
+                | HookType::MEM_WRITE_UNMAPPED
+                | HookType::MEM_FETCH_UNMAPPED
+                | HookType::MEM_READ_PROT
+                | HookType::MEM_WRITE_PROT
+                | HookType::MEM_FETCH_PROT,
+            0,
+            u64::MAX,
+            |_, _, _, _, _| false,
+        )
+        .unwrap();
+        if dep {
+            uc.ctl_set_tlb_type(unicorn_engine::TlbType::VIRTUAL).unwrap();
+            uc.add_tlb_hook(0, u64::MAX, |_, address, _| Some(unicorn_engine::TlbEntry { paddr: address, perms: unicorn_engine::Prot::ALL }))
+                .unwrap();
+        }
+        uc
+    }
+
+    /// #147: a program's stores to a page that holds no code take the fast
+    /// path after the first. Unicorn kept every such store on its slow path
+    /// (a helper call, a region lookup, a page lock) once any memory hook
+    /// was installed, and for every page code may run in: OTW has a fault
+    /// hook over the whole address space and, DEP off, maps memory for
+    /// every use. 7-Zip's LZMA decoder in Firefox's installer crawled so.
+    #[test]
+    fn stores_to_a_page_without_code_take_the_fast_path() {
+        for dep in [false, true] {
+            let mut uc = engine32(dep);
+            // mov ecx, 100000; again: mov [0x10000], ecx; loop again
+            let code = [0xB9, 0xA0, 0x86, 0x01, 0x00, 0x89, 0x0D, 0x00, 0x00, 0x01, 0x00, 0xE2, 0xF8];
+            uc.mem_write(0x1000, &code).unwrap();
+            uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0).unwrap();
+            let mut stored = [0u8; 4];
+            uc.mem_read(0x10000, &mut stored).unwrap();
+            assert_eq!(u32::from_le_bytes(stored), 1);
+            let slow = slow_writes(&uc);
+            assert!(slow <= 2, "{slow} of 100000 stores took the slow path (DEP's TLB hook: {dep})");
+        }
+    }
+
+    /// Code written on a page, run, and written again runs as last
+    /// written: a page that holds translated code keeps its stores on the
+    /// slow path, also after stores made it dirty before the code there
+    /// was translated (self-modifying code, unpackers).
+    #[test]
+    fn code_rewritten_after_it_ran_runs_as_rewritten() {
+        for dep in [false, true] {
+            let mut uc = engine32(dep);
+            // 0x1000: mov eax, 0; ret
+            uc.mem_write(0x1000, &[0xB8, 0, 0, 0, 0, 0xC3]).unwrap();
+            // 0x2000: mov byte [0x1001], cl; call 0x1000; mov ebx, eax;
+            //         mov byte [0x1001], 7; call 0x1000
+            let mut code = vec![0x88, 0x0D, 0x01, 0x10, 0x00, 0x00];
+            code.push(0xE8);
+            code.extend((0x1000i32 - 0x200B).to_le_bytes());
+            code.extend([0x89, 0xC3]);
+            code.extend([0xC6, 0x05, 0x01, 0x10, 0x00, 0x00, 0x07]);
+            code.push(0xE8);
+            code.extend((0x1000i32 - 0x2019).to_le_bytes());
+            uc.mem_write(0x2000, &code).unwrap();
+            uc.reg_write(Reg::ECX, 5).unwrap();
+            uc.emu_start(0x2000, 0x2000 + code.len() as u64, 0, 0).unwrap();
+            assert_eq!(uc.reg_read(Reg::EBX).unwrap(), 5, "DEP's TLB hook: {dep}");
+            assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 7, "DEP's TLB hook: {dep}");
+            // Again with another first value: the code there was
+            // translated and rewritten before.
+            uc.reg_write(Reg::ECX, 9).unwrap();
+            uc.reg_write(Reg::ESP, 0x30000).unwrap();
+            uc.emu_start(0x2000, 0x2000 + code.len() as u64, 0, 0).unwrap();
+            assert_eq!(uc.reg_read(Reg::EBX).unwrap(), 9, "DEP's TLB hook: {dep}");
+            assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 7, "DEP's TLB hook: {dep}");
+        }
+    }
+
+    /// A fault hook that handles an access (maps the memory, as OTW's does
+    /// for memory another thread mapped) and asks to stop: emulation stops
+    /// at that instruction, the code after it does not run. Unicorn checked
+    /// after every access; since #147 the access's slow path, where the
+    /// hooks run, checks.
+    #[test]
+    fn a_hook_stopping_on_an_access_stops_there() {
+        let mut uc = engine32(false);
+        uc.add_mem_hook(HookType::MEM_READ_UNMAPPED, 0x50000, 0x50FFF, |uc, _, _, _, _| {
+            uc.mem_map(0x50000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+            uc.emu_stop().unwrap();
+            true
+        })
+        .unwrap();
+        // mov eax, [0x50000]; mov ebx, 1; mov ecx, 2
+        let code = [0xA1, 0x00, 0x00, 0x05, 0x00, 0xBB, 0x01, 0x00, 0x00, 0x00, 0xB9, 0x02, 0x00, 0x00, 0x00];
+        uc.mem_write(0x1000, &code).unwrap();
+        uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::EBX).unwrap(), 0);
+        assert_eq!(uc.reg_read(Reg::ECX).unwrap(), 0);
+        assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x1000);
+    }
+
+    /// Another host thread's stop (OTW's barrier, a process ending) ends a
+    /// loop of loads and stores that never leaves the guest: the CPU sees
+    /// it at the next block.
+    #[test]
+    fn another_threads_stop_ends_a_busy_loop() {
+        unsafe extern "C" {
+            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
+        }
+        let mut uc = engine32(false);
+        // again: mov eax, [0x10000]; inc eax; mov [0x10000], eax; jmp again
+        let code = [0xA1, 0x00, 0x00, 0x01, 0x00, 0x40, 0xA3, 0x00, 0x00, 0x01, 0x00, 0xEB, 0xF3];
+        uc.mem_write(0x1000, &code).unwrap();
+        let handle = uc.get_handle() as usize;
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            // SAFETY: the engine lives until the thread is joined.
+            unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
+        });
+        uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0).unwrap();
+        stopper.join().unwrap();
+        let mut count = [0u8; 4];
+        uc.mem_read(0x10000, &mut count).unwrap();
+        assert!(u32::from_le_bytes(count) > 1000);
+    }
+
+    /// Data next to code on one page (as in a packed program's single
+    /// section): the loop storing there sees its stores.
+    #[test]
+    fn a_loop_storing_into_its_own_page_sees_its_stores() {
+        let mut uc = engine32(false);
+        // mov ecx, 1000; again: mov [0x1800], ecx; loop again;
+        // mov eax, [0x1800]
+        let code = [0xB9, 0xE8, 0x03, 0x00, 0x00, 0x89, 0x0D, 0x00, 0x18, 0x00, 0x00, 0xE2, 0xF8, 0xA1, 0x00, 0x18, 0x00, 0x00];
+        uc.mem_write(0x1000, &code).unwrap();
+        uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 1);
+    }
+
     /// An engine with code at 0x1000: `add rax, 1` four times, `nop`
     /// (hooked, at `HOOKED`), `add rax, 1` eight times; and at 0x2000 code
     /// the hook runs nested: 64 times `add rbx, 1`, a block of its own each

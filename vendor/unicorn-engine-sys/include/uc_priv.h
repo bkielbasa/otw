@@ -444,6 +444,10 @@ struct uc_struct {
     bool resume_pending;
     uint64_t resume_at;
     void (*loop_exit)(struct uc_struct *uc);
+
+    // OTW: guest stores that took the slow path of a page not yet marked
+    // dirty in the TLB (notdirty_write); otw_slow_writes() reads it.
+    uint64_t slow_writes;
 };
 
 // Metadata stub for the variable-size cpu context used with uc_context_*()

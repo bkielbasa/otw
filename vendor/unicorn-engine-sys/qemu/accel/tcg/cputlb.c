@@ -1195,22 +1195,34 @@ static void notdirty_write(CPUState *cpu, vaddr mem_vaddr, unsigned size,
 #endif
     ram_addr_t ram_addr = mem_vaddr + iotlbentry->addr;
     MemoryRegion *mr = cpu->uc->memory_mapping(cpu->uc, tlbe->paddr | (mem_vaddr & ~TARGET_PAGE_MASK));
+    bool code = false;
+
+    cpu->uc->slow_writes++;
 
     if (mr && (mr->perms & UC_PROT_EXEC) != 0) {
         struct page_collection *pages
             = page_collection_lock(cpu->uc, ram_addr, ram_addr + size);
-        tb_invalidate_phys_page_fast(cpu->uc, pages, ram_addr, size, retaddr);
+        code = tb_invalidate_phys_page_fast(cpu->uc, pages, ram_addr, size, retaddr);
         page_collection_unlock(pages);
     }
 
     /* For exec pages, this is cleared in tb_gen_code. */
     // If we:
-    // - have memory hooks installed
+    // - have memory access hooks installed
     // - or doing snapshot
+    // - or the page still holds translated code
     // , then never clean the tlb
+    //
+    // OTW: upstream Unicorn kept every page that may run code (an
+    // executable TLB entry) on this slow path for good, and did so for every
+    // page once any memory hook (even a fault hook) was installed: each
+    // guest store became a helper call with a region lookup and a page
+    // lock. A page is now marked dirty once it holds no translated code, as
+    // in QEMU (tb_gen_code clears it again when code is translated there),
+    // and only access hooks keep it on the slow path.
     if (!(!mr || (tlbe->addr_write != -1 && mr->priority < cpu->uc->snapshot_level)) &&
-            !(tlbe->addr_code != -1) &&
-            !uc_mem_hook_installed(cpu->uc, tlbe->paddr | (mem_vaddr & ~TARGET_PAGE_MASK))) {
+            !code &&
+            !uc_mem_access_hook_installed(cpu->uc, tlbe->paddr | (mem_vaddr & ~TARGET_PAGE_MASK))) {
         tlb_set_dirty(cpu, mem_vaddr);
     }
 }
@@ -1878,6 +1890,37 @@ _out:
  * We don't bother with this widened value for SOFTMMU_CODE_ACCESS.
  */
 
+/*
+ * OTW: Unicorn called a helper after every guest load and store
+ * (check_exit_request) so that emulation stops right after an access whose
+ * hook asked for it. Hooks run only here, on the slow path (a TLB miss, a
+ * page not marked dirty, or every access when access hooks are installed),
+ * so on x86 and AArch64 the slow path checks instead, before returning
+ * into the translation; an exit asked for from elsewhere (another host
+ * thread's uc_emu_stop) is seen at the start of the next block, as QEMU
+ * does. See tcg-op.c's check_exit_request_after_access.
+ */
+static inline void uc_exit_after_access(CPUArchState *env, uintptr_t retaddr)
+{
+#if defined(TARGET_I386) || defined(TARGET_AARCH64)
+    struct uc_struct *uc = env->uc;
+
+    if (unlikely(cpu_loop_exit_requested(uc->cpu)) && !uc->no_exit_request) {
+        // As helper_check_exit_request does.
+        if (uc->nested_level == 1) {
+            tb_exec_unlock(uc);
+        }
+        uc->cpu->tcg_exit_req = 0;
+        if (uc->skip_sync_pc_on_exit) {
+            uc->skip_sync_pc_on_exit = false;
+            cpu_loop_exit(uc->cpu);
+        } else {
+            cpu_loop_exit_restore(uc->cpu, retaddr);
+        }
+    }
+#endif
+}
+
 static uint64_t full_ldub_mmu(CPUArchState *env, target_ulong addr,
                               TCGMemOpIdx oi, uintptr_t retaddr)
 {
@@ -1887,7 +1930,9 @@ static uint64_t full_ldub_mmu(CPUArchState *env, target_ulong addr,
 tcg_target_ulong helper_ret_ldub_mmu(CPUArchState *env, target_ulong addr,
                                      TCGMemOpIdx oi, uintptr_t retaddr)
 {
-    return full_ldub_mmu(env, addr, oi, retaddr);
+    tcg_target_ulong value = full_ldub_mmu(env, addr, oi, retaddr);
+    uc_exit_after_access(env, retaddr);
+    return value;
 }
 
 static uint64_t full_le_lduw_mmu(CPUArchState *env, target_ulong addr,
@@ -1900,7 +1945,9 @@ static uint64_t full_le_lduw_mmu(CPUArchState *env, target_ulong addr,
 tcg_target_ulong helper_le_lduw_mmu(CPUArchState *env, target_ulong addr,
                                     TCGMemOpIdx oi, uintptr_t retaddr)
 {
-    return full_le_lduw_mmu(env, addr, oi, retaddr);
+    tcg_target_ulong value = full_le_lduw_mmu(env, addr, oi, retaddr);
+    uc_exit_after_access(env, retaddr);
+    return value;
 }
 
 static uint64_t full_be_lduw_mmu(CPUArchState *env, target_ulong addr,
@@ -1913,7 +1960,9 @@ static uint64_t full_be_lduw_mmu(CPUArchState *env, target_ulong addr,
 tcg_target_ulong helper_be_lduw_mmu(CPUArchState *env, target_ulong addr,
                                     TCGMemOpIdx oi, uintptr_t retaddr)
 {
-    return full_be_lduw_mmu(env, addr, oi, retaddr);
+    tcg_target_ulong value = full_be_lduw_mmu(env, addr, oi, retaddr);
+    uc_exit_after_access(env, retaddr);
+    return value;
 }
 
 static uint64_t full_le_ldul_mmu(CPUArchState *env, target_ulong addr,
@@ -1926,7 +1975,9 @@ static uint64_t full_le_ldul_mmu(CPUArchState *env, target_ulong addr,
 tcg_target_ulong helper_le_ldul_mmu(CPUArchState *env, target_ulong addr,
                                     TCGMemOpIdx oi, uintptr_t retaddr)
 {
-    return full_le_ldul_mmu(env, addr, oi, retaddr);
+    tcg_target_ulong value = full_le_ldul_mmu(env, addr, oi, retaddr);
+    uc_exit_after_access(env, retaddr);
+    return value;
 }
 
 static uint64_t full_be_ldul_mmu(CPUArchState *env, target_ulong addr,
@@ -1939,21 +1990,27 @@ static uint64_t full_be_ldul_mmu(CPUArchState *env, target_ulong addr,
 tcg_target_ulong helper_be_ldul_mmu(CPUArchState *env, target_ulong addr,
                                     TCGMemOpIdx oi, uintptr_t retaddr)
 {
-    return full_be_ldul_mmu(env, addr, oi, retaddr);
+    tcg_target_ulong value = full_be_ldul_mmu(env, addr, oi, retaddr);
+    uc_exit_after_access(env, retaddr);
+    return value;
 }
 
 uint64_t helper_le_ldq_mmu(CPUArchState *env, target_ulong addr,
                            TCGMemOpIdx oi, uintptr_t retaddr)
 {
-    return load_helper(env, addr, oi, retaddr, MO_LEQ, false,
-                       helper_le_ldq_mmu);
+    uint64_t value = load_helper(env, addr, oi, retaddr, MO_LEQ, false,
+                                 helper_le_ldq_mmu);
+    uc_exit_after_access(env, retaddr);
+    return value;
 }
 
 uint64_t helper_be_ldq_mmu(CPUArchState *env, target_ulong addr,
                            TCGMemOpIdx oi, uintptr_t retaddr)
 {
-    return load_helper(env, addr, oi, retaddr, MO_BEQ, false,
-                       helper_be_ldq_mmu);
+    uint64_t value = load_helper(env, addr, oi, retaddr, MO_BEQ, false,
+                                 helper_be_ldq_mmu);
+    uc_exit_after_access(env, retaddr);
+    return value;
 }
 
 /*
@@ -2455,42 +2512,49 @@ void helper_ret_stb_mmu(CPUArchState *env, target_ulong addr, uint8_t val,
                         TCGMemOpIdx oi, uintptr_t retaddr)
 {
     store_helper(env, addr, val, oi, retaddr, MO_UB);
+    uc_exit_after_access(env, retaddr);
 }
 
 void helper_le_stw_mmu(CPUArchState *env, target_ulong addr, uint16_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
     store_helper(env, addr, val, oi, retaddr, MO_LEUW);
+    uc_exit_after_access(env, retaddr);
 }
 
 void helper_be_stw_mmu(CPUArchState *env, target_ulong addr, uint16_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
     store_helper(env, addr, val, oi, retaddr, MO_BEUW);
+    uc_exit_after_access(env, retaddr);
 }
 
 void helper_le_stl_mmu(CPUArchState *env, target_ulong addr, uint32_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
     store_helper(env, addr, val, oi, retaddr, MO_LEUL);
+    uc_exit_after_access(env, retaddr);
 }
 
 void helper_be_stl_mmu(CPUArchState *env, target_ulong addr, uint32_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
     store_helper(env, addr, val, oi, retaddr, MO_BEUL);
+    uc_exit_after_access(env, retaddr);
 }
 
 void helper_le_stq_mmu(CPUArchState *env, target_ulong addr, uint64_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
     store_helper(env, addr, val, oi, retaddr, MO_LEQ);
+    uc_exit_after_access(env, retaddr);
 }
 
 void helper_be_stq_mmu(CPUArchState *env, target_ulong addr, uint64_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
     store_helper(env, addr, val, oi, retaddr, MO_BEQ);
+    uc_exit_after_access(env, retaddr);
 }
 
 /*

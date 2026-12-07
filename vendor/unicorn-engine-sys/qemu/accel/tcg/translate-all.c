@@ -1849,7 +1849,7 @@ TranslationBlock *tb_gen_code(CPUState *cpu,
     }
 
     /* Undoes tlb_set_dirty in notdirty_write. */
-    if (!uc_mem_hook_installed(cpu->uc, tb->pc)) {
+    if (!uc_mem_access_hook_installed(cpu->uc, tb->pc)) {
         tlb_reset_dirty_by_vaddr(cpu, pc & TARGET_PAGE_MASK,
                                 (pc & ~TARGET_PAGE_MASK) + tb->size);
     }
@@ -2026,7 +2026,12 @@ void tb_invalidate_phys_range(struct uc_struct *uc, ram_addr_t start, ram_addr_t
  *
  * Call with all @pages in the range [@start, @start + len[ locked.
  */
-void tb_invalidate_phys_page_fast(struct uc_struct *uc, struct page_collection *pages,
+/*
+ * OTW: returns whether the page still holds translated code after the
+ * write, so that a write to a page without code can mark the page dirty in
+ * the TLB (later writes take the fast path) as upstream QEMU does.
+ */
+bool tb_invalidate_phys_page_fast(struct uc_struct *uc, struct page_collection *pages,
                                   tb_page_addr_t start, int len,
                                   uintptr_t retaddr)
 {
@@ -2036,7 +2041,7 @@ void tb_invalidate_phys_page_fast(struct uc_struct *uc, struct page_collection *
 
     p = page_find(uc, start >> TARGET_PAGE_BITS);
     if (!p) {
-        return;
+        return false;
     }
 
     assert_page_locked(p);
@@ -2058,6 +2063,7 @@ void tb_invalidate_phys_page_fast(struct uc_struct *uc, struct page_collection *
         tb_invalidate_phys_page_range__locked(uc, pages, p, start, start + len,
                                               retaddr);
     }
+    return p->first_tb != (uintptr_t)NULL;
 }
 
 /* user-mode: call with mmap_lock held */

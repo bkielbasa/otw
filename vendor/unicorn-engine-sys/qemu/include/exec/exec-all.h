@@ -504,4 +504,19 @@ static inline bool uc_mem_hook_installed(struct uc_struct *uc, hwaddr paddr)
     return false;
 }
 
+/*
+ * OTW: hooks that must see every access (reads and writes) of a page. The
+ * fault hooks (unmapped, protection) do not: the TLB never holds a page that
+ * is unmapped or lacks the right, so those faults reach their hooks on the
+ * slow path anyway. Only these keep a page's writes on the slow path
+ * (`notdirty_write`); a fault hook over the whole address space made every
+ * guest store a helper call.
+ */
+static inline bool uc_mem_access_hook_installed(struct uc_struct *uc, hwaddr paddr)
+{
+    return HOOK_EXISTS_BOUNDED(uc, UC_HOOK_MEM_READ, paddr) ||
+           HOOK_EXISTS_BOUNDED(uc, UC_HOOK_MEM_READ_AFTER, paddr) ||
+           HOOK_EXISTS_BOUNDED(uc, UC_HOOK_MEM_WRITE, paddr);
+}
+
 #endif

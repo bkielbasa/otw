@@ -502,6 +502,13 @@ void otw_set_parallel_cpus(int parallel)
     otw_parallel_cpus = parallel;
 }
 
+/* OTW: how many guest stores went through notdirty_write (see cputlb.c). */
+UNICORN_EXPORT
+uint64_t otw_slow_writes(uc_engine *uc)
+{
+    return uc->slow_writes;
+}
+
 UNICORN_EXPORT
 uc_err uc_close(uc_engine *uc)
 {

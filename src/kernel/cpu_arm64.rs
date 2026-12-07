@@ -2243,6 +2243,45 @@ fn build<'a>(
 mod tests {
     use super::*;
 
+    /// #147, as for x86 (`cpu::tests`): with OTW's fault hook over the
+    /// whole address space, a loop's stores to a page without code take
+    /// Unicorn's fast path after the first.
+    #[test]
+    fn stores_to_a_page_without_code_take_the_fast_path() {
+        unsafe extern "C" {
+            fn otw_slow_writes(uc: *mut std::ffi::c_void) -> u64;
+        }
+        let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
+        uc.mem_map(0x1000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        uc.mem_map(0x10000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        uc.add_mem_hook(
+            HookType::MEM_READ_UNMAPPED
+                | HookType::MEM_WRITE_UNMAPPED
+                | HookType::MEM_FETCH_UNMAPPED
+                | HookType::MEM_READ_PROT
+                | HookType::MEM_WRITE_PROT
+                | HookType::MEM_FETCH_PROT,
+            0,
+            u64::MAX,
+            |_, _, _, _, _| false,
+        )
+        .unwrap();
+        // movz x1, #1, lsl 16; movz x2, #0x86a0; movk x2, #1, lsl 16;
+        // again: str x2, [x1]; subs x2, x2, #1; b.ne again
+        let code: Vec<u8> = [0xD2A00021u32, 0xD290D402, 0xF2A00022, 0xF9000022, 0xF1000442, 0x54FFFFC1]
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect();
+        uc.mem_write(0x1000, &code).unwrap();
+        uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0).unwrap();
+        let mut stored = [0u8; 8];
+        uc.mem_read(0x10000, &mut stored).unwrap();
+        assert_eq!(u64::from_le_bytes(stored), 1);
+        // SAFETY: the handle is a live engine.
+        let slow = unsafe { otw_slow_writes(uc.get_handle() as *mut std::ffi::c_void) };
+        assert!(slow <= 2, "{slow} of 100000 stores took the slow path");
+    }
+
     #[test]
     fn unicorn_arm64_svc_brk_neon_and_nested_emulation_work() {
         let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
