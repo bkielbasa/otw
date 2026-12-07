@@ -8,6 +8,11 @@
 #   D3D11TRI.EXE            Direct3D 11 (d3d11tri.c, with mingw-w64's
 #                           d3d11.h; its shaders are
 #                           src/win32/d3d11/dxbc/testdata/tri_*.hlsl)
+#   D3D11GS.EXE             Direct3D 11's geometry stage, block-compressed
+#                           mipmapped textures (d3d11gs.c; shaders
+#                           vs_point, gs_quad, ps_mip.hlsl)
+#   D3D11TRI32.EXE,         both Direct3D programs, 32-bit
+#   D3D11GS32.EXE
 # with clang, lld-link and llvm-dlltool (import libraries from the .def
 # lists below; no Windows SDK) and vkd3d-compiler for the HLSL. Run it on
 # the build machine: tools come from nixpkgs.
@@ -94,4 +99,22 @@ done
 mingw="$(nix-build '<nixpkgs>' -A pkgsCross.mingwW64.windows.mingw_w64_headers --no-out-link)/include"
 cflags=(-O1 -fno-builtin -fno-stack-protector -mno-stack-arg-probe -Wall -Wno-unused-variable -I"$work" -isystem "$mingw")
 build x86_64-w64-windows-gnu x64 "$work/x64" "$out/D3D11TRI.EXE" scripts/guests/d3d11tri.c
-ls -l "$out"/GLTRI*.EXE "$out"/FONTS.EXE "$out"/AUDIO.EXE "$out"/D3D11TRI.EXE 2>/dev/null
+
+# Direct3D 11's geometry stage and block-compressed textures, and both
+# Direct3D programs as 32-bit ones too (#66).
+gs_header="$work/d3d11gs_shaders.h"
+: > "$gs_header"
+for pair in vs:vs_point gs:gs_quad ps:ps_mip; do
+  stage="${pair%%:*}"
+  source="${pair#*:}"
+  vkd3d-compiler -x hlsl -b dxbc-tpf -p "${stage}_4_0" -e main -o "$work/$source.dxbc" "src/win32/d3d11/dxbc/testdata/$source.hlsl"
+  {
+    echo "static const unsigned char ${stage}_dxbc[] = {"
+    od -An -v -tx1 "$work/$source.dxbc" | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'
+    echo "};"
+  } >> "$gs_header"
+done
+build x86_64-w64-windows-gnu x64 "$work/x64" "$out/D3D11GS.EXE" scripts/guests/d3d11gs.c
+build i686-w64-windows-gnu x86 "$work/x86" "$out/D3D11GS32.EXE" scripts/guests/d3d11gs.c
+build i686-w64-windows-gnu x86 "$work/x86" "$out/D3D11TRI32.EXE" scripts/guests/d3d11tri.c
+ls -l "$out"/GLTRI*.EXE "$out"/FONTS.EXE "$out"/AUDIO.EXE "$out"/D3D11*.EXE 2>/dev/null
