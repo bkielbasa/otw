@@ -3596,7 +3596,8 @@ mod tests {
     /// Code written on a page, run, and written again runs as last
     /// written: a page that holds translated code keeps its stores on the
     /// slow path, also after stores made it dirty before the code there
-    /// was translated (self-modifying code, unpackers).
+    /// was translated, and after stores to data beside the code
+    /// (self-modifying code, unpackers).
     #[test]
     fn code_rewritten_after_it_ran_runs_as_rewritten() {
         for dep in [false, true] {
@@ -3604,14 +3605,17 @@ mod tests {
             // 0x1000: mov eax, 0; ret
             uc.mem_write(0x1000, &[0xB8, 0, 0, 0, 0, 0xC3]).unwrap();
             // 0x2000: mov byte [0x1001], cl; call 0x1000; mov ebx, eax;
+            //         mov [0x1800], eax (data beside the code: the page
+            //         still holds it and must not become dirty);
             //         mov byte [0x1001], 7; call 0x1000
             let mut code = vec![0x88, 0x0D, 0x01, 0x10, 0x00, 0x00];
             code.push(0xE8);
             code.extend((0x1000i32 - 0x200B).to_le_bytes());
             code.extend([0x89, 0xC3]);
+            code.extend([0xA3, 0x00, 0x18, 0x00, 0x00]);
             code.extend([0xC6, 0x05, 0x01, 0x10, 0x00, 0x00, 0x07]);
             code.push(0xE8);
-            code.extend((0x1000i32 - 0x2019).to_le_bytes());
+            code.extend((0x1000i32 - 0x201E).to_le_bytes());
             uc.mem_write(0x2000, &code).unwrap();
             uc.reg_write(Reg::ECX, 5).unwrap();
             uc.emu_start(0x2000, 0x2000 + code.len() as u64, 0, 0).unwrap();
