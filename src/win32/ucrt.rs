@@ -192,6 +192,15 @@ fn alloc(ctx: &ApiContext, size: u64) -> u32 {
     ctx.shared.borrow_mut().heap.alloc(size as u32).unwrap_or(0)
 }
 
+/// A heap block a program asked for (malloc, calloc, realloc): the heap
+/// grows for it when full (#157).
+fn alloc_grow(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u64) -> u32 {
+    if size > u32::MAX as u64 {
+        return 0;
+    }
+    crate::win32::vmem::heap_alloc(ctx, memory, size as u32).unwrap_or(0)
+}
+
 fn release(ctx: &ApiContext, va: u32) {
     if va != 0 {
         ctx.shared.borrow_mut().heap.free(va);
@@ -2103,10 +2112,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         // ── Heap ──
-        "malloc" | "_malloc_base" => ok(alloc(ctx, arg(0)) as u64),
+        "malloc" | "_malloc_base" => ok(alloc_grow(ctx, memory, arg(0)) as u64),
         "calloc" | "_calloc_base" => {
             let bytes = arg(0).saturating_mul(arg(1));
-            let block = alloc(ctx, bytes);
+            let block = alloc_grow(ctx, memory, bytes);
             if block != 0 {
                 let _ = memory.write_bytes(block, &vec![0u8; bytes as usize]);
             }
@@ -2119,7 +2128,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "realloc" | "_recalloc" => {
             let (old, bytes) = if name == "realloc" { (p(0), arg(1)) } else { (p(0), arg(1).saturating_mul(arg(2))) };
             if old == 0 {
-                let block = alloc(ctx, bytes);
+                let block = alloc_grow(ctx, memory, bytes);
                 if name == "_recalloc" && block != 0 {
                     let _ = memory.write_bytes(block, &vec![0u8; bytes as usize]);
                 }
@@ -2133,7 +2142,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if bytes <= old_size {
                 return ok(old as u64);
             }
-            let block = alloc(ctx, bytes);
+            let block = alloc_grow(ctx, memory, bytes);
             if block == 0 {
                 return ok(0);
             }

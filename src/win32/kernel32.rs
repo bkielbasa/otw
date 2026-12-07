@@ -649,7 +649,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             } else {
                 (args[0], args[1])
             };
-            let address = ctx.shared.borrow_mut().heap.alloc(size.max(1)).unwrap_or(0);
+            let address = crate::win32::vmem::heap_alloc(ctx, memory, size.max(1)).unwrap_or(0);
             if address != 0 && flags & 0x40 != 0 {
                 let _ = memory.write_bytes(address, &vec![0u8; size as usize]);
             }
@@ -697,8 +697,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             if handle != 0 && old_size >= size && size > 0 {
                 return ok(handle);
             }
-            let address = ctx.shared.borrow_mut().heap.alloc(size.max(1)).unwrap_or(0);
+            let address = crate::win32::vmem::heap_alloc(ctx, memory, size.max(1)).unwrap_or(0);
             if address == 0 {
+                set_error(ctx, 8);
                 return ok(0);
             }
             if flags & 0x40 != 0 {

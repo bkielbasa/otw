@@ -230,6 +230,35 @@ pub fn alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address:
 }
 
 /// VirtualFree(address, size, type).
+/// The least a 64-bit process's heap grows by at a time.
+pub const HEAP_GROWTH: u32 = 0x100_0000;
+
+/// A block of the process heap (HeapAlloc, malloc), `size` bytes. A 64-bit
+/// process's heap grows when it is full, as a Windows heap does: OTW's
+/// fixed heap ranges (120 MiB and 256 MiB) cannot hold both blocks
+/// Firefox's updater asks for to patch xul.dll, 172 and 174 MiB (#157). The new
+/// memory is a committed reservation from the pool, given to the heap.
+pub fn heap_alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, size: u32) -> Option<u32> {
+    if let Some(block) = ctx.shared.borrow_mut().heap.alloc(size) {
+        return Some(block);
+    }
+    if !ctx.shared.borrow().x64 {
+        return None;
+    }
+    // The heap rounds sizes up to 16 bytes.
+    let needed = size.max(1).checked_add(15)? & !15;
+    let length = needed.checked_add(GRANULARITY - 1)? & !(GRANULARITY - 1);
+    let length = length.max(HEAP_GROWTH);
+    let protect = if ctx.shared.borrow().vmem.executable_heap { 0x40 } else { 0x04 };
+    let base = alloc(ctx, memory, 0, length, MEM_RESERVE | MEM_COMMIT, protect).ok()?;
+    if std::env::var_os("OTW_TRACE_VMEM").is_some() {
+        eprintln!("[vmem] heap full for {size:#x} bytes: grown by {length:#x} at {base:#x}");
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    shared.heap.add_range(base, length);
+    shared.heap.alloc(size)
+}
+
 pub fn free<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u32, size: u32, kind: u32) -> Result<(), u32> {
     if kind & MEM_DECOMMIT != 0 && crate::win32::ipc::in_reserved_view(ctx, address) {
         // Decommitted pages of a reserved section's view read as zeros
@@ -817,6 +846,86 @@ mod tests {
         fn protection_changed(&mut self, va: u32, size: u32) {
             self.changed.push((va, size));
         }
+    }
+
+    /// What Firefox's updater asks for patching 161.0's xul.dll (#157):
+    /// the old file whole, then bspatch's buffer for the patch's control,
+    /// diff and extra blocks (uncompressed: the diff block is as large as
+    /// the new file).
+    const OLD_XUL: u32 = 180_561_024;
+    const NEW_XUL: u32 = 182_761_100;
+    /// Where the test's address space hands out regions (past the heaps).
+    const POOL: u32 = 0x7000_0000;
+
+    #[test]
+    fn a_full_64_bit_heap_grows_for_patching_xul() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let extra = (crate::kernel::memory::HEAP64_EXTRA_BASE, crate::kernel::memory::HEAP64_EXTRA_SIZE);
+        ctx.shared.borrow_mut().heap.add_range(extra.0, extra.1);
+        let mut space = Space { next: POOL, ..Space::default() };
+        let old = heap_alloc(&ctx, &mut space, OLD_XUL).expect("the old file");
+        // The fixed heap ranges cannot hold a second copy.
+        assert_eq!(ctx.shared.borrow_mut().heap.clone().alloc(NEW_XUL), None);
+        let new = heap_alloc(&ctx, &mut space, NEW_XUL).expect("the patch");
+        let (old_end, new_end) = (old as u64 + OLD_XUL as u64, new as u64 + NEW_XUL as u64);
+        assert!(old_end <= new as u64 || new_end <= old as u64, "{old:#x} and {new:#x} overlap");
+        assert!(new_end <= crate::kernel::memory::NTDLL_HANDLE as u64);
+        assert_eq!(ctx.shared.borrow().heap.size_of(new), Some((NEW_XUL + 15) & !15));
+        // The new memory is committed read-write memory, as VirtualQuery
+        // tells it.
+        let info = query(&ctx, &mut space, new + 0x1000);
+        assert_eq!(info[4], MEM_COMMIT);
+        assert_eq!(info[5], 0x04);
+        // Freed and asked for again: the grown memory is the heap's.
+        assert!(ctx.shared.borrow_mut().heap.free(new));
+        let regions = ctx.shared.borrow().vmem.regions.len();
+        assert_eq!(heap_alloc(&ctx, &mut space, NEW_XUL), Some(new));
+        assert_eq!(ctx.shared.borrow().vmem.regions.len(), regions);
+    }
+
+    #[test]
+    fn a_heap_grows_by_at_least_its_step() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut space = Space { next: POOL, ..Space::default() };
+        // Fill the fixed heap, then ask for a little more: one step, which
+        // the next small blocks come from too.
+        let fixed = crate::kernel::memory::HEAP_SIZE - 0x1000;
+        assert!(heap_alloc(&ctx, &mut space, fixed).is_some());
+        let first = heap_alloc(&ctx, &mut space, 0x100).unwrap();
+        assert_eq!(space.next - first, HEAP_GROWTH);
+        let second = heap_alloc(&ctx, &mut space, 0x100).unwrap();
+        assert_eq!(second, first + 0x100);
+        assert_eq!(space.next - first, HEAP_GROWTH);
+    }
+
+    #[test]
+    fn a_32_bit_heap_does_not_grow() {
+        let ctx = ApiContext::default();
+        let mut space = Space { next: POOL, ..Space::default() };
+        assert_eq!(heap_alloc(&ctx, &mut space, OLD_XUL), None);
+        assert_eq!(space.next, POOL);
+    }
+
+    #[test]
+    fn heap_alloc_and_realloc_take_bspatch_sizes() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let extra = (crate::kernel::memory::HEAP64_EXTRA_BASE, crate::kernel::memory::HEAP64_EXTRA_SIZE);
+        ctx.shared.borrow_mut().heap.add_range(extra.0, extra.1);
+        let mut space = Space { next: POOL, ..Space::default() };
+        let call = |space: &mut Space, name: &str, args: &[u32]| crate::win32::kernel32::dispatch(&ctx, space, name, args).unwrap().value;
+        let old = call(&mut space, "HeapAlloc", &[1, 0, OLD_XUL]);
+        assert_ne!(old, 0);
+        let new = call(&mut space, "HeapAlloc", &[1, 0, NEW_XUL]);
+        assert_ne!(new, 0);
+        // Grown in place it cannot be (the block after it is in use): a
+        // new block, the old one freed.
+        let small = call(&mut space, "HeapAlloc", &[1, 0, 0x1000]);
+        let grown = call(&mut space, "HeapReAlloc", &[1, 0, small, NEW_XUL]);
+        assert_ne!(grown, 0);
+        assert_eq!(ctx.shared.borrow().heap.size_of(small), None);
     }
 
     #[test]
