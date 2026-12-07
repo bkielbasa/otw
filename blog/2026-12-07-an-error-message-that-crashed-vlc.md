@@ -3,7 +3,7 @@ title: "An error message that crashed VLC: msvcrt's data exports, and a WASAPI a
 date: 2026-12-07
 issue: [158]
 tags: [msvcrt, pe-loader, audio, debugging, testing]
-description: "VLC died with 0xC0000005 when it was given a broken MP4, while it was writing the error message. msvcrt exports _sys_errlist as data, not code, and OTW pointed the import at a stub. Once VLC could open the file, its sound failed too: a 64-bit call had its arguments split once by the x64 layer and read a second way by WASAPI."
+description: "VLC died with 0xC0000005 when it was given a broken MP4, while it was writing the error message. msvcrt exports _sys_errlist as data, not code, and OTW pointed the import at a stub. Once VLC could open the file, its sound failed too: a 64-bit call had its arguments split once by the x64 layer and read a second way by WASAPI, two fixes for one difference."
 ---
 
 A user opened a 2 KB `example.mp4` from OTW's Explorer. VLC 3.0.24 (64-bit)
@@ -151,16 +151,21 @@ Each was right alone. Together, the sixth argument was the period's high
 half, 0, so the format pointer looked null and the call returned
 E_POINTER. This hit every 64-bit program that uses WASAPI. WASAPI's own
 unit tests passed because they call it directly, without the x64 layer.
-The x64 layer no longer splits Initialize's arguments, and a new test
-goes through the x64 layer the way a real 64-bit call does.
+
+Only one of the two corrections could stay. The Firefox audio work (#145,
+#61) found the same E_POINTER at the same time and settled it the other
+way: the x64 layer keeps splitting the `REFERENCE_TIME`s, and WASAPI reads
+the format from the same slot for every caller. Both fixes reached the
+same place, so OTW keeps that one. What #158 adds is a test that goes
+through the x64 layer the way a real 64-bit call does, which is the test
+that was missing when the two corrections met.
 
 ```mermaid
 flowchart LR
-    A["VLC (x64): this, mode, flags, duration, period, format, session"] --> B{"x64 layer: split [3, 4]?"}
-    B -- before --> C["this, mode, flags, dur.lo, dur.hi, per.lo, per.hi, format, session"]
-    C --> D["WASAPI (x64): format = arg 5 = per.hi = 0 → E_POINTER"]
-    B -- after --> E["this, mode, flags, duration, period, format, session"]
-    E --> F["WASAPI (x64): format = arg 5 ✓"]
+    A["VLC (x64): this, mode, flags, duration, period, format, session"] --> B["x64 layer: split [3, 4]"]
+    B --> C["this, mode, flags, dur.lo, dur.hi, per.lo, per.hi, format, session"]
+    C -- before --> D["WASAPI (x64): format = arg 5 = per.hi = 0 → E_POINTER"]
+    C -- after --> F["WASAPI (any caller): format = arg 7 ✓"]
 ```
 
 ## What VLC tries before the picture shows
