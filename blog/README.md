@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Mipmaps without a quad: helper pixels by re-execution, a geometry stage and BC1 to BC7 in a software Direct3D 11](2026-12-06-d3d11-helper-pixels-geometry-shaders-and-bc.md) (#66)
 - [Services that start with the machine, and stop after the session](2026-12-06-services-at-boot.md) (#143, #144)
 - [A box waiting for input nobody had: the stub installer that never took up its script](2026-12-05-a-box-waiting-for-input-nobody-had.md) (#142)
 - [WinVerifyTrust for real: checking Authenticode signatures, and which roots a code-signing OS trusts](2026-12-05-checking-authenticode-signatures.md) (#141)
