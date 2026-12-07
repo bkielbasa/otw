@@ -151,6 +151,124 @@ pub fn rendering<R>(ctx: &ApiContext, f: impl FnOnce() -> R) -> R {
     })
 }
 
+/// Work of at least this many pixels is shaded off the CPU
+/// (`start_off_cpu`); a host thread for less costs more than it gives.
+pub const OFF_CPU_PIXELS: u64 = 64 * 1024;
+
+/// Work moved to a host thread of its own, and its result moved back.
+/// SAFETY: as for `rendering`, the caller vouches that nothing the work
+/// reaches is reachable from the process's state, which the threads that
+/// run meanwhile use; the work is handed back only to the thread that
+/// started it. (It may hold `Rc`s, read only; their counts change only on
+/// the process's own host thread.)
+#[cfg(feature = "std")]
+struct Unshared<T>(T);
+#[cfg(feature = "std")]
+unsafe impl<T> Send for Unshared<T> {}
+
+/// A thread's work running off the CPU: (process, thread, the host
+/// thread doing it).
+#[cfg(feature = "std")]
+type OffCpu = (usize, u32, std::thread::JoinHandle<Unshared<Box<dyn std::any::Any>>>);
+
+#[cfg(feature = "std")]
+thread_local! {
+    /// The work the threads of the processes this host thread runs started
+    /// off the CPU (the hosted runner runs a process on one host thread).
+    static OFF_CPU: std::cell::RefCell<Vec<OffCpu>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What [`resume_off_cpu`] found.
+pub enum Resumed<T> {
+    /// The thread started no work off the CPU.
+    Nothing,
+    /// Its work is done: here it is.
+    Done(T),
+    /// Still running: the thread is off the CPU again, and the call is
+    /// made again later.
+    Away,
+}
+
+/// Start `work` (`run` on it) on a host thread of its own, and take the
+/// running thread off the CPU meanwhile (#168): the call it is in is made
+/// again, and should first ask [`resume_off_cpu`] for the work.
+///
+/// For the hosted runner, where a 64-bit process's threads take turns on
+/// one CPU and change places only when one waits or makes a call after
+/// its time slice: there giving the lock up (`rendering`) lets no other
+/// thread run. VLC redraws its picture every 80 ms and a 1080p draw took
+/// 100 ms inside glDrawElements, so its video output had the CPU 85% of
+/// the time, and its decoder and input never reached the clip's end. The
+/// thread comes off the CPU as a wait does, so that the threads under it
+/// go on too (running the others nested in the call instead left it
+/// stuck under one that waited for it).
+///
+/// Returns the work back, not started, when it is small (`pixels`), when
+/// the threads run on CPUs of their own anyway (bare metal,
+/// OTW_PARALLEL_THREADS: there `rendering` gives the lock up), when
+/// something of the process is borrowed across the call, or when the
+/// thread cannot come off the CPU (the first thread, or one inside a
+/// callback): then the call does it.
+pub fn start_off_cpu<T: 'static>(ctx: &ApiContext, memory: &mut dyn crate::kernel::memory::GuestMemory, pixels: u64, work: T, run: fn(&mut T)) -> Option<T> {
+    #[cfg(feature = "std")]
+    {
+        if pixels < OFF_CPU_PIXELS || memory.others_running() || ctx.shared.try_borrow_mut().is_err() || ctx.modules.try_borrow_mut().is_err() {
+            return Some(work);
+        }
+        let thread = memory.current_thread();
+        if !crate::win32::sync::nap_off_cpu(ctx, memory, 1) {
+            return Some(work);
+        }
+        let moved = Unshared(work);
+        let started = std::thread::Builder::new().name(format!("off-cpu t{thread}")).spawn(move || {
+            let moved = moved;
+            let mut work = moved.0;
+            run(&mut work);
+            Unshared(Box::new(work) as Box<dyn std::any::Any>)
+        });
+        // (Not started, the work is lost with it: no host thread to be had.)
+        if let Ok(handle) = started {
+            let process = std::rc::Rc::as_ptr(&ctx.shared) as usize;
+            OFF_CPU.with(|o| o.borrow_mut().push((process, thread, handle)));
+        }
+        None
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        let _ = (ctx, memory, pixels, run);
+        Some(work)
+    }
+}
+
+/// The work `thread` started off the CPU ([`start_off_cpu`]), asked for
+/// when the call it was started in is made again: if it is still running
+/// the thread comes off the CPU again (or, if it cannot, waits for it).
+pub fn resume_off_cpu<T: 'static>(ctx: &ApiContext, memory: &mut dyn crate::kernel::memory::GuestMemory, thread: u32) -> Resumed<T> {
+    #[cfg(feature = "std")]
+    {
+        let process = std::rc::Rc::as_ptr(&ctx.shared) as usize;
+        let at = OFF_CPU.with(|o| o.borrow().iter().position(|(p, t, _)| *p == process && *t == thread));
+        let Some(at) = at else { return Resumed::Nothing };
+        let finished = OFF_CPU.with(|o| o.borrow()[at].2.is_finished());
+        if !finished && crate::win32::sync::nap_off_cpu(ctx, memory, 1) {
+            return Resumed::Away;
+        }
+        let (_, _, handle) = OFF_CPU.with(|o| o.borrow_mut().remove(at));
+        match handle.join() {
+            Ok(done) => match done.0.downcast::<T>() {
+                Ok(work) => Resumed::Done(*work),
+                Err(_) => Resumed::Nothing,
+            },
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        let _ = (ctx, memory, thread);
+        Resumed::Nothing
+    }
+}
+
 /// Run `f`, slow work that touches nothing of the process's (it is
 /// `Send`: it cannot), without the process's lock unless something of the
 /// process is in use; whatever the call. For a caller that knows its
@@ -346,6 +464,150 @@ mod tests {
         let (_hold, _scope) = testing::enter(&ctx, "gethostbyname");
         assert!(!blocking(&ctx, crate::kernel::lock::holding));
         assert!(crate::kernel::lock::holding());
+    }
+
+    /// The running thread of a process whose threads take turns on one
+    /// CPU, as the hosted runner has them: whether it can come off the CPU
+    /// (not the first thread, not in a callback), and how often it did.
+    struct OneCpu {
+        thread: u32,
+        can_suspend: bool,
+        others_running: bool,
+        suspended: u32,
+    }
+
+    impl OneCpu {
+        fn new() -> Self {
+            Self { thread: 9, can_suspend: true, others_running: false, suspended: 0 }
+        }
+    }
+
+    impl crate::kernel::memory::GuestMemory for OneCpu {
+        fn read_bytes(&mut self, _va: u32, _len: usize) -> Option<Vec<u8>> {
+            None
+        }
+        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+            None
+        }
+        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+            None
+        }
+        fn current_thread(&self) -> u32 {
+            self.thread
+        }
+        fn others_running(&self) -> bool {
+            self.others_running
+        }
+        fn suspend_thread(&mut self) -> bool {
+            self.suspended += u32::from(self.can_suspend);
+            self.can_suspend
+        }
+    }
+
+    /// Work that goes on once its gate opens (or after 10 s), and says on
+    /// which host thread it ran.
+    struct Shade {
+        gate: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        ran_on: Option<std::thread::ThreadId>,
+    }
+
+    impl Shade {
+        fn new(open: bool) -> Self {
+            Self { gate: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(open)), ran_on: None }
+        }
+
+        fn run(&mut self) {
+            let started = std::time::Instant::now();
+            while !self.gate.load(std::sync::atomic::Ordering::SeqCst) && started.elapsed() < std::time::Duration::from_secs(10) {
+                std::thread::yield_now();
+            }
+            self.ran_on = Some(std::thread::current().id());
+        }
+    }
+
+    const FRAME: u64 = 1920 * 1080;
+
+    #[test]
+    fn a_big_draw_is_shaded_with_its_thread_off_the_cpu() {
+        // VLC redrew its 1080p frame every 80 ms and each draw took
+        // 100 ms in the call; on the hosted runner's one CPU its decoder
+        // and input threads hardly ran, and the clip never reached its
+        // end (#168). The thread now comes off the CPU, as in a wait.
+        let ctx = ApiContext::default();
+        let mut memory = OneCpu::new();
+        let work = Shade::new(false);
+        let gate = work.gate.clone();
+        assert!(start_off_cpu(&ctx, &mut memory, FRAME, work, Shade::run).is_none(), "started");
+        assert_eq!(memory.suspended, 1, "off the CPU");
+        // The call made again while the work runs: off the CPU again.
+        assert!(matches!(resume_off_cpu::<Shade>(&ctx, &mut memory, 9), Resumed::Away));
+        assert_eq!(memory.suspended, 2);
+        // Another thread, or another process, has none.
+        assert!(matches!(resume_off_cpu::<Shade>(&ctx, &mut memory, 8), Resumed::Nothing));
+        assert!(matches!(resume_off_cpu::<Shade>(&ApiContext::default(), &mut memory, 9), Resumed::Nothing));
+        gate.store(true, std::sync::atomic::Ordering::SeqCst);
+        let started = std::time::Instant::now();
+        let done = loop {
+            match resume_off_cpu::<Shade>(&ctx, &mut memory, 9) {
+                Resumed::Done(work) => break work,
+                Resumed::Away => assert!(started.elapsed() < std::time::Duration::from_secs(10)),
+                Resumed::Nothing => panic!("the work went missing"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        assert!(done.ran_on.is_some_and(|t| t != std::thread::current().id()), "shaded on a host thread of its own");
+        assert!(matches!(resume_off_cpu::<Shade>(&ctx, &mut memory, 9), Resumed::Nothing), "handed back once");
+    }
+
+    #[test]
+    fn a_draw_stays_in_the_call_when_its_thread_should_not_come_off_the_cpu() {
+        let ctx = ApiContext::default();
+        let check = |memory: &mut OneCpu, pixels: u64, why: &str| {
+            let back = start_off_cpu(&ctx, memory, pixels, Shade::new(true), Shade::run);
+            assert!(back.is_some_and(|w| w.ran_on.is_none()), "{why}: given back, not started");
+            assert_eq!(memory.suspended, 0, "{why}: still on the CPU");
+        };
+        // Small: a thread of its own would cost more than it gives.
+        check(&mut OneCpu::new(), OFF_CPU_PIXELS - 1, "a small draw");
+        // Threads on CPUs of their own (bare metal, OTW_PARALLEL_THREADS):
+        // `rendering` gives the lock up for them instead.
+        let mut parallel = OneCpu::new();
+        parallel.others_running = true;
+        check(&mut parallel, FRAME, "threads on CPUs of their own");
+        // The first thread, or one inside a callback, cannot come off.
+        let mut first = OneCpu::new();
+        first.can_suspend = false;
+        check(&mut first, FRAME, "a thread that cannot come off the CPU");
+        // The process's state borrowed across the call: no other thread
+        // may get at it.
+        let shared = ctx.shared.borrow();
+        check(&mut OneCpu::new(), FRAME, "state in use");
+        drop(shared);
+    }
+
+    #[test]
+    fn a_thread_that_cannot_come_off_again_waits_for_its_draw() {
+        let ctx = ApiContext::default();
+        let mut memory = OneCpu::new();
+        let work = Shade::new(false);
+        let gate = work.gate.clone();
+        assert!(start_off_cpu(&ctx, &mut memory, FRAME, work, Shade::run).is_none());
+        memory.can_suspend = false;
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            gate.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        assert!(matches!(resume_off_cpu::<Shade>(&ctx, &mut memory, 9), Resumed::Done(w) if w.ran_on.is_some()));
+    }
+
+    #[test]
+    fn a_panic_in_the_work_comes_back_to_the_call() {
+        let ctx = ApiContext::default();
+        let mut memory = OneCpu::new();
+        assert!(start_off_cpu(&ctx, &mut memory, FRAME, (), |_| panic!("shading failed")).is_none());
+        memory.can_suspend = false;
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resume_off_cpu::<()>(&ctx, &mut memory, 9)));
+        assert!(caught.is_err());
     }
 }
 

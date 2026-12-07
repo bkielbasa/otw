@@ -542,3 +542,27 @@ fn a_draw_is_shaded_without_the_process_lock() {
     let drawn = super::api::with_current(&ctx, thread, |c, _| (c.color.len(), c.color.iter().filter(|&&p| p & 0xFF_FFFF != 0).count())).unwrap();
     assert_eq!(drawn, (16 * 8, 16 * 8));
 }
+
+#[test]
+fn a_draw_says_about_how_many_pixels_it_covers() {
+    // Big draws are shaded beside the process's other threads, small ones
+    // in the call (`slow::start_off_cpu`, #168).
+    let mut c = nv12_context(64, 32, false);
+    let whole = vlc_quad(&c);
+    let pass = c.begin_program(GL_TRIANGLE_STRIP, &whole).unwrap();
+    assert_eq!(pass.pixels(), 64 * 32);
+    pass.finish(&mut c);
+    // A quarter of the window: the quad from the centre to a corner.
+    let p = c.objects.programs.get(&c.program).unwrap();
+    let pos = p.attrib_location("VertexPosition") as usize;
+    let mut quarter = vlc_quad(&c);
+    for v in &mut quarter {
+        for axis in 0..2 {
+            let x = f32::from_bits(v.generic[pos][axis]);
+            v.generic[pos][axis] = x.max(0.0).to_bits();
+        }
+    }
+    let pass = c.begin_program(GL_TRIANGLE_STRIP, &quarter).unwrap();
+    assert_eq!(pass.pixels(), 32 * 16);
+    pass.finish(&mut c);
+}

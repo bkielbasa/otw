@@ -1666,6 +1666,18 @@ fn array_bytes(c: &Context, at: &Attrib, lo: u32, hi: u32) -> Option<Vec<u8>> {
 /// the program's memory: through the current program, or, without one,
 /// as the fixed function's command (which display lists record).
 pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u32, indices: Indices, instances: u32, base: i32) -> Cmd {
+    // Made again after the thread came off the CPU while its draw was
+    // shaded (`slow::start_off_cpu`): that draw, done or not yet.
+    match crate::win32::slow::resume_off_cpu::<gl::Pass>(ctx, memory, thread) {
+        crate::win32::slow::Resumed::Done(pass) => {
+            if with_current(ctx, thread, |c, _| pass.finish(c)).is_none() {
+                // Its context is gone.
+            }
+            return Cmd::Nop;
+        }
+        crate::win32::slow::Resumed::Away => return Cmd::Nop,
+        crate::win32::slow::Resumed::Nothing => {}
+    }
     // The indices.
     let list: Vec<u32> = match indices {
         Indices::Range(first, count) => (first..first.saturating_add(count.min(1 << 22))).collect(),
@@ -1822,6 +1834,16 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
         // at every program's windows, and the program's other threads
         // waited for the lock all that time.
         let Some(mut pass) = with_current(ctx, thread, |c, _| c.begin_program(mode, &vertices)).flatten() else { continue };
+        // Headless, a big one is shaded with the thread off the CPU, so
+        // the process's other threads run meanwhile (#168); the call is
+        // made again, and takes it back above.
+        if instances == 1 {
+            let pixels = pass.pixels();
+            match crate::win32::slow::start_off_cpu(ctx, memory, pixels, pass, gl::Pass::run) {
+                Some(back) => pass = back,
+                None => return Cmd::Nop,
+            }
+        }
         crate::win32::slow::rendering(ctx, || pass.run());
         if with_current(ctx, thread, |c, _| pass.finish(c)).is_none() {
             // Its context is gone.

@@ -1809,6 +1809,28 @@ impl Pass {
     pub(super) fn finish(self, context: &mut Context) {
         self.target.finish(context, self.size);
     }
+
+    /// About how many pixels its triangles cover at most: their box on the
+    /// screen, or the whole framebuffer when a corner is clipped (0 for
+    /// points and lines). For `slow::start_off_cpu` (#168).
+    pub(super) fn pixels(&self) -> u64 {
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for &(a, b, c, _) in &self.triangles {
+            for i in [a, b, c] {
+                let Some((x, y)) = self.transformed.get(i).and_then(|v| raster::on_screen(&self.setup, v.position)) else {
+                    return u64::from(self.size.0) * u64::from(self.size.1);
+                };
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+        }
+        if x1 < x0 {
+            return 0;
+        }
+        let width = (x1.min(w) - x0.max(0.0)).max(0.0);
+        let height = (y1.min(h) - y0.max(0.0)).max(0.0);
+        (width * height) as u64
+    }
 }
 
 /// The per-fragment stage of a draw: texturing, fog, the alpha, stencil
