@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A dialog with no text: the Mac had no fonts where OTW looked](2026-12-07-a-dialog-with-no-text.md) (#167)
 - [A metafile inside a metafile: EMF+ records hiding in GDI comments, played and recorded by one renderer](2026-12-08-emf-plus-in-gdi-comments.md) (#169)
 - [Compound pens are inset pens: GDI+ pens as bands across the path, and anchors bigger than the pictures](2026-12-08-gdiplus-pens-bands-and-anchors.md) (#170)
 - [The rest of the fixed function: one fragment pipeline for stencil, fog and eight texture units, and derivatives without a 2x2 quad](2026-12-08-the-rest-of-the-fixed-function.md) (#154, #155)
