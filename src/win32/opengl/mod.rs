@@ -23,9 +23,17 @@ use crate::platform::prelude::*;
 
 pub mod api;
 pub mod context;
+pub mod framebuffer;
+pub mod glsl;
+pub mod modern;
+pub mod objects;
+pub mod pixels;
+pub mod shading;
 mod glu;
 
 pub use api::{arg_count, call, handles};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_modern;

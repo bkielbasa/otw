@@ -1,0 +1,1662 @@
+//! OpenGL past 1.1, as programs reach it through wglGetProcAddress:
+//! buffer objects (1.5), shaders, programs, uniforms and generic vertex
+//! attributes (2.0), vertex array objects, framebuffer objects and
+//! renderbuffers, instanced draws, uniform buffers (3.0-3.3), and their
+//! ARB/EXT names (`glGenBuffersARB`, `glBindFramebufferEXT`, the
+//! ARB_shader_objects calls).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::{
+    api::{string, with_current, Args, Client},
+    context::{self as gl, Cmd, Context, GlVertex},
+    framebuffer::GL_FRAMEBUFFER_COMPLETE,
+    glsl::Base,
+    objects::{decode_attrib, type_size, Attachment, Attrib, ProgramObject, ShaderObject, GL_FRAGMENT_SHADER, GL_VERTEX_SHADER, MAX_ATTRIBS},
+    shading::ShadedVertex,
+};
+use crate::win32::{ApiContext, GuestMemory};
+
+/// The name without an ARB or EXT suffix when that is a function here
+/// (and the ARB_shader_objects names as OpenGL 2.0's).
+pub fn canonical(name: &str) -> &str {
+    match name {
+        "glCreateShaderObjectARB" => return "glCreateShader",
+        "glCreateProgramObjectARB" => return "glCreateProgram",
+        "glAttachObjectARB" => return "glAttachShader",
+        "glDetachObjectARB" => return "glDetachShader",
+        "glUseProgramObjectARB" => return "glUseProgram",
+        "glDeleteObjectARB" => return "glDeleteObjectARB",
+        "glGetObjectParameterivARB" | "glGetObjectParameterfvARB" | "glGetInfoLogARB" | "glGetHandleARB" | "glGetAttachedObjectsARB" => {
+            return name
+        }
+        _ => {}
+    }
+    for suffix in ["ARB", "EXT"] {
+        if let Some(base) = name.strip_suffix(suffix) {
+            if own_signature(base).is_some() {
+                return base;
+            }
+        }
+    }
+    name
+}
+
+/// Arguments of the functions here (see `api::signature`; `q` is a
+/// 64-bit integer).
+pub fn signature(name: &str) -> Option<&'static str> {
+    own_signature(canonical(name))
+}
+
+fn own_signature(name: &str) -> Option<&'static str> {
+    Some(match name {
+        // Buffer objects.
+        "glGenBuffers" | "glDeleteBuffers" | "glBindBuffer" | "glMapBuffer" | "glGenVertexArrays" | "glDeleteVertexArrays"
+        | "glGenFramebuffers" | "glDeleteFramebuffers" | "glBindFramebuffer" | "glGenRenderbuffers"
+        | "glDeleteRenderbuffers" | "glBindRenderbuffer" | "glAttachShader" | "glDetachShader" | "glGetAttribLocation"
+        | "glGetUniformLocation" | "glGetFragDataLocation" | "glGetUniformBlockIndex" | "glVertexAttribDivisor"
+        | "glDrawBuffers" | "glGetStringi" | "glBlendEquationSeparate" | "glStencilMaskSeparate" | "glClampColor"
+        | "glEnablei" | "glDisablei" | "glIsEnabledi" | "glGetInteger64v" | "glGenQueries" | "glDeleteQueries"
+        | "glBeginQuery" | "glGenSamplers" | "glDeleteSamplers" | "glBindSampler" | "glPointParameterfv"
+        | "glPointParameteri" | "glPointParameteriv" | "glDebugMessageCallback" | "glFenceSync" | "glGetInfoLogARB_"
+        | "glGetObjectParameterivARB_" | "glHintPGI" | "glVertexAttrib1fv" | "glVertexAttrib2fv" | "glVertexAttrib3fv"
+        | "glVertexAttrib4fv" | "glVertexAttrib4Nubv" | "glVertexAttrib4ubv" | "glVertexAttrib4iv" | "glVertexAttribI4iv"
+        | "glVertexAttribI4uiv" | "glVertexAttrib1dv" | "glVertexAttrib2dv" | "glVertexAttrib3dv" | "glVertexAttrib4dv"
+        | "glVertexAttrib4Nbv" | "glVertexAttrib4Nsv" | "glVertexAttrib4Niv" | "glVertexAttrib4Nusv" | "glVertexAttrib4Nuiv"
+        | "glVertexAttrib4sv" | "glVertexAttrib4bv" | "glVertexAttrib4usv" | "glVertexAttrib4uiv" | "glVertexAttrib1sv"
+        | "glVertexAttrib2sv" | "glVertexAttrib3sv" | "glMultiTexCoord1fv" | "glMultiTexCoord2fv" | "glMultiTexCoord3fv"
+        | "glMultiTexCoord4fv" | "glMultiTexCoord1dv" | "glMultiTexCoord2dv" | "glMultiTexCoord3dv" | "glMultiTexCoord4dv"
+        | "glMultiTexCoord1i" | "glMultiTexCoord1s"
+        | "glGetQueryiv_" | "glGetAttachedObjectsARB_" => "ii",
+        "glBufferData" | "glBufferSubData" | "glGetBufferSubData" | "glMapBufferRange" | "glFramebufferRenderbuffer"
+        | "glRenderbufferStorage" | "glShaderSource" | "glGetShaderInfoLog" | "glGetShaderSource" | "glGetProgramInfoLog"
+        | "glGetAttachedShaders" | "glUniformMatrix2fv" | "glUniformMatrix3fv" | "glUniformMatrix4fv"
+        | "glUniformMatrix2x3fv" | "glUniformMatrix3x2fv" | "glUniformMatrix2x4fv" | "glUniformMatrix4x2fv"
+        | "glUniformMatrix3x4fv" | "glUniformMatrix4x3fv" | "glDrawArraysInstanced" | "glMultiDrawArrays"
+        | "glStencilFuncSeparate" | "glStencilOpSeparate" | "glGetActiveUniformBlockiv" | "glGetUniformIndices"
+        | "glFramebufferTexture" | "glGetFramebufferAttachmentParameteriv" | "glBlendFuncSeparatei" | "glGetInfoLogARB"
+        | "glObjectLabel" | "glGetSynciv_" | "glGetActiveUniformsiv_" | "glUniform3i" | "glUniform3ui" => "iiii",
+        "glGetBufferParameteriv" | "glGetShaderiv" | "glGetProgramiv" | "glBindAttribLocation" | "glBindFragDataLocation"
+        | "glUniform1fv" | "glUniform2fv" | "glUniform3fv" | "glUniform4fv" | "glUniform1iv" | "glUniform2iv"
+        | "glUniform3iv" | "glUniform4iv" | "glUniform1uiv" | "glUniform2uiv" | "glUniform3uiv" | "glUniform4uiv"
+        | "glGetUniformfv" | "glGetUniformiv" | "glGetUniformuiv" | "glGetVertexAttribiv" | "glGetVertexAttribfv"
+        | "glGetVertexAttribPointerv" | "glUniformBlockBinding" | "glBindBufferBase" | "glGetRenderbufferParameteriv"
+        | "glFlushMappedBufferRange" | "glClearBufferfv" | "glClearBufferiv" | "glClearBufferuiv" | "glGetIntegeri_v"
+        | "glGetBooleani_v" | "glGetQueryObjectiv" | "glGetQueryObjectuiv" | "glGetQueryObjecti64v"
+        | "glGetQueryObjectui64v" | "glGetQueryiv" | "glSamplerParameteri" | "glSamplerParameteriv"
+        | "glSamplerParameterfv" | "glUniform2i" | "glUniform2ui" | "glGetObjectParameterivARB"
+        | "glGetObjectParameterfvARB" | "glDrawArraysInstanced_" | "glTexParameterIiv" | "glTexParameterIuiv"
+        | "glMultiTexCoord2i" | "glMultiTexCoord2s" | "glSecondaryColor3ub_"
+        | "glGetTexParameterIiv" => "iii",
+        "glDrawElementsInstanced" | "glDrawElementsBaseVertex" | "glFramebufferTexture2D" | "glBindBufferRange"
+        | "glCopyBufferSubData" | "glRenderbufferStorageMultisample" | "glVertexAttribIPointer" | "glColorMaski"
+        | "glUniform4i" | "glUniform4ui" | "glFramebufferTextureLayer" | "glDebugMessageInsert_" => "iiiii",
+        "glVertexAttribPointer" | "glDrawRangeElementsBaseVertex_" | "glFramebufferTexture3D" | "glDebugMessageControl"
+        | "glDrawElementsInstancedBaseVertex" | "glMultiDrawElements" | "glGetDebugMessageLog_" => "iiiiii",
+        "glGetActiveUniform" | "glGetActiveAttrib" | "glDrawRangeElementsBaseVertex" | "glGetActiveUniformBlockName_"
+        | "glGetActiveUniformName_" => "iiiiiii",
+        "glBlitFramebuffer" => "iiiiiiiiii",
+        "glTexImage3D" => "iiiiiiiiii",
+        "glTexSubImage3D" => "iiiiiiiiiii",
+        "glCompressedTexImage2D" => "iiiiiiii",
+        "glCompressedTexSubImage2D" => "iiiiiiiii",
+        "glTexImage2DMultisample" => "iiiiii",
+        "glGetActiveUniformBlockName" | "glGetActiveUniformName" | "glGetActiveUniformsiv" | "glGetSynciv" => "iiiii",
+        "glCreateProgram" | "glGetGraphicsResetStatus" => "",
+        "glCreateShader" | "glCompileShader" | "glDeleteShader" | "glIsShader" | "glLinkProgram" | "glUseProgram"
+        | "glValidateProgram" | "glDeleteProgram" | "glIsProgram" | "glIsBuffer" | "glUnmapBuffer"
+        | "glEnableVertexAttribArray" | "glDisableVertexAttribArray" | "glBindVertexArray" | "glIsVertexArray"
+        | "glIsFramebuffer" | "glCheckFramebufferStatus" | "glIsRenderbuffer" | "glGenerateMipmap" | "glEndQuery"
+        | "glDeleteSync" | "glIsSync" | "glProvokingVertex" | "glPrimitiveRestartIndex" | "glDeleteObjectARB"
+        | "glGetHandleARB" | "glIsQuery" | "glIsSampler" | "glMinSampleShading" | "glClientActiveTexture_"
+        | "glFogCoordf_" | "glBeginConditionalRender_" | "glEndConditionalRender" | "glPopDebugGroup"
+        | "glVertexAttrib1f_" | "glReleaseShaderCompiler" => "i",
+        "glUniform1f" | "glVertexAttrib1f" | "glPointParameterf" | "glMultiTexCoord1f" | "glSamplerParameterf_" => "if",
+        "glUniform2f" | "glVertexAttrib2f" | "glMultiTexCoord2f" => "iff",
+        "glUniform3f" | "glVertexAttrib3f" | "glMultiTexCoord3f" => "ifff",
+        "glUniform4f" | "glVertexAttrib4f" | "glMultiTexCoord4f" => "iffff",
+        "glVertexAttrib1d" | "glMultiTexCoord1d" => "id",
+        "glVertexAttrib2d" | "glMultiTexCoord2d" => "idd",
+        "glVertexAttrib3d" | "glMultiTexCoord3d" => "iddd",
+        "glVertexAttrib4d" | "glMultiTexCoord4d" => "idddd",
+        "glVertexAttrib4Nub" | "glVertexAttribI4i" | "glVertexAttribI4ui" | "glVertexAttrib4s_" | "glMultiTexCoord4i"
+        | "glMultiTexCoord4s" => "iiiii",
+        "glVertexAttrib2s" | "glMultiTexCoord3i_" => "iii",
+        "glVertexAttrib3s" | "glMultiTexCoord3i" | "glMultiTexCoord3s" | "glSecondaryColor3ub_x" => "iiii",
+        "glUniform1i" | "glUniform1ui" | "glVertexAttrib1s" | "glSecondaryColor3ub__" => "ii",
+        "glSamplerParameterf" | "glTexParameterf_" => "iif",
+        "glClearBufferfi" => "iifi",
+        "glSampleCoverage" => "fi",
+        "glSecondaryColor3f" | "glWindowPos3f" => "fff",
+        "glSecondaryColor3ub" => "iii",
+        "glWindowPos2f" => "ff",
+        "glFogCoordf" => "f",
+        "glWindowPos2iv" | "glWindowPos2fv" | "glWindowPos2dv" | "glWindowPos3iv" | "glWindowPos3fv" | "glWindowPos3dv"
+        | "glSecondaryColor3fv" | "glSecondaryColor3ubv" | "glFogCoordfv" => "i",
+        "glWindowPos2i" | "glVertexAttribI1i" => "ii",
+        "glWindowPos3i" => "iii",
+        "glWindowPos2d" => "dd",
+        "glWindowPos3d" => "ddd",
+        "glClientWaitSync" | "glWaitSync" => "iiq",
+        "glQueryCounter" | "glBeginConditionalRender" => "ii",
+        "glPushDebugGroup" => "iiii",
+        "glDebugMessageInsert" => "iiiiii",
+        "glGetDebugMessageLog" => "iiiiiiii",
+        "glPolygonOffsetClamp" => "fff",
+        _ => return None,
+    })
+}
+
+/// Functions wglGetProcAddress hands out here.
+pub fn known(name: &str) -> bool {
+    signature(name).is_some()
+}
+
+const GL_ARRAY_BUFFER: u32 = 0x8892;
+const GL_ELEMENT_ARRAY_BUFFER: u32 = 0x8893;
+const GL_UNIFORM_BUFFER: u32 = 0x8A11;
+
+/// The extensions a context reports.
+pub const EXTENSIONS: &[&str] = &[
+    "GL_ARB_multitexture",
+    "GL_ARB_vertex_buffer_object",
+    "GL_ARB_shader_objects",
+    "GL_ARB_vertex_shader",
+    "GL_ARB_fragment_shader",
+    "GL_ARB_shading_language_100",
+    "GL_ARB_framebuffer_object",
+    "GL_EXT_framebuffer_object",
+    "GL_EXT_framebuffer_blit",
+    "GL_ARB_vertex_array_object",
+    "GL_ARB_uniform_buffer_object",
+    "GL_ARB_texture_non_power_of_two",
+    "GL_ARB_depth_texture",
+    "GL_ARB_shadow",
+    "GL_ARB_instanced_arrays",
+    "GL_ARB_draw_instanced",
+    "GL_ARB_explicit_attrib_location",
+    "GL_ARB_map_buffer_range",
+    "GL_ARB_half_float_vertex",
+    "GL_EXT_bgra",
+    "GL_EXT_blend_color",
+    "GL_EXT_blend_minmax",
+    "GL_EXT_blend_subtract",
+    "GL_EXT_blend_func_separate",
+    "GL_EXT_texture_edge_clamp",
+    "GL_SGIS_texture_edge_clamp",
+    "GL_ARB_texture_border_clamp",
+    "GL_EXT_texture_object",
+    "GL_EXT_vertex_array",
+    "GL_ARB_texture_mirrored_repeat",
+    "GL_SGIS_generate_mipmap",
+];
+
+fn x64(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow().x64
+}
+
+fn read_floats(memory: &mut dyn GuestMemory, at: u32, n: usize) -> Vec<f32> {
+    let bytes = memory.read_bytes(at, n * 4).unwrap_or_default();
+    (0..n).map(|i| bytes.get(i * 4..i * 4 + 4).map_or(0.0, |b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))).collect()
+}
+
+fn read_words(memory: &mut dyn GuestMemory, at: u32, n: usize) -> Vec<u32> {
+    let bytes = memory.read_bytes(at, n * 4).unwrap_or_default();
+    (0..n).map(|i| bytes.get(i * 4..i * 4 + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))).collect()
+}
+
+/// Write `text` as a C string into `buffer` of `size` bytes, its length
+/// (without the terminator) at `length` when that is not null.
+fn write_string(memory: &mut dyn GuestMemory, text: &str, size: u32, length: u32, buffer: u32) {
+    let n = (text.len() as u32).min(size.saturating_sub(1));
+    if buffer != 0 && size > 0 {
+        let mut bytes = text.as_bytes()[..n as usize].to_vec();
+        bytes.push(0);
+        let _ = memory.write_bytes(buffer, &bytes);
+    }
+    if length != 0 {
+        let _ = memory.write_u32(length, n);
+    }
+}
+
+fn gen_names(memory: &mut dyn GuestMemory, n: u32, out: u32, next: &mut u32, taken: impl Fn(u32) -> bool) {
+    for i in 0..n.min(65536) {
+        loop {
+            *next += 1;
+            if !taken(*next) {
+                break;
+            }
+        }
+        let _ = memory.write_u32(out + i * 4, *next);
+    }
+}
+
+fn names(memory: &mut dyn GuestMemory, n: u32, at: u32) -> Vec<u32> {
+    read_words(memory, at, n.min(65536) as usize)
+}
+
+/// Run `f` on the current context (0 without one).
+fn cur<R: Default>(ctx: &ApiContext, thread: u32, f: impl FnOnce(&mut Context, &mut Client) -> R) -> R {
+    with_current(ctx, thread, f).unwrap_or_default()
+}
+
+fn set_error(c: &mut Context, error: u32) {
+    if c.error == gl::GL_NO_ERROR {
+        c.error = error;
+    }
+}
+
+/// The buffer bound to `target`.
+fn bound_buffer(c: &Context, target: u32) -> u32 {
+    match target {
+        GL_ARRAY_BUFFER => c.array_buffer,
+        GL_ELEMENT_ARRAY_BUFFER => vao(c).element_buffer,
+        t => c.other_buffers.get(&t).copied().unwrap_or(0),
+    }
+}
+
+pub fn vao(c: &Context) -> &gl_objects::VertexArray {
+    if c.vertex_array == 0 {
+        &c.default_vao
+    } else {
+        c.objects.vertex_arrays.get(&c.vertex_array).unwrap_or(&c.default_vao)
+    }
+}
+
+fn vao_mut(c: &mut Context) -> &mut gl_objects::VertexArray {
+    if c.vertex_array == 0 || !c.objects.vertex_arrays.contains_key(&c.vertex_array) {
+        &mut c.default_vao
+    } else {
+        c.objects.vertex_arrays.get_mut(&c.vertex_array).unwrap()
+    }
+}
+
+use super::objects as gl_objects;
+
+/// Perform a call of a function here; None when it is not one.
+pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &str, a: &Args) -> Option<u64> {
+    let name = canonical(name);
+    own_signature(name)?;
+    let wide = x64(ctx);
+    let ptr_size = if wide { 8 } else { 4 };
+    Some(match name {
+        // ── Buffer objects ──────────────────────────────────────────
+        "glGenBuffers" => {
+            let (n, out) = (a.u(0), a.u(1));
+            let mut next = cur(ctx, thread, |c, _| c.objects.next_buffer);
+            let taken: Vec<u32> = cur(ctx, thread, |c, _| c.objects.buffers.keys().copied().collect());
+            gen_names(memory, n, out, &mut next, |x| taken.contains(&x));
+            cur(ctx, thread, |c, _| c.objects.next_buffer = next);
+            0
+        }
+        "glDeleteBuffers" => {
+            let list = names(memory, a.u(0), a.u(1));
+            cur(ctx, thread, |c, _| {
+                for b in list.into_iter().filter(|b| *b != 0) {
+                    c.objects.buffers.remove(&b);
+                    if c.array_buffer == b {
+                        c.array_buffer = 0;
+                    }
+                    let v = vao_mut(c);
+                    if v.element_buffer == b {
+                        v.element_buffer = 0;
+                    }
+                    for at in v.attribs.iter_mut().filter(|at| at.buffer == b) {
+                        at.buffer = 0;
+                    }
+                    c.other_buffers.retain(|_, x| *x != b);
+                }
+            });
+            0
+        }
+        "glBindBuffer" => {
+            let (target, buffer) = (a.u(0), a.u(1));
+            cur(ctx, thread, |c, _| {
+                if buffer != 0 {
+                    c.objects.buffers.entry(buffer).or_default();
+                }
+                match target {
+                    GL_ARRAY_BUFFER => c.array_buffer = buffer,
+                    GL_ELEMENT_ARRAY_BUFFER => vao_mut(c).element_buffer = buffer,
+                    t => {
+                        c.other_buffers.insert(t, buffer);
+                    }
+                }
+            });
+            0
+        }
+        "glIsBuffer" => u64::from(cur(ctx, thread, |c, _| c.objects.buffers.contains_key(&a.u(0)))),
+        "glBufferData" => {
+            let (target, size, data, usage) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            if size > 256 << 20 {
+                cur(ctx, thread, |c, _| set_error(c, 0x0505)); // GL_OUT_OF_MEMORY
+                return Some(0);
+            }
+            let bytes = if data != 0 { memory.read_bytes(data, size as usize).unwrap_or_else(|| vec![0; size as usize]) } else { vec![0; size as usize] };
+            cur(ctx, thread, |c, _| {
+                let b = bound_buffer(c, target);
+                match c.objects.buffers.get_mut(&b).filter(|_| b != 0) {
+                    Some(buffer) => {
+                        buffer.data = bytes;
+                        buffer.usage = usage;
+                    }
+                    None => set_error(c, gl::GL_INVALID_OPERATION),
+                }
+            });
+            0
+        }
+        "glBufferSubData" => {
+            let (target, offset, size, data) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let bytes = memory.read_bytes(data, size as usize).unwrap_or_default();
+            cur(ctx, thread, |c, _| {
+                let b = bound_buffer(c, target);
+                match c.objects.buffers.get_mut(&b).filter(|_| b != 0) {
+                    Some(buffer) if (offset + size) as usize <= buffer.data.len() => {
+                        buffer.data[offset as usize..(offset + size) as usize].copy_from_slice(&bytes[..(size as usize).min(bytes.len())]);
+                    }
+                    _ => set_error(c, gl::GL_INVALID_VALUE),
+                }
+            });
+            0
+        }
+        "glGetBufferSubData" => {
+            let (target, offset, size, out) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let bytes = cur(ctx, thread, |c, _| {
+                let b = bound_buffer(c, target);
+                c.objects.buffers.get(&b).and_then(|b| b.data.get(offset as usize..(offset + size) as usize).map(<[u8]>::to_vec)).unwrap_or_default()
+            });
+            let _ = memory.write_bytes(out, &bytes);
+            0
+        }
+        "glGetBufferParameteriv" => {
+            let (target, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let value = cur(ctx, thread, |c, _| {
+                let b = bound_buffer(c, target);
+                c.objects.buffers.get(&b).map_or(0, |b| match pname {
+                    0x8764 => b.data.len() as u32,       // GL_BUFFER_SIZE
+                    0x8765 => b.usage,                   // GL_BUFFER_USAGE
+                    0x88BC => u32::from(b.mapped.is_some()), // GL_BUFFER_MAPPED
+                    0x88BB => 0x88BA,                    // GL_BUFFER_ACCESS: READ_WRITE
+                    _ => 0,
+                })
+            });
+            let _ = memory.write_u32(out, value);
+            0
+        }
+        "glMapBuffer" | "glMapBufferRange" => {
+            let target = a.u(0);
+            let (offset, length, write) = if name == "glMapBuffer" { (0, u32::MAX, a.u(1) != 0x88B8) } else { (a.u(1), a.u(2), a.u(3) & 0x2 != 0) };
+            let data = cur(ctx, thread, |c, _| {
+                let b = bound_buffer(c, target);
+                c.objects.buffers.get(&b).filter(|b| b.mapped.is_none()).map(|buf| {
+                    let end = if length == u32::MAX { buf.data.len() } else { (offset + length) as usize };
+                    (b, buf.data.get(offset as usize..end.min(buf.data.len())).map(<[u8]>::to_vec).unwrap_or_default())
+                })
+            });
+            let Some((b, bytes)) = data else { return Some(0) };
+            let va = ctx.shared.borrow_mut().heap.alloc(bytes.len().max(1) as u32).unwrap_or(0);
+            if va == 0 {
+                return Some(0);
+            }
+            let _ = memory.write_bytes(va, &bytes);
+            cur(ctx, thread, |c, _| {
+                if let Some(buffer) = c.objects.buffers.get_mut(&b) {
+                    buffer.mapped = Some((va, offset, bytes.len() as u32, write));
+                }
+            });
+            u64::from(va)
+        }
+        "glFlushMappedBufferRange" => 0,
+        "glUnmapBuffer" => {
+            let target = a.u(0);
+            let mapped = cur(ctx, thread, |c, _| {
+                let b = bound_buffer(c, target);
+                c.objects.buffers.get_mut(&b).and_then(|buf| buf.mapped.take()).map(|m| (b, m))
+            });
+            let Some((b, (va, offset, length, write))) = mapped else { return Some(0) };
+            if write {
+                let bytes = memory.read_bytes(va, length as usize).unwrap_or_default();
+                cur(ctx, thread, |c, _| {
+                    if let Some(buf) = c.objects.buffers.get_mut(&b) {
+                        let end = (offset as usize + bytes.len()).min(buf.data.len());
+                        let n = end.saturating_sub(offset as usize);
+                        buf.data[offset as usize..end].copy_from_slice(&bytes[..n]);
+                    }
+                });
+            }
+            ctx.shared.borrow_mut().heap.free(va);
+            1
+        }
+        "glCopyBufferSubData" => {
+            let (read, write, from, to, size) = (a.u(0), a.u(1), a.u(2), a.u(3), a.u(4));
+            cur(ctx, thread, |c, _| {
+                let (r, w) = (bound_buffer(c, read), bound_buffer(c, write));
+                let bytes = c.objects.buffers.get(&r).and_then(|b| b.data.get(from as usize..(from + size) as usize).map(<[u8]>::to_vec));
+                match (bytes, c.objects.buffers.get_mut(&w)) {
+                    (Some(bytes), Some(buf)) if (to + size) as usize <= buf.data.len() => {
+                        buf.data[to as usize..(to + size) as usize].copy_from_slice(&bytes);
+                    }
+                    _ => set_error(c, gl::GL_INVALID_VALUE),
+                }
+            });
+            0
+        }
+        "glBindBufferBase" | "glBindBufferRange" => {
+            let (target, index, buffer) = (a.u(0), a.u(1), a.u(2));
+            let (offset, size) = if name == "glBindBufferRange" { (a.u(3), a.u(4)) } else { (0, 0) };
+            cur(ctx, thread, |c, _| {
+                if buffer != 0 {
+                    c.objects.buffers.entry(buffer).or_default();
+                }
+                c.other_buffers.insert(target, buffer);
+                if target == GL_UNIFORM_BUFFER {
+                    if let Some(slot) = c.uniform_buffers.get_mut(index as usize) {
+                        *slot = (buffer, offset, size);
+                    } else {
+                        set_error(c, gl::GL_INVALID_VALUE);
+                    }
+                }
+            });
+            0
+        }
+        // ── Vertex arrays and attributes ────────────────────────────
+        "glGenVertexArrays" => {
+            let (n, out) = (a.u(0), a.u(1));
+            let mut next = cur(ctx, thread, |c, _| c.objects.next_vertex_array);
+            let taken: Vec<u32> = cur(ctx, thread, |c, _| c.objects.vertex_arrays.keys().copied().collect());
+            gen_names(memory, n, out, &mut next, |x| taken.contains(&x));
+            cur(ctx, thread, |c, _| c.objects.next_vertex_array = next);
+            0
+        }
+        "glDeleteVertexArrays" => {
+            let list = names(memory, a.u(0), a.u(1));
+            cur(ctx, thread, |c, _| {
+                for v in list {
+                    c.objects.vertex_arrays.remove(&v);
+                    if c.vertex_array == v {
+                        c.vertex_array = 0;
+                    }
+                }
+            });
+            0
+        }
+        "glBindVertexArray" => {
+            let v = a.u(0);
+            cur(ctx, thread, |c, _| {
+                if v != 0 {
+                    c.objects.vertex_arrays.entry(v).or_default();
+                }
+                c.vertex_array = v;
+            });
+            0
+        }
+        "glIsVertexArray" => u64::from(cur(ctx, thread, |c, _| c.objects.vertex_arrays.contains_key(&a.u(0)))),
+        "glVertexAttribPointer" | "glVertexAttribIPointer" => {
+            let integer = name == "glVertexAttribIPointer";
+            let (index, size, kind) = (a.u(0), a.u(1), a.u(2));
+            let (normalized, stride, pointer) = if integer { (false, a.u(3), a.u(4)) } else { (a.u(3) & 0xFF != 0, a.u(4), a.u(5)) };
+            cur(ctx, thread, |c, _| {
+                if index as usize >= MAX_ATTRIBS {
+                    return set_error(c, gl::GL_INVALID_VALUE);
+                }
+                let buffer = c.array_buffer;
+                let at = &mut vao_mut(c).attribs[index as usize];
+                let enabled = at.enabled;
+                let divisor = at.divisor;
+                *at = Attrib { enabled, size, kind, normalized, integer, stride, pointer, buffer, divisor };
+            });
+            0
+        }
+        "glEnableVertexAttribArray" | "glDisableVertexAttribArray" => {
+            let on = name == "glEnableVertexAttribArray";
+            cur(ctx, thread, |c, _| match vao_mut(c).attribs.get_mut(a.u(0) as usize) {
+                Some(at) => at.enabled = on,
+                None => set_error(c, gl::GL_INVALID_VALUE),
+            });
+            0
+        }
+        "glVertexAttribDivisor" => {
+            cur(ctx, thread, |c, _| {
+                if let Some(at) = vao_mut(c).attribs.get_mut(a.u(0) as usize) {
+                    at.divisor = a.u(1);
+                }
+            });
+            0
+        }
+        "glGetVertexAttribiv" | "glGetVertexAttribfv" => {
+            let (index, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let values: Vec<f32> = cur(ctx, thread, |c, _| {
+                let Some(at) = vao(c).attribs.get(index as usize).copied() else { return Vec::new() };
+                match pname {
+                    0x8622 => vec![f32::from(u8::from(at.enabled))], // ENABLED
+                    0x8623 => vec![at.components() as f32],         // SIZE
+                    0x8624 => vec![at.stride as f32],               // STRIDE
+                    0x8625 => vec![if at.kind == 0 { 0x1406 as f32 } else { at.kind as f32 }], // TYPE
+                    0x886A => vec![f32::from(u8::from(at.normalized))], // NORMALIZED
+                    0x889F => vec![at.buffer as f32],               // BUFFER_BINDING
+                    0x88FD => vec![f32::from(u8::from(at.integer))], // INTEGER
+                    0x88FE => vec![at.divisor as f32],              // DIVISOR
+                    0x8626 => c.generic.get(index as usize).map(|g| g.map(f32::from_bits).to_vec()).unwrap_or_default(), // CURRENT
+                    _ => Vec::new(),
+                }
+            });
+            for (i, v) in values.iter().enumerate() {
+                let bits = if name == "glGetVertexAttribfv" { v.to_bits() } else { *v as i32 as u32 };
+                let _ = memory.write_u32(out + 4 * i as u32, bits);
+            }
+            0
+        }
+        "glGetVertexAttribPointerv" => {
+            let pointer = cur(ctx, thread, |c, _| vao(c).attribs.get(a.u(0) as usize).map_or(0, |at| at.pointer));
+            let _ = if wide { memory.write_u64(a.u(2), u64::from(pointer)) } else { memory.write_u32(a.u(2), pointer) };
+            0
+        }
+        n if n.starts_with("glVertexAttrib") => {
+            vertex_attrib(ctx, memory, thread, n, a);
+            0
+        }
+        n if n.starts_with("glMultiTexCoord") => {
+            // Unit 0's coordinates are the current ones; other units'
+            // are not used (one texture unit in the fixed function).
+            let unit = a.u(0).wrapping_sub(0x84C0);
+            let count = n[15..].chars().next().and_then(|c| c.to_digit(10)).unwrap_or(4) as usize;
+            let values: Vec<f32> = if n.ends_with('v') {
+                let double = n.ends_with("dv");
+                if double {
+                    let bytes = memory.read_bytes(a.u(1), count * 8).unwrap_or_default();
+                    (0..count).map(|i| bytes.get(i * 8..i * 8 + 8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8])) as f32)).collect()
+                } else {
+                    read_floats(memory, a.u(1), count)
+                }
+            } else if n.ends_with('f') || n.ends_with('d') {
+                (1..=count).map(|i| a.f(i)).collect()
+            } else {
+                (1..=count).map(|i| a.i(i) as f32).collect()
+            };
+            if unit == 0 {
+                let get = |i: usize, d: f32| values.get(i).copied().unwrap_or(d);
+                let t = [get(0, 0.0), if count > 1 { get(1, 0.0) } else { 0.0 }, if count > 2 { get(2, 0.0) } else { 0.0 }, if count > 3 { get(3, 1.0) } else { 1.0 }];
+                cur(ctx, thread, |c, _| c.command(Cmd::TexCoord(t)));
+            }
+            0
+        }
+        // ── Shaders and programs ────────────────────────────────────
+        "glCreateShader" => {
+            let kind = a.u(0);
+            if kind != GL_VERTEX_SHADER && kind != GL_FRAGMENT_SHADER {
+                cur(ctx, thread, |c, _| set_error(c, gl::GL_INVALID_ENUM));
+                return Some(0);
+            }
+            u64::from(cur(ctx, thread, |c, _| {
+                c.objects.next_shader += 1;
+                let n = c.objects.next_shader;
+                c.objects.shaders.insert(n, ShaderObject { kind, ..ShaderObject::default() });
+                n
+            }))
+        }
+        "glCreateProgram" => u64::from(cur(ctx, thread, |c, _| {
+            c.objects.next_shader += 1;
+            let n = c.objects.next_shader;
+            c.objects.programs.insert(n, ProgramObject::default());
+            n
+        })),
+        "glShaderSource" => {
+            let (shader, count, strings, lengths) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let mut source = String::new();
+            for i in 0..count.min(4096) {
+                let p = if wide { memory.read_u64(strings + i * 8).unwrap_or(0) as u32 } else { memory.read_u32(strings + i * 4).unwrap_or(0) };
+                let length = if lengths != 0 { memory.read_u32(lengths + i * 4).unwrap_or(u32::MAX) as i32 } else { -1 };
+                let bytes = if length < 0 {
+                    crate::kernel::memory::read_cstr(memory, p)
+                } else {
+                    memory.read_bytes(p, length as usize).unwrap_or_default()
+                };
+                source.push_str(&String::from_utf8_lossy(&bytes));
+            }
+            cur(ctx, thread, |c, _| match c.objects.shaders.get_mut(&shader) {
+                Some(s) => s.source = source,
+                None => set_error(c, gl::GL_INVALID_VALUE),
+            });
+            0
+        }
+        "glCompileShader" => {
+            let shader = a.u(0);
+            cur(ctx, thread, |c, _| match c.objects.shaders.get_mut(&shader) {
+                Some(s) => {
+                    s.compile();
+                    if super::api::trace() && !s.status {
+                        eprintln!("[gl] shader {shader} did not compile: {}", s.log);
+                    }
+                }
+                None => set_error(c, gl::GL_INVALID_VALUE),
+            });
+            0
+        }
+        "glDeleteShader" => {
+            let shader = a.u(0);
+            cur(ctx, thread, |c, _| {
+                let attached = c.objects.programs.values().any(|p| p.shaders.contains(&shader));
+                if attached {
+                    if let Some(s) = c.objects.shaders.get_mut(&shader) {
+                        s.delete_pending = true;
+                    }
+                } else {
+                    c.objects.shaders.remove(&shader);
+                }
+            });
+            0
+        }
+        "glDeleteObjectARB" => {
+            let object = a.u(0);
+            cur(ctx, thread, |c, _| {
+                if c.objects.programs.remove(&object).is_some() {
+                    if c.program == object {
+                        c.program = 0;
+                    }
+                } else {
+                    c.objects.shaders.remove(&object);
+                }
+            });
+            0
+        }
+        "glIsShader" => u64::from(cur(ctx, thread, |c, _| c.objects.shaders.contains_key(&a.u(0)))),
+        "glIsProgram" => u64::from(cur(ctx, thread, |c, _| c.objects.programs.contains_key(&a.u(0)))),
+        "glAttachShader" | "glDetachShader" => {
+            let (program, shader) = (a.u(0), a.u(1));
+            cur(ctx, thread, |c, _| {
+                let known = c.objects.shaders.contains_key(&shader);
+                match c.objects.programs.get_mut(&program) {
+                    Some(p) if known => {
+                        if name == "glAttachShader" {
+                            if !p.shaders.contains(&shader) {
+                                p.shaders.push(shader);
+                            }
+                        } else {
+                            p.shaders.retain(|s| *s != shader);
+                        }
+                    }
+                    _ => set_error(c, gl::GL_INVALID_VALUE),
+                }
+                if name == "glDetachShader" && c.objects.shaders.get(&shader).is_some_and(|s| s.delete_pending) {
+                    c.objects.shaders.remove(&shader);
+                }
+            });
+            0
+        }
+        "glBindAttribLocation" => {
+            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr(memory, a.u(2))).into_owned();
+            cur(ctx, thread, |c, _| {
+                if let Some(p) = c.objects.programs.get_mut(&a.u(0)) {
+                    p.attrib_bindings.insert(text, a.u(1));
+                }
+            });
+            0
+        }
+        "glBindFragDataLocation" => {
+            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr(memory, a.u(2))).into_owned();
+            cur(ctx, thread, |c, _| {
+                if let Some(p) = c.objects.programs.get_mut(&a.u(0)) {
+                    p.frag_bindings.insert(text, a.u(1));
+                }
+            });
+            0
+        }
+        "glLinkProgram" => {
+            let program = a.u(0);
+            cur(ctx, thread, |c, _| {
+                let Some(p) = c.objects.programs.get(&program) else { return set_error(c, gl::GL_INVALID_VALUE) };
+                let units: Vec<_> = p.shaders.iter().filter_map(|s| c.objects.shaders.get(s)).map(|s| (s.stage(), s.compiled.clone())).collect();
+                if let Some(p) = c.objects.programs.get_mut(&program) {
+                    p.link(&units);
+                    if super::api::trace() {
+                        eprintln!("[gl] program {program} linked: {} {}", p.status, p.log);
+                    }
+                }
+            });
+            0
+        }
+        "glValidateProgram" => {
+            cur(ctx, thread, |c, _| {
+                if let Some(p) = c.objects.programs.get_mut(&a.u(0)) {
+                    p.validated = p.status;
+                }
+            });
+            0
+        }
+        "glUseProgram" => {
+            let program = a.u(0);
+            cur(ctx, thread, |c, _| {
+                if program != 0 && !c.objects.programs.get(&program).is_some_and(|p| p.status) {
+                    return set_error(c, gl::GL_INVALID_OPERATION);
+                }
+                let old = c.program;
+                c.program = program;
+                if old != program && c.objects.programs.get(&old).is_some_and(|p| p.delete_pending) {
+                    c.objects.programs.remove(&old);
+                }
+            });
+            0
+        }
+        "glDeleteProgram" => {
+            let program = a.u(0);
+            cur(ctx, thread, |c, _| {
+                if c.program == program {
+                    if let Some(p) = c.objects.programs.get_mut(&program) {
+                        p.delete_pending = true;
+                    }
+                } else if let Some(p) = c.objects.programs.remove(&program) {
+                    for s in p.shaders {
+                        if c.objects.shaders.get(&s).is_some_and(|s| s.delete_pending) {
+                            c.objects.shaders.remove(&s);
+                        }
+                    }
+                }
+            });
+            0
+        }
+        "glGetShaderiv" | "glGetProgramiv" | "glGetObjectParameterivARB" | "glGetObjectParameterfvARB" => {
+            let (object, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let value = cur(ctx, thread, |c, _| -> Option<u32> {
+                if let Some(s) = c.objects.shaders.get(&object) {
+                    return Some(match pname {
+                        0x8B4F => s.kind,                             // GL_SHADER_TYPE
+                        0x8B80 => u32::from(s.delete_pending),        // GL_DELETE_STATUS
+                        0x8B81 => u32::from(s.status),                // GL_COMPILE_STATUS
+                        0x8B84 => s.log.len() as u32 + u32::from(!s.log.is_empty()), // GL_INFO_LOG_LENGTH
+                        0x8B88 => s.source.len() as u32 + 1,          // GL_SHADER_SOURCE_LENGTH
+                        0x8B4E => 0x8B48,                             // GL_OBJECT_TYPE_ARB: SHADER_OBJECT
+                        0x8B4D => s.kind,                             // GL_OBJECT_SUBTYPE_ARB
+                        _ => return None,
+                    });
+                }
+                let p = c.objects.programs.get(&object)?;
+                Some(match pname {
+                    0x8B80 => u32::from(p.delete_pending),
+                    0x8B82 => u32::from(p.status),     // GL_LINK_STATUS
+                    0x8B83 => u32::from(p.validated),  // GL_VALIDATE_STATUS
+                    0x8B84 => p.log.len() as u32 + u32::from(!p.log.is_empty()),
+                    0x8B85 => p.shaders.len() as u32,  // GL_ATTACHED_SHADERS
+                    0x8B86 => p.active.len() as u32,   // GL_ACTIVE_UNIFORMS
+                    0x8B87 => p.active.iter().map(|u| u.name.len() as u32 + 1).max().unwrap_or(0),
+                    0x8B89 => p.attributes.len() as u32, // GL_ACTIVE_ATTRIBUTES
+                    0x8B8A => p.attributes.iter().map(|x| x.0.len() as u32 + 1).max().unwrap_or(0),
+                    0x8A36 => p.linked.as_ref().map_or(0, |l| l.layout.blocks.len() as u32), // GL_ACTIVE_UNIFORM_BLOCKS
+                    0x8A35 => p.linked.as_ref().map_or(0, |l| l.layout.blocks.iter().map(|b| b.name.len() as u32 + 1).max().unwrap_or(0)),
+                    0x8B4E => 0x8B40, // GL_PROGRAM_OBJECT_ARB
+                    _ => return None,
+                })
+            });
+            match value {
+                Some(v) => {
+                    let bits = if name == "glGetObjectParameterfvARB" { (v as f32).to_bits() } else { v };
+                    let _ = memory.write_u32(out, bits);
+                }
+                None => cur(ctx, thread, |c, _| set_error(c, gl::GL_INVALID_ENUM)),
+            }
+            0
+        }
+        "glGetShaderInfoLog" | "glGetProgramInfoLog" | "glGetInfoLogARB" | "glGetShaderSource" => {
+            let (object, size, length, out) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let text = cur(ctx, thread, |c, _| {
+                if name == "glGetShaderSource" {
+                    return c.objects.shaders.get(&object).map(|s| s.source.clone()).unwrap_or_default();
+                }
+                c.objects
+                    .shaders
+                    .get(&object)
+                    .map(|s| s.log.clone())
+                    .or_else(|| c.objects.programs.get(&object).map(|p| p.log.clone()))
+                    .unwrap_or_default()
+            });
+            write_string(memory, &text, size, length, out);
+            0
+        }
+        "glGetAttachedShaders" => {
+            let (program, max, count, out) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let shaders = cur(ctx, thread, |c, _| c.objects.programs.get(&program).map(|p| p.shaders.clone()).unwrap_or_default());
+            let n = (shaders.len() as u32).min(max);
+            for (i, s) in shaders.iter().take(n as usize).enumerate() {
+                let _ = memory.write_u32(out + 4 * i as u32, *s);
+            }
+            if count != 0 {
+                let _ = memory.write_u32(count, n);
+            }
+            0
+        }
+        "glGetHandleARB" => u64::from(cur(ctx, thread, |c, _| c.program)),
+        "glGetAttribLocation" | "glGetUniformLocation" | "glGetFragDataLocation" | "glGetUniformBlockIndex" => {
+            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr(memory, a.u(1))).into_owned();
+            let program = a.u(0);
+            let v = cur(ctx, thread, |c, _| {
+                let Some(p) = c.objects.programs.get(&program) else {
+                    set_error(c, gl::GL_INVALID_VALUE);
+                    return -1;
+                };
+                match name {
+                    "glGetAttribLocation" => p.attrib_location(&text),
+                    "glGetUniformLocation" => p.uniform_location(&text),
+                    "glGetUniformBlockIndex" => p
+                        .linked
+                        .as_ref()
+                        .and_then(|l| l.layout.blocks.iter().position(|b| b.name == text))
+                        .map_or(-1, |i| i as i32),
+                    _ => p
+                        .linked
+                        .as_ref()
+                        .and_then(|l| l.fragment.as_ref())
+                        .and_then(|f| f.outputs.iter().find(|o| o.name == text))
+                        .map_or(-1, |o| o.reg as i32),
+                }
+            });
+            v as u32 as u64
+        }
+        "glGetActiveUniform" | "glGetActiveAttrib" => {
+            let (program, index, size, length, out_size, out_type, out_name) = (a.u(0), a.u(1), a.u(2), a.u(3), a.u(4), a.u(5), a.u(6));
+            let found = cur(ctx, thread, |c, _| {
+                let p = c.objects.programs.get(&program)?;
+                if name == "glGetActiveUniform" {
+                    p.active.get(index as usize).map(|u| (u.name.clone(), u.size, u.ty.gl_enum()))
+                } else {
+                    p.attributes.get(index as usize).map(|(n, t, _)| (n.clone(), 1, t.gl_enum()))
+                }
+            });
+            match found {
+                Some((text, n, kind)) => {
+                    write_string(memory, &text, size, length, out_name);
+                    let _ = memory.write_u32(out_size, n);
+                    let _ = memory.write_u32(out_type, kind);
+                }
+                None => cur(ctx, thread, |c, _| set_error(c, gl::GL_INVALID_VALUE)),
+            }
+            0
+        }
+        "glUniformBlockBinding" => {
+            let (program, block, binding) = (a.u(0), a.u(1), a.u(2));
+            cur(ctx, thread, |c, _| match c.objects.programs.get_mut(&program).and_then(|p| p.block_bindings.get_mut(block as usize)) {
+                Some(b) => *b = binding,
+                None => set_error(c, gl::GL_INVALID_VALUE),
+            });
+            0
+        }
+        "glGetActiveUniformBlockiv" => {
+            let (program, block, pname, out) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let v = cur(ctx, thread, |c, _| {
+                let p = c.objects.programs.get(&program)?;
+                let b = p.linked.as_ref()?.layout.blocks.get(block as usize)?;
+                Some(match pname {
+                    0x8A3F => *p.block_bindings.get(block as usize)?, // GL_UNIFORM_BLOCK_BINDING
+                    0x8A40 => b.size,                                  // GL_UNIFORM_BLOCK_DATA_SIZE
+                    0x8A41 => b.name.len() as u32 + 1,                 // NAME_LENGTH
+                    0x8A42 => b.map.len() as u32,                      // ACTIVE_UNIFORMS
+                    0x8A44 | 0x8A46 => 1,                              // REFERENCED_BY_VERTEX/FRAGMENT
+                    _ => 0,
+                })
+            });
+            if let Some(v) = v {
+                let _ = memory.write_u32(out, v);
+            }
+            0
+        }
+        "glGetActiveUniformBlockName" => {
+            let (program, block, size, length, out) = (a.u(0), a.u(1), a.u(2), a.u(3), a.u(4));
+            let text = cur(ctx, thread, |c, _| {
+                c.objects.programs.get(&program).and_then(|p| p.linked.as_ref()?.layout.blocks.get(block as usize).map(|b| b.name.clone())).unwrap_or_default()
+            });
+            write_string(memory, &text, size, length, out);
+            0
+        }
+        n if n.starts_with("glUniformMatrix") => {
+            let dims = &n[15..n.len() - 2];
+            let (columns, rows) = match dims {
+                "2" => (2, 2),
+                "3" => (3, 3),
+                "4" => (4, 4),
+                d => {
+                    let mut parts = d.split('x').map(|x| x.parse::<u32>().unwrap_or(4));
+                    (parts.next().unwrap_or(4), parts.next().unwrap_or(4))
+                }
+            };
+            let (location, count, transpose, at) = (a.i(0), a.u(1), a.u(2) & 0xFF != 0, a.u(3));
+            let values = read_floats(memory, at, (columns * rows * count.min(4096)) as usize);
+            cur(ctx, thread, |c, _| {
+                let ok = c.objects.programs.get_mut(&c.program).is_some_and(|p| p.set_matrix(location, columns, rows, count, transpose, &values));
+                if !ok {
+                    set_error(c, gl::GL_INVALID_OPERATION);
+                }
+            });
+            0
+        }
+        n if n.starts_with("glUniform") => {
+            // glUniform{1,2,3,4}{f,i,ui}[v]
+            let rest = &n[9..];
+            let count = rest.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(1);
+            let pointer = rest.ends_with('v');
+            let kind_text = rest[1..].trim_end_matches('v');
+            let kind = match kind_text {
+                "f" => 'f',
+                "ui" => 'u',
+                _ => 'i',
+            };
+            let location = a.i(0);
+            let (elements, values) = if pointer {
+                let elements = a.u(1).min(4096);
+                (elements, read_words(memory, a.u(2), (elements * count) as usize))
+            } else {
+                (1, (1..=count as usize).map(|i| if kind == 'f' { a.f(i).to_bits() } else { a.u(i) }).collect())
+            };
+            cur(ctx, thread, |c, _| {
+                let ok = c.objects.programs.get_mut(&c.program).is_some_and(|p| p.set_uniform(location, count, kind, elements, &values));
+                if !ok {
+                    set_error(c, gl::GL_INVALID_OPERATION);
+                }
+            });
+            0
+        }
+        "glGetUniformfv" | "glGetUniformiv" | "glGetUniformuiv" => {
+            let (program, location, out) = (a.u(0), a.i(1), a.u(2));
+            let values = cur(ctx, thread, |c, _| c.objects.programs.get(&program).and_then(|p| p.get_uniform(location)));
+            if let Some((values, _base)) = values {
+                for (i, v) in values.iter().enumerate() {
+                    let bits = if name == "glGetUniformfv" { (*v as f32).to_bits() } else { *v as i64 as u32 };
+                    let _ = memory.write_u32(out + 4 * i as u32, bits);
+                }
+            }
+            0
+        }
+        // ── Draws ───────────────────────────────────────────────────
+        "glDrawArraysInstanced" => {
+            let cmd = draw(ctx, memory, thread, a.u(0), Indices::Range(a.u(1), a.u(2)), a.u(3), 0);
+            cur(ctx, thread, |c, _| c.command(cmd));
+            0
+        }
+        "glDrawElementsInstanced" | "glDrawElementsBaseVertex" => {
+            let (instances, base) = if name == "glDrawElementsInstanced" { (a.u(4), 0) } else { (1, a.i(4)) };
+            let cmd = draw(ctx, memory, thread, a.u(0), Indices::Elements(a.u(1), a.u(2), a.u(3)), instances, base);
+            cur(ctx, thread, |c, _| c.command(cmd));
+            0
+        }
+        "glDrawElementsInstancedBaseVertex" => {
+            let cmd = draw(ctx, memory, thread, a.u(0), Indices::Elements(a.u(1), a.u(2), a.u(3)), a.u(4), a.i(5));
+            cur(ctx, thread, |c, _| c.command(cmd));
+            0
+        }
+        "glDrawRangeElementsBaseVertex" => {
+            let cmd = draw(ctx, memory, thread, a.u(0), Indices::Elements(a.u(3), a.u(4), a.u(5)), 1, a.i(6));
+            cur(ctx, thread, |c, _| c.command(cmd));
+            0
+        }
+        "glMultiDrawArrays" => {
+            let (mode, firsts, counts, n) = (a.u(0), a.u(1), a.u(2), a.u(3).min(65536));
+            let f = read_words(memory, firsts, n as usize);
+            let k = read_words(memory, counts, n as usize);
+            for i in 0..n as usize {
+                let cmd = draw(ctx, memory, thread, mode, Indices::Range(f[i], k[i]), 1, 0);
+                cur(ctx, thread, |c, _| c.command(cmd));
+            }
+            0
+        }
+        "glMultiDrawElements" => {
+            let (mode, counts, kind, offsets, n) = (a.u(0), a.u(1), a.u(2), a.u(3), a.u(4).min(65536));
+            let k = read_words(memory, counts, n as usize);
+            for i in 0..n {
+                let offset = if wide { memory.read_u64(offsets + i * 8).unwrap_or(0) as u32 } else { memory.read_u32(offsets + i * 4).unwrap_or(0) };
+                let cmd = draw(ctx, memory, thread, mode, Indices::Elements(k[i as usize], kind, offset), 1, 0);
+                cur(ctx, thread, |c, _| c.command(cmd));
+            }
+            0
+        }
+        // ── Framebuffers and renderbuffers ──────────────────────────
+        "glGenFramebuffers" | "glGenRenderbuffers" => {
+            let (n, out) = (a.u(0), a.u(1));
+            let fb = name == "glGenFramebuffers";
+            let mut next = cur(ctx, thread, |c, _| if fb { c.objects.next_framebuffer } else { c.objects.next_renderbuffer });
+            let taken: Vec<u32> = cur(ctx, thread, |c, _| {
+                if fb {
+                    c.objects.framebuffers.keys().copied().collect()
+                } else {
+                    c.objects.renderbuffers.keys().copied().collect()
+                }
+            });
+            gen_names(memory, n, out, &mut next, |x| taken.contains(&x));
+            cur(ctx, thread, |c, _| {
+                if fb {
+                    c.objects.next_framebuffer = next;
+                } else {
+                    c.objects.next_renderbuffer = next;
+                }
+            });
+            0
+        }
+        "glDeleteFramebuffers" => {
+            let list = names(memory, a.u(0), a.u(1));
+            cur(ctx, thread, |c, _| {
+                for f in list.into_iter().filter(|f| *f != 0) {
+                    if c.draw_framebuffer == f {
+                        c.bind_draw_framebuffer(0);
+                    }
+                    if c.read_framebuffer == f {
+                        c.read_framebuffer = 0;
+                    }
+                    c.objects.framebuffers.remove(&f);
+                }
+            });
+            0
+        }
+        "glDeleteRenderbuffers" => {
+            let list = names(memory, a.u(0), a.u(1));
+            cur(ctx, thread, |c, _| {
+                for r in list {
+                    c.objects.renderbuffers.remove(&r);
+                    if c.renderbuffer == r {
+                        c.renderbuffer = 0;
+                    }
+                }
+            });
+            0
+        }
+        "glBindFramebuffer" => {
+            let (target, f) = (a.u(0), a.u(1));
+            cur(ctx, thread, |c, _| {
+                if f != 0 {
+                    c.objects.framebuffers.entry(f).or_default();
+                }
+                match target {
+                    0x8CA8 => c.read_framebuffer = f, // GL_READ_FRAMEBUFFER
+                    0x8CA9 => c.bind_draw_framebuffer(f),
+                    _ => {
+                        c.bind_draw_framebuffer(f);
+                        c.read_framebuffer = f;
+                    }
+                }
+            });
+            0
+        }
+        "glIsFramebuffer" => u64::from(cur(ctx, thread, |c, _| c.objects.framebuffers.contains_key(&a.u(0)))),
+        "glIsRenderbuffer" => u64::from(cur(ctx, thread, |c, _| c.objects.renderbuffers.contains_key(&a.u(0)))),
+        "glBindRenderbuffer" => {
+            let r = a.u(1);
+            cur(ctx, thread, |c, _| {
+                if r != 0 {
+                    c.objects.renderbuffers.entry(r).or_default();
+                }
+                c.renderbuffer = r;
+            });
+            0
+        }
+        "glRenderbufferStorage" | "glRenderbufferStorageMultisample" => {
+            let (format, w, h) = if name == "glRenderbufferStorage" { (a.u(1), a.u(2), a.u(3)) } else { (a.u(2), a.u(3), a.u(4)) };
+            cur(ctx, thread, |c, _| c.renderbuffer_storage(format, w, h));
+            0
+        }
+        "glGetRenderbufferParameteriv" => {
+            let (pname, out) = (a.u(1), a.u(2));
+            let v = cur(ctx, thread, |c, _| {
+                c.objects.renderbuffers.get(&c.renderbuffer).map_or(0, |r| match pname {
+                    0x8D42 => r.width,
+                    0x8D43 => r.height,
+                    0x8D44 => r.format,
+                    0x8D50..=0x8D53 => if r.is_depth() { 0 } else { 8 },
+                    0x8D54 => if r.is_depth() { 24 } else { 0 },
+                    _ => 0,
+                })
+            });
+            let _ = memory.write_u32(out, v);
+            0
+        }
+        "glFramebufferTexture2D" | "glFramebufferTexture" | "glFramebufferTexture3D" | "glFramebufferTextureLayer" => {
+            let target = a.u(0);
+            let point = a.u(1);
+            let (texture, level) = match name {
+                "glFramebufferTexture2D" | "glFramebufferTexture3D" => (a.u(3), a.u(4)),
+                _ => (a.u(2), a.u(3)),
+            };
+            cur(ctx, thread, |c, _| {
+                let f = if target == 0x8CA8 { c.read_framebuffer } else { c.draw_framebuffer };
+                if f == 0 {
+                    return set_error(c, gl::GL_INVALID_OPERATION);
+                }
+                let attachment = if texture == 0 { Attachment::None } else { Attachment::Texture(texture, level) };
+                c.attach(f, point, attachment);
+            });
+            0
+        }
+        "glFramebufferRenderbuffer" => {
+            let (target, point, r) = (a.u(0), a.u(1), a.u(3));
+            cur(ctx, thread, |c, _| {
+                let f = if target == 0x8CA8 { c.read_framebuffer } else { c.draw_framebuffer };
+                if f == 0 {
+                    return set_error(c, gl::GL_INVALID_OPERATION);
+                }
+                let attachment = if r == 0 { Attachment::None } else { Attachment::Renderbuffer(r) };
+                c.attach(f, point, attachment);
+            });
+            0
+        }
+        "glCheckFramebufferStatus" => {
+            let target = a.u(0);
+            u64::from(cur(ctx, thread, |c, _| {
+                let f = if target == 0x8CA8 { c.read_framebuffer } else { c.draw_framebuffer };
+                c.framebuffer_status(f)
+            }))
+        }
+        "glGetFramebufferAttachmentParameteriv" => {
+            let (target, point, pname, out) = (a.u(0), a.u(1), a.u(2), a.u(3));
+            let v = cur(ctx, thread, |c, _| {
+                let f = if target == 0x8CA8 { c.read_framebuffer } else { c.draw_framebuffer };
+                let fb = c.objects.framebuffers.get(&f)?;
+                let at = match point {
+                    0x8CE0..=0x8CE7 => fb.color[(point - 0x8CE0) as usize],
+                    0x8D00 | 0x821A => fb.depth,
+                    0x8D20 => fb.stencil,
+                    _ => return None,
+                };
+                Some(match (pname, at) {
+                    (0x8CD0, Attachment::None) => 0,
+                    (0x8CD0, Attachment::Texture(..)) => 0x1702, // GL_TEXTURE
+                    (0x8CD0, Attachment::Renderbuffer(_)) => 0x8D41,
+                    (0x8CD1, Attachment::Texture(t, _)) | (0x8CD1, Attachment::Renderbuffer(t)) => t,
+                    (0x8CD2, Attachment::Texture(_, l)) => l,
+                    (0x8210, _) => 0x2601, // GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING: LINEAR
+                    _ => 0,
+                })
+            });
+            if let Some(v) = v {
+                let _ = memory.write_u32(out, v);
+            }
+            0
+        }
+        "glBlitFramebuffer" => {
+            let src = [a.i(0), a.i(1), a.i(2), a.i(3)];
+            let dst = [a.i(4), a.i(5), a.i(6), a.i(7)];
+            cur(ctx, thread, |c, _| c.blit(src, dst, a.u(8)));
+            0
+        }
+        "glGenerateMipmap" => {
+            cur(ctx, thread, |c, _| c.generate_mipmap());
+            0
+        }
+        n if n.starts_with("glWindowPos") => {
+            let count = if n.starts_with("glWindowPos3") { 3 } else { 2 };
+            let v: Vec<f32> = match &n[12..] {
+                "fv" => read_floats(memory, a.u(0), count),
+                "iv" => read_words(memory, a.u(0), count).into_iter().map(|x| x as i32 as f32).collect(),
+                "dv" => {
+                    let bytes = memory.read_bytes(a.u(0), count * 8).unwrap_or_default();
+                    (0..count).map(|i| bytes.get(i * 8..i * 8 + 8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8])) as f32)).collect()
+                }
+                "f" | "d" => (0..count).map(|i| a.f(i)).collect(),
+                _ => (0..count).map(|i| a.i(i) as f32).collect(),
+            };
+            let z = if count == 3 { v[2] } else { 0.0 };
+            cur(ctx, thread, |c, _| c.command(Cmd::WindowPos([v[0], v[1], z])));
+            0
+        }
+        "glDrawBuffers" | "glClampColor" | "glProvokingVertex" | "glPrimitiveRestartIndex" | "glMinSampleShading"
+        | "glSampleCoverage" | "glDebugMessageCallback" | "glDebugMessageControl" | "glDebugMessageInsert" | "glObjectLabel"
+        | "glPushDebugGroup" | "glPopDebugGroup" | "glReleaseShaderCompiler" | "glHintPGI" | "glSecondaryColor3f"
+        | "glSecondaryColor3ub" | "glSecondaryColor3fv" | "glSecondaryColor3ubv" | "glFogCoordf" | "glFogCoordfv"
+        | "glTexParameterIiv" | "glTexParameterIuiv" | "glGetTexParameterIiv" | "glBeginConditionalRender"
+        | "glEndConditionalRender" | "glPolygonOffsetClamp" => 0,
+        "glGetDebugMessageLog" | "glGetGraphicsResetStatus" => 0,
+        // ── Other state of 2.0-3.3 ──────────────────────────────────
+        "glBlendEquationSeparate" => {
+            cur(ctx, thread, |c, _| c.command(Cmd::BlendEquation(a.u(0))));
+            0
+        }
+        "glEnablei" | "glDisablei" => {
+            cur(ctx, thread, |c, _| c.command(Cmd::Enable(a.u(0), name == "glEnablei")));
+            0
+        }
+        "glIsEnabledi" => u64::from(cur(ctx, thread, |c, _| c.is_enabled(a.u(0)))),
+        "glColorMaski" => {
+            if a.u(0) == 0 {
+                cur(ctx, thread, |c, _| c.command(Cmd::ColorMask([a.u(1) & 0xFF != 0, a.u(2) & 0xFF != 0, a.u(3) & 0xFF != 0, a.u(4) & 0xFF != 0])));
+            }
+            0
+        }
+        "glBlendFuncSeparatei" => 0,
+        "glStencilFuncSeparate" | "glStencilOpSeparate" | "glStencilMaskSeparate" | "glPointParameterf"
+        | "glPointParameterfv" | "glPointParameteri" | "glPointParameteriv" => 0,
+        "glClearBufferfv" | "glClearBufferiv" | "glClearBufferuiv" | "glClearBufferfi" => {
+            let buffer = a.u(0);
+            match (name, buffer) {
+                ("glClearBufferfv", 0x1800) => {
+                    // GL_COLOR: the draw buffer's colour.
+                    let v = read_floats(memory, a.u(2), 4);
+                    cur(ctx, thread, |c, _| {
+                        let saved = c.clear_color;
+                        c.command(Cmd::ClearColor([v[0], v[1], v[2], v[3]]));
+                        c.command(Cmd::Clear(gl::GL_COLOR_BUFFER_BIT));
+                        c.clear_color = saved;
+                    });
+                }
+                ("glClearBufferfv", 0x1801) | ("glClearBufferfi", _) => {
+                    let d = if name == "glClearBufferfi" { a.f(2) } else { read_floats(memory, a.u(2), 1)[0] };
+                    cur(ctx, thread, |c, _| {
+                        let saved = c.clear_depth;
+                        c.command(Cmd::ClearDepth(d));
+                        c.command(Cmd::Clear(gl::GL_DEPTH_BUFFER_BIT));
+                        c.clear_depth = saved;
+                    });
+                }
+                _ => {}
+            }
+            0
+        }
+        "glGetStringi" => {
+            let (pname, index) = (a.u(0), a.u(1));
+            if pname != 0x1F03 {
+                return Some(0);
+            }
+            match EXTENSIONS.get(index as usize) {
+                Some(e) => u64::from(string(ctx, memory, e)),
+                None => {
+                    cur(ctx, thread, |c, _| set_error(c, gl::GL_INVALID_VALUE));
+                    0
+                }
+            }
+        }
+        "glGetIntegeri_v" | "glGetBooleani_v" => {
+            let (pname, index, out) = (a.u(0), a.u(1), a.u(2));
+            let v = cur(ctx, thread, |c, _| match pname {
+                0x8A28 => c.uniform_buffers.get(index as usize).map_or(0, |b| b.0), // GL_UNIFORM_BUFFER_BINDING
+                0x8A29 => c.uniform_buffers.get(index as usize).map_or(0, |b| b.1),
+                0x8A2A => c.uniform_buffers.get(index as usize).map_or(0, |b| b.2),
+                _ => 0,
+            });
+            let _ = memory.write_u32(out, v);
+            0
+        }
+        "glGetInteger64v" => {
+            let (pname, out) = (a.u(0), a.u(1));
+            let v: u64 = match pname {
+                0x9111 => u64::MAX, // GL_MAX_SERVER_WAIT_TIMEOUT
+                0x8A30 => 65536,    // GL_MAX_UNIFORM_BLOCK_SIZE
+                _ => 0,
+            };
+            let _ = memory.write_u64(out, v);
+            0
+        }
+        // Everything is finished when a call returns: syncs and queries
+        // are done at once.
+        "glFenceSync" => 1,
+        "glIsSync" => 1,
+        "glDeleteSync" => 0,
+        "glClientWaitSync" => 0x911A, // GL_ALREADY_SIGNALED
+        "glWaitSync" => 0,
+        "glGetSynciv" => {
+            let (pname, out, length) = (a.u(1), a.u(4), a.u(3));
+            let v = match pname {
+                0x9112 => 0x9116, // GL_OBJECT_TYPE: SYNC_FENCE
+                0x9113 => 0x9119, // GL_SYNC_STATUS: SIGNALED
+                0x9114 => 0x9117, // GL_SYNC_CONDITION
+                _ => 0,
+            };
+            let _ = memory.write_u32(out, v);
+            if length != 0 {
+                let _ = memory.write_u32(length, 1);
+            }
+            0
+        }
+        "glGenQueries" | "glGenSamplers" => {
+            let (n, out) = (a.u(0), a.u(1));
+            for i in 0..n.min(65536) {
+                let _ = memory.write_u32(out + 4 * i, 0x100 + i);
+            }
+            0
+        }
+        "glDeleteQueries" | "glDeleteSamplers" | "glBeginQuery" | "glEndQuery" | "glQueryCounter" | "glBindSampler"
+        | "glSamplerParameteri" | "glSamplerParameterf" | "glSamplerParameteriv" | "glSamplerParameterfv" => 0,
+        "glIsQuery" | "glIsSampler" => 1,
+        "glGetQueryiv" => {
+            let _ = memory.write_u32(a.u(2), 0);
+            0
+        }
+        "glGetQueryObjectiv" | "glGetQueryObjectuiv" => {
+            // GL_QUERY_RESULT_AVAILABLE: yes; results: 0.
+            let v = u32::from(a.u(1) == 0x8867);
+            let _ = memory.write_u32(a.u(2), v);
+            0
+        }
+        "glGetQueryObjecti64v" | "glGetQueryObjectui64v" => {
+            let v = u64::from(a.u(1) == 0x8867);
+            let _ = memory.write_u64(a.u(2), v);
+            0
+        }
+        "glTexImage3D" | "glTexSubImage3D" | "glCompressedTexImage2D" | "glCompressedTexSubImage2D" | "glTexImage2DMultisample" => {
+            if super::api::trace() {
+                eprintln!("[gl] {name}: no effect");
+            }
+            0
+        }
+        "glGetUniformIndices" | "glGetActiveUniformsiv" | "glGetActiveUniformName" => 0,
+        _ => {
+            if super::api::trace() {
+                eprintln!("[gl] {name}: no effect");
+            }
+            let _ = ptr_size;
+            0
+        }
+    })
+}
+
+/// glVertexAttrib{1,2,3,4}{f,s,d,Nub...}[v] and glVertexAttribI4*.
+fn vertex_attrib(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &str, a: &Args) {
+    let rest = &name[14..];
+    let integer = rest.starts_with('I');
+    let rest = rest.trim_start_matches('I');
+    let count = rest.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(4) as usize;
+    let rest = &rest[1..];
+    let normalized = rest.starts_with('N');
+    let kind = rest.trim_start_matches('N').trim_end_matches('v');
+    let pointer = rest.ends_with('v');
+    let index = a.u(0);
+    let (gl_kind, size) = match kind {
+        "f" => (0x1406, 4),
+        "d" => (0x140A, 8),
+        "s" => (0x1402, 2),
+        "us" => (0x1403, 2),
+        "b" => (0x1400, 1),
+        "ub" => (0x1401, 1),
+        "i" => (0x1404, 4),
+        _ => (0x1405, 4),
+    };
+    let value: [u32; 4] = if pointer {
+        let bytes = memory.read_bytes(a.u(1), count * size).unwrap_or_default();
+        let at = Attrib { size: count as u32, kind: gl_kind, normalized, integer, ..Attrib::default() };
+        decode_attrib(&bytes, 0, &at)
+    } else {
+        let one = if integer { 1 } else { 1.0f32.to_bits() };
+        let mut v = [0, 0, 0, one];
+        for (i, slot) in v.iter_mut().enumerate().take(count) {
+            *slot = if integer {
+                a.u(i + 1)
+            } else if matches!(kind, "f" | "d") {
+                a.f(i + 1).to_bits()
+            } else if normalized {
+                let x = a.u(i + 1);
+                let f = match kind {
+                    "ub" => (x & 0xFF) as f32 / 255.0,
+                    "b" => (x as u8 as i8) as f32 / 127.0,
+                    "us" => (x & 0xFFFF) as f32 / 65535.0,
+                    "s" => (x as u16 as i16) as f32 / 32767.0,
+                    _ => x as i32 as f32,
+                };
+                f.to_bits()
+            } else {
+                let x = a.u(i + 1);
+                (match kind {
+                    "s" => (x as u16 as i16) as f32,
+                    _ => x as i32 as f32,
+                })
+                .to_bits()
+            };
+        }
+        v
+    };
+    cur(ctx, thread, |c, _| {
+        if index as usize >= MAX_ATTRIBS {
+            return set_error(c, gl::GL_INVALID_VALUE);
+        }
+        c.command(Cmd::VertexAttrib(index, value));
+    });
+}
+
+/// The vertices a draw names.
+#[derive(Clone, Copy, Debug)]
+pub enum Indices {
+    /// First, count.
+    Range(u32, u32),
+    /// Count, index type, offset into the element buffer (or address).
+    Elements(u32, u32, u32),
+}
+
+/// Where an array's elements are: its bytes from the element at
+/// `first`.
+struct Source {
+    attrib: Attrib,
+    first: u32,
+    bytes: Vec<u8>,
+}
+
+impl Source {
+    fn element(&self, index: u32) -> [u32; 4] {
+        let step = self.attrib.step() as usize;
+        let at = (index.wrapping_sub(self.first)) as usize * step;
+        decode_attrib(&self.bytes, at, &self.attrib)
+    }
+}
+
+/// Bytes of an array for elements `lo..=hi`: from its buffer, or read
+/// from the program's memory (into `pending` to read after the context).
+fn array_bytes(c: &Context, at: &Attrib, lo: u32, hi: u32) -> Option<Vec<u8>> {
+    let step = at.step() as usize;
+    let start = at.pointer as usize + lo as usize * step;
+    let length = (hi - lo) as usize * step + at.element_size() as usize;
+    if at.buffer != 0 {
+        let data = &c.objects.buffers.get(&at.buffer)?.data;
+        let end = (start + length).min(data.len());
+        return Some(data.get(start.min(end)..end).map(<[u8]>::to_vec).unwrap_or_default());
+    }
+    None
+}
+
+/// Draw arrays or elements (glDrawArrays, glDrawElements and their
+/// instanced and base-vertex forms) from vertex arrays in buffers or in
+/// the program's memory: through the current program, or, without one,
+/// as the fixed function's command (which display lists record).
+pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u32, indices: Indices, instances: u32, base: i32) -> Cmd {
+    // The indices.
+    let list: Vec<u32> = match indices {
+        Indices::Range(first, count) => (first..first.saturating_add(count.min(1 << 22))).collect(),
+        Indices::Elements(count, kind, offset) => {
+            let count = count.min(1 << 22);
+            let size = type_size(kind) as usize;
+            let from_buffer = cur(ctx, thread, |c, _| {
+                let e = vao(c).element_buffer;
+                (e != 0).then(|| {
+                    c.objects
+                        .buffers
+                        .get(&e)
+                        .and_then(|b| b.data.get(offset as usize..(offset as usize + count as usize * size).min(b.data.len())).map(<[u8]>::to_vec))
+                        .unwrap_or_default()
+                })
+            });
+            let bytes = match from_buffer {
+                Some(b) => b,
+                None => memory.read_bytes(offset, count as usize * size).unwrap_or_default(),
+            };
+            (0..count as usize)
+                .map(|i| match size {
+                    1 => u32::from(bytes.get(i).copied().unwrap_or(0)),
+                    2 => u32::from(u16::from_le_bytes([bytes.get(2 * i).copied().unwrap_or(0), bytes.get(2 * i + 1).copied().unwrap_or(0)])),
+                    _ => bytes.get(4 * i..4 * i + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+                })
+                .map(|i| i.wrapping_add(base as u32))
+                .collect()
+        }
+    };
+    if list.is_empty() {
+        return Cmd::Nop;
+    }
+    let lo = *list.iter().min().unwrap_or(&0);
+    let hi = *list.iter().max().unwrap_or(&0);
+    let instances = instances.max(1).min(1 << 16);
+    // The arrays: generic attributes (with a program) and the fixed
+    // function's (vertex, colour, texture coordinates, normal).
+    struct Plan {
+        program: bool,
+        generic: Vec<(usize, Attrib, Option<Vec<u8>>)>,
+        fixed: [(Attrib, Option<Vec<u8>>); 4],
+        current: GlVertex,
+        current_generic: [[u32; 4]; MAX_ATTRIBS],
+    }
+    let plan = with_current(ctx, thread, |c, client| {
+        let program = c.program_active();
+        let mut generic = Vec::new();
+        if program {
+            for (i, at) in vao(c).attribs.iter().enumerate().filter(|(_, at)| at.enabled) {
+                let (l, h) = if at.divisor > 0 { (0, (instances - 1) / at.divisor) } else { (lo, hi) };
+                generic.push((i, *at, array_bytes(c, at, l, h)));
+            }
+        }
+        let fixed_attrib = |arr: &super::api::Array, normalized: bool| Attrib {
+            enabled: arr.enabled,
+            size: if arr.size == 0 { 4 } else { arr.size },
+            kind: if arr.kind == 0 { 0x1406 } else { arr.kind },
+            normalized,
+            integer: false,
+            stride: arr.stride,
+            pointer: arr.pointer,
+            buffer: arr.buffer,
+            divisor: 0,
+        };
+        let float = |k: u32| k == 0x1406 || k == 0x140A;
+        let attribs = [
+            fixed_attrib(&client.vertex, false),
+            fixed_attrib(&client.color, !float(client.color.kind)),
+            fixed_attrib(&client.texcoord, false),
+            Attrib { size: 3, ..fixed_attrib(&client.normal, !float(client.normal.kind)) },
+        ];
+        let fixed = attribs.map(|at| {
+            let bytes = if at.enabled { array_bytes(c, &at, lo, hi) } else { None };
+            (at, bytes)
+        });
+        Plan { program, generic, fixed, current: c.current, current_generic: c.generic }
+    });
+    let Some(plan) = plan else { return Cmd::Nop };
+    // Arrays in the program's memory are read now.
+    let read = |memory: &mut dyn GuestMemory, at: &Attrib, bytes: Option<Vec<u8>>, l: u32, h: u32| -> Source {
+        let bytes = bytes.unwrap_or_else(|| {
+            let step = at.step() as usize;
+            let length = (h - l) as usize * step + at.element_size() as usize;
+            memory.read_bytes(at.pointer.wrapping_add(l * at.step()), length.min(64 << 20)).unwrap_or_default()
+        });
+        Source { attrib: *at, first: l, bytes }
+    };
+    let generic: Vec<(usize, Source, u32)> = plan
+        .generic
+        .into_iter()
+        .map(|(i, at, bytes)| {
+            let (l, h) = if at.divisor > 0 { (0, (instances - 1) / at.divisor) } else { (lo, hi) };
+            (i, read(memory, &at, bytes, l, h), at.divisor)
+        })
+        .collect();
+    let fixed: Vec<Option<Source>> = plan
+        .fixed
+        .into_iter()
+        .map(|(at, bytes)| at.enabled.then(|| read(memory, &at, bytes, lo, hi)))
+        .collect();
+    let fixed_vertex = |index: u32| -> GlVertex {
+        let mut v = plan.current;
+        let f = |s: &Source| s.element(index).map(f32::from_bits);
+        if let Some(s) = &fixed[0] {
+            v.position = f(s);
+        }
+        if let Some(s) = &fixed[1] {
+            v.color = f(s);
+        }
+        if let Some(s) = &fixed[2] {
+            v.texcoord = f(s);
+        }
+        if let Some(s) = &fixed[3] {
+            let n = f(s);
+            v.normal = [n[0], n[1], n[2]];
+        }
+        v
+    };
+    if !plan.program {
+        // The fixed function draws only with the vertex array on.
+        if fixed[0].is_none() {
+            return Cmd::Nop;
+        }
+        let vertices: Vec<GlVertex> = list.iter().map(|&i| fixed_vertex(i)).collect();
+        if instances == 1 {
+            return Cmd::Draw(mode, vertices);
+        }
+        for _ in 1..instances {
+            cur(ctx, thread, |c, _| c.command(Cmd::Draw(mode, vertices.clone())));
+        }
+        return Cmd::Draw(mode, vertices);
+    }
+    for instance in 0..instances {
+        let vertices: Vec<ShadedVertex> = list
+            .iter()
+            .map(|&index| {
+                let mut g = plan.current_generic;
+                for (i, s, divisor) in &generic {
+                    let e = if *divisor > 0 { instance / divisor } else { index };
+                    g[*i] = s.element(e);
+                }
+                // Generic attribute 0 stands for gl_Vertex without a
+                // vertex array (compatibility profiles alias them).
+                let mut vertex = fixed_vertex(index);
+                if fixed[0].is_none() && generic.iter().any(|(i, _, _)| *i == 0) {
+                    vertex.position = g[0].map(f32::from_bits);
+                }
+                ShadedVertex { fixed: vertex, generic: g, id: index, instance }
+            })
+            .collect();
+        cur(ctx, thread, |c, _| c.draw_program(mode, &vertices));
+    }
+    Cmd::Nop
+}
+
+/// glGetIntegerv and friends for state past 1.1; None when not one.
+pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
+    let one = |v: u32| Some(vec![f64::from(v)]);
+    match pname {
+        0x821B => one(c.version.0),               // GL_MAJOR_VERSION
+        0x821C => one(c.version.1),               // GL_MINOR_VERSION
+        0x821D => one(EXTENSIONS.len() as u32),   // GL_NUM_EXTENSIONS
+        0x821E => one(if c.core { 0 } else { 0 }), // GL_CONTEXT_FLAGS
+        0x9126 => one(if c.core { 1 } else { 2 }), // GL_CONTEXT_PROFILE_MASK
+        0x8894 => one(c.array_buffer),             // GL_ARRAY_BUFFER_BINDING
+        0x8895 => one(vao(c).element_buffer),      // GL_ELEMENT_ARRAY_BUFFER_BINDING
+        0x85B5 => one(c.vertex_array),             // GL_VERTEX_ARRAY_BINDING
+        0x8B8D => one(c.program),                  // GL_CURRENT_PROGRAM
+        0x8CA6 => one(c.draw_framebuffer),         // GL_DRAW_FRAMEBUFFER_BINDING
+        0x8CAA => one(c.read_framebuffer),         // GL_READ_FRAMEBUFFER_BINDING
+        0x8CA7 => one(c.renderbuffer),             // GL_RENDERBUFFER_BINDING
+        0x84E0 => one(0x84C0 + c.active_texture),  // GL_ACTIVE_TEXTURE
+        0x8A28 => one(c.other_buffers.get(&GL_UNIFORM_BUFFER).copied().unwrap_or(0)),
+        0x8869 => one(MAX_ATTRIBS as u32),         // GL_MAX_VERTEX_ATTRIBS
+        0x8872 | 0x8B4D | 0x8B4C | 0x84E2 => one(16), // texture image units
+        0x8DFB | 0x8B4A | 0x8B49 => one(4096),     // uniform components
+        0x8DFD | 0x8DFC => one(1024),               // uniform vectors
+        0x8B4B => one(64),                          // GL_MAX_VARYING_FLOATS
+        0x8DDD => one(16),                          // GL_MAX_VARYING_VECTORS
+        0x8824 | 0x8CDF => one(8),                  // MAX_DRAW_BUFFERS, MAX_COLOR_ATTACHMENTS
+        0x84E8 => one(16384),                       // GL_MAX_RENDERBUFFER_SIZE
+        0x8A2F | 0x8A2B | 0x8A2D | 0x8A2E => one(16), // uniform buffer bindings and blocks
+        0x8A30 => one(65536),                       // GL_MAX_UNIFORM_BLOCK_SIZE
+        0x8A34 => one(16),                          // GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT
+        0x8D57 => one(1),                           // GL_MAX_SAMPLES
+        0x80E8 => one(1 << 20),                     // GL_MAX_ELEMENTS_VERTICES
+        0x80E9 => one(1 << 20),                     // GL_MAX_ELEMENTS_INDICES
+        0x8073 => one(256),                         // GL_MAX_3D_TEXTURE_SIZE
+        0x851C => one(4096),                        // GL_MAX_CUBE_MAP_TEXTURE_SIZE
+        0x88FF => one(256),                         // GL_MAX_ARRAY_TEXTURE_LAYERS
+        0x8B8B => one(0x1101),                      // GL_FRAGMENT_SHADER_DERIVATIVE_HINT
+        0x8DF8 => one(0),                           // GL_SHADER_BINARY_FORMATS
+        0x0D3B => one(0),
+        0x8B8C => None,
+        0x0B21 => Some(vec![f64::from(c.line_width)]),
+        0x8038 => Some(vec![f64::from(c.polygon_offset.0)]), // GL_POLYGON_OFFSET_FACTOR
+        0x2A00 => Some(vec![f64::from(c.polygon_offset.1)]), // GL_POLYGON_OFFSET_UNITS
+        0x0B22 | 0x846E => Some(vec![1.0, 64.0]),   // line width ranges
+        0x0B12 => Some(vec![1.0, 64.0]),            // GL_POINT_SIZE_RANGE
+        _ => None,
+    }
+}
+
+/// The framebuffer is complete, for the record.
+pub const COMPLETE: u32 = GL_FRAMEBUFFER_COMPLETE;
+
+#[allow(dead_code)]
+fn base_of(b: Base) -> Base {
+    b
+}

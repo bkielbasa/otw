@@ -12,6 +12,10 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
+use super::{
+    objects::{Objects, VertexArray, MAX_ATTRIBS},
+    shading::FragmentProgram,
+};
 use crate::win32::raster::{
     self,
     texture::{sample_2d, Address, Sampler},
@@ -157,6 +161,19 @@ pub enum Cmd {
     LightModel(u32, [f32; 4]),
     ColorMaterial(u32, u32),
     CallList(u32),
+    /// glActiveTexture: the unit later texture calls are for.
+    ActiveTexture(u32),
+    /// glPolygonOffset: factor, units.
+    PolygonOffset(f32, f32),
+    /// glVertexAttrib*: a generic attribute's current value (raw bits).
+    VertexAttrib(u32, [u32; 4]),
+    /// glRasterPos (object coordinates), glWindowPos (window ones).
+    RasterPos([f32; 4]),
+    WindowPos([f32; 3]),
+    /// glDrawPixels: width, height, texels (0xAARRGGBB, bottom row first).
+    DrawPixels(u32, u32, Vec<u32>),
+    /// glBitmap.
+    Bitmap(super::pixels::Bitmap),
     /// Vertex arrays, already read: mode and vertices.
     Draw(u32, Vec<GlVertex>),
     /// glRasterPos / glDrawPixels are left out; anything else accepted
@@ -175,6 +192,14 @@ pub struct Texture {
     pub wrap_s: u32,
     pub wrap_t: u32,
     pub border: [f32; 4],
+    /// The internal format glTexImage gave.
+    pub internal: u32,
+    /// Mip levels from 1: width, height, texels.
+    pub levels: Vec<(u32, u32, Vec<u32>)>,
+    /// A depth texture's values (bottom row first): what it samples.
+    pub depth: Option<Vec<f32>>,
+    /// GL_TEXTURE_COMPARE_FUNC (shadow samplers).
+    pub compare_func: u32,
 }
 
 impl Default for Texture {
@@ -188,6 +213,10 @@ impl Default for Texture {
             wrap_s: 0x2901, // GL_REPEAT
             wrap_t: 0x2901,
             border: [0.0; 4],
+            internal: 0x1908,
+            levels: Vec::new(),
+            depth: None,
+            compare_func: 0x0203, // GL_LEQUAL
         }
     }
 }
@@ -401,6 +430,38 @@ pub struct Context {
     pub recording: Option<(u32, Vec<Cmd>, bool)>,
     /// Nesting of glCallList.
     depth_of_calls: u32,
+    /// Buffers, programs, vertex arrays, framebuffers... (OpenGL 1.5-3.3).
+    pub objects: Objects,
+    /// GL_ARRAY_BUFFER's binding.
+    pub array_buffer: u32,
+    /// Other buffer targets' bindings (copy, pixel pack/unpack...).
+    pub other_buffers: HashMap<u32, u32>,
+    pub vertex_array: u32,
+    /// Vertex array object 0's state.
+    pub default_vao: VertexArray,
+    /// glUseProgram's.
+    pub program: u32,
+    pub draw_framebuffer: u32,
+    pub read_framebuffer: u32,
+    pub renderbuffer: u32,
+    /// The window's framebuffer while an object is bound: width, height,
+    /// colour, depth.
+    pub window_framebuffer: Option<(u32, u32, Vec<u32>, Vec<f32>)>,
+    /// GL_UNIFORM_BUFFER binding points: buffer, offset, size.
+    pub uniform_buffers: Vec<(u32, u32, u32)>,
+    /// glActiveTexture's unit, and each unit's GL_TEXTURE_2D binding (the
+    /// active one's is `bound_texture`).
+    pub active_texture: u32,
+    pub units: [u32; 16],
+    /// Generic attributes' current values (glVertexAttrib), raw bits.
+    pub generic: [[u32; 4]; MAX_ATTRIBS],
+    /// The version a context reports, and whether it is a core profile.
+    pub version: (u32, u32),
+    pub core: bool,
+    pub polygon_offset: (f32, f32),
+    pub line_width: f32,
+    /// The raster position (window x, y, z) and colour; None: invalid.
+    pub raster_pos: Option<([f32; 3], [f32; 4])>,
 }
 
 impl Context {
@@ -458,6 +519,25 @@ impl Context {
             lists: HashMap::new(),
             recording: None,
             depth_of_calls: 0,
+            objects: Objects::default(),
+            array_buffer: 0,
+            other_buffers: HashMap::new(),
+            vertex_array: 0,
+            default_vao: VertexArray::default(),
+            program: 0,
+            draw_framebuffer: 0,
+            read_framebuffer: 0,
+            renderbuffer: 0,
+            window_framebuffer: None,
+            uniform_buffers: vec![(0, 0, 0); 16],
+            active_texture: 0,
+            units: [0; 16],
+            generic: [[0, 0, 0, 1.0f32.to_bits()]; MAX_ATTRIBS],
+            version: (2, 1),
+            core: false,
+            polygon_offset: (0.0, 0.0),
+            line_width: 1.0,
+            raster_pos: Some(([0.0, 0.0, 0.0], [1.0; 4])),
         };
         context.resize(width, height);
         context
@@ -467,6 +547,10 @@ impl Context {
     /// client area). The viewport follows it until the program sets one,
     /// as when a context is first made current.
     pub fn resize(&mut self, width: u32, height: u32) {
+        // A framebuffer object is drawn into: the window's waits.
+        if self.draw_framebuffer != 0 {
+            return;
+        }
         if (width, height) == (self.width, self.height) {
             return;
         }
@@ -692,9 +776,40 @@ impl Context {
                 }
             }
             Cmd::PointSize(size) => self.point_size = size,
-            Cmd::LineWidth(_) => {}
+            Cmd::LineWidth(w) => {
+                if w <= 0.0 {
+                    self.set_error(GL_INVALID_VALUE);
+                } else {
+                    self.line_width = w;
+                }
+            }
+            Cmd::ActiveTexture(unit) => {
+                let unit = unit.wrapping_sub(0x84C0);
+                if unit as usize >= self.units.len() {
+                    return self.set_error(GL_INVALID_ENUM);
+                }
+                self.units[self.active_texture as usize] = self.bound_texture;
+                self.active_texture = unit;
+                self.bound_texture = self.units[unit as usize];
+            }
+            Cmd::PolygonOffset(factor, units) => self.polygon_offset = (factor, units),
+            Cmd::RasterPos(position) => self.set_raster_pos(position),
+            Cmd::WindowPos(position) => self.set_window_pos(position),
+            Cmd::DrawPixels(width, height, texels) => self.draw_pixels(width, height, &texels),
+            Cmd::Bitmap(bitmap) => self.bitmap(&bitmap),
+            Cmd::VertexAttrib(index, value) => {
+                if let Some(slot) = self.generic.get_mut(index as usize) {
+                    *slot = value;
+                }
+                // Attribute 0 is the vertex: it provokes one (compatibility).
+                if index == 0 && self.primitive.is_some() {
+                    self.current.position = value.map(f32::from_bits);
+                    self.pending.push(self.current);
+                }
+            }
             Cmd::BindTexture(name) => {
                 self.bound_texture = name;
+                self.units[self.active_texture as usize] = name;
                 if name != 0 {
                     self.textures.entry(name).or_default();
                 }
@@ -708,6 +823,7 @@ impl Context {
                     GL_TEXTURE_WRAP_S => texture.wrap_s = v,
                     GL_TEXTURE_WRAP_T => texture.wrap_t = v,
                     GL_TEXTURE_BORDER_COLOR => texture.border = value,
+                    0x884D => texture.compare_func = v, // GL_TEXTURE_COMPARE_FUNC
                     _ => {}
                 }
             }
@@ -717,26 +833,38 @@ impl Context {
                 _ => {}
             },
             Cmd::TexImage(level, width, height, texels) => {
-                // Only the base level is sampled (no mipmaps).
+                let texture = self.textures.entry(self.bound_texture).or_default();
                 if level == 0 {
-                    let texture = self.textures.entry(self.bound_texture).or_default();
                     texture.width = width;
                     texture.height = height;
                     texture.texels = texels;
+                    texture.depth = None;
+                } else {
+                    // Mip levels: kept for explicit levels of detail
+                    // (textureLod); drawing samples the base level.
+                    let index = level as usize - 1;
+                    if texture.levels.len() <= index {
+                        texture.levels.resize(index + 1, (0, 0, Vec::new()));
+                    }
+                    texture.levels[index] = (width, height, texels);
                 }
             }
             Cmd::TexSubImage(level, x, y, width, height, texels) => {
                 let texture = self.textures.entry(self.bound_texture).or_default();
-                if level != 0 {
-                    return;
-                }
-                if x < 0 || y < 0 || x as u32 + width > texture.width || y as u32 + height > texture.height {
+                let (tw, th, target) = match level {
+                    0 => (texture.width, texture.height, &mut texture.texels),
+                    l => match texture.levels.get_mut(l as usize - 1) {
+                        Some((w, h, t)) => (*w, *h, t),
+                        None => return self.set_error(GL_INVALID_VALUE),
+                    },
+                };
+                if x < 0 || y < 0 || x as u32 + width > tw || y as u32 + height > th {
                     return self.set_error(GL_INVALID_VALUE);
                 }
                 for row in 0..height {
                     for column in 0..width {
-                        let at = ((y as u32 + row) * texture.width + x as u32 + column) as usize;
-                        texture.texels[at] = texels[(row * width + column) as usize];
+                        let at = ((y as u32 + row) * tw + x as u32 + column) as usize;
+                        target[at] = texels[(row * width + column) as usize];
                     }
                 }
             }
@@ -745,6 +873,9 @@ impl Context {
                     self.textures.remove(&name);
                     if self.bound_texture == name {
                         self.bound_texture = 0;
+                    }
+                    for unit in self.units.iter_mut().filter(|u| **u == name) {
+                        *unit = 0;
                     }
                 }
             }
@@ -952,20 +1083,44 @@ impl Context {
         setup
     }
 
+    pub(super) fn transform_vertex_public(&self, v: &GlVertex) -> Vertex {
+        self.transform_vertex(v)
+    }
+
+    pub(super) fn setup_public(&self) -> Setup {
+        self.setup()
+    }
+
     /// Draw a primitive of OpenGL vertices.
     pub fn draw(&mut self, mode: u32, vertices: &[GlVertex]) {
+        if self.program_active() {
+            let generic = self.generic;
+            let shaded: Vec<super::shading::ShadedVertex> = vertices
+                .iter()
+                .enumerate()
+                .map(|(i, v)| super::shading::ShadedVertex { fixed: *v, generic, id: i as u32, instance: 0 })
+                .collect();
+            return self.draw_program(mode, &shaded);
+        }
         let transformed: Vec<Vertex> = vertices.iter().map(|v| self.transform_vertex(v)).collect();
         let setup = self.setup();
+        let sizes = vec![self.point_size; transformed.len()];
+        self.rasterize_with(mode, &transformed, &sizes, &setup, None);
+    }
+
+    /// Assemble `mode`'s primitives from transformed vertices and draw
+    /// them, shading fragments with `program` (else the fixed function).
+    pub(super) fn rasterize_with(&mut self, mode: u32, transformed: &[Vertex], sizes: &[f32], setup: &Setup, program: Option<Box<FragmentProgram>>) {
         let n = transformed.len();
         // Triangles as (a, b, c, provoking).
         let mut triangles: Vec<(usize, usize, usize, usize)> = Vec::new();
         let mut lines: Vec<(usize, usize)> = Vec::new();
         match mode {
             GL_POINTS => {
-                let size = self.point_size;
-                let mut target = Target::new(self);
-                for v in &transformed {
-                    raster::point(&setup, v, size, &mut |f| target.fragment(f));
+                let mut target = Target::new(self, program);
+                for (i, v) in transformed.iter().enumerate() {
+                    let size = sizes.get(i).copied().unwrap_or(1.0);
+                    raster::point(setup, v, size, &mut |f| target.fragment(f));
                 }
                 target.finish(self);
                 return;
@@ -1007,13 +1162,38 @@ impl Context {
             GL_POLYGON => triangles.extend((2..n).map(|i| (0, i - 1, i, 0))),
             _ => return self.set_error(GL_INVALID_ENUM),
         }
-        let mut target = Target::new(self);
+        let mut target = Target::new(self, program);
+        let wide = self.line_width.round().max(1.0) as i32;
         for (a, b) in lines {
-            raster::line(&setup, &transformed[a], &transformed[b], 1, &mut |f| target.fragment(f));
+            // A wider line: the line again, moved across its direction.
+            let (pa, pb) = (&transformed[a], &transformed[b]);
+            let w = |p: &Vertex| if p.position[3].abs() > 1e-6 { p.position[3] } else { 1.0 };
+            let dx = (pb.position[0] / w(pb) - pa.position[0] / w(pa)) * self.width as f32;
+            let dy = (pb.position[1] / w(pb) - pa.position[1] / w(pa)) * self.height as f32;
+            let along_x = dx.abs() >= dy.abs();
+            for k in 0..wide {
+                let shift = k - (wide - 1) / 2;
+                if shift == 0 {
+                    raster::line(setup, pa, pb, 1, &mut |f| target.fragment(f));
+                    continue;
+                }
+                let mut s = setup.clone();
+                if along_x {
+                    s.viewport.y += shift as f32;
+                } else {
+                    s.viewport.x += shift as f32;
+                }
+                raster::line(&s, pa, pb, 1, &mut |f| target.fragment(f));
+            }
+        }
+        // glPolygonOffset's units (GL_POLYGON_OFFSET_FILL): steps of a
+        // 24-bit depth buffer; the slope factor is left out.
+        if self.is_enabled(0x8037) {
+            target.depth_offset = self.polygon_offset.1 / 16_777_216.0;
         }
         for (a, b, c, provoking) in triangles {
             let index = [a, b, c].iter().position(|&i| i == provoking).unwrap_or(2);
-            raster::triangle(&setup, [&transformed[a], &transformed[b], &transformed[c]], index, &mut |f| target.fragment(f));
+            raster::triangle(setup, [&transformed[a], &transformed[b], &transformed[c]], index, &mut |f| target.fragment(f));
         }
         target.finish(self);
     }
@@ -1073,15 +1253,21 @@ struct Target {
     depth_write: bool,
     blend: raster::Blend,
     blend_color: [f32; 4],
+    program: Option<Box<FragmentProgram>>,
+    depth_offset: f32,
 }
 
 impl Target {
-    fn new(context: &mut Context) -> Self {
-        let texture = if context.is_enabled(GL_TEXTURE_2D) {
-            context.textures.get(&context.bound_texture).filter(|t| t.width > 0 && t.height > 0).cloned()
+    fn new(context: &mut Context, mut program: Option<Box<FragmentProgram>>) -> Self {
+        let unit0 = context.texture_units()[0];
+        let texture = if context.is_enabled(GL_TEXTURE_2D) && program.is_none() {
+            context.textures.get(&unit0).filter(|t| t.width > 0 && t.height > 0).cloned()
         } else {
             None
         };
+        if let Some(p) = program.as_mut() {
+            p.textures = core::mem::take(&mut context.textures);
+        }
         let sampler = texture
             .as_ref()
             .map(|t| Sampler {
@@ -1106,17 +1292,40 @@ impl Target {
             depth_write: context.depth_mask && context.is_enabled(GL_DEPTH_TEST),
             blend: context.blend,
             blend_color: context.blend_color,
+            program,
+            depth_offset: 0.0,
         }
     }
 
     fn finish(self, context: &mut Context) {
         context.color = self.color;
         context.depth = self.depth;
+        if let Some(p) = self.program {
+            context.textures = p.textures;
+        }
     }
 
     fn fragment(&mut self, f: &raster::Fragment) {
         let at = (f.y as u32 * self.width + f.x as u32) as usize;
-        let mut color = [f.values[0], f.values[1], f.values[2], f.values[3]];
+        let value = |i: usize| f.values.get(i).copied().unwrap_or(1.0);
+        let mut color = [value(0), value(1), value(2), value(3)];
+        let mut z = f.z + self.depth_offset;
+        if let Some(program) = &mut self.program {
+            // A shader that leaves depth alone and keeps every fragment is
+            // depth-tested first, so hidden fragments are not shaded.
+            if program.early_depth {
+                if let Some(func) = self.depth_test {
+                    if !func.test(z.clamp(0.0, 1.0), self.depth[at]) {
+                        return;
+                    }
+                }
+            }
+            let Some((shaded, depth)) = program.shade(f) else { return };
+            color = shaded.map(|c| c.clamp(0.0, 1.0));
+            if let Some(d) = depth {
+                z = d;
+            }
+        }
         if let Some(texture) = &self.texture {
             let q = if f.values[7] != 0.0 { f.values[7] } else { 1.0 };
             let (s, t) = (f.values[4] / q, f.values[5] / q);
@@ -1153,7 +1362,7 @@ impl Target {
             }
         }
         if let Some(func) = self.depth_test {
-            let z = f.z.clamp(0.0, 1.0);
+            let z = z.clamp(0.0, 1.0);
             if !func.test(z, self.depth[at]) {
                 return;
             }

@@ -33,7 +33,17 @@ pub fn signature(name: &str) -> Option<&'static str> {
     if let Some(sig) = family_signature(name) {
         return Some(sig);
     }
+    if let Some(sig) = old_signature(name) {
+        return Some(sig);
+    }
+    super::modern::signature(name)
+}
+
+fn old_signature(name: &str) -> Option<&'static str> {
     Some(match name {
+        "wglCreateContextAttribsARB" => "iii",
+        "wglChoosePixelFormatARB" | "wglGetPixelFormatAttribivARB" | "wglGetPixelFormatAttribfvARB" => "iiiiii",
+        "wglGetPbufferDCARB" | "wglMakeContextCurrentARB" => "iii",
         // WGL and GDI32.
         "wglCreateContext" | "wglDeleteContext" | "wglGetProcAddress" | "wglSwapBuffers" | "wglGetPixelFormat" => "i",
         "wglMakeCurrent" | "wglShareLists" | "wglCreateLayerContext" | "wglSwapLayerBuffers" | "wglChoosePixelFormat" => "ii",
@@ -209,7 +219,7 @@ fn leak_zero(rest: &str) -> &str {
 
 /// Stack slots a 32-bit caller pushes (a double is two).
 fn slots(sig: &str) -> usize {
-    sig.chars().map(|c| if c == 'd' { 2 } else { 1 }).sum()
+    sig.chars().map(|c| if c == 'd' || c == 'q' { 2 } else { 1 }).sum()
 }
 
 /// The argument count the loader pops (32-bit) or reads (x64).
@@ -296,6 +306,11 @@ impl Args {
                         slot += 1;
                         Value::Double(f64::from_bits(bits))
                     }
+                    'q' => {
+                        let bits = (raw_at(slot) & 0xFFFF_FFFF) | (raw_at(slot + 1) << 32);
+                        slot += 1;
+                        Value::Int(bits)
+                    }
                     _ => Value::Int(raw_at(slot) & 0xFFFF_FFFF),
                 }
             };
@@ -335,10 +350,10 @@ impl Args {
 /// Client-side state of a context: arrays and pixel storage.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Client {
-    vertex: Array,
-    color: Array,
-    texcoord: Array,
-    normal: Array,
+    pub(super) vertex: Array,
+    pub(super) color: Array,
+    pub(super) texcoord: Array,
+    pub(super) normal: Array,
     pub(super) unpack_alignment: u32,
     pack_alignment: u32,
     pub(super) unpack_row_length: u32,
@@ -352,12 +367,15 @@ pub(super) struct Client {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-struct Array {
-    enabled: bool,
-    size: u32,
-    kind: u32,
-    stride: u32,
-    pointer: u32,
+pub(super) struct Array {
+    pub(super) enabled: bool,
+    pub(super) size: u32,
+    pub(super) kind: u32,
+    pub(super) stride: u32,
+    /// An address, or an offset into `buffer`.
+    pub(super) pointer: u32,
+    /// The GL_ARRAY_BUFFER bound when the pointer was set (0: none).
+    pub(super) buffer: u32,
 }
 
 const GL_VERTEX_ARRAY: u32 = 0x8074;
@@ -535,7 +553,7 @@ fn format_key(ctx: &ApiContext, hdc: u32) -> u32 {
     crate::win32::gdi::window_of_dc(&ctx.shared.borrow(), hdc).unwrap_or(hdc)
 }
 
-fn trace() -> bool {
+pub(super) fn trace() -> bool {
     std::env::var_os("OTW_TRACE_GL").is_some()
 }
 
@@ -556,9 +574,26 @@ pub(super) fn string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str)
 
 pub const VENDOR: &str = "OTW";
 pub const RENDERER: &str = "OTW software rasterizer";
-pub const VERSION: &str = "1.1.0 OTW";
-pub const EXTENSIONS: &str = "GL_EXT_bgra GL_EXT_blend_color GL_EXT_blend_minmax GL_EXT_blend_subtract GL_EXT_texture_edge_clamp GL_ARB_texture_border_clamp GL_EXT_texture_object GL_EXT_vertex_array GL_ARB_texture_mirrored_repeat";
-pub const WGL_EXTENSIONS: &str = "WGL_EXT_swap_control WGL_ARB_extensions_string WGL_EXT_extensions_string";
+/// A compatibility context's version: OpenGL 2.1 with GLSL 1.20.
+pub const VERSION: &str = "2.1.0 OTW";
+/// A context made with wglCreateContextAttribsARB for 3.x.
+pub const CORE_VERSION: &str = "3.3.0 OTW";
+pub const WGL_EXTENSIONS: &str = "WGL_EXT_swap_control WGL_ARB_extensions_string WGL_EXT_extensions_string WGL_ARB_create_context WGL_ARB_create_context_profile WGL_ARB_pixel_format";
+
+/// The extensions, one string.
+pub fn extensions() -> String {
+    super::modern::EXTENSIONS.join(" ")
+}
+
+/// A version string a context reports, and its GLSL version's.
+fn version_strings(version: (u32, u32)) -> (&'static str, &'static str) {
+    match version {
+        (3, _) | (4, _) => (CORE_VERSION, "3.30 OTW"),
+        (2, 0) => ("2.0.0 OTW", "1.10 OTW"),
+        (1, _) => ("1.5.0 OTW", "1.10 OTW"),
+        _ => (VERSION, "1.20 OTW"),
+    }
+}
 
 /// Functions handed out by wglGetProcAddress (the extensions above).
 fn extension_function(name: &str) -> bool {
@@ -568,7 +603,9 @@ fn extension_function(name: &str) -> bool {
             | "glDrawRangeElements" | "glActiveTexture" | "glActiveTextureARB" | "glClientActiveTexture"
             | "glClientActiveTextureARB" | "glBindTextureEXT" | "glDrawArraysEXT" | "wglSwapIntervalEXT"
             | "wglGetSwapIntervalEXT" | "wglGetExtensionsStringARB" | "wglGetExtensionsStringEXT"
-    )
+            | "wglCreateContextAttribsARB" | "wglChoosePixelFormatARB" | "wglGetPixelFormatAttribivARB"
+            | "wglGetPixelFormatAttribfvARB"
+    ) || super::modern::known(name)
 }
 
 /// Perform a call. `raw` holds the arguments as the caller passed them
@@ -640,30 +677,80 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
                 }
             }
         }
-        "wglCreateContext" | "wglCreateLayerContext" => {
-            let hdc = a.u(0);
-            let key = format_key(ctx, hdc);
-            let format = ctx.shared.borrow().opengl.formats.get(&key).copied();
-            let Some(format) = format else {
-                ctx.shared.borrow_mut().last_error = 2000;
+        "wglCreateContextAttribsARB" => {
+            // Attributes: WGL_CONTEXT_MAJOR/MINOR_VERSION_ARB,
+            // WGL_CONTEXT_PROFILE_MASK_ARB (core 1, compatibility 2).
+            let (hdc, attribs) = (a.u(0), a.u(2));
+            let (mut major, mut minor, mut profile) = (1u32, 0u32, 1u32);
+            let mut at = attribs;
+            while attribs != 0 {
+                let key = memory.read_u32(at).unwrap_or(0);
+                if key == 0 {
+                    break;
+                }
+                let value = memory.read_u32(at + 4).unwrap_or(0);
+                match key {
+                    0x2091 => major = value,
+                    0x2092 => minor = value,
+                    0x9126 => profile = value,
+                    _ => {}
+                }
+                at += 8;
+            }
+            // Up to 3.3 (and 4.x asked for is not there).
+            if (major, minor) > (3, 3) {
+                ctx.shared.borrow_mut().last_error = 0x2095; // ERROR_INVALID_VERSION_ARB
                 return Some(0);
-            };
-            let (w, h) = window_size(ctx, hdc).unwrap_or((1, 1));
-            let mut shared = ctx.shared.borrow_mut();
-            let state = &mut shared.opengl;
-            state.next_context += 1;
-            let handle = 0x0001_0000 + state.next_context;
-            let client = Client {
-                unpack_alignment: 4,
-                pack_alignment: 4,
-                next_list: 1,
-                next_texture: 1,
-                single_buffered: format == 2,
-                ..Client::default()
-            };
-            state.contexts.insert(handle, (Context::new(w, h), client));
+            }
+            let handle = create_context(ctx, hdc);
+            if handle != 0 {
+                let mut shared = ctx.shared.borrow_mut();
+                if let Some((c, _)) = shared.opengl.contexts.get_mut(&handle) {
+                    if major >= 3 {
+                        c.version = (3, 3);
+                        c.core = profile & 1 != 0 && (major, minor) >= (3, 2);
+                    } else {
+                        c.version = (2, 1);
+                    }
+                }
+            }
             u64::from(handle)
         }
+        "wglChoosePixelFormatARB" => {
+            // Every request gets one of the two formats: double-buffered
+            // unless WGL_DOUBLE_BUFFER_ARB is false.
+            let (attribs, max, out, count) = (a.u(1), a.u(3), a.u(4), a.u(5));
+            let mut double = true;
+            let mut at = attribs;
+            while attribs != 0 {
+                let key = memory.read_u32(at).unwrap_or(0);
+                if key == 0 {
+                    break;
+                }
+                if key == 0x2011 {
+                    double = memory.read_u32(at + 4).unwrap_or(1) != 0;
+                }
+                at += 8;
+            }
+            if max > 0 && out != 0 {
+                let _ = memory.write_u32(out, if double { 1 } else { 2 });
+            }
+            if count != 0 {
+                let _ = memory.write_u32(count, 1);
+            }
+            1
+        }
+        "wglGetPixelFormatAttribivARB" | "wglGetPixelFormatAttribfvARB" => {
+            let (format, n, keys, out) = (a.u(1), a.u(3), a.u(4), a.u(5));
+            for i in 0..n.min(256) {
+                let key = memory.read_u32(keys + 4 * i).unwrap_or(0);
+                let value = pixel_format_attrib(format, key);
+                let bits = if name.ends_with("fvARB") { (value as f32).to_bits() } else { value };
+                let _ = memory.write_u32(out + 4 * i, bits);
+            }
+            1
+        }
+        "wglCreateContext" | "wglCreateLayerContext" => u64::from(create_context(ctx, a.u(0))),
         "wglDeleteContext" => {
             let mut shared = ctx.shared.borrow_mut();
             let removed = shared.opengl.contexts.remove(&a.u(0)).is_some();
@@ -694,6 +781,9 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
         "wglGetProcAddress" => {
             let text = String::from_utf8_lossy(&crate::win32::read_cstr(memory, a.u(0))).into_owned();
             let known = signature(&text).is_some() && (extension_function(&text) || text.starts_with("gl"));
+            if trace() {
+                eprintln!("[gl] wglGetProcAddress({text}): {known}");
+            }
             if !known {
                 return Some(0);
             }
@@ -706,13 +796,106 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
         "wglGetSwapIntervalEXT" => u64::from(with_current(ctx, thread, |_, client| client.swap_interval).unwrap_or(1)),
         "wglGetExtensionsStringARB" | "wglGetExtensionsStringEXT" => u64::from(string(ctx, memory, WGL_EXTENSIONS)),
         "SwapBuffers" | "wglSwapBuffers" | "wglSwapLayerBuffers" => u64::from(present(ctx, memory, a.u(0), thread)),
-        "wglUseFontBitmapsA" | "wglUseFontBitmapsW" | "wglUseFontOutlinesA" | "wglUseFontOutlinesW" => {
+        "wglUseFontBitmapsA" | "wglUseFontBitmapsW" => u64::from(use_font_bitmaps(ctx, thread, a.u(0), a.u(1), a.u(2), a.u(3))),
+        "wglUseFontOutlinesA" | "wglUseFontOutlinesW" => {
             // Display lists of nothing: the text is left out.
             0
         }
         "wglDescribeLayerPlane" | "wglGetLayerPaletteEntries" | "wglSetLayerPaletteEntries" => 0,
         _ => return None,
     })
+}
+
+/// wglUseFontBitmaps: display lists `base + i` drawing glyph `first + i`
+/// of the DC's font with glBitmap.
+fn use_font_bitmaps(ctx: &ApiContext, thread: u32, hdc: u32, first: u32, count: u32, base: u32) -> bool {
+    let Some((font, _)) = crate::win32::ttfont::dc_font(ctx, hdc) else { return false };
+    let mut bitmaps = Vec::new();
+    for code in first..first.saturating_add(count.min(65536)) {
+        bitmaps.push(glyph_bitmap(&font, code));
+    }
+    with_current(ctx, thread, |c, _| {
+        for (i, bitmap) in bitmaps.into_iter().enumerate() {
+            c.new_list(base + i as u32, false);
+            c.command(Cmd::Bitmap(bitmap));
+            c.end_list();
+        }
+    })
+    .is_some()
+}
+
+/// A glyph as glBitmap draws it: GGO_BITMAP's rows (top first, DWORD
+/// aligned) turned bottom first, placed by the glyph's origin.
+pub(super) fn glyph_bitmap(font: &crate::win32::ttfont::Font, code: u32) -> super::pixels::Bitmap {
+    let metrics = font.glyph_metrics(font.glyph(code), None, true);
+    let advance = (metrics.increment.0 as f32, metrics.increment.1 as f32);
+    if metrics.empty {
+        return super::pixels::Bitmap { width: 0, height: 0, origin: (0.0, 0.0), advance, bits: Vec::new() };
+    }
+    let (w, h) = metrics.black;
+    let raw = metrics.bitmap(1); // GGO_BITMAP
+    let pitch = w.div_ceil(32) * 4;
+    let stride = w.div_ceil(8);
+    let mut bits = Vec::with_capacity((stride * h) as usize);
+    for row in (0..h).rev() {
+        let at = (row * pitch) as usize;
+        bits.extend((0..stride as usize).map(|i| raw.get(at + i).copied().unwrap_or(0)));
+    }
+    super::pixels::Bitmap {
+        width: w,
+        height: h,
+        origin: (-metrics.origin.0 as f32, h as f32 - metrics.origin.1 as f32),
+        advance,
+        bits,
+    }
+}
+
+/// A new context for `hdc`'s pixel format: its handle (0 without a
+/// format).
+fn create_context(ctx: &ApiContext, hdc: u32) -> u32 {
+    let key = format_key(ctx, hdc);
+    let format = ctx.shared.borrow().opengl.formats.get(&key).copied();
+    let Some(format) = format else {
+        ctx.shared.borrow_mut().last_error = 2000;
+        return 0;
+    };
+    let (w, h) = window_size(ctx, hdc).unwrap_or((1, 1));
+    let mut shared = ctx.shared.borrow_mut();
+    let state = &mut shared.opengl;
+    state.next_context += 1;
+    let handle = 0x0001_0000 + state.next_context;
+    let client = Client {
+        unpack_alignment: 4,
+        pack_alignment: 4,
+        next_list: 1,
+        next_texture: 1,
+        single_buffered: format == 2,
+        ..Client::default()
+    };
+    state.contexts.insert(handle, (Context::new(w, h), client));
+    handle
+}
+
+/// A WGL_ARB_pixel_format attribute of format 1 (double-buffered) or 2.
+fn pixel_format_attrib(format: u32, key: u32) -> u32 {
+    match key {
+        0x2000 => FORMATS,                // WGL_NUMBER_PIXEL_FORMATS_ARB
+        0x2001 | 0x2010 | 0x2003 => 1,    // DRAW_TO_WINDOW, SUPPORT_OPENGL, ACCELERATION below
+        0x2011 => u32::from(format == 1), // WGL_DOUBLE_BUFFER_ARB
+        0x2013 => 0x202B,                 // WGL_PIXEL_TYPE_ARB: TYPE_RGBA
+        0x2014 => 32,                     // WGL_COLOR_BITS_ARB
+        0x2015 | 0x2017 | 0x2019 | 0x201B => 8, // RED/GREEN/BLUE/ALPHA_BITS
+        0x2016 => 16,                     // RED_SHIFT
+        0x2018 => 8,                      // GREEN_SHIFT
+        0x201A => 0,                      // BLUE_SHIFT
+        0x201C => 24,                     // ALPHA_SHIFT
+        0x2022 => 24,                     // WGL_DEPTH_BITS_ARB
+        0x2023 => 8,                      // WGL_STENCIL_BITS_ARB
+        0x2008 => 0x2027,                 // WGL_ACCELERATION_ARB: FULL
+        0x2007 => 0x2028,                 // WGL_SWAP_METHOD_ARB: EXCHANGE
+        0x2042 | 0x2041 => 0,             // SAMPLES, SAMPLE_BUFFERS
+        _ => 0,
+    }
 }
 
 /// Show the current context's picture in the DC's window.
@@ -726,7 +909,10 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
         let handle = state.current.get(&thread).map(|c| c.0).or_else(|| state.current.values().find(|c| c.1 == hdc).map(|c| c.0));
         let Some(handle) = handle else { return false };
         let Some((context, _)) = state.contexts.get_mut(&handle) else { return false };
-        let frame = (context.width, context.height, context.color.iter().map(|c| c & 0xFF_FFFF).collect::<Vec<u32>>());
+        let frame = match &context.window_framebuffer {
+            Some((w, h, color, _)) => (*w, *h, color.iter().map(|c| c & 0xFF_FFFF).collect::<Vec<u32>>()),
+            None => (context.width, context.height, context.color.iter().map(|c| c & 0xFF_FFFF).collect::<Vec<u32>>()),
+        };
         if let Some((w, h)) = size {
             context.resize(w, h);
         }
@@ -737,6 +923,9 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
 
 /// GL queries' values (glGet*), as doubles.
 fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>> {
+    if let Some(values) = super::modern::get_values(context, pname) {
+        return Some(values);
+    }
     let b = |on: bool| vec![f64::from(u8::from(on))];
     let matrix = |m: &gl::Matrix| m.iter().map(|&v| v as f64).collect::<Vec<f64>>();
     Some(match pname {
@@ -752,7 +941,7 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0D35 => vec![16.0],                                          // GL_MAX_ATTRIB_STACK_DEPTH
         0x0B31 => vec![64.0],                                          // GL_MAX_LIST_NESTING
         0x0D30 => vec![32.0],                                          // GL_MAX_EVAL_ORDER
-        0x84E2 => vec![1.0],                                           // GL_MAX_TEXTURE_UNITS
+        0x84E2 => vec![4.0],                                           // GL_MAX_TEXTURE_UNITS
         0x0D52..=0x0D55 => vec![8.0],                                  // GL_RED/GREEN/BLUE/ALPHA_BITS
         0x0D56 => vec![24.0],                                          // GL_DEPTH_BITS
         0x0D57 => vec![8.0],                                           // GL_STENCIL_BITS
@@ -774,7 +963,6 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0CF5 => vec![client.unpack_alignment as f64],                // GL_UNPACK_ALIGNMENT
         0x0D05 => vec![client.pack_alignment as f64],                  // GL_PACK_ALIGNMENT
         0x0CF2 => vec![client.unpack_row_length as f64],               // GL_UNPACK_ROW_LENGTH
-        0x0B21 => vec![1.0],                                           // GL_LINE_WIDTH
         0x0B11 => vec![context.point_size as f64],                     // GL_POINT_SIZE
         0x0B45 => vec![context.cull_mode as f64],                      // GL_CULL_FACE_MODE
         0x0B46 => vec![context.front_face as f64],                     // GL_FRONT_FACE
@@ -930,6 +1118,9 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             with_current(ctx, thread, |c, _| c.resize(size.0, size.1));
         }
     }
+    if let Some(value) = super::modern::call(ctx, memory, thread, name, a) {
+        return value;
+    }
     // Commands read from memory first (memory can't be read while the
     // context is borrowed).
     if let Some(cmd) = command(ctx, memory, thread, name, a) {
@@ -939,12 +1130,22 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
     let value = match name {
         "glGetError" => with_current(ctx, thread, |c, _| c.take_error()).unwrap_or(0) as u64,
         "glGetString" => {
+            let version = with_current(ctx, thread, |c, _| c.version).unwrap_or((2, 1));
+            let (gl_version, glsl) = version_strings(version);
+            let extension_list: String;
             let text = match a.u(0) {
                 0x1F00 => VENDOR,
                 0x1F01 => RENDERER,
-                0x1F02 => VERSION,
-                0x1F03 => EXTENSIONS,
-                _ => return 0,
+                0x1F02 => gl_version,
+                0x1F03 => {
+                    extension_list = extensions();
+                    &extension_list
+                }
+                0x8B8C => glsl, // GL_SHADING_LANGUAGE_VERSION
+                _ => {
+                    with_current(ctx, thread, |c, _| c.error_enum());
+                    return 0;
+                }
             };
             u64::from(string(ctx, memory, text))
         }
@@ -1063,7 +1264,8 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             0
         }
         "glVertexPointer" | "glColorPointer" | "glTexCoordPointer" => {
-            with_current(ctx, thread, |_, client| {
+            with_current(ctx, thread, |c, client| {
+                let buffer = c.array_buffer;
                 let array = match name {
                     "glVertexPointer" => &mut client.vertex,
                     "glColorPointer" => &mut client.color,
@@ -1074,15 +1276,17 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 array.kind = a.u(1);
                 array.stride = a.u(2);
                 array.pointer = a.u(3);
+                array.buffer = buffer;
             });
             0
         }
         "glNormalPointer" => {
-            with_current(ctx, thread, |_, client| {
+            with_current(ctx, thread, |c, client| {
                 client.normal.size = 3;
                 client.normal.kind = a.u(0);
                 client.normal.stride = a.u(1);
                 client.normal.pointer = a.u(2);
+                client.normal.buffer = c.array_buffer;
             });
             0
         }
@@ -1106,11 +1310,21 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
         }
         "glPushAttrib" => {
             with_current(ctx, thread, |c, client| {
-                let mut saved = c.clone();
-                saved.color = Vec::new();
-                saved.depth = Vec::new();
-                saved.lists = HashMap::new();
-                saved.textures = HashMap::new();
+                // The buffers, lists, textures and objects stay out of
+                // the copy (they are not attributes).
+                let color = core::mem::take(&mut c.color);
+                let depth = core::mem::take(&mut c.depth);
+                let lists = core::mem::take(&mut c.lists);
+                let textures = core::mem::take(&mut c.textures);
+                let objects = core::mem::take(&mut c.objects);
+                let window = c.window_framebuffer.take();
+                let saved = c.clone();
+                c.color = color;
+                c.depth = depth;
+                c.lists = lists;
+                c.textures = textures;
+                c.objects = objects;
+                c.window_framebuffer = window;
                 client.attribs.push(saved);
             });
             0
@@ -1144,6 +1358,10 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                     c.color_material = saved.color_material;
                     c.clear_color = saved.clear_color;
                     c.clear_depth = saved.clear_depth;
+                    c.line_width = saved.line_width;
+                    c.polygon_offset = saved.polygon_offset;
+                    c.active_texture = saved.active_texture;
+                    c.units = saved.units;
                 }
             });
             0
@@ -1205,13 +1423,13 @@ fn interleaved(ctx: &ApiContext, thread: u32, format: u32, stride: u32, pointer:
     let stride = if stride == 0 { size } else { stride };
     with_current(ctx, thread, |_, client| {
         let mut offset = 0;
-        client.texcoord = Array { enabled: t > 0, size: t, kind: GL_FLOAT, stride, pointer: pointer + offset };
+        client.texcoord = Array { enabled: t > 0, size: t, kind: GL_FLOAT, stride, pointer: pointer + offset, buffer: 0 };
         offset += t * 4;
-        client.color = Array { enabled: c > 0, size: c, kind: ckind, stride, pointer: pointer + offset };
+        client.color = Array { enabled: c > 0, size: c, kind: ckind, stride, pointer: pointer + offset, buffer: 0 };
         offset += if ckind == GL_UNSIGNED_BYTE { 4 } else { c * 4 };
-        client.normal = Array { enabled: n, size: 3, kind: GL_FLOAT, stride, pointer: pointer + offset };
+        client.normal = Array { enabled: n, size: 3, kind: GL_FLOAT, stride, pointer: pointer + offset, buffer: 0 };
         offset += if n { 12 } else { 0 };
-        client.vertex = Array { enabled: true, size: v, kind: GL_FLOAT, stride, pointer: pointer + offset };
+        client.vertex = Array { enabled: true, size: v, kind: GL_FLOAT, stride, pointer: pointer + offset, buffer: 0 };
     });
 }
 
@@ -1315,7 +1533,8 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                 if count > 3 { get(3, 1.0) } else { 1.0 },
             ]),
             "glNormal" => Cmd::Normal([get(0, 0.0), get(1, 0.0), get(2, 1.0)]),
-            _ => Cmd::Nop, // glRasterPos, glEvalCoord
+            "glRasterPos" => Cmd::RasterPos([get(0, 0.0), get(1, 0.0), if count > 2 { get(2, 0.0) } else { 0.0 }, if count > 3 { get(3, 1.0) } else { 1.0 }]),
+            _ => Cmd::Nop, // glEvalCoord
         });
     }
     Some(match name {
@@ -1392,6 +1611,13 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glLightModelfv" | "glLightModeliv" => Cmd::LightModel(a.u(0), vector(memory, a.u(1), a.u(0), name.ends_with("fv"))),
         "glColorMaterial" => Cmd::ColorMaterial(a.u(0), a.u(1)),
         "glCallList" => Cmd::CallList(a.u(0)),
+        "glDrawArrays" | "glDrawArraysEXT" if modern_draw(ctx, thread) => {
+            super::modern::draw(ctx, memory, thread, a.u(0), super::modern::Indices::Range(a.u(1), a.u(2)), 1, 0)
+        }
+        "glDrawElements" | "glDrawRangeElements" if modern_draw(ctx, thread) => {
+            let (mode, count, kind, at) = if name == "glDrawElements" { (a.u(0), a.u(1), a.u(2), a.u(3)) } else { (a.u(0), a.u(3), a.u(4), a.u(5)) };
+            super::modern::draw(ctx, memory, thread, mode, super::modern::Indices::Elements(count, kind, at), 1, 0)
+        }
         "glDrawArrays" | "glDrawArraysEXT" => {
             let (mode, first, count) = (a.u(0), a.u(1), a.u(2));
             let vertices = with_current_vertices(ctx, memory, thread, (first..first.saturating_add(count.min(1 << 20))).collect());
@@ -1420,14 +1646,49 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                 None => Cmd::Nop,
             }
         }
+        "glActiveTexture" | "glActiveTextureARB" => Cmd::ActiveTexture(a.u(0)),
+        "glDrawPixels" => {
+            let (width, height, format, kind, pixels) = (a.u(0).min(8192), a.u(1).min(8192), a.u(2), a.u(3), a.u(4));
+            let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
+            let texels = read_texels(memory, pixels, width, height, format, kind, 0x1908, alignment, row_length);
+            Cmd::DrawPixels(width, height, texels)
+        }
+        "glBitmap" => {
+            let (width, height, pointer) = (a.u(0).min(4096), a.u(1).min(4096), a.u(6));
+            let alignment = with_current(ctx, thread, |_, client| client.unpack_alignment).unwrap_or(4).max(1);
+            let stride = width.div_ceil(8);
+            let pitch = stride.div_ceil(alignment) * alignment;
+            let mut bits = Vec::with_capacity((stride * height) as usize);
+            if pointer != 0 {
+                let bytes = memory.read_bytes(pointer, (pitch * height) as usize).unwrap_or_default();
+                for row in 0..height {
+                    let at = (row * pitch) as usize;
+                    bits.extend((0..stride as usize).map(|i| bytes.get(at + i).copied().unwrap_or(0)));
+                }
+            }
+            Cmd::Bitmap(super::pixels::Bitmap { width, height, origin: (a.f(2), a.f(3)), advance: (a.f(4), a.f(5)), bits })
+        }
+        "glPolygonOffset" => Cmd::PolygonOffset(a.f(0), a.f(1)),
+        "glCopyTexImage2D" | "glCopyTexSubImage2D" => {
+            // (target, level, internal, x, y, w, h, border) and
+            // (target, level, xoffset, yoffset, x, y, w, h).
+            let whole = name == "glCopyTexImage2D";
+            let (level, x0, y0, x, y, w, h) = if whole {
+                (a.u(1), 0, 0, a.i(3), a.i(4), a.u(5), a.u(6))
+            } else {
+                (a.u(1), a.i(2), a.i(3), a.i(4), a.i(5), a.u(6), a.u(7))
+            };
+            with_current(ctx, thread, |c, _| c.copy_to_texture(level, x0, y0, x, y, w.min(8192), h.min(8192), whole));
+            Cmd::Nop
+        }
         "glHint" | "glFogf" | "glFogi" | "glFogfv" | "glFogiv" | "glDrawBuffer" | "glReadBuffer" | "glLineStipple"
-        | "glPolygonStipple" | "glPolygonOffset" | "glStencilFunc" | "glStencilOp" | "glStencilMask" | "glLogicOp"
+        | "glPolygonStipple" | "glStencilFunc" | "glStencilOp" | "glStencilMask" | "glLogicOp"
         | "glClipPlane" | "glTexGeni" | "glTexGenf" | "glTexGend" | "glTexGeniv" | "glTexGenfv" | "glTexGendv"
-        | "glPixelTransferf" | "glPixelTransferi" | "glPixelZoom" | "glBitmap" | "glDrawPixels" | "glCopyPixels"
+        | "glPixelTransferf" | "glPixelTransferi" | "glPixelZoom" | "glCopyPixels"
         | "glIndexMask" | "glClearIndex" | "glClearAccum" | "glAccum" | "glEdgeFlag" | "glEdgeFlagv"
-        | "glInitNames" | "glLoadName" | "glPushName" | "glPopName" | "glPassThrough" | "glActiveTexture"
-        | "glActiveTextureARB" | "glClientActiveTexture" | "glClientActiveTextureARB" | "glPrioritizeTextures"
-        | "glCopyTexImage2D" | "glCopyTexSubImage2D" | "glCopyTexImage1D" | "glCopyTexSubImage1D"
+        | "glInitNames" | "glLoadName" | "glPushName" | "glPopName" | "glPassThrough"
+        | "glClientActiveTexture" | "glClientActiveTextureARB" | "glPrioritizeTextures"
+        | "glCopyTexImage1D" | "glCopyTexSubImage1D"
         | "glTexSubImage1D" | "glMapGrid1d" | "glMapGrid1f" | "glMapGrid2d" | "glMapGrid2f" | "glMap1d" | "glMap1f"
         | "glMap2d" | "glMap2f" | "glEvalMesh1" | "glEvalMesh2" | "glEvalPoint1" | "glEvalPoint2" => {
             if trace() {
@@ -1447,6 +1708,17 @@ fn vector(memory: &mut dyn GuestMemory, at: u32, pname: u32, float: bool) -> [f3
     let mut out = [0.0; 4];
     out[..n].copy_from_slice(&v);
     out
+}
+
+/// Draws that go through `modern::draw`: with a program in use or an
+/// array or element buffer bound.
+fn modern_draw(ctx: &ApiContext, thread: u32) -> bool {
+    with_current(ctx, thread, |c, client| {
+        c.program_active()
+            || super::modern::vao(c).element_buffer != 0
+            || [client.vertex, client.color, client.texcoord, client.normal].iter().any(|a| a.enabled && a.buffer != 0)
+    })
+    .unwrap_or(false)
 }
 
 fn with_current_vertices(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, indices: Vec<u32>) -> Vec<GlVertex> {
