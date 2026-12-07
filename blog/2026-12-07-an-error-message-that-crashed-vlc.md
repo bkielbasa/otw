@@ -169,11 +169,19 @@ With `-vv` the log shows how VLC gets a picture on OTW. FFmpeg offers
 hardware formats first: `d3d11va_vld` (OTW's software Direct3D 11 has
 no video decoder, so `no hw decoder modules matched`), then `dxva2_vld`
 (no Direct3D 9). Then it falls back to `yuv420p`. Of the video outputs,
-Direct3D 11 needs `D3DCompile`, OpenGL needs `glCreateShader` (OTW's GL
-is 1.1), and DirectDraw needs `ddraw.dll`. `wingdi` opens, and swscale
-converts I420 to RV24 for it. The clip shows in the headless runner and
-on bare metal (a mini2 VM where VLC was installed with its own installer
-and the clip was double-clicked in Explorer).
+Direct3D 11 needs `D3DCompile`, and DirectDraw needs `ddraw.dll`. When
+this was tracked down, OpenGL also failed (`glCreateShader symbol not
+found`: OTW's GL was 1.1), so VLC used `wingdi`, with swscale converting
+I420 to RV24 for it. That's how the clip showed in the headless runner,
+and on bare metal in a mini2 VM where VLC was installed with its own
+installer and the clip was double-clicked in Explorer. OpenGL 2.1 then
+landed on master (#65). Now VLC's `glwin32` output finds its shaders and
+VLC picks it first. A second bare-metal run confirmed that the test pattern
+plays through `glwin32` there too. It started slowly, though: the first
+picture came after 42.7 s, against 1.6 s headless. While VLC looks for a
+DXA9 → I420 converter, it writes several hundred error lines, and on bare
+metal each byte of a program's stderr becomes its own line in the serial
+log (#159).
 
 ## Tests
 
@@ -185,7 +193,7 @@ and the clip was double-clicked in Explorer).
   and `UnRegisterTypeLib` (VLC's ActiveX plugin calls them while it
   registers).
 - A real-program test, `tests/vlc_play.rs` (`#[ignore]`): it installs
-  VLC, plays the clip (first picture, `wingdi`, to the end, sound through
+  VLC, plays the clip (first picture, a video output, to the end, sound through
   WASAPI with no Initialize error), then opens the cut-off file and
   expects VLC's "Could not open" and no crash.
 
