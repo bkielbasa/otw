@@ -1517,13 +1517,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             None => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualQuery", &[p(0), p(1), p(2), 0]) as u64),
         },
         "GlobalMemoryStatusEx" => {
-            // MEMORYSTATUSEX: load, physical, page file, virtual (total, free).
-            let mut bytes = 64u32.to_le_bytes().to_vec();
-            bytes.extend_from_slice(&10u32.to_le_bytes());
-            for value in [2u64 << 30, 1 << 30, 4 << 30, 3 << 30, 0x7FFE_0000, 0x6000_0000, 0] {
-                bytes.extend_from_slice(&value.to_le_bytes());
-            }
-            let _ = memory.write_bytes(p(0), &bytes);
+            let (total, free) = crate::platform::load::memory().unwrap_or((2 << 30, 1 << 30));
+            let _ = memory.write_bytes(p(0), &memory_status_ex(total, free));
             ok(1)
         }
         "IsValidSecurityDescriptor" => ok(1),
@@ -2079,6 +2074,23 @@ pub(crate) fn security_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &
     0
 }
 
+/// MEMORYSTATUSEX for a machine of `total` bytes of memory, `free` of
+/// them free: its load, physical memory, page file (the memory and 2 GiB
+/// more) and a process's virtual memory, totals then what is free.
+/// Firefox's stub installer installs 64-bit Firefox only on a machine of
+/// more than 2 GiB (`RAM_NEEDED_FOR_64BIT`); told exactly 2 GiB, it
+/// installed the 32-bit one (#146).
+fn memory_status_ex(total: u64, free: u64) -> Vec<u8> {
+    let free = free.min(total);
+    let load = if total == 0 { 0 } else { ((total - free) * 100 / total) as u32 };
+    let mut bytes = 64u32.to_le_bytes().to_vec();
+    bytes.extend_from_slice(&load.to_le_bytes());
+    for value in [total, free, total + (2 << 30), free + (2 << 30), 0x7FFE_0000, 0x6000_0000, 0] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -2086,6 +2098,20 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use crate::win32::nt6::testing::x64;
+
+    #[test]
+    fn global_memory_status_ex_tells_of_the_machine_s_memory() {
+        // A 3 GiB machine (the test VM), half of it in use.
+        let status = super::memory_status_ex(3 << 30, 3 << 29);
+        let field = |at: usize| u64::from_le_bytes(status[at..at + 8].try_into().unwrap());
+        assert_eq!(status.len(), 64);
+        assert_eq!(u32::from_le_bytes(status[4..8].try_into().unwrap()), 50);
+        // More than 2 GiB: Firefox's stub installer picks 64-bit Firefox.
+        assert_eq!((field(8), field(16)), (3 << 30, 3 << 29));
+        assert!(field(8) > 0x8000_0000);
+        assert_eq!((field(24), field(32)), (5 << 30, (3 << 29) + (2 << 30)));
+        assert_eq!(super::memory_status_ex(0, 0)[4..8], [0, 0, 0, 0]);
+    }
 
     #[test]
     fn shortcut_properties_for_32_bit_installers() {
