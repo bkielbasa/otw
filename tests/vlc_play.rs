@@ -70,11 +70,14 @@ fn install(drive: &Path, setup: &Path) -> PathBuf {
 /// Run vlc.exe with `file` (a path on C:) in the headless runner for the
 /// script `input`: whether it ended through the script, and its log.
 fn play(drive: &Path, install: &Path, file: &str, name: &str, input: &str) -> (bool, String) {
-    play_with(drive, install, file, name, input, &[])
+    let (ended, log, _) = play_with(drive, install, file, name, input, &[]);
+    (ended, log)
 }
 
-/// `play`, with more variables in the runner's environment.
-fn play_with(drive: &Path, install: &Path, file: &str, name: &str, input: &str, env: &[(&str, &str)]) -> (bool, String) {
+/// `play`, with more variables in the runner's environment; also when
+/// (from its start) the log first said a frame was shown (with
+/// OTW_TRACE_GL_FRAMES).
+fn play_with(drive: &Path, install: &Path, file: &str, name: &str, input: &str, env: &[(&str, &str)]) -> (bool, String, Option<Duration>) {
     // A crash of an earlier run leaves a dump, and VLC would then start
     // with its "VLC media player just crashed" question.
     let _ = fs::remove_dir_all(drive.join("Users/admin/AppData/Roaming/vlc/crashdump"));
@@ -99,14 +102,19 @@ fn play_with(drive: &Path, install: &Path, file: &str, name: &str, input: &str, 
         .expect("otw-vm starts");
     let started = Instant::now();
     let mut ended = None;
+    let mut first_frame = None;
+    let tracing = env.iter().any(|(name, _)| *name == "OTW_TRACE_GL_FRAMES");
     while started.elapsed() < Duration::from_secs(600) && ended.is_none() {
         ended = child.try_wait().unwrap();
+        if tracing && first_frame.is_none() && fs::read(&log).is_ok_and(|l| l.windows(25).any(|w| w == b"[gl frames] SwapBuffers 1")) {
+            first_frame = Some(started.elapsed());
+        }
         std::thread::sleep(Duration::from_secs(1));
     }
     let _ = child.kill();
     let _ = child.wait();
-    eprintln!("{name}: {ended:?} after {:?}; log {}", started.elapsed(), log.display());
-    (ended.is_some_and(|status| status.success()), fs::read_to_string(&log).unwrap_or_default())
+    eprintln!("{name}: {ended:?} after {:?}, first frame after {first_frame:?}; log {}", started.elapsed(), log.display());
+    (ended.is_some_and(|status| status.success()), fs::read_to_string(&log).unwrap_or_default(), first_frame)
 }
 
 #[test]
@@ -213,8 +221,8 @@ fn vlc_plays_a_1080p_clip() {
     fs::create_dir_all(&users).unwrap();
     fs::copy(&clip, users.join("clip1080.mp4")).unwrap();
     let shot = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_1080.ppm");
-    let seconds: u64 = std::env::var("OTW_VLC_1080_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(150);
-    let (ended, trace) = play_with(
+    let seconds: u64 = std::env::var("OTW_VLC_1080_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+    let (ended, trace, first_frame) = play_with(
         &drive,
         &install,
         "C:\\Users\\admin\\clip1080.mp4",
@@ -229,6 +237,29 @@ fn vlc_plays_a_1080p_clip() {
     let frames: Vec<&str> = trace.lines().filter(|l| l.starts_with("[gl frames] SwapBuffers")).collect();
     eprintln!("vlc_1080: {} frames shown; {:?}", frames.len(), frames.iter().take(5).collect::<Vec<_>>());
     assert!(!trace.contains("unhandled exception"), "vlc.exe crashed playing the 1080p clip; see {log}");
-    assert!(ended, "otw-vm did not end through the script; see {log}");
     assert!(trace.contains("Received first picture"), "no picture was decoded; see {log}");
+    // Before #161 every frame's draw (a fragment program interpreted for
+    // 2 million pixels) took 1 s here and 2.9 s on bare metal, with the
+    // process's lock held: VLC's other threads waited, the clip never
+    // reached its end, and the script (run from VLC's message loop) never
+    // went on. Now a frame is drawn in integers in about 0.1 s.
+    let field = |line: &str, name: &str| -> Option<u64> {
+        let at = line.find(name)? + name.len();
+        line[at..].trim_start().split(' ').next()?.parse().ok()
+    };
+    let median = |mut v: Vec<u64>| -> u64 {
+        v.sort_unstable();
+        v.get(v.len() / 2).copied().unwrap_or(u64::MAX)
+    };
+    let draws = median(frames.iter().filter_map(|l| field(l, "draw")).collect());
+    let gaps = median(frames.iter().skip(1).filter_map(|l| field(l, ";")).collect());
+    eprintln!("vlc_1080: first frame after {first_frame:?}; median draw {draws} us, median time between frames {gaps} us");
+    let first_frame = first_frame.expect("a frame was shown");
+    assert!(first_frame < Duration::from_secs(60), "the first frame came after {first_frame:?}; see {log}");
+    assert!(frames.len() >= 10, "{} frames shown; see {log}", frames.len());
+    assert!(draws < 400_000, "a frame's draw takes {draws} us; see {log}");
+    // A floor of 3 frames a second (VLC drops the rest).
+    assert!(gaps < 333_000, "{gaps} us between frames; see {log}");
+    assert!(trace.contains("EOF reached"), "the clip did not play to its end; see {log}");
+    assert!(ended, "otw-vm did not end through the script; see {log}");
 }
