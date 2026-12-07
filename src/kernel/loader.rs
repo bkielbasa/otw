@@ -81,36 +81,39 @@ pub fn load(
     inputs: Vec<(String, PeImage)>,
     policy: &dyn ImportPolicy,
 ) -> Result<LoadResult, LoadError> {
-    let mut modules = Vec::with_capacity(inputs.len());
+    let mut inputs = inputs;
     // 64-bit DLLs linked above 4 GiB were all given the same low base when
     // parsed: lay them out one after another instead.
     let mut next_base = 0x1000_0000u32;
-    for (name, mut image) in inputs {
-        if image.is64 && image.preferred_base > u32::MAX as u64 && image.image_base != 0x0040_0000 && image.high_base().is_none() {
+    let mut wanted = Vec::with_capacity(inputs.len());
+    for (index, (_, image)) in inputs.iter_mut().enumerate() {
+        let relaid = image.is64 && image.preferred_base > u32::MAX as u64 && image.image_base != 0x0040_0000 && image.high_base().is_none();
+        if relaid {
             image.image_base = next_base;
             next_base = next_base + ((image.size_of_image + 0xFFFF) & !0xFFFF);
         }
+        // The program stays where it is; a DLL with base relocations (or
+        // one already moved) can go elsewhere when its base is taken.
+        let movable = index != 0 && (relaid || image.relocations.is_some());
+        wanted.push(Placement { base: image.image_base, size: image.size_of_image, movable });
+    }
+    let bases = place(&wanted, crate::kernel::layout::SENTINEL_BASE).map_err(|(first, second)| {
+        let describe = |index: usize| {
+            let (name, image) = &inputs[index];
+            format!("{name} ({:#x}, {:#x} bytes)", image.image_base, image.size_of_image)
+        };
+        LoadError::OverlappingImages(describe(first), describe(second))
+    })?;
+
+    let mut modules = Vec::with_capacity(inputs.len());
+    for ((name, mut image), base) in inputs.into_iter().zip(bases) {
+        image.image_base = base;
         let memory = map_image(&name, &image)?;
         modules.push(MappedModule {
             name,
             image,
             memory,
         });
-    }
-
-    for (left, first) in modules.iter().enumerate() {
-        let first_start = first.image.image_base as u64;
-        let first_end = first_start + first.memory.len() as u64;
-        for second in modules.iter().skip(left + 1) {
-            let second_start = second.image.image_base as u64;
-            let second_end = second_start + second.memory.len() as u64;
-            if first_start < second_end && second_start < first_end {
-                return Err(LoadError::OverlappingImages(
-                    first.name.clone(),
-                    second.name.clone(),
-                ));
-            }
-        }
     }
 
     let by_name: HashMap<String, usize> = modules
@@ -161,6 +164,53 @@ pub fn load(
         modules,
         iat: Iat::from_entries(entries),
     })
+}
+
+/// Where an image wants to go when a process starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placement {
+    pub base: u32,
+    pub size: u32,
+    /// It can be moved (and relocated) when its base is taken.
+    pub movable: bool,
+}
+
+/// The bases the images of a starting process get, in their order: each
+/// at the base it asks for, except a movable image whose range is taken
+/// by another, which goes to the first free 64 KiB-aligned place above
+/// that base (below `limit`), as Windows rebases a DLL whose preferred
+/// base is in use. Images that cannot move are placed first, so a movable
+/// one never takes their place. Err names two images (by index) that
+/// cannot both have their place.
+///
+/// 32-bit DLLs are linked at 0x1000_0000 unless told otherwise: Firefox's
+/// mozglue.dll, msvcp140.dll and vcruntime140.dll all are (#146).
+pub fn place(images: &[Placement], limit: u32) -> Result<Vec<u32>, (usize, usize)> {
+    let end = |base: u32, size: u32| base as u64 + size as u64;
+    // (start, end, index) of the images placed so far.
+    let mut placed: Vec<(u64, u64, usize)> = Vec::with_capacity(images.len());
+    let mut bases = vec![0u32; images.len()];
+    let clash = |placed: &[(u64, u64, usize)], start: u64, stop: u64| placed.iter().filter(|&&(s, e, _)| start < e && s < stop).max_by_key(|&&(_, e, _)| e).copied();
+    for (index, image) in images.iter().enumerate().filter(|(_, image)| !image.movable) {
+        let (start, stop) = (image.base as u64, end(image.base, image.size));
+        if let Some((_, _, other)) = clash(&placed, start, stop) {
+            return Err((other.min(index), other.max(index)));
+        }
+        placed.push((start, stop, index));
+        bases[index] = image.base;
+    }
+    for (index, image) in images.iter().enumerate().filter(|(_, image)| image.movable) {
+        let mut start = image.base as u64;
+        while let Some((_, other_end, other)) = clash(&placed, start, start + image.size as u64) {
+            start = (other_end + 0xFFFF) & !0xFFFF;
+            if start + image.size as u64 > limit as u64 {
+                return Err((other.min(index), other.max(index)));
+            }
+        }
+        placed.push((start, start + image.size as u64, index));
+        bases[index] = start as u32;
+    }
+    Ok(bases)
 }
 
 /// The order the DLLs of a process (modules after the first, the
@@ -231,6 +281,42 @@ mod tests {
         assert_eq!(order, ["VCRUNTIME140.dll", "MSVCP140.dll", "Qt6Core.dll", "plugin.dll"]);
     }
 
+    fn at(base: u32, size: u32, movable: bool) -> Placement {
+        Placement { base, size, movable }
+    }
+
+    #[test]
+    fn a_dll_whose_base_is_taken_goes_to_the_next_free_place_above_it() {
+        // 32-bit Firefox: the program, then mozglue.dll, msvcp140.dll and
+        // vcruntime140.dll, all linked at 0x1000_0000 (#146).
+        let images = [at(0x40_0000, 0xFA000, false), at(0x1000_0000, 0xAB000, true), at(0x1000_0000, 0x96000, true), at(0x1000_0000, 0x1D000, true)];
+        assert_eq!(place(&images, 0x6FFF_0000), Ok(vec![0x40_0000, 0x1000_0000, 0x100B_0000, 0x1015_0000]));
+    }
+
+    #[test]
+    fn images_that_cannot_move_keep_their_bases_and_the_others_go_around_them() {
+        // A DLL without relocations listed after one that has them: the
+        // movable one makes way, wherever it is listed.
+        let images = [at(0x40_0000, 0x1000, false), at(0x1000_0000, 0x2_0000, true), at(0x1001_0000, 0x1000, false), at(0x1000_0000, 0x1000, true)];
+        assert_eq!(place(&images, 0x6FFF_0000), Ok(vec![0x40_0000, 0x1002_0000, 0x1001_0000, 0x1000_0000]));
+    }
+
+    #[test]
+    fn images_that_cannot_move_and_overlap_do_not_load() {
+        let images = [at(0x40_0000, 0x1000, false), at(0x1000_0000, 0x2_0000, false), at(0x1001_0000, 0x1000, false)];
+        assert_eq!(place(&images, 0x6FFF_0000), Err((1, 2)));
+        // Nor does the program move for a DLL.
+        assert_eq!(place(&[at(0x1000_0000, 0x1000, false), at(0x1000_0000, 0x1000, false)], 0x6FFF_0000), Err((0, 1)));
+    }
+
+    #[test]
+    fn a_dll_with_no_room_left_below_the_limit_does_not_load() {
+        let images = [at(0x40_0000, 0x1000, false), at(0x6FF0_0000, 0x1_0000, true), at(0x6FF0_0000, 0x10_0000, true)];
+        assert_eq!(place(&images, 0x6FFF_0000), Err((1, 2)));
+        // Where it is linked it stays, limit or not.
+        assert_eq!(place(&[at(0x40_0000, 0x1000, false), at(0x7700_0000, 0x1000, true)], 0x6FFF_0000), Ok(vec![0x40_0000, 0x7700_0000]));
+    }
+
     #[test]
     fn dlls_that_import_each_other_initialise_once() {
         let modules = [module("app.exe", &["a.dll"]), module("a.dll", &["b.dll"]), module("b.dll", &["a.dll"])];
@@ -269,6 +355,15 @@ pub fn map_image(name: &str, image: &PeImage) -> Result<Vec<u8>, LoadError> {
         }
         let raw = section.raw_offset as usize;
         memory[start..end].copy_from_slice(&image.bytes[raw..raw + available]);
+    }
+    // A 32-bit DLL moved because its base was taken (`place`).
+    if !image.is64 && image.preferred_base != image.image_base as u64 {
+        let delta = image.image_base.wrapping_sub(image.preferred_base as u32);
+        relocate(&mut memory, image.relocations, delta);
+        let pe = u32::from_le_bytes([memory[0x3C], memory[0x3D], memory[0x3E], memory[0x3F]]) as usize;
+        if let Some(field) = memory.get_mut(pe + 24 + 28..pe + 24 + 32) {
+            field.copy_from_slice(&image.image_base.to_le_bytes());
+        }
     }
     // (An image mapped at its preferred base above 4 GiB keeps it.)
     if image.is64 && image.preferred_base != image.image_base as u64 && image.high_base().is_none() {
@@ -657,6 +752,65 @@ mod window_tests {
                 }
             }
         }
+    }
+
+    struct Genuine;
+    impl crate::kernel::syscall::ImportPolicy for Genuine {
+        fn prefers_subsystem(&self, _dll: &str, _name: &ImportName) -> bool {
+            false
+        }
+    }
+
+    /// The image base its header gives.
+    fn header_base(memory: &[u8], is64: bool) -> u64 {
+        let at = 0x80 + 24 + if is64 { 24 } else { 28 };
+        let width = if is64 { 8 } else { 4 };
+        let mut value = [0u8; 8];
+        value[..width].copy_from_slice(&memory[at..at + width]);
+        u64::from_le_bytes(value)
+    }
+
+    fn start(is64: bool, dlls: [PeImage; 2]) -> LoadResult {
+        let program = PeImage::parse(crate::kernel::pe::testing::pe(is64, false, &[], &[])).unwrap();
+        let [a, b] = dlls;
+        load(vec![("app.exe".into(), program), ("a.dll".into(), a), ("b.dll".into(), b)], &Genuine).unwrap()
+    }
+
+    #[test]
+    fn two_32_bit_dlls_linked_at_one_base_both_load_the_second_relocated() {
+        // 32-bit Firefox's mozglue.dll and msvcp140.dll, both linked at
+        // 0x1000_0000, made it "guest image bases overlap" (#146).
+        let dll = relocated(false, 0x1000_0000, 0x1000_0000);
+        let loaded = start(false, [dll.clone(), dll.clone()]);
+        let (a, b) = (&loaded.modules[1], &loaded.modules[2]);
+        assert_eq!((a.image.image_base, b.image.image_base), (0x1000_0000, 0x1001_0000));
+        assert_eq!(a.memory, whole(&dll, 0x1000_0000));
+        // The second one's fixups moved with it, and its header says where
+        // it is (as Windows' loader leaves it).
+        let mut expected = whole(&dll, 0x1001_0000);
+        expected[0x80 + 24 + 28..0x80 + 24 + 32].copy_from_slice(&0x1001_0000u32.to_le_bytes());
+        assert_eq!(b.memory, expected);
+        assert_eq!(header_base(&b.memory, false), 0x1001_0000);
+    }
+
+    #[test]
+    fn two_64_bit_dlls_linked_at_one_base_above_4_gib_go_one_after_the_other() {
+        // As the loader gets them: both moved to the same low base when
+        // parsed, relocated where they are laid out.
+        let dll = relocated(true, 0x1_8000_0000, 0x1000_0000);
+        let loaded = start(true, [dll.clone(), dll.clone()]);
+        let (a, b) = (&loaded.modules[1], &loaded.modules[2]);
+        assert_eq!((a.image.image_base, b.image.image_base), (0x1000_0000, 0x1001_0000));
+        assert_eq!((header_base(&a.memory, true), header_base(&b.memory, true)), (0x1000_0000, 0x1001_0000));
+    }
+
+    #[test]
+    fn dlls_that_cannot_move_and_overlap_still_do_not_load() {
+        let mut fixed = relocated(false, 0x1000_0000, 0x1000_0000);
+        fixed.relocations = None;
+        let program = PeImage::parse(crate::kernel::pe::testing::pe(false, false, &[], &[])).unwrap();
+        let error = load(vec![("app.exe".into(), program), ("a.dll".into(), fixed.clone()), ("b.dll".into(), fixed)], &Genuine).err().unwrap();
+        assert_eq!(error.to_string(), "guest image bases overlap for a.dll (0x10000000, 0x3000 bytes) and b.dll (0x10000000, 0x3000 bytes)");
     }
 
     #[test]
