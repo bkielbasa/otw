@@ -845,13 +845,38 @@ fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u
                     return ApiOutcome::new(0, count);
                 }
             }
+            let at = memory.read_u64(record + 0x10).unwrap_or(0);
             eprintln!(
-                "[eh] unhandled exception {code:#010x} at {:#x}; this program has performed an illegal operation and will be shut down",
-                memory.read_u64(record + 0x10).unwrap_or(0)
+                "[eh] unhandled exception {code:#010x} at {at:#x}{}; this program has performed an illegal operation and will be shut down",
+                module_offset(&ctx.modules.borrow(), at).map(|place| format!(" ({place})")).unwrap_or_default()
             );
+            if std::env::var_os("OTW_TRACE_FAULTS").is_some() && !memory.is_arm64() {
+                let regs = ctx_read(memory, context);
+                let names = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"];
+                let listed: Vec<String> = names.iter().zip(regs.gpr.iter()).map(|(name, value)| format!("{name} {value:#x}")).collect();
+                eprintln!("[eh] registers: {}", listed.join(" "));
+                let rsp = regs.gpr[4];
+                let stack: Vec<String> = (0..24u64)
+                    .map(|i| rd64(memory, rsp + i * 8))
+                    .map(|value| match module_offset(&ctx.modules.borrow(), value) {
+                        Some(place) => format!("{value:#x}={place}"),
+                        None => format!("{value:#x}"),
+                    })
+                    .collect();
+                eprintln!("[eh] stack: {}", stack.join(" "));
+            }
             terminate(code)
         }
     }
+}
+
+/// `module+offset` for an address inside one of `modules`, for the log.
+fn module_offset(modules: &[super::LoadedModule], address: u64) -> Option<String> {
+    let address = u32::try_from(address).ok()?;
+    modules
+        .iter()
+        .find(|m| address >= m.image_base && address - m.image_base < m.size)
+        .map(|m| format!("{}+{:#x}", m.name, address - m.image_base))
 }
 
 /// The registers of the code that called the import being handled.
