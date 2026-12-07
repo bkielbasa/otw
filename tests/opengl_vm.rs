@@ -5,6 +5,13 @@
 //! matrices, a display list, the depth test). They check the frame with
 //! glReadPixels themselves and end with the number of checks that failed;
 //! here the frame SwapBuffers showed is looked for in the window.
+//!
+//! GLSL2.EXE and GLSL232.EXE (glsl2.c) do the same with OpenGL 2.1: GLSL
+//! shaders, a vertex buffer, a texture sampled by a shader. GL33.EXE and
+//! GL3332.EXE (gl33.c) make a 3.3 core-profile context with
+//! wglCreateContextAttribsARB and draw with vertex array objects, an
+//! element buffer, a framebuffer object rendered to and sampled, and an
+//! instanced draw.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -17,10 +24,27 @@ use otw_vm::{
 
 const GLTRI_EXE: &[u8] = include_bytes!("../binaries/guests/GLTRI.EXE");
 const GLTRI32_EXE: &[u8] = include_bytes!("../binaries/guests/GLTRI32.EXE");
+const GLSL2_EXE: &[u8] = include_bytes!("../binaries/guests/GLSL2.EXE");
+const GLSL232_EXE: &[u8] = include_bytes!("../binaries/guests/GLSL232.EXE");
+const GL33_EXE: &[u8] = include_bytes!("../binaries/guests/GL33.EXE");
+const GL3332_EXE: &[u8] = include_bytes!("../binaries/guests/GL3332.EXE");
+
+const GLTRI_COLOURS: &[(&str, u32)] =
+    &[("clear", 0x00_0080), ("yellow", 0xFF_FF00), ("white", 0xFF_FFFF), ("magenta", 0xFF_00FF), ("green", 0x00_FF00)];
+const GLSL2_COLOURS: &[(&str, u32)] = &[
+    ("buffer, tinted", 0xFF_8000),
+    ("texel red", 0xFF_0000),
+    ("texel white", 0xFF_FFFF),
+    ("loop magenta", 0xFF_00FF),
+    ("matrix blue", 0x00_00FF),
+    ("fixed function green", 0x00_FF00),
+];
+const GL33_COLOURS: &[(&str, u32)] =
+    &[("framebuffer red", 0xFF_0000), ("framebuffer green", 0x00_FF00), ("instances blue", 0x00_00FF)];
 
 const WM_CLOSE: u32 = 0x0010;
 
-fn run(name: &str, bytes: &'static [u8]) {
+fn run(name: &str, bytes: &'static [u8], title: &str, colours: &[(&str, u32)]) {
     let session = Session::new();
     let file = name.to_string();
     let load = move |shared: Rc<RefCell<SharedState>>| {
@@ -37,12 +61,12 @@ fn run(name: &str, bytes: &'static [u8]) {
     });
     let hwnd = {
         let shared = program.shared.borrow();
-        let window = shared.gui.windows.iter().find(|w| w.title == "OpenGL test").expect("its window");
+        let window = shared.gui.windows.iter().find(|w| w.title == title).expect("its window");
         let hwnd = window.hwnd;
         let surface = shared.gdi.surfaces.get(&hwnd).expect("the window's surface");
         let count = |rgb: u32| surface.pixels.iter().filter(|&&p| p == rgb).count();
-        // The frame is in the window: the clear colour, the squares.
-        for (what, rgb) in [("clear", 0x00_0080), ("yellow", 0xFF_FF00), ("white", 0xFF_FFFF), ("magenta", 0xFF_00FF), ("green", 0x00_FF00)] {
+        // The frame is in the window.
+        for &(what, rgb) in colours {
             assert!(count(rgb) > 20, "{name}: {what} ({rgb:06x}) in the window: {}", count(rgb));
         }
         hwnd
@@ -59,6 +83,18 @@ fn run(name: &str, bytes: &'static [u8]) {
 
 #[test]
 fn opengl_programs_draw_into_their_windows() {
-    run("GLTRI.EXE", GLTRI_EXE);
-    run("GLTRI32.EXE", GLTRI32_EXE);
+    run("GLTRI.EXE", GLTRI_EXE, "OpenGL test", GLTRI_COLOURS);
+    run("GLTRI32.EXE", GLTRI32_EXE, "OpenGL test", GLTRI_COLOURS);
+}
+
+#[test]
+fn glsl_shaders_draw_in_an_opengl_2_1_context() {
+    run("GLSL2.EXE", GLSL2_EXE, "GLSL2", GLSL2_COLOURS);
+    run("GLSL232.EXE", GLSL232_EXE, "GLSL2", GLSL2_COLOURS);
+}
+
+#[test]
+fn a_core_profile_context_draws_through_a_framebuffer_object() {
+    run("GL33.EXE", GL33_EXE, "GL33", GL33_COLOURS);
+    run("GL3332.EXE", GL3332_EXE, "GL33", GL33_COLOURS);
 }

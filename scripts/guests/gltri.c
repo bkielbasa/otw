@@ -200,7 +200,8 @@ void start(void) {
     HGLRC rc = wglCreateContext(dc);
     if (!rc || !wglMakeCurrent(dc, rc)) ExitProcess(101);
     const char *version = glGetString(GL_VERSION);
-    if (!version || version[0] != '1') ExitProcess(102);
+    /* 1.1 or later (a context reports the newest it has). */
+    if (!version || version[0] < '1' || version[0] > '9') ExitProcess(102);
     draw();
     MSG msg;
     while (GetMessageA(&msg, 0, 0, 0) > 0) {
