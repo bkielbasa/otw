@@ -30,6 +30,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "IsOS" => 1,
         "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "IsThemeActive" | "IsAppThemed" | "BufferedPaintInit" | "BufferedPaintUnInit" | "UnregisterApplicationRestart" => 0,
         "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "SubmitThreadpoolWork" | "CloseThreadpoolWork" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "CloseThemeData" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
+        "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
+        "UnRegisterTypeLib" => 5,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "SetDCBrushColor" | "WaitForThreadpoolWorkCallbacks" | "FreeLibraryWhenCallbackReturns" | "PathMatchSpecW" | "PathCanonicalizeW" | "OpenThemeData" | "DragQueryPoint" | "Shell_NotifyIconW" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" | "EnableThemeDialogTexture" => 2,
         "TrySubmitThreadpoolCallback" | "InitOnceComplete" | "SetWindowTheme" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "GetLongPathNameW" | "CreateThreadpoolWork" | "DrawThemeParentBackground" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "PathCreateFromUrlW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
@@ -589,6 +591,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             ok(status)
         }
+        // SHDeleteKey(key, subkey): the subkey with everything under it,
+        // as RegDeleteTree (VLC's axvlc.dll cleans up so when its
+        // installer registers it, #158).
+        "SHDeleteKeyA" | "SHDeleteKeyW" => {
+            let tree = if name.ends_with('W') { "RegDeleteTreeW" } else { "RegDeleteTreeA" };
+            ok(call(ctx, memory, "ADVAPI32.dll", tree, &args[..2]))
+        }
+        // UnRegisterTypeLib(libid, major, minor, lcid, syskind): OTW
+        // registers no type libraries (RegisterTypeLib is not there), so
+        // there is none to remove: TYPE_E_REGISTRYACCESS, Windows' answer
+        // for a library that is not registered.
+        "UnRegisterTypeLib" => ok(0x8002_801C),
         // SHGetValue(key, subkey, value, &type, data, &size): a value of a
         // subkey, read in one call (the subkey opened for reading).
         "SHGetValueA" | "SHGetValueW" => {
@@ -1099,6 +1113,30 @@ mod tests {
         assert!(!is_os(0, false, false) && !is_os(29, false, false), "not OS_WINDOWS (9x), not OS_ANYSERVER");
         // A program told it runs on Windows 95.
         assert!(is_os(0, true, false) && !is_os(1, true, false) && !is_os(30, true, false));
+    }
+
+    #[test]
+    fn sh_delete_key_takes_the_subkey_and_all_under_it() {
+        // VLC's installer registers axvlc.dll (regsvr32 /s), whose
+        // DllRegisterServer first cleans up with SHDeleteKeyW and
+        // UnRegisterTypeLib (#158).
+        use crate::win32::nt6::testing::{call32, wide, x86};
+        const HKCU: u32 = 0x8000_0001;
+        let (ctx, mut m) = x86();
+        m.write_bytes(0x1000, &wide("Software\\OTW-158-shdeletekey\\Inner\\Deeper")).unwrap();
+        m.write_bytes(0x1200, &wide("Software\\OTW-158-shdeletekey")).unwrap();
+        let created = call32(&ctx, &mut m, "ADVAPI32.dll", "RegCreateKeyExW", &[HKCU, 0x1000, 0, 0, 0, 0xF003F, 0, 0x1400, 0]);
+        assert_eq!(created, 0);
+        let key = m.read_u32(0x1400).unwrap();
+        call32(&ctx, &mut m, "ADVAPI32.dll", "RegCloseKey", &[key]);
+        assert_eq!(call32(&ctx, &mut m, "SHLWAPI.dll", "SHDeleteKeyW", &[HKCU, 0x1200]), 0);
+        let open = call32(&ctx, &mut m, "ADVAPI32.dll", "RegOpenKeyExW", &[HKCU, 0x1000, 0, 0x2_0019, 0x1400]);
+        assert_eq!(open, 2, "the deeper key went with it");
+        assert_eq!(call32(&ctx, &mut m, "ADVAPI32.dll", "RegOpenKeyExW", &[HKCU, 0x1200, 0, 0x2_0019, 0x1400]), 2);
+        assert_eq!(call32(&ctx, &mut m, "SHLWAPI.dll", "SHDeleteKeyW", &[HKCU, 0x1200]), 2, "ERROR_FILE_NOT_FOUND the second time");
+        // No type library is registered on OTW.
+        m.write_bytes(0x1600, &[0x11; 16]).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "OLEAUT32.dll", "UnRegisterTypeLib", &[0x1600, 1, 0, 0, 3]), 0x8002_801C);
     }
 
     #[test]
