@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [An error message that crashed VLC: msvcrt's data exports, and a WASAPI argument split twice](2026-12-07-an-error-message-that-crashed-vlc.md) (#158)
 - [Two DLLs at one base, and the two answers that made Firefox's installer pick 32-bit](2026-12-07-two-dlls-at-one-base.md) (#146, #153)
 - [A signature read backwards: CryptoAPI's byte order and Firefox's update check](2026-12-07-a-signature-read-backwards.md) (#148, #157)
 - [GLSL on a Direct3D shader interpreter: OpenGL 2.1 and 3.3 core without a second shader engine](2026-12-07-glsl-on-a-direct3d-shader-interpreter.md) (#65)
