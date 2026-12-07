@@ -7,7 +7,7 @@ use crate::platform::prelude::*;
 
 use super::{
     decode::{file, op, Operand, Program},
-    Bindings, Invocation, Shader,
+    Bindings, Derivatives, Invocation, Lod, Shader,
 };
 
 /// Instructions one run may take before it is taken for a runaway loop.
@@ -132,7 +132,13 @@ impl Machine<'_> {
         let last = o.dims.saturating_sub(1) as usize;
         match o.file {
             file::TEMP => self.inv.temps.get(self.relative_index(o, 0) as usize).copied().unwrap_or_default(),
+            file::INPUT if o.dims == 2 => {
+                // A geometry shader's v[vertex][register].
+                let index = self.relative_index(o, 0) as usize * self.inv.vertex_stride + self.relative_index(o, 1) as usize;
+                self.inv.inputs.get(index).copied().unwrap_or_default()
+            }
             file::INPUT => self.inv.inputs.get(self.relative_index(o, last) as usize).copied().unwrap_or_default(),
+            file::INPUT_PRIMITIVEID => [self.inv.primitive_id, 0, 0, 0],
             file::OUTPUT => self.inv.outputs.get(self.relative_index(o, 0) as usize).copied().unwrap_or_default(),
             file::INDEXABLE_TEMP => self
                 .inv
@@ -245,9 +251,16 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
     invocation.discarded = false;
     invocation.depth = None;
     invocation.calls.clear();
+    invocation.emitted.clear();
+    match &mut invocation.derivatives {
+        Derivatives::Record(values) => values.clear(),
+        Derivatives::Use { at, .. } => *at = 0,
+        Derivatives::Off => {}
+    }
     for o in invocation.outputs.iter_mut() {
         *o = [0; 4];
     }
+    let limit = if shader.stage == super::Stage::Geometry { shader.max_output_vertices().clamp(1, 1024) as usize } else { 0 };
     let mut m = Machine { program, inv: invocation, bindings };
     let mut pc = 0usize;
     let mut steps = 0u32;
@@ -313,9 +326,15 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
                 });
                 m.write(&ops[0], v, sat);
             }
-            // Each pixel runs alone: no neighbours to difference with.
+            // Differences with the neighbours' runs (coarse and fine
+            // alike: each pixel's own row and column of its quad).
             op::DERIV_RTX | op::DERIV_RTY | op::DERIV_RTX_COARSE | op::DERIV_RTX_FINE | op::DERIV_RTY_COARSE
-            | op::DERIV_RTY_FINE => m.write(&ops[0], [0; 4], sat),
+            | op::DERIV_RTY_FINE => {
+                let value = m.srcf(&ops[1]);
+                let (ddx, ddy) = m.inv.derivatives.at(value);
+                let along_x = matches!(opcode, op::DERIV_RTX | op::DERIV_RTX_COARSE | op::DERIV_RTX_FINE);
+                m.write(&ops[0], if along_x { ddx } else { ddy }.map(b), sat);
+            }
             op::SINCOS => {
                 let x = m.srcf(&ops[2]);
                 m.write(&ops[0], x.map(|x| b(x.sin())), sat);
@@ -506,14 +525,23 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
                 let (resource, sampler) = (&ops[2], &ops[3]);
                 let extra = ops.get(4).map(|o| m.srcf(o)[0]).unwrap_or(0.0);
                 let offset = ins.offset.map(i32::from);
-                let (lod, bias, compare) = match opcode {
-                    op::SAMPLE_L => (Some(extra), 0.0, None),
-                    op::SAMPLE_B => (None, extra, None),
-                    op::SAMPLE_C => (None, 0.0, Some(extra)),
-                    op::SAMPLE_C_LZ => (Some(0.0), 0.0, Some(extra)),
-                    _ => (None, 0.0, None),
+                let implicit = |m: &mut Machine, bias: f32| {
+                    let (ddx, ddy) = m.inv.derivatives.at(coord);
+                    Lod::Gradient { ddx, ddy, bias }
                 };
-                let texel = m.bindings.sample(resource.index[0], sampler.index[0], coord, lod, bias, compare, offset);
+                let (lod, compare) = match opcode {
+                    op::SAMPLE_L => (Lod::Level(extra), None),
+                    op::SAMPLE_B => (implicit(&mut m, extra), None),
+                    op::SAMPLE_C => (implicit(&mut m, 0.0), Some(extra)),
+                    op::SAMPLE_C_LZ => (Lod::Level(0.0), Some(extra)),
+                    op::SAMPLE_D => {
+                        let ddx = ops.get(4).map(|o| m.srcf(o)).unwrap_or_default();
+                        let ddy = ops.get(5).map(|o| m.srcf(o)).unwrap_or_default();
+                        (Lod::Gradient { ddx, ddy, bias: 0.0 }, None)
+                    }
+                    _ => (implicit(&mut m, 0.0), None),
+                };
+                let texel = m.bindings.sample(resource.index[0], sampler.index[0], coord, lod, compare, offset);
                 m.write(&ops[0], Machine::texel(resource, texel.map(b)), sat);
             }
             op::LD | op::LD_MS => {
@@ -538,6 +566,29 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
                 m.write(&ops[0], [width; 4], false);
             }
             op::SAMPLE_INFO | op::LOD => m.write(&ops[0], [0; 4], false),
+            // ── The geometry stage ────────────────────────────────────
+            op::EMIT | op::EMITTHENCUT | op::CUT | op::EMIT_STREAM | op::CUT_STREAM | op::EMITTHENCUT_STREAM => {
+                // Stream 0 only (rasterized); other streams' output is
+                // dropped.
+                let stream = if matches!(opcode, op::EMIT_STREAM | op::CUT_STREAM | op::EMITTHENCUT_STREAM) {
+                    ops.first().map_or(0, |o| o.index[0])
+                } else {
+                    0
+                };
+                if stream != 0 {
+                    continue;
+                }
+                if matches!(opcode, op::EMIT | op::EMITTHENCUT | op::EMIT_STREAM | op::EMITTHENCUT_STREAM) {
+                    let emitted = m.inv.emitted.iter().filter(|v| v.is_some()).count();
+                    if emitted < limit {
+                        let vertex = m.inv.outputs.clone();
+                        m.inv.emitted.push(Some(vertex));
+                    }
+                }
+                if matches!(opcode, op::CUT | op::EMITTHENCUT | op::CUT_STREAM | op::EMITTHENCUT_STREAM) {
+                    m.inv.emitted.push(None);
+                }
+            }
             // One sample per pixel: the attribute as interpolated.
             op::EVAL_SNAPPED | op::EVAL_SAMPLE_INDEX | op::EVAL_CENTROID => {
                 let v = m.src(&ops[1], false);

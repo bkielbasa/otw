@@ -100,6 +100,9 @@ pub mod op {
     pub const DCL_RESOURCE: u16 = 88;
     pub const DCL_CONSTANT_BUFFER: u16 = 89;
     pub const DCL_SAMPLER: u16 = 90;
+    pub const DCL_GS_OUTPUT_PRIMITIVE_TOPOLOGY: u16 = 92;
+    pub const DCL_GS_INPUT_PRIMITIVE: u16 = 93;
+    pub const DCL_MAX_OUTPUT_VERTEX_COUNT: u16 = 94;
     pub const DCL_INPUT: u16 = 95;
     pub const DCL_INPUT_SGV: u16 = 96;
     pub const DCL_INPUT_SIV: u16 = 97;
@@ -117,6 +120,9 @@ pub mod op {
     pub const SAMPLE_POS: u16 = 110;
     pub const SAMPLE_INFO: u16 = 111;
     pub const HS_DECLS: u16 = 113;
+    pub const EMIT_STREAM: u16 = 117;
+    pub const CUT_STREAM: u16 = 118;
+    pub const EMITTHENCUT_STREAM: u16 = 119;
     pub const BUFINFO: u16 = 121;
     pub const DERIV_RTX_COARSE: u16 = 122;
     pub const DERIV_RTX_FINE: u16 = 123;
@@ -165,6 +171,7 @@ pub mod file {
     pub const IMMEDIATE_CONSTANT_BUFFER: u8 = 9;
     pub const LABEL: u8 = 10;
     pub const INPUT_PRIMITIVEID: u8 = 11;
+    pub const STREAM: u8 = 16;
     pub const OUTPUT_DEPTH: u8 = 12;
     pub const NULL: u8 = 13;
     pub const OUTPUT_COVERAGE_MASK: u8 = 15;
@@ -244,6 +251,13 @@ pub struct Program {
     pub samplers: Vec<u32>,
     pub writes_depth: bool,
     pub uses_discard: bool,
+    /// deriv_rt*, or a sample with an implicit level of detail.
+    pub uses_derivatives: bool,
+    /// A geometry shader's declarations: input primitive, output topology,
+    /// most vertices emitted.
+    pub input_primitive: u32,
+    pub output_topology: u32,
+    pub max_output_vertices: u32,
 }
 
 struct Cursor<'a> {
@@ -346,8 +360,16 @@ fn operand(cursor: &mut Cursor) -> Result<Operand, String> {
 
 /// Whether the interpreter runs an opcode.
 pub fn executable(opcode: u16) -> bool {
-    matches!(opcode, 0..=87 | op::LOD | op::SAMPLE_INFO | op::BUFINFO | op::DERIV_RTX_COARSE..=op::SWAPC | op::EVAL_SNAPPED..=op::EVAL_CENTROID)
-        && !matches!(opcode, op::CUT | op::EMIT | op::EMITTHENCUT)
+    matches!(
+        opcode,
+        0..=87
+            | op::LOD
+            | op::SAMPLE_INFO
+            | op::BUFINFO
+            | op::EMIT_STREAM..=op::EMITTHENCUT_STREAM
+            | op::DERIV_RTX_COARSE..=op::SWAPC
+            | op::EVAL_SNAPPED..=op::EVAL_CENTROID
+    )
 }
 
 /// The register an operand names, for declarations.
@@ -425,6 +447,12 @@ impl Program {
             if opcode == op::DISCARD {
                 program.uses_discard = true;
             }
+            if matches!(
+                opcode,
+                op::DERIV_RTX | op::DERIV_RTY | op::DERIV_RTX_COARSE..=op::DERIV_RTY_FINE | op::SAMPLE | op::SAMPLE_C | op::SAMPLE_B | op::LOD
+            ) {
+                program.uses_derivatives = true;
+            }
             if opcode == op::LABEL {
                 let label = program.operands.get(instruction.first as usize).map_or(0, |o| o.index[0]) as usize;
                 if program.labels.len() <= label {
@@ -475,7 +503,10 @@ impl Program {
                 let operand = operand(cursor)?;
                 self.samplers.push(register(&operand));
             }
-            op::DCL_CONSTANT_BUFFER | op::DCL_GLOBAL_FLAGS | 91..=94 | 107 | 112 | 143..=154 | op::DCL_THREAD_GROUP..=162
+            op::DCL_GS_INPUT_PRIMITIVE => self.input_primitive = (token >> 11) & 0x3F,
+            op::DCL_GS_OUTPUT_PRIMITIVE_TOPOLOGY => self.output_topology = (token >> 11) & 0x7F,
+            op::DCL_MAX_OUTPUT_VERTEX_COUNT => self.max_output_vertices = cursor.next()?,
+            op::DCL_CONSTANT_BUFFER | op::DCL_GLOBAL_FLAGS | 91 | 107 | 112 | 143..=154 | op::DCL_THREAD_GROUP..=162
             | op::DCL_GS_INSTANCE_COUNT => {}
             _ => return Ok(false),
         }

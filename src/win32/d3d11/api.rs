@@ -1,6 +1,12 @@
-//! Direct3D 11 and DXGI for 64-bit programs: the exported functions
-//! (D3D11CreateDevice, D3D11CreateDeviceAndSwapChain, CreateDXGIFactory*)
-//! and every method of the objects they hand out. The device is a
+//! Direct3D 11 and DXGI for 64-bit and 32-bit programs: the exported
+//! functions (D3D11CreateDevice, D3D11CreateDeviceAndSwapChain,
+//! CreateDXGIFactory*) and every method of the objects they hand out.
+//! A 32-bit program's objects have vtables of 4-byte entries, its
+//! methods pop their stack slots (stdcall, `com::arg_count`), and the
+//! structures with pointers in them (D3D11_SUBRESOURCE_DATA,
+//! D3D11_INPUT_ELEMENT_DESC, D3D11_MAPPED_SUBRESOURCE, DXGI_SWAP_CHAIN_DESC,
+//! DXGI_ADAPTER_DESC, DXGI_OUTPUT_DESC, arrays of interface pointers) are
+//! laid out with 4-byte pointers. The device is a
 //! software one, as Windows' WARP: "Microsoft Basic Render Driver",
 //! feature level 11_0. Structures are read from the program's memory into
 //! the pipeline's (`pipeline`); Present draws the back buffer into the
@@ -13,6 +19,7 @@ use crate::platform::prelude::*;
 
 use std::{collections::HashMap, rc::Rc};
 
+use super::bc;
 use super::com::{self, guid_bytes, Kind};
 use super::dxbc::Shader;
 use super::format;
@@ -133,7 +140,7 @@ fn disabled() -> bool {
     std::env::var_os("OTW_NO_D3D11").is_some()
 }
 
-/// The DLLs and names served here (64-bit programs).
+/// The DLLs and names served here.
 pub fn handles(dll: &str, name: &str) -> bool {
     let dll = dll.rsplit(['\\', '/']).next().unwrap_or(dll).to_ascii_lowercase();
     let dll = dll.strip_suffix(".dll").unwrap_or(&dll);
@@ -151,6 +158,25 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
+/// The stack slots a 32-bit program's call pops, `this` included.
+pub fn arg_count32(name: &str) -> Option<usize> {
+    Some(match name {
+        "D3D11CreateDevice" => 10,
+        "D3D11CreateDeviceAndSwapChain" => 12,
+        "CreateDXGIFactory" | "CreateDXGIFactory1" => 2,
+        "CreateDXGIFactory2" | "DXGIGetDebugInterface1" => 3,
+        _ => {
+            let (kind, method) = name.strip_prefix("D3D_")?.split_once('_')?;
+            1 + com::arg_count(com::kind_named(kind)?, method)?
+        }
+    })
+}
+
+/// The program's pointer size (8 for 64-bit programs, 4 for 32-bit ones).
+fn ptr(memory: &dyn GuestMemory) -> u32 {
+    memory.ptr_size()
+}
+
 // ── Objects ─────────────────────────────────────────────────────────────
 
 fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
@@ -158,9 +184,10 @@ fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
         return table;
     }
     let names: Vec<String> = com::UNKNOWN.iter().copied().chain(com::methods(kind)).map(|m| format!("{}{m}", com::prefix(kind))).collect();
-    let table = ctx.shared.borrow_mut().heap.alloc(8 * names.len() as u32).unwrap_or(0);
+    let size = ptr(memory);
+    let table = ctx.shared.borrow_mut().heap.alloc(size * names.len() as u32).unwrap_or(0);
     for (index, name) in names.iter().enumerate() {
-        let _ = memory.write_u64(table + 8 * index as u32, ctx.builtin_proc(name) as u64);
+        let _ = memory.write_ptr(table + size * index as u32, u64::from(ctx.builtin_proc(name)));
     }
     ctx.shared.borrow_mut().d3d11.vtables.insert(kind, table);
     table
@@ -169,8 +196,8 @@ fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
 fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Object) -> u32 {
     let table = vtable(ctx, memory, object.kind());
     let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
-    let _ = memory.write_u64(va, table as u64);
-    let _ = memory.write_u64(va + 8, 0);
+    let _ = memory.write_bytes(va, &[0; 16]);
+    let _ = memory.write_ptr(va, u64::from(table));
     ctx.shared.borrow_mut().d3d11.objects.insert(va, (object, 1));
     va
 }
@@ -187,8 +214,12 @@ fn add_ref(ctx: &ApiContext, va: u32) {
 
 fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u32) {
     if at != 0 {
-        let _ = memory.write_u64(at, value as u64);
+        let _ = memory.write_ptr(at, u64::from(value));
     }
+}
+
+fn get_ptr(memory: &mut dyn GuestMemory, at: u32) -> u32 {
+    memory.read_ptr(at).unwrap_or(0) as u32
 }
 
 /// Hand out an object (with a reference) through `out`.
@@ -298,18 +329,21 @@ fn cstr(memory: &mut dyn GuestMemory, at: u32) -> String {
     String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
 }
 
-/// D3D11_SUBRESOURCE_DATA entries: (pointer, row pitch, slice pitch).
+/// D3D11_SUBRESOURCE_DATA entries: (pointer, row pitch, slice pitch);
+/// 16 bytes each for a 64-bit program, 12 for a 32-bit one.
 fn initial_data(memory: &mut dyn GuestMemory, at: u32, index: u32) -> Option<(u32, u32, u32)> {
     if at == 0 {
         return None;
     }
-    let entry = at + index * 16;
-    Some((memory.read_u64(entry).unwrap_or(0) as u32, u32_at(memory, entry + 8), u32_at(memory, entry + 12)))
+    let p = ptr(memory);
+    let entry = at + index * (p + 8);
+    Some((get_ptr(memory, entry), u32_at(memory, entry + p), u32_at(memory, entry + p + 4)))
 }
 
-/// Copy rows of a subresource from the program (rows `pitch` apart).
+/// Copy rows of a subresource from the program (rows `pitch` apart; of
+/// a block-compressed texture, rows of blocks).
 fn upload(memory: &mut dyn GuestMemory, texture: &mut Texture, subresource: usize, mip: u32, from: u32, pitch: u32, slice_pitch: u32) {
-    let (w, h, d) = texture.mip_size(mip);
+    let (w, h, d) = texture.mip_elements(mip);
     let row = w as usize * texture.element_size();
     let pitch = if pitch == 0 { row as u32 } else { pitch };
     let slice_pitch = if slice_pitch == 0 { pitch * h } else { slice_pitch };
@@ -390,9 +424,10 @@ fn read_sampler(memory: &mut dyn GuestMemory, at: u32) -> (Sampler, Vec<u8>) {
 
 // ── Entry ───────────────────────────────────────────────────────────────
 
-/// Perform a call from a 64-bit program.
+/// Perform a call (`a`: x64 arguments, or a 32-bit caller's stack slots).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
-    let count = arg_count(name)?;
+    let wide = ptr(memory) == 8;
+    let count = if wide { arg_count(name)? } else { arg_count32(name)? };
     let value = if let Some(method) = name.strip_prefix("D3D_") {
         let (kind, method) = method.split_once('_')?;
         let kind = com::kind_named(kind)?;
@@ -409,7 +444,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if trace() {
         eprintln!("[d3d]   = {value:#x}");
     }
-    Some(ApiOutcome::wide(value, count))
+    Some(if wide { ApiOutcome::wide(value, count) } else { ApiOutcome::new(value as u32, count) })
 }
 
 fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> u64 {
@@ -460,8 +495,8 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             }
             let (device, context) = create_device(ctx, memory, p(3));
             if with_swap_chain && p(8) != 0 {
-                let desc = bytes(memory, p(7), 72);
-                let hr = create_swap_chain(ctx, memory, device, &desc, false, p(8));
+                let desc = swap_chain_desc(memory, p(7));
+                let hr = create_swap_chain(ctx, memory, device, desc, p(8));
                 if hr != S_OK {
                     return hr;
                 }
@@ -633,6 +668,11 @@ fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32
 fn format_support(format: u32) -> u32 {
     if !format::is_known(format) {
         return 0;
+    }
+    if bc::is_compressed(format) {
+        // TEXTURE2D, 3D, CUBE, SHADER_LOAD, SHADER_SAMPLE, MIP,
+        // CPU_LOCKABLE: sampled, never rendered to.
+        return 0x20 | 0x40 | 0x80 | 0x100 | 0x200 | 0x1000 | 0x20000;
     }
     let depth = matches!(format, format::D32_FLOAT | format::D24_UNORM_S8_UINT | format::D16_UNORM);
     if depth {
@@ -844,10 +884,10 @@ fn create_shader(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, cod
     let shader = match Shader::parse(&bytecode) {
         Ok(shader) => Some(Rc::new(shader)),
         Err(error) => {
-            if trace() || matches!(kind, Kind::VertexShader | Kind::PixelShader) {
+            if trace() || matches!(kind, Kind::VertexShader | Kind::PixelShader | Kind::GeometryShader) {
                 eprintln!("[d3d] Create{kind:?}: {error}");
             }
-            if matches!(kind, Kind::VertexShader | Kind::PixelShader) {
+            if matches!(kind, Kind::VertexShader | Kind::PixelShader | Kind::GeometryShader) {
                 put_ptr(memory, out, 0);
                 return E_INVALIDARG;
             }
@@ -905,17 +945,21 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
         "CreateDepthStencilView" => create_view(ctx, memory, Kind::DepthStencilView, p(1), p(2), p(3)),
         "CreateUnorderedAccessView" => create_view(ctx, memory, Kind::UnorderedAccessView, p(1), p(2), p(3)),
         "CreateInputLayout" => {
-            // (descs, count, VS bytecode, length, &layout); x64
-            // D3D11_INPUT_ELEMENT_DESC is 32 bytes.
+            // (descs, count, VS bytecode, length, &layout);
+            // D3D11_INPUT_ELEMENT_DESC is the semantic's name (a pointer)
+            // and six UINTs: 32 bytes for a 64-bit program, 28 for a
+            // 32-bit one.
             let (descs, count, out) = (p(1), p(2), p(5));
             let mut elements: Vec<InputElement> = Vec::new();
             let mut next_offset: HashMap<u32, u32> = HashMap::new();
+            let size = ptr(memory);
             for i in 0..count.min(32) {
-                let at = descs + i * 32;
-                let name_at = memory.read_u64(at).unwrap_or(0) as u32;
+                let at = descs + i * (size + 24);
+                let name_at = get_ptr(memory, at);
                 let name = cstr(memory, name_at);
+                let field = |memory: &mut dyn GuestMemory, n: u32| u32_at(memory, at + size + 4 * n);
                 let (index, format, slot, offset, class, step) =
-                    (u32_at(memory, at + 8), u32_at(memory, at + 12), u32_at(memory, at + 16), u32_at(memory, at + 20), u32_at(memory, at + 24), u32_at(memory, at + 28));
+                    (field(memory, 0), field(memory, 1), field(memory, 2), field(memory, 3), field(memory, 4), field(memory, 5));
                 let offset = if offset == u32::MAX { next_offset.get(&slot).copied().unwrap_or(0) } else { offset };
                 next_offset.insert(slot, offset + format::size(format).unwrap_or(4));
                 elements.push(InputElement { name, index, format, slot, offset, per_instance: class == 1, step_rate: step });
@@ -1062,7 +1106,8 @@ fn recalled(ctx: &ApiContext, context: u32, slot: &'static str, index: u32) -> u
 
 /// Pointers in an array (ppViews...).
 fn pointers(memory: &mut dyn GuestMemory, at: u32, count: u32) -> Vec<u32> {
-    (0..count.min(128)).map(|i| if at == 0 { 0 } else { memory.read_u64(at + i * 8).unwrap_or(0) as u32 }).collect()
+    let size = ptr(memory);
+    (0..count.min(128)).map(|i| if at == 0 { 0 } else { get_ptr(memory, at + i * size) }).collect()
 }
 
 fn view_of(ctx: &ApiContext, va: u32) -> Option<View> {
@@ -1074,9 +1119,10 @@ fn view_of(ctx: &ApiContext, va: u32) -> Option<View> {
 
 /// The Get* methods: what was set, with references.
 fn get_bound(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, slot: &'static str, start: u32, count: u32, out: u32) {
+    let size = ptr(memory);
     for i in 0..count.min(128) {
         let va = recalled(ctx, context, slot, start + i);
-        give(ctx, memory, out + i * 8, va);
+        give(ctx, memory, out + i * size, va);
     }
 }
 
@@ -1084,7 +1130,8 @@ fn set_stage(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, metho
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
     let stage_name = &method[..2];
     let what = &method[5..];
-    // Only the vertex and pixel stages draw; the others are remembered.
+    // The vertex, geometry and pixel stages draw; the others are
+    // remembered.
     let (start, count, at) = (p(1), p(2), p(3));
     let slot: &'static str = match (stage_name, what) {
         ("VS", "ConstantBuffers") => "VSConstantBuffers",
@@ -1119,6 +1166,7 @@ fn set_stage(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, metho
     with_pipeline(ctx, context, |pl| {
         let stage = match stage_name {
             "VS" => &mut pl.vs,
+            "GS" => &mut pl.gs,
             "PS" => &mut pl.ps,
             _ => return,
         };
@@ -1168,7 +1216,7 @@ fn map(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subreso
             Some(Data::Texture(t)) => {
                 let (mip, _) = t.split(subresource);
                 let row = t.row_pitch(mip) as u32;
-                let (_, h, _) = t.mip_size(mip);
+                let (_, h, _) = t.mip_elements(mip);
                 (t.data.get(subresource as usize).cloned().unwrap_or_default(), row, row * h)
             }
             None => return E_INVALIDARG,
@@ -1189,9 +1237,11 @@ fn map(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subreso
     };
     let _ = memory.write_bytes(va, &contents);
     if out != 0 {
-        let _ = memory.write_u64(out, va as u64);
-        let _ = memory.write_u32(out + 8, row);
-        let _ = memory.write_u32(out + 12, depth);
+        // D3D11_MAPPED_SUBRESOURCE: pData, RowPitch, DepthPitch.
+        let p = ptr(memory);
+        let _ = memory.write_ptr(out, u64::from(va));
+        let _ = memory.write_u32(out + p, row);
+        let _ = memory.write_u32(out + p + 4, depth);
     }
     S_OK
 }
@@ -1240,8 +1290,12 @@ fn update_subresource(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
         }
         Data::Texture(texture) => {
             let (mip, _) = texture.split(subresource);
-            let (w, h, d) = texture.mip_size(mip);
-            let [left, top, front, right, bottom, back] = region.unwrap_or([0, 0, 0, w, h, d]);
+            // In elements: a block-compressed texture's box is in texels,
+            // its rows are rows of blocks.
+            let (w, h, d) = texture.mip_elements(mip);
+            let b = texture.block();
+            let [left, top, front, right, bottom, back] =
+                region.map_or([0, 0, 0, w, h, d], |r| [r[0] / b, r[1] / b, r[2], r[3].div_ceil(b), r[4].div_ceil(b), r[5]]);
             let size = texture.element_size();
             let row = (right.saturating_sub(left)) as usize * size;
             let pitch = if pitch == 0 { row as u32 } else { pitch };
@@ -1278,13 +1332,17 @@ fn copy_region(ctx: &ApiContext, dst: u32, dst_sub: u32, at: [u32; 3], src: u32,
         (Data::Texture(to), Data::Texture(from)) => {
             let (src_mip, _) = from.split(src_sub);
             let (dst_mip, _) = to.split(dst_sub);
-            let (w, h, d) = from.mip_size(src_mip);
-            let [left, top, front, right, bottom, back] = region.unwrap_or([0, 0, 0, w, h, d]);
+            // In elements (blocks of a block-compressed texture).
+            let (w, h, d) = from.mip_elements(src_mip);
+            let b = from.block();
+            let [left, top, front, right, bottom, back] =
+                region.map_or([0, 0, 0, w, h, d], |r| [r[0] / b, r[1] / b, r[2], r[3].div_ceil(b), r[4].div_ceil(b), r[5]]);
+            let at = [at[0] / b, at[1] / b, at[2]];
             let size = from.element_size();
-            if size != to.element_size() {
+            if size != to.element_size() || b != to.block() {
                 return;
             }
-            let (tw, th, td) = to.mip_size(dst_mip);
+            let (tw, th, td) = to.mip_elements(dst_mip);
             let Some(from_data) = from.data.get(src_sub as usize) else { return };
             for z in front..back.min(d) {
                 for y in top..bottom.min(h) {
@@ -1309,7 +1367,9 @@ fn copy_region(ctx: &ApiContext, dst: u32, dst_sub: u32, at: [u32; 3], src: u32,
 /// GenerateMips: each level the average of the one above (2D).
 fn generate_mips(ctx: &ApiContext, view: &View) {
     let mut shared = ctx.shared.borrow_mut();
-    let Some(texture) = shared.d3d11.resources.get_mut(&view.resource).and_then(Resource::texture_mut) else { return };
+    let Some(texture) = shared.d3d11.resources.get_mut(&view.resource).and_then(Resource::texture_mut).filter(|t| !t.is_compressed()) else {
+        return;
+    };
     let format = view.format_of(texture);
     let size = texture.element_size();
     for slice in 0..texture.array {
@@ -1368,11 +1428,12 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
                 Some(Object::Shader(_, shader)) => shader,
                 _ => None,
             };
-            if method == "GSSetShader" && va != 0 && trace() {
-                eprintln!("[d3d] geometry shaders are not run");
+            if matches!(&method[..2], "HS" | "DS" | "CS") && va != 0 && trace() {
+                eprintln!("[d3d] {method}: hull, domain and compute shaders are not run");
             }
             with_pipeline(ctx, c, |pl| match &method[..2] {
                 "VS" => pl.vs.shader = shader,
+                "GS" => pl.gs.shader = shader,
                 "PS" => pl.ps.shader = shader,
                 _ => {}
             });
@@ -1583,11 +1644,15 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             0
         }
         "ClearDepthStencilView" => {
-            // (this, view, flags, depth (XMM3 on x64, S0 on ARM64), stencil)
+            // (this, view, flags, depth (XMM3 on x64, S0 on ARM64, a
+            // stack slot for a 32-bit program), stencil)
             let Some(view) = view_of(ctx, p(1)) else { return 0 };
             let arm64 = memory.is_arm64();
-            let depth = f32::from_bits(memory.xmm(if arm64 { 0 } else { 3 }) as u32);
-            let stencil = p(if arm64 { 3 } else { 4 }) as u8;
+            let (depth, stencil) = if ptr(memory) == 4 {
+                (f32::from_bits(p(3)), p(4) as u8)
+            } else {
+                (f32::from_bits(memory.xmm(if arm64 { 0 } else { 3 }) as u32), p(if arm64 { 3 } else { 4 }) as u8)
+            };
             let mut shared = ctx.shared.borrow_mut();
             pipeline::clear_depth_stencil(&mut shared.d3d11.resources, &view, p(2), depth, stencil);
             0
@@ -1634,8 +1699,9 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
         }
         "HSGetConstantBuffers" | "DSGetConstantBuffers" | "CSGetConstantBuffers" | "HSGetShaderResources" | "DSGetShaderResources"
         | "CSGetShaderResources" | "HSGetSamplers" | "DSGetSamplers" | "CSGetSamplers" | "CSGetUnorderedAccessViews" => {
+            let size = ptr(memory);
             for i in 0..p(2).min(128) {
-                put_ptr(memory, p(3) + i * 8, 0);
+                put_ptr(memory, p(3) + i * size, 0);
             }
             0
         }
@@ -1649,7 +1715,8 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             let bound = with_pipeline(ctx, c, |pl| pl.vertex_buffers).unwrap_or_default();
             for i in 0..count {
                 let va = recalled(ctx, c, "VertexBuffers", start + i);
-                give(ctx, memory, p(3) + i * 8, va);
+                let size = ptr(memory);
+                give(ctx, memory, p(3) + i * size, va);
                 let vb = bound.get((start + i) as usize).copied().flatten().unwrap_or_default();
                 if p(4) != 0 {
                     let _ = memory.write_u32(p(4) + i * 4, vb.stride);
@@ -1678,9 +1745,10 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             0
         }
         "OMGetRenderTargets" | "OMGetRenderTargetsAndUnorderedAccessViews" => {
+            let size = ptr(memory);
             for i in 0..p(1).min(8) {
                 let va = recalled(ctx, c, "RenderTargets", i);
-                give(ctx, memory, p(2) + i * 8, va);
+                give(ctx, memory, p(2) + i * size, va);
             }
             let dsv = recalled(ctx, c, "DepthStencil", 0);
             give(ctx, memory, p(3), dsv);
@@ -1764,22 +1832,28 @@ fn write_wide(memory: &mut dyn GuestMemory, at: u32, text: &str, capacity: usize
     let _ = memory.write_bytes(at, &bytes);
 }
 
-/// DXGI_ADAPTER_DESC(1/2) of the software adapter.
+/// DXGI_ADAPTER_DESC(1/2) of the software adapter: its three memory
+/// sizes are SIZE_Ts (8 bytes for a 64-bit program, 4 for a 32-bit one).
 fn adapter_desc(memory: &mut dyn GuestMemory, at: u32, version: u32) {
+    let p = ptr(memory);
+    // After the description, the IDs (16 bytes), the sizes and the LUID.
+    let sizes = 272;
+    let luid = sizes + 3 * p;
+    let flags = luid + 8;
     let size = match version {
-        0 => 304,
-        1 => 312,
-        _ => 328,
+        0 => flags,
+        1 => flags + 4,
+        _ => flags + 12,
     };
-    let _ = memory.write_bytes(at, &vec![0u8; size]);
+    let size = size.next_multiple_of(p);
+    let _ = memory.write_bytes(at, &vec![0u8; size as usize]);
     write_wide(memory, at, "Microsoft Basic Render Driver", 128);
     let _ = memory.write_u32(at + 256, 0x1414); // vendor: Microsoft
     let _ = memory.write_u32(at + 260, 0x8C); // device: Basic Render Driver
-    let _ = memory.write_u64(at + 280, 0);
-    let _ = memory.write_u64(at + 288, 256 << 20); // shared system memory
-    let _ = memory.write_u32(at + 296, 0x4F54_57); // LUID
+    let _ = memory.write_ptr(at + sizes + 2 * p, 256 << 20); // shared system memory
+    let _ = memory.write_u32(at + luid, 0x4F54_57); // LUID
     if version >= 1 {
-        let _ = memory.write_u32(at + 304, 2); // DXGI_ADAPTER_FLAG_SOFTWARE
+        let _ = memory.write_u32(at + flags, 2); // DXGI_ADAPTER_FLAG_SOFTWARE
     }
 }
 
@@ -1821,14 +1895,18 @@ fn back_buffer(ctx: &ApiContext, memory: &mut dyn GuestMemory, width: u32, heigh
     new_object(ctx, memory, Object::Resource { kind: Kind::Texture2D, id, desc })
 }
 
-/// A swap chain for a window, from DXGI_SWAP_CHAIN_DESC (or, `one`,
-/// DXGI_SWAP_CHAIN_DESC1 with the window given apart).
-fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc: &[u8], one: bool, out: u32) -> u64 {
-    let (width, height, format, count, hwnd) = if one {
-        (le32(desc, 0), le32(desc, 4), le32(desc, 8), le32(desc, 28), le32(desc, 48))
-    } else {
-        (le32(desc, 0), le32(desc, 4), le32(desc, 16), le32(desc, 44), le32(desc, 48))
-    };
+/// DXGI_SWAP_CHAIN_DESC: width, height, format, buffer count and window
+/// (BufferDesc 28 bytes, SampleDesc 8, BufferUsage, BufferCount at 40,
+/// then OutputWindow: at 48 for a 64-bit program, 44 for a 32-bit one).
+fn swap_chain_desc(memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u32, u32, u32) {
+    let desc = bytes(memory, at, 72);
+    let hwnd = if ptr(memory) == 8 { le32(&desc, 48) } else { le32(&desc, 44) };
+    (le32(&desc, 0), le32(&desc, 4), le32(&desc, 16), le32(&desc, 40), hwnd)
+}
+
+/// A swap chain for a window: (width, height, format, buffer count, window).
+fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc: (u32, u32, u32, u32, u32), out: u32) -> u64 {
+    let (width, height, format, count, hwnd) = desc;
     let format = if format::is_known(format) { format } else { format::B8G8R8A8_UNORM };
     let (cw, ch) = client_size(ctx, hwnd);
     let (width, height) = (if width == 0 { cw } else { width }, if height == 0 { ch } else { height });
@@ -1895,16 +1973,16 @@ fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str
         (Kind::Factory, "CreateSwapChain") => {
             // (device, desc, &swap chain)
             let Some(device) = device_of(ctx, p(1)) else { return E_INVALIDARG };
-            let desc = bytes(memory, p(2), 72);
-            create_swap_chain(ctx, memory, device, &desc, false, p(3))
+            let desc = swap_chain_desc(memory, p(2));
+            create_swap_chain(ctx, memory, device, desc, p(3))
         }
         (Kind::Factory, "CreateSwapChainForHwnd") => {
             // (device, hwnd, desc1, fullscreen desc, output, &swap chain)
             let Some(device) = device_of(ctx, p(1)) else { return E_INVALIDARG };
-            let mut desc = bytes(memory, p(3), 48);
-            desc.resize(52, 0);
-            desc[48..52].copy_from_slice(&p(2).to_le_bytes());
-            create_swap_chain(ctx, memory, device, &desc, true, p(6))
+            // DXGI_SWAP_CHAIN_DESC1: width, height, format, stereo,
+            // samples (2), usage, buffer count, ...
+            let desc = bytes(memory, p(3), 48);
+            create_swap_chain(ctx, memory, device, (le32(&desc, 0), le32(&desc, 4), le32(&desc, 8), le32(&desc, 28), p(2)), p(6))
         }
         (Kind::Factory, "IsCurrent") => 1,
         (Kind::Factory, "IsWindowedStereoEnabled") => 0,
@@ -1937,12 +2015,14 @@ fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str
         (Kind::Adapter, "CheckInterfaceSupport") => DXGI_ERROR_UNSUPPORTED,
         (Kind::Output, "GetDesc") => {
             let (w, h) = screen(ctx);
-            let _ = memory.write_bytes(p(1), &[0u8; 96]);
+            // DXGI_OUTPUT_DESC: name, desktop rectangle, attached,
+            // rotation, then the HMONITOR (a pointer).
+            let _ = memory.write_bytes(p(1), &vec![0u8; 88 + ptr(memory) as usize]);
             write_wide(memory, p(1), "\\\\.\\DISPLAY1", 32);
             for (i, v) in [0, 0, w, h, 1, 1].iter().enumerate() {
                 let _ = memory.write_u32(p(1) + 64 + i as u32 * 4, *v);
             }
-            let _ = memory.write_u64(p(1) + 88, 0x0001_0001);
+            let _ = memory.write_ptr(p(1) + 88, 0x0001_0001);
             S_OK
         }
         (Kind::Output, "GetDisplayModeList") => {
@@ -2031,12 +2111,17 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
             S_OK
         }
         "GetDesc" => {
-            let mut desc = vec![0u8; 72];
+            // The window (and what follows it) at 48 for a 64-bit
+            // program, at 44 for a 32-bit one.
+            let wide = ptr(memory) == 8;
+            let mut desc = vec![0u8; if wide { 72 } else { 60 }];
             for (i, v) in [chain.width, chain.height, 60, 1, chain.format, 0, 0, 1, 0, 0x20, chain.count.max(1)].iter().enumerate() {
                 desc[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
             }
-            desc[48..56].copy_from_slice(&u64::from(chain.hwnd).to_le_bytes());
-            desc[56..60].copy_from_slice(&1u32.to_le_bytes()); // windowed
+            let window = if wide { 48 } else { 44 };
+            desc[window..window + 4].copy_from_slice(&chain.hwnd.to_le_bytes());
+            let windowed = window + ptr(memory) as usize;
+            desc[windowed..windowed + 4].copy_from_slice(&1u32.to_le_bytes());
             let _ = memory.write_bytes(p(1), &desc);
             S_OK
         }

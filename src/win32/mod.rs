@@ -1679,6 +1679,12 @@ impl SystemCalls for ApiContext {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return opengl::call(self, memory, text, &wide, false);
         }
+        // Direct3D 11 and DXGI (#66): their COM methods pop their own
+        // stack slots.
+        if let Some(text) = name.as_str().filter(|text| d3d11::handles(&dll, text)) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            return d3d11::call(self, memory, text, &wide);
+        }
         // The processes running (toolhelp, PSAPI, NtQuerySystemInformation).
         if let Some(text) = name.as_str().filter(|text| procs::api::arg_count(text).is_some()) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
@@ -2060,6 +2066,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     if let Some(text) = name.as_str().filter(|text| opengl::handles(dll, text)) {
         return opengl::arg_count(text, false);
+    }
+    if let Some(text) = name.as_str().filter(|text| d3d11::handles(dll, text)) {
+        return d3d11::arg_count32(text);
     }
     if let Some(count) = name.as_str().and_then(sandbox::arg_count) {
         return Some(count);

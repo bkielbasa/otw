@@ -328,6 +328,91 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
     }
 }
 
+/// A method's arguments after `this`, as a 32-bit caller pushes them:
+/// every argument of these interfaces is one stack slot (pointers,
+/// handles, UINTs, enums, BOOLs, and FLOATs by value).
+pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
+    Some(match method {
+        "QueryInterface" => 2,
+        "AddRef" | "Release" => 0,
+        "SetPrivateData" | "GetPrivateData" => 3,
+        "SetPrivateDataInterface" | "GetParent" => 2,
+        // IDXGIDeviceSubObject::GetDevice(riid, ppv); ID3D11DeviceChild's
+        // takes the device pointer only.
+        "GetDevice" => if kind == Kind::SwapChain { 2 } else { 1 },
+        // A resource's (dimension out); a context's has none.
+        "GetType" => if kind == Kind::Context { 0 } else { 1 },
+        "GetDesc" | "GetDesc1" | "GetDesc2" | "GetResource" => 1,
+        "GetDataSize" | "GetEvictionPriority" => 0,
+        "SetEvictionPriority" => 1,
+        "GetClassInstance" => 3,
+        "CreateClassInstance" => 6,
+        // IDXGIFactory(1, 2)
+        "EnumAdapters" | "EnumAdapters1" | "MakeWindowAssociation" | "CreateSoftwareAdapter" => 2,
+        "GetWindowAssociation" => 1,
+        "CreateSwapChain" => 3,
+        "IsCurrent" | "IsWindowedStereoEnabled" => 0,
+        "CreateSwapChainForHwnd" => 6,
+        "CreateSwapChainForCoreWindow" => 5,
+        "GetSharedResourceAdapterLuid" | "RegisterStereoStatusEvent" | "RegisterOcclusionStatusEvent" => 2,
+        "RegisterStereoStatusWindow" | "RegisterOcclusionStatusWindow" => 3,
+        "UnregisterStereoStatus" | "UnregisterOcclusionStatus" => 1,
+        "CreateSwapChainForComposition" => 4,
+        // IDXGIAdapter, IDXGIOutput, IDXGIDevice
+        "EnumOutputs" | "CheckInterfaceSupport" => 2,
+        "GetDisplayModeList" => 4,
+        "FindClosestMatchingMode" => 3,
+        "WaitForVBlank" | "ReleaseOwnership" => 0,
+        "TakeOwnership" => 2,
+        "GetGammaControlCapabilities" | "SetGammaControl" | "GetGammaControl" | "SetDisplaySurface" | "GetDisplaySurfaceData"
+        | "GetFrameStatistics" => 1,
+        "GetAdapter" | "SetGPUThreadPriority" | "GetGPUThreadPriority" | "SetMaximumFrameLatency" | "GetMaximumFrameLatency" => 1,
+        "CreateSurface" => 5,
+        "QueryResourceResidency" => 3,
+        // IDXGISwapChain(1)
+        "Present" | "SetFullscreenState" | "GetFullscreenState" | "GetCoreWindow" => 2,
+        "GetBuffer" | "Present1" => 3,
+        "ResizeBuffers" => 5,
+        "ResizeTarget" | "GetContainingOutput" | "GetLastPresentCount" | "GetFullscreenDesc" | "GetHwnd" | "GetRestrictToOutput"
+        | "SetBackgroundColor" | "GetBackgroundColor" | "SetRotation" | "GetRotation" => 1,
+        "IsTemporaryMonoSupported" => 0,
+        // ID3D11Device
+        "CreateBuffer" | "CreateTexture1D" | "CreateTexture2D" | "CreateTexture3D" | "CreateShaderResourceView"
+        | "CreateUnorderedAccessView" | "CreateRenderTargetView" | "CreateDepthStencilView" | "OpenSharedResource"
+        | "CheckMultisampleQualityLevels" | "CheckFeatureSupport" => 3,
+        "CreateInputLayout" => 5,
+        "CreateVertexShader" | "CreateGeometryShader" | "CreatePixelShader" | "CreateHullShader" | "CreateDomainShader"
+        | "CreateComputeShader" => 4,
+        "CreateGeometryShaderWithStreamOutput" | "CheckCounter" => 9,
+        "CreateClassLinkage" | "CheckCounterInfo" | "GetImmediateContext" | "SetExceptionMode" => 1,
+        "CreateBlendState" | "CreateDepthStencilState" | "CreateRasterizerState" | "CreateSamplerState" | "CreateQuery"
+        | "CreatePredicate" | "CreateCounter" | "CreateDeferredContext" | "CheckFormatSupport" => 2,
+        "GetFeatureLevel" | "GetCreationFlags" | "GetDeviceRemovedReason" | "GetExceptionMode" => 0,
+        // ID3D11DeviceContext
+        "DrawIndexed" | "IASetIndexBuffer" | "IAGetIndexBuffer" | "OMSetRenderTargets" | "OMGetRenderTargets"
+        | "OMSetBlendState" | "OMGetBlendState" | "SOSetTargets" | "Dispatch" | "CopyStructureCount" => 3,
+        "Draw" | "Unmap" | "SetPredication" | "GetPredication" | "OMSetDepthStencilState" | "OMGetDepthStencilState"
+        | "SOGetTargets" | "DrawIndexedInstancedIndirect" | "DrawInstancedIndirect" | "DispatchIndirect" | "RSSetViewports"
+        | "RSSetScissorRects" | "RSGetViewports" | "RSGetScissorRects" | "CopyResource" | "ClearRenderTargetView"
+        | "ClearUnorderedAccessViewUint" | "ClearUnorderedAccessViewFloat" | "SetResourceMinLOD" | "ExecuteCommandList"
+        | "FinishCommandList" => 2,
+        "Map" | "IASetVertexBuffers" | "IAGetVertexBuffers" | "DrawIndexedInstanced" | "ResolveSubresource" => 5,
+        "DrawInstanced" | "GetData" | "ClearDepthStencilView" | "CSSetUnorderedAccessViews" => 4,
+        "IASetInputLayout" | "IAGetInputLayout" | "IASetPrimitiveTopology" | "IAGetPrimitiveTopology" | "Begin" | "End"
+        | "RSSetState" | "RSGetState" | "GenerateMips" | "GetResourceMinLOD" => 1,
+        "OMSetRenderTargetsAndUnorderedAccessViews" => 7,
+        "OMGetRenderTargetsAndUnorderedAccessViews" => 6,
+        "DrawAuto" | "ClearState" | "Flush" | "GetContextFlags" => 0,
+        "CopySubresourceRegion" => 8,
+        "UpdateSubresource" => 6,
+        // The stages' Set/Get of shaders (shader, class instances, count),
+        // constant buffers, resources, samplers (start, count, array), and
+        // CSGetUnorderedAccessViews (start, count, array).
+        _ if method.len() > 2 && matches!(&method[..2], "VS" | "PS" | "GS" | "HS" | "DS" | "CS") => 3,
+        _ => return None,
+    })
+}
+
 pub const IUNKNOWN: &str = "00000000-0000-0000-c000-000000000046";
 pub const IDXGIOBJECT: &str = "aec22fb8-76f3-4639-9be0-28eb43a67a2e";
 pub const IDXGIDEVICE: &str = "54ec77fa-1377-44e6-8c32-88fd5f44c84c";
@@ -461,6 +546,28 @@ mod tests {
         assert_eq!(at(Kind::SwapChain, "Present"), 8);
         assert_eq!(at(Kind::SwapChain, "GetBuffer"), 9);
         assert_eq!(at(Kind::Factory, "CreateSwapChainForHwnd"), 15);
+    }
+
+    #[test]
+    fn every_method_has_its_32_bit_argument_count() {
+        for kind in KINDS {
+            for method in UNKNOWN.iter().copied().chain(methods(kind)) {
+                assert!(arg_count(kind, method).is_some(), "{kind:?}.{method}");
+            }
+        }
+        // The stack each call pops (stdcall), `this` not counted.
+        assert_eq!(arg_count(Kind::Context, "Draw"), Some(2));
+        assert_eq!(arg_count(Kind::Context, "DrawIndexed"), Some(3));
+        assert_eq!(arg_count(Kind::Context, "ClearDepthStencilView"), Some(4));
+        assert_eq!(arg_count(Kind::Context, "CopySubresourceRegion"), Some(8));
+        assert_eq!(arg_count(Kind::Context, "PSSetShaderResources"), Some(3));
+        assert_eq!(arg_count(Kind::Context, "CSSetUnorderedAccessViews"), Some(4));
+        assert_eq!(arg_count(Kind::Context, "GetType"), Some(0));
+        assert_eq!(arg_count(Kind::Texture2D, "GetType"), Some(1));
+        assert_eq!(arg_count(Kind::SwapChain, "GetDevice"), Some(2));
+        assert_eq!(arg_count(Kind::RenderTargetView, "GetDevice"), Some(1));
+        assert_eq!(arg_count(Kind::Device, "CreateInputLayout"), Some(5));
+        assert_eq!(arg_count(Kind::Factory, "CreateSwapChainForHwnd"), Some(6));
     }
 
     #[test]

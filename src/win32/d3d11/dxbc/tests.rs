@@ -5,7 +5,7 @@ use std::cell::Cell;
 
 use super::{
     exec::{f16_to_f32, f32_to_f16},
-    execute, Bindings, Invocation, Shader, Stage,
+    execute, Bindings, Invocation, Lod, Shader, Stage,
 };
 
 const VS_TRANSFORM: &[u8] = include_bytes!("testdata/vs_transform.dxbc");
@@ -15,6 +15,9 @@ const PS_INT: &[u8] = include_bytes!("testdata/ps_int.dxbc");
 const VS_INDEX: &[u8] = include_bytes!("testdata/vs_index.dxbc");
 const PS_MATH: &[u8] = include_bytes!("testdata/ps_math.dxbc");
 const PS_RESOURCES: &[u8] = include_bytes!("testdata/ps_resources.dxbc");
+const GS_QUAD: &[u8] = include_bytes!("testdata/gs_quad.dxbc");
+const PS_DERIV: &[u8] = include_bytes!("testdata/ps_deriv.dxbc");
+const PS_MIP: &[u8] = include_bytes!("testdata/ps_mip.dxbc");
 
 fn fb(v: [f32; 4]) -> [u32; 4] {
     v.map(f32::to_bits)
@@ -43,14 +46,14 @@ impl Bindings for Fake {
         self.constants.get(slot as usize).and_then(|c| c.get(index as usize)).copied().unwrap_or_default()
     }
 
-    fn sample(&self, texture: u32, sampler: u32, coord: [f32; 4], lod: Option<f32>, _bias: f32, compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
+    fn sample(&self, texture: u32, sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
         self.sampled.set(Some((texture, sampler)));
         if let Some(reference) = compare {
             return [reference * 10.0, 0.0, 0.0, 0.0];
         }
         match lod {
-            Some(lod) => [lod, 0.0, coord[0], coord[1]],
-            None => [coord[0], coord[1], 0.5, 1.0],
+            Lod::Level(lod) => [lod, 0.0, coord[0], coord[1]],
+            Lod::Gradient { .. } => [coord[0], coord[1], 0.5, 1.0],
         }
     }
 
@@ -329,4 +332,146 @@ fn texture_level_load_size_and_comparison() {
     execute(&shader, &mut inv, &Fake::default()).unwrap();
     // ld r2.xyxz: the texel asked for is (3, 4, 3) at mip 0.
     close(bf(output(&shader, &inv, "SV_Target")), [74.0, 41.0, 8.5, 5.5]);
+}
+
+#[test]
+fn a_geometry_shader_turns_a_point_into_a_strip() {
+    let shader = Shader::parse(GS_QUAD).unwrap();
+    assert_eq!(shader.stage, Stage::Geometry);
+    assert_eq!((shader.input_primitive(), shader.output_topology(), shader.max_output_vertices()), (1, 5, 4));
+    assert_eq!(shader.input_vertices(), 1);
+    let mut inv = Invocation::new(&shader);
+    // POSITION in v[0][0].xy, SIZE in v[0][0].zw (packed by the compiler).
+    let center = shader.inputs.iter().find(|e| e.name == "POSITION").unwrap();
+    let size = shader.inputs.iter().find(|e| e.name == "SIZE").unwrap();
+    assert_eq!((center.register, center.mask, size.register, size.mask), (0, 0x3, 0, 0xC));
+    inv.inputs[0] = fb([0.5, -0.25, 0.25, 0.5]);
+    execute(&shader, &mut inv, &Fake::default()).unwrap();
+    let position = shader.outputs.iter().find(|e| e.system_value == 1).unwrap().register as usize;
+    let uv = shader.outputs.iter().find(|e| e.name == "TEXCOORD").unwrap().register as usize;
+    assert_eq!(inv.emitted.len(), 5, "four vertices and a cut");
+    assert!(inv.emitted[4].is_none());
+    let vertices: Vec<([f32; 4], [f32; 2])> = inv.emitted[..4]
+        .iter()
+        .map(|v| {
+            let v = v.as_ref().unwrap();
+            let t = bf(v[uv]);
+            (bf(v[position]), [t[0], t[1]])
+        })
+        .collect();
+    assert_eq!(vertices[0], ([0.25, 0.25, 0.5, 1.0], [0.0, 0.0]));
+    assert_eq!(vertices[1], ([0.75, 0.25, 0.5, 1.0], [1.0, 0.0]));
+    assert_eq!(vertices[2], ([0.25, -0.75, 0.5, 1.0], [0.0, 1.0]));
+    assert_eq!(vertices[3], ([0.75, -0.75, 0.5, 1.0], [1.0, 1.0]));
+}
+
+#[test]
+fn a_geometry_shader_reads_each_vertex_of_its_primitive() {
+    // gs_4_0, triangle in, point list out: o0 = v[2][0] then v[0][0].
+    let tokens = [
+        0x0002_0040, 0, // gs_4_0, length (patched)
+        0x0100_185D, // dcl_inputprimitive triangle
+        0x0100_085C, // dcl_outputtopology pointlist
+        0x0200_005E, 2, // dcl_maxout 2
+        0x0400_005F, 0x0020_10F2, 3, 0, // dcl_input v[3][0].xyzw
+        0x0300_0065, O0, 0, // dcl_output o0.xyzw
+        0x0600_0036, O0, 0, 0x0020_1E46, 2, 0, // mov o0, v[2][0]
+        0x0100_0013, // emit
+        0x0600_0036, O0, 0, 0x0020_1E46, 0, 0, // mov o0, v[0][0]
+        0x0100_0013, // emit
+        0x0100_0013, // emit: past dcl_maxout, dropped
+        0x0100_003E, // ret
+    ];
+    let mut tokens = tokens.to_vec();
+    tokens[1] = tokens.len() as u32;
+    let shader = Shader::parse(&container(&[(b"SHDR", words(&tokens))])).unwrap();
+    assert_eq!(shader.input_vertices(), 3);
+    let mut inv = Invocation::new(&shader);
+    assert_eq!((inv.vertex_stride, inv.inputs.len()), (1, 3));
+    for (n, slot) in inv.inputs.iter_mut().enumerate() {
+        *slot = [n as u32 + 10; 4];
+    }
+    execute(&shader, &mut inv, &Fake::default()).unwrap();
+    let emitted: Vec<u32> = inv.emitted.iter().map(|v| v.as_ref().unwrap()[0][0]).collect();
+    assert_eq!(emitted, [12, 10]);
+}
+
+#[test]
+fn derivatives_difference_the_neighbours_runs() {
+    let shader = Shader::parse(PS_DERIV).unwrap();
+    assert!(shader.uses_derivatives());
+    let mut inv = Invocation::new(&shader);
+    let run = |inv: &mut Invocation, uv: [f32; 2]| {
+        input(&shader, inv, "TEXCOORD", fb([uv[0], uv[1], 0.0, 0.0]));
+        execute(&shader, inv, &Fake::default()).unwrap();
+    };
+    // The neighbours first: right of the pixel, and below it.
+    inv.record_derivatives();
+    run(&mut inv, [0.5, 0.5]);
+    let right = inv.take_recorded();
+    inv.record_derivatives();
+    run(&mut inv, [0.25, 0.75]);
+    let below = inv.take_recorded();
+    assert_eq!(right.len(), 3, "three derivative points: {right:?}");
+    inv.use_derivatives(right, below, [1.0, 1.0]);
+    run(&mut inv, [0.25, 0.5]);
+    // ddx(uv.x), ddy(uv.y), ddx(uv.x * uv.x), ddy(uv.x)
+    close(bf(output(&shader, &inv, "SV_Target")), [0.25, 0.25, 0.25 - 0.0625, 0.0]);
+    // The neighbour on the left: the difference the other way round.
+    inv.record_derivatives();
+    run(&mut inv, [0.0, 0.5]);
+    let left = inv.take_recorded();
+    inv.use_derivatives(left, Vec::new(), [-1.0, 1.0]);
+    run(&mut inv, [0.25, 0.5]);
+    close(bf(output(&shader, &inv, "SV_Target")), [0.25, 0.0, 0.0625, 0.0]);
+    // Alone: no derivatives.
+    inv.no_derivatives();
+    run(&mut inv, [0.25, 0.5]);
+    close(bf(output(&shader, &inv, "SV_Target")), [0.0; 4]);
+}
+
+/// Samples answering with the level of detail they were given.
+struct Gradients;
+
+impl Bindings for Gradients {
+    fn constant(&self, _slot: u32, _index: u32) -> [u32; 4] {
+        [0; 4]
+    }
+
+    fn sample(&self, _texture: u32, _sampler: u32, _coord: [f32; 4], lod: Lod, _compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
+        match lod {
+            Lod::Gradient { ddx, ddy, .. } => [ddx[0], ddy[1], 0.0, 1.0],
+            Lod::Level(l) => [l, l, l, 1.0],
+        }
+    }
+
+    fn load(&self, _texture: u32, _coord: [i32; 4], _offset: [i32; 3]) -> [u32; 4] {
+        [0; 4]
+    }
+
+    fn resinfo(&self, _texture: u32, _mip: u32) -> [f32; 4] {
+        [0.0; 4]
+    }
+}
+
+#[test]
+fn an_implicit_sample_gets_its_coordinates_derivatives() {
+    let shader = Shader::parse(PS_MIP).unwrap();
+    assert!(shader.uses_derivatives());
+    assert!(!Shader::parse(PS_MATH).unwrap().uses_derivatives());
+    let mut inv = Invocation::new(&shader);
+    let run = |inv: &mut Invocation, uv: [f32; 2]| {
+        input(&shader, inv, "TEXCOORD", fb([uv[0], uv[1], 0.0, 0.0]));
+        execute(&shader, inv, &Gradients).unwrap();
+    };
+    inv.record_derivatives();
+    run(&mut inv, [0.125, 0.0]);
+    let x = inv.take_recorded();
+    inv.record_derivatives();
+    run(&mut inv, [0.0, 0.0625]);
+    let y = inv.take_recorded();
+    inv.use_derivatives(x, y, [1.0, 1.0]);
+    run(&mut inv, [0.0, 0.0]);
+    // rgb * a, with a = 1: (ddx.u, ddy.v, 0).
+    close(bf(output(&shader, &inv, "SV_Target")), [0.125, 0.0625, 0.0, 1.0]);
 }

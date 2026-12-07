@@ -7,13 +7,19 @@
 //! [`execute`] over an [`Invocation`] that keeps its registers between
 //! runs, so running allocates nothing.
 //!
-//! Executed: the vertex and pixel stages' float, integer, bit, conversion
-//! and flow instructions, subroutines, texture sampling and loads through
-//! [`Bindings`], the immediate constant buffer, indexable temporaries and
-//! relative addressing. Decoded but not run (execute returns an error when
-//! one is reached): doubles, UAVs and atomics, gather, geometry-shader
-//! emits, hull/domain phases and interfaces. Screen-space derivatives are
-//! 0 (each pixel runs alone).
+//! Executed: the vertex, geometry and pixel stages' float, integer, bit,
+//! conversion and flow instructions, subroutines, texture sampling and
+//! loads through [`Bindings`], the immediate constant buffer, indexable
+//! temporaries and relative addressing; a geometry shader's per-vertex
+//! inputs (`v[vertex][register]`), emits and cuts. Decoded but not run
+//! (execute returns an error when one is reached): doubles, UAVs and
+//! atomics, gather, hull/domain phases and interfaces.
+//!
+//! Screen-space derivatives (`deriv_rt*`, and the level of detail of
+//! `sample`, `sample_b`, `sample_c`) come from neighbouring pixels the
+//! caller runs the same program for first (see [`Invocation::record_derivatives`]):
+//! each derivative point of such a run is recorded, and the pixel's own
+//! run differences its values with them, in the order they come.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -112,6 +118,41 @@ impl Shader {
         self.program.uses_discard
     }
 
+    /// Whether the program takes screen-space derivatives (deriv_rt*, or
+    /// a sample with an implicit level of detail).
+    pub fn uses_derivatives(&self) -> bool {
+        self.program.uses_derivatives
+    }
+
+    /// A geometry shader's input primitive (D3D10_SB_PRIMITIVE: 1 point,
+    /// 2 line, 3 triangle, 6 line with adjacency, 7 triangle with
+    /// adjacency); 0 for other stages.
+    pub fn input_primitive(&self) -> u32 {
+        self.program.input_primitive
+    }
+
+    /// The vertices a geometry shader reads per primitive.
+    pub fn input_vertices(&self) -> usize {
+        match self.program.input_primitive {
+            2 => 2,
+            3 => 3,
+            6 => 4,
+            7 => 6,
+            _ => 1,
+        }
+    }
+
+    /// A geometry shader's output topology (D3D10_SB_PRIMITIVE_TOPOLOGY:
+    /// 1 point list, 3 line strip, 5 triangle strip).
+    pub fn output_topology(&self) -> u32 {
+        self.program.output_topology
+    }
+
+    /// The most vertices a geometry shader emits per run.
+    pub fn max_output_vertices(&self) -> u32 {
+        self.program.max_output_vertices
+    }
+
     /// How a pixel shader's input register is interpolated (D3D10_SB_
     /// INTERPOLATION_MODE: 1 constant, 2 linear, 3 linear centroid, 4
     /// linear without perspective, 5 the same centroid, 6 linear sample, 7
@@ -126,16 +167,25 @@ impl Shader {
     }
 }
 
+/// How a sample picks its mip level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lod {
+    /// From the coordinate's screen-space derivatives (sample, sample_b,
+    /// sample_c, sample_d), plus a bias (sample_b).
+    Gradient { ddx: [f32; 4], ddy: [f32; 4], bias: f32 },
+    /// The level given (sample_l, sample_c_lz).
+    Level(f32),
+}
+
 /// What a running shader reads from outside: constant buffers, textures
 /// and samplers.
 pub trait Bindings {
     /// cb<slot>[index] as raw bits (out of range: zeros).
     fn constant(&self, slot: u32, index: u32) -> [u32; 4];
     /// sample/sample_l/sample_b/sample_c(_lz)/sample_d: t<texture>,
-    /// s<sampler>. `lod` None is implicit (the caller picks level 0);
-    /// `compare` is the reference value of the _c forms.
-    #[allow(clippy::too_many_arguments)]
-    fn sample(&self, texture: u32, sampler: u32, coord: [f32; 4], lod: Option<f32>, bias: f32, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4];
+    /// s<sampler>, the level picked by `lod`; `compare` is the reference
+    /// value of the _c forms.
+    fn sample(&self, texture: u32, sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4];
     /// ld and ld_ms: integer texel coordinates (and the mip level in .w for
     /// a texture that is not a buffer); the four components' raw bits after
     /// format conversion (floats and UNORM as f32 bits, UINT/SINT as
@@ -161,6 +211,15 @@ pub struct Invocation {
     pub depth: Option<f32>,
     /// The pixel was discarded.
     pub discarded: bool,
+    /// SV_PrimitiveID as the geometry stage reads it (vPrim).
+    pub primitive_id: u32,
+    /// A geometry shader's input registers per vertex: `v[n][r]` is
+    /// `inputs[n * vertex_stride + r]`.
+    pub vertex_stride: usize,
+    /// What a geometry shader emitted: each vertex's output registers, a
+    /// strip ending at None (cut).
+    pub emitted: Vec<Option<Vec<[u32; 4]>>>,
+    pub(crate) derivatives: Derivatives,
     pub(crate) temps: Vec<[u32; 4]>,
     pub(crate) indexable: Vec<Vec<[u32; 4]>>,
     pub(crate) calls: Vec<usize>,
@@ -173,15 +232,85 @@ impl Invocation {
         let registers = |elements: &[SignatureElement], declared: u32| {
             elements.iter().map(|e| e.register + 1).max().unwrap_or(0).max(declared) as usize
         };
+        let stride = registers(&shader.inputs, p.input_count);
+        let vertices = if shader.stage == Stage::Geometry { shader.input_vertices() } else { 1 };
         Invocation {
-            inputs: vec![[0; 4]; registers(&shader.inputs, p.input_count)],
+            inputs: vec![[0; 4]; stride * vertices],
             outputs: vec![[0; 4]; registers(&shader.outputs, p.output_count)],
             depth: None,
             discarded: false,
+            primitive_id: 0,
+            vertex_stride: stride,
+            emitted: Vec::new(),
+            derivatives: Derivatives::Off,
             temps: vec![[0; 4]; p.temp_count as usize],
             indexable: p.indexable.iter().map(|&size| vec![[0; 4]; size as usize]).collect(),
             calls: Vec::with_capacity(8),
         }
+    }
+}
+
+/// Where a run's screen-space derivatives come from.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Derivatives {
+    /// None: every derivative is 0.
+    #[default]
+    Off,
+    /// A neighbour's run: each derivative point's value, in order.
+    Record(Vec<[f32; 4]>),
+    /// The pixel's own run: its horizontal and vertical neighbours'
+    /// values, and whether each neighbour is right/below (1) or
+    /// left/above (-1) of it.
+    Use { x: Vec<[f32; 4]>, y: Vec<[f32; 4]>, signs: [f32; 2], at: usize },
+}
+
+impl Derivatives {
+    /// The derivatives (d/dx, d/dy) of `value` at the next derivative
+    /// point.
+    pub(crate) fn at(&mut self, value: [f32; 4]) -> ([f32; 4], [f32; 4]) {
+        match self {
+            Derivatives::Off => ([0.0; 4], [0.0; 4]),
+            Derivatives::Record(values) => {
+                values.push(value);
+                ([0.0; 4], [0.0; 4])
+            }
+            Derivatives::Use { x, y, signs, at } => {
+                let n = *at;
+                *at += 1;
+                let nx = x.get(n).copied().unwrap_or(value);
+                let ny = y.get(n).copied().unwrap_or(value);
+                let d = |other: [f32; 4], sign: f32| core::array::from_fn(|i| (other[i] - value[i]) * sign);
+                (d(nx, signs[0]), d(ny, signs[1]))
+            }
+        }
+    }
+}
+
+impl Invocation {
+    /// The next run is a neighbour's: its derivative points are recorded
+    /// (and its own derivatives are 0).
+    pub fn record_derivatives(&mut self) {
+        self.derivatives = Derivatives::Record(Vec::new());
+    }
+
+    /// What a neighbour's run recorded.
+    pub fn take_recorded(&mut self) -> Vec<[f32; 4]> {
+        match core::mem::take(&mut self.derivatives) {
+            Derivatives::Record(values) => values,
+            _ => Vec::new(),
+        }
+    }
+
+    /// The next run differences its derivative points with the horizontal
+    /// neighbour's (`x`, at +1 or -1 pixels: `signs[0]`) and the vertical
+    /// one's.
+    pub fn use_derivatives(&mut self, x: Vec<[f32; 4]>, y: Vec<[f32; 4]>, signs: [f32; 2]) {
+        self.derivatives = Derivatives::Use { x, y, signs, at: 0 };
+    }
+
+    /// Derivatives are 0 (a pixel run alone, or another stage).
+    pub fn no_derivatives(&mut self) {
+        self.derivatives = Derivatives::Off;
     }
 }
 
