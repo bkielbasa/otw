@@ -258,22 +258,48 @@ impl Stderr {
     }
 }
 
+/// What was written to each (stdout, stderr), waiting for its line's end
+/// (#159: a program's unbuffered stderr came a byte a write, each byte a
+/// line of the log).
+static PENDING: [super::sync::Mutex<crate::platform::lines::Lines>; 2] =
+    [super::sync::Mutex::new(crate::platform::lines::Lines::new()), super::sync::Mutex::new(crate::platform::lines::Lines::new())];
+
+/// Write `buffer` to stream `which`'s log lines (None: flush what waits),
+/// logging outside the stream's lock.
+fn to_log(which: usize, buffer: Option<&[u8]>) {
+    let mut lines: Vec<String> = Vec::new();
+    {
+        let Ok(mut pending) = PENDING[which].lock() else { return };
+        let mut take = |line: &[u8]| lines.push(String::from_utf8_lossy(line).into_owned());
+        match buffer {
+            Some(bytes) => pending.write(bytes, &mut take),
+            None => pending.flush(&mut take),
+        }
+    }
+    for line in lines {
+        // An empty line keeps its place.
+        super::system().log(if line.is_empty() { " " } else { &line });
+    }
+}
+
 impl Write for Stdout {
     fn write(&mut self, buffer: &[u8]) -> Result<usize> {
-        super::system().log(&String::from_utf8_lossy(buffer));
+        to_log(0, Some(buffer));
         Ok(buffer.len())
     }
     fn flush(&mut self) -> Result<()> {
+        to_log(0, None);
         Ok(())
     }
 }
 
 impl Write for Stderr {
     fn write(&mut self, buffer: &[u8]) -> Result<usize> {
-        super::system().log(&String::from_utf8_lossy(buffer));
+        to_log(1, Some(buffer));
         Ok(buffer.len())
     }
     fn flush(&mut self) -> Result<()> {
+        to_log(1, None);
         Ok(())
     }
 }
