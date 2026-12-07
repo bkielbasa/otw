@@ -1,0 +1,923 @@
+//! The flat API through both ABIs, drawing on bitmaps and device contexts
+//! and checking pixels.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::api::design_units;
+use super::*;
+use crate::win32::nt6::testing::{read_wide, wide, x64, x86, Sparse};
+
+fn f(v: f32) -> u32 {
+    v.to_bits()
+}
+
+/// A 32-bit program calling GDI+ (floats on the stack, as their bits).
+struct T {
+    ctx: ApiContext,
+    m: Sparse,
+    scratch: u32,
+}
+
+impl T {
+    fn new() -> T {
+        let (ctx, m) = x86();
+        T { ctx, m, scratch: 0x10_0000 }
+    }
+
+    fn call(&mut self, name: &str, args: &[u32]) -> u32 {
+        dispatch(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name} is not offered")).value
+    }
+
+    fn ok(&mut self, name: &str, args: &[u32]) {
+        assert_eq!(self.call(name, args), OK, "{name}{args:x?}");
+    }
+
+    /// Room for a result.
+    fn out(&mut self) -> u32 {
+        self.scratch += 0x100;
+        self.scratch
+    }
+
+    fn u32_at(&mut self, va: u32) -> u32 {
+        self.m.read_u32(va).unwrap()
+    }
+
+    fn f32_at(&mut self, va: u32) -> f32 {
+        f32::from_bits(self.u32_at(va))
+    }
+
+    /// Make an object through a call whose last argument is its out
+    /// pointer.
+    fn make(&mut self, name: &str, args: &[u32]) -> u32 {
+        let out = self.out();
+        let mut all = args.to_vec();
+        all.push(out);
+        self.ok(name, &all);
+        self.u32_at(out)
+    }
+
+    /// A `w`×`h` ARGB bitmap and a graphics on it.
+    fn canvas(&mut self, w: u32, h: u32) -> (u32, u32) {
+        let bitmap = self.make("GdipCreateBitmapFromScan0", &[w, h, 0, image::FORMAT_32BPP_ARGB, 0]);
+        let g = self.make("GdipGetImageGraphicsContext", &[bitmap]);
+        (bitmap, g)
+    }
+
+    fn pixel(&mut self, bitmap: u32, x: u32, y: u32) -> u32 {
+        let out = self.out();
+        self.ok("GdipBitmapGetPixel", &[bitmap, x, y, out]);
+        self.u32_at(out)
+    }
+
+    fn solid(&mut self, argb: u32) -> u32 {
+        self.make("GdipCreateSolidFill", &[argb])
+    }
+
+    fn pen(&mut self, argb: u32, width: f32) -> u32 {
+        self.make("GdipCreatePen1", &[argb, f(width), UNIT_PIXEL])
+    }
+
+    fn points(&mut self, points: &[(f32, f32)]) -> u32 {
+        let va = self.out();
+        write_points(&mut self.m, va, points, false);
+        va
+    }
+
+    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32) -> u32 {
+        let va = self.out();
+        write_rect(&mut self.m, va, RectF::new(x, y, w, h), false);
+        va
+    }
+
+    fn text(&mut self, s: &str) -> u32 {
+        let va = self.out();
+        self.scratch += 0x400;
+        let _ = self.m.write_bytes(va, &wide(s));
+        va
+    }
+}
+
+const RED: u32 = 0xFFFF_0000;
+const BLUE: u32 = 0xFF00_00FF;
+const WHITE: u32 = 0xFFFF_FFFF;
+
+#[test]
+fn startup_gives_a_token_and_the_hooks_a_quiet_program_calls() {
+    let mut t = T::new();
+    let (token, input, output) = (t.out(), t.out(), t.out());
+    let _ = t.m.write_u32(input, 1);
+    t.ok("GdiplusStartup", &[token, input, output]);
+    assert_eq!(t.u32_at(token), 1);
+    assert_eq!(t.call("GdiplusStartup", &[0, input, output]), INVALID_PARAMETER);
+    t.ok("GdiplusShutdown", &[1]);
+    let block = t.call("GdipAlloc", &[64]);
+    assert_ne!(block, 0);
+    t.ok("GdipFree", &[block]);
+    assert_eq!(arg_count("GdipDrawImageRectRect"), Some(14));
+}
+
+#[test]
+fn a_filled_rectangle_covers_its_pixels_and_no_more() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(40, 40);
+    let red = t.solid(RED);
+    t.ok("GdipFillRectangle", &[g, red, f(10.0), f(10.0), f(20.0), f(20.0)]);
+    assert_eq!(t.pixel(bmp, 10, 10), RED);
+    assert_eq!(t.pixel(bmp, 29, 29), RED);
+    assert_eq!(t.pixel(bmp, 30, 29), 0, "transparent outside");
+    assert_eq!(t.pixel(bmp, 9, 10), 0);
+    // The integer form, the same.
+    t.ok("GdipFillRectangleI", &[g, red, 0, 0, 2, 2]);
+    assert_eq!(t.pixel(bmp, 1, 1), RED);
+    assert_eq!(t.pixel(bmp, 2, 2), 0);
+    // Smoothed, at the default pixel offset: pixel centres are half a
+    // pixel off whole coordinates, so the edges are half covered.
+    let blue = t.solid(BLUE);
+    t.ok("GdipSetSmoothingMode", &[g, 4]);
+    t.ok("GdipFillRectangle", &[g, blue, f(32.0), f(0.0), f(4.0), f(4.0)]);
+    assert_eq!(t.pixel(bmp, 33, 1), BLUE);
+    assert_eq!(t.pixel(bmp, 32, 1) >> 24, 0x80, "half covered");
+    assert_eq!(t.pixel(bmp, 36, 1) >> 24, 0x80);
+    // Pixel offset Half: crisp again.
+    t.ok("GdipSetPixelOffsetMode", &[g, 4]);
+    t.ok("GdipFillRectangle", &[g, blue, f(32.0), f(10.0), f(4.0), f(4.0)]);
+    assert_eq!(t.pixel(bmp, 32, 11), BLUE);
+    assert_eq!(t.pixel(bmp, 36, 11), 0);
+}
+
+#[test]
+fn clearing_replaces_every_pixel_alpha_too() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(4, 4);
+    t.ok("GdipGraphicsClear", &[g, 0x8011_2233]);
+    assert_eq!(t.pixel(bmp, 3, 3), 0x8011_2233);
+    // Over a translucent clear, an opaque fill wins.
+    let red = t.solid(RED);
+    t.ok("GdipFillRectangleI", &[g, red, 0, 0, 1, 1]);
+    assert_eq!(t.pixel(bmp, 0, 0), RED);
+    // Half-transparent red over opaque white: pink.
+    t.ok("GdipGraphicsClear", &[g, WHITE]);
+    let pink = t.solid(0x80FF_0000);
+    t.ok("GdipFillRectangleI", &[g, pink, 0, 0, 4, 4]);
+    assert_eq!(t.pixel(bmp, 2, 2), 0xFFFF_7F7F);
+    // Source copy: the brush's alpha replaces the pixel's.
+    t.ok("GdipSetCompositingMode", &[g, 1]);
+    t.ok("GdipFillRectangleI", &[g, pink, 0, 0, 4, 4]);
+    assert_eq!(t.pixel(bmp, 2, 2), 0x80FF_0000);
+}
+
+#[test]
+fn lines_and_outlines_are_a_pixel_wide_and_include_their_ends() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(60, 60);
+    let pen = t.pen(BLUE, 1.0);
+    t.ok("GdipDrawLine", &[g, pen, f(10.0), f(5.0), f(40.0), f(5.0)]);
+    for x in [10, 25, 39] {
+        assert_eq!(t.pixel(bmp, x, 5), BLUE, "x {x}");
+    }
+    assert_eq!(t.pixel(bmp, 25, 4), 0);
+    assert_eq!(t.pixel(bmp, 25, 6), 0);
+    // DrawRectangle(10, 20, 20, 20): columns 10 and 30 both drawn.
+    t.ok("GdipDrawRectangleI", &[g, pen, 10, 20, 20, 20]);
+    assert_eq!(t.pixel(bmp, 10, 30), BLUE);
+    assert_eq!(t.pixel(bmp, 30, 30), BLUE);
+    assert_eq!(t.pixel(bmp, 20, 40), BLUE);
+    assert_eq!(t.pixel(bmp, 20, 30), 0, "hollow");
+    // A thick pen: width 5 about the line.
+    let thick = t.pen(RED, 5.0);
+    t.ok("GdipDrawLineI", &[g, thick, 45, 10, 45, 50]);
+    assert_eq!(t.pixel(bmp, 43, 30), RED);
+    assert_eq!(t.pixel(bmp, 47, 30), RED);
+    assert_eq!(t.pixel(bmp, 48, 30), 0);
+    assert_eq!(t.pixel(bmp, 42, 30), 0);
+}
+
+#[test]
+fn pens_dash_join_and_cap() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(80, 40);
+    let pen = t.pen(BLUE, 2.0);
+    t.ok("GdipSetPenDashStyle", &[pen, geom::DASH_DASH]);
+    let count = t.out();
+    t.ok("GdipGetPenDashCount", &[pen, count]);
+    assert_eq!(t.u32_at(count), 2);
+    // Dash 6, gap 2 along y = 10.
+    t.ok("GdipDrawLineI", &[g, pen, 0, 10, 80, 10]);
+    assert_eq!(t.pixel(bmp, 2, 10), BLUE);
+    assert_eq!(t.pixel(bmp, 7, 10), 0, "a gap");
+    assert_eq!(t.pixel(bmp, 9, 10), BLUE);
+    // A custom pattern.
+    let dashes = t.out();
+    for (i, v) in [1.0f32, 3.0].iter().enumerate() {
+        write_f32(&mut t.m, dashes + 4 * i as u32, *v);
+    }
+    t.ok("GdipSetPenDashArray", &[pen, dashes, 2]);
+    let style = t.out();
+    t.ok("GdipGetPenDashStyle", &[pen, style]);
+    assert_eq!(t.u32_at(style), geom::DASH_CUSTOM);
+    // Square caps reach half the width past the ends.
+    let capped = t.pen(RED, 6.0);
+    t.ok("GdipSetPenLineCap197819", &[capped, geom::CAP_SQUARE, geom::CAP_SQUARE, 0]);
+    t.ok("GdipDrawLineI", &[g, capped, 20, 30, 40, 30]);
+    assert_eq!(t.pixel(bmp, 18, 30), RED);
+    assert_eq!(t.pixel(bmp, 16, 30), 0);
+    let join = t.out();
+    t.ok("GdipSetPenLineJoin", &[capped, geom::JOIN_ROUND]);
+    t.ok("GdipGetPenLineJoin", &[capped, join]);
+    assert_eq!(t.u32_at(join), geom::JOIN_ROUND);
+}
+
+#[test]
+fn ellipses_pies_and_arcs_are_curves() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(100, 100);
+    let red = t.solid(RED);
+    t.ok("GdipFillEllipseI", &[g, red, 0, 0, 100, 100]);
+    assert_eq!(t.pixel(bmp, 50, 50), RED);
+    assert_eq!(t.pixel(bmp, 50, 2), RED);
+    assert_eq!(t.pixel(bmp, 5, 5), 0, "the corner is outside");
+    assert_eq!(t.pixel(bmp, 14, 14), 0);
+    assert_eq!(t.pixel(bmp, 16, 16), RED);
+    // A pie: the quarter from 0° to 90° (right, then down).
+    t.ok("GdipGraphicsClear", &[g, 0]);
+    t.ok("GdipFillPieI", &[g, red, 0, 0, 100, 100, f(0.0), f(90.0)]);
+    assert_eq!(t.pixel(bmp, 70, 70), RED);
+    assert_eq!(t.pixel(bmp, 30, 70), 0);
+    assert_eq!(t.pixel(bmp, 70, 30), 0);
+    // An arc: only its outline.
+    t.ok("GdipGraphicsClear", &[g, 0]);
+    let pen = t.pen(BLUE, 1.0);
+    t.ok("GdipDrawArcI", &[g, pen, 0, 0, 100, 100, f(180.0), f(90.0)]);
+    assert_eq!(t.pixel(bmp, 0, 45), BLUE);
+    assert_eq!(t.pixel(bmp, 45, 0), BLUE);
+    assert_eq!(t.pixel(bmp, 99, 50), 0, "not the other side");
+}
+
+#[test]
+fn world_transforms_move_scale_and_turn_drawing() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(100, 100);
+    let red = t.solid(RED);
+    t.ok("GdipTranslateWorldTransform", &[g, f(50.0), f(10.0), 0]);
+    t.ok("GdipScaleWorldTransform", &[g, f(2.0), f(2.0), 0]);
+    // (0,0,10,10) scaled then moved: (50,10)-(70,30).
+    t.ok("GdipFillRectangleI", &[g, red, 0, 0, 10, 10]);
+    assert_eq!(t.pixel(bmp, 50, 10), RED);
+    assert_eq!(t.pixel(bmp, 69, 29), RED);
+    assert_eq!(t.pixel(bmp, 70, 30), 0);
+    // The transform reads back.
+    let m = t.make("GdipCreateMatrix", &[]);
+    t.ok("GdipGetWorldTransform", &[g, m]);
+    let elements = t.out();
+    t.ok("GdipGetMatrixElements", &[m, elements]);
+    assert_eq!(t.f32_at(elements), 2.0);
+    assert_eq!(t.f32_at(elements + 16), 50.0);
+    // Rotated a quarter turn about (20, 60): x becomes y.
+    t.ok("GdipResetWorldTransform", &[g]);
+    t.ok("GdipTranslateWorldTransform", &[g, f(20.0), f(60.0), 0]);
+    t.ok("GdipRotateWorldTransform", &[g, f(90.0), 0]);
+    let blue = t.solid(BLUE);
+    t.ok("GdipFillRectangleI", &[g, blue, 0, 0, 30, 4]);
+    assert_eq!(t.pixel(bmp, 18, 80), BLUE, "down the y axis");
+    assert_eq!(t.pixel(bmp, 40, 61), 0, "not along x");
+    // Device points of world points.
+    let pts = t.points(&[(0.0, 0.0), (10.0, 0.0)]);
+    t.ok("GdipTransformPoints", &[g, 2, 0, pts, 2]);
+    let p = read_points(&mut t.m, pts, 2, false);
+    assert!((p[1].0 - 20.0).abs() < 1e-4 && (p[1].1 - 70.0).abs() < 1e-4, "{p:?}");
+}
+
+#[test]
+fn page_units_measure_in_points_inches_and_millimetres() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(120, 120);
+    let red = t.solid(RED);
+    t.ok("GdipSetPageUnit", &[g, UNIT_POINT]);
+    // 72 points: an inch, 96 pixels.
+    t.ok("GdipFillRectangle", &[g, red, f(0.0), f(0.0), f(72.0), f(36.0)]);
+    assert_eq!(t.pixel(bmp, 95, 47), RED);
+    assert_eq!(t.pixel(bmp, 96, 47), 0);
+    assert_eq!(t.pixel(bmp, 95, 48), 0);
+    t.ok("GdipSetPageUnit", &[g, UNIT_INCH]);
+    t.ok("GdipSetPageScale", &[g, f(0.5)]);
+    let unit = t.out();
+    t.ok("GdipGetPageUnit", &[g, unit]);
+    assert_eq!(t.u32_at(unit), UNIT_INCH);
+    let blue = t.solid(BLUE);
+    // An inch at half scale: 48 pixels.
+    t.ok("GdipFillRectangle", &[g, blue, f(0.0), f(1.0), f(1.0), f(0.25)]);
+    assert_eq!(t.pixel(bmp, 47, 50), BLUE);
+    assert_eq!(t.pixel(bmp, 48, 50), 0);
+    assert_eq!(t.call("GdipSetPageUnit", &[g, UNIT_WORLD]), INVALID_PARAMETER);
+}
+
+#[test]
+fn clipping_keeps_drawing_inside_the_clip() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(50, 50);
+    let red = t.solid(RED);
+    t.ok("GdipSetClipRectI", &[g, 10, 10, 20, 20, region::REPLACE]);
+    t.ok("GdipSetClipRectI", &[g, 15, 15, 5, 5, region::EXCLUDE]);
+    t.ok("GdipFillRectangleI", &[g, red, 0, 0, 50, 50]);
+    assert_eq!(t.pixel(bmp, 10, 10), RED);
+    assert_eq!(t.pixel(bmp, 29, 29), RED);
+    assert_eq!(t.pixel(bmp, 9, 10), 0);
+    assert_eq!(t.pixel(bmp, 17, 17), 0, "the hole");
+    let bounds = t.out();
+    t.ok("GdipGetClipBounds", &[g, bounds]);
+    assert_eq!(read_rect(&mut t.m, bounds, false), RectF::new(10.0, 10.0, 20.0, 20.0));
+    let empty = t.out();
+    t.ok("GdipIsClipEmpty", &[g, empty]);
+    assert_eq!(t.u32_at(empty), 0);
+    // A clip set under a transform is in device space: it stays put when
+    // the transform changes.
+    t.ok("GdipResetClip", &[g]);
+    t.ok("GdipGraphicsClear", &[g, 0]);
+    t.ok("GdipTranslateWorldTransform", &[g, f(20.0), f(0.0), 0]);
+    t.ok("GdipSetClipRectI", &[g, 0, 0, 10, 10, region::REPLACE]);
+    t.ok("GdipResetWorldTransform", &[g]);
+    t.ok("GdipFillRectangleI", &[g, red, 0, 0, 50, 50]);
+    assert_eq!(t.pixel(bmp, 25, 5), RED);
+    assert_eq!(t.pixel(bmp, 5, 5), 0);
+    // A path as the clip: a circle.
+    t.ok("GdipGraphicsClear", &[g, 0]);
+    let path = t.make("GdipCreatePath", &[0]);
+    t.ok("GdipAddPathEllipseI", &[path, 0, 0, 50, 50]);
+    t.ok("GdipSetClipPath", &[g, path, region::REPLACE]);
+    t.ok("GdipFillRectangleI", &[g, red, 0, 0, 50, 50]);
+    assert_eq!(t.pixel(bmp, 25, 25), RED);
+    assert_eq!(t.pixel(bmp, 2, 2), 0);
+    // Saved and restored with the graphics state.
+    let state = t.out();
+    t.ok("GdipSaveGraphics", &[g, state]);
+    let id = t.u32_at(state);
+    t.ok("GdipResetClip", &[g]);
+    t.ok("GdipRestoreGraphics", &[g, id]);
+    let infinite = t.make("GdipCreateRegion", &[]);
+    t.ok("GdipGetClip", &[g, infinite]);
+    let result = t.out();
+    t.ok("GdipIsInfiniteRegion", &[infinite, g, result]);
+    assert_eq!(t.u32_at(result), 0, "the circle came back");
+}
+
+#[test]
+fn gradient_hatch_and_texture_brushes_paint_patterns() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(100, 40);
+    // Black to white across 100 pixels.
+    let rect = t.rect(0.0, 0.0, 100.0, 40.0);
+    let gradient = t.make("GdipCreateLineBrushFromRect", &[rect, 0xFF00_0000, WHITE, 0, paint::WRAP_TILE]);
+    t.ok("GdipFillRectangleI", &[g, gradient, 0, 0, 100, 10]);
+    let mid = t.pixel(bmp, 49, 5) & 0xFF;
+    assert!((124..=130).contains(&mid), "{mid}");
+    assert!(t.pixel(bmp, 0, 5) & 0xFF < 4);
+    assert!(t.pixel(bmp, 99, 5) & 0xFF > 250);
+    let kind = t.out();
+    t.ok("GdipGetBrushType", &[gradient, kind]);
+    assert_eq!(t.u32_at(kind), 4);
+    // Preset colours: red, green, blue.
+    let colors = t.out();
+    let _ = t.m.write_bytes(colors, &[RED.to_le_bytes(), 0xFF00_FF00u32.to_le_bytes(), BLUE.to_le_bytes()].concat());
+    let positions = t.out();
+    for (i, p) in [0.0f32, 0.5, 1.0].iter().enumerate() {
+        write_f32(&mut t.m, positions + 4 * i as u32, *p);
+    }
+    t.ok("GdipSetLinePresetBlend", &[gradient, colors, positions, 3]);
+    t.ok("GdipFillRectangleI", &[g, gradient, 0, 10, 100, 10]);
+    assert_eq!(t.pixel(bmp, 0, 15), RED);
+    assert!(t.pixel(bmp, 50, 15) >> 8 & 0xFF > 250, "green in the middle");
+    // A cross hatch.
+    let hatch = t.make("GdipCreateHatchBrush", &[4, 0xFF00_0000, WHITE]);
+    t.ok("GdipFillRectangleI", &[g, hatch, 0, 20, 16, 8]);
+    assert_eq!(t.pixel(bmp, 0, 21), 0xFF00_0000);
+    assert_eq!(t.pixel(bmp, 3, 23), 0xFF00_0000);
+    assert_eq!(t.pixel(bmp, 3, 21), WHITE);
+    // A texture: a 2x1 red-blue image, tiled.
+    let tile = t.make("GdipCreateBitmapFromScan0", &[2, 1, 0, image::FORMAT_32BPP_ARGB, 0]);
+    t.ok("GdipBitmapSetPixel", &[tile, 0, 0, RED]);
+    t.ok("GdipBitmapSetPixel", &[tile, 1, 0, BLUE]);
+    let texture = t.make("GdipCreateTexture", &[tile, paint::WRAP_TILE]);
+    t.ok("GdipFillRectangleI", &[g, texture, 40, 30, 10, 10]);
+    assert_eq!(t.pixel(bmp, 40, 35), RED);
+    assert_eq!(t.pixel(bmp, 41, 35), BLUE);
+    assert_eq!(t.pixel(bmp, 42, 35), RED);
+}
+
+#[test]
+fn paths_keep_gdiplus_points_and_fill_by_their_rule() {
+    let mut t = T::new();
+    let path = t.make("GdipCreatePath", &[0]);
+    t.ok("GdipAddPathLineI", &[path, 0, 0, 10, 0]);
+    t.ok("GdipAddPathBezier", &[path, f(10.0), f(0.0), f(20.0), f(0.0), f(20.0), f(10.0), f(10.0), f(10.0)]);
+    t.ok("GdipClosePathFigure", &[path]);
+    let count = t.out();
+    t.ok("GdipGetPointCount", &[path, count]);
+    assert_eq!(t.u32_at(count), 5, "the bezier joins on: its start is the line's end");
+    let types = t.out();
+    t.ok("GdipGetPathTypes", &[path, types, 5]);
+    assert_eq!(t.m.read_bytes(types, 5).unwrap(), [0, 1, 3, 3, 3 | 0x80]);
+    let bounds = t.out();
+    t.ok("GdipGetPathWorldBounds", &[path, bounds, 0, 0]);
+    let b = read_rect(&mut t.m, bounds, false);
+    assert_eq!(b, RectF::new(0.0, 0.0, 20.0, 10.0), "the control points count");
+    // Two nested squares: alternate leaves the middle, winding fills it.
+    let (bmp, g) = t.canvas(30, 30);
+    let squares = t.make("GdipCreatePath", &[0]);
+    t.ok("GdipAddPathRectangleI", &[squares, 0, 0, 30, 30]);
+    t.ok("GdipAddPathRectangleI", &[squares, 10, 10, 10, 10]);
+    let red = t.solid(RED);
+    t.ok("GdipFillPath", &[g, red, squares]);
+    assert_eq!(t.pixel(bmp, 15, 15), 0);
+    assert_eq!(t.pixel(bmp, 5, 5), RED);
+    t.ok("GdipSetPathFillMode", &[squares, 1]);
+    t.ok("GdipFillPath", &[g, red, squares]);
+    assert_eq!(t.pixel(bmp, 15, 15), RED);
+    let inside = t.out();
+    t.ok("GdipIsVisiblePathPointI", &[squares, 15, 15, 0, inside]);
+    assert_eq!(t.u32_at(inside), 1);
+    // Widening by a pen gives the outline's area.
+    let line = t.make("GdipCreatePath", &[0]);
+    t.ok("GdipAddPathLineI", &[line, 0, 0, 100, 0]);
+    let pen = t.pen(RED, 10.0);
+    t.ok("GdipWidenPath", &[line, pen, 0, f(0.25)]);
+    t.ok("GdipIsVisiblePathPointI", &[line, 50, 4, 0, inside]);
+    assert_eq!(t.u32_at(inside), 1);
+    t.ok("GdipIsVisiblePathPointI", &[line, 50, 6, 0, inside]);
+    assert_eq!(t.u32_at(inside), 0);
+    // Flattening turns the curves into lines.
+    let ellipse = t.make("GdipCreatePath", &[0]);
+    t.ok("GdipAddPathEllipseI", &[ellipse, 0, 0, 100, 100]);
+    t.ok("GdipFlattenPath", &[ellipse, 0, f(0.25)]);
+    t.ok("GdipGetPointCount", &[ellipse, count]);
+    let n = t.u32_at(count);
+    t.ok("GdipGetPathTypes", &[ellipse, types, n]);
+    let kinds = t.m.read_bytes(types, n as usize).unwrap();
+    assert!(n > 13 && kinds[1..].iter().all(|k| k & 7 == 1), "{n}");
+}
+
+#[test]
+fn regions_combine_and_answer_questions() {
+    let mut t = T::new();
+    let r1 = t.rect(0.0, 0.0, 10.0, 10.0);
+    let region = t.make("GdipCreateRegionRect", &[r1]);
+    let r2 = t.rect(20.0, 0.0, 10.0, 10.0);
+    t.ok("GdipCombineRegionRect", &[region, r2, region::UNION]);
+    let result = t.out();
+    t.ok("GdipIsVisibleRegionPointI", &[region, 25, 5, 0, result]);
+    assert_eq!(t.u32_at(result), 1);
+    t.ok("GdipIsVisibleRegionPointI", &[region, 15, 5, 0, result]);
+    assert_eq!(t.u32_at(result), 0);
+    let bounds = t.out();
+    t.ok("GdipGetRegionBounds", &[region, 0, bounds]);
+    assert_eq!(read_rect(&mut t.m, bounds, false), RectF::new(0.0, 0.0, 30.0, 10.0));
+    let count = t.out();
+    t.ok("GdipGetRegionScansCount", &[region, count, 0]);
+    assert_eq!(t.u32_at(count), 2);
+    let scans = t.out();
+    t.ok("GdipGetRegionScansI", &[region, scans, count, 0]);
+    assert_eq!(read_rect(&mut t.m, scans + 16, true), RectF::new(20.0, 0.0, 10.0, 10.0));
+    t.ok("GdipTranslateRegionI", &[region, 5, 0]);
+    t.ok("GdipIsVisibleRegionPointI", &[region, 2, 5, 0, result]);
+    assert_eq!(t.u32_at(result), 0);
+    // An HRGN of it.
+    let hrgn = t.out();
+    t.ok("GdipGetRegionHRgn", &[region, 0, hrgn]);
+    let handle = t.u32_at(hrgn);
+    assert!(matches!(t.ctx.shared.borrow().gdi.objects.get(&handle), Some(crate::win32::gdi::GdiObject::Region(r)) if r.rects.len() == 2));
+    // Equal regions.
+    let other = t.make("GdipCloneRegion", &[region]);
+    t.ok("GdipIsEqualRegion", &[region, other, 0, result]);
+    assert_eq!(t.u32_at(result), 1);
+    t.ok("GdipSetEmpty", &[other]);
+    t.ok("GdipIsEmptyRegion", &[other, 0, result]);
+    assert_eq!(t.u32_at(result), 1);
+    // Filling a region.
+    let (bmp, g) = t.canvas(40, 10);
+    let red = t.solid(RED);
+    t.ok("GdipFillRegion", &[g, red, region]);
+    assert_eq!(t.pixel(bmp, 7, 5), RED);
+    assert_eq!(t.pixel(bmp, 17, 5), 0);
+    assert_eq!(t.pixel(bmp, 27, 5), RED);
+}
+
+#[test]
+fn matrices_compose_invert_and_transform_points() {
+    let mut t = T::new();
+    let m = t.make("GdipCreateMatrix2", &[f(2.0), f(0.0), f(0.0), f(4.0), f(10.0), f(20.0)]);
+    let pts = t.points(&[(1.0, 1.0)]);
+    t.ok("GdipTransformMatrixPoints", &[m, pts, 1]);
+    assert_eq!(read_points(&mut t.m, pts, 1, false), [(12.0, 24.0)]);
+    t.ok("GdipVectorTransformMatrixPoints", &[m, pts, 1]);
+    assert_eq!(read_points(&mut t.m, pts, 1, false), [(24.0, 96.0)]);
+    let copy = t.make("GdipCloneMatrix", &[m]);
+    t.ok("GdipInvertMatrix", &[copy]);
+    t.ok("GdipMultiplyMatrix", &[copy, m, 1]);
+    let result = t.out();
+    t.ok("GdipIsMatrixIdentity", &[copy, result]);
+    assert_eq!(t.u32_at(result), 1);
+    let singular = t.make("GdipCreateMatrix2", &[0, 0, 0, 0, 0, 0]);
+    assert_eq!(t.call("GdipInvertMatrix", &[singular]), INVALID_PARAMETER);
+    // A rectangle onto a parallelogram.
+    let rect = t.rect(0.0, 0.0, 10.0, 10.0);
+    let corners = t.points(&[(100.0, 100.0), (120.0, 100.0), (100.0, 110.0)]);
+    let mapped = t.make("GdipCreateMatrix3", &[rect, corners]);
+    let p = t.points(&[(10.0, 10.0)]);
+    t.ok("GdipTransformMatrixPoints", &[mapped, p, 1]);
+    assert_eq!(read_points(&mut t.m, p, 1, false), [(120.0, 110.0)]);
+}
+
+#[test]
+fn bitmaps_lock_unlock_and_keep_their_format() {
+    let mut t = T::new();
+    let bmp = t.make("GdipCreateBitmapFromScan0", &[4, 2, 0, image::FORMAT_24BPP_RGB, 0]);
+    let format = t.out();
+    t.ok("GdipGetImagePixelFormat", &[bmp, format]);
+    assert_eq!(t.u32_at(format), image::FORMAT_24BPP_RGB);
+    assert_eq!(t.pixel(bmp, 0, 0), 0xFF00_0000, "opaque black");
+    // Lock for writing as 32bpp ARGB, write, unlock.
+    let data = t.out();
+    t.ok("GdipBitmapLockBits", &[bmp, 0, 3, image::FORMAT_32BPP_ARGB, data]);
+    assert_eq!(t.u32_at(data), 4);
+    assert_eq!(t.u32_at(data + 8), 16, "stride");
+    let scan0 = t.u32_at(data + 16);
+    assert_eq!(t.call("GdipBitmapLockBits", &[bmp, 0, 1, image::FORMAT_32BPP_ARGB, data]), WRONG_STATE);
+    let _ = t.m.write_u32(scan0 + 16 + 4, 0x8012_3456);
+    t.ok("GdipBitmapUnlockBits", &[bmp, data]);
+    assert_eq!(t.pixel(bmp, 1, 1), 0xFF12_3456, "no alpha in 24bpp");
+    // A rectangle of it, read as 24-bit rows.
+    let rect = t.out();
+    write_points(&mut t.m, rect, &[(1.0, 1.0), (2.0, 1.0)], true);
+    t.ok("GdipBitmapLockBits", &[bmp, rect, 1, image::FORMAT_24BPP_RGB, data]);
+    let scan0 = t.u32_at(data + 16);
+    assert_eq!(t.m.read_bytes(scan0, 3).unwrap(), [0x56, 0x34, 0x12]);
+    t.ok("GdipBitmapUnlockBits", &[bmp, data]);
+    // A bitmap over the program's own memory follows it.
+    let memory = t.out();
+    let _ = t.m.write_u32(memory, 0xFF00_FF00);
+    let shared = t.make("GdipCreateBitmapFromScan0", &[1, 1, 4, image::FORMAT_32BPP_ARGB, memory]);
+    assert_eq!(t.pixel(shared, 0, 0), 0xFF00_FF00);
+    let _ = t.m.write_u32(memory, 0xFF00_00FF);
+    assert_eq!(t.pixel(shared, 0, 0), 0xFF00_00FF);
+    let g = t.make("GdipGetImageGraphicsContext", &[shared]);
+    let red = t.solid(RED);
+    t.ok("GdipFillRectangleI", &[g, red, 0, 0, 1, 1]);
+    assert_eq!(t.u32_at(memory), RED, "drawing lands in its memory");
+}
+
+#[test]
+fn images_draw_scaled_cropped_and_through_attributes() {
+    let mut t = T::new();
+    // A 2x2 image: red, blue / white, black.
+    let src = t.make("GdipCreateBitmapFromScan0", &[2, 2, 0, image::FORMAT_32BPP_ARGB, 0]);
+    for (x, y, c) in [(0, 0, RED), (1, 0, BLUE), (0, 1, WHITE), (1, 1, 0xFF00_0000)] {
+        t.ok("GdipBitmapSetPixel", &[src, x, y, c]);
+    }
+    let (bmp, g) = t.canvas(40, 40);
+    // At its own size.
+    t.ok("GdipDrawImageI", &[g, src, 30, 30]);
+    assert_eq!(t.pixel(bmp, 30, 30), RED);
+    assert_eq!(t.pixel(bmp, 31, 31), 0xFF00_0000);
+    assert_eq!(t.pixel(bmp, 32, 30), 0);
+    // Ten times, nearest neighbour: blocks.
+    t.ok("GdipSetInterpolationMode", &[g, 5]);
+    t.ok("GdipDrawImageRectI", &[g, src, 0, 0, 20, 20]);
+    assert_eq!(t.pixel(bmp, 9, 9), RED);
+    assert_eq!(t.pixel(bmp, 10, 9), BLUE);
+    assert_eq!(t.pixel(bmp, 5, 15), WHITE);
+    // Bilinear: the middle mixes.
+    t.ok("GdipSetInterpolationMode", &[g, 3]);
+    t.ok("GdipDrawImageRectI", &[g, src, 0, 0, 20, 20]);
+    let mid = t.pixel(bmp, 10, 4);
+    assert!(mid >> 16 & 0xFF > 0x40 && mid & 0xFF > 0x40, "{mid:08x}");
+    assert_eq!(t.pixel(bmp, 0, 0), RED, "corners stay");
+    // One source pixel (blue) onto a rectangle.
+    t.ok("GdipDrawImageRectRectI", &[g, src, 20, 0, 4, 4, 1, 0, 1, 1, UNIT_PIXEL, 0, 0, 0]);
+    assert_eq!(t.pixel(bmp, 22, 2), BLUE);
+    // A colour matrix that swaps red and blue.
+    let attrs = t.make("GdipCreateImageAttributes", &[]);
+    let matrix = t.out();
+    let mut m = [0f32; 25];
+    m[2] = 1.0; // red into blue
+    m[5 + 1] = 1.0;
+    m[10] = 1.0; // blue into red
+    m[15 + 3] = 1.0;
+    m[24] = 1.0;
+    for (i, v) in m.iter().enumerate() {
+        write_f32(&mut t.m, matrix + 4 * i as u32, *v);
+    }
+    t.ok("GdipSetImageAttributesColorMatrix", &[attrs, 0, 1, matrix, 0, 0]);
+    t.ok("GdipDrawImageRectRectI", &[g, src, 20, 10, 2, 2, 0, 0, 2, 2, UNIT_PIXEL, attrs, 0, 0]);
+    assert_eq!(t.pixel(bmp, 20, 10), BLUE);
+    assert_eq!(t.pixel(bmp, 21, 10), RED);
+    // A colour key: white goes.
+    t.ok("GdipSetImageAttributesColorKeys", &[attrs, 0, 1, WHITE, WHITE]);
+    t.ok("GdipGraphicsClear", &[g, 0]);
+    t.ok("GdipDrawImageRectRectI", &[g, src, 0, 0, 2, 2, 0, 0, 2, 2, UNIT_PIXEL, attrs, 0, 0]);
+    assert_eq!(t.pixel(bmp, 0, 1), 0);
+    // Turned and flipped.
+    t.ok("GdipImageRotateFlip", &[src, 1]);
+    assert_eq!(t.pixel(src, 1, 0), RED, "a quarter turn clockwise: top-left to top-right");
+    assert_eq!(t.pixel(src, 0, 0), WHITE);
+    let part = t.make("GdipCloneBitmapAreaI", &[1, 0, 1, 2, image::FORMAT_32BPP_ARGB, src]);
+    let width = t.out();
+    t.ok("GdipGetImageWidth", &[part, width]);
+    assert_eq!(t.u32_at(width), 1);
+    assert_eq!(t.pixel(part, 0, 0), RED);
+}
+
+#[test]
+fn images_save_as_png_and_bmp_and_list_their_codecs() {
+    let mut t = T::new();
+    let (count, size) = (t.out(), t.out());
+    t.ok("GdipGetImageEncodersSize", &[count, size]);
+    assert_eq!(t.u32_at(count), 2);
+    let (n, bytes) = (t.u32_at(count), t.u32_at(size));
+    let buffer = 0x20_0000;
+    assert_eq!(t.call("GdipGetImageEncoders", &[n, bytes - 1, buffer]), GENERIC_ERROR);
+    t.ok("GdipGetImageEncoders", &[n, bytes, buffer]);
+    assert_eq!(t.m.read_bytes(buffer + 76, 16).unwrap(), image::CLSID_PNG);
+    let mime = t.u32_at(buffer + 76 + 48);
+    assert_eq!(read_wide(&mut t.m, mime), "image/png");
+    t.ok("GdipGetImageDecodersSize", &[count, size]);
+    assert_eq!(t.u32_at(count), 4);
+    // An image's raw format and flags.
+    let bmp = t.make("GdipCreateBitmapFromScan0", &[1, 1, 0, image::FORMAT_32BPP_ARGB, 0]);
+    let raw = t.out();
+    t.ok("GdipGetImageRawFormat", &[bmp, raw]);
+    assert_eq!(t.m.read_bytes(raw, 16).unwrap(), image::RAW_MEMORY_BMP);
+    let flags = t.out();
+    t.ok("GdipGetImageFlags", &[bmp, flags]);
+    assert_eq!(t.u32_at(flags) & 2, 2, "has alpha");
+    let png = image::encode_png(&Bitmap::new(1, 1, image::FORMAT_24BPP_RGB, vec![RED]));
+    let decoded = image::decode(&png).unwrap();
+    assert_eq!(decoded.raw_format, image::RAW_PNG);
+}
+
+#[test]
+fn hbitmaps_and_icons_go_both_ways() {
+    let mut t = T::new();
+    let bmp = t.make("GdipCreateBitmapFromScan0", &[2, 1, 0, image::FORMAT_32BPP_ARGB, 0]);
+    t.ok("GdipBitmapSetPixel", &[bmp, 0, 0, RED]);
+    t.ok("GdipBitmapSetPixel", &[bmp, 1, 0, 0x8000_00FF]);
+    // Over a white background, blended.
+    let hbm = t.out();
+    t.ok("GdipCreateHBITMAPFromBitmap", &[bmp, hbm, WHITE]);
+    let handle = t.u32_at(hbm);
+    let surface = crate::win32::gdi::bitmap_pixels(&t.ctx, &mut t.m, handle).unwrap();
+    assert_eq!(surface.pixels, [0xFF_0000, 0x7F_7FFF]);
+    let back = t.make("GdipCreateBitmapFromHBITMAP", &[handle, 0]);
+    assert_eq!(t.pixel(back, 0, 0), RED);
+    let icon = t.make("GdipCreateHICONFromBitmap", &[bmp]);
+    let from_icon = t.make("GdipCreateBitmapFromHICON", &[icon]);
+    assert_eq!(t.pixel(from_icon, 0, 0), RED);
+    assert_eq!(t.pixel(from_icon, 1, 0), 0xFF00_00FF, "half alpha: shown");
+    assert_eq!(t.call("GdipDisposeImage", &[bmp]), OK);
+    assert_eq!(t.call("GdipDisposeImage", &[bmp]), INVALID_PARAMETER);
+}
+
+#[test]
+fn graphics_on_a_memory_dc_draw_into_its_bitmap() {
+    let mut t = T::new();
+    let dc = gdi(&t.ctx, &mut t.m, "GDI32.dll", "CreateCompatibleDC", &[0]);
+    let bitmap = crate::win32::gdi::insert_bitmap(&t.ctx, gfx::Surface::new(20, 20, 32));
+    gdi(&t.ctx, &mut t.m, "GDI32.dll", "SelectObject", &[dc, bitmap]);
+    let g = t.make("GdipCreateFromHDC", &[dc]);
+    t.ok("GdipGraphicsClear", &[g, WHITE]);
+    let red = t.solid(RED);
+    t.ok("GdipFillRectangleI", &[g, red, 5, 5, 10, 10]);
+    let surface = crate::win32::gdi::bitmap_pixels(&t.ctx, &mut t.m, bitmap).unwrap();
+    assert_eq!(surface.pixels[7 * 20 + 7], 0xFF_0000);
+    assert_eq!(surface.pixels[2 * 20 + 2], 0xFF_FFFF);
+    let bounds = t.out();
+    t.ok("GdipGetVisibleClipBoundsI", &[g, bounds]);
+    assert_eq!(read_rect(&mut t.m, bounds, true), RectF::new(0.0, 0.0, 20.0, 20.0));
+    let hdc = t.out();
+    t.ok("GdipGetDC", &[g, hdc]);
+    assert_eq!(t.u32_at(hdc), dc);
+    t.ok("GdipDeleteGraphics", &[g]);
+    // An image's graphics hands out a DC whose drawing comes back.
+    let (img, ig) = t.canvas(4, 4);
+    t.ok("GdipGetDC", &[ig, hdc]);
+    let idc = t.u32_at(hdc);
+    let brush = gdi(&t.ctx, &mut t.m, "GDI32.dll", "CreateSolidBrush", &[0x00FF_0000]);
+    let rect = t.out();
+    let _ = t.m.write_bytes(rect, &[0u32, 0, 2, 2].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+    gdi(&t.ctx, &mut t.m, "USER32.dll", "FillRect", &[idc, rect, brush]);
+    t.ok("GdipReleaseDC", &[ig, idc]);
+    assert_eq!(t.pixel(img, 1, 1), BLUE);
+    assert_eq!(t.pixel(img, 3, 3), 0);
+}
+
+#[test]
+fn text_draws_inside_its_measured_box() {
+    let mut t = T::new();
+    let name = t.text("Arial");
+    let family = t.make("GdipCreateFontFamilyFromName", &[name, 0]);
+    let font = t.make("GdipCreateFont", &[family, f(20.0), 0, UNIT_PIXEL]);
+    let (bmp, g) = t.canvas(200, 60);
+    let s = t.text("Hello");
+    let layout = t.rect(10.0, 10.0, 0.0, 0.0);
+    let (box_, fitted, lines) = (t.out(), t.out(), t.out());
+    t.ok("GdipMeasureString", &[g, s, 5, font, layout, 0, box_, fitted, lines]);
+    let b = read_rect(&mut t.m, box_, false);
+    assert_eq!((t.u32_at(fitted), t.u32_at(lines)), (5, 1));
+    assert!(b.x == 10.0 && b.w > 40.0 && b.w < 80.0 && b.h > 20.0 && b.h < 26.0, "{b:?}");
+    let black = t.solid(0xFF00_0000);
+    t.ok("GdipSetTextRenderingHint", &[g, 4]);
+    t.ok("GdipDrawString", &[g, s, u32::MAX, font, layout, 0, black]);
+    let mut inside = 0;
+    for y in 0..60 {
+        for x in 0..200 {
+            let p = t.pixel(bmp, x, y);
+            if p >> 24 > 0x80 {
+                let (x, y) = (x as f32, y as f32);
+                assert!(x >= b.x && x < b.right() && y >= b.y && y < b.bottom(), "ink at {x},{y} outside {b:?}");
+                inside += 1;
+            }
+        }
+    }
+    assert!(inside > 60, "{inside} pixels of ink");
+    // Centred in a rectangle, the box is in the middle.
+    let format = t.make("GdipCreateStringFormat", &[0, 0]);
+    t.ok("GdipSetStringFormatAlign", &[format, text::CENTER]);
+    t.ok("GdipSetStringFormatLineAlign", &[format, text::CENTER]);
+    let wide_rect = t.rect(0.0, 0.0, 200.0, 60.0);
+    t.ok("GdipMeasureString", &[g, s, 5, font, wide_rect, format, box_, fitted, lines]);
+    let c = read_rect(&mut t.m, box_, false);
+    assert!((c.x + c.w / 2.0 - 100.0).abs() < 0.01 && (c.y + c.h / 2.0 - 30.0).abs() < 0.01, "{c:?}");
+    // Character ranges: the second letter's box.
+    let ranges = t.out();
+    let _ = t.m.write_bytes(ranges, &[1u32.to_le_bytes(), 1u32.to_le_bytes()].concat());
+    t.ok("GdipSetStringFormatMeasurableCharacterRanges", &[format, 1, ranges]);
+    let region = t.make("GdipCreateRegion", &[]);
+    let regions = t.out();
+    let _ = t.m.write_u32(regions, region);
+    t.ok("GdipMeasureCharacterRanges", &[g, s, 5, font, wide_rect, format, 1, regions]);
+    let rb = t.out();
+    t.ok("GdipGetRegionBounds", &[region, g, rb]);
+    let e = read_rect(&mut t.m, rb, false);
+    assert!(e.x > c.x && e.right() < c.right() && e.w > 5.0, "{e:?} in {c:?}");
+}
+
+#[test]
+fn string_formats_have_generic_ones_that_stay() {
+    let mut t = T::new();
+    let default = t.make("GdipStringFormatGetGenericDefault", &[]);
+    let typographic = t.make("GdipStringFormatGetGenericTypographic", &[]);
+    assert_ne!(default, typographic);
+    assert_eq!(t.make("GdipStringFormatGetGenericDefault", &[]), default);
+    let flags = t.out();
+    t.ok("GdipGetStringFormatFlags", &[typographic, flags]);
+    assert_eq!(t.u32_at(flags), text::NO_CLIP | text::LINE_LIMIT | text::NO_FIT_BLACK_BOX);
+    t.ok("GdipDeleteStringFormat", &[default]);
+    t.ok("GdipGetStringFormatFlags", &[default, flags]);
+    let trimming = t.out();
+    t.ok("GdipGetStringFormatTrimming", &[default, trimming]);
+    assert_eq!(t.u32_at(trimming), text::TRIM_CHARACTER);
+    assert_eq!(t.call("GdipSetStringFormatAlign", &[default, 7]), INVALID_PARAMETER);
+}
+
+#[test]
+fn path_strings_are_glyph_outlines() {
+    let mut t = T::new();
+    let name = t.text("Arial");
+    let family = t.make("GdipCreateFontFamilyFromName", &[name, 0]);
+    let path = t.make("GdipCreatePath", &[0]);
+    let s = t.text("I");
+    let layout = t.rect(0.0, 0.0, 0.0, 0.0);
+    t.ok("GdipAddPathString", &[path, s, 1, family, 0, f(40.0), layout, 0]);
+    let count = t.out();
+    t.ok("GdipGetPointCount", &[path, count]);
+    assert!(t.u32_at(count) >= 4);
+    let bounds = t.out();
+    t.ok("GdipGetPathWorldBounds", &[path, bounds, 0, 0]);
+    let b = read_rect(&mut t.m, bounds, false);
+    // A capital I: tall and thin, about the cap height.
+    assert!(b.h > 25.0 && b.h < 32.0 && b.w < 8.0, "{b:?}");
+}
+
+#[test]
+fn winforms_makes_its_default_font_from_a_logfont() {
+    // SystemFonts.MessageBoxFont: Font.FromLogFont, then its name, size,
+    // unit and height; ToHfont reads the LOGFONT back. A 64-bit program.
+    let (ctx, mut m) = x64();
+    let status = |ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]| call(ctx, m, name, args).unwrap().wide.unwrap() as u32;
+    assert_eq!(status(&ctx, &mut m, "GdiplusStartup", &[0x100, 0x110, 0x120]), OK);
+    assert_ne!(m.read_u64(0x100), Some(0), "a token");
+    let mut lf = vec![0u8; 92];
+    lf[0..4].copy_from_slice(&(-12i32).to_le_bytes());
+    lf[16..20].copy_from_slice(&700u32.to_le_bytes());
+    for (i, u) in "Segoe UI".encode_utf16().enumerate() {
+        lf[28 + i * 2..30 + i * 2].copy_from_slice(&u.to_le_bytes());
+    }
+    let _ = m.write_bytes(0x200, &lf);
+    assert_eq!(status(&ctx, &mut m, "GdipCreateFontFromLogfontW", &[0, 0x200, 0x300]), OK);
+    let font = m.read_u64(0x300).unwrap();
+    assert_eq!(status(&ctx, &mut m, "GdipGetFontSize", &[font, 0x310]), OK);
+    assert_eq!(f32::from_bits(m.read_u32(0x310).unwrap()), 12.0);
+    assert_eq!(status(&ctx, &mut m, "GdipGetFontUnit", &[font, 0x314]), OK);
+    assert_eq!(m.read_u32(0x314), Some(UNIT_WORLD));
+    assert_eq!(status(&ctx, &mut m, "GdipGetFontStyle", &[font, 0x318]), OK);
+    assert_eq!(m.read_u32(0x318), Some(1), "bold");
+    assert_eq!(status(&ctx, &mut m, "GdipGetFamily", &[font, 0x320]), OK);
+    let family = m.read_u64(0x320).unwrap();
+    assert_eq!(status(&ctx, &mut m, "GdipGetFamilyName", &[family, 0x400, 0]), OK);
+    assert_eq!(read_wide(&mut m, 0x400), "Segoe UI");
+    assert_eq!(status(&ctx, &mut m, "GdipGetFontHeight", &[font, 0, 0x330]), OK);
+    let height = f32::from_bits(m.read_u32(0x330).unwrap());
+    let (em, _, _, spacing) = design_units("Segoe UI");
+    assert!((height - 12.0 * spacing as f32 / em as f32).abs() < 0.01, "{height}");
+    assert!((11.0..19.0).contains(&height), "{height}");
+    assert_eq!(status(&ctx, &mut m, "GdipGetLogFontW", &[font, 0, 0x500]), OK);
+    assert_eq!(m.read_u32(0x500), Some((-12i32) as u32));
+    assert_eq!(m.read_bytes(0x500 + 28, 16).unwrap(), wide("Segoe UI")[..16]);
+    assert_eq!(status(&ctx, &mut m, "GdipDeleteFont", &[font]), OK);
+    assert_eq!(status(&ctx, &mut m, "GdipDeleteFont", &[font]), INVALID_PARAMETER, "gone");
+}
+
+#[test]
+fn a_family_has_the_metrics_of_the_font_standing_for_it() {
+    let (em, ascent, descent, spacing) = design_units("No Such Family");
+    assert_eq!((em, ascent, descent), (api::EM, api::ASCENT, api::DESCENT));
+    assert_eq!(spacing, api::ASCENT + api::DESCENT);
+    let db = crate::win32::fonts::db();
+    if db.family_index("Carlito").is_some() {
+        let (em, ascent, descent, _) = design_units("Calibri");
+        assert_eq!((em, ascent, descent), (2048, 1950, 550));
+    }
+}
+
+/// A 64-bit program's memory with XMM (or S) registers.
+struct Regs {
+    inner: Sparse,
+    xmm: [f32; 8],
+    arm64: bool,
+}
+
+impl GuestMemory for Regs {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.inner.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.inner.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.inner.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        8
+    }
+    fn is_arm64(&self) -> bool {
+        self.arm64
+    }
+    fn xmm(&mut self, index: usize) -> u64 {
+        self.xmm.get(index).copied().unwrap_or(0.0).to_bits() as u64
+    }
+}
+
+#[test]
+fn x64_floats_come_from_xmm_by_position_and_from_the_stack_after() {
+    let (ctx, inner) = x64();
+    let mut m = Regs { inner, xmm: [0.0; 8], arm64: false };
+    let c = |ctx: &ApiContext, m: &mut Regs, name: &str, args: &[u64]| call(ctx, m, name, args).unwrap().wide.unwrap() as u32;
+    assert_eq!(c(&ctx, &mut m, "GdipCreateBitmapFromScan0", &[20, 20, 0, image::FORMAT_32BPP_ARGB as u64, 0, 0x100]), OK);
+    let bmp = m.read_u64(0x100).unwrap();
+    assert_eq!(c(&ctx, &mut m, "GdipGetImageGraphicsContext", &[bmp, 0x108]), OK);
+    let g = m.read_u64(0x108).unwrap();
+    assert_eq!(c(&ctx, &mut m, "GdipCreateSolidFill", &[RED as u64, 0x110]), OK);
+    let brush = m.read_u64(0x110).unwrap();
+    // GdipFillRectangle(g, brush, x, y, width, height): x in XMM2, y in
+    // XMM3, width and height on the stack.
+    m.xmm[2] = 5.0;
+    m.xmm[3] = 6.0;
+    assert_eq!(c(&ctx, &mut m, "GdipFillRectangle", &[g, brush, 0, 0, 4.0f32.to_bits() as u64, 3.0f32.to_bits() as u64]), OK);
+    let px = |ctx: &ApiContext, m: &mut Regs, x: u64, y: u64| {
+        assert_eq!(c(ctx, m, "GdipBitmapGetPixel", &[bmp, x, y, 0x120]), OK);
+        m.read_u32(0x120).unwrap()
+    };
+    assert_eq!(px(&ctx, &mut m, 5, 6), RED);
+    assert_eq!(px(&ctx, &mut m, 8, 8), RED);
+    assert_eq!(px(&ctx, &mut m, 9, 8), 0);
+    assert_eq!(px(&ctx, &mut m, 8, 9), 0);
+    // ARM64: GdipCreatePen1(colour X0, width S0, unit X1, &pen X2).
+    m.arm64 = true;
+    m.xmm[0] = 7.0;
+    assert_eq!(c(&ctx, &mut m, "GdipCreatePen1", &[BLUE as u64, UNIT_PIXEL as u64, 0x130]), OK);
+    let pen = m.read_u64(0x130).unwrap();
+    assert_eq!(c(&ctx, &mut m, "GdipGetPenWidth", &[pen, 0x138]), OK);
+    assert_eq!(f32::from_bits(m.read_u32(0x138).unwrap()), 7.0);
+    // GdipCreateFont(family X0, em S0, style X1, unit X2, &font X3).
+    let _ = m.write_bytes(0x200, &wide("Arial"));
+    assert_eq!(c(&ctx, &mut m, "GdipCreateFontFamilyFromName", &[0x200, 0, 0x210]), OK);
+    let family = m.read_u64(0x210).unwrap();
+    m.xmm[0] = 14.0;
+    assert_eq!(c(&ctx, &mut m, "GdipCreateFont", &[family, 1, UNIT_POINT as u64, 0x220]), OK);
+    let font = m.read_u64(0x220).unwrap();
+    assert_eq!(c(&ctx, &mut m, "GdipGetFontSize", &[font, 0x228]), OK);
+    assert_eq!(f32::from_bits(m.read_u32(0x228).unwrap()), 14.0);
+    assert_eq!(c(&ctx, &mut m, "GdipGetFontStyle", &[font, 0x22C]), OK);
+    assert_eq!(m.read_u32(0x22C), Some(1));
+}
