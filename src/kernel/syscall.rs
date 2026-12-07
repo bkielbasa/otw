@@ -239,6 +239,11 @@ pub enum DataImport {
     /// to it), narrow or in UTF-16 (`_pgmptr`, `_wpgmptr`).
     ProgramPath,
     WideProgramPath,
+    /// An array of pointers to these strings (not ended by NULL; the
+    /// export is the array itself, not a pointer to it): `_sys_errlist`, the C
+    /// library's error messages, which a program indexes with an errno
+    /// below `_sys_nerr`.
+    Strings(&'static [&'static str]),
 }
 
 /// Bind every import to genuine DLL code when it is available.

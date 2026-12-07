@@ -423,11 +423,16 @@ pub fn native_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
 /// Made once per process; `None` for a name that is not a variable.
 pub fn variable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str) -> Option<u32> {
     let data = data_import(name)?;
+    if memory.ptr_size() == 8 && matches!(data, DataImport::WideCommandLine | DataImport::WideArguments | DataImport::EmptyList) {
+        // Their lists are the 32-bit runtime's (`wide_globals`).
+        return None;
+    }
     let key = format!("MSVCRT.dll!{name}");
     if let Some(&at) = ctx.shared.borrow().ucrt.native.get(&key) {
         return Some(at);
     }
     let alloc = |size: u32| ctx.shared.borrow_mut().bump_alloc(size);
+    let pointer = memory.ptr_size();
     let at = if let DataImport::WideCommandLine = data {
         // Its own `wchar_t *` variable.
         wide_globals(ctx, memory).command_line
@@ -438,9 +443,18 @@ pub fn variable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             DataImport::WideArguments => wide_globals(ctx, memory).argv,
             DataImport::EmptyList => wide_globals(ctx, memory).environment_block,
             DataImport::Arguments => {
-                let list = alloc(8);
-                memory.write_u32(list, ctx.command_line_va)?;
-                memory.write_u32(list + 4, 0)?;
+                let list = alloc(2 * pointer);
+                memory.write_ptr(list, u64::from(ctx.command_line_va))?;
+                memory.write_ptr(list + pointer, 0)?;
+                list
+            }
+            DataImport::Strings(strings) => {
+                let list = alloc(strings.len() as u32 * pointer);
+                for (index, text) in strings.iter().enumerate() {
+                    let at = alloc(text.len() as u32 + 1);
+                    memory.write_bytes(at, &text.bytes().chain([0]).collect::<Vec<u8>>())?;
+                    memory.write_ptr(list + index as u32 * pointer, u64::from(at))?;
+                }
                 list
             }
             DataImport::ProgramPath | DataImport::WideProgramPath | DataImport::WideCommandLine => {
@@ -456,9 +470,14 @@ pub fn variable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 text
             }
         };
-        let at = alloc(4);
-        memory.write_u32(at, value)?;
-        at
+        if let DataImport::Strings(_) = data {
+            // An array: the export is the list itself.
+            value
+        } else {
+            let at = alloc(pointer);
+            memory.write_ptr(at, u64::from(value))?;
+            at
+        }
     };
     if at == 0 {
         return None;
@@ -480,6 +499,10 @@ pub fn data_import(name: &str) -> Option<DataImport> {
         "_environ" | "_wenviron" | "__initenv" | "__winitenv" => DataImport::EmptyList,
         "_pgmptr" => DataImport::ProgramPath,
         "_wpgmptr" => DataImport::WideProgramPath,
+        // The error messages, which MinGW's strerror wrappers (VLC's
+        // vlc_strerror_c) index themselves for an errno below the count.
+        "_sys_errlist" => DataImport::Strings(crate::win32::ucrt::ERROR_MESSAGES),
+        "_sys_nerr" => DataImport::Value(crate::win32::ucrt::ERROR_MESSAGES.len() as u32),
         _ => return None,
     })
 }
@@ -702,5 +725,50 @@ mod tests {
         assert_eq!(m.read_bytes(wcmdln, 4), Some(vec![b'"', 0, b'C', 0]));
         // Functions are not variables.
         assert_eq!(variable(&ctx, &mut m, "malloc"), None);
+    }
+
+    #[test]
+    fn the_error_messages_are_a_list_as_long_as_their_count() {
+        // VLC's vlc_strerror_c (MinGW) indexes `_sys_errlist` itself for an
+        // errno below `_sys_nerr`, in 32-bit and 64-bit programs (#158).
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            let mut m = Pointers(Sparse::default(), if x64 { 8 } else { 4 });
+            let nerr = variable(&ctx, &mut m, "_sys_nerr").unwrap();
+            let count = m.read_u32(nerr).unwrap();
+            assert_eq!(count as usize, crate::win32::ucrt::ERROR_MESSAGES.len());
+            assert_eq!(count, 43, "EILSEQ (42) is the last");
+            // `char *_sys_errlist[]`: the export is the array itself.
+            let list = variable(&ctx, &mut m, "_sys_errlist").unwrap();
+            let message = |m: &mut Pointers, errno: u32| {
+                let at = m.read_ptr(list + errno * m.1).unwrap() as u32;
+                crate::win32::read_cstr(m, at)
+            };
+            assert_eq!(message(&mut m, 0), b"No error");
+            assert_eq!(message(&mut m, 2), b"No such file or directory");
+            assert_eq!(message(&mut m, count - 1), b"Illegal byte sequence");
+            let first = variable(&ctx, &mut m, "_sys_errlist");
+            assert_eq!(variable(&ctx, &mut m, "_sys_errlist"), first, "made once");
+        }
+    }
+
+    /// `Sparse` with pointers of a size.
+    struct Pointers(Sparse, u32);
+    impl GuestMemory for Pointers {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn map_region(&mut self, preferred: u32, size: u32) -> Option<u32> {
+            self.0.map_region(preferred, size)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.1
+        }
     }
 }

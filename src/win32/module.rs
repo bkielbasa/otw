@@ -231,6 +231,12 @@ fn load_library_from<M: GuestMemory + ?Sized>(
             if genuine.is_none() && trace() && !crate::win32::has_implementation(&dll.dll, name) {
                 eprintln!("[module] {file}: missing {}!{}", dll.dll, name.display());
             }
+            // MSVCRT's variables are data, not functions (libvlccore's
+            // `_sys_errlist`, #158).
+            let genuine = match genuine {
+                None if crate::win32::msvcrt::is_msvcrt(&dll.dll) => name.as_str().and_then(|n| crate::win32::msvcrt::variable(ctx, memory, n)),
+                found => found,
+            };
             let address = genuine
                 .or_else(|| name.as_str().and_then(|n| crate::win32::native::address(ctx, memory, &dll.dll, n, || Some(import_thunk(ctx, &dll.dll, name)))))
                 .unwrap_or_else(|| import_thunk(ctx, &dll.dll, name));
@@ -471,7 +477,7 @@ pub fn proc_address<M: GuestMemory + ?Sized>(
         // KERNELBASE's functions are KERNEL32's (the same thunks).
         let dll = crate::win32::api_set_host(dll).unwrap_or(dll);
         // MSVCRT's variables are data, not functions.
-        if memory.ptr_size() == 4 && crate::win32::msvcrt::is_msvcrt(dll) {
+        if crate::win32::msvcrt::is_msvcrt(dll) {
             if let Some(variable) = crate::win32::msvcrt::variable(ctx, memory, &name) {
                 return Some(variable);
             }

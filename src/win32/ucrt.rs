@@ -155,7 +155,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_wcsnicmp" | "strncpy" | "wcsncpy" | "strncat" | "strtol" | "strtoul" | "strtoll" | "strtoull"
         | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoull" | "_wcstoui64" | "_i64toa" | "_ui64toa" | "wcstombs"
         | "wcstok_s" | "_wcsicmp_l" | "strerror_s" | "_wfullpath" | "_fullpath" | "_read"
-        | "memcpy" | "memmove" | "memset" | "memcmp" | "memchr"
+        | "memcpy" | "memmove" | "memset" | "memcmp" | "memchr" | "_swab"
         | "_write" | "_lseek" | "_wgetdcwd" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" | "fseek" | "_fseeki64" | "fgets"
         | "_wassert" | "_controlfp_s" | "lldiv" | "imaxdiv" | "_mbsdec"
         | "_open" | "_wopen" => 3,
@@ -1467,7 +1467,13 @@ const ERRORS: &[&str] = &[
     "Is a directory", "Invalid argument", "Too many open files in system", "Too many open files",
     "Inappropriate I/O control operation", "Unknown error", "File too large", "No space left on device",
     "Invalid seek", "Read-only file system", "Too many links", "Broken pipe", "Domain error", "Result too large",
+    "Unknown error", "Resource deadlock avoided", "Unknown error", "Filename too long", "No locks available",
+    "Function not implemented", "Directory not empty", "Illegal byte sequence",
 ];
+
+/// The C library's error messages by errno, as MSVCRT exports them
+/// (`_sys_errlist`, `_sys_nerr` long).
+pub const ERROR_MESSAGES: &[&str] = ERRORS;
 
 fn error_text(code: u32) -> &'static str {
     ERRORS.get(code as usize).copied().unwrap_or("Unknown error")
@@ -2224,6 +2230,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = memory.write_bytes(p(0), &bytes);
             }
             ok(arg(0))
+        }
+        // (source, destination, count): each pair of bytes swapped (VLC's
+        // ES demuxer reads byte-swapped DTS and AC-3 with it); an odd
+        // last byte is left out.
+        "_swab" => {
+            let length = (arg(2) as i32).clamp(0, 1 << 30) as usize & !1;
+            if let Some(mut bytes) = memory.read_bytes(p(0), length) {
+                for pair in bytes.chunks_exact_mut(2) {
+                    pair.swap(0, 1);
+                }
+                let _ = memory.write_bytes(p(1), &bytes);
+            }
+            ok(0)
         }
         "memset" => {
             let length = arg(2).min(1 << 30) as usize;
@@ -3538,6 +3557,19 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "__p__fmode", &[]).unwrap().wide, Some(fmode));
         assert!(arg_count("_fpreset").is_some());
         assert!(call(&ctx, &mut memory, "_fpreset", &[]).is_some());
+    }
+
+    #[test]
+    fn swab_swaps_each_pair_of_bytes() {
+        // VLC's ES demuxer (libes_plugin) imports it from msvcrt (#158).
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        m.write_bytes(0x100, b"abcdefg").unwrap();
+        assert_eq!(arg_count("_swab"), Some(3));
+        call(&ctx, &mut m, "_swab", &[0x100, 0x200, 7]).unwrap();
+        assert_eq!(m.read_bytes(0x200, 7).unwrap(), b"badcfe\0", "an odd last byte is left out");
+        assert!(call(&ctx, &mut m, "_swab", &[0x100, 0x300, (-4i32) as u32 as u64]).is_some(), "a negative count swaps nothing");
+        assert_eq!(m.read_bytes(0x300, 2).unwrap(), [0, 0]);
     }
 
     #[test]

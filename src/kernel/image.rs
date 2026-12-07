@@ -57,9 +57,10 @@ impl std::error::Error for ImageError {}
 
 /// Place the variables the subsystem exports that the program's modules
 /// import (`ImportPolicy::data_import`) after the command line in the
-/// main module's memory, and point their import slots at them.
+/// main module's memory, and point their import slots, the executable's
+/// and its DLLs', at them.
 fn place_data_imports(
-    main: &mut MappedModule,
+    modules: &mut [MappedModule],
     entries: &[IatEntry],
     policy: &dyn ImportPolicy,
     command_line_va: u32,
@@ -73,6 +74,7 @@ fn place_data_imports(
     if wanted.is_empty() {
         return Ok(());
     }
+    let (main, dlls) = modules.split_first_mut().ok_or(ImageError::CommandLineOutsideImage)?;
     let base = main.image.image_base;
     let pointer = if main.image.is64 { 8u32 } else { 4 };
     let mut at = (command_line_va + command_line.len() as u32 + 1 + 15) & !15;
@@ -113,13 +115,33 @@ fn place_data_imports(
             DataImport::Arguments => list(&mut main.memory, &mut put, Some(command_line_va)),
             DataImport::WideArguments => list(&mut main.memory, &mut put, Some(wide_va)),
             DataImport::EmptyList => list(&mut main.memory, &mut put, None),
+            DataImport::Strings(strings) => {
+                let mut bytes = Vec::new();
+                for text in strings {
+                    let at = put(&mut main.memory, &text.bytes().chain([0]).collect::<Vec<u8>>());
+                    bytes.extend(word(at));
+                }
+                put(&mut main.memory, &bytes)
+            }
         };
-        // Slots of the main module only (its DLLs keep their thunks).
-        let Some(slot) = entry.slot_va.checked_sub(base).map(|s| s as usize).filter(|&s| s + (pointer as usize) <= main.image.size_of_image as usize) else {
-            continue;
+        // An array (`_sys_errlist`) is the variable itself; the others
+        // are one value.
+        let variable = if let DataImport::Strings(_) = data { value } else { put(&mut main.memory, &word(value)) };
+        // The slot, in whichever module imports it (a DLL's as well: VLC's
+        // libvlccore indexes `_sys_errlist` itself).
+        let within = |module: &MappedModule| {
+            let base = module.image.image_base;
+            entry
+                .slot_va
+                .checked_sub(base)
+                .map(|s| s as usize)
+                .filter(|&s| s + (pointer as usize) <= (module.image.size_of_image as usize).min(module.memory.len()))
         };
-        let variable = put(&mut main.memory, &word(value));
-        main.memory[slot..slot + pointer as usize].copy_from_slice(&word(variable));
+        if let Some(slot) = within(main) {
+            main.memory[slot..slot + pointer as usize].copy_from_slice(&word(variable));
+        } else if let Some((dll, slot)) = dlls.iter_mut().find_map(|m| within(m).map(|slot| (m, slot))) {
+            dll.memory[slot..slot + pointer as usize].copy_from_slice(&word(variable));
+        }
     }
     Ok(())
 }
@@ -167,7 +189,7 @@ impl Image {
             .copy_from_slice(format!("{command_line}\0").as_bytes());
 
         let mut entries = result.iat.entries.clone();
-        place_data_imports(&mut modules[0], &entries, policy, command_line_va, command_line)?;
+        place_data_imports(&mut modules, &entries, policy, command_line_va, command_line)?;
         let kernel_entries = [
             (KERNEL_DLL.to_string(), EXCEPTION_DISPATCHER.to_string()),
             (KERNEL_DLL.to_string(), THREAD_RETURN.to_string()),
@@ -250,6 +272,8 @@ mod tests {
                 "__argv" => Some(DataImport::Arguments),
                 "__argc" => Some(DataImport::Value(1)),
                 "_wpgmptr" => Some(DataImport::WideProgramPath),
+                "_sys_errlist" => Some(DataImport::Strings(&["No error", "Operation not permitted"])),
+                "_sys_nerr" => Some(DataImport::Value(2)),
                 _ => None,
             }
         }
@@ -285,7 +309,7 @@ mod tests {
         let text = "\"C:\\SETUP.EXE\" /S";
         main.memory.resize(main.memory.len() + text.len() + 1, 0);
         let function_slot = read(&main.memory, base, base + 0x110);
-        place_data_imports(&mut main, &entries, &Variables, command_line_va, text).unwrap();
+        place_data_imports(std::slice::from_mut(&mut main), &entries, &Variables, command_line_va, text).unwrap();
         let m = &main.memory;
         assert_eq!(read(m, base, read(m, base, base + 0x100)), command_line_va);
         let wide = read(m, base, read(m, base, base + 0x104));
@@ -303,5 +327,50 @@ mod tests {
         assert_eq!(program_of("C:\\A.EXE -x"), "C:\\A.EXE");
         // A function keeps its slot.
         assert_eq!(read(m, base, base + 0x110), function_slot);
+    }
+
+    #[test]
+    fn a_dlls_data_imports_point_at_their_variables_too() {
+        // VLC's libvlccore (a DLL the executable imports) reads
+        // `_sys_nerr` and indexes `_sys_errlist` for its error messages
+        // (#158): its slots held thunks, code read as a count of millions
+        // and a list of pointers, and a large errno faulted.
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/binaries/guests/HELLO.EXE")).unwrap();
+        let image = PeImage::parse(bytes.clone()).unwrap();
+        let memory = loader::map_image("HELLO.EXE", &image).unwrap();
+        let base = image.image_base;
+        let main = MappedModule { name: "HELLO.EXE".into(), image, memory: memory.clone() };
+        // The same image as a DLL far above the executable.
+        let dll_base = base + 0x0100_0000;
+        let mut dll_image = PeImage::parse(bytes).unwrap();
+        dll_image.image_base = dll_base;
+        let dll = MappedModule { name: "LIBVLCCORE.DLL".into(), image: dll_image, memory };
+        let entry = |name: &str, slot_va: u32, thunk: u32| IatEntry {
+            dll: "MSVCRT.dll".into(),
+            name: ImportName::ByName(name.into()),
+            slot_va,
+            thunk_va: thunk,
+        };
+        let entries = [entry("_sys_errlist", dll_base + 0x100, 1), entry("_sys_nerr", dll_base + 0x104, 2), entry("printf", dll_base + 0x108, 3)];
+        let mut modules = vec![main, dll];
+        let command_line_va = base + modules[0].memory.len() as u32;
+        let text = "VLC.EXE";
+        let end = modules[0].memory.len() + text.len() + 1;
+        modules[0].memory.resize(end, 0);
+        let function_slot = read(&modules[1].memory, dll_base, dll_base + 0x108);
+        place_data_imports(&mut modules, &entries, &Variables, command_line_va, text).unwrap();
+        let (m, d) = (&modules[0].memory, &modules[1].memory);
+        // The variables live with the executable; the DLL's slots point there.
+        let count = read(d, dll_base, dll_base + 0x104);
+        assert_eq!(read(m, base, count), 2);
+        // `char *_sys_errlist[]`: the slot points at the array itself.
+        let list = read(d, dll_base, dll_base + 0x100);
+        let message = |index: u32| {
+            let at = (read(m, base, list + 4 * index) - base) as usize;
+            m[at..].split(|&b| b == 0).next().unwrap().to_vec()
+        };
+        assert_eq!(message(0), b"No error");
+        assert_eq!(message(1), b"Operation not permitted");
+        assert_eq!(read(d, dll_base, dll_base + 0x108), function_slot, "a function keeps its slot");
     }
 }
