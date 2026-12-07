@@ -201,6 +201,13 @@ have had its stream initialised from whatever lay on its stack. The tests
 now build each bitness's own layout and put junk after the sixth argument
 on x64.
 
+> **Correction (2026-12-07, #61):** this was wrong. OTW's x64 call layer
+> splits by-value 64-bit arguments into two 32-bit halves before the
+> subsystem sees them (`split_args` in `src/win32/x64.rs`), so the format
+> is in the eighth slot for both bitnesses. Reading the sixth on x64 gave
+> Firefox's stream a NULL format and `E_POINTER`; see
+> [A silent audio element in Firefox](2026-12-07-firefox-audio-an-empty-device-id.md).
+
 ## What it teaches
 
 - On a software mixer, DirectSound's cursors are a *contract*, not
