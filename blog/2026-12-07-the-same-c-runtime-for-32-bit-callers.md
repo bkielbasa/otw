@@ -133,6 +133,9 @@ and the next DLL (`_initialize_onexit_table`, `_initterm_e`, `_initterm`)
 and stops in a DLL initialiser at `QueryUnbiasedInterruptTime`, a kernel
 function OTW has only on its 64-bit path (#166). `default-browser-agent.exe`
 gets to its `main` and starts Firefox.
+On the bare-metal kernel (QEMU on mini2, started from the Run dialog) it
+is the same: `UCRT32.EXE exited with 0`, and `firefox.exe` makes the same
+274 system calls before the same missing entry point.
 
 ## "cannot open config file: No error"
 
