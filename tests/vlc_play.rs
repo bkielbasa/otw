@@ -1,0 +1,156 @@
+//! VLC media player 3.0.24 plays a short video (#158): vlc.exe started
+//! with a file, as Explorer starts it, plays it without crashing, and a
+//! file cut short gives VLC's own error instead of an access violation.
+//!
+//! `tests/media/clip.mp4` is OTW's own 2-second clip (160x120 H.264 and
+//! AAC, made with `ffmpeg -f lavfi -i testsrc=size=160x120:rate=15 -f lavfi
+//! -i sine -t 2 -c:v libx264 -crf 40 -c:a aac -b:a 24k -movflags +faststart`).
+//! The installer is not distributed with OTW: put `vlc-3.0.24-win64.exe` in
+//! the repository root or `binaries/apps/` (or set OTW_VLC_SETUP).
+
+#[path = "common/stubs.rs"]
+mod stubs;
+
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
+
+const SETUP: &str = "vlc-3.0.24-win64.exe";
+
+fn find(name: &str) -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OTW_VLC_SETUP").map(PathBuf::from).filter(|path| path.is_file()) {
+        return Some(path);
+    }
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let found = [root.join(name), root.join("binaries/apps").join(name)].into_iter().find(|path| path.is_file());
+    if found.is_none() {
+        eprintln!("skipping: {name} is not present");
+    }
+    found
+}
+
+fn accounts(drive: &Path) {
+    use otw_vm::win32::security::accounts::{AccountType, Accounts};
+    let mut accounts = Accounts::new([1, 2, 3]);
+    accounts.iterations = 3;
+    accounts.create("admin", "pw", AccountType::Administrator, &[7; 16]).unwrap();
+    let sam = drive.join("WINDOWS/system32/config/SAM");
+    fs::create_dir_all(sam.parent().unwrap()).unwrap();
+    fs::write(sam, accounts.serialize()).unwrap();
+}
+
+/// Install VLC on `drive` (unless it already is there).
+fn install(drive: &Path, setup: &Path) -> PathBuf {
+    let install = drive.join("Program Files/VideoLAN/VLC");
+    if install.join("plugins/plugins.dat").is_file() {
+        return install;
+    }
+    accounts(drive);
+    std::env::set_var("OTW_DRIVE_C", drive);
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    std::env::set_var("OTW_USER", "admin");
+    std::env::set_var("OTW_IDLE_EXIT", "10");
+    fs::copy(setup, drive.join(SETUP)).unwrap();
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    NestedLauncher::new().install(&shared);
+    let path = format!("C:\\{SETUP}");
+    let vm = Vm::from_drive(path.as_bytes(), format!("{SETUP} /S").as_bytes(), shared).unwrap();
+    assert_eq!(vm.run().expect("it exits cleanly").exit_code, 0, "the installer succeeds");
+    assert!(install.join("vlc.exe").is_file());
+    install
+}
+
+/// Run vlc.exe with `file` (a path on C:) in the headless runner for the
+/// script `input`: whether it ended through the script, and its log.
+fn play(drive: &Path, install: &Path, file: &str, name: &str, input: &str) -> (bool, String) {
+    // A crash of an earlier run leaves a dump, and VLC would then start
+    // with its "VLC media player just crashed" question.
+    let _ = fs::remove_dir_all(drive.join("Users/admin/AppData/Roaming/vlc/crashdump"));
+    let log = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.log"));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+        .arg("--run")
+        .arg(install.join("vlc.exe"))
+        .arg("--args")
+        // Verbose (`-vv`): the log says what VLC played with.
+        .arg(format!("-vv \"{file}\""))
+        .env("OTW_DRIVE_C", drive)
+        .env("OTW_HOST_CLIPBOARD", "0")
+        .env("OTW_USER", "admin")
+        .env("OTW_STUB_MISSING", "1")
+        .env("OTW_DEBUG_WINDOWS", "1")
+        .env("OTW_INPUT", input)
+        .env_remove("OTW_IDLE_EXIT")
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .expect("otw-vm starts");
+    let started = Instant::now();
+    let mut ended = None;
+    while started.elapsed() < Duration::from_secs(600) && ended.is_none() {
+        ended = child.try_wait().unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    eprintln!("{name}: {ended:?} after {:?}; log {}", started.elapsed(), log.display());
+    (ended.is_some_and(|status| status.success()), fs::read_to_string(&log).unwrap_or_default())
+}
+
+#[test]
+#[ignore = "runs a real installer and VLC; `make test-real`"]
+fn vlc_plays_a_short_clip_and_reports_a_broken_one() {
+    let Some(setup) = find(SETUP) else {
+        return;
+    };
+    let _stubs = stubs::Watch::start();
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(1800));
+        eprintln!("did not finish in 30 minutes");
+        std::process::exit(1);
+    });
+    let keep = std::env::var_os("OTW_TEST_DRIVE").map(PathBuf::from);
+    let drive = keep.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("otw-vlc-play-{}", std::process::id())));
+    if keep.is_none() {
+        let _ = fs::remove_dir_all(&drive);
+    }
+    fs::create_dir_all(&drive).unwrap();
+    let install = install(&drive, &setup);
+    let clip = fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/media/clip.mp4")).unwrap();
+    let users = drive.join("Users/admin");
+    fs::create_dir_all(&users).unwrap();
+    fs::write(users.join("clip.mp4"), &clip).unwrap();
+    fs::write(users.join("short.mp4"), &clip[..2048]).unwrap();
+
+    let shot = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_play.ppm");
+    let (ended, trace) = play(&drive, &install, "C:\\Users\\admin\\clip.mp4", "vlc_play", &format!("t 90; s {}; q", shot.display()));
+    let short_shot = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_play_short.ppm");
+    let (short_ended, short_trace) =
+        play(&drive, &install, "C:\\Users\\admin\\short.mp4", "vlc_play_short", &format!("t 90; s {}; q", short_shot.display()));
+    if keep.is_none() {
+        let _ = fs::remove_dir_all(&drive);
+    }
+    let log = |name: &str| PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.log")).display().to_string();
+    assert!(!trace.contains("unhandled exception"), "vlc.exe crashed playing the clip; see {}", log("vlc_play"));
+    assert!(ended, "otw-vm did not end through the script; see {}", log("vlc_play"));
+    // Decoded in software (OTW's Direct3D 11 has no video decoder: VLC
+    // tries it and DXVA2 first) and shown through GDI.
+    assert!(trace.contains("Received first picture"), "no picture was decoded; see {}", log("vlc_play"));
+    assert!(trace.contains("using vout display module \"wingdi\""), "no video output opened; see {}", log("vlc_play"));
+    assert!(trace.contains("EOF reached"), "the clip did not play to its end; see {}", log("vlc_play"));
+    // The sound through WASAPI (#158: IAudioClient::Initialize answered
+    // E_POINTER to every 64-bit program).
+    assert!(trace.contains("using audio output module \"mmdevice\""), "no audio output; see {}", log("vlc_play"));
+    assert!(!trace.contains("cannot initialize audio client"), "WASAPI refused the stream; see {}", log("vlc_play"));
+    // Cut short: VLC's own error (libvlccore's vlc_strerror_c indexes
+    // msvcrt's `_sys_errlist`, which faulted when OTW did not export it).
+    assert!(!short_trace.contains("unhandled exception"), "vlc.exe crashed on the file cut short; see {}", log("vlc_play_short"));
+    assert!(short_trace.contains("Could not open"), "VLC gave no error for the file cut short; see {}", log("vlc_play_short"));
+    assert!(short_ended, "otw-vm did not end through the script (short file); see {}", log("vlc_play_short"));
+}
