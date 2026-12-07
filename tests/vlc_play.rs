@@ -70,6 +70,11 @@ fn install(drive: &Path, setup: &Path) -> PathBuf {
 /// Run vlc.exe with `file` (a path on C:) in the headless runner for the
 /// script `input`: whether it ended through the script, and its log.
 fn play(drive: &Path, install: &Path, file: &str, name: &str, input: &str) -> (bool, String) {
+    play_with(drive, install, file, name, input, &[])
+}
+
+/// `play`, with more variables in the runner's environment.
+fn play_with(drive: &Path, install: &Path, file: &str, name: &str, input: &str, env: &[(&str, &str)]) -> (bool, String) {
     // A crash of an earlier run leaves a dump, and VLC would then start
     // with its "VLC media player just crashed" question.
     let _ = fs::remove_dir_all(drive.join("Users/admin/AppData/Roaming/vlc/crashdump"));
@@ -87,6 +92,7 @@ fn play(drive: &Path, install: &Path, file: &str, name: &str, input: &str) -> (b
         .env("OTW_DEBUG_WINDOWS", "1")
         .env("OTW_INPUT", input)
         .env_remove("OTW_IDLE_EXIT")
+        .envs(env.iter().copied())
         .stdout(Stdio::null())
         .stderr(fs::File::create(&log).unwrap())
         .spawn()
@@ -154,4 +160,75 @@ fn vlc_plays_a_short_clip_and_reports_a_broken_one() {
     assert!(!short_trace.contains("unhandled exception"), "vlc.exe crashed on the file cut short; see {}", log("vlc_play_short"));
     assert!(short_trace.contains("Could not open"), "VLC gave no error for the file cut short; see {}", log("vlc_play_short"));
     assert!(short_ended, "otw-vm did not end through the script (short file); see {}", log("vlc_play_short"));
+}
+
+/// A clip like the user's (#161): H.264 High, 1920x1080, yuv420p, 30
+/// frames a second, 4 Mbit/s, and AAC 44.1 kHz stereo, 6 seconds; made
+/// with ffmpeg (`OTW_FFMPEG`, else `ffmpeg` on the PATH) when the test
+/// runs, None (the test is skipped) without one.
+fn clip_1080p() -> Option<PathBuf> {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("clip1080.mp4");
+    if out.is_file() {
+        return Some(out);
+    }
+    let ffmpeg = std::env::var_os("OTW_FFMPEG").unwrap_or_else(|| "ffmpeg".into());
+    let made = Command::new(&ffmpeg)
+        .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30", "-f", "lavfi", "-i"])
+        .args(["sine=frequency=440:sample_rate=44100", "-t", "6", "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p"])
+        .args(["-b:v", "4M", "-c:a", "aac", "-ac", "2", "-movflags", "+faststart"])
+        .arg(&out)
+        .status();
+    match made {
+        Ok(status) if status.success() && out.is_file() => Some(out),
+        _ => {
+            eprintln!("skipping: no ffmpeg to make the 1080p clip (set OTW_FFMPEG)");
+            None
+        }
+    }
+}
+
+#[test]
+#[ignore = "runs a real installer and VLC; `make test-real`"]
+fn vlc_plays_a_1080p_clip() {
+    let Some(setup) = find(SETUP) else {
+        return;
+    };
+    let Some(clip) = clip_1080p() else {
+        return;
+    };
+    let _stubs = stubs::Watch::start();
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(1800));
+        eprintln!("did not finish in 30 minutes");
+        std::process::exit(1);
+    });
+    let keep = std::env::var_os("OTW_TEST_DRIVE").map(PathBuf::from);
+    let drive = keep.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("otw-vlc-1080-{}", std::process::id())));
+    if keep.is_none() {
+        let _ = fs::remove_dir_all(&drive);
+    }
+    fs::create_dir_all(&drive).unwrap();
+    let install = install(&drive, &setup);
+    let users = drive.join("Users/admin");
+    fs::create_dir_all(&users).unwrap();
+    fs::copy(&clip, users.join("clip1080.mp4")).unwrap();
+    let shot = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_1080.ppm");
+    let seconds: u64 = std::env::var("OTW_VLC_1080_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(150);
+    let (ended, trace) = play_with(
+        &drive,
+        &install,
+        "C:\\Users\\admin\\clip1080.mp4",
+        "vlc_1080",
+        &format!("t {seconds}; s {}; q", shot.display()),
+        &[("OTW_TRACE_GL_FRAMES", "1")],
+    );
+    if keep.is_none() {
+        let _ = fs::remove_dir_all(&drive);
+    }
+    let log = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_1080.log").display().to_string();
+    let frames: Vec<&str> = trace.lines().filter(|l| l.starts_with("[gl frames] SwapBuffers")).collect();
+    eprintln!("vlc_1080: {} frames shown; {:?}", frames.len(), frames.iter().take(5).collect::<Vec<_>>());
+    assert!(!trace.contains("unhandled exception"), "vlc.exe crashed playing the 1080p clip; see {log}");
+    assert!(ended, "otw-vm did not end through the script; see {log}");
+    assert!(trace.contains("Received first picture"), "no picture was decoded; see {log}");
 }

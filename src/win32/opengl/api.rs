@@ -557,6 +557,86 @@ pub(super) fn trace() -> bool {
     std::env::var_os("OTW_TRACE_GL").is_some()
 }
 
+/// OTW_TRACE_GL_FRAMES: where a program's OpenGL time goes, frame by
+/// frame (one line per SwapBuffers: the time in uploads, draws, the swap
+/// and the rest of the calls, and the time since the last frame).
+pub mod frames {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    use std::{cell::RefCell, time::Instant};
+
+    pub fn trace() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("OTW_TRACE_GL_FRAMES").is_some())
+    }
+
+    #[derive(Default)]
+    struct Stats {
+        frame: u64,
+        /// Microseconds: uploads, draws, clears, the swap, the rest.
+        us: [u64; 5],
+        last: Option<Instant>,
+    }
+
+    thread_local! {
+        static STATS: RefCell<Stats> = RefCell::new(Stats::default());
+    }
+
+    /// What kind of call a name is (an index into `Stats::us`).
+    fn kind(name: &str) -> usize {
+        if name.starts_with("glTex") && name.contains("Image") {
+            0
+        } else if name.starts_with("glDraw") {
+            1
+        } else if name == "glClear" {
+            2
+        } else if name.contains("SwapBuffers") || name == "wglSwapLayerBuffers" {
+            3
+        } else {
+            4
+        }
+    }
+
+    /// Times one call; a swap ends the frame and logs it.
+    pub struct Timed {
+        name: &'static str,
+        kind: usize,
+        started: Instant,
+    }
+
+    impl Timed {
+        pub fn start(name: &str) -> Self {
+            let kind = kind(name);
+            // Only the swap's name is printed.
+            Self { name: if kind == 3 { "SwapBuffers" } else { "" }, kind, started: Instant::now() }
+        }
+    }
+
+    impl Drop for Timed {
+        fn drop(&mut self) {
+            let us = self.started.elapsed().as_micros() as u64;
+            STATS.with(|s| {
+                let mut s = s.borrow_mut();
+                s.us[self.kind] += us;
+                if self.kind == 3 {
+                    let now = Instant::now();
+                    let since = s.last.map_or(0, |l| now.duration_since(l).as_micros() as u64);
+                    s.frame += 1;
+                    eprintln!(
+                        "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last",
+                        self.name, s.frame, s.us[0], s.us[1], s.us[2], s.us[3], s.us[4], since
+                    );
+                    s.us = [0; 5];
+                    s.last = Some(now);
+                }
+            });
+        }
+    }
+}
+
 /// A string in guest memory, kept for the process's life.
 pub(super) fn string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
     if let Some(&va) = ctx.shared.borrow().opengl.strings.get(text) {
@@ -617,6 +697,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, raw: &[u
     if trace() {
         eprintln!("[gl] {name} {:?}", args.0);
     }
+    let _timed = frames::trace().then(|| frames::Timed::start(name));
     let value = match wgl(ctx, memory, name, &args) {
         Some(value) => value,
         None if name.starts_with("glu") => {

@@ -627,6 +627,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             cur(ctx, thread, |c, _| match c.objects.shaders.get_mut(&shader) {
                 Some(s) => {
                     s.compile();
+                    if super::api::frames::trace() {
+                        eprintln!("[gl frames] shader {shader} (compiled: {}):\n{}", s.status, s.source);
+                    }
                     if super::api::trace() && !s.status {
                         eprintln!("[gl] shader {shader} did not compile: {}", s.log);
                     }
