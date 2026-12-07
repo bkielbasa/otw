@@ -24,9 +24,9 @@ pub fn signature(name: &str) -> Option<&'static str> {
         | "GdipGetImageHorizontalResolution" | "GdipGetImageVerticalResolution" | "GdipGetImagePaletteSize"
         | "GdipSetImagePalette" | "GdipGetPropertyCount" | "GdipImageGetFrameDimensionsCount" | "GdipImageRotateFlip"
         | "GdipBitmapUnlockBits" | "GdipGetImageEncodersSize" | "GdipGetImageDecodersSize" | "GdipGetImageGraphicsContext"
-        | "GdipCreateBitmapFromHICON" | "GdipCreateHICONFromBitmap" | "GdipCreateImageAttributes"
+        | "GdipCreateBitmapFromHICON" | "GdipCreateHICONFromBitmap"
         | "GdipCloneImageAttributes" | "GdipResetImageAttributes" => "pp",
-        "GdipDisposeImageAttributes" => "p",
+        "GdipDisposeImageAttributes" | "GdipCreateImageAttributes" => "p",
         "GdipGetImageDimension" | "GdipGetImageBounds" | "GdipGetImagePalette" | "GdipGetPropertyIdList"
         | "GdipGetPropertySize" | "GdipGetPropertyItemSize" | "GdipImageGetFrameDimensionsList" | "GdipImageGetFrameCount"
         | "GdipImageSelectActiveFrame" | "GdipGetImageEncoders" | "GdipGetImageDecoders" | "GdipCreateBitmapFromHBITMAP"

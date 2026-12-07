@@ -117,6 +117,8 @@ fn startup_gives_a_token_and_the_hooks_a_quiet_program_calls() {
     assert_ne!(block, 0);
     t.ok("GdipFree", &[block]);
     assert_eq!(arg_count("GdipDrawImageRectRect"), Some(14));
+    // One argument, its out pointer: a 32-bit program pops 4 bytes.
+    assert_eq!(arg_count("GdipCreateImageAttributes"), Some(1));
 }
 
 #[test]
