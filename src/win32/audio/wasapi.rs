@@ -1719,6 +1719,30 @@ mod tests {
     }
 
     #[test]
+    fn a_64_bit_programs_initialize_comes_through_the_x64_layer_whole() {
+        // VLC 3.0.24 (64-bit) calls Initialize(client, shared, 0, 2 s, 0,
+        // format, session): one register or stack slot each. The x64 layer
+        // splits the two REFERENCE_TIMEs into halves, as for a 32-bit
+        // caller, so Initialize must read the format from that same slot
+        // for both: reading it elsewhere answered E_POINTER to every
+        // 64-bit program (#158, #61).
+        let _mixer = mixer_lock();
+        let mut t = Test::new(8);
+        let client = t.client();
+        let format = Format::pcm(48_000, 2, 16).extensible();
+        let _ = t.memory.write_bytes(0x6000, &format);
+        let name = crate::win32::ImportName::ByName(format!("{}Initialize", prefix(Kind::Client)));
+        let count = crate::win32::x64::arg_count(&t.ctx, "OLE32.dll", &name).expect("an x64 argument count");
+        assert!(count >= 7, "this, mode, flags, duration, period, format, session: {count}");
+        let mut args = vec![u64::from(client), 0, 0, 20_000_000, 0, 0x6000, 0x7700];
+        args.resize(count, 0xDEAD_BEEF);
+        let args = crate::kernel::syscall::Args::new(args, true);
+        let outcome = crate::win32::x64::call(&t.ctx, &mut t.memory, "OLE32.dll", &name, &args, 0).expect("Initialize is handled");
+        assert_eq!(outcome.value, S_OK);
+        assert_eq!(t.initialize(client, 0, 0, 0x6000), AUDCLNT_E_ALREADY_INITIALIZED);
+    }
+
+    #[test]
     fn a_client_in_its_own_format_is_converted() {
         let _mixer = mixer_lock();
         let mut t = Test::new(8);
