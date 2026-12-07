@@ -921,6 +921,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     let queued = mixer::with(|m| m.queued(c.stream)) as u32;
                     if c.pending.is_some() {
                         AUDCLNT_E_OUT_OF_ORDER
+                    } else if arg(1) == 0 {
+                        // Asking for no frames succeeds, leaves the pointer
+                        // alone and holds no buffer, so no ReleaseBuffer
+                        // has to follow. cubeb's render loop asks for 0 when
+                        // its event comes with the buffer still full, and
+                        // goes on without releasing (#61).
+                        S_OK
                     } else if arg(1) > c.buffer_frames.saturating_sub(queued) {
                         AUDCLNT_E_BUFFER_TOO_LARGE
                     } else {
@@ -1599,6 +1606,41 @@ mod tests {
             assert_eq!(t.call(Kind::Device, "Release", &[device]), 1);
             assert_eq!(t.call(Kind::Device, "Release", &[device]), 0);
             assert!(!t.ctx.shared.borrow().audio.objects.contains_key(&device));
+        }
+    }
+
+    /// GetBuffer for no frames holds no buffer: cubeb's render loop asks
+    /// for 0 when the event comes with the buffer full and does not
+    /// release it. Answering the next GetBuffer with OUT_OF_ORDER ended
+    /// Firefox's stream after a while of playing (#61).
+    #[test]
+    fn asking_for_no_frames_holds_no_buffer() {
+        let _mixer = mixer_lock();
+        for ptr_size in [4, 8] {
+            let mut t = Test::new(ptr_size);
+            let client = t.client();
+            let format = t.mix_format(client);
+            assert_eq!(t.initialize(client, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 1_000_000, format), S_OK);
+            assert_eq!(t.call(Kind::Client, "SetEventHandle", &[client, 0x5150]), S_OK);
+            let iid = t.iid(IID_RENDER_CLIENT);
+            assert_eq!(t.call(Kind::Client, "GetService", &[client, iid, 0x7000]), S_OK);
+            let render = t.out();
+            // Fill the whole buffer: nothing is left to ask for.
+            assert_eq!(t.call(Kind::Render, "GetBuffer", &[render, 4800, 0x7000]), S_OK);
+            assert_eq!(t.call(Kind::Render, "ReleaseBuffer", &[render, 4800, 0]), S_OK);
+            let _ = t.memory.write_u32(0x7000, 0xdead_beef);
+            assert_eq!(t.call(Kind::Render, "GetBuffer", &[render, 0, 0x7000]), S_OK);
+            assert_eq!(t.memory.read_u32(0x7000), Some(0xdead_beef), "the pointer is left alone");
+            // No ReleaseBuffer: the next period's GetBuffer still works.
+            assert_eq!(t.call(Kind::Client, "Start", &[client]), S_OK);
+            let mut out = vec![[0.0f32; 2]; 480];
+            mixer::with(|m| m.render(&mut out));
+            assert_eq!(t.call(Kind::Render, "GetBuffer", &[render, 0, 0x7000]), S_OK);
+            assert_eq!(t.call(Kind::Render, "GetBuffer", &[render, 480, 0x7000]), S_OK);
+            assert_eq!(t.call(Kind::Render, "ReleaseBuffer", &[render, 480, 0]), S_OK);
+            // Releasing 0 with nothing held is fine too.
+            assert_eq!(t.call(Kind::Render, "ReleaseBuffer", &[render, 0, 0]), S_OK);
+            assert_eq!(t.call(Kind::Client, "Stop", &[client]), S_OK);
         }
     }
 
