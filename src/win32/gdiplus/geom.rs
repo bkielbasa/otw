@@ -467,6 +467,32 @@ impl Path {
         out
     }
 
+    /// The figures as polygons (Béziers flattened to within `tolerance`),
+    /// each point with where it lies among the path's own points: an
+    /// index, fractional between them (a path gradient's surround colours
+    /// go by it).
+    pub fn flatten_tagged(&self, tolerance: f32) -> Vec<Vec<(Pt, f32)>> {
+        let mut out = Vec::new();
+        for (start, end) in self.figures() {
+            let mut poly = vec![(self.points[start], start as f32)];
+            let mut i = start + 1;
+            while i < end {
+                if self.types[i] & TYPE_MASK == BEZIER && i + 2 < end {
+                    let mut curve = vec![poly.last().unwrap().0];
+                    flatten_cubic(curve[0], self.points[i], self.points[i + 1], self.points[i + 2], tolerance, &mut curve);
+                    let n = (curve.len() - 1).max(1) as f32;
+                    poly.extend(curve.into_iter().enumerate().skip(1).map(|(k, p)| (p, (i - 1) as f32 + 3.0 * k as f32 / n)));
+                    i += 3;
+                } else {
+                    poly.push((self.points[i], i as f32));
+                    i += 1;
+                }
+            }
+            out.push(poly);
+        }
+        out
+    }
+
     /// The path with its Béziers made lines (FlattenPath).
     pub fn flattened(&self, matrix: &Matrix, tolerance: f32) -> Path {
         let mut path = Path::new(self.winding);
@@ -529,10 +555,12 @@ pub const CAP_FLAT: u32 = 0;
 pub const CAP_SQUARE: u32 = 1;
 pub const CAP_ROUND: u32 = 2;
 pub const CAP_TRIANGLE: u32 = 3;
+pub const CAP_NO_ANCHOR: u32 = 0x10;
 pub const CAP_SQUARE_ANCHOR: u32 = 0x11;
 pub const CAP_ROUND_ANCHOR: u32 = 0x12;
 pub const CAP_DIAMOND_ANCHOR: u32 = 0x13;
 pub const CAP_ARROW_ANCHOR: u32 = 0x14;
+pub const CAP_CUSTOM: u32 = 0xFF;
 
 /// LineJoin.
 pub const JOIN_MITER: u32 = 0;
@@ -548,6 +576,80 @@ pub const DASH_DASH_DOT: u32 = 3;
 pub const DASH_DASH_DOT_DOT: u32 = 4;
 pub const DASH_CUSTOM: u32 = 5;
 
+/// PenAlignment.
+pub const ALIGN_CENTER: u32 = 0;
+pub const ALIGN_INSET: u32 = 1;
+
+/// CustomLineCapType.
+pub const CUSTOM_CAP_DEFAULT: u32 = 0;
+pub const CUSTOM_CAP_ARROW: u32 = 1;
+
+/// An AdjustableArrowCap's settings, in pen widths.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arrow {
+    pub height: f32,
+    pub width: f32,
+    pub middle_inset: f32,
+    pub filled: bool,
+}
+
+/// A CustomLineCap: a shape in pen widths, its y axis pointing out of the
+/// line's end and its origin on it, filled or stroked; the line ends
+/// `base_inset` pen widths short of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CustomCap {
+    pub fill: Option<Path>,
+    pub stroke: Option<Path>,
+    pub base_cap: u32,
+    pub base_inset: f32,
+    pub width_scale: f32,
+    pub stroke_start: u32,
+    pub stroke_end: u32,
+    pub stroke_join: u32,
+    pub arrow: Option<Arrow>,
+}
+
+impl CustomCap {
+    pub fn new(fill: Option<Path>, stroke: Option<Path>, base_cap: u32, base_inset: f32) -> CustomCap {
+        CustomCap { fill, stroke, base_cap, base_inset, width_scale: 1.0, stroke_start: CAP_FLAT, stroke_end: CAP_FLAT, stroke_join: JOIN_MITER, arrow: None }
+    }
+
+    /// An AdjustableArrowCap `height` long and `width` across (pen widths).
+    pub fn arrow(height: f32, width: f32, filled: bool) -> CustomCap {
+        let mut cap = CustomCap::new(None, None, CAP_TRIANGLE, 0.0);
+        cap.arrow = Some(Arrow { height, width, middle_inset: 0.0, filled });
+        cap.update_arrow();
+        cap
+    }
+
+    /// An arrow's shape and base inset from its settings, as GDI+ makes
+    /// them: the tip on the line's end, the base inset height / width.
+    pub fn update_arrow(&mut self) {
+        let Some(a) = self.arrow else { return };
+        let (h, w) = (a.height, a.width);
+        let mut path = Path::new(false);
+        if a.filled {
+            path.add_polygon(&[(-w / 2.0, -h), (0.0, 0.0), (w / 2.0, -h), (0.0, -h + a.middle_inset)]);
+            self.fill = Some(path);
+            self.stroke = None;
+        } else {
+            path.add_lines(&[(-w / 2.0, -h), (0.0, 0.0), (w / 2.0, -h)]);
+            self.stroke = Some(path);
+            self.fill = None;
+        }
+        self.base_inset = if w == 0.0 { 0.0 } else { h / w };
+    }
+
+    /// CustomLineCapType.
+    pub fn kind(&self) -> u32 {
+        if self.arrow.is_some() {
+            CUSTOM_CAP_ARROW
+        } else {
+            CUSTOM_CAP_DEFAULT
+        }
+    }
+}
+
 /// What widening needs of a pen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
@@ -561,11 +663,33 @@ pub struct Stroke {
     /// Dash and gap lengths, in pen widths.
     pub dashes: Vec<f32>,
     pub dash_offset: f32,
+    /// PenAlignment: centred on the path, or inside closed figures.
+    pub alignment: u32,
+    /// Compound lines: pairs of positions across the pen (0 to 1), each
+    /// pair a band drawn.
+    pub compound: Vec<f32>,
+    /// The custom caps of CAP_CUSTOM ends.
+    pub custom_start: Option<CustomCap>,
+    pub custom_end: Option<CustomCap>,
 }
 
 impl Default for Stroke {
     fn default() -> Self {
-        Stroke { width: 1.0, start_cap: CAP_FLAT, end_cap: CAP_FLAT, dash_cap: CAP_FLAT, join: JOIN_MITER, miter_limit: 10.0, dash_style: DASH_SOLID, dashes: Vec::new(), dash_offset: 0.0 }
+        Stroke {
+            width: 1.0,
+            start_cap: CAP_FLAT,
+            end_cap: CAP_FLAT,
+            dash_cap: CAP_FLAT,
+            join: JOIN_MITER,
+            miter_limit: 10.0,
+            dash_style: DASH_SOLID,
+            dashes: Vec::new(),
+            dash_offset: 0.0,
+            alignment: ALIGN_CENTER,
+            compound: Vec::new(),
+            custom_start: None,
+            custom_end: None,
+        }
     }
 }
 
@@ -595,6 +719,17 @@ fn unit(v: Pt) -> Pt {
     } else {
         (v.0 / l, v.1 / l)
     }
+}
+
+/// p + v·k.
+fn along(p: Pt, v: Pt, k: f32) -> Pt {
+    (p.0 + v.0 * k, p.1 + v.1 * k)
+}
+
+/// The normal offsets across a pen are measured along: down for a line
+/// going right (y down).
+fn normal(d: Pt) -> Pt {
+    (-d.1, d.0)
 }
 
 /// The signed area (positive: clockwise on a y-down screen).
@@ -680,7 +815,28 @@ fn dashed(points: &[Pt], closed: bool, pattern: &[f32], offset: f32) -> Vec<Vec<
     out
 }
 
-/// A cap's polygon at `end`, the line arriving along `dir` (unit).
+/// A polyline with `amount` of its length taken off its start.
+fn trim_start(points: &[Pt], mut amount: f32) -> Vec<Pt> {
+    if amount <= 0.0 {
+        return points.to_vec();
+    }
+    for i in 0..points.len().saturating_sub(1) {
+        let l = len(sub(points[i + 1], points[i]));
+        if amount < l {
+            let t = amount / l;
+            let p = (points[i].0 + (points[i + 1].0 - points[i].0) * t, points[i].1 + (points[i + 1].1 - points[i].1) * t);
+            let mut out = vec![p];
+            out.extend_from_slice(&points[i + 1..]);
+            return out;
+        }
+        amount -= l;
+    }
+    Vec::new()
+}
+
+/// A line cap's polygon at `end`, the line arriving along `dir` (unit),
+/// for a band `half` wide each side of `end`. Anchor and custom caps are
+/// shapes of their own (`anchor`); under them the line ends flat.
 fn cap(polys: &mut Vec<Vec<Pt>>, kind: u32, end: Pt, dir: Pt, half: f32) {
     let n = (-dir.1 * half, dir.0 * half);
     let fwd = (dir.0 * half, dir.1 * half);
@@ -688,77 +844,147 @@ fn cap(polys: &mut Vec<Vec<Pt>>, kind: u32, end: Pt, dir: Pt, half: f32) {
         CAP_SQUARE => polys.push(vec![(end.0 + n.0, end.1 + n.1), (end.0 + n.0 + fwd.0, end.1 + n.1 + fwd.1), (end.0 - n.0 + fwd.0, end.1 - n.1 + fwd.1), (end.0 - n.0, end.1 - n.1)]),
         CAP_ROUND => polys.push(circle(end, half)),
         CAP_TRIANGLE => polys.push(vec![(end.0 + n.0, end.1 + n.1), (end.0 + fwd.0, end.1 + fwd.1), (end.0 - n.0, end.1 - n.1)]),
-        CAP_ROUND_ANCHOR => polys.push(circle(end, half * 2.0)),
+        _ => {}
+    }
+}
+
+/// How much shorter the line is drawn under an end's cap: under an arrow
+/// anchor a pen width, under a custom cap its base inset.
+fn cap_trim(kind: u32, custom: Option<&CustomCap>, width: f32) -> f32 {
+    match kind {
+        CAP_ARROW_ANCHOR => width,
+        CAP_CUSTOM => custom.map_or(0.0, |c| c.base_inset * width),
+        _ => 0.0,
+    }
+}
+
+/// An anchor or custom cap's polygons at `end`, the line arriving along
+/// `dir` (unit); `size` is the pen width, at least 2 (GDI+ draws anchors
+/// that big even for thin pens). The sizes are Windows' (the shapes
+/// GdipWidenPath gives, as Wine's tests recorded them): a square √2
+/// widths across, a circle and a diamond of radius one width, and an
+/// equilateral arrow two widths across with its tip on the end.
+fn anchor(polys: &mut Vec<Vec<Pt>>, kind: u32, custom: Option<&CustomCap>, end: Pt, dir: Pt, size: f32) {
+    let n = normal(dir);
+    match kind {
         CAP_SQUARE_ANCHOR => {
-            let (n2, f2) = ((n.0 * 1.5, n.1 * 1.5), (fwd.0 * 1.5, fwd.1 * 1.5));
-            polys.push(vec![(end.0 + n2.0 - f2.0, end.1 + n2.1 - f2.1), (end.0 + n2.0 + f2.0, end.1 + n2.1 + f2.1), (end.0 - n2.0 + f2.0, end.1 - n2.1 + f2.1), (end.0 - n2.0 - f2.0, end.1 - n2.1 - f2.1)])
+            let s = size / core::f32::consts::SQRT_2;
+            polys.push(vec![along(along(end, dir, s), n, s), along(along(end, dir, s), n, -s), along(along(end, dir, -s), n, -s), along(along(end, dir, -s), n, s)]);
         }
-        CAP_DIAMOND_ANCHOR => polys.push(vec![(end.0 + fwd.0 * 2.0, end.1 + fwd.1 * 2.0), (end.0 + n.0 * 2.0, end.1 + n.1 * 2.0), (end.0 - fwd.0 * 2.0, end.1 - fwd.1 * 2.0), (end.0 - n.0 * 2.0, end.1 - n.1 * 2.0)]),
+        CAP_ROUND_ANCHOR => polys.push(circle(end, size)),
+        CAP_DIAMOND_ANCHOR => polys.push(vec![along(end, dir, size), along(end, n, size), along(end, dir, -size), along(end, n, -size)]),
         CAP_ARROW_ANCHOR => {
-            // An arrow head pointing along the line, its tip at the end.
-            let back = (end.0 - fwd.0 * 4.0, end.1 - fwd.1 * 4.0);
-            polys.push(vec![end, (back.0 + n.0 * 2.0, back.1 + n.1 * 2.0), (back.0 - n.0 * 2.0, back.1 - n.1 * 2.0)]);
+            let back = along(end, dir, -size * 3f32.sqrt());
+            polys.push(vec![end, along(back, n, size), along(back, n, -size)]);
+        }
+        CAP_CUSTOM => {
+            let Some(c) = custom else { return };
+            // The cap's y axis points out of the line, its x axis across;
+            // its unit is the pen width times the width scale.
+            let w = size * c.width_scale;
+            let (sin, cos) = (-dir.0 * w, dir.1 * w);
+            let m = Matrix([cos, sin, -sin, cos, end.0, end.1]);
+            if let Some(fill) = &c.fill {
+                polys.extend(fill.flatten(&m, 0.05).into_iter().map(|(p, _)| p).filter(|p| p.len() > 2));
+            }
+            if let Some(stroke) = &c.stroke {
+                let figures = stroke.flatten(&m, 0.05);
+                let pen = Stroke { width: size, start_cap: c.stroke_start, end_cap: c.stroke_end, join: c.stroke_join, ..Stroke::default() };
+                polys.extend(widen(&figures, &pen));
+            }
         }
         _ => {}
     }
 }
 
-/// A join's polygon at `v` between a segment along `d0` and one along `d1`.
-fn join(polys: &mut Vec<Vec<Pt>>, stroke: &Stroke, v: Pt, d0: Pt, d1: Pt, half: f32) {
+/// The outline of a join's outer side at distance 1 from the vertex,
+/// from the first segment's normal `n0` to the second's `n1` (unit, both
+/// pointing to the outer side).
+fn join_outline(stroke: &Stroke, n0: Pt, n1: Pt, steps: usize) -> Vec<Pt> {
+    if stroke.join == JOIN_ROUND {
+        let angle = (n0.0 * n1.1 - n0.1 * n1.0).atan2(n0.0 * n1.0 + n0.1 * n1.1);
+        return (0..=steps)
+            .map(|i| {
+                let (s, c) = (angle * i as f32 / steps as f32).sin_cos();
+                (n0.0 * c - n0.1 * s, n0.0 * s + n0.1 * c)
+            })
+            .collect();
+    }
+    if stroke.join == JOIN_MITER || stroke.join == JOIN_MITER_CLIPPED {
+        let bis = unit((n0.0 + n1.0, n0.1 + n1.1));
+        let cos_half = bis.0 * n0.0 + bis.1 * n0.1;
+        if cos_half > 1e-4 {
+            // The miter's tip: where the two outer edges meet.
+            let miter = 1.0 / cos_half;
+            let limit = stroke.miter_limit.max(1.0);
+            let tip = along((0.0, 0.0), bis, miter);
+            if miter <= limit {
+                return vec![n0, tip, n1];
+            }
+            if stroke.join == JOIN_MITER_CLIPPED {
+                // Cut off at the limit.
+                let from = n0.0 * bis.0 + n0.1 * bis.1;
+                let t = (limit - from) / (miter - from).max(1e-6);
+                let ca = (n0.0 + (tip.0 - n0.0) * t, n0.1 + (tip.1 - n0.1) * t);
+                let cb = (n1.0 + (tip.0 - n1.0) * t, n1.1 + (tip.1 - n1.1) * t);
+                return vec![n0, ca, cb, n1];
+            }
+        }
+    }
+    vec![n0, n1]
+}
+
+/// A join's polygon at `v` between a segment along `d0` and one along
+/// `d1`, for the band between offsets `a` and `b` across the pen: what
+/// the band's two quads leave open on the turn's outer side.
+fn join(polys: &mut Vec<Vec<Pt>>, stroke: &Stroke, v: Pt, d0: Pt, d1: Pt, a: f32, b: f32) {
     let cross = d0.0 * d1.1 - d0.1 * d1.0;
     if cross.abs() < 1e-6 && d0.0 * d1.0 + d0.1 * d1.1 > 0.0 {
         return;
     }
-    if stroke.join == JOIN_ROUND {
-        polys.push(circle(v, half));
+    // The outer side, as the sign of the offsets on it.
+    let side = if cross > 0.0 { -1.0 } else { 1.0 };
+    let (r0, r1) = ((a * side).min(b * side).max(0.0), (a * side).max(b * side).max(0.0));
+    if r1 <= r0 {
         return;
     }
-    // The outer side: left of the turn when it turns right.
-    let side = if cross > 0.0 { -1.0 } else { 1.0 };
-    let n0 = (-d0.1 * half * side, d0.0 * half * side);
-    let n1 = (-d1.1 * half * side, d1.0 * half * side);
-    let a = (v.0 + n0.0, v.1 + n0.1);
-    let b = (v.0 + n1.0, v.1 + n1.1);
-    if stroke.join == JOIN_MITER || stroke.join == JOIN_MITER_CLIPPED {
-        // The miter's tip: where the two outer edges meet.
-        let bis = unit((n0.0 + n1.0, n0.1 + n1.1));
-        let cos_half = (bis.0 * n0.0 + bis.1 * n0.1) / half;
-        if cos_half > 1e-4 {
-            let miter = half / cos_half;
-            let limit = stroke.miter_limit.max(1.0) * half;
-            if miter <= limit {
-                let tip = (v.0 + bis.0 * miter, v.1 + bis.1 * miter);
-                polys.push(vec![v, a, tip, b]);
-                return;
-            }
-            if stroke.join == JOIN_MITER_CLIPPED {
-                // Cut off at the limit.
-                let along = |p: Pt| (p.0 - v.0) * bis.0 + (p.1 - v.1) * bis.1;
-                let t = (limit - along(a)) / (miter - along(a)).max(1e-6);
-                let tip = (v.0 + bis.0 * miter, v.1 + bis.1 * miter);
-                let ca = (a.0 + (tip.0 - a.0) * t, a.1 + (tip.1 - a.1) * t);
-                let cb = (b.0 + (tip.0 - b.0) * t, b.1 + (tip.1 - b.1) * t);
-                polys.push(vec![v, a, ca, cb, b]);
-                return;
-            }
-        }
+    let n0 = (normal(d0).0 * side, normal(d0).1 * side);
+    let n1 = (normal(d1).0 * side, normal(d1).1 * side);
+    let steps = ((r1 * 2.0).ceil() as usize).clamp(4, 64);
+    let outline = join_outline(stroke, n0, n1, steps);
+    let mut poly: Vec<Pt> = outline.iter().map(|&p| along(v, p, r1)).collect();
+    if r0 > 0.0 {
+        poly.extend(outline.iter().rev().map(|&p| along(v, p, r0)));
+    } else {
+        poly.push(v);
     }
-    polys.push(vec![v, a, b]);
+    polys.push(poly);
+}
+
+/// The bands a pen draws, as offsets across the path: [lo, hi], cut up
+/// by the compound array's pairs (0 at `lo`).
+fn bands(lo: f32, hi: f32, compound: &[f32]) -> Vec<(f32, f32)> {
+    if compound.len() < 2 {
+        return vec![(lo, hi)];
+    }
+    compound.chunks_exact(2).map(|p| (lo + p[0] * (hi - lo), lo + p[1] * (hi - lo))).filter(|b| b.1 > b.0).collect()
 }
 
 /// The polygons that fill as the stroke of `figures` (polylines, closed
 /// or not), all turning the same way: fill them with the nonzero rule.
 pub fn widen(figures: &[(Vec<Pt>, bool)], stroke: &Stroke) -> Vec<Vec<Pt>> {
-    let half = stroke.width / 2.0;
+    let width = stroke.width;
+    let half = width / 2.0;
     let mut polys: Vec<Vec<Pt>> = Vec::new();
     if half <= 0.0 {
         return polys;
     }
     let pattern: Vec<f32> = if stroke.dash_style == DASH_CUSTOM {
-        stroke.dashes.iter().map(|d| d * stroke.width).collect()
+        stroke.dashes.iter().map(|d| d * width).collect()
     } else {
-        dash_pattern(stroke.dash_style).iter().map(|d| d * stroke.width).collect()
+        dash_pattern(stroke.dash_style).iter().map(|d| d * width).collect()
     };
+    let anchor_size = width.max(2.0);
     for (points, closed) in figures {
         // Repeated points say nothing.
         let mut pts: Vec<Pt> = Vec::with_capacity(points.len());
@@ -773,7 +999,35 @@ pub fn widen(figures: &[(Vec<Pt>, bool)], stroke: &Stroke) -> Vec<Vec<Pt>> {
         if pts.len() < 2 {
             continue;
         }
-        let pieces = if pattern.is_empty() { vec![pts.clone()] } else { dashed(&pts, *closed, &pattern, stroke.dash_offset * stroke.width) };
+        // Across the pen: centred on the path, or inside a closed figure
+        // (inset).
+        let (lo, hi) = if stroke.alignment == ALIGN_INSET && *closed && pts.len() > 2 {
+            if area(&pts) >= 0.0 {
+                (0.0, width)
+            } else {
+                (-width, 0.0)
+            }
+        } else {
+            (-half, half)
+        };
+        let bands = bands(lo, hi, &stroke.compound);
+        let (middle, extent) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
+        // Anchors and custom caps are shapes at the figure's ends, the
+        // line drawn shorter under some of them.
+        let mut line = pts.clone();
+        if !*closed {
+            let n = pts.len();
+            anchor(&mut polys, stroke.start_cap, stroke.custom_start.as_ref(), pts[0], unit(sub(pts[0], pts[1])), anchor_size);
+            anchor(&mut polys, stroke.end_cap, stroke.custom_end.as_ref(), pts[n - 1], unit(sub(pts[n - 1], pts[n - 2])), anchor_size);
+            line = trim_start(&line, cap_trim(stroke.start_cap, stroke.custom_start.as_ref(), width));
+            line.reverse();
+            line = trim_start(&line, cap_trim(stroke.end_cap, stroke.custom_end.as_ref(), width));
+            line.reverse();
+            if line.len() < 2 {
+                continue;
+            }
+        }
+        let pieces = if pattern.is_empty() { vec![line] } else { dashed(&line, *closed, &pattern, stroke.dash_offset * width) };
         let solid_closed = *closed && pattern.is_empty();
         let count = pieces.len();
         for (index, piece) in pieces.into_iter().enumerate() {
@@ -781,28 +1035,29 @@ pub fn widen(figures: &[(Vec<Pt>, bool)], stroke: &Stroke) -> Vec<Vec<Pt>> {
                 continue;
             }
             let n = piece.len();
-            for w in piece.windows(2) {
-                let d = unit(sub(w[1], w[0]));
-                let nv = (-d.1 * half, d.0 * half);
-                polys.push(vec![(w[0].0 + nv.0, w[0].1 + nv.1), (w[1].0 + nv.0, w[1].1 + nv.1), (w[1].0 - nv.0, w[1].1 - nv.1), (w[0].0 - nv.0, w[0].1 - nv.1)]);
+            for &(a, b) in &bands {
+                let closing = if solid_closed { Some((piece[n - 1], piece[0])) } else { None };
+                for (p, q) in piece.windows(2).map(|w| (w[0], w[1])).chain(closing) {
+                    let nv = normal(unit(sub(q, p)));
+                    polys.push(vec![along(p, nv, a), along(q, nv, a), along(q, nv, b), along(p, nv, b)]);
+                }
+                for i in 1..n - 1 {
+                    join(&mut polys, stroke, piece[i], unit(sub(piece[i], piece[i - 1])), unit(sub(piece[i + 1], piece[i])), a, b);
+                }
+                if solid_closed {
+                    join(&mut polys, stroke, piece[n - 1], unit(sub(piece[n - 1], piece[n - 2])), unit(sub(piece[0], piece[n - 1])), a, b);
+                    join(&mut polys, stroke, piece[0], unit(sub(piece[0], piece[n - 1])), unit(sub(piece[1], piece[0])), a, b);
+                }
             }
-            for i in 1..n - 1 {
-                join(&mut polys, stroke, piece[i], unit(sub(piece[i], piece[i - 1])), unit(sub(piece[i + 1], piece[i])), half);
-            }
-            if solid_closed {
-                join(&mut polys, stroke, piece[n - 1], unit(sub(piece[n - 1], piece[n - 2])), unit(sub(piece[0], piece[n - 1])), half);
-                join(&mut polys, stroke, piece[0], unit(sub(piece[0], piece[n - 1])), unit(sub(piece[1], piece[0])), half);
-                let d = unit(sub(piece[0], piece[n - 1]));
-                let nv = (-d.1 * half, d.0 * half);
-                let (a, b) = (piece[n - 1], piece[0]);
-                polys.push(vec![(a.0 + nv.0, a.1 + nv.1), (b.0 + nv.0, b.1 + nv.1), (b.0 - nv.0, b.1 - nv.1), (a.0 - nv.0, a.1 - nv.1)]);
-            } else {
+            if !solid_closed {
                 // Dashes inside the line end in the dash cap; the line's
-                // own ends in its start and end caps.
+                // own ends in its start and end caps, on the middle of the
+                // pen's band.
                 let first_cap = if index == 0 && !*closed { stroke.start_cap } else { stroke.dash_cap };
                 let last_cap = if index + 1 == count && !*closed { stroke.end_cap } else { stroke.dash_cap };
-                cap(&mut polys, first_cap, piece[0], unit(sub(piece[0], piece[1])), half);
-                cap(&mut polys, last_cap, piece[n - 1], unit(sub(piece[n - 1], piece[n - 2])), half);
+                let (d0, d1) = (unit(sub(piece[0], piece[1])), unit(sub(piece[n - 1], piece[n - 2])));
+                cap(&mut polys, first_cap, along(piece[0], normal(d0), -middle), d0, extent);
+                cap(&mut polys, last_cap, along(piece[n - 1], normal(d1), middle), d1, extent);
             }
         }
     }
@@ -938,5 +1193,127 @@ mod tests {
         assert!(!polygons_contain(&both, false, (5.0, 5.0)), "alternate: a hole");
         assert!(polygons_contain(&both, true, (5.0, 5.0)), "winding: same direction, filled");
         assert!(polygons_contain(&both, false, (1.0, 5.0)));
+    }
+
+    /// GdipWidenPath's line from (5, 10) to (50, 10), 10 wide, with
+    /// `start` and `end` caps: Wine's tests' case, whose shapes Windows
+    /// gave.
+    fn capped(start: u32, end: u32, width: f32) -> Vec<Vec<Pt>> {
+        let line = vec![(vec![(5.0, 10.0), (50.0, 10.0)], false)];
+        widen(&line, &Stroke { width, start_cap: start, end_cap: end, ..Stroke::default() })
+    }
+
+    fn inside(polys: &[Vec<Pt>], points: &[Pt]) {
+        for &p in points {
+            assert!(polygons_contain(polys, true, p), "{p:?} should be inside");
+        }
+    }
+
+    fn outside(polys: &[Vec<Pt>], points: &[Pt]) {
+        for &p in points {
+            assert!(!polygons_contain(polys, true, p), "{p:?} should be outside");
+        }
+    }
+
+    #[test]
+    fn anchor_caps_have_the_sizes_windows_gives_them() {
+        // A square √2 widths across, about the end: x from -2.07 to 12.07.
+        let square = capped(CAP_SQUARE_ANCHOR, CAP_SQUARE_ANCHOR, 10.0);
+        inside(&square, &[(-2.0, 10.0), (12.0, 3.0), (-2.0, 17.0), (57.0, 17.0)]);
+        outside(&square, &[(-2.2, 10.0), (5.0, 2.8), (57.2, 10.0), (5.0, 17.2)]);
+        // A circle of radius one width.
+        let round = capped(CAP_ROUND_ANCHOR, CAP_ROUND_ANCHOR, 10.0);
+        inside(&round, &[(-4.9, 10.0), (5.0, 0.2), (59.9, 10.0)]);
+        outside(&round, &[(-5.2, 10.0), (5.0, -0.2), (-2.0, 2.0)]);
+        // A diamond: corners one width along and across.
+        let diamond = capped(CAP_DIAMOND_ANCHOR, CAP_DIAMOND_ANCHOR, 10.0);
+        inside(&diamond, &[(-4.9, 10.0), (5.0, 0.2), (2.0, 5.5)]);
+        outside(&diamond, &[(-5.1, 10.0), (0.0, 4.0), (60.1, 10.0)]);
+        // An arrow: tip on the end, base 10√3 back and two widths across;
+        // the line starts a width in, at 15.
+        let arrow = capped(CAP_ARROW_ANCHOR, CAP_ARROW_ANCHOR, 10.0);
+        inside(&arrow, &[(5.2, 10.0), (22.0, 0.3), (22.0, 19.7), (49.8, 10.0)]);
+        outside(&arrow, &[(4.8, 10.0), (22.6, 0.5), (10.0, 6.0), (50.2, 10.0)]);
+        // Thin pens get anchors two widths' size: a square 2√2 across.
+        let thin = capped(CAP_SQUARE_ANCHOR, CAP_FLAT, 0.5);
+        inside(&thin, &[(6.3, 11.3), (3.7, 8.7)]);
+        outside(&thin, &[(6.5, 11.0), (5.0, 11.5)]);
+    }
+
+    #[test]
+    fn compound_pens_draw_bands_across_the_width() {
+        // 10 wide about y = 0: bands at 0-30% and 70-100% across, from the
+        // top (y -5 to -2 and 2 to 5).
+        let line = vec![(vec![(0.0, 0.0), (20.0, 0.0)], false)];
+        let polys = widen(&line, &Stroke { width: 10.0, compound: vec![0.0, 0.3, 0.7, 1.0], ..Stroke::default() });
+        inside(&polys, &[(10.0, -4.9), (10.0, -2.1), (10.0, 2.1), (10.0, 4.9)]);
+        outside(&polys, &[(10.0, 0.0), (10.0, -1.9), (10.0, 1.9), (10.0, 5.1), (10.0, -5.1)]);
+        // Around a corner each band keeps its own miter.
+        let corner = vec![(vec![(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)], false)];
+        let polys = widen(&corner, &Stroke { width: 10.0, compound: vec![0.0, 0.3, 0.7, 1.0], ..Stroke::default() });
+        inside(&polys, &[(24.0, -4.0), (23.5, -3.5), (19.0, 4.5), (16.0, 19.0)]);
+        outside(&polys, &[(20.0, 0.0), (21.0, -1.0), (21.0, 4.5)]);
+    }
+
+    #[test]
+    fn inset_pens_stroke_inside_closed_figures() {
+        let square = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)];
+        for points in [square.to_vec(), square.iter().rev().copied().collect()] {
+            let polys = widen(&[(points, true)], &Stroke { width: 4.0, alignment: ALIGN_INSET, ..Stroke::default() });
+            inside(&polys, &[(10.0, 0.1), (10.0, 3.9), (0.1, 10.0), (19.9, 10.0), (1.0, 1.0), (19.0, 19.0)]);
+            outside(&polys, &[(10.0, -0.1), (10.0, 4.1), (-0.1, 10.0), (10.0, 10.0), (-1.0, -1.0)]);
+        }
+        // An open figure stays centred.
+        let line = vec![(vec![(0.0, 0.0), (20.0, 0.0)], false)];
+        let polys = widen(&line, &Stroke { width: 4.0, alignment: ALIGN_INSET, ..Stroke::default() });
+        inside(&polys, &[(10.0, -1.9), (10.0, 1.9)]);
+    }
+
+    #[test]
+    fn custom_caps_are_shapes_in_pen_widths_with_the_line_inset() {
+        // Wine's test of Windows: AdjustableArrowCap(4, 4, filled), middle
+        // inset 1, both ends of a 1-wide line from (5, 10) to (25, 10). The
+        // arrow is drawn two widths a unit (anchors' least size): tip
+        // (5, 10), back corners (13, 6) and (13, 14), notch (11, 10); the
+        // line from 6 to 24 (inset h / w = 1 width).
+        let mut arrow = CustomCap::arrow(4.0, 4.0, true);
+        assert_eq!(arrow.base_inset, 1.0);
+        arrow.arrow.as_mut().unwrap().middle_inset = 1.0;
+        arrow.update_arrow();
+        let line = vec![(vec![(5.0, 10.0), (25.0, 10.0)], false)];
+        let stroke = Stroke { width: 1.0, start_cap: CAP_CUSTOM, end_cap: CAP_CUSTOM, custom_start: Some(arrow.clone()), custom_end: Some(arrow), ..Stroke::default() };
+        let polys = widen(&line, &stroke);
+        inside(&polys, &[(5.2, 10.0), (12.7, 6.4), (12.7, 13.6), (12.0, 7.5), (24.8, 10.0), (17.3, 6.4)]);
+        outside(&polys, &[(4.8, 10.0), (13.1, 11.0), (12.0, 9.0), (5.8, 10.45), (14.0, 6.0)]);
+        // Unfilled: the arrow's two strokes, the pen's width; the line ends
+        // a width short and shows between them.
+        let open = CustomCap::arrow(4.0, 4.0, false);
+        let stroke = Stroke { width: 1.0, end_cap: CAP_CUSTOM, custom_end: Some(open), ..Stroke::default() };
+        let polys = widen(&line, &stroke);
+        inside(&polys, &[(23.9, 10.0), (24.9, 10.0), (21.0, 8.0)]);
+        outside(&polys, &[(27.5, 10.0), (19.0, 8.5)]);
+        // A cap from a fill path, scaled by the width scale.
+        let mut fill = Path::new(false);
+        fill.add_polygon(&[(-1.0, 0.0), (1.0, 0.0), (1.0, 1.0), (-1.0, 1.0)]);
+        let mut cap = CustomCap::new(Some(fill), None, CAP_FLAT, 0.0);
+        cap.width_scale = 2.0;
+        let stroke = Stroke { width: 2.0, end_cap: CAP_CUSTOM, custom_end: Some(cap), ..Stroke::default() };
+        let polys = widen(&line, &stroke);
+        // A 2x1 box, 4 units a width unit: 8 across, 4 out past the end.
+        inside(&polys, &[(28.9, 13.9), (28.9, 6.1)]);
+        outside(&polys, &[(29.1, 10.0), (26.0, 14.1)]);
+    }
+
+    #[test]
+    fn tagged_flattening_places_points_among_the_paths_own() {
+        let mut path = Path::new(false);
+        path.add_ellipse(RectF::new(0.0, 0.0, 100.0, 50.0));
+        let figures = path.flatten_tagged(0.25);
+        assert_eq!(figures.len(), 1);
+        let poly = &figures[0];
+        assert_eq!(poly[0].1, 0.0);
+        assert!((poly.last().unwrap().1 - 12.0).abs() < 1e-4);
+        assert!(poly.windows(2).all(|w| w[1].1 > w[0].1));
+        assert!(poly.iter().any(|&((x, y), t)| (t - 3.0).abs() < 1e-4 && (x - 50.0).abs() < 1e-3 && (y - 50.0).abs() < 1e-3));
     }
 }

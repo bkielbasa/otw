@@ -134,10 +134,26 @@ pub fn signature(name: &str) -> Option<&'static str> {
         | "GdipSetPenDashStyle" | "GdipGetPenDashStyle" | "GdipGetPenDashOffset" | "GdipGetPenDashCount"
         | "GdipSetPenMode" | "GdipGetPenMode" | "GdipSetPenBrushFill" | "GdipGetPenBrushFill" | "GdipGetPenFillType"
         | "GdipSetPenTransform" | "GdipGetPenTransform" | "GdipGetPenCompoundCount" | "GdipSetPenCustomStartCap"
-        | "GdipSetPenCustomEndCap" => "pp",
+        | "GdipSetPenCustomEndCap" | "GdipGetPenCustomStartCap" | "GdipGetPenCustomEndCap" => "pp",
         "GdipSetPenWidth" | "GdipSetPenMiterLimit" | "GdipSetPenDashOffset" => "pf",
         "GdipSetPenDashArray" | "GdipGetPenDashArray" | "GdipSetPenCompoundArray" | "GdipGetPenCompoundArray" => "ppp",
         "GdipSetPenLineCap197819" => "pppp",
+        "GdipMultiplyPenTransform" => "ppp",
+        "GdipTranslatePenTransform" | "GdipScalePenTransform" => "pffp",
+        "GdipRotatePenTransform" => "pfp",
+
+        // ── Custom line caps ──
+        "GdipDeleteCustomLineCap" => "p",
+        "GdipCloneCustomLineCap" | "GdipGetCustomLineCapType" | "GdipSetCustomLineCapStrokeJoin"
+        | "GdipGetCustomLineCapStrokeJoin" | "GdipSetCustomLineCapBaseCap" | "GdipGetCustomLineCapBaseCap"
+        | "GdipGetCustomLineCapBaseInset" | "GdipGetCustomLineCapWidthScale" | "GdipGetAdjustableArrowCapHeight"
+        | "GdipGetAdjustableArrowCapWidth" | "GdipGetAdjustableArrowCapMiddleInset" | "GdipSetAdjustableArrowCapFillState"
+        | "GdipGetAdjustableArrowCapFillState" => "pp",
+        "GdipSetCustomLineCapStrokeCaps" | "GdipGetCustomLineCapStrokeCaps" => "ppp",
+        "GdipSetCustomLineCapBaseInset" | "GdipSetCustomLineCapWidthScale" | "GdipSetAdjustableArrowCapHeight"
+        | "GdipSetAdjustableArrowCapWidth" | "GdipSetAdjustableArrowCapMiddleInset" => "pf",
+        "GdipCreateCustomLineCap" => "pppfp",
+        "GdipCreateAdjustableArrowCap" => "ffpp",
 
         // ── Paths ──
         "GdipDeletePath" | "GdipResetPath" | "GdipStartPathFigure" | "GdipClosePathFigure" | "GdipClosePathFigures"
