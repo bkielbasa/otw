@@ -554,6 +554,7 @@ dependencies = [
  "getrandom",
  "hashbrown",
  "libm",
+ "rsa",
  "rustls",
  "rustls-rustcrypto",
  "rustls-webpki 0.103.17",
