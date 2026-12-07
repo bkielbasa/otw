@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A signature read backwards: CryptoAPI's byte order and Firefox's update check](2026-12-07-a-signature-read-backwards.md) (#148, #157)
 - [GLSL on a Direct3D shader interpreter: OpenGL 2.1 and 3.3 core without a second shader engine](2026-12-07-glsl-on-a-direct3d-shader-interpreter.md) (#65)
 - [Mipmaps without a quad: helper pixels by re-execution, a geometry stage and BC1 to BC7 in a software Direct3D 11](2026-12-06-d3d11-helper-pixels-geometry-shaders-and-bc.md) (#66)
 - [Services that start with the machine, and stop after the session](2026-12-06-services-at-boot.md) (#143, #144)
