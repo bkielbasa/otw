@@ -19,7 +19,7 @@ use super::{
     objects::MAX_ATTRIBS,
 };
 use crate::win32::{
-    d3d11::dxbc::{self, Bindings, Invocation},
+    d3d11::dxbc::{self, Bindings, Invocation, Lod},
     raster::{
         self,
         texture::{sample_2d, Address, Sampler},
@@ -95,9 +95,14 @@ impl Bindings for Bound<'_> {
         self.constants.get(index as usize).copied().unwrap_or([0; 4])
     }
 
-    fn sample(&self, texture: u32, _sampler: u32, coord: [f32; 4], lod: Option<f32>, bias: f32, compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
+    fn sample(&self, texture: u32, _sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
         let Some(t) = self.texture(texture) else { return [0.0, 0.0, 0.0, 1.0] };
-        let level = lod.map_or(0, |l| (l + bias).round().max(0.0) as usize);
+        // An explicit level (textureLod); implicit ones take level 0 for
+        // now (mip selection from derivatives: #155).
+        let level = match lod {
+            Lod::Level(l) => l.round().max(0.0) as usize,
+            Lod::Gradient { .. } => 0,
+        };
         let sampler = t.sampler();
         if let Some(depth) = &t.depth {
             let (w, h) = (t.width as i32, t.height as i32);

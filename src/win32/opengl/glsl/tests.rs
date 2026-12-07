@@ -3,7 +3,7 @@
 
 
 use super::*;
-use crate::win32::d3d11::dxbc::{execute, Bindings, Invocation};
+use crate::win32::d3d11::dxbc::{execute, Bindings, Invocation, Lod};
 
 /// What a test shader reads: uniforms by register, and textures that
 /// return their coordinates (and the texture slot in .z).
@@ -15,10 +15,14 @@ impl Bindings for Fake {
     fn constant(&self, _slot: u32, index: u32) -> [u32; 4] {
         self.constants.get(index as usize).copied().unwrap_or([0; 4])
     }
-    fn sample(&self, texture: u32, _sampler: u32, coord: [f32; 4], lod: Option<f32>, bias: f32, compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
+    fn sample(&self, texture: u32, _sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
+        let lod = match lod {
+            Lod::Level(l) => l,
+            Lod::Gradient { bias, .. } => bias,
+        };
         match compare {
             Some(reference) => [if reference <= coord[0] { 1.0 } else { 0.0 }; 4],
-            None => [coord[0], coord[1], texture as f32, lod.unwrap_or(bias)],
+            None => [coord[0], coord[1], texture as f32, lod],
         }
     }
     fn load(&self, texture: u32, coord: [i32; 4], _offset: [i32; 3]) -> [u32; 4] {
