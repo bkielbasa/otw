@@ -41,9 +41,20 @@ pub const SHARED_USER_DATA: u32 = 0x7FFE_0000;
 /// KUSER_SHARED_DATA for a Windows version: NtBuildNumber (0x260),
 /// NtProductType (0x264, a workstation) and that it is valid (0x268),
 /// NtMajorVersion and NtMinorVersion (0x26C, 0x270), the system root
-/// (0x30) and the physical page count (0x2E8).
+/// (0x30) and the physical page count (0x2E8), on an x64 machine.
 pub fn shared_user_data(major: u32, minor: u32, build: u32) -> Vec<u8> {
+    shared_user_data_for(super::pe::IMAGE_FILE_MACHINE_AMD64, major, minor, build)
+}
+
+/// KUSER_SHARED_DATA on a `machine` (0x8664 or 0xAA64): ImageNumberLow
+/// and ImageNumberHigh (0x2C, 0x2E) are the machine's own. NSIS's
+/// `IsNativeAMD64` reads ImageNumberHigh when IsWow64Process2 is not to be
+/// had; Firefox's 32-bit stub installer installs 64-bit Firefox only when
+/// it says x64 (#146).
+pub fn shared_user_data_for(machine: u16, major: u32, minor: u32, build: u32) -> Vec<u8> {
     let mut page = vec![0u8; 0x1000];
+    page[0x2C..0x2E].copy_from_slice(&machine.to_le_bytes());
+    page[0x2E..0x30].copy_from_slice(&machine.to_le_bytes());
     let mut put = |offset: usize, value: u32| page[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     put(0x260, build);
     put(0x264, 1);
@@ -1056,6 +1067,18 @@ mod tests {
         assert_eq!(page[0x268], 1);
         let root: Vec<u16> = page[0x30..0x44].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(String::from_utf16_lossy(&root), "C:\\WINDOWS");
+    }
+
+    #[test]
+    fn shared_user_data_says_the_machine() {
+        // ImageNumberLow and ImageNumberHigh: what NSIS's IsNativeAMD64
+        // reads (`*0x7FFE002E(&i2)`) in a 32-bit installer when there is
+        // no IsWow64Process2 (Firefox's stub installer, #146).
+        let half = |page: &[u8], at: usize| u16::from_le_bytes([page[at], page[at + 1]]);
+        let x64 = shared_user_data(10, 0, 19045);
+        assert_eq!((half(&x64, 0x2C), half(&x64, 0x2E)), (0x8664, 0x8664));
+        let arm64 = shared_user_data_for(0xAA64, 10, 0, 19045);
+        assert_eq!((half(&arm64, 0x2C), half(&arm64, 0x2E)), (0xAA64, 0xAA64));
     }
 
     #[test]

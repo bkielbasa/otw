@@ -2085,7 +2085,7 @@ fn build<'a>(
     {
         let (major, minor, build) = syscalls.windows_version();
         map_in(&mut uc, &state, memory::SHARED_USER_DATA as u64, PAGE_SIZE as u64)
-            .and_then(|()| uc.mem_write(memory::SHARED_USER_DATA as u64, &memory::shared_user_data(major, minor, build)))
+            .and_then(|()| uc.mem_write(memory::SHARED_USER_DATA as u64, &memory::shared_user_data_for(crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64, major, minor, build)))
             .map_err(|error| RunError::Unicorn("mapping ARM64 KUSER_SHARED_DATA", error))?;
     }
 
