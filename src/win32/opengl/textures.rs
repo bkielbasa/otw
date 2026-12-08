@@ -357,9 +357,28 @@ impl Texture {
         Kind::of(if self.target == 0 { GL_TEXTURE_2D } else { self.target })
     }
 
-    /// Mip levels there are (the base one included).
+    /// Mip levels a sample chooses from: GL_TEXTURE_BASE_LEVEL's and
+    /// those past it there are, up to GL_TEXTURE_MAX_LEVEL (at least
+    /// the base one).
     pub fn level_count(&self) -> u32 {
-        (1 + self.levels.len() as u32).min(self.max_level.saturating_add(1))
+        (1 + self.levels.len() as u32).min(self.max_level.saturating_add(1)).saturating_sub(self.base_level).max(1)
+    }
+
+    /// GL_TEXTURE_BASE_LEVEL: the level samples, texelFetch and
+    /// textureSize count from.
+    pub fn base(&self) -> usize {
+        self.base_level as usize
+    }
+
+    /// Whether its base level is one it has (else it is incomplete,
+    /// and samples read black): the base level an image, and not past
+    /// GL_TEXTURE_MAX_LEVEL.
+    pub fn base_present(&self) -> bool {
+        let base = self.base();
+        if base == 0 {
+            return true;
+        }
+        self.base_level <= self.max_level && self.levels.get(base - 1).is_some_and(|(w, h, _)| *w > 0 && *h > 0)
     }
 
     /// Layers in a level (1 for a plain picture).
@@ -398,7 +417,7 @@ impl Texture {
 
     /// Whether sampling it depends on the level of detail.
     pub fn needs_lod(&self) -> bool {
-        self.width > 0 && self.params().needs_lod(!self.levels.is_empty())
+        self.width > 0 && self.params().needs_lod(self.level_count() > 1)
     }
 
     /// The level of detail of a sample at `coord` whose screen-space
@@ -410,7 +429,9 @@ impl Texture {
         } else {
             (ddx, ddy)
         };
-        implicit_lod(self.kind().dimension(), ddx, ddy, (self.width, self.height, self.layers_of(0)), coord)
+        // By the base level's size.
+        let (w, h, _) = self.level(self.base());
+        implicit_lod(self.kind().dimension(), ddx, ddy, (w, h, self.layers_of(self.base())), coord)
     }
 
     /// Sample it at `coord` (as its kind reads them: s, t, r; a cube
@@ -420,7 +441,12 @@ impl Texture {
     pub fn sample(&self, coord: [f32; 4], lod: Option<f32>, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
         let p = self.params();
         let integer = is_integer_format(self.internal);
+        if !self.base_present() {
+            return [0.0, 0.0, 0.0, 1.0];
+        }
+        // Levels counted from the base one.
         let (first, second, weight, linear) = p.levels(lod, self.level_count());
+        let (first, second) = (first + self.base_level, second + self.base_level);
         // Integer texels are never filtered.
         let linear = linear && !integer;
         let a = self.sample_level(&p, first as usize, linear, coord, compare, offset);
@@ -501,8 +527,13 @@ impl Texture {
     }
 
     /// texelFetch: texel (x, y) of `layer` (or a 3D texture's slice) of
-    /// `level`, its raw bits (an integer texture's integers).
+    /// `level` past the base one (GL_TEXTURE_BASE_LEVEL), its raw bits
+    /// (an integer texture's integers).
     pub fn fetch(&self, x: i32, y: i32, layer: i32, level: usize) -> Option<[u32; 4]> {
+        if !self.base_present() || level >= self.level_count() as usize {
+            return None;
+        }
+        let level = level + self.base();
         let (w, h, texels) = self.level(level);
         let layers = self.layers_of(level) as i32;
         let (y, layer) = if matches!(self.kind(), Kind::D1 | Kind::Array1) { (0, if self.kind() == Kind::Array1 { y } else { 0 }) } else { (y, layer) };
@@ -547,8 +578,10 @@ impl Texture {
     }
 
     /// textureSize: width, height (an array's layers for 1D arrays) and
-    /// depth or layers of `level`, and the number of levels.
+    /// depth or layers of `level` past the base one, and the number of
+    /// levels from the base.
     pub fn size_of(&self, level: usize) -> [f32; 4] {
+        let level = level + self.base();
         let (w, h, _) = self.level(level);
         let layers = self.layers_of(level) as f32;
         let levels = self.level_count() as f32;
@@ -684,20 +717,22 @@ impl Texture {
     /// glGenerateMipmap: each level half the one before, down to one
     /// texel (a 2x2 box; a 3D texture's slices halve too; an array's
     /// layers and a cube map's faces each on their own).
+    /// From GL_TEXTURE_BASE_LEVEL: the levels up to it stay.
     pub fn generate_mipmaps(&mut self) {
-        self.levels.clear();
-        self.float_levels.clear();
+        let base = self.base().min(self.levels.len());
         let three_d = self.kind() == Kind::D3;
-        let mut layers = self.layers_of(0);
-        let (mut w, mut h) = (self.width, self.height);
+        let mut layers = self.layers_of(base);
+        let (mut w, mut h, texels) = self.level(base);
+        let mut current: Vec<[f32; 4]> = match self.level_floats(base) {
+            Some(f) => f.to_vec(),
+            None => texels.iter().map(|&t| raster::unpack_argb(t)).collect(),
+        };
+        let floats = self.floats.is_some();
+        self.levels.truncate(base);
+        self.float_levels.truncate(base);
         if w == 0 || h == 0 {
             return;
         }
-        let mut current: Vec<[f32; 4]> = match &self.floats {
-            Some(f) => f.clone(),
-            None => self.texels.iter().map(|&t| raster::unpack_argb(t)).collect(),
-        };
-        let floats = self.floats.is_some();
         while w > 1 || h > 1 || (three_d && layers > 1) {
             let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
             let nl = if three_d { (layers / 2).max(1) } else { layers };

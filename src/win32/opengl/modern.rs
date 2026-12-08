@@ -166,6 +166,8 @@ pub fn known(name: &str) -> bool {
 }
 
 const GL_ARRAY_BUFFER: u32 = 0x8892;
+const GL_FIRST_VERTEX_CONVENTION: u32 = 0x8E4D;
+const GL_LAST_VERTEX_CONVENTION: u32 = 0x8E4E;
 const GL_ELEMENT_ARRAY_BUFFER: u32 = 0x8893;
 const GL_UNIFORM_BUFFER: u32 = 0x8A11;
 
@@ -1260,7 +1262,16 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             cur(ctx, thread, |c, _| c.sample_coverage = (value.clamp(0.0, 1.0), invert));
             0
         }
-        "glClampColor" | "glProvokingVertex" | "glPrimitiveRestartIndex" | "glMinSampleShading"
+        "glProvokingVertex" => {
+            // GL_FIRST_VERTEX_CONVENTION or GL_LAST_VERTEX_CONVENTION.
+            match a.u(0) {
+                GL_FIRST_VERTEX_CONVENTION => cur(ctx, thread, |c, _| c.provoking_first = true),
+                GL_LAST_VERTEX_CONVENTION => cur(ctx, thread, |c, _| c.provoking_first = false),
+                _ => cur(ctx, thread, |c, _| set_error(c, gl::GL_INVALID_ENUM)),
+            }
+            0
+        }
+        "glClampColor" | "glPrimitiveRestartIndex" | "glMinSampleShading"
         | "glDebugMessageCallback" | "glDebugMessageControl" | "glDebugMessageInsert" | "glObjectLabel"
         | "glPushDebugGroup" | "glPopDebugGroup" | "glReleaseShaderCompiler" | "glHintPGI" | "glSecondaryColor3f"
         | "glSecondaryColor3ub" | "glSecondaryColor3fv" | "glSecondaryColor3ubv"
@@ -2020,6 +2031,8 @@ pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
         0x80AA => Some(vec![f64::from(c.sample_coverage.0)]), // GL_SAMPLE_COVERAGE_VALUE
         0x80AB => one(u32::from(c.sample_coverage.1)), // GL_SAMPLE_COVERAGE_INVERT
         0x8E52 => one(c.sample_mask),               // GL_SAMPLE_MASK_VALUE
+        0x8E4F => one(if c.provoking_first { GL_FIRST_VERTEX_CONVENTION } else { GL_LAST_VERTEX_CONVENTION }), // GL_PROVOKING_VERTEX
+        0x8E4C => one(1),                           // GL_QUADS_FOLLOW_PROVOKING_VERTEX_CONVENTION
         0x809D => one(u32::from(c.multisample_enabled())), // GL_MULTISAMPLE
         0x80E8 => one(1 << 20),                     // GL_MAX_ELEMENTS_VERTICES
         0x80E9 => one(1 << 20),                     // GL_MAX_ELEMENTS_INDICES

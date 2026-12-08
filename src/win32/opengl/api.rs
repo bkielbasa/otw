@@ -1266,6 +1266,10 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0D35 => vec![16.0],                                          // GL_MAX_ATTRIB_STACK_DEPTH
         0x0B31 => vec![64.0],                                          // GL_MAX_LIST_NESTING
         0x0D30 => vec![32.0],                                          // GL_MAX_EVAL_ORDER
+        0x0DD0 => vec![f64::from(context.map_grid.one.1), f64::from(context.map_grid.one.2)], // GL_MAP1_GRID_DOMAIN
+        0x0DD1 => vec![f64::from(context.map_grid.one.0)],             // GL_MAP1_GRID_SEGMENTS
+        0x0DD2 => context.map_grid.two.iter().flat_map(|g| [f64::from(g.1), f64::from(g.2)]).collect(), // GL_MAP2_GRID_DOMAIN
+        0x0DD3 => context.map_grid.two.iter().map(|g| f64::from(g.0)).collect(), // GL_MAP2_GRID_SEGMENTS
         0x84E1 => vec![f64::from(0x84C0 + client.client_active)],       // GL_CLIENT_ACTIVE_TEXTURE
         0x0D58..=0x0D5B => vec![16.0],                                 // GL_ACCUM_*_BITS
         0x0B80 => context.clear_accum.iter().map(|&v| v as f64).collect(), // GL_ACCUM_CLEAR_VALUE
@@ -2046,6 +2050,8 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                     c.clip_planes = saved.clip_planes;
                     c.sample_coverage = saved.sample_coverage;
                     c.sample_mask = saved.sample_mask;
+                    // GL_EVAL_BIT (its enables are in `enabled`).
+                    c.map_grid = saved.map_grid;
                 }
             });
             0
@@ -2345,7 +2351,8 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             ]),
             "glNormal" => Cmd::Normal([get(0, 0.0), get(1, 0.0), get(2, 1.0)]),
             "glRasterPos" => Cmd::RasterPos([get(0, 0.0), get(1, 0.0), if count > 2 { get(2, 0.0) } else { 0.0 }, if count > 3 { get(3, 1.0) } else { 1.0 }]),
-            _ => Cmd::Nop, // glEvalCoord
+            // glEvalCoord.
+            _ => Cmd::EvalCoord(get(0, 0.0), (count > 1).then(|| get(1, 0.0))),
         });
     }
     Some(match name {
@@ -2469,9 +2476,6 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             // order) after them; then the points.
             let u = (a.d(1), a.d(2), a.i(3), a.i(4));
             let (v, points) = if name.starts_with("glMap2") { (Some((a.d(5), a.d(6), a.i(7), a.i(8))), a.u(9)) } else { (None, a.u(5)) };
-            if trace() {
-                eprintln!("[gl] {name}: kept for glGetMap, not evaluated");
-            }
             Cmd::Map(target, read_map(memory, target, u, v, points, double))
         }
         "glAccum" => Cmd::Accum(a.u(0), a.f(1)),
@@ -2607,12 +2611,16 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             let equation: [f64; 4] = core::array::from_fn(|i| bytes.get(i * 8..i * 8 + 8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8]))));
             Cmd::ClipPlane(a.u(0), equation)
         }
+        "glMapGrid1d" | "glMapGrid1f" => Cmd::MapGrid((a.i(0), a.f(1), a.f(2)), None),
+        "glMapGrid2d" | "glMapGrid2f" => Cmd::MapGrid((a.i(0), a.f(1), a.f(2)), Some((a.i(3), a.f(4), a.f(5)))),
+        "glEvalMesh1" => Cmd::EvalMesh1(a.u(0), a.i(1), a.i(2)),
+        "glEvalMesh2" => Cmd::EvalMesh2(a.u(0), (a.i(1), a.i(2)), (a.i(3), a.i(4))),
+        "glEvalPoint1" => Cmd::EvalPoint(a.i(0), None),
+        "glEvalPoint2" => Cmd::EvalPoint(a.i(0), Some(a.i(1))),
         "glHint"
         | "glIndexMask" | "glClearIndex"
         | "glPrioritizeTextures"
-        | "glCopyTexImage1D" | "glCopyTexSubImage1D"
-        | "glMapGrid1d" | "glMapGrid1f" | "glMapGrid2d" | "glMapGrid2f"
-        | "glEvalMesh1" | "glEvalMesh2" | "glEvalPoint1" | "glEvalPoint2" => {
+        | "glCopyTexImage1D" | "glCopyTexSubImage1D" => {
             if trace() {
                 eprintln!("[gl] {name}: no effect");
             }

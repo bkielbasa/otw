@@ -640,3 +640,91 @@ fn a_multisample_texture_is_drawn_into_fetched_by_sample_and_resolved() {
     assert_eq!(rgb(&c, 0, 0), [0, 255, 0]);
     assert_eq!(rgb(&c, 1, 0), [0, 0, 0]);
 }
+
+/// GL_TEXTURE_BASE_LEVEL and GL_TEXTURE_MAX_LEVEL (#241).
+fn levels_from(c: &mut Context, base: u32, max: Option<u32>) {
+    c.command(Cmd::TexParameter(0x813C, [base as f32, 0.0, 0.0, 0.0]));
+    if let Some(max) = max {
+        c.command(Cmd::TexParameter(0x813D, [max as f32, 0.0, 0.0, 0.0]));
+    }
+}
+
+#[test]
+fn the_base_level_is_where_sampling_starts() {
+    for (min_filter, what) in [(0x2700, "mipmapped"), (0x2600, "no mipmaps")] {
+        let mut c = context(4, 4);
+        mipmapped(&mut c, 1, min_filter);
+        levels_from(&mut c, 1, None);
+        c.command(Cmd::Enable(GL_TEXTURE_2D, true));
+        c.command(Cmd::TexEnv(GL_TEXTURE_ENV_MODE, [GL_REPLACE as f32, 0.0, 0.0, 0.0]));
+        // Level 1 (2x2) magnified, then a texel a pixel: green.
+        quad(&mut c, 0.0, 0.0, 4.0, 4.0);
+        assert_eq!(rgb(&c, 1, 1), [0, 255, 0], "{what}: magnified");
+        quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+        assert_eq!(rgb(&c, 0, 0), [0, 255, 0], "{what}: a texel a pixel of the base level");
+        // Two texels of the base level a pixel: its next level, blue
+        // (mipmapped), else the base level still.
+        quad(&mut c, 0.0, 0.0, 1.0, 1.0);
+        let expected = if min_filter == 0x2700 { [0, 0, 255] } else { [0, 255, 0] };
+        assert_eq!(rgb(&c, 0, 0), expected, "{what}: minified");
+    }
+}
+
+#[test]
+fn the_max_level_bounds_the_levels_past_the_base() {
+    let mut c = context(4, 4);
+    mipmapped(&mut c, 1, 0x2700);
+    levels_from(&mut c, 1, Some(1));
+    assert_eq!(c.textures[&1].level_count(), 1);
+    c.command(Cmd::Enable(GL_TEXTURE_2D, true));
+    c.command(Cmd::TexEnv(GL_TEXTURE_ENV_MODE, [GL_REPLACE as f32, 0.0, 0.0, 0.0]));
+    quad(&mut c, 0.0, 0.0, 1.0, 1.0);
+    assert_eq!(rgb(&c, 0, 0), [0, 255, 0]);
+}
+
+#[test]
+fn a_base_level_with_no_image_samples_black() {
+    let mut c = context(2, 2);
+    mipmapped(&mut c, 1, 0x2700);
+    levels_from(&mut c, 5, None);
+    c.command(Cmd::Enable(GL_TEXTURE_2D, true));
+    c.command(Cmd::TexEnv(GL_TEXTURE_ENV_MODE, [GL_REPLACE as f32, 0.0, 0.0, 0.0]));
+    quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+    assert_eq!(rgb(&c, 0, 0), [0, 0, 0]);
+}
+
+#[test]
+fn shaders_fetch_size_and_lod_from_the_base_level() {
+    let mut c = context(4, 4);
+    mipmapped(&mut c, 1, 0x2700);
+    levels_from(&mut c, 1, None);
+    use_program(&mut c, "", "#version 130\nuniform sampler2D s; void main() { gl_FragColor = texelFetch(s, ivec2(1, 1), 0); }");
+    quad(&mut c, 0.0, 0.0, 4.0, 4.0);
+    assert_eq!(rgb(&c, 1, 1), [0, 255, 0], "texelFetch of level 0 is the base level");
+    use_program(&mut c, "", "#version 130\nuniform sampler2D s; void main() { gl_FragColor = texelFetch(s, ivec2(0, 0), 1); }");
+    quad(&mut c, 0.0, 0.0, 4.0, 4.0);
+    assert_eq!(rgb(&c, 1, 1), [0, 0, 255], "and level 1 the one past it");
+    // The base level's size, and the levels from it (two).
+    use_program(&mut c, "", "#version 130\nuniform sampler2D s; void main() { gl_FragColor = vec4(float(textureSize(s, 0).x) / 4.0, float(textureSize(s, 1).x) / 4.0, 0.0, 1.0); }");
+    quad(&mut c, 0.0, 0.0, 4.0, 4.0);
+    assert_eq!(rgb(&c, 1, 1), [128, 64, 0]);
+    assert_eq!(c.textures[&1].size_of(0)[3], 2.0);
+    use_program(&mut c, "", "uniform sampler2D s; void main() { gl_FragColor = texture2DLod(s, gl_TexCoord[0].xy, 1.0); }");
+    quad(&mut c, 0.0, 0.0, 4.0, 4.0);
+    assert_eq!(rgb(&c, 1, 1), [0, 0, 255], "textureLod 1: a level past the base");
+}
+
+#[test]
+fn generated_mipmaps_start_at_the_base_level() {
+    let mut c = context(2, 2);
+    c.command(Cmd::BindTexture(1));
+    c.command(Cmd::TexImage(0, 4, 4, vec![RED; 16]));
+    c.command(Cmd::TexImage(1, 2, 2, vec![GREEN; 4]));
+    levels_from(&mut c, 1, None);
+    c.generate_mipmap();
+    let t = &c.textures[&1];
+    assert_eq!(t.level(0), (4, 4, &[RED; 16][..]), "below the base: kept");
+    assert_eq!(t.level(1), (2, 2, &[GREEN; 4][..]));
+    assert_eq!(t.level(2), (1, 1, &[GREEN][..]), "from the base level's green");
+    assert_eq!(t.level_count(), 2);
+}

@@ -161,6 +161,13 @@ pub struct Primitives {
 }
 
 pub fn primitives(mode: u32, n: usize) -> Primitives {
+    primitives_by(mode, n, false)
+}
+
+/// `primitives`, each polygon's provoking vertex by glProvokingVertex
+/// (`first`: GL_FIRST_VERTEX_CONVENTION; quads follow it too).
+pub fn primitives_by(mode: u32, n: usize, first: bool) -> Primitives {
+    let pick = |f: usize, l: usize| if first { f } else { l };
     let mut p = Primitives { points: Vec::new(), lines: Vec::new(), polygons: Vec::new() };
     match mode {
         GL_POINTS => p.points.extend(0..n),
@@ -171,15 +178,15 @@ pub fn primitives(mode: u32, n: usize) -> Primitives {
                 p.lines.push((n - 1, 0, n == 2));
             }
         }
-        GL_TRIANGLES => p.polygons.extend((0..n / 3).map(|i| (vec![3 * i, 3 * i + 1, 3 * i + 2], 3 * i + 2))),
+        GL_TRIANGLES => p.polygons.extend((0..n / 3).map(|i| (vec![3 * i, 3 * i + 1, 3 * i + 2], pick(3 * i, 3 * i + 2)))),
         GL_TRIANGLE_STRIP => {
             for i in 2..n {
-                p.polygons.push((if i % 2 == 0 { vec![i - 2, i - 1, i] } else { vec![i - 1, i - 2, i] }, i));
+                p.polygons.push((if i % 2 == 0 { vec![i - 2, i - 1, i] } else { vec![i - 1, i - 2, i] }, pick(i - 2, i)));
             }
         }
-        GL_TRIANGLE_FAN => p.polygons.extend((2..n).map(|i| (vec![0, i - 1, i], i))),
-        GL_QUADS => p.polygons.extend((0..n / 4).map(|q| ((4 * q..4 * q + 4).collect(), 4 * q + 3))),
-        GL_QUAD_STRIP => p.polygons.extend((0..n.saturating_sub(2) / 2).map(|q| (vec![2 * q, 2 * q + 1, 2 * q + 3, 2 * q + 2], 2 * q + 3))),
+        GL_TRIANGLE_FAN => p.polygons.extend((2..n).map(|i| (vec![0, i - 1, i], pick(i - 1, i)))),
+        GL_QUADS => p.polygons.extend((0..n / 4).map(|q| ((4 * q..4 * q + 4).collect(), pick(4 * q, 4 * q + 3)))),
+        GL_QUAD_STRIP => p.polygons.extend((0..n.saturating_sub(2) / 2).map(|q| (vec![2 * q, 2 * q + 1, 2 * q + 3, 2 * q + 2], pick(2 * q, 2 * q + 3)))),
         GL_POLYGON if n >= 3 => p.polygons.push(((0..n).collect(), 0)),
         _ => {}
     }
@@ -363,7 +370,7 @@ impl Context {
         };
         let user = Planes { volume: false, user: extras.planes };
         let all = Planes { volume: true, user: extras.planes };
-        let prims = primitives(mode, transformed.len());
+        let prims = primitives_by(mode, transformed.len(), self.provoking_first);
         let mut out = Assembled::default();
         for &i in &prims.points {
             let v = corner(i);
@@ -374,10 +381,13 @@ impl Context {
             }
         }
         for &(a, b, _) in &prims.lines {
-            // Flat values are the second vertex's.
-            let mut first = corner(a);
-            take_flat(&mut first.values, &transformed[b].values, flat);
-            if let Some((p, q)) = clip_line(&first, &corner(b), user) {
+            // Flat values are the provoking (by glProvokingVertex) end's,
+            // at both.
+            let (mut first, mut second) = (corner(a), corner(b));
+            let provoking = if self.provoking_first { a } else { b };
+            take_flat(&mut first.values, &transformed[provoking].values, flat);
+            take_flat(&mut second.values, &transformed[provoking].values, flat);
+            if let Some((p, q)) = clip_line(&first, &second, user) {
                 let (p, q) = (out.push(&p), out.push(&q));
                 out.lines.push((p, q));
                 out.line_info.push((0.0, true));

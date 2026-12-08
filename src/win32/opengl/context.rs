@@ -230,6 +230,16 @@ pub enum Cmd {
     /// glMap1 / glMap2: a map's target and the map, or the error its
     /// arguments are.
     Map(u32, Result<super::fixed::EvalMap, u32>),
+    /// glEvalCoord1 (v None) / glEvalCoord2: u, v.
+    EvalCoord(f32, Option<f32>),
+    /// glEvalPoint1 (j None) / glEvalPoint2: i, j.
+    EvalPoint(i32, Option<i32>),
+    /// glMapGrid1 (v None) / glMapGrid2: each (segments, first, last).
+    MapGrid((i32, f32, f32), Option<(i32, f32, f32)>),
+    /// glEvalMesh1: mode, i1, i2.
+    EvalMesh1(u32, i32, i32),
+    /// glEvalMesh2: mode, (i1, i2), (j1, j2).
+    EvalMesh2(u32, (i32, i32), (i32, i32)),
     LogicOp(u32),
     PixelZoom(f32, f32),
     PixelTransfer(u32, f32),
@@ -713,6 +723,11 @@ pub struct Context {
     /// glSampleCoverage's value and invert, glSampleMaski's mask.
     pub sample_coverage: (f32, bool),
     pub sample_mask: u32,
+    /// glProvokingVertex: flat values from each primitive's first
+    /// vertex (GL_FIRST_VERTEX_CONVENTION) rather than its last.
+    pub provoking_first: bool,
+    /// glMapGrid's grids (`eval`).
+    pub map_grid: super::eval::MapGrid,
 }
 
 impl Context {
@@ -830,6 +845,8 @@ impl Context {
             window_samples_kept: None,
             sample_coverage: (1.0, false),
             sample_mask: u32::MAX,
+            provoking_first: false,
+            map_grid: super::eval::MapGrid::default(),
         };
         context.resize(width, height);
         context
@@ -984,7 +1001,7 @@ impl Context {
         }
     }
 
-    fn execute(&mut self, cmd: Cmd) {
+    pub(super) fn execute(&mut self, cmd: Cmd) {
         // Between glBegin and glEnd only vertex data is allowed.
         if self.primitive.is_some()
             && !matches!(
@@ -1000,6 +1017,8 @@ impl Context {
                     | Cmd::MultiTexCoord(..)
                     | Cmd::FogCoord(_)
                     | Cmd::EdgeFlag(_)
+                    | Cmd::EvalCoord(..)
+                    | Cmd::EvalPoint(..)
             )
         {
             self.set_error(GL_INVALID_OPERATION);
@@ -1433,6 +1452,11 @@ impl Context {
                 }
                 Err(e) => self.set_error(e),
             },
+            Cmd::EvalCoord(u, v) => self.eval_coord(u, v),
+            Cmd::EvalPoint(i, j) => self.eval_point(i, j),
+            Cmd::MapGrid(u, v) => self.map_grid(u, v),
+            Cmd::EvalMesh1(mode, i1, i2) => self.eval_mesh1(mode, i1, i2),
+            Cmd::EvalMesh2(mode, i, j) => self.eval_mesh2(mode, i, j),
             Cmd::Nop => {}
         }
     }
@@ -1907,7 +1931,12 @@ impl Context {
     /// for a mode that is not one (GL_INVALID_ENUM).
     pub(super) fn begin_pass(&mut self, mode: u32, mut transformed: Vec<Vertex>, mut sizes: Vec<f32>, mut setup: Setup, program: Option<Box<FragmentProgram>>, extras: super::clip::Extras) -> Option<Pass> {
         let n = transformed.len();
-        // Triangles as (a, b, c, provoking).
+        // Triangles as (a, b, c, provoking): the provoking vertex by
+        // glProvokingVertex (GL_QUADS_FOLLOW_PROVOKING_VERTEX_CONVENTION
+        // is true: quads follow it too; a polygon's is its first either
+        // way).
+        let first = self.provoking_first;
+        let pick = |f: usize, l: usize| if first { f } else { l };
         let mut triangles: Vec<(usize, usize, usize, usize)> = Vec::new();
         let mut lines: Vec<(usize, usize)> = Vec::new();
         let mut points: Vec<usize> = Vec::new();
@@ -1921,30 +1950,32 @@ impl Context {
                     lines.push((n - 1, 0));
                 }
             }
-            GL_TRIANGLES => triangles.extend((0..n / 3).map(|i| (3 * i, 3 * i + 1, 3 * i + 2, 3 * i + 2))),
+            GL_TRIANGLES => triangles.extend((0..n / 3).map(|i| (3 * i, 3 * i + 1, 3 * i + 2, pick(3 * i, 3 * i + 2)))),
             GL_TRIANGLE_STRIP => {
                 for i in 2..n {
                     // Every other triangle swapped to keep the winding.
                     if i % 2 == 0 {
-                        triangles.push((i - 2, i - 1, i, i));
+                        triangles.push((i - 2, i - 1, i, pick(i - 2, i)));
                     } else {
-                        triangles.push((i - 1, i - 2, i, i));
+                        triangles.push((i - 1, i - 2, i, pick(i - 2, i)));
                     }
                 }
             }
-            GL_TRIANGLE_FAN => triangles.extend((2..n).map(|i| (0, i - 1, i, i))),
+            GL_TRIANGLE_FAN => triangles.extend((2..n).map(|i| (0, i - 1, i, pick(i - 1, i)))),
             GL_QUADS => {
                 for q in 0..n / 4 {
                     let b = q * 4;
-                    triangles.push((b, b + 1, b + 2, b + 3));
-                    triangles.push((b, b + 2, b + 3, b + 3));
+                    let p = pick(b, b + 3);
+                    triangles.push((b, b + 1, b + 2, p));
+                    triangles.push((b, b + 2, b + 3, p));
                 }
             }
             GL_QUAD_STRIP => {
                 for q in 0..(n.saturating_sub(2)) / 2 {
                     let b = q * 2;
-                    triangles.push((b, b + 1, b + 3, b + 3));
-                    triangles.push((b, b + 3, b + 2, b + 3));
+                    let p = pick(b, b + 3);
+                    triangles.push((b, b + 1, b + 3, p));
+                    triangles.push((b, b + 3, b + 2, p));
                 }
             }
             GL_POLYGON => triangles.extend((2..n).map(|i| (0, i - 1, i, 0))),
@@ -1994,6 +2025,7 @@ impl Context {
             point_info,
             line_info,
             independent_lines,
+            line_provoking: usize::from(!first),
         })
     }
 
@@ -2069,6 +2101,9 @@ pub(super) struct Pass {
     line_info: Vec<(f32, bool)>,
     /// GL_LINES (the line stipple starts anew each line).
     independent_lines: bool,
+    /// The end of a line its flat values come from (0 first, 1 last:
+    /// glProvokingVertex).
+    line_provoking: usize,
 }
 
 impl Pass {
@@ -2080,7 +2115,7 @@ impl Pass {
         if plain && self.rect() {
             return;
         }
-        let Pass { target, transformed, sizes, setup, points, lines, triangles, size, line_width, point_info, line_info, independent_lines } = self;
+        let Pass { target, transformed, sizes, setup, points, lines, triangles, size, line_width, point_info, line_info, independent_lines, line_provoking } = self;
         if let Some(extra) = target.extra.as_mut() {
             extra.triangles = false;
         }
@@ -2119,7 +2154,7 @@ impl Pass {
                     }
                 };
                 if shift == 0 {
-                    raster::line_facing(setup, pa, pb, 1, front, &mut draw);
+                    raster::line_facing(setup, pa, pb, *line_provoking, front, &mut draw);
                 } else {
                     let mut s = setup.clone();
                     if along_x {
@@ -2127,7 +2162,7 @@ impl Pass {
                     } else {
                         s.viewport.x += shift as f32;
                     }
-                    raster::line_facing(&s, pa, pb, 1, front, &mut draw);
+                    raster::line_facing(&s, pa, pb, *line_provoking, front, &mut draw);
                 }
                 count = count.max(n);
             }

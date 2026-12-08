@@ -27,6 +27,7 @@ use crate::platform::prelude::*;
 pub mod api;
 pub mod clip;
 pub mod context;
+pub mod eval;
 pub mod fixed;
 pub mod fixed_draw;
 pub mod framebuffer;
@@ -45,6 +46,10 @@ pub use api::{arg_count, call, handles};
 mod tests;
 #[cfg(test)]
 mod tests_modern;
+#[cfg(test)]
+mod tests_provoking;
+#[cfg(test)]
+mod tests_eval;
 #[cfg(test)]
 mod tests_fixed;
 #[cfg(test)]
