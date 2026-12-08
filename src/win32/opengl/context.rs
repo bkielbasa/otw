@@ -227,6 +227,9 @@ pub enum Cmd {
     /// glPolygonStipple: 32 rows from the bottom, the leftmost pixel the
     /// most significant bit.
     PolygonStipple(Vec<u32>),
+    /// glMap1 / glMap2: a map's target and the map, or the error its
+    /// arguments are.
+    Map(u32, Result<super::fixed::EvalMap, u32>),
     LogicOp(u32),
     PixelZoom(f32, f32),
     PixelTransfer(u32, f32),
@@ -297,8 +300,12 @@ pub struct Texture {
     pub compare_mode: u32,
     /// GL_TEXTURE_MIN_LOD, GL_TEXTURE_MAX_LOD, GL_TEXTURE_LOD_BIAS.
     pub lod: [f32; 3],
-    /// GL_TEXTURE_MAX_LEVEL.
+    /// GL_TEXTURE_MAX_LEVEL, and GL_TEXTURE_BASE_LEVEL (kept for
+    /// glGetTexParameter: drawing starts at level 0).
     pub max_level: u32,
+    pub base_level: u32,
+    /// GL_TEXTURE_PRIORITY (kept for glGetTexParameter).
+    pub priority: f32,
     /// GL_GENERATE_MIPMAP: levels made again with each upload.
     pub auto_mipmap: bool,
     /// The sampler object bound to its unit, for the draw (glBindSampler).
@@ -340,6 +347,8 @@ impl Default for Texture {
             compare_mode: 0,
             lod: [-1000.0, 1000.0, 0.0],
             max_level: 1000,
+            base_level: 0,
+            priority: 1.0,
             auto_mipmap: false,
             sampler_object: None,
             samples: 0,
@@ -360,6 +369,29 @@ pub struct Light {
     /// In eye coordinates (transformed by the modelview when set).
     pub position: [f32; 4],
     pub attenuation: [f32; 3],
+    /// GL_SPOT_DIRECTION in eye coordinates (the modelview's upper 3x3
+    /// when set), GL_SPOT_EXPONENT and GL_SPOT_CUTOFF (180: no spot).
+    pub spot_direction: [f32; 3],
+    pub spot_exponent: f32,
+    pub spot_cutoff: f32,
+}
+
+impl Light {
+    /// The spotlight factor of a vertex `to_light` (unit vector) from
+    /// it: 1 without a spot (cutoff 180), 0 outside its cone, else the
+    /// cosine to its direction raised to its exponent.
+    pub fn spot(&self, to_light: [f32; 3]) -> f32 {
+        if self.spot_cutoff == 180.0 {
+            return 1.0;
+        }
+        let from_light = to_light.map(|v| -v);
+        let cos = dot3(from_light, normalize3(self.spot_direction));
+        if cos < self.spot_cutoff.to_radians().cos() {
+            0.0
+        } else {
+            cos.max(0.0).powf(self.spot_exponent)
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -399,6 +431,17 @@ pub fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
         }
     }
     out
+}
+
+/// `vertex` with its values drawn flat (`flat`) taken from `provoking`.
+fn with_flat_values(vertex: &Vertex, provoking: &Vertex, flat: &[bool]) -> Vertex {
+    let values = vertex
+        .values
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| if flat.get(i).copied().unwrap_or(false) { provoking.values.get(i).copied().unwrap_or(v) } else { v })
+        .collect();
+    Vertex::new(vertex.position, values)
 }
 
 pub fn transform(m: &Matrix, v: [f32; 4]) -> [f32; 4] {
@@ -627,6 +670,9 @@ pub struct Context {
     pub clear_accum: [f32; 4],
     pub line_stipple: (u32, u16),
     pub polygon_stipple: Vec<u32>,
+    /// The evaluator maps glMap set, by target (`fixed::EvalMap`): kept
+    /// for glGetMap (no evaluation).
+    pub maps: HashMap<u32, super::fixed::EvalMap>,
     pub logic_op: u32,
     pub pixel_zoom: (f32, f32),
     /// glPixelTransfer: red, green, blue, alpha scale and bias.
@@ -678,6 +724,9 @@ impl Context {
             specular: [0.0, 0.0, 0.0, 1.0],
             position: [0.0, 0.0, 1.0, 0.0],
             attenuation: [1.0, 0.0, 0.0],
+            spot_direction: [0.0, 0.0, -1.0],
+            spot_exponent: 0.0,
+            spot_cutoff: 180.0,
         }; 8];
         lights[0].diffuse = [1.0; 4];
         lights[0].specular = [1.0; 4];
@@ -760,6 +809,7 @@ impl Context {
             clear_accum: [0.0; 4],
             line_stipple: (1, 0xFFFF),
             polygon_stipple: vec![u32::MAX; 32],
+            maps: HashMap::new(),
             logic_op: 0x1503,
             pixel_zoom: (1.0, 1.0),
             pixel_scale: [1.0; 4],
@@ -1257,10 +1307,19 @@ impl Context {
                     GL_DIFFUSE => l.diffuse = value,
                     GL_SPECULAR => l.specular = value,
                     GL_POSITION => l.position = transform(&modelview, value),
-                    GL_CONSTANT_ATTENUATION => l.attenuation[0] = value[0],
-                    GL_LINEAR_ATTENUATION => l.attenuation[1] = value[0],
-                    GL_QUADRATIC_ATTENUATION => l.attenuation[2] = value[0],
-                    _ => {}
+                    GL_SPOT_DIRECTION => {
+                        let d = transform(&modelview, [value[0], value[1], value[2], 0.0]);
+                        l.spot_direction = [d[0], d[1], d[2]];
+                    }
+                    GL_SPOT_EXPONENT if (0.0..=128.0).contains(&value[0]) => l.spot_exponent = value[0],
+                    GL_SPOT_CUTOFF if (0.0..=90.0).contains(&value[0]) || value[0] == 180.0 => l.spot_cutoff = value[0],
+                    GL_CONSTANT_ATTENUATION | GL_LINEAR_ATTENUATION | GL_QUADRATIC_ATTENUATION if value[0] >= 0.0 => {
+                        l.attenuation[(pname - GL_CONSTANT_ATTENUATION) as usize] = value[0];
+                    }
+                    GL_SPOT_EXPONENT | GL_SPOT_CUTOFF | GL_CONSTANT_ATTENUATION | GL_LINEAR_ATTENUATION | GL_QUADRATIC_ATTENUATION => {
+                        self.set_error(GL_INVALID_VALUE)
+                    }
+                    _ => self.set_error(GL_INVALID_ENUM),
                 }
             }
             Cmd::Material(face, pname, value) => {
@@ -1368,8 +1427,87 @@ impl Context {
                 }
             }
             Cmd::DrawIndices(stencil, width, height, indices) => self.draw_indices(stencil, width, height, &indices),
+            Cmd::Map(target, map) => match map {
+                Ok(m) => {
+                    self.maps.insert(target, m);
+                }
+                Err(e) => self.set_error(e),
+            },
             Cmd::Nop => {}
         }
+    }
+
+    /// glGetMap's values of map `target` for `query`; None for a target
+    /// or query there is not.
+    pub fn map_values(&self, target: u32, query: u32) -> Option<Vec<f64>> {
+        match self.maps.get(&target) {
+            Some(m) => m.values(query),
+            None => super::fixed::EvalMap::initial(target)?.values(query),
+        }
+    }
+
+    /// glGetTexEnv's values: GL_TEXTURE_ENV's mode, colour and combiner
+    /// state of the active unit, GL_TEXTURE_FILTER_CONTROL's level of
+    /// detail bias.
+    pub fn tex_env_values(&self, target: u32, pname: u32) -> Option<Vec<f32>> {
+        Some(match (target, pname) {
+            (0x2300, GL_TEXTURE_ENV_MODE) => vec![self.tex_env_mode as f32],
+            (0x2300, GL_TEXTURE_ENV_COLOR) => self.tex_env_color.to_vec(),
+            (0x2300, _) => vec![self.combine.get(pname)?],
+            (0x8500, 0x8501) => vec![self.lod_bias],
+            _ => return None,
+        })
+    }
+
+    /// glGetTexGen's values of the active unit: a coordinate's mode, its
+    /// object plane, its eye plane (in eye coordinates).
+    pub fn tex_gen_values(&self, coord: u32, pname: u32) -> Option<Vec<f32>> {
+        let g = self.texgen.get(coord.checked_sub(0x2000)? as usize)?;
+        Some(match pname {
+            0x2500 => vec![g.mode as f32],
+            0x2501 => g.object_plane.to_vec(),
+            0x2502 => g.eye_plane.to_vec(),
+            _ => return None,
+        })
+    }
+
+    /// glGetTexParameter's values of the texture bound to `target` on the
+    /// active unit.
+    pub fn tex_parameter_values(&self, target: u32, pname: u32) -> Option<Vec<f32>> {
+        use super::fixed::{GL_TEXTURE_1D, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_RECTANGLE};
+        // GL_TEXTURE_1D_ARRAY, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_CUBE_MAP_ARRAY.
+        let targets = [GL_TEXTURE_1D, GL_TEXTURE_2D, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_RECTANGLE, 0x8C18, 0x8C1A, 0x9009];
+        if !targets.contains(&target) {
+            return None;
+        }
+        let default = Texture::default();
+        let t = self.textures.get(&self.bound_to(target)).unwrap_or(&default);
+        let n = |v: u32| vec![v as f32];
+        Some(match pname {
+            GL_TEXTURE_MIN_FILTER => n(t.min_filter),
+            GL_TEXTURE_MAG_FILTER => n(t.mag_filter),
+            GL_TEXTURE_WRAP_S => n(t.wrap_s),
+            GL_TEXTURE_WRAP_T => n(t.wrap_t),
+            0x8072 => n(t.wrap_r), // GL_TEXTURE_WRAP_R
+            GL_TEXTURE_BORDER_COLOR => t.border.to_vec(),
+            0x8066 => vec![t.priority], // GL_TEXTURE_PRIORITY
+            0x8067 => n(1),             // GL_TEXTURE_RESIDENT
+            0x884C => n(t.compare_mode),
+            0x884D => n(t.compare_func),
+            0x813A => vec![t.lod[0]], // GL_TEXTURE_MIN_LOD
+            0x813B => vec![t.lod[1]], // GL_TEXTURE_MAX_LOD
+            0x8501 => vec![t.lod[2]], // GL_TEXTURE_LOD_BIAS
+            0x813C => n(t.base_level),
+            0x813D => n(t.max_level),
+            0x8191 => n(u32::from(t.auto_mipmap)), // GL_GENERATE_MIPMAP
+            _ => return None,
+        })
+    }
+
+    /// glGetPolygonStipple's 128 bytes: 32 rows from the bottom, the
+    /// leftmost pixel the most significant bit of a row's first byte.
+    pub fn polygon_stipple_bytes(&self) -> Vec<u8> {
+        (0..32).flat_map(|r| self.polygon_stipple.get(r).copied().unwrap_or(u32::MAX).to_be_bytes()).collect()
     }
 
     /// The texture bound to `target` on the active unit.
@@ -1422,7 +1560,9 @@ impl Context {
             0x813A => texture.lod[0] = value[0],    // GL_TEXTURE_MIN_LOD
             0x813B => texture.lod[1] = value[0],    // GL_TEXTURE_MAX_LOD
             0x8501 => texture.lod[2] = value[0],    // GL_TEXTURE_LOD_BIAS
+            0x813C => texture.base_level = v,       // GL_TEXTURE_BASE_LEVEL
             0x813D => texture.max_level = v,        // GL_TEXTURE_MAX_LEVEL
+            0x8066 => texture.priority = value[0].clamp(0.0, 1.0), // GL_TEXTURE_PRIORITY
             0x8191 => texture.auto_mipmap = v != 0, // GL_GENERATE_MIPMAP
             _ => {}
         }
@@ -1599,6 +1739,26 @@ impl Context {
         })
     }
 
+    /// glGetLight's values of light `light` (GL_LIGHT0 on) for `pname`:
+    /// the position and spot direction in eye coordinates. None for a
+    /// light or name there is not.
+    pub fn light_values(&self, light: u32, pname: u32) -> Option<Vec<f32>> {
+        let l = self.lights.get(light.checked_sub(GL_LIGHT0)? as usize)?;
+        Some(match pname {
+            GL_AMBIENT => l.ambient.to_vec(),
+            GL_DIFFUSE => l.diffuse.to_vec(),
+            GL_SPECULAR => l.specular.to_vec(),
+            GL_POSITION => l.position.to_vec(),
+            GL_SPOT_DIRECTION => l.spot_direction.to_vec(),
+            GL_SPOT_EXPONENT => vec![l.spot_exponent],
+            GL_SPOT_CUTOFF => vec![l.spot_cutoff],
+            GL_CONSTANT_ATTENUATION | GL_LINEAR_ATTENUATION | GL_QUADRATIC_ATTENUATION => {
+                vec![l.attenuation[(pname - GL_CONSTANT_ATTENUATION) as usize]]
+            }
+            _ => return None,
+        })
+    }
+
     /// Whether the fixed function lights back faces on their own
     /// (lighting on, GL_LIGHT_MODEL_TWO_SIDE).
     pub fn two_sided_lighting(&self) -> bool {
@@ -1641,6 +1801,7 @@ impl Context {
                 let [k0, k1, k2] = light.attenuation;
                 (normalize3(d), 1.0 / (k0 + k1 * distance + k2 * distance * distance).max(1e-6))
             };
+            let attenuation = attenuation * light.spot(to_light);
             let diffuse = dot3(normal, to_light).max(0.0);
             let specular = if diffuse > 0.0 {
                 // The infinite viewer: half vector of the light and +z.
@@ -1977,8 +2138,17 @@ impl Pass {
             extra.triangles = true;
         }
         for &(a, b, c, provoking) in triangles.iter() {
-            let index = [a, b, c].iter().position(|&i| i == provoking).unwrap_or(2);
-            let corners = [&transformed[a], &transformed[b], &transformed[c]];
+            // A quad's first triangle leaves out its provoking (last)
+            // vertex: its third corner takes that vertex's flat values.
+            let stand_in;
+            let (index, third) = match [a, b, c].iter().position(|&i| i == provoking) {
+                Some(index) => (index, &transformed[c]),
+                None => {
+                    stand_in = with_flat_values(&transformed[c], &transformed[provoking], &setup.flat);
+                    (2, &stand_in)
+                }
+            };
+            let corners = [&transformed[a], &transformed[b], third];
             // A neighbour pixel's values, for derivatives (mip levels).
             let plane = raster::Plane::new(&setup.viewport, corners);
             raster::triangle(setup, corners, index, &mut |f| target.fragment_at(f, plane.as_ref()));

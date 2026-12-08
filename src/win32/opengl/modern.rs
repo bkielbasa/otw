@@ -90,7 +90,7 @@ fn own_signature(name: &str) -> Option<&'static str> {
         | "glSamplerParameterfv" | "glUniform2i" | "glUniform2ui" | "glGetObjectParameterivARB"
         | "glGetObjectParameterfvARB" | "glDrawArraysInstanced_" | "glTexParameterIiv" | "glTexParameterIuiv"
         | "glMultiTexCoord2i" | "glMultiTexCoord2s" | "glSecondaryColor3ub_"
-        | "glGetTexParameterIiv" => "iii",
+        | "glGetTexParameterIiv" | "glGetTexParameterIuiv" => "iii",
         "glDrawElementsInstanced" | "glDrawElementsBaseVertex" | "glFramebufferTexture2D" | "glBindBufferRange"
         | "glCopyBufferSubData" | "glRenderbufferStorageMultisample" | "glVertexAttribIPointer" | "glColorMaski"
         | "glUniform4i" | "glUniform4ui" | "glFramebufferTextureLayer" | "glDebugMessageInsert_" => "iiiii",
@@ -1264,7 +1264,35 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         | "glDebugMessageCallback" | "glDebugMessageControl" | "glDebugMessageInsert" | "glObjectLabel"
         | "glPushDebugGroup" | "glPopDebugGroup" | "glReleaseShaderCompiler" | "glHintPGI" | "glSecondaryColor3f"
         | "glSecondaryColor3ub" | "glSecondaryColor3fv" | "glSecondaryColor3ubv"
-        | "glTexParameterIiv" | "glTexParameterIuiv" | "glGetTexParameterIiv" | "glPolygonOffsetClamp" => 0,
+        | "glPolygonOffsetClamp" => 0,
+        "glTexParameterIiv" | "glTexParameterIuiv" => {
+            // The values as they are (an integer texture's border colour
+            // unnormalised).
+            let (target, pname, at) = (a.u(0), a.u(1), a.u(2));
+            let n = if pname == gl::GL_TEXTURE_BORDER_COLOR { 4 } else { 1 };
+            let mut value = [0.0; 4];
+            for (i, slot) in value.iter_mut().enumerate().take(n) {
+                let bits = memory.read_u32(at + i as u32 * 4).unwrap_or(0);
+                *slot = if name == "glTexParameterIiv" { bits as i32 as f32 } else { bits as f32 };
+            }
+            cur(ctx, thread, |c, _| c.command(Cmd::TexParameterOf(target, pname, value)));
+            0
+        }
+        "glGetTexParameterIiv" | "glGetTexParameterIuiv" => {
+            let (target, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let values = cur(ctx, thread, |c, _| {
+                let values = c.tex_parameter_values(target, pname);
+                if values.is_none() {
+                    c.error_enum();
+                }
+                values
+            });
+            for (i, v) in values.unwrap_or_default().iter().enumerate() {
+                let bits = if name == "glGetTexParameterIiv" { v.round() as i32 as u32 } else { v.round().max(0.0) as u32 };
+                let _ = memory.write_u32(out + i as u32 * 4, bits);
+            }
+            0
+        }
         "glGetDebugMessageLog" | "glGetGraphicsResetStatus" => 0,
         // ── Other state of 2.0-3.3 ──────────────────────────────────
         "glBlendEquationSeparate" => {

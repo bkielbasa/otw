@@ -1212,6 +1212,33 @@ fn colour_to_int(v: f64) -> i32 {
     (v.clamp(-1.0, 1.0) * f64::from(i32::MAX)).round() as i32
 }
 
+/// How a glGet...v function gives its values: 'd' doubles, 'f' floats,
+/// 'i' integers (by its name's ending).
+fn value_kind(name: &str) -> char {
+    if name.ends_with("dv") {
+        'd'
+    } else if name.ends_with("fv") {
+        'f'
+    } else {
+        'i'
+    }
+}
+
+/// Values written at `out` as `kind` (`value_kind`) gives them: as
+/// integers a colour (`colour`) maps [-1, 1] onto the whole range
+/// (`colour_to_int`), anything else rounds to the nearest.
+pub(super) fn write_values(memory: &mut dyn GuestMemory, out: u32, values: &[f64], kind: char, colour: bool) {
+    for (i, v) in values.iter().enumerate() {
+        let i = i as u32;
+        let _ = match kind {
+            'd' => memory.write_u64(out + i * 8, v.to_bits()),
+            'f' => memory.write_u32(out + i * 4, (*v as f32).to_bits()),
+            _ if colour => memory.write_u32(out + i * 4, colour_to_int(*v) as u32),
+            _ => memory.write_u32(out + i * 4, v.round() as i32 as u32),
+        };
+    }
+}
+
 /// The glGet state that is a colour (glGetIntegerv maps it as one):
 /// GL_CURRENT_COLOR, GL_LIGHT_MODEL_AMBIENT, GL_FOG_COLOR,
 /// GL_ACCUM_CLEAR_VALUE, GL_COLOR_CLEAR_VALUE and GL_BLEND_COLOR.
@@ -1835,10 +1862,17 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             }
             0
         }
-        "glGetMaterialfv" | "glGetMaterialiv" => {
-            let (face, pname, out) = (a.u(0), a.u(1), a.u(2));
+        "glGetMaterialfv" | "glGetMaterialiv" | "glGetLightfv" | "glGetLightiv" | "glGetTexEnvfv" | "glGetTexEnviv"
+        | "glGetTexGendv" | "glGetTexGenfv" | "glGetTexGeniv" | "glGetTexParameterfv" | "glGetTexParameteriv" => {
+            let (object, pname, out) = (a.u(0), a.u(1), a.u(2));
             let values = with_current(ctx, thread, |c, _| {
-                let values = c.material_values(face, pname);
+                let values = match name {
+                    "glGetMaterialfv" | "glGetMaterialiv" => c.material_values(object, pname),
+                    "glGetLightfv" | "glGetLightiv" => c.light_values(object, pname),
+                    "glGetTexEnvfv" | "glGetTexEnviv" => c.tex_env_values(object, pname),
+                    "glGetTexParameterfv" | "glGetTexParameteriv" => c.tex_parameter_values(object, pname),
+                    _ => c.tex_gen_values(object, pname),
+                };
                 if values.is_none() {
                     c.error_enum();
                 }
@@ -1846,16 +1880,29 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             })
             .flatten();
             // Colours as integers: [-1, 1] onto the whole range.
-            let colour = matches!(pname, gl::GL_AMBIENT | gl::GL_DIFFUSE | gl::GL_SPECULAR | gl::GL_EMISSION);
-            for (i, v) in values.unwrap_or_default().iter().enumerate() {
-                let bits = if name == "glGetMaterialfv" {
-                    v.to_bits()
-                } else if colour {
-                    colour_to_int(f64::from(*v)) as u32
-                } else {
-                    v.round() as i32 as u32
-                };
-                let _ = memory.write_u32(out + i as u32 * 4, bits);
+            let colour = matches!(pname, gl::GL_AMBIENT | gl::GL_DIFFUSE | gl::GL_SPECULAR | gl::GL_EMISSION | gl::GL_TEXTURE_BORDER_COLOR)
+                || (pname == gl::GL_TEXTURE_ENV_COLOR && name.starts_with("glGetTexEnv"));
+            let values: Vec<f64> = values.unwrap_or_default().into_iter().map(f64::from).collect();
+            write_values(memory, out, &values, value_kind(name), colour);
+            0
+        }
+        "glGetMapdv" | "glGetMapfv" | "glGetMapiv" => {
+            let (target, query, out) = (a.u(0), a.u(1), a.u(2));
+            let values = with_current(ctx, thread, |c, _| {
+                let values = c.map_values(target, query);
+                if values.is_none() {
+                    c.error_enum();
+                }
+                values
+            })
+            .flatten();
+            write_values(memory, out, &values.unwrap_or_default(), value_kind(name), false);
+            0
+        }
+        "glGetPolygonStipple" => {
+            let out = a.u(0);
+            if let Some(bytes) = with_current(ctx, thread, |c, _| c.polygon_stipple_bytes()) {
+                let _ = memory.write_bytes(out, &bytes);
             }
             0
         }
@@ -2345,7 +2392,9 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glTexParameteriv" | "glTexParameterfv" => {
             let float = name.ends_with("fv");
             let n = param_count(a.u(1));
-            let v = read_values(memory, a.u(2), if float { GL_FLOAT } else { GL_INT }, n, false);
+            // An integer border colour maps the whole range onto [-1, 1].
+            let colour = !float && a.u(1) == gl::GL_TEXTURE_BORDER_COLOR;
+            let v = read_values(memory, a.u(2), if float { GL_FLOAT } else { GL_INT }, n, colour);
             let mut out = [0.0; 4];
             out[..n].copy_from_slice(&v);
             if a.u(0) == gl::GL_TEXTURE_2D {
@@ -2412,6 +2461,18 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             let bytes = memory.read_bytes(a.u(0), 128).unwrap_or_default();
             let rows = (0..32).map(|r| u32::from_be_bytes(core::array::from_fn(|i| bytes.get(r * 4 + i).copied().unwrap_or(0xFF)))).collect();
             Cmd::PolygonStipple(rows)
+        }
+        "glMap1d" | "glMap1f" | "glMap2d" | "glMap2f" => {
+            let double = name.ends_with('d');
+            let target = a.u(0);
+            // (u1, u2, stride, order), and a 2D map's (v1, v2, stride,
+            // order) after them; then the points.
+            let u = (a.d(1), a.d(2), a.i(3), a.i(4));
+            let (v, points) = if name.starts_with("glMap2") { (Some((a.d(5), a.d(6), a.i(7), a.i(8))), a.u(9)) } else { (None, a.u(5)) };
+            if trace() {
+                eprintln!("[gl] {name}: kept for glGetMap, not evaluated");
+            }
+            Cmd::Map(target, read_map(memory, target, u, v, points, double))
         }
         "glAccum" => Cmd::Accum(a.u(0), a.f(1)),
         "glClearAccum" => Cmd::ClearAccum([a.f(0), a.f(1), a.f(2), a.f(3)]),
@@ -2550,14 +2611,57 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         | "glIndexMask" | "glClearIndex"
         | "glPrioritizeTextures"
         | "glCopyTexImage1D" | "glCopyTexSubImage1D"
-        | "glMapGrid1d" | "glMapGrid1f" | "glMapGrid2d" | "glMapGrid2f" | "glMap1d" | "glMap1f"
-        | "glMap2d" | "glMap2f" | "glEvalMesh1" | "glEvalMesh2" | "glEvalPoint1" | "glEvalPoint2" => {
+        | "glMapGrid1d" | "glMapGrid1f" | "glMapGrid2d" | "glMapGrid2f"
+        | "glEvalMesh1" | "glEvalMesh2" | "glEvalPoint1" | "glEvalPoint2" => {
             if trace() {
                 eprintln!("[gl] {name}: no effect");
             }
             Cmd::Nop
         }
         _ => return None,
+    })
+}
+
+/// glMap1 / glMap2's map: `u` (and a 2D map's `v`) as (first, last,
+/// stride, order), control points at `at` (doubles or floats), or the
+/// error the arguments are.
+fn read_map(
+    memory: &mut dyn GuestMemory,
+    target: u32,
+    u: (f64, f64, i32, i32),
+    v: Option<(f64, f64, i32, i32)>,
+    at: u32,
+    double: bool,
+) -> Result<super::fixed::EvalMap, u32> {
+    use super::fixed::{map_components, map_is_2d, MAX_EVAL_ORDER};
+    let k = map_components(target).filter(|_| map_is_2d(target) == v.is_some()).ok_or(gl::GL_INVALID_ENUM)?;
+    let dims: Vec<(f64, f64, i32, i32)> = core::iter::once(u).chain(v).collect();
+    if dims.iter().any(|&(first, last, stride, order)| first == last || stride < k as i32 || order < 1 || order > MAX_EVAL_ORDER as i32) {
+        return Err(gl::GL_INVALID_VALUE);
+    }
+    let size = if double { 8 } else { 4 };
+    let read = |memory: &mut dyn GuestMemory, index: u32| -> f64 {
+        let at = at.wrapping_add(index * size);
+        if double {
+            memory.read_u64(at).map_or(0.0, f64::from_bits)
+        } else {
+            memory.read_u32(at).map_or(0.0, |b| f64::from(f32::from_bits(b)))
+        }
+    };
+    let (u_order, u_stride) = (u.3 as u32, u.2 as u32);
+    let (v_order, v_stride) = v.map_or((1, 0), |v| (v.3 as u32, v.2 as u32));
+    let mut points = Vec::with_capacity((u_order * v_order) as usize * k);
+    for i in 0..u_order {
+        for j in 0..v_order {
+            for c in 0..k as u32 {
+                points.push(read(memory, i * u_stride + j * v_stride + c));
+            }
+        }
+    }
+    Ok(super::fixed::EvalMap {
+        domain: dims.iter().flat_map(|d| [d.0, d.1]).collect(),
+        order: dims.iter().map(|d| d.3 as u32).collect(),
+        points,
     })
 }
 

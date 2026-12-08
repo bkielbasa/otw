@@ -444,3 +444,76 @@ pub fn polygon_stipple(rows: &[u32], x: i32, y: i32) -> bool {
     let row = rows.get(y.rem_euclid(32) as usize).copied().unwrap_or(u32::MAX);
     row & (0x8000_0000 >> x.rem_euclid(32)) != 0
 }
+
+/// glGetMap's queries.
+pub const GL_COEFF: u32 = 0x0A00;
+pub const GL_ORDER: u32 = 0x0A01;
+pub const GL_DOMAIN: u32 = 0x0A02;
+/// GL_MAX_EVAL_ORDER.
+pub const MAX_EVAL_ORDER: u32 = 32;
+
+/// An evaluator map (glMap1, glMap2): its domain (u1, u2, then v1, v2
+/// for a 2D map), order (u, then v) and control points packed as
+/// glGetMap(GL_COEFF) gives them: `map_components` values each, a 2D
+/// map's u by u and v fastest within each.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EvalMap {
+    pub domain: Vec<f64>,
+    pub order: Vec<u32>,
+    pub points: Vec<f64>,
+}
+
+/// The values each control point of map `target` has (GL_MAP1_* from
+/// 0x0D90, GL_MAP2_* from 0x0DB0): None for a target there is not.
+pub fn map_components(target: u32) -> Option<usize> {
+    let index = match target {
+        0x0D90..=0x0D98 => target - 0x0D90,
+        0x0DB0..=0x0DB8 => target - 0x0DB0,
+        _ => return None,
+    };
+    // COLOR_4, INDEX, NORMAL, TEXTURE_COORD_1..4, VERTEX_3, VERTEX_4.
+    Some([4, 1, 3, 1, 2, 3, 4, 3, 4][index as usize])
+}
+
+/// Whether map `target` is a 2D one (GL_MAP2_*).
+pub fn map_is_2d(target: u32) -> bool {
+    (0x0DB0..=0x0DB8).contains(&target)
+}
+
+impl EvalMap {
+    /// A map no glMap set: order 1, domain [0, 1], its one control point
+    /// the attribute's initial value (white, index 1, normal (0, 0, 1),
+    /// coordinates and vertices (0, 0, 0, 1) to their size).
+    pub fn initial(target: u32) -> Option<EvalMap> {
+        let n = map_components(target)?;
+        let index = if map_is_2d(target) { target - 0x0DB0 } else { target - 0x0D90 };
+        let points = match index {
+            0 => vec![1.0; 4],
+            1 => vec![1.0],
+            2 => vec![0.0, 0.0, 1.0],
+            _ => {
+                let mut p = vec![0.0; n];
+                if n == 4 {
+                    p[3] = 1.0;
+                }
+                p
+            }
+        };
+        let two = map_is_2d(target);
+        Some(EvalMap {
+            domain: if two { vec![0.0, 1.0, 0.0, 1.0] } else { vec![0.0, 1.0] },
+            order: if two { vec![1, 1] } else { vec![1] },
+            points,
+        })
+    }
+
+    /// glGetMap's values for `query` (GL_COEFF, GL_ORDER, GL_DOMAIN).
+    pub fn values(&self, query: u32) -> Option<Vec<f64>> {
+        Some(match query {
+            GL_COEFF => self.points.clone(),
+            GL_ORDER => self.order.iter().map(|&o| f64::from(o)).collect(),
+            GL_DOMAIN => self.domain.clone(),
+            _ => return None,
+        })
+    }
+}

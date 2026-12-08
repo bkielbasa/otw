@@ -656,6 +656,20 @@ fn use_vertex_program(c: &mut Context, vs: &str) {
     c.program = name;
 }
 
+/// A program of a fragment shader alone (the fixed function's vertices).
+fn use_fragment_program(c: &mut Context, fs: &str) {
+    let mut s = ShaderObject { kind: GL_FRAGMENT_SHADER, source: fs.to_string(), ..ShaderObject::default() };
+    s.compile();
+    assert!(s.status, "{}", s.log);
+    let mut p = ProgramObject::default();
+    p.link(&[(s.stage(), s.compiled.clone())]);
+    assert!(p.status, "{}", p.log);
+    c.objects.next_shader += 1;
+    let name = c.objects.next_shader;
+    c.objects.programs.insert(name, p);
+    c.program = name;
+}
+
 const FRONT_GREEN_BACK_RED: &str = "void main() { gl_Position = ftransform(); gl_FrontColor = vec4(0.0, 1.0, 0.0, 1.0); gl_BackColor = vec4(1.0, 0.0, 0.0, 1.0); }";
 const FRAGMENT_COLOUR: &str = "void main() { gl_FragColor = gl_Color; }";
 
@@ -753,6 +767,97 @@ fn back_colours_offsets_follow_the_values_they_are_given() {
     // A shader's, where its outputs are; ones past the values left out.
     assert_eq!(extras(true, vec![(4, 12), (8, 16)]).back_colours(16), vec![(4, 12)]);
     assert_eq!(extras(false, vec![(4, 12)]).back_colours(16), vec![]);
+}
+
+// ── #230: glShadeModel(GL_FLAT) with a vertex shader ─────────────────
+
+const PASS_COLOUR: &str = "void main() { gl_Position = ftransform(); gl_FrontColor = gl_Color; }";
+
+/// A quad over the context with a colour a corner (red, green, blue,
+/// white), counter-clockwise (`front`) or clockwise, drawn flat or
+/// smooth; its colours at the four corner pixels.
+fn four_colour_quad(c: &mut Context, flat: bool, front: bool) -> [[u8; 3]; 4] {
+    c.command(Cmd::ShadeModel(if flat { GL_FLAT } else { 0x1D01 }));
+    let mut corners = vec![(0.0, 0.0), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0)];
+    if !front {
+        corners.reverse();
+    }
+    let colours = [[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0], [1.0; 4]];
+    c.command(Cmd::Begin(GL_QUADS));
+    for ((x, y), colour) in corners.into_iter().zip(colours) {
+        c.command(Cmd::Color(colour));
+        c.command(Cmd::Vertex([x, y, 0.0, 1.0]));
+    }
+    c.command(Cmd::End);
+    [(0, 0), (7, 0), (7, 7), (0, 7)].map(|(x, y)| color_at(c, x, y))
+}
+
+/// The provoking vertex of a quad is its last: white throughout.
+const FLAT_QUAD: [[u8; 3]; 4] = [[255, 255, 255]; 4];
+
+#[test]
+fn flat_shading_takes_a_vertex_shaders_colour_from_the_provoking_vertex() {
+    // The fixed function, then a vertex and a fragment shader, a vertex
+    // shader alone and a fragment shader alone: the same quad, the same
+    // colours.
+    let programs: [(&str, Option<&str>, Option<&str>); 4] = [
+        ("fixed", None, None),
+        ("both", Some(PASS_COLOUR), Some(FRAGMENT_COLOUR)),
+        ("vertex", Some(PASS_COLOUR), None),
+        ("fragment", None, Some(FRAGMENT_COLOUR)),
+    ];
+    for (what, vs, fs) in programs {
+        for flat in [true, false] {
+            let mut c = context(8, 8);
+            match (vs, fs) {
+                (Some(vs), Some(fs)) => use_program(&mut c, vs, fs),
+                (Some(vs), None) => use_vertex_program(&mut c, vs),
+                (None, Some(fs)) => use_fragment_program(&mut c, fs),
+                (None, None) => {}
+            }
+            let got = four_colour_quad(&mut c, flat, true);
+            if flat {
+                assert_eq!(got, FLAT_QUAD, "{what}");
+            } else {
+                // Smooth: each corner near its own vertex's colour.
+                assert!(got[0][0] > 200 && got[0][1] < 60 && got[0][2] < 60, "{what} {got:?}");
+                assert!(got[1][1] > 200 && got[1][0] < 60, "{what} {got:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn flat_shading_leaves_user_varyings_to_their_qualifiers() {
+    // A user varying is the shader's to qualify: glShadeModel leaves it
+    // smooth, and a `flat` one stays flat under GL_SMOOTH.
+    let vs = "varying vec4 v; flat varying vec4 f; void main() { gl_Position = ftransform(); v = gl_Color; f = gl_Color; gl_FrontColor = gl_Color; }";
+    let mut c = context(8, 8);
+    use_program(&mut c, vs, "varying vec4 v; void main() { gl_FragColor = v; }");
+    let got = four_colour_quad(&mut c, true, true);
+    assert!(got[0][0] > 200 && got[0][1] < 60, "{got:?}");
+    let mut c = context(8, 8);
+    use_program(&mut c, vs, "flat varying vec4 f; void main() { gl_FragColor = f; }");
+    assert_eq!(four_colour_quad(&mut c, false, true), FLAT_QUAD);
+}
+
+#[test]
+fn flat_shading_takes_the_back_colours_from_the_provoking_vertex() {
+    let vs = "void main() { gl_Position = ftransform(); gl_FrontColor = vec4(0.0); gl_BackColor = gl_Color; \
+              gl_FrontSecondaryColor = vec4(0.0); gl_BackSecondaryColor = gl_Color; }";
+    let mut c = context(8, 8);
+    use_program(&mut c, vs, "void main() { gl_FragColor = vec4(gl_SecondaryColor.rgb, 1.0); }");
+    c.command(Cmd::Enable(GL_VERTEX_PROGRAM_TWO_SIDE, true));
+    assert_eq!(four_colour_quad(&mut c, true, false), FLAT_QUAD);
+    let mut c = context(8, 8);
+    use_program(&mut c, vs, FRAGMENT_COLOUR);
+    c.command(Cmd::Enable(GL_VERTEX_PROGRAM_TWO_SIDE, true));
+    assert_eq!(four_colour_quad(&mut c, true, false), FLAT_QUAD);
+    // A vertex shader alone: the fixed function's back colour.
+    let mut c = context(8, 8);
+    use_vertex_program(&mut c, vs);
+    c.command(Cmd::Enable(GL_VERTEX_PROGRAM_TWO_SIDE, true));
+    assert_eq!(four_colour_quad(&mut c, true, false), FLAT_QUAD);
 }
 
 // ── #224: glGetMaterial and the light model through glGet ───────────

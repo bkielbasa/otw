@@ -235,6 +235,11 @@ impl Context {
         self.program != 0 && self.objects.programs.get(&self.program).is_some_and(|p| p.linked.is_some())
     }
 
+    /// The back material for a gl_Back... uniform, else the front.
+    fn material_named(&self, name: &str) -> &super::context::Material {
+        if name.starts_with("gl_Back") { &self.back_material } else { &self.material }
+    }
+
     /// OpenGL's own uniform `name` (gl_ModelViewMatrix...), by register.
     pub fn builtin_uniform(&self, name: &str, ty: &Type) -> Vec<[f32; 4]> {
         let modelview = *self.modelview.last().unwrap_or(&IDENTITY);
@@ -268,25 +273,27 @@ impl Context {
                     let to_light = if p[3] == 0.0 { [p[0], p[1], p[2]] } else { [p[0], p[1], p[2] - 1.0] };
                     let len = (to_light[0] * to_light[0] + to_light[1] * to_light[1] + (to_light[2] + 1.0) * (to_light[2] + 1.0)).sqrt().max(1e-6);
                     let half = [to_light[0] / len, to_light[1] / len, (to_light[2] + 1.0) / len, 0.0];
-                    v.extend([l.ambient, l.diffuse, l.specular, l.position, half, [0.0, 0.0, -1.0, 0.0]]);
-                    for x in [0.0, 180.0, -1.0, l.attenuation[0], l.attenuation[1], l.attenuation[2]] {
+                    let [dx, dy, dz] = l.spot_direction;
+                    v.extend([l.ambient, l.diffuse, l.specular, l.position, half, [dx, dy, dz, 0.0]]);
+                    let cos_cutoff = l.spot_cutoff.to_radians().cos();
+                    for x in [l.spot_exponent, l.spot_cutoff, cos_cutoff, l.attenuation[0], l.attenuation[1], l.attenuation[2]] {
                         v.push([x, 0.0, 0.0, 0.0]);
                     }
                 }
                 v
             }
             "gl_FrontMaterial" | "gl_BackMaterial" => {
-                let m = &self.material;
+                let m = self.material_named(name);
                 vec![m.emission, m.ambient, m.diffuse, m.specular, [m.shininess, 0.0, 0.0, 0.0]]
             }
             "gl_LightModel" => vec![self.light_model_ambient],
             "gl_FrontLightModelProduct" | "gl_BackLightModelProduct" => {
-                let m = &self.material;
+                let m = self.material_named(name);
                 let a = self.light_model_ambient;
                 vec![[m.emission[0] + m.ambient[0] * a[0], m.emission[1] + m.ambient[1] * a[1], m.emission[2] + m.ambient[2] * a[2], m.diffuse[3]]]
             }
             "gl_FrontLightProduct" | "gl_BackLightProduct" => {
-                let m = &self.material;
+                let m = self.material_named(name);
                 let mul = |x: [f32; 4], y: [f32; 4]| -> [f32; 4] { core::array::from_fn(|i| x[i] * y[i]) };
                 self.lights.iter().flat_map(|l| [mul(l.ambient, m.ambient), mul(l.diffuse, m.diffuse), mul(l.specular, m.specular)]).collect()
             }
@@ -379,12 +386,15 @@ impl Context {
                 let program_size = self.is_enabled(GL_VERTEX_PROGRAM_POINT_SIZE);
                 let two_side = self.is_enabled(GL_VERTEX_PROGRAM_TWO_SIDE);
                 for o in &vs.outputs {
+                    // glShadeModel(GL_FLAT) flat-shades the built-in
+                    // colours a vertex shader writes too (2.14.7).
+                    let flat_here = o.flat || (self.shade_flat && is_builtin_colour(&o.name));
                     for r in o.reg..o.reg + o.ty.regs() {
                         let at = r as usize * 4;
                         if flat.len() < at + 4 {
                             flat.resize(at + 4, false);
                         }
-                        flat[at..at + 4].fill(o.flat);
+                        flat[at..at + 4].fill(flat_here);
                     }
                 }
                 let textures = core::mem::take(&mut self.textures);
@@ -447,8 +457,10 @@ impl Context {
                 })
                 .collect(),
         };
-        if linked.fragment.is_none() {
-            flat.clear();
+        if linked.vertex.is_none() || linked.fragment.is_none() {
+            // The fixed function's layout on one side: its colour first,
+            // flat by glShadeModel (a back colour follows it, `clip`).
+            flat = if self.shade_flat { vec![true; 4] } else { Vec::new() };
         }
         // The fragment stage.
         let fragment = linked.fragment.as_ref().map(|fs| {
@@ -711,6 +723,12 @@ fn vertex_input(v: &ShadedVertex, source: VertexSource) -> [u32; 4] {
         VertexSource::InstanceId => [v.instance; 4],
         VertexSource::Zero => [0; 4],
     }
+}
+
+/// The built-in colour outputs of a vertex shader: flat under
+/// glShadeModel(GL_FLAT), as the fixed function's colours are.
+fn is_builtin_colour(name: &str) -> bool {
+    matches!(name, "gl_FrontColor" | "gl_BackColor" | "gl_FrontSecondaryColor" | "gl_BackSecondaryColor")
 }
 
 /// GL_VERTEX_PROGRAM_TWO_SIDE (`two_side`) for a vertex shader's

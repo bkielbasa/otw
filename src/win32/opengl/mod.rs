@@ -50,6 +50,8 @@ mod tests_fixed;
 #[cfg(test)]
 mod tests_clip;
 #[cfg(test)]
+mod tests_getters;
+#[cfg(test)]
 mod tests_multisample;
 #[cfg(test)]
 mod tests_select;
