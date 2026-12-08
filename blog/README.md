@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A thread group on one CPU: compute barriers as resumable interpreter states, and a tessellator built from rings](2026-12-08-a-thread-group-on-one-cpu.md) (#149)
+- [BC6H against a reference decoder that disagrees: one bit of rounding, and a sign lost after the delta](2026-12-08-bc6h-and-a-reference-that-disagrees.md) (#149)
 - [One C:\TEMP for every test on the machine: a flaky GDI+ test that wasn't about GDI+](2026-12-08-one-temp-folder-for-every-test.md) (#180)
 - [A click on No that came early: QEMU's PS/2 mouse holds back a long move](2026-12-07-a-click-that-came-early.md) (#165)
 - [A dialog with no text: the Mac had no fonts where OTW looked](2026-12-07-a-dialog-with-no-text.md) (#167)
