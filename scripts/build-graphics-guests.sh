@@ -59,7 +59,7 @@ trap 'rm -rf "$work"' EXIT
 # name@bytes of arguments (32-bit stdcall), per DLL.
 def_kernel32="GetModuleHandleA@4 ExitProcess@4 LoadLibraryA@4 GetProcAddress@8 Sleep@4 SetLastError@4"
 def_user32="RegisterClassA@4 CreateWindowExA@48 GetMessageA@16 TranslateMessage@4 DispatchMessageA@4 DefWindowProcA@16
-  PostQuitMessage@4 GetDC@4 GetClientRect@8 ValidateRect@8 FillRect@12 GetDesktopWindow@0"
+  PostQuitMessage@4 GetDC@4 GetClientRect@8 ValidateRect@8 FillRect@12 GetDesktopWindow@0 DestroyWindow@4 ReleaseDC@8"
 def_gdi32="ChoosePixelFormat@8 SetPixelFormat@12 SwapBuffers@4 CreateFontW@56 SelectObject@8 DeleteObject@4
   GetGlyphIndicesW@20 ExtTextOutW@32 SetBkMode@8 SetTextColor@8 CreateSolidBrush@4"
 def_opengl32="wglCreateContext@4 wglMakeCurrent@8 glViewport@16 glClearColor@16 glClear@4 glEnable@4 glMatrixMode@4
@@ -74,7 +74,8 @@ def_opengl32="wglCreateContext@4 wglMakeCurrent@8 glViewport@16 glClearColor@16 
   glRenderMode@4 glSelectBuffer@8 glFeedbackBuffer@12 glInitNames@0 glPushName@4 glLoadName@4 glPassThrough@4
   glPixelMapfv@12 glPixelTransferi@8 glDrawPixels@20 glGetTexLevelParameteriv@16
   glClipPlane@8 glGetClipPlane@8 glEdgeFlag@4 glEdgeFlagPointer@8 glGetPointerv@8 glPolygonMode@8
-  glDisableClientState@4"
+  glDisableClientState@4 glColorMask@16 glPolygonOffset@8 glLightModeli@8 glLightModelfv@8 glMaterialfv@12
+  glDepthFunc@4"
 def_glu32="gluPickMatrix@36"
 def_d3d11="D3D11CreateDeviceAndSwapChain@48"
 def_winmm="waveInOpen@24 waveInPrepareHeader@12 waveInUnprepareHeader@12 waveInAddBuffer@12 waveInStart@4 waveInClose@4"

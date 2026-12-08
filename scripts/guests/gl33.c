@@ -17,8 +17,12 @@
  * green on the diagonal); the same with glSampleMaski letting one sample
  * in four through; a multisample texture averaged by a shader's own
  * texelFetch of each sample; and a square cut in half by
- * gl_ClipDistance. It checks the frame with glReadPixels and when its
- * window is closed ends with the number of checks that failed. */
+ * gl_ClipDistance. For #209, a framebuffer of four samples with a
+ * stencil buffer of as many: a triangle marks the stencil, then a blue
+ * square is drawn where it is marked, and its edge resolves half blue
+ * (each sample's stencil value its own). It checks the frame with
+ * glReadPixels and when its window is closed ends with the number of
+ * checks that failed. */
 #include "glext.h"
 
 typedef HGLRC(WINAPI *CreateContextAttribs)(HDC, HGLRC, const int *);
@@ -127,6 +131,18 @@ GLFN(void, glSampleMaski, (unsigned, unsigned))
 #define GL_SAMPLE_MASK 0x8E51
 #define GL_SAMPLES 0x80A9
 #define GL_CLIP_DISTANCE0 0x3000
+#define GL_DEPTH24_STENCIL8 0x88F0
+#define GL_DEPTH_STENCIL_ATTACHMENT 0x821A
+#define GL_STENCIL_BUFFER_BIT 0x0400
+#define GL_STENCIL_TEST 0x0B90
+#define GL_ALWAYS 0x0207
+#define GL_EQUAL 0x0202
+#define GL_KEEP 0x1E00
+#define GL_REPLACE 0x1E01
+IMPORT void WINAPI glClearStencil(int);
+IMPORT void WINAPI glStencilFunc(unsigned, int, unsigned);
+IMPORT void WINAPI glStencilOp(unsigned, unsigned, unsigned);
+IMPORT void WINAPI glColorMask(BYTE, BYTE, BYTE, BYTE);
 
 #define GL_TEXTURE_2D_MULTISAMPLE 0x9100
 #define GL_TEXTURE_SAMPLES 0x9106
@@ -200,6 +216,7 @@ static const char *vs_clipped =
     "void main() { gl_Position = vec4(at.xy + pos * at.zw, 0.0, 1.0); gl_ClipDistance[0] = 0.5 - pos.x; }\n";
 
 static const float unit_square[8] = {0, 0, 1, 0, 0, 1, 1, 1};
+static unsigned fbo_stencil;
 static unsigned p_ms_average, p_clipped, fbo_aa, fbo_aa_resolved, aa_resolved, ms_edges, fbo_ms_edges;
 static unsigned p_ms, copy_volume, copy_layers, ms_texture, fbo_ms, resolved, fbo_resolved;
 
@@ -389,6 +406,23 @@ static void setup_extras(CreateContextAttribs create, HGLRC rc, const int *attri
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, ms_edges, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (glGetError() != 0) extras_missing++;
+
+    /* #209: an 8x8 framebuffer of four samples, its colour and its
+     * depth and stencil renderbuffers. */
+    unsigned rb_colour, rb_stencil;
+    glGenRenderbuffers(1, &rb_colour);
+    glBindRenderbuffer(GL_RENDERBUFFER, rb_colour);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, 8, 8);
+    glGenRenderbuffers(1, &rb_stencil);
+    glBindRenderbuffer(GL_RENDERBUFFER, rb_stencil);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH24_STENCIL8, 8, 8);
+    glGenFramebuffers(1, &fbo_stencil);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_stencil);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb_colour);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, rb_stencil);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) ExitProcess(119);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (glGetError() != 0) extras_missing++;
 }
 
 /* Into an 8x8 framebuffer: the lower-left half, green (a triangle whose
@@ -451,6 +485,48 @@ static void draw_199(const float *x, float s) {
     expect(x[1] + s * 0.5f, y + s * 0.5f, 0x008000);  /* the shader's average */
     expect(x[2] + s * 0.25f, y + s * 0.5f, 0xFF8000); /* inside the clip distance */
     expect(x[2] + s * 0.75f, y + s * 0.5f, 0x000000); /* beyond it */
+}
+
+/* #209: the lower-left half (as green_half's) marks the stencil of the
+ * multisample framebuffer, no colour written; then a blue square over
+ * all of it is drawn where the stencil is marked. Each sample keeps its
+ * own stencil value, so the diagonal resolves half blue. Shown next to
+ * #199's row. */
+static void draw_209(const float *x, float s) {
+    const float y = -0.35f;
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_stencil);
+    glViewport(0, 0, 8, 8);
+    glClearColor(0, 0, 0, 1);
+    glClearStencil(0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_ALWAYS, 1, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    glColorMask(0, 0, 0, 0);
+    glUseProgram(p_solid);
+    glUniform4f(glGetUniformLocation(p_solid, "colour"), 0, 0, 1, 1);
+    glUniform4f(glGetUniformLocation(p_solid, "at"), -1, -1, 2, 2);
+    glBindVertexArray(vao_unit);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 3);
+    glColorMask(1, 1, 1, 1);
+    glStencilFunc(GL_EQUAL, 1, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisable(GL_STENCIL_TEST);
+    /* Resolved into aa_resolved, checked and shown. */
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_stencil);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo_aa_resolved);
+    glBlitFramebuffer(0, 0, 8, 8, 0, 0, 8, 8, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_aa_resolved);
+    if (!near(pixel(3, 4), 0x000080) || !near(pixel(1, 6), 0x000080)) failed++; /* the edge: two samples of four */
+    if (!near(pixel(1, 1), 0x0000FF) || !near(pixel(6, 6), 0x000000)) failed++;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width, height);
+    glBindTexture(GL_TEXTURE_2D, aa_resolved);
+    square(p_show, x[3], y, s, s);
+    glUseProgram(0);
+    expect(x[3] + s * 0.1f, y + s * 0.1f, 0x0000FF); /* marked: inside */
+    expect(x[3] + s * 0.9f, y + s * 0.9f, 0x000000); /* not marked */
 }
 
 /* #175's row: a yellow square copied by glCopyTexSubImage3D into the
@@ -568,6 +644,7 @@ static void draw_extras(void) {
     if (counted == 0 || hidden != 0) failed++;
     draw_175(x, s);
     draw_199(x, s);
+    draw_209(x, s);
     failed += extras_missing;
 }
 

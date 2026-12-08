@@ -12,9 +12,15 @@
  * two squares made of triangles in cyan with glPolygonMode(GL_LINE),
  * their inner diagonals hidden by edge flags (glEdgeFlag, and
  * glEdgeFlagPointer with glDrawArrays), and reads the selection and
- * feedback buffers' addresses back with glGetPointerv. It checks the
- * frame with glReadPixels and when its window is closed ends with the
- * number of checks that failed. */
+ * feedback buffers' addresses back with glGetPointerv. For #210 its
+ * window has a pixel format of four samples a pixel (from
+ * wglChoosePixelFormatARB), so all of the above is drawn into a
+ * multisample window, and a green triangle's edge comes out half green;
+ * for #211 it draws a tilted grey quad with its outline in white over
+ * it, pulled forward by GL_POLYGON_OFFSET_LINE (the hidden-line
+ * drawing), and two quads lit two-sided, the one facing away red by
+ * its back material. It checks the frame with glReadPixels and when
+ * its window is closed ends with the number of checks that failed. */
 #include "glext.h"
 
 #define GL_SELECT 0x1C02
@@ -54,6 +60,15 @@
 #define GL_FEEDBACK_BUFFER_POINTER 0x0DF0
 #define GL_SELECTION_BUFFER_POINTER 0x0DF3
 #define GL_EDGE_FLAG_ARRAY_POINTER 0x8093
+#define GL_SAMPLES 0x80A9
+#define GL_SAMPLE_BUFFERS 0x80A8
+#define GL_POLYGON_OFFSET_LINE 0x2A02
+#define GL_LIGHTING 0x0B50
+#define GL_LIGHT_MODEL_TWO_SIDE 0x0B52
+#define GL_LIGHT_MODEL_AMBIENT 0x0B53
+#define GL_FRONT 0x0404
+#define GL_BACK 0x0405
+#define GL_EMISSION 0x1600
 
 IMPORT int WINAPI glRenderMode(unsigned);
 IMPORT void WINAPI glSelectBuffer(int, unsigned *);
@@ -83,6 +98,10 @@ IMPORT void WINAPI glVertexPointer(int, unsigned, int, const void *);
 IMPORT void WINAPI glPushMatrix(void);
 IMPORT void WINAPI glPopMatrix(void);
 IMPORT void WINAPI glTranslatef(float, float, float);
+IMPORT void WINAPI glPolygonOffset(float, float);
+IMPORT void WINAPI glLightModeli(unsigned, int);
+IMPORT void WINAPI glLightModelfv(unsigned, const float *);
+IMPORT void WINAPI glMaterialfv(unsigned, unsigned, const float *);
 
 static void quad(float x0, float y0, float x1, float y1, float z) {
     glBegin(GL_QUADS);
@@ -311,6 +330,72 @@ static void pixel_maps(void) {
     glDisable(GL_STENCIL_TEST);
 }
 
+/* #210: the window's four samples; a green triangle whose long edge
+ * runs through the centres of the pixels whose x + y is 229: two
+ * samples of four covered there. */
+static void multisample_window(void) {
+    int samples = 0, buffers = 0;
+    glGetIntegerv(GL_SAMPLES, &samples);
+    glGetIntegerv(GL_SAMPLE_BUFFERS, &buffers);
+    if (samples != 4 || buffers != 1) failed++;
+    glColor3f(0, 1, 0);
+    glBegin(GL_TRIANGLES);
+    glVertex3f(150, 40, 0);
+    glVertex3f(190, 40, 0);
+    glVertex3f(150, 80, 0);
+    glEnd();
+}
+
+/* #211: a grey quad tilted in depth, then its outline in white with
+ * glPolygonMode(GL_LINE), pulled forward by the line offset: the depth
+ * test (GL_LESS) lets every edge pixel through. Corners at pixel
+ * centres, so that each edge is a row or column. */
+static void tilted(float x0, float y0, float x1, float y1) {
+    glBegin(GL_QUADS);
+    glVertex3f(x0, y0, (x0 - 200) * 0.05f);
+    glVertex3f(x1, y0, (x1 - 200) * 0.05f);
+    glVertex3f(x1, y1, (x1 - 200) * 0.05f);
+    glVertex3f(x0, y1, (x0 - 200) * 0.05f);
+    glEnd();
+}
+
+static void hidden_line(void) {
+    glEnable(GL_DEPTH_TEST);
+    glColor3f(0.5f, 0.5f, 0.5f);
+    tilted(160.5f, 100.5f, 240.5f, 140.5f);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    glEnable(GL_POLYGON_OFFSET_LINE);
+    glPolygonOffset(-1, -1);
+    glColor3f(1, 1, 1);
+    tilted(160.5f, 100.5f, 240.5f, 140.5f);
+    glDisable(GL_POLYGON_OFFSET_LINE);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glDisable(GL_DEPTH_TEST);
+}
+
+/* #211: two-sided lighting, no light on: a face's colour is its
+ * material's emission, green in front and red at the back; the left
+ * quad goes clockwise (its back is seen), the right one not. */
+static void two_sided(void) {
+    static const float none[4] = {0, 0, 0, 1}, green[4] = {0, 1, 0, 1}, red[4] = {1, 0, 0, 1};
+    glEnable(GL_LIGHTING);
+    glLightModelfv(GL_LIGHT_MODEL_AMBIENT, none);
+    glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, 1);
+    glMaterialfv(GL_FRONT, GL_EMISSION, green);
+    glMaterialfv(GL_BACK, GL_EMISSION, red);
+    glBegin(GL_QUADS);
+    glVertex3f(150, 160, 0);
+    glVertex3f(150, 200, 0);
+    glVertex3f(190, 200, 0);
+    glVertex3f(190, 160, 0);
+    glEnd();
+    quad(200, 160, 240, 200, 0);
+    glMaterialfv(GL_BACK, GL_EMISSION, none);
+    glMaterialfv(GL_FRONT, GL_EMISSION, none);
+    glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, 0);
+    glDisable(GL_LIGHTING);
+}
+
 static void draw(void) {
     RECT r;
     GetClientRect(window, &r);
@@ -326,6 +411,9 @@ static void draw(void) {
     pixel_maps();
     clip_planes();
     edge_flags();
+    multisample_window();
+    hidden_line();
+    two_sided();
     at(30, 30, 0x000000);   /* selection and feedback drew nothing */
     at(170, 20, 0xFF00FF);  /* blue through R_TO_R */
     at(200, 20, 0xFF8000);  /* index 1 through I_TO_R, I_TO_G... */
@@ -340,12 +428,22 @@ static void draw(void) {
     at(100, 160, 0x00FFFF); /* the one from arrays */
     at(105, 175, 0x000000);
     at(100, 180, 0x000000);
+    at(155, 45, 0x00FF00);  /* the antialiased triangle's inside */
+    at(170, 59, 0x008000);  /* its edge: two samples of four */
+    at(185, 75, 0x000000);  /* outside it */
+    at(200, 100, 0xFFFFFF); /* the offset outline's bottom edge */
+    at(230, 100, 0xFFFFFF);
+    at(160, 120, 0xFFFFFF); /* its left edge */
+    at(240, 125, 0xFFFFFF); /* its right edge */
+    at(200, 120, 0x808080); /* the grey quad inside */
+    at(170, 180, 0xFF0000); /* lit two-sided: the back face */
+    at(220, 180, 0x00FF00); /* the front one */
     if (glGetError() != 0) failed++;
     SwapBuffers(dc);
 }
 
 void start(void) {
-    open_window("GLPICK");
+    open_window_samples("GLPICK", 4);
     HGLRC rc = wglCreateContext(dc);
     if (!rc || !wglMakeCurrent(dc, rc)) ExitProcess(101);
     run();

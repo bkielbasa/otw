@@ -22,8 +22,11 @@
 //! selection, gluPickMatrix and the name stack, read feedback, and draw
 //! pixel rectangles through glPixelMap's colour, index and stencil maps;
 //! they clip with a user clip plane, outline triangles by their edge
-//! flags and read buffer pointers back with glGetPointerv. GL33 also
-//! draws into multisample buffers and clips by gl_ClipDistance.
+//! flags and read buffer pointers back with glGetPointerv, all in a
+//! window of four samples a pixel (wglChoosePixelFormatARB), and draw a
+//! hidden-line outline by its polygon offset and two-sided lighting.
+//! GL33 also draws into multisample buffers (a stencil buffer of four
+//! samples among them) and clips by gl_ClipDistance.
 
 #[path = "common/drive.rs"]
 mod drive;
@@ -66,6 +69,7 @@ const GL33_COLOURS: &[(&str, u32)] = &[
     ("multisample cyan", 0x00_FFFF),
     ("multisample half green", 0x00_8000),
     ("clip distance orange", 0xFF_8000),
+    ("stencilled half blue", 0x00_0080),
 ];
 const GLPICK_COLOURS: &[(&str, u32)] = &[
     ("colour-mapped magenta", 0xFF_00FF),
@@ -73,6 +77,9 @@ const GLPICK_COLOURS: &[(&str, u32)] = &[
     ("stencil-mapped green", 0x00_FF00),
     ("clipped yellow", 0xFF_FF00),
     ("outlined cyan", 0x00_FFFF),
+    ("antialiased half green", 0x00_8000),
+    ("offset outline white", 0xFF_FFFF),
+    ("back face red", 0xFF_0000),
 ];
 const GLFIX_COLOURS: &[(&str, u32)] = &[
     ("stencilled blue", 0x00_00FF),

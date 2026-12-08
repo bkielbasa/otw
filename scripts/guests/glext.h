@@ -234,8 +234,46 @@ __attribute__((unused)) static unsigned program(const char *vs, const char *fs, 
 
 static LRESULT WINAPI proc(HWND h, UINT m, WPARAM w, LPARAM l);
 
-/* A window with a double-buffered pixel format set on its DC. */
-static void open_window(const char *title) {
+IMPORT BOOL WINAPI DestroyWindow(HWND);
+IMPORT int WINAPI ReleaseDC(HWND, HDC);
+
+typedef BOOL(WINAPI *ChoosePixelFormatARB)(HDC, const int *, const float *, UINT, int *, UINT *);
+
+/* wglChoosePixelFormatARB's first format of `samples` samples a pixel
+ * (double-buffered), found as on Windows: through a context made on a
+ * throwaway window's plain format. 0 when there is none. */
+static int multisample_format(const PIXELFORMATDESCRIPTOR *pfd, int samples) {
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = DefWindowProcA;
+    wc.hInstance = GetModuleHandleA(0);
+    wc.lpszClassName = "GLDUMMY";
+    RegisterClassA(&wc);
+    HWND dummy = CreateWindowExA(0, "GLDUMMY", "GLDUMMY", WS_OVERLAPPEDWINDOW, 0, 0, 16, 16, 0, 0, wc.hInstance, 0);
+    HDC ddc = GetDC(dummy);
+    int format = 0;
+    int plain = ChoosePixelFormat(ddc, pfd);
+    if (plain && SetPixelFormat(ddc, plain, pfd)) {
+        HGLRC rc = wglCreateContext(ddc);
+        if (rc && wglMakeCurrent(ddc, rc)) {
+            ChoosePixelFormatARB choose = (ChoosePixelFormatARB)wglGetProcAddress("wglChoosePixelFormatARB");
+            /* WGL_DRAW_TO_WINDOW, SUPPORT_OPENGL, DOUBLE_BUFFER,
+             * SAMPLE_BUFFERS, SAMPLES. */
+            const int attribs[] = {0x2001, 1, 0x2010, 1, 0x2011, 1, 0x2041, 1, 0x2042, samples, 0};
+            UINT count = 0;
+            if (!choose || !choose(ddc, attribs, 0, 1, &format, &count) || count == 0) format = 0;
+            wglMakeCurrent(0, 0);
+        }
+        if (rc) wglDeleteContext(rc);
+    }
+    ReleaseDC(dummy, ddc);
+    DestroyWindow(dummy);
+    return format;
+}
+
+/* A window with a double-buffered pixel format set on its DC, of
+ * `samples` samples a pixel (0: a plain one). */
+static void open_window_samples(const char *title, int samples) {
     WNDCLASSA wc;
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = proc;
@@ -253,8 +291,13 @@ static void open_window(const char *title) {
     pfd.cDepthBits = 24;
     pfd.cStencilBits = 8;
     pfd.cAccumBits = 64;
-    int format = ChoosePixelFormat(dc, &pfd);
+    int format = samples ? multisample_format(&pfd, samples) : ChoosePixelFormat(dc, &pfd);
     if (!format || !SetPixelFormat(dc, format, &pfd)) ExitProcess(100);
+}
+
+/* A window with a double-buffered pixel format set on its DC. */
+static void open_window(const char *title) {
+    open_window_samples(title, 0);
 }
 
 static void draw(void);
