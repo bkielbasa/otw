@@ -2809,6 +2809,76 @@ mod tests {
         assert!(start.elapsed() >= CALLBACK_GRACE, "not before the callback kept the CPU a while");
     }
 
+    /// A thread waiting on its own CPU (others run meanwhile): another
+    /// thread unlocks between the waiter's last look at the word and its
+    /// park, at the moment the waiter syncs memory before it parks.
+    struct UnlockBeforePark<'a> {
+        memory: Flat,
+        ctx: &'a ApiContext,
+        /// Wake the address too (WakeByAddressSingle), or only store.
+        wake: bool,
+        unlocked: bool,
+    }
+    impl GuestMemory for UnlockBeforePark<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            self.memory.1
+        }
+        fn others_running(&self) -> bool {
+            true
+        }
+        fn sync_memory(&mut self) {
+            if !self.unlocked {
+                self.unlocked = true;
+                // Rust's Mutex::unlock: the word to 0, then wake one.
+                self.memory.write_u32(0x48, 0).unwrap();
+                if self.wake {
+                    wake(self.ctx, 0x48, false);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_wake_between_the_last_look_and_the_park_is_not_lost() {
+        // #225's suspect: the waiter has compared the word (2, locked with
+        // waiters) and is about to sleep when the holder stores 0 and
+        // wakes it. The wake comes after the waiter registered its
+        // interest, so its park returns at once; it does not sleep out its
+        // second-long park.
+        let ctx = ApiContext::default();
+        let mut memory = UnlockBeforePark { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, wake: true, unlocked: false };
+        memory.write_u32(0x48, 2).unwrap();
+        let start = std::time::Instant::now();
+        assert!(wait_on_address(&ctx, &mut memory, 0x48, vec![2, 0, 0, 0], INFINITE));
+        assert!(memory.unlocked, "the unlock came between the look and the park");
+        assert!(start.elapsed() < std::time::Duration::from_millis(PARK_LIMIT_MS / 2), "woken at once, not after a park: {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn a_store_between_the_last_look_and_the_park_ends_the_wait_without_a_wake() {
+        // A program that changes the word and never wakes (or a wake made
+        // where OTW does not see it): the waiter reads the word again
+        // after each park, so the wait still ends, after one park at most.
+        let ctx = ApiContext::default();
+        let mut memory = UnlockBeforePark { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, wake: false, unlocked: false };
+        memory.write_u32(0x48, 2).unwrap();
+        let start = std::time::Instant::now();
+        assert!(wait_on_address(&ctx, &mut memory, 0x48, vec![2, 0, 0, 0], INFINITE));
+        assert!(start.elapsed() < std::time::Duration::from_millis(PARK_LIMIT_MS * 3 / 2), "{:?}", start.elapsed());
+    }
+
     #[test]
     fn a_thread_run_while_the_first_thread_is_preempted_is_time_sliced_too() {
         // #225: Firefox's first thread, its slice up at an API call, lets
