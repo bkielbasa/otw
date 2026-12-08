@@ -31,6 +31,12 @@ user_pref("browser.aboutwelcome.enabled", false);
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("app.update.auto", false);
 user_pref("app.update.enabled", false);
+// Undo the test folder's defaults/pref/otw.js, which turns hardware
+// compositing off (then Firefox never makes a D3D11 device), and let WebGL
+// run in the parent process, as it does with the GPU process off (#192).
+user_pref("layers.acceleration.disabled", false);
+user_pref("gfx.webrender.software", false);
+user_pref("webgl.allow-in-parent", true);
 EOF
 if [ -n "${CAPTURE_PREFS:-}" ]; then printf '%s\n' "$CAPTURE_PREFS" >> "$drive/profile/user.js"; fi
 set +e
