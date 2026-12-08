@@ -7,9 +7,18 @@
 //! - D3D11GS.EXE and D3D11GS32.EXE (scripts/guests/d3d11gs.c) draw points
 //!   that a geometry shader makes quads, textured from BC1, BC2, BC3, BC4,
 //!   BC5 and BC7 textures whose levels each have a colour: the quads'
-//!   sizes pick the levels.
+//!   sizes pick the levels;
+//! - D3D11CS.EXE (scripts/guests/d3d11cs.c) dispatches a compute shader
+//!   that paints a texture through a UAV, with group-shared memory, a
+//!   barrier and atomics;
+//! - D3D11SO.EXE (scripts/guests/d3d11so.c) streams a geometry shader's
+//!   two streams out into buffers and draws one with DrawAuto;
+//! - D3D11TS.EXE (scripts/guests/d3d11ts.c) tessellates two quad patches
+//!   with hull and domain shaders;
+//! - D3D11TEX.EXE (scripts/guests/d3d11tex.c) samples BC6H textures and
+//!   filters anisotropically;
 //!
-//! Each checks its frame through a staging copy itself and ends with the
+//! and the 32-bit builds of the last four. Each checks its frame through a staging copy itself and ends with the
 //! number of checks that failed; here the frame Present showed is looked
 //! for in the window.
 
@@ -26,6 +35,14 @@ const D3D11TRI_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11TRI.EXE");
 const D3D11TRI32_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11TRI32.EXE");
 const D3D11GS_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11GS.EXE");
 const D3D11GS32_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11GS32.EXE");
+const D3D11CS_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11CS.EXE");
+const D3D11CS32_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11CS32.EXE");
+const D3D11SO_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11SO.EXE");
+const D3D11SO32_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11SO32.EXE");
+const D3D11TS_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11TS.EXE");
+const D3D11TS32_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11TS32.EXE");
+const D3D11TEX_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11TEX.EXE");
+const D3D11TEX32_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11TEX32.EXE");
 
 const WM_CLOSE: u32 = 0x0010;
 
@@ -109,4 +126,58 @@ fn a_geometry_shader_draws_quads_of_compressed_mipmapped_textures() {
 #[test]
 fn a_32_bit_program_draws_with_a_geometry_shader_too() {
     run("D3D11GS32.EXE", D3D11GS32_EXE, "Direct3D 11 geometry shader test", GS);
+}
+
+/// The compute shader's pixels: red from shared memory (224 at a group's
+/// left column, 0 at its right), green on odd groups, blue 0.5.
+const CS: &[(&str, u32)] = &[("first group, left", 0xE0_0080), ("first group, right", 0x00_0080), ("odd group, left", 0xE0_FF80)];
+
+#[test]
+fn a_compute_shader_paints_a_texture() {
+    run("D3D11CS.EXE", D3D11CS_EXE, "Direct3D 11 compute shader test", CS);
+}
+
+#[test]
+fn a_32_bit_program_dispatches_a_compute_shader_too() {
+    run("D3D11CS32.EXE", D3D11CS32_EXE, "Direct3D 11 compute shader test", CS);
+}
+
+/// The clear colour and the four triangles DrawAuto drew.
+const SO: &[(&str, u32)] = &[("clear", 0x20_2020), ("red", 0xFF_0000), ("green", 0x00_FF00), ("blue", 0x00_00FF), ("yellow", 0xFF_FF00)];
+
+#[test]
+fn stream_output_feeds_draw_auto() {
+    run("D3D11SO.EXE", D3D11SO_EXE, "Direct3D 11 stream output test", SO);
+}
+
+#[test]
+fn a_32_bit_programs_stream_output_declaration_is_read_too() {
+    run("D3D11SO32.EXE", D3D11SO32_EXE, "Direct3D 11 stream output test", SO);
+}
+
+/// The two patches in the colours their hull shader averaged.
+const TS: &[(&str, u32)] = &[("clear", 0x20_2020), ("orange patch", 0xFF_8000), ("blue patch", 0x00_80FF)];
+
+#[test]
+fn hull_and_domain_shaders_tessellate_patches() {
+    run("D3D11TS.EXE", D3D11TS_EXE, "Direct3D 11 tessellation test", TS);
+}
+
+#[test]
+fn a_32_bit_program_tessellates_too() {
+    run("D3D11TS32.EXE", D3D11TS32_EXE, "Direct3D 11 tessellation test", TS);
+}
+
+/// BC6H's colours of 2.0 at half, the signed block at minus half, and the
+/// level the point (yellow) and anisotropic (red) samplers took.
+const TEX: &[(&str, u32)] = &[("BC6H red", 0xFF_0000), ("BC6H white", 0xFF_FFFF), ("BC6H signed", 0xFF_007F), ("level 3", 0xFF_FF00)];
+
+#[test]
+fn bc6h_textures_and_anisotropic_filtering_draw() {
+    run("D3D11TEX.EXE", D3D11TEX_EXE, "Direct3D 11 BC6H and anisotropic filtering test", TEX);
+}
+
+#[test]
+fn a_32_bit_program_samples_bc6h_too() {
+    run("D3D11TEX32.EXE", D3D11TEX32_EXE, "Direct3D 11 BC6H and anisotropic filtering test", TEX);
 }

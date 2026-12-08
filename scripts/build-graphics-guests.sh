@@ -23,6 +23,19 @@
 #                           vs_point, gs_quad, ps_mip.hlsl)
 #   D3D11TRI32.EXE,         both Direct3D programs, 32-bit
 #   D3D11GS32.EXE
+#   D3D11CS.EXE             Direct3D 11's compute stage: Dispatch, UAVs,
+#                           group-shared memory, atomics (d3d11cs.c;
+#                           shader cs_image.hlsl)
+#   D3D11SO.EXE             stream output from two geometry streams, and
+#                           DrawAuto (d3d11so.c; vs_colour, gs_streams,
+#                           vs_clip, ps_colour.hlsl)
+#   D3D11TS.EXE             hull and domain shaders, the tessellator
+#                           (d3d11ts.c; vs_colour, hs_quad, ds_quad,
+#                           ps_colour.hlsl)
+#   D3D11TEX.EXE            BC6H textures, anisotropic filtering
+#                           (d3d11tex.c; vs_point, gs_quad, ps_hdr.hlsl)
+#   D3D11CS32.EXE, ...      those four, 32-bit too (D3D11SO32.EXE,
+#                           D3D11TS32.EXE, D3D11TEX32.EXE)
 # with clang, lld-link and llvm-dlltool (import libraries from the .def
 # lists below; no Windows SDK) and vkd3d-compiler for the HLSL. Run it on
 # the build machine: tools come from nixpkgs.
@@ -137,4 +150,31 @@ done
 build x86_64-w64-windows-gnu x64 "$work/x64" "$out/D3D11GS.EXE" scripts/guests/d3d11gs.c
 build i686-w64-windows-gnu x86 "$work/x86" "$out/D3D11GS32.EXE" scripts/guests/d3d11gs.c
 build i686-w64-windows-gnu x86 "$work/x86" "$out/D3D11TRI32.EXE" scripts/guests/d3d11tri.c
+
+# #149's programs (their shared code in d3d11common.h): a header of
+# shaders each (name:source:profile makes the array NAME_dxbc), 64- and
+# 32-bit.
+shaders() {
+  local header="$work/$1_shaders.h"
+  shift
+  : > "$header"
+  for triple in "$@"; do
+    IFS=: read -r name source profile <<< "$triple"
+    vkd3d-compiler -x hlsl -b dxbc-tpf -p "$profile" -e main -o "$work/$name.dxbc" "src/win32/d3d11/dxbc/testdata/$source.hlsl"
+    {
+      echo "static const unsigned char ${name}_dxbc[] = {"
+      od -An -v -tx1 "$work/$name.dxbc" | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'
+      echo "};"
+    } >> "$header"
+  done
+}
+shaders d3d11cs cs:cs_image:cs_5_0
+shaders d3d11so vs:vs_colour:vs_4_0 gs:gs_streams:gs_5_0 vs_clip:vs_clip:vs_4_0 ps:ps_colour:ps_4_0
+shaders d3d11ts vs:vs_colour:vs_4_0 hs:hs_quad:hs_5_0 ds:ds_quad:ds_5_0 ps:ps_colour:ps_4_0
+shaders d3d11tex vs:vs_point:vs_4_0 gs:gs_quad:gs_4_0 ps:ps_hdr:ps_4_0
+for program in cs so ts tex; do
+  upper="$(echo "$program" | tr a-z A-Z)"
+  build x86_64-w64-windows-gnu x64 "$work/x64" "$out/D3D11$upper.EXE" "scripts/guests/d3d11$program.c"
+  build i686-w64-windows-gnu x86 "$work/x86" "$out/D3D11${upper}32.EXE" "scripts/guests/d3d11$program.c"
+done
 ls -l "$out"/GLTRI*.EXE "$out"/GLSL2*.EXE "$out"/GL33*.EXE "$out"/GLFIX*.EXE "$out"/FONTS.EXE "$out"/AUDIO.EXE "$out"/D3D11*.EXE 2>/dev/null
