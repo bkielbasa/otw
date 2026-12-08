@@ -745,21 +745,29 @@ pub mod frames {
     impl Drop for Timed {
         fn drop(&mut self) {
             let us = self.started.elapsed().as_micros() as u64;
-            STATS.with(|s| {
+            let line = STATS.with(|s| {
                 let mut s = s.borrow_mut();
                 s.us[self.kind] += us;
-                if self.kind == 3 {
-                    let now = Instant::now();
-                    let since = s.last.map_or(0, |l| now.duration_since(l).as_micros() as u64);
-                    s.frame += 1;
-                    eprintln!(
-                        "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last",
-                        self.name, s.frame, s.us[0], s.us[1], s.us[2], s.us[3], s.us[4], since
-                    );
-                    s.us = [0; 5];
-                    s.last = Some(now);
+                if self.kind != 3 {
+                    return None;
                 }
+                let now = Instant::now();
+                let since = s.last.map_or(0, |l| now.duration_since(l).as_micros() as u64);
+                s.frame += 1;
+                let line = format!(
+                    "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last",
+                    self.name, s.frame, s.us[0], s.us[1], s.us[2], s.us[3], s.us[4], since
+                );
+                s.us = [0; 5];
+                s.last = Some(now);
+                Some(line)
             });
+            // Printed without the process's lock: a line on the bare-metal
+            // kernel's serial port takes about 3 ms, and printed with it
+            // the trace was most of SwapBuffers' hold of the lock (#202).
+            if let Some(line) = line {
+                crate::kernel::lock::released(|| eprintln!("{line}"));
+            }
         }
     }
 }

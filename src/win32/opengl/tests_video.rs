@@ -697,3 +697,25 @@ fn a_clear_fills_whole_rows_inside_the_scissor() {
     assert_eq!(c.color[2 * 8 + 5], 0xFFFF_0000, "right of it");
     assert_eq!(c.color[0], 0xFFFF_0000);
 }
+
+#[test]
+fn a_big_clear_in_bands_clears_what_a_row_at_a_time_does() {
+    // A 1080p clear is filled on several processors: the same pixels and
+    // depths as a small one, inside the scissor only.
+    let (w, h) = (1024usize, 600usize);
+    let mut c = Context::new(w as u32, h as u32);
+    c.command(Cmd::ClearColor([0.0, 1.0, 0.0, 1.0]));
+    c.command(Cmd::Enable(GL_SCISSOR_TEST, true));
+    c.command(Cmd::Scissor([10, 20, 1000, 560]));
+    c.depth.iter_mut().for_each(|d| *d = 0.25);
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
+    let depth = c.clear_depth;
+    let top = h - (20 + 560);
+    for y in 0..h {
+        for x in 0..w {
+            let inside = (10..1010).contains(&x) && (top..top + 560).contains(&y);
+            assert_eq!(c.color[y * w + x] == 0xFF00_FF00, inside, "({x}, {y})");
+            assert_eq!(c.depth[y * w + x], if inside { depth } else { 0.25 }, "depth at ({x}, {y})");
+        }
+    }
+}

@@ -1464,6 +1464,10 @@ impl Context {
         all.intersect(&raster::Rect::new(x, top, x + w, top + h))
     }
 
+    /// A clear of at least this many pixels is filled on several
+    /// processors.
+    const CLEAR_PARALLEL_PIXELS: usize = 256 * 1024;
+
     fn clear(&mut self, mask: u32) {
         let rect = self.clip_rect();
         let color = raster::pack_argb(self.clear_color);
@@ -1473,7 +1477,33 @@ impl Context {
             return;
         }
         // A row at a time, filled: a 1080p clear was a pixel at a time,
-        // 1.5 ms of the process's lock in each of VLC's frames (#202).
+        // 1.5 ms of the process's lock in each of VLC's frames (#202). A
+        // big one is filled in bands of rows on the processors.
+        let width = self.width as usize;
+        let (y0, y1) = (rect.y0.max(0) as usize, (rect.y1.max(0) as usize).min(self.height as usize));
+        let color_too = mask & GL_COLOR_BUFFER_BIT != 0;
+        let depth_too = mask & GL_DEPTH_BUFFER_BIT != 0 && self.depth_mask;
+        let threads = crate::platform::parallel::threads();
+        if write == 0xF && threads > 1 && y1 > y0 && (x1 - x0) * (y1 - y0) >= Self::CLEAR_PARALLEL_PIXELS && x1 <= width && self.color.len() >= y1 * width && self.depth.len() >= y1 * width {
+            let per = (y1 - y0).div_ceil(threads * 2).max(8);
+            let colors = self.color[y0 * width..y1 * width].chunks_mut(per * width);
+            let depths = self.depth[y0 * width..y1 * width].chunks_mut(per * width);
+            let parts: Vec<std::sync::Mutex<Option<(&mut [u32], &mut [f32])>>> = colors.zip(depths).map(|p| std::sync::Mutex::new(Some(p))).collect();
+            let clear_depth = self.clear_depth;
+            crate::platform::parallel::run(parts.len(), &|i| {
+                let Some((colors, depths)) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
+                let _doing = std::doing("gl clear");
+                for (colors, depths) in colors.chunks_mut(width).zip(depths.chunks_mut(width)) {
+                    if color_too {
+                        colors[x0..x1].fill(color);
+                    }
+                    if depth_too {
+                        depths[x0..x1].fill(clear_depth);
+                    }
+                }
+            });
+            return;
+        }
         for y in rect.y0.max(0)..rect.y1 {
             let row = y as usize * self.width as usize;
             let span = row + x0..row + x1;
