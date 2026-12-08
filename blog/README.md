@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Cleaned up, then made again: the registry cache that brought back 139 deleted test drives](2026-12-08-a-registry-that-made-its-drive-again.md) (#190)
 - [A WOW64 system call stub without WOW64: export tables for a 32-bit NTDLL](2026-12-08-a-wow64-stub-without-wow64.md) (#194, #207, #208)
 - [A wait that ended a millisecond early, and a test that passed because it started the clock](2026-12-08-a-wait-that-ended-a-millisecond-early.md) (#221)
 - [Half the lock back: VLC's process lock from 51% to 20% held, and a trace that was most of SwapBuffers](2026-12-08-half-the-lock-back.md) (#202, #203, #204)
