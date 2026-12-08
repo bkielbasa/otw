@@ -264,6 +264,9 @@ GDIP GdipMeasureCharacterRanges(GpGraphics *, const WCHAR *, int, const GpFont *
                                 const GpStringFormat *, int, GpRegion **);
 GDIP GdipCreateRegion(GpRegion **);
 GDIP GdipGetRegionBounds(GpRegion *, GpGraphics *, RectF *);
+GDIP GdipNewPrivateFontCollection(GpFontCollection **);
+GDIP GdipDeletePrivateFontCollection(GpFontCollection **);
+GDIP GdipPrivateAddFontFile(GpFontCollection *, const WCHAR *);
 
 /* kernel32 */
 IMPORT HANDLE WINAPI CreateFileW(LPCWSTR, DWORD, DWORD, void *, DWORD, DWORD, HANDLE);
@@ -278,6 +281,10 @@ IMPORT void *WINAPI HeapReAlloc(HANDLE, DWORD, void *, UINT_PTR);
 IMPORT BOOL WINAPI HeapFree(HANDLE, DWORD, void *);
 /* user32 */
 IMPORT int WINAPI ReleaseDC(HWND, HDC);
+/* gdi32 */
+IMPORT int WINAPI AddFontResourceExW(LPCWSTR, DWORD, void *);
+IMPORT BOOL WINAPI RemoveFontResourceExW(LPCWSTR, DWORD, void *);
+#define FR_PRIVATE 0x10
 
 #define GENERIC_READ 0x80000000
 #define GENERIC_WRITE 0x40000000
@@ -1100,6 +1107,91 @@ static void metafile_text(void) {
     GdipDisposeImage(c);
 }
 
+/* ── Metafiles: the rest of GDI's records (#187) ── */
+
+/* gdimore.emf, 64x64 in cells of 16: round rectangle, pie, chord,
+ * clockwise arc; regions filled, inverted and framed, MaskBlt, PlgBlt,
+ * TransparentBlt; monochrome and colour pattern brushes, XOR, DSTINVERT;
+ * a hatched pen, PolyDraw, AngleArc, ArcTo (gdip_images.py). */
+static void metafile_records(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(64, 64, &g);
+    Stream ms = {&stream_vtbl, (BYTE *)gdimore_data, sizeof gdimore_data, sizeof gdimore_data, 0, 1};
+    GpImage *mf = 0;
+    check(GdipLoadImageFromStream(&ms, &mf) == 0);
+    GdipDrawImageRectI(g, mf, 0, 0, 64, 64);
+    const ARGB CYAN = 0xFF00FFFFu;
+    /* Row 1. */
+    check(pixel(c, 0, 0) == 0 && pixel(c, 8, 8) == RED && pixel(c, 8, 1) == RED);
+    check(pixel(c, 27, 4) == RED && pixel(c, 20, 12) == 0);
+    check(pixel(c, 44, 3) == RED && pixel(c, 41, 6) == 0);
+    check(dark(c, 59, 11, 62, 14) > 0 && dark(c, 59, 1, 62, 4) == 0);
+    /* Row 2. */
+    check(pixel(c, 4, 20) == CYAN && pixel(c, 12, 20) == RED);
+    check(pixel(c, 1, 28) == BLUE && pixel(c, 8, 24) == BLUE && pixel(c, 8, 28) == 0);
+    check(pixel(c, 18, 20) == GREEN && pixel(c, 22, 20) == RED && pixel(c, 28, 28) == RED);
+    check(pixel(c, 40, 20) == RED && pixel(c, 44, 24) == GREEN && pixel(c, 36, 24) == BLUE && pixel(c, 33, 17) == 0);
+    check(pixel(c, 52, 24) == RED && pixel(c, 60, 24) == 0);
+    /* Row 3. */
+    check(pixel(c, 0, 32) == BLUE && pixel(c, 1, 32) == RED && pixel(c, 0, 33) == RED);
+    check(pixel(c, 16, 32) == RED && pixel(c, 17, 32) == GREEN && pixel(c, 16, 33) == BLUE && pixel(c, 17, 33) == WHITE);
+    check(pixel(c, 36, 40) == CYAN && pixel(c, 44, 40) == RED);
+    check(pixel(c, 52, 40) == CYAN && pixel(c, 60, 40) == RED);
+    /* Row 4. */
+    int black = 0, clear = 0;
+    for (int y = 54; y < 58; y++)
+        for (int x = 1; x < 15; x++) {
+            ARGB p = pixel(c, x, y);
+            black += p == BLACK;
+            clear += p == 0;
+        }
+    check(black > 4 && clear > 4);
+    check(dark(c, 22, 49, 26, 52) > 0 && dark(c, 22, 54, 26, 57) == 0 && dark(c, 22, 59, 26, 62) > 0);
+    check(dark(c, 38, 48, 42, 52) > 0 && dark(c, 38, 59, 42, 63) == 0);
+    check(dark(c, 50, 47, 53, 50) > 0);
+    GdipDisposeImage(mf);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+}
+
+/* ── Metafiles: fonts the program added (#188) ── */
+
+/* Dark pixels when the metafile plays onto white. */
+static int box_ink(GpGraphics *g, GpImage *c, const BYTE *data, DWORD size) {
+    Stream s = {&stream_vtbl, (BYTE *)data, size, size, 0, 1};
+    GpImage *mf = 0;
+    check(GdipLoadImageFromStream(&s, &mf) == 0);
+    GdipGraphicsClear(g, WHITE);
+    GdipDrawImageRectI(g, mf, 0, 0, 32, 32);
+    GdipDisposeImage(mf);
+    return dark(c, 0, 0, 32, 32);
+}
+
+/* boxfont.ttf's "OTW Box" has one glyph, "I", a box 20 by 16 pixels at
+ * 20 pixels to the em. textbox.emf draws it with EMF+ DrawString,
+ * gdibox.emf with GDI ExtTextOutW: a fallback font's thin "I" until the
+ * program adds the font, then the box. */
+static void private_fonts(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(32, 32, &g);
+    check(box_ink(g, c, textbox_data, sizeof textbox_data) < 150);
+    check(box_ink(g, c, gdibox_data, sizeof gdibox_data) < 150);
+    const WCHAR *path = temp_file(L"gdip-box.ttf");
+    check(write_file(path, boxfont_data, sizeof boxfont_data));
+    /* GDI's records see AddFontResourceEx's private fonts. */
+    check(AddFontResourceExW(path, FR_PRIVATE, 0) == 1);
+    check(box_ink(g, c, gdibox_data, sizeof gdibox_data) > 250);
+    RemoveFontResourceExW(path, FR_PRIVATE, 0);
+    /* EMF+ records see a private font collection's. */
+    GpFontCollection *fonts = 0;
+    check(GdipNewPrivateFontCollection(&fonts) == 0);
+    check(GdipPrivateAddFontFile(fonts, path) == 0);
+    check(box_ink(g, c, textbox_data, sizeof textbox_data) > 250);
+    GdipDeletePrivateFontCollection(&fonts);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+}
+
 static void shapes(void) {
     GpGraphics *g;
     GpImage *c = canvas(120, 120, &g);
@@ -1675,6 +1767,8 @@ void start(void) {
     multi_frames();
     metafiles();
     metafile_text();
+    metafile_records();
+    private_fonts();
     shapes();
     pens();
     pen_shapes();

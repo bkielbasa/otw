@@ -27,6 +27,7 @@ def_kernel32="GetModuleHandleA@4 ExitProcess@4 CreateFileW@28 WriteFile@20 ReadF
   GetTempPathW@8 GetProcessHeap@0 HeapAlloc@12 HeapReAlloc@16 HeapFree@12"
 def_user32="RegisterClassA@4 CreateWindowExA@48 GetMessageA@16 TranslateMessage@4 DispatchMessageA@4 DefWindowProcA@16
   PostQuitMessage@4 GetDC@4 ReleaseDC@8 ValidateRect@8"
+def_gdi32="AddFontResourceExW@12 RemoveFontResourceExW@12"
 def_gdiplus="GdiplusStartup@12 GdiplusShutdown@4 GdipCreateBitmapFromScan0@24 GdipCreateBitmapFromFile@8
   GdipLoadImageFromFile@8 GdipCreateBitmapFromStream@8 GdipLoadImageFromStream@8 GdipDisposeImage@4
   GdipGetImageWidth@8 GdipGetImageHeight@8 GdipGetImagePixelFormat@8 GdipGetImageRawFormat@8 GdipBitmapGetPixel@16
@@ -63,12 +64,14 @@ def_gdiplus+=" GdipSetPenCompoundArray@12 GdipSetPenMode@8 GdipSetPenStartCap@8 
   GdipSetAdjustableArrowCapMiddleInset@8 GdipCreateCustomLineCap@20 GdipSetCustomLineCapWidthScale@8
   GdipGetCustomLineCapBaseInset@8 GdipDeleteCustomLineCap@4 GdipCreatePathGradientFromPath@8
   GdipGetPathGradientCenterPoint@8 GdipSetPathGradientSurroundColorsWithCount@12"
+# Private font collections (#188).
+def_gdiplus+=" GdipNewPrivateFontCollection@4 GdipDeletePrivateFontCollection@4 GdipPrivateAddFontFile@8"
 
 # Import libraries for machine $1 (i386 or i386:x86-64) into $2.
 import_libs() {
   local machine="$1" dir="$2"
   mkdir -p "$dir"
-  for dll in kernel32 user32 gdiplus; do
+  for dll in kernel32 user32 gdi32 gdiplus; do
     local var="def_$dll"
     {
       echo "LIBRARY $dll.dll"
@@ -86,7 +89,8 @@ import_libs i386:x86-64 "$work/x64"
 
 # The pictures: PNG, BMP, JPEG (4:4:4, so the quadrants stay apart; with
 # an EXIF block too), GIF, TIFF and EMF (GDI and EMF+ records, shapes,
-# text and bitmaps).
+# text and bitmaps; the rest of GDI's records), and a font of one glyph
+# with the metafiles that name it.
 python3 scripts/guests/gdip_images.py "$work"
 if command -v magick >/dev/null; then
   magick "$work/quad.ppm" -sampling-factor 1x1 -quality 95 "$work/quad.jpg"
@@ -95,7 +99,8 @@ else
 fi
 python3 scripts/guests/gdip_images.py "$work" exif
 for pair in png:quad.png bmp:quad.bmp jpeg:quad.jpg exif:exif.jpg gif:quad.gif tif:quad.tif emf:quad.emf \
-  emfplus:quadplus.emf textplus:textplus.emf gditext:gditext.emf; do
+  emfplus:quadplus.emf textplus:textplus.emf gditext:gditext.emf gdimore:gdimore.emf textbox:textbox.emf \
+  gdibox:gdibox.emf boxfont:boxfont.ttf; do
   {
     echo "static const unsigned char ${pair%%:*}_data[] = {"
     od -An -v -tx1 "$work/${pair#*:}" | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'
