@@ -67,6 +67,8 @@ enum Object {
     Sampler(Sampler, Vec<u8>),
     Query(Vec<u8>),
     ClassLinkage,
+    /// An ID3DBlob's bytes, in the program's memory.
+    Blob { data: u32, size: u32 },
 }
 
 impl Object {
@@ -87,6 +89,7 @@ impl Object {
             Object::Sampler(..) => Kind::SamplerState,
             Object::Query(_) => Kind::Query,
             Object::ClassLinkage => Kind::ClassLinkage,
+            Object::Blob { .. } => Kind::Blob,
         }
     }
 }
@@ -145,7 +148,8 @@ fn disabled() -> bool {
 pub fn handles(dll: &str, name: &str) -> bool {
     let dll = dll.rsplit(['\\', '/']).next().unwrap_or(dll).to_ascii_lowercase();
     let dll = dll.strip_suffix(".dll").unwrap_or(&dll);
-    (dll == "d3d11" || dll == "dxgi") && (com::EXPORTS.contains(&name) || name.starts_with("D3D_"))
+    ((dll == "d3d11" || dll == "dxgi") && (com::EXPORTS.contains(&name) || name.starts_with("D3D_")))
+        || (dll.starts_with("d3dcompiler_") && com::COMPILER_EXPORTS.contains(&name))
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -154,6 +158,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "D3D11CreateDeviceAndSwapChain" => 12,
         "CreateDXGIFactory" | "CreateDXGIFactory1" | "DXGIGetDebugInterface1" => 3,
         "CreateDXGIFactory2" => 3,
+        "D3DCompile" => 11,
+        "D3DCompile2" => 14,
+        "D3DPreprocess" => 7,
+        "D3DDisassemble" | "D3DGetBlobPart" => 5,
+        "D3DReflect" | "D3DStripShader" => 4,
+        "D3DCreateBlob" => 2,
         _ if name.starts_with("D3D_") => 12,
         _ => return None,
     })
@@ -166,6 +176,8 @@ pub fn arg_count32(name: &str) -> Option<usize> {
         "D3D11CreateDeviceAndSwapChain" => 12,
         "CreateDXGIFactory" | "CreateDXGIFactory1" => 2,
         "CreateDXGIFactory2" | "DXGIGetDebugInterface1" => 3,
+        "D3DCompile" | "D3DCompile2" | "D3DPreprocess" | "D3DDisassemble" | "D3DGetBlobPart" | "D3DReflect" | "D3DStripShader"
+        | "D3DCreateBlob" => arg_count(name)?,
         _ => {
             let (kind, method) = name.strip_prefix("D3D_")?.split_once('_')?;
             1 + com::arg_count(com::kind_named(kind)?, method)?
@@ -509,7 +521,132 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             }
             S_OK
         }
+        _ if com::COMPILER_EXPORTS.contains(&name) => compiler_export(ctx, memory, name, a),
         _ => E_NOTIMPL,
+    }
+}
+
+// ── d3dcompiler ─────────────────────────────────────────────────────────
+
+/// A new ID3DBlob holding `bytes`.
+fn new_blob(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u32 {
+    let data = ctx.shared.borrow_mut().heap.alloc((bytes.len() as u32).max(1)).unwrap_or(0);
+    if data != 0 {
+        let _ = memory.write_bytes(data, bytes);
+    }
+    new_object(ctx, memory, Object::Blob { data, size: bytes.len() as u32 })
+}
+
+/// A message as d3dcompiler's error blobs hold it: text and its zero.
+fn message_blob(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, text: &str) {
+    if out != 0 {
+        let mut bytes = text.as_bytes().to_vec();
+        bytes.push(0);
+        let blob = new_blob(ctx, memory, &bytes);
+        put_ptr(memory, out, blob);
+    }
+}
+
+/// D3D_SHADER_MACRO pairs up to the one whose name is null.
+fn shader_macros(memory: &mut dyn GuestMemory, at: u32) -> Vec<(String, String)> {
+    let mut defines = Vec::new();
+    let p = ptr(memory);
+    let mut entry = at;
+    while at != 0 && defines.len() < 1024 {
+        let name = get_ptr(memory, entry);
+        if name == 0 {
+            break;
+        }
+        let value = get_ptr(memory, entry + p);
+        defines.push((cstr(memory, name), if value == 0 { String::new() } else { cstr(memory, value) }));
+        entry += 2 * p;
+    }
+    defines
+}
+
+fn compiler_export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> u64 {
+    use crate::win32::d3dcompiler;
+    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    match name {
+        // (source, size, source name, defines, include, entry, target,
+        // flags1, flags2, [secondary flags, secondary data, its size,]
+        // &code, &errors)
+        "D3DCompile" | "D3DCompile2" => {
+            let (code_out, errors_out) = if name == "D3DCompile" { (p(9), p(10)) } else { (p(12), p(13)) };
+            put_ptr(memory, code_out, 0);
+            put_ptr(memory, errors_out, 0);
+            let source = String::from_utf8_lossy(&bytes(memory, p(0), p(1) as usize)).into_owned();
+            let defines = shader_macros(memory, p(3));
+            let entry = cstr(memory, p(5));
+            let target = cstr(memory, p(6));
+            d3dcompiler::dump(&source, &defines, &entry, &target);
+            match d3dcompiler::compile(&source, &defines, &entry, &target, p(7)) {
+                Ok(code) => {
+                    if code_out == 0 {
+                        return E_INVALIDARG;
+                    }
+                    let blob = new_blob(ctx, memory, &code);
+                    put_ptr(memory, code_out, blob);
+                    S_OK
+                }
+                Err(message) => {
+                    if trace() || d3dcompiler::tracing() {
+                        eprintln!("[d3dcompiler] {target} {entry}: {message}");
+                    }
+                    message_blob(ctx, memory, errors_out, &message);
+                    E_FAIL
+                }
+            }
+        }
+        // (source, size, source name, defines, include, &text, &errors)
+        "D3DPreprocess" => {
+            put_ptr(memory, p(5), 0);
+            put_ptr(memory, p(6), 0);
+            let source = String::from_utf8_lossy(&bytes(memory, p(0), p(1) as usize)).into_owned();
+            let defines = shader_macros(memory, p(3));
+            match d3dcompiler::preprocess(&source, &defines) {
+                Ok(text) => {
+                    message_blob(ctx, memory, p(5), &text);
+                    S_OK
+                }
+                Err(message) => {
+                    message_blob(ctx, memory, p(6), &message);
+                    E_FAIL
+                }
+            }
+        }
+        // (code, size, flags, comments, &text)
+        "D3DDisassemble" => {
+            let code = bytes(memory, p(0), p(1) as usize);
+            match d3dcompiler::disassemble(&code) {
+                Ok(text) => {
+                    message_blob(ctx, memory, p(4), &text);
+                    S_OK
+                }
+                Err(_) => {
+                    put_ptr(memory, p(4), 0);
+                    E_FAIL
+                }
+            }
+        }
+        "D3DCreateBlob" => {
+            let blob = new_blob(ctx, memory, &vec![0; p(0) as usize]);
+            put_ptr(memory, p(1), blob);
+            S_OK
+        }
+        // (code, size, part, flags, &blob) and (code, size, flags, &blob):
+        // the container as it is.
+        "D3DGetBlobPart" | "D3DStripShader" => {
+            let out = if name == "D3DGetBlobPart" { p(4) } else { p(3) };
+            let code = bytes(memory, p(0), p(1) as usize);
+            let blob = new_blob(ctx, memory, &code);
+            put_ptr(memory, out, blob);
+            S_OK
+        }
+        _ => {
+            put_ptr(memory, p(3), 0);
+            E_NOTIMPL
+        }
     }
 }
 
@@ -562,6 +699,13 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                 state.objects.remove(&this);
             }
             Object::Device { .. } | Object::DxgiDevice { .. } | Object::Context { .. } | Object::Factory | Object::Adapter | Object::Output => {}
+            Object::Blob { data, .. } => {
+                let data = *data;
+                state.objects.remove(&this);
+                if data != 0 {
+                    shared.heap.free(data);
+                }
+            }
             _ => {
                 state.objects.remove(&this);
             }
@@ -589,6 +733,10 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         _ => {}
     }
     match kind {
+        Kind::Blob => match object(ctx, this) {
+            Some(Object::Blob { data, size }) => u64::from(if method == "GetBufferPointer" { data } else { size }),
+            _ => 0,
+        },
         Kind::Factory | Kind::Adapter | Kind::Output | Kind::DxgiDevice | Kind::SwapChain => dxgi(ctx, memory, kind, method, this, a),
         Kind::Device => device(ctx, memory, method, this, a),
         Kind::Context => context(ctx, memory, method, this, a),

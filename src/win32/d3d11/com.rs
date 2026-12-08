@@ -37,9 +37,11 @@ pub enum Kind {
     SamplerState,
     Query,
     ClassLinkage,
+    /// ID3DBlob (ID3D10Blob), what d3dcompiler hands out.
+    Blob,
 }
 
-pub const KINDS: [Kind; 28] = [
+pub const KINDS: [Kind; 29] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -68,6 +70,7 @@ pub const KINDS: [Kind; 28] = [
     Kind::SamplerState,
     Kind::Query,
     Kind::ClassLinkage,
+    Kind::Blob,
 ];
 
 pub const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
@@ -318,6 +321,7 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         Kind::BlendState | Kind::DepthStencilState | Kind::RasterizerState | Kind::SamplerState => join(&[&CHILD, &["GetDesc"]]),
         Kind::Query => join(&[&CHILD, &["GetDataSize", "GetDesc"]]),
         Kind::ClassLinkage => join(&[&CHILD, &["GetClassInstance", "CreateClassInstance"]]),
+        Kind::Blob => vec!["GetBufferPointer", "GetBufferSize"],
         Kind::InputLayout
         | Kind::VertexShader
         | Kind::PixelShader
@@ -343,7 +347,7 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         // A resource's (dimension out); a context's has none.
         "GetType" => if kind == Kind::Context { 0 } else { 1 },
         "GetDesc" | "GetDesc1" | "GetDesc2" | "GetResource" => 1,
-        "GetDataSize" | "GetEvictionPriority" => 0,
+        "GetDataSize" | "GetEvictionPriority" | "GetBufferPointer" | "GetBufferSize" => 0,
         "SetEvictionPriority" => 1,
         "GetClassInstance" => 3,
         "CreateClassInstance" => 6,
@@ -428,6 +432,7 @@ pub const IDXGIFACTORY2: &str = "50c83a1c-e072-4c48-87b0-3630fa36a6d0";
 pub const IDXGIADAPTER: &str = "2411e7e1-12ac-4ccf-bd14-9798e8534dc0";
 pub const IDXGIADAPTER1: &str = "29038f61-3839-4626-91fd-086879011a05";
 pub const IDXGIADAPTER2: &str = "0aa1ae0a-fa0e-4b84-8644-e05ff8e5acb5";
+pub const ID3D10BLOB: &str = "8ba5fb08-5195-40e2-ac58-0d989c3a0102";
 pub const ID3D11TEXTURE2D: &str = "6f15aaf2-d208-4e89-9ab4-489535d34f9c";
 
 /// The interfaces an object answers QueryInterface for with itself.
@@ -466,6 +471,7 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::SamplerState => &[ID3D11DEVICECHILD, "da6fea51-564c-4487-9810-f0d0f9b4e3a5"],
         Kind::Query => &[ID3D11DEVICECHILD, ID3D11ASYNCHRONOUS, "d6c00747-87b7-425e-b84d-44d108560afd"],
         Kind::ClassLinkage => &[ID3D11DEVICECHILD, "ddf57cba-9543-46e4-a12b-f207a0fe7fed"],
+        Kind::Blob => &[ID3D10BLOB],
     }
 }
 
@@ -482,6 +488,11 @@ pub const EXPORTS: [&str; 6] = [
     "CreateDXGIFactory2",
     "DXGIGetDebugInterface1",
 ];
+
+/// d3dcompiler's functions (`d3dcompiler_47.dll`, and the older names
+/// programs try first or after it).
+pub const COMPILER_EXPORTS: [&str; 8] =
+    ["D3DCompile", "D3DCompile2", "D3DPreprocess", "D3DDisassemble", "D3DCreateBlob", "D3DReflect", "D3DGetBlobPart", "D3DStripShader"];
 
 /// Every method's thunk name (`D3D_<Kind>_<Method>`).
 pub fn entry_names() -> Vec<String> {
@@ -532,6 +543,7 @@ mod tests {
         assert_eq!(total(Kind::SamplerState), 8);
         assert_eq!(total(Kind::Query), 9);
         assert_eq!(total(Kind::VertexShader), 7);
+        assert_eq!(total(Kind::Blob), 5);
     }
 
     #[test]

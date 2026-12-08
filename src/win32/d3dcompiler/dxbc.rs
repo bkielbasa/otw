@@ -1,0 +1,388 @@
+//! Writing DXBC: program tokens (the inverse of `d3d11::dxbc`'s decoder),
+//! declarations, signature chunks and the container with its checksum.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32::d3d11::dxbc::{file, op, Instruction, Operand};
+
+/// One element of a signature to write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Element {
+    pub name: String,
+    pub index: u32,
+    /// D3D_NAME (0 none, 1 position, 6 vertex id, 8 instance id, 9 is
+    /// front face, 64 target, 65 depth).
+    pub system_value: u32,
+    /// D3D_REGISTER_COMPONENT_TYPE: 1 uint, 2 sint, 3 float.
+    pub component_type: u32,
+    pub register: u32,
+    pub mask: u8,
+    /// Inputs: components read; outputs: components never written
+    /// (Windows stores the inverse).
+    pub rw_mask: u8,
+}
+
+/// A signature chunk (ISGN, OSGN: 24-byte elements).
+pub fn signature(elements: &[Element]) -> Vec<u8> {
+    let mut out = Vec::new();
+    push32(&mut out, elements.len() as u32);
+    push32(&mut out, 8);
+    let mut names: Vec<u8> = Vec::new();
+    let names_at = 8 + 24 * elements.len();
+    let mut offsets = Vec::new();
+    for e in elements {
+        // Elements with one name share its string.
+        let existing = elements.iter().position(|o| o.name == e.name).filter(|&i| i < offsets.len());
+        let at = match existing {
+            Some(i) => offsets[i],
+            None => {
+                let at = names_at + names.len();
+                names.extend_from_slice(e.name.as_bytes());
+                names.push(0);
+                while names.len() % 4 != 0 {
+                    names.push(0xAB);
+                }
+                at
+            }
+        };
+        offsets.push(at);
+    }
+    for (e, at) in elements.iter().zip(&offsets) {
+        push32(&mut out, *at as u32);
+        push32(&mut out, e.index);
+        push32(&mut out, e.system_value);
+        push32(&mut out, e.component_type);
+        push32(&mut out, e.register);
+        out.extend_from_slice(&[e.mask, e.rw_mask, 0, 0]);
+    }
+    out.extend_from_slice(&names);
+    out
+}
+
+fn push32(out: &mut Vec<u8>, v: u32) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+/// A container of `chunks`, with its checksum.
+pub fn container(chunks: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let header = 32 + 4 * chunks.len();
+    let mut out = Vec::new();
+    out.extend_from_slice(b"DXBC");
+    out.extend_from_slice(&[0; 16]);
+    push32(&mut out, 1);
+    push32(&mut out, 0);
+    push32(&mut out, chunks.len() as u32);
+    let mut at = header;
+    for (_, data) in chunks {
+        push32(&mut out, at as u32);
+        at += 8 + data.len().next_multiple_of(4);
+    }
+    for (tag, data) in chunks {
+        out.extend_from_slice(tag);
+        push32(&mut out, data.len().next_multiple_of(4) as u32);
+        out.extend_from_slice(data);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+    }
+    let total = out.len() as u32;
+    out[24..28].copy_from_slice(&total.to_le_bytes());
+    let sum = checksum(&out);
+    for (i, word) in sum.iter().enumerate() {
+        out[4 + 4 * i..8 + 4 * i].copy_from_slice(&word.to_le_bytes());
+    }
+    out
+}
+
+/// The container's checksum: MD5 over everything after it, with the
+/// length placed as Direct3D places it (its own padding, not MD5's).
+pub fn checksum(dxbc: &[u8]) -> [u32; 4] {
+    let data = dxbc.get(20..).unwrap_or(&[]);
+    let bits = (data.len() as u32).wrapping_mul(8);
+    let mut state = [0x6745_2301u32, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476];
+    let full = data.len() / 64 * 64;
+    for block in data[..full].chunks_exact(64) {
+        md5_block(&mut state, block);
+    }
+    let left = &data[full..];
+    let mut block = [0u8; 64];
+    if left.len() >= 56 {
+        block[..left.len()].copy_from_slice(left);
+        block[left.len()] = 0x80;
+        md5_block(&mut state, &block);
+        block = [0; 64];
+        block[..4].copy_from_slice(&bits.to_le_bytes());
+        block[60..].copy_from_slice(&((bits >> 2) | 1).to_le_bytes());
+        md5_block(&mut state, &block);
+    } else {
+        block[..4].copy_from_slice(&bits.to_le_bytes());
+        block[4..4 + left.len()].copy_from_slice(left);
+        block[4 + left.len()] = 0x80;
+        block[60..].copy_from_slice(&((bits >> 2) | 1).to_le_bytes());
+        md5_block(&mut state, &block);
+    }
+    state
+}
+
+fn md5_block(state: &mut [u32; 4], block: &[u8]) {
+    const S: [u32; 64] = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16,
+        23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+    ];
+    let m: [u32; 16] = core::array::from_fn(|i| u32::from_le_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]));
+    let [mut a, mut b, mut c, mut d] = *state;
+    for i in 0..64 {
+        let k = ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32;
+        let (f, g) = match i / 16 {
+            0 => ((b & c) | (!b & d), i),
+            1 => ((d & b) | (!d & c), (5 * i + 1) % 16),
+            2 => (b ^ c ^ d, (3 * i + 5) % 16),
+            _ => (c ^ (b | !d), (7 * i) % 16),
+        };
+        let rotated = a.wrapping_add(f).wrapping_add(k).wrapping_add(m[g]).rotate_left(S[i]);
+        a = d;
+        d = c;
+        c = b;
+        b = b.wrapping_add(rotated);
+    }
+    state[0] = state[0].wrapping_add(a);
+    state[1] = state[1].wrapping_add(b);
+    state[2] = state[2].wrapping_add(c);
+    state[3] = state[3].wrapping_add(d);
+}
+
+/// Program tokens being written.
+#[derive(Default)]
+pub struct Writer {
+    pub tokens: Vec<u32>,
+}
+
+/// The operand tokens of `o` (its own token, extensions, immediates,
+/// indices).
+pub fn operand_tokens(o: &Operand, source: bool) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut token = (u32::from(o.file) << 12) | (u32::from(o.dims) << 20);
+    let components = match o.file {
+        file::SAMPLER | file::RESOURCE | file::LABEL | file::NULL if o.mask == 0 => 0,
+        file::NULL => 0,
+        file::OUTPUT_DEPTH | file::OUTPUT_DEPTH_GREATER_EQUAL | file::OUTPUT_DEPTH_LESS_EQUAL | file::INPUT_PRIMITIVEID => 1,
+        file::IMMEDIATE32 if !source => 1,
+        _ if o.mask == 0 && !source => 0,
+        _ => 2,
+    };
+    token |= components;
+    if components == 2 {
+        if source {
+            token |= 1 << 2;
+            for (i, s) in o.swizzle.iter().enumerate() {
+                token |= u32::from(s & 3) << (4 + 2 * i);
+            }
+        } else {
+            token |= u32::from(o.mask & 0xF) << 4;
+        }
+    }
+    for dim in 0..o.dims as usize {
+        let representation = match (o.relative[dim], o.index[dim]) {
+            (None, _) => 0,
+            (Some(_), 0) => 2,
+            (Some(_), _) => 3,
+        };
+        token |= representation << (22 + 3 * dim);
+    }
+    let modifier = source && o.modifier != 0;
+    if modifier {
+        token |= 1 << 31;
+    }
+    out.push(token);
+    if modifier {
+        out.push(1 | (u32::from(o.modifier) << 6));
+    }
+    if o.file == file::IMMEDIATE32 {
+        if components == 2 {
+            out.extend_from_slice(&o.value);
+        } else {
+            out.push(o.value[0]);
+        }
+    }
+    for dim in 0..o.dims as usize {
+        match o.relative[dim] {
+            None => out.push(o.index[dim]),
+            Some(r) => {
+                if o.index[dim] != 0 {
+                    out.push(o.index[dim]);
+                }
+                let dims = if r.file == file::CONSTANT_BUFFER || r.file == file::INDEXABLE_TEMP { 2 } else { 1 };
+                let inner = (2 << 2) | 2 | (u32::from(r.component & 3) << 4) | (u32::from(r.file) << 12) | (dims << 20);
+                out.push(inner);
+                out.push(r.index[0]);
+                if dims == 2 {
+                    out.push(r.index[1]);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether an instruction's first `n` operands are destinations.
+fn destinations(opcode: u16) -> usize {
+    match opcode {
+        op::BREAKC | op::CALLC | op::CONTINUEC | op::IF | op::RETC | op::DISCARD | op::SWITCH | op::CASE | op::CALL | op::LABEL => 0,
+        op::SINCOS | op::UDIV | op::IMUL | op::UMUL | op::UADDC | op::USUBB | op::SWAPC => 2,
+        op::BREAK | op::CONTINUE | op::ELSE | op::ENDIF | op::ENDLOOP | op::ENDSWITCH | op::LOOP | op::RET | op::DEFAULT | op::NOP
+        | op::EMIT | op::CUT | op::EMITTHENCUT => 0,
+        _ => 1,
+    }
+}
+
+impl Writer {
+    fn opcode(&mut self, token: u32, body: &[u32]) {
+        self.tokens.push(token | (((body.len() + 1) as u32) << 24));
+        self.tokens.extend_from_slice(body);
+    }
+
+    /// An instruction with its operands.
+    pub fn instruction(&mut self, i: &Instruction, operands: &[Operand]) {
+        let mut token = u32::from(i.opcode);
+        if i.saturate {
+            token |= 1 << 13;
+        }
+        if i.nonzero {
+            token |= 1 << 18;
+        }
+        if i.opcode == op::RESINFO {
+            token |= u32::from(i.return_type & 3) << 11;
+        }
+        let mut body = Vec::new();
+        if i.offset != [0; 3] {
+            token |= 1 << 31;
+            let o = |v: i8| (v as u32) & 0xF;
+            body.push(1 | (o(i.offset[0]) << 9) | (o(i.offset[1]) << 13) | (o(i.offset[2]) << 17));
+        }
+        let dsts = destinations(i.opcode);
+        for (n, operand) in operands.iter().enumerate() {
+            body.extend(operand_tokens(operand, n >= dsts));
+        }
+        self.opcode(token, &body);
+    }
+
+    pub fn global_flags(&mut self, flags: u32) {
+        self.opcode(u32::from(op::DCL_GLOBAL_FLAGS) | (flags << 11), &[]);
+    }
+
+    pub fn temps(&mut self, count: u32) {
+        if count > 0 {
+            self.opcode(u32::from(op::DCL_TEMPS), &[count]);
+        }
+    }
+
+    pub fn indexable_temp(&mut self, index: u32, size: u32) {
+        self.opcode(u32::from(op::DCL_INDEXABLE_TEMP), &[index, size, 4]);
+    }
+
+    /// cb<slot>[size]; dynamically indexed or not.
+    pub fn constant_buffer(&mut self, slot: u32, size: u32, dynamic: bool) {
+        let token = u32::from(op::DCL_CONSTANT_BUFFER) | (u32::from(dynamic) << 11);
+        let body = operand_tokens(&reg(file::CONSTANT_BUFFER, 2, [slot, size, 0], 0xF), true);
+        self.opcode(token, &body);
+    }
+
+    /// s<slot>, comparison or default mode.
+    pub fn sampler(&mut self, slot: u32, comparison: bool) {
+        let token = u32::from(op::DCL_SAMPLER) | (u32::from(comparison) << 11);
+        let body = operand_tokens(&reg(file::SAMPLER, 1, [slot, 0, 0], 0), false);
+        self.opcode(token, &body);
+    }
+
+    /// t<slot> of a resource dimension (D3D10_SB_RESOURCE_DIMENSION: 1
+    /// buffer, 2 1D, 3 2D, 4 2D MS, 5 3D, 6 cube, 7 1D array, 8 2D array,
+    /// 9 2D MS array, 10 cube array) returning `ret` (D3D10_SB_RESOURCE_
+    /// RETURN_TYPE: 1 unorm, 2 snorm, 3 sint, 4 uint, 5 float) per
+    /// component.
+    pub fn resource(&mut self, slot: u32, dimension: u32, ret: u32) {
+        let token = u32::from(op::DCL_RESOURCE) | (dimension << 11);
+        let mut body = operand_tokens(&reg(file::RESOURCE, 1, [slot, 0, 0], 0), false);
+        body.push(ret | (ret << 4) | (ret << 8) | (ret << 12));
+        self.opcode(token, &body);
+    }
+
+    /// dcl_input v<r>.mask (vertex shaders), or with a system value.
+    pub fn input(&mut self, r: u32, mask: u8, system_value: Option<u32>) {
+        let o = operand_tokens(&reg(file::INPUT, 1, [r, 0, 0], mask), false);
+        match system_value {
+            None => self.opcode(u32::from(op::DCL_INPUT), &o),
+            Some(name) => {
+                let mut body = o;
+                body.push(name);
+                self.opcode(u32::from(op::DCL_INPUT_SGV), &body);
+            }
+        }
+    }
+
+    /// A pixel shader's input with its interpolation (D3D10_SB_
+    /// INTERPOLATION_MODE) and system value.
+    pub fn input_ps(&mut self, r: u32, mask: u8, interpolation: u32, system_value: Option<u32>) {
+        let mut body = operand_tokens(&reg(file::INPUT, 1, [r, 0, 0], mask), false);
+        let opcode = match system_value {
+            None => op::DCL_INPUT_PS,
+            Some(name) => {
+                body.push(name);
+                // Position: interpolated (siv); the rest: sgv.
+                if name == 1 {
+                    op::DCL_INPUT_PS_SIV
+                } else {
+                    op::DCL_INPUT_PS_SGV
+                }
+            }
+        };
+        self.opcode(u32::from(opcode) | (interpolation << 11), &body);
+    }
+
+    pub fn output(&mut self, r: u32, mask: u8, system_value: Option<u32>) {
+        let mut body = operand_tokens(&reg(file::OUTPUT, 1, [r, 0, 0], mask), false);
+        match system_value {
+            None => self.opcode(u32::from(op::DCL_OUTPUT), &body),
+            Some(name) => {
+                body.push(name);
+                self.opcode(u32::from(op::DCL_OUTPUT_SIV), &body);
+            }
+        }
+    }
+
+    pub fn output_depth(&mut self) {
+        let body = operand_tokens(&reg(file::OUTPUT_DEPTH, 0, [0; 3], 1), false);
+        self.opcode(u32::from(op::DCL_OUTPUT), &body);
+    }
+
+    /// The immediate constant buffer.
+    pub fn immediate(&mut self, values: &[[u32; 4]]) {
+        if values.is_empty() {
+            return;
+        }
+        self.tokens.push(u32::from(op::CUSTOMDATA) | (3 << 11));
+        self.tokens.push(2 + 4 * values.len() as u32);
+        for v in values {
+            self.tokens.extend_from_slice(v);
+        }
+    }
+
+    /// The program chunk (SHDR, or SHEX from model 5) of a stage
+    /// (D3D10_SB_TOKENIZED_PROGRAM_TYPE: 0 pixel, 1 vertex, 2 geometry).
+    pub fn program(&self, stage: u32, major: u32, minor: u32) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + 4 * self.tokens.len());
+        push32(&mut out, (stage << 16) | (major << 4) | minor);
+        push32(&mut out, 2 + self.tokens.len() as u32);
+        for t in &self.tokens {
+            push32(&mut out, *t);
+        }
+        out
+    }
+}
+
+/// A register operand.
+pub fn reg(f: u8, dims: u8, index: [u32; 3], mask: u8) -> Operand {
+    Operand { file: f, mask, swizzle: [0, 1, 2, 3], modifier: 0, dims, index, relative: [None; 3], value: [0; 4] }
+}
