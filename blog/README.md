@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The rest of the fixed function: one fragment pipeline for stencil, fog and eight texture units, and derivatives without a 2x2 quad](2026-12-08-the-rest-of-the-fixed-function.md) (#154, #155)
 - [14 GB to compile the unit tests: full debuginfo times sixteen LLVM threads](2026-12-07-fourteen-gigabytes-of-debuginfo.md) (#156)
 - [A 1080p video froze the whole desktop: a 2.9-second draw under the process lock, and shaders without SSE](2026-12-07-a-video-frame-that-froze-the-desktop.md) (#161, #159, #164, #168)
 - [The same C runtime for 32-bit callers: doubles on the x87 stack, and an errno that was never OTW's to set](2026-12-07-the-same-c-runtime-for-32-bit-callers.md) (#153, #160)
