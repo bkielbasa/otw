@@ -23,7 +23,7 @@ fn system_module(name: &str) -> Option<u32> {
         "oleacc" => 0xBFB0_0000,
         "winspool" => 0xBFA8_0000,
         "comctl32" => 0xBFA0_0000,
-        "kernel32" => 0xBFF7_0000,
+        "kernel32" => crate::kernel::memory::KERNEL32_HANDLE32,
         "user32" => 0xBFF6_0000,
         "gdi32" => 0xBFF3_0000,
         "advapi32" => 0xBFEF_0000,
@@ -274,7 +274,7 @@ pub fn process_module_handle(ctx: &ApiContext, name: &str) -> Option<u32> {
 }
 
 /// KERNELBASE's handle in a 32-bit process.
-pub const KERNELBASE_HANDLE: u32 = 0xBE38_0000;
+pub const KERNELBASE_HANDLE: u32 = crate::kernel::memory::KERNELBASE_HANDLE32;
 
 /// Functions OTW serves with KERNEL32's that Windows' KERNEL32.dll does
 /// not export: only KERNELBASE.dll and its API set

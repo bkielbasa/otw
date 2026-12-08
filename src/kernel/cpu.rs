@@ -3133,6 +3133,14 @@ fn build<'a>(
                 .and_then(|()| uc.mem_write(base as u64, &headers))
                 .map_err(|error| RunError::Unicorn("mapping NTDLL's and KERNEL32's headers", error))?;
         }
+    } else {
+        // A 32-bit process's NTDLL, KERNEL32 and KERNELBASE: headers at
+        // their handles.
+        for (base, size, headers) in memory::system_images32() {
+            map_in(&mut uc, &state, base as u64, size as u64)
+                .and_then(|()| uc.mem_write(base as u64, &headers))
+                .map_err(|error| RunError::Unicorn("mapping NTDLL's and KERNEL32's headers", error))?;
+        }
     }
     // KUSER_SHARED_DATA, as the bare-metal kernel maps it, with the
     // Windows version the program is told.

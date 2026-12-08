@@ -108,6 +108,49 @@ pub fn system_images64_for(machine: u16) -> [(u32, u32, Vec<u8>); 3] {
     ]
 }
 
+/// KERNEL32's module handle in a 32-bit process (Windows 95's address).
+pub const KERNEL32_HANDLE32: u32 = 0xBFF7_0000;
+/// KERNELBASE's module handle in a 32-bit process.
+pub const KERNELBASE_HANDLE32: u32 = 0xBE38_0000;
+/// The size of each 32-bit system DLL image: a page of headers in one
+/// allocation-granularity unit.
+pub const SYSTEM_IMAGE32_SIZE: u32 = 0x1_0000;
+
+/// The images of the subsystem's DLLs a 32-bit process has from its start,
+/// each (base, size, headers): NTDLL's, KERNEL32's and KERNELBASE's, at
+/// the handles GetModuleHandle gives for them. Programs read a module's
+/// headers at its handle: 32-bit Firefox's mozglue checks NTDLL's
+/// `MZ`/`PE` signatures and SizeOfImage before `main` (#172).
+pub fn system_images32() -> [(u32, u32, Vec<u8>); 3] {
+    [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32].map(|base| (base, SYSTEM_IMAGE32_SIZE, image_headers32(base, SYSTEM_IMAGE32_SIZE)))
+}
+
+/// A page of PE32 headers for an i386 DLL image of `size` bytes at `base`
+/// (no sections, empty data directories).
+fn image_headers32(base: u32, size: u32) -> Vec<u8> {
+    let mut headers = vec![0u8; 0x1000];
+    headers[0..2].copy_from_slice(b"MZ");
+    headers[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    headers[0x80..0x84].copy_from_slice(b"PE\0\0");
+    headers[0x84..0x86].copy_from_slice(&super::pe::IMAGE_FILE_MACHINE_I386.to_le_bytes());
+    // SizeOfOptionalHeader; a 32-bit-machine executable DLL.
+    headers[0x94..0x96].copy_from_slice(&0xE0u16.to_le_bytes());
+    headers[0x96..0x98].copy_from_slice(&0x2102u16.to_le_bytes());
+    let o = 0x98;
+    let mut put = |offset: usize, value: u32| headers[o + offset..o + offset + 4].copy_from_slice(&value.to_le_bytes());
+    put(0, 0x10B); // PE32 (the linker version after it stays 0)
+    put(28, base);
+    put(32, 0x1000); // section alignment
+    put(36, 0x200); // file alignment
+    put(40, 0x000A); // OS version 10.0
+    put(48, 0x000A); // subsystem version 10.0
+    put(56, size);
+    put(60, 0x400); // size of headers
+    put(68, 3); // the console subsystem, as Windows' system DLLs say
+    put(92, 16); // data directories
+    headers
+}
+
 /// Full synthetic NTDLL PE32+ image for x64 (`0x8664`).
 pub fn ntdll_image64() -> Vec<u8> {
     ntdll_image64_for(super::pe::IMAGE_FILE_MACHINE_AMD64)
@@ -1057,6 +1100,23 @@ mod tests {
         assert_eq!(read_cstr(&mut memory, 0x1010).len(), 4096);
         // No terminator before the end of what is mapped.
         assert_eq!(read_long_cstr(&mut memory, 0x2900).len(), 0x700);
+    }
+
+    #[test]
+    fn a_32_bit_process_has_pe32_headers_at_its_system_dll_handles() {
+        // mozglue reads NTDLL's headers at GetModuleHandle("ntdll.dll")
+        // and checks MZ, PE, the PE32 magic and SizeOfImage >= 0x138.
+        let ctx = crate::win32::ApiContext::default();
+        for (name, (base, size, headers)) in ["ntdll.dll", "kernel32.dll", "kernelbase.dll"].iter().zip(system_images32()) {
+            assert_eq!(crate::win32::kernel32::process_module_handle(&ctx, name), Some(base), "{name}");
+            let image = super::super::pe::PeImage::parse(headers.clone()).expect("headers parse");
+            assert_eq!(image.machine, super::super::pe::IMAGE_FILE_MACHINE_I386);
+            assert!(!image.is64);
+            assert_eq!((image.image_base, image.size_of_image), (base, size));
+            assert!(image.size_of_image >= 0x138);
+            assert_eq!(&headers[0x98..0x9A], &0x10Bu16.to_le_bytes());
+            assert_eq!(base % 0x1_0000, 0);
+        }
     }
 
     #[test]

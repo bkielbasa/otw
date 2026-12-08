@@ -1936,6 +1936,13 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
             runner.reserve(base as u64, size as u64);
             runner.write(base as u64, &headers);
         }
+    } else {
+        // A 32-bit process's NTDLL, KERNEL32 and KERNELBASE: headers at
+        // their handles.
+        for (base, size, headers) in memory::system_images32() {
+            runner.reserve(base as u64, size as u64);
+            runner.write(base as u64, &headers);
+        }
     }
     // KUSER_SHARED_DATA, with the Windows version the program is told.
     {
