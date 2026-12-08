@@ -3582,6 +3582,74 @@ mod tests {
         assert!(thread.1.get() <= unwoken_looks(took.as_millis() as u64), "looked {} times in {took:?}", thread.1.get());
     }
 
+    /// A thread of a program on a host whose pump returns at once (the X11
+    /// desktop's, or the headless runner's): its waits for messages do not
+    /// park. Says when it was first pumped.
+    struct QuickPump(Flat, std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl GuestMemory for QuickPump {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            self.0.1
+        }
+        fn has_host(&self) -> bool {
+            true
+        }
+        fn pump(&mut self, _block: bool) {
+            self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn get_message_idles_without_the_lock_where_waits_do_not_park() {
+        // Where a wait for messages does not park, GetMessage's idle round
+        // pumps and then sleeps until its next timer (10 ms at most), so
+        // that it does not spin beside a pump that returns at once. That
+        // sleep held the process's lock: every other thread's call waited
+        // for it (#204). Another thread now gets the lock while it sleeps,
+        // before GetMessage returns the timer's WM_TIMER.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().pid = 0x7_6008;
+        // Nothing waits to be shown (the host's pump shows what was drawn).
+        ctx.shared.borrow_mut().gui.dirty = false;
+        let due = ctx.shared.borrow().ticks() + 40;
+        ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: 0, thread: 5, id: 9, interval: 40, proc_va: 0, due });
+        let pumped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let returned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut thread = QuickPump(Flat(vec![0; 0x100], 5, 0), pumped.clone());
+        let (lock, hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "GetMessageW");
+        let other = {
+            let returned = returned.clone();
+            std::thread::spawn(move || {
+                while !pumped.load(std::sync::atomic::Ordering::SeqCst) {
+                    std::thread::yield_now();
+                }
+                // A decoder thread's malloc, while GetMessage idles.
+                lock.acquire();
+                let after = returned.load(std::sync::atomic::Ordering::SeqCst);
+                lock.release();
+                after
+            })
+        };
+        let message = crate::win32::user::fetch_message(&ctx, &mut thread, 0, 0, 0, true, true).expect("a message");
+        returned.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(crate::kernel::lock::holding(), "GetMessage returns with the lock");
+        drop(hold);
+        assert!(!other.join().unwrap(), "the other thread got the lock only after GetMessage returned");
+        assert_eq!((message.message, message.wparam), (0x0113, 9), "WM_TIMER of timer 9");
+    }
+
     #[test]
     fn a_parked_wait_for_messages_is_woken_for_them() {
         // The desktop gives a program input and wakes its threads waiting

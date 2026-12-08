@@ -4187,7 +4187,15 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
                     .min()
             };
             let wait = next_timer.unwrap_or(10).clamp(1, 10);
-            std::thread::sleep(std::time::Duration::from_millis(wait));
+            // Without the process's lock: any other thread of the program
+            // that made a call meanwhile (malloc, a wait) waited up to
+            // 10 ms for an idle thread's sleep (#204).
+            let _doing = std::doing("wait: idle in GetMessage");
+            crate::kernel::lock::unlocked(|| {
+                memory.sync_memory();
+                std::thread::sleep(std::time::Duration::from_millis(wait))
+            });
+            memory.sync_memory();
         }
     }
 }
