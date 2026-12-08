@@ -3495,20 +3495,34 @@ mod api_stats {
 /// code (a rough backtrace for diagnostics).
 fn stack_returns(uc: &Unicorn<'_, ()>) -> String {
     let rsp = uc.reg_read(unicorn_engine::RegisterX86::RSP).unwrap_or(0);
-    let mut stack = vec![0u8; 0x1000];
-    let _ = uc.mem_read(rsp, &mut stack);
+    // Up to 4 KiB of it, read a page at a time: a read that runs past the
+    // stack's top fails whole, and the frames near the top matter most.
+    let mut stack = Vec::new();
+    let mut at = rsp;
+    while stack.len() < 0x1000 {
+        let mut chunk = vec![0u8; (0x1000 - (at & 0xfff)) as usize];
+        if uc.mem_read(at, &mut chunk).is_err() {
+            break;
+        }
+        at += chunk.len() as u64;
+        stack.extend_from_slice(&chunk);
+    }
     let regions: Vec<(u64, u64)> = uc.mem_regions().map(|r| r.iter().map(|r| (r.begin, r.end)).collect()).unwrap_or_default();
     let mut returns = Vec::new();
     for word in stack.chunks_exact(8) {
         let value = u64::from_le_bytes(word.try_into().unwrap_or([0; 8]));
         if value > 0x40_0000 && value < 0x1_0000_0000 && regions.iter().any(|&(b, e)| value >= b && value <= e) {
             let mut before = [0u8; 6];
-            // A call ends just before a return address.
-            if uc.mem_read(value - 6, &mut before).is_ok() && (before[1] == 0xE8 || before[0] == 0xFF || before[4] == 0xFF) {
+            // A call ends just before a return address: call rel32,
+            // call [rip+disp32] or [reg+disp32], call [reg+disp8] (a
+            // virtual call), call reg.
+            if uc.mem_read(value - 6, &mut before).is_ok()
+                && (before[1] == 0xE8 || before[0] == 0xFF || (before[3] == 0xFF && before[4] & 0x38 == 0x10) || before[4] == 0xFF)
+            {
                 returns.push(format!("{value:#x}"));
             }
         }
-        if returns.len() >= 16 {
+        if returns.len() >= 32 {
             break;
         }
     }
