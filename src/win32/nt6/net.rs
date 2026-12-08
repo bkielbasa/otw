@@ -3,7 +3,7 @@
 //! The adapters are the kernel's network cards (`netcfg::cards`), with
 //! the settings Settings keeps, and the loopback one. A registration for
 //! their changes is a handle that is only told of the initial state (when
-//! it asks for that). DNS queries go
+//! it asks for that, on a thread of its own, as Windows does). DNS queries go
 //! to the resolver OTW's sockets use, which answers address (A) queries;
 //! other record types it cannot ask for, and says so
 //! (DNS_ERROR_RCODE_NOT_IMPLEMENTED).
@@ -38,7 +38,7 @@ const DNS_TYPE_A: u32 = 1;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "NotifyIpInterfaceChange" | "NotifyUnicastIpAddressChange" | "NotifyRouteChange2" => 5,
-        "CancelMibChangeNotify2" => 1,
+        "CancelMibChangeNotify2" | "OTW_IpChangeCallbacks" => 1,
         "DnsQuery_A" | "DnsQuery_W" | "DnsQuery_UTF8" => 6,
         "DnsRecordListFree" | "DnsFree" => 2,
         "GetAdaptersAddresses" => 5,
@@ -67,10 +67,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ctx.shared.borrow_mut().nt6.ip_changes.insert(handle, (a[1], a[2]));
             let _ = memory.write_ptr(p(4), handle as u64);
             if p(3) != 0 {
-                // (context, row, type): no row for the initial one.
-                let _ = memory.call_guest_wide(a[1] as u32, &[a[2], 0, INITIAL_NOTIFICATION as u64]);
+                // The initial notification comes on another thread, as on
+                // Windows (a thread-pool thread), not inside this call.
+                // Firefox's callback takes a lock that its first thread may
+                // hold: made here, on a thread that cannot come off the CPU
+                // inside a callback, it waited for good for the first thread
+                // under it (#225).
+                let start = ctx.builtin_proc("OTW_IpChangeCallbacks");
+                if start == 0 || memory.create_thread(start, handle, 0x1_0000).is_none() {
+                    initial_notification(ctx, memory, handle);
+                }
             }
             NO_ERROR
+        }
+        // The thread a registration's initial notification is made on.
+        "OTW_IpChangeCallbacks" => {
+            initial_notification(ctx, memory, p(0));
+            0
         }
         "CancelMibChangeNotify2" => {
             if ctx.shared.borrow_mut().nt6.ip_changes.remove(&p(0)).is_none() {
@@ -382,6 +395,13 @@ fn address_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, query: &str, 
     next
 }
 
+/// Call registration `handle`'s callback for the initial state (context,
+/// no row, MibInitialNotification), unless it was cancelled meanwhile.
+fn initial_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
+    let Some((callback, context)) = ctx.shared.borrow().nt6.ip_changes.get(&handle).copied() else { return };
+    let _ = memory.call_guest_wide(callback as u32, &[context, 0, INITIAL_NOTIFICATION as u64]);
+}
+
 fn free_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, first: u32) {
     let mut record = first;
     for _ in 0..1024 {
@@ -413,6 +433,76 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "NotifyRouteChange2", &[AF_INET as u64, 0, 0x77, 0, 0x100]), ERROR_INVALID_PARAMETER);
         assert_eq!(call(&ctx, &mut memory, "CancelMibChangeNotify2", &[handle]), NO_ERROR);
         assert_eq!(call(&ctx, &mut memory, "CancelMibChangeNotify2", &[handle]), ERROR_INVALID_HANDLE);
+    }
+
+    /// A 64-bit process whose calls into its code, and new threads, are
+    /// noted rather than made.
+    struct Noting {
+        memory: super::super::testing::Sparse,
+        calls: Vec<(u32, Vec<u64>)>,
+        threads: Vec<(u32, u32)>,
+    }
+    impl GuestMemory for Noting {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            self.calls.push((func, args.to_vec()));
+            Some(0)
+        }
+        fn create_thread(&mut self, entry: u32, param: u32, _stack_size: u32) -> Option<u32> {
+            self.threads.push((entry, param));
+            Some(7)
+        }
+    }
+
+    fn noted(ctx: &ApiContext, memory: &mut Noting, name: &str, args: &[u64]) -> u64 {
+        super::super::call(ctx, memory, name, args).unwrap_or_else(|| panic!("{name} not handled")).wide.unwrap()
+    }
+
+    #[test]
+    fn the_initial_change_notification_comes_on_a_thread_of_its_own() {
+        // #225: Firefox registers with InitialNotification TRUE. Its
+        // callback, made inside the call, waited for a lock Firefox's first
+        // thread held under it. It is made on a new thread instead.
+        let (mut ctx, _) = x64();
+        ctx.builtin = std::rc::Rc::new([("OTW_IpChangeCallbacks".to_string(), 0x7000_0400)].into_iter().collect());
+        let mut memory = Noting { memory: super::super::testing::Sparse::new(8), calls: Vec::new(), threads: Vec::new() };
+        assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_UNSPEC as u64, 0x5000, 0x77, 1, 0x100]), NO_ERROR);
+        let handle = memory.read_u64(0x100).unwrap() as u32;
+        assert!(memory.calls.is_empty(), "not inside the call: {:x?}", memory.calls);
+        assert_eq!(memory.threads, vec![(0x7000_0400, handle)]);
+        // The thread makes it: (context, no row, MibInitialNotification).
+        assert_eq!(noted(&ctx, &mut memory, "OTW_IpChangeCallbacks", &[handle as u64]), 0);
+        assert_eq!(memory.calls, vec![(0x5000, vec![0x77, 0, INITIAL_NOTIFICATION as u64])]);
+        // Cancelled before its thread ran: nothing.
+        memory.calls.clear();
+        assert_eq!(noted(&ctx, &mut memory, "NotifyRouteChange2", &[AF_INET as u64, 0x6000, 0x88, 1, 0x100]), NO_ERROR);
+        let second = memory.read_u64(0x100).unwrap();
+        assert_eq!(noted(&ctx, &mut memory, "CancelMibChangeNotify2", &[second]), NO_ERROR);
+        assert_eq!(noted(&ctx, &mut memory, "OTW_IpChangeCallbacks", &[second]), 0);
+        assert!(memory.calls.is_empty());
+        // Without the initial notification, no thread.
+        assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_UNSPEC as u64, 0x5000, 0x77, 0, 0x100]), NO_ERROR);
+        assert_eq!(memory.threads.len(), 2);
+    }
+
+    #[test]
+    fn the_initial_change_notification_is_made_in_the_call_where_no_thread_can_start() {
+        // A runner that cannot start threads: made at once, as before.
+        let (ctx, _) = x64();
+        let mut memory = Noting { memory: super::super::testing::Sparse::new(8), calls: Vec::new(), threads: Vec::new() };
+        assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_UNSPEC as u64, 0x5000, 0x77, 1, 0x100]), NO_ERROR);
+        assert_eq!(memory.calls, vec![(0x5000, vec![0x77, 0, INITIAL_NOTIFICATION as u64])]);
     }
 
     #[test]
