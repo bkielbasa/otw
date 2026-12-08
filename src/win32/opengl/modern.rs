@@ -638,29 +638,54 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             // the same shaders each time it loops a clip, 10 ms each);
             // another is compiled without the process's lock (#214).
             let unit = cur(ctx, thread, |c, _| c.objects.shaders.get(&shader).map(|s| (s.stage(), s.source.clone()))).map(|(stage, source)| {
-                let unit = super::api::compiled_before(ctx, stage, &source).unwrap_or_else(|| {
-                    let unit = crate::win32::slow::rendering(ctx, || super::glsl::compile(stage, &source));
-                    super::api::remember_compiled(ctx, stage, source.clone(), unit.clone());
-                    unit
-                });
-                (source, unit)
-            });
-            cur(ctx, thread, |c, _| match c.objects.shaders.get_mut(&shader) {
-                Some(s) => {
-                    match unit {
-                        // (Its source changed meanwhile, on another thread.)
-                        Some((source, unit)) if source == s.source => s.compiled_as(unit),
-                        _ => s.compile(),
+                let (unit, fresh) = match super::api::compiled_before(ctx, stage, &source) {
+                    Some(unit) => (unit, false),
+                    None => {
+                        let unit = crate::win32::slow::rendering(ctx, || super::glsl::compile(stage, &source));
+                        super::api::remember_compiled(ctx, stage, source.clone(), unit.clone());
+                        (unit, true)
                     }
+                };
+                (source, unit, fresh)
+            });
+            let trace = cur(ctx, thread, |c, _| match c.objects.shaders.get_mut(&shader) {
+                Some(s) => {
+                    let fresh = match unit {
+                        // (Its source changed meanwhile, on another thread.)
+                        Some((source, unit, fresh)) if source == s.source => {
+                            s.compiled_as(unit);
+                            fresh
+                        }
+                        _ => {
+                            s.compile();
+                            true
+                        }
+                    };
+                    let mut lines = Vec::new();
                     if super::api::frames::trace() {
-                        eprintln!("[gl frames] shader {shader} (compiled: {}):\n{}", s.status, s.source);
+                        // Its source the first time only: the lines it
+                        // took on the serial port were most of the call.
+                        lines.push(if fresh {
+                            format!("[gl frames] shader {shader} (compiled: {}):\n{}", s.status, s.source)
+                        } else {
+                            format!("[gl frames] shader {shader} (compiled before: {})", s.status)
+                        });
                     }
                     if super::api::trace() && !s.status {
-                        eprintln!("[gl] shader {shader} did not compile: {}", s.log);
+                        lines.push(format!("[gl] shader {shader} did not compile: {}", s.log));
                     }
+                    lines
                 }
-                None => set_error(c, gl::GL_INVALID_VALUE),
+                None => {
+                    set_error(c, gl::GL_INVALID_VALUE);
+                    Vec::new()
+                }
             });
+            // Printed without the process's lock (a line on the bare-metal
+            // kernel's serial port takes about 3 ms).
+            if !trace.is_empty() {
+                crate::kernel::lock::released(|| trace.iter().for_each(|line| eprintln!("{line}")));
+            }
             0
         }
         "glDeleteShader" => {
