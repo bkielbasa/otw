@@ -897,6 +897,17 @@ fn take_surface(shared: &mut SharedState, key: SurfaceKey) -> Option<Surface> {
     }
 }
 
+/// Put back a surface `take_surface` took only to read it: as
+/// `put_surface`, without marking the windows changed.
+fn put_back_surface(shared: &mut SharedState, key: SurfaceKey, surface: Surface) {
+    match key {
+        SurfaceKey::Window(hwnd) => {
+            shared.gdi.surfaces.insert(hwnd, surface);
+        }
+        key => put_surface(shared, key, surface),
+    }
+}
+
 fn put_surface(shared: &mut SharedState, key: SurfaceKey, surface: Surface) {
     match key {
         SurfaceKey::Window(hwnd) => {
@@ -1368,6 +1379,31 @@ fn sync_in<M: GuestMemory + ?Sized>(memory: &mut M, shared: &mut SharedState, ha
             if let Some(bits) = memory.read_bytes(section.bits, info.image_size()) {
                 let lines = info.height.unsigned_abs() as usize;
                 decode_dib(&info, &bits, &mut bitmap.surface, 0, lines);
+            }
+        }
+    }
+}
+
+/// Refresh rows `top..bottom` (of the surface, top-down) of a DIB
+/// section's host surface from its guest bits: what a blit reads of it.
+/// Qt flushes a few rows of its window's backing store (a DIB section as
+/// large as the window) at a time; reading and decoding all of it for
+/// each flush held VLC's process lock 5 ms a BitBlt (#176).
+fn sync_in_rows<M: GuestMemory + ?Sized>(memory: &mut M, shared: &mut SharedState, handle: u32, top: i32, bottom: i32) {
+    if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) {
+        if let Some(section) = &bitmap.dib {
+            let info = dib_section_info(section);
+            let height = info.height.unsigned_abs() as i32;
+            let (top, bottom) = (top.clamp(0, height), bottom.clamp(0, height));
+            if top >= bottom {
+                return;
+            }
+            // DIB lines count from the bottom row in a bottom-up section.
+            let first = if info.height > 0 { height - bottom } else { top } as usize;
+            let lines = (bottom - top) as usize;
+            let stride = info.stride();
+            if let Some(bits) = memory.read_bytes(section.bits + (first * stride) as u32, lines * stride) {
+                decode_dib(&info, &bits, &mut bitmap.surface, first, lines);
             }
         }
     }
@@ -4255,29 +4291,41 @@ fn blit_dcs<M: GuestMemory + ?Sized>(
     if gfx::rop_uses_source(rop) && source_info.is_none() {
         return;
     }
-    for handle in [dst.dib, source_info.as_ref().and_then(|s| s.dib)]
-        .into_iter()
-        .flatten()
-    {
+    if let Some(handle) = dst.dib {
         sync_in(memory, shared, handle);
+    }
+    // Of a source that is another surface than the destination's, only
+    // the rows the blit reads.
+    if let Some(s) = source_info.as_ref() {
+        if let Some(handle) = s.dib.filter(|_| s.key != dst.key) {
+            let (_, sy) = s.ctx.pt(src.0, src.1);
+            let sh = s.ctx.attrs.scale_x(src.3);
+            sync_in_rows(memory, shared, handle, sy.min(sy + sh), sy.max(sy + sh));
+        } else if let Some(handle) = s.dib {
+            sync_in(memory, shared, handle);
+        }
     }
     let (x, y, w, h) = dest;
     let (dx, dy) = dst.ctx.pt(x, y);
     let (dw, dh) = (dst.ctx.attrs.scale_x(w), dst.ctx.attrs.scale_x(h));
-    // Source surface: clone when it is the destination surface.
-    let source_surface = source_info.as_ref().map(|s| {
-        let surface = match s.key {
-            SurfaceKey::Window(top) => shared.gdi.surfaces.get(&top).cloned(),
-            SurfaceKey::Bitmap(handle) => shared.gdi.bitmap_surface(handle).cloned(),
-            SurfaceKey::Screen => Some(shared.gdi.screen.clone()),
-        };
-        (surface.unwrap_or_else(|| Surface::new(0, 0, 24)), s)
-    });
     let Some(mut surface) = take_surface(shared, dst.key) else {
         return;
     };
+    // Source surface: a copy when it is the destination surface, else
+    // taken out for the blit and put back after it (a copy of a window's
+    // backing store, 8 MB at 1080p, for each BitBlt: #176).
+    let source_surface = source_info.as_ref().map(|s| {
+        let (surface, taken) = if s.key == dst.key {
+            (Some(surface.clone()), false)
+        } else {
+            let taken = take_surface(shared, s.key);
+            let was = taken.is_some();
+            (taken, was)
+        };
+        (surface.unwrap_or_else(|| Surface::new(0, 0, 24)), s, taken)
+    });
     let (src_surface, src_x, src_y, src_w, src_h, src_bk) = match &source_surface {
-        Some((surface, info)) => {
+        Some((surface, info, _)) => {
             let (sx, sy) = info.ctx.pt(src.0, src.1);
             let sw = info.ctx.attrs.scale_x(src.2);
             let sh = info.ctx.attrs.scale_x(src.3);
@@ -4300,6 +4348,9 @@ fn blit_dcs<M: GuestMemory + ?Sized>(
     };
     gfx::blit(&mut surface, &dst.clip, src_surface, &params);
     put_surface(shared, dst.key, surface);
+    if let Some((source, info, true)) = source_surface {
+        put_back_surface(shared, info.key, source);
+    }
     if let Some(handle) = dst.dib {
         sync_out(memory, shared, handle);
     }
@@ -4330,6 +4381,74 @@ mod tests {
         assert_eq!((at(1, 3), at(3, 3)), (8, 10));
         assert_eq!(at(0, 1), 0x0012_3456, "left of the frame");
         assert_eq!(at(1, 4), 0x0012_3456, "below the frame");
+    }
+
+    /// Memory that notes the longest read made of it.
+    struct Reads(crate::win32::nt6::testing::Sparse, usize);
+    impl GuestMemory for Reads {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.1 = self.1.max(len);
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+    }
+
+    fn gdi(ctx: &ApiContext, memory: &mut Reads, name: &str, args: &[u32]) -> u32 {
+        crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0)
+            .unwrap_or_else(|| panic!("{name} not handled"))
+            .value
+    }
+
+    #[test]
+    fn a_blit_from_a_dib_section_reads_only_the_rows_it_copies() {
+        // Qt flushes a few rows of its window-sized backing store (a DIB
+        // section) at a time: VLC's BitBlts read and decoded the whole
+        // 1080p section, and copied it, each time, 5 ms under the
+        // process's lock (#176). A 16x8 32-bit bottom-up section, rows 2
+        // and 3 copied to (1, 1) of a bitmap.
+        let ctx = ApiContext::default();
+        let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+        // BITMAPINFOHEADER at 0x1000: 16x8 (bottom-up), 32 bpp, BI_RGB.
+        let header: Vec<u8> = [40u32, 16, 8].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(0x1000, &header);
+        let source = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let section = gdi(&ctx, &mut memory, "CreateDIBSection", &[source, 0x1000, 0, 0x2000, 0, 0]);
+        assert_ne!(section, 0);
+        gdi(&ctx, &mut memory, "SelectObject", &[source, section]);
+        let bits = memory.read_bytes(0x2000, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap();
+        // Each pixel says where it is (top-down row y, column x), with an
+        // alpha byte that is not drawn.
+        for y in 0..8u32 {
+            let line = 7 - y;
+            let row: Vec<u8> = (0..16u32).flat_map(|x| (0xAA00_0000 | y << 8 | x).to_le_bytes()).collect();
+            memory.write_bytes(bits + line * 64, &row);
+        }
+        let target = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        // (Compatible with the section's DC: a colour bitmap.)
+        let bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[source, 8, 4]);
+        gdi(&ctx, &mut memory, "SelectObject", &[target, bitmap]);
+        gdi(&ctx, &mut memory, "PatBlt", &[target, 0, 0, 8, 4, 0x00FF_0062]);
+        memory.1 = 0;
+        assert_eq!(gdi(&ctx, &mut memory, "BitBlt", &[target, 1, 1, 5, 2, source, 3, 2, 0x00CC_0020]), 1);
+        assert!(memory.1 <= 2 * 64, "read {} bytes of the section for two rows", memory.1);
+        let pixel = |memory: &mut Reads, x: u32, y: u32| gdi(&ctx, memory, "GetPixel", &[target, x, y]);
+        // (GetPixel gives COLORREF: 0x00BBGGRR.)
+        assert_eq!(pixel(&mut memory, 1, 1), 0x0003_0200, "source (3, 2)");
+        assert_eq!(pixel(&mut memory, 5, 2), 0x0007_0300, "source (7, 3)");
+        assert_eq!(pixel(&mut memory, 0, 1), 0xFF_FFFF, "left of the copy");
+        assert_eq!(pixel(&mut memory, 6, 1), 0xFF_FFFF, "right of it");
+        assert_eq!(pixel(&mut memory, 1, 3), 0xFF_FFFF, "below it");
+        // The section itself is still whole for what reads all of it.
+        let whole = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let copy = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[source, 16, 8]);
+        gdi(&ctx, &mut memory, "SelectObject", &[whole, copy]);
+        gdi(&ctx, &mut memory, "BitBlt", &[whole, 0, 0, 16, 8, source, 0, 0, 0x00CC_0020]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[whole, 15, 7]), 0x000F_0700);
     }
 
     #[test]

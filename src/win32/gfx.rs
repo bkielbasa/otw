@@ -1038,6 +1038,30 @@ pub fn blit(
     };
     let dest_mono = dest_surface.is_mono();
     let region = clip.intersect_rect(&dest_n.intersect(&dest_surface.bounds()));
+    // A straight copy between colour surfaces (SRCCOPY, no stretch, no
+    // mirror: a program flushing its backing store into its window) goes
+    // by rows. Pixel by pixel through the raster operation, a 1080p
+    // window's BitBlt took milliseconds, under the process's lock (#176).
+    if let Some(src) = source.filter(|src| rop == 0xCC && !src.is_mono() && !dest_mono && sw == dw && sh == dh && !mirror_x && !mirror_y) {
+        let (offset_x, offset_y) = (sx0 - dest_n.left, sy0 - dest_n.top);
+        for band in &region.rects {
+            // (GDI clips the transfer to the source: no source, no change.)
+            let left = band.left.max(-offset_x);
+            let right = band.right.min(src.width - offset_x);
+            if left >= right {
+                continue;
+            }
+            let n = (right - left) as usize;
+            for y in band.top.max(-offset_y)..band.bottom.min(src.height - offset_y) {
+                let d = (y * dest_surface.width + left) as usize;
+                let s = ((y + offset_y) * src.width + left + offset_x) as usize;
+                for (to, from) in dest_surface.pixels[d..d + n].iter_mut().zip(&src.pixels[s..s + n]) {
+                    *to = from & 0xFF_FFFF;
+                }
+            }
+        }
+        return;
+    }
     let uses_source = rop_uses_source(rop);
     let uses_pattern = rop_uses_pattern(rop);
     for band in &region.rects {
@@ -1365,6 +1389,45 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn a_straight_copy_by_rows_matches_the_raster_operation() {
+        // SRCCOPY between colour surfaces goes by rows (#176): what it
+        // draws is what the pixel-by-pixel path draws (here through
+        // SRCAND over white, which comes to the same), inside the clip,
+        // only where there is source, without the alpha byte.
+        let mut source = Surface::new(5, 4, 32);
+        for (i, p) in source.pixels.iter_mut().enumerate() {
+            *p = 0xAB00_0000 | (i as u32 * 0x010203);
+        }
+        let clip = Region::from_rect(Rect::new(0, 0, 7, 6)).subtract_rect(&Rect::new(3, 2, 4, 3));
+        let draw = |rop: u8| {
+            let mut dest = Surface::new(8, 6, 24);
+            dest.pixels.fill(0xFF_FFFF);
+            let params = BlitParams {
+                // (2, 1)-(8, 6) from source (1, -1): its left column and
+                // top row, and what lies past its right edge, have none.
+                dest: Rect::new(2, 1, 8, 6),
+                src_x: 1,
+                src_y: -1,
+                src_width: 6,
+                src_height: 5,
+                rop,
+                fill: &Fill::Null,
+                origin: (0, 0),
+                dest_colors: MonoColors { foreground: 0, background: 0xFF_FFFF },
+                src_background: 0xFF_FFFF,
+            };
+            blit(&mut dest, &clip, Some(&source), &params);
+            dest.pixels
+        };
+        let copied = draw(0xCC);
+        assert_eq!(copied, draw(0x88));
+        assert_eq!(copied[2 * 8 + 2], source.pixels[1] & 0xFF_FFFF, "source (1, 0) at (2, 2)");
+        assert_eq!(copied[8 + 2], 0xFF_FFFF, "no source row above");
+        assert_eq!(copied[2 * 8 + 3], 0xFF_FFFF, "the clip's hole");
+        assert_eq!(copied[2 * 8 + 7], 0xFF_FFFF, "outside the clip");
+    }
 
     #[test]
     fn rop3_matches_named_codes() {
