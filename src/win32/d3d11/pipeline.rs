@@ -15,10 +15,11 @@ use std::{collections::HashMap, rc::Rc};
 use super::bc;
 use super::dxbc::{self, Bindings, Invocation, Lod, Shader};
 use super::format;
+pub use crate::win32::raster::texture::implicit_lod;
 use crate::win32::raster::{
     self,
-    texture::{sample_2d, Address, Sampler as RasterSampler},
-    Compare, Convention, Cull, Setup, Vertex, Viewport,
+    texture::{cube_face, sample_2d, Address, Sampler as RasterSampler},
+    Compare, Convention, Cull, Plane, Setup, Vertex, Viewport,
 };
 
 /// A texture's description and contents: each subresource (mip level,
@@ -354,47 +355,6 @@ struct Binds<'a> {
     /// Block-compressed subresources decoded so far in this draw:
     /// (resource, subresource) to RGBA texels.
     decoded: core::cell::RefCell<HashMap<(u32, usize), Rc<Vec<[f32; 4]>>>>,
-}
-
-/// The texture coordinate of a cube map direction: face and (u, v).
-fn cube_face(x: f32, y: f32, z: f32) -> (u32, f32, f32) {
-    let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
-    let (face, sc, tc, ma) = if ax >= ay && ax >= az {
-        if x >= 0.0 { (0, -z, -y, ax) } else { (1, z, -y, ax) }
-    } else if ay >= az {
-        if y >= 0.0 { (2, x, z, ay) } else { (3, x, -z, ay) }
-    } else if z >= 0.0 {
-        (4, x, -y, az)
-    } else {
-        (5, -x, -y, az)
-    };
-    let ma = if ma == 0.0 { 1.0 } else { ma };
-    (face, (sc / ma + 1.0) * 0.5, (tc / ma + 1.0) * 0.5)
-}
-
-/// The level of detail from a coordinate's screen-space derivatives,
-/// for a view of `dimension` (its SRV D3D11_SRV_DIMENSION) whose first
-/// level is `size` texels: log2 of the longer of the two footprints, in
-/// texels (-inf without derivatives).
-pub fn implicit_lod(dimension: u32, ddx: [f32; 4], ddy: [f32; 4], size: (u32, u32, u32), coord: [f32; 4]) -> f32 {
-    let (w, h, d) = (size.0 as f32, size.1 as f32, size.2 as f32);
-    let length = |v: [f32; 4]| -> f32 {
-        match dimension {
-            // 1D (array): u only.
-            2 | 3 => (v[0] * w).abs(),
-            // 3D: u, v and w.
-            8 => ((v[0] * w).powi(2) + (v[1] * h).powi(2) + (v[2] * d).powi(2)).sqrt(),
-            // Cube: the direction's change over the face (its coordinates
-            // are direction / major axis, halved).
-            9 | 10 => {
-                let major = coord[0].abs().max(coord[1].abs()).max(coord[2].abs()).max(f32::MIN_POSITIVE);
-                (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() * w / (2.0 * major)
-            }
-            _ => ((v[0] * w).powi(2) + (v[1] * h).powi(2)).sqrt(),
-        }
-    };
-    let rho = length(ddx).max(length(ddy));
-    if rho.is_nan() { 0.0 } else { rho.log2() }
 }
 
 /// Which levels a sample reads: the first and second level (relative to
@@ -787,71 +747,6 @@ fn strip_primitives(topology: u32, strip: &[Vertex], id: u32, out: &mut Vec<(Pri
             }
         }
         _ => {}
-    }
-}
-
-/// A triangle's interpolation anywhere on the screen (the values its
-/// neighbouring pixels would have, for derivatives): its vertices in
-/// homogeneous window coordinates, inverted. A pixel's barycentrics come
-/// as (x, y, 1) times the inverse, normalized: perspective-correct ones;
-/// weighted by each vertex's w, the screen-space ones.
-struct Plane<'a> {
-    inverse: [[f64; 3]; 3],
-    w: [f64; 3],
-    values: [&'a [f32]; 3],
-}
-
-fn invert3(m: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
-    let c = |r0: usize, r1: usize, c0: usize, c1: usize| m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0];
-    let cofactor = [
-        [c(1, 2, 1, 2), -c(1, 2, 0, 2), c(1, 2, 0, 1)],
-        [-c(0, 2, 1, 2), c(0, 2, 0, 2), -c(0, 2, 0, 1)],
-        [c(0, 1, 1, 2), -c(0, 1, 0, 2), c(0, 1, 0, 1)],
-    ];
-    let det = m[0][0] * cofactor[0][0] + m[0][1] * cofactor[0][1] + m[0][2] * cofactor[0][2];
-    if det == 0.0 || !det.is_finite() {
-        return None;
-    }
-    // The inverse is the transposed cofactors over the determinant.
-    Some(core::array::from_fn(|i| core::array::from_fn(|j| cofactor[j][i] / det)))
-}
-
-impl<'a> Plane<'a> {
-    fn new(viewport: &Viewport, vertices: [&'a Vertex; 3]) -> Option<Plane<'a>> {
-        let vp = viewport;
-        let (vx, vy, vw, vh) = (f64::from(vp.x), f64::from(vp.y), f64::from(vp.width), f64::from(vp.height));
-        let rows = vertices.map(|v| {
-            let [x, y, _, w] = v.position.map(f64::from);
-            [vx * w + (x + w) * 0.5 * vw, vy * w + (w - y) * 0.5 * vh, w]
-        });
-        Some(Plane { inverse: invert3(rows)?, w: vertices.map(|v| f64::from(v.position[3])), values: vertices.map(|v| v.values.as_slice()) })
-    }
-
-    /// The values at the centre of pixel (x, y): perspective-correct, in
-    /// screen space (`linear`), or the fragment's `own` (`flat`).
-    fn values_at(&self, x: i32, y: i32, flat: &[bool], linear: &[bool], own: &[f32], out: &mut Vec<f32>) {
-        let s = [f64::from(x) + 0.5, f64::from(y) + 0.5, 1.0];
-        let c: [f64; 3] = core::array::from_fn(|j| (0..3).map(|i| s[i] * self.inverse[i][j]).sum());
-        let sum: f64 = c.iter().sum();
-        out.clear();
-        if sum == 0.0 || !sum.is_finite() {
-            out.extend_from_slice(own);
-            return;
-        }
-        let perspective = c.map(|v| v / sum);
-        let weighted: [f64; 3] = core::array::from_fn(|i| perspective[i] * self.w[i]);
-        let total: f64 = weighted.iter().sum();
-        let screen = if total == 0.0 { perspective } else { weighted.map(|v| v / total) };
-        for (k, &mine) in own.iter().enumerate() {
-            let mix = |l: [f64; 3]| (0..3).map(|i| l[i] * f64::from(self.values[i].get(k).copied().unwrap_or(0.0))).sum::<f64>() as f32;
-            out.push(if flat.get(k).copied().unwrap_or(false) {
-                mine
-            } else if linear.get(k).copied().unwrap_or(false) {
-                mix(screen)
-            } else {
-                mix(perspective)
-            });
-        }
     }
 }
 

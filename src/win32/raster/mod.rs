@@ -593,6 +593,71 @@ impl Blend {
     }
 }
 
+/// A triangle's interpolation anywhere on the screen (the values its
+/// neighbouring pixels would have, for derivatives): its vertices in
+/// homogeneous window coordinates, inverted. A pixel's barycentrics come
+/// as (x, y, 1) times the inverse, normalized: perspective-correct ones;
+/// weighted by each vertex's w, the screen-space ones.
+pub struct Plane<'a> {
+    inverse: [[f64; 3]; 3],
+    w: [f64; 3],
+    values: [&'a [f32]; 3],
+}
+
+fn invert3(m: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
+    let c = |r0: usize, r1: usize, c0: usize, c1: usize| m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0];
+    let cofactor = [
+        [c(1, 2, 1, 2), -c(1, 2, 0, 2), c(1, 2, 0, 1)],
+        [-c(0, 2, 1, 2), c(0, 2, 0, 2), -c(0, 2, 0, 1)],
+        [c(0, 1, 1, 2), -c(0, 1, 0, 2), c(0, 1, 0, 1)],
+    ];
+    let det = m[0][0] * cofactor[0][0] + m[0][1] * cofactor[0][1] + m[0][2] * cofactor[0][2];
+    if det == 0.0 || !det.is_finite() {
+        return None;
+    }
+    // The inverse is the transposed cofactors over the determinant.
+    Some(core::array::from_fn(|i| core::array::from_fn(|j| cofactor[j][i] / det)))
+}
+
+impl<'a> Plane<'a> {
+    pub fn new(viewport: &Viewport, vertices: [&'a Vertex; 3]) -> Option<Plane<'a>> {
+        let vp = viewport;
+        let (vx, vy, vw, vh) = (f64::from(vp.x), f64::from(vp.y), f64::from(vp.width), f64::from(vp.height));
+        let rows = vertices.map(|v| {
+            let [x, y, _, w] = v.position.map(f64::from);
+            [vx * w + (x + w) * 0.5 * vw, vy * w + (w - y) * 0.5 * vh, w]
+        });
+        Some(Plane { inverse: invert3(rows)?, w: vertices.map(|v| f64::from(v.position[3])), values: vertices.map(|v| v.values.as_slice()) })
+    }
+
+    /// The values at the centre of pixel (x, y): perspective-correct, in
+    /// screen space (`linear`), or the fragment's `own` (`flat`).
+    pub fn values_at(&self, x: i32, y: i32, flat: &[bool], linear: &[bool], own: &[f32], out: &mut Vec<f32>) {
+        let s = [f64::from(x) + 0.5, f64::from(y) + 0.5, 1.0];
+        let c: [f64; 3] = core::array::from_fn(|j| (0..3).map(|i| s[i] * self.inverse[i][j]).sum());
+        let sum: f64 = c.iter().sum();
+        out.clear();
+        if sum == 0.0 || !sum.is_finite() {
+            out.extend_from_slice(own);
+            return;
+        }
+        let perspective = c.map(|v| v / sum);
+        let weighted: [f64; 3] = core::array::from_fn(|i| perspective[i] * self.w[i]);
+        let total: f64 = weighted.iter().sum();
+        let screen = if total == 0.0 { perspective } else { weighted.map(|v| v / total) };
+        for (k, &mine) in own.iter().enumerate() {
+            let mix = |l: [f64; 3]| (0..3).map(|i| l[i] * f64::from(self.values[i].get(k).copied().unwrap_or(0.0))).sum::<f64>() as f32;
+            out.push(if flat.get(k).copied().unwrap_or(false) {
+                mine
+            } else if linear.get(k).copied().unwrap_or(false) {
+                mix(screen)
+            } else {
+                mix(perspective)
+            });
+        }
+    }
+}
+
 /// A colour as 0xAARRGGBB, each channel clamped to [0, 1] and rounded.
 pub fn pack_argb(c: [f32; 4]) -> u32 {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;

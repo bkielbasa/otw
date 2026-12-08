@@ -114,3 +114,44 @@ pub fn sample_2d(sampler: &Sampler, width: i32, height: i32, u: f32, v: f32, fet
     }
     out
 }
+
+/// The texture coordinate of a cube map direction: face and (u, v).
+pub fn cube_face(x: f32, y: f32, z: f32) -> (u32, f32, f32) {
+    let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
+    let (face, sc, tc, ma) = if ax >= ay && ax >= az {
+        if x >= 0.0 { (0, -z, -y, ax) } else { (1, z, -y, ax) }
+    } else if ay >= az {
+        if y >= 0.0 { (2, x, z, ay) } else { (3, x, -z, ay) }
+    } else if z >= 0.0 {
+        (4, x, -y, az)
+    } else {
+        (5, -x, -y, az)
+    };
+    let ma = if ma == 0.0 { 1.0 } else { ma };
+    (face, (sc / ma + 1.0) * 0.5, (tc / ma + 1.0) * 0.5)
+}
+
+/// The level of detail from a coordinate's screen-space derivatives,
+/// for a view of `dimension` (its SRV D3D11_SRV_DIMENSION) whose first
+/// level is `size` texels: log2 of the longer of the two footprints, in
+/// texels (-inf without derivatives).
+pub fn implicit_lod(dimension: u32, ddx: [f32; 4], ddy: [f32; 4], size: (u32, u32, u32), coord: [f32; 4]) -> f32 {
+    let (w, h, d) = (size.0 as f32, size.1 as f32, size.2 as f32);
+    let length = |v: [f32; 4]| -> f32 {
+        match dimension {
+            // 1D (array): u only.
+            2 | 3 => (v[0] * w).abs(),
+            // 3D: u, v and w.
+            8 => ((v[0] * w).powi(2) + (v[1] * h).powi(2) + (v[2] * d).powi(2)).sqrt(),
+            // Cube: the direction's change over the face (its coordinates
+            // are direction / major axis, halved).
+            9 | 10 => {
+                let major = coord[0].abs().max(coord[1].abs()).max(coord[2].abs()).max(f32::MIN_POSITIVE);
+                (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() * w / (2.0 * major)
+            }
+            _ => ((v[0] * w).powi(2) + (v[1] * h).powi(2)).sqrt(),
+        }
+    };
+    let rho = length(ddx).max(length(ddy));
+    if rho.is_nan() { 0.0 } else { rho.log2() }
+}
