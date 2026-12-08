@@ -1624,6 +1624,11 @@ impl SystemCalls for ApiContext {
             if let Some(peb) = memory.read_u64(teb + 0x60).filter(|&p| p != 0 && p >> 32 == 0) {
                 let _ = memory.write_u64(peb as u32 + 0x10, u64::from(self.image_base));
             }
+        } else if let Some(peb) = memory.read_u32(teb + 0x30).filter(|&p| p != 0 && self.shared.borrow().needs_nt) {
+            // ImageBaseAddress at 8 in a 32-bit NT program's PEB: Firefox's
+            // launcher and sandbox broker read it in their child and check
+            // `MZ` there (#194). (Win95's KERNEL32 does not look there.)
+            let _ = memory.write_u32(peb + 8, self.image_base);
         }
         // NTDLL's exports and their stubs, before anything runs (they are
         // at the same places in every process, as Windows' are: a broker
@@ -2079,6 +2084,10 @@ const NT_FOR_32_BIT: &[&str] = &[
     "SetSecurityDescriptorGroup", "GetUserPreferredUILanguages", "GetThreadPreferredUILanguages",
     "GetUserDefaultPreferredUILanguages", "LCIDToLocaleName", "LocaleNameToLCID",
     "SHGetPropertyStoreFromParsingName", "SHStrDupW", "SHStrDupA",
+    // Another process's memory (`remote`; misc's Win95-era answer, "no
+    // other process", failed it with ERROR_NO_MORE_FILES): 32-bit
+    // Firefox's broker reads its child's PEB and headers (#194).
+    "ReadProcessMemory",
 ];
 
 /// NT 6 functions (`nt6`) for 32-bit programs too.

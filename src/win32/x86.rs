@@ -351,4 +351,34 @@ mod tests {
         assert_eq!(call32(&ctx, &mut m, "ntdll.dll", "memcpy", &[0x500, 0x400, 4]), (0x500, 0));
         assert_eq!(m.read_bytes(0x500, 4).unwrap(), b"otw!");
     }
+
+    #[test]
+    fn read_process_memory_reads_for_a_32_bit_caller() {
+        // Win95's answer (one process, nothing to read: ERROR_NO_MORE_FILES)
+        // stopped 32-bit Firefox's broker reading its child's PEB, and
+        // its GPU process failed to start with 0x80070012 (#194).
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        let mut m = Sparse::new(4);
+        m.write_bytes(0x300, b"MZ").unwrap();
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "ReadProcessMemory", &[u32::MAX, 0x300, 0x400, 2, 0x500]), (1, 5));
+        assert_eq!(m.read_bytes(0x400, 2).unwrap(), b"MZ");
+        assert_eq!(m.read_u32(0x500), Some(2));
+    }
+
+    #[test]
+    fn a_32_bit_nt_programs_peb_names_its_image() {
+        // 32-bit Firefox's broker reads ImageBaseAddress (PEB + 8) in its
+        // child and checks `MZ` there before it intercepts anything (#194).
+        let mut ctx = ApiContext::default();
+        ctx.image_base = 0x40_0000;
+        ctx.shared.borrow_mut().needs_nt = true;
+        ctx.shared.borrow_mut().pid = 0x7F00_0194;
+        let mut m = Sparse::new(4);
+        let peb = 0x7FFE_A000;
+        m.write_u32(crate::kernel::layout::TIB_BASE + 0x30, peb).unwrap();
+        assert_eq!(SystemCalls::starting(&ctx, &mut m), None);
+        crate::win32::remote::close(0x7F00_0194);
+        assert_eq!(m.read_u32(peb + 8), Some(0x40_0000));
+    }
 }
