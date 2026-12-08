@@ -42,6 +42,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtQueryAttributesFile" | "NtQueryFullAttributesFile" => 2,
         "NtMapViewOfSection" => 10,
         "NtUnmapViewOfSection" => 2,
+        // KERNELBASE's (Windows 10 1703 and later): a view in any process.
+        "MapViewOfFileNuma2" => 8,
+        "MapViewOfFile2" => 7,
+        "UnmapViewOfFile2" => 3,
         "NtDuplicateObject" => 7,
         "NtSignalAndWaitForSingleObject" | "SignalObjectAndWait" => 4,
         _ => return None,
@@ -56,7 +60,10 @@ pub fn status_of(error: u32) -> u32 {
         3 => STATUS_OBJECT_PATH_NOT_FOUND,
         5 => STATUS_ACCESS_DENIED,
         32 => STATUS_SHARING_VIOLATION,
+        6 => STATUS_INVALID_HANDLE,
+        8 => 0xC000_0017, // STATUS_NO_MEMORY
         80 | 183 => STATUS_OBJECT_NAME_COLLISION,
+        487 => 0xC000_0018, // STATUS_CONFLICTING_ADDRESSES
         123 => STATUS_OBJECT_NAME_INVALID,
         _ => STATUS_INVALID_PARAMETER,
     }
@@ -163,6 +170,82 @@ fn write_io_status(memory: &mut dyn GuestMemory, at: u32, status: u32, informati
     }
 }
 
+const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
+const STATUS_NOT_MAPPED_VIEW: u32 = 0xC000_0019;
+
+/// The process a view is mapped in or unmapped from: None for the
+/// caller's own (the current-process pseudo handle, or a handle to
+/// itself), else the other process's id; STATUS_INVALID_HANDLE for a
+/// handle that names no process.
+fn view_process(ctx: &ApiContext, handle: u32) -> Result<Option<u32>, u32> {
+    if handle == u32::MAX {
+        return Ok(None);
+    }
+    let me = ctx.shared.borrow().pid;
+    match crate::win32::sync::process_id(ctx, handle) {
+        Some(pid) if pid == me => Ok(None),
+        Some(pid) => Ok(Some(pid)),
+        None => Err(STATUS_INVALID_HANDLE),
+    }
+}
+
+/// MapViewOfFile's access for a view's page protection: writable for the
+/// read/write protections (PAGE_READWRITE, PAGE_WRITECOPY and their
+/// executable forms), read-only otherwise.
+fn view_access(protect: u32) -> u32 {
+    let writable = protect & (0x04 | 0x08 | 0x40 | 0x80) != 0;
+    if writable { 0x2 | 0x4 } else { 0x4 }
+}
+
+/// Map a view of `section` (one of this process's handles) here, at
+/// `wanted` if not 0: (its address, its size), or the Win32 error.
+pub fn map_here(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    section: u32,
+    protect: u32,
+    offset: u64,
+    size: u64,
+    wanted: u64,
+) -> Result<(u64, u64), u32> {
+    if wanted >> 32 != 0 || size >> 32 != 0 {
+        return Err(87); // ERROR_INVALID_PARAMETER
+    }
+    let args = [section, view_access(protect), (offset >> 32) as u32, offset as u32, size as u32, wanted as u32];
+    let view = kernel(ctx, memory, "MapViewOfFileEx", &args);
+    if view == 0 {
+        let error = ctx.shared.borrow().last_error;
+        return Err(if error == 0 { 87 } else { error });
+    }
+    if size != 0 {
+        return Ok((u64::from(view), (size + 0xFFF) & !0xFFF));
+    }
+    // The rest of the section, in whole pages: a section processes share
+    // knows its size.
+    let me = ctx.shared.borrow().pid;
+    let shared = crate::win32::kobj::with(|k| match k.get(me, section) {
+        Some(crate::win32::kobj::Object::Section { size, .. } | crate::win32::kobj::Object::ReservedSection { size, .. }) => Some(*size),
+        _ => None,
+    });
+    if let Some(total) = shared {
+        return Ok((u64::from(view), (total.saturating_sub(offset) + 0xFFF) & !0xFFF));
+    }
+    // Another (a file's): as big as its view is.
+    let mut length = 0;
+    let info = ctx.shared.borrow_mut().heap.alloc(48).unwrap_or(0);
+    let mbi = 6 * memory.ptr_size() + 12;
+    if info != 0 && win32(ctx, memory, "VirtualQuery", &[view, info, mbi]) != 0 {
+        length = memory.read_ptr(info + 3 * memory.ptr_size()).unwrap_or(0);
+    }
+    free(ctx, info);
+    Ok((u64::from(view), length))
+}
+
+/// Unmap the view at `view` here.
+pub fn unmap_here(ctx: &ApiContext, memory: &mut dyn GuestMemory, view: u32) -> bool {
+    kernel(ctx, memory, "UnmapViewOfFile", &[view]) != 0
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
@@ -251,39 +334,79 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (section, process, &base, zero bits, commit size, &offset, &view
         // size, inherit, allocation type, protection): MapViewOfFile, in
-        // this process (a sandbox's target maps its IPC memory so).
+        // this process (a sandbox's target maps its IPC memory so) or in
+        // another (Firefox's launcher shares its trampolines with the
+        // browser process it starts so, #208).
         "NtMapViewOfSection" => {
-            if p(1) != u32::MAX {
-                return done(STATUS_INVALID_PARAMETER);
-            }
+            let target = match view_process(ctx, p(1)) {
+                Ok(target) => target,
+                Err(status) => return done(status),
+            };
             let offset = if p(5) != 0 { memory.read_u64(p(5)).unwrap_or(0) } else { 0 };
             let size = if p(6) != 0 { memory.read_ptr(p(6)).unwrap_or(0) } else { 0 };
-            let writable = p(9) & (0x04 | 0x08 | 0x40 | 0x80) != 0;
-            let access = if writable { 0x2 | 0x4 } else { 0x4 };
-            let wanted = memory.read_ptr(p(2)).unwrap_or(0) as u32;
-            let view = kernel(ctx, memory, "MapViewOfFileEx", &[p(0), access, (offset >> 32) as u32, offset as u32, size as u32, wanted]);
-            if view == 0 {
-                return done(status_of(ctx.shared.borrow().last_error));
-            }
-            let _ = memory.write_ptr(p(2), u64::from(view));
-            if p(6) != 0 && size == 0 {
-                // The whole section: as big as its view is.
-                let info = ctx.shared.borrow_mut().heap.alloc(48).unwrap_or(0);
-                let mbi = 6 * memory.ptr_size() + 12;
-                if win32(ctx, memory, "VirtualQuery", &[view, info, mbi]) != 0 {
-                    let region = memory.read_ptr(info + 3 * memory.ptr_size()).unwrap_or(0);
-                    let _ = memory.write_ptr(p(6), region);
+            let wanted = memory.read_ptr(p(2)).unwrap_or(0);
+            let mapped = match target {
+                None => map_here(ctx, memory, p(0), p(9), offset, size, wanted),
+                Some(pid) => crate::win32::remote::map_view(ctx, p(0), pid, p(9), offset, size, wanted),
+            };
+            match mapped {
+                Ok((view, length)) => {
+                    let _ = memory.write_ptr(p(2), view);
+                    if p(6) != 0 {
+                        // The view's size, in whole pages (the rest of the section for 0).
+                        let _ = memory.write_ptr(p(6), length);
+                    }
+                    done(0)
                 }
-                free(ctx, info);
+                Err(error) => done(status_of(error)),
             }
-            done(0)
         }
         "NtUnmapViewOfSection" => {
-            if p(0) != u32::MAX {
-                return done(STATUS_INVALID_PARAMETER);
+            let target = match view_process(ctx, p(0)) {
+                Ok(target) => target,
+                Err(status) => return done(status),
+            };
+            let unmapped = match target {
+                None => unmap_here(ctx, memory, p(1)),
+                Some(pid) => crate::win32::remote::unmap_view(pid, arg(1)),
+            };
+            done(if unmapped { 0 } else { STATUS_NOT_MAPPED_VIEW })
+        }
+        // (section, process, offset, base, size, allocation type,
+        // protection[, preferred node]): NtMapViewOfSection's, with the
+        // address of the view or NULL and the last error.
+        "MapViewOfFileNuma2" | "MapViewOfFile2" => {
+            let fail = |code: u32| {
+                ctx.shared.borrow_mut().last_error = code;
+                Some(ApiOutcome::wide(0, count))
+            };
+            let target = match view_process(ctx, p(1)) {
+                Ok(target) => target,
+                Err(_) => return fail(6), // ERROR_INVALID_HANDLE
+            };
+            let mapped = match target {
+                None => map_here(ctx, memory, p(0), p(6), arg(2), arg(4), arg(3)),
+                Some(pid) => crate::win32::remote::map_view(ctx, p(0), pid, p(6), arg(2), arg(4), arg(3)),
+            };
+            match mapped {
+                Ok((view, _)) => {
+                    ctx.shared.borrow_mut().last_error = 0;
+                    Some(ApiOutcome::wide(view, count))
+                }
+                Err(error) => fail(error),
             }
-            let unmapped = kernel(ctx, memory, "UnmapViewOfFile", &[p(1)]) != 0;
-            done(if unmapped { 0 } else { 0xC000_0019 }) // STATUS_NOT_MAPPED_VIEW
+        }
+        // (process, base, flags): BOOL.
+        "UnmapViewOfFile2" => {
+            let unmapped = match view_process(ctx, p(0)) {
+                Ok(None) => unmap_here(ctx, memory, p(1)),
+                Ok(Some(pid)) => crate::win32::remote::unmap_view(pid, arg(1)),
+                Err(_) => false,
+            };
+            if !unmapped {
+                ctx.shared.borrow_mut().last_error = 487; // ERROR_INVALID_ADDRESS
+            }
+            Some(ApiOutcome::wide(u64::from(unmapped), count))
         }
         // (source process, handle, target process, &new, access,
         // attributes, options): DuplicateHandle.

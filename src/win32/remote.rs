@@ -37,6 +37,13 @@ pub enum Request {
     Query { address: u64 },
     /// Its PEB's address (NtQueryInformationProcess).
     Peb,
+    /// Map a view of a section there (NtMapViewOfSection, #208): its
+    /// handle to the section (given to it for the request), the view's
+    /// page protection, offset, size (0: the rest of the section) and
+    /// address (0: anywhere). The answer is the view's address and size.
+    MapView { section: u32, protect: u32, offset: u64, size: u64, address: u64 },
+    /// Unmap the view at `address` there (NtUnmapViewOfSection).
+    UnmapView { address: u64 },
 }
 
 /// The answer.
@@ -133,7 +140,7 @@ pub fn ask(pid: u32, request: Request) -> Option<Reply> {
 
 /// Serve what other processes asked of this one (`ctx` and `memory` are
 /// its own).
-pub fn serve<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     if WAITING.load(Ordering::Relaxed) == 0 {
         return;
     }
@@ -156,12 +163,12 @@ pub fn serve<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
     }
 }
 
-fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> u32 {
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
 }
 
 /// Do one request, here.
-pub fn perform<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, request: Request) -> Reply {
+pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request) -> Reply {
     const PARTIAL_COPY: u32 = 299;
     match request {
         Request::Read { address, size } => match memory.read_bytes(address as u32, size as usize) {
@@ -218,7 +225,63 @@ pub fn perform<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, reques
             let peb = if memory.ptr_size() == 8 { memory.read_u64(teb + 0x60).unwrap_or(0) } else { u64::from(memory.read_u32(teb + 0x30).unwrap_or(0)) };
             Reply::Value(peb)
         }
+        Request::MapView { section, protect, offset, size, address } => {
+            match crate::win32::ntfile::map_here(ctx, memory, section, protect, offset, size, address) {
+                Ok((view, length)) => {
+                    let mut bytes = view.to_le_bytes().to_vec();
+                    bytes.extend_from_slice(&length.to_le_bytes());
+                    Reply::Bytes(bytes)
+                }
+                Err(code) => Reply::Failed(code),
+            }
+        }
+        Request::UnmapView { address } => {
+            if address >> 32 == 0 && crate::win32::ntfile::unmap_here(ctx, memory, address as u32) {
+                Reply::Value(1)
+            } else {
+                Reply::Failed(487) // ERROR_INVALID_ADDRESS
+            }
+        }
     }
+}
+
+/// Map a view of `section`, one of the caller's handles, in process
+/// `pid` (NtMapViewOfSection with another process's handle, #208): the
+/// process gets a handle of its own to the section for as long as it
+/// takes to map it (the view keeps the section's memory, as on Windows),
+/// and maps it as NtMapViewOfSection would there. (The view's address and
+/// size), or the Win32 error.
+pub fn map_view(ctx: &ApiContext, section: u32, pid: u32, protect: u32, offset: u64, size: u64, address: u64) -> Result<(u64, u64), u32> {
+    let me = ctx.shared.borrow().pid;
+    // Only the sections processes share (`ipc`'s, in the paging file)
+    // can be mapped in another.
+    let shared = kobj::with(|k| matches!(k.get(me, section), Some(kobj::Object::Section { .. } | kobj::Object::ReservedSection { .. })));
+    if !shared {
+        return Err(6); // ERROR_INVALID_HANDLE
+    }
+    let theirs = kobj::with(|k| k.duplicate(me, section, pid, None)).ok_or(6u32)?;
+    let reply = ask(pid, Request::MapView { section: theirs, protect, offset, size, address });
+    kobj::with(|k| k.close(pid, theirs));
+    if std::env::var_os("OTW_TRACE_REMOTE").is_some() {
+        eprintln!("[remote] NtMapViewOfSection {section:#x} in {pid:#x} at {address:#x}: {reply:x?}");
+    }
+    match reply {
+        Some(Reply::Bytes(bytes)) if bytes.len() == 16 => {
+            let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap_or([0; 8]));
+            Ok((word(0), word(8)))
+        }
+        Some(Reply::Failed(code)) => Err(code),
+        _ => Err(299), // ERROR_PARTIAL_COPY: it did not answer
+    }
+}
+
+/// Unmap the view at `address` in process `pid`.
+pub fn unmap_view(pid: u32, address: u64) -> bool {
+    let reply = ask(pid, Request::UnmapView { address });
+    if std::env::var_os("OTW_TRACE_REMOTE").is_some() {
+        eprintln!("[remote] NtUnmapViewOfSection in {pid:#x} at {address:#x}: {reply:x?}");
+    }
+    matches!(reply, Some(Reply::Value(_)))
 }
 
 /// Whether `pid` can be asked now.

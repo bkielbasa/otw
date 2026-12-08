@@ -43,6 +43,8 @@ fn joined(name: &str) -> &'static [usize] {
     match name {
         "EventWrite" | "EventUnregister" | "EventSetInformation" | "EventWriteTransfer" | "EventWriteEx"
         | "EventEnabled" | "EventProviderEnabled" => &[0],
+        // The view's offset in the section (a ULONG64).
+        "MapViewOfFileNuma2" | "MapViewOfFile2" => &[2],
         _ => &[],
     }
 }

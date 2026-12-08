@@ -1378,4 +1378,153 @@ mod tests {
         let outcome = call(&ctx, &mut memory, "WaitNamedPipeA", &[0x200, 0]).unwrap();
         assert_eq!(outcome.wide.unwrap_or(outcome.value as u64), 0);
     }
+
+    /// A process of its own (`pid`, 32-bit if `narrow`) on a thread of
+    /// its own, doing what others ask of its memory (`remote`) until the
+    /// flag is set, as a process created suspended does.
+    fn serving_process(pid: u32, narrow: bool) -> (std::sync::Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let (ready, started) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().pid = pid;
+            ctx.shared.borrow_mut().x64 = !narrow;
+            let mut m = Views { narrow, ..Views::default() };
+            crate::win32::remote::open(pid);
+            let _ = ready.send(());
+            while !flag.load(Ordering::Relaxed) {
+                crate::win32::remote::serve(&ctx, &mut m);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            crate::win32::remote::close(pid);
+        });
+        started.recv().unwrap();
+        (stop, thread)
+    }
+
+    fn stop_serving(process: (std::sync::Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>)) {
+        process.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        process.1.join().unwrap();
+    }
+
+    #[test]
+    fn nt_map_view_of_section_maps_the_view_in_another_process() {
+        // Firefox's launcher (#208): a 64 KiB SEC_RESERVE section mapped
+        // here to write its trampolines, and in the browser process it
+        // started suspended to run them (NtMapViewOfSection with the
+        // child's handle, ViewUnmap, PAGE_EXECUTE_READ).
+        const LAUNCHER: u32 = 0x7B10;
+        const BROWSER: u32 = 0x7B14;
+        let browser = serving_process(BROWSER, false);
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = LAUNCHER;
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = Views::default();
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        let section = wide(call(&ctx, &mut m, "CreateFileMappingW", &[u64::MAX, 0, 0x0400_0040, 0, 0x1_0000, 0]));
+        assert_ne!(section, 0);
+        let mine = wide(call(&ctx, &mut m, "MapViewOfFile", &[section, 2, 0, 0, 0])) as u32;
+        assert_ne!(mine, 0);
+        m.write_bytes(mine + 0x10, b"trampoline").unwrap();
+        let process = crate::win32::sync::open_process(&ctx, BROWSER) as u64;
+        let (base, offset, size) = (0x300u32, 0x308u32, 0x310u32);
+        m.write_bytes(base, &[0; 24]).unwrap();
+        let nt = |ctx: &ApiContext, m: &mut Views, name: &str, args: &[u64]| wide(crate::win32::nt::call(ctx, m, name, args)) as u32;
+        let status = nt(&ctx, &mut m, "NtMapViewOfSection", &[section, process, base as u64, 0, 0, offset as u64, size as u64, 2, 0, 0x20]);
+        assert_eq!(status, 0);
+        let view = m.read_u64(base).unwrap();
+        assert_ne!(view, 0);
+        assert_eq!(m.read_u64(size).unwrap(), 0x1_0000, "the whole section");
+        // The same memory: what the launcher wrote, the browser reads, and
+        // the other way round.
+        assert_eq!(nt(&ctx, &mut m, "NtReadVirtualMemory", &[process, view + 0x10, 0x400, 10, 0]), 0);
+        assert_eq!(m.read_bytes(0x400, 10).unwrap(), b"trampoline");
+        m.write_bytes(0x500, b"hook").unwrap();
+        assert_eq!(nt(&ctx, &mut m, "NtWriteVirtualMemory", &[process, view + 0x40, 0x500, 4, 0]), 0);
+        assert_eq!(m.read_bytes(mine + 0x40, 4).unwrap(), b"hook");
+        // The handle the browser was given for the mapping is gone again.
+        assert!(!kobj::with(|k| k.handles_of(BROWSER).into_iter().any(|h| matches!(k.get(BROWSER, h), Some(Object::ReservedSection { .. })))));
+        // Unmapped there; a second time, there is no such view.
+        assert_eq!(nt(&ctx, &mut m, "NtUnmapViewOfSection", &[process, view]), 0);
+        assert_eq!(nt(&ctx, &mut m, "NtUnmapViewOfSection", &[process, view]), 0xC000_0019);
+        // A handle that names no process.
+        assert_eq!(nt(&ctx, &mut m, "NtMapViewOfSection", &[section, 0x1234, base as u64, 0, 0, 0, 0, 2, 0, 0x20]), 0xC000_0008);
+        stop_serving(browser);
+        // The launcher's own view is still there.
+        assert_eq!(m.read_bytes(mine + 0x10, 10).unwrap(), b"trampoline");
+    }
+
+    #[test]
+    fn map_view_of_file_numa2_from_a_32_bit_launcher_maps_in_the_other_process() {
+        // mozglue's out-of-process interceptor takes KERNELBASE's
+        // MapViewOfFileNuma2 when it is there (#208). From 32-bit code
+        // the offset (a ULONG64) takes two stack slots: nine in all.
+        const LAUNCHER: u32 = 0x7B20;
+        const BROWSER: u32 = 0x7B24;
+        let browser = serving_process(BROWSER, true);
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = LAUNCHER;
+        let mut m = Views { narrow: true, ..Views::default() };
+        let call32 = |m: &mut Views, dll: &str, name: &str, args: &[u32]| {
+            use crate::kernel::syscall::{Args, SystemCalls};
+            let import = crate::kernel::pe::ImportName::ByName(name.into());
+            assert_eq!(SystemCalls::arg_count(&ctx, dll, &import), Some(args.len()), "{name}'s slots");
+            let outcome = SystemCalls::call(&ctx, m, dll, &import, &Args::narrow(args), 0).unwrap();
+            assert_eq!(outcome.arg_count, args.len(), "{name} removes its slots");
+            outcome.value
+        };
+        let section = call32(&mut m, "kernel32.dll", "CreateFileMappingW", &[u32::MAX, 0, 0x0400_0040, 0, 0x2_0000, 0]);
+        assert_ne!(section, 0);
+        let mine = call32(&mut m, "kernel32.dll", "MapViewOfFile", &[section, 2, 0, 0, 0]);
+        m.write_bytes(mine + 0x1_0000, b"second piece").unwrap();
+        let process = crate::win32::sync::open_process(&ctx, BROWSER);
+        // (section, process, offset low, offset high, base, size, type,
+        // protection, node): the second 64 KiB of the section.
+        let view = call32(&mut m, "KERNELBASE.dll", "MapViewOfFileNuma2", &[section, process, 0x1_0000, 0, 0, 0x1_0000, 0, 0x20, u32::MAX]);
+        assert_ne!(view, 0, "error {}", ctx.shared.borrow().last_error);
+        assert_eq!(view % 0x1_0000, 0);
+        assert_eq!(call32(&mut m, "kernel32.dll", "ReadProcessMemory", &[process, view, 0x600, 12, 0]), 1);
+        assert_eq!(m.read_bytes(0x600, 12).unwrap(), b"second piece");
+        // UnmapViewOfFile2(process, base, flags).
+        assert_eq!(call32(&mut m, "KERNELBASE.dll", "UnmapViewOfFile2", &[process, view, 0]), 1);
+        assert_eq!(call32(&mut m, "KERNELBASE.dll", "UnmapViewOfFile2", &[process, view, 0]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 487);
+        stop_serving(browser);
+    }
+
+    #[test]
+    fn map_view_of_file_numa2_maps_here_for_the_current_process() {
+        // A 64-bit caller, the current-process pseudo handle: the view is
+        // the caller's own, unmapped again with UnmapViewOfFile2.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = 0x7B30;
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = Views::default();
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        assert_eq!(crate::win32::x64::arg_count(&ctx, "KERNELBASE.dll", &crate::kernel::pe::ImportName::ByName("MapViewOfFileNuma2".into())), Some(8));
+        let section = wide(call(&ctx, &mut m, "CreateFileMappingW", &[u64::MAX, 0, 4, 0, 0x1000, 0]));
+        let view = wide(crate::win32::nt::call(&ctx, &mut m, "MapViewOfFileNuma2", &[section, u64::MAX, 0, 0, 0, 0, 4, u64::from(u32::MAX)]));
+        assert_ne!(view, 0);
+        let again = wide(call(&ctx, &mut m, "MapViewOfFile", &[section, 6, 0, 0, 0]));
+        m.write_bytes(view as u32, b"here").unwrap();
+        assert_eq!(m.read_bytes(again as u32, 4).unwrap(), b"here");
+        assert_eq!(wide(crate::win32::nt::call(&ctx, &mut m, "UnmapViewOfFile2", &[u64::MAX, view, 0])), 1);
+        assert!(!m.views.contains_key(&(view as u32)));
+        // Not a section that processes share: ERROR_INVALID_HANDLE, NULL.
+        let other = crate::win32::sync::open_process(&ctx, 0x7B34) as u64;
+        assert_eq!(wide(crate::win32::nt::call(&ctx, &mut m, "MapViewOfFileNuma2", &[0x4242, other, 0, 0, 0, 0, 4, 0])), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 6);
+    }
+
+    #[test]
+    fn kernelbase_has_map_view_of_file_numa2_and_kernel32_does_not() {
+        // mozglue looks for MapViewOfFileNuma2 and UnmapViewOfFile2 in
+        // KERNELBASE (#208); Windows' KERNEL32 does not export them.
+        for name in ["MapViewOfFileNuma2", "UnmapViewOfFile2"] {
+            assert!(crate::win32::kernel32::exports("KERNELBASE.dll", name));
+            assert!(!crate::win32::kernel32::exports("KERNEL32.dll", name));
+        }
+    }
 }
