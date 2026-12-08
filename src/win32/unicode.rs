@@ -274,7 +274,7 @@ fn plan(name: &str) -> Option<Plan> {
         "SetFileAttributesW" => Wrap("SetFileAttributesA", &[In(0)]),
         "RemoveDirectoryW" => Wrap("RemoveDirectoryA", &[In(0)]),
         "FindResourceExW" | "GetFullPathNameW" | "FindFirstFileW" | "FindNextFileW" | "GetFileAttributesExW"
-        | "GetModuleHandleExW" => Native(match name {
+        | "GetModuleHandleExW" | "GetModuleHandleExA" => Native(match name {
             "GetFullPathNameW" | "FindResourceExW" => 4,
             "FindFirstFileW" | "FindNextFileW" => 2,
             _ => 3,
@@ -1031,7 +1031,8 @@ fn native<M: GuestMemory + ?Sized>(
                 }
             }
         }
-        "GetModuleHandleExW" => {
+        // ANGLE (libGLESv2.dll) finds its own module with the A form.
+        "GetModuleHandleExW" | "GetModuleHandleExA" => {
             // GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: the module holding an address.
             let module = if args[0] & 4 != 0 {
                 let address = args[1];
@@ -1042,7 +1043,7 @@ fn native<M: GuestMemory + ?Sized>(
                     .map(|(base, _)| base)
                     .unwrap_or(ctx.image_base)
             } else {
-                let module = ansi_arg(ctx, memory, &mut temps, args[1]);
+                let module = if name == "GetModuleHandleExA" { args[1] } else { ansi_arg(ctx, memory, &mut temps, args[1]) };
                 call_a(ctx, memory, dll, "GetModuleHandleA", &[module], caller)
             };
             let _ = memory.write_ptr(args[2], u64::from(module));

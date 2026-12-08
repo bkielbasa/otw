@@ -1946,6 +1946,12 @@ mod tests {
         assert_eq!(dispatch(&ctx, &mut memory, "GetModuleHandleA", &[0x100]).unwrap().value, 0x5001_0000);
         let _ = memory.write_bytes(0x100, b"C:\\x\\hostpolicy.dll\0");
         assert_eq!(dispatch(&ctx, &mut memory, "GetModuleHandleA", &[0x100]).unwrap().value, 0);
+
+        // ANGLE finds its own module by an address in it, through the A
+        // form (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS).
+        let found = crate::win32::unicode::dispatch(&ctx, &mut memory, "kernel32.dll", "GetModuleHandleExA", &[4, 0x5001_0040, 0x200], 0);
+        assert_eq!(found.unwrap().value, 1);
+        assert_eq!(memory.read_u32(0x200), Some(0x5001_0000));
     }
 
     #[test]
