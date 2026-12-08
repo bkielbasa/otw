@@ -126,11 +126,15 @@ pub mod op {
     pub const EMIT_STREAM: u16 = 117;
     pub const CUT_STREAM: u16 = 118;
     pub const EMITTHENCUT_STREAM: u16 = 119;
+    pub const INTERFACE_CALL: u16 = 120;
     pub const BUFINFO: u16 = 121;
     pub const DERIV_RTX_COARSE: u16 = 122;
     pub const DERIV_RTX_FINE: u16 = 123;
     pub const DERIV_RTY_COARSE: u16 = 124;
     pub const DERIV_RTY_FINE: u16 = 125;
+    pub const GATHER4_C: u16 = 126;
+    pub const GATHER4_PO: u16 = 127;
+    pub const GATHER4_PO_C: u16 = 128;
     pub const RCP: u16 = 129;
     pub const F32TOF16: u16 = 130;
     pub const F16TOF32: u16 = 131;
@@ -146,6 +150,9 @@ pub mod op {
     pub const BFREV: u16 = 141;
     pub const SWAPC: u16 = 142;
     pub const DCL_STREAM: u16 = 143;
+    pub const DCL_FUNCTION_BODY: u16 = 144;
+    pub const DCL_FUNCTION_TABLE: u16 = 145;
+    pub const DCL_INTERFACE: u16 = 146;
     pub const DCL_INPUT_CONTROL_POINT_COUNT: u16 = 147;
     pub const DCL_OUTPUT_CONTROL_POINT_COUNT: u16 = 148;
     pub const DCL_TESS_DOMAIN: u16 = 149;
@@ -190,14 +197,35 @@ pub mod op {
     pub const IMM_ATOMIC_UMAX: u16 = 188;
     pub const IMM_ATOMIC_UMIN: u16 = 189;
     pub const SYNC: u16 = 190;
+    pub const DADD: u16 = 191;
+    pub const DMAX: u16 = 192;
+    pub const DMIN: u16 = 193;
+    pub const DMUL: u16 = 194;
+    pub const DEQ: u16 = 195;
+    pub const DGE: u16 = 196;
+    pub const DLT: u16 = 197;
+    pub const DNE: u16 = 198;
+    pub const DMOV: u16 = 199;
+    pub const DMOVC: u16 = 200;
+    pub const DTOF: u16 = 201;
+    pub const FTOD: u16 = 202;
     pub const EVAL_SNAPPED: u16 = 203;
     pub const EVAL_SAMPLE_INDEX: u16 = 204;
     pub const EVAL_CENTROID: u16 = 205;
     pub const DCL_GS_INSTANCE_COUNT: u16 = 206;
     pub const ABORT: u16 = 207;
     pub const DEBUG_BREAK: u16 = 208;
-    /// The highest opcode of shader model 5.0.
-    pub const LAST: u16 = 208;
+    /// Direct3D 11.1's extended doubles (209 is reserved).
+    pub const DDIV: u16 = 210;
+    pub const DFMA: u16 = 211;
+    pub const DRCP: u16 = 212;
+    pub const MSAD: u16 = 213;
+    pub const DTOI: u16 = 214;
+    pub const DTOU: u16 = 215;
+    pub const ITOD: u16 = 216;
+    pub const UTOD: u16 = 217;
+    /// The highest opcode of shader model 5.0 (with 11.1's).
+    pub const LAST: u16 = 217;
 }
 
 /// Register files (D3D10_SB_OPERAND_TYPE).
@@ -216,6 +244,12 @@ pub mod file {
     pub const LABEL: u8 = 10;
     pub const INPUT_PRIMITIVEID: u8 = 11;
     pub const STREAM: u8 = 16;
+    pub const FUNCTION_BODY: u8 = 17;
+    pub const FUNCTION_TABLE: u8 = 18;
+    pub const INTERFACE: u8 = 19;
+    /// A class instance's data (this[slot]): constant buffer, offset in
+    /// it, first texture and first sampler.
+    pub const THIS_POINTER: u8 = 29;
     pub const OUTPUT_DEPTH: u8 = 12;
     pub const NULL: u8 = 13;
     pub const OUTPUT_COVERAGE_MASK: u8 = 15;
@@ -340,6 +374,22 @@ pub struct Program {
     pub max_tess_factor: f32,
     /// A hull shader's phases, in order.
     pub phases: Vec<Phase>,
+    /// Interfaces (shader model 5's dynamic linkage): each function
+    /// body's (fb#) label instruction, each function table's (ft#)
+    /// bodies by call site, and the interfaces (fp#) declared.
+    pub function_bodies: Vec<u32>,
+    pub function_tables: Vec<Vec<u32>>,
+    pub interfaces: Vec<Interface>,
+}
+
+/// An interface declaration (dcl_interface fp#[array][sites] = {ft...}):
+/// its first slot, the slots its array takes, and the function tables a
+/// class bound to it may have.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Interface {
+    pub slot: u32,
+    pub array: u32,
+    pub tables: Vec<u32>,
 }
 
 /// How a UAV or group-shared memory register is addressed.
@@ -425,9 +475,16 @@ fn operand(cursor: &mut Cursor) -> Result<Operand, String> {
                 result.value = [cursor.next()?; 4];
             }
         }
+        // Doubles, low dword first: d(a, b) fills .xy and .zw, d(a) both.
         file::IMMEDIATE64 => {
-            for _ in 0..if components == 2 { 4 } else { 2 } {
-                cursor.next()?;
+            if components == 2 {
+                for i in 0..4 {
+                    result.value[i] = cursor.next()?;
+                }
+            } else {
+                let (low, high) = (cursor.next()?, cursor.next()?);
+                result.value = [low, high, low, high];
+                result.swizzle = [0, 1, 2, 3];
             }
         }
         _ => {}
@@ -467,12 +524,14 @@ pub fn executable(opcode: u16) -> bool {
         opcode,
         0..=87
             | op::LOD
+            | op::GATHER4
             | op::SAMPLE_INFO
             | op::BUFINFO
-            | op::EMIT_STREAM..=op::EMITTHENCUT_STREAM
+            | op::EMIT_STREAM..=op::INTERFACE_CALL
             | op::DERIV_RTX_COARSE..=op::SWAPC
-            | op::LD_UAV_TYPED..=op::SYNC
+            | op::LD_UAV_TYPED..=op::FTOD
             | op::EVAL_SNAPPED..=op::EVAL_CENTROID
+            | op::DDIV..=op::UTOD
     )
 }
 
@@ -533,9 +592,25 @@ impl Program {
             if program.declaration(opcode, token, &mut cursor)? {
                 continue;
             }
-            // What is not run (gather, interfaces, doubles: #185) is kept,
-            // for an error when reached, without its operands.
+            // What is not run is kept, for an error when reached, without
+            // its operands.
             if executable(opcode) {
+                if opcode == op::INTERFACE_CALL {
+                    // fcall's call site comes before its operand: kept as
+                    // an immediate operand.
+                    let site = cursor.next()?;
+                    program.operands.push(Operand {
+                        file: file::IMMEDIATE32,
+                        mask: 1,
+                        swizzle: [0; 4],
+                        modifier: 0,
+                        dims: 0,
+                        index: [0; 3],
+                        relative: [None; 3],
+                        value: [site; 4],
+                    });
+                    instruction.count += 1;
+                }
                 {
                     while cursor.at < body.len() {
                         let operand = operand(&mut cursor)?;
@@ -557,11 +632,14 @@ impl Program {
                 program.uses_derivatives = true;
             }
             if opcode == op::LABEL {
-                let label = program.operands.get(instruction.first as usize).map_or(0, |o| o.index[0]) as usize;
-                if program.labels.len() <= label {
-                    program.labels.resize(label + 1, u32::MAX);
+                let operand = program.operands.get(instruction.first as usize);
+                let label = operand.map_or(0, |o| o.index[0]) as usize;
+                // A function body (label fb#) or a subroutine (label l#).
+                let list = if operand.is_some_and(|o| o.file == file::FUNCTION_BODY) { &mut program.function_bodies } else { &mut program.labels };
+                if list.len() <= label {
+                    list.resize(label + 1, u32::MAX);
                 }
-                program.labels[label] = program.instructions.len() as u32;
+                list[label] = program.instructions.len() as u32;
             }
             program.instructions.push(instruction);
             if matches!(opcode, op::HS_CONTROL_POINT_PHASE..=op::HS_JOIN_PHASE) {
@@ -656,7 +734,22 @@ impl Program {
                     phase.instances = count;
                 }
             }
-            op::DCL_CONSTANT_BUFFER | op::DCL_GLOBAL_FLAGS | 91 | 107 | 112 | 143..=146 => {}
+            // The bodies are found by their labels.
+            op::DCL_FUNCTION_BODY => {}
+            op::DCL_FUNCTION_TABLE => {
+                let (table, count) = (cursor.next()? as usize, cursor.next()?);
+                let bodies = (0..count).map(|_| cursor.next()).collect::<Result<Vec<u32>, String>>()?;
+                if self.function_tables.len() <= table {
+                    self.function_tables.resize(table + 1, Vec::new());
+                }
+                self.function_tables[table] = bodies;
+            }
+            op::DCL_INTERFACE => {
+                let (slot, _sites, counts) = (cursor.next()?, cursor.next()?, cursor.next()?);
+                let tables = (0..counts & 0xFFFF).map(|_| cursor.next()).collect::<Result<Vec<u32>, String>>()?;
+                self.interfaces.push(Interface { slot, array: (counts >> 16).max(1), tables });
+            }
+            op::DCL_CONSTANT_BUFFER | op::DCL_GLOBAL_FLAGS | 91 | 107 | 112 | op::DCL_STREAM => {}
             _ => return Ok(false),
         }
         Ok(true)

@@ -126,6 +126,8 @@ impl Machine<'_> {
                 .and_then(|x| x.get(rel.index[1] as usize))
                 .map_or(0, |r| r[c]),
             file::IMMEDIATE32 => 0,
+            // A class instance's data: cb[this[0].x][this[0].y + 2].
+            file::THIS_POINTER => self.bindings.interface(rel.index[0]).1[c],
             // System values: vOutputControlPointID, vThreadID, ...
             other => self.system_value(other).map_or(0, |v| v[c]),
         };
@@ -181,8 +183,9 @@ impl Machine<'_> {
                 .and_then(|x| x.get(self.relative_index(o, 1) as usize))
                 .copied()
                 .unwrap_or_default(),
-            file::IMMEDIATE32 => o.value,
-            file::CONSTANT_BUFFER => self.bindings.constant(o.index[0], self.relative_index(o, 1)),
+            file::IMMEDIATE32 | file::IMMEDIATE64 => o.value,
+            file::CONSTANT_BUFFER => self.bindings.constant(self.relative_index(o, 0), self.relative_index(o, 1)),
+            file::THIS_POINTER => self.bindings.interface(self.relative_index(o, 0)).1,
             file::IMMEDIATE_CONSTANT_BUFFER => {
                 self.program.immediate.get(self.relative_index(o, 0) as usize).copied().unwrap_or_default()
             }
@@ -219,6 +222,17 @@ impl Machine<'_> {
 
     fn srcf(&self, o: &Operand) -> [f32; 4] {
         self.src(o, false).map(f)
+    }
+
+    /// A source of two doubles (.xy, .zw after the swizzle), with its
+    /// modifiers applied to the doubles.
+    fn srcd(&self, o: &Operand) -> [f64; 2] {
+        let raw = self.fetch(o);
+        let v = doubles(core::array::from_fn(|i| raw[o.swizzle[i] as usize & 3]));
+        v.map(|x| {
+            let x = if o.modifier & 2 != 0 { x.abs() } else { x };
+            if o.modifier & 1 != 0 { -x } else { x }
+        })
     }
 
     fn write(&mut self, o: &Operand, v: [u32; 4], sat: bool) {
@@ -378,6 +392,33 @@ fn map2(a: [u32; 4], c: [u32; 4], g: impl Fn(u32, u32) -> u32) -> [u32; 4] {
 
 fn map3(a: [u32; 4], c: [u32; 4], d: [u32; 4], g: impl Fn(u32, u32, u32) -> u32) -> [u32; 4] {
     core::array::from_fn(|i| g(a[i], c[i], d[i]))
+}
+
+/// A register's two doubles: .xy and .zw, low dword first.
+fn doubles(v: [u32; 4]) -> [f64; 2] {
+    [f64::from_bits(u64::from(v[0]) | u64::from(v[1]) << 32), f64::from_bits(u64::from(v[2]) | u64::from(v[3]) << 32)]
+}
+
+/// Two doubles as a register's four dwords, clamped to [0, 1] (NaN to
+/// 0) for _sat.
+fn double_bits(v: [f64; 2], sat: bool) -> [u32; 4] {
+    let v = if sat { v.map(|x| if x > 0.0 { x.min(1.0) } else { 0.0 }) } else { v };
+    let (a, c) = (v[0].to_bits(), v[1].to_bits());
+    [a as u32, (a >> 32) as u32, c as u32, (c >> 32) as u32]
+}
+
+/// Two 32-bit results to the components `mask` writes, the first
+/// written taking the first.
+fn spread(mask: u8, v: [u32; 2]) -> [u32; 4] {
+    let mut out = [0; 4];
+    let mut next = 0;
+    for (c, slot) in out.iter_mut().enumerate() {
+        if mask & (1 << c) != 0 {
+            *slot = v[next.min(1)];
+            next += 1;
+        }
+    }
+    out
 }
 
 fn dot(a: [f32; 4], c: [f32; 4], n: usize) -> u32 {
@@ -646,6 +687,87 @@ fn run(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bindings, fr
                 let v = m.src(&ops[1], true).map(|x| b(f16_to_f32(x & 0xFFFF)));
                 m.write(&ops[0], v, sat);
             }
+            // ── Doubles: .xy and .zw ──────────────────────────────────
+            op::DADD | op::DMUL | op::DMAX | op::DMIN | op::DDIV => {
+                let (x, y) = (m.srcd(&ops[1]), m.srcd(&ops[2]));
+                let v: [f64; 2] = core::array::from_fn(|i| match opcode {
+                    op::DADD => x[i] + y[i],
+                    op::DMUL => x[i] * y[i],
+                    op::DMAX => x[i].max(y[i]),
+                    op::DMIN => x[i].min(y[i]),
+                    _ => x[i] / y[i],
+                });
+                m.write(&ops[0], double_bits(v, sat), false);
+            }
+            op::DFMA => {
+                let (x, y, z) = (m.srcd(&ops[1]), m.srcd(&ops[2]), m.srcd(&ops[3]));
+                m.write(&ops[0], double_bits(core::array::from_fn(|i| x[i].mul_add(y[i], z[i])), sat), false);
+            }
+            op::DMOV | op::DRCP => {
+                let x = m.srcd(&ops[1]);
+                let v = if opcode == op::DRCP { x.map(|x| 1.0 / x) } else { x };
+                m.write(&ops[0], double_bits(v, sat), false);
+            }
+            op::DMOVC => {
+                // A 32-bit condition per double: its components x, y.
+                let c = m.src(&ops[1], true);
+                let (x, y) = (m.srcd(&ops[2]), m.srcd(&ops[3]));
+                let v: [f64; 2] = core::array::from_fn(|i| if c[2 * i] != 0 { x[i] } else { y[i] });
+                m.write(&ops[0], double_bits(v, sat), false);
+            }
+            // Double in, 32 bits out: the destination's first written
+            // component takes the first double, its second the second.
+            op::DEQ | op::DGE | op::DLT | op::DNE => {
+                let (x, y) = (m.srcd(&ops[1]), m.srcd(&ops[2]));
+                let v: [u32; 2] = core::array::from_fn(|i| {
+                    flag(match opcode {
+                        op::DEQ => x[i] == y[i],
+                        op::DGE => x[i] >= y[i],
+                        op::DLT => x[i] < y[i],
+                        _ => x[i] != y[i],
+                    })
+                });
+                m.write(&ops[0], spread(ops[0].mask, v), false);
+            }
+            op::DTOF | op::DTOI | op::DTOU => {
+                let x = m.srcd(&ops[1]);
+                let v: [u32; 2] = x.map(|x| match opcode {
+                    op::DTOF => b(x as f32),
+                    op::DTOI => (x as i32) as u32,
+                    _ => x as u32,
+                });
+                m.write(&ops[0], spread(ops[0].mask, v), opcode == op::DTOF && sat);
+            }
+            // 32 bits in, double out: the first double written takes the
+            // source's first component, the second its second.
+            op::FTOD | op::ITOD | op::UTOD => {
+                let x = m.src(&ops[1], opcode != op::FTOD);
+                let mut v = [0.0f64; 2];
+                let mut next = 0;
+                for (i, slot) in v.iter_mut().enumerate() {
+                    if ops[0].mask & (3 << (2 * i)) != 0 {
+                        *slot = match opcode {
+                            op::FTOD => f64::from(f(x[next])),
+                            op::ITOD => f64::from(x[next] as i32),
+                            _ => f64::from(x[next]),
+                        };
+                        next += 1;
+                    }
+                }
+                m.write(&ops[0], double_bits(v, false), false);
+            }
+            // Masked sum of absolute differences of the bytes: a
+            // reference byte of 0 is left out.
+            op::MSAD => {
+                let (r, s, a) = (m.src(&ops[1], true), m.src(&ops[2], true), m.src(&ops[3], true));
+                let v = map3(r, s, a, |r, s, a| {
+                    (0..4).fold(a, |sum, k| {
+                        let (rb, sb) = ((r >> (8 * k)) & 0xFF, (s >> (8 * k)) & 0xFF);
+                        if rb == 0 { sum } else { sum.wrapping_add(rb.abs_diff(sb)) }
+                    })
+                });
+                m.write(&ops[0], v, false);
+            }
             // ── Flow ──────────────────────────────────────────────────
             op::IF => {
                 if !m.test(&ops[0], ins.nonzero) {
@@ -695,6 +817,31 @@ fn run(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bindings, fr
                 m.inv.calls.push(pc);
                 pc = at as usize + 1;
             }
+            op::INTERFACE_CALL => {
+                // fcall fp#[array index][site]: the function table of the
+                // class instance in the slot (one the interface allows,
+                // else nothing is called), its body for the call site.
+                let site = ops[0].value[0];
+                let fp = &ops[1];
+                let slot = fp.index[0].wrapping_add(if fp.dims > 1 { m.relative_index(fp, 1) } else { 0 });
+                let Some(interface) = program.interfaces.iter().find(|i| (i.slot..i.slot + i.array).contains(&fp.index[0])) else {
+                    return Err(format!("DXBC: fcall of undeclared interface fp{}", fp.index[0]));
+                };
+                let (table, _) = m.bindings.interface(slot);
+                if !interface.tables.contains(&table) {
+                    continue;
+                }
+                let body = program.function_tables.get(table as usize).and_then(|t| t.get(site as usize)).copied();
+                let at = body.and_then(|b| program.function_bodies.get(b as usize)).copied().unwrap_or(u32::MAX);
+                if at == u32::MAX {
+                    return Err(format!("DXBC: fcall of a missing body (table {table}, site {site})"));
+                }
+                if m.inv.calls.len() >= 32 {
+                    return Err("DXBC: calls nest too deep".into());
+                }
+                m.inv.calls.push(pc);
+                pc = at as usize + 1;
+            }
             op::DISCARD => {
                 if m.test(&ops[0], ins.nonzero) {
                     m.inv.discarded = true;
@@ -723,13 +870,32 @@ fn run(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bindings, fr
                     }
                     _ => (implicit(&mut m, 0.0), None),
                 };
-                let texel = m.bindings.sample(resource.index[0], sampler.index[0], coord, lod, compare, offset);
+                let texel = m.bindings.sample(m.relative_index(resource, 0), m.relative_index(sampler, 0), coord, lod, compare, offset);
                 m.write(&ops[0], Machine::texel(resource, texel.map(b)), sat);
+            }
+            op::GATHER4 | op::GATHER4_C | op::GATHER4_PO | op::GATHER4_PO_C => {
+                let coord = m.srcf(&ops[1]);
+                // The _po forms' offsets come from a register (six bits
+                // each, -32 to 31), the others' from the instruction.
+                let programmable = matches!(opcode, op::GATHER4_PO | op::GATHER4_PO_C);
+                let (offset, rest) = if programmable {
+                    let o = m.src(&ops[2], true);
+                    (core::array::from_fn(|i| if i < 2 { ((o[i] << 26) as i32) >> 26 } else { 0 }), &ops[3..])
+                } else {
+                    (ins.offset.map(i32::from), &ops[2..])
+                };
+                let (resource, sampler) = (&rest[0], &rest[1]);
+                let compare = rest.get(2).map(|o| m.srcf(o)[0]);
+                // The sampler's swizzle picks the channel (red for the
+                // comparisons).
+                let channel = if compare.is_some() { 0 } else { u32::from(sampler.swizzle[0] & 3) };
+                let texels = m.bindings.gather(m.relative_index(resource, 0), m.relative_index(sampler, 0), coord, channel, compare, offset);
+                m.write(&ops[0], Machine::texel(resource, texels.map(b)), sat);
             }
             op::LD | op::LD_MS => {
                 let coord = m.src(&ops[1], true).map(|x| x as i32);
                 let resource = &ops[2];
-                let texel = m.bindings.load(resource.index[0], coord, ins.offset.map(i32::from));
+                let texel = m.bindings.load(m.relative_index(resource, 0), coord, ins.offset.map(i32::from));
                 m.write(&ops[0], Machine::texel(resource, texel), sat);
             }
             op::RESINFO => {

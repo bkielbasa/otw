@@ -70,7 +70,10 @@ enum Object {
     Rasterizer(RasterizerState, Vec<u8>),
     Sampler(Sampler, Vec<u8>),
     Query(Vec<u8>),
-    ClassLinkage,
+    /// A class linkage: the shaders created with it (whose class
+    /// instances GetClassInstance finds).
+    ClassLinkage(Vec<Rc<Shader>>),
+    ClassInstance(ClassInstance),
     /// An ID3DBlob's bytes, in the program's memory.
     Blob { data: u32, size: u32 },
     /// The IDXGIResource side of the buffer or texture object `resource`.
@@ -79,6 +82,20 @@ enum Object {
     KeyedMutex { resource: u32 },
     /// The ID3D10Multithread of `device`, and whether it is protected.
     Multithread { device: u32, protected: bool },
+}
+
+/// An ID3D11ClassInstance: its linkage, its name (none when created by
+/// CreateClassInstance) and index, its class type's name, and where its
+/// data is: constant buffer, offset in it in registers, first texture
+/// and first sampler (`this[]` in the shader).
+#[derive(Clone, Debug)]
+struct ClassInstance {
+    linkage: u32,
+    name: String,
+    index: u32,
+    type_name: String,
+    data: [u32; 4],
+    created: bool,
 }
 
 impl Object {
@@ -98,7 +115,8 @@ impl Object {
             Object::Rasterizer(..) => Kind::RasterizerState,
             Object::Sampler(..) => Kind::SamplerState,
             Object::Query(_) => Kind::Query,
-            Object::ClassLinkage => Kind::ClassLinkage,
+            Object::ClassLinkage(_) => Kind::ClassLinkage,
+            Object::ClassInstance(_) => Kind::ClassInstance,
             Object::Blob { .. } => Kind::Blob,
             Object::DxgiResource { .. } => Kind::DxgiResource,
             Object::KeyedMutex { .. } => Kind::KeyedMutex,
@@ -974,6 +992,19 @@ fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32
             }
             0
         }
+        // D3D11_CLASS_INSTANCE_DESC: instance ID and index, type ID,
+        // constant buffer, offset, texture, sampler, created.
+        "GetDesc" if matches!(object, Object::ClassInstance(_)) => {
+            let Object::ClassInstance(i) = &object else { return 0 };
+            if p(1) == 0 {
+                return 0;
+            }
+            let fields = [0, i.index, 0, i.data[0], i.data[1], i.data[2], i.data[3], u32::from(i.created)];
+            for (k, value) in fields.iter().enumerate() {
+                let _ = memory.write_u32(p(1) + 4 * k as u32, *value);
+            }
+            0
+        }
         "GetDesc" => {
             let desc = match &object {
                 Object::Resource { desc, .. }
@@ -1000,9 +1031,62 @@ fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32
             },
             _ => 0,
         },
+        // A class instance a shader created with the linkage declares
+        // (name, index), or a new one of a class type with its data where
+        // the program says.
         "GetClassInstance" | "CreateClassInstance" => {
-            put_ptr(memory, p(if method == "GetClassInstance" { 3 } else { 6 }), 0);
-            E_NOTIMPL
+            let out = p(if method == "GetClassInstance" { 3 } else { 6 });
+            let Object::ClassLinkage(shaders) = &object else { return E_INVALIDARG };
+            let name = cstr(memory, p(1));
+            let instance = if method == "CreateClassInstance" {
+                Some(ClassInstance { linkage: this, name: String::new(), index: 0, type_name: name, data: [p(2), p(3), p(4), p(5)], created: true })
+            } else {
+                shaders.iter().find_map(|shader| {
+                    let c = &shader.classes;
+                    let declared = c.instances.iter().find(|i| i.name == name)?;
+                    let type_name = c.types.get(declared.type_id as usize).map(|t| t.0.clone()).unwrap_or_default();
+                    Some(ClassInstance { linkage: this, name: name.clone(), index: p(2), type_name, data: declared.data, created: false })
+                })
+            };
+            match instance {
+                Some(instance) => {
+                    let va = new_object(ctx, memory, Object::ClassInstance(instance));
+                    put_ptr(memory, out, va);
+                    S_OK
+                }
+                None => {
+                    put_ptr(memory, out, 0);
+                    E_INVALIDARG
+                }
+            }
+        }
+        "GetClassLinkage" => {
+            if let Object::ClassInstance(instance) = &object {
+                give(ctx, memory, p(1), instance.linkage);
+            }
+            0
+        }
+        // The name into a buffer of *length (a SIZE_T) bytes (none: the
+        // length needed).
+        "GetInstanceName" | "GetTypeName" => {
+            let Object::ClassInstance(instance) = &object else { return 0 };
+            if p(2) == 0 {
+                return 0;
+            }
+            let name = if method == "GetTypeName" { &instance.type_name } else { &instance.name };
+            let mut bytes = name.as_bytes().to_vec();
+            bytes.push(0);
+            if p(1) != 0 {
+                let room = get_ptr(memory, p(2)) as usize;
+                if room > 0 {
+                    let n = bytes.len().min(room);
+                    let mut shown = bytes[..n].to_vec();
+                    shown[n - 1] = 0;
+                    let _ = memory.write_bytes(p(1), &shown);
+                }
+            }
+            put_ptr(memory, p(2), bytes.len() as u32);
+            0
         }
         _ => {
             if trace() {
@@ -1279,16 +1363,20 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
     S_OK
 }
 
-fn create_shader(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, code: u32, length: u32, out: u32) -> u64 {
-    create_shader_with(ctx, memory, kind, code, length, out, None)
+fn create_shader(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, code: u32, length: u32, linkage: u32, out: u32) -> u64 {
+    create_shader_with(ctx, memory, kind, code, length, linkage, out, None)
 }
 
+/// A shader object; a shader created with a class linkage is added to it
+/// (for GetClassInstance).
+#[allow(clippy::too_many_arguments)]
 fn create_shader_with(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     kind: Kind,
     code: u32,
     length: u32,
+    linkage: u32,
     out: u32,
     stream_output: Option<Rc<StreamOutput>>,
 ) -> u64 {
@@ -1309,6 +1397,9 @@ fn create_shader_with(
     };
     if out == 0 {
         return S_FALSE;
+    }
+    if let (Some(s), Some((Object::ClassLinkage(shaders), _))) = (&shader, ctx.shared.borrow_mut().d3d11.objects.get_mut(&linkage)) {
+        shaders.push(s.clone());
     }
     let va = new_object(ctx, memory, Object::Shader(kind, shader, stream_output));
     put_ptr(memory, out, va);
@@ -1414,20 +1505,20 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
             put_ptr(memory, out, va);
             S_OK
         }
-        "CreateVertexShader" => create_shader(ctx, memory, Kind::VertexShader, p(1), p(2), p(4)),
-        "CreatePixelShader" => create_shader(ctx, memory, Kind::PixelShader, p(1), p(2), p(4)),
-        "CreateGeometryShader" => create_shader(ctx, memory, Kind::GeometryShader, p(1), p(2), p(4)),
+        "CreateVertexShader" => create_shader(ctx, memory, Kind::VertexShader, p(1), p(2), p(3), p(4)),
+        "CreatePixelShader" => create_shader(ctx, memory, Kind::PixelShader, p(1), p(2), p(3), p(4)),
+        "CreateGeometryShader" => create_shader(ctx, memory, Kind::GeometryShader, p(1), p(2), p(3), p(4)),
         "CreateGeometryShaderWithStreamOutput" => {
             // (bytecode, length, declaration, entries, strides, count,
             // rasterized stream, class linkage, &shader)
             let so = read_stream_output(memory, p(3), p(4), p(5), p(6), p(7));
-            create_shader_with(ctx, memory, Kind::GeometryShader, p(1), p(2), p(9), Some(Rc::new(so)))
+            create_shader_with(ctx, memory, Kind::GeometryShader, p(1), p(2), p(8), p(9), Some(Rc::new(so)))
         }
-        "CreateHullShader" => create_shader(ctx, memory, Kind::HullShader, p(1), p(2), p(4)),
-        "CreateDomainShader" => create_shader(ctx, memory, Kind::DomainShader, p(1), p(2), p(4)),
-        "CreateComputeShader" => create_shader(ctx, memory, Kind::ComputeShader, p(1), p(2), p(4)),
+        "CreateHullShader" => create_shader(ctx, memory, Kind::HullShader, p(1), p(2), p(3), p(4)),
+        "CreateDomainShader" => create_shader(ctx, memory, Kind::DomainShader, p(1), p(2), p(3), p(4)),
+        "CreateComputeShader" => create_shader(ctx, memory, Kind::ComputeShader, p(1), p(2), p(3), p(4)),
         "CreateClassLinkage" => {
-            let va = new_object(ctx, memory, Object::ClassLinkage);
+            let va = new_object(ctx, memory, Object::ClassLinkage(Vec::new()));
             put_ptr(memory, p(1), va);
             S_OK
         }
@@ -1945,11 +2036,26 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
                 Some(Object::Shader(_, shader, so)) => (shader, so),
                 _ => (None, None),
             };
+            // The class instances, one per interface slot: the function
+            // table each one's class has there (u32::MAX: none, so its
+            // calls do nothing) and its data.
+            let size = ptr(memory);
+            let interfaces: Vec<(u32, [u32; 4])> = (0..p(3).min(256))
+                .map(|slot| match object(ctx, get_ptr(memory, p(2) + slot * size)) {
+                    Some(Object::ClassInstance(i)) => {
+                        let table = shader.as_ref().and_then(|s| s.classes.table(slot, &i.type_name)).unwrap_or(u32::MAX);
+                        (table, i.data)
+                    }
+                    _ => (u32::MAX, [0; 4]),
+                })
+                .collect();
             with_pipeline(ctx, c, |pl| {
                 if &method[..2] == "GS" {
                     pl.stream_output = stream_output;
                 }
-                stage_mut(pl, &method[..2]).shader = shader;
+                let stage = stage_mut(pl, &method[..2]);
+                stage.shader = shader;
+                stage.interfaces = interfaces;
             });
             0
         }

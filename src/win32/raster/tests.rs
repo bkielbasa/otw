@@ -1,4 +1,4 @@
-use super::texture::{address, sample_2d, Address, Sampler};
+use super::texture::{address, gather_2d, sample_2d, Address, Sampler};
 use super::*;
 
 fn v(x: f32, y: f32, values: &[f32]) -> Vertex {
@@ -323,4 +323,17 @@ fn one_sample_is_every_sample_and_depth_slopes_come_with_many() {
     });
     assert_eq!(sample_positions(1), &[(0.5, 0.5)]);
     assert_eq!(sample_positions(4).len(), 4);
+}
+
+#[test]
+fn gather_returns_a_bilinear_samples_four_texels_counterclockwise_from_the_bottom_left() {
+    // Texel (x, y) holds x + 10y.
+    let fetch = |x: i32, y: i32| [(x + 10 * y) as f32; 4];
+    let s = Sampler { linear: true, address_u: Address::Wrap, address_v: Address::Clamp, border: [0.0; 4] };
+    // The middle of a 4x4 texture: texels 1 and 2 across and down.
+    let texels = gather_2d(&s, 4, 4, 0.5, 0.5, &fetch).map(|t| t[0]);
+    assert_eq!(texels, [21.0, 22.0, 12.0, 11.0]);
+    // At the bottom right corner u wraps to column 0 and v clamps.
+    let texels = gather_2d(&s, 4, 4, 1.0, 1.0, &fetch).map(|t| t[0]);
+    assert_eq!(texels, [33.0, 30.0, 30.0, 33.0]);
 }

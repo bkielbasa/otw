@@ -39,6 +39,8 @@ fn close(actual: [f32; 4], expected: [f32; 4]) {
 struct Fake {
     constants: Vec<Vec<[u32; 4]>>,
     sampled: Cell<Option<(u32, u32)>>,
+    /// Per interface slot: the function table and `this`.
+    interfaces: Vec<(u32, [u32; 4])>,
 }
 
 impl Bindings for Fake {
@@ -63,6 +65,18 @@ impl Bindings for Fake {
 
     fn resinfo(&self, _texture: u32, _mip: u32) -> [f32; 4] {
         [64.0, 32.0, 1.0, 7.0]
+    }
+
+    /// What it was asked: texture and channel, the reference (-1: none),
+    /// the offset.
+    fn gather(&self, texture: u32, sampler: u32, coord: [f32; 4], channel: u32, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+        self.sampled.set(Some((texture, sampler)));
+        assert_eq!(&coord[..2], &[0.25, 0.75]);
+        [(texture * 10 + channel) as f32, compare.unwrap_or(-1.0), offset[0] as f32, offset[1] as f32]
+    }
+
+    fn interface(&self, slot: u32) -> (u32, [u32; 4]) {
+        self.interfaces.get(slot as usize).copied().unwrap_or((u32::MAX, [0; 4]))
     }
 }
 
@@ -195,11 +209,11 @@ fn the_immediate_constant_buffer_by_relative_index() {
 
 #[test]
 fn unsupported_instructions_fail_when_reached() {
-    // dadd (191), with made-up operands, is kept but not run.
-    let shader = Shader::parse(&pixel_program(&[191 | (3 << 24), 0, 0, 62 | (1 << 24)])).unwrap();
+    // sample_pos (110), with made-up operands, is kept but not run.
+    let shader = Shader::parse(&pixel_program(&[110 | (3 << 24), 0, 0, 62 | (1 << 24)])).unwrap();
     let mut inv = Invocation::new(&shader);
     let error = execute(&shader, &mut inv, &Fake::default()).unwrap_err();
-    assert!(error.contains("191"), "{error}");
+    assert!(error.contains("110"), "{error}");
 }
 
 #[test]
@@ -566,4 +580,312 @@ fn a_geometry_shader_emits_onto_its_streams() {
     // Its output signature tells the streams apart.
     let data = shader.outputs.iter().find(|e| e.name == "DATA").unwrap();
     assert_eq!((data.stream, data.register), (1, 0));
+}
+
+#[test]
+fn fractional_hull_shaders_declare_their_partitioning() {
+    // D3D11TS's point patches: fractional_odd (3) and fractional_even (4),
+    // point output (1).
+    for (bytes, partitioning) in [(&include_bytes!("testdata/hs_odd.dxbc")[..], 3), (&include_bytes!("testdata/hs_even.dxbc")[..], 4)] {
+        let shader = Shader::parse(bytes).unwrap();
+        let p = shader.program();
+        assert_eq!((p.domain, p.partitioning, p.output_primitive), (3, partitioning, 1));
+    }
+}
+
+const PS_GATHER: &[u8] = include_bytes!("testdata/ps_gather.dxbc");
+
+#[test]
+fn gather_picks_the_channel_offset_and_reference() {
+    let shader = Shader::parse(PS_GATHER).unwrap();
+    let mut inv = Invocation::new(&shader);
+    input(&shader, &mut inv, "TEXCOORD", fb([0.25, 0.75, 0.0, 0.0]));
+    // off = (-3, 40): a programmable offset keeps six bits (40 is -24).
+    let bindings = Fake { constants: vec![vec![[(-3i32) as u32, 40, 0.5f32.to_bits(), 0]]], ..Fake::default() };
+    execute(&shader, &mut inv, &bindings).unwrap();
+    let out = |k: usize| bf(inv.outputs[k]);
+    // Gather: t0's red.
+    assert_eq!(out(0), [0.0, -1.0, 0.0, 0.0]);
+    // GatherGreen with an immediate offset, on t1.
+    assert_eq!(out(1), [11.0, -1.0, 1.0, -1.0]);
+    // GatherAlpha with a register offset (gather4_po).
+    assert_eq!(out(2), [3.0, -1.0, -3.0, -24.0]);
+    // GatherCmp: red against the reference, with no offset, a register
+    // one (gather4_po_c) and an immediate one.
+    assert_eq!(out(3), [0.0, 0.5, 0.0, 0.0]);
+    assert_eq!(out(4), [0.0, 0.5, -3.0, -24.0]);
+    assert_eq!(out(5), [0.0, 0.5, -2.0, 3.0]);
+    assert_eq!(bindings.sampled.get(), Some((0, 1)));
+}
+
+// ── Programs assembled by hand: doubles and interfaces (vkd3d's HLSL
+// compiler does not emit them for shader model 5) ─────────────────────
+
+const TEMP: u32 = 0;
+const OUTPUT: u32 = 2;
+const XYZW: [u32; 4] = [0, 1, 2, 3];
+const XYXY: [u32; 4] = [0, 1, 0, 1];
+const ZWZW: [u32; 4] = [2, 3, 2, 3];
+const ZWXY: [u32; 4] = [2, 3, 0, 1];
+
+fn swizzle(s: [u32; 4]) -> u32 {
+    s[0] | (s[1] << 2) | (s[2] << 4) | (s[3] << 6)
+}
+
+/// A register written through a mask (x = 1 .. w = 8).
+fn dst(file: u32, reg: u32, mask: u32) -> Vec<u32> {
+    vec![2 | (mask << 4) | (file << 12) | (1 << 20), reg]
+}
+
+/// A register read through a swizzle.
+fn src(file: u32, reg: u32, s: [u32; 4]) -> Vec<u32> {
+    vec![2 | (1 << 2) | (swizzle(s) << 4) | (file << 12) | (1 << 20), reg]
+}
+
+fn cb0(reg: u32, s: [u32; 4]) -> Vec<u32> {
+    vec![2 | (1 << 2) | (swizzle(s) << 4) | (8 << 12) | (2 << 20), 0, reg]
+}
+
+fn negate(mut operand: Vec<u32>) -> Vec<u32> {
+    operand[0] |= 0x8000_0000;
+    operand.insert(1, 0x41);
+    operand
+}
+
+fn imm32(v: [u32; 4]) -> Vec<u32> {
+    vec![IMM4, v[0], v[1], v[2], v[3]]
+}
+
+/// l(d(a), d(b)): two doubles.
+fn imm64(a: f64, b: f64) -> Vec<u32> {
+    let (a, b) = (a.to_bits(), b.to_bits());
+    vec![0x5E46, a as u32, (a >> 32) as u32, b as u32, (b >> 32) as u32]
+}
+
+fn ins(opcode: u32, operands: &[Vec<u32>]) -> Vec<u32> {
+    let body = operands.concat();
+    let mut out = vec![opcode | ((body.len() as u32 + 1) << 24)];
+    out.extend(body);
+    out
+}
+
+fn dregs(v: [f64; 2]) -> [u32; 4] {
+    let (a, b) = (v[0].to_bits(), v[1].to_bits());
+    [a as u32, (a >> 32) as u32, b as u32, (b >> 32) as u32]
+}
+
+fn d(r: [u32; 4]) -> [f64; 2] {
+    [f64::from_bits(u64::from(r[0]) | (u64::from(r[1]) << 32)), f64::from_bits(u64::from(r[2]) | (u64::from(r[3]) << 32))]
+}
+
+/// Run a hand-assembled pixel program with eight temps; its temps.
+fn run_temps(program: &[Vec<u32>], bindings: &Fake) -> Vec<[u32; 4]> {
+    let mut tokens = vec![104 | (2 << 24), 8];
+    for i in program {
+        tokens.extend(i);
+    }
+    tokens.push(62 | (1 << 24));
+    let shader = Shader::parse(&pixel_program(&tokens)).unwrap();
+    let mut inv = Invocation::new(&shader);
+    execute(&shader, &mut inv, bindings).unwrap();
+    inv.temps.clone()
+}
+
+const TWO_24: f64 = 16_777_216.0;
+
+#[test]
+fn doubles_add_multiply_divide_and_choose() {
+    let bindings = Fake { constants: vec![vec![dregs([TWO_24, 1.0]), dregs([3.0, 0.25])]], ..Fake::default() };
+    let r = run_temps(
+        &[
+            // dadd r0.xy, cb0[0].xyxy, cb0[0].zwzw: 2^24 + 1, which a
+            // float cannot hold.
+            ins(191, &[dst(TEMP, 0, 0x3), cb0(0, XYXY), cb0(0, ZWZW)]),
+            // dadd r0.zw, r0.xyxy, -cb0[0].xyxy: the second double from
+            // the swizzles' z and w.
+            ins(191, &[dst(TEMP, 0, 0xC), src(TEMP, 0, XYXY), negate(cb0(0, XYXY))]),
+            // dmul r1, cb0[1], cb0[1].zwxy: both doubles.
+            ins(194, &[dst(TEMP, 1, 0xF), cb0(1, XYZW), cb0(1, ZWXY)]),
+            // dmax r2.xy, dmin r2.zw.
+            ins(192, &[dst(TEMP, 2, 0x3), cb0(1, XYXY), cb0(1, ZWZW)]),
+            ins(193, &[dst(TEMP, 2, 0xC), cb0(1, XYXY), cb0(1, ZWZW)]),
+            // ddiv r3.xy, drcp r3.zw.
+            ins(210, &[dst(TEMP, 3, 0x3), cb0(1, XYXY), cb0(1, ZWZW)]),
+            ins(212, &[dst(TEMP, 3, 0xC), cb0(1, ZWZW)]),
+            // dfma r4.xy: 3 * 3 + 1; dmov r4.zw, l(d(0.5), d(-2.0)).
+            ins(211, &[dst(TEMP, 4, 0x3), cb0(1, XYXY), cb0(1, XYXY), cb0(0, ZWZW)]),
+            ins(199, &[dst(TEMP, 4, 0xC), imm64(0.5, -2.0)]),
+            // dmovc r5, l(0, 5, 1, 0), cb0[1], cb0[0]: a condition per
+            // double, its x and z.
+            ins(200, &[dst(TEMP, 5, 0xF), imm32([0, 5, 1, 0]), cb0(1, XYZW), cb0(0, XYZW)]),
+        ],
+        &bindings,
+    );
+    assert_eq!(d(r[0]), [TWO_24 + 1.0, 1.0]);
+    assert_eq!(d(r[1]), [0.75, 0.75]);
+    assert_eq!(d(r[2]), [3.0, 0.25]);
+    assert_eq!(d(r[3]), [12.0, 4.0]);
+    assert_eq!(d(r[4]), [10.0, -2.0]);
+    assert_eq!(d(r[5]), [TWO_24, 0.25]);
+}
+
+#[test]
+fn doubles_compare_and_convert() {
+    let bindings = Fake { constants: vec![vec![dregs([TWO_24 + 1.0, 1.0]), dregs([3.0, 0.25])]], ..Fake::default() };
+    let r = run_temps(
+        &[
+            // dlt r0.xy, cb0[1], cb0[0]: one 32-bit result per double, in
+            // the components written, in order.
+            ins(197, &[dst(TEMP, 0, 0x3), cb0(1, XYZW), cb0(0, XYZW)]),
+            // dge r0.zw, cb0[1], cb0[1].zwxy: 3 >= 0.25, 0.25 >= 3.
+            ins(196, &[dst(TEMP, 0, 0xC), cb0(1, XYZW), cb0(1, ZWXY)]),
+            // deq r1.x, cb0[0].zwzw, l(d(1.0), d(1.0)); dne r1.y (one
+            // double: the first).
+            ins(195, &[dst(TEMP, 1, 0x1), cb0(0, ZWZW), imm64(1.0, 1.0)]),
+            ins(198, &[dst(TEMP, 1, 0x2), cb0(0, XYXY), cb0(0, XYXY)]),
+            // dtof r1.zw, cb0[0]: 2^24 + 1 rounds to 2^24.
+            ins(201, &[dst(TEMP, 1, 0xC), cb0(0, XYZW)]),
+            // dtoi r2.xy, l(d(-7.9), d(1000.5)); dtou r2.zw, l(d(7.9), d(-1)).
+            ins(214, &[dst(TEMP, 2, 0x3), imm64(-7.9, 1000.5)]),
+            ins(215, &[dst(TEMP, 2, 0xC), imm64(7.9, -1.0)]),
+            // itod r3, l(-5, 9, 0, 0); utod r4.xy, l(0xFFFFFFFF); ftod
+            // r4.zw, l(0.1f).
+            ins(216, &[dst(TEMP, 3, 0xF), imm32([(-5i32) as u32, 9, 0, 0])]),
+            ins(217, &[dst(TEMP, 4, 0x3), imm32([u32::MAX; 4])]),
+            ins(202, &[dst(TEMP, 4, 0xC), imm32([0.1f32.to_bits(); 4])]),
+            // msad r5.x, l(0x00FF0102), l(0x10F00304), l(5): the bytes'
+            // differences where the reference is not 0.
+            ins(213, &[dst(TEMP, 5, 0x1), imm32([0x00FF_0102; 4]), imm32([0x10F0_0304; 4]), imm32([5; 4])]),
+        ],
+        &bindings,
+    );
+    assert_eq!(r[0], [u32::MAX, u32::MAX, u32::MAX, 0]);
+    assert_eq!(r[1], [u32::MAX, 0, 16_777_216f32.to_bits(), 1.0f32.to_bits()]);
+    assert_eq!(r[2], [(-7i32) as u32, 1000, 7, 0]);
+    assert_eq!(d(r[3]), [-5.0, 9.0]);
+    assert_eq!(d(r[4]), [4_294_967_295.0, f64::from(0.1f32)]);
+    assert_eq!(r[5][0], 24);
+}
+
+#[test]
+fn a_double_immediate_and_a_saturated_result() {
+    // dadd_sat r0, l(d(0.25), d(3.0)), l(d(0.5), d(-9.0)): clamped to
+    // [0, 1] as doubles.
+    let mut add = ins(191, &[dst(TEMP, 0, 0xF), imm64(0.25, 3.0), imm64(0.5, -9.0)]);
+    add[0] |= 1 << 13;
+    let r = run_temps(&[add], &Fake::default());
+    assert_eq!(d(r[0]), [0.75, 0.0]);
+}
+
+/// fcall fp0[array][0] in a program with two function bodies: fb0 writes
+/// red, fb1 the class instance's constants (cb[this.x][this.y + 1]).
+fn interface_program(array: u32, relative: bool) -> Shader {
+    let fp = |array_index: Vec<u32>| -> Vec<u32> {
+        // fp0[..]: no components, two indices, the second immediate or
+        // immediate plus a register.
+        let representation = if relative { 3 } else { 0 };
+        let mut v = vec![(19 << 12) | (2 << 20) | (representation << 25), 0];
+        v.extend(array_index);
+        v
+    };
+    let this = |component: u32| vec![2 | (2 << 2) | (component << 4) | (29 << 12) | (1 << 20), 0];
+    let mut cb = vec![2 | (1 << 2) | (swizzle(XYZW) << 4) | (8 << 12) | (2 << 20) | (2 << 22) | (3 << 25)];
+    cb.extend(this(0));
+    cb.push(1);
+    cb.extend(this(1));
+    let mut tokens = vec![
+        104 | (2 << 24), 1,
+        101 | (3 << 24), O0, 0,
+        144 | (2 << 24), 0,
+        144 | (2 << 24), 1,
+        145 | (4 << 24), 0, 1, 0,
+        145 | (4 << 24), 1, 1, 1,
+        146 | (6 << 24), 0, 1, (array << 16) | 2, 0, 1,
+    ];
+    // mov r0.x, l(1); fcall fp0[0 (+ r0.x)][0]; ret
+    tokens.extend(ins(54, &[dst(TEMP, 0, 0x1), imm32([1; 4])]));
+    let index = if relative { [vec![0], src(TEMP, 0, [0; 4])].concat() } else { vec![0] };
+    tokens.extend(ins(120, &[vec![0], fp(index)]));
+    tokens.push(62 | (1 << 24));
+    // label fb0; mov o0, l(1, 0, 0, 1); ret
+    tokens.extend(ins(44, &[vec![(17 << 12) | (1 << 20), 0]]));
+    tokens.extend(ins(54, &[dst(OUTPUT, 0, 0xF), imm32(fb([1.0, 0.0, 0.0, 1.0]))]));
+    tokens.push(62 | (1 << 24));
+    // label fb1; mov o0, cb[this[0].x][this[0].y + 1]; ret
+    tokens.extend(ins(44, &[vec![(17 << 12) | (1 << 20), 1]]));
+    tokens.extend(ins(54, &[dst(OUTPUT, 0, 0xF), cb]));
+    tokens.push(62 | (1 << 24));
+    Shader::parse(&pixel_program(&tokens)).unwrap()
+}
+
+#[test]
+fn fcall_runs_the_body_of_the_bound_class() {
+    let shader = interface_program(1, false);
+    assert_eq!(shader.program.function_tables, vec![vec![0], vec![1]]);
+    assert_eq!(shader.program.interfaces[0].tables, vec![0, 1]);
+    let run = |interfaces: Vec<(u32, [u32; 4])>| {
+        let bindings = Fake {
+            constants: vec![vec![], vec![[0; 4], [0; 4], [0; 4], fb([0.0, 0.5, 1.0, 1.0])]],
+            interfaces,
+            ..Fake::default()
+        };
+        let mut inv = Invocation::new(&shader);
+        execute(&shader, &mut inv, &bindings).unwrap();
+        bf(inv.outputs[0])
+    };
+    // A class whose table is ft0.
+    assert_eq!(run(vec![(0, [0; 4])]), [1.0, 0.0, 0.0, 1.0]);
+    // ft1, its data in cb1 from register 2: reads cb1[3].
+    assert_eq!(run(vec![(1, [1, 2, 0, 0])]), [0.0, 0.5, 1.0, 1.0]);
+    // Nothing bound, or a table the interface does not allow: no call.
+    assert_eq!(run(vec![]), [0.0; 4]);
+    assert_eq!(run(vec![(7, [0; 4])]), [0.0; 4]);
+}
+
+#[test]
+fn an_interface_array_is_indexed_by_a_register() {
+    // fp0[2][1], called as fp0[r0.x + 0] with r0.x = 1: slot 1's class.
+    let shader = interface_program(2, true);
+    let bindings = Fake { interfaces: vec![(1, [0; 4]), (0, [0; 4])], ..Fake::default() };
+    let mut inv = Invocation::new(&shader);
+    execute(&shader, &mut inv, &bindings).unwrap();
+    assert_eq!(bf(inv.outputs[0]), [1.0, 0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn class_types_instances_and_slots_are_read_from_ifce() {
+    // Two types, one instance, one slot record of a slot: types 0 and 1
+    // use tables 3 and 4.
+    let mut ifce = words(&[1, 2, 1, 1, 0, 32, 92, 0x4E47_534F, (16 << 16) | 32, 0]);
+    ifce.truncate(32);
+    // Types at 32 (12 bytes each), the instance at 56 (16 bytes).
+    for (name_at, id) in [(140u32, 0u16), (144, 1)] {
+        ifce.extend(name_at.to_le_bytes());
+        ifce.extend(id.to_le_bytes());
+        ifce.extend([0u8; 6]);
+    }
+    ifce.extend(148u32.to_le_bytes());
+    for v in [1u16, 1, 2, 5, 0xFFFF, 0xFFFF] {
+        ifce.extend(v.to_le_bytes());
+    }
+    assert_eq!(ifce.len(), 72);
+    ifce.extend([0u8; 20]);
+    // The slot record at 92: span 1, two entries, type IDs at 108, table
+    // IDs at 112.
+    ifce.extend(words(&[1, 2, 108, 112]));
+    ifce.extend([0u8, 0, 1, 0]);
+    ifce.extend(words(&[3, 4]));
+    ifce.extend([0u8; 20]);
+    ifce.truncate(140);
+    ifce.extend(b"Red\0Grn\0grn\0");
+    let program = words(&[0x40, 3, 0x0100_003E]);
+    let shader = Shader::parse(&container(&[(b"IFCE", ifce), (b"SHEX", program)])).unwrap();
+    let c = &shader.classes;
+    assert_eq!(c.types, vec![("Red".to_string(), 0), ("Grn".to_string(), 1)]);
+    assert_eq!(c.instances.len(), 1);
+    assert_eq!((c.instances[0].name.as_str(), c.instances[0].type_id, c.instances[0].data), ("grn", 1, [2, 5, 0xFFFF, 0xFFFF]));
+    assert_eq!(c.table(0, "Red"), Some(3));
+    assert_eq!(c.table(0, "Grn"), Some(4));
+    assert_eq!(c.table(1, "Grn"), None);
+    assert_eq!(c.table(0, "Blue"), None);
 }

@@ -37,6 +37,7 @@ pub enum Kind {
     SamplerState,
     Query,
     ClassLinkage,
+    ClassInstance,
     /// ID3DBlob (ID3D10Blob), what d3dcompiler hands out.
     Blob,
     /// IDXGIResource: the DXGI side of a buffer or texture.
@@ -48,7 +49,7 @@ pub enum Kind {
     Multithread,
 }
 
-pub const KINDS: [Kind; 32] = [
+pub const KINDS: [Kind; 33] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -77,6 +78,7 @@ pub const KINDS: [Kind; 32] = [
     Kind::SamplerState,
     Kind::Query,
     Kind::ClassLinkage,
+    Kind::ClassInstance,
     Kind::Blob,
     Kind::DxgiResource,
     Kind::KeyedMutex,
@@ -339,6 +341,7 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         Kind::BlendState | Kind::DepthStencilState | Kind::RasterizerState | Kind::SamplerState => join(&[&CHILD, &["GetDesc"]]),
         Kind::Query => join(&[&CHILD, &["GetDataSize", "GetDesc"]]),
         Kind::ClassLinkage => join(&[&CHILD, &["GetClassInstance", "CreateClassInstance"]]),
+        Kind::ClassInstance => join(&[&CHILD, &["GetClassLinkage", "GetDesc", "GetInstanceName", "GetTypeName"]]),
         Kind::Blob => vec!["GetBufferPointer", "GetBufferSize"],
         // IDXGIObject, IDXGIDeviceSubObject, IDXGIResource
         Kind::DxgiResource => {
@@ -397,6 +400,8 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         "SetEvictionPriority" => 1,
         "GetClassInstance" => 3,
         "CreateClassInstance" => 6,
+        "GetClassLinkage" => 1,
+        "GetInstanceName" | "GetTypeName" => 2,
         // IDXGIFactory(1, 2)
         "EnumAdapters" | "EnumAdapters1" | "MakeWindowAssociation" | "CreateSoftwareAdapter" => 2,
         "GetWindowAssociation" => 1,
@@ -523,6 +528,7 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::SamplerState => &[ID3D11DEVICECHILD, "da6fea51-564c-4487-9810-f0d0f9b4e3a5"],
         Kind::Query => &[ID3D11DEVICECHILD, ID3D11ASYNCHRONOUS, "d6c00747-87b7-425e-b84d-44d108560afd"],
         Kind::ClassLinkage => &[ID3D11DEVICECHILD, "ddf57cba-9543-46e4-a12b-f207a0fe7fed"],
+        Kind::ClassInstance => &[ID3D11DEVICECHILD, "a6cd7faa-b0b7-4a2f-9436-8662a65797cb"],
         Kind::Blob => &[ID3D10BLOB],
         Kind::DxgiResource => &[IDXGIOBJECT, IDXGIDEVICESUBOBJECT, IDXGIRESOURCE, IDXGIRESOURCE1],
         Kind::KeyedMutex => &[IDXGIOBJECT, IDXGIDEVICESUBOBJECT, IDXGIKEYEDMUTEX],
@@ -599,6 +605,8 @@ mod tests {
         assert_eq!(total(Kind::SamplerState), 8);
         assert_eq!(total(Kind::Query), 9);
         assert_eq!(total(Kind::VertexShader), 7);
+        assert_eq!(total(Kind::ClassLinkage), 9);
+        assert_eq!(total(Kind::ClassInstance), 11);
         assert_eq!(total(Kind::Blob), 5);
         assert_eq!(total(Kind::DxgiResource), 14);
         assert_eq!(total(Kind::KeyedMutex), 10);

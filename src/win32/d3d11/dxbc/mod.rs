@@ -19,9 +19,13 @@
 //! raw and structured UAVs and group-shared memory, atomics and the
 //! append/consume counters, and its barriers (`sync` with threads in the
 //! group: [`resume`] returns [`Run::Barrier`] and the caller runs the
-//! group's other threads to it before resuming). Decoded but not run
-//! (execute returns an error when one is reached): doubles, gather and
-//! interfaces.
+//! group's other threads to it before resuming); gather (gather4 and its
+//! _c, _po and _po_c forms, through [`Bindings::gather`]); doubles (two
+//! per register: .xy and .zw, low dword first), Direct3D 11.1's extended
+//! ones and msad; interfaces (`fcall` through the function table the
+//! class instance bound to the slot has, [`Bindings::interface`], and
+//! `this[]`). Decoded but not run (execute returns an error when one is
+//! reached): sample_pos, abort and debug_break.
 //!
 //! Screen-space derivatives (`deriv_rt*`, and the level of detail of
 //! `sample`, `sample_b`, `sample_c`) come from neighbouring pixels the
@@ -86,7 +90,89 @@ pub struct Shader {
     /// A hull shader's patch constant outputs, a domain shader's inputs
     /// (PCSG, PSG1).
     pub patch: Vec<SignatureElement>,
+    /// The classes and interface slots of a program with interfaces
+    /// (IFCE).
+    pub classes: Classes,
     pub(crate) program: decode::Program,
+}
+
+/// A program's classes (the IFCE chunk): the class types, the class
+/// instances it declares (for ID3D11ClassLinkage::GetClassInstance) and
+/// its interface slots.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Classes {
+    /// Class types: name and ID.
+    pub types: Vec<(String, u32)>,
+    pub instances: Vec<ClassInstance>,
+    pub slots: Vec<InterfaceSlot>,
+}
+
+/// A class instance a program declares: its name, type ID, and where its
+/// data is (constant buffer, offset in it in registers, first texture
+/// and sampler).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClassInstance {
+    pub name: String,
+    pub type_id: u32,
+    pub data: [u32; 4],
+}
+
+/// Interface slots `first..first + span`, and for each class type a
+/// class bound to them may have, the function table it uses.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InterfaceSlot {
+    pub first: u32,
+    pub span: u32,
+    pub tables: Vec<(u32, u32)>,
+}
+
+impl Classes {
+    /// The function table a class of type `type_name` uses in interface
+    /// slot `slot`.
+    pub fn table(&self, slot: u32, type_name: &str) -> Option<u32> {
+        let id = self.types.iter().find(|(name, _)| name == type_name)?.1;
+        let s = self.slots.iter().find(|s| (s.first..s.first + s.span).contains(&slot))?;
+        s.tables.iter().find(|(t, _)| *t == id).map(|(_, table)| *table)
+    }
+
+    /// The IFCE chunk: counts of instances, types, slot records and
+    /// slots, then where the type records (instance records follow them)
+    /// and the slot records are.
+    fn parse(data: &[u8]) -> Result<Classes, String> {
+        let u16_at = |at: usize| -> Result<u32, String> {
+            data.get(at..at + 2).map(|b| u32::from(u16::from_le_bytes([b[0], b[1]]))).ok_or_else(|| "DXBC: truncated IFCE".to_string())
+        };
+        let name_at = |at: usize| -> String {
+            String::from_utf8_lossy(&data.get(at..).unwrap_or(&[]).iter().take_while(|&&c| c != 0).copied().collect::<Vec<u8>>()).into_owned()
+        };
+        let (instances, types, records) = (u32_at(data, 0)? as usize, u32_at(data, 4)? as usize, u32_at(data, 8)? as usize);
+        let (type_at, slot_at) = (u32_at(data, 20)? as usize, u32_at(data, 24)? as usize);
+        let mut classes = Classes::default();
+        // A type's ID is its place in the list (the record's own field
+        // is taken for that by the disassemblers too).
+        for i in 0..types.min(1024) {
+            classes.types.push((name_at(u32_at(data, type_at + i * 12)? as usize), i as u32));
+        }
+        let instance_at = type_at + types * 12;
+        for i in 0..instances.min(1024) {
+            let at = instance_at + i * 16;
+            classes.instances.push(ClassInstance {
+                name: name_at(u32_at(data, at)? as usize),
+                type_id: u16_at(at + 4)?,
+                data: [u16_at(at + 8)?, u16_at(at + 10)?, u16_at(at + 12)?, u16_at(at + 14)?],
+            });
+        }
+        let mut first = 0;
+        for i in 0..records.min(1024) {
+            let at = slot_at + i * 16;
+            let (span, count) = (u32_at(data, at)?, u32_at(data, at + 4)? as usize);
+            let (ids, tables) = (u32_at(data, at + 8)? as usize, u32_at(data, at + 12)? as usize);
+            let tables = (0..count.min(1024)).map(|k| Ok((u16_at(ids + 2 * k)?, u32_at(data, tables + 4 * k)?))).collect::<Result<_, String>>()?;
+            classes.slots.push(InterfaceSlot { first, span, tables });
+            first += span;
+        }
+        Ok(classes)
+    }
 }
 
 impl Shader {
@@ -95,7 +181,7 @@ impl Shader {
     /// sized by the program's counts; there are no signatures.
     pub(crate) fn assemble(stage: Stage, mut program: Program) -> Result<Shader, String> {
         program.link()?;
-        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), patch: Vec::new(), program })
+        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), patch: Vec::new(), classes: Classes::default(), program })
     }
 
     /// Decode a DXBC container: its signatures (ISGN/ISG1, OSGN/OSG5/OSG1)
@@ -105,6 +191,7 @@ impl Shader {
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
         let mut patch = Vec::new();
+        let mut classes = Classes::default();
         let mut program = None;
         for (tag, data) in chunks {
             match &tag {
@@ -115,6 +202,7 @@ impl Shader {
                 b"OSG1" => outputs = signature(data, 32)?,
                 b"PCSG" => patch = signature(data, 24)?,
                 b"PSG1" => patch = signature(data, 32)?,
+                b"IFCE" => classes = Classes::parse(data)?,
                 b"SHDR" | b"SHEX" => program = Some(data),
                 _ => {}
             }
@@ -133,7 +221,7 @@ impl Shader {
         };
         let length = (*tokens.get(1).ok_or("DXBC: no program length")? as usize).min(tokens.len());
         let program = decode::Program::decode(&tokens[2.min(length)..length])?;
-        Ok(Shader { stage, version: (((version >> 4) & 0xF) as u8, (version & 0xF) as u8), inputs, outputs, patch, program })
+        Ok(Shader { stage, version: (((version >> 4) & 0xF) as u8, (version & 0xF) as u8), inputs, outputs, patch, classes, program })
     }
 
     /// The decoded program's declarations (thread group, UAVs, the
@@ -252,6 +340,22 @@ pub trait Bindings {
     /// resinfo/bufinfo of a UAV: as `resinfo`.
     fn uav_info(&self, _uav: u32, _mip: u32) -> [f32; 4] {
         [0.0; 4]
+    }
+    /// gather4 and its _c, _po and _po_c forms: component `channel` (0
+    /// red to 3 alpha) of the 2x2 texels a bilinear sample at `coord`
+    /// reads, on the view's first level, in the order (u0, v1), (u1,
+    /// v1), (u1, v0), (u0, v0); for the _c forms each texel's red
+    /// compared with `compare` instead (1 passed, 0 failed).
+    fn gather(&self, _texture: u32, _sampler: u32, _coord: [f32; 4], _channel: u32, _compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
+        [0.0; 4]
+    }
+    /// Interface slot `slot`'s class instance (shader model 5's dynamic
+    /// linkage): the function table its class has there, and its data as
+    /// `this[slot]` reads it: constant buffer, offset in it (registers),
+    /// first texture and first sampler. Nothing bound: no table
+    /// (u32::MAX: its calls do nothing), zeros.
+    fn interface(&self, _slot: u32) -> (u32, [u32; 4]) {
+        (u32::MAX, [0; 4])
     }
 }
 

@@ -115,6 +115,22 @@ pub fn sample_2d(sampler: &Sampler, width: i32, height: i32, u: f32, v: f32, fet
     out
 }
 
+/// The 2x2 texels a bilinear sample of a `width` x `height` image at
+/// (u, v) reads, as Direct3D's gather returns them: (x0, y1), (x1, y1),
+/// (x1, y0), (x0, y0), addressed by the sampler (the border colour
+/// outside).
+pub fn gather_2d(sampler: &Sampler, width: i32, height: i32, u: f32, v: f32, fetch: &dyn Fn(i32, i32) -> [f32; 4]) -> [[f32; 4]; 4] {
+    if width <= 0 || height <= 0 || !u.is_finite() || !v.is_finite() {
+        return [sampler.border; 4];
+    }
+    let texel = |x: i32, y: i32| match (address(x, width, sampler.address_u), address(y, height, sampler.address_v)) {
+        (Some(x), Some(y)) => fetch(x, y),
+        _ => sampler.border,
+    };
+    let (x0, y0) = ((u * width as f32 - 0.5).floor() as i32, (v * height as f32 - 0.5).floor() as i32);
+    [texel(x0, y0 + 1), texel(x0 + 1, y0 + 1), texel(x0 + 1, y0), texel(x0, y0)]
+}
+
 /// The texture coordinate of a cube map direction: face and (u, v).
 pub fn cube_face(x: f32, y: f32, z: f32) -> (u32, f32, f32) {
     let (ax, ay, az) = (x.abs(), y.abs(), z.abs());

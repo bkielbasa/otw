@@ -21,7 +21,7 @@ use super::tessellator::{self, Factors};
 pub use crate::win32::raster::texture::implicit_lod;
 use crate::win32::raster::{
     self,
-    texture::{cube_face, sample_2d, Address, Sampler as RasterSampler},
+    texture::{cube_face, gather_2d, sample_2d, Address, Sampler as RasterSampler},
     Compare, Convention, Cull, Plane, Setup, Vertex, Viewport,
 };
 
@@ -324,6 +324,9 @@ pub struct ConstantBuffer {
 #[derive(Clone, Debug, Default)]
 pub struct Stage {
     pub shader: Option<Rc<Shader>>,
+    /// Per interface slot: the function table of the class instance
+    /// bound there (u32::MAX: none) and its data (`this[slot]`).
+    pub interfaces: Vec<(u32, [u32; 4])>,
     pub constants: [Option<ConstantBuffer>; 14],
     pub resources: Vec<Option<View>>,
     pub samplers: [Option<Sampler>; 16],
@@ -559,9 +562,21 @@ impl<'a> Binds<'a> {
         texels
     }
 
-    /// Sample one level `mip` (absolute) of a texture view.
+    /// Sample one level `mip` (absolute) of a texture view, or gather
+    /// component `gather` of the four texels a bilinear sample reads.
     #[allow(clippy::too_many_arguments)]
-    fn sample_level(&self, view: &View, t: &Texture, s: &Sampler, mip: u32, linear: bool, coord: [f32; 4], compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+    fn sample_level(
+        &self,
+        view: &View,
+        t: &Texture,
+        s: &Sampler,
+        mip: u32,
+        linear: bool,
+        coord: [f32; 4],
+        compare: Option<f32>,
+        offset: [i32; 3],
+        gather: Option<u32>,
+    ) -> [f32; 4] {
         let format = view.format_of(t);
         let mip = mip.min(t.mips - 1);
         let (w, h, d) = t.mip_size(mip);
@@ -609,7 +624,10 @@ impl<'a> Binds<'a> {
             address_v: Address::from_d3d(s.address[1]),
             border: s.border,
         };
-        sample_2d(&sampler, w as i32, h as i32, u, v, &fetch)
+        match gather {
+            Some(channel) => gather_2d(&sampler, w as i32, h as i32, u, v, &fetch).map(|texel| texel[channel as usize & 3]),
+            None => sample_2d(&sampler, w as i32, h as i32, u, v, &fetch),
+        }
     }
 }
 
@@ -652,11 +670,11 @@ impl Bindings for Binds<'_> {
             let mut at = coord;
             at[0] += axis[0] * along;
             at[1] += axis[1] * along;
-            let a = self.sample_level(view, t, &s, first + level, linear, at, compare, offset);
+            let a = self.sample_level(view, t, &s, first + level, linear, at, compare, offset, None);
             let v = if weight <= 0.0 || next == level {
                 a
             } else {
-                let b = self.sample_level(view, t, &s, first + next, linear, at, compare, offset);
+                let b = self.sample_level(view, t, &s, first + next, linear, at, compare, offset, None);
                 core::array::from_fn(|i| a[i] + (b[i] - a[i]) * weight)
             };
             for i in 0..4 {
@@ -664,6 +682,17 @@ impl Bindings for Binds<'_> {
             }
         }
         sum
+    }
+
+    fn gather(&self, texture: u32, sampler: u32, coord: [f32; 4], channel: u32, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+        let Some((view, resource)) = self.view(texture) else { return [0.0; 4] };
+        let Some(t) = resource.texture() else { return [0.0; 4] };
+        let s = self.stage.samplers.get(sampler as usize).copied().flatten().unwrap_or_default();
+        self.sample_level(view, t, &s, view.first_mip.min(t.mips - 1), true, coord, compare, offset, Some(channel))
+    }
+
+    fn interface(&self, slot: u32) -> (u32, [u32; 4]) {
+        self.stage.interfaces.get(slot as usize).copied().unwrap_or((u32::MAX, [0; 4]))
     }
 
     fn load(&self, texture: u32, coord: [i32; 4], offset: [i32; 3]) -> [u32; 4] {
