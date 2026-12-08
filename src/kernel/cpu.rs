@@ -557,8 +557,9 @@ fn install_tls<'u, 'a>(uc: &mut Unicorn<'u, ()>, state: &Rc<RefCell<RunState<'a>
 /// emulator's PCMPESTRI gets "equal ordered" searches wrong, and runtime
 /// libraries (the C++ library's string search among them) use it only when
 /// CPUID reports SSE4.2. Answers come from a scratch engine of the same
-/// model, cached.
-fn hide_sse42(uc: &mut Unicorn<'_, ()>) -> Result<(), uc_error> {
+/// model, cached. `x64`: the engine runs 64-bit code (a 32-bit engine
+/// ignores writes to RAX..RDX, so its answer goes to EAX..EDX, #172).
+fn hide_sse42(uc: &mut Unicorn<'_, ()>, x64: bool) -> Result<(), uc_error> {
     use std::{collections::HashMap, ffi::c_void};
     use unicorn_engine::RegisterX86;
 
@@ -586,7 +587,8 @@ fn hide_sse42(uc: &mut Unicorn<'_, ()>) -> Result<(), uc_error> {
         run().unwrap_or([0; 4])
     }
 
-    extern "C" fn on_cpuid(uc: Engine, _data: *mut c_void) -> i32 {
+    /// `data` is null for a 64-bit engine.
+    extern "C" fn on_cpuid(uc: Engine, data: *mut c_void) -> i32 {
         let read = |reg: RegisterX86| {
             let mut value = 0u64;
             unsafe { uc_reg_read(uc, reg as i32, &mut value as *mut u64 as *mut c_void) };
@@ -597,7 +599,12 @@ fn hide_sse42(uc: &mut Unicorn<'_, ()>) -> Result<(), uc_error> {
         if leaf == 1 {
             answer[2] &= !(1 << 20); // SSE4.2
         }
-        for (reg, value) in [RegisterX86::RAX, RegisterX86::RBX, RegisterX86::RCX, RegisterX86::RDX].into_iter().zip(answer) {
+        let registers = if data.is_null() {
+            [RegisterX86::RAX, RegisterX86::RBX, RegisterX86::RCX, RegisterX86::RDX]
+        } else {
+            [RegisterX86::EAX, RegisterX86::EBX, RegisterX86::ECX, RegisterX86::EDX]
+        };
+        for (reg, value) in registers.into_iter().zip(answer) {
             let value = value as u64;
             unsafe { uc_reg_write(uc, reg as i32, &value as *const u64 as *const c_void) };
         }
@@ -608,7 +615,7 @@ fn hide_sse42(uc: &mut Unicorn<'_, ()>) -> Result<(), uc_error> {
     const UC_X86_INS_CPUID: i32 = 113;
     let mut hook = 0usize;
     let status = unsafe {
-        uc_hook_add(uc.get_handle() as Engine, &mut hook, UC_HOOK_INSN, on_cpuid as *mut c_void, std::ptr::null_mut(), 1, 0, UC_X86_INS_CPUID)
+        uc_hook_add(uc.get_handle() as Engine, &mut hook, UC_HOOK_INSN, on_cpuid as *mut c_void, if x64 { std::ptr::null_mut() } else { 1 as *mut c_void }, 1, 0, UC_X86_INS_CPUID)
     };
     if status == 0 { Ok(()) } else { Err(uc_error::HOOK) }
 }
@@ -2301,7 +2308,7 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
     // The CPU is made without the lock (it needs only the address space).
     let made = Unicorn::new(Arch::X86, Mode::MODE_64)
         .map_err(|error| RunError::Unicorn("creating a CPU", error))
-        .and_then(|mut uc| hide_sse42(&mut uc).map(|()| uc).map_err(|error| RunError::Unicorn("hooking CPUID", error)))
+        .and_then(|mut uc| hide_sse42(&mut uc, true).map(|()| uc).map_err(|error| RunError::Unicorn("hooking CPUID", error)))
         .and_then(|mut uc| {
             let slot = process.space.install_dep(&mut uc).map_err(|error| RunError::Unicorn("keeping data from running", error))?;
             Ok((uc, slot))
@@ -3021,7 +3028,7 @@ fn build<'a>(
     let x64 = image.is64;
     let mut uc = Unicorn::new(Arch::X86, if x64 { Mode::MODE_64 } else { Mode::MODE_32 })
         .map_err(|error| RunError::Unicorn("creating the CPU", error))?;
-    hide_sse42(&mut uc).map_err(|error| RunError::Unicorn("hooking CPUID", error))?;
+    hide_sse42(&mut uc, x64).map_err(|error| RunError::Unicorn("hooking CPUID", error))?;
     // OTW_PARALLEL_THREADS=1: a 64-bit program's threads each get a CPU
     // and a host thread of their own (otherwise they take turns on one).
     let parallel = x64 && parallel_threads();
@@ -3561,6 +3568,21 @@ mod tests {
         }
         // SAFETY: the handle is a live engine.
         unsafe { otw_slow_writes(uc.get_handle() as *mut std::ffi::c_void) }
+    }
+
+    #[test]
+    fn a_32_bit_program_sees_cmov_and_sse2_in_cpuid() {
+        // xul.dll (32-bit Firefox) asserts CPUID.1:EDX has CMOV before it
+        // does anything else (#172), and needs SSE2.
+        let mut uc = engine32(false);
+        super::hide_sse42(&mut uc, false).unwrap();
+        // mov eax, 1; xor ecx, ecx; cpuid
+        uc.mem_write(0x1000, &[0xB8, 1, 0, 0, 0, 0x31, 0xC9, 0x0F, 0xA2]).unwrap();
+        uc.emu_start(0x1000, 0x1009, 0, 0).unwrap();
+        let (ecx, edx) = (uc.reg_read(Reg::ECX).unwrap() as u32, uc.reg_read(Reg::EDX).unwrap() as u32);
+        assert_ne!(edx & (1 << 15), 0, "CMOV: edx {edx:#x}");
+        assert_ne!(edx & (1 << 26), 0, "SSE2: edx {edx:#x}");
+        assert_eq!(ecx & (1 << 20), 0, "SSE4.2 hidden: ecx {ecx:#x}");
     }
 
     /// A 32-bit engine set up as OTW runs a program: memory mapped for
