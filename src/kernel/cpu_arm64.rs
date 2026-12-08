@@ -2428,26 +2428,52 @@ mod tests {
 
     /// #163: `uc_emu_start`'s timeout ends a branch to itself and chained
     /// blocks that loop for ever at a block's start; resumed, they go on.
+    /// A stop lost between the timeout's thread and the CPU (on an ARM64
+    /// host, without the barriers in `cpu_exit` and `cpu_handle_interrupt`
+    /// about one run in forty) shows as a run far longer than its timeout:
+    /// a rescuer thread stops the engine every 2 s so the test fails
+    /// instead of hanging.
     #[test]
     fn a_timeout_ends_endless_chained_blocks() {
-        let started = std::time::Instant::now();
+        use crate::platform::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+        use crate::platform::time::{Duration, Instant};
+        unsafe extern "C" {
+            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
+        }
         let mut uc = two_blocks(None);
+        let handle = uc.get_handle() as usize;
+        let done = Arc::new(AtomicBool::new(false));
+        let finished = done.clone();
+        let rescuer = std::thread::spawn(move || {
+            while !finished.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_secs(2));
+                // SAFETY: the engine lives until the thread is joined.
+                unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
+            }
+        });
+        let timed = |uc: &mut Unicorn<'static, ()>, pc: u64, end: u64| {
+            let started = Instant::now();
+            uc.emu_start(pc, end, 2_000, 0).unwrap();
+            let took = started.elapsed();
+            assert!(took < Duration::from_millis(500), "a 2 ms timeout ended the run after {took:?}: its stop was lost");
+        };
         // 0x1800: b .
         uc.mem_write(0x1800, &0x14000000u32.to_le_bytes()).unwrap();
-        uc.emu_start(0x1800, 0x1804, 20_000, 0).unwrap();
+        timed(&mut uc, 0x1800, 0x1804);
         assert_eq!(uc.reg_read(Reg::PC).unwrap(), 0x1800);
 
         let mut pc = BLOCK_A;
-        let mut x0 = 0;
-        for _ in 0..3 {
-            uc.emu_start(pc, LOOP_END, 20_000, 0).unwrap();
+        for _ in 0..100 {
+            timed(&mut uc, pc, LOOP_END);
             pc = assert_stopped_at_a_block_start(&uc);
             assert_ne!(pc, LOOP_END);
-            let now = uc.reg_read(Reg::X0).unwrap();
-            assert!(now > x0, "the loop did not go on");
-            x0 = now;
         }
-        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        done.store(true, Ordering::Relaxed);
+        rescuer.join().unwrap();
+        assert!(uc.reg_read(Reg::X0).unwrap() > 1000, "the loop did not go on");
     }
 
     #[test]

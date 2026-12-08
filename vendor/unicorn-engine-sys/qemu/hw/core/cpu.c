@@ -59,7 +59,15 @@ void cpu_exit(CPUState *cpu)
 {
     cpu->exit_request = 1;
     cpu->tcg_exit_req = 1;
-    cpu->icount_decr_ptr->u16.high = -1;
+    /*
+     * OTW (#163): as QEMU's smp_wmb here (Unicorn's is empty): whoever sees
+     * icount_decr negative also sees exit_request and the stores before
+     * the call (uc_emu_stop's stop_request). Without it, on an ARM64 host
+     * the CPU thread could see the -1, clear it in cpu_handle_interrupt,
+     * read exit_request still 0, and chained blocks ran on for ever.
+     */
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    __atomic_store_n(&cpu->icount_decr_ptr->u16.high, (uint16_t)-1, __ATOMIC_RELAXED);
 }
 
 static void cpu_common_noop(CPUState *cpu)
