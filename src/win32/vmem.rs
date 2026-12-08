@@ -404,23 +404,22 @@ pub fn query<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address:
     [page, 0, 0, (next - page as u64).min(u32::MAX as u64) as u32 & !(PAGE - 1), MEM_FREE, 1, 0]
 }
 
-/// How far above a 64-bit thread's stack limit its guard page is shown.
+/// How far above a thread's stack limit its guard page is shown.
 const STACK_RESERVED: u32 = 0x1_0000;
 const PAGE_GUARD: u32 = 0x100;
 
-/// MEMORY_BASIC_INFORMATION values for a page of a 64-bit thread's stack
+/// MEMORY_BASIC_INFORMATION values for a page of a thread's stack
 /// (bounds from its TEB): reserved at the bottom, a guard page, committed
 /// above it, as on Windows, where the stack grows into the guard page.
 /// OTW maps a stack whole; this is how it is described.
 fn stack_query<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, page: u32) -> Option<[u32; 7]> {
-    if memory.ptr_size() != 8 {
-        return None;
-    }
+    // NT_TIB's StackBase and StackLimit: pointer-sized, after ExceptionList.
+    let width = memory.ptr_size();
     let mut tebs: Vec<u32> = ctx.shared.borrow().sync.tebs.values().copied().collect();
     tebs.push(memory.current_tib());
     let (limit, base) = tebs.into_iter().filter(|&teb| teb != 0).find_map(|teb| {
-        let base = memory.read_u32(teb + 0x08)?;
-        let limit = memory.read_u32(teb + 0x10)?;
+        let base = memory.read_u32(teb + width)?;
+        let limit = memory.read_u32(teb + 2 * width)?;
         (limit < base && page >= limit && page < base).then_some((limit, base))
     })?;
     Some(stack_region(limit, base, page))
@@ -1158,5 +1157,42 @@ mod tests {
         assert!([reserved, guard, committed].iter().all(|r| r[1] == limit));
         // A stack too small for the parts is committed whole.
         assert_eq!(stack_region(limit, limit + 0x8000, limit)[4], MEM_COMMIT);
+    }
+
+    #[test]
+    fn a_32_bit_threads_stack_has_its_bottom_as_allocation_base() {
+        // 32-bit xul.dll sizes the main thread's stack as TEB StackBase
+        // minus VirtualQuery(esp).AllocationBase and asserts it is over
+        // 1 MiB (#172). A 32-bit TIB has StackBase at 4, StackLimit at 8.
+        struct Tib32;
+        const TIB: u32 = 0x7000;
+        impl GuestMemory for Tib32 {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                let value: u32 = match va {
+                    v if v == TIB + 4 => 0x20_0000,
+                    v if v == TIB + 8 => 0x10_0000,
+                    _ => 0,
+                };
+                Some(value.to_le_bytes().iter().copied().cycle().take(len).collect())
+            }
+            fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+                Some(())
+            }
+            fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+                Some(())
+            }
+            fn current_tib(&self) -> u32 {
+                TIB
+            }
+            fn mapped(&mut self) -> Vec<(u64, u64)> {
+                // The stack's mapping, merged with what is below it.
+                vec![(0x1_0000, 0x1F_FFFF)]
+            }
+        }
+        let ctx = ApiContext::default();
+        let info = query(&ctx, &mut Tib32, 0x1F_F90C);
+        assert_eq!(info[1], 0x10_0000);
+        assert_eq!(0x20_0000 - info[1], 0x10_0000);
+        assert_eq!((info[4], info[6]), (MEM_COMMIT, MEM_PRIVATE));
     }
 }
