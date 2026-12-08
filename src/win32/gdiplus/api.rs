@@ -1716,6 +1716,9 @@ fn drawing<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str
         },
         "GdipFillRegion" => {
             let (Some(gr), Some(brush), Some(region)) = (graphics_of(ctx, g), brush_of(ctx, tool), region_of(ctx, a.u(2))) else { return Some(INVALID_PARAMETER) };
+            if let Some(s) = record_on(ctx, &gr, |rec| rec.fill_region(&gr, &region, &brush)) {
+                return Some(s);
+            }
             let r = Render::of(&gr);
             return Some(on_canvas(ctx, memory, r.target, |canvas| {
                 let mut mask = region.mask(&r.raster, canvas.bounds());
@@ -1769,7 +1772,7 @@ fn strings<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str
                 Err(e) => return Some(e),
             };
             let path = text::outline(&tf, &layout);
-            if let Some(s) = record_on(ctx, &g, |rec| rec.fill(&g, &path, &brush)) {
+            if let Some(s) = record_on(ctx, &g, |rec| rec.fill_within(&g, &path, &brush, layout.clip)) {
                 return Some(s);
             }
             let r = Render::of(&g);

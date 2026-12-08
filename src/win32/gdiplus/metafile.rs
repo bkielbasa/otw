@@ -22,7 +22,10 @@ use super::geom::{self, Matrix, Path, Pt, RectF, Stroke, IDENTITY};
 use super::image::{self, Bitmap};
 use super::paint::{Brush, Linear, PathGradient};
 use super::region::{self, Region};
-use super::{Canvas, Graphics, Pen, Render, Target, UNIT_WORLD};
+use super::text::{self, StringFormat};
+use super::{Canvas, FontObj, Graphics, Pen, Render, Target, UNIT_WORLD};
+use crate::win32::gdi::LogFont;
+use crate::win32::{fonts, ttfont};
 
 /// MetafileType.
 pub const TYPE_EMF: u32 = 3;
@@ -50,8 +53,14 @@ pub struct Recording {
     pub drawn: RectF,
     pub records: Vec<u8>,
     world: Option<Matrix>,
-    clip: Option<Option<RectF>>,
+    clip: Option<Region>,
     smooth: Option<bool>,
+    saves: u32,
+    /// An EMF-only recording's GDI records, and the clip and fill mode
+    /// they leave set.
+    gdi: Vec<Vec<u8>>,
+    gdi_clip: Option<Region>,
+    gdi_winding: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -260,7 +269,10 @@ enum Obj {
     Brush(Brush),
     Pen(Pen),
     Path(Path),
+    Region(Region),
     Image(Bitmap),
+    Font(FontObj),
+    Format(StringFormat),
 }
 
 struct Player {
@@ -334,6 +346,30 @@ impl Player {
         }
     }
 
+    fn region(&self, id: u32) -> Option<Region> {
+        match self.objects.get(id as usize)? {
+            Some(Obj::Region(r)) => Some(r.clone()),
+            _ => None,
+        }
+    }
+
+    /// A font object at the em it has in world units under the page
+    /// transform.
+    fn text_font(&self, id: u32) -> Option<text::TextFont> {
+        let Some(Some(Obj::Font(font))) = self.objects.get(id as usize) else { return None };
+        let page = self.page.scale_factor().max(1e-6);
+        let em = if font.unit == UNIT_WORLD { font.size } else { font.size * unit_at(font.unit, self.dpi) / page };
+        text::realize(&ttfont::State::default(), &font.family, font.style, em)
+    }
+
+    /// Fill glyph outlines (world units), within `clip` (world units) when
+    /// there is one.
+    fn fill_text(&self, canvas: &mut dyn Canvas, path: &Path, brush: &Brush, clip: Option<RectF>) {
+        let r = self.plus_render();
+        let extra = clip.map(|rc| Region::Rect(rc).mask(&r.raster, canvas.bounds()));
+        r.fill_path(canvas, path, brush, r.text_smooth, extra.as_ref());
+    }
+
     fn fill(&self, canvas: &mut dyn Canvas, path: &Path, brush: &Brush) {
         let r = self.plus_render();
         r.fill_path(canvas, path, brush, r.smooth, None);
@@ -390,7 +426,10 @@ impl Player {
                     1 => parse_brush(&bytes).map(Obj::Brush),
                     2 => parse_pen(&bytes).map(Obj::Pen),
                     3 => parse_path(&bytes).map(Obj::Path),
+                    4 => parse_region(&bytes).map(Obj::Region),
                     5 => parse_image(&bytes).map(Obj::Image),
+                    6 => parse_font(&bytes).map(Obj::Font),
+                    7 => Some(Obj::Format(parse_format(&bytes))),
                     _ => None,
                 };
                 if let Some(slot) = self.objects.get_mut(id) {
@@ -476,10 +515,59 @@ impl Player {
                     self.draw(canvas, &path, &p);
                 }
             }
+            0x4013 => {
+                if let (Some(region), Some(b)) = (self.region(low), self.brush(flags, u32_at(data, 0))) {
+                    let r = self.plus_render();
+                    let mut mask = region.mask(&r.raster, canvas.bounds());
+                    if let Some(clip) = r.clip_mask(mask.bounds()) {
+                        mask = mask.clipped(&clip);
+                    }
+                    super::paint_mask(canvas, &mask, &b, &r.to_world, r.copy, r.origin);
+                }
+            }
             0x4014 => {
                 if let (Some(path), Some(b)) = (self.path(low), self.brush(flags, u32_at(data, 0))) {
                     self.fill(canvas, &path, &b);
                 }
+            }
+            // DrawString: (brush, format, length, layout rect, text).
+            0x401C => {
+                let (Some(b), Some(font)) = (self.brush(flags, u32_at(data, 0)), self.text_font(low)) else { return };
+                let format = match self.objects.get(u32_at(data, 4) as usize) {
+                    Some(Some(Obj::Format(f))) => f.clone(),
+                    _ => StringFormat::default(),
+                };
+                let length = (u32_at(data, 8) as usize).min(1 << 16);
+                let rect = RectF::new(f32_at(data, 12), f32_at(data, 16), f32_at(data, 20), f32_at(data, 24));
+                let units: Vec<u16> = (0..length).map(|i| u16_at(data, 28 + 2 * i)).collect();
+                let layout = text::layout(&ttfont::State::default(), &font, &units, rect, &format);
+                self.fill_text(canvas, &text::outline(&font, &layout), &b, layout.clip);
+            }
+            // DrawDriverString: (brush, options, matrix present, count,
+            // glyphs, positions, matrix).
+            0x4036 => {
+                let (Some(b), Some(font)) = (self.brush(flags, u32_at(data, 0)), self.text_font(low)) else { return };
+                let (options, has_matrix, count) = (u32_at(data, 4), u32_at(data, 8) != 0, (u32_at(data, 12) as usize).min(1 << 16));
+                let at = 16 + 2 * count;
+                let positions = points(data, at, count);
+                let units_per_em = font.base.data.units_per_em.max(1) as f32;
+                let mut glyphs = Vec::with_capacity(count);
+                let mut pen = positions.first().copied().unwrap_or_default();
+                for i in 0..count.min(positions.len()) {
+                    let code = u16_at(data, 16 + 2 * i);
+                    // CmapLookup: characters, not glyph indices.
+                    let glyph = if options & 1 != 0 { font.base.glyph(code as u32) } else { code };
+                    // RealizedAdvance: the first position, then advances.
+                    let at = if options & 4 != 0 { pen } else { positions[i] };
+                    glyphs.push(text::Placed { font: 0, glyph, x: at.0, y: at.1 });
+                    pen.0 = at.0 + font.base.data.horizontal(glyph).0 as f32 * font.em / units_per_em;
+                }
+                let layout = text::Layout { fonts: vec![font.base.clone()], glyphs, ..Default::default() };
+                let mut path = text::outline(&font, &layout);
+                if has_matrix {
+                    path.transform(&matrix_at(data, at + 8 * count));
+                }
+                self.fill_text(canvas, &path, &b, None);
             }
             0x4015 => {
                 if let (Some(path), Some(p)) = (self.path(low), self.pen(u32_at(data, 0))) {
@@ -582,6 +670,12 @@ impl Player {
                     self.set_clip(Region::Path(p), &to_meta, (flags >> 8 & 0xF) as u32);
                 }
             }
+            0x4034 => {
+                let to_meta = self.world.then(&self.page);
+                if let Some(r) = self.region(low) {
+                    self.set_clip(r, &to_meta, (flags >> 8 & 0xF) as u32);
+                }
+            }
             0x4035 => {
                 let (dx, dy) = (f32_at(data, 0), f32_at(data, 4));
                 let v = self.world.then(&self.page).then(&self.map).then(&self.base.device).apply_vector((dx, dy));
@@ -622,6 +716,223 @@ fn path_bytes(path: &Path) -> Vec<u8> {
     out.extend_from_slice(&path.types);
     while out.len() % 4 != 0 {
         out.push(0);
+    }
+    out
+}
+
+/// A region object: its tree of nodes.
+pub fn parse_region(b: &[u8]) -> Option<Region> {
+    fn node(b: &[u8], at: &mut usize, depth: u32) -> Option<Region> {
+        if depth > 64 {
+            return None;
+        }
+        let kind = u32_at(b, *at);
+        *at += 4;
+        Some(match kind {
+            1..=5 => {
+                let left = node(b, at, depth + 1)?;
+                let right = node(b, at, depth + 1)?;
+                Region::Op(kind, Box::new(left), Box::new(right))
+            }
+            0x1000_0000 => {
+                let r = RectF::new(f32_at(b, *at), f32_at(b, *at + 4), f32_at(b, *at + 8), f32_at(b, *at + 12));
+                *at += 16;
+                Region::Rect(r)
+            }
+            0x1000_0001 => {
+                let size = u32_at(b, *at) as usize;
+                let path = parse_path(b.get(*at + 4..*at + 4 + size)?)?;
+                *at += 4 + size;
+                Region::Path(path)
+            }
+            0x1000_0002 => Region::Empty,
+            0x1000_0003 => Region::Infinite,
+            _ => return None,
+        })
+    }
+    let mut at = 8;
+    node(b, &mut at, 0)
+}
+
+pub fn region_bytes(region: &Region) -> Vec<u8> {
+    fn node(r: &Region, out: &mut Vec<u8>) -> u32 {
+        let put = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
+        match r {
+            Region::Op(mode, a, b) => {
+                put(out, *mode);
+                1 + node(a, out) + node(b, out)
+            }
+            Region::Rect(rect) => {
+                put(out, 0x1000_0000);
+                for v in [rect.x, rect.y, rect.w, rect.h] {
+                    out.extend_from_slice(&v.to_le_bytes());
+                }
+                1
+            }
+            Region::Path(p) => {
+                put(out, 0x1000_0001);
+                let bytes = path_bytes(p);
+                put(out, bytes.len() as u32);
+                out.extend(bytes);
+                1
+            }
+            Region::Empty => {
+                put(out, 0x1000_0002);
+                1
+            }
+            Region::Infinite => {
+                put(out, 0x1000_0003);
+                1
+            }
+        }
+    }
+    let mut nodes = Vec::new();
+    let count = node(region, &mut nodes);
+    let mut out = PLUS_VERSION.to_le_bytes().to_vec();
+    out.extend_from_slice(&(count - 1).to_le_bytes());
+    out.extend(nodes);
+    out
+}
+
+/// A font object: (version, em size, unit, style, reserved, length,
+/// family name).
+fn parse_font(b: &[u8]) -> Option<FontObj> {
+    let length = (u32_at(b, 20) as usize).min(32);
+    let name: Vec<u16> = (0..length).map(|i| u16_at(b, 24 + 2 * i)).take_while(|&c| c != 0).collect();
+    let size = f32_at(b, 4);
+    (size > 0.0 && size.is_finite()).then(|| FontObj { family: String::from_utf16_lossy(&name), size, style: u32_at(b, 12) & 0xF, unit: u32_at(b, 8) })
+}
+
+fn font_bytes(font: &FontObj) -> Vec<u8> {
+    let name: Vec<u16> = font.family.encode_utf16().take(32).collect();
+    let mut out = Vec::new();
+    out.extend_from_slice(&PLUS_VERSION.to_le_bytes());
+    out.extend_from_slice(&font.size.to_le_bytes());
+    for v in [font.unit, font.style, 0, name.len() as u32] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend(name.iter().flat_map(|c| c.to_le_bytes()));
+    while out.len() % 4 != 0 {
+        out.push(0);
+    }
+    out
+}
+
+/// A string format object: flags, language, alignments, digits, tabs,
+/// hotkey prefix, margins, trimming and character ranges.
+fn parse_format(b: &[u8]) -> StringFormat {
+    let (tabs, ranges) = ((u32_at(b, 52) as usize).min(256), (u32_at(b, 56) as usize).min(256));
+    let mut at = 60;
+    let tab_stops = (0..tabs).map(|i| f32_at(b, at + 4 * i)).collect();
+    at += 4 * tabs;
+    let ranges = (0..ranges).map(|i| (i32_at(b, at + 8 * i), i32_at(b, at + 8 * i + 4))).collect();
+    StringFormat {
+        flags: u32_at(b, 4),
+        language: u32_at(b, 8),
+        align: u32_at(b, 12),
+        line_align: u32_at(b, 16),
+        digits: u32_at(b, 20),
+        tab_first: f32_at(b, 28),
+        hotkey: u32_at(b, 32),
+        typographic: f32_at(b, 36) == 0.0,
+        trimming: u32_at(b, 48),
+        tabs: tab_stops,
+        ranges,
+    }
+}
+
+/// The margin GDI+ leaves around text (a sixth of the em; none for
+/// typographic formats), as a string format object stores it.
+fn format_bytes(format: &StringFormat) -> Vec<u8> {
+    let margin = if format.typographic { 0.0f32 } else { 1.0 / 6.0 };
+    let mut out = Vec::new();
+    for v in [PLUS_VERSION, format.flags, format.language, format.align, format.line_align, format.digits, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&format.tab_first.to_le_bytes());
+    out.extend_from_slice(&format.hotkey.to_le_bytes());
+    for v in [margin, margin, 0.0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in [format.trimming, format.tabs.len() as u32, format.ranges.len() as u32] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for t in &format.tabs {
+        out.extend_from_slice(&t.to_le_bytes());
+    }
+    for (first, length) in &format.ranges {
+        out.extend_from_slice(&first.to_le_bytes());
+        out.extend_from_slice(&length.to_le_bytes());
+    }
+    out
+}
+
+/// A custom line cap object (EmfPlusCustomLineCap): an adjustable arrow
+/// by its settings, else its fill or stroke path with its base cap,
+/// inset, stroke caps and join, and width scale.
+fn parse_cap(b: &[u8]) -> Option<geom::CustomCap> {
+    let data = b.get(8..)?;
+    if u32_at(b, 4) == geom::CUSTOM_CAP_ARROW {
+        let mut cap = geom::CustomCap::arrow(f32_at(data, 4), f32_at(data, 0), u32_at(data, 12) != 0);
+        if let Some(a) = cap.arrow.as_mut() {
+            a.middle_inset = f32_at(data, 8);
+        }
+        cap.update_arrow();
+        cap.width_scale = f32_at(data, 32);
+        return Some(cap);
+    }
+    let flags = u32_at(data, 0);
+    let mut cap = geom::CustomCap::new(None, None, u32_at(data, 4), f32_at(data, 8));
+    (cap.stroke_start, cap.stroke_end, cap.stroke_join) = (u32_at(data, 12), u32_at(data, 16), u32_at(data, 20));
+    cap.width_scale = f32_at(data, 28);
+    let mut at = 48;
+    for (flag, fill) in [(1, true), (2, false)] {
+        if flags & flag != 0 {
+            let size = u32_at(data, at) as usize;
+            let path = parse_path(data.get(at + 4..at + 4 + size)?)?;
+            at += 4 + size;
+            if fill {
+                cap.fill = Some(path);
+            } else {
+                cap.stroke = Some(path);
+            }
+        }
+    }
+    Some(cap)
+}
+
+fn cap_bytes(cap: &geom::CustomCap) -> Vec<u8> {
+    let mut out = Vec::new();
+    let put = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
+    let putf = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());
+    put(&mut out, PLUS_VERSION);
+    put(&mut out, cap.kind());
+    if let Some(a) = cap.arrow {
+        for v in [a.width, a.height, a.middle_inset] {
+            putf(&mut out, v);
+        }
+        for v in [u32::from(a.filled), cap.stroke_start, cap.stroke_end, cap.stroke_join] {
+            put(&mut out, v);
+        }
+        for v in [10.0, cap.width_scale, 0.0, 0.0, 0.0, 0.0] {
+            putf(&mut out, v);
+        }
+        return out;
+    }
+    let flags = u32::from(cap.fill.is_some()) | u32::from(cap.stroke.is_some()) << 1;
+    put(&mut out, flags);
+    put(&mut out, cap.base_cap);
+    putf(&mut out, cap.base_inset);
+    for v in [cap.stroke_start, cap.stroke_end, cap.stroke_join] {
+        put(&mut out, v);
+    }
+    for v in [10.0, cap.width_scale, 0.0, 0.0, 0.0, 0.0] {
+        putf(&mut out, v);
+    }
+    for path in [&cap.fill, &cap.stroke].into_iter().flatten() {
+        let bytes = path_bytes(path);
+        put(&mut out, bytes.len() as u32);
+        out.extend(bytes);
     }
     out
 }
@@ -846,7 +1157,15 @@ pub fn parse_pen(b: &[u8]) -> Option<Pen> {
     for flag in [0x800, 0x1000] {
         if flags & flag != 0 {
             let size = u32_at(b, take(4)) as usize;
-            take(size);
+            let start = take(size);
+            let cap = b.get(start..start + size).and_then(parse_cap);
+            if flag == 0x800 {
+                stroke.custom_start = cap;
+                stroke.start_cap = geom::CAP_CUSTOM;
+            } else {
+                stroke.custom_end = cap;
+                stroke.end_cap = geom::CAP_CUSTOM;
+            }
         }
     }
     let (brush, _) = parse_brush_at(b.get(at..)?)?;
@@ -865,6 +1184,7 @@ pub fn pen_bytes(pen: &Pen) -> Vec<u8> {
         let m: Vec<u8> = pen.transform.0.iter().flat_map(|v| v.to_le_bytes()).collect();
         put(0x01, &m, &mut data);
     }
+    // A custom cap is the custom cap data below; the cap says flat.
     let plain = |cap: u32| if cap == geom::CAP_CUSTOM { geom::CAP_FLAT } else { cap };
     if plain(s.start_cap) != 0 {
         put(0x02, &plain(s.start_cap).to_le_bytes(), &mut data);
@@ -899,6 +1219,14 @@ pub fn pen_bytes(pen: &Pen) -> Vec<u8> {
         let mut d = (s.compound.len() as u32).to_le_bytes().to_vec();
         d.extend(s.compound.iter().flat_map(|v| v.to_le_bytes()));
         put(0x400, &d, &mut data);
+    }
+    for (flag, kind, cap) in [(0x800, s.start_cap, &s.custom_start), (0x1000, s.end_cap, &s.custom_end)] {
+        if let (geom::CAP_CUSTOM, Some(cap)) = (kind, cap) {
+            let bytes = cap_bytes(cap);
+            let mut d = (bytes.len() as u32).to_le_bytes().to_vec();
+            d.extend(bytes);
+            put(flag, &d, &mut data);
+        }
     }
     let mut out = Vec::new();
     for v in [PLUS_VERSION, 0, flags, pen.unit] {
@@ -960,12 +1288,19 @@ fn image_bytes(bitmap: &Bitmap) -> Vec<u8> {
 enum GdiObj {
     Pen(Option<Pen>),
     Brush(Option<Brush>),
+    Font(LogFont),
 }
 
 #[derive(Clone)]
 struct DcState {
     pen: Option<Pen>,
     brush: Option<Brush>,
+    font: Option<LogFont>,
+    text_color: u32,
+    bk_color: u32,
+    /// TRANSPARENT (1) or OPAQUE (2).
+    bk_mode: u32,
+    text_align: u32,
     world: Matrix,
     window: (Pt, Pt),
     viewport: (Pt, Pt),
@@ -977,8 +1312,54 @@ struct DcState {
 struct Gdi {
     objects: Vec<Option<GdiObj>>,
     dc: DcState,
-    saved: Vec<DcState>,
+    /// SaveDC's states, with the clip.
+    saved: Vec<(DcState, Region)>,
     path: Option<Path>,
+}
+
+/// A record's LOGFONTW at `at`.
+fn logfont_at(r: &[u8], at: usize) -> LogFont {
+    let face: Vec<u16> = (0..32).map(|i| u16_at(r, at + 28 + 2 * i)).take_while(|&c| c != 0).collect();
+    let byte = |i: usize| r.get(at + i).copied().unwrap_or(0);
+    LogFont {
+        height: i32_at(r, at),
+        width: i32_at(r, at + 4),
+        escapement: i32_at(r, at + 8),
+        weight: i32_at(r, at + 16),
+        italic: byte(20) != 0,
+        underline: byte(21) != 0,
+        strike: byte(22) != 0,
+        charset: byte(23),
+        quality: byte(26),
+        pitch: byte(27),
+        face: String::from_utf16_lossy(&face).into_bytes(),
+    }
+}
+
+/// A DIB in a record (its BITMAPINFO and bits) as a bitmap, top row
+/// first.
+fn dib_at(r: &[u8], bmi_at: usize, bmi_size: usize, bits_at: usize, bits_size: usize) -> Option<Bitmap> {
+    let bmi = r.get(bmi_at..bmi_at.checked_add(bmi_size)?)?;
+    let bits = r.get(bits_at..bits_at.checked_add(bits_size)?)?;
+    let mut file = b"BM".to_vec();
+    file.extend_from_slice(&((14 + bmi_size + bits_size) as u32).to_le_bytes());
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&((14 + bmi_size) as u32).to_le_bytes());
+    file.extend_from_slice(bmi);
+    file.extend_from_slice(bits);
+    image::decode(&file)
+}
+
+/// GDI's region operations as GDI+'s: RGN_AND, RGN_OR, RGN_XOR, RGN_DIFF,
+/// RGN_COPY.
+fn rgn_mode(mode: u32) -> u32 {
+    match mode {
+        1 => region::INTERSECT,
+        2 => region::UNION,
+        3 => region::XOR,
+        4 => region::EXCLUDE,
+        _ => region::REPLACE,
+    }
 }
 
 fn gdi_pen(width: f32, color: u32, style: u32) -> Option<Pen> {
@@ -1031,7 +1412,21 @@ impl Gdi {
     fn new() -> Gdi {
         Gdi {
             objects: vec![None; 256],
-            dc: DcState { pen: gdi_pen(0.0, 0, 0), brush: Some(Brush::Solid(0xFFFF_FFFF)), world: IDENTITY, window: ((0.0, 0.0), (1.0, 1.0)), viewport: ((0.0, 0.0), (1.0, 1.0)), map_mode: 1, winding: false, position: (0.0, 0.0) },
+            dc: DcState {
+                pen: gdi_pen(0.0, 0, 0),
+                brush: Some(Brush::Solid(0xFFFF_FFFF)),
+                font: None,
+                text_color: 0,
+                bk_color: 0xFF_FFFF,
+                bk_mode: 2,
+                text_align: 0,
+                world: IDENTITY,
+                window: ((0.0, 0.0), (1.0, 1.0)),
+                viewport: ((0.0, 0.0), (1.0, 1.0)),
+                map_mode: 1,
+                winding: false,
+                position: (0.0, 0.0),
+            },
             saved: Vec::new(),
             path: None,
         }
@@ -1077,6 +1472,134 @@ impl Gdi {
         }
     }
 
+    /// Fill a rectangle (logical units) with a colour, no outline.
+    fn fill_rect(&self, player: &Player, canvas: &mut dyn Canvas, rect: RectF, color: u32) {
+        let r = player.render(&self.to_device());
+        let mut path = Path::new(false);
+        path.add_rectangle(rect);
+        r.fill_path(canvas, &path, &Brush::Solid(color), false, None);
+    }
+
+    /// Draw a bitmap's `src` onto `dst` (logical units).
+    fn blit(&self, player: &Player, canvas: &mut dyn Canvas, img: &Bitmap, dst: RectF, src: RectF) {
+        let r = player.render(&self.to_device());
+        let device = [(dst.x, dst.y), (dst.right(), dst.y), (dst.x, dst.bottom())].map(|p| r.device.apply(p));
+        super::draw_image(canvas, img, src, device, r.interpolation, None, Some(&r.clip), r.offset, false);
+    }
+
+    /// The bitmap of a BitBlt-like record (BITMAPINFO and bits at the
+    /// offsets at `at`), its alpha dropped unless `alpha` says how to
+    /// keep it (an AlphaBlend's BLENDFUNCTION).
+    fn record_dib(r: &[u8], at: usize, alpha: Option<u32>) -> Option<Bitmap> {
+        let mut img = dib_at(r, u32_at(r, at) as usize, u32_at(r, at + 4) as usize, u32_at(r, at + 8) as usize, u32_at(r, at + 12) as usize)?;
+        match alpha {
+            // AC_SRC_ALPHA: premultiplied; then the constant alpha.
+            Some(blend) => {
+                let constant = blend >> 16 & 0xFF;
+                for p in &mut img.pixels {
+                    let q = if blend >> 24 & 1 != 0 { image::unpremultiply(*p) } else { *p | 0xFF00_0000 };
+                    *p = ((q >> 24) * constant / 255) << 24 | (q & 0xFF_FFFF);
+                }
+                img.format = image::FORMAT_32BPP_ARGB;
+            }
+            None => img.make_opaque(),
+        }
+        Some(img)
+    }
+
+    /// ExtTextOutW (or A): glyphs from the selected font along the
+    /// baseline, advanced by the record's spacing (or the font's), aligned
+    /// as the text alignment says, upright whatever way the mapping
+    /// mode's y axis points.
+    fn text_out(&mut self, player: &Player, canvas: &mut dyn Canvas, r: &[u8], wide: bool) {
+        let reference = (i32_at(r, 36) as f32, i32_at(r, 40) as f32);
+        let n = (u32_at(r, 44) as usize).min(8192);
+        let (text_at, options, dx_at) = (u32_at(r, 48) as usize, u32_at(r, 52), u32_at(r, 72) as usize);
+        let (l, t, rr, b) = (i32_at(r, 56) as f32, i32_at(r, 60) as f32, i32_at(r, 64) as f32, i32_at(r, 68) as f32);
+        let rect = RectF::new(l, t, rr - l, b - t);
+        // ETO_OPAQUE: the rectangle in the background colour.
+        if options & 2 != 0 {
+            self.fill_rect(player, canvas, rect, colorref(self.dc.bk_color));
+        }
+        let units: Vec<u32> = (0..n).map(|i| if wide { u16_at(r, text_at + 2 * i) as u32 } else { r.get(text_at + i).copied().unwrap_or(0) as u32 }).collect();
+        let lf = self.dc.font.clone().unwrap_or(LogFont {
+            height: -16,
+            width: 0,
+            escapement: 0,
+            weight: 700,
+            italic: false,
+            underline: false,
+            strike: false,
+            charset: 0,
+            pitch: 0,
+            quality: 0,
+            face: b"System".to_vec(),
+        });
+        let Some(base) = ttfont::Font::realize_in(fonts::db(), &ttfont::State::default(), &lf) else { return };
+        let (upem, ascent, descent, _) = text::design_metrics(&base.data);
+        // A negative height is the em; a positive one the cell.
+        let em = match lf.height {
+            0 => 12.0,
+            h if h < 0 => -h as f32,
+            h => h as f32 * upem / (ascent + descent).max(1.0),
+        };
+        let scale = em / upem;
+        let style = u32::from(lf.weight >= 600) | u32::from(lf.italic) << 1;
+        let embolden = lf.weight >= 600 && base.face.weight < 600;
+        let font = text::TextFont { base, lf: lf.clone(), em, style, embolden };
+        // ETO_PDY: (dx, dy) pairs.
+        let step = if options & 0x2000 != 0 { 8 } else { 4 };
+        let mut glyphs = Vec::with_capacity(n);
+        let mut x = 0.0;
+        for (i, &u) in units.iter().enumerate() {
+            // ETO_GLYPH_INDEX: glyphs, not characters.
+            let glyph = if options & 0x10 != 0 { u as u16 } else { font.base.glyph(u) };
+            glyphs.push(text::Placed { font: 0, glyph, x, y: 0.0 });
+            x += if dx_at != 0 { i32_at(r, dx_at + step * i) as f32 } else { font.base.data.horizontal(glyph).0 as f32 * scale };
+        }
+        let width = x;
+        let align = self.dc.text_align;
+        let origin = if align & 1 != 0 { self.dc.position } else { reference };
+        // TA_CENTER, TA_RIGHT; TA_BASELINE, TA_BOTTOM, else the top.
+        let shift_x = match align & 6 {
+            6 => -width / 2.0,
+            2 => -width,
+            _ => 0.0,
+        };
+        let baseline = match align & 24 {
+            24 => 0.0,
+            8 => -descent * scale,
+            _ => ascent * scale,
+        };
+        if align & 1 != 0 {
+            self.dc.position.0 += if align & 6 == 2 { -width } else { width };
+        }
+        for g in &mut glyphs {
+            g.x += shift_x;
+            g.y = baseline;
+        }
+        let layout = text::Layout { fonts: vec![font.base.clone()], glyphs, ..Default::default() };
+        let mut path = text::outline(&font, &layout);
+        path.winding = true;
+        // Text space: logical units along the x axis, y down at right
+        // angles to it (upright), turned by the escapement.
+        let m = self.to_device();
+        let (ux, uy) = (m.apply_vector((1.0, 0.0)), m.apply_vector((0.0, 1.0)));
+        let (lx, ly) = ((ux.0 * ux.0 + ux.1 * ux.1).sqrt().max(1e-6), (uy.0 * uy.0 + uy.1 * uy.1).sqrt());
+        let o = m.apply(origin);
+        let local = Matrix([ux.0, ux.1, -ux.1 / lx * ly, ux.0 / lx * ly, o.0, o.1]);
+        let to_meta = Matrix::rotate(-(lf.escapement as f32) / 10.0).then(&local);
+        let render = player.render(&to_meta);
+        if self.dc.bk_mode == 2 {
+            let mut cell = Path::new(false);
+            cell.add_rectangle(RectF::new(shift_x, baseline - ascent * scale, width, (ascent + descent) * scale));
+            render.fill_path(canvas, &cell, &Brush::Solid(colorref(self.dc.bk_color)), false, None);
+        }
+        // ETO_CLIPPED: within the rectangle.
+        let clip = (options & 4 != 0).then(|| Region::Rect(rect).mask(&player.render(&m).raster, canvas.bounds()));
+        render.fill_path(canvas, &path, &Brush::Solid(colorref(self.dc.text_color)), render.text_smooth, clip.as_ref());
+    }
+
     fn line(&mut self, player: &Player, canvas: &mut dyn Canvas, path: Path) {
         if let Some(open) = &mut self.path {
             open.add_path(&path, true);
@@ -1104,14 +1627,89 @@ impl Gdi {
                 17 => self.dc.map_mode = u32_at(r, 8),
                 19 => self.dc.winding = u32_at(r, 8) == 2,
                 27 => self.dc.position = (i32_at(r, 8) as f32, i32_at(r, 12) as f32),
-                33 => self.saved.push(self.dc.clone()),
+                33 => self.saved.push((self.dc.clone(), player.clip.clone())),
                 34 => {
                     let back = i32_at(r, 8);
                     let keep = if back < 0 { self.saved.len() as i32 + back } else { back - 1 };
                     if keep >= 0 && (keep as usize) < self.saved.len() {
-                        self.dc = self.saved[keep as usize].clone();
+                        (self.dc, player.clip) = self.saved[keep as usize].clone();
                         self.saved.truncate(keep as usize);
                     }
+                }
+                18 => self.dc.bk_mode = u32_at(r, 8),
+                22 => self.dc.text_align = u32_at(r, 8),
+                24 => self.dc.text_color = u32_at(r, 8),
+                25 => self.dc.bk_color = u32_at(r, 8),
+                // EXTCREATEFONTINDIRECTW: (handle, LOGFONTW, ...).
+                82 => {
+                    let h = u32_at(r, 8) as usize;
+                    if let Some(slot) = self.objects.get_mut(h) {
+                        *slot = Some(GdiObj::Font(logfont_at(r, 12)));
+                    }
+                }
+                83 | 84 => self.text_out(player, canvas, r, kind == 84),
+                // Clips: INTERSECTCLIPRECT, EXCLUDECLIPRECT (logical
+                // units), EXTSELECTCLIPRGN (device units), SELECTCLIPPATH.
+                29 | 30 => {
+                    let (fill, _) = rect();
+                    player.set_clip(Region::Rect(fill), &self.to_device(), if kind == 30 { region::INTERSECT } else { region::EXCLUDE });
+                }
+                75 => {
+                    let (size, mode) = (u32_at(r, 8) as usize, u32_at(r, 12));
+                    if size < 32 {
+                        if mode == 5 {
+                            player.clip = player.base_clip.clone();
+                        }
+                        continue;
+                    }
+                    let count = (u32_at(r, 24) as usize).min(1 << 16);
+                    let mut rgn = Region::Empty;
+                    for i in 0..count {
+                        let at = 48 + 16 * i;
+                        let (l, t, rr, b) = (i32_at(r, at) as f32, i32_at(r, at + 4) as f32, i32_at(r, at + 8) as f32, i32_at(r, at + 12) as f32);
+                        rgn = rgn.combine(region::UNION, Region::Rect(RectF::new(l, t, rr - l, b - t))).unwrap_or(Region::Empty);
+                    }
+                    player.set_clip(rgn, &IDENTITY, rgn_mode(mode));
+                }
+                67 => {
+                    if let Some(mut path) = self.path.take() {
+                        path.close_all();
+                        path.winding = self.dc.winding;
+                        player.set_clip(Region::Path(path), &self.to_device(), rgn_mode(u32_at(r, 8)));
+                    }
+                }
+                // BITBLT, STRETCHBLT, ALPHABLEND: (bounds, dst x, y, cx,
+                // cy, rop or blend, src x, y, transform, colour, usage,
+                // bitmap offsets[, src cx, cy]).
+                76 | 77 | 114 => {
+                    let dst = RectF::new(i32_at(r, 24) as f32, i32_at(r, 28) as f32, i32_at(r, 32) as f32, i32_at(r, 36) as f32);
+                    let rop = u32_at(r, 40);
+                    if u32_at(r, 88) == 0 {
+                        // No source: the brush, black or white.
+                        let color = match rop {
+                            0x0000_0042 => Some(0xFF00_0000),
+                            0x00FF_0062 => Some(0xFFFF_FFFF),
+                            _ => self.dc.brush.as_ref().and_then(|b| b.solid()),
+                        };
+                        if let Some(c) = color {
+                            self.fill_rect(player, canvas, dst, c);
+                        }
+                        continue;
+                    }
+                    let Some(img) = Gdi::record_dib(r, 84, (kind == 114).then_some(rop)) else { continue };
+                    let (sw, sh) = if kind == 76 { (dst.w, dst.h) } else { (i32_at(r, 100) as f32, i32_at(r, 104) as f32) };
+                    self.blit(player, canvas, &img, dst, RectF::new(i32_at(r, 44) as f32, i32_at(r, 48) as f32, sw, sh));
+                }
+                // STRETCHDIBITS, SETDIBITSTODEVICE: (bounds, dst x, y, src
+                // x, y, cx, cy, bitmap offsets, usage, ...): source rows
+                // counted from the bottom of a bottom-up DIB.
+                80 | 81 => {
+                    let Some(img) = Gdi::record_dib(r, 48, None) else { continue };
+                    let (sx, sy, sw, sh) = (i32_at(r, 32) as f32, i32_at(r, 36) as f32, i32_at(r, 40) as f32, i32_at(r, 44) as f32);
+                    let bottom_up = i32_at(r, u32_at(r, 48) as usize + 8) > 0;
+                    let sy = if bottom_up { img.height as f32 - sy - sh } else { sy };
+                    let (dw, dh) = if kind == 81 { (i32_at(r, 72) as f32, i32_at(r, 76) as f32) } else { (sw, sh) };
+                    self.blit(player, canvas, &img, RectF::new(i32_at(r, 24) as f32, i32_at(r, 28) as f32, dw, dh), RectF::new(sx, sy, sw, sh));
                 }
                 35 => self.dc.world = matrix_at(r, 8),
                 36 => {
@@ -1129,6 +1727,7 @@ impl Gdi {
                     match obj {
                         Some(GdiObj::Pen(p)) => self.dc.pen = p,
                         Some(GdiObj::Brush(b)) => self.dc.brush = b,
+                        Some(GdiObj::Font(f)) => self.dc.font = Some(f),
                         None => {}
                     }
                 }
@@ -1218,23 +1817,24 @@ impl Gdi {
                         }
                     }
                 }
-                // PolyPolygon16 / PolyPolyline16.
-                90 | 91 => {
+                // PolyPolyline, PolyPolygon (32- and 16-bit points).
+                7 | 8 | 90 | 91 => {
                     let polys = u32_at(r, 24) as usize;
                     let counts: Vec<usize> = (0..polys.min(4096)).map(|i| u32_at(r, 32 + 4 * i) as usize).collect();
                     let mut at = 32 + 4 * counts.len();
                     let mut path = Path::new(false);
+                    let wide = kind < 90;
                     for n in counts {
-                        let pts = points16(at, n);
-                        at += 4 * n;
-                        if kind == 91 {
+                        let pts = if wide { points32(at, n) } else { points16(at, n) };
+                        at += if wide { 8 * n } else { 4 * n };
+                        if kind == 91 || kind == 8 {
                             path.add_polygon(&pts);
                         } else {
                             path.new_figure = true;
                             path.add_lines(&pts);
                         }
                     }
-                    if kind == 91 {
+                    if kind == 91 || kind == 8 {
                         self.shape(player, canvas, path.clone(), path);
                     } else {
                         self.line(player, canvas, path);
@@ -1287,10 +1887,18 @@ pub fn recording(kind: u32, sink: Sink, frame: Option<RectF>) -> Bitmap {
         file: Vec::new(),
         bounds: frame.unwrap_or_default(),
         dpi: (super::DPI, super::DPI),
-        recording: Some(Recording { kind, sink, frame, drawn: RectF::default(), records: Vec::new(), world: None, clip: None, smooth: None }),
+        recording: Some(Recording { kind, sink, frame, drawn: RectF::default(), records: Vec::new(), world: None, clip: None, smooth: None, saves: 0, gdi: Vec::new(), gdi_clip: None, gdi_winding: None }),
     }));
     b
 }
+
+/// Object ids a recording uses: 0 the path, 1 the brush or pen, 2 an
+/// image, these the clip and a filled region.
+const CLIP_ID: u8 = 3;
+const REGION_ID: u8 = 4;
+
+/// GDI records' units: sixteenths of a pixel.
+const GDI_SCALE: f32 = 16.0;
 
 fn record(out: &mut Vec<u8>, kind: u16, flags: u16, data: &[u8]) {
     out.extend_from_slice(&kind.to_le_bytes());
@@ -1331,24 +1939,27 @@ impl Recording {
             record(&mut self.records, 0x402A, 0, &data);
             self.world = Some(world);
         }
-        let clip = match g.clip() {
-            Region::Infinite => Some(None),
-            Region::Rect(r) => Some(Some(r)),
-            _ => None,
-        };
-        if let Some(c) = clip {
-            if self.clip != Some(c) {
-                record(&mut self.records, 0x4031, 0, &[]);
-                if let Some(r) = c {
-                    // In device pixels: under an identity transform.
-                    record(&mut self.records, 0x402B, 0, &[]);
-                    let data: Vec<u8> = [r.x, r.y, r.w, r.h].iter().flat_map(|v| v.to_le_bytes()).collect();
-                    record(&mut self.records, 0x4032, 0, &data);
-                    let data: Vec<u8> = world.0.iter().flat_map(|v| v.to_le_bytes()).collect();
-                    record(&mut self.records, 0x402A, 0, &data);
+        let clip = g.clip();
+        if self.clip.as_ref() != Some(&clip) {
+            record(&mut self.records, 0x4031, 0, &[]);
+            if !clip.is_infinite() {
+                // In device pixels: under an identity transform. A
+                // rectangle as itself, any other shape as a region object.
+                record(&mut self.records, 0x402B, 0, &[]);
+                match &clip {
+                    Region::Rect(r) => {
+                        let data: Vec<u8> = [r.x, r.y, r.w, r.h].iter().flat_map(|v| v.to_le_bytes()).collect();
+                        record(&mut self.records, 0x4032, 0, &data);
+                    }
+                    other => {
+                        object(&mut self.records, CLIP_ID, 4, &region_bytes(other));
+                        record(&mut self.records, 0x4034, CLIP_ID as u16, &[]);
+                    }
                 }
-                self.clip = Some(c);
+                let data: Vec<u8> = world.0.iter().flat_map(|v| v.to_le_bytes()).collect();
+                record(&mut self.records, 0x402A, 0, &data);
             }
+            self.clip = Some(clip);
         }
         let smooth = g.smooth();
         if self.smooth != Some(smooth) {
@@ -1362,6 +1973,11 @@ impl Recording {
     }
 
     pub fn fill(&mut self, g: &Graphics, path: &Path, brush: &Brush) {
+        if self.kind == TYPE_EMF {
+            let polys = path.flatten(&g.device(), 0.2).into_iter().map(|(p, _)| p).collect();
+            self.gdi_fill(g, polys, path.winding, brush);
+            return;
+        }
         self.prepare(g);
         self.grow(path.bounds(&g.device()));
         object(&mut self.records, 0, 3, &path_bytes(path));
@@ -1375,6 +1991,11 @@ impl Recording {
     }
 
     pub fn draw(&mut self, g: &Graphics, path: &Path, pen: &Pen) {
+        if self.kind == TYPE_EMF {
+            let polys = super::stroke_polys(&g.device(), g.page_factor(), path, pen);
+            self.gdi_fill(g, polys, true, &pen.brush);
+            return;
+        }
         self.prepare(g);
         let b = path.bounds(&g.device());
         let half = pen.stroke.width.max(1.0) * g.device().scale_factor() / 2.0 + 1.0;
@@ -1384,15 +2005,274 @@ impl Recording {
         record(&mut self.records, 0x4015, 0, &1u32.to_le_bytes());
     }
 
+    /// Fill a region (world units) through a brush.
+    pub fn fill_region(&mut self, g: &Graphics, region: &Region, brush: &Brush) {
+        if self.kind == TYPE_EMF {
+            let mut device = region.clone();
+            device.transform(&g.device());
+            if device.is_infinite() {
+                device = Region::Rect(self.frame.unwrap_or(self.drawn));
+            }
+            let polys = device.scans(&IDENTITY).into_iter().map(|(l, t, r, b)| RectF::new(l as f32, t as f32, (r - l) as f32, (b - t) as f32).corners().to_vec()).collect();
+            self.gdi_fill(g, polys, false, brush);
+            return;
+        }
+        self.prepare(g);
+        if !region.is_infinite() {
+            self.grow(region::transformed_bounds(&region.bounds(), &g.device()));
+        }
+        object(&mut self.records, REGION_ID, 4, &region_bytes(region));
+        match brush {
+            Brush::Solid(c) => record(&mut self.records, 0x4013, 0x8000 | REGION_ID as u16, &c.to_le_bytes()),
+            other => {
+                object(&mut self.records, 1, 1, &brush_bytes(other));
+                record(&mut self.records, 0x4013, REGION_ID as u16, &1u32.to_le_bytes());
+            }
+        }
+    }
+
+    /// Fill a path within a rectangle (world units) besides the clip, as
+    /// DrawString clips to its layout rectangle.
+    pub fn fill_within(&mut self, g: &Graphics, path: &Path, brush: &Brush, within: Option<RectF>) {
+        let Some(rc) = within else { return self.fill(g, path, brush) };
+        if self.kind == TYPE_EMF {
+            self.gdi_prepare(g);
+            self.gdi_record(33, &[]);
+            let mut r = Region::Rect(rc);
+            r.transform(&g.device());
+            self.gdi_clip_region(&r, 1);
+            self.fill(g, path, brush);
+            self.gdi_record(34, &(-1i32).to_le_bytes());
+            return;
+        }
+        self.prepare(g);
+        self.saves += 1;
+        let id = self.saves;
+        record(&mut self.records, 0x4025, 0, &id.to_le_bytes());
+        let data: Vec<u8> = [rc.x, rc.y, rc.w, rc.h].iter().flat_map(|v| v.to_le_bytes()).collect();
+        record(&mut self.records, 0x4032, (region::INTERSECT << 8) as u16, &data);
+        self.fill(g, path, brush);
+        record(&mut self.records, 0x4026, 0, &id.to_le_bytes());
+    }
+
     pub fn clear(&mut self, color: u32) {
+        if self.kind == TYPE_EMF {
+            // GDI has no alpha: a clear to transparent leaves nothing.
+            if color >> 24 != 0 {
+                self.gdi_start();
+                let frame = self.frame.unwrap_or(self.drawn);
+                self.gdi_solid(vec![frame.corners().to_vec()], false, color);
+            }
+            return;
+        }
         record(&mut self.records, 0x4009, 0, &color.to_le_bytes());
     }
 
+    // ── EMF-only: GDI records ──
+
+    fn gdi_record(&mut self, kind: u32, data: &[u8]) {
+        let mut r = kind.to_le_bytes().to_vec();
+        r.extend_from_slice(&((8 + data.len()) as u32).to_le_bytes());
+        r.extend_from_slice(data);
+        while r.len() % 4 != 0 {
+            r.push(0);
+        }
+        let size = r.len() as u32;
+        r[4..8].copy_from_slice(&size.to_le_bytes());
+        self.gdi.push(r);
+    }
+
+    /// The world transform the GDI records are under: a sixteenth of a
+    /// pixel a unit, so whole-number coordinates keep fractions of
+    /// pixels.
+    fn gdi_world(&mut self) {
+        let data: Vec<u8> = [1.0 / GDI_SCALE, 0.0, 0.0, 1.0 / GDI_SCALE, 0.0, 0.0].iter().flat_map(|v: &f32| v.to_le_bytes()).collect();
+        self.gdi_record(35, &data);
+    }
+
+    /// The transform and the null pen, before the first record.
+    fn gdi_start(&mut self) {
+        if self.gdi.is_empty() {
+            self.gdi_world();
+            self.gdi_record(37, &0x8000_0008u32.to_le_bytes());
+        }
+    }
+
+    /// The state a drawing call needs: the clip when it changed.
+    fn gdi_prepare(&mut self, g: &Graphics) {
+        self.gdi_start();
+        let clip = g.clip();
+        if self.gdi_clip.as_ref() != Some(&clip) {
+            self.gdi_clip_region(&clip, 5);
+            self.gdi_clip = Some(clip);
+        }
+    }
+
+    /// EXTSELECTCLIPRGN: a region (device pixels) as its rectangles,
+    /// combined by `mode` (RGN_AND 1, RGN_COPY 5); none resets the clip.
+    fn gdi_clip_region(&mut self, region: &Region, mode: u32) {
+        if region.is_infinite() {
+            self.gdi_record(75, &[0, 0, 0, 0, 5, 0, 0, 0]);
+            return;
+        }
+        let rects = region.scans(&IDENTITY);
+        let b = rects.iter().fold(None, |acc: Option<(i32, i32, i32, i32)>, r| Some(acc.map_or(*r, |a| (a.0.min(r.0), a.1.min(r.1), a.2.max(r.2), a.3.max(r.3))))).unwrap_or_default();
+        let mut data = Vec::new();
+        let size = 32 + 16 * rects.len() as u32;
+        for v in [size, mode, 32, 1, rects.len() as u32, 16 * rects.len() as u32] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        for (l, t, r, bt) in core::iter::once(b).chain(rects) {
+            for v in [l, t, r, bt] {
+                data.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        self.gdi_record(75, &data);
+    }
+
+    /// Fill polygons (device pixels) through a brush: an opaque colour as
+    /// a GDI brush and PolyPolygon; anything else (gradients, textures,
+    /// hatches, translucent colours) as the pixels it paints, alpha
+    /// blended.
+    fn gdi_fill(&mut self, g: &Graphics, polys: Vec<Vec<Pt>>, winding: bool, brush: &Brush) {
+        self.gdi_prepare(g);
+        match brush.solid() {
+            Some(c) if c >> 24 == 0xFF => return self.gdi_solid(polys, winding, c),
+            Some(c) if c >> 24 == 0 => return,
+            _ => {}
+        }
+        let bounds = RectF::bounding(polys.iter().flatten().copied());
+        let frame = self.frame.unwrap_or(RectF::new(-4096.0, -4096.0, 8192.0, 8192.0));
+        let (x0, y0, x1, y1) = region::rect_bounds(bounds.intersect(&frame));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        self.grow(RectF::new(x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32));
+        let mut bitmap = Bitmap::blank((x1 - x0) as u32, (y1 - y0) as u32, image::FORMAT_32BPP_ARGB);
+        let mut r = Render::of(g);
+        let d = r.offset;
+        r.clip = Region::Infinite;
+        r.copy = false;
+        r.to_world = Matrix::translate(x0 as f32, y0 as f32).then(&g.raster().invert().unwrap_or(IDENTITY));
+        let shifted: Vec<Vec<Pt>> = polys.into_iter().map(|p| p.into_iter().map(|(x, y)| (x + d - x0 as f32, y + d - y0 as f32)).collect()).collect();
+        r.fill_polys(&mut super::BitmapCanvas(&mut bitmap), &shifted, winding, r.smooth, brush, None);
+        let (w, h) = (bitmap.width as f32, bitmap.height as f32);
+        self.gdi_dib(&bitmap, (x0, y0, x1 - x0, y1 - y0), RectF::new(0.0, 0.0, w, h));
+    }
+
+    /// An opaque colour's fill: brush, PolyPolygon (in sixteenths), and
+    /// the brush deleted.
+    fn gdi_solid(&mut self, polys: Vec<Vec<Pt>>, winding: bool, color: u32) {
+        let polys: Vec<Vec<Pt>> = polys.into_iter().filter(|p| p.len() >= 3).collect();
+        if polys.is_empty() {
+            return;
+        }
+        let bounds = RectF::bounding(polys.iter().flatten().copied());
+        self.grow(bounds);
+        if self.gdi_winding != Some(winding) {
+            self.gdi_record(19, &(if winding { 2u32 } else { 1 }).to_le_bytes());
+            self.gdi_winding = Some(winding);
+        }
+        let colorref = (color >> 16 & 0xFF) | (color & 0xFF00) | (color & 0xFF) << 16;
+        let words = |v: &[u32]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        self.gdi_record(39, &words(&[1, 0, colorref, 0]));
+        self.gdi_record(37, &words(&[1]));
+        let mut data = Vec::new();
+        let (l, t, r, b) = region::rect_bounds(bounds);
+        for v in [l, t, r - 1, b - 1] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        let count: usize = polys.iter().map(Vec::len).sum();
+        data.extend_from_slice(&(polys.len() as u32).to_le_bytes());
+        data.extend_from_slice(&(count as u32).to_le_bytes());
+        for p in &polys {
+            data.extend_from_slice(&(p.len() as u32).to_le_bytes());
+        }
+        for &(x, y) in polys.iter().flatten() {
+            data.extend_from_slice(&((x * GDI_SCALE).round() as i32).to_le_bytes());
+            data.extend_from_slice(&((y * GDI_SCALE).round() as i32).to_le_bytes());
+        }
+        self.gdi_record(8, &data);
+        // The white stock brush back in, then ours deleted.
+        self.gdi_record(37, &words(&[0x8000_0000]));
+        self.gdi_record(40, &words(&[1]));
+    }
+
+    /// A bitmap's `src` onto a rectangle of device pixels (x, y, w, h):
+    /// STRETCHDIBITS when it is opaque, else ALPHABLEND (premultiplied,
+    /// per-pixel alpha). 32 bits a pixel, top row first.
+    fn gdi_dib(&mut self, bitmap: &Bitmap, dst: (i32, i32, i32, i32), src: RectF) {
+        let opaque = bitmap.pixels.iter().all(|p| p >> 24 == 0xFF);
+        let (w, h) = (bitmap.width, bitmap.height);
+        let mut bmi = Vec::with_capacity(40);
+        for v in [40u32, w, (h as i32).wrapping_neg() as u32] {
+            bmi.extend_from_slice(&v.to_le_bytes());
+        }
+        bmi.extend_from_slice(&1u16.to_le_bytes());
+        bmi.extend_from_slice(&32u16.to_le_bytes());
+        for v in [0u32, w * h * 4, 3780, 3780, 0, 0] {
+            bmi.extend_from_slice(&v.to_le_bytes());
+        }
+        let bits: Vec<u8> = bitmap.pixels.iter().flat_map(|&p| (if opaque { p } else { image::premultiply(p) }).to_le_bytes()).collect();
+        let s = GDI_SCALE as i32;
+        let (dx, dy, dw, dh) = (dst.0 * s, dst.1 * s, dst.2 * s, dst.3 * s);
+        let (sx, sy, sw, sh) = (src.x.round() as i32, src.y.round() as i32, src.w.round() as i32, src.h.round() as i32);
+        let mut data = Vec::new();
+        for v in [dst.0, dst.1, dst.0 + dst.2 - 1, dst.1 + dst.3 - 1] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        let put = |data: &mut Vec<u8>, v: i32| data.extend_from_slice(&v.to_le_bytes());
+        if opaque {
+            // (dst x, y, src x, y, cx, cy, offsets, usage, rop, dst cx, cy)
+            for v in [dx, dy, sx, sy, sw, sh, 80, 40, 120, bits.len() as i32, 0, 0x00CC_0020, dw, dh] {
+                put(&mut data, v);
+            }
+        } else {
+            // (dst x, y, cx, cy, blend, src x, y, transform, colour,
+            // usage, offsets, src cx, cy)
+            for v in [dx, dy, dw, dh, 0x01FF_0000, sx, sy] {
+                put(&mut data, v);
+            }
+            for v in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0] {
+                data.extend_from_slice(&v.to_le_bytes());
+            }
+            for v in [0, 0, 108, 40, 148, bits.len() as i32, sw, sh] {
+                put(&mut data, v);
+            }
+        }
+        data.extend(bmi);
+        data.extend(bits);
+        self.gdi_record(if opaque { 81 } else { 114 }, &data);
+    }
+
+    /// An image onto a parallelogram (device pixels): drawn under a world
+    /// transform that takes its source rectangle there.
+    fn gdi_image(&mut self, g: &Graphics, bitmap: &Bitmap, src: RectF, dst: [Pt; 3]) {
+        self.gdi_prepare(g);
+        let (sw, sh) = (src.w.round().max(1.0), src.h.round().max(1.0));
+        let (p0, p1, p2) = (dst[0], dst[1], dst[2]);
+        let m = [(p1.0 - p0.0) / sw, (p1.1 - p0.1) / sw, (p2.0 - p0.0) / sh, (p2.1 - p0.1) / sh, p0.0, p0.1];
+        // Its unit a sixteenth of a source pixel, as everywhere else.
+        let data: Vec<u8> = m.iter().map(|v| v / GDI_SCALE).enumerate().map(|(i, v)| if i >= 4 { v * GDI_SCALE } else { v }).flat_map(|v| v.to_le_bytes()).collect();
+        self.gdi_record(35, &data);
+        let mut opaque = bitmap.clone();
+        if bitmap.metafile.is_some() {
+            opaque.metafile = None;
+        }
+
+        self.gdi_dib(&opaque, (0, 0, sw as i32, sh as i32), src);
+        self.gdi_world();
+    }
+
     pub fn image(&mut self, g: &Graphics, bitmap: &Bitmap, src: RectF, dst: [Pt; 3]) {
-        self.prepare(g);
         let device = g.device();
         let p3 = (dst[1].0 + dst[2].0 - dst[0].0, dst[1].1 + dst[2].1 - dst[0].1);
         self.grow(RectF::bounding([dst[0], dst[1], dst[2], p3].map(|p| device.apply(p))));
+        if self.kind == TYPE_EMF {
+            self.gdi_image(g, bitmap, src, dst.map(|p| device.apply(p)));
+            return;
+        }
+        self.prepare(g);
         object(&mut self.records, 2, 5, &image_bytes(bitmap));
         let mut data = Vec::new();
         data.extend_from_slice(&0u32.to_le_bytes());
@@ -1434,8 +2314,12 @@ impl Recording {
             c
         };
         let mut records_out = Vec::new();
-        records_out.push(comment(&plus));
-        records_out.push(comment(&body));
+        if self.kind == TYPE_EMF {
+            records_out.extend(self.gdi.iter().cloned());
+        } else {
+            records_out.push(comment(&plus));
+            records_out.push(comment(&body));
+        }
         let mut eof = Vec::new();
         for v in [14u32, 20, 0, 16, 20] {
             eof.extend_from_slice(&v.to_le_bytes());
@@ -1457,7 +2341,8 @@ impl Recording {
         for v in [EMF_SIGNATURE, 0x10000, total as u32, records_out.len() as u32 + 1] {
             head.extend_from_slice(&v.to_le_bytes());
         }
-        head.extend_from_slice(&1u16.to_le_bytes());
+        // Handles: the reserved one, and the brush.
+        head.extend_from_slice(&2u16.to_le_bytes());
         head.extend_from_slice(&0u16.to_le_bytes());
         for v in [0u32, 0, 0] {
             head.extend_from_slice(&v.to_le_bytes());
@@ -1607,5 +2492,256 @@ mod tests {
         assert_eq!(image.get(5, 5), Some(0xFFFF_0000));
         assert_eq!(image.get(3, 3), Some(0), "outside");
         assert_eq!(image.get(19, 19), Some(0xFFFF_0000), "to the frame's edge: (10, 10) is 20 px");
+    }
+
+    /// A `w`x`h`-pixel EMF (96-DPI reference device) of GDI records.
+    fn emf_of(w: i32, h: i32, records: &[Vec<u8>]) -> Vec<u8> {
+        let mut file = Vec::new();
+        file.extend_from_slice(&1u32.to_le_bytes());
+        file.extend_from_slice(&88u32.to_le_bytes());
+        let hmm = |v: i32| (v as f32 * 2540.0 / 96.0).round() as i32;
+        for v in [0, 0, w - 1, h - 1, 0, 0, hmm(w), hmm(h)] {
+            file.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [EMF_SIGNATURE, 0x10000, 0, 0] {
+            file.extend_from_slice(&v.to_le_bytes());
+        }
+        file.extend_from_slice(&[0; 16]);
+        for v in [960i32, 960, 254, 254] {
+            file.extend_from_slice(&v.to_le_bytes());
+        }
+        for r in records {
+            file.extend_from_slice(r);
+        }
+        file.extend(gdi(14, &[0, 16, 20]));
+        file
+    }
+
+    /// A GDI record of 32-bit words, then raw bytes.
+    fn gdi(kind: u32, words: &[i32]) -> Vec<u8> {
+        gdi_raw(kind, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>())
+    }
+
+    fn gdi_raw(kind: u32, data: &[u8]) -> Vec<u8> {
+        let mut r = kind.to_le_bytes().to_vec();
+        r.extend_from_slice(&((8 + data.len()) as u32).to_le_bytes());
+        r.extend_from_slice(data);
+        r
+    }
+
+    /// Pixels in `area` darker than mid-grey and opaque.
+    fn ink(b: &Bitmap, area: (i32, i32, i32, i32)) -> usize {
+        (area.1..area.3).flat_map(|y| (area.0..area.2).map(move |x| (x, y))).filter(|&(x, y)| b.get(x, y).is_some_and(|p| p >> 24 > 0x80 && (p >> 8 & 0xFF) < 0x80)).count()
+    }
+
+    fn utf16(s: &str) -> Vec<u8> {
+        s.encode_utf16().flat_map(|c| c.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn emf_plus_text_plays_from_font_and_string_records() {
+        let mut rec = recording(TYPE_EMF_PLUS_ONLY, Sink::Memory, Some(RectF::new(0.0, 0.0, 120.0, 80.0))).metafile.unwrap().recording.unwrap();
+        rec.clear(0xFFFF_FFFF);
+        let font = FontObj { family: "Arial".into(), size: 20.0, style: 0, unit: super::super::UNIT_PIXEL };
+        object(&mut rec.records, 5, 6, &font_bytes(&font));
+        assert_eq!(parse_font(&font_bytes(&font)), Some(font));
+        // A centred format.
+        let format = StringFormat { align: text::CENTER, ..StringFormat::default() };
+        object(&mut rec.records, 6, 7, &format_bytes(&format));
+        assert_eq!(parse_format(&format_bytes(&format)).align, text::CENTER);
+        // DrawString "IIII" in (0, 0, 120, 30), black, centred.
+        let mut data = Vec::new();
+        for v in [0xFF00_0000u32, 6, 4] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [0.0f32, 0.0, 120.0, 30.0] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        data.extend(utf16("IIII"));
+        record(&mut rec.records, 0x401C, 0x8000 | 5, &data);
+        // DrawDriverString "II" from (10, 70): characters, advanced by
+        // the font.
+        let mut data = Vec::new();
+        for v in [0xFF00_0000u32, 1 | 4, 0, 2] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        data.extend(utf16("II"));
+        for v in [10.0f32, 70.0, 0.0, 0.0] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        record(&mut rec.records, 0x4036, 0x8000 | 5, &data);
+        let image = as_image(rec.finish());
+        assert!(ink(&image, (40, 0, 80, 30)) > 20, "the string, centred");
+        assert_eq!(ink(&image, (0, 0, 35, 30)) + ink(&image, (85, 0, 120, 30)), 0, "nothing far from the middle");
+        assert!(ink(&image, (10, 50, 30, 72)) > 10, "the glyphs above their baseline");
+        assert_eq!(ink(&image, (35, 40, 120, 80)), 0);
+    }
+
+    #[test]
+    fn regions_clips_and_layout_clips_record_and_play() {
+        let mut b = recording(TYPE_EMF_PLUS_DUAL, Sink::Memory, Some(RectF::new(0.0, 0.0, 40.0, 40.0)));
+        let mut g = Graphics::new(Target::Image(0));
+        let rec = b.metafile.as_mut().unwrap().recording.as_mut().unwrap();
+        // A region of two rectangles; a fill clipped to an ellipse; a
+        // fill clipped to a layout rectangle.
+        let two = Region::Rect(RectF::new(0.0, 0.0, 10.0, 10.0)).combine(region::UNION, Region::Rect(RectF::new(30.0, 0.0, 10.0, 10.0))).unwrap();
+        rec.fill_region(&g, &two, &Brush::Solid(0xFFFF_0000));
+        let mut ellipse = Path::new(false);
+        ellipse.add_ellipse(RectF::new(0.0, 10.0, 20.0, 20.0));
+        g.state.clip = Region::Path(ellipse);
+        let mut square = Path::new(false);
+        square.add_rectangle(RectF::new(0.0, 10.0, 20.0, 20.0));
+        rec.fill(&g, &square, &Brush::Solid(0xFF00_00FF));
+        g.state.clip = Region::Infinite;
+        let mut wide = Path::new(false);
+        wide.add_rectangle(RectF::new(20.0, 30.0, 20.0, 10.0));
+        rec.fill_within(&g, &wide, &Brush::Solid(0xFF00_FF00), Some(RectF::new(25.0, 30.0, 5.0, 10.0)));
+        let image = finish(&b).unwrap().0;
+        let at = |x, y| image.get(x, y).unwrap();
+        assert_eq!((at(5, 5), at(35, 5), at(20, 5)), (0xFFFF_0000, 0xFFFF_0000, 0), "two rectangles, nothing between");
+        assert_eq!(at(10, 20), 0xFF00_00FF, "inside the ellipse");
+        assert_eq!(at(1, 11), 0, "the square's corner, outside it");
+        assert_eq!((at(27, 35), at(22, 35), at(35, 35)), (0xFF00_FF00, 0, 0), "only within the layout rectangle");
+        // As records: FillRegion, a region object and SetClipRegion, a
+        // saved state around the layout clip.
+        let mf = image.metafile.as_ref().unwrap();
+        let kinds: Vec<u16> = records(&mf.file).iter().filter(|r| r.0 == 70).flat_map(|r| plus_records(r.1)).map(|p| p.0).collect();
+        for k in [0x4013, 0x4034, 0x4025, 0x4026] {
+            assert!(kinds.contains(&k), "{k:x} in {kinds:x?}");
+        }
+        let back = parse_region(&region_bytes(&two)).unwrap();
+        assert_eq!(back, two);
+    }
+
+    #[test]
+    fn custom_caps_survive_pen_records() {
+        let mut fill = Path::new(false);
+        fill.add_polygon(&[(-1.0, 0.0), (0.0, 1.0), (1.0, 0.0)]);
+        let mut start = geom::CustomCap::new(Some(fill.clone()), None, geom::CAP_ROUND, 0.5);
+        start.width_scale = 2.0;
+        let mut arrow = geom::CustomCap::arrow(4.0, 3.0, true);
+        if let Some(a) = arrow.arrow.as_mut() {
+            a.middle_inset = 1.0;
+        }
+        arrow.update_arrow();
+        let pen = Pen {
+            stroke: Stroke { width: 2.0, start_cap: geom::CAP_CUSTOM, end_cap: geom::CAP_CUSTOM, custom_start: Some(start.clone()), custom_end: Some(arrow.clone()), ..Stroke::default() },
+            brush: Brush::Solid(0xFF00_0000),
+            unit: 2,
+            transform: IDENTITY,
+        };
+        let back = parse_pen(&pen_bytes(&pen)).unwrap();
+        assert_eq!((back.stroke.start_cap, back.stroke.end_cap), (geom::CAP_CUSTOM, geom::CAP_CUSTOM));
+        let s = back.stroke.custom_start.unwrap();
+        assert_eq!((s.base_cap, s.base_inset, s.width_scale, s.arrow), (geom::CAP_ROUND, 0.5, 2.0, None));
+        assert_eq!(s.fill.as_ref().map(|p| (&p.points, &p.types)), Some((&fill.points, &fill.types)));
+        let e = back.stroke.custom_end.unwrap();
+        assert_eq!(e.arrow, arrow.arrow);
+        assert_eq!(e.base_inset, arrow.base_inset);
+        assert_eq!(e.fill.map(|p| p.points), arrow.fill.map(|p| p.points));
+        // Played, the arrow is drawn: ink beyond the line's end.
+        let mut b = recording(TYPE_EMF_PLUS_ONLY, Sink::Memory, Some(RectF::new(0.0, 0.0, 40.0, 20.0)));
+        let g = Graphics::new(Target::Image(0));
+        let mut line = Path::new(false);
+        line.add_lines(&[(5.0, 10.0), (30.0, 10.0)]);
+        b.metafile.as_mut().unwrap().recording.as_mut().unwrap().draw(&g, &line, &pen);
+        let image = finish(&b).unwrap().0;
+        assert_eq!(image.get(24, 11).map(|p| p >> 24), Some(0xFF), "the arrow, wider than the line");
+        assert_eq!(image.get(31, 10), Some(0), "nothing past its tip");
+    }
+
+    #[test]
+    fn emf_only_recordings_are_gdi_records() {
+        let mut b = recording(TYPE_EMF, Sink::Memory, Some(RectF::new(0.0, 0.0, 40.0, 30.0)));
+        let mut g = Graphics::new(Target::Image(0));
+        let rec = b.metafile.as_mut().unwrap().recording.as_mut().unwrap();
+        rec.clear(0xFFFF_FFFF);
+        let mut path = Path::new(false);
+        path.add_rectangle(RectF::new(2.5, 2.5, 10.0, 10.0));
+        rec.fill(&g, &path, &Brush::Solid(0xFFFF_0000));
+        // A gradient, and a picture with a transparent pixel, turned.
+        let rect = RectF::new(20.0, 0.0, 20.0, 10.0);
+        let l = Linear { rect, colors: [0xFF00_0000, 0xFF00_00FF], to_t: super::super::paint::t_at_angle(rect, 0.0, false), wrap: 0, transform: IDENTITY, blend: vec![], preset: vec![], gamma: false };
+        let mut band = Path::new(false);
+        band.add_rectangle(rect);
+        rec.fill(&g, &band, &Brush::Linear(l));
+        let picture = Bitmap::new(2, 1, image::FORMAT_32BPP_ARGB, vec![0xFF00_FF00, 0]);
+        g.state.world = Matrix::translate(30.0, 20.0);
+        rec.image(&g, &picture, RectF::new(0.0, 0.0, 2.0, 1.0), [(0.0, 0.0), (0.0, 8.0), (-8.0, 0.0)]);
+        // A line through a clip.
+        g.state.world = IDENTITY;
+        g.state.clip = Region::Rect(RectF::new(0.0, 20.0, 10.0, 10.0));
+        let mut line = Path::new(false);
+        line.add_lines(&[(0.0, 25.0), (20.0, 25.0)]);
+        let pen = Pen { stroke: Stroke { width: 4.0, ..Stroke::default() }, brush: Brush::Solid(0xFF00_0000), unit: 2, transform: IDENTITY };
+        rec.draw(&g, &line, &pen);
+        let (image, _, file) = finish(&b).unwrap();
+        let mf = header(&file).unwrap();
+        assert_eq!(mf.kind, TYPE_EMF, "no EMF+ header");
+        let kinds: Vec<u32> = records(&file).iter().map(|r| r.0).collect();
+        assert!(!kinds.contains(&70), "no GDI comments: {kinds:?}");
+        for k in [8, 75, 81, 114] {
+            assert!(kinds.contains(&k), "record {k} in {kinds:?}");
+        }
+        let at = |x, y| image.get(x, y).unwrap();
+        assert_eq!((at(3, 3), at(11, 11), at(1, 1), at(13, 13)), (0xFFFF_0000, 0xFFFF_0000, 0xFFFF_FFFF, 0xFFFF_FFFF));
+        let (left, right) = (at(21, 5), at(38, 5));
+        assert!(left & 0xFF < 0x30 && right & 0xFF > 0xD0, "the gradient: {left:08x} {right:08x}");
+        // Turned a quarter: the green pixel above the transparent one
+        // (smoothed into each other across the middle, as GDI+ would).
+        assert_eq!(at(25, 21), 0xFF00_FF00);
+        assert_eq!(at(25, 26), 0xFFFF_FFFF, "transparent: the white below");
+        assert_eq!((at(5, 25), at(15, 25)), (0xFF00_0000, 0xFFFF_FFFF), "clipped");
+    }
+
+    #[test]
+    fn gdi_text_and_bitmaps_play() {
+        // A font 20 px high, black, transparent background: "II" at
+        // (4, 2), top-aligned.
+        // (handle, LOGFONTW: height, width, escapement, orientation,
+        // weight, eight bytes, face name).
+        let mut lf: Vec<u8> = [1i32, -20, 0, 0, 0, 400].iter().flat_map(|w| w.to_le_bytes()).collect();
+        lf.extend_from_slice(&[0; 8]);
+        lf.extend(utf16("Arial"));
+        lf.resize(4 + 92, 0);
+        let mut text = Vec::new();
+        for v in [0i32, 0, 30, 30, 1, 0, 0, 4, 2, 2, 76, 0, 0, 0, 30, 30, 0] {
+            text.extend_from_slice(&v.to_le_bytes());
+        }
+        text.extend(utf16("II"));
+        // A 2x2 bottom-up 24-bit DIB (bottom row blue, top row red),
+        // stretched over (20, 0, 10, 10).
+        let mut bmi = Vec::new();
+        for v in [40i32, 2, 2] {
+            bmi.extend_from_slice(&v.to_le_bytes());
+        }
+        bmi.extend_from_slice(&1u16.to_le_bytes());
+        bmi.extend_from_slice(&24u16.to_le_bytes());
+        bmi.extend_from_slice(&[0; 24]);
+        let bits = [255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 255, 0, 0, 255, 0, 0];
+        let mut dib = Vec::new();
+        for v in [0i32, 0, 30, 10, 20, 0, 0, 0, 2, 2, 80, 40, 120, 16, 0, 0x00CC_0020, 10, 10] {
+            dib.extend_from_slice(&v.to_le_bytes());
+        }
+        dib.extend(bmi);
+        dib.extend(bits);
+        let records = [
+            gdi(24, &[0]),
+            gdi(18, &[1]),
+            gdi_raw(82, &lf),
+            gdi(37, &[1]),
+            gdi_raw(84, &text),
+            gdi_raw(81, &dib),
+            // A green brush, PATCOPY with no source over (0, 25, 10, 5).
+            gdi(39, &[2, 0, 0x00_FF00, 0]),
+            gdi(37, &[2]),
+            gdi(76, &[0, 0, 0, 0, 0, 25, 10, 5, 0x00F0_0021, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ];
+        let image = decode(&emf_of(40, 30, &records)).unwrap();
+        assert!(ink(&image, (4, 2, 18, 24)) > 15, "the text, below its top");
+        assert_eq!(ink(&image, (0, 0, 4, 30)), 0);
+        assert_eq!(image.get(24, 2), Some(0xFFFF_0000), "the top row");
+        assert_eq!(image.get(24, 8), Some(0xFF00_00FF), "the bottom row, first in the DIB");
+        assert_eq!(image.get(5, 27), Some(0xFF00_FF00), "the brush");
     }
 }
