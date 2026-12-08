@@ -7,16 +7,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ff="${OTW_FIREFOX_DIR:-$HOME/otw-assets/C/Program Files/Mozilla Firefox}"
-out="$(realpath -m "${1:-target/hlsl-capture}")"
+out="${1:-target/hlsl-capture}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
 secs="${2:-240}"
 page="${3:-scripts/webgl/cube.html}"
-cargo build -q --bin otw-vm
+scripts/cargo.sh build -q --bin otw-vm
 drive="$(mktemp -d)"
-trap 'rm -rf "$drive"' EXIT
+# Logs Firefox writes on drive C: (MOZ_LOG_FILE=C:\moz.log) are kept in OUT_DIR.
+trap 'cp "$drive"/*.log* "$out"/ 2>/dev/null; rm -rf "$drive"' EXIT
 rm -rf "$out"
 mkdir -p "$out" "$drive/Program Files" "$drive/profile"
 cp -r "$ff" "$drive/Program Files/Mozilla Firefox"
-cp "$page" "$drive/page.html"
+# A file is opened from drive C:, a URL (about:support) as it is.
+url="file:///C:/page.html"
+if [ -f "$page" ]; then cp "$page" "$drive/page.html"; else url="$page"; fi
 cat > "$drive/profile/user.js" <<'EOF'
 user_pref("webgl.force-enabled", true);
 user_pref("webgl.disable-fail-if-major-performance-caveat", true);
@@ -32,7 +37,7 @@ set +e
 OTW_DRIVE_C="$drive" OTW_HOST_CLIPBOARD=0 OTW_STUB_MISSING=1 \
   OTW_ENV_MOZ_CRASHREPORTER_DISABLE=1 OTW_DUMP_HLSL="$out" OTW_TRACE_D3DCOMPILER=1 OTW_TRACE_TITLES=1 \
   env ${CAPTURE_ENV:-} timeout "$secs" target/debug/otw-vm --run "$drive/Program Files/Mozilla Firefox/firefox.exe" \
-  --args "-no-remote -profile C:\\profile file:///C:/page.html" > "$out/stdout.txt" 2> "$out/log.txt"
+  --args "-no-remote -profile C:\\profile $url" > "$out/stdout.txt" 2> "$out/log.txt"
 echo "otw-vm ended: $?"
 set -e
 ls -la "$out"
