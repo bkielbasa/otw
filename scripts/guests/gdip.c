@@ -43,6 +43,20 @@ typedef struct {
     const BYTE *SigPattern, *SigMask;
 } ImageCodecInfo;
 typedef struct { int First, Length; } CharacterRange;
+typedef struct {
+    DWORD id, length;
+    WORD type;
+    void *value;
+} PropertyItem;
+typedef struct {
+    GUID Guid;
+    DWORD NumberOfValues, Type;
+    void *Value;
+} EncoderParameter;
+typedef struct {
+    UINT Count;
+    EncoderParameter Parameter[2];
+} EncoderParameters;
 
 #define GDIP IMPORT GpStatus WINAPI
 #define PixelFormat24bppRGB 0x00021808
@@ -117,6 +131,23 @@ GDIP GdipDrawImageRectRectI(GpGraphics *, GpImage *, int, int, int, int, int, in
 GDIP GdipCreateImageAttributes(GpImageAttributes **);
 GDIP GdipSetImageAttributesColorKeys(GpImageAttributes *, int, BOOL, ARGB, ARGB);
 GDIP GdipDisposeImageAttributes(GpImageAttributes *);
+/* Frames, properties, encoder parameters, metafiles */
+GDIP GdipImageGetFrameDimensionsList(GpImage *, GUID *, UINT);
+GDIP GdipImageGetFrameCount(GpImage *, const GUID *, UINT *);
+GDIP GdipImageSelectActiveFrame(GpImage *, const GUID *, UINT);
+GDIP GdipGetPropertyCount(GpImage *, UINT *);
+GDIP GdipGetPropertyItemSize(GpImage *, DWORD, UINT *);
+GDIP GdipGetPropertyItem(GpImage *, DWORD, UINT, PropertyItem *);
+GDIP GdipSetPropertyItem(GpImage *, const PropertyItem *);
+GDIP GdipGetEncoderParameterListSize(GpImage *, const GUID *, UINT *);
+GDIP GdipGetEncoderParameterList(GpImage *, const GUID *, UINT, EncoderParameters *);
+GDIP GdipSaveAdd(GpImage *, const EncoderParameters *);
+GDIP GdipSaveAddImage(GpImage *, GpImage *, const EncoderParameters *);
+GDIP GdipGetImageType(GpImage *, int *);
+GDIP GdipCreateMetafileFromFile(const WCHAR *, GpImage **);
+GDIP GdipCreateMetafileFromStream(void *, GpImage **);
+GDIP GdipGetMetafileHeaderFromMetafile(GpImage *, void *);
+GDIP GdipRecordMetafileFileName(const WCHAR *, HDC, int, const RectF *, int, const WCHAR *, GpImage **);
 /* Graphics */
 GDIP GdipCreateFromHDC(HDC, GpGraphics **);
 GDIP GdipDeleteGraphics(GpGraphics *);
@@ -413,6 +444,8 @@ static const WCHAR *temp_file(const WCHAR *name) {
     DWORD n = GetTempPathW(260, temp);
     int i = 0;
     for (DWORD k = 0; k < n && k < 260; k++) p[i++] = temp[k];
+    /* GDIP.EXE and GDIP32.EXE may run at once: each its own files. */
+    p[i++] = sizeof(void *) == 8 ? L'6' : L'3';
     for (int k = 0; name[k]; k++) p[i++] = name[k];
     p[i] = 0;
     return p;
@@ -579,6 +612,256 @@ static void images(void) {
     GdipDisposeImage(png);
     GdipDisposeImage(bmp);
     GdipDisposeImage(jpeg);
+}
+
+/* ── Formats: GIF frames, TIFF pages, JPEG quality and EXIF ── */
+
+static const GUID frame_time = {0x6aedbd6d, 0x3fb5, 0x418a, {0x83, 0xa6, 0x7f, 0x45, 0x22, 0x9d, 0xc8, 0x72}};
+static const GUID frame_page = {0x7462dc86, 0x6180, 0x4c7e, {0x8e, 0x3f, 0xee, 0x73, 0x33, 0xa7, 0xa4, 0x83}};
+static const GUID encoder_quality = {0x1d5be4b5, 0xfa4a, 0x452d, {0x9c, 0xdd, 0x5d, 0xb3, 0x51, 0x05, 0xe7, 0xeb}};
+static const GUID encoder_save_flag = {0x292266fc, 0xac40, 0x47bf, {0x8c, 0xfc, 0xa8, 0x5b, 0x89, 0xa6, 0x55, 0xde}};
+
+static int same_guid(const GUID *a, const GUID *b) {
+    const BYTE *x = (const BYTE *)a, *y = (const BYTE *)b;
+    for (int i = 0; i < 16; i++)
+        if (x[i] != y[i]) return 0;
+    return 1;
+}
+
+/* The picture turned half round: white, blue / green, red. */
+static void check_turned(GpImage *image, int tolerance) {
+    check(near(pixel(image, 4, 4), WHITE, tolerance) && near(pixel(image, 12, 4), BLUE, tolerance));
+    check(near(pixel(image, 4, 12), GREEN, tolerance) && near(pixel(image, 12, 12), RED, tolerance));
+}
+
+/* One LONG encoder parameter. */
+static EncoderParameters one_param(const GUID *guid, DWORD *value) {
+    EncoderParameters p;
+    memset(&p, 0, sizeof p);
+    p.Count = 1;
+    p.Parameter[0].Guid = *guid;
+    p.Parameter[0].NumberOfValues = 1;
+    p.Parameter[0].Type = 4; /* EncoderParameterValueTypeLong */
+    p.Parameter[0].Value = value;
+    return p;
+}
+
+static BYTE property_buffer[512];
+
+/* A property's first SHORT, or -1. */
+static int short_property(GpImage *image, DWORD id) {
+    UINT size = 0;
+    if (GdipGetPropertyItemSize(image, id, &size) != 0 || size > sizeof property_buffer) return -1;
+    PropertyItem *item = (PropertyItem *)property_buffer;
+    if (GdipGetPropertyItem(image, id, size, item) != 0 || item->type != 3) return -1;
+    return *(WORD *)item->value;
+}
+
+static void formats(void) {
+    /* A GIF of two frames, on FrameDimensionTime. */
+    Stream gstream = {&stream_vtbl, (BYTE *)gif_data, sizeof gif_data, sizeof gif_data, 0, 1};
+    GpImage *gif = 0;
+    check(GdipLoadImageFromStream(&gstream, &gif) == 0);
+    GUID dim;
+    UINT frames = 0;
+    check(GdipImageGetFrameDimensionsList(gif, &dim, 1) == 0 && same_guid(&dim, &frame_time));
+    check(GdipImageGetFrameCount(gif, &frame_time, &frames) == 0 && frames == 2);
+    if (gif) check_quadrants(gif, 0, 0);
+    UINT size = 0;
+    check(GdipGetPropertyItemSize(gif, 0x5100, &size) == 0); /* PropertyTagFrameDelay */
+    PropertyItem *item = (PropertyItem *)property_buffer;
+    check(size <= sizeof property_buffer && GdipGetPropertyItem(gif, 0x5100, size, item) == 0);
+    check(item->length == 8 && ((DWORD *)item->value)[0] == 10 && ((DWORD *)item->value)[1] == 20);
+    check(GdipImageSelectActiveFrame(gif, &frame_time, 1) == 0);
+    check_turned(gif, 0);
+    check(GdipImageSelectActiveFrame(gif, &frame_time, 2) != 0);
+    /* Saved as GIF and read back: the frame shown. */
+    GUID gif_encoder;
+    check(find_encoder(L"image/gif", &gif_encoder));
+    Stream gout = {&stream_vtbl, 0, 0, 0, 0, 1};
+    check(GdipSaveImageToStream(gif, &gout, &gif_encoder, 0) == 0);
+    check(gout.size > 6 && gout.data[0] == 'G' && gout.data[3] == '8');
+    gout.position = 0;
+    GpImage *again = 0;
+    check(GdipLoadImageFromStream(&gout, &again) == 0);
+    if (again) check_turned(again, 0);
+    GdipDisposeImage(again);
+    if (gout.data) HeapFree(GetProcessHeap(), 0, gout.data);
+    GdipDisposeImage(gif);
+
+    /* A TIFF of two pages: RGB, then PackBits RGBA. */
+    const WCHAR *tpath = temp_file(L"gdip-pages.tif");
+    check(write_file(tpath, tif_data, sizeof tif_data));
+    GpImage *tif = 0;
+    check(GdipLoadImageFromFile(tpath, &tif) == 0);
+    check(GdipImageGetFrameDimensionsList(tif, &dim, 1) == 0 && same_guid(&dim, &frame_page));
+    check(GdipImageGetFrameCount(tif, &frame_page, &frames) == 0 && frames == 2);
+    if (tif) check_quadrants(tif, 0, 0);
+    GpImage *second = 0;
+    Stream tstream = {&stream_vtbl, (BYTE *)tif_data, sizeof tif_data, sizeof tif_data, 0, 1};
+    check(GdipCreateBitmapFromStream(&tstream, &second) == 0);
+    check(GdipImageSelectActiveFrame(second, &frame_page, 1) == 0);
+    check_turned(second, 0);
+    check(pixel(second, 0, 0) == 0x80FFFFFFu);
+    /* Saved as a two-page TIFF: MultiFrame, the next page, Flush. */
+    GUID tif_encoder;
+    check(find_encoder(L"image/tiff", &tif_encoder));
+    const WCHAR *tsaved = temp_file(L"gdip-saved.tif");
+    DWORD flag = 18; /* EncoderValueMultiFrame */
+    EncoderParameters multi = one_param(&encoder_save_flag, &flag);
+    check(GdipSaveImageToFile(tif, tsaved, &tif_encoder, &multi) == 0);
+    DWORD page_flag = 23; /* EncoderValueFrameDimensionPage */
+    EncoderParameters next = one_param(&encoder_save_flag, &page_flag);
+    check(GdipSaveAddImage(tif, second, &next) == 0);
+    DWORD flush = 19; /* EncoderValueFlush */
+    EncoderParameters end = one_param(&encoder_save_flag, &flush);
+    check(GdipSaveAdd(tif, &end) == 0);
+    again = 0;
+    check(GdipLoadImageFromFile(tsaved, &again) == 0);
+    check(GdipImageGetFrameCount(again, &frame_page, &frames) == 0 && frames == 2);
+    if (again) check_quadrants(again, 0, 0);
+    check(GdipImageSelectActiveFrame(again, &frame_page, 1) == 0);
+    if (again) check_turned(again, 0);
+    check(pixel(again, 0, 0) == 0x80FFFFFFu);
+    GdipDisposeImage(again);
+    GdipDisposeImage(second);
+    GdipDisposeImage(tif);
+    DeleteFileW(tsaved);
+    DeleteFileW(tpath);
+
+    /* JPEG: its encoder takes a quality; lower makes a smaller file. */
+    GUID jpeg_encoder;
+    check(find_encoder(L"image/jpeg", &jpeg_encoder));
+    UINT list_size = 0;
+    check(GdipGetEncoderParameterListSize(0, &jpeg_encoder, &list_size) == 0 && list_size > sizeof(EncoderParameters));
+    EncoderParameters *list = HeapAlloc(GetProcessHeap(), 0, list_size);
+    check(GdipGetEncoderParameterList(0, &jpeg_encoder, list_size, list) == 0);
+    int has_quality = 0;
+    for (UINT i = 0; list && i < list->Count && i < 8; i++)
+        if (same_guid(&list->Parameter[i].Guid, &encoder_quality)) has_quality = list->Parameter[i].Type == 6;
+    check(has_quality);
+    HeapFree(GetProcessHeap(), 0, list);
+    GpImage *bmp = 0;
+    Stream bstream = {&stream_vtbl, (BYTE *)bmp_data, sizeof bmp_data, sizeof bmp_data, 0, 1};
+    GdipCreateBitmapFromStream(&bstream, &bmp);
+    DWORD sizes[2];
+    DWORD qualities[2] = {95, 5};
+    for (int i = 0; i < 2; i++) {
+        EncoderParameters q = one_param(&encoder_quality, &qualities[i]);
+        Stream jout = {&stream_vtbl, 0, 0, 0, 0, 1};
+        check(GdipSaveImageToStream(bmp, &jout, &jpeg_encoder, &q) == 0);
+        sizes[i] = jout.size;
+        jout.position = 0;
+        again = 0;
+        check(GdipLoadImageFromStream(&jout, &again) == 0);
+        if (again && i == 0) check_quadrants(again, 24, 0);
+        GdipDisposeImage(again);
+        if (jout.data) HeapFree(GetProcessHeap(), 0, jout.data);
+    }
+    check(sizes[1] < sizes[0]);
+
+    /* EXIF: a JPEG's Orientation and Make; changed and saved, kept. */
+    Stream estream = {&stream_vtbl, (BYTE *)exif_data, sizeof exif_data, sizeof exif_data, 0, 1};
+    GpImage *exif = 0;
+    check(GdipLoadImageFromStream(&estream, &exif) == 0);
+    UINT count = 0;
+    check(GdipGetPropertyCount(exif, &count) == 0 && count >= 2);
+    check(short_property(exif, 0x0112) == 6);
+    check(GdipGetPropertyItemSize(exif, 0x010F, &size) == 0 && GdipGetPropertyItem(exif, 0x010F, size, item) == 0);
+    check(item->type == 2 && item->length == 4 && ((char *)item->value)[0] == 'O' && ((char *)item->value)[2] == 'W');
+    check(GdipGetPropertyItemSize(exif, 0x9003, &size) == 19); /* PropertyNotFound */
+    WORD turned = 3;
+    PropertyItem orientation = {0x0112, 2, 3, &turned};
+    check(GdipSetPropertyItem(exif, &orientation) == 0);
+    Stream eout = {&stream_vtbl, 0, 0, 0, 0, 1};
+    check(GdipSaveImageToStream(exif, &eout, &jpeg_encoder, 0) == 0);
+    eout.position = 0;
+    again = 0;
+    check(GdipLoadImageFromStream(&eout, &again) == 0);
+    check(short_property(again, 0x0112) == 3);
+    if (again) check_quadrants(again, 24, 0);
+    GdipDisposeImage(again);
+    if (eout.data) HeapFree(GetProcessHeap(), 0, eout.data);
+    GdipDisposeImage(exif);
+    GdipDisposeImage(bmp);
+}
+
+/* ── Metafiles: played, and recorded ── */
+
+static void check_big_quadrants(GpImage *c, ARGB bottom_right) {
+    check(pixel(c, 8, 8) == RED && pixel(c, 24, 8) == GREEN);
+    check(pixel(c, 8, 24) == BLUE && pixel(c, 24, 24) == bottom_right);
+}
+
+static void metafiles(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(32, 32, &g);
+    /* GDI records, through a mapping mode; drawn twice as big. */
+    const WCHAR *path = temp_file(L"gdip-quad.emf");
+    check(write_file(path, emf_data, sizeof emf_data));
+    GpImage *emf = 0;
+    check(GdipCreateMetafileFromFile(path, &emf) == 0);
+    int type = 0;
+    check(GdipGetImageType(emf, &type) == 0 && type == 2); /* ImageTypeMetafile */
+    static BYTE header[140];
+    check(GdipGetMetafileHeaderFromMetafile(emf, header) == 0);
+    check(*(int *)header == 3 && *(int *)(header + 32) == 16 && *(int *)(header + 36) == 16); /* MetafileTypeEmf */
+    UINT w = 0;
+    GdipGetImageWidth(emf, &w);
+    check(w == 16);
+    GdipDrawImageRectI(g, emf, 0, 0, 32, 32);
+    check_big_quadrants(c, WHITE);
+    GdipDisposeImage(emf);
+    DeleteFileW(path);
+
+    /* EMF+ records: a clear, rectangles, a transform, a brush object. */
+    GdipGraphicsClear(g, 0);
+    Stream pstream = {&stream_vtbl, (BYTE *)emfplus_data, sizeof emfplus_data, sizeof emfplus_data, 0, 1};
+    GpImage *plus = 0;
+    check(GdipLoadImageFromStream(&pstream, &plus) == 0);
+    check(GdipGetMetafileHeaderFromMetafile(plus, header) == 0 && *(int *)header == 4); /* EmfPlusOnly */
+    GdipDrawImageRectI(g, plus, 0, 0, 32, 32);
+    check_big_quadrants(c, WHITE);
+    GdipDisposeImage(plus);
+
+    /* Recorded to a file through a Graphics, then played. */
+    const WCHAR *recorded = temp_file(L"gdip-recorded.emf");
+    HDC screen = GetDC(0);
+    RectF frame = {0, 0, 16, 16};
+    GpImage *mf = 0;
+    check(GdipRecordMetafileFileName(recorded, screen, 5, &frame, UnitPixel, 0, &mf) == 0); /* EmfTypeEmfPlusDual */
+    ReleaseDC(0, screen);
+    GpGraphics *rg = 0;
+    check(GdipGetImageGraphicsContext(mf, &rg) == 0);
+    GpBrush *red = solid(RED), *green = solid(GREEN), *blue = solid(BLUE);
+    GdipFillRectangleI(rg, red, 0, 0, 8, 8);
+    GdipTranslateWorldTransform(rg, 8, 0, MatrixOrderPrepend);
+    GdipFillRectangleI(rg, green, 0, 0, 8, 8);
+    GdipResetWorldTransform(rg);
+    GdipFillRectangleI(rg, blue, 0, 8, 8, 8);
+    GpPen *thick = pen(BLACK, 4);
+    GdipDrawLineI(rg, thick, 8, 12, 16, 12);
+    check(GdipDeleteGraphics(rg) == 0);
+    GdipGraphicsClear(g, 0);
+    GdipDrawImageRectI(g, mf, 0, 0, 32, 32);
+    check_big_quadrants(c, BLACK);
+    check(pixel(c, 24, 30) == 0);
+    GdipDisposeImage(mf);
+    /* The file holds it. */
+    mf = 0;
+    check(GdipCreateMetafileFromFile(recorded, &mf) == 0);
+    check(GdipGetMetafileHeaderFromMetafile(mf, header) == 0 && *(int *)header == 5); /* EmfPlusDual */
+    GdipGraphicsClear(g, 0);
+    GdipDrawImageRectI(g, mf, 0, 0, 32, 32);
+    check_big_quadrants(c, BLACK);
+    GdipDisposeImage(mf);
+    DeleteFileW(recorded);
+    GdipDeletePen(thick);
+    GdipDeleteBrush(red);
+    GdipDeleteBrush(green);
+    GdipDeleteBrush(blue);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
 }
 
 static void shapes(void) {
@@ -1046,6 +1329,8 @@ void start(void) {
     input.GdiplusVersion = 1;
     check(GdiplusStartup(&token, &input, 0) == 0);
     images();
+    formats();
+    metafiles();
     shapes();
     pens();
     brushes();

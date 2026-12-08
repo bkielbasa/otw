@@ -51,7 +51,11 @@ def_gdiplus="GdiplusStartup@12 GdiplusShutdown@4 GdipCreateBitmapFromScan0@24 Gd
   GdipCreateFontFamilyFromName@12 GdipDeleteFontFamily@4 GdipCreateFont@20 GdipDeleteFont@4 GdipGetFontHeight@12
   GdipCreateStringFormat@12 GdipStringFormatGetGenericTypographic@4 GdipSetStringFormatAlign@8
   GdipSetStringFormatLineAlign@8 GdipSetStringFormatMeasurableCharacterRanges@12 GdipDeleteStringFormat@4
-  GdipDrawString@28 GdipMeasureString@36 GdipMeasureCharacterRanges@32 GdipCreateRegion@4 GdipGetRegionBounds@12"
+  GdipDrawString@28 GdipMeasureString@36 GdipMeasureCharacterRanges@32 GdipCreateRegion@4 GdipGetRegionBounds@12
+  GdipImageGetFrameDimensionsList@12 GdipImageGetFrameCount@12 GdipImageSelectActiveFrame@12 GdipGetPropertyCount@8
+  GdipGetPropertyItemSize@12 GdipGetPropertyItem@16 GdipSetPropertyItem@8 GdipGetEncoderParameterListSize@12
+  GdipGetEncoderParameterList@16 GdipSaveAdd@8 GdipSaveAddImage@12 GdipGetImageType@8 GdipCreateMetafileFromFile@8
+  GdipCreateMetafileFromStream@8 GdipGetMetafileHeaderFromMetafile@8 GdipRecordMetafileFileName@28"
 
 # Import libraries for machine $1 (i386 or i386:x86-64) into $2.
 import_libs() {
@@ -73,17 +77,20 @@ import_libs() {
 import_libs i386 "$work/x86"
 import_libs i386:x86-64 "$work/x64"
 
-# The pictures: PNG, BMP and JPEG (4:4:4, so the quadrants stay apart).
+# The pictures: PNG, BMP, JPEG (4:4:4, so the quadrants stay apart; with
+# an EXIF block too), GIF, TIFF and EMF (GDI and EMF+ records).
 python3 scripts/guests/gdip_images.py "$work"
 if command -v magick >/dev/null; then
   magick "$work/quad.ppm" -sampling-factor 1x1 -quality 95 "$work/quad.jpg"
 else
   sips -s format jpeg -s formatOptions 95 "$work/quad-rgb.png" --out "$work/quad.jpg" >/dev/null
 fi
-for kind in png bmp jpeg; do
+python3 scripts/guests/gdip_images.py "$work" exif
+for pair in png:quad.png bmp:quad.bmp jpeg:quad.jpg exif:exif.jpg gif:quad.gif tif:quad.tif emf:quad.emf \
+  emfplus:quadplus.emf; do
   {
-    echo "static const unsigned char ${kind}_data[] = {"
-    od -An -v -tx1 "$work/quad.${kind/jpeg/jpg}" | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'
+    echo "static const unsigned char ${pair%%:*}_data[] = {"
+    od -An -v -tx1 "$work/${pair#*:}" | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'
     echo "};"
   } >> "$work/gdip_images.h"
 done
