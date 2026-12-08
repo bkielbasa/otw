@@ -719,3 +719,51 @@ fn a_big_clear_in_bands_clears_what_a_row_at_a_time_does() {
         }
     }
 }
+
+/// glCreateShader, glShaderSource and glCompileShader of `source` (a
+/// fragment shader) on the current context, with the process's lock
+/// held: whether the compile gave the lock up, its status and its log.
+fn compile_fragment(ctx: &crate::win32::ApiContext, memory: &mut Planes, source: &str) -> (Vec<bool>, bool, String) {
+    use crate::win32::GuestMemory;
+    let thread = memory.current_thread();
+    let shader = super::api::call(ctx, memory, "glCreateShader", &[0x8B30], true).unwrap().wide.unwrap() as u32;
+    let mut text = source.as_bytes().to_vec();
+    text.push(0);
+    memory.memory.write_bytes(0x0060_0000, &text).unwrap();
+    memory.memory.write_bytes(0x005F_0000, &0x0060_0000u64.to_le_bytes()).unwrap();
+    super::api::call(ctx, memory, "glShaderSource", &[shader as u64, 1, 0x005F_0000, 0], true);
+    crate::win32::slow::take_released();
+    super::api::call(ctx, memory, "glCompileShader", &[shader as u64], true);
+    let released = crate::win32::slow::take_released();
+    let (status, log) = super::api::with_current(ctx, thread, |c, _| {
+        let s = &c.objects.shaders[&shader];
+        (s.status, s.log.clone())
+    })
+    .unwrap();
+    (released, status, log)
+}
+
+#[test]
+fn a_shader_compiled_before_is_not_compiled_again() {
+    // VLC makes a new context each time it loops a clip, and compiles the
+    // same shaders in it: 10 ms each with vlc.exe's lock held (#214). A
+    // source compiled before takes that outcome at once; a new one is
+    // compiled with the lock given up.
+    use crate::win32::GuestMemory;
+    let (ctx, memory) = crate::win32::nt6::testing::x64();
+    let mut planes = Planes { memory, unlocked: true, big_reads: Vec::new() };
+    let thread = planes.current_thread();
+    let (_lock, _hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "glCompileShader");
+    let good = "#version 120\nuniform sampler2D t;\nvoid main() { gl_FragColor = texture2D(t, vec2(0.5)); }\n";
+    let bad = "#version 120\nvoid main() { gl_FragColor = nothing; }\n";
+    super::api::make_current(&ctx, thread, Context::new(4, 4));
+    assert_eq!(compile_fragment(&ctx, &mut planes, good), (vec![true], true, String::new()), "compiled without the lock");
+    let (released, status, log) = compile_fragment(&ctx, &mut planes, bad);
+    assert_eq!((released, status), (vec![true], false));
+    assert!(!log.is_empty());
+    // The clip loops: a new context, the same sources.
+    super::api::make_current(&ctx, thread, Context::new(4, 4));
+    assert_eq!(compile_fragment(&ctx, &mut planes, good), (vec![], true, String::new()), "not compiled again");
+    assert_eq!(compile_fragment(&ctx, &mut planes, bad), (vec![], false, log), "nor its error");
+    assert!(crate::kernel::lock::holding(), "the call ends with the lock");
+}

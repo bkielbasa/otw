@@ -92,7 +92,13 @@ impl ShaderObject {
     }
 
     pub fn compile(&mut self) {
-        match glsl::compile(self.stage(), &self.source) {
+        let unit = glsl::compile(self.stage(), &self.source);
+        self.compiled_as(unit);
+    }
+
+    /// Take the outcome of compiling its source (`glsl::compile`).
+    pub fn compiled_as(&mut self, unit: Result<glsl::Unit, String>) {
+        match unit {
             Ok(unit) => {
                 self.compiled = Some(unit);
                 self.status = true;

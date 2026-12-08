@@ -679,6 +679,10 @@ impl Desktop {
                 }
                 if let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) {
                     blit(frame, surface, window.x, window.y);
+                    // Its OpenGL frame, kept beside the surface (#214).
+                    if let Some(layer) = otw_vm::win32::gdi::shown_layer(shared, window.hwnd) {
+                        layer.draw_on(frame, window.x, window.y, surface.bounds());
+                    }
                     // Not responding: washed out, and its caption says so.
                     if shared.procs.heartbeat.hung(window.thread, now) {
                         otw_vm::shell::taskmgr::ghost(frame, window);

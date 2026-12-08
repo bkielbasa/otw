@@ -30,7 +30,7 @@ type R<T> = Result<T, String>;
 
 const TRUE: u32 = 0xFFFF_FFFF;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StageKind {
     Vertex,
     Fragment,

@@ -508,6 +508,28 @@ pub struct State {
     /// member), and the member each group's objects are in now.
     share_groups: HashMap<u32, u32>,
     share_holder: HashMap<u32, u32>,
+    /// Shaders compiled before, by stage and source: VLC compiles the
+    /// same few again each time it loops a clip (a new context each
+    /// time), 10 ms each (#214).
+    compiled: HashMap<(super::glsl::StageKind, String), Result<super::glsl::Unit, String>>,
+}
+
+/// The most shaders [`State::compiled`] keeps (a program that makes
+/// shaders from changing text must not fill memory with them).
+const COMPILED_KEPT: usize = 64;
+
+/// A shader compiled before from this stage and source (`glCompileShader`).
+pub(super) fn compiled_before(ctx: &ApiContext, stage: super::glsl::StageKind, source: &str) -> Option<Result<super::glsl::Unit, String>> {
+    ctx.shared.borrow().opengl.compiled.get(&(stage, source.to_string())).cloned()
+}
+
+/// Keep a compiled shader for the next `glCompileShader` of its source.
+pub(super) fn remember_compiled(ctx: &ApiContext, stage: super::glsl::StageKind, source: String, unit: Result<super::glsl::Unit, String>) {
+    let compiled = &mut ctx.shared.borrow_mut().opengl.compiled;
+    if compiled.len() >= COMPILED_KEPT {
+        compiled.clear();
+    }
+    compiled.insert((stage, source), unit);
 }
 
 /// What contexts of a share group have in common: textures, display
@@ -1161,8 +1183,10 @@ fn pixel_format_attrib(format: u32, key: u32) -> u32 {
 fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32) -> bool {
     let size = window_size(ctx, hdc);
     // The framebuffer is lent to the window's DC, not copied (8 MB a
-    // 1080p frame, #164): taken out of the context and put back. The
-    // process's lock is held all along, so no draw can start meanwhile.
+    // 1080p frame, #164): taken out of the context and put back. While
+    // it is out (a big frame is copied without the process's lock, #214)
+    // a draw or a swap of the context on another thread finds no
+    // framebuffer, as while another thread draws (`Pass`).
     let (handle, width, height, color, lent) = {
         let mut shared = ctx.shared.borrow_mut();
         let state = &mut shared.opengl;
@@ -1187,7 +1211,10 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
             None => (handle, width, height, core::mem::take(color), true),
         }
     };
-    let drawn = crate::win32::gdi::draw_frame(ctx, memory, hdc, width as i32, height as i32, &color);
+    // A big frame (a video's) is shown as the window's layer, copied
+    // without the process's lock (#214); a smaller one into the surface.
+    let drawn = crate::win32::gdi::present_layer(ctx, memory, hdc, width as i32, height as i32, &color)
+        .unwrap_or_else(|| crate::win32::gdi::draw_frame(ctx, memory, hdc, width as i32, height as i32, &color));
     let mut shared = ctx.shared.borrow_mut();
     if let Some((context, _)) = shared.opengl.contexts.get_mut(&handle) {
         let slot = match &mut context.window_framebuffer {

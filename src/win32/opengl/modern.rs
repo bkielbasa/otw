@@ -634,9 +634,24 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         "glCompileShader" => {
             let shader = a.u(0);
+            // A source compiled before takes that outcome (VLC compiles
+            // the same shaders each time it loops a clip, 10 ms each);
+            // another is compiled without the process's lock (#214).
+            let unit = cur(ctx, thread, |c, _| c.objects.shaders.get(&shader).map(|s| (s.stage(), s.source.clone()))).map(|(stage, source)| {
+                let unit = super::api::compiled_before(ctx, stage, &source).unwrap_or_else(|| {
+                    let unit = crate::win32::slow::rendering(ctx, || super::glsl::compile(stage, &source));
+                    super::api::remember_compiled(ctx, stage, source.clone(), unit.clone());
+                    unit
+                });
+                (source, unit)
+            });
             cur(ctx, thread, |c, _| match c.objects.shaders.get_mut(&shader) {
                 Some(s) => {
-                    s.compile();
+                    match unit {
+                        // (Its source changed meanwhile, on another thread.)
+                        Some((source, unit)) if source == s.source => s.compiled_as(unit),
+                        _ => s.compile(),
+                    }
                     if super::api::frames::trace() {
                         eprintln!("[gl frames] shader {shader} (compiled: {}):\n{}", s.status, s.source);
                     }

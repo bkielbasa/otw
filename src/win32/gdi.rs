@@ -449,6 +449,44 @@ pub struct GdiState {
     pub surfaces: HashMap<u32, Surface>,
     /// Off-screen surface for GetDC(NULL) drawing.
     pub screen: Surface,
+    /// Big OpenGL frames over top-level windows' surfaces, by HWND
+    /// (`present_layer`): what the desktop shows above the surface.
+    pub layers: HashMap<u32, GlLayer>,
+}
+
+/// A window's last OpenGL frame, kept beside its top-level window's
+/// surface rather than copied into it (#214): SwapBuffers of a 1080p
+/// video copied 8 MB into the surface with the process's lock held, 100
+/// ms of each 5 seconds of vlc.exe's. The frame is copied into a buffer
+/// of the layer's own with the lock given up (`back`, lent out while it
+/// is), then made the one shown (`front`) with it. The desktop and the
+/// screenshots draw `front` over the surface; a call that reads the
+/// window's pixels, or draws on the GL window itself, puts it into the
+/// surface first (`flatten_layer`).
+#[derive(Debug, Default)]
+pub struct GlLayer {
+    /// The window whose DC it was drawn through.
+    pub window: u32,
+    /// Where it is on the top-level window's surface, and where it shows.
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub clip: Region,
+    /// 0x00RRGGBB, top row first.
+    pub front: Vec<u32>,
+    back: Option<Vec<u32>>,
+}
+
+impl GlLayer {
+    /// Draw it onto `surface` (its top-level window's), or at `(ox, oy)`
+    /// of a bigger one (the screen's), inside `within` (the window's
+    /// surface's bounds, which may have shrunk since the frame).
+    pub fn draw_on(&self, surface: &mut Surface, ox: i32, oy: i32, within: Rect) {
+        let mut clip = self.clip.intersect_rect(&within);
+        clip.offset(ox, oy);
+        copy_frame(surface, &clip, self.x + ox, self.y + oy, self.width, self.height, &self.front);
+    }
 }
 
 impl Default for GdiState {
@@ -524,6 +562,7 @@ impl Default for GdiState {
             next: DYNAMIC_BASE,
             surfaces: HashMap::new(),
             screen: Surface::new(1, 1, 24),
+            layers: HashMap::new(),
         }
     }
 }
@@ -776,6 +815,105 @@ pub fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc
         gfx::blit(target.surface, target.clip, Some(&source), &params);
     })
     .is_some()
+}
+
+/// A frame of at least this many pixels is shown as a layer over its
+/// window (`present_layer`) rather than copied into the window's surface.
+pub const LAYER_PIXELS: usize = 1024 * 768;
+
+/// Show a finished OpenGL picture (as [`draw_frame`]) as its window's
+/// layer (`GlLayer`), copied with the process's lock given up (#214).
+/// None when it is not one to show so (small, not a window's colour
+/// surface): the caller draws it with `draw_frame`.
+pub fn present_layer<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M, hdc: u32, width: i32, height: i32, pixels: &[u32]) -> Option<bool> {
+    let count = (width.max(0) as usize) * (height.max(0) as usize);
+    if count < LAYER_PIXELS || pixels.len() < count {
+        return None;
+    }
+    let (top, window, x, y, clip, mut back) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let shared = &mut *shared;
+        let window = window_of_dc(shared, hdc)?;
+        let resolved = resolve(shared, hdc)?;
+        let SurfaceKey::Window(top) = resolved.key else { return None };
+        if shared.gdi.surfaces.get(&top).is_none_or(Surface::is_mono) {
+            return None;
+        }
+        let (x, y) = resolved.ctx.pt(0, 0);
+        // The buffer the frame before last was in (taken out: another
+        // thread presenting meanwhile makes one of its own).
+        let back = shared.gdi.layers.get_mut(&top).and_then(|layer| layer.back.take()).unwrap_or_default();
+        (top, window, x, y, resolved.clip, back)
+    };
+    crate::win32::slow::rendering(ctx, || {
+        back.resize(count, 0);
+        copy_pixels(&mut back, &pixels[..count]);
+    });
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    // (The window may have gone meanwhile.)
+    if !shared.gdi.surfaces.contains_key(&top) || shared.gui.window(window).is_none() {
+        return Some(false);
+    }
+    let layer = shared.gdi.layers.entry(top).or_default();
+    let shown = core::mem::replace(&mut layer.front, back);
+    layer.back = Some(shown);
+    (layer.window, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, x, y, width, height, clip);
+    shared.gui.dirty = true;
+    Some(true)
+}
+
+/// Top-level window `top`'s OpenGL layer, if it has one to show (its GL
+/// window still there and visible).
+pub fn shown_layer(shared: &SharedState, top: u32) -> Option<&GlLayer> {
+    let layer = shared.gdi.layers.get(&top)?;
+    shared.gui.window(layer.window).is_some_and(|w| w.visible).then_some(layer)
+}
+
+/// Copy 0RGB pixels, the top byte cleared, in bands on the processors
+/// for a big frame.
+fn copy_pixels(to: &mut [u32], from: &[u32]) {
+    let threads = crate::platform::parallel::threads();
+    if threads <= 1 || to.len() < FRAME_PARALLEL_PIXELS {
+        for (d, s) in to.iter_mut().zip(from) {
+            *d = s & 0xFF_FFFF;
+        }
+        return;
+    }
+    let per = to.len().div_ceil(threads * 2);
+    let parts: Vec<std::sync::Mutex<Option<&mut [u32]>>> = to.chunks_mut(per).map(|c| std::sync::Mutex::new(Some(c))).collect();
+    crate::platform::parallel::run(parts.len(), &|i| {
+        let Some(part) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
+        let _doing = std::doing("gdi frame copy");
+        for (d, s) in part.iter_mut().zip(&from[i * per..]) {
+            *d = s & 0xFF_FFFF;
+        }
+    });
+}
+
+/// Put top-level window `top`'s OpenGL layer into its surface and drop
+/// it: for a call that reads the window's pixels, or draws on the GL
+/// window itself (what it draws must show above the frame, as on
+/// Windows).
+pub fn flatten_layer(shared: &mut SharedState, top: u32) {
+    let Some(layer) = shared.gdi.layers.remove(&top) else { return };
+    if let Some(surface) = shared.gdi.surfaces.get_mut(&top) {
+        let bounds = surface.bounds();
+        layer.draw_on(surface, 0, 0, bounds);
+    }
+}
+
+/// [`flatten_layer`] for a DC's drawing: when the DC is the layer's own
+/// window's, or reads (`reads`) its top-level window's surface.
+fn flatten_for_dc(shared: &mut SharedState, hdc: u32, reads: bool) {
+    if shared.gdi.layers.is_empty() {
+        return;
+    }
+    let Some(window) = window_of_dc(shared, hdc) else { return };
+    let Some((top, _, _)) = crate::win32::user::origin_in_top(&shared.gui, window) else { return };
+    if shared.gdi.layers.get(&top).is_some_and(|layer| reads || layer.window == window) {
+        flatten_layer(shared, top);
+    }
 }
 
 /// Copy a `width` x `height` frame of 0RGB pixels (the top byte is
@@ -1197,6 +1335,7 @@ pub fn decode_dib(info: &DibInfo, bits: &[u8], surface: &mut Surface, start: usi
         return;
     }
     let stride = info.stride();
+    let plain_rows = !surface.is_mono() && (info.bpp == 24 || (info.bpp == 32 && info.masks.is_none()));
     for line in start..(start + lines).min(height) {
         let row_offset = (line - start) * stride;
         let y = if bottom_up { height - 1 - line } else { line };
@@ -1204,6 +1343,25 @@ pub fn decode_dib(info: &DibInfo, bits: &[u8], surface: &mut Surface, start: usi
             break;
         }
         let row = &bits[row_offset..row_offset + stride];
+        // 24- and 32-bit rows (a window's backing store) straight into the
+        // surface's row: a 1080p BitBlt decodes two million pixels (#212).
+        if plain_rows {
+            let surface_width = surface.width.max(0) as usize;
+            if y >= surface.height.max(0) as usize {
+                continue;
+            }
+            let out = &mut surface.pixels[y * surface_width..y * surface_width + width.min(surface_width)];
+            if info.bpp == 32 {
+                for (to, from) in out.iter_mut().zip(row.chunks_exact(4)) {
+                    *to = u32::from_le_bytes([from[0], from[1], from[2], 0]);
+                }
+            } else {
+                for (to, from) in out.iter_mut().zip(row.chunks_exact(3)) {
+                    *to = u32::from_le_bytes([from[0], from[1], from[2], 0]);
+                }
+            }
+            continue;
+        }
         for x in 0..width {
             let color = match info.bpp {
                 1 => {
@@ -1433,6 +1591,79 @@ fn sync_in_rows<M: GuestMemory + ?Sized>(memory: &mut M, shared: &mut SharedStat
     }
 }
 
+/// A blit's source rows of at least this many bytes are read and decoded
+/// without the process's lock (`sync_in_rows_unlocked`); for less, giving
+/// the lock up and taking it back costs more than it saves.
+const UNLOCKED_DIB_BYTES: usize = 64 * 1024;
+
+/// What `sync_in_rows_unlocked` decoded: the section, its bits, the rows
+/// (of the surface, top-down) and their pixels.
+struct DecodedRows {
+    handle: u32,
+    bits: u32,
+    top: i32,
+    bottom: i32,
+    pixels: Vec<Rgb>,
+}
+
+/// [`sync_in_rows`]' reading and decoding, done without the process's lock
+/// where the memory can be read so (`GuestMemory::read_bytes_unlocked`):
+/// Qt flushes its window's backing store (a DIB section as large as the
+/// window) with BitBlt, 260 times in 5 seconds of a 1080p video in VLC,
+/// 1.4 ms of vlc.exe's lock each (#212). The rows are put into the
+/// section's surface later, with the lock (`put_decoded_rows`). None when
+/// they could not be read so (or are too few to be worth it): the caller
+/// reads them with the lock. The program's pixels are its own memory:
+/// another of its threads changing them meanwhile is a race in the
+/// program, as on Windows.
+fn sync_in_rows_unlocked<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, top: i32, bottom: i32) -> Option<DecodedRows> {
+    let (info, bits, top, bottom, bpp) = {
+        let shared = ctx.shared.borrow();
+        let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get(&handle) else { return None };
+        let section = bitmap.dib.as_ref()?;
+        let info = dib_section_info(section);
+        let height = info.height.unsigned_abs() as i32;
+        // (Run-length encoded and odd sections: the usual way.)
+        if bitmap.surface.width != info.width.abs() || bitmap.surface.height != height || info.compression == 1 || info.compression == 2 {
+            return None;
+        }
+        (info, section.bits, top.clamp(0, height), bottom.clamp(0, height), bitmap.surface.bits_per_pixel)
+    };
+    let lines = (bottom - top).max(0) as usize;
+    let stride = info.stride();
+    if lines * stride < UNLOCKED_DIB_BYTES {
+        return None;
+    }
+    let height = info.height.unsigned_abs() as i32;
+    let first = if info.height > 0 { height - bottom } else { top } as usize;
+    let pixels = crate::win32::slow::rendering(ctx, || {
+        let data = memory.read_bytes_unlocked(bits + (first * stride) as u32, lines * stride)?;
+        // The rows as a section of their own, `lines` high: its row 0 is
+        // the surface's row `top`, bottom-up or top-down alike.
+        let mut part_info = info.clone();
+        part_info.height = if info.height > 0 { lines as i32 } else { -(lines as i32) };
+        let mut part = Surface::new(info.width.abs(), lines as i32, bpp);
+        decode_dib(&part_info, &data, &mut part, 0, lines);
+        Some(part.pixels)
+    })?;
+    Some(DecodedRows { handle, bits, top, bottom, pixels })
+}
+
+/// Put rows `sync_in_rows_unlocked` decoded into their section's surface:
+/// false if the section changed meanwhile (gone, other bits, another
+/// size), and the caller reads them again with the lock.
+fn put_decoded_rows(shared: &mut SharedState, rows: &DecodedRows) -> bool {
+    let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&rows.handle) else { return false };
+    let Some(section) = &bitmap.dib else { return false };
+    let width = bitmap.surface.width.max(0) as usize;
+    let span = rows.top.max(0) as usize * width..rows.bottom.max(0) as usize * width;
+    if section.bits != rows.bits || section.width.abs() != bitmap.surface.width || rows.pixels.len() != span.len() || span.end > bitmap.surface.pixels.len() {
+        return false;
+    }
+    bitmap.surface.pixels[span].copy_from_slice(&rows.pixels);
+    true
+}
+
 /// A copy of a bitmap's pixels (DIB sections read from guest memory).
 pub fn bitmap_pixels<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) -> Option<Surface> {
     let mut shared = ctx.shared.borrow_mut();
@@ -1569,6 +1800,9 @@ pub fn with_dc<M: GuestMemory + ?Sized, R>(
 ) -> Option<R> {
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
+    // (A drawing call may read what is there too: a GL window's layer
+    // goes into the surface first.)
+    flatten_for_dc(shared, hdc, false);
     let resolved = resolve(shared, hdc)?;
     if let Some(handle) = resolved.dib {
         sync_in(memory, shared, handle);
@@ -4302,8 +4536,26 @@ fn blit_dcs<M: GuestMemory + ?Sized>(
     src: (i32, i32, i32, i32),
     rop: u8,
 ) {
+    // A source that is a DIB section of its own: its rows read and decoded
+    // first, without the lock (#212).
+    let decoded = gfx::rop_uses_source(rop)
+        .then(|| {
+            let shared = ctx.shared.borrow();
+            let dst = resolve(&shared, hdc)?;
+            let s = resolve(&shared, src_dc)?;
+            let handle = s.dib.filter(|_| s.key != dst.key)?;
+            let (_, sy) = s.ctx.pt(src.0, src.1);
+            let sh = s.ctx.attrs.scale_x(src.3);
+            Some((handle, sy.min(sy + sh), sy.max(sy + sh)))
+        })
+        .flatten()
+        .and_then(|(handle, top, bottom)| sync_in_rows_unlocked(ctx, memory, handle, top, bottom));
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
+    flatten_for_dc(shared, hdc, false);
+    if gfx::rop_uses_source(rop) {
+        flatten_for_dc(shared, src_dc, true);
+    }
     let Some(dst) = resolve(shared, hdc) else {
         return;
     };
@@ -4324,7 +4576,13 @@ fn blit_dcs<M: GuestMemory + ?Sized>(
         if let Some(handle) = s.dib.filter(|_| s.key != dst.key) {
             let (_, sy) = s.ctx.pt(src.0, src.1);
             let sh = s.ctx.attrs.scale_x(src.3);
-            sync_in_rows(memory, shared, handle, sy.min(sy + sh), sy.max(sy + sh));
+            let (top, bottom) = (sy.min(sy + sh), sy.max(sy + sh));
+            let height = shared.gdi.bitmap_surface(handle).map_or(0, |s| s.height);
+            let wanted = (handle, top.clamp(0, height), bottom.clamp(0, height));
+            let done = decoded.as_ref().is_some_and(|rows| (rows.handle, rows.top, rows.bottom) == wanted && put_decoded_rows(shared, rows));
+            if !done {
+                sync_in_rows(memory, shared, handle, top, bottom);
+            }
         } else if let Some(handle) = s.dib {
             sync_in(memory, shared, handle);
         }
@@ -4491,6 +4749,211 @@ mod tests {
         gdi(&ctx, &mut memory, "SelectObject", &[whole, copy]);
         gdi(&ctx, &mut memory, "BitBlt", &[whole, 0, 0, 16, 8, source, 0, 0, 0x00CC_0020]);
         assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[whole, 15, 7]), 0x000F_0700);
+    }
+
+    /// Memory that can be read without the process's lock (as the
+    /// bare-metal kernel's: `read_bytes_unlocked`), or not (`unlocked`
+    /// false): notes, for each big read, whether it was made so and
+    /// whether the process's lock was held.
+    struct Unlocked {
+        memory: crate::win32::nt6::testing::Sparse,
+        unlocked: bool,
+        big_reads: Vec<(&'static str, bool)>,
+    }
+
+    impl GuestMemory for Unlocked {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            if len >= 4096 {
+                self.big_reads.push(("locked", crate::kernel::lock::holding()));
+            }
+            self.memory.read_bytes(va, len)
+        }
+        fn read_bytes_unlocked(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            if !self.unlocked {
+                return None;
+            }
+            self.big_reads.push(("unlocked", crate::kernel::lock::holding()));
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+    }
+
+    /// A 256x80 32-bit bottom-up DIB section whose pixels say where they
+    /// are (row << 12 | column, with an alpha byte), blitted (rows 4..68,
+    /// all of each) to a bitmap of a DC of its own as Qt flushes its
+    /// backing store, with the process's lock held: each big read of the
+    /// program's memory, whether the lock was given up, and the bitmap's
+    /// pixels.
+    fn blit_big_section(unlocked: bool) -> (Vec<(&'static str, bool)>, Vec<bool>, Vec<u32>) {
+        let ctx = ApiContext::default();
+        let mut memory = Unlocked { memory: crate::win32::nt6::testing::Sparse::new(8), unlocked, big_reads: Vec::new() };
+        let call = |memory: &mut Unlocked, name: &str, args: &[u32]| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value
+        };
+        let (w, h) = (256u32, 80u32);
+        let header: Vec<u8> = [40u32, w, h].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(0x1000, &header);
+        let source = call(&mut memory, "CreateCompatibleDC", &[0]);
+        let section = call(&mut memory, "CreateDIBSection", &[source, 0x1000, 0, 0x2000, 0, 0]);
+        call(&mut memory, "SelectObject", &[source, section]);
+        let bits = memory.read_bytes(0x2000, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap();
+        for y in 0..h {
+            let row: Vec<u8> = (0..w).flat_map(|x| (0xAA00_0000 | y << 12 | x).to_le_bytes()).collect();
+            memory.write_bytes(bits + (h - 1 - y) * w * 4, &row);
+        }
+        let target = call(&mut memory, "CreateCompatibleDC", &[0]);
+        let bitmap = call(&mut memory, "CreateCompatibleBitmap", &[source, w, 64]);
+        call(&mut memory, "SelectObject", &[target, bitmap]);
+        memory.big_reads.clear();
+        crate::win32::slow::take_released();
+        let (_lock, _hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "BitBlt");
+        assert_eq!(call(&mut memory, "BitBlt", &[target, 0, 0, w, 64, source, 0, 4, 0x00CC_0020]), 1);
+        let released = crate::win32::slow::take_released();
+        let pixels = ctx.shared.borrow().gdi.bitmap_surface(bitmap).unwrap().pixels.clone();
+        (memory.big_reads, released, pixels)
+    }
+
+    #[test]
+    fn a_blit_reads_and_decodes_its_source_rows_without_the_process_lock() {
+        // Qt's BitBlt of its 1080p backing store held vlc.exe's lock 1.4
+        // ms a call, reading and decoding the rows (#212): now they are
+        // read through `read_bytes_unlocked` with the lock given up, and
+        // only put in place with it.
+        let (reads, released, pixels) = blit_big_section(true);
+        assert_eq!(reads, [("unlocked", false)], "one read of the rows, without the lock");
+        assert_eq!(released, [true], "the lock given up once");
+        for (y, x) in [(0u32, 0u32), (0, 255), (31, 100), (63, 0), (63, 255)] {
+            assert_eq!(pixels[(y * 256 + x) as usize], (y + 4) << 12 | x, "({x}, {y}): source row {}", y + 4);
+        }
+    }
+
+    #[test]
+    fn source_rows_that_cannot_be_read_without_the_lock_are_read_with_it() {
+        // The hosted runner (no `read_bytes_unlocked`): the same picture,
+        // read with the lock.
+        let (reads, _, pixels) = blit_big_section(false);
+        assert_eq!(reads, [("locked", true)]);
+        assert_eq!(pixels, blit_big_section(true).2);
+    }
+
+    #[test]
+    fn decoded_rows_are_not_put_into_a_section_that_changed_meanwhile() {
+        // Another thread may delete or replace the section while the rows
+        // are decoded without the lock: then they are read again with it.
+        let mut shared = SharedState::default();
+        let section = DibSection { bits: 0x5000, width: 4, height: 2, bpp: 32, colors: Vec::new(), masks: None };
+        let handle = shared.gdi.insert(GdiObject::Bitmap(Bitmap { surface: Surface::new(4, 2, 32), dib: Some(section) }));
+        let rows = DecodedRows { handle, bits: 0x5000, top: 1, bottom: 2, pixels: vec![7; 4] };
+        assert!(put_decoded_rows(&mut shared, &rows));
+        assert_eq!(shared.gdi.bitmap_surface(handle).unwrap().pixels, [0, 0, 0, 0, 7, 7, 7, 7]);
+        assert!(!put_decoded_rows(&mut shared, &DecodedRows { bits: 0x6000, ..rows }), "other bits");
+        let rows = DecodedRows { handle, bits: 0x5000, top: 0, bottom: 2, pixels: vec![9; 4] };
+        assert!(!put_decoded_rows(&mut shared, &rows), "rows of another size");
+        shared.gdi.objects.remove(&handle);
+        assert!(!put_decoded_rows(&mut shared, &DecodedRows { handle, bits: 0x5000, top: 0, bottom: 1, pixels: vec![1; 4] }), "gone");
+    }
+
+    #[test]
+    fn plain_rows_decode_as_pixel_by_pixel_would() {
+        // 24- and 32-bit rows go straight into the surface's rows (#212):
+        // bottom-up and top-down, the alpha byte dropped, a surface
+        // narrower than the rows cut, rows below it skipped.
+        for bpp in [24u16, 32] {
+            for height in [3i32, -3] {
+                let info = DibInfo { width: 5, height, bpp, compression: 0, size_image: 0, header_size: 40, colors: Vec::new(), color_count: 0, masks: None, table_va: 0 };
+                let stride = info.stride();
+                let bits: Vec<u8> = (0..stride * 3).map(|i| (i * 7 + 1) as u8).collect();
+                let mut fast = Surface::new(4, 2, 32);
+                decode_dib(&info, &bits, &mut fast, 0, 3);
+                let mut want = Surface::new(4, 2, 32);
+                for line in 0..3usize {
+                    let y = if height > 0 { 2 - line } else { line } as i32;
+                    for x in 0..5usize {
+                        let p = &bits[line * stride + x * (bpp as usize / 8)..];
+                        want.put(x as i32, y, u32::from_le_bytes([p[0], p[1], p[2], 0]));
+                    }
+                }
+                assert_eq!(fast.pixels, want.pixels, "{bpp} bpp, height {height}");
+            }
+        }
+    }
+
+    /// A 1100x800 top-level window with a 1024x768 GL child at (20, 10),
+    /// and a DC of the child.
+    fn gl_window(ctx: &ApiContext) -> (u32, u32, u32) {
+        let (top, child) = (0x1_0010, 0x1_0020);
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: top, width: 1100, height: 800, style: 0x8000_0000, visible: true, ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: child, parent: top, x: 20, y: 10, width: 1024, height: 768, style: 0x4000_0000, visible: true, ..Default::default() });
+        crate::win32::user::ensure_surface(&mut shared, top);
+        let dc = shared.gdi.new_dc(DcTarget::Window { hwnd: child, client: true, paint: None });
+        (top, child, dc)
+    }
+
+    #[test]
+    fn a_big_gl_frame_is_a_layer_copied_without_the_process_lock() {
+        // SwapBuffers of VLC's 1080p frame copied 8 MB into the window's
+        // surface with vlc.exe's lock held (#214): now into a buffer of
+        // the window's layer, with the lock given up, and the desktop
+        // draws the layer over the surface.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let (top, _, dc) = gl_window(&ctx);
+        let (w, h) = (1024, 768);
+        let frame: Vec<u32> = (0..w * h).map(|i| 0xFF00_0000 | i as u32).collect();
+        let (_lock, _hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "SwapBuffers");
+        crate::win32::slow::take_released();
+        assert_eq!(present_layer(&ctx, &mut memory, dc, w, h, &frame), Some(true));
+        assert_eq!(crate::win32::slow::take_released(), [true], "copied with the lock given up");
+        let background = sys_color(15);
+        {
+            let shared = ctx.shared.borrow();
+            let layer = shown_layer(&shared, top).expect("a layer");
+            assert_eq!((layer.x, layer.y, layer.width, layer.height), (20, 10, w, h));
+            assert_eq!(layer.front[5], 5, "its pixels, the alpha byte dropped");
+            assert_eq!(shared.gdi.surfaces[&top].pixels[10 * 1100 + 25], background, "the surface is not drawn on");
+        }
+        // The next frame takes the buffer the frame before last was in.
+        let first = ctx.shared.borrow().gdi.layers[&top].front.as_ptr();
+        let second: Vec<u32> = vec![0x00AB_CDEF; (w * h) as usize];
+        present_layer(&ctx, &mut memory, dc, w, h, &second);
+        let third: Vec<u32> = vec![0x0012_3456; (w * h) as usize];
+        present_layer(&ctx, &mut memory, dc, w, h, &third);
+        assert_eq!(ctx.shared.borrow().gdi.layers[&top].front.as_ptr(), first, "two buffers, taken in turn");
+        // The screen as the desktop draws it: the layer over the surface,
+        // inside the window.
+        let mut screen = Surface::new(1200, 900, 32);
+        {
+            let shared = ctx.shared.borrow();
+            let surface = &shared.gdi.surfaces[&top];
+            shown_layer(&shared, top).unwrap().draw_on(&mut screen, 50, 60, surface.bounds());
+        }
+        assert_eq!(screen.pixels[(60 + 10) * 1200 + 50 + 20], 0x12_3456, "the layer's top left");
+        assert_eq!(screen.pixels[(60 + 9) * 1200 + 50 + 20], 0, "above it, nothing");
+        // A call reading the window's pixels (GetPixel on its DC) puts the
+        // layer into the surface first.
+        assert_eq!(dispatch(&ctx, &mut memory, &ImportName::ByName("GetPixel".into()), &[dc, 3, 4]).map(|o| o.value), Some(0x56_3412), "COLORREF of 0x123456");
+        assert!(ctx.shared.borrow().gdi.layers.is_empty(), "flattened");
+        assert_eq!(ctx.shared.borrow().gdi.surfaces[&top].pixels[14 * 1100 + 23], 0x12_3456);
+    }
+
+    #[test]
+    fn a_small_gl_frame_is_drawn_into_the_surface_and_a_gone_windows_layer_goes() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let (top, child, dc) = gl_window(&ctx);
+        assert_eq!(present_layer(&ctx, &mut memory, dc, 640, 480, &vec![0; 640 * 480]), None, "for draw_frame");
+        present_layer(&ctx, &mut memory, dc, 1024, 768, &vec![0; 1024 * 768]).unwrap();
+        // Hidden: not shown; destroyed: gone.
+        ctx.shared.borrow_mut().gui.window_mut(child).unwrap().visible = false;
+        assert!(shown_layer(&ctx.shared.borrow(), top).is_none());
+        crate::win32::user::testing_destroy_window_record(&ctx, child);
+        assert!(ctx.shared.borrow().gdi.layers.is_empty());
     }
 
     #[test]

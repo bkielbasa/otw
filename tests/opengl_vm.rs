@@ -114,9 +114,11 @@ fn run(name: &str, bytes: &'static [u8], title: &str, colours: &[(&str, u32)]) {
         panic!("{name} is not running: ended with {codes:x?}")
     });
     let hwnd = {
-        let shared = program.shared.borrow();
+        let mut shared = program.shared.borrow_mut();
         let window = shared.gui.windows.iter().find(|w| w.title == title).expect("its window");
         let hwnd = window.hwnd;
+        // (A big frame is a layer over the surface: #214.)
+        otw_vm::win32::gdi::flatten_layer(&mut shared, hwnd);
         let surface = shared.gdi.surfaces.get(&hwnd).expect("the window's surface");
         let count = |rgb: u32| surface.pixels.iter().filter(|&&p| p == rgb).count();
         // The frame is in the window.

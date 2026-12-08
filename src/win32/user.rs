@@ -2214,11 +2214,18 @@ pub fn window_owner(ctx: &ApiContext, hwnd: u32) -> (u32, u32) {
     }
 }
 
+/// For tests: [`destroy_window_record`].
+#[cfg(test)]
+pub fn testing_destroy_window_record(ctx: &ApiContext, hwnd: u32) {
+    destroy_window_record(ctx, hwnd);
+}
+
 fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
     crate::win32::kobj::remove_window(hwnd);
     let mut shared = ctx.shared.borrow_mut();
     shared.gui.windows.retain(|w| w.hwnd != hwnd);
     shared.gdi.surfaces.remove(&hwnd);
+    shared.gdi.layers.retain(|&top, layer| top != hwnd && layer.window != hwnd);
     shared.gui.timers.retain(|t| t.hwnd != hwnd);
     shared.gui.dirty = true;
 }
@@ -4398,6 +4405,18 @@ pub fn write_screenshot_of(shared: &SharedState, path: &str) {
         }
         let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) else {
             continue;
+        };
+        // With its OpenGL layer on it (#214).
+        let layered;
+        let surface = match crate::win32::gdi::shown_layer(shared, window.hwnd) {
+            Some(layer) => {
+                let mut copy = surface.clone();
+                let bounds = copy.bounds();
+                layer.draw_on(&mut copy, 0, 0, bounds);
+                layered = copy;
+                &layered
+            }
+            None => surface,
         };
         for y in 0..surface.height {
             for x in 0..surface.width {
