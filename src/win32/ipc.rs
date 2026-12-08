@@ -366,6 +366,29 @@ pub fn in_reserved_view(ctx: &ApiContext, address: u32) -> bool {
     ctx.shared.borrow().ipc.reserved_views.iter().any(|(&base, &(size, _))| address >= base && address - base < size)
 }
 
+/// NtQuerySection's SECTION_BASIC_INFORMATION for a section of `size`
+/// bytes at `buffer` (`length` bytes there, the length written to
+/// `returned`): its base (none), attributes (SEC_COMMIT) and maximum size,
+/// laid out for the process's pointer size: 24 bytes in a 64-bit process,
+/// 16 in a 32-bit one, whose buffer has room for no more (the Chromium IPC
+/// code in 32-bit Firefox asks with 16, and refused to map any shared
+/// memory on the error, #207).
+pub(crate) fn section_basic_information(memory: &mut dyn GuestMemory, buffer: u32, length: u32, returned: u32, size: u64) -> u64 {
+    let ptr = memory.ptr_size() as usize;
+    let needed = 2 * ptr + 8;
+    if returned != 0 {
+        let _ = memory.write_u32(returned, needed as u32);
+    }
+    if (length as usize) < needed {
+        return 0xC000_0004; // STATUS_INFO_LENGTH_MISMATCH
+    }
+    let mut bytes = vec![0u8; needed];
+    bytes[ptr..ptr + 4].copy_from_slice(&0x0800_0000u32.to_le_bytes()); // SEC_COMMIT
+    bytes[2 * ptr..].copy_from_slice(&size.to_le_bytes());
+    let _ = memory.write_bytes(buffer, &bytes);
+    0
+}
+
 /// The kernel's name for the type of object a handle names.
 fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
     let me = pid(ctx);
@@ -1010,16 +1033,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Some(Object::Section { size, .. } | Object::ReservedSection { size, .. }) => Some(*size),
                 _ => None,
             })?;
-            if p(1) != 0 || p(3) < 24 {
+            if p(1) != 0 {
                 return ok(0xC000_0003); // STATUS_INVALID_INFO_CLASS
             }
-            let _ = memory.write_u64(p(2), 0);
-            let _ = memory.write_u64(p(2) + 8, 0x800_0000); // SEC_COMMIT
-            let _ = memory.write_u64(p(2) + 16, size);
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), 24);
-            }
-            ok(0)
+            ok(section_basic_information(memory, p(2), p(3), p(4), size))
         }
         "NtQueryObject" => {
             // (handle, class, buffer, length, &returned): the type name

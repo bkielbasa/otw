@@ -403,4 +403,30 @@ mod tests {
         assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWaitEx", &[wait, u32::MAX]), (1, 2));
         assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWaitEx", &[wait, 0]), (1, 2));
     }
+
+    #[test]
+    fn a_32_bit_programs_section_basic_information_is_16_bytes() {
+        // Chromium's IsSectionSafeToMap in 32-bit Firefox: NtQuerySection
+        // with a 16-byte SECTION_BASIC_INFORMATION (base, attributes,
+        // size), attributes SEC_COMMIT. Asked for 24 bytes, every shared
+        // memory handle was "not safe to map" and the process ended (#207).
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        let mut m = Sparse::new(4);
+        let (section, _) = call32(&ctx, &mut m, "KERNEL32.dll", "CreateFileMappingW", &[u32::MAX, 0, 4, 0, 0x10000, 0]);
+        assert_ne!(section, 0);
+        m.write_bytes(0x100, &[0xEE; 24]).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "ntdll.dll", "NtQuerySection", &[section, 0, 0x100, 16, 0x200]), (0, 5));
+        assert_eq!(m.read_u32(0x104), Some(0x0800_0000), "SEC_COMMIT, right after a 4-byte base");
+        assert_eq!(m.read_u64(0x108), Some(0x10000));
+        assert_eq!(m.read_u32(0x200), Some(16));
+        assert_eq!(m.read_u32(0x110), Some(0xEEEE_EEEE), "nothing past the 16 bytes");
+        assert_eq!(call32(&ctx, &mut m, "ntdll.dll", "NtQuerySection", &[section, 0, 0x100, 12, 0x200]).0, 0xC000_0004);
+        // A 64-bit process's is 24 bytes: the attributes after an 8-byte
+        // base.
+        let mut wide = Sparse::new(8);
+        assert_eq!(crate::win32::ipc::section_basic_information(&mut wide, 0x100, 24, 0x200, 0x2000), 0);
+        assert_eq!((wide.read_u32(0x108), wide.read_u64(0x110), wide.read_u32(0x200)), (Some(0x0800_0000), Some(0x2000), Some(24)));
+        assert_eq!(crate::win32::ipc::section_basic_information(&mut wide, 0x100, 16, 0, 0x2000), 0xC000_0004);
+    }
 }

@@ -1331,14 +1331,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some((_, size)) = ctx.shared.borrow().file_mappings.get(&p(0)).copied() else {
                 return ok(0xC000_0008); // STATUS_INVALID_HANDLE
             };
-            let mut bytes = vec![0u8; 24];
-            bytes[8..12].copy_from_slice(&0x0800_0000u32.to_le_bytes());
-            bytes[16..24].copy_from_slice(&(size as u64).to_le_bytes());
-            let _ = memory.write_bytes(p(2), &bytes);
-            if p(4) != 0 {
-                let _ = memory.write_u32(p(4), 24);
-            }
-            ok(STATUS_SUCCESS)
+            ok(crate::win32::ipc::section_basic_information(memory, p(2), p(3), p(4), size as u64))
         }
         // NtReadFile/NtWriteFile(file, event, APC, its context, &IO status,
         // buffer, length, &offset, key): ReadFile/WriteFile, at once (Rust
