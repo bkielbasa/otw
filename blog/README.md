@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A video frame on eight CPUs: 102 ms to 14 ms, and the lock that stopped the rest](2026-12-08-a-video-frame-on-eight-cpus.md) (#164, #176)
 - [A thread group on one CPU: compute barriers as resumable interpreter states, and a tessellator built from rings](2026-12-08-a-thread-group-on-one-cpu.md) (#149)
 - [BC6H against a reference decoder that disagrees: one bit of rounding, and a sign lost after the delta](2026-12-08-bc6h-and-a-reference-that-disagrees.md) (#149)
 - [One C:\TEMP for every test on the machine: a flaky GDI+ test that wasn't about GDI+](2026-12-08-one-temp-folder-for-every-test.md) (#180)
