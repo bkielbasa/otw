@@ -14,7 +14,8 @@
 #   GLPICK.EXE, GLPICK32.EXE  selection with gluPickMatrix and the name
 #                           stack, feedback, glPixelMap's colour, index
 #                           and stencil maps, user clip planes, edge
-#                           flags, glGetPointerv (glpick.c)
+#                           flags, glGetPointerv, the 1.1 state getters
+#                           (glpick.c)
 #   FONTS.EXE               text in the fonts programs ask for by name
 #                           (fonts.c), as TrueType glyphs, 64-bit
 #   AUDIO.EXE               records the line in (waveIn) and plays it back
@@ -78,7 +79,9 @@ def_opengl32="wglCreateContext@4 wglMakeCurrent@8 glViewport@16 glClearColor@16 
   glPixelMapfv@12 glPixelTransferi@8 glDrawPixels@20 glGetTexLevelParameteriv@16
   glClipPlane@8 glGetClipPlane@8 glEdgeFlag@4 glEdgeFlagPointer@8 glGetPointerv@8 glPolygonMode@8
   glDisableClientState@4 glColorMask@16 glPolygonOffset@8 glLightModeli@8 glLightModelfv@8 glMaterialfv@12
-  glDepthFunc@4 glIsEnabled@4 glGetMaterialfv@12 glGetMaterialiv@12 glGetFloatv@8"
+  glDepthFunc@4 glIsEnabled@4 glGetMaterialfv@12 glGetMaterialiv@12 glGetFloatv@8 glShadeModel@4
+  glLightfv@12 glGetLightfv@12 glGetLightiv@12 glGetTexEnviv@12 glGetTexGenfv@12 glGetTexParameteriv@12
+  glMap1f@24 glGetMapiv@12 glGetMapfv@12 glGetPolygonStipple@4"
 def_glu32="gluPickMatrix@36"
 def_d3d11="D3D11CreateDeviceAndSwapChain@48"
 def_winmm="waveInOpen@24 waveInPrepareHeader@12 waveInUnprepareHeader@12 waveInAddBuffer@12 waveInStart@4 waveInClose@4"

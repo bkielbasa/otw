@@ -13,7 +13,10 @@
  * and two small quads in the middle row through a shader writing
  * gl_FrontColor cyan and gl_BackColor yellow with
  * GL_VERTEX_PROGRAM_TWO_SIDE on: the left one facing the viewer is
- * cyan, the right one facing away yellow.
+ * cyan, the right one facing away yellow; and a quad above the middle
+ * with a colour a corner (red, green, blue, white) through a shader
+ * passing gl_Color on, under glShadeModel(GL_FLAT): white throughout,
+ * its last (provoking) vertex's colour.
  * It also checks a shader that does not compile gives a log, and the
  * version strings. It checks the frame with glReadPixels and when its
  * window is closed ends with the number of checks that failed. */
@@ -72,6 +75,16 @@ static const char *vs_two_side =
 static const char *fs_two_side = "void main() { gl_FragColor = gl_Color; }\n";
 
 #define GL_VERTEX_PROGRAM_TWO_SIDE 0x8643
+#define GL_FLAT 0x1D00
+#define GL_SMOOTH 0x1D01
+
+static const char *vs_pass =
+    "void main() {\n"
+    "    gl_FrontColor = gl_Color;\n"
+    "    gl_Position = ftransform();\n"
+    "}\n";
+
+IMPORT void WINAPI glShadeModel(unsigned);
 
 static const char *fs_broken = "void main() { gl_FragColor = undefined_thing; }\n";
 
@@ -84,7 +97,7 @@ static const unsigned char texels[16] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 2
 /* Column-major: scale by a half around (0.5, 0.5). */
 static const float shrink[16] = {0.5f, 0, 0, 0, 0, 0.5f, 0, 0, 0, 0, 1, 0, 0.25f, 0.25f, 0, 1};
 
-static unsigned p_buffer, p_texture, p_flow, p_matrix, p_two_side, vbo, texture;
+static unsigned p_buffer, p_texture, p_flow, p_matrix, p_two_side, p_pass, vbo, texture;
 
 static void square(float x0, float y0, float x1, float y1) {
     glBegin(GL_QUADS);
@@ -149,6 +162,21 @@ static void draw(void) {
     square(0.6f, -0.08f, 0.4f, 0.08f);
     int two_side = glIsEnabled(GL_VERTEX_PROGRAM_TWO_SIDE);
     glDisable(GL_VERTEX_PROGRAM_TWO_SIDE);
+
+    /* #230: flat shading reaches a vertex shader's gl_FrontColor. */
+    glUseProgram(p_pass);
+    glShadeModel(GL_FLAT);
+    glBegin(GL_QUADS);
+    glColor3f(1, 0, 0);
+    glVertex2f(-0.08f, 0.32f);
+    glColor3f(0, 1, 0);
+    glVertex2f(0.08f, 0.32f);
+    glColor3f(0, 0, 1);
+    glVertex2f(0.08f, 0.48f);
+    glColor3f(1, 1, 1);
+    glVertex2f(-0.08f, 0.48f);
+    glEnd();
+    glShadeModel(GL_SMOOTH);
     glUseProgram(0);
 
     failed = 0;
@@ -166,6 +194,9 @@ static void draw(void) {
     expect(0.0f, 0.0f, 0x000000);
     expect(-0.5f, 0.0f, 0x00FFFF);  /* two-sided: the front face */
     expect(0.5f, 0.0f, 0xFFFF00);   /* the back face */
+    expect(-0.07f, 0.33f, 0xFFFFFF); /* flat: the red corner white */
+    expect(0.07f, 0.33f, 0xFFFFFF);  /* the green one */
+    expect(0.07f, 0.47f, 0xFFFFFF);  /* the blue one */
     if (!two_side) failed++;
     if (glGetError() != 0) failed++;
     SwapBuffers(dc);
@@ -185,7 +216,8 @@ void start(void) {
     p_flow = program(vs_flow, fs_flow, 0);
     p_matrix = program(vs_matrix, fs_matrix, 0);
     p_two_side = program(vs_two_side, fs_two_side, 0);
-    if (!p_buffer || !p_texture || !p_flow || !p_matrix || !p_two_side) ExitProcess(104);
+    p_pass = program(vs_pass, fs_two_side, 0);
+    if (!p_buffer || !p_texture || !p_flow || !p_matrix || !p_two_side || !p_pass) ExitProcess(104);
     /* A shader that does not compile, with a log saying why. */
     unsigned broken = glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(broken, 1, &fs_broken, 0);

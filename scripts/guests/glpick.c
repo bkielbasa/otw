@@ -19,8 +19,13 @@
  * for #211 it draws a tilted grey quad with its outline in white over
  * it, pulled forward by GL_POLYGON_OFFSET_LINE (the hidden-line
  * drawing), and two quads lit two-sided, the one facing away red by
- * its back material. It checks the frame with glReadPixels and when
- * its window is closed ends with the number of checks that failed. */
+ * its back material. For #229 it reads OpenGL 1.1's other state back:
+ * a light (glGetLightfv/iv, the position in eye coordinates), the
+ * texture environment, coordinate generation and a texture's parameters
+ * (glGetTexEnviv, glGetTexGenfv, glGetTexParameteriv), an evaluator
+ * map (glGetMapiv/fv) and the polygon stipple (glGetPolygonStipple).
+ * It checks the frame with glReadPixels and when its window is closed
+ * ends with the number of checks that failed. */
 #include "glext.h"
 
 #define GL_SELECT 0x1C02
@@ -105,6 +110,39 @@ IMPORT void WINAPI glMaterialfv(unsigned, unsigned, const float *);
 IMPORT void WINAPI glGetMaterialfv(unsigned, unsigned, float *);
 IMPORT void WINAPI glGetMaterialiv(unsigned, unsigned, int *);
 IMPORT void WINAPI glGetFloatv(unsigned, float *);
+IMPORT void WINAPI glLightfv(unsigned, unsigned, const float *);
+IMPORT void WINAPI glGetLightfv(unsigned, unsigned, float *);
+IMPORT void WINAPI glGetLightiv(unsigned, unsigned, int *);
+IMPORT void WINAPI glTexEnvi(unsigned, unsigned, int);
+IMPORT void WINAPI glGetTexEnviv(unsigned, unsigned, int *);
+IMPORT void WINAPI glTexGenfv(unsigned, unsigned, const float *);
+IMPORT void WINAPI glGetTexGenfv(unsigned, unsigned, float *);
+IMPORT void WINAPI glGetTexParameteriv(unsigned, unsigned, int *);
+IMPORT void WINAPI glMap1f(unsigned, float, float, int, int, const float *);
+IMPORT void WINAPI glGetMapiv(unsigned, unsigned, int *);
+IMPORT void WINAPI glGetMapfv(unsigned, unsigned, float *);
+IMPORT void WINAPI glPolygonStipple(const unsigned char *);
+IMPORT void WINAPI glGetPolygonStipple(unsigned char *);
+
+#define GL_LIGHT1 0x4001
+#define GL_SPECULAR 0x1202
+#define GL_POSITION 0x1203
+#define GL_SPOT_CUTOFF 0x1206
+#define GL_TEXTURE_ENV 0x2300
+#define GL_TEXTURE_ENV_MODE 0x2200
+#define GL_DECAL 0x2101
+#define GL_MODULATE 0x2100
+#define GL_S 0x2000
+#define GL_OBJECT_PLANE 0x2501
+#define GL_TEXTURE_MAG_FILTER 0x2800
+#define GL_TEXTURE_WRAP_S 0x2802
+#define GL_NEAREST 0x2600
+#define GL_CLAMP 0x2900
+#define GL_REPEAT 0x2901
+#define GL_MAP1_VERTEX_3 0x0D97
+#define GL_ORDER 0x0A01
+#define GL_COEFF 0x0A00
+#define GL_DOMAIN 0x0A02
 
 static void quad(float x0, float y0, float x1, float y1, float z) {
     glBegin(GL_QUADS);
@@ -410,6 +448,74 @@ static void two_sided(void) {
     glDisable(GL_LIGHTING);
 }
 
+/* #229: OpenGL 1.1's state read back as set. */
+static void getters(void) {
+    static const float specular[4] = {1, 0.5f, 0, 1}, place[4] = {1, 2, 3, 1}, plane[4] = {0.25f, 0, 2, 1};
+    float f[9];
+    int i[4];
+    unsigned char stipple[128], back[128];
+    /* A light: colours as integers over the whole range; its position
+     * taken into eye coordinates by the modelview of the time. */
+    glLightfv(GL_LIGHT1, GL_SPECULAR, specular);
+    glGetLightiv(GL_LIGHT1, GL_SPECULAR, i);
+    if (i[0] != 0x7FFFFFFF || i[1] != 0x40000000 || i[2] != 0 || i[3] != 0x7FFFFFFF) failed++;
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    glTranslatef(10, 0, 0);
+    glLightfv(GL_LIGHT1, GL_POSITION, place);
+    glPopMatrix();
+    glGetLightfv(GL_LIGHT1, GL_POSITION, f);
+    if (f[0] != 11 || f[1] != 2 || f[2] != 3 || f[3] != 1) failed++;
+    glGetLightfv(GL_LIGHT1, GL_SPOT_CUTOFF, f);
+    if (f[0] != 180) failed++;
+    /* The texture environment and coordinate generation. */
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_DECAL);
+    i[0] = 0;
+    glGetTexEnviv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, i);
+    if (i[0] != GL_DECAL) failed++;
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glTexGenfv(GL_S, GL_OBJECT_PLANE, plane);
+    glGetTexGenfv(GL_S, GL_OBJECT_PLANE, f);
+    if (f[0] != 0.25f || f[1] != 0 || f[2] != 2 || f[3] != 1) failed++;
+    /* A texture's parameters. */
+    unsigned texture;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, i);
+    if (i[0] != GL_NEAREST) failed++;
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, i);
+    if (i[0] != GL_CLAMP) failed++;
+    glBindTexture(GL_TEXTURE_2D, 0);
+    /* An evaluator map: three points of three values, four floats
+     * apart, read back packed. */
+    float points[12] = {0, 1, 2, 9, 3, 4, 5, 9, 6, 7, 8, 9};
+    glMap1f(GL_MAP1_VERTEX_3, -1, 3, 4, 3, points);
+    glGetMapiv(GL_MAP1_VERTEX_3, GL_ORDER, i);
+    if (i[0] != 3) failed++;
+    glGetMapfv(GL_MAP1_VERTEX_3, GL_DOMAIN, f);
+    if (f[0] != -1 || f[1] != 3) failed++;
+    glGetMapfv(GL_MAP1_VERTEX_3, GL_COEFF, f);
+    for (int k = 0; k < 9; k++) {
+        if (f[k] != k) failed++;
+    }
+    /* The polygon stipple, byte for byte. */
+    for (int k = 0; k < 128; k++) {
+        stipple[k] = (unsigned char)(k * 37 + 11);
+        back[k] = 0;
+    }
+    glPolygonStipple(stipple);
+    glGetPolygonStipple(back);
+    for (int k = 0; k < 128; k++) {
+        if (back[k] != stipple[k]) {
+            failed++;
+            break;
+        }
+    }
+}
+
 static void draw(void) {
     RECT r;
     GetClientRect(window, &r);
@@ -428,6 +534,7 @@ static void draw(void) {
     multisample_window();
     hidden_line();
     two_sided();
+    getters();
     at(30, 30, 0x000000);   /* selection and feedback drew nothing */
     at(170, 20, 0xFF00FF);  /* blue through R_TO_R */
     at(200, 20, 0xFF8000);  /* index 1 through I_TO_R, I_TO_G... */
