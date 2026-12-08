@@ -725,13 +725,20 @@ void tlb_reset_dirty_by_vaddr(CPUState *cpu, target_ulong start1, target_ulong l
 
     int mmu_idx;
 
+    /*
+     * OTW (#163): called for every block translated (tb_gen_code), so only
+     * the entries that can hold the range's pages are looked at: for each
+     * page its slot in the direct-mapped table (tlb_entry) and the victim
+     * TLB. Scanning every entry of every MMU index was 2% of an
+     * installer's time.
+     */
     env = cpu->env_ptr;
     for (mmu_idx = 0; mmu_idx < NB_MMU_MODES; mmu_idx++) {
         unsigned int i;
-        unsigned int n = tlb_n_entries(&env_tlb(env)->f[mmu_idx]);
+        target_ulong page;
 
-        for (i = 0; i < n; i++) {
-            tlb_reset_dirty_range_by_vaddr_locked(uc, &env_tlb(env)->f[mmu_idx].table[i],
+        for (page = start1; page - start1 < length; page += TARGET_PAGE_SIZE) {
+            tlb_reset_dirty_range_by_vaddr_locked(uc, tlb_entry(env, mmu_idx, page),
                                                   start1, length);
         }
 
