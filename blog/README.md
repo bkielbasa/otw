@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A click that selected nothing: OpenGL's selection and feedback modes, and a sample number read as a mip level](2026-12-08-picking-with-glrendermode.md) (#174, #175)
 - [A cached test program that outlived its source](2026-12-08-a-cached-guest-that-outlived-its-source.md) (#205)
 - [Zero processors: how a failing GetLogicalProcessorInformationEx left ANGLE's shader compile waiting forever](2026-12-08-zero-processors-and-a-pool-with-no-threads.md) (#64)
 - [D3DCompile without d3dcompiler_47: an HLSL compiler that inlines everything, checked against vkd3d](2026-12-08-an-hlsl-compiler-for-angle.md) (#64)
