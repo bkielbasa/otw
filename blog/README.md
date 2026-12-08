@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Half the lock back: VLC's process lock from 51% to 20% held, and a trace that was most of SwapBuffers](2026-12-08-half-the-lock-back.md) (#202, #203, #204)
 - [Playing the rest of an EMF: brushes that pick their colours when they paint, raster operations as truth tables, and fonts the program brought](2026-12-08-gdi-brushes-colour-late.md) (#187, #188)
 - [A wireframe quad with a diagonal: drawing polygons whole for edge flags and clip planes, and four samples a pixel](2026-12-08-a-quad-with-a-diagonal.md) (#196, #197, #198, #199)
 - [Asleep with the lock held: VLC's 1080p from 11 to 30 frames a second](2026-12-08-asleep-with-the-lock-held.md) (#176)
