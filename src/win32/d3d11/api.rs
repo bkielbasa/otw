@@ -139,6 +139,13 @@ pub struct State {
     /// NT handles IDXGIResource1::CreateSharedHandle gave out (kernel
     /// event objects, so CloseHandle works), and their resources' objects.
     nt_shared: HashMap<u32, u32>,
+    /// The device each device child (resource, view, state, shader, back
+    /// buffer) was made by, for GetDevice: a program with several devices
+    /// checks a texture's is the one it uses (ANGLE's
+    /// EGL_D3D_TEXTURE_ANGLE pbuffers, #192).
+    owners: HashMap<u32, u32>,
+    /// The device whose method is making objects now.
+    making_for: Option<u32>,
     factory: Option<u32>,
     adapter: Option<u32>,
     output: Option<u32>,
@@ -227,8 +234,35 @@ fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Object) ->
     let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
     let _ = memory.write_bytes(va, &[0; 16]);
     let _ = memory.write_ptr(va, u64::from(table));
-    ctx.shared.borrow_mut().d3d11.objects.insert(va, (object, 1));
+    let mut shared = ctx.shared.borrow_mut();
+    let state = &mut shared.d3d11;
+    state.objects.insert(va, (object, 1));
+    state.owners.remove(&va);
+    if let Some(device) = state.making_for {
+        state.owners.insert(va, device);
+    }
     va
+}
+
+/// The device that made the device child `va`: the one recorded when it
+/// was made, or the process's first.
+fn owner(ctx: &ApiContext, va: u32) -> Option<u32> {
+    let shared = ctx.shared.borrow();
+    let state = &shared.d3d11;
+    state
+        .owners
+        .get(&va)
+        .copied()
+        .filter(|device| matches!(state.objects.get(device), Some((Object::Device { .. }, _))))
+        .or_else(|| state.objects.iter().find(|(_, (o, _))| matches!(o, Object::Device { .. })).map(|(va, _)| *va))
+}
+
+/// Run `f` with the objects it makes recorded as `device`'s.
+fn making<R>(ctx: &ApiContext, device: Option<u32>, f: impl FnOnce() -> R) -> R {
+    let before = std::mem::replace(&mut ctx.shared.borrow_mut().d3d11.making_for, device);
+    let result = f();
+    ctx.shared.borrow_mut().d3d11.making_for = before;
+    result
 }
 
 fn object(ctx: &ApiContext, va: u32) -> Option<Object> {
@@ -798,7 +832,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         Kind::KeyedMutex => keyed_mutex(ctx, memory, method, a),
         Kind::Multithread => multithread(ctx, method, this, a),
         Kind::Factory | Kind::Adapter | Kind::Output | Kind::DxgiDevice | Kind::SwapChain => dxgi(ctx, memory, kind, method, this, a),
-        Kind::Device => device(ctx, memory, method, this, a),
+        Kind::Device => making(ctx, Some(this), || device(ctx, memory, method, this, a)),
         Kind::Context => context(ctx, memory, method, this, a),
         _ => child(ctx, memory, method, this, a),
     }
@@ -830,7 +864,8 @@ fn keyed_mutex(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: 
     match method {
         // (iid, &object): the device, as IDXGIDevice or ID3D11Device.
         "GetDevice" | "GetParent" => {
-            let device = ctx.shared.borrow().d3d11.objects.iter().find(|(_, (o, _))| matches!(o, Object::Device { .. })).map(|(va, _)| *va);
+            let resource = match object(ctx, p(0)) { Some(Object::KeyedMutex { resource }) => resource, _ => 0 };
+            let device = owner(ctx, resource);
             match device {
                 Some(device) => query(ctx, memory, device, p(1), p(2)),
                 None => {
@@ -869,7 +904,7 @@ fn dxgi_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, t
     match method {
         // (iid, &object): the device, as IDXGIDevice or ID3D11Device.
         "GetDevice" | "GetParent" => {
-            let device = ctx.shared.borrow().d3d11.objects.iter().find(|(_, (o, _))| matches!(o, Object::Device { .. })).map(|(va, _)| *va);
+            let device = owner(ctx, resource);
             match device {
                 Some(device) => query(ctx, memory, device, p(1), p(2)),
                 None => {
@@ -916,8 +951,8 @@ fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32
     let Some(object) = object(ctx, this) else { return E_INVALIDARG };
     match method {
         "GetDevice" => {
-            // The device of the process's (first) context.
-            let device = ctx.shared.borrow().d3d11.objects.iter().find(|(_, (o, _))| matches!(o, Object::Device { .. })).map(|(va, _)| *va);
+            // The device that made it.
+            let device = owner(ctx, this);
             give(ctx, memory, p(1), device.unwrap_or(0));
             0
         }
@@ -1074,6 +1109,22 @@ fn create_texture(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, de
 }
 
 /// A view description, or the whole resource's.
+/// A view description's size, as GetDesc writes it back: Format,
+/// ViewDimension (a DSV's Flags) and the largest member of the union
+/// after them. An RTV's and a UAV's are 20 bytes; writing 24 overran
+/// ANGLE's D3D11_RENDER_TARGET_VIEW_DESC on the stack, and its stack
+/// cookie check ended Firefox (#192).
+fn view_desc_size(kind: Kind) -> usize {
+    match kind {
+        // Flags and a three-UINT union (Texture2DArray).
+        Kind::DepthStencilView => 24,
+        // A four-UINT union (TextureCubeArray).
+        Kind::ShaderResourceView => 24,
+        // A three-UINT union (Texture2DArray, Texture3D, Buffer).
+        _ => 20,
+    }
+}
+
 fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resource_va: u32, desc_at: u32, out: u32) -> u64 {
     let Some(Object::Resource { id, kind: resource_kind, .. }) = object(ctx, resource_va) else {
         put_ptr(memory, out, 0);
@@ -1087,10 +1138,7 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
             None => return E_INVALIDARG,
         }
     };
-    let size = match kind {
-        Kind::DepthStencilView => 24,
-        _ => 24,
-    };
+    let size = view_desc_size(kind);
     let mut desc = bytes(memory, desc_at, size);
     let mut view = View { resource: id, ..View::default() };
     if desc_at == 0 {
@@ -2452,7 +2500,7 @@ fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32
     let format = if format::is_known(format) { format } else { format::B8G8R8A8_UNORM };
     let (cw, ch) = client_size(ctx, hwnd);
     let (width, height) = (if width == 0 { cw } else { width }, if height == 0 { ch } else { height });
-    let buffer = back_buffer(ctx, memory, width, height, format);
+    let buffer = making(ctx, device_of(ctx, device), || back_buffer(ctx, memory, width, height, format));
     let chain = SwapChain { device, hwnd, buffer, width, height, format, count, presents: 0 };
     let va = new_object(ctx, memory, Object::SwapChain(chain));
     put_ptr(memory, out, va);
@@ -2864,6 +2912,83 @@ mod tests {
         let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D11DEVICE));
         let hr = call(&ctx, &mut m, "D3D_Multithread_QueryInterface", &[u64::from(lock), 0x9000, 0x9200]).unwrap().wide.unwrap();
         assert_eq!((hr, get_ptr(&mut m, 0x9200)), (S_OK, device));
+    }
+
+    #[test]
+    fn a_child_of_one_of_several_devices_knows_its_own() {
+        // Firefox makes a compositor device and a content device; ANGLE
+        // refuses a swap chain's back buffer whose GetDevice is not its
+        // device (EGL_BAD_PARAMETER, "Texture's device does not match"),
+        // and WebRender fell back to software (#192).
+        let (ctx, mut m) = x64();
+        let (first, _) = create_device(&ctx, &mut m, 0);
+        let (second, _) = create_device(&ctx, &mut m, 0);
+        let get_device = |m: &mut Sparse, kind: Kind, child: u32| {
+            let _ = m.write_u64(0x9500, 0);
+            call(&ctx, m, &format!("{}GetDevice", com::prefix(kind)), &[u64::from(child), 0x9500]).unwrap();
+            get_ptr(m, 0x9500)
+        };
+        for device in [first, second, first] {
+            let fields = [8u32, 8, 1, 1, format::B8G8R8A8_UNORM, 1, 0, 0, 0x28, 0, 0];
+            let bytes: Vec<u8> = fields.iter().flat_map(|f| f.to_le_bytes()).collect();
+            let _ = m.write_bytes(0x8000, &bytes);
+            let hr = call(&ctx, &mut m, "D3D_Device_CreateTexture2D", &[u64::from(device), 0x8000, 0, 0x8100]).unwrap().wide.unwrap();
+            assert_eq!(hr, S_OK);
+            let texture = get_ptr(&mut m, 0x8100);
+            assert_eq!(get_device(&mut m, Kind::Texture2D, texture), device);
+            // Its views are the device's too.
+            let hr = call(&ctx, &mut m, "D3D_Device_CreateRenderTargetView", &[u64::from(device), u64::from(texture), 0, 0x8200]).unwrap().wide.unwrap();
+            assert_eq!(hr, S_OK);
+            let view = get_ptr(&mut m, 0x8200);
+            assert_eq!(get_device(&mut m, Kind::RenderTargetView, view), device);
+        }
+        // A swap chain made for the second device: its back buffer.
+        let hr = create_swap_chain(&ctx, &mut m, second, (64, 32, format::B8G8R8A8_UNORM, 1, 0), 0x8300);
+        assert_eq!(hr, S_OK);
+        let chain = get_ptr(&mut m, 0x8300);
+        let Some(Object::SwapChain(c)) = object(&ctx, chain) else { panic!("a swap chain") };
+        assert_eq!(get_device(&mut m, Kind::Texture2D, c.buffer), second);
+    }
+
+    #[test]
+    fn view_descriptions_come_back_at_their_own_size() {
+        // ANGLE's GetRTVSubresourceIndex reads an RTV's description into
+        // a 20-byte D3D11_RENDER_TARGET_VIEW_DESC on its stack; 24 bytes
+        // overwrote the stack cookie behind it (#192).
+        let (ctx, mut m) = x64();
+        let (device, _) = create_device(&ctx, &mut m, 0);
+        let fields = [16u32, 16, 1, 1, format::B8G8R8A8_UNORM, 1, 0, 0, 0x28 | 0x80, 0, 0];
+        let bytes: Vec<u8> = fields.iter().flat_map(|f| f.to_le_bytes()).collect();
+        let _ = m.write_bytes(0x8000, &bytes);
+        let hr = call(&ctx, &mut m, "D3D_Device_CreateTexture2D", &[u64::from(device), 0x8000, 0, 0x8100]).unwrap().wide.unwrap();
+        assert_eq!(hr, S_OK);
+        let texture = get_ptr(&mut m, 0x8100);
+        for (create, kind, size) in [
+            ("D3D_Device_CreateRenderTargetView", Kind::RenderTargetView, 20),
+            ("D3D_Device_CreateShaderResourceView", Kind::ShaderResourceView, 24),
+            ("D3D_Device_CreateDepthStencilView", Kind::DepthStencilView, 24),
+            ("D3D_Device_CreateUnorderedAccessView", Kind::UnorderedAccessView, 20),
+        ] {
+            // Texture2D views of mip 0 (DSV: dimension 3, flags 0).
+            let dimension: u32 = if kind == Kind::DepthStencilView { 3 } else { 4 };
+            let format = if kind == Kind::DepthStencilView { format::D24_UNORM_S8_UINT } else { format::B8G8R8A8_UNORM };
+            let mut desc = format.to_le_bytes().to_vec();
+            desc.extend(dimension.to_le_bytes());
+            desc.resize(size, 0);
+            if kind == Kind::ShaderResourceView {
+                desc[12..16].copy_from_slice(&1u32.to_le_bytes()); // MipLevels
+            }
+            let _ = m.write_bytes(0x8200, &desc);
+            let hr = call(&ctx, &mut m, create, &[u64::from(device), u64::from(texture), 0x8200, 0x8300]).unwrap().wide.unwrap();
+            assert_eq!(hr, S_OK, "{create}");
+            let view = get_ptr(&mut m, 0x8300);
+            let _ = m.write_bytes(0x8400, &[0xCC; 32]);
+            let get = format!("{}GetDesc", com::prefix(kind));
+            call(&ctx, &mut m, &get, &[u64::from(view), 0x8400]).unwrap();
+            let back = m.read_bytes(0x8400, 32).unwrap();
+            assert_eq!(&back[..size], &desc[..], "{kind:?}");
+            assert!(back[size..].iter().all(|&b| b == 0xCC), "{kind:?} wrote past its {size} bytes");
+        }
     }
 
     #[test]
