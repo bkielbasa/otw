@@ -139,8 +139,12 @@ fn point_and_line_output() {
     let triangles = tessellate(TRIANGLE, INTEGER, OUTPUT_TRIANGLE_CW, &f, 64.0);
     let points = tessellate(TRIANGLE, INTEGER, OUTPUT_POINT, &f, 64.0);
     assert_eq!(points.primitives.len(), points.points.len());
+    assert_eq!(points.points, triangles.points);
+    // Lines (the reference's DumpAllPointsAsInOrderLineList): each point
+    // to the next.
     let lines = tessellate(TRIANGLE, INTEGER, OUTPUT_LINE, &f, 64.0);
-    assert_eq!(lines.primitives.len(), triangles.primitives.len() * 3);
+    assert_eq!(lines.primitives.len(), lines.points.len() - 1);
+    assert_eq!(lines.primitives[2], [2, 3]);
 }
 
 fn near(actual: &[f32], expected: &[f32]) {
@@ -282,4 +286,132 @@ fn isoline_detail_is_fractional_too() {
     let t = tessellate(ISOLINE, FRACTIONAL_EVEN, OUTPUT_LINE, &factors([3.5, 1.0, 0.0, 0.0], [0.0; 2]), 64.0);
     let us: Vec<f32> = t.points.iter().map(|p| p[0]).collect();
     near(&us, &[0.0, 0.3125, 0.5, 0.6875, 1.0]);
+}
+
+// ── The reference tessellator's points and triangles, as they are ─────
+//
+// Point and index lists of CHWTessellator (Microsoft's DirectX-Specs,
+// d3d/archive/images/d3d11/tessellator.cpp) for these factors, triangle_cw:
+// u and v in 16.16, then the triangles' indices in order.
+
+/// A patch's points (u, v in 16.16) and its triangles' indices, flat.
+fn as_reference(t: &Tessellation) -> (Vec<(i32, i32)>, Vec<u32>) {
+    let fixed = |x: f32| (x * 65536.0).round() as i32;
+    (t.points.iter().map(|p| (fixed(p[0]), fixed(p[1]))).collect(), t.primitives.concat())
+}
+
+fn pairs(flat: &[i32]) -> Vec<(i32, i32)> {
+    flat.chunks(2).map(|p| (p[0], p[1])).collect()
+}
+
+#[test]
+fn a_triangle_of_twos_is_a_fan_round_its_centre() {
+    // Worked by hand from the reference: the outer ring v, w, u (each
+    // edge's middle after its corner), the centre last; one advance of
+    // the outside row per half of each side, all to the centre, the last
+    // side's indices wrapped round to point 0.
+    let t = tessellate(TRIANGLE, INTEGER, OUTPUT_TRIANGLE_CW, &factors([2.0, 2.0, 2.0, 0.0], [2.0, 0.0]), 64.0);
+    let (points, indices) = as_reference(&t);
+    assert_eq!(points, pairs(&[0, 65536, 0, 32768, 0, 0, 32768, 0, 65536, 0, 32768, 32768, 21845, 21845]));
+    assert_eq!(indices, [0, 1, 6, 1, 2, 6, 2, 3, 6, 3, 4, 6, 4, 5, 6, 5, 0, 6]);
+}
+
+#[test]
+fn a_triangle_stitches_edges_of_other_parities_to_an_odd_ring() {
+    // Edges 3, 1, 2 to an inside 3: the odd edges' middles are quads (the
+    // edge of 1 has no points to advance but its ends), the even edge's
+    // a triangle pointing out; the innermost ring is one triangle.
+    let t = tessellate(TRIANGLE, INTEGER, OUTPUT_TRIANGLE_CW, &factors([3.0, 1.0, 2.0, 0.0], [3.0, 0.0]), 64.0);
+    let (points, indices) = as_reference(&t);
+    assert_eq!(points, pairs(&[0, 65536, 0, 43691, 0, 21845, 0, 0, 65536, 0, 32768, 32768, 14563, 36409, 14563, 14563, 36409, 14564]));
+    assert_eq!(indices, [0, 1, 6, 6, 1, 7, 7, 1, 2, 2, 3, 7, 7, 3, 8, 8, 3, 4, 4, 5, 8, 8, 5, 6, 5, 0, 6, 6, 7, 8]);
+}
+
+#[test]
+fn a_quad_with_an_even_short_axis_ends_in_a_row_of_points() {
+    // Inside 4 by 2: ring 1 is the row v = 0.5, u from 0.25 to 0.75,
+    // stored once; the sides along it go out and come back on it.
+    let t = tessellate(QUAD, INTEGER, OUTPUT_TRIANGLE_CW, &factors([2.0, 3.0, 1.0, 4.0], [4.0, 2.0]), 64.0);
+    let (points, indices) = as_reference(&t);
+    let expected = [
+        0, 65536, 0, 32768, 0, 0, 21845, 0, 43691, 0, 65536, 0, 65536, 65536, 49152, 65536, 32768, 65536, 16384, 65536, 16384, 32768, 32768,
+        32768, 49152, 32768,
+    ];
+    assert_eq!(points, pairs(&expected));
+    assert_eq!(
+        indices,
+        [
+            0, 1, 10, 1, 2, 10, 2, 3, 10, 10, 3, 11, 11, 3, 4, 11, 4, 12, 4, 5, 12, 12, 5, 6, 6, 7, 12, 12, 7, 11, 7, 8, 11, 8, 9, 11, 11, 9, 10, 9, 0,
+            10
+        ]
+    );
+}
+
+#[test]
+fn a_quad_with_an_odd_short_axis_ends_in_a_strip_of_quads() {
+    // Edges 1, inside 3 by 5: ring 1 is u = 1/3 and 2/3, a strip of three
+    // quads down the middle, its middle quad cut the other way.
+    let t = tessellate(QUAD, INTEGER, OUTPUT_TRIANGLE_CW, &factors([1.0; 4], [3.0, 5.0]), 64.0);
+    let (points, indices) = as_reference(&t);
+    let expected = [
+        0, 65536, 0, 0, 65536, 0, 65536, 65536, 21845, 52429, 21845, 39322, 21845, 26214, 21845, 13107, 43691, 13107, 43691, 26214, 43691, 39322,
+        43691, 52429,
+    ];
+    assert_eq!(points, pairs(&expected));
+    assert_eq!(
+        indices,
+        [
+            4, 0, 5, 5, 0, 6, 6, 0, 1, 6, 1, 7, 7, 1, 8, 8, 1, 2, 8, 2, 9, 9, 2, 10, 10, 2, 3, 10, 3, 11, 11, 3, 4, 4, 3, 0, 4, 5, 11, 11, 5, 10, 5, 9,
+            10, 5, 6, 9, 6, 7, 9, 9, 7, 8
+        ]
+    );
+}
+
+#[test]
+fn a_fractional_even_triangle_stitches_as_the_reference_does() {
+    // Edges 3.5, 2, 4.2 and inside 5.3, fractional_even: two rings and
+    // the centre; ring 1 to ring 2 quad by quad, diagonals mirrored about
+    // each side's middle.
+    let f = factors([3.5, 2.0, 4.2, 0.0], [5.3, 0.0]);
+    let t = tessellate(TRIANGLE, FRACTIONAL_EVEN, OUTPUT_TRIANGLE_CW, &f, 64.0);
+    let (points, indices) = as_reference(&t);
+    assert_eq!(points.len(), 31);
+    assert_eq!(&points[..8], pairs(&[0, 65536, 0, 45056, 0, 32768, 0, 20480, 0, 0, 32768, 0, 65536, 0, 49698, 15838]));
+    assert_eq!(points[30], (21845, 21845));
+    assert_eq!(
+        indices,
+        [
+            0, 1, 12, 12, 1, 13, 13, 1, 14, 1, 2, 14, 2, 3, 14, 14, 3, 15, 15, 3, 16, 3, 4, 16, 4, 5, 16, 16, 5, 17, 17, 5, 18, 18, 5, 19, 19, 5, 20,
+            5, 6, 20, 6, 7, 20, 20, 7, 21, 7, 8, 21, 21, 8, 22, 8, 9, 22, 9, 10, 22, 22, 10, 23, 10, 11, 23, 23, 11, 12, 11, 0, 12, 12, 13, 24, 13,
+            25, 24, 13, 14, 25, 25, 14, 15, 25, 15, 26, 15, 16, 26, 16, 17, 26, 17, 27, 26, 17, 18, 27, 27, 18, 19, 27, 19, 28, 19, 20, 28, 20, 21,
+            28, 21, 29, 28, 21, 22, 29, 29, 22, 23, 29, 23, 24, 23, 12, 24, 24, 25, 30, 25, 26, 30, 26, 27, 30, 27, 28, 30, 28, 29, 30, 29, 24, 30
+        ]
+    );
+}
+
+#[test]
+fn counter_clockwise_swaps_each_triangles_last_two_points() {
+    let f = factors([3.0, 1.0, 2.0, 0.0], [3.0, 0.0]);
+    let cw = tessellate(TRIANGLE, INTEGER, OUTPUT_TRIANGLE_CW, &f, 64.0);
+    let ccw = tessellate(TRIANGLE, INTEGER, OUTPUT_TRIANGLE_CCW, &f, 64.0);
+    assert_eq!(cw.points, ccw.points);
+    for (a, b) in cw.primitives.iter().zip(&ccw.primitives) {
+        assert_eq!(a, &[b[0], b[2], b[1]]);
+    }
+}
+
+#[test]
+fn each_point_comes_out_once() {
+    // As the reference counts them: the outer ring's points, then the
+    // rings' and the middle's.
+    for (domain, f) in [(TRIANGLE, factors([5.0, 3.0, 8.0, 0.0], [6.0, 0.0])), (QUAD, factors([5.0, 3.0, 8.0, 2.0], [6.0, 3.0]))] {
+        let t = tessellate(domain, INTEGER, OUTPUT_TRIANGLE_CW, &f, 64.0);
+        let mut seen: Vec<(i32, i32)> = as_reference(&t).0;
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), t.points.len(), "{domain}");
+        let outer: u32 = if domain == TRIANGLE { 5 + 3 + 8 } else { 5 + 3 + 8 + 2 };
+        let inner = if domain == TRIANGLE { 3 * (2 * 3) + 1 } else { 5 * 2 };
+        assert_eq!(t.points.len() as u32, outer + inner, "{domain}");
+    }
 }

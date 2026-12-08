@@ -7,7 +7,14 @@
 //! patches meet without cracks), each ring inside it has two segments
 //! fewer per side than the one around it (the inside factors), and two
 //! rings next to each other are stitched with triangles side by side.
-//! The innermost ring is a triangle, a quad strip or a point.
+//! The innermost ring is a triangle, a quad strip, a row of points or a
+//! point.
+//!
+//! The points, the triangles and the order of both are the reference
+//! tessellator's (CHWTessellator in Microsoft's DirectX-Specs), as the
+//! hardware's are: the outer ring is stitched to ring 1 in the order
+//! points come in as a factor grows (see [`Mesh::stitch_transition`]),
+//! the rings further in quad by quad with mirrored diagonals.
 //!
 //! Factors are processed and points placed as Direct3D 11's reference
 //! tessellator does, in 16.16 fixed point: factors are clamped to the
@@ -192,19 +199,6 @@ impl Axis {
     fn edge(&self) -> Vec<f32> {
         (0..self.points).map(|q| self.place(q)).collect()
     }
-
-    /// Ring `r`'s side along this axis: points `r` to `segments - r`, as
-    /// fractions of the way between its corners (one point when nothing
-    /// is left between them).
-    fn ring(&self, r: u32) -> Vec<f32> {
-        let n = self.segments();
-        if n <= 2 * r {
-            return vec![0.0];
-        }
-        let (lo, hi) = (self.place(r), self.place(n - r));
-        let count = (n - 2 * r) as f32;
-        (r..=n - r).map(|q| if hi > lo { (self.place(q) - lo) / (hi - lo) } else { (q - r) as f32 / count }).collect()
-    }
 }
 
 /// Integer and pow2 partitioning: whole factors.
@@ -293,6 +287,11 @@ pub fn edge_points(factor: f32, partitioning: u32, max: f32) -> Vec<f32> {
 
 /// Tessellate a patch of `domain`; a patch with an edge factor of 0 or
 /// less (or NaN) is culled: nothing comes out.
+///
+/// Points and triangles come out in the reference tessellator's order:
+/// each point once, the outer ring's points clockwise from a corner, then
+/// each ring inside it, spiralling in; triangles ring by ring, side by
+/// side, each side's from one corner to the next.
 pub fn tessellate(domain: u32, partitioning: u32, output: u32, factors: &Factors, max: f32) -> Tessellation {
     let edges = match domain {
         ISOLINE => 2,
@@ -303,172 +302,478 @@ pub fn tessellate(domain: u32, partitioning: u32, output: u32, factors: &Factors
         return Tessellation::default();
     }
     let mut t = Tessellation::default();
-    match domain {
-        ISOLINE => isolines(&mut t, factors, partitioning, max),
-        TRIANGLE => triangle(&mut t, &process(partitioning, factors, 3, max)),
-        _ => quad(&mut t, &process(partitioning, factors, 4, max)),
-    }
-    if domain != ISOLINE {
-        orient(&mut t, domain, output == OUTPUT_TRIANGLE_CCW);
-    }
-    match output {
-        OUTPUT_POINT => {
+    if domain == ISOLINE {
+        isolines(&mut t, factors, partitioning, max);
+        if output == OUTPUT_POINT {
             t.primitives = (0..t.points.len() as u32).map(|i| vec![i]).collect();
         }
-        OUTPUT_LINE if domain != ISOLINE => {
-            // Each triangle's edges.
-            let triangles = core::mem::take(&mut t.primitives);
-            for tri in triangles {
-                for k in 0..3 {
-                    t.primitives.push(vec![tri[k], tri[(k + 1) % 3]]);
-                }
-            }
-        }
-        _ => {}
+        return t;
     }
+    // Only triangles are stitched: points and lines list the points as
+    // they come.
+    let mut mesh = Mesh { cw: output != OUTPUT_TRIANGLE_CCW, connect: matches!(output, OUTPUT_TRIANGLE_CW | OUTPUT_TRIANGLE_CCW), ..Mesh::default() };
+    let fixed = |x: i32| x as f32 / FXP_ONE as f32;
+    if domain == TRIANGLE {
+        triangle(&mut mesh, &process(partitioning, factors, 3, max));
+        t.points = mesh.points.iter().map(|&[u, v]| [fixed(u), fixed(v), 1.0 - fixed(u) - fixed(v)]).collect();
+    } else {
+        quad(&mut mesh, &process(partitioning, factors, 4, max));
+        t.points = mesh.points.iter().map(|&[u, v]| [fixed(u), fixed(v), 0.0]).collect();
+    }
+    let n = t.points.len() as u32;
+    t.primitives = match output {
+        OUTPUT_POINT => (0..n).map(|i| vec![i]).collect(),
+        // DumpAllPointsAsInOrderLineList: each point to the next.
+        OUTPUT_LINE => (1..n).map(|i| vec![i - 1, i]).collect(),
+        _ => mesh.indices.chunks(3).map(<[u32]>::to_vec).collect(),
+    };
     t
 }
 
-fn lerp(a: [f32; 3], b: [f32; 3], s: f32) -> [f32; 3] {
-    core::array::from_fn(|c| a[c] + (b[c] - a[c]) * s)
+/// Which way the diagonals of a strip of quads between two rows go
+/// (the reference's DIAGONALS).
+#[derive(Clone, Copy, PartialEq)]
+enum Diagonals {
+    InsideToOutside,
+    /// As InsideToOutside, but the middle quad cut along its other
+    /// diagonal (an odd count of quads).
+    InsideToOutsideExceptMiddle,
+    /// One way to the middle, then mirrored: a ring's side symmetric
+    /// about its middle.
+    Mirrored,
 }
 
-impl Tessellation {
-    fn point(&mut self, p: [f32; 3]) -> u32 {
-        self.points.push(p);
-        (self.points.len() - 1) as u32
+/// How a stitch's indices map to the points (the reference's
+/// m_IndexPatchContext and m_IndexPatchContext2): a stitch walks two rows
+/// of increasing indices, which a ring's last side (wrapping round to the
+/// ring's first point) and a row stored backwards are not.
+#[derive(Clone, Copy, Default)]
+enum Patch {
+    #[default]
+    None,
+    /// A ring's last side: inside indices from 0, outside ones from
+    /// `outside_base`, each moved to where its row really is, and each
+    /// row's last point the ring's first.
+    Wrap { inside_delta: i32, inside_last: i32, inside_first: i32, outside_base: i32, outside_delta: i32, outside_last: i32, outside_first: i32 },
+    /// Indices from `base` on counted down from `end` (a row stored the
+    /// other way); index `corner` (if any) is `replacement`.
+    Invert { base: i32, corner: i32, replacement: i32, end: i32 },
+}
+
+/// A patch's points (16.16 u and v, in the order the reference defines
+/// them) and its triangles' indices.
+#[derive(Default)]
+struct Mesh {
+    points: Vec<[i32; 2]>,
+    indices: Vec<u32>,
+    /// Triangles wanted, and turned clockwise (else counter-clockwise).
+    connect: bool,
+    cw: bool,
+    patch: Patch,
+}
+
+/// Where each of the up to 33 points of half an edge ends up at the
+/// largest factor, in the order points come in as a factor grows (the
+/// ruler function): the order a transition stitch advances its two rows
+/// in (finalPointPositionTable), and the loop's bounds for each count of
+/// half points (loopStart, loopEnd).
+const FINAL_POINT_POSITION: [i32; 33] = [0, 32, 16, 8, 17, 4, 18, 9, 19, 2, 20, 10, 21, 5, 22, 11, 23, 1, 24, 12, 25, 6, 26, 13, 27, 3, 28, 14, 29, 7, 30, 15, 31];
+const LOOP_START: [i32; 33] = [1, 1, 17, 9, 9, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2];
+const LOOP_END: [i32; 33] = [0, 0, 17, 17, 25, 25, 25, 25, 29, 29, 29, 29, 29, 29, 29, 29, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 31, 32];
+
+const FXP_ONE_THIRD: i32 = 0x5555;
+
+impl Mesh {
+    fn point(&mut self, u: i32, v: i32) {
+        self.points.push([u, v]);
     }
 
-    /// A side from `a` to `b`, its points `along` the way (0 to 1).
-    fn side(&mut self, a: [f32; 3], b: [f32; 3], along: &[f32]) -> Vec<u32> {
-        along.iter().map(|&s| self.point(lerp(a, b, s))).collect()
-    }
-
-    /// Triangles between an outer side and the inner side within it, both
-    /// running the same way from corner to corner: along the outer side,
-    /// whichever side's next point comes first is the next triangle's
-    /// third corner.
-    fn stitch(&mut self, outer: &[u32], inner: &[u32]) {
-        let start = self.points[outer[0] as usize];
-        let d: [f32; 3] = core::array::from_fn(|c| self.points[outer[outer.len() - 1] as usize][c] - start[c]);
-        let length = d.iter().map(|x| x * x).sum::<f32>();
-        let along = |t: &Tessellation, i: u32| -> f32 {
-            let p = t.points[i as usize];
-            (0..3).map(|c| (p[c] - start[c]) * d[c]).sum::<f32>() / length
+    /// PatchIndexValue.
+    fn index(&self, i: i32) -> u32 {
+        let i = match self.patch {
+            Patch::None => i,
+            Patch::Wrap { inside_delta, inside_last, inside_first, outside_base, outside_delta, outside_last, outside_first } => {
+                if i >= outside_base {
+                    if i == outside_last { outside_first } else { i + outside_delta }
+                } else if i == inside_last {
+                    inside_first
+                } else {
+                    i + inside_delta
+                }
+            }
+            Patch::Invert { base, corner, replacement, end } => {
+                if i == corner {
+                    replacement
+                } else if i >= base {
+                    end - i
+                } else {
+                    i
+                }
+            }
         };
-        let (a, b) = (outer.len() - 1, inner.len() - 1);
-        let (mut i, mut j) = (0, 0);
-        while i < a || j < b {
-            let outer_next = if i < a { along(self, outer[i + 1]) } else { f32::INFINITY };
-            let inner_next = if j < b { along(self, inner[j + 1]) } else { f32::INFINITY };
-            if outer_next <= inner_next {
-                self.primitives.push(vec![outer[i], outer[i + 1], inner[j]]);
-                i += 1;
-            } else {
-                self.primitives.push(vec![outer[i], inner[j + 1], inner[j]]);
-                j += 1;
+        i as u32
+    }
+
+    /// DefineClockwiseTriangle: given clockwise, kept or turned.
+    fn triangle(&mut self, a: i32, b: i32, c: i32) {
+        let (b, c) = if self.cw { (b, c) } else { (c, b) };
+        for i in [a, b, c] {
+            let i = self.index(i);
+            self.indices.push(i);
+        }
+    }
+
+    /// A quad between the rows: its outside-to-inside triangle first
+    /// (`outside_first`) or its inside-to-outside one, then the other.
+    fn quad(&mut self, outside_first: bool, inside: &mut i32, outside: &mut i32) {
+        let (i, o) = (*inside, *outside);
+        if outside_first {
+            self.triangle(o, o + 1, i);
+        } else {
+            self.triangle(i, o, o + 1);
+        }
+        self.triangle(i, o + 1, i + 1);
+        *inside += 1;
+        *outside += 1;
+    }
+
+    /// A quad cut along its other diagonal (outside start to inside end).
+    fn quad_mirrored(&mut self, inside: &mut i32, outside: &mut i32) {
+        let (i, o) = (*inside, *outside);
+        self.triangle(o, i + 1, i);
+        self.triangle(o, o + 1, i + 1);
+        *inside += 1;
+        *outside += 1;
+    }
+
+    /// StitchRegular: two rows of points, the inside one `inside_points`
+    /// long and the outside one as long (one longer at each end for a
+    /// trapezoid), joined quad by quad.
+    fn stitch_regular(&mut self, trapezoid: bool, diagonals: Diagonals, inside_points: i32, mut inside: i32, mut outside: i32) {
+        if trapezoid {
+            self.triangle(outside, outside + 1, inside);
+            outside += 1;
+        }
+        match diagonals {
+            Diagonals::InsideToOutside => {
+                for _ in 0..inside_points - 1 {
+                    self.quad(false, &mut inside, &mut outside);
+                }
+            }
+            Diagonals::InsideToOutsideExceptMiddle => {
+                let mut p = 0;
+                while p < inside_points / 2 - 1 {
+                    self.quad(true, &mut inside, &mut outside);
+                    p += 1;
+                }
+                self.quad_mirrored(&mut inside, &mut outside);
+                p += 2;
+                while p < inside_points {
+                    self.quad(true, &mut inside, &mut outside);
+                    p += 1;
+                }
+            }
+            Diagonals::Mirrored => {
+                let mut p = 0;
+                while p < inside_points / 2 {
+                    self.quad_mirrored(&mut inside, &mut outside);
+                    p += 1;
+                }
+                while p < inside_points - 1 {
+                    self.quad(false, &mut inside, &mut outside);
+                    p += 1;
+                }
             }
         }
+        if trapezoid {
+            self.triangle(outside, outside + 1, inside);
+        }
+    }
+
+    fn advance_inside(&mut self, inside: &mut i32, outside: i32) {
+        self.triangle(*inside, outside, *inside + 1);
+        *inside += 1;
+    }
+
+    fn advance_outside(&mut self, inside: i32, outside: &mut i32) {
+        self.triangle(*outside, *outside + 1, inside);
+        *outside += 1;
+    }
+
+    /// StitchTransition: the outer ring's side (its edge factor's points)
+    /// to ring 1's (the inside factor's), whatever their counts. Half a
+    /// side is walked in the order points come in as a factor grows (the
+    /// ruler function), each row advancing at the steps its factor has a
+    /// point for, so the triangles change only around the points that
+    /// come and go; the second half mirrors the first, and the middle
+    /// takes a quad or a triangle by the two rows' parities.
+    fn stitch_transition(&mut self, mut inside: i32, inside_half: i32, inside_odd: bool, mut outside: i32, outside_half: i32, outside_odd: bool) {
+        let inside_half = (inside_half - i32::from(inside_odd)).clamp(0, 32);
+        let outside_half = (outside_half - i32::from(outside_odd)).clamp(0, 32);
+        let start = LOOP_START[inside_half as usize].min(LOOP_START[outside_half as usize]);
+        let end = LOOP_END[inside_half as usize].max(LOOP_END[outside_half as usize]);
+        if FINAL_POINT_POSITION[0] < outside_half {
+            self.advance_outside(inside, &mut outside);
+        }
+        for i in start..=end {
+            if FINAL_POINT_POSITION[i as usize] < inside_half {
+                self.advance_inside(&mut inside, outside);
+            }
+            if FINAL_POINT_POSITION[i as usize] < outside_half {
+                self.advance_outside(inside, &mut outside);
+            }
+        }
+        if inside_odd != outside_odd || inside_odd {
+            if inside_odd == outside_odd {
+                // A quad in the middle.
+                self.triangle(inside, outside, inside + 1);
+                self.triangle(inside + 1, outside, outside + 1);
+                inside += 1;
+                outside += 1;
+            } else if !inside_odd {
+                // A triangle pointing in.
+                self.triangle(inside, outside, outside + 1);
+                outside += 1;
+            } else {
+                // A triangle pointing out.
+                self.triangle(inside, outside, inside + 1);
+                inside += 1;
+            }
+        }
+        for i in (start..=end).rev() {
+            if FINAL_POINT_POSITION[i as usize] < outside_half {
+                self.advance_outside(inside, &mut outside);
+            }
+            if FINAL_POINT_POSITION[i as usize] < inside_half {
+                self.advance_inside(&mut inside, outside);
+            }
+        }
+        if FINAL_POINT_POSITION[0] < outside_half {
+            self.advance_outside(inside, &mut outside);
+        }
     }
 }
 
-/// A ring's corners and, per side, its points along the way between two
-/// corners.
-type Ring = (Vec<[f32; 3]>, Vec<Vec<f32>>);
-
-/// Rings stitched together: `ring(r)` gives ring r (ring 0 the outer
-/// one), down to the first ring whose sides are at most one segment;
-/// `fill` closes that innermost ring r.
-fn rings(t: &mut Tessellation, corners: usize, ring: impl Fn(u32) -> Ring, fill: impl Fn(&mut Tessellation, u32, &[Vec<u32>])) {
-    let sides = |t: &mut Tessellation, r: u32| -> (Vec<Vec<u32>>, usize) {
-        let (points, along) = ring(r);
-        let sides = (0..corners).map(|k| t.side(points[k], points[(k + 1) % corners], &along[k])).collect();
-        (sides, along.iter().map(|a| a.len() - 1).min().unwrap_or(0))
-    };
-    let (mut outer, _) = sides(t, 0);
-    let mut r = 1;
-    loop {
-        let (inner, fewest) = sides(t, r);
-        for k in 0..corners {
-            t.stitch(&outer[k], &inner[k]);
-        }
-        if fewest <= 1 {
-            fill(t, r, &inner);
-            break;
-        }
-        outer = inner;
-        r += 1;
-    }
+/// Point `q` of an axis, 16.16.
+fn at(axis: &Axis, q: i32) -> i32 {
+    axis.place_fixed(q.max(0) as u32)
 }
 
-fn triangle(t: &mut Tessellation, p: &Processed) {
-    let (a, b, c) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+/// A triangle patch (TriGeneratePoints, TriGenerateConnectivity): edges
+/// u = 0, v = 0, w = 0 (each from its first corner: v, w, u), rings
+/// inside them two thirds of the inside factor's spacing in from each
+/// edge, closed by a triangle (odd) or the centre point (even).
+fn triangle(m: &mut Mesh, p: &Processed) {
     if p.minimum {
-        let (i, j, k) = (t.point(a), t.point(b), t.point(c));
-        t.primitives.push(vec![i, j, k]);
+        m.point(0, FXP_ONE);
+        m.point(0, 0);
+        m.point(FXP_ONE, 0);
+        if m.connect {
+            m.triangle(0, 1, 2);
+        }
         return;
+    }
+    for (edge, axis) in p.edges[..3].iter().enumerate() {
+        let end = axis.points as i32 - 1;
+        for q in 0..end {
+            // v falls along u = 0, u grows along v = 0, falls along w = 0.
+            let at = at(axis, if edge == 1 { q } else { end - q });
+            match edge {
+                0 => m.point(0, at),
+                1 => m.point(at, 0),
+                _ => m.point(at, FXP_ONE - at),
+            }
+        }
     }
     let inside = p.inside[0];
-    let ring = |r: u32| -> Ring {
-        if r == 0 {
-            // Sides a-b (w = 0), b-c (u = 0), c-a (v = 0).
-            return (vec![a, b, c], vec![p.edges[2].edge(), p.edges[0].edge(), p.edges[1].edge()]);
-        }
-        // The corners two thirds of the inside factor's point r in: the
-        // ring's sides keep that factor's spacing (the centre once
-        // nothing is left).
-        let at = inside.place_fixed(r.min(inside.segments() / 2));
-        let s = ((i64::from(at) * i64::from(FXP_TWO_THIRDS) + i64::from(FXP_HALF)) >> 16) as f32 / FXP_ONE as f32;
-        let corner = |i: usize| -> [f32; 3] { core::array::from_fn(|k| if k == i { 1.0 - 2.0 * s } else { s }) };
-        let side = inside.ring(r);
-        (vec![corner(0), corner(1), corner(2)], vec![side.clone(), side.clone(), side])
-    };
-    rings(t, 3, ring, |t, _, inner| {
-        if inner[0].len() == 2 {
-            t.primitives.push(vec![inner[0][0], inner[1][0], inner[2][0]]);
-        }
-    });
-}
-
-fn quad(t: &mut Tessellation, p: &Processed) {
-    if p.minimum {
-        let q: Vec<u32> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]].iter().map(|&q| t.point(q)).collect();
-        t.primitives.push(vec![q[0], q[1], q[2]]);
-        t.primitives.push(vec![q[0], q[2], q[3]]);
-        return;
-    }
-    let (iu, iv) = (p.inside[0], p.inside[1]);
-    let ring = |r: u32| -> Ring {
-        let e = &p.edges;
-        if r == 0 {
-            // Sides v = 0, u = 1, v = 1, u = 0.
-            let corners = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
-            return (corners, vec![e[1].edge(), e[2].edge(), e[3].edge(), e[0].edge()]);
-        }
-        let du = iu.place(r.min(iu.segments() / 2));
-        let dv = iv.place(r.min(iv.segments() / 2));
-        let (su, sv) = (iu.ring(r), iv.ring(r));
-        (vec![[du, dv, 0.0], [1.0 - du, dv, 0.0], [1.0 - du, 1.0 - dv, 0.0], [du, 1.0 - dv, 0.0]], vec![su.clone(), sv.clone(), su, sv])
-    };
-    rings(t, 4, ring, |t, r, _| {
-        let (nu, nv) = (iu.segments(), iv.segments());
-        if nu <= 2 * r || nv <= 2 * r {
-            return;
-        }
-        // A strip one cell thick: a grid of quads across it.
-        let us: Vec<f32> = (r..=nu - r).map(|q| iu.place(q)).collect();
-        let vs: Vec<f32> = (r..=nv - r).map(|q| iv.place(q)).collect();
-        for y in 0..vs.len() - 1 {
-            for x in 0..us.len() - 1 {
-                let a = t.point([us[x], vs[y], 0.0]);
-                let b = t.point([us[x + 1], vs[y], 0.0]);
-                let c = t.point([us[x + 1], vs[y + 1], 0.0]);
-                let d = t.point([us[x], vs[y + 1], 0.0]);
-                t.primitives.push(vec![a, b, c]);
-                t.primitives.push(vec![a, c, d]);
+    let n = inside.points as i32;
+    let outer_points = m.points.len() as i32;
+    for ring in 1..n >> 1 {
+        let end = n - 1 - ring;
+        // Two thirds of the inside factor's point `ring` in from each
+        // edge; along it, each point moved back by half that.
+        let perp = ((i64::from(at(&inside, ring)) * i64::from(FXP_TWO_THIRDS) + i64::from(FXP_HALF)) >> 16) as i32;
+        let back = (perp + 1) / 2;
+        for edge in 0..3 {
+            for q in ring..end {
+                let along = at(&inside, if edge == 1 { q } else { end - (q - ring) }) - back;
+                match edge {
+                    0 => m.point(perp, along),
+                    1 => m.point(along, perp),
+                    _ => m.point(along, FXP_ONE - along - perp),
+                }
             }
         }
-    });
+    }
+    if !inside.odd {
+        m.point(FXP_ONE_THIRD, FXP_ONE_THIRD);
+    }
+    if !m.connect {
+        return;
+    }
+    let mut outside_points: [i32; 3] = core::array::from_fn(|k| p.edges[k].points as i32);
+    let (mut inside_base, mut outside_base) = (outer_points, 0);
+    for ring in 1..(n + 1) >> 1 {
+        let inside_points = n - 2 * ring;
+        let (inside_first, outside_first) = (inside_base, outside_base);
+        for edge in 0..3 {
+            let (ib, ob) = if edge == 2 {
+                let patched = inside_points;
+                m.patch = Patch::Wrap {
+                    inside_delta: inside_base,
+                    inside_last: inside_points - 1,
+                    inside_first,
+                    outside_base: patched,
+                    outside_delta: outside_base - patched,
+                    outside_last: patched + outside_points[edge] - 1,
+                    outside_first,
+                };
+                (0, patched)
+            } else {
+                (inside_base, outside_base)
+            };
+            if ring == 1 {
+                let outer = &p.edges[edge];
+                m.stitch_transition(ib, inside.half_points, inside.odd, ob, outer.half_points, outer.odd);
+            } else {
+                m.stitch_regular(true, Diagonals::Mirrored, inside_points, ib, ob);
+            }
+            m.patch = Patch::None;
+            outside_base += outside_points[edge] - 1;
+            inside_base += inside_points - 1;
+            outside_points[edge] = inside_points;
+        }
+    }
+    if inside.odd {
+        // The innermost ring: one triangle.
+        m.triangle(outside_base, outside_base + 1, outside_base + 2);
+    }
+}
+
+/// A quad patch (QuadGeneratePoints, QuadGenerateConnectivity): edges
+/// u = 0, v = 0, u = 1, v = 1 clockwise from (0, 1), rings inside them
+/// on the inside factors' points, and in the middle a strip of quads
+/// (the shorter axis odd) or a row of points (even).
+fn quad(m: &mut Mesh, p: &Processed) {
+    if p.minimum {
+        m.point(0, 0);
+        m.point(FXP_ONE, 0);
+        m.point(FXP_ONE, FXP_ONE);
+        m.point(0, FXP_ONE);
+        if m.connect {
+            m.triangle(0, 1, 3);
+            m.triangle(1, 2, 3);
+        }
+        return;
+    }
+    for (edge, axis) in p.edges.iter().enumerate() {
+        let end = axis.points as i32 - 1;
+        for q in 0..end {
+            let at = at(axis, if edge == 1 || edge == 2 { q } else { end - q });
+            match edge {
+                0 => m.point(0, at),
+                1 => m.point(at, 0),
+                2 => m.point(FXP_ONE, at),
+                _ => m.point(at, FXP_ONE),
+            }
+        }
+    }
+    let axes = p.inside;
+    let (iu, iv) = (axes[0], axes[1]);
+    let n = [iu.points as i32, iv.points as i32];
+    let outer_points = m.points.len() as i32;
+    let rings = n[0].min(n[1]) >> 1;
+    for ring in 1..rings {
+        let end = [n[0] - 1 - ring, n[1] - 1 - ring];
+        for edge in 0..4 {
+            // The axis across the side (constant along it) and along it.
+            let (across, along) = (edge & 1, (edge + 1) & 1);
+            let perp = at(&axes[across], if edge < 2 { ring } else { end[across] });
+            for q in ring..end[along] {
+                let at = at(&axes[along], if edge == 1 || edge == 2 { q } else { end[along] - (q - ring) });
+                if along == 1 { m.point(perp, at) } else { m.point(at, perp) }
+            }
+        }
+    }
+    // Even: the innermost "ring" is a row of points along the longer axis.
+    if n[0] > n[1] && !iv.odd {
+        for q in rings..=n[0] - 1 - rings {
+            m.point(at(&iu, q), FXP_HALF);
+        }
+    } else if n[1] >= n[0] && !iu.odd {
+        for q in (rings..=n[1] - 1 - rings).rev() {
+            m.point(FXP_HALF, at(&iv, q));
+        }
+    }
+    if !m.connect {
+        return;
+    }
+    let rows = [(n[0] + 1) >> 1, (n[1] + 1) >> 1];
+    let rings = rows[0].min(rows[1]);
+    // The ring that is that row of points, by the axis a side runs along.
+    let degenerate = [if iv.odd { -1 } else { rows[1] - 1 }, if iu.odd { -1 } else { rows[0] - 1 }];
+    let mut outside_points: [i32; 4] = core::array::from_fn(|k| p.edges[k].points as i32);
+    let (mut inside_base, mut outside_base) = (outer_points, 0);
+    for ring in 1..rings {
+        let inside_points = [n[0] - 2 * ring, n[1] - 2 * ring];
+        let (inside_first, outside_first) = (inside_base, outside_base);
+        for edge in 0..4 {
+            let along = (edge + 1) & 1;
+            let flat = ring == degenerate[along];
+            let (ib, ob) = if edge == 3 && flat {
+                // Back along the row of points to its start.
+                let base = inside_base + 1;
+                m.patch = Patch::Invert { base, corner: outside_base + outside_points[edge] - 1, replacement: outside_first, end: (base << 1) - 1 };
+                (base, outside_base)
+            } else if edge == 3 {
+                let patched = inside_points[along];
+                m.patch = Patch::Wrap {
+                    inside_delta: inside_base,
+                    inside_last: inside_points[along] - 1,
+                    inside_first,
+                    outside_base: patched,
+                    outside_delta: outside_base - patched,
+                    outside_last: patched + outside_points[edge] - 1,
+                    outside_first,
+                };
+                (0, patched)
+            } else if edge == 2 && flat {
+                m.patch = Patch::Invert { base: inside_base, corner: -1, replacement: -1, end: inside_base << 1 };
+                (inside_base, outside_base)
+            } else {
+                (inside_base, outside_base)
+            };
+            if ring == 1 {
+                let outer = &p.edges[edge];
+                m.stitch_transition(ib, axes[along].half_points, axes[along].odd, ob, outer.half_points, outer.odd);
+            } else {
+                m.stitch_regular(true, Diagonals::Mirrored, inside_points[along], ib, ob);
+            }
+            m.patch = Patch::None;
+            outside_base += outside_points[edge] - 1;
+            if edge == 2 && flat {
+                inside_base -= inside_points[along] - 1;
+            } else {
+                inside_base += inside_points[along] - 1;
+            }
+            outside_points[edge] = inside_points[along];
+        }
+    }
+    // The middle: a strip of quads when the shorter axis is odd.
+    if n[0] > n[1] && iv.odd {
+        let quads = (((n[0] >> 1) - (n[1] >> 1)) << 1) + if iu.odd { 1 } else { 2 };
+        let base = outside_base + quads + 2;
+        m.patch = Patch::Invert { base, corner: base, replacement: outside_base, end: base + base + quads };
+        m.stitch_regular(false, Diagonals::InsideToOutside, quads + 1, base, outside_base + 1);
+        m.patch = Patch::None;
+    } else if n[1] >= n[0] && iu.odd {
+        let quads = (((n[1] >> 1) - (n[0] >> 1)) << 1) + if iv.odd { 1 } else { 2 };
+        let base = outside_base + quads + 1;
+        m.patch = Patch::Invert { base, corner: -1, replacement: -1, end: base + base + quads };
+        let diagonals = if iv.odd { Diagonals::InsideToOutsideExceptMiddle } else { Diagonals::InsideToOutside };
+        m.stitch_regular(false, diagonals, quads + 1, base, outside_base);
+        m.patch = Patch::None;
+    }
 }
 
 fn isolines(t: &mut Tessellation, factors: &Factors, partitioning: u32, max: f32) {
@@ -480,27 +785,10 @@ fn isolines(t: &mut Tessellation, factors: &Factors, partitioning: u32, max: f32
         let v = density.place(line);
         let first = t.points.len() as u32;
         for &u in &detail {
-            t.point([u, v, 0.0]);
+            t.points.push([u, v, 0.0]);
         }
         for i in 0..detail.len() as u32 - 1 {
             t.primitives.push(vec![first + i, first + i + 1]);
-        }
-    }
-}
-
-/// Turn every triangle the same way: as the domain's corners go (a
-/// triangle's u, v, w corners; a quad's (0,0), (1,0), (1,1)) for
-/// triangle_cw, the other way for triangle_ccw.
-fn orient(t: &mut Tessellation, domain: u32, ccw: bool) {
-    let flat = |p: [f32; 3]| if domain == TRIANGLE { (p[1], p[2]) } else { (p[0], p[1]) };
-    for tri in &mut t.primitives {
-        if tri.len() != 3 {
-            continue;
-        }
-        let (a, b, c) = (flat(t.points[tri[0] as usize]), flat(t.points[tri[1] as usize]), flat(t.points[tri[2] as usize]));
-        let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-        if (area < 0.0) != ccw {
-            tri.swap(1, 2);
         }
     }
 }
