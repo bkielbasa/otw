@@ -120,6 +120,9 @@ pub mod op {
     pub const SAMPLE_POS: u16 = 110;
     pub const SAMPLE_INFO: u16 = 111;
     pub const HS_DECLS: u16 = 113;
+    pub const HS_CONTROL_POINT_PHASE: u16 = 114;
+    pub const HS_FORK_PHASE: u16 = 115;
+    pub const HS_JOIN_PHASE: u16 = 116;
     pub const EMIT_STREAM: u16 = 117;
     pub const CUT_STREAM: u16 = 118;
     pub const EMITTHENCUT_STREAM: u16 = 119;
@@ -143,9 +146,50 @@ pub mod op {
     pub const BFREV: u16 = 141;
     pub const SWAPC: u16 = 142;
     pub const DCL_STREAM: u16 = 143;
+    pub const DCL_INPUT_CONTROL_POINT_COUNT: u16 = 147;
+    pub const DCL_OUTPUT_CONTROL_POINT_COUNT: u16 = 148;
+    pub const DCL_TESS_DOMAIN: u16 = 149;
+    pub const DCL_TESS_PARTITIONING: u16 = 150;
+    pub const DCL_TESS_OUTPUT_PRIMITIVE: u16 = 151;
+    pub const DCL_HS_MAX_TESSFACTOR: u16 = 152;
+    pub const DCL_HS_FORK_PHASE_INSTANCE_COUNT: u16 = 153;
+    pub const DCL_HS_JOIN_PHASE_INSTANCE_COUNT: u16 = 154;
     pub const DCL_THREAD_GROUP: u16 = 155;
     pub const DCL_UAV_TYPED: u16 = 156;
+    pub const DCL_UAV_RAW: u16 = 157;
+    pub const DCL_UAV_STRUCTURED: u16 = 158;
+    pub const DCL_TGSM_RAW: u16 = 159;
+    pub const DCL_TGSM_STRUCTURED: u16 = 160;
+    pub const DCL_RESOURCE_RAW: u16 = 161;
     pub const DCL_RESOURCE_STRUCTURED: u16 = 162;
+    pub const LD_UAV_TYPED: u16 = 163;
+    pub const STORE_UAV_TYPED: u16 = 164;
+    pub const LD_RAW: u16 = 165;
+    pub const STORE_RAW: u16 = 166;
+    pub const LD_STRUCTURED: u16 = 167;
+    pub const STORE_STRUCTURED: u16 = 168;
+    pub const ATOMIC_AND: u16 = 169;
+    pub const ATOMIC_OR: u16 = 170;
+    pub const ATOMIC_XOR: u16 = 171;
+    pub const ATOMIC_CMP_STORE: u16 = 172;
+    pub const ATOMIC_IADD: u16 = 173;
+    pub const ATOMIC_IMAX: u16 = 174;
+    pub const ATOMIC_IMIN: u16 = 175;
+    pub const ATOMIC_UMAX: u16 = 176;
+    pub const ATOMIC_UMIN: u16 = 177;
+    pub const IMM_ATOMIC_ALLOC: u16 = 178;
+    pub const IMM_ATOMIC_CONSUME: u16 = 179;
+    pub const IMM_ATOMIC_IADD: u16 = 180;
+    pub const IMM_ATOMIC_AND: u16 = 181;
+    pub const IMM_ATOMIC_OR: u16 = 182;
+    pub const IMM_ATOMIC_XOR: u16 = 183;
+    pub const IMM_ATOMIC_EXCH: u16 = 184;
+    pub const IMM_ATOMIC_CMP_EXCH: u16 = 185;
+    pub const IMM_ATOMIC_IMAX: u16 = 186;
+    pub const IMM_ATOMIC_IMIN: u16 = 187;
+    pub const IMM_ATOMIC_UMAX: u16 = 188;
+    pub const IMM_ATOMIC_UMIN: u16 = 189;
+    pub const SYNC: u16 = 190;
     pub const EVAL_SNAPPED: u16 = 203;
     pub const EVAL_SAMPLE_INDEX: u16 = 204;
     pub const EVAL_CENTROID: u16 = 205;
@@ -175,6 +219,21 @@ pub mod file {
     pub const OUTPUT_DEPTH: u8 = 12;
     pub const NULL: u8 = 13;
     pub const OUTPUT_COVERAGE_MASK: u8 = 15;
+    pub const OUTPUT_CONTROL_POINT_ID: u8 = 22;
+    pub const INPUT_FORK_INSTANCE_ID: u8 = 23;
+    pub const INPUT_JOIN_INSTANCE_ID: u8 = 24;
+    pub const INPUT_CONTROL_POINT: u8 = 25;
+    pub const OUTPUT_CONTROL_POINT: u8 = 26;
+    pub const INPUT_PATCH_CONSTANT: u8 = 27;
+    pub const INPUT_DOMAIN_POINT: u8 = 28;
+    pub const UNORDERED_ACCESS_VIEW: u8 = 30;
+    pub const THREAD_GROUP_SHARED_MEMORY: u8 = 31;
+    pub const INPUT_THREAD_ID: u8 = 32;
+    pub const INPUT_THREAD_GROUP_ID: u8 = 33;
+    pub const INPUT_THREAD_ID_IN_GROUP: u8 = 34;
+    pub const INPUT_COVERAGE_MASK: u8 = 35;
+    pub const INPUT_THREAD_ID_IN_GROUP_FLATTENED: u8 = 36;
+    pub const INPUT_GS_INSTANCE_ID: u8 = 37;
     pub const OUTPUT_DEPTH_GREATER_EQUAL: u8 = 38;
     pub const OUTPUT_DEPTH_LESS_EQUAL: u8 = 39;
 }
@@ -258,6 +317,50 @@ pub struct Program {
     pub input_primitive: u32,
     pub output_topology: u32,
     pub max_output_vertices: u32,
+    /// Times a geometry shader runs per primitive (dcl_gsinstances).
+    pub gs_instances: u32,
+    /// A compute shader's threads per group.
+    pub thread_group: [u32; 3],
+    /// UAVs (u#), structured buffers (t#) and group-shared memory (g#)
+    /// by register: see `Access`.
+    pub uavs: Vec<(u32, Access)>,
+    pub structured: Vec<(u32, u32)>,
+    /// g#: its access and its size in dwords.
+    pub shared: Vec<(u32, Access, u32)>,
+    /// A hull or domain shader's declarations: control points in and
+    /// out, domain (1 isoline, 2 triangle, 3 quad), partitioning (1
+    /// integer, 2 pow2, 3 fractional odd, 4 fractional even), output
+    /// primitive (1 point, 2 line, 3 triangle cw, 4 triangle ccw), the
+    /// largest tessellation factor.
+    pub input_control_points: u32,
+    pub output_control_points: u32,
+    pub domain: u32,
+    pub partitioning: u32,
+    pub output_primitive: u32,
+    pub max_tess_factor: f32,
+    /// A hull shader's phases, in order.
+    pub phases: Vec<Phase>,
+}
+
+/// How a UAV or group-shared memory register is addressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// Elements of a format, by texel coordinates.
+    Typed,
+    /// Bytes.
+    Raw,
+    /// Structures of this many bytes: (index, byte in the structure).
+    Structured(u32),
+}
+
+/// A hull shader phase: its kind (`op::HS_CONTROL_POINT_PHASE`,
+/// `HS_FORK_PHASE` or `HS_JOIN_PHASE`), its first instruction, and how
+/// many times it runs (a fork or join phase's instance count).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Phase {
+    pub kind: u16,
+    pub start: u32,
+    pub instances: u32,
 }
 
 struct Cursor<'a> {
@@ -368,6 +471,7 @@ pub fn executable(opcode: u16) -> bool {
             | op::BUFINFO
             | op::EMIT_STREAM..=op::EMITTHENCUT_STREAM
             | op::DERIV_RTX_COARSE..=op::SWAPC
+            | op::LD_UAV_TYPED..=op::SYNC
             | op::EVAL_SNAPPED..=op::EVAL_CENTROID
     )
 }
@@ -461,6 +565,9 @@ impl Program {
                 program.labels[label] = program.instructions.len() as u32;
             }
             program.instructions.push(instruction);
+            if matches!(opcode, op::HS_CONTROL_POINT_PHASE..=op::HS_JOIN_PHASE) {
+                program.phases.push(Phase { kind: opcode, start: program.instructions.len() as u32, instances: 1 });
+            }
         }
         program.link()?;
         Ok(program)
@@ -469,7 +576,8 @@ impl Program {
     /// A declaration: noted, and true (it is no instruction).
     fn declaration(&mut self, opcode: u16, token: u32, cursor: &mut Cursor) -> Result<bool, String> {
         match opcode {
-            op::DCL_TEMPS => self.temp_count = cursor.next()?,
+            // Each hull shader phase declares its own.
+            op::DCL_TEMPS => self.temp_count = self.temp_count.max(cursor.next()?),
             op::DCL_INDEXABLE_TEMP => {
                 let (index, size) = (cursor.next()? as usize, cursor.next()?);
                 if self.indexable.len() <= index {
@@ -506,8 +614,50 @@ impl Program {
             op::DCL_GS_INPUT_PRIMITIVE => self.input_primitive = (token >> 11) & 0x3F,
             op::DCL_GS_OUTPUT_PRIMITIVE_TOPOLOGY => self.output_topology = (token >> 11) & 0x7F,
             op::DCL_MAX_OUTPUT_VERTEX_COUNT => self.max_output_vertices = cursor.next()?,
-            op::DCL_CONSTANT_BUFFER | op::DCL_GLOBAL_FLAGS | 91 | 107 | 112 | 143..=154 | op::DCL_THREAD_GROUP..=162
-            | op::DCL_GS_INSTANCE_COUNT => {}
+            op::DCL_GS_INSTANCE_COUNT => self.gs_instances = cursor.next()?,
+            op::DCL_THREAD_GROUP => self.thread_group = [cursor.next()?, cursor.next()?, cursor.next()?],
+            op::DCL_UAV_TYPED | op::DCL_UAV_RAW | op::DCL_UAV_STRUCTURED => {
+                let reg = register(&operand(cursor)?);
+                let access = match opcode {
+                    op::DCL_UAV_TYPED => Access::Typed,
+                    op::DCL_UAV_RAW => Access::Raw,
+                    _ => Access::Structured(cursor.next()?),
+                };
+                self.uavs.push((reg, access));
+            }
+            op::DCL_TGSM_RAW => {
+                let reg = register(&operand(cursor)?);
+                let bytes = cursor.next()?;
+                self.shared.push((reg, Access::Raw, bytes.div_ceil(4)));
+            }
+            op::DCL_TGSM_STRUCTURED => {
+                let reg = register(&operand(cursor)?);
+                let (stride, count) = (cursor.next()?, cursor.next()?);
+                self.shared.push((reg, Access::Structured(stride), (stride.saturating_mul(count)).div_ceil(4)));
+            }
+            op::DCL_RESOURCE_RAW => {
+                let reg = register(&operand(cursor)?);
+                self.textures.push(reg);
+                self.structured.push((reg, 0));
+            }
+            op::DCL_RESOURCE_STRUCTURED => {
+                let reg = register(&operand(cursor)?);
+                self.textures.push(reg);
+                self.structured.push((reg, cursor.next()?));
+            }
+            op::DCL_INPUT_CONTROL_POINT_COUNT => self.input_control_points = (token >> 11) & 0x3F,
+            op::DCL_OUTPUT_CONTROL_POINT_COUNT => self.output_control_points = (token >> 11) & 0x3F,
+            op::DCL_TESS_DOMAIN => self.domain = (token >> 11) & 3,
+            op::DCL_TESS_PARTITIONING => self.partitioning = (token >> 11) & 7,
+            op::DCL_TESS_OUTPUT_PRIMITIVE => self.output_primitive = (token >> 11) & 7,
+            op::DCL_HS_MAX_TESSFACTOR => self.max_tess_factor = f32::from_bits(cursor.next()?),
+            op::DCL_HS_FORK_PHASE_INSTANCE_COUNT | op::DCL_HS_JOIN_PHASE_INSTANCE_COUNT => {
+                let count = cursor.next()?;
+                if let Some(phase) = self.phases.last_mut() {
+                    phase.instances = count;
+                }
+            }
+            op::DCL_CONSTANT_BUFFER | op::DCL_GLOBAL_FLAGS | 91 | 107 | 112 | 143..=146 => {}
             _ => return Ok(false),
         }
         Ok(true)

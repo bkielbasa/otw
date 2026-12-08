@@ -341,6 +341,22 @@ pub fn write(format: u32, value: [u32; 4], out: &mut [u8]) {
     out[..size].copy_from_slice(&packed.to_le_bytes()[..size]);
 }
 
+/// Write integers into an element's channels as they are, each masked to
+/// its channel's bits whatever the format's kind
+/// (ClearUnorderedAccessViewUint).
+pub fn write_raw(format: u32, value: [u32; 4], out: &mut [u8]) {
+    let Some(l) = layout(format) else { return };
+    let mut packed: u128 = 0;
+    let mut bit = 0u32;
+    for (i, &bits) in l.bits.iter().enumerate() {
+        let mask = if bits == 32 { u32::MAX } else { (1u32 << bits) - 1 };
+        packed |= u128::from(value[l.order[i]] & mask) << bit;
+        bit += bits;
+    }
+    let size = (l.size as usize).min(out.len());
+    out[..size].copy_from_slice(&packed.to_le_bytes()[..size]);
+}
+
 /// Write floats (a colour) as an element.
 pub fn write_f32(format: u32, value: [f32; 4], out: &mut [u8]) {
     let bits = match layout(format).map(|l| l.kind) {

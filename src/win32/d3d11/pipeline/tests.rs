@@ -11,11 +11,11 @@ const W: u32 = 8;
 const H: u32 = 8;
 
 fn buffer(bytes: Vec<u8>) -> Resource {
-    Resource { data: Data::Buffer(bytes), dimension: 1, usage: 0, bind: 0, cpu_access: 0, misc: 0, stride: 0, samples: 1 }
+    Resource::new_buffer(bytes, 0, 0)
 }
 
 fn texture(t: Texture) -> Resource {
-    Resource { data: Data::Texture(t), dimension: 3, usage: 0, bind: 0, cpu_access: 0, misc: 0, stride: 0, samples: 1 }
+    Resource::new_texture(t, 3)
 }
 
 /// A vertex: position, colour, texture coordinates (36 bytes).
@@ -385,4 +385,282 @@ fn a_neighbours_values_come_from_the_triangles_plane() {
         assert!((out[0] - f.values[0]).abs() < 1e-3, "at ({}, {}): {} != {}", f.x, f.y, out[0], f.values[0]);
         assert_eq!(out[1], f.values[1]);
     });
+}
+
+// ── Compute, stream output, tessellation, anisotropic filtering ─────────
+
+const CS_IMAGE: &[u8] = include_bytes!("../dxbc/testdata/cs_image.dxbc");
+const VS_COLOUR: &[u8] = include_bytes!("../dxbc/testdata/vs_colour.dxbc");
+const VS_CLIP: &[u8] = include_bytes!("../dxbc/testdata/vs_clip.dxbc");
+const GS_STREAMS: &[u8] = include_bytes!("../dxbc/testdata/gs_streams.dxbc");
+const PS_COLOUR: &[u8] = include_bytes!("../dxbc/testdata/ps_colour.dxbc");
+const HS_QUAD: &[u8] = include_bytes!("../dxbc/testdata/hs_quad.dxbc");
+const DS_QUAD: &[u8] = include_bytes!("../dxbc/testdata/ds_quad.dxbc");
+
+fn floats(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+fn words(resources: &HashMap<u32, Resource>, id: u32) -> Vec<u32> {
+    let Data::Buffer(bytes) = &resources[&id].data else { panic!("not a buffer") };
+    bytes.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+}
+
+fn close(a: &[f32], b: &[f32]) {
+    assert!(a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6), "{a:?} != {b:?}");
+}
+
+fn read_floats(resources: &HashMap<u32, Resource>, id: u32) -> Vec<f32> {
+    words(resources, id).into_iter().map(f32::from_bits).collect()
+}
+
+/// CS_IMAGE over a 20x8 texture (resource 10) and a structured buffer of
+/// two counts (11); the texture's size in constants (12).
+fn cs_setup() -> (HashMap<u32, Resource>, Pipeline) {
+    let mut resources = HashMap::new();
+    resources.insert(10, texture(Texture::new(format::R8G8B8A8_UNORM, 20, 8, 1, 1, 1)));
+    resources.insert(11, Resource::new_buffer(vec![0; 8], 0, 4));
+    resources.insert(12, buffer([20u32, 8, 0, 0].iter().flat_map(|v| v.to_le_bytes()).collect()));
+    let mut pipeline = Pipeline::default();
+    pipeline.cs.shader = Some(Rc::new(Shader::parse(CS_IMAGE).unwrap()));
+    pipeline.cs.constants[0] = Some(ConstantBuffer { resource: 12, first: 0 });
+    pipeline.cs_uavs = vec![
+        Some(View { resource: 10, format: format::R8G8B8A8_UNORM, dimension: 4, slices: 1, ..View::default() }),
+        Some(View { resource: 11, dimension: 1, elements: 2, ..View::default() }),
+    ];
+    (resources, pipeline)
+}
+
+fn texel(resources: &HashMap<u32, Resource>, id: u32, x: u32, y: u32) -> [u8; 4] {
+    let t = resources[&id].texture().unwrap();
+    let at = ((y * t.width + x) * 4) as usize;
+    t.data[0][at..at + 4].try_into().unwrap()
+}
+
+#[test]
+fn a_compute_shader_writes_a_texture_through_group_shared_memory() {
+    let (mut resources, pipeline) = cs_setup();
+    dispatch(&mut resources, &pipeline, [3, 1, 1]).unwrap();
+    // Red: what the group's first row put in shared memory before the
+    // barrier, read back mirrored (7 - x); green: odd groups; blue 0.5.
+    assert_eq!(texel(&resources, 10, 0, 0), [224, 0, 128, 255]);
+    assert_eq!(texel(&resources, 10, 7, 5), [0, 0, 128, 255]);
+    assert_eq!(texel(&resources, 10, 9, 7), [192, 255, 128, 255]);
+    assert_eq!(texel(&resources, 10, 19, 3), [128, 0, 128, 255]);
+    // 3 groups of 64 threads, the last group's number plus one.
+    assert_eq!(words(&resources, 11), [192, 3]);
+    // The UAVs are back in the resources.
+    assert!(resources[&10].texture().is_some());
+}
+
+#[test]
+fn dispatching_no_groups_or_no_shader_does_nothing() {
+    let (mut resources, mut pipeline) = cs_setup();
+    dispatch(&mut resources, &pipeline, [0, 4, 1]).unwrap();
+    assert_eq!(words(&resources, 11), [0, 0]);
+    pipeline.cs.shader = None;
+    dispatch(&mut resources, &pipeline, [1, 1, 1]).unwrap();
+    assert_eq!(words(&resources, 11), [0, 0]);
+}
+
+#[test]
+fn unordered_access_views_clear_to_integers_or_floats() {
+    let (mut resources, pipeline) = cs_setup();
+    let image = pipeline.cs_uavs[0].unwrap();
+    clear_uav(&mut resources, &image, [0.5f32.to_bits(), 0, 1.0f32.to_bits(), 1.0f32.to_bits()], true);
+    assert_eq!(texel(&resources, 10, 19, 7), [128, 0, 255, 255]);
+    clear_uav(&mut resources, &image, [1, 2, 3, 4], false);
+    assert_eq!(texel(&resources, 10, 0, 0), [1, 2, 3, 4]);
+    let counts = pipeline.cs_uavs[1].unwrap();
+    clear_uav(&mut resources, &counts, [7, 8, 9, 10], false);
+    assert_eq!(words(&resources, 11), [7, 7]);
+}
+
+/// Points (centre, colour) through VS_COLOUR and GS_STREAMS, stream
+/// output into buffers 20 (stream 0: positions and colours) and 21
+/// (stream 1: DATA) of `sizes` bytes; a 16x16 target (4).
+fn so_setup(points: &[[f32; 6]], sizes: [usize; 2]) -> (HashMap<u32, Resource>, Pipeline) {
+    let mut resources = HashMap::new();
+    resources.insert(1, buffer(floats(&points.concat())));
+    resources.insert(4, texture(Texture::new(format::R8G8B8A8_UNORM, 16, 16, 1, 1, 1)));
+    resources.insert(20, buffer(vec![0; sizes[0]]));
+    resources.insert(21, buffer(vec![0; sizes[1]]));
+    let element = |name: &str, format, offset| InputElement { name: name.into(), index: 0, format, slot: 0, offset, per_instance: false, step_rate: 0 };
+    let mut pipeline = Pipeline {
+        topology: 1,
+        layout: Some(Rc::new(vec![element("POSITION", format::R32G32_FLOAT, 0), element("COLOR", format::R32G32B32A32_FLOAT, 8)])),
+        render_targets: [Some(View { resource: 4, format: format::R8G8B8A8_UNORM, dimension: 4, ..View::default() }), None, None, None, None, None, None, None],
+        viewports: vec![[0.0, 0.0, 16.0, 16.0, 0.0, 1.0]],
+        blend_factor: [1.0; 4],
+        so_targets: [Some(20), Some(21), None, None],
+        ..Pipeline::default()
+    };
+    let entry = |stream, name: &str, count, slot| SoEntry { stream, name: Some(name.into()), index: 0, start: 0, count, slot };
+    pipeline.stream_output = Some(Rc::new(StreamOutput {
+        entries: vec![entry(0, "SV_Position", 4, 0), entry(0, "COLOR", 4, 0), entry(1, "DATA", 4, 1)],
+        strides: [32, 16, 0, 0],
+        rasterized: u32::MAX,
+    }));
+    pipeline.vertex_buffers[0] = Some(VertexBuffer { resource: 1, stride: 24, offset: 0 });
+    pipeline.vs.shader = Some(Rc::new(Shader::parse(VS_COLOUR).unwrap()));
+    pipeline.gs.shader = Some(Rc::new(Shader::parse(GS_STREAMS).unwrap()));
+    pipeline.ps.shader = Some(Rc::new(Shader::parse(PS_COLOUR).unwrap()));
+    (resources, pipeline)
+}
+
+#[test]
+fn stream_output_writes_each_streams_vertices_into_its_buffers() {
+    let points = [[0.5, 0.5, 1.0, 0.0, 0.0, 1.0], [-0.5, -0.5, 0.0, 1.0, 0.0, 1.0]];
+    let (mut resources, pipeline) = so_setup(&points, [192, 32]);
+    draw(&mut resources, &pipeline, DrawCall::Vertices(2, 0, 1, 0)).unwrap();
+    assert_eq!((resources[&20].filled, resources[&21].filled), (192, 32));
+    let corners = read_floats(&resources, 20);
+    // The first point's three corners, then the second's.
+    close(&corners[..8], &[0.3, 0.3, 0.5, 1.0, 1.0, 0.0, 0.0, 1.0]);
+    close(&corners[8..12], &[0.5, 0.7, 0.5, 1.0]);
+    close(&corners[24..32], &[-0.7, -0.7, 0.5, 1.0, 0.0, 1.0, 0.0, 1.0]);
+    // Stream 1: each point's centre, primitive ID and 7.
+    assert_eq!(read_floats(&resources, 21), [0.5, 0.5, 0.0, 7.0, -0.5, -0.5, 1.0, 7.0]);
+    // No stream rasterized: the target is untouched.
+    assert!(resources[&4].texture().unwrap().data[0].iter().all(|&b| b == 0));
+    // A second draw appends after what the first wrote, while it fits.
+    let (mut resources, pipeline) = so_setup(&points[..1], [320, 32]);
+    draw(&mut resources, &pipeline, DrawCall::Vertices(1, 0, 1, 0)).unwrap();
+    draw(&mut resources, &pipeline, DrawCall::Vertices(1, 0, 1, 0)).unwrap();
+    assert_eq!((resources[&20].filled, resources[&21].filled), (192, 32));
+    draw(&mut resources, &pipeline, DrawCall::Vertices(1, 0, 1, 0)).unwrap();
+    assert_eq!(resources[&20].filled, 288, "stream 0 has room for three more");
+    assert_eq!(resources[&21].filled, 32, "stream 1's buffer is full");
+}
+
+#[test]
+fn a_buffer_overflowing_stops_its_stream_alone() {
+    // Room for four corners and one centre: the fifth corner and the
+    // second centre are dropped.
+    let points = [[0.5, 0.5, 1.0, 0.0, 0.0, 1.0], [-0.5, -0.5, 0.0, 1.0, 0.0, 1.0]];
+    let (mut resources, pipeline) = so_setup(&points, [140, 16]);
+    draw(&mut resources, &pipeline, DrawCall::Vertices(2, 0, 1, 0)).unwrap();
+    assert_eq!((resources[&20].filled, resources[&21].filled), (128, 16));
+}
+
+#[test]
+fn what_stream_output_wrote_draws_again() {
+    let points = [[0.0, 0.0, 1.0, 0.0, 1.0, 1.0]];
+    let (mut resources, pipeline) = so_setup(&points, [96, 16]);
+    draw(&mut resources, &pipeline, DrawCall::Vertices(1, 0, 1, 0)).unwrap();
+    // As DrawAuto: the buffer as vertices (position, colour), filled /
+    // stride of them.
+    let element = |name: &str, offset| InputElement { name: name.into(), index: 0, format: format::R32G32B32A32_FLOAT, slot: 0, offset, per_instance: false, step_rate: 0 };
+    let mut second = pipeline.clone();
+    second.topology = 4;
+    second.layout = Some(Rc::new(vec![element("POSITION", 0), element("COLOR", 16)]));
+    second.vertex_buffers[0] = Some(VertexBuffer { resource: 20, stride: 32, offset: 0 });
+    second.vs.shader = Some(Rc::new(Shader::parse(VS_CLIP).unwrap()));
+    second.gs.shader = None;
+    second.stream_output = None;
+    second.so_targets = [None; 4];
+    second.rasterizer.cull = 1;
+    let count = resources[&20].filled / 32;
+    draw(&mut resources, &second, DrawCall::Vertices(count, 0, 1, 0)).unwrap();
+    // The triangle (-0.2,-0.2) (0,0.2) (0.2,-0.2) around the middle.
+    assert_eq!(pixel_of(&resources, 16, 8, 8), [255, 0, 255, 255]);
+    assert_eq!(pixel_of(&resources, 16, 1, 1), [0; 4]);
+}
+
+#[test]
+fn stream_output_without_a_geometry_shader_writes_the_vertex_shaders_outputs() {
+    let points = [[0.25, 0.75, 1.0, 0.5, 0.0, 1.0]];
+    let (mut resources, mut pipeline) = so_setup(&points, [24, 16]);
+    pipeline.gs.shader = None;
+    let entry = |name: &str, count| SoEntry { stream: 0, name: Some(name.into()), index: 0, start: 0, count, slot: 0 };
+    pipeline.stream_output = Some(Rc::new(StreamOutput { entries: vec![entry("POSITION", 2), entry("COLOR", 4)], strides: [0; 4], rasterized: u32::MAX }));
+    draw(&mut resources, &pipeline, DrawCall::Vertices(1, 0, 1, 0)).unwrap();
+    assert_eq!(resources[&20].filled, 24);
+    assert_eq!(read_floats(&resources, 20), [0.25, 0.75, 1.0, 0.5, 0.0, 1.0]);
+}
+
+/// Quad patches (four control points: position, colour) through
+/// VS_COLOUR, HS_QUAD, DS_QUAD and PS_COLOUR into a 32x32 target (4).
+fn ts_setup(points: &[[f32; 6]]) -> (HashMap<u32, Resource>, Pipeline) {
+    let (mut resources, mut pipeline) = so_setup(points, [0, 0]);
+    resources.insert(4, texture(Texture::new(format::R8G8B8A8_UNORM, 32, 32, 1, 1, 1)));
+    pipeline.viewports = vec![[0.0, 0.0, 32.0, 32.0, 0.0, 1.0]];
+    pipeline.topology = 36;
+    pipeline.so_targets = [None; 4];
+    pipeline.stream_output = None;
+    pipeline.gs.shader = None;
+    pipeline.hs.shader = Some(Rc::new(Shader::parse(HS_QUAD).unwrap()));
+    pipeline.ds.shader = Some(Rc::new(Shader::parse(DS_QUAD).unwrap()));
+    (resources, pipeline)
+}
+
+/// A patch from (-0.5, 0) to (0.5, -0.5) whose corners' colours average
+/// to (0.5, 0.25, 1).
+const PATCH: [[f32; 6]; 4] = [
+    [-0.5, 0.0, 1.0, 0.0, 1.0, 1.0],
+    [0.5, 0.0, 0.0, 1.0, 1.0, 1.0],
+    [-0.5, -0.5, 1.0, 0.0, 1.0, 1.0],
+    [0.5, -0.5, 0.0, 0.0, 1.0, 1.0],
+];
+
+fn pixel32(resources: &HashMap<u32, Resource>, x: u32, y: u32) -> [u8; 4] {
+    pixel_of(resources, 32, x, y)
+}
+
+#[test]
+fn hull_and_domain_shaders_tessellate_a_patch() {
+    let (mut resources, pipeline) = ts_setup(&PATCH);
+    draw(&mut resources, &pipeline, DrawCall::Vertices(4, 0, 1, 0)).unwrap();
+    let colour = [128, 64, 255, 255];
+    // The patch covers x 8..24, y 16..24, in the colour its hull shader
+    // averaged; front facing (the default culls back faces).
+    assert_eq!(pixel32(&resources, 16, 20), colour);
+    assert_eq!(pixel32(&resources, 9, 23), colour);
+    // Its top edge bulges up by 0.1 in the middle: points the domain
+    // shader moved, which two triangles could not show.
+    assert_eq!(pixel32(&resources, 16, 15), colour);
+    assert_eq!(pixel32(&resources, 16, 13), [0; 4]);
+    assert_eq!(pixel32(&resources, 8, 14), [0; 4]);
+    assert_eq!(pixel32(&resources, 16, 25), [0; 4]);
+}
+
+#[test]
+fn a_patch_list_without_tessellation_shaders_draws_nothing() {
+    let (mut resources, mut pipeline) = ts_setup(&PATCH);
+    pipeline.hs.shader = None;
+    draw(&mut resources, &pipeline, DrawCall::Vertices(4, 0, 1, 0)).unwrap();
+    assert!(resources[&4].texture().unwrap().data[0].iter().all(|&b| b == 0));
+    // Nor do the shaders with a list that is not of patches.
+    let (mut resources, mut pipeline) = ts_setup(&PATCH);
+    pipeline.topology = 4;
+    draw(&mut resources, &pipeline, DrawCall::Vertices(3, 0, 1, 0)).unwrap();
+    assert_eq!(pixel32(&resources, 16, 20), [0; 4]);
+}
+
+#[test]
+fn an_anisotropic_footprint_takes_taps_along_its_major_axis() {
+    // 8 texels down per pixel, 1 across: 8 taps at the level of 1.
+    let (lod, taps, axis) = anisotropy([1.0 / 16.0, 0.0, 0.0, 0.0], [0.0, 0.5, 0.0, 0.0], (16, 16), 16);
+    assert_eq!((lod, taps, axis), (0.0, 8, [0.0, 0.5]));
+    // At most MaxAnisotropy taps: the rest is blur.
+    let (lod, taps, _) = anisotropy([1.0 / 16.0, 0.0, 0.0, 0.0], [0.0, 0.5, 0.0, 0.0], (16, 16), 2);
+    assert_eq!((lod, taps), (2.0, 2));
+    // A round footprint: one tap.
+    let (lod, taps, _) = anisotropy([0.25, 0.0, 0.0, 0.0], [0.0, 0.25, 0.0, 0.0], (16, 16), 16);
+    assert_eq!((lod, taps), (2.0, 1));
+    // No footprint: the top level.
+    assert_eq!(anisotropy([0.0; 4], [0.0; 4], (16, 16), 16).1, 1);
+}
+
+#[test]
+fn an_anisotropic_sampler_keeps_a_squashed_quad_sharp() {
+    // 16 texels across a quad 16 pixels wide and 2 tall, at (0, 0).
+    let quad = [-0.5, 1.0 - 2.0 / 32.0, 16.0 / 32.0, 2.0 / 32.0];
+    let (mut resources, mut pipeline) = gs_setup(32, &[quad]);
+    draw(&mut resources, &pipeline, DrawCall::Vertices(1, 0, 1, 0)).unwrap();
+    assert_eq!(pixel_of(&resources, 32, 8, 1), [255, 255, 0, 255], "isotropic: level 3, yellow");
+    pipeline.ps.samplers[0] = Some(Sampler { filter: 0x55, max_anisotropy: 16, ..sampler(0) });
+    let (mut resources, _) = gs_setup(32, &[quad]);
+    draw(&mut resources, &pipeline, DrawCall::Vertices(1, 0, 1, 0)).unwrap();
+    assert_eq!(pixel_of(&resources, 32, 8, 1), [255, 0, 0, 255], "anisotropic: level 0, red");
 }

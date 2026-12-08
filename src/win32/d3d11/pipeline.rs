@@ -1,9 +1,11 @@
 //! Direct3D 11's pipeline on the software rasterizer: resources and views
-//! in host memory, the input assembler, the vertex and pixel shaders run
-//! by the DXBC interpreter (`dxbc`), rasterization (`win32::raster`) and
-//! the output merger (depth and stencil tests, blending, writes in the
-//! target's format). Nothing here touches the program's memory: the COM
-//! layer (`api`) reads its structures into these.
+//! in host memory, the input assembler, the vertex, hull, domain,
+//! geometry and pixel shaders run by the DXBC interpreter (`dxbc`), the
+//! tessellator (`tessellator`), stream output, rasterization
+//! (`win32::raster`) and the output merger (depth and stencil tests,
+//! blending, writes in the target's format); and compute shaders
+//! (`dispatch`) writing UAVs. Nothing here touches the program's memory:
+//! the COM layer (`api`) reads its structures into these.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -15,6 +17,7 @@ use std::{collections::HashMap, rc::Rc};
 use super::bc;
 use super::dxbc::{self, Bindings, Invocation, Lod, Shader};
 use super::format;
+use super::tessellator::{self, Factors};
 pub use crate::win32::raster::texture::implicit_lod;
 use crate::win32::raster::{
     self,
@@ -120,9 +123,24 @@ pub struct Resource {
     pub misc: u32,
     pub stride: u32,
     pub samples: u32,
+    /// Bytes stream output wrote into a buffer (its BufferFilledSize,
+    /// what DrawAuto draws).
+    pub filled: u32,
+    /// The hidden counter of an append, consume or counter UAV of it.
+    pub counter: u32,
 }
 
 impl Resource {
+    /// A buffer of `bytes`, bound as `bind` (D3D11_BIND_FLAG).
+    pub fn new_buffer(bytes: Vec<u8>, bind: u32, stride: u32) -> Self {
+        Resource { data: Data::Buffer(bytes), dimension: 1, usage: 0, bind, cpu_access: 0, misc: 0, stride, samples: 1, filled: 0, counter: 0 }
+    }
+
+    /// A texture (dimension 2 1D, 3 2D, 4 3D).
+    pub fn new_texture(texture: Texture, dimension: u32) -> Self {
+        Resource { data: Data::Texture(texture), dimension, usage: 0, bind: 0, cpu_access: 0, misc: 0, stride: 0, samples: 1, filled: 0, counter: 0 }
+    }
+
     pub fn texture(&self) -> Option<&Texture> {
         match &self.data {
             Data::Texture(t) => Some(t),
@@ -161,7 +179,8 @@ pub struct View {
     /// Buffer views: first element and count.
     pub first_element: u32,
     pub elements: u32,
-    /// DSV flags (read-only depth/stencil).
+    /// DSV flags (read-only depth/stencil); a buffer UAV's (1 raw, 2
+    /// append, 4 counter) or a BUFFEREX SRV's (1 raw).
     pub flags: u32,
 }
 
@@ -180,12 +199,14 @@ pub struct Sampler {
     pub border: [f32; 4],
     pub min_lod: f32,
     pub max_lod: f32,
+    /// The most taps an anisotropic filter takes (1 to 16).
+    pub max_anisotropy: u32,
 }
 
 impl Default for Sampler {
     fn default() -> Self {
         // D3D11's default: linear, clamp.
-        Self { filter: 0x15, address: [3, 3, 3], mip_bias: 0.0, compare: 8, border: [1.0; 4], min_lod: f32::MIN, max_lod: f32::MAX }
+        Self { filter: 0x15, address: [3, 3, 3], mip_bias: 0.0, compare: 8, border: [1.0; 4], min_lod: f32::MIN, max_lod: f32::MAX, max_anisotropy: 1 }
     }
 }
 
@@ -315,6 +336,40 @@ pub struct VertexBuffer {
     pub offset: u32,
 }
 
+/// One entry of a stream output declaration (D3D11_SO_DECLARATION_ENTRY):
+/// components `start..start + count` of the output named `name` (None: a
+/// gap of `count` components) of stream `stream`, into buffer `slot`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoEntry {
+    pub stream: u32,
+    pub name: Option<String>,
+    pub index: u32,
+    pub start: u32,
+    pub count: u32,
+    pub slot: u32,
+}
+
+/// A geometry shader's stream output (CreateGeometryShaderWithStreamOutput):
+/// what goes into which buffer, each buffer's vertex stride (0: the
+/// declaration's size) and the stream the rasterizer draws (u32::MAX:
+/// none).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StreamOutput {
+    pub entries: Vec<SoEntry>,
+    pub strides: [u32; 4],
+    pub rasterized: u32,
+}
+
+impl StreamOutput {
+    /// Buffer `slot`'s vertex stride in bytes.
+    pub fn stride(&self, slot: u32) -> u32 {
+        match self.strides.get(slot as usize) {
+            Some(&s) if s != 0 => s,
+            _ => self.entries.iter().filter(|e| e.slot == slot).map(|e| e.count * 4).sum(),
+        }
+    }
+}
+
 /// The state a draw uses.
 #[derive(Clone, Debug, Default)]
 pub struct Pipeline {
@@ -324,10 +379,23 @@ pub struct Pipeline {
     /// Buffer, format (R16_UINT or R32_UINT), offset.
     pub index_buffer: Option<(u32, u32, u32)>,
     pub vs: Stage,
+    /// The tessellation stages: hull and domain shaders, between the
+    /// vertex and geometry stages when both are set (and the topology is
+    /// a patch list).
+    pub hs: Stage,
+    pub ds: Stage,
     /// The geometry stage, between the vertex stage and the rasterizer
     /// when it has a shader.
     pub gs: Stage,
+    /// The geometry shader's stream output, and the buffers it writes.
+    pub stream_output: Option<Rc<StreamOutput>>,
+    pub so_targets: [Option<u32>; 4],
     pub ps: Stage,
+    /// The compute stage, its UAVs (u#) and the pixel stage's
+    /// (OMSetRenderTargetsAndUnorderedAccessViews).
+    pub cs: Stage,
+    pub cs_uavs: Vec<Option<View>>,
+    pub ps_uavs: Vec<Option<View>>,
     pub render_targets: [Option<View>; 8],
     pub depth_stencil: Option<View>,
     pub viewports: Vec<[f32; 6]>,
@@ -355,6 +423,95 @@ struct Binds<'a> {
     /// Block-compressed subresources decoded so far in this draw:
     /// (resource, subresource) to RGBA texels.
     decoded: core::cell::RefCell<HashMap<(u32, usize), Rc<Vec<[f32; 4]>>>>,
+    /// The UAVs (u#), their resources taken out of `resources` while the
+    /// shaders write them (see `Uavs`).
+    uavs: &'a core::cell::RefCell<Uavs>,
+}
+
+/// UAVs by slot: the view and its resource.
+type Uavs = Vec<Option<(View, Resource)>>;
+
+/// Take the resources of `views` out of `resources` (they are written
+/// while the shaders run); `put_back` returns them.
+fn take_uavs(resources: &mut HashMap<u32, Resource>, views: &[Option<View>]) -> Uavs {
+    let mut taken: Uavs = Vec::new();
+    for view in views {
+        let entry = view.and_then(|view| {
+            // A second view of a resource already taken: none.
+            if taken.iter().flatten().any(|(v, _)| v.resource == view.resource) {
+                return None;
+            }
+            let resource = resources.get_mut(&view.resource)?;
+            Some((view, core::mem::replace(resource, Resource::new_buffer(Vec::new(), 0, 0))))
+        });
+        taken.push(entry);
+    }
+    taken
+}
+
+fn put_back(resources: &mut HashMap<u32, Resource>, uavs: Uavs) {
+    for (view, resource) in uavs.into_iter().flatten() {
+        if let Some(slot) = resources.get_mut(&view.resource) {
+            *slot = resource;
+        }
+    }
+}
+
+/// A UAV element's (or a typed buffer's) subresource, byte offset and
+/// size, for integer coordinates.
+fn uav_texel(view: &View, resource: &Resource, coord: [u32; 4]) -> Option<(usize, usize, usize)> {
+    match &resource.data {
+        Data::Buffer(bytes) => {
+            let size = format::size(view.format)? as usize;
+            let element = view.first_element as usize + coord[0] as usize;
+            if (view.elements != 0 && coord[0] >= view.elements) || (element + 1) * size > bytes.len() {
+                return None;
+            }
+            Some((0, element * size, size))
+        }
+        Data::Texture(t) => {
+            let (x, y, z, slice) = match view.dimension {
+                2 => (coord[0], 0, 0, view.first_slice),
+                3 => (coord[0], 0, 0, view.first_slice + coord[1]),
+                5 => (coord[0], coord[1], 0, view.first_slice + coord[2]),
+                8 => (coord[0], coord[1], view.first_slice + coord[2], 0),
+                _ => (coord[0], coord[1], 0, view.first_slice),
+            };
+            let mip = view.first_mip;
+            if mip >= t.mips || slice >= t.array {
+                return None;
+            }
+            let (w, h, d) = t.mip_size(mip);
+            if x >= w || y >= h || z >= d {
+                return None;
+            }
+            Some((t.subresource(mip, slice), t.offset(mip, x, y, z), t.element_size()))
+        }
+    }
+}
+
+/// The byte a raw or structured view of a buffer starts at: its first
+/// element, of 4 bytes (raw) or of the buffer's stride (structured).
+fn buffer_base(view: &View, resource: &Resource) -> usize {
+    let size = if resource.stride != 0 && view.flags & 1 == 0 { resource.stride } else { 4 };
+    view.first_element as usize * size as usize
+}
+
+/// How an anisotropic filter samples a footprint: the level of detail of
+/// its minor axis, the taps along its major axis (at most `max`), and the
+/// major axis in texture coordinates. `ddx`, `ddy` are the coordinates'
+/// derivatives, `size` the top level's in texels.
+pub fn anisotropy(ddx: [f32; 4], ddy: [f32; 4], size: (u32, u32), max: u32) -> (f32, u32, [f32; 2]) {
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    let length = |v: [f32; 4]| ((v[0] * w).powi(2) + (v[1] * h).powi(2)).sqrt();
+    let (lx, ly) = (length(ddx), length(ddy));
+    let (major, minor, axis) = if lx >= ly { (lx, ly, ddx) } else { (ly, lx, ddy) };
+    if major.is_nan() || major <= 0.0 {
+        return (f32::NEG_INFINITY, 1, [0.0; 2]);
+    }
+    let max = max.clamp(1, 16) as f32;
+    let taps = (major / minor.max(f32::MIN_POSITIVE)).min(max).ceil().max(1.0);
+    ((major / taps).log2(), taps as u32, [axis[0], axis[1]])
 }
 
 /// Which levels a sample reads: the first and second level (relative to
@@ -382,8 +539,8 @@ pub fn mip_levels(sampler: &Sampler, lod: f32, mips: u32) -> (u32, u32, f32, boo
 }
 
 impl<'a> Binds<'a> {
-    fn new(resources: &'a HashMap<u32, Resource>, stage: &'a Stage) -> Self {
-        Binds { resources, stage, decoded: core::cell::RefCell::new(HashMap::new()) }
+    fn new(resources: &'a HashMap<u32, Resource>, stage: &'a Stage, uavs: &'a core::cell::RefCell<Uavs>) -> Self {
+        Binds { resources, stage, decoded: core::cell::RefCell::new(HashMap::new()), uavs }
     }
 
     fn view(&self, slot: u32) -> Option<(&View, &Resource)> {
@@ -476,17 +633,37 @@ impl Bindings for Binds<'_> {
         let s = self.stage.samplers.get(sampler as usize).copied().flatten().unwrap_or_default();
         let first = view.first_mip.min(t.mips - 1);
         let mips = if view.mips == 0 || view.mips == u32::MAX { t.mips - first } else { view.mips.min(t.mips - first) };
-        let lod = match lod {
-            Lod::Level(level) => level,
-            Lod::Gradient { ddx, ddy, bias } => implicit_lod(view.dimension, ddx, ddy, t.mip_size(first), coord) + bias,
-        } + s.mip_bias;
+        // An anisotropic filter's taps along the footprint's major axis
+        // (2D views, with derivatives), each at the minor axis' level.
+        let (lod, taps, axis) = match lod {
+            Lod::Level(level) => (level, 1, [0.0; 2]),
+            Lod::Gradient { ddx, ddy, bias } if s.filter & 0x40 != 0 && s.max_anisotropy > 1 && matches!(view.dimension, 4 | 5) => {
+                let (w, h, _) = t.mip_size(first);
+                let (lod, taps, axis) = anisotropy(ddx, ddy, (w, h), s.max_anisotropy);
+                (lod + bias, taps, axis)
+            }
+            Lod::Gradient { ddx, ddy, bias } => (implicit_lod(view.dimension, ddx, ddy, t.mip_size(first), coord) + bias, 1, [0.0; 2]),
+        };
+        let lod = lod + s.mip_bias;
         let (level, next, weight, linear) = mip_levels(&s, lod, mips);
-        let a = self.sample_level(view, t, &s, first + level, linear, coord, compare, offset);
-        if weight <= 0.0 || next == level {
-            return a;
+        let mut sum = [0.0f32; 4];
+        for tap in 0..taps {
+            let along = (tap as f32 + 0.5) / taps as f32 - 0.5;
+            let mut at = coord;
+            at[0] += axis[0] * along;
+            at[1] += axis[1] * along;
+            let a = self.sample_level(view, t, &s, first + level, linear, at, compare, offset);
+            let v = if weight <= 0.0 || next == level {
+                a
+            } else {
+                let b = self.sample_level(view, t, &s, first + next, linear, at, compare, offset);
+                core::array::from_fn(|i| a[i] + (b[i] - a[i]) * weight)
+            };
+            for i in 0..4 {
+                sum[i] += v[i] / taps as f32;
+            }
         }
-        let b = self.sample_level(view, t, &s, first + next, linear, coord, compare, offset);
-        core::array::from_fn(|i| a[i] + (b[i] - a[i]) * weight)
+        sum
     }
 
     fn load(&self, texture: u32, coord: [i32; 4], offset: [i32; 3]) -> [u32; 4] {
@@ -531,6 +708,91 @@ impl Bindings for Binds<'_> {
                 let at = t.offset(mip, x as u32, y as u32, z as u32);
                 let size = t.element_size();
                 t.data.get(subresource).and_then(|data| data.get(at..at + size)).map(|b| format::read(format, b)).unwrap_or([0; 4])
+            }
+        }
+    }
+
+    fn word(&self, uav: bool, slot: u32, byte: u32) -> u32 {
+        let read = |view: &View, resource: &Resource| -> u32 {
+            let Data::Buffer(bytes) = &resource.data else { return 0 };
+            let at = buffer_base(view, resource) + byte as usize;
+            bytes.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        };
+        if uav {
+            let uavs = self.uavs.borrow();
+            uavs.get(slot as usize).and_then(Option::as_ref).map_or(0, |(view, resource)| read(view, resource))
+        } else {
+            self.view(slot).map_or(0, |(view, resource)| read(view, resource))
+        }
+    }
+
+    fn set_word(&self, uav: u32, byte: u32, value: u32) {
+        let mut uavs = self.uavs.borrow_mut();
+        let Some(Some((view, resource))) = uavs.get_mut(uav as usize) else { return };
+        let at = buffer_base(view, resource) + byte as usize;
+        if let Data::Buffer(bytes) = &mut resource.data {
+            if let Some(b) = bytes.get_mut(at..at + 4) {
+                b.copy_from_slice(&value.to_le_bytes());
+            }
+        }
+    }
+
+    fn uav_load(&self, uav: u32, coord: [u32; 4]) -> [u32; 4] {
+        let uavs = self.uavs.borrow();
+        let Some(Some((view, resource))) = uavs.get(uav as usize) else { return [0; 4] };
+        let Some((sub, at, size)) = uav_texel(view, resource, coord) else { return [0; 4] };
+        let (format, bytes) = match &resource.data {
+            Data::Buffer(b) => (view.format, b.get(at..at + size)),
+            Data::Texture(t) => (view.format_of(t), t.data.get(sub).and_then(|d| d.get(at..at + size))),
+        };
+        bytes.map_or([0; 4], |b| format::read(format, b))
+    }
+
+    fn uav_store(&self, uav: u32, coord: [u32; 4], value: [u32; 4]) {
+        let mut uavs = self.uavs.borrow_mut();
+        let Some(Some((view, resource))) = uavs.get_mut(uav as usize) else { return };
+        let Some((sub, at, size)) = uav_texel(view, resource, coord) else { return };
+        let (format, bytes) = match &mut resource.data {
+            Data::Buffer(b) => (view.format, b.get_mut(at..at + size)),
+            Data::Texture(t) => (view.format_of(t), t.data.get_mut(sub).and_then(|d| d.get_mut(at..at + size))),
+        };
+        if let Some(b) = bytes {
+            format::write(format, value, b);
+        }
+    }
+
+    fn counter(&self, uav: u32, up: bool) -> u32 {
+        let mut uavs = self.uavs.borrow_mut();
+        let Some(Some((_, resource))) = uavs.get_mut(uav as usize) else { return 0 };
+        if up {
+            resource.counter = resource.counter.wrapping_add(1);
+            resource.counter.wrapping_sub(1)
+        } else {
+            resource.counter = resource.counter.wrapping_sub(1);
+            resource.counter
+        }
+    }
+
+    fn uav_info(&self, uav: u32, mip: u32) -> [f32; 4] {
+        let uavs = self.uavs.borrow();
+        let Some(Some((view, resource))) = uavs.get(uav as usize) else { return [0.0; 4] };
+        match &resource.data {
+            Data::Buffer(b) => {
+                // Bytes (raw), structures, or elements of the format.
+                let raw = view.flags & 1 != 0;
+                let size = if raw { 1 } else if resource.stride != 0 { resource.stride } else { format::size(view.format).unwrap_or(4) };
+                let count = if view.elements != 0 { view.elements * if raw { 4 } else { 1 } } else { b.len() as u32 / size.max(1) };
+                [count as f32, 0.0, 0.0, 0.0]
+            }
+            Data::Texture(t) => {
+                let (w, h, d) = t.mip_size(view.first_mip + mip);
+                match view.dimension {
+                    2 => [w as f32, 0.0, 0.0, 1.0],
+                    3 => [w as f32, view.slices as f32, 0.0, 1.0],
+                    5 => [w as f32, h as f32, view.slices as f32, 1.0],
+                    8 => [w as f32, h as f32, d as f32, 1.0],
+                    _ => [w as f32, h as f32, 0.0, 1.0],
+                }
             }
         }
     }
@@ -736,14 +998,14 @@ enum Primitive {
 /// The primitives of a strip a geometry shader emitted, in its output
 /// topology (1 point list, 3 line strip, 5 triangle strip: odd triangles
 /// swap their first two vertices, keeping the winding).
-fn strip_primitives(topology: u32, strip: &[Vertex], id: u32, out: &mut Vec<(Primitive, u32)>) {
+fn strip_primitives(topology: u32, strip: &[Vertex], id: u32, stream: u32, out: &mut Vec<(Primitive, u32, u32)>) {
     match topology {
-        1 => out.extend(strip.iter().map(|v| (Primitive::Point(v.clone()), id))),
-        3 => out.extend(strip.windows(2).map(|pair| (Primitive::Line([pair[0].clone(), pair[1].clone()]), id))),
+        1 => out.extend(strip.iter().map(|v| (Primitive::Point(v.clone()), id, stream))),
+        3 => out.extend(strip.windows(2).map(|pair| (Primitive::Line([pair[0].clone(), pair[1].clone()]), id, stream))),
         5 => {
             for i in 2..strip.len() {
                 let (a, b) = if i % 2 == 0 { (i - 2, i - 1) } else { (i - 1, i - 2) };
-                out.push((Primitive::Triangle([strip[a].clone(), strip[b].clone(), strip[i].clone()]), id));
+                out.push((Primitive::Triangle([strip[a].clone(), strip[b].clone(), strip[i].clone()]), id, stream));
             }
         }
         _ => {}
@@ -915,9 +1177,266 @@ fn stencil_op(op: u32, value: u8, reference: u8) -> u8 {
     }
 }
 
+/// A primitive's vertices, as the last stage before the rasterizer left
+/// them (its outputs' bits are each value's `f32::to_bits`).
+fn corners(primitive: &Primitive) -> Vec<&Vertex> {
+    match primitive {
+        Primitive::Triangle(t) => t.iter().collect(),
+        Primitive::Line(l) => l.iter().collect(),
+        Primitive::Point(p) => vec![p],
+    }
+}
+
+/// A primitive of 3, 2 or 1 vertices.
+fn primitive_of(vertices: &[Vertex]) -> Option<Primitive> {
+    match vertices {
+        [a, b, c] => Some(Primitive::Triangle([a.clone(), b.clone(), c.clone()])),
+        [a, b] => Some(Primitive::Line([a.clone(), b.clone()])),
+        [a] => Some(Primitive::Point(a.clone())),
+        _ => None,
+    }
+}
+
+/// Run the geometry shader for one input primitive (its instances,
+/// dcl_gsinstances, one after another): what it emits becomes primitives
+/// of its output topology, each tagged with its stream.
+#[allow(clippy::too_many_arguments)]
+fn geometry(
+    gs: &Shader,
+    invocation: &mut Invocation,
+    binds: &Binds,
+    links: &[(usize, usize, usize)],
+    vertices: &[Vertex],
+    id: u32,
+    position: &dyn Fn(u32) -> Option<usize>,
+    out: &mut Vec<(Primitive, u32, u32)>,
+) -> Result<(), String> {
+    for slot in invocation.inputs.iter_mut() {
+        *slot = [0; 4];
+    }
+    let stride = invocation.vertex_stride;
+    for (n, v) in vertices.iter().enumerate() {
+        for &(register, component, index) in links {
+            if let Some(slot) = invocation.inputs.get_mut(n * stride + register) {
+                slot[component] = v.values.get(index).copied().unwrap_or(0.0).to_bits();
+            }
+        }
+    }
+    invocation.primitive_id = id;
+    for instance in 0..gs.program().gs_instances.max(1) {
+        invocation.instance = instance;
+        dxbc::execute(gs, invocation, binds)?;
+        let emitted = core::mem::take(&mut invocation.emitted);
+        let streams = core::mem::take(&mut invocation.streams);
+        let mut strips: [Vec<Vertex>; 4] = Default::default();
+        for (item, stream) in emitted.into_iter().zip(streams) {
+            let s = stream.min(3) as usize;
+            match item {
+                Some(outputs) => strips[s].push(to_vertex(&outputs, position(stream))),
+                None => {
+                    strip_primitives(gs.output_topology(), &strips[s], id, stream, out);
+                    strips[s].clear();
+                }
+            }
+        }
+        for (s, strip) in strips.iter().enumerate() {
+            strip_primitives(gs.output_topology(), strip, id, s as u32, out);
+        }
+    }
+    Ok(())
+}
+
+/// The tessellation factors in a hull shader's patch constants, as its
+/// patch constant signature places them.
+fn tess_factors(hs: &Shader, patch: &[[u32; 4]]) -> Factors {
+    let mut factors = Factors::default();
+    for e in &hs.patch {
+        let component = (e.mask.trailing_zeros() as usize).min(3);
+        let value = patch.get(e.register as usize).map_or(0.0, |r| f32::from_bits(r[component]));
+        let index = e.semantic_index as usize;
+        match e.system_value {
+            // Quad and triangle edges and insides.
+            11 | 13 => {
+                if let Some(slot) = factors.edges.get_mut(index) {
+                    *slot = value;
+                }
+            }
+            12 | 14 => {
+                if let Some(slot) = factors.inside.get_mut(index) {
+                    *slot = value;
+                }
+            }
+            // An isoline's detail and density.
+            15 => factors.edges[0] = value,
+            16 => factors.edges[1] = value,
+            _ => {}
+        }
+    }
+    factors
+}
+
+/// The hull shader, the tessellator and the domain shader for one patch
+/// (`points`: its control points as the vertex shader left them): the
+/// domain shader's vertices and the primitives joining them.
+#[allow(clippy::too_many_arguments)]
+fn tessellate_patch(
+    (hs, ds): (&Shader, &Shader),
+    (hs_binds, ds_binds): (&Binds, &Binds),
+    (hs_inv, ds_inv): (&mut Invocation, &mut Invocation),
+    links: &[(usize, usize, usize)],
+    points: &[Vertex],
+    id: u32,
+    position: Option<usize>,
+) -> Result<(Vec<Vertex>, Vec<Vec<u32>>), String> {
+    let p = hs.program();
+    for slot in hs_inv.inputs.iter_mut() {
+        *slot = [0; 4];
+    }
+    let stride = hs_inv.vertex_stride;
+    for (n, v) in points.iter().enumerate() {
+        for &(register, component, index) in links {
+            if let Some(slot) = hs_inv.inputs.get_mut(n * stride + register) {
+                slot[component] = v.values.get(index).copied().unwrap_or(0.0).to_bits();
+            }
+        }
+    }
+    hs_inv.primitive_id = id;
+    // The control point phase, once per output control point (none: the
+    // input points pass through).
+    let count = if p.output_control_points == 0 { points.len() } else { p.output_control_points as usize };
+    let registers = hs.outputs.iter().map(|o| o.register as usize + 1).max().unwrap_or(0);
+    let mut control_points = vec![[0u32; 4]; count * registers];
+    hs_inv.keep_outputs = false;
+    let phase = p.phases.iter().find(|ph| ph.kind == dxbc::op::HS_CONTROL_POINT_PHASE).copied();
+    for i in 0..count {
+        let out = &mut control_points[i * registers..(i + 1) * registers];
+        match phase {
+            Some(phase) => {
+                hs_inv.control_point = i as u32;
+                dxbc::resume(hs, hs_inv, hs_binds, phase.start as usize, true, &mut [])?;
+                for (r, slot) in out.iter_mut().enumerate() {
+                    *slot = hs_inv.outputs.get(r).copied().unwrap_or_default();
+                }
+            }
+            None => {
+                for (r, slot) in out.iter_mut().enumerate() {
+                    *slot = hs_inv.inputs.get(i * stride + r).copied().unwrap_or_default();
+                }
+            }
+        }
+    }
+    // The fork and join phases (each instance) write the patch constants.
+    hs_inv.control_points.clone_from(&control_points);
+    hs_inv.control_point_stride = registers;
+    for o in hs_inv.outputs.iter_mut() {
+        *o = [0; 4];
+    }
+    hs_inv.keep_outputs = true;
+    for phase in p.phases.iter().filter(|ph| ph.kind != dxbc::op::HS_CONTROL_POINT_PHASE) {
+        for instance in 0..phase.instances.max(1) {
+            hs_inv.instance = instance;
+            dxbc::resume(hs, hs_inv, hs_binds, phase.start as usize, true, &mut [])?;
+        }
+    }
+    hs_inv.keep_outputs = false;
+    let patch = hs_inv.outputs.clone();
+    let domain = if p.domain != 0 { p.domain } else { ds.program().domain };
+    let t = tessellator::tessellate(domain, p.partitioning, p.output_primitive, &tess_factors(hs, &patch), p.max_tess_factor);
+    // The domain shader per point: the control points and patch
+    // constants by register.
+    let ds_stride = ds_inv.vertex_stride;
+    for slot in ds_inv.inputs.iter_mut() {
+        *slot = [0; 4];
+    }
+    for n in 0..count {
+        for r in 0..registers.min(ds_stride) {
+            if let Some(slot) = ds_inv.inputs.get_mut(n * ds_stride + r) {
+                *slot = control_points[n * registers + r];
+            }
+        }
+    }
+    for (r, slot) in ds_inv.patch.iter_mut().enumerate() {
+        *slot = patch.get(r).copied().unwrap_or_default();
+    }
+    ds_inv.primitive_id = id;
+    let mut vertices = Vec::with_capacity(t.points.len());
+    for point in &t.points {
+        ds_inv.domain = *point;
+        dxbc::execute(ds, ds_inv, ds_binds)?;
+        vertices.push(to_vertex(&ds_inv.outputs, position));
+    }
+    Ok((vertices, t.primitives))
+}
+
+/// Stream output: each primitive of a stream the declaration writes, its
+/// vertices one after another into the stream's buffers at their filled
+/// size. A primitive that does not fit in every one of its stream's
+/// buffers is not written, and that stream writes nothing more in this
+/// draw (the buffers overflowed).
+fn stream_out(so: &StreamOutput, signature: &[dxbc::SignatureElement], buffers: &mut [Option<Resource>], primitives: &[(Primitive, u32, u32)]) {
+    let mut overflowed = [false; 4];
+    for (primitive, _, stream) in primitives {
+        let stream = *stream;
+        if overflowed.get(stream as usize).copied().unwrap_or(true) {
+            continue;
+        }
+        let vertices = corners(primitive);
+        let slots: Vec<u32> = (0..4u32).filter(|&slot| so.entries.iter().any(|e| e.stream == stream && e.slot == slot)).collect();
+        if slots.is_empty() {
+            continue;
+        }
+        let fits = slots.iter().all(|&slot| match buffers.get(slot as usize).and_then(Option::as_ref) {
+            Some(Resource { data: Data::Buffer(bytes), filled, .. }) => {
+                *filled as usize + vertices.len() * so.stride(slot) as usize <= bytes.len()
+            }
+            _ => true,
+        });
+        if !fits {
+            overflowed[stream as usize] = true;
+            continue;
+        }
+        for v in &vertices {
+            for &slot in &slots {
+                let stride = so.stride(slot);
+                let Some(Some(resource)) = buffers.get_mut(slot as usize) else { continue };
+                let base = resource.filled as usize;
+                let Data::Buffer(bytes) = &mut resource.data else { continue };
+                let mut at = base;
+                for entry in so.entries.iter().filter(|e| e.stream == stream && e.slot == slot) {
+                    let register = entry.name.as_ref().and_then(|name| {
+                        signature.iter().find(|o| is(&o.name, name) && o.semantic_index == entry.index && o.stream == stream).map(|o| o.register as usize)
+                    });
+                    for c in 0..entry.count as usize {
+                        if let Some(register) = register {
+                            let value = v.values.get(register * 4 + entry.start as usize + c).copied().unwrap_or(0.0);
+                            if let Some(b) = bytes.get_mut(at..at + 4) {
+                                b.copy_from_slice(&value.to_bits().to_le_bytes());
+                            }
+                        }
+                        at += 4;
+                    }
+                }
+                resource.filled = (base + stride as usize) as u32;
+            }
+        }
+    }
+}
+
 /// Run a draw call.
 pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: DrawCall) -> Result<(), String> {
     let Some(vs) = pipeline.vs.shader.clone() else { return Ok(()) };
+    // Tessellation: a hull and a domain shader, and a patch list drawn
+    // (a patch list without them draws nothing).
+    let points_per_patch = if (33..=64).contains(&pipeline.topology) { (pipeline.topology - 32) as usize } else { 0 };
+    let hs = pipeline.hs.shader.clone().filter(|s| s.stage == dxbc::Stage::Hull);
+    let ds = pipeline.ds.shader.clone().filter(|s| s.stage == dxbc::Stage::Domain);
+    let tessellation = match (hs, ds) {
+        (Some(hs), Some(ds)) if points_per_patch > 0 => Some((hs, ds)),
+        _ => None,
+    };
+    if points_per_patch > 0 && tessellation.is_none() {
+        return Ok(());
+    }
     let gs = pipeline.gs.shader.clone().filter(|s| s.stage == dxbc::Stage::Geometry);
     let ps = pipeline.ps.shader.clone();
     let list = indices(resources, pipeline, call);
@@ -925,24 +1444,46 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
         DrawCall::Vertices(_, _, n, first) | DrawCall::Indexed(_, _, _, n, first) => (n, first),
     };
     let (triangles, lines, points) = primitives(pipeline.topology, &list);
-    let gs_primitives = gs.as_ref().map(|gs| gs_inputs(gs.input_primitive(), pipeline.topology, &list));
-    let nothing = match &gs_primitives {
-        Some(inputs) => inputs.is_empty(),
-        None => triangles.is_empty() && lines.is_empty() && points.is_empty(),
+    let patches: Vec<Vec<usize>> = if points_per_patch > 0 {
+        (0..list.len() / points_per_patch)
+            .map(|i| (i * points_per_patch..(i + 1) * points_per_patch).collect::<Vec<usize>>())
+            .filter(|p| p.iter().all(|&i| list[i] != u32::MAX))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let gs_primitives = gs.as_ref().filter(|_| tessellation.is_none()).map(|gs| gs_inputs(gs.input_primitive(), pipeline.topology, &list));
+    let nothing = if tessellation.is_some() {
+        patches.is_empty()
+    } else {
+        match &gs_primitives {
+            Some(inputs) => inputs.is_empty(),
+            None => triangles.is_empty() && lines.is_empty() && points.is_empty(),
+        }
     };
     if nothing {
         return Ok(());
     }
-    let position_of = |shader: &Shader| shader.outputs.iter().find(|o| o.system_value == 1 || is(&o.name, "SV_Position")).map(|o| o.register as usize);
-    // The stage the rasterizer takes vertices from: the geometry shader's
-    // emits when there is one, else the vertex shader's outputs.
-    let last: &Shader = gs.as_deref().unwrap_or(&vs);
-    let vs_position = position_of(&vs);
-    let position_register = position_of(last);
-    let gs_links = gs.as_deref().map(|gs| link_gs(&vs, gs)).unwrap_or_default();
+    // Stream output's buffers, and the stream the rasterizer draws.
+    let so = pipeline.stream_output.clone();
+    let rasterized = so.as_ref().map_or(0, |s| s.rasterized);
+    let position_of = |shader: &Shader, stream: u32| {
+        let is_position = |o: &&dxbc::SignatureElement| o.system_value == 1 || is(&o.name, "SV_Position");
+        shader.outputs.iter().filter(is_position).find(|o| o.stream == stream).or_else(|| shader.outputs.iter().find(is_position)).map(|o| o.register as usize)
+    };
+    // The stages before the rasterizer: vertex, hull and domain,
+    // geometry; the rasterizer takes the last one's vertices.
+    let before_gs: &Shader = tessellation.as_ref().map(|(_, ds)| ds.as_ref()).unwrap_or(&vs);
+    let last: &Shader = gs.as_deref().unwrap_or(before_gs);
+    let vs_position = position_of(&vs, 0);
+    let ds_position = tessellation.as_ref().and_then(|(_, ds)| position_of(ds, 0));
+    let gs_position = |stream: u32| gs.as_deref().and_then(|gs| position_of(gs, stream));
+    let hs_links = tessellation.as_ref().map(|(hs, _)| link_gs(&vs, hs)).unwrap_or_default();
+    let gs_links = gs.as_deref().map(|gs| link_gs(before_gs, gs)).unwrap_or_default();
     let (links, flat, linear) = ps.as_deref().map(|ps| link(last, ps)).unwrap_or_default();
 
-    // The targets, taken out of the resources while they are drawn into.
+    // The targets, taken out of the resources while they are drawn into;
+    // the pixel shader's UAVs and stream output's buffers likewise.
     let mut targets: Vec<(usize, Target)> = Vec::new();
     for (i, view) in pipeline.render_targets.iter().enumerate() {
         if let Some(target) = view.as_ref().and_then(|v| Target::take(resources, v)) {
@@ -951,6 +1492,17 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
     }
     let mut depth = pipeline.depth_stencil.as_ref().and_then(|v| Target::take(resources, v));
     let size = targets.first().map(|t| t.1.size()).or_else(|| depth.as_ref().map(Target::size)).unwrap_or((0, 0));
+    let ps_uavs = core::cell::RefCell::new(take_uavs(resources, &pipeline.ps_uavs));
+    let no_uavs = core::cell::RefCell::new(Vec::new());
+    let mut so_buffers: Vec<Option<Resource>> = pipeline
+        .so_targets
+        .iter()
+        .map(|t| {
+            let id = (*t)?;
+            so.as_ref()?;
+            Some(core::mem::replace(resources.get_mut(&id)?, Resource::new_buffer(Vec::new(), 0, 0)))
+        })
+        .collect();
 
     let result = (|| -> Result<(), String> {
         let mut setup = Setup::new(Convention::Direct3D, size.0, size.1);
@@ -974,13 +1526,15 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
         setup.flat = flat.clone();
         setup.linear = linear.clone();
 
-        let ds = pipeline.depth_state;
+        let ds_state = pipeline.depth_state;
         let reference = pipeline.stencil_ref as u8;
         let early_depth = ps.as_ref().is_none_or(|ps| !ps.writes_depth() && !ps.uses_discard());
         let mut ps_invocation = ps.as_ref().map(|ps| Invocation::new(ps));
-        let vs_binds = Binds::new(resources, &pipeline.vs);
-        let gs_binds = Binds::new(resources, &pipeline.gs);
-        let ps_binds = Binds::new(resources, &pipeline.ps);
+        let vs_binds = Binds::new(resources, &pipeline.vs, &no_uavs);
+        let hs_binds = Binds::new(resources, &pipeline.hs, &no_uavs);
+        let ds_binds = Binds::new(resources, &pipeline.ds, &no_uavs);
+        let gs_binds = Binds::new(resources, &pipeline.gs, &no_uavs);
+        let ps_binds = Binds::new(resources, &pipeline.ps, &ps_uavs);
         // A pixel shader taking derivatives runs for the pixel's
         // neighbours in its quad first (helpers, see `dxbc`).
         let derivatives = ps.as_ref().is_some_and(|ps| ps.uses_derivatives());
@@ -994,21 +1548,21 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
             let Some(target) = depth.as_mut() else { return true };
             let format = target.format;
             let Some(texel) = target.texel(x, y) else { return true };
-            let ops = if front { ds.front } else { ds.back };
+            let ops = if front { ds_state.front } else { ds_state.back };
             let mut passed = true;
             let stored_stencil = format::read_stencil(format, texel);
-            let stencil_passed = !ds.stencil || comparison(ops.func).test((reference & ds.read_mask) as f32, (stored_stencil & ds.read_mask) as f32);
-            let depth_passed = !ds.depth || comparison(ds.depth_func).test(z.clamp(0.0, 1.0), format::read_depth(format, texel));
-            if ds.stencil && write {
+            let stencil_passed = !ds_state.stencil || comparison(ops.func).test((reference & ds_state.read_mask) as f32, (stored_stencil & ds_state.read_mask) as f32);
+            let depth_passed = !ds_state.depth || comparison(ds_state.depth_func).test(z.clamp(0.0, 1.0), format::read_depth(format, texel));
+            if ds_state.stencil && write {
                 let op = if !stencil_passed { ops.fail } else if !depth_passed { ops.depth_fail } else { ops.pass };
                 let new = stencil_op(op, stored_stencil, reference);
-                let merged = (stored_stencil & !ds.write_mask) | (new & ds.write_mask);
+                let merged = (stored_stencil & !ds_state.write_mask) | (new & ds_state.write_mask);
                 format::write_stencil(format, merged, texel);
             }
             if !stencil_passed || !depth_passed {
                 passed = false;
             }
-            if passed && write && ds.depth && ds.depth_write && !read_only_depth {
+            if passed && write && ds_state.depth && ds_state.depth_write && !read_only_depth {
                 format::write_depth(format, z.clamp(0.0, 1.0), texel);
             }
             passed
@@ -1077,6 +1631,8 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
             }
         };
 
+        let mut gs_invocation = gs.as_deref().map(Invocation::new);
+        let mut tess_invocations = tessellation.as_ref().map(|(hs, ds)| (Invocation::new(hs), Invocation::new(ds)));
         for instance in 0..instances.max(1) {
             let instance_id = first_instance + instance;
             let mut cache: HashMap<u32, Vertex> = HashMap::new();
@@ -1090,55 +1646,54 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
                 cache.insert(id, v.clone());
                 Ok(v)
             };
-            let mut assembled: Vec<(Primitive, u32)> = Vec::new();
-            match (gs.as_deref(), &gs_primitives) {
-                (Some(gs), Some(inputs)) => {
-                    let mut gs_invocation = Invocation::new(gs);
+            // Primitives, their IDs and streams.
+            let mut assembled: Vec<(Primitive, u32, u32)> = Vec::new();
+            match (&tessellation, &gs_primitives) {
+                (Some((hs, ds)), _) => {
+                    let Some((hs_inv, ds_inv)) = tess_invocations.as_mut() else { return Ok(()) };
+                    for patch in &patches {
+                        let points = patch.iter().map(|&p| vertex(p)).collect::<Result<Vec<Vertex>, String>>()?;
+                        let (domain, joined) = tessellate_patch((&**hs, &**ds), (&hs_binds, &ds_binds), (hs_inv, ds_inv), &hs_links, &points, primitive_id, ds_position)?;
+                        for indices in &joined {
+                            let vertices: Vec<Vertex> = indices.iter().filter_map(|&i| domain.get(i as usize).cloned()).collect();
+                            match (gs.as_deref(), gs_invocation.as_mut()) {
+                                (Some(gs), Some(inv)) => geometry(gs, inv, &gs_binds, &gs_links, &vertices, primitive_id, &gs_position, &mut assembled)?,
+                                _ => assembled.extend(primitive_of(&vertices).map(|p| (p, primitive_id, 0))),
+                            }
+                        }
+                        primitive_id += 1;
+                    }
+                }
+                (None, Some(inputs)) => {
+                    let (Some(gs), Some(inv)) = (gs.as_deref(), gs_invocation.as_mut()) else { return Ok(()) };
                     for input in inputs {
                         let vertices = input.iter().map(|&p| vertex(p)).collect::<Result<Vec<Vertex>, String>>()?;
-                        for slot in gs_invocation.inputs.iter_mut() {
-                            *slot = [0; 4];
-                        }
-                        let stride = gs_invocation.vertex_stride;
-                        for (n, v) in vertices.iter().enumerate() {
-                            for &(register, component, index) in &gs_links {
-                                if let Some(slot) = gs_invocation.inputs.get_mut(n * stride + register) {
-                                    slot[component] = v.values.get(index).copied().unwrap_or(0.0).to_bits();
-                                }
-                            }
-                        }
-                        gs_invocation.primitive_id = primitive_id;
-                        dxbc::execute(gs, &mut gs_invocation, &gs_binds)?;
-                        let emitted = core::mem::take(&mut gs_invocation.emitted);
-                        let mut strip: Vec<Vertex> = Vec::new();
-                        for item in emitted.into_iter().chain(core::iter::once(None)) {
-                            match item {
-                                Some(outputs) => strip.push(to_vertex(&outputs, position_register)),
-                                None => {
-                                    strip_primitives(gs.output_topology(), &strip, primitive_id, &mut assembled);
-                                    strip.clear();
-                                }
-                            }
-                        }
+                        geometry(gs, inv, &gs_binds, &gs_links, &vertices, primitive_id, &gs_position, &mut assembled)?;
                         primitive_id += 1;
                     }
                 }
                 _ => {
                     for t in &triangles {
-                        assembled.push((Primitive::Triangle([vertex(t[0])?, vertex(t[1])?, vertex(t[2])?]), primitive_id));
+                        assembled.push((Primitive::Triangle([vertex(t[0])?, vertex(t[1])?, vertex(t[2])?]), primitive_id, 0));
                         primitive_id += 1;
                     }
                     for l in &lines {
-                        assembled.push((Primitive::Line([vertex(l[0])?, vertex(l[1])?]), primitive_id));
+                        assembled.push((Primitive::Line([vertex(l[0])?, vertex(l[1])?]), primitive_id, 0));
                         primitive_id += 1;
                     }
                     for &p in &points {
-                        assembled.push((Primitive::Point(vertex(p)?), primitive_id));
+                        assembled.push((Primitive::Point(vertex(p)?), primitive_id, 0));
                         primitive_id += 1;
                     }
                 }
             }
-            for (primitive, id) in &assembled {
+            if let Some(so) = so.as_deref() {
+                stream_out(so, &last.outputs, &mut so_buffers, &assembled);
+            }
+            for (primitive, id, stream) in &assembled {
+                if *stream != rasterized {
+                    continue;
+                }
                 let id = *id;
                 match primitive {
                     Primitive::Triangle(t) => {
@@ -1163,6 +1718,79 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
     if let Some(depth) = depth {
         depth.put_back(resources);
     }
+    put_back(resources, ps_uavs.into_inner());
+    for (target, buffer) in pipeline.so_targets.iter().zip(so_buffers) {
+        if let (Some(id), Some(buffer)) = (target, buffer) {
+            if let Some(slot) = resources.get_mut(id) {
+                *slot = buffer;
+            }
+        }
+    }
+    result
+}
+
+/// Run a compute shader over `groups` thread groups (Dispatch). A
+/// group's threads run one after another; at a barrier each stops and
+/// the next one runs, until all of them reached it, so group-shared
+/// memory and the UAVs see every write before it.
+pub fn dispatch(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, groups: [u32; 3]) -> Result<(), String> {
+    let Some(cs) = pipeline.cs.shader.clone().filter(|s| s.stage == dxbc::Stage::Compute) else { return Ok(()) };
+    let p = cs.program();
+    let size = p.thread_group.map(|n| n.max(1));
+    let threads = (size[0] * size[1] * size[2]) as usize;
+    if threads > 1024 {
+        return Err(format!("Dispatch: {threads} threads in a group"));
+    }
+    let total = u64::from(groups[0]) * u64::from(groups[1]) * u64::from(groups[2]);
+    if total == 0 {
+        return Ok(());
+    }
+    if total * threads as u64 > 1 << 26 {
+        return Err(format!("Dispatch: {total} groups of {threads} threads"));
+    }
+    let uavs = core::cell::RefCell::new(take_uavs(resources, &pipeline.cs_uavs));
+    let result = (|| -> Result<(), String> {
+        let binds = Binds::new(resources, &pipeline.cs, &uavs);
+        let mut invocations: Vec<Invocation> = (0..threads).map(|_| Invocation::new(&cs)).collect();
+        let mut at: Vec<Option<usize>> = vec![None; threads];
+        for gz in 0..groups[2] {
+            for gy in 0..groups[1] {
+                for gx in 0..groups[0] {
+                    let mut shared: Vec<Vec<u32>> = p.shared.iter().map(|s| vec![0; s.2 as usize]).collect();
+                    for (t, inv) in invocations.iter_mut().enumerate() {
+                        let t32 = t as u32;
+                        let local = [t32 % size[0], (t32 / size[0]) % size[1], t32 / (size[0] * size[1])];
+                        let group = [gx, gy, gz];
+                        inv.group = group;
+                        inv.group_thread = local;
+                        inv.thread = core::array::from_fn(|i| group[i] * size[i] + local[i]);
+                        inv.group_index = t32;
+                        at[t] = Some(0);
+                    }
+                    let mut fresh = true;
+                    loop {
+                        let mut waiting = false;
+                        for (t, inv) in invocations.iter_mut().enumerate() {
+                            let Some(pc) = at[t] else { continue };
+                            match dxbc::resume(&cs, inv, &binds, pc, fresh, &mut shared)? {
+                                dxbc::Run::Done => at[t] = None,
+                                dxbc::Run::Barrier(next) => {
+                                    at[t] = Some(next);
+                                    waiting = true;
+                                }
+                            }
+                        }
+                        fresh = false;
+                        if !waiting {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    })();
+    put_back(resources, uavs.into_inner());
     result
 }
 
@@ -1203,6 +1831,60 @@ pub fn clear_depth_stencil(resources: &mut HashMap<u32, Resource>, view: &View, 
                 }
                 if flags & 2 != 0 {
                     format::write_stencil(format, stencil, chunk);
+                }
+            }
+        }
+    }
+}
+
+/// ClearUnorderedAccessViewUint (`values` as integers) and ...Float (as
+/// floats' bits): every element of the view; a raw or structured
+/// buffer's dwords take the first value.
+pub fn clear_uav(resources: &mut HashMap<u32, Resource>, view: &View, values: [u32; 4], float: bool) {
+    let Some(resource) = resources.get_mut(&view.resource) else { return };
+    let stride = resource.stride;
+    let element = |format: u32| -> Vec<u8> {
+        let mut texel = vec![0u8; format::size(format).unwrap_or(4) as usize];
+        if float {
+            format::write_f32(format, values.map(f32::from_bits), &mut texel);
+        } else {
+            format::write_raw(format, values, &mut texel);
+        }
+        texel
+    };
+    match &mut resource.data {
+        Data::Buffer(bytes) => {
+            let structured = view.flags & 1 != 0 || stride != 0 || format::size(view.format).is_none();
+            let size = if structured { 4 } else { format::size(view.format).unwrap_or(4) as usize };
+            let base = if structured { view.first_element as usize * if stride != 0 && view.flags & 1 == 0 { stride as usize } else { 4 } } else { view.first_element as usize * size };
+            let length = if view.elements == 0 {
+                bytes.len().saturating_sub(base)
+            } else if structured {
+                view.elements as usize * if stride != 0 && view.flags & 1 == 0 { stride as usize } else { 4 }
+            } else {
+                view.elements as usize * size
+            };
+            let texel = if structured { values[0].to_le_bytes().to_vec() } else { element(view.format) };
+            let end = (base + length).min(bytes.len());
+            if let Some(range) = bytes.get_mut(base..end) {
+                for chunk in range.chunks_exact_mut(texel.len()) {
+                    chunk.copy_from_slice(&texel);
+                }
+            }
+        }
+        Data::Texture(texture) => {
+            if texture.is_compressed() {
+                return;
+            }
+            let texel = element(view.format_of(texture));
+            let mip = view.first_mip.min(texture.mips.max(1) - 1);
+            let slices = if view.dimension == 8 { 1 } else { view.slices.max(1) };
+            for slice in view.first_slice..(view.first_slice + slices).min(texture.array) {
+                let index = texture.subresource(mip, slice);
+                if let Some(data) = texture.data.get_mut(index) {
+                    for chunk in data.chunks_exact_mut(texel.len()) {
+                        chunk.copy_from_slice(&texel);
+                    }
                 }
             }
         }

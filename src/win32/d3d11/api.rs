@@ -25,7 +25,7 @@ use super::dxbc::Shader;
 use super::format;
 use super::pipeline::{
     self, BlendState, ConstantBuffer, Data, DepthStencilState, DrawCall, InputElement, Pipeline, RasterizerState, Resource, Sampler,
-    StencilOps, Texture, VertexBuffer, View,
+    SoEntry, StencilOps, StreamOutput, Texture, VertexBuffer, View,
 };
 use crate::kernel::pe::ImportName;
 use crate::win32::{raster, ApiContext, ApiOutcome, GuestMemory};
@@ -59,7 +59,8 @@ enum Object {
     Resource { kind: Kind, id: u32, desc: Vec<u8> },
     View { kind: Kind, view: View, resource: u32, desc: Vec<u8> },
     InputLayout(Rc<Vec<InputElement>>),
-    Shader(Kind, Option<Rc<Shader>>),
+    /// A shader, and a geometry shader's stream output.
+    Shader(Kind, Option<Rc<Shader>>, Option<Rc<StreamOutput>>),
     Blend(BlendState, Vec<u8>),
     DepthStencil(DepthStencilState, Vec<u8>),
     Rasterizer(RasterizerState, Vec<u8>),
@@ -78,7 +79,7 @@ impl Object {
             Object::DxgiDevice { .. } => Kind::DxgiDevice,
             Object::Context { .. } => Kind::Context,
             Object::SwapChain(_) => Kind::SwapChain,
-            Object::Resource { kind, .. } | Object::View { kind, .. } | Object::Shader(kind, _) => *kind,
+            Object::Resource { kind, .. } | Object::View { kind, .. } | Object::Shader(kind, ..) => *kind,
             Object::InputLayout(_) => Kind::InputLayout,
             Object::Blend(..) => Kind::BlendState,
             Object::DepthStencil(..) => Kind::DepthStencilState,
@@ -418,6 +419,7 @@ fn read_sampler(memory: &mut dyn GuestMemory, at: u32) -> (Sampler, Vec<u8>) {
         border: [f(28), f(32), f(36), f(40)],
         min_lod: f(44),
         max_lod: f(48),
+        max_anisotropy: le32(&desc, 20).clamp(1, 16),
     };
     (sampler, desc)
 }
@@ -748,6 +750,8 @@ fn create_texture(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, de
         misc: le32(&desc, rest + 12),
         stride: 0,
         samples,
+        filled: 0,
+        counter: 0,
     };
     let id = new_resource(ctx, resource);
     let va = new_object(ctx, memory, Object::Resource { kind, id, desc });
@@ -782,8 +786,12 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
             (Kind::ShaderResourceView, Kind::Texture1D) => if array > 1 { 3 } else { 2 },
             (Kind::ShaderResourceView, Kind::Texture2D) => if array > 1 { 5 } else { 4 },
             (Kind::ShaderResourceView, _) => 8,
+            // DSV's numbering has no buffer (1D is 1); RTV's and UAV's
+            // follow SRV's.
+            (Kind::DepthStencilView, Kind::Texture1D) => if array > 1 { 2 } else { 1 },
+            (Kind::DepthStencilView, _) => if array > 1 { 4 } else { 3 },
             (_, Kind::Texture1D) => if array > 1 { 3 } else { 2 },
-            (_, Kind::Texture2D) => if array > 1 { 4 } else { 3 },
+            (_, Kind::Texture2D) => if array > 1 { 5 } else { 4 },
             _ => 8,
         };
         view = View { resource: id, format: texture_format, dimension, first_mip: 0, mips: if kind == Kind::ShaderResourceView { mips } else { 1 }, first_slice: 0, slices: array, ..view };
@@ -806,8 +814,11 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
                 view.elements = field(1);
             }
             (Kind::ShaderResourceView, 11) => {
+                // BUFFEREX: first element, count, flags (1 raw).
                 view.first_element = field(0);
                 view.elements = field(1);
+                view.flags = field(2);
+                view.dimension = 1;
             }
             (Kind::ShaderResourceView, 2 | 4 | 8 | 9) => {
                 view.first_mip = field(0);
@@ -851,11 +862,16 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
                     view.slices = field(1);
                 } else if d == texture3d {
                     view.first_mip = field(0);
-                    view.first_slice = 0;
+                    // A UAV's first W slice and count.
+                    view.first_slice = if kind == Kind::UnorderedAccessView { field(1) } else { 0 };
                     view.slices = 1;
                 } else {
                     view.first_element = field(0);
                     view.elements = field(1);
+                    // A buffer UAV's flags: 1 raw, 2 append, 4 counter.
+                    if kind == Kind::UnorderedAccessView {
+                        view.flags = field(2);
+                    }
                 }
                 view.mips = 1;
             }
@@ -865,11 +881,33 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
         }
     }
     // Dimensions in the pipeline's numbering (SRV's): RTV/DSV texture 2D
-    // views sample like SRV TEXTURE2D.
-    if kind != Kind::ShaderResourceView {
+    // views sample like SRV TEXTURE2D; a UAV keeps its kind (buffer, 1D,
+    // 1D array, 2D, 2D array, 3D).
+    if kind == Kind::UnorderedAccessView {
+        view.dimension = match (desc_at, view.dimension, resource_kind) {
+            (0, _, Kind::Buffer) => 1,
+            (0, _, Kind::Texture1D) => if array > 1 { 3 } else { 2 },
+            (0, _, Kind::Texture2D) => if array > 1 { 5 } else { 4 },
+            (0, _, _) => 8,
+            (_, 1, _) => 1,
+            (_, 2, _) => 2,
+            (_, 3, _) => 3,
+            (_, 5, _) => 5,
+            (_, 8, _) => 8,
+            _ => 4,
+        };
+        if view.dimension == 1 && view.elements == 0 {
+            // The whole buffer, in elements of its stride or format.
+            let stride = {
+                let shared = ctx.shared.borrow();
+                shared.d3d11.resources.get(&id).map_or(0, |r| r.stride)
+            };
+            let size = if stride != 0 { stride } else { format::size(view.format).unwrap_or(4) };
+            view.elements = buffer_len / size.max(1);
+        }
+    } else if kind != Kind::ShaderResourceView {
         view.dimension = 4;
     }
-    let _ = buffer_len;
     if out == 0 {
         return S_FALSE;
     }
@@ -880,26 +918,67 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
 }
 
 fn create_shader(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, code: u32, length: u32, out: u32) -> u64 {
-    let bytecode = bytes(memory, code, length.min(16 << 20) as usize);
-    let shader = match Shader::parse(&bytecode) {
-        Ok(shader) => Some(Rc::new(shader)),
-        Err(error) => {
-            if trace() || matches!(kind, Kind::VertexShader | Kind::PixelShader | Kind::GeometryShader) {
+    create_shader_with(ctx, memory, kind, code, length, out, None)
+}
+
+fn create_shader_with(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    kind: Kind,
+    code: u32,
+    length: u32,
+    out: u32,
+    stream_output: Option<Rc<StreamOutput>>,
+) -> u64 {
+    // Stream output without a geometry shader: the vertex shader's
+    // outputs are written as they are.
+    let shader = if code == 0 && stream_output.is_some() {
+        None
+    } else {
+        let bytecode = bytes(memory, code, length.min(16 << 20) as usize);
+        match Shader::parse(&bytecode) {
+            Ok(shader) => Some(Rc::new(shader)),
+            Err(error) => {
                 eprintln!("[d3d] Create{kind:?}: {error}");
-            }
-            if matches!(kind, Kind::VertexShader | Kind::PixelShader | Kind::GeometryShader) {
                 put_ptr(memory, out, 0);
                 return E_INVALIDARG;
             }
-            None
         }
     };
     if out == 0 {
         return S_FALSE;
     }
-    let va = new_object(ctx, memory, Object::Shader(kind, shader));
+    let va = new_object(ctx, memory, Object::Shader(kind, shader, stream_output));
     put_ptr(memory, out, va);
     S_OK
+}
+
+/// A stream output declaration (D3D11_SO_DECLARATION_ENTRY: the stream,
+/// the semantic's name (a pointer), its index, then the first component,
+/// the count and the buffer as bytes), the buffers' strides and the
+/// rasterized stream.
+fn read_stream_output(memory: &mut dyn GuestMemory, entries: u32, count: u32, strides: u32, stride_count: u32, rasterized: u32) -> StreamOutput {
+    let size = ptr(memory);
+    let entry_size = 8 + 2 * size;
+    let mut so = StreamOutput { rasterized, ..StreamOutput::default() };
+    for i in 0..count.min(64) {
+        let at = entries + i * entry_size;
+        let name_at = get_ptr(memory, at + size);
+        let name = (name_at != 0).then(|| cstr(memory, name_at)).filter(|n| !n.eq_ignore_ascii_case("$SKIP") && !n.starts_with('$'));
+        let packed = bytes(memory, at + 2 * size + 4, 3);
+        so.entries.push(SoEntry {
+            stream: u32_at(memory, at),
+            name,
+            index: u32_at(memory, at + 2 * size),
+            start: u32::from(packed[0]),
+            count: u32::from(packed[1]),
+            slot: u32::from(packed[2]),
+        });
+    }
+    for i in 0..stride_count.min(4) {
+        so.strides[i as usize] = u32_at(memory, strides + 4 * i);
+    }
+    so
 }
 
 fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
@@ -931,6 +1010,8 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
                 misc: le32(&desc, 16),
                 stride: le32(&desc, 20),
                 samples: 1,
+                filled: 0,
+                counter: 0,
             };
             let id = new_resource(ctx, resource);
             let va = new_object(ctx, memory, Object::Resource { kind: Kind::Buffer, id, desc });
@@ -974,7 +1055,12 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
         "CreateVertexShader" => create_shader(ctx, memory, Kind::VertexShader, p(1), p(2), p(4)),
         "CreatePixelShader" => create_shader(ctx, memory, Kind::PixelShader, p(1), p(2), p(4)),
         "CreateGeometryShader" => create_shader(ctx, memory, Kind::GeometryShader, p(1), p(2), p(4)),
-        "CreateGeometryShaderWithStreamOutput" => create_shader(ctx, memory, Kind::GeometryShader, p(1), p(2), p(9)),
+        "CreateGeometryShaderWithStreamOutput" => {
+            // (bytecode, length, declaration, entries, strides, count,
+            // rasterized stream, class linkage, &shader)
+            let so = read_stream_output(memory, p(3), p(4), p(5), p(6), p(7));
+            create_shader_with(ctx, memory, Kind::GeometryShader, p(1), p(2), p(9), Some(Rc::new(so)))
+        }
         "CreateHullShader" => create_shader(ctx, memory, Kind::HullShader, p(1), p(2), p(4)),
         "CreateDomainShader" => create_shader(ctx, memory, Kind::DomainShader, p(1), p(2), p(4)),
         "CreateComputeShader" => create_shader(ctx, memory, Kind::ComputeShader, p(1), p(2), p(4)),
@@ -1133,20 +1219,7 @@ fn set_stage(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, metho
     // The vertex, geometry and pixel stages draw; the others are
     // remembered.
     let (start, count, at) = (p(1), p(2), p(3));
-    let slot: &'static str = match (stage_name, what) {
-        ("VS", "ConstantBuffers") => "VSConstantBuffers",
-        ("PS", "ConstantBuffers") => "PSConstantBuffers",
-        ("VS", "ShaderResources") => "VSShaderResources",
-        ("PS", "ShaderResources") => "PSShaderResources",
-        ("VS", "Samplers") => "VSSamplers",
-        ("PS", "Samplers") => "PSSamplers",
-        ("GS", "ConstantBuffers") => "GSConstantBuffers",
-        ("GS", "ShaderResources") => "GSShaderResources",
-        ("GS", "Samplers") => "GSSamplers",
-        ("HS", _) => "HS",
-        ("DS", _) => "DS",
-        _ => "CS",
-    };
+    let slot = bound_slot(method);
     let items = pointers(memory, at, count);
     for (i, &va) in items.iter().enumerate() {
         remember(ctx, context, slot, start + i as u32, va);
@@ -1164,12 +1237,7 @@ fn set_stage(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, metho
         })
         .collect();
     with_pipeline(ctx, context, |pl| {
-        let stage = match stage_name {
-            "VS" => &mut pl.vs,
-            "GS" => &mut pl.gs,
-            "PS" => &mut pl.ps,
-            _ => return,
-        };
+        let stage = stage_mut(pl, stage_name);
         for (i, item) in resolved.into_iter().enumerate() {
             let index = start as usize + i;
             let (cb, view, sampler) = item.unwrap_or((None, None, None));
@@ -1194,6 +1262,64 @@ fn set_stage(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, metho
             }
         }
     });
+}
+
+/// Where the Get* methods find what a Set* method bound: the method's
+/// stage and what it binds ("VSSetSamplers" and "VSGetSamplers":
+/// "VSSamplers").
+fn bound_slot(method: &str) -> &'static str {
+    const SLOTS: [&str; 18] = [
+        "VSConstantBuffers", "VSShaderResources", "VSSamplers", "HSConstantBuffers", "HSShaderResources", "HSSamplers",
+        "DSConstantBuffers", "DSShaderResources", "DSSamplers", "GSConstantBuffers", "GSShaderResources", "GSSamplers",
+        "PSConstantBuffers", "PSShaderResources", "PSSamplers", "CSConstantBuffers", "CSShaderResources", "CSSamplers",
+    ];
+    let (stage, what) = (method.get(..2).unwrap_or(""), method.get(5..).unwrap_or(""));
+    SLOTS.iter().copied().find(|s| s.starts_with(stage) && &s[2..] == what).unwrap_or("CSSamplers")
+}
+
+/// A pipeline stage by its two letters.
+fn stage_mut<'a>(pipeline: &'a mut Pipeline, stage: &str) -> &'a mut pipeline::Stage {
+    match stage {
+        "VS" => &mut pipeline.vs,
+        "HS" => &mut pipeline.hs,
+        "DS" => &mut pipeline.ds,
+        "GS" => &mut pipeline.gs,
+        "PS" => &mut pipeline.ps,
+        _ => &mut pipeline.cs,
+    }
+}
+
+/// UAVs bound from `start` (CSSetUnorderedAccessViews, the pixel stage's
+/// of OMSetRenderTargetsAndUnorderedAccessViews), their counters set
+/// from `counts` (-1: kept) for append and counter UAVs.
+#[allow(clippy::too_many_arguments)]
+fn set_uavs(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, slot: &'static str, start: u32, count: u32, at: u32, counts: u32) -> Vec<(usize, Option<View>)> {
+    let items = pointers(memory, at, count.min(64));
+    let mut views = Vec::new();
+    for (i, &va) in items.iter().enumerate() {
+        let index = start + i as u32;
+        remember(ctx, context, slot, index, va);
+        let view = view_of(ctx, va);
+        if let Some(view) = view {
+            let initial = if counts != 0 { u32_at(memory, counts + 4 * i as u32) } else { u32::MAX };
+            if initial != u32::MAX && view.flags & 6 != 0 {
+                if let Some(resource) = ctx.shared.borrow_mut().d3d11.resources.get_mut(&view.resource) {
+                    resource.counter = initial;
+                }
+            }
+        }
+        views.push((index as usize, view));
+    }
+    views
+}
+
+fn bind_uavs(list: &mut Vec<Option<View>>, views: Vec<(usize, Option<View>)>) {
+    for (index, view) in views {
+        if list.len() <= index {
+            list.resize(index + 1, None);
+        }
+        list[index] = view;
+    }
 }
 
 /// Draw and report a failure (a shader the interpreter can't run).
@@ -1424,18 +1550,15 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
                 _ => "CSShader",
             };
             remember(ctx, c, slot, 0, va);
-            let shader = match object(ctx, va) {
-                Some(Object::Shader(_, shader)) => shader,
-                _ => None,
+            let (shader, stream_output) = match object(ctx, va) {
+                Some(Object::Shader(_, shader, so)) => (shader, so),
+                _ => (None, None),
             };
-            if matches!(&method[..2], "HS" | "DS" | "CS") && va != 0 && trace() {
-                eprintln!("[d3d] {method}: hull, domain and compute shaders are not run");
-            }
-            with_pipeline(ctx, c, |pl| match &method[..2] {
-                "VS" => pl.vs.shader = shader,
-                "GS" => pl.gs.shader = shader,
-                "PS" => pl.ps.shader = shader,
-                _ => {}
+            with_pipeline(ctx, c, |pl| {
+                if &method[..2] == "GS" {
+                    pl.stream_output = stream_output;
+                }
+                stage_mut(pl, &method[..2]).shader = shader;
             });
             0
         }
@@ -1471,9 +1594,87 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             run_draw(ctx, c, call);
             0
         }
-        "DrawAuto" | "Dispatch" | "DispatchIndirect" => {
-            if trace() {
-                eprintln!("[d3d] {method}: not run");
+        "DrawAuto" => {
+            // As many vertices as stream output wrote into the buffer
+            // bound as vertex buffer 0.
+            let count = with_pipeline(ctx, c, |pl| pl.vertex_buffers[0]).flatten().map(|vb| {
+                let filled = ctx.shared.borrow().d3d11.resources.get(&vb.resource).map_or(0, |r| r.filled);
+                filled.saturating_sub(vb.offset) / vb.stride.max(1)
+            });
+            if let Some(count) = count {
+                run_draw(ctx, c, DrawCall::Vertices(count, 0, 1, 0));
+            }
+            0
+        }
+        "Dispatch" | "DispatchIndirect" => {
+            let groups = if method == "Dispatch" {
+                [p(1), p(2), p(3)]
+            } else {
+                let shared = ctx.shared.borrow();
+                let Some(buffer) = resource_id(ctx, p(1)).and_then(|id| shared.d3d11.resources.get(&id)).and_then(Resource::buffer) else { return 0 };
+                [0, 4, 8].map(|o| le32(buffer, p(2) as usize + o))
+            };
+            let mut shared = ctx.shared.borrow_mut();
+            let state = &mut shared.d3d11;
+            let Some(pipeline) = state.pipelines.get(&c).cloned() else { return 0 };
+            if let Err(error) = pipeline::dispatch(&mut state.resources, &pipeline, groups) {
+                eprintln!("[d3d] {method}: {error}");
+            }
+            0
+        }
+        "CSSetUnorderedAccessViews" => {
+            // (start, count, views, initial counts)
+            let views = set_uavs(ctx, memory, c, "CSUnorderedAccessViews", p(1), p(2), p(3), p(4));
+            with_pipeline(ctx, c, |pl| bind_uavs(&mut pl.cs_uavs, views));
+            0
+        }
+        "SOSetTargets" => {
+            // (count, buffers, offsets): an offset of -1 appends after
+            // what the buffer holds.
+            let (count, at, offsets) = (p(1).min(4), p(2), p(3));
+            let buffers = pointers(memory, at, count);
+            let mut targets = [None; 4];
+            for i in 0..4u32 {
+                let va = buffers.get(i as usize).copied().unwrap_or(0);
+                remember(ctx, c, "SOTargets", i, va);
+                let id = resource_id(ctx, va);
+                if let Some(id) = id {
+                    let offset = if offsets != 0 { u32_at(memory, offsets + 4 * i) } else { 0 };
+                    if offset != u32::MAX {
+                        if let Some(resource) = ctx.shared.borrow_mut().d3d11.resources.get_mut(&id) {
+                            resource.filled = offset;
+                        }
+                    }
+                }
+                targets[i as usize] = id;
+            }
+            with_pipeline(ctx, c, |pl| pl.so_targets = targets);
+            0
+        }
+        "SOGetTargets" => {
+            let size = ptr(memory);
+            for i in 0..p(1).min(4) {
+                let va = recalled(ctx, c, "SOTargets", i);
+                give(ctx, memory, p(2) + i * size, va);
+            }
+            0
+        }
+        "ClearUnorderedAccessViewUint" | "ClearUnorderedAccessViewFloat" => {
+            let Some(view) = view_of(ctx, p(1)) else { return 0 };
+            let values = [0, 4, 8, 12].map(|o| u32_at(memory, p(2) + o));
+            let mut shared = ctx.shared.borrow_mut();
+            pipeline::clear_uav(&mut shared.d3d11.resources, &view, values, method.ends_with("Float"));
+            0
+        }
+        "CopyStructureCount" => {
+            // (buffer, offset, UAV): the UAV's hidden counter.
+            let (Some(dst), Some(view)) = (resource_id(ctx, p(1)), view_of(ctx, p(3))) else { return 0 };
+            let mut shared = ctx.shared.borrow_mut();
+            let counter = shared.d3d11.resources.get(&view.resource).map_or(0, |r| r.counter);
+            if let Some(Data::Buffer(bytes)) = shared.d3d11.resources.get_mut(&dst).map(|r| &mut r.data) {
+                if let Some(b) = bytes.get_mut(p(2) as usize..p(2) as usize + 4) {
+                    b.copy_from_slice(&counter.to_le_bytes());
+                }
             }
             0
         }
@@ -1520,8 +1721,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             with_pipeline(ctx, c, |pl| pl.topology = p(1));
             0
         }
-        "Begin" | "End" | "SetPredication" | "SOSetTargets" | "ExecuteCommandList" | "Flush" | "SetResourceMinLOD"
-        | "CopyStructureCount" | "ClearUnorderedAccessViewUint" | "ClearUnorderedAccessViewFloat" | "CSSetUnorderedAccessViews" => 0,
+        "Begin" | "End" | "SetPredication" | "ExecuteCommandList" | "Flush" | "SetResourceMinLOD" => 0,
         "GetData" => {
             // Every query is done at once: events signalled, nothing
             // counted (an occlusion query: all samples passed).
@@ -1544,6 +1744,15 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
         }
         "OMSetRenderTargets" | "OMSetRenderTargetsAndUnorderedAccessViews" => {
             let count = p(1);
+            // (count, views, depth, UAV start, UAV count, UAVs, initial
+            // counts): the pixel shader's u# are the slots from start.
+            if method == "OMSetRenderTargetsAndUnorderedAccessViews" && p(5) != u32::MAX {
+                let views = set_uavs(ctx, memory, c, "PSUnorderedAccessViews", p(4), p(5), p(6), p(7));
+                with_pipeline(ctx, c, |pl| {
+                    pl.ps_uavs.clear();
+                    bind_uavs(&mut pl.ps_uavs, views);
+                });
+            }
             if count != u32::MAX {
                 let views = pointers(memory, p(2), count.min(8));
                 let dsv = p(3);
@@ -1682,27 +1891,14 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             0
         }
         "VSGetConstantBuffers" | "PSGetConstantBuffers" | "GSGetConstantBuffers" | "VSGetShaderResources" | "PSGetShaderResources"
-        | "GSGetShaderResources" | "VSGetSamplers" | "PSGetSamplers" | "GSGetSamplers" => {
-            let slot: &'static str = match method {
-                "VSGetConstantBuffers" => "VSConstantBuffers",
-                "PSGetConstantBuffers" => "PSConstantBuffers",
-                "GSGetConstantBuffers" => "GSConstantBuffers",
-                "VSGetShaderResources" => "VSShaderResources",
-                "PSGetShaderResources" => "PSShaderResources",
-                "GSGetShaderResources" => "GSShaderResources",
-                "VSGetSamplers" => "VSSamplers",
-                "PSGetSamplers" => "PSSamplers",
-                _ => "GSSamplers",
-            };
-            get_bound(ctx, memory, c, slot, p(1), p(2), p(3));
+        | "GSGetShaderResources" | "VSGetSamplers" | "PSGetSamplers" | "GSGetSamplers" | "HSGetConstantBuffers"
+        | "DSGetConstantBuffers" | "CSGetConstantBuffers" | "HSGetShaderResources" | "DSGetShaderResources"
+        | "CSGetShaderResources" | "HSGetSamplers" | "DSGetSamplers" | "CSGetSamplers" => {
+            get_bound(ctx, memory, c, bound_slot(method), p(1), p(2), p(3));
             0
         }
-        "HSGetConstantBuffers" | "DSGetConstantBuffers" | "CSGetConstantBuffers" | "HSGetShaderResources" | "DSGetShaderResources"
-        | "CSGetShaderResources" | "HSGetSamplers" | "DSGetSamplers" | "CSGetSamplers" | "CSGetUnorderedAccessViews" => {
-            let size = ptr(memory);
-            for i in 0..p(2).min(128) {
-                put_ptr(memory, p(3) + i * size, 0);
-            }
+        "CSGetUnorderedAccessViews" => {
+            get_bound(ctx, memory, c, "CSUnorderedAccessViews", p(1), p(2), p(3));
             0
         }
         "IAGetInputLayout" => {
@@ -1800,7 +1996,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             }
             0
         }
-        "GetPredication" | "SOGetTargets" => {
+        "GetPredication" => {
             put_ptr(memory, p(1), 0);
             0
         }
@@ -1886,6 +2082,8 @@ fn back_buffer(ctx: &ApiContext, memory: &mut dyn GuestMemory, width: u32, heigh
         misc: 0,
         stride: 0,
         samples: 1,
+        filled: 0,
+        counter: 0,
     };
     let id = new_resource(ctx, resource);
     let mut desc = vec![0u8; 44];

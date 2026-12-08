@@ -475,3 +475,95 @@ fn an_implicit_sample_gets_its_coordinates_derivatives() {
     // rgb * a, with a = 1: (ddx.u, ddy.v, 0).
     close(bf(output(&shader, &inv, "SV_Target")), [0.125, 0.0625, 0.0, 1.0]);
 }
+
+// ── Hull, domain and compute shaders, geometry streams ─────────────────
+
+const HS_QUAD: &[u8] = include_bytes!("testdata/hs_quad.dxbc");
+const DS_QUAD: &[u8] = include_bytes!("testdata/ds_quad.dxbc");
+const CS_IMAGE: &[u8] = include_bytes!("testdata/cs_image.dxbc");
+const GS_STREAMS: &[u8] = include_bytes!("testdata/gs_streams.dxbc");
+
+#[test]
+fn a_hull_shaders_declarations_and_phases_are_read() {
+    let shader = Shader::parse(HS_QUAD).unwrap();
+    assert_eq!(shader.stage, Stage::Hull);
+    let p = shader.program();
+    assert_eq!((p.input_control_points, p.output_control_points), (4, 4));
+    // Quad domain, integer partitioning, clockwise triangles.
+    assert_eq!((p.domain, p.partitioning, p.output_primitive), (3, 1, 3));
+    let kinds: Vec<u16> = p.phases.iter().map(|ph| ph.kind).collect();
+    assert_eq!(kinds, [super::op::HS_CONTROL_POINT_PHASE, super::op::HS_FORK_PHASE]);
+    // The patch constant signature: four edges, two insides, a colour.
+    let factors: Vec<u32> = shader.patch.iter().map(|e| e.system_value).collect();
+    assert_eq!(factors, [11, 11, 11, 11, 12, 12, 0]);
+}
+
+#[test]
+fn a_hull_shaders_phases_run_per_control_point_and_per_patch() {
+    let shader = Shader::parse(HS_QUAD).unwrap();
+    let p = shader.program();
+    let mut inv = Invocation::new(&shader);
+    let stride = inv.vertex_stride;
+    for point in 0..4 {
+        inv.inputs[point * stride] = fb([point as f32, 10.0 + point as f32, 0.0, 0.0]);
+        inv.inputs[point * stride + 1] = fb([point as f32, 1.0, 0.0, 1.0]);
+    }
+    // The control point phase: point 2's position.
+    inv.control_point = 2;
+    super::resume(&shader, &mut inv, &Fake::default(), p.phases[0].start as usize, true, &mut []).unwrap();
+    assert_eq!(bf(inv.outputs[0])[..2], [2.0, 12.0]);
+    // The fork phase: the factors and the colours' average.
+    inv.keep_outputs = true;
+    super::resume(&shader, &mut inv, &Fake::default(), p.phases[1].start as usize, true, &mut []).unwrap();
+    for r in 0..6 {
+        assert_eq!(f32::from_bits(inv.outputs[r][0]), 8.0, "o{r}");
+    }
+    assert_eq!(bf(inv.outputs[6]), [1.5, 1.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_domain_shader_reads_its_control_points_patch_and_location() {
+    let shader = Shader::parse(DS_QUAD).unwrap();
+    assert_eq!(shader.stage, Stage::Domain);
+    let mut inv = Invocation::new(&shader);
+    let stride = inv.vertex_stride;
+    for (point, pos) in [[-1.0, 1.0], [1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]].iter().enumerate() {
+        inv.inputs[point * stride] = fb([pos[0], pos[1], 0.0, 0.0]);
+    }
+    inv.patch[6] = fb([0.25, 0.5, 0.75, 1.0]);
+    inv.domain = [0.5, 0.0, 0.0];
+    execute(&shader, &mut inv, &Fake::default()).unwrap();
+    // The top edge's middle, raised by 0.4 * 0.25.
+    close(bf(inv.outputs[0]), [0.0, 1.1, 0.5, 1.0]);
+    assert_eq!(bf(inv.outputs[1]), [0.25, 0.5, 0.75, 1.0]);
+    inv.domain = [0.25, 1.0, 0.0];
+    execute(&shader, &mut inv, &Fake::default()).unwrap();
+    close(bf(inv.outputs[0]), [-0.5, -1.0, 0.5, 1.0]);
+}
+
+#[test]
+fn a_compute_shaders_group_and_memory_are_declared() {
+    let shader = Shader::parse(CS_IMAGE).unwrap();
+    assert_eq!(shader.stage, Stage::Compute);
+    let p = shader.program();
+    assert_eq!(p.thread_group, [8, 8, 1]);
+    assert_eq!(p.uavs, [(0, super::Access::Typed), (1, super::Access::Structured(4))]);
+    // reds[8]: eight structures of four bytes.
+    assert_eq!(p.shared, [(0, super::Access::Structured(4), 8)]);
+}
+
+#[test]
+fn a_geometry_shader_emits_onto_its_streams() {
+    let shader = Shader::parse(GS_STREAMS).unwrap();
+    let mut inv = Invocation::new(&shader);
+    inv.inputs[0] = fb([0.5, -0.5, 0.0, 0.0]);
+    inv.inputs[1] = fb([1.0, 0.0, 0.0, 1.0]);
+    inv.primitive_id = 3;
+    execute(&shader, &mut inv, &Fake::default()).unwrap();
+    assert_eq!(inv.streams, [0, 0, 0, 1]);
+    let centre = inv.emitted[3].as_ref().unwrap();
+    assert_eq!(bf(centre[0]), [0.5, -0.5, 3.0, 7.0]);
+    // Its output signature tells the streams apart.
+    let data = shader.outputs.iter().find(|e| e.name == "DATA").unwrap();
+    assert_eq!((data.stream, data.register), (1, 0));
+}

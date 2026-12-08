@@ -6,7 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{
-    decode::{file, op, Operand, Program},
+    decode::{file, op, Access, Operand, Program},
     Bindings, Derivatives, Invocation, Lod, Shader,
 };
 
@@ -104,8 +104,12 @@ fn bit_extract(width: u32, offset: u32, value: u32, signed: bool) -> u32 {
 
 struct Machine<'a> {
     program: &'a Program,
+    stage: super::Stage,
     inv: &'a mut Invocation,
     bindings: &'a dyn Bindings,
+    /// A compute shader's group-shared memory: a list of dwords per g#
+    /// (as `Program::shared` declares them).
+    shared: &'a mut [Vec<u32>],
 }
 
 impl Machine<'_> {
@@ -122,9 +126,28 @@ impl Machine<'_> {
                 .and_then(|x| x.get(rel.index[1] as usize))
                 .map_or(0, |r| r[c]),
             file::IMMEDIATE32 => 0,
-            _ => 0,
+            // System values: vOutputControlPointID, vThreadID, ...
+            other => self.system_value(other).map_or(0, |v| v[c]),
         };
         o.index[dim].wrapping_add(value)
+    }
+
+    /// The registers with no index: system values of the hull, domain,
+    /// geometry and compute stages.
+    fn system_value(&self, file: u8) -> Option<[u32; 4]> {
+        let three = |v: [u32; 3]| [v[0], v[1], v[2], 0];
+        Some(match file {
+            file::INPUT_PRIMITIVEID => [self.inv.primitive_id, 0, 0, 0],
+            file::OUTPUT_CONTROL_POINT_ID => [self.inv.control_point, 0, 0, 0],
+            file::INPUT_FORK_INSTANCE_ID | file::INPUT_JOIN_INSTANCE_ID | file::INPUT_GS_INSTANCE_ID => [self.inv.instance, 0, 0, 0],
+            file::INPUT_DOMAIN_POINT => [b(self.inv.domain[0]), b(self.inv.domain[1]), b(self.inv.domain[2]), 0],
+            file::INPUT_THREAD_ID => three(self.inv.thread),
+            file::INPUT_THREAD_GROUP_ID => three(self.inv.group),
+            file::INPUT_THREAD_ID_IN_GROUP => three(self.inv.group_thread),
+            file::INPUT_THREAD_ID_IN_GROUP_FLATTENED => [self.inv.group_index, 0, 0, 0],
+            file::INPUT_COVERAGE_MASK => [1, 0, 0, 0],
+            _ => return None,
+        })
     }
 
     /// An operand's register, before swizzle and modifiers.
@@ -132,13 +155,24 @@ impl Machine<'_> {
         let last = o.dims.saturating_sub(1) as usize;
         match o.file {
             file::TEMP => self.inv.temps.get(self.relative_index(o, 0) as usize).copied().unwrap_or_default(),
-            file::INPUT if o.dims == 2 => {
-                // A geometry shader's v[vertex][register].
+            file::INPUT | file::INPUT_CONTROL_POINT if o.dims == 2 => {
+                // A geometry shader's v[vertex][register], a hull or
+                // domain shader's vicp[point][register].
                 let index = self.relative_index(o, 0) as usize * self.inv.vertex_stride + self.relative_index(o, 1) as usize;
                 self.inv.inputs.get(index).copied().unwrap_or_default()
             }
             file::INPUT => self.inv.inputs.get(self.relative_index(o, last) as usize).copied().unwrap_or_default(),
-            file::INPUT_PRIMITIVEID => [self.inv.primitive_id, 0, 0, 0],
+            file::OUTPUT_CONTROL_POINT => {
+                let index = self.relative_index(o, 0) as usize * self.inv.control_point_stride + self.relative_index(o, 1) as usize;
+                self.inv.control_points.get(index).copied().unwrap_or_default()
+            }
+            file::INPUT_PATCH_CONSTANT => {
+                let index = self.relative_index(o, last) as usize;
+                // A hull shader's join phase reads the patch constants its
+                // fork phases wrote (its outputs).
+                let from = if self.stage == super::Stage::Hull { &self.inv.outputs } else { &self.inv.patch };
+                from.get(index).copied().unwrap_or_default()
+            }
             file::OUTPUT => self.inv.outputs.get(self.relative_index(o, 0) as usize).copied().unwrap_or_default(),
             file::INDEXABLE_TEMP => self
                 .inv
@@ -152,7 +186,7 @@ impl Machine<'_> {
             file::IMMEDIATE_CONSTANT_BUFFER => {
                 self.program.immediate.get(self.relative_index(o, 0) as usize).copied().unwrap_or_default()
             }
-            _ => [0; 4],
+            other => self.system_value(other).unwrap_or_default(),
         }
     }
 
@@ -222,6 +256,116 @@ impl Machine<'_> {
     fn texel(resource: &Operand, v: [u32; 4]) -> [u32; 4] {
         core::array::from_fn(|i| v[resource.swizzle[i] as usize & 3])
     }
+
+    /// How a UAV (u#), shader resource (t#) or group-shared memory (g#)
+    /// operand is addressed.
+    fn access(&self, o: &Operand) -> Access {
+        let reg = o.index[0];
+        match o.file {
+            file::UNORDERED_ACCESS_VIEW => self.program.uavs.iter().find(|u| u.0 == reg).map_or(Access::Raw, |u| u.1),
+            file::THREAD_GROUP_SHARED_MEMORY => self.program.shared.iter().find(|s| s.0 == reg).map_or(Access::Raw, |s| s.1),
+            _ => match self.program.structured.iter().find(|s| s.0 == reg) {
+                Some(&(_, 0)) => Access::Raw,
+                Some(&(_, stride)) => Access::Structured(stride),
+                None => Access::Typed,
+            },
+        }
+    }
+
+    /// A raw or structured access's byte address: x bytes, or structure x
+    /// and byte y of it.
+    fn byte_address(access: Access, address: [u32; 4]) -> u32 {
+        match access {
+            Access::Structured(stride) => address[0].wrapping_mul(stride).wrapping_add(address[1]),
+            _ => address[0],
+        }
+    }
+
+    /// The g# operand's memory.
+    fn shared_index(&self, o: &Operand) -> Option<usize> {
+        self.program.shared.iter().position(|s| s.0 == o.index[0])
+    }
+
+    fn read_word(&self, o: &Operand, byte: u32) -> u32 {
+        match o.file {
+            file::UNORDERED_ACCESS_VIEW => self.bindings.word(true, o.index[0], byte),
+            file::THREAD_GROUP_SHARED_MEMORY => self
+                .shared_index(o)
+                .and_then(|i| self.shared.get(i))
+                .and_then(|memory| memory.get(byte as usize / 4))
+                .copied()
+                .unwrap_or(0),
+            _ => self.bindings.word(false, o.index[0], byte),
+        }
+    }
+
+    fn write_word(&mut self, o: &Operand, byte: u32, value: u32) {
+        match o.file {
+            file::UNORDERED_ACCESS_VIEW => self.bindings.set_word(o.index[0], byte, value),
+            file::THREAD_GROUP_SHARED_MEMORY => {
+                if let Some(word) = self.shared_index(o).and_then(|i| self.shared.get_mut(i)).and_then(|m| m.get_mut(byte as usize / 4)) {
+                    *word = value;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Four dwords from a byte address, through the source's swizzle
+    /// (ld_raw, ld_structured).
+    fn load_words(&self, source: &Operand, byte: u32) -> [u32; 4] {
+        let words: [u32; 4] = core::array::from_fn(|i| self.read_word(source, byte.wrapping_add(4 * i as u32)));
+        Machine::texel(source, words)
+    }
+
+    /// The components of `value` the destination's mask names, to
+    /// consecutive dwords (store_raw, store_structured).
+    fn store_words(&mut self, target: &Operand, byte: u32, value: [u32; 4]) {
+        for (c, v) in value.iter().enumerate() {
+            if target.mask & (1 << c) != 0 {
+                self.write_word(target, byte.wrapping_add(4 * c as u32), *v);
+            }
+        }
+    }
+
+    /// An atomic operation on a UAV or group-shared memory location:
+    /// `change` maps its value to the new one; the old one is returned.
+    fn atomic(&mut self, target: &Operand, address: [u32; 4], change: impl FnOnce(u32) -> u32) -> u32 {
+        let access = self.access(target);
+        if target.file == file::UNORDERED_ACCESS_VIEW && access == Access::Typed {
+            let old = self.bindings.uav_load(target.index[0], address)[0];
+            self.bindings.uav_store(target.index[0], address, [change(old), 0, 0, 0]);
+            return old;
+        }
+        let byte = Machine::byte_address(access, address);
+        let old = self.read_word(target, byte);
+        self.write_word(target, byte, change(old));
+        old
+    }
+}
+
+/// An atomic instruction's operation on a location's value `old`, with
+/// its operand `x` (and `y`: a compare-exchange's value).
+fn atomic_op(opcode: u16, old: u32, x: u32, y: u32) -> u32 {
+    match opcode {
+        op::ATOMIC_AND | op::IMM_ATOMIC_AND => old & x,
+        op::ATOMIC_OR | op::IMM_ATOMIC_OR => old | x,
+        op::ATOMIC_XOR | op::IMM_ATOMIC_XOR => old ^ x,
+        op::ATOMIC_IADD | op::IMM_ATOMIC_IADD => old.wrapping_add(x),
+        op::ATOMIC_IMAX | op::IMM_ATOMIC_IMAX => (old as i32).max(x as i32) as u32,
+        op::ATOMIC_IMIN | op::IMM_ATOMIC_IMIN => (old as i32).min(x as i32) as u32,
+        op::ATOMIC_UMAX | op::IMM_ATOMIC_UMAX => old.max(x),
+        op::ATOMIC_UMIN | op::IMM_ATOMIC_UMIN => old.min(x),
+        op::IMM_ATOMIC_EXCH => x,
+        // Compare (x) and store or exchange (y).
+        _ => {
+            if old == x {
+                y
+            } else {
+                old
+            }
+        }
+    }
 }
 
 fn map1(a: [u32; 4], g: impl Fn(u32) -> u32) -> [u32; 4] {
@@ -244,25 +388,63 @@ fn dot(a: [f32; 4], c: [f32; 4], n: usize) -> u32 {
     b(sum)
 }
 
+/// How a run stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Run {
+    /// At the end (ret, or the end of a hull shader phase).
+    Done,
+    /// At a barrier of its thread group (sync with threads in group):
+    /// `resume` from this instruction once every thread got there.
+    Barrier(usize),
+}
+
 /// Run `shader` once over `invocation` (outputs zeroed first, and the
-/// discard and depth results reset).
+/// discard and depth results reset). A barrier does not stop it.
 pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bindings) -> Result<(), String> {
-    let program = &shader.program;
-    invocation.discarded = false;
-    invocation.depth = None;
-    invocation.calls.clear();
-    invocation.emitted.clear();
-    match &mut invocation.derivatives {
-        Derivatives::Record(values) => values.clear(),
-        Derivatives::Use { at, .. } => *at = 0,
-        Derivatives::Off => {}
+    let mut pc = 0;
+    let mut fresh = true;
+    loop {
+        match run(shader, invocation, bindings, pc, fresh, &mut [])? {
+            Run::Done => return Ok(()),
+            Run::Barrier(at) => {
+                pc = at;
+                fresh = false;
+            }
+        }
     }
-    for o in invocation.outputs.iter_mut() {
-        *o = [0; 4];
+}
+
+/// Run `shader` from instruction `from`: a fresh run (`fresh`: outputs
+/// zeroed, results reset) or one going on after a barrier. A hull
+/// shader's phase starts at its `Phase::start` and ends at the next
+/// phase. `shared` is a compute shader's group-shared memory, one list
+/// of dwords per `Program::shared` declaration.
+pub fn resume(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bindings, from: usize, fresh: bool, shared: &mut [Vec<u32>]) -> Result<Run, String> {
+    run(shader, invocation, bindings, from, fresh, shared)
+}
+
+fn run(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bindings, from: usize, fresh: bool, shared: &mut [Vec<u32>]) -> Result<Run, String> {
+    let program = &shader.program;
+    if fresh {
+        invocation.discarded = false;
+        invocation.depth = None;
+        invocation.calls.clear();
+        invocation.emitted.clear();
+        invocation.streams.clear();
+        match &mut invocation.derivatives {
+            Derivatives::Record(values) => values.clear(),
+            Derivatives::Use { at, .. } => *at = 0,
+            Derivatives::Off => {}
+        }
+        if !invocation.keep_outputs {
+            for o in invocation.outputs.iter_mut() {
+                *o = [0; 4];
+            }
+        }
     }
     let limit = if shader.stage == super::Stage::Geometry { shader.max_output_vertices().clamp(1, 1024) as usize } else { 0 };
-    let mut m = Machine { program, inv: invocation, bindings };
-    let mut pc = 0usize;
+    let mut m = Machine { program, stage: shader.stage, inv: invocation, bindings, shared };
+    let mut pc = from;
     let mut steps = 0u32;
     while pc < program.instructions.len() {
         steps += 1;
@@ -491,7 +673,7 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
                 }
                 match m.inv.calls.pop() {
                     Some(back) => pc = back,
-                    None => return Ok(()),
+                    None => return Ok(Run::Done),
                 }
             }
             op::CALL | op::CALLC => {
@@ -516,7 +698,7 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
             op::DISCARD => {
                 if m.test(&ops[0], ins.nonzero) {
                     m.inv.discarded = true;
-                    return Ok(());
+                    return Ok(Run::Done);
                 }
             }
             // ── Resources ─────────────────────────────────────────────
@@ -553,7 +735,11 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
             op::RESINFO => {
                 let mip = m.src(&ops[1], true)[0];
                 let resource = &ops[2];
-                let info = m.bindings.resinfo(resource.index[0], mip);
+                let info = if resource.file == file::UNORDERED_ACCESS_VIEW {
+                    m.bindings.uav_info(resource.index[0], mip)
+                } else {
+                    m.bindings.resinfo(resource.index[0], mip)
+                };
                 let v = match ins.return_type {
                     1 => [b(1.0 / info[0]), b(1.0 / info[1]), b(1.0 / info[2]), b(info[3])],
                     2 => info.map(|x| x as u32),
@@ -562,33 +748,92 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
                 m.write(&ops[0], Machine::texel(resource, v), sat);
             }
             op::BUFINFO => {
-                let width = m.bindings.resinfo(ops[1].index[0], 0)[0] as u32;
-                m.write(&ops[0], [width; 4], false);
+                let info = if ops[1].file == file::UNORDERED_ACCESS_VIEW {
+                    m.bindings.uav_info(ops[1].index[0], 0)
+                } else {
+                    m.bindings.resinfo(ops[1].index[0], 0)
+                };
+                m.write(&ops[0], [info[0] as u32; 4], false);
             }
             op::SAMPLE_INFO | op::LOD => m.write(&ops[0], [0; 4], false),
             // ── The geometry stage ────────────────────────────────────
             op::EMIT | op::EMITTHENCUT | op::CUT | op::EMIT_STREAM | op::CUT_STREAM | op::EMITTHENCUT_STREAM => {
-                // Stream 0 only (rasterized); other streams' output is
-                // dropped.
                 let stream = if matches!(opcode, op::EMIT_STREAM | op::CUT_STREAM | op::EMITTHENCUT_STREAM) {
                     ops.first().map_or(0, |o| o.index[0])
                 } else {
                     0
                 };
-                if stream != 0 {
-                    continue;
-                }
                 if matches!(opcode, op::EMIT | op::EMITTHENCUT | op::EMIT_STREAM | op::EMITTHENCUT_STREAM) {
+                    // The most vertices declared, all streams together.
                     let emitted = m.inv.emitted.iter().filter(|v| v.is_some()).count();
                     if emitted < limit {
                         let vertex = m.inv.outputs.clone();
                         m.inv.emitted.push(Some(vertex));
+                        m.inv.streams.push(stream);
                     }
                 }
                 if matches!(opcode, op::CUT | op::EMITTHENCUT | op::CUT_STREAM | op::EMITTHENCUT_STREAM) {
                     m.inv.emitted.push(None);
+                    m.inv.streams.push(stream);
                 }
             }
+            // ── UAVs, group-shared memory, barriers ───────────────────
+            op::LD_UAV_TYPED => {
+                let address = m.src(&ops[1], true);
+                let v = m.bindings.uav_load(ops[2].index[0], address);
+                m.write(&ops[0], Machine::texel(&ops[2], v), false);
+            }
+            op::STORE_UAV_TYPED => {
+                let (address, value) = (m.src(&ops[1], true), m.src(&ops[2], false));
+                m.bindings.uav_store(ops[0].index[0], address, value);
+            }
+            op::LD_RAW | op::LD_STRUCTURED => {
+                let (address, source) = if opcode == op::LD_RAW {
+                    ([m.src(&ops[1], true)[0], 0, 0, 0], &ops[2])
+                } else {
+                    ([m.src(&ops[1], true)[0], m.src(&ops[2], true)[0], 0, 0], &ops[3])
+                };
+                let byte = Machine::byte_address(m.access(source), address);
+                let v = m.load_words(source, byte);
+                m.write(&ops[0], v, false);
+            }
+            op::STORE_RAW | op::STORE_STRUCTURED => {
+                let (address, value) = if opcode == op::STORE_RAW {
+                    ([m.src(&ops[1], true)[0], 0, 0, 0], m.src(&ops[2], false))
+                } else {
+                    ([m.src(&ops[1], true)[0], m.src(&ops[2], true)[0], 0, 0], m.src(&ops[3], false))
+                };
+                let target = ops[0];
+                let byte = Machine::byte_address(m.access(&target), address);
+                m.store_words(&target, byte, value);
+            }
+            op::ATOMIC_AND..=op::ATOMIC_UMIN => {
+                let target = ops[0];
+                let address = m.src(&ops[1], true);
+                let x = m.src(&ops[2], true)[0];
+                let y = ops.get(3).map_or(0, |o| m.src(o, true)[0]);
+                m.atomic(&target, address, |old| atomic_op(opcode, old, x, y));
+            }
+            op::IMM_ATOMIC_ALLOC | op::IMM_ATOMIC_CONSUME => {
+                let v = m.bindings.counter(ops[1].index[0], opcode == op::IMM_ATOMIC_ALLOC);
+                m.write(&ops[0], [v; 4], false);
+            }
+            op::IMM_ATOMIC_IADD..=op::IMM_ATOMIC_UMIN => {
+                let target = ops[1];
+                let address = m.src(&ops[2], true);
+                let x = m.src(&ops[3], true)[0];
+                let y = ops.get(4).map_or(0, |o| m.src(o, true)[0]);
+                let old = m.atomic(&target, address, |old| atomic_op(opcode, old, x, y));
+                m.write(&ops[0], [old; 4], false);
+            }
+            op::SYNC => {
+                // Threads in group: wait for the others here.
+                if ins.return_type & 1 != 0 {
+                    return Ok(Run::Barrier(pc));
+                }
+            }
+            // The next hull shader phase: this one is over.
+            op::HS_DECLS..=op::HS_JOIN_PHASE => return Ok(Run::Done),
             // One sample per pixel: the attribute as interpolated.
             op::EVAL_SNAPPED | op::EVAL_SAMPLE_INDEX | op::EVAL_CENTROID => {
                 let v = m.src(&ops[1], false);
@@ -597,5 +842,5 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
             other => return Err(format!("DXBC: opcode {other} is not supported")),
         }
     }
-    Ok(())
+    Ok(Run::Done)
 }

@@ -7,13 +7,21 @@
 //! [`execute`] over an [`Invocation`] that keeps its registers between
 //! runs, so running allocates nothing.
 //!
-//! Executed: the vertex, geometry and pixel stages' float, integer, bit,
-//! conversion and flow instructions, subroutines, texture sampling and
-//! loads through [`Bindings`], the immediate constant buffer, indexable
-//! temporaries and relative addressing; a geometry shader's per-vertex
-//! inputs (`v[vertex][register]`), emits and cuts. Decoded but not run
-//! (execute returns an error when one is reached): doubles, UAVs and
-//! atomics, gather, hull/domain phases and interfaces.
+//! Executed: every stage's float, integer, bit, conversion and flow
+//! instructions, subroutines, texture sampling and loads through
+//! [`Bindings`], the immediate constant buffer, indexable temporaries and
+//! relative addressing; a geometry shader's per-vertex inputs
+//! (`v[vertex][register]`), emits and cuts on any of its four streams and
+//! its instances; a hull shader's phases (the caller runs each from its
+//! [`Phase`]: the control point phase per output point, the fork and join
+//! phases per instance) and a domain shader's control points, patch
+//! constants and domain location; a compute shader's thread IDs, typed,
+//! raw and structured UAVs and group-shared memory, atomics and the
+//! append/consume counters, and its barriers (`sync` with threads in the
+//! group: [`resume`] returns [`Run::Barrier`] and the caller runs the
+//! group's other threads to it before resuming). Decoded but not run
+//! (execute returns an error when one is reached): doubles, gather and
+//! interfaces.
 //!
 //! Screen-space derivatives (`deriv_rt*`, and the level of detail of
 //! `sample`, `sample_b`, `sample_c`) come from neighbouring pixels the
@@ -32,7 +40,8 @@ mod exec;
 #[cfg(test)]
 mod tests;
 
-pub use exec::execute;
+pub use decode::{Access, Phase};
+pub use exec::{execute, resume, Run};
 /// The decoded form, for front ends that build programs themselves (the
 /// GLSL compiler of `opengl::glsl`).
 pub(crate) use decode::{file, op, Instruction, Operand, Program, Relative};
@@ -58,6 +67,8 @@ pub struct SignatureElement {
     pub system_value: u32,
     /// D3D_REGISTER_COMPONENT_TYPE: 1 uint, 2 sint, 3 float.
     pub component_type: u32,
+    /// The geometry shader output stream (OSG5, OSG1; 0 otherwise).
+    pub stream: u32,
     pub register: u32,
     pub mask: u8,
     /// Components the program reads (inputs) or does not always write
@@ -72,6 +83,9 @@ pub struct Shader {
     pub version: (u8, u8),
     pub inputs: Vec<SignatureElement>,
     pub outputs: Vec<SignatureElement>,
+    /// A hull shader's patch constant outputs, a domain shader's inputs
+    /// (PCSG, PSG1).
+    pub patch: Vec<SignatureElement>,
     pub(crate) program: decode::Program,
 }
 
@@ -81,7 +95,7 @@ impl Shader {
     /// sized by the program's counts; there are no signatures.
     pub(crate) fn assemble(stage: Stage, mut program: Program) -> Result<Shader, String> {
         program.link()?;
-        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), program })
+        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), patch: Vec::new(), program })
     }
 
     /// Decode a DXBC container: its signatures (ISGN/ISG1, OSGN/OSG5/OSG1)
@@ -90,6 +104,7 @@ impl Shader {
         let chunks = container(bytes)?;
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
+        let mut patch = Vec::new();
         let mut program = None;
         for (tag, data) in chunks {
             match &tag {
@@ -98,6 +113,8 @@ impl Shader {
                 b"OSGN" => outputs = signature(data, 24)?,
                 b"OSG5" => outputs = signature(data, 28)?,
                 b"OSG1" => outputs = signature(data, 32)?,
+                b"PCSG" => patch = signature(data, 24)?,
+                b"PSG1" => patch = signature(data, 32)?,
                 b"SHDR" | b"SHEX" => program = Some(data),
                 _ => {}
             }
@@ -116,7 +133,13 @@ impl Shader {
         };
         let length = (*tokens.get(1).ok_or("DXBC: no program length")? as usize).min(tokens.len());
         let program = decode::Program::decode(&tokens[2.min(length)..length])?;
-        Ok(Shader { stage, version: (((version >> 4) & 0xF) as u8, (version & 0xF) as u8), inputs, outputs, program })
+        Ok(Shader { stage, version: (((version >> 4) & 0xF) as u8, (version & 0xF) as u8), inputs, outputs, patch, program })
+    }
+
+    /// The decoded program's declarations (thread group, UAVs, the
+    /// tessellator's, a hull shader's phases).
+    pub(crate) fn program(&self) -> &Program {
+        &self.program
     }
 
     /// Whether the program writes a depth (oDepth, or the SM5
@@ -206,6 +229,30 @@ pub trait Bindings {
     /// resinfo: width, height, depth or array size and the number of mip
     /// levels, as floats.
     fn resinfo(&self, texture: u32, mip: u32) -> [f32; 4];
+
+    /// ld_uav_typed: a typed UAV's element at integer coordinates (as
+    /// `load` converts it); zeros out of range.
+    fn uav_load(&self, _uav: u32, _coord: [u32; 4]) -> [u32; 4] {
+        [0; 4]
+    }
+    /// store_uav_typed: write an element (converted to the UAV's format).
+    fn uav_store(&self, _uav: u32, _coord: [u32; 4], _value: [u32; 4]) {}
+    /// A dword of a raw or structured buffer at a byte offset: of UAV
+    /// u<slot> (`uav`) or of shader resource t<slot>; 0 out of range.
+    fn word(&self, _uav: bool, _slot: u32, _byte: u32) -> u32 {
+        0
+    }
+    /// Write a dword of a raw or structured UAV.
+    fn set_word(&self, _uav: u32, _byte: u32, _value: u32) {}
+    /// imm_atomic_alloc (`up`) and imm_atomic_consume: a UAV's hidden
+    /// counter, its value before (alloc) or after (consume).
+    fn counter(&self, _uav: u32, _up: bool) -> u32 {
+        0
+    }
+    /// resinfo/bufinfo of a UAV: as `resinfo`.
+    fn uav_info(&self, _uav: u32, _mip: u32) -> [f32; 4] {
+        [0.0; 4]
+    }
 }
 
 /// One run of a shader: its input and output registers, and the registers
@@ -229,8 +276,30 @@ pub struct Invocation {
     /// `inputs[n * vertex_stride + r]`.
     pub vertex_stride: usize,
     /// What a geometry shader emitted: each vertex's output registers, a
-    /// strip ending at None (cut).
+    /// strip ending at None (cut); `streams` has each one's stream.
     pub emitted: Vec<Option<Vec<[u32; 4]>>>,
+    pub streams: Vec<u32>,
+    /// vGSInstanceID, vForkInstanceID or vJoinInstanceID.
+    pub instance: u32,
+    /// A hull shader's vOutputControlPointID.
+    pub control_point: u32,
+    /// The output control points (vocp, `control_point_stride` registers
+    /// each) a hull shader's fork and join phases read.
+    pub control_points: Vec<[u32; 4]>,
+    pub control_point_stride: usize,
+    /// A domain shader's patch constants (vpc#) and its domain point
+    /// (vDomain).
+    pub patch: Vec<[u32; 4]>,
+    pub domain: [f32; 3],
+    /// Outputs are not zeroed when a run starts (a hull shader's patch
+    /// constants, written by phase after phase).
+    pub keep_outputs: bool,
+    /// A compute shader's thread: vThreadID, vThreadGroupID,
+    /// vThreadIDInGroup, vThreadIDInGroupFlattened.
+    pub thread: [u32; 3],
+    pub group: [u32; 3],
+    pub group_thread: [u32; 3],
+    pub group_index: u32,
     pub(crate) derivatives: Derivatives,
     pub(crate) temps: Vec<[u32; 4]>,
     pub(crate) indexable: Vec<Vec<[u32; 4]>>,
@@ -242,18 +311,38 @@ impl Invocation {
     pub fn new(shader: &Shader) -> Self {
         let p = &shader.program;
         let registers = |elements: &[SignatureElement], declared: u32| {
-            elements.iter().map(|e| e.register + 1).max().unwrap_or(0).max(declared) as usize
+            elements.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0).max(declared) as usize
         };
         let stride = registers(&shader.inputs, p.input_count);
-        let vertices = if shader.stage == Stage::Geometry { shader.input_vertices() } else { 1 };
+        let vertices = match shader.stage {
+            Stage::Geometry => shader.input_vertices(),
+            Stage::Hull | Stage::Domain => p.input_control_points.max(1) as usize,
+            _ => 1,
+        };
+        let patch = registers(&shader.patch, 0);
+        // A hull shader's outputs: its control point's, or its patch
+        // constants.
+        let outputs = registers(&shader.outputs, p.output_count).max(if shader.stage == Stage::Hull { patch } else { 0 });
         Invocation {
             inputs: vec![[0; 4]; stride * vertices],
-            outputs: vec![[0; 4]; registers(&shader.outputs, p.output_count)],
+            outputs: vec![[0; 4]; outputs],
             depth: None,
             discarded: false,
             primitive_id: 0,
             vertex_stride: stride,
             emitted: Vec::new(),
+            streams: Vec::new(),
+            instance: 0,
+            control_point: 0,
+            control_points: Vec::new(),
+            control_point_stride: 0,
+            patch: vec![[0; 4]; patch],
+            domain: [0.0; 3],
+            keep_outputs: false,
+            thread: [0; 3],
+            group: [0; 3],
+            group_thread: [0; 3],
+            group_index: 0,
             derivatives: Derivatives::Off,
             temps: vec![[0; 4]; p.temp_count as usize],
             indexable: p.indexable.iter().map(|&size| vec![[0; 4]; size as usize]).collect(),
@@ -360,6 +449,7 @@ fn signature(data: &[u8], stride: usize) -> Result<Vec<SignatureElement>, String
     let skip = if stride == 24 { 0 } else { 4 };
     let mut elements = Vec::with_capacity(count.min(64));
     for index in 0..count {
+        let stream = if skip == 4 { u32_at(data, first + index * stride)? } else { 0 };
         let at = first + index * stride + skip;
         let name_at = u32_at(data, at)? as usize;
         let name: Vec<u8> = data.get(name_at..).unwrap_or(&[]).iter().take_while(|&&b| b != 0).copied().collect();
@@ -369,6 +459,7 @@ fn signature(data: &[u8], stride: usize) -> Result<Vec<SignatureElement>, String
             semantic_index: u32_at(data, at + 4)?,
             system_value: u32_at(data, at + 8)?,
             component_type: u32_at(data, at + 12)?,
+            stream,
             register: u32_at(data, at + 16)?,
             mask: masks[0],
             used_mask: masks[1],
