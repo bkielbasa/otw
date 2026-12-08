@@ -1228,8 +1228,11 @@ impl Runner {
             tls.len() as u64 - 1
         };
         let width = if self.x64 { 8 } else { 4 };
-        let mut tibs: Vec<u64> = self.running.borrow().iter().map(|&(_, tib)| tib).collect();
-        tibs.extend(self.waiting.borrow().iter().map(|t| t.tib));
+        let tibs = crate::tls_threads::thread_blocks(
+            self.running.borrow().iter().map(|&(_, tib)| tib),
+            self.waiting.borrow().iter().map(|t| t.tib),
+            self.workers.borrow().values().map(|&(_, tib)| tib),
+        );
         for tib in tibs {
             let slot = if self.x64 { tib + 0x58 } else { tib + 0x2C };
             let old = self.read(slot, width as usize).map(|b| {

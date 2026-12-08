@@ -69,6 +69,7 @@ mod screen;
 mod smp;
 mod sync;
 mod system;
+mod tls_threads;
 mod uefi;
 mod update;
 mod vga;
