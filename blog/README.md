@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A wireframe quad with a diagonal: drawing polygons whole for edge flags and clip planes, and four samples a pixel](2026-12-08-a-quad-with-a-diagonal.md) (#196, #197, #198, #199)
 - [Asleep with the lock held: VLC's 1080p from 11 to 30 frames a second](2026-12-08-asleep-with-the-lock-held.md) (#176)
 - [Three release asserts before the first window: a CPU with no features, a stack 256 bytes short, and a view that went to the wrong module](2026-12-08-three-asserts-before-the-first-window.md) (#172, #194)
 - [VirtualAlloc at the address you asked for: how jemalloc gets an aligned chunk, and why a heap can't give it one](2026-12-08-virtualalloc-at-the-address-you-asked-for.md) (#172)
