@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A cached test program that outlived its source](2026-12-08-a-cached-guest-that-outlived-its-source.md) (#205)
 - [Zero processors: how a failing GetLogicalProcessorInformationEx left ANGLE's shader compile waiting forever](2026-12-08-zero-processors-and-a-pool-with-no-threads.md) (#64)
 - [D3DCompile without d3dcompiler_47: an HLSL compiler that inlines everything, checked against vkd3d](2026-12-08-an-hlsl-compiler-for-angle.md) (#64)
 - [Recording GDI+ as plain GDI: whole-number records in sixteenths of a pixel, and gradients as pictures](2026-12-08-emf-only-in-sixteenths.md) (#178)
