@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Fractional tessellation in 16.16 fixed point: two segments that grow out of the middle, and a pow2 mode the hardware never rounds](2026-12-08-fractional-tessellation-in-fixed-point.md) (#184)
 - [Firefox reaches WebGL: an adapter with a driver, a keyed mutex nobody checked for, and a view description four bytes too long](2026-12-08-firefox-reaches-webgl.md) (#192, #206, #218)
 - [On top of the thread it waits for: a spinner that was never time-sliced, and a callback that could not wait](2026-12-08-on-top-of-the-thread-it-waits-for.md) (#225, #215)
 - [One stencil value for four samples, and an outline with no slope: finishing multisampling and polygon offset](2026-12-08-one-stencil-value-for-four-samples.md) (#209, #210, #211)
