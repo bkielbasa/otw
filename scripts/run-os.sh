@@ -29,9 +29,9 @@ find_first_file() {
 display="${VM_DISPLAY:-}"
 if [[ -z "$display" ]]; then
   if [[ "$(uname -s)" == Darwin ]]; then
-    display=cocoa
+    display=cocoa,zoom-to-fit=on
   elif [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
-    display=gtk
+    display=gtk,zoom-to-fit=on
   else
     display=vnc=127.0.0.1:1
     echo "no desktop session here: the screen is at vnc://127.0.0.1:5901 (VM_DISPLAY=gtk or sdl to choose)" >&2
