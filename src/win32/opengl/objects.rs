@@ -444,6 +444,12 @@ pub struct Renderbuffer {
     pub color: Vec<u32>,
     pub depth: Vec<f32>,
     pub stencil: Vec<u8>,
+    /// glRenderbufferStorageMultisample's samples (0 or 1: one), and
+    /// samples 1 on of its colour or depth, each as long as `color` or
+    /// `depth` (same order).
+    pub samples: u32,
+    pub sample_color: Vec<u32>,
+    pub sample_depth: Vec<f32>,
 }
 
 impl Renderbuffer {

@@ -2314,10 +2314,11 @@ impl<'a> Gen<'a> {
                 let at = self.tmp(Type::Vec(Base::Int, 4));
                 let n = c.ty.size().min(3);
                 self.mov_into(&at.swizzle(&(0..n).collect::<Vec<u8>>()), &c);
-                // A multisample texture keeps one sample: its third
-                // argument (the sample) reads level 0.
+                // The third argument: the mip level, or a multisample
+                // texture's sample (its only level is 0); either goes in
+                // the fourth coordinate.
                 let lod = match args.get(2) {
-                    Some(l) if !kind.multisample() => self.convert(l, Base::Int),
+                    Some(l) => self.convert(l, Base::Int),
                     _ => Val::int(0),
                 };
                 self.mov_into(&at.component(3), &lod);
@@ -2523,7 +2524,7 @@ fn swizzle_components(name: &str, n: u8) -> Option<Vec<u8>> {
 fn builtin_constant(name: &str) -> Option<i64> {
     Some(match name {
         "gl_MaxLights" => 8,
-        "gl_MaxClipPlanes" | "gl_MaxClipDistances" => 6,
+        "gl_MaxClipPlanes" | "gl_MaxClipDistances" => 8,
         "gl_MaxTextureUnits" | "gl_MaxTextureCoords" => 8,
         "gl_MaxVertexAttribs" => 16,
         "gl_MaxVertexUniformComponents" | "gl_MaxFragmentUniformComponents" => 4096,

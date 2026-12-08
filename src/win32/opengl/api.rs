@@ -355,6 +355,8 @@ pub(super) struct Client {
     pub(super) color: Array,
     pub(super) texcoord: Array,
     pub(super) normal: Array,
+    /// glEdgeFlagPointer's array.
+    pub(super) edge: Array,
     /// Texture units 1-7's coordinate arrays, and glClientActiveTexture's
     /// unit (0-7).
     pub(super) multi: [Array; 7],
@@ -397,6 +399,7 @@ const GL_VERTEX_ARRAY: u32 = 0x8074;
 const GL_NORMAL_ARRAY: u32 = 0x8075;
 const GL_COLOR_ARRAY: u32 = 0x8076;
 const GL_TEXTURE_COORD_ARRAY: u32 = 0x8078;
+const GL_EDGE_FLAG_ARRAY: u32 = 0x8079;
 
 const GL_BYTE: u32 = 0x1400;
 const GL_UNSIGNED_BYTE: u32 = 0x1401;
@@ -1165,7 +1168,7 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0D33 => vec![4096.0],                                        // GL_MAX_TEXTURE_SIZE
         0x0D3A => vec![16384.0, 16384.0],                              // GL_MAX_VIEWPORT_DIMS
         0x0D31 => vec![8.0],                                           // GL_MAX_LIGHTS
-        0x0D32 => vec![6.0],                                           // GL_MAX_CLIP_PLANES
+        0x0D32 => vec![super::clip::MAX_CLIP_PLANES as f64],          // GL_MAX_CLIP_PLANES
         0x0D36 => vec![32.0],                                          // GL_MAX_MODELVIEW_STACK_DEPTH
         0x0D38 => vec![4.0],                                           // GL_MAX_PROJECTION_STACK_DEPTH
         0x0D39 => vec![4.0],                                           // GL_MAX_TEXTURE_STACK_DEPTH
@@ -1480,7 +1483,31 @@ fn array_vertex(memory: &mut dyn GuestMemory, current: GlVertex, client: &Client
         let n = fetch(memory, &normal, normal.kind != GL_FLOAT && normal.kind != GL_DOUBLE);
         v.normal = [n[0], n[1], n[2]];
     }
+    if client.edge.enabled {
+        let edge = Array { size: 1, kind: GL_UNSIGNED_BYTE, ..client.edge };
+        v.edge = fetch(memory, &edge, false)[0] != 0.0;
+    }
     Some(v)
+}
+
+/// glGetPointerv's pointer `pname`: the arrays' and the selection and
+/// feedback buffers'; None for another name.
+fn pointer_of(c: &Context, client: &Client, pname: u32) -> Option<u32> {
+    Some(match pname {
+        0x808E => client.vertex.pointer,   // GL_VERTEX_ARRAY_POINTER
+        0x808F => client.normal.pointer,   // GL_NORMAL_ARRAY_POINTER
+        0x8090 => client.color.pointer,    // GL_COLOR_ARRAY_POINTER
+        0x8091 => 0,                       // GL_INDEX_ARRAY_POINTER
+        0x8092 => match client.client_active {
+            0 => client.texcoord.pointer,
+            n => client.multi[(n as usize - 1).min(6)].pointer,
+        }, // GL_TEXTURE_COORD_ARRAY_POINTER (the client-active unit's)
+        0x8093 => client.edge.pointer,     // GL_EDGE_FLAG_ARRAY_POINTER
+        0x0DF0 => c.picking.feedback_at,   // GL_FEEDBACK_BUFFER_POINTER
+        0x0DF3 => c.picking.select_at,     // GL_SELECTION_BUFFER_POINTER
+        0x8456 | 0x845D => 0,              // GL_FOG_COORD / GL_SECONDARY_COLOR_ARRAY_POINTER
+        _ => return None,
+    })
 }
 
 /// The OpenGL functions proper.
@@ -1531,6 +1558,8 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                     GL_COLOR_ARRAY => Some(client.color.enabled),
                     GL_TEXTURE_COORD_ARRAY => Some(client.texcoord_array().enabled),
                     GL_NORMAL_ARRAY => Some(client.normal.enabled),
+                    GL_EDGE_FLAG_ARRAY => Some(client.edge.enabled),
+                    gl::GL_MULTISAMPLE => Some(c.multisample_enabled()),
                     _ => None,
                 };
                 u64::from(array.unwrap_or_else(|| c.is_enabled(cap)))
@@ -1633,6 +1662,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 GL_COLOR_ARRAY => client.color.enabled = on,
                 GL_TEXTURE_COORD_ARRAY => client.texcoord_array().enabled = on,
                 GL_NORMAL_ARRAY => client.normal.enabled = on,
+                GL_EDGE_FLAG_ARRAY => client.edge.enabled = on,
                 _ => {}
             });
             0
@@ -1663,6 +1693,44 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 array.pointer = a.u(3);
                 array.buffer = buffer;
             });
+            0
+        }
+        "glEdgeFlagPointer" => {
+            with_current(ctx, thread, |c, client| {
+                client.edge = Array { size: 1, kind: GL_UNSIGNED_BYTE, stride: a.u(0), pointer: a.u(1), buffer: c.array_buffer, ..client.edge };
+            });
+            0
+        }
+        "glGetPointerv" => {
+            let (pname, out) = (a.u(0), a.u(1));
+            let pointer = with_current(ctx, thread, |c, client| pointer_of(c, client, pname)).flatten();
+            match pointer {
+                Some(p) => {
+                    let _ = if memory.ptr_size() == 8 { memory.write_u64(out, u64::from(p)) } else { memory.write_u32(out, p) };
+                }
+                None => {
+                    with_current(ctx, thread, |c, _| c.error_enum());
+                }
+            }
+            0
+        }
+        "glGetClipPlane" => {
+            let (plane, out) = (a.u(0), a.u(1));
+            let equation = with_current(ctx, thread, |c, _| {
+                let i = plane.wrapping_sub(super::clip::GL_CLIP_PLANE0) as usize;
+                if i < super::clip::MAX_CLIP_PLANES {
+                    Some(c.clip_planes[i])
+                } else {
+                    c.error_enum();
+                    None
+                }
+            })
+            .flatten();
+            if let Some(e) = equation {
+                for (i, v) in e.iter().enumerate() {
+                    let _ = memory.write_u64(out + i as u32 * 8, f64::from(*v).to_bits());
+                }
+            }
             0
         }
         "glNormalPointer" => {
@@ -1708,7 +1776,9 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 let accum = core::mem::take(&mut c.accum);
                 let extra = core::mem::take(&mut c.extra_color);
                 let floats = c.color_floats.take();
+                let samples = c.sample_buffers.take();
                 let saved = c.clone();
+                c.sample_buffers = samples;
                 c.stencil = stencil;
                 c.window_stencil = window_stencil;
                 c.accum = accum;
@@ -1776,6 +1846,10 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                     c.texture_matrix = saved.texture_matrix;
                     c.window_draw_buffers = saved.window_draw_buffers;
                     c.window_read_buffer = saved.window_read_buffer;
+                    // GL_TRANSFORM_BIT and GL_MULTISAMPLE_BIT.
+                    c.clip_planes = saved.clip_planes;
+                    c.sample_coverage = saved.sample_coverage;
+                    c.sample_mask = saved.sample_mask;
                 }
             });
             0
@@ -2047,6 +2121,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                     normal: [0.0, 0.0, 1.0],
                     multi: [gl::NO_TEXCOORD; 7],
                     fog: 0.0,
+                    edge: true,
                 });
                 vertex.position = [x, y, 0.0, 1.0];
                 vertex
@@ -2315,9 +2390,15 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glPopName" => Cmd::PopName,
         "glLoadName" => Cmd::LoadName(a.u(0)),
         "glPassThrough" => Cmd::PassThrough(a.f(0)),
+        "glEdgeFlag" => Cmd::EdgeFlag(a.u(0) & 0xFF != 0),
+        "glEdgeFlagv" => Cmd::EdgeFlag(memory.read_bytes(a.u(0), 1).and_then(|b| b.first().copied()).unwrap_or(1) != 0),
+        "glClipPlane" => {
+            let bytes = memory.read_bytes(a.u(1), 32).unwrap_or_default();
+            let equation: [f64; 4] = core::array::from_fn(|i| bytes.get(i * 8..i * 8 + 8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8]))));
+            Cmd::ClipPlane(a.u(0), equation)
+        }
         "glHint"
-        | "glClipPlane"
-        | "glIndexMask" | "glClearIndex" | "glEdgeFlag" | "glEdgeFlagv"
+        | "glIndexMask" | "glClearIndex"
         | "glPrioritizeTextures"
         | "glCopyTexImage1D" | "glCopyTexSubImage1D"
         | "glMapGrid1d" | "glMapGrid1f" | "glMapGrid2d" | "glMapGrid2f" | "glMap1d" | "glMap1f"
@@ -2397,14 +2478,14 @@ fn modern_draw(ctx: &ApiContext, thread: u32) -> bool {
     with_current(ctx, thread, |c, client| {
         c.program_active()
             || super::modern::vao(c).element_buffer != 0
-            || [client.vertex, client.color, client.texcoord, client.normal].iter().any(|a| a.enabled && a.buffer != 0)
+            || [client.vertex, client.color, client.texcoord, client.normal, client.edge].iter().any(|a| a.enabled && a.buffer != 0)
     })
     .unwrap_or(false)
 }
 
 fn with_current_vertices(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, indices: Vec<u32>) -> Vec<GlVertex> {
     let Some((current, client)) = with_current(ctx, thread, |c, client| {
-        let arrays = Client { vertex: client.vertex, color: client.color, texcoord: client.texcoord, normal: client.normal, multi: client.multi, ..Client::default() };
+        let arrays = Client { vertex: client.vertex, color: client.color, texcoord: client.texcoord, normal: client.normal, edge: client.edge, multi: client.multi, ..Client::default() };
         (c.current, arrays)
     }) else {
         return Vec::new();

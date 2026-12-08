@@ -139,7 +139,7 @@ fn own_signature(name: &str) -> Option<&'static str> {
         "glUniform1i" | "glUniform1ui" | "glVertexAttrib1s" | "glSecondaryColor3ub__" => "ii",
         "glSamplerParameterf" | "glTexParameterf_" => "iif",
         "glClearBufferfi" => "iifi",
-        "glSampleCoverage" => "fi",
+        "glSampleCoverage" | "glSampleCoverageARB" => "fi",
         "glSecondaryColor3f" | "glWindowPos3f" => "fff",
         "glSecondaryColor3ub" => "iii",
         "glWindowPos2f" => "ff",
@@ -1097,8 +1097,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             0
         }
         "glRenderbufferStorage" | "glRenderbufferStorageMultisample" => {
-            let (format, w, h) = if name == "glRenderbufferStorage" { (a.u(1), a.u(2), a.u(3)) } else { (a.u(2), a.u(3), a.u(4)) };
-            cur(ctx, thread, |c, _| c.renderbuffer_storage(format, w, h));
+            let (samples, format, w, h) = if name == "glRenderbufferStorage" { (0, a.u(1), a.u(2), a.u(3)) } else { (a.u(1), a.u(2), a.u(3), a.u(4)) };
+            cur(ctx, thread, |c, _| c.renderbuffer_storage_multisample(samples, format, w, h));
             0
         }
         "glGetRenderbufferParameteriv" => {
@@ -1110,6 +1110,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                     0x8D44 => r.format,
                     0x8D50..=0x8D53 => if r.is_depth() { 0 } else { 8 },
                     0x8D54 => if r.is_depth() { 24 } else { 0 },
+                    0x8CAB => r.samples,                 // GL_RENDERBUFFER_SAMPLES
                     _ => 0,
                 })
             });
@@ -1253,8 +1254,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             cur(ctx, thread, |c, _| c.command(Cmd::WindowPos([v[0], v[1], z])));
             0
         }
+        "glSampleCoverage" | "glSampleCoverageARB" => {
+            let (value, invert) = (a.f(0), a.u(1) & 0xFF != 0);
+            cur(ctx, thread, |c, _| c.sample_coverage = (value.clamp(0.0, 1.0), invert));
+            0
+        }
         "glClampColor" | "glProvokingVertex" | "glPrimitiveRestartIndex" | "glMinSampleShading"
-        | "glSampleCoverage" | "glDebugMessageCallback" | "glDebugMessageControl" | "glDebugMessageInsert" | "glObjectLabel"
+        | "glDebugMessageCallback" | "glDebugMessageControl" | "glDebugMessageInsert" | "glObjectLabel"
         | "glPushDebugGroup" | "glPopDebugGroup" | "glReleaseShaderCompiler" | "glHintPGI" | "glSecondaryColor3f"
         | "glSecondaryColor3ub" | "glSecondaryColor3fv" | "glSecondaryColor3ubv"
         | "glTexParameterIiv" | "glTexParameterIuiv" | "glGetTexParameterIiv" | "glPolygonOffsetClamp" => 0,
@@ -1584,12 +1590,39 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             });
             0
         }
-        "glSampleMaski" => 0,
+        "glSampleMaski" => {
+            let (index, mask) = (a.u(0), a.u(1));
+            cur(ctx, thread, |c, _| {
+                if index == 0 {
+                    c.sample_mask = mask;
+                } else {
+                    set_error(c, gl::GL_INVALID_VALUE);
+                }
+            });
+            0
+        }
         "glGetMultisamplefv" => {
-            // GL_SAMPLE_POSITION: each sample at the pixel's centre.
-            let out = a.u(2);
-            let _ = memory.write_u32(out, 0.5f32.to_bits());
-            let _ = memory.write_u32(out + 4, 0.5f32.to_bits());
+            // GL_SAMPLE_POSITION of the draw framebuffer's samples: the
+            // rasterizer's pattern, y up.
+            let (pname, index, out) = (a.u(0), a.u(1), a.u(2));
+            let position = cur(ctx, thread, |c, _| {
+                let count = c.sample_buffers.as_ref().map_or(1, |s| s.count);
+                let positions = crate::win32::raster::sample_positions(count);
+                if pname != 0x8E50 {
+                    set_error(c, gl::GL_INVALID_ENUM);
+                    None
+                } else if index as usize >= positions.len() {
+                    set_error(c, gl::GL_INVALID_VALUE);
+                    None
+                } else {
+                    let (x, y) = positions[index as usize];
+                    Some((x, 1.0 - y))
+                }
+            });
+            if let Some((x, y)) = position {
+                let _ = memory.write_u32(out, x.to_bits());
+                let _ = memory.write_u32(out + 4, y.to_bits());
+            }
             0
         }
         "glGetUniformIndices" | "glGetActiveUniformsiv" | "glGetActiveUniformName" => 0,
@@ -1762,7 +1795,7 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
     struct Plan {
         program: bool,
         generic: Vec<(usize, Attrib, Option<Vec<u8>>)>,
-        fixed: [(Attrib, Option<Vec<u8>>); 4],
+        fixed: [(Attrib, Option<Vec<u8>>); 5],
         current: GlVertex,
         current_generic: [[u32; 4]; MAX_ATTRIBS],
     }
@@ -1792,6 +1825,8 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
             fixed_attrib(&client.color, !float(client.color.kind)),
             fixed_attrib(&client.texcoord, false),
             Attrib { size: 3, ..fixed_attrib(&client.normal, !float(client.normal.kind)) },
+            // glEdgeFlagPointer: GLbooleans.
+            Attrib { size: 1, kind: 0x1401, ..fixed_attrib(&client.edge, false) },
         ];
         let fixed = attribs.map(|at| {
             let bytes = if at.enabled { array_bytes(c, &at, lo, hi) } else { None };
@@ -1837,6 +1872,9 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
         if let Some(s) = &fixed[3] {
             let n = f(s);
             v.normal = [n[0], n[1], n[2]];
+        }
+        if let Some(s) = &fixed[4] {
+            v.edge = f(s)[0] != 0.0;
         }
         v
     };
@@ -1931,6 +1969,12 @@ pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
         0x9104 => one(c.bound_to(super::textures::GL_TEXTURE_2D_MULTISAMPLE)), // GL_TEXTURE_BINDING_2D_MULTISAMPLE
         0x9105 => one(c.bound_to(super::textures::GL_TEXTURE_2D_MULTISAMPLE_ARRAY)),
         0x8E59 => one(1),                           // GL_MAX_SAMPLE_MASK_WORDS
+        0x80A9 => one(c.sample_buffers.as_ref().map_or(0, |s| s.count)), // GL_SAMPLES
+        0x80A8 => one(u32::from(c.sample_buffers.is_some())), // GL_SAMPLE_BUFFERS
+        0x80AA => Some(vec![f64::from(c.sample_coverage.0)]), // GL_SAMPLE_COVERAGE_VALUE
+        0x80AB => one(u32::from(c.sample_coverage.1)), // GL_SAMPLE_COVERAGE_INVERT
+        0x8E52 => one(c.sample_mask),               // GL_SAMPLE_MASK_VALUE
+        0x809D => one(u32::from(c.multisample_enabled())), // GL_MULTISAMPLE
         0x80E8 => one(1 << 20),                     // GL_MAX_ELEMENTS_VERTICES
         0x80E9 => one(1 << 20),                     // GL_MAX_ELEMENTS_INDICES
         0x8073 => one(256),                         // GL_MAX_3D_TEXTURE_SIZE

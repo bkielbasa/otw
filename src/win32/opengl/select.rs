@@ -28,6 +28,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::clip::{self, clip_line, clip_polygon, primitives, ClipVertex, Extras, Planes};
 use super::context::*;
 use crate::win32::raster::Vertex;
 
@@ -204,114 +205,6 @@ pub struct Feedback {
     pub texcoord: [f32; 4],
 }
 
-/// A vertex being clipped: clip position, colour, texture coordinates.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ClipVertex {
-    pub clip: [f32; 4],
-    pub color: [f32; 4],
-    pub texcoord: [f32; 4],
-}
-
-impl ClipVertex {
-    fn lerp(&self, other: &ClipVertex, t: f32) -> ClipVertex {
-        let mix = |a: [f32; 4], b: [f32; 4]| core::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
-        ClipVertex { clip: mix(self.clip, other.clip), color: mix(self.color, other.color), texcoord: mix(self.texcoord, other.texcoord) }
-    }
-
-    /// Its distance inside clip plane `plane` (-w <= x, y, z <= w).
-    fn distance(&self, plane: usize) -> f32 {
-        let [x, y, z, w] = self.clip;
-        match plane {
-            0 => w + x,
-            1 => w - x,
-            2 => w + y,
-            3 => w - y,
-            4 => w + z,
-            _ => w - z,
-        }
-    }
-
-    pub fn inside(&self) -> bool {
-        (0..6).all(|p| self.distance(p) >= 0.0)
-    }
-}
-
-/// A polygon clipped to the clip volume (Sutherland-Hodgman, one plane
-/// after another).
-pub fn clip_polygon(polygon: &[ClipVertex]) -> Vec<ClipVertex> {
-    let mut out = polygon.to_vec();
-    for plane in 0..6 {
-        if out.is_empty() {
-            break;
-        }
-        let input = core::mem::take(&mut out);
-        for i in 0..input.len() {
-            let a = &input[i];
-            let b = &input[(i + 1) % input.len()];
-            let (da, db) = (a.distance(plane), b.distance(plane));
-            if da >= 0.0 {
-                out.push(*a);
-            }
-            if (da >= 0.0) != (db >= 0.0) {
-                out.push(a.lerp(b, da / (da - db)));
-            }
-        }
-    }
-    out
-}
-
-/// A line clipped to the clip volume; None when none of it is inside.
-pub fn clip_line(a: &ClipVertex, b: &ClipVertex) -> Option<(ClipVertex, ClipVertex)> {
-    let (mut t0, mut t1) = (0.0f32, 1.0f32);
-    for plane in 0..6 {
-        let (da, db) = (a.distance(plane), b.distance(plane));
-        if da < 0.0 && db < 0.0 {
-            return None;
-        }
-        if da < 0.0 {
-            t0 = t0.max(da / (da - db));
-        } else if db < 0.0 {
-            t1 = t1.min(da / (da - db));
-        }
-    }
-    (t0 <= t1).then(|| (a.lerp(b, t0), a.lerp(b, t1)))
-}
-
-/// The polygons, lines and points of `mode`'s `n` vertices, by index:
-/// polygons whole (a quad stays four vertices), lines with whether the
-/// stipple restarts at them.
-pub struct Primitives {
-    pub points: Vec<usize>,
-    pub lines: Vec<(usize, usize, bool)>,
-    pub polygons: Vec<Vec<usize>>,
-}
-
-pub fn primitives(mode: u32, n: usize) -> Primitives {
-    let mut p = Primitives { points: Vec::new(), lines: Vec::new(), polygons: Vec::new() };
-    match mode {
-        GL_POINTS => p.points.extend(0..n),
-        GL_LINES => p.lines.extend((0..n / 2).map(|i| (2 * i, 2 * i + 1, true))),
-        GL_LINE_STRIP | GL_LINE_LOOP => {
-            p.lines.extend((1..n).map(|i| (i - 1, i, i == 1)));
-            if mode == GL_LINE_LOOP && n > 1 {
-                p.lines.push((n - 1, 0, n == 2));
-            }
-        }
-        GL_TRIANGLES => p.polygons.extend((0..n / 3).map(|i| vec![3 * i, 3 * i + 1, 3 * i + 2])),
-        GL_TRIANGLE_STRIP => {
-            for i in 2..n {
-                p.polygons.push(if i % 2 == 0 { vec![i - 2, i - 1, i] } else { vec![i - 1, i - 2, i] });
-            }
-        }
-        GL_TRIANGLE_FAN => p.polygons.extend((2..n).map(|i| vec![0, i - 1, i])),
-        GL_QUADS => p.polygons.extend((0..n / 4).map(|q| (4 * q..4 * q + 4).collect())),
-        GL_QUAD_STRIP => p.polygons.extend((0..n.saturating_sub(2) / 2).map(|q| vec![2 * q, 2 * q + 1, 2 * q + 3, 2 * q + 2])),
-        GL_POLYGON if n >= 3 => p.polygons.push((0..n).collect()),
-        _ => {}
-    }
-    p
-}
-
 impl Context {
     /// Window coordinates (x, y, depth and clip w) of a clip position.
     pub fn window_of(&self, clip: [f32; 4]) -> [f32; 4] {
@@ -327,8 +220,11 @@ impl Context {
         ]
     }
 
+    /// A clipped vertex as feedback gives it (its values: colour, then
+    /// texture coordinates).
     fn feedback_of(&self, v: &ClipVertex) -> Feedback {
-        Feedback { window: self.window_of(v.clip), color: v.color, texcoord: v.texcoord }
+        let four = |at: usize| core::array::from_fn(|k| v.values.get(at + k).copied().unwrap_or(0.0));
+        Feedback { window: self.window_of(v.clip), color: four(0), texcoord: four(4) }
     }
 
     /// Whether the selection or feedback mode takes draws instead of the
@@ -337,32 +233,30 @@ impl Context {
         self.picking.mode != GL_RENDER
     }
 
-    /// A draw in GL_SELECT or GL_FEEDBACK: its primitives clipped,
-    /// culled and recorded (`fixed`: the vertex values are the fixed
+    /// A draw in GL_SELECT or GL_FEEDBACK: its primitives clipped (to
+    /// the view volume and the user planes `extras` gives distances
+    /// to), culled and recorded, polygons by their edge flags in
+    /// GL_LINE and GL_POINT (`fixed`: the vertex values are the fixed
     /// function's, colour then texture coordinates).
-    pub fn pick(&mut self, mode: u32, transformed: &[Vertex], fixed: bool) {
+    pub fn pick(&mut self, mode: u32, transformed: &[Vertex], fixed: bool, extras: &Extras) {
         let current = self.current;
+        let planes = Planes { volume: true, user: extras.planes };
         let vertices: Vec<ClipVertex> = transformed
             .iter()
-            .map(|v| {
-                let at = |i: usize, or: [f32; 4]| -> [f32; 4] {
-                    if fixed && v.values.len() >= i + 4 {
-                        core::array::from_fn(|k| v.values[i + k])
-                    } else {
-                        or
-                    }
-                };
-                ClipVertex { clip: v.position, color: at(0, current.color), texcoord: at(4, current.texcoord) }
+            .enumerate()
+            .map(|(i, v)| {
+                let values = if fixed && v.values.len() >= 8 { v.values[..8].to_vec() } else { current.color.iter().chain(&current.texcoord).copied().collect() };
+                ClipVertex { user: extras.distances(i), edge: extras.edge(i), ..ClipVertex::new(v.position, values) }
             })
             .collect();
         let prims = primitives(mode, vertices.len());
         let select = self.picking.mode == GL_SELECT;
         for &i in &prims.points {
-            let v = vertices[i];
-            if !v.inside() {
+            let v = &vertices[i];
+            if !v.inside(planes) {
                 continue;
             }
-            let fb = self.feedback_of(&v);
+            let fb = self.feedback_of(v);
             if select {
                 self.picking.hit_at(fb.window[2]);
             } else {
@@ -371,16 +265,16 @@ impl Context {
             }
         }
         for &(a, b, reset) in &prims.lines {
-            self.pick_line(&vertices[a], &vertices[b], reset);
+            self.pick_line(&vertices[a], &vertices[b], reset, planes);
         }
-        for polygon in &prims.polygons {
-            let corners: Vec<ClipVertex> = polygon.iter().map(|&i| vertices[i]).collect();
-            self.pick_polygon(&corners);
+        for (polygon, _) in &prims.polygons {
+            let corners: Vec<ClipVertex> = polygon.iter().map(|&i| vertices[i].clone()).collect();
+            self.pick_polygon(&corners, planes);
         }
     }
 
-    fn pick_line(&mut self, a: &ClipVertex, b: &ClipVertex, reset: bool) {
-        let Some((a, b)) = clip_line(a, b) else { return };
+    fn pick_line(&mut self, a: &ClipVertex, b: &ClipVertex, reset: bool, planes: Planes) {
+        let Some((a, b)) = clip_line(a, b, planes) else { return };
         let (fa, fb) = (self.feedback_of(&a), self.feedback_of(&b));
         if self.picking.mode == GL_SELECT {
             self.picking.hit_at(fa.window[2]);
@@ -392,20 +286,14 @@ impl Context {
         }
     }
 
-    fn pick_polygon(&mut self, corners: &[ClipVertex]) {
-        let clipped = clip_polygon(corners);
+    fn pick_polygon(&mut self, corners: &[ClipVertex], planes: Planes) {
+        let clipped = clip_polygon(corners, planes);
         if clipped.len() < 3 {
             return;
         }
         let windowed: Vec<Feedback> = clipped.iter().map(|v| self.feedback_of(v)).collect();
-        // Its facing by its area in window coordinates.
-        let area: f32 = (0..windowed.len())
-            .map(|i| {
-                let (p, q) = (windowed[i].window, windowed[(i + 1) % windowed.len()].window);
-                p[0] * q[1] - q[0] * p[1]
-            })
-            .sum();
-        let front = (area > 0.0) == (self.front_face != GL_CW);
+        // Its facing by its area (y up).
+        let front = (clip::area(&clipped) > 0.0) == (self.front_face != GL_CW);
         if self.is_enabled(GL_CULL_FACE) {
             let culled = match self.cull_mode {
                 GL_FRONT => front,
@@ -416,11 +304,15 @@ impl Context {
                 return;
             }
         }
-        let polygon_mode = self.polygon_mode[usize::from(!front)];
-        match polygon_mode {
+        let select = self.picking.mode == GL_SELECT;
+        match clip::polygon_mode(self.polygon_mode, front) {
             GL_POINT => {
-                for v in &windowed {
-                    if self.picking.mode == GL_SELECT {
+                // The vertices that start a boundary edge.
+                for (v, c) in windowed.iter().zip(&clipped) {
+                    if !c.edge {
+                        continue;
+                    }
+                    if select {
                         self.picking.hit_at(v.window[2]);
                     } else {
                         self.picking.token(GL_POINT_TOKEN);
@@ -429,20 +321,27 @@ impl Context {
                 }
             }
             GL_LINE => {
+                // The boundary edges; the first one drawn restarts the
+                // stipple.
+                let mut first = true;
                 for i in 0..windowed.len() {
+                    if !clipped[i].edge {
+                        continue;
+                    }
                     let (a, b) = (&windowed[i], &windowed[(i + 1) % windowed.len()]);
-                    if self.picking.mode == GL_SELECT {
+                    if select {
                         self.picking.hit_at(a.window[2]);
                         self.picking.hit_at(b.window[2]);
                     } else {
-                        self.picking.token(if i == 0 { GL_LINE_RESET_TOKEN } else { GL_LINE_TOKEN });
+                        self.picking.token(if first { GL_LINE_RESET_TOKEN } else { GL_LINE_TOKEN });
                         self.picking.vertex(a);
                         self.picking.vertex(b);
                     }
+                    first = false;
                 }
             }
             _ => {
-                if self.picking.mode == GL_SELECT {
+                if select {
                     for v in &windowed {
                         self.picking.hit_at(v.window[2]);
                     }

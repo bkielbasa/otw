@@ -71,6 +71,20 @@ pub const GL_FLAT: u32 = 0x1D00;
 pub const GL_POINT: u32 = 0x1B00;
 pub const GL_LINE: u32 = 0x1B01;
 pub const GL_FILL: u32 = 0x1B02;
+pub const GL_MULTISAMPLE: u32 = 0x809D;
+pub const GL_SAMPLE_ALPHA_TO_COVERAGE: u32 = 0x809E;
+pub const GL_SAMPLE_ALPHA_TO_ONE: u32 = 0x809F;
+pub const GL_SAMPLE_COVERAGE: u32 = 0x80A0;
+pub const GL_SAMPLE_MASK: u32 = 0x8E51;
+
+/// The first `n` samples, as a mask.
+pub fn samples_mask(n: u32) -> u32 {
+    if n >= 32 {
+        u32::MAX
+    } else {
+        (1u32 << n) - 1
+    }
+}
 
 pub const GL_NEAREST: u32 = 0x2600;
 pub const GL_LINEAR: u32 = 0x2601;
@@ -116,6 +130,9 @@ pub struct GlVertex {
     pub multi: [[f32; 4]; 7],
     /// glFogCoord's coordinate.
     pub fog: f32,
+    /// glEdgeFlag's flag: whether the polygon edge from this vertex is
+    /// a boundary one (drawn in GL_LINE, its vertex in GL_POINT).
+    pub edge: bool,
 }
 
 /// Texture coordinates nobody gave: (0, 0, 0, 1).
@@ -229,6 +246,10 @@ pub enum Cmd {
     LoadName(u32),
     /// glPassThrough (feedback mode's).
     PassThrough(f32),
+    /// glEdgeFlag.
+    EdgeFlag(bool),
+    /// glClipPlane: the plane and its equation in object coordinates.
+    ClipPlane(u32, [f64; 4]),
     /// glPixelMap: the map and its values (as glPixelMapfv's).
     PixelMap(u32, Vec<f32>),
     /// glDrawPixels of GL_STENCIL_INDEX (true) or GL_COLOR_INDEX: width,
@@ -279,11 +300,13 @@ pub struct Texture {
     /// The sampler object bound to its unit, for the draw (glBindSampler).
     pub sampler_object: Option<super::textures::SamplerParams>,
     /// A multisample texture's samples (0: not one) and whether their
-    /// locations are fixed; it keeps one sample a texel, which is what
-    /// OTW's rasterizer, sampling pixel centres, draws (resolving it is
-    /// a copy).
+    /// locations are fixed. `texels` are its sample 0, and
+    /// `sample_texels` samples 1 on, each as many texels as `texels`
+    /// (same order): what the rasterizer covers sample by sample at the
+    /// standard positions, and a resolve averages.
     pub samples: u32,
     pub fixed_samples: bool,
+    pub sample_texels: Vec<u32>,
 }
 
 impl Default for Texture {
@@ -313,6 +336,7 @@ impl Default for Texture {
             sampler_object: None,
             samples: 0,
             fixed_samples: true,
+            sample_texels: Vec::new(),
         }
     }
 }
@@ -612,6 +636,14 @@ pub struct Context {
     /// The raster position's texture coordinates and clip w (what
     /// feedback gives of it).
     pub raster_extra: ([f32; 4], f32),
+    /// glClipPlane's planes, in eye coordinates (`clip`).
+    pub clip_planes: [[f32; 4]; super::clip::MAX_CLIP_PLANES],
+    /// The samples past the first of a multisample framebuffer object
+    /// while it is bound (`framebuffer`); None single-sampled.
+    pub sample_buffers: Option<Box<super::framebuffer::SampleBuffers>>,
+    /// glSampleCoverage's value and invert, glSampleMaski's mask.
+    pub sample_coverage: (f32, bool),
+    pub sample_mask: u32,
 }
 
 impl Context {
@@ -655,7 +687,7 @@ impl Context {
             alpha_ref: 0.0,
             polygon_mode: [GL_FILL, GL_FILL],
             point_size: 1.0,
-            current: GlVertex { position: [0.0, 0.0, 0.0, 1.0], color: [1.0; 4], texcoord: NO_TEXCOORD, normal: [0.0, 0.0, 1.0], multi: [NO_TEXCOORD; 7], fog: 0.0 },
+            current: GlVertex { position: [0.0, 0.0, 0.0, 1.0], color: [1.0; 4], texcoord: NO_TEXCOORD, normal: [0.0, 0.0, 1.0], multi: [NO_TEXCOORD; 7], fog: 0.0, edge: true },
             primitive: None,
             pending: Vec::new(),
             textures: HashMap::new(),
@@ -717,6 +749,10 @@ impl Context {
             conditional: None,
             picking: super::select::Picking::default(),
             raster_extra: (NO_TEXCOORD, 1.0),
+            clip_planes: [[0.0; 4]; super::clip::MAX_CLIP_PLANES],
+            sample_buffers: None,
+            sample_coverage: (1.0, false),
+            sample_mask: u32::MAX,
         };
         context.resize(width, height);
         context
@@ -767,6 +803,41 @@ impl Context {
 
     pub fn is_enabled(&self, cap: u32) -> bool {
         self.enabled.get(&cap).copied().unwrap_or(false)
+    }
+
+    /// GL_MULTISAMPLE, on unless disabled.
+    pub fn multisample_enabled(&self) -> bool {
+        self.enabled.get(&GL_MULTISAMPLE).copied().unwrap_or(true)
+    }
+
+    /// The samples a pixel the rasterizer covers one by one: the bound
+    /// multisample framebuffer's with GL_MULTISAMPLE on, else 1.
+    pub fn raster_samples(&self) -> u32 {
+        match &self.sample_buffers {
+            Some(s) if self.multisample_enabled() => s.count,
+            _ => 1,
+        }
+    }
+
+    /// Which samples a fragment may write besides those it covers:
+    /// glSampleMaski's mask (GL_SAMPLE_MASK) and glSampleCoverage's
+    /// (GL_SAMPLE_COVERAGE), when multisampling.
+    pub fn coverage_mask(&self) -> u32 {
+        let count = self.raster_samples();
+        let full = if count >= 32 { u32::MAX } else { (1u32 << count) - 1 };
+        if count <= 1 {
+            return full;
+        }
+        let mut mask = full;
+        if self.is_enabled(GL_SAMPLE_MASK) {
+            mask &= self.sample_mask;
+        }
+        if self.is_enabled(GL_SAMPLE_COVERAGE) {
+            let (value, invert) = self.sample_coverage;
+            let m = samples_mask((value.clamp(0.0, 1.0) * count as f32).round() as u32);
+            mask &= if invert { !m & full } else { m };
+        }
+        mask
     }
 
     pub(super) fn set_error(&mut self, error: u32) {
@@ -837,6 +908,7 @@ impl Context {
                     | Cmd::Nop
                     | Cmd::MultiTexCoord(..)
                     | Cmd::FogCoord(_)
+                    | Cmd::EdgeFlag(_)
             )
         {
             self.set_error(GL_INVALID_OPERATION);
@@ -859,6 +931,17 @@ impl Context {
                 // Selection and feedback draw nothing, clears included.
                 if self.render_allowed() && !self.picking() {
                     self.clear(mask);
+                    // A multisample framebuffer's other samples too.
+                    if let Some(mut samples) = self.sample_buffers.take() {
+                        for (color, depth) in samples.color.iter_mut().zip(samples.depth.iter_mut()) {
+                            core::mem::swap(color, &mut self.color);
+                            core::mem::swap(depth, &mut self.depth);
+                            self.clear(mask);
+                            core::mem::swap(color, &mut self.color);
+                            core::mem::swap(depth, &mut self.depth);
+                        }
+                        self.sample_buffers = Some(samples);
+                    }
                     self.clear_more(mask);
                 }
             }
@@ -1217,6 +1300,8 @@ impl Context {
             Cmd::PopName => self.name_stack(None, true),
             Cmd::LoadName(name) => self.name_stack(Some(name), false),
             Cmd::PassThrough(value) => self.pass_through(value),
+            Cmd::EdgeFlag(on) => self.current.edge = on,
+            Cmd::ClipPlane(plane, equation) => self.set_clip_plane(plane, equation),
             Cmd::PixelMap(map, values) => {
                 if let Err(e) = self.pixel_maps.set(map, &values) {
                     self.set_error(e);
@@ -1471,7 +1556,7 @@ impl Context {
         if self.shade_flat {
             setup.flat = vec![true, true, true, true];
         }
-        setup.wireframe = self.polygon_mode[0] == GL_LINE;
+        setup.samples = self.raster_samples();
         setup
     }
 
@@ -1498,13 +1583,24 @@ impl Context {
         let transformed: Vec<Vertex> = vertices.iter().map(|v| self.transform_vertex_in(v, &layout)).collect();
         let setup = self.setup();
         let sizes = vec![self.point_size; transformed.len()];
-        self.rasterize_with(mode, transformed, sizes, setup, None);
+        let extras = self.fixed_extras(vertices);
+        self.rasterize_with(mode, transformed, sizes, setup, None, extras);
+    }
+
+    /// The fixed function's clip distances (eye coordinates against the
+    /// user planes enabled) and edge flags of a draw's vertices.
+    pub(super) fn fixed_extras(&self, vertices: &[GlVertex]) -> super::clip::Extras {
+        let planes = self.clip_planes_enabled();
+        let modelview = self.modelview.last().unwrap_or(&IDENTITY);
+        let distances = if planes != 0 { vertices.iter().map(|v| self.eye_distances(planes, transform(modelview, v.position))).collect() } else { Vec::new() };
+        let edges = if vertices.iter().any(|v| !v.edge) { vertices.iter().map(|v| v.edge).collect() } else { Vec::new() };
+        super::clip::Extras { planes, distances, edges }
     }
 
     /// Assemble `mode`'s primitives from transformed vertices and draw
     /// them, shading fragments with `program` (else the fixed function).
-    pub(super) fn rasterize_with(&mut self, mode: u32, transformed: Vec<Vertex>, sizes: Vec<f32>, setup: Setup, program: Option<Box<FragmentProgram>>) {
-        if let Some(mut pass) = self.begin_pass(mode, transformed, sizes, setup, program) {
+    pub(super) fn rasterize_with(&mut self, mode: u32, transformed: Vec<Vertex>, sizes: Vec<f32>, setup: Setup, program: Option<Box<FragmentProgram>>, extras: super::clip::Extras) {
+        if let Some(mut pass) = self.begin_pass(mode, transformed, sizes, setup, program, extras) {
             pass.run();
             pass.finish(self);
         }
@@ -1514,14 +1610,14 @@ impl Context {
     /// with it): `Pass::run` draws it without the context, so without the
     /// process's lock (#161); `Pass::finish` puts the result back. None
     /// for a mode that is not one (GL_INVALID_ENUM).
-    pub(super) fn begin_pass(&mut self, mode: u32, transformed: Vec<Vertex>, sizes: Vec<f32>, setup: Setup, program: Option<Box<FragmentProgram>>) -> Option<Pass> {
+    pub(super) fn begin_pass(&mut self, mode: u32, mut transformed: Vec<Vertex>, mut sizes: Vec<f32>, mut setup: Setup, program: Option<Box<FragmentProgram>>, extras: super::clip::Extras) -> Option<Pass> {
         let n = transformed.len();
         // Triangles as (a, b, c, provoking).
         let mut triangles: Vec<(usize, usize, usize, usize)> = Vec::new();
         let mut lines: Vec<(usize, usize)> = Vec::new();
-        let mut points = false;
+        let mut points: Vec<usize> = Vec::new();
         match mode {
-            GL_POINTS => points = true,
+            GL_POINTS => points.extend(0..n),
             GL_LINES => lines.extend((0..n / 2).map(|i| (2 * i, 2 * i + 1))),
             GL_LINE_STRIP => lines.extend((1..n).map(|i| (i - 1, i))),
             GL_LINE_LOOP => {
@@ -1564,13 +1660,23 @@ impl Context {
         }
         if self.picking() {
             let fixed = !self.program_active();
-            self.pick(mode, &transformed, fixed);
+            self.pick(mode, &transformed, fixed, &extras);
             return None;
         }
         if !self.render_allowed() {
             return None;
         }
-        self.count_primitives((triangles.len() + lines.len() + if points { n } else { 0 }) as u64);
+        self.count_primitives((triangles.len() + lines.len() + points.len()) as u64);
+        // User clip planes, and polygons drawn as their edges or
+        // vertices: the primitives taken whole and clipped here.
+        let mut independent_lines = mode == GL_LINES;
+        if extras.planes != 0 || (!triangles.is_empty() && self.polygon_mode != [GL_FILL, GL_FILL]) {
+            let a = self.assemble(mode, &transformed, &sizes, &setup.flat, &extras);
+            independent_lines |= !triangles.is_empty();
+            (transformed, sizes, points, lines, triangles) = (a.vertices, a.sizes, a.points, a.lines, a.triangles);
+            // Culled already.
+            setup.cull = Cull::None;
+        }
         // glPolygonOffset's units (GL_POLYGON_OFFSET_FILL): steps of a
         // 24-bit depth buffer; the slope factor is left out.
         let polygon_offset = if self.is_enabled(0x8037) { self.polygon_offset.1 / 16_777_216.0 } else { 0.0 };
@@ -1585,7 +1691,7 @@ impl Context {
             size: (self.width, self.height),
             line_width: self.line_width,
             polygon_offset,
-            independent_lines: mode == GL_LINES,
+            independent_lines,
         })
     }
 
@@ -1642,7 +1748,8 @@ pub(super) struct Pass {
     transformed: Vec<Vertex>,
     sizes: Vec<f32>,
     setup: Setup,
-    points: bool,
+    /// The vertices drawn as points.
+    points: Vec<usize>,
     lines: Vec<(usize, usize)>,
     triangles: Vec<(usize, usize, usize, usize)>,
     /// The context's size when the pass began.
@@ -1659,7 +1766,7 @@ impl Pass {
     pub(super) fn run(&mut self) {
         // The whole-rectangle path draws plain draws only (no stencil,
         // fog, stipple, logic op, more draw buffers, special textures).
-        let plain = self.target.extra.is_none() && self.target.program.as_ref().is_none_or(|p| p.plain);
+        let plain = self.target.extra.is_none() && self.target.samples.is_none() && self.target.program.as_ref().is_none_or(|p| p.plain);
         if plain && self.rect() {
             return;
         }
@@ -1667,12 +1774,9 @@ impl Pass {
         if let Some(extra) = target.extra.as_mut() {
             extra.triangles = false;
         }
-        if *points {
-            for (i, v) in transformed.iter().enumerate() {
-                let size = sizes.get(i).copied().unwrap_or(1.0);
-                raster::point(setup, v, size, &mut |f| target.fragment(f));
-            }
-            return;
+        for &i in points.iter() {
+            let size = sizes.get(i).copied().unwrap_or(1.0);
+            raster::point(setup, &transformed[i], size, &mut |f| target.fragment(f));
         }
         let wide = line_width.round().max(1.0) as i32;
         let stipple = target.extra.as_ref().and_then(|e| e.line_stipple);
@@ -1750,7 +1854,7 @@ impl Pass {
             false
         }
         let Pass { target, transformed, setup, points, lines, triangles, .. } = self;
-        if *points || !lines.is_empty() || triangles.len() != 2 || setup.cull == Cull::Both || setup.wireframe {
+        if !points.is_empty() || !lines.is_empty() || triangles.len() != 2 || setup.cull == Cull::Both || setup.wireframe {
             return no("not two triangles alone");
         }
         if target.depth_test.is_some() || target.alpha_test.is_some() || target.blend.enabled || target.blend.write_mask & 0xF != 0xF || target.texture.is_some() {
@@ -1912,6 +2016,14 @@ struct Target {
     flat: Vec<bool>,
     /// The neighbours' values (scratch).
     scratch: Vec<f32>,
+    /// A multisample framebuffer's samples past the first (taken), and
+    /// what is done with them: the samples a fragment may write
+    /// (`Context::coverage_mask`), GL_SAMPLE_ALPHA_TO_COVERAGE and
+    /// GL_SAMPLE_ALPHA_TO_ONE.
+    samples: Option<Box<super::framebuffer::SampleBuffers>>,
+    coverage: u32,
+    alpha_to_coverage: bool,
+    alpha_to_one: bool,
 }
 
 impl Target {
@@ -1924,7 +2036,13 @@ impl Target {
         if let Some(e) = extra.as_mut() {
             e.triangles = true;
         }
+        let multisample = context.raster_samples() > 1;
+        let coverage = context.coverage_mask();
         Self {
+            samples: context.sample_buffers.take(),
+            coverage,
+            alpha_to_coverage: multisample && context.is_enabled(GL_SAMPLE_ALPHA_TO_COVERAGE),
+            alpha_to_one: multisample && context.is_enabled(GL_SAMPLE_ALPHA_TO_ONE),
             width: context.width,
             height: context.height,
             color: core::mem::take(&mut context.color),
@@ -1948,6 +2066,9 @@ impl Target {
         if same {
             context.color = self.color;
             context.depth = self.depth;
+            if self.samples.is_some() {
+                context.sample_buffers = self.samples;
+            }
         }
         if let Some(extra) = self.extra {
             extra.finish(context, same);
@@ -1990,7 +2111,7 @@ impl Target {
         if let Some(program) = &mut self.program {
             // A shader that leaves depth alone and keeps every fragment is
             // depth-tested first, so hidden fragments are not shaded.
-            if program.early_depth && !stencil {
+            if program.early_depth && !stencil && self.samples.is_none() {
                 if let Some(func) = self.depth_test {
                     if !func.test(z.clamp(0.0, 1.0), self.depth[at]) {
                         return;
@@ -2017,18 +2138,72 @@ impl Target {
                 return;
             }
         }
-        if let Some(extra) = &mut self.extra {
+        if self.samples.is_none() {
+            self.merge(at, z, color, raw, f.front, true);
+        } else {
+            self.merge_samples(f, at, z, color, raw);
+        }
+    }
+
+    /// Multisampling: the samples the fragment covers and may write,
+    /// each depth-tested at its own depth and written into its own
+    /// buffer (sample 0 the context's). Out of line, so that the
+    /// single-sample path stays as it was (#199).
+    #[inline(never)]
+    fn merge_samples(&mut self, f: &raster::Fragment, at: usize, z: f32, mut color: [f32; 4], mut raw: [f32; 4]) {
+        let Some(mut samples) = self.samples.take() else { return };
+        let count = samples.count;
+        let mut mask = f.mask & self.coverage & samples_mask(count);
+        if self.alpha_to_coverage {
+            mask &= samples_mask((color[3].clamp(0.0, 1.0) * count as f32).round() as u32);
+        }
+        if self.alpha_to_one {
+            color[3] = 1.0;
+            raw[3] = 1.0;
+        }
+        let positions = raster::sample_positions(count);
+        let mut first = true;
+        for k in 0..count as usize {
+            if mask & (1 << k) == 0 {
+                continue;
+            }
+            let (ox, oy) = positions.get(k).copied().unwrap_or((0.5, 0.5));
+            let zk = z + f.dz[0] * (ox - 0.5) + f.dz[1] * (oy - 0.5);
+            if k == 0 {
+                self.merge(at, zk, color, raw, f.front, first);
+            } else if let (Some(c), Some(d)) = (samples.color.get_mut(k - 1), samples.depth.get_mut(k - 1)) {
+                core::mem::swap(c, &mut self.color);
+                core::mem::swap(d, &mut self.depth);
+                self.merge(at, zk, color, raw, f.front, first);
+                core::mem::swap(c, &mut self.color);
+                core::mem::swap(d, &mut self.depth);
+            }
+            first = false;
+        }
+        self.samples = Some(samples);
+    }
+
+    /// The tests and the write of a fragment at `at` (window depth `z`)
+    /// into the colour and depth buffers there are: the stencil test,
+    /// the depth test, blending or a logical operation into each draw
+    /// buffer. A multisample fragment's later samples (`first` false)
+    /// go into the sample's colour and depth only: the stencil buffer,
+    /// the draw buffers past the first and float colours keep one
+    /// value a pixel.
+    #[inline(always)]
+    fn merge(&mut self, at: usize, z: f32, color: [f32; 4], raw: [f32; 4], front: bool, first: bool) {
+        if let Some(extra) = self.extra.as_mut().filter(|_| first) {
             if let Some((buffer, state)) = &mut extra.stencil {
                 let stored = buffer.get(at).copied().unwrap_or(0);
-                if !state.test(f.front, stored) {
+                if !state.test(front, stored) {
                     if let Some(s) = buffer.get_mut(at) {
-                        *s = state.update(f.front, 0, stored);
+                        *s = state.update(front, 0, stored);
                     }
                     return;
                 }
                 let depth_passed = self.depth_test.is_none_or(|func| func.test(z.clamp(0.0, 1.0), self.depth[at]));
                 if let Some(s) = buffer.get_mut(at) {
-                    *s = state.update(f.front, if depth_passed { 2 } else { 1 }, stored);
+                    *s = state.update(front, if depth_passed { 2 } else { 1 }, stored);
                 }
             }
         }
@@ -2045,7 +2220,7 @@ impl Target {
             Some(extra) => {
                 extra.samples += 1;
                 let program = self.program.as_deref();
-                extra.write(at, &mut self.color, color, raw, program, &self.blend, self.blend_color);
+                extra.write(at, &mut self.color, color, raw, program, &self.blend, self.blend_color, !first);
             }
             None => {
                 let dst = raster::unpack_argb(self.color[at]);

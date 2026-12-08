@@ -266,3 +266,61 @@ fn nearest_and_bilinear_sampling() {
     let border = Sampler { linear: false, address_u: Address::Border, address_v: Address::Border, border: [0.0, 1.0, 0.0, 1.0] };
     assert_eq!(sample_2d(&border, 2, 1, 1.5, 0.5, &fetch), [0.0, 1.0, 0.0, 1.0]);
 }
+
+/// Each pixel's covered samples, ORed over the triangles, and how many
+/// times each sample was covered in all.
+fn sample_coverage(setup: &Setup, triangles: &[[Vertex; 3]]) -> (Vec<u32>, Vec<u32>) {
+    let (w, h) = (setup.clip.x1 as usize, setup.clip.y1 as usize);
+    let n = setup.samples as usize;
+    let (mut masks, mut counts) = (vec![0u32; w * h], vec![0u32; w * h * n]);
+    for t in triangles {
+        triangle(setup, [&t[0], &t[1], &t[2]], 0, &mut |f| {
+            let at = f.y as usize * w + f.x as usize;
+            masks[at] |= f.mask;
+            for k in 0..n {
+                if f.mask & (1 << k) != 0 {
+                    counts[at * n + k] += 1;
+                }
+            }
+        });
+    }
+    (masks, counts)
+}
+
+#[test]
+fn multisampling_covers_each_sample_by_the_fill_rule() {
+    // A 4 x 4 target cut by its diagonal (top-left to bottom-right).
+    let mut setup = Setup::new(Convention::OpenGl, 4, 4);
+    setup.samples = 4;
+    let (a, b, c, d) = (v(-1.0, 1.0, &[]), v(1.0, 1.0, &[]), v(1.0, -1.0, &[]), v(-1.0, -1.0, &[]));
+    let (masks, _) = sample_coverage(&setup, &[[a.clone(), b.clone(), c.clone()]]);
+    // Above the diagonal all four; on it, the samples right of x = y
+    // (0: (0.375, 0.125) and 1: (0.875, 0.375)); below it none.
+    assert_eq!(masks[1], 0b1111);
+    assert_eq!(masks[5], 0b0011);
+    assert_eq!(masks[4], 0);
+    // The two triangles of the square cover each sample exactly once.
+    let (masks, counts) = sample_coverage(&setup, &[[a.clone(), b, c.clone()], [a, c, d]]);
+    assert!(masks.iter().all(|&m| m == 0b1111), "{masks:?}");
+    assert!(counts.iter().all(|&n| n == 1), "{counts:?}");
+}
+
+#[test]
+fn one_sample_is_every_sample_and_depth_slopes_come_with_many() {
+    let setup = Setup::new(Convention::OpenGl, 4, 4);
+    let mut slopes = Vec::new();
+    let tilted = [Vertex::new([-1.0, -1.0, -1.0, 1.0], vec![]), Vertex::new([1.0, -1.0, 1.0, 1.0], vec![]), Vertex::new([-1.0, 1.0, -1.0, 1.0], vec![])];
+    triangle(&setup, [&tilted[0], &tilted[1], &tilted[2]], 0, &mut |f| {
+        assert_eq!(f.mask, ALL_SAMPLES);
+        slopes.push(f.dz);
+    });
+    assert!(slopes.iter().all(|d| *d == [0.0; 2]));
+    let mut setup = setup;
+    setup.samples = 2;
+    triangle(&setup, [&tilted[0], &tilted[1], &tilted[2]], 0, &mut |f| {
+        // Depth from 0 at the left to 1 at the right of 4 pixels.
+        assert!((f.dz[0] - 0.25).abs() < 1e-5 && f.dz[1].abs() < 1e-5, "{:?}", f.dz);
+    });
+    assert_eq!(sample_positions(1), &[(0.5, 0.5)]);
+    assert_eq!(sample_positions(4).len(), 4);
+}

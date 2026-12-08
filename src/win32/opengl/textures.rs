@@ -52,8 +52,19 @@ pub fn binding_target(target: u32) -> u32 {
     }
 }
 
+/// The samples a multisample buffer asked for `samples` gets: the
+/// rasterizer's patterns are of 1, 2 and 4 (a driver may give more than
+/// asked).
+pub fn storage_samples(samples: u32) -> u32 {
+    match samples {
+        0 | 1 => 1,
+        2 => 2,
+        _ => 4,
+    }
+}
+
 /// glTexImage2DMultisample and glTexImage3DMultisample (`layers` 0):
-/// the texture's storage, one sample a texel, zeroed. The error it
+/// the texture's storage of each sample, zeroed. The error it
 /// raises, if any.
 pub fn multisample_upload(texture: &mut Texture, target: u32, samples: u32, internal: u32, size: [u32; 3], fixed: bool) -> Result<(), u32> {
     use super::context::{GL_INVALID_OPERATION, GL_INVALID_VALUE};
@@ -63,6 +74,7 @@ pub fn multisample_upload(texture: &mut Texture, target: u32, samples: u32, inte
     if samples > MAX_SAMPLES {
         return Err(GL_INVALID_OPERATION);
     }
+    let samples = storage_samples(samples);
     let layers = if target == GL_TEXTURE_2D_MULTISAMPLE_ARRAY { size[2].max(1) } else { 1 };
     let n = (size[0] * size[1] * layers) as usize;
     let up = TexUpload { target, level: 0, internal, size: [size[0], size[1], layers], offset: None, texels: vec![0; n], floats: None };
@@ -71,6 +83,7 @@ pub fn multisample_upload(texture: &mut Texture, target: u32, samples: u32, inte
     texture.upload(up);
     texture.samples = samples;
     texture.fixed_samples = fixed;
+    texture.sample_texels = vec![0; n * (samples as usize - 1)];
     // texelFetch reads it as it is: no filtering, no mip levels.
     texture.min_filter = GL_NEAREST;
     texture.mag_filter = GL_NEAREST;
@@ -502,6 +515,25 @@ impl Texture {
             Some(f) => f.get(at).copied().unwrap_or([0.0; 4]).map(f32::to_bits),
             None => raster::unpack_argb(texels.get(at).copied().unwrap_or(0)).map(f32::to_bits),
         })
+    }
+
+    /// texelFetch of a multisample texture: sample `sample` of the texel
+    /// (x, y) of layer `layer`; None outside it or past its samples.
+    pub fn fetch_sample(&self, x: i32, y: i32, layer: i32, sample: i32) -> Option<[u32; 4]> {
+        if sample < 0 || sample as u32 >= self.samples.max(1) {
+            return None;
+        }
+        // A 2D one has no layers (whatever the third coordinate holds).
+        let layer = if self.target == GL_TEXTURE_2D_MULTISAMPLE_ARRAY { layer } else { 0 };
+        if sample == 0 || self.floats.is_some() {
+            return self.fetch(x, y, layer, 0);
+        }
+        let (w, h) = (self.width, self.height);
+        if x < 0 || y < 0 || layer < 0 || x as u32 >= w || y as u32 >= h || layer as u32 >= self.layers.max(1) {
+            return None;
+        }
+        let at = (sample as usize - 1) * self.texels.len() + layer as usize * (w * h) as usize + (y as u32 * w + x as u32) as usize;
+        Some(raster::unpack_argb(*self.sample_texels.get(at)?).map(f32::to_bits))
     }
 
     /// textureSize: width, height (an array's layers for 1D arrays) and

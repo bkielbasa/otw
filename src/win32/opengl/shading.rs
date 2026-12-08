@@ -16,6 +16,7 @@ use std::{collections::HashMap, rc::Rc};
 pub(super) mod rect;
 
 use super::{
+    clip::MAX_CLIP_PLANES,
     context::{Pass, *},
     fixed::UNITS,
     glsl::{Linked, StageCode, Type},
@@ -156,6 +157,10 @@ impl Bindings for Bound<'_> {
 
     fn load(&self, texture: u32, coord: [i32; 4], _offset: [i32; 3]) -> [u32; 4] {
         let Some(t) = self.texture(texture) else { return [0; 4] };
+        if t.samples > 0 {
+            // A multisample texture's: the fourth coordinate is the sample.
+            return t.fetch_sample(coord[0], coord[1], coord[2], coord[3]).unwrap_or([0; 4]);
+        }
         t.fetch(coord[0], coord[1], coord[2], coord[3].max(0) as usize).unwrap_or([0; 4])
     }
 
@@ -352,11 +357,25 @@ impl Context {
         // The vertex stage.
         let mut sizes = Vec::new();
         let mut flat = Vec::new();
+        // The user clip planes: their distances from gl_ClipDistance,
+        // else from gl_ClipVertex in eye coordinates, else from
+        // gl_Position against the planes taken into clip space.
+        let planes = self.clip_planes_enabled();
+        let mut distances: Vec<[f32; MAX_CLIP_PLANES]> = Vec::new();
+        let clip_space_planes: [[f32; 4]; MAX_CLIP_PLANES] = {
+            let inverse = invert(self.projection.last().unwrap_or(&IDENTITY));
+            core::array::from_fn(|i| {
+                let p = self.clip_planes[i];
+                core::array::from_fn(|column| (0..4).map(|row| p[row] * inverse[column * 4 + row]).sum())
+            })
+        };
         let transformed: Vec<Vertex> = match &linked.vertex {
             Some(vs) => {
                 let sources = vertex_sources(vs, &attributes);
                 let mut inv = Invocation::new(&vs.shader);
                 let point_size = vs.outputs.iter().find(|o| o.name == "gl_PointSize").map(|o| o.reg as usize);
+                let clip_distance = vs.outputs.iter().find(|o| o.name == "gl_ClipDistance").map(|o| o.reg as usize);
+                let clip_vertex = vs.outputs.iter().find(|o| o.name == "gl_ClipVertex").map(|o| o.reg as usize);
                 let program_size = self.is_enabled(0x8642);
                 for o in &vs.outputs {
                     for r in o.reg..o.reg + o.ty.regs() {
@@ -381,6 +400,16 @@ impl Context {
                             inv.outputs.iter_mut().for_each(|o| *o = [0; 4]);
                         }
                         let position = floats(inv.outputs.first().copied().unwrap_or([0; 4]));
+                        if planes != 0 {
+                            distances.push(match (clip_distance, clip_vertex) {
+                                (Some(r), _) => core::array::from_fn(|i| if planes & (1 << i) != 0 { f32::from_bits(inv.outputs.get(r + i).map_or(0, |o| o[0])) } else { 0.0 }),
+                                (None, Some(r)) => self.eye_distances(planes, floats(inv.outputs[r])),
+                                (None, None) => core::array::from_fn(|i| {
+                                    let p = clip_space_planes[i];
+                                    if planes & (1 << i) != 0 { p[0] * position[0] + p[1] * position[1] + p[2] * position[2] + p[3] * position[3] } else { 0.0 }
+                                }),
+                            });
+                        }
                         let mut values: Vec<f32> = inv.outputs.iter().flat_map(|o| floats(*o)).collect();
                         if linked.fragment.is_none() {
                             // The fixed function reads a colour and coordinates.
@@ -479,7 +508,12 @@ impl Context {
         let mut setup = self.setup_public();
         setup.flat = flat;
         let program = fragment.map(Box::new);
-        self.begin_pass(mode, transformed, sizes, setup, program)
+        let fixed: Vec<GlVertex> = vertices.iter().map(|v| v.fixed).collect();
+        let mut extras = self.fixed_extras(&fixed);
+        if linked.vertex.is_some() {
+            extras.distances = distances;
+        }
+        self.begin_pass(mode, transformed, sizes, setup, program, extras)
     }
 
     /// Where a program's samplers read: a sampler slot's unit to a
@@ -575,7 +609,7 @@ impl FragmentProgram {
         let mut recorded = [Vec::new(), Vec::new()];
         for (slot, (x, y)) in recorded.iter_mut().zip([(f.x ^ 1, f.y), (f.x, f.y ^ 1)]) {
             plane.values_at(x, y, flat, &[], f.values, scratch);
-            let neighbour = raster::Fragment { x, y, z: f.z, inv_w: f.inv_w, front: f.front, values: scratch };
+            let neighbour = raster::Fragment { x, y, z: f.z, inv_w: f.inv_w, front: f.front, values: scratch, mask: f.mask, dz: f.dz };
             for (reg, source) in inputs.iter() {
                 let Some(input) = invocation.inputs.get_mut(*reg) else { continue };
                 *input = core::array::from_fn(|c| input_value(*source, &neighbour, *height, c));

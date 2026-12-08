@@ -91,6 +91,9 @@ pub struct Setup {
     pub linear: Vec<bool>,
     /// Draw triangles as their edges (wireframe).
     pub wireframe: bool,
+    /// Samples a pixel: 1 at its centre, 2 or 4 at the standard
+    /// positions (`sample_positions`), each covered or not on its own.
+    pub samples: u32,
 }
 
 impl Setup {
@@ -105,6 +108,7 @@ impl Setup {
             flat: Vec::new(),
             linear: Vec::new(),
             wireframe: false,
+            samples: 1,
         }
     }
 }
@@ -134,6 +138,26 @@ pub struct Fragment<'a> {
     pub inv_w: f32,
     pub front: bool,
     pub values: &'a [f32],
+    /// The samples it covers (bit n: sample n); all bits when the pixel
+    /// is sampled at its centre only.
+    pub mask: u32,
+    /// How the depth changes a pixel to the right and down: a sample's
+    /// own depth off the centre.
+    pub dz: [f32; 2],
+}
+
+/// Every sample covered (a pixel sampled at its centre).
+pub const ALL_SAMPLES: u32 = u32::MAX;
+
+/// The standard sample positions (Direct3D's, which OpenGL drivers
+/// share), as fractions of a pixel from its top left: 1 at the centre,
+/// 2 and 4 rotated grids.
+pub fn sample_positions(samples: u32) -> &'static [(f32, f32)] {
+    match samples {
+        2 => &[(0.75, 0.75), (0.25, 0.25)],
+        4 => &[(0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875)],
+        _ => &[(0.5, 0.5)],
+    }
 }
 
 /// Window position of a vertex: x, y (top-down pixels), z, 1/w.
@@ -268,6 +292,39 @@ fn top_left(ax: i64, ay: i64, bx: i64, by: i64) -> bool {
     (dy == 0 && dx > 0) || dy < 0
 }
 
+/// The pixels of a triangle (corners `x`, `y` in 1/256 pixels, edges
+/// as `raster_triangle`'s) with the samples each covers, by the fill
+/// rule at each sample on its own, and the edge functions at the
+/// pixel's centre (inside the triangle or not), as multisampling shades
+/// once a pixel. Out of line: the single-sample loop stays as it was.
+#[inline(never)]
+fn cover_samples(samples: u32, bounds: &Rect, x: [i64; 3], y: [i64; 3], bias: [i64; 3], emit: &mut dyn FnMut(i32, i32, [i64; 3], u32)) {
+    let edges = [(1usize, 2usize), (2, 0), (0, 1)];
+    let edge = |(a, b): (usize, usize), px: i64, py: i64| (x[b] - x[a]) * (py - y[a]) - (y[b] - y[a]) * (px - x[a]);
+    let mut offsets = [(0i64, 0i64); 32];
+    let positions = sample_positions(samples);
+    for (slot, &(ox, oy)) in offsets.iter_mut().zip(positions) {
+        *slot = ((ox * 256.0) as i64, (oy * 256.0) as i64);
+    }
+    let offsets = &offsets[..positions.len()];
+    for py in bounds.y0..bounds.y1 {
+        for px in bounds.x0..bounds.x1 {
+            let mut mask = 0u32;
+            for (k, &(ox, oy)) in offsets.iter().enumerate() {
+                let (sx, sy) = (px as i64 * 256 + ox, py as i64 * 256 + oy);
+                if (0..3).all(|i| edge(edges[i], sx, sy) + bias[i] >= 0) {
+                    mask |= 1 << k;
+                }
+            }
+            if mask == 0 {
+                continue;
+            }
+            let (cx, cy) = (px as i64 * 256 + 128, py as i64 * 256 + 128);
+            emit(px, py, [edge(edges[0], cx, cy), edge(edges[1], cx, cy), edge(edges[2], cx, cy)], mask);
+        }
+    }
+}
+
 fn raster_triangle(setup: &Setup, s: [Screen; 3], values: [&[f32]; 3], flat_values: &[f32], fragment: &mut dyn FnMut(&Fragment)) {
     let fx = |v: f32| (v * SUB).round() as i64;
     let (mut x, mut y) = ([fx(s[0].x), fx(s[1].x), fx(s[2].x)], [fx(s[0].y), fx(s[1].y), fx(s[2].y)]);
@@ -315,6 +372,49 @@ fn raster_triangle(setup: &Setup, s: [Screen; 3], values: [&[f32]; 3], flat_valu
     let count = values[0].len().min(values[1].len()).min(values[2].len());
     let mut out = vec![0.0f32; count];
     let inv_area = 1.0 / area as f64;
+    // The depth's change a pixel across and down (the edge functions'
+    // slopes, 256 steps a pixel), for samples off the centre.
+    let dz = if setup.samples > 1 {
+        let slope = |dx: bool| -> f32 {
+            (0..3)
+                .map(|i| {
+                    let (a, b) = edges[i];
+                    let d = if dx { -(y[b] - y[a]) } else { x[b] - x[a] };
+                    (d as f64 * 256.0 * inv_area) as f32 * s[i].z
+                })
+                .sum()
+        };
+        [slope(true), slope(false)]
+    } else {
+        [0.0; 2]
+    };
+    // A macro, not a closure: the single-sample loop below is the one
+    // every program runs, and stays the loop it was (#199).
+    macro_rules! emit {
+        ($px:expr, $py:expr, $e:expr, $mask:expr) => {{
+        let (px, py, e, mask): (i32, i32, [i64; 3], u32) = ($px, $py, $e, $mask);
+        let l = [(e[0] as f64 * inv_area) as f32, (e[1] as f64 * inv_area) as f32, (e[2] as f64 * inv_area) as f32];
+        let z = l[0] * s[0].z + l[1] * s[1].z + l[2] * s[2].z;
+        let p = [l[0] * s[0].inv_w, l[1] * s[1].inv_w, l[2] * s[2].inv_w];
+        let inv_w = p[0] + p[1] + p[2];
+        let w = if inv_w != 0.0 { 1.0 / inv_w } else { 0.0 };
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = if setup.flat.get(i).copied().unwrap_or(false) {
+                flat_values.get(i).copied().unwrap_or(0.0)
+            } else if setup.linear.get(i).copied().unwrap_or(false) {
+                l[0] * values[0][i] + l[1] * values[1][i] + l[2] * values[2][i]
+            } else {
+                (p[0] * values[0][i] + p[1] * values[1][i] + p[2] * values[2][i]) * w
+            };
+        }
+        fragment(&Fragment { x: px, y: py, z, inv_w, front, values: &out, mask, dz });
+        }};
+    }
+    if setup.samples > 1 {
+        let mut at = |px: i32, py: i32, e: [i64; 3], mask: u32| emit!(px, py, e, mask);
+        cover_samples(setup.samples, &bounds, x, y, bias, &mut at);
+        return;
+    }
     for py in bounds.y0..bounds.y1 {
         let cy = py as i64 * 256 + 128;
         for px in bounds.x0..bounds.x1 {
@@ -323,21 +423,7 @@ fn raster_triangle(setup: &Setup, s: [Screen; 3], values: [&[f32]; 3], flat_valu
             if e[0] + bias[0] < 0 || e[1] + bias[1] < 0 || e[2] + bias[2] < 0 {
                 continue;
             }
-            let l = [(e[0] as f64 * inv_area) as f32, (e[1] as f64 * inv_area) as f32, (e[2] as f64 * inv_area) as f32];
-            let z = l[0] * s[0].z + l[1] * s[1].z + l[2] * s[2].z;
-            let p = [l[0] * s[0].inv_w, l[1] * s[1].inv_w, l[2] * s[2].inv_w];
-            let inv_w = p[0] + p[1] + p[2];
-            let w = if inv_w != 0.0 { 1.0 / inv_w } else { 0.0 };
-            for (i, slot) in out.iter_mut().enumerate() {
-                *slot = if setup.flat.get(i).copied().unwrap_or(false) {
-                    flat_values.get(i).copied().unwrap_or(0.0)
-                } else if setup.linear.get(i).copied().unwrap_or(false) {
-                    l[0] * values[0][i] + l[1] * values[1][i] + l[2] * values[2][i]
-                } else {
-                    (p[0] * values[0][i] + p[1] * values[1][i] + p[2] * values[2][i]) * w
-                };
-            }
-            fragment(&Fragment { x: px, y: py, z, inv_w, front, values: &out });
+            emit!(px, py, e, ALL_SAMPLES);
         }
     }
 }
@@ -403,7 +489,7 @@ fn raster_line(
             };
         }
         let z = a.z + (b.z - a.z) * t;
-        fragment(&Fragment { x: px, y: py, z, inv_w, front, values: &out });
+        fragment(&Fragment { x: px, y: py, z, inv_w, front, values: &out, mask: ALL_SAMPLES, dz: [0.0; 2] });
     }
 }
 
@@ -419,7 +505,7 @@ pub fn point(setup: &Setup, v: &Vertex, size: f32, fragment: &mut dyn FnMut(&Fra
     let area = Rect::new(x0, y0, x1, y1).intersect(&setup.clip);
     for y in area.y0..area.y1 {
         for x in area.x0..area.x1 {
-            fragment(&Fragment { x, y, z: s.z, inv_w: s.inv_w, front: true, values: &v.values });
+            fragment(&Fragment { x, y, z: s.z, inv_w: s.inv_w, front: true, values: &v.values, mask: ALL_SAMPLES, dz: [0.0; 2] });
         }
     }
 }

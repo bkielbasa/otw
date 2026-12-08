@@ -1,0 +1,293 @@
+//! Multisampling (#199): framebuffers of 2 or 4 samples a pixel, each
+//! sample covered at its standard position and depth-tested on its
+//! own, glSampleMaski, GL_SAMPLE_COVERAGE and alpha to coverage, and
+//! resolves that average the samples.
+
+use super::context::*;
+use super::objects::{Attachment, ProgramObject, ShaderObject, GL_FRAGMENT_SHADER, GL_VERTEX_SHADER};
+use super::textures::{multisample_upload, GL_TEXTURE_2D_MULTISAMPLE};
+
+const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+const RGBA8: u32 = 0x8058;
+const DEPTH24: u32 = 0x81A6;
+
+fn context(w: u32, h: u32) -> Context {
+    let mut c = Context::new(w, h);
+    c.command(Cmd::MatrixMode(GL_PROJECTION));
+    c.command(Cmd::MultMatrix(ortho(0.0, w as f64, 0.0, h as f64, -1.0, 1.0)));
+    c.command(Cmd::MatrixMode(GL_MODELVIEW));
+    c
+}
+
+/// Framebuffer object 1 with a colour renderbuffer (1) of `samples`
+/// samples, and a depth one (2) of as many when `depth`, bound.
+fn multisample_framebuffer(c: &mut Context, samples: u32, depth: bool) {
+    let (w, h) = (c.width, c.height);
+    c.renderbuffer = 1;
+    c.renderbuffer_storage_multisample(samples, RGBA8, w, h);
+    c.attach(1, 0x8CE0, Attachment::Renderbuffer(1));
+    if depth {
+        c.renderbuffer = 2;
+        c.renderbuffer_storage_multisample(samples, DEPTH24, w, h);
+        c.attach(1, 0x8D00, Attachment::Renderbuffer(2));
+    }
+    c.bind_draw_framebuffer(1);
+}
+
+/// Resolve framebuffer object 1 into the window (a blit).
+fn resolve(c: &mut Context) {
+    c.bind_draw_framebuffer(0);
+    c.command(Cmd::ClearColor([0.0; 4]));
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT));
+    c.read_framebuffer = 1;
+    let (w, h) = (c.width as i32, c.height as i32);
+    c.blit([0, 0, w, h], [0, 0, w, h], GL_COLOR_BUFFER_BIT);
+}
+
+fn triangle(c: &mut Context, color: [f32; 4], corners: [(f32, f32); 3], z: f32) {
+    c.command(Cmd::Color(color));
+    c.command(Cmd::Begin(GL_TRIANGLES));
+    for (x, y) in corners {
+        c.command(Cmd::Vertex([x, y, z, 1.0]));
+    }
+    c.command(Cmd::End);
+}
+
+/// The lower-left half of a 4 x 4 window, cut by the diagonal x + y = 4
+/// through the centres of the pixels whose x + y is 3.
+fn half(c: &mut Context, color: [f32; 4]) {
+    triangle(c, color, [(0.0, 0.0), (4.0, 0.0), (0.0, 4.0)], 0.0);
+}
+
+fn green(c: &Context, x: i32, y: i32) -> u8 {
+    (c.read(x, y).unwrap()[1] * 255.0 + 0.5) as u8
+}
+
+fn use_program(c: &mut Context, vs: &str, fs: &str) {
+    let mut units = Vec::new();
+    for (kind, source) in [(GL_VERTEX_SHADER, vs), (GL_FRAGMENT_SHADER, fs)] {
+        if source.is_empty() {
+            continue;
+        }
+        let mut s = ShaderObject { kind, source: source.to_string(), ..ShaderObject::default() };
+        s.compile();
+        assert!(s.status, "{}", s.log);
+        units.push((s.stage(), s.compiled.clone()));
+    }
+    let mut p = ProgramObject::default();
+    p.link(&units);
+    assert!(p.status, "{}", p.log);
+    c.objects.next_shader += 1;
+    let name = c.objects.next_shader;
+    c.objects.programs.insert(name, p);
+    c.program = name;
+}
+
+#[test]
+fn an_edge_through_a_pixel_covers_some_of_its_samples_and_resolves_to_their_share() {
+    let mut c = context(4, 4);
+    multisample_framebuffer(&mut c, 4, false);
+    assert_eq!(c.raster_samples(), 4);
+    half(&mut c, GREEN);
+    resolve(&mut c);
+    // Inside, on the diagonal (two samples of four), outside.
+    assert_eq!(green(&c, 0, 0), 255);
+    assert_eq!(green(&c, 1, 1), 255);
+    for (x, y) in [(0, 3), (1, 2), (2, 1), (3, 0)] {
+        assert_eq!(green(&c, x, y), 128, "({x}, {y})");
+    }
+    assert_eq!(green(&c, 3, 3), 0);
+    assert_eq!(green(&c, 2, 2), 0);
+}
+
+#[test]
+fn two_samples_and_one_sampled_framebuffers() {
+    let mut c = context(4, 4);
+    multisample_framebuffer(&mut c, 2, false);
+    // Up to x 1.5, through column 1's centres: of its samples at x 0.75
+    // and 0.25 of the pixel, one is in.
+    triangle(&mut c, GREEN, [(0.0, 0.0), (1.5, 0.0), (1.5, 4.0)], 0.0);
+    triangle(&mut c, GREEN, [(0.0, 0.0), (1.5, 4.0), (0.0, 4.0)], 0.0);
+    resolve(&mut c);
+    assert_eq!([green(&c, 0, 2), green(&c, 1, 2), green(&c, 2, 2)], [255, 128, 0]);
+    // A single-sampled one: the centre decides (the top-left rule).
+    let mut c = context(4, 4);
+    half(&mut c, GREEN);
+    assert!([0, 255].contains(&green(&c, 1, 2)));
+}
+
+#[test]
+fn with_gl_multisample_off_a_pixel_is_all_or_nothing() {
+    let mut c = context(4, 4);
+    multisample_framebuffer(&mut c, 4, false);
+    c.command(Cmd::Enable(GL_MULTISAMPLE, false));
+    assert_eq!(c.raster_samples(), 1);
+    half(&mut c, GREEN);
+    resolve(&mut c);
+    for (x, y) in [(0, 3), (1, 2), (2, 1), (3, 0)] {
+        assert!([0, 255].contains(&green(&c, x, y)), "({x}, {y})");
+    }
+}
+
+#[test]
+fn texel_fetch_reads_each_sample_of_a_multisample_texture() {
+    let mut c = context(4, 4);
+    c.command(Cmd::BindTextureTo(GL_TEXTURE_2D_MULTISAMPLE, 5));
+    multisample_upload(c.textures.get_mut(&5).unwrap(), GL_TEXTURE_2D_MULTISAMPLE, 4, RGBA8, [4, 4, 1], true).unwrap();
+    c.attach(1, 0x8CE0, Attachment::Texture(5, 0));
+    c.bind_draw_framebuffer(1);
+    half(&mut c, GREEN);
+    c.bind_draw_framebuffer(0);
+    let t = &c.textures[&5];
+    assert_eq!(t.sample_texels.len(), 3 * 16);
+    // Pixel (1, 2) on the diagonal: in the 4x pattern, samples 0 and 3
+    // (top-down y) or 1 and 2 are the ones below the line.
+    let covered: Vec<bool> = (0..4).map(|s| t.fetch_sample(1, 2, 0, s).is_some_and(|v| f32::from_bits(v[1]) > 0.5)).collect();
+    assert_eq!(covered.iter().filter(|&&on| on).count(), 2, "{covered:?}");
+    assert!(t.fetch_sample(1, 2, 0, 4).is_none(), "past the samples");
+    // A shader that averages them itself (a custom resolve).
+    let fs = "#version 330\nuniform sampler2DMS s; out vec4 o;\nvoid main() { ivec2 p = ivec2(gl_FragCoord.xy); vec4 sum = vec4(0.0); for (int i = 0; i < 4; i++) sum += texelFetch(s, p, i); o = sum / 4.0; }";
+    use_program(&mut c, "", fs);
+    c.command(Cmd::Begin(GL_QUADS));
+    for (x, y) in [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)] {
+        c.command(Cmd::Vertex([x, y, 0.0, 1.0]));
+    }
+    c.command(Cmd::End);
+    assert_eq!(green(&c, 1, 2), 128);
+    assert_eq!(green(&c, 0, 0), 255);
+}
+
+#[test]
+fn the_sample_mask_and_coverage_limit_the_samples_written() {
+    let mut c = context(4, 4);
+    multisample_framebuffer(&mut c, 4, false);
+    // glSampleMaski: sample 0 only.
+    c.command(Cmd::Enable(GL_SAMPLE_MASK, true));
+    c.sample_mask = 0b0001;
+    half(&mut c, GREEN);
+    resolve(&mut c);
+    assert_eq!(green(&c, 0, 0), 64);
+    // GL_SAMPLE_COVERAGE 0.5: two samples; inverted, the other two.
+    let mut c = context(4, 4);
+    multisample_framebuffer(&mut c, 4, false);
+    c.command(Cmd::Enable(GL_SAMPLE_COVERAGE, true));
+    c.sample_coverage = (0.5, false);
+    assert_eq!(c.coverage_mask(), 0b0011);
+    c.sample_coverage = (0.5, true);
+    assert_eq!(c.coverage_mask(), 0b1100);
+    c.sample_coverage = (0.75, false);
+    half(&mut c, GREEN);
+    resolve(&mut c);
+    assert_eq!(green(&c, 0, 0), 191);
+}
+
+#[test]
+fn alpha_to_coverage_writes_as_many_samples_as_the_alpha_says() {
+    let mut c = context(4, 4);
+    multisample_framebuffer(&mut c, 4, false);
+    c.command(Cmd::Enable(GL_SAMPLE_ALPHA_TO_COVERAGE, true));
+    c.command(Cmd::Enable(GL_SAMPLE_ALPHA_TO_ONE, true));
+    half(&mut c, [0.0, 1.0, 0.0, 0.5]);
+    resolve(&mut c);
+    // Two samples of four, each opaque green.
+    assert_eq!(green(&c, 0, 0), 128);
+    assert!((c.read(0, 0).unwrap()[3] - 0.5).abs() < 0.01);
+}
+
+#[test]
+fn each_sample_is_depth_tested_at_its_own_depth() {
+    let mut c = context(4, 4);
+    multisample_framebuffer(&mut c, 4, true);
+    c.command(Cmd::Enable(GL_DEPTH_TEST, true));
+    c.command(Cmd::ClearDepth(1.0));
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
+    // A far green square, then a near red half: on the diagonal the red
+    // covers the two samples below it, and the green stays in the other
+    // two.
+    triangle(&mut c, GREEN, [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)], -0.5);
+    triangle(&mut c, GREEN, [(0.0, 0.0), (4.0, 4.0), (0.0, 4.0)], -0.5);
+    half(&mut c, [1.0, 0.0, 0.0, 1.0]);
+    let planes = c.sample_buffers.as_ref().unwrap();
+    assert_eq!((planes.count, planes.color.len(), planes.depth.len()), (4, 3, 3));
+    resolve(&mut c);
+    let p = c.read(1, 2).unwrap();
+    assert!((p[0] - 0.5).abs() < 0.01 && (p[1] - 0.5).abs() < 0.01, "{p:?}");
+    // Then a plane tilted across x: its depth differs between samples.
+    let mut c = context(4, 4);
+    multisample_framebuffer(&mut c, 4, true);
+    c.command(Cmd::Enable(GL_DEPTH_TEST, true));
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
+    c.command(Cmd::Color(GREEN));
+    c.command(Cmd::Begin(GL_QUADS));
+    // Window depth 0.5 at x = 1.5 (the centre of column 1), 0.125
+    // less a pixel further.
+    for (x, y) in [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)] {
+        c.command(Cmd::Vertex([x, y, (x - 1.5) * 0.25, 1.0]));
+    }
+    c.command(Cmd::End);
+    let depth: Vec<f32> = core::iter::once(c.depth[(3 * 4 + 1) as usize]).chain(c.sample_buffers.as_ref().unwrap().depth.iter().map(|d| d[(3 * 4 + 1) as usize])).collect();
+    // Samples at x 0.375, 0.875, 0.125, 0.625 of the pixel.
+    let want = [0.375f32, 0.875, 0.125, 0.625].map(|x| 0.5 - (x - 0.5) * 0.125);
+    for (d, w) in depth.iter().zip(want) {
+        assert!((d - w).abs() < 1e-4, "{depth:?} against {want:?}");
+    }
+}
+
+#[test]
+fn clears_and_blits_reach_every_sample() {
+    let mut c = context(2, 2);
+    multisample_framebuffer(&mut c, 4, true);
+    c.command(Cmd::ClearColor([0.0, 1.0, 0.0, 1.0]));
+    c.command(Cmd::ClearDepth(0.25));
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
+    let planes = c.sample_buffers.as_ref().unwrap();
+    assert!(planes.color.iter().all(|p| p.iter().all(|&v| v == 0xFF00_FF00)));
+    assert!(planes.depth.iter().all(|p| p.iter().all(|&v| v == 0.25)));
+    // Stored into the renderbuffers when unbound, and loaded again.
+    c.bind_draw_framebuffer(0);
+    let rb = &c.objects.renderbuffers[&1];
+    assert_eq!((rb.samples, rb.sample_color.len()), (4, 12));
+    assert!(rb.sample_color.iter().all(|&v| v == 0xFF00_FF00));
+    assert!(c.objects.renderbuffers[&2].sample_depth.iter().all(|&v| v == 0.25));
+    c.bind_draw_framebuffer(1);
+    assert!(c.sample_buffers.as_ref().unwrap().color.iter().all(|p| p.iter().all(|&v| v == 0xFF00_FF00)));
+    c.bind_draw_framebuffer(0);
+    assert!(c.sample_buffers.is_none(), "the window is single-sampled");
+}
+
+#[test]
+fn multisample_state_is_queried_and_set_through_the_api() {
+    use crate::win32::GuestMemory;
+    let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+    let thread = memory.current_thread();
+    let mut c = context(4, 4);
+    multisample_framebuffer(&mut c, 4, false);
+    super::api::make_current(&ctx, thread, c);
+    let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u64]| super::api::call(&ctx, memory, name, args, true).map_or(0, |o| u64::from(o.value));
+    let out = 0x0060_0000u32;
+    let int = |memory: &mut crate::win32::nt6::testing::Sparse, pname: u32| {
+        call(memory, "glGetIntegerv", &[u64::from(pname), u64::from(out)]);
+        memory.read_u32(out).unwrap()
+    };
+    assert_eq!(int(&mut memory, 0x80A9), 4); // GL_SAMPLES
+    assert_eq!(int(&mut memory, 0x80A8), 1); // GL_SAMPLE_BUFFERS
+    assert_eq!(call(&mut memory, "glIsEnabled", &[u64::from(GL_MULTISAMPLE)]), 1);
+    // GL_SAMPLE_POSITION, y up.
+    let mut positions = Vec::new();
+    for i in 0..4 {
+        call(&mut memory, "glGetMultisamplefv", &[0x8E50, i, u64::from(out)]);
+        let b = memory.read_bytes(out, 8).unwrap();
+        positions.push((f32::from_le_bytes([b[0], b[1], b[2], b[3]]), f32::from_le_bytes([b[4], b[5], b[6], b[7]])));
+    }
+    assert_eq!(positions, vec![(0.375, 0.875), (0.875, 0.625), (0.125, 0.375), (0.625, 0.125)]);
+    call(&mut memory, "glGetMultisamplefv", &[0x8E50, 4, u64::from(out)]);
+    assert_eq!(call(&mut memory, "glGetError", &[]), u64::from(GL_INVALID_VALUE));
+    call(&mut memory, "glSampleMaski", &[0, 0b0101]);
+    assert_eq!(int(&mut memory, 0x8E52), 0b0101); // GL_SAMPLE_MASK_VALUE
+    // glRenderbufferStorageMultisample's samples, rounded up to a
+    // pattern there is.
+    call(&mut memory, "glBindRenderbuffer", &[0x8D41, 7]);
+    call(&mut memory, "glRenderbufferStorageMultisample", &[0x8D41, 3, u64::from(RGBA8), 4, 4]);
+    call(&mut memory, "glGetRenderbufferParameteriv", &[0x8D41, 0x8CAB, u64::from(out)]);
+    assert_eq!(memory.read_u32(out), Some(4));
+}

@@ -25,6 +25,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod api;
+pub mod clip;
 pub mod context;
 pub mod fixed;
 pub mod fixed_draw;
@@ -47,8 +48,14 @@ mod tests_modern;
 #[cfg(test)]
 mod tests_fixed;
 #[cfg(test)]
+mod tests_clip;
+#[cfg(test)]
+mod tests_multisample;
+#[cfg(test)]
 mod tests_select;
 #[cfg(test)]
 mod tests_textures;
+#[cfg(test)]
+mod tests_timing;
 #[cfg(test)]
 mod tests_video;

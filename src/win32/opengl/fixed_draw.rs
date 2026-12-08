@@ -285,11 +285,16 @@ impl Extra {
     /// Write a fragment's colour (`color` clamped, `raw` not) at `at`
     /// into each draw buffer: output n of `program` into the attachment
     /// draw buffer n names (the fixed function's colour into all).
+    /// `main_only`: a multisample fragment's later sample, written into
+    /// `main` (that sample's) alone.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn write(&mut self, at: usize, main: &mut [u32], color: [f32; 4], raw: [f32; 4], program: Option<&FragmentProgram>, blend: &raster::Blend, constant: [f32; 4]) {
+    pub(super) fn write(&mut self, at: usize, main: &mut [u32], color: [f32; 4], raw: [f32; 4], program: Option<&FragmentProgram>, blend: &raster::Blend, constant: [f32; 4], main_only: bool) {
         let routes = core::mem::take(&mut self.routes);
         for (output, route) in routes.iter().enumerate() {
             let Some(attachment) = *route else { continue };
+            if main_only && attachment != 0 {
+                continue;
+            }
             let raw = match program {
                 Some(p) if output > 0 => p.output(output),
                 _ => raw,
@@ -297,7 +302,7 @@ impl Extra {
             let color = if output == 0 || program.is_none() { color } else { raw.map(|c| c.clamp(0.0, 1.0)) };
             let logic = self.logic_op;
             let (bytes, floats): (&mut [u32], Option<&mut Vec<[f32; 4]>>) = if attachment == 0 {
-                (main, self.color_floats.as_mut())
+                (main, self.color_floats.as_mut().filter(|_| !main_only))
             } else {
                 match self.buffers.iter_mut().find(|b| b.attachment == attachment) {
                     Some(b) => (&mut b.color[..], b.floats.as_mut()),
