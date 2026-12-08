@@ -2701,6 +2701,16 @@ mod tests {
     }
 
     #[test]
+    fn a_32_bit_process_has_headers_at_the_handles_get_module_handle_gives() {
+        // The kernel maps a 32-bit process's system DLL headers where
+        // GetModuleHandle says the DLLs are (#172).
+        let (ctx, mut memory) = with_thunks(false);
+        let bases: Vec<u32> = crate::kernel::memory::system_images32().iter().map(|image| image.0).collect();
+        let handles: Vec<u32> = ["ntdll.dll", "kernel32.dll", "kernelbase.dll"].iter().map(|name| module_handle(&ctx, &mut memory, name)).collect();
+        assert_eq!(handles, bases);
+    }
+
+    #[test]
     fn arm64_processes_get_16_byte_export_stubs_and_skip_native_x64() {
         use crate::kernel::memory::{system_images64_for, KERNEL32_HANDLE64, NTDLL_HANDLE};
         use crate::kernel::pe::{ImportName, IMAGE_FILE_MACHINE_ARM64};

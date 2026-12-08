@@ -1104,11 +1104,11 @@ mod tests {
 
     #[test]
     fn a_32_bit_process_has_pe32_headers_at_its_system_dll_handles() {
-        // mozglue reads NTDLL's headers at GetModuleHandle("ntdll.dll")
-        // and checks MZ, PE, the PE32 magic and SizeOfImage >= 0x138.
-        let ctx = crate::win32::ApiContext::default();
-        for (name, (base, size, headers)) in ["ntdll.dll", "kernel32.dll", "kernelbase.dll"].iter().zip(system_images32()) {
-            assert_eq!(crate::win32::kernel32::process_module_handle(&ctx, name), Some(base), "{name}");
+        // mozglue reads NTDLL's headers at its module handle and checks
+        // MZ, PE, the PE32 magic and SizeOfImage >= 0x138 (#172).
+        let bases: Vec<u32> = system_images32().iter().map(|image| image.0).collect();
+        assert_eq!(bases, [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32]);
+        for (base, size, headers) in system_images32() {
             let image = super::super::pe::PeImage::parse(headers.clone()).expect("headers parse");
             assert_eq!(image.machine, super::super::pe::IMAGE_FILE_MACHINE_I386);
             assert!(!image.is64);
