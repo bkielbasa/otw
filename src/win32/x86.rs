@@ -383,4 +383,24 @@ mod tests {
         crate::win32::remote::close(0x7F00_0194);
         assert_eq!(m.read_u32(peb + 8), Some(0x40_0000));
     }
+
+    #[test]
+    fn a_32_bit_wait_is_unregistered_and_its_completion_event_set() {
+        // Firefox's launcher unregisters its wait on the browser process
+        // with UnregisterWaitEx(wait, event); the 32-bit path had only
+        // UnregisterWait, and the launcher stopped there (#207).
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        let mut m = Sparse::new(4);
+        let (event, _) = call32(&ctx, &mut m, "KERNEL32.dll", "CreateEventW", &[0, 1, 0, 0]);
+        assert_ne!(event, 0);
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "RegisterWaitForSingleObject", &[0x100, event, 0x1000, 0, u32::MAX, 0]), (1, 6));
+        let wait = m.read_u32(0x100).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "WaitForSingleObject", &[event, 0]).0, 0x102, "not set yet");
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWaitEx", &[wait, event]), (1, 2));
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "WaitForSingleObject", &[event, 0]).0, 0, "the completion event is set");
+        // INVALID_HANDLE_VALUE (wait for callbacks) and NULL: nothing to set.
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWaitEx", &[wait, u32::MAX]), (1, 2));
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWaitEx", &[wait, 0]), (1, 2));
+    }
 }

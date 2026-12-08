@@ -577,6 +577,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "UnregisterWait" => ok(1),
+        // A 32-bit process's wait has no thread (it never fires): done at
+        // once, and the completion event, if one is given, set as the
+        // thread would on its way out. Firefox's launcher unregisters
+        // its wait on the browser process so (#207).
+        "UnregisterWaitEx" => {
+            if p(1) != 0 && p(1) != u32::MAX {
+                win32(ctx, memory, "KERNEL32.dll", "SetEvent", &[p(1)]);
+            }
+            ok(1)
+        }
         // ── Another process's memory (a sandbox's broker and its target) ──
         "ReadProcessMemory" | "WriteProcessMemory" | "NtReadVirtualMemory" | "NtWriteVirtualMemory" | "VirtualAllocEx"
         | "VirtualFreeEx" | "VirtualProtectEx" | "VirtualQueryEx"
