@@ -735,6 +735,25 @@ pub fn window_of_dc(shared: &SharedState, hdc: u32) -> Option<u32> {
 /// at the DC's origin, as SetDIBitsToDevice would: how OpenGL's
 /// SwapBuffers and DXGI's Present show a frame.
 pub fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, width: i32, height: i32, pixels: &[u32]) -> bool {
+    if pixels.len() < (width.max(0) as usize) * (height.max(0) as usize) {
+        return false;
+    }
+    // A colour surface: the frame's rows straight into it (a 1080p
+    // video's frame, every 33 ms: #164), not pixel by pixel through
+    // the raster operations.
+    let copied = with_dc(ctx, memory, hdc, |target, dctx| {
+        if target.surface.is_mono() {
+            return false;
+        }
+        let (dx, dy) = dctx.pt(0, 0);
+        copy_frame(target.surface, target.clip, dx, dy, width, height, pixels);
+        true
+    });
+    match copied {
+        Some(true) => return true,
+        None => return false,
+        Some(false) => {}
+    }
     let mut source = Surface::new(width, height, 24);
     for (to, from) in source.pixels.iter_mut().zip(pixels) {
         *to = from & 0xFF_FFFF;
@@ -757,6 +776,24 @@ pub fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc
         gfx::blit(target.surface, target.clip, Some(&source), &params);
     })
     .is_some()
+}
+
+/// Copy a `width` x `height` frame of 0RGB pixels (the top byte is
+/// ignored) to (`dx`, `dy`) of a colour `surface`, inside `clip`.
+pub(crate) fn copy_frame(surface: &mut Surface, clip: &Region, dx: i32, dy: i32, width: i32, height: i32, pixels: &[u32]) {
+    let dest = Rect::new(dx, dy, dx + width, dy + height);
+    let region = clip.intersect_rect(&dest.intersect(&surface.bounds()));
+    let stride = surface.width;
+    for band in &region.rects {
+        let n = (band.right - band.left) as usize;
+        for y in band.top..band.bottom {
+            let from = ((y - dy) * width + (band.left - dx)) as usize;
+            let to = (y * stride + band.left) as usize;
+            for (d, s) in surface.pixels[to..to + n].iter_mut().zip(&pixels[from..from + n]) {
+                *d = s & 0xFF_FFFF;
+            }
+        }
+    }
 }
 
 /// A DC's system region (GetRandomRgn's SYSRGN): where it may draw on
@@ -4275,6 +4312,25 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn a_frame_is_copied_by_rows_inside_the_clip_without_alpha() {
+        // SwapBuffers' frame (#164): 4x3 ARGB pixels to (1, 1) of a 6x5
+        // surface, clipped to x < 4 and with a hole at (2, 2).
+        let mut surface = Surface::new(6, 5, 32);
+        surface.pixels.iter_mut().for_each(|p| *p = 0x0012_3456);
+        let frame: Vec<u32> = (0..12).map(|i| 0xFF00_0000 | i).collect();
+        let clip = Region::from_rect(Rect::new(0, 0, 4, 5)).subtract_rect(&Rect::new(2, 2, 3, 3));
+        copy_frame(&mut surface, &clip, 1, 1, 4, 3, &frame);
+        let at = |x: i32, y: i32| surface.pixels[(y * 6 + x) as usize];
+        assert_eq!((at(1, 1), at(2, 1), at(3, 1)), (0, 1, 2), "the top row, alpha dropped");
+        assert_eq!(at(4, 1), 0x0012_3456, "outside the clip");
+        assert_eq!(at(2, 2), 0x0012_3456, "the hole");
+        assert_eq!((at(1, 2), at(3, 2)), (4, 6));
+        assert_eq!((at(1, 3), at(3, 3)), (8, 10));
+        assert_eq!(at(0, 1), 0x0012_3456, "left of the frame");
+        assert_eq!(at(1, 4), 0x0012_3456, "below the frame");
+    }
 
     #[test]
     fn dib_round_trip_24bpp() {

@@ -1110,7 +1110,10 @@ fn pixel_format_attrib(format: u32, key: u32) -> u32 {
 /// Show the current context's picture in the DC's window.
 fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32) -> bool {
     let size = window_size(ctx, hdc);
-    let frame = {
+    // The framebuffer is lent to the window's DC, not copied (8 MB a
+    // 1080p frame, #164): taken out of the context and put back. The
+    // process's lock is held all along, so no draw can start meanwhile.
+    let (handle, width, height, color) = {
         let mut shared = ctx.shared.borrow_mut();
         let state = &mut shared.opengl;
         // The context current on this thread, or else one current on
@@ -1118,21 +1121,34 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
         let handle = state.current.get(&thread).map(|c| c.0).or_else(|| state.current.values().find(|c| c.1 == hdc).map(|c| c.0));
         let Some(handle) = handle else { return false };
         let Some((context, _)) = state.contexts.get_mut(&handle) else { return false };
-        let frame = match &context.window_framebuffer {
-            Some((w, h, color, _)) => (*w, *h, color.iter().map(|c| c & 0xFF_FFFF).collect::<Vec<u32>>()),
-            None => (context.width, context.height, context.color.iter().map(|c| c & 0xFF_FFFF).collect::<Vec<u32>>()),
+        let (width, height, color) = match &mut context.window_framebuffer {
+            Some((w, h, color, _)) => (*w, *h, color),
+            None => (context.width, context.height, &mut context.color),
         };
         // Another thread's draw has the framebuffer (`Pass`): nothing to
         // show yet.
-        if frame.2.len() != (frame.0 * frame.1) as usize {
+        if color.len() != (width * height) as usize || color.is_empty() {
             return false;
+        }
+        (handle, width, height, core::mem::take(color))
+    };
+    let drawn = crate::win32::gdi::draw_frame(ctx, memory, hdc, width as i32, height as i32, &color);
+    let mut shared = ctx.shared.borrow_mut();
+    if let Some((context, _)) = shared.opengl.contexts.get_mut(&handle) {
+        let slot = match &mut context.window_framebuffer {
+            Some((w, h, slot, _)) if (*w, *h) == (width, height) => Some(slot),
+            Some(_) => None,
+            None if (context.width, context.height) == (width, height) => Some(&mut context.color),
+            None => None,
+        };
+        if let Some(slot) = slot.filter(|s| s.is_empty()) {
+            *slot = color;
         }
         if let Some((w, h)) = size {
             context.resize(w, h);
         }
-        frame
-    };
-    crate::win32::gdi::draw_frame(ctx, memory, hdc, frame.0 as i32, frame.1 as i32, &frame.2)
+    }
+    drawn
 }
 
 /// GL queries' values (glGet*), as doubles.
@@ -1316,7 +1332,18 @@ pub(super) fn read_texels(
     // texels; converted one by one through floats (and a Vec for each)
     // its upload took 210 ms on bare metal (#161).
     if kind == GL_UNSIGNED_BYTE && !packed {
+        // Luminance (each plane of a YUV frame): a byte a texel.
+        let luminance = format == 0x1909;
         for row in 0..height {
+            if luminance {
+                let start = (row * stride) as usize;
+                let Some(line) = bytes.get(start..start + width as usize) else {
+                    out.resize((width * height) as usize, 0xFFFF_FFFF);
+                    break;
+                };
+                out.extend(line.iter().map(|&l| 0xFF00_0000 | u32::from(l) * 0x01_01_01));
+                continue;
+            }
             let start = (row * stride) as usize;
             let Some(line) = bytes.get(start..start + (width * texel_size) as usize) else {
                 out.resize((width * height) as usize, 0xFFFF_FFFF);
