@@ -265,10 +265,13 @@ fn vlc_plays_a_1080p_clip() {
     assert!(first_frame < Duration::from_secs(60), "the first frame came after {first_frame:?}; see {log}");
     assert!(frames.len() >= 10, "{} frames shown; see {log}", frames.len());
     // The call: since #168 the thread comes off the CPU while its frame
-    // is shaded (about 0.1 s on an idle build host), so a draw call
+    // is shaded (in bands on all the host's CPUs since #164: about 12 ms
+    // a frame, 0.1 s on one CPU before), so a draw call
     // headless is the setup and putting the picture back, under 1 ms.
     assert!(draws < 500_000, "a frame's draw takes {draws} us; see {log}");
-    // A floor of 2 frames a second reaching the screen (VLC drops the rest).
+    // A floor of 2 frames a second reaching the screen (VLC drops the
+    // rest). Headless the decoder, its code emulated, sets the pace: the
+    // draw is shaded in bands on the host's CPUs (#164) in about 12 ms.
     assert!(gaps < 500_000, "{gaps} us between frames; see {log}");
     // To its end, and the script's `q` ends otw-vm. Before #168 VLC
     // redrew the frame every 80 ms, each draw took 100 ms in the call,
