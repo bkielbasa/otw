@@ -558,8 +558,11 @@ impl Registry {
         }
         // What other processes put in the shared subtrees stays.
         self.sync_shared();
+        // Its folder (`C:\WINDOWS`) is made when missing, but not the drive
+        // it is on: a drive that went away (a test's, removed as the test
+        // ended) is not made again by a tree let go later (#190).
         if let Some(parent) = self.file.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            let _ = std::fs::create_dir(parent);
         }
         if std::fs::write(&self.file, format(&self.root)).is_ok() {
             self.dirty = false;
@@ -2011,10 +2014,8 @@ mod tests {
         // A program started alongside its parent (a host thread of its
         // own) writes; the parent reads it at once, and its own save does
         // not write the child's change over.
-        let root = std::env::temp_dir().join(format!("otw-registry-alongside-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("registry-alongside").kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         const KEY: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Alongside";
         set_string(KEY, "Parent", b"1");
         let child_root = root.clone();
@@ -2035,8 +2036,7 @@ mod tests {
 
     #[test]
     fn registries_of_drives_no_longer_used_are_saved_and_let_go() {
-        let dir = std::env::temp_dir().join(format!("otw-registry-kept-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::win32::crt::TestDir::new("registry-kept").kept();
         let mut registries = Registries { kept: Vec::new(), let_go: std::collections::BTreeMap::new() };
         let files: Vec<PathBuf> = (0..=KEPT).map(|i| dir.join(format!("{i}/REGISTRY.REG"))).collect();
         let empty = |file: PathBuf| Registry {
@@ -2064,14 +2064,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// #190: a test's drive is removed as the test ends, its registry's
+    /// tree still unsaved in the process-wide cache. Let go later (another
+    /// test loading its own), the tree must not make that drive again
+    /// just to hold `WINDOWS\REGISTRY.REG`.
+    #[test]
+    fn a_tree_let_go_after_its_drive_went_away_does_not_make_it_again() {
+        let dir = crate::win32::crt::TestDir::new("registry-gone").kept();
+        let mut registries = Registries { kept: Vec::new(), let_go: std::collections::BTreeMap::new() };
+        let gone = dir.join("gone");
+        std::fs::create_dir_all(&gone).unwrap();
+        let empty = |file: PathBuf| Registry {
+            file,
+            root: Key::default(),
+            handles: HashMap::new(),
+            next_handle: 0x0C00_0010,
+            dirty: true,
+            saved: Instant::now(),
+            shared_dirty: false,
+            synced: 0,
+            transactions: Transactions::default(),
+        };
+        take_registry(&mut registries, gone.join("WINDOWS/REGISTRY.REG"), empty);
+        std::fs::remove_dir_all(&gone).unwrap();
+        let others: Vec<PathBuf> = (1..=KEPT).map(|i| dir.join(format!("{i}/WINDOWS/REGISTRY.REG"))).collect();
+        for (i, file) in others.iter().enumerate() {
+            std::fs::create_dir_all(dir.join(format!("{}", i + 1))).unwrap();
+            take_registry(&mut registries, file.clone(), empty);
+        }
+        assert!(registries.kept.iter().all(|r| !r.file.starts_with(&gone)), "let go");
+        assert!(!gone.exists(), "the drive is not made again");
+        // A drive that is there gets its WINDOWS folder made and the file.
+        take_registry(&mut registries, dir.join("extra/WINDOWS/REGISTRY.REG"), empty);
+        assert!(others[0].is_file(), "saved as it went");
+    }
+
     /// #121: a helper process's host thread (read-only) whose call lets
     /// another drive's registry go still writes that registry's unsaved
     /// changes: they are other processes' (every process of a drive works
     /// on the one tree), and the tree is dropped right after.
     #[test]
     fn a_registry_let_go_by_a_read_only_thread_is_saved() {
-        let dir = std::env::temp_dir().join(format!("otw-registry-let-go-read-only-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::win32::crt::TestDir::new("registry-let-go-read-only").kept();
         let files: Vec<PathBuf> = (0..=KEPT).map(|i| dir.join(format!("{i}/REGISTRY.REG"))).collect();
         let path = split("HKEY_LOCAL_MACHINE\\SOFTWARE\\OTW\\Unsaved");
         let mut registries = Registries { kept: Vec::new(), let_go: std::collections::BTreeMap::new() };
@@ -2104,8 +2138,7 @@ mod tests {
     /// than `KEPT` drives used since) are still its keys when it comes back.
     #[test]
     fn keys_stay_open_while_their_registry_is_let_go() {
-        let dir = std::env::temp_dir().join(format!("otw-registry-let-go-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::win32::crt::TestDir::new("registry-let-go").kept();
         let mut registries = Registries { kept: Vec::new(), let_go: std::collections::BTreeMap::new() };
         let files: Vec<PathBuf> = (0..=KEPT + 1).map(|i| dir.join(format!("{i}/REGISTRY.REG"))).collect();
         let path = split("HKEY_USERS\\.DEFAULT\\Software\\OTW\\Kept");
@@ -2132,8 +2165,7 @@ mod tests {
 
     #[test]
     fn processes_see_each_others_shared_changes_at_once() {
-        let dir = std::env::temp_dir().join(format!("otw-registry-shared-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::win32::crt::TestDir::new("registry-shared").kept();
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("REGISTRY.REG");
         let mut first = Registry::load(file.clone());
@@ -2168,8 +2200,7 @@ mod tests {
     /// afterwards does not take it back, and other processes see it.
     #[test]
     fn a_read_only_threads_shared_change_is_published_and_kept() {
-        let dir = std::env::temp_dir().join(format!("otw-registry-shared-read-only-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::win32::crt::TestDir::new("registry-shared-read-only").kept();
         std::fs::create_dir_all(dir.join("C")).unwrap();
         std::fs::create_dir_all(dir.join("D")).unwrap();
         let file = dir.join("C/REGISTRY.REG");
@@ -2206,8 +2237,7 @@ mod tests {
     /// not replaced by what is there.
     #[test]
     fn an_unpublished_shared_change_is_not_synced_over() {
-        let dir = std::env::temp_dir().join(format!("otw-registry-shared-unpublished-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::win32::crt::TestDir::new("registry-shared-unpublished").kept();
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("REGISTRY.REG");
         let mut first = Registry::load(file.clone());
@@ -2289,10 +2319,8 @@ mod tests {
     }
 
     fn drive(tag: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("otw-registry-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive(&format!("registry-{tag}")).kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         root
     }
 
