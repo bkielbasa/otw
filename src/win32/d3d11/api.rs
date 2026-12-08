@@ -30,6 +30,8 @@ use super::pipeline::{
 use crate::kernel::pe::ImportName;
 use crate::win32::{raster, ApiContext, ApiOutcome, GuestMemory};
 
+mod composition;
+
 const S_OK: u64 = 0;
 const S_FALSE: u64 = 1;
 const E_NOTIMPL: u64 = 0x8000_4001;
@@ -82,6 +84,14 @@ enum Object {
     KeyedMutex { resource: u32 },
     /// The ID3D10Multithread of `device`, and whether it is protected.
     Multithread { device: u32, protected: bool },
+    /// A DirectComposition device.
+    DcompDevice,
+    /// A composition target: `hwnd`'s, made by the DirectComposition
+    /// device `device`, showing the visual `root`.
+    DcompTarget { device: u32, hwnd: u32, root: u32 },
+    DcompVisual(super::dcomp::Visual),
+    /// A rectangle clip: left, top, right, bottom.
+    DcompClip([f32; 4]),
 }
 
 /// An ID3D11ClassInstance: its linkage, its name (none when created by
@@ -121,6 +131,10 @@ impl Object {
             Object::DxgiResource { .. } => Kind::DxgiResource,
             Object::KeyedMutex { .. } => Kind::KeyedMutex,
             Object::Multithread { .. } => Kind::Multithread,
+            Object::DcompDevice => Kind::DcompDevice,
+            Object::DcompTarget { .. } => Kind::DcompTarget,
+            Object::DcompVisual(_) => Kind::DcompVisual,
+            Object::DcompClip(_) => Kind::DcompClip,
         }
     }
 }
@@ -136,6 +150,8 @@ struct SwapChain {
     format: u32,
     count: u32,
     presents: u32,
+    /// DXGI_ALPHA_MODE: 1 (premultiplied) blends in a composition.
+    alpha: u32,
 }
 
 /// What a context has bound, as objects (for the Get* methods).
@@ -191,6 +207,7 @@ pub fn handles(dll: &str, name: &str) -> bool {
     let dll = dll.strip_suffix(".dll").unwrap_or(&dll);
     ((dll == "d3d11" || dll == "dxgi") && (com::EXPORTS.contains(&name) || name.starts_with("D3D_")))
         || (dll.starts_with("d3dcompiler_") && com::COMPILER_EXPORTS.contains(&name))
+        || (dll == "dcomp" && com::DCOMP_EXPORTS.contains(&name))
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -199,6 +216,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "D3D11CreateDeviceAndSwapChain" => 12,
         "CreateDXGIFactory" | "CreateDXGIFactory1" | "DXGIGetDebugInterface1" => 3,
         "CreateDXGIFactory2" => 3,
+        "DCompositionCreateDevice" | "DCompositionCreateDevice2" | "DCompositionCreateDevice3" => 3,
         "D3DCompile" => 11,
         "D3DCompile2" => 14,
         "D3DPreprocess" => 7,
@@ -217,6 +235,7 @@ pub fn arg_count32(name: &str) -> Option<usize> {
         "D3D11CreateDeviceAndSwapChain" => 12,
         "CreateDXGIFactory" | "CreateDXGIFactory1" => 2,
         "CreateDXGIFactory2" | "DXGIGetDebugInterface1" => 3,
+        "DCompositionCreateDevice" | "DCompositionCreateDevice2" | "DCompositionCreateDevice3" => 3,
         "D3DCompile" | "D3DCompile2" | "D3DPreprocess" | "D3DDisassemble" | "D3DGetBlobPart" | "D3DReflect" | "D3DStripShader"
         | "D3DCreateBlob" => arg_count(name)?,
         _ => {
@@ -510,6 +529,9 @@ fn read_sampler(memory: &mut dyn GuestMemory, at: u32) -> (Sampler, Vec<u8>) {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let wide = ptr(memory) == 8;
     let count = if wide { arg_count(name)? } else { arg_count32(name)? };
+    // Firefox's vsync thread waits for the vertical blank 60 times a
+    // second: traced, those would be most of the trace.
+    let trace = || trace() && !name.ends_with("_WaitForVBlank");
     let value = if let Some(method) = name.strip_prefix("D3D_") {
         let (kind, method) = method.split_once('_')?;
         let kind = com::kind_named(kind)?;
@@ -590,6 +612,7 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             S_OK
         }
         _ if com::COMPILER_EXPORTS.contains(&name) => compiler_export(ctx, memory, name, a),
+        _ if com::DCOMP_EXPORTS.contains(&name) => composition::create_device(ctx, memory, p(0), p(1), p(2)),
         _ => E_NOTIMPL,
     }
 }
@@ -735,7 +758,7 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
         return S_OK;
     }
     match object {
-        Object::Device { dxgi, .. } if is(com::IDXGIDEVICE) || is(com::IDXGIDEVICE1) || is(com::IDXGIOBJECT) => {
+        Object::Device { dxgi, .. } if [com::IDXGIDEVICE, com::IDXGIDEVICE1, com::IDXGIDEVICE2, com::IDXGIDEVICE3, com::IDXGIOBJECT].iter().any(|g| is(g)) => {
             give(ctx, memory, out, dxgi);
             return S_OK;
         }
@@ -842,6 +865,14 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                 drop(shared);
                 release(ctx, resource);
             }
+            Object::DcompVisual(_) | Object::DcompTarget { .. } => {
+                let held = composition::held(object);
+                state.objects.remove(&this);
+                drop(shared);
+                for va in held {
+                    release(ctx, va);
+                }
+            }
             _ => {
                 state.objects.remove(&this);
             }
@@ -879,6 +910,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         Kind::Factory | Kind::Adapter | Kind::Output | Kind::DxgiDevice | Kind::SwapChain => dxgi(ctx, memory, kind, method, this, a),
         Kind::Device => making(ctx, Some(this), || device(ctx, memory, method, this, a)),
         Kind::Context => context(ctx, memory, method, this, a),
+        Kind::DcompDevice | Kind::DcompTarget | Kind::DcompVisual | Kind::DcompClip => composition::call(ctx, memory, kind, method, this, a),
         _ => child(ctx, memory, method, this, a),
     }
 }
@@ -2608,6 +2640,10 @@ fn screen(ctx: &ApiContext) -> (u32, u32) {
 }
 
 fn client_size(ctx: &ApiContext, hwnd: u32) -> (u32, u32) {
+    if crate::win32::xmsg::other_process(ctx, hwnd).is_some() {
+        let (w, h) = crate::win32::embed::geometry_of(hwnd).map_or((1, 1), |g| g.client);
+        return (w.max(1) as u32, h.max(1) as u32);
+    }
     let shared = ctx.shared.borrow();
     shared.gui.window(hwnd).map(crate::win32::user::client_size).map_or((1, 1), |(w, h)| (w.max(1) as u32, h.max(1) as u32))
 }
@@ -2651,7 +2687,7 @@ fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32
     let (cw, ch) = client_size(ctx, hwnd);
     let (width, height) = (if width == 0 { cw } else { width }, if height == 0 { ch } else { height });
     let buffer = making(ctx, device_of(ctx, device), || back_buffer(ctx, memory, width, height, format));
-    let chain = SwapChain { device, hwnd, buffer, width, height, format, count, presents: 0 };
+    let chain = SwapChain { device, hwnd, buffer, width, height, format, count, presents: 0, alpha: 0 };
     let va = new_object(ctx, memory, Object::SwapChain(chain));
     put_ptr(memory, out, va);
     S_OK
@@ -2661,23 +2697,43 @@ fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32
 fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32) -> u64 {
     let Some(Object::SwapChain(chain)) = object(ctx, this) else { return E_INVALIDARG };
     let Some(id) = resource_id(ctx, chain.buffer) else { return E_FAIL };
+    if chain.hwnd == 0 {
+        // A composition swap chain: its visuals' targets show it.
+        if let Some((Object::SwapChain(chain), _)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&this) {
+            chain.presents += 1;
+        }
+        composition::presented(ctx, memory, this);
+        return S_OK;
+    }
     let picture = {
         let shared = ctx.shared.borrow();
         let Some(texture) = shared.d3d11.resources.get(&id).and_then(Resource::texture) else { return E_FAIL };
         pipeline::picture(texture)
     };
-    let user = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| {
-        crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
-    };
-    let hdc = user(memory, "GetDC", &[chain.hwnd]);
-    if hdc != 0 {
-        crate::win32::gdi::draw_frame(ctx, memory, hdc, chain.width as i32, chain.height as i32, &picture);
-        user(memory, "ReleaseDC", &[chain.hwnd, hdc]);
-    }
+    show(ctx, memory, chain.hwnd, chain.width as i32, chain.height as i32, &picture);
     if let Some((Object::SwapChain(chain), _)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&this) {
         chain.presents += 1;
     }
     S_OK
+}
+
+/// Draw a picture (0RGB) into `hwnd`'s client area: through a DC on it,
+/// or, for a window that shows in another process's (or is one), as a
+/// frame for that process (`embed`, #206).
+fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, width: i32, height: i32, picture: &[u32]) {
+    if let Some((pid, target, x, y)) = crate::win32::embed::route(ctx, hwnd) {
+        let frame = crate::win32::embed::Frame { target, x, y, width, height, pixels: picture.to_vec() };
+        crate::win32::embed::post(pid, frame);
+        return;
+    }
+    let user = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| {
+        crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
+    };
+    let hdc = user(memory, "GetDC", &[hwnd]);
+    if hdc != 0 {
+        crate::win32::gdi::draw_frame(ctx, memory, hdc, width, height, picture);
+        user(memory, "ReleaseDC", &[hwnd, hdc]);
+    }
 }
 
 fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str, this: u32, a: &[u64]) -> u64 {
@@ -2730,8 +2786,25 @@ fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str
             put_ptr(memory, p(2), 0);
             DXGI_ERROR_UNSUPPORTED
         }
-        (Kind::Factory, "CreateSwapChainForCoreWindow" | "CreateSwapChainForComposition") => {
-            put_ptr(memory, p(if method == "CreateSwapChainForComposition" { 4 } else { 5 }), 0);
+        // (device, desc1, output, &swap chain): a swap chain no window
+        // shows, only a DirectComposition visual (#206).
+        (Kind::Factory, "CreateSwapChainForComposition") => {
+            let Some(device) = device_of(ctx, p(1)) else { return E_INVALIDARG };
+            let desc = bytes(memory, p(2), 48);
+            let (width, height) = (le32(&desc, 0), le32(&desc, 4));
+            if width == 0 || height == 0 {
+                put_ptr(memory, p(4), 0);
+                return DXGI_ERROR_INVALID_CALL;
+            }
+            let hr = create_swap_chain(ctx, memory, device, (width, height, le32(&desc, 8), le32(&desc, 28), 0), p(4));
+            let chain = get_ptr(memory, p(4));
+            if let Some((Object::SwapChain(c), _)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&chain) {
+                c.alpha = le32(&desc, 40);
+            }
+            hr
+        }
+        (Kind::Factory, "CreateSwapChainForCoreWindow") => {
+            put_ptr(memory, p(5), 0);
             DXGI_ERROR_UNSUPPORTED
         }
         (Kind::Adapter, "EnumOutputs") => {
@@ -2824,6 +2897,25 @@ fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str
         }
         (Kind::DxgiDevice, "GetMaximumFrameLatency") => {
             let _ = memory.write_u32(p(1), 3);
+            S_OK
+        }
+        // Memory is never taken back from an offered resource.
+        (Kind::DxgiDevice, "OfferResources" | "Trim") => S_OK,
+        // (count, resources, &discarded[count]): none was discarded.
+        (Kind::DxgiDevice, "ReclaimResources") => {
+            if p(3) != 0 {
+                for i in 0..p(1).min(4096) {
+                    let _ = memory.write_u32(p(3) + 4 * i, 0);
+                }
+            }
+            S_OK
+        }
+        // (event): set once the work queued so far is done. Every draw has
+        // run by the time its call returns, so now. Firefox's GPU process
+        // waits for it (INFINITE) after each frame, and called it on the
+        // null pointer the refused QueryInterface left (#206).
+        (Kind::DxgiDevice, "EnqueueSetEvent") => {
+            crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName("SetEvent".into()), &[p(1)], 0);
             S_OK
         }
         (Kind::SwapChain, _) => swap_chain(ctx, memory, method, this, a),
@@ -3210,6 +3302,34 @@ mod tests {
         let _ = m.write_u32(0x9700, 4);
         method(&mut m, "PSGetShader", &[u64::from(context), 0x9500, 0x9600, 0x9700]);
         assert_eq!(m.read_u32(0x9700), Some(0));
+    }
+
+    #[test]
+    fn the_dxgi_device_sets_an_event_once_the_queued_work_is_done() {
+        // Firefox's GPU process: device->QueryInterface(IDXGIDevice2)
+        // (result unchecked), CreateEvent, EnqueueSetEvent(event),
+        // WaitForSingleObject(event, INFINITE). Without IDXGIDevice2 it
+        // called through a null pointer (#206).
+        let (ctx, mut m) = x64();
+        let (device, _) = create_device(&ctx, &mut m, 0);
+        let (hr, dxgi) = qi(&ctx, &mut m, device, com::IDXGIDEVICE2);
+        assert_eq!(hr, S_OK);
+        let Some(Object::Device { dxgi: own, .. }) = object(&ctx, device) else { panic!("a device") };
+        assert_eq!(dxgi, own);
+        assert_eq!(qi(&ctx, &mut m, device, com::IDXGIDEVICE3).0, S_OK);
+        let kernel32 = |m: &mut Sparse, name: &str, args: &[u32]| {
+            crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value
+        };
+        let event = kernel32(&mut m, "CreateEventW", &[0, 1, 0, 0]);
+        assert_ne!(event, 0);
+        assert_eq!(kernel32(&mut m, "WaitForSingleObject", &[event, 0]), 0x102, "not set yet");
+        let device_call = |m: &mut Sparse, name: &str, args: &[u64]| call(&ctx, m, &format!("{}{name}", com::prefix(Kind::DxgiDevice)), args).unwrap().wide.unwrap();
+        assert_eq!(device_call(&mut m, "EnqueueSetEvent", &[u64::from(dxgi), u64::from(event)]), S_OK);
+        assert_eq!(kernel32(&mut m, "WaitForSingleObject", &[event, 0]), 0, "set");
+        // Offered memory is never discarded.
+        let _ = m.write_u32(0xA000, 7);
+        assert_eq!(device_call(&mut m, "ReclaimResources", &[u64::from(dxgi), 1, 0xA100, 0xA000]), S_OK);
+        assert_eq!(m.read_u32(0xA000), Some(0));
     }
 
     #[test]

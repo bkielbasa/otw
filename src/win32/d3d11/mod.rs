@@ -7,6 +7,7 @@
 pub mod api;
 pub mod bc;
 pub mod com;
+pub mod dcomp;
 pub mod dxbc;
 pub mod format;
 pub mod pipeline;

@@ -47,9 +47,18 @@ pub enum Kind {
     KeyedMutex,
     /// ID3D10Multithread: a device's lock for calls from several threads.
     Multithread,
+    /// IDCompositionDesktopDevice (and IDCompositionDevice2, whose
+    /// methods come first): DirectComposition's device (#206).
+    DcompDevice,
+    /// IDCompositionTarget: a window's composition.
+    DcompTarget,
+    /// IDCompositionVisual2.
+    DcompVisual,
+    /// IDCompositionRectangleClip.
+    DcompClip,
 }
 
-pub const KINDS: [Kind; 33] = [
+pub const KINDS: [Kind; 37] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -83,6 +92,10 @@ pub const KINDS: [Kind; 33] = [
     Kind::DxgiResource,
     Kind::KeyedMutex,
     Kind::Multithread,
+    Kind::DcompDevice,
+    Kind::DcompTarget,
+    Kind::DcompVisual,
+    Kind::DcompClip,
 ];
 
 pub const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
@@ -138,6 +151,8 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
             &OBJECT,
             &["GetAdapter", "CreateSurface", "QueryResourceResidency", "SetGPUThreadPriority", "GetGPUThreadPriority"],
             &["SetMaximumFrameLatency", "GetMaximumFrameLatency"],
+            &["OfferResources", "ReclaimResources", "EnqueueSetEvent"],
+            &["Trim"],
         ]),
         Kind::SwapChain => join(&[
             &OBJECT,
@@ -355,6 +370,60 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         // IDXGIObject, IDXGIDeviceSubObject, IDXGIKeyedMutex
         Kind::KeyedMutex => join(&[&OBJECT, &["GetDevice", "AcquireSync", "ReleaseSync"]]),
         Kind::Multithread => vec!["Enter", "Leave", "SetMultithreadProtected", "GetMultithreadProtected"],
+        // IDCompositionDevice2, then IDCompositionDesktopDevice's own.
+        Kind::DcompDevice => vec![
+            "Commit",
+            "WaitForCommitCompletion",
+            "GetFrameStatistics",
+            "CreateVisual",
+            "CreateSurfaceFactory",
+            "CreateSurface",
+            "CreateVirtualSurface",
+            "CreateTranslateTransform",
+            "CreateScaleTransform",
+            "CreateRotateTransform",
+            "CreateSkewTransform",
+            "CreateMatrixTransform",
+            "CreateTransformGroup",
+            "CreateTranslateTransform3D",
+            "CreateScaleTransform3D",
+            "CreateRotateTransform3D",
+            "CreateMatrixTransform3D",
+            "CreateTransform3DGroup",
+            "CreateEffectGroup",
+            "CreateRectangleClip",
+            "CreateAnimation",
+            "CreateTargetForHwnd",
+            "CreateSurfaceFromHandle",
+            "CreateSurfaceFromHwnd",
+        ],
+        Kind::DcompTarget => vec!["SetRoot"],
+        // Overloads sit in the vtable in reverse order of their
+        // declaration in dcomp.h: the IDCompositionAnimation* (or
+        // IDCompositionTransform*, IDCompositionClip*) one first.
+        Kind::DcompVisual => vec![
+            "SetOffsetXAnimation",
+            "SetOffsetX",
+            "SetOffsetYAnimation",
+            "SetOffsetY",
+            "SetTransformObject",
+            "SetTransform",
+            "SetTransformParent",
+            "SetEffect",
+            "SetBitmapInterpolationMode",
+            "SetBorderMode",
+            "SetClipObject",
+            "SetClip",
+            "SetContent",
+            "AddVisual",
+            "RemoveVisual",
+            "RemoveAllVisuals",
+            "SetCompositeMode",
+            // IDCompositionVisual2
+            "SetOpacityMode",
+            "SetBackFaceVisibility",
+        ],
+        Kind::DcompClip => CLIP_SETTERS.iter().flat_map(|(animation, value)| [*animation, *value]).collect(),
         Kind::InputLayout
         | Kind::VertexShader
         | Kind::PixelShader
@@ -365,10 +434,30 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
     }
 }
 
+/// IDCompositionRectangleClip's setters: each property's
+/// IDCompositionAnimation* overload, then its float one.
+pub const CLIP_SETTERS: [(&str, &str); 12] = [
+    ("SetLeftAnimation", "SetLeft"),
+    ("SetTopAnimation", "SetTop"),
+    ("SetRightAnimation", "SetRight"),
+    ("SetBottomAnimation", "SetBottom"),
+    ("SetTopLeftRadiusXAnimation", "SetTopLeftRadiusX"),
+    ("SetTopLeftRadiusYAnimation", "SetTopLeftRadiusY"),
+    ("SetTopRightRadiusXAnimation", "SetTopRightRadiusX"),
+    ("SetTopRightRadiusYAnimation", "SetTopRightRadiusY"),
+    ("SetBottomLeftRadiusXAnimation", "SetBottomLeftRadiusX"),
+    ("SetBottomLeftRadiusYAnimation", "SetBottomLeftRadiusY"),
+    ("SetBottomRightRadiusXAnimation", "SetBottomRightRadiusX"),
+    ("SetBottomRightRadiusYAnimation", "SetBottomRightRadiusY"),
+];
+
 /// A method's arguments after `this`, as a 32-bit caller pushes them:
 /// every argument of these interfaces is one stack slot (pointers,
 /// handles, UINTs, enums, BOOLs, and FLOATs by value).
 pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
+    if matches!(kind, Kind::DcompDevice | Kind::DcompTarget | Kind::DcompVisual | Kind::DcompClip) {
+        return dcomp_arg_count(kind, method);
+    }
     Some(match method {
         "QueryInterface" => 2,
         "AddRef" | "Release" => 0,
@@ -424,6 +513,10 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         "GetAdapter" | "SetGPUThreadPriority" | "GetGPUThreadPriority" | "SetMaximumFrameLatency" | "GetMaximumFrameLatency" => 1,
         "CreateSurface" => 5,
         "QueryResourceResidency" => 3,
+        // IDXGIDevice2, IDXGIDevice3
+        "OfferResources" | "ReclaimResources" => 3,
+        "EnqueueSetEvent" => 1,
+        "Trim" => 0,
         // IDXGISwapChain(1)
         "Present" | "SetFullscreenState" | "GetFullscreenState" | "GetCoreWindow" => 2,
         "GetBuffer" | "Present1" => 3,
@@ -468,10 +561,28 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
     })
 }
 
+/// DirectComposition's methods' arguments after `this` (a float, a
+/// pointer, a handle, an enum and a BOOL are a slot each).
+fn dcomp_arg_count(kind: Kind, method: &str) -> Option<usize> {
+    if !methods(kind).contains(&method) && !UNKNOWN.contains(&method) {
+        return None;
+    }
+    Some(match method {
+        "QueryInterface" => 2,
+        "AddRef" | "Release" | "Commit" | "WaitForCommitCompletion" | "RemoveAllVisuals" => 0,
+        "CreateSurface" | "CreateVirtualSurface" => 5,
+        "AddVisual" | "CreateTransformGroup" | "CreateTransform3DGroup" | "CreateTargetForHwnd" => 3,
+        "CreateSurfaceFactory" | "CreateSurfaceFromHandle" | "CreateSurfaceFromHwnd" => 2,
+        _ => 1,
+    })
+}
+
 pub const IUNKNOWN: &str = "00000000-0000-0000-c000-000000000046";
 pub const IDXGIOBJECT: &str = "aec22fb8-76f3-4639-9be0-28eb43a67a2e";
 pub const IDXGIDEVICE: &str = "54ec77fa-1377-44e6-8c32-88fd5f44c84c";
 pub const IDXGIDEVICE1: &str = "77db970f-6276-48ba-ba28-070143b4392c";
+pub const IDXGIDEVICE2: &str = "05008617-fbfd-4051-a790-144884b4f6a9";
+pub const IDXGIDEVICE3: &str = "6007896c-3244-4afd-bf18-a6d3beda5023";
 pub const ID3D11DEVICE: &str = "db6f6ddb-ac77-4e88-8253-819df9bbf140";
 pub const ID3D11DEVICECHILD: &str = "1841e5c8-16b0-489b-bcc8-44cfb0d5deae";
 pub const ID3D11RESOURCE: &str = "dc8e63f3-d12b-4952-b47b-5e45026a862d";
@@ -491,6 +602,8 @@ pub const IDXGIRESOURCE1: &str = "30961379-4609-4a41-998e-54fe567ee0c1";
 pub const ID3D11DEVICE1: &str = "a04bfb29-08ef-43d6-a49c-a9bdbdcbe686";
 pub const IDXGIKEYEDMUTEX: &str = "9d8e1289-d7b3-465f-8126-250e349af85d";
 pub const ID3D10MULTITHREAD: &str = "9b7e4e00-342c-4106-a19f-4f2704f689f0";
+pub const IDCOMPOSITIONDEVICE2: &str = "75f6468d-1b8e-447c-9bc6-75fea80b5b25";
+pub const IDCOMPOSITIONDESKTOPDEVICE: &str = "5f4633fe-1e08-4cb8-8c75-ce24333f5602";
 
 /// The interfaces an object answers QueryInterface for with itself.
 pub fn interfaces(kind: Kind) -> &'static [&'static str] {
@@ -499,7 +612,7 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Adapter => &[IDXGIOBJECT, IDXGIADAPTER, IDXGIADAPTER1, IDXGIADAPTER2],
         Kind::Output => &[IDXGIOBJECT, "ae02eedb-c735-4690-8d52-5a8dc20213aa"],
         Kind::Device => &[ID3D11DEVICE, ID3D11DEVICE1],
-        Kind::DxgiDevice => &[IDXGIOBJECT, IDXGIDEVICE, IDXGIDEVICE1],
+        Kind::DxgiDevice => &[IDXGIOBJECT, IDXGIDEVICE, IDXGIDEVICE1, IDXGIDEVICE2, IDXGIDEVICE3],
         Kind::Context => &[ID3D11DEVICECHILD, "c0bfa96c-e089-44fb-8eaf-26f8796190da"],
         Kind::SwapChain => &[
             IDXGIOBJECT,
@@ -533,6 +646,10 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::DxgiResource => &[IDXGIOBJECT, IDXGIDEVICESUBOBJECT, IDXGIRESOURCE, IDXGIRESOURCE1],
         Kind::KeyedMutex => &[IDXGIOBJECT, IDXGIDEVICESUBOBJECT, IDXGIKEYEDMUTEX],
         Kind::Multithread => &[ID3D10MULTITHREAD],
+        Kind::DcompDevice => &[IDCOMPOSITIONDEVICE2, IDCOMPOSITIONDESKTOPDEVICE],
+        Kind::DcompTarget => &["eacdd04c-117e-4e17-88f4-d1b12b0e3d89"],
+        Kind::DcompVisual => &["4d93059d-097b-4651-9a60-f0f25116e2f3", "e8de1639-4331-4b26-bc5f-6a321d347a85"],
+        Kind::DcompClip => &["64ac3703-9d3f-45ec-a109-7cac0e7a13a7", "9842ad7d-d9cf-4908-aed7-48b51da5e7c2"],
     }
 }
 
@@ -549,6 +666,9 @@ pub const EXPORTS: [&str; 6] = [
     "CreateDXGIFactory2",
     "DXGIGetDebugInterface1",
 ];
+
+/// dcomp.dll's functions.
+pub const DCOMP_EXPORTS: [&str; 3] = ["DCompositionCreateDevice", "DCompositionCreateDevice2", "DCompositionCreateDevice3"];
 
 /// d3dcompiler's functions (`d3dcompiler_47.dll`, and the older names
 /// programs try first or after it).
@@ -599,7 +719,7 @@ mod tests {
         assert_eq!(total(Kind::Adapter), 12);
         assert_eq!(total(Kind::Output), 19);
         assert_eq!(total(Kind::SwapChain), 29);
-        assert_eq!(total(Kind::DxgiDevice), 14);
+        assert_eq!(total(Kind::DxgiDevice), 18);
         assert_eq!(total(Kind::Texture2D), 11);
         assert_eq!(total(Kind::RenderTargetView), 9);
         assert_eq!(total(Kind::SamplerState), 8);
@@ -611,6 +731,12 @@ mod tests {
         assert_eq!(total(Kind::DxgiResource), 14);
         assert_eq!(total(Kind::KeyedMutex), 10);
         assert_eq!(total(Kind::Multithread), 7);
+        // IDCompositionDesktopDevice: IDCompositionDevice2's 24 and 3.
+        assert_eq!(total(Kind::DcompDevice), 27);
+        assert_eq!(total(Kind::DcompTarget), 4);
+        // IDCompositionVisual's 20 and IDCompositionVisual2's 2.
+        assert_eq!(total(Kind::DcompVisual), 22);
+        assert_eq!(total(Kind::DcompClip), 27);
     }
 
     #[test]
@@ -625,6 +751,18 @@ mod tests {
         assert_eq!(at(Kind::SwapChain, "Present"), 8);
         assert_eq!(at(Kind::SwapChain, "GetBuffer"), 9);
         assert_eq!(at(Kind::Factory, "CreateSwapChainForHwnd"), 15);
+        // dcomp.h's (#206): an overload pair's float or reference one
+        // second.
+        assert_eq!(at(Kind::DcompDevice, "CreateVisual"), 6);
+        assert_eq!(at(Kind::DcompDevice, "CreateRectangleClip"), 22);
+        assert_eq!(at(Kind::DcompDevice, "CreateTargetForHwnd"), 24);
+        assert_eq!(at(Kind::DcompVisual, "SetOffsetX"), 4);
+        assert_eq!(at(Kind::DcompVisual, "SetTransform"), 8);
+        assert_eq!(at(Kind::DcompVisual, "SetClip"), 14);
+        assert_eq!(at(Kind::DcompVisual, "SetContent"), 15);
+        assert_eq!(at(Kind::DcompVisual, "AddVisual"), 16);
+        assert_eq!(at(Kind::DcompClip, "SetLeft"), 4);
+        assert_eq!(at(Kind::DcompClip, "SetBottomRightRadiusY"), 26);
     }
 
     #[test]

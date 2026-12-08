@@ -1937,5 +1937,18 @@ pub fn picture(texture: &Texture) -> Vec<u32> {
         .collect()
 }
 
+/// A texture's first subresource as ARGB pixels, alpha kept (a
+/// DirectComposition visual blends a premultiplied swap chain, #206).
+pub fn picture_argb(texture: &Texture) -> Vec<u32> {
+    let size = texture.element_size();
+    let Some(data) = texture.data.first() else { return Vec::new() };
+    let count = (texture.width * texture.height) as usize;
+    // B8G8R8A8 (UNORM, SRGB): each texel is the ARGB word already.
+    if matches!(texture.format, format::B8G8R8A8_UNORM | format::B8G8R8A8_UNORM_SRGB) && size == 4 {
+        return data.chunks_exact(4).take(count).map(|t| u32::from_le_bytes([t[0], t[1], t[2], t[3]])).collect();
+    }
+    data.chunks_exact(size).take(count).map(|texel| raster::pack_argb(format::read_f32(texture.format, texel))).collect()
+}
+
 #[cfg(test)]
 mod tests;
