@@ -9,7 +9,11 @@
  *   top left      a function, a loop and discard: the left half dropped,
  *                 the right magenta above red below;
  *   top right     blue, shrunk to half by a uniform mat4;
- * then a small green square with no program (the fixed function again).
+ * then a small green square with no program (the fixed function again),
+ * and two small quads in the middle row through a shader writing
+ * gl_FrontColor cyan and gl_BackColor yellow with
+ * GL_VERTEX_PROGRAM_TWO_SIDE on: the left one facing the viewer is
+ * cyan, the right one facing away yellow.
  * It also checks a shader that does not compile gives a log, and the
  * version strings. It checks the frame with glReadPixels and when its
  * window is closed ends with the number of checks that failed. */
@@ -59,6 +63,16 @@ static const char *vs_matrix =
     "void main() { gl_Position = gl_ModelViewProjectionMatrix * (m * gl_Vertex); }\n";
 static const char *fs_matrix = "void main() { gl_FragColor = vec4(0.0, 0.0, 1.0, 1.0); }\n";
 
+static const char *vs_two_side =
+    "void main() {\n"
+    "    gl_FrontColor = vec4(0.0, 1.0, 1.0, 1.0);\n"
+    "    gl_BackColor = vec4(1.0, 1.0, 0.0, 1.0);\n"
+    "    gl_Position = ftransform();\n"
+    "}\n";
+static const char *fs_two_side = "void main() { gl_FragColor = gl_Color; }\n";
+
+#define GL_VERTEX_PROGRAM_TWO_SIDE 0x8643
+
 static const char *fs_broken = "void main() { gl_FragColor = undefined_thing; }\n";
 
 /* x, y, r, g, b: the bottom-left quad, a triangle strip. */
@@ -70,7 +84,7 @@ static const unsigned char texels[16] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 2
 /* Column-major: scale by a half around (0.5, 0.5). */
 static const float shrink[16] = {0.5f, 0, 0, 0, 0, 0.5f, 0, 0, 0, 0, 1, 0, 0.25f, 0.25f, 0, 1};
 
-static unsigned p_buffer, p_texture, p_flow, p_matrix, vbo, texture;
+static unsigned p_buffer, p_texture, p_flow, p_matrix, p_two_side, vbo, texture;
 
 static void square(float x0, float y0, float x1, float y1) {
     glBegin(GL_QUADS);
@@ -127,6 +141,16 @@ static void draw(void) {
     glColor3f(0, 1, 0);
     square(-0.99f, -0.99f, -0.91f, -0.91f);
 
+    /* gl_BackColor: square() goes round anticlockwise (a front face);
+     * the right one mirrored, so clockwise (a back face). */
+    glUseProgram(p_two_side);
+    glEnable(GL_VERTEX_PROGRAM_TWO_SIDE);
+    square(-0.6f, -0.08f, -0.4f, 0.08f);
+    square(0.6f, -0.08f, 0.4f, 0.08f);
+    int two_side = glIsEnabled(GL_VERTEX_PROGRAM_TWO_SIDE);
+    glDisable(GL_VERTEX_PROGRAM_TWO_SIDE);
+    glUseProgram(0);
+
     failed = 0;
     expect(-0.5f, -0.5f, 0xFF8000); /* buffer: yellow tinted */
     expect(0.3f, -0.7f, 0xFF0000);  /* the texture's four texels */
@@ -140,6 +164,9 @@ static void draw(void) {
     expect(0.15f, 0.15f, 0x000000);
     expect(-0.95f, -0.95f, 0x00FF00); /* the fixed function */
     expect(0.0f, 0.0f, 0x000000);
+    expect(-0.5f, 0.0f, 0x00FFFF);  /* two-sided: the front face */
+    expect(0.5f, 0.0f, 0xFFFF00);   /* the back face */
+    if (!two_side) failed++;
     if (glGetError() != 0) failed++;
     SwapBuffers(dc);
 }
@@ -157,7 +184,8 @@ void start(void) {
     p_texture = program(vs_texture, fs_texture, 0);
     p_flow = program(vs_flow, fs_flow, 0);
     p_matrix = program(vs_matrix, fs_matrix, 0);
-    if (!p_buffer || !p_texture || !p_flow || !p_matrix) ExitProcess(104);
+    p_two_side = program(vs_two_side, fs_two_side, 0);
+    if (!p_buffer || !p_texture || !p_flow || !p_matrix || !p_two_side) ExitProcess(104);
     /* A shader that does not compile, with a log saying why. */
     unsigned broken = glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(broken, 1, &fs_broken, 0);

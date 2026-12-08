@@ -102,6 +102,9 @@ IMPORT void WINAPI glPolygonOffset(float, float);
 IMPORT void WINAPI glLightModeli(unsigned, int);
 IMPORT void WINAPI glLightModelfv(unsigned, const float *);
 IMPORT void WINAPI glMaterialfv(unsigned, unsigned, const float *);
+IMPORT void WINAPI glGetMaterialfv(unsigned, unsigned, float *);
+IMPORT void WINAPI glGetMaterialiv(unsigned, unsigned, int *);
+IMPORT void WINAPI glGetFloatv(unsigned, float *);
 
 static void quad(float x0, float y0, float x1, float y1, float z) {
     glBegin(GL_QUADS);
@@ -375,7 +378,8 @@ static void hidden_line(void) {
 
 /* #211: two-sided lighting, no light on: a face's colour is its
  * material's emission, green in front and red at the back; the left
- * quad goes clockwise (its back is seen), the right one not. */
+ * quad goes clockwise (its back is seen), the right one not. #224: the
+ * materials and the light model read back as set. */
 static void two_sided(void) {
     static const float none[4] = {0, 0, 0, 1}, green[4] = {0, 1, 0, 1}, red[4] = {1, 0, 0, 1};
     glEnable(GL_LIGHTING);
@@ -383,6 +387,16 @@ static void two_sided(void) {
     glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, 1);
     glMaterialfv(GL_FRONT, GL_EMISSION, green);
     glMaterialfv(GL_BACK, GL_EMISSION, red);
+    float got[4] = {-1, -1, -1, -1}, ambient[4] = {-1, -1, -1, -1};
+    int igot[4] = {0, 0, 0, 0}, two_side = 0;
+    glGetMaterialfv(GL_BACK, GL_EMISSION, got);
+    if (got[0] != 1 || got[1] != 0 || got[2] != 0 || got[3] != 1) failed++;
+    glGetMaterialiv(GL_FRONT, GL_EMISSION, igot);
+    if (igot[0] != 0 || igot[1] != 0x7FFFFFFF || igot[2] != 0) failed++;
+    glGetIntegerv(GL_LIGHT_MODEL_TWO_SIDE, &two_side);
+    if (two_side != 1) failed++;
+    glGetFloatv(GL_LIGHT_MODEL_AMBIENT, ambient);
+    if (ambient[0] != 0 || ambient[3] != 1) failed++;
     glBegin(GL_QUADS);
     glVertex3f(150, 160, 0);
     glVertex3f(150, 200, 0);

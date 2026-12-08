@@ -53,6 +53,7 @@ IMPORT void WINAPI glClearColor(float, float, float, float);
 IMPORT void WINAPI glClear(unsigned);
 IMPORT void WINAPI glEnable(unsigned);
 IMPORT void WINAPI glDisable(unsigned);
+IMPORT unsigned char WINAPI glIsEnabled(unsigned);
 IMPORT void WINAPI glMatrixMode(unsigned);
 IMPORT void WINAPI glLoadIdentity(void);
 IMPORT void WINAPI glOrtho(double, double, double, double, double, double);

@@ -7,7 +7,8 @@
 //! here the frame SwapBuffers showed is looked for in the window.
 //!
 //! GLSL2.EXE and GLSL232.EXE (glsl2.c) do the same with OpenGL 2.1: GLSL
-//! shaders, a vertex buffer, a texture sampled by a shader. GL33.EXE and
+//! shaders, a vertex buffer, a texture sampled by a shader, a back face
+//! coloured by gl_BackColor (GL_VERTEX_PROGRAM_TWO_SIDE). GL33.EXE and
 //! GL3332.EXE (gl33.c) make a 3.3 core-profile context with
 //! wglCreateContextAttribsARB and draw with vertex array objects, an
 //! element buffer, a framebuffer object rendered to and sampled, and an
@@ -60,6 +61,8 @@ const GLSL2_COLOURS: &[(&str, u32)] = &[
     ("loop magenta", 0xFF_00FF),
     ("matrix blue", 0x00_00FF),
     ("fixed function green", 0x00_FF00),
+    ("gl_FrontColor cyan", 0x00_FFFF),
+    ("gl_BackColor yellow", 0xFF_FF00),
 ];
 const GL33_COLOURS: &[(&str, u32)] = &[
     ("framebuffer red", 0xFF_0000),
