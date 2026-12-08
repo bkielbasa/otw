@@ -71,7 +71,6 @@ pub struct State {
     atexit: Vec<u64>,
     streams: HashMap<u32, Stream>,
     fds: HashMap<i32, Fd>,
-    aligned: HashMap<u32, u32>,
     seed: u32,
     started: Option<std::time::Instant>,
     strings: HashMap<String, u32>,
@@ -86,8 +85,6 @@ pub struct State {
     thread_parameter_handler: u64,
     /// `_umask`'s mask.
     umask: u32,
-    /// Each thread's `errno` and `_doserrno` (`errno_block`).
-    errno: HashMap<u32, u32>,
     /// The streams `_popen` made and the process handle of each (`process`).
     popen: HashMap<u32, u32>,
 }
@@ -243,19 +240,23 @@ fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, 
 /// back). Every C runtime of a process (MSVCRT's, the older ones', the
 /// UCRT's) shares them.
 pub(crate) fn errno_block<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+    // (Kept with the heap, where a 64-bit program's `_errno` finds it
+    // without the process's lock: `lockless::heap_call`, #213.)
     let thread = memory.current_thread();
-    if let Some(va) = state(ctx, |s| s.errno.get(&thread).copied()) {
+    let heap = ctx.shared.borrow().heap.same();
+    if let Some(va) = heap.errno_of(thread) {
         return va;
     }
     let va = alloc(ctx, 8);
     let _ = memory.write_bytes(va, &[0; 8]);
-    state(ctx, |s| s.errno.insert(thread, va));
+    heap.set_errno_of(thread, Some(va));
     va
 }
 
 /// A thread has ended: its `errno` goes.
 pub fn thread_exited(ctx: &ApiContext, thread: u32) {
-    if let Some(va) = state(ctx, |s| s.errno.remove(&thread)) {
+    let gone = ctx.shared.borrow().heap.set_errno_of(thread, None);
+    if let Some(va) = gone {
         release(ctx, va);
     }
 }
@@ -2291,29 +2292,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 "_aligned_offset_malloc" => (arg(0), arg(1), arg(2), 0),
                 _ => (arg(1), arg(2), 0, p(0)),
             };
-            let alignment = alignment.max(16).next_power_of_two();
-            let base = alloc(ctx, bytes + alignment + offset);
-            if base == 0 {
+            // (The heap keeps which block each came from: a 64-bit
+            // program's `_aligned_malloc` and `_aligned_free` are answered
+            // without the process's lock, `lockless::heap_call`, #213.)
+            let heap = ctx.shared.borrow().heap.same();
+            let (Ok(bytes), Ok(alignment), Ok(offset)) = (u32::try_from(bytes), u32::try_from(alignment), u32::try_from(offset)) else {
                 return ok(0);
-            }
-            let aligned = ((base as u64 + offset + alignment - 1) & !(alignment - 1)) - offset;
-            state(ctx, |s| s.aligned.insert(aligned as u32, base));
+            };
+            let Some(aligned) = heap.aligned_alloc(bytes, alignment, offset) else {
+                return ok(0);
+            };
             if old != 0 {
-                let old_size = state(ctx, |s| s.aligned.get(&old).copied())
-                    .and_then(|b| ctx.shared.borrow().heap.size_of(b).map(|size| size - (old - b)))
-                    .unwrap_or(0);
-                let contents = memory.read_bytes(old, old_size.min(bytes as u32) as usize).unwrap_or_default();
-                let _ = memory.write_bytes(aligned as u32, &contents);
-                if let Some(b) = state(ctx, |s| s.aligned.remove(&old)) {
-                    release(ctx, b);
-                }
+                let old_size = heap.aligned_block(old).map_or(0, |(_, left)| left);
+                let contents = memory.read_bytes(old, old_size.min(bytes) as usize).unwrap_or_default();
+                let _ = memory.write_bytes(aligned, &contents);
+                heap.aligned_free(old);
             }
-            ok(aligned)
+            ok(aligned as u64)
         }
         "_aligned_free" => {
-            if let Some(base) = state(ctx, |s| s.aligned.remove(&p(0))) {
-                release(ctx, base);
-            }
+            ctx.shared.borrow().heap.aligned_free(p(0));
             ok(0)
         }
         "_strdup" | "_wcsdup" => {
@@ -2896,11 +2894,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let value = if length > 0 && length < 4096 { Some(read_cstr(memory, buffer)) } else { None };
             release(ctx, buffer);
             release(ctx, name_va);
-            ok(match value {
-                Some(value) if wide => static_wstr(ctx, memory, &unicode::ansi_to_wide(&value)) as u64,
-                Some(value) => static_cstr(ctx, memory, &value) as u64,
+            let answer = match value {
+                Some(value) if wide => static_wstr(ctx, memory, &unicode::ansi_to_wide(&value)),
+                Some(value) => static_cstr(ctx, memory, &value),
                 None => 0,
-            })
+            };
+            // The same answer, until the environment changes, for a
+            // 64-bit program's next getenv of the name without the
+            // process's lock (`lockless::heap_call`, #213): the string is
+            // the value's for good (`static_cstr`).
+            if !wide {
+                ctx.shared.borrow().heap.note_getenv(key.to_ascii_uppercase(), answer);
+            }
+            ok(answer as u64)
         }
         "getenv_s" | "_wgetenv_s" => {
             // getenv_s(&required, buffer, size, name): the value and its
@@ -4015,7 +4021,7 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "__doserrno", &[]).unwrap().wide, Some(first + 4));
         // A thread that ended gives its up.
         thread_exited(&ctx, 2);
-        assert!(state(&ctx, |s| !s.errno.contains_key(&2)));
+        assert_eq!(ctx.shared.borrow().heap.errno_of(2), None);
     }
 
     /// A process on its own drive C: (empty but for `EXISTS.TXT` and the

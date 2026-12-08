@@ -23,6 +23,17 @@ use crate::platform::prelude::*;
 pub trait Memory {
     fn read(&mut self, va: u64, len: usize) -> Option<Vec<u8>>;
     fn write(&mut self, va: u64, bytes: &[u8]) -> Option<()>;
+    /// Read memory anywhere in the program that is there already (a
+    /// string `getenv` is given, a heap block `realloc` copies), through
+    /// the page tables only: None where it is not.
+    fn read_present(&mut self, _va: u64, _len: usize) -> Option<Vec<u8>> {
+        None
+    }
+    /// Write memory that is there and writable already, all of it or
+    /// nothing (None).
+    fn write_present(&mut self, _va: u64, _bytes: &[u8]) -> Option<()> {
+        None
+    }
 }
 
 /// The calls answered without the lock.
@@ -41,7 +52,21 @@ const CALLS: &[&str] = &[
     // The C runtime's heap: with the heap's own lock (`heap_call`).
     "malloc",
     "free",
+    // The rest of what the C runtime keeps with its heap (#213).
+    "realloc",
+    "_aligned_malloc",
+    "_aligned_free",
+    "_errno",
+    "getenv",
 ];
+
+/// Of [`CALLS`], those answered with the heap (`heap_call`).
+pub fn heap_function(name: &str) -> bool {
+    matches!(name, "malloc" | "free" | "realloc" | "_aligned_malloc" | "_aligned_free" | "_errno" | "getenv")
+}
+
+/// The biggest block `realloc` copies without the lock.
+const REALLOC_COPY_MAX: u32 = 4 << 20;
 
 /// The DLLs those come from (a program's own DLL of the same name is not
 /// one: its imports are bound to its code, not to the system).
@@ -134,12 +159,71 @@ pub fn wake_by_address(name: &str, args: &[u64], waiters: &AddressWaiters) -> Op
 /// to queue behind a long call (a `SwapBuffers`). None: the usual way,
 /// with the process's lock (nothing was done): a heap with no free block
 /// big enough (that way grows it), a block it did not give out.
-pub fn heap_call(name: &str, args: &[u64], heap: &crate::win32::GuestHeap) -> Option<u64> {
-    let arg = *args.first()?;
+///
+/// So are the rest of the calls that need only what the C runtime keeps
+/// with its heap (#213; VLC makes some 60,000 of them in 5 seconds of
+/// video): `realloc` (a block that grows is copied in the program's
+/// memory, where it is there already: `memory.read_present`),
+/// `_aligned_malloc` and `_aligned_free`, `_errno` of a `thread` that has
+/// its block already, and `getenv` of a name asked for before, while the
+/// environment has not changed since (`GuestHeap::forget_getenv`).
+pub fn heap_call(name: &str, args: &[u64], heap: &crate::win32::GuestHeap, thread: u32, memory: &mut dyn Memory) -> Option<u64> {
+    let arg = |i: usize| args.get(i).copied();
+    let small = |i: usize| arg(i).and_then(|v| u32::try_from(v).ok());
     match name {
-        "malloc" => heap.alloc(u32::try_from(arg).ok()?).map(u64::from),
-        "free" if arg == 0 => Some(0),
-        "free" => heap.free(u32::try_from(arg).ok()?).then_some(0),
+        "malloc" => heap.alloc(small(0)?).map(u64::from),
+        "free" if arg(0)? == 0 => Some(0),
+        "free" => heap.free(small(0)?).then_some(0),
+        "realloc" => {
+            let (old, size) = (small(0)?, small(1)?);
+            if old == 0 {
+                return heap.alloc(size).map(u64::from);
+            }
+            let old_size = heap.size_of(old)?;
+            if size == 0 {
+                return heap.free(old).then_some(0);
+            }
+            if size <= old_size {
+                return Some(u64::from(old));
+            }
+            if old_size > REALLOC_COPY_MAX {
+                return None;
+            }
+            let block = heap.alloc(size)?;
+            let copied = memory.read_present(u64::from(old), old_size as usize).and_then(|bytes| memory.write_present(u64::from(block), &bytes));
+            if copied.is_none() {
+                heap.free(block);
+                return None;
+            }
+            heap.free(old);
+            Some(u64::from(block))
+        }
+        "_aligned_malloc" => heap.aligned_alloc(small(0)?, small(1)?, 0).map(u64::from),
+        "_aligned_free" if arg(0)? == 0 => Some(0),
+        "_aligned_free" => heap.aligned_free(small(0)?).then_some(0),
+        "_errno" => heap.errno_of(thread).map(u64::from),
+        "getenv" => {
+            // The name, a page at a time (it may end just before a page
+            // that is not there).
+            let mut at = arg(0)?;
+            let mut name = Vec::new();
+            loop {
+                let chunk = memory.read_present(at, (0x1000 - (at & 0xFFF)) as usize)?;
+                match chunk.iter().position(|&b| b == 0) {
+                    Some(end) => {
+                        name.extend_from_slice(&chunk[..end]);
+                        break;
+                    }
+                    None if name.len() < 32 * 1024 => {
+                        name.extend_from_slice(&chunk);
+                        at += chunk.len() as u64;
+                    }
+                    None => return None,
+                }
+            }
+            name.make_ascii_uppercase();
+            heap.getenv_answer(&name).map(u64::from)
+        }
         _ => None,
     }
 }
@@ -261,6 +345,45 @@ mod tests {
         }
     }
 
+    /// `heap_call` of thread 1, with no memory but a stack.
+    fn on(name: &str, args: &[u64], heap: &crate::win32::GuestHeap) -> Option<u64> {
+        heap_call(name, args, heap, 1, &mut Stack(BTreeMap::new(), 0x8000))
+    }
+
+    /// The program's memory, there already but for `absent` (pages not
+    /// brought in yet, which a call without the lock may not touch).
+    struct Program {
+        bytes: BTreeMap<u64, u8>,
+        absent: core::ops::Range<u64>,
+    }
+
+    impl Program {
+        fn there(&self, va: u64, len: usize) -> bool {
+            va + len as u64 <= self.absent.start || va >= self.absent.end
+        }
+    }
+
+    impl Memory for Program {
+        fn read(&mut self, _va: u64, _len: usize) -> Option<Vec<u8>> {
+            None
+        }
+        fn write(&mut self, _va: u64, _bytes: &[u8]) -> Option<()> {
+            None
+        }
+        fn read_present(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+            self.there(va, len).then(|| (0..len as u64).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_present(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+            if !self.there(va, bytes.len()) {
+                return None;
+            }
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u64, b);
+            }
+            Some(())
+        }
+    }
+
     #[test]
     fn only_system_calls_that_touch_nothing_of_the_process_go_without_the_lock() {
         assert!(handles("WINMM.dll", "timeGetTime"));
@@ -277,26 +400,26 @@ mod tests {
     fn the_c_runtimes_heap_calls_go_without_the_lock_on_the_heaps_own() {
         assert!(handles("msvcrt.dll", "malloc") && handles("msvcrt.dll", "free"));
         assert!(handles("ucrtbase.dll", "malloc") && handles("api-ms-win-crt-heap-l1-1-0.dll", "free"));
-        assert!(!handles("msvcrt.dll", "realloc"), "realloc copies the block: the usual way");
+        assert!(handles("msvcrt.dll", "realloc") && handles("ucrtbase.dll", "_aligned_free") && handles("msvcrt.dll", "getenv"));
         assert!(!handles("libvlccore.dll", "malloc"), "a program's own malloc");
         assert_eq!(name_of(super::code("msvcrt.dll!malloc")), Some("malloc"));
         let heap = crate::win32::GuestHeap::default();
         // The subsystem's view of the process's heap (under its lock) and
         // the kernel's (without it) are the same heap.
         let kernel = heap.same();
-        let block = heap_call("malloc", &[100], &kernel).expect("a block");
+        let block = on("malloc", &[100], &kernel).expect("a block");
         assert_eq!(heap.size_of(block as u32), Some(112), "rounded to 16 bytes, seen by the subsystem");
-        assert_eq!(heap_call("free", &[block], &kernel), Some(0));
+        assert_eq!(on("free", &[block], &kernel), Some(0));
         assert_eq!(heap.size_of(block as u32), None);
         // free(NULL): nothing to do. A block it did not give out, or
         // freed already: the usual way (which says nothing either).
-        assert_eq!(heap_call("free", &[0], &kernel), Some(0));
-        assert_eq!(heap_call("free", &[block], &kernel), None);
-        assert_eq!(heap_call("free", &[0x1_0000_0000], &kernel), None);
+        assert_eq!(on("free", &[0], &kernel), Some(0));
+        assert_eq!(on("free", &[block], &kernel), None);
+        assert_eq!(on("free", &[0x1_0000_0000], &kernel), None);
         // Too big for the free space: the usual way, which grows the heap.
-        assert_eq!(heap_call("malloc", &[u64::from(u32::MAX)], &kernel), None);
-        assert_eq!(heap_call("malloc", &[1 << 40], &kernel), None);
-        assert_eq!(heap_call("realloc", &[0, 16], &kernel), None);
+        assert_eq!(on("malloc", &[u64::from(u32::MAX)], &kernel), None);
+        assert_eq!(on("malloc", &[1 << 40], &kernel), None);
+        assert_eq!(on("realloc", &[0x5000_0000, 16], &kernel), None, "a block it did not give out");
         // A copy (another process's state made from this one's) is not
         // the same heap.
         let copy = heap.clone();
@@ -305,6 +428,80 @@ mod tests {
         // A reset heap is the kernel's too.
         heap.reset();
         assert_eq!(kernel.size_of(mine), None);
+    }
+
+    #[test]
+    fn realloc_goes_without_the_lock_where_the_block_is_there_already() {
+        // VLC's 17,000-33,000 reallocs in 5 seconds of video took
+        // vlc.exe's lock (#213): now with the heap's own.
+        let heap = crate::win32::GuestHeap::default();
+        let mut program = Program { bytes: BTreeMap::new(), absent: 0..0 };
+        let realloc = |program: &mut Program, block: u64, size: u64| heap_call("realloc", &[block, size], &heap, 1, program);
+        // realloc(NULL, n) is malloc(n).
+        let block = realloc(&mut program, 0, 20).expect("a block");
+        assert_eq!(heap.size_of(block as u32), Some(32));
+        // Smaller, or as big as the block is: the same block.
+        assert_eq!(realloc(&mut program, block, 8), Some(block));
+        assert_eq!(realloc(&mut program, block, 32), Some(block));
+        // Bigger: a new block with the old one's bytes, the old one freed.
+        let bytes: Vec<u8> = (1..=32).collect();
+        program.write_present(block, &bytes).unwrap();
+        let bigger = realloc(&mut program, block, 100).expect("a bigger block");
+        assert_ne!(bigger, block);
+        assert_eq!(program.read_present(bigger, 32).unwrap(), bytes, "the contents moved");
+        assert_eq!(heap.size_of(block as u32), None, "the old block freed");
+        assert_eq!(heap.size_of(bigger as u32), Some(112));
+        // Where the new block is not there yet: the usual way, and the
+        // heap as it was.
+        program.absent = bigger + 112..bigger + 0x10_0000;
+        let before = heap.blocks();
+        assert_eq!(realloc(&mut program, bigger, 500), None);
+        assert_eq!(heap.blocks(), before, "nothing was done");
+        // realloc(block, 0) frees it.
+        assert_eq!(realloc(&mut program, bigger, 0), Some(0));
+        assert_eq!(heap.size_of(bigger as u32), None);
+    }
+
+    #[test]
+    fn aligned_blocks_errno_and_getenv_go_without_the_lock() {
+        // _aligned_malloc/_aligned_free, _errno and getenv took vlc.exe's
+        // lock 40,000-80,000 times in 5 seconds (#213): what they need is
+        // kept with the heap now, and the subsystem keeps it there too.
+        let heap = crate::win32::GuestHeap::default();
+        let mut program = Program { bytes: BTreeMap::new(), absent: 0..0 };
+        let aligned = heap_call("_aligned_malloc", &[100, 64], &heap, 1, &mut program).expect("a block");
+        assert_eq!(aligned % 64, 0);
+        let (base, left) = heap.aligned_block(aligned as u32).unwrap();
+        assert!(left >= 100 && base <= aligned as u32);
+        assert_eq!(heap_call("_aligned_free", &[aligned], &heap, 1, &mut program), Some(0));
+        assert_eq!(heap.size_of(base), None, "its block freed");
+        assert_eq!(heap_call("_aligned_free", &[aligned], &heap, 1, &mut program), None, "not one it gave: the usual way");
+        assert_eq!(heap_call("_aligned_free", &[0], &heap, 1, &mut program), Some(0));
+        // _errno: the thread's block once the subsystem has made it.
+        assert_eq!(heap_call("_errno", &[], &heap, 7, &mut program), None, "made the usual way first");
+        heap.set_errno_of(7, Some(0x4000));
+        assert_eq!(heap_call("_errno", &[], &heap, 7, &mut program), Some(0x4000));
+        assert_eq!(heap_call("_errno", &[], &heap, 8, &mut program), None, "another thread's");
+        // getenv: a name answered before (any case), until the
+        // environment changes.
+        program.write_present(0x9000, b"Path\0").unwrap();
+        assert_eq!(heap_call("getenv", &[0x9000], &heap, 1, &mut program), None, "not asked for yet");
+        heap.note_getenv(b"PATH".to_vec(), 0x7000);
+        heap.note_getenv(b"NOPE".to_vec(), 0);
+        assert_eq!(heap_call("getenv", &[0x9000], &heap, 1, &mut program), Some(0x7000));
+        program.write_present(0x9100, b"nope\0").unwrap();
+        assert_eq!(heap_call("getenv", &[0x9100], &heap, 1, &mut program), Some(0), "not set");
+        // A name across a page that is not there: the usual way.
+        program.write_present(0xAFFE, b"PA").unwrap();
+        program.absent = 0xB000..0xC000;
+        assert_eq!(heap_call("getenv", &[0xAFFE], &heap, 1, &mut program), None);
+        heap.forget_getenv();
+        assert_eq!(heap_call("getenv", &[0x9000], &heap, 1, &mut program), None, "the environment changed");
+        // A reset heap (a new program) keeps none of it.
+        heap.note_getenv(b"PATH".to_vec(), 0x7000);
+        heap.reset();
+        assert_eq!(heap.errno_of(7), None);
+        assert_eq!(heap_call("getenv", &[0x9000], &heap, 1, &mut program), None);
     }
 
     #[test]
@@ -318,10 +515,10 @@ mod tests {
                 std::thread::spawn(move || {
                     let mut mine = Vec::new();
                     for round in 0..2000u64 {
-                        mine.push(heap_call("malloc", &[16 + round % 64], &heap).unwrap());
+                        mine.push(on("malloc", &[16 + round % 64], &heap).unwrap());
                         if round % 3 == 0 {
                             let block = mine.swap_remove(0);
-                            assert_eq!(heap_call("free", &[block], &heap), Some(0));
+                            assert_eq!(on("free", &[block], &heap), Some(0));
                         }
                     }
                     mine

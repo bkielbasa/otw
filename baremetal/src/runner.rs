@@ -606,14 +606,24 @@ impl otw_vm::win32::lockless::Memory for StackMemory<'_> {
         if !self.within(va, len) {
             return None;
         }
-        let mut bytes = vec![0u8; len];
-        self.space.read(va, &mut bytes).then_some(bytes)
+        self.read_present(va, len)
     }
 
     fn write(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
         if !self.within(va, bytes.len()) {
             return None;
         }
+        self.write_present(va, bytes)
+    }
+
+    fn read_present(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+        // The page tables only (a page not brought in yet, which `touch`
+        // would bring in with the runner's state, is not read).
+        let mut bytes = vec![0u8; len];
+        self.space.read(va, &mut bytes).then_some(bytes)
+    }
+
+    fn write_present(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
         // Every page writable first: nothing is written unless all is.
         let mut page = va & !(PAGE - 1);
         while page < va + bytes.len() as u64 {
@@ -890,6 +900,9 @@ impl Runner {
         let base = u64::from_le_bytes(word[..8].try_into().unwrap());
         let limit = u64::from_le_bytes(word[8..].try_into().unwrap());
         let mut memory = StackMemory { space: &self.space, low: limit, high: base };
+        // The thread's id (its ClientId: `init_teb64`), for `_errno`.
+        let mut id = [0u8; 4];
+        let thread = if self.space.read(teb + 0x48, &mut id) { u32::from_le_bytes(id) } else { 0 };
         let return_address = match stack_ret_sp {
             Some(esp) => {
                 let Some(addr) = otw_vm::win32::lockless::Memory::read(&mut memory, esp, 8)
@@ -912,8 +925,8 @@ impl Runner {
                 LOCKLESS_WAKES[usize::from(value.is_none())].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             }
             value
-        } else if matches!(name, "malloc" | "free") {
-            otw_vm::win32::lockless::heap_call(name, args, &self.heap)
+        } else if otw_vm::win32::lockless::heap_function(name) {
+            otw_vm::win32::lockless::heap_call(name, args, &self.heap, thread, &mut memory)
         } else {
             otw_vm::win32::lockless::call(name, args, &mut memory)
         };

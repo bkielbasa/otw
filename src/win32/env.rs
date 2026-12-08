@@ -107,6 +107,9 @@ pub fn set(ctx: &ApiContext, name: &str, value: Option<&str>) {
             vars.push((name.to_string(), value.to_string()));
         }
     });
+    // What `getenv` answered without the process's lock stands no more
+    // (#213).
+    ctx.shared.borrow().heap.forget_getenv();
 }
 
 /// The environment block: `name=value` strings, sorted by name.

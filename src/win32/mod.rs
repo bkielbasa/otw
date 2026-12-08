@@ -231,6 +231,15 @@ pub struct GuestHeap(std::sync::Arc<std::sync::Mutex<HeapBlocks>>);
 struct HeapBlocks {
     free: std::collections::BTreeMap<u32, u32>,
     used: HashMap<u32, u32>,
+    /// What the C runtime keeps of its heap, with the heap's lock, so that
+    /// its calls can be answered without the process's (#213):
+    /// `_aligned_malloc`'s blocks (the address it gave, the block's own),
+    aligned: HashMap<u32, u32>,
+    /// each thread's `errno` and `_doserrno` (`ucrt::errno_block`),
+    errno: HashMap<u32, u32>,
+    /// and what `getenv` answered for a name (upper case; 0: not set),
+    /// until the environment changes (`forget_getenv`).
+    getenv: HashMap<Vec<u8>, u32>,
 }
 
 impl Default for HeapBlocks {
@@ -241,6 +250,9 @@ impl Default for HeapBlocks {
         Self {
             free,
             used: HashMap::new(),
+            aligned: HashMap::new(),
+            errno: HashMap::new(),
+            getenv: HashMap::new(),
         }
     }
 }
@@ -350,6 +362,66 @@ impl GuestHeap {
 
     pub fn size_of(&self, address: u32) -> Option<u32> {
         self.blocks_now().used.get(&address).copied()
+    }
+
+    /// `_aligned_malloc(size, alignment)` (and `_aligned_offset_malloc`:
+    /// `offset` bytes into the block aligned): a block `alignment` (a
+    /// power of two, at least 16) larger, kept for `aligned_free`.
+    pub fn aligned_alloc(&self, size: u32, alignment: u32, offset: u32) -> Option<u32> {
+        let alignment = alignment.max(16).checked_next_power_of_two()?;
+        let base = self.alloc(size.checked_add(alignment)?.checked_add(offset)?)?;
+        let aligned = ((u64::from(base) + u64::from(offset) + u64::from(alignment) - 1) & !(u64::from(alignment) - 1)) - u64::from(offset);
+        self.blocks_now().aligned.insert(aligned as u32, base);
+        Some(aligned as u32)
+    }
+
+    /// The block `aligned_alloc` gave `aligned` from, and how many bytes
+    /// are left in it from there.
+    pub fn aligned_block(&self, aligned: u32) -> Option<(u32, u32)> {
+        let blocks = self.blocks_now();
+        let base = *blocks.aligned.get(&aligned)?;
+        Some((base, blocks.used.get(&base)?.saturating_sub(aligned - base)))
+    }
+
+    /// `_aligned_free`: false for an address `aligned_alloc` did not give.
+    pub fn aligned_free(&self, aligned: u32) -> bool {
+        let base = self.blocks_now().aligned.remove(&aligned);
+        base.is_some_and(|base| self.free(base))
+    }
+
+    /// A thread's `errno` block, if it has one.
+    pub fn errno_of(&self, thread: u32) -> Option<u32> {
+        self.blocks_now().errno.get(&thread).copied()
+    }
+
+    /// Give a thread its `errno` block (None: the thread ended; the block
+    /// it had, returned, is the caller's to free).
+    pub fn set_errno_of(&self, thread: u32, block: Option<u32>) -> Option<u32> {
+        let mut blocks = self.blocks_now();
+        match block {
+            Some(block) => blocks.errno.insert(thread, block),
+            None => blocks.errno.remove(&thread),
+        }
+    }
+
+    /// What `getenv` answered for `name` (upper case) last.
+    pub fn getenv_answer(&self, name: &[u8]) -> Option<u32> {
+        self.blocks_now().getenv.get(name).copied()
+    }
+
+    /// Note what `getenv` answered for `name` (upper case).
+    pub fn note_getenv(&self, name: Vec<u8>, value: u32) {
+        let mut blocks = self.blocks_now();
+        // (A program asking for ever new names must not fill memory.)
+        if blocks.getenv.len() >= 256 {
+            blocks.getenv.clear();
+        }
+        blocks.getenv.insert(name, value);
+    }
+
+    /// The environment changed: `getenv` must look again.
+    pub fn forget_getenv(&self) {
+        self.blocks_now().getenv.clear();
     }
 
     /// Find the allocation containing `address`, for GlobalHandle.
