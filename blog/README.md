@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A click on No that came early: QEMU's PS/2 mouse holds back a long move](2026-12-07-a-click-that-came-early.md) (#165)
 - [A dialog with no text: the Mac had no fonts where OTW looked](2026-12-07-a-dialog-with-no-text.md) (#167)
 - [A metafile inside a metafile: EMF+ records hiding in GDI comments, played and recorded by one renderer](2026-12-08-emf-plus-in-gdi-comments.md) (#169)
 - [Compound pens are inset pens: GDI+ pens as bands across the path, and anchors bigger than the pictures](2026-12-08-gdiplus-pens-bands-and-anchors.md) (#170)
