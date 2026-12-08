@@ -747,7 +747,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 Some(base) => ok(base),
                 None => match process_module_handle(ctx, &requested).or_else(api_set) {
                     Some(handle) => {
-                        if matches!(handle, crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64) {
+                        if matches!(handle, crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64 | crate::kernel::memory::KERNEL32_HANDLE32) {
                             crate::win32::nt::ntdll_exports(ctx, memory);
                         }
                         ok(handle)
@@ -764,7 +764,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let flags = if name == "LoadLibraryExA" { args[2] } else { 0 };
             match crate::win32::module::load_library(ctx, memory, &requested, flags) {
                 Ok(handle) => {
-                    if matches!(handle, crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64) {
+                    if matches!(handle, crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64 | crate::kernel::memory::KERNEL32_HANDLE32) {
                         crate::win32::nt::ntdll_exports(ctx, memory);
                     }
                     ok(handle)

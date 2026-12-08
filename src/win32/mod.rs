@@ -1624,10 +1624,11 @@ impl SystemCalls for ApiContext {
             if let Some(peb) = memory.read_u64(teb + 0x60).filter(|&p| p != 0 && p >> 32 == 0) {
                 let _ = memory.write_u64(peb as u32 + 0x10, u64::from(self.image_base));
             }
-            // NTDLL's exports and their stubs, before anything runs (they
-            // are at the same places in every process, as Windows' are).
-            nt::ntdll_exports(self, memory);
         }
+        // NTDLL's exports and their stubs, before anything runs (they are
+        // at the same places in every process, as Windows' are: a broker
+        // reads its target's stubs at its own NTDLL's addresses).
+        nt::ntdll_exports(self, memory);
         let pid = self.shared.borrow().pid;
         remote::open(pid);
         // Created suspended: it waits here to be resumed, doing what
