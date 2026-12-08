@@ -39,7 +39,13 @@ fn ensure_arm64_guests() -> PathBuf {
             "FONTS.EXE",
             "DEPNX.EXE",
         ];
-        if needed.iter().all(|name| out.join(name).is_file()) {
+        // Rebuilt when their sources change, not only when they are missing:
+        // CI restores `target/` from its cache, and a GLTRI.EXE built before
+        // gltri.c accepted a 2.1 context exited at once with 102.
+        let stamp = out.join("sources.stamp");
+        let sources = sources_hash(&root);
+        let built = fs::read_to_string(&stamp).is_ok_and(|s| s.trim() == sources);
+        if built && needed.iter().all(|name| out.join(name).is_file()) {
             return;
         }
         let status = Command::new("bash")
@@ -48,8 +54,35 @@ fn ensure_arm64_guests() -> PathBuf {
             .status()
             .expect("invoke scripts/build-arm64-guests.sh");
         assert!(status.success(), "scripts/build-arm64-guests.sh failed: {status}");
+        fs::write(&stamp, &sources).expect("write the ARM64 guests' source stamp");
     });
     out
+}
+
+/// A hash of what the ARM64 guests are built from: the build script and
+/// every C source and header in `scripts/guests`.
+fn sources_hash(root: &Path) -> String {
+    let mut files = vec![root.join("scripts/build-arm64-guests.sh")];
+    let guests = root.join("scripts/guests");
+    let mut sources: Vec<PathBuf> = fs::read_dir(&guests)
+        .unwrap_or_else(|e| panic!("read {}: {e}", guests.display()))
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "c" || ext == "h"))
+        .collect();
+    sources.sort();
+    files.extend(sources);
+    // FNV-1a over each file's name and contents (stable across runs and
+    // Rust versions, unlike DefaultHasher).
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for file in files {
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let bytes = fs::read(&file).unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+        for byte in name.bytes().chain([0]).chain(bytes) {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("{hash:016x}")
 }
 
 fn ensure_arm64_app_center() -> PathBuf {
@@ -88,6 +121,19 @@ fn capture_stdout_file(tag: &str, shared: &Rc<RefCell<SharedState>>) -> PathBuf 
     state.files.insert(handle, file);
     state.std_handles[1] = handle;
     path
+}
+
+/// How the session's programs ended, for a test whose program is gone.
+fn ended(session: &Session) -> String {
+    let exits: Vec<String> = session
+        .take_exits()
+        .iter()
+        .map(|exit| match &exit.result {
+            Ok(result) => format!("{} exited with {:#x} after {} API calls", exit.name, result.exit_code, result.api_calls),
+            Err(error) => format!("{} failed: {error}", exit.name),
+        })
+        .collect();
+    if exits.is_empty() { "no exit recorded".into() } else { exits.join("; ") }
 }
 
 fn init_env() {
@@ -178,7 +224,7 @@ fn gltri_and_fonts_arm64_render_frames() {
         for _ in 0..8 {
             session.run_programs();
         }
-        let program = session.program(pid).expect("GLTRI.EXE running");
+        let program = session.program(pid).unwrap_or_else(|| panic!("GLTRI.EXE is not running: {}", ended(&session)));
         let hwnd = {
             let shared = program.shared.borrow();
             let window = shared
@@ -235,7 +281,7 @@ fn gltri_and_fonts_arm64_render_frames() {
         for _ in 0..8 {
             session.run_programs();
         }
-        let program = session.program(pid).expect("FONTS.EXE running");
+        let program = session.program(pid).unwrap_or_else(|| panic!("FONTS.EXE is not running: {}", ended(&session)));
         {
             let shared = program.shared.borrow();
             let window = shared
