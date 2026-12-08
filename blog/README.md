@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Recording GDI+ as plain GDI: whole-number records in sixteenths of a pixel, and gradients as pictures](2026-12-08-emf-only-in-sixteenths.md) (#178)
+- [A multi-page save that is a whole file after every page: rewriting a stream from the first changed byte](2026-12-08-multi-page-saves-always-a-file.md) (#179)
 - [A video frame on eight CPUs: 102 ms to 14 ms, and the lock that stopped the rest](2026-12-08-a-video-frame-on-eight-cpus.md) (#164, #176)
 - [A thread group on one CPU: compute barriers as resumable interpreter states, and a tessellator built from rings](2026-12-08-a-thread-group-on-one-cpu.md) (#149)
 - [BC6H against a reference decoder that disagrees: one bit of rounding, and a sign lost after the delta](2026-12-08-bc6h-and-a-reference-that-disagrees.md) (#149)
