@@ -45,6 +45,7 @@ pub mod waits;
 pub mod modern;
 pub mod native;
 pub mod x64;
+pub mod x86;
 pub mod catmgr;
 pub mod clock;
 pub mod netcfg;
@@ -1740,6 +1741,11 @@ impl SystemCalls for ApiContext {
                 _ => {}
             }
         }
+        // What only the 64-bit path's modules have: the same code, the
+        // 32-bit stack (#166).
+        if let Some(text) = name.as_str().filter(|text| x86::serves(&dll, text) && own_arg_count(&dll, &name).is_none()) {
+            return x86::call(self, memory, &dll, text, args);
+        }
         dispatch_with_memory(self, memory, &dll, &name, args, caller)
     }
 
@@ -2011,6 +2017,8 @@ pub fn api_set_host(dll: &str) -> Option<&'static str> {
 
 /// Functions of the NT layer (`nt`, written for 64-bit programs) that
 /// 32-bit programs call too: their arguments are all one slot wide.
+/// (Answered before the 32-bit handlers; whatever else `nt`, `nt6` and
+/// `ipc` have, and no 32-bit handler does, comes through `x86` last.)
 const NT_FOR_32_BIT: &[&str] = &[
     // Waitable timers (with completion routines, `apc`).
     "CreateWaitableTimerW", "CreateWaitableTimerA", "SetWaitableTimer", "CancelWaitableTimer",
@@ -2070,7 +2078,14 @@ fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {
     PIPES_FOR_32_BIT.contains(&name) || (HANDLES_FOR_32_BIT.contains(&name) && args.first().is_some_and(|&h| h >= kobj::FIRST_HANDLE && h < kobj::FIRST_HANDLE + 0x100_0000))
 }
 
+/// A 32-bit import's stack slots: its own 32-bit handlers', else the
+/// functions written for the 64-bit path (`x86`, #166).
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
+    own_arg_count(dll, name).or_else(|| name.as_str().and_then(|text| x86::arg_count(dll, text)))
+}
+
+/// [`arg_count`] of the 32-bit handlers alone.
+fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = name.as_str().and_then(|text| audio::arg_count(dll, text)) {
         return Some(count);
     }
@@ -4104,3 +4119,4 @@ mod tests {
         assert!(count >= 2 && longest >= 2000 && total >= longest, "{count} {total} {longest}");
     }
 }
+

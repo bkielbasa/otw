@@ -268,9 +268,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "GetTempPath2W" => crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("GetTempPathW".into()), &[p(0), p(1)], 0)
             .map_or(0, |o| o.value as u64),
         "IsWow64Process2" => {
-            // (process, &process machine, &native machine): not under
-            // WOW64, on an x64 machine.
-            let _ = memory.write_bytes(p(1), &0u16.to_le_bytes());
+            // (process, &process machine, &native machine) on an x64
+            // machine: a 64-bit process is not under WOW64 (UNKNOWN); a
+            // 32-bit one is (I386), as IsWow64Process says (#166: NSIS's
+            // RunningX64 asks this first, where it is there).
+            let wow64 = { let shared = ctx.shared.borrow(); !shared.x64 && shared.needs_nt };
+            let process_machine: u16 = if wow64 { 0x014C } else { 0 };
+            let _ = memory.write_bytes(p(1), &process_machine.to_le_bytes());
             if p(2) != 0 {
                 let native_machine = if memory.is_arm64() || ctx.shared.borrow().arm64 {
                     crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64

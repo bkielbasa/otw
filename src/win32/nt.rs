@@ -152,21 +152,22 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "RtlCompareMemory" | "RtlRunOnceComplete" | "RtlCompareUnicodeString" | "RtlEqualUnicodeString"
         | "RtlDuplicateUnicodeString" | "RtlAnsiStringToUnicodeString" | "RtlUnicodeStringToAnsiString"
         | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "CreateThreadpoolTimer" | "CreateThreadpoolWait" | "SetThreadpoolWait"
-        | "WaitForThreadpoolTimerCallbacks" | "WaitForThreadpoolWaitCallbacks" | "SetHandleInformation"
+        | "SetHandleInformation" | "CopyFile2" | "GetLogicalProcessorInformationEx"
         | "RtlAddFunctionTable" | "RoGetActivationFactory" => 3,
         "RtlCaptureStackBackTrace" | "RtlRunOnceBeginInitialize" | "RtlRunOnceExecuteOnce" | "RtlReAllocateHeap"
         | "HeapSetInformation" | "EnumSystemLocalesEx" | "WaitOnAddress"
         | "SetThreadInformation" | "CreateEventExW" | "CreateEventExA" | "CreateWaitableTimerExW"
         | "CreateWaitableTimerExA" | "RtlSleepConditionVariableSRW" | "CreateIoCompletionPort" | "SetThreadpoolTimer"
         | "InitializeProcThreadAttributeList" | "SetFileInformationByHandle"
-        | "PostQueuedCompletionStatus" | "VirtualFreeEx" | "CopyFile2" | "GetLogicalProcessorInformationEx"
+        | "PostQueuedCompletionStatus" | "VirtualFreeEx"
         | "WindowsCreateStringReference" | "WindowsCreateString" => 4,
         "GetProcessTimes" | "VirtualAllocEx" | "VirtualProtectEx" | "WriteProcessMemory" | "ReadProcessMemory"
         | "GetQueuedCompletionStatus" | "CreateFile2" | "NtQueryObject"
         | "NtReadVirtualMemory" | "NtQueryInformationProcess" | "NtWriteVirtualMemory" => 5,
-        "SetWaitableTimerEx" | "CreateSemaphoreExW" | "SearchPathW" | "RegisterWaitForSingleObject"
-        | "NtQueryVirtualMemory" | "UpdateProcThreadAttribute" | "SetWaitableTimer" => 6,
-        "NtDuplicateObject" | "CreateRemoteThread" => 7,
+        "CreateSemaphoreExW" | "SearchPathW" | "RegisterWaitForSingleObject"
+        | "NtQueryVirtualMemory" | "SetWaitableTimer" => 6,
+        "NtDuplicateObject" | "CreateRemoteThread" | "SetWaitableTimerEx" | "UpdateProcThreadAttribute" | "NtCreateSection" => 7,
+        "WaitForThreadpoolTimerCallbacks" | "WaitForThreadpoolWaitCallbacks" => 2,
         "NtOpenFile" => 6,
         "K32EnumProcessModules" | "EnumProcessModules" => 4,
         "NtUnmapViewOfSection" => 2,
@@ -184,10 +185,16 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetThreadDpiHostingBehavior" => 0,
         "SetThreadDpiHostingBehavior" => 1,
         "AdjustWindowRectExForDpi" => 5,
-        "NtQuerySection" | "NtQueryInformationThread" | "NtSetInformationProcess" | "NtQuerySystemInformation"
-        | "NtOpenDirectoryObject" | "NtQueryDirectoryObject" | "NtCreateFile" | "NtReadFile" | "NtWriteFile"
-        | "NtDeviceIoControlFile" | "NtFsControlFile" | "NtCancelIoFileEx" | "LdrResolveDelayLoadedAPI"
-        | "NtCreateSection" => 10,
+        // The native API's exact counts: a 32-bit caller's stack is
+        // removed by the callee (#166).
+        "NtQuerySection" | "NtQueryInformationThread" => 5,
+        "NtSetInformationProcess" | "NtQuerySystemInformation" => 4,
+        "NtOpenDirectoryObject" | "NtCancelIoFileEx" => 3,
+        "NtQueryDirectoryObject" => 7,
+        "NtReadFile" | "NtWriteFile" => 9,
+        "LdrResolveDelayLoadedAPI" => 6,
+        "NtCreateFile" => 11,
+        "NtDeviceIoControlFile" | "NtFsControlFile" => 10,
         "RtlGetLastNtStatus" => 0,
         "K32GetModuleFileNameExW" => 4,
         "LdrLoadDll" => 4,
@@ -202,7 +209,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "DwmFlush" => 0,
         "DwmGetCompositionTimingInfo" => 2,
         "MsgWaitForMultipleObjectsEx" => 5,
-        "LockFileEx" | "UnlockFileEx" => 6,
+        "LockFileEx" => 6,
+        "UnlockFileEx" => 5,
         "VirtualQueryEx" => 4,
         "GetNamedSecurityInfoW" => 8,
         "SetupDiGetClassDevsW" => 4,
@@ -212,7 +220,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "UnhookWinEvent" | "UnregisterDeviceNotification" => 1,
         "RegisterDeviceNotificationW" => 3,
         "EnumDisplayDevicesW" => 4,
-        "SHGetPropertyStoreForWindow" | "SetCurrentProcessExplicitAppUserModelID" | "GetCurrentProcessExplicitAppUserModelID" => 3,
+        "SHGetPropertyStoreForWindow" => 3,
+        "SetCurrentProcessExplicitAppUserModelID" | "GetCurrentProcessExplicitAppUserModelID" => 1,
         "SHGetPropertyStoreFromParsingName" => 5,
         "SHStrDupW" | "SHStrDupA" => 2,
         "GetComputerNameExA" | "GetComputerNameExW" => 3,
@@ -238,8 +247,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ProcessPrng" | "SystemFunction036" => 2,
         "BCryptGenRandom" => 4,
         "SetThreadStackGuarantee" | "EventUnregister" => 1,
+        // (A REGHANDLE first: one 64-bit argument, two 32-bit slots.)
         "EventRegister" => 4,
-        "EventSetInformation" | "EventWriteTransfer" => 5,
+        "EventSetInformation" => 4,
+        "EventWriteTransfer" => 6,
         "GetSecurityInfo" => 8,
         "AddAccessAllowedAce" | "AddAccessDeniedAce" => 4,
         "AddAccessAllowedAceEx" | "AddMandatoryAce" => 5,

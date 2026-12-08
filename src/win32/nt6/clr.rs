@@ -30,12 +30,12 @@ const RPC_S_CALLPENDING: u64 = 0x8001_0115;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetEnabledXStateFeatures" | "RoUninitialize" => 0,
-        "VirtualUnlock" | "CoGetContextToken" | "CoRevokeInitializeSpy" | "CoReleaseMarshalData" => 1,
+        "CoGetContextToken" | "CoRevokeInitializeSpy" | "CoReleaseMarshalData" => 1,
         "GetThreadGroupAffinity" | "GetThreadIdealProcessorEx" | "GetNumaProcessorNodeEx" | "SetThreadErrorMode"
         | "SetXStateFeaturesMask" | "CoRegisterInitializeSpy" | "CoCreateFreeThreadedMarshaler"
-        | "QueryThreadCycleTime" | "QueryProcessCycleTime" => 2,
+        | "QueryThreadCycleTime" | "QueryProcessCycleTime" | "VirtualUnlock" | "CoGetObjectContext" => 2,
         "GetProcessGroupAffinity" | "SetThreadGroupAffinity" | "SetThreadIdealProcessorEx" | "LocateXStateFeature"
-        | "CopyContext" | "RaiseFailFastException" | "CoGetObjectContext" => 3,
+        | "CopyContext" | "RaiseFailFastException" => 3,
         "InitializeContext" | "SignalObjectAndWait" | "EventWrite" => 4,
         "CoWaitForMultipleHandles" => 5,
         "VirtualAllocExNuma" | "RtlInstallFunctionTableCallback" => 6,
@@ -178,9 +178,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             0x8004_01F0
         }
+        // (interface, &object)
         "CoGetObjectContext" => {
             if p(1) != 0 {
-                let _ = memory.write_ptr(p(2), 0);
+                let _ = memory.write_ptr(p(1), 0);
             }
             E_NOINTERFACE
         }

@@ -24,8 +24,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "PathCchSkipRoot" | "PathCchRemoveBackslash" | "PathCchAddBackslash" | "PathCchStripToRoot"
         | "PathCchRemoveFileSpec" | "PathIsUNCEx" => 2,
-        "PathCchCombine" | "PathCchCanonicalize" | "PathCchAppend" => 3,
-        "PathCchCanonicalizeEx" | "PathCchAppendEx" => 4,
+        "PathCchCanonicalize" | "PathCchAppend" => 3,
+        "PathCchCombine" | "PathCchCanonicalizeEx" | "PathCchAppendEx" => 4,
         "PathCchCombineEx" => 5,
         "PathCchIsRoot" => 1,
         _ => return None,
