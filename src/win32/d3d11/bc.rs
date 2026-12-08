@@ -1,5 +1,5 @@
-//! Block-compressed texture formats (BC1-BC5 and BC7): 4x4 texel blocks
-//! of 8 or 16 bytes, decoded to RGBA floats as a sampler sees them.
+//! Block-compressed texture formats (BC1-BC7): 4x4 texel blocks of 8 or
+//! 16 bytes, decoded to RGBA floats as a sampler sees them.
 //!
 //! BC1 (DXT1): two RGB565 endpoints and 2-bit indices; four colours, or
 //! three and transparent black when the first endpoint is not the larger.
@@ -9,7 +9,9 @@
 //! values). BC5: two BC4 blocks, red and green. BC7: eight modes of one to
 //! three subsets (partitions from the tables below), 4- to 8-bit
 //! endpoints with P-bits, 2- to 4-bit indices, separate alpha indices and
-//! channel rotation (modes 4 and 5).
+//! channel rotation (modes 4 and 5). BC6H: half-float RGB (HDR), unsigned
+//! or signed, fourteen modes of one or two subsets whose endpoints are a
+//! base and deltas from it (see `bc6h`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -31,6 +33,9 @@ pub const BC4_SNORM: u32 = 81;
 pub const BC5_TYPELESS: u32 = 82;
 pub const BC5_UNORM: u32 = 83;
 pub const BC5_SNORM: u32 = 84;
+pub const BC6H_TYPELESS: u32 = 94;
+pub const BC6H_UF16: u32 = 95;
+pub const BC6H_SF16: u32 = 96;
 pub const BC7_TYPELESS: u32 = 97;
 pub const BC7_UNORM: u32 = 98;
 pub const BC7_UNORM_SRGB: u32 = 99;
@@ -42,7 +47,7 @@ pub type Block = [[f32; 4]; 16];
 pub fn block_bytes(format: u32) -> Option<usize> {
     match format {
         BC1_TYPELESS..=BC1_UNORM_SRGB | BC4_TYPELESS..=BC4_SNORM => Some(8),
-        BC2_TYPELESS..=BC3_UNORM_SRGB | BC5_TYPELESS..=BC5_SNORM | BC7_TYPELESS..=BC7_UNORM_SRGB => Some(16),
+        BC2_TYPELESS..=BC3_UNORM_SRGB | BC5_TYPELESS..=BC5_SNORM | BC6H_TYPELESS..=BC7_UNORM_SRGB => Some(16),
         _ => None,
     }
 }
@@ -92,6 +97,7 @@ pub fn decode(format: u32, bytes: &[u8]) -> Block {
                 out[i] = [r[i], g[i], 0.0, 1.0];
             }
         }
+        BC6H_TYPELESS..=BC6H_SF16 => out = bc6h(b, format == BC6H_SF16),
         _ => out = bc7(b),
     }
     if matches!(format, BC1_UNORM_SRGB | BC2_UNORM_SRGB | BC3_UNORM_SRGB | BC7_UNORM_SRGB) {
@@ -411,6 +417,196 @@ pub fn bc7_bytes(b: &[u8]) -> [[u8; 4]; 16] {
 
 fn bc7(b: &[u8]) -> Block {
     bc7_bytes(b).map(|t| t.map(|v| f32::from(v) / 255.0))
+}
+
+// ── BC6H ────────────────────────────────────────────────────────────────
+
+/// A BC6H mode: its mode bits' value, endpoint bits, delta bits per
+/// channel (R, G, B), whether the other endpoints are deltas from the
+/// first, two subsets or one, and where the header's bits go.
+///
+/// The layout is Direct3D's table, a field per run of bits in the order
+/// they are stored: `rw9:0` is the ten low bits of endpoint w's red,
+/// stored lowest first; `rw10:15` (a reversed range) stores bit 15 first.
+/// w and x are subset 0's endpoints, y and z subset 1's; d is the
+/// partition.
+struct Bc6Mode {
+    bits: u32,
+    precision: u32,
+    delta: [u32; 3],
+    transformed: bool,
+    two: bool,
+    layout: &'static str,
+}
+
+#[rustfmt::skip]
+const BC6_MODES: [Bc6Mode; 14] = [
+    Bc6Mode { bits: 0b00, precision: 10, delta: [5, 5, 5], transformed: true, two: true,
+        layout: "gy4 by4 bz4 rw9:0 gw9:0 bw9:0 rx4:0 gz4 gy3:0 gx4:0 bz0 gz3:0 bx4:0 bz1 by3:0 ry4:0 bz2 rz4:0 bz3 d4:0" },
+    Bc6Mode { bits: 0b01, precision: 7, delta: [6, 6, 6], transformed: true, two: true,
+        layout: "gy5 gz4 gz5 rw6:0 bz0 bz1 by4 gw6:0 by5 bz2 gy4 bw6:0 bz3 bz5 bz4 rx5:0 gy3:0 gx5:0 gz3:0 bx5:0 by3:0 ry5:0 rz5:0 d4:0" },
+    Bc6Mode { bits: 0b00010, precision: 11, delta: [5, 4, 4], transformed: true, two: true,
+        layout: "rw9:0 gw9:0 bw9:0 rx4:0 rw10 gy3:0 gx3:0 gw10 bz0 gz3:0 bx3:0 bw10 bz1 by3:0 ry4:0 bz2 rz4:0 bz3 d4:0" },
+    Bc6Mode { bits: 0b00110, precision: 11, delta: [4, 5, 4], transformed: true, two: true,
+        layout: "rw9:0 gw9:0 bw9:0 rx3:0 rw10 gz4 gy3:0 gx4:0 gw10 gz3:0 bx3:0 bw10 bz1 by3:0 ry3:0 bz0 bz2 rz3:0 gy4 bz3 d4:0" },
+    Bc6Mode { bits: 0b01010, precision: 11, delta: [4, 4, 5], transformed: true, two: true,
+        layout: "rw9:0 gw9:0 bw9:0 rx3:0 rw10 by4 gy3:0 gx3:0 gw10 bz0 gz3:0 bx4:0 bw10 by3:0 ry3:0 bz1 bz2 rz3:0 bz4 bz3 d4:0" },
+    Bc6Mode { bits: 0b01110, precision: 9, delta: [5, 5, 5], transformed: true, two: true,
+        layout: "rw8:0 by4 gw8:0 gy4 bw8:0 bz4 rx4:0 gz4 gy3:0 gx4:0 bz0 gz3:0 bx4:0 bz1 by3:0 ry4:0 bz2 rz4:0 bz3 d4:0" },
+    Bc6Mode { bits: 0b10010, precision: 8, delta: [6, 5, 5], transformed: true, two: true,
+        layout: "rw7:0 gz4 by4 gw7:0 bz2 gy4 bw7:0 bz3 bz4 rx5:0 gy3:0 gx4:0 bz0 gz3:0 bx4:0 bz1 by3:0 ry5:0 rz5:0 d4:0" },
+    Bc6Mode { bits: 0b10110, precision: 8, delta: [5, 6, 5], transformed: true, two: true,
+        layout: "rw7:0 bz0 by4 gw7:0 gy5 gy4 bw7:0 gz5 bz4 rx4:0 gz4 gy3:0 gx5:0 gz3:0 bx4:0 bz1 by3:0 ry4:0 bz2 rz4:0 bz3 d4:0" },
+    Bc6Mode { bits: 0b11010, precision: 8, delta: [5, 5, 6], transformed: true, two: true,
+        layout: "rw7:0 bz1 by4 gw7:0 by5 gy4 bw7:0 bz5 bz4 rx4:0 gz4 gy3:0 gx4:0 bz0 gz3:0 bx5:0 by3:0 ry4:0 bz2 rz4:0 bz3 d4:0" },
+    Bc6Mode { bits: 0b11110, precision: 6, delta: [6, 6, 6], transformed: false, two: true,
+        layout: "rw5:0 gz4 bz0 bz1 by4 gw5:0 gy5 by5 bz2 gy4 bw5:0 gz5 bz3 bz5 bz4 rx5:0 gy3:0 gx5:0 gz3:0 bx5:0 by3:0 ry5:0 rz5:0 d4:0" },
+    Bc6Mode { bits: 0b00011, precision: 10, delta: [10, 10, 10], transformed: false, two: false,
+        layout: "rw9:0 gw9:0 bw9:0 rx9:0 gx9:0 bx9:0" },
+    Bc6Mode { bits: 0b00111, precision: 11, delta: [9, 9, 9], transformed: true, two: false,
+        layout: "rw9:0 gw9:0 bw9:0 rx8:0 rw10 gx8:0 gw10 bx8:0 bw10" },
+    Bc6Mode { bits: 0b01011, precision: 12, delta: [8, 8, 8], transformed: true, two: false,
+        layout: "rw9:0 gw9:0 bw9:0 rx7:0 rw10:11 gx7:0 gw10:11 bx7:0 bw10:11" },
+    Bc6Mode { bits: 0b01111, precision: 16, delta: [4, 4, 4], transformed: true, two: false,
+        layout: "rw9:0 gw9:0 bw9:0 rx3:0 rw10:15 gx3:0 gw10:15 bx3:0 bw10:15" },
+];
+
+fn sign_extend(value: u32, bits: u32) -> i32 {
+    if bits == 0 || bits >= 32 {
+        return value as i32;
+    }
+    let shift = 32 - bits;
+    ((value << shift) as i32) >> shift
+}
+
+/// An endpoint of `bits` bits widened to 16 bits (unsigned) or 15 bits
+/// and a sign.
+fn bc6_unquantize(value: i32, bits: u32, signed: bool) -> i32 {
+    if !signed {
+        if bits >= 15 || value == 0 {
+            value
+        } else if value == (1 << bits) - 1 {
+            0xFFFF
+        } else {
+            ((value << 16) + 0x8000) >> bits
+        }
+    } else {
+        if bits >= 16 {
+            return value;
+        }
+        let (negative, magnitude) = (value < 0, value.abs());
+        let unquantized = if magnitude == 0 {
+            0
+        } else if magnitude >= (1 << (bits - 1)) - 1 {
+            0x7FFF
+        } else {
+            ((magnitude << 15) + 0x4000) >> (bits - 1)
+        };
+        if negative { -unquantized } else { unquantized }
+    }
+}
+
+/// An interpolated value as a half's bits: the 16-bit range scaled by
+/// 31/64 (unsigned), or 15 bits by 31/32 and a sign.
+fn bc6_finish(value: i32, signed: bool) -> u16 {
+    if !signed {
+        ((value * 31) >> 6) as u16
+    } else if value < 0 {
+        0x8000 | ((((-value) * 31) >> 5) as u16)
+    } else {
+        ((value * 31) >> 5) as u16
+    }
+}
+
+/// The mode of a BC6H block; None for the four reserved ones.
+fn bc6_mode(value: u128) -> Option<&'static Bc6Mode> {
+    let low = (value & 0x1F) as u32;
+    if low & 2 == 0 {
+        BC6_MODES.iter().find(|m| m.bits == low & 3)
+    } else {
+        BC6_MODES.iter().find(|m| m.bits == low)
+    }
+}
+
+/// Decode a BC6H block (16 bytes) as halves' bits, RGB per texel (a
+/// reserved mode is black).
+pub fn bc6h_halves(b: &[u8], signed: bool) -> [[u16; 3]; 16] {
+    let value = u128::from_le_bytes(b[..16].try_into().unwrap_or([0; 16]));
+    let Some(mode) = bc6_mode(value) else { return [[0; 3]; 16] };
+    let mut bits = Bits { value, at: if mode.bits < 2 { 2 } else { 5 } };
+    // The endpoints' fields as stored, [w, x, y, z][channel], and the
+    // partition.
+    let mut e = [[0u32; 3]; 4];
+    let mut partition = 0u32;
+    for token in mode.layout.split(' ') {
+        let t = token.as_bytes();
+        let (target, rest) = if t[0] == b'd' {
+            (None, &token[1..])
+        } else {
+            let channel = match t[0] {
+                b'r' => 0,
+                b'g' => 1,
+                _ => 2,
+            };
+            (Some((usize::from(t[1] - b'w'), channel)), &token[2..])
+        };
+        let (first, last) = match rest.split_once(':') {
+            Some((a, b)) => (a.parse::<u32>().unwrap_or(0), b.parse::<u32>().unwrap_or(0)),
+            None => {
+                let a = rest.parse::<u32>().unwrap_or(0);
+                (a, a)
+            }
+        };
+        // Stored from `last` towards `first`.
+        let mut bit = last;
+        loop {
+            let v = bits.take(1);
+            match target {
+                Some((endpoint, channel)) => e[endpoint][channel] |= v << bit,
+                None => partition |= v << bit,
+            }
+            if bit == first {
+                break;
+            }
+            if first > last { bit += 1 } else { bit -= 1 }
+        }
+    }
+    let endpoints = if mode.two { 4 } else { 2 };
+    let mask = |bits: u32| if bits >= 32 { u32::MAX } else { (1u32 << bits) - 1 };
+    // The endpoints at the mode's precision, the others no longer deltas.
+    let mut v = [[0i32; 3]; 4];
+    for c in 0..3 {
+        v[0][c] = if signed { sign_extend(e[0][c], mode.precision) } else { e[0][c] as i32 };
+        for n in 1..endpoints {
+            v[n][c] = if mode.transformed {
+                let delta = sign_extend(e[n][c], mode.delta[c]);
+                let sum = (e[0][c] as i32).wrapping_add(delta) as u32 & mask(mode.precision);
+                if signed { sign_extend(sum, mode.precision) } else { sum as i32 }
+            } else if signed {
+                sign_extend(e[n][c], mode.precision)
+            } else {
+                e[n][c] as i32
+            };
+        }
+    }
+    let unquantized: [[i32; 3]; 4] = core::array::from_fn(|n| core::array::from_fn(|c| bc6_unquantize(v[n][c], mode.precision, signed)));
+    let (index_bits, weights): (u32, &[u32]) = if mode.two { (3, &WEIGHTS3) } else { (4, &WEIGHTS4) };
+    let partition = (partition & 31) as usize;
+    core::array::from_fn(|texel| {
+        let anchor = texel == 0 || (mode.two && texel == ANCHOR2[partition] as usize);
+        let index = bits.take(if anchor { index_bits - 1 } else { index_bits });
+        let subset = if mode.two { ((PARTITIONS2[partition] >> texel) & 1) as usize } else { 0 };
+        let (a, z) = (unquantized[subset * 2], unquantized[subset * 2 + 1]);
+        let w = weights[index as usize] as i32;
+        core::array::from_fn(|c| bc6_finish(((64 - w) * a[c] + w * z[c] + 32) >> 6, signed))
+    })
+}
+
+fn bc6h(b: &[u8], signed: bool) -> Block {
+    bc6h_halves(b, signed).map(|t| {
+        let [r, g, b] = t.map(super::format::half_to_f32);
+        [r, g, b, 1.0]
+    })
 }
 
 #[cfg(test)]

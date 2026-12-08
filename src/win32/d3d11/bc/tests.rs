@@ -177,5 +177,138 @@ fn block_sizes() {
     assert_eq!(block_bytes(BC5_UNORM), Some(16));
     assert_eq!(block_bytes(BC7_UNORM_SRGB), Some(16));
     assert_eq!(block_bytes(28), None);
-    assert_eq!(block_bytes(95), None); // BC6H is not decoded
+    assert_eq!(block_bytes(BC6H_UF16), Some(16));
+    assert_eq!(block_bytes(BC6H_SF16), Some(16));
+}
+
+/// (BC6H_UF16 block, RGB8 of its 16 texels as Pillow decodes them:
+/// halves clamped to 0..1, times 255, truncated). Pseudo-random blocks,
+/// three of each of the fourteen modes.
+const BC6H_REFERENCE: &[(&str, &str)] = &[
+    ("400dded0053b94fe2d86c11385513e00", "005cff005dff005eff0057ff005cff0050ff0075ff0049ff0075ff0050ff0057ff0041ff006eff0075ff0075ff0075ff"),
+    ("84c36175e8d8ffee027d65e189f5c7bf", "ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00"),
+    ("f81c9647c2f79321cdde2d661dfc7fce", "00ff0300ff0300ff0300ff0301ff0300ff0301ff0301ff0300ff0300ff0300ff0300ff0301ff0300ff0301ff0301ff03"),
+    ("650d9480af2e329bf03674dd224a34cc", "ff0bff007a4cff0ff7ff14d2005562ff0ff70f259bff00ff0138770f259bff07ffff04ffff0bff0f259bff0bffff00ff"),
+    ("5913c4cf6bba0b01cbd9637bde8c5069", "0000ff01ffffffe5ff11ffff0604ff0200ff0604ff01fffffaffff0000ff0100ff0000ff11ffffffe5ffffe5ff0100ff"),
+    ("c12dc78c6da6e897de72d181d7f5e458", "ff00ffff008eff00ffff00ffff00d7ff003eff00ffff003eff00ffff003eff00ffff0028ff003eff000aff00ffff0028"),
+    ("22f71fe18c3512fa3ec31cfba71a5b31", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
+    ("c2894f2fe391c2960e8de68ca3ce635c", "ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00"),
+    ("a280a04503ed04e78621a2196990053b", "ff3300ff3500ff3500ff3400ff3300ff3400ff3400ff3500ff3300ff3400ff3600ff3400ff3300ff3600ff3600ff3300"),
+    ("66eed9c50465c93946dca4645b8b0af7", "57adff57b1ff57adff5891ff57b3ff57b3ff5595ff5299ff57baff5a90ff5299ff5793ff5a90ff4f9dff519bff5595ff"),
+    ("e680c90a08de19e0fd172d260a220be6", "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"),
+    ("86cceb9a7582b7f9f6881bf9326eb8c9", "05ffff05ffff05ffff05ffff04ffff04ffff05ffff04ffff04ffff05ffff04ffff04ffff04ffff05ffff05ffff04ffff"),
+    ("ea5cdd3be52ecff2a451fe4dab87b932", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
+    ("aaae3b9b4044d36b6ae72f936fd49b2e", "00ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff00"),
+    ("aaca3181be6886ddac9c90b5fd93d799", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
+    ("0e5f3187ec9db305b078126517fc8a56", "ff0000bf0000b70000b70000f00000f00000a00000c70000f70000ed0000fb0000a00000ff0000f40000f40000fe0000"),
+    ("ae25440cf6d35f0c39e18c77fb8a0881", "ff02ffff02ffff02ffff02ffff02ffff02ffff02ffff02ffff02ffff02ffff03ffff03ffff02ffff03ffff03ffff03ff"),
+    ("ce191029d4a4052f10901f9b19d9231a", "2b00002e00002500003200002900003d00003800003600003f00003800002f00002e00003a00002900002500002f0000"),
+    ("52074a7d69cac615207b67641daa4d65", "01ffff02ffff04ffff02ffff02ffff02ffff00ffff01ffff01ffff00ffff00ffff02ffff01ffff02ffff01ffff01ffff"),
+    ("92f65311a54d3c9214454b421587a866", "fffffffffffffffffffffffffffffffffffffffffdfffffffffffffffffffffffffffffffffffffffffdffffffffffff"),
+    ("32434765f93bedac03ce05a21940e8d7", "00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff"),
+    ("b608bf78513df916658a318af44e8b2d", "02ffff03ffff04ffff00e6ff04ffff00ffff00ffff00ffff00ffff00ffff00ffff00e6ff00ffff00ffff00ffff0048ff"),
+    ("967db5d15afc3e5e9a9e7016a8d054f0", "ff3c34ff1c25ff282bff2329ff3c34ff3c34ff2329ff1d1cff3c34ff2329ff3732ff0d48ff3230ff3c34ff0a63ff1727"),
+    ("56f2b042c00c0505416704ba03863237", "ff1600ff1c00ff0800ff1500ff0600ff0c00ff0300ff0300ff0c00ff1c00ff0f00ff0b00ff1600ff1c00ff1500ff0300"),
+    ("faea0019ac691bfc216163b7f7545f3c", "0c000005ff0005ff0006ff00083f000eff0009ff0005ff0007ff0005ff0009ff0005ff0009ff0003ff0005ff000b0000"),
+    ("7a42adb95c19e288af299db92e63f581", "000922000d17000b1b000b39000635000b39000b2e000b23000b10000b39000b16000b2e000b48000b10000b0d000b16"),
+    ("9ad38d3e718a92f93508d3699481c0d0", "ff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ff"),
+    ("fec243e71f51661cb59c87d25684cfb9", "2600ff1600ffffffffffffffffffffffffffffcafff84effffcaff3a1dffffffffffffffffffff742dffffffffffffff"),
+    ("5e60017f65d36885a47dc9554ed0c039", "0000ff3e00ff0700ffff002b0000ffff00030000ff0000ff0000ffff002b0000ff032b07ff00031b180aff003a032b07"),
+    ("7e4fa2de755dfca5bde102b39de59f8a", "ff00ffe2ffa400ff7701ff80ff330bff330b05ff8a00ff77ff00ffffd40200ff7300ff73ff0c3dff00ffff00ff11ff92"),
+    ("03b272f5fa5927e3e1ab593c77d65fdf", "23ff17ff0affff3effff70ffffe1ffffffffff24ffe2ffffffffffffffffffffffff15ffff06ffffffffff06ffff15ff"),
+    ("63e5931a386643f8a17eebf3857e6ee6", "ff03002379ff01ffffff2cc20faeff01ffffff0b0000ffffff150adb3bff01ffffff2cc201ffffff1f34ff1f3401ffff"),
+    ("83269a6ff65b86653b219304bef9bc2c", "ffffff3dffff0bffff1dffff3dffffff0fff85ffff05ffffff00ffff01ffff0fffff00ffff00ffff01ffff00ff1dffff"),
+    ("675f30117b45a526829355934c3b61ac", "1b04003e01002203004701002d02002d02002203004701006a00002802005f00002203001b04003401006a0000550100"),
+    ("27fab7027214ba88db5af470ddf2ed00", "ff00ff0000ff0f00ffff00ffff00ff0000ffff00ffff00ff0000ff0000ffff00ff0000ff0000ff0000ffff00ffff00ff"),
+    ("07ab026e031dc784f0d38a9c298ca2ba", "ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00"),
+    ("cb5c75db55bdc6536329d7629b93c934", "ff5a57ff6349ff6841ff5c54ff6546ff6f3aff5c54ff6349ff6b3dff6841ff5e51ff6841ff6841ff6d3cff5f4fff5e51"),
+    ("8b33a10e8f1c89b5b672aec391bf0e03", "ff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ff"),
+    ("eb073c881b74fc71a7621a97722965f3", "02ff1101ff1002ff1201ff1101ff1002ff1201ff1101ff1002ff1201ff1101ff1002ff1201ff1101ff1102ff1101ff0f"),
+    ("6f5c2b4cf157b5c069448a2448ec3342", "ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00ff0d00"),
+    ("6f3d3a46e46b4b66b1799ea472d94df6", "ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00ffff00"),
+    ("ef431984a8734bbd37e7ba50deaeefa1", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
+];
+
+#[test]
+fn bc6h_blocks_decode_as_the_reference_decoder_does() {
+    for &(block, expected) in BC6H_REFERENCE {
+        let (block, expected) = (hex(block), hex(expected));
+        let texels = decode(BC6H_UF16, &block);
+        for (i, texel) in texels.iter().enumerate() {
+            assert_eq!(texel[3], 1.0);
+            for c in 0..3 {
+                let got = (texel[c].clamp(0.0, 1.0) * 255.0) as i32;
+                let want = i32::from(expected[i * 3 + c]);
+                // Pillow interpolates without Direct3D's rounding (+32).
+                assert!((got - want).abs() <= 1, "block {:02x?} texel {i} channel {c}: {got} != {want}", &block);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_bc6h_mode_is_covered() {
+    let mut modes: Vec<u8> = BC6H_REFERENCE.iter().map(|r| hex(r.0)[0]).map(|b| if b & 2 == 0 { b & 3 } else { b & 0x1F }).collect();
+    modes.sort();
+    modes.dedup();
+    assert_eq!(modes.len(), 14, "{modes:?}");
+}
+
+/// Fields packed lowest bit first: (value, bits).
+fn pack(fields: &[(u32, u32)]) -> [u8; 16] {
+    let (mut v, mut at) = (0u128, 0);
+    for &(value, bits) in fields {
+        v |= (u128::from(value) & ((1 << bits) - 1)) << at;
+        at += bits;
+    }
+    v.to_le_bytes()
+}
+
+#[test]
+fn bc6h_unsigned_endpoints_widen_to_halves() {
+    // Mode 11: one subset, two 10-bit endpoints, not deltas. 495 widens
+    // to 31712, which scales to 15360: the half 1.0.
+    let block = pack(&[(0b00011, 5), (495, 10), (495, 10), (495, 10), (0, 10), (1023, 10), (0, 10)]);
+    let texels = bc6h_halves(&block, false);
+    // Texel 0 (index 0): endpoint w.
+    assert_eq!(texels[0], [0x3C00, 0x3C00, 0x3C00]);
+    assert_eq!(decode(BC6H_UF16, &block)[0], [1.0, 1.0, 1.0, 1.0]);
+    // Index 15: the second endpoint, 0 and the largest value (65535 * 31
+    // / 64). Texel 1's index is bits 68..71.
+    let mut indices = block;
+    indices[8] |= 0xF0;
+    assert_eq!(bc6h_halves(&indices, false)[1], [0, 0x7BFF, 0]);
+}
+
+#[test]
+fn bc6h_signed_endpoints_and_deltas_keep_their_signs() {
+    // Mode 11, signed: -247 widens to -15840, which scales to the half
+    // -0.99267578125 (0xBBF1).
+    let minus = (-247i32) as u32;
+    let block = pack(&[(0b00011, 5), (minus, 10), (minus, 10), (minus, 10), (minus, 10), (minus, 10), (minus, 10)]);
+    assert_eq!(bc6h_halves(&block, true)[5], [0xBBF1; 3]);
+    assert_eq!(decode(BC6H_SF16, &block)[5][0], -0.99267578125);
+    // Mode 12 (11-bit base, 9-bit deltas): base -10 (2038 as 11 bits),
+    // deltas +4: the second endpoint, -6, is sign-extended after the sum.
+    let base = (-10i32) as u32;
+    let mut fields = vec![(0b00111, 5), (base & 0x3FF, 10), (base & 0x3FF, 10), (base & 0x3FF, 10)];
+    for _ in 0..3 {
+        fields.push((4, 9));
+        fields.push((base >> 10 & 1, 1));
+    }
+    fields.push((0, 3)); // texel 0's index
+    fields.push((15, 4)); // texel 1's
+    let texels = bc6h_halves(&pack(&fields), true);
+    // -10 and -6 of 11 bits: 336 and 208 of 15 bits, halves 325 and 201.
+    assert_eq!(texels[0], [0x8000 | 325; 3]);
+    assert_eq!(texels[1], [0x8000 | 201; 3]);
+}
+
+#[test]
+fn reserved_bc6h_modes_are_black() {
+    for mode in [0b10011u8, 0b10111, 0b11011, 0b11111] {
+        let mut block = [0xFFu8; 16];
+        block[0] = 0xE0 | mode;
+        assert_eq!(decode(BC6H_UF16, &block), [[0.0, 0.0, 0.0, 1.0]; 16], "mode {mode:05b}");
+    }
 }
