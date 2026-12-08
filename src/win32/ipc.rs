@@ -802,15 +802,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     Err(code) => fail(code, 0),
                 };
             }
-            let section = kobj::with(|k| match k.get(me, p(0)) {
+            let Some(section) = kobj::with(|k| match k.get(me, p(0)) {
                 Some(Object::Section { memory, size }) => Some((memory.clone(), *size)),
                 _ => None,
-            })?;
+            }) else {
+                if trace(ctx) {
+                    eprintln!("[ipc {me}] {name} {:#x}: not a section of mine", p(0));
+                }
+                return None;
+            };
             let (shared_memory, size) = section;
             let offset = (arg(2) << 32) | (arg(3) & 0xFFFF_FFFF);
             let length = if arg(4) != 0 { arg(4) } else { size.saturating_sub(offset) };
             let preferred = if name == "MapViewOfFileEx" && p(5) != 0 { p(5) } else { crate::kernel::memory::SEPARATE_BASE };
             let Some(view) = memory.map_section(shared_memory, offset as usize, length as u32, preferred) else {
+                if trace(ctx) {
+                    eprintln!("[ipc {me}] {name} {:#x}: no room for {length:#x} bytes at {preferred:#x}", p(0));
+                }
                 return fail(8, 0);
             };
             if name == "MapViewOfFileEx" && p(5) != 0 && view != p(5) {
@@ -1164,6 +1172,8 @@ mod tests {
     struct Views {
         plain: std::collections::BTreeMap<u32, u8>,
         views: std::collections::BTreeMap<u32, Piece>,
+        /// A 32-bit process (4-byte pointers).
+        narrow: bool,
     }
 
     impl Views {
@@ -1201,7 +1211,7 @@ mod tests {
             self.write_bytes(va, &value.to_le_bytes())
         }
         fn ptr_size(&self) -> u32 {
-            8
+            if self.narrow { 4 } else { 8 }
         }
         fn map_region(&mut self, _preferred: u32, _size: u32) -> Option<u32> {
             Some(0x2000_1000)
@@ -1210,16 +1220,42 @@ mod tests {
             true
         }
         fn map_section(&mut self, memory: std::sync::Arc<crate::kernel::memory::SharedMemory>, offset: usize, size: u32, preferred: u32) -> Option<u32> {
-            let taken = self.views.iter().any(|(&base, (_, _, length))| preferred < base + length && base < preferred + size);
-            if taken {
-                return None;
+            // At `preferred` when it is free, else the next free 64 KiB
+            // boundary above it, as the back ends do.
+            let taken = |at: u32| self.views.iter().any(|(&base, (_, _, length))| at < base + length && base < at + size);
+            let mut at = preferred;
+            while taken(at) {
+                at = (at & !0xFFFF).checked_add(0x1_0000)?;
             }
-            self.views.insert(preferred, (memory, offset, size));
-            Some(preferred)
+            self.views.insert(at, (memory, offset, size));
+            Some(at)
         }
         fn unmap_section(&mut self, va: u32) -> bool {
             self.views.remove(&va).is_some()
         }
+    }
+
+    #[test]
+    fn a_32_bit_program_maps_a_paging_file_section_with_map_view_of_file_ex() {
+        // 32-bit Firefox's shared memory (#172): CreateFileMappingW(-1,
+        // 4 bytes), then MapViewOfFileEx(section, read/write, 0, 0, 4,
+        // NULL), through the 32-bit dispatch.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = 0x6B6C;
+        let mut m = Views { narrow: true, ..Views::default() };
+        // As the CPU back end calls a 32-bit import (MapViewOfFileEx went
+        // to `misc`, which knew only `xp`'s mappings).
+        let kernel32 = |m: &mut Views, name: &str, args: &[u32]| {
+            use crate::kernel::syscall::{Args, SystemCalls};
+            SystemCalls::call(&ctx, m, "kernel32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), &Args::narrow(args), 0).map(|o| o.value)
+        };
+        let section = kernel32(&mut m, "CreateFileMappingW", &[u32::MAX, 0, 4, 0, 4, 0]).unwrap();
+        assert_ne!(section, 0);
+        let view = kernel32(&mut m, "MapViewOfFileEx", &[section, 6, 0, 0, 4, 0]).unwrap();
+        assert_ne!(view, 0, "error {}", ctx.shared.borrow().last_error);
+        m.write_bytes(view, b"ok").unwrap();
+        let again = kernel32(&mut m, "MapViewOfFile", &[section, 6, 0, 0, 4]).unwrap();
+        assert_eq!(m.read_bytes(again, 2).unwrap(), b"ok", "the same memory");
     }
 
     #[test]

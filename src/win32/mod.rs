@@ -2056,7 +2056,7 @@ const NT6_FOR_32_BIT: &[&str] = &[
 /// file) for 32-bit programs too: 7-Zip's File Manager hands 7zG.exe the
 /// files to compress that way. `ipc` answers for its own sections and
 /// handles; the rest goes on as before.
-const IPC_FOR_32_BIT: &[&str] = &["CreateFileMappingW", "OpenFileMappingW", "MapViewOfFile", "UnmapViewOfFile", "CloseHandle", "DuplicateHandle", "OpenProcess", "GetProcessId", "CreateFileW"];
+const IPC_FOR_32_BIT: &[&str] = &["CreateFileMappingW", "OpenFileMappingW", "MapViewOfFile", "MapViewOfFileEx", "UnmapViewOfFile", "CloseHandle", "DuplicateHandle", "OpenProcess", "GetProcessId", "CreateFileW"];
 
 /// Anonymous pipes, process handles and handles other processes passed
 /// on, for 32-bit programs too (a program reading the output of one it
