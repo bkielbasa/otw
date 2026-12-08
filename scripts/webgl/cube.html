@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<!-- A spinning cube in WebGL 1, for Firefox on OTW (#64): ANGLE turns its
+     GLSL into HLSL and compiles that with D3DCompile. The title says how
+     far it got: "webgl: no context", "webgl: frame N", or the error. -->
+<html>
+<head><meta charset="utf-8"><title>webgl: starting</title>
+<style>body { margin: 0; background: #202020; } canvas { display: block; }</style>
+</head>
+<body>
+<canvas id="c" width="256" height="256"></canvas>
+<script>
+"use strict";
+function say(text) { document.title = "webgl: " + text; }
+window.onerror = function (message) { say("error " + message); };
+var canvas = document.getElementById("c");
+var gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+if (!gl) {
+  say("no context");
+} else {
+  var vsText =
+    "attribute vec3 aPosition;\n" +
+    "attribute vec3 aColor;\n" +
+    "uniform mat4 uMatrix;\n" +
+    "varying vec3 vColor;\n" +
+    "void main() {\n" +
+    "  vColor = aColor;\n" +
+    "  gl_Position = uMatrix * vec4(aPosition, 1.0);\n" +
+    "}\n";
+  var fsText =
+    "precision mediump float;\n" +
+    "varying vec3 vColor;\n" +
+    "void main() {\n" +
+    "  gl_FragColor = vec4(vColor, 1.0);\n" +
+    "}\n";
+  function shader(type, text) {
+    var s = gl.createShader(type);
+    gl.shaderSource(s, text);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error("compile: " + gl.getShaderInfoLog(s));
+    return s;
+  }
+  var program = gl.createProgram();
+  gl.attachShader(program, shader(gl.VERTEX_SHADER, vsText));
+  gl.attachShader(program, shader(gl.FRAGMENT_SHADER, fsText));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error("link: " + gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  // Six faces, two triangles each, a colour per face.
+  var faces = [
+    [[-1,-1, 1],[ 1,-1, 1],[ 1, 1, 1],[-1, 1, 1], [1,0,0]],
+    [[ 1,-1,-1],[-1,-1,-1],[-1, 1,-1],[ 1, 1,-1], [0,1,0]],
+    [[-1, 1, 1],[ 1, 1, 1],[ 1, 1,-1],[-1, 1,-1], [0,0,1]],
+    [[-1,-1,-1],[ 1,-1,-1],[ 1,-1, 1],[-1,-1, 1], [1,1,0]],
+    [[ 1,-1, 1],[ 1,-1,-1],[ 1, 1,-1],[ 1, 1, 1], [1,0,1]],
+    [[-1,-1,-1],[-1,-1, 1],[-1, 1, 1],[-1, 1,-1], [0,1,1]]
+  ];
+  var data = [];
+  faces.forEach(function (f) {
+    [0, 1, 2, 0, 2, 3].forEach(function (i) { data.push.apply(data, f[i].concat(f[4])); });
+  });
+  var buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  var aPosition = gl.getAttribLocation(program, "aPosition");
+  var aColor = gl.getAttribLocation(program, "aColor");
+  gl.enableVertexAttribArray(aPosition);
+  gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 24, 0);
+  gl.enableVertexAttribArray(aColor);
+  gl.vertexAttribPointer(aColor, 3, gl.FLOAT, false, 24, 12);
+  var uMatrix = gl.getUniformLocation(program, "uMatrix");
+  gl.enable(gl.DEPTH_TEST);
+  function multiply(a, b) {
+    var out = new Array(16);
+    for (var c = 0; c < 4; c++)
+      for (var r = 0; r < 4; r++) {
+        var sum = 0;
+        for (var k = 0; k < 4; k++) sum += a[k * 4 + r] * b[c * 4 + k];
+        out[c * 4 + r] = sum;
+      }
+    return out;
+  }
+  var frame = 0;
+  function draw() {
+    var t = frame * 0.05;
+    var cy = Math.cos(t), sy = Math.sin(t), cx = Math.cos(t * 0.7), sx = Math.sin(t * 0.7);
+    var rotY = [cy,0,-sy,0, 0,1,0,0, sy,0,cy,0, 0,0,0,1];
+    var rotX = [1,0,0,0, 0,cx,sx,0, 0,-sx,cx,0, 0,0,0,1];
+    var n = 1, f = 10, e = 1 / Math.tan(Math.PI / 8);
+    var proj = [e,0,0,0, 0,e,0,0, 0,0,(f+n)/(n-f),-1, 0,0,2*f*n/(n-f),0];
+    var move = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,-6,1];
+    gl.uniformMatrix4fv(uMatrix, false, multiply(proj, multiply(move, multiply(rotX, rotY))));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0.1, 0.1, 0.1, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 36);
+    var pixel = new Uint8Array(4);
+    gl.readPixels(128, 128, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    frame++;
+    say("frame " + frame + " centre " + pixel[0] + "," + pixel[1] + "," + pixel[2] + " err " + gl.getError());
+    requestAnimationFrame(draw);
+  }
+  draw();
+}
+</script>
+</body>
+</html>

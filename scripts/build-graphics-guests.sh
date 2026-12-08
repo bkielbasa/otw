@@ -36,9 +36,13 @@
 #                           (d3d11tex.c; vs_point, gs_quad, ps_hdr.hlsl)
 #   D3D11CS32.EXE, ...      those four, 32-bit too (D3D11SO32.EXE,
 #                           D3D11TS32.EXE, D3D11TEX32.EXE)
+#   ANGLE.EXE               OpenGL ES 2 through ANGLE (Firefox's libEGL.dll
+#                           and libGLESv2.dll, next to it), which compiles
+#                           its HLSL with D3DCompile (angle.c)
 # with clang, lld-link and llvm-dlltool (import libraries from the .def
 # lists below; no Windows SDK) and vkd3d-compiler for the HLSL. Run it on
-# the build machine: tools come from nixpkgs.
+# the build machine: tools come from nixpkgs. ONLY=NAME.EXE builds that
+# program alone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if ! command -v lld-link >/dev/null || ! command -v vkd3d-compiler >/dev/null || ! command -v llvm-dlltool >/dev/null; then
@@ -49,7 +53,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # name@bytes of arguments (32-bit stdcall), per DLL.
-def_kernel32="GetModuleHandleA@4 ExitProcess@4 LoadLibraryA@4 GetProcAddress@8 Sleep@4"
+def_kernel32="GetModuleHandleA@4 ExitProcess@4 LoadLibraryA@4 GetProcAddress@8 Sleep@4 SetLastError@4"
 def_user32="RegisterClassA@4 CreateWindowExA@48 GetMessageA@16 TranslateMessage@4 DispatchMessageA@4 DefWindowProcA@16
   PostQuitMessage@4 GetDC@4 GetClientRect@8 ValidateRect@8 FillRect@12 GetDesktopWindow@0"
 def_gdi32="ChoosePixelFormat@8 SetPixelFormat@12 SwapBuffers@4 CreateFontW@56 SelectObject@8 DeleteObject@4
@@ -93,6 +97,7 @@ cflags=(-O1 -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-prob
 build() {
   local target="$1" machine="$2" libs="$3" output="$4"
   shift 4
+  if [[ -n "${ONLY:-}" && "$(basename "$output")" != "$ONLY" ]]; then return; fi
   local objects=()
   for source in "$@"; do
     local object="$work/$(basename "$source" .c)-$machine.o"
@@ -114,6 +119,7 @@ build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GLSL2.EXE" scripts/guests/gls
 build i686-pc-windows-msvc x86 "$work/x86" "$out/GLSL232.EXE" scripts/guests/glsl2.c
 build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GL33.EXE" scripts/guests/gl33.c
 build i686-pc-windows-msvc x86 "$work/x86" "$out/GL3332.EXE" scripts/guests/gl33.c
+build x86_64-pc-windows-msvc x64 "$work/x64" "$out/ANGLE.EXE" scripts/guests/angle.c
 build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GLFIX.EXE" scripts/guests/glfix.c
 build i686-pc-windows-msvc x86 "$work/x86" "$out/GLFIX32.EXE" scripts/guests/glfix.c
 

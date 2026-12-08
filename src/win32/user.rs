@@ -3126,6 +3126,9 @@ pub fn def_window_proc<M: GuestMemory + ?Sized>(
         }
         WM_SETTEXT => {
             let text = read_cstr(memory, lparam);
+            if std::env::var_os("OTW_TRACE_TITLES").is_some() {
+                eprintln!("[title] {hwnd:#x} {}", crate::win32::unicode::ansi_to_string(&text));
+            }
             let mut shared = ctx.shared.borrow_mut();
             if let Some(window) = shared.gui.window_mut(hwnd) {
                 window.title = crate::win32::unicode::ansi_to_string(&text);
