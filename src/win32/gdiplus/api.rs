@@ -1180,7 +1180,9 @@ fn draw_image_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, g:
         // A metafile plays its records: sharp at any size.
         let scale = (mf.bounds.w / b.width.max(1) as f32, mf.bounds.h / b.height.max(1) as f32);
         let src_px = RectF::new(mf.bounds.x + src.x * scale.0, mf.bounds.y + src.y * scale.1, src.w * scale.0, src.h * scale.1);
-        return on_canvas(ctx, memory, r.target, |canvas| metafile::play(canvas, &r, mf, dst, src_px));
+        // Text finds the fonts the program added, as on Windows (#188).
+        let fonts = ctx.shared.borrow().ttfont.clone();
+        return on_canvas(ctx, memory, r.target, |canvas| metafile::play(canvas, &r, mf, dst, src_px, &fonts));
     }
     on_canvas(ctx, memory, r.target, |canvas| {
         draw_image(canvas, &b, src, device, r.interpolation, attrs.as_ref(), Some(&r.clip), r.offset, r.copy);

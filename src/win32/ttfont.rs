@@ -68,10 +68,17 @@ const FR_NOT_ENUM: u32 = 0x20;
 const OBLIQUE: f32 = 0.25;
 
 /// The fonts a program added.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct State {
     private: Vec<Private>,
     next: u32,
+}
+
+impl State {
+    /// Add faces as AddFontResourceEx does (a file's, by its name).
+    pub fn add_file_faces(&mut self, name: &str, enumerable: bool, faces: Vec<(Face, Arc<FaceData>)>) {
+        self.private.push(Private { handle: 0, name: Some(name.to_string()), enumerable, faces });
+    }
 }
 
 impl core::fmt::Debug for State {
@@ -80,6 +87,7 @@ impl core::fmt::Debug for State {
     }
 }
 
+#[derive(Clone)]
 struct Private {
     /// AddFontMemResourceEx's handle (0 for a file).
     handle: u32,
@@ -1184,7 +1192,7 @@ fn add_file(ctx: &ApiContext, name: &str, flags: u32) -> u32 {
     let faces = parse_faces(bytes);
     let count = faces.len() as u32;
     if count > 0 {
-        ctx.shared.borrow_mut().ttfont.private.push(Private { handle: 0, name: Some(name.to_string()), enumerable: flags & FR_NOT_ENUM == 0, faces });
+        ctx.shared.borrow_mut().ttfont.add_file_faces(name, flags & FR_NOT_ENUM == 0, faces);
     }
     count
 }
