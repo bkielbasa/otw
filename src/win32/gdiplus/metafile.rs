@@ -1301,6 +1301,9 @@ struct DcState {
     /// TRANSPARENT (1) or OPAQUE (2).
     bk_mode: u32,
     text_align: u32,
+    /// SetStretchBltMode: BLACKONWHITE (1), WHITEONBLACK (2),
+    /// COLORONCOLOR (3) pick source pixels; HALFTONE (4) averages them.
+    stretch_mode: u32,
     world: Matrix,
     window: (Pt, Pt),
     viewport: (Pt, Pt),
@@ -1420,6 +1423,7 @@ impl Gdi {
                 bk_color: 0xFF_FFFF,
                 bk_mode: 2,
                 text_align: 0,
+                stretch_mode: 1,
                 world: IDENTITY,
                 window: ((0.0, 0.0), (1.0, 1.0)),
                 viewport: ((0.0, 0.0), (1.0, 1.0)),
@@ -1484,7 +1488,10 @@ impl Gdi {
     fn blit(&self, player: &Player, canvas: &mut dyn Canvas, img: &Bitmap, dst: RectF, src: RectF) {
         let r = player.render(&self.to_device());
         let device = [(dst.x, dst.y), (dst.right(), dst.y), (dst.x, dst.bottom())].map(|p| r.device.apply(p));
-        super::draw_image(canvas, img, src, device, r.interpolation, None, Some(&r.clip), r.offset, false);
+        // GDI stretches by whole source pixels unless the DC is in
+        // HALFTONE mode (then smoothed as GDI+ would).
+        let interpolation = if self.dc.stretch_mode == 4 { 6 } else { 5 };
+        super::draw_image(canvas, img, src, device, interpolation, None, Some(&r.clip), r.offset, false);
     }
 
     /// The bitmap of a BitBlt-like record (BITMAPINFO and bits at the
@@ -1637,6 +1644,7 @@ impl Gdi {
                     }
                 }
                 18 => self.dc.bk_mode = u32_at(r, 8),
+                21 => self.dc.stretch_mode = u32_at(r, 8),
                 22 => self.dc.text_align = u32_at(r, 8),
                 24 => self.dc.text_color = u32_at(r, 8),
                 25 => self.dc.bk_color = u32_at(r, 8),
@@ -2090,11 +2098,13 @@ impl Recording {
         self.gdi_record(35, &data);
     }
 
-    /// The transform and the null pen, before the first record.
+    /// The transform, the null pen and HALFTONE stretching (pictures
+    /// smoothed as GDI+ drew them), before the first record.
     fn gdi_start(&mut self) {
         if self.gdi.is_empty() {
             self.gdi_world();
             self.gdi_record(37, &0x8000_0008u32.to_le_bytes());
+            self.gdi_record(21, &4u32.to_le_bytes());
         }
     }
 
@@ -2680,7 +2690,7 @@ mod tests {
         assert_eq!(mf.kind, TYPE_EMF, "no EMF+ header");
         let kinds: Vec<u32> = records(&file).iter().map(|r| r.0).collect();
         assert!(!kinds.contains(&70), "no GDI comments: {kinds:?}");
-        for k in [8, 75, 81, 114] {
+        for k in [8, 21, 75, 81, 114] {
             assert!(kinds.contains(&k), "record {k} in {kinds:?}");
         }
         let at = |x, y| image.get(x, y).unwrap();
@@ -2743,5 +2753,35 @@ mod tests {
         assert_eq!(image.get(24, 2), Some(0xFFFF_0000), "the top row");
         assert_eq!(image.get(24, 8), Some(0xFF00_00FF), "the bottom row, first in the DIB");
         assert_eq!(image.get(5, 27), Some(0xFF00_FF00), "the brush");
+    }
+
+    #[test]
+    fn gdi_stretches_by_whole_pixels_unless_halftone() {
+        // A 2x1 DIB (red, blue) stretched over (0, 0, 20, 10).
+        let mut bmi = Vec::new();
+        for v in [40i32, 2, 1] {
+            bmi.extend_from_slice(&v.to_le_bytes());
+        }
+        bmi.extend_from_slice(&1u16.to_le_bytes());
+        bmi.extend_from_slice(&24u16.to_le_bytes());
+        bmi.extend_from_slice(&[0; 24]);
+        let bits = [0, 0, 255, 255, 0, 0, 0, 0];
+        let mut dib = Vec::new();
+        for v in [0i32, 0, 19, 9, 0, 0, 0, 0, 2, 1, 80, 40, 120, 8, 0, 0x00CC_0020, 20, 10] {
+            dib.extend_from_slice(&v.to_le_bytes());
+        }
+        dib.extend(bmi);
+        dib.extend(bits);
+        // By default (BLACKONWHITE), and COLORONCOLOR: whole pixels.
+        for mode in [None, Some(3)] {
+            let mut records: Vec<Vec<u8>> = mode.map(|m| gdi(21, &[m])).into_iter().collect();
+            records.push(gdi_raw(81, &dib));
+            let image = decode(&emf_of(20, 10, &records)).unwrap();
+            assert_eq!((image.get(8, 5), image.get(11, 5)), (Some(0xFFFF_0000), Some(0xFF00_00FF)), "{mode:?}");
+        }
+        // HALFTONE: smoothed across the middle.
+        let image = decode(&emf_of(20, 10, &[gdi(21, &[4]), gdi_raw(81, &dib)])).unwrap();
+        let p = image.get(9, 5).unwrap();
+        assert!(p >> 16 & 0xFF > 0x20 && p & 0xFF > 0x20, "a mix of both: {p:08x}");
     }
 }
