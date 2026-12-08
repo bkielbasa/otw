@@ -203,7 +203,7 @@ static int near(unsigned got, unsigned want) {
     return 1;
 }
 
-static void expect(float x, float y, unsigned want) {
+__attribute__((unused)) static void expect(float x, float y, unsigned want) {
     if (!near(pixel(px(x), py(y)), want)) failed++;
 }
 
@@ -219,7 +219,7 @@ static unsigned shader(unsigned kind, const char *source) {
 
 /* A program of the two shaders; attribute 0 bound to `attrib0` when not
  * null. 0 when it does not link. */
-static unsigned program(const char *vs, const char *fs, const char *attrib0) {
+__attribute__((unused)) static unsigned program(const char *vs, const char *fs, const char *attrib0) {
     unsigned v = shader(GL_VERTEX_SHADER, vs), f = shader(GL_FRAGMENT_SHADER, fs);
     if (!v || !f) return 0;
     unsigned p = glCreateProgram();
@@ -251,6 +251,8 @@ static void open_window(const char *title) {
     pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
     pfd.cColorBits = 32;
     pfd.cDepthBits = 24;
+    pfd.cStencilBits = 8;
+    pfd.cAccumBits = 64;
     int format = ChoosePixelFormat(dc, &pfd);
     if (!format || !SetPixelFormat(dc, format, &pfd)) ExitProcess(100);
 }

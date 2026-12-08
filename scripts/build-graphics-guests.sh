@@ -4,7 +4,13 @@
 #   GLSL2.EXE, GLSL232.EXE  OpenGL 2.1 with GLSL shaders and buffers
 #                           (glsl2.c), 64- and 32-bit
 #   GL33.EXE, GL3332.EXE    OpenGL 3.3 core profile: vertex arrays,
-#                           framebuffer objects, instancing (gl33.c)
+#                           framebuffer objects, instancing, multiple
+#                           render targets, cube/3D/array/float/integer
+#                           textures, mip levels, samplers, queries, a
+#                           shared context (gl33.c)
+#   GLFIX.EXE, GLFIX32.EXE  the fixed function's stencil, fog, texgen,
+#                           accumulation buffer, multitexturing,
+#                           stipples, logic op, glCopyPixels (glfix.c)
 #   FONTS.EXE               text in the fonts programs ask for by name
 #                           (fonts.c), as TrueType glyphs, 64-bit
 #   AUDIO.EXE               records the line in (waveIn) and plays it back
@@ -40,7 +46,10 @@ def_opengl32="wglCreateContext@4 wglMakeCurrent@8 glViewport@16 glClearColor@16 
   glEnableClientState@4 glVertexPointer@16 glDrawArrays@12 glPushMatrix@0 glPopMatrix@0 glTranslatef@12
   glRotatef@16 glRectf@16 glGenLists@4 glNewList@8 glEndList@0 glCallList@4 glReadPixels@28 glGetString@4
   glGetError@0 wglDeleteContext@4 wglGetProcAddress@4 glDisable@4 glTexCoord2f@8 glGetIntegerv@8
-  glGenTextures@8 glBindTexture@8 glTexParameteri@12 glTexImage2D@36 glDrawElements@16"
+  glGenTextures@8 glBindTexture@8 glTexParameteri@12 glTexImage2D@36 glDrawElements@16
+  glFogf@8 glFogi@8 glFogfv@8 glClearStencil@4 glStencilFunc@12 glStencilOp@12 glTexGeni@12 glTexGenfv@12
+  glTexEnvi@12 glAccum@8 glLineStipple@8 glPolygonStipple@4 glLogicOp@4 glPixelZoom@8 glPixelTransferf@8
+  glCopyPixels@20 glRasterPos2i@8 glScissor@16 glVertex3f@12"
 def_d3d11="D3D11CreateDeviceAndSwapChain@48"
 def_winmm="waveInOpen@24 waveInPrepareHeader@12 waveInUnprepareHeader@12 waveInAddBuffer@12 waveInStart@4 waveInClose@4"
 def_dsound="DirectSoundCreate8@12"
@@ -92,6 +101,8 @@ build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GLSL2.EXE" scripts/guests/gls
 build i686-pc-windows-msvc x86 "$work/x86" "$out/GLSL232.EXE" scripts/guests/glsl2.c
 build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GL33.EXE" scripts/guests/gl33.c
 build i686-pc-windows-msvc x86 "$work/x86" "$out/GL3332.EXE" scripts/guests/gl33.c
+build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GLFIX.EXE" scripts/guests/glfix.c
+build i686-pc-windows-msvc x86 "$work/x86" "$out/GLFIX32.EXE" scripts/guests/glfix.c
 
 # The shaders as DXBC (shader model 4.0), into a header of byte arrays.
 header="$work/d3d11tri_shaders.h"
@@ -126,4 +137,4 @@ done
 build x86_64-w64-windows-gnu x64 "$work/x64" "$out/D3D11GS.EXE" scripts/guests/d3d11gs.c
 build i686-w64-windows-gnu x86 "$work/x86" "$out/D3D11GS32.EXE" scripts/guests/d3d11gs.c
 build i686-w64-windows-gnu x86 "$work/x86" "$out/D3D11TRI32.EXE" scripts/guests/d3d11tri.c
-ls -l "$out"/GLTRI*.EXE "$out"/GLSL2*.EXE "$out"/GL33*.EXE "$out"/FONTS.EXE "$out"/AUDIO.EXE "$out"/D3D11*.EXE 2>/dev/null
+ls -l "$out"/GLTRI*.EXE "$out"/GLSL2*.EXE "$out"/GL33*.EXE "$out"/GLFIX*.EXE "$out"/FONTS.EXE "$out"/AUDIO.EXE "$out"/D3D11*.EXE 2>/dev/null

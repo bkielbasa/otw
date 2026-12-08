@@ -11,7 +11,12 @@
 //! GL3332.EXE (gl33.c) make a 3.3 core-profile context with
 //! wglCreateContextAttribsARB and draw with vertex array objects, an
 //! element buffer, a framebuffer object rendered to and sampled, and an
-//! instanced draw.
+//! instanced draw, then two render targets at once, cube, 3D, array,
+//! float and integer textures, a shared context, queries and mip levels.
+//!
+//! GLFIX.EXE and GLFIX32.EXE (glfix.c) use the fixed function's stencil
+//! test, fog, glTexGen, the accumulation buffer, two texture units, line
+//! and polygon stipples, a logic op and glCopyPixels.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -28,6 +33,8 @@ const GLSL2_EXE: &[u8] = include_bytes!("../binaries/guests/GLSL2.EXE");
 const GLSL232_EXE: &[u8] = include_bytes!("../binaries/guests/GLSL232.EXE");
 const GL33_EXE: &[u8] = include_bytes!("../binaries/guests/GL33.EXE");
 const GL3332_EXE: &[u8] = include_bytes!("../binaries/guests/GL3332.EXE");
+const GLFIX_EXE: &[u8] = include_bytes!("../binaries/guests/GLFIX.EXE");
+const GLFIX32_EXE: &[u8] = include_bytes!("../binaries/guests/GLFIX32.EXE");
 
 const GLTRI_COLOURS: &[(&str, u32)] =
     &[("clear", 0x00_0080), ("yellow", 0xFF_FF00), ("white", 0xFF_FFFF), ("magenta", 0xFF_00FF), ("green", 0x00_FF00)];
@@ -41,6 +48,14 @@ const GLSL2_COLOURS: &[(&str, u32)] = &[
 ];
 const GL33_COLOURS: &[(&str, u32)] =
     &[("framebuffer red", 0xFF_0000), ("framebuffer green", 0x00_FF00), ("instances blue", 0x00_00FF)];
+const GLFIX_COLOURS: &[(&str, u32)] = &[
+    ("stencilled blue", 0x00_00FF),
+    ("fogged red", 0xFF_8080),
+    ("fog coordinate", 0x80_0080),
+    ("two units", 0x80_80FF),
+    ("logic op green", 0x00_FF00),
+    ("copied red", 0x80_0000),
+];
 
 const WM_CLOSE: u32 = 0x0010;
 
@@ -97,4 +112,10 @@ fn glsl_shaders_draw_in_an_opengl_2_1_context() {
 fn a_core_profile_context_draws_through_a_framebuffer_object() {
     run("GL33.EXE", GL33_EXE, "GL33", GL33_COLOURS);
     run("GL3332.EXE", GL3332_EXE, "GL33", GL33_COLOURS);
+}
+
+#[test]
+fn the_fixed_functions_fragment_operations_draw() {
+    run("GLFIX.EXE", GLFIX_EXE, "GLFIX", GLFIX_COLOURS);
+    run("GLFIX32.EXE", GLFIX32_EXE, "GLFIX", GLFIX_COLOURS);
 }

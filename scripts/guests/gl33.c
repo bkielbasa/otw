@@ -6,9 +6,11 @@
  * object (a 64x64 texture and a depth renderbuffer): green, with a red
  * left half. Back on the window it draws that texture onto a quad on
  * the left, and a small blue square twice with one instanced draw
- * (gl_InstanceID moves the second). It checks the frame with
- * glReadPixels and when its window is closed ends with the number of
- * checks that failed. */
+ * (gl_InstanceID moves the second). On the right, small squares check
+ * multiple render targets, cube, 3D, array, float and integer textures,
+ * a shared context, queries and mip levels (#155, below). It checks the
+ * frame with glReadPixels and when its window is closed ends with the
+ * number of checks that failed. */
 #include "glext.h"
 
 typedef HGLRC(WINAPI *CreateContextAttribs)(HDC, HGLRC, const int *);
@@ -73,6 +75,293 @@ static unsigned vertex_array(const float *data, int bytes, int colours) {
     return vao;
 }
 
+/* ── #155: more render targets and texture kinds ─────────────────────
+ * Small squares on the right of the window, each read back: the two
+ * targets of a framebuffer drawn at once, a cube map by two directions,
+ * a 3D texture's slice, an array's layer, a float and an integer
+ * texture, a texture made in a shared context, a draw an occlusion
+ * query found hidden skipped by conditional rendering, and a texture's
+ * mip level chosen by its size on the screen (by a sampler object). */
+#define GL_TEXTURE_3D 0x806F
+#define GL_TEXTURE_CUBE_MAP 0x8513
+#define GL_TEXTURE_CUBE_MAP_POSITIVE_X 0x8515
+#define GL_TEXTURE_2D_ARRAY 0x8C1A
+#define GL_RGBA8 0x8058
+#define GL_RGBA32F 0x8814
+#define GL_R32I 0x8235
+#define GL_RED_INTEGER 0x8D94
+#define GL_INT 0x1404
+#define GL_COLOR_ATTACHMENT1 0x8CE1
+#define GL_NEAREST_MIPMAP_NEAREST 0x2700
+#define GL_SAMPLES_PASSED 0x8914
+#define GL_QUERY_RESULT 0x8866
+#define GL_QUERY_WAIT 0x8E13
+
+GLFN(void, glDrawBuffers, (int, const unsigned *))
+GLFN(void, glTexImage3D, (unsigned, int, int, int, int, int, int, unsigned, unsigned, const void *))
+GLFN(void, glGenSamplers, (int, unsigned *))
+GLFN(void, glBindSampler, (unsigned, unsigned))
+GLFN(void, glSamplerParameteri, (unsigned, unsigned, int))
+GLFN(void, glGenQueries, (int, unsigned *))
+GLFN(void, glBeginQuery, (unsigned, unsigned))
+GLFN(void, glEndQuery, (unsigned))
+GLFN(void, glGetQueryObjectuiv, (unsigned, unsigned, unsigned *))
+GLFN(void, glBeginConditionalRender, (unsigned, unsigned))
+GLFN(void, glEndConditionalRender, (void))
+GLFN(void, glUniform3f, (int, float, float, float))
+
+static const char *vs_square =
+    "#version 330 core\n"
+    "layout(location = 0) in vec2 pos;\n"
+    "uniform vec4 at;\n"
+    "out vec2 uv;\n"
+    "void main() { uv = pos; gl_Position = vec4(at.xy + pos * at.zw, 0.0, 1.0); }\n";
+static const char *fs_show =
+    "#version 330 core\n"
+    "uniform sampler2D tex;\n"
+    "in vec2 uv;\n"
+    "out vec4 o;\n"
+    "void main() { o = texture(tex, uv); }\n";
+static const char *fs_solid =
+    "#version 330 core\n"
+    "uniform vec4 colour;\n"
+    "out vec4 o;\n"
+    "void main() { o = colour; }\n";
+static const char *fs_targets =
+    "#version 330 core\n"
+    "layout(location = 0) out vec4 a;\n"
+    "layout(location = 1) out vec4 b;\n"
+    "void main() { a = vec4(1.0, 1.0, 0.0, 1.0); b = vec4(0.0, 1.0, 1.0, 1.0); }\n";
+static const char *fs_cube =
+    "#version 330 core\n"
+    "uniform samplerCube cube;\n"
+    "uniform vec3 dir;\n"
+    "out vec4 o;\n"
+    "void main() { o = texture(cube, dir); }\n";
+static const char *fs_volume =
+    "#version 330 core\n"
+    "uniform sampler3D volume;\n"
+    "out vec4 o;\n"
+    "void main() { o = texture(volume, vec3(0.5, 0.5, 0.75)); }\n";
+static const char *fs_layers =
+    "#version 330 core\n"
+    "uniform sampler2DArray layers;\n"
+    "out vec4 o;\n"
+    "void main() { o = texture(layers, vec3(0.5, 0.5, 1.0)); }\n";
+static const char *fs_float =
+    "#version 330 core\n"
+    "uniform sampler2D tex;\n"
+    "out vec4 o;\n"
+    "void main() { o = texture(tex, vec2(0.5)) * 0.25; }\n";
+static const char *fs_integer =
+    "#version 330 core\n"
+    "uniform isampler2D tex;\n"
+    "out vec4 o;\n"
+    "void main() { o = vec4(float(texelFetch(tex, ivec2(0, 0), 0).r) / 255.0, 0.0, 0.0, 1.0); }\n";
+
+static const float unit_square[8] = {0, 0, 1, 0, 0, 1, 1, 1};
+
+static unsigned p_show, p_solid, p_targets, p_cube, p_volume, p_layers, p_float, p_integer;
+static unsigned vao_unit, fbo_two, target_a, target_b, cube, volume, layers, float_texture, int_texture;
+static unsigned mipmapped, sampler, shared_texture, queries[2];
+static int extras_missing;
+
+static unsigned nearest_texture(unsigned target) {
+    unsigned name;
+    glGenTextures(1, &name);
+    glBindTexture(target, name);
+    glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    return name;
+}
+
+/* A square of `prog` at (x, y), `w` x `h` (NDC). */
+static void square(unsigned prog, float x, float y, float w, float h) {
+    glUseProgram(prog);
+    glUniform4f(glGetUniformLocation(prog, "at"), x, y, w, h);
+    glBindVertexArray(vao_unit);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+/* The colour in the middle of a square checked. */
+static void expect_square(float x, float y, float w, float h, unsigned want) {
+    expect(x + w * 0.5f, y + h * 0.5f, want);
+}
+
+static void setup_extras(CreateContextAttribs create, HGLRC rc, const int *attribs) {
+    GLLOAD(glDrawBuffers);
+    GLLOAD(glTexImage3D);
+    GLLOAD(glGenSamplers);
+    GLLOAD(glBindSampler);
+    GLLOAD(glSamplerParameteri);
+    GLLOAD(glGenQueries);
+    GLLOAD(glBeginQuery);
+    GLLOAD(glEndQuery);
+    GLLOAD(glGetQueryObjectuiv);
+    GLLOAD(glBeginConditionalRender);
+    GLLOAD(glEndConditionalRender);
+    GLLOAD(glUniform3f);
+    if (missing) ExitProcess(108);
+    p_show = program(vs_square, fs_show, 0);
+    p_solid = program(vs_square, fs_solid, 0);
+    p_targets = program(vs_square, fs_targets, 0);
+    p_cube = program(vs_square, fs_cube, 0);
+    p_volume = program(vs_square, fs_volume, 0);
+    p_layers = program(vs_square, fs_layers, 0);
+    p_float = program(vs_square, fs_float, 0);
+    p_integer = program(vs_square, fs_integer, 0);
+    if (!p_show || !p_solid || !p_targets || !p_cube || !p_volume || !p_layers || !p_float || !p_integer) ExitProcess(109);
+    vao_unit = vertex_array(unit_square, sizeof unit_square, 0);
+    glBindVertexArray(0);
+
+    /* Two 8x8 targets of one framebuffer. */
+    target_a = nearest_texture(GL_TEXTURE_2D);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+    target_b = nearest_texture(GL_TEXTURE_2D);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+    glGenFramebuffers(1, &fbo_two);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_two);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target_a, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, target_b, 0);
+    static const unsigned both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    glDrawBuffers(2, both);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) ExitProcess(110);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    /* A cube map: +X red, -X green, +Y blue, -Y yellow, +Z cyan, -Z
+     * magenta. */
+    static const unsigned char faces[6][4] = {
+        {255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}, {255, 255, 0, 255}, {0, 255, 255, 255}, {255, 0, 255, 255},
+    };
+    cube = nearest_texture(GL_TEXTURE_CUBE_MAP);
+    for (int face = 0; face < 6; face++)
+        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, faces[face]);
+
+    /* A 3D texture of two slices (red, blue), an array of three layers
+     * (red, green, blue). */
+    static const unsigned char slices[8] = {255, 0, 0, 255, 0, 0, 255, 255};
+    volume = nearest_texture(GL_TEXTURE_3D);
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, 1, 1, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, slices);
+    static const unsigned char three[12] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255};
+    layers = nearest_texture(GL_TEXTURE_2D_ARRAY);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 1, 1, 3, 0, GL_RGBA, GL_UNSIGNED_BYTE, three);
+
+    /* Float texels past one, an integer texel. */
+    static const float big[4] = {2.0f, 1.0f, 0.5f, 1.0f};
+    float_texture = nearest_texture(GL_TEXTURE_2D);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 1, 1, 0, GL_RGBA, GL_FLOAT, big);
+    static const int two_hundred = 200;
+    int_texture = nearest_texture(GL_TEXTURE_2D);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32I, 1, 1, 0, GL_RED_INTEGER, GL_INT, &two_hundred);
+
+    /* 16x16 whose levels are red, green, blue, yellow, white; sampled by
+     * its own GL_NEAREST (the base level only) or a sampler object's
+     * GL_NEAREST_MIPMAP_NEAREST. */
+    static unsigned char level[16 * 16 * 4];
+    static const unsigned char colours[5][3] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 0}, {255, 255, 255}};
+    mipmapped = nearest_texture(GL_TEXTURE_2D);
+    for (int l = 0, size = 16; l < 5; l++, size /= 2) {
+        for (int i = 0; i < size * size; i++) {
+            level[i * 4] = colours[l][0];
+            level[i * 4 + 1] = colours[l][1];
+            level[i * 4 + 2] = colours[l][2];
+            level[i * 4 + 3] = 255;
+        }
+        glTexImage2D(GL_TEXTURE_2D, l, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, level);
+    }
+    glGenSamplers(1, &sampler);
+    glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glGenQueries(2, queries);
+
+    /* A context sharing this one's objects makes a texture (magenta). */
+    HGLRC other = create(dc, rc, attribs);
+    if (!other || !wglMakeCurrent(dc, other)) ExitProcess(111);
+    static const unsigned char magenta[4] = {255, 0, 255, 255};
+    shared_texture = nearest_texture(GL_TEXTURE_2D);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, magenta);
+    if (!wglMakeCurrent(dc, rc)) ExitProcess(112);
+    if (glGetError() != 0) extras_missing++;
+}
+
+static void draw_extras(void) {
+    const float s = 0.15f;
+    float x[5] = {0.05f, 0.23f, 0.41f, 0.59f, 0.77f};
+
+    /* Both targets at once, then each shown. */
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_two);
+    glViewport(0, 0, 8, 8);
+    square(p_targets, -1, -1, 2, 2);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width, height);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, target_a);
+    square(p_show, x[0], 0.75f, s, s);
+    glBindTexture(GL_TEXTURE_2D, target_b);
+    square(p_show, x[1], 0.75f, s, s);
+
+    /* The cube map by +X and by -Z. */
+    glBindTexture(GL_TEXTURE_CUBE_MAP, cube);
+    glUseProgram(p_cube);
+    glUniform3f(glGetUniformLocation(p_cube, "dir"), 1.0f, 0.1f, 0.1f);
+    square(p_cube, x[2], 0.75f, s, s);
+    glUniform3f(glGetUniformLocation(p_cube, "dir"), 0.1f, 0.0f, -1.0f);
+    square(p_cube, x[3], 0.75f, s, s);
+
+    glBindTexture(GL_TEXTURE_3D, volume);
+    square(p_volume, x[4], 0.75f, s, s);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, layers);
+    square(p_layers, x[0], 0.5f, s, s);
+    glBindTexture(GL_TEXTURE_2D, float_texture);
+    square(p_float, x[1], 0.5f, s, s);
+    glBindTexture(GL_TEXTURE_2D, int_texture);
+    square(p_integer, x[2], 0.5f, s, s);
+    glBindTexture(GL_TEXTURE_2D, shared_texture);
+    square(p_show, x[3], 0.5f, s, s);
+
+    /* A red square counted; one off the window counts nothing, and a
+     * white square drawn on condition of that is skipped. */
+    glUseProgram(p_solid);
+    glUniform4f(glGetUniformLocation(p_solid, "colour"), 1, 0, 0, 1);
+    glBeginQuery(GL_SAMPLES_PASSED, queries[0]);
+    square(p_solid, x[4], 0.5f, s, s);
+    glEndQuery(GL_SAMPLES_PASSED);
+    glBeginQuery(GL_SAMPLES_PASSED, queries[1]);
+    square(p_solid, 3.0f, 3.0f, s, s);
+    glEndQuery(GL_SAMPLES_PASSED);
+    unsigned counted = 0, hidden = 1;
+    glGetQueryObjectuiv(queries[0], GL_QUERY_RESULT, &counted);
+    glGetQueryObjectuiv(queries[1], GL_QUERY_RESULT, &hidden);
+    glUniform4f(glGetUniformLocation(p_solid, "colour"), 1, 1, 1, 1);
+    glBeginConditionalRender(queries[1], GL_QUERY_WAIT);
+    square(p_solid, x[4], 0.5f, s, s);
+    glEndConditionalRender();
+
+    /* The mip levels: a 4-pixel square shows 16 texels, level 2. */
+    float tw = 8.0f / width, th = 8.0f / height;
+    glBindTexture(GL_TEXTURE_2D, mipmapped);
+    square(p_show, x[0], 0.25f, tw, th);
+    glBindSampler(0, sampler);
+    square(p_show, x[1], 0.25f, tw, th);
+    glBindSampler(0, 0);
+    glUseProgram(0);
+
+    expect_square(x[0], 0.75f, s, s, 0xFFFF00); /* render target 0 */
+    expect_square(x[1], 0.75f, s, s, 0x00FFFF); /* render target 1 */
+    expect_square(x[2], 0.75f, s, s, 0xFF0000); /* cube +X */
+    expect_square(x[3], 0.75f, s, s, 0xFF00FF); /* cube -Z */
+    expect_square(x[4], 0.75f, s, s, 0x0000FF); /* 3D: the second slice */
+    expect_square(x[0], 0.5f, s, s, 0x00FF00);  /* array layer 1 */
+    expect_square(x[1], 0.5f, s, s, 0x804020);  /* float (2, 1, .5) / 4 */
+    expect_square(x[2], 0.5f, s, s, 0xC80000);  /* integer 200 */
+    expect_square(x[3], 0.5f, s, s, 0xFF00FF);  /* the shared context's texture */
+    expect_square(x[4], 0.5f, s, s, 0xFF0000);  /* skipped on condition */
+    expect_square(x[0], 0.25f, tw, th, 0xFF0000); /* its own filter: level 0 */
+    expect_square(x[1], 0.25f, tw, th, 0x0000FF); /* the sampler's: level 2 */
+    if (counted == 0 || hidden != 0) failed++;
+    failed += extras_missing;
+}
+
 static void draw(void) {
     RECT r;
     GetClientRect(window, &r);
@@ -113,6 +402,7 @@ static void draw(void) {
     expect(0.2f, -0.7f, 0x0000FF);   /* instance 0 */
     expect(0.7f, -0.7f, 0x0000FF);   /* instance 1 */
     expect(0.45f, -0.7f, 0x000000);  /* between them */
+    draw_extras();
     if (glGetError() != 0) failed++;
     SwapBuffers(dc);
 }
@@ -162,5 +452,6 @@ void start(void) {
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) ExitProcess(107);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    setup_extras(create, rc, attribs);
     run();
 }
