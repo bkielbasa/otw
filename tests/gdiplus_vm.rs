@@ -24,6 +24,14 @@ const WM_CLOSE: u32 = 0x0010;
 fn run(name: &'static str, exe: &'static [u8]) {
     let fonts = std::env::var_os("OTW_FONTS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
     std::env::set_var("OTW_FONT_DIRS", &fonts);
+    // The programs write and read files in C:\TEMP. Without a drive C: of
+    // its own that is ~/.otw/C/TEMP, which every other run on the machine
+    // (another checkout's tests, another job slot) shares (#180). Both
+    // tests of this process share this one: GDIP.EXE and GDIP32.EXE name
+    // their files apart.
+    let drive = std::env::temp_dir().join(format!("otw-gdiplus-{}", std::process::id()));
+    std::fs::create_dir_all(&drive).unwrap();
+    std::env::set_var("OTW_DRIVE_C", &drive);
     let session = Session::new();
     let load = move |shared: Rc<RefCell<SharedState>>| {
         let image = PeImage::parse(exe.to_vec()).map_err(|e| e.to_string())?;
