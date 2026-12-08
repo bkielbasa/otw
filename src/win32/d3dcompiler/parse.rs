@@ -513,6 +513,19 @@ impl<'a> Parser<'a> {
                 let mut vars = Vec::new();
                 while !self.eat("}") {
                     let modifiers = self.modifiers();
+                    // A struct defined among the constants (ANGLE's
+                    // SamplerMetadata), with or without members of it.
+                    if self.eat_word("struct") {
+                        let name = self.ident()?;
+                        self.types.push(name.clone());
+                        let fields = self.fields()?;
+                        out.push(External::Struct(name.clone(), fields));
+                        if !self.eat(";") {
+                            vars.extend(self.declarators(&modifiers, &TypeName::named(&name))?);
+                            self.expect(";")?;
+                        }
+                        continue;
+                    }
                     let ty = self.type_name()?;
                     vars.extend(self.declarators(&modifiers, &ty)?);
                     self.expect(";")?;

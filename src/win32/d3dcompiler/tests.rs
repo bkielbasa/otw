@@ -432,3 +432,50 @@ fn an_angle_style_vertex_shader() {
     let c = out("TEXCOORD", 0);
     near([c[0], c[1], c[2], 0.0], [0.25, 0.5, 0.75, 0.0]);
 }
+
+/// HLSL that ANGLE (Firefox's libGLESv2.dll) handed D3DCompile for
+/// scripts/guests/angle.c's two programs, kept by OTW_DUMP_HLSL.
+const ANGLE: &[(&str, &str, &str)] = &[
+    ("angle_color_vs", include_str!("testdata/angle_color_vs.hlsl"), "vs_5_0"),
+    ("angle_color_ps", include_str!("testdata/angle_color_ps.hlsl"), "ps_5_0"),
+    ("angle_texture_vs", include_str!("testdata/angle_texture_vs.hlsl"), "vs_5_0"),
+    ("angle_texture_ps", include_str!("testdata/angle_texture_ps.hlsl"), "ps_5_0"),
+];
+
+fn angle(name: &str) -> Shader {
+    let (_, source, target) = ANGLE.iter().find(|(n, ..)| *n == name).unwrap();
+    let defines = [("ANGLE_ENABLE_LOOP_FLATTEN".to_string(), "1".to_string())];
+    let code = compile(source, &defines, "main", target, 0).unwrap_or_else(|e| panic!("{name}: {e}"));
+    Shader::parse(&code).unwrap()
+}
+
+/// The register of the element with this semantic.
+fn element(elements: &[crate::win32::d3d11::dxbc::SignatureElement], name: &str, index: u32) -> usize {
+    elements.iter().find(|e| e.name.eq_ignore_ascii_case(name) && e.semantic_index == index).unwrap().register as usize
+}
+
+#[test]
+fn angles_shaders_compile_and_run() {
+    for (name, ..) in ANGLE {
+        let _ = angle(name);
+    }
+    // The coloured triangle's pixel shader: the varying, opaque.
+    let ps = angle("angle_color_ps");
+    let mut inv = Invocation::new(&ps);
+    inv.inputs[element(&ps.inputs, "TEXCOORD", 0)] = [0.1f32, 0.2, 0.3, 0.0].map(f32::to_bits);
+    execute(&ps, &mut inv, &Fake { constants: vec![], sampled: Cell::new(0) }).unwrap();
+    near(inv.outputs[element(&ps.outputs, "SV_TARGET", 0)].map(f32::from_bits), [0.1, 0.2, 0.3, 1.0]);
+
+    // The textured quad's: texture2D through gl_texture2D(samplerIndex,
+    // ...) on textures2D[0], times the tint, times the loop's sum (1).
+    // The struct declared in DriverConstants is laid out, not read.
+    let ps = angle("angle_texture_ps");
+    let mut inv = Invocation::new(&ps);
+    inv.inputs[element(&ps.inputs, "TEXCOORD", 0)] = [0.25f32, 0.75, 0.0, 0.0].map(f32::to_bits);
+    let tint = vec![[1.0f32, 0.5, 1.0, 2.0].map(f32::to_bits)];
+    let bindings = Fake { constants: vec![tint], sampled: Cell::new(0) };
+    execute(&ps, &mut inv, &bindings).unwrap();
+    assert_eq!(bindings.sampled.get(), 1);
+    // The fake texel: (u + texture, 2v + sampler, lod, 0.5).
+    near(inv.outputs[element(&ps.outputs, "SV_TARGET", 0)].map(f32::from_bits), [0.25, 0.75, 0.0, 1.0]);
+}
