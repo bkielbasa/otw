@@ -33,6 +33,63 @@ void main() {
  gl_Position = ProjectionMatrix * ZoomMatrix * ZRotMatrix * XRotMatrix * YRotMatrix * vec4(VertexPosition, 1.0);
 }";
 
+/// VLC 3.0.24's vertex shader for three planes (I420: the 1080p clip of
+/// #161 and #164).
+const VLC_VS3: &str = "#version 120
+varying vec2 TexCoord0;
+attribute vec4 MultiTexCoord0;
+varying vec2 TexCoord1;
+attribute vec4 MultiTexCoord1;
+varying vec2 TexCoord2;
+attribute vec4 MultiTexCoord2;
+attribute vec3 VertexPosition;
+uniform mat4 OrientationMatrix;
+uniform mat4 ProjectionMatrix;
+uniform mat4 XRotMatrix;
+uniform mat4 YRotMatrix;
+uniform mat4 ZRotMatrix;
+uniform mat4 ZoomMatrix;
+void main() {
+ TexCoord0 = vec4(OrientationMatrix * MultiTexCoord0).st;
+ TexCoord1 = vec4(OrientationMatrix * MultiTexCoord1).st;
+ TexCoord2 = vec4(OrientationMatrix * MultiTexCoord2).st;
+ gl_Position = ProjectionMatrix * ZoomMatrix * ZRotMatrix * XRotMatrix * YRotMatrix * vec4(VertexPosition, 1.0);
+}";
+
+/// VLC 3.0.24's fragment shader for I420: Y, U and V each a luminance
+/// texture, U and V at half size.
+const VLC_I420_FS: &str = "#version 120
+uniform sampler2D Texture0;
+varying vec2 TexCoord0;
+uniform sampler2D Texture1;
+varying vec2 TexCoord1;
+uniform sampler2D Texture2;
+varying vec2 TexCoord2;
+vec4 _main_0_0(vec4 color) {
+// pl_shader_color_map
+{
+}
+return color; }
+uniform vec4 Coefficients[4];
+uniform vec4 FillColor;
+void main(void) {
+ float val;vec4 colors;
+ colors = texture2D(Texture0, TexCoord0);
+ val = colors.x;
+ vec4 color0 = vec4(val, val, val, 1);
+ colors = texture2D(Texture1, TexCoord1);
+ val = colors.x;
+ vec4 color1 = vec4(val, val, val, 1);
+ colors = texture2D(Texture2, TexCoord2);
+ val = colors.x;
+ vec4 color2 = vec4(val, val, val, 1);
+ vec4 result = (color0 * Coefficients[0]) + Coefficients[3];
+ result = (color1 * Coefficients[1]) + result;
+ result = (color2 * Coefficients[2]) + result;
+ result = _main_0_0(result);
+ gl_FragColor = result * FillColor;
+}";
+
 /// VLC 3.0.24's fragment shader for NV12, as it compiled it on OTW.
 const VLC_NV12_FS: &str = "#version 120
 uniform sampler2D Texture0;
@@ -106,13 +163,32 @@ const BT709: [[f32; 4]; 4] = [
 /// A `w` x `h` window showing a `w` x `h` NV12 frame with VLC's shaders,
 /// through the interpreter when `interpret`.
 fn nv12_context(w: u32, h: u32, interpret: bool) -> Context {
+    yuv_context(w, h, interpret, false)
+}
+
+/// The same with an I420 frame (three planes).
+fn i420_context(w: u32, h: u32, interpret: bool) -> Context {
+    yuv_context(w, h, interpret, true)
+}
+
+fn yuv_context(w: u32, h: u32, interpret: bool, i420: bool) -> Context {
     let mut c = Context::new(w, h);
     c.interpret = interpret;
     // The Y plane (luminance), and the UV plane at half size (luminance
-    // and alpha: U in .x, V in .w), linear, as VLC sets them up.
+    // and alpha: U in .x, V in .w), linear, as VLC sets them up; or U and
+    // V planes at half size, each luminance.
     let y: Vec<u32> = (0..w * h).map(|i| (16 + (i * 37 % 220)) * 0x01_01_01 | 0xFF00_0000).collect();
     let uv: Vec<u32> = (0..(w / 2) * (h / 2)).map(|i| ((40 + i * 13 % 170) << 24) | (60 + i * 29 % 150) * 0x01_01_01).collect();
-    for (unit, name, (tw, th), texels) in [(0, 1, (w, h), y), (1, 2, (w / 2, h / 2), uv)] {
+    let mut planes = vec![(0, 1, (w, h), y)];
+    if i420 {
+        let u: Vec<u32> = (0..(w / 2) * (h / 2)).map(|i| (60 + i * 29 % 150) * 0x01_01_01 | 0xFF00_0000).collect();
+        let v: Vec<u32> = (0..(w / 2) * (h / 2)).map(|i| (40 + i * 13 % 170) * 0x01_01_01 | 0xFF00_0000).collect();
+        planes.push((1, 2, (w / 2, h / 2), u));
+        planes.push((2, 3, (w / 2, h / 2), v));
+    } else {
+        planes.push((1, 2, (w / 2, h / 2), uv));
+    }
+    for (unit, name, (tw, th), texels) in planes {
         c.command(Cmd::ActiveTexture(0x84C0 + unit));
         c.command(Cmd::BindTexture(name));
         c.command(Cmd::TexParameter(0x2801, [0x2601 as f32, 0.0, 0.0, 0.0])); // LINEAR
@@ -120,7 +196,7 @@ fn nv12_context(w: u32, h: u32, interpret: bool) -> Context {
         c.command(Cmd::TexImage(0, tw, th, texels));
     }
     c.command(Cmd::ActiveTexture(0x84C0));
-    let mut p = program(VLC_VS, VLC_NV12_FS);
+    let mut p = if i420 { program(VLC_VS3, VLC_I420_FS) } else { program(VLC_VS, VLC_NV12_FS) };
     for m in ["OrientationMatrix", "ProjectionMatrix", "XRotMatrix", "YRotMatrix", "ZRotMatrix", "ZoomMatrix"] {
         let at = p.uniform_location(m);
         assert!(p.set_matrix(at, 4, 4, 1, false, &IDENTITY_M), "{m}");
@@ -130,7 +206,7 @@ fn nv12_context(w: u32, h: u32, interpret: bool) -> Context {
     assert!(p.set_uniform(at, 4, 'f', 4, &bits));
     let at = p.uniform_location("FillColor");
     assert!(p.set_uniform(at, 4, 'f', 1, &[1.0f32.to_bits(); 4]));
-    for (sampler, unit) in [("Texture0", 0), ("Texture1", 1)] {
+    for (sampler, unit) in [("Texture0", 0), ("Texture1", 1), ("Texture2", 2)].into_iter().take(if i420 { 3 } else { 2 }) {
         let at = p.uniform_location(sampler);
         assert!(p.set_uniform(at, 1, 'i', 1, &[unit]));
     }
@@ -146,6 +222,8 @@ fn vlc_quad(c: &Context) -> Vec<ShadedVertex> {
     let p = c.objects.programs.get(&c.program).unwrap();
     let location = |name: &str| p.attrib_location(name) as usize;
     let (pos, t0, t1) = (location("VertexPosition"), location("MultiTexCoord0"), location("MultiTexCoord1"));
+    // The third plane's (I420), when the program has one.
+    let t2 = (p.attrib_location("MultiTexCoord2") >= 0).then(|| location("MultiTexCoord2"));
     [(-1.0f32, -1.0f32, 0.0f32, 0.0f32), (1.0, -1.0, 1.0, 0.0), (-1.0, 1.0, 0.0, 1.0), (1.0, 1.0, 1.0, 1.0)]
         .into_iter()
         .map(|(x, y, s, t)| {
@@ -153,6 +231,9 @@ fn vlc_quad(c: &Context) -> Vec<ShadedVertex> {
             generic[pos] = [x, y, 0.0, 1.0].map(f32::to_bits);
             generic[t0] = [s, t, 0.0, 1.0].map(f32::to_bits);
             generic[t1] = [s, t, 0.0, 1.0].map(f32::to_bits);
+            if let Some(t2) = t2 {
+                generic[t2] = [s, t, 0.0, 1.0].map(f32::to_bits);
+            }
             ShadedVertex { fixed: c.current, generic, id: 0, instance: 0 }
         })
         .collect()
@@ -162,8 +243,18 @@ fn vlc_quad(c: &Context) -> Vec<ShadedVertex> {
 /// contexts: whether the fast one went through the integer rectangle, and
 /// how many channels differ (none by more than 2).
 fn compare(w: u32, h: u32, setup: impl Fn(&mut Context), quad: impl Fn(&Context) -> Vec<ShadedVertex>) -> (bool, usize, Context) {
-    let mut fast = nv12_context(w, h, false);
-    let mut slow = nv12_context(w, h, true);
+    compare_with(nv12_context, w, h, setup, quad)
+}
+
+fn compare_with(
+    context: fn(u32, u32, bool) -> Context,
+    w: u32,
+    h: u32,
+    setup: impl Fn(&mut Context),
+    quad: impl Fn(&Context) -> Vec<ShadedVertex>,
+) -> (bool, usize, Context) {
+    let mut fast = context(w, h, false);
+    let mut slow = context(w, h, true);
     setup(&mut fast);
     setup(&mut slow);
     let q = quad(&fast);
@@ -190,6 +281,23 @@ fn vlcs_nv12_frame_is_the_same_through_the_integer_rectangle_and_the_interpreter
     assert!(differ < (w * h) as usize / 20, "{differ} channels differ");
     // And it is a picture: not one colour.
     assert!(fast.color.iter().any(|&p| p != fast.color[0]));
+}
+
+#[test]
+fn vlcs_i420_frame_is_the_same_through_the_integer_rectangle_and_the_interpreter() {
+    // Three planes, the chroma ones filtered at half size: their first
+    // and last pixels of a row read past the texture's edge (clamped),
+    // the rest directly; and taller than a band, so it is shaded in
+    // several (on several threads where there are).
+    let (w, h) = (48, 70);
+    let (rect, differ, fast) = compare_with(i420_context, w, h, |_| {}, vlc_quad);
+    assert!(rect, "drawn as a rectangle in integers");
+    assert!(differ < (w * h) as usize / 20, "{differ} channels differ");
+    assert!(fast.color.iter().any(|&p| p != fast.color[0]));
+    let (bands, _) = super::shading::rect::LAST_FILL.with(|f| f.get());
+    if crate::platform::parallel::threads() > 1 {
+        assert!(bands > 1, "{bands} bands");
+    }
 }
 
 #[test]
@@ -354,14 +462,21 @@ fn shader_input(p: &ProgramObject, name: &str) -> u32 {
 #[test]
 #[ignore = "a timing, for release builds"]
 fn a_1080p_frame_of_vlcs_shaders() {
-    for interpret in [true, false] {
-        let mut c = nv12_context(1920, 1080, interpret);
-        let quad = vlc_quad(&c);
-        let started = std::time::Instant::now();
-        for _ in 0..3 {
-            c.draw_program(GL_TRIANGLE_STRIP, &quad);
+    for (name, context) in [("NV12", nv12_context as fn(u32, u32, bool) -> Context), ("I420", i420_context)] {
+        for interpret in [true, false] {
+            let mut c = context(1920, 1080, interpret);
+            let quad = vlc_quad(&c);
+            let started = std::time::Instant::now();
+            for _ in 0..3 {
+                c.draw_program(GL_TRIANGLE_STRIP, &quad);
+            }
+            eprintln!(
+                "1920x1080 {name}, {}: {:?} a frame ({} threads)",
+                if interpret { "interpreted" } else { "integer rectangle" },
+                started.elapsed() / 3,
+                crate::platform::parallel::threads()
+            );
         }
-        eprintln!("1920x1080, {}: {:?} a frame", if interpret { "interpreted" } else { "integer rectangle" }, started.elapsed() / 3);
     }
 }
 
