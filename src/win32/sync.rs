@@ -264,10 +264,19 @@ pub fn nap_off_cpu<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ms
     if !memory.suspend_thread() {
         return false;
     }
-    let now = ctx.shared.borrow().ticks();
-    let wait = Wait { deadline: Some(now + ms as u64), timeout: ms, ..Wait::default() };
+    let wait = Wait { deadline: Some(deadline_after(ms)), timeout: ms, ..Wait::default() };
     ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
     true
+}
+
+/// The tick (`ApiContext::ticks`, whole milliseconds) by which `ms`
+/// milliseconds from now have passed in full: a wait that times out when
+/// the tick count reaches it lasted at least `ms`, as on Windows. The tick
+/// count drops the part of a millisecond already gone; counted from it
+/// (`ticks() + ms`), a wait made late in a millisecond ended up to 1 ms
+/// early (#221). So the count starts from the next whole millisecond.
+fn deadline_after(ms: u32) -> u64 {
+    crate::win32::clock::uptime_us().div_ceil(1000) + ms as u64
 }
 
 /// A handle to the process `pid` started (to wait for it).
@@ -1670,7 +1679,7 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
     wait.deadline = match previous {
         Some(previous) => previous.deadline,
         None if timeout == INFINITE => None,
-        None => Some(ctx.shared.borrow().ticks() + timeout as u64),
+        None => Some(deadline_after(timeout)),
     };
     let began = std::time::Instant::now();
     let mut reported = false;
@@ -3529,6 +3538,46 @@ mod tests {
         assert!(matches!(outcome, Outcome::Timeout));
         assert!(began.elapsed() >= std::time::Duration::from_millis(100));
         assert!(thread.1.get() <= unwoken_looks(100), "looked {} times in 100 ms", thread.1.get());
+    }
+
+    /// Spin until the clock is `from_us`..`from_us + 100` microseconds
+    /// into a millisecond.
+    fn into_a_millisecond(from_us: u64) {
+        while !(from_us..from_us + 100).contains(&(crate::win32::clock::uptime_us() % 1000)) {}
+    }
+
+    #[test]
+    fn a_deadline_counts_from_the_next_whole_millisecond() {
+        // The tick count drops the part of a millisecond already gone:
+        // `ticks() + ms` came up to 1 ms before `ms` had passed (#221).
+        for from in [0, 500, 900] {
+            into_a_millisecond(from);
+            let now = crate::win32::clock::uptime_us();
+            let deadline = deadline_after(100);
+            assert!(deadline * 1000 >= now + 100_000, "{from} us into a millisecond: deadline {deadline} ms, now {now} us");
+            assert!(deadline * 1000 < now + 102_000);
+        }
+    }
+
+    #[test]
+    fn a_wait_made_late_in_a_millisecond_lasts_its_whole_timeout() {
+        // A wait made 0.9 ms into a millisecond, its deadline counted from
+        // the tick count, timed out after 99.1 ms plus the parks' overshoot:
+        // the test above failed whenever other tests had started the clock
+        // and the wait began late in a millisecond (#221). Alone it began
+        // at the clock's start, 0 us in, and passed.
+        for from in [100, 500, 900] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = true;
+            ctx.shared.borrow_mut().pid = 0x7_5008;
+            let mut thread = on_desktop();
+            into_a_millisecond(from);
+            let began = std::time::Instant::now();
+            let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 30);
+            assert!(matches!(outcome, Outcome::Timeout));
+            let took = began.elapsed();
+            assert!(took >= std::time::Duration::from_millis(30), "{from} us into a millisecond: took {took:?}");
+        }
     }
 
     #[test]
