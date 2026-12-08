@@ -83,7 +83,10 @@ pub fn multisample_upload(texture: &mut Texture, target: u32, samples: u32, inte
     texture.upload(up);
     texture.samples = samples;
     texture.fixed_samples = fixed;
-    texture.sample_texels = vec![0; n * (samples as usize - 1)];
+    let more = samples as usize - 1;
+    texture.sample_texels = vec![0; n * more];
+    texture.sample_floats = texture.floats.is_some().then(|| vec![[0.0; 4]; n * more]);
+    texture.sample_depth = if super::objects::is_depth_format(internal) { vec![1.0; n * more] } else { Vec::new() };
     // texelFetch reads it as it is: no filtering, no mip levels.
     texture.min_filter = GL_NEAREST;
     texture.mag_filter = GL_NEAREST;
@@ -525,7 +528,7 @@ impl Texture {
         }
         // A 2D one has no layers (whatever the third coordinate holds).
         let layer = if self.target == GL_TEXTURE_2D_MULTISAMPLE_ARRAY { layer } else { 0 };
-        if sample == 0 || self.floats.is_some() {
+        if sample == 0 {
             return self.fetch(x, y, layer, 0);
         }
         let (w, h) = (self.width, self.height);
@@ -533,6 +536,13 @@ impl Texture {
             return None;
         }
         let at = (sample as usize - 1) * self.texels.len() + layer as usize * (w * h) as usize + (y as u32 * w + x as u32) as usize;
+        if self.depth.is_some() && !self.sample_depth.is_empty() {
+            let d = self.sample_depth.get(at)?.to_bits();
+            return Some([d, d, d, 1.0f32.to_bits()]);
+        }
+        if let Some(floats) = &self.sample_floats {
+            return Some(floats.get(at)?.map(f32::to_bits));
+        }
         Some(raster::unpack_argb(*self.sample_texels.get(at)?).map(f32::to_bits))
     }
 

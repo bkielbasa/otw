@@ -649,15 +649,42 @@ const PFD_SUPPORT_GDI: u32 = 0x10;
 const PFD_SUPPORT_OPENGL: u32 = 0x20;
 const PFD_DOUBLEBUFFER_DONTCARE: u32 = 0x4000_0000;
 
-/// The pixel formats: 1 double-buffered, 2 single-buffered; both 32-bit
-/// RGBA with a 24-bit depth and an 8-bit stencil buffer.
-const FORMATS: u32 = 2;
+/// The pixel formats: 1 double-buffered, 2 single-buffered, 3 and 4
+/// double-buffered with 4 and 2 samples a pixel (WGL_SAMPLES_ARB); all
+/// 32-bit RGBA with a 24-bit depth and an 8-bit stencil buffer.
+const FORMATS: u32 = 4;
+
+/// A pixel format's samples a pixel (1: not a multisample one).
+pub(super) fn format_samples(format: u32) -> u32 {
+    match format {
+        3 => 4,
+        4 => 2,
+        _ => 1,
+    }
+}
+
+/// wglChoosePixelFormatARB's formats for a request: double-buffered
+/// unless WGL_DOUBLE_BUFFER_ARB is false, with at least
+/// WGL_SAMPLE_BUFFERS_ARB sample buffers and WGL_SAMPLES_ARB samples
+/// (both minimums), the fewest samples first.
+pub(super) fn choose_formats(double: bool, sample_buffers: u32, samples: u32) -> Vec<u32> {
+    let mut formats: Vec<u32> = (1..=FORMATS)
+        .filter(|&f| (f != 2) == double)
+        .filter(|&f| {
+            let n = format_samples(f);
+            let buffers = u32::from(n > 1);
+            buffers >= sample_buffers && (n > 1 && n >= samples || n == 1 && samples <= 1)
+        })
+        .collect();
+    formats.sort_by_key(|&f| format_samples(f));
+    formats
+}
 
 fn describe(format: u32) -> [u8; 40] {
     let mut d = [0u8; 40];
     d[0..2].copy_from_slice(&40u16.to_le_bytes());
     d[2..4].copy_from_slice(&1u16.to_le_bytes());
-    let flags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | if format == 1 { PFD_DOUBLEBUFFER } else { PFD_SUPPORT_GDI };
+    let flags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | if format != 2 { PFD_DOUBLEBUFFER } else { PFD_SUPPORT_GDI };
     d[4..8].copy_from_slice(&flags.to_le_bytes());
     d[8] = 0; // PFD_TYPE_RGBA
     d[9] = 32;
@@ -793,7 +820,7 @@ pub const RENDERER: &str = "OTW software rasterizer";
 pub const VERSION: &str = "2.1.0 OTW";
 /// A context made with wglCreateContextAttribsARB for 3.x.
 pub const CORE_VERSION: &str = "3.3.0 OTW";
-pub const WGL_EXTENSIONS: &str = "WGL_EXT_swap_control WGL_ARB_extensions_string WGL_EXT_extensions_string WGL_ARB_create_context WGL_ARB_create_context_profile WGL_ARB_pixel_format";
+pub const WGL_EXTENSIONS: &str = "WGL_EXT_swap_control WGL_ARB_extensions_string WGL_EXT_extensions_string WGL_ARB_create_context WGL_ARB_create_context_profile WGL_ARB_pixel_format WGL_ARB_multisample";
 
 /// The extensions, one string.
 pub fn extensions() -> String {
@@ -936,26 +963,34 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
             u64::from(handle)
         }
         "wglChoosePixelFormatARB" => {
-            // Every request gets one of the two formats: double-buffered
-            // unless WGL_DOUBLE_BUFFER_ARB is false.
+            // By WGL_DOUBLE_BUFFER_ARB, WGL_SAMPLE_BUFFERS_ARB and
+            // WGL_SAMPLES_ARB (`choose_formats`); the rest every format
+            // has.
             let (attribs, max, out, count) = (a.u(1), a.u(3), a.u(4), a.u(5));
-            let mut double = true;
+            let (mut double, mut sample_buffers, mut samples) = (true, 0, 0);
             let mut at = attribs;
             while attribs != 0 {
                 let key = memory.read_u32(at).unwrap_or(0);
                 if key == 0 {
                     break;
                 }
-                if key == 0x2011 {
-                    double = memory.read_u32(at + 4).unwrap_or(1) != 0;
+                let value = memory.read_u32(at + 4).unwrap_or(0);
+                match key {
+                    0x2011 => double = value != 0,
+                    0x2041 => sample_buffers = value,
+                    0x2042 => samples = value,
+                    _ => {}
                 }
                 at += 8;
             }
-            if max > 0 && out != 0 {
-                let _ = memory.write_u32(out, if double { 1 } else { 2 });
+            let formats = choose_formats(double, sample_buffers, samples);
+            if out != 0 {
+                for (i, &f) in formats.iter().take(max as usize).enumerate() {
+                    let _ = memory.write_u32(out + 4 * i as u32, f);
+                }
             }
             if count != 0 {
-                let _ = memory.write_u32(count, 1);
+                let _ = memory.write_u32(count, formats.len().min(max as usize) as u32);
             }
             1
         }
@@ -1093,7 +1128,9 @@ fn create_context(ctx: &ApiContext, hdc: u32) -> u32 {
         single_buffered: format == 2,
         ..Client::default()
     };
-    state.contexts.insert(handle, (Context::new(w, h), client));
+    let mut context = Context::new(w, h);
+    context.set_window_samples(format_samples(format));
+    state.contexts.insert(handle, (context, client));
     handle
 }
 
@@ -1102,7 +1139,7 @@ fn pixel_format_attrib(format: u32, key: u32) -> u32 {
     match key {
         0x2000 => FORMATS,                // WGL_NUMBER_PIXEL_FORMATS_ARB
         0x2001 | 0x2010 | 0x2003 => 1,    // DRAW_TO_WINDOW, SUPPORT_OPENGL, ACCELERATION below
-        0x2011 => u32::from(format == 1), // WGL_DOUBLE_BUFFER_ARB
+        0x2011 => u32::from(format != 2), // WGL_DOUBLE_BUFFER_ARB
         0x2013 => 0x202B,                 // WGL_PIXEL_TYPE_ARB: TYPE_RGBA
         0x2014 => 32,                     // WGL_COLOR_BITS_ARB
         0x2015 | 0x2017 | 0x2019 | 0x201B => 8, // RED/GREEN/BLUE/ALPHA_BITS
@@ -1114,7 +1151,8 @@ fn pixel_format_attrib(format: u32, key: u32) -> u32 {
         0x2023 => 8,                      // WGL_STENCIL_BITS_ARB
         0x2008 => 0x2027,                 // WGL_ACCELERATION_ARB: FULL
         0x2007 => 0x2028,                 // WGL_SWAP_METHOD_ARB: EXCHANGE
-        0x2042 | 0x2041 => 0,             // SAMPLES, SAMPLE_BUFFERS
+        0x2041 => u32::from(format_samples(format) > 1), // WGL_SAMPLE_BUFFERS_ARB
+        0x2042 => format_samples(format) * u32::from(format_samples(format) > 1), // WGL_SAMPLES_ARB
         _ => 0,
     }
 }
@@ -1125,7 +1163,7 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
     // The framebuffer is lent to the window's DC, not copied (8 MB a
     // 1080p frame, #164): taken out of the context and put back. The
     // process's lock is held all along, so no draw can start meanwhile.
-    let (handle, width, height, color) = {
+    let (handle, width, height, color, lent) = {
         let mut shared = ctx.shared.borrow_mut();
         let state = &mut shared.opengl;
         // The context current on this thread, or else one current on
@@ -1133,16 +1171,21 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
         let handle = state.current.get(&thread).map(|c| c.0).or_else(|| state.current.values().find(|c| c.1 == hdc).map(|c| c.0));
         let Some(handle) = handle else { return false };
         let Some((context, _)) = state.contexts.get_mut(&handle) else { return false };
-        let (width, height, color) = match &mut context.window_framebuffer {
-            Some((w, h, color, _)) => (*w, *h, color),
-            None => (context.width, context.height, &mut context.color),
+        let Context { window_framebuffer, window_samples_kept, sample_buffers, width, height, color: own, .. } = context;
+        let (width, height, color, samples) = match window_framebuffer {
+            Some((w, h, color, _)) => (*w, *h, color, window_samples_kept),
+            None => (*width, *height, own, sample_buffers),
         };
         // Another thread's draw has the framebuffer (`Pass`): nothing to
         // show yet.
         if color.len() != (width * height) as usize || color.is_empty() {
             return false;
         }
-        (handle, width, height, core::mem::take(color))
+        // A multisample window shows its samples resolved (a copy).
+        match samples.as_deref() {
+            Some(samples) => (handle, width, height, super::framebuffer::resolve(color, samples), false),
+            None => (handle, width, height, core::mem::take(color), true),
+        }
     };
     let drawn = crate::win32::gdi::draw_frame(ctx, memory, hdc, width as i32, height as i32, &color);
     let mut shared = ctx.shared.borrow_mut();
@@ -1153,7 +1196,7 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
             None if (context.width, context.height) == (width, height) => Some(&mut context.color),
             None => None,
         };
-        if let Some(slot) = slot.filter(|s| s.is_empty()) {
+        if let Some(slot) = slot.filter(|s| lent && s.is_empty()) {
             *slot = color;
         }
         if let Some((w, h)) = size {
@@ -1839,8 +1882,10 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 let extra = core::mem::take(&mut c.extra_color);
                 let floats = c.color_floats.take();
                 let samples = c.sample_buffers.take();
+                let window_samples = c.window_samples_kept.take();
                 let saved = c.clone();
                 c.sample_buffers = samples;
+                c.window_samples_kept = window_samples;
                 c.stencil = stencil;
                 c.window_stencil = window_stencil;
                 c.accum = accum;
@@ -1881,6 +1926,8 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                     c.tex_env_color = saved.tex_env_color;
                     c.lights = saved.lights;
                     c.material = saved.material;
+                    c.back_material = saved.back_material;
+                    c.light_two_side = saved.light_two_side;
                     c.light_model_ambient = saved.light_model_ambient;
                     c.color_material = saved.color_material;
                     c.clear_color = saved.clear_color;

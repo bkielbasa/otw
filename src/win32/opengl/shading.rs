@@ -512,6 +512,8 @@ impl Context {
         let mut extras = self.fixed_extras(&fixed);
         if linked.vertex.is_some() {
             extras.distances = distances;
+            // The shader's values: no back colour among them.
+            extras.two_side = false;
         }
         self.begin_pass(mode, transformed, sizes, setup, program, extras)
     }

@@ -202,6 +202,7 @@ pub const EXTENSIONS: &[&str] = &[
     "GL_EXT_vertex_array",
     "GL_ARB_texture_mirrored_repeat",
     "GL_SGIS_generate_mipmap",
+    "GL_ARB_multisample",
 ];
 
 fn x64(ctx: &ApiContext) -> bool {
@@ -1309,12 +1310,29 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                     });
                 }
                 ("glClearBufferfv", 0x1801) | ("glClearBufferfi", _) => {
+                    // GL_DEPTH, or GL_DEPTH_STENCIL's depth and stencil.
                     let d = if name == "glClearBufferfi" { a.f(2) } else { read_floats(memory, a.u(2), 1)[0] };
+                    let stencil = (name == "glClearBufferfi").then(|| a.u(3));
                     cur(ctx, thread, |c, _| {
-                        let saved = c.clear_depth;
+                        let saved = (c.clear_depth, c.clear_stencil);
                         c.command(Cmd::ClearDepth(d));
-                        c.command(Cmd::Clear(gl::GL_DEPTH_BUFFER_BIT));
-                        c.clear_depth = saved;
+                        let mut mask = gl::GL_DEPTH_BUFFER_BIT;
+                        if let Some(s) = stencil {
+                            c.command(Cmd::ClearStencil(s));
+                            mask |= gl::GL_STENCIL_BUFFER_BIT;
+                        }
+                        c.command(Cmd::Clear(mask));
+                        (c.clear_depth, c.clear_stencil) = saved;
+                    });
+                }
+                ("glClearBufferiv", 0x1802) => {
+                    // GL_STENCIL.
+                    let s = memory.read_u32(a.u(2)).unwrap_or(0);
+                    cur(ctx, thread, |c, _| {
+                        let saved = c.clear_stencil;
+                        c.command(Cmd::ClearStencil(s));
+                        c.command(Cmd::Clear(gl::GL_STENCIL_BUFFER_BIT));
+                        c.clear_stencil = saved;
                     });
                 }
                 _ => {}

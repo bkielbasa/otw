@@ -27,6 +27,13 @@ use crate::win32::raster::Vertex;
 pub const MAX_CLIP_PLANES: usize = 8;
 /// GL_CLIP_PLANE0 (GL_CLIP_DISTANCE0): the planes are 0x3000-0x3007.
 pub const GL_CLIP_PLANE0: u32 = 0x3000;
+/// glPolygonOffset's switches, by what the polygon is drawn as.
+pub const GL_POLYGON_OFFSET_POINT: u32 = 0x2A01;
+pub const GL_POLYGON_OFFSET_LINE: u32 = 0x2A02;
+pub const GL_POLYGON_OFFSET_FILL: u32 = 0x8037;
+/// The smallest depth difference told apart (glPolygonOffset's unit):
+/// that of a 24-bit depth buffer.
+pub const DEPTH_RESOLUTION: f32 = 16_777_216.0;
 
 /// A vertex being clipped: its clip position, the values interpolated
 /// across it, its distances to the user clip planes, its edge flag (the
@@ -202,12 +209,16 @@ pub fn area(polygon: &[ClipVertex]) -> f32 {
 
 /// The per-vertex data a draw's primitives are clipped and outlined by,
 /// next to its transformed vertices: the user planes enabled, each
-/// vertex's distances to them, and edge flags (empty: all on).
+/// vertex's distances to them, and edge flags (empty: all on); and
+/// whether the fixed function's two-sided lighting left each vertex's
+/// back colour as its last four values (a back-facing polygon is
+/// coloured by them).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extras {
     pub planes: u8,
     pub distances: Vec<[f32; MAX_CLIP_PLANES]>,
     pub edges: Vec<bool>,
+    pub two_side: bool,
 }
 
 impl Extras {
@@ -239,6 +250,36 @@ impl Context {
         self.clip_planes[i] = core::array::from_fn(|column| (0..4).map(|row| p[row] * inverse[column * 4 + row]).sum());
     }
 
+    /// A clipped polygon's steepest window depth slope, the m of
+    /// glPolygonOffset: max(|dz/dx|, |dz/dy|) of its plane in window
+    /// coordinates (Newell's normal, so any polygon of three or more
+    /// corners); 0 for one seen edge-on.
+    pub fn depth_slope(&self, polygon: &[ClipVertex]) -> f32 {
+        let [vx, vy, vw, vh] = self.viewport;
+        let (near, far) = self.depth_range;
+        let window = |v: &ClipVertex| -> [f64; 3] {
+            let w = if v.clip[3] != 0.0 { v.clip[3] } else { 1.0 };
+            let ndc = [v.clip[0] / w, v.clip[1] / w, v.clip[2] / w].map(f64::from);
+            [
+                f64::from(vx) + (ndc[0] + 1.0) * 0.5 * f64::from(vw),
+                f64::from(vy) + (ndc[1] + 1.0) * 0.5 * f64::from(vh),
+                f64::from(near) + (ndc[2] + 1.0) * 0.5 * f64::from(far - near),
+            ]
+        };
+        let points: Vec<[f64; 3]> = polygon.iter().map(window).collect();
+        let mut normal = [0.0f64; 3];
+        for i in 0..points.len() {
+            let (a, b) = (points[i], points[(i + 1) % points.len()]);
+            normal[0] += (a[1] - b[1]) * (a[2] + b[2]);
+            normal[1] += (a[2] - b[2]) * (a[0] + b[0]);
+            normal[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        if normal[2].abs() < 1e-12 {
+            return 0.0;
+        }
+        (normal[0] / normal[2]).abs().max((normal[1] / normal[2]).abs()) as f32
+    }
+
     /// The distances of a vertex at eye position `eye` to the enabled
     /// user planes (`planes` the mask).
     pub fn eye_distances(&self, planes: u8, eye: [f32; 4]) -> [f32; MAX_CLIP_PLANES] {
@@ -262,6 +303,11 @@ pub struct Assembled {
     pub lines: Vec<(usize, usize)>,
     /// (a, b, c, provoking), as `Context::begin_pass` has them.
     pub triangles: Vec<(usize, usize, usize, usize)>,
+    /// Each point's and line's window depth offset and facing (a
+    /// polygon's vertex or edge: its polygon offset, GL_POLYGON_OFFSET_
+    /// POINT or _LINE, and its facing; else none, and front).
+    pub point_info: Vec<(f32, bool)>,
+    pub line_info: Vec<(f32, bool)>,
 }
 
 impl Assembled {
@@ -307,6 +353,7 @@ impl Context {
             if v.inside(user) {
                 let at = out.push(&v);
                 out.points.push(at);
+                out.point_info.push((0.0, true));
             }
         }
         for &(a, b, _) in &prims.lines {
@@ -316,9 +363,27 @@ impl Context {
             if let Some((p, q)) = clip_line(&first, &corner(b), user) {
                 let (p, q) = (out.push(&p), out.push(&q));
                 out.lines.push((p, q));
+                out.line_info.push((0.0, true));
             }
         }
         let cull = self.is_enabled(GL_CULL_FACE);
+        // Two-sided lighting: the back colour (the last four values)
+        // is flat where the colour is.
+        let back_flat: Vec<bool>;
+        let flat = match transformed.first().filter(|_| extras.two_side) {
+            Some(v) if v.values.len() >= 8 => {
+                let at = v.values.len() - 4;
+                let mut f = flat.to_vec();
+                f.resize(v.values.len(), false);
+                for i in 0..4 {
+                    f[at + i] = flat.get(i).copied().unwrap_or(false);
+                }
+                back_flat = f;
+                &back_flat[..]
+            }
+            _ => flat,
+        };
+        let units = self.polygon_offset.1 / DEPTH_RESOLUTION;
         for (polygon, provoking) in &prims.polygons {
             let corners: Vec<ClipVertex> = polygon
                 .iter()
@@ -328,7 +393,7 @@ impl Context {
                     v
                 })
                 .collect();
-            let clipped = clip_polygon(&corners, all);
+            let mut clipped = clip_polygon(&corners, all);
             if clipped.len() < 3 {
                 continue;
             }
@@ -343,11 +408,30 @@ impl Context {
                     continue;
                 }
             }
-            match polygon_mode(self.polygon_mode, front) {
+            if extras.two_side && !front {
+                for v in clipped.iter_mut() {
+                    let n = v.values.len();
+                    if n >= 8 {
+                        let back: [f32; 4] = core::array::from_fn(|i| v.values[n - 4 + i]);
+                        v.values[..4].copy_from_slice(&back);
+                    }
+                }
+            }
+            let mode = polygon_mode(self.polygon_mode, front);
+            // glPolygonOffset for the polygon drawn as points or lines
+            // (filled ones: the rasterizer's, a triangle at a time).
+            let offset_on = match mode {
+                GL_POINT => self.is_enabled(GL_POLYGON_OFFSET_POINT),
+                GL_LINE => self.is_enabled(GL_POLYGON_OFFSET_LINE),
+                _ => false,
+            };
+            let offset = if offset_on { self.polygon_offset.0 * self.depth_slope(&clipped) + units } else { 0.0 };
+            match mode {
                 GL_POINT => {
                     for v in clipped.iter().filter(|v| v.edge) {
                         let at = out.push(v);
                         out.points.push(at);
+                        out.point_info.push((offset, front));
                     }
                 }
                 GL_LINE => {
@@ -355,6 +439,7 @@ impl Context {
                         if clipped[i].edge {
                             let (p, q) = (out.push(&clipped[i]), out.push(&clipped[(i + 1) % clipped.len()]));
                             out.lines.push((p, q));
+                            out.line_info.push((offset, front));
                         }
                     }
                 }

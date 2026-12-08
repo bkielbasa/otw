@@ -94,6 +94,11 @@ pub struct Setup {
     /// Samples a pixel: 1 at its centre, 2 or 4 at the standard
     /// positions (`sample_positions`), each covered or not on its own.
     pub samples: u32,
+    /// Added to each triangle's window depth: `depth_bias`, and
+    /// `slope_bias` times its steepest depth slope (OpenGL's polygon
+    /// offset: units times the depth's resolution, and the factor).
+    pub depth_bias: f32,
+    pub slope_bias: f32,
 }
 
 impl Setup {
@@ -109,6 +114,8 @@ impl Setup {
             linear: Vec::new(),
             wireframe: false,
             samples: 1,
+            depth_bias: 0.0,
+            slope_bias: 0.0,
         }
     }
 }
@@ -263,7 +270,10 @@ pub fn triangle(setup: &Setup, vertices: [&Vertex; 3], provoking: usize, fragmen
     let inside = vertices.iter().all(|v| plane_distances(setup.convention, &v.position).iter().all(|&d| d >= 0.0));
     let flat_values: Vec<f32> = vertices[provoking.min(2)].values.clone();
     if inside {
-        let screen = vertices.map(|v| to_screen(setup, v.position));
+        let mut screen = vertices.map(|v| to_screen(setup, v.position));
+        if setup.depth_bias != 0.0 || setup.slope_bias != 0.0 {
+            offset_screen(setup, &mut screen);
+        }
         let values = vertices.map(|v| v.values.as_slice());
         raster_triangle(setup, screen, values, &flat_values, fragment);
         return;
@@ -272,7 +282,10 @@ pub fn triangle(setup: &Setup, vertices: [&Vertex; 3], provoking: usize, fragmen
     if polygon.len() < 3 {
         return;
     }
-    let screen: Vec<Screen> = polygon.iter().map(|v| to_screen(setup, v.position)).collect();
+    let mut screen: Vec<Screen> = polygon.iter().map(|v| to_screen(setup, v.position)).collect();
+    if setup.depth_bias != 0.0 || setup.slope_bias != 0.0 {
+        offset_screen(setup, &mut screen);
+    }
     for i in 1..polygon.len() - 1 {
         raster_triangle(
             setup,
@@ -428,8 +441,39 @@ fn raster_triangle(setup: &Setup, s: [Screen; 3], values: [&[f32]; 3], flat_valu
     }
 }
 
+/// Polygon offset: the corners moved by `depth_bias`, and
+/// `slope_bias` times the steeper of the depth's slopes on the screen
+/// (max(|dz/dx|, |dz/dy|)) of the plane through them, all of a
+/// polygon's triangles the same. Done here, before `raster_triangle`,
+/// so that its loops stay as they compiled before.
+#[cold]
+#[inline(never)]
+fn offset_screen(setup: &Setup, s: &mut [Screen]) {
+    let mut bias = setup.depth_bias;
+    if setup.slope_bias != 0.0 {
+        let slope = (2..s.len())
+            .find_map(|i| {
+                let (ax, ay, az) = (s[i - 1].x - s[0].x, s[i - 1].y - s[0].y, s[i - 1].z - s[0].z);
+                let (bx, by, bz) = (s[i].x - s[0].x, s[i].y - s[0].y, s[i].z - s[0].z);
+                let area = ax * by - ay * bx;
+                (area.abs() > 1e-6).then(|| ((az * by - bz * ay) / area).abs().max(((bz * ax - az * bx) / area).abs()))
+            })
+            .unwrap_or(0.0);
+        bias += setup.slope_bias * slope;
+    }
+    for corner in s.iter_mut() {
+        corner.z += bias;
+    }
+}
+
 /// Draw a line from `a` to `b` (one pixel wide).
 pub fn line(setup: &Setup, a: &Vertex, b: &Vertex, provoking: usize, fragment: &mut dyn FnMut(&Fragment)) {
+    line_facing(setup, a, b, provoking, true, fragment);
+}
+
+/// `line`, its fragments facing as `front` says (an edge of a polygon
+/// drawn as lines faces as the polygon does).
+pub fn line_facing(setup: &Setup, a: &Vertex, b: &Vertex, provoking: usize, front: bool, fragment: &mut dyn FnMut(&Fragment)) {
     let flat_values = if provoking == 0 { a.values.clone() } else { b.values.clone() };
     // Clip the segment.
     let (da, db) = (plane_distances(setup.convention, &a.position), plane_distances(setup.convention, &b.position));
@@ -450,7 +494,7 @@ pub fn line(setup: &Setup, a: &Vertex, b: &Vertex, provoking: usize, fragment: &
     }
     let (a, b) = (lerp_vertex(a, b, t0), lerp_vertex(a, b, t1));
     let (sa, sb) = (to_screen(setup, a.position), to_screen(setup, b.position));
-    raster_line(setup, sa, sb, &a.values, &b.values, &flat_values, true, fragment);
+    raster_line(setup, sa, sb, &a.values, &b.values, &flat_values, front, fragment);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -495,6 +539,12 @@ fn raster_line(
 
 /// Draw a point `size` pixels wide.
 pub fn point(setup: &Setup, v: &Vertex, size: f32, fragment: &mut dyn FnMut(&Fragment)) {
+    point_facing(setup, v, size, true, fragment);
+}
+
+/// `point`, its fragments facing as `front` says (a vertex of a
+/// polygon drawn as points faces as the polygon does).
+pub fn point_facing(setup: &Setup, v: &Vertex, size: f32, front: bool, fragment: &mut dyn FnMut(&Fragment)) {
     if plane_distances(setup.convention, &v.position).iter().any(|&d| d < 0.0) {
         return;
     }
@@ -505,7 +555,7 @@ pub fn point(setup: &Setup, v: &Vertex, size: f32, fragment: &mut dyn FnMut(&Fra
     let area = Rect::new(x0, y0, x1, y1).intersect(&setup.clip);
     for y in area.y0..area.y1 {
         for x in area.x0..area.x1 {
-            fragment(&Fragment { x, y, z: s.z, inv_w: s.inv_w, front: true, values: &v.values, mask: ALL_SAMPLES, dz: [0.0; 2] });
+            fragment(&Fragment { x, y, z: s.z, inv_w: s.inv_w, front, values: &v.values, mask: ALL_SAMPLES, dz: [0.0; 2] });
         }
     }
 }

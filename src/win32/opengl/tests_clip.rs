@@ -411,3 +411,231 @@ fn outlines_keep_their_colour() {
     }
     assert!(!(2..=5).any(|y| (2..=5).any(|x| c.read(x, y).is_some_and(|p| p[1] > 0.5))));
 }
+
+// Polygon offset and facing of polygons drawn as lines and points
+// (#211).
+
+const OFFSET_FILL: u32 = 0x8037;
+const OFFSET_LINE: u32 = 0x2A02;
+const OFFSET_POINT: u32 = 0x2A01;
+const ALWAYS: u32 = 0x0207;
+
+/// Depth written everywhere (the test always passes).
+fn depth_context(w: u32, h: u32) -> Context {
+    let mut c = context(w, h);
+    c.command(Cmd::Enable(GL_DEPTH_TEST, true));
+    c.command(Cmd::DepthFunc(ALWAYS));
+    c
+}
+
+/// The window depth at (x, y) from the bottom left.
+fn depth_at(c: &Context, x: i32, y: i32) -> f32 {
+    c.read_depth(x, y).unwrap()
+}
+
+/// A quad over [1.5, 6.5] x [1.5, 6.5] whose object z is `slope` times x (the
+/// window depth then falls by slope / 20 a pixel to the right).
+fn tilted_quad(c: &mut Context, slope: f32) {
+    c.command(Cmd::Color(WHITE));
+    c.command(Cmd::Begin(GL_QUADS));
+    for (x, y) in [(1.5, 1.5), (6.5, 1.5), (6.5, 6.5), (1.5, 6.5)] {
+        c.command(Cmd::Vertex([x, y, slope * x, 1.0]));
+    }
+    c.command(Cmd::End);
+}
+
+#[test]
+fn the_slope_factor_offsets_a_filled_polygon_by_its_depth_slope() {
+    // Without an offset, then with factor 1: m = 1/20 (depth falls by
+    // 0.05 a pixel), so every pixel is 0.05 deeper.
+    let mut plain = depth_context(8, 8);
+    tilted_quad(&mut plain, 1.0);
+    let mut c = depth_context(8, 8);
+    c.command(Cmd::Enable(OFFSET_FILL, true));
+    c.command(Cmd::PolygonOffset(1.0, 0.0));
+    tilted_quad(&mut c, 1.0);
+    for (x, y) in [(2, 2), (4, 5), (5, 3)] {
+        let d = depth_at(&c, x, y) - depth_at(&plain, x, y);
+        assert!((d - 0.05).abs() < 1e-4, "({x}, {y}): {d}");
+    }
+    // Factor and units together; a negative factor pulls forward.
+    let mut c = depth_context(8, 8);
+    c.command(Cmd::Enable(OFFSET_FILL, true));
+    c.command(Cmd::PolygonOffset(-2.0, 1000.0));
+    tilted_quad(&mut c, 1.0);
+    let d = depth_at(&c, 4, 4) - depth_at(&plain, 4, 4);
+    assert!((d - (-0.1 + 1000.0 / 16_777_216.0)).abs() < 1e-4, "{d}");
+}
+
+#[test]
+fn a_flat_polygon_has_no_slope_to_offset_by() {
+    let mut c = depth_context(8, 8);
+    c.command(Cmd::Enable(OFFSET_FILL, true));
+    c.command(Cmd::PolygonOffset(5.0, 0.0));
+    tilted_quad(&mut c, 0.0);
+    assert!((depth_at(&c, 4, 4) - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn polygons_drawn_as_lines_take_the_line_offset() {
+    // The outline only: GL_POLYGON_OFFSET_FILL leaves it alone,
+    // GL_POLYGON_OFFSET_LINE moves it.
+    let draw = |c: &mut Context, cap: u32| {
+        c.command(Cmd::PolygonMode(GL_FRONT_AND_BACK, GL_LINE));
+        c.command(Cmd::Enable(cap, true));
+        c.command(Cmd::PolygonOffset(0.0, -1000.0));
+        tilted_quad(c, 0.0);
+    };
+    let mut fill = depth_context(8, 8);
+    draw(&mut fill, OFFSET_FILL);
+    assert!(fill.read_depth(3, 1).is_some_and(|d| d < 1.0), "the bottom edge drawn");
+    assert_eq!(depth_at(&fill, 3, 1), 0.5);
+    let mut line = depth_context(8, 8);
+    draw(&mut line, OFFSET_LINE);
+    assert!((depth_at(&line, 3, 1) - (0.5 - 1000.0 / 16_777_216.0)).abs() < 1e-7, "{}", depth_at(&line, 3, 1));
+    // The interior is not drawn, offset or not.
+    assert!(!lit(&line, 4, 4));
+    // The slope of the polygon, not of the line: a tilted outline's
+    // bottom edge (along x) is offset by the quad's m.
+    let mut plain = depth_context(8, 8);
+    plain.command(Cmd::PolygonMode(GL_FRONT_AND_BACK, GL_LINE));
+    tilted_quad(&mut plain, 1.0);
+    let mut c = depth_context(8, 8);
+    c.command(Cmd::PolygonMode(GL_FRONT_AND_BACK, GL_LINE));
+    c.command(Cmd::Enable(OFFSET_LINE, true));
+    c.command(Cmd::PolygonOffset(1.0, 0.0));
+    tilted_quad(&mut c, 1.0);
+    // The left edge (along y, where the line itself is flat in depth).
+    let d = depth_at(&c, 1, 4) - depth_at(&plain, 1, 4);
+    assert!((d - 0.05).abs() < 1e-4, "{d}");
+}
+
+#[test]
+fn polygons_drawn_as_points_take_the_point_offset() {
+    let mut c = depth_context(8, 8);
+    c.command(Cmd::PolygonMode(GL_FRONT_AND_BACK, GL_POINT));
+    c.command(Cmd::Enable(OFFSET_LINE, true));
+    c.command(Cmd::PolygonOffset(0.0, -1000.0));
+    tilted_quad(&mut c, 0.0);
+    assert_eq!(depth_at(&c, 1, 1), 0.5, "the line offset is not the point one");
+    let mut c = depth_context(8, 8);
+    c.command(Cmd::PolygonMode(GL_FRONT_AND_BACK, GL_POINT));
+    c.command(Cmd::Enable(OFFSET_POINT, true));
+    c.command(Cmd::PolygonOffset(0.0, -1000.0));
+    tilted_quad(&mut c, 0.0);
+    assert!(lit(&c, 1, 1));
+    assert!((depth_at(&c, 1, 1) - (0.5 - 1000.0 / 16_777_216.0)).abs() < 1e-7);
+}
+
+#[test]
+fn an_offset_outline_shows_over_its_own_filled_polygon() {
+    // The hidden-line drawing: the model filled, then its outline in a
+    // colour of its own pulled forward, the depth test GL_LESS.
+    let mut c = context(8, 8);
+    c.command(Cmd::Enable(GL_DEPTH_TEST, true));
+    c.command(Cmd::Clear(GL_DEPTH_BUFFER_BIT));
+    tilted_quad(&mut c, 0.5);
+    c.command(Cmd::PolygonMode(GL_FRONT_AND_BACK, GL_LINE));
+    c.command(Cmd::Enable(OFFSET_LINE, true));
+    c.command(Cmd::PolygonOffset(-1.0, -1.0));
+    c.command(Cmd::Color([0.0, 1.0, 0.0, 1.0]));
+    c.command(Cmd::Begin(GL_QUADS));
+    for (x, y) in [(1.5, 1.5), (6.5, 1.5), (6.5, 6.5), (1.5, 6.5)] {
+        c.command(Cmd::Vertex([x, y, 0.5 * x, 1.0]));
+    }
+    c.command(Cmd::End);
+    let green = |x: i32, y: i32| c.read(x, y).is_some_and(|p| p[1] > 0.5 && p[0] < 0.5);
+    let outline = [(3, 1), (4, 1), (5, 1), (1, 3), (1, 4), (6, 4)];
+    assert!(outline.iter().all(|&(x, y)| green(x, y)), "{:?}", outline.iter().filter(|&&(x, y)| !green(x, y)).collect::<Vec<_>>());
+    assert!(!green(4, 4), "the inside stays the filled colour");
+}
+
+/// A quad over [1.5, 6.5] x [1.5, 6.5], counter-clockwise (front) or clockwise
+/// (back).
+fn facing_quad(c: &mut Context, front: bool) {
+    let mut corners = vec![(1.5, 1.5), (6.5, 1.5), (6.5, 6.5), (1.5, 6.5)];
+    if !front {
+        corners.reverse();
+    }
+    c.command(Cmd::Begin(GL_QUADS));
+    for (x, y) in corners {
+        c.command(Cmd::Vertex([x, y, 0.0, 1.0]));
+    }
+    c.command(Cmd::End);
+}
+
+fn color_at(c: &Context, x: i32, y: i32) -> [u8; 3] {
+    let p = c.read(x, y).unwrap();
+    [p[0], p[1], p[2]].map(|v| (v * 255.0 + 0.5) as u8)
+}
+
+#[test]
+fn outlines_and_vertices_face_as_their_polygon_in_a_shader() {
+    for mode in [GL_LINE, GL_POINT] {
+        for front in [true, false] {
+            let mut c = context(8, 8);
+            use_program(&mut c, "void main() { gl_Position = ftransform(); }", "void main() { gl_FragColor = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); }");
+            c.command(Cmd::PolygonMode(GL_FRONT_AND_BACK, mode));
+            facing_quad(&mut c, front);
+            let want = if front { [0, 255, 0] } else { [255, 0, 0] };
+            let (x, y) = if mode == GL_POINT { (1, 1) } else { (3, 1) };
+            assert_eq!(color_at(&c, x, y), want, "mode {mode:x}, front {front}");
+        }
+    }
+}
+
+/// Lighting with no light on: a vertex's colour is its material's
+/// emission (plus the scene's ambient times the material's).
+fn two_sided(c: &mut Context, two_side: bool) {
+    c.command(Cmd::Enable(GL_LIGHTING, true));
+    c.command(Cmd::LightModel(GL_LIGHT_MODEL_AMBIENT, [0.0; 4]));
+    c.command(Cmd::LightModel(GL_LIGHT_MODEL_TWO_SIDE, [f32::from(u8::from(two_side)), 0.0, 0.0, 0.0]));
+    c.command(Cmd::Material(GL_FRONT, GL_EMISSION, [0.0, 1.0, 0.0, 1.0]));
+    c.command(Cmd::Material(GL_BACK, GL_EMISSION, [1.0, 0.0, 0.0, 1.0]));
+}
+
+#[test]
+fn two_sided_lighting_colours_back_faces_by_the_back_material() {
+    for mode in [GL_FILL, GL_LINE] {
+        for front in [true, false] {
+            let mut c = context(8, 8);
+            two_sided(&mut c, true);
+            c.command(Cmd::PolygonMode(GL_FRONT_AND_BACK, mode));
+            facing_quad(&mut c, front);
+            let want = if front { [0, 255, 0] } else { [255, 0, 0] };
+            // On the outline (row 1, a fill leaves it out) or inside.
+            let (x, y) = if mode == GL_LINE { (3, 1) } else { (4, 4) };
+            assert_eq!(color_at(&c, x, y), want, "mode {mode:x}, front {front}");
+        }
+    }
+    // One-sided: the back face lit as the front.
+    let mut c = context(8, 8);
+    two_sided(&mut c, false);
+    facing_quad(&mut c, false);
+    assert_eq!(color_at(&c, 4, 4), [0, 255, 0]);
+}
+
+#[test]
+fn two_sided_lighting_turns_the_back_faces_normal_around() {
+    // A light along +z; the quad's normal +z. The front is lit by the
+    // diffuse term; seen from the back the normal turns away from the
+    // light, so the back is dark.
+    let light = |c: &mut Context, front: bool| {
+        c.command(Cmd::Enable(GL_LIGHTING, true));
+        c.command(Cmd::LightModel(GL_LIGHT_MODEL_AMBIENT, [0.0; 4]));
+        c.command(Cmd::LightModel(GL_LIGHT_MODEL_TWO_SIDE, [1.0, 0.0, 0.0, 0.0]));
+        c.command(Cmd::Enable(GL_LIGHT0, true));
+        c.command(Cmd::Light(GL_LIGHT0, GL_DIFFUSE, [1.0; 4]));
+        c.command(Cmd::Light(GL_LIGHT0, GL_POSITION, [0.0, 0.0, 1.0, 0.0]));
+        c.command(Cmd::Material(GL_FRONT_AND_BACK, GL_DIFFUSE, [1.0; 4]));
+        c.command(Cmd::Material(GL_FRONT_AND_BACK, GL_AMBIENT, [0.0, 0.0, 0.0, 1.0]));
+        c.command(Cmd::Normal([0.0, 0.0, 1.0]));
+        facing_quad(c, front);
+    };
+    let mut c = context(8, 8);
+    light(&mut c, true);
+    assert_eq!(color_at(&c, 4, 4), [255, 255, 255]);
+    let mut c = context(8, 8);
+    light(&mut c, false);
+    assert_eq!(color_at(&c, 4, 4), [0, 0, 0]);
+}

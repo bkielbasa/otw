@@ -184,7 +184,16 @@ impl Context {
             }
         }
         let row = self.height as i32 - 1 - y;
-        self.color[(row as u32 * self.width + x as u32) as usize] = raster::pack_argb(color);
+        let at = (row as u32 * self.width + x as u32) as usize;
+        let packed = raster::pack_argb(color);
+        self.color[at] = packed;
+        // Into a multisample framebuffer: every sample (a pixel
+        // rectangle's fragments cover the whole pixel).
+        for plane in self.sample_buffers.iter_mut().flat_map(|s| s.planes.iter_mut()) {
+            if let Some(p) = plane.color.get_mut(at) {
+                *p = packed;
+            }
+        }
     }
 
     /// glDrawPixels: `texels` (0xAARRGGBB, bottom row first) with their
@@ -242,13 +251,19 @@ impl Context {
         }
         self.ensure_stencil();
         let mask = (self.stencil_state.write_mask[0] & 0xFF) as u8;
-        for (px, py, at) in self.zoomed_cells(x, y, width, height) {
-            let Some(&index) = indices.get(at) else { continue };
-            let value = (self.pixel_maps.stencil(index) & 0xFF) as u8;
-            if let Some(slot) = self.stencil_at(px, py) {
-                *slot = (*slot & !mask) | (value & mask);
+        let cells: Vec<(i32, i32, u8)> = self
+            .zoomed_cells(x, y, width, height)
+            .into_iter()
+            .filter_map(|(px, py, at)| Some((px, py, (self.pixel_maps.stencil(*indices.get(at)?) & 0xFF) as u8)))
+            .collect();
+        // Every sample of a multisample framebuffer.
+        self.for_each_sample(|c| {
+            for &(px, py, value) in &cells {
+                if let Some(slot) = c.stencil_at(px, py) {
+                    *slot = (*slot & !mask) | (value & mask);
+                }
             }
-        }
+        });
     }
 
     /// The stencil value at window (x, y) from the bottom, within the
@@ -333,40 +348,9 @@ impl Context {
         }
         let Some(([rx, ry, _], _)) = self.raster_pos else { return };
         match kind {
-            0x1801 | 0x1802 => {
-                // GL_DEPTH, GL_STENCIL: within the framebuffer drawn into.
-                let mut values = Vec::new();
-                for row in 0..height as i32 {
-                    for column in 0..width as i32 {
-                        let (sx, sy) = (x + column, y + row);
-                        let inside = sx >= 0 && sy >= 0 && sx < self.width as i32 && sy < self.height as i32;
-                        let at = inside.then(|| ((self.height as i32 - 1 - sy) as u32 * self.width + sx as u32) as usize);
-                        values.push(at);
-                    }
-                }
-                let source: Vec<Option<(f32, u8)>> = values.iter().map(|a| a.map(|at| (self.depth.get(at).copied().unwrap_or(1.0), self.stencil.get(at).copied().unwrap_or(0)))).collect();
-                let (x0, y0) = (rx.floor() as i32, ry.floor() as i32);
-                for row in 0..height as i32 {
-                    for column in 0..width as i32 {
-                        let Some(Some((d, s))) = source.get((row * width as i32 + column) as usize).copied() else { continue };
-                        let (px, py) = (x0 + column, y0 + row);
-                        if px < 0 || py < 0 || px >= self.width as i32 || py >= self.height as i32 {
-                            continue;
-                        }
-                        let at = ((self.height as i32 - 1 - py) as u32 * self.width + px as u32) as usize;
-                        if kind == 0x1801 {
-                            if let Some(slot) = self.depth.get_mut(at) {
-                                *slot = d;
-                            }
-                        } else {
-                            let s = (self.pixel_maps.stencil(i64::from(s)) & 0xFF) as u8;
-                            if let Some(slot) = self.stencil.get_mut(at) {
-                                *slot = s;
-                            }
-                        }
-                    }
-                }
-            }
+            // GL_DEPTH, GL_STENCIL: each sample's own of a multisample
+            // framebuffer.
+            0x1801 | 0x1802 => self.for_each_sample(|c| c.copy_depth_stencil(x, y, width, height, (rx, ry), kind)),
             _ => {
                 let mut colors = Vec::with_capacity((width * height) as usize);
                 for row in 0..height as i32 {
@@ -376,6 +360,43 @@ impl Context {
                     }
                 }
                 self.put_zoomed(rx, ry, width, height, &colors);
+            }
+        }
+    }
+
+    /// glCopyPixels of GL_DEPTH or GL_STENCIL (`kind`): within the
+    /// framebuffer drawn into, to the raster position `to`.
+    fn copy_depth_stencil(&mut self, x: i32, y: i32, width: u32, height: u32, to: (f32, f32), kind: u32) {
+        let (rx, ry) = to;
+        let mut values = Vec::new();
+        for row in 0..height as i32 {
+            for column in 0..width as i32 {
+                let (sx, sy) = (x + column, y + row);
+                let inside = sx >= 0 && sy >= 0 && sx < self.width as i32 && sy < self.height as i32;
+                let at = inside.then(|| ((self.height as i32 - 1 - sy) as u32 * self.width + sx as u32) as usize);
+                values.push(at);
+            }
+        }
+        let source: Vec<Option<(f32, u8)>> = values.iter().map(|a| a.map(|at| (self.depth.get(at).copied().unwrap_or(1.0), self.stencil.get(at).copied().unwrap_or(0)))).collect();
+        let (x0, y0) = (rx.floor() as i32, ry.floor() as i32);
+        for row in 0..height as i32 {
+            for column in 0..width as i32 {
+                let Some(Some((d, s))) = source.get((row * width as i32 + column) as usize).copied() else { continue };
+                let (px, py) = (x0 + column, y0 + row);
+                if px < 0 || py < 0 || px >= self.width as i32 || py >= self.height as i32 {
+                    continue;
+                }
+                let at = ((self.height as i32 - 1 - py) as u32 * self.width + px as u32) as usize;
+                if kind == 0x1801 {
+                    if let Some(slot) = self.depth.get_mut(at) {
+                        *slot = d;
+                    }
+                } else {
+                    let s = (self.pixel_maps.stencil(i64::from(s)) & 0xFF) as u8;
+                    if let Some(slot) = self.stencil.get_mut(at) {
+                        *slot = s;
+                    }
+                }
             }
         }
     }
@@ -394,7 +415,8 @@ impl Context {
         for y in rect.y0..rect.y1 {
             for x in rect.x0..rect.x1 {
                 let at = (y as u32 * self.width + x as u32) as usize;
-                let color = raster::unpack_argb(self.color[at]);
+                // A multisample framebuffer's resolved colour.
+                let color = self.read(x, self.height as i32 - 1 - y).unwrap_or([0.0; 4]);
                 let a = &mut self.accum[at];
                 match op {
                     0x0100 => *a = core::array::from_fn(|i| a[i] + color[i] * value), // GL_ACCUM
@@ -403,8 +425,9 @@ impl Context {
                     0x0104 => *a = a.map(|c| c + value),                              // GL_ADD
                     0x0102 => {
                         // GL_RETURN: through the colour write mask.
+                        let a = *a;
                         let out: [f32; 4] = core::array::from_fn(|i| if self.blend.write_mask & (1 << i) != 0 { a[i] * value } else { color[i] });
-                        self.color[at] = raster::pack_argb(out);
+                        self.put(x, self.height as i32 - 1 - y, out);
                     }
                     _ => return self.set_error(GL_INVALID_ENUM),
                 }

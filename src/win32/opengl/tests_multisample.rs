@@ -208,7 +208,7 @@ fn each_sample_is_depth_tested_at_its_own_depth() {
     triangle(&mut c, GREEN, [(0.0, 0.0), (4.0, 4.0), (0.0, 4.0)], -0.5);
     half(&mut c, [1.0, 0.0, 0.0, 1.0]);
     let planes = c.sample_buffers.as_ref().unwrap();
-    assert_eq!((planes.count, planes.color.len(), planes.depth.len()), (4, 3, 3));
+    assert_eq!((planes.count, planes.planes.len()), (4, 3));
     resolve(&mut c);
     let p = c.read(1, 2).unwrap();
     assert!((p[0] - 0.5).abs() < 0.01 && (p[1] - 0.5).abs() < 0.01, "{p:?}");
@@ -225,7 +225,7 @@ fn each_sample_is_depth_tested_at_its_own_depth() {
         c.command(Cmd::Vertex([x, y, (x - 1.5) * 0.25, 1.0]));
     }
     c.command(Cmd::End);
-    let depth: Vec<f32> = core::iter::once(c.depth[(3 * 4 + 1) as usize]).chain(c.sample_buffers.as_ref().unwrap().depth.iter().map(|d| d[(3 * 4 + 1) as usize])).collect();
+    let depth: Vec<f32> = core::iter::once(c.depth[(3 * 4 + 1) as usize]).chain(c.sample_buffers.as_ref().unwrap().planes.iter().map(|p| p.depth[(3 * 4 + 1) as usize])).collect();
     // Samples at x 0.375, 0.875, 0.125, 0.625 of the pixel.
     let want = [0.375f32, 0.875, 0.125, 0.625].map(|x| 0.5 - (x - 0.5) * 0.125);
     for (d, w) in depth.iter().zip(want) {
@@ -241,8 +241,8 @@ fn clears_and_blits_reach_every_sample() {
     c.command(Cmd::ClearDepth(0.25));
     c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
     let planes = c.sample_buffers.as_ref().unwrap();
-    assert!(planes.color.iter().all(|p| p.iter().all(|&v| v == 0xFF00_FF00)));
-    assert!(planes.depth.iter().all(|p| p.iter().all(|&v| v == 0.25)));
+    assert!(planes.planes.iter().all(|p| p.color.iter().all(|&v| v == 0xFF00_FF00)));
+    assert!(planes.planes.iter().all(|p| p.depth.iter().all(|&v| v == 0.25)));
     // Stored into the renderbuffers when unbound, and loaded again.
     c.bind_draw_framebuffer(0);
     let rb = &c.objects.renderbuffers[&1];
@@ -250,7 +250,7 @@ fn clears_and_blits_reach_every_sample() {
     assert!(rb.sample_color.iter().all(|&v| v == 0xFF00_FF00));
     assert!(c.objects.renderbuffers[&2].sample_depth.iter().all(|&v| v == 0.25));
     c.bind_draw_framebuffer(1);
-    assert!(c.sample_buffers.as_ref().unwrap().color.iter().all(|p| p.iter().all(|&v| v == 0xFF00_FF00)));
+    assert!(c.sample_buffers.as_ref().unwrap().planes.iter().all(|p| p.color.iter().all(|&v| v == 0xFF00_FF00)));
     c.bind_draw_framebuffer(0);
     assert!(c.sample_buffers.is_none(), "the window is single-sampled");
 }
@@ -290,4 +290,246 @@ fn multisample_state_is_queried_and_set_through_the_api() {
     call(&mut memory, "glRenderbufferStorageMultisample", &[0x8D41, 3, u64::from(RGBA8), 4, 4]);
     call(&mut memory, "glGetRenderbufferParameteriv", &[0x8D41, 0x8CAB, u64::from(out)]);
     assert_eq!(memory.read_u32(out), Some(4));
+}
+
+// Every buffer per sample (#209).
+
+const DEPTH24_STENCIL8: u32 = 0x88F0;
+const RGBA16F: u32 = 0x881A;
+const BOTH_FACES: u32 = 0x0408;
+const ALWAYS: u32 = 0x0207;
+const EQUAL: u32 = 0x0202;
+const KEEP: u32 = 0x1E00;
+const REPLACE: u32 = 0x1E01;
+
+/// A 4x colour renderbuffer (1) and a 4x depth and stencil one (2) on
+/// framebuffer object 1, bound.
+fn stencil_framebuffer(c: &mut Context) {
+    let (w, h) = (c.width, c.height);
+    c.renderbuffer = 1;
+    c.renderbuffer_storage_multisample(4, RGBA8, w, h);
+    c.attach(1, 0x8CE0, Attachment::Renderbuffer(1));
+    c.renderbuffer = 2;
+    c.renderbuffer_storage_multisample(4, DEPTH24_STENCIL8, w, h);
+    c.attach(1, 0x821A, Attachment::Renderbuffer(2));
+    c.bind_draw_framebuffer(1);
+}
+
+fn full_square(c: &mut Context, color: [f32; 4]) {
+    let (w, h) = (c.width as f32, c.height as f32);
+    triangle(c, color, [(0.0, 0.0), (w, 0.0), (w, h)], 0.0);
+    triangle(c, color, [(0.0, 0.0), (w, h), (0.0, h)], 0.0);
+}
+
+#[test]
+fn the_stencil_buffer_keeps_a_value_for_each_sample() {
+    let mut c = context(4, 4);
+    stencil_framebuffer(&mut c);
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT));
+    // The lower-left half marks the stencil (no colour), then a square
+    // is drawn where it is marked: on the diagonal, the two samples
+    // below it.
+    c.command(Cmd::Enable(super::fixed::GL_STENCIL_TEST, true));
+    c.command(Cmd::StencilFunc(BOTH_FACES, ALWAYS, 1, 0xFF));
+    c.command(Cmd::StencilOp(BOTH_FACES, KEEP, KEEP, REPLACE));
+    c.command(Cmd::ColorMask([false; 4]));
+    half(&mut c, GREEN);
+    c.command(Cmd::ColorMask([true; 4]));
+    let marked: Vec<u8> = core::iter::once(c.stencil[(1 * 4 + 1) as usize]).chain(c.sample_buffers.as_ref().unwrap().planes.iter().map(|p| p.stencil[(1 * 4 + 1) as usize])).collect();
+    assert_eq!(marked.iter().filter(|&&s| s == 1).count(), 2, "{marked:?}");
+    c.command(Cmd::StencilFunc(BOTH_FACES, EQUAL, 1, 0xFF));
+    c.command(Cmd::StencilOp(BOTH_FACES, KEEP, KEEP, KEEP));
+    full_square(&mut c, GREEN);
+    // The stencil samples go to the renderbuffer with the rest.
+    c.bind_draw_framebuffer(0);
+    let rb = &c.objects.renderbuffers[&2];
+    let at = (1 * 4 + 1) as usize;
+    assert_eq!(core::iter::once(rb.stencil[at]).chain((0..3).map(|k| rb.sample_stencil[k * 16 + at])).collect::<Vec<u8>>(), marked);
+    resolve(&mut c);
+    assert_eq!(green(&c, 0, 0), 255);
+    for (x, y) in [(0, 3), (1, 2), (2, 1), (3, 0)] {
+        assert_eq!(green(&c, x, y), 128, "({x}, {y})");
+    }
+    assert_eq!(green(&c, 3, 3), 0);
+}
+
+#[test]
+fn stencil_samples_are_stored_and_cleared_each() {
+    let mut c = context(2, 2);
+    stencil_framebuffer(&mut c);
+    c.command(Cmd::ClearStencil(7));
+    c.command(Cmd::Clear(GL_STENCIL_BUFFER_BIT));
+    assert!(c.sample_buffers.as_ref().unwrap().planes.iter().all(|p| p.stencil == vec![7; 4]));
+    c.bind_draw_framebuffer(0);
+    let rb = &c.objects.renderbuffers[&2];
+    assert_eq!((rb.stencil.clone(), rb.sample_stencil.len()), (vec![7; 4], 12));
+    assert!(rb.sample_stencil.iter().all(|&s| s == 7));
+}
+
+#[test]
+fn every_draw_buffer_keeps_its_samples() {
+    let mut c = context(4, 4);
+    let (w, h) = (c.width, c.height);
+    for (rb, point) in [(1, 0x8CE0), (2, 0x8CE1)] {
+        c.renderbuffer = rb;
+        c.renderbuffer_storage_multisample(4, RGBA8, w, h);
+        c.attach(1, point, Attachment::Renderbuffer(rb));
+    }
+    c.bind_draw_framebuffer(1);
+    c.command(Cmd::DrawBuffers(vec![0x8CE0, 0x8CE1]));
+    half(&mut c, GREEN);
+    assert_eq!(c.sample_buffers.as_ref().unwrap().planes[0].extra.len(), 1);
+    // Attachment 1 resolved: the share of samples on the diagonal.
+    c.bind_draw_framebuffer(0);
+    c.objects.framebuffers.get_mut(&1).unwrap().read_buffer = 0x8CE1;
+    c.read_framebuffer = 1;
+    let p = c.read_framebuffer_pixel(1, 2).unwrap();
+    assert!((p[1] - 0.5).abs() < 0.01, "{p:?}");
+    assert_eq!(c.read_framebuffer_pixel(0, 0).unwrap()[1], 1.0);
+}
+
+#[test]
+fn a_float_multisample_texture_keeps_float_samples() {
+    let mut c = context(4, 4);
+    c.command(Cmd::BindTextureTo(GL_TEXTURE_2D_MULTISAMPLE, 5));
+    multisample_upload(c.textures.get_mut(&5).unwrap(), GL_TEXTURE_2D_MULTISAMPLE, 4, RGBA16F, [4, 4, 1], true).unwrap();
+    assert_eq!(c.textures[&5].sample_floats.as_ref().map(Vec::len), Some(3 * 16));
+    c.attach(1, 0x8CE0, Attachment::Texture(5, 0));
+    c.bind_draw_framebuffer(1);
+    // Past 1: kept as it is in a float buffer (a shader's output).
+    let fs = "#version 330\nout vec4 o;\nvoid main() { o = vec4(0.0, 2.0, 0.0, 1.0); }";
+    use_program(&mut c, "", fs);
+    half(&mut c, GREEN);
+    c.program = 0;
+    c.bind_draw_framebuffer(0);
+    let t = &c.textures[&5];
+    let samples: Vec<f32> = (0..4).map(|s| f32::from_bits(t.fetch_sample(1, 2, 0, s).unwrap()[1])).collect();
+    assert_eq!(samples.iter().filter(|&&g| g == 2.0).count(), 2, "{samples:?}");
+    assert_eq!(samples.iter().filter(|&&g| g == 0.0).count(), 2, "{samples:?}");
+    // Resolved, unclamped: the average.
+    c.read_framebuffer = 1;
+    assert_eq!(c.read_framebuffer_pixel(1, 2).unwrap()[1], 1.0);
+    assert_eq!(c.read_framebuffer_pixel(0, 0).unwrap()[1], 2.0);
+}
+
+// The window's samples and pixel operations (#210).
+
+#[test]
+fn a_multisample_window_antialiases_and_reads_back_resolved() {
+    let mut c = context(4, 4);
+    c.set_window_samples(4);
+    assert_eq!(c.raster_samples(), 4);
+    half(&mut c, GREEN);
+    // glReadPixels (and so the picture shown) averages the samples.
+    for (x, y) in [(0, 3), (1, 2), (2, 1), (3, 0)] {
+        assert_eq!(green(&c, x, y), 128, "({x}, {y})");
+    }
+    assert_eq!(green(&c, 0, 0), 255);
+    let shown = super::framebuffer::resolve(&c.color, c.sample_buffers.as_ref().unwrap());
+    let at = |x: u32, y: u32| shown[((3 - y) * 4 + x) as usize];
+    assert_eq!((at(1, 2) >> 8) & 0xFF, 128);
+    assert_eq!(at(0, 0), 0xFF00_FF00);
+    // Its samples wait while a framebuffer object is drawn into, and
+    // keep their size with the window.
+    c.renderbuffer = 1;
+    c.renderbuffer_storage(RGBA8, 4, 4);
+    c.attach(1, 0x8CE0, Attachment::Renderbuffer(1));
+    c.bind_draw_framebuffer(1);
+    assert!(c.sample_buffers.is_none());
+    c.read_framebuffer = 0;
+    assert!((c.read_framebuffer_pixel(1, 2).unwrap()[1] - 0.5).abs() < 0.01);
+    c.bind_draw_framebuffer(0);
+    assert_eq!(green(&c, 1, 2), 128);
+    c.resize(8, 6);
+    let planes = c.sample_buffers.as_ref().unwrap();
+    assert_eq!((planes.count, planes.planes.len(), planes.planes[0].color.len()), (4, 3, 48));
+}
+
+#[test]
+fn wgl_offers_multisample_pixel_formats() {
+    use super::api::{choose_formats, format_samples};
+    assert_eq!(choose_formats(true, 1, 4), vec![3]);
+    assert_eq!(choose_formats(true, 1, 2), vec![4, 3]);
+    assert_eq!(choose_formats(true, 0, 0)[0], 1, "one sample unless asked");
+    assert!(choose_formats(true, 1, 8).is_empty(), "more samples than there are");
+    assert_eq!(choose_formats(false, 0, 0), vec![2]);
+    assert_eq!([1, 2, 3, 4].map(format_samples), [1, 1, 4, 2]);
+}
+
+#[test]
+fn a_context_on_a_multisample_format_reports_its_samples() {
+    use crate::win32::GuestMemory;
+    let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+    let thread = memory.current_thread();
+    let mut c = context(4, 4);
+    c.set_window_samples(super::api::format_samples(3));
+    super::api::make_current(&ctx, thread, c);
+    let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u64]| super::api::call(&ctx, memory, name, args, true).map_or(0, |o| u64::from(o.value));
+    let out = 0x0060_0000u32;
+    let int = |memory: &mut crate::win32::nt6::testing::Sparse, pname: u32| {
+        call(memory, "glGetIntegerv", &[u64::from(pname), u64::from(out)]);
+        memory.read_u32(out).unwrap()
+    };
+    assert_eq!(int(&mut memory, 0x80A9), 4); // GL_SAMPLES
+    assert_eq!(int(&mut memory, 0x80A8), 1); // GL_SAMPLE_BUFFERS
+    // wglGetPixelFormatAttribivARB of format 3: WGL_SAMPLE_BUFFERS_ARB,
+    // WGL_SAMPLES_ARB, WGL_DOUBLE_BUFFER_ARB.
+    let keys = 0x0061_0000u32;
+    for (i, key) in [0x2041u32, 0x2042, 0x2011].iter().enumerate() {
+        memory.write_u32(keys + 4 * i as u32, *key).unwrap();
+    }
+    call(&mut memory, "wglGetPixelFormatAttribivARB", &[0, 3, 0, 3, u64::from(keys), u64::from(out)]);
+    let got: Vec<u32> = (0..3).map(|i| memory.read_u32(out + 4 * i).unwrap()).collect();
+    assert_eq!(got, vec![1, 4, 1]);
+    // wglChoosePixelFormatARB for 4x.
+    let attribs = 0x0062_0000u32;
+    for (i, v) in [0x2041u32, 1, 0x2042, 4, 0].iter().enumerate() {
+        memory.write_u32(attribs + 4 * i as u32, *v).unwrap();
+    }
+    let count = 0x0063_0000u32;
+    call(&mut memory, "wglChoosePixelFormatARB", &[0, u64::from(attribs), 0, 4, u64::from(out), u64::from(count)]);
+    assert_eq!((memory.read_u32(count).unwrap(), memory.read_u32(out).unwrap()), (1, 3));
+}
+
+#[test]
+fn pixel_rectangles_and_bitmaps_reach_every_sample() {
+    let mut c = context(4, 4);
+    multisample_framebuffer(&mut c, 4, false);
+    // glDrawPixels of a green pixel at (1, 1).
+    c.command(Cmd::RasterPos([1.0, 1.0, 0.0, 1.0]));
+    c.command(Cmd::DrawPixels(1, 1, vec![0xFF00_FF00]));
+    let at = (2 * 4 + 1) as usize;
+    assert!(c.sample_buffers.as_ref().unwrap().planes.iter().all(|p| p.color[at] == 0xFF00_FF00));
+    assert_eq!(green(&c, 1, 1), 255);
+    // glBitmap of one bit at (2, 2), in the raster colour.
+    c.command(Cmd::Color([1.0, 0.0, 0.0, 1.0]));
+    c.command(Cmd::RasterPos([2.0, 2.0, 0.0, 1.0]));
+    c.command(Cmd::Bitmap(super::pixels::Bitmap { width: 1, height: 1, origin: (0.0, 0.0), advance: (0.0, 0.0), bits: vec![0x80] }));
+    let at = (1 * 4 + 2) as usize;
+    assert!(c.sample_buffers.as_ref().unwrap().planes.iter().all(|p| p.color[at] == 0xFFFF_0000));
+    // glCopyPixels: the resolved colour into every sample.
+    half(&mut c, GREEN);
+    c.read_framebuffer = 1;
+    c.command(Cmd::RasterPos([3.0, 3.0, 0.0, 1.0]));
+    c.command(Cmd::CopyPixels(1, 2, 1, 1, 0x1800));
+    let at = 3usize;
+    let copied: Vec<u32> = core::iter::once(c.color[at]).chain(c.sample_buffers.as_ref().unwrap().planes.iter().map(|p| p.color[at])).collect();
+    assert!(copied.iter().all(|&v| v == copied[0] && (v >> 8) & 0xFF == 128), "{copied:x?}");
+}
+
+#[test]
+fn stencil_pixel_operations_reach_every_sample() {
+    let mut c = context(2, 2);
+    stencil_framebuffer(&mut c);
+    c.command(Cmd::RasterPos([0.0, 0.0, 0.0, 1.0]));
+    c.command(Cmd::DrawIndices(true, 1, 1, vec![5]));
+    let at = 2usize;
+    assert_eq!(c.stencil[at], 5);
+    assert!(c.sample_buffers.as_ref().unwrap().planes.iter().all(|p| p.stencil[at] == 5));
+    // glCopyPixels of the stencil: each sample its own.
+    c.sample_buffers.as_mut().unwrap().planes[2].stencil[at] = 9;
+    c.command(Cmd::RasterPos([1.0, 1.0, 0.0, 1.0]));
+    c.command(Cmd::CopyPixels(0, 0, 1, 1, 0x1802));
+    let planes = &c.sample_buffers.as_ref().unwrap().planes;
+    assert_eq!([c.stencil[1], planes[0].stencil[1], planes[1].stencil[1], planes[2].stencil[1]], [5, 5, 5, 9]);
 }

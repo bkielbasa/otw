@@ -26,23 +26,63 @@ pub struct ExtraBuffer {
     pub floats: Option<Vec<[f32; 4]>>,
 }
 
-/// The samples past the first of a bound multisample framebuffer
-/// object (the context's `color` and `depth` are sample 0): each a
-/// buffer as the context's, top row first.
+/// One sample past the first of a bound multisample framebuffer: each
+/// buffer as the context keeps sample 0's (top row first): colour,
+/// depth, stencil, attachment 0's floats and the colour attachments
+/// past the first. `Context::swap_sample` trades them with the
+/// context's, so that the code that draws into sample 0 draws into it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SamplePlane {
+    pub color: Vec<u32>,
+    pub depth: Vec<f32>,
+    pub stencil: Vec<u8>,
+    pub floats: Option<Vec<[f32; 4]>>,
+    pub extra: Vec<ExtraBuffer>,
+}
+
+/// The samples past the first of a bound multisample framebuffer (an
+/// object's, or the window's of a multisample pixel format): the
+/// context's own buffers are sample 0.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SampleBuffers {
     /// Samples a pixel.
     pub count: u32,
-    pub color: Vec<Vec<u32>>,
-    pub depth: Vec<Vec<f32>>,
+    pub planes: Vec<SamplePlane>,
 }
 
 /// The average of samples' colours (a resolve); a missing one counts as
 /// transparent black.
-fn average(samples: impl Iterator<Item = Option<u32>>) -> [f32; 4] {
+pub(super) fn average(samples: impl Iterator<Item = Option<u32>>) -> [f32; 4] {
+    average_floats(samples.map(|s| crate::win32::raster::unpack_argb(s.unwrap_or(0))))
+}
+
+/// A multisample buffer resolved: each pixel the average of `first`
+/// (sample 0) and the other samples', channel by channel.
+pub fn resolve(first: &[u32], samples: &SampleBuffers) -> Vec<u32> {
+    let n = 1 + samples.planes.len() as u32;
+    let planes: Vec<&[u32]> = samples.planes.iter().map(|p| p.color.as_slice()).filter(|p| p.len() == first.len()).collect();
+    if planes.len() + 1 != n as usize {
+        return first.to_vec();
+    }
+    first
+        .iter()
+        .enumerate()
+        .map(|(at, &c)| {
+            let mut sum = [0u32; 4];
+            for v in core::iter::once(c).chain(planes.iter().map(|p| p[at])) {
+                for (i, s) in sum.iter_mut().enumerate() {
+                    *s += (v >> (8 * i)) & 0xFF;
+                }
+            }
+            sum.iter().enumerate().fold(0u32, |out, (i, &s)| out | (((s + n / 2) / n) << (8 * i)))
+        })
+        .collect()
+}
+
+/// The average of samples' float colours.
+pub(super) fn average_floats(samples: impl Iterator<Item = [f32; 4]>) -> [f32; 4] {
     let (mut sum, mut n) = ([0.0f32; 4], 0.0f32);
-    for s in samples {
-        let c = crate::win32::raster::unpack_argb(s.unwrap_or(0));
+    for c in samples {
         for i in 0..4 {
             sum[i] += c[i];
         }
@@ -151,7 +191,7 @@ impl Context {
         self.write_attachment(fb.color[0], &color, floats.as_deref(), w, h);
         self.color = color;
         if let Some(samples) = self.sample_buffers.take() {
-            self.write_sample_planes(fb.color[0], fb.depth, &samples, w, h);
+            self.write_sample_planes(&fb, &samples, w, h);
             self.sample_buffers = Some(samples);
         }
         for extra in core::mem::take(&mut self.extra_color) {
@@ -196,30 +236,46 @@ impl Context {
         }
     }
 
-    /// The samples past the first of a framebuffer object's colour
-    /// attachment 0 and depth attachment (as the context keeps them),
-    /// when either is multisample; a sample an attachment does not keep
-    /// is sample 0's.
-    fn read_sample_planes(&self, color: Attachment, depth: Attachment, w: u32, h: u32) -> Option<Box<SampleBuffers>> {
-        let count = self.attachment_samples(color).max(self.attachment_samples(depth));
+    /// The samples past the first of a framebuffer object's buffers (as
+    /// the context keeps them), when any attachment is multisample; a
+    /// sample an attachment does not keep is sample 0's. Called once
+    /// sample 0 is loaded.
+    fn read_sample_planes(&self, fb: &super::objects::Framebuffer, w: u32, h: u32) -> Option<Box<SampleBuffers>> {
+        let count = fb.color.iter().chain([&fb.depth, &fb.stencil]).map(|a| self.attachment_samples(*a)).max().unwrap_or(1);
         if count <= 1 {
             return None;
         }
         let n = (w * h) as usize;
-        let color_planes = (1..count).map(|k| self.color_sample(color, k, w, h).unwrap_or_else(|| self.color.clone())).collect();
-        let depth_planes = (1..count)
-            .map(|k| match depth {
-                Attachment::Renderbuffer(r) => self.objects.renderbuffers.get(&r).and_then(|rb| rb.sample_depth.get((k as usize - 1) * n..k as usize * n)).map(<[f32]>::to_vec),
-                _ => None,
+        let unpack = |color: &[u32]| -> Vec<[f32; 4]> { color.iter().map(|&c| crate::win32::raster::unpack_argb(c)).collect() };
+        let planes = (1..count)
+            .map(|k| {
+                let (color, floats) = self.color_sample(fb.color[0], k, w, h).unwrap_or_else(|| (self.color.clone(), self.color_floats.clone()));
+                // Floats where sample 0 keeps them.
+                let floats = self.color_floats.as_ref().map(|_| floats.unwrap_or_else(|| unpack(&color)));
+                let extra = self
+                    .extra_color
+                    .iter()
+                    .map(|e| {
+                        let (color, floats) = fb.color.get(e.attachment).and_then(|&a| self.color_sample(a, k, w, h)).unwrap_or_else(|| (e.color.clone(), e.floats.clone()));
+                        let floats = e.floats.as_ref().map(|_| floats.unwrap_or_else(|| unpack(&color)));
+                        ExtraBuffer { attachment: e.attachment, color, floats }
+                    })
+                    .collect();
+                let depth = self.depth_sample(fb.depth, k, n).unwrap_or_else(|| self.depth.clone());
+                let stencil = match fb.stencil {
+                    Attachment::Renderbuffer(r) => self.objects.renderbuffers.get(&r).and_then(|rb| rb.sample_stencil.get((k as usize - 1) * n..k as usize * n)).map(<[u8]>::to_vec),
+                    _ => None,
+                }
+                .unwrap_or_else(|| self.stencil.clone());
+                SamplePlane { color, depth, stencil, floats, extra }
             })
-            .map(|plane| plane.unwrap_or_else(|| self.depth.clone()))
             .collect();
-        Some(Box::new(SampleBuffers { count, color: color_planes, depth: depth_planes }))
+        Some(Box::new(SampleBuffers { count, planes }))
     }
 
     /// Sample `k` (from 1) of a multisample colour attachment, top row
-    /// first.
-    fn color_sample(&self, a: Attachment, k: u32, w: u32, h: u32) -> Option<Vec<u32>> {
+    /// first, and its floats when it keeps them.
+    fn color_sample(&self, a: Attachment, k: u32, w: u32, h: u32) -> Option<(Vec<u32>, Option<Vec<[f32; 4]>>)> {
         let n = (w * h) as usize;
         if let Some((t, level, layer)) = a.texture() {
             let texture = self.textures.get(&t)?;
@@ -227,44 +283,125 @@ impl Context {
                 return None;
             }
             let start = (k as usize - 1) * texture.texels.len() + layer as usize * n;
-            return Some(flip(texture.sample_texels.get(start..start + n)?, w, h));
+            let floats = texture.sample_floats.as_ref().and_then(|f| f.get(start..start + n)).map(|f| flip(f, w, h));
+            return Some((flip(texture.sample_texels.get(start..start + n)?, w, h), floats));
         }
         match a {
-            Attachment::Renderbuffer(r) => self.objects.renderbuffers.get(&r)?.sample_color.get((k as usize - 1) * n..k as usize * n).map(<[u32]>::to_vec),
+            Attachment::Renderbuffer(r) => Some((self.objects.renderbuffers.get(&r)?.sample_color.get((k as usize - 1) * n..k as usize * n)?.to_vec(), None)),
             _ => None,
+        }
+    }
+
+    /// Sample `k` (from 1) of a multisample depth attachment, top row
+    /// first.
+    fn depth_sample(&self, a: Attachment, k: u32, n: usize) -> Option<Vec<f32>> {
+        let range = (k as usize - 1) * n..k as usize * n;
+        match a {
+            Attachment::Renderbuffer(r) => self.objects.renderbuffers.get(&r)?.sample_depth.get(range).map(<[f32]>::to_vec),
+            Attachment::Texture(t, 0) => {
+                let texture = self.textures.get(&t)?;
+                Some(flip(texture.sample_depth.get(range)?, texture.width, texture.height))
+            }
+            _ => None,
+        }
+    }
+
+    /// Write sample `k` (from 1) of a colour attachment back.
+    fn write_color_sample(&mut self, a: Attachment, k: u32, color: &[u32], floats: Option<&[[f32; 4]]>, w: u32, h: u32) {
+        let n = (w * h) as usize;
+        if color.len() != n {
+            return;
+        }
+        if let Some((t, 0, layer)) = a.texture() {
+            if let Some(texture) = self.textures.get_mut(&t).filter(|t| t.samples > 1 && (t.width, t.height) == (w, h)) {
+                let start = (k as usize - 1) * texture.texels.len() + layer as usize * n;
+                if let Some(slot) = texture.sample_texels.get_mut(start..start + n) {
+                    slot.copy_from_slice(&flip(color, w, h));
+                }
+                if let (Some(slot), Some(f)) = (texture.sample_floats.as_mut().and_then(|s| s.get_mut(start..start + n)), floats) {
+                    if f.len() == n {
+                        slot.copy_from_slice(&flip(f, w, h));
+                    }
+                }
+            }
+        } else if let Attachment::Renderbuffer(r) = a {
+            if let Some(slot) = self.objects.renderbuffers.get_mut(&r).and_then(|rb| rb.sample_color.get_mut((k as usize - 1) * n..k as usize * n)) {
+                slot.copy_from_slice(color);
+            }
         }
     }
 
     /// Write the samples past the first back to the attachments that
     /// keep them.
-    fn write_sample_planes(&mut self, color: Attachment, depth: Attachment, samples: &SampleBuffers, w: u32, h: u32) {
+    fn write_sample_planes(&mut self, fb: &super::objects::Framebuffer, samples: &SampleBuffers, w: u32, h: u32) {
         let n = (w * h) as usize;
-        for (i, plane) in samples.color.iter().enumerate() {
-            if plane.len() != n {
-                continue;
-            }
-            if let Some((t, 0, layer)) = color.texture() {
-                if let Some(texture) = self.textures.get_mut(&t).filter(|t| t.samples > 1 && (t.width, t.height) == (w, h)) {
-                    let start = i * texture.texels.len() + layer as usize * n;
-                    if let Some(slot) = texture.sample_texels.get_mut(start..start + n) {
-                        slot.copy_from_slice(&flip(plane, w, h));
-                    }
+        for (i, plane) in samples.planes.iter().enumerate() {
+            let k = i as u32 + 1;
+            self.write_color_sample(fb.color[0], k, &plane.color, plane.floats.as_deref(), w, h);
+            for e in &plane.extra {
+                if let Some(&a) = fb.color.get(e.attachment) {
+                    self.write_color_sample(a, k, &e.color, e.floats.as_deref(), w, h);
                 }
-            } else if let Attachment::Renderbuffer(r) = color {
-                if let Some(slot) = self.objects.renderbuffers.get_mut(&r).and_then(|rb| rb.sample_color.get_mut(i * n..(i + 1) * n)) {
-                    slot.copy_from_slice(plane);
+            }
+            if plane.depth.len() == n {
+                match fb.depth {
+                    Attachment::Renderbuffer(r) => {
+                        if let Some(slot) = self.objects.renderbuffers.get_mut(&r).and_then(|rb| rb.sample_depth.get_mut(i * n..(i + 1) * n)) {
+                            slot.copy_from_slice(&plane.depth);
+                        }
+                    }
+                    Attachment::Texture(t, 0) => {
+                        if let Some(slot) = self.textures.get_mut(&t).filter(|t| (t.width, t.height) == (w, h)).and_then(|t| t.sample_depth.get_mut(i * n..(i + 1) * n)) {
+                            slot.copy_from_slice(&flip(&plane.depth, w, h));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Attachment::Renderbuffer(r) = fb.stencil {
+                if plane.stencil.len() == n {
+                    if let Some(slot) = self.objects.renderbuffers.get_mut(&r).and_then(|rb| rb.sample_stencil.get_mut(i * n..(i + 1) * n)) {
+                        slot.copy_from_slice(&plane.stencil);
+                    }
                 }
             }
         }
-        if let Attachment::Renderbuffer(r) = depth {
-            for (i, plane) in samples.depth.iter().enumerate() {
-                if let Some(slot) = self.objects.renderbuffers.get_mut(&r).and_then(|rb| rb.sample_depth.get_mut(i * n..(i + 1) * n)) {
-                    if plane.len() == n {
-                        slot.copy_from_slice(plane);
-                    }
-                }
+    }
+
+    /// Trade the context's buffers (colour, depth, stencil, floats, the
+    /// colour attachments past the first) with a sample's: a second call
+    /// trades them back.
+    pub fn swap_sample(&mut self, plane: &mut SamplePlane) {
+        core::mem::swap(&mut self.color, &mut plane.color);
+        core::mem::swap(&mut self.depth, &mut plane.depth);
+        core::mem::swap(&mut self.stencil, &mut plane.stencil);
+        core::mem::swap(&mut self.color_floats, &mut plane.floats);
+        core::mem::swap(&mut self.extra_color, &mut plane.extra);
+    }
+
+    /// Run `f` on each sample's buffers in turn, sample 0's (the
+    /// context's own) first: what a clear or a pixel operation does to
+    /// one buffer, done to a multisample framebuffer's every sample.
+    pub fn for_each_sample(&mut self, mut f: impl FnMut(&mut Context)) {
+        f(self);
+        if let Some(mut samples) = self.sample_buffers.take() {
+            for plane in samples.planes.iter_mut() {
+                self.swap_sample(plane);
+                f(self);
+                self.swap_sample(plane);
             }
+            self.sample_buffers = Some(samples);
         }
+    }
+
+    /// The samples past the first of a window of `samples` samples a
+    /// pixel, each a copy of the context's buffers (None for one).
+    pub fn window_sample_planes(&self, samples: u32) -> Option<Box<SampleBuffers>> {
+        (samples > 1).then(|| {
+            let n = (self.width * self.height) as usize;
+            let plane = SamplePlane { color: self.color.clone(), depth: self.depth.clone(), stencil: vec![0; n], floats: None, extra: Vec::new() };
+            Box::new(SampleBuffers { count: samples, planes: vec![plane; samples as usize - 1] })
+        })
     }
 
     /// Make the context's buffers the bound framebuffer object's.
@@ -296,7 +433,6 @@ impl Context {
             },
             _ => vec![1.0; (w * h) as usize],
         };
-        self.sample_buffers = self.read_sample_planes(fb.color[0], fb.depth, w, h);
         self.has_stencil = fb.stencil != Attachment::None;
         self.stencil = match fb.stencil {
             Attachment::Renderbuffer(r) => match self.objects.renderbuffers.get(&r) {
@@ -305,6 +441,7 @@ impl Context {
             },
             _ => vec![0; (w * h) as usize],
         };
+        self.sample_buffers = self.read_sample_planes(&fb, w, h);
     }
 
     /// glBindFramebuffer(GL_DRAW_FRAMEBUFFER or GL_FRAMEBUFFER, name).
@@ -319,6 +456,8 @@ impl Context {
             let depth = core::mem::take(&mut self.depth);
             self.window_framebuffer = Some((self.width, self.height, color, depth));
             self.window_stencil = Some(core::mem::take(&mut self.stencil));
+            // A multisample window's other samples wait with it.
+            self.window_samples_kept = self.sample_buffers.take();
         }
         self.draw_framebuffer = name;
         if name != 0 {
@@ -333,7 +472,7 @@ impl Context {
             self.has_stencil = true;
             self.extra_color.clear();
             self.color_floats = None;
-            self.sample_buffers = None;
+            self.sample_buffers = self.window_samples_kept.take();
         }
     }
 
@@ -410,6 +549,7 @@ impl Context {
         let more = rb.samples.saturating_sub(1) as usize;
         rb.sample_color = vec![0; rb.color.len() * more];
         rb.sample_depth = vec![1.0; rb.depth.len() * more];
+        rb.sample_stencil = vec![0; rb.stencil.len() * more];
         let users: Vec<u32> = self
             .objects
             .framebuffers
@@ -434,7 +574,12 @@ impl Context {
                 return None;
             }
             let row = *h as i32 - 1 - y;
-            return Some(crate::win32::raster::unpack_argb(color[(row as u32 * w + x as u32) as usize]));
+            let at = (row as u32 * w + x as u32) as usize;
+            // A multisample window: the samples' average.
+            return Some(match &self.window_samples_kept {
+                Some(s) => average(core::iter::once(color.get(at).copied()).chain(s.planes.iter().map(|p| p.color.get(at).copied()))),
+                None => crate::win32::raster::unpack_argb(*color.get(at)?),
+            });
         }
         let fb = self.objects.framebuffers.get(&self.read_framebuffer)?;
         let index = fb.read_buffer.checked_sub(0x8CE0).filter(|i| *i < 8).unwrap_or(0) as usize;
@@ -454,6 +599,10 @@ impl Context {
                     // A resolve: the samples' average.
                     let start = layer as usize * (w * h) as usize + at;
                     let all = texture.texels.len();
+                    if let (Some(f), Some(sf)) = (texture.slice_floats(0, layer), texture.sample_floats.as_ref()) {
+                        let first = *f.get(at)?;
+                        return Some(average_floats(core::iter::once(first).chain((1..texture.samples as usize).map(|k| sf.get((k - 1) * all + start).copied().unwrap_or([0.0; 4])))));
+                    }
                     let samples = core::iter::once(texels.get(at).copied()).chain((1..texture.samples as usize).map(|k| texture.sample_texels.get((k - 1) * all + start).copied()));
                     return Some(average(samples));
                 }
@@ -511,8 +660,8 @@ impl Context {
             let packed = crate::win32::raster::pack_argb(c);
             self.color[at] = packed;
             // Into a multisample framebuffer: every sample.
-            for plane in self.sample_buffers.iter_mut().flat_map(|s| s.color.iter_mut()) {
-                if let Some(p) = plane.get_mut(at) {
+            for plane in self.sample_buffers.iter_mut().flat_map(|s| s.planes.iter_mut()) {
+                if let Some(p) = plane.color.get_mut(at) {
                     *p = packed;
                 }
             }
@@ -648,8 +797,7 @@ impl Context {
         let rect = self.clip_rect();
         let width = self.width;
         let pixels = move || (rect.y0..rect.y1).flat_map(move |y| (rect.x0..rect.x1).map(move |x| (y as u32 * width + x as u32) as usize));
-        if mask & 0x0200 != 0 {
-            // GL_ACCUM_BUFFER_BIT.
+        if mask & GL_ACCUM_BUFFER_BIT != 0 {
             self.clear_accum_buffer();
         }
         if mask & GL_STENCIL_BUFFER_BIT != 0 && self.has_stencil {
