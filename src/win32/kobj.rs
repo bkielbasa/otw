@@ -226,6 +226,8 @@ pub struct Kernel {
     pub process_tokens: HashMap<u32, crate::win32::security::Token>,
     /// Who has the foreground window (`foreground`).
     pub foreground: crate::win32::foreground::Foreground,
+    /// Windows of one process shown in another's (`embed`).
+    pub embed: crate::win32::embed::Shared,
 }
 
 fn kernel() -> MutexGuard<'static, Kernel> {
@@ -505,6 +507,7 @@ impl Kernel {
         }
         // What was sent to its windows goes unanswered; they are gone.
         crate::win32::xmsg::process_ended(self, pid);
+        self.embed.process_ended(pid);
         self.windows.retain(|_, (owner, _)| *owner != pid);
         self.top_levels.retain(|w| w.pid != pid);
         // A screen mode it showed and did not keep goes with it.
@@ -665,6 +668,7 @@ impl Kernel {
     /// A window that was destroyed.
     pub fn remove_window(&mut self, hwnd: u32) {
         self.windows.remove(&hwnd);
+        self.embed.window_gone(hwnd);
         self.top_levels.retain(|w| w.hwnd != hwnd);
     }
 

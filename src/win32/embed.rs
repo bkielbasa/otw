@@ -1,0 +1,287 @@
+//! A window of one process shown inside a window of another (#206).
+//!
+//! Firefox's GPU process draws the browser window's contents: it makes a
+//! compositor window of its own, the browser process makes that window a
+//! child of its browser window (`SetParent` across processes), and the
+//! GPU process's DirectComposition target (or swap chain) on that child
+//! shows in the browser window. The GPU process also sizes its drawing
+//! by the browser window (`GetClientRect` of another process's window).
+//!
+//! OTW keeps each process's windows in that process, so three things are
+//! kept system-wide, in [`kobj`]:
+//!
+//! - each process's windows' geometry ([`publish`]), for another
+//!   process's `GetClientRect`, `GetWindowRect` and `IsWindowVisible`;
+//! - which window of one process another process made a child of one of
+//!   its own windows ([`Shared::host`]);
+//! - frames a process drew for a window of another process ([`post`]):
+//!   the owner copies them into its window's surface the next time one of
+//!   its threads looks for messages ([`take`]), where the desktop (or a
+//!   headless screenshot) shows them.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use crate::win32::{kobj, ApiContext};
+
+/// What another process can ask of a window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Geometry {
+    /// The client area's size.
+    pub client: (i32, i32),
+    /// The window's rectangle on the screen (left, top, right, bottom).
+    pub rect: (i32, i32, i32, i32),
+    /// It and its ancestors are visible.
+    pub visible: bool,
+}
+
+/// A picture for a window of another process: `width` x `height` 0RGB
+/// pixels at (`x`, `y`) of `target`'s client area.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub target: u32,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub pixels: Vec<u32>,
+}
+
+/// The system-wide part (in [`kobj::Kernel`]).
+#[derive(Debug, Default)]
+pub struct Shared {
+    /// Windows' geometry, with the process that published it.
+    geometry: HashMap<u32, (u32, Geometry)>,
+    /// A window of one process made a child of another process's window:
+    /// child, parent.
+    hosts: HashMap<u32, u32>,
+    /// Frames for each process's windows, newest per place.
+    frames: HashMap<u32, Vec<Frame>>,
+}
+
+/// Frames waiting in [`Shared`] (none: [`take`] has nothing to look at).
+static FRAMES: AtomicUsize = AtomicUsize::new(0);
+/// Another process asked for the geometry of a child window: every
+/// process publishes all its windows, not only its top-level ones.
+static ALL_WINDOWS: AtomicBool = AtomicBool::new(false);
+
+impl Shared {
+    /// `pid`'s windows now (its earlier ones are forgotten).
+    pub fn publish(&mut self, pid: u32, windows: &[(u32, Geometry)]) {
+        self.geometry.retain(|_, (owner, _)| *owner != pid);
+        for &(hwnd, geometry) in windows {
+            self.geometry.insert(hwnd, (pid, geometry));
+        }
+    }
+
+    pub fn geometry(&self, hwnd: u32) -> Option<Geometry> {
+        self.geometry.get(&hwnd).map(|&(_, g)| g)
+    }
+
+    /// `parent`'s process made `child` (another process's window) its
+    /// child; parent 0 ends it.
+    pub fn host(&mut self, child: u32, parent: u32) {
+        if parent == 0 {
+            self.hosts.remove(&child);
+        } else {
+            self.hosts.insert(child, parent);
+        }
+    }
+
+    /// The window of another process `child` was made a child of.
+    pub fn host_of(&self, child: u32) -> Option<u32> {
+        self.hosts.get(&child).copied()
+    }
+
+    /// A frame for `pid`'s window: it replaces one waiting for the same
+    /// place.
+    pub fn post(&mut self, pid: u32, frame: Frame) {
+        let list = self.frames.entry(pid).or_default();
+        let before = list.len();
+        list.retain(|f| (f.target, f.x, f.y) != (frame.target, frame.x, frame.y));
+        FRAMES.fetch_sub(before - list.len(), Ordering::SeqCst);
+        list.push(frame);
+        FRAMES.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The frames waiting for `pid`'s windows.
+    pub fn take(&mut self, pid: u32) -> Vec<Frame> {
+        let list = self.frames.remove(&pid).unwrap_or_default();
+        FRAMES.fetch_sub(list.len(), Ordering::SeqCst);
+        list
+    }
+
+    /// A window was destroyed.
+    pub fn window_gone(&mut self, hwnd: u32) {
+        self.geometry.remove(&hwnd);
+        self.hosts.retain(|child, parent| *child != hwnd && *parent != hwnd);
+    }
+
+    /// A process ended: its windows, and frames for them, go.
+    pub fn process_ended(&mut self, pid: u32) {
+        let gone: Vec<u32> = self.geometry.iter().filter(|(_, (owner, _))| *owner == pid).map(|(hwnd, _)| *hwnd).collect();
+        for hwnd in gone {
+            self.window_gone(hwnd);
+        }
+        drop(self.take(pid));
+    }
+}
+
+/// Another process's window's geometry, as its process last published
+/// it. Asking for a child window has every process publish all of its.
+pub fn geometry_of(hwnd: u32) -> Option<Geometry> {
+    let found = kobj::with(|k| k.embed.geometry(hwnd));
+    if found.is_none() && !ALL_WINDOWS.swap(true, Ordering::SeqCst) {
+        if let Some(pid) = kobj::window_process(hwnd) {
+            kobj::with(|k| k.wake_messages(pid));
+        }
+    }
+    found
+}
+
+/// The geometry of this process's windows: the top-level ones, or all.
+pub fn geometry_list(gui: &crate::win32::GuiState, all: bool) -> Vec<(u32, Geometry)> {
+    use crate::win32::user::{client_size, is_visible_chain, window_screen_rect, WS_CHILD};
+    gui.windows
+        .iter()
+        .filter(|w| all || w.parent == 0 || w.style & WS_CHILD == 0)
+        .map(|w| {
+            let r = window_screen_rect(gui, w.hwnd);
+            (w.hwnd, Geometry { client: client_size(w), rect: (r.left, r.top, r.right, r.bottom), visible: is_visible_chain(gui, w.hwnd) })
+        })
+        .collect()
+}
+
+/// Publish this process's windows' geometry when it changed.
+pub fn publish(ctx: &ApiContext) {
+    let all = ALL_WINDOWS.load(Ordering::Relaxed);
+    let (pid, list) = {
+        let shared = ctx.shared.borrow();
+        let list = geometry_list(&shared.gui, all);
+        if list == shared.gui.published {
+            return;
+        }
+        (shared.pid, list)
+    };
+    kobj::with(|k| k.embed.publish(pid, &list));
+    ctx.shared.borrow_mut().gui.published = list;
+}
+
+/// Where a frame this process drew for its window `hwnd` goes instead
+/// when that window shows in another process's: (that process, its
+/// window, our window's place in its client area).
+pub fn hosted(ctx: &ApiContext, hwnd: u32) -> Option<(u32, u32, i32, i32)> {
+    let me = ctx.shared.borrow().pid;
+    let (parent, owner) = kobj::with(|k| {
+        let parent = k.embed.host_of(hwnd)?;
+        Some((parent, k.window_process(parent)?))
+    })?;
+    if owner == me {
+        return None;
+    }
+    let (x, y) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (w.x, w.y));
+    Some((owner, parent, x, y))
+}
+
+/// Where a picture drawn for `hwnd` (a swap chain's or a composition
+/// target's window) shows when that is not here: another process's
+/// window, or one of ours that another process hosts. (process, its
+/// window, place in that window's client area).
+pub fn route(ctx: &ApiContext, hwnd: u32) -> Option<(u32, u32, i32, i32)> {
+    if let Some(pid) = crate::win32::xmsg::other_process(ctx, hwnd) {
+        return Some((pid, hwnd, 0, 0));
+    }
+    hosted(ctx, hwnd)
+}
+
+/// Another process's window `child` is now a child of our window
+/// `parent` (0: of none of ours).
+pub fn set_host(child: u32, parent: u32) {
+    kobj::with(|k| k.embed.host(child, parent));
+}
+
+/// Send a frame to `pid`'s window, and wake that process to show it.
+pub fn post(pid: u32, frame: Frame) {
+    kobj::with(|k| {
+        k.embed.post(pid, frame);
+        k.wake_messages(pid);
+    });
+}
+
+/// Show the frames other processes drew for this process's windows: each
+/// into its window's surface, clipped to the window as a DC on it is.
+/// Returns whether there were any.
+pub fn take(ctx: &ApiContext) -> bool {
+    publish(ctx);
+    if FRAMES.load(Ordering::SeqCst) == 0 {
+        return false;
+    }
+    let me = ctx.shared.borrow().pid;
+    let frames = kobj::with(|k| k.embed.take(me));
+    if frames.is_empty() {
+        return false;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    for frame in frames {
+        if frame.pixels.len() < (frame.width.max(0) * frame.height.max(0)) as usize {
+            continue;
+        }
+        let Some((top, ox, oy, clip)) = crate::win32::user::dc_geometry(&shared.gui, frame.target, true) else { continue };
+        let Some(surface) = shared.gdi.surfaces.get_mut(&top) else { continue };
+        crate::win32::gdi::copy_frame(surface, &clip, ox + frame.x, oy + frame.y, frame.width, frame.height, &frame.pixels);
+        shared.gui.dirty = true;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(target: u32, x: i32, value: u32) -> Frame {
+        Frame { target, x, y: 0, width: 1, height: 1, pixels: vec![value] }
+    }
+
+    #[test]
+    fn a_newer_frame_for_the_same_place_replaces_the_waiting_one() {
+        let mut shared = Shared::default();
+        shared.post(7, frame(0x10, 0, 1));
+        shared.post(7, frame(0x10, 5, 2));
+        shared.post(7, frame(0x10, 0, 3));
+        shared.post(8, frame(0x20, 0, 4));
+        let taken = shared.take(7);
+        assert_eq!(taken.iter().map(|f| f.pixels[0]).collect::<Vec<_>>(), [2, 3]);
+        assert!(shared.take(7).is_empty());
+        assert_eq!(shared.take(8).len(), 1);
+    }
+
+    #[test]
+    fn a_process_publishes_its_own_windows_only() {
+        let mut shared = Shared::default();
+        let g = |w| Geometry { client: (w, 10), rect: (0, 0, w, 10), visible: true };
+        shared.publish(1, &[(0x10, g(100)), (0x11, g(50))]);
+        shared.publish(2, &[(0x20, g(30))]);
+        shared.publish(1, &[(0x10, g(120))]);
+        assert_eq!(shared.geometry(0x10).map(|g| g.client), Some((120, 10)));
+        assert_eq!(shared.geometry(0x11), None);
+        assert_eq!(shared.geometry(0x20).map(|g| g.client), Some((30, 10)));
+    }
+
+    #[test]
+    fn a_hosted_window_forgets_its_host_when_either_goes() {
+        let mut shared = Shared::default();
+        shared.host(0x200001, 0x100001);
+        assert_eq!(shared.host_of(0x200001), Some(0x100001));
+        shared.window_gone(0x100001);
+        assert_eq!(shared.host_of(0x200001), None);
+        shared.host(0x200001, 0x100002);
+        shared.host(0x200001, 0);
+        assert_eq!(shared.host_of(0x200001), None);
+    }
+}

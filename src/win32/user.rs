@@ -2188,6 +2188,13 @@ pub fn create_window<M: GuestMemory + ?Sized>(
     hwnd
 }
 
+/// The geometry of another process's window (None: one of ours, or not
+/// a window).
+fn foreign_geometry(ctx: &ApiContext, hwnd: u32) -> Option<crate::win32::embed::Geometry> {
+    crate::win32::xmsg::other_process(ctx, hwnd)?;
+    crate::win32::embed::geometry_of(hwnd)
+}
+
 pub fn is_window(ctx: &ApiContext, hwnd: u32) -> bool {
     hwnd == DESKTOP_HWND || ctx.shared.borrow().gui.window(hwnd).is_some()
 }
@@ -5740,7 +5747,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "DestroyWindow" => ok(destroy_window(ctx, memory, args[0]) as u32),
         "ShowWindow" => ok(show_window(ctx, memory, args[0], args[1]) as u32),
         "IsWindow" => ok((is_window(ctx, args[0]) || window_owner(ctx, args[0]).0 != 0) as u32),
-        "IsWindowVisible" => ok(is_visible_chain(&ctx.shared.borrow().gui, args[0]) as u32),
+        "IsWindowVisible" => {
+            if let Some(geometry) = foreign_geometry(ctx, args[0]) {
+                return ok(geometry.visible as u32);
+            }
+            ok(is_visible_chain(&ctx.shared.borrow().gui, args[0]) as u32)
+        }
         "IsWindowEnabled" => ok(ctx
             .shared
             .borrow()
@@ -5813,6 +5825,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 .unwrap_or(0))
         }
         "SetParent" => {
+            // Another process's window made a child of one of ours (the
+            // compositor window of Firefox's GPU process, #206): what it
+            // draws shows in ours from now on.
+            if crate::win32::xmsg::other_process(ctx, args[0]).is_some() {
+                let parent = args[1];
+                let ours = parent != 0 && parent != DESKTOP_HWND && is_window(ctx, parent);
+                crate::win32::embed::set_host(args[0], if ours { parent } else { 0 });
+                crate::win32::embed::publish(ctx);
+                return ok(DESKTOP_HWND);
+            }
             let mut shared = ctx.shared.borrow_mut();
             let Some(window) = shared.gui.window_mut(args[0]) else {
                 return ok(0);
@@ -6093,6 +6115,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
 
         // ── Geometry ──
         "GetClientRect" => {
+            // Another process's window (Firefox's GPU process sizes its
+            // drawing by the browser window, #206).
+            if let Some(geometry) = foreign_geometry(ctx, args[0]) {
+                let _ = write_rect(memory, args[1], Rect::new(0, 0, geometry.client.0, geometry.client.1));
+                return ok(1);
+            }
             let size = if args[0] == DESKTOP_HWND || args[0] == 0 {
                 Some(ctx.shared.borrow().gui.screen)
             } else {
@@ -6105,6 +6133,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             ok(1)
         }
         "GetWindowRect" => {
+            if let Some(geometry) = foreign_geometry(ctx, args[0]) {
+                let (l, t, r, b) = geometry.rect;
+                let _ = write_rect(memory, args[1], Rect::new(l, t, r, b));
+                return ok(1);
+            }
             if !is_window(ctx, args[0]) {
                 return ok(0);
             }
@@ -8056,6 +8089,49 @@ mod tests {
     fn end_process(ctx: &ApiContext) {
         let pid = ctx.shared.borrow().pid;
         crate::win32::kobj::with(|k| k.end(pid, 0));
+    }
+
+    #[test]
+    fn a_window_of_another_process_made_our_child_shows_what_it_draws_in_ours() {
+        // Firefox's GPU process sizes its drawing by the browser window
+        // (GetClientRect of another process's window), and the browser
+        // process makes the GPU process's compositor window a child of its
+        // own (SetParent across processes): the frames drawn for that
+        // window go into the browser window (#206).
+        let (browser, browser_hwnd) = process_with_window("OTW_Browser_206", WS_POPUP | WS_VISIBLE, 0, "Browser");
+        let (gpu, compositor) = process_with_window("OTW_Compositor_206", WS_POPUP | WS_VISIBLE, 0, "");
+        let browser_pid = browser.shared.borrow().pid;
+        browser.shared.borrow_mut().gdi.surfaces.insert(browser_hwnd, crate::win32::gfx::Surface::new(10, 10, 32));
+        let mut gpu_memory = Sparse(Default::default(), crate::win32::tid::first_thread(gpu.shared.borrow().pid));
+        let mut browser_memory = Sparse(Default::default(), crate::win32::tid::first_thread(browser_pid));
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        // The browser process publishes its top-level windows when it
+        // looks for messages.
+        crate::win32::xmsg::take(&browser);
+        assert_eq!(call(&gpu, &mut gpu_memory, "GetClientRect", &[browser_hwnd, 0x5000]), 1);
+        assert_eq!(read_rect(&mut gpu_memory, 0x5000), Some(Rect::new(0, 0, 10, 10)));
+        assert_eq!(call(&gpu, &mut gpu_memory, "IsWindowVisible", &[browser_hwnd]), 1);
+        // The browser process takes the compositor window in.
+        assert_ne!(call(&browser, &mut browser_memory, "SetParent", &[compositor, browser_hwnd]), 0);
+        assert_eq!(crate::win32::embed::route(&gpu, compositor), Some((browser_pid, browser_hwnd, 0, 0)));
+        // A frame drawn for it lands in the browser window's surface once
+        // the browser process looks for messages.
+        let frame = crate::win32::embed::Frame { target: browser_hwnd, x: 2, y: 3, width: 2, height: 1, pixels: vec![0x123456, 0x654321] };
+        crate::win32::embed::post(browser_pid, frame);
+        browser.shared.borrow_mut().gui.dirty = false;
+        crate::win32::xmsg::take(&browser);
+        {
+            let shared = browser.shared.borrow();
+            let surface = shared.gdi.surfaces.get(&browser_hwnd).unwrap();
+            assert_eq!(surface.pixels[3 * 10 + 2] & 0xFF_FFFF, 0x123456);
+            assert_eq!(surface.pixels[3 * 10 + 3] & 0xFF_FFFF, 0x654321);
+            assert!(shared.gui.dirty, "the desktop draws it");
+        }
+        // Given back (SetParent to the desktop): it draws for itself again.
+        call(&browser, &mut browser_memory, "SetParent", &[compositor, 0]);
+        assert_eq!(crate::win32::embed::route(&gpu, compositor), None);
+        end_process(&gpu);
+        end_process(&browser);
     }
 
     #[test]

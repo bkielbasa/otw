@@ -21,6 +21,7 @@ pub mod apc;
 pub mod bindctx;
 pub mod picture;
 pub mod d3d11;
+pub mod embed;
 pub mod gpu;
 pub mod d3dcompiler;
 pub mod dwrite;
@@ -816,6 +817,9 @@ pub struct GuiState {
     /// Alt (or F10) was pressed with no other key since: its release
     /// activates the menu bar.
     pub alt_alone: bool,
+    /// The windows' geometry as last published for other processes
+    /// (`embed::publish`).
+    pub published: Vec<(u32, embed::Geometry)>,
 }
 
 impl Default for GuiState {
@@ -886,6 +890,7 @@ impl Default for GuiState {
             script_until: None,
             script_lent: false,
             alt_alone: false,
+            published: Vec::new(),
         }
     }
 }

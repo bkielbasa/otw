@@ -207,6 +207,9 @@ pub fn deliver_to(target: u32, mut message: Message) -> u64 {
 /// posted messages into the queue, sent ones among those its threads
 /// deliver (`user::deliver_sent`). Returns whether there were any.
 pub fn take(ctx: &ApiContext) -> bool {
+    // Frames other processes drew for this one's windows, and its
+    // windows' geometry for them (#206).
+    crate::win32::embed::take(ctx);
     if WAITING.load(Ordering::SeqCst) == 0 {
         return false;
     }
