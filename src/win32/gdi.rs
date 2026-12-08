@@ -2895,10 +2895,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 return ok(0);
             };
             let size = info.image_size() as u32;
-            let bits = {
-                let shared = ctx.shared.borrow_mut();
-                shared.heap.alloc(size.max(4)).unwrap_or(0)
-            };
+            // (A 64-bit process's heap grows when full, as for HeapAlloc:
+            // VLC's Qt calls qFatal when this fails.)
+            let bits = crate::win32::vmem::heap_alloc(ctx, memory, size.max(4)).unwrap_or(0);
             if bits == 0 {
                 return ok(0);
             }
@@ -3173,14 +3172,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             if GdiState::is_stock(handle) {
                 return ok(1);
             }
-            let removed = ctx
-                .shared
-                .borrow_mut()
-                .gdi
-                .objects
-                .remove(&handle)
-                .is_some();
-            ok(removed as u32)
+            let mut shared = ctx.shared.borrow_mut();
+            let shared = &mut *shared;
+            let Some(object) = shared.gdi.objects.remove(&handle) else { return ok(0) };
+            // A DIB section's bits go back to the heap, unless a DC still
+            // has it selected (its program may draw there yet). They were
+            // never given back: each backing store Qt made and deleted as
+            // VLC looped a clip stayed, until CreateDIBSection failed.
+            if let GdiObject::Bitmap(Bitmap { dib: Some(section), .. }) = &object {
+                if !shared.gdi.dcs.values().any(|dc| dc.attrs.bitmap == handle) {
+                    shared.heap.free(section.bits);
+                }
+            }
+            ok(1)
         }
         "SelectObject" => {
             let (hdc, handle) = (args[0], args[1]);
@@ -4702,6 +4706,34 @@ mod tests {
         crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0)
             .unwrap_or_else(|| panic!("{name} not handled"))
             .value
+    }
+
+    #[test]
+    fn a_deleted_dib_sections_bits_go_back_to_the_heap() {
+        // VLC's Qt makes a window-sized DIB section as its backing store
+        // and deletes it when the video window changes, each time the clip
+        // loops: their bits stayed in the heap until it was full and
+        // CreateDIBSection failed (Qt's qFatal, "createDIB: CreateDIBSection
+        // failed", at about the ninth loop).
+        let ctx = ApiContext::default();
+        let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+        let header: Vec<u8> = [40u32, 16, 8].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(0x1000, &header);
+        let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let bits_of = |memory: &mut Reads| memory.read_bytes(0x2000, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap();
+        let section = gdi(&ctx, &mut memory, "CreateDIBSection", &[dc, 0x1000, 0, 0x2000, 0, 0]);
+        let bits = bits_of(&mut memory);
+        assert_eq!(ctx.shared.borrow().heap.size_of(bits), Some(16 * 8 * 4));
+        assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 1);
+        assert_eq!(ctx.shared.borrow().heap.size_of(bits), None, "the bits are free");
+        assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 0, "deleted once");
+        // One still selected into a DC keeps its bits: the program may
+        // still draw there through the DC.
+        let section = gdi(&ctx, &mut memory, "CreateDIBSection", &[dc, 0x1000, 0, 0x2000, 0, 0]);
+        let bits = bits_of(&mut memory);
+        gdi(&ctx, &mut memory, "SelectObject", &[dc, section]);
+        assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 1);
+        assert!(ctx.shared.borrow().heap.size_of(bits).is_some(), "selected: kept");
     }
 
     #[test]
