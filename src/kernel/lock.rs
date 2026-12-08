@@ -73,6 +73,10 @@ struct Owner {
     holds: std::collections::BTreeMap<usize, (u64, u64)>,
 }
 
+/// What an urgent hold (the desktop looking at a program) is named in
+/// the profiler's holds.
+static URGENT: &str = "(the desktop)";
+
 /// Whether locks keep the profiler's counts (`BigLock::take_stats`,
 /// `take_holds`; the bare-metal kernel's OTW_PROFILE): what took a
 /// process's lock, how long it was held and how its waiters fared.
@@ -209,8 +213,12 @@ thread_local! {
     /// program, which slow work never gives up: see [`released`]).
     static ACTIVE: RefCell<Vec<(Arc<BigLock>, bool)>> = const { RefCell::new(Vec::new()) };
     /// The call states this host thread saved on giving locks up
-    /// (`release_all`), innermost last, with the lock each is for.
-    static KEPT: RefCell<Vec<(usize, Option<CallState>)>> = const { RefCell::new(Vec::new()) };
+    /// (`release_all`), innermost last, with the lock each is for and what
+    /// its holder was doing (`BigLock::note_doing`).
+    static KEPT: RefCell<Vec<(usize, Option<CallState>, usize)>> = const { RefCell::new(Vec::new()) };
+    /// OTW_TRACE_LONG_WAITS: this thread's last long wait for a lock, told
+    /// once it gives the lock up.
+    static LONG_WAIT: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// What a process keeps about the call a thread is in, though it is the
@@ -277,6 +285,7 @@ impl BigLock {
                 }
             }
         }
+        let mut long_wait = None;
         let mut owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
         // Taken by another thread, given to one, or left for an urgent one
         // (a thread holding it already takes it again in any case).
@@ -317,7 +326,7 @@ impl BigLock {
                 if ms >= threshold {
                     let what = if holder == 0 { "?" } else { unsafe { *(holder as *const &'static str) } };
                     let at = if taken_at == 0 { None } else { Some(unsafe { &*(taken_at as *const core::panic::Location<'static>) }) };
-                    eprintln!("[lock] {:?} {:p}: a thread waited {ms} ms for it, held by one that took it at {at:?} (in {what})", std::time::Instant::now(), Arc::as_ptr(self));
+                    long_wait = Some(format!("[lock] {:?} {:p}: a thread waited {ms} ms for it, held by one that took it at {at:?} (in {what})", std::time::Instant::now(), Arc::as_ptr(self)));
                 }
             }
             if trace_lock() {
@@ -332,20 +341,55 @@ impl BigLock {
                 });
             }
         }
+        self.take(&mut owner, me, urgent);
+        // (Logged once the thread has given the lock up again: written to
+        // the serial port here, under the lock, each line made every other
+        // thread wait for it about a millisecond more, so that each of
+        // their waits went over the threshold and logged a line too. On
+        // bare metal VLC's threads took the lock 1,200 times a second,
+        // every one of them after a wait of 18 ms: #176.)
+        if long_wait.is_some() {
+            LONG_WAIT.with(|l| *l.borrow_mut() = long_wait);
+        }
+    }
+
+    /// Take the lock, if no other thread holds it, it was given to none
+    /// and no urgent thread waits for it (this one holding it already
+    /// takes it again); never waits. For the desktop's quick looks at a
+    /// program (has it drawn?): an urgent thread waiting for a busy
+    /// program's lock made every one of the program's threads wait behind
+    /// it, a thousand times a second (#176).
+    #[track_caller]
+    pub fn try_acquire_urgent(self: &Arc<Self>) -> bool {
+        let me = std::thread::current().id();
+        let mut owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
+        if owner.blocked(me, true) {
+            return false;
+        }
+        self.take(&mut owner, me, true);
+        true
+    }
+
+    /// `me` takes the lock (it is free for it, or `me` holds it).
+    #[track_caller]
+    fn take(&self, owner: &mut std::sync::MutexGuard<'_, Owner>, me: ThreadId, urgent: bool) {
         if owner.thread.is_none() && std::env::var_os("OTW_TRACE_LOCK").is_some() {
             owner.name = std::thread::current().name().unwrap_or("?").to_string();
         }
         if owner.thread.is_none() && trace_lock() {
             owner.since = Some(std::time::Instant::now());
         }
+        // (A hold of the desktop's is named as one: it holds the lock for
+        // what it looks at, not for a call of the program's.)
+        let fresh = if urgent { &URGENT as *const &'static str as usize } else { 0 };
         if owner.thread.is_none() && long_wait_threshold().is_some() {
             let at: &'static core::panic::Location<'static> = core::panic::Location::caller();
             self.taken_at.store(at as *const _ as usize, std::sync::atomic::Ordering::Relaxed);
-            self.doing.store(0, std::sync::atomic::Ordering::Relaxed);
+            self.doing.store(fresh, std::sync::atomic::Ordering::Relaxed);
         }
         if owner.thread.is_none() && profiling() {
             owner.held_since = Some(std::time::Instant::now());
-            self.doing.store(0, std::sync::atomic::Ordering::Relaxed);
+            self.doing.store(fresh, std::sync::atomic::Ordering::Relaxed);
             self.stats[TAKEN].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         owner.thread = Some(me);
@@ -416,6 +460,10 @@ impl BigLock {
             if let Some(wake) = owner.next() {
                 wake.notify_one();
             }
+            drop(owner);
+            if let Some(line) = LONG_WAIT.with(|l| l.borrow_mut().take()) {
+                eprintln!("{line}");
+            }
         }
     }
 
@@ -478,7 +526,8 @@ impl BigLock {
         };
         if depth > 0 {
             let saved = self.call_state.get().and_then(|&(save, _, argument)| save(argument));
-            KEPT.with(|kept| kept.borrow_mut().push((Arc::as_ptr(self) as usize, saved)));
+            let doing = self.doing.load(std::sync::atomic::Ordering::Relaxed);
+            KEPT.with(|kept| kept.borrow_mut().push((Arc::as_ptr(self) as usize, saved, doing)));
         }
         for _ in 0..depth {
             self.release();
@@ -495,13 +544,21 @@ impl BigLock {
         }
         if depth > 0 {
             let me = Arc::as_ptr(self) as usize;
-            let saved = KEPT.with(|kept| {
+            let kept = KEPT.with(|kept| {
                 let mut kept = kept.borrow_mut();
-                let index = kept.iter().rposition(|&(lock, _)| lock == me)?;
-                kept.remove(index).1
+                let index = kept.iter().rposition(|&(lock, _, _)| lock == me)?;
+                let (_, saved, doing) = kept.remove(index);
+                Some((saved, doing))
             });
+            let (saved, doing) = kept.unwrap_or((None, 0));
             if let (Some(saved), Some(&(_, restore, argument))) = (saved, self.call_state.get()) {
                 restore(argument, saved);
+            }
+            // The rest of the call the thread is in (after its wait, its
+            // slow work, its callback) is still that call's, for the
+            // profiler and the long-wait log: not "(not said)" (#176).
+            if doing != 0 {
+                self.doing.store(doing, std::sync::atomic::Ordering::Relaxed);
             }
         }
     }
@@ -591,6 +648,19 @@ impl Hold {
         lock.acquire_urgent();
         ACTIVE.with(|active| active.borrow_mut().push((lock.clone(), true)));
         Self(lock.clone())
+    }
+}
+
+impl Hold {
+    /// Take the lock as [`Hold::urgent`] does if that needs no wait
+    /// ([`BigLock::try_acquire_urgent`]); None if it is busy.
+    #[track_caller]
+    pub fn try_urgent(lock: &Arc<BigLock>) -> Option<Self> {
+        if !lock.try_acquire_urgent() {
+            return None;
+        }
+        ACTIVE.with(|active| active.borrow_mut().push((lock.clone(), true)));
+        Some(Self(lock.clone()))
     }
 }
 
@@ -885,6 +955,54 @@ mod tests {
         assert_eq!(holds.iter().find(|h| h.0 == CALL).map(|h| h.1), Some(3));
         assert_eq!(holds.iter().map(|h| h.1).sum::<u64>(), 5);
         assert_eq!(lock.take_stats(), LockStats::default(), "taken since the last look only");
+    }
+
+    #[test]
+    fn the_rest_of_a_call_after_a_wait_is_held_for_that_call() {
+        // The profile of VLC on bare metal put 3.4 s of 5 under "(not
+        // said)": what a call did after its wait (taking the lock back)
+        // was named by nothing. It is the call's (#176); an urgent hold
+        // is the desktop's.
+        PROFILING.store(true, std::sync::atomic::Ordering::Relaxed);
+        let lock = BigLock::new();
+        static CALL: &str = "USER32.dll!MsgWaitForMultipleObjectsEx";
+        let hold = Hold::new(&lock);
+        lock.note_doing(&CALL);
+        unlocked(|| ());
+        drop(hold);
+        let desktop = lock.clone();
+        std::thread::spawn(move || drop(Hold::urgent(&desktop))).join().unwrap();
+        let holds = lock.take_holds();
+        assert_eq!(holds.iter().find(|h| h.0 == CALL).map(|h| h.1), Some(2), "{holds:?}");
+        assert_eq!(holds.iter().find(|h| h.0 == URGENT).map(|h| h.1), Some(1), "{holds:?}");
+        assert!(!holds.iter().any(|h| h.0 == "(not said)"), "{holds:?}");
+    }
+
+    #[test]
+    fn a_quick_look_takes_a_free_lock_and_never_waits_for_a_busy_one() {
+        // The desktop asks a program whether it drew, every step; waiting
+        // urgently for a busy program's lock put each of its threads in a
+        // queue behind the desktop (#176). The look takes the lock only
+        // when it is free.
+        let lock = BigLock::new();
+        let look = Hold::try_urgent(&lock).expect("a free lock");
+        assert!(lock.held());
+        drop(look);
+        assert!(!lock.held());
+        lock.acquire();
+        let other = lock.clone();
+        let started = std::time::Instant::now();
+        assert!(std::thread::spawn(move || Hold::try_urgent(&other).is_none()).join().unwrap(), "held by another thread");
+        assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        assert_eq!(lock.owner.lock().unwrap().urgent, 0, "and nobody waits behind it");
+        // Its holder looks again freely.
+        drop(Hold::try_urgent(&lock).expect("its own"));
+        lock.release();
+        // Given to a waiting thread: not taken from it.
+        let elsewhere = std::thread::spawn(|| std::thread::current().id()).join().unwrap();
+        lock.owner.lock().unwrap().handoff = Some(elsewhere);
+        let other = lock.clone();
+        assert!(std::thread::spawn(move || Hold::try_urgent(&other).is_none()).join().unwrap(), "given to another");
     }
 
     /// The in-use check of the tests below: the flag `argument` points at.

@@ -1027,12 +1027,15 @@ fn program_shape(at: Option<(i32, i32)>) -> Option<Shape> {
 
 /// Whether a program changed what it shows since the last look (its
 /// `gui.dirty`, set by drawing in a window and by changes to windows;
-/// cleared here).
+/// cleared here). Asked every step until one did: a program whose lock
+/// is busy is asked again at the next step, not waited for. Waiting
+/// (urgently, ahead of the program's own threads) made each of VLC's
+/// threads queue behind the desktop, hundreds of times a second (#176).
 fn programs_changed() -> bool {
     let running = RUNNING.lock().unwrap();
     let mut changed = false;
     for r in &running.0 {
-        let _hold = otw_vm::kernel::lock::Hold::urgent(&r.lock);
+        let Some(_hold) = otw_vm::kernel::lock::Hold::try_urgent(&r.lock) else { continue };
         match unsafe { &*r.shared }.try_borrow_mut() {
             Ok(mut shared) => changed |= core::mem::replace(&mut shared.gui.dirty, false),
             Err(_) => changed = true,
