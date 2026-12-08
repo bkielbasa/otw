@@ -32,10 +32,39 @@ pub fn drive_root() -> PathBuf {
     if let Some(root) = std::env::var_os("OTW_DRIVE_C") {
         return PathBuf::from(root);
     }
+    // A unit test that did not give itself a drive gets the test process's
+    // own, not the user's ~/.otw/C, which every test run on the machine and
+    // the user's own programs would share (#182).
+    #[cfg(test)]
+    return test_process_drive().to_path_buf();
+    #[allow(unreachable_code)]
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
     home.join(".otw").join("C")
+}
+
+/// The unit-test process's drive C: `$TMPDIR/otw-lib-tests-PID`, made
+/// empty on first use and removed as the process exits.
+#[cfg(test)]
+fn test_process_drive() -> &'static std::path::Path {
+    static DRIVE: ::std::sync::OnceLock<PathBuf> = ::std::sync::OnceLock::new();
+    extern "C" fn remove() {
+        if let Some(drive) = DRIVE.get() {
+            let _ = ::std::fs::remove_dir_all(drive);
+        }
+    }
+    DRIVE.get_or_init(|| {
+        let drive = ::std::env::temp_dir().join(format!("otw-lib-tests-{}", ::std::process::id()));
+        let _ = ::std::fs::remove_dir_all(&drive);
+        let _ = ::std::fs::create_dir_all(&drive);
+        extern "C" {
+            fn atexit(callback: extern "C" fn()) -> ::std::os::raw::c_int;
+        }
+        // SAFETY: the C library's atexit; `remove` does not unwind.
+        unsafe { atexit(remove) };
+        drive
+    })
 }
 
 /// The guest path (`C:\\...`) of a host file inside drive C:'s directory.
@@ -1648,6 +1677,21 @@ mod access_tests {
         std::fs::write(root.join("Users/Bob/Documents/diary.txt"), b"bob's").unwrap();
         TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         Drive(root)
+    }
+
+    #[test]
+    fn a_test_without_a_drive_gets_the_processs_own_not_the_users() {
+        TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        if std::env::var_os("OTW_DRIVE_C").is_some() {
+            return;
+        }
+        let drive = drive_root();
+        assert_eq!(drive, std::env::temp_dir().join(format!("otw-lib-tests-{}", std::process::id())));
+        assert!(drive.is_dir());
+        assert_eq!(drive_root(), drive, "one per process");
+        if let Some(home) = std::env::var_os("HOME") {
+            assert!(!drive.starts_with(PathBuf::from(home).join(".otw")));
+        }
     }
 
     fn alice() -> Token {
