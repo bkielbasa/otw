@@ -37,7 +37,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GdiFlush" | "GetMessageExtraInfo" => 0,
         "GetLastInputInfo" | "InSendMessageEx" | "UnregisterTouchWindow" | "UnregisterPowerSettingNotification"
-        | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" => 1,
+        | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" | "IsGUIThread" => 1,
         "RegisterTouchWindow" | "IsTouchWindow" | "WTSRegisterSessionNotification" | "GetGUIThreadInfo" | "WTSUnRegisterSessionNotificationEx"
         | "DwmExtendFrameIntoClientArea" => 2,
         "RegisterPowerSettingNotification"
@@ -167,6 +167,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // Like InSendMessage, which OTW answers no: ISMEX_NOSEND.
         "InSendMessageEx" => 0,
+        // (convert): every thread can make windows and has a message
+        // queue, so each is a GUI thread already. Firefox's GPU process
+        // asserts IsGUIThread(TRUE) and crashed on the stub's 0 (#192).
+        "IsGUIThread" => 1,
         // The extra information of the last input message: none (0), so
         // mouse messages are the mouse's, not a pen's or touch's (those
         // carry 0xFF515700 in Windows).
@@ -530,6 +534,15 @@ mod tests {
         let (ctx, mut memory) = x64();
         assert_eq!(super::arg_count("GetMessageExtraInfo"), Some(0));
         assert_eq!(call(&ctx, &mut memory, "GetMessageExtraInfo", &[]) & 0xFFFF_FF00, 0);
+    }
+
+    #[test]
+    fn every_thread_is_a_gui_thread() {
+        // Firefox's GPU process: IsGUIThread(TRUE) must be TRUE (#192).
+        let (ctx, mut memory) = x64();
+        assert_eq!(super::arg_count("IsGUIThread"), Some(1));
+        assert_eq!(call(&ctx, &mut memory, "IsGUIThread", &[1]), 1);
+        assert_eq!(call(&ctx, &mut memory, "IsGUIThread", &[0]), 1);
     }
 
     #[test]
