@@ -191,7 +191,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(0x0050_0001 + (ctx.shared.borrow_mut().alloc_handle() << 4))
         }
         "HeapDestroy" => ok(1),
-        "VirtualAlloc" if ctx.shared.borrow().x64 => match crate::win32::vmem::alloc(ctx, memory, args[0], args[1], args[2], args[3]) {
+        // Reservations at 64 KiB granularity, at the address asked for
+        // when it is free, in 32- and 64-bit processes alike (#172:
+        // 32-bit Firefox's allocator releases a reservation and asks for
+        // an aligned address inside it).
+        "VirtualAlloc" => match crate::win32::vmem::alloc(ctx, memory, args[0], args[1], args[2], args[3]) {
             Ok(address) => ok(address),
             Err(code) => {
                 if std::env::var_os("OTW_TRACE_VMEM").is_some() {
@@ -201,81 +205,29 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 ok(0)
             }
         },
-        "VirtualFree" if crate::win32::vmem::owns(ctx, args[0]) => match crate::win32::vmem::free(ctx, memory, args[0], args[1], args[2]) {
+        "VirtualFree" => match crate::win32::vmem::free(ctx, memory, args[0], args[1], args[2]) {
             Ok(()) => ok(1),
             Err(code) => {
+                if std::env::var_os("OTW_TRACE_VMEM").is_some() {
+                    eprintln!("[vmem] free {:#x} size {:#x} type {:#x} failed: {code}", args[0], args[1], args[2]);
+                }
                 ctx.shared.borrow_mut().last_error = code;
                 ok(0)
             }
         },
-        "VirtualQuery" if ctx.shared.borrow().x64 => {
+        "VirtualQuery" => {
             let values = crate::win32::vmem::query(ctx, memory, args[0]);
             if std::env::var_os("OTW_TRACE_VMEM").is_some() {
                 eprintln!("[vmem] query {:#x} -> {:x?}", args[0], values);
             }
-            let layout = crate::win32::x64::MEMORY_BASIC_INFORMATION;
-            let size_of = layout.size(memory.ptr_size() == 8);
-            if args[2] < size_of {
-                return ok(0);
-            }
-            crate::win32::x64::write_struct(memory, &layout, args[1], &values);
-            ok(size_of)
-        }
-        "VirtualAlloc" => {
-            // VirtualAlloc(address, size, type, protect): reserving and
-            // committing are one step; committing inside a region is a no-op.
-            let (address, size) = (args[0], args[1]);
-            let mut shared = ctx.shared.borrow_mut();
-            if address != 0 {
-                let inside = shared
-                    .virtual_allocs
-                    .iter()
-                    .find(|(start, (_, length))| address >= **start && address < **start + *length)
-                    .map(|(start, _)| *start);
-                if inside.is_some() {
-                    return ok(address & !0xFFF);
-                }
-            }
-            let size = (size.max(1) + 0xFFF) & !0xFFF;
-            let Some(block) = shared.heap.alloc(size + 0x1000) else {
-                return ok(0);
-            };
-            let start = (block + 0xFFF) & !0xFFF;
-            shared.virtual_allocs.insert(start, (block, size));
-            drop(shared);
-            crate::win32::vmem::set_block(ctx, memory, start, size, Some(args[3]));
-            let _ = memory.write_bytes(start, &vec![0u8; size as usize]);
-            ok(start)
-        }
-        "VirtualFree" => {
-            // MEM_RELEASE frees; MEM_DECOMMIT keeps the region.
-            if args[2] & 0x8000 != 0 {
-                let mut shared = ctx.shared.borrow_mut();
-                if let Some((block, size)) = shared.virtual_allocs.remove(&args[0]) {
-                    shared.heap.free(block);
-                    drop(shared);
-                    crate::win32::vmem::set_block(ctx, memory, args[0], size, None);
-                }
-            }
-            ok(1)
-        }
-        "VirtualQuery" => {
-            // MEMORY_BASIC_INFORMATION for a committed read/write region.
-            let region = ctx
-                .shared
-                .borrow()
-                .virtual_allocs
-                .iter()
-                .find(|(start, (_, length))| args[0] >= **start && args[0] < **start + *length)
-                .map(|(start, (_, length))| (*start, *length));
-            let (base, size) = region.unwrap_or((args[0] & !0xFFF, 0x1000));
             // MEMORY_BASIC_INFORMATION in the process's layout.
             let layout = crate::win32::x64::MEMORY_BASIC_INFORMATION;
             let size_of = layout.size(memory.ptr_size() == 8);
             if args[2] < size_of {
+                ctx.shared.borrow_mut().last_error = 24; // ERROR_BAD_LENGTH
                 return ok(0);
             }
-            crate::win32::x64::write_struct(memory, &layout, args[1], &[base, base, 4, size, 0x1000, 4, 0x20000]);
+            crate::win32::x64::write_struct(memory, &layout, args[1], &values);
             ok(size_of)
         }
         "CreateFileMappingA" | "CreateFileMappingW" => {

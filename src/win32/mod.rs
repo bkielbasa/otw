@@ -1012,8 +1012,6 @@ pub struct SharedState {
     pub unhandled_filter: u32,
     /// The program's own guest path (GetModuleFileName), when known.
     pub program_path: Vec<u8>,
-    /// VirtualAlloc regions: page-aligned address to (heap block, size).
-    pub virtual_allocs: HashMap<u32, (u32, u32)>,
     /// File mapping objects: handle to (file handle or 0, size).
     pub file_mappings: HashMap<u32, (u32, u32)>,
     /// Mapped views: address to (mapping handle, offset, size).
@@ -1194,7 +1192,6 @@ impl Default for SharedState {
             class_objects: Vec::new(),
             com_state: HashMap::new(),
             program_path: Vec::new(),
-            virtual_allocs: HashMap::new(),
             file_mappings: HashMap::new(),
             mapped_views: HashMap::new(),
             section_bytes: HashMap::new(),

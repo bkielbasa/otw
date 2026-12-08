@@ -1,9 +1,8 @@
-//! Virtual memory as Windows NT manages it, for 64-bit processes:
+//! Virtual memory as Windows NT manages it, for 32- and 64-bit processes:
 //! reservations at 64 KiB granularity anywhere in the address space, at
 //! the address the program asks for when it names one, with pages
 //! committed and decommitted inside them, and `VirtualQuery` describing
-//! free, reserved and committed ranges. (32-bit programs keep the simpler
-//! heap-backed scheme Windows 95 programs are content with.)
+//! free, reserved and committed ranges.
 //!
 //! A reservation is mapped in the CPU whole; commitment is bookkeeping (a
 //! reserved page is readable, where Windows would fault).
@@ -43,8 +42,8 @@ pub struct State {
     next_slot: u64,
     /// Pages of loaded images whose protection was changed.
     image_pages: BTreeMap<u32, u32>,
-    /// The protection of memory outside reservations and images (32-bit
-    /// programs' VirtualAlloc blocks, heap memory given to VirtualProtect):
+    /// The protection of memory outside reservations and images (heap
+    /// memory given to VirtualProtect, views of reserved sections):
     /// start to (end, protection), not overlapping.
     ranges: BTreeMap<u32, (u32, u32)>,
     /// A heap was made with HEAP_CREATE_ENABLE_EXECUTE: code may run in
@@ -81,14 +80,6 @@ fn set_range(ranges: &mut BTreeMap<u32, (u32, u32)>, start: u32, end: u32, prote
 fn range_at(ranges: &BTreeMap<u32, (u32, u32)>, address: u32) -> Option<u32> {
     let (_, &(end, protect)) = ranges.range(..=address).next_back()?;
     (address < end).then_some(protect)
-}
-
-/// A 32-bit program's VirtualAlloc block [start, start + size) has
-/// `protect`; None when it is freed (its memory is the heap's again).
-pub fn set_block<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, start: u32, size: u32, protect: Option<u32>) {
-    let end = start.saturating_add(size);
-    set_range(&mut ctx.shared.borrow_mut().vmem.ranges, start, end, protect);
-    memory.protection_changed(start, size);
 }
 
 /// Whether code may run at `address` (DEP): for reservations, images,
@@ -172,7 +163,10 @@ pub fn alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address:
             if kind & 0x0108_0000 != 0 {
                 return Ok(address);
             }
-            if kind & MEM_COMMIT == 0 {
+            // Reserving what is reserved already fails, MEM_COMMIT or not:
+            // an allocator asking for an address of its choosing must not
+            // be handed someone else's memory (#172).
+            if kind & MEM_COMMIT == 0 || kind & MEM_RESERVE != 0 {
                 return Err(487); // ERROR_INVALID_ADDRESS
             }
             let start = address & !(PAGE - 1);
@@ -197,17 +191,20 @@ pub fn alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address:
         return Err(87);
     }
     drop(shared);
-    let length = (size + PAGE - 1) & !(PAGE - 1);
+    let length = size.checked_add(PAGE - 1).ok_or(8u32)? & !(PAGE - 1);
     let base = if address != 0 {
         let base = address & !(GRANULARITY - 1);
-        let length = (address - base + size + PAGE - 1) & !(PAGE - 1);
+        let length = (address - base).checked_add(size).and_then(|n| n.checked_add(PAGE - 1)).ok_or(487u32)? & !(PAGE - 1);
         if !memory.map_exact(base, length) {
             return Err(487);
         }
         (base, length)
     } else {
-        // Large reservations go high, keeping the low space for the rest.
-        let preferred = if length >= 0x1000_0000 { 0x8000_0000 } else { crate::kernel::memory::POOL_BASE };
+        // Large reservations go high in a 64-bit process, keeping the low
+        // space for the rest; a 32-bit one has its 2 GiB (not large
+        // address aware: addresses above 2 GiB would be negative).
+        let x64 = ctx.shared.borrow().x64;
+        let preferred = if x64 && length >= 0x1000_0000 { 0x8000_0000 } else { crate::kernel::memory::POOL_BASE };
         match memory.map_region(preferred, length) {
             Some(base) if base % GRANULARITY == 0 => (base, length),
             Some(base) => {
@@ -928,6 +925,134 @@ mod tests {
         assert_eq!(ctx.shared.borrow().heap.size_of(small), None);
     }
 
+    /// An address space that maps only where nothing is, as the CPU back
+    /// ends do: a 32-bit process with its heap at HEAP_BASE.
+    struct Mapped {
+        ranges: BTreeMap<u32, u32>,
+    }
+    impl Mapped {
+        fn new() -> Self {
+            let mut ranges = BTreeMap::new();
+            ranges.insert(HEAP_BASE, HEAP_BASE + crate::kernel::memory::HEAP_SIZE);
+            Mapped { ranges }
+        }
+        fn free(&self, start: u32, size: u32) -> bool {
+            let end = start as u64 + size as u64;
+            start != 0 && end <= 0xC000_0000 && self.ranges.iter().all(|(&s, &e)| end <= s as u64 || start >= e)
+        }
+    }
+    impl GuestMemory for Mapped {
+        fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> {
+            Some(vec![0; len])
+        }
+        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+            Some(())
+        }
+        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+            Some(())
+        }
+        fn map_region(&mut self, preferred: u32, size: u32) -> Option<u32> {
+            // Page-aligned, as the back ends' first choice may be.
+            let mut at = preferred;
+            while !self.free(at, size) {
+                at = at.checked_add(PAGE)?;
+            }
+            self.ranges.insert(at, at + size);
+            Some(at)
+        }
+        fn map_exact(&mut self, va: u32, size: u32) -> bool {
+            if !self.free(va, size) {
+                return false;
+            }
+            self.ranges.insert(va, va + size);
+            true
+        }
+        fn unmap(&mut self, va: u32, _size: u32) -> bool {
+            self.ranges.remove(&va).is_some()
+        }
+        fn mapped(&mut self) -> Vec<(u64, u64)> {
+            self.ranges.iter().map(|(&s, &e)| (s as u64, e as u64 - 1)).collect()
+        }
+    }
+
+    const MIB: u32 = 0x10_0000;
+
+    fn kernel32(ctx: &ApiContext, memory: &mut Mapped, name: &str, args: &[u32]) -> u32 {
+        crate::win32::xp::dispatch(ctx, memory, name, args).unwrap().value
+    }
+
+    #[test]
+    fn a_32_bit_reservation_is_on_the_allocation_granularity() {
+        let ctx = ApiContext::default();
+        let mut space = Mapped::new();
+        // A page taken just past the pool's start: the next reservation is
+        // not page-aligned where the back end first finds room.
+        assert!(space.map_exact(crate::kernel::memory::POOL_BASE, PAGE));
+        let at = kernel32(&ctx, &mut space, "VirtualAlloc", &[0, MIB, MEM_RESERVE | MEM_COMMIT, 0x04]);
+        assert_ne!(at, 0);
+        assert_eq!(at % GRANULARITY, 0, "{at:#x}");
+        // Not from the heap: the heap is no reservation to commit in.
+        assert!(!(HEAP_BASE..HEAP_BASE + crate::kernel::memory::HEAP_SIZE).contains(&at));
+    }
+
+    #[test]
+    fn a_32_bit_jemalloc_chunk_is_where_it_asks_for_it() {
+        // mozjemalloc's pages_map_aligned (#172): reserve size + alignment
+        // - page, release it, then ask for the aligned address inside the
+        // range it just had.
+        let ctx = ApiContext::default();
+        let mut space = Mapped::new();
+        let first = kernel32(&ctx, &mut space, "VirtualAlloc", &[0, 2 * MIB - PAGE, MEM_RESERVE | MEM_COMMIT, 0x04]);
+        assert_ne!(first, 0);
+        assert_eq!(kernel32(&ctx, &mut space, "VirtualFree", &[first, 0, MEM_RELEASE]), 1);
+        let aligned = (first + MIB - 1) & !(MIB - 1);
+        let chunk = kernel32(&ctx, &mut space, "VirtualAlloc", &[aligned, MIB, MEM_RESERVE | MEM_COMMIT, 0x04]);
+        assert_eq!(chunk, aligned);
+        // Asked for again while it is taken: ERROR_INVALID_ADDRESS, not
+        // some other address.
+        assert_eq!(kernel32(&ctx, &mut space, "VirtualAlloc", &[aligned, MIB, MEM_RESERVE | MEM_COMMIT, 0x04]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 487);
+        // Inside the heap: taken too.
+        assert_eq!(kernel32(&ctx, &mut space, "VirtualAlloc", &[0x90_0000, MIB, MEM_RESERVE | MEM_COMMIT, 0x04]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 487);
+    }
+
+    #[test]
+    fn a_32_bit_reservation_is_committed_page_by_page_and_queried() {
+        let ctx = ApiContext::default();
+        let mut space = Mapped::new();
+        let base = kernel32(&ctx, &mut space, "VirtualAlloc", &[0, 4 * GRANULARITY, MEM_RESERVE, 0x04]);
+        assert_ne!(base, 0);
+        assert_eq!(kernel32(&ctx, &mut space, "VirtualAlloc", &[base + 0x1234, 0x10, MEM_COMMIT, 0x04]), base + 0x1000);
+        let reserved = query(&ctx, &mut space, base);
+        assert_eq!((reserved[0], reserved[1], reserved[3], reserved[4]), (base, base, PAGE, MEM_RESERVE));
+        let committed = query(&ctx, &mut space, base + 0x1000);
+        assert_eq!((committed[1], committed[3], committed[4], committed[5]), (base, PAGE, MEM_COMMIT, 0x04));
+        // Decommitted, then released: free again.
+        assert_eq!(kernel32(&ctx, &mut space, "VirtualFree", &[base + 0x1000, PAGE, MEM_DECOMMIT]), 1);
+        assert_eq!(query(&ctx, &mut space, base + 0x1000)[4], MEM_RESERVE);
+        assert_eq!(kernel32(&ctx, &mut space, "VirtualFree", &[base, 0, MEM_RELEASE]), 1);
+        assert_eq!(query(&ctx, &mut space, base)[4], MEM_FREE);
+        // Released again: nothing there.
+        assert_eq!(kernel32(&ctx, &mut space, "VirtualFree", &[base, 0, MEM_RELEASE]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 487);
+    }
+
+    #[test]
+    fn a_32_bit_process_keeps_large_reservations_below_2_gib() {
+        let ctx = ApiContext::default();
+        let mut space = Mapped::new();
+        let at = alloc(&ctx, &mut space, 0, 0x2000_0000, MEM_RESERVE, 0x04).unwrap();
+        assert!(at as u64 + 0x2000_0000 <= 0x8000_0000, "{at:#x}");
+        // A 64-bit one puts them high.
+        ctx.shared.borrow_mut().x64 = true;
+        assert_eq!(alloc(&ctx, &mut space, 0, 0x2000_0000, MEM_RESERVE, 0x04), Ok(0x8000_0000));
+        // A size that wraps the address space is refused, not a panic.
+        ctx.shared.borrow_mut().x64 = false;
+        assert_eq!(alloc(&ctx, &mut space, 0, u32::MAX, MEM_RESERVE, 0x04), Err(8));
+        assert!(alloc(&ctx, &mut space, 0x7000_0000, u32::MAX - 0x100, MEM_RESERVE, 0x04).is_err());
+    }
+
     #[test]
     fn ranges_split_where_protection_changes() {
         let mut ranges = BTreeMap::new();
@@ -979,12 +1104,6 @@ mod tests {
         let mut space = Space::default();
         let block = HEAP_BASE + 0x10_0000;
         assert_eq!(executable(&ctx, &mut space, block as u64), Some(false));
-        // A 32-bit VirtualAlloc block in the heap's pages.
-        set_block(&ctx, &mut space, block, 0x2000, Some(0x40));
-        assert_eq!(executable(&ctx, &mut space, block as u64 + 0x1FFF), Some(true));
-        set_block(&ctx, &mut space, block, 0x2000, None);
-        assert_eq!(executable(&ctx, &mut space, block as u64), Some(false));
-        assert_eq!(space.changed, vec![(block, 0x2000), (block, 0x2000)]);
         // VirtualProtect on heap memory (a hand-made thunk).
         assert_eq!(protect(&ctx, &mut space, block + 0x10, 0x20, 0x40), Some(0x40));
         assert_eq!(executable(&ctx, &mut space, block as u64), Some(true));
