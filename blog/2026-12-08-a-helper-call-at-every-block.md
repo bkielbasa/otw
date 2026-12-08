@@ -2,8 +2,8 @@
 title: "A helper call at every block: putting QEMU's inline exit check back into Unicorn"
 date: 2026-12-08
 issue: [163, 147, 173]
-tags: [unicorn, qemu, emulation, performance, profiling, firefox, installer]
-description: "After the store fixes, a sixth of Unicorn's time in an LZMA decoder went to one helper called at the start of every translation block, to ask whether anyone wanted the CPU to stop. QEMU asks that with two inline instructions. Putting them back made chained blocks three times faster and Firefox's unpacking 18% faster."
+tags: [unicorn, qemu, emulation, performance, profiling, concurrency, arm64, firefox, installer]
+description: "After the store fixes, a sixth of Unicorn's time in an LZMA decoder went to one helper called at the start of every translation block, to ask whether anyone wanted the CPU to stop. QEMU asks that with two inline instructions. Putting them back made chained blocks three times faster and Firefox's unpacking 18% faster, and woke a lost-stop race on ARM64 hosts that Unicorn's empty memory barriers had always allowed."
 ---
 
 OTW runs Windows programs on its own bare-metal kernel. For tests and
@@ -178,6 +178,70 @@ sequenceDiagram
     Note over U: uc_emu_start(PC) later resumes at B's first instruction
 ```
 
+## The stop that got lost on the Mac
+
+The unit tests below passed on Linux. On the user's Mac (Apple M5, an
+ARM64 host: Unicorn's TCG emits AArch64 host code there), one run of the
+suite hung for hours. Run one at a time with a time limit, 150 times each,
+the AArch64 guest's timeout test hung **4 times in 150** with the inline
+check and **0 in 150** with master's helper. macOS's `sample` of a hung run
+showed the test thread entirely in two JIT addresses, 0x300000300 and
+0x300000480: the two chained blocks, going round. The timer thread of
+`uc_emu_start` was gone. It had already called `uc_emu_stop`.
+
+So the stop had been made and then forgotten. `cpu_exit` writes three
+fields, and the CPU thread reads them in another order:
+
+```c
+// the stopper (uc_emu_stop -> cpu_exit)     // the CPU thread
+uc->stop_request = true;                     // TB: load icount_decr: -1, exit
+cpu->exit_request = 1;                       // cpu_handle_interrupt:
+cpu->icount_decr_ptr->u16.high = -1;         //   icount_decr.high = 0;
+                                             //   if (cpu->exit_request) ... // reads 0
+```
+
+QEMU has `smp_wmb()` between the last two stores and `atomic_mb_set` for
+the clear, and the comment about them is still in Unicorn's
+`cpu_handle_interrupt`. But Unicorn defines `smp_mb`, `smp_wmb`, `smp_rmb`
+and even `barrier()` as nothing (*"we do not really support multiple CPUs,
+so we dont care"*). On x86 hosts (TSO: stores become visible in order)
+that mostly holds. On ARM64 the `-1` can become visible before
+`exit_request = 1`. The CPU thread then sees the request in the block,
+clears it, reads a stale `exit_request` of 0, and goes back into the
+chained blocks, which will never look at anything but `icount_decr`
+again:
+
+```mermaid
+sequenceDiagram
+    participant S as timer thread (uc_emu_stop)
+    participant M as memory as the CPU thread sees it
+    participant C as CPU thread
+    S->>M: exit_request = 1 (still in the store buffer)
+    S->>M: icount_decr.high = -1 (visible first: no barrier)
+    C->>M: TB start: icount_decr < 0, exit_tb(REQUESTED)
+    C->>M: cpu_handle_interrupt: icount_decr.high = 0
+    C->>M: read exit_request: 0 (the old value)
+    C->>C: no exit: back into the chained blocks
+    Note over S,M: exit_request = 1 arrives, too late:<br/>no block checks it, icount_decr stays 0
+    Note over C: runs for ever
+```
+
+The race was there before, with the helper. It slept because the
+helper's path from seeing the request to reading `exit_request` was long:
+`cpu_loop_exit_restore` searches the TB's instruction table and
+`siglongjmp`s back to the CPU loop. That is enough time for the store
+buffer to drain. The inline exit returns straight to the loop.
+
+The fix is QEMU's own: `cpu_exit` has a release fence before it stores
+the `-1` (so `stop_request` and `exit_request` are visible first), and
+`cpu_handle_interrupt` has a full fence after clearing it and an acquire
+load of `exit_request`, written with the compiler's `__atomic` builtins
+because the macros are empty. With them: **0 hangs in 300 runs**. The
+timeout tests now run 100 timeouts of 2 ms each, with a rescuer thread
+that stops the engine every 2 s. A lost stop then makes a run take far
+longer than its timeout and the test fails (5 runs in 40 without the
+fences) rather than hanging the suite.
+
 ## A second, smaller one: re-arming the TLB
 
 The profile of the full install (`firefox_setup_service`, which
@@ -234,8 +298,8 @@ Unit tests of OTW's Unicorn alone, for both guests (`src/kernel/cpu.rs`,
 * a block hook that moves the PC elsewhere (as OTW's API thunks return to
   their caller): the block does not run, the code at the new PC does;
 * `uc_emu_start`'s timeout ends a block that jumps to itself, and the
-  endless two-block loop, at a block's start; resumed with another
-  timeout, the loop goes on.
+  endless two-block loop (100 times, 2 ms each), at a block's start and
+  within 500 ms; resumed, the loop goes on.
 
 Run against a build that leaves out the PC update in `cpu_tb_exec`, the
 stop tests fail on both guests and the AArch64 timeout test fails (stopped
@@ -251,6 +315,11 @@ ignores `skip_sync_pc_on_exit`, the PC-moving hook tests fail.
 * When a fork swaps a fast mechanism for a general one to fix one case
   (here: branch delay slots), the cost lands on every case. Restoring the
   fast path only where the special case cannot occur kept both.
+* Making a path faster can wake a race that its slowness hid. Unicorn's
+  empty memory barriers were harmless while the exit went through a
+  table search and a longjmp; with two instructions, an ARM64 host lost
+  one stop in forty. Run cross-thread tests many times, on a weakly
+  ordered host too, and make a lost wake-up fail a test, not hang it.
 * The check's *side effects* are the hard part. The exit itself is two
   instructions; setting the guest PC correctly when chained blocks do not
   write it is what the tests have to pin down.

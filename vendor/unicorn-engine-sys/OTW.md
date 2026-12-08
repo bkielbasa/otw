@@ -87,6 +87,11 @@ shared host memory, and so that hooks can run guest code:
   what the helper did besides exiting: the PC is set to the block's start
   unless a hook set it (`skip_sync_pc_on_exit`); `tcg_exit_req` is cleared.
   Other targets keep the helper (delay slots).
+- `qemu/hw/core/cpu.c`, `qemu/accel/tcg/cpu-exec.c` (#163): Unicorn's
+  `smp_wmb`/`smp_mb` are empty; `cpu_exit` has QEMU's release fence before
+  setting `icount_decr` negative, and `cpu_handle_interrupt` a full fence
+  after clearing it and an acquire load of `exit_request`. Without them a
+  stop could be lost on an ARM64 host (chained blocks ran on for ever).
 - `qemu/accel/tcg/cputlb.c` (#163): `tlb_reset_dirty_by_vaddr` (called for
   every block translated, to re-arm `TLB_NOTDIRTY` on the block's pages)
   looks only at each page's slot in the direct-mapped TLB and at the
