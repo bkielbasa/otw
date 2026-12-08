@@ -2040,10 +2040,13 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             // table each one's class has there (u32::MAX: none, so its
             // calls do nothing) and its data.
             let size = ptr(memory);
-            let interfaces: Vec<(u32, [u32; 4])> = (0..p(3).min(256))
-                .map(|slot| match object(ctx, get_ptr(memory, p(2) + slot * size)) {
+            let instances: Vec<u32> = (0..p(3).min(256)).map(|slot| if p(2) == 0 { 0 } else { get_ptr(memory, p(2) + slot * size) }).collect();
+            let interfaces: Vec<(u32, [u32; 4])> = instances
+                .iter()
+                .enumerate()
+                .map(|(slot, &va)| match object(ctx, va) {
                     Some(Object::ClassInstance(i)) => {
-                        let table = shader.as_ref().and_then(|s| s.classes.table(slot, &i.type_name)).unwrap_or(u32::MAX);
+                        let table = shader.as_ref().and_then(|s| s.classes.table(slot as u32, &i.type_name)).unwrap_or(u32::MAX);
                         (table, i.data)
                     }
                     _ => (u32::MAX, [0; 4]),
@@ -2056,6 +2059,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
                 let stage = stage_mut(pl, &method[..2]);
                 stage.shader = shader;
                 stage.interfaces = interfaces;
+                stage.instances = instances;
             });
             0
         }
@@ -2382,8 +2386,21 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             };
             let va = recalled(ctx, c, slot, 0);
             give(ctx, memory, p(1), va);
+            // The class instances: *pNumClassInstances in is how many
+            // ppClassInstances has room for, out how many were set (all
+            // of them when there is no array to fill).
+            let instances = with_pipeline(ctx, c, |pl| stage_mut(pl, &method[..2]).instances.clone()).unwrap_or_default();
             if p(3) != 0 {
-                let _ = memory.write_u32(p(3), 0);
+                if p(2) != 0 {
+                    let room = memory.read_u32(p(3)).unwrap_or(0);
+                    let size = ptr(memory);
+                    for (i, &va) in instances.iter().take(room as usize).enumerate() {
+                        // An instance released since is handed out as none.
+                        let alive = if object(ctx, va).is_some() { va } else { 0 };
+                        give(ctx, memory, p(2) + i as u32 * size, alive);
+                    }
+                }
+                let _ = memory.write_u32(p(3), instances.len() as u32);
             }
             0
         }
@@ -3121,6 +3138,51 @@ mod tests {
         // A handle it did not give out opens nothing.
         let hr = call(&ctx, &mut m, "D3D_Device_OpenSharedResource1", &[u64::from(device), 0x1234, 0x9000, 0x9400]).unwrap().wide.unwrap();
         assert_eq!((hr, get_ptr(&mut m, 0x9400)), (E_INVALIDARG, 0));
+    }
+
+    #[test]
+    fn get_shader_hands_back_the_class_instances_set_with_it() {
+        let (ctx, mut m) = x64();
+        let (_, context) = create_device(&ctx, &mut m, 0);
+        let instance = |m: &mut Sparse, name: &str| {
+            let i = ClassInstance { linkage: 0, name: name.into(), index: 0, type_name: name.into(), data: [0; 4], created: false };
+            new_object(&ctx, m, Object::ClassInstance(i))
+        };
+        let (a, b) = (instance(&mut m, "Lambert"), instance(&mut m, "Phong"));
+        let refs = |va: u32| ctx.shared.borrow().d3d11.objects.get(&va).map(|(_, r)| *r);
+        let method = |m: &mut Sparse, name: &str, args: &[u64]| {
+            call(&ctx, m, &format!("{}{name}", com::prefix(Kind::Context)), args).unwrap().wide.unwrap()
+        };
+        // Slot 1 left empty.
+        put_ptr(&mut m, 0x9400, a);
+        put_ptr(&mut m, 0x9408, 0);
+        put_ptr(&mut m, 0x9410, b);
+        method(&mut m, "PSSetShader", &[u64::from(context), 0, 0x9400, 3]);
+        // Room for four: all three slots, the instances with a reference.
+        let _ = m.write_u32(0x9700, 4);
+        method(&mut m, "PSGetShader", &[u64::from(context), 0x9500, 0x9600, 0x9700]);
+        assert_eq!(m.read_u32(0x9700), Some(3));
+        assert_eq!([0, 8, 16].map(|o| get_ptr(&mut m, 0x9600 + o)), [a, 0, b]);
+        assert_eq!((refs(a), refs(b)), (Some(2), Some(2)));
+        // Room for one: the first; the count is still all of them.
+        put_ptr(&mut m, 0x9608, 0xdead);
+        let _ = m.write_u32(0x9700, 1);
+        method(&mut m, "PSGetShader", &[u64::from(context), 0x9500, 0x9600, 0x9700]);
+        assert_eq!(m.read_u32(0x9700), Some(3));
+        assert_eq!((get_ptr(&mut m, 0x9600), get_ptr(&mut m, 0x9608)), (a, 0xdead));
+        assert_eq!((refs(a), refs(b)), (Some(3), Some(2)));
+        // No array: just the count.
+        let _ = m.write_u32(0x9700, 0);
+        method(&mut m, "PSGetShader", &[u64::from(context), 0x9500, 0, 0x9700]);
+        assert_eq!(m.read_u32(0x9700), Some(3));
+        // Another stage has none; setting the shader without instances
+        // clears them.
+        method(&mut m, "VSGetShader", &[u64::from(context), 0x9500, 0x9600, 0x9700]);
+        assert_eq!(m.read_u32(0x9700), Some(0));
+        method(&mut m, "PSSetShader", &[u64::from(context), 0, 0, 0]);
+        let _ = m.write_u32(0x9700, 4);
+        method(&mut m, "PSGetShader", &[u64::from(context), 0x9500, 0x9600, 0x9700]);
+        assert_eq!(m.read_u32(0x9700), Some(0));
     }
 
     #[test]

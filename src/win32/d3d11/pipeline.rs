@@ -327,6 +327,9 @@ pub struct Stage {
     /// Per interface slot: the function table of the class instance
     /// bound there (u32::MAX: none) and its data (`this[slot]`).
     pub interfaces: Vec<(u32, [u32; 4])>,
+    /// The ID3D11ClassInstance objects *SetShader was given, one per
+    /// slot (0: none), for *GetShader.
+    pub instances: Vec<u32>,
     pub constants: [Option<ConstantBuffer>; 14],
     pub resources: Vec<Option<View>>,
     pub samplers: [Option<Sampler>; 16],
