@@ -1,7 +1,10 @@
 //! GDI+'s bitmaps: pixels kept as ARGB with the pixel format the program
-//! sees, decoded from PNG, JPEG, BMP and ICO files (OTW's own decoders),
-//! saved as PNG or BMP, read and written in the formats LockBits offers,
-//! and the codecs GDI+ lists (ImageCodecInfo).
+//! sees, decoded from PNG, JPEG, BMP, ICO, GIF and TIFF files (OTW's own
+//! decoders; frames and pages, and the files' tags as properties), saved
+//! as PNG, BMP, JPEG, GIF or TIFF, read and written in the formats
+//! LockBits offers, and the codecs GDI+ lists (ImageCodecInfo). A
+//! metafile is an image too: its pixels are its picture played at its
+//! own size, and it keeps the records to play it at any other.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -54,16 +57,24 @@ const CODEC_TAIL: [u8; 8] = [0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E];
 /// ImageFormat GUIDs (RawFormat).
 pub const RAW_MEMORY_BMP: [u8; 16] = guid(0xB96B_3CAA, 0x0728, 0x11D3, FORMAT_TAIL);
 pub const RAW_BMP: [u8; 16] = guid(0xB96B_3CAB, 0x0728, 0x11D3, FORMAT_TAIL);
+pub const RAW_EMF: [u8; 16] = guid(0xB96B_3CAC, 0x0728, 0x11D3, FORMAT_TAIL);
 pub const RAW_JPEG: [u8; 16] = guid(0xB96B_3CAE, 0x0728, 0x11D3, FORMAT_TAIL);
 pub const RAW_PNG: [u8; 16] = guid(0xB96B_3CAF, 0x0728, 0x11D3, FORMAT_TAIL);
 pub const RAW_GIF: [u8; 16] = guid(0xB96B_3CB0, 0x0728, 0x11D3, FORMAT_TAIL);
+pub const RAW_TIFF: [u8; 16] = guid(0xB96B_3CB1, 0x0728, 0x11D3, FORMAT_TAIL);
 pub const RAW_ICON: [u8; 16] = guid(0xB96B_3CB5, 0x0728, 0x11D3, FORMAT_TAIL);
 
 /// Codec CLSIDs.
 pub const CLSID_BMP: [u8; 16] = guid(0x557C_F400, 0x1A04, 0x11D3, CODEC_TAIL);
 pub const CLSID_JPEG: [u8; 16] = guid(0x557C_F401, 0x1A04, 0x11D3, CODEC_TAIL);
+pub const CLSID_GIF: [u8; 16] = guid(0x557C_F402, 0x1A04, 0x11D3, CODEC_TAIL);
+pub const CLSID_EMF: [u8; 16] = guid(0x557C_F403, 0x1A04, 0x11D3, CODEC_TAIL);
+pub const CLSID_TIFF: [u8; 16] = guid(0x557C_F405, 0x1A04, 0x11D3, CODEC_TAIL);
 pub const CLSID_PNG: [u8; 16] = guid(0x557C_F406, 0x1A04, 0x11D3, CODEC_TAIL);
 pub const CLSID_ICO: [u8; 16] = guid(0x557C_F407, 0x1A04, 0x11D3, CODEC_TAIL);
+
+/// FrameDimensionPage: what an image without frames of its own has.
+pub const FRAME_PAGE: [u8; 16] = guid(0x7462_DC86, 0x6180, 0x4C7E, [0x8E, 0x3F, 0xEE, 0x73, 0x33, 0xA7, 0xA4, 0x83]);
 
 /// A codec as ImageCodecInfo describes it.
 pub struct Codec {
@@ -74,19 +85,41 @@ pub struct Codec {
     pub description: &'static str,
     pub mime: &'static str,
     pub signature: &'static [u8],
+    /// ImageCodecFlags.
+    pub flags: u32,
 }
 
-pub const ENCODERS: &[Codec] = &[
-    Codec { clsid: CLSID_BMP, format: RAW_BMP, name: "Built-in BMP Codec", extensions: "*.BMP;*.DIB;*.RLE", description: "BMP", mime: "image/bmp", signature: b"BM" },
-    Codec { clsid: CLSID_PNG, format: RAW_PNG, name: "Built-in PNG Codec", extensions: "*.PNG", description: "PNG", mime: "image/png", signature: b"\x89PNG\r\n\x1a\n" },
-];
+/// ImageCodecFlags: encoder, decoder, bitmaps, vectors, built in.
+const ENCODES: u32 = 0x1 | 0x4 | 0x10000;
+const DECODES: u32 = 0x2 | 0x4 | 0x10000;
+const DECODES_VECTORS: u32 = 0x2 | 0x8 | 0x10000;
+
+const BMP: Codec = Codec { clsid: CLSID_BMP, format: RAW_BMP, name: "Built-in BMP Codec", extensions: "*.BMP;*.DIB;*.RLE", description: "BMP", mime: "image/bmp", signature: b"BM", flags: 0 };
+const JPEG: Codec = Codec { clsid: CLSID_JPEG, format: RAW_JPEG, name: "Built-in JPEG Codec", extensions: "*.JPG;*.JPEG;*.JPE;*.JFIF", description: "JPEG", mime: "image/jpeg", signature: b"\xFF\xD8", flags: 0 };
+const GIF: Codec = Codec { clsid: CLSID_GIF, format: RAW_GIF, name: "Built-in GIF Codec", extensions: "*.GIF", description: "GIF", mime: "image/gif", signature: b"GIF8", flags: 0 };
+const TIFF: Codec = Codec { clsid: CLSID_TIFF, format: RAW_TIFF, name: "Built-in TIFF Codec", extensions: "*.TIF;*.TIFF", description: "TIFF", mime: "image/tiff", signature: b"II*\x00", flags: 0 };
+const PNG: Codec = Codec { clsid: CLSID_PNG, format: RAW_PNG, name: "Built-in PNG Codec", extensions: "*.PNG", description: "PNG", mime: "image/png", signature: b"\x89PNG\r\n\x1a\n", flags: 0 };
+
+/// In Windows' order.
+pub const ENCODERS: &[Codec] = &[Codec { flags: ENCODES, ..BMP }, Codec { flags: ENCODES, ..JPEG }, Codec { flags: ENCODES, ..GIF }, Codec { flags: ENCODES, ..TIFF }, Codec { flags: ENCODES, ..PNG }];
 
 pub const DECODERS: &[Codec] = &[
-    Codec { clsid: CLSID_BMP, format: RAW_BMP, name: "Built-in BMP Codec", extensions: "*.BMP;*.DIB;*.RLE", description: "BMP", mime: "image/bmp", signature: b"BM" },
-    Codec { clsid: CLSID_JPEG, format: RAW_JPEG, name: "Built-in JPEG Codec", extensions: "*.JPG;*.JPEG;*.JPE;*.JFIF", description: "JPEG", mime: "image/jpeg", signature: b"\xFF\xD8" },
-    Codec { clsid: CLSID_PNG, format: RAW_PNG, name: "Built-in PNG Codec", extensions: "*.PNG", description: "PNG", mime: "image/png", signature: b"\x89PNG\r\n\x1a\n" },
-    Codec { clsid: CLSID_ICO, format: RAW_ICON, name: "Built-in ICO Codec", extensions: "*.ICO", description: "ICO", mime: "image/x-icon", signature: b"\x00\x00\x01\x00" },
+    Codec { flags: DECODES, ..BMP },
+    Codec { flags: DECODES, ..JPEG },
+    Codec { flags: DECODES, ..GIF },
+    Codec { clsid: CLSID_EMF, format: RAW_EMF, name: "Built-in EMF Codec", extensions: "*.EMF", description: "EMF", mime: "image/x-emf", signature: b"\x01\x00\x00\x00", flags: DECODES_VECTORS },
+    Codec { flags: DECODES, ..TIFF },
+    Codec { flags: DECODES, ..PNG },
+    Codec { clsid: CLSID_ICO, format: RAW_ICON, name: "Built-in ICO Codec", extensions: "*.ICO", description: "ICO", mime: "image/x-icon", signature: b"\x00\x00\x01\x00", flags: DECODES },
 ];
+
+/// An image property (PropertyItem): its tag, type and value (little-endian).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Property {
+    pub id: u32,
+    pub kind: u16,
+    pub value: Vec<u8>,
+}
 
 /// A bitmap: ARGB pixels (not premultiplied), top row first.
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +139,14 @@ pub struct Bitmap {
     pub lock: Option<Lock>,
     /// A palette for indexed formats (ARGB).
     pub palette: Vec<u32>,
+    /// Every frame (GIF) or page (TIFF) when there is more than one, the
+    /// one shown among them; the dimension they are frames of.
+    pub frames: Vec<Bitmap>,
+    pub active: usize,
+    pub frame_dim: [u8; 16],
+    pub properties: Vec<Property>,
+    /// A metafile's records (the pixels are its picture at its own size).
+    pub metafile: Option<Box<super::metafile::Metafile>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,7 +161,22 @@ pub struct Lock {
 
 impl Bitmap {
     pub fn new(width: u32, height: u32, format: u32, pixels: Vec<u32>) -> Bitmap {
-        let mut b = Bitmap { width, height, format, pixels, raw_format: RAW_MEMORY_BMP, dpi: (96.0, 96.0), external: None, lock: None, palette: Vec::new() };
+        let mut b = Bitmap {
+            width,
+            height,
+            format,
+            pixels,
+            raw_format: RAW_MEMORY_BMP,
+            dpi: (96.0, 96.0),
+            external: None,
+            lock: None,
+            palette: Vec::new(),
+            frames: Vec::new(),
+            active: 0,
+            frame_dim: FRAME_PAGE,
+            properties: Vec::new(),
+            metafile: None,
+        };
         b.pixels.resize((width * height) as usize, 0);
         if !has_alpha(format) {
             b.make_opaque();
@@ -198,7 +254,7 @@ pub fn unpremultiply(p: u32) -> u32 {
     a << 24 | m(p >> 16 & 0xFF) << 16 | m(p >> 8 & 0xFF) << 8 | m(p & 0xFF)
 }
 
-fn nearest_index(palette: &[u32], p: u32) -> u8 {
+pub fn nearest_index(palette: &[u32], p: u32) -> u8 {
     let d = |q: u32| (0..4).map(|i| ((p >> (i * 8) & 0xFF) as i32 - (q >> (i * 8) & 0xFF) as i32).pow(2)).sum::<i32>();
     palette.iter().enumerate().min_by_key(|(_, &q)| d(q)).map_or(0, |(i, _)| i as u8)
 }
@@ -269,8 +325,17 @@ pub fn stride_of(width: u32, format: u32) -> usize {
 
 // ── Decoding ─────────────────────────────────────────────────────────────
 
-/// Decode a PNG, JPEG, BMP or ICO file.
+/// Decode a PNG, JPEG, BMP, ICO, GIF, TIFF or EMF file.
 pub fn decode(bytes: &[u8]) -> Option<Bitmap> {
+    if super::gif::is_gif(bytes) {
+        return super::gif::decode(bytes);
+    }
+    if super::tiff::is_tiff(bytes) {
+        return super::tiff::decode(bytes);
+    }
+    if super::metafile::is_emf(bytes) {
+        return super::metafile::decode(bytes);
+    }
     if crate::win32::png::is_png(bytes) {
         let rgba = crate::win32::png::decode(bytes)?;
         // An alpha channel (grey or colour with alpha), or transparency.
@@ -286,6 +351,7 @@ pub fn decode(bytes: &[u8]) -> Option<Bitmap> {
         let pixels = surface.pixels.iter().map(|&p| p | 0xFF00_0000).collect();
         let mut bitmap = Bitmap::new(surface.width as u32, surface.height as u32, FORMAT_24BPP_RGB, pixels);
         bitmap.raw_format = RAW_JPEG;
+        bitmap.properties = super::exif::from_jpeg(bytes);
         return Some(bitmap);
     }
     if bytes.starts_with(b"BM") {
@@ -455,15 +521,56 @@ pub fn encode_bmp(bitmap: &Bitmap) -> Vec<u8> {
     out
 }
 
+/// What a program asks of an encoder (EncoderParameters).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Params {
+    pub quality: Option<u32>,
+    pub compression: Option<u32>,
+    pub save_flag: Option<u32>,
+}
+
+/// EncoderValue: the SaveFlag values.
+pub const SAVE_MULTI_FRAME: u32 = 18;
+pub const SAVE_FLUSH: u32 = 19;
+pub const SAVE_LAST_FRAME: u32 = 20;
+
 /// The file of the bitmap for an encoder CLSID.
-pub fn encode(bitmap: &Bitmap, clsid: &[u8]) -> Option<Vec<u8>> {
+pub fn encode(bitmap: &Bitmap, clsid: &[u8], params: &Params) -> Option<Vec<u8>> {
     if clsid == CLSID_PNG {
         Some(encode_png(bitmap))
     } else if clsid == CLSID_BMP {
         Some(encode_bmp(bitmap))
+    } else if clsid == CLSID_JPEG {
+        let exif = super::exif::to_tiff(&bitmap.properties);
+        Some(super::jpegenc::encode(bitmap, params.quality.unwrap_or(super::jpegenc::DEFAULT_QUALITY), exif.as_deref()))
+    } else if clsid == CLSID_GIF {
+        Some(super::gif::encode(bitmap))
+    } else if clsid == CLSID_TIFF {
+        Some(super::tiff::encode(&[bitmap], params.compression != Some(super::tiff::COMPRESSION_NONE)))
     } else {
         None
     }
+}
+
+/// The frames an image has along its dimension (1 when it has none).
+pub fn frame_count(bitmap: &Bitmap) -> usize {
+    bitmap.frames.len().max(1)
+}
+
+/// Show another of the bitmap's frames.
+pub fn select_frame(bitmap: &mut Bitmap, index: usize) -> bool {
+    if index >= frame_count(bitmap) {
+        return false;
+    }
+    if bitmap.frames.is_empty() {
+        return true;
+    }
+    let frames = core::mem::take(&mut bitmap.frames);
+    let mut shown = frames[index].clone();
+    shown.frames = frames;
+    shown.active = index;
+    *bitmap = shown;
+    true
 }
 
 /// ImageCodecInfo records for `codecs` and the strings and signatures
@@ -503,8 +610,7 @@ pub fn codec_info(codecs: &[Codec], base: u64, ptr: usize) -> Vec<u8> {
             put_ptr(&mut r, s);
         }
         // Flags: encoder/decoder, built in, supports bitmaps.
-        let flags: u32 = 0x1 | 0x2 | 0x4 | 0x10000;
-        r.extend_from_slice(&flags.to_le_bytes());
+        r.extend_from_slice(&codec.flags.to_le_bytes());
         r.extend_from_slice(&1u32.to_le_bytes());
         r.extend_from_slice(&1u32.to_le_bytes());
         r.extend_from_slice(&(codec.signature.len() as u32).to_le_bytes());
@@ -604,14 +710,16 @@ mod tests {
     fn codec_records_point_at_their_strings() {
         let info = codec_info(ENCODERS, 0x1000, 4);
         assert_eq!(&info[0..16], &CLSID_BMP);
-        assert_eq!(&info[76..92], &CLSID_PNG);
+        assert_eq!(&info[76..92], &CLSID_JPEG);
+        assert_eq!(&info[4 * 76..4 * 76 + 16], &CLSID_PNG);
         let name = u32_at(&info, 32) as usize - 0x1000;
         let units: Vec<u16> = info[name..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
         assert_eq!(String::from_utf16_lossy(&units), "Built-in BMP Codec");
-        let mime = u32_at(&info, 76 + 48) as usize - 0x1000;
+        let mime = u32_at(&info, 4 * 76 + 48) as usize - 0x1000;
         let units: Vec<u16> = info[mime..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
         assert_eq!(String::from_utf16_lossy(&units), "image/png");
+        assert_eq!(u32_at(&info, 52), 0x10005, "an encoder of bitmaps, built in");
         let wide = codec_info(ENCODERS, 0x1000, 8);
-        assert_eq!(&wide[104..120], &CLSID_PNG);
+        assert_eq!(&wide[104..120], &CLSID_JPEG);
     }
 }

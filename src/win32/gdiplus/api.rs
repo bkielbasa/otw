@@ -144,12 +144,162 @@ fn startup<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str
 
 // ── Images ───────────────────────────────────────────────────────────────
 
-/// FrameDimensionPage.
-const FRAME_PAGE: [u8; 16] = image::guid(0x7462_DC86, 0x6180, 0x4C7E, [0x8E, 0x3F, 0xEE, 0x73, 0x33, 0xA7, 0xA4, 0x83]);
+/// A PropertyItem's fixed part: id, length, type, value pointer.
+fn property_header(ptr: u32) -> usize {
+    if ptr == 8 {
+        24
+    } else {
+        16
+    }
+}
+
+/// A PropertyItem at `va` whose value goes at `value_at`.
+fn write_property<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, p: &image::Property, value_at: u32) {
+    let mut head = Vec::with_capacity(24);
+    head.extend_from_slice(&p.id.to_le_bytes());
+    head.extend_from_slice(&(p.value.len() as u32).to_le_bytes());
+    head.extend_from_slice(&p.kind.to_le_bytes());
+    head.extend_from_slice(&[0, 0]);
+    let _ = memory.write_bytes(va, &head);
+    let _ = memory.write_ptr(va + if memory.ptr_size() == 8 { 16 } else { 12 }, value_at as u64);
+    let _ = memory.write_bytes(value_at, &p.value);
+}
+
+/// Encoder parameter GUIDs.
+const ENCODER_QUALITY: [u8; 16] = image::guid(0x1D5B_E4B5, 0xFA4A, 0x452D, [0x9C, 0xDD, 0x5D, 0xB3, 0x51, 0x05, 0xE7, 0xEB]);
+const ENCODER_COMPRESSION: [u8; 16] = image::guid(0xE09D_739D, 0xCCD4, 0x44EE, [0x8E, 0xBA, 0x3F, 0xBF, 0x8B, 0xE4, 0xFC, 0x58]);
+const ENCODER_SAVE_FLAG: [u8; 16] = image::guid(0x2922_66FC, 0xAC40, 0x47BF, [0x8C, 0xFC, 0xA8, 0x5B, 0x89, 0xA6, 0x55, 0xDE]);
+const ENCODER_COLOR_DEPTH: [u8; 16] = image::guid(0x6608_7055, 0xAD66, 0x4C7C, [0x9A, 0x18, 0x38, 0xA2, 0x31, 0x0B, 0x83, 0x37]);
+const ENCODER_TRANSFORMATION: [u8; 16] = image::guid(0x8D0E_B2D1, 0xA58E, 0x4EA8, [0xAA, 0x14, 0x10, 0x80, 0x74, 0xB7, 0xB6, 0xF9]);
+const ENCODER_LUMINANCE_TABLE: [u8; 16] = image::guid(0xEDB3_3BCE, 0x0266, 0x4A77, [0xB9, 0x04, 0x27, 0x21, 0x60, 0x99, 0xE7, 0x17]);
+const ENCODER_CHROMINANCE_TABLE: [u8; 16] = image::guid(0xF2E4_55DC, 0x09B3, 0x4316, [0x82, 0x60, 0x67, 0x6A, 0xDA, 0x32, 0x48, 0x1C]);
+
+/// EncoderParameters: Count, then {GUID, NumberOfValues, Type, Value*}.
+fn read_params<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> image::Params {
+    let mut params = image::Params::default();
+    if va == 0 {
+        return params;
+    }
+    let ptr = memory.ptr_size();
+    let count = memory.read_u32(va).unwrap_or(0).min(64);
+    let (start, size) = if ptr == 8 { (8, 32) } else { (4, 28) };
+    for i in 0..count {
+        let p = va + start + i * size;
+        let guid = memory.read_bytes(p, 16).unwrap_or_default();
+        let (n, kind) = (memory.read_u32(p + 16).unwrap_or(0), memory.read_u32(p + 20).unwrap_or(0));
+        let value = memory.read_ptr(p + 24).unwrap_or(0) as u32;
+        if n == 0 || value == 0 || kind != 4 {
+            continue;
+        }
+        let v = memory.read_u32(value).unwrap_or(0);
+        if guid == ENCODER_QUALITY {
+            params.quality = Some(v.min(100));
+        } else if guid == ENCODER_COMPRESSION {
+            params.compression = Some(v);
+        } else if guid == ENCODER_SAVE_FLAG {
+            params.save_flag = Some(v);
+        }
+    }
+    params
+}
+
+/// The parameters an encoder takes, as GDI+ lists them: (GUID, type,
+/// values as bytes, number of values).
+fn encoder_params(clsid: &[u8]) -> Option<Vec<([u8; 16], u32, Vec<u8>, u32)>> {
+    let longs = |v: &[u32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    let shorts = |v: &[u16; 64]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    if clsid == image::CLSID_JPEG {
+        Some(vec![
+            (ENCODER_TRANSFORMATION, 4, longs(&[13, 14, 15, 16, 17]), 5),
+            (ENCODER_QUALITY, 6, longs(&[0, 100]), 1),
+            (ENCODER_LUMINANCE_TABLE, 3, shorts(&super::jpegenc::LUMINANCE), 64),
+            (ENCODER_CHROMINANCE_TABLE, 3, shorts(&super::jpegenc::CHROMINANCE), 64),
+        ])
+    } else if clsid == image::CLSID_TIFF {
+        Some(vec![
+            (ENCODER_COMPRESSION, 4, longs(&[2, 3, 4, 5, 6]), 5),
+            (ENCODER_COLOR_DEPTH, 4, longs(&[1, 4, 8, 24, 32]), 5),
+            (ENCODER_SAVE_FLAG, 4, longs(&[image::SAVE_MULTI_FRAME]), 1),
+        ])
+    } else {
+        None
+    }
+}
+
+/// An EncoderParameters list for a buffer at `base`.
+fn encoder_param_bytes(list: &[([u8; 16], u32, Vec<u8>, u32)], base: u32, ptr: u32) -> Vec<u8> {
+    let (start, size) = if ptr == 8 { (8usize, 32usize) } else { (4, 28) };
+    let mut out = vec![0u8; start + size * list.len()];
+    out[0..4].copy_from_slice(&(list.len() as u32).to_le_bytes());
+    for (i, (guid, kind, values, n)) in list.iter().enumerate() {
+        let at = start + size * i;
+        let value_at = base + out.len() as u32;
+        out[at..at + 16].copy_from_slice(guid);
+        out[at + 16..at + 20].copy_from_slice(&n.to_le_bytes());
+        out[at + 20..at + 24].copy_from_slice(&kind.to_le_bytes());
+        out[at + 24..at + 28].copy_from_slice(&value_at.to_le_bytes());
+        out.extend_from_slice(values);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+    }
+    out
+}
+
+/// Write a file where a save goes.
+fn save_to<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sink: &metafile::Sink, bytes: &[u8]) -> u32 {
+    let ok = match sink {
+        metafile::Sink::Stream(stream) => write_stream(ctx, memory, *stream, bytes),
+        metafile::Sink::File(host) => std::fs::write(host, bytes).is_ok(),
+        metafile::Sink::Memory => true,
+    };
+    if ok {
+        OK
+    } else {
+        GENERIC_ERROR
+    }
+}
+
+/// A multi-page file's bytes so far.
+fn encode_pages(saving: &super::Saving) -> Option<Vec<u8>> {
+    if saving.clsid == image::CLSID_TIFF {
+        let pages: Vec<&Bitmap> = saving.pages.iter().collect();
+        Some(super::tiff::encode(&pages, saving.params.compression != Some(6)))
+    } else {
+        image::encode(saving.pages.first()?, &saving.clsid, &saving.params)
+    }
+}
+
+/// Write a multi-page save: files as each page comes, streams once.
+fn save_pages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, saving: &super::Saving, last: bool) -> u32 {
+    if matches!(saving.sink, metafile::Sink::Stream(_)) && !last {
+        return OK;
+    }
+    match encode_pages(saving) {
+        Some(bytes) => save_to(ctx, memory, &saving.sink, &bytes),
+        None => UNKNOWN_IMAGE_FORMAT,
+    }
+}
+
+/// The host path a file name argument writes to.
+fn write_path<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> Option<std::path::PathBuf> {
+    let path = unicode::wide_to_ansi(&unicode::read_wstr(memory, va));
+    crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write).ok()
+}
 
 fn read_file(ctx: &ApiContext, memory: &mut (impl GuestMemory + ?Sized), va: u32) -> Option<Vec<u8>> {
     let path = unicode::wide_to_ansi(&unicode::read_wstr(memory, va));
     crate::win32::crt::host_path_in(ctx, &path).and_then(|host| std::fs::read(host).ok())
+}
+
+/// A file as an image: a metafile stays one when loaded as an Image; a
+/// Bitmap made from it is its picture.
+fn decode_as(bytes: &[u8], name: &str) -> Option<Bitmap> {
+    let mut b = image::decode(bytes)?;
+    if name.starts_with("GdipCreateBitmap") && b.metafile.take().is_some() {
+        b.raw_format = image::RAW_MEMORY_BMP;
+    }
+    Some(b)
 }
 
 fn new_image<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, bitmap: Option<Bitmap>, missing: u32) -> u32 {
@@ -236,7 +386,7 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
             }
             match read_file(ctx, memory, a.u(0)) {
                 None => FILE_NOT_FOUND,
-                Some(bytes) => new_image(ctx, memory, a.u(1), image::decode(&bytes), UNKNOWN_IMAGE_FORMAT),
+                Some(bytes) => new_image(ctx, memory, a.u(1), decode_as(&bytes, name), UNKNOWN_IMAGE_FORMAT),
             }
         }
         "GdipLoadImageFromStream" | "GdipLoadImageFromStreamICM" | "GdipCreateBitmapFromStream" | "GdipCreateBitmapFromStreamICM" => {
@@ -245,7 +395,7 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
             }
             match read_stream(ctx, memory, a.u(0)) {
                 None => INVALID_PARAMETER,
-                Some(bytes) => new_image(ctx, memory, a.u(1), image::decode(&bytes), UNKNOWN_IMAGE_FORMAT),
+                Some(bytes) => new_image(ctx, memory, a.u(1), decode_as(&bytes, name), UNKNOWN_IMAGE_FORMAT),
             }
         }
         // (width, height, stride, format, scan0, &bitmap)
@@ -360,16 +510,20 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
                 "GdipGetImageWidth" => write_u32(memory, out, b.width),
                 "GdipGetImageHeight" => write_u32(memory, out, b.height),
                 "GdipGetImagePixelFormat" => write_u32(memory, out, b.format),
-                "GdipGetImageType" => write_u32(memory, out, 1),
+                "GdipGetImageType" => write_u32(memory, out, if b.metafile.is_some() { 2 } else { 1 }),
                 "GdipGetImageFlags" => {
-                    let alpha = if image::has_alpha(b.format) { 0x2 } else { 0 };
+                    // Scalable (metafiles), has alpha, colour space RGB,
+                    // read only and from a file.
+                    let scalable = if b.metafile.is_some() { 0x1 } else { 0 };
+                    let alpha = if image::has_alpha(b.format) && b.metafile.is_none() { 0x2 } else { 0 };
                     let read = if b.raw_format != image::RAW_MEMORY_BMP { 0x1000 | 0x2000 } else { 0 };
-                    write_u32(memory, out, alpha | 0x10 | read)
+                    let properties = if b.properties.is_empty() { 0 } else { 0x4_0000 };
+                    write_u32(memory, out, scalable | alpha | 0x10 | read | properties)
                 }
                 "GdipGetImageHorizontalResolution" => write_f32(memory, out, b.dpi.0),
                 "GdipGetImageVerticalResolution" => write_f32(memory, out, b.dpi.1),
                 "GdipGetImagePaletteSize" => write_u32(memory, out, 8 + 4 * b.palette.len().max(1) as u32),
-                "GdipGetPropertyCount" => write_u32(memory, out, 0),
+                "GdipGetPropertyCount" => write_u32(memory, out, b.properties.len() as u32),
                 "GdipImageGetFrameDimensionsCount" => write_u32(memory, out, 1),
                 _ => {
                     let _ = memory.write_bytes(out, &b.raw_format);
@@ -438,27 +592,136 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
                 _ => None,
             })
         }
-        "GdipGetPropertyIdList" => OK,
-        // (image, &total size, &count)
-        "GdipGetPropertySize" => {
-            write_u32(memory, a.u(1), 0);
-            write_u32(memory, a.u(2), 0);
+        // (image, count, PROPID*)
+        "GdipGetPropertyIdList" => {
+            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            if a.u(1) as usize != b.properties.len() || a.u(2) == 0 {
+                return Some(if b.properties.is_empty() { OK } else { INVALID_PARAMETER });
+            }
+            for (i, p) in b.properties.iter().enumerate() {
+                write_u32(memory, a.u(2) + 4 * i as u32, p.id);
+            }
             OK
         }
-        "GdipGetPropertyItemSize" | "GdipGetPropertyItem" => PROPERTY_NOT_FOUND,
+        // (image, &total size, &count)
+        "GdipGetPropertySize" => {
+            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let item = property_header(memory.ptr_size());
+            let total: usize = b.properties.iter().map(|p| item + p.value.len()).sum();
+            write_u32(memory, a.u(1), total as u32);
+            write_u32(memory, a.u(2), b.properties.len() as u32);
+            OK
+        }
+        // (image, id, &size)
+        "GdipGetPropertyItemSize" => {
+            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            match b.properties.iter().find(|p| p.id == a.u(1)) {
+                Some(p) => {
+                    write_u32(memory, a.u(2), (property_header(memory.ptr_size()) + p.value.len()) as u32);
+                    OK
+                }
+                None => PROPERTY_NOT_FOUND,
+            }
+        }
+        // (image, id, size, PropertyItem*)
+        "GdipGetPropertyItem" => {
+            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(p) = b.properties.iter().find(|p| p.id == a.u(1)) else { return Some(PROPERTY_NOT_FOUND) };
+            let ptr = memory.ptr_size();
+            if (a.u(2) as usize) != property_header(ptr) + p.value.len() || a.u(3) == 0 {
+                return Some(INVALID_PARAMETER);
+            }
+            let head = property_header(ptr) as u32;
+            write_property(memory, a.u(3), p, a.u(3) + head);
+            OK
+        }
+        // (image, total size, count, PropertyItem*): the items, then
+        // their values.
+        "GdipGetAllPropertyItems" => {
+            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let ptr = memory.ptr_size();
+            let head = property_header(ptr);
+            let total: usize = b.properties.iter().map(|p| head + p.value.len()).sum();
+            if a.u(1) as usize != total || a.u(2) as usize != b.properties.len() || a.u(3) == 0 {
+                return Some(INVALID_PARAMETER);
+            }
+            let mut value_at = a.u(3) + (head * b.properties.len()) as u32;
+            for (i, p) in b.properties.iter().enumerate() {
+                write_property(memory, a.u(3) + (head * i) as u32, p, value_at);
+                value_at += p.value.len() as u32;
+            }
+            OK
+        }
+        "GdipRemovePropertyItem" => {
+            let id = a.u(1);
+            let mut found = false;
+            let s = edit(ctx, a.u(0), |o| match o {
+                Object::Image(b) => {
+                    let before = b.properties.len();
+                    b.properties.retain(|p| p.id != id);
+                    found = b.properties.len() != before;
+                    Some(OK)
+                }
+                _ => None,
+            });
+            if s == OK && !found {
+                PROPERTY_NOT_FOUND
+            } else {
+                s
+            }
+        }
+        // (image, PropertyItem*)
+        "GdipSetPropertyItem" => {
+            let va = a.u(1);
+            if va == 0 {
+                return Some(INVALID_PARAMETER);
+            }
+            let ptr = memory.ptr_size();
+            let (id, length, kind) = (memory.read_u32(va).unwrap_or(0), memory.read_u32(va + 4).unwrap_or(0), memory.read_u32(va + 8).unwrap_or(0) as u16);
+            let value_ptr = memory.read_ptr(va + if ptr == 8 { 16 } else { 12 }).unwrap_or(0) as u32;
+            if !matches!(kind, 1..=5 | 7 | 9 | 10) || length > 1 << 20 {
+                return Some(INVALID_PARAMETER);
+            }
+            let value = if length == 0 { Vec::new() } else { memory.read_bytes(value_ptr, length as usize).unwrap_or_default() };
+            let property = image::Property { id, kind, value };
+            edit(ctx, a.u(0), |o| match o {
+                Object::Image(b) => {
+                    match b.properties.iter_mut().find(|p| p.id == id) {
+                        Some(p) => *p = property,
+                        None => b.properties.push(property),
+                    }
+                    Some(OK)
+                }
+                _ => None,
+            })
+        }
         // (image, GUID*, count)
         "GdipImageGetFrameDimensionsList" => {
+            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
             if a.u(2) < 1 {
                 return Some(INVALID_PARAMETER);
             }
-            let _ = memory.write_bytes(a.u(1), &FRAME_PAGE);
+            let _ = memory.write_bytes(a.u(1), &b.frame_dim);
             OK
         }
+        // (image, GUID*, &count)
         "GdipImageGetFrameCount" => {
-            write_u32(memory, a.u(2), 1);
+            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let dim = memory.read_bytes(a.u(1), 16).unwrap_or_default();
+            if a.u(1) != 0 && dim != b.frame_dim && !b.frames.is_empty() {
+                return Some(INVALID_PARAMETER);
+            }
+            write_u32(memory, a.u(2), image::frame_count(&b) as u32);
             OK
         }
-        "GdipImageSelectActiveFrame" => status(a.u(2) == 0),
+        // (image, GUID*, index)
+        "GdipImageSelectActiveFrame" => {
+            let index = a.u(2) as usize;
+            edit(ctx, a.u(0), |o| match o {
+                Object::Image(b) if b.lock.is_none() => image::select_frame(b, index).then_some(OK),
+                _ => None,
+            })
+        }
         "GdipImageRotateFlip" => {
             let kind = a.u(1);
             edit(ctx, a.u(0), |o| match o {
@@ -593,22 +856,73 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
         // (image, file name, encoder CLSID, parameters)
         "GdipSaveImageToFile" | "GdipSaveImageToStream" => {
             let Some(b) = image(ctx, memory, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            if b.metafile.as_ref().is_some_and(|m| m.recording.is_some()) {
+                return Some(WRONG_STATE);
+            }
             let clsid = memory.read_bytes(a.u(2), 16).unwrap_or_default();
-            let Some(bytes) = image::encode(&b, &clsid) else { return Some(UNKNOWN_IMAGE_FORMAT) };
-            if name == "GdipSaveImageToStream" {
-                return Some(if write_stream(ctx, memory, a.u(1), &bytes) { OK } else { GENERIC_ERROR });
-            }
-            let path = unicode::wide_to_ansi(&unicode::read_wstr(memory, a.u(1)));
-            match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write) {
-                Ok(host) => {
-                    if std::fs::write(host, &bytes).is_ok() {
-                        OK
-                    } else {
-                        GENERIC_ERROR
-                    }
+            let params = read_params(memory, a.u(3));
+            let sink = if name == "GdipSaveImageToStream" {
+                metafile::Sink::Stream(a.u(1))
+            } else {
+                match write_path(ctx, memory, a.u(1)) {
+                    Some(host) => metafile::Sink::File(host),
+                    None => return Some(GENERIC_ERROR),
                 }
-                Err(_) => GENERIC_ERROR,
+            };
+            if params.save_flag == Some(image::SAVE_MULTI_FRAME) && clsid == image::CLSID_TIFF {
+                let saving = super::Saving { clsid, sink, pages: vec![b], params };
+                let s = save_pages(ctx, memory, &saving, false);
+                if s == OK {
+                    ctx.shared.borrow_mut().gdiplus.saves.insert(a.u(0), saving);
+                }
+                return Some(s);
             }
+            let Some(bytes) = image::encode(&b, &clsid, &params) else { return Some(UNKNOWN_IMAGE_FORMAT) };
+            save_to(ctx, memory, &sink, &bytes)
+        }
+        // (image, parameters): Flush or LastFrame ends a multi-page save.
+        "GdipSaveAdd" => {
+            let params = read_params(memory, a.u(1));
+            let Some(saving) = ctx.shared.borrow().gdiplus.saves.get(&a.u(0)).cloned() else { return Some(WRONG_STATE) };
+            if !matches!(params.save_flag, Some(image::SAVE_FLUSH | image::SAVE_LAST_FRAME)) {
+                return Some(OK);
+            }
+            ctx.shared.borrow_mut().gdiplus.saves.remove(&a.u(0));
+            save_pages(ctx, memory, &saving, true)
+        }
+        // (image, new page, parameters)
+        "GdipSaveAddImage" => {
+            let Some(page) = image(ctx, memory, a.u(1)) else { return Some(INVALID_PARAMETER) };
+            let params = read_params(memory, a.u(2));
+            let Some(mut saving) = ctx.shared.borrow().gdiplus.saves.get(&a.u(0)).cloned() else { return Some(WRONG_STATE) };
+            saving.pages.push(page);
+            let last = params.save_flag == Some(image::SAVE_LAST_FRAME);
+            let s = save_pages(ctx, memory, &saving, last);
+            let mut shared = ctx.shared.borrow_mut();
+            if last {
+                shared.gdiplus.saves.remove(&a.u(0));
+            } else {
+                shared.gdiplus.saves.insert(a.u(0), saving);
+            }
+            s
+        }
+        // (image, encoder CLSID, &size)
+        "GdipGetEncoderParameterListSize" => {
+            let clsid = memory.read_bytes(a.u(1), 16).unwrap_or_default();
+            let Some(list) = encoder_params(&clsid) else { return Some(NOT_IMPLEMENTED) };
+            write_u32(memory, a.u(2), encoder_param_bytes(&list, 0, memory.ptr_size()).len() as u32);
+            OK
+        }
+        // (image, encoder CLSID, size, EncoderParameters*)
+        "GdipGetEncoderParameterList" => {
+            let clsid = memory.read_bytes(a.u(1), 16).unwrap_or_default();
+            let Some(list) = encoder_params(&clsid) else { return Some(NOT_IMPLEMENTED) };
+            let bytes = encoder_param_bytes(&list, a.u(3), memory.ptr_size());
+            if (a.u(2) as usize) < bytes.len() || a.u(3) == 0 {
+                return Some(INVALID_PARAMETER);
+            }
+            let _ = memory.write_bytes(a.u(3), &bytes);
+            OK
         }
         // (&count, &size)
         "GdipGetImageEncodersSize" | "GdipGetImageDecodersSize" => {
@@ -628,6 +942,79 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
             let _ = memory.write_bytes(a.u(2), &bytes);
             OK
         }
+        // Metafiles. (file name or stream, &metafile)
+        "GdipCreateMetafileFromFile" | "GdipCreateMetafileFromStream" => {
+            let bytes = if name.ends_with("File") { read_file(ctx, memory, a.u(0)) } else { read_stream(ctx, memory, a.u(0)) };
+            let Some(bytes) = bytes else { return Some(if name.ends_with("File") { FILE_NOT_FOUND } else { INVALID_PARAMETER }) };
+            match metafile::decode(&bytes) {
+                Some(b) => {
+                    let h = add(ctx, Object::Image(b));
+                    write_handle(memory, a.u(1), h)
+                }
+                None => GENERIC_ERROR,
+            }
+        }
+        // ([file name or stream,] reference hdc, type, frame, frame unit,
+        // description, &metafile)
+        "GdipRecordMetafile" | "GdipRecordMetafileI" | "GdipRecordMetafileFileName" | "GdipRecordMetafileFileNameI" | "GdipRecordMetafileStream" | "GdipRecordMetafileStreamI" => {
+            let shift = usize::from(!name.starts_with("GdipRecordMetafileI") && name != "GdipRecordMetafile");
+            let sink = if name.contains("FileName") {
+                match write_path(ctx, memory, a.u(0)) {
+                    Some(host) => metafile::Sink::File(host),
+                    None => return Some(GENERIC_ERROR),
+                }
+            } else if name.contains("Stream") {
+                if a.u(0) == 0 {
+                    return Some(INVALID_PARAMETER);
+                }
+                metafile::Sink::Stream(a.u(0))
+            } else {
+                metafile::Sink::Memory
+            };
+            let (kind, frame_va, unit, out) = (a.u(1 + shift), a.u(2 + shift), a.u(3 + shift), a.u(5 + shift));
+            if out == 0 || !(3..=5).contains(&kind) || !(2..=7).contains(&unit) {
+                return Some(INVALID_PARAMETER);
+            }
+            let frame = (frame_va != 0).then(|| {
+                let r = read_rect(memory, frame_va, name.ends_with('I'));
+                let f = match unit {
+                    UNIT_POINT => DPI / 72.0,
+                    UNIT_INCH => DPI,
+                    UNIT_DOCUMENT => DPI / 300.0,
+                    UNIT_MILLIMETER => DPI / 25.4,
+                    7 => DPI / 2540.0,
+                    _ => 1.0,
+                };
+                RectF::new(r.x * f, r.y * f, r.w * f, r.h * f)
+            });
+            if frame.is_some_and(|f| f.w <= 0.0 || f.h <= 0.0) {
+                return Some(INVALID_PARAMETER);
+            }
+            let h = add(ctx, Object::Image(metafile::recording(kind, sink, frame)));
+            write_handle(memory, out, h)
+        }
+        // (metafile, MetafileHeader*)
+        "GdipGetMetafileHeaderFromMetafile" => {
+            let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
+            let Some(mf) = b.metafile.as_ref() else { return Some(INVALID_PARAMETER) };
+            let _ = memory.write_bytes(a.u(1), &metafile::header_bytes(mf));
+            OK
+        }
+        "GdipGetMetafileHeaderFromFile" | "GdipGetMetafileHeaderFromStream" => {
+            let bytes = if name.ends_with("File") { read_file(ctx, memory, a.u(0)) } else { read_stream(ctx, memory, a.u(0)) };
+            let Some(mf) = bytes.as_deref().and_then(metafile::header) else { return Some(GENERIC_ERROR) };
+            let _ = memory.write_bytes(a.u(1), &metafile::header_bytes(&mf));
+            OK
+        }
+        "GdipSetMetafileDownLevelRasterizationLimit" | "GdipGetMetafileDownLevelRasterizationLimit" => match get(ctx, a.u(0)) {
+            Some(Object::Image(b)) if b.metafile.is_some() => {
+                if name.starts_with("GdipGet") {
+                    write_u32(memory, a.u(1), 96);
+                }
+                OK
+            }
+            _ => INVALID_PARAMETER,
+        },
         "GdipGetImageGraphicsContext" => match get(ctx, a.u(0)) {
             Some(Object::Image(b)) => {
                 if image::bits_per_pixel(b.format) < 16 && b.format & 0x10000 != 0 {
@@ -731,7 +1118,16 @@ fn draw_image_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, g:
         let (w, h) = natural_size(&b, r.page_factor);
         [(0.0, 0.0), (w, 0.0), (0.0, h)]
     });
+    if let Some(s) = record_on(ctx, &g, |rec| rec.image(&g, &b, src, dst)) {
+        return s;
+    }
     let device = dst.map(|p| r.device.apply(p));
+    if let Some(mf) = b.metafile.as_ref().filter(|m| m.recording.is_none()) {
+        // A metafile plays its records: sharp at any size.
+        let scale = (mf.bounds.w / b.width.max(1) as f32, mf.bounds.h / b.height.max(1) as f32);
+        let src_px = RectF::new(mf.bounds.x + src.x * scale.0, mf.bounds.y + src.y * scale.1, src.w * scale.0, src.h * scale.1);
+        return on_canvas(ctx, memory, r.target, |canvas| metafile::play(canvas, &r, mf, dst, src_px));
+    }
     on_canvas(ctx, memory, r.target, |canvas| {
         draw_image(canvas, &b, src, device, r.interpolation, attrs.as_ref(), Some(&r.clip), r.offset, r.copy);
     })
@@ -821,6 +1217,16 @@ fn graphics<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &st
         }
         "GdipDeleteGraphics" => match remove(ctx, h) {
             Some(Object::Graphics(g)) => {
+                if let Target::Image(img) = g.target {
+                    // The end of a recording: the metafile is made.
+                    if let Some((done, sink, file)) = image(ctx, memory, img).as_ref().and_then(metafile::finish) {
+                        edit(ctx, img, |o| {
+                            *o = Object::Image(done);
+                            Some(OK)
+                        });
+                        return Some(save_to(ctx, memory, &sink, &file));
+                    }
+                }
                 if let Target::Dc { hdc, hwnd } = g.target {
                     if hwnd != 0 {
                         gdi(ctx, memory, "USER32.dll", "ReleaseDC", &[hwnd, hdc]);
@@ -1136,8 +1542,11 @@ fn graphics<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &st
         }
         "GdipGraphicsClear" => {
             let Some(g) = graphics_of(ctx, h) else { return Some(INVALID_PARAMETER) };
-            let r = Render::of(&g);
             let color = a.u(1);
+            if let Some(s) = record_on(ctx, &g, |rec| rec.clear(color)) {
+                return Some(s);
+            }
+            let r = Render::of(&g);
             on_canvas(ctx, memory, r.target, |canvas| {
                 let mut mask = Mask::full(canvas.bounds());
                 if let Some(clip) = r.clip_mask(mask.bounds()) {
@@ -1166,14 +1575,31 @@ fn set_clip(ctx: &ApiContext, h: u32, mut region: Region, world: bool, mode: u32
 
 // ── Shapes ───────────────────────────────────────────────────────────────
 
+/// Record a drawing call when the graphics draws into a metafile being
+/// recorded: None when it draws pixels.
+fn record_on(ctx: &ApiContext, g: &Graphics, change: impl FnOnce(&mut metafile::Recording)) -> Option<u32> {
+    let Target::Image(img) = g.target else { return None };
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(Object::Image(b)) = shared.gdiplus.objects.get_mut(&img) else { return None };
+    let rec = b.metafile.as_mut()?.recording.as_mut()?;
+    change(rec);
+    Some(OK)
+}
+
 fn stroke<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, g: u32, pen: u32, path: Path) -> u32 {
     let (Some(g), Some(pen)) = (graphics_of(ctx, g), pen_of(ctx, pen)) else { return INVALID_PARAMETER };
+    if let Some(s) = record_on(ctx, &g, |rec| rec.draw(&g, &path, &pen)) {
+        return s;
+    }
     let r = Render::of(&g);
     on_canvas(ctx, memory, r.target, |canvas| r.draw_path(canvas, &path, &pen))
 }
 
 fn fill<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, g: u32, brush: u32, path: Path) -> u32 {
     let (Some(g), Some(brush)) = (graphics_of(ctx, g), brush_of(ctx, brush)) else { return INVALID_PARAMETER };
+    if let Some(s) = record_on(ctx, &g, |rec| rec.fill(&g, &path, &brush)) {
+        return s;
+    }
     let r = Render::of(&g);
     on_canvas(ctx, memory, r.target, |canvas| r.fill_path(canvas, &path, &brush, r.smooth, None))
 }
@@ -1289,6 +1715,9 @@ fn strings<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str
                 Err(e) => return Some(e),
             };
             let path = text::outline(&tf, &layout);
+            if let Some(s) = record_on(ctx, &g, |rec| rec.fill(&g, &path, &brush)) {
+                return Some(s);
+            }
             let r = Render::of(&g);
             on_canvas(ctx, memory, r.target, |canvas| {
                 let extra = layout.clip.map(|rc| Region::Rect(rc).mask(&r.raster, canvas.bounds()));

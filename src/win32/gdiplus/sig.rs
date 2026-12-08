@@ -36,6 +36,15 @@ pub fn signature(name: &str) -> Option<&'static str> {
         | "GdipCreateBitmapFromGraphics" | "GdipSetImageAttributesWrapMode" | "GdipSetImageAttributesOutputChannel" => "pppp",
         "GdipBitmapLockBits" | "GdipSetImageAttributesColorKeys" | "GdipSetImageAttributesRemapTable" => "ppppp",
         "GdipCreateBitmapFromScan0" | "GdipGetImageThumbnail" | "GdipSetImageAttributesColorMatrix" => "pppppp",
+        "GdipRemovePropertyItem" | "GdipSetPropertyItem" | "GdipSaveAdd" | "GdipCreateMetafileFromFile"
+        | "GdipCreateMetafileFromStream" | "GdipGetMetafileHeaderFromMetafile" | "GdipGetMetafileHeaderFromFile"
+        | "GdipGetMetafileHeaderFromStream" | "GdipSetMetafileDownLevelRasterizationLimit"
+        | "GdipGetMetafileDownLevelRasterizationLimit" => "pp",
+        "GdipSaveAddImage" | "GdipGetEncoderParameterListSize" => "ppp",
+        "GdipGetAllPropertyItems" | "GdipGetEncoderParameterList" => "pppp",
+        "GdipRecordMetafile" | "GdipRecordMetafileI" => "pppppp",
+        "GdipRecordMetafileFileName" | "GdipRecordMetafileFileNameI" | "GdipRecordMetafileStream"
+        | "GdipRecordMetafileStreamI" => "ppppppp",
         "GdipCloneBitmapArea" => "ffffppp",
         "GdipCloneBitmapAreaI" => "ppppppp",
         "GdipSetImageAttributesGamma" | "GdipSetImageAttributesThreshold" => "pppf",

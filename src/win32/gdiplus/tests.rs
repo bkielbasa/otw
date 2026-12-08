@@ -635,16 +635,16 @@ fn images_save_as_png_and_bmp_and_list_their_codecs() {
     let mut t = T::new();
     let (count, size) = (t.out(), t.out());
     t.ok("GdipGetImageEncodersSize", &[count, size]);
-    assert_eq!(t.u32_at(count), 2);
+    assert_eq!(t.u32_at(count), 5);
     let (n, bytes) = (t.u32_at(count), t.u32_at(size));
     let buffer = 0x20_0000;
     assert_eq!(t.call("GdipGetImageEncoders", &[n, bytes - 1, buffer]), GENERIC_ERROR);
     t.ok("GdipGetImageEncoders", &[n, bytes, buffer]);
-    assert_eq!(t.m.read_bytes(buffer + 76, 16).unwrap(), image::CLSID_PNG);
-    let mime = t.u32_at(buffer + 76 + 48);
+    assert_eq!(t.m.read_bytes(buffer + 4 * 76, 16).unwrap(), image::CLSID_PNG);
+    let mime = t.u32_at(buffer + 4 * 76 + 48);
     assert_eq!(read_wide(&mut t.m, mime), "image/png");
     t.ok("GdipGetImageDecodersSize", &[count, size]);
-    assert_eq!(t.u32_at(count), 4);
+    assert_eq!(t.u32_at(count), 7);
     // An image's raw format and flags.
     let bmp = t.make("GdipCreateBitmapFromScan0", &[1, 1, 0, image::FORMAT_32BPP_ARGB, 0]);
     let raw = t.out();
@@ -922,4 +922,181 @@ fn x64_floats_come_from_xmm_by_position_and_from_the_stack_after() {
     assert_eq!(f32::from_bits(m.read_u32(0x228).unwrap()), 14.0);
     assert_eq!(c(&ctx, &mut m, "GdipGetFontStyle", &[font, 0x22C]), OK);
     assert_eq!(m.read_u32(0x22C), Some(1));
+}
+
+// ── Frames, properties, encoder parameters, metafiles (#169) ──
+
+const GREEN: u32 = 0xFF00_FF00;
+
+/// A 4x4 picture of one colour.
+fn plain(argb: u32) -> Bitmap {
+    Bitmap::new(4, 4, image::FORMAT_32BPP_ARGB, vec![argb; 16])
+}
+
+#[test]
+fn pages_and_properties_through_the_flat_api() {
+    let mut t = T::new();
+    // A two-page TIFF: page 1 red, page 2 blue.
+    let (red, blue) = (plain(RED), plain(BLUE));
+    let tif = image::decode(&tiff::encode(&[&red, &blue], true)).unwrap();
+    let h = add(&t.ctx, Object::Image(tif));
+    let dim = t.out();
+    t.ok("GdipImageGetFrameDimensionsList", &[h, dim, 1]);
+    assert_eq!(t.m.read_bytes(dim, 16).unwrap(), image::FRAME_PAGE);
+    let count = t.out();
+    t.ok("GdipImageGetFrameCount", &[h, dim, count]);
+    assert_eq!(t.u32_at(count), 2);
+    let other = t.out();
+    let _ = t.m.write_bytes(other, &gif::FRAME_TIME);
+    assert_eq!(t.call("GdipImageGetFrameCount", &[h, other, count]), INVALID_PARAMETER, "not its dimension");
+    assert_eq!(t.pixel(h, 1, 1), RED);
+    t.ok("GdipImageSelectActiveFrame", &[h, dim, 1]);
+    assert_eq!(t.pixel(h, 1, 1), BLUE);
+    assert_eq!(t.call("GdipImageSelectActiveFrame", &[h, dim, 2]), INVALID_PARAMETER);
+    t.ok("GdipImageSelectActiveFrame", &[h, dim, 0]);
+    assert_eq!(t.pixel(h, 1, 1), RED);
+
+    // A JPEG's EXIF block: Orientation 6 and Make.
+    let exif = exif::to_tiff(&[
+        image::Property { id: exif::TAG_ORIENTATION, kind: tiff::SHORT, value: vec![6, 0] },
+        image::Property { id: 0x010F, kind: tiff::ASCII, value: b"OTW\0".to_vec() },
+    ])
+    .unwrap();
+    let jpeg = image::decode(&jpegenc::encode(&plain(RED), 90, Some(&exif))).unwrap();
+    let h = add(&t.ctx, Object::Image(jpeg));
+    t.ok("GdipGetPropertyCount", &[h, count]);
+    assert_eq!(t.u32_at(count), 2);
+    let ids = t.out();
+    t.ok("GdipGetPropertyIdList", &[h, 2, ids]);
+    let mut got = [t.u32_at(ids), t.u32_at(ids + 4)];
+    got.sort();
+    assert_eq!(got, [0x010F, 0x0112]);
+    let size = t.out();
+    t.ok("GdipGetPropertyItemSize", &[h, 0x112, size]);
+    assert_eq!(t.u32_at(size), 16 + 2, "the item, then its value");
+    let item = t.out();
+    assert_eq!(t.call("GdipGetPropertyItem", &[h, 0x112, 17, item]), INVALID_PARAMETER);
+    t.ok("GdipGetPropertyItem", &[h, 0x112, 18, item]);
+    assert_eq!((t.u32_at(item), t.u32_at(item + 4), t.u32_at(item + 8) & 0xFFFF, t.u32_at(item + 12)), (0x112, 2, 3, item + 16));
+    assert_eq!(t.u32_at(item + 16) & 0xFFFF, 6);
+    assert_eq!(t.call("GdipGetPropertyItemSize", &[h, 0x9003, size]), PROPERTY_NOT_FOUND);
+    // All of them: the items, then their values.
+    let (total, n) = (t.out(), t.out());
+    t.ok("GdipGetPropertySize", &[h, total, n]);
+    assert_eq!((t.u32_at(total), t.u32_at(n)), (2 * 16 + 2 + 4, 2));
+    let all = t.out();
+    t.ok("GdipGetAllPropertyItems", &[h, 38, 2, all]);
+    assert_eq!(t.u32_at(all + 12), all + 32);
+    let first_len = t.u32_at(all + 4);
+    assert_eq!(t.u32_at(all + 16 + 12), all + 32 + first_len);
+    // Set, then saved as JPEG and read back: kept.
+    let value = t.out();
+    let _ = t.m.write_bytes(value, &[3, 0]);
+    let set = t.out();
+    for (i, v) in [0x112, 2, 3, value].into_iter().enumerate() {
+        t.m.write_u32(set + 4 * i as u32, v);
+    }
+    t.ok("GdipSetPropertyItem", &[h, set]);
+    t.ok("GdipRemovePropertyItem", &[h, 0x010F]);
+    assert_eq!(t.call("GdipRemovePropertyItem", &[h, 0x010F]), PROPERTY_NOT_FOUND);
+    let Some(Object::Image(b)) = get(&t.ctx, h) else { panic!("an image") };
+    let saved = image::encode(&b, &image::CLSID_JPEG, &image::Params::default()).unwrap();
+    let back = image::decode(&saved).unwrap();
+    assert_eq!(back.properties, [image::Property { id: 0x112, kind: tiff::SHORT, value: vec![3, 0] }]);
+}
+
+#[test]
+fn encoders_list_their_parameters() {
+    let mut t = T::new();
+    let clsid = t.out();
+    let _ = t.m.write_bytes(clsid, &image::CLSID_JPEG);
+    let size = t.out();
+    t.ok("GdipGetEncoderParameterListSize", &[0, clsid, size]);
+    let bytes = t.u32_at(size);
+    // Count, four 28-byte parameters, then their values.
+    assert!(bytes > 4 + 4 * 28 + 2 * 64 * 2, "{bytes}");
+    let list = 0x30_0000;
+    assert_eq!(t.call("GdipGetEncoderParameterList", &[0, clsid, bytes - 1, list]), INVALID_PARAMETER);
+    t.ok("GdipGetEncoderParameterList", &[0, clsid, bytes, list]);
+    assert_eq!(t.u32_at(list), 4);
+    let quality = list + 4 + 28;
+    assert_eq!(t.u32_at(quality), 0x1D5B_E4B5);
+    assert_eq!((t.u32_at(quality + 16), t.u32_at(quality + 20)), (1, 6), "one LongRange");
+    let range = t.u32_at(quality + 24);
+    assert_eq!((t.u32_at(range), t.u32_at(range + 4)), (0, 100));
+    let _ = t.m.write_bytes(clsid, &image::CLSID_PNG);
+    assert_eq!(t.call("GdipGetEncoderParameterListSize", &[0, clsid, size]), NOT_IMPLEMENTED);
+}
+
+#[test]
+fn a_recorded_metafile_plays_at_any_size() {
+    let mut t = T::new();
+    let frame = t.rect(0.0, 0.0, 20.0, 10.0);
+    let mf = t.make("GdipRecordMetafile", &[0, metafile::TYPE_EMF_PLUS_ONLY, frame, UNIT_PIXEL, 0]);
+    let g = t.make("GdipGetImageGraphicsContext", &[mf]);
+    let (red, thick) = (t.solid(RED), t.pen(BLUE, 2.0));
+    t.ok("GdipFillRectangleI", &[g, red, 0, 0, 10, 10]);
+    t.ok("GdipTranslateWorldTransform", &[g, f(10.0), f(0.0), 0]);
+    t.ok("GdipDrawLineI", &[g, thick, 0, 5, 10, 5]);
+    t.ok("GdipDeleteGraphics", &[g]);
+    let kind = t.out();
+    t.ok("GdipGetImageType", &[mf, kind]);
+    assert_eq!(t.u32_at(kind), 2);
+    let header = t.out();
+    t.ok("GdipGetMetafileHeaderFromMetafile", &[mf, header]);
+    assert_eq!((t.u32_at(header), t.f32_at(header + 16), t.u32_at(header + 32), t.u32_at(header + 36)), (4, 96.0, 20, 10));
+    // Twice as big: the edges stay sharp.
+    let (canvas, cg) = t.canvas(40, 20);
+    t.ok("GdipDrawImageRectI", &[cg, mf, 0, 0, 40, 20]);
+    assert_eq!(t.pixel(canvas, 1, 1), RED);
+    assert_eq!(t.pixel(canvas, 19, 19), RED);
+    assert_eq!(t.pixel(canvas, 21, 1), 0);
+    assert_eq!(t.pixel(canvas, 30, 10), BLUE);
+    assert_eq!(t.pixel(canvas, 30, 14), 0, "2 px scaled to 4");
+    // As an image it is its picture, at its own size.
+    let Some(Object::Image(b)) = get(&t.ctx, mf) else { panic!("an image") };
+    assert_eq!((b.width, b.height, b.get(5, 5), b.get(15, 5)), (20, 10, Some(RED), Some(BLUE)));
+}
+
+#[test]
+fn x64_properties_and_encoder_parameters_have_wide_pointers() {
+    let (ctx, inner) = x64();
+    let mut m = Regs { inner, xmm: [0.0; 8], arm64: false };
+    let c = |ctx: &ApiContext, m: &mut Regs, name: &str, args: &[u64]| call(ctx, m, name, args).unwrap().wide.unwrap() as u32;
+    let exif = exif::to_tiff(&[image::Property { id: exif::TAG_ORIENTATION, kind: tiff::SHORT, value: vec![8, 0] }]).unwrap();
+    let h = add(&ctx, Object::Image(image::decode(&jpegenc::encode(&plain(RED), 90, Some(&exif))).unwrap())) as u64;
+    assert_eq!(c(&ctx, &mut m, "GdipGetPropertyItemSize", &[h, 0x112, 0x100]), OK);
+    assert_eq!(m.read_u32(0x100), Some(24 + 2));
+    assert_eq!(c(&ctx, &mut m, "GdipGetPropertyItem", &[h, 0x112, 26, 0x200]), OK);
+    assert_eq!(m.read_u64(0x210), Some(0x218), "the value pointer at 16");
+    assert_eq!(m.read_u32(0x218).map(|v| v & 0xFFFF), Some(8));
+    // SetPropertyItem reads the 24-byte layout.
+    let _ = m.write_bytes(0x300, &[1, 0]);
+    let _ = m.write_bytes(0x280, &[0x12, 1, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0]);
+    m.write_u64(0x290, 0x300);
+    assert_eq!(c(&ctx, &mut m, "GdipSetPropertyItem", &[h, 0x280]), OK);
+    assert_eq!(c(&ctx, &mut m, "GdipGetPropertyItem", &[h, 0x112, 26, 0x200]), OK);
+    assert_eq!(m.read_u32(0x218).map(|v| v & 0xFFFF), Some(1));
+    // Encoder parameters: 32 bytes each, after a padded count.
+    let _ = m.write_bytes(0x400, &image::CLSID_TIFF);
+    assert_eq!(c(&ctx, &mut m, "GdipGetEncoderParameterListSize", &[0, 0x400, 0x410]), OK);
+    let size = m.read_u32(0x410).unwrap();
+    assert_eq!(c(&ctx, &mut m, "GdipGetEncoderParameterList", &[0, 0x400, size as u64, 0x1000]), OK);
+    assert_eq!(m.read_u32(0x1000), Some(3));
+    let flag = 0x1000 + 8 + 2 * 32;
+    assert_eq!(m.read_u32(flag), Some(0x2922_66FC));
+    let value = m.read_u64(flag + 24).unwrap() as u32;
+    assert_eq!(m.read_u32(value), Some(image::SAVE_MULTI_FRAME));
+    // Recording: (hdc, type, frame, unit, description, &metafile).
+    let _ = m.write_bytes(0x500, &[0f32, 0.0, 8.0, 8.0].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+    assert_eq!(c(&ctx, &mut m, "GdipRecordMetafile", &[0, 5, 0x500, UNIT_PIXEL as u64, 0, 0x510]), OK);
+    let mf = m.read_u64(0x510).unwrap();
+    assert_eq!(c(&ctx, &mut m, "GdipGetImageGraphicsContext", &[mf, 0x518]), OK);
+    let g = m.read_u64(0x518).unwrap();
+    assert_eq!(c(&ctx, &mut m, "GdipGraphicsClear", &[g, GREEN as u64]), OK);
+    assert_eq!(c(&ctx, &mut m, "GdipDeleteGraphics", &[g]), OK);
+    assert_eq!(c(&ctx, &mut m, "GdipGetMetafileHeaderFromMetafile", &[mf, 0x600]), OK);
+    assert_eq!(m.read_u32(0x600), Some(5));
+    assert_eq!(c(&ctx, &mut m, "GdipBitmapGetPixel", &[mf, 4, 4, 0x700]), OK);
+    assert_eq!(m.read_u32(0x700), Some(GREEN));
 }

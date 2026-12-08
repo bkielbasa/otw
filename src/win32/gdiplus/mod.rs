@@ -25,13 +25,18 @@ use crate::{
     win32::{gfx, ApiContext, ApiOutcome, GuestMemory},
 };
 
+pub mod exif;
 pub mod geom;
+pub mod gif;
 pub mod image;
+pub mod jpegenc;
+pub mod metafile;
 pub mod paint;
 pub mod raster;
 pub mod region;
 pub mod sig;
 pub mod text;
+pub mod tiff;
 
 mod api;
 #[cfg(test)]
@@ -273,6 +278,18 @@ pub struct State {
     next: u32,
     /// GenericDefault and GenericTypographic: made once, never deleted.
     generic: [u32; 2],
+    /// Multi-frame saves under way (SaveFlag MultiFrame), by image.
+    pub saves: HashMap<u32, Saving>,
+}
+
+/// A multi-frame file being saved: its encoder, where it goes, the pages
+/// so far.
+#[derive(Clone, Debug)]
+pub struct Saving {
+    pub clsid: Vec<u8>,
+    pub sink: metafile::Sink,
+    pub pages: Vec<Bitmap>,
+    pub params: image::Params,
 }
 
 pub type GdiplusState = State;
