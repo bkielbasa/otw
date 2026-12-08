@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Bézier patches in OpenGL 1.0's evaluators: de Casteljau's derivative for free, and vertices that leave no trace](2026-12-09-bezier-patches-from-de-casteljau.md) (#239, #240, #241)
 - [A flat quad in two colours: the provoking vertex one triangle left out, and getters that wrote nothing](2026-12-09-a-flat-quad-in-two-colours.md) (#229, #230)
 - [Stitching tessellation rings in ruler order: the reference tessellator's triangles, checked against 7968 patches](2026-12-09-stitching-rings-in-ruler-order.md) (#216)
 - [Fractional tessellation in 16.16 fixed point: two segments that grow out of the middle, and a pow2 mode the hardware never rounds](2026-12-08-fractional-tessellation-in-fixed-point.md) (#184)
