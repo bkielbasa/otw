@@ -1963,7 +1963,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         // The PEB in the TIB's page, its ProcessParameters an all-zero
         // RTL_USER_PROCESS_PARAMETERS after it (the UCRT reads its flags as
         // a program ends).
-        for (offset, value) in [(0u64, u32::MAX), (4, STACK_TOP), (8, STACK_BASE), (0x18, TIB_BASE), (0x30, TIB_BASE + 0x800), (0x810, TIB_BASE + 0xC00)] {
+        for (offset, value) in [(0u64, u32::MAX), (4, layout::STACK_END), (8, STACK_BASE), (0x18, TIB_BASE), (0x30, TIB_BASE + 0x800), (0x810, TIB_BASE + 0xC00)] {
             runner.write(tib + offset, &value.to_le_bytes());
         }
         // NT's ClientId for a program told it runs on NT (#112).

@@ -10,6 +10,12 @@ pub const STACK_SIZE: u32 = 0x0010_0000;
 
 pub const STACK_TOP: u32 = STACK_BASE + STACK_SIZE - 0x100;
 
+/// The first thread's NT_TIB.StackBase in a 32-bit process: the stack's
+/// high end, as Windows has it (not the first ESP, STACK_TOP). 32-bit
+/// Firefox takes StackBase minus the stack's allocation base as the stack's
+/// size and asserts it is over 1 MiB - 1 (#172).
+pub const STACK_END: u32 = STACK_BASE + STACK_SIZE;
+
 /// Synthetic Win95 pages sit above genuine high-based DLLs. OLE32 loads at
 /// `0x7ff60000` with a `0x86000` image, ending at `0x7ffe6000`, so the TIB,
 /// loader state and GDT must stay above that range.
@@ -56,6 +62,14 @@ mod tests {
 
     fn word(page: &[u8], offset: usize) -> u32 {
         u32::from_le_bytes(page[offset..offset + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn the_first_threads_stack_base_is_its_stacks_high_end() {
+        // 32-bit xul.dll: StackBase - AllocationBase(esp) > 0xFFFFF (#172).
+        assert_eq!(STACK_END, STACK_BASE + STACK_SIZE);
+        assert!(STACK_END - STACK_BASE > 0xF_FFFF);
+        assert!(STACK_TOP < STACK_END, "the first ESP is inside the stack");
     }
 
     #[test]

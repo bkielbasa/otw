@@ -3169,7 +3169,7 @@ fn build<'a>(
         // registration-record walk only when the chain head is the real terminator.
         let tib_init = [
             (0u32, u32::MAX),
-            (4, STACK_TOP),
+            (4, super::layout::STACK_END),
             (8, STACK_BASE),
             // Win95 KERNEL32's private 16-bit thunk allocator pops blocks from
             // FS:[0x10]. It expects a linked list of mapped free blocks, not zero.
