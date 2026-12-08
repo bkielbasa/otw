@@ -21,6 +21,9 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[path = "common/drive.rs"]
+mod drive;
+
 fn firefox() -> Option<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let found = std::env::var_os("OTW_FIREFOX_DIR")
@@ -41,8 +44,10 @@ fn angle_draws_through_d3dcompile_and_the_d3d11_device() {
         return;
     };
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let dir = std::env::temp_dir().join(format!("otw-angle-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    // A drive C: of the process's own (not the user's ~/.otw/C), removed
+    // as the process exits, whether or not the test passed (#226).
+    let drive = drive::own("angle");
+    let dir = drive.join("ANGLE");
     fs::create_dir_all(&dir).unwrap();
     fs::copy(root.join("binaries/guests/ANGLE.EXE"), dir.join("ANGLE.EXE")).unwrap();
     // ANGLE, the mozglue.dll both import, and the C++ runtime.
@@ -52,12 +57,12 @@ fn angle_draws_through_d3dcompile_and_the_d3d11_device() {
     let output = Command::new(env!("CARGO_BIN_EXE_otw-vm"))
         .arg("--run")
         .arg(dir.join("ANGLE.EXE"))
+        .env("OTW_DRIVE_C", drive)
         .env("OTW_STUB_MISSING", "1")
         .env("OTW_HOST_CLIPBOARD", "0")
         .stdin(Stdio::null())
         .output()
         .unwrap();
-    let _ = fs::remove_dir_all(&dir);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
