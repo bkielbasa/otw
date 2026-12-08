@@ -29,6 +29,12 @@ pub mod x86;
 pub(crate) use io::msvcrt_iob;
 pub(crate) use runtime::{release_scratch, scratch, static_slot, static_text};
 
+/// OTW_TRACE_PRINTF: log what the printf family formats. Read once (#173).
+fn trace_printf() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("OTW_TRACE_PRINTF").is_some())
+}
+
 const EINVAL: u32 = 22;
 const ERANGE: u32 = 34;
 const ENOENT: u32 = 2;
@@ -3441,7 +3447,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let fmt = read_format(memory, arg(fmt_at), wide);
             let text = output_for(&format(memory, &fmt, p(va_at), wide, options & 4 != 0), wide);
             let n = text.len() as u64;
-            if std::env::var_os("OTW_TRACE_PRINTF").is_some() {
+            if trace_printf() {
                 eprintln!("[printf] {name} cap {capacity} fmt {:?} -> {:?}", String::from_utf16_lossy(&fmt), String::from_utf16_lossy(&text));
             }
             if buffer == 0 {
@@ -3490,7 +3496,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let fmt = read_format(memory, arg(2), wide);
             let text = format(memory, &fmt, p(4), wide, arg(0) & 4 != 0);
             let bytes = unicode::wide_to_ansi(&text);
-            if std::env::var_os("OTW_TRACE_PRINTF").is_some() {
+            if trace_printf() {
                 eprintln!("[printf] {name} fmt {:?} -> {:?}", String::from_utf16_lossy(&fmt), String::from_utf16_lossy(&text));
             }
             match stream_write(ctx, arg(1), &bytes) {

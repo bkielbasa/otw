@@ -2382,6 +2382,46 @@ pub fn prefer_rust_handler(dll: &str, name: &ImportName) -> bool {
     )
 }
 
+/// Fault injection for testing error paths: `OTW_FAIL_API=Name=value` makes
+/// every call to `Name` return `value` (decimal or `0x` hex) without running
+/// it. The environment is read once, at the first call: reading it on every
+/// call showed up in profiles (#173), so set it before the program starts.
+mod fail_api {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    use super::ImportName;
+
+    /// The API to fail and the value it returns.
+    pub type Spec = (String, u32);
+
+    /// `Name=value`, or `None` when it is not one.
+    pub fn parse(spec: &str) -> Option<Spec> {
+        let (target, value) = spec.split_once('=')?;
+        let value = match value.strip_prefix("0x") {
+            Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+            None => value.parse().ok()?,
+        };
+        Some((target.to_string(), value))
+    }
+
+    /// `OTW_FAIL_API`, parsed at the first call and kept.
+    pub fn from_env() -> Option<&'static Spec> {
+        static SPEC: std::sync::OnceLock<Option<Spec>> = std::sync::OnceLock::new();
+        SPEC.get_or_init(|| std::env::var("OTW_FAIL_API").ok().and_then(|spec| parse(&spec))).as_ref()
+    }
+
+    /// The value a call to `name` returns instead of running, if any.
+    pub fn injected(spec: Option<&Spec>, name: &ImportName) -> Option<u32> {
+        match (spec, name) {
+            (Some((target, value)), ImportName::ByName(import)) if target == import => Some(*value),
+            _ => None,
+        }
+    }
+}
+
 /// Dispatch one import call using a no-op memory view.
 pub fn dispatch(ctx: &ApiContext, dll: &str, name: &ImportName, args: &[u32]) -> Option<u32> {
     dispatch_with_memory(ctx, &mut NoGuestMemory, dll, name, args, 0).map(|outcome| outcome.value)
@@ -2400,17 +2440,9 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
 ) -> Option<ApiOutcome> {
     let dll = api_set_host(dll).unwrap_or(dll);
     // Fault injection for testing error paths: OTW_FAIL_API=Name=value.
-    if let (Ok(spec), ImportName::ByName(import)) = (std::env::var("OTW_FAIL_API"), name) {
-        if let Some((target, value)) = spec.split_once('=') {
-            if target == import {
-                let value = value
-                    .strip_prefix("0x")
-                    .map(|h| u32::from_str_radix(h, 16).ok())
-                    .unwrap_or_else(|| value.parse().ok());
-                if let (Some(value), Some(count)) = (value, arg_count(dll, name)) {
-                    return Some(ApiOutcome::new(value, count));
-                }
-            }
+    if let Some(value) = fail_api::injected(fail_api::from_env(), name) {
+        if let Some(count) = arg_count(dll, name) {
+            return Some(ApiOutcome::new(value, count));
         }
     }
     if let ImportName::Ordinal(ordinal) = name {
@@ -3897,6 +3929,24 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::{input_delay_take, is_rust_backed_dll, GuiState, RawInput};
+
+    #[test]
+    fn otw_fail_api_names_a_function_and_its_value() {
+        use super::fail_api::{injected, parse};
+        use crate::kernel::pe::ImportName;
+        assert_eq!(parse("CreateILockBytesOnHGlobal=0x80004005"), Some(("CreateILockBytesOnHGlobal".into(), 0x8000_4005)));
+        assert_eq!(parse("GetVersion=42"), Some(("GetVersion".into(), 42)));
+        // Not Name=value, or a value that is no number: nothing fails.
+        for bad in ["", "GetVersion", "GetVersion=", "GetVersion=0x", "GetVersion=0xZZ", "GetVersion=-1", "GetVersion=x"] {
+            assert_eq!(parse(bad), None, "{bad:?}");
+        }
+        let spec = parse("GetVersion=7");
+        let by_name = |n: &str| ImportName::ByName(n.into());
+        assert_eq!(injected(spec.as_ref(), &by_name("GetVersion")), Some(7));
+        assert_eq!(injected(spec.as_ref(), &by_name("GetVersionExA")), None);
+        assert_eq!(injected(spec.as_ref(), &ImportName::Ordinal(7)), None);
+        assert_eq!(injected(None, &by_name("GetVersion")), None);
+    }
 
     #[test]
     fn the_64_bit_unwinder_is_implemented() {
