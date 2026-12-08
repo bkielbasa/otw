@@ -35,6 +35,9 @@ fn known_folder(token: &crate::win32::security::Token, id: &[u8]) -> Option<Stri
         ("62AB5D82-FDC1-4DC3-A9DD-070D1D495D97", 0x23), // ProgramData
         ("905E63B6-C1BF-494E-B29C-65B732D3D21A", 0x26), // ProgramFiles
         ("6D809377-6AF0-444B-8957-A3773F02200E", 0x26), // ProgramFilesX64
+        ("7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E", 0x2A), // ProgramFilesX86
+        ("F7F1ED05-9F6D-47A2-AAAE-29D317C6F066", 0x2B), // ProgramFilesCommon
+        ("DE974D24-D9C6-4D3E-BF91-F4455120B917", 0x2C), // ProgramFilesCommonX86
         ("F38BF404-1D43-42F2-9305-67DE0B28FC23", 0x24), // Windows
         ("1AC14E77-02E7-4E5D-B744-2EB1AE5198B7", 0x25), // System
         ("A77F5D77-2E2B-44C3-A6A2-ABA601054A51", 0x02), // Programs
@@ -294,8 +297,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     let units: Vec<u16> = path.encode_utf16().chain([0]).collect();
                     let block = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2).unwrap_or(0);
                     crate::win32::unicode::write_wide(memory, block, &units, false);
-                    // The user's own folders are made when first asked for.
-                    if let Ok(host) = crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write) {
+                    // The user's own folders are made when first asked
+                    // for; the machine's are there on any installation,
+                    // whoever asks (Firefox's updater, unelevated, asks for
+                    // Program Files (x86): #162).
+                    let host = crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write).ok().or_else(|| crate::win32::crt::host_path(path.as_bytes()));
+                    if let Some(host) = host {
                         let _ = std::fs::create_dir_all(host);
                     }
                     let _ = memory.write_ptr(args[3], u64::from(block));
@@ -1268,6 +1275,47 @@ mod tests {
         crate::win32::shell::parse_guid(text).unwrap().to_vec()
     }
 
+    struct Small(std::collections::BTreeMap<u32, u8>);
+    impl GuestMemory for Small {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+    }
+
+    #[test]
+    fn a_machine_folder_is_there_for_a_standard_user_too() {
+        // #162: Firefox's updater, unelevated, asks for Program Files (x86)
+        // (KF_FLAG_CREATE) to find its elevated copy's status file there.
+        // On Windows it is always there; a standard user may not make it,
+        // but gets it all the same.
+        use crate::win32::security::{Sid, Token};
+        let root = std::env::temp_dir().join(format!("otw-misc-known-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
+        let mut memory = Small(Default::default());
+        let _ = memory.write_bytes(0x100, &id("7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E"));
+        let outcome = dispatch(&ctx, &mut memory, "SHGetKnownFolderPath", &[0x100, 0x8000, 0, 0x200]).unwrap();
+        assert_eq!(outcome.value, 0);
+        let text = memory.read_bytes(0x200, 4).unwrap();
+        let block = u32::from_le_bytes([text[0], text[1], text[2], text[3]]);
+        assert_eq!(String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut memory, block)), "C:\\Program Files (x86)");
+        assert!(root.join("Program Files (x86)").is_dir());
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     struct NoMemory;
     impl GuestMemory for NoMemory {
         fn read_bytes(&mut self, _va: u32, _len: usize) -> Option<Vec<u8>> {
@@ -1384,5 +1432,8 @@ mod tests {
         assert_eq!(known(&id("3EB685DB-65F9-4CF6-A03A-E3EF65729F3D")).as_deref(), Some("C:\\Users\\Alice\\AppData\\Roaming"));
         assert_eq!(known(&id("62AB5D82-FDC1-4DC3-A9DD-070D1D495D97")).as_deref(), Some("C:\\ProgramData"));
         assert_eq!(known(&id("DFDF76A2-C82A-4D63-906A-5644AC457385")).as_deref(), Some("C:\\Users\\Public"));
+        assert_eq!(known(&id("7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E")).as_deref(), Some("C:\\Program Files (x86)"));
+        assert_eq!(known(&id("F7F1ED05-9F6D-47A2-AAAE-29D317C6F066")).as_deref(), Some("C:\\Program Files\\Common Files"));
+        assert_eq!(known(&id("DE974D24-D9C6-4D3E-BF91-F4455120B917")).as_deref(), Some("C:\\Program Files (x86)\\Common Files"));
     }
 }

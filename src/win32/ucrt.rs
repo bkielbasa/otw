@@ -4062,6 +4062,40 @@ mod tests {
         failing("_mkdir", &[0x200], (17, 183)); // EEXIST, ERROR_ALREADY_EXISTS
         failing("_rmdir", &[0x100], (ENOENT, 2));
     }
+
+    #[test]
+    fn removing_a_file_that_is_not_there_in_program_files_is_enoent_for_a_standard_user() {
+        // #162: Firefox's updater, unelevated, removes its stale lock file
+        // first; anything but ENOENT is "Update already in progress".
+        use crate::win32::security::{Sid, Token};
+        let (ctx, mut m) = on_drive("protected");
+        let root = crate::win32::crt::TEST_DRIVE.with(|d| d.borrow().clone()).unwrap();
+        std::fs::create_dir_all(root.join("Program Files/Mozilla Firefox")).unwrap();
+        std::fs::write(root.join("Program Files/Mozilla Firefox/firefox.exe"), b"MZ").unwrap();
+        ctx.shared.borrow_mut().token = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
+        let wide = |text: &str| -> Vec<u8> { text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() };
+        m.write_bytes(0x100, &wide("C:\\Program Files\\Mozilla Firefox/updated.update_in_progress.lock")).unwrap();
+        m.write_bytes(0x200, &wide("C:\\Program Files\\Mozilla Firefox\\firefox.exe")).unwrap();
+        m.write_bytes(0x300, &wide("C:\\Program Files\\Mozilla Firefox\\gone\\x.lock")).unwrap();
+        let mut failing = |function: &str, args: &[u64], expected: (u32, u32)| {
+            call(&ctx, &mut m, "_set_errno", &[0]).unwrap();
+            assert_eq!(call(&ctx, &mut m, function, args).unwrap().wide, Some(u64::MAX), "{function} failed");
+            assert_eq!(errno_of(&ctx, &mut m), expected, "{function}");
+        };
+        failing("_wremove", &[0x100], (ENOENT, 2));
+        failing("_wunlink", &[0x100], (ENOENT, 2));
+        // A folder on the way that is not there: ERROR_PATH_NOT_FOUND.
+        failing("_wremove", &[0x300], (ENOENT, 3));
+        // Renaming one that is not there.
+        failing("_wrename", &[0x100, 0x200], (ENOENT, 2));
+        // One that is there stays the administrators' to delete.
+        failing("_wremove", &[0x200], (13, 5)); // EACCES, ERROR_ACCESS_DENIED
+        assert!(root.join("Program Files/Mozilla Firefox/firefox.exe").exists());
+        // Opening one that is not there for writing (no _O_CREAT).
+        failing("_wopen", &[0x100, 2, 0], (ENOENT, 2));
+        // Creating one there is still denied.
+        failing("_wopen", &[0x100, 0x102, 0x180], (13, 5));
+    }
 }
 
 /// Machine code for C library leaves that 64-bit programs call in hot

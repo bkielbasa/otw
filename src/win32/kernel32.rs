@@ -891,7 +891,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let paths = crt::Paths::of(ctx);
             let null_device = crt::is_null_device(&path);
             let opened = crate::win32::slow::io(ctx, || {
-                let host = paths.resolve(&path, op).map_err(Failed::Resolve)?;
+                // Opening one that is there: not there is "not found"
+                // whatever the caller's rights (#162).
+                let host = if create { paths.resolve(&path, op) } else { paths.resolve_existing(&path, op) }.map_err(Failed::Resolve)?;
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
                     eprintln!("[file] CreateFile {:?} access {access:#x} disposition {disposition} -> {:?}", String::from_utf8_lossy(&path), host);
                 }
@@ -1211,7 +1213,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         // process must be allowed to make.
         "SetFileAttributesA" => {
             let path = read_cstr(memory, args[0]);
-            match crt::resolve(ctx, &path, FileOp::Write) {
+            match crt::resolve_existing(ctx, &path, FileOp::Write) {
                 Ok(host) if host.exists() => ok(1),
                 Ok(_) => {
                     set_error(ctx, 2);
@@ -1828,6 +1830,48 @@ mod tests {
         assert_eq!(mkdir("C:\\Users\\U\\AppData\\Local\\Temp\\nsa1.tmp").0, 1);
         assert!(root.join("Users/U/AppData/Local/Temp/nsa1.tmp").is_dir());
         assert_eq!(mkdir("C:\\Program Files"), (0, 5), "not there, and not the user's to make");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_is_not_found_before_access_is_denied() {
+        // #162: a standard user deleting, opening, renaming or changing a
+        // file that is not there in Program Files gets ERROR_FILE_NOT_FOUND,
+        // as on Windows; one that is there is still access denied.
+        let root = std::env::temp_dir().join(format!("otw-kernel32-lookup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Program Files/Mozilla Firefox")).unwrap();
+        std::fs::write(root.join("Program Files/Mozilla Firefox/firefox.exe"), b"MZ").unwrap();
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
+        let mut memory = Small(Default::default());
+        let mut run = |name: &str, paths: &[&str], rest: &[u32]| {
+            let mut args = Vec::new();
+            for (i, path) in paths.iter().enumerate() {
+                let at = 0x100 + 0x100 * i as u32;
+                let _ = memory.write_bytes(at, &[path.as_bytes(), &[0]].concat());
+                args.push(at);
+            }
+            args.extend_from_slice(rest);
+            ctx.shared.borrow_mut().last_error = 0;
+            let value = dispatch(&ctx, &mut memory, name, &args).unwrap().value;
+            (value, ctx.shared.borrow().last_error)
+        };
+        let lock = "C:\\Program Files\\Mozilla Firefox\\updated.update_in_progress.lock";
+        let exe = "C:\\Program Files\\Mozilla Firefox\\firefox.exe";
+        assert_eq!(run("DeleteFileA", &[lock], &[]), (0, 2));
+        assert_eq!(run("DeleteFileA", &["C:\\Program Files\\Gone\\x.lock"], &[]), (0, 3));
+        assert_eq!(run("DeleteFileA", &[exe], &[]), (0, 5));
+        assert_eq!(run("RemoveDirectoryA", &["C:\\Program Files\\Mozilla Firefox\\updated"], &[]), (0, 2));
+        assert_eq!(run("MoveFileA", &[lock, "C:\\Users\\U\\x.lock"], &[]), (0, 2));
+        assert_eq!(run("SetFileAttributesA", &[lock], &[0x80]), (0, 2));
+        // CreateFileA(lock, GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0) and
+        // the same with OPEN_ALWAYS (making it: denied).
+        assert_eq!(run("CreateFileA", &[lock], &[0x4000_0000, 0, 0, 3, 0, 0]), (INVALID, 2));
+        assert_eq!(run("CreateFileA", &[lock], &[0x4000_0000, 0, 0, 4, 0, 0]), (INVALID, 5));
+        assert!(root.join("Program Files/Mozilla Firefox/firefox.exe").exists());
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }

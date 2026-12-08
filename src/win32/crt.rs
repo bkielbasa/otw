@@ -252,16 +252,57 @@ impl Paths {
     pub fn resolve(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
         resolve_as(&self.token, &self.absolute(guest), op)
     }
+
+    /// [`resolve_existing`].
+    pub fn resolve_existing(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+        resolve_checked(&self.token, &self.absolute(guest), op, true)
+    }
+}
+
+/// [`resolve`] for a call that only works on a file that is there (open
+/// an existing file for writing, change its attributes): a file that is
+/// not there is `ERROR_FILE_NOT_FOUND` even where the process could not
+/// write (#162).
+pub fn resolve_existing(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    let paths = Paths::of(ctx);
+    crate::win32::slow::io(ctx, || paths.resolve_existing(guest, op))
 }
 
 /// [`resolve`] for a full guest path, as `token` (the shell acting for
 /// its user, a program being loaded).
 pub fn resolve_as(token: &Token, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    resolve_checked(token, guest, op, false)
+}
+
+/// What Windows answers for a denied `op` on `host` before it checks the
+/// caller's rights (#162): it looks the name up first. A folder on the way
+/// that is not there is `ERROR_PATH_NOT_FOUND`; a file that is not there
+/// is `ERROR_FILE_NOT_FOUND` for what needs the file (reading, listing,
+/// deleting, being renamed, or `existing`: opening it for writing); a
+/// folder that is there is `ERROR_ALREADY_EXISTS` for making it. `None`:
+/// the denial stands (making a new file, writing one that is there).
+pub fn lookup_error(host: &std::path::Path, op: FileOp, existing: bool) -> Option<u32> {
+    let there = host.exists();
+    if !there && !host.parent().is_some_and(|parent| parent.is_dir()) {
+        return Some(3); // ERROR_PATH_NOT_FOUND
+    }
+    match op {
+        FileOp::Read | FileOp::List | FileOp::Delete if !there => Some(2), // ERROR_FILE_NOT_FOUND
+        FileOp::Write if existing && !there => Some(2),
+        FileOp::CreateFolder if there => Some(183), // ERROR_ALREADY_EXISTS
+        _ => None,
+    }
+}
+
+fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> Result<PathBuf, u32> {
     let (host, stored) = translate(guest).ok_or(3u32)?;
     let exists = |path: &str| host_path(path.as_bytes()).is_some_and(|p| p.exists());
     match access::file(token, op, &stored, &exists) {
         Decision::Allow => Ok(host),
         Decision::Deny => {
+            if let Some(code) = lookup_error(&host, op, existing) {
+                return Err(code);
+            }
             if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
                 eprintln!("[access] {} denied {op:?} {stored}", token.user.name);
             }
@@ -437,7 +478,8 @@ pub fn open_file(
     // The file is read (whole, on the bare-metal kernel) without the
     // process's lock; the handle is made with it.
     let file = crate::win32::slow::io(ctx, || {
-        let host = paths.resolve(path, op)?;
+        // Opening one that is there: not there is "not found" first (#162).
+        let host = if create { paths.resolve(path, op)? } else { paths.resolve_existing(path, op)? };
         open_host(&host, read, write, create, truncate, must_not_exist)
     })?;
     Ok(register_file(ctx, file))
@@ -1704,5 +1746,56 @@ mod access_tests {
         let _drive = drive("spell");
         let (_, stored) = translate(b"c:\\program files\\GAME\\..\\game\\x.dat").unwrap();
         assert_eq!(stored, "C:\\Program Files\\Game\\x.dat");
+    }
+
+    #[test]
+    fn a_name_is_looked_up_before_the_callers_rights_are_checked() {
+        // #162: Windows finds the file first; one that is not there is
+        // "not found" also where the caller could not touch it.
+        let drive = drive("lookup");
+        std::fs::write(drive.0.join("Program Files/Game/GAME.EXE"), b"MZ").unwrap();
+        let ctx = context(alice());
+        let missing = b"C:\\Program Files\\Game\\stale.lock".as_slice();
+        assert_eq!(resolve(&ctx, missing, FileOp::Delete), Err(2), "ERROR_FILE_NOT_FOUND");
+        assert_eq!(resolve(&ctx, b"C:\\Program Files\\Gone\\stale.lock", FileOp::Delete), Err(3), "ERROR_PATH_NOT_FOUND");
+        assert_eq!(resolve(&ctx, b"C:\\Program Files\\Game\\GAME.EXE", FileOp::Delete), Err(5), "there: denied");
+        // Reading another user's file.
+        assert_eq!(resolve(&ctx, b"c:\\users\\bob\\documents\\none.txt", FileOp::Read), Err(2));
+        assert_eq!(resolve(&ctx, b"c:\\users\\bob\\documents\\diary.txt", FileOp::Read), Err(5));
+        // Making a file there is denied; a folder that is there is "already
+        // there", one that is not is denied.
+        assert_eq!(resolve(&ctx, missing, FileOp::Write), Err(5));
+        assert_eq!(resolve(&ctx, b"C:\\Program Files\\Gone\\new.txt", FileOp::Write), Err(3));
+        assert_eq!(resolve(&ctx, b"C:\\Program Files\\Game", FileOp::CreateFolder), Err(183));
+        assert_eq!(resolve(&ctx, b"C:\\Program Files\\New", FileOp::CreateFolder), Err(5));
+        // Writing one that must be there (opening it, not making it).
+        assert_eq!(resolve_existing(&ctx, missing, FileOp::Write), Err(2));
+        assert_eq!(resolve_existing(&ctx, b"C:\\Program Files\\Game\\GAME.EXE", FileOp::Write), Err(5));
+        assert_eq!(open_file(&ctx, missing, true, true, false, false, false), Err(2));
+        assert_eq!(open_file(&ctx, missing, true, true, true, false, false), Err(5));
+        assert_eq!(open_file(&ctx, missing, true, false, false, false, false), Err(2));
+        // What may be done still finds the file (or not) as before.
+        assert!(resolve(&ctx, b"C:\\Users\\Alice\\Documents\\none.txt", FileOp::Delete).is_ok());
+    }
+
+    #[test]
+    fn lookup_errors_by_operation() {
+        let drive = drive("lookup-ops");
+        let file = drive.0.join("WINDOWS/WIN.INI");
+        let folder = drive.0.join("WINDOWS");
+        let missing = drive.0.join("WINDOWS/none.ini");
+        let deep = drive.0.join("WINDOWS/none/none.ini");
+        for op in [FileOp::Read, FileOp::List, FileOp::Delete] {
+            assert_eq!(lookup_error(&missing, op, false), Some(2), "{op:?}");
+            assert_eq!(lookup_error(&deep, op, false), Some(3), "{op:?}");
+            assert_eq!(lookup_error(&file, op, false), None, "{op:?}");
+        }
+        assert_eq!(lookup_error(&missing, FileOp::Write, false), None, "making it: the denial stands");
+        assert_eq!(lookup_error(&missing, FileOp::Write, true), Some(2));
+        assert_eq!(lookup_error(&deep, FileOp::Write, false), Some(3));
+        assert_eq!(lookup_error(&file, FileOp::Write, true), None);
+        assert_eq!(lookup_error(&folder, FileOp::CreateFolder, false), Some(183));
+        assert_eq!(lookup_error(&missing, FileOp::CreateFolder, false), None);
+        assert_eq!(lookup_error(&deep, FileOp::CreateFolder, false), Some(3));
     }
 }

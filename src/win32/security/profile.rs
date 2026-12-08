@@ -201,7 +201,9 @@ fn legacy_special_folder(csidl: u32) -> Option<&'static str> {
         0x24 => "C:\\WINDOWS",
         0x25 => "C:\\WINDOWS\\SYSTEM",
         0x26 => "C:\\Program Files",
+        0x2A => "C:\\Program Files (x86)",
         0x2B => "C:\\Program Files\\Common Files",
+        0x2C => "C:\\Program Files (x86)\\Common Files",
         0x28 => "C:\\WINDOWS",
         _ => return None,
     })
