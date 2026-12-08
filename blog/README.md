@@ -22,6 +22,8 @@ the templates in `_layouts/` and `_includes/`.
 - [A metafile inside a metafile: EMF+ records hiding in GDI comments, played and recorded by one renderer](2026-12-08-emf-plus-in-gdi-comments.md) (#169)
 - [Compound pens are inset pens: GDI+ pens as bands across the path, and anchors bigger than the pictures](2026-12-08-gdiplus-pens-bands-and-anchors.md) (#170)
 - [The rest of the fixed function: one fragment pipeline for stencil, fog and eight texture units, and derivatives without a 2x2 quad](2026-12-08-the-rest-of-the-fixed-function.md) (#154, #155)
+- [Not found before access denied: the order of two checks, and Firefox's updater saying "Update already in progress"](2026-12-08-not-found-before-access-denied.md) (#162, #157)
+- [Two paths to the same functions: 206 imports 32-bit Firefox could not reach, and argument counts only stdcall checks](2026-12-08-two-paths-to-the-same-functions.md) (#166, #172)
 - [14 GB to compile the unit tests: full debuginfo times sixteen LLVM threads](2026-12-07-fourteen-gigabytes-of-debuginfo.md) (#156)
 - [A 1080p video froze the whole desktop: a 2.9-second draw under the process lock, and shaders without SSE](2026-12-07-a-video-frame-that-froze-the-desktop.md) (#161, #159, #164, #168)
 - [The same C runtime for 32-bit callers: doubles on the x87 stack, and an errno that was never OTW's to set](2026-12-07-the-same-c-runtime-for-32-bit-callers.md) (#153, #160)
