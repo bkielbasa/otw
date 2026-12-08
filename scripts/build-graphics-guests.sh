@@ -81,7 +81,8 @@ def_opengl32="wglCreateContext@4 wglMakeCurrent@8 glViewport@16 glClearColor@16 
   glDisableClientState@4 glColorMask@16 glPolygonOffset@8 glLightModeli@8 glLightModelfv@8 glMaterialfv@12
   glDepthFunc@4 glIsEnabled@4 glGetMaterialfv@12 glGetMaterialiv@12 glGetFloatv@8 glShadeModel@4
   glLightfv@12 glGetLightfv@12 glGetLightiv@12 glGetTexEnviv@12 glGetTexGenfv@12 glGetTexParameteriv@12
-  glMap1f@24 glGetMapiv@12 glGetMapfv@12 glGetPolygonStipple@4"
+  glMap1f@24 glGetMapiv@12 glGetMapfv@12 glGetPolygonStipple@4 glMap2f@40 glMapGrid2f@24 glEvalMesh2@20
+  glEvalCoord1f@4"
 def_glu32="gluPickMatrix@36"
 def_d3d11="D3D11CreateDeviceAndSwapChain@48"
 def_winmm="waveInOpen@24 waveInPrepareHeader@12 waveInUnprepareHeader@12 waveInAddBuffer@12 waveInStart@4 waveInClose@4"

@@ -24,6 +24,11 @@
  * texture environment, coordinate generation and a texture's parameters
  * (glGetTexEnviv, glGetTexGenfv, glGetTexParameteriv), an evaluator
  * map (glGetMapiv/fv) and the polygon stipple (glGetPolygonStipple).
+ * For #239-#241 it fills a Bezier patch in purple with glMap2f's
+ * maps over glMapGrid2f's grid (glEvalMesh2) and evaluates a curve
+ * with glEvalCoord1f, flat-shades a quad by its first vertex under
+ * glProvokingVertex(GL_FIRST_VERTEX_CONVENTION), and draws a texture
+ * whose GL_TEXTURE_BASE_LEVEL is 1 in its level 1's green.
  * It checks the frame with glReadPixels and when its window is closed
  * ends with the number of checks that failed. */
 #include "glext.h"
@@ -123,6 +128,11 @@ IMPORT void WINAPI glGetMapiv(unsigned, unsigned, int *);
 IMPORT void WINAPI glGetMapfv(unsigned, unsigned, float *);
 IMPORT void WINAPI glPolygonStipple(const unsigned char *);
 IMPORT void WINAPI glGetPolygonStipple(unsigned char *);
+IMPORT void WINAPI glMap2f(unsigned, float, float, int, int, float, float, int, int, const float *);
+IMPORT void WINAPI glMapGrid2f(int, float, float, int, float, float);
+IMPORT void WINAPI glEvalMesh2(unsigned, int, int, int, int);
+IMPORT void WINAPI glEvalCoord1f(float);
+IMPORT void WINAPI glShadeModel(unsigned);
 
 #define GL_LIGHT1 0x4001
 #define GL_SPECULAR 0x1202
@@ -143,6 +153,18 @@ IMPORT void WINAPI glGetPolygonStipple(unsigned char *);
 #define GL_ORDER 0x0A01
 #define GL_COEFF 0x0A00
 #define GL_DOMAIN 0x0A02
+#define GL_MAP1_COLOR_4 0x0D90
+#define GL_MAP2_COLOR_4 0x0DB0
+#define GL_MAP2_VERTEX_3 0x0DB7
+#define GL_MAP2_GRID_SEGMENTS 0x0DD3
+#define GL_LINE_STRIP 3
+#define GL_FLAT 0x1D00
+#define GL_SMOOTH 0x1D01
+#define GL_FIRST_VERTEX_CONVENTION 0x8E4D
+#define GL_LAST_VERTEX_CONVENTION 0x8E4E
+#define GL_PROVOKING_VERTEX 0x8E4F
+#define GL_TEXTURE_BASE_LEVEL 0x813C
+#define GL_REPLACE 0x1E01
 
 static void quad(float x0, float y0, float x1, float y1, float z) {
     glBegin(GL_QUADS);
@@ -516,6 +538,83 @@ static void getters(void) {
     }
 }
 
+/* #239: a patch over (10, 203)-(50, 225) filled purple by its maps,
+ * and a curve evaluated point by point along y = 229.5. */
+static void evaluators(void) {
+    static const float corners[12] = {10, 203, 0, 10, 225, 0, 50, 203, 0, 50, 225, 0};
+    static const float purple[4] = {0.5f, 0, 1, 1};
+    static const float line[6] = {10, 229.5, 0, 50, 229.5, 0};
+    int segments[2] = {0, 0};
+    glMap2f(GL_MAP2_VERTEX_3, 0, 1, 6, 2, 0, 1, 3, 2, corners);
+    glMap2f(GL_MAP2_COLOR_4, 0, 1, 4, 1, 0, 1, 4, 1, purple);
+    glEnable(GL_MAP2_VERTEX_3);
+    glEnable(GL_MAP2_COLOR_4);
+    glMapGrid2f(4, 0, 1, 2, 0, 1);
+    glGetIntegerv(GL_MAP2_GRID_SEGMENTS, segments);
+    if (segments[0] != 4 || segments[1] != 2) failed++;
+    glColor3f(1, 1, 1);
+    glEvalMesh2(GL_FILL, 0, 4, 0, 2);
+    glDisable(GL_MAP2_VERTEX_3);
+    glDisable(GL_MAP2_COLOR_4);
+    glMap1f(GL_MAP1_VERTEX_3, 0, 1, 3, 2, line);
+    glEnable(GL_MAP1_VERTEX_3);
+    glBegin(GL_LINE_STRIP);
+    for (int k = 0; k <= 8; k++) glEvalCoord1f(k / 8.0f);
+    glEnd();
+    glDisable(GL_MAP1_VERTEX_3);
+}
+
+/* #240: a flat quad over (60, 203)-(100, 225) in its first vertex's
+ * orange; #241: one over (110, 203)-(150, 225) textured by level 1. */
+static void provoking_and_base_level(void) {
+    void (WINAPI *provoking)(unsigned) = (void (WINAPI *)(unsigned))wglGetProcAddress("glProvokingVertex");
+    int convention = 0;
+    if (!provoking) {
+        failed++;
+    } else {
+        provoking(GL_FIRST_VERTEX_CONVENTION);
+        glGetIntegerv(GL_PROVOKING_VERTEX, &convention);
+        if (convention != GL_FIRST_VERTEX_CONVENTION) failed++;
+        glShadeModel(GL_FLAT);
+        glBegin(GL_QUADS);
+        glColor3f(1, 128 / 255.0f, 0);
+        glVertex3f(60, 203, 0);
+        glColor3f(1, 1, 1);
+        glVertex3f(100, 203, 0);
+        glVertex3f(100, 225, 0);
+        glVertex3f(60, 225, 0);
+        glEnd();
+        glShadeModel(GL_SMOOTH);
+        provoking(GL_LAST_VERTEX_CONVENTION);
+    }
+    static unsigned red[16], green[4];
+    for (int k = 0; k < 16; k++) red[k] = 0xFF0000FF;
+    for (int k = 0; k < 4; k++) green[k] = 0xFF00FF00;
+    unsigned texture;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, red);
+    glTexImage2D(GL_TEXTURE_2D, 1, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, green);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 1);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    glEnable(GL_TEXTURE_2D);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0, 0);
+    glVertex3f(110, 203, 0);
+    glTexCoord2f(1, 0);
+    glVertex3f(150, 203, 0);
+    glTexCoord2f(1, 1);
+    glVertex3f(150, 225, 0);
+    glTexCoord2f(0, 1);
+    glVertex3f(110, 225, 0);
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 static void draw(void) {
     RECT r;
     GetClientRect(window, &r);
@@ -535,6 +634,8 @@ static void draw(void) {
     hidden_line();
     two_sided();
     getters();
+    evaluators();
+    provoking_and_base_level();
     at(30, 30, 0x000000);   /* selection and feedback drew nothing */
     at(170, 20, 0xFF00FF);  /* blue through R_TO_R */
     at(200, 20, 0xFF8000);  /* index 1 through I_TO_R, I_TO_G... */
@@ -559,6 +660,12 @@ static void draw(void) {
     at(200, 120, 0x808080); /* the grey quad inside */
     at(170, 180, 0xFF0000); /* lit two-sided: the back face */
     at(220, 180, 0x00FF00); /* the front one */
+    at(30, 214, 0x8000FF);  /* the evaluated patch */
+    at(5, 214, 0x000000);   /* left of it */
+    at(30, 229, 0xFFFFFF);  /* the evaluated curve */
+    at(30, 227, 0x000000);  /* below it */
+    at(80, 214, 0xFF8000);  /* flat by the first vertex */
+    at(130, 214, 0x00FF00); /* the base level's green */
     if (glGetError() != 0) failed++;
     SwapBuffers(dc);
 }

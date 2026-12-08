@@ -83,6 +83,8 @@ const GLPICK_COLOURS: &[(&str, u32)] = &[
     ("antialiased half green", 0x00_8000),
     ("offset outline white", 0xFF_FFFF),
     ("back face red", 0xFF_0000),
+    ("evaluated purple", 0x80_00FF),
+    ("first-vertex orange", 0xFF_8000),
 ];
 const GLFIX_COLOURS: &[(&str, u32)] = &[
     ("stencilled blue", 0x00_00FF),
