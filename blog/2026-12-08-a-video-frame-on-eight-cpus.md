@@ -1,7 +1,7 @@
 ---
 title: "A video frame on eight CPUs: 102 ms to 14 ms, and the lock that stopped the rest"
 date: 2026-12-08
-issue: [164, 176]
+issue: [164, 176, 181]
 tags: [opengl, graphics, performance, profiling, kernel, locking]
 description: "VLC played a 1080p clip on OTW's bare-metal kernel at 6 frames a second, each frame a 100 ms integer shader on one CPU. Bands of rows on kernel worker tasks, texel reads without the addressing checks, and a SwapBuffers that lends its framebuffer instead of copying it took a frame's GL work from 120 ms to 21 ms. VLC now shows 12 frames a second. The rest of the gap turned out to be the decoder waiting for the process lock, not the drawing."
 ---
@@ -151,7 +151,12 @@ The same clip and the same machine, medians:
 | between frames | 165.8 ms | 137.2 ms | 83-85 ms |
 | frames a second | 6.0 | 7.3 | 11.8-12.0 |
 
-Headless, the same draw takes 11.8 ms on the build host. The picture
+Headless, the same draw takes 11.8 ms on the build host. There, though,
+VLC showed fewer frames with more shading CPUs: a 195 ms median gap
+between frames with `OTW_DRAW_CPUS=1`, and 1,055 ms with 8. The headless
+runner gives all of a process's threads one emulated CPU, and since #168
+the decoder has that CPU while a frame is being shaded. A shorter draw
+gives it back to the video output thread sooner. That is filed as #181. The picture
 during playback is now whole: VLC no longer throws compressed frames away
 before decoding them.
 
