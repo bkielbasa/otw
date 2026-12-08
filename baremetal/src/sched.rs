@@ -229,6 +229,11 @@ fn finish_switch() {
                 forget_waits(&[TaskPtr(previous)]);
                 unsafe { (*previous).state = State::Ready };
                 READY.lock().push_back(TaskPtr(previous));
+                // The wake found it not asleep yet, and the halted CPU it
+                // woke found nothing to run: one must look again now, not
+                // at its next timer tick (a lock handed over in that
+                // window waited a millisecond: #176).
+                wake_halted_cpus(1);
             } else {
                 SLEEPING.lock().push(TaskPtr(previous));
             }
