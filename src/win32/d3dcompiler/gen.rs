@@ -162,6 +162,7 @@ pub(super) struct Gen {
     pub major: u32,
     pub program: Program,
     next_temp: u32,
+    max_temp: u32,
     pub indexable: Vec<u32>,
     structs: HashMap<String, Rc<StructDef>>,
     typedefs: HashMap<String, (TypeName, Vec<Option<Expr>>)>,
@@ -211,6 +212,7 @@ impl Gen {
             major,
             program: Program::default(),
             next_temp: 0,
+            max_temp: 0,
             indexable: Vec::new(),
             structs: HashMap::new(),
             typedefs: HashMap::new(),
@@ -256,6 +258,7 @@ impl Gen {
     pub fn temp(&mut self, regs: u32) -> u32 {
         let r = self.next_temp;
         self.next_temp += regs.max(1);
+        self.max_temp = self.max_temp.max(self.next_temp);
         r
     }
 
@@ -1408,14 +1411,8 @@ impl Gen {
             self.flow.push(Flow::Loop { step: None, cond_at_end: None });
         }
         let mark = self.next_temp;
-        let mut result = Ok(());
-        for s in &body {
-            result = self.stmt(s);
-            if result.is_err() {
-                break;
-            }
-        }
-        let _ = mark;
+        let result = self.statements(&body);
+        self.next_temp = mark;
         if early {
             self.emit(op::BREAK, &[]);
             self.emit(op::ENDLOOP, &[]);
@@ -1495,16 +1492,24 @@ impl Gen {
     fn block(&mut self, stmts: &[Stmt]) -> R<()> {
         self.scopes.push(HashMap::new());
         let mark = self.next_temp;
-        let mut result = Ok(());
-        for s in stmts {
-            result = self.stmt(s);
-            if result.is_err() {
-                break;
-            }
-        }
-        let _ = mark;
+        let result = self.statements(stmts);
+        self.next_temp = mark;
         self.scopes.pop();
         result
+    }
+
+    /// Statements in turn. The temporaries a statement's expressions take
+    /// are free again after it (declarations keep theirs: variables live
+    /// on); the most ever taken is what the program declares.
+    fn statements(&mut self, stmts: &[Stmt]) -> R<()> {
+        for s in stmts {
+            let mark = self.next_temp;
+            self.stmt(s)?;
+            if !matches!(s, Stmt::Decl(_)) {
+                self.next_temp = mark;
+            }
+        }
+        Ok(())
     }
 
     pub fn stmt(&mut self, s: &Stmt) -> R<()> {
@@ -1781,7 +1786,7 @@ impl Gen {
 
     /// The bytecode of the program generated.
     pub fn finish(mut self) -> R<Vec<u8>> {
-        self.program.temp_count = self.next_temp;
+        self.program.temp_count = self.max_temp;
         // Whether constant buffers are indexed at run time.
         for o in &self.program.operands {
             if o.file == file::CONSTANT_BUFFER && o.relative[1].is_some() {
@@ -1832,7 +1837,7 @@ impl Gen {
         if self.writes_depth {
             w.output_depth();
         }
-        w.temps(self.next_temp);
+        w.temps(self.max_temp);
         for (x, size) in self.indexable.iter().enumerate() {
             w.indexable_temp(x as u32, *size);
         }
