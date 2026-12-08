@@ -68,6 +68,7 @@ pub const GL_FRONT_AND_BACK: u32 = 0x0408;
 pub const GL_CW: u32 = 0x0900;
 pub const GL_CCW: u32 = 0x0901;
 pub const GL_FLAT: u32 = 0x1D00;
+pub const GL_POINT: u32 = 0x1B00;
 pub const GL_LINE: u32 = 0x1B01;
 pub const GL_FILL: u32 = 0x1B02;
 
@@ -220,6 +221,19 @@ pub enum Cmd {
     DrawBuffers(Vec<u32>),
     /// glReadBuffer.
     ReadBuffer(u32),
+    /// The name stack (selection mode's): glInitNames, glPushName,
+    /// glPopName, glLoadName.
+    InitNames,
+    PushName(u32),
+    PopName,
+    LoadName(u32),
+    /// glPassThrough (feedback mode's).
+    PassThrough(f32),
+    /// glPixelMap: the map and its values (as glPixelMapfv's).
+    PixelMap(u32, Vec<f32>),
+    /// glDrawPixels of GL_STENCIL_INDEX (true) or GL_COLOR_INDEX: width,
+    /// height, the indices bottom row first.
+    DrawIndices(bool, u32, u32, Vec<i64>),
     /// glRasterPos / glDrawPixels are left out; anything else accepted
     /// without effect.
     Nop,
@@ -264,6 +278,12 @@ pub struct Texture {
     pub auto_mipmap: bool,
     /// The sampler object bound to its unit, for the draw (glBindSampler).
     pub sampler_object: Option<super::textures::SamplerParams>,
+    /// A multisample texture's samples (0: not one) and whether their
+    /// locations are fixed; it keeps one sample a texel, which is what
+    /// OTW's rasterizer, sampling pixel centres, draws (resolving it is
+    /// a copy).
+    pub samples: u32,
+    pub fixed_samples: bool,
 }
 
 impl Default for Texture {
@@ -291,6 +311,8 @@ impl Default for Texture {
             max_level: 1000,
             auto_mipmap: false,
             sampler_object: None,
+            samples: 0,
+            fixed_samples: true,
         }
     }
 }
@@ -569,6 +591,8 @@ pub struct Context {
     /// glPixelTransfer: red, green, blue, alpha scale and bias.
     pub pixel_scale: [f32; 4],
     pub pixel_bias: [f32; 4],
+    /// glPixelTransfer's maps, index shift and offset, and glPixelMap.
+    pub pixel_maps: super::pixels::PixelMaps,
     /// The window's draw and read buffers (GL_BACK...).
     pub window_draw_buffers: Vec<u32>,
     pub window_read_buffer: u32,
@@ -583,6 +607,11 @@ pub struct Context {
     pub active_queries: HashMap<u32, u32>,
     /// glBeginConditionalRender's query: draws only when it passed.
     pub conditional: Option<u32>,
+    /// glRenderMode's selection and feedback (`select`).
+    pub picking: super::select::Picking,
+    /// The raster position's texture coordinates and clip w (what
+    /// feedback gives of it).
+    pub raster_extra: ([f32; 4], f32),
 }
 
 impl Context {
@@ -678,6 +707,7 @@ impl Context {
             pixel_zoom: (1.0, 1.0),
             pixel_scale: [1.0; 4],
             pixel_bias: [0.0; 4],
+            pixel_maps: super::pixels::PixelMaps::default(),
             window_draw_buffers: vec![GL_BACK],
             window_read_buffer: GL_BACK,
             extra_color: Vec::new(),
@@ -685,6 +715,8 @@ impl Context {
             unit_samplers: [0; 16],
             active_queries: HashMap::new(),
             conditional: None,
+            picking: super::select::Picking::default(),
+            raster_extra: (NO_TEXCOORD, 1.0),
         };
         context.resize(width, height);
         context
@@ -824,7 +856,8 @@ impl Context {
             Cmd::ClearDepth(d) => self.clear_depth = d.clamp(0.0, 1.0),
             Cmd::ClearStencil(s) => self.clear_stencil = s,
             Cmd::Clear(mask) => {
-                if self.render_allowed() {
+                // Selection and feedback draw nothing, clears included.
+                if self.render_allowed() && !self.picking() {
                     self.clear(mask);
                     self.clear_more(mask);
                 }
@@ -1170,11 +1203,26 @@ impl Context {
                     self.pixel_scale[i] = value;
                 } else if let Some(i) = biases.iter().position(|p| *p == pname) {
                     self.pixel_bias[i] = value;
+                } else {
+                    // Others (depth scale and bias, the imaging subset's)
+                    // are accepted without effect.
+                    self.pixel_transfer(pname, value);
                 }
             }
             Cmd::CopyPixels(x, y, width, height, kind) => self.copy_pixels(x, y, width, height, kind),
             Cmd::DrawBuffers(buffers) => self.set_draw_buffers(buffers),
             Cmd::ReadBuffer(buffer) => self.set_read_buffer(buffer),
+            Cmd::InitNames => self.name_stack(None, false),
+            Cmd::PushName(name) => self.name_stack(Some(name), true),
+            Cmd::PopName => self.name_stack(None, true),
+            Cmd::LoadName(name) => self.name_stack(Some(name), false),
+            Cmd::PassThrough(value) => self.pass_through(value),
+            Cmd::PixelMap(map, values) => {
+                if let Err(e) = self.pixel_maps.set(map, &values) {
+                    self.set_error(e);
+                }
+            }
+            Cmd::DrawIndices(stencil, width, height, indices) => self.draw_indices(stencil, width, height, &indices),
             Cmd::Nop => {}
         }
     }
@@ -1513,6 +1561,11 @@ impl Context {
                 self.set_error(GL_INVALID_ENUM);
                 return None;
             }
+        }
+        if self.picking() {
+            let fixed = !self.program_active();
+            self.pick(mode, &transformed, fixed);
+            return None;
         }
         if !self.render_allowed() {
             return None;

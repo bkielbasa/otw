@@ -149,7 +149,8 @@ pub fn is_basic_type(name: &str) -> bool {
             | "sampler1D" | "sampler2D" | "sampler3D" | "samplerCube" | "sampler2DRect" | "sampler1DShadow"
             | "sampler2DShadow" | "samplerCubeShadow" | "sampler2DArray" | "sampler2DArrayShadow" | "sampler2DMS"
             | "samplerBuffer" | "isampler2D" | "usampler2D" | "isampler3D" | "usampler3D" | "isamplerCube"
-            | "usamplerCube" | "sampler2DRectShadow"
+            | "usamplerCube" | "sampler2DRectShadow" | "sampler2DMSArray" | "isampler2DMS" | "usampler2DMS"
+            | "isampler2DMSArray" | "usampler2DMSArray"
     )
 }
 

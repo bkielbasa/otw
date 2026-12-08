@@ -33,6 +33,24 @@ pub enum SamplerKind {
     Shadow,
     /// isampler/usampler: integer texels.
     Integer,
+    /// sampler2DMS, sampler2DMSArray: multisample textures, read by
+    /// texelFetch with a sample number (and textureSize without a
+    /// level); isampler2DMS and usampler2DMS.
+    Ms,
+    MsArray,
+    MsInteger,
+}
+
+impl SamplerKind {
+    /// Whether its texels are integers.
+    pub fn integer(self) -> bool {
+        matches!(self, SamplerKind::Integer | SamplerKind::MsInteger)
+    }
+
+    /// Whether it reads a multisample texture.
+    pub fn multisample(self) -> bool {
+        matches!(self, SamplerKind::Ms | SamplerKind::MsArray | SamplerKind::MsInteger)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -164,6 +182,9 @@ impl Type {
             Type::Sampler(SamplerKind::Array1) => "sampler1DArray".into(),
             Type::Sampler(SamplerKind::Array2) => "sampler2DArray".into(),
             Type::Sampler(SamplerKind::Integer) => "isampler2D".into(),
+            Type::Sampler(SamplerKind::Ms) => "sampler2DMS".into(),
+            Type::Sampler(SamplerKind::MsArray) => "sampler2DMSArray".into(),
+            Type::Sampler(SamplerKind::MsInteger) => "isampler2DMS".into(),
             Type::Sampler(_) => "sampler2D".into(),
             Type::Struct(s) => s.name.clone(),
             Type::Array(t, n) => format!("{}[{n}]", t.name()),
@@ -194,6 +215,9 @@ impl Type {
             Type::Sampler(SamplerKind::Rect) => 0x8B63,
             Type::Sampler(SamplerKind::Array1) => 0x8DC0,
             Type::Sampler(SamplerKind::Array2) => 0x8DC1,
+            Type::Sampler(SamplerKind::Ms) => 0x9108,
+            Type::Sampler(SamplerKind::MsInteger) => 0x9109,
+            Type::Sampler(SamplerKind::MsArray) => 0x910B,
             Type::Sampler(_) => 0x8B5E,
             Type::Array(t, _) => t.gl_enum(),
             _ => 0,
@@ -242,6 +266,9 @@ pub fn basic(name: &str) -> Option<Type> {
         "sampler2DRect" => Type::Sampler(SamplerKind::Rect),
         "sampler1DArray" => Type::Sampler(SamplerKind::Array1),
         "sampler2DArray" => Type::Sampler(SamplerKind::Array2),
+        "sampler2DMS" => Type::Sampler(SamplerKind::Ms),
+        "sampler2DMSArray" => Type::Sampler(SamplerKind::MsArray),
+        "isampler2DMS" | "usampler2DMS" | "isampler2DMSArray" | "usampler2DMSArray" => Type::Sampler(SamplerKind::MsInteger),
         n if n.starts_with("isampler") || n.starts_with("usampler") => Type::Sampler(SamplerKind::Integer),
         n if n.starts_with("sampler") => Type::Sampler(SamplerKind::D2),
         _ => return None,

@@ -2256,7 +2256,12 @@ impl<'a> Gen<'a> {
         sampler.mask = 0;
         let vec4 = Type::Vec(Base::Float, 4);
         let result_ty = if kind == SamplerKind::Shadow { FLOAT } else { vec4.clone() };
-        let coord = args.get(1).cloned().ok_or_else(|| format!("'{name}': no coordinates"))?;
+        // textureSize of a multisample sampler has no level.
+        let coord = match args.get(1) {
+            Some(c) => c.clone(),
+            None if name == "textureSize" && kind.multisample() => Val::int(0),
+            None => return Err(format!("'{name}': no coordinates")),
+        };
         match name {
             "texture" | "texture1D" | "texture2D" | "texture3D" | "textureCube" | "texture2DRect" | "shadow2D" | "shadow1D"
             | "textureProj" | "texture2DProj" | "texture1DProj" | "texture3DProj" | "shadow2DProj" | "textureLod"
@@ -2297,7 +2302,7 @@ impl<'a> Gen<'a> {
                     return Ok(t.component(0));
                 }
                 let _ = result_ty;
-                if kind == SamplerKind::Integer {
+                if kind.integer() {
                     let mut v = t;
                     v.ty = Type::Vec(Base::Int, 4);
                     return Ok(v);
@@ -2309,16 +2314,18 @@ impl<'a> Gen<'a> {
                 let at = self.tmp(Type::Vec(Base::Int, 4));
                 let n = c.ty.size().min(3);
                 self.mov_into(&at.swizzle(&(0..n).collect::<Vec<u8>>()), &c);
+                // A multisample texture keeps one sample: its third
+                // argument (the sample) reads level 0.
                 let lod = match args.get(2) {
-                    Some(l) => self.convert(l, Base::Int),
-                    None => Val::int(0),
+                    Some(l) if !kind.multisample() => self.convert(l, Base::Int),
+                    _ => Val::int(0),
                 };
                 self.mov_into(&at.component(3), &lod);
                 let mut t = self.tmp(vec4);
                 let ops = [self.dst(&t, 0xF), self.src(&at), resource];
                 self.emit(op::LD, &ops);
                 // An integer sampler's texels are its integers.
-                if kind == SamplerKind::Integer {
+                if kind.integer() {
                     t.ty = Type::Vec(Base::Int, 4);
                 }
                 Ok(t)
@@ -2327,7 +2334,7 @@ impl<'a> Gen<'a> {
                 // ivec2 mostly; int for 1D, ivec3 for 3D and 2D arrays.
                 let n: u8 = match kind {
                     SamplerKind::D1 => 1,
-                    SamplerKind::D3 | SamplerKind::Array2 => 3,
+                    SamplerKind::D3 | SamplerKind::Array2 | SamplerKind::MsArray => 3,
                     _ => 2,
                 };
                 let lod = self.convert(&coord, Base::Int);

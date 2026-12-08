@@ -33,6 +33,7 @@ pub mod glsl;
 pub mod modern;
 pub mod objects;
 pub mod pixels;
+pub mod select;
 pub mod shading;
 pub mod textures;
 mod glu;
@@ -45,6 +46,8 @@ mod tests;
 mod tests_modern;
 #[cfg(test)]
 mod tests_fixed;
+#[cfg(test)]
+mod tests_select;
 #[cfg(test)]
 mod tests_textures;
 #[cfg(test)]

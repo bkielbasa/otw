@@ -125,6 +125,7 @@ fn old_signature(name: &str) -> Option<&'static str> {
         "gluDisk" => "iddii",
         "gluPartialDisk" => "iddiidd",
         "gluProject" | "gluUnProject" => "dddiiiiii",
+        "gluPickMatrix" => "ddddi",
         _ => return None,
     })
 }
@@ -1227,6 +1228,20 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0B46 => vec![context.front_face as f64],                     // GL_FRONT_FACE
         0x0B54 => vec![if context.shade_flat { 0x1D00 as f64 } else { 0x1D01 as f64 }], // GL_SHADE_MODEL
         0x0B32 => vec![client.list_base as f64],                       // GL_LIST_BASE
+        0x0C40 => vec![context.picking.mode as f64],                   // GL_RENDER_MODE
+        0x0CB0..=0x0CB9 => vec![context.pixel_maps.maps[(pname - 0x0CB0) as usize].len() as f64], // GL_PIXEL_MAP_*_SIZE
+        0x0D34 => vec![super::pixels::MAX_PIXEL_MAP as f64],          // GL_MAX_PIXEL_MAP_TABLE
+        0x0D10 => b(context.pixel_maps.map_color),                     // GL_MAP_COLOR
+        0x0D11 => b(context.pixel_maps.map_stencil),                   // GL_MAP_STENCIL
+        0x0D12 => vec![context.pixel_maps.index_shift as f64],         // GL_INDEX_SHIFT
+        0x0D13 => vec![context.pixel_maps.index_offset as f64],        // GL_INDEX_OFFSET
+        0x0D14 | 0x0D18 | 0x0D1A | 0x0D1C => vec![context.pixel_scale[[0x0D14, 0x0D18, 0x0D1A, 0x0D1C].iter().position(|&p| p == pname)?] as f64],
+        0x0D15 | 0x0D19 | 0x0D1B | 0x0D1D => vec![context.pixel_bias[[0x0D15, 0x0D19, 0x0D1B, 0x0D1D].iter().position(|&p| p == pname)?] as f64],
+        0x0D70 => vec![context.picking.names.len() as f64],            // GL_NAME_STACK_DEPTH
+        0x0D37 => vec![super::select::MAX_NAMES as f64],               // GL_MAX_NAME_STACK_DEPTH
+        0x0DF4 => vec![context.picking.select_size as f64],            // GL_SELECTION_BUFFER_SIZE
+        0x0DF1 => vec![context.picking.feedback_size as f64],          // GL_FEEDBACK_BUFFER_SIZE
+        0x0DF2 => vec![context.picking.feedback_type as f64],          // GL_FEEDBACK_BUFFER_TYPE
         0x0BE2 | 0x0B71 | 0x0B44 | 0x0B50 | 0x0DE1 | 0x0BC0 | 0x0C11 | 0x0B57 | 0x0BA1 | 0x0B90 | 0x0B60 | 0x0B24 | 0x0B42 | 0x0BF2
         | 0x0C60..=0x0C63 | 0x0DE0 | 0x806F | 0x8513 | 0x84F5 => b(context.is_enabled(pname)),
         _ => return None,
@@ -1372,6 +1387,39 @@ pub(super) fn read_texels(
             let rgba = arrange(format, c, 1.0, 0.0);
             let rgba = if opaque { [rgba[0], rgba[1], rgba[2], 1.0] } else { rgba };
             out.push(crate::win32::raster::pack_argb(rgba));
+        }
+    }
+    out
+}
+
+/// Colour or stencil indices of `kind` (one component each) at `at`,
+/// `width` x `height`, bottom row first; GL_BITMAP's a bit each, the
+/// most significant first.
+pub(super) fn read_indices(memory: &mut dyn GuestMemory, at: u32, width: u32, height: u32, kind: u32, alignment: u32, row_length: u32) -> Vec<i64> {
+    const GL_BITMAP: u32 = 0x1A00;
+    let row_values = if row_length > 0 { row_length } else { width };
+    let alignment = alignment.max(1);
+    let size = if kind == GL_BITMAP { 0 } else { type_size(kind) };
+    let row_bytes = if kind == GL_BITMAP { row_values.div_ceil(8) } else { row_values * size };
+    let stride = row_bytes.div_ceil(alignment) * alignment;
+    let bytes = if at == 0 { Vec::new() } else { memory.read_bytes(at, (stride * height) as usize).unwrap_or_default() };
+    let mut out = Vec::with_capacity((width * height) as usize);
+    for row in 0..height {
+        for column in 0..width {
+            let base = (row * stride) as usize;
+            let b = |i: usize| bytes.get(base + i).copied().unwrap_or(0);
+            let at = (column * size) as usize;
+            let v: i64 = match kind {
+                GL_BITMAP => i64::from(b((column / 8) as usize) & (0x80 >> (column % 8)) != 0),
+                GL_BYTE => i64::from(b(at) as i8),
+                0x1402 => i64::from(i16::from_le_bytes([b(at), b(at + 1)])),
+                GL_UNSIGNED_SHORT => i64::from(u16::from_le_bytes([b(at), b(at + 1)])),
+                0x1404 => i64::from(i32::from_le_bytes([b(at), b(at + 1), b(at + 2), b(at + 3)])),
+                0x1405 => i64::from(u32::from_le_bytes([b(at), b(at + 1), b(at + 2), b(at + 3)])),
+                GL_FLOAT => f32::from_le_bytes([b(at), b(at + 1), b(at + 2), b(at + 3)]) as i64,
+                _ => i64::from(b(at)),
+            };
+            out.push(v);
         }
     }
     out
@@ -1719,6 +1767,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                     c.pixel_zoom = saved.pixel_zoom;
                     c.pixel_scale = saved.pixel_scale;
                     c.pixel_bias = saved.pixel_bias;
+                    c.pixel_maps = saved.pixel_maps;
                     c.tex_units = saved.tex_units;
                     c.combine = saved.combine;
                     c.texgen = saved.texgen;
@@ -1740,7 +1789,82 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             }
             0
         }
-        "glRenderMode" => 0,
+        "glRenderMode" => {
+            let leave = with_current(ctx, thread, |c, _| c.render_mode(a.u(0)));
+            let Some(leave) = leave else { return 0 };
+            if let Some((at, bytes)) = leave.write.filter(|(at, b)| *at != 0 && !b.is_empty()) {
+                let _ = memory.write_bytes(at, &bytes);
+            }
+            leave.value as u32 as u64
+        }
+        "glGetTexLevelParameteriv" | "glGetTexLevelParameterfv" => {
+            let (target, level, pname, out) = (a.u(0), a.u(1) as usize, a.u(2), a.u(3));
+            let v = with_current(ctx, thread, |c, _| {
+                let name = c.bound_to(super::textures::binding_target(target));
+                let t = c.textures.get(&name)?;
+                let (w, h, _) = t.level(level);
+                let face = target.wrapping_sub(super::textures::GL_TEXTURE_CUBE_MAP_POSITIVE_X) < 6;
+                let layers = if face { 1 } else { t.layers_of(level) };
+                Some(match pname {
+                    0x1000 => w,                     // GL_TEXTURE_WIDTH
+                    0x1001 => h,                     // GL_TEXTURE_HEIGHT
+                    0x8071 => layers,                // GL_TEXTURE_DEPTH
+                    0x1003 => t.internal,            // GL_TEXTURE_INTERNAL_FORMAT
+                    0x805C..=0x805F => 8,            // GL_TEXTURE_RED_SIZE...
+                    0x9106 => t.samples,             // GL_TEXTURE_SAMPLES
+                    0x9107 => u32::from(t.fixed_samples), // GL_TEXTURE_FIXED_SAMPLE_LOCATIONS
+                    0x86A1 => 0,                     // GL_TEXTURE_COMPRESSED
+                    _ => {
+                        c.error_enum();
+                        return None;
+                    }
+                })
+            })
+            .flatten();
+            if let Some(v) = v {
+                let bits = if name.ends_with("fv") { (v as f32).to_bits() } else { v };
+                let _ = memory.write_u32(out, bits);
+            }
+            0
+        }
+        "glGetPixelMapfv" | "glGetPixelMapuiv" | "glGetPixelMapusv" => {
+            let (map, out) = (a.u(0), a.u(1));
+            let values = with_current(ctx, thread, |c, _| {
+                let values = c.pixel_maps.get(map).map(<[f32]>::to_vec);
+                if values.is_none() {
+                    c.error_enum();
+                }
+                values
+            })
+            .flatten();
+            let color = super::pixels::is_color_map(map);
+            if let (Some(values), true) = (values, out != 0) {
+                let bytes: Vec<u8> = values
+                    .iter()
+                    .flat_map(|&v| match name {
+                        "glGetPixelMapfv" => v.to_le_bytes().to_vec(),
+                        "glGetPixelMapuiv" => {
+                            let w = if color { (f64::from(v) * 4_294_967_295.0).round() as u32 } else { v.round().max(0.0) as u32 };
+                            w.to_le_bytes().to_vec()
+                        }
+                        _ => {
+                            let w = if color { (v * 65535.0).round() as u16 } else { v.round().clamp(0.0, 65535.0) as u16 };
+                            w.to_le_bytes().to_vec()
+                        }
+                    })
+                    .collect();
+                let _ = memory.write_bytes(out, &bytes);
+            }
+            0
+        }
+        "glSelectBuffer" => {
+            with_current(ctx, thread, |c, _| c.select_buffer(a.i(0), a.u(1)));
+            0
+        }
+        "glFeedbackBuffer" => {
+            with_current(ctx, thread, |c, _| c.feedback_buffer(a.i(0), a.u(1), a.u(2)));
+            0
+        }
         _ => {
             if trace() {
                 eprintln!("[gl] {name}: no effect");
@@ -1798,10 +1922,54 @@ fn interleaved(ctx: &ApiContext, thread: u32, format: u32, stride: u32, pointer:
     });
 }
 
+/// glReadPixels of GL_STENCIL_INDEX: the stencil values through the
+/// index shift and offset and, with GL_MAP_STENCIL, S_TO_S.
+fn read_stencil(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &Args) {
+    let (x, y, w, h, kind, out) = (a.i(0), a.i(1), a.u(2), a.u(3), a.u(5), a.u(6));
+    let Some((values, alignment)) = with_current(ctx, thread, |c, client| {
+        c.ensure_stencil();
+        let mut values = Vec::with_capacity((w * h) as usize);
+        for row in 0..h as i32 {
+            for column in 0..w as i32 {
+                let (px, py) = (x + column, y + row);
+                let inside = px >= 0 && py >= 0 && px < c.width as i32 && py < c.height as i32;
+                let s = if inside { c.stencil.get(((c.height as i32 - 1 - py) as u32 * c.width + px as u32) as usize).copied().unwrap_or(0) } else { 0 };
+                values.push(c.pixel_maps.stencil(i64::from(s)));
+            }
+        }
+        (values, client.pack_alignment.max(1))
+    }) else {
+        return;
+    };
+    let size = type_size(kind);
+    let stride = (w * size).div_ceil(alignment) * alignment;
+    let mut bytes = vec![0u8; (stride * h) as usize];
+    for row in 0..h {
+        for column in 0..w {
+            let v = values[(row * w + column) as usize];
+            let at = (row * stride + column * size) as usize;
+            let encoded: Vec<u8> = match kind {
+                GL_FLOAT => (v as f32).to_le_bytes().to_vec(),
+                GL_SHORT | GL_UNSIGNED_SHORT => (v as u16).to_le_bytes().to_vec(),
+                GL_INT | GL_UNSIGNED_INT => (v as u32).to_le_bytes().to_vec(),
+                _ => vec![v as u8],
+            };
+            bytes[at..at + encoded.len()].copy_from_slice(&encoded);
+        }
+    }
+    let _ = memory.write_bytes(out, &bytes);
+}
+
 fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &Args) {
     let (x, y, w, h, format, kind, out) = (a.i(0), a.i(1), a.u(2), a.u(3), a.u(4), a.u(5), a.u(6));
+    if format == super::pixels::GL_STENCIL_INDEX {
+        return read_stencil(ctx, memory, thread, a);
+    }
     let Some((pixels, alignment)) = with_current(ctx, thread, |c, client| {
         let mut rows = Vec::with_capacity((w * h) as usize);
+        // The pixel transfer (scale, bias, colour maps) when it changes
+        // anything.
+        let transfer = !c.transfer_is_identity();
         for row in 0..h as i32 {
             for column in 0..w as i32 {
                 rows.push(if format == 0x1902 {
@@ -1809,7 +1977,12 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
                     let d = c.read_depth(x + column, y + row).unwrap_or(0.0);
                     [d, d, d, d]
                 } else {
-                    c.read(x + column, y + row).unwrap_or([0.0; 4])
+                    let p = c.read(x + column, y + row).unwrap_or([0.0; 4]);
+                    if transfer {
+                        c.transfer(p)
+                    } else {
+                        p
+                    }
                 });
             }
         }
@@ -2020,6 +2193,29 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glClearAccum" => Cmd::ClearAccum([a.f(0), a.f(1), a.f(2), a.f(3)]),
         "glPixelZoom" => Cmd::PixelZoom(a.f(0), a.f(1)),
         "glPixelTransferf" | "glPixelTransferi" => Cmd::PixelTransfer(a.u(0), a.f(1)),
+        "glPixelMapfv" | "glPixelMapuiv" | "glPixelMapusv" => {
+            let (map, size, at) = (a.u(0), a.i(1), a.u(2));
+            // One past the largest table, so a size too large is an error.
+            let n = size.clamp(0, super::pixels::MAX_PIXEL_MAP as i32 + 1) as usize;
+            let color = super::pixels::is_color_map(map);
+            let width = if name == "glPixelMapusv" { 2 } else { 4 };
+            let bytes = if at == 0 { Vec::new() } else { memory.read_bytes(at, n * width).unwrap_or_default() };
+            let values: Vec<f32> = bytes
+                .chunks_exact(width)
+                .map(|b| match name {
+                    "glPixelMapfv" => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+                    "glPixelMapuiv" => {
+                        let v = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                        if color { (f64::from(v) / 4_294_967_295.0) as f32 } else { v as f32 }
+                    }
+                    _ => {
+                        let v = u16::from_le_bytes([b[0], b[1]]);
+                        if color { f32::from(v) / 65535.0 } else { f32::from(v) }
+                    }
+                })
+                .collect();
+            Cmd::PixelMap(map, values)
+        }
         "glCopyPixels" => Cmd::CopyPixels(a.i(0), a.i(1), a.u(2).min(8192), a.u(3).min(8192), a.u(4)),
         "glDrawBuffer" => Cmd::DrawBuffers(vec![a.u(0)]),
         "glReadBuffer" => Cmd::ReadBuffer(a.u(0)),
@@ -2070,6 +2266,10 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glDrawPixels" => {
             let (width, height, format, kind, pixels) = (a.u(0).min(8192), a.u(1).min(8192), a.u(2), a.u(3), a.u(4));
             let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
+            if matches!(format, super::pixels::GL_COLOR_INDEX | super::pixels::GL_STENCIL_INDEX) {
+                let indices = read_indices(memory, pixels, width, height, kind, alignment, row_length);
+                return Some(Cmd::DrawIndices(format == super::pixels::GL_STENCIL_INDEX, width, height, indices));
+            }
             let texels = read_texels(memory, pixels, width, height, format, kind, 0x1908, alignment, row_length);
             Cmd::DrawPixels(width, height, texels)
         }
@@ -2098,13 +2298,26 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             } else {
                 (a.u(1), a.i(2), a.i(3), a.i(4), a.i(5), a.u(6), a.u(7))
             };
-            with_current(ctx, thread, |c, _| c.copy_to_texture(level, x0, y0, x, y, w.min(8192), h.min(8192), whole));
+            let target = a.u(0);
+            with_current(ctx, thread, |c, _| {
+                if target == gl::GL_TEXTURE_2D {
+                    c.copy_to_texture(level, x0, y0, x, y, w.min(8192), h.min(8192), whole)
+                } else {
+                    // A cube map's face, a rectangle, a 1D array's layers.
+                    let (internal, offset) = if whole { (Some(a.u(2)), None) } else { (None, Some([x0, y0, 0])) };
+                    c.copy_to_target(target, level, internal, offset, x, y, w.min(8192), h.min(8192))
+                }
+            });
             Cmd::Nop
         }
+        "glInitNames" => Cmd::InitNames,
+        "glPushName" => Cmd::PushName(a.u(0)),
+        "glPopName" => Cmd::PopName,
+        "glLoadName" => Cmd::LoadName(a.u(0)),
+        "glPassThrough" => Cmd::PassThrough(a.f(0)),
         "glHint"
         | "glClipPlane"
         | "glIndexMask" | "glClearIndex" | "glEdgeFlag" | "glEdgeFlagv"
-        | "glInitNames" | "glLoadName" | "glPushName" | "glPopName" | "glPassThrough"
         | "glPrioritizeTextures"
         | "glCopyTexImage1D" | "glCopyTexSubImage1D"
         | "glMapGrid1d" | "glMapGrid1f" | "glMapGrid2d" | "glMapGrid2f" | "glMap1d" | "glMap1f"

@@ -103,7 +103,10 @@ fn own_signature(name: &str) -> Option<&'static str> {
         "glTexSubImage3D" => "iiiiiiiiiii",
         "glCompressedTexImage2D" => "iiiiiiii",
         "glCompressedTexSubImage2D" => "iiiiiiiii",
-        "glTexImage2DMultisample" => "iiiiii",
+        "glTexImage2DMultisample" | "glTexStorage2DMultisample" => "iiiiii",
+        "glTexImage3DMultisample" | "glTexStorage3DMultisample" => "iiiiiii",
+        "glSampleMaski" => "ii",
+        "glGetMultisamplefv" => "iii",
         "glCompressedTexImage3D" => "iiiiiiiii",
         "glCompressedTexImage1D" => "iiiiiii",
         "glCopyTexSubImage3D" => "iiiiiiiii",
@@ -1543,10 +1546,50 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             });
             0
         }
-        "glTexImage2DMultisample" | "glCopyTexSubImage3D" => {
-            if super::api::trace() {
-                eprintln!("[gl] {name}: no effect");
-            }
+        "glTexImage2DMultisample" | "glTexStorage2DMultisample" | "glTexImage3DMultisample" | "glTexStorage3DMultisample" => {
+            // (target, samples, internal, width, height[, depth], fixed).
+            let three = name.contains("3D");
+            let (target, samples, internal) = (a.u(0), a.u(1), a.u(2));
+            let size = [a.u(3), a.u(4), if three { a.u(5) } else { 1 }];
+            let fixed = a.u(if three { 6 } else { 5 }) & 0xFF != 0;
+            let want = if three { super::textures::GL_TEXTURE_2D_MULTISAMPLE_ARRAY } else { super::textures::GL_TEXTURE_2D_MULTISAMPLE };
+            cur(ctx, thread, |c, _| {
+                if target != want {
+                    return set_error(c, gl::GL_INVALID_ENUM);
+                }
+                let bound = c.bound_to(target);
+                if bound == 0 {
+                    return set_error(c, gl::GL_INVALID_OPERATION);
+                }
+                let texture = c.textures.entry(bound).or_default();
+                if texture.target == 0 {
+                    texture.target = target;
+                }
+                if let Err(e) = super::textures::multisample_upload(texture, target, samples, internal, size, fixed) {
+                    set_error(c, e);
+                }
+            });
+            0
+        }
+        "glCopyTexSubImage3D" => {
+            // (target, level, xoffset, yoffset, zoffset, x, y, width, height).
+            let (target, level) = (a.u(0), a.u(1));
+            let offset = [a.i(2), a.i(3), a.i(4)];
+            let (x, y, w, h) = (a.i(5), a.i(6), a.u(7).min(8192), a.u(8).min(8192));
+            cur(ctx, thread, |c, _| {
+                if !matches!(target, super::textures::GL_TEXTURE_3D | super::textures::GL_TEXTURE_2D_ARRAY) {
+                    return set_error(c, gl::GL_INVALID_ENUM);
+                }
+                c.copy_to_target(target, level, None, Some(offset), x, y, w, h);
+            });
+            0
+        }
+        "glSampleMaski" => 0,
+        "glGetMultisamplefv" => {
+            // GL_SAMPLE_POSITION: each sample at the pixel's centre.
+            let out = a.u(2);
+            let _ = memory.write_u32(out, 0.5f32.to_bits());
+            let _ = memory.write_u32(out + 4, 0.5f32.to_bits());
             0
         }
         "glGetUniformIndices" | "glGetActiveUniformsiv" | "glGetActiveUniformName" => 0,
@@ -1882,7 +1925,12 @@ pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
         0x8A2F | 0x8A2B | 0x8A2D | 0x8A2E => one(16), // uniform buffer bindings and blocks
         0x8A30 => one(65536),                       // GL_MAX_UNIFORM_BLOCK_SIZE
         0x8A34 => one(16),                          // GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT
-        0x8D57 => one(1),                           // GL_MAX_SAMPLES
+        // GL_MAX_SAMPLES, GL_MAX_COLOR_TEXTURE_SAMPLES,
+        // GL_MAX_DEPTH_TEXTURE_SAMPLES, GL_MAX_INTEGER_SAMPLES.
+        0x8D57 | 0x910E | 0x910F | 0x9110 => one(super::textures::MAX_SAMPLES),
+        0x9104 => one(c.bound_to(super::textures::GL_TEXTURE_2D_MULTISAMPLE)), // GL_TEXTURE_BINDING_2D_MULTISAMPLE
+        0x9105 => one(c.bound_to(super::textures::GL_TEXTURE_2D_MULTISAMPLE_ARRAY)),
+        0x8E59 => one(1),                           // GL_MAX_SAMPLE_MASK_WORDS
         0x80E8 => one(1 << 20),                     // GL_MAX_ELEMENTS_VERTICES
         0x80E9 => one(1 << 20),                     // GL_MAX_ELEMENTS_INDICES
         0x8073 => one(256),                         // GL_MAX_3D_TEXTURE_SIZE

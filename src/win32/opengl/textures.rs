@@ -30,6 +30,11 @@ pub const GL_TEXTURE_CUBE_MAP: u32 = 0x8513;
 pub const GL_TEXTURE_CUBE_MAP_POSITIVE_X: u32 = 0x8515;
 pub const GL_TEXTURE_1D_ARRAY: u32 = 0x8C18;
 pub const GL_TEXTURE_2D_ARRAY: u32 = 0x8C1A;
+pub const GL_TEXTURE_2D_MULTISAMPLE: u32 = 0x9100;
+pub const GL_TEXTURE_2D_MULTISAMPLE_ARRAY: u32 = 0x9102;
+/// GL_MAX_SAMPLES, GL_MAX_COLOR_TEXTURE_SAMPLES...: what a multisample
+/// texture or renderbuffer may ask for (each keeps one).
+pub const MAX_SAMPLES: u32 = 4;
 
 const GL_NEAREST: u32 = 0x2600;
 const GL_NEAREST_MIPMAP_NEAREST: u32 = 0x2700;
@@ -47,11 +52,44 @@ pub fn binding_target(target: u32) -> u32 {
     }
 }
 
+/// glTexImage2DMultisample and glTexImage3DMultisample (`layers` 0):
+/// the texture's storage, one sample a texel, zeroed. The error it
+/// raises, if any.
+pub fn multisample_upload(texture: &mut Texture, target: u32, samples: u32, internal: u32, size: [u32; 3], fixed: bool) -> Result<(), u32> {
+    use super::context::{GL_INVALID_OPERATION, GL_INVALID_VALUE};
+    if samples == 0 || size[0] == 0 || size[1] == 0 || size[0] > 16384 || size[1] > 16384 || size[2] > 2048 {
+        return Err(GL_INVALID_VALUE);
+    }
+    if samples > MAX_SAMPLES {
+        return Err(GL_INVALID_OPERATION);
+    }
+    let layers = if target == GL_TEXTURE_2D_MULTISAMPLE_ARRAY { size[2].max(1) } else { 1 };
+    let n = (size[0] * size[1] * layers) as usize;
+    let up = TexUpload { target, level: 0, internal, size: [size[0], size[1], layers], offset: None, texels: vec![0; n], floats: None };
+    texture.levels.clear();
+    texture.float_levels.clear();
+    texture.upload(up);
+    texture.samples = samples;
+    texture.fixed_samples = fixed;
+    // texelFetch reads it as it is: no filtering, no mip levels.
+    texture.min_filter = GL_NEAREST;
+    texture.mag_filter = GL_NEAREST;
+    Ok(())
+}
+
 /// The targets glBindTexture takes.
 pub fn is_target(target: u32) -> bool {
     matches!(
         target,
-        GL_TEXTURE_1D | GL_TEXTURE_2D | GL_TEXTURE_3D | GL_TEXTURE_RECTANGLE | GL_TEXTURE_CUBE_MAP | GL_TEXTURE_1D_ARRAY | GL_TEXTURE_2D_ARRAY
+        GL_TEXTURE_1D
+            | GL_TEXTURE_2D
+            | GL_TEXTURE_3D
+            | GL_TEXTURE_RECTANGLE
+            | GL_TEXTURE_CUBE_MAP
+            | GL_TEXTURE_1D_ARRAY
+            | GL_TEXTURE_2D_ARRAY
+            | GL_TEXTURE_2D_MULTISAMPLE
+            | GL_TEXTURE_2D_MULTISAMPLE_ARRAY
     )
 }
 
@@ -74,7 +112,7 @@ impl Kind {
             GL_TEXTURE_3D => Kind::D3,
             GL_TEXTURE_CUBE_MAP => Kind::Cube,
             GL_TEXTURE_1D_ARRAY => Kind::Array1,
-            GL_TEXTURE_2D_ARRAY => Kind::Array2,
+            GL_TEXTURE_2D_ARRAY | GL_TEXTURE_2D_MULTISAMPLE_ARRAY => Kind::Array2,
             GL_TEXTURE_RECTANGLE => Kind::Rect,
             _ => Kind::D2,
         }

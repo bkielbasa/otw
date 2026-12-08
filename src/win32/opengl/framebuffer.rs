@@ -394,6 +394,34 @@ impl Context {
         }
     }
 
+    /// glCopyTexImage2D, glCopyTexSubImage2D and glCopyTexSubImage3D of
+    /// a target other than GL_TEXTURE_2D: the read framebuffer's
+    /// rectangle at (x, y) into the bound texture of `target` (a cube
+    /// map's face by its own target, a 3D texture's slice or an array's
+    /// layer by the offset's z): a whole level of `internal`
+    /// (`offset` None), or a part of one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn copy_to_target(&mut self, target: u32, level: u32, internal: Option<u32>, offset: Option<[i32; 3]>, x: i32, y: i32, width: u32, height: u32) {
+        let name = self.bound_to(super::textures::binding_target(target));
+        let Some(texture) = self.textures.get(&name).filter(|_| name != 0) else {
+            return self.set_error(GL_INVALID_OPERATION);
+        };
+        let internal = internal.unwrap_or(texture.internal);
+        let floats_kept = match offset {
+            Some(_) => texture.level_floats(level as usize).is_some(),
+            None => super::textures::is_float_format(internal),
+        };
+        let mut floats = Vec::with_capacity((width * height) as usize);
+        for row in 0..height as i32 {
+            for column in 0..width as i32 {
+                floats.push(self.read_framebuffer_pixel(x + column, y + row).unwrap_or([0.0; 4]));
+            }
+        }
+        let texels = floats.iter().map(|&c| crate::win32::raster::pack_argb(c)).collect();
+        let up = super::textures::TexUpload { target, level, internal, size: [width, height, 1], offset, texels, floats: floats_kept.then_some(floats) };
+        self.command(Cmd::TexUpload(Box::new(up)));
+    }
+
     /// glCopyTexImage2D / glCopyTexSubImage2D: a rectangle of the
     /// framebuffer into the bound texture, at (`x0`, `y0`) in it.
     pub fn copy_to_texture(&mut self, level: u32, x0: i32, y0: i32, x: i32, y: i32, width: u32, height: u32, whole: bool) {

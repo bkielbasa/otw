@@ -512,6 +512,8 @@ impl Context {
                 K::Rect => &[GL_TEXTURE_RECTANGLE, GL_TEXTURE_2D],
                 K::Array1 => &[GL_TEXTURE_1D_ARRAY],
                 K::Array2 => &[GL_TEXTURE_2D_ARRAY],
+                K::Ms | K::MsInteger => &[GL_TEXTURE_2D_MULTISAMPLE, GL_TEXTURE_2D_MULTISAMPLE_ARRAY],
+                K::MsArray => &[GL_TEXTURE_2D_MULTISAMPLE_ARRAY],
                 // Integer and shadow samplers of any shape: the first
                 // bound, 2D first.
                 _ => &[GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_RECTANGLE, GL_TEXTURE_1D, GL_TEXTURE_1D_ARRAY],

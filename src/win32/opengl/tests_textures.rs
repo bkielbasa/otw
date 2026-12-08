@@ -381,3 +381,262 @@ fn sub_images_land_in_layers_and_faces() {
     c.command(Cmd::TexUpload(Box::new(up)));
     assert_eq!(c.error, GL_INVALID_VALUE);
 }
+
+// glPixelMap's colour and stencil maps, glCopyTexSubImage3D and
+// multisample textures (#175).
+
+use super::pixels::{PixelMaps, GL_MAP_COLOR, GL_MAP_STENCIL, GL_PIXEL_MAP_I_TO_I, GL_PIXEL_MAP_R_TO_R, GL_PIXEL_MAP_S_TO_S};
+
+const GL_PIXEL_MAP_I_TO_R: u32 = 0x0C72;
+const GL_PIXEL_MAP_I_TO_A: u32 = 0x0C75;
+const GL_PIXEL_MAP_B_TO_B: u32 = 0x0C78;
+
+/// A map of `n` entries from `first` to `last`.
+fn ramp(n: usize, first: f32, last: f32) -> Vec<f32> {
+    (0..n).map(|i| first + (last - first) * i as f32 / (n - 1).max(1) as f32).collect()
+}
+
+#[test]
+fn draw_pixels_goes_through_the_colour_maps_when_map_color_is_on() {
+    let mut c = context(4, 4);
+    // Red inverted, blue all one.
+    c.command(Cmd::PixelMap(GL_PIXEL_MAP_R_TO_R, ramp(256, 1.0, 0.0)));
+    c.command(Cmd::PixelMap(GL_PIXEL_MAP_B_TO_B, vec![1.0]));
+    c.command(Cmd::WindowPos([0.0, 0.0, 0.0]));
+    c.command(Cmd::DrawPixels(1, 1, vec![0xFF40_8000]));
+    assert_eq!(rgb(&c, 0, 0), [0x40, 0x80, 0], "the maps wait for GL_MAP_COLOR");
+    c.command(Cmd::PixelTransfer(GL_MAP_COLOR, 1.0));
+    c.command(Cmd::WindowPos([1.0, 0.0, 0.0]));
+    c.command(Cmd::DrawPixels(1, 1, vec![0xFF40_8000]));
+    // Green's map is the default one entry of 0.
+    assert_eq!(rgb(&c, 1, 0), [0xBF, 0, 0xFF]);
+}
+
+#[test]
+fn colour_maps_come_after_scale_and_bias() {
+    let mut c = context(4, 4);
+    c.command(Cmd::PixelMap(GL_PIXEL_MAP_R_TO_R, vec![0.0, 0.25, 0.5, 1.0]));
+    for map in [0x0C77, 0x0C78, 0x0C79] {
+        c.command(Cmd::PixelMap(map, vec![0.0, 1.0]));
+    }
+    c.command(Cmd::PixelTransfer(GL_MAP_COLOR, 1.0));
+    // Red 0.4 scaled to 0.8: entry round(0.8 * 3) = 2, a half.
+    c.command(Cmd::PixelTransfer(0x0D14, 2.0));
+    c.command(Cmd::WindowPos([0.0, 0.0, 0.0]));
+    c.command(Cmd::DrawPixels(1, 1, vec![0xFF66_FF00]));
+    assert_eq!(rgb(&c, 0, 0), [128, 255, 0]);
+    // glCopyPixels goes through them too.
+    c.command(Cmd::PixelTransfer(0x0D14, 1.0));
+    c.command(Cmd::WindowPos([2.0, 2.0, 0.0]));
+    c.command(Cmd::CopyPixels(0, 0, 1, 1, 0x1800));
+    // Red 0.5 is entry round(1.5) = 2: a half again.
+    assert_eq!(rgb(&c, 2, 2), [128, 255, 0]);
+}
+
+#[test]
+fn colour_indices_draw_through_the_index_to_rgba_maps() {
+    let mut c = context(4, 4);
+    c.command(Cmd::PixelMap(GL_PIXEL_MAP_I_TO_R, vec![0.0, 1.0, 0.0, 0.5]));
+    c.command(Cmd::PixelMap(0x0C73, vec![0.0, 0.0, 1.0, 0.5]));
+    c.command(Cmd::PixelMap(0x0C74, vec![1.0, 0.0, 0.0, 0.5]));
+    c.command(Cmd::PixelMap(GL_PIXEL_MAP_I_TO_A, vec![1.0; 4]));
+    c.command(Cmd::WindowPos([0.0, 0.0, 0.0]));
+    // Indices past the map wrap (5 is 1).
+    c.command(Cmd::DrawIndices(false, 3, 1, vec![0, 5, 2]));
+    assert_eq!(rgb(&c, 0, 0), [0, 0, 255]);
+    assert_eq!(rgb(&c, 1, 0), [255, 0, 0]);
+    assert_eq!(rgb(&c, 2, 0), [0, 255, 0]);
+    // The shift and offset come first: 1 shifted is 2, offset 3.
+    c.command(Cmd::PixelTransfer(0x0D12, 1.0)); // GL_INDEX_SHIFT
+    c.command(Cmd::PixelTransfer(0x0D13, 1.0)); // GL_INDEX_OFFSET
+    c.command(Cmd::WindowPos([0.0, 1.0, 0.0]));
+    c.command(Cmd::DrawIndices(false, 1, 1, vec![1]));
+    assert_eq!(rgb(&c, 0, 1), [128, 128, 128]);
+}
+
+#[test]
+fn stencil_indices_go_through_s_to_s_when_map_stencil_is_on() {
+    let mut c = context(4, 4);
+    c.ensure_stencil();
+    let stencil = |c: &Context, x: u32, y: u32| c.stencil[((3 - y) * 4 + x) as usize];
+    c.command(Cmd::PixelMap(GL_PIXEL_MAP_S_TO_S, vec![7.0, 6.0, 5.0, 4.0]));
+    c.command(Cmd::WindowPos([0.0, 0.0, 0.0]));
+    c.command(Cmd::DrawIndices(true, 2, 1, vec![1, 2]));
+    assert_eq!([stencil(&c, 0, 0), stencil(&c, 1, 0)], [1, 2]);
+    c.command(Cmd::PixelTransfer(GL_MAP_STENCIL, 1.0));
+    c.command(Cmd::WindowPos([0.0, 1.0, 0.0]));
+    c.command(Cmd::DrawIndices(true, 2, 1, vec![1, 2]));
+    assert_eq!([stencil(&c, 0, 1), stencil(&c, 1, 1)], [6, 5]);
+    // glCopyPixels of the stencil: 6 is entry 6 & 3 = 2, so 5.
+    c.command(Cmd::WindowPos([3.0, 3.0, 0.0]));
+    c.command(Cmd::CopyPixels(0, 1, 1, 1, 0x1802));
+    assert_eq!(stencil(&c, 3, 3), 5);
+    // The stencil write mask holds.
+    c.command(Cmd::StencilMask(0x0408, 0x1));
+    c.command(Cmd::PixelTransfer(GL_MAP_STENCIL, 0.0));
+    c.command(Cmd::WindowPos([2.0, 0.0, 0.0]));
+    c.command(Cmd::DrawIndices(true, 1, 1, vec![0xFF]));
+    assert_eq!(stencil(&c, 2, 0), 1);
+}
+
+#[test]
+fn pixel_maps_check_their_sizes_and_clamp_colours() {
+    let mut m = PixelMaps::default();
+    assert_eq!(m.get(GL_PIXEL_MAP_I_TO_I), Some(&[0.0][..]));
+    // Index maps a power of two long; colour maps any length.
+    assert_eq!(m.set(GL_PIXEL_MAP_I_TO_I, &[1.0, 2.0, 3.0]), Err(GL_INVALID_VALUE));
+    assert_eq!(m.set(GL_PIXEL_MAP_R_TO_R, &[0.0, 0.5, 1.0]), Ok(()));
+    assert_eq!(m.set(GL_PIXEL_MAP_R_TO_R, &[]), Err(GL_INVALID_VALUE));
+    assert_eq!(m.set(GL_PIXEL_MAP_R_TO_R, &[0.5; 257]), Err(GL_INVALID_VALUE));
+    assert_eq!(m.set(0x0C7A, &[0.5]), Err(GL_INVALID_ENUM));
+    assert_eq!(m.set(GL_PIXEL_MAP_I_TO_R, &[2.0, -1.0]), Ok(()));
+    assert_eq!(m.get(GL_PIXEL_MAP_I_TO_R), Some(&[1.0, 0.0][..]));
+    // Index maps keep their values.
+    assert_eq!(m.set(GL_PIXEL_MAP_S_TO_S, &[300.0, 2.0]), Ok(()));
+    assert_eq!(m.get(GL_PIXEL_MAP_S_TO_S), Some(&[300.0, 2.0][..]));
+    // A three-entry colour map: 0.3 is entry round(0.6) = 1.
+    assert_eq!(m.color(0, 0.3), 0.5);
+}
+
+#[test]
+fn pixel_maps_are_set_read_and_applied_through_the_api() {
+    use crate::win32::GuestMemory;
+    let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+    let thread = memory.current_thread();
+    let mut c = context(4, 4);
+    c.command(Cmd::ClearColor([0.25, 0.5, 1.0, 1.0]));
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT));
+    super::api::make_current(&ctx, thread, c);
+    let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u64]| {
+        super::api::call(&ctx, memory, name, args, true);
+    };
+    let at = 0x0060_0000u32;
+    // glPixelMapuiv: colours as fractions of 2^32 - 1.
+    let words: Vec<u8> = [0u32, u32::MAX].iter().flat_map(|w| w.to_le_bytes()).collect();
+    memory.write_bytes(at, &words).unwrap();
+    call(&mut memory, "glPixelMapuiv", &[0x0C77, 2, at as u64]); // G_TO_G
+    // glPixelMapusv: R_TO_R inverted.
+    let shorts: Vec<u8> = [65535u16, 0].iter().flat_map(|w| w.to_le_bytes()).collect();
+    memory.write_bytes(at, &shorts).unwrap();
+    call(&mut memory, "glPixelMapusv", &[0x0C76, 2, at as u64]);
+    call(&mut memory, "glGetPixelMapfv", &[0x0C77, at as u64]);
+    let want: Vec<u8> = [0.0f32, 1.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    assert_eq!(memory.read_bytes(at, 8).unwrap(), want);
+    call(&mut memory, "glGetPixelMapuiv", &[0x0C76, at as u64]);
+    assert_eq!(memory.read_u32(at), Some(u32::MAX));
+    // GL_PIXEL_MAP_R_TO_R_SIZE.
+    call(&mut memory, "glGetIntegerv", &[0x0CB6, at as u64]);
+    assert_eq!(memory.read_u32(at), Some(2));
+    // glReadPixels goes through the maps once GL_MAP_COLOR is on: red
+    // 0.25 is entry 0 (one), green 0.5 entry 1 (one), blue's map is the
+    // default (zero).
+    call(&mut memory, "glPixelTransferi", &[u64::from(GL_MAP_COLOR), 1]);
+    call(&mut memory, "glReadPixels", &[0, 0, 1, 1, 0x1908, 0x1401, at as u64]);
+    assert_eq!(memory.read_bytes(at, 3).unwrap(), [255, 255, 0]);
+    // A stencil read through S_TO_S.
+    let maps: Vec<u8> = [9u32, 8].iter().flat_map(|w| w.to_le_bytes()).collect();
+    memory.write_bytes(at, &maps).unwrap();
+    call(&mut memory, "glPixelMapuiv", &[u64::from(GL_PIXEL_MAP_S_TO_S), 2, at as u64]);
+    call(&mut memory, "glPixelTransferi", &[u64::from(GL_MAP_STENCIL), 1]);
+    call(&mut memory, "glReadPixels", &[0, 0, 1, 1, 0x1901, 0x1401, at as u64]);
+    assert_eq!(memory.read_bytes(at, 1).unwrap(), [9]);
+    // glDrawPixels of GL_STENCIL_INDEX bytes: 1 is entry 1, 8.
+    call(&mut memory, "glWindowPos2i", &[0, 0]);
+    memory.write_bytes(at, &[1]).unwrap();
+    call(&mut memory, "glDrawPixels", &[1, 1, 0x1901, 0x1401, at as u64]);
+    let s = super::api::with_current(&ctx, thread, |c, _| c.stencil[12]).unwrap();
+    assert_eq!(s, 8);
+}
+
+/// A texture of `target` bound as `name`, `w` x `h` x `layers`, blue.
+fn layered(c: &mut Context, target: u32, name: u32, w: u32, h: u32, layers: u32) {
+    c.command(Cmd::BindTextureTo(target, name));
+    upload(c, target, 0x8058, [w, h, layers], vec![BLUE; (w * h * layers) as usize], None);
+}
+
+#[test]
+fn copy_tex_sub_image_3d_copies_into_a_slice_or_a_layer() {
+    let mut c = context(4, 4);
+    c.command(Cmd::ClearColor([1.0, 0.0, 0.0, 1.0]));
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT));
+    // A 3D texture's slice 1, at texel (1, 0), 2 x 1 of the window.
+    layered(&mut c, 0x806F, 4, 4, 2, 3);
+    c.copy_to_target(0x806F, 0, None, Some([1, 0, 1]), 0, 0, 2, 1);
+    let t = &c.textures[&4];
+    let slice = |layer: usize| t.texels[layer * 8..layer * 8 + 8].to_vec();
+    assert_eq!(slice(0), vec![BLUE; 8]);
+    assert_eq!(slice(1), vec![BLUE, RED, RED, BLUE, BLUE, BLUE, BLUE, BLUE]);
+    assert_eq!(slice(2), vec![BLUE; 8]);
+    // A 2D array's layer 2.
+    layered(&mut c, 0x8C1A, 5, 2, 2, 3);
+    c.copy_to_target(0x8C1A, 0, None, Some([0, 0, 2]), 0, 0, 2, 2);
+    assert_eq!(c.textures[&5].texels[8..], [RED; 4]);
+    assert_eq!(c.textures[&5].texels[..8], [BLUE; 8]);
+    // Past its layers: GL_INVALID_VALUE.
+    c.copy_to_target(0x8C1A, 0, None, Some([0, 0, 3]), 0, 0, 2, 2);
+    assert_eq!(c.take_error(), GL_INVALID_VALUE);
+    // No texture bound: GL_INVALID_OPERATION.
+    c.command(Cmd::BindTextureTo(0x806F, 0));
+    c.copy_to_target(0x806F, 0, None, Some([0, 0, 0]), 0, 0, 1, 1);
+    assert_eq!(c.take_error(), GL_INVALID_OPERATION);
+}
+
+#[test]
+fn copy_tex_image_2d_fills_a_cube_maps_face() {
+    let mut c = context(2, 2);
+    c.command(Cmd::ClearColor([0.0, 1.0, 0.0, 1.0]));
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT));
+    c.command(Cmd::BindTextureTo(0x8513, 3));
+    for face in 0..6 {
+        upload(&mut c, 0x8515 + face, 0x1908, [2, 2, 1], vec![BLUE; 4], None);
+    }
+    // glCopyTexSubImage2D of -Y (face 3), and glCopyTexImage2D of +Z.
+    c.copy_to_target(0x8518, 0, None, Some([0, 0, 0]), 0, 0, 2, 2);
+    c.copy_to_target(0x8519, 0, Some(0x1908), None, 0, 0, 2, 2);
+    let t = &c.textures[&3];
+    assert_eq!(t.slice(0, 3).2, [GREEN; 4]);
+    assert_eq!(t.slice(0, 4).2, [GREEN; 4]);
+    assert_eq!(t.slice(0, 2).2, [BLUE; 4]);
+    assert!(c.textures.get(&0).is_none(), "GL_TEXTURE_2D left alone");
+}
+
+#[test]
+fn multisample_textures_keep_a_sample_and_check_their_counts() {
+    use super::textures::{multisample_upload, GL_TEXTURE_2D_MULTISAMPLE, GL_TEXTURE_2D_MULTISAMPLE_ARRAY, MAX_SAMPLES};
+    let mut t = Texture::default();
+    assert_eq!(multisample_upload(&mut t, GL_TEXTURE_2D_MULTISAMPLE, 4, 0x8058, [3, 2, 1], true), Ok(()));
+    assert_eq!((t.width, t.height, t.samples, t.texels.len()), (3, 2, 4, 6));
+    assert_eq!(multisample_upload(&mut t, GL_TEXTURE_2D_MULTISAMPLE, MAX_SAMPLES + 1, 0x8058, [3, 2, 1], true), Err(GL_INVALID_OPERATION));
+    assert_eq!(multisample_upload(&mut t, GL_TEXTURE_2D_MULTISAMPLE, 0, 0x8058, [3, 2, 1], true), Err(GL_INVALID_VALUE));
+    let mut a = Texture { target: GL_TEXTURE_2D_MULTISAMPLE_ARRAY, ..Texture::default() };
+    assert_eq!(multisample_upload(&mut a, GL_TEXTURE_2D_MULTISAMPLE_ARRAY, 2, 0x8814, [2, 2, 3], false), Ok(()));
+    assert_eq!((a.layers_of(0), a.samples, a.fixed_samples, a.floats.as_ref().map(Vec::len)), (3, 2, false, Some(12)));
+}
+
+#[test]
+fn a_multisample_texture_is_drawn_into_fetched_by_sample_and_resolved() {
+    use super::textures::{multisample_upload, GL_TEXTURE_2D_MULTISAMPLE};
+    let mut c = context(2, 2);
+    c.command(Cmd::BindTextureTo(GL_TEXTURE_2D_MULTISAMPLE, 5));
+    let t = c.textures.get_mut(&5).unwrap();
+    multisample_upload(t, GL_TEXTURE_2D_MULTISAMPLE, 4, 0x8058, [2, 2, 1], true).unwrap();
+    // Drawn into through a framebuffer object.
+    c.attach(1, 0x8CE0, Attachment::Texture(5, 0));
+    c.bind_draw_framebuffer(1);
+    use_program(&mut c, "", "#version 330\nout vec4 o; void main() { o = vec4(0.0, 1.0, 0.0, 1.0); }");
+    quad(&mut c, 0.0, 0.0, 1.0, 2.0);
+    c.bind_draw_framebuffer(0);
+    assert_eq!(c.textures[&5].texels, vec![GREEN, 0, GREEN, 0]);
+    // texelFetch of any sample reads it; textureSize has no level.
+    let fs = "#version 330\nuniform sampler2DMS s; out vec4 o;\nvoid main() { ivec2 n = textureSize(s); o = texelFetch(s, ivec2(0, 1), 3) * float(n.x * n.y) / 4.0; }";
+    use_program(&mut c, "", fs);
+    quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+    assert_eq!(rgb(&c, 1, 1), [0, 255, 0]);
+    // Resolved by a blit into the window.
+    c.command(Cmd::ClearColor([0.0; 4]));
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT));
+    c.read_framebuffer = 1;
+    c.blit([0, 0, 2, 2], [0, 0, 2, 2], GL_COLOR_BUFFER_BIT);
+    assert_eq!(rgb(&c, 0, 0), [0, 255, 0]);
+    assert_eq!(rgb(&c, 1, 0), [0, 0, 0]);
+}

@@ -1,5 +1,5 @@
 //! GLU (`glu32.dll`): the matrix helpers (gluPerspective, gluLookAt,
-//! gluOrtho2D, gluProject), gluBuild2DMipmaps (the base level: OTW's
+//! gluOrtho2D, gluProject, gluPickMatrix), gluBuild2DMipmaps (the base level: OTW's
 //! OpenGL samples no mipmaps), quadrics (spheres, cylinders, disks) and
 //! the error strings.
 
@@ -41,6 +41,18 @@ pub fn perspective(fovy: f64, aspect: f64, near: f64, far: f64) -> gl::Matrix {
     m[11] = -1.0;
     m[14] = (2.0 * far * near / (near - far)) as f32;
     m
+}
+
+/// gluPickMatrix's matrix: the region `dx` x `dy` around window (x, y)
+/// of `viewport` made the whole clip volume. None when the region is
+/// empty (GLU leaves the matrix as it is).
+pub fn pick_matrix(x: f64, y: f64, dx: f64, dy: f64, viewport: [f64; 4]) -> Option<gl::Matrix> {
+    if dx <= 0.0 || dy <= 0.0 {
+        return None;
+    }
+    let [vx, vy, vw, vh] = viewport;
+    let t = gl::translate(((vw - 2.0 * (x - vx)) / dx) as f32, ((vh - 2.0 * (y - vy)) / dy) as f32, 0.0);
+    Some(gl::multiply(&t, &gl::scale((vw / dx) as f32, (vh / dy) as f32, 1.0)))
 }
 
 /// gluLookAt's matrix.
@@ -193,6 +205,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[f64
     match name {
         "gluPerspective" => mult(perspective(f(0), f(1), f(2), f(3))),
         "gluOrtho2D" => mult(gl::ortho(f(0), f(1), f(2), f(3), -1.0, 1.0)),
+        "gluPickMatrix" => {
+            let vp: Vec<f64> = (0..4).map(|i| memory.read_u32(u(4) + i * 4).unwrap_or(0) as i32 as f64).collect();
+            if let Some(m) = pick_matrix(f(0), f(1), f(2), f(3), [vp[0], vp[1], vp[2], vp[3]]) {
+                mult(m);
+            }
+        }
         "gluLookAt" => mult(look_at([f(0), f(1), f(2)], [f(3), f(4), f(5)], [f(6), f(7), f(8)])),
         "gluBuild2DMipmaps" | "gluBuild1DMipmaps" => {
             let two = name == "gluBuild2DMipmaps";
