@@ -775,6 +775,10 @@ impl Desktop {
             log!("OTW kernel: [profile] Enter pressed");
         }
         shared.gui.push_input(event);
+        // Its threads waiting for messages sleep until woken (#176).
+        let pid = shared.pid;
+        drop(shared);
+        otw_vm::win32::kobj::wake(pid, otw_vm::win32::kobj::KEY_MESSAGES);
     }
 
     fn handle(&mut self, byte: Input) -> bool {

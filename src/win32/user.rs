@@ -3932,6 +3932,11 @@ pub fn messages_for(gui: &GuiState, now: u64, thread: u32) -> bool {
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread))
 }
 
+/// When the first of `thread`'s window timers is due (ticks), if it has any.
+pub fn next_timer_due(gui: &GuiState, thread: u32) -> Option<u64> {
+    gui.timers.iter().filter(|t| timer_for(gui, t, thread)).map(|t| t.due).min()
+}
+
 fn timer_for(gui: &GuiState, timer: &GuestTimer, thread: u32) -> bool {
     (timer.thread == 0 || timer.thread == thread) && owned_by(gui, timer.hwnd, thread)
 }
@@ -4150,6 +4155,15 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
         }
         let started = std::time::Instant::now();
         crate::win32::procs::waits(ctx, thread);
+        if memory.parks_for_messages() {
+            // Sleep without the process's lock until a message can have
+            // come. The pump below only slept a millisecond, and the wait
+            // after it slept up to 10 ms more with the lock held: VLC's
+            // Qt thread in GetMessageW held vlc.exe's lock 60-70% of the
+            // time, and its decoder threads queued for it (#176).
+            crate::win32::sync::park_for_messages(ctx, memory, thread);
+            continue;
+        }
         memory.sync_memory();
         memory.pump(true);
         // The X11 pump can return at once; never spin while idle. Wake up in

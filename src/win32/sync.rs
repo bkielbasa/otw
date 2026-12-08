@@ -1478,6 +1478,50 @@ fn rundll32<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, applicati
 /// again, when everything that ends its wait wakes it.
 const PARK_LIMIT_MS: u64 = 1000;
 
+/// The longest a thread waiting for messages sleeps before looking again
+/// (where it parks rather than pumps: `GuestMemory::parks_for_messages`).
+/// What ends such a wait mostly wakes it (posted and sent messages, the
+/// desktop's input, other processes' messages: `KEY_MESSAGES`); what does
+/// not (a message another thread put in the queue by itself, a window
+/// the desktop changed) is seen within this.
+pub const MESSAGE_PARK_LIMIT_MS: u64 = 10;
+
+/// How long a thread waiting for messages may sleep from `now` (ticks):
+/// until the first of its window timers is due, at most
+/// [`MESSAGE_PARK_LIMIT_MS`].
+fn message_park_ms(gui: &crate::win32::GuiState, thread: u32, now: u64) -> u64 {
+    crate::win32::user::next_timer_due(gui, thread).map_or(MESSAGE_PARK_LIMIT_MS, |due| due.saturating_sub(now).min(MESSAGE_PARK_LIMIT_MS))
+}
+
+/// A thread with no message to take (GetMessage) sleeps, without the
+/// process's lock, until a message can have come for it: one is posted or
+/// sent to it, the desktop gives the process input (each wakes
+/// `KEY_MESSAGES`), its next window timer is due, or
+/// `MESSAGE_PARK_LIMIT_MS` passed (for what comes without a wake-up:
+/// a window another thread invalidated). Returns at once if one came
+/// meanwhile. For threads that park (`GuestMemory::parks_for_messages`).
+pub(crate) fn park_for_messages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32) {
+    let pid = ctx.shared.borrow().pid;
+    // (Interest first: what comes after this last look wakes the park.)
+    let _interest = crate::win32::kobj::interest(pid, vec![crate::win32::kobj::KEY_MESSAGES]);
+    if messages_waiting(ctx, thread) || memory.stopping() {
+        return;
+    }
+    let ms = {
+        let shared = ctx.shared.borrow();
+        message_park_ms(&shared.gui, thread, shared.ticks())
+    };
+    if ms == 0 {
+        return;
+    }
+    let _doing = std::doing("wait: park for messages");
+    crate::kernel::lock::unlocked(|| {
+        memory.sync_memory();
+        crate::win32::kobj::park(std::time::Duration::from_millis(ms))
+    });
+    memory.sync_memory();
+}
+
 /// Whether a wait is on a handle this process does not keep itself.
 fn waits_on_unknown(ctx: &ApiContext, wait: &Wait) -> bool {
     let shared = ctx.shared.borrow();
@@ -1785,15 +1829,22 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
         if memory.stopping() {
             return Outcome::Timeout;
         }
-        if wait.messages {
+        if wait.messages && !memory.parks_for_messages() {
             memory.pump(true);
         } else {
             // With threads on other CPUs, the changes that end waits wake
             // the thread (by key, or kobj::notify): it looks again only
             // after a long while, in case. A waitable timer ends the wait
             // at its due time; a handle the process does not keep itself
-            // (shared with other processes) is looked at often.
-            let cap = if !memory.others_running() {
+            // (shared with other processes) is looked at often. A wait
+            // that includes messages sleeps until its window timer is due,
+            // or a message, the desktop's input or a wake-up comes
+            // (`KEY_MESSAGES`), and looks again every
+            // `MESSAGE_PARK_LIMIT_MS` for what comes without one: it used
+            // to take the lock back every millisecond (#176).
+            let cap = if wait.messages {
+                message_park_ms(&ctx.shared.borrow().gui, thread, now)
+            } else if !memory.others_running() {
                 10
             } else if waits_on_unknown(ctx, &wait) {
                 50
@@ -3406,5 +3457,149 @@ mod tests {
         let literal = u64::from_le_bytes(code[32..40].try_into().unwrap());
         assert_eq!(literal & !0xFFFF, 0x7000_0000);
         assert_eq!(thunk % 16, 0);
+    }
+
+    /// A thread of a program on the bare-metal desktop: on a CPU of its
+    /// own, its waits for messages park (`parks_for_messages`). Counts how
+    /// often its wait asked whether to stop (twice each look).
+    struct OnDesktop(Flat, core::cell::Cell<u32>);
+    impl GuestMemory for OnDesktop {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            self.0.1
+        }
+        fn is_worker(&self) -> bool {
+            true
+        }
+        fn others_running(&self) -> bool {
+            true
+        }
+        fn has_host(&self) -> bool {
+            true
+        }
+        fn parks_for_messages(&self) -> bool {
+            true
+        }
+        fn pump(&mut self, _block: bool) {
+            panic!("a wait for messages pumped (each pump took the process's lock back: #176)");
+        }
+        fn stopping(&self) -> bool {
+            self.1.set(self.1.get() + 1);
+            false
+        }
+    }
+
+    fn on_desktop() -> OnDesktop {
+        OnDesktop(Flat(vec![0; 0x100], 5, 0), core::cell::Cell::new(0))
+    }
+
+    /// How often a wait asks `stopping` in `ms` when nothing wakes it:
+    /// twice a look, a look each `MESSAGE_PARK_LIMIT_MS`, and a few more
+    /// for the timer's rounding. (Looking every millisecond, as it did, it
+    /// asked 200 times in 100 ms.)
+    fn unwoken_looks(ms: u64) -> u32 {
+        2 * (ms / MESSAGE_PARK_LIMIT_MS) as u32 + 6
+    }
+
+    #[test]
+    fn a_wait_for_messages_on_the_desktop_sleeps_rather_than_looking_every_millisecond() {
+        // VLC's Qt thread waits in MsgWaitForMultipleObjectsEx. On bare
+        // metal the wait slept 1 ms and took the process's lock back to
+        // look again, a thousand times a second, and VLC's decoder threads
+        // queued behind it for the lock (#176). It now parks, woken by
+        // what brings messages, and looks again every 10 ms at most.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        // (A process of its own: other tests' messages wake process 0's.)
+        ctx.shared.borrow_mut().pid = 0x7_5000;
+        let mut thread = on_desktop();
+        let began = std::time::Instant::now();
+        let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 100);
+        assert!(matches!(outcome, Outcome::Timeout));
+        assert!(began.elapsed() >= std::time::Duration::from_millis(100));
+        assert!(thread.1.get() <= unwoken_looks(100), "looked {} times in 100 ms", thread.1.get());
+    }
+
+    #[test]
+    fn a_parked_wait_for_messages_wakes_for_its_window_timer() {
+        // A timer's WM_TIMER is a message the wait is for: it sleeps until
+        // the timer is due, not past it.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().pid = 0x7_5004;
+        let due = ctx.shared.borrow().ticks() + 25;
+        ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: 0, thread: 5, id: 1, interval: 25, proc_va: 0, due });
+        let mut thread = on_desktop();
+        let began = std::time::Instant::now();
+        let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 1000);
+        assert!(matches!(outcome, Outcome::Signaled(0)), "a message (one past no handles)");
+        let took = began.elapsed();
+        assert!(took >= std::time::Duration::from_millis(20) && took < std::time::Duration::from_millis(500), "{took:?}");
+    }
+
+    #[test]
+    fn a_parked_wait_for_messages_sleeps_until_the_next_timer_at_most() {
+        let mut gui = crate::win32::GuiState::default();
+        assert_eq!(message_park_ms(&gui, 5, 1000), MESSAGE_PARK_LIMIT_MS);
+        gui.timers.push(crate::win32::GuestTimer { hwnd: 0, thread: 5, id: 1, interval: 3, proc_va: 0, due: 1003 });
+        assert_eq!(message_park_ms(&gui, 5, 1000), 3);
+        // Another thread's timer is not this wait's.
+        assert_eq!(message_park_ms(&gui, 6, 1000), MESSAGE_PARK_LIMIT_MS);
+        // Overdue: no sleep.
+        assert_eq!(message_park_ms(&gui, 5, 1010), 0);
+    }
+
+    #[test]
+    fn get_message_on_the_desktop_parks_until_its_timer_without_pumping() {
+        // VLC's Qt thread idles in GetMessageW. Its idle round pumped
+        // (slept 1 ms) and then slept up to 10 ms more, all with vlc.exe's
+        // lock held: 60-70% of the time, while the decoder threads queued
+        // for the lock (#176). On the desktop it parks without the lock
+        // (the memory panics if pumped) and returns the timer's WM_TIMER
+        // when it is due.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().pid = 0x7_6004;
+        let due = ctx.shared.borrow().ticks() + 25;
+        ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: 0, thread: 5, id: 7, interval: 25, proc_va: 0, due });
+        let mut thread = on_desktop();
+        let began = std::time::Instant::now();
+        let message = crate::win32::user::fetch_message(&ctx, &mut thread, 0, 0, 0, true, true).expect("a message");
+        let took = began.elapsed();
+        assert_eq!((message.message, message.wparam), (0x0113, 7), "WM_TIMER of timer 7");
+        assert!(took >= std::time::Duration::from_millis(20) && took < std::time::Duration::from_millis(500), "{took:?}");
+        assert!(thread.1.get() <= unwoken_looks(took.as_millis() as u64), "looked {} times in {took:?}", thread.1.get());
+    }
+
+    #[test]
+    fn a_parked_wait_for_messages_is_woken_for_them() {
+        // The desktop gives a program input and wakes its threads waiting
+        // for messages (`kobj::wake(pid, KEY_MESSAGES)`): a parked wait
+        // looks again at once.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().pid = 0x7_6000;
+        let mut thread = on_desktop();
+        let waker = std::thread::spawn(|| {
+            for _ in 0..200 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                crate::win32::kobj::wake(0x7_6000, crate::win32::kobj::KEY_MESSAGES);
+            }
+        });
+        let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 60);
+        waker.join().unwrap();
+        assert!(matches!(outcome, Outcome::Timeout));
+        assert!(thread.1.get() > unwoken_looks(60), "woken: looked {} times in 60 ms", thread.1.get());
     }
 }

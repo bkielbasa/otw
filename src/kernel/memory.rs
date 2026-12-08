@@ -914,6 +914,15 @@ pub trait GuestMemory {
         false
     }
 
+    /// Whether a thread waiting for messages sleeps until one comes (it is
+    /// woken: `kobj::KEY_MESSAGES`), rather than calling `pump(true)` and
+    /// looking again: where pumping only sleeps (the bare-metal kernel,
+    /// whose desktop runs on its own), each look took the process's lock
+    /// back, a thousand times a second (#176).
+    fn parks_for_messages(&self) -> bool {
+        false
+    }
+
     /// Whether the process is exiting (or faulted) inside a callback.
     fn stopping(&self) -> bool {
         false

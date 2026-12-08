@@ -1662,6 +1662,13 @@ impl GuestMemory for NativeMemory<'_> {
     fn pump(&mut self, block: bool) {
         crate::desktop::pump(block);
     }
+
+    /// The desktop runs on its own and wakes a program's message waits
+    /// when it gives it input (`kobj::wake(pid, KEY_MESSAGES)`): a wait need not
+    /// look again every millisecond, taking the lock back each time.
+    fn parks_for_messages(&self) -> bool {
+        true
+    }
 }
 
 /// A thread of a program on a task of its own.
