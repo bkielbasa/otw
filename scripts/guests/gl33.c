@@ -8,7 +8,10 @@
  * the left, and a small blue square twice with one instanced draw
  * (gl_InstanceID moves the second). On the right, small squares check
  * multiple render targets, cube, 3D, array, float and integer textures,
- * a shared context, queries and mip levels (#155, below). It checks the
+ * a shared context, queries and mip levels (#155, below), and a row
+ * for #175: glCopyTexSubImage3D into a 3D texture's slice and an
+ * array's layer, and a multisample texture drawn into, read by
+ * texelFetch of a sample and resolved by glBlitFramebuffer. It checks the
  * frame with glReadPixels and when its window is closed ends with the
  * number of checks that failed. */
 #include "glext.h"
@@ -109,6 +112,15 @@ GLFN(void, glGetQueryObjectuiv, (unsigned, unsigned, unsigned *))
 GLFN(void, glBeginConditionalRender, (unsigned, unsigned))
 GLFN(void, glEndConditionalRender, (void))
 GLFN(void, glUniform3f, (int, float, float, float))
+GLFN(void, glCopyTexSubImage3D, (unsigned, int, int, int, int, int, int, int, int))
+GLFN(void, glTexImage2DMultisample, (unsigned, int, unsigned, int, int, BYTE))
+GLFN(void, glBlitFramebuffer, (int, int, int, int, int, int, int, int, unsigned, unsigned))
+IMPORT void WINAPI glGetTexLevelParameteriv(unsigned, int, unsigned, int *);
+
+#define GL_TEXTURE_2D_MULTISAMPLE 0x9100
+#define GL_TEXTURE_SAMPLES 0x9106
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
 
 static const char *vs_square =
     "#version 330 core\n"
@@ -159,7 +171,14 @@ static const char *fs_integer =
     "out vec4 o;\n"
     "void main() { o = vec4(float(texelFetch(tex, ivec2(0, 0), 0).r) / 255.0, 0.0, 0.0, 1.0); }\n";
 
+static const char *fs_ms =
+    "#version 330 core\n"
+    "uniform sampler2DMS ms;\n"
+    "out vec4 o;\n"
+    "void main() { ivec2 n = textureSize(ms); o = texelFetch(ms, ivec2(n.x / 2, n.y / 2), 3); }\n";
+
 static const float unit_square[8] = {0, 0, 1, 0, 0, 1, 1, 1};
+static unsigned p_ms, copy_volume, copy_layers, ms_texture, fbo_ms, resolved, fbo_resolved;
 
 static unsigned p_show, p_solid, p_targets, p_cube, p_volume, p_layers, p_float, p_integer;
 static unsigned vao_unit, fbo_two, target_a, target_b, cube, volume, layers, float_texture, int_texture;
@@ -282,6 +301,76 @@ static void setup_extras(CreateContextAttribs create, HGLRC rc, const int *attri
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, magenta);
     if (!wglMakeCurrent(dc, rc)) ExitProcess(112);
     if (glGetError() != 0) extras_missing++;
+
+    /* #175: a 3D texture and an array, red, to copy into; an 8x8
+     * multisample texture of four samples in a framebuffer, and an 8x8
+     * texture its resolve goes to. */
+    GLLOAD(glCopyTexSubImage3D);
+    GLLOAD(glTexImage2DMultisample);
+    GLLOAD(glBlitFramebuffer);
+    if (missing) ExitProcess(113);
+    p_ms = program(vs_square, fs_ms, 0);
+    if (!p_ms) ExitProcess(114);
+    static const unsigned char reds[12] = {255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255};
+    copy_volume = nearest_texture(GL_TEXTURE_3D);
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, 1, 1, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, reds);
+    copy_layers = nearest_texture(GL_TEXTURE_2D_ARRAY);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 1, 1, 3, 0, GL_RGBA, GL_UNSIGNED_BYTE, reds);
+    glGenTextures(1, &ms_texture);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, ms_texture);
+    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_RGBA8, 8, 8, 1);
+    int samples = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D_MULTISAMPLE, 0, GL_TEXTURE_SAMPLES, &samples);
+    if (samples != 4) extras_missing++;
+    glGenFramebuffers(1, &fbo_ms);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_ms);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, ms_texture, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) ExitProcess(115);
+    resolved = nearest_texture(GL_TEXTURE_2D);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+    glGenFramebuffers(1, &fbo_resolved);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_resolved);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, resolved, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (glGetError() != 0) extras_missing++;
+}
+
+/* #175's row: a yellow square copied by glCopyTexSubImage3D into the
+ * 3D texture's slice 1 and the array's layer 1 (each shown); cyan drawn
+ * into the multisample texture, shown by texelFetch of sample 3 and
+ * resolved into a plain texture (shown). */
+static void draw_175(const float *x, float s) {
+    glUseProgram(p_solid);
+    glUniform4f(glGetUniformLocation(p_solid, "colour"), 1, 1, 0, 1);
+    square(p_solid, x[0], 0.0f, s, s);
+    int cx = px(x[0] + s * 0.5f), cy = py(s * 0.5f);
+    glBindTexture(GL_TEXTURE_3D, copy_volume);
+    glCopyTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 1, cx, cy, 1, 1);
+    square(p_volume, x[1], 0.0f, s, s);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, copy_layers);
+    glCopyTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 1, cx, cy, 1, 1);
+    square(p_layers, x[2], 0.0f, s, s);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_ms);
+    glViewport(0, 0, 8, 8);
+    glUseProgram(p_solid);
+    glUniform4f(glGetUniformLocation(p_solid, "colour"), 0, 1, 1, 1);
+    square(p_solid, -1, -1, 2, 2);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_ms);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo_resolved);
+    glBlitFramebuffer(0, 0, 8, 8, 0, 0, 8, 8, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width, height);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, ms_texture);
+    square(p_ms, x[3], 0.0f, s, s);
+    glBindTexture(GL_TEXTURE_2D, resolved);
+    square(p_show, x[4], 0.0f, s, s);
+    glUseProgram(0);
+
+    expect_square(x[1], 0.0f, s, s, 0xFFFF00); /* 3D slice 1, copied */
+    expect_square(x[2], 0.0f, s, s, 0xFFFF00); /* array layer 1, copied */
+    expect_square(x[3], 0.0f, s, s, 0x00FFFF); /* texelFetch of sample 3 */
+    expect_square(x[4], 0.0f, s, s, 0x00FFFF); /* resolved */
 }
 
 static void draw_extras(void) {
@@ -359,6 +448,7 @@ static void draw_extras(void) {
     expect_square(x[0], 0.25f, tw, th, 0xFF0000); /* its own filter: level 0 */
     expect_square(x[1], 0.25f, tw, th, 0x0000FF); /* the sampler's: level 2 */
     if (counted == 0 || hidden != 0) failed++;
+    draw_175(x, s);
     failed += extras_missing;
 }
 

@@ -17,6 +17,10 @@
 //! GLFIX.EXE and GLFIX32.EXE (glfix.c) use the fixed function's stencil
 //! test, fog, glTexGen, the accumulation buffer, two texture units, line
 //! and polygon stipples, a logic op and glCopyPixels.
+//!
+//! GLPICK.EXE and GLPICK32.EXE (glpick.c) pick with glRenderMode's
+//! selection, gluPickMatrix and the name stack, read feedback, and draw
+//! pixel rectangles through glPixelMap's colour, index and stencil maps.
 
 #[path = "common/drive.rs"]
 mod drive;
@@ -38,6 +42,8 @@ const GL33_EXE: &[u8] = include_bytes!("../binaries/guests/GL33.EXE");
 const GL3332_EXE: &[u8] = include_bytes!("../binaries/guests/GL3332.EXE");
 const GLFIX_EXE: &[u8] = include_bytes!("../binaries/guests/GLFIX.EXE");
 const GLFIX32_EXE: &[u8] = include_bytes!("../binaries/guests/GLFIX32.EXE");
+const GLPICK_EXE: &[u8] = include_bytes!("../binaries/guests/GLPICK.EXE");
+const GLPICK32_EXE: &[u8] = include_bytes!("../binaries/guests/GLPICK32.EXE");
 
 const GLTRI_COLOURS: &[(&str, u32)] =
     &[("clear", 0x00_0080), ("yellow", 0xFF_FF00), ("white", 0xFF_FFFF), ("magenta", 0xFF_00FF), ("green", 0x00_FF00)];
@@ -49,8 +55,15 @@ const GLSL2_COLOURS: &[(&str, u32)] = &[
     ("matrix blue", 0x00_00FF),
     ("fixed function green", 0x00_FF00),
 ];
-const GL33_COLOURS: &[(&str, u32)] =
-    &[("framebuffer red", 0xFF_0000), ("framebuffer green", 0x00_FF00), ("instances blue", 0x00_00FF)];
+const GL33_COLOURS: &[(&str, u32)] = &[
+    ("framebuffer red", 0xFF_0000),
+    ("framebuffer green", 0x00_FF00),
+    ("instances blue", 0x00_00FF),
+    ("copied yellow", 0xFF_FF00),
+    ("multisample cyan", 0x00_FFFF),
+];
+const GLPICK_COLOURS: &[(&str, u32)] =
+    &[("colour-mapped magenta", 0xFF_00FF), ("index-mapped orange", 0xFF_8000), ("stencil-mapped green", 0x00_FF00)];
 const GLFIX_COLOURS: &[(&str, u32)] = &[
     ("stencilled blue", 0x00_00FF),
     ("fogged red", 0xFF_8080),
@@ -116,6 +129,12 @@ fn glsl_shaders_draw_in_an_opengl_2_1_context() {
 fn a_core_profile_context_draws_through_a_framebuffer_object() {
     run("GL33.EXE", GL33_EXE, "GL33", GL33_COLOURS);
     run("GL3332.EXE", GL3332_EXE, "GL33", GL33_COLOURS);
+}
+
+#[test]
+fn selection_feedback_and_pixel_maps_work_in_a_program() {
+    run("GLPICK.EXE", GLPICK_EXE, "GLPICK", GLPICK_COLOURS);
+    run("GLPICK32.EXE", GLPICK32_EXE, "GLPICK", GLPICK_COLOURS);
 }
 
 #[test]

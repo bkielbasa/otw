@@ -11,6 +11,9 @@
 #   GLFIX.EXE, GLFIX32.EXE  the fixed function's stencil, fog, texgen,
 #                           accumulation buffer, multitexturing,
 #                           stipples, logic op, glCopyPixels (glfix.c)
+#   GLPICK.EXE, GLPICK32.EXE  selection with gluPickMatrix and the name
+#                           stack, feedback, glPixelMap's colour, index
+#                           and stencil maps (glpick.c)
 #   FONTS.EXE               text in the fonts programs ask for by name
 #                           (fonts.c), as TrueType glyphs, 64-bit
 #   AUDIO.EXE               records the line in (waveIn) and plays it back
@@ -66,7 +69,10 @@ def_opengl32="wglCreateContext@4 wglMakeCurrent@8 glViewport@16 glClearColor@16 
   glGenTextures@8 glBindTexture@8 glTexParameteri@12 glTexImage2D@36 glDrawElements@16
   glFogf@8 glFogi@8 glFogfv@8 glClearStencil@4 glStencilFunc@12 glStencilOp@12 glTexGeni@12 glTexGenfv@12
   glTexEnvi@12 glAccum@8 glLineStipple@8 glPolygonStipple@4 glLogicOp@4 glPixelZoom@8 glPixelTransferf@8
-  glCopyPixels@20 glRasterPos2i@8 glScissor@16 glVertex3f@12"
+  glCopyPixels@20 glRasterPos2i@8 glScissor@16 glVertex3f@12
+  glRenderMode@4 glSelectBuffer@8 glFeedbackBuffer@12 glInitNames@0 glPushName@4 glLoadName@4 glPassThrough@4
+  glPixelMapfv@12 glPixelTransferi@8 glDrawPixels@20 glGetTexLevelParameteriv@16"
+def_glu32="gluPickMatrix@36"
 def_d3d11="D3D11CreateDeviceAndSwapChain@48"
 def_winmm="waveInOpen@24 waveInPrepareHeader@12 waveInUnprepareHeader@12 waveInAddBuffer@12 waveInStart@4 waveInClose@4"
 def_dsound="DirectSoundCreate8@12"
@@ -75,7 +81,7 @@ def_dsound="DirectSoundCreate8@12"
 import_libs() {
   local machine="$1" dir="$2"
   mkdir -p "$dir"
-  for dll in kernel32 user32 gdi32 opengl32 d3d11 winmm dsound; do
+  for dll in kernel32 user32 gdi32 opengl32 glu32 d3d11 winmm dsound; do
     local var="def_$dll"
     {
       echo "LIBRARY $dll.dll"
@@ -122,6 +128,8 @@ build i686-pc-windows-msvc x86 "$work/x86" "$out/GL3332.EXE" scripts/guests/gl33
 build x86_64-pc-windows-msvc x64 "$work/x64" "$out/ANGLE.EXE" scripts/guests/angle.c
 build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GLFIX.EXE" scripts/guests/glfix.c
 build i686-pc-windows-msvc x86 "$work/x86" "$out/GLFIX32.EXE" scripts/guests/glfix.c
+build x86_64-pc-windows-msvc x64 "$work/x64" "$out/GLPICK.EXE" scripts/guests/glpick.c
+build i686-pc-windows-msvc x86 "$work/x86" "$out/GLPICK32.EXE" scripts/guests/glpick.c
 
 # The shaders as DXBC (shader model 4.0), into a header of byte arrays.
 header="$work/d3d11tri_shaders.h"
@@ -183,4 +191,4 @@ for program in cs so ts tex; do
   build x86_64-w64-windows-gnu x64 "$work/x64" "$out/D3D11$upper.EXE" "scripts/guests/d3d11$program.c"
   build i686-w64-windows-gnu x86 "$work/x86" "$out/D3D11${upper}32.EXE" "scripts/guests/d3d11$program.c"
 done
-ls -l "$out"/GLTRI*.EXE "$out"/GLSL2*.EXE "$out"/GL33*.EXE "$out"/GLFIX*.EXE "$out"/FONTS.EXE "$out"/AUDIO.EXE "$out"/D3D11*.EXE 2>/dev/null
+ls -l "$out"/GLTRI*.EXE "$out"/GLSL2*.EXE "$out"/GL33*.EXE "$out"/GLFIX*.EXE "$out"/GLPICK*.EXE "$out"/FONTS.EXE "$out"/AUDIO.EXE "$out"/D3D11*.EXE 2>/dev/null
