@@ -316,6 +316,11 @@ impl System for Kernel {
         crate::sched::current_id()
     }
 
+    fn spawn(&self, f: alloc::boxed::Box<dyn FnOnce() + Send + 'static>) -> bool {
+        crate::sched::spawn(f);
+        true
+    }
+
     fn network(&self) -> Option<&dyn otw_vm::platform::Network> {
         crate::net::available().then_some(&crate::net::Net as &dyn otw_vm::platform::Network)
     }

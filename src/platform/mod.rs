@@ -17,6 +17,7 @@ pub mod lines;
 pub mod load;
 pub mod netcard;
 pub mod open_files;
+pub mod parallel;
 #[cfg(not(feature = "std"))]
 pub use bare::*;
 

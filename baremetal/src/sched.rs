@@ -340,25 +340,27 @@ pub fn wait_on(word: &core::sync::atomic::AtomicU32, expected: u32, timeout_us: 
 /// one still waiting.)
 pub fn wake(word: &core::sync::atomic::AtomicU32, all: bool) {
     let key = word as *const _ as usize;
-    let mut woke = false;
+    let mut woke = 0usize;
     {
         let mut waiters = WAITERS.lock();
         if waiters.is_empty() {
             return;
         }
         waiters.retain(|&(k, t)| {
-            if k == key && (all || !woke) {
+            if k == key && (all || woke == 0) {
                 unsafe { (*t.0).wake_at.store(0, Ordering::SeqCst) };
-                woke = true;
+                woke += 1;
                 false
             } else {
                 true
             }
         });
     }
-    if woke {
+    if woke > 0 {
         wake_sleepers();
-        wake_a_halted_cpu();
+        // A halted CPU for each task woken (the draw's helpers, #164),
+        // rather than one now and the rest at their next timer tick.
+        wake_halted_cpus(woke);
     }
 }
 
@@ -372,15 +374,18 @@ fn forget_waits(tasks: &[TaskPtr]) {
     waiters.retain(|(_, t)| !tasks.iter().any(|w| w.0 == t.0));
 }
 
-/// A task became ready: a halted CPU (if any) should take it now rather
-/// than at its next timer interrupt.
-fn wake_a_halted_cpu() {
-    let halted = HALTED.load(Ordering::SeqCst) & !(1 << cpu());
-    if halted == 0 {
-        return;
+/// Tasks became ready: halted CPUs (up to `tasks` of them) should take
+/// them now rather than at their next timer interrupt.
+fn wake_halted_cpus(tasks: usize) {
+    let mut halted = HALTED.load(Ordering::SeqCst) & !(1 << cpu());
+    for _ in 0..tasks {
+        if halted == 0 {
+            return;
+        }
+        let index = halted.trailing_zeros() as usize;
+        halted &= !(1 << index);
+        apic::wake_cpu(index);
     }
-    let index = halted.trailing_zeros() as usize;
-    apic::wake_cpu(index);
 }
 
 /// End the running task.

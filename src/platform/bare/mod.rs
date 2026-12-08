@@ -81,6 +81,12 @@ pub trait System: Send + Sync {
     fn create_dir(&self, path: &str) -> bool;
     fn remove(&self, path: &str) -> bool;
     fn rename(&self, from: &str, to: &str) -> bool;
+    /// Run `f` on a thread of its own (a kernel task), which may run on
+    /// another processor; false if the system has none to give
+    /// (`platform::parallel`'s helpers).
+    fn spawn(&self, _f: alloc::boxed::Box<dyn FnOnce() + Send + 'static>) -> bool {
+        false
+    }
     /// An identifier for the running thread (0 until there are threads).
     fn thread_id(&self) -> u64 {
         0
