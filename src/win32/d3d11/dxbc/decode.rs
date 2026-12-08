@@ -533,9 +533,8 @@ impl Program {
             if program.declaration(opcode, token, &mut cursor)? {
                 continue;
             }
-            // What is not run (gather, hull shader phases, interfaces, UAVs,
-            // atomics, doubles) is kept, for an error when reached, without
-            // its operands.
+            // What is not run (gather, interfaces, doubles: #185) is kept,
+            // for an error when reached, without its operands.
             if executable(opcode) {
                 {
                     while cursor.at < body.len() {

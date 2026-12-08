@@ -13,7 +13,7 @@
 //! whole segments, fractional_odd and fractional_even to the next odd or
 //! even count (the fractional modes' blending of the two outermost
 //! segments is not modelled: their points sit where the rounded-up count
-//! puts them).
+//! puts them; #184).
 
 #[allow(unused_imports)]
 use crate::platform as std;
