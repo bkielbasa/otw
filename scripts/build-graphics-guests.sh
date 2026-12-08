@@ -35,11 +35,14 @@
 #                           vs_clip, ps_colour.hlsl)
 #   D3D11TS.EXE             hull and domain shaders, the tessellator
 #                           (d3d11ts.c; vs_colour, hs_quad, ds_quad,
-#                           ps_colour.hlsl)
+#                           ps_colour.hlsl; hs_odd, hs_even.hlsl for
+#                           fractional partitioning)
 #   D3D11TEX.EXE            BC6H textures, anisotropic filtering
 #                           (d3d11tex.c; vs_point, gs_quad, ps_hdr.hlsl)
-#   D3D11CS32.EXE, ...      those four, 32-bit too (D3D11SO32.EXE,
-#                           D3D11TS32.EXE, D3D11TEX32.EXE)
+#   D3D11SM5.EXE            gathers, doubles and interfaces (d3d11sm5.c;
+#                           cs_gather.hlsl, the others assembled there)
+#   D3D11CS32.EXE, ...      those five, 32-bit too (D3D11SO32.EXE,
+#                           D3D11TS32.EXE, D3D11TEX32.EXE, D3D11SM532.EXE)
 #   ANGLE.EXE               OpenGL ES 2 through ANGLE (Firefox's libEGL.dll
 #                           and libGLESv2.dll, next to it), which compiles
 #                           its HLSL with D3DCompile (angle.c)
@@ -188,9 +191,10 @@ shaders() {
 }
 shaders d3d11cs cs:cs_image:cs_5_0
 shaders d3d11so vs:vs_colour:vs_4_0 gs:gs_streams:gs_5_0 vs_clip:vs_clip:vs_4_0 ps:ps_colour:ps_4_0
-shaders d3d11ts vs:vs_colour:vs_4_0 hs:hs_quad:hs_5_0 ds:ds_quad:ds_5_0 ps:ps_colour:ps_4_0
+shaders d3d11ts vs:vs_colour:vs_4_0 hs:hs_quad:hs_5_0 ds:ds_quad:ds_5_0 ps:ps_colour:ps_4_0 hs_odd:hs_odd:hs_5_0 hs_even:hs_even:hs_5_0
 shaders d3d11tex vs:vs_point:vs_4_0 gs:gs_quad:gs_4_0 ps:ps_hdr:ps_4_0
-for program in cs so ts tex; do
+shaders d3d11sm5 cs_gather:cs_gather:cs_5_0
+for program in cs so ts tex sm5; do
   upper="$(echo "$program" | tr a-z A-Z)"
   build x86_64-w64-windows-gnu x64 "$work/x64" "$out/D3D11$upper.EXE" "scripts/guests/d3d11$program.c"
   build i686-w64-windows-gnu x86 "$work/x86" "$out/D3D11${upper}32.EXE" "scripts/guests/d3d11$program.c"

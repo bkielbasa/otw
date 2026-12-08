@@ -14,11 +14,14 @@
 //! - D3D11SO.EXE (scripts/guests/d3d11so.c) streams a geometry shader's
 //!   two streams out into buffers and draws one with DrawAuto;
 //! - D3D11TS.EXE (scripts/guests/d3d11ts.c) tessellates two quad patches
-//!   with hull and domain shaders;
+//!   with hull and domain shaders, and checks where fractional_odd and
+//!   fractional_even partitioning put a patch's points;
 //! - D3D11TEX.EXE (scripts/guests/d3d11tex.c) samples BC6H textures and
 //!   filters anisotropically;
+//! - D3D11SM5.EXE (scripts/guests/d3d11sm5.c) runs compute shaders of
+//!   gathers, doubles and an interface with class instances;
 //!
-//! and the 32-bit builds of the last four. Each checks its frame through a staging copy itself and ends with the
+//! and the 32-bit builds of the last five. Each checks its frame through a staging copy itself and ends with the
 //! number of checks that failed; here the frame Present showed is looked
 //! for in the window.
 
@@ -46,6 +49,8 @@ const D3D11TS_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11TS.EXE");
 const D3D11TS32_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11TS32.EXE");
 const D3D11TEX_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11TEX.EXE");
 const D3D11TEX32_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11TEX32.EXE");
+const D3D11SM5_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11SM5.EXE");
+const D3D11SM532_EXE: &[u8] = include_bytes!("../binaries/guests/D3D11SM532.EXE");
 
 const WM_CLOSE: u32 = 0x0010;
 
@@ -184,4 +189,17 @@ fn bc6h_textures_and_anisotropic_filtering_draw() {
 #[test]
 fn a_32_bit_program_samples_bc6h_too() {
     run("D3D11TEX32.EXE", D3D11TEX32_EXE, "Direct3D 11 BC6H and anisotropic filtering test", TEX);
+}
+
+/// Green: every check of the gathers, doubles and interface calls passed.
+const SM5: &[(&str, u32)] = &[("passed", 0x00_FF00)];
+
+#[test]
+fn gathers_doubles_and_interfaces_run_in_compute_shaders() {
+    run("D3D11SM5.EXE", D3D11SM5_EXE, "Direct3D 11 shader model 5 test", SM5);
+}
+
+#[test]
+fn a_32_bit_program_gathers_and_calls_interfaces_too() {
+    run("D3D11SM532.EXE", D3D11SM532_EXE, "Direct3D 11 shader model 5 test", SM5);
 }

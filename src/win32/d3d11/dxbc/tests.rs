@@ -768,6 +768,28 @@ fn doubles_compare_and_convert() {
 }
 
 #[test]
+fn d3d11sm5s_double_program_computes_its_four_results() {
+    // scripts/guests/d3d11sm5.c's program, as its tokens, into r1.
+    const R3: u32 = 0x0010_0032;
+    const RXYXY: u32 = 0x0010_0446;
+    let dd = |lo: u32, hi: u32| vec![0x5E46, lo, hi, lo, hi];
+    let tokens: Vec<Vec<u32>> = vec![
+        [vec![191 | (13 << 24), R3, 0], dd(0, 0x4170_0000), dd(0, 0x3FF0_0000)].concat(),
+        [vec![191 | (10 << 24), R3, 0, RXYXY, 0], dd(0, 0xC170_0000)].concat(),
+        vec![214 | (5 << 24), 0x0010_0012, 1, RXYXY, 0],
+        [vec![210 | (13 << 24), R3, 0], dd(0, 0x401C_0000), dd(0, 0x4000_0000)].concat(),
+        [vec![194 | (10 << 24), R3, 0, RXYXY, 0], dd(0, 0x4000_0000)].concat(),
+        vec![214 | (5 << 24), 0x0010_0022, 1, RXYXY, 0],
+        vec![202 | (5 << 24), R3, 0, 0x4001, 0x3DCC_CCCD],
+        [vec![197 | (10 << 24), 0x0010_0042, 1], dd(0x9999_999A, 0x3FB9_9999), vec![RXYXY, 0]].concat(),
+        [vec![211 | (18 << 24), R3, 0], dd(0, 0x4008_0000), dd(0, 0x4010_0000), dd(0, 0x4014_0000)].concat(),
+        vec![215 | (5 << 24), 0x0010_0082, 1, RXYXY, 0],
+    ];
+    let r = run_temps(&tokens, &Fake::default());
+    assert_eq!(r[1], [1, 7, u32::MAX, 17]);
+}
+
+#[test]
 fn a_double_immediate_and_a_saturated_result() {
     // dadd_sat r0, l(d(0.25), d(3.0)), l(d(0.5), d(-9.0)): clamped to
     // [0, 1] as doubles.
