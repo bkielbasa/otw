@@ -293,14 +293,193 @@ pub fn arg_count(name: &str) -> Option<usize> {
     name.starts_with("DW_").then_some(10)
 }
 
+/// The arguments of `kind`'s `method` after `this`, as Windows' prototypes
+/// have them: one each, whatever its width.
+fn method_args(kind: Kind, method: &str) -> Option<usize> {
+    Some(match (kind, method) {
+        (_, "QueryInterface") => 2,
+        (_, "AddRef" | "Release") => 0,
+        (Kind::Factory, name) => match name {
+            "GetSystemFontCollection" | "GetEudcFontCollection" | "CreateMonitorRenderingParams" | "CreateEllipsisTrimmingSign" => 2,
+            "CreateCustomFontCollection" | "CreateCustomFontFileReference" | "CreateNumberSubstitution" => 4,
+            "RegisterFontCollectionLoader" | "UnregisterFontCollectionLoader" | "RegisterFontFileLoader"
+            | "UnregisterFontFileLoader" | "CreateRenderingParams" | "CreateTypography" | "GetGdiInterop"
+            | "CreateTextAnalyzer" | "GetSystemFontFallback" | "CreateFontFallbackBuilder" => 1,
+            "CreateFontFileReference" => 3,
+            "CreateFontFace" | "CreateCustomRenderingParams" | "CreateTextLayout" => 6,
+            "CreateCustomRenderingParams1" => 7,
+            "CreateTextFormat" | "CreateGlyphRunAnalysis" | "TranslateColorGlyphRun" | "CreateCustomRenderingParams2" => 8,
+            "CreateGdiCompatibleTextLayout" | "CreateGlyphRunAnalysis2" => 9,
+            _ => return None,
+        },
+        (Kind::Collection, name) => match name {
+            "GetFontFamilyCount" => 0,
+            "GetFontFamily" | "GetFontFromFontFace" => 2,
+            "FindFamilyName" => 3,
+            _ => return None,
+        },
+        (Kind::Family | Kind::FontList, name) => match name {
+            "GetFontCollection" | "GetFamilyNames" => 1,
+            "GetFontCount" => 0,
+            "GetFont" => 2,
+            "GetFirstMatchingFont" | "GetMatchingFonts" => 4,
+            _ => return None,
+        },
+        (Kind::Font, name) => match name {
+            "GetWeight" | "GetStretch" | "GetStyle" | "IsSymbolFont" | "GetSimulations" | "IsMonospacedFont" => 0,
+            "GetFontFamily" | "GetFaceNames" | "GetMetrics" | "CreateFontFace" | "GetMetrics1" | "GetPanose" => 1,
+            "HasCharacter" => 2,
+            "GetInformationalStrings" | "GetUnicodeRanges" => 3,
+            _ => return None,
+        },
+        (Kind::Strings, name) => match name {
+            "GetCount" => 0,
+            "GetLocaleNameLength" | "GetStringLength" => 2,
+            "FindLocaleName" | "GetLocaleName" | "GetString" => 3,
+            _ => return None,
+        },
+        (Kind::Face, name) => match name {
+            "GetType" | "GetIndex" | "GetSimulations" | "IsSymbolFont" | "GetGlyphCount" => 0,
+            "GetMetrics" | "ReleaseFontTable" => 1,
+            "GetFiles" => 2,
+            "GetGlyphIndices" => 3,
+            "GetDesignGlyphMetrics" | "GetGdiCompatibleMetrics" => 4,
+            "TryGetFontTable" | "GetRecommendedRenderingMode" => 5,
+            "GetGlyphRunOutline" | "GetGdiCompatibleGlyphMetrics" => 8,
+            _ => return None,
+        },
+        (Kind::File, name) => match name {
+            "GetLoader" => 1,
+            "GetReferenceKey" => 2,
+            "Analyze" => 4,
+            _ => return None,
+        },
+        (Kind::Loader, name) => match name {
+            "CreateStreamFromKey" | "GetFilePathLengthFromKey" | "GetLastWriteTimeFromKey" => 3,
+            "GetFilePathFromKey" => 4,
+            _ => return None,
+        },
+        (Kind::Stream, name) => match name {
+            "ReadFileFragment" => 4,
+            "ReleaseFileFragment" | "GetFileSize" | "GetLastWriteTime" => 1,
+            _ => return None,
+        },
+        (Kind::Params, name) => methods(Kind::Params).contains(&name).then_some(0)?,
+        (Kind::Analysis, name) => match name {
+            "GetAlphaTextureBounds" => 2,
+            "CreateAlphaTexture" | "GetAlphaBlendParams" => 4,
+            _ => return None,
+        },
+        (Kind::Interop, name) => match name {
+            "CreateFontFromLOGFONT" | "ConvertFontFaceToLOGFONT" | "CreateFontFaceFromHdc" => 2,
+            "ConvertFontToLOGFONT" => 3,
+            "CreateBitmapRenderTarget" => 4,
+            _ => return None,
+        },
+        (Kind::Fallback, name) => match name {
+            "MapCharacters" => 11,
+            _ => return None,
+        },
+    })
+}
+
+/// The arguments passed by value that are 64 bits wide: two stack slots
+/// each in a 32-bit process, low half first.
+fn joined(name: &str) -> &'static [usize] {
+    match name {
+        // (&start, UINT64 offset, UINT64 size, &context)
+        "DW_Stream_ReadFileFragment" => &[2, 3],
+        _ => &[],
+    }
+}
+
+/// The stack slots a 32-bit program's call of `name` pushes (`this`
+/// included), which the callee removes (`stdcall`).
+pub fn arg_count32(name: &str) -> Option<usize> {
+    if name == "DWriteCreateFactory" {
+        return Some(3);
+    }
+    let (kind, method) = name.strip_prefix("DW_")?.split_once('_')?;
+    let kind = KINDS.into_iter().find(|k| format!("{k:?}") == kind)?;
+    if !UNKNOWN.contains(&method) && !methods(kind).contains(&method) {
+        return None;
+    }
+    Some(1 + method_args(kind, method)? + joined(name).len())
+}
+
+/// A 32-bit caller's stack slots as one argument each (the two slots of
+/// a 64-bit one joined), as the shared code reads them.
+pub fn widen32(name: &str, slots: &[u32]) -> Vec<u64> {
+    let joined = joined(name);
+    let slot = |i: usize| u64::from(slots.get(i).copied().unwrap_or(0));
+    let (mut wide, mut at) = (Vec::with_capacity(slots.len()), 0);
+    while at < slots.len() {
+        if joined.contains(&wide.len()) {
+            wide.push(slot(at) | slot(at + 1) << 32);
+            at += 2;
+        } else {
+            wide.push(slot(at));
+            at += 1;
+        }
+    }
+    wide
+}
+
+/// The methods whose result is a FLOAT: in XMM0 for a 64-bit caller, on
+/// the x87 stack (ST0) for a 32-bit one.
+fn float_result(name: &str) -> bool {
+    matches!(name, "DW_Params_GetGamma" | "DW_Params_GetEnhancedContrast" | "DW_Params_GetClearTypeLevel")
+}
+
+/// The machine code a 32-bit program's vtable entry of a FLOAT getter
+/// runs as: it calls the method's system call with a copy of `this`
+/// (which that call removes), loads the result the call left in EAX onto
+/// the x87 stack, and removes the caller's `this`.
+const RESULT_FLOAT_THIS: &[u8] = &[
+    0xFF, 0x74, 0x24, 0x04, // push dword [esp+4]   (this)
+    0xE8, 0x08, 0x00, 0x00, 0x00, // call the system call (the jmp below)
+    0x50, // push eax
+    0xD9, 0x04, 0x24, // fld dword [esp]
+    0x58, // pop eax
+    0xC2, 0x04, 0x00, // ret 4
+    0xE9, 0x00, 0x00, 0x00, 0x00, // jmp the method's system call
+];
+
+/// The machine code a 32-bit process runs `name` as, if any.
+pub fn native32(name: &str) -> Option<crate::kernel::syscall::Native> {
+    float_result(name).then_some(crate::kernel::syscall::Native { code: RESULT_FLOAT_THIS, slow: true })
+}
+
+/// A FLOAT argument at position `index` (`this` is 0): from 32-bit code
+/// its stack slot, from x64 code XMM register `index`, from ARM64 code S
+/// register `arm64`.
+fn float_arg(memory: &mut dyn GuestMemory, a: &[u64], index: usize, arm64: usize) -> f32 {
+    if memory.ptr_size() == 4 {
+        f32::from_bits(a.get(index).copied().unwrap_or(0) as u32)
+    } else if memory.is_arm64() {
+        f32::from_bits(memory.xmm(arm64) as u32)
+    } else {
+        f32::from_bits(memory.xmm(index) as u32)
+    }
+}
+
 fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
     if let Some(&table) = ctx.shared.borrow().dwrite.vtables.get(&kind) {
         return table;
     }
     let names: Vec<String> = UNKNOWN.iter().chain(methods(kind)).map(|m| format!("{}{m}", prefix(kind))).collect();
-    let table = ctx.shared.borrow_mut().heap.alloc(8 * names.len() as u32).unwrap_or(0);
+    let size = memory.ptr_size();
+    let table = ctx.shared.borrow_mut().heap.alloc(size * names.len() as u32).unwrap_or(0);
     for (index, name) in names.iter().enumerate() {
-        let _ = memory.write_u64(table + 8 * index as u32, ctx.builtin_proc(name) as u64);
+        let thunk = ctx.builtin_proc(name);
+        // A 32-bit FLOAT getter's result goes on the x87 stack: its entry
+        // is machine code that puts it there (`native32`).
+        let entry = if size == 4 && thunk != 0 && float_result(name) {
+            crate::win32::native::address(ctx, memory, "DWrite.dll", name, || Some(thunk)).unwrap_or(thunk)
+        } else {
+            thunk
+        };
+        let _ = memory.write_ptr(table + size * index as u32, u64::from(entry));
     }
     ctx.shared.borrow_mut().dwrite.vtables.insert(kind, table);
     table
@@ -310,8 +489,8 @@ fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Object) ->
     let kind = object.kind();
     let table = vtable(ctx, memory, kind);
     let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
-    let _ = memory.write_u64(va, table as u64);
-    let _ = memory.write_u64(va + 8, 0);
+    let _ = memory.write_bytes(va, &[0; 16]);
+    let _ = memory.write_ptr(va, u64::from(table));
     ctx.shared.borrow_mut().dwrite.objects.insert(va, (object, 1));
     va
 }
@@ -368,7 +547,7 @@ fn object(ctx: &ApiContext, va: u32) -> Option<Object> {
 
 fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u32) {
     if at != 0 {
-        let _ = memory.write_u64(at, value as u64);
+        let _ = memory.write_ptr(at, u64::from(value));
     }
 }
 
@@ -478,11 +657,14 @@ fn analyse(
     mode: u32,
     origin: (f32, f32),
 ) -> Option<Object> {
-    // DWRITE_GLYPH_RUN: face, em size, count, indices, advances, offsets.
-    let face_va = memory.read_u64(run)? as u32;
-    let em = f32::from_bits(memory.read_u32(run + 8)?);
-    let count = memory.read_u32(run + 12)? as usize;
-    let (indices, advances, offsets) = (memory.read_u64(run + 16)? as u32, memory.read_u64(run + 24)? as u32, memory.read_u64(run + 32)? as u32);
+    // DWRITE_GLYPH_RUN: face, em size, count, indices, advances, offsets
+    // (pointers of the process's size).
+    let size = memory.ptr_size();
+    let face_va = memory.read_ptr(run)? as u32;
+    let em = f32::from_bits(memory.read_u32(run + size)?);
+    let count = memory.read_u32(run + size + 4)? as usize;
+    let (indices, advances, offsets) =
+        (memory.read_ptr(run + size + 8)? as u32, memory.read_ptr(run + 2 * size + 8)? as u32, memory.read_ptr(run + 3 * size + 8)? as u32);
     let Some(Object::Face(face, _)) = object(ctx, face_va) else { return None };
     let data = face_data(ctx, db, face);
     let m: [f32; 6] = if transform != 0 {
@@ -600,10 +782,11 @@ fn feed_sink(ctx: &ApiContext, memory: &mut dyn GuestMemory, sink: u32, figures:
     const ADD_LINES: u32 = 6;
     const ADD_BEZIERS: u32 = 7;
     const END_FIGURE: u32 = 8;
-    let table = memory.read_u64(sink).unwrap_or(0) as u32;
+    let table = memory.read_ptr(sink).unwrap_or(0) as u32;
     if table == 0 {
         return;
     }
+    let size = memory.ptr_size();
     let point = |p: (f32, f32)| p.0.to_bits() as u64 | (p.1.to_bits() as u64) << 32;
     let most = figures.iter().map(|f| f.segments.len()).max().unwrap_or(0) as u32;
     // Room for the longest run of Béziers (three points of 8 bytes each).
@@ -612,7 +795,7 @@ fn feed_sink(ctx: &ApiContext, memory: &mut dyn GuestMemory, sink: u32, figures:
         return;
     }
     let call = |memory: &mut dyn GuestMemory, slot: u32, args: &[u64]| {
-        let method = memory.read_u64(table + slot * 8).unwrap_or(0) as u32;
+        let method = memory.read_ptr(table + slot * size).unwrap_or(0) as u32;
         if method != 0 {
             let mut with_this = vec![sink as u64];
             with_this.extend_from_slice(args);
@@ -621,7 +804,11 @@ fn feed_sink(ctx: &ApiContext, memory: &mut dyn GuestMemory, sink: u32, figures:
     };
     call(memory, SET_FILL_MODE, &[1]); // D2D1_FILL_MODE_WINDING
     for figure in figures {
-        call(memory, BEGIN_FIGURE, &[point(figure.start), 0]); // FILLED
+        // The start point, a D2D1_POINT_2F by value: one register for x64
+        // code, two stack slots for 32-bit code.
+        let (x, y) = (u64::from(figure.start.0.to_bits()), u64::from(figure.start.1.to_bits()));
+        let start: &[u64] = if size == 4 { &[x, y, 0] } else { &[point(figure.start), 0] };
+        call(memory, BEGIN_FIGURE, start); // FILLED
         let mut i = 0;
         while i < figure.segments.len() {
             let lines = matches!(figure.segments[i], Segment::Line(_));
@@ -667,8 +854,9 @@ fn face_for_logfont(memory: &mut dyn GuestMemory, at: u32) -> Option<usize> {
 /// takes, each giving a pointer to its text and how many units there are.
 fn analysis_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u32, position: u32, length: u32) -> Vec<u16> {
     const GET_TEXT_AT_POSITION: u32 = 3;
-    let table = if source == 0 { 0 } else { memory.read_u64(source).unwrap_or(0) as u32 };
-    let method = if table == 0 { 0 } else { memory.read_u64(table + GET_TEXT_AT_POSITION * 8).unwrap_or(0) as u32 };
+    let size = memory.ptr_size();
+    let table = if source == 0 { 0 } else { memory.read_ptr(source).unwrap_or(0) as u32 };
+    let method = if table == 0 { 0 } else { memory.read_ptr(table + GET_TEXT_AT_POSITION * size).unwrap_or(0) as u32 };
     if method == 0 {
         return Vec::new();
     }
@@ -682,7 +870,7 @@ fn analysis_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u32, po
         let at = position + text.len() as u32;
         let _ = memory.write_bytes(out, &[0; 16]);
         memory.call_guest_wide(method, &[source as u64, at as u64, out as u64, out as u64 + 8]);
-        let (va, count) = (memory.read_u64(out).unwrap_or(0) as u32, memory.read_u32(out + 8).unwrap_or(0));
+        let (va, count) = (memory.read_ptr(out).unwrap_or(0) as u32, memory.read_u32(out + 8).unwrap_or(0));
         let count = count.min(length - text.len() as u32);
         if va == 0 || count == 0 {
             break;
@@ -752,7 +940,9 @@ pub(crate) fn map_characters(
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
-    let count = 10;
+    // What the callee removes: nothing for x64 and ARM64 code, the stack
+    // slots for 32-bit code (`stdcall`).
+    let count = if memory.ptr_size() == 4 { arg_count32(name).unwrap_or(0) } else { 10 };
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
@@ -827,7 +1017,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Factory, "CreateFontFace") => {
             // (type, file count, files, index, simulations, &face)
-            let first = memory.read_u64(p(3)).unwrap_or(0) as u32;
+            let first = memory.read_ptr(p(3)).unwrap_or(0) as u32;
             let Some(Object::File(file)) = object(ctx, first) else { return ok(E_INVALIDARG) };
             match db.faces.iter().position(|f| f.file == file && f.index == p(4)) {
                 Some(face) => {
@@ -845,14 +1035,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Factory, "CreateCustomRenderingParams") => {
-            // (gamma, contrast, cleartype level: XMM1-3 or S0-2, geometry, mode, &params)
+            // (gamma, contrast, cleartype level: XMM1-3, S0-2 or stack
+            // slots, geometry, mode, &params)
             let arm64 = memory.is_arm64();
-            let (g_reg, c_reg, ct_reg) = if arm64 { (0, 1, 2) } else { (1, 2, 3) };
             let (geometry, mode, out) = if arm64 { (p(1), p(2), p(3)) } else { (p(4), p(5), p(6)) };
             let params = Object::Params {
-                gamma: f32::from_bits(memory.xmm(g_reg) as u32),
-                contrast: f32::from_bits(memory.xmm(c_reg) as u32),
-                cleartype: f32::from_bits(memory.xmm(ct_reg) as u32),
+                gamma: float_arg(memory, a, 1, 0),
+                contrast: float_arg(memory, a, 2, 1),
+                cleartype: float_arg(memory, a, 3, 2),
                 geometry,
                 mode,
             };
@@ -931,7 +1121,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (run, pixels per dip: XMM2/S0, transform, rendering mode,
             // measuring mode, origin x, origin y, &analysis)
             let arm64 = memory.is_arm64();
-            let ppd = f32::from_bits(memory.xmm(if arm64 { 0 } else { 2 }) as u32);
+            let ppd = float_arg(memory, a, 2, 0);
             let origin = if arm64 {
                 (f32::from_bits(memory.xmm(1) as u32), f32::from_bits(memory.xmm(2) as u32))
             } else {
@@ -1186,7 +1376,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (em size: XMM1/S0, indices, advances, offsets, count, sideways,
             // right to left, sink)
             let arm64 = memory.is_arm64();
-            let em = f32::from_bits(memory.xmm(if arm64 { 0 } else { 1 }) as u32);
+            let em = float_arg(memory, a, 1, 0);
             let (indices, advances, offsets, count, rtl, sink) = if arm64 {
                 (p(1), p(2), p(3), p(4).min(4096), p(6) != 0, p(7))
             } else {
@@ -1339,6 +1529,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Rendering parameters ──
         (Object::Params { gamma, contrast, cleartype, geometry, mode }, _) => {
             let float = |memory: &mut dyn GuestMemory, value: f32| {
+                if memory.ptr_size() == 4 {
+                    // In EAX, for the vtable entry's code to put on the
+                    // x87 stack (`RESULT_FLOAT_THIS`).
+                    return Some(ApiOutcome::new(value.to_bits(), count));
+                }
                 memory.set_xmm0(value.to_bits() as u64);
                 Some(ApiOutcome::wide(0, count))
             };
@@ -1624,7 +1819,7 @@ mod tests {
             self.memory.write_u32(va, value)
         }
         fn ptr_size(&self) -> u32 {
-            8
+            self.memory.ptr_size()
         }
         fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
             // AddLines and AddBeziers: their points, 8 bytes each.
@@ -1849,5 +2044,243 @@ mod tests {
         assert_eq!(f32::from_bits(m.out_s0 as u32), 0.5);
         assert_eq!(super::call(&ctx, &mut m, "DW_Params_GetPixelGeometry", &[params]).unwrap().wide, Some(2));
         assert_eq!(super::call(&ctx, &mut m, "DW_Params_GetRenderingMode", &[params]).unwrap().wide, Some(4));
+    }
+
+    // ── 32-bit programs (#207) ──
+
+    use crate::win32::nt6::testing::Sparse;
+
+    /// A 32-bit program's call through the system call interface, as its
+    /// vtable's thunk makes it: the result and the stack slots removed.
+    fn call32(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> (u32, usize) {
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        let import = ImportName::ByName(name.into());
+        let count = SystemCalls::arg_count(ctx, "DWrite.dll", &import).unwrap_or_else(|| panic!("{name}: no 32-bit implementation"));
+        assert_eq!(count, args.len(), "{name}'s stack slots");
+        let outcome = SystemCalls::call(ctx, memory, "DWrite.dll", &import, &Args::narrow(args), 0).unwrap_or_else(|| panic!("{name}: not handled"));
+        (outcome.value, outcome.arg_count)
+    }
+
+    const OK: u32 = S_OK as u32;
+
+    #[test]
+    fn every_method_has_its_32_bit_stack_slots() {
+        // stdcall: the callee removes `this` and its arguments, so each
+        // count must be the prototype's exactly (the 64-bit path's 10 for
+        // all would wreck a 32-bit caller's stack).
+        for name in entry_names() {
+            assert!(arg_count32(&name).is_some(), "{name}");
+        }
+        for (name, slots) in [
+            ("DWriteCreateFactory", 3),
+            ("DW_Factory_QueryInterface", 3),
+            ("DW_Factory_Release", 1),
+            ("DW_Factory_GetSystemFontCollection", 3),
+            ("DW_Factory_CreateFontFace", 7),
+            ("DW_Factory_CreateCustomRenderingParams", 7),
+            ("DW_Factory_CreateGlyphRunAnalysis", 9),
+            ("DW_Factory_CreateGlyphRunAnalysis2", 10),
+            ("DW_Collection_FindFamilyName", 4),
+            ("DW_Family_GetFirstMatchingFont", 5),
+            ("DW_Font_GetInformationalStrings", 4),
+            ("DW_Font_GetMetrics", 2),
+            ("DW_Strings_GetString", 4),
+            ("DW_Face_TryGetFontTable", 6),
+            ("DW_Face_GetGlyphRunOutline", 9),
+            ("DW_Face_GetGdiCompatibleGlyphMetrics", 9),
+            ("DW_Loader_GetFilePathFromKey", 5),
+            // Two UINT64s by value: two slots each.
+            ("DW_Stream_ReadFileFragment", 7),
+            ("DW_Params_GetGamma", 1),
+            ("DW_Interop_ConvertFontToLOGFONT", 4),
+            ("DW_Fallback_MapCharacters", 12),
+        ] {
+            assert_eq!(arg_count32(name), Some(slots), "{name}");
+            let import = crate::kernel::pe::ImportName::ByName(name.into());
+            assert_eq!(crate::win32::arg_count("dwrite.dll", &import), Some(slots), "{name} through the 32-bit tables");
+        }
+        assert_eq!(arg_count32("DW_Factory_NoSuchMethod"), None);
+        assert_eq!(arg_count32("DW_Params_GetFiles"), None);
+    }
+
+    #[test]
+    fn a_64_bit_argument_takes_two_slots() {
+        assert_eq!(widen32("DW_Stream_ReadFileFragment", &[0x10, 0x20, 0x34, 0x1, 0x8, 0, 0x30]), [0x10, 0x20, 0x1_0000_0034, 0x8, 0x30]);
+        assert_eq!(widen32("DW_Face_GetMetrics", &[0x10, 0x20]), [0x10, 0x20]);
+    }
+
+    #[test]
+    fn a_32_bit_program_walks_the_system_font_collection() {
+        // What Firefox's gfxDWriteFontList does first: the factory, the
+        // system collection, each family's names and fonts, a font's
+        // face and its tables. Objects hold a 4-byte vtable pointer, the
+        // vtables 4-byte entries, and every pointer written is 4 bytes.
+        let db = fonts::db();
+        let (ctx, mut m) = crate::win32::nt6::testing::x86();
+        let _ = m.write_bytes(0x100, &[0xEE; 64]);
+        assert_eq!(call32(&ctx, &mut m, "DWriteCreateFactory", &[0, 0x50, 0x100]), (OK, 3));
+        let factory = m.read_u32(0x100).unwrap();
+        assert_ne!(factory, 0);
+        assert_eq!(m.read_u32(0x104), Some(0xEEEE_EEEE), "a 4-byte pointer");
+        let vtable = ctx.shared.borrow().dwrite.vtables[&Kind::Factory];
+        assert_eq!(m.read_u32(factory), Some(vtable));
+        assert_eq!(call32(&ctx, &mut m, "DW_Factory_GetSystemFontCollection", &[factory, 0x104, 0]), (OK, 3));
+        let collection = m.read_u32(0x104).unwrap();
+        assert_eq!(m.read_u32(0x108), Some(0xEEEE_EEEE));
+        let (families, _) = call32(&ctx, &mut m, "DW_Collection_GetFontFamilyCount", &[collection]);
+        assert_eq!(families as usize, db.families.len());
+        assert!(families > 0);
+        assert_eq!(call32(&ctx, &mut m, "DW_Collection_GetFontFamily", &[collection, 0, 0x108]), (OK, 3));
+        let family = m.read_u32(0x108).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "DW_Family_GetFamilyNames", &[family, 0x10C]), (OK, 2));
+        let names = m.read_u32(0x10C).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "DW_Strings_GetStringLength", &[names, 0, 0x110]), (OK, 3));
+        let length = m.read_u32(0x110).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "DW_Strings_GetString", &[names, 0, 0x400, length + 1]), (OK, 4));
+        assert_eq!(crate::win32::nt6::testing::read_wide(&mut m, 0x400), db.families[0].name);
+        assert_eq!(call32(&ctx, &mut m, "DW_Family_GetFont", &[family, 0, 0x114]), (OK, 3));
+        let font = m.read_u32(0x114).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "DW_Font_GetMetrics", &[font, 0x500]), (OK, 2));
+        assert_eq!(m.read_bytes(0x500, 2).unwrap(), db.faces[db.families[0].faces[0]].units_per_em.to_le_bytes());
+        assert_eq!(call32(&ctx, &mut m, "DW_Font_CreateFontFace", &[font, 0x118]), (OK, 2));
+        let face = m.read_u32(0x118).unwrap();
+        // (tag, &data, &size, &context, &exists)
+        let tag = u32::from_le_bytes(*b"head");
+        assert_eq!(call32(&ctx, &mut m, "DW_Face_TryGetFontTable", &[face, tag, 0x120, 0x124, 0x128, 0x12C]), (OK, 6));
+        let (data, size, exists) = (m.read_u32(0x120).unwrap(), m.read_u32(0x124).unwrap(), m.read_u32(0x12C).unwrap());
+        assert_eq!((exists, m.read_u32(0x128).unwrap()), (1, data), "four bytes each, none over the next");
+        assert_eq!(size, 54);
+        assert_eq!(call32(&ctx, &mut m, "DW_Face_ReleaseFontTable", &[face, data]), (0, 2));
+        // The GDI interop's LOGFONT of the font.
+        assert_eq!(call32(&ctx, &mut m, "DW_Factory_GetGdiInterop", &[factory, 0x130]), (OK, 2));
+        let interop = m.read_u32(0x130).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "DW_Interop_ConvertFontToLOGFONT", &[interop, font, 0x600, 0x134]), (OK, 4));
+        assert_eq!(crate::win32::nt6::testing::read_wide(&mut m, 0x600 + 28), db.families[0].name);
+    }
+
+    #[test]
+    fn a_32_bit_files_stream_takes_its_64_bit_arguments_in_two_slots() {
+        let (ctx, mut m) = crate::win32::nt6::testing::x86();
+        let db = fonts::db();
+        let file = db.files.iter().position(|f| f.embedded.is_some()).expect("the caption font");
+        let stream = new_object(&ctx, &mut m, Object::Stream(file));
+        // The file's copy in the process (a Sparse memory maps nothing).
+        ctx.shared.borrow_mut().dwrite.file_views.insert(file, 0x10000);
+        // (&start, offset, size, &context): seven slots removed.
+        assert_eq!(call32(&ctx, &mut m, "DW_Stream_ReadFileFragment", &[stream, 0x100, 4, 0, 8, 0, 0x104]), (OK, 7));
+        assert_eq!(m.read_u32(0x100), Some(0x10004));
+        let past = db.files[file].size as u32;
+        assert_eq!(call32(&ctx, &mut m, "DW_Stream_ReadFileFragment", &[stream, 0x100, past, 0, 8, 0, 0x104]), (E_FAIL as u32, 7));
+        // The high half counts: 4 GiB on is past the end.
+        assert_eq!(call32(&ctx, &mut m, "DW_Stream_ReadFileFragment", &[stream, 0x100, 4, 1, 8, 0, 0x104]), (E_FAIL as u32, 7));
+        assert_eq!(call32(&ctx, &mut m, "DW_Stream_ReadFileFragment", &[stream, 0x100, 4, 0, 8, 1, 0x104]), (E_FAIL as u32, 7));
+        assert_eq!(call32(&ctx, &mut m, "DW_Stream_GetFileSize", &[stream, 0x200]), (OK, 2));
+        assert_eq!(m.read_u64(0x200), Some(db.files[file].size));
+    }
+
+    #[test]
+    fn a_32_bit_glyph_run_has_4_byte_pointers() {
+        // DWRITE_GLYPH_RUN: fontFace, fontEmSize, glyphCount,
+        // glyphIndices, glyphAdvances, glyphOffsets at 0, 4, 8, 12, 16, 20.
+        let (ctx, mut m) = crate::win32::nt6::testing::x86();
+        let db = fonts::db();
+        let face_index = (0..db.faces.len()).find(|&f| db.face_data(f).glyph_index(u32::from('H')) != 0).expect("a font with an H");
+        let face = face_object(&ctx, &mut m, face_index, 0);
+        let glyph = db.face_data(face_index).glyph_index(u32::from('H'));
+        let _ = m.write_u32(0x300, face);
+        let _ = m.write_u32(0x304, 32.0f32.to_bits());
+        let _ = m.write_u32(0x308, 1);
+        let _ = m.write_u32(0x30C, 0x340);
+        let _ = m.write_bytes(0x340, &glyph.to_le_bytes());
+        let analysis = analyse(&ctx, &mut m, db, 0x300, 1.0, 0, 5, (0.0, 0.0));
+        let Some(Object::Analysis { rendered, .. }) = analysis else { panic!("no analysis") };
+        assert!(rendered.right > rendered.left, "an H 32 DIPs high has ink");
+        assert!(rendered.bottom - rendered.top > 10, "{}..{}", rendered.top, rendered.bottom);
+    }
+
+    #[test]
+    fn a_32_bit_programs_floats_come_on_the_stack_and_go_back_in_eax() {
+        // (gamma, contrast, cleartype level, geometry, mode, &params): the
+        // FLOATs in their own stack slots.
+        let (ctx, mut m) = crate::win32::nt6::testing::x86();
+        call32(&ctx, &mut m, "DWriteCreateFactory", &[0, 0x50, 0x100]);
+        let factory = m.read_u32(0x100).unwrap();
+        let args = [factory, 2.2f32.to_bits(), 0.75f32.to_bits(), 0.5f32.to_bits(), 2, 3, 0x200];
+        assert_eq!(call32(&ctx, &mut m, "DW_Factory_CreateCustomRenderingParams", &args), (OK, 7));
+        let params = m.read_u32(0x200).unwrap();
+        // The bits in EAX, for the vtable entry's code to load onto the
+        // x87 stack; `this` removed.
+        assert_eq!(call32(&ctx, &mut m, "DW_Params_GetGamma", &[params]), (2.2f32.to_bits(), 1));
+        assert_eq!(call32(&ctx, &mut m, "DW_Params_GetEnhancedContrast", &[params]), (0.75f32.to_bits(), 1));
+        assert_eq!(call32(&ctx, &mut m, "DW_Params_GetClearTypeLevel", &[params]), (0.5f32.to_bits(), 1));
+        assert_eq!(call32(&ctx, &mut m, "DW_Params_GetPixelGeometry", &[params]), (2, 1));
+        assert_eq!(call32(&ctx, &mut m, "DW_Params_GetRenderingMode", &[params]), (3, 1));
+        assert!(native32("DW_Params_GetGamma").is_some());
+        assert!(native32("DW_Params_GetPixelGeometry").is_none());
+    }
+
+    #[test]
+    fn the_float_getters_code_calls_its_system_call_and_returns_with_ret_4() {
+        let code = RESULT_FLOAT_THIS;
+        // The call's target is the closing jmp.
+        let call_end = 9;
+        let displacement = i32::from_le_bytes(code[5..9].try_into().unwrap()) as usize;
+        assert_eq!(call_end + displacement, code.len() - 5);
+        assert_eq!(code[call_end + displacement], 0xE9);
+        assert_eq!(&code[code.len() - 8..code.len() - 5], &[0xC2, 0x04, 0x00], "ret 4: the caller's `this`");
+    }
+
+    #[cfg(feature = "emulator")]
+    #[test]
+    fn a_float_getter_leaves_its_result_on_the_x87_stack() {
+        use unicorn_engine::{unicorn_const::{Arch, Mode}, Prot, RegisterX86 as Reg, Unicorn};
+        const CODE: u64 = 0x10000;
+        const THUNK: u64 = 0x18000;
+        const RETURN: u64 = 0x18800;
+        const DATA: u64 = 0x20000;
+        const STACK: u64 = 0x40000;
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        for (base, size) in [(CODE, 0x10000), (DATA, 0x1000), (STACK, 0x1000)] {
+            uc.mem_map(base, size, Prot::ALL).unwrap();
+        }
+        let native = native32("DW_Params_GetGamma").unwrap();
+        uc.mem_write(CODE, &crate::kernel::syscall::placed(native, CODE, THUNK)).unwrap();
+        // The system call: 2.5 in EAX, its copy of `this` removed.
+        let mut thunk = vec![0xB8];
+        thunk.extend(2.5f32.to_bits().to_le_bytes());
+        thunk.extend([0xC2, 0x04, 0x00]);
+        uc.mem_write(THUNK, &thunk).unwrap();
+        // The caller: fstp dword [DATA]; hlt.
+        let mut after = vec![0xD9, 0x1D];
+        after.extend((DATA as u32).to_le_bytes());
+        after.push(0xF4);
+        uc.mem_write(RETURN, &after).unwrap();
+        let sp = STACK + 0x800;
+        let mut frame = (RETURN as u32).to_le_bytes().to_vec();
+        frame.extend(0x1234u32.to_le_bytes());
+        uc.mem_write(sp, &frame).unwrap();
+        uc.reg_write(Reg::ESP, sp).unwrap();
+        let _ = uc.emu_start(CODE, 0, 0, 1000);
+        let mut bytes = [0u8; 4];
+        uc.mem_read(DATA, &mut bytes).unwrap();
+        assert_eq!(f32::from_le_bytes(bytes), 2.5);
+        assert_eq!(uc.reg_read(Reg::ESP).unwrap(), sp + 8, "the return address and `this` removed");
+    }
+
+    #[test]
+    fn a_32_bit_geometry_sink_gets_the_start_point_in_two_slots() {
+        let (ctx, memory) = crate::win32::nt6::testing::x86();
+        let mut sink = Sink { memory, calls: Vec::new() };
+        // The sink at 0x100, its 4-byte vtable at 0x200; methods "at" their
+        // slot numbers.
+        let _ = sink.write_u32(0x100, 0x200);
+        for slot in 0..10u32 {
+            let _ = sink.write_u32(0x200 + slot * 4, slot);
+        }
+        let figure = Figure { start: (1.5, 2.5), segments: vec![Segment::Line((3.0, 4.0))] };
+        feed_sink(&ctx, &mut sink, 0x100, &[figure]);
+        let slots: Vec<u32> = sink.calls.iter().map(|c| c.0).collect();
+        assert_eq!(slots, [3, 5, 6, 8]);
+        assert_eq!(sink.calls[1].1, [0x100, u64::from(1.5f32.to_bits()), u64::from(2.5f32.to_bits()), 0], "x and y, one slot each");
     }
 }

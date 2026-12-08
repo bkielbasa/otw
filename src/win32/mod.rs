@@ -1746,6 +1746,11 @@ impl SystemCalls for ApiContext {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return d3d11::call(self, memory, text, &wide);
         }
+        // DirectWrite (#207): the 64-bit code, each method popping its own
+        // stack slots.
+        if let Some(text) = name.as_str().filter(|_| dll.eq_ignore_ascii_case("dwrite.dll")) {
+            return dwrite::call(self, memory, text, &dwrite::widen32(text, args));
+        }
         // The processes running (toolhelp, PSAPI, NtQuerySystemInformation).
         if let Some(text) = name.as_str().filter(|text| procs::api::arg_count(text).is_some()) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
@@ -2155,6 +2160,9 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     if let Some(text) = name.as_str().filter(|text| d3d11::handles(dll, text)) {
         return d3d11::arg_count32(text);
+    }
+    if dll.eq_ignore_ascii_case("dwrite.dll") {
+        return dwrite::arg_count32(name.as_str()?);
     }
     if let Some(count) = name.as_str().and_then(sandbox::arg_count) {
         return Some(count);
