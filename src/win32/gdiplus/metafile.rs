@@ -803,6 +803,9 @@ fn parse_font(b: &[u8]) -> Option<FontObj> {
     (size > 0.0 && size.is_finite()).then(|| FontObj { family: String::from_utf16_lossy(&name), size, style: u32_at(b, 12) & 0xF, unit: u32_at(b, 8) })
 }
 
+/// An EMF+ font object (recordings draw text as glyph outlines; the
+/// tests write font records to play).
+#[cfg(test)]
 fn font_bytes(font: &FontObj) -> Vec<u8> {
     let name: Vec<u16> = font.family.encode_utf16().take(32).collect();
     let mut out = Vec::new();
@@ -843,6 +846,7 @@ fn parse_format(b: &[u8]) -> StringFormat {
 
 /// The margin GDI+ leaves around text (a sixth of the em; none for
 /// typographic formats), as a string format object stores it.
+#[cfg(test)]
 fn format_bytes(format: &StringFormat) -> Vec<u8> {
     let margin = if format.typographic { 0.0f32 } else { 1.0 / 6.0 };
     let mut out = Vec::new();
