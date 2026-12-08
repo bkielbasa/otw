@@ -21,6 +21,7 @@ pub fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &st
         .or_else(|| strings(ctx, memory, name, a))
         .or_else(|| brushes(ctx, memory, name, a, int))
         .or_else(|| pens(ctx, memory, name, a))
+        .or_else(|| line_caps(ctx, memory, name, a))
         .or_else(|| paths(ctx, memory, name, a, int))
         .or_else(|| regions(ctx, memory, name, a, int))
         .or_else(|| matrices(ctx, memory, name, a, int))
@@ -2108,18 +2109,30 @@ fn brushes<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str
         },
         // ── Path gradients ──
         // (points, count, wrap, &brush)
+        // (points, count, wrap, &brush), or (path, &brush): the centre the
+        // mean of the points (a path's own points, a curve's control
+        // points and a closed figure's repeated end too, as Windows takes
+        // it: an ellipse in (0, 0, 100, 50) has its centre at 700/13, 25);
+        // black in the middle of points, white in the middle of a path,
+        // which clamps and has each figure's curves for its boundary.
         "GdipCreatePathGradient" | "GdipCreatePathGradientI" | "GdipCreatePathGradientFromPath" => {
-            let (points, wrap, out) = if name == "GdipCreatePathGradientFromPath" {
-                let Some(p) = path_of(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
-                (p.flatten(&IDENTITY, 0.25).into_iter().flat_map(|(p, _)| p).collect::<Vec<_>>(), paint::WRAP_CLAMP, a.u(1))
+            let from_path = name == "GdipCreatePathGradientFromPath";
+            let (points, boundary, wrap, out) = if from_path {
+                let Some(p) = path_of(ctx, a.u(0)) else { return Some(if a.u(1) == 0 { INVALID_PARAMETER } else { OUT_OF_MEMORY }) };
+                let boundary = p.flatten_tagged(0.25);
+                (p.points, boundary, paint::WRAP_CLAMP, a.u(1))
             } else {
-                (read_points(memory, a.u(0), a.u(1), int), a.u(2), a.u(3))
+                (read_points(memory, a.u(0), a.u(1), int), Vec::new(), a.u(2), a.u(3))
             };
+            if out == 0 {
+                return Some(INVALID_PARAMETER);
+            }
             if points.len() < 2 {
                 return Some(OUT_OF_MEMORY);
             }
             let center = (points.iter().map(|p| p.0).sum::<f32>() / points.len() as f32, points.iter().map(|p| p.1).sum::<f32>() / points.len() as f32);
-            let g = PathGradient { points, center, center_color: 0xFF00_0000, surround: vec![0xFFFF_FFFF], wrap, transform: IDENTITY, blend: vec![], preset: vec![], focus: (0.0, 0.0), gamma: false };
+            let center_color = if from_path { 0xFFFF_FFFF } else { 0xFF00_0000 };
+            let g = PathGradient { points, boundary, center, center_color, surround: vec![0xFFFF_FFFF], wrap, transform: IDENTITY, blend: vec![], preset: vec![], focus: (0.0, 0.0), gamma: false };
             new_brush(memory, out, Brush::PathGradient(g))
         }
         "GdipSetPathGradientCenterColor" => edit_brush(ctx, h, |b| match b {
@@ -2216,7 +2229,7 @@ fn pens<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a
                     None => return Some(INVALID_PARAMETER),
                 }
             };
-            let pen = Pen { stroke: Stroke { width: a.f(1), ..Stroke::default() }, brush, unit: a.u(2), alignment: 0, transform: IDENTITY, compound: Vec::new() };
+            let pen = Pen { stroke: Stroke { width: a.f(1), ..Stroke::default() }, brush, unit: a.u(2), transform: IDENTITY };
             let handle = add(ctx, Object::Pen(pen));
             write_handle(memory, a.u(3), handle)
         }
@@ -2259,8 +2272,8 @@ fn pens<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a
                                 geom::dash_pattern(s.dash_style).len() as u32
                             }
                         }
-                        "GdipGetPenMode" => p.alignment,
-                        "GdipGetPenCompoundCount" => p.compound.len() as u32,
+                        "GdipGetPenMode" => s.alignment,
+                        "GdipGetPenCompoundCount" => s.compound.len() as u32,
                         _ => match p.brush {
                             Brush::Solid(_) => 0,
                             ref b => b.kind(),
@@ -2295,7 +2308,7 @@ fn pens<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a
                     "GdipSetPenEndCap" => p.stroke.end_cap = v,
                     "GdipSetPenDashCap197819" => p.stroke.dash_cap = v,
                     "GdipSetPenLineJoin" => p.stroke.join = v,
-                    _ => p.alignment = v,
+                    _ => p.stroke.alignment = v,
                 }
                 true
             })
@@ -2342,7 +2355,7 @@ fn pens<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a
         "GdipGetPenDashArray" | "GdipGetPenCompoundArray" => {
             let Some(p) = pen_of(ctx, h) else { return Some(INVALID_PARAMETER) };
             let values: Vec<f32> = if name == "GdipGetPenCompoundArray" {
-                p.compound
+                p.stroke.compound
             } else if p.stroke.dash_style == geom::DASH_CUSTOM {
                 p.stroke.dashes
             } else {
@@ -2356,10 +2369,16 @@ fn pens<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a
             }
             OK
         }
+        // (pen, positions, count): pairs of positions across the pen, from 0
+        // to 1 and rising, each pair a band.
         "GdipSetPenCompoundArray" => {
             let values = read_floats(memory, a.u(1), a.u(2));
+            let rising = values.windows(2).all(|w| w[0] <= w[1]);
+            if values.len() < 2 || values.len() % 2 != 0 || !rising || values.iter().any(|v| !(0.0..=1.0).contains(v)) {
+                return Some(INVALID_PARAMETER);
+            }
             edit_pen(ctx, h, |p| {
-                p.compound = values;
+                p.stroke.compound = values;
                 true
             })
         }
@@ -2398,7 +2417,171 @@ fn pens<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a
             p.transform = IDENTITY;
             true
         }),
-        "GdipSetPenCustomStartCap" | "GdipSetPenCustomEndCap" => status(pen_of(ctx, h).is_some()),
+        "GdipMultiplyPenTransform" => match matrix_of(ctx, a.u(1)) {
+            Some(m) => edit_pen(ctx, h, |p| {
+                p.transform = p.transform.combine(&m, a.u(2) == 1);
+                true
+            }),
+            None => INVALID_PARAMETER,
+        },
+        "GdipTranslatePenTransform" | "GdipScalePenTransform" | "GdipRotatePenTransform" => {
+            let (op, order) = match name {
+                "GdipTranslatePenTransform" => (Matrix::translate(a.f(1), a.f(2)), a.u(3)),
+                "GdipScalePenTransform" => (Matrix::scale(a.f(1), a.f(2)), a.u(3)),
+                _ => (Matrix::rotate(a.f(1)), a.u(2)),
+            };
+            edit_pen(ctx, h, |p| {
+                p.transform = p.transform.combine(&op, order == 1);
+                true
+            })
+        }
+        // (pen, custom cap): the cap copied; the end becomes LineCapCustom.
+        "GdipSetPenCustomStartCap" | "GdipSetPenCustomEndCap" => {
+            let Some(Object::LineCap(cap)) = get(ctx, a.u(1)) else { return Some(INVALID_PARAMETER) };
+            let start = name == "GdipSetPenCustomStartCap";
+            edit_pen(ctx, h, |p| {
+                if start {
+                    p.stroke.start_cap = geom::CAP_CUSTOM;
+                    p.stroke.custom_start = Some(cap);
+                } else {
+                    p.stroke.end_cap = geom::CAP_CUSTOM;
+                    p.stroke.custom_end = Some(cap);
+                }
+                true
+            })
+        }
+        // (pen, &cap): a copy of it, or NULL when the pen has none.
+        "GdipGetPenCustomStartCap" | "GdipGetPenCustomEndCap" => {
+            let Some(p) = pen_of(ctx, h) else { return Some(INVALID_PARAMETER) };
+            if a.u(1) == 0 {
+                return Some(INVALID_PARAMETER);
+            }
+            let cap = if name == "GdipGetPenCustomStartCap" { p.stroke.custom_start } else { p.stroke.custom_end };
+            let handle = cap.map_or(0, |c| add(ctx, Object::LineCap(c)));
+            let _ = memory.write_ptr(a.u(1), u64::from(handle));
+            OK
+        }
+        _ => return None,
+    })
+}
+
+// ── Custom line caps ─────────────────────────────────────────────────────
+
+fn edit_cap(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut geom::CustomCap) -> bool) -> u32 {
+    edit(ctx, h, |o| match o {
+        Object::LineCap(c) => change(c).then_some(OK),
+        _ => None,
+    })
+}
+
+fn line_caps<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args) -> Option<u32> {
+    let h = a.u(0);
+    let new_cap = |memory: &mut M, out: u32, c: geom::CustomCap| {
+        if out == 0 {
+            return INVALID_PARAMETER;
+        }
+        let handle = add(ctx, Object::LineCap(c));
+        write_handle(memory, out, handle)
+    };
+    let cap = || match get(ctx, h) {
+        Some(Object::LineCap(c)) => Some(c),
+        _ => None,
+    };
+    // Base caps and a stroke's caps are the plain ones.
+    let plain = |c: u32| c <= geom::CAP_TRIANGLE;
+    Some(match name {
+        // (fill path, stroke path, base cap, base inset, &cap)
+        "GdipCreateCustomLineCap" => {
+            let fill = path_of(ctx, a.u(0));
+            let stroke = path_of(ctx, a.u(1));
+            if fill.is_none() && stroke.is_none() {
+                return Some(INVALID_PARAMETER);
+            }
+            new_cap(memory, a.u(4), geom::CustomCap::new(fill, stroke, a.u(2), a.f(3)))
+        }
+        // (height, width, filled, &cap)
+        "GdipCreateAdjustableArrowCap" => new_cap(memory, a.u(3), geom::CustomCap::arrow(a.f(0), a.f(1), a.u(2) != 0)),
+        "GdipDeleteCustomLineCap" => status(matches!(remove(ctx, h), Some(Object::LineCap(_)))),
+        "GdipCloneCustomLineCap" => match cap() {
+            Some(c) => new_cap(memory, a.u(1), c),
+            None => INVALID_PARAMETER,
+        },
+        "GdipGetCustomLineCapType" | "GdipGetCustomLineCapBaseCap" | "GdipGetCustomLineCapStrokeJoin" | "GdipGetCustomLineCapBaseInset"
+        | "GdipGetCustomLineCapWidthScale" | "GdipGetCustomLineCapStrokeCaps" | "GdipGetAdjustableArrowCapHeight"
+        | "GdipGetAdjustableArrowCapWidth" | "GdipGetAdjustableArrowCapMiddleInset" | "GdipGetAdjustableArrowCapFillState" => {
+            let Some(c) = cap() else { return Some(INVALID_PARAMETER) };
+            let out = a.u(1);
+            if out == 0 {
+                return Some(INVALID_PARAMETER);
+            }
+            if name.starts_with("GdipGetAdjustableArrowCap") {
+                let Some(arrow) = c.arrow else { return Some(INVALID_PARAMETER) };
+                match name {
+                    "GdipGetAdjustableArrowCapHeight" => write_f32(memory, out, arrow.height),
+                    "GdipGetAdjustableArrowCapWidth" => write_f32(memory, out, arrow.width),
+                    "GdipGetAdjustableArrowCapMiddleInset" => write_f32(memory, out, arrow.middle_inset),
+                    _ => write_u32(memory, out, u32::from(arrow.filled)),
+                }
+                return Some(OK);
+            }
+            match name {
+                "GdipGetCustomLineCapType" => write_u32(memory, out, c.kind()),
+                "GdipGetCustomLineCapBaseCap" => write_u32(memory, out, c.base_cap),
+                "GdipGetCustomLineCapStrokeJoin" => write_u32(memory, out, c.stroke_join),
+                "GdipGetCustomLineCapBaseInset" => write_f32(memory, out, c.base_inset),
+                "GdipGetCustomLineCapWidthScale" => write_f32(memory, out, c.width_scale),
+                _ => {
+                    write_u32(memory, out, c.stroke_start);
+                    write_u32(memory, a.u(2), c.stroke_end);
+                }
+            }
+            OK
+        }
+        "GdipSetCustomLineCapStrokeCaps" => {
+            let (start, end) = (a.u(1), a.u(2));
+            if !plain(start) || !plain(end) {
+                return Some(INVALID_PARAMETER);
+            }
+            edit_cap(ctx, h, |c| {
+                c.stroke_start = start;
+                c.stroke_end = end;
+                true
+            })
+        }
+        "GdipSetCustomLineCapBaseCap" => {
+            if !plain(a.u(1)) {
+                return Some(INVALID_PARAMETER);
+            }
+            edit_cap(ctx, h, |c| {
+                c.base_cap = a.u(1);
+                true
+            })
+        }
+        "GdipSetCustomLineCapStrokeJoin" => edit_cap(ctx, h, |c| {
+            c.stroke_join = a.u(1);
+            true
+        }),
+        "GdipSetCustomLineCapBaseInset" => edit_cap(ctx, h, |c| {
+            c.base_inset = a.f(1);
+            true
+        }),
+        "GdipSetCustomLineCapWidthScale" => edit_cap(ctx, h, |c| {
+            c.width_scale = a.f(1);
+            true
+        }),
+        // An arrow's settings make its shape and base inset again.
+        "GdipSetAdjustableArrowCapHeight" | "GdipSetAdjustableArrowCapWidth" | "GdipSetAdjustableArrowCapMiddleInset"
+        | "GdipSetAdjustableArrowCapFillState" => edit_cap(ctx, h, |c| {
+            let Some(arrow) = c.arrow.as_mut() else { return false };
+            match name {
+                "GdipSetAdjustableArrowCapHeight" => arrow.height = a.f(1),
+                "GdipSetAdjustableArrowCapWidth" => arrow.width = a.f(1),
+                "GdipSetAdjustableArrowCapMiddleInset" => arrow.middle_inset = a.f(1),
+                _ => arrow.filled = a.u(1) != 0,
+            }
+            c.update_arrow();
+            true
+        }),
         _ => return None,
     })
 }

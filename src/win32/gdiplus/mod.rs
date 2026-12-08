@@ -94,15 +94,14 @@ pub struct FontObj {
     pub unit: u32,
 }
 
-/// A pen: how it strokes, what it paints with, its unit and transform.
+/// A pen: how it strokes (its alignment, compound bands and custom caps
+/// too), what it paints with, its unit and transform.
 #[derive(Clone, Debug)]
 pub struct Pen {
     pub stroke: Stroke,
     pub brush: Brush,
     pub unit: u32,
-    pub alignment: u32,
     pub transform: Matrix,
-    pub compound: Vec<f32>,
 }
 
 /// Image attributes: a colour matrix, a colour key range, a remap table.
@@ -270,6 +269,7 @@ pub enum Object {
     Format(StringFormat),
     Collection,
     Attributes(Attributes),
+    LineCap(geom::CustomCap),
 }
 
 #[derive(Debug, Default)]
@@ -787,7 +787,11 @@ impl Render {
 }
 
 /// The polygons a pen strokes along a path through `raster` (world to
-/// pixels); pens thinner than a pixel stroke one pixel wide.
+/// pixels); pens thinner than a pixel stroke one pixel wide (centred, in
+/// one band). A pen's transform shapes the pen itself: the path is
+/// widened in the pen's space and brought back, so a pen scaled (1, 4)
+/// is four times as thick across a horizontal line and as thin as ever
+/// across a vertical one.
 pub fn stroke_polys(raster: &Matrix, page_factor: f32, path: &Path, pen: &Pen) -> Vec<Vec<Pt>> {
     let scale = raster.scale_factor();
     // A pen's width is in its unit; world units go through the transform.
@@ -796,16 +800,22 @@ pub fn stroke_polys(raster: &Matrix, page_factor: f32, path: &Path, pen: &Pen) -
     } else {
         pen.stroke.width * unit_pixels(pen.unit) / page_factor.max(1e-6)
     };
-    let pen_scale = pen.transform.scale_factor().max(1e-6);
-    let width = width * pen_scale;
-    if width * scale <= 1.0 {
+    let [a, b, c, d, _, _] = pen.transform.0;
+    let shape = Matrix([a, b, c, d, 0.0, 0.0]);
+    let pen_scale = shape.scale_factor();
+    let back = shape.invert().filter(|_| !shape.is_identity());
+    if width * pen_scale.max(1e-6) * scale <= 1.0 {
         let figures = path.flatten(raster, 0.2);
-        geom::widen(&figures, &Stroke { width: 1.0, ..pen.stroke.clone() })
-    } else {
-        let figures = path.flatten(&IDENTITY, 0.2 / scale.max(1e-6));
-        let polys = geom::widen(&figures, &Stroke { width, ..pen.stroke.clone() });
-        polys.into_iter().map(|poly| poly.into_iter().map(|p| raster.apply(p)).collect()).collect()
+        let thin = Stroke { width: 1.0, alignment: geom::ALIGN_CENTER, compound: Vec::new(), ..pen.stroke.clone() };
+        return geom::widen(&figures, &thin);
     }
+    let stroke = Stroke { width, ..pen.stroke.clone() };
+    let tolerance = 0.2 / (scale * pen_scale.max(1e-6)).max(1e-6);
+    let polys = match back {
+        Some(back) => geom::widen(&path.flatten(&back, tolerance), &stroke).into_iter().map(|poly| poly.into_iter().map(|p| shape.apply(p)).collect()).collect(),
+        None => geom::widen(&path.flatten(&IDENTITY, tolerance), &stroke),
+    };
+    polys.into_iter().map(|poly: Vec<Pt>| poly.into_iter().map(|p| raster.apply(p)).collect()).collect()
 }
 
 /// Draw `src` (its `src_rect`, pixels) onto the parallelogram `dst`

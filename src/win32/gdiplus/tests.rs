@@ -1100,3 +1100,266 @@ fn x64_properties_and_encoder_parameters_have_wide_pointers() {
     assert_eq!(c(&ctx, &mut m, "GdipBitmapGetPixel", &[mf, 4, 4, 0x700]), OK);
     assert_eq!(m.read_u32(0x700), Some(GREEN));
 }
+
+#[test]
+fn adjustable_arrow_caps_end_a_line_as_windows_draws_them() {
+    let mut t = T::new();
+    let arrow = t.make("GdipCreateAdjustableArrowCap", &[f(4.0), f(4.0), 1]);
+    let out = t.out();
+    t.ok("GdipGetAdjustableArrowCapHeight", &[arrow, out]);
+    assert_eq!(t.f32_at(out), 4.0);
+    t.ok("GdipGetCustomLineCapType", &[arrow, out]);
+    assert_eq!(t.u32_at(out), geom::CUSTOM_CAP_ARROW);
+    // Its base inset is height / width; its base cap a triangle.
+    t.ok("GdipGetCustomLineCapBaseInset", &[arrow, out]);
+    assert_eq!(t.f32_at(out), 1.0);
+    t.ok("GdipGetCustomLineCapBaseCap", &[arrow, out]);
+    assert_eq!(t.u32_at(out), geom::CAP_TRIANGLE);
+    t.ok("GdipSetAdjustableArrowCapMiddleInset", &[arrow, f(1.0)]);
+    assert_eq!(t.call("GdipSetCustomLineCapStrokeCaps", &[arrow, geom::CAP_SQUARE_ANCHOR, 0]), INVALID_PARAMETER);
+    // Both ends of a 1-wide line from (5, 10) to (25, 10): arrows drawn
+    // two units a width (tip (5, 10), corners (13, 6) and (13, 14), notch
+    // (11, 10)), the line between them a width shorter each end.
+    let (bmp, g) = t.canvas(40, 20);
+    let pen = t.pen(RED, 1.0);
+    t.ok("GdipSetPenCustomStartCap", &[pen, arrow]);
+    t.ok("GdipSetPenCustomEndCap", &[pen, arrow]);
+    t.ok("GdipGetPenStartCap", &[pen, out]);
+    assert_eq!(t.u32_at(out), geom::CAP_CUSTOM);
+    let copy = t.make("GdipGetPenCustomEndCap", &[pen]);
+    assert_ne!(copy, arrow, "a copy");
+    t.ok("GdipGetAdjustableArrowCapMiddleInset", &[copy, out]);
+    assert_eq!(t.f32_at(out), 1.0);
+    t.ok("GdipDrawLineI", &[g, pen, 5, 10, 25, 10]);
+    assert_eq!(t.pixel(bmp, 6, 10), RED);
+    assert_eq!(t.pixel(bmp, 12, 7), RED, "the arrow's wing");
+    assert_eq!(t.pixel(bmp, 12, 13), RED);
+    assert_eq!(t.pixel(bmp, 14, 7), 0, "past its back");
+    assert_eq!(t.pixel(bmp, 15, 10), RED, "the line");
+    assert_eq!(t.pixel(bmp, 24, 10), RED);
+    assert_eq!(t.pixel(bmp, 18, 7), RED, "the end's wing");
+    assert_eq!(t.pixel(bmp, 4, 10), 0);
+    t.ok("GdipDeleteCustomLineCap", &[copy]);
+    t.ok("GdipDeleteCustomLineCap", &[arrow]);
+    assert_eq!(t.call("GdipDeleteCustomLineCap", &[arrow]), INVALID_PARAMETER);
+}
+
+#[test]
+fn custom_caps_come_from_fill_and_stroke_paths() {
+    let mut t = T::new();
+    let nowhere = t.out();
+    assert_eq!(t.call("GdipCreateCustomLineCap", &[0, 0, 0, f(0.0), nowhere]), INVALID_PARAMETER);
+    // A box one width out of the line's end and two across.
+    let path = t.make("GdipCreatePath", &[0]);
+    t.ok("GdipAddPathRectangle", &[path, f(-1.0), f(0.0), f(2.0), f(1.0)]);
+    let cap = t.make("GdipCreateCustomLineCap", &[path, 0, geom::CAP_FLAT, f(0.0)]);
+    let out = t.out();
+    t.ok("GdipGetCustomLineCapType", &[cap, out]);
+    assert_eq!(t.u32_at(out), geom::CUSTOM_CAP_DEFAULT);
+    t.ok("GdipSetCustomLineCapWidthScale", &[cap, f(2.0)]);
+    t.ok("GdipGetCustomLineCapWidthScale", &[cap, out]);
+    assert_eq!(t.f32_at(out), 2.0);
+    let clone = t.make("GdipCloneCustomLineCap", &[cap]);
+    t.ok("GdipSetCustomLineCapStrokeJoin", &[clone, geom::JOIN_ROUND]);
+    t.ok("GdipGetCustomLineCapStrokeJoin", &[cap, out]);
+    assert_eq!(t.u32_at(out), geom::JOIN_MITER, "a clone is its own");
+    // On a 2-wide line ending at (20, 10): a box 4 units a width, x from
+    // 20 to 24, y from 6 to 14.
+    let (bmp, g) = t.canvas(40, 20);
+    let pen = t.pen(BLUE, 2.0);
+    t.ok("GdipSetPenCustomEndCap", &[pen, cap]);
+    t.ok("GdipDrawLineI", &[g, pen, 2, 10, 20, 10]);
+    assert_eq!(t.pixel(bmp, 23, 7), BLUE);
+    assert_eq!(t.pixel(bmp, 23, 13), BLUE);
+    assert_eq!(t.pixel(bmp, 25, 10), 0);
+    assert_eq!(t.pixel(bmp, 19, 7), 0);
+    // Not an arrow: its arrow settings are not there.
+    assert_eq!(t.call("GdipGetAdjustableArrowCapHeight", &[cap, out]), INVALID_PARAMETER);
+}
+
+/// Is (x, y) inside the line from (5, 10) to (50, 10) widened with a
+/// 10-wide pen with `cap` at both ends?
+fn widened_covers(t: &mut T, pen: u32, cap: u32, x: f32, y: f32) -> bool {
+    t.ok("GdipSetPenStartCap", &[pen, cap]);
+    t.ok("GdipSetPenEndCap", &[pen, cap]);
+    let path = t.make("GdipCreatePath", &[0]);
+    t.ok("GdipAddPathLine", &[path, f(5.0), f(10.0), f(50.0), f(10.0)]);
+    t.ok("GdipWidenPath", &[path, pen, 0, f(0.25)]);
+    let out = t.out();
+    t.ok("GdipIsVisiblePathPoint", &[path, f(x), f(y), 0, out]);
+    t.ok("GdipDeletePath", &[path]);
+    t.u32_at(out) != 0
+}
+
+#[test]
+fn anchor_caps_widen_to_windows_sizes() {
+    let mut t = T::new();
+    let pen = t.pen(RED, 10.0);
+    assert!(widened_covers(&mut t, pen, geom::CAP_SQUARE_ANCHOR, 12.0, 3.0));
+    assert!(!widened_covers(&mut t, pen, geom::CAP_SQUARE_ANCHOR, 12.2, 17.0));
+    assert!(!widened_covers(&mut t, pen, geom::CAP_SQUARE_ANCHOR, -2.2, 10.0));
+    assert!(widened_covers(&mut t, pen, geom::CAP_ROUND_ANCHOR, -4.8, 10.0));
+    assert!(!widened_covers(&mut t, pen, geom::CAP_ROUND_ANCHOR, -5.2, 10.0));
+    assert!(widened_covers(&mut t, pen, geom::CAP_DIAMOND_ANCHOR, 5.0, 0.2));
+    assert!(!widened_covers(&mut t, pen, geom::CAP_DIAMOND_ANCHOR, 0.0, 4.0));
+    assert!(widened_covers(&mut t, pen, geom::CAP_ARROW_ANCHOR, 22.0, 0.3));
+    assert!(!widened_covers(&mut t, pen, geom::CAP_ARROW_ANCHOR, 10.0, 6.0));
+}
+
+#[test]
+fn compound_pens_draw_their_bands() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(40, 40);
+    let pen = t.pen(BLUE, 10.0);
+    let values = t.out();
+    let put = |t: &mut T, vals: &[f32]| {
+        for (i, v) in vals.iter().enumerate() {
+            write_f32(&mut t.m, values + 4 * i as u32, *v);
+        }
+    };
+    put(&mut t, &[0.5, 0.2]);
+    assert_eq!(t.call("GdipSetPenCompoundArray", &[pen, values, 2]), INVALID_PARAMETER, "falling");
+    put(&mut t, &[0.0, 0.5, 1.0]);
+    assert_eq!(t.call("GdipSetPenCompoundArray", &[pen, values, 3]), INVALID_PARAMETER, "odd");
+    put(&mut t, &[0.0, 0.3, 0.7, 1.0]);
+    t.ok("GdipSetPenCompoundArray", &[pen, values, 4]);
+    let count = t.out();
+    t.ok("GdipGetPenCompoundCount", &[pen, count]);
+    assert_eq!(t.u32_at(count), 4);
+    // y 15 to 18 and 22 to 25, nothing between.
+    t.ok("GdipDrawLineI", &[g, pen, 5, 20, 35, 20]);
+    for y in [16, 17, 23, 24] {
+        assert_eq!(t.pixel(bmp, 20, y), BLUE, "y {y}");
+    }
+    for y in [13, 19, 20, 21, 27] {
+        assert_eq!(t.pixel(bmp, 20, y), 0, "y {y}");
+    }
+}
+
+#[test]
+fn inset_pens_draw_inside_the_shape() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(40, 40);
+    let pen = t.pen(RED, 6.0);
+    t.ok("GdipSetPenMode", &[pen, geom::ALIGN_INSET]);
+    let out = t.out();
+    t.ok("GdipGetPenMode", &[pen, out]);
+    assert_eq!(t.u32_at(out), geom::ALIGN_INSET);
+    // A 30-wide square's outline from its edge 6 in: y 5 to 11.
+    t.ok("GdipDrawRectangleI", &[g, pen, 5, 5, 30, 30]);
+    for (y, want) in [(3, 0), (4, 0), (6, RED), (10, RED), (12, 0), (20, 0)] {
+        assert_eq!(t.pixel(bmp, 20, y), want, "y {y}");
+    }
+    assert_eq!(t.pixel(bmp, 34, 20), RED);
+    assert_eq!(t.pixel(bmp, 37, 20), 0);
+    // Centred, the same pen reaches 3 outside.
+    t.ok("GdipGraphicsClear", &[g, 0]);
+    t.ok("GdipSetPenMode", &[pen, geom::ALIGN_CENTER]);
+    t.ok("GdipDrawRectangleI", &[g, pen, 5, 5, 30, 30]);
+    assert_eq!(t.pixel(bmp, 20, 3), RED);
+}
+
+#[test]
+fn a_scaled_pen_is_thick_one_way_and_thin_the_other() {
+    let mut t = T::new();
+    let (bmp, g) = t.canvas(80, 60);
+    let pen = t.pen(BLUE, 2.0);
+    t.ok("GdipScalePenTransform", &[pen, f(1.0), f(4.0), 0]);
+    // Across a horizontal line: 2 × 4 = 8 (y 16 to 24).
+    t.ok("GdipDrawLineI", &[g, pen, 10, 20, 50, 20]);
+    for (y, want) in [(14, 0), (17, BLUE), (23, BLUE), (26, 0)] {
+        assert_eq!(t.pixel(bmp, 30, y), want, "y {y}");
+    }
+    // Across a vertical one: still 2.
+    t.ok("GdipDrawLineI", &[g, pen, 70, 5, 70, 50]);
+    for (x, want) in [(67, 0), (70, BLUE), (72, 0)] {
+        assert_eq!(t.pixel(bmp, x, 30), want, "x {x}");
+    }
+}
+
+#[test]
+fn path_gradients_from_paths_take_windows_defaults() {
+    let mut t = T::new();
+    let path = t.make("GdipCreatePath", &[1]);
+    t.ok("GdipAddPathEllipse", &[path, f(0.0), f(0.0), f(100.0), f(50.0)]);
+    let brush = t.make("GdipCreatePathGradientFromPath", &[path]);
+    // The mean of the ellipse's 13 points: 700/13 across (Windows' own
+    // number), 25 down; white in the middle; clamped.
+    let point = t.out();
+    t.ok("GdipGetPathGradientCenterPoint", &[brush, point]);
+    assert!((t.f32_at(point) - 700.0 / 13.0).abs() < 1e-3, "{}", t.f32_at(point));
+    assert!((t.f32_at(point + 4) - 25.0).abs() < 1e-3);
+    let out = t.out();
+    t.ok("GdipGetPathGradientCenterColor", &[brush, out]);
+    assert_eq!(t.u32_at(out), WHITE);
+    t.ok("GdipGetPathGradientWrapMode", &[brush, out]);
+    assert_eq!(t.u32_at(out), paint::WRAP_CLAMP);
+    t.ok("GdipGetPathGradientPointCount", &[brush, out]);
+    assert_eq!(t.u32_at(out), 13);
+    // White in the middle to black at the curve.
+    let count = t.out();
+    let _ = t.m.write_u32(count, 1);
+    let black = t.out();
+    let _ = t.m.write_u32(black, 0xFF00_0000);
+    t.ok("GdipSetPathGradientSurroundColorsWithCount", &[brush, black, count]);
+    let (bmp, g) = t.canvas(100, 50);
+    t.ok("GdipFillPath", &[g, brush, path]);
+    assert!(t.pixel(bmp, 54, 25) & 0xFF > 240);
+    assert!(t.pixel(bmp, 97, 25) & 0xFF < 40, "{:x}", t.pixel(bmp, 97, 25));
+    let mid = t.pixel(bmp, 76, 25) & 0xFF;
+    assert!((80..180).contains(&mid), "{mid}");
+    assert_eq!(t.pixel(bmp, 2, 2), 0, "outside the curve");
+    // Two figures apart: each is filled, its own part of the boundary.
+    let two = t.make("GdipCreatePath", &[0]);
+    t.ok("GdipAddPathRectangle", &[two, f(0.0), f(0.0), f(20.0), f(20.0)]);
+    t.ok("GdipAddPathRectangle", &[two, f(60.0), f(0.0), f(20.0), f(20.0)]);
+    let brush = t.make("GdipCreatePathGradientFromPath", &[two]);
+    t.ok("GdipSetPathGradientSurroundColorsWithCount", &[brush, black, count]);
+    t.ok("GdipGraphicsClear", &[g, 0]);
+    t.ok("GdipFillRectangleI", &[g, brush, 0, 0, 100, 50]);
+    assert_ne!(t.pixel(bmp, 10, 10), 0);
+    assert_ne!(t.pixel(bmp, 70, 10), 0);
+    assert_eq!(t.pixel(bmp, 40, 10), 0, "between the figures");
+    assert_eq!(t.pixel(bmp, 10, 30), 0);
+}
+
+#[test]
+fn custom_cap_floats_arrive_through_xmm_and_s_registers() {
+    let (ctx, inner) = x64();
+    let mut m = Regs { inner, xmm: [0.0; 8], arm64: false };
+    let c = |ctx: &ApiContext, m: &mut Regs, name: &str, args: &[u64]| call(ctx, m, name, args).unwrap().wide.unwrap() as u32;
+    // x64 GdipCreateAdjustableArrowCap(height XMM0, width XMM1, filled R8,
+    // &cap R9).
+    m.xmm[0] = 6.0;
+    m.xmm[1] = 3.0;
+    assert_eq!(c(&ctx, &mut m, "GdipCreateAdjustableArrowCap", &[0, 0, 1, 0x100]), OK);
+    let cap = m.read_u64(0x100).unwrap();
+    assert_eq!(c(&ctx, &mut m, "GdipGetAdjustableArrowCapWidth", &[cap, 0x108]), OK);
+    assert_eq!(f32::from_bits(m.read_u32(0x108).unwrap()), 3.0);
+    assert_eq!(c(&ctx, &mut m, "GdipGetCustomLineCapBaseInset", &[cap, 0x108]), OK);
+    assert_eq!(f32::from_bits(m.read_u32(0x108).unwrap()), 2.0);
+    // GdipSetCustomLineCapBaseInset(cap RCX, inset XMM1).
+    m.xmm[1] = 0.5;
+    assert_eq!(c(&ctx, &mut m, "GdipSetCustomLineCapBaseInset", &[cap, 0]), OK);
+    assert_eq!(c(&ctx, &mut m, "GdipGetCustomLineCapBaseInset", &[cap, 0x108]), OK);
+    assert_eq!(f32::from_bits(m.read_u32(0x108).unwrap()), 0.5);
+    // ARM64: (height S0, width S1, filled X0, &cap X1); then (cap X0,
+    // inset S0).
+    m.arm64 = true;
+    m.xmm[0] = 8.0;
+    m.xmm[1] = 2.0;
+    assert_eq!(c(&ctx, &mut m, "GdipCreateAdjustableArrowCap", &[0, 0x110]), OK);
+    let cap = m.read_u64(0x110).unwrap();
+    assert_eq!(c(&ctx, &mut m, "GdipGetAdjustableArrowCapHeight", &[cap, 0x118]), OK);
+    assert_eq!(f32::from_bits(m.read_u32(0x118).unwrap()), 8.0);
+    assert_eq!(c(&ctx, &mut m, "GdipGetAdjustableArrowCapFillState", &[cap, 0x118]), OK);
+    assert_eq!(m.read_u32(0x118), Some(0));
+    m.xmm[0] = 1.5;
+    assert_eq!(c(&ctx, &mut m, "GdipSetCustomLineCapBaseInset", &[cap]), OK);
+    assert_eq!(c(&ctx, &mut m, "GdipGetCustomLineCapBaseInset", &[cap, 0x118]), OK);
+    assert_eq!(f32::from_bits(m.read_u32(0x118).unwrap()), 1.5);
+    // The 32-bit argument counts (stdcall bytes / 4).
+    assert_eq!(arg_count("GdipCreateCustomLineCap"), Some(5));
+    assert_eq!(arg_count("GdipCreateAdjustableArrowCap"), Some(4));
+    assert_eq!(arg_count("GdipGetCustomLineCapStrokeCaps"), Some(3));
+}

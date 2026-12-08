@@ -661,7 +661,7 @@ fn parse_brush_at(b: &[u8]) -> Option<(Brush, usize)> {
                 pts
             };
             let transform = if flags & 0x02 != 0 { matrix_at(b, at) } else { IDENTITY };
-            (Brush::PathGradient(PathGradient { points, center, center_color, surround, wrap, transform, blend: vec![], preset: vec![], focus: (0.0, 0.0), gamma: flags & 0x80 != 0 }), b.len())
+            (Brush::PathGradient(PathGradient { points, boundary: Vec::new(), center, center_color, surround, wrap, transform, blend: vec![], preset: vec![], focus: (0.0, 0.0), gamma: flags & 0x80 != 0 }), b.len())
         }
         4 => {
             let (flags, wrap) = (u32_at(b, 8), u32_at(b, 12));
@@ -800,8 +800,6 @@ pub fn parse_pen(b: &[u8]) -> Option<Pen> {
     let mut at = 20;
     let mut stroke = Stroke { width, ..Stroke::default() };
     let mut transform = IDENTITY;
-    let mut alignment = 0;
-    let mut compound = Vec::new();
     let mut take = |n: usize| {
         let a = at;
         at += n;
@@ -838,12 +836,12 @@ pub fn parse_pen(b: &[u8]) -> Option<Pen> {
         stroke.dash_style = geom::DASH_CUSTOM;
     }
     if flags & 0x200 != 0 {
-        alignment = u32_at(b, take(4));
+        stroke.alignment = u32_at(b, take(4));
     }
     if flags & 0x400 != 0 {
         let n = (u32_at(b, take(4)) as usize).min(1024);
         let start = take(4 * n);
-        compound = (0..n).map(|i| f32_at(b, start + 4 * i)).collect();
+        stroke.compound = (0..n).map(|i| f32_at(b, start + 4 * i)).collect();
     }
     for flag in [0x800, 0x1000] {
         if flags & flag != 0 {
@@ -852,7 +850,7 @@ pub fn parse_pen(b: &[u8]) -> Option<Pen> {
         }
     }
     let (brush, _) = parse_brush_at(b.get(at..)?)?;
-    Some(Pen { stroke, brush, unit, alignment, transform, compound })
+    Some(Pen { stroke, brush, unit, transform })
 }
 
 pub fn pen_bytes(pen: &Pen) -> Vec<u8> {
@@ -867,11 +865,12 @@ pub fn pen_bytes(pen: &Pen) -> Vec<u8> {
         let m: Vec<u8> = pen.transform.0.iter().flat_map(|v| v.to_le_bytes()).collect();
         put(0x01, &m, &mut data);
     }
-    if s.start_cap != 0 {
-        put(0x02, &s.start_cap.to_le_bytes(), &mut data);
+    let plain = |cap: u32| if cap == geom::CAP_CUSTOM { geom::CAP_FLAT } else { cap };
+    if plain(s.start_cap) != 0 {
+        put(0x02, &plain(s.start_cap).to_le_bytes(), &mut data);
     }
-    if s.end_cap != 0 {
-        put(0x04, &s.end_cap.to_le_bytes(), &mut data);
+    if plain(s.end_cap) != 0 {
+        put(0x04, &plain(s.end_cap).to_le_bytes(), &mut data);
     }
     if s.join != 0 {
         put(0x08, &s.join.to_le_bytes(), &mut data);
@@ -893,12 +892,12 @@ pub fn pen_bytes(pen: &Pen) -> Vec<u8> {
         d.extend(s.dashes.iter().flat_map(|v| v.to_le_bytes()));
         put(0x100, &d, &mut data);
     }
-    if pen.alignment != 0 {
-        put(0x200, &pen.alignment.to_le_bytes(), &mut data);
+    if s.alignment != 0 {
+        put(0x200, &s.alignment.to_le_bytes(), &mut data);
     }
-    if !pen.compound.is_empty() {
-        let mut d = (pen.compound.len() as u32).to_le_bytes().to_vec();
-        d.extend(pen.compound.iter().flat_map(|v| v.to_le_bytes()));
+    if !s.compound.is_empty() {
+        let mut d = (s.compound.len() as u32).to_le_bytes().to_vec();
+        d.extend(s.compound.iter().flat_map(|v| v.to_le_bytes()));
         put(0x400, &d, &mut data);
     }
     let mut out = Vec::new();
@@ -1009,7 +1008,7 @@ fn gdi_pen(width: f32, color: u32, style: u32) -> Option<Pen> {
         4 => geom::DASH_DASH_DOT_DOT,
         _ => geom::DASH_SOLID,
     };
-    Some(Pen { stroke, brush: Brush::Solid(colorref(color)), unit: UNIT_WORLD, alignment: 0, transform: IDENTITY, compound: Vec::new() })
+    Some(Pen { stroke, brush: Brush::Solid(colorref(color)), unit: UNIT_WORLD, transform: IDENTITY })
 }
 
 fn stock(index: u32) -> GdiObj {
@@ -1506,7 +1505,7 @@ mod tests {
         g.state.world = Matrix::translate(20.0, 0.0);
         let mut line = Path::new(false);
         line.add_lines(&[(0.0, 20.0), (15.0, 20.0)]);
-        let pen = Pen { stroke: Stroke { width: 4.0, ..Stroke::default() }, brush: Brush::Solid(0xFF00_00FF), unit: super::super::UNIT_PIXEL, alignment: 0, transform: IDENTITY, compound: Vec::new() };
+        let pen = Pen { stroke: Stroke { width: 4.0, ..Stroke::default() }, brush: Brush::Solid(0xFF00_00FF), unit: super::super::UNIT_PIXEL, transform: IDENTITY };
         rec.draw(&g, &line, &pen);
         finish(&b).unwrap().0
     }
@@ -1544,16 +1543,14 @@ mod tests {
     #[test]
     fn pens_and_brushes_survive_their_records() {
         let pen = Pen {
-            stroke: Stroke { width: 3.0, start_cap: geom::CAP_ROUND, join: geom::JOIN_BEVEL, dash_style: geom::DASH_CUSTOM, dashes: vec![2.0, 1.0], ..Stroke::default() },
+            stroke: Stroke { width: 3.0, start_cap: geom::CAP_ROUND, join: geom::JOIN_BEVEL, dash_style: geom::DASH_CUSTOM, dashes: vec![2.0, 1.0], alignment: 1, compound: vec![0.0, 0.25, 0.75, 1.0], ..Stroke::default() },
             brush: Brush::Hatch { style: 4, fore: 1, back: 2 },
             unit: 2,
-            alignment: 1,
             transform: Matrix::scale(1.0, 2.0),
-            compound: vec![0.0, 0.25, 0.75, 1.0],
         };
         let back = parse_pen(&pen_bytes(&pen)).unwrap();
         assert_eq!(back.stroke, pen.stroke);
-        assert_eq!((back.unit, back.alignment, back.transform, back.compound.clone()), (2, 1, pen.transform, pen.compound.clone()));
+        assert_eq!((back.unit, back.transform), (2, pen.transform));
         assert!(matches!(back.brush, Brush::Hatch { style: 4, fore: 1, back: 2 }));
         // A diagonal gradient keeps its colour at each point.
         let rect = RectF::new(0.0, 0.0, 100.0, 50.0);

@@ -40,6 +40,10 @@ pub struct Linear {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PathGradient {
     pub points: Vec<Pt>,
+    /// A path's figures flattened, each point with its place among the
+    /// path's points (fractional between them); empty: `points` are the
+    /// boundary.
+    pub boundary: Vec<Vec<(Pt, f32)>>,
     pub center: Pt,
     pub center_color: u32,
     pub surround: Vec<u32>,
@@ -296,32 +300,54 @@ fn path_gradient_color(g: &PathGradient, p: Pt) -> u32 {
     }
     let c = g.center;
     let d = (p.0 - c.0, p.1 - c.1);
-    if d.0 == 0.0 && d.1 == 0.0 {
-        return g.center_color;
-    }
-    // Where the ray from the centre through p leaves the boundary.
-    let mut best: Option<(f32, usize, f32)> = None;
-    for i in 0..n {
-        let (a, b) = (g.points[i], g.points[(i + 1) % n]);
-        let e = (b.0 - a.0, b.1 - a.1);
-        let den = d.0 * e.1 - d.1 * e.0;
-        if den.abs() < 1e-12 {
-            continue;
+    let own;
+    let figures: &[Vec<(Pt, f32)>] = if g.boundary.is_empty() {
+        own = [g.points.iter().enumerate().map(|(i, &q)| (q, i as f32)).collect::<Vec<_>>()];
+        &own
+    } else {
+        &g.boundary
+    };
+    let surround = |i: usize| g.surround.get(i % n).or(g.surround.last()).copied().unwrap_or(0xFFFF_FFFF);
+    // A surround colour at a place among the points, between them mixed.
+    let at = |tag: f32| {
+        let i = tag.floor().max(0.0);
+        lerp_color(surround(i as usize), surround(i as usize + 1), tag - i)
+    };
+    // Inside the boundary (alternate rule), and where the ray from the
+    // centre through p leaves the part of it p is in: the first crossing
+    // at or past p.
+    let mut crossings = 0;
+    let mut best: Option<(f32, u32)> = None;
+    for figure in figures {
+        let m = figure.len();
+        for k in 0..m {
+            let ((a, ta), (b, tb)) = (figure[k], figure[(k + 1) % m]);
+            if (a.1 <= p.1) != (b.1 <= p.1) && a.0 + (p.1 - a.1) / (b.1 - a.1) * (b.0 - a.0) > p.0 {
+                crossings += 1;
+            }
+            let e = (b.0 - a.0, b.1 - a.1);
+            let den = d.0 * e.1 - d.1 * e.0;
+            if d == (0.0, 0.0) {
+                continue;
+            }
+            if den.abs() < 1e-12 {
+                continue;
+            }
+            let ac = (a.0 - c.0, a.1 - c.1);
+            let s = (ac.0 * e.1 - ac.1 * e.0) / den;
+            let u = (ac.0 * d.1 - ac.1 * d.0) / den;
+            if s >= 1.0 - 1e-4 && (-1e-6..=1.0 + 1e-6).contains(&u) && best.is_none_or(|(bs, _)| s < bs) {
+                best = Some((s, lerp_color(at(ta), at(tb), u.clamp(0.0, 1.0))));
+            }
         }
-        let ac = (a.0 - c.0, a.1 - c.1);
-        let s = (ac.0 * e.1 - ac.1 * e.0) / den;
-        let u = (ac.0 * d.1 - ac.1 * d.0) / den;
-        if s > 0.0 && (-1e-6..=1.0 + 1e-6).contains(&u) && best.is_none_or(|(bs, _, _)| s < bs) {
-            best = Some((s, i, u.clamp(0.0, 1.0)));
-        }
     }
-    let Some((s, edge, u)) = best else { return 0 };
-    if s < 1.0 - 1e-6 {
-        // Outside the boundary: nothing.
+    if crossings % 2 == 0 {
         return 0;
     }
-    let surround = |i: usize| g.surround.get(i).or(g.surround.last()).copied().unwrap_or(0xFFFF_FFFF);
-    let edge_color = lerp_color(surround(edge), surround((edge + 1) % n), u);
+    if d == (0.0, 0.0) {
+        return g.center_color;
+    }
+    let Some((s, edge_color)) = best else { return 0 };
     // 0 at the boundary, 1 at the centre.
     let t = 1.0 - 1.0 / s;
     // Focus scales: the centre colour covers that share around the centre.
@@ -503,6 +529,7 @@ mod tests {
     fn a_path_gradient_fades_from_the_centre() {
         let g = PathGradient {
             points: vec![(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)],
+            boundary: vec![],
             center: (50.0, 50.0),
             center_color: 0xFFFF_FFFF,
             surround: vec![0xFF00_0000],

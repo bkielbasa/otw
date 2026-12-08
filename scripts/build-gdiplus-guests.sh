@@ -56,6 +56,13 @@ def_gdiplus="GdiplusStartup@12 GdiplusShutdown@4 GdipCreateBitmapFromScan0@24 Gd
   GdipGetPropertyItemSize@12 GdipGetPropertyItem@16 GdipSetPropertyItem@8 GdipGetEncoderParameterListSize@12
   GdipGetEncoderParameterList@16 GdipSaveAdd@8 GdipSaveAddImage@12 GdipGetImageType@8 GdipCreateMetafileFromFile@8
   GdipCreateMetafileFromStream@8 GdipGetMetafileHeaderFromMetafile@8 GdipRecordMetafileFileName@28"
+# Pens' compound bands, alignment, transforms and custom caps; path
+# gradients from paths (#170).
+def_gdiplus+=" GdipSetPenCompoundArray@12 GdipSetPenMode@8 GdipSetPenStartCap@8 GdipSetPenEndCap@8
+  GdipScalePenTransform@16 GdipSetPenCustomStartCap@8 GdipSetPenCustomEndCap@8 GdipCreateAdjustableArrowCap@16
+  GdipSetAdjustableArrowCapMiddleInset@8 GdipCreateCustomLineCap@20 GdipSetCustomLineCapWidthScale@8
+  GdipGetCustomLineCapBaseInset@8 GdipDeleteCustomLineCap@4 GdipCreatePathGradientFromPath@8
+  GdipGetPathGradientCenterPoint@8 GdipSetPathGradientSurroundColorsWithCount@12"
 
 # Import libraries for machine $1 (i386 or i386:x86-64) into $2.
 import_libs() {
