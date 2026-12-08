@@ -787,6 +787,29 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
     E_NOINTERFACE
 }
 
+/// OpenSharedResource(1) on `device` of the shared buffer or texture
+/// object `resource`: the object itself on the device that made it, and on
+/// another device an object of that device's own over the same storage.
+/// ANGLE refuses a texture whose GetDevice is not its device (the EGL
+/// stream WebRender samples a WebGL frame through: "Texture not created
+/// on ANGLE D3D device"), and Firefox's RenderDXGITextureHost drops one
+/// as an "obsoleted device"'s, so a WebGL canvas drawn on ANGLE's own
+/// device composited black (#218).
+fn open_shared(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, resource: u32, iid_at: u32, out: u32) -> u64 {
+    let Some(Object::Resource { kind, id, desc }) = object(ctx, resource) else {
+        put_ptr(memory, out, 0);
+        return E_INVALIDARG;
+    };
+    if owner(ctx, resource) == Some(device) {
+        return query(ctx, memory, resource, iid_at, out);
+    }
+    let opened = making(ctx, Some(device), || new_object(ctx, memory, Object::Resource { kind, id, desc }));
+    let hr = query(ctx, memory, opened, iid_at, out);
+    // The program holds what the query gave it, or nothing.
+    release(ctx, opened);
+    hr
+}
+
 fn release(ctx: &ApiContext, this: u32) -> u64 {
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.d3d11;
@@ -796,10 +819,14 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
     if left == 0 {
         // Devices, their contexts and the DXGI singletons stay.
         match object {
+            // The storage goes with the last object over it (a shared
+            // resource opened on another device has one of its own).
             Object::Resource { id, .. } => {
                 let id = *id;
-                state.resources.remove(&id);
                 state.objects.remove(&this);
+                if !state.objects.values().any(|(o, _)| matches!(o, Object::Resource { id: other, .. } if *other == id)) {
+                    state.resources.remove(&id);
+                }
             }
             Object::Device { .. } | Object::DxgiDevice { .. } | Object::Context { .. } | Object::Factory | Object::Adapter | Object::Output => {}
             Object::Blob { data, .. } => {
@@ -1562,14 +1589,14 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
         }
         // (handle, iid, &resource): a handle from GetSharedHandle is the
         // resource's object.
-        "OpenSharedResource" if matches!(object(ctx, p(1)), Some(Object::Resource { .. })) => query(ctx, memory, p(1), p(2), p(3)),
+        "OpenSharedResource" if matches!(object(ctx, p(1)), Some(Object::Resource { .. })) => open_shared(ctx, memory, this, p(1), p(2), p(3)),
         // (NT handle, iid, &resource): a handle from CreateSharedHandle
         // names the resource's object (Firefox's texture sharing check
         // opens its test texture so, #192).
         "OpenSharedResource1" => {
             let resource = ctx.shared.borrow().d3d11.nt_shared.get(&p(1)).copied();
             match resource {
-                Some(resource) if object(ctx, resource).is_some() => query(ctx, memory, resource, p(2), p(3)),
+                Some(resource) if object(ctx, resource).is_some() => open_shared(ctx, memory, this, resource, p(2), p(3)),
                 _ => {
                     put_ptr(memory, p(3), 0);
                     E_INVALIDARG
@@ -3183,6 +3210,58 @@ mod tests {
         let _ = m.write_u32(0x9700, 4);
         method(&mut m, "PSGetShader", &[u64::from(context), 0x9500, 0x9600, 0x9700]);
         assert_eq!(m.read_u32(0x9700), Some(0));
+    }
+
+    #[test]
+    fn a_texture_opened_on_another_device_is_that_devices_over_the_same_pixels() {
+        // Firefox's WebGL draws into a shared texture on ANGLE's device;
+        // WebRender opens its NT handle on the compositor device and posts
+        // it to an EGL stream, which ANGLE refuses unless the texture's
+        // GetDevice is the compositor device: the canvas was black (#218).
+        let (ctx, mut m) = x64();
+        let (webgl, _) = create_device(&ctx, &mut m, 0);
+        let (compositor, _) = create_device(&ctx, &mut m, 0);
+        // BGRA 4x4, render target and shader resource, NTHANDLE | KEYEDMUTEX.
+        let fields = [4u32, 4, 1, 1, format::B8G8R8A8_UNORM, 1, 0, 0, 0x28, 0, 0x900];
+        let bytes: Vec<u8> = fields.iter().flat_map(|f| f.to_le_bytes()).collect();
+        let _ = m.write_bytes(0x8000, &bytes);
+        let hr = call(&ctx, &mut m, "D3D_Device_CreateTexture2D", &[u64::from(webgl), 0x8000, 0, 0x8100]).unwrap().wide.unwrap();
+        assert_eq!(hr, S_OK);
+        let texture = get_ptr(&mut m, 0x8100);
+        let (_, side) = qi(&ctx, &mut m, texture, com::IDXGIRESOURCE1);
+        let side_call = |m: &mut Sparse, name: &str, args: &[u64]| call(&ctx, m, &format!("{}{name}", com::prefix(Kind::DxgiResource)), args).unwrap().wide.unwrap();
+        assert_eq!(side_call(&mut m, "CreateSharedHandle", &[u64::from(side), 0, 0x8000_0000 | 1, 0, 0x9200]), S_OK);
+        let handle = get_ptr(&mut m, 0x9200);
+        let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D11TEXTURE2D));
+        let hr = call(&ctx, &mut m, "D3D_Device_OpenSharedResource1", &[u64::from(compositor), u64::from(handle), 0x9000, 0x9400]).unwrap().wide.unwrap();
+        assert_eq!(hr, S_OK);
+        let opened = get_ptr(&mut m, 0x9400);
+        assert_ne!(opened, texture);
+        let get_device = |m: &mut Sparse, child: u32| {
+            let _ = m.write_u64(0x9500, 0);
+            call(&ctx, m, "D3D_Texture2D_GetDevice", &[u64::from(child), 0x9500]).unwrap();
+            get_ptr(m, 0x9500)
+        };
+        assert_eq!(get_device(&mut m, opened), compositor);
+        assert_eq!(get_device(&mut m, texture), webgl);
+        // Both name the same storage, and the opened one has its keyed mutex.
+        assert_eq!(resource_id(&ctx, opened), resource_id(&ctx, texture));
+        let (hr, lock) = qi(&ctx, &mut m, opened, com::IDXGIKEYEDMUTEX);
+        assert_eq!(hr, S_OK);
+        assert!(matches!(object(&ctx, lock), Some(Object::KeyedMutex { resource }) if resource == opened));
+        // On the device that made it, the handle opens the texture itself.
+        let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D11TEXTURE2D));
+        let hr = call(&ctx, &mut m, "D3D_Device_OpenSharedResource1", &[u64::from(webgl), u64::from(handle), 0x9000, 0x9600]).unwrap().wide.unwrap();
+        assert_eq!((hr, get_ptr(&mut m, 0x9600)), (S_OK, texture));
+        // The storage stays while either object is left.
+        let id = resource_id(&ctx, texture).unwrap();
+        let _ = call(&ctx, &mut m, &format!("{}Release", com::prefix(Kind::KeyedMutex)), &[u64::from(lock)]);
+        let _ = side_call(&mut m, "Release", &[u64::from(side)]);
+        let release_all = |m: &mut Sparse, va: u32| while call(&ctx, m, "D3D_Texture2D_Release", &[u64::from(va)]).unwrap().wide.unwrap() > 0 {};
+        release_all(&mut m, texture);
+        assert!(ctx.shared.borrow().d3d11.resources.contains_key(&id));
+        release_all(&mut m, opened);
+        assert!(!ctx.shared.borrow().d3d11.resources.contains_key(&id));
     }
 
     #[test]
