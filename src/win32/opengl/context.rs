@@ -116,8 +116,11 @@ pub const GL_QUADRATIC_ATTENUATION: u32 = 0x1209;
 pub const GL_EMISSION: u32 = 0x1600;
 pub const GL_SHININESS: u32 = 0x1601;
 pub const GL_AMBIENT_AND_DIFFUSE: u32 = 0x1602;
+pub const GL_COLOR_INDEXES: u32 = 0x1603;
 pub const GL_LIGHT_MODEL_AMBIENT: u32 = 0x0B53;
 pub const GL_LIGHT_MODEL_TWO_SIDE: u32 = 0x0B52;
+pub const GL_VERTEX_PROGRAM_POINT_SIZE: u32 = 0x8642;
+pub const GL_VERTEX_PROGRAM_TWO_SIDE: u32 = 0x8643;
 
 /// A vertex as the program gave it: object position and the current
 /// colour, texture coordinates and normal.
@@ -366,6 +369,8 @@ pub struct Material {
     pub specular: [f32; 4],
     pub emission: [f32; 4],
     pub shininess: f32,
+    /// GL_COLOR_INDEXES: kept for glGetMaterial (no colour-index mode).
+    pub color_indexes: [f32; 3],
 }
 
 impl Default for Material {
@@ -376,6 +381,7 @@ impl Default for Material {
             specular: [0.0, 0.0, 0.0, 1.0],
             emission: [0.0, 0.0, 0.0, 1.0],
             shininess: 0.0,
+            color_indexes: [0.0, 1.0, 1.0],
         }
     }
 }
@@ -1270,6 +1276,7 @@ impl Context {
                         GL_SPECULAR => m.specular = value,
                         GL_EMISSION => m.emission = value,
                         GL_SHININESS => m.shininess = value[0],
+                        GL_COLOR_INDEXES => m.color_indexes = [value[0], value[1], value[2]],
                         GL_AMBIENT_AND_DIFFUSE => {
                             m.ambient = value;
                             m.diffuse = value;
@@ -1573,6 +1580,25 @@ impl Context {
         }
     }
 
+    /// glGetMaterial: `face`'s (GL_FRONT or GL_BACK) material parameter
+    /// `pname`; None for any other face or parameter (GL_INVALID_ENUM).
+    pub fn material_values(&self, face: u32, pname: u32) -> Option<Vec<f32>> {
+        let m = match face {
+            GL_FRONT => &self.material,
+            GL_BACK => &self.back_material,
+            _ => return None,
+        };
+        Some(match pname {
+            GL_AMBIENT => m.ambient.to_vec(),
+            GL_DIFFUSE => m.diffuse.to_vec(),
+            GL_SPECULAR => m.specular.to_vec(),
+            GL_EMISSION => m.emission.to_vec(),
+            GL_SHININESS => vec![m.shininess],
+            GL_COLOR_INDEXES => m.color_indexes.to_vec(),
+            _ => return None,
+        })
+    }
+
     /// Whether the fixed function lights back faces on their own
     /// (lighting on, GL_LIGHT_MODEL_TWO_SIDE).
     pub fn two_sided_lighting(&self) -> bool {
@@ -1702,7 +1728,7 @@ impl Context {
         let modelview = self.modelview.last().unwrap_or(&IDENTITY);
         let distances = if planes != 0 { vertices.iter().map(|v| self.eye_distances(planes, transform(modelview, v.position))).collect() } else { Vec::new() };
         let edges = if vertices.iter().any(|v| !v.edge) { vertices.iter().map(|v| v.edge).collect() } else { Vec::new() };
-        super::clip::Extras { planes, distances, edges, two_side: self.two_sided_lighting() }
+        super::clip::Extras { planes, distances, edges, two_side: self.two_sided_lighting(), back: Vec::new() }
     }
 
     /// Assemble `mode`'s primitives from transformed vertices and draw

@@ -1206,6 +1206,19 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
     drawn
 }
 
+/// A colour component as glGetIntegerv and glGetMaterialiv give it:
+/// [-1, 1] mapped linearly onto the whole integer range.
+fn colour_to_int(v: f64) -> i32 {
+    (v.clamp(-1.0, 1.0) * f64::from(i32::MAX)).round() as i32
+}
+
+/// The glGet state that is a colour (glGetIntegerv maps it as one):
+/// GL_CURRENT_COLOR, GL_LIGHT_MODEL_AMBIENT, GL_FOG_COLOR,
+/// GL_ACCUM_CLEAR_VALUE, GL_COLOR_CLEAR_VALUE and GL_BLEND_COLOR.
+fn colour_state(pname: u32) -> bool {
+    matches!(pname, 0x0B00 | 0x0B53 | 0x0B66 | 0x0B80 | 0x0C22 | 0x8005)
+}
+
 /// GL queries' values (glGet*), as doubles.
 fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>> {
     if let Some(values) = super::modern::get_values(context, pname) {
@@ -1280,6 +1293,8 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0B11 => vec![context.point_size as f64],                     // GL_POINT_SIZE
         0x0B45 => vec![context.cull_mode as f64],                      // GL_CULL_FACE_MODE
         0x0B46 => vec![context.front_face as f64],                     // GL_FRONT_FACE
+        0x0B52 => b(context.light_two_side),                           // GL_LIGHT_MODEL_TWO_SIDE
+        0x0B53 => context.light_model_ambient.iter().map(|&v| f64::from(v)).collect(), // GL_LIGHT_MODEL_AMBIENT
         0x0B54 => vec![if context.shade_flat { 0x1D00 as f64 } else { 0x1D01 as f64 }], // GL_SHADE_MODEL
         0x0B32 => vec![client.list_base as f64],                       // GL_LIST_BASE
         0x0C40 => vec![context.picking.mode as f64],                   // GL_RENDER_MODE
@@ -1297,7 +1312,7 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0DF1 => vec![context.picking.feedback_size as f64],          // GL_FEEDBACK_BUFFER_SIZE
         0x0DF2 => vec![context.picking.feedback_type as f64],          // GL_FEEDBACK_BUFFER_TYPE
         0x0BE2 | 0x0B71 | 0x0B44 | 0x0B50 | 0x0DE1 | 0x0BC0 | 0x0C11 | 0x0B57 | 0x0BA1 | 0x0B90 | 0x0B60 | 0x0B24 | 0x0B42 | 0x0BF2
-        | 0x0C60..=0x0C63 | 0x0DE0 | 0x806F | 0x8513 | 0x84F5 => b(context.is_enabled(pname)),
+        | 0x0C60..=0x0C63 | 0x0DE0 | 0x806F | 0x8513 | 0x84F5 | gl::GL_VERTEX_PROGRAM_POINT_SIZE | gl::GL_VERTEX_PROGRAM_TWO_SIDE => b(context.is_enabled(pname)),
         _ => return None,
     })
 }
@@ -1347,7 +1362,7 @@ fn param_count(pname: u32) -> usize {
         gl::GL_AMBIENT | gl::GL_DIFFUSE | gl::GL_SPECULAR | gl::GL_POSITION | gl::GL_EMISSION
         | gl::GL_AMBIENT_AND_DIFFUSE | gl::GL_LIGHT_MODEL_AMBIENT | gl::GL_TEXTURE_ENV_COLOR
         | gl::GL_TEXTURE_BORDER_COLOR | 0x0B66 /* GL_FOG_COLOR */ => 4,
-        gl::GL_SPOT_DIRECTION => 3,
+        gl::GL_SPOT_DIRECTION | gl::GL_COLOR_INDEXES => 3,
         _ => 1,
     }
 }
@@ -1688,6 +1703,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             for (i, v) in values.iter().enumerate() {
                 let i = i as u32;
                 let _ = match name {
+                    "glGetIntegerv" if colour_state(pname) => memory.write_u32(out + i * 4, colour_to_int(*v) as u32),
                     "glGetIntegerv" => memory.write_u32(out + i * 4, *v as i32 as u32),
                     "glGetFloatv" => memory.write_u32(out + i * 4, (*v as f32).to_bits()),
                     "glGetDoublev" => memory.write_u64(out + i * 8, v.to_bits()),
@@ -1816,6 +1832,30 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 None => {
                     with_current(ctx, thread, |c, _| c.error_enum());
                 }
+            }
+            0
+        }
+        "glGetMaterialfv" | "glGetMaterialiv" => {
+            let (face, pname, out) = (a.u(0), a.u(1), a.u(2));
+            let values = with_current(ctx, thread, |c, _| {
+                let values = c.material_values(face, pname);
+                if values.is_none() {
+                    c.error_enum();
+                }
+                values
+            })
+            .flatten();
+            // Colours as integers: [-1, 1] onto the whole range.
+            let colour = matches!(pname, gl::GL_AMBIENT | gl::GL_DIFFUSE | gl::GL_SPECULAR | gl::GL_EMISSION);
+            for (i, v) in values.unwrap_or_default().iter().enumerate() {
+                let bits = if name == "glGetMaterialfv" {
+                    v.to_bits()
+                } else if colour {
+                    colour_to_int(f64::from(*v)) as u32
+                } else {
+                    v.round() as i32 as u32
+                };
+                let _ = memory.write_u32(out + i as u32 * 4, bits);
             }
             0
         }

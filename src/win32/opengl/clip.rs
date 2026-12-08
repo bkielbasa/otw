@@ -210,18 +210,35 @@ pub fn area(polygon: &[ClipVertex]) -> f32 {
 /// The per-vertex data a draw's primitives are clipped and outlined by,
 /// next to its transformed vertices: the user planes enabled, each
 /// vertex's distances to them, and edge flags (empty: all on); and
-/// whether the fixed function's two-sided lighting left each vertex's
-/// back colour as its last four values (a back-facing polygon is
-/// coloured by them).
+/// whether a back-facing polygon takes its vertices' back colours:
+/// the fixed function's two-sided lighting leaves each vertex's back
+/// colour as its last four values; a vertex shader's gl_BackColor and
+/// gl_BackSecondaryColor are where `back` says.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extras {
     pub planes: u8,
     pub distances: Vec<[f32; MAX_CLIP_PLANES]>,
     pub edges: Vec<bool>,
     pub two_side: bool,
+    /// With `two_side`: the (front, back) offsets of four values each a
+    /// back-facing polygon copies back over front. Empty: the last four
+    /// over the first four (the fixed function's layout).
+    pub back: Vec<(usize, usize)>,
 }
 
 impl Extras {
+    /// The (front, back) colour offsets of vertices of `n` values, when
+    /// back faces take their back colours.
+    pub fn back_colours(&self, n: usize) -> Vec<(usize, usize)> {
+        if !self.two_side {
+            return Vec::new();
+        }
+        if self.back.is_empty() {
+            return if n >= 8 { vec![(0, n - 4)] } else { Vec::new() };
+        }
+        self.back.iter().copied().filter(|&(front, back)| front + 4 <= n && back + 4 <= n).collect()
+    }
+
     pub fn edge(&self, i: usize) -> bool {
         self.edges.get(i).copied().unwrap_or(true)
     }
@@ -367,21 +384,23 @@ impl Context {
             }
         }
         let cull = self.is_enabled(GL_CULL_FACE);
-        // Two-sided lighting: the back colour (the last four values)
-        // is flat where the colour is.
+        // Two-sided lighting: a back colour is flat where its front
+        // colour is.
+        let swaps = transformed.first().map_or(Vec::new(), |v| extras.back_colours(v.values.len()));
         let back_flat: Vec<bool>;
-        let flat = match transformed.first().filter(|_| extras.two_side) {
-            Some(v) if v.values.len() >= 8 => {
-                let at = v.values.len() - 4;
+        let flat = match transformed.first().filter(|_| !swaps.is_empty()) {
+            Some(v) => {
                 let mut f = flat.to_vec();
-                f.resize(v.values.len(), false);
-                for i in 0..4 {
-                    f[at + i] = flat.get(i).copied().unwrap_or(false);
+                f.resize(f.len().max(v.values.len()), false);
+                for &(front, back) in &swaps {
+                    for i in 0..4 {
+                        f[back + i] = f[front + i];
+                    }
                 }
                 back_flat = f;
                 &back_flat[..]
             }
-            _ => flat,
+            None => flat,
         };
         let units = self.polygon_offset.1 / DEPTH_RESOLUTION;
         for (polygon, provoking) in &prims.polygons {
@@ -408,12 +427,12 @@ impl Context {
                     continue;
                 }
             }
-            if extras.two_side && !front {
+            if !front {
                 for v in clipped.iter_mut() {
-                    let n = v.values.len();
-                    if n >= 8 {
-                        let back: [f32; 4] = core::array::from_fn(|i| v.values[n - 4 + i]);
-                        v.values[..4].copy_from_slice(&back);
+                    for &(to, from) in &swaps {
+                        if from + 4 <= v.values.len() && to + 4 <= v.values.len() {
+                            v.values.copy_within(from..from + 4, to);
+                        }
                     }
                 }
             }

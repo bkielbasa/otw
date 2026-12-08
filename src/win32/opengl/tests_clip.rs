@@ -639,3 +639,232 @@ fn two_sided_lighting_turns_the_back_faces_normal_around() {
     light(&mut c, false);
     assert_eq!(color_at(&c, 4, 4), [0, 0, 0]);
 }
+
+// ── #222: gl_BackColor and GL_VERTEX_PROGRAM_TWO_SIDE ────────────────
+
+/// A program of a vertex shader alone (the fixed function colours).
+fn use_vertex_program(c: &mut Context, vs: &str) {
+    let mut s = ShaderObject { kind: GL_VERTEX_SHADER, source: vs.to_string(), ..ShaderObject::default() };
+    s.compile();
+    assert!(s.status, "{}", s.log);
+    let mut p = ProgramObject::default();
+    p.link(&[(s.stage(), s.compiled.clone())]);
+    assert!(p.status, "{}", p.log);
+    c.objects.next_shader += 1;
+    let name = c.objects.next_shader;
+    c.objects.programs.insert(name, p);
+    c.program = name;
+}
+
+const FRONT_GREEN_BACK_RED: &str = "void main() { gl_Position = ftransform(); gl_FrontColor = vec4(0.0, 1.0, 0.0, 1.0); gl_BackColor = vec4(1.0, 0.0, 0.0, 1.0); }";
+const FRAGMENT_COLOUR: &str = "void main() { gl_FragColor = gl_Color; }";
+
+#[test]
+fn a_back_facing_polygon_takes_the_vertex_shaders_back_colour() {
+    for mode in [GL_FILL, GL_LINE] {
+        for front in [true, false] {
+            let mut c = context(8, 8);
+            use_program(&mut c, FRONT_GREEN_BACK_RED, FRAGMENT_COLOUR);
+            c.command(Cmd::Enable(GL_VERTEX_PROGRAM_TWO_SIDE, true));
+            c.command(Cmd::PolygonMode(GL_FRONT_AND_BACK, mode));
+            facing_quad(&mut c, front);
+            let want = if front { [0, 255, 0] } else { [255, 0, 0] };
+            let (x, y) = if mode == GL_LINE { (3, 1) } else { (4, 4) };
+            assert_eq!(color_at(&c, x, y), want, "mode {mode:x}, front {front}");
+        }
+    }
+}
+
+#[test]
+fn without_vertex_program_two_side_both_faces_take_the_front_colour() {
+    for front in [true, false] {
+        let mut c = context(8, 8);
+        use_program(&mut c, FRONT_GREEN_BACK_RED, FRAGMENT_COLOUR);
+        facing_quad(&mut c, front);
+        assert_eq!(color_at(&c, 4, 4), [0, 255, 0], "front {front}");
+    }
+}
+
+#[test]
+fn two_sided_lighting_alone_does_not_choose_a_shaders_back_colour() {
+    // GL_LIGHT_MODEL_TWO_SIDE is the fixed function's: with a vertex
+    // shader GL_VERTEX_PROGRAM_TWO_SIDE decides.
+    let mut c = context(8, 8);
+    two_sided(&mut c, true);
+    use_program(&mut c, FRONT_GREEN_BACK_RED, FRAGMENT_COLOUR);
+    facing_quad(&mut c, false);
+    assert_eq!(color_at(&c, 4, 4), [0, 255, 0]);
+}
+
+#[test]
+fn a_back_facing_polygon_takes_the_back_secondary_colour() {
+    let vs = "void main() { gl_Position = ftransform(); gl_FrontColor = vec4(0.0); gl_BackColor = vec4(0.0); \
+              gl_FrontSecondaryColor = vec4(0.0, 0.0, 1.0, 1.0); gl_BackSecondaryColor = vec4(1.0, 1.0, 0.0, 1.0); }";
+    for front in [true, false] {
+        let mut c = context(8, 8);
+        use_program(&mut c, vs, "void main() { gl_FragColor = vec4(gl_Color.rgb + gl_SecondaryColor.rgb, 1.0); }");
+        c.command(Cmd::Enable(GL_VERTEX_PROGRAM_TWO_SIDE, true));
+        facing_quad(&mut c, front);
+        let want = if front { [0, 0, 255] } else { [255, 255, 0] };
+        assert_eq!(color_at(&c, 4, 4), want, "front {front}");
+    }
+}
+
+#[test]
+fn the_back_colour_reaches_the_fixed_functions_fragments() {
+    // A vertex shader with no fragment shader: the fixed function's
+    // colour is gl_BackColor on a back face.
+    for front in [true, false] {
+        let mut c = context(8, 8);
+        use_vertex_program(&mut c, FRONT_GREEN_BACK_RED);
+        c.command(Cmd::Enable(GL_VERTEX_PROGRAM_TWO_SIDE, true));
+        facing_quad(&mut c, front);
+        let want = if front { [0, 255, 0] } else { [255, 0, 0] };
+        assert_eq!(color_at(&c, 4, 4), want, "front {front}");
+    }
+}
+
+#[test]
+fn back_colours_are_interpolated_per_vertex() {
+    // gl_BackColor from gl_Color: a back face red on its left corners
+    // and blue on its right shades from one to the other.
+    let vs = "void main() { gl_Position = ftransform(); gl_FrontColor = vec4(0.0, 1.0, 0.0, 1.0); gl_BackColor = gl_Color; }";
+    let mut c = context(8, 8);
+    use_program(&mut c, vs, FRAGMENT_COLOUR);
+    c.command(Cmd::Enable(GL_VERTEX_PROGRAM_TWO_SIDE, true));
+    c.command(Cmd::Begin(GL_QUADS));
+    // Clockwise: a back face.
+    for (x, y) in [(0.0, 0.0), (0.0, 8.0), (8.0, 8.0), (8.0, 0.0)] {
+        c.command(Cmd::Color(if x == 0.0 { [1.0, 0.0, 0.0, 1.0] } else { [0.0, 0.0, 1.0, 1.0] }));
+        c.command(Cmd::Vertex([x, y, 0.0, 1.0]));
+    }
+    c.command(Cmd::End);
+    let (left, right) = (color_at(&c, 0, 4), color_at(&c, 7, 4));
+    assert!(left[0] > 200 && left[2] < 55 && left[1] == 0, "{left:?}");
+    assert!(right[2] > 200 && right[0] < 55 && right[1] == 0, "{right:?}");
+}
+
+#[test]
+fn back_colours_offsets_follow_the_values_they_are_given() {
+    let extras = |two_side: bool, back: Vec<(usize, usize)>| Extras { two_side, back, ..Extras::default() };
+    // The fixed function's: the last four over the first four.
+    assert_eq!(extras(true, Vec::new()).back_colours(12), vec![(0, 8)]);
+    assert_eq!(extras(true, Vec::new()).back_colours(4), vec![]);
+    // A shader's, where its outputs are; ones past the values left out.
+    assert_eq!(extras(true, vec![(4, 12), (8, 16)]).back_colours(16), vec![(4, 12)]);
+    assert_eq!(extras(false, vec![(4, 12)]).back_colours(16), vec![]);
+}
+
+// ── #224: glGetMaterial and the light model through glGet ───────────
+
+#[test]
+fn a_material_read_back_is_the_one_drawn_with() {
+    let mut c = context(8, 8);
+    c.command(Cmd::Material(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, [0.1, 0.2, 0.3, 0.4]));
+    c.command(Cmd::Material(GL_BACK, GL_SHININESS, [12.0, 0.0, 0.0, 0.0]));
+    for face in [GL_FRONT, GL_BACK] {
+        assert_eq!(c.material_values(face, GL_AMBIENT), Some(vec![0.1, 0.2, 0.3, 0.4]));
+        assert_eq!(c.material_values(face, GL_DIFFUSE), Some(vec![0.1, 0.2, 0.3, 0.4]));
+    }
+    assert_eq!(c.material_values(GL_FRONT, GL_SHININESS), Some(vec![0.0]));
+    assert_eq!(c.material_values(GL_BACK, GL_SHININESS), Some(vec![12.0]));
+    assert_eq!(c.material_values(GL_FRONT_AND_BACK, GL_AMBIENT), None);
+    assert_eq!(c.material_values(GL_FRONT, GL_AMBIENT_AND_DIFFUSE), None);
+}
+
+type Mem = crate::win32::nt6::testing::Sparse;
+
+#[test]
+fn materials_and_the_light_model_read_back_through_the_api() {
+    use crate::win32::GuestMemory;
+    let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+    let thread = memory.current_thread();
+    super::api::make_current(&ctx, thread, context(8, 8));
+    let call = |memory: &mut Mem, name: &str, args: &[u64]| super::api::call(&ctx, memory, name, args, true).map_or(0, |o| u64::from(o.value));
+    let (input, out) = (0x0060_0000u32, 0x0060_1000u32);
+    let floats = |memory: &mut Mem, n: u32| -> Vec<f32> { (0..n).map(|i| f32::from_bits(memory.read_u32(out + i * 4).unwrap())).collect() };
+    let ints = |memory: &mut Mem, n: u32| -> Vec<i32> { (0..n).map(|i| memory.read_u32(out + i * 4).unwrap() as i32).collect() };
+    let write = |memory: &mut Mem, v: &[f32]| {
+        let bytes: Vec<u8> = v.iter().flat_map(|f| f.to_le_bytes()).collect();
+        memory.write_bytes(input, &bytes).unwrap();
+    };
+    let material = |memory: &mut Mem, name: &str, face: u32, pname: u32| {
+        memory.write_bytes(out, &[0xAB; 16]).unwrap();
+        call(memory, name, &[u64::from(face), u64::from(pname), u64::from(out)]);
+    };
+    let state = |memory: &mut Mem, name: &str, pname: u32| {
+        memory.write_bytes(out, &[0xAB; 16]).unwrap();
+        call(memory, name, &[u64::from(pname), u64::from(out)]);
+    };
+    // Defaults: the front and back materials alike.
+    for face in [GL_FRONT, GL_BACK] {
+        material(&mut memory, "glGetMaterialfv", face, GL_AMBIENT);
+        assert_eq!(floats(&mut memory, 4), [0.2, 0.2, 0.2, 1.0]);
+        material(&mut memory, "glGetMaterialfv", face, GL_DIFFUSE);
+        assert_eq!(floats(&mut memory, 4), [0.8, 0.8, 0.8, 1.0]);
+        material(&mut memory, "glGetMaterialfv", face, GL_COLOR_INDEXES);
+        assert_eq!(floats(&mut memory, 3), [0.0, 1.0, 1.0]);
+    }
+    // Set one face: the other keeps its own.
+    write(&mut memory, &[1.0, 0.0, 0.5, 1.0]);
+    call(&mut memory, "glMaterialfv", &[u64::from(GL_BACK), u64::from(GL_EMISSION), u64::from(input)]);
+    call(&mut memory, "glMateriali", &[u64::from(GL_FRONT), u64::from(GL_SHININESS), 40]);
+    write(&mut memory, &[0.0, 0.0, 1.0, 1.0]);
+    call(&mut memory, "glMaterialfv", &[u64::from(GL_FRONT_AND_BACK), u64::from(GL_SPECULAR), u64::from(input)]);
+    write(&mut memory, &[3.0, 7.0, 9.0]);
+    call(&mut memory, "glMaterialfv", &[u64::from(GL_FRONT), u64::from(GL_COLOR_INDEXES), u64::from(input)]);
+    material(&mut memory, "glGetMaterialfv", GL_BACK, GL_EMISSION);
+    assert_eq!(floats(&mut memory, 4), [1.0, 0.0, 0.5, 1.0]);
+    material(&mut memory, "glGetMaterialfv", GL_FRONT, GL_EMISSION);
+    assert_eq!(floats(&mut memory, 4), [0.0, 0.0, 0.0, 1.0]);
+    material(&mut memory, "glGetMaterialfv", GL_FRONT, GL_SHININESS);
+    assert_eq!(floats(&mut memory, 1), [40.0]);
+    material(&mut memory, "glGetMaterialfv", GL_BACK, GL_SHININESS);
+    assert_eq!(floats(&mut memory, 1), [0.0]);
+    for face in [GL_FRONT, GL_BACK] {
+        material(&mut memory, "glGetMaterialfv", face, GL_SPECULAR);
+        assert_eq!(floats(&mut memory, 4), [0.0, 0.0, 1.0, 1.0]);
+    }
+    material(&mut memory, "glGetMaterialfv", GL_FRONT, GL_COLOR_INDEXES);
+    assert_eq!(floats(&mut memory, 3), [3.0, 7.0, 9.0]);
+    // As integers: colours over the whole range, the rest rounded.
+    material(&mut memory, "glGetMaterialiv", GL_BACK, GL_EMISSION);
+    assert_eq!(ints(&mut memory, 4), [i32::MAX, 0, 1_073_741_824, i32::MAX]);
+    material(&mut memory, "glGetMaterialiv", GL_FRONT, GL_SHININESS);
+    assert_eq!(ints(&mut memory, 1), [40]);
+    material(&mut memory, "glGetMaterialiv", GL_FRONT, GL_COLOR_INDEXES);
+    assert_eq!(ints(&mut memory, 3), [3, 7, 9]);
+    assert_eq!(call(&mut memory, "glGetError", &[]), 0);
+    // Both faces at once, or a parameter one can only set:
+    // GL_INVALID_ENUM, nothing written.
+    for (face, pname) in [(GL_FRONT_AND_BACK, GL_AMBIENT), (GL_FRONT, GL_AMBIENT_AND_DIFFUSE), (GL_FRONT, GL_POSITION)] {
+        material(&mut memory, "glGetMaterialfv", face, pname);
+        assert_eq!(call(&mut memory, "glGetError", &[]), u64::from(GL_INVALID_ENUM), "{face:x} {pname:x}");
+        assert_eq!(memory.read_u32(out), Some(0xABAB_ABAB));
+    }
+    // GL_LIGHT_MODEL_TWO_SIDE.
+    state(&mut memory, "glGetBooleanv", GL_LIGHT_MODEL_TWO_SIDE);
+    assert_eq!(memory.read_bytes(out, 1).unwrap(), [0]);
+    call(&mut memory, "glLightModeli", &[u64::from(GL_LIGHT_MODEL_TWO_SIDE), 1]);
+    state(&mut memory, "glGetBooleanv", GL_LIGHT_MODEL_TWO_SIDE);
+    assert_eq!(memory.read_bytes(out, 1).unwrap(), [1]);
+    state(&mut memory, "glGetIntegerv", GL_LIGHT_MODEL_TWO_SIDE);
+    assert_eq!(ints(&mut memory, 1), [1]);
+    // GL_LIGHT_MODEL_AMBIENT: floats as set, integers over the range.
+    state(&mut memory, "glGetFloatv", GL_LIGHT_MODEL_AMBIENT);
+    assert_eq!(floats(&mut memory, 4), [0.2, 0.2, 0.2, 1.0]);
+    write(&mut memory, &[0.5, 0.0, 1.0, 1.0]);
+    call(&mut memory, "glLightModelfv", &[u64::from(GL_LIGHT_MODEL_AMBIENT), u64::from(input)]);
+    state(&mut memory, "glGetFloatv", GL_LIGHT_MODEL_AMBIENT);
+    assert_eq!(floats(&mut memory, 4), [0.5, 0.0, 1.0, 1.0]);
+    state(&mut memory, "glGetIntegerv", GL_LIGHT_MODEL_AMBIENT);
+    assert_eq!(ints(&mut memory, 4), [1_073_741_824, 0, i32::MAX, i32::MAX]);
+    // GL_VERTEX_PROGRAM_TWO_SIDE is a capability.
+    state(&mut memory, "glGetBooleanv", GL_VERTEX_PROGRAM_TWO_SIDE);
+    assert_eq!(memory.read_bytes(out, 1).unwrap(), [0]);
+    call(&mut memory, "glEnable", &[u64::from(GL_VERTEX_PROGRAM_TWO_SIDE)]);
+    state(&mut memory, "glGetBooleanv", GL_VERTEX_PROGRAM_TWO_SIDE);
+    assert_eq!(memory.read_bytes(out, 1).unwrap(), [1]);
+    assert_eq!(call(&mut memory, "glIsEnabled", &[u64::from(GL_VERTEX_PROGRAM_TWO_SIDE)]), 1);
+    assert_eq!(call(&mut memory, "glGetError", &[]), 0);
+}

@@ -376,7 +376,8 @@ impl Context {
                 let point_size = vs.outputs.iter().find(|o| o.name == "gl_PointSize").map(|o| o.reg as usize);
                 let clip_distance = vs.outputs.iter().find(|o| o.name == "gl_ClipDistance").map(|o| o.reg as usize);
                 let clip_vertex = vs.outputs.iter().find(|o| o.name == "gl_ClipVertex").map(|o| o.reg as usize);
-                let program_size = self.is_enabled(0x8642);
+                let program_size = self.is_enabled(GL_VERTEX_PROGRAM_POINT_SIZE);
+                let two_side = self.is_enabled(GL_VERTEX_PROGRAM_TWO_SIDE);
                 for o in &vs.outputs {
                     for r in o.reg..o.reg + o.ty.regs() {
                         let at = r as usize * 4;
@@ -421,6 +422,11 @@ impl Context {
                             values.push(fog);
                             for unit in 1..UNITS {
                                 values.extend_from_slice(&tex(unit));
+                            }
+                            // GL_VERTEX_PROGRAM_TWO_SIDE: gl_BackColor
+                            // last, as the fixed function's back colour.
+                            if two_side {
+                                values.extend_from_slice(&find("gl_BackColor").map_or(color, |r| floats(inv.outputs[r])));
                             }
                         }
                         sizes.push(match (point_size, program_size) {
@@ -510,10 +516,9 @@ impl Context {
         let program = fragment.map(Box::new);
         let fixed: Vec<GlVertex> = vertices.iter().map(|v| v.fixed).collect();
         let mut extras = self.fixed_extras(&fixed);
-        if linked.vertex.is_some() {
+        if let Some(vs) = &linked.vertex {
             extras.distances = distances;
-            // The shader's values: no back colour among them.
-            extras.two_side = false;
+            (extras.two_side, extras.back) = program_back_colours(vs, linked.fragment.is_some(), self.is_enabled(GL_VERTEX_PROGRAM_TWO_SIDE));
         }
         self.begin_pass(mode, transformed, sizes, setup, program, extras)
     }
@@ -706,6 +711,28 @@ fn vertex_input(v: &ShadedVertex, source: VertexSource) -> [u32; 4] {
         VertexSource::InstanceId => [v.instance; 4],
         VertexSource::Zero => [0; 4],
     }
+}
+
+/// GL_VERTEX_PROGRAM_TWO_SIDE (`two_side`) for a vertex shader's
+/// values (`clip::Extras`): whether back-facing polygons take back
+/// colours, and where they are. Into a fragment shader every output
+/// goes at its register, so gl_BackColor's over gl_FrontColor's and
+/// gl_BackSecondaryColor's over gl_FrontSecondaryColor's, for the ones
+/// the shader writes; into the fixed function its back colour last
+/// (the fixed function's own layout).
+fn program_back_colours(vs: &StageCode, fragment_shader: bool, two_side: bool) -> (bool, Vec<(usize, usize)>) {
+    if !two_side {
+        return (false, Vec::new());
+    }
+    if !fragment_shader {
+        return (true, Vec::new());
+    }
+    let find = |name: &str| vs.outputs.iter().find(|o| o.name == name).map(|o| o.reg as usize * 4);
+    let pairs: Vec<(usize, usize)> = [("gl_FrontColor", "gl_BackColor"), ("gl_FrontSecondaryColor", "gl_BackSecondaryColor")]
+        .iter()
+        .filter_map(|(front, back)| Some((find(front)?, find(back)?)))
+        .collect();
+    (!pairs.is_empty(), pairs)
 }
 
 /// Where each fragment shader input comes from: the vertex shader's
