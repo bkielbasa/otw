@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Playing the rest of an EMF: brushes that pick their colours when they paint, raster operations as truth tables, and fonts the program brought](2026-12-08-gdi-brushes-colour-late.md) (#187, #188)
 - [A wireframe quad with a diagonal: drawing polygons whole for edge flags and clip planes, and four samples a pixel](2026-12-08-a-quad-with-a-diagonal.md) (#196, #197, #198, #199)
 - [Asleep with the lock held: VLC's 1080p from 11 to 30 frames a second](2026-12-08-asleep-with-the-lock-held.md) (#176)
 - [Three release asserts before the first window: a CPU with no features, a stack 256 bytes short, and a view that went to the wrong module](2026-12-08-three-asserts-before-the-first-window.md) (#172, #194)
