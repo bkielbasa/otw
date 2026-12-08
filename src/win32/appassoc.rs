@@ -260,10 +260,8 @@ mod tests {
     use crate::win32::{nt6::testing::Sparse, registry};
 
     fn drive(tag: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("otw-appassoc-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive(&format!("appassoc-{tag}")).kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         root
     }
 

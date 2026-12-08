@@ -780,10 +780,8 @@ mod tests {
     /// A 32-bit process of its own (a parent), that starts programs as
     /// `program`, on a drive with `C:\CHILD.EXE`.
     fn parent(program: Program) -> (ApiContext, Sparse) {
-        let root = std::env::temp_dir().join(format!("otw-spawn-{}-{:?}", std::process::id(), std::thread::current().id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::win32::crt::TestDir::drive(&format!("spawn-{:?}", std::thread::current().id())).kept();
         std::fs::write(root.join("CHILD.EXE"), b"MZ").unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root));
         let ctx = ApiContext::default();
         let pid = kobj::with(|k| k.new_pid(0, false));
         let launcher: Rc<dyn Launcher> = Rc::new(Programs(program));
@@ -844,7 +842,7 @@ mod tests {
 
     #[test]
     fn a_child_that_inherits_has_its_parents_open_files_by_number() {
-        let dir = std::env::temp_dir().join(format!("otw-spawn-files-{}", std::process::id()));
+        let dir = crate::win32::crt::TestDir::new("spawn-files").kept();
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("bundle.exe");
         std::fs::write(&path, b"MZ the bundle").unwrap();
@@ -1342,11 +1340,10 @@ mod tests {
     /// found) the 32-bit stub; other built-in programs stay 32-bit.
     #[test]
     fn regsvr32_is_as_wide_as_its_dll() {
-        let root = std::env::temp_dir().join(format!("otw-regsvr32-width-{}", std::process::id()));
+        let root = crate::win32::crt::TestDir::drive("regsvr32-width").kept();
         std::fs::create_dir_all(root.join("App")).unwrap();
         std::fs::write(root.join("App/WIDE.DLL"), stub_program_x64_for("OTW_Nothing", 2)).unwrap();
         std::fs::write(root.join("App/NARROW.DLL"), stub_program("OTW_Nothing")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let x64 = stub_program_x64_for("OTW_RegSvr32", 2);
         assert_eq!(headers_are_64bit(&x64), Some(true));
         assert_eq!(&x64[0x44..0x46], &0x8664u16.to_le_bytes());

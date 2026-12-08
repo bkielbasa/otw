@@ -227,10 +227,8 @@ mod tests {
 
     #[test]
     fn the_format_is_kept_as_region_settings() {
-        let root = std::env::temp_dir().join(format!("otw-clockfmt-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("clockfmt").kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let hkcu = "HKEY_USERS\\S-1-5-21-1-2-3-1001";
         assert_eq!(ClockFormat::load(hkcu), ClockFormat::default());
         assert_eq!(user_locale_value(hkcu, 0x1003), None);

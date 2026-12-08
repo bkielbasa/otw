@@ -1156,7 +1156,7 @@ mod tests {
         // #167: on macOS none of the folders looked in exist, and every
         // program's text was drawn with no font (blank dialogs).
         let own = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts");
-        let scratch = std::env::temp_dir().join(format!("otw-no-fonts-{}", std::process::id()));
+        let scratch = crate::win32::crt::TestDir::new("no-fonts").kept();
         let empty = scratch.join("empty");
         std::fs::create_dir_all(&empty).unwrap();
         let dirs = [scratch.join("missing"), empty.clone()];

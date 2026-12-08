@@ -664,12 +664,10 @@ mod tests {
     fn the_find_functions_list_a_folder() {
         // MinGW-w64's opendir/readdir (VLC's plugin scan): _wfindfirst,
         // _wfindnext until -1, _findclose.
-        let drive = std::env::temp_dir().join(format!("otw-msvcrt-find-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&drive);
+        let drive = crate::win32::crt::TestDir::drive("msvcrt-find").kept();
         std::fs::create_dir_all(drive.join("plugins/gui")).unwrap();
         std::fs::write(drive.join("plugins/libone_plugin.dll"), b"12345").unwrap();
         let ctx = ApiContext::default();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(drive.clone()));
         use crate::win32::security::{Sid, Token};
         ctx.shared.borrow_mut().token = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", false);
         ctx.shared.borrow_mut().x64 = true;
@@ -703,12 +701,10 @@ mod tests {
         // VLC checks its configuration file with MinGW's stat, msvcrt's
         // _stat64 (64-bit times and size): found, its size at 24; missing,
         // -1. (It said "configuration file is read-only" without it.)
-        let drive = std::env::temp_dir().join(format!("otw-msvcrt-stat-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&drive);
+        let drive = crate::win32::crt::TestDir::drive("msvcrt-stat").kept();
         std::fs::create_dir_all(&drive).unwrap();
         std::fs::write(drive.join("vlcrc"), b"[core]\n").unwrap();
         let ctx = ApiContext::default();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(drive.clone()));
         use crate::win32::security::{Sid, Token};
         ctx.shared.borrow_mut().token = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", false);
         let mut m = Sparse::default();

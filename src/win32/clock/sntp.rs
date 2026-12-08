@@ -343,10 +343,8 @@ mod tests {
 
     #[test]
     fn the_setting_is_windows_times() {
-        let root = std::env::temp_dir().join(format!("otw-sntp-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("sntp").kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         assert!(enabled(), "on until turned off");
         assert_eq!(server(), DEFAULT_SERVER);
         set_enabled(false);

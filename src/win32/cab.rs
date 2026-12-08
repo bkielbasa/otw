@@ -704,7 +704,7 @@ mod tests {
             return;
         };
         let set = CabSet::open(Path::new(&cab)).unwrap();
-        let out = std::env::temp_dir().join(format!("otw-cab-{}", std::process::id()));
+        let out = crate::win32::crt::TestDir::new("cab").kept();
         let names = set.extract(&out, None).unwrap();
         for name in names {
             let ours = std::fs::read(out.join(&name)).unwrap();

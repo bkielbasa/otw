@@ -44,6 +44,83 @@ pub fn drive_root() -> PathBuf {
     home.join(".otw").join("C")
 }
 
+/// A folder of a unit test's own, `$TMPDIR/otw-NAME-PID`, made empty and
+/// removed when the guard is dropped: when the test ends, passed or failed
+/// (a failing assertion unwinds through it). A run of the unit tests leaves
+/// nothing behind (#190).
+#[cfg(test)]
+pub(crate) struct TestDir {
+    path: PathBuf,
+    /// It is the test thread's drive C: (`TEST_DRIVE`) until dropped.
+    drive: bool,
+}
+
+#[cfg(test)]
+impl TestDir {
+    /// `$TMPDIR/otw-NAME-PID`, empty.
+    pub(crate) fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("otw-{name}-{}", std::process::id()));
+        // One left by a killed run of a process with the same id.
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap_or_else(|e| panic!("make {}: {e}", path.display()));
+        Self { path, drive: false }
+    }
+
+    /// The same, as the test thread's drive C: until dropped.
+    pub(crate) fn drive(name: &str) -> Self {
+        let mut dir = Self::new(name);
+        TEST_DRIVE.with(|d| *d.borrow_mut() = Some(dir.path.clone()));
+        dir.drive = true;
+        dir
+    }
+
+    /// Keep it until the test ends, and its path. For helpers that make a
+    /// test's folder but return something else: the guard goes to the test's
+    /// thread (libtest runs each test on a thread of its own) and is dropped
+    /// with it, as the test ends, passed or failed.
+    pub(crate) fn kept(self) -> PathBuf {
+        thread_local! {
+            static KEPT: std::cell::RefCell<Vec<TestDir>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        let path = self.path.clone();
+        KEPT.with(|kept| kept.borrow_mut().push(self));
+        path
+    }
+}
+
+#[cfg(test)]
+impl ::core::ops::Deref for TestDir {
+    type Target = std::path::Path;
+
+    fn deref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+#[cfg(test)]
+impl AsRef<std::path::Path> for TestDir {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        if self.drive {
+            // `try_with`: a kept one is dropped as the thread ends, when
+            // TEST_DRIVE may be gone already.
+            let _ = TEST_DRIVE.try_with(|d| {
+                let mut d = d.borrow_mut();
+                if d.as_ref() == Some(&self.path) {
+                    *d = None;
+                }
+            });
+        }
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
 /// The unit-test process's drive C: `$TMPDIR/otw-lib-tests-PID`, made
 /// empty on first use and removed as the process exits.
 #[cfg(test)]
@@ -1692,6 +1769,42 @@ mod access_tests {
         if let Some(home) = std::env::var_os("HOME") {
             assert!(!drive.starts_with(PathBuf::from(home).join(".otw")));
         }
+    }
+
+    #[test]
+    fn a_tests_folder_goes_when_the_test_ends_passed_or_failed() {
+        // #190: passed.
+        let dir = TestDir::drive("testdir-passed");
+        let path = dir.to_path_buf();
+        assert!(path.is_dir());
+        assert_eq!(drive_root(), path);
+        drop(dir);
+        assert!(!path.exists());
+        assert_ne!(drive_root(), path, "no longer drive C:");
+        // Failed: the panic unwinds through the guard.
+        let failed = ::std::panic::catch_unwind(|| {
+            let dir = TestDir::new("testdir-failed");
+            std::fs::write(dir.join("file"), b"x").unwrap();
+            panic!("a failing assertion");
+        });
+        assert!(failed.is_err());
+        assert!(!std::env::temp_dir().join(format!("otw-testdir-failed-{}", std::process::id())).exists());
+    }
+
+    #[test]
+    fn a_kept_folder_goes_with_the_tests_thread() {
+        // #190: a helper's folder lives as long as the test's thread
+        // (libtest runs each test on one of its own), pass or fail.
+        let passed = ::std::thread::spawn(|| TestDir::drive("testdir-kept").kept()).join().unwrap();
+        assert!(!passed.exists());
+        let failed = ::std::thread::spawn(|| {
+            let path = TestDir::new("testdir-kept-failed").kept();
+            assert!(path.is_dir());
+            panic!("a failing assertion");
+        })
+        .join();
+        assert!(failed.is_err());
+        assert!(!std::env::temp_dir().join(format!("otw-testdir-kept-failed-{}", std::process::id())).exists());
     }
 
     fn alice() -> Token {

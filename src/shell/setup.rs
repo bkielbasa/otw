@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn install_creates_folders_shortcuts_and_associations_once() {
-        let root = std::env::temp_dir().join(format!("otw-setup-{}", std::process::id()));
+        let root = crate::win32::crt::TestDir::new("setup").kept();
         let source = root.join("source");
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&source).unwrap();

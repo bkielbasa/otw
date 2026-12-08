@@ -178,11 +178,9 @@ mod tests {
     use super::*;
 
     fn drive(tag: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("otw-explorer-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive(&format!("explorer-{tag}")).kept();
         std::fs::create_dir_all(root.join("WINDOWS").join("SYSTEM")).unwrap();
         std::fs::write(root.join("WINDOWS").join("WIN.INI"), b"[windows]\r\n").unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         root
     }
 

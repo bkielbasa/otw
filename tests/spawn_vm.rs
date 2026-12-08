@@ -11,6 +11,9 @@ use otw_vm::{
     win32::SharedState,
 };
 
+#[path = "common/drive.rs"]
+mod drive;
+
 const SPAWN_EXE: &[u8] = include_bytes!("../binaries/guests/SPAWN.EXE");
 
 /// Run `C:\OTW\SPAWN.EXE` with `command_line` to its end: its exit code.
@@ -23,11 +26,10 @@ fn run(command_line: &str) -> u32 {
 
 #[test]
 fn programs_started_run_alongside_the_one_that_started_them() {
-    let drive = std::env::temp_dir().join(format!("otw-spawn-vm-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    // The process's own drive C: (OTW_DRIVE_C), removed as it exits.
+    let drive = drive::own("spawn-vm");
     fs::create_dir_all(drive.join("OTW")).unwrap();
     fs::write(drive.join("OTW/SPAWN.EXE"), SPAWN_EXE).unwrap();
-    std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
 
     // The parent reads "hello from the child\r\n" (22 bytes) from the pipe
@@ -47,8 +49,9 @@ fn programs_started_run_alongside_the_one_that_started_them() {
 /// `otw-vm --run C:\OTW\SPAWN.EXE r` with `input` as OTW_INPUT: how long
 /// the run took and what it printed.
 fn headless(tag: &str, input: Option<&str>) -> (std::time::Duration, String) {
-    let drive = std::env::temp_dir().join(format!("otw-spawn-headless-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    // A drive of its own, inside the process's (removed with it as the
+    // process exits, whether or not this test passes).
+    let drive = drive::own("spawn-vm").join(format!("headless-{tag}"));
     fs::create_dir_all(drive.join("OTW")).unwrap();
     fs::write(drive.join("OTW/SPAWN.EXE"), SPAWN_EXE).unwrap();
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"));

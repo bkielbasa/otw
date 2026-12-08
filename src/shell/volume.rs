@@ -519,7 +519,7 @@ mod tests {
     use super::*;
 
     fn temp_volume(tag: &str) -> (Volume, PathBuf) {
-        let root = std::env::temp_dir().join(format!("otw-volume-{tag}-{}", std::process::id()));
+        let root = crate::win32::crt::TestDir::new(&format!("volume-{tag}")).kept();
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         (Volume::Host(root.clone()), root)

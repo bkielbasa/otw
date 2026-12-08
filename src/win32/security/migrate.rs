@@ -183,8 +183,7 @@ mod tests {
 
     #[test]
     fn merging_moves_everything_and_loses_nothing() {
-        let root = std::env::temp_dir().join(format!("otw-migrate-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::new("migrate").kept();
         let (from, to) = (root.join("old"), root.join("new"));
         std::fs::create_dir_all(from.join("Programs/Accessories")).unwrap();
         std::fs::create_dir_all(to.join("programs")).unwrap();
@@ -214,8 +213,7 @@ mod tests {
 
     #[test]
     fn copies_of_shared_files_are_dropped_others_stay() {
-        let root = std::env::temp_dir().join(format!("otw-migrate-shared-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::new("migrate-shared").kept();
         let (old, public) = (root.join("old"), root.join("public"));
         std::fs::create_dir_all(old.join("App Center.lnk.d")).unwrap();
         std::fs::create_dir_all(&public).unwrap();

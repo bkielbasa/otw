@@ -999,8 +999,7 @@ mod tests {
     }
 
     fn setup(tag: &str) -> Setup {
-        let root = std::env::temp_dir().join(format!("otw-updates-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::new(&format!("updates-{tag}")).kept();
         let volume = Volume::Host(root.clone());
         let folder = parse_path(APP_CENTER_DIR);
         volume.create_dir(&parse_path("C:\\Program Files")).unwrap();

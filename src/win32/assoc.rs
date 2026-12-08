@@ -572,10 +572,8 @@ mod tests {
 
     /// A registry of the test's own, on a drive C: of its own.
     fn drive(tag: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("otw-assoc-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive(&format!("assoc-{tag}")).kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         root
     }
 

@@ -4021,11 +4021,9 @@ mod tests {
     /// A process on its own drive C: (empty but for `EXISTS.TXT` and the
     /// folder `DIR`).
     fn on_drive(name: &str) -> (ApiContext, Sparse) {
-        let root = std::env::temp_dir().join(format!("otw-ucrt-errno-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive(&format!("ucrt-errno-{name}")).kept();
         std::fs::create_dir_all(root.join("DIR")).unwrap();
         std::fs::write(root.join("EXISTS.TXT"), b"x").unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root));
         (ApiContext::default(), Sparse::default())
     }
 

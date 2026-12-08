@@ -710,8 +710,7 @@ mod tests {
 
     #[test]
     fn adding_needs_a_program_that_exists() {
-        let root = std::env::temp_dir().join(format!("otw-firewall-panel-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::new("firewall-panel").kept();
         std::fs::create_dir_all(root.join("C/APPS")).unwrap();
         std::fs::write(root.join("C/APPS/REAL.EXE"), b"MZ").unwrap();
         let volume = Volume::Host(root.join("C"));

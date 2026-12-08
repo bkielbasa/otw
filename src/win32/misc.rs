@@ -1282,10 +1282,8 @@ mod tests {
         // On Windows it is always there; a standard user may not make it,
         // but gets it all the same.
         use crate::win32::security::{Sid, Token};
-        let root = std::env::temp_dir().join(format!("otw-misc-known-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("misc-known").kept();
         std::fs::create_dir_all(&root).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().token = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
         let mut memory = Small(Default::default());

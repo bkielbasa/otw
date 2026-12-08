@@ -510,10 +510,8 @@ mod tests {
 
     #[test]
     fn the_zone_is_kept_in_the_registry_as_windows_keeps_it() {
-        let root = std::env::temp_dir().join(format!("otw-tz-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("tz").kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         assert_eq!(current().key, "UTC", "UTC until one is chosen");
         let tokyo = find("Tokyo Standard Time").unwrap();
         save(&tokyo);

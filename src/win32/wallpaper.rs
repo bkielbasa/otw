@@ -483,10 +483,8 @@ mod tests {
 
     #[test]
     fn a_users_background_is_kept_in_their_registry_key() {
-        let root = std::env::temp_dir().join(format!("otw-wallpaper-registry-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("wallpaper-registry").kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let hkcu = "HKEY_USERS\\S-1-5-21-1-2-3-1001";
         // Nothing kept: OTW's first background.
         assert_eq!(Wallpaper::load(hkcu), Wallpaper::default());

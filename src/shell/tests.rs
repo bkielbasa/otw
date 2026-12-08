@@ -21,8 +21,7 @@ impl Drop for Fixture {
 }
 
 fn fixture(tag: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!("otw-shell-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = crate::win32::crt::TestDir::new(&format!("shell-{tag}")).kept();
     let source = root.join("source");
     std::fs::create_dir_all(&source).unwrap();
     // The genuine programs when present (for their icons); the shell only

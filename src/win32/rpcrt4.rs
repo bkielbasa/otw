@@ -273,10 +273,8 @@ mod tests {
 
     #[test]
     fn registering_a_proxy_dll_writes_its_interfaces_and_class() {
-        let root = std::env::temp_dir().join(format!("otw-rpcrt4-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("rpcrt4").kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let mut m = Sparse::new(8);
         let list = proxy_files(&mut m);
         let proxy = read_proxy_files(&mut m, list, 0);

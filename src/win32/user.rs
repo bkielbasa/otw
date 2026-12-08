@@ -8360,13 +8360,11 @@ mod tests {
     fn programs_set_and_read_the_desktop_wallpaper() {
         use crate::kernel::pe::ImportName;
         use crate::win32::wallpaper::{self, Wallpaper};
-        let root = std::env::temp_dir().join(format!("otw-spi-wallpaper-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("spi-wallpaper").kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
         let picture = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/test-images/base420.jpg")).unwrap();
         std::fs::write(root.join("lake.jpg"), picture).unwrap();
         std::fs::write(root.join("notes.txt"), b"text").unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let ctx = ApiContext::default();
         let mut memory = Sparse(Default::default(), 1);
         let call = |memory: &mut Sparse, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName("SystemParametersInfoA".into()), args, 0).map(|o| o.value).unwrap();

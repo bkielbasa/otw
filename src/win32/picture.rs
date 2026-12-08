@@ -241,10 +241,9 @@ mod tests {
 
     #[test]
     fn a_bitmap_file_loads_as_a_picture_with_its_handle_and_size() {
-        let drive = std::env::temp_dir().join(format!("otw-picture-{}", std::process::id()));
+        let drive = crate::win32::crt::TestDir::drive("picture").kept();
         std::fs::create_dir_all(&drive).unwrap();
         std::fs::write(drive.join("wizard.bmp"), bmp()).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(drive.clone()));
         for ptr_size in [4, 8] {
             let ctx = ApiContext::default();
             ctx.shared.borrow_mut().x64 = ptr_size == 8;

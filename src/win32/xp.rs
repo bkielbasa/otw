@@ -574,7 +574,7 @@ mod tests {
     }
 
     fn archive(name: &str) -> (std::path::PathBuf, Vec<u8>) {
-        let path = std::env::temp_dir().join(format!("otw-{name}-{}.ja", std::process::id()));
+        let path = crate::win32::crt::TestDir::new(&format!("xp-{name}")).kept().join("omni.ja");
         let contents: Vec<u8> = (0..(3 << 20) + 123).map(|i: u32| (i * 31 % 251) as u8).collect();
         std::fs::write(&path, &contents).unwrap();
         (path, contents)
@@ -594,7 +594,6 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&first_memory.shared[0].1, &second_memory.shared[0].1), "the same pages");
         assert_eq!(first_memory.read_bytes(at, contents.len()).unwrap(), contents);
         assert!(first_memory.bytes.is_empty(), "nothing copied into the process");
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
@@ -609,7 +608,6 @@ mod tests {
         let mut full = Process { full: true, ..Default::default() };
         assert_eq!(view(&ctx, &mut full), 0);
         assert_eq!(ctx.shared.borrow().last_error, 8);
-        let _ = std::fs::remove_file(&path);
     }
 }
 

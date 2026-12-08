@@ -272,10 +272,8 @@ mod tests {
         // The .NET runtime reports an unhandled exception with its own
         // version (GetFileVersionInfoSizeExW, GetFileVersionInfoExW,
         // VerQueryValueW in a 64-bit process).
-        let root = std::env::temp_dir().join(format!("otw-version-ex-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("version-ex").kept();
         std::fs::create_dir_all(&root).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         // VS_VERSIONINFO: header, key, padding, VS_FIXEDFILEINFO.
         let mut block = vec![0u8; 92];
         block[0..2].copy_from_slice(&92u16.to_le_bytes());

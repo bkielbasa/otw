@@ -862,10 +862,8 @@ mod tests {
     use super::*;
 
     fn drive(tag: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("otw-apps-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive(&format!("apps-{tag}")).kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         root
     }
 

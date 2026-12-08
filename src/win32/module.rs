@@ -553,11 +553,9 @@ mod tests {
 
     #[test]
     fn load_library_fails_while_a_dll_the_library_needs_is_missing() {
-        let root = std::env::temp_dir().join(format!("otw-loadlibrary-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("loadlibrary").kept();
         std::fs::create_dir_all(root.join("APP/platforms")).unwrap();
         std::fs::create_dir_all(root.join("WINDOWS/SYSTEM")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         // A Qt plug-in (32-bit here) needing the C++ runtime, and the
         // system's own DLLs.
         let plugin = pe(false, true, &[("KERNEL32.dll", &["Sleep"]), ("MSVCP140.dll", &["_Thrd_yield"])], &["qt_plugin_instance"]);
@@ -586,11 +584,9 @@ mod tests {
     /// and the current directory are; without the flag, they are not.
     #[test]
     fn an_altered_search_path_finds_what_a_dll_needs_in_its_own_folder() {
-        let root = std::env::temp_dir().join(format!("otw-altered-search-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("altered-search").kept();
         std::fs::create_dir_all(root.join("MS")).unwrap();
         std::fs::create_dir_all(root.join("WINDOWS/SYSTEM")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let proxy = pe(false, true, &[("KERNEL32.dll", &["Sleep"]), ("VCRUNTIME140.dll", &["memcpy"])], &["DllRegisterServer"]);
         std::fs::write(root.join("MS/AccessibleMarshal.dll"), proxy).unwrap();
         std::fs::write(root.join("MS/VCRUNTIME140.dll"), pe(false, true, &[], &["memcpy"])).unwrap();
@@ -613,10 +609,8 @@ mod tests {
     fn msvcrt_loads_by_name_as_the_subsystems_own() {
         // A UPX-packed program (the 7-Zip SFX of Firefox's installer)
         // loads MSVCRT.dll itself and looks up its functions.
-        let root = std::env::temp_dir().join(format!("otw-loadmsvcrt-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("loadmsvcrt").kept();
         std::fs::create_dir_all(&root).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let ctx = ApiContext::default();
         let handle = load_library(&ctx, &mut Unmapped, "MSVCRT.dll", 0).expect("MSVCRT.dll loads");
         assert_eq!(load_library(&ctx, &mut Unmapped, "msvcrt", 0), Ok(handle));
@@ -627,7 +621,7 @@ mod tests {
 
     #[test]
     fn big_dlls_are_read_once_while_unchanged() {
-        let dir = std::env::temp_dir().join(format!("otw-dll-cache-{}", std::process::id()));
+        let dir = crate::win32::crt::TestDir::new("dll-cache").kept();
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("big.dll");
         let first = vec![1u8; CACHE_FROM as usize + 10];
@@ -718,10 +712,8 @@ mod tests {
     fn processes_loading_a_big_dll_share_its_laid_out_image() {
         // Every Firefox process loads the 181 MB xul.dll: one copy of its
         // image, mapped copy-on-write into each (#77), not one each.
-        let root = std::env::temp_dir().join(format!("otw-shared-image-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("shared-image").kept();
         std::fs::create_dir_all(root.join("APP")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let mut big = pe(true, true, &[], &["f"]);
         big.resize(CACHE_FROM as usize + 0x1000, 0);
         std::fs::write(root.join("APP/big.dll"), &big).unwrap();
@@ -756,10 +748,8 @@ mod tests {
         // The .NET runtime loads its assemblies with LoadLibraryEx; one
         // built for any CPU is a PE32 file importing mscoree.dll's
         // _CorDllMain, which Windows' loader neither binds nor calls.
-        let root = std::env::temp_dir().join(format!("otw-il-only-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("il-only").kept();
         std::fs::create_dir_all(root.join("APP")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let native = pe(false, true, &[("mscoree.dll", &["_CorDllMain"])], &[]);
         std::fs::write(root.join("APP/Native.dll"), &native).unwrap();
         std::fs::write(root.join("APP/App.dll"), crate::kernel::pe::testing::with_clr_header(native, 1)).unwrap();

@@ -679,14 +679,12 @@ mod tests {
     /// `TOOLS\ONLY.EXE`, that starts programs as `program`.
     fn parent(name: &str, program: Program) -> (ApiContext, Sparse) {
         LAUNCHED.with(|l| l.borrow_mut().clear());
-        let root = std::env::temp_dir().join(format!("otw-ucrt-process-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive(&format!("ucrt-process-{name}")).kept();
         for file in ["WINDOWS/SYSTEM/CMD.EXE", "BIN/TOOL.EXE", "BIN/RUN.BAT", "TOOLS/ONLY.EXE"] {
             let path = root.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, b"MZ").unwrap();
         }
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root));
         let (ctx, memory) = x64();
         let pid = kobj::with(|k| k.new_pid(0, false));
         {

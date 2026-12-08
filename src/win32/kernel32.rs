@@ -1758,13 +1758,11 @@ mod tests {
     #[test]
     fn a_sandboxed_content_process_cannot_open_files_outside_its_allowed_paths() {
         use crate::win32::security::{handles, token};
-        let root = std::env::temp_dir().join(format!("otw-kernel32-sandbox-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("kernel32-sandbox").kept();
         std::fs::create_dir_all(root.join("Users/U/Documents")).unwrap();
         std::fs::create_dir_all(root.join("Program Files/Mozilla Firefox")).unwrap();
         std::fs::write(root.join("Users/U/Documents/secret.txt"), b"secret").unwrap();
         std::fs::write(root.join("Program Files/Mozilla Firefox/omni.ja"), b"omni").unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let user = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
         let groups: Vec<Sid> = user.groups().into_iter().map(|(sid, _)| sid).filter(|sid| sid.authority != 16).collect();
         let random = Sid::new(5, &[21, 9, 9, 9, 4242]);
@@ -1812,11 +1810,9 @@ mod tests {
     fn create_directory_says_a_folder_is_there_before_whether_one_may_be_made() {
         // NSIS's plug-ins folder: it makes C:\Users, C:\Users\U, ... in
         // turn and stops at any error but ERROR_ALREADY_EXISTS.
-        let root = std::env::temp_dir().join(format!("otw-kernel32-mkdir-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("kernel32-mkdir").kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
         std::fs::create_dir_all(root.join("Users/U/AppData/Local/Temp")).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().token = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
         let mut memory = Small(Default::default());
@@ -1839,11 +1835,9 @@ mod tests {
         // #162: a standard user deleting, opening, renaming or changing a
         // file that is not there in Program Files gets ERROR_FILE_NOT_FOUND,
         // as on Windows; one that is there is still access denied.
-        let root = std::env::temp_dir().join(format!("otw-kernel32-lookup-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("kernel32-lookup").kept();
         std::fs::create_dir_all(root.join("Program Files/Mozilla Firefox")).unwrap();
         std::fs::write(root.join("Program Files/Mozilla Firefox/firefox.exe"), b"MZ").unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().token = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
         let mut memory = Small(Default::default());
@@ -1880,11 +1874,9 @@ mod tests {
     fn move_file_takes_two_arguments_and_copy_file_three() {
         // IE5's setup calls MoveFileA with its two arguments only; reading a
         // third (CopyFileA's bFailIfExists) went past the argument list.
-        let root = std::env::temp_dir().join(format!("otw-kernel32-move-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("kernel32-move").kept();
         std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
         std::fs::write(root.join("a.txt"), b"a").unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let ctx = ApiContext::default();
         let mut memory = Small(Default::default());
         let _ = memory.write_bytes(0x100, b"C:\\a.txt\0");
@@ -1905,10 +1897,8 @@ mod tests {
     /// maintenance service lost its whole log to error 6.
     #[test]
     fn seeking_before_the_start_is_error_negative_seek() {
-        let root = std::env::temp_dir().join(format!("otw-kernel32-seek-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("kernel32-seek").kept();
         std::fs::create_dir_all(&root).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
         let ctx = ApiContext::default();
         let mut memory = Small(Default::default());
         let _ = memory.write_bytes(0x100, b"C:\\log.txt\0");

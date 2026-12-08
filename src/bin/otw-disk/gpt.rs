@@ -203,10 +203,27 @@ impl Gpt {
 pub mod tests {
     use super::*;
 
+    /// A file `name` in the test process's own folder,
+    /// `$TMPDIR/otw-disk-tests-PID`, removed as the process exits (#190).
     pub fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("otw-disk-tests-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join(name)
+        static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        extern "C" fn remove() {
+            if let Some(dir) = DIR.get() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+        DIR.get_or_init(|| {
+            let dir = std::env::temp_dir().join(format!("otw-disk-tests-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            extern "C" {
+                fn atexit(callback: extern "C" fn()) -> std::os::raw::c_int;
+            }
+            // SAFETY: the C library's atexit; `remove` does not unwind.
+            unsafe { atexit(remove) };
+            dir
+        })
+        .join(name)
     }
 
     #[test]

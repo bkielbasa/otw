@@ -670,10 +670,8 @@ mod tests {
         // #160: MSVCRT's _errno (the older C library's) gave a block of its
         // own, which none of the UCRT functions MSVCRT hands on wrote: a
         // failed fopen left the program's errno 0.
-        let root = std::env::temp_dir().join(format!("otw-msvcrt-errno-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::win32::crt::TestDir::drive("msvcrt-errno").kept();
         std::fs::create_dir_all(&root).unwrap();
-        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root));
         let ctx = ApiContext::default();
         let mut m = Sparse::default();
         m.write_bytes(0x100, b"C:\\MISSING.TXT\0").unwrap();
