@@ -271,8 +271,13 @@ fn outline_text_metrics_hold_the_scaled_tables_and_names() {
     // Subscript 1331 × 1433 at 0, 286; superscript at 0, 983.
     assert_eq!((d(152), d(156), d(160), d(164)), (10, 11, 0, 2));
     assert_eq!((d(176), d(180)), (0, 8));
-    // Strikeout 102 at 530; underscore 90 at -40.
-    assert_eq!((d(184), d(188), d(192), d(196)), (1, 4, 1, 0));
+    // Strikeout 102 at 530; underscore 90 thick, at the post table's
+    // position: -40 in Debian's and nixpkgs' DejaVu 2.37, -130 in the copy
+    // in fonts/ (which a host with no fonts of its own gets, #167).
+    let db = fonts::db();
+    let face = db.faces.iter().find(|f| f.win_family == "DejaVu Sans" && f.win_subfamily == "Book").unwrap();
+    let underscore = (face.underline_position as f64 * 16.0 / 2048.0).round() as i32;
+    assert_eq!((d(184), d(188), d(192), d(196)), (1, 4, 1, underscore));
     let name = |offset: i32| {
         let units: Vec<u16> = b[offset as usize..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
         String::from_utf16_lossy(&units)
