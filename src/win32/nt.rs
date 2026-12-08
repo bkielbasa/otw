@@ -330,6 +330,69 @@ pub(crate) fn fill_random(bytes: &mut [u8], salt: u32) {
     }
 }
 
+/// GetLogicalProcessorInformationEx's records for `relationship` (0 core,
+/// 1 NUMA node, 2 cache, 3 package, 4 group, 0xFFFF all), in the layout of
+/// a 64-bit process (`wide`) or a 32-bit one: the one processor that
+/// GetSystemInfo reports. The C++ runtime's
+/// std::thread::hardware_concurrency counts the package's processors;
+/// with none, ANGLE's worker pool started no thread and waited on its
+/// first shader compile for ever (#64).
+pub fn processor_information(relationship: u32, wide: bool) -> Vec<u8> {
+    let mask_size = if wide { 8 } else { 4 };
+    // GROUP_AFFINITY: the mask, the group, three reserved words.
+    let group_affinity = |out: &mut Vec<u8>| {
+        out.extend_from_slice(&1u64.to_le_bytes()[..mask_size]);
+        out.extend_from_slice(&[0; 8]);
+    };
+    let record = |kind: u32| -> Vec<u8> {
+        let mut body = Vec::new();
+        match kind {
+            // PROCESSOR_RELATIONSHIP: flags, efficiency class, 20
+            // reserved bytes, the group count, then (aligned) the groups.
+            0 | 3 => {
+                body.extend_from_slice(&[0; 22]);
+                body.extend_from_slice(&1u16.to_le_bytes());
+                group_affinity(&mut body);
+            }
+            // NUMA_NODE_RELATIONSHIP: the node, 18 reserved bytes, the
+            // group count, the group.
+            1 => {
+                body.extend_from_slice(&[0; 22]);
+                body.extend_from_slice(&1u16.to_le_bytes());
+                group_affinity(&mut body);
+            }
+            // CACHE_RELATIONSHIP: a unified 256 KiB level 2 cache.
+            2 => {
+                body.extend_from_slice(&[2, 8]);
+                body.extend_from_slice(&64u16.to_le_bytes());
+                body.extend_from_slice(&(256u32 << 10).to_le_bytes());
+                body.extend_from_slice(&0u32.to_le_bytes());
+                body.extend_from_slice(&[0; 18]);
+                body.extend_from_slice(&1u16.to_le_bytes());
+                group_affinity(&mut body);
+            }
+            // GROUP_RELATIONSHIP: one group of one processor.
+            _ => {
+                body.extend_from_slice(&1u16.to_le_bytes());
+                body.extend_from_slice(&1u16.to_le_bytes());
+                body.extend_from_slice(&[0; 20]);
+                body.extend_from_slice(&[1, 1]);
+                body.extend_from_slice(&[0; 38]);
+                body.extend_from_slice(&1u64.to_le_bytes()[..mask_size]);
+            }
+        }
+        let mut out = kind.to_le_bytes().to_vec();
+        out.extend_from_slice(&(8 + body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    };
+    match relationship {
+        0xFFFF => [0, 1, 2, 3, 4].iter().flat_map(|&k| record(k)).collect(),
+        0..=4 => record(relationship),
+        _ => Vec::new(),
+    }
+}
+
 fn alloc(ctx: &ApiContext, size: u32) -> u32 {
     ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0)
 }
@@ -521,8 +584,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let target = other_process(ctx, p(0)).expect("checked");
             remote_memory(ctx, memory, name, target, a)
         }
-        "GetLogicalProcessorInformationEx"
-        | "GetThreadContext" | "SetThreadContext" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"
+        "GetLogicalProcessorInformationEx" => {
+            // (relationship, buffer, &length)
+            let records = processor_information(p(0), size == 8);
+            let length = memory.read_u32(p(2)).unwrap_or(0);
+            let _ = memory.write_u32(p(2), records.len() as u32);
+            if p(1) == 0 || (length as usize) < records.len() {
+                set_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
+                return ok(0);
+            }
+            let _ = memory.write_bytes(p(1), &records);
+            ok(1)
+        }
+        "GetThreadContext" | "SetThreadContext" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"
         => {
             set_error(ctx, 50); // ERROR_NOT_SUPPORTED
             ok(0)
@@ -2109,6 +2183,65 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use crate::win32::nt6::testing::x64;
+    use crate::win32::GuestMemory;
+
+    /// The logical processors std::thread::hardware_concurrency counts
+    /// (msvcp140's _Thrd_hardware_concurrency): the bits of each package
+    /// record's group masks.
+    fn hardware_concurrency(records: &[u8], wide: bool) -> u32 {
+        let mut count = 0;
+        let mut at = 0;
+        while at < records.len() {
+            let word = |o: usize| u32::from_le_bytes(records[at + o..at + o + 4].try_into().unwrap());
+            let (kind, size) = (word(0), word(4) as usize);
+            if kind == 3 {
+                let groups = u16::from_le_bytes([records[at + 30], records[at + 31]]) as usize;
+                for g in 0..groups {
+                    let mask_at = at + 32 + g * if wide { 16 } else { 12 };
+                    let mask = if wide {
+                        u64::from_le_bytes(records[mask_at..mask_at + 8].try_into().unwrap())
+                    } else {
+                        u64::from(u32::from_le_bytes(records[mask_at..mask_at + 4].try_into().unwrap()))
+                    };
+                    count += mask.count_ones();
+                }
+            }
+            at += size;
+        }
+        count
+    }
+
+    #[test]
+    fn logical_processors_are_the_one_get_system_info_reports() {
+        // The sizes of the SDK's structures, for both layouts.
+        for (wide, package, group) in [(true, 48, 80), (false, 44, 76)] {
+            let records = super::processor_information(3, wide);
+            assert_eq!(records.len(), package);
+            assert_eq!(hardware_concurrency(&records, wide), 1);
+            assert_eq!(super::processor_information(4, wide).len(), group);
+            let all = super::processor_information(0xFFFF, wide);
+            assert_eq!(hardware_concurrency(&all, wide), 1);
+            // Each record's size leads to the next, and they fill the buffer.
+            let mut at = 0;
+            let mut kinds = Vec::new();
+            while at < all.len() {
+                kinds.push(u32::from_le_bytes(all[at..at + 4].try_into().unwrap()));
+                at += u32::from_le_bytes(all[at + 4..at + 8].try_into().unwrap()) as usize;
+            }
+            assert_eq!((at, kinds), (all.len(), vec![0, 1, 2, 3, 4]));
+        }
+        // Too small a buffer: the size it needs, and ERROR_INSUFFICIENT_BUFFER.
+        let (ctx, mut memory) = x64();
+        let _ = memory.write_u32(0x2000, 0);
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, args: &[u64]| {
+            super::call(&ctx, memory, "GetLogicalProcessorInformationEx", args).unwrap().wide.unwrap()
+        };
+        assert_eq!(call(&mut memory, &[3, 0, 0x2000]), 0);
+        assert_eq!(memory.read_u32(0x2000), Some(48));
+        assert_eq!(ctx.shared.borrow().last_error, 122);
+        assert_eq!(call(&mut memory, &[3, 0x3000, 0x2000]), 1);
+        assert_eq!(memory.read_u32(0x3000 + 32), Some(1));
+    }
 
     #[test]
     fn global_memory_status_ex_tells_of_the_machine_s_memory() {
