@@ -69,6 +69,29 @@ static inline tcg_target_ulong cpu_tb_exec(CPUState *cpu, TranslationBlock *itb)
     tb_exit = ret & TB_EXIT_MASK;
     // trace_exec_tb_exit(last_tb, tb_exit);
 
+#if defined(TARGET_I386) || defined(TARGET_AARCH64)
+    /*
+     * OTW (#163): the inline check at the start of last_tb found an exit
+     * request (gen_tb_start), before any of its instructions ran. Do what
+     * helper_check_exit_request did there: the PC is the block's start
+     * (cpu_loop_exit_restore to its first instruction), unless a hook set
+     * it (uc_reg_write of the PC: skip_sync_pc_on_exit). No TB of these
+     * targets exits with TB_EXIT_REQUESTED otherwise (no icount).
+     */
+    if (tb_exit == TB_EXIT_REQUESTED) {
+        struct uc_struct *uc = cpu->uc;
+
+        if (uc->skip_sync_pc_on_exit) {
+            uc->skip_sync_pc_on_exit = false;
+        } else {
+            CPUClass *cc = CPU_GET_CLASS(cpu);
+            cc->synchronize_from_tb(cpu, last_tb);
+        }
+        cpu->tcg_exit_req = 0;
+        return ret;
+    }
+#endif
+
     if (tb_exit > TB_EXIT_IDX1) {
         /* We didn't start executing this TB (eg because the instruction
          * counter hit zero); we must restore the guest PC to the address

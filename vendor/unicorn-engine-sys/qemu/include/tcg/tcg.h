@@ -672,6 +672,8 @@ struct TCGContext {
 #endif
 
     TCGv_i32 delay_slot_flag;
+    /* OTW (#163): gen_tb_start's inline exit check branches here. */
+    TCGLabel *exitreq_label;
 
     TCGTempSet free_temps[TCG_TYPE_COUNT * 2];
     TCGTemp temps[TCG_MAX_TEMPS]; /* globals first, temps after */

@@ -3906,4 +3906,164 @@ mod tests {
         assert_eq!(uc.reg_read(Reg::RBX).unwrap(), 64);
         assert_eq!(uc.reg_read(Reg::RAX).unwrap(), 10);
     }
+
+    /// Two blocks that jump to each other: block A (0x1000) `add eax, 1;
+    /// jmp B`, block B (0x1005) `add ebx, 1`, then `cmp ebx, N; jne A`
+    /// (`n`: Some(N), ending at `LOOP_END`) or `jmp A` (None: for ever).
+    /// Translated, A and B are chained: the CPU runs them without going
+    /// back to its loop, and sees an exit request only in the check at the
+    /// start of each block. Stopped at A, eax == ebx; at B, eax == ebx + 1.
+    fn two_blocks(n: Option<u32>) -> Unicorn<'static, ()> {
+        let mut uc = engine32(false);
+        let mut code = vec![0x83, 0xC0, 0x01, 0xEB, 0x00, 0x83, 0xC3, 0x01];
+        match n {
+            Some(n) => {
+                code.extend([0x81, 0xFB]);
+                code.extend(n.to_le_bytes());
+                code.extend([0x75, 0xF0]);
+            }
+            None => code.extend([0xEB, 0xF6]),
+        }
+        uc.mem_write(0x1000, &code).unwrap();
+        uc
+    }
+
+    const BLOCK_A: u64 = 0x1000;
+    const BLOCK_B: u64 = 0x1005;
+    const LOOP_END: u64 = 0x1010;
+
+    /// Where a stop left the two blocks: at the start of one of them, with
+    /// the counters as that block's start has them.
+    fn assert_stopped_at_a_block_start(uc: &Unicorn<'_, ()>) -> u64 {
+        let pc = uc.reg_read(Reg::EIP).unwrap();
+        let (eax, ebx) = (uc.reg_read(Reg::EAX).unwrap(), uc.reg_read(Reg::EBX).unwrap());
+        match pc {
+            BLOCK_A => assert_eq!(eax, ebx, "stopped at A"),
+            BLOCK_B => assert_eq!(eax, ebx + 1, "stopped at B"),
+            LOOP_END => assert_eq!(eax, ebx, "ended"),
+            _ => panic!("stopped at {pc:#x}, not at a block's start"),
+        }
+        pc
+    }
+
+    /// #163: another host thread's `uc_emu_stop` (OTW stops a CPU so to
+    /// apply another thread's `VirtualFree`, or to end a process) ends
+    /// chained blocks at the start of the next block, with the PC there:
+    /// emulation resumed from it runs every instruction exactly once.
+    /// Unicorn called a helper at every block's start for this; the check
+    /// is inline now and the CPU loop sets the PC.
+    #[test]
+    fn another_threads_stops_end_chained_blocks_at_a_block_start() {
+        unsafe extern "C" {
+            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
+        }
+        const N: u32 = 20_000_000;
+        let mut uc = two_blocks(Some(N));
+        let handle = uc.get_handle() as usize;
+        let done = Arc::new(AtomicBool::new(false));
+        let finished = done.clone();
+        let stopper = std::thread::spawn(move || {
+            while !finished.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_micros(500));
+                // SAFETY: the engine lives until the thread is joined.
+                unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
+            }
+        });
+        let (mut pc, mut runs) = (BLOCK_A, 0);
+        while pc != LOOP_END {
+            uc.emu_start(pc, LOOP_END, 0, 0).unwrap();
+            runs += 1;
+            pc = assert_stopped_at_a_block_start(&uc);
+        }
+        done.store(true, Ordering::Relaxed);
+        stopper.join().unwrap();
+        assert_eq!(uc.reg_read(Reg::EAX).unwrap(), N as u64);
+        assert_eq!(uc.reg_read(Reg::EBX).unwrap(), N as u64);
+        assert!(runs > 1, "no stop came while the loop ran");
+    }
+
+    /// #163: a block hook that asks to stop stops before the block's first
+    /// instruction, the PC at the block; resumed, the loop ends as if never
+    /// stopped.
+    #[test]
+    fn a_block_hook_stopping_stops_at_the_blocks_start() {
+        const N: u32 = 1000;
+        let mut uc = two_blocks(Some(N));
+        let calls = Rc::new(std::cell::Cell::new(0u32));
+        let stopped_at = Rc::new(std::cell::Cell::new(0u64));
+        let (seen, at) = (calls.clone(), stopped_at.clone());
+        uc.add_block_hook(BLOCK_A, BLOCK_B, move |uc, address, _| {
+            seen.set(seen.get() + 1);
+            if seen.get() % 333 == 0 {
+                at.set(address);
+                uc.emu_stop().unwrap();
+            }
+        })
+        .unwrap();
+        let (mut pc, mut stops) = (BLOCK_A, 0);
+        loop {
+            uc.emu_start(pc, LOOP_END, 0, 0).unwrap();
+            pc = assert_stopped_at_a_block_start(&uc);
+            if pc == LOOP_END {
+                break;
+            }
+            assert_eq!(pc, stopped_at.get());
+            stops += 1;
+        }
+        assert_eq!(stops, 6);
+        assert_eq!(uc.reg_read(Reg::EAX).unwrap(), N as u64);
+        assert_eq!(uc.reg_read(Reg::EBX).unwrap(), N as u64);
+        // Every block's hook ran once, and once more for each stop.
+        assert_eq!(calls.get(), 2 * N + stops);
+    }
+
+    /// #163: a block hook that moves the PC elsewhere (as OTW's API thunks
+    /// return to the caller): the block does not run, the code at the new
+    /// PC does (the PC the hook set is kept, not reset to the block).
+    #[test]
+    fn a_block_hook_moving_the_pc_runs_the_code_there() {
+        let mut uc = engine32(false);
+        // 0x1000: mov ecx, 1; 0x1100: mov edx, 2
+        uc.mem_write(0x1000, &[0xB9, 0x01, 0x00, 0x00, 0x00]).unwrap();
+        uc.mem_write(0x1100, &[0xBA, 0x02, 0x00, 0x00, 0x00]).unwrap();
+        // Once: were the PC put back to the block, it would run.
+        let moved = std::cell::Cell::new(false);
+        uc.add_block_hook(0x1000, 0x1000, move |uc, _, _| {
+            if !moved.replace(true) {
+                uc.reg_write(Reg::EIP, 0x1100).unwrap();
+            }
+        })
+        .unwrap();
+        uc.emu_start(0x1000, 0x1105, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::ECX).unwrap(), 0);
+        assert_eq!(uc.reg_read(Reg::EDX).unwrap(), 2);
+        assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x1105);
+    }
+
+    /// #163: `uc_emu_start`'s timeout (its own thread calls `uc_emu_stop`)
+    /// ends a block that jumps to itself, and chained blocks that loop for
+    /// ever, at a block's start; resumed with another timeout, they go on
+    /// from there.
+    #[test]
+    fn a_timeout_ends_endless_chained_blocks() {
+        let started = std::time::Instant::now();
+        let mut uc = engine32(false);
+        // again: jmp again
+        uc.mem_write(0x1000, &[0xEB, 0xFE]).unwrap();
+        uc.emu_start(0x1000, 0x1002, 20_000, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x1000);
+
+        let mut uc = two_blocks(None);
+        let mut pc = BLOCK_A;
+        let mut eax = 0;
+        for _ in 0..3 {
+            uc.emu_start(pc, LOOP_END, 20_000, 0).unwrap();
+            pc = assert_stopped_at_a_block_start(&uc);
+            assert_ne!(pc, LOOP_END);
+            let now = uc.reg_read(Reg::EAX).unwrap();
+            assert!(now > eax, "the loop did not go on");
+            eax = now;
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
 }

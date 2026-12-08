@@ -79,6 +79,19 @@ shared host memory, and so that hooks can run guest code:
   another thread is seen at the next block. With access hooks installed the
   per-access check stays.
 
+- `qemu/include/exec/gen-icount.h`, `qemu/include/tcg/tcg.h`,
+  `qemu/accel/tcg/cpu-exec.c` (#163): on x86 and AArch64 the exit check at
+  the start of every translation block is inline, as in QEMU (a load of
+  `icount_decr` and a branch to `exit_tb(TB_EXIT_REQUESTED)` at the block's
+  end) instead of a call to `helper_check_exit_request`. `cpu_tb_exec` does
+  what the helper did besides exiting: the PC is set to the block's start
+  unless a hook set it (`skip_sync_pc_on_exit`); `tcg_exit_req` is cleared.
+  Other targets keep the helper (delay slots).
+- `qemu/accel/tcg/cputlb.c` (#163): `tlb_reset_dirty_by_vaddr` (called for
+  every block translated, to re-arm `TLB_NOTDIRTY` on the block's pages)
+  looks only at each page's slot in the direct-mapped TLB and at the
+  victim TLB, not at every entry.
+
 - `build.rs` watches the sources in this crate (upstream looks three levels
   up, where it lives in its own repository): watching missing paths made
   cargo rebuild Unicorn on every run.
