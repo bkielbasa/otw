@@ -11,9 +11,14 @@
  * a shared context, queries and mip levels (#155, below), and a row
  * for #175: glCopyTexSubImage3D into a 3D texture's slice and an
  * array's layer, and a multisample texture drawn into, read by
- * texelFetch of a sample and resolved by glBlitFramebuffer. It checks the
- * frame with glReadPixels and when its window is closed ends with the
- * number of checks that failed. */
+ * texelFetch of a sample and resolved by glBlitFramebuffer. A row for
+ * #199 and #196: a triangle drawn into a renderbuffer of four samples a
+ * pixel, whose edge resolves to the share of samples covered (half
+ * green on the diagonal); the same with glSampleMaski letting one sample
+ * in four through; a multisample texture averaged by a shader's own
+ * texelFetch of each sample; and a square cut in half by
+ * gl_ClipDistance. It checks the frame with glReadPixels and when its
+ * window is closed ends with the number of checks that failed. */
 #include "glext.h"
 
 typedef HGLRC(WINAPI *CreateContextAttribs)(HDC, HGLRC, const int *);
@@ -116,6 +121,12 @@ GLFN(void, glCopyTexSubImage3D, (unsigned, int, int, int, int, int, int, int, in
 GLFN(void, glTexImage2DMultisample, (unsigned, int, unsigned, int, int, BYTE))
 GLFN(void, glBlitFramebuffer, (int, int, int, int, int, int, int, int, unsigned, unsigned))
 IMPORT void WINAPI glGetTexLevelParameteriv(unsigned, int, unsigned, int *);
+GLFN(void, glRenderbufferStorageMultisample, (unsigned, int, unsigned, int, int))
+GLFN(void, glSampleMaski, (unsigned, unsigned))
+
+#define GL_SAMPLE_MASK 0x8E51
+#define GL_SAMPLES 0x80A9
+#define GL_CLIP_DISTANCE0 0x3000
 
 #define GL_TEXTURE_2D_MULTISAMPLE 0x9100
 #define GL_TEXTURE_SAMPLES 0x9106
@@ -177,7 +188,19 @@ static const char *fs_ms =
     "out vec4 o;\n"
     "void main() { ivec2 n = textureSize(ms); o = texelFetch(ms, ivec2(n.x / 2, n.y / 2), 3); }\n";
 
+static const char *fs_ms_average =
+    "#version 330 core\n"
+    "uniform sampler2DMS ms;\n"
+    "out vec4 o;\n"
+    "void main() { vec4 sum = vec4(0.0); for (int i = 0; i < 4; i++) sum += texelFetch(ms, ivec2(3, 4), i); o = sum / 4.0; }\n";
+static const char *vs_clipped =
+    "#version 330 core\n"
+    "layout(location = 0) in vec2 pos;\n"
+    "uniform vec4 at;\n"
+    "void main() { gl_Position = vec4(at.xy + pos * at.zw, 0.0, 1.0); gl_ClipDistance[0] = 0.5 - pos.x; }\n";
+
 static const float unit_square[8] = {0, 0, 1, 0, 0, 1, 1, 1};
+static unsigned p_ms_average, p_clipped, fbo_aa, fbo_aa_resolved, aa_resolved, ms_edges, fbo_ms_edges;
 static unsigned p_ms, copy_volume, copy_layers, ms_texture, fbo_ms, resolved, fbo_resolved;
 
 static unsigned p_show, p_solid, p_targets, p_cube, p_volume, p_layers, p_float, p_integer;
@@ -333,6 +356,101 @@ static void setup_extras(CreateContextAttribs create, HGLRC rc, const int *attri
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, resolved, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (glGetError() != 0) extras_missing++;
+
+    /* #199: an 8x8 renderbuffer of four samples in a framebuffer and a
+     * texture it resolves into; an 8x8 multisample texture of four. */
+    GLLOAD(glRenderbufferStorageMultisample);
+    GLLOAD(glSampleMaski);
+    if (missing) ExitProcess(116);
+    p_ms_average = program(vs_square, fs_ms_average, 0);
+    p_clipped = program(vs_clipped, fs_solid, 0);
+    if (!p_ms_average || !p_clipped) ExitProcess(117);
+    unsigned rb;
+    glGenRenderbuffers(1, &rb);
+    glBindRenderbuffer(GL_RENDERBUFFER, rb);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, 8, 8);
+    glGenFramebuffers(1, &fbo_aa);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_aa);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) ExitProcess(118);
+    int samples_aa = 0;
+    glGetIntegerv(GL_SAMPLES, &samples_aa);
+    if (samples_aa != 4) extras_missing++;
+    aa_resolved = nearest_texture(GL_TEXTURE_2D);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+    glGenFramebuffers(1, &fbo_aa_resolved);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_aa_resolved);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, aa_resolved, 0);
+    glGenTextures(1, &ms_edges);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, ms_edges);
+    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_RGBA8, 8, 8, 1);
+    glGenFramebuffers(1, &fbo_ms_edges);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_ms_edges);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, ms_edges, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (glGetError() != 0) extras_missing++;
+}
+
+/* Into an 8x8 framebuffer: the lower-left half, green (a triangle whose
+ * long edge runs through the centres of the pixels whose x + y is 7). */
+static void green_half(unsigned framebuffer) {
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glViewport(0, 0, 8, 8);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glUseProgram(p_solid);
+    glUniform4f(glGetUniformLocation(p_solid, "colour"), 0, 1, 0, 1);
+    glUniform4f(glGetUniformLocation(p_solid, "at"), -1, -1, 2, 2);
+    glBindVertexArray(vao_unit);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 3);
+}
+
+/* Resolve fbo_aa into aa_resolved, left bound to read its pixels. */
+static void resolve_aa(void) {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_aa);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo_aa_resolved);
+    glBlitFramebuffer(0, 0, 8, 8, 0, 0, 8, 8, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_aa_resolved);
+}
+
+/* #199 and #196's row, below #175's. */
+static void draw_199(const float *x, float s) {
+    const float y = -0.35f;
+    green_half(fbo_aa);
+    resolve_aa();
+    if (!near(pixel(3, 4), 0x008000) || !near(pixel(1, 6), 0x008000)) failed++; /* the edge: two samples of four */
+    if (!near(pixel(1, 1), 0x00FF00) || !near(pixel(6, 6), 0x000000)) failed++;
+    /* glSampleMaski: one sample of four, a quarter green. */
+    glEnable(GL_SAMPLE_MASK);
+    glSampleMaski(0, 1);
+    green_half(fbo_aa);
+    glDisable(GL_SAMPLE_MASK);
+    glSampleMaski(0, 0xFFFFFFFF);
+    resolve_aa();
+    if (!near(pixel(1, 1), 0x004000)) failed++;
+    green_half(fbo_aa);
+    resolve_aa();
+    /* Into the multisample texture, averaged by a shader. */
+    green_half(fbo_ms_edges);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width, height);
+    glBindTexture(GL_TEXTURE_2D, aa_resolved);
+    square(p_show, x[0], y, s, s);
+    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, ms_edges);
+    square(p_ms_average, x[1], y, s, s);
+    /* Its right half beyond gl_ClipDistance[0]. */
+    glEnable(GL_CLIP_DISTANCE0);
+    glUseProgram(p_clipped);
+    glUniform4f(glGetUniformLocation(p_clipped, "colour"), 1, 0.5f, 0, 1);
+    square(p_clipped, x[2], y, s, s);
+    glDisable(GL_CLIP_DISTANCE0);
+    glUseProgram(0);
+
+    expect(x[0] + s * 0.1f, y + s * 0.1f, 0x00FF00);  /* resolved: inside */
+    expect(x[0] + s * 0.9f, y + s * 0.9f, 0x000000);  /* outside */
+    expect(x[1] + s * 0.5f, y + s * 0.5f, 0x008000);  /* the shader's average */
+    expect(x[2] + s * 0.25f, y + s * 0.5f, 0xFF8000); /* inside the clip distance */
+    expect(x[2] + s * 0.75f, y + s * 0.5f, 0x000000); /* beyond it */
 }
 
 /* #175's row: a yellow square copied by glCopyTexSubImage3D into the
@@ -449,6 +567,7 @@ static void draw_extras(void) {
     expect_square(x[1], 0.25f, tw, th, 0x0000FF); /* the sampler's: level 2 */
     if (counted == 0 || hidden != 0) failed++;
     draw_175(x, s);
+    draw_199(x, s);
     failed += extras_missing;
 }
 

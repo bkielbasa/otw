@@ -20,7 +20,10 @@
 //!
 //! GLPICK.EXE and GLPICK32.EXE (glpick.c) pick with glRenderMode's
 //! selection, gluPickMatrix and the name stack, read feedback, and draw
-//! pixel rectangles through glPixelMap's colour, index and stencil maps.
+//! pixel rectangles through glPixelMap's colour, index and stencil maps;
+//! they clip with a user clip plane, outline triangles by their edge
+//! flags and read buffer pointers back with glGetPointerv. GL33 also
+//! draws into multisample buffers and clips by gl_ClipDistance.
 
 #[path = "common/drive.rs"]
 mod drive;
@@ -61,9 +64,16 @@ const GL33_COLOURS: &[(&str, u32)] = &[
     ("instances blue", 0x00_00FF),
     ("copied yellow", 0xFF_FF00),
     ("multisample cyan", 0x00_FFFF),
+    ("multisample half green", 0x00_8000),
+    ("clip distance orange", 0xFF_8000),
 ];
-const GLPICK_COLOURS: &[(&str, u32)] =
-    &[("colour-mapped magenta", 0xFF_00FF), ("index-mapped orange", 0xFF_8000), ("stencil-mapped green", 0x00_FF00)];
+const GLPICK_COLOURS: &[(&str, u32)] = &[
+    ("colour-mapped magenta", 0xFF_00FF),
+    ("index-mapped orange", 0xFF_8000),
+    ("stencil-mapped green", 0x00_FF00),
+    ("clipped yellow", 0xFF_FF00),
+    ("outlined cyan", 0x00_FFFF),
+];
 const GLFIX_COLOURS: &[(&str, u32)] = &[
     ("stencilled blue", 0x00_00FF),
     ("fogged red", 0xFF_8080),

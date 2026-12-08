@@ -6,9 +6,15 @@
  * the window it draws pixel rectangles through glPixelMap's maps: an
  * RGBA one with GL_MAP_COLOR (blue drawn magenta), a GL_COLOR_INDEX one
  * through the index-to-RGBA maps (orange), and a GL_STENCIL_INDEX one
- * through S_TO_S that a stencil test then lets green through. It checks
- * the frame with glReadPixels and when its window is closed ends with
- * the number of checks that failed. */
+ * through S_TO_S that a stencil test then lets green through. For
+ * #196-#198 it clips a yellow square in half with a user clip plane
+ * (and checks that selection and feedback clip the same way), outlines
+ * two squares made of triangles in cyan with glPolygonMode(GL_LINE),
+ * their inner diagonals hidden by edge flags (glEdgeFlag, and
+ * glEdgeFlagPointer with glDrawArrays), and reads the selection and
+ * feedback buffers' addresses back with glGetPointerv. It checks the
+ * frame with glReadPixels and when its window is closed ends with the
+ * number of checks that failed. */
 #include "glext.h"
 
 #define GL_SELECT 0x1C02
@@ -35,6 +41,19 @@
 #define GL_STENCIL_TEST 0x0B90
 #define GL_EQUAL 0x0202
 #define GL_KEEP 0x1E00
+#define GL_CLIP_PLANE0 0x3000
+#define GL_MAX_CLIP_PLANES 0x0D32
+#define GL_LINE 0x1B01
+#define GL_FILL 0x1B02
+#define GL_FRONT_AND_BACK 0x0408
+#define GL_LINE_RESET_TOKEN 0x0707
+#define GL_LINE_TOKEN 0x0702
+#define GL_2D 0x0600
+#define GL_VERTEX_ARRAY 0x8074
+#define GL_EDGE_FLAG_ARRAY 0x8079
+#define GL_FEEDBACK_BUFFER_POINTER 0x0DF0
+#define GL_SELECTION_BUFFER_POINTER 0x0DF3
+#define GL_EDGE_FLAG_ARRAY_POINTER 0x8093
 
 IMPORT int WINAPI glRenderMode(unsigned);
 IMPORT void WINAPI glSelectBuffer(int, unsigned *);
@@ -52,6 +71,18 @@ IMPORT void WINAPI glClearStencil(int);
 IMPORT void WINAPI glStencilFunc(unsigned, int, unsigned);
 IMPORT void WINAPI glStencilOp(unsigned, unsigned, unsigned);
 IMPORT void WINAPI gluPickMatrix(double, double, double, double, int *);
+IMPORT void WINAPI glClipPlane(unsigned, const double *);
+IMPORT void WINAPI glGetClipPlane(unsigned, double *);
+IMPORT void WINAPI glEdgeFlag(unsigned char);
+IMPORT void WINAPI glEdgeFlagPointer(int, const void *);
+IMPORT void WINAPI glGetPointerv(unsigned, void **);
+IMPORT void WINAPI glPolygonMode(unsigned, unsigned);
+IMPORT void WINAPI glEnableClientState(unsigned);
+IMPORT void WINAPI glDisableClientState(unsigned);
+IMPORT void WINAPI glVertexPointer(int, unsigned, int, const void *);
+IMPORT void WINAPI glPushMatrix(void);
+IMPORT void WINAPI glPopMatrix(void);
+IMPORT void WINAPI glTranslatef(float, float, float);
 
 static void quad(float x0, float y0, float x1, float y1, float z) {
     glBegin(GL_QUADS);
@@ -130,6 +161,105 @@ static void feedback(void) {
     if (!close(values[23], GL_PASS_THROUGH_TOKEN) || !close(values[24], 7)) failed++;
 }
 
+/* #196: a user clip plane, x <= 300, in eye coordinates. A yellow
+ * square across it keeps its left half; picking right of the plane
+ * hits nothing, left of it the square; a triangle cut by it comes back
+ * from feedback as a polygon of four. */
+static void clip_planes(void) {
+    static const double plane[4] = {-1, 0, 0, 300};
+    double back[4] = {0, 0, 0, 0};
+    int planes = 0;
+    glGetIntegerv(GL_MAX_CLIP_PLANES, &planes);
+    if (planes < 6) failed++;
+    glClipPlane(GL_CLIP_PLANE0, plane);
+    glGetClipPlane(GL_CLIP_PLANE0, back);
+    if (back[0] != -1 || back[3] != 300) failed++;
+    glEnable(GL_CLIP_PLANE0);
+    glColor3f(1, 1, 0);
+    quad(260, 100, 340, 140, 0);
+
+    static unsigned buffer[16];
+    for (int x = 280; x <= 320; x += 40) {
+        projection(x, 120);
+        glSelectBuffer(16, buffer);
+        glRenderMode(GL_SELECT);
+        glInitNames();
+        glPushName(4);
+        quad(260, 100, 340, 140, 0);
+        int hits = glRenderMode(GL_RENDER);
+        if (hits != (x < 300 ? 1 : 0)) failed++;
+    }
+    projection(-1, -1);
+    void *pointer = 0;
+    glGetPointerv(GL_SELECTION_BUFFER_POINTER, &pointer);
+    if (pointer != buffer) failed++;
+
+    static float values[32];
+    glFeedbackBuffer(32, GL_2D, values);
+    glRenderMode(GL_FEEDBACK);
+    glBegin(GL_TRIANGLES);
+    glVertex3f(260, 100, 0);
+    glVertex3f(340, 100, 0);
+    glVertex3f(260, 180, 0);
+    glEnd();
+    int n = glRenderMode(GL_RENDER);
+    if (n != 2 + 4 * 2 || !close(values[0], GL_POLYGON_TOKEN) || !close(values[1], 4)) failed++;
+    if (!close(values[4], 300) || !close(values[5], 100) || !close(values[6], 300) || !close(values[7], 140)) failed++;
+    glGetPointerv(GL_FEEDBACK_BUFFER_POINTER, &pointer);
+    if (pointer != values) failed++;
+    glDisable(GL_CLIP_PLANE0);
+}
+
+/* #197: two squares of two triangles each, outlined: the diagonal they
+ * share is an inner edge, its edge flags off. The first by glEdgeFlag,
+ * the second from arrays with glEdgeFlagPointer; feedback gives the
+ * second's four edges and no fifth. Corners at pixel centres, so
+ * that each edge is one row or column of pixels. */
+static const float square_xy[12] = {20.5f, 160.5f, 60.5f, 160.5f, 60.5f, 200.5f, 20.5f, 160.5f, 60.5f, 200.5f, 20.5f, 200.5f};
+static const unsigned char square_flags[6] = {1, 1, 0, 0, 1, 1};
+
+static void outlined(float dx) {
+    float xy[12];
+    for (int i = 0; i < 12; i++) xy[i] = square_xy[i] + (i % 2 == 0 ? dx : 0);
+    glBegin(GL_TRIANGLES);
+    for (int i = 0; i < 6; i++) {
+        glEdgeFlag(square_flags[i]);
+        glVertex2f(xy[2 * i], xy[2 * i + 1]);
+    }
+    glEnd();
+    glEdgeFlag(1);
+}
+
+static void edge_flags(void) {
+    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    glColor3f(0, 1, 1);
+    outlined(0);
+    glVertexPointer(2, GL_FLOAT, 0, square_xy);
+    glEdgeFlagPointer(0, square_flags);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_EDGE_FLAG_ARRAY);
+    glPushMatrix();
+    glTranslatef(60, 0, 0);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glPopMatrix();
+    void *pointer = 0;
+    glGetPointerv(GL_EDGE_FLAG_ARRAY_POINTER, &pointer);
+    if (pointer != (void *)square_flags) failed++;
+
+    static float values[64];
+    glFeedbackBuffer(64, GL_2D, values);
+    glRenderMode(GL_FEEDBACK);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    int n = glRenderMode(GL_RENDER);
+    if (n != 4 * 5) failed++;
+    int resets = 0;
+    for (int i = 0; i < n; i += 5) resets += close(values[i], GL_LINE_RESET_TOKEN);
+    if (resets != 2) failed++;
+    glDisableClientState(GL_EDGE_FLAG_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+}
+
 static unsigned char block[20 * 20 * 4];
 
 static void pixel_maps(void) {
@@ -194,11 +324,22 @@ static void draw(void) {
     pick();
     feedback();
     pixel_maps();
+    clip_planes();
+    edge_flags();
     at(30, 30, 0x000000);   /* selection and feedback drew nothing */
     at(170, 20, 0xFF00FF);  /* blue through R_TO_R */
     at(200, 20, 0xFF8000);  /* index 1 through I_TO_R, I_TO_G... */
     at(230, 20, 0x00FF00);  /* the stencil S_TO_S made 5 */
     at(217, 20, 0x000000);  /* outside it */
+    at(280, 120, 0xFFFF00); /* left of the clip plane */
+    at(320, 120, 0x000000); /* right of it */
+    at(40, 160, 0x00FFFF);  /* an outline's bottom edge */
+    at(20, 180, 0x00FFFF);  /* its left edge */
+    at(45, 175, 0x000000);  /* inside: no diagonal */
+    at(40, 180, 0x000000);
+    at(100, 160, 0x00FFFF); /* the one from arrays */
+    at(105, 175, 0x000000);
+    at(100, 180, 0x000000);
     if (glGetError() != 0) failed++;
     SwapBuffers(dc);
 }
