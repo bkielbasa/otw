@@ -17,8 +17,17 @@ pub const GL_FRAMEBUFFER_COMPLETE: u32 = 0x8CD5;
 pub const GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT: u32 = 0x8CD6;
 pub const GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT: u32 = 0x8CD7;
 
+/// A framebuffer object's colour attachment past the first while it is
+/// bound: its colour (top row first, as the context's) and floats.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExtraBuffer {
+    pub attachment: usize,
+    pub color: Vec<u32>,
+    pub floats: Option<Vec<[f32; 4]>>,
+}
+
 /// Rows turned over (bottom-first and top-first are each other's flips).
-fn flip<T: Copy>(data: &[T], width: u32, height: u32) -> Vec<T> {
+pub fn flip<T: Copy>(data: &[T], width: u32, height: u32) -> Vec<T> {
     let mut out = Vec::with_capacity(data.len());
     for row in (0..height).rev() {
         let at = (row * width) as usize;
@@ -31,6 +40,11 @@ impl Context {
     /// An attachment's size.
     fn attachment_size(&self, a: Attachment) -> Option<(u32, u32)> {
         match a {
+            Attachment::Layer(name, level, _) => {
+                let t = self.textures.get(&name)?;
+                let (w, h, _) = t.level(level as usize);
+                Some((w, h)).filter(|(w, h)| *w > 0 && *h > 0)
+            }
             Attachment::Texture(name, level) => {
                 let t = self.textures.get(&name)?;
                 let (w, h, _) = t.level(level as usize);
@@ -60,33 +74,62 @@ impl Context {
         GL_FRAMEBUFFER_COMPLETE
     }
 
+    /// An attachment's colour, top row first, and its floats when it
+    /// keeps them (a float texture's).
+    fn read_attachment(&self, a: Attachment, w: u32, h: u32) -> (Vec<u32>, Option<Vec<[f32; 4]>>) {
+        let blank = || vec![0; (w * h) as usize];
+        if let Some((t, level, layer)) = a.texture() {
+            let Some(texture) = self.textures.get(&t) else { return (blank(), None) };
+            let (tw, th, texels) = texture.slice(level as usize, layer);
+            if (tw, th) != (w, h) || texels.len() != (w * h) as usize {
+                return (blank(), None);
+            }
+            let floats = texture.slice_floats(level as usize, layer).map(|f| flip(&f, w, h));
+            return (flip(texels, w, h), floats);
+        }
+        match a {
+            Attachment::Renderbuffer(r) => match self.objects.renderbuffers.get(&r) {
+                Some(rb) if rb.color.len() == (w * h) as usize => (rb.color.clone(), None),
+                _ => (blank(), None),
+            },
+            _ => (blank(), None),
+        }
+    }
+
+    /// Write colour drawn (top row first) back to an attachment.
+    fn write_attachment(&mut self, a: Attachment, color: &[u32], floats: Option<&[[f32; 4]]>, w: u32, h: u32) {
+        if let Some((t, level, layer)) = a.texture() {
+            let pixels = flip(color, w, h);
+            let floats = floats.map(|f| flip(f, w, h));
+            if let Some(texture) = self.textures.get_mut(&t) {
+                texture.write_slice(level as usize, layer, pixels, floats);
+            }
+            return;
+        }
+        if let Attachment::Renderbuffer(r) = a {
+            if let Some(rb) = self.objects.renderbuffers.get_mut(&r).filter(|rb| !rb.is_depth()) {
+                if rb.color.len() == color.len() {
+                    rb.color.copy_from_slice(color);
+                }
+            }
+        }
+    }
+
     /// Write the colour and depth drawn into the bound framebuffer object
     /// back to its attachments.
     pub fn store_framebuffer(&mut self) {
         let name = self.draw_framebuffer;
         let Some(fb) = self.objects.framebuffers.get(&name).cloned() else { return };
         let (w, h) = (self.width, self.height);
-        match fb.color[0] {
-            Attachment::Texture(t, level) => {
-                let pixels = flip(&self.color, w, h);
-                if let Some(texture) = self.textures.get_mut(&t) {
-                    let target = match level {
-                        0 => Some(&mut texture.texels),
-                        l => texture.levels.get_mut(l as usize - 1).map(|(_, _, t)| t),
-                    };
-                    if let Some(target) = target.filter(|t| t.len() == pixels.len()) {
-                        *target = pixels;
-                    }
-                }
+        let color = core::mem::take(&mut self.color);
+        let floats = self.color_floats.clone();
+        self.write_attachment(fb.color[0], &color, floats.as_deref(), w, h);
+        self.color = color;
+        for extra in core::mem::take(&mut self.extra_color) {
+            if let Some(&a) = fb.color.get(extra.attachment) {
+                self.write_attachment(a, &extra.color, extra.floats.as_deref(), w, h);
             }
-            Attachment::Renderbuffer(r) => {
-                if let Some(rb) = self.objects.renderbuffers.get_mut(&r).filter(|rb| !rb.is_depth()) {
-                    if rb.color.len() == self.color.len() {
-                        rb.color.copy_from_slice(&self.color);
-                    }
-                }
-            }
-            Attachment::None => {}
+            self.extra_color.push(extra);
         }
         match fb.depth {
             Attachment::Texture(t, 0) => {
@@ -106,34 +149,33 @@ impl Context {
             }
             _ => {}
         }
+        if let Attachment::Renderbuffer(r) = fb.stencil {
+            if let Some(rb) = self.objects.renderbuffers.get_mut(&r) {
+                if rb.stencil.len() == self.stencil.len() {
+                    rb.stencil.copy_from_slice(&self.stencil);
+                }
+            }
+        }
     }
 
     /// Make the context's buffers the bound framebuffer object's.
     fn load_framebuffer(&mut self) {
         let name = self.draw_framebuffer;
         let Some(fb) = self.objects.framebuffers.get(&name).cloned() else { return };
-        let size = fb.color.iter().chain([&fb.depth]).find_map(|a| self.attachment_size(*a));
+        let size = fb.color.iter().chain([&fb.depth, &fb.stencil]).find_map(|a| self.attachment_size(*a));
         let (w, h) = size.unwrap_or((1, 1));
         self.width = w;
         self.height = h;
-        self.color = match fb.color[0] {
-            Attachment::Texture(t, level) => match self.textures.get(&t) {
-                Some(texture) => {
-                    let (tw, th, texels) = texture.level(level as usize);
-                    if (tw, th) == (w, h) {
-                        flip(texels, w, h)
-                    } else {
-                        vec![0; (w * h) as usize]
-                    }
-                }
-                None => vec![0; (w * h) as usize],
-            },
-            Attachment::Renderbuffer(r) => match self.objects.renderbuffers.get(&r) {
-                Some(rb) if rb.color.len() == (w * h) as usize => rb.color.clone(),
-                _ => vec![0; (w * h) as usize],
-            },
-            Attachment::None => vec![0; (w * h) as usize],
-        };
+        let (color, floats) = self.read_attachment(fb.color[0], w, h);
+        self.color = color;
+        self.color_floats = floats;
+        self.extra_color = (1..fb.color.len())
+            .filter(|&i| fb.color[i] != Attachment::None)
+            .map(|i| {
+                let (color, floats) = self.read_attachment(fb.color[i], w, h);
+                ExtraBuffer { attachment: i, color, floats }
+            })
+            .collect();
         self.depth = match fb.depth {
             Attachment::Texture(t, 0) => match self.textures.get(&t).and_then(|t| t.depth.clone()) {
                 Some(d) if d.len() == (w * h) as usize => flip(&d, w, h),
@@ -144,6 +186,14 @@ impl Context {
                 _ => vec![1.0; (w * h) as usize],
             },
             _ => vec![1.0; (w * h) as usize],
+        };
+        self.has_stencil = fb.stencil != Attachment::None;
+        self.stencil = match fb.stencil {
+            Attachment::Renderbuffer(r) => match self.objects.renderbuffers.get(&r) {
+                Some(rb) if rb.stencil.len() == (w * h) as usize => rb.stencil.clone(),
+                _ => vec![0; (w * h) as usize],
+            },
+            _ => vec![0; (w * h) as usize],
         };
     }
 
@@ -158,6 +208,7 @@ impl Context {
             let color = core::mem::take(&mut self.color);
             let depth = core::mem::take(&mut self.depth);
             self.window_framebuffer = Some((self.width, self.height, color, depth));
+            self.window_stencil = Some(core::mem::take(&mut self.stencil));
         }
         self.draw_framebuffer = name;
         if name != 0 {
@@ -168,6 +219,10 @@ impl Context {
             self.height = h;
             self.color = color;
             self.depth = depth;
+            self.stencil = self.window_stencil.take().unwrap_or_default();
+            self.has_stencil = true;
+            self.extra_color.clear();
+            self.color_floats = None;
         }
     }
 
@@ -220,12 +275,14 @@ impl Context {
         rb.width = width;
         rb.height = height;
         let n = (width * height) as usize;
+        rb.stencil = if super::objects::has_stencil(format) { vec![0; n] } else { Vec::new() };
         if is_depth_format(format) {
             rb.depth = vec![1.0; n];
             rb.color = Vec::new();
-        } else if format == 0x8D48 {
+        } else if super::objects::has_stencil(format) {
             // GL_STENCIL_INDEX8.
-            rb.stencil = vec![0; n];
+            rb.color = Vec::new();
+            rb.depth = Vec::new();
         } else {
             rb.color = vec![0; n];
             rb.depth = Vec::new();
@@ -234,7 +291,7 @@ impl Context {
             .objects
             .framebuffers
             .iter()
-            .filter(|(_, fb)| fb.color.contains(&Attachment::Renderbuffer(name)) || fb.depth == Attachment::Renderbuffer(name))
+            .filter(|(_, fb)| fb.color.contains(&Attachment::Renderbuffer(name)) || fb.depth == Attachment::Renderbuffer(name) || fb.stencil == Attachment::Renderbuffer(name))
             .map(|(n, _)| *n)
             .collect();
         for user in users {
@@ -257,13 +314,23 @@ impl Context {
             return Some(crate::win32::raster::unpack_argb(color[(row as u32 * w + x as u32) as usize]));
         }
         let fb = self.objects.framebuffers.get(&self.read_framebuffer)?;
-        match fb.color[0] {
-            Attachment::Texture(t, level) => {
-                let (w, h, texels) = self.textures.get(&t)?.level(level as usize);
+        let index = fb.read_buffer.checked_sub(0x8CE0).filter(|i| *i < 8).unwrap_or(0) as usize;
+        match fb.color[index] {
+            Attachment::Texture(t, level) | Attachment::Layer(t, level, _) => {
+                let layer = match fb.color[index] {
+                    Attachment::Layer(_, _, layer) => layer,
+                    _ => 0,
+                };
+                let texture = self.textures.get(&t)?;
+                let (w, h, texels) = texture.slice(level as usize, layer);
                 if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
                     return None;
                 }
-                Some(crate::win32::raster::unpack_argb(texels[(y as u32 * w + x as u32) as usize]))
+                let at = (y as u32 * w + x as u32) as usize;
+                if let Some(f) = texture.slice_floats(level as usize, layer) {
+                    return f.get(at).copied();
+                }
+                Some(crate::win32::raster::unpack_argb(*texels.get(at)?))
             }
             Attachment::Renderbuffer(r) => {
                 let rb = self.objects.renderbuffers.get(&r)?;
@@ -313,27 +380,17 @@ impl Context {
         if self.draw_framebuffer != 0 {
             self.store_framebuffer();
         }
-        let Some(t) = self.textures.get_mut(&self.bound_texture) else { return };
-        t.levels.clear();
-        let (mut w, mut h, mut texels) = (t.width, t.height, t.texels.clone());
-        while w > 1 || h > 1 {
-            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-            let mut next = Vec::with_capacity((nw * nh) as usize);
-            for y in 0..nh {
-                for x in 0..nw {
-                    let mut sum = [0.0f32; 4];
-                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                        let (sx, sy) = ((2 * x + dx).min(w - 1), (2 * y + dy).min(h - 1));
-                        let c = crate::win32::raster::unpack_argb(texels[(sy * w + sx) as usize]);
-                        for i in 0..4 {
-                            sum[i] += c[i] / 4.0;
-                        }
-                    }
-                    next.push(crate::win32::raster::pack_argb(sum));
-                }
-            }
-            t.levels.push((nw, nh, next.clone()));
-            (w, h, texels) = (nw, nh, next);
+        let name = self.bound_texture;
+        self.generate_mipmap_of(name);
+    }
+
+    /// glGenerateMipmap(target): the texture bound to it.
+    pub fn generate_mipmap_of(&mut self, name: u32) {
+        if self.draw_framebuffer != 0 {
+            self.store_framebuffer();
+        }
+        if let Some(t) = self.textures.get_mut(&name) {
+            t.generate_mipmaps();
         }
     }
 
@@ -351,6 +408,140 @@ impl Context {
             self.command(Cmd::TexImage(level, width, height, texels));
         } else {
             self.command(Cmd::TexSubImage(level, x0, y0, width, height, texels));
+        }
+    }
+}
+
+/// Query targets counting what draws do.
+pub const GL_SAMPLES_PASSED: u32 = 0x8914;
+pub const GL_ANY_SAMPLES_PASSED: u32 = 0x8C2F;
+pub const GL_ANY_SAMPLES_PASSED_CONSERVATIVE: u32 = 0x8D6A;
+pub const GL_PRIMITIVES_GENERATED: u32 = 0x8C87;
+
+impl Context {
+    /// The attachment each fragment output goes to (by output; None for
+    /// GL_NONE): the window's buffer 0, or a framebuffer object's
+    /// glDrawBuffers.
+    pub fn output_routes(&self) -> Vec<Option<usize>> {
+        let route = |b: u32| match b {
+            0 => None,
+            0x8CE0..=0x8CE7 => Some((b - 0x8CE0) as usize),
+            _ => Some(0),
+        };
+        if self.draw_framebuffer == 0 {
+            return vec![self.window_draw_buffers.first().copied().and_then(route)];
+        }
+        match self.objects.framebuffers.get(&self.draw_framebuffer) {
+            Some(fb) if !fb.draw_buffers.is_empty() => fb.draw_buffers.iter().map(|&b| route(b)).collect(),
+            _ => vec![Some(0)],
+        }
+    }
+
+    /// glDrawBuffers / glDrawBuffer.
+    pub fn set_draw_buffers(&mut self, buffers: Vec<u32>) {
+        if self.draw_framebuffer == 0 {
+            self.window_draw_buffers = buffers;
+            return;
+        }
+        if buffers.iter().any(|&b| b != 0 && !(0x8CE0..=0x8CE7).contains(&b)) {
+            return self.set_error(GL_INVALID_OPERATION);
+        }
+        if let Some(fb) = self.objects.framebuffers.get_mut(&self.draw_framebuffer) {
+            fb.draw_buffers = buffers;
+        }
+    }
+
+    /// glReadBuffer.
+    pub fn set_read_buffer(&mut self, buffer: u32) {
+        if self.read_framebuffer == 0 {
+            self.window_read_buffer = buffer;
+            return;
+        }
+        if let Some(fb) = self.objects.framebuffers.get_mut(&self.read_framebuffer) {
+            fb.read_buffer = buffer;
+        }
+    }
+
+    /// The stencil buffer, the framebuffer's size.
+    pub fn ensure_stencil(&mut self) {
+        let n = (self.width * self.height) as usize;
+        if self.stencil.len() != n {
+            self.stencil = vec![0; n];
+        }
+    }
+
+    /// glClear's stencil and extra draw buffers (the colour of buffer 0
+    /// and depth are `Context::clear`'s).
+    pub fn clear_more(&mut self, mask: u32) {
+        let rect = self.clip_rect();
+        let width = self.width;
+        let pixels = move || (rect.y0..rect.y1).flat_map(move |y| (rect.x0..rect.x1).map(move |x| (y as u32 * width + x as u32) as usize));
+        if mask & 0x0200 != 0 {
+            // GL_ACCUM_BUFFER_BIT.
+            self.clear_accum_buffer();
+        }
+        if mask & GL_STENCIL_BUFFER_BIT != 0 && self.has_stencil {
+            self.ensure_stencil();
+            let value = (self.clear_stencil & 0xFF) as u8;
+            let mask = (self.stencil_state.write_mask[0] & 0xFF) as u8;
+            for at in pixels() {
+                if let Some(s) = self.stencil.get_mut(at) {
+                    *s = (*s & !mask) | (value & mask);
+                }
+            }
+        }
+        if mask & GL_COLOR_BUFFER_BIT != 0 {
+            let color = self.clear_color;
+            let packed = crate::win32::raster::pack_argb(color);
+            let routes = self.output_routes();
+            for buffer in self.extra_color.iter_mut().filter(|b| routes.contains(&Some(b.attachment))) {
+                for at in pixels() {
+                    if let Some(c) = buffer.color.get_mut(at) {
+                        *c = packed;
+                    }
+                    if let Some(f) = buffer.floats.as_mut().and_then(|f| f.get_mut(at)) {
+                        *f = color;
+                    }
+                }
+            }
+            if let Some(floats) = self.color_floats.as_mut() {
+                for at in pixels() {
+                    if let Some(f) = floats.get_mut(at) {
+                        *f = color;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether a query counts the samples draws pass.
+    pub fn counts_samples(&self) -> bool {
+        [GL_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED_CONSERVATIVE].iter().any(|t| self.active_queries.contains_key(t))
+    }
+
+    /// Add `n` samples passed to the active occlusion queries.
+    pub fn count_samples(&mut self, n: u64) {
+        for target in [GL_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED_CONSERVATIVE] {
+            let Some(&name) = self.active_queries.get(&target) else { continue };
+            if let Some(q) = self.objects.queries.get_mut(&name) {
+                q.result = if target == GL_SAMPLES_PASSED { q.result + n } else { u64::from(q.result != 0 || n != 0) };
+            }
+        }
+    }
+
+    /// Add primitives drawn to an active GL_PRIMITIVES_GENERATED query.
+    pub fn count_primitives(&mut self, n: u64) {
+        let Some(&name) = self.active_queries.get(&GL_PRIMITIVES_GENERATED) else { return };
+        if let Some(q) = self.objects.queries.get_mut(&name) {
+            q.result += n;
+        }
+    }
+
+    /// Whether glBeginConditionalRender's query lets draws through.
+    pub fn render_allowed(&self) -> bool {
+        match self.conditional {
+            Some(name) => self.objects.queries.get(&name).is_none_or(|q| q.result != 0),
+            None => true,
         }
     }
 }

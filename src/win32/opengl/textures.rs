@@ -1,0 +1,768 @@
+//! Textures past a 2D picture of bytes: the targets (1D, 3D, cube maps,
+//! 1D and 2D arrays, rectangles), float and integer texels, block-
+//! compressed uploads, sampler objects, and sampling with a level of
+//! detail: which mip level a sample reads (from screen-space derivatives,
+//! as Direct3D's sampler does, `raster::texture::implicit_lod`) and how
+//! it filters it.
+//!
+//! A texture keeps each level's texels as one array: its layers (a 3D
+//! texture's slices, an array's layers, a cube map's six faces) after
+//! each other, each bottom row first. Float and integer formats keep a
+//! float copy of each level (`floats`), which samplers read; the bytes
+//! beside it are what the rest of the context (pictures, video) reads.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::context::{Texture, GL_LINEAR};
+use crate::win32::raster::{
+    self,
+    texture::{cube_face, implicit_lod, sample_2d, Address, Sampler},
+};
+
+pub const GL_TEXTURE_1D: u32 = 0x0DE0;
+pub const GL_TEXTURE_2D: u32 = 0x0DE1;
+pub const GL_TEXTURE_3D: u32 = 0x806F;
+pub const GL_TEXTURE_RECTANGLE: u32 = 0x84F5;
+pub const GL_TEXTURE_CUBE_MAP: u32 = 0x8513;
+pub const GL_TEXTURE_CUBE_MAP_POSITIVE_X: u32 = 0x8515;
+pub const GL_TEXTURE_1D_ARRAY: u32 = 0x8C18;
+pub const GL_TEXTURE_2D_ARRAY: u32 = 0x8C1A;
+
+const GL_NEAREST: u32 = 0x2600;
+const GL_NEAREST_MIPMAP_NEAREST: u32 = 0x2700;
+const GL_LINEAR_MIPMAP_NEAREST: u32 = 0x2701;
+const GL_NEAREST_MIPMAP_LINEAR: u32 = 0x2702;
+const GL_LINEAR_MIPMAP_LINEAR: u32 = 0x2703;
+
+/// The binding point a texture target uses (a cube map's faces bind as
+/// the cube map).
+pub fn binding_target(target: u32) -> u32 {
+    if (GL_TEXTURE_CUBE_MAP_POSITIVE_X..GL_TEXTURE_CUBE_MAP_POSITIVE_X + 6).contains(&target) {
+        GL_TEXTURE_CUBE_MAP
+    } else {
+        target
+    }
+}
+
+/// The targets glBindTexture takes.
+pub fn is_target(target: u32) -> bool {
+    matches!(
+        target,
+        GL_TEXTURE_1D | GL_TEXTURE_2D | GL_TEXTURE_3D | GL_TEXTURE_RECTANGLE | GL_TEXTURE_CUBE_MAP | GL_TEXTURE_1D_ARRAY | GL_TEXTURE_2D_ARRAY
+    )
+}
+
+/// What a texture is, by the target it was made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    D1,
+    D2,
+    D3,
+    Cube,
+    Array1,
+    Array2,
+    Rect,
+}
+
+impl Kind {
+    pub fn of(target: u32) -> Kind {
+        match binding_target(target) {
+            GL_TEXTURE_1D => Kind::D1,
+            GL_TEXTURE_3D => Kind::D3,
+            GL_TEXTURE_CUBE_MAP => Kind::Cube,
+            GL_TEXTURE_1D_ARRAY => Kind::Array1,
+            GL_TEXTURE_2D_ARRAY => Kind::Array2,
+            GL_TEXTURE_RECTANGLE => Kind::Rect,
+            _ => Kind::D2,
+        }
+    }
+
+    /// Direct3D's view dimension of the same shape (for the level of
+    /// detail `implicit_lod` finds).
+    fn dimension(self) -> u32 {
+        match self {
+            Kind::D1 => 2,
+            Kind::Array1 => 3,
+            Kind::Array2 => 5,
+            Kind::D3 => 8,
+            Kind::Cube => 9,
+            Kind::D2 | Kind::Rect => 4,
+        }
+    }
+}
+
+/// A sampler's parameters: a texture's own, or a sampler object's bound
+/// to the unit (glBindSampler).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SamplerParams {
+    pub min_filter: u32,
+    pub mag_filter: u32,
+    /// S, T, R.
+    pub wrap: [u32; 3],
+    pub border: [f32; 4],
+    pub compare_mode: u32,
+    pub compare_func: u32,
+    /// Minimum and maximum level of detail, and the bias.
+    pub lod: [f32; 3],
+}
+
+impl Default for SamplerParams {
+    fn default() -> Self {
+        SamplerParams {
+            min_filter: GL_NEAREST_MIPMAP_LINEAR,
+            mag_filter: GL_LINEAR,
+            wrap: [0x2901; 3],
+            border: [0.0; 4],
+            compare_mode: 0,
+            compare_func: 0x0203,
+            lod: [-1000.0, 1000.0, 0.0],
+        }
+    }
+}
+
+impl SamplerParams {
+    /// glTexParameter / glSamplerParameter; false for a name it is not.
+    pub fn set(&mut self, pname: u32, value: [f32; 4]) -> bool {
+        let v = value[0] as u32;
+        match pname {
+            0x2801 => self.min_filter = v,
+            0x2800 => self.mag_filter = v,
+            0x2802 => self.wrap[0] = v,
+            0x2803 => self.wrap[1] = v,
+            0x8072 => self.wrap[2] = v,
+            0x1004 => self.border = value,
+            0x884C => self.compare_mode = v,
+            0x884D => self.compare_func = v,
+            0x813A => self.lod[0] = value[0],
+            0x813B => self.lod[1] = value[0],
+            0x8501 => self.lod[2] = value[0],
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn get(&self, pname: u32) -> Option<Vec<f32>> {
+        Some(match pname {
+            0x2801 => vec![self.min_filter as f32],
+            0x2800 => vec![self.mag_filter as f32],
+            0x2802 => vec![self.wrap[0] as f32],
+            0x2803 => vec![self.wrap[1] as f32],
+            0x8072 => vec![self.wrap[2] as f32],
+            0x1004 => self.border.to_vec(),
+            0x884C => vec![self.compare_mode as f32],
+            0x884D => vec![self.compare_func as f32],
+            0x813A => vec![self.lod[0]],
+            0x813B => vec![self.lod[1]],
+            0x8501 => vec![self.lod[2]],
+            _ => return None,
+        })
+    }
+
+    fn sampler(&self, linear: bool) -> Sampler {
+        Sampler { linear, address_u: Address::from_gl(self.wrap[0]), address_v: Address::from_gl(self.wrap[1]), border: self.border }
+    }
+
+    /// Whether a sample of a texture with mip levels depends on its
+    /// level of detail (a mipmap filter, or a minification filter other
+    /// than the magnification one).
+    pub fn needs_lod(&self, mipmapped: bool) -> bool {
+        let min_linear = matches!(self.min_filter, GL_LINEAR | GL_LINEAR_MIPMAP_NEAREST | GL_LINEAR_MIPMAP_LINEAR);
+        let mip = matches!(self.min_filter, GL_NEAREST_MIPMAP_NEAREST..=GL_LINEAR_MIPMAP_LINEAR);
+        (mip && mipmapped) || min_linear != (self.mag_filter == GL_LINEAR)
+    }
+
+    /// The levels a sample at level of detail `lod` reads (of `levels`):
+    /// the first, the second and its weight, and whether each is
+    /// filtered linearly. None: the base level by the magnification
+    /// filter (no level of detail known).
+    pub fn levels(&self, lod: Option<f32>, levels: u32) -> (u32, u32, f32, bool) {
+        let mag = self.mag_filter == GL_LINEAR;
+        let Some(lod) = lod.filter(|l| !l.is_nan()) else { return (0, 0, 0.0, mag) };
+        let lod = (lod + self.lod[2]).max(self.lod[0]).min(self.lod[1]);
+        if lod <= 0.0 {
+            return (0, 0, 0.0, mag);
+        }
+        let last = levels.max(1) - 1;
+        let lod = lod.min(last as f32);
+        match self.min_filter {
+            GL_NEAREST => (0, 0, 0.0, false),
+            GL_LINEAR => (0, 0, 0.0, true),
+            GL_NEAREST_MIPMAP_NEAREST | GL_LINEAR_MIPMAP_NEAREST => {
+                // The level nearest: ceil(lod + 0.5) - 1.
+                let level = ((lod + 0.5).ceil() as u32).saturating_sub(1).min(last);
+                (level, level, 0.0, self.min_filter == GL_LINEAR_MIPMAP_NEAREST)
+            }
+            _ => {
+                let first = (lod.floor() as u32).min(last);
+                let second = (first + 1).min(last);
+                let weight = if second == first { 0.0 } else { lod - first as f32 };
+                (first, second, weight, self.min_filter == GL_LINEAR_MIPMAP_LINEAR)
+            }
+        }
+    }
+}
+
+/// Internal formats whose texels are floats (kept unclamped).
+pub fn is_float_format(internal: u32) -> bool {
+    matches!(
+        internal,
+        0x8814..=0x881F // RGBA32F, RGB32F, ALPHA/INTENSITY/LUMINANCE32F, RGBA16F...
+            | 0x822D..=0x8230 // R16F, R32F, RG16F, RG32F
+            | 0x8C3A // R11F_G11F_B10F
+            | 0x8C3D // RGB9_E5
+            | 0x8CAC | 0x8CAD // DEPTH_COMPONENT32F, DEPTH32F_STENCIL8
+    )
+}
+
+/// Internal formats whose texels are integers (read as they are).
+pub fn is_integer_format(internal: u32) -> bool {
+    matches!(internal, 0x8231..=0x823C | 0x8D70..=0x8D8F | 0x906F)
+}
+
+/// The integer pixel formats (GL_RED_INTEGER...) as their plain ones.
+pub fn plain_format(format: u32) -> u32 {
+    match format {
+        0x8D94 => 0x1903,          // RED_INTEGER: RED
+        0x8D95 => 0x1904,          // GREEN_INTEGER
+        0x8D96 => 0x1905,          // BLUE_INTEGER
+        0x8D97 => 0x1906,          // ALPHA_INTEGER
+        0x8228 => 0x8227,          // RG_INTEGER: RG
+        0x8D98 => 0x1907,          // RGB_INTEGER
+        0x8D99 => 0x1908,          // RGBA_INTEGER
+        0x8D9A => 0x80E0,          // BGR_INTEGER
+        0x8D9B => 0x80E1,          // BGRA_INTEGER
+        f => f,
+    }
+}
+
+/// A block-compressed internal format as Direct3D's (DXGI) format of the
+/// same blocks, which `d3d11::bc` decodes; and whether alpha is forced to
+/// one (DXT1 without alpha).
+pub fn compressed_format(internal: u32) -> Option<(u32, bool)> {
+    use crate::win32::d3d11::bc::*;
+    Some(match internal {
+        0x83F0 => (BC1_UNORM, true),  // COMPRESSED_RGB_S3TC_DXT1
+        0x83F1 => (BC1_UNORM, false), // COMPRESSED_RGBA_S3TC_DXT1
+        0x83F2 => (BC2_UNORM, false), // DXT3
+        0x83F3 => (BC3_UNORM, false), // DXT5
+        0x8C4C => (BC1_UNORM_SRGB, true),
+        0x8C4D => (BC1_UNORM_SRGB, false),
+        0x8C4E => (BC2_UNORM_SRGB, false),
+        0x8C4F => (BC3_UNORM_SRGB, false),
+        0x8DBB => (BC4_UNORM, false), // COMPRESSED_RED_RGTC1
+        0x8DBC => (BC4_SNORM, false),
+        0x8DBD => (BC5_UNORM, false), // COMPRESSED_RG_RGTC2
+        0x8DBE => (BC5_SNORM, false),
+        0x8E8C => (98, false), // COMPRESSED_RGBA_BPTC_UNORM: BC7
+        0x8E8D => (99, false),
+        _ => return None,
+    })
+}
+
+/// Decode block-compressed `data` of a `width` x `height` x `depth`
+/// image: its texels as floats (rows in the data's order, which is
+/// OpenGL's bottom row first).
+pub fn decode_compressed(internal: u32, data: &[u8], width: u32, height: u32, depth: u32) -> Option<Vec<[f32; 4]>> {
+    let (format, opaque) = compressed_format(internal)?;
+    let mut texels = crate::win32::d3d11::bc::decode_image(format, data, width, height, depth.max(1));
+    if opaque {
+        texels.iter_mut().for_each(|t| t[3] = 1.0);
+    }
+    // One channel (RGTC1) reads as red; two (RGTC2) as red and green.
+    if matches!(internal, 0x8DBB | 0x8DBC) {
+        texels.iter_mut().for_each(|t| *t = [t[0], 0.0, 0.0, 1.0]);
+    } else if matches!(internal, 0x8DBD | 0x8DBE) {
+        texels.iter_mut().for_each(|t| *t = [t[0], t[1], 0.0, 1.0]);
+    }
+    Some(texels)
+}
+
+/// A new texture upload (glTexImage of any target, glTexSubImage,
+/// glCompressedTexImage): where it goes and its texels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TexUpload {
+    /// The target as given (a cube map face's own).
+    pub target: u32,
+    pub level: u32,
+    pub internal: u32,
+    /// Width, height, depth (layers).
+    pub size: [u32; 3],
+    /// A sub-image's offset (x, y, z); None for a whole image.
+    pub offset: Option<[i32; 3]>,
+    /// 0xAARRGGBB, bottom row first, layers after each other.
+    pub texels: Vec<u32>,
+    /// The same as floats, for float and integer formats.
+    pub floats: Option<Vec<[f32; 4]>>,
+}
+
+impl Texture {
+    pub fn kind(&self) -> Kind {
+        Kind::of(if self.target == 0 { GL_TEXTURE_2D } else { self.target })
+    }
+
+    /// Mip levels there are (the base one included).
+    pub fn level_count(&self) -> u32 {
+        (1 + self.levels.len() as u32).min(self.max_level.saturating_add(1))
+    }
+
+    /// Layers in a level (1 for a plain picture).
+    pub fn layers_of(&self, level: usize) -> u32 {
+        let (w, h, texels) = self.level(level);
+        if w == 0 || h == 0 {
+            return 1;
+        }
+        ((texels.len() as u32) / (w * h)).max(1)
+    }
+
+    /// A level's float texels, when its format keeps them.
+    pub fn level_floats(&self, level: usize) -> Option<&[[f32; 4]]> {
+        if level == 0 || self.levels.is_empty() {
+            return self.floats.as_deref();
+        }
+        self.float_levels.get((level - 1).min(self.levels.len() - 1))?.as_deref()
+    }
+
+    /// The parameters it samples with: a sampler object's when one is
+    /// bound to its unit for the draw, else its own.
+    pub fn params(&self) -> SamplerParams {
+        if let Some(p) = self.sampler_object {
+            return p;
+        }
+        SamplerParams {
+            min_filter: self.min_filter,
+            mag_filter: self.mag_filter,
+            wrap: [self.wrap_s, self.wrap_t, self.wrap_r],
+            border: self.border,
+            compare_mode: self.compare_mode,
+            compare_func: self.compare_func,
+            lod: self.lod,
+        }
+    }
+
+    /// Whether sampling it depends on the level of detail.
+    pub fn needs_lod(&self) -> bool {
+        self.width > 0 && self.params().needs_lod(!self.levels.is_empty())
+    }
+
+    /// The level of detail of a sample at `coord` whose screen-space
+    /// derivatives are `ddx` and `ddy`.
+    pub fn lod(&self, ddx: [f32; 4], ddy: [f32; 4], coord: [f32; 4]) -> f32 {
+        let (ddx, ddy) = if self.kind() == Kind::Rect {
+            let scale = |d: [f32; 4]| [d[0] / self.width.max(1) as f32, d[1] / self.height.max(1) as f32, d[2], d[3]];
+            (scale(ddx), scale(ddy))
+        } else {
+            (ddx, ddy)
+        };
+        implicit_lod(self.kind().dimension(), ddx, ddy, (self.width, self.height, self.layers_of(0)), coord)
+    }
+
+    /// Sample it at `coord` (as its kind reads them: s, t, r; a cube
+    /// map's direction; an array's layer last) at level of detail `lod`
+    /// (None: the base level, magnified), compared with `compare` (a
+    /// shadow sampler), its texels moved by `offset`.
+    pub fn sample(&self, coord: [f32; 4], lod: Option<f32>, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+        let p = self.params();
+        let integer = is_integer_format(self.internal);
+        let (first, second, weight, linear) = p.levels(lod, self.level_count());
+        // Integer texels are never filtered.
+        let linear = linear && !integer;
+        let a = self.sample_level(&p, first as usize, linear, coord, compare, offset);
+        if weight <= 0.0 || second == first || integer {
+            return a;
+        }
+        let b = self.sample_level(&p, second as usize, linear, coord, compare, offset);
+        core::array::from_fn(|i| a[i] + (b[i] - a[i]) * weight)
+    }
+
+    fn sample_level(&self, p: &SamplerParams, level: usize, linear: bool, coord: [f32; 4], compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+        let (w, h, texels) = self.level(level);
+        if w == 0 || h == 0 {
+            return [0.0, 0.0, 0.0, 1.0];
+        }
+        let layers = self.layers_of(level);
+        let floats = self.level_floats(level);
+        let depth = if level == 0 { self.depth.as_deref() } else { None };
+        let plane = (w * h) as usize;
+        let read = |layer: u32, x: i32, y: i32| -> [f32; 4] {
+            let at = layer as usize * plane + (y as u32 * w + x as u32) as usize;
+            if let Some(d) = depth {
+                let v = d.get(at).copied().unwrap_or(1.0);
+                return [v, v, v, 1.0];
+            }
+            match floats {
+                Some(f) => f.get(at).copied().unwrap_or([0.0; 4]),
+                None => raster::unpack_argb(texels.get(at).copied().unwrap_or(0)),
+            }
+        };
+        let kind = self.kind();
+        let (mut u, mut v, layer, r) = match kind {
+            Kind::Cube => {
+                let (face, u, v) = cube_face(coord[0], coord[1], coord[2]);
+                (u, v, face.min(layers - 1), None)
+            }
+            Kind::D3 => (coord[0], coord[1], 0, Some(coord[2])),
+            Kind::Array2 => (coord[0], coord[1], (coord[2].round().max(0.0) as u32).min(layers - 1), None),
+            Kind::Array1 => (coord[0], 0.5, (coord[1].round().max(0.0) as u32).min(layers - 1), None),
+            Kind::D1 => (coord[0], 0.5, 0, None),
+            Kind::Rect => (coord[0] / w as f32, coord[1] / h as f32, 0, None),
+            Kind::D2 => (coord[0], coord[1], 0, None),
+        };
+        u += offset[0] as f32 / w as f32;
+        v += offset[1] as f32 / h as f32;
+        let sampler = p.sampler(linear);
+        let shadow = |texel: [f32; 4]| -> [f32; 4] {
+            match compare {
+                Some(reference) => {
+                    let pass = raster::Compare::from_index(p.compare_func.wrapping_sub(0x200)).test(reference.clamp(0.0, 1.0), texel[0]);
+                    [if pass { 1.0 } else { 0.0 }; 4]
+                }
+                None => texel,
+            }
+        };
+        let slice = |layer: u32| -> [f32; 4] { shadow(sample_2d(&sampler, w as i32, h as i32, u, v, &|x, y| read(layer, x, y))) };
+        match r {
+            // A 3D texture: two slices, filtered between, or the nearest.
+            Some(r) => {
+                let mode = Address::from_gl(p.wrap[2]);
+                let z = r * layers as f32 + offset[2] as f32;
+                let at = |i: i32| raster::texture::address(i, layers as i32, mode);
+                if !linear {
+                    return match at(z.floor() as i32) {
+                        Some(i) => slice(i as u32),
+                        None => p.border,
+                    };
+                }
+                let z = z - 0.5;
+                let z0 = z.floor();
+                let f = z - z0;
+                let pick = |i: i32| at(i).map_or(p.border, |i| slice(i as u32));
+                let (a, b) = (pick(z0 as i32), pick(z0 as i32 + 1));
+                core::array::from_fn(|i| a[i] + (b[i] - a[i]) * f)
+            }
+            None => slice(layer),
+        }
+    }
+
+    /// texelFetch: texel (x, y) of `layer` (or a 3D texture's slice) of
+    /// `level`, its raw bits (an integer texture's integers).
+    pub fn fetch(&self, x: i32, y: i32, layer: i32, level: usize) -> Option<[u32; 4]> {
+        let (w, h, texels) = self.level(level);
+        let layers = self.layers_of(level) as i32;
+        let (y, layer) = if matches!(self.kind(), Kind::D1 | Kind::Array1) { (0, if self.kind() == Kind::Array1 { y } else { 0 }) } else { (y, layer) };
+        if x < 0 || y < 0 || layer < 0 || x as u32 >= w || y as u32 >= h || layer >= layers {
+            return None;
+        }
+        let at = layer as usize * (w * h) as usize + (y as u32 * w + x as u32) as usize;
+        if let (Some(depth), 0) = (&self.depth, level) {
+            let d = depth.get(at).copied().unwrap_or(1.0).to_bits();
+            return Some([d, d, d, 1.0f32.to_bits()]);
+        }
+        Some(match self.level_floats(level) {
+            Some(f) => f.get(at).copied().unwrap_or([0.0; 4]).map(f32::to_bits),
+            None => raster::unpack_argb(texels.get(at).copied().unwrap_or(0)).map(f32::to_bits),
+        })
+    }
+
+    /// textureSize: width, height (an array's layers for 1D arrays) and
+    /// depth or layers of `level`, and the number of levels.
+    pub fn size_of(&self, level: usize) -> [f32; 4] {
+        let (w, h, _) = self.level(level);
+        let layers = self.layers_of(level) as f32;
+        let levels = self.level_count() as f32;
+        match self.kind() {
+            Kind::D1 => [w as f32, 0.0, 0.0, levels],
+            Kind::Array1 => [w as f32, layers, 0.0, levels],
+            Kind::D3 | Kind::Array2 => [w as f32, h as f32, layers, levels],
+            _ => [w as f32, h as f32, 0.0, levels],
+        }
+    }
+
+    /// Store an upload (its target already found to be this texture's).
+    /// False when a sub-image does not fit.
+    pub fn upload(&mut self, up: TexUpload) -> bool {
+        let [w, h, d] = up.size;
+        let face = up.target.wrapping_sub(GL_TEXTURE_CUBE_MAP_POSITIVE_X);
+        let face = (face < 6).then_some(face);
+        let level = up.level as usize;
+        if let Some(offset) = up.offset {
+            return self.sub_image(level, face, offset, up.size, &up.texels, up.floats.as_deref());
+        }
+        let keeps_floats = up.floats.is_some() || is_float_format(up.internal) || is_integer_format(up.internal);
+        if level == 0 {
+            self.internal = up.internal;
+            self.depth = None;
+        }
+        let floats = keeps_floats.then(|| up.floats.clone().unwrap_or_else(|| up.texels.iter().map(|&t| raster::unpack_argb(t)).collect()));
+        match face {
+            // A cube map's face: one layer of six.
+            Some(face) => {
+                let plane = (w * h) as usize;
+                let (old_w, old_h, _) = self.level(level);
+                let same = level != 0 || (old_w, old_h) == (w, h);
+                let (texels, float_slot) = self.level_storage(level, w, h);
+                if !same || texels.len() != plane * 6 {
+                    *texels = vec![0; plane * 6];
+                }
+                let start = face as usize * plane;
+                let n = up.texels.len().min(plane);
+                texels[start..start + n].copy_from_slice(&up.texels[..n]);
+                if let Some(f) = floats {
+                    let slot = float_slot.get_or_insert_with(|| vec![[0.0; 4]; plane * 6]);
+                    if slot.len() != plane * 6 {
+                        *slot = vec![[0.0; 4]; plane * 6];
+                    }
+                    let n = f.len().min(plane);
+                    slot[start..start + n].copy_from_slice(&f[..n]);
+                }
+                if level == 0 {
+                    self.width = w;
+                    self.height = h;
+                    self.layers = 6;
+                }
+            }
+            None => {
+                let (texels, float_slot) = self.level_storage(level, w, h);
+                *texels = up.texels;
+                *float_slot = floats;
+                if level == 0 {
+                    self.width = w;
+                    self.height = h;
+                    self.layers = d.max(1);
+                }
+            }
+        }
+        true
+    }
+
+    /// A level's texels and float texels, made `w` x `h` (the level
+    /// itself for level 0).
+    fn level_storage(&mut self, level: usize, w: u32, h: u32) -> (&mut Vec<u32>, &mut Option<Vec<[f32; 4]>>) {
+        if level == 0 {
+            self.width = w;
+            self.height = h;
+            return (&mut self.texels, &mut self.floats);
+        }
+        let index = level - 1;
+        if self.levels.len() <= index {
+            self.levels.resize(index + 1, (0, 0, Vec::new()));
+        }
+        if self.float_levels.len() < self.levels.len() {
+            self.float_levels.resize(self.levels.len(), None);
+        }
+        let entry = &mut self.levels[index];
+        entry.0 = w;
+        entry.1 = h;
+        (&mut entry.2, &mut self.float_levels[index])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sub_image(&mut self, level: usize, face: Option<u32>, offset: [i32; 3], size: [u32; 3], texels: &[u32], floats: Option<&[[f32; 4]]>) -> bool {
+        let (tw, th, _) = self.level(level);
+        let layers = self.layers_of(level) as i32;
+        let [x, y, z] = offset;
+        let z = face.map_or(z, |f| f as i32);
+        let [w, h, d] = size;
+        let d = if face.is_some() { 1 } else { d.max(1) };
+        if x < 0 || y < 0 || z < 0 || x as u32 + w > tw || y as u32 + h > th || z + d as i32 > layers {
+            return false;
+        }
+        let floats_kept = self.level_floats(level).is_some();
+        let plane = (tw * th) as usize;
+        for layer in 0..d {
+            for row in 0..h {
+                for column in 0..w {
+                    let from = ((layer * h + row) * w + column) as usize;
+                    let to = (z as u32 + layer) as usize * plane + ((y as u32 + row) * tw + x as u32 + column) as usize;
+                    let texel = texels.get(from).copied().unwrap_or(0);
+                    let float = floats.and_then(|f| f.get(from).copied()).unwrap_or_else(|| raster::unpack_argb(texel));
+                    let (stored, stored_floats) = self.level_slots(level);
+                    if let Some(t) = stored.get_mut(to) {
+                        *t = texel;
+                    }
+                    if floats_kept {
+                        if let Some(f) = stored_floats.and_then(|f| f.get_mut(to)) {
+                            *f = float;
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    fn level_slots(&mut self, level: usize) -> (&mut Vec<u32>, Option<&mut Vec<[f32; 4]>>) {
+        if level == 0 || self.levels.is_empty() {
+            return (&mut self.texels, self.floats.as_mut());
+        }
+        let index = (level - 1).min(self.levels.len() - 1);
+        (&mut self.levels[index].2, self.float_levels.get_mut(index).and_then(Option::as_mut))
+    }
+
+    /// glGenerateMipmap: each level half the one before, down to one
+    /// texel (a 2x2 box; a 3D texture's slices halve too; an array's
+    /// layers and a cube map's faces each on their own).
+    pub fn generate_mipmaps(&mut self) {
+        self.levels.clear();
+        self.float_levels.clear();
+        let three_d = self.kind() == Kind::D3;
+        let mut layers = self.layers_of(0);
+        let (mut w, mut h) = (self.width, self.height);
+        if w == 0 || h == 0 {
+            return;
+        }
+        let mut current: Vec<[f32; 4]> = match &self.floats {
+            Some(f) => f.clone(),
+            None => self.texels.iter().map(|&t| raster::unpack_argb(t)).collect(),
+        };
+        let floats = self.floats.is_some();
+        while w > 1 || h > 1 || (three_d && layers > 1) {
+            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+            let nl = if three_d { (layers / 2).max(1) } else { layers };
+            let mut next = Vec::with_capacity((nw * nh * nl) as usize);
+            for l in 0..nl {
+                for y in 0..nh {
+                    for x in 0..nw {
+                        let mut sum = [0.0f32; 4];
+                        let deep = if three_d && layers > 1 { 2 } else { 1 };
+                        let n = (4 * deep) as f32;
+                        for dl in 0..deep {
+                            let sl = if three_d { (2 * l + dl).min(layers - 1) } else { l };
+                            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                                let (sx, sy) = ((2 * x + dx).min(w - 1), (2 * y + dy).min(h - 1));
+                                let c = current[((sl * h + sy) * w + sx) as usize];
+                                for i in 0..4 {
+                                    sum[i] += c[i] / n;
+                                }
+                            }
+                        }
+                        next.push(sum);
+                    }
+                }
+            }
+            self.levels.push((nw, nh, next.iter().map(|c| raster::pack_argb(*c)).collect()));
+            self.float_levels.push(floats.then(|| next.clone()));
+            (w, h, layers, current) = (nw, nh, nl, next);
+        }
+    }
+
+    /// One layer (a cube map's face) of a level: its size and texels.
+    pub fn slice(&self, level: usize, layer: u32) -> (u32, u32, &[u32]) {
+        let (w, h, texels) = self.level(level);
+        let plane = (w * h) as usize;
+        let start = (layer as usize * plane).min(texels.len());
+        let end = (start + plane).min(texels.len());
+        (w, h, &texels[start..end])
+    }
+
+    /// Write one layer of a level (what a framebuffer object drew into
+    /// it), and its floats when the level keeps them.
+    pub fn write_slice(&mut self, level: usize, layer: u32, texels: Vec<u32>, floats: Option<Vec<[f32; 4]>>) {
+        let (w, h, _) = self.level(level);
+        let plane = (w * h) as usize;
+        if texels.len() != plane {
+            return;
+        }
+        let start = layer as usize * plane;
+        let (stored, stored_floats) = self.level_slots(level);
+        if stored.len() >= start + plane {
+            stored[start..start + plane].copy_from_slice(&texels);
+        }
+        if let Some(sf) = stored_floats {
+            let values = floats.unwrap_or_else(|| texels.iter().map(|&t| raster::unpack_argb(t)).collect());
+            if sf.len() >= start + plane {
+                sf[start..start + plane].copy_from_slice(&values);
+            }
+        }
+    }
+
+    /// One layer of a level as floats (its float texels, else its bytes).
+    pub fn slice_floats(&self, level: usize, layer: u32) -> Option<Vec<[f32; 4]>> {
+        let f = self.level_floats(level)?;
+        let (w, h, _) = self.level(level);
+        let plane = (w * h) as usize;
+        f.get(layer as usize * plane..(layer as usize + 1) * plane).map(<[[f32; 4]]>::to_vec)
+    }
+}
+
+/// Texels of `format` and `kind` at `bytes` (`width` x `rows`, rows
+/// `stride` bytes apart) as floats, unclamped: what a float or integer
+/// internal format keeps (integers as their bits when `integer`).
+#[allow(clippy::too_many_arguments)]
+pub fn decode_floats(bytes: &[u8], width: u32, rows: u32, stride: u32, format: u32, kind: u32, integer: bool) -> Vec<[f32; 4]> {
+    let format = plain_format(format);
+    let components = match format {
+        0x1907 | 0x80E0 => 3,
+        0x1908 | 0x80E1 => 4,
+        0x190A | 0x8227 => 2,
+        _ => 1,
+    };
+    let size = match kind {
+        0x1400 | 0x1401 => 1,
+        0x1402 | 0x1403 | 0x140B => 2,
+        _ => 4,
+    };
+    let mut out = Vec::with_capacity((width * rows) as usize);
+    for row in 0..rows {
+        for column in 0..width {
+            let base = (row * stride + column * components * size) as usize;
+            let c = |i: usize| -> f32 {
+                if i >= components as usize {
+                    return 0.0;
+                }
+                let at = base + i * size as usize;
+                let b = |k: usize| bytes.get(at + k).copied().unwrap_or(0);
+                let (value, int): (f32, i64) = match kind {
+                    0x1400 => (b(0) as i8 as f32 / 127.0, b(0) as i8 as i64),
+                    0x1401 => (b(0) as f32 / 255.0, b(0) as i64),
+                    0x1402 => {
+                        let v = i16::from_le_bytes([b(0), b(1)]);
+                        (v as f32 / 32767.0, v as i64)
+                    }
+                    0x1403 => {
+                        let v = u16::from_le_bytes([b(0), b(1)]);
+                        (v as f32 / 65535.0, v as i64)
+                    }
+                    0x1404 => {
+                        let v = i32::from_le_bytes([b(0), b(1), b(2), b(3)]);
+                        (v as f32 / 2_147_483_647.0, v as i64)
+                    }
+                    0x1405 => {
+                        let v = u32::from_le_bytes([b(0), b(1), b(2), b(3)]);
+                        (v as f32 / 4_294_967_295.0, v as i64)
+                    }
+                    0x140B => {
+                        let v = super::objects::half(u16::from_le_bytes([b(0), b(1)]));
+                        (v, v as i64)
+                    }
+                    _ => {
+                        let v = f32::from_le_bytes([b(0), b(1), b(2), b(3)]);
+                        (v, v as i64)
+                    }
+                };
+                if integer {
+                    f32::from_bits(int as u32)
+                } else {
+                    value
+                }
+            };
+            let (one, zero) = if integer { (f32::from_bits(1), 0.0) } else { (1.0, 0.0) };
+            out.push(match format {
+                0x1907 => [c(0), c(1), c(2), one],
+                0x80E0 => [c(2), c(1), c(0), one],
+                0x1908 => [c(0), c(1), c(2), c(3)],
+                0x80E1 => [c(2), c(1), c(0), c(3)],
+                0x190A => [c(0), c(0), c(0), c(1)],
+                0x8227 => [c(0), c(1), zero, one],
+                0x1906 => [zero, zero, zero, c(0)],
+                0x1903 | 0x1902 => [c(0), zero, zero, one],
+                0x1904 => [zero, c(0), zero, one],
+                0x1905 => [zero, zero, c(0), one],
+                _ => [c(0), c(0), c(0), one],
+            });
+        }
+    }
+    out
+}

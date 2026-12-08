@@ -47,6 +47,15 @@ fn signatures_say_how_arguments_are_passed() {
     assert_eq!(arg_count("glTranslated", false), Some(6));
     assert_eq!(arg_count("glTexImage2D", false), Some(9));
     assert_eq!(arg_count("gluLookAt", false), Some(18));
+    // No arguments: a 32-bit caller's stack is left as it was (one popped
+    // too many crashed GL3332.EXE on its return).
+    for name in ["glEndConditionalRender", "glPopDebugGroup", "glReleaseShaderCompiler", "glCreateProgram"] {
+        assert_eq!(arg_count(name, false), Some(0), "{name}");
+    }
+    assert_eq!(arg_count("glBeginConditionalRender", false), Some(2));
+    assert_eq!(arg_count("glTexImage3D", false), Some(10));
+    assert_eq!(arg_count("glGetQueryObjectuiv", false), Some(3));
+    assert_eq!(arg_count("glFogCoordd", false), Some(2));
     assert!(handles("OPENGL32.dll", "glBegin"));
     assert!(handles("GDI32.dll", "SwapBuffers"));
     assert!(!handles("GDI32.dll", "glBegin"));

@@ -15,6 +15,7 @@ use std::{collections::HashMap, rc::Rc};
 
 use super::{
     context::{Pass, *},
+    fixed::UNITS,
     glsl::{Linked, StageCode, Type},
     objects::MAX_ATTRIBS,
 };
@@ -22,7 +23,7 @@ use crate::win32::{
     d3d11::dxbc::{self, affine::Affine, Bindings, Invocation, Lod},
     raster::{
         self,
-        texture::{sample_2d, Address, Sampler},
+        texture::{Address, Sampler},
         Vertex,
     },
 };
@@ -55,6 +56,7 @@ enum VertexSource {
     Color,
     Normal,
     TexCoord(usize),
+    FogCoord,
     Generic(usize),
     VertexId,
     InstanceId,
@@ -75,6 +77,11 @@ pub(super) struct FragmentProgram {
     /// The program as affine forms, when it is one (`dxbc::affine`).
     affine: Option<Affine>,
     scratch: Vec<f32>,
+    /// Its samples need derivatives: the quad's neighbours run first.
+    derivatives: bool,
+    /// Its textures are all plain 2D ones, sampled by their own
+    /// parameters (what `fill_rect` reads).
+    pub(super) plain: bool,
 }
 
 /// Whether simple programs take the affine path (OTW_GL_INTERPRET=1:
@@ -123,53 +130,36 @@ impl Bindings for Bound<'_> {
         self.constants.get(index as usize).copied().unwrap_or([0; 4])
     }
 
-    fn sample(&self, texture: u32, _sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
+    fn sample(&self, texture: u32, _sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
         let Some(t) = self.texture(texture) else { return [0.0, 0.0, 0.0, 1.0] };
-        // An explicit level (textureLod); implicit ones take level 0 for
-        // now (mip selection from derivatives: #155).
-        let level = match lod {
-            Lod::Level(l) => l.round().max(0.0) as usize,
-            Lod::Gradient { .. } => 0,
-        };
-        let sampler = t.sampler();
-        if let Some(depth) = &t.depth {
-            let (w, h) = (t.width as i32, t.height as i32);
-            let fetch = |x: i32, y: i32| {
-                let d = depth[(y as u32 * t.width + x as u32) as usize];
-                [d, d, d, 1.0]
-            };
-            let d = sample_2d(&sampler, w, h, coord[0], coord[1], &fetch)[0];
-            return match compare {
-                Some(reference) => {
-                    let pass = raster::Compare::from_index(t.compare_func.wrapping_sub(0x200)).test(reference.clamp(0.0, 1.0), d);
-                    [if pass { 1.0 } else { 0.0 }; 4]
+        // The level of detail: textureLod's, or from the derivatives
+        // (when the neighbours ran, else 0: none known).
+        let lod = match lod {
+            Lod::Level(l) => Some(l),
+            Lod::Gradient { ddx, ddy, bias } => {
+                if ddx == [0.0; 4] && ddy == [0.0; 4] {
+                    (bias != 0.0).then_some(bias)
+                } else {
+                    Some(t.lod(ddx, ddy, coord) + bias)
                 }
-                None => [d, d, d, 1.0],
-            };
-        }
-        let (w, h, texels) = t.level(level);
-        let fetch = |x: i32, y: i32| raster::unpack_argb(texels[(y as u32 * w + x as u32) as usize]);
-        sample_2d(&sampler, w as i32, h as i32, coord[0], coord[1], &fetch)
+            }
+        };
+        // A shadow sampler compares only when its texture says so (or
+        // has depth texels; GL_TEXTURE_COMPARE_MODE left unset).
+        let compare = compare.filter(|_| t.depth.is_some() || t.params().compare_mode != 0);
+        // An integer texture's texels are their integers' bits, which an
+        // isampler's result is read as.
+        t.sample(coord, lod, compare, offset)
     }
 
     fn load(&self, texture: u32, coord: [i32; 4], _offset: [i32; 3]) -> [u32; 4] {
         let Some(t) = self.texture(texture) else { return [0; 4] };
-        let (w, h, texels) = t.level(coord[3].max(0) as usize);
-        let (x, y) = (coord[0], coord[1]);
-        if x < 0 || y < 0 || x as u32 >= w || y as u32 >= h {
-            return [0; 4];
-        }
-        if let (Some(depth), 0) = (&t.depth, coord[3]) {
-            let d = depth[(y as u32 * w + x as u32) as usize].to_bits();
-            return [d, d, d, 1.0f32.to_bits()];
-        }
-        raster::unpack_argb(texels[(y as u32 * w + x as u32) as usize]).map(f32::to_bits)
+        t.fetch(coord[0], coord[1], coord[2], coord[3].max(0) as usize).unwrap_or([0; 4])
     }
 
     fn resinfo(&self, texture: u32, mip: u32) -> [f32; 4] {
         let Some(t) = self.texture(texture) else { return [0.0; 4] };
-        let (w, h, _) = t.level(mip as usize);
-        [w as f32, h as f32, 1.0, (1 + t.levels.len()) as f32]
+        t.size_of(mip as usize)
     }
 }
 
@@ -257,14 +247,14 @@ impl Context {
             "gl_ModelViewProjectionMatrixTranspose" => m4(transpose(&mvp)),
             "gl_ModelViewMatrixInverseTranspose" => m4(transpose(&invert(&modelview))),
             "gl_NormalMatrix" => columns(&transpose(&invert(&modelview)), 3),
-            "gl_TextureMatrix" => {
-                let mut v = m4(*self.texture_matrix.last().unwrap_or(&IDENTITY));
-                for _ in 1..8 {
-                    v.extend(m4(IDENTITY));
-                }
-                v
-            }
-            "gl_LightSource" => {
+            "gl_TextureMatrix" => (0..UNITS).flat_map(|i| m4(*self.unit_state(i).matrix.last().unwrap_or(&IDENTITY))).collect(),
+            "gl_Fog" => {
+                // color, density, start, end, scale (1 / (end - start)).
+                let f = &self.fog;
+                let scale = if f.end != f.start { 1.0 / (f.end - f.start) } else { 0.0 };
+                let one = |x: f32| [x, 0.0, 0.0, 0.0];
+                vec![f.color, one(f.density), one(f.start), one(f.end), one(scale)]
+            }            "gl_LightSource" => {
                 let mut v = Vec::new();
                 for l in &self.lights {
                     let p = l.position;
@@ -345,8 +335,18 @@ impl Context {
         let program = self.objects.programs.get(&self.program)?;
         let linked = program.linked.clone()?;
         let constants = self.program_constants(&linked, program.constants.clone(), &program.block_bindings);
-        let sampler_units = program.sampler_units.clone();
+        let (sampler_units, units) = self.resolve_samplers(&linked, &program.sampler_units);
+        // Sampler objects bound to the program's units (they decide its
+        // textures' filters for the draw).
+        let sampler_objects: Vec<Option<super::textures::SamplerParams>> = program
+            .sampler_units
+            .iter()
+            .map(|&unit| self.objects.samplers.get(&self.unit_samplers.get(unit as usize).copied().unwrap_or(0)).copied())
+            .collect();
         let attributes = program.attributes.clone();
+        // Without a fragment shader the fixed function colours fragments:
+        // its texture units and fog read the values in its layout.
+        let layout = self.fixed_layout(UNITS, true);
         // The vertex stage.
         let mut sizes = Vec::new();
         let mut flat = Vec::new();
@@ -368,7 +368,7 @@ impl Context {
                 let textures = core::mem::take(&mut self.textures);
                 let mut out = Vec::with_capacity(vertices.len());
                 {
-                    let bound = Bound { constants: &constants, textures: &textures, units: &self.texture_units(), sampler_units: &sampler_units };
+                    let bound = Bound { constants: &constants, textures: &textures, units: &units, sampler_units: &sampler_units };
                     for v in vertices {
                         for (reg, source) in &sources {
                             if let Some(slot) = inv.inputs.get_mut(*reg) {
@@ -384,8 +384,13 @@ impl Context {
                             // The fixed function reads a colour and coordinates.
                             let find = |name: &str| vs.outputs.iter().find(|o| o.name == name).map(|o| o.reg as usize);
                             let color = find("gl_FrontColor").map_or([1.0; 4], |r| floats(inv.outputs[r]));
-                            let tex = find("gl_TexCoord").map_or([0.0, 0.0, 0.0, 1.0], |r| floats(inv.outputs[r]));
-                            values = color.iter().chain(tex.iter()).copied().collect();
+                            let tex = |unit: usize| find("gl_TexCoord").map_or(NO_TEXCOORD, |r| floats(inv.outputs.get(r + unit).copied().unwrap_or([0; 4])));
+                            let fog = find("gl_FogFragCoord").map_or(0.0, |r| floats(inv.outputs[r])[0]);
+                            values = color.iter().chain(tex(0).iter()).copied().collect();
+                            values.push(fog);
+                            for unit in 1..UNITS {
+                                values.extend_from_slice(&tex(unit));
+                            }
                         }
                         sizes.push(match (point_size, program_size) {
                             (Some(r), true) => f32::from_bits(inv.outputs[r][0]),
@@ -401,7 +406,7 @@ impl Context {
                 .iter()
                 .map(|v| {
                     sizes.push(self.point_size);
-                    self.transform_vertex_public(&v.fixed)
+                    self.transform_vertex_in(&v.fixed, &layout)
                 })
                 .collect(),
         };
@@ -411,10 +416,9 @@ impl Context {
         // The fragment stage.
         let fragment = linked.fragment.as_ref().map(|fs| {
             let inputs = fragment_sources(fs, linked.vertex.as_ref());
-            let units = self.texture_units();
             // A program that only mixes its texels by constants (VLC's
             // YUV to RGB): shaded by its affine forms, not interpreted.
-            let affine = if fast_path() && !self.interpret {
+            let mut affine = if fast_path() && !self.interpret {
                 let none = HashMap::new();
                 let bound = Bound { constants: &constants, textures: &none, units: &units, sampler_units: &sampler_units };
                 Affine::analyse(&fs.shader.program, &bound)
@@ -431,7 +435,32 @@ impl Context {
                     eprintln!("[gl frames] program {:#x}: {}", this, if affine.is_some() { "affine" } else { "interpreted" });
                 }
             }
+            // Derivatives cost three runs a fragment: only when the
+            // program takes them itself or a texture's level depends on
+            // them.
+            let explicit = fs.shader.program.instructions.iter().any(|i| matches!(i.opcode, dxbc::op::DERIV_RTX | dxbc::op::DERIV_RTY | dxbc::op::DERIV_RTX_COARSE..=dxbc::op::DERIV_RTY_FINE | dxbc::op::LOD));
+            let slot_textures = || sampler_units.iter().filter_map(|u| units.get(*u as usize)).filter_map(|n| self.textures.get(n));
+            // A texture's filters, or its unit's sampler object's.
+            let needs_lod = sampler_units.iter().enumerate().any(|(slot, u)| {
+                let Some(t) = units.get(*u as usize).and_then(|n| self.textures.get(n)) else { return false };
+                match sampler_objects.get(slot).copied().flatten() {
+                    Some(p) => t.width > 0 && p.needs_lod(t.level_count() > 1),
+                    None => t.needs_lod(),
+                }
+            });
+            let derivatives = fs.shader.uses_derivatives() && (explicit || needs_lod);
+            let plain = slot_textures().all(|t| t.kind() == super::textures::Kind::D2 && t.floats.is_none())
+                && units.iter().all(|&n| n == 0 || !self.textures.get(&n).is_some_and(|t| t.kind() != super::textures::Kind::D2))
+                && sampler_objects.iter().all(Option::is_none)
+                && !derivatives;
+            // The affine forms sample 2D textures at their base level by
+            // two coordinates: other textures and levels interpret.
+            if !plain {
+                affine = None;
+            }
             FragmentProgram {
+                derivatives,
+                plain,
                 invocation: Invocation::new(&fs.shader),
                 inputs,
                 constants,
@@ -449,6 +478,57 @@ impl Context {
         setup.flat = flat;
         let program = fragment.map(Box::new);
         self.begin_pass(mode, transformed, sizes, setup, program)
+    }
+
+    /// Where a program's samplers read: a sampler slot's unit to a
+    /// texture by its kind's target (a sampler3D reads the unit's 3D
+    /// texture, a samplerCube its cube map...). Returned as the slots'
+    /// own units (slot n: unit n) and the texture each names, so the
+    /// interpreter and `fill_rect` look them up as before. Units as they
+    /// are when there are more slots than units.
+    fn resolve_samplers(&self, linked: &Linked, slot_units: &[u32]) -> (Vec<u32>, [u32; 16]) {
+        use super::glsl::SamplerKind as K;
+        use super::textures::*;
+        let plain = self.texture_units();
+        if slot_units.len() > plain.len() {
+            return (slot_units.to_vec(), plain);
+        }
+        let mut kinds = vec![K::D2; slot_units.len()];
+        for s in &linked.layout.samplers {
+            for i in s.index..s.index + s.count {
+                if let Some(k) = kinds.get_mut(i as usize) {
+                    *k = s.kind;
+                }
+            }
+        }
+        let mut units = [0u32; 16];
+        for (slot, (&unit, kind)) in slot_units.iter().zip(&kinds).enumerate() {
+            let preferred: &[u32] = match kind {
+                K::Cube => &[GL_TEXTURE_CUBE_MAP],
+                K::D1 => &[GL_TEXTURE_1D],
+                K::D3 => &[GL_TEXTURE_3D],
+                K::Rect => &[GL_TEXTURE_RECTANGLE, GL_TEXTURE_2D],
+                K::Array1 => &[GL_TEXTURE_1D_ARRAY],
+                K::Array2 => &[GL_TEXTURE_2D_ARRAY],
+                // Integer and shadow samplers of any shape: the first
+                // bound, 2D first.
+                _ => &[GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_RECTANGLE, GL_TEXTURE_1D, GL_TEXTURE_1D_ARRAY],
+            };
+            units[slot] = preferred.iter().map(|&t| self.bound_on(unit, t)).find(|&n| n != 0).unwrap_or(0);
+        }
+        ((0..slot_units.len() as u32).collect(), units)
+    }
+
+    /// The sampler objects bound to the units `units` reads, on their
+    /// textures for a draw (`Texture::params`).
+    pub(super) fn apply_samplers(&self, textures: &mut HashMap<u32, Texture>, slot_units: &[u32], names: &[u32; 16]) {
+        for (slot, &unit) in slot_units.iter().enumerate() {
+            let sampler = self.unit_samplers.get(unit as usize).copied().unwrap_or(0);
+            let Some(params) = self.objects.samplers.get(&sampler) else { continue };
+            if let Some(t) = names.get(slot).and_then(|n| textures.get_mut(n)) {
+                t.sampler_object = Some(*params);
+            }
+        }
     }
 
     /// The texture bound to each unit.
@@ -624,6 +704,61 @@ impl FragmentProgram {
     }
 
 
+    /// Take `context`'s textures for a draw, with the sampler objects
+    /// bound to the units it reads.
+    pub(super) fn take_textures(&mut self, context: &mut Context) {
+        self.textures = core::mem::take(&mut context.textures);
+        context.apply_samplers(&mut self.textures, &self.sampler_units, &self.units);
+    }
+
+    /// Output `n` of the last fragment shaded (gl_FragData[n], an `out`
+    /// at location n; gl_FragColor's colour for any).
+    pub(super) fn output(&self, n: usize) -> [f32; 4] {
+        let broadcast = self.linked.fragment.as_ref().is_some_and(|fs| fs.broadcast);
+        let n = if broadcast { 0 } else { n };
+        floats(self.invocation.outputs.get(n).copied().unwrap_or([0; 4]))
+    }
+
+    /// Shade a fragment of a triangle whose values `plane` gives anywhere:
+    /// with derivatives (its quad's neighbours run first, as Direct3D's
+    /// pixel stage does), when the program takes them.
+    pub(super) fn shade_at(&mut self, f: &raster::Fragment, plane: Option<&raster::Plane>, flat: &[bool], scratch: &mut Vec<f32>) -> Option<([f32; 4], Option<f32>)> {
+        let Some(plane) = plane.filter(|_| self.derivatives) else {
+            self.invocation.no_derivatives();
+            return self.shade(f);
+        };
+        let FragmentProgram { linked, invocation, inputs, constants, sampler_units, units, textures, height, .. } = self;
+        let fs = linked.fragment.as_ref()?;
+        let bound = Bound { constants, textures, units, sampler_units };
+        let mut recorded = [Vec::new(), Vec::new()];
+        for (slot, (x, y)) in recorded.iter_mut().zip([(f.x ^ 1, f.y), (f.x, f.y ^ 1)]) {
+            plane.values_at(x, y, flat, &[], f.values, scratch);
+            let neighbour = raster::Fragment { x, y, z: f.z, inv_w: f.inv_w, front: f.front, values: scratch };
+            for (reg, source) in inputs.iter() {
+                let Some(input) = invocation.inputs.get_mut(*reg) else { continue };
+                *input = core::array::from_fn(|c| input_value(*source, &neighbour, *height, c));
+            }
+            invocation.record_derivatives();
+            let _ = dxbc::execute(&fs.shader, invocation, &bound);
+            *slot = invocation.take_recorded();
+        }
+        let [x, y] = recorded;
+        let sign = |v: i32| if v & 1 == 0 { 1.0 } else { -1.0 };
+        // GL's window y grows upwards, the rasterizer's rows downwards.
+        invocation.use_derivatives(x, y, [sign(f.x), -sign(f.y)]);
+        for (reg, source) in inputs.iter() {
+            let Some(slot) = invocation.inputs.get_mut(*reg) else { continue };
+            *slot = core::array::from_fn(|c| input_value(*source, f, *height, c));
+        }
+        invocation.discarded = false;
+        invocation.depth = None;
+        if dxbc::execute(&fs.shader, invocation, &bound).is_err() || invocation.discarded {
+            return None;
+        }
+        let color = floats(invocation.outputs.first().copied().unwrap_or([0; 4]));
+        Some((color, invocation.depth))
+    }
+
     /// Shade a fragment: its colour and depth, or None (discarded).
     pub(super) fn shade(&mut self, f: &raster::Fragment) -> Option<([f32; 4], Option<f32>)> {
         let FragmentProgram { linked, invocation, inputs, constants, sampler_units, units, textures, height, affine, scratch, .. } = self;
@@ -660,6 +795,7 @@ fn vertex_sources(vs: &StageCode, attributes: &[(String, Type, u32)]) -> Vec<(us
             "gl_Normal" => VertexSource::Normal,
             "gl_VertexID" => VertexSource::VertexId,
             "gl_InstanceID" => VertexSource::InstanceId,
+            "gl_FogCoord" => VertexSource::FogCoord,
             n if n.starts_with("gl_MultiTexCoord") => VertexSource::TexCoord(n[16..].parse().unwrap_or(0)),
             n if n.starts_with("gl_") => VertexSource::Zero,
             n => match attributes.iter().find(|(a, _, _)| a == n) {
@@ -685,7 +821,8 @@ fn vertex_input(v: &ShadedVertex, source: VertexSource) -> [u32; 4] {
         VertexSource::Color => bits(v.fixed.color),
         VertexSource::Normal => bits([v.fixed.normal[0], v.fixed.normal[1], v.fixed.normal[2], 0.0]),
         VertexSource::TexCoord(0) => bits(v.fixed.texcoord),
-        VertexSource::TexCoord(_) => bits([0.0, 0.0, 0.0, 1.0]),
+        VertexSource::TexCoord(n) => bits(v.fixed.multi.get(n - 1).copied().unwrap_or(NO_TEXCOORD)),
+        VertexSource::FogCoord => bits([v.fixed.fog, 0.0, 0.0, 0.0]),
         VertexSource::Generic(l) => v.generic.get(l).copied().unwrap_or([0, 0, 0, 1.0f32.to_bits()]),
         VertexSource::VertexId => [v.id; 4],
         VertexSource::InstanceId => [v.instance; 4],
@@ -724,7 +861,8 @@ fn fragment_sources(fs: &StageCode, vs: Option<&StageCode>) -> Vec<(usize, Sourc
                 // The fixed function's values: colour, then coordinates.
                 None => match (from, r) {
                     ("gl_FrontColor", 0) => Source::Values(0),
-                    ("gl_TexCoord", 0) => Source::Values(4),
+                    ("gl_TexCoord", unit) if unit < super::fixed::UNITS => Source::Values(super::fixed_draw::texcoord_value(unit)),
+                    ("gl_FogFragCoord", 0) => Source::Values(super::fixed_draw::FOG_VALUE),
                     _ => Source::Zero,
                 },
             };

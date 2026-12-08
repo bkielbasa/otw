@@ -2022,9 +2022,22 @@ impl<'a> Gen<'a> {
                 arity(1)?;
                 Ok(self.op(op::NOT, args[0].ty.clone(), &[&args[0]]))
             }
-            "dFdx" | "dFdy" | "fwidth" | "dFdxFine" | "dFdyFine" | "dFdxCoarse" | "dFdyCoarse" => {
+            "dFdx" | "dFdxFine" | "dFdxCoarse" => {
                 arity(1)?;
                 Ok(self.op(op::DERIV_RTX, ty0, &[&f[0]]))
+            }
+            "dFdy" | "dFdyFine" | "dFdyCoarse" => {
+                arity(1)?;
+                Ok(self.op(op::DERIV_RTY, ty0, &[&f[0]]))
+            }
+            "fwidth" | "fwidthFine" | "fwidthCoarse" => {
+                // |dFdx| + |dFdy|.
+                arity(1)?;
+                let mut x = self.op(op::DERIV_RTX, ty0.clone(), &[&f[0]]);
+                let mut y = self.op(op::DERIV_RTY, ty0.clone(), &[&f[0]]);
+                x.modifier = 2;
+                y.modifier = 2;
+                Ok(self.op(op::ADD, ty0, &[&x, &y]))
             }
             "floatBitsToInt" | "floatBitsToUint" | "intBitsToFloat" | "uintBitsToFloat" => {
                 arity(1)?;
@@ -2301,15 +2314,25 @@ impl<'a> Gen<'a> {
                     None => Val::int(0),
                 };
                 self.mov_into(&at.component(3), &lod);
-                let t = self.tmp(vec4);
+                let mut t = self.tmp(vec4);
                 let ops = [self.dst(&t, 0xF), self.src(&at), resource];
                 self.emit(op::LD, &ops);
+                // An integer sampler's texels are its integers.
+                if kind == SamplerKind::Integer {
+                    t.ty = Type::Vec(Base::Int, 4);
+                }
                 Ok(t)
             }
             "textureSize" => {
+                // ivec2 mostly; int for 1D, ivec3 for 3D and 2D arrays.
+                let n: u8 = match kind {
+                    SamplerKind::D1 => 1,
+                    SamplerKind::D3 | SamplerKind::Array2 => 3,
+                    _ => 2,
+                };
                 let lod = self.convert(&coord, Base::Int);
-                let t = self.tmp(Type::Vec(Base::Int, 2));
-                let ops = [self.dst(&t, 0x3), self.src(&lod), resource];
+                let t = self.tmp(Type::Vec(Base::Int, n));
+                let ops = [self.dst(&t, (1u8 << n) - 1), self.src(&lod), resource];
                 self.emit_full(op::RESINFO, false, 2, &ops);
                 Ok(t)
             }
@@ -2592,6 +2615,12 @@ pub fn translate(
     }
     program.uses_discard = g.uses_discard;
     program.writes_depth = g.writes_depth;
+    // Derivatives (and so implicit levels of detail) need the pixel's
+    // neighbours run first, as DXBC's decoder marks them.
+    program.uses_derivatives = stage == StageKind::Fragment
+        && program.instructions.iter().any(|i| {
+            matches!(i.opcode, op::DERIV_RTX | op::DERIV_RTY | op::DERIV_RTX_COARSE..=op::DERIV_RTY_FINE | op::SAMPLE | op::SAMPLE_C | op::SAMPLE_B | op::LOD)
+        });
     let shader = Shader::assemble(if stage == StageKind::Vertex { Stage::Vertex } else { Stage::Pixel }, program)?;
     Ok(StageCode {
         stage,

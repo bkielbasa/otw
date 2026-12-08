@@ -419,6 +419,20 @@ pub enum Attachment {
     /// A texture's level.
     Texture(u32, u32),
     Renderbuffer(u32),
+    /// One layer of a texture's level: a cube map's face, an array's
+    /// layer, a 3D texture's slice (name, level, layer).
+    Layer(u32, u32, u32),
+}
+
+impl Attachment {
+    /// The texture, level and layer it is of, if a texture's.
+    pub fn texture(self) -> Option<(u32, u32, u32)> {
+        match self {
+            Attachment::Texture(t, l) => Some((t, l, 0)),
+            Attachment::Layer(t, l, layer) => Some((t, l, layer)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -438,6 +452,22 @@ impl Renderbuffer {
     }
 }
 
+/// A query object: its target and result (glGetQueryObject).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Query {
+    pub target: u32,
+    pub result: u64,
+    /// Begun and not ended.
+    pub active: bool,
+    /// When a time query began (nanoseconds).
+    pub started: u64,
+}
+
+/// Formats with a stencil part.
+pub fn has_stencil(format: u32) -> bool {
+    matches!(format, 0x88F0 | 0x8CAD | 0x8D48 | 0x84F9 | 0x1901)
+}
+
 pub fn is_depth_format(format: u32) -> bool {
     matches!(format, 0x1902 | 0x81A5 | 0x81A6 | 0x81A7 | 0x8CAC | 0x84F9 | 0x88F0 | 0x8CAD)
 }
@@ -447,6 +477,11 @@ pub struct Framebuffer {
     pub color: [Attachment; 8],
     pub depth: Attachment,
     pub stencil: Attachment,
+    /// glDrawBuffers: the attachment each fragment output goes to
+    /// (GL_COLOR_ATTACHMENTn, GL_NONE); empty: attachment 0 alone.
+    pub draw_buffers: Vec<u32>,
+    /// glReadBuffer (0: GL_COLOR_ATTACHMENT0).
+    pub read_buffer: u32,
 }
 
 /// All of a context's objects (shared by contexts wglShareLists joins
@@ -459,6 +494,13 @@ pub struct Objects {
     pub programs: HashMap<u32, ProgramObject>,
     pub renderbuffers: HashMap<u32, Renderbuffer>,
     pub framebuffers: HashMap<u32, Framebuffer>,
+    /// Sampler objects (glGenSamplers) and queries (glGenQueries).
+    pub samplers: HashMap<u32, super::textures::SamplerParams>,
+    pub queries: HashMap<u32, Query>,
+    pub next_sampler: u32,
+    pub next_query: u32,
+    /// The last GL_TIMESTAMP handed out.
+    pub next_query_time: u64,
     /// The last name handed out of each kind (shaders and programs share
     /// one space).
     pub next_buffer: u32,

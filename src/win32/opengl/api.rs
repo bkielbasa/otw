@@ -354,6 +354,10 @@ pub(super) struct Client {
     pub(super) color: Array,
     pub(super) texcoord: Array,
     pub(super) normal: Array,
+    /// Texture units 1-7's coordinate arrays, and glClientActiveTexture's
+    /// unit (0-7).
+    pub(super) multi: [Array; 7],
+    pub(super) client_active: u32,
     pub(super) unpack_alignment: u32,
     pack_alignment: u32,
     pub(super) unpack_row_length: u32,
@@ -376,6 +380,16 @@ pub(super) struct Array {
     pub(super) pointer: u32,
     /// The GL_ARRAY_BUFFER bound when the pointer was set (0: none).
     pub(super) buffer: u32,
+}
+
+impl Client {
+    /// The texture coordinate array of the client-active unit.
+    pub(super) fn texcoord_array(&mut self) -> &mut Array {
+        match self.client_active {
+            0 => &mut self.texcoord,
+            n => &mut self.multi[(n as usize - 1).min(6)],
+        }
+    }
 }
 
 const GL_VERTEX_ARRAY: u32 = 0x8074;
@@ -485,9 +499,118 @@ pub struct State {
     strings: HashMap<String, u32>,
     quadrics: HashMap<u32, super::glu::Quadric>,
     next_quadric: u32,
+    /// Contexts sharing their objects (wglShareLists, the share context
+    /// of wglCreateContextAttribsARB): each one's group (by its first
+    /// member), and the member each group's objects are in now.
+    share_groups: HashMap<u32, u32>,
+    share_holder: HashMap<u32, u32>,
+}
+
+/// What contexts of a share group have in common: textures, display
+/// lists, buffers, shaders, programs, renderbuffers, samplers and the
+/// names they take. They live in one member at a time, moved into the
+/// one a call runs on (`State::share_into`).
+#[derive(Default)]
+struct Shared {
+    textures: HashMap<u32, gl::Texture>,
+    lists: HashMap<u32, Vec<Cmd>>,
+    buffers: HashMap<u32, super::objects::Buffer>,
+    shaders: HashMap<u32, super::objects::ShaderObject>,
+    programs: HashMap<u32, super::objects::ProgramObject>,
+    renderbuffers: HashMap<u32, super::objects::Renderbuffer>,
+    samplers: HashMap<u32, super::textures::SamplerParams>,
+    names: [u32; 6],
+}
+
+impl Shared {
+    fn take(c: &mut Context, client: &mut Client) -> Shared {
+        let o = &mut c.objects;
+        Shared {
+            textures: core::mem::take(&mut c.textures),
+            lists: core::mem::take(&mut c.lists),
+            buffers: core::mem::take(&mut o.buffers),
+            shaders: core::mem::take(&mut o.shaders),
+            programs: core::mem::take(&mut o.programs),
+            renderbuffers: core::mem::take(&mut o.renderbuffers),
+            samplers: core::mem::take(&mut o.samplers),
+            names: [o.next_buffer, o.next_shader, o.next_renderbuffer, o.next_sampler, client.next_texture, client.next_list],
+        }
+    }
+
+    /// Into `c`, keeping what it has made meanwhile.
+    fn put(self, c: &mut Context, client: &mut Client) {
+        c.textures.extend(self.textures);
+        c.lists.extend(self.lists);
+        let o = &mut c.objects;
+        o.buffers.extend(self.buffers);
+        o.shaders.extend(self.shaders);
+        o.programs.extend(self.programs);
+        o.renderbuffers.extend(self.renderbuffers);
+        o.samplers.extend(self.samplers);
+        let [b, s, r, sm, t, l] = self.names;
+        o.next_buffer = o.next_buffer.max(b);
+        o.next_shader = o.next_shader.max(s);
+        o.next_renderbuffer = o.next_renderbuffer.max(r);
+        o.next_sampler = o.next_sampler.max(sm);
+        client.next_texture = client.next_texture.max(t);
+        client.next_list = client.next_list.max(l);
+    }
 }
 
 impl State {
+    /// Make `member` share `with`'s objects (its own join them).
+    pub(super) fn share(&mut self, with: u32, member: u32) -> bool {
+        if with == member || !self.contexts.contains_key(&with) || !self.contexts.contains_key(&member) {
+            return with == member;
+        }
+        let group = *self.share_groups.entry(with).or_insert(with);
+        self.share_holder.entry(group).or_insert(with);
+        // Its own objects go into the group.
+        let holder = self.share_holder[&group];
+        if let Some((c, client)) = self.contexts.get_mut(&member) {
+            let own = Shared::take(c, client);
+            if let Some((h, hclient)) = self.contexts.get_mut(&holder) {
+                own.put(h, hclient);
+            }
+        }
+        self.share_groups.insert(member, group);
+        true
+    }
+
+    /// Move the objects of `handle`'s share group into it.
+    fn share_into(&mut self, handle: u32) {
+        let Some(&group) = self.share_groups.get(&handle) else { return };
+        let holder = self.share_holder.get(&group).copied().unwrap_or(handle);
+        if holder != handle {
+            if let Some(shared) = self.contexts.get_mut(&holder).map(|(c, client)| Shared::take(c, client)) {
+                if let Some((c, client)) = self.contexts.get_mut(&handle) {
+                    shared.put(c, client);
+                }
+            }
+        }
+        self.share_holder.insert(group, handle);
+    }
+
+    /// A context is deleted: its group's objects go to another member.
+    fn unshare(&mut self, handle: u32) {
+        let Some(group) = self.share_groups.remove(&handle) else { return };
+        let next = self.share_groups.iter().find(|(_, g)| **g == group).map(|(h, _)| *h);
+        match next {
+            Some(next) => {
+                if self.share_holder.get(&group) == Some(&handle) {
+                    if let Some(shared) = self.contexts.get_mut(&handle).map(|(c, client)| Shared::take(c, client)) {
+                        if let Some((c, client)) = self.contexts.get_mut(&next) {
+                            shared.put(c, client);
+                        }
+                    }
+                    self.share_holder.insert(group, next);
+                }
+            }
+            None => {
+                self.share_holder.remove(&group);
+            }
+        }
+    }
     pub(super) fn new_quadric(&mut self) -> u32 {
         self.next_quadric += 1;
         let handle = 0x0002_0000 + self.next_quadric;
@@ -786,6 +909,9 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
             let handle = create_context(ctx, hdc);
             if handle != 0 {
                 let mut shared = ctx.shared.borrow_mut();
+                if a.u(1) != 0 {
+                    shared.opengl.share(a.u(1), handle);
+                }
                 if let Some((c, _)) = shared.opengl.contexts.get_mut(&handle) {
                     if major >= 3 {
                         c.version = (3, 3);
@@ -834,6 +960,7 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
         "wglCreateContext" | "wglCreateLayerContext" => u64::from(create_context(ctx, a.u(0))),
         "wglDeleteContext" => {
             let mut shared = ctx.shared.borrow_mut();
+            shared.opengl.unshare(a.u(0));
             let removed = shared.opengl.contexts.remove(&a.u(0)).is_some();
             shared.opengl.current.retain(|_, (context, _)| *context != a.u(0));
             u64::from(removed)
@@ -858,7 +985,8 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
         }
         "wglGetCurrentContext" => u64::from(ctx.shared.borrow().opengl.current.get(&thread).map_or(0, |c| c.0)),
         "wglGetCurrentDC" => u64::from(ctx.shared.borrow().opengl.current.get(&thread).map_or(0, |c| c.1)),
-        "wglShareLists" | "wglCopyContext" | "wglRealizeLayerPalette" => 1,
+        "wglShareLists" => u64::from(ctx.shared.borrow_mut().opengl.share(a.u(0), a.u(1))),
+        "wglCopyContext" | "wglRealizeLayerPalette" => 1,
         "wglGetProcAddress" => {
             let text = String::from_utf8_lossy(&crate::win32::read_cstr(memory, a.u(0))).into_owned();
             let known = signature(&text).is_some() && (extension_function(&text) || text.starts_with("gl"));
@@ -1027,7 +1155,36 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0D35 => vec![16.0],                                          // GL_MAX_ATTRIB_STACK_DEPTH
         0x0B31 => vec![64.0],                                          // GL_MAX_LIST_NESTING
         0x0D30 => vec![32.0],                                          // GL_MAX_EVAL_ORDER
-        0x84E2 => vec![4.0],                                           // GL_MAX_TEXTURE_UNITS
+        0x84E1 => vec![f64::from(0x84C0 + client.client_active)],       // GL_CLIENT_ACTIVE_TEXTURE
+        0x0D58..=0x0D5B => vec![16.0],                                 // GL_ACCUM_*_BITS
+        0x0B80 => context.clear_accum.iter().map(|&v| v as f64).collect(), // GL_ACCUM_CLEAR_VALUE
+        0x0B91 => vec![context.clear_stencil as f64],                  // GL_STENCIL_CLEAR_VALUE
+        0x0B92 => vec![context.stencil_state.func[0] as f64],          // GL_STENCIL_FUNC
+        0x0B93 => vec![context.stencil_state.value_mask[0] as f64],    // GL_STENCIL_VALUE_MASK
+        0x0B94..=0x0B96 => vec![context.stencil_state.ops[0][(pname - 0x0B94) as usize] as f64],
+        0x0B97 => vec![context.stencil_state.reference[0] as f64],     // GL_STENCIL_REF
+        0x0B98 => vec![context.stencil_state.write_mask[0] as f64],    // GL_STENCIL_WRITEMASK
+        0x8800 => vec![context.stencil_state.func[1] as f64],          // GL_STENCIL_BACK_FUNC
+        0x8801..=0x8803 => vec![context.stencil_state.ops[1][(pname - 0x8801) as usize] as f64],
+        0x8CA3 => vec![context.stencil_state.reference[1] as f64],     // GL_STENCIL_BACK_REF
+        0x8CA4 => vec![context.stencil_state.value_mask[1] as f64],
+        0x8CA5 => vec![context.stencil_state.write_mask[1] as f64],
+        0x0B61..=0x0B66 | 0x8450 => context.fog.get(pname)?.iter().map(|&v| v as f64).collect(),
+        0x0BF0 => vec![context.logic_op as f64],                       // GL_LOGIC_OP_MODE
+        0x0B25 => vec![context.line_stipple.1 as f64],                 // GL_LINE_STIPPLE_PATTERN
+        0x0B26 => vec![context.line_stipple.0 as f64],                 // GL_LINE_STIPPLE_REPEAT
+        0x0D16 => vec![context.pixel_zoom.0 as f64],                   // GL_ZOOM_X
+        0x0D17 => vec![context.pixel_zoom.1 as f64],                   // GL_ZOOM_Y
+        0x0C01 => vec![context.window_draw_buffers.first().copied().unwrap_or(0) as f64], // GL_DRAW_BUFFER
+        0x0C02 => vec![context.window_read_buffer as f64],             // GL_READ_BUFFER
+        0x8068 => vec![context.bound_to(0x0DE0) as f64],               // GL_TEXTURE_BINDING_1D
+        0x806A => vec![context.bound_to(0x806F) as f64],               // GL_TEXTURE_BINDING_3D
+        0x8514 => vec![context.bound_to(0x8513) as f64],               // GL_TEXTURE_BINDING_CUBE_MAP
+        0x84F6 => vec![context.bound_to(0x84F5) as f64],               // GL_TEXTURE_BINDING_RECTANGLE
+        0x8C1C => vec![context.bound_to(0x8C18) as f64],               // GL_TEXTURE_BINDING_1D_ARRAY
+        0x8C1D => vec![context.bound_to(0x8C1A) as f64],               // GL_TEXTURE_BINDING_2D_ARRAY
+        0x8919 => vec![context.unit_samplers[context.active_texture as usize & 15] as f64], // GL_SAMPLER_BINDING
+        0x8871 => vec![8.0],                                           // GL_MAX_TEXTURE_COORDS
         0x0D52..=0x0D55 => vec![8.0],                                  // GL_RED/GREEN/BLUE/ALPHA_BITS
         0x0D56 => vec![24.0],                                          // GL_DEPTH_BITS
         0x0D57 => vec![8.0],                                           // GL_STENCIL_BITS
@@ -1054,7 +1211,8 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0B46 => vec![context.front_face as f64],                     // GL_FRONT_FACE
         0x0B54 => vec![if context.shade_flat { 0x1D00 as f64 } else { 0x1D01 as f64 }], // GL_SHADE_MODEL
         0x0B32 => vec![client.list_base as f64],                       // GL_LIST_BASE
-        0x0BE2 | 0x0B71 | 0x0B44 | 0x0B50 | 0x0DE1 | 0x0BC0 | 0x0C11 | 0x0B57 | 0x0BA1 => b(context.is_enabled(pname)),
+        0x0BE2 | 0x0B71 | 0x0B44 | 0x0B50 | 0x0DE1 | 0x0BC0 | 0x0C11 | 0x0B57 | 0x0BA1 | 0x0B90 | 0x0B60 | 0x0B24 | 0x0B42 | 0x0BF2
+        | 0x0C60..=0x0C63 | 0x0DE0 | 0x806F | 0x8513 | 0x84F5 => b(context.is_enabled(pname)),
         _ => return None,
     })
 }
@@ -1075,6 +1233,7 @@ pub(super) fn with_current<R>(ctx: &ApiContext, thread: u32, f: impl FnOnce(&mut
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.opengl;
     let handle = state.current.get(&thread)?.0;
+    state.share_into(handle);
     let (context, client) = state.contexts.get_mut(&handle)?;
     Some(f(context, client))
 }
@@ -1124,9 +1283,10 @@ pub(super) fn read_texels(
     let components = match format {
         0x1907 | 0x80E0 => 3,                  // GL_RGB, GL_BGR
         0x1908 | 0x80E1 => 4,                  // GL_RGBA, GL_BGRA
-        0x190A => 2,                           // GL_LUMINANCE_ALPHA
+        0x190A | 0x8227 => 2,                  // GL_LUMINANCE_ALPHA, GL_RG
         _ => 1,                                // GL_LUMINANCE, GL_ALPHA, GL_RED...
     };
+    let format = super::textures::plain_format(format);
     let packed = matches!(kind, 0x8367 | 0x8035); // UNSIGNED_INT_8_8_8_8(_REV)
     let texel_size = if packed { 4 } else { components * type_size(kind) };
     let row_texels = if row_length > 0 { row_length } else { width };
@@ -1140,6 +1300,10 @@ pub(super) fn read_texels(
         let b = |i: usize| bytes.get(offset + i).copied().unwrap_or(0);
         match kind {
             GL_FLOAT => f32::from_le_bytes([b(0), b(1), b(2), b(3)]),
+            0x140B => super::objects::half(u16::from_le_bytes([b(0), b(1)])), // GL_HALF_FLOAT
+            0x1404 => i32::from_le_bytes([b(0), b(1), b(2), b(3)]) as f32 / 255.0, // GL_INT (integer texels as bytes)
+            0x1405 => u32::from_le_bytes([b(0), b(1), b(2), b(3)]) as f32 / 255.0,
+            0x1402 => i16::from_le_bytes([b(0), b(1)]) as f32 / 32767.0,
             GL_UNSIGNED_SHORT => u16::from_le_bytes([b(0), b(1)]) as f32 / 65535.0,
             GL_BYTE => (b(0) as i8 as f32 / 127.0).max(0.0),
             _ => b(0) as f32 / 255.0,
@@ -1197,6 +1361,9 @@ fn arrange<T: Copy>(format: u32, c: impl Fn(usize) -> T, one: T, zero: T) -> [T;
         0x190A => [c(0), c(0), c(0), c(1)],
         0x1906 => [one, one, one, c(0)],   // GL_ALPHA
         0x1903 => [c(0), zero, zero, one], // GL_RED
+        0x8227 => [c(0), c(1), zero, one], // GL_RG
+        0x1904 => [zero, c(0), zero, one], // GL_GREEN
+        0x1905 => [zero, zero, c(0), one], // GL_BLUE
         _ => [c(0), c(0), c(0), one],      // GL_LUMINANCE
     }
 }
@@ -1225,6 +1392,12 @@ fn array_vertex(memory: &mut dyn GuestMemory, current: GlVertex, client: &Client
     if client.texcoord.enabled {
         let t = fetch(memory, &client.texcoord, false);
         v.texcoord = [t[0], t.get(1).copied().unwrap_or(0.0), t.get(2).copied().unwrap_or(0.0), t.get(3).copied().unwrap_or(1.0)];
+    }
+    for (slot, array) in v.multi.iter_mut().zip(&client.multi) {
+        if array.enabled {
+            let t = fetch(memory, array, false);
+            *slot = [t[0], t.get(1).copied().unwrap_or(0.0), t.get(2).copied().unwrap_or(0.0), t.get(3).copied().unwrap_or(1.0)];
+        }
     }
     if client.normal.enabled {
         let mut normal = client.normal;
@@ -1281,7 +1454,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 let array = match cap {
                     GL_VERTEX_ARRAY => Some(client.vertex.enabled),
                     GL_COLOR_ARRAY => Some(client.color.enabled),
-                    GL_TEXTURE_COORD_ARRAY => Some(client.texcoord.enabled),
+                    GL_TEXTURE_COORD_ARRAY => Some(client.texcoord_array().enabled),
                     GL_NORMAL_ARRAY => Some(client.normal.enabled),
                     _ => None,
                 };
@@ -1383,9 +1556,20 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             with_current(ctx, thread, |_, client| match a.u(0) {
                 GL_VERTEX_ARRAY => client.vertex.enabled = on,
                 GL_COLOR_ARRAY => client.color.enabled = on,
-                GL_TEXTURE_COORD_ARRAY => client.texcoord.enabled = on,
+                GL_TEXTURE_COORD_ARRAY => client.texcoord_array().enabled = on,
                 GL_NORMAL_ARRAY => client.normal.enabled = on,
                 _ => {}
+            });
+            0
+        }
+        "glClientActiveTexture" | "glClientActiveTextureARB" => {
+            let unit = a.u(0).wrapping_sub(0x84C0);
+            with_current(ctx, thread, |c, client| {
+                if unit < 8 {
+                    client.client_active = unit;
+                } else if c.error == gl::GL_NO_ERROR {
+                    c.error = gl::GL_INVALID_ENUM;
+                }
             });
             0
         }
@@ -1395,7 +1579,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 let array = match name {
                     "glVertexPointer" => &mut client.vertex,
                     "glColorPointer" => &mut client.color,
-                    _ => &mut client.texcoord,
+                    _ => client.texcoord_array(),
                 };
                 // GL_BGRA as a colour size (EXT_vertex_array_bgra).
                 array.size = if a.u(0) == 0x80E1 { 4 } else { a.u(0) };
@@ -1444,7 +1628,17 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 let textures = core::mem::take(&mut c.textures);
                 let objects = core::mem::take(&mut c.objects);
                 let window = c.window_framebuffer.take();
+                let stencil = core::mem::take(&mut c.stencil);
+                let window_stencil = c.window_stencil.take();
+                let accum = core::mem::take(&mut c.accum);
+                let extra = core::mem::take(&mut c.extra_color);
+                let floats = c.color_floats.take();
                 let saved = c.clone();
+                c.stencil = stencil;
+                c.window_stencil = window_stencil;
+                c.accum = accum;
+                c.extra_color = extra;
+                c.color_floats = floats;
                 c.color = color;
                 c.depth = depth;
                 c.lists = lists;
@@ -1488,6 +1682,24 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                     c.polygon_offset = saved.polygon_offset;
                     c.active_texture = saved.active_texture;
                     c.units = saved.units;
+                    c.fog = saved.fog;
+                    c.stencil_state = saved.stencil_state;
+                    c.clear_stencil = saved.clear_stencil;
+                    c.clear_accum = saved.clear_accum;
+                    c.logic_op = saved.logic_op;
+                    c.line_stipple = saved.line_stipple;
+                    c.polygon_stipple = saved.polygon_stipple;
+                    c.pixel_zoom = saved.pixel_zoom;
+                    c.pixel_scale = saved.pixel_scale;
+                    c.pixel_bias = saved.pixel_bias;
+                    c.tex_units = saved.tex_units;
+                    c.combine = saved.combine;
+                    c.texgen = saved.texgen;
+                    c.lod_bias = saved.lod_bias;
+                    c.bindings = saved.bindings;
+                    c.texture_matrix = saved.texture_matrix;
+                    c.window_draw_buffers = saved.window_draw_buffers;
+                    c.window_read_buffer = saved.window_read_buffer;
                 }
             });
             0
@@ -1633,6 +1845,8 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                     color: [1.0; 4],
                     texcoord: [0.0, 0.0, 0.0, 1.0],
                     normal: [0.0, 0.0, 1.0],
+                    multi: [gl::NO_TEXCOORD; 7],
+                    fog: 0.0,
                 });
                 vertex.position = [x, y, 0.0, 1.0];
                 vertex
@@ -1700,28 +1914,47 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glPolygonMode" => Cmd::PolygonMode(a.u(0), a.u(1)),
         "glPointSize" => Cmd::PointSize(a.f(0)),
         "glLineWidth" => Cmd::LineWidth(a.f(0)),
-        "glBindTexture" | "glBindTextureEXT" => Cmd::BindTexture(a.u(1)),
-        "glTexParameteri" | "glTexParameterf" => Cmd::TexParameter(a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
+        "glBindTexture" | "glBindTextureEXT" if a.u(0) == gl::GL_TEXTURE_2D => Cmd::BindTexture(a.u(1)),
+        "glBindTexture" | "glBindTextureEXT" => Cmd::BindTextureTo(a.u(0), a.u(1)),
+        "glTexParameteri" | "glTexParameterf" if a.u(0) == gl::GL_TEXTURE_2D => Cmd::TexParameter(a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
+        "glTexParameteri" | "glTexParameterf" => Cmd::TexParameterOf(a.u(0), a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
         "glTexParameteriv" | "glTexParameterfv" => {
             let float = name.ends_with("fv");
             let n = param_count(a.u(1));
             let v = read_values(memory, a.u(2), if float { GL_FLOAT } else { GL_INT }, n, false);
             let mut out = [0.0; 4];
             out[..n].copy_from_slice(&v);
-            Cmd::TexParameter(a.u(1), out)
+            if a.u(0) == gl::GL_TEXTURE_2D {
+                Cmd::TexParameter(a.u(1), out)
+            } else {
+                Cmd::TexParameterOf(a.u(0), a.u(1), out)
+            }
         }
         "glTexEnvi" | "glTexEnvf" => Cmd::TexEnv(a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
         "glTexEnviv" | "glTexEnvfv" => Cmd::TexEnv(a.u(1), vector(memory, a.u(2), a.u(1), name.ends_with("fv"))),
         "glTexImage2D" | "glTexImage1D" => {
             let two = name == "glTexImage2D";
-            let (level, internal, width) = (a.u(1), a.u(2), a.u(3));
+            let (target, level, internal, width) = (a.u(0), a.u(1), a.u(2), a.u(3));
             let (height, format, kind, pixels) = if two { (a.u(4), a.u(6), a.u(7), a.u(8)) } else { (1, a.u(5), a.u(6), a.u(7)) };
             if width > 8192 || height > 8192 {
                 return Some(Cmd::Nop);
             }
+            let plain = target == gl::GL_TEXTURE_2D && !super::textures::is_float_format(internal) && !super::textures::is_integer_format(internal);
+            if !plain {
+                return Some(tex_upload(ctx, memory, thread, target, level, internal, [width, height, 1], None, format, kind, pixels));
+            }
             let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
             let texels = read_texels(memory, pixels, width, height, format, kind, internal, alignment, row_length);
             Cmd::TexImage(level, width, height, texels)
+        }
+        "glTexSubImage2D" if a.u(0) != gl::GL_TEXTURE_2D || bound_keeps_floats(ctx, thread) => {
+            let (target, level, x, y, width, height, format, kind, pixels) = (a.u(0), a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.u(8));
+            tex_upload(ctx, memory, thread, target, level, 0, [width.min(8192), height.min(8192), 1], Some([x, y, 0]), format, kind, pixels)
+        }
+        "glTexSubImage1D" => {
+            // (target, level, xoffset, width, format, type, pixels).
+            let (target, level, x, width, format, kind, pixels) = (a.u(0), a.u(1), a.i(2), a.u(3), a.u(4), a.u(5), a.u(6));
+            tex_upload(ctx, memory, thread, target, level, 0, [width.min(8192), 1, 1], Some([x, 0, 0]), format, kind, pixels)
         }
         "glTexSubImage2D" => {
             let (level, x, y, width, height, format, kind, pixels) = (a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.u(8));
@@ -1729,6 +1962,40 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             let texels = read_texels(memory, pixels, width.min(8192), height.min(8192), format, kind, 0x1908, alignment, row_length);
             Cmd::TexSubImage(level, x, y, width, height, texels)
         }
+        "glFogf" | "glFogi" => Cmd::Fog(a.u(0), [a.f(1), 0.0, 0.0, 0.0]),
+        "glFogfv" | "glFogiv" => Cmd::Fog(a.u(0), vector(memory, a.u(1), a.u(0), name.ends_with("fv"))),
+        "glTexGeni" | "glTexGenf" | "glTexGend" => Cmd::TexGen(a.u(0), a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
+        "glTexGeniv" | "glTexGenfv" | "glTexGendv" => {
+            let kind = match name {
+                "glTexGendv" => GL_DOUBLE,
+                "glTexGenfv" => GL_FLOAT,
+                _ => GL_INT,
+            };
+            let n = if matches!(a.u(1), 0x2501 | 0x2502) { 4 } else { 1 };
+            let v = read_values(memory, a.u(2), kind, n, false);
+            let mut out = [0.0; 4];
+            out[..n].copy_from_slice(&v);
+            Cmd::TexGen(a.u(0), a.u(1), out)
+        }
+        "glStencilFunc" => Cmd::StencilFunc(0x0408, a.u(0), a.i(1), a.u(2)),
+        "glStencilOp" => Cmd::StencilOp(0x0408, a.u(0), a.u(1), a.u(2)),
+        "glStencilMask" => Cmd::StencilMask(0x0408, a.u(0)),
+        "glLogicOp" => Cmd::LogicOp(a.u(0)),
+        "glLineStipple" => Cmd::LineStipple(a.u(0), a.u(1) as u16),
+        "glPolygonStipple" => {
+            // 32 rows of 32 bits, bottom first, the leftmost pixel the
+            // most significant bit of each row's first byte.
+            let bytes = memory.read_bytes(a.u(0), 128).unwrap_or_default();
+            let rows = (0..32).map(|r| u32::from_be_bytes(core::array::from_fn(|i| bytes.get(r * 4 + i).copied().unwrap_or(0xFF)))).collect();
+            Cmd::PolygonStipple(rows)
+        }
+        "glAccum" => Cmd::Accum(a.u(0), a.f(1)),
+        "glClearAccum" => Cmd::ClearAccum([a.f(0), a.f(1), a.f(2), a.f(3)]),
+        "glPixelZoom" => Cmd::PixelZoom(a.f(0), a.f(1)),
+        "glPixelTransferf" | "glPixelTransferi" => Cmd::PixelTransfer(a.u(0), a.f(1)),
+        "glCopyPixels" => Cmd::CopyPixels(a.i(0), a.i(1), a.u(2).min(8192), a.u(3).min(8192), a.u(4)),
+        "glDrawBuffer" => Cmd::DrawBuffers(vec![a.u(0)]),
+        "glReadBuffer" => Cmd::ReadBuffer(a.u(0)),
         "glLightf" | "glLighti" => Cmd::Light(a.u(0), a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
         "glLightfv" | "glLightiv" => Cmd::Light(a.u(0), a.u(1), vector(memory, a.u(2), a.u(1), name.ends_with("fv"))),
         "glMaterialf" | "glMateriali" => Cmd::Material(a.u(0), a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
@@ -1807,15 +2074,13 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             with_current(ctx, thread, |c, _| c.copy_to_texture(level, x0, y0, x, y, w.min(8192), h.min(8192), whole));
             Cmd::Nop
         }
-        "glHint" | "glFogf" | "glFogi" | "glFogfv" | "glFogiv" | "glDrawBuffer" | "glReadBuffer" | "glLineStipple"
-        | "glPolygonStipple" | "glStencilFunc" | "glStencilOp" | "glStencilMask" | "glLogicOp"
-        | "glClipPlane" | "glTexGeni" | "glTexGenf" | "glTexGend" | "glTexGeniv" | "glTexGenfv" | "glTexGendv"
-        | "glPixelTransferf" | "glPixelTransferi" | "glPixelZoom" | "glCopyPixels"
-        | "glIndexMask" | "glClearIndex" | "glClearAccum" | "glAccum" | "glEdgeFlag" | "glEdgeFlagv"
+        "glHint"
+        | "glClipPlane"
+        | "glIndexMask" | "glClearIndex" | "glEdgeFlag" | "glEdgeFlagv"
         | "glInitNames" | "glLoadName" | "glPushName" | "glPopName" | "glPassThrough"
-        | "glClientActiveTexture" | "glClientActiveTextureARB" | "glPrioritizeTextures"
+        | "glPrioritizeTextures"
         | "glCopyTexImage1D" | "glCopyTexSubImage1D"
-        | "glTexSubImage1D" | "glMapGrid1d" | "glMapGrid1f" | "glMapGrid2d" | "glMapGrid2f" | "glMap1d" | "glMap1f"
+        | "glMapGrid1d" | "glMapGrid1f" | "glMapGrid2d" | "glMapGrid2f" | "glMap1d" | "glMap1f"
         | "glMap2d" | "glMap2f" | "glEvalMesh1" | "glEvalMesh2" | "glEvalPoint1" | "glEvalPoint2" => {
             if trace() {
                 eprintln!("[gl] {name}: no effect");
@@ -1824,6 +2089,56 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         }
         _ => return None,
     })
+}
+
+/// Whether the bound 2D texture keeps float texels (its sub-images go
+/// through `tex_upload`).
+fn bound_keeps_floats(ctx: &ApiContext, thread: u32) -> bool {
+    with_current(ctx, thread, |c, _| c.textures.get(&c.bound_texture).is_some_and(|t| t.floats.is_some())).unwrap_or(false)
+}
+
+/// A texture upload of any target and format (`textures::TexUpload`):
+/// `size` texels (width, height, depth) of `format` and `kind` at
+/// `pixels`, bottom row first, layers after each other.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn tex_upload(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    thread: u32,
+    target: u32,
+    level: u32,
+    internal: u32,
+    size: [u32; 3],
+    offset: Option<[i32; 3]>,
+    format: u32,
+    kind: u32,
+    pixels: u32,
+) -> Cmd {
+    let [width, height, depth] = size;
+    let (alignment, row_length, internal) = with_current(ctx, thread, |c, client| {
+        // A sub-image is in the texture's own format.
+        let internal = if offset.is_some() { c.textures.get(&c.bound_to(target)).map_or(internal, |t| t.internal) } else { internal };
+        (client.unpack_alignment, client.unpack_row_length, internal)
+    })
+    .unwrap_or((4, 0, internal));
+    let rows = height * depth.max(1);
+    let texels = read_texels(memory, pixels, width, rows, format, kind, internal, alignment, row_length);
+    let integer = super::textures::is_integer_format(internal);
+    let floats = (super::textures::is_float_format(internal) || integer).then(|| {
+        let plain = super::textures::plain_format(format);
+        let components = match plain {
+            0x1907 | 0x80E0 => 3,
+            0x1908 | 0x80E1 => 4,
+            0x190A | 0x8227 => 2,
+            _ => 1,
+        };
+        let size = type_size(kind).max(1);
+        let row_texels = if row_length > 0 { row_length } else { width };
+        let stride = (row_texels * components * size).div_ceil(alignment.max(1)) * alignment.max(1);
+        let bytes = if pixels == 0 { Vec::new() } else { memory.read_bytes(pixels, (stride * rows) as usize).unwrap_or_default() };
+        super::textures::decode_floats(&bytes, width, rows, stride, format, kind, integer)
+    });
+    Cmd::TexUpload(Box::new(super::textures::TexUpload { target, level, internal, size: [width, height, depth.max(1)], offset, texels, floats }))
 }
 
 /// A parameter vector (glLightfv...); integer colours are normalized.
@@ -1849,7 +2164,7 @@ fn modern_draw(ctx: &ApiContext, thread: u32) -> bool {
 
 fn with_current_vertices(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, indices: Vec<u32>) -> Vec<GlVertex> {
     let Some((current, client)) = with_current(ctx, thread, |c, client| {
-        let arrays = Client { vertex: client.vertex, color: client.color, texcoord: client.texcoord, normal: client.normal, ..Client::default() };
+        let arrays = Client { vertex: client.vertex, color: client.color, texcoord: client.texcoord, normal: client.normal, multi: client.multi, ..Client::default() };
         (c.current, arrays)
     }) else {
         return Vec::new();

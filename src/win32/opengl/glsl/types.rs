@@ -19,10 +19,16 @@ pub enum Base {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SamplerKind {
-    /// sampler1D, sampler2D, sampler2DRect, sampler2DArray, sampler3D
-    /// (all sampled as 2D: the first two coordinates).
+    /// sampler2D (and what is read as one).
     D2,
     Cube,
+    D1,
+    D3,
+    /// sampler2DRect: coordinates in texels.
+    Rect,
+    /// sampler1DArray, sampler2DArray: the layer the last coordinate.
+    Array1,
+    Array2,
     /// The shadow forms: a comparison.
     Shadow,
     /// isampler/usampler: integer texels.
@@ -152,6 +158,12 @@ impl Type {
             Type::Mat(c, r) => format!("mat{c}x{r}"),
             Type::Sampler(SamplerKind::Cube) => "samplerCube".into(),
             Type::Sampler(SamplerKind::Shadow) => "sampler2DShadow".into(),
+            Type::Sampler(SamplerKind::D1) => "sampler1D".into(),
+            Type::Sampler(SamplerKind::D3) => "sampler3D".into(),
+            Type::Sampler(SamplerKind::Rect) => "sampler2DRect".into(),
+            Type::Sampler(SamplerKind::Array1) => "sampler1DArray".into(),
+            Type::Sampler(SamplerKind::Array2) => "sampler2DArray".into(),
+            Type::Sampler(SamplerKind::Integer) => "isampler2D".into(),
             Type::Sampler(_) => "sampler2D".into(),
             Type::Struct(s) => s.name.clone(),
             Type::Array(t, n) => format!("{}[{n}]", t.name()),
@@ -177,6 +189,11 @@ impl Type {
             Type::Sampler(SamplerKind::Cube) => 0x8B60,
             Type::Sampler(SamplerKind::Shadow) => 0x8B62,
             Type::Sampler(SamplerKind::Integer) => 0x8DCA,
+            Type::Sampler(SamplerKind::D1) => 0x8B5D,
+            Type::Sampler(SamplerKind::D3) => 0x8B5F,
+            Type::Sampler(SamplerKind::Rect) => 0x8B63,
+            Type::Sampler(SamplerKind::Array1) => 0x8DC0,
+            Type::Sampler(SamplerKind::Array2) => 0x8DC1,
             Type::Sampler(_) => 0x8B5E,
             Type::Array(t, _) => t.gl_enum(),
             _ => 0,
@@ -220,6 +237,12 @@ pub fn basic(name: &str) -> Option<Type> {
             Type::Sampler(SamplerKind::Shadow)
         }
         "isampler2D" | "usampler2D" | "isampler3D" | "usampler3D" => Type::Sampler(SamplerKind::Integer),
+        "sampler1D" => Type::Sampler(SamplerKind::D1),
+        "sampler3D" => Type::Sampler(SamplerKind::D3),
+        "sampler2DRect" => Type::Sampler(SamplerKind::Rect),
+        "sampler1DArray" => Type::Sampler(SamplerKind::Array1),
+        "sampler2DArray" => Type::Sampler(SamplerKind::Array2),
+        n if n.starts_with("isampler") || n.starts_with("usampler") => Type::Sampler(SamplerKind::Integer),
         n if n.starts_with("sampler") => Type::Sampler(SamplerKind::D2),
         _ => return None,
     })

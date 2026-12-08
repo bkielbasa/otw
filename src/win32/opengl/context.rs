@@ -13,12 +13,12 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 
 use super::{
+    fixed::{Combine, Fog, Stencil, TexGen, TexUnit},
     objects::{Objects, VertexArray, MAX_ATTRIBS},
     shading::FragmentProgram,
 };
 use crate::win32::raster::{
     self,
-    texture::{sample_2d, Address, Sampler},
     BlendOp, Compare, Convention, Cull, Factor, Setup, Vertex, Viewport,
 };
 
@@ -111,7 +111,14 @@ pub struct GlVertex {
     pub color: [f32; 4],
     pub texcoord: [f32; 4],
     pub normal: [f32; 3],
+    /// Texture units 1-7's coordinates (glMultiTexCoord).
+    pub multi: [[f32; 4]; 7],
+    /// glFogCoord's coordinate.
+    pub fog: f32,
 }
+
+/// Texture coordinates nobody gave: (0, 0, 0, 1).
+pub const NO_TEXCOORD: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 /// A state change or drawing command (what display lists record).
 #[derive(Clone, Debug, PartialEq)]
@@ -176,6 +183,43 @@ pub enum Cmd {
     Bitmap(super::pixels::Bitmap),
     /// Vertex arrays, already read: mode and vertices.
     Draw(u32, Vec<GlVertex>),
+    /// glMultiTexCoord: a unit's current coordinates.
+    MultiTexCoord(u32, [f32; 4]),
+    /// glFog*: name and value.
+    Fog(u32, [f32; 4]),
+    /// glFogCoord.
+    FogCoord(f32),
+    /// glTexGen*: coordinate (GL_S..GL_Q), name, value.
+    TexGen(u32, u32, [f32; 4]),
+    /// glStencilFuncSeparate: face, function, reference, mask.
+    StencilFunc(u32, u32, i32, u32),
+    /// glStencilOpSeparate: face, stencil fail, depth fail, depth pass.
+    StencilOp(u32, u32, u32, u32),
+    /// glStencilMaskSeparate: face, mask.
+    StencilMask(u32, u32),
+    /// glAccum: operation, value.
+    Accum(u32, f32),
+    ClearAccum([f32; 4]),
+    /// glLineStipple: factor, pattern.
+    LineStipple(u32, u16),
+    /// glPolygonStipple: 32 rows from the bottom, the leftmost pixel the
+    /// most significant bit.
+    PolygonStipple(Vec<u32>),
+    LogicOp(u32),
+    PixelZoom(f32, f32),
+    PixelTransfer(u32, f32),
+    /// glCopyPixels: x, y, width, height, type.
+    CopyPixels(i32, i32, u32, u32, u32),
+    /// glBindTexture of a target other than GL_TEXTURE_2D.
+    BindTextureTo(u32, u32),
+    /// glTexParameter of a target other than GL_TEXTURE_2D.
+    TexParameterOf(u32, u32, [f32; 4]),
+    /// A texture upload of any target or format (`textures`).
+    TexUpload(Box<super::textures::TexUpload>),
+    /// glDrawBuffers / glDrawBuffer.
+    DrawBuffers(Vec<u32>),
+    /// glReadBuffer.
+    ReadBuffer(u32),
     /// glRasterPos / glDrawPixels are left out; anything else accepted
     /// without effect.
     Nop,
@@ -200,6 +244,26 @@ pub struct Texture {
     pub depth: Option<Vec<f32>>,
     /// GL_TEXTURE_COMPARE_FUNC (shadow samplers).
     pub compare_func: u32,
+    /// The target it was first bound to (0: GL_TEXTURE_2D).
+    pub target: u32,
+    /// Layers of level 0: a 3D texture's depth, an array's layers, a
+    /// cube map's six faces (0 or 1: one).
+    pub layers: u32,
+    /// Float and integer formats: level 0's texels unclamped (integers as
+    /// their bits), and each mip level's (`textures`).
+    pub floats: Option<Vec<[f32; 4]>>,
+    pub float_levels: Vec<Option<Vec<[f32; 4]>>>,
+    pub wrap_r: u32,
+    /// GL_TEXTURE_COMPARE_MODE.
+    pub compare_mode: u32,
+    /// GL_TEXTURE_MIN_LOD, GL_TEXTURE_MAX_LOD, GL_TEXTURE_LOD_BIAS.
+    pub lod: [f32; 3],
+    /// GL_TEXTURE_MAX_LEVEL.
+    pub max_level: u32,
+    /// GL_GENERATE_MIPMAP: levels made again with each upload.
+    pub auto_mipmap: bool,
+    /// The sampler object bound to its unit, for the draw (glBindSampler).
+    pub sampler_object: Option<super::textures::SamplerParams>,
 }
 
 impl Default for Texture {
@@ -217,6 +281,16 @@ impl Default for Texture {
             levels: Vec::new(),
             depth: None,
             compare_func: 0x0203, // GL_LEQUAL
+            target: 0,
+            layers: 1,
+            floats: None,
+            float_levels: Vec::new(),
+            wrap_r: 0x2901,
+            compare_mode: 0,
+            lod: [-1000.0, 1000.0, 0.0],
+            max_level: 1000,
+            auto_mipmap: false,
+            sampler_object: None,
         }
     }
 }
@@ -277,7 +351,7 @@ pub fn transform(m: &Matrix, v: [f32; 4]) -> [f32; 4] {
 }
 
 /// The inverse of the upper 3x3 part, transposed (for normals).
-fn normal_matrix(m: &Matrix) -> [[f32; 3]; 3] {
+pub(super) fn normal_matrix(m: &Matrix) -> [[f32; 3]; 3] {
     let a = |r: usize, c: usize| m[c * 4 + r];
     let det = a(0, 0) * (a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1)) - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0))
         + a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0));
@@ -302,7 +376,7 @@ fn normal_matrix(m: &Matrix) -> [[f32; 3]; 3] {
     ]
 }
 
-fn normalize3(v: [f32; 3]) -> [f32; 3] {
+pub(super) fn normalize3(v: [f32; 3]) -> [f32; 3] {
     let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     if length > 0.0 {
         [v[0] / length, v[1] / length, v[2] / length]
@@ -465,6 +539,50 @@ pub struct Context {
     pub line_width: f32,
     /// The raster position (window x, y, z) and colour; None: invalid.
     pub raster_pos: Option<([f32; 3], [f32; 4])>,
+    /// Each texture unit's fixed-function state; the active unit's is
+    /// the fields above (`tex_env_mode`, `tex_env_color`,
+    /// `texture_matrix`, its `fixed::UNIT_CAPS` in `enabled`) and
+    /// `combine`, `texgen` and `lod_bias`.
+    pub tex_units: Vec<TexUnit>,
+    pub combine: Combine,
+    pub texgen: [TexGen; 4],
+    pub lod_bias: f32,
+    /// Each unit's bindings of targets other than GL_TEXTURE_2D:
+    /// (unit, target) to texture.
+    pub bindings: HashMap<(u32, u32), u32>,
+    pub fog: Fog,
+    /// The stencil buffer (top row first, as `color`), and whether the
+    /// framebuffer drawn into has one.
+    pub stencil: Vec<u8>,
+    pub has_stencil: bool,
+    pub stencil_state: Stencil,
+    /// The window's stencil buffer while a framebuffer object is bound.
+    pub window_stencil: Option<Vec<u8>>,
+    /// The accumulation buffer (the window's; top row first) and
+    /// glClearAccum's value.
+    pub accum: Vec<[f32; 4]>,
+    pub clear_accum: [f32; 4],
+    pub line_stipple: (u32, u16),
+    pub polygon_stipple: Vec<u32>,
+    pub logic_op: u32,
+    pub pixel_zoom: (f32, f32),
+    /// glPixelTransfer: red, green, blue, alpha scale and bias.
+    pub pixel_scale: [f32; 4],
+    pub pixel_bias: [f32; 4],
+    /// The window's draw and read buffers (GL_BACK...).
+    pub window_draw_buffers: Vec<u32>,
+    pub window_read_buffer: u32,
+    /// A framebuffer object's colour attachments past 0 while it is
+    /// bound (`framebuffer`).
+    pub extra_color: Vec<super::framebuffer::ExtraBuffer>,
+    /// Attachment 0's colour as floats, when it is a float texture.
+    pub color_floats: Option<Vec<[f32; 4]>>,
+    /// The sampler object bound to each unit (glBindSampler).
+    pub unit_samplers: [u32; 16],
+    /// Queries begun (glBeginQuery): target to query.
+    pub active_queries: HashMap<u32, u32>,
+    /// glBeginConditionalRender's query: draws only when it passed.
+    pub conditional: Option<u32>,
 }
 
 impl Context {
@@ -508,7 +626,7 @@ impl Context {
             alpha_ref: 0.0,
             polygon_mode: [GL_FILL, GL_FILL],
             point_size: 1.0,
-            current: GlVertex { position: [0.0, 0.0, 0.0, 1.0], color: [1.0; 4], texcoord: [0.0, 0.0, 0.0, 1.0], normal: [0.0, 0.0, 1.0] },
+            current: GlVertex { position: [0.0, 0.0, 0.0, 1.0], color: [1.0; 4], texcoord: NO_TEXCOORD, normal: [0.0, 0.0, 1.0], multi: [NO_TEXCOORD; 7], fog: 0.0 },
             primitive: None,
             pending: Vec::new(),
             textures: HashMap::new(),
@@ -542,6 +660,31 @@ impl Context {
             interpret: false,
             line_width: 1.0,
             raster_pos: Some(([0.0, 0.0, 0.0], [1.0; 4])),
+            tex_units: vec![TexUnit::default(); 16],
+            combine: Combine::default(),
+            texgen: TexUnit::default().texgen,
+            lod_bias: 0.0,
+            bindings: HashMap::new(),
+            fog: Fog::default(),
+            stencil: Vec::new(),
+            has_stencil: true,
+            stencil_state: Stencil::default(),
+            window_stencil: None,
+            accum: Vec::new(),
+            clear_accum: [0.0; 4],
+            line_stipple: (1, 0xFFFF),
+            polygon_stipple: vec![u32::MAX; 32],
+            logic_op: 0x1503,
+            pixel_zoom: (1.0, 1.0),
+            pixel_scale: [1.0; 4],
+            pixel_bias: [0.0; 4],
+            window_draw_buffers: vec![GL_BACK],
+            window_read_buffer: GL_BACK,
+            extra_color: Vec::new(),
+            color_floats: None,
+            unit_samplers: [0; 16],
+            active_queries: HashMap::new(),
+            conditional: None,
         };
         context.resize(width, height);
         context
@@ -564,6 +707,8 @@ impl Context {
         }
         let mut color = vec![0u32; (width * height) as usize];
         let mut depth = vec![1.0f32; (width * height) as usize];
+        let mut stencil = vec![0u8; (width * height) as usize];
+        let old_stencil = self.stencil.len() == self.color.len();
         // Keep what overlaps, bottom-aligned (OpenGL's origin).
         for y in 0..height.min(self.height) {
             for x in 0..width.min(self.width) {
@@ -571,12 +716,17 @@ impl Context {
                 let to = ((height - 1 - y) * width + x) as usize;
                 color[to] = self.color[from];
                 depth[to] = self.depth[from];
+                if old_stencil {
+                    stencil[to] = self.stencil[from];
+                }
             }
         }
         self.width = width;
         self.height = height;
         self.color = color;
         self.depth = depth;
+        self.stencil = stencil;
+        self.accum.clear();
         if !self.viewport_set {
             self.viewport = [0, 0, width as i32, height as i32];
             self.scissor = [0, 0, width as i32, height as i32];
@@ -587,7 +737,7 @@ impl Context {
         self.enabled.get(&cap).copied().unwrap_or(false)
     }
 
-    fn set_error(&mut self, error: u32) {
+    pub(super) fn set_error(&mut self, error: u32) {
         if self.error == GL_NO_ERROR {
             self.error = error;
         }
@@ -643,7 +793,19 @@ impl Context {
     fn execute(&mut self, cmd: Cmd) {
         // Between glBegin and glEnd only vertex data is allowed.
         if self.primitive.is_some()
-            && !matches!(cmd, Cmd::Vertex(_) | Cmd::Color(_) | Cmd::TexCoord(_) | Cmd::Normal(_) | Cmd::End | Cmd::Material(..) | Cmd::CallList(_) | Cmd::Nop)
+            && !matches!(
+                cmd,
+                Cmd::Vertex(_)
+                    | Cmd::Color(_)
+                    | Cmd::TexCoord(_)
+                    | Cmd::Normal(_)
+                    | Cmd::End
+                    | Cmd::Material(..)
+                    | Cmd::CallList(_)
+                    | Cmd::Nop
+                    | Cmd::MultiTexCoord(..)
+                    | Cmd::FogCoord(_)
+            )
         {
             self.set_error(GL_INVALID_OPERATION);
             return;
@@ -661,7 +823,12 @@ impl Context {
             Cmd::ClearColor(c) => self.clear_color = c.map(|v| v.clamp(0.0, 1.0)),
             Cmd::ClearDepth(d) => self.clear_depth = d.clamp(0.0, 1.0),
             Cmd::ClearStencil(s) => self.clear_stencil = s,
-            Cmd::Clear(mask) => self.clear(mask),
+            Cmd::Clear(mask) => {
+                if self.render_allowed() {
+                    self.clear(mask);
+                    self.clear_more(mask);
+                }
+            }
             Cmd::Viewport(v) => {
                 if v[2] < 0 || v[3] < 0 {
                     self.set_error(GL_INVALID_VALUE);
@@ -797,8 +964,10 @@ impl Context {
                     return self.set_error(GL_INVALID_ENUM);
                 }
                 self.units[self.active_texture as usize] = self.bound_texture;
+                self.save_unit();
                 self.active_texture = unit;
                 self.bound_texture = self.units[unit as usize];
+                self.load_unit();
             }
             Cmd::PolygonOffset(factor, units) => self.polygon_offset = (factor, units),
             Cmd::RasterPos(position) => self.set_raster_pos(position),
@@ -819,27 +988,45 @@ impl Context {
                 self.bound_texture = name;
                 self.units[self.active_texture as usize] = name;
                 if name != 0 {
-                    self.textures.entry(name).or_default();
+                    let texture = self.textures.entry(name).or_default();
+                    if texture.target == 0 {
+                        texture.target = GL_TEXTURE_2D;
+                    }
                 }
             }
+            Cmd::BindTextureTo(target, name) => self.bind_texture_to(target, name),
             Cmd::TexParameter(pname, value) => {
-                let texture = self.textures.entry(self.bound_texture).or_default();
-                let v = value[0] as u32;
-                match pname {
-                    GL_TEXTURE_MIN_FILTER => texture.min_filter = v,
-                    GL_TEXTURE_MAG_FILTER => texture.mag_filter = v,
-                    GL_TEXTURE_WRAP_S => texture.wrap_s = v,
-                    GL_TEXTURE_WRAP_T => texture.wrap_t = v,
-                    GL_TEXTURE_BORDER_COLOR => texture.border = value,
-                    0x884D => texture.compare_func = v, // GL_TEXTURE_COMPARE_FUNC
-                    _ => {}
-                }
+                let name = self.bound_texture;
+                self.tex_parameter(name, pname, value);
+            }
+            Cmd::TexParameterOf(target, pname, value) => {
+                let name = self.bound_to(target);
+                self.tex_parameter(name, pname, value);
             }
             Cmd::TexEnv(pname, value) => match pname {
                 GL_TEXTURE_ENV_MODE => self.tex_env_mode = value[0] as u32,
                 GL_TEXTURE_ENV_COLOR => self.tex_env_color = value,
-                _ => {}
+                0x8501 => self.lod_bias = value[0], // GL_TEXTURE_LOD_BIAS (GL_TEXTURE_FILTER_CONTROL)
+                _ => {
+                    if !self.combine.set(pname, value[0]) {
+                        self.set_error(GL_INVALID_ENUM);
+                    }
+                }
             },
+            Cmd::TexUpload(up) => {
+                let name = self.bound_to(super::textures::binding_target(up.target));
+                let texture = self.textures.entry(name).or_default();
+                if texture.target == 0 {
+                    texture.target = super::textures::binding_target(up.target);
+                }
+                let level0 = up.level == 0;
+                if !texture.upload(*up) {
+                    return self.set_error(GL_INVALID_VALUE);
+                }
+                if texture.auto_mipmap && level0 {
+                    texture.generate_mipmaps();
+                }
+            }
             Cmd::TexImage(level, width, height, texels) => {
                 let texture = self.textures.entry(self.bound_texture).or_default();
                 if level == 0 {
@@ -847,6 +1034,11 @@ impl Context {
                     texture.height = height;
                     texture.texels = texels;
                     texture.depth = None;
+                    texture.floats = None;
+                    texture.layers = 1;
+                    if texture.auto_mipmap {
+                        texture.generate_mipmaps();
+                    }
                 } else {
                     // Mip levels: kept for explicit levels of detail
                     // (textureLod); drawing samples the base level.
@@ -885,6 +1077,7 @@ impl Context {
                     for unit in self.units.iter_mut().filter(|u| **u == name) {
                         *unit = 0;
                     }
+                    self.bindings.retain(|_, n| *n != name);
                 }
             }
             Cmd::Light(light, pname, value) => {
@@ -935,9 +1128,170 @@ impl Context {
                 }
             }
             Cmd::Draw(mode, vertices) => self.draw(mode, &vertices),
+            Cmd::MultiTexCoord(unit, t) => match unit {
+                0 => self.current.texcoord = t,
+                u if (u as usize) <= self.current.multi.len() => self.current.multi[u as usize - 1] = t,
+                _ => self.set_error(GL_INVALID_ENUM),
+            },
+            Cmd::Fog(pname, value) => {
+                if !self.fog.set(pname, value) {
+                    self.set_error(GL_INVALID_ENUM);
+                }
+            }
+            Cmd::FogCoord(c) => self.current.fog = c,
+            Cmd::TexGen(coord, pname, value) => self.tex_gen(coord, pname, value),
+            Cmd::StencilFunc(face, func, reference, mask) => {
+                for &f in super::fixed::faces(face) {
+                    self.stencil_state.func[f] = func;
+                    self.stencil_state.reference[f] = reference;
+                    self.stencil_state.value_mask[f] = mask;
+                }
+            }
+            Cmd::StencilOp(face, fail, depth_fail, pass) => {
+                for &f in super::fixed::faces(face) {
+                    self.stencil_state.ops[f] = [fail, depth_fail, pass];
+                }
+            }
+            Cmd::StencilMask(face, mask) => {
+                for &f in super::fixed::faces(face) {
+                    self.stencil_state.write_mask[f] = mask;
+                }
+            }
+            Cmd::Accum(op, value) => self.accum_op(op, value),
+            Cmd::ClearAccum(c) => self.clear_accum = c.map(|v| v.clamp(-1.0, 1.0)),
+            Cmd::LineStipple(factor, pattern) => self.line_stipple = (factor.clamp(1, 256), pattern),
+            Cmd::PolygonStipple(rows) => self.polygon_stipple = rows,
+            Cmd::LogicOp(op) => self.logic_op = op,
+            Cmd::PixelZoom(x, y) => self.pixel_zoom = (x, y),
+            Cmd::PixelTransfer(pname, value) => {
+                let scales = [0x0D14, 0x0D18, 0x0D1A, 0x0D1C];
+                let biases = [0x0D15, 0x0D19, 0x0D1B, 0x0D1D];
+                if let Some(i) = scales.iter().position(|p| *p == pname) {
+                    self.pixel_scale[i] = value;
+                } else if let Some(i) = biases.iter().position(|p| *p == pname) {
+                    self.pixel_bias[i] = value;
+                }
+            }
+            Cmd::CopyPixels(x, y, width, height, kind) => self.copy_pixels(x, y, width, height, kind),
+            Cmd::DrawBuffers(buffers) => self.set_draw_buffers(buffers),
+            Cmd::ReadBuffer(buffer) => self.set_read_buffer(buffer),
             Cmd::Nop => {}
         }
     }
+
+    /// The texture bound to `target` on the active unit.
+    pub fn bound_to(&self, target: u32) -> u32 {
+        let target = super::textures::binding_target(target);
+        if target == GL_TEXTURE_2D {
+            return self.bound_texture;
+        }
+        self.bindings.get(&(self.active_texture, target)).copied().unwrap_or(0)
+    }
+
+    /// The texture bound to `target` on `unit`.
+    pub fn bound_on(&self, unit: u32, target: u32) -> u32 {
+        if target == GL_TEXTURE_2D {
+            return self.texture_units().get(unit as usize).copied().unwrap_or(0);
+        }
+        self.bindings.get(&(unit, target)).copied().unwrap_or(0)
+    }
+
+    fn bind_texture_to(&mut self, target: u32, name: u32) {
+        if target == GL_TEXTURE_2D {
+            return self.execute(Cmd::BindTexture(name));
+        }
+        if !super::textures::is_target(target) {
+            return self.set_error(GL_INVALID_ENUM);
+        }
+        if name == 0 {
+            self.bindings.remove(&(self.active_texture, target));
+            return;
+        }
+        let texture = self.textures.entry(name).or_default();
+        if texture.target == 0 {
+            texture.target = target;
+        }
+        self.bindings.insert((self.active_texture, target), name);
+    }
+
+    fn tex_parameter(&mut self, name: u32, pname: u32, value: [f32; 4]) {
+        let texture = self.textures.entry(name).or_default();
+        let v = value[0] as u32;
+        match pname {
+            GL_TEXTURE_MIN_FILTER => texture.min_filter = v,
+            GL_TEXTURE_MAG_FILTER => texture.mag_filter = v,
+            GL_TEXTURE_WRAP_S => texture.wrap_s = v,
+            GL_TEXTURE_WRAP_T => texture.wrap_t = v,
+            0x8072 => texture.wrap_r = v, // GL_TEXTURE_WRAP_R
+            GL_TEXTURE_BORDER_COLOR => texture.border = value,
+            0x884C => texture.compare_mode = v,     // GL_TEXTURE_COMPARE_MODE
+            0x884D => texture.compare_func = v,     // GL_TEXTURE_COMPARE_FUNC
+            0x813A => texture.lod[0] = value[0],    // GL_TEXTURE_MIN_LOD
+            0x813B => texture.lod[1] = value[0],    // GL_TEXTURE_MAX_LOD
+            0x8501 => texture.lod[2] = value[0],    // GL_TEXTURE_LOD_BIAS
+            0x813D => texture.max_level = v,        // GL_TEXTURE_MAX_LEVEL
+            0x8191 => texture.auto_mipmap = v != 0, // GL_GENERATE_MIPMAP
+            _ => {}
+        }
+    }
+
+    /// glTexGen: a coordinate's mode or plane (an eye plane in eye
+    /// coordinates: times the inverse of the modelview matrix now).
+    fn tex_gen(&mut self, coord: u32, pname: u32, value: [f32; 4]) {
+        let inverse = super::shading::invert(self.modelview.last().unwrap_or(&IDENTITY));
+        let Some(g) = coord.checked_sub(0x2000).and_then(|i| self.texgen.get_mut(i as usize)) else {
+            return self.set_error(GL_INVALID_ENUM);
+        };
+        match pname {
+            0x2500 => g.mode = value[0] as u32,
+            0x2501 => g.object_plane = value,
+            0x2502 => g.eye_plane = core::array::from_fn(|j| (0..4).map(|i| value[i] * inverse[j * 4 + i]).sum()),
+            _ => self.set_error(GL_INVALID_ENUM),
+        }
+    }
+
+    /// The active unit's state into `tex_units`.
+    fn save_unit(&mut self) {
+        let unit = self.live_unit();
+        if let Some(slot) = self.tex_units.get_mut(self.active_texture as usize) {
+            *slot = unit;
+        }
+    }
+
+    /// The active unit's state from `tex_units`.
+    fn load_unit(&mut self) {
+        let Some(unit) = self.tex_units.get(self.active_texture as usize).cloned() else { return };
+        self.tex_env_mode = unit.env_mode;
+        self.tex_env_color = unit.env_color;
+        self.combine = unit.combine;
+        self.texgen = unit.texgen;
+        self.texture_matrix = unit.matrix;
+        self.lod_bias = unit.lod_bias;
+        for (cap, on) in super::fixed::UNIT_CAPS.iter().zip(unit.caps) {
+            self.enabled.insert(*cap, on);
+        }
+    }
+
+    fn live_unit(&self) -> TexUnit {
+        TexUnit {
+            env_mode: self.tex_env_mode,
+            env_color: self.tex_env_color,
+            combine: self.combine,
+            texgen: self.texgen,
+            matrix: self.texture_matrix.clone(),
+            caps: super::fixed::UNIT_CAPS.map(|cap| self.is_enabled(cap)),
+            lod_bias: self.lod_bias,
+        }
+    }
+
+    /// Unit `i`'s fixed-function state.
+    pub fn unit_state(&self, i: usize) -> TexUnit {
+        if i == self.active_texture as usize {
+            return self.live_unit();
+        }
+        self.tex_units.get(i).cloned().unwrap_or_default()
+    }
+
 
     fn track_color(&mut self, c: [f32; 4]) {
         match self.color_material.1 {
@@ -954,7 +1308,7 @@ impl Context {
 
     /// The scissor rectangle (if enabled) in top-down pixels, within the
     /// framebuffer.
-    fn clip_rect(&self) -> raster::Rect {
+    pub(super) fn clip_rect(&self) -> raster::Rect {
         let all = raster::Rect::new(0, 0, self.width as i32, self.height as i32);
         if !self.is_enabled(GL_SCISSOR_TEST) {
             return all;
@@ -993,7 +1347,7 @@ impl Context {
     }
 
     /// The colour lighting gives a vertex (eye-space position and normal).
-    fn light(&self, eye: [f32; 4], normal: [f32; 3], color: [f32; 4]) -> [f32; 4] {
+    pub(super) fn light(&self, eye: [f32; 4], normal: [f32; 3], color: [f32; 4]) -> [f32; 4] {
         let m = &self.material;
         let (ambient_m, diffuse_m) = if self.is_enabled(GL_COLOR_MATERIAL) {
             match self.color_material.1 {
@@ -1039,27 +1393,9 @@ impl Context {
     }
 
     /// The vertex stage: clip position, and the values to interpolate
-    /// (colour, texture coordinates).
+    /// (colour, texture coordinates; `fixed_draw` has their layout).
     fn transform_vertex(&self, v: &GlVertex) -> Vertex {
-        let modelview = self.modelview.last().unwrap_or(&IDENTITY);
-        let projection = self.projection.last().unwrap_or(&IDENTITY);
-        let eye = transform(modelview, v.position);
-        let clip = transform(projection, eye);
-        let color = if self.is_enabled(GL_LIGHTING) {
-            let n = normal_matrix(modelview);
-            let mut normal = [0.0; 3];
-            for (row, slot) in normal.iter_mut().enumerate() {
-                *slot = n[row][0] * v.normal[0] + n[row][1] * v.normal[1] + n[row][2] * v.normal[2];
-            }
-            self.light(eye, normalize3(normal), v.color)
-        } else {
-            v.color.map(|c| c.clamp(0.0, 1.0))
-        };
-        let texcoord = transform(self.texture_matrix.last().unwrap_or(&IDENTITY), v.texcoord);
-        let mut values = Vec::with_capacity(8);
-        values.extend_from_slice(&color);
-        values.extend_from_slice(&texcoord);
-        Vertex::new(clip, values)
+        self.transform_vertex_in(v, &self.fixed_layout(1, false))
     }
 
     fn setup(&self) -> Setup {
@@ -1110,7 +1446,8 @@ impl Context {
                 .collect();
             return self.draw_program(mode, &shaded);
         }
-        let transformed: Vec<Vertex> = vertices.iter().map(|v| self.transform_vertex(v)).collect();
+        let layout = self.fixed_layout(1, false);
+        let transformed: Vec<Vertex> = vertices.iter().map(|v| self.transform_vertex_in(v, &layout)).collect();
         let setup = self.setup();
         let sizes = vec![self.point_size; transformed.len()];
         self.rasterize_with(mode, transformed, sizes, setup, None);
@@ -1177,11 +1514,15 @@ impl Context {
                 return None;
             }
         }
+        if !self.render_allowed() {
+            return None;
+        }
+        self.count_primitives((triangles.len() + lines.len() + if points { n } else { 0 }) as u64);
         // glPolygonOffset's units (GL_POLYGON_OFFSET_FILL): steps of a
         // 24-bit depth buffer; the slope factor is left out.
         let polygon_offset = if self.is_enabled(0x8037) { self.polygon_offset.1 / 16_777_216.0 } else { 0.0 };
         Some(Pass {
-            target: Target::new(self, program),
+            target: Target::new(self, program, &setup),
             transformed,
             sizes,
             setup,
@@ -1191,6 +1532,7 @@ impl Context {
             size: (self.width, self.height),
             line_width: self.line_width,
             polygon_offset,
+            independent_lines: mode == GL_LINES,
         })
     }
 
@@ -1255,15 +1597,23 @@ pub(super) struct Pass {
     line_width: f32,
     /// The depth offset of filled triangles (GL_POLYGON_OFFSET_FILL).
     polygon_offset: f32,
+    /// GL_LINES (the line stipple starts anew each line).
+    independent_lines: bool,
 }
 
 impl Pass {
     /// Draw it.
     pub(super) fn run(&mut self) {
-        if self.rect() {
+        // The whole-rectangle path draws plain draws only (no stencil,
+        // fog, stipple, logic op, more draw buffers, special textures).
+        let plain = self.target.extra.is_none() && self.target.program.as_ref().is_none_or(|p| p.plain);
+        if plain && self.rect() {
             return;
         }
-        let Pass { target, transformed, sizes, setup, points, lines, triangles, size, line_width, polygon_offset } = self;
+        let Pass { target, transformed, sizes, setup, points, lines, triangles, size, line_width, polygon_offset, independent_lines } = self;
+        if let Some(extra) = target.extra.as_mut() {
+            extra.triangles = false;
+        }
         if *points {
             for (i, v) in transformed.iter().enumerate() {
                 let size = sizes.get(i).copied().unwrap_or(1.0);
@@ -1272,7 +1622,15 @@ impl Pass {
             return;
         }
         let wide = line_width.round().max(1.0) as i32;
+        let stipple = target.extra.as_ref().and_then(|e| e.line_stipple);
+        // The stipple's pixel count: along a strip, anew each line of
+        // GL_LINES.
+        let mut count = 0u32;
         for &(a, b) in lines.iter() {
+            if *independent_lines {
+                count = 0;
+            }
+            let start = count;
             // A wider line: the line again, moved across its direction.
             let (pa, pb) = (&transformed[a], &transformed[b]);
             let w = |p: &Vertex| if p.position[3].abs() > 1e-6 { p.position[3] } else { 1.0 };
@@ -1281,23 +1639,38 @@ impl Pass {
             let along_x = dx.abs() >= dy.abs();
             for k in 0..wide {
                 let shift = k - (wide - 1) / 2;
+                let mut n = start;
+                let mut draw = |f: &raster::Fragment| {
+                    let on = stipple.is_none_or(|(factor, pattern)| super::fixed::line_stipple(factor, pattern, n));
+                    n += 1;
+                    if on {
+                        target.fragment(f);
+                    }
+                };
                 if shift == 0 {
-                    raster::line(setup, pa, pb, 1, &mut |f| target.fragment(f));
-                    continue;
-                }
-                let mut s = setup.clone();
-                if along_x {
-                    s.viewport.y += shift as f32;
+                    raster::line(setup, pa, pb, 1, &mut draw);
                 } else {
-                    s.viewport.x += shift as f32;
+                    let mut s = setup.clone();
+                    if along_x {
+                        s.viewport.y += shift as f32;
+                    } else {
+                        s.viewport.x += shift as f32;
+                    }
+                    raster::line(&s, pa, pb, 1, &mut draw);
                 }
-                raster::line(&s, pa, pb, 1, &mut |f| target.fragment(f));
+                count = count.max(n);
             }
         }
         target.depth_offset = *polygon_offset;
+        if let Some(extra) = target.extra.as_mut() {
+            extra.triangles = true;
+        }
         for &(a, b, c, provoking) in triangles.iter() {
             let index = [a, b, c].iter().position(|&i| i == provoking).unwrap_or(2);
-            raster::triangle(setup, [&transformed[a], &transformed[b], &transformed[c]], index, &mut |f| target.fragment(f));
+            let corners = [&transformed[a], &transformed[b], &transformed[c]];
+            // A neighbour pixel's values, for derivatives (mip levels).
+            let plane = raster::Plane::new(&setup.viewport, corners);
+            raster::triangle(setup, corners, index, &mut |f| target.fragment_at(f, plane.as_ref()));
         }
     }
 
@@ -1438,17 +1811,17 @@ impl Pass {
     }
 }
 
-/// The per-fragment stage of a draw: texturing, the alpha test, the
-/// depth test, blending and the write. Works on the framebuffer moved out
-/// of the context, so the rasterizer's callback can borrow it.
+/// The per-fragment stage of a draw: texturing, fog, the alpha, stencil
+/// and depth tests, blending or a logical operation, and the write into
+/// each draw buffer. Works on the framebuffer moved out of the context,
+/// so the rasterizer's callback can borrow it.
 struct Target {
     width: u32,
+    height: u32,
     color: Vec<u32>,
     depth: Vec<f32>,
-    texture: Option<Texture>,
-    sampler: Sampler,
-    env_mode: u32,
-    env_color: [f32; 4],
+    /// The fixed function's texture units, None when it textures nothing.
+    texture: Option<super::fixed_draw::FixedTexturing>,
     alpha_test: Option<(Compare, f32)>,
     depth_test: Option<Compare>,
     depth_write: bool,
@@ -1456,38 +1829,32 @@ struct Target {
     blend_color: [f32; 4],
     program: Option<Box<FragmentProgram>>,
     depth_offset: f32,
+    /// What a plain draw leaves out (`Pass::rect` draws only those
+    /// without): stencil, fog, logic op, stipples, draw buffers past the
+    /// first, float buffers, queries.
+    extra: Option<Box<super::fixed_draw::Extra>>,
+    /// Values drawn flat (for a neighbour's values, `raster::Plane`).
+    flat: Vec<bool>,
+    /// The neighbours' values (scratch).
+    scratch: Vec<f32>,
 }
 
 impl Target {
-    fn new(context: &mut Context, mut program: Option<Box<FragmentProgram>>) -> Self {
-        let unit0 = context.texture_units()[0];
-        let texture = if context.is_enabled(GL_TEXTURE_2D) && program.is_none() {
-            context.textures.get(&unit0).filter(|t| t.width > 0 && t.height > 0).cloned()
-        } else {
-            None
-        };
+    fn new(context: &mut Context, mut program: Option<Box<FragmentProgram>>, setup: &Setup) -> Self {
+        let texture = if program.is_none() { super::fixed_draw::FixedTexturing::take(context) } else { None };
         if let Some(p) = program.as_mut() {
-            p.textures = core::mem::take(&mut context.textures);
+            p.take_textures(context);
         }
-        let sampler = texture
-            .as_ref()
-            .map(|t| Sampler {
-                // Minification without mipmaps samples the base level, by
-                // the filter's own base: LINEAR and *_MIPMAP_* of LINEAR.
-                linear: t.mag_filter == GL_LINEAR,
-                address_u: Address::from_gl(t.wrap_s),
-                address_v: Address::from_gl(t.wrap_t),
-                border: t.border,
-            })
-            .unwrap_or_default();
+        let mut extra = super::fixed_draw::Extra::take(context, program.is_some());
+        if let Some(e) = extra.as_mut() {
+            e.triangles = true;
+        }
         Self {
             width: context.width,
+            height: context.height,
             color: core::mem::take(&mut context.color),
             depth: core::mem::take(&mut context.depth),
             texture,
-            sampler,
-            env_mode: context.tex_env_mode,
-            env_color: context.tex_env_color,
             alpha_test: context.is_enabled(GL_ALPHA_TEST).then_some((context.alpha_func, context.alpha_ref)),
             depth_test: context.is_enabled(GL_DEPTH_TEST).then_some(context.depth_func),
             depth_write: context.depth_mask && context.is_enabled(GL_DEPTH_TEST),
@@ -1495,76 +1862,99 @@ impl Target {
             blend_color: context.blend_color,
             program,
             depth_offset: 0.0,
+            extra,
+            flat: setup.flat.clone(),
+            scratch: Vec::new(),
         }
     }
 
     fn finish(self, context: &mut Context, size: (u32, u32)) {
-        if (context.width, context.height) == size && context.color.is_empty() {
+        let same = (context.width, context.height) == size && context.color.is_empty();
+        if same {
             context.color = self.color;
             context.depth = self.depth;
+        }
+        if let Some(extra) = self.extra {
+            extra.finish(context, same);
+        }
+        if let Some(fixed) = self.texture {
+            fixed.finish(context);
         }
         if let Some(p) = self.program {
             // A texture (re)made meanwhile by name stays as it is now.
             let mut textures = p.textures;
+            for t in textures.values_mut() {
+                t.sampler_object = None;
+            }
             textures.extend(core::mem::take(&mut context.textures));
             context.textures = textures;
         }
     }
 
     fn fragment(&mut self, f: &raster::Fragment) {
+        self.fragment_at(f, None);
+    }
+
+    /// A fragment of a triangle whose values `plane` gives anywhere (for
+    /// derivatives: mip levels), or of a line or point (None).
+    fn fragment_at(&mut self, f: &raster::Fragment, plane: Option<&raster::Plane>) {
         let at = (f.y as u32 * self.width + f.x as u32) as usize;
         let value = |i: usize| f.values.get(i).copied().unwrap_or(1.0);
         let mut color = [value(0), value(1), value(2), value(3)];
+        let mut raw = color;
         let mut z = f.z + self.depth_offset;
+        let window_y = self.height as i32 - 1 - f.y;
+        if let Some(extra) = &self.extra {
+            if !extra.owns(f.x, window_y) {
+                return;
+            }
+        }
+        // Stencil (and so the depth test's stencil update) needs the
+        // whole test after shading.
+        let stencil = self.extra.as_ref().is_some_and(|e| e.stencil.is_some());
         if let Some(program) = &mut self.program {
             // A shader that leaves depth alone and keeps every fragment is
             // depth-tested first, so hidden fragments are not shaded.
-            if program.early_depth {
+            if program.early_depth && !stencil {
                 if let Some(func) = self.depth_test {
                     if !func.test(z.clamp(0.0, 1.0), self.depth[at]) {
                         return;
                     }
                 }
             }
-            let Some((shaded, depth)) = program.shade(f) else { return };
+            let Some((shaded, depth)) = program.shade_at(f, plane, &self.flat, &mut self.scratch) else { return };
+            raw = shaded;
             color = shaded.map(|c| c.clamp(0.0, 1.0));
             if let Some(d) = depth {
                 z = d;
             }
         }
-        if let Some(texture) = &self.texture {
-            let q = if f.values[7] != 0.0 { f.values[7] } else { 1.0 };
-            let (s, t) = (f.values[4] / q, f.values[5] / q);
-            // Rows are stored bottom first: t = 0 is the first row.
-            let fetch = |x: i32, y: i32| raster::unpack_argb(texture.texels[(y as u32 * texture.width + x as u32) as usize]);
-            let texel = sample_2d(&self.sampler, texture.width as i32, texture.height as i32, s, t, &fetch);
-            color = match self.env_mode {
-                GL_REPLACE => texel,
-                GL_DECAL => {
-                    let a = texel[3];
-                    [color[0] * (1.0 - a) + texel[0] * a, color[1] * (1.0 - a) + texel[1] * a, color[2] * (1.0 - a) + texel[2] * a, color[3]]
-                }
-                GL_ADD => [
-                    (color[0] + texel[0]).min(1.0),
-                    (color[1] + texel[1]).min(1.0),
-                    (color[2] + texel[2]).min(1.0),
-                    color[3] * texel[3],
-                ],
-                GL_BLEND_ENV => {
-                    let e = self.env_color;
-                    [
-                        color[0] * (1.0 - texel[0]) + e[0] * texel[0],
-                        color[1] * (1.0 - texel[1]) + e[1] * texel[1],
-                        color[2] * (1.0 - texel[2]) + e[2] * texel[2],
-                        color[3] * texel[3],
-                    ]
-                }
-                _ => [color[0] * texel[0], color[1] * texel[1], color[2] * texel[2], color[3] * texel[3]],
-            };
+        if let Some(fixed) = &self.texture {
+            color = fixed.apply(color, f, plane, &self.flat, &mut self.scratch);
+            raw = color;
+        }
+        if let Some(fog) = self.extra.as_ref().and_then(|e| e.fog.as_ref()) {
+            color = fog.apply(color, f.values.get(super::fixed_draw::FOG_VALUE).copied().unwrap_or(0.0));
+            raw = color;
         }
         if let Some((func, reference)) = self.alpha_test {
             if !func.test(color[3], reference) {
                 return;
+            }
+        }
+        if let Some(extra) = &mut self.extra {
+            if let Some((buffer, state)) = &mut extra.stencil {
+                let stored = buffer.get(at).copied().unwrap_or(0);
+                if !state.test(f.front, stored) {
+                    if let Some(s) = buffer.get_mut(at) {
+                        *s = state.update(f.front, 0, stored);
+                    }
+                    return;
+                }
+                let depth_passed = self.depth_test.is_none_or(|func| func.test(z.clamp(0.0, 1.0), self.depth[at]));
+                if let Some(s) = buffer.get_mut(at) {
+                    *s = state.update(f.front, if depth_passed { 2 } else { 1 }, stored);
+                }
             }
         }
         if let Some(func) = self.depth_test {
@@ -1576,8 +1966,17 @@ impl Target {
                 self.depth[at] = z;
             }
         }
-        let dst = raster::unpack_argb(self.color[at]);
-        let out = self.blend.apply(color, dst, self.blend_color);
-        self.color[at] = raster::pack_argb(out);
+        match &mut self.extra {
+            Some(extra) => {
+                extra.samples += 1;
+                let program = self.program.as_deref();
+                extra.write(at, &mut self.color, color, raw, program, &self.blend, self.blend_color);
+            }
+            None => {
+                let dst = raster::unpack_argb(self.color[at]);
+                let out = self.blend.apply(color, dst, self.blend_color);
+                self.color[at] = raster::pack_argb(out);
+            }
+        }
     }
 }
