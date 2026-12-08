@@ -3537,7 +3537,11 @@ mod tests {
         let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 100);
         assert!(matches!(outcome, Outcome::Timeout));
         assert!(began.elapsed() >= std::time::Duration::from_millis(100));
-        assert!(thread.1.get() <= unwoken_looks(100), "looked {} times in 100 ms", thread.1.get());
+        // Looking every millisecond asked 200 times. A parked wait asks
+        // about unwoken_looks(100) = 26 times; the bound sits between the
+        // two, so a loaded host (mini2 at load 25 looked more often, #228)
+        // still passes and the old polling still fails.
+        assert!(thread.1.get() < 100, "looked {} times in 100 ms", thread.1.get());
     }
 
     /// Spin until the clock is `from_us`..`from_us + 100` microseconds
