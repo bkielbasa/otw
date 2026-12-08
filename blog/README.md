@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A helper call at every block: putting QEMU's inline exit check back into Unicorn](2026-12-08-a-helper-call-at-every-block.md) (#163, #147, #173)
 - [Where a window shows nothing: clicks through a layered window's holes, a picture over its own window, and glass in bands](2026-12-11-where-a-window-shows-nothing.md) (#337, #338)
 - [A kernel that cannot say no to one program: allocations sized by a program, and why a failed one stopped the whole OS](2026-12-11-a-kernel-cannot-say-no-to-one-program.md) (#348, #336)
 - [Room for colours nobody asked for: an 8 GiB colour table that only bare metal noticed](2026-12-11-room-for-colours-nobody-asked-for.md) (#336)
