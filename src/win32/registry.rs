@@ -497,6 +497,15 @@ impl Registry {
         for (name, value) in [("EnableLUA", 1u32), ("ConsentPromptBehaviorAdmin", 5), ("PromptOnSecureDesktop", 0)] {
             key.set_value(name, REG_DWORD, value.to_le_bytes().to_vec());
         }
+        // The graphics adapter's driver and video keys, as Windows' device
+        // manager keeps them (Firefox's GfxInfo reads the driver version
+        // there, #192).
+        for (path, name, value) in crate::win32::gpu::registry() {
+            let path = split(path);
+            self.root.create(&path);
+            let key = self.root.find_mut(&path).expect("created");
+            key.set_value(name, REG_SZ, sz(value.as_bytes()));
+        }
         // The machine's processor, as installers look it up (Visual C++'s
         // tells x64 from ARM64 by it).
         let environment = split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");

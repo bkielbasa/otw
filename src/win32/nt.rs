@@ -216,6 +216,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SetupDiGetClassDevsW" => 4,
         "SetupDiDestroyDeviceInfoList" => 1,
         "SetupDiEnumDeviceInfo" => 3,
+        "SetupDiGetDeviceRegistryPropertyW" => 7,
         "SetWinEventHook" => 7,
         "UnhookWinEvent" | "UnregisterDeviceNotification" => 1,
         "RegisterDeviceNotificationW" => 3,
@@ -1453,12 +1454,50 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "VirtualQueryEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualQuery", &[p(1), p(2), p(3), 0]) as u64),
         "GetNamedSecurityInfoW" => ok(security_info(ctx, memory, p(2), [p(3), p(4), p(5), p(6), p(7)]) as u64),
-        // No devices to enumerate.
-        "SetupDiGetClassDevsW" => ok(u64::MAX),
+        // (class GUID, enumerator, parent window, flags): the one device
+        // there is, the graphics adapter (`gpu`), when asked for.
+        "SetupDiGetClassDevsW" => {
+            let display = p(0) != 0 && memory.read_bytes(p(0), 16).is_some_and(|guid| guid == crate::win32::gpu::class_guid());
+            let enumerator = (p(1) != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr(memory, p(1))));
+            if crate::win32::gpu::lists_adapter(display, enumerator.as_deref(), p(3)) {
+                ok(crate::win32::gpu::DEVICE_SET as u64)
+            } else {
+                // No devices (INVALID_HANDLE_VALUE).
+                ok(u64::MAX)
+            }
+        }
         "SetupDiDestroyDeviceInfoList" => ok(1),
+        // (set, index, SP_DEVINFO_DATA: size, class GUID, DevInst, reserved)
         "SetupDiEnumDeviceInfo" => {
-            set_error(ctx, 259); // ERROR_NO_MORE_ITEMS
-            ok(0)
+            if p(0) != crate::win32::gpu::DEVICE_SET || p(1) != 0 {
+                set_error(ctx, 259); // ERROR_NO_MORE_ITEMS
+                return ok(0);
+            }
+            let _ = memory.write_bytes(p(2) + 4, &crate::win32::gpu::class_guid());
+            let _ = memory.write_u32(p(2) + 20, 1);
+            let _ = memory.write_ptr(p(2) + 24, 0);
+            ok(1)
+        }
+        // (set, SP_DEVINFO_DATA, property, &type, buffer, buffer size,
+        // &size needed)
+        "SetupDiGetDeviceRegistryPropertyW" => {
+            let found = (p(0) == crate::win32::gpu::DEVICE_SET).then(|| crate::win32::gpu::property(p(2))).flatten();
+            let Some((kind, data)) = found else {
+                set_error(ctx, 13); // ERROR_INVALID_DATA: no such property
+                return ok(0);
+            };
+            if p(3) != 0 {
+                let _ = memory.write_u32(p(3), kind);
+            }
+            if p(6) != 0 {
+                let _ = memory.write_u32(p(6), data.len() as u32);
+            }
+            if p(4) == 0 || (p(5) as usize) < data.len() {
+                set_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
+                return ok(0);
+            }
+            let _ = memory.write_bytes(p(4), &data);
+            ok(1)
         }
         "SetWinEventHook" => ok(0x3E70),
         "UnhookWinEvent" | "UnregisterDeviceNotification" => ok(1),
@@ -1473,9 +1512,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(info + 4, &vec![0u8; size.saturating_sub(4).min(836) as usize]);
             let name: Vec<u16> = r"\\.\DISPLAY1".encode_utf16().collect();
             unicode::write_wide(memory, info + 4, &name, true);
-            let string: Vec<u16> = "OTW Display".encode_utf16().collect();
+            // The graphics adapter the device manager and DXGI describe
+            // (`gpu`): its description, instance ID and video key.
+            let string: Vec<u16> = crate::win32::gpu::DESCRIPTION.encode_utf16().collect();
             unicode::write_wide(memory, info + 68, &string, true);
             let _ = memory.write_u32(info + 324, 0x5); // ATTACHED_TO_DESKTOP | PRIMARY_DEVICE
+            if size >= 840 {
+                let id: Vec<u16> = crate::win32::gpu::DEVICE_ID.encode_utf16().collect();
+                unicode::write_wide(memory, info + 328, &id, true);
+                let key: Vec<u16> = crate::win32::gpu::DEVICE_KEY.encode_utf16().collect();
+                unicode::write_wide(memory, info + 584, &key, true);
+            }
             ok(1)
         }
         "SHGetPropertyStoreForWindow" => {
@@ -2437,6 +2484,53 @@ mod tests {
         let got = super::call(&ctx, &mut memory, "RoGetActivationFactory", &[0x1000, 0x4000, 0x4100]).unwrap();
         assert_eq!(got.wide, Some(0));
         assert_ne!(memory.read_u64(0x4100), Some(0));
+    }
+
+    #[test]
+    fn firefox_finds_the_graphics_adapter_and_its_driver_key() {
+        // GfxInfo::Init (#192): the primary display device's ID and key,
+        // then the device set for that ID and the driver key of its one
+        // device. Without them Firefox blocks Direct3D 11 compositing as
+        // an unknown vendor and never makes a device.
+        let (ctx, mut m) = x64();
+        let _ = m.write_u32(0x1000, 840);
+        let got = super::call(&ctx, &mut m, "EnumDisplayDevicesW", &[0, 0, 0x1000, 0]).unwrap();
+        assert_eq!(got.wide, Some(1));
+        let text = |m: &mut crate::win32::nt6::testing::Sparse, at: u32| String::from_utf16(&crate::win32::unicode::read_wstr(m, at)).unwrap();
+        assert_eq!(m.read_u32(0x1000 + 324), Some(5), "attached, primary");
+        let id = text(&mut m, 0x1000 + 328);
+        assert_eq!(id, crate::win32::gpu::DEVICE_ID);
+        assert!(text(&mut m, 0x1000 + 584).starts_with(r"\Registry\Machine\System\"));
+        assert_eq!(text(&mut m, 0x1000 + 68), "Microsoft Basic Render Driver");
+        // No second display device.
+        assert_eq!(super::call(&ctx, &mut m, "EnumDisplayDevicesW", &[0, 1, 0x1000, 0]).unwrap().wide, Some(0));
+
+        // SetupDiGetClassDevsW(NULL, id, NULL, PRESENT | ALLCLASSES | PROFILE)
+        let units: Vec<u16> = id.encode_utf16().collect();
+        crate::win32::unicode::write_wide(&mut m, 0x2000, &units, true);
+        let set = super::call(&ctx, &mut m, "SetupDiGetClassDevsW", &[0, 0x2000, 0, 0x2 | 0x4 | 0x8]).unwrap().wide.unwrap();
+        assert_eq!(set, crate::win32::gpu::DEVICE_SET as u64);
+        let _ = m.write_u32(0x3000, 32);
+        assert_eq!(super::call(&ctx, &mut m, "SetupDiEnumDeviceInfo", &[set, 0, 0x3000]).unwrap().wide, Some(1));
+        assert_eq!(m.read_bytes(0x3004, 16).unwrap(), crate::win32::gpu::class_guid());
+        assert_eq!(super::call(&ctx, &mut m, "SetupDiEnumDeviceInfo", &[set, 1, 0x3000]).unwrap().wide, Some(0));
+        // SPDRP_DRIVER into a 255-character buffer; too small a one says
+        // how much it needs.
+        let got = super::call(&ctx, &mut m, "SetupDiGetDeviceRegistryPropertyW", &[set, 0x3000, 9, 0x4000, 0x5000, 510, 0x4008]).unwrap();
+        assert_eq!(got.wide, Some(1));
+        assert_eq!(m.read_u32(0x4000), Some(1), "REG_SZ");
+        assert_eq!(text(&mut m, 0x5000), crate::win32::gpu::DRIVER);
+        let needed = (crate::win32::gpu::DRIVER.len() as u32 + 1) * 2;
+        assert_eq!(m.read_u32(0x4008), Some(needed));
+        let got = super::call(&ctx, &mut m, "SetupDiGetDeviceRegistryPropertyW", &[set, 0x3000, 9, 0, 0x5000, 4, 0x4008]).unwrap();
+        assert_eq!(got.wide, Some(0));
+        // A property the device does not have.
+        let got = super::call(&ctx, &mut m, "SetupDiGetDeviceRegistryPropertyW", &[set, 0x3000, 0x1F, 0, 0x5000, 510, 0]).unwrap();
+        assert_eq!(got.wide, Some(0));
+
+        // Its second-GPU search, for display device interfaces: none.
+        let none = super::call(&ctx, &mut m, "SetupDiGetClassDevsW", &[0, 0, 0, 0x2 | 0x10]).unwrap().wide.unwrap();
+        assert_eq!(none, u64::MAX);
     }
 
     #[test]

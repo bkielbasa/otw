@@ -2254,9 +2254,10 @@ fn adapter_desc(memory: &mut dyn GuestMemory, at: u32, version: u32) {
     };
     let size = size.next_multiple_of(p);
     let _ = memory.write_bytes(at, &vec![0u8; size as usize]);
-    write_wide(memory, at, "Microsoft Basic Render Driver", 128);
-    let _ = memory.write_u32(at + 256, 0x1414); // vendor: Microsoft
-    let _ = memory.write_u32(at + 260, 0x8C); // device: Basic Render Driver
+    // The adapter the device manager lists too (`gpu`).
+    write_wide(memory, at, crate::win32::gpu::DESCRIPTION, 128);
+    let _ = memory.write_u32(at + 256, crate::win32::gpu::VENDOR); // Microsoft
+    let _ = memory.write_u32(at + 260, crate::win32::gpu::DEVICE); // Basic Render Driver
     let _ = memory.write_ptr(at + sizes + 2 * p, 256 << 20); // shared system memory
     let _ = memory.write_u32(at + luid, 0x4F54_57); // LUID
     if version >= 1 {

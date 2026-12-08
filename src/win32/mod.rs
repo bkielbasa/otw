@@ -21,6 +21,7 @@ pub mod apc;
 pub mod bindctx;
 pub mod picture;
 pub mod d3d11;
+pub mod gpu;
 pub mod d3dcompiler;
 pub mod dwrite;
 pub mod opengl;
