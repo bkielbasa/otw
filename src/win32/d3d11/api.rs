@@ -45,6 +45,10 @@ const DXGI_ERROR_FRAME_STATISTICS_DISJOINT: u64 = 0x887A_000B;
 /// The feature level the device offers.
 pub const FEATURE_LEVEL: u32 = 0xB000;
 
+/// The user-mode driver's version, 10.0.19041.1 as four 16-bit parts (the
+/// software adapter's, as Windows 10 2004 reports it).
+const DRIVER_VERSION: u64 = (10 << 48) | (19041 << 16) | 1;
+
 /// What a COM object is.
 #[derive(Clone, Debug)]
 enum Object {
@@ -2417,7 +2421,20 @@ fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str
             adapter_desc(memory, p(1), version);
             S_OK
         }
-        (Kind::Adapter, "CheckInterfaceSupport") => DXGI_ERROR_UNSUPPORTED,
+        // (iid, &user-mode driver version): Windows answers for the DXGI
+        // and Direct3D 10 device interfaces (ANGLE asks with IDXGIDevice
+        // and logs an error without it) and not for Direct3D 11's.
+        (Kind::Adapter, "CheckInterfaceSupport") => {
+            let iid = bytes(memory, p(1), 16);
+            let known = [com::IDXGIDEVICE, "9b7e4c0f-342c-4106-a19f-4f2704f689f0"];
+            if !known.iter().any(|g| iid == com::guid_bytes(g)) {
+                return DXGI_ERROR_UNSUPPORTED;
+            }
+            if p(2) != 0 {
+                let _ = memory.write_u64(p(2), DRIVER_VERSION);
+            }
+            S_OK
+        }
         (Kind::Output, "GetDesc") => {
             let (w, h) = screen(ctx);
             // DXGI_OUTPUT_DESC: name, desktop rectangle, attached,
@@ -2601,6 +2618,20 @@ mod tests {
         let _ = m.write_bytes(0x9000, &com::guid_bytes(iid));
         let hr = call(ctx, m, "D3D_Texture2D_QueryInterface", &[u64::from(this), 0x9000, 0x9100]).unwrap().wide.unwrap();
         (hr, get_ptr(m, 0x9100))
+    }
+
+    #[test]
+    fn the_adapter_reports_its_driver_version_for_the_dxgi_device_only() {
+        let (ctx, mut m) = x64();
+        let adapter = singleton(&ctx, &mut m, Kind::Adapter);
+        let mut check = |iid: &str| {
+            let _ = m.write_bytes(0x9000, &com::guid_bytes(iid));
+            let _ = m.write_u64(0x9100, 0);
+            let hr = call(&ctx, &mut m, "D3D_Adapter_CheckInterfaceSupport", &[u64::from(adapter), 0x9000, 0x9100]).unwrap().wide.unwrap();
+            (hr, m.read_u64(0x9100).unwrap_or(0))
+        };
+        assert_eq!(check(com::IDXGIDEVICE), (S_OK, DRIVER_VERSION));
+        assert_eq!(check(com::ID3D11DEVICE).0, DXGI_ERROR_UNSUPPORTED);
     }
 
     #[test]
