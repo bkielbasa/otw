@@ -1275,22 +1275,6 @@ mod tests {
         crate::win32::shell::parse_guid(text).unwrap().to_vec()
     }
 
-    struct Small(std::collections::BTreeMap<u32, u8>);
-    impl GuestMemory for Small {
-        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
-        }
-        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
-            for (i, &b) in bytes.iter().enumerate() {
-                self.0.insert(va + i as u32, b);
-            }
-            Some(())
-        }
-        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
-            self.write_bytes(va, &value.to_le_bytes())
-        }
-    }
-
     #[test]
     fn a_machine_folder_is_there_for_a_standard_user_too() {
         // #162: Firefox's updater, unelevated, asks for Program Files (x86)
