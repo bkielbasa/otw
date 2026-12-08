@@ -147,6 +147,8 @@ pub struct Bitmap {
     pub properties: Vec<Property>,
     /// A metafile's records (the pixels are its picture at its own size).
     pub metafile: Option<Box<super::metafile::Metafile>>,
+    /// A JPEG's layout and tables, kept for a lossless transformation.
+    pub jpeg: Option<super::jpegenc::Options>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -176,6 +178,7 @@ impl Bitmap {
             frame_dim: FRAME_PAGE,
             properties: Vec::new(),
             metafile: None,
+            jpeg: None,
         };
         b.pixels.resize((width * height) as usize, 0);
         if !has_alpha(format) {
@@ -352,6 +355,7 @@ pub fn decode(bytes: &[u8]) -> Option<Bitmap> {
         let mut bitmap = Bitmap::new(surface.width as u32, surface.height as u32, FORMAT_24BPP_RGB, pixels);
         bitmap.raw_format = RAW_JPEG;
         bitmap.properties = super::exif::from_jpeg(bytes);
+        bitmap.jpeg = super::jpegenc::layout_of(bytes);
         return Some(bitmap);
     }
     if bytes.starts_with(b"BM") {
@@ -527,12 +531,24 @@ pub struct Params {
     pub quality: Option<u32>,
     pub compression: Option<u32>,
     pub save_flag: Option<u32>,
+    /// EncoderTransformation: an EncoderValue from TransformRotate90 (13)
+    /// to TransformFlipVertical (17).
+    pub transform: Option<u32>,
+    /// EncoderRenderMethod RenderProgressive or EncoderScanMethod
+    /// ScanMethodInterlaced.
+    pub progressive: bool,
+    /// EncoderLuminanceTable, EncoderChrominanceTable (natural order).
+    pub tables: [Option<[u16; 64]>; 2],
 }
 
 /// EncoderValue: the SaveFlag values.
 pub const SAVE_MULTI_FRAME: u32 = 18;
-pub const SAVE_FLUSH: u32 = 19;
-pub const SAVE_LAST_FRAME: u32 = 20;
+pub const SAVE_LAST_FRAME: u32 = 19;
+pub const SAVE_FLUSH: u32 = 20;
+/// EncoderValueFrameDimensionTime and EncoderValueFrameDimensionPage:
+/// SaveAddImage's "another frame".
+pub const SAVE_FRAME_TIME: u32 = 21;
+pub const SAVE_FRAME_PAGE: u32 = 23;
 
 /// The file of the bitmap for an encoder CLSID.
 pub fn encode(bitmap: &Bitmap, clsid: &[u8], params: &Params) -> Option<Vec<u8>> {
@@ -542,7 +558,16 @@ pub fn encode(bitmap: &Bitmap, clsid: &[u8], params: &Params) -> Option<Vec<u8>>
         Some(encode_bmp(bitmap))
     } else if clsid == CLSID_JPEG {
         let exif = super::exif::to_tiff(&bitmap.properties);
-        Some(super::jpegenc::encode(bitmap, params.quality.unwrap_or(super::jpegenc::DEFAULT_QUALITY), exif.as_deref()))
+        // Turned or flipped as EncoderTransformation says.
+        let turned;
+        let input = match params.transform.and_then(transform_kind) {
+            Some(kind) => {
+                turned = super::api::rotate_flip(bitmap, kind);
+                &turned
+            }
+            None => bitmap,
+        };
+        Some(super::jpegenc::encode_with(input, &jpeg_options(bitmap, params), exif.as_deref()))
     } else if clsid == CLSID_GIF {
         Some(super::gif::encode(bitmap))
     } else if clsid == CLSID_TIFF {
@@ -550,6 +575,41 @@ pub fn encode(bitmap: &Bitmap, clsid: &[u8], params: &Params) -> Option<Vec<u8>>
     } else {
         None
     }
+}
+
+/// RotateFlipType for an EncoderTransformation value.
+fn transform_kind(value: u32) -> Option<u32> {
+    match value {
+        13 => Some(1),
+        14 => Some(2),
+        15 => Some(3),
+        16 => Some(4),
+        17 => Some(6),
+        _ => None,
+    }
+}
+
+/// How a JPEG save lays its file out. A transformation of a picture read
+/// from a JPEG is lossless in GDI+: the file keeps its sampling, scan
+/// order and tables. Otherwise it is baseline 4:2:0 at the quality asked
+/// (75 by default), progressive when the render or scan method asks, with
+/// the program's own tables when it gives them.
+fn jpeg_options(bitmap: &Bitmap, params: &Params) -> super::jpegenc::Options {
+    let mut opts = super::jpegenc::Options { quality: params.quality.unwrap_or(super::jpegenc::DEFAULT_QUALITY), ..Default::default() };
+    if params.transform.and_then(transform_kind).is_some() {
+        if let Some(source) = &bitmap.jpeg {
+            opts = source.clone();
+        }
+    }
+    opts.progressive |= params.progressive;
+    for (i, table) in params.tables.iter().enumerate() {
+        if let Some(t) = table {
+            let mut both = opts.tables.unwrap_or([super::jpegenc::scaled(&super::jpegenc::LUMINANCE, opts.quality), super::jpegenc::scaled(&super::jpegenc::CHROMINANCE, opts.quality)]);
+            both[i] = *t;
+            opts.tables = Some(both);
+        }
+    }
+    opts
 }
 
 /// The frames an image has along its dimension (1 when it has none).

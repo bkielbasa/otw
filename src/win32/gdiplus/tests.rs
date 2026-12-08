@@ -1363,3 +1363,150 @@ fn custom_cap_floats_arrive_through_xmm_and_s_registers() {
     assert_eq!(arg_count("GdipCreateAdjustableArrowCap"), Some(4));
     assert_eq!(arg_count("GdipGetCustomLineCapStrokeCaps"), Some(3));
 }
+
+// ── Multi-frame GIF saves, saves to streams, JPEG layouts (#179) ──
+
+/// A 32-bit program's memory with an IStream in it: Write and Seek are
+/// played on `data`, and logged as (position, bytes written).
+struct StreamMem {
+    inner: crate::win32::nt6::testing::Sparse,
+    data: Vec<u8>,
+    position: usize,
+    writes: Vec<(usize, usize)>,
+}
+
+const STREAM: u32 = 0x8000;
+const STREAM_WRITE: u32 = 0xF004;
+const STREAM_SEEK: u32 = 0xF005;
+
+impl StreamMem {
+    fn new() -> StreamMem {
+        let mut m = StreamMem { inner: crate::win32::nt6::testing::Sparse::new(4), data: Vec::new(), position: 0, writes: Vec::new() };
+        m.inner.write_u32(STREAM, 0x8100);
+        for i in 0..14 {
+            m.inner.write_u32(0x8100 + 4 * i, 0xF000 + i);
+        }
+        m
+    }
+}
+
+impl GuestMemory for StreamMem {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.inner.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.inner.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.inner.write_u32(va, value)
+    }
+    fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+        match func {
+            // (this, buffer, count, &written)
+            STREAM_WRITE => {
+                let bytes = self.inner.read_bytes(args[1], args[2] as usize)?;
+                if self.data.len() < self.position + bytes.len() {
+                    self.data.resize(self.position + bytes.len(), 0);
+                }
+                self.data[self.position..self.position + bytes.len()].copy_from_slice(&bytes);
+                self.writes.push((self.position, bytes.len()));
+                self.position += bytes.len();
+                Some(0)
+            }
+            // (this, move low, move high, origin, &position)
+            STREAM_SEEK => {
+                let offset = (args[1] as u64 | (args[2] as u64) << 32) as i64;
+                let base = match args[3] {
+                    0 => 0,
+                    1 => self.position as i64,
+                    _ => self.data.len() as i64,
+                };
+                self.position = (base + offset) as usize;
+                if args[4] != 0 {
+                    self.inner.write_bytes(args[4], &(self.position as u64).to_le_bytes());
+                }
+                Some(0)
+            }
+            _ => Some(0x8000_4001),
+        }
+    }
+}
+
+/// EncoderParameters of one LONG at `va`: (GUID, value).
+fn one_param(m: &mut dyn GuestMemory, va: u32, guid: [u8; 16], value: u32) -> u32 {
+    m.write_u32(va, 1);
+    let _ = m.write_bytes(va + 4, &guid);
+    for (i, v) in [1, 4, va + 0x40].into_iter().enumerate() {
+        m.write_u32(va + 20 + 4 * i as u32, v);
+    }
+    m.write_u32(va + 0x40, value);
+    va
+}
+
+const SAVE_FLAG: [u8; 16] = image::guid(0x2922_66FC, 0xAC40, 0x47BF, [0x8C, 0xFC, 0xA8, 0x5B, 0x89, 0xA6, 0x55, 0xDE]);
+
+#[test]
+fn multi_frame_saves_write_each_page_to_a_stream_as_it_comes() {
+    for (clsid, frame_flag) in [(image::CLSID_GIF, image::SAVE_FRAME_TIME), (image::CLSID_TIFF, image::SAVE_FRAME_PAGE)] {
+        let ctx = ApiContext::default();
+        let mut m = StreamMem::new();
+        // Something before: the file starts where the stream was.
+        m.data = b"head".to_vec();
+        m.position = 4;
+        let (first, second) = (add(&ctx, Object::Image(plain(RED))), add(&ctx, Object::Image(plain(BLUE))));
+        let _ = m.write_bytes(0x9000, &clsid);
+        let multi = one_param(&mut m, 0x9100, SAVE_FLAG, image::SAVE_MULTI_FRAME);
+        let call = |m: &mut StreamMem, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        assert_eq!(call(&mut m, "GdipSaveImageToStream", &[first, STREAM, 0x9000, multi]), OK);
+        // A whole file of one page already.
+        let one = image::decode(&m.data[4..]).expect("a file after the first page");
+        assert_eq!((image::frame_count(&one), one.get(0, 0)), (1, Some(RED)));
+        let writes = m.writes.len();
+        let next = one_param(&mut m, 0x9200, SAVE_FLAG, frame_flag);
+        assert_eq!(call(&mut m, "GdipSaveAddImage", &[first, second, next]), OK);
+        let mut two = image::decode(&m.data[4..]).expect("a file after the second page");
+        assert_eq!(image::frame_count(&two), 2);
+        assert!(image::select_frame(&mut two, 1));
+        assert_eq!(two.get(0, 0), Some(BLUE));
+        // Only what changed was written again.
+        let (at, _) = m.writes[writes];
+        assert!(at > 4 + 8, "rewritten from {at}");
+        // SaveAdd: the image's own frame shown, as a page; then Flush.
+        assert_eq!(call(&mut m, "GdipSaveAdd", &[first, next]), OK);
+        assert_eq!(image::frame_count(&image::decode(&m.data[4..]).unwrap()), 3);
+        let flush = one_param(&mut m, 0x9300, SAVE_FLAG, image::SAVE_FLUSH);
+        let before = m.data.clone();
+        assert_eq!(call(&mut m, "GdipSaveAdd", &[first, flush]), OK);
+        assert_eq!(m.data, before, "nothing left to write");
+        assert_eq!(&m.data[..4], b"head");
+        assert_eq!(call(&mut m, "GdipSaveAdd", &[first, flush]), WRONG_STATE);
+    }
+}
+
+#[test]
+fn jpeg_saves_follow_their_encoder_parameters() {
+    let picture = |w: u32, h: u32| Bitmap::new(w, h, image::FORMAT_24BPP_RGB, (0..w * h).map(|i| if i % w < w / 2 { RED } else { BLUE }).collect());
+    let layout = |file: &[u8]| jpegenc::layout_of(file).unwrap();
+    // By default: baseline 4:2:0 at quality 75, as GDI+ writes.
+    let plain_save = image::encode(&picture(32, 16), &image::CLSID_JPEG, &image::Params::default()).unwrap();
+    assert_eq!(layout(&plain_save), jpegenc::Options { tables: Some([jpegenc::scaled(&jpegenc::LUMINANCE, 75), jpegenc::scaled(&jpegenc::CHROMINANCE, 75)]), ..Default::default() });
+    // A progressive render method; the program's own tables.
+    let mut params = image::Params { progressive: true, ..Default::default() };
+    params.tables[1] = Some([3; 64]);
+    let file = image::encode(&picture(32, 16), &image::CLSID_JPEG, &params).unwrap();
+    let got = layout(&file);
+    assert!(got.progressive && got.subsample);
+    assert_eq!(got.tables.unwrap()[1], [3; 64]);
+    // A file read in and turned: its own layout and tables, the picture
+    // turned.
+    let source = jpegenc::encode_with(&picture(32, 16), &jpegenc::Options { quality: 90, subsample: false, progressive: true, tables: None }, None);
+    let read = image::decode(&source).unwrap();
+    let turned = image::encode(&read, &image::CLSID_JPEG, &image::Params { transform: Some(13), ..Default::default() }).unwrap();
+    assert_eq!(layout(&turned), layout(&source));
+    let back = image::decode(&turned).unwrap();
+    assert_eq!((back.width, back.height), (16, 32));
+    let red = |p: u32| p >> 16 & 0xFF > 0xC0 && p & 0xFF < 0x40;
+    assert!(red(back.get(8, 4).unwrap()), "the left half turned to the top: {:08x}", back.get(8, 4).unwrap());
+    // Without a transformation it is written anew.
+    assert!(layout(&image::encode(&read, &image::CLSID_JPEG, &image::Params::default()).unwrap()).subsample);
+}

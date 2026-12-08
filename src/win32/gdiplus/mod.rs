@@ -290,6 +290,10 @@ pub struct Saving {
     pub sink: metafile::Sink,
     pub pages: Vec<Bitmap>,
     pub params: image::Params,
+    /// A stream's position when the save began, and what has been
+    /// written to it since.
+    pub start: u64,
+    pub written: Vec<u8>,
 }
 
 pub type GdiplusState = State;
@@ -515,6 +519,24 @@ pub fn read_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, st
     }
     ctx.shared.borrow_mut().heap.free(buffer);
     Some(data)
+}
+
+/// Move an IStream's position (Seek is method 5; origin 0 from the
+/// start, 1 from where it is, 2 from the end): where it is now.
+pub fn seek_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, stream: u32, offset: i64, origin: u32) -> Option<u64> {
+    let size = memory.ptr_size();
+    let vtable = memory.read_ptr(stream)? as u32;
+    let seek = memory.read_ptr(vtable + 5 * size)? as u32;
+    let out = ctx.shared.borrow_mut().heap.alloc(8)?;
+    let _ = memory.write_bytes(out, &[0; 8]);
+    let status = if size == 8 {
+        memory.call_guest_wide(seek, &[stream as u64, offset as u64, origin as u64, out as u64]).map(|s| s as u32)
+    } else {
+        memory.call_guest(seek, &[stream, offset as u32, (offset >> 32) as u32, origin, out])
+    };
+    let at = memory.read_bytes(out, 8).map(|b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])));
+    ctx.shared.borrow_mut().heap.free(out);
+    status.filter(|s| s & 0x8000_0000 == 0).and(at)
 }
 
 /// Write bytes to an IStream (Write is method 4).

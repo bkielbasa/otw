@@ -1,9 +1,9 @@
 //! GIF: animated pictures read frame by frame as GDI+ shows them (each
 //! frame composed over the ones before by their disposal, transparent
 //! where nothing was drawn, 8 bits a pixel with the global palette), with
-//! the frame delays and loop count as properties; and one frame written
-//! (its own palette when it has 256 colours or fewer, else the halftone
-//! one GDI+ uses).
+//! the frame delays and loop count as properties; and written, one frame
+//! or many (each with its own palette when it has 256 colours or fewer,
+//! else the halftone one GDI+ uses).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -340,10 +340,10 @@ pub fn halftone() -> Vec<u32> {
     p
 }
 
-/// A GIF file of the bitmap (one frame).
-pub fn encode(bitmap: &Bitmap) -> Vec<u8> {
-    // The palette: the bitmap's own (indexed), its colours (256 or
-    // fewer, a slot kept for transparency), else the halftone one.
+/// A frame's colours: its palette (the bitmap's own when indexed, its
+/// colours when 256 or fewer, a slot kept for transparency, else the
+/// halftone one), the transparent index, bits per index and the indices.
+fn quantize(bitmap: &Bitmap) -> (Vec<u32>, Option<usize>, usize, Vec<u8>) {
     let transparent_any = bitmap.pixels.iter().any(|p| p >> 24 < 128);
     let mut palette: Vec<u32> = if bitmap.format & 0x0001_0000 != 0 && !bitmap.palette.is_empty() {
         bitmap.palette.iter().take(256).copied().collect()
@@ -375,6 +375,7 @@ pub fn encode(bitmap: &Bitmap) -> Vec<u8> {
     }
     let bits = (1..=8).find(|b| 1usize << b >= palette.len()).unwrap_or(8);
     let mut lookup: std::collections::HashMap<u32, u8> = Default::default();
+    let opaque: Vec<u32> = palette.iter().map(|c| if c >> 24 == 0 { 0x7FFF_FFFF } else { *c }).collect();
     let indices: Vec<u8> = bitmap
         .pixels
         .iter()
@@ -384,35 +385,86 @@ pub fn encode(bitmap: &Bitmap) -> Vec<u8> {
                     return t as u8;
                 }
             }
-            *lookup.entry(p | 0xFF00_0000).or_insert_with(|| {
-                let opaque: Vec<u32> = palette.iter().map(|c| if c >> 24 == 0 { 0x7FFF_FFFF } else { *c }).collect();
-                image::nearest_index(&opaque, p | 0xFF00_0000)
-            })
+            *lookup.entry(p | 0xFF00_0000).or_insert_with(|| image::nearest_index(&opaque, p | 0xFF00_0000))
         })
         .collect();
-    let mut out = b"GIF89a".to_vec();
-    out.extend_from_slice(&(bitmap.width as u16).to_le_bytes());
-    out.extend_from_slice(&(bitmap.height as u16).to_le_bytes());
-    out.extend_from_slice(&[0xF0 | (bits as u8 - 1), 0, 0]);
+    (palette, transparent, bits, indices)
+}
+
+fn colour_table(out: &mut Vec<u8>, palette: &[u32], bits: usize) {
     for i in 0..1usize << bits {
         let c = palette.get(i).copied().unwrap_or(0);
         out.extend_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8]);
     }
-    if let Some(t) = transparent {
-        out.extend_from_slice(&[0x21, 0xF9, 4, 1, 0, 0, t as u8, 0]);
+}
+
+/// A frame's delay in hundredths of a second: its FrameDelay property
+/// (one value per frame of the file it came from).
+fn delay_of(bitmap: &Bitmap) -> u16 {
+    let Some(p) = bitmap.properties.iter().find(|p| p.id == TAG_FRAME_DELAY) else { return 0 };
+    let at = if p.value.len() >= 4 * (bitmap.active + 1) { 4 * bitmap.active } else { 0 };
+    p.value.get(at..at + 4).map_or(0, |v| u32::from_le_bytes([v[0], v[1], v[2], v[3]]).min(0xFFFF) as u16)
+}
+
+/// A GIF file of the bitmap (one frame).
+pub fn encode(bitmap: &Bitmap) -> Vec<u8> {
+    encode_frames(&[bitmap])
+}
+
+/// A GIF file of frames: the first frame's size and palette are the
+/// file's (its logical screen and global colour table), later frames
+/// carry colour tables of their own. More than one frame makes an
+/// animation: each frame's delay from its FrameDelay property, and a
+/// loop count (NETSCAPE2.0) from the first frame's LoopCount property.
+/// The trailer is the last byte: a file of more frames is a file of
+/// fewer without it, then the new frames.
+pub fn encode_frames(frames: &[&Bitmap]) -> Vec<u8> {
+    let mut out = b"GIF89a".to_vec();
+    let Some(first) = frames.first() else {
+        out.push(0x3B);
+        return out;
+    };
+    let animated = frames.len() > 1;
+    out.extend_from_slice(&(first.width as u16).to_le_bytes());
+    out.extend_from_slice(&(first.height as u16).to_le_bytes());
+    for (i, frame) in frames.iter().enumerate() {
+        let (palette, transparent, bits, indices) = quantize(frame);
+        if i == 0 {
+            out.extend_from_slice(&[0xF0 | (bits as u8 - 1), 0, 0]);
+            colour_table(&mut out, &palette, bits);
+            let loops = frame.properties.iter().find(|p| p.id == TAG_LOOP_COUNT).and_then(|p| p.value.get(0..2)).map(|v| u16::from_le_bytes([v[0], v[1]]));
+            if let Some(loops) = loops.filter(|_| animated) {
+                out.extend_from_slice(&[0x21, 0xFF, 11]);
+                out.extend_from_slice(b"NETSCAPE2.0");
+                out.extend_from_slice(&[3, 1]);
+                out.extend_from_slice(&loops.to_le_bytes());
+                out.push(0);
+            }
+        }
+        let delay = if animated { delay_of(frame) } else { 0 };
+        if transparent.is_some() || delay > 0 {
+            out.extend_from_slice(&[0x21, 0xF9, 4, u8::from(transparent.is_some())]);
+            out.extend_from_slice(&delay.to_le_bytes());
+            out.extend_from_slice(&[transparent.unwrap_or(0) as u8, 0]);
+        }
+        out.push(0x2C);
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        out.extend_from_slice(&(frame.width as u16).to_le_bytes());
+        out.extend_from_slice(&(frame.height as u16).to_le_bytes());
+        if i == 0 {
+            out.push(0);
+        } else {
+            out.push(0x80 | (bits as u8 - 1));
+            colour_table(&mut out, &palette, bits);
+        }
+        let min = bits.max(2) as u32;
+        out.push(min as u8);
+        for chunk in lzw_encode(&indices, min).chunks(255) {
+            out.push(chunk.len() as u8);
+            out.extend_from_slice(chunk);
+        }
+        out.push(0);
     }
-    out.push(0x2C);
-    out.extend_from_slice(&[0, 0, 0, 0]);
-    out.extend_from_slice(&(bitmap.width as u16).to_le_bytes());
-    out.extend_from_slice(&(bitmap.height as u16).to_le_bytes());
-    out.push(0);
-    let min = bits.max(2) as u32;
-    out.push(min as u8);
-    for chunk in lzw_encode(&indices, min).chunks(255) {
-        out.push(chunk.len() as u8);
-        out.extend_from_slice(chunk);
-    }
-    out.push(0);
     out.push(0x3B);
     out
 }
@@ -450,6 +502,35 @@ mod tests {
         let many = Bitmap::new(300, 1, image::FORMAT_24BPP_RGB, (0..300).map(|i| 0xFF00_0000 | i * 0x10101 / 2).collect());
         let back = decode(&encode(&many)).unwrap();
         assert!(back.palette.iter().all(|c| halftone().contains(c)));
+    }
+
+    #[test]
+    fn frames_are_written_with_their_delays_and_loop_count() {
+        let mut red = Bitmap::new(2, 2, image::FORMAT_24BPP_RGB, vec![0xFFFF_0000; 4]);
+        red.properties = vec![
+            Property { id: TAG_FRAME_DELAY, kind: super::super::tiff::LONG, value: 30u32.to_le_bytes().to_vec() },
+            Property { id: TAG_LOOP_COUNT, kind: super::super::tiff::SHORT, value: vec![0, 0] },
+        ];
+        // A frame of another file: its own delay among that file's.
+        let mut blue = Bitmap::new(2, 2, image::FORMAT_32BPP_ARGB, vec![0xFF00_00FF, 0, 0xFF00_00FF, 0xFF00_00FF]);
+        blue.properties = vec![Property { id: TAG_FRAME_DELAY, kind: super::super::tiff::LONG, value: [10u32, 70].iter().flat_map(|d| d.to_le_bytes()).collect() }];
+        blue.active = 1;
+        let one = encode_frames(&[&red]);
+        let two = encode_frames(&[&red, &blue]);
+        assert_eq!(one, encode(&red));
+        let back = decode(&two).expect("our animation reads");
+        assert_eq!(back.frames.len(), 2);
+        assert_eq!(back.pixels, [0xFFFF_0000; 4]);
+        assert_eq!(back.frames[1].pixels, [0xFF00_00FF, 0xFFFF_0000, 0xFF00_00FF, 0xFF00_00FF], "transparent: the frame before shows");
+        let delay = back.properties.iter().find(|p| p.id == TAG_FRAME_DELAY).unwrap();
+        assert_eq!(delay.value, [30, 0, 0, 0, 70, 0, 0, 0]);
+        let loops = back.properties.iter().find(|p| p.id == TAG_LOOP_COUNT).unwrap();
+        assert_eq!(loops.value, [0, 0]);
+        // One more frame: the file so far without its trailer, then it.
+        let three = encode_frames(&[&red, &blue, &red]);
+        assert_eq!(&three[..two.len() - 1], &two[..two.len() - 1]);
+        // One frame alone is not an animation.
+        assert!(!one.windows(11).any(|w| w == b"NETSCAPE2.0"));
     }
 
     #[test]

@@ -172,6 +172,8 @@ const ENCODER_COMPRESSION: [u8; 16] = image::guid(0xE09D_739D, 0xCCD4, 0x44EE, [
 const ENCODER_SAVE_FLAG: [u8; 16] = image::guid(0x2922_66FC, 0xAC40, 0x47BF, [0x8C, 0xFC, 0xA8, 0x5B, 0x89, 0xA6, 0x55, 0xDE]);
 const ENCODER_COLOR_DEPTH: [u8; 16] = image::guid(0x6608_7055, 0xAD66, 0x4C7C, [0x9A, 0x18, 0x38, 0xA2, 0x31, 0x0B, 0x83, 0x37]);
 const ENCODER_TRANSFORMATION: [u8; 16] = image::guid(0x8D0E_B2D1, 0xA58E, 0x4EA8, [0xAA, 0x14, 0x10, 0x80, 0x74, 0xB7, 0xB6, 0xF9]);
+const ENCODER_SCAN_METHOD: [u8; 16] = image::guid(0x3A4E_2661, 0x3109, 0x4E56, [0x85, 0x36, 0x42, 0xC1, 0x56, 0xE7, 0xDC, 0xFA]);
+const ENCODER_RENDER_METHOD: [u8; 16] = image::guid(0x6D42_C53A, 0x229A, 0x4825, [0x8B, 0xB7, 0x5C, 0x99, 0xE2, 0xB9, 0xA8, 0xB8]);
 const ENCODER_LUMINANCE_TABLE: [u8; 16] = image::guid(0xEDB3_3BCE, 0x0266, 0x4A77, [0xB9, 0x04, 0x27, 0x21, 0x60, 0x99, 0xE7, 0x17]);
 const ENCODER_CHROMINANCE_TABLE: [u8; 16] = image::guid(0xF2E4_55DC, 0x09B3, 0x4316, [0x82, 0x60, 0x67, 0x6A, 0xDA, 0x32, 0x48, 0x1C]);
 
@@ -189,7 +191,19 @@ fn read_params<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> image::Param
         let guid = memory.read_bytes(p, 16).unwrap_or_default();
         let (n, kind) = (memory.read_u32(p + 16).unwrap_or(0), memory.read_u32(p + 20).unwrap_or(0));
         let value = memory.read_ptr(p + 24).unwrap_or(0) as u32;
-        if n == 0 || value == 0 || kind != 4 {
+        if n == 0 || value == 0 {
+            continue;
+        }
+        // Quantization tables: 64 SHORTs.
+        if kind == 3 && n == 64 && (guid == ENCODER_LUMINANCE_TABLE || guid == ENCODER_CHROMINANCE_TABLE) {
+            let bytes = memory.read_bytes(value, 128).unwrap_or_default();
+            if bytes.len() == 128 {
+                let table: [u16; 64] = core::array::from_fn(|i| u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]));
+                params.tables[usize::from(guid == ENCODER_CHROMINANCE_TABLE)] = Some(table);
+            }
+            continue;
+        }
+        if kind != 4 {
             continue;
         }
         let v = memory.read_u32(value).unwrap_or(0);
@@ -199,6 +213,11 @@ fn read_params<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> image::Param
             params.compression = Some(v);
         } else if guid == ENCODER_SAVE_FLAG {
             params.save_flag = Some(v);
+        } else if guid == ENCODER_TRANSFORMATION {
+            params.transform = Some(v);
+        } else if (guid == ENCODER_RENDER_METHOD && v == 11) || (guid == ENCODER_SCAN_METHOD && v == 7) {
+            // RenderProgressive, ScanMethodInterlaced.
+            params.progressive = true;
         }
     }
     params
@@ -261,25 +280,58 @@ fn save_to<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sink: &met
     }
 }
 
-/// A multi-page file's bytes so far.
+/// A multi-page file's bytes so far: TIFF pages, or GIF frames.
 fn encode_pages(saving: &super::Saving) -> Option<Vec<u8>> {
+    let pages: Vec<&Bitmap> = saving.pages.iter().collect();
     if saving.clsid == image::CLSID_TIFF {
-        let pages: Vec<&Bitmap> = saving.pages.iter().collect();
         Some(super::tiff::encode(&pages, saving.params.compression != Some(6)))
+    } else if saving.clsid == image::CLSID_GIF {
+        Some(super::gif::encode_frames(&pages))
     } else {
         image::encode(saving.pages.first()?, &saving.clsid, &saving.params)
     }
 }
 
-/// Write a multi-page save: files as each page comes, streams once.
-fn save_pages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, saving: &super::Saving, last: bool) -> u32 {
-    if matches!(saving.sink, metafile::Sink::Stream(_)) && !last {
-        return OK;
+/// Write a multi-page save as far as it has come, to a file or a stream
+/// alike, each time a page is added: a file anew; a stream from the first
+/// byte that differs from what it was given before (an earlier page's
+/// link to the next, or a GIF's trailer), so what a program reads from it
+/// between pages is a whole file.
+fn save_pages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, saving: &mut super::Saving) -> u32 {
+    let Some(bytes) = encode_pages(saving) else { return UNKNOWN_IMAGE_FORMAT };
+    let ok = match saving.sink {
+        metafile::Sink::Stream(stream) => {
+            let same = saving.written.iter().zip(&bytes).take_while(|(a, b)| a == b).count();
+            if saving.written.is_empty() {
+                saving.start = super::seek_stream(ctx, memory, stream, 0, 1).unwrap_or(0);
+            } else if super::seek_stream(ctx, memory, stream, (saving.start + same as u64) as i64, 0).is_none() {
+                return GENERIC_ERROR;
+            }
+            write_stream(ctx, memory, stream, &bytes[same..])
+        }
+        _ => save_to(ctx, memory, &saving.sink, &bytes) == OK,
+    };
+    saving.written = bytes;
+    if ok {
+        OK
+    } else {
+        GENERIC_ERROR
     }
-    match encode_pages(saving) {
-        Some(bytes) => save_to(ctx, memory, &saving.sink, &bytes),
-        None => UNKNOWN_IMAGE_FORMAT,
+}
+
+/// Add a page to the multi-page save of `image`, and write it; the last
+/// ends the save.
+fn add_page<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, image: u32, page: Bitmap, last: bool) -> u32 {
+    let Some(mut saving) = ctx.shared.borrow().gdiplus.saves.get(&image).cloned() else { return WRONG_STATE };
+    saving.pages.push(page);
+    let s = save_pages(ctx, memory, &mut saving);
+    let mut shared = ctx.shared.borrow_mut();
+    if last {
+        shared.gdiplus.saves.remove(&image);
+    } else {
+        shared.gdiplus.saves.insert(image, saving);
     }
+    s
 }
 
 /// The host path a file name argument writes to.
@@ -870,9 +922,9 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
                     None => return Some(GENERIC_ERROR),
                 }
             };
-            if params.save_flag == Some(image::SAVE_MULTI_FRAME) && clsid == image::CLSID_TIFF {
-                let saving = super::Saving { clsid, sink, pages: vec![b], params };
-                let s = save_pages(ctx, memory, &saving, false);
+            if params.save_flag == Some(image::SAVE_MULTI_FRAME) && (clsid == image::CLSID_TIFF || clsid == image::CLSID_GIF) {
+                let mut saving = super::Saving { clsid, sink, pages: vec![b], params, start: 0, written: Vec::new() };
+                let s = save_pages(ctx, memory, &mut saving);
                 if s == OK {
                     ctx.shared.borrow_mut().gdiplus.saves.insert(a.u(0), saving);
                 }
@@ -881,31 +933,32 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
             let Some(bytes) = image::encode(&b, &clsid, &params) else { return Some(UNKNOWN_IMAGE_FORMAT) };
             save_to(ctx, memory, &sink, &bytes)
         }
-        // (image, parameters): Flush or LastFrame ends a multi-page save.
+        // (image, parameters): the image's frame shown as the next page
+        // (FrameDimensionTime or FrameDimensionPage); Flush or LastFrame
+        // ends a multi-page save.
         "GdipSaveAdd" => {
             let params = read_params(memory, a.u(1));
-            let Some(saving) = ctx.shared.borrow().gdiplus.saves.get(&a.u(0)).cloned() else { return Some(WRONG_STATE) };
-            if !matches!(params.save_flag, Some(image::SAVE_FLUSH | image::SAVE_LAST_FRAME)) {
-                return Some(OK);
+            if !ctx.shared.borrow().gdiplus.saves.contains_key(&a.u(0)) {
+                return Some(WRONG_STATE);
             }
-            ctx.shared.borrow_mut().gdiplus.saves.remove(&a.u(0));
-            save_pages(ctx, memory, &saving, true)
+            match params.save_flag {
+                Some(image::SAVE_FRAME_TIME | image::SAVE_FRAME_PAGE) => {
+                    let Some(page) = image(ctx, memory, a.u(0)) else { return Some(INVALID_PARAMETER) };
+                    add_page(ctx, memory, a.u(0), page, false)
+                }
+                Some(image::SAVE_FLUSH | image::SAVE_LAST_FRAME) => {
+                    // Every page is written already.
+                    ctx.shared.borrow_mut().gdiplus.saves.remove(&a.u(0));
+                    OK
+                }
+                _ => OK,
+            }
         }
         // (image, new page, parameters)
         "GdipSaveAddImage" => {
             let Some(page) = image(ctx, memory, a.u(1)) else { return Some(INVALID_PARAMETER) };
             let params = read_params(memory, a.u(2));
-            let Some(mut saving) = ctx.shared.borrow().gdiplus.saves.get(&a.u(0)).cloned() else { return Some(WRONG_STATE) };
-            saving.pages.push(page);
-            let last = params.save_flag == Some(image::SAVE_LAST_FRAME);
-            let s = save_pages(ctx, memory, &saving, last);
-            let mut shared = ctx.shared.borrow_mut();
-            if last {
-                shared.gdiplus.saves.remove(&a.u(0));
-            } else {
-                shared.gdiplus.saves.insert(a.u(0), saving);
-            }
-            s
+            add_page(ctx, memory, a.u(0), page, params.save_flag == Some(image::SAVE_LAST_FRAME))
         }
         // (image, encoder CLSID, &size)
         "GdipGetEncoderParameterListSize" => {

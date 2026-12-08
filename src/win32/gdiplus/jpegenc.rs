@@ -1,8 +1,13 @@
-//! A baseline JPEG writer, as GDI+'s encoder writes them: JFIF, YCbCr
-//! with chroma at half resolution both ways (4:2:0), the standard
-//! (Annex K) quantization tables scaled by the Quality encoder parameter
-//! the way the IJG library scales them (75 by default), the standard
-//! Huffman tables, and the image's properties as an EXIF block.
+//! A JPEG writer. By default it writes what GDI+'s encoder writes:
+//! baseline JFIF, YCbCr with chroma at half resolution both ways (4:2:0),
+//! the standard (Annex K) quantization tables scaled by the Quality
+//! encoder parameter the way the IJG library scales them (75 by default),
+//! the standard Huffman tables, and the image's properties as an EXIF
+//! block. It also writes chroma at full resolution (4:4:4), with given
+//! tables (EncoderLuminanceTable and EncoderChrominanceTable, or a JPEG's
+//! own when a transformation keeps its layout), and progressive files (a
+//! DC scan of every component, then each component's AC coefficients in
+//! a scan of its own).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -150,29 +155,90 @@ impl Dct {
     }
 }
 
-struct Writer {
-    bits: Bits,
-    dct: Dct,
-    tables: [[u16; 64]; 2],
-    dc: [[(u16, u8); 256]; 2],
-    ac: [[(u16, u8); 256]; 2],
-    previous: [i32; 3],
+/// How a JPEG is laid out: chroma at half resolution both ways (4:2:0)
+/// or full (4:4:4), progressive or baseline, and its quantization tables
+/// (luminance, chrominance; natural order) when they are given rather
+/// than scaled from the quality.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    pub quality: u32,
+    pub subsample: bool,
+    pub progressive: bool,
+    pub tables: Option<[[u16; 64]; 2]>,
 }
 
-impl Writer {
-    fn block(&mut self, samples: &[f32; 64], component: usize) {
-        let table = usize::from(component > 0);
-        let coefficients = self.dct.forward(samples);
-        let mut q = [0i32; 64];
-        for (k, &natural) in ZIGZAG.iter().enumerate() {
-            q[k] = (coefficients[natural] / self.tables[table][natural] as f32).round() as i32;
+impl Default for Options {
+    fn default() -> Options {
+        Options { quality: DEFAULT_QUALITY, subsample: true, progressive: false, tables: None }
+    }
+}
+
+/// A JPEG file's layout and tables, as `Options` to write it again the
+/// same way (a lossless transformation keeps them).
+pub fn layout_of(data: &[u8]) -> Option<Options> {
+    let mut opts = Options { tables: Some([LUMINANCE, CHROMINANCE]), ..Options::default() };
+    let mut sof = false;
+    let mut at = 2;
+    while at + 4 <= data.len() && data[at] == 0xFF {
+        let marker = data[at + 1];
+        let len = u16::from_be_bytes([data[at + 2], data[at + 3]]) as usize;
+        let body = data.get(at + 4..at + 2 + len)?;
+        match marker {
+            0xDB => {
+                let mut i = 0;
+                while i < body.len() {
+                    let (precision, id) = (body[i] >> 4, (body[i] & 0xF) as usize);
+                    let size = if precision == 0 { 64 } else { 128 };
+                    let values = body.get(i + 1..i + 1 + size)?;
+                    if let Some(tables) = opts.tables.as_mut().filter(|_| id < 2) {
+                        for (k, &natural) in ZIGZAG.iter().enumerate() {
+                            tables[id][natural] = if precision == 0 { values[k] as u16 } else { u16::from_be_bytes([values[2 * k], values[2 * k + 1]]) };
+                        }
+                    }
+                    i += 1 + size;
+                }
+            }
+            0xC0..=0xC2 => {
+                opts.progressive = marker == 0xC2;
+                // Luminance sampled more often than chrominance.
+                let count = *body.get(5)? as usize;
+                opts.subsample = count == 3 && body.get(7) != body.get(10);
+                sof = true;
+            }
+            0xDA => break,
+            _ => {}
         }
-        let diff = q[0] - self.previous[component];
-        self.previous[component] = q[0];
-        let (size, bits) = category(diff);
+        at += 2 + len;
+    }
+    sof.then_some(opts)
+}
+
+/// Quantized blocks of one component, in zigzag order, row by row over
+/// its whole MCUs.
+struct Plane {
+    blocks: Vec<[i32; 64]>,
+    /// Blocks across (whole MCUs), and how many across and down the
+    /// picture covers (what a scan of the component alone codes).
+    across: usize,
+    covered: (usize, usize),
+    table: usize,
+}
+
+struct Huffman {
+    dc: [[(u16, u8); 256]; 2],
+    ac: [[(u16, u8); 256]; 2],
+}
+
+impl Huffman {
+    fn dc(&self, bits: &mut Bits, table: usize, diff: i32) {
+        let (size, value) = category(diff);
         let (code, len) = self.dc[table][size as usize];
-        self.bits.put(code as u32, len as u32);
-        self.bits.put(bits, size);
+        bits.put(code as u32, len as u32);
+        bits.put(value, size);
+    }
+
+    /// Coefficients 1 to 63, run-length coded (ZRL, EOB).
+    fn ac(&self, bits: &mut Bits, table: usize, q: &[i32; 64]) {
         let mut run = 0;
         for &v in &q[1..] {
             if v == 0 {
@@ -181,18 +247,18 @@ impl Writer {
             }
             while run > 15 {
                 let (code, len) = self.ac[table][0xF0];
-                self.bits.put(code as u32, len as u32);
+                bits.put(code as u32, len as u32);
                 run -= 16;
             }
-            let (size, bits) = category(v);
+            let (size, value) = category(v);
             let (code, len) = self.ac[table][(run << 4 | size) as usize];
-            self.bits.put(code as u32, len as u32);
-            self.bits.put(bits, size);
+            bits.put(code as u32, len as u32);
+            bits.put(value, size);
             run = 0;
         }
         if run > 0 {
             let (code, len) = self.ac[table][0];
-            self.bits.put(code as u32, len as u32);
+            bits.put(code as u32, len as u32);
         }
     }
 }
@@ -204,10 +270,15 @@ fn segment(out: &mut Vec<u8>, marker: u8, body: &[u8]) {
 }
 
 /// A JPEG file of the bitmap at `quality` (0 to 100), with an EXIF block
-/// when there is one (TIFF structure).
+/// when there is one (TIFF structure): baseline, 4:2:0, as GDI+ writes.
 pub fn encode(bitmap: &Bitmap, quality: u32, exif: Option<&[u8]>) -> Vec<u8> {
+    encode_with(bitmap, &Options { quality, ..Options::default() }, exif)
+}
+
+/// A JPEG file of the bitmap laid out as `opts` says.
+pub fn encode_with(bitmap: &Bitmap, opts: &Options, exif: Option<&[u8]>) -> Vec<u8> {
     let (w, h) = (bitmap.width as usize, bitmap.height as usize);
-    let tables = [scaled(&LUMINANCE, quality), scaled(&CHROMINANCE, quality)];
+    let tables = opts.tables.unwrap_or([scaled(&LUMINANCE, opts.quality), scaled(&CHROMINANCE, opts.quality)]).map(|t| t.map(|v| v.clamp(1, 255)));
     let mut out = vec![0xFF, 0xD8];
     let dpi = (bitmap.dpi.0.round() as u16, bitmap.dpi.1.round() as u16);
     let mut jfif = b"JFIF\0\x01\x01\x01".to_vec();
@@ -227,59 +298,127 @@ pub fn encode(bitmap: &Bitmap, quality: u32, exif: Option<&[u8]>) -> Vec<u8> {
         body.extend(ZIGZAG.iter().map(|&n| table[n] as u8));
         segment(&mut out, 0xDB, &body);
     }
+    // Luminance's sampling factors (chrominance's are 1x1).
+    let f = if opts.subsample { 2 } else { 1 };
     let mut sof = vec![8];
     sof.extend_from_slice(&(h as u16).to_be_bytes());
     sof.extend_from_slice(&(w as u16).to_be_bytes());
-    sof.extend_from_slice(&[3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
-    segment(&mut out, 0xC0, &sof);
+    sof.extend_from_slice(&[3, 1, (f << 4 | f) as u8, 0, 2, 0x11, 1, 3, 0x11, 1]);
+    segment(&mut out, if opts.progressive { 0xC2 } else { 0xC0 }, &sof);
     for (class_id, bits, values) in [(0x00u8, &DC_LUM_BITS, &DC_VALUES[..]), (0x10, &AC_LUM_BITS, &AC_LUM_VALUES[..]), (0x01, &DC_CHROM_BITS, &DC_VALUES[..]), (0x11, &AC_CHROM_BITS, &AC_CHROM_VALUES[..])] {
         let mut body = vec![class_id];
         body.extend_from_slice(bits);
         body.extend_from_slice(values);
         segment(&mut out, 0xC4, &body);
     }
-    segment(&mut out, 0xDA, &[3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0]);
-    let mut writer = Writer {
-        bits: Bits { out, acc: 0, n: 0 },
-        dct: Dct::new(),
-        tables,
-        dc: [codes(&DC_LUM_BITS, &DC_VALUES), codes(&DC_CHROM_BITS, &DC_VALUES)],
-        ac: [codes(&AC_LUM_BITS, &AC_LUM_VALUES), codes(&AC_CHROM_BITS, &AC_CHROM_VALUES)],
-        previous: [0; 3],
+    let huffman = Huffman { dc: [codes(&DC_LUM_BITS, &DC_VALUES), codes(&DC_CHROM_BITS, &DC_VALUES)], ac: [codes(&AC_LUM_BITS, &AC_LUM_VALUES), codes(&AC_CHROM_BITS, &AC_CHROM_VALUES)] };
+    let planes = if w > 0 && h > 0 { planes(bitmap, f, &tables) } else { Vec::new() };
+    let mcu = 8 * f;
+    let mcus = (w.div_ceil(mcu), h.div_ceil(mcu));
+    let mut bits = Bits { out, acc: 0, n: 0 };
+    // The blocks of component `c` in the MCU at (mx, my), in order.
+    let mcu_blocks = |c: usize, mx: usize, my: usize| -> Vec<usize> {
+        let n = if c == 0 { f } else { 1 };
+        let across = planes[c].across;
+        (0..n * n).map(|i| (my * n + i / n) * across + mx * n + i % n).collect()
     };
-    // YCbCr (JFIF), edges repeated to whole 16x16 units; transparent
-    // pixels as they are (GDI+ drops alpha).
+    let scan = |bits: &mut Bits, header: &[u8]| {
+        bits.flush();
+        segment(&mut bits.out, 0xDA, header);
+    };
+    if planes.is_empty() {
+        scan(&mut bits, &[3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0]);
+    } else if opts.progressive {
+        // The DC of every component, interleaved; then each component's
+        // AC alone, over the blocks the picture covers.
+        scan(&mut bits, &[3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 0, 0]);
+        let mut previous = [0i32; 3];
+        for my in 0..mcus.1 {
+            for mx in 0..mcus.0 {
+                for (c, plane) in planes.iter().enumerate() {
+                    for b in mcu_blocks(c, mx, my) {
+                        let dc = plane.blocks[b][0];
+                        huffman.dc(&mut bits, plane.table, dc - previous[c]);
+                        previous[c] = dc;
+                    }
+                }
+            }
+        }
+        for (c, plane) in planes.iter().enumerate() {
+            scan(&mut bits, &[1, c as u8 + 1, (plane.table * 0x11) as u8, 1, 63, 0]);
+            for by in 0..plane.covered.1 {
+                for bx in 0..plane.covered.0 {
+                    huffman.ac(&mut bits, plane.table, &plane.blocks[by * plane.across + bx]);
+                }
+            }
+        }
+    } else {
+        scan(&mut bits, &[3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0]);
+        let mut previous = [0i32; 3];
+        for my in 0..mcus.1 {
+            for mx in 0..mcus.0 {
+                for (c, plane) in planes.iter().enumerate() {
+                    for b in mcu_blocks(c, mx, my) {
+                        let q = &plane.blocks[b];
+                        huffman.dc(&mut bits, plane.table, q[0] - previous[c]);
+                        previous[c] = q[0];
+                        huffman.ac(&mut bits, plane.table, q);
+                    }
+                }
+            }
+        }
+    }
+    bits.flush();
+    let mut out = bits.out;
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    out
+}
+
+/// The picture as YCbCr (JFIF) blocks, quantized: edges repeated to whole
+/// MCUs, chrominance averaged over `f`x`f` pixels; transparent pixels as
+/// they are (GDI+ drops alpha).
+fn planes(bitmap: &Bitmap, f: usize, tables: &[[u16; 64]; 2]) -> Vec<Plane> {
+    let (w, h) = (bitmap.width as usize, bitmap.height as usize);
+    let dct = Dct::new();
     let ycc = |x: usize, y: usize| -> [f32; 3] {
         let p = bitmap.pixels[y.min(h - 1) * w + x.min(w - 1)];
         let (r, g, b) = ((p >> 16 & 0xFF) as f32, (p >> 8 & 0xFF) as f32, (p & 0xFF) as f32);
         [0.299 * r + 0.587 * g + 0.114 * b, -0.168_736 * r - 0.331_264 * g + 0.5 * b + 128.0, 0.5 * r - 0.418_688 * g - 0.081_312 * b + 128.0]
     };
-    if w > 0 && h > 0 {
-        for my in (0..h).step_by(16) {
-            for mx in (0..w).step_by(16) {
-                for (by, bx) in [(0, 0), (0, 8), (8, 0), (8, 8)] {
+    let mcus = (w.div_ceil(8 * f), h.div_ceil(8 * f));
+    (0..3)
+        .map(|c| {
+            let n = if c == 0 { f } else { 1 };
+            // Pixels per sample of this component, each way.
+            let step = f / n;
+            let (across, down) = (mcus.0 * n, mcus.1 * n);
+            let table = usize::from(c > 0);
+            let mut blocks = Vec::with_capacity(across * down);
+            for by in 0..down {
+                for bx in 0..across {
                     let mut block = [0f32; 64];
                     for (i, s) in block.iter_mut().enumerate() {
-                        *s = ycc(mx + bx + i % 8, my + by + i / 8)[0] - 128.0;
+                        let (x, y) = ((bx * 8 + i % 8) * step, (by * 8 + i / 8) * step);
+                        let mut sum = 0.0;
+                        for dy in 0..step {
+                            for dx in 0..step {
+                                sum += ycc(x + dx, y + dy)[c];
+                            }
+                        }
+                        *s = sum / (step * step) as f32 - 128.0;
                     }
-                    writer.block(&block, 0);
-                }
-                for c in 1..3 {
-                    let mut block = [0f32; 64];
-                    for (i, s) in block.iter_mut().enumerate() {
-                        let (x, y) = (mx + 2 * (i % 8), my + 2 * (i / 8));
-                        let sum: f32 = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|&(dx, dy)| ycc(x + dx, y + dy)[c]).sum();
-                        *s = sum / 4.0 - 128.0;
+                    let coefficients = dct.forward(&block);
+                    let mut q = [0i32; 64];
+                    for (k, &natural) in ZIGZAG.iter().enumerate() {
+                        q[k] = (coefficients[natural] / tables[table][natural] as f32).round() as i32;
                     }
-                    writer.block(&block, c);
+                    blocks.push(q);
                 }
             }
-        }
-    }
-    writer.bits.flush();
-    let mut out = writer.bits.out;
-    out.extend_from_slice(&[0xFF, 0xD9]);
-    out
+            let covered = ((w * n).div_ceil(f).div_ceil(8), (h * n).div_ceil(f).div_ceil(8));
+            Plane { blocks, across, covered, table }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -349,5 +488,43 @@ mod tests {
         assert_eq!((back.width, back.height), (5, 3));
         assert!(near(back.pixels[7], 0x808080, 3));
         assert_eq!(&file[20..26], b"\xFF\xE1\x00\x16Ex");
+    }
+
+    /// Columns of red and blue a pixel wide: chroma that 4:2:0 averages
+    /// away and 4:4:4 keeps.
+    fn stripes(w: u32, h: u32) -> Bitmap {
+        Bitmap::new(w, h, image::FORMAT_24BPP_RGB, (0..w * h).map(|i| if i % w % 2 == 0 { 0xFFFF_0000 } else { 0xFF00_00FF }).collect())
+    }
+
+    #[test]
+    fn full_resolution_chroma_keeps_pixel_wide_colours() {
+        let picture = stripes(16, 16);
+        let red_at = |file: &[u8], x: usize| crate::win32::jpeg::decode(file).unwrap().pixels[8 * 16 + x] >> 16 & 0xFF;
+        let full = encode_with(&picture, &Options { quality: 95, subsample: false, ..Options::default() }, None);
+        let half = encode_with(&picture, &Options { quality: 95, ..Options::default() }, None);
+        assert!(red_at(&full, 4) > 0xC0 && red_at(&full, 5) < 0x40, "{:x} {:x}", red_at(&full, 4), red_at(&full, 5));
+        assert!(red_at(&half, 5) > 0x40, "averaged with its neighbour");
+        let layout = layout_of(&full).unwrap();
+        assert!(!layout.subsample && !layout.progressive);
+        assert_eq!(layout.tables.unwrap()[0], scaled(&LUMINANCE, 95));
+        assert!(layout_of(&half).unwrap().subsample);
+    }
+
+    #[test]
+    fn progressive_files_decode_to_the_baseline_picture() {
+        // Odd sizes: a component's own scans cover fewer blocks than its
+        // MCUs hold.
+        for (w, h, subsample) in [(16, 16, true), (21, 13, true), (21, 13, false), (3, 30, true)] {
+            let picture = Bitmap::new(w, h, image::FORMAT_24BPP_RGB, (0..w * h).map(|i| 0xFF00_0000 | (i * 0x0103_07) & 0xFF_FFFF).collect());
+            let base = Options { quality: 80, subsample, ..Options::default() };
+            let progressive = encode_with(&picture, &Options { progressive: true, ..base.clone() }, None);
+            assert!(progressive.windows(2).any(|m| m == [0xFF, 0xC2]), "SOF2");
+            let layout = layout_of(&progressive).unwrap();
+            assert!(layout.progressive && layout.subsample == subsample);
+            let a = crate::win32::jpeg::decode(&progressive).expect("a progressive file decodes");
+            let b = crate::win32::jpeg::decode(&encode_with(&picture, &base, None)).unwrap();
+            assert_eq!((a.width, a.height), (w as i32, h as i32));
+            assert_eq!(a.pixels, b.pixels, "{w}x{h}");
+        }
     }
 }
