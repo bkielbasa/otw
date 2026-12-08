@@ -13,9 +13,12 @@
 function say(text) { document.title = "webgl: " + text; }
 window.onerror = function (message) { say("error " + message); };
 var canvas = document.getElementById("c");
+// Why there is no context, as Firefox tells it (#192).
+var why = "";
+canvas.addEventListener("webglcontextcreationerror", function (e) { why = why || e.statusMessage; });
 var gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
 if (!gl) {
-  say("no context");
+  say("no context" + (why ? ": " + why : ""));
 } else {
   var vsText =
     "attribute vec3 aPosition;\n" +
