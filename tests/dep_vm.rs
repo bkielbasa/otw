@@ -3,6 +3,9 @@
 //! runs its stack; one not marked runs both, unless it turns DEP on itself
 //! (SetProcessDEPPolicy) first (see scripts/build-dep-pe.py).
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use otw_vm::{kernel::pe::PeImage, vm::Vm};
 
 const DEPNX_EXE: &[u8] = include_bytes!("../binaries/guests/DEPNX.EXE");
@@ -11,6 +14,7 @@ const DEPSET_EXE: &[u8] = include_bytes!("../binaries/guests/DEPSET.EXE");
 
 fn exit_code(bytes: &[u8]) -> u32 {
     let image = PeImage::parse(bytes.to_vec()).expect("DEP guest must parse");
+    drive::own("dep");
     let vm = Vm::new(image).expect("DEP guest must map");
     vm.run().expect("DEP guest must exit").exit_code
 }

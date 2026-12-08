@@ -3,6 +3,9 @@
 //! that work the way the MSVC 14 runtime's do (see scripts/build-eh-pe.py
 //! for the scenarios it checks).
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use otw_vm::{kernel::pe::PeImage, vm::Vm};
 
 const EHTEST_EXE: &[u8] = include_bytes!("../binaries/guests/EHTEST.EXE");
@@ -10,6 +13,7 @@ const EHTEST_EXE: &[u8] = include_bytes!("../binaries/guests/EHTEST.EXE");
 #[test]
 fn cxx_and_seh_exceptions_are_dispatched_unwound_and_resumed() {
     let image = PeImage::parse(EHTEST_EXE.to_vec()).expect("EH guest must parse");
+    drive::own("eh");
     let vm = Vm::new(image).expect("EH guest must map");
     let result = vm.run().expect("EH guest must exit");
     // Non-zero is a bitmask of failed checks: 1 catch(int), 2 destructors,

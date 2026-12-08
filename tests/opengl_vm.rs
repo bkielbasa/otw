@@ -18,6 +18,9 @@
 //! test, fog, glTexGen, the accumulation buffer, two texture units, line
 //! and polygon stipples, a logic op and glCopyPixels.
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use std::{cell::RefCell, rc::Rc};
 
 use otw_vm::{
@@ -60,6 +63,7 @@ const GLFIX_COLOURS: &[(&str, u32)] = &[
 const WM_CLOSE: u32 = 0x0010;
 
 fn run(name: &str, bytes: &'static [u8], title: &str, colours: &[(&str, u32)]) {
+    drive::own("opengl");
     let session = Session::new();
     let file = name.to_string();
     let load = move |shared: Rc<RefCell<SharedState>>| {

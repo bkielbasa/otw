@@ -4,6 +4,9 @@
 //! second one (issue #112). Built by `scripts/build-tids-pe.py`; its exit
 //! code says which check failed (0: none).
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use otw_vm::{kernel::pe::PeImage, vm::Vm};
 
 const TIDS_EXE: &[u8] = include_bytes!("../binaries/guests/TIDS.EXE");
@@ -12,6 +15,7 @@ const TIDS_EXE: &[u8] = include_bytes!("../binaries/guests/TIDS.EXE");
 fn an_nt_programs_threads_find_their_ids_in_their_thread_blocks() {
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     let image = PeImage::parse(TIDS_EXE.to_vec()).unwrap();
+    drive::own("tids");
     let vm = Vm::new(image).expect("maps");
     let result = vm.run().expect("runs to ExitProcess");
     let why = ["", "first thread: fs:[0x24]", "first thread: fs:[0x20]", "second thread: fs:[0x24]", "second thread: the first thread's id", "second thread: fs:[0x20]"];

@@ -22,6 +22,9 @@
 //! number of checks that failed; here the frame Present showed is looked
 //! for in the window.
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use std::{cell::RefCell, rc::Rc};
 
 use otw_vm::{
@@ -49,6 +52,7 @@ const WM_CLOSE: u32 = 0x0010;
 /// Run a program, look for `colours` (name, 0xRRGGBB) in its window
 /// titled `title`, close it, and expect it to end with 0.
 fn run(name: &str, bytes: &'static [u8], title: &str, colours: &[(&str, u32)]) {
+    drive::own("d3d11");
     let session = Session::new();
     let file = name.to_string();
     let load = move |shared: Rc<RefCell<SharedState>>| {

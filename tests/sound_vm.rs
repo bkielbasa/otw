@@ -4,6 +4,9 @@
 //! sound card the mixer's frames are taken by the clock, and
 //! OTW_AUDIO_WAV records them: the recording is the program's tone.
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use otw_vm::{kernel::pe::PeImage, vm::Vm};
 
 const SOUND_EXE: &[u8] = include_bytes!("../binaries/guests/SOUND.EXE");
@@ -15,6 +18,7 @@ fn a_program_plays_a_tone_through_wave_out_and_play_sound() {
     std::env::set_var("OTW_AUDIO_WAV", &wav);
     let image = PeImage::parse(SOUND_EXE.to_vec()).expect("SOUND.EXE parses");
     let started = std::time::Instant::now();
+    drive::own("sound");
     let result = Vm::new(image).expect("maps").run().expect("runs");
     assert_eq!(result.exit_code, 0, "the step that failed");
     // Two quarter seconds of sound, played in real time.

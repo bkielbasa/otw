@@ -8,6 +8,9 @@
 //! ends the program: its exit code is 0 when every check passed, else 100
 //! times the first failed check plus the number failed (#56).
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use otw_vm::{
@@ -29,9 +32,7 @@ fn run(name: &'static str, exe: &'static [u8]) {
     // (another checkout's tests, another job slot) shares (#180). Both
     // tests of this process share this one: GDIP.EXE and GDIP32.EXE name
     // their files apart.
-    let drive = std::env::temp_dir().join(format!("otw-gdiplus-{}", std::process::id()));
-    std::fs::create_dir_all(&drive).unwrap();
-    std::env::set_var("OTW_DRIVE_C", &drive);
+    drive::own("gdiplus");
     let session = Session::new();
     let load = move |shared: Rc<RefCell<SharedState>>| {
         let image = PeImage::parse(exe.to_vec()).map_err(|e| e.to_string())?;

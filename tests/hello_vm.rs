@@ -1,3 +1,6 @@
+#[path = "common/drive.rs"]
+mod drive;
+
 use otw_vm::{kernel::pe::PeImage, vm::Vm};
 
 const HELLO_EXE: &[u8] = include_bytes!("../binaries/guests/HELLO.EXE");
@@ -23,6 +26,7 @@ fn parses_hand_built_hello_guest() {
 #[test]
 fn executes_hello_guest_to_exit_process() {
     let image = PeImage::parse(HELLO_EXE.to_vec()).expect("hello PE must parse");
+    drive::own("hello");
     let machine = Vm::new(image).expect("hello VM must map");
 
     assert_eq!(machine.implemented_imports(), 3);

@@ -5,6 +5,9 @@
 //! OTW_AUDIO_WAV records what the mixer plays: the program hears the tone
 //! at its pitch, and its playback is the tone again.
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use otw_vm::{kernel::pe::PeImage, vm::Vm};
 
 const AUDIO_EXE: &[u8] = include_bytes!("../binaries/guests/AUDIO.EXE");
@@ -25,6 +28,7 @@ fn a_program_records_the_line_in_and_plays_it_through_direct_sound() {
     std::env::set_var("OTW_AUDIO_IN", &line_in);
     std::env::set_var("OTW_AUDIO_WAV", &wav);
     let image = PeImage::parse(AUDIO_EXE.to_vec()).expect("AUDIO.EXE parses");
+    drive::own("audio");
     let result = Vm::new(image).expect("maps").run().expect("runs");
     let _ = std::fs::remove_file(&line_in);
     // It ends with the pitch it heard (a step that failed is below 20).

@@ -1,3 +1,6 @@
+#[path = "common/drive.rs"]
+mod drive;
+
 use std::{
     io::{Read, Write},
     net::TcpListener,
@@ -61,6 +64,7 @@ fn guest_performs_tcp_round_trip_through_iat() {
     });
 
     let image = PeImage::parse(WINSOCK_EXE.to_vec()).expect("Winsock PE must parse");
+    drive::own("winsock");
     let mut machine = Vm::new(image).expect("Winsock VM must map");
     assert_eq!(machine.implemented_imports(), 8);
 

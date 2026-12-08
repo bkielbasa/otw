@@ -2,6 +2,9 @@
 //! scripts/build-tray-pe.py) adds an icon with `Shell_NotifyIconA`, changes
 //! its tip on a double-click and removes it on a right-click.
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use std::{cell::RefCell, rc::Rc};
 
 use otw_vm::{kernel::pe::PeImage, session::Session, vm::Vm, win32::SharedState};
@@ -16,6 +19,7 @@ fn settle(session: &Session) {
 
 #[test]
 fn a_program_adds_changes_and_removes_a_tray_icon() {
+    drive::own("tray");
     let session = Session::new();
     let load = |shared: Rc<RefCell<SharedState>>| {
         let image = PeImage::parse(TRAYTEST_EXE.to_vec()).map_err(|e| e.to_string())?;

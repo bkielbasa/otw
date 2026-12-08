@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/drive.rs"]
+mod drive;
 use std::{fs, path::PathBuf};
 
 use otw_vm::{kernel::iat, kernel::pe::PeImage, vm::Vm};
@@ -32,6 +34,8 @@ fn maps_image_and_patches_iat() {
     let bytes = fs::read(target()).expect("target binary must be present");
     let image = PeImage::parse(bytes).expect("PE parse must succeed");
     let expected_entry = image.entry_va();
+    // Mapping a program prepares drive C: (its folders and stand-ins).
+    drive::own("pe-smoke");
     let machine = Vm::new(image).expect("VM mapping must succeed");
 
     assert!(machine.memory_size() >= 0x1000);

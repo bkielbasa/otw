@@ -9,6 +9,9 @@
 //! with Chinese, Korean and an emoji are drawn by character: what the
 //! face lacks comes from the fonts linked to it (#107).
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use otw_vm::{
@@ -29,6 +32,7 @@ fn every_line_draws_in_the_font_standing_in() {
     // The fonts folder is read once, at the first font asked for: this
     // test is alone in its process.
     std::env::set_var("OTW_FONT_DIRS", &fonts);
+    drive::own("fonts");
     let session = Session::new();
     let load = move |shared: Rc<RefCell<SharedState>>| {
         let image = PeImage::parse(FONTS_EXE.to_vec()).map_err(|e| e.to_string())?;

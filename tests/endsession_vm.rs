@@ -5,6 +5,9 @@
 //! `xmsg`), and are answered by the programs' own window procedures on
 //! the emulated CPU.
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use std::{cell::RefCell, rc::Rc};
 
 use otw_vm::{
@@ -77,6 +80,7 @@ fn run(session: &Session, desk: &mut Desk, end: &mut EndSession) -> Progress {
 // unsaved work run in the same session.
 #[test]
 fn programs_are_asked_and_the_one_with_work_holds_it_up() {
+    drive::own("endsession");
     let session = Session::new();
     let willing = start(&session, "ENDSESS.EXE");
     let unwilling = start(&session, "ENDSESS.EXE /refuse");
@@ -106,6 +110,7 @@ fn programs_are_asked_and_the_one_with_work_holds_it_up() {
 // A session of one program that agrees: the session ends.
 #[test]
 fn a_program_that_agrees_lets_the_session_end() {
+    drive::own("endsession");
     let session = Session::new();
     let willing = start(&session, "ENDSESS.EXE");
     let mut desk = Desk { session: &session, looks: 0 };
@@ -116,6 +121,7 @@ fn a_program_that_agrees_lets_the_session_end() {
 
 #[test]
 fn programs_started_in_one_session_have_their_own_process_ids() {
+    drive::own("endsession");
     let session = Session::new();
     let first = start(&session, "ENDSESS.EXE");
     let second = start(&session, "ENDSESS.EXE /refuse");

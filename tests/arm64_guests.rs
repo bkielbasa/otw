@@ -10,6 +10,9 @@ use std::{
     sync::Once,
 };
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use otw_vm::{
     kernel::pe::{PeArch, PeImage},
     session::Session,
@@ -88,6 +91,7 @@ fn capture_stdout_file(tag: &str, shared: &Rc<RefCell<SharedState>>) -> PathBuf 
 }
 
 fn init_env() {
+    drive::own("arm64");
     static INIT: Once = Once::new();
     INIT.call_once(|| {
         std::env::set_var("OTW_HOST_CLIPBOARD", "0");

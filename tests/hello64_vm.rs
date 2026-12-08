@@ -1,6 +1,9 @@
 //! A 64-bit (PE32+) program: linked above 4 GiB and moved below it, calling
 //! Win32 with the x64 convention. Built by `scripts/build-hello64-pe.py`.
 
+#[path = "common/drive.rs"]
+mod drive;
+
 use otw_vm::{kernel::pe::PeImage, vm::Vm};
 
 const HELLO64_EXE: &[u8] = include_bytes!("../binaries/guests/HELLO64.EXE");
@@ -20,6 +23,7 @@ fn parses_a_pe32_plus_image() {
 fn runs_a_64_bit_program() {
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     let image = PeImage::parse(HELLO64_EXE.to_vec()).unwrap();
+    drive::own("hello64");
     let vm = Vm::new(image).expect("maps");
     let result = vm.run().expect("runs to ExitProcess");
     // MessageBoxW returns IDOK (1) headless; the program exits with it + 40.
