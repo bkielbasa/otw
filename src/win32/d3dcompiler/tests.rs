@@ -347,3 +347,88 @@ fn errors_say_what_is_wrong() {
     let e = compile("float4 main() : SV_Target { return 1; }", &[], "other", "ps_4_0", 0).unwrap_err();
     assert!(e.contains("entrypoint"), "{e}");
 }
+
+/// A vertex shader written the way ANGLE writes them: statics for
+/// attributes and varyings, a `$Globals` uniform with a register, a
+/// driver cbuffer with packoffsets, helper constructors, and the input
+/// and output structs filled by functions.
+const ANGLE_STYLE_VS: &str = r#"
+#pragma warning( disable: 3556 3571 )
+float4 vec4_ctor(float2 x0, float x1, float x2) { return float4(x0, x1, x2); }
+uniform float4x4 _uMatrix : register(c0);
+#ifdef ANGLE_ENABLE_LOOP_FLATTEN
+#define LOOP [loop]
+#define FLATTEN [flatten]
+#else
+#define LOOP
+#define FLATTEN
+#endif
+static float2 _aPosition = {0, 0};
+static float3 _aColor = {0, 0, 0};
+static float4 gl_Position = float4(0, 0, 0, 0);
+static  float3 _vColor = {0, 0, 0};
+cbuffer DriverConstants : register(b1)
+{
+    float4 dx_ViewAdjust : packoffset(c1);
+    float2 dx_ViewCoords : packoffset(c2);
+    float2 dx_ViewScale  : packoffset(c3);
+    float clipControlOrigin : packoffset(c3.z);
+    float clipControlZeroToOne : packoffset(c3.w);
+};
+struct VS_INPUT { float2 _aPosition : TEXCOORD0; float3 _aColor : TEXCOORD1; };
+void initAttributes(VS_INPUT input) { _aPosition = input._aPosition; _aColor = input._aColor; }
+struct VS_OUTPUT { float4 dx_Position : SV_Position; float4 gl_Position : TEXCOORD1; float3 v0 : TEXCOORD0; };
+VS_OUTPUT generateOutput(VS_INPUT input)
+{
+    VS_OUTPUT output;
+    output.gl_Position = gl_Position;
+    output.dx_Position.x = gl_Position.x;
+    output.dx_Position.y = clipControlOrigin * gl_Position.y;
+    FLATTEN if (clipControlZeroToOne)
+    {
+        output.dx_Position.z = gl_Position.z;
+    } else {
+        output.dx_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+    }
+    output.dx_Position.w = gl_Position.w;
+    output.v0 = _vColor;
+    return output;
+}
+VS_OUTPUT main(VS_INPUT input){
+    initAttributes(input);
+    (_vColor = _aColor);
+    (gl_Position = mul(transpose(_uMatrix), vec4_ctor(_aPosition, 0.0, 1.0)));
+    return generateOutput(input);
+}
+"#;
+
+#[test]
+fn an_angle_style_vertex_shader() {
+    let code = compile(ANGLE_STYLE_VS, &[("ANGLE_ENABLE_LOOP_FLATTEN".into(), "1".into())], "main", "vs_5_0", 0).unwrap();
+    let shader = Shader::parse(&code).unwrap();
+    let mut inv = Invocation::new(&shader);
+    let reg = |name: &str, index: u32| shader.inputs.iter().find(|e| e.name == name && e.semantic_index == index).unwrap().register as usize;
+    inv.inputs[reg("TEXCOORD", 0)] = [1.0f32, 2.0, 0.0, 0.0].map(f32::to_bits);
+    inv.inputs[reg("TEXCOORD", 1)] = [0.25f32, 0.5, 0.75, 0.0].map(f32::to_bits);
+    // $Globals in b0: the matrix's registers, GL's columns as ANGLE
+    // uploads them (a scale by 2 and a move of +3 in x).
+    let m: [[f32; 4]; 4] = [[2.0, 0.0, 0.0, 0.0], [0.0, 2.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [3.0, 0.0, 0.0, 1.0]];
+    let globals: Vec<[u32; 4]> = m.iter().map(|c| c.map(f32::to_bits)).collect();
+    let mut driver = vec![[0u32; 4]; 4];
+    driver[3][2] = (-1.0f32).to_bits();
+    let bindings = Fake { constants: vec![globals, driver], sampled: Cell::new(0) };
+    execute(&shader, &mut inv, &bindings).unwrap();
+    let out = |name: &str, index: u32| {
+        let e = shader.outputs.iter().find(|e| e.name.eq_ignore_ascii_case(name) && e.semantic_index == index).unwrap();
+        inv.outputs[e.register as usize].map(f32::from_bits)
+    };
+    // The registers are HLSL columns (column_major): register j holds
+    // column j of _uMatrix, which is then the matrix of the data, M;
+    // mul(transpose(_uMatrix), v) is M^T v = (2, 4, 0, 3 + 1). The
+    // position's y is flipped by clipControlOrigin and its z made
+    // (z + w) / 2.
+    near(out("SV_Position", 0), [2.0, -4.0, 2.0, 4.0]);
+    near(out("TEXCOORD", 1), [2.0, 4.0, 0.0, 4.0]);
+    let c = out("TEXCOORD", 0);
+    near([c[0], c[1], c[2], 0.0], [0.25, 0.5, 0.75, 0.0]);
+}
