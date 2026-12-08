@@ -263,7 +263,10 @@ fn vlc_plays_a_1080p_clip() {
     eprintln!("vlc_1080: first frame after {first_frame:?}; median draw {draws} us, median time between frames {gaps} us");
     let first_frame = first_frame.expect("a frame was shown");
     assert!(first_frame < Duration::from_secs(60), "the first frame came after {first_frame:?}; see {log}");
-    assert!(frames.len() >= 10, "{} frames shown; see {log}", frames.len());
+    // Headless, how many frames VLC shows depends on how much of the
+    // process's one emulated CPU its decoder gets (8 to 91 in runs on an
+    // idle build host: #181); the clip's end below is what must hold.
+    assert!(frames.len() >= 3, "{} frames shown; see {log}", frames.len());
     // The call: since #168 the thread comes off the CPU while its frame
     // is shaded (in bands on all the host's CPUs since #164: about 12 ms
     // a frame, 0.1 s on one CPU before), so a draw call
