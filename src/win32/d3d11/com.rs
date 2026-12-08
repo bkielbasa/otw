@@ -39,9 +39,11 @@ pub enum Kind {
     ClassLinkage,
     /// ID3DBlob (ID3D10Blob), what d3dcompiler hands out.
     Blob,
+    /// IDXGIResource: the DXGI side of a buffer or texture.
+    DxgiResource,
 }
 
-pub const KINDS: [Kind; 29] = [
+pub const KINDS: [Kind; 30] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -71,6 +73,7 @@ pub const KINDS: [Kind; 29] = [
     Kind::Query,
     Kind::ClassLinkage,
     Kind::Blob,
+    Kind::DxgiResource,
 ];
 
 pub const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
@@ -322,6 +325,10 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         Kind::Query => join(&[&CHILD, &["GetDataSize", "GetDesc"]]),
         Kind::ClassLinkage => join(&[&CHILD, &["GetClassInstance", "CreateClassInstance"]]),
         Kind::Blob => vec!["GetBufferPointer", "GetBufferSize"],
+        // IDXGIObject, IDXGIDeviceSubObject, IDXGIResource
+        Kind::DxgiResource => {
+            join(&[&OBJECT, &["GetDevice", "GetSharedHandle", "GetUsage", "SetEvictionPriority", "GetEvictionPriority"]])
+        }
         Kind::InputLayout
         | Kind::VertexShader
         | Kind::PixelShader
@@ -343,7 +350,10 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         "SetPrivateDataInterface" | "GetParent" => 2,
         // IDXGIDeviceSubObject::GetDevice(riid, ppv); ID3D11DeviceChild's
         // takes the device pointer only.
-        "GetDevice" => if kind == Kind::SwapChain { 2 } else { 1 },
+        "GetDevice" => if matches!(kind, Kind::SwapChain | Kind::DxgiResource) { 2 } else { 1 },
+        // IDXGIResource's (&priority); ID3D11Resource's returns it.
+        "GetEvictionPriority" if kind == Kind::DxgiResource => 1,
+        "GetSharedHandle" | "GetUsage" => 1,
         // A resource's (dimension out); a context's has none.
         "GetType" => if kind == Kind::Context { 0 } else { 1 },
         "GetDesc" | "GetDesc1" | "GetDesc2" | "GetResource" => 1,
@@ -434,6 +444,8 @@ pub const IDXGIADAPTER1: &str = "29038f61-3839-4626-91fd-086879011a05";
 pub const IDXGIADAPTER2: &str = "0aa1ae0a-fa0e-4b84-8644-e05ff8e5acb5";
 pub const ID3D10BLOB: &str = "8ba5fb08-5195-40e2-ac58-0d989c3a0102";
 pub const ID3D11TEXTURE2D: &str = "6f15aaf2-d208-4e89-9ab4-489535d34f9c";
+pub const IDXGIDEVICESUBOBJECT: &str = "3d3e0379-f9de-4d58-bb6c-18d62992f1a6";
+pub const IDXGIRESOURCE: &str = "035f3ab4-482e-4e50-b41f-8a7f8bd8960b";
 
 /// The interfaces an object answers QueryInterface for with itself.
 pub fn interfaces(kind: Kind) -> &'static [&'static str] {
@@ -446,7 +458,7 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Context => &[ID3D11DEVICECHILD, "c0bfa96c-e089-44fb-8eaf-26f8796190da"],
         Kind::SwapChain => &[
             IDXGIOBJECT,
-            "3d3e0379-f9de-4d58-bb6c-18d62992f1a6", // IDXGIDeviceSubObject
+            IDXGIDEVICESUBOBJECT,
             "310d36a0-d2e7-4c0a-aa04-6a9d23b8886a", // IDXGISwapChain
             "790a45f7-0d42-4876-983a-0a55cfe6f4aa", // IDXGISwapChain1
         ],
@@ -472,6 +484,7 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Query => &[ID3D11DEVICECHILD, ID3D11ASYNCHRONOUS, "d6c00747-87b7-425e-b84d-44d108560afd"],
         Kind::ClassLinkage => &[ID3D11DEVICECHILD, "ddf57cba-9543-46e4-a12b-f207a0fe7fed"],
         Kind::Blob => &[ID3D10BLOB],
+        Kind::DxgiResource => &[IDXGIOBJECT, IDXGIDEVICESUBOBJECT, IDXGIRESOURCE],
     }
 }
 
@@ -544,6 +557,7 @@ mod tests {
         assert_eq!(total(Kind::Query), 9);
         assert_eq!(total(Kind::VertexShader), 7);
         assert_eq!(total(Kind::Blob), 5);
+        assert_eq!(total(Kind::DxgiResource), 12);
     }
 
     #[test]
@@ -578,6 +592,9 @@ mod tests {
         assert_eq!(arg_count(Kind::Texture2D, "GetType"), Some(1));
         assert_eq!(arg_count(Kind::SwapChain, "GetDevice"), Some(2));
         assert_eq!(arg_count(Kind::RenderTargetView, "GetDevice"), Some(1));
+        assert_eq!(arg_count(Kind::DxgiResource, "GetDevice"), Some(2));
+        assert_eq!(arg_count(Kind::Texture2D, "GetEvictionPriority"), Some(0));
+        assert_eq!(arg_count(Kind::DxgiResource, "GetEvictionPriority"), Some(1));
         assert_eq!(arg_count(Kind::Device, "CreateInputLayout"), Some(5));
         assert_eq!(arg_count(Kind::Factory, "CreateSwapChainForHwnd"), Some(6));
     }

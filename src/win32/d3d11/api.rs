@@ -69,6 +69,8 @@ enum Object {
     ClassLinkage,
     /// An ID3DBlob's bytes, in the program's memory.
     Blob { data: u32, size: u32 },
+    /// The IDXGIResource side of the buffer or texture object `resource`.
+    DxgiResource { resource: u32 },
 }
 
 impl Object {
@@ -90,6 +92,7 @@ impl Object {
             Object::Query(_) => Kind::Query,
             Object::ClassLinkage => Kind::ClassLinkage,
             Object::Blob { .. } => Kind::Blob,
+            Object::DxgiResource { .. } => Kind::DxgiResource,
         }
     }
 }
@@ -675,6 +678,16 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
             give(ctx, memory, out, device);
             return S_OK;
         }
+        // A buffer's or texture's DXGI side (ANGLE asks its offscreen
+        // texture for it, for the share handle): an object of its own,
+        // which answers for the resource's other interfaces.
+        Object::Resource { .. } if is(com::IDXGIRESOURCE) || is(com::IDXGIOBJECT) || is(com::IDXGIDEVICESUBOBJECT) => {
+            add_ref(ctx, this);
+            let side = new_object(ctx, memory, Object::DxgiResource { resource: this });
+            put_ptr(memory, out, side);
+            return S_OK;
+        }
+        Object::DxgiResource { resource } => return query(ctx, memory, resource, iid_at, out),
         _ => {}
     }
     if trace() {
@@ -705,6 +718,12 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                 if data != 0 {
                     shared.heap.free(data);
                 }
+            }
+            Object::DxgiResource { resource } => {
+                let resource = *resource;
+                state.objects.remove(&this);
+                drop(shared);
+                release(ctx, resource);
             }
             _ => {
                 state.objects.remove(&this);
@@ -737,10 +756,47 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
             Some(Object::Blob { data, size }) => u64::from(if method == "GetBufferPointer" { data } else { size }),
             _ => 0,
         },
+        Kind::DxgiResource => dxgi_resource(ctx, memory, method, this, a),
         Kind::Factory | Kind::Adapter | Kind::Output | Kind::DxgiDevice | Kind::SwapChain => dxgi(ctx, memory, kind, method, this, a),
         Kind::Device => device(ctx, memory, method, this, a),
         Kind::Context => context(ctx, memory, method, this, a),
         _ => child(ctx, memory, method, this, a),
+    }
+}
+
+/// IDXGIResource's methods, on a buffer's or texture's DXGI side.
+fn dxgi_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
+    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let Some(Object::DxgiResource { resource }) = object(ctx, this) else { return E_INVALIDARG };
+    match method {
+        // (iid, &object): the device, as IDXGIDevice or ID3D11Device.
+        "GetDevice" | "GetParent" => {
+            let device = ctx.shared.borrow().d3d11.objects.iter().find(|(_, (o, _))| matches!(o, Object::Device { .. })).map(|(va, _)| *va);
+            match device {
+                Some(device) => query(ctx, memory, device, p(1), p(2)),
+                None => {
+                    put_ptr(memory, p(2), 0);
+                    E_NOINTERFACE
+                }
+            }
+        }
+        // There is one process and one device, so the handle that opens
+        // the resource elsewhere is the resource's own object.
+        "GetSharedHandle" => {
+            put_ptr(memory, p(1), resource);
+            S_OK
+        }
+        // DXGI_USAGE_RENDER_TARGET_OUTPUT | DXGI_USAGE_SHADER_INPUT
+        "GetUsage" => {
+            let _ = memory.write_u32(p(1), 0x30);
+            S_OK
+        }
+        "SetEvictionPriority" => S_OK,
+        "GetEvictionPriority" => {
+            let _ = memory.write_u32(p(1), 0x5000_0000);
+            S_OK
+        }
+        _ => E_NOTIMPL,
     }
 }
 
@@ -1255,6 +1311,9 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
             put_ptr(memory, p(2), va);
             S_OK
         }
+        // (handle, iid, &resource): a handle from GetSharedHandle is the
+        // resource's object.
+        "OpenSharedResource" if matches!(object(ctx, p(1)), Some(Object::Resource { .. })) => query(ctx, memory, p(1), p(2), p(3)),
         "CreateCounter" | "CreateDeferredContext" | "OpenSharedResource" => {
             let out = match method {
                 "CreateCounter" | "CreateDeferredContext" => p(2),
@@ -2535,7 +2594,44 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
 
 #[cfg(test)]
 mod tests {
-    use super::vblank_wait;
+    use super::*;
+    use crate::win32::nt6::testing::{x64, Sparse};
+
+    fn qi(ctx: &ApiContext, m: &mut Sparse, this: u32, iid: &str) -> (u64, u32) {
+        let _ = m.write_bytes(0x9000, &com::guid_bytes(iid));
+        let hr = call(ctx, m, "D3D_Texture2D_QueryInterface", &[u64::from(this), 0x9000, 0x9100]).unwrap().wide.unwrap();
+        (hr, get_ptr(m, 0x9100))
+    }
+
+    #[test]
+    fn a_texture_has_a_dxgi_side_with_a_share_handle() {
+        // ANGLE's pbuffer: the offscreen texture's IDXGIResource, for
+        // GetSharedHandle; OpenSharedResource gives the texture back.
+        let (ctx, mut m) = x64();
+        let (device, _) = create_device(&ctx, &mut m, 0);
+        let texture = new_object(&ctx, &mut m, Object::Resource { kind: Kind::Texture2D, id: 7, desc: vec![0; 44] });
+        let (hr, side) = qi(&ctx, &mut m, texture, com::IDXGIRESOURCE);
+        assert_eq!(hr, S_OK);
+        assert_ne!(side, texture);
+        assert!(matches!(object(&ctx, side), Some(Object::DxgiResource { resource }) if resource == texture));
+        let method = |name: &str| format!("{}{name}", com::prefix(Kind::DxgiResource));
+        let value = |m: &mut Sparse, name: &str, args: &[u64]| call(&ctx, m, &method(name), args).unwrap().wide.unwrap();
+        assert_eq!(value(&mut m, "GetSharedHandle", &[u64::from(side), 0x9200]), S_OK);
+        let handle = get_ptr(&mut m, 0x9200);
+        assert_eq!(handle, texture);
+        // Back from the DXGI side, and from the handle.
+        let (hr, back) = qi(&ctx, &mut m, side, com::ID3D11TEXTURE2D);
+        assert_eq!((hr, back), (S_OK, texture));
+        let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D11TEXTURE2D));
+        let hr = call(&ctx, &mut m, "D3D_Device_OpenSharedResource", &[u64::from(device), u64::from(handle), 0x9000, 0x9300]).unwrap().wide.unwrap();
+        assert_eq!((hr, get_ptr(&mut m, 0x9300)), (S_OK, texture));
+        // The side holds the texture: releasing it lets the texture go
+        // once the texture's own references are gone (1 + 1 + 1 given out).
+        assert_eq!(value(&mut m, "Release", &[u64::from(side)]), 0);
+        assert!(object(&ctx, side).is_none());
+        let refs = ctx.shared.borrow().d3d11.objects.get(&texture).map(|(_, r)| *r);
+        assert_eq!(refs, Some(3));
+    }
 
     #[test]
     fn waiting_for_the_vertical_blank_always_waits() {
