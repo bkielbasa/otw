@@ -28,6 +28,9 @@ use otw_vm::{
     win32::SharedState,
 };
 
+#[path = "common/drive.rs"]
+mod drive;
+
 /// The token Firefox's installer passes for `C:\Program Files\Mozilla
 /// Firefox` (a hash of the folder; any token will do).
 const AUMID: &str = "308046B0AF4A39CB";
@@ -94,14 +97,30 @@ fn task_xml(drive: &Path) -> Option<String> {
     Some(otw_vm::win32::xml::decode(&bytes))
 }
 
+/// A folder of the test's own, removed when the test ends (passed or
+/// failed).
+struct Folder(PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Run the agent with `arguments` in the headless runner on `drive`,
 /// until `done` or four minutes; whether `done` came.
+///
+/// The agent's environment is the test's own, not what the other test of
+/// this file set for its in-process run: `OTW_IDLE_EXIT` there would end
+/// the agent's Firefox whenever its message loop sat idle for a few
+/// rounds (#191). It runs as it would on Windows, until it ends.
 fn agent(drive: &Path, arguments: &str, log: &str, done: impl Fn() -> bool) -> bool {
     let log = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(log);
     let mut child = Command::new(env!("CARGO_BIN_EXE_otw-vm"))
         .arg("--run")
         .arg(drive.join("Program Files/Mozilla Firefox/default-browser-agent.exe"))
         .args(["--args", arguments])
+        .env_remove("OTW_IDLE_EXIT")
         .env("OTW_DRIVE_C", drive)
         .env("OTW_HOST_CLIPBOARD", "0")
         .env("OTW_STUB_MISSING", "1")
@@ -123,10 +142,21 @@ fn agent(drive: &Path, arguments: &str, log: &str, done: impl Fn() -> bool) -> b
         }
         std::thread::sleep(Duration::from_millis(500));
     }
+    let ended = child.try_wait().ok().flatten();
     let _ = child.kill();
     let _ = child.wait();
     if !ok {
-        eprintln!("see {}", log.display());
+        // Where the agent stopped: a run that ended, or one still going
+        // after four minutes (hung: #191).
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        let tail: Vec<&str> = text.lines().filter(|l| !l.starts_with("WARNING: Your register")).collect();
+        eprintln!(
+            "the agent {} after {:?}; the end of {}:\n{}",
+            ended.map_or("was still running".to_string(), |s| format!("ended ({s})")),
+            started.elapsed(),
+            log.display(),
+            tail[tail.len().saturating_sub(15)..].join("\n")
+        );
     }
     ok
 }
@@ -137,12 +167,13 @@ fn firefox_default_browser_agent_registers_and_removes_its_task() {
     let Some(folder) = firefox() else {
         return;
     };
-    let drive = std::env::temp_dir().join(format!("otw-firefox-tasks-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
+    let drive = Folder(std::env::temp_dir().join(format!("otw-firefox-tasks-{}", std::process::id())));
+    let drive = &drive.0;
+    let _ = fs::remove_dir_all(drive);
     copy_dir(&folder, &drive.join("Program Files/Mozilla Firefox"));
 
-    assert!(agent(&drive, &format!("register-task {AUMID}"), "firefox_tasks_register.log", || task_xml(&drive).is_some()), "no task was registered");
-    let xml = task_xml(&drive).unwrap();
+    assert!(agent(drive, &format!("register-task {AUMID}"), "firefox_tasks_register.log", || task_xml(drive).is_some()), "no task was registered");
+    let xml = task_xml(drive).unwrap();
     eprintln!("{xml}");
     assert!(xml.contains("<CalendarTrigger>") && xml.contains("<DaysInterval>1</DaysInterval>"), "a daily trigger");
     assert!(xml.contains("default-browser-agent.exe</Command>"), "it runs the agent");
@@ -150,9 +181,8 @@ fn firefox_default_browser_agent_registers_and_removes_its_task() {
     assert!(xml.contains("<Author>Mozilla</Author>"));
     assert!(xml.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
 
-    let gone = || !task_file(&drive).exists() && !mozilla_tasks(&drive).exists();
-    assert!(agent(&drive, &format!("uninstall {AUMID}"), "firefox_tasks_uninstall.log", gone), "the task (or its folder) is still there");
-    let _ = fs::remove_dir_all(&drive);
+    let gone = || !task_file(drive).exists() && !mozilla_tasks(drive).exists();
+    assert!(agent(drive, &format!("uninstall {AUMID}"), "firefox_tasks_uninstall.log", gone), "the task (or its folder) is still there");
 }
 
 /// Run `program` (a path on drive C:) with `arguments` in this process;
@@ -176,10 +206,8 @@ fn firefox_installer_registers_its_task_and_uninstaller_removes_it() {
         eprintln!("the installer did not finish in 40 minutes");
         std::process::exit(1);
     });
-    let drive = std::env::temp_dir().join(format!("otw-firefox-setup-tasks-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&drive);
-    fs::create_dir_all(&drive).unwrap();
-    std::env::set_var("OTW_DRIVE_C", &drive);
+    // The process's own drive C: (OTW_DRIVE_C), removed as it exits.
+    let drive = drive::own("firefox-setup-tasks").to_path_buf();
     std::env::set_var("OTW_IDLE_EXIT", "30");
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     fs::copy(&setup, drive.join("Firefox Setup.exe")).unwrap();
@@ -205,5 +233,4 @@ fn firefox_installer_registers_its_task_and_uninstaller_removes_it() {
         std::thread::sleep(Duration::from_millis(500));
     }
     assert!(!mozilla_tasks(&drive).exists(), "the task's folder is still there");
-    let _ = fs::remove_dir_all(&drive);
 }
