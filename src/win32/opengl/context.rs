@@ -1177,10 +1177,23 @@ impl Context {
                 if x < 0 || y < 0 || x as u32 + width > tw || y as u32 + height > th {
                     return self.set_error(GL_INVALID_VALUE);
                 }
-                for row in 0..height {
-                    for column in 0..width {
-                        let at = ((y as u32 + row) * tw + x as u32 + column) as usize;
-                        target[at] = texels[(row * width + column) as usize];
+                let (w, h) = (width as usize, height as usize);
+                if texels.len() < w * h {
+                    return;
+                }
+                // The whole texture (each plane of a video's frame): the new
+                // texels are its storage, with nothing copied; else row by
+                // row. It is done with the process's lock held (#202).
+                if (x, y, width, height) == (0, 0, tw, th) && target.len() == w * h {
+                    let mut texels = texels;
+                    texels.truncate(w * h);
+                    *target = texels;
+                    return;
+                }
+                for row in 0..h {
+                    let at = (y as usize + row) * tw as usize + x as usize;
+                    if let Some(to) = target.get_mut(at..at + w) {
+                        to.copy_from_slice(&texels[row * w..row * w + w]);
                     }
                 }
             }
@@ -1455,25 +1468,36 @@ impl Context {
         let rect = self.clip_rect();
         let color = raster::pack_argb(self.clear_color);
         let write = self.blend.write_mask;
-        for y in rect.y0..rect.y1 {
-            for x in rect.x0..rect.x1 {
-                let at = (y as u32 * self.width + x as u32) as usize;
-                if mask & GL_COLOR_BUFFER_BIT != 0 {
+        let (x0, x1) = (rect.x0.max(0) as usize, rect.x1.max(0) as usize);
+        if x1 <= x0 {
+            return;
+        }
+        // A row at a time, filled: a 1080p clear was a pixel at a time,
+        // 1.5 ms of the process's lock in each of VLC's frames (#202).
+        for y in rect.y0.max(0)..rect.y1 {
+            let row = y as usize * self.width as usize;
+            let span = row + x0..row + x1;
+            if mask & GL_COLOR_BUFFER_BIT != 0 {
+                if let Some(pixels) = self.color.get_mut(span.clone()) {
                     if write == 0xF {
-                        self.color[at] = color;
+                        pixels.fill(color);
                     } else {
-                        let old = raster::unpack_argb(self.color[at]);
-                        let mut new = self.clear_color;
-                        for (c, value) in new.iter_mut().enumerate() {
-                            if write & (1 << c) == 0 {
-                                *value = old[c];
+                        for pixel in pixels {
+                            let old = raster::unpack_argb(*pixel);
+                            let mut new = self.clear_color;
+                            for (c, value) in new.iter_mut().enumerate() {
+                                if write & (1 << c) == 0 {
+                                    *value = old[c];
+                                }
                             }
+                            *pixel = raster::pack_argb(new);
                         }
-                        self.color[at] = raster::pack_argb(new);
                     }
                 }
-                if mask & GL_DEPTH_BUFFER_BIT != 0 && self.depth_mask {
-                    self.depth[at] = self.clear_depth;
+            }
+            if mask & GL_DEPTH_BUFFER_BIT != 0 && self.depth_mask {
+                if let Some(depth) = self.depth.get_mut(span) {
+                    depth.fill(self.clear_depth);
                 }
             }
         }

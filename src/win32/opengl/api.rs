@@ -1301,6 +1301,23 @@ fn param_count(pname: u32) -> usize {
     }
 }
 
+/// How texels of `format` and `kind` lie in memory: components a texel,
+/// bytes a texel, bytes a row, and bytes `width` x `height` of them take.
+fn texel_layout(width: u32, height: u32, format: u32, kind: u32, alignment: u32, row_length: u32) -> (u32, u32, u32, usize) {
+    let components = match format {
+        0x1907 | 0x80E0 => 3,                  // GL_RGB, GL_BGR
+        0x1908 | 0x80E1 => 4,                  // GL_RGBA, GL_BGRA
+        0x190A | 0x8227 => 2,                  // GL_LUMINANCE_ALPHA, GL_RG
+        _ => 1,                                // GL_LUMINANCE, GL_ALPHA, GL_RED...
+    };
+    let packed = matches!(kind, 0x8367 | 0x8035); // UNSIGNED_INT_8_8_8_8(_REV)
+    let texel_size = if packed { 4 } else { components * type_size(kind) };
+    let row_texels = if row_length > 0 { row_length } else { width };
+    let alignment = alignment.max(1);
+    let stride = (row_texels * texel_size).div_ceil(alignment) * alignment;
+    (components, texel_size, stride, (stride * height.saturating_sub(1) + width * texel_size) as usize)
+}
+
 /// Texels in OpenGL's order as 0xAARRGGBB.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn read_texels(
@@ -1314,20 +1331,57 @@ pub(super) fn read_texels(
     alignment: u32,
     row_length: u32,
 ) -> Vec<u32> {
-    let components = match format {
-        0x1907 | 0x80E0 => 3,                  // GL_RGB, GL_BGR
-        0x1908 | 0x80E1 => 4,                  // GL_RGBA, GL_BGRA
-        0x190A | 0x8227 => 2,                  // GL_LUMINANCE_ALPHA, GL_RG
-        _ => 1,                                // GL_LUMINANCE, GL_ALPHA, GL_RED...
-    };
+    let (_, _, _, length) = texel_layout(width, height, format, kind, alignment, row_length);
+    let bytes = (at != 0).then(|| memory.read_bytes(at, length)).flatten();
+    texels_of(bytes.as_deref(), width, height, format, kind, internal, alignment, row_length)
+}
+
+/// Uploads of at least this many bytes are read and converted without the
+/// process's lock (`read_texels_unlocked`); for less, giving the lock up
+/// and taking it back costs more than it saves.
+const UNLOCKED_UPLOAD_BYTES: usize = 64 * 1024;
+
+/// [`read_texels`], the reading and converting done without the process's
+/// lock where the memory can be read so (`GuestMemory::read_bytes_unlocked`):
+/// a video's frame is three planes of a 1080p picture, 1.5 ms of
+/// vlc.exe's lock each, every 33 ms, while its decoder threads waited for
+/// the lock to allocate their next picture (#202). The program's pixels
+/// are its own memory: another of its threads changing them meanwhile is
+/// a race in the program, as on Windows.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn read_texels_unlocked(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    at: u32,
+    width: u32,
+    height: u32,
+    format: u32,
+    kind: u32,
+    internal: u32,
+    alignment: u32,
+    row_length: u32,
+) -> Vec<u32> {
+    let (_, _, _, length) = texel_layout(width, height, format, kind, alignment, row_length);
+    if at != 0 && length >= UNLOCKED_UPLOAD_BYTES {
+        let converted = crate::win32::slow::rendering(ctx, || {
+            let bytes = memory.read_bytes_unlocked(at, length)?;
+            Some(texels_of(Some(&bytes), width, height, format, kind, internal, alignment, row_length))
+        });
+        if let Some(texels) = converted {
+            return texels;
+        }
+    }
+    read_texels(memory, at, width, height, format, kind, internal, alignment, row_length)
+}
+
+/// [`read_texels`] of bytes already read (None: none could be).
+#[allow(clippy::too_many_arguments)]
+fn texels_of(bytes: Option<&[u8]>, width: u32, height: u32, format: u32, kind: u32, internal: u32, alignment: u32, row_length: u32) -> Vec<u32> {
+    let (components, texel_size, stride, _) = texel_layout(width, height, format, kind, alignment, row_length);
     let format = super::textures::plain_format(format);
     let packed = matches!(kind, 0x8367 | 0x8035); // UNSIGNED_INT_8_8_8_8(_REV)
-    let texel_size = if packed { 4 } else { components * type_size(kind) };
-    let row_texels = if row_length > 0 { row_length } else { width };
-    let alignment = alignment.max(1);
-    let stride = (row_texels * texel_size).div_ceil(alignment) * alignment;
     let mut out = Vec::with_capacity((width * height) as usize);
-    let Some(bytes) = (at != 0).then(|| memory.read_bytes(at, (stride * height.saturating_sub(1) + width * texel_size) as usize)).flatten() else {
+    let Some(bytes) = bytes else {
         return vec![0xFFFF_FFFF; (width * height) as usize];
     };
     let component = |offset: usize| -> f32 {
@@ -2234,7 +2288,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glTexSubImage2D" => {
             let (level, x, y, width, height, format, kind, pixels) = (a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.u(8));
             let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
-            let texels = read_texels(memory, pixels, width.min(8192), height.min(8192), format, kind, 0x1908, alignment, row_length);
+            let texels = read_texels_unlocked(ctx, memory, pixels, width.min(8192), height.min(8192), format, kind, 0x1908, alignment, row_length);
             Cmd::TexSubImage(level, x, y, width, height, texels)
         }
         "glFogf" | "glFogi" => Cmd::Fog(a.u(0), [a.f(1), 0.0, 0.0, 0.0]),

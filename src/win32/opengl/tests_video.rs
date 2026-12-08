@@ -566,3 +566,134 @@ fn a_draw_says_about_how_many_pixels_it_covers() {
     assert_eq!(pass.pixels(), 32 * 16);
     pass.finish(&mut c);
 }
+
+/// A program's memory that can be read without the process's lock (as
+/// the bare-metal kernel's: `read_bytes_unlocked`), or not (`unlocked`
+/// false: the hosted runner's). Notes, for each big read, whether the
+/// process's lock was held.
+struct Planes {
+    memory: crate::win32::nt6::testing::Sparse,
+    unlocked: bool,
+    big_reads: Vec<(&'static str, bool)>,
+}
+
+impl crate::win32::GuestMemory for Planes {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        if len >= 4096 {
+            self.big_reads.push(("locked", crate::kernel::lock::holding()));
+        }
+        self.memory.read_bytes(va, len)
+    }
+    fn read_bytes_unlocked(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        if !self.unlocked {
+            return None;
+        }
+        self.big_reads.push(("unlocked", crate::kernel::lock::holding()));
+        self.memory.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.memory.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.memory.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        8
+    }
+    fn current_thread(&self) -> u32 {
+        self.memory.current_thread()
+    }
+}
+
+/// glTexSubImage2D of a `w` x `h` luminance plane at (x, y) of a 512x256
+/// texture, its texels the bytes 0, 1, ... 250, 0, 1...: what each big
+/// read of the program's memory said about the lock, whether the call
+/// gave the lock up, and the texture afterwards.
+fn upload_plane(unlocked: bool, x: u32, y: u32, w: u32, h: u32) -> (Vec<(&'static str, bool)>, Vec<bool>, Vec<u32>) {
+    use crate::win32::GuestMemory;
+    let (ctx, memory) = crate::win32::nt6::testing::x64();
+    let mut planes = Planes { memory, unlocked, big_reads: Vec::new() };
+    let thread = planes.current_thread();
+    let (_lock, _hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "glTexSubImage2D");
+    super::api::make_current(&ctx, thread, Context::new(4, 4));
+    let call = |planes: &mut Planes, name: &str, args: &[u64]| {
+        super::api::call(&ctx, planes, name, args, true);
+    };
+    // GL_TEXTURE_2D, level 0, GL_LUMINANCE, 512x256, GL_LUMINANCE,
+    // GL_UNSIGNED_BYTE, no texels.
+    call(&mut planes, "glTexImage2D", &[0x0DE1, 0, 0x1909, 512, 256, 0, 0x1909, 0x1401, 0]);
+    let at = 0x0050_0000u32;
+    let bytes: Vec<u8> = (0..w * h).map(|i| (i % 251) as u8).collect();
+    planes.memory.write_bytes(at, &bytes).unwrap();
+    planes.big_reads.clear();
+    crate::win32::slow::take_released();
+    call(&mut planes, "glTexSubImage2D", &[0x0DE1, 0, x as u64, y as u64, w as u64, h as u64, 0x1909, 0x1401, at as u64]);
+    let released = crate::win32::slow::take_released();
+    assert!(crate::kernel::lock::holding(), "the call ends with the lock");
+    let texels = super::api::with_current(&ctx, thread, |c, _| c.textures[&c.bound_texture].texels.clone()).unwrap();
+    (planes.big_reads, released, texels)
+}
+
+#[test]
+fn a_video_plane_is_read_and_converted_without_the_process_lock() {
+    // Each of VLC's frames is three planes, uploaded with glTexSubImage2D:
+    // the Y plane of a 1080p frame is 2 MB read and turned into 8 MB of
+    // texels, 1.5 ms of vlc.exe's lock while its decoder threads waited
+    // for it (#202). Where the program's memory can be read without the
+    // lock, the reading and converting is done without it.
+    let (reads, released, texels) = upload_plane(true, 0, 0, 512, 256);
+    assert_eq!(reads, [("unlocked", false)], "one read of the plane, without the lock");
+    assert_eq!(released, [true]);
+    assert_eq!(texels.len(), 512 * 256);
+    for i in [0usize, 1, 250, 251, 512 * 255 + 511] {
+        let value = (i % 251) as u32;
+        assert_eq!(texels[i], 0xFF00_0000 | value * 0x01_01_01, "texel {i}");
+    }
+}
+
+#[test]
+fn a_plane_that_cannot_be_read_without_the_lock_is_read_with_it() {
+    // The hosted runner's memory, or a page not brought in yet: read
+    // again with the lock, the same texels.
+    let (reads, _, texels) = upload_plane(false, 0, 0, 512, 256);
+    assert_eq!(reads, [("locked", true)]);
+    let (_, _, unlocked) = upload_plane(true, 0, 0, 512, 256);
+    assert_eq!(texels, unlocked);
+    // A small upload is not worth giving the lock up for.
+    let (reads, released, _) = upload_plane(true, 0, 0, 64, 16);
+    assert!(reads.is_empty() && released.is_empty(), "{reads:?} {released:?}");
+}
+
+#[test]
+fn part_of_a_texture_is_replaced_row_by_row() {
+    // The whole texture takes the new texels as they are; a part of it
+    // is copied in row by row, the rest kept.
+    let (_, _, texels) = upload_plane(true, 8, 4, 256, 256 - 4);
+    assert_eq!(texels.len(), 512 * 256);
+    let untouched = 0xFFFF_FFFF;
+    assert_eq!(texels[0], untouched, "below the part");
+    assert_eq!(texels[4 * 512 + 7], untouched, "left of it");
+    assert_eq!(texels[4 * 512 + 8], 0xFF00_0000, "its first texel: byte 0");
+    assert_eq!(texels[5 * 512 + 8], 0xFF00_0000 | (256 % 251) * 0x01_01_01, "its second row");
+    assert_eq!(texels[4 * 512 + 8 + 256], untouched, "right of it");
+}
+
+#[test]
+fn a_clear_fills_whole_rows_inside_the_scissor() {
+    // glClear a row at a time (it was a pixel at a time: 1.5 ms of the
+    // process's lock for a 1080p frame, #202).
+    let mut c = Context::new(8, 4);
+    c.command(Cmd::ClearColor([1.0, 0.0, 0.0, 1.0]));
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
+    assert!(c.color.iter().all(|&p| p == 0xFFFF_0000));
+    // A scissor: only its rows and columns.
+    c.command(Cmd::ClearColor([0.0, 0.0, 1.0, 1.0]));
+    c.command(Cmd::Enable(GL_SCISSOR_TEST, true));
+    c.command(Cmd::Scissor([2, 1, 3, 2]));
+    c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT));
+    let blue = c.color.iter().filter(|&&p| p == 0xFF00_00FF).count();
+    assert_eq!(blue, 3 * 2);
+    assert_eq!(c.color[2 * 8 + 2], 0xFF00_00FF, "the scissor's bottom-left, counted from the top row");
+    assert_eq!(c.color[2 * 8 + 5], 0xFFFF_0000, "right of it");
+    assert_eq!(c.color[0], 0xFFFF_0000);
+}

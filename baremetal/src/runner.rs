@@ -1412,6 +1412,14 @@ impl GuestMemory for NativeMemory<'_> {
         self.runner.read(va, len)
     }
 
+    fn read_bytes_unlocked(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        // The page tables only, as the lockless calls read a stack
+        // (`try_lockless_call`): a page not there yet (`touch` brings it
+        // in, with the runner's state) is read again with the lock.
+        let mut bytes = vec![0u8; len];
+        self.runner.space.read(va as u64, &mut bytes).then_some(bytes)
+    }
+
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
         self.runner.write(va, bytes).then_some(())
     }

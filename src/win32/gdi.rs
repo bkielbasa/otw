@@ -783,18 +783,42 @@ pub fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc
 pub(crate) fn copy_frame(surface: &mut Surface, clip: &Region, dx: i32, dy: i32, width: i32, height: i32, pixels: &[u32]) {
     let dest = Rect::new(dx, dy, dx + width, dy + height);
     let region = clip.intersect_rect(&dest.intersect(&surface.bounds()));
-    let stride = surface.width;
+    let stride = surface.width as usize;
     for band in &region.rects {
         let n = (band.right - band.left) as usize;
-        for y in band.top..band.bottom {
+        let copy_row = |y: i32, row: &mut [u32]| {
             let from = ((y - dy) * width + (band.left - dx)) as usize;
-            let to = (y * stride + band.left) as usize;
-            for (d, s) in surface.pixels[to..to + n].iter_mut().zip(&pixels[from..from + n]) {
+            let to = band.left as usize;
+            for (d, s) in row[to..to + n].iter_mut().zip(&pixels[from..from + n]) {
                 *d = s & 0xFF_FFFF;
             }
+        };
+        let rows = (band.bottom - band.top).max(0) as usize;
+        let area = &mut surface.pixels[band.top as usize * stride..band.bottom as usize * stride];
+        // A video's frame (8 MB at 1080p, each SwapBuffers, with the
+        // process's lock held): bands of rows on the processors (#202).
+        let threads = crate::platform::parallel::threads();
+        if threads <= 1 || n * rows < FRAME_PARALLEL_PIXELS {
+            for (k, row) in area.chunks_mut(stride).enumerate() {
+                copy_row(band.top + k as i32, row);
+            }
+            continue;
         }
+        let per = rows.div_ceil(threads * 2).max(8);
+        let parts: Vec<std::sync::Mutex<Option<&mut [u32]>>> = area.chunks_mut(per * stride).map(|c| std::sync::Mutex::new(Some(c))).collect();
+        crate::platform::parallel::run(parts.len(), &|i| {
+            let Some(part) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
+            let _doing = std::doing("gdi frame copy");
+            for (k, row) in part.chunks_mut(stride).enumerate() {
+                copy_row(band.top + (i * per + k) as i32, row);
+            }
+        });
     }
 }
+
+/// A frame of at least this many pixels is copied on several processors
+/// (`copy_frame`).
+const FRAME_PARALLEL_PIXELS: usize = 256 * 1024;
 
 /// A DC's system region (GetRandomRgn's SYSRGN): where it may draw on
 /// its surface, in screen coordinates for a window's DC. None for a DC
@@ -2638,7 +2662,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             };
             let size = info.image_size() as u32;
             let bits = {
-                let mut shared = ctx.shared.borrow_mut();
+                let shared = ctx.shared.borrow_mut();
                 shared.heap.alloc(size.max(4)).unwrap_or(0)
             };
             if bits == 0 {
@@ -4363,6 +4387,24 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn a_big_frame_is_copied_in_bands_as_one_row_at_a_time_would() {
+        // A 1080p frame is copied on several processors (#202): every row
+        // in its place, offset and clipped as the small copy does.
+        let (fw, fh) = (700, 500);
+        let frame: Vec<u32> = (0..fw * fh).map(|i| 0xFF00_0000 | i as u32).collect();
+        let mut surface = Surface::new(800, 600, 32);
+        let clip = Region::from_rect(Rect::new(0, 0, 800, 590)).subtract_rect(&Rect::new(100, 100, 120, 105));
+        copy_frame(&mut surface, &clip, 30, 20, fw, fh, &frame);
+        for y in 0..600 {
+            for x in 0..800 {
+                let inside = (30..30 + fw).contains(&x) && (20..20 + fh).contains(&y) && y < 590 && !((100..120).contains(&x) && (100..105).contains(&y));
+                let want = if inside { ((y - 20) * fw + (x - 30)) as u32 } else { 0 };
+                assert_eq!(surface.pixels[(y * 800 + x) as usize], want, "({x}, {y})");
+            }
+        }
+    }
 
     #[test]
     fn a_frame_is_copied_by_rows_inside_the_clip_without_alpha() {

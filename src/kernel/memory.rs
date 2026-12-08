@@ -663,6 +663,17 @@ pub trait GuestMemory {
         self.read_bytes(u32::try_from(va).ok()?, len)
     }
 
+    /// Read guest memory from a thread that has given the process's lock up
+    /// (`kernel::lock::released`, `slow::rendering`): only memory that is
+    /// there already, read without anything of the process's own (no page
+    /// brought in, no reservation looked at), as the program's other
+    /// threads read it meanwhile. None where it cannot be read so, and on
+    /// runners that do not say they can: the caller reads it again with
+    /// the lock.
+    fn read_bytes_unlocked(&mut self, _va: u32, _len: usize) -> Option<Vec<u8>> {
+        None
+    }
+
     /// Write guest memory at a full 64-bit address.
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
         self.write_bytes(u32::try_from(va).ok()?, bytes)
