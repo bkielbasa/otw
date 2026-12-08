@@ -1010,19 +1010,32 @@ fn refresh_processes(ctx: &ApiContext) {
 /// while gives it up at its next API call. A worker comes off the CPU
 /// (returns true: the call is made again when it next runs); the main
 /// thread lets the threads that can go on run first.
+///
+/// A thread the main thread runs so, nested in its preemption, is
+/// time-sliced too: it comes off the CPU at its next API call once its
+/// slice is up, and the main thread goes on. Only the nested run is not
+/// made again from inside itself. Before, no thread was time-sliced while
+/// the main thread let others run: a Firefox thread that spun on
+/// `timeGetTime`, waiting for something the main thread does, kept the
+/// CPU for good, and the main thread under it never went on (#225).
 pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let slice = time_slice();
-    {
+    let preempting = {
         let mut shared = ctx.shared.borrow_mut();
         let now = std::time::Instant::now();
         let started = *shared.sync.slice_start.get_or_insert(now);
-        if now.duration_since(started) < slice || shared.sync.preempting {
+        if now.duration_since(started) < slice {
             return false;
         }
         shared.sync.slice_start = Some(now);
-    }
+        shared.sync.preempting
+    };
     if memory.suspend_thread() {
         return true;
+    }
+    // (Already letting the others run, further down this thread's stack.)
+    if preempting {
+        return false;
     }
     let outermost = memory.callback_levels().first().copied();
     if !kept_cpu_in_callback(ctx, memory.current_thread(), outermost, std::time::Instant::now())
@@ -2794,6 +2807,52 @@ mod tests {
             assert!(!preempt(&ctx, &mut spinning), "it cannot come off the CPU");
         }
         assert!(start.elapsed() >= CALLBACK_GRACE, "not before the callback kept the CPU a while");
+    }
+
+    #[test]
+    fn a_thread_run_while_the_first_thread_is_preempted_is_time_sliced_too() {
+        // #225: Firefox's first thread, its slice up at an API call, lets
+        // thread 2 run nested in that call. Thread 2 spins on
+        // `timeGetTime` until the first thread has done something. Its
+        // calls must take it off the CPU once its own slice is up, so that
+        // the first thread, under it, goes on; else both wait for good.
+        let ctx = ApiContext::default();
+        let mut threads = Threads {
+            memory: Flat(vec![0; 0x100], 1, 0),
+            ctx: &ctx,
+            waiting: vec![2],
+            run: |ctx, threads| {
+                let start = std::time::Instant::now();
+                // It spins (each pass an API call) until it comes off the
+                // CPU, or for a second: no slice is that long.
+                while start.elapsed() < std::time::Duration::from_secs(1) {
+                    if preempt(ctx, threads) {
+                        threads.write_u32(0x40, 1).unwrap();
+                        return ThreadRun::Waiting;
+                    }
+                }
+                threads.write_u32(0x40, 2).unwrap();
+                ThreadRun::Waiting
+            },
+        };
+        // The first thread's slice is up.
+        ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+        assert!(!preempt(&ctx, &mut threads), "the first thread stays on the CPU");
+        assert_eq!(threads.read_bytes(0x40, 4), Some(vec![1, 0, 0, 0]), "thread 2 ran and came off the CPU, not kept it");
+        assert!(!ctx.shared.borrow().sync.preempting);
+    }
+
+    #[test]
+    fn a_thread_run_while_the_first_thread_is_preempted_does_not_preempt_again() {
+        // Thread 2, run nested in the first thread's preemption, cannot come
+        // off the CPU (inside a callback): it goes on, and does not run the
+        // others nested in itself again from inside that preemption.
+        let ctx = ApiContext::default();
+        let threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![3], run: |_, _| panic!("thread 3 must not run here") };
+        let mut spinning = InCallback { threads, levels: vec![] };
+        ctx.shared.borrow_mut().sync.preempting = true;
+        ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+        assert!(!preempt(&ctx, &mut spinning));
     }
 
     #[test]
