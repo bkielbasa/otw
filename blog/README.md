@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [On top of the thread it waits for: a spinner that was never time-sliced, and a callback that could not wait](2026-12-08-on-top-of-the-thread-it-waits-for.md) (#225, #215)
 - [One stencil value for four samples, and an outline with no slope: finishing multisampling and polygon offset](2026-12-08-one-stencil-value-for-four-samples.md) (#209, #210, #211)
 - [Cleaned up, then made again: the registry cache that brought back 139 deleted test drives](2026-12-08-a-registry-that-made-its-drive-again.md) (#190)
 - [A WOW64 system call stub without WOW64: export tables for a 32-bit NTDLL](2026-12-08-a-wow64-stub-without-wow64.md) (#194, #207, #208)
