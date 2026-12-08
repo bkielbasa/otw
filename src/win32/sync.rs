@@ -3708,15 +3708,24 @@ mod tests {
         ctx.shared.borrow_mut().x64 = true;
         ctx.shared.borrow_mut().pid = 0x7_6000;
         let mut thread = on_desktop();
-        let waker = std::thread::spawn(|| {
-            for _ in 0..200 {
-                std::thread::sleep(std::time::Duration::from_millis(1));
-                crate::win32::kobj::wake(0x7_6000, crate::win32::kobj::KEY_MESSAGES);
-            }
-        });
-        let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 60);
+        // The waker wakes until the wait is over, and the wait is long, so
+        // a busy CI runner that starts the waker late or sleeps it for
+        // more than a millisecond still wakes the wait many more times than
+        // the unwoken looks (macOS ARM64 CI got too few in 60 ms).
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let waker = {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    crate::win32::kobj::wake(0x7_6000, crate::win32::kobj::KEY_MESSAGES);
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            })
+        };
+        let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 300);
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
         waker.join().unwrap();
         assert!(matches!(outcome, Outcome::Timeout));
-        assert!(thread.1.get() > unwoken_looks(60), "woken: looked {} times in 60 ms", thread.1.get());
+        assert!(thread.1.get() > unwoken_looks(300), "woken: looked {} times in 300 ms", thread.1.get());
     }
 }
