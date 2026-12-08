@@ -2112,6 +2112,65 @@ pub fn ntdll_exports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) 
     write_exports(ctx, memory, KERNEL32_HANDLE64, "KERNEL32.dll", KERNEL32_EXPORTS);
 }
 
+/// Point the program's own imports from NTDLL at NTDLL's exports, the
+/// stubs in its image (`ntdll_exports`, written first), as Windows'
+/// loader binds them.
+///
+/// Firefox's launcher process checks this before it sets up its child's
+/// DLL blocklist: it walks firefox.exe's import address table for
+/// ntdll.dll and fails (ERROR_INVALID_DATA, DllBlocklistInit.cpp:126)
+/// unless every entry lies inside NTDLL's image; then it copies those
+/// entries into the child's table, where the same addresses are NTDLL's
+/// there too (#208). The subsystem's thunks lie outside every image.
+/// Only the main image's table, and only names NTDLL's table exports.
+pub fn bind_ntdll_imports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+    use crate::kernel::memory::NTDLL_HANDLE;
+    let base = ctx.image_base;
+    if base == 0 || memory.is_arm64() || memory.read_bytes(base, 2).as_deref() != Some(b"MZ") {
+        return;
+    }
+    let Some(nt) = memory.read_u32(base + 0x3C).map(|offset| base + offset) else { return };
+    // The import data directory: at 0x80 in PE32 headers, 0x90 in PE32+.
+    let (wide, directory) = match memory.read_bytes(nt + 0x18, 2).as_deref() {
+        Some([0x0B, 0x01]) => (false, 0x80),
+        Some([0x0B, 0x02]) => (true, 0x90),
+        _ => return,
+    };
+    if wide != (memory.ptr_size() == 8) {
+        return;
+    }
+    let Some(imports) = memory.read_u32(nt + directory).filter(|&rva| rva != 0) else { return };
+    // NTDLL's function table (the export directory is at 0x1000).
+    let Some(functions) = memory.read_u32(NTDLL_HANDLE + 0x1000 + 0x1C).filter(|&rva| rva != 0) else { return };
+    let services = ctx.shared.borrow().nt.services.clone();
+    let size = memory.ptr_size();
+    for descriptor in (0..256).map(|i| base + imports + 20 * i) {
+        let (Some(names), Some(name), Some(slots)) =
+            (memory.read_u32(descriptor), memory.read_u32(descriptor + 12), memory.read_u32(descriptor + 16))
+        else {
+            return;
+        };
+        if name == 0 {
+            return;
+        }
+        if names == 0 || !crate::win32::read_cstr(memory, base + name).eq_ignore_ascii_case(b"ntdll.dll") {
+            continue;
+        }
+        for i in 0..4096 {
+            let Some(entry) = memory.read_ptr(base + names + size * i).filter(|&entry| entry != 0) else { break };
+            // By ordinal: the high bit.
+            if entry >> (8 * size - 1) != 0 {
+                continue;
+            }
+            let function = crate::win32::read_cstr(memory, base + entry as u32 + 2);
+            let Some(index) = services.iter().position(|s| s.as_bytes() == function.as_slice()) else { continue };
+            if let Some(stub) = memory.read_u32(NTDLL_HANDLE + functions + 4 * index as u32).filter(|&rva| rva != 0) {
+                let _ = memory.write_ptr(base + slots + size * i, u64::from(NTDLL_HANDLE + stub));
+            }
+        }
+    }
+}
+
 /// The size of each export's stub in a 32-bit system DLL's image.
 pub const STUB_SIZE32: u32 = 16;
 /// Where a 32-bit system DLL's image has its table of system services
@@ -3113,5 +3172,56 @@ mod tests {
             Some(0)
         );
         assert_eq!(memory.flushes, vec![(0, 0), (0x0040_1000, 64), (0x0040_1000, 64)]);
+    }
+
+    #[test]
+    fn the_programs_ntdll_imports_are_bound_to_ntdlls_exports() {
+        // Firefox's launcher walks firefox.exe's import address table for
+        // ntdll.dll and gives up on its child's DLL blocklist unless
+        // every entry lies in NTDLL's image (#208).
+        use crate::kernel::memory::NTDLL_HANDLE;
+        use crate::win32::GuestMemory;
+        let (mut ctx, mut memory) = process32_with_exports();
+        let base = 0x40_0000;
+        ctx.image_base = base;
+        memory.write_bytes(base, b"MZ").unwrap();
+        memory.write_u32(base + 0x3C, 0x80).unwrap();
+        memory.write_bytes(base + 0x80, b"PE\0\0").unwrap();
+        memory.write_bytes(base + 0x80 + 0x18, &[0x0B, 0x01]).unwrap();
+        memory.write_u32(base + 0x80 + 0x80, 0x2000).unwrap();
+        // KERNEL32's descriptor (names 0x2400, slots 0x2500), then
+        // NTDLL's (names 0x2100, slots 0x2200), then the end.
+        for (at, names, name, slots) in [(0x2000, 0x2400, 0x2320, 0x2500), (0x2014, 0x2100, 0x2300, 0x2200)] {
+            memory.write_u32(base + at, names).unwrap();
+            memory.write_u32(base + at + 12, name).unwrap();
+            memory.write_u32(base + at + 16, slots).unwrap();
+        }
+        memory.write_bytes(base + 0x2300, b"NTDLL.DLL\0").unwrap();
+        memory.write_bytes(base + 0x2320, b"KERNEL32.dll\0").unwrap();
+        let functions = ["NtClose", "RtlAllocateHeap", "memcpy", "NoSuchExport"];
+        for (i, function) in functions.iter().enumerate() {
+            let hint = 0x2600 + 0x20 * i as u32;
+            memory.write_bytes(base + hint + 2, &[function.as_bytes(), b"\0"].concat()).unwrap();
+            memory.write_u32(base + 0x2100 + 4 * i as u32, hint).unwrap();
+            memory.write_u32(base + 0x2200 + 4 * i as u32, 0x1111_0000 + i as u32).unwrap();
+        }
+        // An import by ordinal, then the end.
+        memory.write_u32(base + 0x2110, 0x8000_0005).unwrap();
+        memory.write_u32(base + 0x2210, 0x1111_0004).unwrap();
+        memory.write_u32(base + 0x2400, 0x2600).unwrap();
+        memory.write_u32(base + 0x2500, 0x2222_0000).unwrap();
+        super::bind_ntdll_imports(&ctx, &mut memory);
+        for (i, function) in functions.iter().take(3).enumerate() {
+            let stub = NTDLL_HANDLE + export_rva(&mut memory, NTDLL_HANDLE, function).unwrap();
+            assert_eq!(memory.read_u32(base + 0x2200 + 4 * i as u32), Some(stub), "{function}: NTDLL's own stub");
+        }
+        assert_eq!(memory.read_u32(base + 0x220C), Some(0x1111_0003), "not exported: left alone");
+        assert_eq!(memory.read_u32(base + 0x2210), Some(0x1111_0004), "by ordinal: left alone");
+        assert_eq!(memory.read_u32(base + 0x2500), Some(0x2222_0000), "another DLL's NtClose: left alone");
+        // A 64-bit process's tables are not a PE32 image's.
+        memory.write_u32(base + 0x2200, 0x1111_0000).unwrap();
+        memory.1 = 8;
+        super::bind_ntdll_imports(&ctx, &mut memory);
+        assert_eq!(memory.read_u32(base + 0x2200), Some(0x1111_0000));
     }
 }

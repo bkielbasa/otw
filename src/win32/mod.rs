@@ -1636,6 +1636,9 @@ impl SystemCalls for ApiContext {
         // at the same places in every process, as Windows' are: a broker
         // reads its target's stubs at its own NTDLL's addresses).
         nt::ntdll_exports(self, memory);
+        // The program's own imports from NTDLL, bound to those exports
+        // (Firefox's launcher checks they lie in NTDLL's image, #208).
+        nt::bind_ntdll_imports(self, memory);
         let pid = self.shared.borrow().pid;
         remote::open(pid);
         // Created suspended: it waits here to be resumed, doing what
