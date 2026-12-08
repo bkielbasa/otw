@@ -9,11 +9,15 @@
 //! rings next to each other are stitched with triangles side by side.
 //! The innermost ring is a triangle, a quad strip or a point.
 //!
-//! Factors are rounded up as the partitioning says: integer and pow2 to
-//! whole segments, fractional_odd and fractional_even to the next odd or
-//! even count (the fractional modes' blending of the two outermost
-//! segments is not modelled: their points sit where the rounded-up count
-//! puts them; #184).
+//! Factors are processed and points placed as Direct3D 11's reference
+//! tessellator does, in 16.16 fixed point: factors are clamped to the
+//! partitioning's range ([1, 64]; fractional_odd [1, 63], fractional_even
+//! [2, 64]), integer and pow2 round them up to whole segments (the
+//! hardware does not tell pow2 from integer), and the fractional modes
+//! place the points of a factor between two odd or two even counts so
+//! that the new points slide out of their neighbours as the factor grows:
+//! an animated factor morphs the mesh instead of popping (see
+//! [`Axis::place_fixed`]).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -56,18 +60,236 @@ pub struct Tessellation {
     pub primitives: Vec<Vec<u32>>,
 }
 
-/// A factor as a segment count for `partitioning`, at most `max`.
-pub fn segments(factor: f32, partitioning: u32, max: f32) -> u32 {
-    let max = if max >= 1.0 { max.min(64.0) } else { 64.0 };
-    let f = if factor.is_nan() { 1.0 } else { factor.clamp(1.0, max) };
-    let whole = f.ceil() as u32;
-    match partitioning {
-        POW2 => whole.next_power_of_two().min(64),
-        FRACTIONAL_ODD => (if whole % 2 == 0 { whole + 1 } else { whole }).min(63),
-        FRACTIONAL_EVEN => (if whole % 2 == 1 { whole + 1 } else { whole }).clamp(2, 64),
-        _ => whole,
+// ── Factors to points along an edge ──────────────────────────────────
+
+const FXP_ONE: i32 = 1 << 16;
+const FXP_HALF: i32 = 0x8000;
+const FXP_TWO_THIRDS: i32 = 0xAAAA;
+/// 2^-16: the smallest fraction in 16.16.
+const EPSILON: f32 = 1.0 / 65536.0;
+
+/// 1/n in 16.16 for n = 1..=64, as the reference tessellator's table has
+/// them (rounded).
+const RECIPROCAL: [i32; 65] = [
+    0, 0x10000, 0x8000, 0x5555, 0x4000, 0x3333, 0x2aab, 0x2492, 0x2000, 0x1c72, 0x199a, 0x1746, 0x1555, 0x13b1, 0x1249, 0x1111,
+    0x1000, 0xf0f, 0xe39, 0xd79, 0xccd, 0xc31, 0xba3, 0xb21, 0xaab, 0xa3d, 0x9d9, 0x97b, 0x925, 0x8d4, 0x889, 0x842, 0x800,
+    0x7c2, 0x788, 0x750, 0x71c, 0x6eb, 0x6bd, 0x690, 0x666, 0x63e, 0x618, 0x5f4, 0x5d1, 0x5b0, 0x591, 0x572, 0x555, 0x539,
+    0x51f, 0x505, 0x4ec, 0x4d5, 0x4be, 0x4a8, 0x492, 0x47e, 0x46a, 0x457, 0x444, 0x432, 0x421, 0x410, 0x400,
+];
+
+/// A clamped factor (1 to 64) in 16.16, rounded to nearest, ties to even.
+fn to_fixed(x: f32) -> i32 {
+    (f64::from(x.clamp(0.0, 64.0)) * f64::from(FXP_ONE)).round_ties_even() as i32
+}
+
+fn fxp_floor(x: i32) -> i32 {
+    x & !0xFFFF
+}
+
+fn fxp_ceil(x: i32) -> i32 {
+    (x + 0xFFFF) & !0xFFFF
+}
+
+/// `value` without its highest set bit.
+fn remove_msb(value: i32) -> i32 {
+    if value <= 0 {
+        return 0;
+    }
+    value & !(1 << (31 - value.leading_zeros()))
+}
+
+/// One factor ready to have points placed along its edge: the reference
+/// tessellator's TESS_FACTOR_CONTEXT and its point count.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Axis {
+    odd: bool,
+    /// The half factor's fraction (16.16), its points (rounded up),
+    /// the point after which the rounded-down lattice has one point
+    /// fewer, and 1 / the two lattices' segment counts (16.16).
+    fraction: i32,
+    half_points: i32,
+    split: i32,
+    inv_floor: i32,
+    inv_ceil: i32,
+    /// Points along the edge, its two ends included.
+    points: u32,
+}
+
+impl Axis {
+    /// A factor in 16.16 of odd or even parity (ComputeTessFactorContext
+    /// and NumPointsForTessFactor).
+    fn new(factor: i32, odd: bool) -> Axis {
+        let mut half = (factor + 1) / 2;
+        // A factor of 1 tessellated as even is taken for 2.
+        if odd || half == FXP_HALF {
+            half += FXP_HALF;
+        }
+        let (floor, ceil) = (fxp_floor(half), fxp_ceil(half));
+        let half_points = ceil >> 16;
+        // Where the point that the rounded-up count adds comes in: spread
+        // over the edge (the bits of the half count), not always at the
+        // middle.
+        let split = if floor == ceil {
+            half_points + 1
+        } else if odd {
+            if floor == FXP_ONE { 0 } else { (remove_msb((floor >> 16) - 1) << 1) + 1 }
+        } else {
+            (remove_msb(floor >> 16) << 1) + 1
+        };
+        let less = i32::from(odd);
+        let floor_segments = ((floor * 2) >> 16) - less;
+        let ceil_segments = ((ceil * 2) >> 16) - less;
+        let points = if odd { (fxp_ceil(FXP_HALF + (factor + 1) / 2) * 2) >> 16 } else { ((fxp_ceil((factor + 1) / 2) * 2) >> 16) + 1 };
+        Axis {
+            odd,
+            fraction: half - floor,
+            half_points,
+            split,
+            inv_floor: RECIPROCAL[floor_segments.clamp(0, 64) as usize],
+            inv_ceil: RECIPROCAL[ceil_segments.clamp(0, 64) as usize],
+            points: points.max(2) as u32,
+        }
+    }
+
+    /// An inside factor: at least three points (four when odd), so that
+    /// a factor of 1 still leaves room for a ring inside the edges.
+    fn inside(factor: i32, odd: bool) -> Axis {
+        let mut a = Axis::new(factor, odd);
+        a.points = a.points.max(if odd { 4 } else { 3 });
+        a
+    }
+
+    fn segments(&self) -> u32 {
+        self.points - 1
+    }
+
+    /// Point `q`'s place along the edge, 0 to 1 in 16.16
+    /// (PlacePointIn1D): the first half's points blended between their
+    /// places on the rounded-down and the rounded-up lattice, the second
+    /// half mirrored.
+    fn place_fixed(&self, q: u32) -> i32 {
+        let mut point = q as i32;
+        let flip = point >= self.half_points;
+        if flip {
+            point = (self.half_points << 1) - point - i32::from(self.odd);
+        }
+        if point == self.half_points {
+            return FXP_HALF;
+        }
+        let on_floor = if point > self.split { point - 1 } else { point };
+        let floor_at = i64::from(on_floor) * i64::from(self.inv_floor);
+        let ceil_at = i64::from(point) * i64::from(self.inv_ceil);
+        let blended = floor_at * i64::from(FXP_ONE - self.fraction) + ceil_at * i64::from(self.fraction);
+        let at = ((blended + i64::from(FXP_HALF)) >> 16) as i32;
+        if flip { FXP_ONE - at } else { at }
+    }
+
+    fn place(&self, q: u32) -> f32 {
+        self.place_fixed(q) as f32 / FXP_ONE as f32
+    }
+
+    /// The edge's points, 0 to 1.
+    fn edge(&self) -> Vec<f32> {
+        (0..self.points).map(|q| self.place(q)).collect()
+    }
+
+    /// Ring `r`'s side along this axis: points `r` to `segments - r`, as
+    /// fractions of the way between its corners (one point when nothing
+    /// is left between them).
+    fn ring(&self, r: u32) -> Vec<f32> {
+        let n = self.segments();
+        if n <= 2 * r {
+            return vec![0.0];
+        }
+        let (lo, hi) = (self.place(r), self.place(n - r));
+        let count = (n - 2 * r) as f32;
+        (r..=n - r).map(|q| if hi > lo { (self.place(q) - lo) / (hi - lo) } else { (q - r) as f32 / count }).collect()
     }
 }
+
+/// Integer and pow2 partitioning: whole factors.
+fn integer(partitioning: u32) -> bool {
+    !matches!(partitioning, FRACTIONAL_ODD | FRACTIONAL_EVEN)
+}
+
+/// The range a partitioning clamps factors to, at most the hull shader's
+/// declared largest factor `max`.
+fn bounds(partitioning: u32, max: f32) -> (f32, f32) {
+    let (lower, upper): (f32, f32) = match partitioning {
+        FRACTIONAL_EVEN => (2.0, 64.0),
+        FRACTIONAL_ODD => (1.0, 63.0),
+        _ => (1.0, 64.0),
+    };
+    (lower, if max >= lower { upper.min(max) } else { upper })
+}
+
+/// A factor clamped (NaN to the lower bound) and, for integer
+/// partitioning, rounded up.
+fn clamp(f: f32, (lower, upper): (f32, f32), partitioning: u32) -> f32 {
+    let f = f.max(lower).min(upper);
+    if integer(partitioning) { f.ceil() } else { f }
+}
+
+/// A processed factor's parity: a whole factor's own (an inside factor of
+/// 1 is even), else the partitioning's.
+fn odd(f: f32, partitioning: u32, inside: bool) -> bool {
+    if integer(partitioning) { (f as i32) & 1 == 1 && !(inside && f == 1.0) } else { partitioning == FRACTIONAL_ODD }
+}
+
+/// An edge's factor as the tessellator takes it.
+fn edge_axis(factor: f32, partitioning: u32, max: f32) -> Axis {
+    let f = clamp(factor, bounds(partitioning, max), partitioning);
+    Axis::new(to_fixed(f), odd(f, partitioning, false))
+}
+
+/// A patch's factors as the tessellator takes them.
+struct Processed {
+    edges: [Axis; 4],
+    inside: [Axis; 2],
+    /// Every factor is 1 (whole or odd partitioning): the patch as it is.
+    minimum: bool,
+}
+
+/// A triangle's (`edges` 3) or a quad's (4) factors, as
+/// TriProcessTessFactors and QuadProcessTessFactors do.
+fn process(partitioning: u32, factors: &Factors, edges: usize, max: f32) -> Processed {
+    let range = bounds(partitioning, max);
+    let insides = if edges == 3 { 1 } else { 2 };
+    let e: [f32; 4] = core::array::from_fn(|k| if k < edges { clamp(factors.edges[k], range, partitioning) } else { 1.0 });
+    let mut inside_range = range;
+    if partitioning == FRACTIONAL_ODD {
+        // A factor above 1 forces the inside ones above 1 too: there is
+        // a ring (a picture frame) inside the edges.
+        let above = |f: &f32| *f > 1.0 + EPSILON / 2.0;
+        if e[..edges].iter().any(above) || (edges == 4 && factors.inside.iter().any(above)) {
+            inside_range.0 = 1.0 + EPSILON;
+        }
+    }
+    let i: [f32; 2] = core::array::from_fn(|k| if k < insides { clamp(factors.inside[k], inside_range, partitioning) } else { 1.0 });
+    let (fixed_e, fixed_i) = (e.map(to_fixed), i.map(to_fixed));
+    let minimum = (integer(partitioning) || partitioning == FRACTIONAL_ODD)
+        && fixed_e[..edges].iter().all(|&f| f == FXP_ONE)
+        && fixed_i[..insides].iter().all(|&f| f == FXP_ONE);
+    Processed {
+        edges: core::array::from_fn(|k| Axis::new(fixed_e[k], odd(e[k], partitioning, false))),
+        inside: core::array::from_fn(|k| Axis::inside(fixed_i[k], odd(i[k], partitioning, true))),
+        minimum,
+    }
+}
+
+/// An edge factor as a segment count for `partitioning` (at most the
+/// hull shader's declared largest factor `max`): whole segments for
+/// integer and pow2, the next odd or even count for the fractional modes.
+pub fn segments(factor: f32, partitioning: u32, max: f32) -> u32 {
+    edge_axis(factor, partitioning, max).segments()
+}
+
+/// Where the points of an edge of `factor` sit along it, 0 to 1.
+pub fn edge_points(factor: f32, partitioning: u32, max: f32) -> Vec<f32> {
+    edge_axis(factor, partitioning, max).edge()
+}
+
+// ── Patches ──────────────────────────────────────────────────────────
 
 /// Tessellate a patch of `domain`; a patch with an edge factor of 0 or
 /// less (or NaN) is culled: nothing comes out.
@@ -83,8 +305,8 @@ pub fn tessellate(domain: u32, partitioning: u32, output: u32, factors: &Factors
     let mut t = Tessellation::default();
     match domain {
         ISOLINE => isolines(&mut t, factors, partitioning, max),
-        TRIANGLE => triangle(&mut t, factors, partitioning, max),
-        _ => quad(&mut t, factors, partitioning, max),
+        TRIANGLE => triangle(&mut t, &process(partitioning, factors, 3, max)),
+        _ => quad(&mut t, &process(partitioning, factors, 4, max)),
     }
     if domain != ISOLINE {
         orient(&mut t, domain, output == OUTPUT_TRIANGLE_CCW);
@@ -107,34 +329,38 @@ pub fn tessellate(domain: u32, partitioning: u32, output: u32, factors: &Factors
     t
 }
 
+fn lerp(a: [f32; 3], b: [f32; 3], s: f32) -> [f32; 3] {
+    core::array::from_fn(|c| a[c] + (b[c] - a[c]) * s)
+}
+
 impl Tessellation {
     fn point(&mut self, p: [f32; 3]) -> u32 {
         self.points.push(p);
         (self.points.len() - 1) as u32
     }
 
-    /// A side from `a` to `b` in `n` segments (one point when `n` is 0).
-    fn side(&mut self, a: [f32; 3], b: [f32; 3], n: u32) -> Vec<u32> {
-        if n == 0 {
-            return vec![self.point(a)];
-        }
-        (0..=n)
-            .map(|i| {
-                let s = i as f32 / n as f32;
-                self.point(core::array::from_fn(|c| a[c] + (b[c] - a[c]) * s))
-            })
-            .collect()
+    /// A side from `a` to `b`, its points `along` the way (0 to 1).
+    fn side(&mut self, a: [f32; 3], b: [f32; 3], along: &[f32]) -> Vec<u32> {
+        along.iter().map(|&s| self.point(lerp(a, b, s))).collect()
     }
 
     /// Triangles between an outer side and the inner side within it, both
-    /// running the same way from corner to corner.
+    /// running the same way from corner to corner: along the outer side,
+    /// whichever side's next point comes first is the next triangle's
+    /// third corner.
     fn stitch(&mut self, outer: &[u32], inner: &[u32]) {
+        let start = self.points[outer[0] as usize];
+        let d: [f32; 3] = core::array::from_fn(|c| self.points[outer[outer.len() - 1] as usize][c] - start[c]);
+        let length = d.iter().map(|x| x * x).sum::<f32>();
+        let along = |t: &Tessellation, i: u32| -> f32 {
+            let p = t.points[i as usize];
+            (0..3).map(|c| (p[c] - start[c]) * d[c]).sum::<f32>() / length
+        };
         let (a, b) = (outer.len() - 1, inner.len() - 1);
         let (mut i, mut j) = (0, 0);
         while i < a || j < b {
-            // Advance along whichever side's next point comes first.
-            let outer_next = if i < a { (i + 1) as f32 / a as f32 } else { f32::INFINITY };
-            let inner_next = if j < b { (j + 1) as f32 / b as f32 } else { f32::INFINITY };
+            let outer_next = if i < a { along(self, outer[i + 1]) } else { f32::INFINITY };
+            let inner_next = if j < b { along(self, inner[j + 1]) } else { f32::INFINITY };
             if outer_next <= inner_next {
                 self.primitives.push(vec![outer[i], outer[i + 1], inner[j]]);
                 i += 1;
@@ -146,25 +372,28 @@ impl Tessellation {
     }
 }
 
-/// Rings stitched together: `ring(r)` gives ring r's corners and its
-/// sides' segment counts (ring 0 the outer one), down to the first ring
-/// whose sides are at most one segment; `fill` closes that innermost
-/// ring.
-fn rings(t: &mut Tessellation, corners: usize, ring: impl Fn(u32) -> (Vec<[f32; 3]>, Vec<u32>), fill: impl Fn(&mut Tessellation, &[Vec<u32>], &[u32])) {
-    let side_lists = |t: &mut Tessellation, r: u32| -> (Vec<Vec<u32>>, Vec<u32>) {
-        let (points, counts) = ring(r);
-        let sides = (0..corners).map(|k| t.side(points[k], points[(k + 1) % corners], counts[k])).collect();
-        (sides, counts)
+/// A ring's corners and, per side, its points along the way between two
+/// corners.
+type Ring = (Vec<[f32; 3]>, Vec<Vec<f32>>);
+
+/// Rings stitched together: `ring(r)` gives ring r (ring 0 the outer
+/// one), down to the first ring whose sides are at most one segment;
+/// `fill` closes that innermost ring r.
+fn rings(t: &mut Tessellation, corners: usize, ring: impl Fn(u32) -> Ring, fill: impl Fn(&mut Tessellation, u32, &[Vec<u32>])) {
+    let sides = |t: &mut Tessellation, r: u32| -> (Vec<Vec<u32>>, usize) {
+        let (points, along) = ring(r);
+        let sides = (0..corners).map(|k| t.side(points[k], points[(k + 1) % corners], &along[k])).collect();
+        (sides, along.iter().map(|a| a.len() - 1).min().unwrap_or(0))
     };
-    let (mut outer, _) = side_lists(t, 0);
+    let (mut outer, _) = sides(t, 0);
     let mut r = 1;
     loop {
-        let (inner, counts) = side_lists(t, r);
+        let (inner, fewest) = sides(t, r);
         for k in 0..corners {
             t.stitch(&outer[k], &inner[k]);
         }
-        if counts.iter().copied().min().unwrap_or(0) <= 1 {
-            fill(t, &inner, &counts);
+        if fewest <= 1 {
+            fill(t, r, &inner);
             break;
         }
         outer = inner;
@@ -172,71 +401,69 @@ fn rings(t: &mut Tessellation, corners: usize, ring: impl Fn(u32) -> (Vec<[f32; 
     }
 }
 
-fn triangle(t: &mut Tessellation, factors: &Factors, partitioning: u32, max: f32) {
-    let e = factors.edges.map(|f| segments(f, partitioning, max));
-    let n = segments(factors.inside[0], partitioning, max);
+fn triangle(t: &mut Tessellation, p: &Processed) {
     let (a, b, c) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
-    if n == 1 && e[..3].iter().all(|&x| x == 1) {
+    if p.minimum {
         let (i, j, k) = (t.point(a), t.point(b), t.point(c));
         t.primitives.push(vec![i, j, k]);
         return;
     }
-    let ring = |r: u32| -> (Vec<[f32; 3]>, Vec<u32>) {
+    let inside = p.inside[0];
+    let ring = |r: u32| -> Ring {
         if r == 0 {
             // Sides a-b (w = 0), b-c (u = 0), c-a (v = 0).
-            return (vec![a, b, c], vec![e[2], e[0], e[1]]);
+            return (vec![a, b, c], vec![p.edges[2].edge(), p.edges[0].edge(), p.edges[1].edge()]);
         }
-        let count = n.saturating_sub(2 * r);
-        // Corners inset so that a side of `count` segments keeps the
-        // inside factor's spacing; the centre once nothing is left.
-        let s = (2.0 * r as f32 / (3.0 * n as f32)).min(1.0 / 3.0);
-        let s = if count == 0 { 1.0 / 3.0 } else { s };
+        // The corners two thirds of the inside factor's point r in: the
+        // ring's sides keep that factor's spacing (the centre once
+        // nothing is left).
+        let at = inside.place_fixed(r.min(inside.segments() / 2));
+        let s = ((i64::from(at) * i64::from(FXP_TWO_THIRDS) + i64::from(FXP_HALF)) >> 16) as f32 / FXP_ONE as f32;
         let corner = |i: usize| -> [f32; 3] { core::array::from_fn(|k| if k == i { 1.0 - 2.0 * s } else { s }) };
-        (vec![corner(0), corner(1), corner(2)], vec![count; 3])
+        let side = inside.ring(r);
+        (vec![corner(0), corner(1), corner(2)], vec![side.clone(), side.clone(), side])
     };
-    rings(t, 3, ring, |t, inner, counts| {
-        if counts[0] == 1 {
+    rings(t, 3, ring, |t, _, inner| {
+        if inner[0].len() == 2 {
             t.primitives.push(vec![inner[0][0], inner[1][0], inner[2][0]]);
         }
     });
 }
 
-fn quad(t: &mut Tessellation, factors: &Factors, partitioning: u32, max: f32) {
-    let e = factors.edges.map(|f| segments(f, partitioning, max));
-    let (nu, nv) = (segments(factors.inside[0], partitioning, max), segments(factors.inside[1], partitioning, max));
-    if nu == 1 && nv == 1 && e.iter().all(|&x| x == 1) {
-        let p: Vec<u32> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]].iter().map(|&q| t.point(q)).collect();
-        t.primitives.push(vec![p[0], p[1], p[2]]);
-        t.primitives.push(vec![p[0], p[2], p[3]]);
+fn quad(t: &mut Tessellation, p: &Processed) {
+    if p.minimum {
+        let q: Vec<u32> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]].iter().map(|&q| t.point(q)).collect();
+        t.primitives.push(vec![q[0], q[1], q[2]]);
+        t.primitives.push(vec![q[0], q[2], q[3]]);
         return;
     }
-    let ring = |r: u32| -> (Vec<[f32; 3]>, Vec<u32>) {
+    let (iu, iv) = (p.inside[0], p.inside[1]);
+    let ring = |r: u32| -> Ring {
+        let e = &p.edges;
         if r == 0 {
             // Sides v = 0, u = 1, v = 1, u = 0.
-            return (vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]], vec![e[1], e[2], e[3], e[0]]);
+            let corners = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
+            return (corners, vec![e[1].edge(), e[2].edge(), e[3].edge(), e[0].edge()]);
         }
-        let (cu, cv) = (nu.saturating_sub(2 * r), nv.saturating_sub(2 * r));
-        let du = if cu == 0 { 0.5 } else { (r as f32 / nu as f32).min(0.5) };
-        let dv = if cv == 0 { 0.5 } else { (r as f32 / nv as f32).min(0.5) };
-        (vec![[du, dv, 0.0], [1.0 - du, dv, 0.0], [1.0 - du, 1.0 - dv, 0.0], [du, 1.0 - dv, 0.0]], vec![cu, cv, cu, cv])
+        let du = iu.place(r.min(iu.segments() / 2));
+        let dv = iv.place(r.min(iv.segments() / 2));
+        let (su, sv) = (iu.ring(r), iv.ring(r));
+        (vec![[du, dv, 0.0], [1.0 - du, dv, 0.0], [1.0 - du, 1.0 - dv, 0.0], [du, 1.0 - dv, 0.0]], vec![su.clone(), sv.clone(), su, sv])
     };
-    rings(t, 4, ring, |t, inner, counts| {
-        let (cu, cv) = (counts[0], counts[1]);
-        if cu == 0 || cv == 0 {
+    rings(t, 4, ring, |t, r, _| {
+        let (nu, nv) = (iu.segments(), iv.segments());
+        if nu <= 2 * r || nv <= 2 * r {
             return;
         }
         // A strip one cell thick: a grid of quads across it.
-        let corner = |k: usize| t.points[inner[k][0] as usize];
-        let (p00, p11) = (corner(0), corner(2));
-        for y in 0..cv {
-            for x in 0..cu {
-                let at = |x: u32, y: u32| -> [f32; 3] {
-                    [p00[0] + (p11[0] - p00[0]) * x as f32 / cu as f32, p00[1] + (p11[1] - p00[1]) * y as f32 / cv as f32, 0.0]
-                };
-                let a = t.point(at(x, y));
-                let b = t.point(at(x + 1, y));
-                let c = t.point(at(x + 1, y + 1));
-                let d = t.point(at(x, y + 1));
+        let us: Vec<f32> = (r..=nu - r).map(|q| iu.place(q)).collect();
+        let vs: Vec<f32> = (r..=nv - r).map(|q| iv.place(q)).collect();
+        for y in 0..vs.len() - 1 {
+            for x in 0..us.len() - 1 {
+                let a = t.point([us[x], vs[y], 0.0]);
+                let b = t.point([us[x + 1], vs[y], 0.0]);
+                let c = t.point([us[x + 1], vs[y + 1], 0.0]);
+                let d = t.point([us[x], vs[y + 1], 0.0]);
                 t.primitives.push(vec![a, b, c]);
                 t.primitives.push(vec![a, c, d]);
             }
@@ -245,16 +472,17 @@ fn quad(t: &mut Tessellation, factors: &Factors, partitioning: u32, max: f32) {
 }
 
 fn isolines(t: &mut Tessellation, factors: &Factors, partitioning: u32, max: f32) {
-    // Detail by the partitioning, density always in whole lines.
-    let detail = segments(factors.edges[0], partitioning, max);
-    let density = segments(factors.edges[1], INTEGER, max);
-    for line in 0..density {
-        let v = line as f32 / density as f32;
+    // Detail by the partitioning, density always in whole lines (the
+    // last line, at v = 1, is not drawn).
+    let detail = edge_axis(factors.edges[0], partitioning, max).edge();
+    let density = edge_axis(factors.edges[1], INTEGER, max);
+    for line in 0..density.segments() {
+        let v = density.place(line);
         let first = t.points.len() as u32;
-        for i in 0..=detail {
-            t.point([i as f32 / detail as f32, v, 0.0]);
+        for &u in &detail {
+            t.point([u, v, 0.0]);
         }
-        for i in 0..detail {
+        for i in 0..detail.len() as u32 - 1 {
             t.primitives.push(vec![first + i, first + i + 1]);
         }
     }
