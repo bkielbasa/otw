@@ -75,6 +75,10 @@ enum Object {
     Blob { data: u32, size: u32 },
     /// The IDXGIResource side of the buffer or texture object `resource`.
     DxgiResource { resource: u32 },
+    /// The IDXGIKeyedMutex of the texture object `resource`.
+    KeyedMutex { resource: u32 },
+    /// The ID3D10Multithread of `device`, and whether it is protected.
+    Multithread { device: u32, protected: bool },
 }
 
 impl Object {
@@ -97,6 +101,8 @@ impl Object {
             Object::ClassLinkage => Kind::ClassLinkage,
             Object::Blob { .. } => Kind::Blob,
             Object::DxgiResource { .. } => Kind::DxgiResource,
+            Object::KeyedMutex { .. } => Kind::KeyedMutex,
+            Object::Multithread { .. } => Kind::Multithread,
         }
     }
 }
@@ -130,6 +136,9 @@ pub struct State {
     bound: HashMap<u32, Bound>,
     /// Guest memory handed out by Map, per (resource, subresource).
     mapped: HashMap<(u32, u32), (u32, u32)>,
+    /// NT handles IDXGIResource1::CreateSharedHandle gave out (kernel
+    /// event objects, so CloseHandle works), and their resources' objects.
+    nt_shared: HashMap<u32, u32>,
     factory: Option<u32>,
     adapter: Option<u32>,
     output: Option<u32>,
@@ -678,6 +687,22 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
             give(ctx, memory, out, dxgi);
             return S_OK;
         }
+        // The device's lock for calls from several threads (Firefox turns
+        // it on for its compositor and decoder devices, #192): one object
+        // per device, kept with it.
+        Object::Device { .. } if is(com::ID3D10MULTITHREAD) => {
+            let found = ctx.shared.borrow().d3d11.objects.iter().find(|(_, (o, _))| matches!(o, Object::Multithread { device, .. } if *device == this)).map(|(va, _)| *va);
+            let lock = match found {
+                Some(lock) => {
+                    add_ref(ctx, lock);
+                    lock
+                }
+                None => new_object(ctx, memory, Object::Multithread { device: this, protected: false }),
+            };
+            put_ptr(memory, out, lock);
+            return S_OK;
+        }
+        Object::Multithread { device, .. } => return query(ctx, memory, device, iid_at, out),
         Object::DxgiDevice { device } if is(com::ID3D11DEVICE) => {
             give(ctx, memory, out, device);
             return S_OK;
@@ -685,13 +710,22 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
         // A buffer's or texture's DXGI side (ANGLE asks its offscreen
         // texture for it, for the share handle): an object of its own,
         // which answers for the resource's other interfaces.
-        Object::Resource { .. } if is(com::IDXGIRESOURCE) || is(com::IDXGIOBJECT) || is(com::IDXGIDEVICESUBOBJECT) => {
+        Object::Resource { .. } if is(com::IDXGIRESOURCE) || is(com::IDXGIRESOURCE1) || is(com::IDXGIOBJECT) || is(com::IDXGIDEVICESUBOBJECT) => {
             add_ref(ctx, this);
             let side = new_object(ctx, memory, Object::DxgiResource { resource: this });
             put_ptr(memory, out, side);
             return S_OK;
         }
-        Object::DxgiResource { resource } => return query(ctx, memory, resource, iid_at, out),
+        // A texture made with D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX has a
+        // lock (Firefox's compositor makes its shared textures so and
+        // takes the lock without checking, #192).
+        Object::Resource { kind, ref desc, .. } if is(com::IDXGIKEYEDMUTEX) && misc_flags(kind, desc) & MISC_SHARED_KEYEDMUTEX != 0 => {
+            add_ref(ctx, this);
+            let lock = new_object(ctx, memory, Object::KeyedMutex { resource: this });
+            put_ptr(memory, out, lock);
+            return S_OK;
+        }
+        Object::DxgiResource { resource } | Object::KeyedMutex { resource } => return query(ctx, memory, resource, iid_at, out),
         _ => {}
     }
     if trace() {
@@ -723,7 +757,7 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                     shared.heap.free(data);
                 }
             }
-            Object::DxgiResource { resource } => {
+            Object::DxgiResource { resource } | Object::KeyedMutex { resource } => {
                 let resource = *resource;
                 state.objects.remove(&this);
                 drop(shared);
@@ -761,10 +795,70 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
             _ => 0,
         },
         Kind::DxgiResource => dxgi_resource(ctx, memory, method, this, a),
+        Kind::KeyedMutex => keyed_mutex(ctx, memory, method, a),
+        Kind::Multithread => multithread(ctx, method, this, a),
         Kind::Factory | Kind::Adapter | Kind::Output | Kind::DxgiDevice | Kind::SwapChain => dxgi(ctx, memory, kind, method, this, a),
         Kind::Device => device(ctx, memory, method, this, a),
         Kind::Context => context(ctx, memory, method, this, a),
         _ => child(ctx, memory, method, this, a),
+    }
+}
+
+/// D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX
+const MISC_SHARED_KEYEDMUTEX: u32 = 0x100;
+
+/// A buffer's or texture's MiscFlags, from its description as given.
+fn misc_flags(kind: Kind, desc: &[u8]) -> u32 {
+    let at = match kind {
+        Kind::Buffer => 16,
+        Kind::Texture1D => 28,
+        Kind::Texture2D => 40,
+        Kind::Texture3D => 32,
+        _ => return 0,
+    };
+    if desc.len() < at + 4 {
+        return 0;
+    }
+    le32(desc, at)
+}
+
+/// IDXGIKeyedMutex's methods. Every device draws at once, on the thread
+/// that calls it, and one process's devices share their resources, so the
+/// lock is always free: AcquireSync gets it whatever key it is given.
+fn keyed_mutex(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &[u64]) -> u64 {
+    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    match method {
+        // (iid, &object): the device, as IDXGIDevice or ID3D11Device.
+        "GetDevice" | "GetParent" => {
+            let device = ctx.shared.borrow().d3d11.objects.iter().find(|(_, (o, _))| matches!(o, Object::Device { .. })).map(|(va, _)| *va);
+            match device {
+                Some(device) => query(ctx, memory, device, p(1), p(2)),
+                None => {
+                    put_ptr(memory, p(2), 0);
+                    E_NOINTERFACE
+                }
+            }
+        }
+        "AcquireSync" | "ReleaseSync" => S_OK,
+        _ => E_NOTIMPL,
+    }
+}
+
+/// ID3D10Multithread's methods. A device's calls run one at a time
+/// already (the subsystem takes one call at a time), so Enter and Leave
+/// have nothing to do; the flag is kept for what it is asked.
+fn multithread(ctx: &ApiContext, method: &str, this: u32, a: &[u64]) -> u64 {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some((Object::Multithread { protected, .. }, _)) = shared.d3d11.objects.get_mut(&this) else { return 0 };
+    match method {
+        // (BOOL): the flag as it was.
+        "SetMultithreadProtected" => {
+            let was = *protected;
+            *protected = a.get(1).copied().unwrap_or(0) as u32 != 0;
+            u64::from(was)
+        }
+        "GetMultithreadProtected" => u64::from(*protected),
+        _ => 0,
     }
 }
 
@@ -798,6 +892,18 @@ fn dxgi_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, t
         "SetEvictionPriority" => S_OK,
         "GetEvictionPriority" => {
             let _ = memory.write_u32(p(1), 0x5000_0000);
+            S_OK
+        }
+        // (security attributes, access, name, &handle): an NT handle the
+        // program closes with CloseHandle; OpenSharedResource1 takes it.
+        "CreateSharedHandle" => {
+            if p(4) == 0 {
+                return E_INVALIDARG;
+            }
+            let pid = ctx.shared.borrow().pid;
+            let handle = crate::win32::kobj::with(|k| k.create(pid, crate::win32::kobj::Object::Event { manual: true, signaled: false }));
+            ctx.shared.borrow_mut().d3d11.nt_shared.insert(handle, resource);
+            put_ptr(memory, p(4), handle);
             S_OK
         }
         _ => E_NOTIMPL,
@@ -1318,6 +1424,32 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
         // (handle, iid, &resource): a handle from GetSharedHandle is the
         // resource's object.
         "OpenSharedResource" if matches!(object(ctx, p(1)), Some(Object::Resource { .. })) => query(ctx, memory, p(1), p(2), p(3)),
+        // (NT handle, iid, &resource): a handle from CreateSharedHandle
+        // names the resource's object (Firefox's texture sharing check
+        // opens its test texture so, #192).
+        "OpenSharedResource1" => {
+            let resource = ctx.shared.borrow().d3d11.nt_shared.get(&p(1)).copied();
+            match resource {
+                Some(resource) if object(ctx, resource).is_some() => query(ctx, memory, resource, p(2), p(3)),
+                _ => {
+                    put_ptr(memory, p(3), 0);
+                    E_INVALIDARG
+                }
+            }
+        }
+        // ID3D11DeviceContext1 and the newer states are not there.
+        "GetImmediateContext1" => {
+            put_ptr(memory, p(1), 0);
+            S_OK
+        }
+        "CreateDeferredContext1" | "CreateBlendState1" | "CreateRasterizerState1" => {
+            put_ptr(memory, p(2), 0);
+            E_NOTIMPL
+        }
+        "CreateDeviceContextState" | "OpenSharedResourceByName" => {
+            put_ptr(memory, p(if method == "OpenSharedResourceByName" { 4 } else { 6 }), 0);
+            E_NOTIMPL
+        }
         "CreateCounter" | "CreateDeferredContext" | "OpenSharedResource" => {
             let out = match method {
                 "CreateCounter" | "CreateDeferredContext" => p(2),
@@ -2663,6 +2795,101 @@ mod tests {
         assert!(object(&ctx, side).is_none());
         let refs = ctx.shared.borrow().d3d11.objects.get(&texture).map(|(_, r)| *r);
         assert_eq!(refs, Some(3));
+    }
+
+    #[test]
+    fn a_texture_shared_with_a_keyed_mutex_has_one_that_is_always_free() {
+        // Firefox's compositor checks texture sharing with a
+        // D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX texture and uses its
+        // IDXGIKeyedMutex without checking the QueryInterface (#192).
+        let (ctx, mut m) = x64();
+        let (device, _) = create_device(&ctx, &mut m, 0);
+        // D3D11Checks' texture: D3D11_TEXTURE2D_DESC field by field, 32x32
+        // B8G8R8A8, render target and shader resource, MiscFlags
+        // SHARED_NTHANDLE | SHARED_KEYEDMUTEX.
+        let create = |m: &mut Sparse, misc: u32| {
+            let fields = [32u32, 32, 1, 1, format::B8G8R8A8_UNORM, 1, 0, 0, 0x28, 0, misc];
+            let bytes: Vec<u8> = fields.iter().flat_map(|f| f.to_le_bytes()).collect();
+            let _ = m.write_bytes(0x8000, &bytes);
+            let hr = call(&ctx, m, "D3D_Device_CreateTexture2D", &[u64::from(device), 0x8000, 0, 0x8100]).unwrap().wide.unwrap();
+            assert_eq!(hr, S_OK);
+            get_ptr(m, 0x8100)
+        };
+        let texture = create(&mut m, 0x800 | MISC_SHARED_KEYEDMUTEX);
+        let (hr, lock) = qi(&ctx, &mut m, texture, com::IDXGIKEYEDMUTEX);
+        assert_eq!(hr, S_OK);
+        assert!(matches!(object(&ctx, lock), Some(Object::KeyedMutex { resource }) if resource == texture));
+        let method = |name: &str| format!("{}{name}", com::prefix(Kind::KeyedMutex));
+        let value = |m: &mut Sparse, name: &str, args: &[u64]| call(&ctx, m, &method(name), args).unwrap().wide.unwrap();
+        // Acquired with any key, at once, and released.
+        assert_eq!(value(&mut m, "AcquireSync", &[u64::from(lock), 0, 10_000]), S_OK);
+        assert_eq!(value(&mut m, "ReleaseSync", &[u64::from(lock), 1]), S_OK);
+        assert_eq!(value(&mut m, "AcquireSync", &[u64::from(lock), 1, 0]), S_OK);
+        // Its device, and the texture back from it.
+        let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D11DEVICE));
+        assert_eq!(value(&mut m, "GetDevice", &[u64::from(lock), 0x9000, 0x9400]), S_OK);
+        assert_eq!(get_ptr(&mut m, 0x9400), device);
+        let (hr, back) = qi(&ctx, &mut m, lock, com::ID3D11TEXTURE2D);
+        assert_eq!((hr, back), (S_OK, texture));
+        assert_eq!(value(&mut m, "Release", &[u64::from(lock)]), 0);
+        assert!(object(&ctx, lock).is_none());
+
+        // A texture made without the flag has no lock.
+        let plain = create(&mut m, 0x2); // SHARED
+        assert_eq!(qi(&ctx, &mut m, plain, com::IDXGIKEYEDMUTEX), (E_NOINTERFACE, 0));
+    }
+
+    #[test]
+    fn a_device_has_a_multithread_lock_that_keeps_its_flag() {
+        // Firefox asks its devices for ID3D10Multithread and protects
+        // them (#192).
+        let (ctx, mut m) = x64();
+        let (device, _) = create_device(&ctx, &mut m, 0);
+        let ask = |m: &mut Sparse| {
+            let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D10MULTITHREAD));
+            let hr = call(&ctx, m, "D3D_Device_QueryInterface", &[u64::from(device), 0x9000, 0x9100]).unwrap().wide.unwrap();
+            (hr, get_ptr(m, 0x9100))
+        };
+        let (hr, lock) = ask(&mut m);
+        assert_eq!(hr, S_OK);
+        assert!(matches!(object(&ctx, lock), Some(Object::Multithread { device: d, .. }) if d == device));
+        let method = |name: &str| format!("{}{name}", com::prefix(Kind::Multithread));
+        let value = |m: &mut Sparse, name: &str, args: &[u64]| call(&ctx, m, &method(name), args).unwrap().wide.unwrap();
+        assert_eq!(value(&mut m, "SetMultithreadProtected", &[u64::from(lock), 1]), 0, "was off");
+        assert_eq!(value(&mut m, "GetMultithreadProtected", &[u64::from(lock)]), 1);
+        value(&mut m, "Enter", &[u64::from(lock)]);
+        value(&mut m, "Leave", &[u64::from(lock)]);
+        // The same lock again, and the device back from it.
+        assert_eq!(ask(&mut m), (S_OK, lock));
+        let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D11DEVICE));
+        let hr = call(&ctx, &mut m, "D3D_Multithread_QueryInterface", &[u64::from(lock), 0x9000, 0x9200]).unwrap().wide.unwrap();
+        assert_eq!((hr, get_ptr(&mut m, 0x9200)), (S_OK, device));
+    }
+
+    #[test]
+    fn a_shared_handle_opens_the_texture_on_device1() {
+        // D3D11Checks::DoesTextureSharingWork: IDXGIResource1's
+        // CreateSharedHandle, then ID3D11Device1::OpenSharedResource1
+        // (#192).
+        let (ctx, mut m) = x64();
+        let (device, _) = create_device(&ctx, &mut m, 0);
+        let texture = new_object(&ctx, &mut m, Object::Resource { kind: Kind::Texture2D, id: 7, desc: vec![0; 44] });
+        let (hr, side) = qi(&ctx, &mut m, texture, com::IDXGIRESOURCE1);
+        assert_eq!(hr, S_OK);
+        let side_call = |m: &mut Sparse, name: &str, args: &[u64]| call(&ctx, m, &format!("{}{name}", com::prefix(Kind::DxgiResource)), args).unwrap().wide.unwrap();
+        assert_eq!(side_call(&mut m, "CreateSharedHandle", &[u64::from(side), 0, 0x8000_0000 | 1, 0, 0x9200]), S_OK);
+        let handle = get_ptr(&mut m, 0x9200);
+        assert_ne!(handle, 0);
+        // The device answers as ID3D11Device1, itself.
+        let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D11DEVICE1));
+        let hr = call(&ctx, &mut m, "D3D_Device_QueryInterface", &[u64::from(device), 0x9000, 0x9300]).unwrap().wide.unwrap();
+        assert_eq!((hr, get_ptr(&mut m, 0x9300)), (S_OK, device));
+        let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D11RESOURCE));
+        let hr = call(&ctx, &mut m, "D3D_Device_OpenSharedResource1", &[u64::from(device), u64::from(handle), 0x9000, 0x9400]).unwrap().wide.unwrap();
+        assert_eq!((hr, get_ptr(&mut m, 0x9400)), (S_OK, texture));
+        // A handle it did not give out opens nothing.
+        let hr = call(&ctx, &mut m, "D3D_Device_OpenSharedResource1", &[u64::from(device), 0x1234, 0x9000, 0x9400]).unwrap().wide.unwrap();
+        assert_eq!((hr, get_ptr(&mut m, 0x9400)), (E_INVALIDARG, 0));
     }
 
     #[test]

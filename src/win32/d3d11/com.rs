@@ -41,9 +41,14 @@ pub enum Kind {
     Blob,
     /// IDXGIResource: the DXGI side of a buffer or texture.
     DxgiResource,
+    /// IDXGIKeyedMutex: the lock of a texture shared with
+    /// D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX.
+    KeyedMutex,
+    /// ID3D10Multithread: a device's lock for calls from several threads.
+    Multithread,
 }
 
-pub const KINDS: [Kind; 30] = [
+pub const KINDS: [Kind; 32] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -74,6 +79,8 @@ pub const KINDS: [Kind; 30] = [
     Kind::ClassLinkage,
     Kind::Blob,
     Kind::DxgiResource,
+    Kind::KeyedMutex,
+    Kind::Multithread,
 ];
 
 pub const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
@@ -201,6 +208,14 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
             "GetImmediateContext",
             "SetExceptionMode",
             "GetExceptionMode",
+            // ID3D11Device1
+            "GetImmediateContext1",
+            "CreateDeferredContext1",
+            "CreateBlendState1",
+            "CreateRasterizerState1",
+            "CreateDeviceContextState",
+            "OpenSharedResource1",
+            "OpenSharedResourceByName",
         ],
         Kind::Context => join(&[
             &CHILD,
@@ -327,8 +342,16 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         Kind::Blob => vec!["GetBufferPointer", "GetBufferSize"],
         // IDXGIObject, IDXGIDeviceSubObject, IDXGIResource
         Kind::DxgiResource => {
-            join(&[&OBJECT, &["GetDevice", "GetSharedHandle", "GetUsage", "SetEvictionPriority", "GetEvictionPriority"]])
+            join(&[
+                &OBJECT,
+                &["GetDevice", "GetSharedHandle", "GetUsage", "SetEvictionPriority", "GetEvictionPriority"],
+                // IDXGIResource1
+                &["GetSubresourceSurface", "CreateSharedHandle"],
+            ])
         }
+        // IDXGIObject, IDXGIDeviceSubObject, IDXGIKeyedMutex
+        Kind::KeyedMutex => join(&[&OBJECT, &["GetDevice", "AcquireSync", "ReleaseSync"]]),
+        Kind::Multithread => vec!["Enter", "Leave", "SetMultithreadProtected", "GetMultithreadProtected"],
         Kind::InputLayout
         | Kind::VertexShader
         | Kind::PixelShader
@@ -350,7 +373,20 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         "SetPrivateDataInterface" | "GetParent" => 2,
         // IDXGIDeviceSubObject::GetDevice(riid, ppv); ID3D11DeviceChild's
         // takes the device pointer only.
-        "GetDevice" => if matches!(kind, Kind::SwapChain | Kind::DxgiResource) { 2 } else { 1 },
+        "GetDevice" => if matches!(kind, Kind::SwapChain | Kind::DxgiResource | Kind::KeyedMutex) { 2 } else { 1 },
+        // IDXGIKeyedMutex: (UINT64 key, milliseconds) and (UINT64 key); a
+        // UINT64 is two slots.
+        "AcquireSync" => 3,
+        "ReleaseSync" => 2,
+        // IDXGIResource1, ID3D11Device1
+        "GetSubresourceSurface" | "CreateDeferredContext1" | "CreateBlendState1" | "CreateRasterizerState1" => 2,
+        "CreateSharedHandle" | "OpenSharedResourceByName" => 4,
+        "GetImmediateContext1" => 1,
+        "CreateDeviceContextState" => 7,
+        "OpenSharedResource1" => 3,
+        // ID3D10Multithread
+        "Enter" | "Leave" | "GetMultithreadProtected" => 0,
+        "SetMultithreadProtected" => 1,
         // IDXGIResource's (&priority); ID3D11Resource's returns it.
         "GetEvictionPriority" if kind == Kind::DxgiResource => 1,
         "GetSharedHandle" | "GetUsage" => 1,
@@ -446,6 +482,10 @@ pub const ID3D10BLOB: &str = "8ba5fb08-5195-40e2-ac58-0d989c3a0102";
 pub const ID3D11TEXTURE2D: &str = "6f15aaf2-d208-4e89-9ab4-489535d34f9c";
 pub const IDXGIDEVICESUBOBJECT: &str = "3d3e0379-f9de-4d58-bb6c-18d62992f1a6";
 pub const IDXGIRESOURCE: &str = "035f3ab4-482e-4e50-b41f-8a7f8bd8960b";
+pub const IDXGIRESOURCE1: &str = "30961379-4609-4a41-998e-54fe567ee0c1";
+pub const ID3D11DEVICE1: &str = "a04bfb29-08ef-43d6-a49c-a9bdbdcbe686";
+pub const IDXGIKEYEDMUTEX: &str = "9d8e1289-d7b3-465f-8126-250e349af85d";
+pub const ID3D10MULTITHREAD: &str = "9b7e4e00-342c-4106-a19f-4f2704f689f0";
 
 /// The interfaces an object answers QueryInterface for with itself.
 pub fn interfaces(kind: Kind) -> &'static [&'static str] {
@@ -453,7 +493,7 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Factory => &[IDXGIOBJECT, IDXGIFACTORY, IDXGIFACTORY1, IDXGIFACTORY2],
         Kind::Adapter => &[IDXGIOBJECT, IDXGIADAPTER, IDXGIADAPTER1, IDXGIADAPTER2],
         Kind::Output => &[IDXGIOBJECT, "ae02eedb-c735-4690-8d52-5a8dc20213aa"],
-        Kind::Device => &[ID3D11DEVICE],
+        Kind::Device => &[ID3D11DEVICE, ID3D11DEVICE1],
         Kind::DxgiDevice => &[IDXGIOBJECT, IDXGIDEVICE, IDXGIDEVICE1],
         Kind::Context => &[ID3D11DEVICECHILD, "c0bfa96c-e089-44fb-8eaf-26f8796190da"],
         Kind::SwapChain => &[
@@ -484,7 +524,9 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Query => &[ID3D11DEVICECHILD, ID3D11ASYNCHRONOUS, "d6c00747-87b7-425e-b84d-44d108560afd"],
         Kind::ClassLinkage => &[ID3D11DEVICECHILD, "ddf57cba-9543-46e4-a12b-f207a0fe7fed"],
         Kind::Blob => &[ID3D10BLOB],
-        Kind::DxgiResource => &[IDXGIOBJECT, IDXGIDEVICESUBOBJECT, IDXGIRESOURCE],
+        Kind::DxgiResource => &[IDXGIOBJECT, IDXGIDEVICESUBOBJECT, IDXGIRESOURCE, IDXGIRESOURCE1],
+        Kind::KeyedMutex => &[IDXGIOBJECT, IDXGIDEVICESUBOBJECT, IDXGIKEYEDMUTEX],
+        Kind::Multithread => &[ID3D10MULTITHREAD],
     }
 }
 
@@ -544,7 +586,8 @@ mod tests {
     fn vtables_are_as_long_as_the_sdk_says() {
         // Method counts with IUnknown's (mingw-w64's d3d11.h, dxgi1_2.h).
         let total = |k| 3 + methods(k).len();
-        assert_eq!(total(Kind::Device), 43);
+        // ID3D11Device1's seven after ID3D11Device's.
+        assert_eq!(total(Kind::Device), 50);
         assert_eq!(total(Kind::Context), 115);
         assert_eq!(total(Kind::Factory), 25);
         assert_eq!(total(Kind::Adapter), 12);
@@ -557,7 +600,9 @@ mod tests {
         assert_eq!(total(Kind::Query), 9);
         assert_eq!(total(Kind::VertexShader), 7);
         assert_eq!(total(Kind::Blob), 5);
-        assert_eq!(total(Kind::DxgiResource), 12);
+        assert_eq!(total(Kind::DxgiResource), 14);
+        assert_eq!(total(Kind::KeyedMutex), 10);
+        assert_eq!(total(Kind::Multithread), 7);
     }
 
     #[test]
@@ -593,6 +638,9 @@ mod tests {
         assert_eq!(arg_count(Kind::SwapChain, "GetDevice"), Some(2));
         assert_eq!(arg_count(Kind::RenderTargetView, "GetDevice"), Some(1));
         assert_eq!(arg_count(Kind::DxgiResource, "GetDevice"), Some(2));
+        assert_eq!(arg_count(Kind::KeyedMutex, "GetDevice"), Some(2));
+        assert_eq!(arg_count(Kind::KeyedMutex, "AcquireSync"), Some(3));
+        assert_eq!(arg_count(Kind::KeyedMutex, "ReleaseSync"), Some(2));
         assert_eq!(arg_count(Kind::Texture2D, "GetEvictionPriority"), Some(0));
         assert_eq!(arg_count(Kind::DxgiResource, "GetEvictionPriority"), Some(1));
         assert_eq!(arg_count(Kind::Device, "CreateInputLayout"), Some(5));
