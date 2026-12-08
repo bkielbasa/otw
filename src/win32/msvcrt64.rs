@@ -135,6 +135,18 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| seh64::arg_count(name).filter(|_| name == "__C_specific_handler"))
 }
 
+/// The machine code of a 64-bit program's MSVCRT function that runs in
+/// the program without a system call: the UCRT's, for the functions MSVCRT
+/// takes from it unchanged (`strcmp`, `strlen`, `memcpy`, `memset`...).
+/// VLC calls them tens of thousands of times a second, and each call
+/// took the process's lock (#203).
+pub fn native_x64(name: &str) -> Option<&'static [u8]> {
+    if formatted(name).is_some() || own_arg_count(name).is_some() || alias(name).is_some() {
+        return None;
+    }
+    ucrt::native_x64(name)
+}
+
 /// Call an MSVCRT function from 64-bit code.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let outcome = dispatch(ctx, memory, name, a);
@@ -580,6 +592,49 @@ mod tests {
         assert_eq!(value(&ctx, &mut m, "_flsbuf", &[u64::from(b'x'), stderr]), u64::from(b'x'));
         assert_eq!(m.read_u32(stderr as u32 + 8), Some(0), "the count is 0 again");
         assert_eq!(arg_count("_filbuf"), Some(1));
+    }
+
+    #[test]
+    fn a_line_end_on_stderr_is_printed_without_the_lock() {
+        // VLC writes its log to stderr a character a call (putc through
+        // _flsbuf). Without a console it goes to the kernel's log, a line
+        // at a time: on bare metal the serial port, which took 1.5-2 ms of
+        // vlc.exe's lock a call (#203). The character that ends a line,
+        // which prints it, is written without the lock; the others,
+        // which only add to the line, keep it.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let iob = value(&ctx, &mut m, "__iob_func", &[]);
+        let stderr = iob + 2 * 48;
+        let (_hold, _scope) = crate::win32::slow::testing::enter(&ctx, "_flsbuf");
+        assert_eq!(value(&ctx, &mut m, "_flsbuf", &[u64::from(b'x'), stderr]), u64::from(b'x'));
+        assert!(crate::win32::slow::take_released().is_empty(), "a character: with the lock");
+        assert_eq!(value(&ctx, &mut m, "_flsbuf", &[u64::from(b'\n'), stderr]), u64::from(b'\n'));
+        assert_eq!(crate::win32::slow::take_released(), [true], "the line's end: printed without the lock");
+        assert!(crate::kernel::lock::holding(), "the lock is back after it");
+    }
+
+    #[test]
+    fn msvcrt_string_functions_run_as_machine_code() {
+        // strcmp, strlen, memcpy... are the UCRT's, with no state of the
+        // process: they run in the program as the UCRT's machine code, not
+        // as system calls that take the process's lock (VLC: 50,000
+        // strcmp calls in 5 seconds, #203).
+        for name in ["strcmp", "strncmp", "strlen", "wcslen", "memcpy", "memmove", "memset", "memcmp"] {
+            assert_eq!(native_x64(name), crate::win32::ucrt::native_x64(name), "{name}");
+            assert!(native_x64(name).is_some(), "{name}");
+        }
+        // MSVCRT's own forms, and what has state (the heap, streams): the
+        // system call.
+        for name in ["printf", "_strtoi64", "_lock", "malloc", "fputc", "_flsbuf"] {
+            assert_eq!(native_x64(name), None, "{name}");
+        }
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let import = |dll: &str, name: &str| crate::kernel::syscall::SystemCalls::native_x64(&ctx, dll, &crate::kernel::pe::ImportName::ByName(name.into()));
+        assert!(import("msvcrt.dll", "strcmp").is_some_and(|n| !n.slow));
+        assert!(import("MSVCRT.DLL", "memcpy").is_some());
+        assert!(import("msvcrt.dll", "malloc").is_none());
     }
 
     #[test]

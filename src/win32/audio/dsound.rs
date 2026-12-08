@@ -310,7 +310,7 @@ fn release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u3
             if buffer.stream != 0 {
                 mixer::with(|m| m.close(buffer.stream));
             }
-            let mut shared = ctx.shared.borrow_mut();
+            let shared = ctx.shared.borrow_mut();
             // Its memory, once no duplicate shares it.
             let shared_data = shared.audio.dsound.values().any(|o| matches!(o, Object::Buffer(b) if b.data == buffer.data));
             if buffer.data != 0 && !shared_data {
@@ -481,7 +481,7 @@ fn enumerate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, callback
             break;
         }
     }
-    let mut shared = ctx.shared.borrow_mut();
+    let shared = ctx.shared.borrow_mut();
     shared.heap.free(module);
     shared.heap.free(device);
     DS_OK

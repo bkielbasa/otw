@@ -217,13 +217,22 @@ impl std::fmt::Debug for LauncherSlot {
 
 /// First-fit guest heap with coalescing free blocks. Block bookkeeping lives
 /// on the host, so guest overruns cannot corrupt the allocator itself.
+///
+/// It has a lock of its own, as a heap does on Windows (`HeapAlloc`
+/// serialises on the heap, not on the process): the bare-metal kernel
+/// answers the C runtime's `malloc` and `free` with it, without the
+/// process's lock (`lockless::heap_call`, #203). Under the process's lock
+/// the subsystem uses it as before; [`GuestHeap::same`] gives the kernel
+/// the same heap, a clone a copy of it.
+pub struct GuestHeap(std::sync::Arc<std::sync::Mutex<HeapBlocks>>);
+
 #[derive(Clone, Debug)]
-pub struct GuestHeap {
+struct HeapBlocks {
     free: std::collections::BTreeMap<u32, u32>,
     used: HashMap<u32, u32>,
 }
 
-impl Default for GuestHeap {
+impl Default for HeapBlocks {
     fn default() -> Self {
         let mut free = std::collections::BTreeMap::new();
         // Keep the first page unused so a null-adjacent pointer never aliases.
@@ -235,78 +244,117 @@ impl Default for GuestHeap {
     }
 }
 
+impl Default for GuestHeap {
+    fn default() -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(HeapBlocks::default())))
+    }
+}
+
+/// A copy, with blocks of its own.
+impl Clone for GuestHeap {
+    fn clone(&self) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(self.blocks_now().clone())))
+    }
+}
+
+impl core::fmt::Debug for GuestHeap {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.blocks_now().fmt(f)
+    }
+}
+
 impl GuestHeap {
-    pub fn alloc(&mut self, size: u32) -> Option<u32> {
+    fn blocks_now(&self) -> std::sync::MutexGuard<'_, HeapBlocks> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The same heap (not a copy): for answering calls without the
+    /// process's lock.
+    pub fn same(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    /// Empty again, as a new process's (the same heap: whoever has it
+    /// through `same` sees the new one).
+    pub fn reset(&self) {
+        *self.blocks_now() = HeapBlocks::default();
+    }
+
+    pub fn alloc(&self, size: u32) -> Option<u32> {
         let size = size.max(1).checked_add(15)? & !15;
-        let (&start, &length) = self.free.iter().find(|(_, length)| **length >= size)?;
-        self.free.remove(&start);
+        let mut blocks = self.blocks_now();
+        let (&start, &length) = blocks.free.iter().find(|(_, length)| **length >= size)?;
+        blocks.free.remove(&start);
         if length > size {
-            self.free.insert(start + size, length - size);
+            blocks.free.insert(start + size, length - size);
         }
-        self.used.insert(start, size);
+        blocks.used.insert(start, size);
         Some(start)
     }
 
     /// The blocks in use: address and size.
     pub fn blocks(&self) -> Vec<(u32, u32)> {
-        let mut blocks: Vec<(u32, u32)> = self.used.iter().map(|(&a, &s)| (a, s)).collect();
+        let mut blocks: Vec<(u32, u32)> = self.blocks_now().used.iter().map(|(&a, &s)| (a, s)).collect();
         blocks.sort_unstable();
         blocks
     }
 
-    pub fn free(&mut self, address: u32) -> bool {
-        let Some(size) = self.used.remove(&address) else {
+    pub fn free(&self, address: u32) -> bool {
+        let mut blocks = self.blocks_now();
+        let Some(size) = blocks.used.remove(&address) else {
             return false;
         };
         let mut start = address;
         let mut length = size;
-        if let Some((&prev, &prev_len)) = self.free.range(..start).next_back() {
+        if let Some((&prev, &prev_len)) = blocks.free.range(..start).next_back() {
             if prev + prev_len == start {
-                self.free.remove(&prev);
+                blocks.free.remove(&prev);
                 start = prev;
                 length += prev_len;
             }
         }
-        if let Some(&next_len) = self.free.get(&(start + length)) {
-            self.free.remove(&(start + length));
+        if let Some(&next_len) = blocks.free.get(&(start + length)) {
+            blocks.free.remove(&(start + length));
             length += next_len;
         }
-        self.free.insert(start, length);
+        blocks.free.insert(start, length);
         true
     }
 
     /// Take `[start, end)` out of the free space (a program image mapped
     /// inside the heap's range).
-    pub fn reserve(&mut self, start: u32, end: u32) {
-        let overlapping: Vec<(u32, u32)> = self
+    pub fn reserve(&self, start: u32, end: u32) {
+        let mut blocks = self.blocks_now();
+        let overlapping: Vec<(u32, u32)> = blocks
             .free
             .iter()
             .filter(|(&block, &length)| block < end && block + length > start)
             .map(|(&block, &length)| (block, length))
             .collect();
         for (block, length) in overlapping {
-            self.free.remove(&block);
+            blocks.free.remove(&block);
             if block < start {
-                self.free.insert(block, start - block);
+                blocks.free.insert(block, start - block);
             }
             if block + length > end {
-                self.free.insert(end, block + length - end);
+                blocks.free.insert(end, block + length - end);
             }
         }
     }
 
     /// More free space (a region the CPU has mapped).
-    pub fn add_range(&mut self, start: u32, length: u32) {
-        self.free.insert(start, length);
+    pub fn add_range(&self, start: u32, length: u32) {
+        self.blocks_now().free.insert(start, length);
     }
 
     pub fn size_of(&self, address: u32) -> Option<u32> {
-        self.used.get(&address).copied()
+        self.blocks_now().used.get(&address).copied()
     }
 
     /// Find the allocation containing `address`, for GlobalHandle.
     pub fn block_containing(&self, address: u32) -> Option<u32> {
-        self.used
+        self.blocks_now()
+            .used
             .iter()
             .find(|(start, size)| address >= **start && address < **start + **size)
             .map(|(start, _)| *start)
@@ -1225,7 +1273,7 @@ impl SharedState {
         self.winsock = WinSockState::default();
         self.tls_slots = vec![None; 64];
         self.crt = CrtGlobals::default();
-        self.heap = GuestHeap::default();
+        self.heap.reset();
         self.gdi = crate::win32::gdi::GdiState::default();
         self.files.clear();
         self.started = std::time::Instant::now();
@@ -1800,6 +1848,9 @@ impl SystemCalls for ApiContext {
         let text = name.as_str()?;
         if is_ucrt(api_set_host(&dll).unwrap_or(&dll)) {
             return ucrt::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: false });
+        }
+        if msvcrt::is_msvcrt(&dll) {
+            return msvcrt64::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: false });
         }
         // KERNEL32's own, when the subsystem has the function (the slow
         // path is its system call).

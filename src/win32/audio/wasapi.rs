@@ -432,7 +432,7 @@ fn release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u3
                 } else if client.stream != 0 {
                     mixer::with(|m| m.close(client.stream));
                 }
-                let mut shared = ctx.shared.borrow_mut();
+                let shared = ctx.shared.borrow_mut();
                 if client.buffer != 0 {
                     shared.heap.free(client.buffer);
                 }

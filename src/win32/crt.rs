@@ -670,7 +670,7 @@ fn tables<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> CrtTable
     if existing.pctype != 0 {
         return existing;
     }
-    let mut shared = ctx.shared.borrow_mut();
+    let shared = ctx.shared.borrow_mut();
     let base = shared.heap.alloc(0x800).unwrap_or(0);
     drop(shared);
     let t = CrtTables {

@@ -38,6 +38,9 @@ const CALLS: &[&str] = &[
     // Only when no thread waits on the address (`wake_by_address`).
     "WakeByAddressSingle",
     "WakeByAddressAll",
+    // The C runtime's heap: with the heap's own lock (`heap_call`).
+    "malloc",
+    "free",
 ];
 
 /// The DLLs those come from (a program's own DLL of the same name is not
@@ -45,7 +48,7 @@ const CALLS: &[&str] = &[
 fn system_dll(dll: &str) -> bool {
     let dll = dll.to_ascii_lowercase();
     dll.starts_with("api-ms-win-")
-        || ["kernel32.dll", "kernelbase.dll", "winmm.dll", "bcryptprimitives.dll", "ntdll.dll"].contains(&dll.as_str())
+        || ["kernel32.dll", "kernelbase.dll", "winmm.dll", "bcryptprimitives.dll", "ntdll.dll", "msvcrt.dll", "ucrtbase.dll"].contains(&dll.as_str())
 }
 
 /// Whether `dll!name` is answered without the lock (for a 64-bit program).
@@ -122,6 +125,23 @@ pub fn wake_by_address(name: &str, args: &[u64], waiters: &AddressWaiters) -> Op
     std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
     // (Keyed as the subsystem keys waits: the low 32 bits.)
     (!waiters.any(*args.first()? as u32 as u64)).then_some(0)
+}
+
+/// `malloc(size)` and `free(block)` of a 64-bit program's C runtime
+/// (MSVCRT's, the UCRT's) on the process's heap, with the heap's own lock
+/// rather than the process's (#203): VLC makes about 180,000 of them in 5
+/// seconds of a 1080p video, each 2-3 us of vlc.exe's lock and a chance
+/// to queue behind a long call (a `SwapBuffers`). None: the usual way,
+/// with the process's lock (nothing was done): a heap with no free block
+/// big enough (that way grows it), a block it did not give out.
+pub fn heap_call(name: &str, args: &[u64], heap: &crate::win32::GuestHeap) -> Option<u64> {
+    let arg = *args.first()?;
+    match name {
+        "malloc" => heap.alloc(u32::try_from(arg).ok()?).map(u64::from),
+        "free" if arg == 0 => Some(0),
+        "free" => heap.free(u32::try_from(arg).ok()?).then_some(0),
+        _ => None,
+    }
 }
 
 /// What an import is, for the calls answered without the lock, kept as a
@@ -251,6 +271,69 @@ mod tests {
         let mut memory = Stack(BTreeMap::new(), 0x8000);
         assert_eq!(call("WakeByAddressSingle", &[0x9000], &mut memory), None);
         assert!(!handles("mozglue.dll", "GetTickCount"));
+    }
+
+    #[test]
+    fn the_c_runtimes_heap_calls_go_without_the_lock_on_the_heaps_own() {
+        assert!(handles("msvcrt.dll", "malloc") && handles("msvcrt.dll", "free"));
+        assert!(handles("ucrtbase.dll", "malloc") && handles("api-ms-win-crt-heap-l1-1-0.dll", "free"));
+        assert!(!handles("msvcrt.dll", "realloc"), "realloc copies the block: the usual way");
+        assert!(!handles("libvlccore.dll", "malloc"), "a program's own malloc");
+        assert_eq!(name_of(super::code("msvcrt.dll!malloc")), Some("malloc"));
+        let heap = crate::win32::GuestHeap::default();
+        // The subsystem's view of the process's heap (under its lock) and
+        // the kernel's (without it) are the same heap.
+        let kernel = heap.same();
+        let block = heap_call("malloc", &[100], &kernel).expect("a block");
+        assert_eq!(heap.size_of(block as u32), Some(112), "rounded to 16 bytes, seen by the subsystem");
+        assert_eq!(heap_call("free", &[block], &kernel), Some(0));
+        assert_eq!(heap.size_of(block as u32), None);
+        // free(NULL): nothing to do. A block it did not give out, or
+        // freed already: the usual way (which says nothing either).
+        assert_eq!(heap_call("free", &[0], &kernel), Some(0));
+        assert_eq!(heap_call("free", &[block], &kernel), None);
+        assert_eq!(heap_call("free", &[0x1_0000_0000], &kernel), None);
+        // Too big for the free space: the usual way, which grows the heap.
+        assert_eq!(heap_call("malloc", &[u64::from(u32::MAX)], &kernel), None);
+        assert_eq!(heap_call("malloc", &[1 << 40], &kernel), None);
+        assert_eq!(heap_call("realloc", &[0, 16], &kernel), None);
+        // A copy (another process's state made from this one's) is not
+        // the same heap.
+        let copy = heap.clone();
+        let mine = heap.alloc(32).unwrap();
+        assert_eq!(copy.size_of(mine), None);
+        // A reset heap is the kernel's too.
+        heap.reset();
+        assert_eq!(kernel.size_of(mine), None);
+    }
+
+    #[test]
+    fn heap_calls_from_threads_at_once_give_out_each_block_once() {
+        // The heap's own lock: threads allocating and freeing at the same
+        // time (VLC's decoder threads) never get the same block.
+        let heap = crate::win32::GuestHeap::default();
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                let heap = heap.same();
+                std::thread::spawn(move || {
+                    let mut mine = Vec::new();
+                    for round in 0..2000u64 {
+                        mine.push(heap_call("malloc", &[16 + round % 64], &heap).unwrap());
+                        if round % 3 == 0 {
+                            let block = mine.swap_remove(0);
+                            assert_eq!(heap_call("free", &[block], &heap), Some(0));
+                        }
+                    }
+                    mine
+                })
+            })
+            .collect();
+        let mut all: Vec<u64> = threads.into_iter().flat_map(|t| t.join().unwrap()).collect();
+        let count = all.len();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), count, "no block given out twice");
+        assert_eq!(heap.blocks().len(), count);
     }
 
     #[test]

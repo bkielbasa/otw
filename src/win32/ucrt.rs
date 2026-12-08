@@ -1360,14 +1360,28 @@ fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize> {
     match fd_of(ctx, fd)? {
         // The console, when the process has one.
         Fd::Std(which @ (1 | 2)) if crate::win32::console::write_std(ctx, which, bytes) => Some(bytes.len()),
+        // Without a console they go to the log, a line at a time: on the
+        // bare-metal kernel the serial port, about 3 ms a line. VLC's
+        // stderr (a character a call, MinGW's putc through _flsbuf) held
+        // vlc.exe's lock 1.5-2 ms a call that way: the writes that print
+        // (stdout's each, stderr's that end a line) are made without the
+        // process's lock (#203).
         Fd::Std(1) => {
-            let mut out = std::io::stdout();
-            out.write_all(bytes).ok()?;
-            let _ = out.flush();
+            crate::win32::slow::blocking(ctx, || {
+                let mut out = std::io::stdout();
+                out.write_all(bytes).ok()?;
+                let _ = out.flush();
+                Some(())
+            })?;
             Some(bytes.len())
         }
         Fd::Std(2) => {
-            std::io::stderr().write_all(bytes).ok()?;
+            let write = || std::io::stderr().write_all(bytes).ok();
+            if bytes.contains(&b'\n') {
+                crate::win32::slow::blocking(ctx, write)?;
+            } else {
+                write()?;
+            }
             Some(bytes.len())
         }
         Fd::Std(_) => None,

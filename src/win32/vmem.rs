@@ -251,7 +251,7 @@ pub fn heap_alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, siz
     if std::env::var_os("OTW_TRACE_VMEM").is_some() {
         eprintln!("[vmem] heap full for {size:#x} bytes: grown by {length:#x} at {base:#x}");
     }
-    let mut shared = ctx.shared.borrow_mut();
+    let shared = ctx.shared.borrow_mut();
     shared.heap.add_range(base, length);
     shared.heap.alloc(size)
 }

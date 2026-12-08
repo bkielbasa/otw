@@ -387,7 +387,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let context = ctx.shared.borrow_mut().heap.alloc(eh::CONTEXT_SIZE).unwrap_or(0);
             let _ = memory.write_bytes(context, &vec![0u8; eh::CONTEXT_SIZE as usize]);
             eh::global_unwind(memory, args[0], record, context);
-            let mut shared = ctx.shared.borrow_mut();
+            let shared = ctx.shared.borrow_mut();
             shared.heap.free(context);
             if args[2] == 0 {
                 shared.heap.free(record);

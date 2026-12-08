@@ -487,6 +487,9 @@ pub(crate) struct Runner {
     /// The threads waiting for a wake-up on an address (what a wake-up
     /// made without the lock looks at: `win32::lockless::AddressWaiters`).
     address_waiters: alloc::sync::Arc<otw_vm::win32::lockless::AddressWaiters>,
+    /// The process's heap, with its own lock: the C runtime's `malloc` and
+    /// `free` made without the process's lock use it (#203).
+    heap: otw_vm::win32::GuestHeap,
     /// The program's file name.
     name: String,
     /// Each entry's profile tag (OTW_PROFILE), made when first called.
@@ -909,6 +912,8 @@ impl Runner {
                 LOCKLESS_WAKES[usize::from(value.is_none())].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             }
             value
+        } else if matches!(name, "malloc" | "free") {
+            otw_vm::win32::lockless::heap_call(name, args, &self.heap)
         } else {
             otw_vm::win32::lockless::call(name, args, &mut memory)
         };
@@ -1861,6 +1866,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         entries: vm.iat().entries.clone(),
         lockless: vm.iat().entries.iter().map(|_| core::sync::atomic::AtomicU8::new(otw_vm::win32::lockless::UNKNOWN)).collect(),
         address_waiters: shared.borrow().sync.address_waiters.clone(),
+        heap: shared.borrow().heap.same(),
         name: path.rsplit('\\').next().unwrap_or(path).into(),
         tags: RefCell::new(alloc::vec![0; vm.iat().entries.len()]),
         syscalls: Rc::new(vm.api_context().clone()),

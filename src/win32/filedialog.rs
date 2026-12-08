@@ -391,7 +391,7 @@ fn temp_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, temps:
 }
 
 fn free_all(ctx: &ApiContext, temps: &[u32]) {
-    let mut shared = ctx.shared.borrow_mut();
+    let shared = ctx.shared.borrow_mut();
     for &block in temps.iter().filter(|&&b| b != 0) {
         shared.heap.free(block);
     }

@@ -192,7 +192,7 @@ impl Temps {
     }
 
     fn free(self, ctx: &ApiContext) {
-        let mut shared = ctx.shared.borrow_mut();
+        let shared = ctx.shared.borrow_mut();
         for block in self.0 {
             shared.heap.free(block);
         }
