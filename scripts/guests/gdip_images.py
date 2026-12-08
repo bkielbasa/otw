@@ -3,9 +3,10 @@ white), as quad.png (RGBA; the top-left pixel half transparent),
 quad.bmp (24-bit, bottom-up) and quad.ppm (for the JPEG), quad.gif (two
 frames: the picture, then turned half round), quad.tif (two pages: RGB
 uncompressed, then the turned picture as PackBits RGBA), quad.emf (GDI
-records) and quadplus.emf (EMF+ records), in the folder given. With
-`exif` after the folder: exif.jpg, its quad.jpg with an EXIF block
-(Make "OTW", Orientation 6)."""
+records), quadplus.emf (EMF+ records), textplus.emf (an EMF+ font and
+DrawString) and gditext.emf (GDI ExtTextOutW and StretchDIBits), in the
+folder given. With `exif` after the folder: exif.jpg, its quad.jpg with
+an EXIF block (Make "OTW", Orientation 6)."""
 import struct
 import sys
 import zlib
@@ -256,3 +257,34 @@ records = [
         + plus(0x4002, 0, b"")),
 ]
 open(f"{out}/quadplus.emf", "wb").write(emf(records))
+
+
+# ── Text and bitmaps: EMF+ font and DrawString records; GDI ExtTextOutW
+# and StretchDIBits records ──
+def utf16(text):
+    return text.encode("utf-16-le")
+
+
+arial = struct.pack("<IfIIII", 0xDBC01002, 12.0, 2, 0, 0, 5) + utf16("Arial") + b"\0\0"
+draw = struct.pack("<III4f", 0xFF000000, 0xFFFFFFFF, 2, 0, 0, 16, 16) + utf16("II")
+records = [
+    comment(plus(0x4001, 0, struct.pack("<IIII", 0xDBC01002, 1, 96, 96))),
+    comment(
+        plus(0x4030, 2, struct.pack("<f", 1.0))
+        + plus(0x4009, 0, struct.pack("<I", 0xFFFFFFFF))
+        + plus(0x4008, 0x0600, arial)
+        + plus(0x401C, 0x8000, draw)
+        + plus(0x4002, 0, b"")),
+]
+open(f"{out}/textplus.emf", "wb").write(emf(records))
+
+# A 12-pixel Arial, black on a transparent background: "II" at (1, 1);
+# then a 2x2 bottom-up DIB (blue row, red row) stretched over the right
+# half.
+logfont = struct.pack("<iiiiiBBBBBBBB", -12, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0) + utf16("Arial").ljust(64, b"\0")
+text = struct.pack("<4iIff2iIII4iI", 0, 0, 8, 16, 1, 1.0, 1.0, 1, 1, 2, 76, 0, 0, 0, 8, 16, 0) + utf16("II")
+bmi = struct.pack("<IiiHHIIiiII", 40, 2, 2, 1, 24, 0, 0, 0, 0, 0, 0)
+bits = bytes([255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 255, 0, 0, 255, 0, 0])
+dib = struct.pack("<4i14i", 8, 0, 15, 15, 8, 0, 0, 0, 2, 2, 80, 40, 120, len(bits), 0, 0xCC0020, 8, 16) + bmi + bits
+gdi = [record(18, 1), record(24, 0), record(82, 1, raw=logfont), record(37, 1), record(84, raw=text), record(81, raw=dib)]
+open(f"{out}/gditext.emf", "wb").write(emf(gdi))

@@ -735,7 +735,7 @@ static void formats(void) {
     DWORD page_flag = 23; /* EncoderValueFrameDimensionPage */
     EncoderParameters next = one_param(&encoder_save_flag, &page_flag);
     check(GdipSaveAddImage(tif, second, &next) == 0);
-    DWORD flush = 19; /* EncoderValueFlush */
+    DWORD flush = 20; /* EncoderValueFlush */
     EncoderParameters end = one_param(&encoder_save_flag, &flush);
     check(GdipSaveAdd(tif, &end) == 0);
     again = 0;
@@ -882,6 +882,220 @@ static void metafiles(void) {
     GdipDeleteBrush(red);
     GdipDeleteBrush(green);
     GdipDeleteBrush(blue);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(c);
+}
+
+/* ── Multi-frame saves to streams, JPEG layouts (#179) ── */
+
+static const GUID encoder_transformation = {0x8d0eb2d1, 0xa58e, 0x4ea8, {0xaa, 0x14, 0x10, 0x80, 0x74, 0xb7, 0xb6, 0xf9}};
+static const GUID encoder_render_method = {0x6d42c53a, 0x229a, 0x4825, {0x8b, 0xb7, 0x5c, 0x99, 0xe2, 0xb9, 0xa8, 0xb8}};
+
+/* A JPEG's frame marker (0xC0 baseline, 0xC2 progressive) and its
+ * luminance sampling factors, or 0. */
+static int jpeg_frame(const BYTE *data, DWORD size, int *sampling) {
+    DWORD at = 2;
+    while (at + 12 < size && data[at] == 0xFF) {
+        BYTE marker = data[at + 1];
+        if (marker == 0xC0 || marker == 0xC2) {
+            *sampling = data[at + 11];
+            return marker;
+        }
+        at += 2 + (data[at + 2] << 8 | data[at + 3]);
+    }
+    return 0;
+}
+
+static void multi_frames(void) {
+    DWORD multi_flag = 18, time_flag = 21, page_flag = 23, flush_flag = 20; /* EncoderValue */
+    EncoderParameters multi = one_param(&encoder_save_flag, &multi_flag);
+    EncoderParameters next_time = one_param(&encoder_save_flag, &time_flag);
+    EncoderParameters next_page = one_param(&encoder_save_flag, &page_flag);
+    EncoderParameters flush = one_param(&encoder_save_flag, &flush_flag);
+    /* A GIF of the two frames, written to a stream as each comes: a
+     * whole file after the first. */
+    Stream gstream = {&stream_vtbl, (BYTE *)gif_data, sizeof gif_data, sizeof gif_data, 0, 1};
+    Stream gstream2 = gstream;
+    GpImage *gif = 0, *turned = 0, *again = 0;
+    check(GdipLoadImageFromStream(&gstream, &gif) == 0);
+    check(GdipLoadImageFromStream(&gstream2, &turned) == 0);
+    check(GdipImageSelectActiveFrame(turned, &frame_time, 1) == 0);
+    GUID gif_encoder;
+    check(find_encoder(L"image/gif", &gif_encoder));
+    Stream gout = {&stream_vtbl, 0, 0, 0, 0, 1};
+    check(GdipSaveImageToStream(gif, &gout, &gif_encoder, &multi) == 0);
+    check(gout.size > 6 && gout.data[gout.size - 1] == 0x3B); /* the trailer */
+    DWORD first_size = gout.size;
+    check(GdipSaveAddImage(gif, turned, &next_time) == 0);
+    check(gout.size > first_size && gout.data[gout.size - 1] == 0x3B);
+    check(GdipSaveAdd(gif, &flush) == 0);
+    gout.position = 0;
+    UINT frames = 0;
+    check(GdipLoadImageFromStream(&gout, &again) == 0);
+    check(GdipImageGetFrameCount(again, &frame_time, &frames) == 0 && frames == 2);
+    if (again) check_quadrants(again, 0, 0);
+    check(GdipImageSelectActiveFrame(again, &frame_time, 1) == 0);
+    if (again) check_turned(again, 0);
+    UINT size = 0;
+    PropertyItem *item = (PropertyItem *)property_buffer;
+    check(GdipGetPropertyItemSize(again, 0x5100, &size) == 0 && size <= sizeof property_buffer);
+    check(GdipGetPropertyItem(again, 0x5100, size, item) == 0);
+    check(item->length == 8 && ((DWORD *)item->value)[0] == 10 && ((DWORD *)item->value)[1] == 20);
+    GdipDisposeImage(again);
+    GdipDisposeImage(turned);
+    GdipDisposeImage(gif);
+    if (gout.data) HeapFree(GetProcessHeap(), 0, gout.data);
+
+    /* A TIFF to a stream: the page shown added with SaveAdd; two pages
+     * there before the Flush. */
+    Stream tstream = {&stream_vtbl, (BYTE *)tif_data, sizeof tif_data, sizeof tif_data, 0, 1};
+    GpImage *tif = 0;
+    check(GdipLoadImageFromStream(&tstream, &tif) == 0);
+    GUID tif_encoder;
+    check(find_encoder(L"image/tiff", &tif_encoder));
+    Stream tout = {&stream_vtbl, 0, 0, 0, 0, 1};
+    check(GdipSaveImageToStream(tif, &tout, &tif_encoder, &multi) == 0);
+    check(GdipImageSelectActiveFrame(tif, &frame_page, 1) == 0);
+    check(GdipSaveAdd(tif, &next_page) == 0);
+    Stream so_far = tout;
+    so_far.position = 0;
+    again = 0;
+    check(GdipLoadImageFromStream(&so_far, &again) == 0);
+    check(GdipImageGetFrameCount(again, &frame_page, &frames) == 0 && frames == 2);
+    if (again) check_quadrants(again, 0, 0);
+    check(GdipImageSelectActiveFrame(again, &frame_page, 1) == 0);
+    if (again) check_turned(again, 0);
+    GdipDisposeImage(again);
+    check(GdipSaveAdd(tif, &flush) == 0);
+    check(GdipSaveAdd(tif, &flush) != 0); /* over */
+    GdipDisposeImage(tif);
+    if (tout.data) HeapFree(GetProcessHeap(), 0, tout.data);
+
+    /* JPEG: progressive when the render method asks. */
+    GUID jpeg_encoder;
+    check(find_encoder(L"image/jpeg", &jpeg_encoder));
+    GpImage *bmp = 0;
+    Stream bstream = {&stream_vtbl, (BYTE *)bmp_data, sizeof bmp_data, sizeof bmp_data, 0, 1};
+    check(GdipCreateBitmapFromStream(&bstream, &bmp) == 0);
+    DWORD progressive = 11; /* EncoderValueRenderProgressive */
+    EncoderParameters render = one_param(&encoder_render_method, &progressive);
+    Stream pout = {&stream_vtbl, 0, 0, 0, 0, 1};
+    check(GdipSaveImageToStream(bmp, &pout, &jpeg_encoder, &render) == 0);
+    int sampling = 0;
+    check(jpeg_frame(pout.data, pout.size, &sampling) == 0xC2 && sampling == 0x22);
+    pout.position = 0;
+    again = 0;
+    check(GdipLoadImageFromStream(&pout, &again) == 0);
+    if (again) check_quadrants(again, 24, 0);
+    GdipDisposeImage(again);
+    if (pout.data) HeapFree(GetProcessHeap(), 0, pout.data);
+    /* Turned half round: the file keeps its own sampling (quad.jpg's
+     * is 4:4:4). */
+    int source_sampling = 0;
+    check(jpeg_frame(jpeg_data, sizeof jpeg_data, &source_sampling) == 0xC0);
+    Stream jstream = {&stream_vtbl, (BYTE *)jpeg_data, sizeof jpeg_data, sizeof jpeg_data, 0, 1};
+    GpImage *jpeg = 0;
+    check(GdipLoadImageFromStream(&jstream, &jpeg) == 0);
+    DWORD half = 14; /* EncoderValueTransformRotate180 */
+    EncoderParameters turn = one_param(&encoder_transformation, &half);
+    Stream jout = {&stream_vtbl, 0, 0, 0, 0, 1};
+    check(GdipSaveImageToStream(jpeg, &jout, &jpeg_encoder, &turn) == 0);
+    check(jpeg_frame(jout.data, jout.size, &sampling) == 0xC0 && sampling == source_sampling);
+    jout.position = 0;
+    again = 0;
+    check(GdipLoadImageFromStream(&jout, &again) == 0);
+    if (again) check_turned(again, 24);
+    GdipDisposeImage(again);
+    GdipDisposeImage(jpeg);
+    GdipDisposeImage(bmp);
+    if (jout.data) HeapFree(GetProcessHeap(), 0, jout.data);
+}
+
+/* ── Metafiles: text, bitmaps, regions, clips, EMF only (#178) ── */
+
+/* Opaque dark pixels in a box. */
+static int dark(GpImage *c, int x0, int y0, int x1, int y1) {
+    int n = 0;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) {
+            ARGB p = pixel(c, x, y);
+            if (p >> 24 > 0x80 && (p >> 16 & 0xFF) < 0x60 && (p >> 8 & 0xFF) < 0x60 && (p & 0xFF) < 0x60) n++;
+        }
+    return n;
+}
+
+static void metafile_text(void) {
+    GpGraphics *g;
+    GpImage *c = canvas(32, 32, &g);
+    /* EMF+: a font object and DrawString, on white. */
+    Stream ts = {&stream_vtbl, (BYTE *)textplus_data, sizeof textplus_data, sizeof textplus_data, 0, 1};
+    GpImage *mf = 0;
+    check(GdipLoadImageFromStream(&ts, &mf) == 0);
+    GdipDrawImageRectI(g, mf, 0, 0, 32, 32);
+    check(dark(c, 0, 0, 32, 32) > 10);
+    check(pixel(c, 30, 30) == WHITE);
+    GdipDisposeImage(mf);
+    /* GDI: ExtTextOutW on the left, StretchDIBits on the right. */
+    GdipGraphicsClear(g, 0);
+    Stream gs = {&stream_vtbl, (BYTE *)gditext_data, sizeof gditext_data, sizeof gditext_data, 0, 1};
+    mf = 0;
+    check(GdipLoadImageFromStream(&gs, &mf) == 0);
+    GdipDrawImageRectI(g, mf, 0, 0, 32, 32);
+    check(dark(c, 0, 0, 16, 32) > 10);
+    check(pixel(c, 24, 8) == RED && pixel(c, 24, 24) == BLUE);
+    GdipDisposeImage(mf);
+
+    /* Recorded: a region of two rectangles, a fill through a round clip,
+     * a string clipped to its layout rectangle; as EMF+ and as EMF only. */
+    GpBrush *red = solid(RED), *blue = solid(BLUE), *black = solid(BLACK);
+    GpFontFamily *family = 0;
+    check(GdipCreateFontFamilyFromName(L"Arial", 0, &family) == 0);
+    GpFont *font = 0;
+    check(GdipCreateFont(family, 16.0f, FontStyleRegular, UnitPixel, &font) == 0);
+    for (int type = 5; type >= 3; type -= 2) { /* EmfTypeEmfPlusDual, EmfTypeEmfOnly */
+        const WCHAR *path = temp_file(L"gdip-shapes.emf");
+        HDC screen = GetDC(0);
+        RectF frame = {0, 0, 32, 32};
+        GpImage *rec = 0;
+        check(GdipRecordMetafileFileName(path, screen, type, &frame, UnitPixel, 0, &rec) == 0);
+        ReleaseDC(0, screen);
+        GpGraphics *rg = 0;
+        check(GdipGetImageGraphicsContext(rec, &rg) == 0);
+        GdipGraphicsClear(rg, WHITE);
+        Rect left = {0, 0, 8, 8}, right = {24, 0, 8, 8};
+        GpRegion *two = 0;
+        GdipCreateRegionRectI(&left, &two);
+        GdipCombineRegionRectI(two, &right, CombineModeUnion);
+        check(GdipFillRegion(rg, red, two) == 0);
+        GpPath *circle = 0;
+        GdipCreatePath(FillModeAlternate, &circle);
+        GdipAddPathEllipseI(circle, 0, 8, 16, 16);
+        GdipSetClipPath(rg, circle, CombineModeReplace);
+        GdipFillRectangleI(rg, blue, 0, 8, 16, 16);
+        GdipResetClip(rg);
+        RectF box = {16, 16, 8, 16};
+        check(GdipDrawString(rg, L"WWW", 3, font, &box, 0, black) == 0);
+        check(GdipDeleteGraphics(rg) == 0);
+        GdipDisposeImage(rec);
+        rec = 0;
+        check(GdipCreateMetafileFromFile(path, &rec) == 0);
+        static BYTE header[140];
+        check(GdipGetMetafileHeaderFromMetafile(rec, header) == 0 && *(int *)header == type);
+        GdipGraphicsClear(g, 0);
+        GdipDrawImageRectI(g, rec, 0, 0, 32, 32);
+        check(pixel(c, 4, 4) == RED && pixel(c, 28, 4) == RED && pixel(c, 16, 4) == WHITE);
+        check(pixel(c, 8, 16) == BLUE && pixel(c, 1, 9) == WHITE);
+        check(dark(c, 16, 16, 24, 32) > 5 && dark(c, 24, 16, 32, 32) == 0);
+        GdipDisposeImage(rec);
+        GdipDeletePath(circle);
+        GdipDeleteRegion(two);
+        DeleteFileW(path);
+    }
+    GdipDeleteFont(font);
+    GdipDeleteFontFamily(family);
+    GdipDeleteBrush(red);
+    GdipDeleteBrush(blue);
+    GdipDeleteBrush(black);
     GdipDeleteGraphics(g);
     GdipDisposeImage(c);
 }
@@ -1458,7 +1672,9 @@ void start(void) {
     check(GdiplusStartup(&token, &input, 0) == 0);
     images();
     formats();
+    multi_frames();
     metafiles();
+    metafile_text();
     shapes();
     pens();
     pen_shapes();

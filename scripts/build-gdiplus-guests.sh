@@ -85,7 +85,8 @@ import_libs i386 "$work/x86"
 import_libs i386:x86-64 "$work/x64"
 
 # The pictures: PNG, BMP, JPEG (4:4:4, so the quadrants stay apart; with
-# an EXIF block too), GIF, TIFF and EMF (GDI and EMF+ records).
+# an EXIF block too), GIF, TIFF and EMF (GDI and EMF+ records, shapes,
+# text and bitmaps).
 python3 scripts/guests/gdip_images.py "$work"
 if command -v magick >/dev/null; then
   magick "$work/quad.ppm" -sampling-factor 1x1 -quality 95 "$work/quad.jpg"
@@ -94,7 +95,7 @@ else
 fi
 python3 scripts/guests/gdip_images.py "$work" exif
 for pair in png:quad.png bmp:quad.bmp jpeg:quad.jpg exif:exif.jpg gif:quad.gif tif:quad.tif emf:quad.emf \
-  emfplus:quadplus.emf; do
+  emfplus:quadplus.emf textplus:textplus.emf gditext:gditext.emf; do
   {
     echo "static const unsigned char ${pair%%:*}_data[] = {"
     od -An -v -tx1 "$work/${pair#*:}" | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'
