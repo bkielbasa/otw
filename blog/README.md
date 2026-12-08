@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The rest of the lock: a blit decoded off the lock, a GL frame as a layer, and a C runtime that keeps its state with the heap](2026-12-08-the-rest-of-the-lock.md) (#212, #213, #214, #232)
 - [32-bit Firefox's font list and launcher: a FLOAT in ST(0), a view in another process, and an IAT that must point into NTDLL](2026-12-08-five-stops-for-32-bit-firefox.md) (#207, #208)
 - [Bézier patches in OpenGL 1.0's evaluators: de Casteljau's derivative for free, and vertices that leave no trace](2026-12-09-bezier-patches-from-de-casteljau.md) (#239, #240, #241)
 - [A flat quad in two colours: the provoking vertex one triangle left out, and getters that wrote nothing](2026-12-09-a-flat-quad-in-two-colours.md) (#229, #230)
