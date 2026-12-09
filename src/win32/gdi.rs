@@ -953,7 +953,7 @@ pub fn present_layer<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M,
     // makes a buffer of its own.)
     layer.back = std::sync::Arc::try_unwrap(shown).ok();
     (layer.window, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, x, y, width, height, clip);
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
     Some(true)
 }
 
@@ -1168,7 +1168,7 @@ fn put_surface(shared: &mut SharedState, key: SurfaceKey, surface: Surface) {
     match key {
         SurfaceKey::Window(hwnd) => {
             shared.gdi.surfaces.insert(hwnd, surface);
-            shared.gui.dirty = true;
+            shared.gui.mark_dirty();
         }
         SurfaceKey::Bitmap(handle) => {
             if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) {

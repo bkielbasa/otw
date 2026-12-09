@@ -208,7 +208,7 @@ fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32, i32) {
 fn invalidate(ctx: &ApiContext, hwnd: u32) {
     let mut shared = ctx.shared.borrow_mut();
     user::invalidate(&mut shared.gui, hwnd, None, true, false);
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
 }
 
 fn client_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {

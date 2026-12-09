@@ -506,7 +506,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     item.flags |= 0x10;
                 }
             }
-            shared.gui.dirty = true;
+            shared.gui.mark_dirty();
             ok(1)
         }
         "GetMenuItemInfoW" | "GetMenuItemInfoA" => {
@@ -629,7 +629,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 _ => return ok(0),
             };
             let old = std::mem::replace(slot, args[2]);
-            shared.gui.dirty = true;
+            shared.gui.mark_dirty();
             ok(old)
         }
         // ── Accelerators: ACCEL is fVirt (byte), key, cmd (words) ──
@@ -731,9 +731,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "RegisterHotKey" | "UnregisterHotKey" | "AttachThreadInput" | "SetWindowContextHelpId" | "TrackMouseEvent" => ok(1),
         "GetWindowContextHelpId" => ok(0),
         "ShowCursor" => {
-            let mut shared = ctx.shared.borrow_mut();
-            shared.cursor_count += if args[0] != 0 { 1 } else { -1 };
-            ok(shared.cursor_count as u32)
+            let shared = ctx.shared.borrow();
+            ok(shared.gui.shown.add_cursor_count(if args[0] != 0 { 1 } else { -1 }) as u32)
         }
         "SendNotifyMessageW" | "SendNotifyMessageA" => {
             let target = if name.ends_with('W') { "SendMessageW" } else { "SendMessageA" };

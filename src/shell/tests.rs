@@ -1064,6 +1064,26 @@ fn the_shells_own_commands_can_be_searched() {
 }
 
 #[test]
+fn the_background_has_no_taskbar() {
+    // The bare-metal desktop paints the background only when the shell
+    // changes, not when a program's taskbar button does (#270: the
+    // buttons are taken with the windows, after the background).
+    let mut f = fixture("background-tasks");
+    f.shell.explore(parse_path(setup::WINDOWS));
+    let task = |label: &str, active| Task { label: label.into(), active, flashing: false, program: "VLC.EXE".into() };
+    let mut without = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut without, Layer::Background, &[]);
+    let mut with = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut with, Layer::Background, &[task("clip.mp4 - VLC media player", true), task("Paint (Not responding)", false)]);
+    assert!(without.pixels == with.pixels, "the same background");
+    let mut top = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut top, Layer::Top, &[]);
+    let mut top_with = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut top_with, Layer::Top, &[task("clip.mp4 - VLC media player", true)]);
+    assert!(top.pixels != top_with.pixels, "the buttons are on top");
+}
+
+#[test]
 fn the_log_on_screen_paints_over_everything() {
     let mut f = fixture("login-paint");
     with_accounts(&mut f);

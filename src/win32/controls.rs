@@ -2721,7 +2721,7 @@ fn combo_dropdown<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
         shared.gui.windows.retain(|w| w.hwnd != popup);
         crate::win32::kobj::remove_window(popup);
         shared.gdi.surfaces.remove(&popup);
-        shared.gui.dirty = true;
+        shared.gui.mark_dirty();
     }
     notify_parent(ctx, memory, hwnd, CBN_CLOSEUP);
     if let Some(index) = chosen {

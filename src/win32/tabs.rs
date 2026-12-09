@@ -170,7 +170,7 @@ fn fill<M: GuestMemory + ?Sized>(memory: &mut M, tab: &Tab, info: u32, wide: boo
 fn invalidate(ctx: &ApiContext, hwnd: u32) {
     let mut shared = ctx.shared.borrow_mut();
     user::invalidate(&mut shared.gui, hwnd, None, true, false);
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
 }
 
 /// Send a bare NMHDR notification to the parent.

@@ -135,6 +135,7 @@ pub mod xp_user;
 pub mod xmsg;
 pub mod winrt;
 pub mod taskschd;
+pub mod published;
 pub mod trust;
 
 use std::{
@@ -726,8 +727,10 @@ pub struct GuiState {
     pub quit_code: u32,
     /// The thread that posted the quit (0: any).
     pub quit_thread: u32,
-    /// Set whenever something changed that the host renderer should redraw.
-    pub dirty: bool,
+    /// What the desktop reads without the lock (#270): whether something
+    /// changed that it should draw again (`mark_dirty`), and the pointer
+    /// SetCursor and ShowCursor asked for.
+    pub shown: published::Published,
     pub main_hwnd: u32,
     pub edit_hwnd: u32,
     /// Top-level window currently activated by the host window manager.
@@ -759,8 +762,6 @@ pub struct GuiState {
     pub last_input: u64,
     /// Last known cursor position in screen coordinates.
     pub cursor: (i32, i32),
-    /// The cursor SetCursor last set (HCURSOR; 0 hides the pointer).
-    pub cursor_handle: u32,
     /// Virtual key state as GetKeyState gives it (as of the key messages
     /// taken from the queue), bit 0x80 = down, bit 0x01 = toggled.
     pub keys: Vec<u8>,
@@ -854,7 +855,7 @@ impl Default for GuiState {
             quit: false,
             quit_thread: 0,
             quit_code: 0,
-            dirty: true,
+            shown: published::Published::default(),
             main_hwnd: 0,
             edit_hwnd: 0,
             active_hwnd: 0,
@@ -869,7 +870,6 @@ impl Default for GuiState {
             input_since: None,
             last_input: 0,
             cursor: (0, 0),
-            cursor_handle: crate::win32::cursor::Shape::Arrow.handle(),
             keys: vec![0; 256],
             async_keys: vec![0; 256],
             capture: 0,
@@ -917,6 +917,21 @@ impl Default for GuiState {
 }
 
 impl GuiState {
+    /// Something changed that the desktop should draw again (it sees it
+    /// without taking the program's lock, `shown`).
+    pub fn mark_dirty(&self) {
+        self.shown.mark_changed();
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.shown.changed()
+    }
+
+    /// Whether something changed since the last call (and no longer).
+    pub fn take_dirty(&self) -> bool {
+        self.shown.take_changed()
+    }
+
     pub fn window(&self, hwnd: u32) -> Option<&GuestWindow> {
         self.windows.iter().find(|window| window.hwnd == hwnd)
     }
@@ -1015,7 +1030,7 @@ impl GuiState {
                 lparam: 0,
             });
         }
-        self.dirty = true;
+        self.mark_dirty();
     }
 
     /// Activate a top-level window, update z-order, and move focus to its EDIT
@@ -1052,7 +1067,7 @@ impl GuiState {
         });
         let focus = self.child_edit_for(top).unwrap_or(top);
         self.set_focus(focus);
-        self.dirty = true;
+        self.mark_dirty();
     }
 
     pub fn enqueue(&mut self, message: GuestMessage) {
@@ -1166,8 +1181,6 @@ pub struct SharedState {
     /// The contents of mappings backed by the paging file (no file),
     /// as of the last view unmapped or synchronised.
     pub section_bytes: HashMap<u32, Vec<u8>>,
-    /// ShowCursor's display count.
-    pub cursor_count: i32,
     /// The large and small system image lists (SHGetFileInfo).
     pub system_image_lists: [u32; 2],
     /// Class objects registered with CoRegisterClassObject.
@@ -1334,7 +1347,6 @@ impl Default for SharedState {
             procs: procs::Local::default(),
             restart_requested: false,
             image_lists: HashMap::new(),
-            cursor_count: 0,
             system_image_lists: [0; 2],
             class_objects: Vec::new(),
             com_state: HashMap::new(),
@@ -3885,7 +3897,7 @@ fn notify_icon<M: GuestMemory + ?Sized>(
         }
         _ => 0,
     };
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
     result
 }
 

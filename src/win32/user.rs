@@ -551,7 +551,7 @@ pub fn taskbar_windows(gui: &GuiState) -> impl Iterator<Item = &GuestWindow> {
 pub fn activate_from_taskbar(gui: &mut GuiState, hwnd: u32) {
     if gui.window(hwnd).is_some() {
         gui.pending_activate = Some(hwnd);
-        gui.dirty = true;
+        gui.mark_dirty();
     }
 }
 
@@ -839,7 +839,7 @@ pub fn with_painter<R>(
         paint(&mut painter)
     };
     shared.gdi.surfaces.insert(top, surface);
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
     Some(result)
 }
 
@@ -853,14 +853,14 @@ pub fn ensure_surface(shared: &mut SharedState, top: u32) {
         Some(surface) => {
             if surface.width != w || surface.height != h {
                 surface.resize(w, h, sys_color(15));
-                shared.gui.dirty = true;
+                shared.gui.mark_dirty();
             }
         }
         None => {
             let mut surface = Surface::new(w, h, 24);
             surface.pixels.fill(sys_color(15));
             shared.gdi.surfaces.insert(top, surface);
-            shared.gui.dirty = true;
+            shared.gui.mark_dirty();
         }
     }
 }
@@ -1246,7 +1246,7 @@ pub fn screen_changed(gui: &mut GuiState, width: i32, height: i32) {
     }
     gui.screen = (width, height);
     gui.display_pending = gui.windows.iter().filter(|w| w.parent == 0 && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
-    gui.dirty = true;
+    gui.mark_dirty();
 }
 
 /// Tell this thread's top-level windows the screen changed (as Windows
@@ -1564,7 +1564,7 @@ pub fn invalidate(
             window.nc_dirty = true;
         }
     }
-    gui.dirty = true;
+    gui.mark_dirty();
     if area.is_empty() {
         return;
     }
@@ -1875,10 +1875,10 @@ pub fn default_set_cursor(gui: &mut GuiState, hwnd: u32, hit: i32) -> bool {
         if cursor == 0 {
             return false;
         }
-        gui.cursor_handle = cursor;
+        gui.shown.set_cursor_handle(cursor);
         return true;
     }
-    gui.cursor_handle = Shape::for_hit_test(hit).unwrap_or(Shape::Arrow).handle();
+    gui.shown.set_cursor_handle(Shape::for_hit_test(hit).unwrap_or(Shape::Arrow).handle());
     true
 }
 
@@ -2271,7 +2271,7 @@ fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
     shared.gdi.surfaces.remove(&hwnd);
     shared.gdi.layers.retain(|&top, layer| top != hwnd && layer.window != hwnd);
     shared.gui.timers.retain(|t| t.hwnd != hwnd);
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
 }
 
 pub fn destroy_window<M: GuestMemory + ?Sized>(
@@ -2375,7 +2375,7 @@ pub fn destroy_window<M: GuestMemory + ?Sized>(
         if is_main {
             shared.gui.main_hwnd = 0;
         }
-        shared.gui.dirty = true;
+        shared.gui.mark_dirty();
     }
     if was_active {
         ctx.shared.borrow_mut().gui.active_hwnd = 0;
@@ -2474,7 +2474,7 @@ pub fn show_window<M: GuestMemory + ?Sized>(
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 window.minimized = true;
             }
-            ctx.shared.borrow_mut().gui.dirty = true;
+            ctx.shared.borrow_mut().gui.mark_dirty();
             send(ctx, memory, hwnd, WM_SIZE, 1, 0);
             // A minimized window gives up the activation: the next top-level
             // window of the program gets it, or none does.
@@ -2589,7 +2589,7 @@ pub fn show_window<M: GuestMemory + ?Sized>(
             } else if child {
                 invalidate_parent_area(&mut shared.gui, parent, rect);
             }
-            shared.gui.dirty = true;
+            shared.gui.mark_dirty();
         }
         if !show {
             if !child {
@@ -2678,7 +2678,7 @@ pub fn flash_window(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {
     if on && !was_active {
         flashing.push(top);
     }
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
     was_active as u32
 }
 
@@ -2744,7 +2744,7 @@ pub fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
                 shared.gui.windows.push(window);
             }
         }
-        shared.gui.dirty = true;
+        shared.gui.mark_dirty();
     }
     if previous == top {
         return;
@@ -2808,7 +2808,7 @@ pub fn deactivate_program<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
     if let Some(window) = shared.gui.window_mut(previous) {
         window.nc_dirty = true;
     }
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
 }
 
 pub fn set_focus<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> u32 {
@@ -2861,7 +2861,7 @@ fn focus_window<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
     if hwnd != 0 && ctx.shared.borrow().gui.focus_hwnd == hwnd {
         send(ctx, memory, hwnd, WM_SETFOCUS, previous, 0);
     }
-    ctx.shared.borrow_mut().gui.dirty = true;
+    ctx.shared.borrow_mut().gui.mark_dirty();
     previous
 }
 
@@ -3026,7 +3026,7 @@ pub fn set_window_pos<M: GuestMemory + ?Sized>(
         } else if sized && !child {
             invalidate_all(&mut shared.gui, hwnd);
         }
-        shared.gui.dirty = true;
+        shared.gui.mark_dirty();
     }
     if flags & SWP_SHOWWINDOW != 0 && !visible {
         show_window(
@@ -3188,7 +3188,7 @@ pub fn def_window_proc<M: GuestMemory + ?Sized>(
                     crate::win32::kobj::with(|k| k.set_top_level_title(hwnd, &window.title));
                 }
             }
-            shared.gui.dirty = true;
+            shared.gui.mark_dirty();
             1
         }
         WM_GETTEXT => {
@@ -3719,7 +3719,7 @@ fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event:
                 if disabled {
                     // Over a window a modal dialog disabled: the arrow (as
                     // DefWindowProc gives for HTERROR).
-                    ctx.shared.borrow_mut().gui.cursor_handle = crate::win32::cursor::Shape::Arrow.handle();
+                    ctx.shared.borrow_mut().gui.shown.set_cursor_handle(crate::win32::cursor::Shape::Arrow.handle());
                     if button.is_some() && down {
                         let popup = modal_popup_for(&ctx.shared.borrow().gui, top);
                         if let Some(popup) = popup {
@@ -4224,7 +4224,7 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
             !input_waits_for(&shared.gui, thread)
                 && shared.gui.queue.is_empty()
                 && shared.gui.posted.is_empty()
-                && !shared.gui.dirty
+                && !shared.gui.is_dirty()
         };
         if idle && started.elapsed() < std::time::Duration::from_millis(5) {
             let next_timer = {
@@ -6198,7 +6198,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             if args[2] != 0 {
                 invalidate_all(&mut shared.gui, args[0]);
             }
-            shared.gui.dirty = true;
+            shared.gui.mark_dirty();
             ok(1)
         }
         // GetWindowRgn(window, region): a copy of the window region into
@@ -6975,10 +6975,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "ClipCursor" => ok(1),
         "SetCursor" => {
-            let mut shared = ctx.shared.borrow_mut();
-            ok(std::mem::replace(&mut shared.gui.cursor_handle, args[0]))
+            let shared = ctx.shared.borrow();
+            ok(shared.gui.shown.set_cursor_handle(args[0]))
         }
-        "GetCursor" => ok(ctx.shared.borrow().gui.cursor_handle),
+        "GetCursor" => ok(ctx.shared.borrow().gui.shown.cursor_handle()),
         "GetDoubleClickTime" => ok(500),
         "GetKBCodePage" => ok(437),
 
@@ -7609,7 +7609,7 @@ fn scroll_window(ctx: &ApiContext, hwnd: u32, dx: i32, dy: i32, rect: Option<Rec
                     }
                 }
             }
-            shared.gui.dirty = true;
+            shared.gui.mark_dirty();
         }
     }
     // Invalidate the uncovered strips.
@@ -7627,7 +7627,7 @@ fn scroll_window(ctx: &ApiContext, hwnd: u32, dx: i32, dy: i32, rect: Option<Rec
             invalidate_all(&mut shared.gui, child);
         }
     }
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
 }
 
 fn scroll_api<M: GuestMemory + ?Sized>(
@@ -7658,7 +7658,7 @@ fn scroll_api<M: GuestMemory + ?Sized>(
             invalidate(&mut shared.gui, hwnd, None, true, false);
         } else if let Some(w) = shared.gui.window_mut(hwnd) {
             w.nc_dirty = true;
-            shared.gui.dirty = true;
+            shared.gui.mark_dirty();
         }
     };
     match name {
@@ -8208,14 +8208,14 @@ mod tests {
         // the browser process looks for messages.
         let frame = crate::win32::embed::Frame { target: browser_hwnd, x: 2, y: 3, width: 2, height: 1, pixels: vec![0x123456, 0x654321] };
         crate::win32::embed::post(browser_pid, frame);
-        browser.shared.borrow_mut().gui.dirty = false;
+        browser.shared.borrow_mut().gui.take_dirty();
         crate::win32::xmsg::take(&browser);
         {
             let shared = browser.shared.borrow();
             let surface = shared.gdi.surfaces.get(&browser_hwnd).unwrap();
             assert_eq!(surface.pixels[3 * 10 + 2] & 0xFF_FFFF, 0x123456);
             assert_eq!(surface.pixels[3 * 10 + 3] & 0xFF_FFFF, 0x654321);
-            assert!(shared.gui.dirty, "the desktop draws it");
+            assert!(shared.gui.is_dirty(), "the desktop draws it");
         }
         // Given back (SetParent to the desktop): it draws for itself again.
         call(&browser, &mut browser_memory, "SetParent", &[compositor, 0]);
@@ -8490,7 +8490,7 @@ mod tests {
             shared.gui.windows.push(GuestWindow { hwnd: 0x400, class: "Bare".into(), width: 300, height: 200, ..Default::default() });
         }
         let mut memory = Sparse(Default::default(), 1);
-        let shape = || Shape::of_handle(ctx.shared.borrow().gui.cursor_handle);
+        let shape = || Shape::of_handle(ctx.shared.borrow().gui.shown.cursor_handle());
         for (hit, expected) in [
             (HTLEFT, Shape::SizeWe),
             (HTRIGHT, Shape::SizeWe),

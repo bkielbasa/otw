@@ -151,7 +151,7 @@ fn layout<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) 
     }
     let mut shared = ctx.shared.borrow_mut();
     user::invalidate(&mut shared.gui, hwnd, None, true, false);
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
 }
 
 pub fn rebar_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {

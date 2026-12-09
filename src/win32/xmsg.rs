@@ -251,7 +251,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                 } else if !shared.gui.flashing.contains(&top) && shared.gui.active_hwnd != top {
                     shared.gui.flashing.push(top);
                 }
-                shared.gui.dirty = true;
+                shared.gui.mark_dirty();
             }
             Kind::Posted => {
                 for hwnd in targets {

@@ -3913,7 +3913,7 @@ mod tests {
         ctx.shared.borrow_mut().x64 = true;
         ctx.shared.borrow_mut().pid = 0x7_6008;
         // Nothing waits to be shown (the host's pump shows what was drawn).
-        ctx.shared.borrow_mut().gui.dirty = false;
+        ctx.shared.borrow_mut().gui.take_dirty();
         let due = ctx.shared.borrow().ticks() + 40;
         ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: 0, thread: 5, id: 9, interval: 40, proc_va: 0, due });
         let pumped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

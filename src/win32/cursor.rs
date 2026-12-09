@@ -186,10 +186,7 @@ impl Shape {
 /// The pointer's shape a program shows: its SetCursor's, none while
 /// ShowCursor's count is below zero.
 pub fn program_shape(shared: &crate::win32::SharedState) -> Shape {
-    if shared.cursor_count < 0 {
-        return Shape::Hidden;
-    }
-    Shape::of_handle(shared.gui.cursor_handle)
+    shared.gui.shown.cursor()
 }
 
 /// A pointer image: rows of `X` (black), `.` (white) and spaces
@@ -617,11 +614,11 @@ mod tests {
 
     #[test]
     fn a_program_hides_the_pointer_with_show_cursor() {
-        let mut shared = crate::win32::SharedState::default();
+        let shared = crate::win32::SharedState::default();
         assert_eq!(program_shape(&shared), Shape::Arrow);
-        shared.gui.cursor_handle = Shape::SizeNs.handle();
+        shared.gui.shown.set_cursor_handle(Shape::SizeNs.handle());
         assert_eq!(program_shape(&shared), Shape::SizeNs);
-        shared.cursor_count = -1;
+        shared.gui.shown.set_cursor_count(-1);
         assert_eq!(program_shape(&shared), Shape::Hidden);
     }
 }

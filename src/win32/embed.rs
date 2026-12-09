@@ -235,7 +235,7 @@ pub fn take(ctx: &ApiContext) -> bool {
         let Some((top, ox, oy, clip)) = crate::win32::user::dc_geometry(&shared.gui, frame.target, true) else { continue };
         let Some(surface) = shared.gdi.surfaces.get_mut(&top) else { continue };
         crate::win32::gdi::copy_frame(surface, &clip, ox + frame.x, oy + frame.y, frame.width, frame.height, &frame.pixels);
-        shared.gui.dirty = true;
+        shared.gui.mark_dirty();
     }
     true
 }

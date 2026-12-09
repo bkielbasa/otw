@@ -635,7 +635,7 @@ fn close_to(ctx: &ApiContext, tracker: &mut Tracker, depth: usize) {
         shared.gui.windows.retain(|w| w.hwnd != popup.hwnd);
         crate::win32::kobj::remove_window(popup.hwnd);
         shared.gdi.surfaces.remove(&popup.hwnd);
-        shared.gui.dirty = true;
+        shared.gui.mark_dirty();
     }
 }
 
@@ -1358,7 +1358,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             if let Some(window) = shared.gui.window_mut(args[0]) {
                 window.nc_dirty = true;
             }
-            shared.gui.dirty = true;
+            shared.gui.mark_dirty();
             ok(1)
         }
         "GetSystemMenu" => {

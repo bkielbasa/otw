@@ -1295,7 +1295,7 @@ fn native<M: GuestMemory + ?Sized>(
                     if mask & 2 != 0 {
                         item.id = id;
                     }
-                    shared.gui.dirty = true;
+                    shared.gui.mark_dirty();
                     1
                 }
                 None => 0,

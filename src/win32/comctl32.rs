@@ -592,7 +592,7 @@ fn set_button<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_h
             window.disabled = !enabled;
         }
         user::invalidate(&mut ctx.shared.borrow_mut().gui, item, None, true, true);
-        ctx.shared.borrow_mut().gui.dirty = true;
+        ctx.shared.borrow_mut().gui.mark_dirty();
     }
 }
 
@@ -998,7 +998,7 @@ fn set_state<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u3
 fn invalidate_control(ctx: &ApiContext, hwnd: u32) {
     let mut shared = ctx.shared.borrow_mut();
     user::invalidate(&mut shared.gui, hwnd, None, true, false);
-    shared.gui.dirty = true;
+    shared.gui.mark_dirty();
 }
 
 fn client_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
