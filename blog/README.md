@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A callback thread that was still a callback, and a stack that ended inside a page](2026-12-09-a-callback-thread-that-was-still-a-callback.md) (#231, #225)
 - [Who holds the reference: what a Direct3D 11 context keeps alive, and a depth bias in steps of the buffer](2026-12-09-who-holds-the-reference.md) (#242, #223)
 - [One texture, two devices: why a shared WebGL frame was black, and a compositor window that lives in another process](2026-12-08-a-texture-on-two-devices.md) (#218, #206)
 - [The rest of the lock: a blit decoded off the lock, a GL frame as a layer, and a C runtime that keeps its state with the heap](2026-12-08-the-rest-of-the-lock.md) (#212, #213, #214, #232)
