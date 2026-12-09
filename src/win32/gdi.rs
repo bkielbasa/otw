@@ -1429,7 +1429,9 @@ pub fn decode_dib(info: &DibInfo, bits: &[u8], surface: &mut Surface, start: usi
         return;
     }
     let stride = info.stride();
-    let plain_rows = !surface.is_mono() && (info.bpp == 24 || (info.bpp == 32 && info.masks.is_none()));
+    let plain_rows = !surface.is_mono() && (info.bpp == 24 || (info.bpp == 32 && info.masks.is_none_or(|masks| masks == STANDARD_MASKS)));
+    // A 32-bit pixel's alpha byte, into a surface that keeps it (#264).
+    let keep = surface.keep();
     for line in start..(start + lines).min(height) {
         let row_offset = (line - start) * stride;
         let y = if bottom_up { height - 1 - line } else { line };
@@ -1447,7 +1449,7 @@ pub fn decode_dib(info: &DibInfo, bits: &[u8], surface: &mut Surface, start: usi
             let out = &mut surface.pixels[y * surface_width..y * surface_width + width.min(surface_width)];
             if info.bpp == 32 {
                 for (to, from) in out.iter_mut().zip(row.chunks_exact(4)) {
-                    *to = u32::from_le_bytes([from[0], from[1], from[2], 0]);
+                    *to = u32::from_le_bytes([from[0], from[1], from[2], from[3]]) & keep;
                 }
             } else {
                 for (to, from) in out.iter_mut().zip(row.chunks_exact(3)) {
@@ -1575,6 +1577,9 @@ pub fn encode_dib(info: &DibInfo, surface: &Surface, start: usize, lines: usize)
     let lines = lines.min(height.saturating_sub(start));
     let mut out = vec![0u8; stride * lines];
     let mut cache: HashMap<Rgb, u8> = HashMap::new();
+    // A surface's alpha bytes go into 32-bit pixels that have them
+    // (BI_RGB, the standard masks); else they are 0 (#264).
+    let keep = if info.masks.is_none_or(|masks| masks == STANDARD_MASKS) { surface.keep() } else { 0xFF_FFFF };
     for line in start..start + lines {
         let y = if bottom_up { height - 1 - line } else { line };
         let row = &mut out[(line - start) * stride..(line - start + 1) * stride];
@@ -1623,7 +1628,7 @@ pub fn encode_dib(info: &DibInfo, surface: &Surface, start: usize, lines: usize)
                     row[x * 3 + 2] = (color >> 16) as u8;
                 }
                 32 => {
-                    row[x * 4..x * 4 + 4].copy_from_slice(&(color & 0xFF_FFFF).to_le_bytes());
+                    row[x * 4..x * 4 + 4].copy_from_slice(&(color & keep).to_le_bytes());
                 }
                 _ => {}
             }
@@ -1721,7 +1726,7 @@ fn sync_in_rows_unlocked<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut
         if bitmap.surface.width != info.width.abs() || bitmap.surface.height != height || info.compression == 1 || info.compression == 2 {
             return None;
         }
-        (info, section.bits, top.clamp(0, height), bottom.clamp(0, height), bitmap.surface.bits_per_pixel)
+        (info, section.bits, top.clamp(0, height), bottom.clamp(0, height), (bitmap.surface.bits_per_pixel, bitmap.surface.alpha))
     };
     let lines = (bottom - top).max(0) as usize;
     let stride = info.stride();
@@ -1736,7 +1741,8 @@ fn sync_in_rows_unlocked<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut
         // the surface's row `top`, bottom-up or top-down alike.
         let mut part_info = info.clone();
         part_info.height = if info.height > 0 { lines as i32 } else { -(lines as i32) };
-        let mut part = Surface::new(info.width.abs(), lines as i32, bpp);
+        let mut part = Surface::new(info.width.abs(), lines as i32, bpp.0);
+        part.alpha = bpp.1;
         decode_dib(&part_info, &data, &mut part, 0, lines);
         Some(part.pixels)
     })?;
@@ -1758,14 +1764,17 @@ fn put_decoded_rows(shared: &mut SharedState, rows: &DecodedRows) -> bool {
     true
 }
 
-/// A copy of a bitmap's pixels (DIB sections read from guest memory).
+/// A copy of a bitmap's pixels (DIB sections read from guest memory),
+/// their colour only (0x00RRGGBB).
 pub fn bitmap_pixels<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) -> Option<Surface> {
     let mut shared = ctx.shared.borrow_mut();
     sync_in(memory, &mut shared, handle);
-    if let Some(surface) = shared.gdi.bitmap_surface(handle) {
-        return Some(surface.clone());
+    let mut surface = shared.gdi.bitmap_surface(handle)?.clone();
+    if surface.alpha {
+        surface.alpha = false;
+        surface.pixels.iter_mut().for_each(|pixel| *pixel &= 0xFF_FFFF);
     }
-    None
+    Some(surface)
 }
 
 /// A new device-dependent bitmap object holding `surface`.
@@ -2542,7 +2551,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ExtTextOutA" | "ExtTextOutW" => 8,
         "ArcTo" | "BitBlt" | "Arc" | "Pie" | "Chord" => 9,
         "StretchBlt" | "GdiTransparentBlt" | "GdiAlphaBlend" => 11,
-        "GetRegionData" | "ExtCreateRegion" => 3,
+        "GetRegionData" | "ExtCreateRegion" | "GetBitmapBits" | "SetBitmapBits" => 3,
         "PlgBlt" => 10,
         "CreateRoundRectRgn" => 6,
         "FrameRgn" => 5,
@@ -2881,7 +2890,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "CreateBitmap" => {
             let (width, height, bpp) = (a(0).max(0), a(1).max(0), args[3] as u16);
             let mono = bpp <= 1 && args[2] <= 1;
-            let mut surface = Surface::new(width, height, if mono { 1 } else { 24 });
+            // A 32-bit bitmap keeps each pixel's alpha byte, as on
+            // Windows (#265); the other colour depths are 24-bit surfaces.
+            let mut surface = match bpp {
+                _ if mono => Surface::new(width, height, 1),
+                32 => Surface::with_alpha(width, height),
+                _ => Surface::new(width, height, 24),
+            };
             if args[4] != 0 {
                 let bits_per_pixel = if mono { 1 } else { bpp.max(1) };
                 let stride = ((width as usize * bits_per_pixel as usize + 15) / 16) * 2;
@@ -2912,11 +2927,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                                         | (row[x * 3 + 1] as u32) << 8
                                         | row[x * 3] as u32
                                 }
-                                32 => {
-                                    (row[x * 4 + 2] as u32) << 16
-                                        | (row[x * 4 + 1] as u32) << 8
-                                        | row[x * 4] as u32
-                                }
+                                32 => u32::from_le_bytes([row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]]),
                                 _ => 0,
                             };
                             surface.put(x as i32, y as i32, color);
@@ -3031,6 +3042,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 colors,
                 masks: info.masks,
             };
+            // A 32-bit section's pixels keep their alpha byte through
+            // drawing, as on Windows (#264).
+            surface.alpha = has_alpha_byte(&section);
             let handle = ctx
                 .shared
                 .borrow_mut()
@@ -3414,13 +3428,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     let surface = &bitmap.surface;
                     let bpp = match &bitmap.dib {
                         Some(section) => section.bpp,
-                        None => {
-                            if surface.is_mono() {
-                                1
-                            } else {
-                                24
-                            }
-                        }
+                        None => ddb_bpp(surface),
                     };
                     let width_bytes = match &bitmap.dib {
                         Some(_) => ((surface.width as u32 * bpp as u32 + 31) / 32) * 4,
@@ -3437,19 +3445,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     }
                     b.extend_from_slice(&1u16.to_le_bytes());
                     b.extend_from_slice(&bpp.to_le_bytes());
-                    b.extend_from_slice(
-                        &bitmap
-                            .dib
-                            .as_ref()
-                            .map(|d| d.bits)
-                            .unwrap_or(0)
-                            .to_le_bytes(),
-                    );
-                    // In a 64-bit process bmBits is 8 bytes (BITMAP is 32), and
-                    // DIBSECTION's dshSection is too (aligned: 104 in all).
+                    let bits = bitmap.dib.as_ref().map_or(0, |d| d.bits);
+                    // In a 64-bit process bmBits is 8 bytes, aligned: at
+                    // offset 24 (BITMAP is 32); DIBSECTION's dshSection is
+                    // too (104 in all).
                     let x64 = memory.ptr_size() == 8;
                     if x64 {
                         b.extend_from_slice(&[0; 4]);
+                        b.extend_from_slice(&(bits as u64).to_le_bytes());
+                    } else {
+                        b.extend_from_slice(&bits.to_le_bytes());
                     }
                     if let Some(section) = &bitmap.dib {
                         if size >= if x64 { 104 } else { 84 } {
@@ -4290,6 +4295,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             };
             let bits = memory.read_bytes(bits_va, size).unwrap_or_default();
             let mut source = Surface::new(info.width.abs(), info.height.abs(), 24);
+            // A 32-bit DIB's alpha bytes go into a destination that keeps
+            // them, as a copy from a 32-bit section does (#264).
+            source.alpha = info.bpp == 32 && info.masks.is_none_or(|masks| masks == STANDARD_MASKS);
             decode_dib(
                 &info,
                 &bits,
@@ -4341,6 +4349,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             });
             ok(lines as u32)
         }
+        "GetBitmapBits" => ok(get_bitmap_bits(ctx, memory, args[0], args[1] as i32, args[2]) as u32),
+        "SetBitmapBits" => ok(set_bitmap_bits(ctx, memory, args[0], args[1] as i32, args[2]) as u32),
         "SetDIBits" => {
             let (hdc, hbm, start, lines, bits_va, info_va, usage) = (
                 args[0], args[1], args[2], args[3], args[4], args[5], args[6],
@@ -4398,7 +4408,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let requested_bpp = read_u16(memory, info_va + 14);
             if bits_va == 0 && requested_bpp == 0 {
                 // Fill in the header describing the bitmap.
-                let bpp: u16 = if surface.is_mono() { 1 } else { 24 };
+                let bpp = ddb_bpp(&surface);
                 let stride = ((surface.width as u32 * bpp as u32 + 31) / 32) * 4;
                 let mut header = Vec::with_capacity(40);
                 for v in [header_size, surface.width as u32, surface.height as u32] {
@@ -4783,6 +4793,108 @@ fn surface_size(shared: &SharedState, key: SurfaceKey) -> Option<(i32, i32, u16)
     Some((surface.width, surface.height, surface.bits_per_pixel))
 }
 
+/// A bitmap's pixels as GetBitmapBits and SetBitmapBits lay them out:
+/// its own bits per pixel, rows top-down, each a whole number of 16-bit
+/// words; the DibInfo (top-down, rows of 32-bit words) its rows encode
+/// and decode with, and the bytes of a row.
+fn bitmap_bits_layout(bitmap: &Bitmap) -> (DibInfo, usize) {
+    let surface = &bitmap.surface;
+    let (bpp, colors, masks) = match &bitmap.dib {
+        Some(section) => (section.bpp, section.colors.clone(), section.masks),
+        None => (ddb_bpp(surface), if surface.is_mono() { vec![0, 0xFF_FFFF] } else { Vec::new() }, None),
+    };
+    let info = DibInfo {
+        width: surface.width,
+        height: -surface.height,
+        bpp,
+        compression: if masks.is_some() { 3 } else { 0 },
+        size_image: 0,
+        header_size: 40,
+        color_count: colors.len(),
+        colors,
+        masks,
+        table_va: 0,
+    };
+    let stride = (surface.width.max(0) as usize * bpp as usize).div_ceil(16) * 2;
+    (info, stride)
+}
+
+/// `GetBitmapBits(bitmap, count, bits)`: up to `count` bytes of the
+/// bitmap's pixels (a negative or larger count: all of them) into
+/// `bits`, as [`bitmap_bits_layout`] lays them out: a 32-bit bitmap's
+/// alpha bytes too (#265). The bytes copied; with no `bits` the size of
+/// them all; 0 for a handle that is not a bitmap. (Wine's
+/// NtGdiGetBitmapBits.)
+fn get_bitmap_bits<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, count: i32, bits: u32) -> i32 {
+    let mut shared = ctx.shared.borrow_mut();
+    sync_in(memory, &mut shared, handle);
+    let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get(&handle) else { return 0 };
+    let (info, stride) = bitmap_bits_layout(bitmap);
+    let all = stride * bitmap.surface.height.max(0) as usize;
+    if bits == 0 {
+        return all as i32;
+    }
+    let count = if count < 0 || count as usize > all { all } else { count as usize };
+    let lines = count.div_ceil(stride.max(1));
+    let encoded = encode_dib(&info, &bitmap.surface, 0, lines);
+    let words = info.stride();
+    let mut out = Vec::with_capacity(lines * stride);
+    for row in encoded.chunks(words.max(1)) {
+        out.extend_from_slice(&row[..stride.min(row.len())]);
+    }
+    out.truncate(count);
+    if memory.write_bytes(bits, &out).is_none() {
+        return 0;
+    }
+    count as i32
+}
+
+/// `SetBitmapBits(bitmap, count, bits)`: the bitmap's pixels from up to
+/// `count` bytes at `bits` (a negative count taken as positive), laid
+/// out as [`bitmap_bits_layout`] says: a 32-bit bitmap's alpha bytes
+/// too (#265). Of a last row given in part only its whole pixels change.
+/// The bytes used; 0 without bits or a bitmap. (Wine's
+/// NtGdiSetBitmapBits.)
+fn set_bitmap_bits<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, count: i32, bits: u32) -> i32 {
+    if bits == 0 {
+        return 0;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    sync_in(memory, shared, handle);
+    let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) else { return 0 };
+    let (info, stride) = bitmap_bits_layout(bitmap);
+    let count = (count.unsigned_abs() as usize).min(stride * bitmap.surface.height.max(0) as usize);
+    let Some(data) = memory.read_bytes(bits, count) else { return 0 };
+    let lines = count.div_ceil(stride.max(1));
+    let words = info.stride();
+    let mut rows = vec![0u8; lines * words];
+    for (to, from) in rows.chunks_mut(words.max(1)).zip(data.chunks(stride.max(1))) {
+        to[..from.len()].copy_from_slice(from);
+    }
+    let width = bitmap.surface.width.max(0) as usize;
+    let mut decoded = Surface::new(width as i32, lines as i32, bitmap.surface.bits_per_pixel);
+    decoded.alpha = bitmap.surface.alpha;
+    let mut part = info.clone();
+    part.height = -(lines as i32);
+    decode_dib(&part, &rows, &mut decoded, 0, lines);
+    // The whole pixels the bytes cover.
+    let pixels = ((count / stride.max(1)) * width + ((count % stride.max(1)) * 8 / info.bpp.max(1) as usize).min(width)).min(decoded.pixels.len());
+    bitmap.surface.pixels[..pixels].copy_from_slice(&decoded.pixels[..pixels]);
+    sync_out(memory, shared, handle);
+    count as i32
+}
+
+/// A device-dependent bitmap's bits per pixel: 1 (monochrome), 32 (it
+/// keeps alpha) or 24.
+fn ddb_bpp(surface: &Surface) -> u16 {
+    match () {
+        _ if surface.is_mono() => 1,
+        _ if surface.alpha => 32,
+        _ => 24,
+    }
+}
+
 /// The DIB section behind a bitmap handle.
 fn section_of(shared: &SharedState, handle: u32) -> Option<DibSection> {
     match shared.gdi.objects.get(&handle) {
@@ -4794,43 +4906,11 @@ fn section_of(shared: &SharedState, handle: u32) -> Option<DibSection> {
 /// Whether a DIB section's pixels have an alpha byte: 32 bits, BI_RGB or
 /// the standard BI_BITFIELDS masks.
 fn has_alpha_byte(section: &DibSection) -> bool {
-    section.bpp == 32 && section.masks.is_none_or(|masks| masks == (0xFF_0000, 0xFF00, 0xFF))
+    section.bpp == 32 && section.masks.is_none_or(|masks| masks == STANDARD_MASKS)
 }
 
-/// Offset of pixel (x, y) (top-down, as the section's surface) in a 32-bit
-/// DIB section's bits.
-fn section_pixel_offset(section: &DibSection, x: i32, y: i32) -> usize {
-    let (width, height) = (section.width.abs(), section.height.abs());
-    let line = if section.height > 0 { height - 1 - y } else { y };
-    (line as usize * width as usize + x as usize) * 4
-}
-
-/// A 32-bit DIB section's alpha bytes, row by row from the top (OTW's
-/// surfaces keep only the colour).
-fn section_alpha<M: GuestMemory + ?Sized>(memory: &mut M, section: &DibSection) -> Option<Vec<u8>> {
-    let (width, height) = (section.width.abs(), section.height.abs());
-    let bits = memory.read_bytes(section.bits, width as usize * height as usize * 4)?;
-    let mut plane = Vec::with_capacity(width as usize * height as usize);
-    for y in 0..height {
-        for x in 0..width {
-            plane.push(bits[section_pixel_offset(section, x, y) + 3]);
-        }
-    }
-    Some(plane)
-}
-
-/// Write `plane` (from [`section_alpha`]) into a 32-bit DIB section's
-/// alpha bytes.
-fn put_section_alpha<M: GuestMemory + ?Sized>(memory: &mut M, section: &DibSection, plane: &[u8]) {
-    let (width, height) = (section.width.abs(), section.height.abs());
-    let Some(mut bits) = memory.read_bytes(section.bits, width as usize * height as usize * 4) else { return };
-    for y in 0..height {
-        for x in 0..width {
-            bits[section_pixel_offset(section, x, y) + 3] = plane[(y * width + x) as usize];
-        }
-    }
-    let _ = memory.write_bytes(section.bits, &bits);
-}
+/// BI_BITFIELDS masks of a 32-bit pixel laid out as BI_RGB's.
+const STANDARD_MASKS: (u32, u32, u32) = (0xFF_0000, 0xFF00, 0xFF);
 
 /// `GdiAlphaBlend` (MSIMG32's `AlphaBlend`): the source rectangle `src`
 /// stretched (nearest pixel) onto `dest` and blended into it by the
@@ -4845,10 +4925,10 @@ fn put_section_alpha<M: GuestMemory + ?Sized>(memory: &mut M, section: &DibSecti
 /// DIB section of another depth, a monochrome bitmap; colour DDBs are
 /// the display's 32 bits, as on Windows).
 ///
-/// The source's alpha comes from a 32-bit DIB section's bits; OTW keeps
-/// no alpha for other bitmaps, which count as opaque (255). Into a
-/// 32-bit DIB section the destination's alpha bytes are blended too, and
-/// those of the pixels not drawn stay as they were.
+/// The source's alpha is its pixels' top byte when its surface keeps
+/// alpha (a 32-bit DIB section or bitmap); other sources count as opaque
+/// (255). Into a destination that keeps alpha its pixels' alpha is
+/// blended too; the pixels not drawn keep theirs.
 #[allow(clippy::too_many_arguments)]
 fn alpha_blend<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
@@ -4864,7 +4944,7 @@ fn alpha_blend<M: GuestMemory + ?Sized>(
         return false;
     }
     let blend = gfx::Blend { constant, per_pixel: format & 1 != 0 };
-    let (source_section, dest_section) = {
+    let source_alpha = {
         let shared = ctx.shared.borrow();
         let (Some(d), Some(s)) = (resolve(&shared, hdc), resolve(&shared, src_dc)) else {
             return false;
@@ -4885,22 +4965,19 @@ fn alpha_blend<M: GuestMemory + ?Sized>(
             }
         }
         let source_section = s.dib.and_then(|handle| section_of(&shared, handle));
-        // OTW makes every colour DDB a 24-bit surface; on Windows they
-        // are the display's 32 bits. A DIB section's own count is exact.
+        // OTW makes colour DDBs other than 32-bit ones 24-bit surfaces;
+        // on Windows they are the display's 32 bits. A DIB section's own
+        // count is exact.
         let bpp = source_section.as_ref().map_or(if bpp == 1 { 1 } else { 32 }, |section| section.bpp);
         if blend.per_pixel && bpp != 32 {
             return false;
         }
         // The source alpha bytes that count: all of them with
-        // AC_SRC_ALPHA; without it only a BI_RGB section's (they go into
-        // the destination's alpha).
-        let source_section = source_section.filter(|section| has_alpha_byte(section) && (blend.per_pixel || section.masks.is_none()));
-        let dest_section = d.dib.and_then(|handle| section_of(&shared, handle)).filter(has_alpha_byte);
-        (source_section, dest_section)
+        // AC_SRC_ALPHA; without it not a BI_BITFIELDS section's (as
+        // Windows, its alpha is taken as 255 for the destination's).
+        source_section.is_none_or(|section| blend.per_pixel || section.masks.is_none())
     };
-    let source_alpha = source_section.as_ref().and_then(|section| Some((section_alpha(memory, section)?, section.width.abs())));
-    let mut dest_alpha = dest_section.as_ref().and_then(|section| Some((section_alpha(memory, section)?, section.width.abs())));
-    let drawn = with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, |surface, clip, dst, source| {
+    with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, |surface, clip, dst, source| {
         let Some((source, info)) = source else { return };
         let (dx, dy) = dst.pt(dest.0, dest.1);
         let (dw, dh) = (dst.attrs.scale_x(dest.2), dst.attrs.scale_x(dest.3));
@@ -4909,6 +4986,7 @@ fn alpha_blend<M: GuestMemory + ?Sized>(
         if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
             return;
         }
+        let source_alpha = source_alpha && source.alpha;
         let region = clip.intersect_rect(&Rect::new(dx, dy, dx + dw, dy + dh).intersect(&surface.bounds()));
         for band in &region.rects {
             for y in band.top..band.bottom {
@@ -4916,31 +4994,15 @@ fn alpha_blend<M: GuestMemory + ?Sized>(
                 for x in band.left..band.right {
                     let source_x = sx + ((x - dx) as i64 * sw as i64 / dw as i64) as i32;
                     let Some(colour) = source.get(source_x, source_y) else { continue };
-                    let alpha = match &source_alpha {
-                        Some((plane, width)) => plane.get((source_y * width + source_x) as usize).copied().unwrap_or(255),
-                        None => 255,
-                    };
-                    let index = (y * surface.width + x) as usize;
-                    let below = surface.pixels[index] & 0xFF_FFFF;
-                    let below_alpha = match &dest_alpha {
-                        Some((plane, width)) => plane.get((y * width + x) as usize).copied().unwrap_or(0),
-                        None => 0,
-                    };
-                    let (blended, blended_alpha) = gfx::blend_pixel(below, below_alpha, colour & 0xFF_FFFF, alpha, blend);
-                    surface.put(x, y, blended);
-                    if let Some((plane, width)) = dest_alpha.as_mut() {
-                        if let Some(slot) = plane.get_mut((y * *width + x) as usize) {
-                            *slot = blended_alpha;
-                        }
-                    }
+                    let alpha = if source_alpha { (colour >> 24) as u8 } else { 255 };
+                    let below = surface.pixels[(y * surface.width + x) as usize];
+                    let (blended, blended_alpha) = gfx::blend_pixel(below & 0xFF_FFFF, (below >> 24) as u8, colour & 0xFF_FFFF, alpha, blend);
+                    // (A destination without alpha drops it.)
+                    surface.put(x, y, blended | (blended_alpha as u32) << 24);
                 }
             }
         }
-    });
-    if let (true, Some(section), Some((plane, _))) = (drawn, dest_section.as_ref(), dest_alpha.as_ref()) {
-        put_section_alpha(memory, section, plane);
-    }
-    drawn
+    })
 }
 
 /// `ExtCreateRegion`'s region: the RGNDATA at `data` (`size` bytes long
@@ -5188,6 +5250,9 @@ mod tests {
         }
         fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
             self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.0.ptr_size()
         }
     }
 
@@ -5940,6 +6005,175 @@ mod tests {
         assert_eq!(words(&mut memory, bits, 2), [0x88FF_7F7F, 0x22FF_FFFF]);
     }
 
+    // ── Alpha bytes of 32-bit sections and bitmaps through GDI (#264, #265) ──
+
+    /// A 32-bit section filled with 0xCC bytes (alpha 0xCC), as Wine's
+    /// dib.c tests start each 32-bit drawing whose result they compare
+    /// with Windows'.
+    fn cc_section(ctx: &ApiContext, memory: &mut Reads, w: u32, h: u32, at: u32) -> (u32, u32) {
+        section_dc(ctx, memory, w, &vec![0xCCCC_CCCC; (w * h) as usize], at)
+    }
+
+    fn le_words(values: &[u32]) -> Vec<u8> {
+        values.iter().flat_map(|p| p.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn drawing_into_a_32_bit_section_keeps_the_alpha_of_pixels_it_does_not_draw() {
+        let (ctx, mut memory) = setup();
+        let (dc, bits) = cc_section(&ctx, &mut memory, 4, 1, 0x1000);
+        // One pixel by SetPixel, one by PatBlt with a brush: alpha 0.
+        gdi(&ctx, &mut memory, "SetPixelV", &[dc, 0, 0, RED]);
+        let brush = gdi(&ctx, &mut memory, "CreateSolidBrush", &[BLUE]);
+        gdi(&ctx, &mut memory, "SelectObject", &[dc, brush]);
+        gdi(&ctx, &mut memory, "PatBlt", &[dc, 1, 0, 1, 1, 0x00F0_0021]);
+        assert_eq!(words(&mut memory, bits, 4), [0x00FF_0000, 0x0000_00FF, 0xCCCC_CCCC, 0xCCCC_CCCC]);
+        // GetPixel reads the colour only.
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 3, 0]), 0xCC_CCCC);
+    }
+
+    #[test]
+    fn raster_operations_work_on_a_32_bit_sections_alpha_byte_as_windows() {
+        let (ctx, mut memory) = setup();
+        let (dc, bits) = cc_section(&ctx, &mut memory, 5, 1, 0x1000);
+        let brush = gdi(&ctx, &mut memory, "CreateSolidBrush", &[WHITE]);
+        gdi(&ctx, &mut memory, "SelectObject", &[dc, brush]);
+        // DSTINVERT inverts the alpha too; PATINVERT (with alpha 0)
+        // keeps it; WHITENESS sets it; BLACKNESS clears it; PATCOPY: 0.
+        for (x, rop) in [(0, 0x0055_0009u32), (1, 0x005A_0049), (2, 0x00FF_0062), (3, 0x0000_0042), (4, 0x00F0_0021)] {
+            gdi(&ctx, &mut memory, "PatBlt", &[dc, x, 0, 1, 1, rop]);
+        }
+        assert_eq!(words(&mut memory, bits, 5), [0x3333_3333, 0xCC33_3333, 0xFFFF_FFFF, 0, 0x00FF_FFFF]);
+        // A pen's ROP2: R2_NOT inverts, R2_XORPEN keeps, R2_COPYPEN clears.
+        let (dc, bits) = cc_section(&ctx, &mut memory, 3, 1, 0x2000);
+        for (x, mode) in [(0u32, 6u32), (1, 7), (2, 13)] {
+            gdi(&ctx, &mut memory, "SetROP2", &[dc, mode]);
+            gdi(&ctx, &mut memory, "MoveToEx", &[dc, x, 0, 0]);
+            gdi(&ctx, &mut memory, "LineTo", &[dc, x + 1, 0]);
+        }
+        assert_eq!(words(&mut memory, bits, 3), [0x3333_3333, 0xCCCC_CCCC, 0]);
+    }
+
+    #[test]
+    fn a_copy_between_32_bit_sections_copies_alpha_and_one_from_24_bits_sets_0() {
+        let (ctx, mut memory) = setup();
+        let (src, _) = section_dc(&ctx, &mut memory, 2, &[0x8011_2233, 0x0044_5566], 0x1000);
+        let (dst, bits) = cc_section(&ctx, &mut memory, 6, 1, 0x2000);
+        gdi(&ctx, &mut memory, "BitBlt", &[dst, 0, 0, 2, 1, src, 0, 0, 0x00CC_0020]);
+        // StretchBlt, twice as wide, pixel by pixel.
+        gdi(&ctx, &mut memory, "StretchBlt", &[dst, 2, 0, 4, 1, src, 0, 0, 2, 1, 0x00CC_0020]);
+        assert_eq!(words(&mut memory, bits, 6), [0x8011_2233, 0x0044_5566, 0x8011_2233, 0x8011_2233, 0x0044_5566, 0x0044_5566]);
+        // SRCAND: the alpha bytes ANDed.
+        let (dst, bits) = cc_section(&ctx, &mut memory, 2, 1, 0x3000);
+        gdi(&ctx, &mut memory, "BitBlt", &[dst, 0, 0, 2, 1, src, 0, 0, 0x0088_00C6]);
+        assert_eq!(words(&mut memory, bits, 2), [0x8000_0000, 0x0044_4444]);
+        // From a 24-bit bitmap: alpha 0.
+        let plain = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[0, 1, 1]);
+        gdi(&ctx, &mut memory, "SelectObject", &[plain, bitmap]);
+        gdi(&ctx, &mut memory, "SetPixelV", &[plain, 0, 0, WHITE]);
+        gdi(&ctx, &mut memory, "BitBlt", &[dst, 1, 0, 1, 1, plain, 0, 0, 0x00CC_0020]);
+        assert_eq!(words(&mut memory, bits, 2), [0x8000_0000, 0x00FF_FFFF]);
+        // Into a 24-bit bitmap the alpha goes nowhere.
+        gdi(&ctx, &mut memory, "BitBlt", &[plain, 0, 0, 1, 1, src, 0, 0, 0x00CC_0020]);
+        assert_eq!(ctx.shared.borrow().gdi.bitmap_surface(bitmap).unwrap().pixels, [0x11_2233]);
+    }
+
+    #[test]
+    fn stretch_dibits_of_a_32_bit_dib_into_a_32_bit_section_copies_its_alpha() {
+        let (ctx, mut memory) = setup();
+        let (dst, bits) = cc_section(&ctx, &mut memory, 2, 1, 0x1000);
+        let header: Vec<u8> = [40u32, 1, 1].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(0x2000, &header);
+        memory.write_bytes(0x2100, &le_words(&[0x4012_3456]));
+        gdi(&ctx, &mut memory, "StretchDIBits", &[dst, 0, 0, 1, 1, 0, 0, 1, 1, 0x2100, 0x2000, 0, 0x00CC_0020]);
+        assert_eq!(words(&mut memory, bits, 2), [0x4012_3456, 0xCCCC_CCCC]);
+    }
+
+    #[test]
+    fn text_drawn_into_a_32_bit_section_has_alpha_0_and_the_rest_keeps_its_own() {
+        let (ctx, mut memory) = setup();
+        let (dc, bits) = section_dc(&ctx, &mut memory, 40, &[0xFF00_0000; 40 * 20], 0x1000);
+        gdi(&ctx, &mut memory, "SetBkMode", &[dc, 1]);
+        gdi(&ctx, &mut memory, "SetTextColor", &[dc, WHITE]);
+        memory.write_bytes(0x3000, b"Ii");
+        gdi(&ctx, &mut memory, "TextOutA", &[dc, 2, 2, 0x3000, 2]);
+        let pixels = words(&mut memory, bits, 40 * 20);
+        assert!(pixels.iter().any(|p| p & 0xFF_FFFF != 0), "some text");
+        assert!(pixels.iter().all(|p| (p & 0xFF_FFFF != 0) == (p >> 24 == 0)), "alpha 0 exactly where text is");
+    }
+
+    #[test]
+    fn a_32_bit_bitmap_keeps_the_alpha_it_is_given_and_gives_it_back() {
+        let (ctx, mut memory) = setup();
+        // CreateBitmap(2, 1, 1, 32, bits): the alpha kept.
+        memory.write_bytes(0x1000, &le_words(&[0x8080_0000, 0x00FF_FFFF]));
+        let bitmap = gdi(&ctx, &mut memory, "CreateBitmap", &[2, 1, 1, 32, 0x1000]);
+        // BITMAP: bmWidthBytes 8, bmBitsPixel 32.
+        assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[bitmap, 24, 0x2000]), 24);
+        assert_eq!(words(&mut memory, 0x200C, 1), [8]);
+        assert_eq!(memory.read_bytes(0x2012, 2).unwrap(), [32, 0]);
+        // GetBitmapBits: its size without a buffer, then the bytes.
+        assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[bitmap, 0, 0]), 8);
+        assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[bitmap, 100, 0x3000]), 8);
+        assert_eq!(words(&mut memory, 0x3000, 2), [0x8080_0000, 0x00FF_FFFF]);
+        // SetBitmapBits, then GetDIBits as 32-bit BI_RGB.
+        memory.write_bytes(0x1000, &le_words(&[0x4020_1008, 0xC0FF_EEDD]));
+        assert_eq!(gdi(&ctx, &mut memory, "SetBitmapBits", &[bitmap, 8, 0x1000]), 8);
+        let header: Vec<u8> = [40u32, 2, (-1i32) as u32].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(0x4000, &header);
+        let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, bitmap, 0, 1, 0x5000, 0x4000, 0]), 1);
+        assert_eq!(words(&mut memory, 0x5000, 2), [0x4020_1008, 0xC0FF_EEDD]);
+        // Of a part of a row, only its whole pixels: 6 bytes, 1 pixel.
+        memory.write_bytes(0x1000, &le_words(&[0x1111_1111, 0x2222_2222]));
+        assert_eq!(gdi(&ctx, &mut memory, "SetBitmapBits", &[bitmap, 6, 0x1000]), 6);
+        assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[bitmap, 8, 0x3000]), 8);
+        assert_eq!(words(&mut memory, 0x3000, 2), [0x1111_1111, 0xC0FF_EEDD]);
+        // AlphaBlend uses it: premultiplied half red over white.
+        memory.write_bytes(0x1000, &le_words(&[0x8080_0000]));
+        let half = gdi(&ctx, &mut memory, "CreateBitmap", &[1, 1, 1, 32, 0x1000]);
+        let src = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        gdi(&ctx, &mut memory, "SelectObject", &[src, half]);
+        let dst = colour_dc(&ctx, &mut memory, 1, 1, WHITE);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 1, 1, src, 0, 0, 1, 1, blend(255, 1)]), 1);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 1), [PINK]);
+    }
+
+    /// In a 64-bit process BITMAP's bmBits is 8 bytes at offset 24
+    /// (BITMAP is 32 bytes), and DIBSECTION is 104.
+    #[test]
+    fn get_object_lays_a_bitmap_out_for_a_64_bit_process() {
+        let ctx = ApiContext::default();
+        let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(8), 0);
+        let (_, bits) = section_dc(&ctx, &mut memory, 2, &[0, 0], 0x1000);
+        let section = ctx.shared.borrow().gdi.objects.iter().find_map(|(handle, object)| matches!(object, GdiObject::Bitmap(Bitmap { dib: Some(_), .. })).then_some(*handle)).unwrap();
+        assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[section, 0, 0]), 32, "a BITMAP without room for more");
+        assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[section, 200, 0x3000]), 104);
+        assert_eq!(memory.read_bytes(0x3000 + 18, 2).unwrap(), [32, 0], "bmBitsPixel");
+        assert_eq!(memory.read_bytes(0x3000 + 24, 8).unwrap(), (bits as u64).to_le_bytes(), "bmBits");
+        assert_eq!(words(&mut memory, 0x3000 + 32, 2), [40, 2], "the BITMAPINFOHEADER after it");
+    }
+
+    #[test]
+    fn bitmap_bits_of_24_bit_and_monochrome_bitmaps_are_rows_of_16_bit_words() {
+        let (ctx, mut memory) = setup();
+        let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let colour = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[0, 1, 2]);
+        gdi(&ctx, &mut memory, "SelectObject", &[dc, colour]);
+        gdi(&ctx, &mut memory, "SetPixelV", &[dc, 0, 1, 0x0033_2211]);
+        // 3 bytes a row, padded to 4.
+        assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[colour, 0, 0]), 8);
+        assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[colour, 8, 0x1000]), 8);
+        assert_eq!(memory.read_bytes(0x1000, 8).unwrap(), [0, 0, 0, 0, 0x33, 0x22, 0x11, 0]);
+        // 18 pixels of 1 bit: 3 bytes, padded to 4.
+        let mask = mono(&ctx, &mut memory, &["100000000000000001"]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[mask, u32::MAX, 0x2000]), 4);
+        assert_eq!(memory.read_bytes(0x2000, 4).unwrap(), [0x80, 0x00, 0x40, 0x00]);
+        assert_eq!(gdi(&ctx, &mut memory, "SetBitmapBits", &[mask, 0, 0]), 0, "no bits");
+        assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[0x1234, 4, 0x2000]), 0, "not a bitmap");
+    }
+
     #[test]
     fn alpha_blend_refuses_what_windows_refuses_and_draws_nothing() {
         let (ctx, mut memory) = setup();
@@ -5960,8 +6194,8 @@ mod tests {
         assert_eq!(try_blend(&mut memory, [0, 0, 2, 2], [0, 0, 2, 2], blend(255, 2)), 0);
         assert!((0..4).all(|y| row(&ctx, &mut memory, dst, y, 4) == [WHITE; 4]), "nothing drawn");
         // AC_SRC_ALPHA wants 32 bits a pixel: not a 24-bit section, nor a
-        // monochrome bitmap. OTW's colour DDBs (the display's 32 bits on
-        // Windows) keep no alpha and count as opaque.
+        // monochrome bitmap. OTW's 24-bit colour DDBs (the display's 32
+        // bits on Windows) keep no alpha and count as opaque.
         let header: Vec<u8> = [40u32, 2, 2].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 24].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
         memory.write_bytes(0x1800, &header);
         let low = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
@@ -5972,8 +6206,16 @@ mod tests {
         let mono_dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
         gdi(&ctx, &mut memory, "SelectObject", &[mono_dc, mask]);
         assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 2, 2, mono_dc, 0, 0, 2, 2, blend(255, 1)]), 0);
-        assert_eq!(try_blend(&mut memory, [0, 0, 2, 2], [0, 0, 2, 2], blend(255, 1)), 1);
+        let compatible = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let red = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[0, 2, 2]);
+        gdi(&ctx, &mut memory, "SelectObject", &[compatible, red]);
+        gdi(&ctx, &mut memory, "BitBlt", &[compatible, 0, 0, 2, 2, src, 0, 0, 0x00CC_0020]);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 2, 2, compatible, 0, 0, 2, 2, blend(255, 1)]), 1);
         assert_eq!(row(&ctx, &mut memory, dst, 0, 4), [RED, RED, WHITE, WHITE]);
+        // A 32-bit DDB's own alpha counts: SetPixel left it 0, so red is
+        // added to white.
+        assert_eq!(try_blend(&mut memory, [0, 2, 2, 2], [0, 0, 2, 2], blend(255, 1)), 1);
+        assert_eq!(row(&ctx, &mut memory, dst, 2, 4), [WHITE, WHITE, WHITE, WHITE]);
         // Overlapping rectangles on one DC.
         assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 1, 1, 2, 2, dst, 0, 0, 2, 2, blend(255, 0)]), 0);
         assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 2, 2, 2, 2, dst, 0, 0, 2, 2, blend(255, 0)]), 1);

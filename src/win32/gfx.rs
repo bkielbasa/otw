@@ -426,6 +426,15 @@ pub struct Surface {
     pub height: i32,
     pub bits_per_pixel: u16,
     pub pixels: Vec<Rgb>,
+    /// Each pixel's top byte is its alpha (0xAARRGGBB), kept through
+    /// drawing: a 32-bit DIB section's or 32-bit bitmap's surface. GDI on
+    /// Windows works on such a pixel's whole 32 bits: a pen or brush
+    /// colour has alpha 0, so drawing over a pixel sets its alpha to 0
+    /// (R2_COPYPEN), keeps it (R2_XORPEN with 0, R2_NOP) or inverts it
+    /// (R2_NOT), and a copy from another such surface copies it (#264).
+    /// Elsewhere (windows, the screen, 24-bit bitmaps) the top byte is
+    /// always 0: [`Surface::put`] and the blits drop it.
+    pub alpha: bool,
 }
 
 impl Surface {
@@ -442,6 +451,24 @@ impl Surface {
             height,
             bits_per_pixel,
             pixels: vec![fill; (width as usize) * (height as usize)],
+            alpha: false,
+        }
+    }
+
+    /// A surface whose pixels keep their alpha byte (all 0 to start):
+    /// a 32-bit DIB section's or bitmap's.
+    pub fn with_alpha(width: i32, height: i32) -> Self {
+        Self { alpha: true, ..Self::new(width, height, 32) }
+    }
+
+    /// The bits of a pixel value this surface keeps: all 32 with an
+    /// alpha byte, else the colour's 24.
+    #[inline]
+    pub fn keep(&self) -> u32 {
+        if self.alpha {
+            u32::MAX
+        } else {
+            0xFF_FFFF
         }
     }
 
@@ -469,7 +496,7 @@ impl Surface {
         let value = if self.bits_per_pixel == 1 {
             mono_of(value)
         } else {
-            value & 0xFF_FFFF
+            value & self.keep()
         };
         self.pixels[(y * self.width + x) as usize] = value;
     }
@@ -507,25 +534,27 @@ fn mono_of(value: Rgb) -> Rgb {
     }
 }
 
-/// Evaluate a ternary raster operation on 24-bit pixels.
+/// Evaluate a ternary raster operation on whole 32-bit pixels (as GDI
+/// does on a 32-bit DIB: the alpha byte goes through it too; a surface
+/// without alpha drops the top byte in [`Surface::put`]).
 #[inline]
 pub fn rop3(code: u8, p: u32, s: u32, d: u32) -> u32 {
     match code {
         0x00 => 0,
-        0xFF => 0xFF_FFFF,
+        0xFF => u32::MAX,
         0xCC => s,
         0xF0 => p,
         0xAA => d,
-        0x55 => !d & 0xFF_FFFF,
-        0x33 => !s & 0xFF_FFFF,
+        0x55 => !d,
+        0x33 => !s,
         0x66 => s ^ d,
         0x88 => s & d,
         0xEE => s | d,
         0x5A => p ^ d,
         0xC0 => p & s,
-        0x44 => s & !d & 0xFF_FFFF,
-        0xBB => (!s | d) & 0xFF_FFFF,
-        0x11 => !(s | d) & 0xFF_FFFF,
+        0x44 => s & !d,
+        0xBB => !s | d,
+        0x11 => !(s | d),
         0xB8 => ((p ^ d) & s) ^ p,
         0xE2 => ((p ^ d) & s) ^ d,
         _ => {
@@ -538,12 +567,13 @@ pub fn rop3(code: u8, p: u32, s: u32, d: u32) -> u32 {
                     result |= pm & sm & dm;
                 }
             }
-            result & 0xFF_FFFF
+            result
         }
     }
 }
 
-/// Evaluate a binary raster operation (`R2_BLACK` = 1 .. `R2_WHITE` = 16).
+/// Evaluate a binary raster operation (`R2_BLACK` = 1 .. `R2_WHITE` = 16)
+/// on whole 32-bit pixels, as [`rop3`].
 #[inline]
 pub fn rop2(mode: u32, p: u32, d: u32) -> u32 {
     let code = (mode.clamp(1, 16) - 1) as u8;
@@ -555,7 +585,7 @@ pub fn rop2(mode: u32, p: u32, d: u32) -> u32 {
             result |= pm & dm;
         }
     }
-    result & 0xFF_FFFF
+    result
 }
 
 pub const R2_COPYPEN: u32 = 13;
@@ -1263,6 +1293,8 @@ pub fn blit_select(
     // window's BitBlt took milliseconds, under the process's lock (#176).
     if let Some(src) = source.filter(|src| matches!(select, BlitSelect::All) && rop == 0xCC && !src.is_mono() && !dest_mono && sw == dw && sh == dh && !mirror_x && !mirror_y) {
         let (offset_x, offset_y) = (sx0 - dest_n.left, sy0 - dest_n.top);
+        // (Alpha only from a surface with it into one with it.)
+        let keep = dest_surface.keep() & src.keep();
         for band in &region.rects {
             // (GDI clips the transfer to the source: no source, no change.)
             let left = band.left.max(-offset_x);
@@ -1275,7 +1307,7 @@ pub fn blit_select(
                 let d = (y * dest_surface.width + left) as usize;
                 let s = ((y + offset_y) * src.width + left + offset_x) as usize;
                 for (to, from) in dest_surface.pixels[d..d + n].iter_mut().zip(&src.pixels[s..s + n]) {
-                    *to = from & 0xFF_FFFF;
+                    *to = from & keep;
                 }
             }
         }
@@ -1756,7 +1788,7 @@ mod tests {
                     result |= pm & sm & dm;
                 }
             }
-            result & 0xFFFFFF
+            result
         };
         assert_eq!(generic, rop3(0x88, 7, 0xAB, 0x0F));
     }
@@ -1765,7 +1797,94 @@ mod tests {
     fn rop2_copy_and_xor() {
         assert_eq!(rop2(R2_COPYPEN, 0x123456, 0), 0x123456);
         assert_eq!(rop2(7, 0xFFFFFF, 0x00FF00), 0xFF00FF);
-        assert_eq!(rop2(6, 0, 0x00FF00), 0xFF00FF);
+        assert_eq!(rop2(6, 0, 0x00FF00) & 0xFF_FFFF, 0xFF00FF);
+    }
+
+    /// GDI's raster operations work on a 32-bit pixel's whole value, the
+    /// alpha byte too (Wine's do_rop_32, whose results its tests compare
+    /// with Windows' on a 32-bit DIB filled with 0xCC): a pen or brush
+    /// colour has alpha 0 (#264).
+    #[test]
+    fn raster_operations_take_the_alpha_byte_along() {
+        let d = 0xCC33_4455;
+        assert_eq!(rop2(R2_COPYPEN, 0x0011_2233, d), 0x0011_2233, "copy: alpha 0");
+        assert_eq!(rop2(6, 0, d), 0x33CC_BBAA, "R2_NOT inverts it");
+        assert_eq!(rop2(7, 0x00FF_FFFF, d), 0xCCCC_BBAA, "R2_XORPEN keeps it");
+        assert_eq!(rop2(16, 0x0012_3456, d), 0xFFFF_FFFF, "R2_WHITE: all ones");
+        assert_eq!(rop2(9, 0x00FF_FFFF, d), 0x0033_4455, "R2_MASKPEN clears it");
+        assert_eq!(rop2(15, 0, d), d, "R2_MERGEPEN keeps it");
+        assert_eq!(rop3(0xCC, 0, 0x8011_2233, d), 0x8011_2233, "SRCCOPY copies the source's");
+        assert_eq!(rop3(0x55, 0, 0, d), 0x33CC_BBAA, "DSTINVERT");
+        assert_eq!(rop3(0xF0, 0x0011_2233, 0, d), 0x0011_2233, "PATCOPY: alpha 0");
+        assert_eq!(rop3(0x88, 0, 0x80FF_FFFF, d), 0x8033_4455, "SRCAND");
+        assert_eq!(rop3(0x33, 0, 0x8000_0000, d), 0x7FFF_FFFF, "NOTSRCCOPY");
+        assert_eq!(rop3(0x00, 0, 0, d), 0, "BLACKNESS");
+        assert_eq!(rop3(0xFF, 0, 0, d), u32::MAX, "WHITENESS");
+        // The generic path too.
+        assert_eq!(rop3(0x1D, 0, 0x8000_0000, d) >> 24, rop3(0x1D, 0, 0x80, d >> 24) & 0xFF, "each byte alike");
+    }
+
+    /// A surface with alpha keeps a pixel's top byte; one without drops it.
+    #[test]
+    fn only_a_surface_with_alpha_keeps_the_top_byte() {
+        let mut plain = Surface::new(1, 1, 24);
+        plain.put(0, 0, 0x8012_3456);
+        assert_eq!(plain.pixels[0], 0x12_3456);
+        let mut argb = Surface::with_alpha(1, 1);
+        argb.put(0, 0, 0x8012_3456);
+        assert_eq!(argb.pixels[0], 0x8012_3456);
+        assert_eq!((argb.bits_per_pixel, argb.keep(), plain.keep()), (32, u32::MAX, 0xFF_FFFF));
+    }
+
+    /// Drawing on a surface with alpha: the pixels drawn take the
+    /// operation's alpha, the others keep theirs (#264).
+    #[test]
+    fn a_fill_sets_the_alpha_of_the_pixels_it_draws_and_no_other() {
+        let mut surface = Surface::with_alpha(4, 1);
+        surface.pixels.fill(0xFF11_2233);
+        let clip = Region::from_rect(surface.bounds());
+        let mono = MonoColors { foreground: 0, background: 0xFF_FFFF };
+        let mut target = Target { surface: &mut surface, clip: &clip };
+        target.fill_rect(Rect::new(0, 0, 1, 1), &Fill::Solid(0x00_00FF), R2_COPYPEN, (0, 0), mono);
+        target.fill_rect(Rect::new(1, 0, 2, 1), &Fill::Solid(0), 6, (0, 0), mono);
+        target.pat_blt(Rect::new(2, 0, 3, 1), &Fill::Solid(0xFF_FFFF), 0x5A, (0, 0), mono);
+        assert_eq!(surface.pixels, [0x0000_00FF, 0x00EE_DDCC, 0xFFEE_DDCC, 0xFF11_2233]);
+    }
+
+    /// The row copy (SRCCOPY, no stretch) copies alpha from a surface
+    /// with it into one with it, and into a window's surface without.
+    #[test]
+    fn a_straight_copy_takes_alpha_only_between_surfaces_with_it() {
+        let mut source = Surface::with_alpha(2, 1);
+        source.pixels.copy_from_slice(&[0x8011_2233, 0x0044_5566]);
+        let params = BlitParams {
+            dest: Rect::new(0, 0, 2, 1),
+            src_x: 0,
+            src_y: 0,
+            src_width: 2,
+            src_height: 1,
+            rop: 0xCC,
+            fill: &Fill::Null,
+            origin: (0, 0),
+            dest_colors: MonoColors { foreground: 0, background: 0xFF_FFFF },
+            src_background: 0xFF_FFFF,
+        };
+        let mut argb = Surface::with_alpha(2, 1);
+        argb.pixels.fill(0xFFFF_FFFF);
+        blit(&mut argb, &Region::from_rect(Rect::new(0, 0, 8, 8)), Some(&source), &params);
+        assert_eq!(argb.pixels, [0x8011_2233, 0x0044_5566]);
+        let mut window = Surface::new(2, 1, 32);
+        blit(&mut window, &Region::from_rect(Rect::new(0, 0, 8, 8)), Some(&source), &params);
+        assert_eq!(window.pixels, [0x11_2233, 0x44_5566]);
+        // Stretched (pixel by pixel): the same.
+        let mut wide = Surface::with_alpha(4, 1);
+        blit(&mut wide, &Region::from_rect(Rect::new(0, 0, 8, 8)), Some(&source), &BlitParams { dest: Rect::new(0, 0, 4, 1), ..params });
+        assert_eq!(wide.pixels, [0x8011_2233, 0x8011_2233, 0x0044_5566, 0x0044_5566]);
+        // From a surface without alpha: alpha 0.
+        let mut plain = Surface::new(2, 1, 24);
+        plain.pixels.fill(0x12_3456);
+        blit(&mut argb, &Region::from_rect(Rect::new(0, 0, 8, 8)), Some(&plain), &params);
+        assert_eq!(argb.pixels, [0x12_3456, 0x12_3456]);
     }
 
     fn covers(region: &Region, width: i32, height: i32) -> Vec<String> {

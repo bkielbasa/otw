@@ -133,7 +133,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CreateMutexA" | "CreateMutexW" | "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA"
         | "OpenSemaphoreW" | "ReleaseSemaphore" | "DdeCreateStringHandleA"
         | "DdeCreateStringHandleW" | "GetUpdateRgn" | "InvalidateRgn" | "SetMenuDefaultItem"
-        | "GetBitmapBits" | "GetTextCharsetInfo" | "TranslateCharsetInfo" => 3,
+        | "GetTextCharsetInfo" | "TranslateCharsetInfo" => 3,
         "CreateSemaphoreA" | "CreateSemaphoreW" | "FindResourceExA" | "DdeInitializeA"
         | "DdeInitializeW" | "DdeConnect" | "DdeGetData" | "DdeNameService"
         | "ChildWindowFromPointEx" | "GetCharWidthW" | "GetCharWidth32W" => 4,
@@ -823,7 +823,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let bits = u16::from_le_bytes([data[18], data[19]]) as u32;
             call(ctx, memory, "GDI32.dll", "CreateBitmap", &[u32_at(4), u32_at(8), planes, bits, u32_at(20)])
         }
-        "GetBitmapBits" => 0,
         "GetCharWidthW" | "GetCharWidth32W" => call(ctx, memory, "GDI32.dll", "GetCharWidthA", args),
         "GetTextCharsetInfo" => {
             if args[1] != 0 {
