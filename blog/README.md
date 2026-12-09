@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The shape a window takes over: AlphaBlend's premultiplied arithmetic, a region's one way to be written, and SetWindowRgn](2026-12-09-the-shape-a-window-hands-over.md) (#257, #258, #259)
 - [Process 1 is every test: a script one test gave back, and another took up](2026-12-09-process-one-is-every-test.md) (#272)
 - [The wake-up that was not lost: Firefox's GPU process, an idle main thread, and a compositor waiting on its render thread](2026-12-09-the-wake-up-that-was-not-lost.md) (#255, #233)
 - [A callback without the lock: bsearch as machine code that calls the program, with unwind data of its own](2026-12-09-a-callback-without-the-lock.md) (#256)
