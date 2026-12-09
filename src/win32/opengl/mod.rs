@@ -36,6 +36,7 @@ pub mod glsl;
 pub mod modern;
 pub mod objects;
 pub mod pixels;
+pub mod proxy;
 pub mod select;
 pub mod shading;
 pub mod textures;
@@ -55,6 +56,8 @@ mod tests_attrib;
 mod tests_lists;
 #[cfg(test)]
 mod tests_eval;
+#[cfg(test)]
+mod tests_proxy;
 #[cfg(test)]
 mod tests_fixed;
 #[cfg(test)]

@@ -2076,9 +2076,10 @@ pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
         0x809D => one(u32::from(c.multisample_enabled())), // GL_MULTISAMPLE
         0x80E8 => one(1 << 20),                     // GL_MAX_ELEMENTS_VERTICES
         0x80E9 => one(1 << 20),                     // GL_MAX_ELEMENTS_INDICES
-        0x8073 => one(256),                         // GL_MAX_3D_TEXTURE_SIZE
-        0x851C => one(4096),                        // GL_MAX_CUBE_MAP_TEXTURE_SIZE
-        0x88FF => one(256),                         // GL_MAX_ARRAY_TEXTURE_LAYERS
+        0x8073 => one(super::proxy::MAX_3D_TEXTURE_SIZE), // GL_MAX_3D_TEXTURE_SIZE
+        0x851C => one(super::proxy::MAX_CUBE_MAP_TEXTURE_SIZE), // GL_MAX_CUBE_MAP_TEXTURE_SIZE
+        0x84F8 => one(super::proxy::MAX_TEXTURE_SIZE), // GL_MAX_RECTANGLE_TEXTURE_SIZE
+        0x88FF => one(super::proxy::MAX_ARRAY_TEXTURE_LAYERS), // GL_MAX_ARRAY_TEXTURE_LAYERS
         0x8B8B => one(0x1101),                      // GL_FRAGMENT_SHADER_DERIVATIVE_HINT
         0x8DF8 => one(0),                           // GL_SHADER_BINARY_FORMATS
         0x0D3B => one(super::attrib::MAX_ATTRIB_DEPTH as u32), // GL_MAX_CLIENT_ATTRIB_STACK_DEPTH

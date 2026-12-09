@@ -1301,7 +1301,7 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
     Some(match pname {
         0x0BA2 => context.viewport.iter().map(|&v| v as f64).collect(), // GL_VIEWPORT
         0x0C10 => context.scissor.iter().map(|&v| v as f64).collect(), // GL_SCISSOR_BOX
-        0x0D33 => vec![4096.0],                                        // GL_MAX_TEXTURE_SIZE
+        0x0D33 => vec![f64::from(super::proxy::MAX_TEXTURE_SIZE)],     // GL_MAX_TEXTURE_SIZE
         0x0D3A => vec![16384.0, 16384.0],                              // GL_MAX_VIEWPORT_DIMS
         0x0D31 => vec![8.0],                                           // GL_MAX_LIGHTS
         0x0D32 => vec![super::clip::MAX_CLIP_PLANES as f64],          // GL_MAX_CLIP_PLANES
@@ -1716,6 +1716,10 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
         if let Some(size) = current_dc(ctx, thread).and_then(|hdc| window_size(ctx, hdc)) {
             with_current(ctx, thread, |c, _| c.resize(size.0, size.1));
         }
+    }
+    // A proxy target's glTexImage runs at once, never compiled.
+    if let Some(value) = super::proxy::call(ctx, memory, thread, name, a) {
+        return value;
     }
     if let Some(value) = super::modern::call(ctx, memory, thread, name, a) {
         return value;

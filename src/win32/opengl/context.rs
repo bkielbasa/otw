@@ -610,6 +610,8 @@ pub struct Context {
     pub primitive: Option<u32>,
     pub pending: Vec<GlVertex>,
     pub textures: HashMap<u32, Texture>,
+    /// The proxy targets' level state, by (proxy target, level).
+    pub proxies: HashMap<(u32, u32), super::proxy::ProxyLevel>,
     pub bound_texture: u32,
     pub tex_env_mode: u32,
     pub tex_env_color: [f32; 4],
@@ -788,6 +790,7 @@ impl Context {
             primitive: None,
             pending: Vec::new(),
             textures: HashMap::new(),
+            proxies: HashMap::new(),
             bound_texture: 0,
             tex_env_mode: GL_MODULATE,
             tex_env_color: [0.0; 4],
