@@ -3,7 +3,9 @@
 #   GDIBLT.EXE, GDIBLT32.EXE  MaskBlt, PlgBlt, TransparentBlt, FrameRgn and
 #                             round and elliptic regions on device
 #                             contexts, checked pixel by pixel
-#                             (gdiblt.c, #200), 64- and 32-bit
+#                             (gdiblt.c, #200); AlphaBlend, region data
+#                             and window regions (#257-#259); 64- and
+#                             32-bit
 # with clang, lld-link and llvm-dlltool (import libraries from the .def
 # lists below; no Windows SDK), as build-gdiplus-guests.sh builds its
 # programs. Run it on the build machine: tools come from nixpkgs.
@@ -20,11 +22,13 @@ trap 'rm -rf "$work"' EXIT
 
 # name@bytes of arguments (32-bit stdcall), per DLL.
 def_kernel32="GetModuleHandleA@4 ExitProcess@4"
-def_user32="RegisterClassA@4 CreateWindowExA@48 DefWindowProcA@16 GetDC@4 ReleaseDC@8"
+def_user32="RegisterClassA@4 CreateWindowExA@48 DefWindowProcA@16 GetDC@4 ReleaseDC@8 SetWindowRgn@12
+  GetWindowRgn@8 GetWindowRgnBox@8 WindowFromPoint@8 DestroyWindow@4"
 def_gdi32="CreateCompatibleDC@4 DeleteDC@4 CreateBitmap@20 CreateDIBSection@24 SelectObject@8 DeleteObject@4
   SetPixel@16 GetPixel@12 PatBlt@24 CreateSolidBrush@4 MaskBlt@48 PlgBlt@40 GdiTransparentBlt@44 CreateRectRgn@16
-  CreateRoundRectRgn@24 CreateEllipticRgn@16 CreateEllipticRgnIndirect@4 GetRgnBox@8 PtInRegion@12 FrameRgn@20"
-def_msimg32="TransparentBlt@44"
+  CreateRoundRectRgn@24 CreateEllipticRgn@16 CreateEllipticRgnIndirect@4 GetRgnBox@8 PtInRegion@12 FrameRgn@20
+  GdiAlphaBlend@44 GetRegionData@12 ExtCreateRegion@12 CombineRgn@16"
+def_msimg32="TransparentBlt@44 AlphaBlend@44"
 
 # Import libraries for machine $1 (i386 or i386:x86-64) into $2.
 import_libs() {

@@ -14,6 +14,13 @@
  *   FrameRgn        the region's band, the brush's width by height
  *   CreateRoundRectRgn, CreateEllipticRgn(Indirect)  their bounds and
  *                   pixels: the right column and bottom row left out
+ *   AlphaBlend      (MSIMG32) and GdiAlphaBlend: a constant alpha, a
+ *                   premultiplied 32-bit source's own alpha, stretched,
+ *                   a 32-bit destination's alpha; what it refuses (#257)
+ *   GetRegionData, ExtCreateRegion  the header and the rectangles in
+ *                   y-x bands, back, and through an XFORM (#258)
+ *   SetWindowRgn    an elliptic window: GetWindowRgn(Box), the mouse
+ *                   (WindowFromPoint) and drawing only inside it (#259)
  * on memory DCs and on a window's DC. It ends with 0 when every check
  * passed, else 100 * (the first failed check) + the number failed
  * (tests/gdiblt_vm.rs). */
@@ -54,6 +61,28 @@ IMPORT BOOL WINAPI PtInRegion(HRGN, int, int);
 IMPORT BOOL WINAPI FrameRgn(HDC, HRGN, HBRUSH, int, int);
 IMPORT int WINAPI ReleaseDC(HWND, HDC);
 
+/* #257, #258, #259 */
+typedef struct {
+    BYTE BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat;
+} BLENDFUNCTION;
+typedef struct {
+    DWORD dwSize, iType, nCount, nRgnSize;
+    RECT rcBound;
+} RGNDATAHEADER;
+typedef struct {
+    float eM11, eM12, eM21, eM22, eDx, eDy;
+} XFORM;
+IMPORT BOOL WINAPI AlphaBlend(HDC, int, int, int, int, HDC, int, int, int, int, BLENDFUNCTION);
+IMPORT BOOL WINAPI GdiAlphaBlend(HDC, int, int, int, int, HDC, int, int, int, int, BLENDFUNCTION);
+IMPORT DWORD WINAPI GetRegionData(HRGN, DWORD, void *);
+IMPORT HRGN WINAPI ExtCreateRegion(const XFORM *, DWORD, const void *);
+IMPORT int WINAPI CombineRgn(HRGN, HRGN, HRGN, int);
+IMPORT int WINAPI SetWindowRgn(HWND, HRGN, BOOL);
+IMPORT int WINAPI GetWindowRgn(HWND, HRGN);
+IMPORT int WINAPI GetWindowRgnBox(HWND, RECT *);
+IMPORT HWND WINAPI WindowFromPoint(POINT);
+IMPORT BOOL WINAPI DestroyWindow(HWND);
+
 #define RED 0x0000FF
 #define GREEN 0x00FF00
 #define BLUE 0xFF0000
@@ -67,6 +96,10 @@ IMPORT int WINAPI ReleaseDC(HWND, HDC);
 #define DSTCOPY 0x00AA0029
 #define BLACKNESS 0x00000042
 #define PATCOPY 0x00F00021
+#define WS_POPUP 0x80000000
+
+/* Floating point (the XFORM) without a C library. */
+int _fltused;
 
 void *memset(void *d, int c, UINT_PTR n) {
     unsigned char *p = d;
@@ -268,6 +301,175 @@ static void regions(void) {
     DeleteObject(red);
 }
 
+/* A memory DC with a top-down 32-bit DIB section of w * h `pixels`
+ * (0xAARRGGBB); *bits_out gets its bits. */
+static HDC section_dc(int w, int h, const DWORD *pixels, DWORD **bits_out) {
+    BITMAPINFOHEADER info;
+    memset(&info, 0, sizeof info);
+    info.biSize = sizeof info;
+    info.biWidth = w;
+    info.biHeight = -h;
+    info.biPlanes = 1;
+    info.biBitCount = 32;
+    DWORD *bits;
+    HDC dc = CreateCompatibleDC(0);
+    SelectObject(dc, CreateDIBSection(0, &info, 0, (void **)&bits, 0, 0));
+    for (int i = 0; i < w * h; i++) bits[i] = pixels[i];
+    if (bits_out) *bits_out = bits;
+    return dc;
+}
+
+static BLENDFUNCTION blend(BYTE constant, BYTE format) {
+    BLENDFUNCTION f;
+    f.BlendOp = 0; /* AC_SRC_OVER */
+    f.BlendFlags = 0;
+    f.SourceConstantAlpha = constant;
+    f.AlphaFormat = format; /* AC_SRC_ALPHA: 1 */
+    return f;
+}
+
+#define PINK 0x7F7FFF /* RGB(255, 127, 127) */
+
+static void alpha_blend(void) {
+    /* A constant alpha: (src * a + dst * (255 - a) + 127) / 255. */
+    HDC blue = colour_dc(1, 1, BLUE);
+    HDC dark = colour_dc(2, 1, BLACK);
+    check(AlphaBlend(dark, 0, 0, 1, 1, blue, 0, 0, 1, 1, blend(0x40, 0)));
+    { COLORREF want[] = {0x400000, BLACK}; row_is(dark, 0, want, 2); }
+    HDC red = colour_dc(1, 1, RED);
+    HDC white = colour_dc(1, 1, WHITE);
+    check(GdiAlphaBlend(white, 0, 0, 1, 1, red, 0, 0, 1, 1, blend(128, 0)));
+    check(GetPixel(white, 0, 0) == PINK);
+    /* Per-pixel alpha, premultiplied: half red, then clear. */
+    DWORD half_red[] = {0x80800000, 0x00000000};
+    HDC src = section_dc(2, 1, half_red, 0);
+    HDC dst = colour_dc(2, 1, WHITE);
+    check(AlphaBlend(dst, 0, 0, 2, 1, src, 0, 0, 2, 1, blend(255, 1)));
+    { COLORREF want[] = {PINK, WHITE}; row_is(dst, 0, want, 2); }
+    /* Into a 32-bit section: its alpha blended, the rest kept. */
+    DWORD under[] = {0x11FFFFFF, 0x22FFFFFF};
+    DWORD *bits;
+    HDC target = section_dc(2, 1, under, &bits);
+    check(AlphaBlend(target, 0, 0, 1, 1, src, 0, 0, 1, 1, blend(255, 1)));
+    check(bits[0] == 0x88FF7F7F && bits[1] == 0x22FFFFFF);
+    /* Stretched, opaque: a stretched copy. */
+    HDC pair = colour_dc(2, 1, RED);
+    SetPixel(pair, 1, 0, GREEN);
+    HDC wide = colour_dc(4, 2, WHITE);
+    check(AlphaBlend(wide, 0, 0, 4, 2, pair, 0, 0, 2, 1, blend(255, 0)));
+    { COLORREF want[] = {RED, RED, GREEN, GREEN}; row_is(wide, 0, want, 4); row_is(wide, 1, want, 4); }
+    /* Refused: mirroring, a source rectangle outside the source, another
+     * BlendOp, AC_SRC_ALPHA from a 24-bit section. */
+    HDC four = colour_dc(4, 1, WHITE);
+    check(!AlphaBlend(four, 4, 0, -4, 1, pair, 0, 0, 2, 1, blend(255, 0)));
+    check(!AlphaBlend(four, 0, 0, 2, 1, pair, 1, 0, 2, 1, blend(255, 0)));
+    BLENDFUNCTION subtract = blend(255, 0);
+    subtract.BlendOp = 1;
+    check(!AlphaBlend(four, 0, 0, 2, 1, pair, 0, 0, 2, 1, subtract));
+    BITMAPINFOHEADER info;
+    memset(&info, 0, sizeof info);
+    info.biSize = sizeof info;
+    info.biWidth = 2;
+    info.biHeight = 1;
+    info.biPlanes = 1;
+    info.biBitCount = 24;
+    void *bits24;
+    HDC low = CreateCompatibleDC(0);
+    SelectObject(low, CreateDIBSection(0, &info, 0, &bits24, 0, 0));
+    check(!AlphaBlend(four, 0, 0, 2, 1, low, 0, 0, 2, 1, blend(255, 1)));
+    { COLORREF want[] = {WHITE, WHITE, WHITE, WHITE}; row_is(four, 0, want, 4); }
+}
+
+static void region_data(void) {
+    /* Two overlapping squares: three bands, top to bottom. */
+    HRGN rgn = CreateRectRgn(5, 5, 15, 15);
+    HRGN other = CreateRectRgn(0, 0, 10, 10);
+    check(CombineRgn(rgn, rgn, other, 2 /* RGN_OR */) == 3 /* COMPLEXREGION */);
+    check(GetRegionData(rgn, 0, 0) == 32 + 3 * 16);
+    struct {
+        RGNDATAHEADER rdh;
+        RECT rects[8];
+    } data, back;
+    memset(&data, 0, sizeof data);
+    check(GetRegionData(rgn, 79, &data) == 0);
+    check(GetRegionData(rgn, sizeof data, &data) == sizeof data);
+    check(data.rdh.dwSize == 32 && data.rdh.iType == 1 && data.rdh.nCount == 3 && data.rdh.nRgnSize == 48);
+    check(data.rdh.rcBound.left == 0 && data.rdh.rcBound.top == 0 && data.rdh.rcBound.right == 15 && data.rdh.rcBound.bottom == 15);
+    static const LONG want[3][4] = {{0, 0, 10, 5}, {0, 5, 15, 10}, {5, 10, 15, 15}};
+    int ok = 1;
+    for (int i = 0; i < 3; i++)
+        ok &= data.rects[i].left == want[i][0] && data.rects[i].top == want[i][1] && data.rects[i].right == want[i][2] &&
+              data.rects[i].bottom == want[i][3];
+    check(ok);
+    /* Two halves of a rectangle: one rectangle. */
+    HRGN left = CreateRectRgn(0, 0, 5, 10);
+    HRGN right = CreateRectRgn(5, 0, 10, 10);
+    check(CombineRgn(left, left, right, 2) == 2 /* SIMPLEREGION */);
+    check(GetRegionData(left, 0, 0) == 48);
+    /* ExtCreateRegion: the same region back. */
+    HRGN copy = ExtCreateRegion(0, sizeof data, &data);
+    check(copy != 0);
+    memset(&back, 0, sizeof back);
+    GetRegionData(copy, sizeof back, &back);
+    check(back.rdh.nCount == 3 && back.rects[1].right == 15 && back.rects[2].top == 10);
+    /* With an XFORM (Wine's test of Windows): half as wide, moved. */
+    data.rdh.nCount = 1;
+    data.rects[0].left = 0;
+    data.rects[0].top = 0;
+    data.rects[0].right = 10;
+    data.rects[0].bottom = 10;
+    XFORM xform = {0.5f, 0.0f, 0.0f, 1.0f, 20.0f, 40.0f};
+    HRGN moved = ExtCreateRegion(&xform, sizeof data, &data);
+    RECT box;
+    GetRgnBox(moved, &box);
+    check(box.left == 20 && box.top == 40 && box.right == 25 && box.bottom == 50);
+    /* A header's dwSize under 32: no region. */
+    data.rdh.dwSize = 31;
+    check(ExtCreateRegion(0, sizeof data, &data) == 0);
+    DeleteObject(rgn);
+    DeleteObject(other);
+    DeleteObject(left);
+    DeleteObject(right);
+    DeleteObject(copy);
+    DeleteObject(moved);
+}
+
+/* SetWindowRgn: an elliptic window. */
+static void window_region(void) {
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = DefWindowProcA;
+    wc.hInstance = GetModuleHandleA(0);
+    wc.lpszClassName = "GDIRGN";
+    RegisterClassA(&wc);
+    HWND window = CreateWindowExA(0, "GDIRGN", "Round", WS_POPUP | WS_VISIBLE, 300, 200, 40, 30, 0, 0, wc.hInstance, 0);
+    RECT box;
+    HRGN none = CreateRectRgn(0, 0, 0, 0);
+    check(GetWindowRgn(window, none) == 0 /* ERROR */);
+    HRGN ellipse = CreateEllipticRgn(0, 0, 40, 30);
+    check(SetWindowRgn(window, ellipse, 1));
+    /* In window coordinates; the system owns it now. */
+    check(GetWindowRgnBox(window, &box) == 3);
+    check(box.left == 0 && box.top == 0 && box.right == 39 && box.bottom == 29);
+    check(GetWindowRgn(window, none) == 3 && PtInRegion(none, 20, 15) && !PtInRegion(none, 0, 0));
+    /* The mouse: the corner is not the window's, the middle is. */
+    POINT corner = {300, 200}, middle = {320, 215};
+    check(WindowFromPoint(corner) != window);
+    check(WindowFromPoint(middle) == window);
+    /* Drawing: clipped to the ellipse. */
+    HDC dc = GetDC(window);
+    PatBlt(dc, 0, 0, 40, 30, WHITENESS);
+    check(GetPixel(dc, 20, 15) == WHITE);
+    check(GetPixel(dc, 0, 0) == 0xFFFFFFFF /* CLR_INVALID: outside the clip */);
+    ReleaseDC(window, dc);
+    /* A null region: the rectangle again. */
+    check(SetWindowRgn(window, 0, 1));
+    check(GetWindowRgnBox(window, &box) == 0);
+    check(WindowFromPoint(corner) == window);
+    DestroyWindow(window);
+    DeleteObject(none);
+}
+
 /* MaskBlt onto a window's client area. */
 static void on_a_window(void) {
     static const char *const m1010[] = {"1010"};
@@ -295,5 +497,8 @@ void start(void) {
     transparent_blt();
     regions();
     on_a_window();
+    alpha_blend();
+    region_data();
+    window_region();
     ExitProcess(failed ? first_failed * 100 + (failed > 99 ? 99 : failed) : 0);
 }
