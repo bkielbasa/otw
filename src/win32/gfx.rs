@@ -283,6 +283,86 @@ impl Region {
         }
         Region { rects }
     }
+
+    /// `FrameRgn`'s frame: the part of the region within `w` by `h` of
+    /// its edge. What is left of the region moved that far each way
+    /// (left, right, up and down: the four intersected) is its inside;
+    /// the frame is the region without it.
+    pub fn frame(&self, w: i32, h: i32) -> Region {
+        let (w, h) = (w.abs(), h.abs());
+        let moved = |dx: i32, dy: i32| {
+            let mut m = self.clone();
+            m.offset(dx, dy);
+            m
+        };
+        let inside = moved(-w, 0).intersect(&moved(w, 0)).intersect(&moved(0, -h)).intersect(&moved(0, h));
+        self.subtract(&inside)
+    }
+
+    /// `CreateRoundRectRgn`'s region: `left`, `top`, `right`, `bottom`
+    /// with corners of ellipses `ew` by `eh`, covering the pixels Windows'
+    /// does. The region leaves out the rectangle's right column and
+    /// bottom row (one more than a rectangle region does), the ellipse
+    /// is at most that rectangle's size, and below 2 either way the
+    /// region is that rectangle. The corners are an integer ellipse
+    /// trace (Alois Zingl's), a row of spans for each of the ellipse's
+    /// `eh` rows: the top half the bottom half mirrored, the straight
+    /// sides between them one band. Wine builds it the same way to
+    /// match Windows' regions pixel for pixel. `CreateEllipticRgn` is
+    /// the case of an ellipse the size of the rectangle.
+    pub fn round_rect(left: i32, top: i32, right: i32, bottom: i32, ew: i32, eh: i32) -> Region {
+        let (left, right) = (left.min(right), left.max(right) - 1);
+        let (top, bottom) = (top.min(bottom), top.max(bottom) - 1);
+        let ew = (right - left).min(ew.saturating_abs());
+        let eh = (bottom - top).min(eh.saturating_abs());
+        if ew < 2 || eh < 2 {
+            return Region::from_rect(Rect::new(left, top, right, bottom));
+        }
+        // Each ellipse row's inset from the left and right.
+        let n = eh as usize;
+        let mut inset = vec![0i64; n];
+        let (a, b) = (ew as i64 - 1, eh as i64 - 1);
+        let (step_x, step_y) = (8 * b * b, 8 * a * a);
+        let mut dx = 4 * b * b * (1 - a);
+        let mut dy = 4 * a * a * (1 + b % 2);
+        let mut err = dx + dy + a * a * (b % 2);
+        let (mut x, mut y) = (0i64, (eh / 2) as usize);
+        while x <= (ew / 2) as i64 {
+            let e2 = 2 * err;
+            if e2 >= dx {
+                x += 1;
+                dx += step_x;
+                err += dx;
+            }
+            if e2 <= dy {
+                y += 1;
+                dy += step_y;
+                err += dy;
+                if y < n {
+                    inset[y] = x;
+                }
+            }
+        }
+        for i in 0..n / 2 {
+            inset[i] = inset[n - 1 - i];
+        }
+        let mut rects = Vec::with_capacity(n);
+        for (i, &x) in inset.iter().enumerate() {
+            let x = x as i32;
+            // The middle row reaches up to the top half's end: the
+            // straight sides.
+            let (row_top, row_bottom) = match i.cmp(&(n / 2)) {
+                std::cmp::Ordering::Less => (top + i as i32, top + i as i32 + 1),
+                std::cmp::Ordering::Equal => (top + eh / 2, bottom - eh + i as i32 + 1),
+                std::cmp::Ordering::Greater => (bottom - eh + i as i32, bottom - eh + i as i32 + 1),
+            };
+            let rect = Rect::new(left + x, row_top, right - x, row_bottom);
+            if !rect.is_empty() {
+                rects.push(rect);
+            }
+        }
+        Region { rects }
+    }
 }
 
 /// A raster surface. Monochrome bitmaps use the same storage with only black
@@ -998,6 +1078,30 @@ pub struct BlitParams<'a> {
     pub src_background: Rgb,
 }
 
+/// Which pixels of a blit get which raster operation.
+#[derive(Clone, Copy)]
+pub enum BlitSelect<'a> {
+    /// Every pixel the blit's own.
+    All,
+    /// `MaskBlt`'s: where the monochrome `mask` is 1 (white) the blit's
+    /// operation (the foreground one), where it is 0 `background`. The
+    /// mask's (`x`, `y`) lies under the destination's top-left corner;
+    /// a mask smaller than the blit repeats (as `PlgBlt`'s does).
+    Mask { mask: &'a Surface, x: i32, y: i32, background: u8 },
+    /// `TransparentBlt`'s: source pixels of this colour left out.
+    Transparent(Rgb),
+}
+
+/// A mask's bit at (x, y), the mask repeated past its edges: 1 (true)
+/// for white.
+#[inline]
+pub fn mask_bit(mask: &Surface, x: i32, y: i32) -> bool {
+    if mask.width <= 0 || mask.height <= 0 {
+        return true;
+    }
+    mask.pixels[(y.rem_euclid(mask.height) * mask.width + x.rem_euclid(mask.width)) as usize] & 0xFF_FFFF != 0
+}
+
 /// `BitBlt`/`StretchBlt` with nearest-neighbour scaling. A `None` source is a
 /// pattern-only operation. Negative destination extents mirror the image.
 pub fn blit(
@@ -1005,6 +1109,17 @@ pub fn blit(
     clip: &Region,
     source: Option<&Surface>,
     params: &BlitParams<'_>,
+) {
+    blit_select(dest_surface, clip, source, params, BlitSelect::All)
+}
+
+/// [`blit`] with some pixels given another raster operation, or none.
+pub fn blit_select(
+    dest_surface: &mut Surface,
+    clip: &Region,
+    source: Option<&Surface>,
+    params: &BlitParams<'_>,
+    select: BlitSelect<'_>,
 ) {
     let BlitParams {
         dest,
@@ -1042,7 +1157,7 @@ pub fn blit(
     // mirror: a program flushing its backing store into its window) goes
     // by rows. Pixel by pixel through the raster operation, a 1080p
     // window's BitBlt took milliseconds, under the process's lock (#176).
-    if let Some(src) = source.filter(|src| rop == 0xCC && !src.is_mono() && !dest_mono && sw == dw && sh == dh && !mirror_x && !mirror_y) {
+    if let Some(src) = source.filter(|src| matches!(select, BlitSelect::All) && rop == 0xCC && !src.is_mono() && !dest_mono && sw == dw && sh == dh && !mirror_x && !mirror_y) {
         let (offset_x, offset_y) = (sx0 - dest_n.left, sy0 - dest_n.top);
         for band in &region.rects {
             // (GDI clips the transfer to the source: no source, no change.)
@@ -1062,8 +1177,12 @@ pub fn blit(
         }
         return;
     }
-    let uses_source = rop_uses_source(rop);
-    let uses_pattern = rop_uses_pattern(rop);
+    let other = match select {
+        BlitSelect::Mask { background, .. } => background,
+        _ => rop,
+    };
+    let uses_source = rop_uses_source(rop) || rop_uses_source(other) || matches!(select, BlitSelect::Transparent(_));
+    let uses_pattern = rop_uses_pattern(rop) || rop_uses_pattern(other);
     for band in &region.rects {
         for y in band.top..band.bottom {
             let mut fy = y - dest_n.top;
@@ -1077,6 +1196,10 @@ pub fn blit(
                     ((fy as i64 * sh as i64) / dh as i64) as i32
                 };
             for x in band.left..band.right {
+                let rop = match select {
+                    BlitSelect::Mask { mask, x: mx, y: my, background } if !mask_bit(mask, mx + x - dest_n.left, my + y - dest_n.top) => background,
+                    _ => rop,
+                };
                 let mut fx = x - dest_n.left;
                 if mirror_x {
                     fx = dw - 1 - fx;
@@ -1093,6 +1216,9 @@ pub fn blit(
                     let Some(raw) = source.and_then(|src| src.get(sx, sy)) else {
                         continue;
                     };
+                    if matches!(select, BlitSelect::Transparent(key) if raw & 0xFF_FFFF == key & 0xFF_FFFF) {
+                        continue;
+                    }
                     let src_mono = source.map(|src| src.is_mono()).unwrap_or(false);
                     if src_mono && !dest_mono {
                         // Mono to colour: 0 -> text colour, 1 -> background.
@@ -1123,6 +1249,87 @@ pub fn blit(
                 let d = dest_surface.pixels[index];
                 let value = rop3(rop, p, s, d);
                 dest_surface.put(x, y, value);
+            }
+        }
+    }
+}
+
+/// `PlgBlt`: the source rectangle `src` (x, y, width, height) onto the
+/// parallelogram whose top-left, top-right and bottom-left corners are
+/// `corners` (the fourth is B + C - A), a whole source pixel to each
+/// destination pixel whose centre it covers. Where `mask` (its (x, y)
+/// under the source's top-left; repeated when smaller) is 0 the
+/// destination stays; elsewhere it takes the source pixel, a monochrome
+/// one in `dest_colors`, for a monochrome destination the source's
+/// `src_background` colour white and every other black. Pixels with no
+/// source stay as they are, as BitBlt's do.
+#[allow(clippy::too_many_arguments)]
+pub fn plg_blit(
+    dest: &mut Surface,
+    clip: &Region,
+    corners: [(i32, i32); 3],
+    source: &Surface,
+    src: (i32, i32, i32, i32),
+    mask: Option<(&Surface, i32, i32)>,
+    dest_colors: MonoColors,
+    src_background: Rgb,
+) {
+    let (sx, sy, sw, sh) = src;
+    if sw == 0 || sh == 0 {
+        return;
+    }
+    let [a, b, c] = corners.map(|(x, y)| (x as f64, y as f64));
+    let (ux, uy, vx, vy) = (b.0 - a.0, b.1 - a.1, c.0 - a.0, c.1 - a.1);
+    let det = ux * vy - uy * vx;
+    if det == 0.0 {
+        return;
+    }
+    let d = (b.0 + c.0 - a.0, b.1 + c.1 - a.1);
+    let xs = [a.0, b.0, c.0, d.0];
+    let ys = [a.1, b.1, c.1, d.1];
+    let min = |v: &[f64]| v.iter().cloned().fold(f64::MAX, f64::min).floor() as i32;
+    let max = |v: &[f64]| v.iter().cloned().fold(f64::MIN, f64::max).ceil() as i32;
+    let bounds = Rect::new(min(&xs), min(&ys), max(&xs), max(&ys)).intersect(&dest.bounds());
+    let region = clip.intersect_rect(&bounds);
+    let (dest_mono, src_mono) = (dest.is_mono(), source.is_mono());
+    for band in &region.rects {
+        for y in band.top..band.bottom {
+            for x in band.left..band.right {
+                // The pixel's centre in the parallelogram's own axes.
+                let (px, py) = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
+                let u = (px * vy - py * vx) / det;
+                let v = (ux * py - uy * px) / det;
+                if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                    continue;
+                }
+                // A negative source extent runs the other way.
+                let col = (u * sw.abs() as f64).floor() as i32;
+                let row = (v * sh.abs() as f64).floor() as i32;
+                let col = if sw < 0 { sw.abs() - 1 - col } else { col };
+                let row = if sh < 0 { sh.abs() - 1 - row } else { row };
+                if mask.is_some_and(|(m, mx, my)| !mask_bit(m, mx + col, my + row)) {
+                    continue;
+                }
+                let (cx, cy) = (if sw < 0 { sx + sw } else { sx } + col, if sh < 0 { sy + sh } else { sy } + row);
+                let Some(raw) = source.get(cx, cy) else {
+                    continue;
+                };
+                let value = if src_mono && !dest_mono {
+                    if raw & 0xFF_FFFF == 0xFF_FFFF {
+                        dest_colors.background
+                    } else {
+                        dest_colors.foreground
+                    }
+                } else if !src_mono && dest_mono {
+                    if raw & 0xFF_FFFF == src_background & 0xFF_FFFF {
+                        0xFF_FFFF
+                    } else {
+                        0
+                    }
+                } else {
+                    raw
+                };
+                dest.put(x, y, value);
             }
         }
     }
@@ -1455,6 +1662,134 @@ mod tests {
         assert_eq!(rop2(R2_COPYPEN, 0x123456, 0), 0x123456);
         assert_eq!(rop2(7, 0xFFFFFF, 0x00FF00), 0xFF00FF);
         assert_eq!(rop2(6, 0, 0x00FF00), 0xFF00FF);
+    }
+
+    fn covers(region: &Region, width: i32, height: i32) -> Vec<String> {
+        (0..height).map(|y| (0..width).map(|x| if region.contains(x, y) { '#' } else { '.' }).collect()).collect()
+    }
+
+    #[test]
+    fn an_elliptic_region_covers_windows_pixels() {
+        // CreateEllipticRgn(0, 0, 10, 10): 9 by 9 (the right column and
+        // bottom row left out), Wine's trace of Windows' shape.
+        let ellipse = Region::round_rect(0, 0, 10, 10, 10, 10);
+        assert_eq!(
+            covers(&ellipse, 10, 10),
+            ["...###....", ".#######..", ".#######..", "#########.", "#########.", "#########.", ".#######..", ".#######..", "...###....", ".........."]
+        );
+        assert_eq!(ellipse.rects.len(), 9, "a band per row");
+    }
+
+    #[test]
+    fn a_round_rect_region_has_straight_sides_between_its_corners() {
+        let round = Region::round_rect(0, 0, 20, 12, 8, 6);
+        assert_eq!(
+            round.rects,
+            [
+                Rect::new(2, 0, 17, 1),
+                Rect::new(1, 1, 18, 2),
+                Rect::new(0, 2, 19, 3),
+                Rect::new(0, 3, 19, 9),
+                Rect::new(1, 9, 18, 10),
+                Rect::new(2, 10, 17, 11),
+            ]
+        );
+        // Corners at most the rectangle; swapped corners and negative
+        // ellipse sizes are the same region.
+        assert_eq!(Region::round_rect(20, 12, 0, 0, -8, -6), round);
+        assert_eq!(Region::round_rect(0, 0, 10, 10, 50, 50), Region::round_rect(0, 0, 10, 10, 10, 10));
+        // Under 2 either way: the rectangle less its right column and bottom row.
+        assert_eq!(Region::round_rect(0, 0, 10, 10, 1, 8).rects, [Rect::new(0, 0, 9, 9)]);
+    }
+
+    #[test]
+    fn a_frame_is_the_region_less_what_lies_within_w_by_h_of_its_edge() {
+        // An L: its frame follows the inner corner too.
+        let l = Region::from_rect(Rect::new(0, 0, 7, 3)).union_rect(&Rect::new(0, 3, 3, 7));
+        let frame = l.frame(1, 1);
+        assert_eq!(covers(&frame, 7, 7), ["#######", "#.....#", "#..####", "#.#....", "#.#....", "#.#....", "###...."]);
+        // Width and height apart; signs do not matter.
+        let rect = Region::from_rect(Rect::new(0, 0, 8, 5));
+        assert_eq!(covers(&rect.frame(-2, 1), 8, 5), ["########", "##....##", "##....##", "##....##", "########"]);
+        // Thicker than the region: all of it.
+        assert_eq!(covers(&rect.frame(5, 5), 8, 5), covers(&rect, 8, 5));
+    }
+
+    fn params(dest: Rect, sw: i32, sh: i32, rop: u8) -> BlitParams<'static> {
+        BlitParams {
+            dest,
+            src_x: 0,
+            src_y: 0,
+            src_width: sw,
+            src_height: sh,
+            rop,
+            fill: &Fill::Null,
+            origin: (0, 0),
+            dest_colors: MonoColors { foreground: 0, background: 0xFF_FFFF },
+            src_background: 0xFF_FFFF,
+        }
+    }
+
+    fn mono_rows(rows: &[&str]) -> Surface {
+        let mut s = Surface::new(rows[0].len() as i32, rows.len() as i32, 1);
+        for (y, row) in rows.iter().enumerate() {
+            for (x, c) in row.chars().enumerate() {
+                s.put(x as i32, y as i32, if c == '1' { 0xFF_FFFF } else { 0 });
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn a_masked_blit_picks_the_operation_by_the_masks_bit_repeating_the_mask() {
+        let mut source = Surface::new(5, 1, 24);
+        source.pixels.fill(0x00FF00);
+        let mask = mono_rows(&["110"]);
+        let mut dest = Surface::new(5, 1, 24);
+        dest.pixels.fill(0x123456);
+        let clip = Region::from_rect(dest.bounds());
+        // Foreground SRCCOPY, background DSTINVERT.
+        let select = BlitSelect::Mask { mask: &mask, x: 0, y: 0, background: 0x55 };
+        blit_select(&mut dest, &clip, Some(&source), &params(Rect::new(0, 0, 5, 1), 5, 1, 0xCC), select);
+        assert_eq!(dest.pixels, [0x00FF00, 0x00FF00, 0xEDCBA9, 0x00FF00, 0x00FF00]);
+        assert!(!mask_bit(&mask, -1, 0) && mask_bit(&mask, 3, 7), "repeated both ways");
+    }
+
+    #[test]
+    fn a_transparent_blit_compares_colours_without_the_alpha_byte() {
+        // A 32-bit DIB's 0xFFFFFFFF is white for TransparentBlt (Wine's
+        // test of Windows).
+        let mut source = Surface::new(2, 1, 32);
+        source.pixels = vec![0xFFFF_FFFF, 0x0000_00FF];
+        let mut dest = Surface::new(4, 1, 24);
+        dest.pixels.fill(0x123456);
+        let clip = Region::from_rect(dest.bounds());
+        blit_select(&mut dest, &clip, Some(&source), &params(Rect::new(0, 0, 4, 1), 2, 1, 0xCC), BlitSelect::Transparent(0xFF_FFFF));
+        assert_eq!(dest.pixels, [0x123456, 0x123456, 0x0000FF, 0x0000FF]);
+    }
+
+    #[test]
+    fn a_parallelogram_blit_onto_a_rectangle_draws_what_a_stretch_does() {
+        let mut source = Surface::new(3, 2, 24);
+        for (i, p) in source.pixels.iter_mut().enumerate() {
+            *p = 0x10 * (i as u32 + 1);
+        }
+        let colours = MonoColors { foreground: 0, background: 0xFF_FFFF };
+        let clip = Region::from_rect(Rect::new(0, 0, 8, 8)).subtract_rect(&Rect::new(4, 3, 5, 4));
+        let mut plg = Surface::new(8, 8, 24);
+        plg_blit(&mut plg, &clip, [(1, 1), (7, 1), (1, 5)], &source, (0, 0, 3, 2), None, colours, 0xFF_FFFF);
+        let mut stretched = Surface::new(8, 8, 24);
+        blit(&mut stretched, &clip, Some(&source), &params(Rect::new(1, 1, 7, 5), 3, 2, 0xCC));
+        assert_eq!(plg.pixels, stretched.pixels);
+        // A mask aligned with the source, repeated: only its 1s copied.
+        let mask = mono_rows(&["10"]);
+        let mut masked = Surface::new(3, 1, 24);
+        plg_blit(&mut masked, &Region::from_rect(Rect::new(0, 0, 3, 1)), [(0, 0), (3, 0), (0, 1)], &source, (0, 0, 3, 1), Some((&mask, 0, 0)), colours, 0xFF_FFFF);
+        assert_eq!(masked.pixels, [0x10, 0, 0x30]);
+        // A flat parallelogram draws nothing.
+        let mut flat = Surface::new(3, 3, 24);
+        plg_blit(&mut flat, &Region::from_rect(Rect::new(0, 0, 3, 3)), [(0, 0), (3, 0), (3, 0)], &source, (0, 0, 3, 2), None, colours, 0xFF_FFFF);
+        assert!(flat.pixels.iter().all(|&p| p == 0));
     }
 
     #[test]

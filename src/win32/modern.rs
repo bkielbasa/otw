@@ -41,7 +41,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetDateFormatEx" | "GetThemePartSize" | "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" => 7,
         "ReadDirectoryChangesW" | "BeginBufferedAnimation" => 8,
         "CompareStringEx" | "LCMapStringEx" | "DrawThemeTextEx" => 9,
-        "AlphaBlend" | "GdiAlphaBlend" => 11,
+        "AlphaBlend" | "GdiAlphaBlend" | "TransparentBlt" => 11,
         "ReportEventW" | "ReportEventA" => 9,
         "DeregisterEventSource" => 1,
         // Layered windows (Qt 5 will not start without them: VLC).
@@ -570,6 +570,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             "StretchBlt",
             &[args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], 0x00CC_0020],
         )),
+        // MSIMG32's TransparentBlt is GDI32's GdiTransparentBlt.
+        "TransparentBlt" => ok(call(ctx, memory, "GDI32.dll", "GdiTransparentBlt", &args[..11])),
         // ── ADVAPI32 / crypto: no providers ──
         "RegGetValueW" => {
             // RegGetValue(key, subkey, value, flags, &type, data, &size)

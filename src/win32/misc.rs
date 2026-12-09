@@ -109,7 +109,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ToUnicodeEx" => 7,
         "CoGetMarshalSizeMax" => 6,
         "ScrollDC" => 7,
-        "MaskBlt" => 12,
         "CreateMetaFileW" | "RegisterClipboardFormatW" | "IsWindowUnicode"
         | "VkKeyScanA" | "VkKeyScanW" | "MessageBoxIndirectA" | "MessageBoxIndirectW" => 1,
         "SleepEx" | "FlushViewOfFile" | "GetComputerNameA" | "CallMsgFilterW" | "CharToOemW"
@@ -139,8 +138,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "DdeInitializeW" | "DdeConnect" | "DdeGetData" | "DdeNameService"
         | "ChildWindowFromPointEx" | "GetCharWidthW" | "GetCharWidth32W" => 4,
         "GetStringTypeExA" | "EnumResourceLanguagesA" | "EnumResourceLanguagesW"
-        | "DdeQueryStringA" | "DdeQueryStringW" | "CopyImage" | "FrameRgn" => 5,
-        "ThunkConnect32" | "CreateRoundRectRgn" => 6,
+        | "DdeQueryStringA" | "DdeQueryStringW" | "CopyImage" => 5,
+        "ThunkConnect32" => 6,
         "SendMessageTimeoutA" | "SendMessageTimeoutW" | "DdeCreateDataHandle" => 7,
         "DdeClientTransaction" => 8,
         _ => return None,
@@ -825,8 +824,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let bits = u16::from_le_bytes([data[18], data[19]]) as u32;
             call(ctx, memory, "GDI32.dll", "CreateBitmap", &[u32_at(4), u32_at(8), planes, bits, u32_at(20)])
         }
-        "CreateRoundRectRgn" => call(ctx, memory, "GDI32.dll", "CreateRectRgn", &args[..4]),
-        "FrameRgn" => 1,
         "GetBitmapBits" => 0,
         "GetCharWidthW" | "GetCharWidth32W" => call(ctx, memory, "GDI32.dll", "GetCharWidthA", args),
         "GetTextCharsetInfo" => {
@@ -866,11 +863,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             ctx.shared.borrow_mut().heap.free(widths);
             1
-        }
-        "MaskBlt" => {
-            // Without the mask: a BitBlt with the foreground operation.
-            let rop = args[11] & 0x00FF_FFFF;
-            call(ctx, memory, "GDI32.dll", "BitBlt", &[args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], rop])
         }
         "CreateMetaFileW" => 0,
         "CreateFontW" => {

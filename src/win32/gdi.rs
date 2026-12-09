@@ -2531,8 +2531,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetDIBits" | "RoundRect" | "SetDIBits" => 7,
         "ExtTextOutA" | "ExtTextOutW" => 8,
         "ArcTo" | "BitBlt" | "Arc" | "Pie" | "Chord" => 9,
-        "StretchBlt" => 11,
-        "SetDIBitsToDevice" => 12,
+        "StretchBlt" | "GdiTransparentBlt" => 11,
+        "PlgBlt" => 10,
+        "CreateRoundRectRgn" => 6,
+        "FrameRgn" => 5,
+        "CreateEllipticRgnIndirect" => 1,
+        "SetDIBitsToDevice" | "MaskBlt" => 12,
         "StretchDIBits" => 13,
         "CreateFontA" => 14,
         _ => return None,
@@ -3041,13 +3045,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 .insert(GdiObject::Region(Region::from_rect(rect)));
             ok(handle)
         }
-        "CreateEllipticRgn" => {
-            let spans = gfx::ellipse_spans(Rect::new(a(0), a(1), a(2), a(3)));
-            let handle = ctx
-                .shared
-                .borrow_mut()
-                .gdi
-                .insert(GdiObject::Region(Region::from_spans(&spans)));
+        // Windows' elliptic and round-rect regions (see Region::round_rect):
+        // an ellipse is a round rectangle with corners its whole size.
+        "CreateEllipticRgn" | "CreateEllipticRgnIndirect" | "CreateRoundRectRgn" => {
+            let rect = if name == "CreateEllipticRgnIndirect" {
+                read_rect(memory, args[0]).unwrap_or_default()
+            } else {
+                Rect::new(a(0), a(1), a(2), a(3))
+            };
+            let (ew, eh) = if name == "CreateRoundRectRgn" { (a(4), a(5)) } else { (rect.right - rect.left, rect.bottom - rect.top) };
+            let region = Region::round_rect(rect.left, rect.top, rect.right, rect.bottom, ew, eh);
+            let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Region(region));
             ok(handle)
         }
         "CreatePolygonRgn" => {
@@ -4092,11 +4100,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             });
             ok(1)
         }
-        "FillRgn" => {
+        // FillRgn(dc, region, brush); FrameRgn(dc, region, brush, w, h)
+        // fills the region's frame, w by h wide (Region::frame).
+        "FillRgn" | "FrameRgn" => {
             let region = match ctx.shared.borrow().gdi.objects.get(&args[1]) {
                 Some(GdiObject::Region(region)) => region.clone(),
                 _ => return ok(0),
             };
+            let region = if name == "FrameRgn" { region.frame(a(3), a(4)) } else { region };
             let brush = args[2];
             let fill = {
                 let shared = ctx.shared.borrow();
@@ -4155,8 +4166,38 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 src_dc,
                 (sx, sy, sw, sh),
                 (rop >> 16) as u8,
+                Select::All,
             );
             ok(1)
+        }
+        // MaskBlt(dest, x, y, w, h, src, sx, sy, mask, mx, my, rop4):
+        // the foreground ROP3 (rop4's bits 16-23) where the monochrome mask
+        // is 1, the background one (bits 24-31) where it is 0; without a
+        // mask a BitBlt with the foreground one.
+        "MaskBlt" => {
+            let (hdc, x, y, w, h, src_dc, sx, sy, mask, rop4) = (args[0], a(1), a(2), a(3), a(4), args[5], a(6), a(7), args[8], args[11]);
+            let (fore, back) = ((rop4 >> 16) as u8, (rop4 >> 24) as u8);
+            let select = if mask == 0 { Select::All } else { Select::Mask { bitmap: mask, x: a(9), y: a(10), background: back } };
+            ok(blit_dcs(ctx, memory, hdc, (x, y, w, h), src_dc, (sx, sy, w, h), fore, select) as u32)
+        }
+        // PlgBlt(dest, POINT[3], src, sx, sy, w, h, mask, mx, my).
+        "PlgBlt" => {
+            let p = read_points(memory, args[1], 3);
+            if p.len() < 3 {
+                return ok(0);
+            }
+            let mask = (args[7] != 0).then(|| (args[7], a(8), a(9)));
+            ok(plg_blt(ctx, memory, args[0], [p[0], p[1], p[2]], args[2], (a(3), a(4), a(5), a(6)), mask) as u32)
+        }
+        // GdiTransparentBlt (MSIMG32's TransparentBlt)(dest, x, y, w, h,
+        // src, sx, sy, sw, sh, colour): a stretched copy without the
+        // source's pixels of that colour; it does not mirror.
+        "GdiTransparentBlt" => {
+            if a(3) < 0 || a(4) < 0 || a(8) < 0 || a(9) < 0 {
+                return ok(0);
+            }
+            let key = colorref_to_rgb(args[10] & 0xFF_FFFF);
+            ok(blit_dcs(ctx, memory, args[0], (a(1), a(2), a(3), a(4)), args[5], (a(6), a(7), a(8), a(9)), 0xCC, Select::Transparent(key)) as u32)
         }
         "StretchDIBits" | "SetDIBitsToDevice" => {
             let (hdc, x, y, w, h) = (args[0], a(1), a(2), a(3), a(4));
@@ -4614,7 +4655,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     }
 }
 
-/// `BitBlt`/`StretchBlt` between two DCs.
+/// `BitBlt`/`StretchBlt` between two DCs; with `select`, `MaskBlt`'s
+/// mask (a bitmap handle, its (x, y) and the background operation) or
+/// `TransparentBlt`'s colour.
+#[allow(clippy::too_many_arguments)]
 fn blit_dcs<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
     memory: &mut M,
@@ -4623,10 +4667,95 @@ fn blit_dcs<M: GuestMemory + ?Sized>(
     src_dc: u32,
     src: (i32, i32, i32, i32),
     rop: u8,
-) {
+    select: Select,
+) -> bool {
+    let mask = match select {
+        Select::Mask { bitmap, .. } => match mask_surface(memory, ctx, bitmap) {
+            Some(mask) => Some(mask),
+            None => return false,
+        },
+        _ => None,
+    };
+    let uses_source = gfx::rop_uses_source(rop)
+        || matches!(select, Select::Transparent(_))
+        || matches!(select, Select::Mask { background, .. } if gfx::rop_uses_source(background));
+    with_two_surfaces(ctx, memory, hdc, uses_source.then_some(src_dc), src, |surface, clip, dst, source| {
+        let (x, y, w, h) = dest;
+        let (dx, dy) = dst.pt(x, y);
+        let (dw, dh) = (dst.attrs.scale_x(w), dst.attrs.scale_x(h));
+        let (src_surface, src_x, src_y, src_w, src_h, src_bk) = match source {
+            Some((surface, info)) => {
+                let (sx, sy) = info.pt(src.0, src.1);
+                (Some(surface), sx, sy, info.attrs.scale_x(src.2), info.attrs.scale_x(src.3), info.mono.background)
+            }
+            None => (None, 0, 0, src.2, src.3, 0xFFFFFF),
+        };
+        let fill = dst.fill.clone();
+        // TransparentBlt makes a monochrome source black and white
+        // whatever the destination's colours.
+        let dest_colors = match select {
+            Select::Transparent(_) => MonoColors { foreground: 0, background: 0xFF_FFFF },
+            _ => dst.mono,
+        };
+        let params = BlitParams {
+            dest: Rect::new(dx, dy, dx + dw, dy + dh),
+            src_x,
+            src_y,
+            src_width: src_w,
+            src_height: src_h,
+            rop,
+            fill: &fill,
+            origin: dst.brush_origin(),
+            dest_colors,
+            src_background: src_bk,
+        };
+        let select = match (select, mask.as_ref()) {
+            (Select::Mask { x, y, background, .. }, Some(mask)) => gfx::BlitSelect::Mask { mask, x, y, background },
+            (Select::Transparent(key), _) => gfx::BlitSelect::Transparent(key),
+            _ => gfx::BlitSelect::All,
+        };
+        gfx::blit_select(surface, clip, src_surface, &params, select);
+    })
+}
+
+/// How [`blit_dcs`] picks each pixel's operation.
+#[derive(Clone, Copy)]
+enum Select {
+    All,
+    Mask { bitmap: u32, x: i32, y: i32, background: u8 },
+    Transparent(Rgb),
+}
+
+/// A `MaskBlt` or `PlgBlt` mask: the bitmap's pixels, when it is a
+/// monochrome bitmap (anything else is an error).
+fn mask_surface<M: GuestMemory + ?Sized>(memory: &mut M, ctx: &ApiContext, bitmap: u32) -> Option<Surface> {
+    let mut shared = ctx.shared.borrow_mut();
+    let is_dib = matches!(shared.gdi.objects.get(&bitmap), Some(GdiObject::Bitmap(Bitmap { dib: Some(_), .. })));
+    if is_dib {
+        sync_in(memory, &mut shared, bitmap);
+    }
+    let surface = shared.gdi.bitmap_surface(bitmap)?;
+    surface.is_mono().then(|| surface.clone())
+}
+
+/// Run `draw` on the destination DC's surface (taken out of the shared
+/// state, with its clip and drawing state) and, when `src_dc` is given,
+/// the source DC's (and its drawing state); `src` is the logical source
+/// rectangle, of which rows a DIB section source reads. DIB sections
+/// are read before and written back after. False when a DC is missing.
+fn with_two_surfaces<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hdc: u32,
+    src_dc: Option<u32>,
+    src: (i32, i32, i32, i32),
+    draw: impl FnOnce(&mut Surface, &Region, &DrawCtx, Option<(&Surface, &DrawCtx)>),
+) -> bool {
+    let uses_source = src_dc.is_some();
+    let src_dc = src_dc.unwrap_or(0);
     // A source that is a DIB section of its own: its rows read and decoded
     // first, without the lock (#212).
-    let decoded = gfx::rop_uses_source(rop)
+    let decoded = uses_source
         .then(|| {
             let shared = ctx.shared.borrow();
             let dst = resolve(&shared, hdc)?;
@@ -4641,19 +4770,15 @@ fn blit_dcs<M: GuestMemory + ?Sized>(
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
     flatten_for_dc(shared, hdc, false);
-    if gfx::rop_uses_source(rop) {
+    if uses_source {
         flatten_for_dc(shared, src_dc, true);
     }
     let Some(dst) = resolve(shared, hdc) else {
-        return;
+        return false;
     };
-    let source_info = if gfx::rop_uses_source(rop) {
-        resolve(shared, src_dc)
-    } else {
-        None
-    };
-    if gfx::rop_uses_source(rop) && source_info.is_none() {
-        return;
+    let source_info = if uses_source { resolve(shared, src_dc) } else { None };
+    if uses_source && source_info.is_none() {
+        return false;
     }
     if let Some(handle) = dst.dib {
         sync_in(memory, shared, handle);
@@ -4675,11 +4800,8 @@ fn blit_dcs<M: GuestMemory + ?Sized>(
             sync_in(memory, shared, handle);
         }
     }
-    let (x, y, w, h) = dest;
-    let (dx, dy) = dst.ctx.pt(x, y);
-    let (dw, dh) = (dst.ctx.attrs.scale_x(w), dst.ctx.attrs.scale_x(h));
     let Some(mut surface) = take_surface(shared, dst.key) else {
-        return;
+        return false;
     };
     // Source surface: a copy when it is the destination surface, else
     // taken out for the blit and put back after it (a copy of a window's
@@ -4694,29 +4816,7 @@ fn blit_dcs<M: GuestMemory + ?Sized>(
         };
         (surface.unwrap_or_else(|| Surface::new(0, 0, 24)), s, taken)
     });
-    let (src_surface, src_x, src_y, src_w, src_h, src_bk) = match &source_surface {
-        Some((surface, info, _)) => {
-            let (sx, sy) = info.ctx.pt(src.0, src.1);
-            let sw = info.ctx.attrs.scale_x(src.2);
-            let sh = info.ctx.attrs.scale_x(src.3);
-            (Some(surface), sx, sy, sw, sh, info.ctx.mono.background)
-        }
-        None => (None, 0, 0, src.2, src.3, 0xFFFFFF),
-    };
-    let fill = dst.ctx.fill.clone();
-    let params = BlitParams {
-        dest: Rect::new(dx, dy, dx + dw, dy + dh),
-        src_x,
-        src_y,
-        src_width: src_w,
-        src_height: src_h,
-        rop,
-        fill: &fill,
-        origin: dst.ctx.brush_origin(),
-        dest_colors: dst.ctx.mono,
-        src_background: src_bk,
-    };
-    gfx::blit(&mut surface, &dst.clip, src_surface, &params);
+    draw(&mut surface, &dst.clip, &dst.ctx, source_surface.as_ref().map(|(surface, info, _)| (surface, &info.ctx)));
     put_surface(shared, dst.key, surface);
     if let Some((source, info, true)) = source_surface {
         put_back_surface(shared, info.key, source);
@@ -4724,6 +4824,36 @@ fn blit_dcs<M: GuestMemory + ?Sized>(
     if let Some(handle) = dst.dib {
         sync_out(memory, shared, handle);
     }
+    true
+}
+
+/// `PlgBlt`: the source rectangle `src` (logical units of the source DC)
+/// onto the parallelogram of `points` (logical units of the destination
+/// DC), where the monochrome `mask` bitmap, if any, is 1.
+fn plg_blt<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hdc: u32,
+    points: [(i32, i32); 3],
+    src_dc: u32,
+    src: (i32, i32, i32, i32),
+    mask: Option<(u32, i32, i32)>,
+) -> bool {
+    let mask_bits = match mask {
+        Some((bitmap, x, y)) => match mask_surface(memory, ctx, bitmap) {
+            Some(surface) => Some((surface, x, y)),
+            None => return false,
+        },
+        None => None,
+    };
+    with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, |surface, clip, dst, source| {
+        let Some((source, info)) = source else { return };
+        let corners = points.map(|(x, y)| dst.pt(x, y));
+        let (sx, sy) = info.pt(src.0, src.1);
+        let (sw, sh) = (info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));
+        let mask = mask_bits.as_ref().map(|(m, x, y)| (m, *x, *y));
+        gfx::plg_blit(surface, clip, corners, source, (sx, sy, sw, sh), mask, dst.mono, info.mono.background);
+    })
 }
 
 #[cfg(test)]
@@ -5204,5 +5334,223 @@ mod tests {
         };
         assert_eq!(attrs.lp_to_dp(10, 10), (20, 5));
         assert_eq!(attrs.dp_to_lp(20, 5), (10, 10));
+    }
+
+    // ── MaskBlt, PlgBlt, TransparentBlt, FrameRgn, round regions (#200) ──
+
+    const RED: u32 = 0x0000_00FF; // COLORREFs
+    const GREEN: u32 = 0x0000_FF00;
+    const BLUE: u32 = 0x00FF_0000;
+    const WHITE: u32 = 0x00FF_FFFF;
+    const BLACK: u32 = 0;
+    const MAGENTA: u32 = 0x00FF_00FF;
+
+    fn setup() -> (ApiContext, Reads) {
+        (ApiContext::default(), Reads(crate::win32::nt6::testing::Sparse::new(4), 0))
+    }
+
+    /// A memory DC with a `w` by `h` colour bitmap filled with `colour`.
+    fn colour_dc(ctx: &ApiContext, memory: &mut Reads, w: u32, h: u32, colour: u32) -> u32 {
+        let dc = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
+        let bitmap = gdi(ctx, memory, "CreateBitmap", &[w, h, 1, 32, 0]);
+        gdi(ctx, memory, "SelectObject", &[dc, bitmap]);
+        for y in 0..h {
+            for x in 0..w {
+                gdi(ctx, memory, "SetPixelV", &[dc, x, y, colour]);
+            }
+        }
+        dc
+    }
+
+    /// A monochrome bitmap of `rows` ('1' white, '0' black).
+    fn mono(ctx: &ApiContext, memory: &mut Reads, rows: &[&str]) -> u32 {
+        let width = rows[0].len();
+        let stride = width.div_ceil(16) * 2;
+        let mut bits = vec![0u8; stride * rows.len()];
+        for (y, row) in rows.iter().enumerate() {
+            for (x, c) in row.chars().enumerate() {
+                if c == '1' {
+                    bits[y * stride + x / 8] |= 0x80 >> (x % 8);
+                }
+            }
+        }
+        memory.write_bytes(0x3000, &bits);
+        gdi(ctx, memory, "CreateBitmap", &[width as u32, rows.len() as u32, 1, 1, 0x3000])
+    }
+
+    fn row(ctx: &ApiContext, memory: &mut Reads, dc: u32, y: u32, width: u32) -> Vec<u32> {
+        (0..width).map(|x| gdi(ctx, memory, "GetPixel", &[dc, x, y])).collect()
+    }
+
+    #[test]
+    fn mask_blt_applies_the_foreground_rop_where_the_mask_is_1_and_the_background_where_0() {
+        let (ctx, mut memory) = setup();
+        let src = colour_dc(&ctx, &mut memory, 4, 1, RED);
+        let mask = mono(&ctx, &mut memory, &["1010"]);
+        // MAKEROP4(SRCCOPY, DSTCOPY): the source where 1, the destination kept where 0.
+        let dst = colour_dc(&ctx, &mut memory, 4, 1, WHITE);
+        assert_eq!(gdi(&ctx, &mut memory, "MaskBlt", &[dst, 0, 0, 4, 1, src, 0, 0, mask, 0, 0, 0xAACC_0020]), 1);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 4), [RED, WHITE, RED, WHITE]);
+        // MAKEROP4(SRCCOPY, BLACKNESS): the background operation is
+        // applied, not skipped.
+        let dst = colour_dc(&ctx, &mut memory, 4, 1, WHITE);
+        gdi(&ctx, &mut memory, "MaskBlt", &[dst, 0, 0, 4, 1, src, 0, 0, mask, 0, 0, 0x00CC_0020]);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 4), [RED, BLACK, RED, BLACK]);
+        // The mask's (1, 0) under the destination's left: shifted by one.
+        let dst = colour_dc(&ctx, &mut memory, 4, 1, WHITE);
+        gdi(&ctx, &mut memory, "MaskBlt", &[dst, 0, 0, 4, 1, src, 0, 0, mask, 1, 0, 0xAACC_0020]);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 4), [WHITE, RED, WHITE, RED]);
+    }
+
+    #[test]
+    fn mask_blt_repeats_a_small_mask_and_without_one_is_a_bitblt_with_the_foreground_rop() {
+        let (ctx, mut memory) = setup();
+        let src = colour_dc(&ctx, &mut memory, 6, 1, GREEN);
+        let mask = mono(&ctx, &mut memory, &["10"]);
+        let dst = colour_dc(&ctx, &mut memory, 6, 1, WHITE);
+        gdi(&ctx, &mut memory, "MaskBlt", &[dst, 0, 0, 6, 1, src, 0, 0, mask, 0, 0, 0xAACC_0020]);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 6), [GREEN, WHITE, GREEN, WHITE, GREEN, WHITE]);
+        let dst = colour_dc(&ctx, &mut memory, 6, 1, WHITE);
+        assert_eq!(gdi(&ctx, &mut memory, "MaskBlt", &[dst, 1, 0, 4, 1, src, 0, 0, 0, 0, 0, 0xAACC_0020]), 1);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 6), [WHITE, GREEN, GREEN, GREEN, GREEN, WHITE]);
+    }
+
+    #[test]
+    fn mask_blt_with_a_colour_mask_fails_and_draws_nothing() {
+        let (ctx, mut memory) = setup();
+        let src = colour_dc(&ctx, &mut memory, 2, 1, RED);
+        let colour_mask = gdi(&ctx, &mut memory, "CreateBitmap", &[2, 1, 1, 32, 0]);
+        let dst = colour_dc(&ctx, &mut memory, 2, 1, WHITE);
+        assert_eq!(gdi(&ctx, &mut memory, "MaskBlt", &[dst, 0, 0, 2, 1, src, 0, 0, colour_mask, 0, 0, 0xAACC_0020]), 0);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 2), [WHITE, WHITE]);
+    }
+
+    #[test]
+    fn mask_blt_background_rop_can_use_the_brush() {
+        // MAKEROP4(SRCCOPY, PATCOPY): the brush where the mask is 0.
+        let (ctx, mut memory) = setup();
+        let src = colour_dc(&ctx, &mut memory, 3, 1, RED);
+        let mask = mono(&ctx, &mut memory, &["100"]);
+        let dst = colour_dc(&ctx, &mut memory, 3, 1, WHITE);
+        let brush = gdi(&ctx, &mut memory, "CreateSolidBrush", &[BLUE]);
+        gdi(&ctx, &mut memory, "SelectObject", &[dst, brush]);
+        gdi(&ctx, &mut memory, "MaskBlt", &[dst, 0, 0, 3, 1, src, 0, 0, mask, 0, 0, 0xF0CC_0020]);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 3), [RED, BLUE, BLUE]);
+    }
+
+    /// A 2x2 source: red, green / blue, magenta.
+    fn quad(ctx: &ApiContext, memory: &mut Reads) -> u32 {
+        let src = colour_dc(ctx, memory, 2, 2, WHITE);
+        for (x, y, c) in [(0, 0, RED), (1, 0, GREEN), (0, 1, BLUE), (1, 1, MAGENTA)] {
+            gdi(ctx, memory, "SetPixelV", &[src, x, y, c]);
+        }
+        src
+    }
+
+    fn plg(ctx: &ApiContext, memory: &mut Reads, dst: u32, points: [(i32, i32); 3], src: u32, mask: u32) -> u32 {
+        let bytes: Vec<u8> = points.iter().flat_map(|&(x, y)| [x.to_le_bytes(), y.to_le_bytes()].concat()).collect();
+        memory.write_bytes(0x2000, &bytes);
+        gdi(ctx, memory, "PlgBlt", &[dst, 0x2000, src, 0, 0, 2, 2, mask, 0, 0])
+    }
+
+    #[test]
+    fn plg_blt_onto_an_upright_rectangle_is_a_stretched_copy() {
+        let (ctx, mut memory) = setup();
+        let src = quad(&ctx, &mut memory);
+        let dst = colour_dc(&ctx, &mut memory, 5, 4, WHITE);
+        assert_eq!(plg(&ctx, &mut memory, dst, [(1, 0), (5, 0), (1, 4)], src, 0), 1);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 5), [WHITE, RED, RED, GREEN, GREEN]);
+        assert_eq!(row(&ctx, &mut memory, dst, 3, 5), [WHITE, BLUE, BLUE, MAGENTA, MAGENTA]);
+    }
+
+    #[test]
+    fn plg_blt_turns_the_source_with_the_parallelogram() {
+        // Top-left to (2, 0), top-right to (2, 2), bottom-left to (0, 0):
+        // a quarter turn clockwise. The top row (red, green) becomes the
+        // right column, the left column (red, blue) the top row.
+        let (ctx, mut memory) = setup();
+        let src = quad(&ctx, &mut memory);
+        let dst = colour_dc(&ctx, &mut memory, 2, 2, WHITE);
+        plg(&ctx, &mut memory, dst, [(2, 0), (2, 2), (0, 0)], src, 0);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 2), [BLUE, RED]);
+        assert_eq!(row(&ctx, &mut memory, dst, 1, 2), [MAGENTA, GREEN]);
+        // B left of A: mirrored.
+        let dst = colour_dc(&ctx, &mut memory, 2, 2, WHITE);
+        plg(&ctx, &mut memory, dst, [(2, 0), (0, 0), (2, 2)], src, 0);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 2), [GREEN, RED]);
+    }
+
+    #[test]
+    fn plg_blt_copies_only_where_its_mask_is_1() {
+        let (ctx, mut memory) = setup();
+        let src = quad(&ctx, &mut memory);
+        let mask = mono(&ctx, &mut memory, &["10", "01"]);
+        let dst = colour_dc(&ctx, &mut memory, 2, 2, WHITE);
+        plg(&ctx, &mut memory, dst, [(0, 0), (2, 0), (0, 2)], src, mask);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 2), [RED, WHITE]);
+        assert_eq!(row(&ctx, &mut memory, dst, 1, 2), [WHITE, MAGENTA]);
+        // A colour mask is an error.
+        let colour_mask = gdi(&ctx, &mut memory, "CreateBitmap", &[2, 2, 1, 32, 0]);
+        assert_eq!(plg(&ctx, &mut memory, dst, [(0, 0), (2, 0), (0, 2)], src, colour_mask), 0);
+    }
+
+    #[test]
+    fn transparent_blt_stretches_and_leaves_out_the_key_colour() {
+        let (ctx, mut memory) = setup();
+        let src = colour_dc(&ctx, &mut memory, 2, 1, MAGENTA);
+        gdi(&ctx, &mut memory, "SetPixelV", &[src, 1, 0, BLUE]);
+        let dst = colour_dc(&ctx, &mut memory, 4, 2, WHITE);
+        // MSIMG32's TransparentBlt is GDI32's GdiTransparentBlt.
+        let msimg = crate::win32::dispatch_with_memory(&ctx, &mut memory, "MSIMG32.dll", &ImportName::ByName("TransparentBlt".into()), &[dst, 0, 0, 4, 2, src, 0, 0, 2, 1, MAGENTA], 0);
+        assert_eq!(msimg.map(|o| o.value), Some(1));
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 4), [WHITE, WHITE, BLUE, BLUE]);
+        assert_eq!(row(&ctx, &mut memory, dst, 1, 4), [WHITE, WHITE, BLUE, BLUE]);
+        // It does not mirror: a negative extent fails.
+        assert_eq!(gdi(&ctx, &mut memory, "GdiTransparentBlt", &[dst, 4, 0, -4i32 as u32, 2, src, 0, 0, 2, 1, MAGENTA]), 0);
+    }
+
+    #[test]
+    fn frame_rgn_fills_the_band_width_by_height_inside_the_region() {
+        let (ctx, mut memory) = setup();
+        let dst = colour_dc(&ctx, &mut memory, 9, 7, WHITE);
+        let rgn = gdi(&ctx, &mut memory, "CreateRectRgn", &[1, 1, 8, 6]);
+        let brush = gdi(&ctx, &mut memory, "CreateSolidBrush", &[RED]);
+        assert_eq!(gdi(&ctx, &mut memory, "FrameRgn", &[dst, rgn, brush, 2, 1]), 1);
+        let (r, w) = (RED, WHITE);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 9), [w; 9]);
+        assert_eq!(row(&ctx, &mut memory, dst, 1, 9), [w, r, r, r, r, r, r, r, w]);
+        assert_eq!(row(&ctx, &mut memory, dst, 3, 9), [w, r, r, w, w, w, r, r, w]);
+        assert_eq!(row(&ctx, &mut memory, dst, 5, 9), [w, r, r, r, r, r, r, r, w]);
+        assert_eq!(row(&ctx, &mut memory, dst, 6, 9), [w; 9]);
+    }
+
+    #[test]
+    fn round_and_elliptic_regions_leave_out_the_right_column_and_bottom_row() {
+        let (ctx, mut memory) = setup();
+        let bounds = |memory: &mut Reads, rgn: u32| {
+            gdi(&ctx, memory, "GetRgnBox", &[rgn, 0x2000]);
+            let b = memory.read_bytes(0x2000, 16).unwrap();
+            [0, 4, 8, 12].map(|i| i32::from_le_bytes(b[i..i + 4].try_into().unwrap()))
+        };
+        let ellipse = gdi(&ctx, &mut memory, "CreateEllipticRgn", &[0, 0, 10, 10]);
+        assert_eq!(bounds(&mut memory, ellipse), [0, 0, 9, 9]);
+        let inside = |memory: &mut Reads, rgn: u32, x: u32, y: u32| gdi(&ctx, memory, "PtInRegion", &[rgn, x, y]);
+        assert_eq!(inside(&mut memory, ellipse, 4, 4), 1);
+        assert_eq!(inside(&mut memory, ellipse, 0, 0), 0, "a corner");
+        assert_eq!(inside(&mut memory, ellipse, 3, 0), 1, "the top");
+        let indirect = {
+            let rect: Vec<u8> = [0i32, 0, 10, 10].iter().flat_map(|v| v.to_le_bytes()).collect();
+            memory.write_bytes(0x2100, &rect);
+            gdi(&ctx, &mut memory, "CreateEllipticRgnIndirect", &[0x2100])
+        };
+        assert_eq!(bounds(&mut memory, indirect), [0, 0, 9, 9]);
+        let round = gdi(&ctx, &mut memory, "CreateRoundRectRgn", &[0, 0, 20, 12, 8, 6]);
+        assert_eq!(bounds(&mut memory, round), [0, 0, 19, 11]);
+        assert_eq!(inside(&mut memory, round, 0, 0), 0, "a rounded corner");
+        assert_eq!(inside(&mut memory, round, 0, 5), 1, "the straight side");
+        // Corners under 2: a rectangle, one smaller than CreateRectRgn's.
+        let square = gdi(&ctx, &mut memory, "CreateRoundRectRgn", &[0, 0, 10, 10, 1, 1]);
+        assert_eq!(bounds(&mut memory, square), [0, 0, 9, 9]);
+        assert_eq!(inside(&mut memory, square, 0, 0), 1);
     }
 }
