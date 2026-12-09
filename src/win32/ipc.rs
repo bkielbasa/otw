@@ -1074,6 +1074,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     return fail(5, 0); // ERROR_ACCESS_DENIED
                 }
             }
+            crate::win32::sync::log_waits_of(target);
             let ended = kobj::with(|k| {
                 if let Some(process) = k.processes.get_mut(&target) {
                     process.terminated = true;

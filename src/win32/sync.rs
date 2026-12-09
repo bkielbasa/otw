@@ -1595,6 +1595,23 @@ fn wait<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wait, t
     outcome
 }
 
+/// OTW_TRACE_LONG_WAITS: the waits under way (process, thread, what,
+/// since), so a process ended from outside can say what its threads were
+/// waiting for (`log_waits_of`).
+static WAITING: std::sync::Mutex<Vec<(u32, u32, String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
+/// OTW_TRACE_LONG_WAITS: log what `pid`'s threads are waiting for now.
+pub fn log_waits_of(pid: u32) {
+    if crate::kernel::lock::long_wait_threshold().is_none() {
+        return;
+    }
+    for (p, thread, what, since) in WAITING.lock().unwrap().iter() {
+        if *p == pid {
+            eprintln!("[wait] process {pid:#x} thread {thread} has waited {} ms for {what} when it is ended", since.elapsed().as_millis());
+        }
+    }
+}
+
 fn wait_logged<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wait, timeout: u32) -> Outcome {
     let Some(threshold) = crate::kernel::lock::long_wait_threshold() else {
         return wait_for(ctx, memory, wait, timeout);
@@ -1602,7 +1619,10 @@ fn wait_logged<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: 
     let began = std::time::Instant::now();
     let what = describe_wait(ctx, &wait);
     let thread = memory.current_thread();
+    let pid = ctx.shared.borrow().pid;
+    WAITING.lock().unwrap().push((pid, thread, what.clone(), began));
     let outcome = wait_for(ctx, memory, wait, timeout);
+    WAITING.lock().unwrap().retain(|w| !(w.0 == pid && w.1 == thread));
     let ms = began.elapsed().as_millis() as u64;
     if ms >= threshold && matches!(outcome, Outcome::Signaled(_)) {
         let pid = ctx.shared.borrow().pid;
