@@ -719,3 +719,106 @@ fn handler_calling_exit_process_is_not_overwritten_by_status_control_c_exit() {
     process_ended(pid);
 }
 
+/// A process attached to a new console, its ctrl-handler thread at its
+/// entry (stack at 0x6ad0_ff38, the thread's end 0x7000_0010), with
+/// `OTW_CtrlRoutine` at 0x7000_0400.
+fn ctrl_thread_at_entry(wide: bool) -> (ApiContext, crate::win32::own_code::testing::Noting, u32) {
+    let mut ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = wide;
+    ctx.builtin = std::rc::Rc::new([("OTW_CtrlRoutine".to_string(), 0x7000_0400)].into_iter().collect());
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, wide));
+    ctx.shared.borrow_mut().pid = pid;
+    with(|s| {
+        let id = s.create("own-code");
+        s.attach(pid, id);
+    });
+    let mut memory = crate::win32::own_code::testing::Noting::new(wide);
+    memory.at_entry(0x6ad0_ff38, 0x7000_0010);
+    (ctx, memory, pid)
+}
+
+fn ctrl_routine_call(ctx: &ApiContext, memory: &mut crate::win32::own_code::testing::Noting, event: u64) -> ApiOutcome {
+    super::call(ctx, memory, "OTW_CtrlRoutine", &[event]).unwrap()
+}
+
+#[test]
+fn the_ctrl_thread_goes_on_in_each_handler_as_its_own_code() {
+    // #245: the handlers were called from inside OTW_CtrlRoutine, a call
+    // into the program from OTW's code, where the thread cannot come off
+    // the CPU: a handler that waited for the main thread (below it on the
+    // host stack, letting it run) waited for good. The thread goes on in
+    // each handler instead, which returns into OTW_CtrlRoutine for the
+    // next one.
+    let (ctx, mut memory, pid) = ctrl_thread_at_entry(true);
+    for handler in [0x40_1000u64, 0x40_2000] {
+        assert_eq!(super::call(&ctx, &mut memory, "SetConsoleCtrlHandler", &[handler, 1]).unwrap().value, 1);
+    }
+    let outcome = ctrl_routine_call(&ctx, &mut memory, u64::from(CTRL_C_EVENT));
+    assert_eq!(outcome.exit_code, None);
+    let full = memory.resumed_full.clone().expect("goes on in the last handler set");
+    assert_eq!((full.rip, full.gpr[1]), (0x40_2000, u64::from(CTRL_C_EVENT)));
+    assert_eq!(memory.read_u64(full.gpr[4] as u32), Some(0x7000_0400), "returns into OTW_CtrlRoutine");
+    // FALSE: on to the next one, the event still in RCX.
+    memory.returned(0);
+    ctrl_routine_call(&ctx, &mut memory, 0xdead);
+    let full = memory.resumed_full.clone().unwrap();
+    assert_eq!((full.rip, full.gpr[1]), (0x40_1000, u64::from(CTRL_C_EVENT)));
+    // TRUE: handled, the thread ends where it started.
+    memory.returned(1);
+    let outcome = ctrl_routine_call(&ctx, &mut memory, 0xdead);
+    assert_eq!(outcome.exit_code, None);
+    let full = memory.resumed_full.clone().unwrap();
+    assert_eq!((full.rip, full.gpr[0], full.gpr[4]), (0x7000_0010, 0, 0x6ad0_ff40));
+    assert!(memory.calls.is_empty(), "no call into the program from OTW's code: {:x?}", memory.calls);
+    assert_eq!(crate::win32::own_code::running(&ctx, memory.thread), None);
+    process_ended(pid);
+}
+
+#[test]
+fn a_32_bit_ctrl_thread_finds_the_event_on_the_stack_and_ends_the_process_when_nothing_takes_it() {
+    let (ctx, mut memory, pid) = ctrl_thread_at_entry(false);
+    assert_eq!(super::call(&ctx, &mut memory, "SetConsoleCtrlHandler", &[0x40_1000, 1]).unwrap().value, 1);
+    ctrl_routine_call(&ctx, &mut memory, u64::from(CTRL_BREAK_EVENT));
+    let resume = memory.resumed.expect("goes on in the handler");
+    assert_eq!(resume.eip, 0x40_1000);
+    assert_eq!(memory.read_u32(resume.esp), Some(0x7000_0400));
+    assert_eq!(memory.read_u32(resume.esp + 4), Some(CTRL_BREAK_EVENT));
+    // FALSE, and no other handler: the process ends.
+    memory.returned(0);
+    let outcome = ctrl_routine_call(&ctx, &mut memory, 0);
+    assert_eq!(outcome.exit_code, Some(STATUS_CONTROL_C_EXIT));
+    assert!(memory.calls.is_empty());
+    assert_eq!(crate::win32::own_code::running(&ctx, memory.thread), None);
+    process_ended(pid);
+}
+
+#[test]
+fn the_c_librarys_signal_handler_comes_after_the_handlers_and_takes_the_event() {
+    let (ctx, mut memory, pid) = ctrl_thread_at_entry(true);
+    assert_eq!(super::call(&ctx, &mut memory, "SetConsoleCtrlHandler", &[0x40_1000, 1]).unwrap().value, 1);
+    crate::win32::ucrt::call(&ctx, &mut memory, "signal", &[2, 0x40_5000]).unwrap();
+    ctrl_routine_call(&ctx, &mut memory, u64::from(CTRL_C_EVENT));
+    memory.returned(0);
+    ctrl_routine_call(&ctx, &mut memory, 0);
+    let full = memory.resumed_full.clone().unwrap();
+    assert_eq!((full.rip, full.gpr[1]), (0x40_5000, 2), "signal(SIGINT, handler)");
+    // Whatever it returns, the event is handled.
+    memory.returned(0);
+    let outcome = ctrl_routine_call(&ctx, &mut memory, 0);
+    assert_eq!(outcome.exit_code, None);
+    assert_eq!(memory.resumed_full.clone().unwrap().rip, 0x7000_0010);
+    assert!(memory.calls.is_empty());
+    process_ended(pid);
+}
+
+#[test]
+fn the_ctrl_thread_calls_the_handlers_itself_where_the_runner_cannot_say_where_it_is() {
+    let (ctx, mut memory, pid) = ctrl_thread_at_entry(true);
+    memory.full = None;
+    assert_eq!(super::call(&ctx, &mut memory, "SetConsoleCtrlHandler", &[0x40_1000, 1]).unwrap().value, 1);
+    let outcome = ctrl_routine_call(&ctx, &mut memory, u64::from(CTRL_C_EVENT));
+    assert_eq!(memory.calls, vec![(0x40_1000, vec![u64::from(CTRL_C_EVENT)])]);
+    assert_eq!(outcome.exit_code, Some(STATUS_CONTROL_C_EXIT), "it returned FALSE");
+    process_ended(pid);
+}
+

@@ -18,6 +18,14 @@ Mode is selected by the last non-whitespace character of GetCommandLineA():
   '3':           calls SetConsoleCtrlHandler(NULL, TRUE) to ignore Ctrl+C,
                  writes "READY\\n", and spins in `jmp $` (Ctrl+C must be
                  ignored; Ctrl+Break must terminate with 0xC000013A).
+  '4':           registers a handler H4 that sets order=1 and then waits
+                 (WaitForSingleObject, INFINITE) for an event the main
+                 thread sets once it sees order=1; main writes "READY\\n"
+                 and polls with Sleep(1), so the event arrives inside one of
+                 its calls. H4 checks the event was really set (main sets
+                 signalled=1 first: exit code 43 if not), sets done=1 and
+                 returns TRUE; main exits with 0. The handler waits for the thread it interrupted: it
+                 must come off the CPU in its wait (#245).
 
 No cross-compiler is required: machine code, PE headers, and imports are
 emitted directly.
@@ -41,6 +49,8 @@ CODE_OFF = 0x000
 H2_OFF = 0x180
 H1_OFF = 0x2A0
 HFALSE_OFF = 0x3C0
+MODE4_OFF = 0x700
+H4_OFF = 0x800
 
 DATA_OFF = 0x480
 MAIN_TID_OFF = DATA_OFF + 0x00
@@ -52,6 +62,8 @@ ERR_OFF = DATA_OFF + 0x14
 WRITTEN_OFF = DATA_OFF + 0x18
 READY_MSG_OFF = DATA_OFF + 0x20
 RAN_MSG_OFF = DATA_OFF + 0x28
+EVENT_OFF = DATA_OFF + 0x30
+SIGNALLED_OFF = DATA_OFF + 0x34
 
 IMPORT_DESC_OFF = 0x500
 INT_OFF = 0x530
@@ -67,6 +79,10 @@ IMPORT_NAMES = [
     "GetCurrentProcessId",
     "SetConsoleCtrlHandler",
     "ExitProcess",
+    "CreateEventA",
+    "SetEvent",
+    "WaitForSingleObject",
+    "Sleep",
 ]
 
 JE = 0x84
@@ -156,6 +172,8 @@ def build_main() -> bytes:
     a.jcc(JE, "mode2")
     a.emit(b"\x80\xfb\x33")  # cmp bl, '3'
     a.jcc(JE, "mode3")
+    a.emit(b"\x80\xfb\x34")  # cmp bl, '4'
+    a.jcc(JE, "mode4")
 
     # Mode '0': ready + infinite spin with zero API calls.
     emit_write_stdout(a, va(READY_MSG_OFF), 6)
@@ -191,6 +209,65 @@ def build_main() -> bytes:
     a.label("spin3")
     a.jmp("spin3")
 
+    # Mode '4': in its own block (build_mode4).
+    a.label("mode4")
+    a.emit(b"\xb8" + u32(va(MODE4_OFF)) + b"\xff\xe0")  # mov eax, mode4; jmp eax
+
+    return a.done()
+
+
+def build_mode4() -> bytes:
+    a = Asm()
+    # event = CreateEventA(NULL, TRUE, FALSE, NULL)
+    a.emit(b"\x6a\x00\x6a\x00\x6a\x01\x6a\x00")
+    a.call_import("CreateEventA")
+    a.emit(b"\xa3" + u32(va(EVENT_OFF)))  # mov [event], eax
+    a.emit(b"\x6a\x01\x68" + u32(va(H4_OFF)))  # push TRUE; push H4
+    a.call_import("SetConsoleCtrlHandler")
+    emit_write_stdout(a, va(READY_MSG_OFF), 6)
+    # Until the handler runs: Sleep(1) (the event comes in such a call).
+    a.label("wait_order")
+    a.emit(b"\x6a\x01")
+    a.call_import("Sleep")
+    a.emit(b"\x83\x3d" + u32(va(ORDER_OFF)) + b"\x00")  # cmp dword ptr [order], 0
+    a.jcc(JE, "wait_order")
+    # The handler waits for this.
+    a.emit(b"\xc7\x05" + u32(va(SIGNALLED_OFF)) + u32(1))  # mov dword ptr [signalled], 1
+    a.emit(b"\xff\x35" + u32(va(EVENT_OFF)))  # push dword ptr [event]
+    a.call_import("SetEvent")
+    a.label("wait_done")
+    a.emit(b"\x6a\x01")
+    a.call_import("Sleep")
+    a.emit(b"\x83\x3d" + u32(va(DONE_OFF)) + b"\x00")  # cmp dword ptr [done], 0
+    a.jcc(JE, "wait_done")
+    a.emit(b"\xff\x35" + u32(va(ERR_OFF)))  # push dword ptr [err]
+    a.call_import("ExitProcess")
+    return a.done()
+
+
+def build_h4() -> bytes:
+    a = Asm()
+    a.call_import("GetCurrentThreadId")
+    a.emit(b"\x3b\x05" + u32(va(MAIN_TID_OFF)))  # cmp eax, [main_tid]
+    a.jcc(JE, "fail_same_tid")
+    a.emit(b"\xc7\x05" + u32(va(ORDER_OFF)) + u32(1))  # mov dword ptr [order], 1
+    # WaitForSingleObject(event, INFINITE): set by the main thread.
+    a.emit(b"\x6a\xff\xff\x35" + u32(va(EVENT_OFF)))  # push -1; push dword ptr [event]
+    a.call_import("WaitForSingleObject")
+    a.emit(b"\x85\xc0")  # test eax, eax (WAIT_OBJECT_0)
+    a.jcc(JNE, "fail_wait")
+    # Really set: a wait that "succeeded" because nothing else could run
+    # (the main thread under this one) ends before it.
+    a.emit(b"\x83\x3d" + u32(va(SIGNALLED_OFF)) + b"\x00")  # cmp dword ptr [signalled], 0
+    a.jcc(JE, "fail_early")
+    a.emit(b"\xc7\x05" + u32(va(DONE_OFF)) + u32(1))  # mov dword ptr [done], 1
+    a.emit(b"\xb8" + u32(1) + b"\xc2\x04\x00")  # mov eax, 1 (TRUE); ret 4
+    for name, code in (("fail_same_tid", 41), ("fail_wait", 42), ("fail_early", 43)):
+        a.label(name)
+        a.emit(b"\xc7\x05" + u32(va(ERR_OFF)) + u32(code))
+        a.emit(b"\xc7\x05" + u32(va(ORDER_OFF)) + u32(1))
+        a.emit(b"\xc7\x05" + u32(va(DONE_OFF)) + u32(1))
+        a.emit(b"\xb8" + u32(1) + b"\xc2\x04\x00")
     return a.done()
 
 
@@ -285,15 +362,22 @@ def build_section() -> bytes:
     h2 = build_h2()
     h1 = build_h1()
     hfalse = build_hfalse()
+    mode4 = build_mode4()
+    h4 = build_h4()
     assert len(main) <= H2_OFF - CODE_OFF, len(main)
     assert len(h2) <= H1_OFF - H2_OFF, len(h2)
     assert len(h1) <= HFALSE_OFF - H1_OFF, len(h1)
     assert len(hfalse) <= DATA_OFF - HFALSE_OFF, len(hfalse)
+    assert IAT_OFF + 4 * len(IMPORT_NAMES) + 4 <= MODE4_OFF
+    assert len(mode4) <= H4_OFF - MODE4_OFF, len(mode4)
+    assert H4_OFF + len(h4) <= SECTION_RAW_SIZE, len(h4)
 
     section[CODE_OFF : CODE_OFF + len(main)] = main
     section[H2_OFF : H2_OFF + len(h2)] = h2
     section[H1_OFF : H1_OFF + len(h1)] = h1
     section[HFALSE_OFF : HFALSE_OFF + len(hfalse)] = hfalse
+    section[MODE4_OFF : MODE4_OFF + len(mode4)] = mode4
+    section[H4_OFF : H4_OFF + len(h4)] = h4
 
     section[READY_MSG_OFF : READY_MSG_OFF + 6] = b"READY\n"
     section[RAN_MSG_OFF : RAN_MSG_OFF + 4] = b"RAN\n"

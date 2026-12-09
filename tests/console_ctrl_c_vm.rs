@@ -1,6 +1,7 @@
 //! Ctrl+C and Ctrl+Break interrupt a console guest stuck in a pure CPU busy
 //! loop (including a child process awaited by CMD.EXE) and run registered
-//! console control handlers last-to-first on a separate guest thread (#48).
+//! console control handlers last-to-first on a separate guest thread (#48),
+//! where a handler may wait for the thread it interrupted (#245).
 
 use std::{
     cell::RefCell,
@@ -125,6 +126,21 @@ fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
         .recv_timeout(Duration::from_secs(2))
         .expect("Ctrl+Break must interrupt guest even when Ctrl+C is ignored");
     assert_eq!(code3, STATUS_CONTROL_C_EXIT);
+
+    // 4b. A handler that waits for the thread it interrupted (#245): it
+    //     sets a flag and waits for an event the main thread sets when it
+    //     sees the flag. The event arrives inside the main thread's Sleep,
+    //     so the handler's thread runs nested in that call; made from
+    //     inside OTW's code, the handler could not come off the CPU in its
+    //     wait, which then "succeeded" at once with the event never set
+    //     (the program's code 43).
+    let (con5, rx5) = spawn_console_vm(b"C:\\OTW\\CTRLC.EXE", b"CTRLC.EXE 4");
+    wait_for_ready(con5);
+    console::raise(con5, CTRL_C_EVENT);
+    let code5 = rx5
+        .recv_timeout(Duration::from_secs(10))
+        .expect("a handler waiting for the main thread must not hang both");
+    assert_eq!(code5, 0, "handler check failure code: {code5}");
 
     // 5. CMD.EXE waiting on a spinning child: Ctrl+C terminates the child with 0xC000013A
     //    (-1073741510) while CMD.EXE survives and runs the next command.

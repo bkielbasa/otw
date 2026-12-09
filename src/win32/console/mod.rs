@@ -752,58 +752,125 @@ pub fn read_std(ctx: &ApiContext, len: usize) -> Option<Vec<u8>> {
 
 const CTRL_ROUTINE_FALLBACK_VA: u32 = 0x6F00_0C00;
 
-/// Run one ctrl event's handler chain on the `OTW_CtrlRoutine` thread (or
-/// inline when no CPU backend exists): last registered handler first until
-/// one returns `TRUE`, then UCRT's signal handler, then default exit with
-/// `STATUS_CONTROL_C_EXIT`.
-fn ctrl_routine<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event: u32) -> Option<u32> {
+/// What a ctrl event's handler chain does next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CtrlStep {
+    /// Call `function(argument)`; `called` is the chain's state after it.
+    Call { function: u64, argument: u32, called: u64 },
+    /// The event is handled: the thread ends.
+    Handled,
+    /// Nothing took it: the process ends with this code.
+    Exit(u32),
+}
+
+/// `called` once the C library's signal handler was called.
+const CALLED_SIGNAL: u64 = u64::MAX;
+
+/// The next step of one ctrl event's handler chain: last registered
+/// handler first until one returns `TRUE`, then UCRT's signal handler,
+/// then default exit with `STATUS_CONTROL_C_EXIT`. `called`: how many
+/// handlers were called so far (`CALLED_SIGNAL`: the signal handler was);
+/// `returned`: what the last one returned (None: none called yet).
+fn ctrl_step(ctx: &ApiContext, event: u32, called: u64, returned: Option<u64>) -> CtrlStep {
     let me = pid(ctx);
-    let (handlers, ignore_ctrl_c, internal) = with(|s| {
+    let Some((handlers, ignore_ctrl_c, internal)) = with(|s| {
         let p = s.processes.get(&me)?;
         Some((p.handlers.clone(), p.ignore_ctrl_c, p.internal))
-    })?;
-    if internal || (event == CTRL_C_EVENT && ignore_ctrl_c) {
-        return None;
+    }) else {
+        return CtrlStep::Handled;
+    };
+    if internal || (event == CTRL_C_EVENT && ignore_ctrl_c) || called == CALLED_SIGNAL {
+        return CtrlStep::Handled;
     }
-    let mut handled = false;
-    for &handler in handlers.iter().rev() {
+    if returned.is_some_and(|value| value as u32 != 0) {
+        return CtrlStep::Handled;
+    }
+    // The last registered first.
+    let next = handlers.len().checked_sub(called as usize + 1).and_then(|i| handlers.get(i));
+    if let Some(&function) = next {
         if trace() {
-            eprintln!(
-                "[console] process {me:#x} thread {}: ctrl event {event} to handler {handler:#x}",
-                memory.current_thread()
-            );
+            eprintln!("[console] process {me:#x}: ctrl event {event} to handler {function:#x}");
         }
-        let ret = memory.call_guest_wide(handler as u32, &[event as u64]);
-        if memory.stopping() {
-            return None;
-        }
-        if ret.unwrap_or(0) as u32 != 0 {
-            handled = true;
-            break;
-        }
+        return CtrlStep::Call { function, argument: event, called: called + 1 };
     }
-    if !handled && event <= CTRL_BREAK_EVENT {
+    if event <= CTRL_BREAK_EVENT {
         // The C library's handler (`signal(SIGINT, ...)`; SIGBREAK for
         // Ctrl+Break), as its own console handler would call it.
         let number = if event == CTRL_C_EVENT { 2 } else { 21 };
         if let Some(handler) = crate::win32::ucrt::runtime::take_signal_handler(ctx, number) {
-            if handler != 1 {
-                memory.call_guest_wide(handler as u32, &[number as u64]);
+            if handler == 1 {
+                return CtrlStep::Handled; // SIG_IGN
+            }
+            return CtrlStep::Call { function: handler, argument: number, called: CALLED_SIGNAL };
+        }
+    }
+    if trace() {
+        eprintln!("[console] process {me:#x} ends on ctrl event {event}");
+    }
+    crate::win32::registry::flush();
+    CtrlStep::Exit(STATUS_CONTROL_C_EXIT)
+}
+
+/// Run one ctrl event's handler chain from here, each handler called into
+/// from OTW's code: where the runner cannot say where the thread is, or no
+/// thread could be made for it; from the step after `called` handlers
+/// (the last of them returned `returned`). Returns the code the process ends with, if
+/// nothing took the event.
+fn ctrl_routine<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event: u32, mut called: u64, mut returned: Option<u64>) -> Option<u32> {
+    loop {
+        match ctrl_step(ctx, event, called, returned) {
+            CtrlStep::Call { function, argument, called: next } => {
+                returned = Some(memory.call_guest_wide(function as u32, &[u64::from(argument)]).unwrap_or(0));
                 if memory.stopping() {
                     return None;
                 }
+                called = next;
             }
-            handled = true;
+            CtrlStep::Handled => return None,
+            CtrlStep::Exit(code) => return Some(code),
         }
     }
-    if !handled {
-        if trace() {
-            eprintln!("[console] process {me:#x} ends on ctrl event {event}");
+}
+
+/// The `OTW_CtrlRoutine` thread, at its start (`event`) and each time a
+/// handler returns into it: it goes on in the next handler as its own
+/// code, with nothing of OTW's under it, so that a handler that waits for
+/// the main thread (which may be below it on the host stack, letting it
+/// run) comes off the CPU (#245). Returns the code the process ends with,
+/// if nothing took the event.
+fn ctrl_thread<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event: u32) -> Option<u32> {
+    use crate::win32::own_code;
+    let thread = memory.current_thread();
+    let (start, event, called, returned) = match own_code::running(ctx, thread) {
+        Some(running) => (running.start, running.state[0] as u32, running.state[1], Some(own_code::returned(memory))),
+        None => match own_code::start(memory) {
+            Some(start) => (start, event, 0, None),
+            None => return ctrl_routine(ctx, memory, event, 0, None),
+        },
+    };
+    match ctrl_step(ctx, event, called, returned) {
+        CtrlStep::Call { function, argument, called: next } => {
+            let back = match ctx.builtin_proc("OTW_CtrlRoutine") {
+                0 => CTRL_ROUTINE_FALLBACK_VA,
+                va => va,
+            };
+            own_code::keep(ctx, thread, own_code::Running { start, state: [u64::from(event), next] });
+            if !own_code::enter(memory, start, function, &[u64::from(argument)], u64::from(back)) {
+                own_code::forget(ctx, thread);
+                return ctrl_routine(ctx, memory, event, called, returned);
+            }
+            None
         }
-        crate::win32::registry::flush();
-        return Some(STATUS_CONTROL_C_EXIT);
+        CtrlStep::Handled => {
+            own_code::forget(ctx, thread);
+            own_code::finish(memory, start, 0);
+            None
+        }
+        CtrlStep::Exit(code) => {
+            own_code::forget(ctx, thread);
+            Some(code)
+        }
     }
-    None
 }
 
 /// Service any ctrl events waiting for this process by spawning a fresh
@@ -843,7 +910,7 @@ pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Option
                 }
             }
             None => {
-                if let Some(code) = ctrl_routine(ctx, memory, event) {
+                if let Some(code) = ctrl_routine(ctx, memory, event, 0, None) {
                     return Some(code);
                 }
             }
@@ -1659,7 +1726,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             raise_for(console, p(0), (p(1) != 0).then_some(p(1)));
             ok(1)
         }
-        "OTW_CtrlRoutine" => match ctrl_routine(ctx, memory, p(0)) {
+        "OTW_CtrlRoutine" => match ctrl_thread(ctx, memory, p(0)) {
             Some(code) => {
                 with(|s| {
                     if let Some(process) = s.processes.get_mut(&me) {
