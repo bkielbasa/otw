@@ -134,9 +134,60 @@ fn tell(notices: &mut Vec<Notice>, callbacks: &mut HashMap<u32, Callbacks>, devi
     notices.extend(notice(device, handle, message, parameter));
 }
 
-/// A device's callback thread (`OTW_WaveCallbacks(token)`, its start):
-/// call what is queued, then wait a little, until the device closes.
+/// A device's callback thread (`OTW_WaveCallbacks(token)`, its start, and
+/// where each callback returns): it goes on in the next queued callback as
+/// its own code, returning here, or waits a little, until the device
+/// closes. Nothing of OTW's is under a callback, so one that waits (for a
+/// lock another thread holds, say) comes off the CPU, even when that thread
+/// is below it on the host stack (#245).
 pub fn callback_thread<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, token: u32) -> u32 {
+    use crate::win32::own_code;
+    let thread = memory.current_thread();
+    let (start, token) = match own_code::running(ctx, thread) {
+        Some(running) => (running.start, running.state[0] as u32),
+        None => match own_code::start(memory) {
+            Some(start) => (start, token),
+            None => return callback_loop(ctx, memory, token),
+        },
+    };
+    own_code::keep(ctx, thread, own_code::Running { start, state: [u64::from(token), 0] });
+    let back = u64::from(ctx.builtin_proc("OTW_WaveCallbacks"));
+    loop {
+        super::poll(ctx, memory);
+        let next = {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.audio.callbacks.get_mut(&token).map(|thread| (thread.function, thread.queue.pop_front(), thread.open))
+        };
+        let Some((function, call, open)) = next else {
+            own_code::forget(ctx, thread);
+            own_code::finish(memory, start, 0);
+            return 0;
+        };
+        if let Some(args) = call {
+            if back != 0 && own_code::enter(memory, start, function, &args, back) {
+                return 0;
+            }
+            let _ = memory.call_guest_wide(function as u32, &args);
+            continue;
+        }
+        if !open {
+            ctx.shared.borrow_mut().audio.callbacks.remove(&token);
+            own_code::forget(ctx, thread);
+            own_code::finish(memory, start, 0);
+            return 0;
+        }
+        // Off the CPU (this call is made again when the thread next runs),
+        // or a short sleep while the program's other threads run.
+        if memory.suspend_thread() {
+            return 0;
+        }
+        let _ = super::api(ctx, memory, "KERNEL32.dll", "Sleep", &[2]);
+    }
+}
+
+/// The same, each callback called into from here: where the runner cannot
+/// say where the thread is.
+fn callback_loop<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, token: u32) -> u32 {
     loop {
         super::poll(ctx, memory);
         let (function, calls, open) = {
@@ -1071,6 +1122,83 @@ mod tests {
             assert_eq!(call(&ctx, &mut memory, "waveOutClose", &[device as u64]), 0);
             assert!(ctx.shared.borrow().audio.wave_outs.is_empty());
         }
+    }
+
+    #[test]
+    fn the_callback_thread_goes_on_in_each_callback_as_its_own_code() {
+        // #245: the callbacks were called from inside OTW_WaveCallbacks, a
+        // call into the program from OTW's code, where the thread cannot
+        // come off the CPU (a callback that took a lock another thread
+        // held, below it on the host stack, waited for good). The thread
+        // goes on in each callback instead, returning into
+        // OTW_WaveCallbacks, which goes on in the next or waits.
+        use crate::win32::own_code::testing::Noting;
+        let _mixer = mixer_lock();
+        for wide in [true, false] {
+            let mut ctx = ApiContext::default();
+            ctx.builtin = std::rc::Rc::new([("OTW_WaveCallbacks".to_string(), 0x7000_0400)].into_iter().collect());
+            let mut memory = Noting::new(wide);
+            format(&mut memory.memory, 48_000, 1);
+            let flags = u64::from(CALLBACK_FUNCTION);
+            assert_eq!(super::super::call(&ctx, &mut memory, "WINMM.dll", "waveOutOpen", &[0x900, WAVE_MAPPER as u64, 0x1000, 0x40_1000, 0x77, flags]).unwrap().value, 0);
+            let device = memory.read_u32(0x900).unwrap();
+            assert_eq!(memory.threads, vec![(0x7000_0400, device)]);
+            let thread = |memory: &mut Noting, token: u64| super::super::call(&ctx, memory, "KERNEL32.dll", "OTW_WaveCallbacks", &[token]).unwrap();
+            // Where the new thread enters the callback: (handle, WOM_OPEN,
+            // instance, 0, 0), returning into OTW_WaveCallbacks.
+            memory.at_entry(0x6ad0_ff38, 0x7000_0010);
+            thread(&mut memory, u64::from(device));
+            let (function, args, back) = if wide {
+                let full = memory.resumed_full.clone().expect("goes on in the callback");
+                let back = memory.read_u64(full.gpr[4] as u32).unwrap();
+                (full.rip, vec![full.gpr[1], full.gpr[2], full.gpr[8], full.gpr[9]], back)
+            } else {
+                let resume = memory.resumed.expect("goes on in the callback");
+                let args = (0..4).map(|i| u64::from(memory.read_u32(resume.esp + 4 + 4 * i).unwrap())).collect();
+                (u64::from(resume.eip), args, u64::from(memory.read_u32(resume.esp).unwrap()))
+            };
+            assert_eq!((function, back), (0x40_1000, 0x7000_0400));
+            assert_eq!(args, vec![u64::from(device), u64::from(WOM_OPEN), 0x77, 0]);
+            // Back with nothing queued: off the CPU, to look again.
+            memory.returned(0);
+            memory.suspends = true;
+            thread(&mut memory, 0xdead);
+            assert!(memory.suspended && memory.resumed.is_none() && memory.resumed_full.is_none());
+            // Closed: WOM_CLOSE, then the thread ends where it started.
+            assert_eq!(super::super::call(&ctx, &mut memory, "WINMM.dll", "waveOutClose", &[u64::from(device)]).unwrap().value, 0);
+            thread(&mut memory, 0xdead);
+            let message = if wide {
+                memory.resumed_full.as_ref().unwrap().gpr[2]
+            } else {
+                let esp = memory.resumed.unwrap().esp;
+                u64::from(memory.read_u32(esp + 8).unwrap())
+            };
+            assert_eq!(message, u64::from(WOM_CLOSE));
+            memory.returned(0);
+            thread(&mut memory, 0xdead);
+            let end = if wide { memory.resumed_full.as_ref().unwrap().rip } else { u64::from(memory.resumed.unwrap().eip) };
+            assert_eq!(end, 0x7000_0010);
+            assert!(memory.calls.is_empty(), "no call into the program from OTW's code: {:x?}", memory.calls);
+            assert!(ctx.shared.borrow().audio.callbacks.is_empty());
+            assert_eq!(crate::win32::own_code::running(&ctx, memory.thread), None);
+        }
+    }
+
+    #[test]
+    fn the_callback_thread_calls_the_callbacks_itself_where_the_runner_cannot_say_where_it_is() {
+        use crate::win32::own_code::testing::Noting;
+        let _mixer = mixer_lock();
+        let mut ctx = ApiContext::default();
+        ctx.builtin = std::rc::Rc::new([("OTW_WaveCallbacks".to_string(), 0x7000_0400)].into_iter().collect());
+        let mut memory = Noting::new(true);
+        format(&mut memory.memory, 48_000, 1);
+        let flags = u64::from(CALLBACK_FUNCTION);
+        assert_eq!(super::super::call(&ctx, &mut memory, "WINMM.dll", "waveOutOpen", &[0x900, WAVE_MAPPER as u64, 0x1000, 0x40_1000, 0x77, flags]).unwrap().value, 0);
+        let device = memory.read_u32(0x900).unwrap();
+        assert_eq!(super::super::call(&ctx, &mut memory, "WINMM.dll", "waveOutClose", &[u64::from(device)]).unwrap().value, 0);
+        super::super::call(&ctx, &mut memory, "KERNEL32.dll", "OTW_WaveCallbacks", &[u64::from(device)]).unwrap();
+        let messages: Vec<u64> = memory.calls.iter().map(|(_, args)| args[1]).collect();
+        assert_eq!(messages, vec![u64::from(WOM_OPEN), u64::from(WOM_CLOSE)]);
     }
 
     #[test]
