@@ -852,7 +852,7 @@ impl Runner {
         &self,
         thunk: u64,
         teb: u64,
-        args: &[u64; 4],
+        args: &[u64],
         stack_ret_sp: Option<u64>,
     ) -> Option<(u64, u64)> {
         let mut out_val = 0;
@@ -868,7 +868,7 @@ impl Runner {
         &self,
         thunk: u64,
         teb: u64,
-        args: &[u64; 4],
+        args: &[u64],
         stack_ret_sp: Option<u64>,
         out_val: &mut u64,
         ret_addr: &mut u64,
@@ -905,6 +905,24 @@ impl Runner {
                 addr
             }
             None => 0,
+        };
+        // A call taking more than the registers hold (MultiByteToWideChar's
+        // six): on x64 the rest are on the stack above the return address
+        // and the four slots of home space.
+        let mut all = [0u64; 8];
+        let wanted = otw_vm::win32::lockless::arg_count(name);
+        let args = if wanted <= args.len() {
+            args
+        } else {
+            let Some(sp) = stack_ret_sp else { return Lockless::NotHandled };
+            let Some(bytes) = otw_vm::win32::lockless::Memory::read(&mut memory, sp + 0x28, (wanted - 4) * 8) else {
+                return Lockless::OffStack;
+            };
+            all[..4].copy_from_slice(&args[..4]);
+            for (slot, word) in all[4..wanted].iter_mut().zip(bytes.chunks_exact(8)) {
+                *slot = u64::from_le_bytes(word.try_into().unwrap());
+            }
+            &all[..wanted]
         };
         let value = if name.starts_with("WakeByAddress") {
             // (Threads that come off the CPU to wait, without tasks of

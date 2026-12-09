@@ -3579,8 +3579,16 @@ mod kernel32_base {
                 // No string, or a length of 0, is an error, not an empty
                 // string: cubeb converts the device ID it was given (none
                 // for the default device) and takes 0 to mean none.
+                // (A 64-bit program's calls of it with plain UTF-8 that
+                // fits are answered without the lock, `lockless`, #256:
+                // the same conversion, `unicode::utf8_to_wide`.)
+                let utf8 = args[0] == crate::win32::unicode::CP_UTF8;
                 if args[2] == 0 || args[3] == 0 {
                     ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+                    ApiOutcome::new(0, count)
+                } else if utf8 && args[1] & !crate::win32::unicode::MB_ERR_INVALID_CHARS != 0 {
+                    // UTF-8 takes no flag but MB_ERR_INVALID_CHARS.
+                    ctx.shared.borrow_mut().last_error = 1004; // ERROR_INVALID_FLAGS
                     ApiOutcome::new(0, count)
                 } else {
                     // An explicit length converts exactly that many bytes (any
@@ -3595,15 +3603,18 @@ mod kernel32_base {
                         source.push(0);
                     }
                     // UTF-8 (CP_UTF8) or the ANSI code page.
-                    let units: Vec<u16> = if args[0] == 65001 {
-                        String::from_utf8_lossy(&source).encode_utf16().collect()
+                    let (units, valid) = if utf8 {
+                        crate::win32::unicode::utf8_to_wide(&source)
                     } else {
-                        crate::win32::unicode::ansi_to_wide(&source)
+                        (crate::win32::unicode::ansi_to_wide(&source), true)
                     };
                     let needed = units.len() as u32;
                     let capacity = args[5];
                     let destination = args[4];
-                    if capacity == 0 {
+                    if !valid && args[1] & crate::win32::unicode::MB_ERR_INVALID_CHARS != 0 {
+                        ctx.shared.borrow_mut().last_error = 1113; // ERROR_NO_UNICODE_TRANSLATION
+                        ApiOutcome::new(0, count)
+                    } else if capacity == 0 {
                         ApiOutcome::new(needed, count)
                     } else if capacity < needed || destination == 0 {
                         ctx.shared.borrow_mut().last_error = 122; // ERROR_INSUFFICIENT_BUFFER
@@ -4278,6 +4289,20 @@ mod tests {
         assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 0, 0x1000, u32::MAX, 0, 0]), 8);
         assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 0, 0x1000, u32::MAX, 0x3000, 8]), 8);
         assert_eq!(super::GuestMemory::read_bytes(&mut memory, 0x3000, 4), Some(vec![b'{', 0, b'0', 0]));
+        // UTF-8 takes no flag but MB_ERR_INVALID_CHARS (#256).
+        const MB_PRECOMPOSED: u32 = 1;
+        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, MB_PRECOMPOSED, 0x1000, u32::MAX, 0, 0]), 0);
+        assert_eq!(error(), 1004, "ERROR_INVALID_FLAGS");
+        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 8, 0x1000, u32::MAX, 0, 0]), 8);
+        // An invalid sequence: U+FFFD, or with MB_ERR_INVALID_CHARS an
+        // error (ERROR_NO_UNICODE_TRANSLATION).
+        let _ = super::GuestMemory::write_bytes(&mut memory, 0x4000, b"a\xC3(b\0");
+        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 0, 0x4000, u32::MAX, 0x5000, 16]), 5);
+        assert_eq!(super::GuestMemory::read_bytes(&mut memory, 0x5000, 4), Some(vec![b'a', 0, 0xFD, 0xFF]));
+        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[CP_UTF8, 8, 0x4000, u32::MAX, 0x5000, 16]), 0);
+        assert_eq!(error(), 1113, "ERROR_NO_UNICODE_TRANSLATION");
+        // The ANSI code page takes its flags (MB_PRECOMPOSED).
+        assert_eq!(call(&mut memory, "MultiByteToWideChar", &[0, MB_PRECOMPOSED, 0x1000, u32::MAX, 0, 0]), 8);
         // WideCharToMultiByte(code page, flags, source, units, destination, bytes, default, used)
         assert_eq!(call(&mut memory, "WideCharToMultiByte", &[CP_UTF8, 0, 0, u32::MAX, 0, 0, 0, 0]), 0);
         assert_eq!(error(), 87);

@@ -60,7 +60,21 @@ const CALLS: &[&str] = &[
     "getenv",
     // A character to stderr when it goes to the kernel's log (#220).
     "fputc",
+    // UTF-8 to UTF-16 in the program's memory, where it is there (#256).
+    "MultiByteToWideChar",
+    // A debug string: nothing to do but print it, if OTW prints them.
+    "OutputDebugStringA",
+    "OutputDebugStringW",
 ];
+
+/// How many arguments a call takes, for those taking more than the four in
+/// registers (x64: the rest on the stack above the home space).
+pub fn arg_count(name: &str) -> usize {
+    match name {
+        "MultiByteToWideChar" => 6,
+        _ => 4,
+    }
+}
 
 /// Of [`CALLS`], those answered with the heap (`heap_call`).
 pub fn heap_function(name: &str) -> bool {
@@ -290,6 +304,111 @@ pub fn system_time_to_filetime(bytes: &[u8]) -> Option<u64> {
 /// The most random bytes one call asks for without the lock.
 const RANDOM_MAX: usize = 4096;
 
+/// The longest string a call without the lock reads (longer ones go the
+/// usual way).
+const STRING_MAX: usize = 1 << 20;
+
+/// A string of `unit`-byte characters at `at`, without its terminator,
+/// read where it is there already (a page at a time: it may end just
+/// before a page that is not there). None: not all there, or longer than
+/// `max` bytes.
+fn read_string_present(memory: &mut dyn Memory, at: u64, unit: usize, max: usize) -> Option<Vec<u8>> {
+    let mut text = Vec::new();
+    let mut at = at;
+    loop {
+        let chunk = memory.read_present(at, (0x1000 - (at & 0xFFF)) as usize)?;
+        // (A character across a page's end: the usual way.)
+        if chunk.len() % unit != 0 {
+            return None;
+        }
+        match chunk.chunks_exact(unit).position(|c| c.iter().all(|&b| b == 0)) {
+            Some(end) => {
+                text.extend_from_slice(&chunk[..end * unit]);
+                return (text.len() <= max).then_some(text);
+            }
+            None => {
+                text.extend_from_slice(&chunk);
+                if text.len() > max {
+                    return None;
+                }
+                at += chunk.len() as u64;
+            }
+        }
+    }
+}
+
+/// `MultiByteToWideChar(code page, flags, source, bytes, destination,
+/// units)` of UTF-8 (VLC converts every path and name it hands Windows:
+/// ~4,300 calls in 5 seconds of video, each ~6 us of vlc.exe's lock, #256),
+/// reading and writing the program's memory where it is there already.
+/// Only what succeeds is answered here, the same way as with the lock
+/// (`unicode::utf8_to_wide`); every failure sets the thread's last error,
+/// and goes the usual way, as do another code page (the ANSI one is the
+/// process's), a flag UTF-8 does not take, no string or a length of 0, an
+/// invalid sequence with MB_ERR_INVALID_CHARS, a buffer too small or none,
+/// a negative buffer size, and memory not there yet.
+fn multi_byte_to_wide_char(args: &[u64], memory: &mut dyn Memory) -> Option<u64> {
+    use crate::win32::unicode::{CP_UTF8, MB_ERR_INVALID_CHARS};
+    let arg = |i: usize| args.get(i).copied();
+    let (code_page, flags, source) = (arg(0)? as u32, arg(1)? as u32, arg(2)?);
+    let (length, destination, capacity) = (arg(3)? as u32 as i32, arg(4)?, arg(5)? as u32 as i32);
+    if code_page != CP_UTF8 || flags & !MB_ERR_INVALID_CHARS != 0 || source == 0 || length == 0 || capacity < 0 {
+        return None;
+    }
+    if capacity > 0 && (destination == 0 || destination == source) {
+        return None;
+    }
+    // -1 (any negative length, as with the lock): through the terminator.
+    let bytes = if length < 0 {
+        let mut text = read_string_present(memory, source, 1, STRING_MAX)?;
+        text.push(0);
+        text
+    } else {
+        if length as usize > STRING_MAX {
+            return None;
+        }
+        memory.read_present(source, length as usize)?
+    };
+    let (units, valid) = crate::win32::unicode::utf8_to_wide(&bytes);
+    if !valid && flags & MB_ERR_INVALID_CHARS != 0 {
+        return None;
+    }
+    if capacity == 0 {
+        return Some(units.len() as u64);
+    }
+    if (capacity as usize) < units.len() {
+        return None;
+    }
+    let wide: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+    memory.write_present(destination, &wide)?;
+    Some(units.len() as u64)
+}
+
+/// `OutputDebugStringA`/`W(text)`: with no debugger (OTW has none), the
+/// string goes nowhere, unless OTW prints debug strings
+/// (OTW_DEBUG_STRINGS): then to the log, as the call with the lock prints
+/// it (`[debug] ` and the ANSI text; a W string in the ANSI code page).
+/// VLC: ~2,000 calls in 5 s, each ~12 us of vlc.exe's lock (#256).
+fn output_debug_string(name: &str, args: &[u64], memory: &mut dyn Memory) -> Option<u64> {
+    if std::env::var_os("OTW_DEBUG_STRINGS").is_none() {
+        return Some(0);
+    }
+    let at = *args.first()?;
+    // (Below 64 KiB the W call hands the A one the pointer as it is.)
+    if at < 0x1_0000 {
+        return None;
+    }
+    let text = if name == "OutputDebugStringW" {
+        let bytes = read_string_present(memory, at, 2, 2 * 32_767)?;
+        let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        crate::win32::unicode::wide_to_ansi(&units)
+    } else {
+        read_string_present(memory, at, 1, STRING_MAX)?
+    };
+    eprint!("[debug] {}", String::from_utf8_lossy(&text));
+    Some(0)
+}
+
 /// Answer `name(args)` (a 64-bit program's call: the value for RAX), or
 /// None: the call goes the usual way, with the lock (nothing was done).
 pub fn call(name: &str, args: &[u64], memory: &mut dyn Memory) -> Option<u64> {
@@ -313,6 +432,8 @@ pub fn call(name: &str, args: &[u64], memory: &mut dyn Memory) -> Option<u64> {
             memory.write(arg(1)?, &value.to_le_bytes())?;
             Some(1)
         }
+        "MultiByteToWideChar" => multi_byte_to_wide_char(args, memory),
+        "OutputDebugStringA" | "OutputDebugStringW" => output_debug_string(name, args, memory),
         "ProcessPrng" => {
             let (buffer, length) = (arg(0)?, arg(1)? as usize);
             if length > RANDOM_MAX {
@@ -439,6 +560,118 @@ mod tests {
         // stderr is a file now (SetStdHandle above): not noted.
         ucrt::call(&ctx, &mut memory, "fputc", &[u64::from(b'x'), stderr]);
         assert_eq!(kernel.log_stream(), 0, "a redirected stderr is not the log");
+    }
+
+    #[test]
+    fn utf8_to_utf16_goes_without_the_lock_where_it_succeeds() {
+        // VLC's ~4,300 MultiByteToWideChar(CP_UTF8) calls in 5 s of video
+        // took vlc.exe's lock (#256). Without it: the conversion, in the
+        // program's memory where it is there already.
+        const CP_UTF8: u64 = 65001;
+        assert!(handles("KERNEL32.dll", "MultiByteToWideChar") && handles("api-ms-win-core-string-l1-1-0.dll", "MultiByteToWideChar"));
+        assert_eq!(arg_count("MultiByteToWideChar"), 6, "two on the stack");
+        let mut program = Program { bytes: BTreeMap::new(), absent: 0..0 };
+        program.write_present(0x9000, "C:\\vlc\\ł€😀.mp4\0".as_bytes()).unwrap();
+        let expected: Vec<u16> = "C:\\vlc\\ł€😀.mp4\0".encode_utf16().collect();
+        let mb = |program: &mut Program, args: [u64; 6]| call("MultiByteToWideChar", &args, program);
+        // The size asked for (no buffer), then the conversion.
+        assert_eq!(mb(&mut program, [CP_UTF8, 0, 0x9000, u64::from(u32::MAX), 0, 0]), Some(expected.len() as u64));
+        assert_eq!(mb(&mut program, [CP_UTF8, 0, 0x9000, u64::from(u32::MAX), 0xA000, 64]), Some(expected.len() as u64));
+        let written = program.read_present(0xA000, expected.len() * 2).unwrap();
+        assert_eq!(written.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>(), expected, "a surrogate pair for 😀");
+        // A length: exactly those bytes, no terminator added.
+        assert_eq!(mb(&mut program, [CP_UTF8, 0, 0x9000, 2, 0xB000, 2]), Some(2));
+        assert_eq!(program.read_present(0xB000, 6).unwrap(), [b'C', 0, b':', 0, 0, 0]);
+        // MB_ERR_INVALID_CHARS with valid text: the same.
+        assert_eq!(mb(&mut program, [CP_UTF8, 8, 0x9000, u64::from(u32::MAX), 0, 0]), Some(expected.len() as u64));
+        // An invalid sequence: U+FFFD, as with the lock.
+        program.write_present(0x9800, b"a\xE2\x82b\0").unwrap();
+        assert_eq!(mb(&mut program, [CP_UTF8, 0, 0x9800, u64::from(u32::MAX), 0xC000, 8]), Some(4));
+        assert_eq!(program.read_present(0xC000, 8).unwrap(), [b'a', 0, 0xFD, 0xFF, b'b', 0, 0, 0]);
+        // Every failure (it sets the last error), and every other code
+        // page or flag: the usual way, nothing written.
+        program.write_present(0xD000, &[0xEE; 64]).unwrap();
+        for (why, args) in [
+            ("invalid, MB_ERR_INVALID_CHARS", [CP_UTF8, 8, 0x9800, u64::from(u32::MAX), 0xD000, 8]),
+            ("a buffer too small", [CP_UTF8, 0, 0x9000, u64::from(u32::MAX), 0xD000, 4]),
+            ("no buffer for its size", [CP_UTF8, 0, 0x9000, u64::from(u32::MAX), 0, 64]),
+            ("a negative size", [CP_UTF8, 0, 0x9000, u64::from(u32::MAX), 0xD000, u64::from(u32::MAX)]),
+            ("no string", [CP_UTF8, 0, 0, u64::from(u32::MAX), 0xD000, 64]),
+            ("no bytes", [CP_UTF8, 0, 0x9000, 0, 0xD000, 64]),
+            ("a flag UTF-8 does not take", [CP_UTF8, 1, 0x9000, u64::from(u32::MAX), 0xD000, 64]),
+            ("the ANSI code page", [0, 0, 0x9000, u64::from(u32::MAX), 0xD000, 64]),
+            ("code page 1252", [1252, 0, 0x9000, u64::from(u32::MAX), 0xD000, 64]),
+            ("the same buffer", [CP_UTF8, 0, 0x9000, u64::from(u32::MAX), 0x9000, 64]),
+        ] {
+            assert_eq!(mb(&mut program, args), None, "{why}");
+            assert_eq!(program.read_present(0xD000, 64).unwrap(), [0xEE; 64], "{why}: nothing written");
+        }
+        // A string or buffer not there yet: the usual way.
+        program.write_present(0xEFFC, b"abcd").unwrap();
+        program.absent = 0xF000..0x1_0000;
+        assert_eq!(mb(&mut program, [CP_UTF8, 0, 0xEFFC, u64::from(u32::MAX), 0xD000, 64]), None, "its end not there");
+        assert_eq!(mb(&mut program, [CP_UTF8, 0, 0xEFFC, 4, 0xD000, 64]), Some(4), "4 bytes, all there");
+        assert_eq!(mb(&mut program, [CP_UTF8, 0, 0x9000, u64::from(u32::MAX), 0xF000, 64]), None, "the buffer not there");
+    }
+
+    #[test]
+    fn utf8_to_utf16_without_the_lock_answers_as_with_it() {
+        // For each call, the answer without the lock (when there is one)
+        // is the one the subsystem gives with it, the same units written.
+        use crate::kernel::pe::ImportName;
+        use crate::win32::GuestMemory;
+        let texts: [&[u8]; 7] = [b"plain\0", "żółw €\0".as_bytes(), b"\xF0\x9F\x8E\xAC\0", b"\xC0\xAF overlong\0", b"\xED\xA0\x80 surrogate\0", b"cut \xE2\x82\0", b"\xF4\x90\x80\x80 past U+10FFFF\0"];
+        for text in texts {
+            for flags in [0u32, 8, 1] {
+                for (length, capacity) in [(u32::MAX, 0u32), (u32::MAX, 64), (u32::MAX, 3), (text.len() as u32 - 1, 64), (3, 64)] {
+                    let ctx = crate::win32::ApiContext::default();
+                    let mut locked = crate::win32::nt6::testing::Sparse::new(8);
+                    locked.write_bytes(0x9000, text).unwrap();
+                    let args = [65001, flags, 0x9000, length, 0xA000, capacity];
+                    let with_lock = crate::win32::dispatch_with_memory(&ctx, &mut locked, "KERNEL32.dll", &ImportName::ByName("MultiByteToWideChar".into()), &args, 0).unwrap().value;
+                    let mut program = Program { bytes: BTreeMap::new(), absent: 0..0 };
+                    program.write_present(0x9000, text).unwrap();
+                    let without = call("MultiByteToWideChar", &args.map(u64::from), &mut program);
+                    let case = format!("{text:x?} flags {flags} length {length} capacity {capacity}");
+                    if let Some(value) = without {
+                        assert_eq!(value, u64::from(with_lock), "{case}");
+                        let n = value as usize * 2;
+                        if capacity != 0 {
+                            assert_eq!(program.read_present(0xA000, n).unwrap(), locked.read_bytes(0xA000, n).unwrap(), "{case}");
+                        }
+                    } else {
+                        // Gone the usual way: only for what fails there,
+                        // or the flag test of this table (1).
+                        assert!(with_lock == 0 || flags == 1, "{case}: answered with the lock, {with_lock}");
+                    }
+                    // What succeeds with plain flags is answered without it.
+                    if with_lock != 0 && flags != 1 {
+                        assert!(without.is_some(), "{case}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_debug_string_goes_nowhere_without_the_lock() {
+        // OutputDebugString with no debugger and OTW not printing them
+        // (OTW_DEBUG_STRINGS unset): nothing to do (VLC: ~2,000 calls in
+        // 5 s, each taking vlc.exe's lock, #256). Nothing is read.
+        assert!(handles("KERNEL32.dll", "OutputDebugStringW") && handles("KERNEL32.dll", "OutputDebugStringA"));
+        assert!(std::env::var_os("OTW_DEBUG_STRINGS").is_none());
+        let mut program = Program { bytes: BTreeMap::new(), absent: 0..0x10_0000 };
+        assert_eq!(call("OutputDebugStringW", &[0x9000], &mut program), Some(0));
+        assert_eq!(call("OutputDebugStringA", &[0], &mut program), Some(0));
+        // With them printed: the string, where it is there already.
+        let mut program = Program { bytes: BTreeMap::new(), absent: 0xB000..0xC000 };
+        program.write_present(0x9000, &[b'h', 0, b'i', 0, 0xAC, 0x20, b'\n', 0, 0, 0]).unwrap();
+        program.write_present(0xAFFE, b"xy").unwrap();
+        assert_eq!(read_string_present(&mut program, 0x9000, 2, 100), Some(vec![b'h', 0, b'i', 0, 0xAC, 0x20, b'\n', 0]));
+        assert_eq!(read_string_present(&mut program, 0x9000, 2, 4), None, "longer than asked");
+        assert_eq!(read_string_present(&mut program, 0xAFFE, 1, 100), None, "running into a page not there");
+        program.write_present(0x9FFF, b"a").unwrap();
+        assert_eq!(read_string_present(&mut program, 0x9FFF, 2, 100), None, "a character across a page's end");
     }
 
     #[test]

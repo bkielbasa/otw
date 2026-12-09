@@ -125,7 +125,7 @@ impl ArchProcess for Arch {
                 let thunk = regs.pc.wrapping_sub(4);
                 let (code_start, code_end) = runner.code.get();
                 let teb = if regs.x[18] != 0 { regs.x[18] } else { crate::sched::current_teb() };
-                let args = [regs.x[0], regs.x[1], regs.x[2], regs.x[3]];
+                let args = [regs.x[0], regs.x[1], regs.x[2], regs.x[3], regs.x[4], regs.x[5], regs.x[6], regs.x[7]];
                 if (code_start..code_end).contains(&thunk) {
                     if let Some((value, _)) = runner.lockless_call(thunk, teb, &args, None) {
                         regs.x[0] = value;

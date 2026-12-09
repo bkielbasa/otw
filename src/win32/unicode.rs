@@ -75,6 +75,24 @@ fn extra() -> impl Iterator<Item = &'static (u16, u8)> {
     SYMBOLS.iter().chain(CP1252.iter()).chain(MOVED.iter())
 }
 
+/// MultiByteToWideChar's code page for UTF-8, and the flag that makes an
+/// invalid sequence an error (ERROR_NO_UNICODE_TRANSLATION) instead of
+/// U+FFFD; the only flag UTF-8 takes (any other: ERROR_INVALID_FLAGS).
+pub const CP_UTF8: u32 = 65001;
+pub const MB_ERR_INVALID_CHARS: u32 = 8;
+
+/// UTF-8 as UTF-16, as MultiByteToWideChar(CP_UTF8) converts it, and
+/// whether it was all valid: each invalid sequence (a stray continuation
+/// byte, a sequence cut short, an overlong form, a surrogate, past
+/// U+10FFFF) is one U+FFFD. Shared by the call with the process's lock and
+/// the one without it (`lockless`), so the two cannot differ.
+pub fn utf8_to_wide(bytes: &[u8]) -> (Vec<u16>, bool) {
+    match core::str::from_utf8(bytes) {
+        Ok(text) => (text.encode_utf16().collect(), true),
+        Err(_) => (String::from_utf8_lossy(bytes).encode_utf16().collect(), false),
+    }
+}
+
 pub fn wide_to_ansi(units: &[u16]) -> Vec<u8> {
     units
         .iter()
