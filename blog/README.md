@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Who holds the reference: what a Direct3D 11 context keeps alive, and a depth bias in steps of the buffer](2026-12-09-who-holds-the-reference.md) (#242, #223)
 - [One texture, two devices: why a shared WebGL frame was black, and a compositor window that lives in another process](2026-12-08-a-texture-on-two-devices.md) (#218, #206)
 - [The rest of the lock: a blit decoded off the lock, a GL frame as a layer, and a C runtime that keeps its state with the heap](2026-12-08-the-rest-of-the-lock.md) (#212, #213, #214, #232)
 - [32-bit Firefox's font list and launcher: a FLOAT in ST(0), a view in another process, and an IAT that must point into NTDLL](2026-12-08-five-stops-for-32-bit-firefox.md) (#207, #208)
