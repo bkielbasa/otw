@@ -2740,6 +2740,16 @@ mod tests {
         assert!(wait.messages && wait.timeout == INFINITE, "{wait:?}");
     }
 
+    /// A context of a process of its own. The scripted input goes through
+    /// the kernel objects, which every test in the run shares: as process
+    /// 1 (`ApiContext::default()`), a test takes up the script another
+    /// test's child gave back to its process 1, as its own (#272).
+    fn own_process() -> ApiContext {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        ctx
+    }
+
     #[test]
     fn a_due_script_step_wakes_a_thread_off_the_cpu_for_its_messages() {
         // #126: VLC's Qt thread is off the CPU in MsgWaitForMultipleObjectsEx
@@ -2747,7 +2757,7 @@ mod tests {
         // the headless script (`t n`) brings no message, so the steps after
         // it come when the thread is looked at, as a waiting thread would
         // feed them.
-        let ctx = ApiContext::default();
+        let ctx = own_process();
         ctx.shared.borrow_mut().x64 = true;
         let mut threads = Threads { memory: Flat(vec![0; 0x100], 1, 0), ctx: &ctx, waiting: vec![2], run: |_, _| ThreadRun::Waiting };
         ctx.shared.borrow_mut().sync.waits.insert(2, Wait { messages: true, timeout: INFINITE, ..Wait::default() });
@@ -2798,7 +2808,7 @@ mod tests {
         // messages (MsgWaitForMultipleObjectsEx) on a CPU of its own while
         // the first thread waits for it without messages: the script
         // (`t 60; s shot.ppm; q`) must go on from the Qt thread's wait.
-        let ctx = ApiContext::default();
+        let ctx = own_process();
         ctx.shared.borrow_mut().x64 = true;
         ctx.shared.borrow_mut().gui.script = Some(["m 10 20", "d"].into_iter().map(String::from).collect());
         let mut worker = Worker(Flat(vec![0; 0x100], 5, 0));

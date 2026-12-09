@@ -1160,6 +1160,14 @@ mod tests {
         let done = waiter.join().unwrap();
         assert!(done >= released, "it ended only after the second program did");
         assert!(!kobj::with(|k| k.script_held()));
+        // The script it never took up came back to process 1. Taken back
+        // here: left in the kernel objects, which every test shares, the
+        // next test running as process 1 (`ApiContext::default()`) took
+        // it up as its own and waited 60 s at its "t 60" (#272).
+        // (Another test running as process 1 meanwhile may have taken it
+        // first: either way none is left.)
+        let _ = reclaim_script(&ctx);
+        assert!(kobj::with(|k| !k.scripts.contains_key(&1)));
     }
 
     #[test]
