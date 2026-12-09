@@ -259,8 +259,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ctx.shared.borrow_mut().heap.free(va);
             1
         }
-        // Threads' descriptions are for debuggers: kept nowhere.
-        "SetThreadDescription" => 0,
+        // Threads' descriptions are for debuggers: OTW's logs name the
+        // threads with them.
+        "SetThreadDescription" => {
+            if let Some(thread) = crate::win32::sync::thread_id_of(ctx, memory, p(0)) {
+                let name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(1)));
+                crate::win32::sync::set_thread_name(thread, name);
+            }
+            0
+        }
         "GetThreadDescription" => {
             let _ = memory.write_ptr(p(1), 0);
             0x8000_4001 // E_NOTIMPL

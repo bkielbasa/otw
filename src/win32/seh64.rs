@@ -879,6 +879,23 @@ fn module_offset(modules: &[super::LoadedModule], address: u64) -> Option<String
         .map(|m| format!("{}+{:#x}", m.name, address - m.image_base))
 }
 
+/// For the logs: the return addresses into loaded modules on the stack
+/// of the import being handled (the first `count`, `module+offset`), a
+/// rough call stack of a 64-bit program.
+pub fn stack_places<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, count: usize) -> String {
+    if memory.is_arm64() {
+        return String::new();
+    }
+    let rsp = memory.full_registers().unwrap_or_default().gpr[4];
+    let modules = ctx.modules.borrow();
+    (0..256u64)
+        .filter_map(|i| u32::try_from(rsp + i * 8).ok().and_then(|at| memory.read_u64(at)))
+        .filter_map(|value| module_offset(&modules, value))
+        .take(count)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// The registers of the code that called the import being handled.
 fn caller(memory: &mut dyn GuestMemory) -> FullRegisters {
     let mut regs = memory.full_registers().unwrap_or_default();

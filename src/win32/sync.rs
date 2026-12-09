@@ -1600,6 +1600,29 @@ fn wait<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wait, t
 /// waiting for (`log_waits_of`).
 static WAITING: std::sync::Mutex<Vec<(u32, u32, String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
 
+/// Threads' names (SetThreadDescription), by thread id: for the logs.
+static THREAD_NAMES: std::sync::Mutex<std::collections::BTreeMap<u32, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// OTW_TRACE_SEMAPHORES: log semaphores made, released and waited for
+/// alone, with the callers on the stack.
+fn trace_semaphores() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("OTW_TRACE_SEMAPHORES").is_some())
+}
+
+/// Remember `thread`'s name (SetThreadDescription).
+pub fn set_thread_name(thread: u32, name: String) {
+    THREAD_NAMES.lock().unwrap().insert(thread, name);
+}
+
+/// `thread`, with its name if it has one, for the logs: `4236 "Main"`.
+pub fn thread_label(thread: u32) -> String {
+    match THREAD_NAMES.lock().unwrap().get(&thread) {
+        Some(name) => format!("{thread} {name:?}"),
+        None => format!("{thread}"),
+    }
+}
+
 /// OTW_TRACE_LONG_WAITS: log what `pid`'s threads are waiting for now.
 pub fn log_waits_of(pid: u32) {
     if crate::kernel::lock::long_wait_threshold().is_none() {
@@ -1607,7 +1630,7 @@ pub fn log_waits_of(pid: u32) {
     }
     for (p, thread, what, since) in WAITING.lock().unwrap().iter() {
         if *p == pid {
-            eprintln!("[wait] process {pid:#x} thread {thread} has waited {} ms for {what} when it is ended", since.elapsed().as_millis());
+            eprintln!("[wait] process {pid:#x} thread {} has waited {} ms for {what} when it is ended", thread_label(*thread), since.elapsed().as_millis());
         }
     }
 }
@@ -1626,7 +1649,7 @@ fn wait_logged<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: 
     let ms = began.elapsed().as_millis() as u64;
     if ms >= threshold && matches!(outcome, Outcome::Signaled(_)) {
         let pid = ctx.shared.borrow().pid;
-        eprintln!("[wait] {:?} process {pid:#x} thread {thread} waited {ms} ms for {what} (timeout {timeout})", std::time::Instant::now());
+        eprintln!("[wait] {:?} process {pid:#x} thread {} waited {ms} ms for {what} (timeout {timeout})", std::time::Instant::now(), thread_label(thread));
     }
     outcome
 }
@@ -1976,7 +1999,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "CreateSemaphoreA" | "CreateSemaphoreW" => {
             // (security, initial count, maximum, name)
             let name = name_arg(memory, args[3], wide);
-            ok(create(ctx, name, Object::Semaphore { count: args[1], max: args[2].max(1) }))
+            let label = format!("{name:?}");
+            let handle = create(ctx, name, Object::Semaphore { count: args[1], max: args[2].max(1) });
+            if trace_semaphores() {
+                let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
+                eprintln!("[sem] thread {} creates {handle:#x} {label} count {} max {}: {stack}", thread_label(thread), args[1], args[2]);
+            }
+            ok(handle)
         }
         "OpenEventA" | "OpenEventW" | "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA" | "OpenSemaphoreW" => {
             let name = name_arg(memory, args[2], wide);
@@ -2059,6 +2088,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 }
             };
             wake_handle(ctx, args[0]);
+            if trace_semaphores() {
+                let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
+                eprintln!("[sem] thread {} releases {:#x} by {} (was {previous}): {stack}", thread_label(thread), args[0], args[1]);
+            }
             if args[2] != 0 {
                 let _ = memory.write_u32(args[2], previous);
             }
@@ -2067,6 +2100,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "WaitForSingleObject" | "WaitForSingleObjectEx" => {
             // (handle, timeout[, alertable])
             let alertable = name == "WaitForSingleObjectEx" && args[2] != 0;
+            if trace_semaphores() && matches!(ctx.shared.borrow().sync.objects.get(&args[0]), Some(Object::Semaphore { .. })) {
+                let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
+                eprintln!("[sem] thread {} waits for {:#x} ({} ms): {stack}", thread_label(thread), args[0], args[1] as i32);
+            }
             let spec = Wait { handles: vec![args[0]], alertable, ..Wait::default() };
             let outcome = wait(ctx, memory, spec, args[1]);
             ok(finish(ctx, memory, outcome))
@@ -2559,6 +2596,15 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::native::{SRW_EXCLUSIVE, SRW_READER, SRW_WAITERS};
+
+    /// #255: Firefox names its threads (SetThreadDescription); the wait
+    /// logs say "Compositor" and "Renderer" rather than bare numbers.
+    #[test]
+    fn named_threads_are_logged_with_their_names() {
+        assert_eq!(thread_label(0x7_0255), "459349");
+        set_thread_name(0x7_0255, "Compositor".into());
+        assert_eq!(thread_label(0x7_0255), "459349 \"Compositor\"");
+    }
 
     #[test]
     fn a_program_that_does_not_start_says_why() {
