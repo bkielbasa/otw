@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Text behind the camera: a #pragma pack_matrix that held for the whole file, and every glyph with w < 0](2026-12-09-a-pragma-that-held-for-the-whole-file.md) (#234, #233)
 - [Text behind the camera: a #pragma pack_matrix that held for the whole file, and every glyph with w < 0](2026-12-09-a-pragma-that-held-for-the-whole-file.md) (#234)
 - [A wait handle with nobody behind it: giving 32-bit programs RegisterWaitForSingleObject's thread](2026-12-09-a-wait-thread-in-stdcall.md) (#237, #236, #248)
 - [A callback thread that was still a callback, and a stack that ended inside a page](2026-12-09-a-callback-thread-that-was-still-a-callback.md) (#231, #225)

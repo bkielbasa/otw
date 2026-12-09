@@ -1,8 +1,8 @@
 ---
 title: "Text behind the camera: a #pragma pack_matrix that held for the whole file, and every glyph with w < 0"
 date: 2026-12-09
-issue: [234]
-tags: [firefox, graphics, d3d11, debugging]
+issue: [234, 233]
+tags: [firefox, graphics, d3d11, debugging, locking]
 description: "With WebRender on Direct3D 11, Firefox drew its toolbars but no text. Every glyph quad was clipped away, because OTW's HLSL compiler read ANGLE's `#pragma pack_matrix(row_major)` as a switch for the whole file. In fact the pragma only holds until the next one, so the projection matrix was read transposed."
 ---
 
@@ -125,6 +125,64 @@ pixel shaders and multiplies a vector by a uniform matrix whose registers hold
 With the fix, the same headless capture shows the tab title
 "webgl: frame 18 centre 0,255,255" and `file:///C:/page.html` in the address
 bar. In the capture before the fix both places are empty.
+
+## The same pragma, ten seconds a draw
+
+On the VM, Firefox with its GPU process had a second problem (#233). The
+browser killed its first two GPU processes with "Killing GPU process due to
+IPC reply timeout", and only the third one stayed. The browser gives the GPU
+process 10 s to answer a synchronous IPC message.
+`OTW_TRACE_LONG_WAITS=500` showed what took the time:
+
+```
+[d3d] process 0x1088: a draw took 10675 ms, into Some((2048, 2048)), viewport [0, 0, 2048, 2048], scissor None
+[lock] ... waited 10.1 s for the process lock, held since ... D3D_Context_DrawIndexedInstanced
+```
+
+A single `DrawIndexedInstanced` took ten seconds. Every OTW system call
+holds the process's lock, so for those ten seconds every other thread of the
+GPU process was stuck behind the draw, the thread that should answer the
+browser among them.
+
+OTW now runs draws and dispatches without the lock, the way it already ran
+OpenGL frames (#161). The draw takes the device's resources out of the
+process's state and puts them back when it is done. Meanwhile, the other
+threads' Direct3D method calls wait for the resources, and everything else
+goes on. That fixed the lock, but the GPU process was still killed. The
+draw itself was the problem: a headless capture shows which one it was.
+
+```
+[d3d-draw] Indexed(6, 0, 0, 1, 0) rt "r37 f87 2048x2048" changed 1048576 ms 9570 ... ps Some(13)
+```
+
+That is one instance of one quad, shading the whole 2048 × 2048 target. Its
+vertex shader is WebRender's brush shader, and that shader has **sixty**
+`#pragma pack_matrix` lines. It read `uTransform` transposed, just like the
+text shader did. A small brush quad landed with a w near zero instead of 1,
+and after the divide by w it covered the whole target. With the pragma fix,
+the slowest draw in the same capture takes 919 ms instead of 9570 ms. On the
+VM, there are no more 10-second draws, the slowest is 1.3 s, and only the
+first GPU process is killed now, not the first two.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (main thread)
+  participant IO as GPU process IO thread
+  participant M as GPU process main thread
+  participant R as GPU process render thread
+  R->>R: DrawIndexedInstanced: one quad over 2048×2048 (10.7 s)
+  B->>IO: synchronous message (10 s to answer)
+  IO->>M: post the message
+  Note over M: before: waits 10.1 s for the process lock held by the draw
+  B--xB: no reply after 10 s: "Killing GPU process due to IPC reply timeout"
+```
+
+The kill that is left has a different cause (#255). When the browser ends that GPU
+process, OTW now logs what each of its threads is waiting for. The GPU
+process's main thread is idle, waiting for messages, and has waited 5.2 s.
+So the browser's request reached the IO thread, but the main thread never
+ran the task that should answer it. That looks like a lost wake-up between
+the IO thread and the main thread's message wait, and it has its own issue, #255.
 
 ## What it teaches
 
