@@ -1613,9 +1613,19 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         "glTexImage3D" => {
             // (target, level, internal, width, height, depth, border, format, type, pixels).
-            let size = [a.u(3).min(4096), a.u(4).min(4096), a.u(5).min(2048)];
-            let cmd = super::api::tex_upload(ctx, memory, thread, a.u(0), a.u(1), a.u(2), size, None, a.u(7), a.u(8), a.u(9));
-            cur(ctx, thread, |c, _| c.command(cmd));
+            let (target, level, internal, border) = (a.u(0), a.u(1), a.u(2), a.i(6));
+            // Past GL_MAX_3D_TEXTURE_SIZE or GL_MAX_ARRAY_TEXTURE_LAYERS,
+            // and the like: an error, nothing uploaded.
+            if let Some(error) = super::proxy::tex_image_error(3, target, level as i32, [a.i(3), a.i(4), a.i(5)], border) {
+                cur(ctx, thread, |c, _| c.command(Cmd::Error(error)));
+            } else {
+                let size = [a.u(3), a.u(4), a.u(5)];
+                let cmd = super::api::tex_upload(ctx, memory, thread, target, level, internal, size, None, a.u(7), a.u(8), a.u(9));
+                cur(ctx, thread, |c, _| {
+                    c.command(cmd);
+                    c.command(Cmd::TexLevelFormat(target, level, internal, border as u32));
+                });
+            }
             0
         }
         "glTexSubImage3D" => {

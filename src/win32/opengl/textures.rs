@@ -334,6 +334,17 @@ pub fn decode_compressed(internal: u32, data: &[u8], width: u32, height: u32, de
     Some(texels)
 }
 
+/// A level's image as glGetTexLevelParameter reads it
+/// (`Texture::level_image`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LevelImage {
+    pub width: u32,
+    pub height: u32,
+    pub layers: u32,
+    pub internal: u32,
+    pub border: u32,
+}
+
 /// A new texture upload (glTexImage of any target, glTexSubImage,
 /// glCompressedTexImage): where it goes and its texels.
 #[derive(Clone, Debug, PartialEq)]
@@ -388,6 +399,45 @@ impl Texture {
             return 1;
         }
         ((texels.len() as u32) / (w * h)).max(1)
+    }
+
+    /// Record the internal format and border glTexImage gave level
+    /// `level` (after its image: a new image forgets them).
+    pub fn set_level_format(&mut self, level: u32, internal: u32, border: u32) {
+        let level = level as usize;
+        if self.level_formats.len() <= level {
+            self.level_formats.resize(level + 1, None);
+        }
+        self.level_formats[level] = Some((internal, border));
+    }
+
+    /// A new image of level `level`: what glTexImage gave the one
+    /// before is gone (its own `set_level_format` follows).
+    pub fn forget_level_format(&mut self, level: u32) {
+        if let Some(format) = self.level_formats.get_mut(level as usize) {
+            *format = None;
+        }
+    }
+
+    /// Level `level` itself as glGetTexLevelParameter reads it: width,
+    /// height and layers (the given sizes, borders in), internal format
+    /// and border. None: the level has no image (glTexImage never gave
+    /// it one), not the nearest level there is.
+    pub fn level_image(&self, level: usize) -> Option<LevelImage> {
+        let (width, height, texels) = match level {
+            0 => (self.width, self.height, self.texels.as_slice()),
+            _ => self.levels.get(level - 1).map(|(w, h, t)| (*w, *h, t.as_slice()))?,
+        };
+        let given = self.level_formats.get(level).copied().flatten();
+        if given.is_none() && (width == 0 || height == 0) {
+            return None;
+        }
+        // A level made otherwise (glTexStorage, glGenerateMipmap) is of
+        // the texture's format, as its base level was given.
+        let base = self.level_formats.first().copied().flatten().map_or(self.internal, |(internal, _)| internal);
+        let (internal, border) = given.unwrap_or((base, 0));
+        let layers = if width == 0 || height == 0 { 1 } else { (texels.len() as u32 / (width * height)).max(1) };
+        Some(LevelImage { width, height, layers, internal, border })
     }
 
     /// A level's float texels, when its format keeps them.
@@ -604,6 +654,7 @@ impl Texture {
             return self.sub_image(level, face, offset, up.size, &up.texels, up.floats.as_deref());
         }
         let keeps_floats = up.floats.is_some() || is_float_format(up.internal) || is_integer_format(up.internal);
+        self.forget_level_format(up.level);
         if level == 0 {
             self.internal = up.internal;
             self.depth = None;

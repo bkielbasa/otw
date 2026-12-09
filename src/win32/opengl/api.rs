@@ -2065,26 +2065,37 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             leave.value as u32 as u64
         }
         "glGetTexLevelParameteriv" | "glGetTexLevelParameterfv" => {
-            let (target, level, pname, out) = (a.u(0), a.u(1) as usize, a.u(2), a.u(3));
+            let (target, level, pname, out) = (a.u(0), a.i(1), a.u(2), a.u(3));
             let v = with_current(ctx, thread, |c, _| {
-                let name = c.bound_to(super::textures::binding_target(target));
-                let t = c.textures.get(&name)?;
-                let (w, h, _) = t.level(level);
-                let face = target.wrapping_sub(super::textures::GL_TEXTURE_CUBE_MAP_POSITIVE_X) < 6;
-                let layers = if face { 1 } else { t.layers_of(level) };
-                Some(match pname {
-                    0x1000 => w,                     // GL_TEXTURE_WIDTH
-                    0x1001 => h,                     // GL_TEXTURE_HEIGHT
-                    0x8071 => layers,                // GL_TEXTURE_DEPTH
-                    0x1003 => t.internal,            // GL_TEXTURE_INTERNAL_FORMAT
-                    0x805C..=0x805F => 8,            // GL_TEXTURE_RED_SIZE...
-                    0x9106 => t.samples,             // GL_TEXTURE_SAMPLES
-                    0x9107 => u32::from(t.fixed_samples), // GL_TEXTURE_FIXED_SAMPLE_LOCATIONS
-                    0x86A1 => 0,                     // GL_TEXTURE_COMPRESSED
-                    _ => {
-                        c.error_enum();
+                let level = match super::proxy::check_level_query(target, level) {
+                    Ok(level) => level as usize,
+                    Err(error) => {
+                        c.set_error(error);
                         return None;
                     }
+                };
+                let t = c.textures.get(&c.bound_to(target));
+                // A level with no image reads as the initial state:
+                // no size, internal format 1, no components.
+                let image = t.and_then(|t| t.level_image(level));
+                let (samples, fixed) = t.map_or((0, true), |t| (t.samples, t.fixed_samples));
+                let face = target.wrapping_sub(super::textures::GL_TEXTURE_CUBE_MAP_POSITIVE_X) < 6;
+                Some(match pname {
+                    0x1000 => image.map_or(0, |i| i.width),  // GL_TEXTURE_WIDTH
+                    0x1001 => image.map_or(0, |i| i.height), // GL_TEXTURE_HEIGHT
+                    0x8071 => image.map_or(0, |i| if face { 1 } else { i.layers }), // GL_TEXTURE_DEPTH
+                    0x1003 => image.map_or(1, |i| i.internal), // GL_TEXTURE_INTERNAL_FORMAT
+                    0x1005 => image.map_or(0, |i| i.border), // GL_TEXTURE_BORDER
+                    0x9106 => samples,                       // GL_TEXTURE_SAMPLES
+                    0x9107 => u32::from(fixed),              // GL_TEXTURE_FIXED_SAMPLE_LOCATIONS
+                    0x86A1 => 0,                             // GL_TEXTURE_COMPRESSED
+                    _ => match super::proxy::component_size(image.map_or(0, |i| i.internal), pname) {
+                        Some(bits) => bits * u32::from(image.is_some_and(|i| i.width != 0 && i.height != 0)),
+                        None => {
+                            c.error_enum();
+                            return None;
+                        }
+                    },
                 })
             })
             .flatten();
@@ -2406,17 +2417,23 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glTexImage2D" | "glTexImage1D" => {
             let two = name == "glTexImage2D";
             let (target, level, internal, width) = (a.u(0), a.u(1), a.u(2), a.u(3));
-            let (height, format, kind, pixels) = if two { (a.u(4), a.u(6), a.u(7), a.u(8)) } else { (1, a.u(5), a.u(6), a.u(7)) };
-            if width > 8192 || height > 8192 {
-                return Some(Cmd::Nop);
+            let (height, border, format, kind, pixels) = if two { (a.u(4), a.i(5), a.u(6), a.u(7), a.u(8)) } else { (1, a.i(4), a.u(5), a.u(6), a.u(7)) };
+            // An image past GL_MAX_TEXTURE_SIZE, a negative size, a bad
+            // level or border: an error, nothing uploaded (section 3.8.1).
+            if let Some(error) = super::proxy::tex_image_error(if two { 2 } else { 1 }, target, level as i32, [width as i32, height as i32, 1], border) {
+                return Some(Cmd::Error(error));
             }
             let plain = target == gl::GL_TEXTURE_2D && !super::textures::is_float_format(internal) && !super::textures::is_integer_format(internal);
-            if !plain {
-                return Some(tex_upload(ctx, memory, thread, target, level, internal, [width, height, 1], None, format, kind, pixels));
-            }
-            let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
-            let texels = read_texels(memory, pixels, width, height, format, kind, internal, alignment, row_length);
-            Cmd::TexImage(level, width, height, texels)
+            let image = if plain {
+                let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
+                let texels = read_texels(memory, pixels, width, height, format, kind, internal, alignment, row_length);
+                Cmd::TexImage(level, width, height, texels)
+            } else {
+                tex_upload(ctx, memory, thread, target, level, internal, [width, height, 1], None, format, kind, pixels)
+            };
+            // The image, then its internal format and border.
+            with_current(ctx, thread, |c, _| c.command(image));
+            Cmd::TexLevelFormat(target, level, internal, border as u32)
         }
         "glTexSubImage2D" if a.u(0) != gl::GL_TEXTURE_2D || bound_keeps_floats(ctx, thread) => {
             let (target, level, x, y, width, height, format, kind, pixels) = (a.u(0), a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.u(8));
@@ -2579,6 +2596,13 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                 (a.u(1), a.i(2), a.i(3), a.i(4), a.i(5), a.u(6), a.u(7))
             };
             let target = a.u(0);
+            // A whole image's checks are glTexImage2D's (section 3.8.2).
+            let border = a.i(7);
+            if whole {
+                if let Some(error) = super::proxy::tex_image_error(2, target, level as i32, [w as i32, h as i32, 1], border) {
+                    return Some(Cmd::Error(error));
+                }
+            }
             with_current(ctx, thread, |c, _| {
                 if target == gl::GL_TEXTURE_2D {
                     c.copy_to_texture(level, x0, y0, x, y, w.min(8192), h.min(8192), whole)
@@ -2588,7 +2612,12 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                     c.copy_to_target(target, level, internal, offset, x, y, w.min(8192), h.min(8192))
                 }
             });
-            Cmd::Nop
+            // The image, then its internal format and border.
+            if whole {
+                Cmd::TexLevelFormat(target, level, a.u(2), border as u32)
+            } else {
+                Cmd::Nop
+            }
         }
         "glInitNames" => Cmd::InitNames,
         "glPushName" => Cmd::PushName(a.u(0)),

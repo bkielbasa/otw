@@ -59,6 +59,8 @@ mod tests_eval;
 #[cfg(test)]
 mod tests_proxy;
 #[cfg(test)]
+mod tests_levels;
+#[cfg(test)]
 mod tests_fixed;
 #[cfg(test)]
 mod tests_clip;

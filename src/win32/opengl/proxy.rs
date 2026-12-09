@@ -15,7 +15,7 @@ use super::api::{with_current, Args};
 use super::context::{Context, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE};
 use super::textures::{
     GL_TEXTURE_1D, GL_TEXTURE_1D_ARRAY, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_2D_MULTISAMPLE, GL_TEXTURE_2D_MULTISAMPLE_ARRAY, GL_TEXTURE_3D,
-    GL_TEXTURE_CUBE_MAP, GL_TEXTURE_RECTANGLE, MAX_SAMPLES,
+    GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_TEXTURE_RECTANGLE, MAX_SAMPLES,
 };
 use crate::win32::GuestMemory;
 
@@ -114,6 +114,211 @@ fn dimensions(target: u32) -> usize {
     }
 }
 
+/// What glTexImage's arguments make of a level (`check_image`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Image {
+    pub level: u32,
+    pub border: u32,
+    /// Width, height and depth as given, borders in (1 past the target's
+    /// dimensions).
+    pub size: [u32; 3],
+    /// Whether each size, borders aside, is at most the largest the
+    /// target takes at that level.
+    pub fits: bool,
+}
+
+/// glTexImage1D/2D/3D's arguments for an image of `target` (a cube
+/// map's faces as GL_TEXTURE_CUBE_MAP) as OpenGL 2.1 section 3.8.1
+/// checks them: Err the error they are (GL_INVALID_VALUE for a negative
+/// or too deep level, a border other than 0 or 1, a size negative or
+/// smaller than its two borders, a cube map face that isn't square);
+/// else the image, and whether it fits.
+pub fn check_image(target: u32, level: i32, size: [i32; 3], border: i32) -> Result<Image, u32> {
+    let (Ok(level), Ok(border)) = (u32::try_from(level), u32::try_from(border)) else {
+        return Err(GL_INVALID_VALUE);
+    };
+    // Only the targets of OpenGL 2.1 have borders.
+    let bordered = matches!(target, GL_TEXTURE_1D | GL_TEXTURE_2D | GL_TEXTURE_3D | GL_TEXTURE_CUBE_MAP);
+    if level > max_level(target) || border > 1 || (border != 0 && !bordered) {
+        return Err(GL_INVALID_VALUE);
+    }
+    let dims = dimensions(target);
+    // A size counts its border on both sides (array layers have none,
+    // their targets no border).
+    let mut inner = [0u32; 3];
+    for (axis, &s) in size.iter().enumerate().take(dims) {
+        match u32::try_from(s).ok().and_then(|s| s.checked_sub(2 * border)) {
+            Some(s) => inner[axis] = s,
+            None => return Err(GL_INVALID_VALUE),
+        }
+    }
+    if target == GL_TEXTURE_CUBE_MAP && size[0] != size[1] {
+        return Err(GL_INVALID_VALUE);
+    }
+    let fits = inner.iter().zip(limits(target, level)).take(dims).all(|(&s, max)| s <= max);
+    let size = core::array::from_fn(|axis| if axis < dims { size[axis] as u32 } else { 1 });
+    Ok(Image { level, border, size, fits })
+}
+
+/// The error a glTexImage1D/2D/3D (`dims`) of a real target raises, if
+/// any: GL_INVALID_ENUM for a target that call makes no images of, then
+/// `check_image`'s, and GL_INVALID_VALUE for an image that doesn't fit
+/// (past GL_MAX_TEXTURE_SIZE and the like), where a proxy would only
+/// record that it doesn't.
+pub fn tex_image_error(dims: usize, target: u32, level: i32, size: [i32; 3], border: i32) -> Option<u32> {
+    let face = target.wrapping_sub(GL_TEXTURE_CUBE_MAP_POSITIVE_X) < 6;
+    let target = match (dims, target) {
+        (1, GL_TEXTURE_1D) | (2, GL_TEXTURE_2D | GL_TEXTURE_RECTANGLE | GL_TEXTURE_1D_ARRAY) | (3, GL_TEXTURE_3D | GL_TEXTURE_2D_ARRAY) => target,
+        (2, _) if face => GL_TEXTURE_CUBE_MAP,
+        _ => return Some(GL_INVALID_ENUM),
+    };
+    match check_image(target, level, size, border) {
+        Ok(image) if image.fits => None,
+        Ok(_) => Some(GL_INVALID_VALUE),
+        Err(error) => Some(error),
+    }
+}
+
+/// glGetTexLevelParameter's target and level (OpenGL 2.1 section
+/// 6.1.3): Err GL_INVALID_ENUM for a target with no levels of its own
+/// (GL_TEXTURE_CUBE_MAP itself among them: its faces have), or
+/// GL_INVALID_VALUE for a negative level or one past log2 of the
+/// target's largest size; else the level.
+pub fn check_level_query(target: u32, level: i32) -> Result<u32, u32> {
+    let face = target.wrapping_sub(GL_TEXTURE_CUBE_MAP_POSITIVE_X) < 6;
+    let target = match target {
+        GL_TEXTURE_1D | GL_TEXTURE_2D | GL_TEXTURE_3D | GL_TEXTURE_RECTANGLE | GL_TEXTURE_1D_ARRAY | GL_TEXTURE_2D_ARRAY | GL_TEXTURE_2D_MULTISAMPLE
+        | GL_TEXTURE_2D_MULTISAMPLE_ARRAY => target,
+        _ if face => GL_TEXTURE_CUBE_MAP,
+        _ => real_target(target).ok_or(GL_INVALID_ENUM)?,
+    };
+    match u32::try_from(level) {
+        Ok(level) if level <= max_level(target) => Ok(level),
+        _ => Err(GL_INVALID_VALUE),
+    }
+}
+
+/// The bits glGetTexLevelParameter gives for component size `pname`
+/// (GL_TEXTURE_RED_SIZE ... GL_TEXTURE_ALPHA_SIZE,
+/// GL_TEXTURE_LUMINANCE_SIZE, GL_TEXTURE_INTENSITY_SIZE,
+/// GL_TEXTURE_DEPTH_SIZE, GL_TEXTURE_STENCIL_SIZE) of an image of
+/// internal format `internal`: 0 for a component its base format
+/// hasn't (OpenGL 2.1 table 3.15), a sized format's own resolution
+/// (table 3.16), 8 for an unsized color component and 24 for an
+/// unsized depth. None: `pname` is no component size.
+pub fn component_size(internal: u32, pname: u32) -> Option<u32> {
+    let slot = match pname {
+        0x805C..=0x805F => pname - 0x805C, // GL_TEXTURE_RED/GREEN/BLUE/ALPHA_SIZE
+        0x8060 => 4,                       // GL_TEXTURE_LUMINANCE_SIZE
+        0x8061 => 5,                       // GL_TEXTURE_INTENSITY_SIZE
+        0x884A => 6,                       // GL_TEXTURE_DEPTH_SIZE
+        0x88F1 => 7,                       // GL_TEXTURE_STENCIL_SIZE
+        _ => return None,
+    };
+    Some(u32::from(component_sizes(internal)[slot as usize]))
+}
+
+/// Red, green, blue, alpha, luminance, intensity, depth and stencil
+/// bits of an internal format.
+fn component_sizes(internal: u32) -> [u8; 8] {
+    const fn rgba(r: u8, g: u8, b: u8, a: u8) -> [u8; 8] {
+        [r, g, b, a, 0, 0, 0, 0]
+    }
+    const fn la(l: u8, a: u8) -> [u8; 8] {
+        [0, 0, 0, a, l, 0, 0, 0]
+    }
+    const fn intensity(i: u8) -> [u8; 8] {
+        [0, 0, 0, 0, 0, i, 0, 0]
+    }
+    const fn depth(d: u8, s: u8) -> [u8; 8] {
+        [0, 0, 0, 0, 0, 0, d, s]
+    }
+    match internal {
+        // Unsized base formats (1 to 4: OpenGL 1.0's component counts).
+        1 | 0x1909 => la(8, 0),         // GL_LUMINANCE
+        2 | 0x190A => la(8, 8),         // GL_LUMINANCE_ALPHA
+        3 | 0x1907 => rgba(8, 8, 8, 0), // GL_RGB
+        0x1906 => la(0, 8),             // GL_ALPHA
+        0x8049 => intensity(8),         // GL_INTENSITY
+        0x1903 => rgba(8, 0, 0, 0),     // GL_RED
+        0x8227 => rgba(8, 8, 0, 0),     // GL_RG
+        0x1902 => depth(24, 0),         // GL_DEPTH_COMPONENT
+        0x84F9 => depth(24, 8),         // GL_DEPTH_STENCIL
+        // GL_ALPHA4/8/12/16, GL_LUMINANCE4/8/12/16.
+        0x803B => la(0, 4),
+        0x803C => la(0, 8),
+        0x803D => la(0, 12),
+        0x803E => la(0, 16),
+        0x803F => la(4, 0),
+        0x8040 => la(8, 0),
+        0x8041 => la(12, 0),
+        0x8042 => la(16, 0),
+        // GL_LUMINANCE4_ALPHA4 ... GL_LUMINANCE16_ALPHA16.
+        0x8043 => la(4, 4),
+        0x8044 => la(6, 2),
+        0x8045 => la(8, 8),
+        0x8046 => la(12, 4),
+        0x8047 => la(12, 12),
+        0x8048 => la(16, 16),
+        // GL_INTENSITY4/8/12/16.
+        0x804A => intensity(4),
+        0x804B => intensity(8),
+        0x804C => intensity(12),
+        0x804D => intensity(16),
+        0x2A10 => rgba(3, 3, 2, 0), // GL_R3_G3_B2
+        0x804F => rgba(4, 4, 4, 0), // GL_RGB4
+        0x8050 => rgba(5, 5, 5, 0), // GL_RGB5
+        0x8D62 => rgba(5, 6, 5, 0), // GL_RGB565
+        // GL_RGB8, GL_SRGB, GL_SRGB8, GL_RGB8_SNORM, GL_RGB8UI, GL_RGB8I.
+        0x8051 | 0x8C40 | 0x8C41 | 0x8F96 | 0x8D7D | 0x8D8F => rgba(8, 8, 8, 0),
+        0x8052 => rgba(10, 10, 10, 0), // GL_RGB10
+        0x8053 => rgba(12, 12, 12, 0), // GL_RGB12
+        // GL_RGB16, GL_RGB16F, GL_RGB16_SNORM, GL_RGB16UI, GL_RGB16I.
+        0x8054 | 0x881B | 0x8F9A | 0x8D77 | 0x8D89 => rgba(16, 16, 16, 0),
+        0x8815 | 0x8D71 | 0x8D83 => rgba(32, 32, 32, 0), // GL_RGB32F, GL_RGB32UI, GL_RGB32I
+        0x8C3A => rgba(11, 11, 10, 0),                   // GL_R11F_G11F_B10F
+        0x8C3D => rgba(9, 9, 9, 0),                      // GL_RGB9_E5
+        0x8055 => rgba(2, 2, 2, 2),                      // GL_RGBA2
+        0x8056 => rgba(4, 4, 4, 4),                      // GL_RGBA4
+        0x8057 => rgba(5, 5, 5, 1),                      // GL_RGB5_A1
+        0x8059 | 0x906F => rgba(10, 10, 10, 2),          // GL_RGB10_A2, GL_RGB10_A2UI
+        0x805A => rgba(12, 12, 12, 12),                  // GL_RGBA12
+        // GL_RGBA16, GL_RGBA16F, GL_RGBA16_SNORM, GL_RGBA16UI, GL_RGBA16I.
+        0x805B | 0x881A | 0x8F9B | 0x8D76 | 0x8D88 => rgba(16, 16, 16, 16),
+        0x8814 | 0x8D70 | 0x8D82 => rgba(32, 32, 32, 32), // GL_RGBA32F, GL_RGBA32UI, GL_RGBA32I
+        // GL_R8, GL_R8_SNORM, GL_R8I, GL_R8UI, and the same of 16 and 32
+        // bits (GL_R16F, GL_R32F among them); GL_RG the same.
+        0x8229 | 0x8F94 | 0x8231 | 0x8232 => rgba(8, 0, 0, 0),
+        0x822A | 0x8F98 | 0x822D | 0x8233 | 0x8234 => rgba(16, 0, 0, 0),
+        0x822E | 0x8235 | 0x8236 => rgba(32, 0, 0, 0),
+        0x822B | 0x8F95 | 0x8237 | 0x8238 => rgba(8, 8, 0, 0),
+        0x822C | 0x8F99 | 0x822F | 0x8239 | 0x823A => rgba(16, 16, 0, 0),
+        0x8230 | 0x823B | 0x823C => rgba(32, 32, 0, 0),
+        // GL_SLUMINANCE(8)_ALPHA(8), GL_SLUMINANCE(8).
+        0x8C44 | 0x8C45 => la(8, 8),
+        0x8C46 | 0x8C47 => la(8, 0),
+        0x81A5 => depth(16, 0),          // GL_DEPTH_COMPONENT16
+        0x81A6 => depth(24, 0),          // GL_DEPTH_COMPONENT24
+        0x81A7 | 0x8CAC => depth(32, 0), // GL_DEPTH_COMPONENT32(F)
+        0x88F0 => depth(24, 8),          // GL_DEPTH24_STENCIL8
+        0x8CAD => depth(32, 8),          // GL_DEPTH32F_STENCIL8
+        // Compressed formats, by their base format (kept as 8 bits a
+        // component once decoded): S3TC DXT1 RGB, GL_COMPRESSED_RGB,
+        // GL_COMPRESSED_SRGB, S3TC sRGB DXT1; generic alpha, luminance,
+        // luminance-alpha, intensity; red and RG (RGTC too).
+        0x83F0 | 0x84ED | 0x8C48 | 0x8C4C => rgba(8, 8, 8, 0),
+        0x84E9 => la(0, 8),
+        0x84EA => la(8, 0),
+        0x84EB => la(8, 8),
+        0x84EC => intensity(8),
+        0x8225 | 0x8DBB | 0x8DBC => rgba(8, 0, 0, 0),
+        0x8226 | 0x8DBD | 0x8DBE => rgba(8, 8, 0, 0),
+        // GL_RGBA, 4, GL_RGBA8, the sRGB alpha formats, and the rest:
+        // red, green, blue and alpha of 8 bits, as OTW keeps them.
+        _ => rgba(8, 8, 8, 8),
+    }
+}
+
 impl Context {
     /// glTexImage1D/2D/3D with proxy target `proxy`: the errors a real
     /// target would raise for the same arguments, then the level's
@@ -125,35 +330,17 @@ impl Context {
         if matches!(target, GL_TEXTURE_2D_MULTISAMPLE | GL_TEXTURE_2D_MULTISAMPLE_ARRAY) {
             return self.set_error(GL_INVALID_ENUM);
         }
-        let (Ok(level), Ok(border)) = (u32::try_from(level), u32::try_from(border)) else {
-            return self.set_error(GL_INVALID_VALUE);
+        let image = match check_image(target, level, size, border) {
+            Ok(image) => image,
+            Err(error) => return self.set_error(error),
         };
-        // Only the targets of OpenGL 2.1 have borders.
-        let bordered = matches!(target, GL_TEXTURE_1D | GL_TEXTURE_2D | GL_TEXTURE_3D | GL_TEXTURE_CUBE_MAP);
-        if level > max_level(target) || border > 1 || (border != 0 && !bordered) {
-            return self.set_error(GL_INVALID_VALUE);
-        }
-        let dims = dimensions(target);
-        // A size counts its border on both sides (array layers have none).
-        let mut inner = [0u32; 3];
-        for (axis, &s) in size.iter().enumerate().take(dims) {
-            let edge = 2 * border;
-            match u32::try_from(s).ok().and_then(|s| s.checked_sub(edge)) {
-                Some(s) => inner[axis] = s,
-                None => return self.set_error(GL_INVALID_VALUE),
-            }
-        }
-        if target == GL_TEXTURE_CUBE_MAP && size[0] != size[1] {
-            return self.set_error(GL_INVALID_VALUE);
-        }
-        let fits = inner.iter().zip(limits(target, level)).take(dims).all(|(&s, max)| s <= max);
-        let state = if fits {
-            let size: [u32; 3] = core::array::from_fn(|axis| if axis < dims { size[axis] as u32 } else { 1 });
-            ProxyLevel { width: size[0], height: size[1], depth: size[2], border, internal, samples: 0, fixed_samples: true }
+        let state = if image.fits {
+            let [width, height, depth] = image.size;
+            ProxyLevel { width, height, depth, border: image.border, internal, samples: 0, fixed_samples: true }
         } else {
             ProxyLevel::REJECTED
         };
-        self.proxies.insert((proxy, level), state);
+        self.proxies.insert((proxy, image.level), state);
     }
 
     /// glTexImage2DMultisample / glTexImage3DMultisample with a proxy
@@ -185,9 +372,12 @@ impl Context {
     /// glGetTexLevelParameter of a proxy target's level (None: a name
     /// it doesn't have, an error).
     pub fn proxy_level_parameter(&mut self, proxy: u32, level: i32, pname: u32) -> Option<u32> {
-        let Ok(level) = u32::try_from(level) else {
-            self.set_error(GL_INVALID_VALUE);
-            return None;
+        let level = match check_level_query(proxy, level) {
+            Ok(level) => level,
+            Err(error) => {
+                self.set_error(error);
+                return None;
+            }
         };
         let state = self.proxies.get(&(proxy, level)).copied().unwrap_or_default();
         let has_image = state.width != 0 && state.height != 0;
@@ -197,14 +387,16 @@ impl Context {
             0x8071 => state.depth,         // GL_TEXTURE_DEPTH
             0x1003 => state.internal,      // GL_TEXTURE_INTERNAL_FORMAT
             0x1005 => state.border,        // GL_TEXTURE_BORDER
-            0x805C..=0x805F => if has_image { 8 } else { 0 }, // GL_TEXTURE_RED_SIZE...
             0x9106 => state.samples,       // GL_TEXTURE_SAMPLES
             0x9107 => u32::from(state.fixed_samples), // GL_TEXTURE_FIXED_SAMPLE_LOCATIONS
             0x86A1 => 0,                   // GL_TEXTURE_COMPRESSED
-            _ => {
-                self.set_error(GL_INVALID_ENUM);
-                return None;
-            }
+            _ => match component_size(state.internal, pname) {
+                Some(bits) => bits * u32::from(has_image),
+                None => {
+                    self.set_error(GL_INVALID_ENUM);
+                    return None;
+                }
+            },
         })
     }
 }

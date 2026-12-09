@@ -250,6 +250,12 @@ pub enum Cmd {
     TexParameterOf(u32, u32, [f32; 4]),
     /// A texture upload of any target or format (`textures`).
     TexUpload(Box<super::textures::TexUpload>),
+    /// glTexImage's target, level, internal format and border: what
+    /// glGetTexLevelParameter reads back of the level.
+    TexLevelFormat(u32, u32, u32, u32),
+    /// The error a call's arguments are, raised where the call runs (at
+    /// once, or each time the display list it was compiled into does).
+    Error(u32),
     /// glDrawBuffers / glDrawBuffer.
     DrawBuffers(Vec<u32>),
     /// glReadBuffer.
@@ -338,6 +344,9 @@ pub struct Texture {
     /// `sample_texels`), and a depth one's depths (bottom row first).
     pub sample_floats: Option<Vec<[f32; 4]>>,
     pub sample_depth: Vec<f32>,
+    /// Each level's internal format and border as glTexImage gave them
+    /// (by level; None: not given, a level made some other way).
+    pub level_formats: Vec<Option<(u32, u32)>>,
 }
 
 impl Default for Texture {
@@ -372,6 +381,7 @@ impl Default for Texture {
             sample_texels: Vec::new(),
             sample_floats: None,
             sample_depth: Vec::new(),
+            level_formats: Vec::new(),
         }
     }
 }
@@ -1280,8 +1290,14 @@ impl Context {
                     texture.generate_mipmaps();
                 }
             }
+            Cmd::TexLevelFormat(target, level, internal, border) => {
+                let name = self.bound_to(target);
+                self.textures.entry(name).or_default().set_level_format(level, internal, border);
+            }
+            Cmd::Error(error) => self.set_error(error),
             Cmd::TexImage(level, width, height, texels) => {
                 let texture = self.textures.entry(self.bound_texture).or_default();
+                texture.forget_level_format(level);
                 if level == 0 {
                     texture.width = width;
                     texture.height = height;

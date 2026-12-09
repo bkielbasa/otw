@@ -130,6 +130,11 @@ fn the_commands_that_are_not_compiled_leave_the_list_empty() {
         ("glDeleteTextures", &[1, out]),
         ("glIsTexture", &[1]),
         ("glAreTexturesResident", &[1, out, buf]),
+        // Proxy textures (#273): GL_PROXY_TEXTURE_1D/2D/3D.
+        ("glTexImage1D", &[0x8063, 0, 0x8058, 4, 0, 0x1908, 0x1401, 0]),
+        ("glTexImage2D", &[0x8064, 0, 0x8058, 4, 4, 0, 0x1908, 0x1401, 0]),
+        ("glTexImage3D", &[0x8070, 0, 0x8058, 4, 4, 4, 0, 0x1908, 0x1401, 0]),
+        ("glGetTexLevelParameteriv", &[0x8064, 0, 0x1000, out]),
         // Pixels.
         ("glPixelStorei", &[0x0CF5, 1]),
         ("glPixelStoref", &[0x0D05, f(1.0)]),
@@ -162,6 +167,7 @@ fn the_commands_that_are_not_compiled_leave_the_list_empty() {
         ("glGetBooleanv", &[0x0B71, out]),
         ("glGetPointerv", &[0x808E, out]),
         ("glGetTexParameteriv", &[GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, out]),
+        ("glGetTexLevelParameteriv", &[GL_TEXTURE_2D, 0, 0x1000, out]),
         ("glGetTexEnviv", &[0x2300, 0x2200, out]),
         ("glGetLightfv", &[0x4000, 0x1200, out]),
         ("glGetMaterialfv", &[0x0404, 0x1200, out]),
