@@ -7,7 +7,10 @@
  * shader takes an offset from a dynamic constant buffer (Map). It checks
  * the back buffer through a staging copy (CopyResource, Map for reading),
  * presents it, and when its window is closed ends with the number of
- * checks that failed (0: all passed; 100+ a step that failed). The
+ * checks that failed (0: all passed; 100+ a step that failed). It lets
+ * go of what it bound before drawing, as programs do (the context holds
+ * its own references, and VSGetShader hands the shader back), and draws
+ * the far quad again with a depth bias, clamped and then not. The
  * shaders (src/win32/d3d11/dxbc/testdata/tri_*.hlsl) come compiled as
  * DXBC in d3d11tri_shaders.h. */
 #define COBJMACROS
@@ -213,12 +216,48 @@ static void draw(void) {
     ID3D11DeviceContext_OMSetDepthStencilState(context, dss, 0);
     ID3D11DeviceContext_OMSetRenderTargets(context, 1, &rtv, dsv);
 
+    /* Bound, the program's own references go: the context keeps them. */
+    ID3D11VertexShader_Release(vs);
+    ID3D11PixelShader_Release(ps);
+    ID3D11InputLayout_Release(il);
+    ID3D11Buffer_Release(vb);
+    ID3D11Buffer_Release(ib);
+    ID3D11Buffer_Release(cb);
+    ID3D11SamplerState_Release(sampler);
+    ID3D11RasterizerState_Release(rs);
+    ID3D11DepthStencilState_Release(dss);
+    ID3D11DepthStencilView_Release(dsv);
+    ID3D11Texture2D_Release(depth);
+    ID3D11VertexShader *bound = NULL;
+    ID3D11DeviceContext_VSGetShader(context, &bound, NULL, NULL);
+    int stale = bound != vs;
+    if (bound) ID3D11VertexShader_Release(bound);
+
     ID3D11DeviceContext_PSSetShaderResources(context, 0, 1, &plain);
     ID3D11DeviceContext_Draw(context, 3, 0);
     ID3D11DeviceContext_PSSetShaderResources(context, 0, 1, &checks);
     ID3D11DeviceContext_DrawIndexed(context, 6, 0, 3);
     ID3D11DeviceContext_PSSetShaderResources(context, 0, 1, &plain);
     ID3D11DeviceContext_DrawIndexed(context, 6, 0, 7);
+    ID3D11DeviceContext_DrawIndexed(context, 6, 0, 11);
+
+    /* The green quad (0.6) again, 0.5 nearer by its DepthBias (2^23 steps
+     * of the 24-bit depth buffer): clamped to 0.3 by DepthBiasClamp it
+     * stays behind magenta (0.2); unclamped, in a scissor rectangle
+     * around (0.8, -0.8), it comes in front. */
+    rd.DepthBias = -8388608;
+    rd.DepthBiasClamp = -0.3f;
+    check(ID3D11Device_CreateRasterizerState(device, &rd, &rs), 121);
+    ID3D11DeviceContext_RSSetState(context, rs);
+    ID3D11RasterizerState_Release(rs);
+    ID3D11DeviceContext_DrawIndexed(context, 6, 0, 11);
+    rd.DepthBiasClamp = 0.0f;
+    rd.ScissorEnable = TRUE;
+    check(ID3D11Device_CreateRasterizerState(device, &rd, &rs), 122);
+    ID3D11DeviceContext_RSSetState(context, rs);
+    ID3D11RasterizerState_Release(rs);
+    D3D11_RECT front = {px(0.77f), py(-0.77f), px(0.83f), py(-0.83f)};
+    ID3D11DeviceContext_RSSetScissorRects(context, 1, &front);
     ID3D11DeviceContext_DrawIndexed(context, 6, 0, 11);
 
     /* Check the frame through a staging copy. */
@@ -233,7 +272,7 @@ static void draw(void) {
     check(ID3D11DeviceContext_Map(context, (ID3D11Resource *)staging, 0, D3D11_MAP_READ, 0, &m), 119);
     mapped = m.pData;
     pitch = m.RowPitch;
-    failed = 0;
+    failed = stale;
     expect(-0.98f, 0.0f, 0x000080);  /* the clear colour */
     expect(-0.85f, 0.85f, 0xFF0000); /* the texture's four texels */
     expect(-0.65f, 0.85f, 0x00FF00);
@@ -241,6 +280,7 @@ static void draw(void) {
     expect(-0.65f, 0.65f, 0xFFFFFF);
     expect(0.7f, -0.7f, 0xFF00FF);   /* nearer magenta in front of green */
     expect(0.55f, -0.55f, 0x00FF00); /* green where magenta isn't */
+    expect(0.8f, -0.8f, 0x00FF00);   /* green biased in front */
     unsigned mid = pixel(0.0f, -0.5f);
     if (!((mid >> 16) & 0xFF) || !((mid >> 8) & 0xFF) || !(mid & 0xFF)) failed++;
     ID3D11DeviceContext_Unmap(context, (ID3D11Resource *)staging, 0);
