@@ -14,7 +14,8 @@
  *     returns (1, 2, 3, 4) and B whose method returns its constants. It
  *     runs with an A and a B made by CreateClassInstance, the B the shader
  *     declares (GetClassInstance), and no instance at all (the call does
- *     nothing).
+ *     nothing); CSGetShader then hands back the instances it was set
+ *     with (#217).
  * The window is then cleared green when every check passed, red if not. */
 #define TITLE "Direct3D 11 shader model 5 test"
 #include "d3d11common.h"
@@ -256,10 +257,28 @@ static void draw(void) {
     got[0] = type_ok;
     got[1] = desc_ok;
     expect4(got, 1, 1, got[2], got[3]);
+    /* CSGetShader gives back the shader and its instances (#217): bound
+     * with A and the declared b, room for four, two come back. */
+    ID3D11ClassInstance *pair[2] = {a, named}, *back_instances[4] = {NULL, NULL, NULL, NULL};
+    ID3D11ComputeShader *back_shader = NULL;
+    UINT back_count = 4;
+    ID3D11DeviceContext_CSSetShader(context, ics, pair, 2);
+    ID3D11DeviceContext_CSGetShader(context, &back_shader, back_instances, &back_count);
+    got[0] = back_shader == ics;
+    got[1] = back_count;
+    got[2] = back_instances[0] == a;
+    got[3] = back_instances[1] == named && back_instances[2] == NULL;
+    expect4(got, 1, 2, 1, 1);
+    if (back_shader)
+        ID3D11ComputeShader_Release(back_shader);
+    for (unsigned i = 0; i < 2; i++)
+        if (back_instances[i])
+            ID3D11ClassInstance_Release(back_instances[i]);
 
     /* What the checks found, in the window: green, or red with the
      * failed checks' bits (1: the first gather .. 1 << 9: the class
-     * instance's name and description) in green and blue. */
+     * instance's name and description, 1 << 10: CSGetShader's) in green
+     * and blue. */
     ID3D11RenderTargetView *rtv;
     check(ID3D11Device_CreateRenderTargetView(device, (ID3D11Resource *)back, NULL, &rtv), 103);
     float green[4] = {0.0f, 1.0f, 0.0f, 1.0f};
