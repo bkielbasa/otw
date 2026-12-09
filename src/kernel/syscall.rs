@@ -61,6 +61,12 @@ pub trait SystemCalls {
         None
     }
 
+    /// `native` (from [`native`](Self::native)) was placed at `at` in the
+    /// program's memory: the subsystem registers the unwind data of code
+    /// that calls the program back (x64 `bsearch`), so that an exception
+    /// or a stack walk goes through it.
+    fn native_placed(&self, _native: Native, _at: u64) {}
+
     /// Whether code may run in the page at `va`, for a process that keeps
     /// data from running (DEP): `Some` for memory the subsystem knows the
     /// protection of (images, VirtualAlloc, heaps), `None` for the rest.

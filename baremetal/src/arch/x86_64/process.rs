@@ -67,6 +67,7 @@ impl ArchProcess for Arch {
                         at
                     }
                 };
+                runner.syscalls.native_placed(native, at);
                 let slot_size = if runner.x64 { 8 } else { 4 };
                 runner.write(entry.slot_va as u64, &at.to_le_bytes()[..slot_size]);
                 bound += 1;

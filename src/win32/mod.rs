@@ -1956,10 +1956,10 @@ impl SystemCalls for ApiContext {
         let (dll, name) = self.resolve(dll, name)?;
         let text = name.as_str()?;
         if is_ucrt(api_set_host(&dll).unwrap_or(&dll)) {
-            return ucrt::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: false });
+            return ucrt::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: ucrt::native_x64_slow(text) });
         }
         if msvcrt::is_msvcrt(&dll) {
-            return msvcrt64::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: false });
+            return msvcrt64::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: ucrt::native_x64_slow(text) });
         }
         // KERNEL32's own, when the subsystem has the function (the slow
         // path is its system call).
@@ -1967,6 +1967,10 @@ impl SystemCalls for ApiContext {
             return native::kernel_native(text);
         }
         None
+    }
+
+    fn native_placed(&self, native: crate::kernel::syscall::Native, at: u64) {
+        native::placed_at(self, native, at);
     }
 
     fn native_x86(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {

@@ -1378,6 +1378,43 @@ mod tests {
     }
 
     #[test]
+    fn bsearchs_machine_code_unwinds_to_its_caller() {
+        // bsearch runs as OTW's machine code that calls the program's
+        // comparison function (#256). An exception that function raises
+        // (or a stack walk from it) must get through bsearch's frame to its
+        // caller, as through msvcrt's own bsearch: its function table is
+        // registered where the code is placed.
+        const AT: u64 = 0x7_0000;
+        const SP: u64 = 0x9_0000;
+        let ctx = ApiContext::default();
+        let mut memory = Recorded::default();
+        let native = crate::kernel::syscall::Native { code: crate::win32::ucrt::native_x64("bsearch").unwrap(), slow: true };
+        memory.write_bytes(AT as u32, &crate::kernel::syscall::placed(native, AT, 0x6_0000)).unwrap();
+        crate::win32::native::placed_at(&ctx, native, AT);
+        // Inside its body, past the call to the comparison function.
+        let return_from_compare = AT + 0x6B;
+        let (base, entry) = lookup(&ctx, &mut memory, return_from_compare).expect("bsearch's function entry");
+        assert_eq!((base, entry), (AT, AT + 0xBC));
+        assert_eq!(lookup(&ctx, &mut memory, AT + 0x200), None, "past its code: not bsearch's");
+        // Its frame: 0x20 of home space, then r14, r13, r12, rdi, rsi, rbp,
+        // rbx as pushed, then the return address into its caller.
+        let saved = [(14usize, 0xE14u64), (13, 0xE13), (12, 0xE12), (7, 0xED1), (6, 0xE51), (5, 0xEB9), (3, 0xEB3)];
+        for (i, &(_, value)) in saved.iter().enumerate() {
+            memory.write_bytes((SP + 0x20 + 8 * i as u64) as u32, &value.to_le_bytes()).unwrap();
+        }
+        memory.write_bytes((SP + 0x58) as u32, &0x14_0001_2345u64.to_le_bytes()).unwrap();
+        let mut regs = FullRegisters::default();
+        regs.rip = return_from_compare;
+        regs.gpr[4] = SP;
+        virtual_unwind(&mut memory, 1, base, entry, &mut regs);
+        assert_eq!(regs.rip, 0x14_0001_2345, "back in bsearch's caller");
+        assert_eq!(regs.gpr[4], SP + 0x60, "the caller's stack pointer");
+        for (register, value) in saved {
+            assert_eq!(regs.gpr[register], value, "register {register} as the caller had it");
+        }
+    }
+
+    #[test]
     fn generated_code_is_looked_up_through_the_programs_callback() {
         // The .NET runtime's JIT-compiled code: RtlInstallFunctionTableCallback
         // over its code heap; the callback finds the function's entry.

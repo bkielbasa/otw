@@ -3278,6 +3278,7 @@ fn build<'a>(
                 at
             };
             let at = if native.slow { place(&mut code) } else { *placed.entry(native.code).or_insert_with(|| place(&mut code)) };
+            syscalls.native_placed(native, at as u64);
             bindings.push((entry.slot_va, at));
         }
         {

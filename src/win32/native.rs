@@ -526,10 +526,24 @@ fn place<M: crate::win32::GuestMemory + ?Sized>(
     let at = page + used;
     let code = if memory.is_arm64() || ctx.shared.borrow().arm64 { placed_arm64(native, thunk as u64) } else { placed(native, at as u64, thunk as u64) };
     memory.write_bytes(at, &code)?;
-    let mut shared = ctx.shared.borrow_mut();
-    shared.ucrt.native_page = Some((page, (used + native.code.len() as u32 + 15) & !15));
-    shared.ucrt.native.insert(name.into(), at);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.ucrt.native_page = Some((page, (used + native.code.len() as u32 + 15) & !15));
+        shared.ucrt.native.insert(name.into(), at);
+    }
+    placed_at(ctx, native, at as u64);
     Some(at)
+}
+
+/// `native` is at `at` in the program's memory (put there by the kernel
+/// as an import is bound, or by `place`): code that calls the program back
+/// has its function table registered (`ucrt::native_x64_unwind`), as
+/// `RtlAddFunctionTable` would, so that exceptions and stack walks go
+/// through its frame to its caller.
+pub fn placed_at(ctx: &crate::win32::ApiContext, native: Native, at: u64) {
+    if let Some(table) = crate::win32::ucrt::native_x64_unwind(native.code) {
+        ctx.shared.borrow_mut().nt.function_tables.push((at, at + u64::from(table), 1));
+    }
 }
 
 /// Where the process's threads start (`SystemCalls::thread_start`):

@@ -620,7 +620,7 @@ mod tests {
         // process: they run in the program as the UCRT's machine code, not
         // as system calls that take the process's lock (VLC: 50,000
         // strcmp calls in 5 seconds, #203).
-        for name in ["strcmp", "strncmp", "_stricmp", "strlen", "wcslen", "memcpy", "memmove", "memset", "memcmp"] {
+        for name in ["strcmp", "strncmp", "_stricmp", "strchr", "bsearch", "strlen", "wcslen", "memcpy", "memmove", "memset", "memcmp"] {
             assert_eq!(native_x64(name), crate::win32::ucrt::native_x64(name), "{name}");
             assert!(native_x64(name).is_some(), "{name}");
         }
@@ -635,6 +635,10 @@ mod tests {
         assert!(import("msvcrt.dll", "strcmp").is_some_and(|n| !n.slow));
         assert!(import("MSVCRT.DLL", "memcpy").is_some());
         assert!(import("msvcrt.dll", "malloc").is_none());
+        // bsearch, which calls the program back, goes to its system call
+        // for the arguments the C runtime refuses (#256).
+        assert!(import("msvcrt.dll", "bsearch").is_some_and(|n| n.slow));
+        assert!(import("msvcrt.dll", "strchr").is_some_and(|n| !n.slow));
     }
 
     #[test]

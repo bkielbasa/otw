@@ -1761,6 +1761,35 @@ fn guest(memory: &mut dyn GuestMemory, function: u64, args: &[u64]) -> u64 {
     memory.call_guest_wide(function as u32, args).unwrap_or(0)
 }
 
+/// The C runtime's bsearch over `count` elements of `width` bytes from
+/// `base`, `compare(element)` giving the key's order against it: the
+/// element found, if any. The elements are probed in the order Microsoft's
+/// C runtime probes them (bsearch.cpp): of an even count the middle's lower
+/// neighbour, and a last single element compared once. The order is what
+/// a program can see: which of equal elements is found, and which
+/// elements its comparison function is shown. The machine code a 64-bit
+/// program runs (`native_x64("bsearch")`) does the same.
+pub fn bsearch_probes(base: u64, count: u64, width: u64, mut compare: impl FnMut(u64) -> i32) -> Option<u64> {
+    let (mut low, mut count) = (base, count);
+    while count != 0 {
+        let half = count / 2;
+        if half == 0 {
+            return (compare(low) == 0).then_some(low);
+        }
+        let lower = if count & 1 != 0 { half } else { half - 1 };
+        let middle = low.wrapping_add(lower.wrapping_mul(width));
+        match compare(middle) {
+            0 => return Some(middle),
+            order if order < 0 => count = lower,
+            _ => {
+                low = middle.wrapping_add(width);
+                count = half;
+            }
+        }
+    }
+    None
+}
+
 fn run_atexit(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     while let Some(function) = state(ctx, |s| s.atexit.pop()) {
         guest(memory, function, &[]);
@@ -2768,19 +2797,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "bsearch" => {
-            // bsearch(key, base, count, width, compare)
-            let (mut low, mut high) = (0u64, arg(2));
-            while low < high {
-                let middle = (low + high) / 2;
-                let element = arg(1) + middle * arg(3);
-                let order = guest(memory, arg(4), &[arg(0), element]) as u32 as i32;
-                match order {
-                    0 => return ok(element),
-                    o if o < 0 => high = middle,
-                    _ => low = middle + 1,
-                }
+            // bsearch(key, base, count, width, compare). A 64-bit program
+            // runs it as machine code (`native_x64`), which comes here only
+            // for the arguments the C runtime refuses; a 32-bit one here.
+            let (key, base, count, width, compare) = (arg(0), arg(1), arg(2), arg(3), arg(4));
+            if width == 0 || compare == 0 || (base == 0 && count != 0) {
+                // (_VALIDATE_RETURN: errno EINVAL, no element.)
+                set_errno(ctx, memory, EINVAL);
+                return ok(0);
             }
-            ok(0)
+            let found = bsearch_probes(base, count, width, |element| guest(memory, compare, &[key, element]) as u32 as i32);
+            ok(found.unwrap_or(0))
         }
         "nan" | "nanf" => {
             if name == "nan" {
@@ -3870,6 +3897,162 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    fn native_strchr_finds_the_byte_or_the_terminator() {
+        // strchr runs in the program as machine code (VLC: ~7,500 calls in
+        // 5 s, each a system call with the process's lock, #256).
+        let text = b"a:b/c:\xE9d\0after".to_vec();
+        let at = text.as_ptr() as u64;
+        let find = |c: u64| native_call("strchr", at, c, 0);
+        assert_eq!(find(u64::from(b':')), at + 1, "the first of two");
+        assert_eq!(find(u64::from(b'a')), at, "the first byte");
+        assert_eq!(find(u64::from(b'd')), at + 7);
+        assert_eq!(find(u64::from(b'@')), 0, "none: NULL");
+        assert_eq!(find(0), at + 8, "0 finds the terminator");
+        assert_eq!(find(u64::from(b'f')), 0, "nothing past the terminator is looked at");
+        // c is converted to char: only its low byte counts, and a byte
+        // above 0x7F (a negative char) is found too.
+        assert_eq!(find(0x100 | u64::from(b'/')), at + 3);
+        assert_eq!(find(0xFFFF_FFE9), at + 6, "(char)0xE9 given as -23");
+        let empty = b"\0".to_vec();
+        assert_eq!(native_call("strchr", empty.as_ptr() as u64, u64::from(b'x'), 0), 0);
+        assert_eq!(native_call("strchr", empty.as_ptr() as u64, 0, 0), empty.as_ptr() as u64);
+    }
+
+    /// The elements bsearch's comparison function was shown, in order
+    /// (`native_bsearch_probes_as_the_c_runtime`).
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    static PROBES: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+    /// A comparison function as a program gives bsearch (compiled code
+    /// that uses the registers the x64 convention lets it): the key and
+    /// the element are u32s.
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    extern "win64" fn compare_u32(key: *const u32, element: *const u32) -> i32 {
+        PROBES.lock().unwrap().push(element as u64);
+        // SAFETY: the test's key and array.
+        let (key, element) = unsafe { (*key, *element) };
+        key.cmp(&element) as i32
+    }
+
+    /// Run bsearch's machine code on this CPU, its slow path a stub that
+    /// returns 0x5105 (the system call it would make).
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    fn native_bsearch(key: u64, base: u64, count: u64, width: u64, compare: u64) -> u64 {
+        let native = crate::kernel::syscall::Native { code: native_x64("bsearch").unwrap(), slow: native_x64_slow("bsearch") };
+        // SAFETY: a fresh page, written then made executable, called with
+        // the x64 Windows convention the code is written for.
+        unsafe {
+            let page = libc::mmap(core::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
+            assert_ne!(page, libc::MAP_FAILED);
+            let at = page as u64;
+            let slow = [0xB8, 0x05, 0x51, 0x00, 0x00, 0xC3]; // mov eax, 0x5105; ret
+            let code = crate::kernel::syscall::placed(native, at, at + 0x800);
+            core::ptr::copy_nonoverlapping(code.as_ptr(), page as *mut u8, code.len());
+            core::ptr::copy_nonoverlapping(slow.as_ptr(), (page as *mut u8).add(0x800), slow.len());
+            assert_eq!(libc::mprotect(page, 4096, libc::PROT_READ | libc::PROT_EXEC), 0);
+            let function: extern "win64" fn(u64, u64, u64, u64, u64) -> u64 = core::mem::transmute(page);
+            let result = function(key, base, count, width, compare);
+            libc::munmap(page, 4096);
+            result
+        }
+    }
+
+    #[test]
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    fn native_bsearch_probes_as_the_c_runtime() {
+        // bsearch runs in the program as machine code that calls the
+        // program's comparison function itself: before, the subsystem
+        // called it back with the process's lock held for the whole search
+        // (VLC: ~3,500 searches in 5 s, #256). It shows the comparison
+        // function the same elements, in the same order, as Microsoft's C
+        // runtime (`bsearch_probes`): which of equal elements is found
+        // depends on it.
+        let compare = compare_u32 as usize as u64;
+        for count in 0..40u64 {
+            // Sorted, with runs of equal values (each value twice or thrice).
+            let array: Vec<u32> = (0..count as u32).map(|i| i * 2 / 5).collect();
+            let base = array.as_ptr() as u64;
+            for key in 0..=(count as u32 / 2 + 1) {
+                let key_cell = key;
+                let key_at = &key_cell as *const u32 as u64;
+                let expected_probes = std::cell::RefCell::new(Vec::new());
+                let expected = bsearch_probes(base, count, 4, |element| {
+                    expected_probes.borrow_mut().push(element);
+                    let value = array[((element - base) / 4) as usize];
+                    key.cmp(&value) as i32
+                });
+                PROBES.lock().unwrap().clear();
+                let found = native_bsearch(key_at, base, count, 4, compare);
+                assert_eq!(found, expected.unwrap_or(0), "count {count}, key {key}");
+                assert_eq!(*PROBES.lock().unwrap(), expected_probes.into_inner(), "count {count}, key {key}");
+                if let Some(at) = expected {
+                    assert_eq!(array[((at - base) / 4) as usize], key);
+                } else {
+                    assert!(!array.contains(&key));
+                }
+            }
+        }
+        // Wide elements (a struct of 24 bytes keyed by its first u32).
+        let array: Vec<[u32; 6]> = (0..9).map(|i| [i * 10, 0xAAAA, 0, 0, 0, 0xBBBB]).collect();
+        let base = array.as_ptr() as u64;
+        let key = 70u32;
+        assert_eq!(native_bsearch(&key as *const u32 as u64, base, 9, 24, compare), base + 7 * 24);
+        let key = 71u32;
+        assert_eq!(native_bsearch(&key as *const u32 as u64, base, 9, 24, compare), 0);
+        // What the C runtime refuses goes to the system call (errno
+        // EINVAL there); no element is compared.
+        PROBES.lock().unwrap().clear();
+        let key_at = &key as *const u32 as u64;
+        assert_eq!(native_bsearch(key_at, base, 9, 0, compare), 0x5105, "no width");
+        assert_eq!(native_bsearch(key_at, base, 9, 24, 0), 0x5105, "no comparison function");
+        assert_eq!(native_bsearch(key_at, 0, 9, 24, compare), 0x5105, "no base for 9 elements");
+        assert!(PROBES.lock().unwrap().is_empty());
+        // No base and no elements: nothing found, nothing compared.
+        assert_eq!(native_bsearch(key_at, 0, 0, 24, compare), 0);
+        assert_eq!(native_bsearch(key_at, base, 0, 24, compare), 0);
+        assert!(PROBES.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn bsearch_probes_as_microsofts_c_runtime() {
+        // Microsoft's bsearch.cpp: of 4 elements it looks at the second
+        // (the middle's lower neighbour), then halves; a last element is
+        // compared once. 1, 2, 2, 3 searched for 2 finds the first 2.
+        let probed = |values: &[i32], key: i32| {
+            let mut seen = Vec::new();
+            let found = bsearch_probes(100, values.len() as u64, 10, |at| {
+                seen.push((at - 100) / 10);
+                key.cmp(&values[((at - 100) / 10) as usize]) as i32
+            });
+            (found.map(|at| (at - 100) / 10), seen)
+        };
+        assert_eq!(probed(&[1, 2, 2, 3], 2), (Some(1), vec![1]));
+        assert_eq!(probed(&[1, 2, 2, 3], 3), (Some(3), vec![1, 2, 3]));
+        assert_eq!(probed(&[1, 2, 3], 3), (Some(2), vec![1, 2]));
+        assert_eq!(probed(&[1, 2, 3], 0), (None, vec![1, 0]));
+        assert_eq!(probed(&[5], 5), (Some(0), vec![0]));
+        assert_eq!(probed(&[], 5), (None, vec![]));
+        // 2, 2, 2, 2, 2: the middle (odd count: index 2) is found.
+        assert_eq!(probed(&[2, 2, 2, 2, 2], 2), (Some(2), vec![2]));
+    }
+
+    #[test]
+    fn bsearch_refuses_what_the_c_runtime_refuses() {
+        // No width, no comparison function, or no base for elements: NULL
+        // and errno EINVAL, the comparison function never called (the
+        // slow path of the machine code, and 32-bit programs).
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        for args in [[0x100, 0x200, 3, 0, 0x9000], [0x100, 0x200, 3, 4, 0], [0x100, 0, 3, 4, 0x9000]] {
+            assert_eq!(call(&ctx, &mut m, "_set_errno", &[0]).unwrap().wide, Some(0));
+            assert_eq!(call(&ctx, &mut m, "bsearch", &args).unwrap().wide, Some(0), "{args:x?}");
+            let errno = call(&ctx, &mut m, "_errno", &[]).unwrap().wide.unwrap();
+            assert_eq!(m.read_u32(errno as u32), Some(EINVAL), "{args:x?}");
+        }
+    }
+
+    #[test]
     fn memory_functions() {
         let ctx = ApiContext::default();
         let mut m = Sparse::default();
@@ -4338,6 +4521,131 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
             0xEB, 0xDF, // jmp loop
             0xC3, // done: ret
         ],
+        // strchr: the first byte equal to (char)c, the terminator included
+        // (looking for 0 finds it); 0 when there is none. VLC: ~7,500
+        // calls in 5 s, each a system call with the process's lock (#256).
+        "strchr" => &[
+            0x48, 0x89, 0xC8, // mov rax, rcx
+            0x44, 0x8A, 0x00, // loop: mov r8b, [rax]
+            0x41, 0x38, 0xD0, // cmp r8b, dl
+            0x74, 0x0C, // je done
+            0x45, 0x84, 0xC0, // test r8b, r8b
+            0x74, 0x05, // jz not_found
+            0x48, 0xFF, 0xC0, // inc rax
+            0xEB, 0xEE, // jmp loop
+            0x31, 0xC0, // not_found: xor eax, eax
+            0xC3, // done: ret
+        ],
+        "bsearch" => &BSEARCH_X64,
         _ => return None,
     })
 }
+
+/// Whether `name`'s machine code (`native_x64`) ends with a jump to its
+/// own system call (`Native::slow`), for what it does not do itself.
+pub fn native_x64_slow(name: &str) -> bool {
+    name == "bsearch"
+}
+
+/// Where a [`native_x64`] code's RUNTIME_FUNCTION lies, as an offset into
+/// the code, for code that calls the program back and so must be unwound
+/// through (an exception its callback raises, a stack walk). Its RVAs are
+/// relative to the code's start: placed at `at`, the code is a function
+/// table of one entry at `at + offset` with base `at` (`RtlAddFunctionTable`).
+pub fn native_x64_unwind(code: &[u8]) -> Option<u32> {
+    (code == BSEARCH_X64.as_slice()).then_some(BSEARCH_X64_TABLE)
+}
+
+/// Offset of bsearch's RUNTIME_FUNCTION in [`BSEARCH_X64`].
+const BSEARCH_X64_TABLE: u32 = 0xBC;
+
+/// bsearch(key RCX, base RDX, count R8, width R9, compare [RSP+0x28]) as
+/// Microsoft's C runtime does it (`bsearch_probes`), calling the program's
+/// comparison function itself: before, the subsystem called it back with
+/// the process's lock held for the whole search (VLC: ~3,500 searches in
+/// 5 s, #256). Arguments the C runtime refuses (no width, no comparison
+/// function, no base for a count) go to the system call, which sets errno.
+/// Its frame (seven registers pushed, 0x20 of home space for the callee)
+/// is described by UNWIND_INFO at 0xA8 and a RUNTIME_FUNCTION at 0xBC
+/// (relative to the code's start): an exception the comparison function
+/// raises unwinds through it to bsearch's caller, as through msvcrt's own.
+static BSEARCH_X64: [u8; 0xCD] = [
+    0x4D, 0x85, 0xC9, // 0x00: test r9, r9
+    0x0F, 0x84, 0xBF, 0x00, 0x00, 0x00, // je slow
+    0x48, 0x8B, 0x44, 0x24, 0x28, // mov rax, [rsp + 0x28] (compare)
+    0x48, 0x85, 0xC0, // test rax, rax
+    0x0F, 0x84, 0xB1, 0x00, 0x00, 0x00, // je slow
+    0x48, 0x85, 0xD2, // test rdx, rdx
+    0x75, 0x09, // jne prologue
+    0x4D, 0x85, 0xC0, // test r8, r8
+    0x0F, 0x85, 0xA3, 0x00, 0x00, 0x00, // jne slow
+    0x53, // 0x25 prologue: push rbx
+    0x55, // push rbp
+    0x56, // push rsi
+    0x57, // push rdi
+    0x41, 0x54, // push r12
+    0x41, 0x55, // push r13
+    0x41, 0x56, // push r14
+    0x48, 0x83, 0xEC, 0x20, // sub rsp, 0x20 (home space; RSP 16-aligned)
+    0x48, 0x89, 0xCB, // mov rbx, rcx (key)
+    0x48, 0x89, 0xD6, // mov rsi, rdx (low)
+    0x4C, 0x89, 0xC7, // mov rdi, r8 (count)
+    0x4C, 0x89, 0xCD, // mov rbp, r9 (width)
+    0x49, 0x89, 0xC4, // mov r12, rax (compare)
+    0x48, 0x85, 0xFF, // 0x42 loop: test rdi, rdi
+    0x74, 0x49, // je not_found
+    0x49, 0x89, 0xFE, // mov r14, rdi
+    0x49, 0xD1, 0xEE, // shr r14, 1 (half)
+    0x74, 0x31, // je last (one element)
+    0x40, 0xF6, 0xC7, 0x01, // test dil, 1
+    0x75, 0x03, // jne odd
+    0x49, 0xFF, 0xCE, // dec r14 (even: half - 1 below the middle)
+    0x4D, 0x89, 0xF5, // 0x58 odd: mov r13, r14
+    0x4C, 0x0F, 0xAF, 0xED, // imul r13, rbp
+    0x49, 0x01, 0xF5, // add r13, rsi (middle)
+    0x48, 0x89, 0xD9, // mov rcx, rbx
+    0x4C, 0x89, 0xEA, // mov rdx, r13
+    0x41, 0xFF, 0xD4, // call r12
+    0x85, 0xC0, // test eax, eax
+    0x74, 0x25, // je found
+    0x78, 0x0A, // js less
+    0x49, 0x8D, 0x74, 0x2D, 0x00, // lea rsi, [r13 + rbp] (above the middle)
+    0x48, 0xD1, 0xEF, // shr rdi, 1 (half)
+    0xEB, 0xC7, // jmp loop
+    0x4C, 0x89, 0xF7, // 0x7B less: mov rdi, r14
+    0xEB, 0xC2, // jmp loop
+    0x48, 0x89, 0xD9, // 0x80 last: mov rcx, rbx
+    0x48, 0x89, 0xF2, // mov rdx, rsi
+    0x41, 0xFF, 0xD4, // call r12
+    0x49, 0x89, 0xF5, // mov r13, rsi
+    0x85, 0xC0, // test eax, eax
+    0x74, 0x04, // je found
+    0x31, 0xC0, // 0x90 not_found: xor eax, eax
+    0xEB, 0x03, // jmp done
+    0x4C, 0x89, 0xE8, // 0x94 found: mov rax, r13
+    0x48, 0x83, 0xC4, 0x20, // 0x97 done: add rsp, 0x20
+    0x41, 0x5E, // pop r14
+    0x41, 0x5D, // pop r13
+    0x41, 0x5C, // pop r12
+    0x5F, // pop rdi
+    0x5E, // pop rsi
+    0x5D, // pop rbp
+    0x5B, // pop rbx
+    0xC3, // ret
+    0xCC, 0xCC, // 0xA6: (to 4)
+    // 0xA8 UNWIND_INFO: version 1, no handler, a prologue of 14 bytes, 8
+    // slots, no frame register; the codes last operation first
+    // (offset in the prologue, operation | register << 4).
+    0x01, 0x0E, 0x08, 0x00,
+    0x0E, 0x32, // sub rsp, 0x20: UWOP_ALLOC_SMALL (0x20 / 8 - 1 = 3)
+    0x0A, 0xE0, // push r14: UWOP_PUSH_NONVOL
+    0x08, 0xD0, // push r13
+    0x06, 0xC0, // push r12
+    0x04, 0x70, // push rdi
+    0x03, 0x60, // push rsi
+    0x02, 0x50, // push rbp
+    0x01, 0x30, // push rbx
+    // 0xBC RUNTIME_FUNCTION: the prologue to the ret, its UNWIND_INFO.
+    0x25, 0x00, 0x00, 0x00, 0xA6, 0x00, 0x00, 0x00, 0xA8, 0x00, 0x00, 0x00,
+    0xE9, 0x00, 0x00, 0x00, 0x00, // 0xC8 slow: jmp the system call
+];
