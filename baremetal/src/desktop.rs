@@ -646,35 +646,25 @@ impl Desktop {
             self.background_stale = false;
             self.background_tasks = task_list;
         }
-        // The background, where no window will cover it.
-        let mut covered: Vec<(i32, i32, i32, i32)> = Vec::new();
         // The log-on, locked and User Account Control screens hide every
         // program.
         let hidden = self.shell.secure_shown();
-        each_program(|shared, _| {
-            if hidden {
-                return true;
-            }
-            for window in &shared.gui.windows {
-                if !window.visible || window.minimized || window.style & WS_CHILD != 0 {
-                    continue;
-                }
-                if let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) {
-                    covered.push((window.x, window.y, window.x + surface.width, window.y + surface.height));
-                }
-            }
-            false
-        });
-        copy_uncovered(&mut self.frame, &self.background, &covered);
-        let t2 = apic::now_us();
         let frame = &mut self.frame;
         let now = otw_vm::win32::procs::now();
         // The windows drawn, back to front (on the screen), and the GL
         // layers (#214) to draw over them once each program's lock is
         // given back: the 8 MB of VLC's 1080p frame, drawn with vlc.exe's
-        // lock held, made the desktop its biggest holder (#219).
+        // lock held, made the desktop its biggest holder (#219). One pass,
+        // each program's lock taken once a frame: the background goes
+        // where no window is after it (#256; it was a pass of its own
+        // before, taking every lock a second time to learn the windows).
         let mut drawn: Vec<Rect> = Vec::new();
         let mut layers: Vec<(otw_vm::win32::gdi::LayerShot, i32, i32, usize)> = Vec::new();
+        // A window washed out past its surface (a window and its surface of
+        // other sizes, for a moment): the background there first, as when
+        // the background went first, then washed.
+        let mut ghosted: Vec<Rect> = Vec::new();
+        let background = &self.background;
         each_program(|shared, _| {
             if hidden {
                 return true;
@@ -694,22 +684,37 @@ impl Desktop {
                     layers.push((layer, window.x, window.y, drawn.len()));
                 }
                 if hung {
+                    let area = Rect::new(window.x, window.y, window.x + window.width, window.y + window.height).intersect(&frame.bounds());
+                    // (Not over the windows drawn so far, this one included.)
+                    for rect in Region::from_rect(area).subtract(&Region { rects: drawn.clone() }).rects {
+                        for y in rect.top..rect.bottom {
+                            let row = (y * frame.width) as usize;
+                            frame.pixels[row + rect.left as usize..row + rect.right as usize]
+                                .copy_from_slice(&background.pixels[row + rect.left as usize..row + rect.right as usize]);
+                        }
+                        ghosted.push(rect);
+                    }
                     otw_vm::shell::taskmgr::ghost(frame, window);
                 }
             }
             false
         });
+        let t2 = apic::now_us();
         // (Each under the windows drawn after it.)
         for (layer, x, y, after) in &layers {
             let front = Region { rects: drawn[*after..].to_vec() };
             layer.draw_on(frame, *x, *y, &front);
         }
+        // The background, where no window is (nothing drawn so far
+        // reaches out of its window).
+        let covered: Vec<(i32, i32, i32, i32)> = drawn.iter().chain(&ghosted).map(|r| (r.left, r.top, r.right, r.bottom)).collect();
+        copy_uncovered(frame, &self.background, &covered);
         let t3 = apic::now_us();
         self.shell.paint(&mut self.frame, Layer::Foreground, &tasks);
         self.shell.paint(&mut self.frame, Layer::Top, &tasks);
         let painted = apic::now_us();
         if self.stats.frames % 200 == 1 && crate::profile::on() {
-            log!("OTW kernel: [paint] tasks {} us, background {} us, windows {} us, top {} us", t1 - started, t2 - t1, t3 - t2, painted - t3);
+            log!("OTW kernel: [paint] tasks {} us, windows {} us, layers and background {} us, top {} us", t1 - started, t2 - t1, t3 - t2, painted - t3);
         }
         let rows = self.screen.show(&self.frame, self.input.pointer, shape);
         if self.stats.frames == 0 {
