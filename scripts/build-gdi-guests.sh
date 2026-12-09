@@ -4,7 +4,8 @@
 #                             round and elliptic regions on device
 #                             contexts, checked pixel by pixel
 #                             (gdiblt.c, #200); AlphaBlend, region data
-#                             and window regions (#257-#259); 64- and
+#                             and window regions (#257-#259); alpha
+#                             bytes through GDI (#264, #265); 64- and
 #                             32-bit
 # with clang, lld-link and llvm-dlltool (import libraries from the .def
 # lists below; no Windows SDK), as build-gdiplus-guests.sh builds its
@@ -27,7 +28,8 @@ def_user32="RegisterClassA@4 CreateWindowExA@48 DefWindowProcA@16 GetDC@4 Releas
 def_gdi32="CreateCompatibleDC@4 DeleteDC@4 CreateBitmap@20 CreateDIBSection@24 SelectObject@8 DeleteObject@4
   SetPixel@16 GetPixel@12 PatBlt@24 CreateSolidBrush@4 MaskBlt@48 PlgBlt@40 GdiTransparentBlt@44 CreateRectRgn@16
   CreateRoundRectRgn@24 CreateEllipticRgn@16 CreateEllipticRgnIndirect@4 GetRgnBox@8 PtInRegion@12 FrameRgn@20
-  GdiAlphaBlend@44 GetRegionData@12 ExtCreateRegion@12 CombineRgn@16"
+  GdiAlphaBlend@44 GetRegionData@12 ExtCreateRegion@12 CombineRgn@16 BitBlt@36 StretchBlt@44 GetBitmapBits@12
+  SetBitmapBits@12 GetObjectA@12 TextOutA@20 SetBkMode@8 SetTextColor@8"
 def_msimg32="TransparentBlt@44 AlphaBlend@44"
 
 # Import libraries for machine $1 (i386 or i386:x86-64) into $2.

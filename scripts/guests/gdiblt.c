@@ -21,6 +21,12 @@
  *                   y-x bands, back, and through an XFORM (#258)
  *   SetWindowRgn    an elliptic window: GetWindowRgn(Box), the mouse
  *                   (WindowFromPoint) and drawing only inside it (#259)
+ *   alpha bytes     of a 32-bit DIB section through GDI: SetPixel, PatBlt
+ *                   and TextOut set the drawn pixels' to 0 and leave the
+ *                   others', DSTINVERT inverts them, BitBlt and StretchBlt
+ *                   copy them from another 32-bit section (#264); a
+ *                   32-bit CreateBitmap keeps them: GetObject,
+ *                   Get/SetBitmapBits and AlphaBlend's AC_SRC_ALPHA (#265)
  * on memory DCs and on a window's DC. It ends with 0 when every check
  * passed, else 100 * (the first failed check) + the number failed
  * (tests/gdiblt_vm.rs). */
@@ -83,6 +89,21 @@ IMPORT int WINAPI GetWindowRgnBox(HWND, RECT *);
 IMPORT HWND WINAPI WindowFromPoint(POINT);
 IMPORT BOOL WINAPI DestroyWindow(HWND);
 
+/* #264, #265 */
+IMPORT BOOL WINAPI BitBlt(HDC, int, int, int, int, HDC, int, int, DWORD);
+IMPORT BOOL WINAPI StretchBlt(HDC, int, int, int, int, HDC, int, int, int, int, DWORD);
+IMPORT LONG WINAPI GetBitmapBits(HBITMAP, LONG, void *);
+IMPORT LONG WINAPI SetBitmapBits(HBITMAP, DWORD, const void *);
+IMPORT int WINAPI GetObjectA(HGDIOBJ, int, void *);
+IMPORT BOOL WINAPI TextOutA(HDC, int, int, const char *, int);
+IMPORT int WINAPI SetBkMode(HDC, int);
+IMPORT COLORREF WINAPI SetTextColor(HDC, COLORREF);
+typedef struct {
+    LONG bmType, bmWidth, bmHeight, bmWidthBytes;
+    WORD bmPlanes, bmBitsPixel;
+    void *bmBits;
+} BITMAP;
+
 #define RED 0x0000FF
 #define GREEN 0x00FF00
 #define BLUE 0xFF0000
@@ -96,6 +117,7 @@ IMPORT BOOL WINAPI DestroyWindow(HWND);
 #define DSTCOPY 0x00AA0029
 #define BLACKNESS 0x00000042
 #define PATCOPY 0x00F00021
+#define DSTINVERT 0x00550009
 #define WS_POPUP 0x80000000
 
 /* Floating point (the XFORM) without a C library. */
@@ -380,6 +402,66 @@ static void alpha_blend(void) {
     { COLORREF want[] = {WHITE, WHITE, WHITE, WHITE}; row_is(four, 0, want, 4); }
 }
 
+/* Alpha bytes of 32-bit sections and bitmaps through GDI (#264, #265).
+ * Sections start with every byte 0xCC, as Wine's tests of Windows' 32-bit
+ * drawing do: a pixel GDI draws gets alpha 0 (its colours have none), a
+ * raster operation works on all 32 bits, a copy from 32 bits copies it. */
+static void alpha_bytes(void) {
+    DWORD cc[8];
+    for (int i = 0; i < 8; i++) cc[i] = 0xCCCCCCCC;
+    DWORD *bits;
+    HDC dc = section_dc(8, 1, cc, &bits);
+    SetPixel(dc, 0, 0, RED);
+    HBRUSH blue = CreateSolidBrush(BLUE);
+    HGDIOBJ old = SelectObject(dc, blue);
+    check(PatBlt(dc, 1, 0, 1, 1, PATCOPY));
+    check(PatBlt(dc, 2, 0, 1, 1, DSTINVERT));
+    SelectObject(dc, old);
+    check(bits[0] == 0x00FF0000 && bits[1] == 0x000000FF && bits[2] == 0x33333333);
+    check(bits[3] == 0xCCCCCCCC && bits[7] == 0xCCCCCCCC);
+    /* Copies from a 32-bit section take its alpha. */
+    DWORD argb[] = {0x80112233, 0x00445566};
+    HDC src = section_dc(2, 1, argb, 0);
+    check(BitBlt(dc, 3, 0, 2, 1, src, 0, 0, SRCCOPY));
+    check(StretchBlt(dc, 5, 0, 2, 1, src, 0, 0, 1, 1, SRCCOPY));
+    check(bits[3] == 0x80112233 && bits[4] == 0x00445566 && bits[5] == 0x80112233 && bits[6] == 0x80112233);
+    check(bits[7] == 0xCCCCCCCC);
+    check(GetPixel(dc, 7, 0) == 0xCCCCCC);
+    /* Text: alpha 0 where it is drawn, the opaque black around it kept. */
+    DWORD black[32 * 16];
+    for (int i = 0; i < 32 * 16; i++) black[i] = 0xFF000000;
+    HDC text = section_dc(32, 16, black, &bits);
+    SetBkMode(text, 1); /* TRANSPARENT */
+    SetTextColor(text, WHITE);
+    check(TextOutA(text, 1, 1, "Hi", 2));
+    int drawn = 0, ok = 1;
+    for (int i = 0; i < 32 * 16; i++) {
+        int coloured = (bits[i] & 0xFFFFFF) != 0;
+        drawn += coloured;
+        ok &= coloured == (bits[i] >> 24 == 0);
+    }
+    check(drawn > 0 && ok);
+    /* A 32-bit bitmap keeps the alpha it is given. */
+    DWORD half_red = 0x80800000;
+    HBITMAP bitmap = CreateBitmap(1, 1, 1, 32, &half_red);
+    BITMAP info;
+    memset(&info, 0, sizeof info);
+    check(GetObjectA(bitmap, sizeof info, &info) == sizeof info && info.bmBitsPixel == 32 && info.bmWidthBytes == 4);
+    DWORD back = 0;
+    check(GetBitmapBits(bitmap, 4, &back) == 4 && back == 0x80800000);
+    HDC bitmap_dc = CreateCompatibleDC(0);
+    SelectObject(bitmap_dc, bitmap);
+    HDC white = colour_dc(1, 1, WHITE);
+    check(AlphaBlend(white, 0, 0, 1, 1, bitmap_dc, 0, 0, 1, 1, blend(255, 1)));
+    check(GetPixel(white, 0, 0) == PINK);
+    /* SetBitmapBits too: now fully transparent, white stays white. */
+    DWORD clear = 0;
+    check(SetBitmapBits(bitmap, 4, &clear) == 4);
+    HDC white2 = colour_dc(1, 1, WHITE);
+    check(AlphaBlend(white2, 0, 0, 1, 1, bitmap_dc, 0, 0, 1, 1, blend(255, 1)));
+    check(GetPixel(white2, 0, 0) == WHITE);
+}
+
 static void region_data(void) {
     /* Two overlapping squares: three bands, top to bottom. */
     HRGN rgn = CreateRectRgn(5, 5, 15, 15);
@@ -498,6 +580,7 @@ void start(void) {
     regions();
     on_a_window();
     alpha_blend();
+    alpha_bytes();
     region_data();
     window_region();
     ExitProcess(failed ? first_failed * 100 + (failed > 99 ? 99 : failed) : 0);
