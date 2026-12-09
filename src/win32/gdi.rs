@@ -473,8 +473,9 @@ pub struct GlLayer {
     pub width: i32,
     pub height: i32,
     pub clip: Region,
-    /// 0x00RRGGBB, top row first.
-    pub front: Vec<u32>,
+    /// 0x00RRGGBB, top row first. Shared: the desktop keeps the frame it
+    /// shows (`shot`) while it draws it, without the process's lock (#219).
+    pub front: std::sync::Arc<Vec<u32>>,
     back: Option<Vec<u32>>,
 }
 
@@ -483,9 +484,90 @@ impl GlLayer {
     /// of a bigger one (the screen's), inside `within` (the window's
     /// surface's bounds, which may have shrunk since the frame).
     pub fn draw_on(&self, surface: &mut Surface, ox: i32, oy: i32, within: Rect) {
-        let mut clip = self.clip.intersect_rect(&within);
+        self.shot(within).draw_on(surface, ox, oy, &Region::empty());
+    }
+
+    /// What it shows inside `within` (its top-level window's surface's
+    /// bounds): its frame (shared, not copied), and where on the surface.
+    pub fn shot(&self, within: Rect) -> LayerShot {
+        let dest = Rect::new(self.x, self.y, self.x + self.width, self.y + self.height);
+        LayerShot {
+            pixels: self.front.clone(),
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+            region: self.clip.intersect_rect(&dest.intersect(&within)),
+        }
+    }
+}
+
+/// A GL layer's frame as the desktop shows it (`GlLayer::shot`): taken
+/// with the program's lock, drawn without it (#219). Composing VLC's 1080p
+/// window drew the 8 MB layer with vlc.exe's lock held, 30 times a second.
+#[derive(Clone, Debug)]
+pub struct LayerShot {
+    pixels: std::sync::Arc<Vec<u32>>,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    /// Where it shows, on its top-level window's surface.
+    pub region: Region,
+}
+
+impl LayerShot {
+    /// Draw it at `(ox, oy)` of `surface` (the top-level window's place on
+    /// it), except where `hidden` (in `surface`'s coordinates: windows in
+    /// front of it).
+    pub fn draw_on(&self, surface: &mut Surface, ox: i32, oy: i32, hidden: &Region) {
+        if self.pixels.len() < (self.width.max(0) as usize) * (self.height.max(0) as usize) {
+            return;
+        }
+        let mut clip = self.region.clone();
         clip.offset(ox, oy);
-        copy_frame(surface, &clip, self.x + ox, self.y + oy, self.width, self.height, &self.front);
+        let clip = clip.subtract(hidden);
+        copy_frame(surface, &clip, self.x + ox, self.y + oy, self.width, self.height, &self.pixels);
+    }
+}
+
+/// Compose top-level window `top`'s surface at `(x, y)` of `frame` (the
+/// screen's), as the desktop does with the program's lock held. Where its
+/// GL layer shows, the surface is not copied (the layer covers it), and
+/// the layer is given back (`LayerShot`) to be drawn once the lock is
+/// given up (#219). With `with_layer` false (a window washed out as not
+/// responding next) the layer is drawn here, over the surface.
+pub fn compose_window(shared: &SharedState, top: u32, frame: &mut Surface, x: i32, y: i32, with_layer: bool) -> Option<LayerShot> {
+    let surface = shared.gdi.surfaces.get(&top)?;
+    let whole = Region::from_rect(surface.bounds());
+    let Some(layer) = shown_layer(shared, top) else {
+        blit_surface(frame, surface, x, y, &whole);
+        return None;
+    };
+    let shot = layer.shot(surface.bounds());
+    if !with_layer {
+        blit_surface(frame, surface, x, y, &whole);
+        shot.draw_on(frame, x, y, &Region::empty());
+        return None;
+    }
+    blit_surface(frame, surface, x, y, &whole.subtract(&shot.region));
+    Some(shot)
+}
+
+/// Copy `region` (in its coordinates) of `surface` to `(x, y)` of `frame`.
+fn blit_surface(frame: &mut Surface, surface: &Surface, x: i32, y: i32, region: &Region) {
+    let screen = frame.bounds();
+    for rect in &region.rects {
+        let to = rect.offset(x, y).intersect(&screen);
+        if to.is_empty() {
+            continue;
+        }
+        let n = (to.right - to.left) as usize;
+        for dy in to.top..to.bottom {
+            let source = ((dy - y) * surface.width + (to.left - x)) as usize;
+            let target = (dy * frame.width + to.left) as usize;
+            frame.pixels[target..target + n].copy_from_slice(&surface.pixels[source..source + n]);
+        }
     }
 }
 
@@ -856,8 +938,10 @@ pub fn present_layer<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M,
         return Some(false);
     }
     let layer = shared.gdi.layers.entry(top).or_default();
-    let shown = core::mem::replace(&mut layer.front, back);
-    layer.back = Some(shown);
+    let shown = core::mem::replace(&mut layer.front, std::sync::Arc::new(back));
+    // (Unless the desktop is drawing it just now: the next frame then
+    // makes a buffer of its own.)
+    layer.back = std::sync::Arc::try_unwrap(shown).ok();
     (layer.window, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, x, y, width, height, clip);
     shared.gui.dirty = true;
     Some(true)
@@ -4972,6 +5056,62 @@ mod tests {
         assert_eq!(dispatch(&ctx, &mut memory, &ImportName::ByName("GetPixel".into()), &[dc, 3, 4]).map(|o| o.value), Some(0x56_3412), "COLORREF of 0x123456");
         assert!(ctx.shared.borrow().gdi.layers.is_empty(), "flattened");
         assert_eq!(ctx.shared.borrow().gdi.surfaces[&top].pixels[14 * 1100 + 23], 0x12_3456);
+    }
+
+    #[test]
+    fn the_desktop_composes_a_layered_window_and_draws_the_layer_without_the_lock() {
+        // The desktop drew VLC's 8 MB GL layer over the window's surface
+        // with vlc.exe's lock held, 30 times a second: 214 ms of each 5 s
+        // (#219). With the lock it now copies only the surface around the
+        // layer, and keeps the layer's frame (shared, not copied) to draw
+        // after it gives the lock back.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let (top, _, dc) = gl_window(&ctx);
+        let (w, h) = (1024, 768);
+        present_layer(&ctx, &mut memory, dc, w, h, &vec![0x0011_2233; (w * h) as usize]).unwrap();
+        ctx.shared.borrow_mut().gdi.surfaces.get_mut(&top).unwrap().pixels.fill(0x00AA_AAAA);
+        let mut screen = Surface::new(1200, 900, 32);
+        screen.pixels.fill(0x0055_5555);
+        let shot = compose_window(&ctx.shared.borrow(), top, &mut screen, 50, 60, true).expect("the layer, to draw later");
+        assert_eq!(screen.pixels[60 * 1200 + 50], 0xAA_AAAA, "the surface around the layer");
+        assert_eq!(screen.pixels[(60 + 10) * 1200 + 50 + 19], 0xAA_AAAA, "left of it");
+        assert_eq!(screen.pixels[(60 + 10) * 1200 + 50 + 20], 0x55_5555, "under the layer the surface is not copied");
+        assert_eq!(screen.pixels[(60 + 10 + 767) * 1200 + 50 + 20 + 1023], 0x55_5555);
+        assert_eq!(screen.pixels[(60 + 10 + 768) * 1200 + 50 + 20], 0xAA_AAAA, "below it");
+        // The program presents the next frames meanwhile: the shot keeps
+        // its own, and the program another buffer.
+        present_layer(&ctx, &mut memory, dc, w, h, &vec![0x0044_4444; (w * h) as usize]).unwrap();
+        present_layer(&ctx, &mut memory, dc, w, h, &vec![0x0066_6666; (w * h) as usize]).unwrap();
+        assert_eq!(ctx.shared.borrow().gdi.layers[&top].front[0], 0x66_6666);
+        // Drawn with no lock, under a window in front of it.
+        let front = Region::from_rect(Rect::new(100, 100, 200, 200));
+        shot.draw_on(&mut screen, 50, 60, &front);
+        assert_eq!(screen.pixels[(60 + 10) * 1200 + 50 + 20], 0x11_2233, "the frame it was taken with");
+        assert_eq!(screen.pixels[150 * 1200 + 150], 0x55_5555, "not over the window in front");
+        assert_eq!(screen.pixels[(60 + 10 + 767) * 1200 + 50 + 20 + 1023], 0x11_2233);
+        // The same picture as the layer drawn over the whole surface.
+        let mut whole = Surface::new(1200, 900, 32);
+        whole.pixels.fill(0x0055_5555);
+        compose_window(&ctx.shared.borrow(), top, &mut whole, 50, 60, false);
+        let mut composed = Surface::new(1200, 900, 32);
+        composed.pixels.fill(0x0055_5555);
+        compose_window(&ctx.shared.borrow(), top, &mut composed, 50, 60, true).unwrap().draw_on(&mut composed, 50, 60, &Region::empty());
+        assert_eq!(whole.pixels, composed.pixels);
+        assert_eq!(whole.pixels[(60 + 10) * 1200 + 50 + 20], 0x66_6666, "with_layer false: drawn there and then");
+    }
+
+    #[test]
+    fn a_window_without_a_layer_is_copied_whole_and_clipped_to_the_screen() {
+        let ctx = ApiContext::default();
+        let (top, _, _) = gl_window(&ctx);
+        ctx.shared.borrow_mut().gdi.surfaces.get_mut(&top).unwrap().pixels.fill(0x0012_3456);
+        let mut screen = Surface::new(1000, 700, 32);
+        assert!(compose_window(&ctx.shared.borrow(), top, &mut screen, -10, 5, true).is_none());
+        assert_eq!(screen.pixels[5 * 1000], 0x12_3456);
+        assert_eq!(screen.pixels[4 * 1000], 0, "above the window");
+        assert_eq!(screen.pixels[699 * 1000 + 999], 0x12_3456, "to the screen's edge");
+        assert!(compose_window(&ctx.shared.borrow(), 0x9999, &mut screen, 0, 0, true).is_none(), "no surface: nothing");
     }
 
     #[test]

@@ -14,7 +14,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use otw_vm::shell::volume::Volume;
 use otw_vm::shell::{Button, Key, Layer, PointerOutcome, Shell, Task};
 use otw_vm::win32::cursor::Shape;
-use otw_vm::win32::gfx::Surface;
+use otw_vm::win32::gfx::{Rect, Region, Surface};
 use otw_vm::win32::user::{top_level_at, WHEEL_DELTA, WS_CHILD};
 use otw_vm::win32::{RawInput, SharedState};
 
@@ -669,6 +669,12 @@ impl Desktop {
         let t2 = apic::now_us();
         let frame = &mut self.frame;
         let now = otw_vm::win32::procs::now();
+        // The windows drawn, back to front (on the screen), and the GL
+        // layers (#214) to draw over them once each program's lock is
+        // given back: the 8 MB of VLC's 1080p frame, drawn with vlc.exe's
+        // lock held, made the desktop its biggest holder (#219).
+        let mut drawn: Vec<Rect> = Vec::new();
+        let mut layers: Vec<(otw_vm::win32::gdi::LayerShot, i32, i32, usize)> = Vec::new();
         each_program(|shared, _| {
             if hidden {
                 return true;
@@ -677,20 +683,27 @@ impl Desktop {
                 if !window.visible || window.minimized || window.style & WS_CHILD != 0 {
                     continue;
                 }
-                if let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) {
-                    blit(frame, surface, window.x, window.y);
-                    // Its OpenGL frame, kept beside the surface (#214).
-                    if let Some(layer) = otw_vm::win32::gdi::shown_layer(shared, window.hwnd) {
-                        layer.draw_on(frame, window.x, window.y, surface.bounds());
-                    }
-                    // Not responding: washed out, and its caption says so.
-                    if shared.procs.heartbeat.hung(window.thread, now) {
-                        otw_vm::shell::taskmgr::ghost(frame, window);
-                    }
+                let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) else { continue };
+                let place = Rect::new(window.x, window.y, window.x + surface.width, window.y + surface.height);
+                // Not responding: washed out, and its caption says so
+                // (its layer with it, under the lock).
+                let hung = shared.procs.heartbeat.hung(window.thread, now);
+                let layer = otw_vm::win32::gdi::compose_window(shared, window.hwnd, frame, window.x, window.y, !hung);
+                drawn.push(place);
+                if let Some(layer) = layer {
+                    layers.push((layer, window.x, window.y, drawn.len()));
+                }
+                if hung {
+                    otw_vm::shell::taskmgr::ghost(frame, window);
                 }
             }
             false
         });
+        // (Each under the windows drawn after it.)
+        for (layer, x, y, after) in &layers {
+            let front = Region { rects: drawn[*after..].to_vec() };
+            layer.draw_on(frame, *x, *y, &front);
+        }
         let t3 = apic::now_us();
         self.shell.paint(&mut self.frame, Layer::Foreground, &tasks);
         self.shell.paint(&mut self.frame, Layer::Top, &tasks);
@@ -1069,21 +1082,6 @@ fn copy_uncovered(frame: &mut Surface, background: &Surface, covered: &[(i32, i3
             }
             x = x.max(end);
         }
-    }
-}
-
-/// Copy a window's surface onto the frame.
-fn blit(frame: &mut Surface, surface: &Surface, x: i32, y: i32) {
-    let x0 = x.max(0);
-    let x1 = (x + surface.width).min(frame.width);
-    if x1 <= x0 {
-        return;
-    }
-    for dy in y.max(0)..(y + surface.height).min(frame.height) {
-        let source = ((dy - y) * surface.width + (x0 - x)) as usize;
-        let target = (dy * frame.width + x0) as usize;
-        let n = (x1 - x0) as usize;
-        frame.pixels[target..target + n].copy_from_slice(&surface.pixels[source..source + n]);
     }
 }
 
