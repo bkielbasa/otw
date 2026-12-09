@@ -725,6 +725,32 @@ impl Kernel {
         })
     }
 
+    /// The processes `root` started, and those they started, at any depth,
+    /// that still run: resumed and not ended. One created suspended that
+    /// nobody resumed runs no code and is not counted (it would never end
+    /// on its own once the processes that could resume it are gone).
+    pub fn descendants_running(&self, root: u32) -> Vec<u32> {
+        let mut found: Vec<u32> = self
+            .processes
+            .iter()
+            .filter(|(_, p)| p.exit.is_none() && !p.suspended)
+            .map(|(&pid, _)| pid)
+            .filter(|&pid| {
+                let mut ancestor = pid;
+                for _ in 0..64 {
+                    match self.processes.get(&ancestor) {
+                        Some(process) if process.parent == root => return true,
+                        Some(process) if process.parent != ancestor => ancestor = process.parent,
+                        _ => return false,
+                    }
+                }
+                false
+            })
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
     pub fn running(&self, pid: u32) -> bool {
         match self.processes.get(&pid) {
             Some(process) => process.exit.is_none(),
@@ -1031,6 +1057,48 @@ mod tests {
 
     fn packets(k: &mut Kernel, pid: u32) -> Vec<Packet> {
         k.packets.remove(&pid).unwrap_or_default()
+    }
+
+    #[test]
+    fn the_runner_waits_for_every_process_the_first_one_started() {
+        // Process 1 (the headless runner's first program) starts a
+        // launcher, which starts the browser and ends; the browser starts
+        // a content process. Another tree has nothing to do with process 1.
+        let mut k = Kernel::default();
+        let launcher = k.new_pid(1, false);
+        let browser = k.new_pid(launcher, false);
+        let content = k.new_pid(browser, false);
+        let stranger = k.new_pid(0x7777, false);
+        assert_eq!(k.descendants_running(1), [launcher, browser, content]);
+        // The launcher hands off and ends: the run goes on with the
+        // grandchildren.
+        k.end(launcher, 0);
+        assert_eq!(k.descendants_running(1), [browser, content]);
+        k.end(browser, 0);
+        assert_eq!(k.descendants_running(1), [content]);
+        k.end(content, 0);
+        assert!(k.descendants_running(1).is_empty());
+        // A process outside the tree does not keep the run going.
+        assert!(k.running(stranger));
+    }
+
+    #[test]
+    fn a_child_nobody_resumed_does_not_keep_the_run_going() {
+        let mut k = Kernel::default();
+        let child = k.new_pid(1, true);
+        assert!(k.descendants_running(1).is_empty());
+        // Resumed (ResumeThread on its process), it counts.
+        k.processes.get_mut(&child).unwrap().suspended = false;
+        assert_eq!(k.descendants_running(1), [child]);
+    }
+
+    #[test]
+    fn a_parent_loop_ends_the_walk() {
+        let mut k = Kernel::default();
+        k.processes.insert(5, Process { parent: 6, ..Process::default() });
+        k.processes.insert(6, Process { parent: 5, ..Process::default() });
+        k.processes.insert(7, Process { parent: 7, ..Process::default() });
+        assert!(k.descendants_running(1).is_empty());
     }
 
     #[test]

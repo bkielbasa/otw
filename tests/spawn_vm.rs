@@ -46,9 +46,9 @@ fn programs_started_run_alongside_the_one_that_started_them() {
     assert_eq!(running, 1, "the child still runs");
 }
 
-/// `otw-vm --run C:\OTW\SPAWN.EXE r` with `input` as OTW_INPUT: how long
-/// the run took and what it printed.
-fn headless(tag: &str, input: Option<&str>) -> (std::time::Duration, String) {
+/// `otw-vm --run C:\OTW\SPAWN.EXE r` with `input` as OTW_INPUT and the
+/// runner's `options`: how long the run took and what it printed.
+fn headless(tag: &str, input: Option<&str>, options: &[&str]) -> (std::time::Duration, String) {
     // A drive of its own, inside the process's (removed with it as the
     // process exits, whether or not this test passes).
     let drive = drive::own("spawn-vm").join(format!("headless-{tag}"));
@@ -57,6 +57,7 @@ fn headless(tag: &str, input: Option<&str>) -> (std::time::Duration, String) {
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"));
     command
         .arg("--run")
+        .args(options)
         .arg(drive.join("OTW/SPAWN.EXE"))
         .args(["--args", "r"])
         .env("OTW_DRIVE_C", &drive)
@@ -79,11 +80,22 @@ fn the_headless_runner_waits_for_the_program_its_first_one_lent_the_input() {
     // #87: SPAWN.EXE `r` starts `SPAWN.EXE w` (3 seconds) and exits at
     // once. With scripted input left, the program it started holds it: the
     // run ends only after that one does, with the first program's status.
-    let (elapsed, stdout) = headless("input", Some("t 30"));
+    // (`--first-only`: the runner as it was before #238.)
+    let (elapsed, stdout) = headless("input", Some("t 30"), &["--first-only"]);
     assert!(elapsed.as_secs_f32() >= 3.0, "the run ended after {elapsed:?}, before the program holding the input");
     assert!(stdout.contains("guest exited with status 0x00000000"), "{stdout}");
-    // Without input to play, it ends with its first program, as before.
-    let (elapsed, stdout) = headless("none", None);
+    // Without input to play, it ends with its first program.
+    let (elapsed, stdout) = headless("none", None, &["--first-only"]);
     assert!(elapsed.as_secs_f32() < 2.5, "the run waited ({elapsed:?}) with no input lent");
+    assert!(stdout.contains("guest exited with status 0x00000000"), "{stdout}");
+}
+
+#[test]
+fn the_headless_runner_waits_for_every_program_its_first_one_started() {
+    // #238: SPAWN.EXE `r` starts `SPAWN.EXE w` (3 seconds) and exits at
+    // once, a launcher handing off to the real program: the run lasts
+    // until that one ends, input or not, with the first program's status.
+    let (elapsed, stdout) = headless("tree", None, &[]);
+    assert!(elapsed.as_secs_f32() >= 3.0, "the run ended after {elapsed:?}, before the program the first one started");
     assert!(stdout.contains("guest exited with status 0x00000000"), "{stdout}");
 }

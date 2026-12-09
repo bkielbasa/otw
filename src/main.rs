@@ -1,7 +1,9 @@
 //! Open-source Windows 95 compatibility VM — loader, IAT dispatcher, and x86 backend.
 //!
 //! Usage:
-//!   cargo run -- [--hello | path/to/PE.EXE] [--run] [--list-imports]
+//!   cargo run -- [--hello | path/to/PE.EXE] [--run [--first-only]] [--list-imports]
+//!     (--run lasts until every program the first one started has ended;
+//!     --first-only ends it with the first program)
 //!   cargo run -- --kernel [path/to/KERNEL.BIN]
 //!   cargo run -- --boot [--vga] [path/to/BOOT.BIN] [--video-dump FILE]
 //!   cargo run -- --fat32 DISK.IMG --list-files [PATH]
@@ -33,6 +35,9 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let list_imports = args.iter().any(|arg| arg == "--list-imports");
     let run_guest = args.iter().any(|arg| arg == "--run");
+    // The run ends with the first program, not with the last program it
+    // started (the runner's behaviour before #238).
+    let first_only = args.iter().any(|arg| arg == "--first-only");
     let use_hello = args.iter().any(|arg| arg == "--hello");
     let use_kernel = args.iter().any(|arg| arg == "--kernel");
     let use_boot = args.iter().any(|arg| arg == "--boot");
@@ -347,10 +352,18 @@ fn main() -> ExitCode {
 
     otw_vm::vm::NestedLauncher::new().install(&machine.api_context().shared);
     let result = machine.run();
-    // A program it started that was lent the scripted input (a launcher
-    // that starts the real program and exits, Firefox restarting itself)
-    // plays the rest of it before the run ends (#87).
-    otw_vm::win32::spawn::wait_for_script_holders(std::time::Duration::from_millis(200));
+    let poll = std::time::Duration::from_millis(200);
+    if first_only {
+        // A program it started that was lent the scripted input (a
+        // launcher that starts the real program and exits, Firefox
+        // restarting itself) plays the rest of it before the run ends
+        // (#87); the others end with the run.
+        otw_vm::win32::spawn::wait_for_script_holders(poll);
+    } else {
+        // The run lasts until the last program the first one started
+        // (or they did) has ended (#238).
+        otw_vm::win32::spawn::wait_for_descendants(poll);
+    }
 
     match result {
         Ok(result) => {

@@ -77,10 +77,10 @@ fn firefox_starts_without_new_missing_functions() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_otw-vm"))
         .arg("--run")
         .arg(program.join("firefox.exe"))
-        // Its launcher process starts the browser process and exits, and
-        // the headless run ends with the first process (#238):
-        // `-wait-for-browser` keeps the launcher until the browser ends.
-        .args(["--args", "-no-remote -wait-for-browser -profile C:\\profile about:blank"])
+        // Its launcher process starts the browser process and exits: the
+        // run goes on until the browser (and every process it started)
+        // ends too (#238).
+        .args(["--args", "-no-remote -profile C:\\profile about:blank"])
         .env("OTW_DRIVE_C", &drive)
         .env("OTW_HOST_CLIPBOARD", "0")
         .env("OTW_STUB_MISSING", "1")

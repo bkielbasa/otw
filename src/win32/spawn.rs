@@ -53,6 +53,27 @@ pub fn wait_for_script_holders(poll: std::time::Duration) {
     }
 }
 
+/// The headless runner's first program (process 1) ended: wait until
+/// every program it started, and those they started, has ended too, as
+/// on Windows, where a launcher that starts the real program and exits
+/// (Firefox's) does not end the real program (#238). Programs created
+/// suspended and never resumed are not waited for.
+pub fn wait_for_descendants(poll: std::time::Duration) {
+    let mut last = Vec::new();
+    loop {
+        let since = kobj::generation();
+        let running = kobj::with(|k| k.descendants_running(1));
+        if running.is_empty() {
+            return;
+        }
+        if trace() && running != last {
+            eprintln!("[process] the first program ended; waiting for {running:#x?}");
+        }
+        last = running;
+        kobj::wait_change(since, poll);
+    }
+}
+
 /// A program about to start, with what it takes from its parent.
 pub struct Child {
     pub pid: u32,
