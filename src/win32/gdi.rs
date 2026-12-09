@@ -537,14 +537,24 @@ impl LayerShot {
 /// the layer is given back (`LayerShot`) to be drawn once the lock is
 /// given up (#219). With `with_layer` false (a window washed out as not
 /// responding next) the layer is drawn here, over the surface.
+///
+/// A window region (`SetWindowRgn`, #259) clips both: the surface is
+/// copied, and the layer shows, only inside it.
 pub fn compose_window(shared: &SharedState, top: u32, frame: &mut Surface, x: i32, y: i32, with_layer: bool) -> Option<LayerShot> {
     let surface = shared.gdi.surfaces.get(&top)?;
-    let whole = Region::from_rect(surface.bounds());
+    let shape = shared.gui.window(top).and_then(|window| window.region.as_ref());
+    let whole = match shape {
+        Some(region) => region.intersect_rect(&surface.bounds()),
+        None => Region::from_rect(surface.bounds()),
+    };
     let Some(layer) = shown_layer(shared, top) else {
         blit_surface(frame, surface, x, y, &whole);
         return None;
     };
-    let shot = layer.shot(surface.bounds());
+    let mut shot = layer.shot(surface.bounds());
+    if let Some(region) = shape {
+        shot.region = shot.region.intersect(region);
+    }
     if !with_layer {
         blit_surface(frame, surface, x, y, &whole);
         shot.draw_on(frame, x, y, &Region::empty());

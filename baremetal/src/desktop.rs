@@ -15,7 +15,7 @@ use otw_vm::shell::volume::Volume;
 use otw_vm::shell::{Button, Key, Layer, PointerOutcome, Shell, Task};
 use otw_vm::win32::cursor::Shape;
 use otw_vm::win32::gfx::{Rect, Region, Surface};
-use otw_vm::win32::user::{top_level_at, WHEEL_DELTA, WS_CHILD};
+use otw_vm::win32::user::{shown_rects, top_level_at, WHEEL_DELTA, WS_CHILD};
 use otw_vm::win32::{RawInput, SharedState};
 
 use crate::io::{self, Input};
@@ -674,12 +674,14 @@ impl Desktop {
                     continue;
                 }
                 let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) else { continue };
-                let place = Rect::new(window.x, window.y, window.x + surface.width, window.y + surface.height);
+                // Where it shows: its surface, inside its window region if
+                // it has one (SetWindowRgn, #259); the desktop elsewhere.
+                let place = shown_rects(window, surface.width, surface.height);
                 // Not responding: washed out, and its caption says so
                 // (its layer with it, under the lock).
                 let hung = shared.procs.heartbeat.hung(window.thread, now);
                 let layer = otw_vm::win32::gdi::compose_window(shared, window.hwnd, frame, window.x, window.y, !hung);
-                drawn.push(place);
+                drawn.extend(place);
                 if let Some(layer) = layer {
                     layers.push((layer, window.x, window.y, drawn.len()));
                 }

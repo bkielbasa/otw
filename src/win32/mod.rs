@@ -520,6 +520,10 @@ pub struct GuestWindow {
     pub dlg_proc: u32,
     pub dlg_result: Option<u32>,
     pub dlg_lparam: u32,
+    /// Its window region (`SetWindowRgn`), relative to the window's
+    /// top-left corner (not the client area's): outside it the window
+    /// neither shows nor takes the mouse. None: the whole rectangle.
+    pub region: Option<crate::win32::gfx::Region>,
 }
 
 /// State kept by the built-in control classes.

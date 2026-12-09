@@ -431,6 +431,17 @@ pub fn dc_geometry(gui: &GuiState, hwnd: u32, client: bool) -> Option<(u32, i32,
         return Some((top, ox, oy, Region::empty()));
     }
     let mut clip = Region::from_rect(area);
+    // A window region (SetWindowRgn) clips the window's drawing, and its
+    // children's.
+    let shaped = |clip: Region, window: &GuestWindow, x: i32, y: i32| match &window.region {
+        Some(region) => {
+            let mut region = region.clone();
+            region.offset(x, y);
+            clip.intersect(&region)
+        }
+        None => clip,
+    };
+    clip = shaped(clip, window, wx, wy);
     // Clip to every ancestor's client area.
     let mut current = window;
     while current.parent != 0 && current.style & WS_CHILD != 0 {
@@ -445,6 +456,7 @@ pub fn dc_geometry(gui: &GuiState, hwnd: u32, client: bool) -> Option<(u32, i32,
             px + parent.width - pr,
             py + parent.height - pb,
         ));
+        clip = shaped(clip, parent, px, py);
         // Ancestors with WS_CLIPSIBLINGS also hide siblings above them.
         current = parent;
     }
@@ -512,7 +524,7 @@ pub fn child_at(gui: &GuiState, hwnd: u32, sx: i32, sy: i32) -> u32 {
                 child_window.width,
                 child_window.height,
             );
-            if rect.contains(sx, sy) {
+            if rect.contains(sx, sy) && in_window_region(child_window, sx - rect.left, sy - rect.top) {
                 current = child;
                 continue 'outer;
             }
@@ -543,14 +555,39 @@ pub fn activate_from_taskbar(gui: &mut GuiState, hwnd: u32) {
     }
 }
 
-/// Topmost visible top-level window under a screen point.
+/// Topmost visible top-level window under a screen point (inside its
+/// window region, if it has one).
 pub fn top_level_at(gui: &GuiState, sx: i32, sy: i32) -> Option<u32> {
     gui.windows
         .iter()
         .rev()
         .filter(|w| (w.parent == 0 || w.style & WS_CHILD == 0) && w.visible && !w.minimized)
-        .find(|w| Rect::sized(w.x, w.y, w.width, w.height).contains(sx, sy))
+        .find(|w| Rect::sized(w.x, w.y, w.width, w.height).contains(sx, sy) && in_window_region(w, sx - w.x, sy - w.y))
         .map(|w| w.hwnd)
+}
+
+/// Whether (x, y), relative to the window's top-left corner, is inside its
+/// window region (`SetWindowRgn`): anywhere when it has none.
+pub fn in_window_region(window: &GuestWindow, x: i32, y: i32) -> bool {
+    window.region.as_ref().is_none_or(|region| region.contains(x, y))
+}
+
+/// Where a top-level window shows on the screen, `width` by `height`
+/// (its surface's size) at its position, less what its window region
+/// leaves out: screen rectangles, banded as Windows keeps regions. The
+/// compositor copies the window's surface only there, and the desktop
+/// shows elsewhere.
+pub fn shown_rects(window: &GuestWindow, width: i32, height: i32) -> Vec<Rect> {
+    let bounds = Rect::sized(0, 0, width, height);
+    let mut rects = match &window.region {
+        None if bounds.is_empty() => Vec::new(),
+        None => vec![bounds],
+        Some(region) => region.intersect_rect(&bounds).banded(),
+    };
+    for rect in &mut rects {
+        *rect = rect.offset(window.x, window.y);
+    }
+    rects
 }
 
 /// Rectangles of the caption buttons in window coordinates:
@@ -4425,12 +4462,12 @@ pub fn write_screenshot_of(shared: &SharedState, path: &str) {
             }
             None => surface,
         };
-        for y in 0..surface.height {
-            for x in 0..surface.width {
-                let (sx, sy) = (window.x + x, window.y + y);
-                if sx >= 0 && sy >= 0 && sx < w && sy < h {
-                    pixels[(sy * w + sx) as usize] =
-                        surface.pixels[(y * surface.width + x) as usize];
+        // Only inside its window region, if it has one.
+        for rect in shown_rects(window, surface.width, surface.height) {
+            for sy in rect.top.max(0)..rect.bottom.min(h) {
+                for sx in rect.left.max(0)..rect.right.min(w) {
+                    let (x, y) = (sx - window.x, sy - window.y);
+                    pixels[(sy * w + sx) as usize] = surface.pixels[(y * surface.width + x) as usize];
                 }
             }
         }
@@ -5384,6 +5421,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "PeekMessageA" | "MsgWaitForMultipleObjects" => 5,
         "CreateWindowExA" => 12,
         "TabbedTextOutA" => 8,
+        "GetWindowRgn" | "GetWindowRgnBox" => 2,
+        "SetWindowRgn" => 3,
         "DrawTextA" | "SetRect" | "GetTabbedTextExtentA" => 5,
         "DrawTextExA" | "LoadImageA" => 6,
         "MessageBoxA" | "SendMessageA" | "PostMessageA" | "WinHelpA" | "PostThreadMessageA"
@@ -6131,6 +6170,57 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             };
             let _ = write_rect(memory, args[1], Rect::new(0, 0, w, h));
             ok(1)
+        }
+        // SetWindowRgn(window, region, redraw): the window takes the
+        // region's shape (window coordinates); the system owns the region
+        // from then on and deletes it (as Wine does at once: the window
+        // keeps a copy). A null region gives the window its rectangle back.
+        "SetWindowRgn" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let shared = &mut *shared;
+            if shared.gui.window(args[0]).is_none() {
+                return ok(0);
+            }
+            let region = if args[1] == 0 {
+                None
+            } else {
+                match shared.gdi.objects.get(&args[1]) {
+                    Some(crate::win32::gdi::GdiObject::Region(region)) => Some(region.normalized()),
+                    _ => return ok(0),
+                }
+            };
+            if args[1] != 0 {
+                shared.gdi.objects.remove(&args[1]);
+            }
+            if let Some(window) = shared.gui.window_mut(args[0]) {
+                window.region = region;
+            }
+            if args[2] != 0 {
+                invalidate_all(&mut shared.gui, args[0]);
+            }
+            shared.gui.dirty = true;
+            ok(1)
+        }
+        // GetWindowRgn(window, region): a copy of the window region into
+        // `region`, and its kind; ERROR (0) when the window has none.
+        // GetWindowRgnBox(window, RECT*): its bounding box.
+        "GetWindowRgn" | "GetWindowRgnBox" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(region) = shared.gui.window(args[0]).and_then(|w| w.region.clone()) else {
+                return ok(0);
+            };
+            let kind = crate::win32::gdi::region_kind(&region);
+            if name == "GetWindowRgnBox" {
+                drop(shared);
+                return ok(if write_rect(memory, args[1], region.bounds()).is_some() { kind } else { 0 });
+            }
+            match shared.gdi.objects.get_mut(&args[1]) {
+                Some(crate::win32::gdi::GdiObject::Region(target)) => {
+                    *target = region;
+                    ok(kind)
+                }
+                _ => ok(0),
+            }
         }
         "GetWindowRect" => {
             if let Some(geometry) = foreign_geometry(ctx, args[0]) {
@@ -9062,5 +9152,88 @@ mod tests {
         assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x18CF_0000]), 0x10CF_0000);
         assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x10CF_0000]), 0x18CF_0000);
         assert_eq!(call("IsWindowEnabled", &[0x10]), 1);
+    }
+
+    // ── SetWindowRgn (#259) ──
+
+    #[test]
+    fn a_window_region_shapes_hit_testing_drawing_and_what_shows() {
+        use crate::kernel::pe::ImportName;
+        const TOP: u32 = 0x200;
+        const CHILD: u32 = 0x300;
+        let ctx = ApiContext::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(GuestWindow { hwnd: TOP, x: 100, y: 50, width: 40, height: 30, style: WS_POPUP, visible: true, ..Default::default() });
+            shared.gui.windows.push(GuestWindow { hwnd: CHILD, parent: TOP, width: 40, height: 30, style: WS_CHILD, visible: true, ..Default::default() });
+        }
+        let mut memory = Sparse(Default::default(), 1);
+        let user = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        let gdi = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        let words = |memory: &mut Sparse, at: u32| -> Vec<i32> { memory.read_bytes(at, 16).unwrap().chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect() };
+
+        // No region yet: ERROR.
+        let none = gdi(&mut memory, "CreateRectRgn", &[0, 0, 0, 0]);
+        assert_eq!(user(&mut memory, "GetWindowRgn", &[TOP, none]), 0);
+        assert_eq!(user(&mut memory, "GetWindowRgnBox", &[TOP, 0x100]), 0);
+        let ellipse = gdi(&mut memory, "CreateEllipticRgn", &[0, 0, 40, 30]);
+        assert_eq!(user(&mut memory, "SetWindowRgn", &[TOP, ellipse, 1]), 1);
+        // The system owns the region now: it is gone from the program's
+        // handles. bRedraw: the window is painted again.
+        assert_eq!(gdi(&mut memory, "DeleteObject", &[ellipse]), 0, "already the system's");
+        assert!(ctx.shared.borrow().gui.window(TOP).is_some_and(|w| w.nc_dirty));
+        // Window coordinates: its box is the ellipse's, not moved to (100, 50).
+        assert_eq!(user(&mut memory, "GetWindowRgnBox", &[TOP, 0x100]), 3, "COMPLEXREGION");
+        assert_eq!(words(&mut memory, 0x100), [0, 0, 39, 29]);
+        // GetWindowRgn copies it into the program's region.
+        let copy = gdi(&mut memory, "CreateRectRgn", &[0, 0, 0, 0]);
+        assert_eq!(user(&mut memory, "GetWindowRgn", &[TOP, copy]), 3);
+        assert_eq!(gdi(&mut memory, "PtInRegion", &[copy, 0, 0]), 0);
+        assert_eq!(gdi(&mut memory, "PtInRegion", &[copy, 20, 15]), 1);
+        gdi(&mut memory, "OffsetRgn", &[copy, 5, 5]);
+        user(&mut memory, "GetWindowRgnBox", &[TOP, 0x100]);
+        assert_eq!(words(&mut memory, 0x100), [0, 0, 39, 29], "a copy");
+
+        // The mouse: a corner outside the ellipse is the desktop's.
+        {
+            let shared = ctx.shared.borrow();
+            assert_eq!(top_level_at(&shared.gui, 100, 50), None);
+            assert_eq!(top_level_at(&shared.gui, 120, 65), Some(TOP));
+        }
+        assert_eq!(user(&mut memory, "WindowFromPoint", &[100, 50]), DESKTOP_HWND);
+        // Drawing: the window's DCs are clipped to it.
+        {
+            let shared = ctx.shared.borrow();
+            let (_, _, _, clip) = dc_geometry(&shared.gui, TOP, false).unwrap();
+            assert!(!clip.contains(0, 0) && clip.contains(20, 15) && !clip.contains(39, 15));
+            // What shows on the screen: the ellipse, at the window's place.
+            let rects = shown_rects(shared.gui.window(TOP).unwrap(), 40, 30);
+            let shows = |x: i32, y: i32| rects.iter().any(|r| r.contains(x, y));
+            assert!(!shows(100, 50) && shows(120, 65) && !shows(139, 65) && shows(100, 65));
+        }
+
+        // A child's region, in the child's coordinates: outside it the
+        // mouse goes to the parent, and the child's drawing stops there.
+        let square = gdi(&mut memory, "CreateRectRgn", &[0, 0, 12, 12]);
+        assert_eq!(user(&mut memory, "SetWindowRgn", &[CHILD, square, 0]), 1);
+        {
+            let shared = ctx.shared.borrow();
+            assert_eq!(child_at(&shared.gui, TOP, 110, 60), CHILD);
+            assert_eq!(child_at(&shared.gui, TOP, 125, 65), TOP);
+            let (_, _, _, clip) = dc_geometry(&shared.gui, CHILD, true).unwrap();
+            assert!(clip.contains(10, 10) && !clip.contains(12, 10) && !clip.contains(1, 1), "the child's square within the parent's ellipse");
+        }
+
+        // A null region: the whole rectangle again.
+        assert_eq!(user(&mut memory, "SetWindowRgn", &[TOP, 0, 1]), 1);
+        assert_eq!(user(&mut memory, "GetWindowRgnBox", &[TOP, 0x100]), 0);
+        assert_eq!(top_level_at(&ctx.shared.borrow().gui, 100, 50), Some(TOP));
+        assert_eq!(shown_rects(ctx.shared.borrow().gui.window(TOP).unwrap(), 40, 30), [Rect::new(100, 50, 140, 80)]);
+        // Not a window, or not a region: FALSE, and the region stays the
+        // program's.
+        let other = gdi(&mut memory, "CreateRectRgn", &[0, 0, 5, 5]);
+        assert_eq!(user(&mut memory, "SetWindowRgn", &[0x999, other, 1]), 0);
+        assert_eq!(user(&mut memory, "SetWindowRgn", &[TOP, copy + 0x1000, 1]), 0);
+        assert_eq!(gdi(&mut memory, "DeleteObject", &[other]), 1);
     }
 }
