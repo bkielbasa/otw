@@ -2081,7 +2081,7 @@ pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
         0x88FF => one(256),                         // GL_MAX_ARRAY_TEXTURE_LAYERS
         0x8B8B => one(0x1101),                      // GL_FRAGMENT_SHADER_DERIVATIVE_HINT
         0x8DF8 => one(0),                           // GL_SHADER_BINARY_FORMATS
-        0x0D3B => one(0),
+        0x0D3B => one(super::attrib::MAX_ATTRIB_DEPTH as u32), // GL_MAX_CLIENT_ATTRIB_STACK_DEPTH
         0x8B8C => None,
         0x0B21 => Some(vec![f64::from(c.line_width)]),
         0x8038 => Some(vec![f64::from(c.polygon_offset.0)]), // GL_POLYGON_OFFSET_FACTOR

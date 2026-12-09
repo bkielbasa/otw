@@ -367,7 +367,11 @@ pub(super) struct Client {
     list_base: u32,
     next_list: u32,
     next_texture: u32,
-    attribs: Vec<Context>,
+    /// glPushAttrib's stack: its mask, the state, GL_LIST_BIT's list base.
+    attribs: Vec<(u32, Context, u32)>,
+    /// glPushClientAttrib's stack: its mask, the arrays and pixel storage,
+    /// and GL_ARRAY_BUFFER's binding.
+    client_attribs: Vec<(u32, Box<Client>, u32)>,
     /// Single-buffered: glFlush shows the picture.
     single_buffered: bool,
     swap_interval: u32,
@@ -386,6 +390,23 @@ pub(super) struct Array {
 }
 
 impl Client {
+    /// The arrays and pixel storage glPushClientAttrib keeps.
+    fn client_state(&self) -> Client {
+        Client {
+            vertex: self.vertex,
+            color: self.color,
+            texcoord: self.texcoord,
+            normal: self.normal,
+            edge: self.edge,
+            multi: self.multi,
+            client_active: self.client_active,
+            unpack_alignment: self.unpack_alignment,
+            pack_alignment: self.pack_alignment,
+            unpack_row_length: self.unpack_row_length,
+            ..Client::default()
+        }
+    }
+
     /// The texture coordinate array of the client-active unit.
     pub(super) fn texcoord_array(&mut self) -> &mut Array {
         match self.client_active {
@@ -1291,6 +1312,8 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0D38 => vec![4.0],                                           // GL_MAX_PROJECTION_STACK_DEPTH
         0x0D39 => vec![4.0],                                           // GL_MAX_TEXTURE_STACK_DEPTH
         0x0D35 => vec![16.0],                                          // GL_MAX_ATTRIB_STACK_DEPTH
+        0x0BB0 => vec![client.attribs.len() as f64],                   // GL_ATTRIB_STACK_DEPTH
+        0x0BB1 => vec![client.client_attribs.len() as f64],            // GL_CLIENT_ATTRIB_STACK_DEPTH
         0x0B31 => vec![64.0],                                          // GL_MAX_LIST_NESTING
         0x0D30 => vec![32.0],                                          // GL_MAX_EVAL_ORDER
         0x0DD0 => vec![f64::from(context.map_grid.one.1), f64::from(context.map_grid.one.2)], // GL_MAP1_GRID_DOMAIN
@@ -1985,101 +2008,59 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             0
         }
         "glPushAttrib" => {
+            let mask = a.u(0);
             with_current(ctx, thread, |c, client| {
-                // The buffers, lists, textures and objects stay out of
-                // the copy (they are not attributes).
-                let color = core::mem::take(&mut c.color);
-                let depth = core::mem::take(&mut c.depth);
-                let lists = core::mem::take(&mut c.lists);
-                let textures = core::mem::take(&mut c.textures);
-                let objects = core::mem::take(&mut c.objects);
-                let window = c.window_framebuffer.take();
-                let stencil = core::mem::take(&mut c.stencil);
-                let window_stencil = c.window_stencil.take();
-                let accum = core::mem::take(&mut c.accum);
-                let extra = core::mem::take(&mut c.extra_color);
-                let floats = c.color_floats.take();
-                let samples = c.sample_buffers.take();
-                let window_samples = c.window_samples_kept.take();
-                let saved = c.clone();
-                c.sample_buffers = samples;
-                c.window_samples_kept = window_samples;
-                c.stencil = stencil;
-                c.window_stencil = window_stencil;
-                c.accum = accum;
-                c.extra_color = extra;
-                c.color_floats = floats;
-                c.color = color;
-                c.depth = depth;
-                c.lists = lists;
-                c.textures = textures;
-                c.objects = objects;
-                c.window_framebuffer = window;
-                client.attribs.push(saved);
+                if client.attribs.len() >= super::attrib::MAX_ATTRIB_DEPTH {
+                    return c.set_error(gl::GL_STACK_OVERFLOW);
+                }
+                let saved = c.attrib_copy();
+                client.attribs.push((mask, saved, client.list_base));
             });
             0
         }
         "glPopAttrib" => {
-            with_current(ctx, thread, |c, client| {
-                if let Some(saved) = client.attribs.pop() {
-                    c.enabled = saved.enabled;
-                    c.blend = saved.blend;
-                    c.blend_color = saved.blend_color;
-                    c.depth_func = saved.depth_func;
-                    c.depth_mask = saved.depth_mask;
-                    c.cull_mode = saved.cull_mode;
-                    c.front_face = saved.front_face;
-                    c.shade_flat = saved.shade_flat;
-                    c.alpha_func = saved.alpha_func;
-                    c.alpha_ref = saved.alpha_ref;
-                    c.polygon_mode = saved.polygon_mode;
-                    c.point_size = saved.point_size;
-                    c.current = saved.current;
-                    c.viewport = saved.viewport;
-                    c.scissor = saved.scissor;
-                    c.depth_range = saved.depth_range;
-                    c.matrix_mode = saved.matrix_mode;
-                    c.bound_texture = saved.bound_texture;
-                    c.tex_env_mode = saved.tex_env_mode;
-                    c.tex_env_color = saved.tex_env_color;
-                    c.lights = saved.lights;
-                    c.material = saved.material;
-                    c.back_material = saved.back_material;
-                    c.light_two_side = saved.light_two_side;
-                    c.light_model_ambient = saved.light_model_ambient;
-                    c.color_material = saved.color_material;
-                    c.clear_color = saved.clear_color;
-                    c.clear_depth = saved.clear_depth;
-                    c.line_width = saved.line_width;
-                    c.polygon_offset = saved.polygon_offset;
-                    c.active_texture = saved.active_texture;
-                    c.units = saved.units;
-                    c.fog = saved.fog;
-                    c.stencil_state = saved.stencil_state;
-                    c.clear_stencil = saved.clear_stencil;
-                    c.clear_accum = saved.clear_accum;
-                    c.logic_op = saved.logic_op;
-                    c.line_stipple = saved.line_stipple;
-                    c.polygon_stipple = saved.polygon_stipple;
-                    c.pixel_zoom = saved.pixel_zoom;
-                    c.pixel_scale = saved.pixel_scale;
-                    c.pixel_bias = saved.pixel_bias;
-                    c.pixel_maps = saved.pixel_maps;
-                    c.tex_units = saved.tex_units;
-                    c.combine = saved.combine;
-                    c.texgen = saved.texgen;
-                    c.lod_bias = saved.lod_bias;
-                    c.bindings = saved.bindings;
-                    c.texture_matrix = saved.texture_matrix;
-                    c.window_draw_buffers = saved.window_draw_buffers;
-                    c.window_read_buffer = saved.window_read_buffer;
-                    // GL_TRANSFORM_BIT and GL_MULTISAMPLE_BIT.
-                    c.clip_planes = saved.clip_planes;
-                    c.sample_coverage = saved.sample_coverage;
-                    c.sample_mask = saved.sample_mask;
-                    // GL_EVAL_BIT (its enables are in `enabled`).
-                    c.map_grid = saved.map_grid;
+            with_current(ctx, thread, |c, client| match client.attribs.pop() {
+                Some((mask, saved, list_base)) => {
+                    if mask & super::attrib::GL_LIST_BIT != 0 {
+                        client.list_base = list_base;
+                    }
+                    c.pop_attrib(mask, saved);
                 }
+                None => c.set_error(gl::GL_STACK_UNDERFLOW),
+            });
+            0
+        }
+        "glPushClientAttrib" => {
+            let mask = a.u(0);
+            with_current(ctx, thread, |c, client| {
+                if client.client_attribs.len() >= super::attrib::MAX_ATTRIB_DEPTH {
+                    return c.set_error(gl::GL_STACK_OVERFLOW);
+                }
+                let saved = Box::new(client.client_state());
+                client.client_attribs.push((mask, saved, c.array_buffer));
+            });
+            0
+        }
+        "glPopClientAttrib" => {
+            with_current(ctx, thread, |c, client| match client.client_attribs.pop() {
+                Some((mask, saved, array_buffer)) => {
+                    if mask & super::attrib::GL_CLIENT_VERTEX_ARRAY_BIT != 0 {
+                        client.vertex = saved.vertex;
+                        client.color = saved.color;
+                        client.texcoord = saved.texcoord;
+                        client.normal = saved.normal;
+                        client.edge = saved.edge;
+                        client.multi = saved.multi;
+                        client.client_active = saved.client_active;
+                        c.array_buffer = array_buffer;
+                    }
+                    if mask & super::attrib::GL_CLIENT_PIXEL_STORE_BIT != 0 {
+                        client.unpack_alignment = saved.unpack_alignment;
+                        client.pack_alignment = saved.pack_alignment;
+                        client.unpack_row_length = saved.unpack_row_length;
+                    }
+                }
+                None => c.set_error(gl::GL_STACK_UNDERFLOW),
             });
             0
         }

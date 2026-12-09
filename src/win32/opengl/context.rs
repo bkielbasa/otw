@@ -1608,7 +1608,7 @@ impl Context {
     }
 
     /// The active unit's state into `tex_units`.
-    fn save_unit(&mut self) {
+    pub(super) fn save_unit(&mut self) {
         let unit = self.live_unit();
         if let Some(slot) = self.tex_units.get_mut(self.active_texture as usize) {
             *slot = unit;
@@ -1616,7 +1616,7 @@ impl Context {
     }
 
     /// The active unit's state from `tex_units`.
-    fn load_unit(&mut self) {
+    pub(super) fn load_unit(&mut self) {
         let Some(unit) = self.tex_units.get(self.active_texture as usize).cloned() else { return };
         self.tex_env_mode = unit.env_mode;
         self.tex_env_color = unit.env_color;

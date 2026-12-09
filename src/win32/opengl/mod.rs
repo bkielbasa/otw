@@ -25,6 +25,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod api;
+pub mod attrib;
 pub mod clip;
 pub mod context;
 pub mod eval;
@@ -48,6 +49,8 @@ mod tests;
 mod tests_modern;
 #[cfg(test)]
 mod tests_provoking;
+#[cfg(test)]
+mod tests_attrib;
 #[cfg(test)]
 mod tests_eval;
 #[cfg(test)]
