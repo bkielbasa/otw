@@ -42,6 +42,7 @@ pub mod rebar;
 pub mod remote;
 pub mod ntfile;
 pub mod ntnative;
+pub mod own_code;
 pub mod keyed;
 pub mod ktm;
 pub mod waits;

@@ -89,7 +89,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (#231).
         "OTW_IpChangeCallbacks" => {
             let Some((callback, context)) = ctx.shared.borrow().nt6.ip_changes.get(&p(0)).copied() else { return Some(0) };
-            if !enter(memory, callback, &[context, 0, INITIAL_NOTIFICATION as u64]) {
+            let args = [context, 0, INITIAL_NOTIFICATION as u64];
+            // It returns to where the thread ends.
+            let entered = crate::win32::own_code::start(memory).is_some_and(|start| crate::win32::own_code::enter(memory, start, callback, &args, start.end));
+            if !entered {
                 initial_notification(ctx, memory, p(0));
             }
             0
@@ -411,43 +414,6 @@ fn initial_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
     let _ = memory.call_guest_wide(callback as u32, &[context, 0, INITIAL_NOTIFICATION as u64]);
 }
 
-/// Go on, at the start of a thread (its return address, where the thread
-/// ends, on top of the stack), in `function` with `args` (at most three)
-/// as the program's calling convention passes them: the thread runs the
-/// function as its own code, not as a call OTW makes into it. False where
-/// the runner cannot say where the thread is.
-fn enter(memory: &mut dyn GuestMemory, function: u64, args: &[u64]) -> bool {
-    let arg = |i: usize| args.get(i).copied().unwrap_or(0);
-    if memory.is_arm64() {
-        // X0-X2; the stack and LR (the thread's end) as the kernel set them.
-        let Some(mut full) = memory.full_registers() else { return false };
-        full.arm64_pc = function;
-        full.arm64_x[..3].copy_from_slice(&[arg(0), arg(1), arg(2)]);
-        full.arm64_x[29] = 0;
-        memory.request_resume_full(full);
-    } else if memory.ptr_size() == 8 {
-        // RCX, RDX, R8; RSP stays at the return address.
-        let Some(registers) = memory.registers() else { return false };
-        let Some(mut full) = memory.full_registers() else { return false };
-        full.rip = function;
-        full.gpr[4] = u64::from(registers.esp); // rsp: the return address
-        full.gpr[5] = 0; // rbp
-        full.gpr[1] = arg(0);
-        full.gpr[2] = arg(1);
-        full.gpr[8] = arg(2);
-        memory.request_resume_full(full);
-    } else {
-        // stdcall: on the stack above the return address (a new thread's
-        // stack has room for them).
-        let Some(registers) = memory.registers() else { return false };
-        for i in 0..3 {
-            let _ = memory.write_u32(registers.esp + 4 + 4 * i as u32, arg(i) as u32);
-        }
-        memory.request_resume(crate::win32::Resume { esp: registers.esp, ebp: 0, eip: function as u32, regs: None });
-    }
-    true
-}
-
 fn free_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, first: u32) {
     let mut record = first;
     for _ in 0..1024 {
@@ -587,6 +553,7 @@ mod tests {
         let (mut ctx, _) = x64();
         builtin(&mut ctx);
         let mut memory = Noting::new(true, Some(0x6ad0_ff38));
+        let _ = memory.write_u64(0x6ad0_ff38, 0x7000_0010); // the thread's end
         assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_UNSPEC as u64, 0x6316_fe20, 0x4923_4970, 1, 0x100]), NO_ERROR);
         let handle = memory.read_u64(0x100).unwrap();
         assert_eq!(noted(&ctx, &mut memory, "OTW_IpChangeCallbacks", &[handle]), 0);
@@ -594,7 +561,8 @@ mod tests {
         let full = memory.resumed_full.clone().expect("the thread goes on in the callback");
         assert_eq!(full.rip, 0x6316_fe20);
         assert_eq!((full.gpr[1], full.gpr[2], full.gpr[8]), (0x4923_4970, 0, u64::from(INITIAL_NOTIFICATION)));
-        assert_eq!(full.gpr[4], 0x6ad0_ff38, "returns where the thread ends");
+        assert_eq!(memory.read_u64(full.gpr[4] as u32), Some(0x7000_0010), "returns where the thread ends");
+        assert_eq!(full.gpr[4] % 16, 8);
         assert_eq!(full.gpr[5], 0);
     }
 
@@ -604,12 +572,15 @@ mod tests {
         let (mut ctx, _) = super::super::testing::x86();
         builtin(&mut ctx);
         let mut memory = Noting::new(false, Some(0x1000_fff0));
+        let _ = memory.write_u32(0x1000_fff0, 0x7000_0010); // the thread's end
         assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_INET as u64, 0x5000, 0x77, 1, 0x100]), NO_ERROR);
         let handle = memory.read_u32(0x100).unwrap();
         assert_eq!(noted(&ctx, &mut memory, "OTW_IpChangeCallbacks", &[u64::from(handle)]), 0);
         assert!(memory.calls.is_empty());
-        assert_eq!(memory.resumed, Some(crate::win32::Resume { eip: 0x5000, esp: 0x1000_fff0, ebp: 0, regs: None }));
-        let args: Vec<u32> = (0..3).map(|i| memory.read_u32(0x1000_fff4 + 4 * i).unwrap()).collect();
+        let resume = memory.resumed.expect("the thread goes on in the callback");
+        assert_eq!((resume.eip, resume.ebp), (0x5000, 0));
+        assert_eq!(memory.read_u32(resume.esp), Some(0x7000_0010), "returns where the thread ends");
+        let args: Vec<u32> = (0..3).map(|i| memory.read_u32(resume.esp + 4 + 4 * i).unwrap()).collect();
         assert_eq!(args, [0x77, 0, INITIAL_NOTIFICATION]);
     }
 

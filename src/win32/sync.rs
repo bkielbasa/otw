@@ -153,6 +153,9 @@ pub struct SyncState {
     shared: HashMap<u32, u32>,
     /// Waitable timers' completion routines.
     pub apcs: crate::win32::apc::Apcs,
+    /// Built-in threads running the program's code as their own, by
+    /// thread (`own_code`).
+    pub own_code: HashMap<u32, crate::win32::own_code::Running>,
 }
 
 impl SyncState {
@@ -944,6 +947,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         shared.sync.tls.retain(|(t, _), _| *t != thread);
         shared.sync.last_errors.remove(&thread);
         shared.sync.tebs.remove(&thread);
+        shared.sync.own_code.remove(&thread);
         for object in shared.sync.objects.values_mut() {
             match object {
                 Object::Thread { id, exit } if *id == thread => *exit = Some(code),
