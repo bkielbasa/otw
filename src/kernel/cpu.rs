@@ -153,6 +153,9 @@ pub(crate) struct ProcessShared {
     /// OTW_LAST_CALLS=N: each thread's last N calls, for the log when the
     /// process ends in a fault (#124).
     recent: Mutex<Option<super::recent::Recent>>,
+    /// OTW_STALL_DUMP: the stall watchdog asks the CPU for its view of
+    /// the threads at its next API call.
+    dump_due: AtomicBool,
 }
 
 impl ProcessShared {
@@ -173,6 +176,7 @@ impl ProcessShared {
             code: Mutex::new(Vec::new()),
             data: Mutex::new(Vec::new()),
             recent: Mutex::new(super::recent::Recent::from_env()),
+            dump_due: AtomicBool::new(false),
         })
     }
 
@@ -2674,6 +2678,18 @@ fn install_hooks<'a>(
                 );
             }
 
+            if thunk_state.borrow().process.dump_due.swap(false, Ordering::SeqCst) {
+                let s = thunk_state.borrow();
+                eprintln!(
+                    "[stall] cpu at {}: running {:?} levels {:x?} callback_depth {} off-cpu {:?} stack {}",
+                    thunk_calls.describe(&entry.dll, &entry.name),
+                    s.running,
+                    s.levels,
+                    s.callback_depth,
+                    s.threads.iter().map(|t| t.id).collect::<Vec<_>>(),
+                    stack_returns(uc)
+                );
+            }
             // OTW_LAST_CALLS: the call goes on this thread's list.
             let recorded = {
                 let state = thunk_state.borrow();
@@ -3033,6 +3049,7 @@ fn build<'a>(
     // and a host thread of their own (otherwise they take turns on one).
     let parallel = x64 && parallel_threads();
     let process_shared = ProcessShared::new(parallel);
+    stall_watchdog(&process_shared);
     // Loading holds the subsystem lock (except while guest code runs).
     let _hold = super::lock::Hold::new(&process_shared.lock);
     let state = Rc::new(RefCell::new(RunState::new(process_shared.clone())));
@@ -3508,6 +3525,24 @@ mod api_stats {
 
 /// The words on the stack that look like return addresses into mapped
 /// code (a rough backtrace for diagnostics).
+/// OTW_STALL_DUMP=N: every N seconds (three times), the process's last
+/// calls (OTW_LAST_CALLS) and, at its next API call, the CPU's view of
+/// its threads, for a run that stalls (#231).
+fn stall_watchdog(process: &Arc<ProcessShared>) {
+    let Some(every) = std::env::var("OTW_STALL_DUMP").ok().and_then(|v| v.trim().parse::<u64>().ok()) else { return };
+    let weak = Arc::downgrade(process);
+    let pid = std::process::id();
+    let _ = std::thread::Builder::new().name("otw-stall".into()).spawn(move || {
+        for round in 1..=3u64 {
+            std::thread::sleep(std::time::Duration::from_secs(every));
+            let Some(process) = weak.upgrade() else { return };
+            let report = process.recent.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|r| r.report(process.first_thread())).unwrap_or_default();
+            eprintln!("[stall] host process {pid} after {} s, first thread {}:\n{report}", every * round, process.first_thread());
+            process.dump_due.store(true, Ordering::SeqCst);
+        }
+    });
+}
+
 fn stack_returns(uc: &Unicorn<'_, ()>) -> String {
     let rsp = uc.reg_read(unicorn_engine::RegisterX86::RSP).unwrap_or(0);
     // Up to 4 KiB of it, read a page at a time: a read that runs past the
