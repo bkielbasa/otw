@@ -2531,7 +2531,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetDIBits" | "RoundRect" | "SetDIBits" => 7,
         "ExtTextOutA" | "ExtTextOutW" => 8,
         "ArcTo" | "BitBlt" | "Arc" | "Pie" | "Chord" => 9,
-        "StretchBlt" | "GdiTransparentBlt" => 11,
+        "StretchBlt" | "GdiTransparentBlt" | "GdiAlphaBlend" => 11,
+        "GetRegionData" | "ExtCreateRegion" => 3,
         "PlgBlt" => 10,
         "CreateRoundRectRgn" => 6,
         "FrameRgn" => 5,
@@ -2564,8 +2565,11 @@ fn object_type(shared: &SharedState, handle: u32) -> u32 {
     }
 }
 
-fn region_kind(region: &Region) -> u32 {
-    match region.rects.len() {
+/// NULLREGION (1), SIMPLEREGION (2) or COMPLEXREGION (3), by the
+/// region's rectangles in Windows' form: two halves of a rectangle are
+/// a simple region.
+pub fn region_kind(region: &Region) -> u32 {
+    match region.banded().len() {
         0 => 1,
         1 => 2,
         _ => 3,
@@ -3117,6 +3121,43 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let _ = write_rect(memory, args[1], region.bounds());
             ok(region_kind(&region))
         }
+        // GetRegionData(region, size, RGNDATA*): the RGNDATAHEADER (dwSize
+        // 32, iType RDH_RECTANGLES, nCount, nRgnSize, rcBound) and the
+        // rectangles after it, y-x banded (Region::banded). With no buffer
+        // the size it needs; with one too small 0; else `size`.
+        "GetRegionData" => {
+            let Some(rects) = (match ctx.shared.borrow().gdi.objects.get(&args[0]) {
+                Some(GdiObject::Region(region)) => Some(region.banded()),
+                _ => None,
+            }) else {
+                return ok(0);
+            };
+            let needed = 32 + 16 * rects.len() as u32;
+            if args[2] == 0 {
+                return ok(needed);
+            }
+            if args[1] < needed {
+                return ok(0);
+            }
+            let bound = rects.iter().fold(Rect::default(), |acc, r| acc.union(r));
+            let mut data = Vec::with_capacity(needed as usize);
+            for value in [32, 1, rects.len() as u32, 16 * rects.len() as u32] {
+                data.extend_from_slice(&value.to_le_bytes());
+            }
+            for rect in std::iter::once(&bound).chain(&rects) {
+                for value in [rect.left, rect.top, rect.right, rect.bottom] {
+                    data.extend_from_slice(&value.to_le_bytes());
+                }
+            }
+            ok(if memory.write_bytes(args[2], &data).is_some() { args[1] } else { 0 })
+        }
+        // ExtCreateRegion(XFORM*, size, RGNDATA*): a region of the
+        // rectangles (nCount of them after the 32-byte header), each moved
+        // through the XFORM when one is given.
+        "ExtCreateRegion" => match ext_create_region(memory, args[0], args[1], args[2]) {
+            Some(region) => ok(ctx.shared.borrow_mut().gdi.insert(GdiObject::Region(region))),
+            None => ok(0),
+        },
         "PtInRegion" => {
             let inside = match ctx.shared.borrow().gdi.objects.get(&args[0]) {
                 Some(GdiObject::Region(region)) => region.contains(a(1), a(2)),
@@ -4199,6 +4240,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let key = colorref_to_rgb(args[10] & 0xFF_FFFF);
             ok(blit_dcs(ctx, memory, args[0], (a(1), a(2), a(3), a(4)), args[5], (a(6), a(7), a(8), a(9)), 0xCC, Select::Transparent(key)) as u32)
         }
+        // GdiAlphaBlend (MSIMG32's AlphaBlend)(dest, x, y, w, h, src, sx,
+        // sy, sw, sh, BLENDFUNCTION): the source stretched onto the
+        // destination through its opacity (alpha_blend).
+        "GdiAlphaBlend" => ok(alpha_blend(ctx, memory, args[0], (a(1), a(2), a(3), a(4)), args[5], (a(6), a(7), a(8), a(9)), args[10]) as u32),
         "StretchDIBits" | "SetDIBitsToDevice" => {
             let (hdc, x, y, w, h) = (args[0], a(1), a(2), a(3), a(4));
             let (sx, sy, sw, sh, bits_va, info_va, usage, rop) = if name == "StretchDIBits" {
@@ -4716,6 +4761,226 @@ fn blit_dcs<M: GuestMemory + ?Sized>(
         };
         gfx::blit_select(surface, clip, src_surface, &params, select);
     })
+}
+
+/// A surface's width, height and bits per pixel.
+fn surface_size(shared: &SharedState, key: SurfaceKey) -> Option<(i32, i32, u16)> {
+    let surface = match key {
+        SurfaceKey::Window(hwnd) => shared.gdi.surfaces.get(&hwnd)?,
+        SurfaceKey::Bitmap(handle) => shared.gdi.bitmap_surface(handle)?,
+        SurfaceKey::Screen => &shared.gdi.screen,
+    };
+    Some((surface.width, surface.height, surface.bits_per_pixel))
+}
+
+/// The DIB section behind a bitmap handle.
+fn section_of(shared: &SharedState, handle: u32) -> Option<DibSection> {
+    match shared.gdi.objects.get(&handle) {
+        Some(GdiObject::Bitmap(Bitmap { dib: Some(section), .. })) => Some(section.clone()),
+        _ => None,
+    }
+}
+
+/// Whether a DIB section's pixels have an alpha byte: 32 bits, BI_RGB or
+/// the standard BI_BITFIELDS masks.
+fn has_alpha_byte(section: &DibSection) -> bool {
+    section.bpp == 32 && section.masks.is_none_or(|masks| masks == (0xFF_0000, 0xFF00, 0xFF))
+}
+
+/// Offset of pixel (x, y) (top-down, as the section's surface) in a 32-bit
+/// DIB section's bits.
+fn section_pixel_offset(section: &DibSection, x: i32, y: i32) -> usize {
+    let (width, height) = (section.width.abs(), section.height.abs());
+    let line = if section.height > 0 { height - 1 - y } else { y };
+    (line as usize * width as usize + x as usize) * 4
+}
+
+/// A 32-bit DIB section's alpha bytes, row by row from the top (OTW's
+/// surfaces keep only the colour).
+fn section_alpha<M: GuestMemory + ?Sized>(memory: &mut M, section: &DibSection) -> Option<Vec<u8>> {
+    let (width, height) = (section.width.abs(), section.height.abs());
+    let bits = memory.read_bytes(section.bits, width as usize * height as usize * 4)?;
+    let mut plane = Vec::with_capacity(width as usize * height as usize);
+    for y in 0..height {
+        for x in 0..width {
+            plane.push(bits[section_pixel_offset(section, x, y) + 3]);
+        }
+    }
+    Some(plane)
+}
+
+/// Write `plane` (from [`section_alpha`]) into a 32-bit DIB section's
+/// alpha bytes.
+fn put_section_alpha<M: GuestMemory + ?Sized>(memory: &mut M, section: &DibSection, plane: &[u8]) {
+    let (width, height) = (section.width.abs(), section.height.abs());
+    let Some(mut bits) = memory.read_bytes(section.bits, width as usize * height as usize * 4) else { return };
+    for y in 0..height {
+        for x in 0..width {
+            bits[section_pixel_offset(section, x, y) + 3] = plane[(y * width + x) as usize];
+        }
+    }
+    let _ = memory.write_bytes(section.bits, &bits);
+}
+
+/// `GdiAlphaBlend` (MSIMG32's `AlphaBlend`): the source rectangle `src`
+/// stretched (nearest pixel) onto `dest` and blended into it by the
+/// BLENDFUNCTION `function` (BlendOp, BlendFlags, SourceConstantAlpha,
+/// AlphaFormat from the low byte up), each pixel by [`gfx::blend_pixel`].
+///
+/// As Windows (Wine's tests of it) it fails, drawing nothing, for a
+/// BlendOp other than AC_SRC_OVER (0), an AlphaFormat other than 0 or
+/// AC_SRC_ALPHA (1), negative extents (it does not mirror), a source
+/// rectangle not inside the source's surface, overlapping rectangles on
+/// one DC, and AC_SRC_ALPHA with a source that is not 32 bits a pixel (a
+/// DIB section of another depth, a monochrome bitmap; colour DDBs are
+/// the display's 32 bits, as on Windows).
+///
+/// The source's alpha comes from a 32-bit DIB section's bits; OTW keeps
+/// no alpha for other bitmaps, which count as opaque (255). Into a
+/// 32-bit DIB section the destination's alpha bytes are blended too, and
+/// those of the pixels not drawn stay as they were.
+#[allow(clippy::too_many_arguments)]
+fn alpha_blend<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hdc: u32,
+    dest: (i32, i32, i32, i32),
+    src_dc: u32,
+    src: (i32, i32, i32, i32),
+    function: u32,
+) -> bool {
+    let (op, constant, format) = (function as u8, (function >> 16) as u8, (function >> 24) as u8);
+    if op != 0 || format & !1 != 0 || dest.2 < 0 || dest.3 < 0 || src.2 < 0 || src.3 < 0 {
+        return false;
+    }
+    let blend = gfx::Blend { constant, per_pixel: format & 1 != 0 };
+    let (source_section, dest_section) = {
+        let shared = ctx.shared.borrow();
+        let (Some(d), Some(s)) = (resolve(&shared, hdc), resolve(&shared, src_dc)) else {
+            return false;
+        };
+        let Some((width, height, bpp)) = surface_size(&shared, s.key) else {
+            return false;
+        };
+        let (sx, sy) = s.ctx.pt(src.0, src.1);
+        let (sw, sh) = (s.ctx.attrs.scale_x(src.2), s.ctx.attrs.scale_x(src.3));
+        if sx < 0 || sy < 0 || sw < 0 || sh < 0 || sx + sw > width || sy + sh > height {
+            return false;
+        }
+        if hdc == src_dc {
+            let (dx, dy) = d.ctx.pt(dest.0, dest.1);
+            let (dw, dh) = (d.ctx.attrs.scale_x(dest.2), d.ctx.attrs.scale_x(dest.3));
+            if !Rect::new(sx, sy, sx + sw, sy + sh).intersect(&Rect::new(dx, dy, dx + dw, dy + dh)).is_empty() {
+                return false;
+            }
+        }
+        let source_section = s.dib.and_then(|handle| section_of(&shared, handle));
+        // OTW makes every colour DDB a 24-bit surface; on Windows they
+        // are the display's 32 bits. A DIB section's own count is exact.
+        let bpp = source_section.as_ref().map_or(if bpp == 1 { 1 } else { 32 }, |section| section.bpp);
+        if blend.per_pixel && bpp != 32 {
+            return false;
+        }
+        // The source alpha bytes that count: all of them with
+        // AC_SRC_ALPHA; without it only a BI_RGB section's (they go into
+        // the destination's alpha).
+        let source_section = source_section.filter(|section| has_alpha_byte(section) && (blend.per_pixel || section.masks.is_none()));
+        let dest_section = d.dib.and_then(|handle| section_of(&shared, handle)).filter(has_alpha_byte);
+        (source_section, dest_section)
+    };
+    let source_alpha = source_section.as_ref().and_then(|section| Some((section_alpha(memory, section)?, section.width.abs())));
+    let mut dest_alpha = dest_section.as_ref().and_then(|section| Some((section_alpha(memory, section)?, section.width.abs())));
+    let drawn = with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, |surface, clip, dst, source| {
+        let Some((source, info)) = source else { return };
+        let (dx, dy) = dst.pt(dest.0, dest.1);
+        let (dw, dh) = (dst.attrs.scale_x(dest.2), dst.attrs.scale_x(dest.3));
+        let (sx, sy) = info.pt(src.0, src.1);
+        let (sw, sh) = (info.attrs.scale_x(src.2), info.attrs.scale_x(src.3));
+        if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
+            return;
+        }
+        let region = clip.intersect_rect(&Rect::new(dx, dy, dx + dw, dy + dh).intersect(&surface.bounds()));
+        for band in &region.rects {
+            for y in band.top..band.bottom {
+                let source_y = sy + ((y - dy) as i64 * sh as i64 / dh as i64) as i32;
+                for x in band.left..band.right {
+                    let source_x = sx + ((x - dx) as i64 * sw as i64 / dw as i64) as i32;
+                    let Some(colour) = source.get(source_x, source_y) else { continue };
+                    let alpha = match &source_alpha {
+                        Some((plane, width)) => plane.get((source_y * width + source_x) as usize).copied().unwrap_or(255),
+                        None => 255,
+                    };
+                    let index = (y * surface.width + x) as usize;
+                    let below = surface.pixels[index] & 0xFF_FFFF;
+                    let below_alpha = match &dest_alpha {
+                        Some((plane, width)) => plane.get((y * width + x) as usize).copied().unwrap_or(0),
+                        None => 0,
+                    };
+                    let (blended, blended_alpha) = gfx::blend_pixel(below, below_alpha, colour & 0xFF_FFFF, alpha, blend);
+                    surface.put(x, y, blended);
+                    if let Some((plane, width)) = dest_alpha.as_mut() {
+                        if let Some(slot) = plane.get_mut((y * *width + x) as usize) {
+                            *slot = blended_alpha;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    if let (true, Some(section), Some((plane, _))) = (drawn, dest_section.as_ref(), dest_alpha.as_ref()) {
+        put_section_alpha(memory, section, plane);
+    }
+    drawn
+}
+
+/// `ExtCreateRegion`'s region: the RGNDATA at `data` (`size` bytes long
+/// by the caller's count), its rectangles moved through the XFORM at
+/// `xform` if not 0. None (the call fails) without data, with a header
+/// whose dwSize is under 32, or a size under the header's. Windows does
+/// not look at iType or nRgnSize, nor check that nCount rectangles fit
+/// in `size` (Wine's tests: a size one byte short of the one rectangle
+/// still makes it); empty and upside-down rectangles add nothing. With
+/// an XFORM each rectangle is the polygon of its four corners, each
+/// `x' = x * eM11 + y * eM21 + eDx`, `y' = x * eM12 + y * eM22 + eDy`
+/// rounded to nearest, filled as `CreatePolygonRgn` fills.
+fn ext_create_region<M: GuestMemory + ?Sized>(memory: &mut M, xform: u32, size: u32, data: u32) -> Option<Region> {
+    if data == 0 || size < 32 {
+        return None;
+    }
+    let header = memory.read_bytes(data, 32)?;
+    let word = |at: usize| u32::from_le_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]]);
+    if word(0) < 32 {
+        return None;
+    }
+    let count = word(8).min(1 << 20) as usize;
+    let bytes = memory.read_bytes(data + 32, count * 16)?;
+    let transform = if xform != 0 {
+        let raw = memory.read_bytes(xform, 24)?;
+        let f = |i: usize| f32::from_le_bytes([raw[i * 4], raw[i * 4 + 1], raw[i * 4 + 2], raw[i * 4 + 3]]) as f64;
+        Some([f(0), f(1), f(2), f(3), f(4), f(5)])
+    } else {
+        None
+    };
+    let mut region = Region::empty();
+    for chunk in bytes.chunks_exact(16) {
+        let v = |i: usize| i32::from_le_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
+        let rect = Rect::new(v(0), v(1), v(2), v(3));
+        if rect.left >= rect.right || rect.top >= rect.bottom {
+            continue;
+        }
+        let part = match transform {
+            None => Region::from_rect(rect),
+            Some([m11, m12, m21, m22, dx, dy]) => {
+                let corners = [(rect.left, rect.top), (rect.right, rect.top), (rect.right, rect.bottom), (rect.left, rect.bottom)].map(|(x, y)| {
+                    let (x, y) = (x as f64, y as f64);
+                    ((x * m11 + y * m21 + dx + 0.5).floor() as i32, (x * m12 + y * m22 + dy + 0.5).floor() as i32)
+                });
+                Region::from_spans(&gfx::polygon_spans(&corners, true))
+            }
+        };
+        region = region.union(&part);
+    }
+    Some(region.normalized())
 }
 
 /// How [`blit_dcs`] picks each pixel's operation.
@@ -5552,5 +5817,205 @@ mod tests {
         let square = gdi(&ctx, &mut memory, "CreateRoundRectRgn", &[0, 0, 10, 10, 1, 1]);
         assert_eq!(bounds(&mut memory, square), [0, 0, 9, 9]);
         assert_eq!(inside(&mut memory, square, 0, 0), 1);
+    }
+    // ── AlphaBlend, GetRegionData, ExtCreateRegion (#257, #258) ──
+
+    /// BLENDFUNCTION { AC_SRC_OVER, 0, constant, format } as a DWORD.
+    fn blend(constant: u32, format: u32) -> u32 {
+        format << 24 | constant << 16
+    }
+
+    /// A memory DC with a top-down 32-bit DIB section of `pixels` (BGRA
+    /// words, 0xAARRGGBB), `w` wide; its bits' address.
+    fn section_dc(ctx: &ApiContext, memory: &mut Reads, w: u32, pixels: &[u32], at: u32) -> (u32, u32) {
+        let h = pixels.len() as u32 / w;
+        let header: Vec<u8> = [40u32, w, (-(h as i32)) as u32].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(at, &header);
+        let dc = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
+        let section = gdi(ctx, memory, "CreateDIBSection", &[dc, at, 0, at + 0x100, 0, 0]);
+        let bits = memory.read_bytes(at + 0x100, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap();
+        let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+        memory.write_bytes(bits, &bytes);
+        gdi(ctx, memory, "SelectObject", &[dc, section]);
+        (dc, bits)
+    }
+
+    fn words(memory: &mut Reads, at: u32, n: usize) -> Vec<u32> {
+        memory.read_bytes(at, n * 4).unwrap().chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect()
+    }
+
+    const PINK: u32 = 0x007F_7FFF; // RGB(255, 127, 127)
+
+    #[test]
+    fn alpha_blend_mixes_by_the_constant_alpha_and_stretches() {
+        let (ctx, mut memory) = setup();
+        // A quarter of blue over black: 255 * 64 / 255, rounded.
+        let src = colour_dc(&ctx, &mut memory, 1, 1, BLUE);
+        let dst = colour_dc(&ctx, &mut memory, 2, 1, BLACK);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 1, 1, src, 0, 0, 1, 1, blend(0x40, 0)]), 1);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 2), [0x40_0000, BLACK]);
+        // Half of red over white.
+        let red = colour_dc(&ctx, &mut memory, 1, 1, RED);
+        let white = colour_dc(&ctx, &mut memory, 1, 1, WHITE);
+        gdi(&ctx, &mut memory, "GdiAlphaBlend", &[white, 0, 0, 1, 1, red, 0, 0, 1, 1, blend(128, 0)]);
+        assert_eq!(row(&ctx, &mut memory, white, 0, 1), [PINK]);
+        // Fully opaque and stretched: a StretchBlt.
+        let pair = colour_dc(&ctx, &mut memory, 2, 1, RED);
+        gdi(&ctx, &mut memory, "SetPixelV", &[pair, 1, 0, GREEN]);
+        let wide = colour_dc(&ctx, &mut memory, 4, 2, WHITE);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[wide, 0, 0, 4, 2, pair, 0, 0, 2, 1, blend(255, 0)]), 1);
+        for y in 0..2 {
+            assert_eq!(row(&ctx, &mut memory, wide, y, 4), [RED, RED, GREEN, GREEN]);
+        }
+    }
+
+    #[test]
+    fn alpha_blend_with_source_alpha_reads_a_premultiplied_32_bit_section() {
+        let (ctx, mut memory) = setup();
+        // Half-transparent red (premultiplied), then a clear pixel.
+        let (src, _) = section_dc(&ctx, &mut memory, 2, &[0x8080_0000, 0x0000_0000], 0x1000);
+        let dst = colour_dc(&ctx, &mut memory, 2, 1, WHITE);
+        // MSIMG32's AlphaBlend is GDI32's GdiAlphaBlend.
+        let alpha_blend = |memory: &mut Reads, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, memory, "MSIMG32.dll", &ImportName::ByName("AlphaBlend".into()), args, 0).unwrap().value;
+        assert_eq!(alpha_blend(&mut memory, &[dst, 0, 0, 2, 1, src, 0, 0, 2, 1, blend(255, 1)]), 1);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 2), [PINK, WHITE]);
+        // The constant alpha on top: half of opaque white over black.
+        let black = colour_dc(&ctx, &mut memory, 1, 1, BLACK);
+        let (opaque, _) = section_dc(&ctx, &mut memory, 1, &[0xFFFF_FFFF], 0x1400);
+        alpha_blend(&mut memory, &[black, 0, 0, 1, 1, opaque, 0, 0, 1, 1, blend(128, 1)]);
+        assert_eq!(row(&ctx, &mut memory, black, 0, 1), [0x80_8080]);
+    }
+
+    #[test]
+    fn alpha_blend_into_a_32_bit_section_blends_its_alpha_and_keeps_the_rest() {
+        let (ctx, mut memory) = setup();
+        let (src, _) = section_dc(&ctx, &mut memory, 1, &[0x8080_0000], 0x1000);
+        let (dst, bits) = section_dc(&ctx, &mut memory, 2, &[0x11FF_FFFF, 0x22FF_FFFF], 0x1400);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 1, 1, src, 0, 0, 1, 1, blend(255, 1)]), 1);
+        // 0x80 + 0x11 * 127 / 255 rounded; the other pixel's alpha kept.
+        assert_eq!(words(&mut memory, bits, 2), [0x88FF_7F7F, 0x22FF_FFFF]);
+    }
+
+    #[test]
+    fn alpha_blend_refuses_what_windows_refuses_and_draws_nothing() {
+        let (ctx, mut memory) = setup();
+        let src = colour_dc(&ctx, &mut memory, 2, 2, RED);
+        let dst = colour_dc(&ctx, &mut memory, 4, 4, WHITE);
+        let try_blend = |memory: &mut Reads, d: [i32; 4], s: [i32; 4], function: u32| {
+            let args = [dst, d[0] as u32, d[1] as u32, d[2] as u32, d[3] as u32, src, s[0] as u32, s[1] as u32, s[2] as u32, s[3] as u32, function];
+            gdi(&ctx, memory, "GdiAlphaBlend", &args)
+        };
+        // No mirroring.
+        assert_eq!(try_blend(&mut memory, [4, 0, -4, 2], [0, 0, 2, 2], blend(255, 0)), 0);
+        assert_eq!(try_blend(&mut memory, [0, 0, 2, 2], [2, 0, -2, 2], blend(255, 0)), 0);
+        // The source rectangle inside the source.
+        assert_eq!(try_blend(&mut memory, [0, 0, 2, 2], [1, 0, 2, 2], blend(255, 0)), 0);
+        assert_eq!(try_blend(&mut memory, [0, 0, 2, 2], [-1, 0, 2, 2], blend(255, 0)), 0);
+        // Only AC_SRC_OVER, and no AlphaFormat but AC_SRC_ALPHA.
+        assert_eq!(try_blend(&mut memory, [0, 0, 2, 2], [0, 0, 2, 2], blend(255, 0) | 1), 0);
+        assert_eq!(try_blend(&mut memory, [0, 0, 2, 2], [0, 0, 2, 2], blend(255, 2)), 0);
+        assert!((0..4).all(|y| row(&ctx, &mut memory, dst, y, 4) == [WHITE; 4]), "nothing drawn");
+        // AC_SRC_ALPHA wants 32 bits a pixel: not a 24-bit section, nor a
+        // monochrome bitmap. OTW's colour DDBs (the display's 32 bits on
+        // Windows) keep no alpha and count as opaque.
+        let header: Vec<u8> = [40u32, 2, 2].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 24].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(0x1800, &header);
+        let low = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let section = gdi(&ctx, &mut memory, "CreateDIBSection", &[low, 0x1800, 0, 0x1900, 0, 0]);
+        gdi(&ctx, &mut memory, "SelectObject", &[low, section]);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 2, 2, low, 0, 0, 2, 2, blend(255, 1)]), 0);
+        let mask = mono(&ctx, &mut memory, &["11", "11"]);
+        let mono_dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        gdi(&ctx, &mut memory, "SelectObject", &[mono_dc, mask]);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 2, 2, mono_dc, 0, 0, 2, 2, blend(255, 1)]), 0);
+        assert_eq!(try_blend(&mut memory, [0, 0, 2, 2], [0, 0, 2, 2], blend(255, 1)), 1);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 4), [RED, RED, WHITE, WHITE]);
+        // Overlapping rectangles on one DC.
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 1, 1, 2, 2, dst, 0, 0, 2, 2, blend(255, 0)]), 0);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 2, 2, 2, 2, dst, 0, 0, 2, 2, blend(255, 0)]), 1);
+    }
+
+    /// A region of two overlapping squares, (0, 0)-(10, 10) and (5, 5)-(15, 15).
+    fn two_squares(ctx: &ApiContext, memory: &mut Reads) -> u32 {
+        let a = gdi(ctx, memory, "CreateRectRgn", &[5, 5, 15, 15]);
+        let b = gdi(ctx, memory, "CreateRectRgn", &[0, 0, 10, 10]);
+        assert_eq!(gdi(ctx, memory, "CombineRgn", &[a, a, b, 2]), 3, "COMPLEXREGION");
+        a
+    }
+
+    #[test]
+    fn get_region_data_writes_the_header_and_the_rectangles_in_bands() {
+        let (ctx, mut memory) = setup();
+        let rgn = two_squares(&ctx, &mut memory);
+        // No buffer: the size it needs; too small: 0; else the size given.
+        assert_eq!(gdi(&ctx, &mut memory, "GetRegionData", &[rgn, 0, 0]), 32 + 3 * 16);
+        assert_eq!(gdi(&ctx, &mut memory, "GetRegionData", &[rgn, 79, 0x4000]), 0);
+        assert_eq!(words(&mut memory, 0x4000, 1), [0], "nothing written");
+        assert_eq!(gdi(&ctx, &mut memory, "GetRegionData", &[rgn, 100, 0x4000]), 100);
+        #[rustfmt::skip]
+        let want = [
+            32, 1, 3, 48,   // dwSize, RDH_RECTANGLES, nCount, nRgnSize
+            0, 0, 15, 15,   // rcBound
+            0, 0, 10, 5,
+            0, 5, 15, 10,
+            5, 10, 15, 15,
+        ];
+        assert_eq!(words(&mut memory, 0x4000, 20), want);
+        // Two halves of a rectangle are one rectangle, a simple region.
+        let left = gdi(&ctx, &mut memory, "CreateRectRgn", &[0, 0, 5, 10]);
+        let right = gdi(&ctx, &mut memory, "CreateRectRgn", &[5, 0, 10, 10]);
+        assert_eq!(gdi(&ctx, &mut memory, "CombineRgn", &[left, left, right, 2]), 2, "SIMPLEREGION");
+        assert_eq!(gdi(&ctx, &mut memory, "GetRegionData", &[left, 0, 0]), 48);
+        // An empty region: the header alone, its box empty.
+        let empty = gdi(&ctx, &mut memory, "CreateRectRgn", &[0, 0, 0, 0]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetRegionData", &[empty, 32, 0x5000]), 32);
+        assert_eq!(words(&mut memory, 0x5000, 8), [32, 1, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetRegionData", &[0x1234, 0, 0]), 0, "not a region");
+    }
+
+    /// Write an RGNDATA of `rects` with header dwSize `size`, at `at`.
+    fn rgndata(memory: &mut Reads, at: u32, size: u32, rects: &[[i32; 4]]) {
+        let mut data: Vec<u32> = vec![size, 1, rects.len() as u32, 16 * rects.len() as u32, 0, 0, 0, 0];
+        data.extend(rects.iter().flatten().map(|v| *v as u32));
+        let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
+        memory.write_bytes(at, &bytes);
+    }
+
+    fn rgn_box(ctx: &ApiContext, memory: &mut Reads, rgn: u32) -> [u32; 4] {
+        gdi(ctx, memory, "GetRgnBox", &[rgn, 0x7000]);
+        words(memory, 0x7000, 4).try_into().unwrap()
+    }
+
+    #[test]
+    fn ext_create_region_builds_the_region_of_region_data() {
+        let (ctx, mut memory) = setup();
+        // Back from GetRegionData: the same rectangles.
+        let rgn = two_squares(&ctx, &mut memory);
+        gdi(&ctx, &mut memory, "GetRegionData", &[rgn, 80, 0x4000]);
+        let copy = gdi(&ctx, &mut memory, "ExtCreateRegion", &[0, 80, 0x4000]);
+        assert_ne!(copy, 0);
+        gdi(&ctx, &mut memory, "GetRegionData", &[copy, 80, 0x5000]);
+        assert_eq!(words(&mut memory, 0x5000, 20), words(&mut memory, 0x4000, 20));
+        // Out of order, overlapping and empty rectangles: their union.
+        rgndata(&mut memory, 0x6000, 32, &[[5, 0, 10, 10], [0, 0, 5, 10], [3, 3, 3, 9], [8, 8, 2, 2]]);
+        let joined = gdi(&ctx, &mut memory, "ExtCreateRegion", &[0, 96, 0x6000]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetRegionData", &[joined, 0, 0]), 48, "one rectangle");
+        assert_eq!(rgn_box(&ctx, &mut memory, joined), [0, 0, 10, 10]);
+        // Wine's test of Windows: half as wide, moved by (20, 40).
+        rgndata(&mut memory, 0x6000, 32, &[[0, 0, 10, 10]]);
+        let xform: Vec<u8> = [0.5f32, 0.0, 0.0, 1.0, 20.0, 40.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        memory.write_bytes(0x6800, &xform);
+        let moved = gdi(&ctx, &mut memory, "ExtCreateRegion", &[0x6800, 48, 0x6000]);
+        assert_eq!(rgn_box(&ctx, &mut memory, moved), [20, 40, 25, 50]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetRegionData", &[moved, 0, 0]), 48);
+        // nCount is not checked against the size, only the header's.
+        assert_ne!(gdi(&ctx, &mut memory, "ExtCreateRegion", &[0, 47, 0x6000]), 0);
+        assert_eq!(gdi(&ctx, &mut memory, "ExtCreateRegion", &[0, 31, 0x6000]), 0);
+        // No data, or a header's dwSize under 32: no region.
+        assert_eq!(gdi(&ctx, &mut memory, "ExtCreateRegion", &[0, 48, 0]), 0);
+        rgndata(&mut memory, 0x6000, 31, &[[0, 0, 10, 10]]);
+        assert_eq!(gdi(&ctx, &mut memory, "ExtCreateRegion", &[0, 48, 0x6000]), 0);
+        rgndata(&mut memory, 0x6000, 0, &[[0, 0, 10, 10]]);
+        assert_eq!(gdi(&ctx, &mut memory, "ExtCreateRegion", &[0, 48, 0x6000]), 0);
     }
 }

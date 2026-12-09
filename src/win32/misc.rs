@@ -101,7 +101,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "VerFindFileA" => 8,
         "GetQueueStatus" | "WindowFromDC" | "CoFileTimeNow" => 1,
         "GetExitCodeThread" | "ValidateRgn" | "SetEnhMetaFileBits" | "SetMetaFileBitsEx" => 2,
-        "OpenFileMappingA" | "OpenFileMappingW" | "OpenFile" | "GetRegionData"
+        "OpenFileMappingA" | "OpenFileMappingW" | "OpenFile"
         | "CoMarshalInterThreadInterfaceInStream" => 3,
         "EnumFontsW" | "EnumObjects" | "GetCharABCWidthsA" | "GetCharABCWidthsW" => 4,
         "ToAscii" => 5,
@@ -128,12 +128,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ReleaseMutex" | "GetSystemInfo" | "GetNativeSystemInfo" | "IsBadCodePtr" | "ReinitializeCriticalSection"
         | "SetClipboardViewer" | "DdeDisconnect" | "DdeUninitialize" | "SetKeyboardState"
         | "CreateBitmapIndirect" => 1,
-        "ChangeClipboardChain" | "DdeFreeStringHandle" | "GetWindowRgn" | "ShowWindowAsync"
+        "ChangeClipboardChain" | "DdeFreeStringHandle" | "ShowWindowAsync"
         | "SetObjectOwner" => 2,
         "CreateMutexA" | "CreateMutexW" | "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA"
         | "OpenSemaphoreW" | "ReleaseSemaphore" | "DdeCreateStringHandleA"
         | "DdeCreateStringHandleW" | "GetUpdateRgn" | "InvalidateRgn" | "SetMenuDefaultItem"
-        | "SetWindowRgn" | "GetBitmapBits" | "GetTextCharsetInfo" | "TranslateCharsetInfo" => 3,
+        | "GetBitmapBits" | "GetTextCharsetInfo" | "TranslateCharsetInfo" => 3,
         "CreateSemaphoreA" | "CreateSemaphoreW" | "FindResourceExA" | "DdeInitializeA"
         | "DdeInitializeW" | "DdeConnect" | "DdeGetData" | "DdeNameService"
         | "ChildWindowFromPointEx" | "GetCharWidthW" | "GetCharWidth32W" => 4,
@@ -810,8 +810,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "InvalidateRgn" => call(ctx, memory, "USER32.dll", "InvalidateRect", &[args[0], 0, args[2]]),
         "GetUpdateRgn" => 1, // NULLREGION
-        "GetWindowRgn" => 0, // ERROR: no region
-        "SetWindowRgn" | "SetMenuDefaultItem" | "SetKeyboardState" => 1,
+        "SetMenuDefaultItem" | "SetKeyboardState" => 1,
         // CopyImage(image, type, cx, cy, flags): the same image.
         "CopyImage" => args[0],
 
@@ -845,7 +844,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "SetObjectOwner" => 1,
         "CreateDiscardableBitmap" => call(ctx, memory, "GDI32.dll", "CreateCompatibleBitmap", &args[..3]),
         "CreateScalableFontResourceA" => 0,
-        "SetEnhMetaFileBits" | "SetMetaFileBitsEx" | "GetRegionData" | "EnumObjects" => 0,
+        "SetEnhMetaFileBits" | "SetMetaFileBitsEx" | "EnumObjects" => 0,
         "EnumFontsW" => {
             let filter = (args[1] != 0).then(|| unicode::wide_to_ansi(&unicode::read_wstr(memory, args[1])));
             crate::win32::gdi::enum_font_families(ctx, memory, filter, args[2], args[3], true)

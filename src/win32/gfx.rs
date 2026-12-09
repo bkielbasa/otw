@@ -363,6 +363,59 @@ impl Region {
         }
         Region { rects }
     }
+
+    /// The region's rectangles as Windows keeps them (`GetRegionData`):
+    /// y-x banded. The region is cut into bands, each a run of rows that
+    /// the same columns cover; a band's rectangles all have its top and
+    /// bottom, run left to right and neither overlap nor touch (touching
+    /// ones are one rectangle), the bands run top to bottom, and two
+    /// bands one under the other with the same columns are one band. So
+    /// a region has one way to be written, whatever made it: a rectangle
+    /// cut in two and put together again is one rectangle.
+    pub fn banded(&self) -> Vec<Rect> {
+        let mut edges: Vec<i32> = self.rects.iter().filter(|r| !r.is_empty()).flat_map(|r| [r.top, r.bottom]).collect();
+        edges.sort_unstable();
+        edges.dedup();
+        let mut out: Vec<Rect> = Vec::new();
+        // Where the previous band's rectangles start in `out`.
+        let mut previous: Option<usize> = None;
+        let mut spans: Vec<(i32, i32)> = Vec::new();
+        for pair in edges.windows(2) {
+            let (top, bottom) = (pair[0], pair[1]);
+            spans.clear();
+            spans.extend(self.rects.iter().filter(|r| !r.is_empty() && r.top <= top && r.bottom >= bottom).map(|r| (r.left, r.right)));
+            spans.sort_unstable();
+            let mut merged: Vec<(i32, i32)> = Vec::with_capacity(spans.len());
+            for &(left, right) in &spans {
+                match merged.last_mut() {
+                    Some(last) if left <= last.1 => last.1 = last.1.max(right),
+                    _ => merged.push((left, right)),
+                }
+            }
+            if merged.is_empty() {
+                previous = None;
+                continue;
+            }
+            // The band right above with the same columns grows instead.
+            if let Some(start) = previous {
+                let above = &out[start..];
+                if above[0].bottom == top && above.len() == merged.len() && above.iter().zip(&merged).all(|(r, &(left, right))| r.left == left && r.right == right) {
+                    for rect in &mut out[start..] {
+                        rect.bottom = bottom;
+                    }
+                    continue;
+                }
+            }
+            previous = Some(out.len());
+            out.extend(merged.iter().map(|&(left, right)| Rect::new(left, top, right, bottom)));
+        }
+        out
+    }
+
+    /// The region in Windows' banded form (see [`Region::banded`]).
+    pub fn normalized(&self) -> Region {
+        Region { rects: self.banded() }
+    }
 }
 
 /// A raster surface. Monochrome bitmaps use the same storage with only black
@@ -1100,6 +1153,57 @@ pub fn mask_bit(mask: &Surface, x: i32, y: i32) -> bool {
         return true;
     }
     mask.pixels[(y.rem_euclid(mask.height) * mask.width + x.rem_euclid(mask.width)) as usize] & 0xFF_FFFF != 0
+}
+
+/// `AlphaBlend`'s BLENDFUNCTION, the part that chooses the arithmetic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blend {
+    /// SourceConstantAlpha: the whole source's opacity, 0-255.
+    pub constant: u8,
+    /// AlphaFormat's AC_SRC_ALPHA: each source pixel has its own alpha,
+    /// and its colour is premultiplied by it.
+    pub per_pixel: bool,
+}
+
+/// `(value * alpha + 127) / 255`: a byte scaled by an opacity, rounded
+/// to nearest, as GDI's (and Wine's, which matches Windows') AlphaBlend
+/// does.
+#[inline]
+fn scale(value: u32, alpha: u32) -> u32 {
+    (value * alpha + 127) / 255
+}
+
+/// One pixel of `AlphaBlend`: the destination `dst` (0x00RRGGBB) with
+/// alpha `dst_alpha` under the source `src` with alpha `src_alpha`;
+/// the new colour and alpha.
+///
+/// Without per-pixel alpha each channel (the alpha byte too) is
+/// `(src * a + dst * (255 - a) + 127) / 255`, `a` the constant alpha.
+/// With it the source is premultiplied: the source's channels and alpha
+/// are first scaled by the constant alpha, then each channel is
+/// `src + dst * (255 - src_alpha) / 255` (rounded). A source colour
+/// larger than its alpha (not premultiplied) stops at 255.
+#[inline]
+pub fn blend_pixel(dst: Rgb, dst_alpha: u8, src: Rgb, src_alpha: u8, blend: Blend) -> (Rgb, u8) {
+    let constant = blend.constant as u32;
+    let channel = |shift: u32| -> (u32, u32) { ((dst >> shift) & 0xFF, (src >> shift) & 0xFF) };
+    let mut out = 0;
+    if blend.per_pixel {
+        let alpha = scale(src_alpha as u32, constant);
+        for shift in [0, 8, 16] {
+            let (d, s) = channel(shift);
+            out |= (scale(s, constant) + scale(d, 255 - alpha)).min(255) << shift;
+        }
+        let a = (alpha + scale(dst_alpha as u32, 255 - alpha)).min(255);
+        (out, a as u8)
+    } else {
+        let mix = |d: u32, s: u32| (s * constant + d * (255 - constant) + 127) / 255;
+        for shift in [0, 8, 16] {
+            let (d, s) = channel(shift);
+            out |= mix(d, s) << shift;
+        }
+        (out, mix(dst_alpha as u32, src_alpha as u32) as u8)
+    }
 }
 
 /// `BitBlt`/`StretchBlt` with nearest-neighbour scaling. A `None` source is a
@@ -1877,5 +1981,54 @@ mod tests {
         assert_eq!(regular.height, 13);
         assert!(bold.bold);
         assert!(regular.text_width(b"Paint") > 10);
+    }
+
+    // ── Windows' region form and AlphaBlend's arithmetic (#257, #258) ──
+
+    #[test]
+    fn a_region_reads_back_in_y_x_bands_whatever_built_it() {
+        // Two overlapping squares: three bands, top to bottom.
+        let region = Region::from_rect(Rect::new(5, 5, 15, 15)).union(&Region::from_rect(Rect::new(0, 0, 10, 10)));
+        assert_eq!(region.banded(), [Rect::new(0, 0, 10, 5), Rect::new(0, 5, 15, 10), Rect::new(5, 10, 15, 15)]);
+        // Two halves of a rectangle side by side, and one above the
+        // other: one rectangle.
+        let halves = Region { rects: vec![Rect::new(5, 0, 10, 10), Rect::new(0, 0, 5, 10)] };
+        assert_eq!(halves.banded(), [Rect::new(0, 0, 10, 10)]);
+        let stacked = Region { rects: vec![Rect::new(0, 4, 10, 10), Rect::new(0, 0, 10, 4)] };
+        assert_eq!(stacked.banded(), [Rect::new(0, 0, 10, 10)]);
+        // A square with a hole: within a band left to right, and the
+        // bands with the same columns above and below the hole apart.
+        let ring = Region::from_rect(Rect::new(0, 0, 9, 9)).subtract_rect(&Rect::new(3, 3, 6, 6));
+        assert_eq!(ring.banded(), [Rect::new(0, 0, 9, 3), Rect::new(0, 3, 3, 6), Rect::new(6, 3, 9, 6), Rect::new(0, 6, 9, 9)]);
+        assert!(Region::empty().banded().is_empty());
+        assert_eq!(ring.normalized().rects, ring.banded());
+    }
+
+    #[test]
+    fn alpha_blend_with_a_constant_alpha_mixes_each_channel_rounded() {
+        let half = Blend { constant: 128, per_pixel: false };
+        // (s * a + d * (255 - a) + 127) / 255 per channel: red over white.
+        assert_eq!(blend_pixel(0xFF_FFFF, 0, 0xFF_0000, 0, half), (0xFF_7F7F, 0));
+        let quarter = Blend { constant: 0x40, per_pixel: false };
+        assert_eq!(blend_pixel(0, 0, 0x00_00FF, 0xFF, quarter), (0x00_0040, 0x40));
+        // 255 is the source, 0 the destination.
+        assert_eq!(blend_pixel(0x12_3456, 0x99, 0xAB_CDEF, 0x11, Blend { constant: 255, per_pixel: false }), (0xAB_CDEF, 0x11));
+        assert_eq!(blend_pixel(0x12_3456, 0x99, 0xAB_CDEF, 0x11, Blend { constant: 0, per_pixel: false }), (0x12_3456, 0x99));
+    }
+
+    #[test]
+    fn alpha_blend_with_source_alpha_adds_a_premultiplied_source_to_what_shows_through() {
+        let opaque = Blend { constant: 255, per_pixel: true };
+        // Half-transparent red (premultiplied: 0x80 of red at alpha 0x80)
+        // over white: 0x80 + 255 * 127 / 255 rounded.
+        assert_eq!(blend_pixel(0xFF_FFFF, 0x11, 0x80_0000, 0x80, opaque), (0xFF_7F7F, 0x80 + 8));
+        // Alpha 0: the destination; alpha 255: the source.
+        assert_eq!(blend_pixel(0x12_3456, 0x99, 0, 0, opaque), (0x12_3456, 0x99));
+        assert_eq!(blend_pixel(0x12_3456, 0x99, 0xAB_CDEF, 0xFF, opaque), (0xAB_CDEF, 0xFF));
+        // The constant alpha scales the source's colour and alpha first.
+        let half = Blend { constant: 128, per_pixel: true };
+        assert_eq!(blend_pixel(0, 0, 0xFF_FFFF, 0xFF, half), (0x80_8080, 0x80));
+        // A source that is not premultiplied stops at white.
+        assert_eq!(blend_pixel(0xFF_FFFF, 0, 0xFF_FFFF, 0x10, opaque), (0xFF_FFFF, 0x10));
     }
 }
