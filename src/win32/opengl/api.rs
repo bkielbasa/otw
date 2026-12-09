@@ -1805,7 +1805,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
         }
         "glDeleteTextures" => {
             let names: Vec<u32> = (0..a.u(0).min(65536)).map(|i| memory.read_u32(a.u(1) + i * 4).unwrap_or(0)).collect();
-            with_current(ctx, thread, |c, _| c.command(Cmd::DeleteTextures(names)));
+            with_current(ctx, thread, |c, _| c.delete_textures(&names));
             0
         }
         "glIsTexture" => with_current(ctx, thread, |c, _| u64::from(c.textures.contains_key(&a.u(0)))).unwrap_or(0),

@@ -487,3 +487,32 @@ fn a_texture_deleted_after_the_push_stays_deleted() {
     assert_eq!(gl.call("glIsTexture", &[7]) & 0xFF, 0);
     assert_eq!(gl.error(), GL_NO_ERROR);
 }
+
+#[test]
+fn a_pop_does_not_bind_a_texture_deleted_after_the_push_again() {
+    const GL_TEXTURE_BINDING_2D: u32 = 0x8069;
+    const GL_TEXTURE_BINDING_CUBE_MAP: u32 = 0x8514;
+    let mut gl = Gl::new();
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_2D), 7]);
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_CUBE_MAP), 8]);
+    gl.call("glActiveTexture", &[u64::from(GL_TEXTURE0 + 1)]);
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_2D), 9]);
+    gl.call("glActiveTexture", &[u64::from(GL_TEXTURE0)]);
+    gl.call("glPushAttrib", &[u64::from(GL_TEXTURE_BIT)]);
+    gl.memory.write_u32(OUT, 7).unwrap();
+    gl.memory.write_u32(OUT + 4, 8).unwrap();
+    gl.call("glDeleteTextures", &[2, u64::from(OUT)]);
+    gl.call("glPopAttrib", &[]);
+    assert_eq!(gl.error(), GL_NO_ERROR);
+    // The deleted names are not bound again: the bindings are 0 ...
+    assert_eq!(gl.ints(GL_TEXTURE_BINDING_2D, 1), [0]);
+    assert_eq!(gl.ints(GL_TEXTURE_BINDING_CUBE_MAP, 1), [0]);
+    // ... so a parameter set now goes to the default texture and
+    // doesn't bring texture 7 back to life.
+    gl.tex_param(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    assert_eq!(gl.call("glIsTexture", &[7]) & 0xFF, 0);
+    assert_eq!(gl.with(|c| c.textures.get(&0).map(|t| t.min_filter)), Some(GL_LINEAR as u32));
+    // A texture that still lives (unit 1's) is bound again.
+    gl.call("glActiveTexture", &[u64::from(GL_TEXTURE0 + 1)]);
+    assert_eq!(gl.ints(GL_TEXTURE_BINDING_2D, 1), [9]);
+}

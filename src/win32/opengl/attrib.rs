@@ -326,6 +326,13 @@ impl Context {
                 self.units = saved.units;
                 self.active_texture = saved.active_texture;
                 self.bindings = core::mem::take(&mut saved.bindings);
+                // A texture deleted since the push isn't bound again: its
+                // name is not revived (the binding is the default, 0).
+                let textures = &self.textures;
+                for unit in self.units.iter_mut().filter(|n| **n != 0 && !textures.contains_key(&**n)) {
+                    *unit = 0;
+                }
+                self.bindings.retain(|_, n| textures.contains_key(&*n));
             } else {
                 for (unit, was) in self.tex_units.iter_mut().zip(saved.tex_units.iter()) {
                     unit.caps = was.caps;

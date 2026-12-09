@@ -52,6 +52,8 @@ mod tests_provoking;
 #[cfg(test)]
 mod tests_attrib;
 #[cfg(test)]
+mod tests_lists;
+#[cfg(test)]
 mod tests_eval;
 #[cfg(test)]
 mod tests_fixed;

@@ -184,7 +184,6 @@ pub enum Cmd {
     /// Level, width, height, texels as 0xAARRGGBB rows from the bottom.
     TexImage(u32, u32, u32, Vec<u32>),
     TexSubImage(u32, i32, i32, u32, u32, Vec<u32>),
-    DeleteTextures(Vec<u32>),
     Light(u32, u32, [f32; 4]),
     Material(u32, u32, [f32; 4]),
     LightModel(u32, [f32; 4]),
@@ -997,6 +996,21 @@ impl Context {
         self.execute(cmd);
     }
 
+    /// glDeleteTextures: run at once, never compiled into a display list
+    /// (OpenGL 2.1 section 5.4). A bound texture's binding goes back to 0.
+    pub fn delete_textures(&mut self, names: &[u32]) {
+        for &name in names.iter().filter(|n| **n != 0) {
+            self.textures.remove(&name);
+            if self.bound_texture == name {
+                self.bound_texture = 0;
+            }
+            for unit in self.units.iter_mut().filter(|u| **u == name) {
+                *unit = 0;
+            }
+            self.bindings.retain(|_, n| *n != name);
+        }
+    }
+
     pub fn new_list(&mut self, list: u32, execute: bool) {
         if list == 0 || self.recording.is_some() {
             self.set_error(if list == 0 { GL_INVALID_VALUE } else { GL_INVALID_OPERATION });
@@ -1315,18 +1329,6 @@ impl Context {
                     if let Some(to) = target.get_mut(at..at + w) {
                         to.copy_from_slice(&texels[row * w..row * w + w]);
                     }
-                }
-            }
-            Cmd::DeleteTextures(names) => {
-                for name in names {
-                    self.textures.remove(&name);
-                    if self.bound_texture == name {
-                        self.bound_texture = 0;
-                    }
-                    for unit in self.units.iter_mut().filter(|u| **u == name) {
-                        *unit = 0;
-                    }
-                    self.bindings.retain(|_, n| *n != name);
                 }
             }
             Cmd::Light(light, pname, value) => {
