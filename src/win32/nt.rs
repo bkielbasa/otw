@@ -23,6 +23,7 @@ use crate::{
 const STATUS_SUCCESS: u64 = 0;
 const STATUS_NOT_IMPLEMENTED: u64 = 0xC000_0002;
 const STATUS_INVALID_INFO_CLASS: u64 = 0xC000_0003;
+const STATUS_INFO_LENGTH_MISMATCH: u64 = 0xC000_0004;
 
 #[derive(Debug, Default)]
 pub struct State {
@@ -579,7 +580,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // ── Another process's memory (a sandbox's broker and its target) ──
         "ReadProcessMemory" | "WriteProcessMemory" | "NtReadVirtualMemory" | "NtWriteVirtualMemory" | "VirtualAllocEx"
-        | "VirtualFreeEx" | "VirtualProtectEx" | "VirtualQueryEx"
+        | "VirtualFreeEx" | "VirtualProtectEx" | "VirtualQueryEx" | "NtQueryVirtualMemory"
             if other_process(ctx, p(0)).is_some() =>
         {
             let target = other_process(ctx, p(0)).expect("checked");
@@ -2030,6 +2031,11 @@ fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, tar
         "VirtualFreeEx" => Request::Free { address: arg(1), size: arg(2), kind: arg(3) as u32 },
         "VirtualProtectEx" => Request::Protect { address: arg(1), size: arg(2), protect: arg(3) as u32 },
         "VirtualQueryEx" => Request::Query { address: arg(1) },
+        // MemoryBasicInformation only, as here (#247: Firefox's launcher
+        // walks its suspended child's address space with it, for a free
+        // region near a module).
+        "NtQueryVirtualMemory" if arg(2) != 0 => return Some(ApiOutcome::wide(STATUS_INVALID_INFO_CLASS, count)),
+        "NtQueryVirtualMemory" => Request::Query { address: arg(1) },
         _ => return None,
     };
     let reply = ask(target, request);
@@ -2041,6 +2047,8 @@ fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, tar
         None => return failure(ctx, 299), // ERROR_PARTIAL_COPY
     };
     match (name, reply) {
+        // An address past the process's space, as here.
+        ("NtQueryVirtualMemory", Reply::Failed(_)) => Some(ApiOutcome::wide(0xC000_000D, count)),
         (_, Reply::Failed(code)) => failure(ctx, code),
         ("ReadProcessMemory" | "NtReadVirtualMemory", Reply::Bytes(bytes)) => {
             if memory.write_bytes(arg(2) as u32, &bytes).is_none() {
@@ -2069,6 +2077,19 @@ fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, tar
             let n = bytes.len().min(arg(3) as usize);
             let _ = memory.write_bytes(arg(2) as u32, &bytes[..n]);
             Some(ApiOutcome::wide(n as u64, count))
+        }
+        // (process, address, class, buffer, length, &returned)
+        ("NtQueryVirtualMemory", Reply::Bytes(bytes)) => {
+            if arg(4) < bytes.len() as u64 {
+                return Some(ApiOutcome::wide(STATUS_INFO_LENGTH_MISMATCH, count));
+            }
+            if memory.write_bytes(arg(3) as u32, &bytes).is_none() {
+                return Some(ApiOutcome::wide(0xC000_0005, count));
+            }
+            if arg(5) != 0 {
+                let _ = memory.write_ptr(arg(5) as u32, bytes.len() as u64);
+            }
+            Some(ApiOutcome::wide(STATUS_SUCCESS, count))
         }
         _ => failure(ctx, 87),
     }
@@ -2464,6 +2485,60 @@ mod tests {
         assert_eq!(ctx.shared.borrow().last_error, 122);
         assert_eq!(call(&mut memory, &[3, 0x3000, 0x2000]), 1);
         assert_eq!(memory.read_u32(0x3000 + 32), Some(1));
+    }
+
+    #[test]
+    fn nt_query_virtual_memory_answers_about_the_process_its_handle_names() {
+        // #247: it answered about the caller's own memory whatever the
+        // handle; Firefox's launcher walks its suspended child's address
+        // space with it. Another process is asked, as for VirtualQueryEx.
+        use std::sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc};
+        const REGION: u32 = 0x5000_0000;
+        let stop = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        let serving = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                // The child: a region of its own, then it serves requests
+                // (as one created suspended does, before it runs).
+                let (ctx, sparse) = x64();
+                let mut memory = Mapping(sparse, Vec::new());
+                let pid = crate::win32::kobj::with(|k| k.new_pid(0, true));
+                ctx.shared.borrow_mut().pid = pid;
+                let at = super::call(&ctx, &mut memory, "VirtualAlloc", &[u64::from(REGION), 0x1_0000, 0x3000, 4]).unwrap().wide;
+                assert_eq!(at, Some(u64::from(REGION)));
+                crate::win32::remote::open(pid);
+                tx.send(pid).unwrap();
+                while !stop.load(Ordering::SeqCst) {
+                    crate::win32::remote::serve(&ctx, &mut memory);
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                crate::win32::remote::close(pid);
+            })
+        };
+        let child = rx.recv().unwrap();
+        let (ctx, mut memory) = x64();
+        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, true));
+        let process = crate::win32::sync::open_process(&ctx, child);
+        let query = |memory: &mut crate::win32::nt6::testing::Sparse, process: u64, class: u64, length: u64| {
+            let _ = memory.write_bytes(0x3000, &[0xEE; 0x40]);
+            let _ = memory.write_u64(0x2000, 0);
+            super::call(&ctx, memory, "NtQueryVirtualMemory", &[process, u64::from(REGION), class, 0x3000, length, 0x2000]).unwrap().wide.unwrap()
+        };
+        // The child's committed region (MEMORY_BASIC_INFORMATION64).
+        assert_eq!(query(&mut memory, u64::from(process), 0, 0x30), super::STATUS_SUCCESS);
+        assert_eq!(memory.read_u64(0x2000), Some(0x30), "the length returned");
+        assert_eq!(memory.read_u64(0x3000), Some(u64::from(REGION)), "BaseAddress");
+        assert_eq!(memory.read_u64(0x3000 + 24), Some(0x1_0000), "RegionSize");
+        assert_eq!(memory.read_u32(0x3000 + 32), Some(0x1000), "State: MEM_COMMIT");
+        // The caller has nothing there.
+        assert_eq!(query(&mut memory, u64::MAX, 0, 0x30), super::STATUS_SUCCESS);
+        assert_eq!(memory.read_u32(0x3000 + 32), Some(0x1_0000), "State: MEM_FREE, here");
+        // Too short a buffer; another class.
+        assert_eq!(query(&mut memory, u64::from(process), 0, 0x20), super::STATUS_INFO_LENGTH_MISMATCH);
+        assert_eq!(query(&mut memory, u64::from(process), 2, 0x30), super::STATUS_INVALID_INFO_CLASS);
+        stop.store(true, Ordering::SeqCst);
+        serving.join().unwrap();
     }
 
     #[test]

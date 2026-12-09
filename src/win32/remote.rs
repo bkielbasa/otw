@@ -212,7 +212,8 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
             let size = 6 * memory.ptr_size() + 12;
             let scratch = ctx.shared.borrow_mut().heap.alloc(64).unwrap_or(0);
             let written = call(ctx, memory, "VirtualQuery", &[address as u32, scratch, size]);
-            let bytes = memory.read_bytes(scratch, size as usize).unwrap_or_default();
+            // The structure, not the room it was given.
+            let bytes = memory.read_bytes(scratch, written.min(size) as usize).unwrap_or_default();
             ctx.shared.borrow_mut().heap.free(scratch);
             if written == 0 {
                 Reply::Failed(87)
