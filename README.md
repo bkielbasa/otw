@@ -41,7 +41,7 @@ qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 4G \
   -vga std -netdev user,id=n -device virtio-net-pci,netdev=n
 ```
 
-(`my-vars.fd`: a copy of `/usr/share/OVMF/OVMF_VARS_4M.fd`.) On ARM64 (`otw-aarch64.img`), boot with `qemu-system-aarch64 -machine virt,gic-version=max` (`accel=hvf` on Apple Silicon macOS, `accel=kvm` or `accel=tcg` on Linux), AAVMF / `edk2-aarch64-code.fd`, `-device ramfb`, and USB xHCI keyboard + tablet (`make os ARCH=aarch64` sets this up automatically). On the first start OTW asks for the first account, which is an administrator.
+(`my-vars.fd`: a copy of `/usr/share/OVMF/OVMF_VARS_4M.fd`.) On ARM64 (`otw-aarch64.img`), boot with `qemu-system-aarch64 -machine virt,gic-version=max` (`accel=hvf` on Apple Silicon macOS, `accel=kvm` or `accel=tcg` on Linux), AAVMF / `edk2-aarch64-code.fd`, `-device bochs-display`, and USB xHCI keyboard + tablet (`make os ARCH=aarch64` sets this up automatically). On the first start OTW asks for the first account, which is an administrator.
 
 ## Build it
 

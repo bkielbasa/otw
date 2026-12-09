@@ -562,22 +562,39 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     update::at_boot(image, system);
     uefi::connect_pci_controllers(system);
 
-    let mut gop: *mut c_void = null_mut();
-    let status = ((*boot).locate_protocol)(&uefi::GRAPHICS_OUTPUT_GUID, null_mut(), &mut gop);
-    if status != uefi::SUCCESS || gop.is_null() {
-        uefi::print(system, "OTW: no graphics output\n");
-        halt();
+    let mut gop_ptr: *mut c_void = null_mut();
+    let status = ((*boot).locate_protocol)(&uefi::GRAPHICS_OUTPUT_GUID, null_mut(), &mut gop_ptr);
+    // No firmware graphics (QEMU's bochs-display on ARM64 has no GOP
+    // driver). Boot anyway: vga::init drives that card itself.
+    let gop = (status == uefi::SUCCESS && !gop_ptr.is_null()).then_some(gop_ptr as *mut uefi::GraphicsOutput);
+    if gop.is_none() {
+        uefi::print(system, "OTW: no firmware graphics\n");
     }
-    let gop = gop as *mut uefi::GraphicsOutput;
     // The mode chosen in Settings, kept on this partition.
     let mut saved = [0u8; 32];
     let wanted = uefi::read_boot_file(image, system, "\\EFI\\OTW\\DISPLAY.TXT", &mut saved)
         .and_then(|n| core::str::from_utf8(&saved[..n]).ok())
         .and_then(otw_vm::win32::adapter::Mode::parse);
-    let (modes, mode_count) = choose_mode(gop, wanted);
+    let (modes, mode_count) = match gop {
+        Some(gop) => choose_mode(gop, wanted),
+        None => ([(0u16, 0u16); 64], 0),
+    };
     let boot_partition = uefi::boot_partition(image, system);
-    let mode = &*(*gop).mode;
-    let mode_info = &*mode.info;
+    let (framebuffer, width, height, stride, bgr, framebuffer_end) = match gop {
+        Some(gop) => {
+            let mode = &*(*gop).mode;
+            let mode_info = &*mode.info;
+            (
+                mode.frame_buffer_base as *mut u32,
+                mode_info.horizontal_resolution as usize,
+                mode_info.vertical_resolution as usize,
+                mode_info.pixels_per_scan_line as usize,
+                mode_info.pixel_format == 1,
+                mode.frame_buffer_base + mode.frame_buffer_size as u64,
+            )
+        }
+        None => (core::ptr::null_mut(), 0, 0, 0, true, 0),
+    };
     let rsdp = uefi::find_acpi(system);
     let boot_unix_time = uefi::boot_unix_time(system);
 
@@ -611,7 +628,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
 
     let mut regions = [Region { kind: 0, start: 0, size: 0, wb: false }; 512];
     let mut count = 0;
-    let mut memory_end = mode.frame_buffer_base + mode.frame_buffer_size as u64;
+    let mut memory_end = framebuffer_end;
     let mut trampoline = 0;
     let mut offset = 0;
     while offset + descriptor_size <= map_size && count < regions.len() {
@@ -633,12 +650,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         offset += descriptor_size;
     }
 
-    let info = BootInfo {
-        framebuffer: mode.frame_buffer_base as *mut u32,
-        width: mode_info.horizontal_resolution as usize,
-        height: mode_info.vertical_resolution as usize,
-        stride: mode_info.pixels_per_scan_line as usize,
-        bgr: mode_info.pixel_format == 1,
+    let info = BootInfo { framebuffer, width, height, stride, bgr,
         rsdp,
         trampoline,
         memory_end,

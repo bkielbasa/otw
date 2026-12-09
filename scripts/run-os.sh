@@ -8,7 +8,9 @@
 # VM_DISK2 (VM_DISK2_FORMAT, raw by default), VM_HOSTFWD, VM_PCAP, VM_PIDFILE,
 # VM_VARS, VM_USB (on xHCI: kbd, mouse, tablet, hub, optional @port; defaults
 # to kbd,tablet on aarch64), VM_PS2 (off on x86_64 disables i8042), VM_VGA
-# (aarch64: ramfb by default, or bochs), VM_S3 (x86_64: 1 enables S3), VM_AUDIO.
+# (aarch64: bochs by default, so the kernel can set 1920x1200 itself; or
+# ramfb, whose firmware only offers up to 1024x768), VM_S3 (x86_64: 1 enables
+# S3), VM_AUDIO.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,9 +31,9 @@ find_first_file() {
 display="${VM_DISPLAY:-}"
 if [[ -z "$display" ]]; then
   if [[ "$(uname -s)" == Darwin ]]; then
-    display=cocoa,zoom-to-fit=on
+    display=cocoa
   elif [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
-    display=gtk,zoom-to-fit=on
+    display=gtk
   else
     display=vnc=127.0.0.1:1
     echo "no desktop session here: the screen is at vnc://127.0.0.1:5901 (VM_DISPLAY=gtk or sdl to choose)" >&2
@@ -163,11 +165,17 @@ os.chmod(dst, 0o644)' "$AAVMF_VARS" "$VARS"
     fi
     cpu_args=(-machine "$machine" "${cpu_args[@]}")
     firmware_code="$AAVMF_CODE"
-    if [[ "${VM_VGA:-ramfb}" == bochs ]]; then
-      video_args=(-device bochs-display)
-    else
-      video_args=(-device ramfb)
-    fi
+    # ramfb's firmware offers only 640x480, 800x600 and 1024x768, and QEMU
+    # opens its window at exactly that many pixels. bochs-display has no
+    # firmware driver here; the kernel drives it and picks up to 1920x1200.
+    case "${VM_VGA:-bochs}" in
+      ramfb) video_args=(-device ramfb) ;;
+      bochs) video_args=(-device bochs-display) ;;
+      *)
+        echo "unsupported VM_VGA=$VM_VGA (expected bochs or ramfb)" >&2
+        exit 1
+        ;;
+    esac
     usb_spec="${VM_USB-kbd,tablet}"
     qemu_bin=qemu-system-aarch64
     ;;

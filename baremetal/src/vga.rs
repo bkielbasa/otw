@@ -177,11 +177,18 @@ impl Bochs {
     }
 
     fn set(&self, mode: Mode) {
+        let virt_width = adapter::aligned_stride(mode, self.memory) as u16;
         self.dispi.write(REG_ENABLE, 0);
         self.dispi.write(REG_XRES, mode.width as u16);
         self.dispi.write(REG_YRES, mode.height as u16);
         self.dispi.write(REG_BPP, 32);
+        // Set VIRT_WIDTH before ENABLE so bochs-display never sees an
+        // unaligned framebuffer size (Apple Silicon HVF requires 16 KiB
+        // alignment), and again after ENABLE because standard VGA resets
+        // VIRT_WIDTH when enabled.
+        self.dispi.write(REG_VIRT_WIDTH, virt_width);
         self.dispi.write(REG_ENABLE, ENABLED | LINEAR);
+        self.dispi.write(REG_VIRT_WIDTH, virt_width);
         self.dispi.write(REG_X_OFFSET, 0);
         self.dispi.write(REG_Y_OFFSET, 0);
         let stride = (self.dispi.read(REG_VIRT_WIDTH) as usize).max(mode.width as usize);
@@ -263,13 +270,17 @@ pub fn init(info: &BootInfo, devices: &[crate::pci::Device]) {
             let memory = if reported == 0 { size } else { reported.min(size) };
             // The whole framebuffer, for every mode it holds.
             let virtual_base = crate::paging::map_framebuffer(physical, memory);
-            let modes = adapter::fitting(LARGEST, memory, Some(current));
+            let shown = (current.width > 0 && current.height > 0).then_some(current);
+            let modes = adapter::fitting(LARGEST, memory, shown);
             log!("OTW kernel: display: Bochs VBE {id:#x}, {} MiB at {physical:#x}, {} modes", memory >> 20, modes.len());
             // The firmware's framebuffer is the start of the same memory.
             *SCREEN.lock() = Some(Screen { framebuffer: virtual_base as *mut u32, ..Screen::of(info) });
             let bochs = Bochs { dispi, virtual_base, memory, modes };
-            if let Some(saved) = read_saved().filter(|m| *m != current && bochs.modes.contains(m)) {
-                bochs.set(saved);
+            // A mode kept for the next start, or, when the firmware left the
+            // screen off (no GOP driver, as with QEMU's bochs-display on
+            // ARM64), the largest mode the card can show.
+            if let Some(mode) = adapter::opening_mode(current, &bochs.modes, read_saved()) {
+                bochs.set(mode);
             }
             adapter::install(Box::new(bochs));
             return;
@@ -281,6 +292,9 @@ pub fn init(info: &BootInfo, devices: &[crate::pci::Device]) {
     }
     modes.sort_by_key(|m| (m.width as u64 * m.height as u64, m.width));
     modes.dedup();
+    if current.width == 0 || current.height == 0 || info.framebuffer.is_null() {
+        crate::fatal("no graphics output");
+    }
     log!("OTW kernel: display: the firmware's {} modes (changes at the next start)", modes.len());
     adapter::install(Box::new(Firmware { modes, current }));
 }

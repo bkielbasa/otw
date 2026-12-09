@@ -353,6 +353,42 @@ pub fn fitting(max: Mode, memory: u64, extra: Option<Mode>) -> Vec<Mode> {
     modes
 }
 
+/// The mode to switch to at start. The one kept for the next start wins
+/// when the card can show it and it is not already showing. When the
+/// firmware left the screen off (`current` is 0x0), the largest mode.
+pub fn opening_mode(current: Mode, modes: &[Mode], saved: Option<Mode>) -> Option<Mode> {
+    if let Some(saved) = saved.filter(|mode| *mode != current && modes.contains(mode)) {
+        return Some(saved);
+    }
+    if current.width == 0 || current.height == 0 {
+        return modes.iter().rev().copied().find(|mode| mode.width > 0 && mode.height > 0);
+    }
+    None
+}
+
+/// The smallest scanline stride in pixels (>= `mode.width`) whose 32-bit
+/// framebuffer (`stride * 4 * mode.height` bytes) is a multiple of 16 KiB
+/// (Apple Silicon's host page size: QEMU's `bochs-display` under HVF
+/// asserts that the dirty-tracked framebuffer size is page-aligned). Falls
+/// back to `mode.width` if padding would exceed `memory`.
+pub fn aligned_stride(mode: Mode, memory: u64) -> u32 {
+    const PIXELS_PER_16K: u32 = 16 * 1024 / 4;
+    let mut a = mode.height;
+    let mut b = PIXELS_PER_16K;
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    let step = PIXELS_PER_16K / a.max(1);
+    let stride = mode.width.div_ceil(step) * step;
+    if stride as u64 * mode.height as u64 * 4 <= memory {
+        stride
+    } else {
+        mode.width
+    }
+}
+
 #[cfg(test)]
 pub mod tests {
     #[allow(unused_imports)]
@@ -456,5 +492,31 @@ pub mod tests {
         assert!(modes.contains(&Mode::new(1000, 700)));
         assert!(modes.windows(2).all(|w| w[0].width as u64 * w[0].height as u64 <= w[1].width as u64 * w[1].height as u64));
         assert!(!fitting(Mode::new(1280, 1024), u64::MAX, None).contains(&Mode::new(1366, 768)));
+    }
+
+    #[test]
+    fn a_display_the_firmware_left_off_opens_at_its_largest_mode() {
+        let modes = fitting(Mode::new(1920, 1200), u64::MAX, None);
+        assert_eq!(opening_mode(Mode::new(0, 0), &modes, None), Some(Mode::new(1920, 1200)));
+        // A mode kept for the next start still wins, and one already
+        // showing is left as it is.
+        assert_eq!(opening_mode(Mode::new(0, 0), &modes, Some(Mode::new(1280, 720))), Some(Mode::new(1280, 720)));
+        assert_eq!(opening_mode(Mode::new(1024, 768), &modes, None), None);
+        assert_eq!(opening_mode(Mode::new(1024, 768), &modes, Some(Mode::new(1024, 768))), None);
+        assert_eq!(opening_mode(Mode::new(1024, 768), &modes, Some(Mode::new(640, 480))), Some(Mode::new(640, 480)));
+    }
+
+    #[test]
+    fn aligned_stride_keeps_every_standard_mode_16k_aligned() {
+        let vgamem = 16 * 1024 * 1024;
+        for &mode in STANDARD {
+            let stride = aligned_stride(mode, vgamem);
+            assert!(stride >= mode.width);
+            let bytes = stride as u64 * mode.height as u64 * 4;
+            assert_eq!(bytes % (16 * 1024), 0, "{mode:?} -> stride {stride} ({bytes} bytes)");
+            assert!(bytes <= vgamem, "{mode:?} -> stride {stride} exceeds 16 MiB");
+        }
+        assert_eq!(aligned_stride(Mode::new(1920, 1200), vgamem), 2048);
+        assert_eq!(aligned_stride(Mode::new(1024, 768), vgamem), 1024);
     }
 }
