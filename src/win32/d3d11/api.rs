@@ -851,7 +851,17 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                     state.resources.remove(&id);
                 }
             }
-            Object::Device { .. } | Object::DxgiDevice { .. } | Object::Context { .. } | Object::Factory | Object::Adapter | Object::Output => {}
+            // Once neither the device nor its immediate context is held,
+            // what the context has bound is let go.
+            Object::Device { context: partner, .. } | Object::Context { device: partner } => {
+                let partner = *partner;
+                let context = if matches!(object, Object::Context { .. }) { this } else { partner };
+                if state.objects.get(&partner).map_or(0, |(_, r)| *r) == 0 {
+                    drop(shared);
+                    unbind_all(ctx, context);
+                }
+            }
+            Object::DxgiDevice { .. } | Object::Factory | Object::Adapter | Object::Output => {}
             Object::Blob { data, .. } => {
                 let data = *data;
                 state.objects.remove(&this);
@@ -859,7 +869,9 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                     shared.heap.free(data);
                 }
             }
-            Object::DxgiResource { resource } | Object::KeyedMutex { resource } => {
+            // A view holds its resource (CreateXView took a reference),
+            // as do a resource's DXGI side and keyed mutex.
+            Object::DxgiResource { resource } | Object::KeyedMutex { resource } | Object::View { resource, .. } => {
                 let resource = *resource;
                 state.objects.remove(&this);
                 drop(shared);
@@ -1717,14 +1729,43 @@ fn with_pipeline<R>(ctx: &ApiContext, context: u32, f: impl FnOnce(&mut Pipeline
     shared.d3d11.pipelines.get_mut(&context).map(f)
 }
 
+/// Bind `va` in a slot of the context. As in Direct3D 11, the context
+/// holds a reference on what is bound (a program may Release its own
+/// pointer right after binding and Get the object back later) and lets
+/// go of what the slot held before.
 fn remember(ctx: &ApiContext, context: u32, slot: &'static str, index: u32, va: u32) {
-    let mut shared = ctx.shared.borrow_mut();
-    let bound = shared.d3d11.bound.entry(context).or_default();
-    if va == 0 {
-        bound.objects.remove(&(slot, index));
-    } else {
-        bound.objects.insert((slot, index), va);
+    let old = {
+        let mut shared = ctx.shared.borrow_mut();
+        let bound = shared.d3d11.bound.entry(context).or_default();
+        if va == 0 {
+            bound.objects.remove(&(slot, index))
+        } else {
+            bound.objects.insert((slot, index), va)
+        }
+    };
+    rebind(ctx, old.into_iter(), (va != 0).then_some(va).into_iter());
+}
+
+/// The references of a binding change: the new objects gain one before
+/// the old ones lose theirs (an object bound again in its own slot stays).
+fn rebind(ctx: &ApiContext, old: impl Iterator<Item = u32>, new: impl Iterator<Item = u32>) {
+    for va in new.filter(|&va| va != 0) {
+        add_ref(ctx, va);
     }
+    for va in old.filter(|&va| va != 0) {
+        release(ctx, va);
+    }
+}
+
+/// Everything the context has bound is unbound (ClearState, the device
+/// going away): its references released.
+fn unbind_all(ctx: &ApiContext, context: u32) {
+    let objects = ctx.shared.borrow_mut().d3d11.bound.remove(&context).map(|b| b.objects).unwrap_or_default();
+    let instances: Vec<u32> = with_pipeline(ctx, context, |pl| {
+        [&mut pl.vs, &mut pl.hs, &mut pl.ds, &mut pl.gs, &mut pl.ps, &mut pl.cs].into_iter().flat_map(|s| std::mem::take(&mut s.instances)).collect()
+    })
+    .unwrap_or_default();
+    rebind(ctx, objects.into_values().chain(instances), std::iter::empty());
 }
 
 fn recalled(ctx: &ApiContext, context: u32, slot: &'static str, index: u32) -> u32 {
@@ -2111,15 +2152,18 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
                     _ => (u32::MAX, [0; 4]),
                 })
                 .collect();
-            with_pipeline(ctx, c, |pl| {
+            let held = instances.clone();
+            let old = with_pipeline(ctx, c, |pl| {
                 if &method[..2] == "GS" {
                     pl.stream_output = stream_output;
                 }
                 let stage = stage_mut(pl, &method[..2]);
                 stage.shader = shader;
                 stage.interfaces = interfaces;
-                stage.instances = instances;
-            });
+                std::mem::replace(&mut stage.instances, instances)
+            })
+            .unwrap_or_default();
+            rebind(ctx, old.into_iter(), held.into_iter());
             0
         }
         "Draw" => {
@@ -2454,9 +2498,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
                     let room = memory.read_u32(p(3)).unwrap_or(0);
                     let size = ptr(memory);
                     for (i, &va) in instances.iter().take(room as usize).enumerate() {
-                        // An instance released since is handed out as none.
-                        let alive = if object(ctx, va).is_some() { va } else { 0 };
-                        give(ctx, memory, p(2) + i as u32 * size, alive);
+                        give(ctx, memory, p(2) + i as u32 * size, va);
                     }
                 }
                 let _ = memory.write_u32(p(3), instances.len() as u32);
@@ -2574,8 +2616,8 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             0
         }
         "ClearState" => {
+            unbind_all(ctx, c);
             with_pipeline(ctx, c, |pl| *pl = Pipeline::default());
-            ctx.shared.borrow_mut().d3d11.bound.remove(&c);
             0
         }
         "GetType" | "GetContextFlags" => 0,
@@ -3277,19 +3319,21 @@ mod tests {
         put_ptr(&mut m, 0x9408, 0);
         put_ptr(&mut m, 0x9410, b);
         method(&mut m, "PSSetShader", &[u64::from(context), 0, 0x9400, 3]);
+        // The context holds each one.
+        assert_eq!((refs(a), refs(b)), (Some(2), Some(2)));
         // Room for four: all three slots, the instances with a reference.
         let _ = m.write_u32(0x9700, 4);
         method(&mut m, "PSGetShader", &[u64::from(context), 0x9500, 0x9600, 0x9700]);
         assert_eq!(m.read_u32(0x9700), Some(3));
         assert_eq!([0, 8, 16].map(|o| get_ptr(&mut m, 0x9600 + o)), [a, 0, b]);
-        assert_eq!((refs(a), refs(b)), (Some(2), Some(2)));
+        assert_eq!((refs(a), refs(b)), (Some(3), Some(3)));
         // Room for one: the first; the count is still all of them.
         put_ptr(&mut m, 0x9608, 0xdead);
         let _ = m.write_u32(0x9700, 1);
         method(&mut m, "PSGetShader", &[u64::from(context), 0x9500, 0x9600, 0x9700]);
         assert_eq!(m.read_u32(0x9700), Some(3));
         assert_eq!((get_ptr(&mut m, 0x9600), get_ptr(&mut m, 0x9608)), (a, 0xdead));
-        assert_eq!((refs(a), refs(b)), (Some(3), Some(2)));
+        assert_eq!((refs(a), refs(b)), (Some(4), Some(3)));
         // No array: just the count.
         let _ = m.write_u32(0x9700, 0);
         method(&mut m, "PSGetShader", &[u64::from(context), 0x9500, 0, 0x9700]);
@@ -3302,6 +3346,161 @@ mod tests {
         let _ = m.write_u32(0x9700, 4);
         method(&mut m, "PSGetShader", &[u64::from(context), 0x9500, 0x9600, 0x9700]);
         assert_eq!(m.read_u32(0x9700), Some(0));
+        // ...and lets go of the instances it held.
+        assert_eq!((refs(a), refs(b)), (Some(3), Some(2)));
+    }
+
+    fn context_call(ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]) -> u64 {
+        call(ctx, m, &format!("{}{name}", com::prefix(Kind::Context)), args).unwrap().wide.unwrap()
+    }
+
+    fn refs_of(ctx: &ApiContext, va: u32) -> Option<u32> {
+        ctx.shared.borrow().d3d11.objects.get(&va).map(|(_, r)| *r)
+    }
+
+    /// IUnknown's methods (the same for every kind).
+    fn value_of(ctx: &ApiContext, m: &mut Sparse, this: u32, method: &str) -> u64 {
+        call(ctx, m, &format!("{}{method}", com::prefix(Kind::VertexShader)), &[u64::from(this)]).unwrap().wide.unwrap()
+    }
+
+    fn shader(ctx: &ApiContext, m: &mut Sparse, kind: Kind) -> u32 {
+        new_object(ctx, m, Object::Shader(kind, None, None))
+    }
+
+    #[test]
+    fn a_shader_released_after_binding_comes_back_from_get_shader() {
+        // The common pattern: create, bind, Release at once.
+        let (ctx, mut m) = x64();
+        let (_, context) = create_device(&ctx, &mut m, 0);
+        let vs = shader(&ctx, &mut m, Kind::VertexShader);
+        context_call(&ctx, &mut m, "VSSetShader", &[u64::from(context), u64::from(vs), 0, 0]);
+        assert_eq!(refs_of(&ctx, vs), Some(2));
+        assert_eq!(value_of(&ctx, &mut m, vs, "Release"), 1);
+        context_call(&ctx, &mut m, "VSGetShader", &[u64::from(context), 0x9500, 0, 0]);
+        assert_eq!(get_ptr(&mut m, 0x9500), vs);
+        assert_eq!(refs_of(&ctx, vs), Some(2));
+        // The Get's reference given back, then the slot rebound: gone.
+        assert_eq!(value_of(&ctx, &mut m, vs, "Release"), 1);
+        let other = shader(&ctx, &mut m, Kind::VertexShader);
+        context_call(&ctx, &mut m, "VSSetShader", &[u64::from(context), u64::from(other), 0, 0]);
+        assert_eq!(refs_of(&ctx, vs), None);
+        assert_eq!(refs_of(&ctx, other), Some(2));
+        // Bound again in its own slot: no change.
+        context_call(&ctx, &mut m, "VSSetShader", &[u64::from(context), u64::from(other), 0, 0]);
+        assert_eq!(refs_of(&ctx, other), Some(2));
+    }
+
+    #[test]
+    fn every_slot_kind_holds_what_is_bound_until_unbound() {
+        let (ctx, mut m) = x64();
+        let (_, context) = create_device(&ctx, &mut m, 0);
+        let c = u64::from(context);
+        let buffer = |m: &mut Sparse| new_object(&ctx, m, Object::Resource { kind: Kind::Buffer, id: 0, desc: vec![0; 24] });
+        let (cb, vb, ib, so) = (buffer(&mut m), buffer(&mut m), buffer(&mut m), buffer(&mut m));
+        let layout = new_object(&ctx, &mut m, Object::InputLayout(Rc::new(Vec::new())));
+        let blend = new_object(&ctx, &mut m, Object::Blend(BlendState::default(), Vec::new()));
+        let depth = new_object(&ctx, &mut m, Object::DepthStencil(DepthStencilState::default(), Vec::new()));
+        let raster = new_object(&ctx, &mut m, Object::Rasterizer(RasterizerState::default(), Vec::new()));
+        let sampler = new_object(&ctx, &mut m, Object::Sampler(Sampler::default(), Vec::new()));
+        let all = [cb, sampler, vb, ib, layout, so, blend, depth, raster];
+        let bind = |m: &mut Sparse| {
+            put_ptr(m, 0x9400, cb);
+            context_call(&ctx, m, "PSSetConstantBuffers", &[c, 2, 1, 0x9400]);
+            put_ptr(m, 0x9400, sampler);
+            context_call(&ctx, m, "DSSetSamplers", &[c, 0, 1, 0x9400]);
+            put_ptr(m, 0x9400, vb);
+            let _ = m.write_u32(0x9410, 16);
+            let _ = m.write_u32(0x9420, 0);
+            context_call(&ctx, m, "IASetVertexBuffers", &[c, 1, 1, 0x9400, 0x9410, 0x9420]);
+            context_call(&ctx, m, "IASetIndexBuffer", &[c, u64::from(ib), 42, 0]);
+            context_call(&ctx, m, "IASetInputLayout", &[c, u64::from(layout)]);
+            put_ptr(m, 0x9400, so);
+            context_call(&ctx, m, "SOSetTargets", &[c, 1, 0x9400, 0]);
+            context_call(&ctx, m, "OMSetBlendState", &[c, u64::from(blend), 0, u64::from(u32::MAX)]);
+            context_call(&ctx, m, "OMSetDepthStencilState", &[c, u64::from(depth), 1]);
+            context_call(&ctx, m, "RSSetState", &[c, u64::from(raster)]);
+        };
+        bind(&mut m);
+        assert!(all.iter().all(|&va| refs_of(&ctx, va) == Some(2)), "{:?}", all.map(|va| refs_of(&ctx, va)));
+        // The program lets go of all of them: the context still holds
+        // each, and the Get methods hand them back.
+        for va in all {
+            value_of(&ctx, &mut m, va, "Release");
+        }
+        context_call(&ctx, &mut m, "PSGetConstantBuffers", &[c, 2, 1, 0x9500]);
+        context_call(&ctx, &mut m, "DSGetSamplers", &[c, 0, 1, 0x9508]);
+        context_call(&ctx, &mut m, "IAGetVertexBuffers", &[c, 1, 1, 0x9510, 0, 0]);
+        context_call(&ctx, &mut m, "IAGetIndexBuffer", &[c, 0x9518, 0, 0]);
+        context_call(&ctx, &mut m, "IAGetInputLayout", &[c, 0x9520]);
+        context_call(&ctx, &mut m, "SOGetTargets", &[c, 1, 0x9528]);
+        context_call(&ctx, &mut m, "OMGetBlendState", &[c, 0x9530, 0, 0]);
+        context_call(&ctx, &mut m, "OMGetDepthStencilState", &[c, 0x9538, 0]);
+        context_call(&ctx, &mut m, "RSGetState", &[c, 0x9540]);
+        assert_eq!((0..9).map(|i| get_ptr(&mut m, 0x9500 + 8 * i)).collect::<Vec<_>>(), all.to_vec());
+        for va in all {
+            assert_eq!(value_of(&ctx, &mut m, va, "Release"), 1);
+        }
+        // Unbinding each lets it go.
+        put_ptr(&mut m, 0x9400, 0);
+        context_call(&ctx, &mut m, "PSSetConstantBuffers", &[c, 2, 1, 0x9400]);
+        context_call(&ctx, &mut m, "DSSetSamplers", &[c, 0, 1, 0x9400]);
+        context_call(&ctx, &mut m, "IASetVertexBuffers", &[c, 1, 1, 0x9400, 0x9410, 0x9420]);
+        context_call(&ctx, &mut m, "IASetIndexBuffer", &[c, 0, 0, 0]);
+        context_call(&ctx, &mut m, "IASetInputLayout", &[c, 0]);
+        context_call(&ctx, &mut m, "SOSetTargets", &[c, 0, 0, 0]);
+        context_call(&ctx, &mut m, "OMSetBlendState", &[c, 0, 0, u64::from(u32::MAX)]);
+        context_call(&ctx, &mut m, "OMSetDepthStencilState", &[c, 0, 0]);
+        context_call(&ctx, &mut m, "RSSetState", &[c, 0]);
+        assert!(all.iter().all(|&va| refs_of(&ctx, va).is_none()), "{:?}", all.map(|va| refs_of(&ctx, va)));
+    }
+
+    #[test]
+    fn views_bound_hold_their_resources_and_clear_state_lets_go() {
+        let (ctx, mut m) = x64();
+        let (_, context) = create_device(&ctx, &mut m, 0);
+        let c = u64::from(context);
+        let texture = new_object(&ctx, &mut m, Object::Resource { kind: Kind::Texture2D, id: 3, desc: vec![0; 44] });
+        ctx.shared.borrow_mut().d3d11.resources.insert(3, Resource::new_buffer(Vec::new(), 0, 0));
+        let view = |m: &mut Sparse, kind: Kind| {
+            add_ref(&ctx, texture);
+            new_object(&ctx, m, Object::View { kind, view: View::default(), resource: texture, desc: Vec::new() })
+        };
+        let rtv = view(&mut m, Kind::RenderTargetView);
+        let dsv = view(&mut m, Kind::DepthStencilView);
+        let srv = view(&mut m, Kind::ShaderResourceView);
+        let uav = view(&mut m, Kind::UnorderedAccessView);
+        let ps = shader(&ctx, &mut m, Kind::PixelShader);
+        put_ptr(&mut m, 0x9400, rtv);
+        context_call(&ctx, &mut m, "OMSetRenderTargets", &[c, 1, 0x9400, u64::from(dsv)]);
+        put_ptr(&mut m, 0x9400, srv);
+        context_call(&ctx, &mut m, "VSSetShaderResources", &[c, 0, 1, 0x9400]);
+        put_ptr(&mut m, 0x9400, uav);
+        context_call(&ctx, &mut m, "CSSetUnorderedAccessViews", &[c, 0, 1, 0x9400, 0]);
+        context_call(&ctx, &mut m, "PSSetShader", &[c, u64::from(ps), 0, 0]);
+        // The program keeps nothing but the device and its context.
+        for va in [rtv, dsv, srv, uav, texture, ps] {
+            value_of(&ctx, &mut m, va, "Release");
+        }
+        assert_eq!(refs_of(&ctx, texture), Some(4));
+        assert!([rtv, dsv, srv, uav, ps].iter().all(|&va| refs_of(&ctx, va) == Some(1)));
+        // Each view going lets go of the texture; the last one frees it.
+        context_call(&ctx, &mut m, "ClearState", &[c]);
+        assert!([rtv, dsv, srv, uav, ps, texture].iter().all(|&va| refs_of(&ctx, va).is_none()));
+        assert!(!ctx.shared.borrow().d3d11.resources.contains_key(&3));
+    }
+
+    #[test]
+    fn the_device_and_context_going_away_unbind_what_the_context_held() {
+        let (ctx, mut m) = x64();
+        let (device, context) = create_device(&ctx, &mut m, 0);
+        let vs = shader(&ctx, &mut m, Kind::VertexShader);
+        context_call(&ctx, &mut m, "VSSetShader", &[u64::from(context), u64::from(vs), 0, 0]);
+        value_of(&ctx, &mut m, vs, "Release");
+        // The device alone going does not: the context still works.
+        value_of(&ctx, &mut m, device, "Release");
+        assert_eq!(refs_of(&ctx, vs), Some(1));
+        value_of(&ctx, &mut m, context, "Release");
+        assert_eq!(refs_of(&ctx, vs), None);
     }
 
     #[test]
