@@ -8,7 +8,8 @@
  * makes different from a 64-bit caller of the same functions: doubles
  * returned on the x87 stack, doubles and 64-bit integers taking two stack
  * slots, `va_list` with 4-byte slots, callbacks into the program (start-up
- * initialisers, atexit, qsort), and errno per thread from a failed open.
+ * initialisers, atexit, qsort), errno per thread from a failed open, and
+ * RegisterWaitForSingleObject's callback on a thread of its own (#237).
  */
 #include <errno.h>
 #include <math.h>
@@ -47,6 +48,22 @@ static DWORD WINAPI thread(void *argument) {
     (void)argument;
     errno = EACCES;
     return errno == EACCES ? 0 : 1;
+}
+
+/* A registered wait: the object waited on, an event its callback sets,
+ * how often it ran and how often because the wait timed out. */
+struct waited {
+    HANDLE object, called;
+    volatile LONG calls, timed_out;
+};
+
+static VOID CALLBACK waited_callback(PVOID context, BOOLEAN fired) {
+    struct waited *w = context;
+    InterlockedIncrement(&w->calls);
+    if (fired) {
+        InterlockedIncrement(&w->timed_out);
+    }
+    SetEvent(w->called);
 }
 
 int main(void) {
@@ -116,6 +133,35 @@ int main(void) {
               "_fseeki64 and _ftelli64");
         fclose(file);
         remove(path);
+    }
+
+    /* RegisterWaitForSingleObject's callback runs, on a thread of its own,
+     * each time the object is signalled and once its wait times out
+     * (#237); UnregisterWaitEx with INVALID_HANDLE_VALUE returns once no
+     * callback is under way. */
+    struct waited signalled = {CreateEventW(NULL, FALSE, FALSE, NULL), CreateEventW(NULL, FALSE, FALSE, NULL), 0, 0};
+    HANDLE wait = NULL;
+    BOOL registered = RegisterWaitForSingleObject(&wait, signalled.object, waited_callback, &signalled, INFINITE, WT_EXECUTEDEFAULT);
+    check(18, registered && wait != NULL, "RegisterWaitForSingleObject");
+    if (registered) {
+        SetEvent(signalled.object);
+        BOOL first = WaitForSingleObject(signalled.called, 5000) == WAIT_OBJECT_0;
+        SetEvent(signalled.object);
+        BOOL second = WaitForSingleObject(signalled.called, 5000) == WAIT_OBJECT_0;
+        check(19, first && second && signalled.calls == 2 && signalled.timed_out == 0, "the wait's callback, twice");
+        check(20, UnregisterWaitEx(wait, INVALID_HANDLE_VALUE), "UnregisterWaitEx");
+    }
+    struct waited timer = {CreateEventW(NULL, FALSE, FALSE, NULL), CreateEventW(NULL, FALSE, FALSE, NULL), 0, 0};
+    registered = RegisterWaitForSingleObject(&wait, timer.object, waited_callback, &timer, 50, WT_EXECUTEONLYONCE);
+    if (registered) {
+        BOOL called = WaitForSingleObject(timer.called, 5000) == WAIT_OBJECT_0;
+        Sleep(200);
+        check(21, called && timer.calls == 1 && timer.timed_out == 1, "a wait that times out, once");
+        HANDLE done = CreateEventW(NULL, TRUE, FALSE, NULL);
+        check(22, UnregisterWaitEx(wait, done) && WaitForSingleObject(done, 5000) == WAIT_OBJECT_0,
+              "UnregisterWaitEx sets its event");
+    } else {
+        check(21, 0, "RegisterWaitForSingleObject with a timeout");
     }
 
     atexit(at_exit);

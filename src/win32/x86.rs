@@ -385,23 +385,23 @@ mod tests {
     }
 
     #[test]
-    fn a_32_bit_wait_is_unregistered_and_its_completion_event_set() {
-        // Firefox's launcher unregisters its wait on the browser process
-        // with UnregisterWaitEx(wait, event); the 32-bit path had only
-        // UnregisterWait, and the launcher stopped there (#207).
+    fn a_32_bit_wait_goes_to_a_thread_of_its_own() {
+        // A 32-bit process's RegisterWaitForSingleObject makes a thread to
+        // wait and call back, as a 64-bit one's does (#237); before, it
+        // handed back a wait that never fired. Without a CPU no thread can
+        // be made here: the call fails, and removes its 6 slots (stdcall).
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().needs_nt = true;
         let mut m = Sparse::new(4);
         let (event, _) = call32(&ctx, &mut m, "KERNEL32.dll", "CreateEventW", &[0, 1, 0, 0]);
         assert_ne!(event, 0);
-        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "RegisterWaitForSingleObject", &[0x100, event, 0x1000, 0, u32::MAX, 0]), (1, 6));
-        let wait = m.read_u32(0x100).unwrap();
-        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "WaitForSingleObject", &[event, 0]).0, 0x102, "not set yet");
-        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWaitEx", &[wait, event]), (1, 2));
-        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "WaitForSingleObject", &[event, 0]).0, 0, "the completion event is set");
-        // INVALID_HANDLE_VALUE (wait for callbacks) and NULL: nothing to set.
-        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWaitEx", &[wait, u32::MAX]), (1, 2));
-        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWaitEx", &[wait, 0]), (1, 2));
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "RegisterWaitForSingleObject", &[0x100, event, 0x1000, 0, u32::MAX, 0]), (0, 6));
+        // Firefox's launcher unregisters its wait on the browser process
+        // with UnregisterWaitEx(wait, event) (#207): both forms reach the
+        // waits, a wait this process does not have is gone already.
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWaitEx", &[0x5A17, event]), (1, 2));
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWaitEx", &[0x5A17, u32::MAX]), (1, 2));
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "UnregisterWait", &[0x5A17]), (1, 1));
     }
 
     #[test]

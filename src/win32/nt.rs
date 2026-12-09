@@ -569,22 +569,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "SetThreadInformation" | "HeapSetInformation" | "SetDefaultDllDirectories"
         | "SetHandleInformation" | "SetFileInformationByHandle"
         | "EnumSystemLocalesEx" => ok(1),
-        // (wait[, completion event]): the wait's thread stops (see `waits`;
-        // a wait of a 32-bit process never fired: nothing to stop).
-        "UnregisterWait" | "UnregisterWaitEx" if size == 8 => {
+        // (wait[, completion event]): the wait's thread stops (see `waits`),
+        // in 32-bit processes too (#237): Firefox's launcher unregisters its
+        // wait on the browser process with an event (#207).
+        "UnregisterWait" | "UnregisterWaitEx" => {
             let completion = if name == "UnregisterWaitEx" { p(1) } else { 0 };
             crate::win32::waits::unregister(ctx, memory, p(0), completion);
-            ok(1)
-        }
-        "UnregisterWait" => ok(1),
-        // A 32-bit process's wait has no thread (it never fires): done at
-        // once, and the completion event, if one is given, set as the
-        // thread would on its way out. Firefox's launcher unregisters
-        // its wait on the browser process so (#207).
-        "UnregisterWaitEx" => {
-            if p(1) != 0 && p(1) != u32::MAX {
-                win32(ctx, memory, "KERNEL32.dll", "SetEvent", &[p(1)]);
-            }
             ok(1)
         }
         // ── Another process's memory (a sandbox's broker and its target) ──
@@ -1085,9 +1075,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         // (&wait, object, callback, context, timeout, flags): a thread of
-        // its own waits and calls back (`waits`); 32-bit processes' waits
-        // do not fire.
-        "RegisterWaitForSingleObject" if size == 8 => match crate::win32::waits::register(ctx, memory, p(1), p(2), arg(3), p(4), p(5)) {
+        // its own waits and calls back (`waits`), in 32-bit processes too
+        // (#237).
+        "RegisterWaitForSingleObject" => match crate::win32::waits::register(ctx, memory, p(1), p(2), arg(3), p(4), p(5)) {
             Some(wait) => {
                 let _ = memory.write_ptr(p(0), u64::from(wait));
                 ok(1)
@@ -1097,10 +1087,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 ok(0)
             }
         },
-        "RegisterWaitForSingleObject" => {
-            let _ = memory.write_ptr(p(0), 0x5A17);
-            ok(1)
-        }
         // ── Files ──
         "CreateFile2" => {
             // (name, access, share, disposition, parameters)
