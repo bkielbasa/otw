@@ -43,6 +43,10 @@ pub struct State {
     next_vectored: u32,
     /// Function tables added for generated code: (base, table, count).
     pub function_tables: Vec<(u64, u64, u32)>,
+    /// Where OTW's machine code that makes no frame lies (C runtime and
+    /// KERNEL32 leaves placed in the program, `native::placed_at`): [start,
+    /// end) ranges. An exception there unwinds as from a leaf (#262).
+    pub native_leaves: Vec<(u64, u64)>,
     /// The COM apartment of each thread that joined one: 0 single-threaded,
     /// 1 multithreaded.
     pub apartments: HashMap<u32, u32>,

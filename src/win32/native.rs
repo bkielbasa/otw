@@ -539,11 +539,35 @@ fn place<M: crate::win32::GuestMemory + ?Sized>(
 /// as an import is bound, or by `place`): code that calls the program back
 /// has its function table registered (`ucrt::native_x64_unwind`), as
 /// `RtlAddFunctionTable` would, so that exceptions and stack walks go
-/// through its frame to its caller.
+/// through its frame to its caller. The rest of it, and all the other code,
+/// makes no frame: a fault there (strlen of NULL) unwinds as from a leaf,
+/// its return address at the stack pointer, to the caller's handlers
+/// (#262). That is how Windows unwinds code with no RUNTIME_FUNCTION.
 pub fn placed_at(ctx: &crate::win32::ApiContext, native: Native, at: u64) {
+    let mut shared = ctx.shared.borrow_mut();
+    let nt = &mut shared.nt;
     if let Some(table) = crate::win32::ucrt::native_x64_unwind(native.code) {
-        ctx.shared.borrow_mut().nt.function_tables.push((at, at + u64::from(table), 1));
+        if !nt.function_tables.iter().any(|&(base, _, _)| base == at) {
+            nt.function_tables.push((at, at + u64::from(table), 1));
+        }
     }
+    let range = (at, at + native.code.len() as u64);
+    if !makes_frame(native.code) && !nt.native_leaves.contains(&range) {
+        nt.native_leaves.push(range);
+    }
+}
+
+/// Whether `code` (of this module) calls with a frame of its own and no
+/// unwind data: BaseThreadInitThunk, where a thread's stack begins, so that
+/// a walk ends there, as one ends at the start of the stack.
+fn makes_frame(code: &[u8]) -> bool {
+    [BASE_THREAD_INIT_THUNK, BASE_THREAD_INIT_THUNK_X86, BASE_THREAD_INIT_THUNK_ARM64].contains(&code)
+}
+
+/// Whether `pc` is in OTW's machine code that makes no frame
+/// (`placed_at`): an exception there unwinds as from a leaf.
+pub fn is_leaf(ctx: &crate::win32::ApiContext, pc: u64) -> bool {
+    ctx.shared.borrow().nt.native_leaves.iter().any(|&(start, end)| (start..end).contains(&pc))
 }
 
 /// Where the process's threads start (`SystemCalls::thread_start`):

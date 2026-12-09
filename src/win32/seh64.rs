@@ -627,8 +627,12 @@ fn step(
             Some(Step { control_pc, unwound, handler, data, frame, base, entry, next, next_unwound: true })
         }
         None => {
-            // A leaf function (inside a module), or the end of the stack.
-            module_of(ctx, memory, control_pc)?;
+            // A leaf function (inside a module, or OTW's machine code
+            // placed in the program: strlen, memcpy..., #262), or the end
+            // of the stack.
+            if !crate::win32::native::is_leaf(ctx, control_pc) {
+                module_of(ctx, memory, control_pc)?;
+            }
             if arm64 {
                 if !unwound && regs.arm64_x[30] != 0 && regs.arm64_x[30] != raw_pc {
                     let frame = regs.arm64_sp;
@@ -1429,6 +1433,127 @@ mod tests {
         for (register, value) in saved {
             assert_eq!(regs.gpr[register], value, "register {register} as the caller had it");
         }
+    }
+
+    #[test]
+    fn qsorts_machine_code_unwinds_to_its_caller() {
+        // qsort runs as OTW's machine code that calls the program's
+        // comparison function (#261): an exception from that function
+        // unwinds through qsort's frame to its caller.
+        const AT: u64 = 0x7_0000;
+        const SP: u64 = 0x9_0000;
+        let ctx = ApiContext::default();
+        let mut memory = Recorded::default();
+        let native = crate::kernel::syscall::Native { code: crate::win32::ucrt::native_x64("qsort").unwrap(), slow: true };
+        memory.write_bytes(AT as u32, &crate::kernel::syscall::placed(native, AT, 0x6_0000)).unwrap();
+        crate::win32::native::placed_at(&ctx, native, AT);
+        // Inside its body, past a call to the comparison function.
+        assert_eq!(memory.read_bytes(AT as u32 + 0xB0, 3).unwrap(), [0x41, 0xFF, 0xD4], "call r12");
+        let return_from_compare = AT + 0xB3;
+        let (base, entry) = lookup(&ctx, &mut memory, return_from_compare).expect("qsort's function entry");
+        assert_eq!((base, entry), (AT, AT + 0x27C));
+        // Its frame: 0x408 bytes (home space and the stack of parts), then
+        // r15, r14, r13, r12, rdi, rsi, rbp, rbx as pushed, then the return
+        // address into its caller.
+        let saved = [(15usize, 0xE15u64), (14, 0xE14), (13, 0xE13), (12, 0xE12), (7, 0xED1), (6, 0xE51), (5, 0xEB9), (3, 0xEB3)];
+        for (i, &(_, value)) in saved.iter().enumerate() {
+            memory.write_bytes((SP + 0x408 + 8 * i as u64) as u32, &value.to_le_bytes()).unwrap();
+        }
+        memory.write_bytes((SP + 0x448) as u32, &0x14_0001_2345u64.to_le_bytes()).unwrap();
+        let mut regs = FullRegisters::default();
+        regs.rip = return_from_compare;
+        regs.gpr[4] = SP;
+        virtual_unwind(&mut memory, 1, base, entry, &mut regs);
+        assert_eq!(regs.rip, 0x14_0001_2345, "back in qsort's caller");
+        assert_eq!(regs.gpr[4], SP + 0x450, "the caller's stack pointer");
+        for (register, value) in saved {
+            assert_eq!(regs.gpr[register], value, "register {register} as the caller had it");
+        }
+        // Its exchange, after the function's range, is a leaf called from
+        // the body (an element it cannot write faults there): one step
+        // back into the body, then through the frame as above.
+        let in_swap = AT + 0x230;
+        assert_eq!(lookup(&ctx, &mut memory, in_swap), None);
+        memory.write_bytes((SP - 8) as u32, &return_from_compare.to_le_bytes()).unwrap();
+        let mut regs = FullRegisters::default();
+        regs.rip = in_swap;
+        regs.gpr[4] = SP - 8;
+        let leaf = step(&ctx, &mut memory, UNW_FLAG_EHANDLER, &regs, false, &mut Vec::new()).expect("a leaf's step");
+        assert_eq!((leaf.next.rip, leaf.next.gpr[4]), (return_from_compare, SP));
+        let body = step(&ctx, &mut memory, UNW_FLAG_EHANDLER, &leaf.next, true, &mut Vec::new()).expect("qsort's step");
+        assert_eq!((body.next.rip, body.next.gpr[4]), (0x14_0001_2345, SP + 0x450));
+    }
+
+    /// An x64 module at `BASE` with one function (0x1000..0x1100) that
+    /// reserves 0x28 bytes and has a language handler at 0x1800.
+    fn module_with_a_handler(memory: &mut Recorded) {
+        let base = BASE as u32;
+        memory.write_bytes(base, b"MZ").unwrap();
+        memory.write_u32(base + 0x3C, 0x80).unwrap();
+        let pe = base + 0x80;
+        memory.write_bytes(pe, b"PE\0\0").unwrap();
+        memory.write_bytes(pe + 4, &0x8664u16.to_le_bytes()).unwrap();
+        let optional = pe + 24;
+        memory.write_bytes(optional, &0x020Bu16.to_le_bytes()).unwrap();
+        memory.write_u32(optional + 56, 0x1_0000).unwrap();
+        memory.write_u32(optional + 112 + 3 * 8, 0x3000).unwrap();
+        memory.write_u32(optional + 112 + 3 * 8 + 4, 12).unwrap();
+        for (i, value) in [0x1000u32, 0x1100, 0x2000].into_iter().enumerate() {
+            memory.write_u32(base + 0x3000 + 4 * i as u32, value).unwrap();
+        }
+        // UNWIND_INFO: version 1 with UNW_FLAG_EHANDLER, a prologue of 4
+        // bytes, one slot (sub rsp, 0x28: UWOP_ALLOC_SMALL 4), padded to
+        // two; the handler's RVA.
+        memory.write_bytes(base + 0x2000, &[0x09, 0x04, 0x01, 0x00, 0x04, 0x42, 0x00, 0x00]).unwrap();
+        memory.write_u32(base + 0x2008, 0x1800).unwrap();
+    }
+
+    #[test]
+    fn a_fault_in_a_machine_code_leaf_reaches_the_callers_handler() {
+        // strlen(NULL) inside a __try: strlen is OTW's machine code, placed
+        // outside every module and with no function entry. Windows unwinds
+        // code with no entry as a leaf (the return address at RSP), so the
+        // caller's handler is asked. The walk used to end there, the
+        // exception unhandled (#262).
+        const AT: u64 = 0x7_0000;
+        const SP: u64 = 0x9_0000;
+        const CONTEXT: u32 = 0x5000;
+        let strlen = crate::kernel::syscall::Native { code: crate::win32::ucrt::native_x64("strlen").unwrap(), slow: false };
+        let dispatched = |placed: bool| {
+            let mut ctx = ApiContext::default();
+            ctx.image_base = BASE as u32;
+            let mut memory = Recorded::default();
+            module_with_a_handler(&mut memory);
+            memory.write_bytes(AT as u32, strlen.code).unwrap();
+            if placed {
+                crate::win32::native::placed_at(&ctx, strlen, AT);
+            }
+            // Called from the module's function, past its prologue.
+            memory.write_bytes(SP as u32, &(BASE + 0x1050).to_le_bytes()).unwrap();
+            memory.write_u32(RECORD, 0xC000_0005).unwrap();
+            let mut regs = FullRegisters::default();
+            regs.rip = AT + 3;
+            regs.gpr[4] = SP;
+            crate::kernel::context64::write(&mut memory, CONTEXT, &regs);
+            dispatch(&ctx, &mut memory, RECORD, CONTEXT);
+            memory.calls
+        };
+        let calls = dispatched(true);
+        assert_eq!(calls.len(), 1, "the module's handler: {calls:x?}");
+        let (handler, args) = &calls[0];
+        assert_eq!(*handler, BASE as u32 + 0x1800);
+        assert_eq!(args[0], RECORD as u64);
+        assert_eq!(args[1], SP + 8, "the function's frame: its stack pointer, past the return address");
+        assert_eq!(args[2], CONTEXT as u64);
+        // Code that is not OTW's leaf, outside every module: the end of
+        // the stack, as before.
+        assert!(dispatched(false).is_empty());
+        // BaseThreadInitThunk makes a frame and has no unwind data: a walk
+        // ends there, as at the start of the stack.
+        let ctx = ApiContext::default();
+        let thunk = crate::win32::native::kernel_native("BaseThreadInitThunk").unwrap();
+        crate::win32::native::placed_at(&ctx, thunk, AT);
+        assert!(!crate::win32::native::is_leaf(&ctx, AT + 4));
     }
 
     #[test]
