@@ -194,7 +194,10 @@ Windows. Hit testing (`WindowFromPoint`, and the routing of mouse input to
 a window and its thread) skips a window whose shape does not hold the
 point, top-level or child. And the compositor, which copies each
 top-level window's surface onto the screen, copies only the shape's
-rectangles, and leaves the background visible elsewhere.
+rectangles, and leaves the background visible elsewhere. A window with an OpenGL
+layer (a video frame the desktop draws after it lets go of the program's
+lock, #219) is clipped twice: the surface copied under the lock and the
+layer drawn after it both stop at the shape.
 
 ## Testing it
 

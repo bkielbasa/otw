@@ -5520,6 +5520,40 @@ mod tests {
     }
 
     #[test]
+    fn a_shaped_window_with_a_gl_layer_shows_the_desktop_outside_its_region() {
+        // SetWindowRgn (#259): the surface copied under the lock and the
+        // layer drawn after it both stop at the window region.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let (top, _, dc) = gl_window(&ctx);
+        let (w, h) = (1024, 768);
+        present_layer(&ctx, &mut memory, dc, w, h, &vec![0x0011_2233; (w * h) as usize]).unwrap();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gdi.surfaces.get_mut(&top).unwrap().pixels.fill(0x00AA_AAAA);
+            // A region over the surface's top left and part of the layer.
+            let shape = Region::from_rect(Rect::new(0, 0, 500, 400));
+            shared.gui.window_mut(top).unwrap().region = Some(shape);
+        }
+        let desktop = 0x0055_5555;
+        for with_layer in [true, false] {
+            let mut screen = Surface::new(1200, 900, 32);
+            screen.pixels.fill(desktop);
+            if let Some(shot) = compose_window(&ctx.shared.borrow(), top, &mut screen, 50, 60, with_layer) {
+                shot.draw_on(&mut screen, 50, 60, &Region::empty());
+            }
+            let at = |x: i32, y: i32| screen.pixels[((60 + y) * 1200 + 50 + x) as usize];
+            assert_eq!(at(0, 0), 0xAA_AAAA, "the surface inside the region");
+            assert_eq!(at(20, 10), 0x11_2233, "the layer inside the region");
+            assert_eq!(at(499, 399), 0x11_2233);
+            assert_eq!(at(500, 10), desktop, "the layer stops at the region ({with_layer})");
+            assert_eq!(at(20, 400), desktop, "below it too");
+            assert_eq!(at(1099, 0), desktop, "the surface stops at it");
+            assert_eq!(at(0, 799), desktop);
+        }
+    }
+
+    #[test]
     fn a_small_gl_frame_is_drawn_into_the_surface_and_a_gone_windows_layer_goes() {
         let ctx = ApiContext::default();
         let mut memory = crate::win32::nt6::testing::Sparse::new(8);
