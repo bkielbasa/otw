@@ -555,6 +555,9 @@ pub(crate) struct Runner {
     pub(crate) code: Cell<(u64, u64)>,
     /// Threads' stacks and thread blocks: data, never code.
     data: RefCell<Vec<(u64, u64)>>,
+    /// Each thread's stack, thread block and TLS block (as reserved), to
+    /// give back when it ends (#220).
+    thread_ranges: RefCell<alloc::collections::BTreeMap<u32, Vec<(u64, u64)>>>,
     /// The last ranges unmapped (for when a program touches one).
     unmapped: RefCell<alloc::collections::VecDeque<(u64, u64)>>,
     /// The last calls made (for when a program ends badly).
@@ -702,18 +705,7 @@ impl Runner {
         // 64-bit ones (which reach the whole low 4 GiB).
         let limit = if self.x64 { memory::NTDLL_HANDLE as u64 } else { THUNK_BASE as u64 };
         let reserved = self.reserved.borrow();
-        let search = |from: u64| -> Option<u64> {
-            let mut start = from;
-            loop {
-                if start + size > limit {
-                    return None;
-                }
-                match reserved.iter().filter(|&&(s, e)| start < e && start + size > s).map(|&(_, e)| e).max() {
-                    None => return Some(start),
-                    Some(end) => start = (end + 0xFFFF) & !0xFFFF,
-                }
-            }
-        };
+        let search = |from: u64| memory::first_free(&reserved, from, size, limit);
         if preferred != 0 {
             let exact = preferred & !(PAGE - 1);
             if search(exact) == Some(exact) {
@@ -1211,16 +1203,17 @@ impl Runner {
         }
     }
 
-    /// Give a thread its copies of the TLS templates.
-    fn install_tls(&self, teb: u64) {
+    /// Give a thread its copies of the TLS templates; the range they are
+    /// in (as reserved).
+    fn install_tls(&self, teb: u64) -> Option<(u64, u64)> {
         let tls = self.tls.borrow();
         if tls.is_empty() {
-            return;
+            return None;
         }
         let width = if self.x64 { 8 } else { 4 };
         let array = (tls.len() as u64 * width + 15) & !15;
         let total = array + tls.iter().map(|t| (t.len() as u64 + 15) & !15).sum::<u64>();
-        let Some(block) = self.find_free(0x1000_0000, total.max(1)) else { return };
+        let block = self.find_free(0x1000_0000, total.max(1))?;
         self.reserve(block, total.max(1));
         let mut cursor = block + array;
         for (index, template) in tls.iter().enumerate() {
@@ -1230,6 +1223,25 @@ impl Runner {
         }
         let slot = if self.x64 { teb + 0x58 } else { teb + 0x2C };
         self.write(slot, &block.to_le_bytes()[..width as usize]);
+        Some((block, (block + total.max(1) + PAGE - 1) & !(PAGE - 1)))
+    }
+
+    /// A thread ended: its stack, thread block and TLS block go back (no
+    /// longer reserved, their pages unmapped). They stayed, a megabyte of
+    /// address space and the pages it touched for each thread VLC made
+    /// (several a second while it plays), and each CreateThread looked
+    /// through more of them for a free range (#220).
+    fn release_thread(&self, id: u32) {
+        let Some(ranges) = self.thread_ranges.borrow_mut().remove(&id) else { return };
+        for (start, end) in ranges {
+            {
+                let mut reserved = self.reserved.borrow_mut();
+                let Some(at) = reserved.iter().position(|&r| r == (start, end)) else { continue };
+                reserved.swap_remove(at);
+            }
+            self.data.borrow_mut().retain(|&r| r != (start, end));
+            self.space.unmap(start, end - start);
+        }
     }
 
     /// A module loaded later has TLS: every thread gets a longer array with
@@ -1316,7 +1328,9 @@ impl Runner {
             self.write(tib, &layout::thread_tib32(&first, top as u32, stack as u32, tib as u32, client_id));
         }
         let regs = Box::new(Arch::init_thread_regs(self, self.x64, tib, top, entry, Some(param), self.thread_return));
-        self.install_tls(tib);
+        let mut ranges = alloc::vec![(stack, stack + stack_size), (tib, tib + tib_size)];
+        ranges.extend(self.install_tls(tib));
+        self.thread_ranges.borrow_mut().insert(id, ranges);
         if self.parallel {
             // A task of its own, on whichever CPU is free.
             let runner = self as *const Runner as usize;
@@ -1726,6 +1740,9 @@ fn worker_main(runner: usize, id: u32, mut regs: Box<UserRegs>, tib: u64) {
     runner.signal.forget();
     runner.workers.borrow_mut().remove(&crate::sched::current_id());
     Arch::clear_thread_block();
+    if !runner.has_ended() {
+        runner.release_thread(id);
+    }
     drop(hold);
 }
 
@@ -1924,6 +1941,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         shared_pages: RefCell::new(alloc::collections::BTreeMap::new()),
         code: Cell::new((0, 0)),
         data: RefCell::new(Vec::new()),
+        thread_ranges: RefCell::new(alloc::collections::BTreeMap::new()),
     };
     // The first thread's id, system-wide (#86).
     runner.first_thread.set(runner.syscalls.first_thread_id());

@@ -274,6 +274,40 @@ pub const SEPARATE_BASE: u32 = 0x2000_0000;
 /// (the upper half stays free for large reservations: a JIT's 2 GiB).
 pub const POOL_BASE: u32 = 0x4000_0000;
 
+/// The first place from `from` where `size` bytes overlap none of the
+/// `reserved` ranges `[start, end)` and end by `limit`: `from` itself, else
+/// the next 64 KiB boundary after the ranges in the way.
+///
+/// The ranges are looked at in address order, each once: the bare-metal
+/// kernel looked through all of them again after each one it stepped over,
+/// and with a few thousand (VLC's thread stacks) a CreateThread took 5-8
+/// ms of the process's lock (#220).
+pub fn first_free(reserved: &[(u64, u64)], from: u64, size: u64, limit: u64) -> Option<u64> {
+    let mut ranges: Vec<(u64, u64)> = reserved.iter().copied().filter(|&(s, e)| s < e && e > from).collect();
+    ranges.sort_unstable();
+    // The highest end of the ranges so far, for each prefix of them.
+    let mut highest = Vec::with_capacity(ranges.len() + 1);
+    highest.push(0u64);
+    for &(_, end) in &ranges {
+        highest.push(end.max(*highest.last().unwrap_or(&0)));
+    }
+    let mut start = from;
+    loop {
+        let end = start.checked_add(size)?;
+        if end > limit {
+            return None;
+        }
+        // Of the ranges starting before `end`, the one ending last: in the
+        // way if it ends after `start`.
+        let before = ranges.partition_point(|&(s, _)| s < end);
+        let last = highest[before];
+        if last <= start {
+            return Some(start);
+        }
+        start = last.checked_add(0xFFFF)? & !0xFFFF;
+    }
+}
+
 /// More heap for 64-bit processes, whose programs allocate far more. (Not
 /// at the pool's start: a program linked without relocations at
 /// 0x1_4000_0000, MinGW's default, is mapped at 0x4000_0000 too, #129.)
@@ -1096,6 +1130,65 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    /// `first_free` as the bare-metal kernel did it before #220: all the
+    /// ranges looked through again after each one stepped over.
+    fn first_free_slowly(reserved: &[(u64, u64)], from: u64, size: u64, limit: u64) -> Option<u64> {
+        let mut start = from;
+        loop {
+            if start + size > limit {
+                return None;
+            }
+            match reserved.iter().filter(|&&(s, e)| start < e && start + size > s).map(|&(_, e)| e).max() {
+                None => return Some(start),
+                Some(end) => start = (end + 0xFFFF) & !0xFFFF,
+            }
+        }
+    }
+
+    #[test]
+    fn a_free_range_is_found_as_before() {
+        let reserved = [(0x1000_0000, 0x1010_0000), (0x1010_0000, 0x1010_3000), (0x1012_0000, 0x1013_0000), (0x1020_0000, 0x1021_0000), (0x0F00_0000, 0x1000_1000)];
+        assert_eq!(first_free(&reserved, 0x1000_0000, 0x1_0000, 0xFFF0_0000), Some(0x1011_0000), "the 64 KiB gap after the stack and TEB");
+        assert_eq!(first_free(&reserved, 0x1000_0000, 0x2_0000, 0xFFF0_0000), Some(0x1013_0000), "too small: on to the next");
+        assert_eq!(first_free(&reserved, 0x1013_0000, 0x1000, 0xFFF0_0000), Some(0x1013_0000), "the place asked for, when free");
+        assert_eq!(first_free(&reserved, 0x1000_0000, 0x10_0000, 0x1020_0000), None, "not below the limit");
+        assert_eq!(first_free(&[], 0x2000, 0x1000, 0x3000), Some(0x2000));
+        assert_eq!(first_free(&[], u64::MAX - 0x10, 0x1000, u64::MAX), None, "no overflow");
+        // The same answers as the old search, on ranges of all kinds
+        // (overlapping, nested, unaligned).
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..300 {
+            let reserved: Vec<(u64, u64)> = (0..next() % 40)
+                .map(|_| {
+                    let start = 0x1000_0000 + (next() % 0x80) * 0x8000;
+                    (start, start + (next() % 0x8 + 1) * 0x6000)
+                })
+                .collect();
+            let (from, size) = (0x1000_0000 + (next() % 0x40) * 0x1000, 0x1000 + (next() % 0x20) * 0x1000);
+            for limit in [0x1040_0000, 0x1100_0000] {
+                assert_eq!(first_free(&reserved, from, size, limit), first_free_slowly(&reserved, from, size, limit), "{reserved:x?} from {from:#x} size {size:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_free_range_is_found_quickly_among_thousands() {
+        // 3,000 thread stacks one after another (VLC on bare metal made
+        // several a second): one search steps over each once.
+        let reserved: Vec<(u64, u64)> = (0..3000u64).map(|i| (0x1000_0000 + i * 0x11_0000, 0x1000_0000 + i * 0x11_0000 + 0x10_3000)).collect();
+        let started = std::time::Instant::now();
+        for _ in 0..20 {
+            assert_eq!(first_free(&reserved, 0x1000_0000, 0x10_0000, 0xFFF0_0000), Some(0x1000_0000 + 3000 * 0x11_0000));
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    }
 
     #[test]
     fn long_strings_are_read_whole_and_stop_at_unmapped_memory() {
