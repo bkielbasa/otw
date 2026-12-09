@@ -11,6 +11,15 @@
 //! Like Mesa's, an evaluated vertex carries the evaluated colour,
 //! normal and texture coordinates, but the current ones stay as they
 //! were; with no vertex map enabled glEvalCoord does nothing.
+//!
+//! The colour-index maps (GL_MAP1_INDEX, GL_MAP2_INDEX, #244) are
+//! accepted like any other: glMap sets them, glGetMap reads them back,
+//! glEnable turns them on, all without an error. Their value would go to
+//! the vertex as glIndex's, but OTW's contexts are RGBA ones, where a
+//! colour index has no effect on what is drawn (OpenGL 2.1 section
+//! 2.14), and the current index is not changed by evaluation (the
+//! current values stay, as above): so an enabled index map changes
+//! nothing, which is what the specification gives in RGBA mode.
 
 #[allow(unused_imports)]
 use crate::platform as std;

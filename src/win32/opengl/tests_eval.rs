@@ -141,6 +141,34 @@ fn eval_coord_draws_the_maps_vertex_with_its_colour_and_keeps_the_current_one() 
 }
 
 #[test]
+fn an_index_map_is_accepted_and_changes_nothing_in_rgba() {
+    const GL_MAP1_INDEX: u32 = 0x0D91;
+    const GL_MAP2_INDEX: u32 = 0x0DB1;
+    let draw = |index: bool| {
+        let mut c = context();
+        map(&mut c, GL_MAP1_VERTEX_3, arch());
+        if index {
+            map(&mut c, GL_MAP1_INDEX, EvalMap { domain: vec![0.0, 1.0], order: vec![2], points: vec![3.0, 9.0] });
+            map(&mut c, GL_MAP2_INDEX, EvalMap { domain: vec![0.0, 1.0, 0.0, 1.0], order: vec![1, 1], points: vec![5.0] });
+        }
+        c.command(Cmd::Color([0.0, 1.0, 0.0, 1.0]));
+        c.command(Cmd::MapGrid((8, 0.0, 1.0), None));
+        c.command(Cmd::EvalMesh1(GL_LINE, 0, 8));
+        (c.color.clone(), c.current, c.error)
+    };
+    let (with, without) = (draw(true), draw(false));
+    assert_eq!(with.2, GL_NO_ERROR);
+    assert!(with.0 == without.0, "the same pixels with the index maps as without");
+    assert_eq!(with.1.color, without.1.color);
+    // The maps are kept as given (glGetMap's).
+    let mut c = context();
+    map(&mut c, GL_MAP1_INDEX, EvalMap { domain: vec![0.0, 1.0], order: vec![2], points: vec![3.0, 9.0] });
+    assert!(c.is_enabled(GL_MAP1_INDEX));
+    assert_eq!(c.maps[&GL_MAP1_INDEX].points, [3.0, 9.0]);
+    assert_eq!(c.error, GL_NO_ERROR);
+}
+
+#[test]
 fn eval_coord_with_no_vertex_map_draws_nothing() {
     let mut c = context();
     c.command(Cmd::Map(GL_MAP1_VERTEX_3, Ok(arch())));
@@ -367,6 +395,23 @@ fn the_grid_reads_back_and_is_kept_by_gl_eval_bit() {
     gl.call("glMapGrid1f", &[0, f(0.0), f(1.0)]);
     assert_eq!(gl.error(), GL_INVALID_VALUE);
     assert_eq!(gl.ints(0x0DD1, 1), [5]);
+}
+
+#[test]
+fn gl_map1_index_is_no_error_and_reads_back() {
+    const GL_MAP1_INDEX: u32 = 0x0D91;
+    let mut gl = Gl::new();
+    gl.memory.write_u32(OUT, 3.0f32.to_bits()).unwrap();
+    gl.memory.write_u32(OUT + 4, 9.0f32.to_bits()).unwrap();
+    gl.call("glMap1f", &[u64::from(GL_MAP1_INDEX), f(0.0), f(1.0), 1, 2, u64::from(OUT)]);
+    gl.call("glEnable", &[u64::from(GL_MAP1_INDEX)]);
+    gl.call("glMapGrid1f", &[2, f(0.0), f(1.0)]);
+    gl.call("glEvalMesh1", &[u64::from(GL_LINE), 0, 2]);
+    assert_eq!(gl.error(), GL_NO_ERROR);
+    gl.call("glGetMapfv", &[u64::from(GL_MAP1_INDEX), 0x0A00, u64::from(OUT + 64)]); // GL_COEFF
+    let coeff: Vec<f32> = (0..2).map(|i| f32::from_bits(gl.memory.read_u32(OUT + 64 + i * 4).unwrap())).collect();
+    assert_eq!(coeff, [3.0, 9.0]);
+    assert_eq!(gl.call("glIsEnabled", &[u64::from(GL_MAP1_INDEX)]) & 0xFF, 1);
 }
 
 #[test]
