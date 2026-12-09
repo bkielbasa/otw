@@ -58,11 +58,13 @@ const CALLS: &[&str] = &[
     "_aligned_free",
     "_errno",
     "getenv",
+    // A character to stderr when it goes to the kernel's log (#220).
+    "fputc",
 ];
 
 /// Of [`CALLS`], those answered with the heap (`heap_call`).
 pub fn heap_function(name: &str) -> bool {
-    matches!(name, "malloc" | "free" | "realloc" | "_aligned_malloc" | "_aligned_free" | "_errno" | "getenv")
+    matches!(name, "malloc" | "free" | "realloc" | "_aligned_malloc" | "_aligned_free" | "_errno" | "getenv" | "fputc")
 }
 
 /// The biggest block `realloc` copies without the lock.
@@ -224,6 +226,20 @@ pub fn heap_call(name: &str, args: &[u64], heap: &crate::win32::GuestHeap, threa
             name.make_ascii_uppercase();
             heap.getenv_answer(&name).map(u64::from)
         }
+        // VLC writes its log to stderr a character a call (5,000-21,000
+        // in 5 seconds, #220). With no console that goes to the kernel's
+        // log, whose lines have a lock of their own: to the stream the
+        // subsystem found writes there (`GuestHeap::log_stream`), the
+        // character is written as it would be with the lock.
+        "fputc" => {
+            let file = small(1)?;
+            if file == 0 || heap.log_stream() != file {
+                return None;
+            }
+            let c = arg(0)? as u8;
+            std::io::Write::write_all(&mut std::io::stderr(), &[c]).ok()?;
+            Some(u64::from(c))
+        }
         _ => None,
     }
 }
@@ -382,6 +398,47 @@ mod tests {
             }
             Some(())
         }
+    }
+
+    #[test]
+    fn fputc_to_stderr_going_to_the_log_goes_without_the_lock_until_that_changes() {
+        // VLC writes its log to stderr a character a call (fputc, up to
+        // 21,000 in 5 s, each taking vlc.exe's lock, #220). Once the
+        // subsystem has written one there and found it goes to the
+        // kernel's log (no console, stderr not redirected), the kernel
+        // writes the next ones without the lock.
+        use crate::kernel::pe::ImportName;
+        use crate::win32::ucrt;
+        assert!(handles("msvcrt.dll", "fputc") && handles("ucrtbase.dll", "fputc") && !handles("libvlccore.dll", "fputc"));
+        let ctx = crate::win32::ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let iob = |m: &mut crate::win32::nt6::testing::Sparse, n: u64| ucrt::call(&ctx, m, "__acrt_iob_func", &[n]).unwrap().wide.unwrap();
+        let (stdout, stderr) = (iob(&mut memory, 1), iob(&mut memory, 2));
+        let kernel = ctx.shared.borrow().heap.same();
+        assert_eq!(on("fputc", &[u64::from(b'x'), stderr], &kernel), None, "not known yet: the usual way");
+        ucrt::call(&ctx, &mut memory, "fputc", &[u64::from(b'['), stderr]).unwrap();
+        assert_eq!(on("fputc", &[u64::from(b'x'), stderr], &kernel), Some(u64::from(b'x')), "then without the lock");
+        assert_eq!(on("fputc", &[0x141, stderr], &kernel), Some(0x41), "as an unsigned char");
+        assert_eq!(on("fputc", &[u64::from(b'x'), stdout], &kernel), None, "another stream: the usual way");
+        ucrt::call(&ctx, &mut memory, "fputc", &[u64::from(b'o'), stdout]).unwrap();
+        assert_eq!(on("fputc", &[u64::from(b'x'), stdout], &kernel), None, "stdout prints each write: not noted");
+        // Each change of where stderr goes forgets it.
+        let set_std_handle = |m: &mut crate::win32::nt6::testing::Sparse| {
+            crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", &ImportName::ByName("SetStdHandle".into()), &[(-12i32) as u32, 0x1234], 0).unwrap()
+        };
+        let changes: [&dyn Fn(&mut crate::win32::nt6::testing::Sparse); 3] = [
+            &|m| drop(set_std_handle(m)),
+            &|m| drop(ucrt::call(&ctx, m, "_close", &[7])),
+            &|m| drop(ucrt::call(&ctx, m, "fclose", &[stdout])),
+        ];
+        for (i, change) in changes.iter().enumerate() {
+            kernel.set_log_stream(stderr as u32);
+            change(&mut memory);
+            assert_eq!(on("fputc", &[u64::from(b'x'), stderr], &kernel), None, "change {i}");
+        }
+        // stderr is a file now (SetStdHandle above): not noted.
+        ucrt::call(&ctx, &mut memory, "fputc", &[u64::from(b'x'), stderr]);
+        assert_eq!(kernel.log_stream(), 0, "a redirected stderr is not the log");
     }
 
     #[test]

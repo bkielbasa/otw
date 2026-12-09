@@ -620,7 +620,7 @@ mod tests {
         // process: they run in the program as the UCRT's machine code, not
         // as system calls that take the process's lock (VLC: 50,000
         // strcmp calls in 5 seconds, #203).
-        for name in ["strcmp", "strncmp", "strlen", "wcslen", "memcpy", "memmove", "memset", "memcmp"] {
+        for name in ["strcmp", "strncmp", "_stricmp", "strlen", "wcslen", "memcpy", "memmove", "memset", "memcmp"] {
             assert_eq!(native_x64(name), crate::win32::ucrt::native_x64(name), "{name}");
             assert!(native_x64(name).is_some(), "{name}");
         }

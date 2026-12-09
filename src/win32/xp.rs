@@ -125,6 +125,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             };
             let handle = if (-12..=-10).contains(&(args[1] as i32)) { 0 } else { args[1] };
             ctx.shared.borrow_mut().std_handles[index] = handle;
+            crate::win32::ucrt::forget_log_stream(ctx);
             ok(1)
         }
         "GetUserDefaultUILanguage" | "GetSystemDefaultUILanguage" | "GetUserDefaultLangID" | "GetSystemDefaultLangID" => {

@@ -1015,6 +1015,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "OTW_Cmd" => Some(cmdhost::program(ctx, memory, count)),
         // ── Consoles and processes ──
         "AllocConsole" => {
+            // (stderr goes to it now, not to the kernel's log.)
+            crate::win32::ucrt::forget_log_stream(ctx);
             let title = String::from_utf8_lossy(&ctx.shared.borrow().program_path).into_owned();
             if alloc(ctx, &title) {
                 ok(1)
@@ -1027,6 +1029,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "AttachConsole" => {
+            crate::win32::ucrt::forget_log_stream(ctx);
             if with(|s| s.console_of(me)).is_some() {
                 return fail(ERROR_ACCESS_DENIED);
             }

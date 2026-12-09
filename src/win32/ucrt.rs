@@ -1469,6 +1469,24 @@ fn update_stream(ctx: &ApiContext, file: u64, f: impl FnOnce(&mut Stream)) {
     });
 }
 
+/// Whether what is written to stream `file` goes to the kernel's log as
+/// it is: stderr, its descriptor and standard handle the process's own,
+/// with no console (`fd_write`). `fputc` to it is then answered without
+/// the process's lock (`lockless::heap_call`, #220) until one of those
+/// changes (`forget_log_stream`).
+fn writes_to_log(ctx: &ApiContext, file: u64) -> bool {
+    stream(ctx, file).is_some_and(|s| s.fd == 2)
+        && matches!(fd_of(ctx, 2), Some(Fd::Std(2)))
+        && !crate::win32::console::is_console(ctx, crate::win32::console::STD_ERROR)
+}
+
+/// What decides where stderr goes changed (a stream or descriptor closed
+/// or reopened, a standard handle set, a console attached): `fputc` takes
+/// the lock again until it finds out anew.
+pub(crate) fn forget_log_stream(ctx: &ApiContext) {
+    ctx.shared.borrow().heap.set_log_stream(0);
+}
+
 fn stream_write(ctx: &ApiContext, file: u64, bytes: &[u8]) -> Option<usize> {
     let stream = stream(ctx, file)?;
     let written = fd_write(ctx, stream.fd, bytes);
@@ -1540,6 +1558,7 @@ fn stream_tell(ctx: &ApiContext, file: u64) -> Option<u64> {
 }
 
 fn close_fd(ctx: &ApiContext, fd: i32) -> bool {
+    forget_log_stream(ctx);
     match state(ctx, |s| s.fds.remove(&fd)) {
         Some(Fd::File(handle)) => crt::close_file(ctx, handle),
         Some(Fd::Std(_)) => true,
@@ -3292,6 +3311,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(0);
             };
             if name.ends_with("freopen") {
+                forget_log_stream(ctx);
                 if let Some(old) = stream(ctx, arg(2)) {
                     close_fd(ctx, old.fd);
                 }
@@ -3314,6 +3334,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_fdopen" => ok(new_stream(ctx, memory, p(0) as i32) as u64),
         "fclose" => match state(ctx, |s| s.streams.remove(&p(0))) {
             Some(stream) => {
+                forget_log_stream(ctx);
                 if stream.fd > 2 {
                     close_fd(ctx, stream.fd);
                 }
@@ -3382,7 +3403,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "fputc" | "fputwc" => {
             let bytes = if name == "fputwc" { unicode::wide_to_ansi(&[p(0) as u16]) } else { vec![p(0) as u8] };
             match stream_write(ctx, arg(1), &bytes) {
-                Some(_) => ok(p(0) as u64),
+                Some(_) => {
+                    // The next ones to this stream may go without the lock.
+                    if name == "fputc" && writes_to_log(ctx, arg(1)) {
+                        ctx.shared.borrow().heap.set_log_stream(arg(1) as u32);
+                    }
+                    ok(p(0) as u64)
+                }
                 None => ok(if name == "fputwc" { 0xFFFF } else { u32::MAX as u64 }),
             }
         }
@@ -3814,6 +3841,35 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    fn native_stricmp_folds_ascii_letters_only() {
+        // _stricmp runs in the program as machine code, not as a system
+        // call that takes the process's lock (VLC: 3,500 calls in 5 s,
+        // #220). It compares as strcmp with A-Z read as a-z.
+        let cmp = |name: &str, a: &[u8], b: &[u8]| {
+            let (a, b) = ([a, b"\0"].concat(), [b, b"\0"].concat());
+            (native_call(name, a.as_ptr() as u64, b.as_ptr() as u64, 0) as i32).signum()
+        };
+        for name in ["_stricmp", "_strcmpi"] {
+            assert_eq!(cmp(name, b"Hello", b"hELLO"), 0, "{name}");
+            assert_eq!(cmp(name, b"", b""), 0);
+            assert_eq!(cmp(name, b"abc", b"ABD"), -1);
+            assert_eq!(cmp(name, b"ABD", b"abc"), 1);
+            assert_eq!(cmp(name, b"ab", b"ABC"), -1, "a prefix first");
+            assert_eq!(cmp(name, b"ABC", b"ab"), 1);
+            // '_' (0x5F) sorts after letters, as lower case ones are
+            // compared: "a_" > "aZ".
+            assert_eq!(cmp(name, b"a_", b"aZ"), -1, "Z is z (0x7A), above _");
+            assert_eq!(cmp(name, b"@", b"`"), -1, "the characters next to A-Z are not folded");
+            assert_eq!(cmp(name, b"[", b"{"), -1);
+            assert_eq!(cmp(name, b"\xC9", b"\xE9"), -1, "only ASCII folds (the C locale)");
+        }
+        // The difference of the folded bytes, as the C library gives it.
+        let (a, b) = (b"vlc\0", b"VLD\0");
+        assert_eq!(native_call("_stricmp", a.as_ptr() as u64, b.as_ptr() as u64, 0) as i32, -1);
+    }
+
+    #[test]
     fn memory_functions() {
         let ctx = ApiContext::default();
         let mut m = Sparse::default();
@@ -4240,6 +4296,29 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
             0x48, 0xFF, 0xC1, // inc rcx
             0x48, 0xFF, 0xC2, // inc rdx
             0xEB, 0xE7, // jmp loop
+            0xC3, // done: ret
+        ],
+        // _stricmp (and _strcmpi): as strcmp, with A-Z as a-z (the "C"
+        // locale's folding). VLC compares names with it thousands of times
+        // a second, each a system call with the process's lock (#220).
+        "_stricmp" | "_strcmpi" => &[
+            0x0F, 0xB6, 0x01, // loop: movzx eax, byte [rcx]
+            0x44, 0x0F, 0xB6, 0x02, // movzx r8d, byte [rdx]
+            0x44, 0x8D, 0x48, 0xBF, // lea r9d, [rax - 'A']
+            0x41, 0x83, 0xF9, 0x19, // cmp r9d, 25
+            0x77, 0x03, // ja +3
+            0x83, 0xC0, 0x20, // add eax, 0x20
+            0x45, 0x8D, 0x48, 0xBF, // lea r9d, [r8 - 'A']
+            0x41, 0x83, 0xF9, 0x19, // cmp r9d, 25
+            0x77, 0x04, // ja +4
+            0x41, 0x83, 0xC0, 0x20, // add r8d, 0x20
+            0x44, 0x29, 0xC0, // sub eax, r8d
+            0x75, 0x0D, // jnz done
+            0x45, 0x85, 0xC0, // test r8d, r8d
+            0x74, 0x08, // jz done
+            0x48, 0xFF, 0xC1, // inc rcx
+            0x48, 0xFF, 0xC2, // inc rdx
+            0xEB, 0xCC, // jmp loop
             0xC3, // done: ret
         ],
         // strncmp: as strcmp, for at most R8 bytes.

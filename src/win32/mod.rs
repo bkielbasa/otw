@@ -238,9 +238,13 @@ struct HeapBlocks {
     aligned: HashMap<u32, u32>,
     /// each thread's `errno` and `_doserrno` (`ucrt::errno_block`),
     errno: HashMap<u32, u32>,
-    /// and what `getenv` answered for a name (upper case; 0: not set),
-    /// until the environment changes (`forget_getenv`).
+    /// what `getenv` answered for a name (upper case; 0: not set),
+    /// until the environment changes (`forget_getenv`),
     getenv: HashMap<Vec<u8>, u32>,
+    /// and the stream (`FILE`) whose characters go to the kernel's log as
+    /// they are (stderr, without a console; 0: none known), until its
+    /// descriptor, the standard handles or the console change (#220).
+    log_stream: u32,
 }
 
 impl Default for HeapBlocks {
@@ -254,6 +258,7 @@ impl Default for HeapBlocks {
             aligned: HashMap::new(),
             errno: HashMap::new(),
             getenv: HashMap::new(),
+            log_stream: 0,
         }
     }
 }
@@ -423,6 +428,17 @@ impl GuestHeap {
     /// The environment changed: `getenv` must look again.
     pub fn forget_getenv(&self) {
         self.blocks_now().getenv.clear();
+    }
+
+    /// The stream whose `fputc` goes to the kernel's log as it is
+    /// (stderr, while the process has no console; 0: none known).
+    pub fn log_stream(&self) -> u32 {
+        self.blocks_now().log_stream
+    }
+
+    /// Note it (0: none, or no longer).
+    pub fn set_log_stream(&self, file: u32) {
+        self.blocks_now().log_stream = file;
     }
 
     /// Find the allocation containing `address`, for GlobalHandle.
