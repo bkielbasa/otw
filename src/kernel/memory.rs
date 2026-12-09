@@ -844,6 +844,14 @@ pub trait GuestMemory {
         self.call_guest(func, &narrow).map(u64::from)
     }
 
+    /// [`call_guest_wide`](Self::call_guest_wide) of code at a full 64-bit
+    /// address (a 64-bit program's function above 4 GiB, such as a C
+    /// runtime comparison function). Runners that cannot run code up there
+    /// call nothing for such an address.
+    fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        self.call_guest_wide(u32::try_from(func).ok()?, args)
+    }
+
     /// Like [`GuestMemory::call_guest`], optionally setting EBP (exception
     /// funclets address their frame through it) and ECX (`thiscall`).
     fn call_guest_ex(

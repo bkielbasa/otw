@@ -1622,6 +1622,10 @@ impl GuestMemory for NativeMemory<'_> {
         self.runner.call(self.regs(), func as u64, args, None, None)
     }
 
+    fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        self.runner.call(self.regs(), func, args, None, None)
+    }
+
     fn call_guest_ex(&mut self, func: u32, args: &[u32], ebp: Option<u32>, ecx: Option<u32>) -> Option<u32> {
         let args: Vec<u64> = args.iter().map(|&a| a as u64).collect();
         self.runner.call(self.regs(), func as u64, &args, ebp.map(u64::from), ecx.map(u64::from)).map(|v| v as u32)

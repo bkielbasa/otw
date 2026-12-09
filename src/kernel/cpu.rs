@@ -1101,7 +1101,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
     /// Run guest code synchronously: arguments as the process's calling
     /// convention passes them, a sentinel return address, every register
     /// restored afterwards. Returns RAX (EAX in a 32-bit process).
-    fn call_guest_full(&mut self, func: u32, args: &[u64], ebp: Option<u32>, ecx: Option<u32>) -> Option<u64> {
+    fn call_guest_full(&mut self, func: u64, args: &[u64], ebp: Option<u32>, ecx: Option<u32>) -> Option<u64> {
         let run = self.run?;
 
         if func == 0 {
@@ -1161,7 +1161,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
             state.callback_depth += 1;
             state.levels.push(esp);
         }
-        let result = emulate(self.uc, run, func.into(), SENTINEL_BASE, 0, 0);
+        let result = emulate(self.uc, run, func, SENTINEL_BASE, 0, 0);
         {
             let mut state = run.borrow_mut();
             state.callback_depth -= 1;
@@ -1313,10 +1313,14 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         ecx: Option<u32>,
     ) -> Option<u32> {
         let wide: Vec<u64> = args.iter().map(|&value| value as u64).collect();
-        self.call_guest_full(func, &wide, ebp, ecx).map(|value| value as u32)
+        self.call_guest_full(func.into(), &wide, ebp, ecx).map(|value| value as u32)
     }
 
     fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+        self.call_guest_full(func.into(), args, None, None)
+    }
+
+    fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         self.call_guest_full(func, args, None, None)
     }
 

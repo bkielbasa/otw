@@ -1756,9 +1756,19 @@ fn environment(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool) -> u3
 
 // ── Calls ────────────────────────────────────────────────────────────────
 
-/// Call guest code with pointer-sized arguments.
+/// Call guest code with pointer-sized arguments (the whole 64-bit address:
+/// an ARM64 program's comparison function may be above 4 GiB, #261).
 fn guest(memory: &mut dyn GuestMemory, function: u64, args: &[u64]) -> u64 {
-    memory.call_guest_wide(function as u32, args).unwrap_or(0)
+    memory.call_guest_at(function, args).unwrap_or(0)
+}
+
+/// Exchange the `width` bytes at `a` and at `b` (qsort's swap).
+fn swap_bytes(memory: &mut dyn GuestMemory, a: u64, b: u64, width: u64) {
+    let (Some(x), Some(y)) = (memory.read_bytes_at(a, width as usize), memory.read_bytes_at(b, width as usize)) else {
+        return;
+    };
+    let _ = memory.write_bytes_at(a, &y);
+    let _ = memory.write_bytes_at(b, &x);
 }
 
 /// The C runtime's bsearch over `count` elements of `width` bytes from
@@ -1837,49 +1847,140 @@ fn register_in_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, table: u32,
     let _ = memory.write_ptr(table + 2 * size, end as u64);
 }
 
-/// Sort `count` elements of `width` bytes at `base` with a guest
-/// comparison function.
-fn sort(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, count: usize, width: usize, compare: u64) {
+/// One step of the C runtime's qsort (`qsort_steps`): compare two
+/// elements (the comparison function's result), or exchange them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QsortStep {
+    Compare(u64, u64),
+    Swap(u64, u64),
+}
+
+/// The C runtime's qsort of `count` elements of `width` bytes from `base`,
+/// as Microsoft's does it (the UCRT's qsort.cpp, which msvcrt.dll's is
+/// too): a quicksort on the array in place, the median of the first,
+/// middle and last elements as the partition element, the smaller part
+/// sorted first and the larger kept on a stack, and parts of 8 elements or
+/// fewer sorted by moving each largest element to the end. `step` compares
+/// two elements (giving the comparison function's result) or exchanges
+/// them. The order of the comparisons and exchanges is what a program can
+/// see: it is not a stable sort, and which of equal elements ends where
+/// depends on it, as do the elements its comparison function is shown. The
+/// machine code a 64-bit program runs (`native_x64("qsort")`) does the
+/// same.
+pub fn qsort_steps(base: u64, count: u64, width: u64, mut step: impl FnMut(QsortStep) -> i32) {
+    const CUTOFF: u64 = 8;
     if count < 2 || width == 0 {
         return;
     }
-    let mut items: Vec<Vec<u8>> =
-        (0..count).map(|i| memory.read_bytes(base + (i * width) as u32, width).unwrap_or_default()).collect();
-    let (a, b) = (alloc(ctx, width as u64), alloc(ctx, width as u64));
-    // Merge sort: stable and O(n log n) comparisons.
-    let cmp = |memory: &mut dyn GuestMemory, x: &[u8], y: &[u8]| {
-        let _ = memory.write_bytes(a, x);
-        let _ = memory.write_bytes(b, y);
-        guest(memory, compare, &[a as u64, b as u64]) as u32 as i32
+    let compare = |a: u64, b: u64, step: &mut dyn FnMut(QsortStep) -> i32| step(QsortStep::Compare(a, b));
+    let swap = |a: u64, b: u64, step: &mut dyn FnMut(QsortStep) -> i32| {
+        if a != b {
+            step(QsortStep::Swap(a, b));
+        }
     };
-    let mut width_run = 1;
-    while width_run < items.len() {
-        let mut merged = Vec::with_capacity(items.len());
-        let mut start = 0;
-        while start < items.len() {
-            let middle = (start + width_run).min(items.len());
-            let end = (start + 2 * width_run).min(items.len());
-            let (mut i, mut j) = (start, middle);
-            while i < middle && j < end {
-                if cmp(memory, &items[j], &items[i]) < 0 {
-                    merged.push(items[j].clone());
-                    j += 1;
-                } else {
-                    merged.push(items[i].clone());
-                    i += 1;
+    let mut pending: Vec<(u64, u64)> = Vec::new();
+    let (mut lo, mut hi) = (base, base.wrapping_add(width.wrapping_mul(count - 1)));
+    loop {
+        let size = (hi - lo) / width + 1;
+        let mut next = None;
+        if size <= CUTOFF {
+            // shortsort: the largest to the end, then the rest.
+            while hi > lo {
+                let mut max = lo;
+                let mut p = lo + width;
+                while p <= hi {
+                    if compare(p, max, &mut step) > 0 {
+                        max = p;
+                    }
+                    p += width;
+                }
+                swap(max, hi, &mut step);
+                hi -= width;
+            }
+        } else {
+            let mut mid = lo + (size / 2) * width;
+            if compare(lo, mid, &mut step) > 0 {
+                swap(lo, mid, &mut step);
+            }
+            if compare(lo, hi, &mut step) > 0 {
+                swap(lo, hi, &mut step);
+            }
+            if compare(mid, hi, &mut step) > 0 {
+                swap(mid, hi, &mut step);
+            }
+            let (mut loguy, mut higuy) = (lo, hi);
+            loop {
+                // (Two loops, so that mid is never compared with itself.)
+                if mid > loguy {
+                    loop {
+                        loguy += width;
+                        if !(loguy < mid && compare(loguy, mid, &mut step) <= 0) {
+                            break;
+                        }
+                    }
+                }
+                if mid <= loguy {
+                    loop {
+                        loguy += width;
+                        if !(loguy <= hi && compare(loguy, mid, &mut step) <= 0) {
+                            break;
+                        }
+                    }
+                }
+                loop {
+                    higuy -= width;
+                    if !(higuy > mid && compare(higuy, mid, &mut step) > 0) {
+                        break;
+                    }
+                }
+                if higuy < loguy {
+                    break;
+                }
+                swap(loguy, higuy, &mut step);
+                if mid == higuy {
+                    mid = loguy;
                 }
             }
-            merged.extend_from_slice(&items[i..middle]);
-            merged.extend_from_slice(&items[j..end]);
-            start = end;
+            // The elements equal to the partition element, next to it.
+            higuy += width;
+            if mid < higuy {
+                loop {
+                    higuy -= width;
+                    if !(higuy > mid && compare(higuy, mid, &mut step) == 0) {
+                        break;
+                    }
+                }
+            }
+            if mid >= higuy {
+                loop {
+                    higuy -= width;
+                    if !(higuy > lo && compare(higuy, mid, &mut step) == 0) {
+                        break;
+                    }
+                }
+            }
+            // [lo, higuy] and [loguy, hi]: the smaller now, the larger later.
+            if (higuy - lo) as i64 >= (hi as i64).wrapping_sub(loguy as i64) {
+                if lo < higuy {
+                    pending.push((lo, higuy));
+                }
+                if loguy < hi {
+                    next = Some((loguy, hi));
+                }
+            } else {
+                if loguy < hi {
+                    pending.push((loguy, hi));
+                }
+                if lo < higuy {
+                    next = Some((lo, higuy));
+                }
+            }
         }
-        items = merged;
-        width_run *= 2;
+        match next.or_else(|| pending.pop()) {
+            Some((l, h)) => (lo, hi) = (l, h),
+            None => return,
+        }
     }
-    let bytes: Vec<u8> = items.concat();
-    let _ = memory.write_bytes(base, &bytes);
-    release(ctx, a);
-    release(ctx, b);
 }
 
 /// Copy at most `capacity` units of `text` plus a terminator; the secure
@@ -2793,7 +2894,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "qsort" => {
-            sort(ctx, memory, p(0), arg(1) as usize, arg(2) as usize, arg(3));
+            // qsort(base, count, width, compare). A 64-bit program runs it
+            // as machine code (`native_x64`), which comes here only for the
+            // arguments the C runtime refuses; a 32-bit one here. The
+            // comparison function is shown the elements in place.
+            let (base, count, width, compare) = (arg(0), arg(1), arg(2), arg(3));
+            if (base == 0 && count != 0) || width == 0 || compare == 0 {
+                // (_VALIDATE_RETURN_VOID: errno EINVAL.)
+                set_errno(ctx, memory, EINVAL);
+                return ok(0);
+            }
+            qsort_steps(base, count, width, |step| match step {
+                QsortStep::Compare(a, b) => guest(memory, compare, &[a, b]) as u32 as i32,
+                QsortStep::Swap(a, b) => {
+                    swap_bytes(memory, a, b, width);
+                    0
+                }
+            });
             ok(0)
         }
         "bsearch" => {
@@ -4052,6 +4169,285 @@ mod tests {
         }
     }
 
+    /// An element's key: its first u32, or its first byte when narrower.
+    fn element_key(element: &[u8], width: usize) -> u32 {
+        if width >= 4 {
+            u32::from_le_bytes([element[0], element[1], element[2], element[3]])
+        } else {
+            u32::from(element[0])
+        }
+    }
+
+    /// `qsort_steps` over `bytes` (elements of `width` bytes, ordered by
+    /// `element_key`): the comparisons made, as element indices, and the
+    /// elements as it leaves them.
+    fn qsort_model(bytes: &[u8], width: usize) -> (Vec<(u64, u64)>, Vec<u8>) {
+        const AT: u64 = 0x1000;
+        let mut array = bytes.to_vec();
+        let mut seen = Vec::new();
+        qsort_steps(AT, (bytes.len() / width) as u64, width as u64, |step| match step {
+            QsortStep::Compare(a, b) => {
+                let (i, j) = (((a - AT) / width as u64) as usize, ((b - AT) / width as u64) as usize);
+                seen.push((i as u64, j as u64));
+                element_key(&array[i * width..], width).cmp(&element_key(&array[j * width..], width)) as i32
+            }
+            QsortStep::Swap(a, b) => {
+                let (i, j) = ((a - AT) as usize, (b - AT) as usize);
+                for k in 0..width {
+                    array.swap(i + k, j + k);
+                }
+                0
+            }
+        });
+        (seen, array)
+    }
+
+    /// `count` elements of `width` bytes: a key (from a fixed pseudo-random
+    /// sequence, below `keys`; or rising or falling by `order`) then the
+    /// element's index in the bytes left, which tells equal keys apart.
+    fn qsort_input(seed: &mut u64, count: usize, keys: u32, order: u32, width: usize) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(count * width);
+        for i in 0..count {
+            *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let random = ((*seed >> 33) as u32) % keys;
+            let key = match order {
+                0 => random,
+                1 => i as u32 % keys,
+                _ => (count - i) as u32 % keys,
+            };
+            let mut element = vec![0u8; width];
+            let key_width = if width >= 4 { 4 } else { 1 };
+            element[..key_width].copy_from_slice(&key.to_le_bytes()[..key_width]);
+            for (k, byte) in element[key_width..].iter_mut().enumerate() {
+                *byte = (i >> (8 * (k % 8))) as u8;
+            }
+            bytes.extend_from_slice(&element);
+        }
+        bytes
+    }
+
+    #[test]
+    fn qsort_matches_the_ucrts_own_qsort_cpp() {
+        // The UCRT's qsort.cpp, compiled as it is (with stand-ins for its
+        // headers' macros) and run with a comparison function that logs
+        // every pair it is shown, printed one line per case below: the
+        // count of comparisons, a hash of the pairs in order, and where
+        // each element ended (its index before), over 345 cases of 0 to
+        // 1,000 elements of 8 bytes, keys all equal, few or all different,
+        // at random, rising and falling (#261). qsort_steps prints the same
+        // 103,365 bytes; the hash is of those.
+        let mut seed = 12345u64;
+        let mut text = String::new();
+        for n in [0usize, 1, 2, 3, 5, 7, 8, 9, 10, 11, 13, 16, 17, 20, 25, 31, 32, 33, 40, 64, 100, 257, 1000] {
+            for m in [1u32, 2, 3, 10, 1_000_000] {
+                for order in 0..3 {
+                    let bytes = qsort_input(&mut seed, n, m, order, 8);
+                    let (seen, sorted) = qsort_model(&bytes, 8);
+                    let mut hash = 1469598103934665603u64;
+                    for (i, j) in &seen {
+                        hash = (hash ^ (i * 1000003 + j)).wrapping_mul(1099511628211);
+                    }
+                    let tags: Vec<String> = sorted.chunks(8).map(|e| u32::from_le_bytes([e[4], e[5], e[6], e[7]]).to_string()).collect();
+                    let tags = if tags.is_empty() { String::new() } else { format!(" {}", tags.join(" ")) };
+                    text += &format!("n={n} m={m} o={order} c={} h={hash:016x}:{tags}\n", seen.len());
+                }
+            }
+        }
+        assert!(text.contains("n=8 m=10 o=0 c=28 h=ba9a776340892a6d: 1 4 6 7 3 0 5 2\n"));
+        assert_eq!(text.len(), 103_365);
+        let fnv = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+        assert_eq!(fnv, 0x73ff_c1ae_b7c7_fa18, "the UCRT's qsort.cpp's output");
+    }
+
+    /// The element pairs qsort's comparison function was shown, in order
+    /// (`native_qsort_compares_and_exchanges_as_the_c_runtime`), each test
+    /// thread its own (the comparison function runs on the test's thread).
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    fn qsort_seen<R>(f: impl FnOnce(&mut Vec<(u64, u64)>) -> R) -> R {
+        std::thread_local! {
+            static SEEN: core::cell::RefCell<Vec<(u64, u64)>> = const { core::cell::RefCell::new(Vec::new()) };
+        }
+        SEEN.with_borrow_mut(f)
+    }
+
+    /// Comparison functions as a program gives qsort: by the elements'
+    /// first u32, or their first byte.
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    extern "win64" fn compare_first_u32(a: *const u32, b: *const u32) -> i32 {
+        qsort_seen(|seen| seen.push((a as u64, b as u64)));
+        // SAFETY: elements of the test's array (unaligned for odd widths).
+        let (a, b) = unsafe { (a.read_unaligned(), b.read_unaligned()) };
+        a.cmp(&b) as i32
+    }
+
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    extern "win64" fn compare_first_byte(a: *const u8, b: *const u8) -> i32 {
+        qsort_seen(|seen| seen.push((a as u64, b as u64)));
+        // SAFETY: elements of the test's array.
+        let (a, b) = unsafe { (*a, *b) };
+        a.cmp(&b) as i32
+    }
+
+    /// Run qsort's machine code on this CPU, its slow path a stub that
+    /// returns 0x5105 (the system call it would make).
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    fn native_qsort(base: u64, count: u64, width: u64, compare: u64) -> u64 {
+        let native = crate::kernel::syscall::Native { code: native_x64("qsort").unwrap(), slow: native_x64_slow("qsort") };
+        // SAFETY: a fresh page, written then made executable, called with
+        // the x64 Windows convention the code is written for.
+        unsafe {
+            let page = libc::mmap(core::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
+            assert_ne!(page, libc::MAP_FAILED);
+            let at = page as u64;
+            let slow = [0xB8, 0x05, 0x51, 0x00, 0x00, 0xC3]; // mov eax, 0x5105; ret
+            let code = crate::kernel::syscall::placed(native, at, at + 0x800);
+            assert!(code.len() < 0x800);
+            core::ptr::copy_nonoverlapping(code.as_ptr(), page as *mut u8, code.len());
+            core::ptr::copy_nonoverlapping(slow.as_ptr(), (page as *mut u8).add(0x800), slow.len());
+            assert_eq!(libc::mprotect(page, 4096, libc::PROT_READ | libc::PROT_EXEC), 0);
+            let function: extern "win64" fn(u64, u64, u64, u64) -> u64 = core::mem::transmute(page);
+            let result = function(base, count, width, compare);
+            libc::munmap(page, 4096);
+            result
+        }
+    }
+
+    #[test]
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    fn native_qsort_compares_and_exchanges_as_the_c_runtime() {
+        // qsort runs in the program as machine code that calls the
+        // program's comparison function itself, with pointers to the
+        // elements where they are (#261). It makes the same comparisons, in
+        // the same order, and leaves equal elements in the same places, as
+        // Microsoft's C runtime (`qsort_steps`): elements of each width,
+        // keys all equal, few, or all different, at random, rising and
+        // falling; the bytes after the key tell equal elements apart.
+        let mut seed = 7u64;
+        let mut cases = 0;
+        for width in [1usize, 3, 4, 8, 12, 24] {
+            let compare = if width >= 4 { compare_first_u32 as usize as u64 } else { compare_first_byte as usize as u64 };
+            for count in (0..=40).chain([63, 64, 65, 100, 257, 1000]) {
+                for keys in [1u32, 2, 3, 10, 200] {
+                    for order in 0..3 {
+                        let input = qsort_input(&mut seed, count, keys, order, width);
+                        let (expected_seen, expected) = qsort_model(&input, width);
+                        let mut array = input.clone();
+                        let base = array.as_mut_ptr() as u64;
+                        qsort_seen(Vec::clear);
+                        native_qsort(base, count as u64, width as u64, compare);
+                        let seen: Vec<(u64, u64)> = qsort_seen(|seen| seen.clone())
+                            .into_iter()
+                            .map(|(a, b)| {
+                                assert!((a - base) % width as u64 == 0 && (b - base) % width as u64 == 0, "elements in place");
+                                ((a - base) / width as u64, (b - base) / width as u64)
+                            })
+                            .collect();
+                        let what = format!("width {width}, count {count}, keys {keys}, order {order}");
+                        assert_eq!(seen, expected_seen, "{what}");
+                        assert_eq!(array, expected, "{what}");
+                        let sorted: Vec<u32> = array.chunks(width).map(|e| element_key(e, width)).collect();
+                        assert!(sorted.windows(2).all(|w| w[0] <= w[1]), "{what}");
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        assert!(cases > 1000);
+    }
+
+    #[test]
+    #[cfg(all(feature = "std", target_arch = "x86_64", target_os = "linux"))]
+    fn native_qsort_refuses_what_the_c_runtime_refuses() {
+        // No base for elements, no width, no comparison function: the
+        // system call (errno EINVAL there), nothing compared. Fewer than two
+        // elements: nothing to do, a NULL base included.
+        let mut array = [3u32, 1, 2];
+        let base = array.as_mut_ptr() as u64;
+        let compare = compare_first_u32 as usize as u64;
+        qsort_seen(Vec::clear);
+        assert_eq!(native_qsort(0, 3, 4, compare), 0x5105, "no base for 3 elements");
+        assert_eq!(native_qsort(base, 3, 0, compare), 0x5105, "no width");
+        assert_eq!(native_qsort(base, 3, 4, 0), 0x5105, "no comparison function");
+        assert_eq!(native_qsort(base, 0, 0, compare), 0x5105, "no width, even for nothing");
+        native_qsort(0, 0, 4, compare);
+        native_qsort(base, 1, 4, compare);
+        assert!(qsort_seen(|seen| seen.is_empty()));
+        assert_eq!(array, [3, 1, 2]);
+        native_qsort(base, 3, 4, compare);
+        assert_eq!(array, [1, 2, 3]);
+    }
+
+    #[test]
+    fn qsort_refuses_what_the_c_runtime_refuses() {
+        // The machine code's slow path, and 32-bit programs: errno EINVAL,
+        // nothing compared, nothing moved.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        m.write_bytes(0x200, &[3, 0, 0, 0, 1, 0, 0, 0]).unwrap();
+        for args in [[0, 2, 4, 0x9000], [0x200, 2, 0, 0x9000], [0x200, 2, 4, 0]] {
+            assert_eq!(call(&ctx, &mut m, "_set_errno", &[0]).unwrap().wide, Some(0));
+            call(&ctx, &mut m, "qsort", &args).unwrap();
+            let errno = call(&ctx, &mut m, "_errno", &[]).unwrap().wide.unwrap();
+            assert_eq!(m.read_u32(errno as u32), Some(EINVAL), "{args:x?}");
+        }
+        assert_eq!(m.read_bytes(0x200, 8).unwrap(), [3, 0, 0, 0, 1, 0, 0, 0]);
+    }
+
+    /// Memory whose guest calls are a comparison function of u32s: records
+    /// the elements it is shown.
+    #[derive(Default)]
+    struct Comparing {
+        memory: Sparse,
+        seen: Vec<(u64, u64)>,
+        functions: Vec<u64>,
+    }
+
+    impl GuestMemory for Comparing {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            4
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            self.functions.push(func);
+            self.seen.push((args[0], args[1]));
+            let (a, b) = (self.memory.read_u32(args[0] as u32)?, self.memory.read_u32(args[1] as u32)?);
+            Some(a.cmp(&b) as i32 as u32 as u64)
+        }
+    }
+
+    #[test]
+    fn the_subsystems_qsort_shows_the_elements_in_place() {
+        // A 32-bit program's qsort (and the machine code's slow path) sorts
+        // the array where it is, as Microsoft's does: the comparison
+        // function is shown pointers into the array, not copies (a program
+        // may compare the pointers, or work out an element's index from
+        // one), the comparisons are qsort_steps', and equal elements end
+        // where Microsoft's leave them. Before, it merge-sorted copies (#261).
+        let ctx = ApiContext::default();
+        let mut seed = 3u64;
+        for count in [2usize, 7, 9, 33, 100] {
+            let input = qsort_input(&mut seed, count, 4, 0, 8);
+            let (expected_seen, expected) = qsort_model(&input, 8);
+            let mut m = Comparing::default();
+            m.write_bytes(0x4000, &input).unwrap();
+            call(&ctx, &mut m, "qsort", &[0x4000, count as u64, 8, 0x1_2345_6780]).unwrap();
+            assert_eq!(m.read_bytes(0x4000, input.len()).unwrap(), expected, "count {count}");
+            let seen: Vec<(u64, u64)> = m.seen.iter().map(|&(a, b)| ((a - 0x4000) / 8, (b - 0x4000) / 8)).collect();
+            assert_eq!(seen, expected_seen, "count {count}");
+            // The comparison function's whole address (an ARM64 program's
+            // may be above 4 GiB).
+            assert!(m.functions.iter().all(|&f| f == 0x1_2345_6780));
+        }
+    }
+
     #[test]
     fn memory_functions() {
         let ctx = ApiContext::default();
@@ -4537,6 +4933,7 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
             0xC3, // done: ret
         ],
         "bsearch" => &BSEARCH_X64,
+        "qsort" => &QSORT_X64,
         _ => return None,
     })
 }
@@ -4544,7 +4941,7 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
 /// Whether `name`'s machine code (`native_x64`) ends with a jump to its
 /// own system call (`Native::slow`), for what it does not do itself.
 pub fn native_x64_slow(name: &str) -> bool {
-    name == "bsearch"
+    matches!(name, "bsearch" | "qsort")
 }
 
 /// Where a [`native_x64`] code's RUNTIME_FUNCTION lies, as an offset into
@@ -4553,7 +4950,10 @@ pub fn native_x64_slow(name: &str) -> bool {
 /// relative to the code's start: placed at `at`, the code is a function
 /// table of one entry at `at + offset` with base `at` (`RtlAddFunctionTable`).
 pub fn native_x64_unwind(code: &[u8]) -> Option<u32> {
-    (code == BSEARCH_X64.as_slice()).then_some(BSEARCH_X64_TABLE)
+    if code == BSEARCH_X64.as_slice() {
+        return Some(BSEARCH_X64_TABLE);
+    }
+    (code == QSORT_X64.as_slice()).then_some(QSORT_X64_TABLE)
 }
 
 /// Offset of bsearch's RUNTIME_FUNCTION in [`BSEARCH_X64`].
@@ -4648,4 +5048,255 @@ static BSEARCH_X64: [u8; 0xCD] = [
     // 0xBC RUNTIME_FUNCTION: the prologue to the ret, its UNWIND_INFO.
     0x25, 0x00, 0x00, 0x00, 0xA6, 0x00, 0x00, 0x00, 0xA8, 0x00, 0x00, 0x00,
     0xE9, 0x00, 0x00, 0x00, 0x00, // 0xC8 slow: jmp the system call
+];
+
+/// Offset of qsort's RUNTIME_FUNCTION in [`QSORT_X64`].
+const QSORT_X64_TABLE: u32 = 0x27C;
+
+/// qsort(base RCX, count RDX, width R8, compare R9) as Microsoft's C
+/// runtime does it (`qsort_steps`: the same comparisons and exchanges, in
+/// the same order), calling the program's comparison function itself with
+/// pointers to the elements in place: before, the subsystem merge-sorted
+/// copies of the elements, calling it back with the process's lock held
+/// for the whole sort and showing it two scratch blocks (#261). Arguments
+/// the C runtime refuses (no base for a count, no width, no comparison
+/// function) go to the system call, which sets errno.
+///
+/// Registers kept across the calls: RBX width, R12 compare, RSI lo, RDI
+/// hi, R13 mid, R14 loguy, R15 higuy, RBP the number of parts kept for
+/// later, which are pairs (lo, hi) at [RSP + 0x20 + 16 * n] (62 of them,
+/// as qsort.cpp's STKSIZ; the smaller part always goes first, so a stack
+/// that deep is never full). Its frame (eight registers pushed, 0x408
+/// bytes: 0x20 of home space for the callee and the stack) is described by
+/// UNWIND_INFO at 0x264 and a RUNTIME_FUNCTION at 0x27C (relative to the
+/// code's start) covering 0x27 to 0x221. The exchange (`swap`, 0x221) is a
+/// leaf after it, called with the frame complete: a fault there (an element
+/// that cannot be written) unwinds as a leaf to the body, then through the
+/// frame.
+static QSORT_X64: [u8; 0x28D] = [
+    0x48, 0x85, 0xC9, // 0x000 start: test rcx,rcx
+    0x75, 0x09, // 0x003 jne 0xe
+    0x48, 0x85, 0xD2, // 0x005 test rdx,rdx
+    0x0F, 0x85, 0x7A, 0x02, 0x00, 0x00, // 0x008 jne slow
+    0x4D, 0x85, 0xC0, // 0x00e test r8,r8
+    0x0F, 0x84, 0x71, 0x02, 0x00, 0x00, // 0x011 je slow
+    0x4D, 0x85, 0xC9, // 0x017 test r9,r9
+    0x0F, 0x84, 0x68, 0x02, 0x00, 0x00, // 0x01a je slow
+    0x48, 0x83, 0xFA, 0x02, // 0x020 cmp rdx,0x2
+    0x73, 0x01, // 0x024 jae prologue
+    0xC3, // 0x026 ret
+    0x53, // 0x027 prologue: push rbx
+    0x55, // 0x028 push rbp
+    0x56, // 0x029 push rsi
+    0x57, // 0x02a push rdi
+    0x41, 0x54, // 0x02b push r12
+    0x41, 0x55, // 0x02d push r13
+    0x41, 0x56, // 0x02f push r14
+    0x41, 0x57, // 0x031 push r15
+    0x48, 0x81, 0xEC, 0x08, 0x04, 0x00, 0x00, // 0x033 sub rsp,0x408
+    0x4C, 0x89, 0xC3, // 0x03a mov rbx,r8
+    0x4D, 0x89, 0xCC, // 0x03d mov r12,r9
+    0x48, 0x89, 0xCE, // 0x040 mov rsi,rcx
+    0x48, 0x8D, 0x42, 0xFF, // 0x043 lea rax,[rdx-0x1]
+    0x49, 0x0F, 0xAF, 0xC0, // 0x047 imul rax,r8
+    0x48, 0x8D, 0x3C, 0x01, // 0x04b lea rdi,[rcx+rax*1]
+    0x31, 0xED, // 0x04f xor ebp,ebp
+    0x48, 0x89, 0xF8, // 0x051 recurse: mov rax,rdi
+    0x48, 0x29, 0xF0, // 0x054 sub rax,rsi
+    0x31, 0xD2, // 0x057 xor edx,edx
+    0x48, 0xF7, 0xF3, // 0x059 div rbx
+    0x48, 0xFF, 0xC0, // 0x05c inc rax
+    0x48, 0x83, 0xF8, 0x08, // 0x05f cmp rax,0x8
+    0x77, 0x3A, // 0x063 ja partition
+    0x48, 0x39, 0xF7, // 0x065 ss_outer: cmp rdi,rsi
+    0x0F, 0x86, 0x81, 0x01, 0x00, 0x00, // 0x068 jbe pop
+    0x49, 0x89, 0xF5, // 0x06e mov r13,rsi
+    0x4C, 0x8D, 0x34, 0x1E, // 0x071 lea r14,[rsi+rbx*1]
+    0x49, 0x39, 0xFE, // 0x075 ss_inner: cmp r14,rdi
+    0x77, 0x15, // 0x078 ja ss_swap
+    0x4C, 0x89, 0xF1, // 0x07a mov rcx,r14
+    0x4C, 0x89, 0xEA, // 0x07d mov rdx,r13
+    0x41, 0xFF, 0xD4, // 0x080 call r12
+    0x85, 0xC0, // 0x083 test eax,eax
+    0x7E, 0x03, // 0x085 jle 0x8a
+    0x4D, 0x89, 0xF5, // 0x087 mov r13,r14
+    0x49, 0x01, 0xDE, // 0x08a add r14,rbx
+    0xEB, 0xE6, // 0x08d jmp ss_inner
+    0x4C, 0x89, 0xE9, // 0x08f ss_swap: mov rcx,r13
+    0x48, 0x89, 0xFA, // 0x092 mov rdx,rdi
+    0xE8, 0x87, 0x01, 0x00, 0x00, // 0x095 call swap
+    0x48, 0x29, 0xDF, // 0x09a sub rdi,rbx
+    0xEB, 0xC6, // 0x09d jmp ss_outer
+    0x48, 0xD1, 0xE8, // 0x09f partition: shr rax,1
+    0x48, 0x0F, 0xAF, 0xC3, // 0x0a2 imul rax,rbx
+    0x4C, 0x8D, 0x2C, 0x06, // 0x0a6 lea r13,[rsi+rax*1]
+    0x48, 0x89, 0xF1, // 0x0aa mov rcx,rsi
+    0x4C, 0x89, 0xEA, // 0x0ad mov rdx,r13
+    0x41, 0xFF, 0xD4, // 0x0b0 call r12
+    0x85, 0xC0, // 0x0b3 test eax,eax
+    0x7E, 0x0B, // 0x0b5 jle 0xc2
+    0x48, 0x89, 0xF1, // 0x0b7 mov rcx,rsi
+    0x4C, 0x89, 0xEA, // 0x0ba mov rdx,r13
+    0xE8, 0x5F, 0x01, 0x00, 0x00, // 0x0bd call swap
+    0x48, 0x89, 0xF1, // 0x0c2 mov rcx,rsi
+    0x48, 0x89, 0xFA, // 0x0c5 mov rdx,rdi
+    0x41, 0xFF, 0xD4, // 0x0c8 call r12
+    0x85, 0xC0, // 0x0cb test eax,eax
+    0x7E, 0x0B, // 0x0cd jle 0xda
+    0x48, 0x89, 0xF1, // 0x0cf mov rcx,rsi
+    0x48, 0x89, 0xFA, // 0x0d2 mov rdx,rdi
+    0xE8, 0x47, 0x01, 0x00, 0x00, // 0x0d5 call swap
+    0x4C, 0x89, 0xE9, // 0x0da mov rcx,r13
+    0x48, 0x89, 0xFA, // 0x0dd mov rdx,rdi
+    0x41, 0xFF, 0xD4, // 0x0e0 call r12
+    0x85, 0xC0, // 0x0e3 test eax,eax
+    0x7E, 0x0B, // 0x0e5 jle 0xf2
+    0x4C, 0x89, 0xE9, // 0x0e7 mov rcx,r13
+    0x48, 0x89, 0xFA, // 0x0ea mov rdx,rdi
+    0xE8, 0x2F, 0x01, 0x00, 0x00, // 0x0ed call swap
+    0x49, 0x89, 0xF6, // 0x0f2 mov r14,rsi
+    0x49, 0x89, 0xFF, // 0x0f5 mov r15,rdi
+    0x4D, 0x39, 0xF5, // 0x0f8 part_loop: cmp r13,r14
+    0x76, 0x15, // 0x0fb jbe 0x112
+    0x49, 0x01, 0xDE, // 0x0fd add r14,rbx
+    0x4D, 0x39, 0xEE, // 0x100 cmp r14,r13
+    0x73, 0x0D, // 0x103 jae 0x112
+    0x4C, 0x89, 0xF1, // 0x105 mov rcx,r14
+    0x4C, 0x89, 0xEA, // 0x108 mov rdx,r13
+    0x41, 0xFF, 0xD4, // 0x10b call r12
+    0x85, 0xC0, // 0x10e test eax,eax
+    0x7E, 0xEB, // 0x110 jle 0xfd
+    0x4D, 0x39, 0xF5, // 0x112 cmp r13,r14
+    0x77, 0x15, // 0x115 ja 0x12c
+    0x49, 0x01, 0xDE, // 0x117 add r14,rbx
+    0x49, 0x39, 0xFE, // 0x11a cmp r14,rdi
+    0x77, 0x0D, // 0x11d ja 0x12c
+    0x4C, 0x89, 0xF1, // 0x11f mov rcx,r14
+    0x4C, 0x89, 0xEA, // 0x122 mov rdx,r13
+    0x41, 0xFF, 0xD4, // 0x125 call r12
+    0x85, 0xC0, // 0x128 test eax,eax
+    0x7E, 0xEB, // 0x12a jle 0x117
+    0x49, 0x29, 0xDF, // 0x12c sub r15,rbx
+    0x4D, 0x39, 0xEF, // 0x12f cmp r15,r13
+    0x76, 0x0D, // 0x132 jbe 0x141
+    0x4C, 0x89, 0xF9, // 0x134 mov rcx,r15
+    0x4C, 0x89, 0xEA, // 0x137 mov rdx,r13
+    0x41, 0xFF, 0xD4, // 0x13a call r12
+    0x85, 0xC0, // 0x13d test eax,eax
+    0x7F, 0xEB, // 0x13f jg 0x12c
+    0x4D, 0x39, 0xF7, // 0x141 cmp r15,r14
+    0x72, 0x15, // 0x144 jb part_done
+    0x4C, 0x89, 0xF1, // 0x146 mov rcx,r14
+    0x4C, 0x89, 0xFA, // 0x149 mov rdx,r15
+    0xE8, 0xD0, 0x00, 0x00, 0x00, // 0x14c call swap
+    0x4D, 0x39, 0xFD, // 0x151 cmp r13,r15
+    0x75, 0xA2, // 0x154 jne part_loop
+    0x4D, 0x89, 0xF5, // 0x156 mov r13,r14
+    0xEB, 0x9D, // 0x159 jmp part_loop
+    0x49, 0x01, 0xDF, // 0x15b part_done: add r15,rbx
+    0x4D, 0x39, 0xFD, // 0x15e cmp r13,r15
+    0x73, 0x15, // 0x161 jae 0x178
+    0x49, 0x29, 0xDF, // 0x163 sub r15,rbx
+    0x4D, 0x39, 0xEF, // 0x166 cmp r15,r13
+    0x76, 0x0D, // 0x169 jbe 0x178
+    0x4C, 0x89, 0xF9, // 0x16b mov rcx,r15
+    0x4C, 0x89, 0xEA, // 0x16e mov rdx,r13
+    0x41, 0xFF, 0xD4, // 0x171 call r12
+    0x85, 0xC0, // 0x174 test eax,eax
+    0x74, 0xEB, // 0x176 je 0x163
+    0x4D, 0x39, 0xFD, // 0x178 cmp r13,r15
+    0x72, 0x15, // 0x17b jb 0x192
+    0x49, 0x29, 0xDF, // 0x17d sub r15,rbx
+    0x49, 0x39, 0xF7, // 0x180 cmp r15,rsi
+    0x76, 0x0D, // 0x183 jbe 0x192
+    0x4C, 0x89, 0xF9, // 0x185 mov rcx,r15
+    0x4C, 0x89, 0xEA, // 0x188 mov rdx,r13
+    0x41, 0xFF, 0xD4, // 0x18b call r12
+    0x85, 0xC0, // 0x18e test eax,eax
+    0x74, 0xEB, // 0x190 je 0x17d
+    0x4C, 0x89, 0xF8, // 0x192 mov rax,r15
+    0x48, 0x29, 0xF0, // 0x195 sub rax,rsi
+    0x48, 0x89, 0xF9, // 0x198 mov rcx,rdi
+    0x4C, 0x29, 0xF1, // 0x19b sub rcx,r14
+    0x48, 0x39, 0xC8, // 0x19e cmp rax,rcx
+    0x7C, 0x26, // 0x1a1 jl 0x1c9
+    0x4C, 0x39, 0xFE, // 0x1a3 cmp rsi,r15
+    0x73, 0x14, // 0x1a6 jae 0x1bc
+    0x48, 0x89, 0xE8, // 0x1a8 mov rax,rbp
+    0x48, 0xC1, 0xE0, 0x04, // 0x1ab shl rax,0x4
+    0x48, 0x89, 0x74, 0x04, 0x20, // 0x1af mov [rsp+rax*1+0x20],rsi
+    0x4C, 0x89, 0x7C, 0x04, 0x28, // 0x1b4 mov [rsp+rax*1+0x28],r15
+    0x48, 0xFF, 0xC5, // 0x1b9 inc rbp
+    0x49, 0x39, 0xFE, // 0x1bc cmp r14,rdi
+    0x73, 0x2E, // 0x1bf jae pop
+    0x4C, 0x89, 0xF6, // 0x1c1 mov rsi,r14
+    0xE9, 0x88, 0xFE, 0xFF, 0xFF, // 0x1c4 jmp recurse
+    0x49, 0x39, 0xFE, // 0x1c9 cmp r14,rdi
+    0x73, 0x14, // 0x1cc jae 0x1e2
+    0x48, 0x89, 0xE8, // 0x1ce mov rax,rbp
+    0x48, 0xC1, 0xE0, 0x04, // 0x1d1 shl rax,0x4
+    0x4C, 0x89, 0x74, 0x04, 0x20, // 0x1d5 mov [rsp+rax*1+0x20],r14
+    0x48, 0x89, 0x7C, 0x04, 0x28, // 0x1da mov [rsp+rax*1+0x28],rdi
+    0x48, 0xFF, 0xC5, // 0x1df inc rbp
+    0x4C, 0x39, 0xFE, // 0x1e2 cmp rsi,r15
+    0x73, 0x08, // 0x1e5 jae pop
+    0x4C, 0x89, 0xFF, // 0x1e7 mov rdi,r15
+    0xE9, 0x62, 0xFE, 0xFF, 0xFF, // 0x1ea jmp recurse
+    0x48, 0x85, 0xED, // 0x1ef pop: test rbp,rbp
+    0x74, 0x19, // 0x1f2 je done
+    0x48, 0xFF, 0xCD, // 0x1f4 dec rbp
+    0x48, 0x89, 0xE8, // 0x1f7 mov rax,rbp
+    0x48, 0xC1, 0xE0, 0x04, // 0x1fa shl rax,0x4
+    0x48, 0x8B, 0x74, 0x04, 0x20, // 0x1fe mov rsi,[rsp+rax*1+0x20]
+    0x48, 0x8B, 0x7C, 0x04, 0x28, // 0x203 mov rdi,[rsp+rax*1+0x28]
+    0xE9, 0x44, 0xFE, 0xFF, 0xFF, // 0x208 jmp recurse
+    0x48, 0x81, 0xC4, 0x08, 0x04, 0x00, 0x00, // 0x20d done: add rsp,0x408
+    0x41, 0x5F, // 0x214 pop r15
+    0x41, 0x5E, // 0x216 pop r14
+    0x41, 0x5D, // 0x218 pop r13
+    0x41, 0x5C, // 0x21a pop r12
+    0x5F, // 0x21c pop rdi
+    0x5E, // 0x21d pop rsi
+    0x5D, // 0x21e pop rbp
+    0x5B, // 0x21f pop rbx
+    0xC3, // 0x220 ret
+    0x48, 0x39, 0xD1, // 0x221 swap: cmp rcx,rdx
+    0x74, 0x3D, // 0x224 je 0x263
+    0x49, 0x89, 0xD8, // 0x226 mov r8,rbx
+    0x49, 0x83, 0xF8, 0x08, // 0x229 cmp r8,0x8
+    0x72, 0x1A, // 0x22d jb 0x249
+    0x48, 0x8B, 0x01, // 0x22f mov rax,[rcx]
+    0x4C, 0x8B, 0x0A, // 0x232 mov r9,[rdx]
+    0x4C, 0x89, 0x09, // 0x235 mov [rcx],r9
+    0x48, 0x89, 0x02, // 0x238 mov [rdx],rax
+    0x48, 0x83, 0xC1, 0x08, // 0x23b add rcx,0x8
+    0x48, 0x83, 0xC2, 0x08, // 0x23f add rdx,0x8
+    0x49, 0x83, 0xE8, 0x08, // 0x243 sub r8,0x8
+    0xEB, 0xE0, // 0x247 jmp 0x229
+    0x4D, 0x85, 0xC0, // 0x249 test r8,r8
+    0x74, 0x15, // 0x24c je 0x263
+    0x8A, 0x01, // 0x24e mov al,[rcx]
+    0x44, 0x8A, 0x0A, // 0x250 mov r9b,[rdx]
+    0x44, 0x88, 0x09, // 0x253 mov [rcx],r9b
+    0x88, 0x02, // 0x256 mov [rdx],al
+    0x48, 0xFF, 0xC1, // 0x258 inc rcx
+    0x48, 0xFF, 0xC2, // 0x25b inc rdx
+    0x49, 0xFF, 0xC8, // 0x25e dec r8
+    0xEB, 0xE6, // 0x261 jmp 0x249
+    0xC3, // 0x263 ret
+    // 0x264 UNWIND_INFO: version 1, no handler, a prologue of 19 bytes, 10
+    // slots, no frame register; the codes last operation first.
+    0x01, 0x13, 0x0A, 0x00,
+    0x13, 0x01, 0x81, 0x00, // sub rsp, 0x408: UWOP_ALLOC_LARGE, 0x408 / 8
+    0x0C, 0xF0, // push r15: UWOP_PUSH_NONVOL
+    0x0A, 0xE0, // push r14
+    0x08, 0xD0, // push r13
+    0x06, 0xC0, // push r12
+    0x04, 0x70, // push rdi
+    0x03, 0x60, // push rsi
+    0x02, 0x50, // push rbp
+    0x01, 0x30, // push rbx
+    // 0x27C RUNTIME_FUNCTION: the prologue to the ret, its UNWIND_INFO.
+    0x27, 0x00, 0x00, 0x00, 0x21, 0x02, 0x00, 0x00, 0x64, 0x02, 0x00, 0x00,
+    0xE9, 0x00, 0x00, 0x00, 0x00, // 0x288 slow: jmp the system call
 ];
