@@ -503,6 +503,9 @@ fn read_rasterizer(memory: &mut dyn GuestMemory, at: u32) -> (RasterizerState, V
         front_ccw: le32(&desc, 8) != 0,
         depth_clip: le32(&desc, 24) != 0,
         scissor: le32(&desc, 28) != 0,
+        depth_bias: le32(&desc, 12) as i32,
+        bias_clamp: f32::from_bits(le32(&desc, 16)),
+        slope_bias: f32::from_bits(le32(&desc, 20)),
     };
     (state, desc)
 }

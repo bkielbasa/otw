@@ -161,6 +161,14 @@ fn layout(format: u32) -> Option<Layout> {
     }
 }
 
+/// The step of a depth buffer of `format` that Direct3D's DepthBias
+/// counts: the smallest value above 0 of a UNORM depth, 1/(2^n - 1);
+/// None for a floating-point depth, whose step depends on the depth.
+pub fn depth_bias_unit(format: u32) -> Option<f32> {
+    let l = layout(format)?;
+    (l.kind == Kind::Unorm).then(|| 1.0 / ((1u64 << l.bits[0]) - 1) as f32)
+}
+
 /// Bytes per element (texel or vertex attribute); None for formats OTW
 /// does not know, and for block-compressed ones (see `bc::block_bytes`).
 pub fn size(format: u32) -> Option<u32> {

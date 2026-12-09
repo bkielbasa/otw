@@ -664,3 +664,104 @@ fn an_anisotropic_sampler_keeps_a_squashed_quad_sharp() {
     draw(&mut resources, &pipeline, DrawCall::Vertices(1, 0, 1, 0)).unwrap();
     assert_eq!(pixel_of(&resources, 32, 8, 1), [255, 0, 0, 255], "anisotropic: level 0, red");
 }
+
+/// A quad over the target tilted in depth, 0.2 at the left edge and 0.8
+/// at the right (0.075 a pixel), in `colour`.
+fn tilted_quad(out: &mut Vec<u8>, colour: [f32; 4]) {
+    for (x, y) in [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+        vertex(out, [x, y, if x < 0.0 { 0.2 } else { 0.8 }], colour, [0.0, 0.0]);
+    }
+}
+
+/// The tilted quad drawn into a cleared depth buffer of `format` with
+/// the rasterizer state `rs`: the depth left at pixel (3, 3), whose
+/// centre is at 0.4625.
+fn tilted_depth(format: u32, rs: RasterizerState) -> f32 {
+    let mut v = Vec::new();
+    tilted_quad(&mut v, [1.0; 4]);
+    let (mut resources, mut pipeline) = setup(v, &[0, 1, 2, 0, 2, 3]);
+    let size = format::size(format).unwrap() as usize;
+    let mut depth = Texture::new(format, W, H, 1, 1, 1);
+    for chunk in depth.data[0].chunks_exact_mut(size) {
+        format::write_depth(format, 1.0, chunk);
+    }
+    resources.insert(5, texture(depth));
+    pipeline.depth_stencil = Some(View { resource: 5, format, dimension: 4, ..View::default() });
+    pipeline.rasterizer = rs;
+    draw(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 0, 1, 0)).unwrap();
+    let at = (3 * W as usize + 3) * size;
+    format::read_depth(format, &resources[&5].texture().unwrap().data[0][at..at + size])
+}
+
+#[test]
+fn the_rasterizer_states_depth_bias_follows_the_depth_format() {
+    let rs = RasterizerState::default();
+    let close = |a: f32, b: f32, e: f32| assert!((a - b).abs() <= e, "{a} against {b}");
+    close(tilted_depth(format::D32_FLOAT, rs), 0.4625, 1e-6);
+    // SlopeScaledDepthBias: times the quad's slope, 0.075 a pixel.
+    close(tilted_depth(format::D32_FLOAT, RasterizerState { slope_bias: 1.0, ..rs }), 0.5375, 1e-6);
+    // DepthBiasClamp limits it; a negative clamp only a negative bias.
+    close(tilted_depth(format::D32_FLOAT, RasterizerState { slope_bias: 1.0, bias_clamp: 0.05, ..rs }), 0.5125, 1e-6);
+    close(tilted_depth(format::D32_FLOAT, RasterizerState { slope_bias: 1.0, bias_clamp: -0.05, ..rs }), 0.5375, 1e-6);
+    close(tilted_depth(format::D32_FLOAT, RasterizerState { slope_bias: -1.0, bias_clamp: -0.05, ..rs }), 0.4125, 1e-6);
+    // DepthBias in steps of the format: 1/(2^n - 1) for UNORM depth...
+    close(tilted_depth(format::D16_UNORM, RasterizerState { depth_bias: 100, ..rs }), 0.4625 + 100.0 / 65535.0, 1.0 / 65535.0);
+    close(tilted_depth(format::D24_UNORM_S8_UINT, RasterizerState { depth_bias: 100, ..rs }), 0.4625 + 100.0 / 16_777_215.0, 2.0 / 16_777_215.0);
+    // ...and of a float at the primitive's largest depth (0.8: 2^-24).
+    close(tilted_depth(format::D32_FLOAT, RasterizerState { depth_bias: 1000, ..rs }), 0.4625 + 1000.0 / 16_777_216.0, 1e-7);
+}
+
+#[test]
+fn a_negative_depth_bias_draws_a_surface_again_over_itself() {
+    // Decals and shadow maps: the same quad drawn again, coplanar, fails
+    // the LESS test without a bias and passes with one.
+    let mut v = Vec::new();
+    tilted_quad(&mut v, [1.0, 0.0, 0.0, 1.0]);
+    tilted_quad(&mut v, [0.0, 0.0, 1.0, 1.0]);
+    let (mut resources, mut pipeline) = setup(v, &[0, 1, 2, 0, 2, 3]);
+    draw(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 0, 1, 0)).unwrap();
+    draw(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 4, 1, 0)).unwrap();
+    assert_eq!(pixel(&resources, 3, 3), [255, 0, 0, 255]);
+    pipeline.rasterizer = RasterizerState { depth_bias: -4, ..RasterizerState::default() };
+    draw(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 4, 1, 0)).unwrap();
+    for (x, y) in [(0, 0), (3, 3), (7, 7)] {
+        assert_eq!(pixel(&resources, x, y), [0, 0, 255, 255], "({x}, {y})");
+    }
+}
+
+#[test]
+fn a_biased_depth_stays_in_the_viewports_range() {
+    let mut v = Vec::new();
+    quad(&mut v, 1.0, [1.0; 4]);
+    let (mut resources, mut pipeline) = setup(v, &[0, 1, 2, 0, 2, 3]);
+    pipeline.depth_stencil = Some(View { resource: 7, format: format::D32_FLOAT, dimension: 4, ..View::default() });
+    let mut depth = Texture::new(format::D32_FLOAT, W, H, 1, 1, 1);
+    for chunk in depth.data[0].chunks_exact_mut(4) {
+        format::write_depth(format::D32_FLOAT, 1.0, chunk);
+    }
+    resources.insert(7, texture(depth));
+    // Depth 0..0.5: the quad at 0.5, pushed further by its bias.
+    pipeline.viewports = vec![[0.0, 0.0, W as f32, H as f32, 0.0, 0.5]];
+    pipeline.rasterizer = RasterizerState { depth_bias: 1_000_000, ..RasterizerState::default() };
+    draw(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 0, 1, 0)).unwrap();
+    assert_eq!(format::read_depth(format::D32_FLOAT, &resources[&7].texture().unwrap().data[0][0..4]), 0.5);
+}
+
+#[test]
+fn lines_and_points_take_the_constant_bias_only() {
+    let mut setup = Setup::new(Convention::Direct3D, 8, 8);
+    let rs = RasterizerState { depth_bias: 1000, slope_bias: 5.0, ..RasterizerState::default() };
+    set_depth_bias(&mut setup, &rs, Some(format::D24_UNORM_S8_UINT));
+    let a = Vertex::new([-1.0, 0.0, 0.2, 1.0], vec![]);
+    let b = Vertex::new([1.0, 0.0, 0.8, 1.0], vec![]);
+    assert!((flat_bias(&setup, &[&a, &b]) - 1000.0 / 16_777_215.0).abs() < 1e-9);
+    // No bias set: none, and nothing set in the setup.
+    let mut plain = Setup::new(Convention::Direct3D, 8, 8);
+    set_depth_bias(&mut plain, &RasterizerState::default(), Some(format::D32_FLOAT));
+    assert_eq!(plain, Setup::new(Convention::Direct3D, 8, 8));
+    assert_eq!(flat_bias(&plain, &[&a]), 0.0);
+    // A float depth buffer: steps of the largest depth's float.
+    set_depth_bias(&mut plain, &rs, Some(format::D32_FLOAT));
+    assert!(plain.float_bias);
+    assert_eq!(flat_bias(&plain, &[&a, &b]), 1000.0 / 16_777_216.0);
+}

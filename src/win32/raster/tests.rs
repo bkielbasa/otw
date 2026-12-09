@@ -337,3 +337,55 @@ fn gather_returns_a_bilinear_samples_four_texels_counterclockwise_from_the_botto
     let texels = gather_2d(&s, 4, 4, 1.0, 1.0, &fetch).map(|t| t[0]);
     assert_eq!(texels, [33.0, 30.0, 30.0, 33.0]);
 }
+
+/// Each fragment's (x, y, depth) of a triangle tilted in depth: 0.2 at
+/// the left of an 8x8 target, 0.8 at the right (0.075 a pixel).
+fn tilted_depths(setup: &Setup) -> Vec<(i32, i32, f32)> {
+    let corner = |x: f32, y: f32| Vertex::new([x, y, if x < 0.0 { 0.2 } else { 0.8 }, 1.0], vec![]);
+    let t = [corner(-1.0, 1.0), corner(1.0, 1.0), corner(-1.0, -1.0)];
+    let mut out = Vec::new();
+    triangle(setup, [&t[0], &t[1], &t[2]], 0, &mut |f| out.push((f.x, f.y, f.z)));
+    out
+}
+
+#[test]
+fn a_slope_scaled_bias_moves_a_tilted_triangle_by_its_slope() {
+    let plain = Setup::new(Convention::Direct3D, 8, 8);
+    let before = tilted_depths(&plain);
+    assert!(!before.is_empty());
+    let shifted = |setup: &Setup| tilted_depths(setup).iter().zip(&before).map(|(a, b)| a.2 - b.2).collect::<Vec<f32>>();
+    // Twice the slope.
+    let sloped = Setup { slope_bias: 2.0, ..plain.clone() };
+    assert!(shifted(&sloped).iter().all(|d| (d - 0.15).abs() < 1e-5), "{:?}", shifted(&sloped));
+    // A constant bias on top, then clamped either way.
+    let both = Setup { depth_bias: 0.01, ..sloped.clone() };
+    assert!(shifted(&both).iter().all(|d| (d - 0.16).abs() < 1e-5));
+    let clamped = Setup { bias_clamp: 0.1, ..both.clone() };
+    assert!(shifted(&clamped).iter().all(|d| (d - 0.1).abs() < 1e-5));
+    let below = Setup { slope_bias: -2.0, bias_clamp: -0.05, ..plain.clone() };
+    assert!(shifted(&below).iter().all(|d| (d + 0.05).abs() < 1e-5));
+    // A negative clamp leaves a positive bias alone.
+    let other_way = Setup { bias_clamp: -0.05, ..both };
+    assert!(shifted(&other_way).iter().all(|d| (d - 0.16).abs() < 1e-5));
+    // The same pixels, only deeper.
+    assert_eq!(tilted_depths(&sloped).iter().map(|f| (f.0, f.1)).collect::<Vec<_>>(), before.iter().map(|f| (f.0, f.1)).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_float_depth_bias_counts_steps_of_the_largest_depth() {
+    // 2^(e - 23) for the exponent e of the largest depth.
+    assert_eq!(float_step(1.0), 2f32.powi(-23));
+    assert_eq!(float_step(0.8), 2f32.powi(-24));
+    assert_eq!(float_step(0.5), 2f32.powi(-24));
+    assert_eq!(float_step(0.4999), 2f32.powi(-25));
+    assert_eq!(float_step(2f32.powi(-120)), 2f32.powi(-143));
+    assert_eq!(float_step(0.0), f32::from_bits(1));
+    let setup = Setup { depth_bias: 1000.0, float_bias: true, ..Setup::new(Convention::Direct3D, 8, 8) };
+    assert_eq!(depth_offset(&setup, 0.8, 0.0), 1000.0 * 2f32.powi(-24));
+    assert_eq!(depth_offset(&setup, 0.3, 0.0), 1000.0 * 2f32.powi(-25));
+    // The tilted triangle's largest depth is 0.8: all of it moves by
+    // the same 1000 steps of 2^-24.
+    let before = tilted_depths(&Setup::new(Convention::Direct3D, 8, 8));
+    let after = tilted_depths(&setup);
+    assert!(after.iter().zip(&before).all(|(a, b)| (a.2 - b.2 - 1000.0 * 2f32.powi(-24)).abs() < 3e-7));
+}

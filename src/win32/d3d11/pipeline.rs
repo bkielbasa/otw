@@ -229,11 +229,16 @@ pub struct RasterizerState {
     pub front_ccw: bool,
     pub scissor: bool,
     pub depth_clip: bool,
+    /// DepthBias (steps of the depth buffer), SlopeScaledDepthBias and
+    /// DepthBiasClamp.
+    pub depth_bias: i32,
+    pub slope_bias: f32,
+    pub bias_clamp: f32,
 }
 
 impl Default for RasterizerState {
     fn default() -> Self {
-        Self { wireframe: false, cull: 3, front_ccw: false, scissor: false, depth_clip: true }
+        Self { wireframe: false, cull: 3, front_ccw: false, scissor: false, depth_clip: true, depth_bias: 0, slope_bias: 0.0, bias_clamp: 0.0 }
     }
 }
 
@@ -1020,6 +1025,40 @@ fn gs_inputs(primitive: u32, topology: u32, list: &[u32]) -> Vec<Vec<usize>> {
     }
 }
 
+/// The rasterizer state's depth bias in `setup` (Direct3D 11's
+/// functional spec, "Depth Bias"): DepthBias in steps of the depth
+/// buffer (`depth_format`; 24-bit UNORM steps without one), the slope's
+/// share, and the clamp.
+pub fn set_depth_bias(setup: &mut Setup, rs: &RasterizerState, depth_format: Option<u32>) {
+    if rs.depth_bias == 0 && rs.slope_bias == 0.0 {
+        return;
+    }
+    let unit = match depth_format {
+        Some(format) => format::depth_bias_unit(format),
+        None => Some(1.0 / 16_777_215.0),
+    };
+    setup.float_bias = unit.is_none();
+    setup.depth_bias = rs.depth_bias as f32 * unit.unwrap_or(1.0);
+    setup.slope_bias = rs.slope_bias;
+    setup.bias_clamp = rs.bias_clamp;
+}
+
+/// A line's or point's depth bias: the constant part only.
+fn flat_bias(setup: &Setup, vertices: &[&Vertex]) -> f32 {
+    if setup.depth_bias == 0.0 {
+        return 0.0;
+    }
+    let largest = vertices.iter().fold(0.0f32, |m, v| m.max(raster::window_depth(setup, v.position).abs()));
+    raster::depth_offset(setup, largest, 0.0)
+}
+
+/// The viewport's depth range, low to high: where a fragment's depth is
+/// clamped before the depth test.
+fn depth_range(vp: &Viewport) -> (f32, f32) {
+    let (a, b) = (vp.min_depth.clamp(0.0, 1.0), vp.max_depth.clamp(0.0, 1.0));
+    (a.min(b), a.max(b))
+}
+
 /// A primitive for the rasterizer.
 enum Primitive {
     Triangle([Vertex; 3]),
@@ -1555,6 +1594,7 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
         };
         setup.front_ccw = rs.front_ccw;
         setup.wireframe = rs.wireframe;
+        set_depth_bias(&mut setup, rs, depth.as_ref().map(|d| d.format));
         setup.flat = flat.clone();
         setup.linear = linear.clone();
 
@@ -1576,6 +1616,7 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
         let read_only_depth = depth.as_ref().is_some_and(|d| d.view.flags & 1 != 0);
 
         // The depth and stencil tests for a fragment; Some(depth) to write.
+        let depth_range = depth_range(&setup.viewport);
         let test = |depth: &mut Option<Target>, x: i32, y: i32, z: f32, front: bool, write: bool| -> bool {
             let Some(target) = depth.as_mut() else { return true };
             let format = target.format;
@@ -1584,7 +1625,10 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
             let mut passed = true;
             let stored_stencil = format::read_stencil(format, texel);
             let stencil_passed = !ds_state.stencil || comparison(ops.func).test((reference & ds_state.read_mask) as f32, (stored_stencil & ds_state.read_mask) as f32);
-            let depth_passed = !ds_state.depth || comparison(ds_state.depth_func).test(z.clamp(0.0, 1.0), format::read_depth(format, texel));
+            // The depth clamped to the viewport's range (a bias may
+            // have moved it out).
+            let z = z.clamp(depth_range.0, depth_range.1);
+            let depth_passed = !ds_state.depth || comparison(ds_state.depth_func).test(z, format::read_depth(format, texel));
             if ds_state.stencil && write {
                 let op = if !stencil_passed { ops.fail } else if !depth_passed { ops.depth_fail } else { ops.pass };
                 let new = stencil_op(op, stored_stencil, reference);
@@ -1595,7 +1639,7 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
                 passed = false;
             }
             if passed && write && ds_state.depth && ds_state.depth_write && !read_only_depth {
-                format::write_depth(format, z.clamp(0.0, 1.0), texel);
+                format::write_depth(format, z, texel);
             }
             passed
         };
@@ -1733,8 +1777,16 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
                         let plane = Plane::new(&setup.viewport, corners);
                         raster::triangle(&setup, corners, 0, &mut |f| shade(f, id, plane.as_ref(), &mut targets, &mut depth));
                     }
-                    Primitive::Line(l) => raster::line(&setup, &l[0], &l[1], 0, &mut |f| shade(f, id, None, &mut targets, &mut depth)),
-                    Primitive::Point(p) => raster::point(&setup, p, 1.0, &mut |f| shade(f, id, None, &mut targets, &mut depth)),
+                    // A line's or point's bias has no slope: the same
+                    // offset for all its fragments.
+                    Primitive::Line(l) => {
+                        let bias = flat_bias(&setup, &[&l[0], &l[1]]);
+                        raster::line(&setup, &l[0], &l[1], 0, &mut |f| shade(&raster::Fragment { z: f.z + bias, ..*f }, id, None, &mut targets, &mut depth))
+                    }
+                    Primitive::Point(p) => {
+                        let bias = flat_bias(&setup, &[p]);
+                        raster::point(&setup, p, 1.0, &mut |f| shade(&raster::Fragment { z: f.z + bias, ..*f }, id, None, &mut targets, &mut depth))
+                    }
                 }
             }
             if let Some(e) = error.borrow_mut().take() {

@@ -99,6 +99,13 @@ pub struct Setup {
     /// offset: units times the depth's resolution, and the factor).
     pub depth_bias: f32,
     pub slope_bias: f32,
+    /// Direct3D's bias for a floating-point depth buffer: `depth_bias`
+    /// counts steps of the float at the primitive's largest depth,
+    /// 2^(exponent - 23), rather than being a depth itself.
+    pub float_bias: bool,
+    /// Direct3D's DepthBiasClamp: the bias no more than it when it is
+    /// above 0, no less when below; 0 leaves the bias as it is.
+    pub bias_clamp: f32,
 }
 
 impl Setup {
@@ -116,6 +123,8 @@ impl Setup {
             samples: 1,
             depth_bias: 0.0,
             slope_bias: 0.0,
+            float_bias: false,
+            bias_clamp: 0.0,
         }
     }
 }
@@ -196,6 +205,11 @@ fn to_screen(setup: &Setup, p: [f32; 4]) -> Screen {
 /// Where a clip-space position lands: x and y in pixels from the top
 /// left, as triangles are rasterized; None outside the clip volume
 /// (a triangle with such a corner is clipped first).
+/// The window depth of a clip-space position (after the depth range).
+pub fn window_depth(setup: &Setup, p: [f32; 4]) -> f32 {
+    to_screen(setup, p).z
+}
+
 pub fn on_screen(setup: &Setup, p: [f32; 4]) -> Option<(f32, f32)> {
     if !plane_distances(setup.convention, &p).iter().all(|&d| d >= 0.0) {
         return None;
@@ -449,9 +463,9 @@ fn raster_triangle(setup: &Setup, s: [Screen; 3], values: [&[f32]; 3], flat_valu
 #[cold]
 #[inline(never)]
 fn offset_screen(setup: &Setup, s: &mut [Screen]) {
-    let mut bias = setup.depth_bias;
+    let mut slope = 0.0;
     if setup.slope_bias != 0.0 {
-        let slope = (2..s.len())
+        slope = (2..s.len())
             .find_map(|i| {
                 let (ax, ay, az) = (s[i - 1].x - s[0].x, s[i - 1].y - s[0].y, s[i - 1].z - s[0].z);
                 let (bx, by, bz) = (s[i].x - s[0].x, s[i].y - s[0].y, s[i].z - s[0].z);
@@ -459,10 +473,45 @@ fn offset_screen(setup: &Setup, s: &mut [Screen]) {
                 (area.abs() > 1e-6).then(|| ((az * by - bz * ay) / area).abs().max(((bz * ax - az * bx) / area).abs()))
             })
             .unwrap_or(0.0);
-        bias += setup.slope_bias * slope;
     }
+    let largest = s.iter().fold(0.0f32, |m, c| m.max(c.z.abs()));
+    let bias = depth_offset(setup, largest, slope);
     for corner in s.iter_mut() {
         corner.z += bias;
+    }
+}
+
+/// The depth offset of a primitive whose largest window depth is
+/// `largest`, its depth slope `slope` (0 for a line or point): the
+/// constant bias (for a floating-point depth buffer in steps of the
+/// largest depth's float), plus the slope's share, then clamped
+/// (Direct3D 11's functional spec, "Depth Bias").
+pub fn depth_offset(setup: &Setup, largest: f32, slope: f32) -> f32 {
+    let constant = if setup.float_bias {
+        setup.depth_bias * float_step(largest)
+    } else {
+        setup.depth_bias
+    };
+    let bias = constant + setup.slope_bias * slope;
+    if setup.bias_clamp > 0.0 {
+        bias.min(setup.bias_clamp)
+    } else if setup.bias_clamp < 0.0 {
+        bias.max(setup.bias_clamp)
+    } else {
+        bias
+    }
+}
+
+/// 2^(e - 23) for the exponent e of `z` (a step of its last mantissa
+/// bit; a zero or denormal as the smallest normal exponent).
+pub fn float_step(z: f32) -> f32 {
+    // The biased exponent less 23: 2^(e - 127 - 23), a normal float down
+    // to 2^-126, a denormal below.
+    let power = ((z.to_bits() >> 23) & 0xFF).max(1) as i32 - 23;
+    if power >= 1 {
+        f32::from_bits((power as u32) << 23)
+    } else {
+        f32::from_bits(1 << (power + 22))
     }
 }
 
