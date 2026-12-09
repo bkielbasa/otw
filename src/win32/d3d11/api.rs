@@ -888,6 +888,14 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                     release(ctx, va);
                 }
             }
+            // A swap chain holds its back buffer and its device.
+            Object::SwapChain(chain) => {
+                let (buffer, device) = (chain.buffer, chain.device);
+                state.objects.remove(&this);
+                drop(shared);
+                release(ctx, buffer);
+                release(ctx, device);
+            }
             _ => {
                 state.objects.remove(&this);
             }
@@ -2732,6 +2740,8 @@ fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32
     let (cw, ch) = client_size(ctx, hwnd);
     let (width, height) = (if width == 0 { cw } else { width }, if height == 0 { ch } else { height });
     let buffer = making(ctx, device_of(ctx, device), || back_buffer(ctx, memory, width, height, format));
+    // The chain's reference on its device, given back with the chain.
+    add_ref(ctx, device);
     let chain = SwapChain { device, hwnd, buffer, width, height, format, count, presents: 0, alpha: 0 };
     let va = new_object(ctx, memory, Object::SwapChain(chain));
     put_ptr(memory, out, va);
@@ -3601,5 +3611,54 @@ mod tests {
             t += u64::from(vblank_wait(t));
             assert_eq!(t % 16, 0);
         }
+    }
+
+    fn chain_call(ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]) -> u64 {
+        call(ctx, m, &format!("{}{name}", com::prefix(Kind::SwapChain)), args).unwrap().wide.unwrap()
+    }
+
+    #[test]
+    fn a_released_swap_chain_lets_go_of_its_back_buffer_and_device() {
+        // #246: the chain's own reference on its back buffer was never
+        // given back, so every back buffer of a chain stayed for good.
+        let (ctx, mut m) = x64();
+        let (device, _) = create_device(&ctx, &mut m, 0);
+        assert_eq!(create_swap_chain(&ctx, &mut m, device, (64, 32, format::B8G8R8A8_UNORM, 1, 0), 0x8300), S_OK);
+        let chain = get_ptr(&mut m, 0x8300);
+        // The chain holds its device.
+        assert_eq!(refs_of(&ctx, device), Some(2));
+        let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D11TEXTURE2D));
+        assert_eq!(chain_call(&ctx, &mut m, "GetBuffer", &[u64::from(chain), 0, 0x9000, 0x9100]), S_OK);
+        let buffer = get_ptr(&mut m, 0x9100);
+        let id = resource_id(&ctx, buffer).expect("the back buffer is a resource");
+        let hr = call(&ctx, &mut m, "D3D_Device_CreateRenderTargetView", &[u64::from(device), u64::from(buffer), 0, 0x9200]).unwrap().wide.unwrap();
+        assert_eq!(hr, S_OK);
+        let view = get_ptr(&mut m, 0x9200);
+        // The chain's, GetBuffer's and the view's.
+        assert_eq!(refs_of(&ctx, buffer), Some(3));
+        assert_eq!(chain_call(&ctx, &mut m, "Release", &[u64::from(chain)]), 0);
+        assert_eq!(refs_of(&ctx, chain), None);
+        assert_eq!(refs_of(&ctx, buffer), Some(2));
+        assert_eq!(refs_of(&ctx, device), Some(1));
+        // The program's references go: the texture and its pixels too.
+        assert_eq!(value_of(&ctx, &mut m, buffer, "Release"), 1);
+        assert!(ctx.shared.borrow().d3d11.resources.contains_key(&id));
+        assert_eq!(value_of(&ctx, &mut m, view, "Release"), 0);
+        assert_eq!(refs_of(&ctx, buffer), None);
+        assert!(!ctx.shared.borrow().d3d11.resources.contains_key(&id));
+    }
+
+    #[test]
+    fn a_swap_chain_released_first_frees_its_back_buffer_at_once() {
+        let (ctx, mut m) = x64();
+        let (device, _) = create_device(&ctx, &mut m, 0);
+        assert_eq!(create_swap_chain(&ctx, &mut m, device, (16, 16, format::B8G8R8A8_UNORM, 2, 0), 0x8300), S_OK);
+        let chain = get_ptr(&mut m, 0x8300);
+        let Some(Object::SwapChain(c)) = object(&ctx, chain) else { panic!("a swap chain") };
+        let id = resource_id(&ctx, c.buffer).unwrap();
+        assert_eq!(chain_call(&ctx, &mut m, "Release", &[u64::from(chain)]), 0);
+        assert_eq!(refs_of(&ctx, c.buffer), None);
+        assert!(!ctx.shared.borrow().d3d11.resources.contains_key(&id));
+        assert_eq!(refs_of(&ctx, device), Some(1));
     }
 }
