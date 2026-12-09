@@ -428,6 +428,13 @@ fn stack_query<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, page: 
 /// The region of a stack [limit, base) that `page` is in (see
 /// `stack_query`).
 fn stack_region(limit: u32, base: u32, page: u32) -> [u32; 7] {
+    // A region ends on a page boundary. A 64-bit process's first thread
+    // has its first RSP, not page-aligned, as StackBase (0x1fff00): the
+    // region of its top page ended there, and the next query, at that
+    // end, was in the same page and got the same answer. Firefox, walking
+    // regions from base + size to find room near a module, went round
+    // that page for good, before its first output (#231).
+    let base = base.checked_next_multiple_of(PAGE).unwrap_or(base & !(PAGE - 1));
     let guard = limit + STACK_RESERVED;
     if guard + 2 * PAGE > base {
         // Too small to have the parts: committed whole.
@@ -1157,6 +1164,79 @@ mod tests {
         assert!([reserved, guard, committed].iter().all(|r| r[1] == limit));
         // A stack too small for the parts is committed whole.
         assert_eq!(stack_region(limit, limit + 0x8000, limit)[4], MEM_COMMIT);
+    }
+
+    #[test]
+    fn a_stack_whose_base_is_not_page_aligned_ends_its_regions_on_a_page() {
+        // #231: the 64-bit first thread's StackBase is its first RSP,
+        // 0x1fff00. Its top page's region ended at 0x1fff00, inside that
+        // page: a walk from base + size to base + size asked for 0x1fff00
+        // again and again (Firefox's search for room near a module).
+        let (limit, base) = (0x1_0000, 0x1f_ff00);
+        let top = stack_region(limit, base, 0x1f_f000);
+        assert_eq!((top[0], top[3]), (0x1f_f000, PAGE));
+        assert_eq!(top[0] + top[3], 0x20_0000, "the region ends on a page boundary");
+        // Walking the stack's regions from its bottom ends past its base.
+        let mut at = limit;
+        let mut steps = 0;
+        while at < base {
+            let region = stack_region(limit, base, at & !(PAGE - 1));
+            assert!(region[0] + region[3] > at, "no progress at {at:#x}: {region:x?}");
+            assert_eq!((region[0] + region[3]) % PAGE, 0);
+            at = region[0] + region[3];
+            steps += 1;
+            assert!(steps < 8);
+        }
+    }
+
+    #[test]
+    fn a_walk_of_the_regions_always_goes_on() {
+        // What Firefox does to find a free region (MMPolicy's FindRegion):
+        // from any address, the next is BaseAddress + RegionSize. With the
+        // 64-bit first thread's stack (StackBase its first RSP, 0x1fff00)
+        // as the only thing described, every walk must leave each page.
+        struct Tib64;
+        const TEB: u32 = 0x7000;
+        impl GuestMemory for Tib64 {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                let value: u32 = match va {
+                    v if v == TEB + 8 => 0x1f_ff00,
+                    v if v == TEB + 16 => 0x1_0000,
+                    _ => 0,
+                };
+                Some(value.to_le_bytes().iter().copied().cycle().take(len).collect())
+            }
+            fn write_bytes(&mut self, _: u32, _: &[u8]) -> Option<()> {
+                Some(())
+            }
+            fn write_u32(&mut self, _: u32, _: u32) -> Option<()> {
+                Some(())
+            }
+            fn ptr_size(&self) -> u32 {
+                8
+            }
+            fn current_tib(&self) -> u32 {
+                TEB
+            }
+            fn mapped(&mut self) -> Vec<(u64, u64)> {
+                // The stack's mapping, up to its page-aligned end.
+                vec![(0x1_0000, 0x1F_FFFF)]
+            }
+        }
+        let ctx = ApiContext::default();
+        let mut memory = Tib64;
+        for start in [0x1_0000, 0x1f_ef00, 0x1f_f000, 0x1f_ff00, 0x1f_ffff] {
+            let mut at = start;
+            for _ in 0..16 {
+                if at >= 0x20_0000 {
+                    break;
+                }
+                let region = query(&ctx, &mut memory, at);
+                assert!(region[0] + region[3] > at, "stuck at {at:#x}: {region:x?}");
+                at = region[0] + region[3];
+            }
+            assert!(at >= 0x20_0000, "a walk from {start:#x} left the stack");
+        }
     }
 
     #[test]
