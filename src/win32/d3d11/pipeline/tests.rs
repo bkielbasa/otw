@@ -44,7 +44,7 @@ fn setup(vertices: Vec<u8>, indices: &[u16]) -> (HashMap<u32, Resource>, Pipelin
     let element = |name: &str, format, offset| InputElement { name: name.into(), index: 0, format, slot: 0, offset, per_instance: false, step_rate: 0 };
     let mut pipeline = Pipeline {
         topology: 4,
-        layout: Some(Rc::new(vec![
+        layout: Some(Arc::new(vec![
             element("POSITION", format::R32G32B32_FLOAT, 0),
             element("COLOR", format::R32G32B32A32_FLOAT, 12),
             element("TEXCOORD", format::R32G32_FLOAT, 28),
@@ -57,9 +57,9 @@ fn setup(vertices: Vec<u8>, indices: &[u16]) -> (HashMap<u32, Resource>, Pipelin
         ..Pipeline::default()
     };
     pipeline.vertex_buffers[0] = Some(VertexBuffer { resource: 1, stride: 36, offset: 0 });
-    pipeline.vs.shader = Some(Rc::new(Shader::parse(VS).expect("vertex shader")));
+    pipeline.vs.shader = Some(Arc::new(Shader::parse(VS).expect("vertex shader")));
     pipeline.vs.constants[0] = Some(ConstantBuffer { resource: 2, first: 0 });
-    pipeline.ps.shader = Some(Rc::new(Shader::parse(PS).expect("pixel shader")));
+    pipeline.ps.shader = Some(Arc::new(Shader::parse(PS).expect("pixel shader")));
     pipeline.ps.resources = vec![Some(View { resource: 3, format: format::R8G8B8A8_UNORM, dimension: 4, mips: 1, slices: 1, ..View::default() })];
     pipeline.ps.samplers[0] = Some(Sampler { filter: 0, ..Sampler::default() });
     (resources, pipeline)
@@ -151,7 +151,7 @@ fn dual_source_blending_reads_the_second_output() {
     let mut v = Vec::new();
     quad(&mut v, 0.5, [0.0, 0.0, 0.0, 1.0]);
     let (mut resources, mut pipeline) = setup(v, &[0, 1, 2, 0, 2, 3]);
-    pipeline.ps.shader = Some(Rc::new(Shader::parse(&ps).expect("pixel shader")));
+    pipeline.ps.shader = Some(Arc::new(Shader::parse(&ps).expect("pixel shader")));
     // Target 1 is bound too: the second output must not be written to it.
     resources.insert(7, texture(Texture::new(format::R8G8B8A8_UNORM, W, H, 1, 1, 1)));
     pipeline.render_targets[1] = Some(View { resource: 7, format: format::R8G8B8A8_UNORM, dimension: 4, ..View::default() });
@@ -303,7 +303,7 @@ fn gs_setup(size: u32, points: &[[f32; 4]]) -> (HashMap<u32, Resource>, Pipeline
     let element = |name: &str, offset| InputElement { name: name.into(), index: 0, format: format::R32G32_FLOAT, slot: 0, offset, per_instance: false, step_rate: 0 };
     let mut pipeline = Pipeline {
         topology: 1,
-        layout: Some(Rc::new(vec![element("POSITION", 0), element("SIZE", 8)])),
+        layout: Some(Arc::new(vec![element("POSITION", 0), element("SIZE", 8)])),
         render_targets: [Some(View { resource: 4, format: format::R8G8B8A8_UNORM, dimension: 4, ..View::default() }), None, None, None, None, None, None, None],
         viewports: vec![[0.0, 0.0, size as f32, size as f32, 0.0, 1.0]],
         blend_factor: [1.0; 4],
@@ -311,9 +311,9 @@ fn gs_setup(size: u32, points: &[[f32; 4]]) -> (HashMap<u32, Resource>, Pipeline
     };
     pipeline.rasterizer.cull = 1;
     pipeline.vertex_buffers[0] = Some(VertexBuffer { resource: 1, stride: 16, offset: 0 });
-    pipeline.vs.shader = Some(Rc::new(Shader::parse(VS_POINT).unwrap()));
-    pipeline.gs.shader = Some(Rc::new(Shader::parse(GS_QUAD).unwrap()));
-    pipeline.ps.shader = Some(Rc::new(Shader::parse(PS_MIP).unwrap()));
+    pipeline.vs.shader = Some(Arc::new(Shader::parse(VS_POINT).unwrap()));
+    pipeline.gs.shader = Some(Arc::new(Shader::parse(GS_QUAD).unwrap()));
+    pipeline.ps.shader = Some(Arc::new(Shader::parse(PS_MIP).unwrap()));
     pipeline.ps.resources = vec![Some(View { resource: 3, format: bc::BC1_UNORM, dimension: 4, mips: u32::MAX, slices: 1, ..View::default() })];
     pipeline.ps.samplers[0] = Some(sampler(0));
     (resources, pipeline)
@@ -388,7 +388,7 @@ fn derivatives_in_a_pixel_shader_are_the_change_per_pixel() {
     let (mut resources, mut pipeline) = gs_setup(32, &[point(32, 8.0, 8.0, 16.0)]);
     resources.insert(4, texture(Texture::new(format::R32G32B32A32_FLOAT, 32, 32, 1, 1, 1)));
     pipeline.render_targets[0] = Some(View { resource: 4, format: format::R32G32B32A32_FLOAT, dimension: 4, ..View::default() });
-    pipeline.ps.shader = Some(Rc::new(Shader::parse(PS_DERIV).unwrap()));
+    pipeline.ps.shader = Some(Arc::new(Shader::parse(PS_DERIV).unwrap()));
     draw(&mut resources, &pipeline, DrawCall::Vertices(1, 0, 1, 0)).unwrap();
     let t = resources[&4].texture().unwrap();
     let at = |x: usize, y: usize| -> [f32; 4] { format::read_f32(format::R32G32B32A32_FLOAT, &t.data[0][(y * 32 + x) * 16..(y * 32 + x) * 16 + 16]) };
@@ -472,7 +472,7 @@ fn cs_setup() -> (HashMap<u32, Resource>, Pipeline) {
     resources.insert(11, Resource::new_buffer(vec![0; 8], 0, 4));
     resources.insert(12, buffer([20u32, 8, 0, 0].iter().flat_map(|v| v.to_le_bytes()).collect()));
     let mut pipeline = Pipeline::default();
-    pipeline.cs.shader = Some(Rc::new(Shader::parse(CS_IMAGE).unwrap()));
+    pipeline.cs.shader = Some(Arc::new(Shader::parse(CS_IMAGE).unwrap()));
     pipeline.cs.constants[0] = Some(ConstantBuffer { resource: 12, first: 0 });
     pipeline.cs_uavs = vec![
         Some(View { resource: 10, format: format::R8G8B8A8_UNORM, dimension: 4, slices: 1, ..View::default() }),
@@ -538,7 +538,7 @@ fn so_setup(points: &[[f32; 6]], sizes: [usize; 2]) -> (HashMap<u32, Resource>, 
     let element = |name: &str, format, offset| InputElement { name: name.into(), index: 0, format, slot: 0, offset, per_instance: false, step_rate: 0 };
     let mut pipeline = Pipeline {
         topology: 1,
-        layout: Some(Rc::new(vec![element("POSITION", format::R32G32_FLOAT, 0), element("COLOR", format::R32G32B32A32_FLOAT, 8)])),
+        layout: Some(Arc::new(vec![element("POSITION", format::R32G32_FLOAT, 0), element("COLOR", format::R32G32B32A32_FLOAT, 8)])),
         render_targets: [Some(View { resource: 4, format: format::R8G8B8A8_UNORM, dimension: 4, ..View::default() }), None, None, None, None, None, None, None],
         viewports: vec![[0.0, 0.0, 16.0, 16.0, 0.0, 1.0]],
         blend_factor: [1.0; 4],
@@ -546,15 +546,15 @@ fn so_setup(points: &[[f32; 6]], sizes: [usize; 2]) -> (HashMap<u32, Resource>, 
         ..Pipeline::default()
     };
     let entry = |stream, name: &str, count, slot| SoEntry { stream, name: Some(name.into()), index: 0, start: 0, count, slot };
-    pipeline.stream_output = Some(Rc::new(StreamOutput {
+    pipeline.stream_output = Some(Arc::new(StreamOutput {
         entries: vec![entry(0, "SV_Position", 4, 0), entry(0, "COLOR", 4, 0), entry(1, "DATA", 4, 1)],
         strides: [32, 16, 0, 0],
         rasterized: u32::MAX,
     }));
     pipeline.vertex_buffers[0] = Some(VertexBuffer { resource: 1, stride: 24, offset: 0 });
-    pipeline.vs.shader = Some(Rc::new(Shader::parse(VS_COLOUR).unwrap()));
-    pipeline.gs.shader = Some(Rc::new(Shader::parse(GS_STREAMS).unwrap()));
-    pipeline.ps.shader = Some(Rc::new(Shader::parse(PS_COLOUR).unwrap()));
+    pipeline.vs.shader = Some(Arc::new(Shader::parse(VS_COLOUR).unwrap()));
+    pipeline.gs.shader = Some(Arc::new(Shader::parse(GS_STREAMS).unwrap()));
+    pipeline.ps.shader = Some(Arc::new(Shader::parse(PS_COLOUR).unwrap()));
     (resources, pipeline)
 }
 
@@ -603,9 +603,9 @@ fn what_stream_output_wrote_draws_again() {
     let element = |name: &str, offset| InputElement { name: name.into(), index: 0, format: format::R32G32B32A32_FLOAT, slot: 0, offset, per_instance: false, step_rate: 0 };
     let mut second = pipeline.clone();
     second.topology = 4;
-    second.layout = Some(Rc::new(vec![element("POSITION", 0), element("COLOR", 16)]));
+    second.layout = Some(Arc::new(vec![element("POSITION", 0), element("COLOR", 16)]));
     second.vertex_buffers[0] = Some(VertexBuffer { resource: 20, stride: 32, offset: 0 });
-    second.vs.shader = Some(Rc::new(Shader::parse(VS_CLIP).unwrap()));
+    second.vs.shader = Some(Arc::new(Shader::parse(VS_CLIP).unwrap()));
     second.gs.shader = None;
     second.stream_output = None;
     second.so_targets = [None; 4];
@@ -623,7 +623,7 @@ fn stream_output_without_a_geometry_shader_writes_the_vertex_shaders_outputs() {
     let (mut resources, mut pipeline) = so_setup(&points, [24, 16]);
     pipeline.gs.shader = None;
     let entry = |name: &str, count| SoEntry { stream: 0, name: Some(name.into()), index: 0, start: 0, count, slot: 0 };
-    pipeline.stream_output = Some(Rc::new(StreamOutput { entries: vec![entry("POSITION", 2), entry("COLOR", 4)], strides: [0; 4], rasterized: u32::MAX }));
+    pipeline.stream_output = Some(Arc::new(StreamOutput { entries: vec![entry("POSITION", 2), entry("COLOR", 4)], strides: [0; 4], rasterized: u32::MAX }));
     draw(&mut resources, &pipeline, DrawCall::Vertices(1, 0, 1, 0)).unwrap();
     assert_eq!(resources[&20].filled, 24);
     assert_eq!(read_floats(&resources, 20), [0.25, 0.75, 1.0, 0.5, 0.0, 1.0]);
@@ -639,8 +639,8 @@ fn ts_setup(points: &[[f32; 6]]) -> (HashMap<u32, Resource>, Pipeline) {
     pipeline.so_targets = [None; 4];
     pipeline.stream_output = None;
     pipeline.gs.shader = None;
-    pipeline.hs.shader = Some(Rc::new(Shader::parse(HS_QUAD).unwrap()));
-    pipeline.ds.shader = Some(Rc::new(Shader::parse(DS_QUAD).unwrap()));
+    pipeline.hs.shader = Some(Arc::new(Shader::parse(HS_QUAD).unwrap()));
+    pipeline.ds.shader = Some(Arc::new(Shader::parse(DS_QUAD).unwrap()));
     (resources, pipeline)
 }
 
@@ -814,4 +814,97 @@ fn lines_and_points_take_the_constant_bias_only() {
     set_depth_bias(&mut plain, &rs, Some(format::D32_FLOAT));
     assert!(plain.float_bias);
     assert_eq!(flat_bias(&plain, &[&a, &b]), 1000.0 / 16_777_216.0);
+}
+
+/// Resources and pipeline of `setup` with a `size` x `size` target and
+/// depth buffer, and blending (SRC_ALPHA, INV_SRC_ALPHA).
+fn big_setup(vertices: Vec<u8>, indices: &[u16], size: u32) -> (HashMap<u32, Resource>, Pipeline) {
+    let (mut resources, mut pipeline) = setup(vertices, indices);
+    resources.insert(4, texture(Texture::new(format::R8G8B8A8_UNORM, size, size, 1, 1, 1)));
+    let mut depth = Texture::new(format::D24_UNORM_S8_UINT, size, size, 1, 1, 1);
+    for chunk in depth.data[0].chunks_exact_mut(4) {
+        format::write_depth(format::D24_UNORM_S8_UINT, 1.0, chunk);
+    }
+    resources.insert(5, texture(depth));
+    pipeline.viewports = vec![[0.0, 0.0, size as f32, size as f32, 0.0, 1.0]];
+    pipeline.blend.targets[0] = raster::Blend { enabled: true, src_rgb: raster::Factor::SrcAlpha, dst_rgb: raster::Factor::InvSrcAlpha, ..raster::Blend::default() };
+    (resources, pipeline)
+}
+
+/// Overlapping, half-transparent triangles at different depths, with
+/// edges that cross band boundaries at odd rows.
+fn overlapping_triangles() -> (Vec<u8>, Vec<u16>) {
+    let mut v = Vec::new();
+    let mut indices = Vec::new();
+    for i in 0..12u16 {
+        let f = i as f32;
+        let (x, y) = ((f * 0.37).sin() * 0.6, (f * 0.53).cos() * 0.6);
+        let color = [f / 12.0, 1.0 - f / 12.0, (f * 0.7).fract(), 0.6];
+        let z = 0.2 + (f * 0.29).fract() * 0.6;
+        // Clockwise: front facing.
+        vertex(&mut v, [x - 0.7, y + 0.6, z], color, [0.0, 0.0]);
+        vertex(&mut v, [x + 0.8, y + 0.2, z], color, [0.0, 0.0]);
+        vertex(&mut v, [x - 0.1, y - 0.9, z], color, [0.0, 0.0]);
+        indices.extend([i * 3, i * 3 + 1, i * 3 + 2]);
+    }
+    (v, indices)
+}
+
+/// #255: a big draw's pixel stage runs in bands of rows on several
+/// processors. Each pixel must come out as it does on one: blended in
+/// primitive order, depth tested against what the earlier primitives
+/// wrote.
+#[test]
+fn a_draw_split_into_bands_writes_what_one_processor_writes() {
+    let (v, indices) = overlapping_triangles();
+    let count = indices.len() as u32;
+    let mut results = Vec::new();
+    for threads in [1, 3, 8] {
+        let (mut resources, mut pipeline) = big_setup(v.clone(), &indices, 200);
+        pipeline.depth_state.depth = true;
+        pipeline.depth_state.depth_write = true;
+        pipeline.depth_state.depth_func = 2; // LESS
+        draw_on(&mut resources, &pipeline, DrawCall::Indexed(count, 0, 0, 1, 0), threads).unwrap();
+        let color = resources[&4].texture().unwrap().data[0].clone();
+        let depth = resources[&5].texture().unwrap().data[0].clone();
+        results.push((threads, color, depth));
+    }
+    let (_, color, depth) = &results[0];
+    assert!(color.chunks(4).filter(|p| p[3] != 0).count() > 10_000, "the triangles cover much of the target");
+    for (threads, other_color, other_depth) in &results[1..] {
+        assert!(color == other_color, "colours on {threads} processors differ from one");
+        assert!(depth == other_depth, "depths on {threads} processors differ from one");
+    }
+}
+
+#[test]
+fn small_draws_stay_on_one_processor_and_big_ones_split_into_whole_rows() {
+    let clip = raster::Rect::new(0, 0, 512, 512);
+    assert!(bands(clip, PARALLEL_PIXELS - 1, 4).is_empty(), "a small draw is not split");
+    assert!(bands(clip, 1 << 20, 1).is_empty(), "one processor: not split");
+    assert!(bands(raster::Rect::new(0, 0, 512, 20), 1 << 20, 4).is_empty(), "too few rows to split");
+    let split = bands(raster::Rect::new(0, 7, 512, 509), 1 << 20, 4);
+    assert_eq!(split.len(), 8);
+    assert_eq!(split.first().unwrap().0, 7);
+    assert_eq!(split.last().unwrap().1, 509);
+    assert!(split.windows(2).all(|w| w[0].1 == w[1].0), "the bands follow on: {split:?}");
+}
+
+#[test]
+fn a_target_splits_into_the_rows_of_its_bands() {
+    let mut texture = Texture::new(format::R8G8B8A8_UNORM, 4, 6, 1, 1, 1);
+    for (i, b) in texture.data[0].iter_mut().enumerate() {
+        *b = (i / 16) as u8; // the row
+    }
+    let mut resources = HashMap::new();
+    resources.insert(1, Resource::new_texture(texture, 3));
+    let view = View { resource: 1, format: format::R8G8B8A8_UNORM, dimension: 4, ..View::default() };
+    let mut target = Target::take(&mut resources, &view).unwrap();
+    let mut rows = target.rows(0, &[(1, 3), (3, 6)]);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].texel(2, 2).map(|t| t[0]), Some(2));
+    assert_eq!(rows[0].texel(2, 3), None, "row 3 is the next band's");
+    assert_eq!(rows[0].texel(0, 0), None, "row 0 is in no band");
+    assert_eq!(rows[1].texel(3, 5).map(|t| t[0]), Some(5));
+    assert_eq!(rows[1].texel(4, 5), None, "beyond the width");
 }

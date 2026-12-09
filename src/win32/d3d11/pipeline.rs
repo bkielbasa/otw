@@ -12,7 +12,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, sync::Arc};
 
 use super::bc;
 use super::dxbc::{self, Bindings, Invocation, Lod, Shader};
@@ -332,7 +332,7 @@ pub struct ConstantBuffer {
 /// What a shader stage has bound.
 #[derive(Clone, Debug, Default)]
 pub struct Stage {
-    pub shader: Option<Rc<Shader>>,
+    pub shader: Option<Arc<Shader>>,
     /// Per interface slot: the function table of the class instance
     /// bound there (u32::MAX: none) and its data (`this[slot]`).
     pub interfaces: Vec<(u32, [u32; 4])>,
@@ -389,7 +389,7 @@ impl StreamOutput {
 #[derive(Clone, Debug, Default)]
 pub struct Pipeline {
     pub topology: u32,
-    pub layout: Option<Rc<Vec<InputElement>>>,
+    pub layout: Option<Arc<Vec<InputElement>>>,
     pub vertex_buffers: [Option<VertexBuffer>; 16],
     /// Buffer, format (R16_UINT or R32_UINT), offset.
     pub index_buffer: Option<(u32, u32, u32)>,
@@ -403,7 +403,7 @@ pub struct Pipeline {
     /// when it has a shader.
     pub gs: Stage,
     /// The geometry shader's stream output, and the buffers it writes.
-    pub stream_output: Option<Rc<StreamOutput>>,
+    pub stream_output: Option<Arc<StreamOutput>>,
     pub so_targets: [Option<u32>; 4],
     pub ps: Stage,
     /// The compute stage, its UAVs (u#) and the pixel stage's
@@ -437,7 +437,7 @@ struct Binds<'a> {
     stage: &'a Stage,
     /// Block-compressed subresources decoded so far in this draw:
     /// (resource, subresource) to RGBA texels.
-    decoded: core::cell::RefCell<HashMap<(u32, usize), Rc<Vec<[f32; 4]>>>>,
+    decoded: core::cell::RefCell<HashMap<(u32, usize), Arc<Vec<[f32; 4]>>>>,
     /// The UAVs (u#), their resources taken out of `resources` while the
     /// shaders write them (see `Uavs`).
     uavs: &'a core::cell::RefCell<Uavs>,
@@ -564,12 +564,12 @@ impl<'a> Binds<'a> {
     }
 
     /// A block-compressed subresource as RGBA texels (decoded once per draw).
-    fn decoded(&self, resource: u32, t: &Texture, mip: u32, subresource: usize) -> Rc<Vec<[f32; 4]>> {
+    fn decoded(&self, resource: u32, t: &Texture, mip: u32, subresource: usize) -> Arc<Vec<[f32; 4]>> {
         if let Some(texels) = self.decoded.borrow().get(&(resource, subresource)) {
             return texels.clone();
         }
         let (w, h, d) = t.mip_size(mip);
-        let texels = Rc::new(bc::decode_image(t.format, t.data.get(subresource).map_or(&[][..], Vec::as_slice), w, h, d));
+        let texels = Arc::new(bc::decode_image(t.format, t.data.get(subresource).map_or(&[][..], Vec::as_slice), w, h, d));
         self.decoded.borrow_mut().insert((resource, subresource), texels.clone());
         texels
     }
@@ -1238,16 +1238,6 @@ impl Target {
         let (w, h, _) = self.texture.mip_size(self.mip);
         (w, h)
     }
-
-    fn texel(&mut self, x: i32, y: i32) -> Option<&mut [u8]> {
-        let (w, h) = self.size();
-        if x < 0 || y < 0 || x as u32 >= w || y as u32 >= h {
-            return None;
-        }
-        let at = self.texture.offset(self.mip, x as u32, y as u32, 0);
-        let size = self.texture.element_size();
-        self.texture.data.get_mut(self.subresource)?.get_mut(at..at + size)
-    }
 }
 
 fn stencil_op(op: u32, value: u8, reference: u8) -> u8 {
@@ -1509,7 +1499,335 @@ fn stream_out(so: &StreamOutput, signature: &[dxbc::SignatureElement], buffers: 
 }
 
 /// Run a draw call.
+/// What a draw's pixel stage needs, the same for each band of rows it is
+/// drawn in.
+struct PixelStage<'a> {
+    pipeline: &'a Pipeline,
+    resources: &'a HashMap<u32, Resource>,
+    ps: Option<&'a Shader>,
+    links: &'a [PsInput],
+    setup: &'a Setup,
+}
+
+/// Rows `y0..y1` of a target's subresource (all of them, or one band),
+/// written by one thread.
+struct Rows<'a> {
+    index: usize,
+    format: u32,
+    data: &'a mut [u8],
+    y0: i32,
+    y1: i32,
+    width: i32,
+    pitch: usize,
+    size: usize,
+}
+
+impl Rows<'_> {
+    fn texel(&mut self, x: i32, y: i32) -> Option<&mut [u8]> {
+        if x < 0 || x >= self.width || y < self.y0 || y >= self.y1 {
+            return None;
+        }
+        let at = (y - self.y0) as usize * self.pitch + x as usize * self.size;
+        self.data.get_mut(at..at + self.size)
+    }
+}
+
+impl Target {
+    /// The rows of its subresource, all of them (`bands` empty) or split
+    /// into `bands` (each `y0..y1`, in order, not overlapping).
+    fn rows(&mut self, index: usize, bands: &[(i32, i32)]) -> Vec<Rows<'_>> {
+        let (width, height) = self.size();
+        let pitch = self.texture.row_pitch(self.mip);
+        let size = self.texture.element_size();
+        let format = self.format;
+        let Some(data) = self.texture.data.get_mut(self.subresource) else { return Vec::new() };
+        let whole = [(0, height as i32)];
+        let bands = if bands.is_empty() { &whole[..] } else { bands };
+        let mut rest: &mut [u8] = data;
+        let mut at = 0i32;
+        let mut rows = Vec::new();
+        for &(y0, y1) in bands {
+            let y0 = y0.clamp(at, height as i32);
+            let y1 = y1.clamp(y0, height as i32);
+            let skip = ((y0 - at) as usize * pitch).min(rest.len());
+            let take = ((y1 - y0) as usize * pitch).min(rest.len() - skip);
+            let (head, tail) = core::mem::take(&mut rest).split_at_mut(skip + take);
+            rest = tail;
+            at = y1;
+            rows.push(Rows { index, format, data: &mut head[skip..], y0, y1, width: width as i32, pitch, size });
+        }
+        rows
+    }
+}
+
+/// The fewest pixels a draw covers for its pixel stage to be split
+/// across the processors.
+const PARALLEL_PIXELS: i64 = 16 * 1024;
+
+/// The fewest rows in a band of a draw split across the processors.
+const BAND_ROWS: i32 = 16;
+
+/// Roughly how many pixels a primitive covers: its screen box within
+/// `clip` (all of `clip` for one crossing w = 0).
+fn screen_area(setup: &Setup, primitive: &Primitive) -> i64 {
+    let corners = corners(primitive);
+    let clip = setup.clip;
+    let full = (clip.x1 - clip.x0).max(0) as i64 * (clip.y1 - clip.y0).max(0) as i64;
+    if corners.iter().any(|v| v.position[3] <= 0.0) {
+        return full;
+    }
+    let vp = &setup.viewport;
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for v in &corners {
+        let x = vp.x + (v.position[0] / v.position[3] + 1.0) * 0.5 * vp.width;
+        let y = vp.y + (1.0 - v.position[1] / v.position[3]) * 0.5 * vp.height;
+        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+    }
+    let point = matches!(primitive, Primitive::Line(_) | Primitive::Point(_));
+    let w = (x1.min(clip.x1 as f32) - x0.max(clip.x0 as f32)).max(if point { 1.0 } else { 0.0 });
+    let h = (y1.min(clip.y1 as f32) - y0.max(clip.y0 as f32)).max(if point { 1.0 } else { 0.0 });
+    ((w.ceil() as i64 + 1) * (h.ceil() as i64 + 1)).min(full)
+}
+
+/// The bands of rows of `clip` a draw covering `pixels` is split into
+/// for `threads` processors: none (draw it on this thread) for a small
+/// draw or one processor.
+fn bands(clip: raster::Rect, pixels: i64, threads: usize) -> Vec<(i32, i32)> {
+    let rows = clip.y1 - clip.y0;
+    if threads <= 1 || pixels < PARALLEL_PIXELS || rows < 2 * BAND_ROWS {
+        return Vec::new();
+    }
+    let count = (threads * 2).min((rows / BAND_ROWS) as usize).max(1) as i32;
+    let per = (rows + count - 1) / count;
+    (0..count).map(|i| (clip.y0 + i * per, (clip.y0 + (i + 1) * per).min(clip.y1))).filter(|(a, b)| a < b).collect()
+}
+
+/// The pixel stage and output merger of a draw: `primitives` rasterized,
+/// each fragment depth and stencil tested, shaded, and blended into the
+/// targets. A big draw without pixel-shader UAVs is split into bands of
+/// rows, one processor each (#255): a pixel lies in one band, and each
+/// band takes the primitives in order, so every pixel sees the same
+/// writes in the same order as on one processor. (A WebRender frame of
+/// Firefox's GPU process took longer than the 10 s the browser waits
+/// for its compositor on one.)
+fn shade_pixels(
+    stage: &PixelStage,
+    primitives: &[(Primitive, u32)],
+    uavs: &core::cell::RefCell<Uavs>,
+    targets: &mut [(usize, Target)],
+    depth: &mut Option<Target>,
+    threads: usize,
+) -> Result<(), String> {
+    if primitives.is_empty() {
+        return Ok(());
+    }
+    let has_uavs = uavs.borrow().iter().any(Option::is_some);
+    let bands = if has_uavs || stage.ps.is_none() {
+        Vec::new()
+    } else {
+        let mut pixels = 0i64;
+        for (primitive, _) in primitives {
+            pixels += screen_area(stage.setup, primitive);
+            if pixels >= PARALLEL_PIXELS {
+                break;
+            }
+        }
+        bands(stage.setup.clip, pixels, threads)
+    };
+    if bands.is_empty() {
+        let mut rows: Vec<Rows> = targets.iter_mut().flat_map(|(i, t)| t.rows(*i, &[])).collect();
+        let mut depth_rows = depth.as_mut().and_then(|d| d.rows(0, &[]).pop());
+        return shade_band(stage, primitives, stage.setup.clip, uavs, &mut rows, &mut depth_rows);
+    }
+    // Each target's rows, band by band.
+    let mut per_target: Vec<_> = targets.iter_mut().map(|(i, t)| t.rows(*i, &bands).into_iter()).collect();
+    let mut depth_bands = depth.as_mut().map(|d| d.rows(0, &bands).into_iter());
+    let parts: Vec<std::sync::Mutex<Option<(Vec<Rows>, Option<Rows>)>>> = bands
+        .iter()
+        .map(|_| {
+            let rows: Vec<Rows> = per_target.iter_mut().filter_map(Iterator::next).collect();
+            let depth_rows = depth_bands.as_mut().and_then(Iterator::next);
+            std::sync::Mutex::new(Some((rows, depth_rows)))
+        })
+        .collect();
+    let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    crate::platform::parallel::run(parts.len(), &|i| {
+        let Some((mut rows, mut depth_rows)) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
+        let _doing = std::doing("d3d11 pixels");
+        let clip = raster::Rect::new(stage.setup.clip.x0, bands[i].0, stage.setup.clip.x1, bands[i].1);
+        let none = core::cell::RefCell::new(Vec::new());
+        if let Err(e) = shade_band(stage, primitives, clip, &none, &mut rows, &mut depth_rows) {
+            failed.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(e);
+        }
+    });
+    let failed = failed.lock().unwrap_or_else(|p| p.into_inner()).take();
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+/// Rasterize `primitives` within `clip` (a band of rows, or all of the
+/// draw's) into `targets` and `depth`.
+fn shade_band(
+    stage: &PixelStage,
+    primitives: &[(Primitive, u32)],
+    clip: raster::Rect,
+    uavs: &core::cell::RefCell<Uavs>,
+    targets: &mut [Rows],
+    depth: &mut Option<Rows>,
+) -> Result<(), String> {
+    let pipeline = stage.pipeline;
+    let ps = stage.ps;
+    let links = stage.links;
+    let mut setup = stage.setup.clone();
+    setup.clip = setup.clip.intersect(&clip);
+    let ds_state = pipeline.depth_state;
+    let reference = pipeline.stencil_ref as u8;
+    let early_depth = ps.is_none_or(|ps| !ps.writes_depth() && !ps.uses_discard());
+    let mut ps_invocation = ps.map(Invocation::new);
+    let ps_binds = Binds::new(stage.resources, &pipeline.ps, uavs);
+    // A pixel shader taking derivatives runs for the pixel's
+    // neighbours in its quad first (helpers, see `dxbc`).
+    let derivatives = ps.is_some_and(|ps| ps.uses_derivatives());
+    let mut neighbour: Vec<f32> = Vec::new();
+    let error: core::cell::RefCell<Option<String>> = core::cell::RefCell::new(None);
+    let read_only_depth = pipeline.depth_stencil.as_ref().is_some_and(|d| d.flags & 1 != 0);
+
+    // The depth and stencil tests for a fragment; Some(depth) to write.
+    let depth_range = depth_range(&setup.viewport);
+    let test = |depth: &mut Option<Rows>, x: i32, y: i32, z: f32, front: bool, write: bool| -> bool {
+        let Some(target) = depth.as_mut() else { return true };
+        let format = target.format;
+        let Some(texel) = target.texel(x, y) else { return true };
+        let ops = if front { ds_state.front } else { ds_state.back };
+        let mut passed = true;
+        let stored_stencil = format::read_stencil(format, texel);
+        let stencil_passed = !ds_state.stencil || comparison(ops.func).test((reference & ds_state.read_mask) as f32, (stored_stencil & ds_state.read_mask) as f32);
+        // The depth clamped to the viewport's range (a bias may have
+        // moved it out).
+        let z = z.clamp(depth_range.0, depth_range.1);
+        let depth_passed = !ds_state.depth || comparison(ds_state.depth_func).test(z, format::read_depth(format, texel));
+        if ds_state.stencil && write {
+            let op = if !stencil_passed { ops.fail } else if !depth_passed { ops.depth_fail } else { ops.pass };
+            let new = stencil_op(op, stored_stencil, reference);
+            let merged = (stored_stencil & !ds_state.write_mask) | (new & ds_state.write_mask);
+            format::write_stencil(format, merged, texel);
+        }
+        if !stencil_passed || !depth_passed {
+            passed = false;
+        }
+        if passed && write && ds_state.depth && ds_state.depth_write && !read_only_depth {
+            format::write_depth(format, z, texel);
+        }
+        passed
+    };
+
+    let mut shade = |f: &raster::Fragment, primitive: u32, plane: Option<&Plane>, targets: &mut [Rows], depth: &mut Option<Rows>| {
+        if error.borrow().is_some() {
+            return;
+        }
+        if early_depth && !test(depth, f.x, f.y, f.z, f.front, true) {
+            return;
+        }
+        let (Some(ps), Some(invocation)) = (ps, ps_invocation.as_mut()) else { return };
+        match plane.filter(|_| derivatives) {
+            Some(plane) => {
+                // The other pixels of its 2x2 quad in its row and its
+                // column, run first and recorded.
+                let mut recorded = [Vec::new(), Vec::new()];
+                for (slot, (x, y)) in recorded.iter_mut().zip([(f.x ^ 1, f.y), (f.x, f.y ^ 1)]) {
+                    plane.values_at(x, y, &setup.flat, &setup.linear, f.values, &mut neighbour);
+                    fill_ps_inputs(invocation, links, &neighbour, x, y, f.z, f.inv_w, f.front, primitive);
+                    invocation.record_derivatives();
+                    let _ = dxbc::execute(ps, invocation, &ps_binds);
+                    *slot = invocation.take_recorded();
+                }
+                let [x, y] = recorded;
+                let sign = |v: i32| if v & 1 == 0 { 1.0 } else { -1.0 };
+                invocation.use_derivatives(x, y, [sign(f.x), sign(f.y)]);
+            }
+            None => invocation.no_derivatives(),
+        }
+        fill_ps_inputs(invocation, links, f.values, f.x, f.y, f.z, f.inv_w, f.front, primitive);
+        invocation.discarded = false;
+        invocation.depth = None;
+        if let Err(e) = dxbc::execute(ps, invocation, &ps_binds) {
+            *error.borrow_mut() = Some(e);
+            return;
+        }
+        if invocation.discarded {
+            return;
+        }
+        let z = invocation.depth.unwrap_or(f.z);
+        if !early_depth && !test(depth, f.x, f.y, z, f.front, true) {
+            return;
+        }
+        // Dual-source blending: SV_Target1 is the second colour of
+        // target 0's blend, not a colour for target 1.
+        let dual = pipeline.blend.targets[0].dual_source();
+        let src1 = if dual { second_source(ps, &invocation.outputs) } else { [0.0; 4] };
+        for output in &ps.outputs {
+            let is_target = output.system_value == 64 || is(&output.name, "SV_Target");
+            if !is_target {
+                continue;
+            }
+            let index = output.semantic_index as usize;
+            if dual && index != 0 {
+                continue;
+            }
+            let Some(value) = invocation.outputs.get(output.register as usize).copied() else { continue };
+            let Some(target) = targets.iter_mut().find(|t| t.index == index) else { continue };
+            let format = target.format;
+            let blend = if pipeline.blend.independent { pipeline.blend.targets[index] } else { pipeline.blend.targets[0] };
+            let factor = pipeline.blend_factor;
+            let Some(texel) = target.texel(f.x, f.y) else { continue };
+            if format::is_integer(format) {
+                format::write(format, value, texel);
+            } else {
+                let dst = format::read_f32(format, texel);
+                let src = value.map(f32::from_bits);
+                let out = blend.apply_dual(src, src1, dst, factor);
+                format::write_f32(format, out, texel);
+            }
+        }
+    };
+
+    for (primitive, id) in primitives {
+        let id = *id;
+        match primitive {
+            Primitive::Triangle(t) => {
+                let corners = [&t[0], &t[1], &t[2]];
+                let plane = Plane::new(&setup.viewport, corners);
+                raster::triangle(&setup, corners, 0, &mut |f| shade(f, id, plane.as_ref(), targets, depth));
+            }
+            // A line's or point's bias has no slope: the same offset for
+            // all its fragments.
+            Primitive::Line(l) => {
+                let bias = flat_bias(&setup, &[&l[0], &l[1]]);
+                raster::line(&setup, &l[0], &l[1], 0, &mut |f| shade(&raster::Fragment { z: f.z + bias, ..*f }, id, None, targets, depth))
+            }
+            Primitive::Point(p) => {
+                let bias = flat_bias(&setup, &[p]);
+                raster::point(&setup, p, 1.0, &mut |f| shade(&raster::Fragment { z: f.z + bias, ..*f }, id, None, targets, depth))
+            }
+        }
+        if error.borrow().is_some() {
+            break;
+        }
+    }
+    match error.into_inner() {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
 pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: DrawCall) -> Result<(), String> {
+    draw_on(resources, pipeline, call, crate::platform::parallel::threads())
+}
+
+/// `draw`, its pixel stage split across at most `threads` processors.
+fn draw_on(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: DrawCall, threads: usize) -> Result<(), String> {
     let Some(vs) = pipeline.vs.shader.clone() else { return Ok(()) };
     // Tessellation: a hull and a domain shader, and a patch list drawn
     // (a patch list without them draws nothing).
@@ -1613,121 +1931,13 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
         setup.flat = flat.clone();
         setup.linear = linear.clone();
 
-        let ds_state = pipeline.depth_state;
-        let reference = pipeline.stencil_ref as u8;
-        let early_depth = ps.as_ref().is_none_or(|ps| !ps.writes_depth() && !ps.uses_discard());
-        let mut ps_invocation = ps.as_ref().map(|ps| Invocation::new(ps));
         let vs_binds = Binds::new(resources, &pipeline.vs, &no_uavs);
         let hs_binds = Binds::new(resources, &pipeline.hs, &no_uavs);
         let ds_binds = Binds::new(resources, &pipeline.ds, &no_uavs);
         let gs_binds = Binds::new(resources, &pipeline.gs, &no_uavs);
-        let ps_binds = Binds::new(resources, &pipeline.ps, &ps_uavs);
-        // A pixel shader taking derivatives runs for the pixel's
-        // neighbours in its quad first (helpers, see `dxbc`).
-        let derivatives = ps.as_ref().is_some_and(|ps| ps.uses_derivatives());
-        let mut neighbour: Vec<f32> = Vec::new();
-        let error: core::cell::RefCell<Option<String>> = core::cell::RefCell::new(None);
         let mut primitive_id = 0u32;
-        let read_only_depth = depth.as_ref().is_some_and(|d| d.view.flags & 1 != 0);
-
-        // The depth and stencil tests for a fragment; Some(depth) to write.
-        let depth_range = depth_range(&setup.viewport);
-        let test = |depth: &mut Option<Target>, x: i32, y: i32, z: f32, front: bool, write: bool| -> bool {
-            let Some(target) = depth.as_mut() else { return true };
-            let format = target.format;
-            let Some(texel) = target.texel(x, y) else { return true };
-            let ops = if front { ds_state.front } else { ds_state.back };
-            let mut passed = true;
-            let stored_stencil = format::read_stencil(format, texel);
-            let stencil_passed = !ds_state.stencil || comparison(ops.func).test((reference & ds_state.read_mask) as f32, (stored_stencil & ds_state.read_mask) as f32);
-            // The depth clamped to the viewport's range (a bias may
-            // have moved it out).
-            let z = z.clamp(depth_range.0, depth_range.1);
-            let depth_passed = !ds_state.depth || comparison(ds_state.depth_func).test(z, format::read_depth(format, texel));
-            if ds_state.stencil && write {
-                let op = if !stencil_passed { ops.fail } else if !depth_passed { ops.depth_fail } else { ops.pass };
-                let new = stencil_op(op, stored_stencil, reference);
-                let merged = (stored_stencil & !ds_state.write_mask) | (new & ds_state.write_mask);
-                format::write_stencil(format, merged, texel);
-            }
-            if !stencil_passed || !depth_passed {
-                passed = false;
-            }
-            if passed && write && ds_state.depth && ds_state.depth_write && !read_only_depth {
-                format::write_depth(format, z, texel);
-            }
-            passed
-        };
-
-        let mut shade = |f: &raster::Fragment, primitive: u32, plane: Option<&Plane>, targets: &mut Vec<(usize, Target)>, depth: &mut Option<Target>| {
-            if error.borrow().is_some() {
-                return;
-            }
-            if early_depth && !test(depth, f.x, f.y, f.z, f.front, true) {
-                return;
-            }
-            let (Some(ps), Some(invocation)) = (ps.as_deref(), ps_invocation.as_mut()) else { return };
-            match plane.filter(|_| derivatives) {
-                Some(plane) => {
-                    // The other pixels of its 2x2 quad in its row and its
-                    // column, run first and recorded.
-                    let mut recorded = [Vec::new(), Vec::new()];
-                    for (slot, (x, y)) in recorded.iter_mut().zip([(f.x ^ 1, f.y), (f.x, f.y ^ 1)]) {
-                        plane.values_at(x, y, &setup.flat, &setup.linear, f.values, &mut neighbour);
-                        fill_ps_inputs(invocation, &links, &neighbour, x, y, f.z, f.inv_w, f.front, primitive);
-                        invocation.record_derivatives();
-                        let _ = dxbc::execute(ps, invocation, &ps_binds);
-                        *slot = invocation.take_recorded();
-                    }
-                    let [x, y] = recorded;
-                    let sign = |v: i32| if v & 1 == 0 { 1.0 } else { -1.0 };
-                    invocation.use_derivatives(x, y, [sign(f.x), sign(f.y)]);
-                }
-                None => invocation.no_derivatives(),
-            }
-            fill_ps_inputs(invocation, &links, f.values, f.x, f.y, f.z, f.inv_w, f.front, primitive);
-            invocation.discarded = false;
-            invocation.depth = None;
-            if let Err(e) = dxbc::execute(ps, invocation, &ps_binds) {
-                *error.borrow_mut() = Some(e);
-                return;
-            }
-            if invocation.discarded {
-                return;
-            }
-            let z = invocation.depth.unwrap_or(f.z);
-            if !early_depth && !test(depth, f.x, f.y, z, f.front, true) {
-                return;
-            }
-            // Dual-source blending: SV_Target1 is the second colour of
-            // target 0's blend, not a colour for target 1.
-            let dual = pipeline.blend.targets[0].dual_source();
-            let src1 = if dual { second_source(ps, &invocation.outputs) } else { [0.0; 4] };
-            for output in &ps.outputs {
-                let is_target = output.system_value == 64 || is(&output.name, "SV_Target");
-                if !is_target {
-                    continue;
-                }
-                let index = output.semantic_index as usize;
-                if dual && index != 0 {
-                    continue;
-                }
-                let Some(value) = invocation.outputs.get(output.register as usize).copied() else { continue };
-                let Some((_, target)) = targets.iter_mut().find(|(i, _)| *i == index) else { continue };
-                let format = target.format;
-                let blend = if pipeline.blend.independent { pipeline.blend.targets[index] } else { pipeline.blend.targets[0] };
-                let factor = pipeline.blend_factor;
-                let Some(texel) = target.texel(f.x, f.y) else { continue };
-                if format::is_integer(format) {
-                    format::write(format, value, texel);
-                } else {
-                    let dst = format::read_f32(format, texel);
-                    let src = value.map(f32::from_bits);
-                    let out = blend.apply_dual(src, src1, dst, factor);
-                    format::write_f32(format, out, texel);
-                }
-            }
-        };
+        // The primitives the rasterizer takes, with their IDs.
+        let mut rasterize: Vec<(Primitive, u32)> = Vec::new();
 
         let mut gs_invocation = gs.as_deref().map(Invocation::new);
         let mut tess_invocations = tessellation.as_ref().map(|(hs, ds)| (Invocation::new(hs), Invocation::new(ds)));
@@ -1788,34 +1998,12 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
             if let Some(so) = so.as_deref() {
                 stream_out(so, &last.outputs, &mut so_buffers, &assembled);
             }
-            for (primitive, id, stream) in &assembled {
-                if *stream != rasterized {
-                    continue;
-                }
-                let id = *id;
-                match primitive {
-                    Primitive::Triangle(t) => {
-                        let corners = [&t[0], &t[1], &t[2]];
-                        let plane = Plane::new(&setup.viewport, corners);
-                        raster::triangle(&setup, corners, 0, &mut |f| shade(f, id, plane.as_ref(), &mut targets, &mut depth));
-                    }
-                    // A line's or point's bias has no slope: the same
-                    // offset for all its fragments.
-                    Primitive::Line(l) => {
-                        let bias = flat_bias(&setup, &[&l[0], &l[1]]);
-                        raster::line(&setup, &l[0], &l[1], 0, &mut |f| shade(&raster::Fragment { z: f.z + bias, ..*f }, id, None, &mut targets, &mut depth))
-                    }
-                    Primitive::Point(p) => {
-                        let bias = flat_bias(&setup, &[p]);
-                        raster::point(&setup, p, 1.0, &mut |f| shade(&raster::Fragment { z: f.z + bias, ..*f }, id, None, &mut targets, &mut depth))
-                    }
-                }
-            }
-            if let Some(e) = error.borrow_mut().take() {
-                return Err(e);
-            }
+            // The pixel stage comes after every instance's vertices (it
+            // may run on several processors, `shade_pixels`).
+            rasterize.extend(assembled.into_iter().filter(|(_, _, stream)| *stream == rasterized).map(|(primitive, id, _)| (primitive, id)));
         }
-        Ok(())
+        let stage = PixelStage { pipeline, resources: &*resources, ps: ps.as_deref(), links: &links, setup: &setup };
+        shade_pixels(&stage, &rasterize, &ps_uavs, &mut targets, &mut depth, threads)
     })();
 
     for (_, target) in targets {

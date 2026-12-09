@@ -17,7 +17,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, sync::Arc};
 
 use super::bc;
 use super::com::{self, guid_bytes, Kind};
@@ -64,9 +64,9 @@ enum Object {
     /// A buffer or texture: its resource, its description as given.
     Resource { kind: Kind, id: u32, desc: Vec<u8> },
     View { kind: Kind, view: View, resource: u32, desc: Vec<u8> },
-    InputLayout(Rc<Vec<InputElement>>),
+    InputLayout(Arc<Vec<InputElement>>),
     /// A shader, and a geometry shader's stream output.
-    Shader(Kind, Option<Rc<Shader>>, Option<Rc<StreamOutput>>),
+    Shader(Kind, Option<Arc<Shader>>, Option<Arc<StreamOutput>>),
     Blend(BlendState, Vec<u8>),
     DepthStencil(DepthStencilState, Vec<u8>),
     Rasterizer(RasterizerState, Vec<u8>),
@@ -74,7 +74,7 @@ enum Object {
     Query(Vec<u8>),
     /// A class linkage: the shaders created with it (whose class
     /// instances GetClassInstance finds).
-    ClassLinkage(Vec<Rc<Shader>>),
+    ClassLinkage(Vec<Arc<Shader>>),
     ClassInstance(ClassInstance),
     /// An ID3DBlob's bytes, in the program's memory.
     Blob { data: u32, size: u32 },
@@ -1475,7 +1475,7 @@ fn create_shader_with(
     length: u32,
     linkage: u32,
     out: u32,
-    stream_output: Option<Rc<StreamOutput>>,
+    stream_output: Option<Arc<StreamOutput>>,
 ) -> u64 {
     // Stream output without a geometry shader: the vertex shader's
     // outputs are written as they are.
@@ -1484,7 +1484,7 @@ fn create_shader_with(
     } else {
         let bytecode = bytes(memory, code, length.min(16 << 20) as usize);
         match Shader::parse(&bytecode) {
-            Ok(shader) => Some(Rc::new(shader)),
+            Ok(shader) => Some(Arc::new(shader)),
             Err(error) => {
                 eprintln!("[d3d] Create{kind:?}: {error}");
                 put_ptr(memory, out, 0);
@@ -1598,7 +1598,7 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
             if out == 0 {
                 return S_FALSE;
             }
-            let va = new_object(ctx, memory, Object::InputLayout(Rc::new(elements)));
+            let va = new_object(ctx, memory, Object::InputLayout(Arc::new(elements)));
             put_ptr(memory, out, va);
             S_OK
         }
@@ -1609,7 +1609,7 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
             // (bytecode, length, declaration, entries, strides, count,
             // rasterized stream, class linkage, &shader)
             let so = read_stream_output(memory, p(3), p(4), p(5), p(6), p(7));
-            create_shader_with(ctx, memory, Kind::GeometryShader, p(1), p(2), p(8), p(9), Some(Rc::new(so)))
+            create_shader_with(ctx, memory, Kind::GeometryShader, p(1), p(2), p(8), p(9), Some(Arc::new(so)))
         }
         "CreateHullShader" => create_shader(ctx, memory, Kind::HullShader, p(1), p(2), p(3), p(4)),
         "CreateDomainShader" => create_shader(ctx, memory, Kind::DomainShader, p(1), p(2), p(3), p(4)),
@@ -3554,7 +3554,7 @@ mod tests {
         let c = u64::from(context);
         let buffer = |m: &mut Sparse| new_object(&ctx, m, Object::Resource { kind: Kind::Buffer, id: 0, desc: vec![0; 24] });
         let (cb, vb, ib, so) = (buffer(&mut m), buffer(&mut m), buffer(&mut m), buffer(&mut m));
-        let layout = new_object(&ctx, &mut m, Object::InputLayout(Rc::new(Vec::new())));
+        let layout = new_object(&ctx, &mut m, Object::InputLayout(Arc::new(Vec::new())));
         let blend = new_object(&ctx, &mut m, Object::Blend(BlendState::default(), Vec::new()));
         let depth = new_object(&ctx, &mut m, Object::DepthStencil(DepthStencilState::default(), Vec::new()));
         let raster = new_object(&ctx, &mut m, Object::Rasterizer(RasterizerState::default(), Vec::new()));
@@ -3815,7 +3815,7 @@ mod tests {
         let (_lock, _hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "D3D_Context_Draw");
         let compile = |source: &str, target: &str| {
             let code = crate::win32::d3dcompiler::compile(source, &[], "main", target, 0).expect("compiles");
-            Some(Rc::new(Shader::parse(&code).expect("parses")))
+            Some(Arc::new(Shader::parse(&code).expect("parses")))
         };
         let mut pipeline = Pipeline {
             topology: 4,
