@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Off the program's lock: the desktop draws the video frame on its own, and a free-range search that got slower with every thread](2026-12-09-the-desktop-and-the-thread-stacks.md) (#219, #220)
 - [Text behind the camera: a #pragma pack_matrix that held for the whole file, and every glyph with w < 0](2026-12-09-a-pragma-that-held-for-the-whole-file.md) (#234, #233)
 - [Text behind the camera: a #pragma pack_matrix that held for the whole file, and every glyph with w < 0](2026-12-09-a-pragma-that-held-for-the-whole-file.md) (#234)
 - [A wait handle with nobody behind it: giving 32-bit programs RegisterWaitForSingleObject's thread](2026-12-09-a-wait-thread-in-stdcall.md) (#237, #236, #248)
