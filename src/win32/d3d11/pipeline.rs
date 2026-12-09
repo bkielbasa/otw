@@ -286,10 +286,14 @@ pub fn blend_factor(value: u32) -> raster::Factor {
     use raster::Factor::*;
     match value {
         1 => Zero,
-        3 | 16 => SrcColor,
-        4 | 17 => InvSrcColor,
-        5 | 18 => SrcAlpha,
-        6 | 19 => InvSrcAlpha,
+        3 => SrcColor,
+        4 => InvSrcColor,
+        5 => SrcAlpha,
+        6 => InvSrcAlpha,
+        16 => Src1Color,
+        17 => InvSrc1Color,
+        18 => Src1Alpha,
+        19 => InvSrc1Alpha,
         7 => DstAlpha,
         8 => InvDstAlpha,
         9 => DstColor,
@@ -876,6 +880,17 @@ fn components(mask: u8) -> impl Iterator<Item = usize> {
 
 fn is(name: &str, wanted: &str) -> bool {
     name.eq_ignore_ascii_case(wanted)
+}
+
+/// The pixel shader's SV_Target1 colour, the second source of a
+/// dual-source blend (zero when it writes none).
+pub fn second_source(ps: &Shader, outputs: &[[u32; 4]]) -> [f32; 4] {
+    ps.outputs
+        .iter()
+        .find(|o| (o.system_value == 64 || is(&o.name, "SV_Target")) && o.semantic_index == 1)
+        .and_then(|o| outputs.get(o.register as usize))
+        .map(|v| v.map(f32::from_bits))
+        .unwrap_or([0.0; 4])
 }
 
 /// How the pixel shader's inputs come from the vertex shader's outputs,
@@ -1684,12 +1699,19 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
             if !early_depth && !test(depth, f.x, f.y, z, f.front, true) {
                 return;
             }
+            // Dual-source blending: SV_Target1 is the second colour of
+            // target 0's blend, not a colour for target 1.
+            let dual = pipeline.blend.targets[0].dual_source();
+            let src1 = if dual { second_source(ps, &invocation.outputs) } else { [0.0; 4] };
             for output in &ps.outputs {
                 let is_target = output.system_value == 64 || is(&output.name, "SV_Target");
                 if !is_target {
                     continue;
                 }
                 let index = output.semantic_index as usize;
+                if dual && index != 0 {
+                    continue;
+                }
                 let Some(value) = invocation.outputs.get(output.register as usize).copied() else { continue };
                 let Some((_, target)) = targets.iter_mut().find(|(i, _)| *i == index) else { continue };
                 let format = target.format;
@@ -1701,7 +1723,7 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
                 } else {
                     let dst = format::read_f32(format, texel);
                     let src = value.map(f32::from_bits);
-                    let out = blend.apply(src, dst, factor);
+                    let out = blend.apply_dual(src, src1, dst, factor);
                     format::write_f32(format, out, texel);
                 }
             }

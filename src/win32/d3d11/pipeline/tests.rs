@@ -137,6 +137,56 @@ fn blending_mixes_into_the_target() {
     assert!((p[0] as i32 - 128).abs() <= 1 && (p[2] as i32 - 128).abs() <= 1, "{p:?}");
 }
 
+/// WebRender's subpixel text on Direct3D 11 (#234): SV_Target0 is the text
+/// colour times the glyph's coverage, SV_Target1 the coverage times the
+/// colour's alpha, blended (ONE, INV_SRC1_COLOR) into target 0. Black text
+/// writes zero to SV_Target0: read as the first output, INV_SRC1_COLOR is
+/// 1 and the text vanished into the background.
+#[test]
+fn dual_source_blending_reads_the_second_output() {
+    let source = "struct O { float4 c0 : SV_Target0; float4 c1 : SV_Target1; };\n\
+        O main(float4 pos : SV_Position, float4 color : COLOR, float2 uv : TEXCOORD)\n\
+        { O o; o.c0 = color * 0.75; o.c1 = float4(0.75, 0.5, 0.25, 1.0) * color.a; return o; }";
+    let ps = crate::win32::d3dcompiler::compile(source, &[], "main", "ps_4_0", 0).expect("compiles");
+    let mut v = Vec::new();
+    quad(&mut v, 0.5, [0.0, 0.0, 0.0, 1.0]);
+    let (mut resources, mut pipeline) = setup(v, &[0, 1, 2, 0, 2, 3]);
+    pipeline.ps.shader = Some(Rc::new(Shader::parse(&ps).expect("pixel shader")));
+    // Target 1 is bound too: the second output must not be written to it.
+    resources.insert(7, texture(Texture::new(format::R8G8B8A8_UNORM, W, H, 1, 1, 1)));
+    pipeline.render_targets[1] = Some(View { resource: 7, format: format::R8G8B8A8_UNORM, dimension: 4, ..View::default() });
+    let view = pipeline.render_targets[0].unwrap();
+    clear_render_target(&mut resources, &view, [1.0, 1.0, 1.0, 1.0]);
+    pipeline.blend.targets[0] = raster::Blend {
+        enabled: true,
+        src_rgb: blend_factor(2),
+        dst_rgb: blend_factor(17),
+        src_alpha: blend_factor(2),
+        dst_alpha: blend_factor(19),
+        ..raster::Blend::default()
+    };
+    assert!(pipeline.blend.targets[0].dual_source());
+    draw(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 0, 1, 0)).unwrap();
+    // Black text over white, per channel: 0 + 1 * (1 - coverage).
+    let p = pixel(&resources, 4, 4);
+    assert!((p[0] as i32 - 64).abs() <= 1 && (p[1] as i32 - 128).abs() <= 1 && (p[2] as i32 - 191).abs() <= 1, "{p:?}");
+    assert!((p[3] as i32 - 191).abs() <= 1, "alpha: 0.75 + 1 * (1 - 1): {p:?}");
+    let other = resources[&7].texture().unwrap();
+    assert!(other.data[0].iter().all(|&b| b == 0), "the second output is not a colour for target 1");
+}
+
+#[test]
+fn blend_factors_name_both_sources() {
+    use raster::Factor::*;
+    assert_eq!([3, 4, 5, 6].map(blend_factor), [SrcColor, InvSrcColor, SrcAlpha, InvSrcAlpha]);
+    assert_eq!([16, 17, 18, 19].map(blend_factor), [Src1Color, InvSrc1Color, Src1Alpha, InvSrc1Alpha]);
+    let alpha = raster::Blend { enabled: true, src_rgb: One, dst_rgb: InvSrcAlpha, ..raster::Blend::default() };
+    assert!(!alpha.dual_source());
+    // Disabled blending reads nothing.
+    let off = raster::Blend { enabled: false, dst_rgb: InvSrc1Color, ..raster::Blend::default() };
+    assert!(!off.dual_source());
+}
+
 #[test]
 fn strips_restart_at_a_cut_index() {
     // Two separate quads as strips: top-left and bottom-right corners.

@@ -671,6 +671,20 @@ pub enum Factor {
     InvConstant,
     ConstantAlpha,
     InvConstantAlpha,
+    /// Dual-source blending (D3D11_BLEND_SRC1_*, GL's
+    /// EXT_blend_func_extended): the pixel shader's second output, the one
+    /// for the same target (SV_Target1 blended into target 0).
+    Src1Color,
+    InvSrc1Color,
+    Src1Alpha,
+    InvSrc1Alpha,
+}
+
+impl Factor {
+    /// Whether it reads the pixel shader's second output.
+    pub fn dual_source(self) -> bool {
+        matches!(self, Factor::Src1Color | Factor::InvSrc1Color | Factor::Src1Alpha | Factor::InvSrc1Alpha)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -712,7 +726,7 @@ impl Default for Blend {
     }
 }
 
-fn factor(f: Factor, src: [f32; 4], dst: [f32; 4], constant: [f32; 4], channel: usize) -> f32 {
+fn factor(f: Factor, src: [f32; 4], src1: [f32; 4], dst: [f32; 4], constant: [f32; 4], channel: usize) -> f32 {
     match f {
         Factor::Zero => 0.0,
         Factor::One => 1.0,
@@ -735,6 +749,10 @@ fn factor(f: Factor, src: [f32; 4], dst: [f32; 4], constant: [f32; 4], channel: 
         Factor::InvConstant => 1.0 - constant[channel],
         Factor::ConstantAlpha => constant[3],
         Factor::InvConstantAlpha => 1.0 - constant[3],
+        Factor::Src1Color => src1[channel],
+        Factor::InvSrc1Color => 1.0 - src1[channel],
+        Factor::Src1Alpha => src1[3],
+        Factor::InvSrc1Alpha => 1.0 - src1[3],
     }
 }
 
@@ -752,6 +770,18 @@ impl Blend {
     /// The colour written for `src` over `dst` (channels the mask leaves
     /// out keep `dst`).
     pub fn apply(&self, src: [f32; 4], dst: [f32; 4], constant: [f32; 4]) -> [f32; 4] {
+        self.apply_dual(src, src, dst, constant)
+    }
+
+    /// Whether it blends with the pixel shader's second output
+    /// ([`Factor::dual_source`]).
+    pub fn dual_source(&self) -> bool {
+        self.enabled && [self.src_rgb, self.dst_rgb, self.src_alpha, self.dst_alpha].iter().any(|f| f.dual_source())
+    }
+
+    /// [`Blend::apply`] with the pixel shader's second output `src1`, which
+    /// the dual-source factors read.
+    pub fn apply_dual(&self, src: [f32; 4], src1: [f32; 4], dst: [f32; 4], constant: [f32; 4]) -> [f32; 4] {
         let mut out = src;
         if self.enabled {
             for channel in 0..4 {
@@ -763,9 +793,9 @@ impl Blend {
                 out[channel] = apply(
                     op,
                     src[channel],
-                    factor(sf, src, dst, constant, channel),
+                    factor(sf, src, src1, dst, constant, channel),
                     dst[channel],
-                    factor(df, src, dst, constant, channel),
+                    factor(df, src, src1, dst, constant, channel),
                 );
             }
         }

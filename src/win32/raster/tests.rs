@@ -234,6 +234,15 @@ fn alpha_blending_and_write_masks() {
 }
 
 #[test]
+fn dual_source_factors_read_the_second_colour() {
+    let blend = Blend { enabled: true, src_rgb: Factor::One, dst_rgb: Factor::InvSrc1Color, src_alpha: Factor::Src1Alpha, dst_alpha: Factor::Zero, ..Blend::default() };
+    assert!(blend.dual_source());
+    let out = blend.apply_dual([0.0, 0.0, 0.0, 1.0], [0.25, 0.5, 1.0, 0.5], [1.0, 1.0, 1.0, 1.0], [0.0; 4]);
+    assert_eq!(out, [0.75, 0.5, 0.0, 0.5]);
+    assert!(!Blend { enabled: true, ..Blend::default() }.dual_source());
+}
+
+#[test]
 fn colours_pack_and_unpack() {
     assert_eq!(pack_argb([1.0, 0.0, 0.5, 1.0]), 0xFFFF_0080);
     assert_eq!(pack_argb([2.0, -1.0, 0.0, 0.0]), 0x00FF_0000);
