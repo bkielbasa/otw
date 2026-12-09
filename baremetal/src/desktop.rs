@@ -46,6 +46,9 @@ struct Running {
     /// Started by OTW itself in the background (the updater): it takes
     /// neither the keyboard nor a place on the taskbar.
     background: bool,
+    /// What the desktop reads of it without its lock: whether it drew
+    /// anything new, the pointer it asks for (#270).
+    shown: alloc::sync::Arc<otw_vm::win32::published::Shown>,
 }
 
 struct RunningList(Vec<Running>);
@@ -68,21 +71,16 @@ static NOTICES: otw_vm::platform::sync::Mutex<Vec<(String, String)>> = otw_vm::p
 /// reports: `[desktop looks]`).
 #[derive(Clone, Copy)]
 enum Look {
-    /// Drawing its windows into a frame.
+    /// Drawing its windows into a frame (and, in the same hold, what the
+    /// taskbar and the pointer need of it until the next frame, #270).
     Compose,
-    /// Its taskbar buttons.
-    Tasks,
-    /// Whether it drew anything new.
-    Changed,
-    /// The pointer: over which program, and its shape.
-    Pointer,
     /// Input for it (or a click on its taskbar button).
     Input,
     /// The rest: the screen's mode, the foreground, the session ending.
     Other,
 }
 
-static LOOKS: [core::sync::atomic::AtomicU64; 6] = [const { core::sync::atomic::AtomicU64::new(0) }; 6];
+static LOOKS: [core::sync::atomic::AtomicU64; 3] = [const { core::sync::atomic::AtomicU64::new(0) }; 3];
 
 /// Take a program's lock to look at it (ahead of its own threads).
 fn look(lock: &alloc::sync::Arc<otw_vm::kernel::lock::BigLock>, why: Look) -> otw_vm::kernel::lock::Hold {
@@ -101,8 +99,12 @@ pub struct Desktop {
     /// each frame.
     background: Surface,
     background_stale: bool,
-    /// The task list the background was painted with.
-    background_tasks: Vec<(String, bool)>,
+    /// The taskbar's buttons as the last frame showed them (a click picks
+    /// one of these).
+    tasks: Vec<Task>,
+    /// The programs as the last frame showed them, back to front: which
+    /// one the pointer is over, and the pointer it asks for (#270).
+    views: Vec<otw_vm::win32::published::View>,
     screen: ScreenCopy,
     stats: FrameStats,
     dirty: bool,
@@ -120,8 +122,6 @@ pub struct Desktop {
     /// A button press went to a program: until every button is up, the
     /// pointer is that program's (resizing its window, dragging).
     program_pressed: bool,
-    /// When the pointer's shape was last looked at.
-    last_shape: u64,
     /// When the last step began (OTW_PROFILE).
     last_step: u64,
     /// When a key went to a program that no frame has shown since
@@ -196,7 +196,8 @@ pub fn run(system: &System) -> ! {
         frame: Surface::new(width as i32, height as i32, 24),
         background: Surface::new(width as i32, height as i32, 24),
         background_stale: true,
-        background_tasks: Vec::new(),
+        tasks: Vec::new(),
+        views: Vec::new(),
         screen: ScreenCopy::new(&screen),
         stats: FrameStats::default(),
         dirty: true,
@@ -208,7 +209,6 @@ pub fn run(system: &System) -> ! {
         mode_generation: otw_vm::win32::adapter::generation(),
         foreground_generation: 0,
         program_pressed: false,
-        last_shape: 0,
         last_step: 0,
         key_at: None,
         ending: None,
@@ -418,14 +418,21 @@ pub fn program_started(program: &Program, lock: &alloc::sync::Arc<otw_vm::kernel
     }
     let id = NEXT_RUNNING.fetch_add(1, Ordering::SeqCst);
     let background = BACKGROUND.lock().unwrap().iter().any(|b| b.eq_ignore_ascii_case(name));
-    RUNNING.lock().unwrap().0.push(Running { id, shared: Rc::as_ptr(program), lock: lock.clone(), name: String::from(name), background });
+    let shown = program.borrow().gui.shown.share();
+    RUNNING.lock().unwrap().0.push(Running { id, shared: Rc::as_ptr(program), lock: lock.clone(), name: String::from(name), background, shown });
     id
 }
 
 /// A program ended (call without holding its lock).
 pub fn program_ended(id: u64) {
     RUNNING.lock().unwrap().0.retain(|r| r.id != id);
+    // Its windows go from the screen (and from what the pointer is over)
+    // at the next frame.
+    ENDED.store(true, Ordering::Release);
 }
+
+/// A program ended since the desktop last looked (`programs_changed`).
+static ENDED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// A program waits (for input, or to let time pass). The desktop runs on
 /// its own: sleep, without the program's lock.
@@ -520,11 +527,12 @@ impl Desktop {
         let now_s = apic::now_us() / (crate::report::interval_s() * 1_000_000);
         if LAST_REPORT.swap(now_s, Ordering::Relaxed) != now_s {
             if crate::profile::on() {
-                let [compose, tasks, changed, pointer, input, other] = LOOKS.each_ref().map(|n| n.swap(0, Ordering::Relaxed));
-                log!("OTW kernel: [desktop looks] compose {compose}, tasks {tasks}, changed {changed}, pointer {pointer}, input {input}, other {other}");
+                let [compose, input, other] = LOOKS.each_ref().map(|n| n.swap(0, Ordering::Relaxed));
+                log!("OTW kernel: [desktop looks] compose {compose}, input {input}, other {other}");
             }
             if otw_vm::platform::env::var("OTW_TRACE_STATUS").is_ok_and(|v| v != "0") {
-                each_program(Look::Other, |shared, name| {
+                each_program(Look::Other, |r, shared| {
+                    let name = &r.name;
                     for w in shared.gui.windows.iter().filter(|w| w.style & WS_CHILD == 0) {
                         log!(
                             "OTW kernel: [window] {name} {:#x} {:?} {:?} visible {} min {} at {},{} {}x{} style {:#x} ex {:#x} owner {:#x} parent {:#x}",
@@ -573,16 +581,9 @@ impl Desktop {
         if running && now - self.last_frame >= 33_000 && (programs_changed() || now - self.last_frame >= 1_000_000) {
             self.dirty = true;
         }
-        // The pointer's shape: looked at when it moved, and often enough
-        // to follow programs' SetCursor.
-        let mut shape = self.screen.shape;
-        if self.input.pointer != pointer_before || self.dirty || now - self.last_shape >= 30_000 {
-            shape = self.pointer_shape();
-            self.last_shape = now;
-        }
         let programs_drawn = self.dirty && running;
         if self.dirty {
-            self.draw(shape);
+            self.draw();
             self.last_frame = now;
             crate::latency::FRAME.add(apic::now_us() - now);
             if programs_drawn {
@@ -590,10 +591,14 @@ impl Desktop {
                     crate::latency::KEY_TO_SCREEN.add(apic::now_us() - at);
                 }
             }
-        } else if self.input.pointer != pointer_before || shape != self.screen.shape {
-            // Only the pointer moved (or changed): put back what was under
-            // it, draw it again.
-            self.screen.move_pointer(self.input.pointer, shape);
+        } else {
+            // The pointer's shape, each step (the programs' SetCursor, read
+            // without their locks, #270). Only the pointer moved (or
+            // changed): put back what was under it, draw it again.
+            let shape = self.pointer_shape();
+            if self.input.pointer != pointer_before || shape != self.screen.shape {
+                self.screen.move_pointer(self.input.pointer, shape);
+            }
         }
         crate::latency::STEP_WORK.add(apic::now_us() - step_started);
         if block {
@@ -601,22 +606,6 @@ impl Desktop {
             // holding a program's subsystem lock meanwhile.
             otw_vm::kernel::lock::unlocked(|| crate::sched::sleep_us(1000));
         }
-    }
-
-    fn tasks(&self) -> Vec<Task> {
-        let mut tasks = Vec::new();
-        if self.shell.secure_shown() {
-            return tasks;
-        }
-        let now = otw_vm::win32::procs::now();
-        each_program(Look::Tasks, |shared, name| {
-            tasks.extend(otw_vm::win32::user::taskbar_windows(&shared.gui).map(|w| {
-                let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
-                Task { label, active: w.hwnd == shared.gui.active_hwnd, flashing: shared.gui.flashing.contains(&w.hwnd), program: String::from(name) }
-            }));
-            false
-        });
-        tasks
     }
 
     /// The taskbar button `index` (of `tasks`) was clicked: its program
@@ -649,11 +638,13 @@ impl Desktop {
     }
 
     /// The pointer's shape: the shell's over its own parts, else that of
-    /// the program under it (or the one a held button went to).
+    /// the program under it (or the one a held button went to). From the
+    /// programs as the last frame showed them, without their locks.
     fn pointer_shape(&self) -> Shape {
+        use otw_vm::win32::published::shape;
         let (x, y) = self.input.pointer;
         if self.program_pressed {
-            if let Some(shape) = program_shape(None) {
+            if let Some(shape) = shape(&self.views, None) {
                 return shape;
             }
         }
@@ -661,21 +652,19 @@ impl Desktop {
         if let Some(shape) = self.shell.cursor(x, y, over) {
             return shape;
         }
-        program_shape(Some((x, y))).unwrap_or(Shape::Arrow)
+        shape(&self.views, Some((x, y))).unwrap_or(Shape::Arrow)
     }
 
-    fn draw(&mut self, shape: Shape) {
+    fn draw(&mut self) {
         let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[desktop draw]")));
         let started = apic::now_us();
-        let tasks = self.tasks();
-        let t1 = apic::now_us();
-        let task_list: Vec<(String, bool)> = tasks.iter().map(|t| (t.label.clone(), t.active)).collect();
-        if self.background_stale || task_list != self.background_tasks {
+        // (The background has no taskbar: that is on top.)
+        if self.background_stale {
             self.background.pixels.fill(0);
-            self.shell.paint(&mut self.background, Layer::Background, &tasks);
+            self.shell.paint(&mut self.background, Layer::Background, &[]);
             self.background_stale = false;
-            self.background_tasks = task_list;
         }
+        let t1 = apic::now_us();
         // The log-on, locked and User Account Control screens hide every
         // program.
         let hidden = self.shell.secure_shown();
@@ -695,10 +684,20 @@ impl Desktop {
         // the background went first, then washed.
         let mut ghosted: Vec<Rect> = Vec::new();
         let background = &self.background;
-        each_program(Look::Compose, |shared, _| {
+        // In the same hold: the taskbar's buttons, and what the pointer
+        // needs of the program until the next frame (#270: they took its
+        // lock again, hundreds of times a second).
+        let mut tasks: Vec<Task> = Vec::new();
+        let mut views: Vec<otw_vm::win32::published::View> = Vec::new();
+        each_program(Look::Compose, |r, shared| {
             if hidden {
                 return true;
             }
+            views.push(otw_vm::win32::published::View::of(&shared.gui, r.background));
+            tasks.extend(otw_vm::win32::user::taskbar_windows(&shared.gui).map(|w| {
+                let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
+                Task { label, active: w.hwnd == shared.gui.active_hwnd, flashing: shared.gui.flashing.contains(&w.hwnd), program: r.name.clone() }
+            }));
             for window in &shared.gui.windows {
                 if !window.visible || window.minimized || window.style & WS_CHILD != 0 {
                     continue;
@@ -744,10 +743,15 @@ impl Desktop {
         let t3 = apic::now_us();
         self.shell.paint(&mut self.frame, Layer::Foreground, &tasks);
         self.shell.paint(&mut self.frame, Layer::Top, &tasks);
+        self.tasks = tasks;
+        self.views = views;
         let painted = apic::now_us();
         if self.stats.frames % 200 == 1 && crate::profile::on() {
-            log!("OTW kernel: [paint] tasks {} us, windows {} us, layers and background {} us, top {} us", t1 - started, t2 - t1, t3 - t2, painted - t3);
+            log!("OTW kernel: [paint] background {} us, windows {} us, layers and background {} us, top {} us", t1 - started, t2 - t1, t3 - t2, painted - t3);
         }
+        // The pointer as the programs just drawn ask for it (a click that
+        // brought one to the front shows its pointer in the same frame).
+        let shape = self.pointer_shape();
         let rows = self.screen.show(&self.frame, self.input.pointer, shape);
         if self.stats.frames == 0 {
             log!("OTW kernel: desktop on the screen ({} ms since start)", crate::ms_since_start());
@@ -761,12 +765,7 @@ impl Desktop {
         if self.shell.secure_shown() {
             return false;
         }
-        let mut over = false;
-        each_program(Look::Pointer, |shared, _| {
-            over |= top_level_at(&shared.gui, x, y).is_some();
-            over
-        });
-        over
+        otw_vm::win32::published::over(&self.views, x, y)
     }
 
     fn has_programs(&self) -> bool {
@@ -887,7 +886,7 @@ impl Desktop {
         if moved && !self.shell.secure_shown() && (held != 0 || self.over_program(x, y)) {
             self.to_program(RawInput::Move { x, y });
         }
-        let tasks = self.tasks();
+        let tasks = core::mem::take(&mut self.tasks);
         for (bit, button, number) in [(1u8, Button::Left, 0u8), (2u8, Button::Right, 1u8)] {
             let now = flags & bit != 0;
             let before = held & bit != 0;
@@ -944,6 +943,7 @@ impl Desktop {
         if flags & 7 == 0 {
             self.program_pressed = false;
         }
+        self.tasks = tasks;
         changed
     }
 
@@ -1033,7 +1033,7 @@ fn on_screen(shared: &SharedState) -> bool {
 
 /// Run `f` on each program's Win32 state (back to front) that is on the
 /// desktop shown, under its lock; `f` returning true stops.
-fn each_program(why: Look, mut f: impl FnMut(&SharedState, &str) -> bool) {
+fn each_program(why: Look, mut f: impl FnMut(&Running, &SharedState) -> bool) {
     let running = RUNNING.lock().unwrap();
     for r in &running.0 {
         let _hold = look(&r.lock, why);
@@ -1041,7 +1041,7 @@ fn each_program(why: Look, mut f: impl FnMut(&SharedState, &str) -> bool) {
         if !on_screen(&shared) {
             continue;
         }
-        if f(&shared, &r.name) {
+        if f(r, &shared) {
             break;
         }
     }
@@ -1065,40 +1065,17 @@ fn hung_at(x: i32, y: i32) -> Option<u32> {
     None
 }
 
-/// The pointer's shape a program shows: the one whose window is at `at`
-/// (the front one), or the front program with a window (None).
-fn program_shape(at: Option<(i32, i32)>) -> Option<Shape> {
-    let running = RUNNING.lock().unwrap();
-    let r = running.0.iter().rev().find(|r| {
-        let _hold = look(&r.lock, Look::Pointer);
-        let shared = unsafe { &*r.shared }.borrow();
-        on_screen(&shared)
-            && match at {
-                Some((x, y)) => top_level_at(&shared.gui, x, y).is_some(),
-                None => !r.background && has_window(&shared.gui),
-            }
-    })?;
-    let _hold = look(&r.lock, Look::Pointer);
-    let shared = unsafe { &*r.shared }.borrow();
-    Some(otw_vm::win32::cursor::program_shape(&shared))
-}
-
-/// Whether a program changed what it shows since the last look (its
-/// `gui.dirty`, set by drawing in a window and by changes to windows;
-/// cleared here). Asked every step until one did: a program whose lock
-/// is busy is asked again at the next step, not waited for. Waiting
-/// (urgently, ahead of the program's own threads) made each of VLC's
-/// threads queue behind the desktop, hundreds of times a second (#176).
+/// Whether a program changed what it shows since the last look (set by
+/// drawing in a window and by changes to windows, `GuiState::mark_dirty`;
+/// cleared here). Asked every step until one did, without the programs'
+/// locks: taking them (even only when free, #176) to read the flag was
+/// most of the desktop's holds of VLC's lock, once a millisecond between
+/// its frames (#270).
 fn programs_changed() -> bool {
     let running = RUNNING.lock().unwrap();
-    let mut changed = false;
+    let mut changed = ENDED.swap(false, Ordering::AcqRel);
     for r in &running.0 {
-        let Some(_hold) = otw_vm::kernel::lock::Hold::try_urgent(&r.lock) else { continue };
-        LOOKS[Look::Changed as usize].fetch_add(1, Ordering::Relaxed);
-        match unsafe { &*r.shared }.try_borrow_mut() {
-            Ok(mut shared) => changed |= core::mem::replace(&mut shared.gui.dirty, false),
-            Err(_) => changed = true,
-        }
+        changed |= r.shown.take_changed();
     }
     changed
 }
@@ -1256,5 +1233,5 @@ impl FrameStats {
 /// Whether a program shows a top-level window the user can see (WiX
 /// Burn's elevated engine has only a WS_VISIBLE window of size 0 x 0, #135).
 fn has_window(gui: &otw_vm::win32::GuiState) -> bool {
-    gui.windows.iter().any(|w| w.style & WS_CHILD == 0 && !w.minimized && otw_vm::win32::user::shown_to_the_user(w))
+    otw_vm::win32::published::shows_a_window(gui)
 }
