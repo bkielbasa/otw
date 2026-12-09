@@ -5,7 +5,10 @@
 //! section 6.1.14 and its state tables), each group with its own enables
 //! (GL_LINE_BIT: GL_LINE_SMOOTH and GL_LINE_STIPPLE...), GL_ENABLE_BIT
 //! every enable. State that belongs to no group (the matrix stacks, the
-//! buffers' contents, objects) is never touched.
+//! buffers' contents, objects) is never touched; the one exception is
+//! GL_TEXTURE_BIT, which keeps the parameters of the textures bound to
+//! each unit's targets (#253). Both calls are commands: inside glNewList
+//! they are compiled into the list (#252), unlike glPushClientAttrib.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -68,7 +71,105 @@ pub fn enable_group(cap: u32) -> u32 {
     }
 }
 
+/// One glPushAttrib: its mask, the state, and (GL_TEXTURE_BIT) the
+/// parameters of the textures bound then.
+#[derive(Clone, Debug)]
+pub struct Pushed {
+    mask: u32,
+    state: Box<Context>,
+    textures: Vec<(u32, TexParams)>,
+}
+
+/// A texture object's parameters (OpenGL 2.1's table 6.20, the texture
+/// group): what GL_TEXTURE_BIT keeps of the bound textures. Not their
+/// images.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TexParams {
+    min_filter: u32,
+    mag_filter: u32,
+    wraps: [u32; 3],
+    border: [f32; 4],
+    priority: f32,
+    lod: [f32; 3],
+    levels: (u32, u32),
+    compare: (u32, u32),
+    auto_mipmap: bool,
+}
+
+impl TexParams {
+    fn of(t: &Texture) -> Self {
+        TexParams {
+            min_filter: t.min_filter,
+            mag_filter: t.mag_filter,
+            wraps: [t.wrap_s, t.wrap_t, t.wrap_r],
+            border: t.border,
+            priority: t.priority,
+            lod: t.lod,
+            levels: (t.base_level, t.max_level),
+            compare: (t.compare_mode, t.compare_func),
+            auto_mipmap: t.auto_mipmap,
+        }
+    }
+
+    fn put(&self, t: &mut Texture) {
+        t.min_filter = self.min_filter;
+        t.mag_filter = self.mag_filter;
+        [t.wrap_s, t.wrap_t, t.wrap_r] = self.wraps;
+        t.border = self.border;
+        t.priority = self.priority;
+        t.lod = self.lod;
+        (t.base_level, t.max_level) = self.levels;
+        (t.compare_mode, t.compare_func) = self.compare;
+        t.auto_mipmap = self.auto_mipmap;
+    }
+}
+
 impl Context {
+    /// glPushAttrib(`mask`).
+    pub fn push_attrib(&mut self, mask: u32) {
+        if self.attrib_stack.len() >= MAX_ATTRIB_DEPTH {
+            return self.set_error(GL_STACK_OVERFLOW);
+        }
+        let textures = if mask & GL_TEXTURE_BIT != 0 { self.bound_texture_params() } else { Vec::new() };
+        let state = Box::new(self.attrib_copy());
+        self.attrib_stack.push(Pushed { mask, state, textures });
+    }
+
+    /// glPopAttrib.
+    pub fn pop_attrib(&mut self) {
+        let Some(pushed) = self.attrib_stack.pop() else {
+            return self.set_error(GL_STACK_UNDERFLOW);
+        };
+        // The textures' parameters go back into the objects bound at
+        // the push, those still there (texture 0, the default one,
+        // always is).
+        for (name, params) in &pushed.textures {
+            if *name == 0 {
+                params.put(self.textures.entry(0).or_default());
+            } else if let Some(texture) = self.textures.get_mut(name) {
+                params.put(texture);
+            }
+        }
+        self.restore(pushed.mask, *pushed.state);
+    }
+
+    /// The parameters of every texture bound to a unit's target, each
+    /// texture once.
+    fn bound_texture_params(&self) -> Vec<(u32, TexParams)> {
+        let mut names: Vec<u32> = self.texture_units().into_iter().chain(self.bindings.values().copied()).collect();
+        names.sort_unstable();
+        names.dedup();
+        let default = Texture::default();
+        names
+            .into_iter()
+            .filter_map(|name| match self.textures.get(&name) {
+                Some(t) => Some((name, TexParams::of(t))),
+                None if name == 0 => Some((0, TexParams::of(&default))),
+                None => None,
+            })
+            .collect()
+    }
+
     /// What glPushAttrib keeps: the context without its buffers, display
     /// lists, textures and objects (they are not attributes).
     pub fn attrib_copy(&mut self) -> Context {
@@ -77,6 +178,8 @@ impl Context {
         let lists = core::mem::take(&mut self.lists);
         let textures = core::mem::take(&mut self.textures);
         let objects = core::mem::take(&mut self.objects);
+        let stack = core::mem::take(&mut self.attrib_stack);
+        let recording = self.recording.take();
         let window = self.window_framebuffer.take();
         let stencil = core::mem::take(&mut self.stencil);
         let window_stencil = self.window_stencil.take();
@@ -98,13 +201,15 @@ impl Context {
         self.lists = lists;
         self.textures = textures;
         self.objects = objects;
+        self.attrib_stack = stack;
+        self.recording = recording;
         self.window_framebuffer = window;
         saved
     }
 
     /// glPopAttrib of a state glPushAttrib(`mask`) saved: the groups
     /// `mask` names come back, the rest stays as it is now.
-    pub fn pop_attrib(&mut self, mask: u32, mut saved: Context) {
+    pub fn restore(&mut self, mask: u32, mut saved: Context) {
         let has = |bit: u32| mask & bit != 0;
         if has(GL_CURRENT_BIT) {
             self.current = saved.current;
@@ -174,6 +279,9 @@ impl Context {
             self.clear_color = saved.clear_color;
             self.logic_op = saved.logic_op;
             self.window_draw_buffers = core::mem::take(&mut saved.window_draw_buffers);
+        }
+        if has(GL_LIST_BIT) {
+            self.list_base = saved.list_base;
         }
         if has(GL_EVAL_BIT) {
             self.map_grid = saved.map_grid;

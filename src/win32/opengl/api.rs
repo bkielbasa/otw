@@ -364,11 +364,8 @@ pub(super) struct Client {
     pub(super) unpack_alignment: u32,
     pack_alignment: u32,
     pub(super) unpack_row_length: u32,
-    list_base: u32,
     next_list: u32,
     next_texture: u32,
-    /// glPushAttrib's stack: its mask, the state, GL_LIST_BIT's list base.
-    attribs: Vec<(u32, Context, u32)>,
     /// glPushClientAttrib's stack: its mask, the arrays and pixel storage,
     /// and GL_ARRAY_BUFFER's binding.
     client_attribs: Vec<(u32, Box<Client>, u32)>,
@@ -1312,7 +1309,7 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0D38 => vec![4.0],                                           // GL_MAX_PROJECTION_STACK_DEPTH
         0x0D39 => vec![4.0],                                           // GL_MAX_TEXTURE_STACK_DEPTH
         0x0D35 => vec![16.0],                                          // GL_MAX_ATTRIB_STACK_DEPTH
-        0x0BB0 => vec![client.attribs.len() as f64],                   // GL_ATTRIB_STACK_DEPTH
+        0x0BB0 => vec![context.attrib_stack.len() as f64],                  // GL_ATTRIB_STACK_DEPTH
         0x0BB1 => vec![client.client_attribs.len() as f64],            // GL_CLIENT_ATTRIB_STACK_DEPTH
         0x0B31 => vec![64.0],                                          // GL_MAX_LIST_NESTING
         0x0D30 => vec![32.0],                                          // GL_MAX_EVAL_ORDER
@@ -1377,7 +1374,7 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0B52 => b(context.light_two_side),                           // GL_LIGHT_MODEL_TWO_SIDE
         0x0B53 => context.light_model_ambient.iter().map(|&v| f64::from(v)).collect(), // GL_LIGHT_MODEL_AMBIENT
         0x0B54 => vec![if context.shade_flat { 0x1D00 as f64 } else { 0x1D01 as f64 }], // GL_SHADE_MODEL
-        0x0B32 => vec![client.list_base as f64],                       // GL_LIST_BASE
+        0x0B32 => vec![context.list_base as f64],                     // GL_LIST_BASE
         0x0C40 => vec![context.picking.mode as f64],                   // GL_RENDER_MODE
         0x0CB0..=0x0CB9 => vec![context.pixel_maps.maps[(pname - 0x0CB0) as usize].len() as f64], // GL_PIXEL_MAP_*_SIZE
         0x0D34 => vec![super::pixels::MAX_PIXEL_MAP as f64],          // GL_MAX_PIXEL_MAP_TABLE
@@ -1837,7 +1834,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
         }
         "glIsList" => with_current(ctx, thread, |c, _| u64::from(c.lists.contains_key(&a.u(0)))).unwrap_or(0),
         "glListBase" => {
-            with_current(ctx, thread, |_, client| client.list_base = a.u(0));
+            with_current(ctx, thread, |c, _| c.command(Cmd::ListBase(a.u(0))));
             0
         }
         "glCallLists" => {
@@ -1850,11 +1847,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             let names: Vec<u32> = (0..n.min(65536))
                 .map(|i| read_component(memory, at + i * size, kind, false) as i64 as u32)
                 .collect();
-            with_current(ctx, thread, |c, client| {
-                for list in names {
-                    c.command(Cmd::CallList(client.list_base.wrapping_add(list)));
-                }
-            });
+            with_current(ctx, thread, |c, _| c.command(Cmd::CallLists(names)));
             0
         }
         "glEnableClientState" | "glDisableClientState" => {
@@ -2007,27 +2000,13 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             read_pixels(ctx, memory, thread, a);
             0
         }
+        // Compiled into display lists (#252), unlike the client pair.
         "glPushAttrib" => {
-            let mask = a.u(0);
-            with_current(ctx, thread, |c, client| {
-                if client.attribs.len() >= super::attrib::MAX_ATTRIB_DEPTH {
-                    return c.set_error(gl::GL_STACK_OVERFLOW);
-                }
-                let saved = c.attrib_copy();
-                client.attribs.push((mask, saved, client.list_base));
-            });
+            with_current(ctx, thread, |c, _| c.command(Cmd::PushAttrib(a.u(0))));
             0
         }
         "glPopAttrib" => {
-            with_current(ctx, thread, |c, client| match client.attribs.pop() {
-                Some((mask, saved, list_base)) => {
-                    if mask & super::attrib::GL_LIST_BIT != 0 {
-                        client.list_base = list_base;
-                    }
-                    c.pop_attrib(mask, saved);
-                }
-                None => c.set_error(gl::GL_STACK_UNDERFLOW),
-            });
+            with_current(ctx, thread, |c, _| c.command(Cmd::PopAttrib));
             0
         }
         "glPushClientAttrib" => {

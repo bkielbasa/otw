@@ -111,13 +111,13 @@ fn each_group_comes_back_alone() {
         let mut c = Context::new(8, 8);
         let saved = c.attrib_copy();
         change(&mut c);
-        c.pop_attrib(*bit, saved);
+        c.restore(*bit, saved);
         assert!(undone(&c), "case {i}: its own bit");
         // With every other bit it stays.
         let mut c = Context::new(8, 8);
         let saved = c.attrib_copy();
         change(&mut c);
-        c.pop_attrib(GL_ALL_ATTRIB_BITS & !bit, saved);
+        c.restore(GL_ALL_ATTRIB_BITS & !bit, saved);
         assert!(!undone(&c), "case {i}: the other bits");
     }
 }
@@ -130,7 +130,7 @@ fn gl_enable_bit_brings_back_enables_and_their_copies_but_not_values() {
     c.command(Cmd::Enable(GL_LIGHT0 + 2, true));
     c.command(Cmd::Enable(GL_DEPTH_TEST, true));
     c.command(Cmd::LineWidth(3.0));
-    c.pop_attrib(GL_ENABLE_BIT, saved);
+    c.restore(GL_ENABLE_BIT, saved);
     assert!(!c.is_enabled(GL_BLEND));
     assert!(!c.blend.enabled);
     assert!(!c.is_enabled(GL_LIGHT0 + 2));
@@ -147,7 +147,7 @@ fn a_group_brings_back_its_own_enables_only() {
     c.command(Cmd::Enable(GL_LIGHT0, false));
     c.command(Cmd::Enable(GL_LIGHTING, true));
     c.command(Cmd::Enable(GL_BLEND, true));
-    c.pop_attrib(GL_LIGHTING_BIT, saved);
+    c.restore(GL_LIGHTING_BIT, saved);
     assert!(c.is_enabled(GL_LIGHT0));
     assert!(c.lights[0].enabled);
     assert!(!c.is_enabled(GL_LIGHTING));
@@ -182,7 +182,7 @@ fn gl_texture_bit_brings_back_every_unit_but_not_its_matrix() {
     let mut c = two_units();
     let saved = c.attrib_copy();
     change_unit_one(&mut c);
-    c.pop_attrib(GL_TEXTURE_BIT, saved);
+    c.restore(GL_TEXTURE_BIT, saved);
     assert_eq!(c.active_texture, 0);
     let one = c.unit_state(1);
     assert!(one.caps[UNIT_CAPS.iter().position(|&cap| cap == GL_TEXTURE_2D).unwrap()]);
@@ -202,7 +202,7 @@ fn gl_enable_bit_brings_back_each_units_enables_only() {
     let mut c = two_units();
     let saved = c.attrib_copy();
     change_unit_one(&mut c);
-    c.pop_attrib(GL_ENABLE_BIT, saved);
+    c.restore(GL_ENABLE_BIT, saved);
     // Unit 1 stays active with texture 5, its GL_TEXTURE_2D on again.
     assert_eq!(c.active_texture, 1);
     assert_eq!(c.bound_texture, 5);
@@ -269,5 +269,221 @@ fn client_attrib_groups_come_back_alone() {
     gl.call("glPopClientAttrib", &[]);
     assert_eq!(gl.ints(GL_UNPACK_ALIGNMENT, 1), [8]);
     assert_eq!(pointer(&mut gl), 0x2000);
+    assert_eq!(gl.error(), GL_NO_ERROR);
+}
+
+// ── In display lists (#252) ──────────────────────────────────────────
+
+const GL_COMPILE: u64 = 0x1300;
+const GL_COMPILE_AND_EXECUTE: u64 = 0x1301;
+const GL_LINE_WIDTH: u32 = 0x0B21;
+const GL_LIST_BASE: u32 = 0x0B32;
+const GL_ATTRIB_STACK_DEPTH: u32 = 0x0BB0;
+const GL_CLIENT_ATTRIB_STACK_DEPTH: u32 = 0x0BB1;
+
+#[test]
+fn a_list_that_pushes_and_pops_leaves_the_state_as_it_was() {
+    let mut gl = Gl::new();
+    gl.call("glNewList", &[1, GL_COMPILE]);
+    gl.call("glPushAttrib", &[u64::from(GL_LINE_BIT)]);
+    gl.call("glLineWidth", &[f(5.0)]);
+    gl.call("glPopAttrib", &[]);
+    gl.call("glEndList", &[]);
+    // Compiling ran nothing: no push left behind, the width as it was.
+    assert_eq!(gl.error(), GL_NO_ERROR);
+    assert_eq!(gl.ints(GL_ATTRIB_STACK_DEPTH, 1), [0]);
+    assert_eq!(gl.float(GL_LINE_WIDTH), 1.0);
+    // Called, the list's push and pop undo its own change.
+    gl.call("glLineWidth", &[f(2.0)]);
+    gl.call("glCallList", &[1]);
+    assert_eq!(gl.error(), GL_NO_ERROR);
+    assert_eq!(gl.float(GL_LINE_WIDTH), 2.0);
+    assert_eq!(gl.ints(GL_ATTRIB_STACK_DEPTH, 1), [0]);
+}
+
+#[test]
+fn a_push_in_one_list_is_popped_by_another() {
+    let mut gl = Gl::new();
+    gl.call("glNewList", &[1, GL_COMPILE]);
+    gl.call("glPushAttrib", &[u64::from(GL_LINE_BIT)]);
+    gl.call("glLineWidth", &[f(5.0)]);
+    gl.call("glEndList", &[]);
+    gl.call("glNewList", &[2, GL_COMPILE]);
+    gl.call("glPopAttrib", &[]);
+    gl.call("glEndList", &[]);
+    // Compiling a lone pop is no underflow.
+    assert_eq!(gl.error(), GL_NO_ERROR);
+    gl.call("glCallList", &[1]);
+    assert_eq!(gl.ints(GL_ATTRIB_STACK_DEPTH, 1), [1]);
+    assert_eq!(gl.float(GL_LINE_WIDTH), 5.0);
+    gl.call("glCallList", &[2]);
+    assert_eq!(gl.ints(GL_ATTRIB_STACK_DEPTH, 1), [0]);
+    assert_eq!(gl.float(GL_LINE_WIDTH), 1.0);
+    // Called once more, the pop underflows then.
+    gl.call("glCallList", &[2]);
+    assert_eq!(gl.error(), GL_STACK_UNDERFLOW);
+}
+
+#[test]
+fn compile_and_execute_pushes_now_and_again_when_called() {
+    let mut gl = Gl::new();
+    gl.call("glNewList", &[1, GL_COMPILE_AND_EXECUTE]);
+    gl.call("glPushAttrib", &[u64::from(GL_LINE_BIT)]);
+    gl.call("glEndList", &[]);
+    assert_eq!(gl.ints(GL_ATTRIB_STACK_DEPTH, 1), [1]);
+    gl.call("glCallList", &[1]);
+    assert_eq!(gl.ints(GL_ATTRIB_STACK_DEPTH, 1), [2]);
+}
+
+#[test]
+fn the_client_pair_runs_at_once_inside_a_list() {
+    let mut gl = Gl::new();
+    gl.call("glNewList", &[1, GL_COMPILE]);
+    gl.call("glPushClientAttrib", &[u64::from(GL_CLIENT_PIXEL_STORE_BIT)]);
+    gl.call("glEndList", &[]);
+    assert_eq!(gl.ints(GL_CLIENT_ATTRIB_STACK_DEPTH, 1), [1]);
+    gl.call("glCallList", &[1]);
+    assert_eq!(gl.ints(GL_CLIENT_ATTRIB_STACK_DEPTH, 1), [1]);
+    gl.call("glNewList", &[2, GL_COMPILE]);
+    gl.call("glPopClientAttrib", &[]);
+    gl.call("glEndList", &[]);
+    assert_eq!(gl.ints(GL_CLIENT_ATTRIB_STACK_DEPTH, 1), [0]);
+    assert_eq!(gl.error(), GL_NO_ERROR);
+}
+
+#[test]
+fn push_attrib_between_begin_and_end_is_an_error() {
+    let mut gl = Gl::new();
+    gl.call("glBegin", &[0]);
+    gl.call("glPushAttrib", &[u64::from(GL_LINE_BIT)]);
+    gl.call("glEnd", &[]);
+    assert_eq!(gl.error(), GL_INVALID_OPERATION);
+    assert_eq!(gl.ints(GL_ATTRIB_STACK_DEPTH, 1), [0]);
+}
+
+#[test]
+fn the_list_base_is_compiled_and_added_when_the_lists_are_called() {
+    let mut gl = Gl::new();
+    for (list, width) in [(5u64, 3.0f32), (15, 7.0)] {
+        gl.call("glNewList", &[list, GL_COMPILE]);
+        gl.call("glLineWidth", &[f(width)]);
+        gl.call("glEndList", &[]);
+    }
+    // List 1 calls "list 5" through glCallLists; list 2 sets the base.
+    gl.memory.write_u32(OUT, 5).unwrap();
+    gl.call("glNewList", &[1, GL_COMPILE]);
+    gl.call("glCallLists", &[1, 0x1405, u64::from(OUT)]); // GL_UNSIGNED_INT
+    gl.call("glEndList", &[]);
+    gl.call("glNewList", &[2, GL_COMPILE]);
+    gl.call("glListBase", &[10]);
+    gl.call("glEndList", &[]);
+    assert_eq!(gl.ints(GL_LIST_BASE, 1), [0]);
+    assert_eq!(gl.float(GL_LINE_WIDTH), 1.0);
+    gl.call("glCallList", &[1]);
+    assert_eq!(gl.float(GL_LINE_WIDTH), 3.0);
+    // With the base list 2 sets, list 1 calls list 15.
+    gl.call("glCallList", &[2]);
+    assert_eq!(gl.ints(GL_LIST_BASE, 1), [10]);
+    gl.call("glCallList", &[1]);
+    assert_eq!(gl.float(GL_LINE_WIDTH), 7.0);
+    assert_eq!(gl.error(), GL_NO_ERROR);
+}
+
+// ── GL_TEXTURE_BIT and the textures' parameters (#253) ───────────────
+
+const GL_TEXTURE_CUBE_MAP: u32 = 0x8513;
+const GL_TEXTURE_MIN_FILTER: u32 = 0x2801;
+const GL_TEXTURE_WRAP_S: u32 = 0x2802;
+const GL_TEXTURE_MAX_LEVEL: u32 = 0x813D;
+const GL_TEXTURE_BORDER_COLOR: u32 = 0x1004;
+const GL_NEAREST: u64 = 0x2600;
+const GL_LINEAR: u64 = 0x2601;
+const GL_NEAREST_MIPMAP_LINEAR: u32 = 0x2702;
+const GL_CLAMP_TO_EDGE: u64 = 0x812F;
+const GL_REPEAT: i32 = 0x2901;
+
+impl Gl {
+    fn tex_int(&mut self, target: u32, pname: u32) -> i32 {
+        self.call("glGetTexParameteriv", &[u64::from(target), u64::from(pname), u64::from(OUT)]);
+        self.memory.read_u32(OUT).unwrap() as i32
+    }
+
+    fn tex_param(&mut self, target: u32, pname: u32, value: u64) {
+        self.call("glTexParameteri", &[u64::from(target), u64::from(pname), value]);
+    }
+
+    /// A look at the current context.
+    fn with<R>(&self, f: impl FnOnce(&Context) -> R) -> R {
+        let thread = self.memory.current_thread();
+        super::api::with_current(&self.ctx, thread, |c, _| f(c)).unwrap()
+    }
+}
+
+#[test]
+fn gl_texture_bit_brings_back_the_bound_textures_parameters() {
+    let mut gl = Gl::new();
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_2D), 1]);
+    gl.tex_param(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.call("glPushAttrib", &[u64::from(GL_TEXTURE_BIT)]);
+    gl.tex_param(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.tex_param(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.tex_param(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
+    gl.call("glTexParameterf", &[u64::from(GL_TEXTURE_2D), 0x8066, f(0.25)]); // GL_TEXTURE_PRIORITY
+    gl.memory.write_u32(OUT + 64, 0.5f32.to_bits()).unwrap();
+    gl.call("glTexParameterfv", &[u64::from(GL_TEXTURE_2D), u64::from(GL_TEXTURE_BORDER_COLOR), u64::from(OUT + 64)]);
+    gl.call("glPopAttrib", &[]);
+    assert_eq!(gl.error(), GL_NO_ERROR);
+    assert_eq!(gl.tex_int(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER), GL_NEAREST as i32);
+    assert_eq!(gl.tex_int(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S), GL_REPEAT);
+    assert_eq!(gl.tex_int(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL), 1000);
+    assert_eq!(gl.with(|c| (c.textures[&1].priority, c.textures[&1].border)), (1.0, [0.0; 4]));
+}
+
+#[test]
+fn other_groups_leave_the_textures_parameters_alone() {
+    let mut gl = Gl::new();
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_2D), 1]);
+    gl.call("glPushAttrib", &[u64::from(GL_ALL_ATTRIB_BITS & !GL_TEXTURE_BIT)]);
+    gl.tex_param(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.call("glPopAttrib", &[]);
+    assert_eq!(gl.tex_int(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER), GL_LINEAR as i32);
+}
+
+#[test]
+fn the_parameters_go_back_into_the_textures_bound_at_the_push() {
+    let mut gl = Gl::new();
+    // Texture 2 on unit 1's GL_TEXTURE_2D, 4 on unit 0's cube map, the
+    // default texture on unit 0's GL_TEXTURE_2D.
+    gl.call("glActiveTexture", &[u64::from(GL_TEXTURE0 + 1)]);
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_2D), 2]);
+    gl.call("glActiveTexture", &[u64::from(GL_TEXTURE0)]);
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_CUBE_MAP), 4]);
+    gl.call("glPushAttrib", &[u64::from(GL_TEXTURE_BIT)]);
+    gl.tex_param(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.tex_param(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    // Unit 1's texture, changed while bound again: still restored.
+    gl.call("glActiveTexture", &[u64::from(GL_TEXTURE0 + 1)]);
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_2D), 0]);
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_2D), 2]);
+    gl.tex_param(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    // A texture bound only after the push keeps what it was given.
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_2D), 6]);
+    gl.tex_param(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.call("glPopAttrib", &[]);
+    assert_eq!(gl.error(), GL_NO_ERROR);
+    let filters = gl.with(|c| [0, 2, 4, 6].map(|n| c.textures.get(&n).map(|t| t.min_filter)));
+    let initial = Some(GL_NEAREST_MIPMAP_LINEAR);
+    assert_eq!(filters, [initial, initial, initial, Some(GL_NEAREST as u32)]);
+}
+
+#[test]
+fn a_texture_deleted_after_the_push_stays_deleted() {
+    let mut gl = Gl::new();
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_2D), 7]);
+    gl.call("glPushAttrib", &[u64::from(GL_TEXTURE_BIT)]);
+    gl.memory.write_u32(OUT, 7).unwrap();
+    gl.call("glDeleteTextures", &[1, u64::from(OUT)]);
+    gl.call("glPopAttrib", &[]);
+    assert_eq!(gl.call("glIsTexture", &[7]) & 0xFF, 0);
     assert_eq!(gl.error(), GL_NO_ERROR);
 }

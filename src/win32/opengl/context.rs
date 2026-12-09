@@ -272,6 +272,13 @@ pub enum Cmd {
     /// glDrawPixels of GL_STENCIL_INDEX (true) or GL_COLOR_INDEX: width,
     /// height, the indices bottom row first.
     DrawIndices(bool, u32, u32, Vec<i64>),
+    /// glPushAttrib / glPopAttrib (compiled into display lists, #252).
+    PushAttrib(u32),
+    PopAttrib,
+    /// glListBase, and glCallLists' names: the base is added when the
+    /// lists are called, not when a list holding the call is compiled.
+    ListBase(u32),
+    CallLists(Vec<u32>),
     /// glRasterPos / glDrawPixels are left out; anything else accepted
     /// without effect.
     Nop,
@@ -728,6 +735,10 @@ pub struct Context {
     pub provoking_first: bool,
     /// glMapGrid's grids (`eval`).
     pub map_grid: super::eval::MapGrid,
+    /// glListBase's base (GL_LIST_BIT's).
+    pub list_base: u32,
+    /// glPushAttrib's stack (`attrib`).
+    pub attrib_stack: Vec<super::attrib::Pushed>,
 }
 
 impl Context {
@@ -847,6 +858,8 @@ impl Context {
             sample_mask: u32::MAX,
             provoking_first: false,
             map_grid: super::eval::MapGrid::default(),
+            list_base: 0,
+            attrib_stack: Vec::new(),
         };
         context.resize(width, height);
         context
@@ -1013,6 +1026,7 @@ impl Context {
                     | Cmd::End
                     | Cmd::Material(..)
                     | Cmd::CallList(_)
+                    | Cmd::CallLists(_)
                     | Cmd::Nop
                     | Cmd::MultiTexCoord(..)
                     | Cmd::FogCoord(_)
@@ -1381,6 +1395,15 @@ impl Context {
                     self.depth_of_calls -= 1;
                 }
             }
+            Cmd::CallLists(names) => {
+                let base = self.list_base;
+                for name in names {
+                    self.execute(Cmd::CallList(base.wrapping_add(name)));
+                }
+            }
+            Cmd::ListBase(base) => self.list_base = base,
+            Cmd::PushAttrib(mask) => self.push_attrib(mask),
+            Cmd::PopAttrib => self.pop_attrib(),
             Cmd::Draw(mode, vertices) => self.draw(mode, &vertices),
             Cmd::MultiTexCoord(unit, t) => match unit {
                 0 => self.current.texcoord = t,
