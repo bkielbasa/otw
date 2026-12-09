@@ -180,6 +180,9 @@ pub struct State {
     owners: HashMap<u32, u32>,
     /// The device whose method is making objects now.
     making_for: Option<u32>,
+    /// A thread draws without the process's lock, over the resources
+    /// taken out of `resources` (`off_lock`).
+    drawing: bool,
     factory: Option<u32>,
     adapter: Option<u32>,
     output: Option<u32>,
@@ -535,6 +538,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     // Firefox's vsync thread waits for the vertical blank 60 times a
     // second: traced, those would be most of the trace.
     let trace = || trace() && !name.ends_with("_WaitForVBlank");
+    let thread = memory.current_thread();
+    // The exports (factories, devices, D3DCompile) read no resource; what
+    // they make joins the resources when the draw's come back.
+    if name.starts_with("D3D_") {
+        wait_for_draw(ctx, thread, name);
+    }
+    let started = std::time::Instant::now();
     let value = if let Some(method) = name.strip_prefix("D3D_") {
         let (kind, method) = method.split_once('_')?;
         let kind = com::kind_named(kind)?;
@@ -550,6 +560,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     };
     if trace() {
         eprintln!("[d3d]   = {value:#x}");
+    }
+    let ms = started.elapsed().as_millis() as u64;
+    if crate::kernel::lock::long_wait_threshold().is_some_and(|t| ms >= t) {
+        let pid = ctx.shared.borrow().pid;
+        eprintln!("[d3d] process {pid:#x} thread {thread}: {name} took {ms} ms");
     }
     Some(if wide { ApiOutcome::wide(value, count) } else { ApiOutcome::new(value as u32, count) })
 }
@@ -1917,12 +1932,144 @@ fn bind_uavs(list: &mut Vec<Option<View>>, views: Vec<(usize, Option<View>)>) {
 
 /// Draw and report a failure (a shader the interpreter can't run).
 fn run_draw(ctx: &ApiContext, context: u32, call: DrawCall) {
-    let mut shared = ctx.shared.borrow_mut();
-    let state = &mut shared.d3d11;
-    let Some(pipeline) = state.pipelines.get(&context).cloned() else { return };
-    if let Err(error) = pipeline::draw(&mut state.resources, &pipeline, call) {
+    let trace = std::env::var_os("OTW_TRACE_D3D_DRAWS").is_some();
+    let started = std::time::Instant::now();
+    let done = off_lock(ctx, context, |resources, pipeline| {
+        let before = if trace { target_pixels(resources, pipeline) } else { None };
+        let result = pipeline::draw(resources, pipeline, call);
+        if trace {
+            trace_draw(resources, pipeline, call, before, started);
+        }
+        result
+    });
+    if let Some(Err(error)) = done {
         eprintln!("[d3d] draw: {error}");
     }
+}
+
+/// Run `work`, a draw or a dispatch on `context`'s pipeline, over the
+/// device's resources taken out of the process's state, without the
+/// process's lock (#233). A frame of Firefox's WebRender on the VM had a
+/// single DrawIndexedInstanced of ten seconds, and with the lock held all
+/// that time the GPU process's other threads waited for it: its main
+/// thread could not answer the browser's synchronous message within the
+/// 10 s the browser gives it, and the browser killed the GPU process.
+/// Meanwhile the process's other Direct3D calls wait for the resources to
+/// come back (`wait_for_draw`); its other calls go on.
+fn off_lock<R>(ctx: &ApiContext, context: u32, work: impl FnOnce(&mut HashMap<u32, Resource>, &Pipeline) -> R) -> Option<R> {
+    let (pipeline, resources) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let state = &mut shared.d3d11;
+        let pipeline = state.pipelines.get(&context).cloned()?;
+        state.drawing = true;
+        (pipeline, std::mem::take(&mut state.resources))
+    };
+    /// Puts the resources back however the work ends.
+    struct Back<'a> {
+        ctx: &'a ApiContext,
+        resources: HashMap<u32, Resource>,
+    }
+    impl Drop for Back<'_> {
+        fn drop(&mut self) {
+            let mut shared = self.ctx.shared.borrow_mut();
+            let state = &mut shared.d3d11;
+            // What the exports made meanwhile (a swap chain's buffers):
+            // methods waited, so nothing else changed.
+            let made = std::mem::take(&mut state.resources);
+            state.resources = std::mem::take(&mut self.resources);
+            state.resources.extend(made);
+            state.drawing = false;
+        }
+    }
+    let mut back = Back { ctx, resources };
+    let since = std::time::Instant::now();
+    let result = crate::win32::slow::rendering(ctx, || work(&mut back.resources, &pipeline));
+    drop(back);
+    let ms = since.elapsed().as_millis() as u64;
+    if crate::kernel::lock::long_wait_threshold().is_some_and(|t| ms >= t) {
+        let target = pipeline.render_targets[0].and_then(|v| ctx.shared.borrow().d3d11.resources.get(&v.resource).and_then(|r| r.texture()).map(|t| (t.width, t.height)));
+        let pid = ctx.shared.borrow().pid;
+        eprintln!("[d3d] process {pid:#x}: a draw took {ms} ms, into {target:?}, viewport {:?}, scissor {:?}", pipeline.viewports.first(), pipeline.rasterizer.scissor.then(|| pipeline.scissors.first()).flatten());
+    }
+    Some(result)
+}
+
+/// Before a Direct3D method call: while another thread of the process draws
+/// without the lock (`off_lock`), the device's resources are out of the
+/// process's state, so the call waits for them, without the lock.
+/// With OTW_TRACE_LONG_WAITS=ms, a wait at least that long is logged.
+fn wait_for_draw(ctx: &ApiContext, thread: u32, name: &str) {
+    if !ctx.shared.borrow().d3d11.drawing {
+        return;
+    }
+    let since = std::time::Instant::now();
+    let threshold = crate::kernel::lock::long_wait_threshold();
+    let mut told = false;
+    while ctx.shared.borrow().d3d11.drawing {
+        crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(1)));
+        if !told && threshold.is_some_and(|t| since.elapsed().as_millis() as u64 >= t) {
+            told = true;
+            let pid = ctx.shared.borrow().pid;
+            eprintln!("[d3d] process {pid:#x} thread {thread} still waits for another thread's draw before {name}");
+        }
+    }
+    let ms = since.elapsed().as_millis() as u64;
+    if crate::kernel::lock::long_wait_threshold().is_some_and(|t| ms >= t) {
+        let pid = ctx.shared.borrow().pid;
+        eprintln!("[d3d] process {pid:#x} thread {thread} waited {ms} ms for another thread's draw before {name}");
+    }
+}
+
+/// OTW_TRACE_D3D_DRAWS: render target 0's pixels before a draw.
+fn target_pixels(resources: &HashMap<u32, Resource>, pipeline: &Pipeline) -> Option<Vec<u8>> {
+    let v = pipeline.render_targets[0]?;
+    resources.get(&v.resource)?.texture().map(|t| t.data[0].clone())
+}
+
+/// OTW_TRACE_D3D_DRAWS: what a draw read and how many pixels it changed.
+fn trace_draw(resources: &HashMap<u32, Resource>, pipeline: &Pipeline, call: DrawCall, before: Option<Vec<u8>>, started: std::time::Instant) {
+    let after = target_pixels(resources, pipeline);
+    let changed = match (&before, &after) {
+        (Some(b), Some(a)) => b.chunks(4).zip(a.chunks(4)).filter(|(x, y)| x != y).count(),
+        _ => usize::MAX,
+    };
+    let srvs: Vec<String> = pipeline
+        .ps
+        .resources
+        .iter()
+        .map(|v| match v.and_then(|v| resources.get(&v.resource).map(|r| (v, r))) {
+            Some((v, r)) => match r.texture() {
+                Some(t) => format!(
+                    "r{}:f{}/{} {}x{}x{} nz{}",
+                    v.resource,
+                    v.format_of(t),
+                    t.format,
+                    t.width,
+                    t.height,
+                    t.array,
+                    if matches!(t.format, 60 | 61 | 62 | 65) { t.data.iter().map(|d| d.iter().filter(|&&b| b != 0).count()).sum::<usize>() } else { 0 }
+                ),
+                None => format!("r{}:buf", v.resource),
+            },
+            None => "-".into(),
+        })
+        .collect();
+    let rt = pipeline.render_targets[0].and_then(|v| resources.get(&v.resource).and_then(|r| r.texture()).map(|t| format!("r{} f{} {}x{}", v.resource, t.format, t.width, t.height)));
+    let b = pipeline.blend.targets[0];
+    eprintln!(
+        "[d3d-draw] {call:?} rt {rt:?} changed {changed} ms {} srvs {srvs:?} blend {} {:?}/{:?} {:?}/{:?} mask {:x} vp {:?} sc {:?} {} ps {:?}",
+        started.elapsed().as_millis(),
+        b.enabled,
+        b.src_rgb,
+        b.dst_rgb,
+        b.src_alpha,
+        b.dst_alpha,
+        b.write_mask,
+        pipeline.viewports.first(),
+        pipeline.scissors.first(),
+        pipeline.rasterizer.scissor,
+        pipeline.ps.shader.as_ref().map(|s| s.inputs.len())
+    );
 }
 
 /// Map: the subresource's contents in the program's memory.
@@ -2229,10 +2376,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
                 let Some(buffer) = resource_id(ctx, p(1)).and_then(|id| shared.d3d11.resources.get(&id)).and_then(Resource::buffer) else { return 0 };
                 [0, 4, 8].map(|o| le32(buffer, p(2) as usize + o))
             };
-            let mut shared = ctx.shared.borrow_mut();
-            let state = &mut shared.d3d11;
-            let Some(pipeline) = state.pipelines.get(&c).cloned() else { return 0 };
-            if let Err(error) = pipeline::dispatch(&mut state.resources, &pipeline, groups) {
+            if let Some(Err(error)) = off_lock(ctx, c, |resources, pipeline| pipeline::dispatch(resources, pipeline, groups)) {
                 eprintln!("[d3d] {method}: {error}");
             }
             0
@@ -3660,5 +3804,48 @@ mod tests {
         assert_eq!(refs_of(&ctx, c.buffer), None);
         assert!(!ctx.shared.borrow().d3d11.resources.contains_key(&id));
         assert_eq!(refs_of(&ctx, device), Some(1));
+    }
+
+    #[test]
+    fn a_draw_runs_without_the_process_lock_over_the_resources_taken_out() {
+        // Firefox's GPU process on the VM: one DrawIndexedInstanced of ten
+        // seconds with the lock held, and its main thread could not answer
+        // the browser in time (#233).
+        let (ctx, _m) = x64();
+        let (_lock, _hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "D3D_Context_Draw");
+        let compile = |source: &str, target: &str| {
+            let code = crate::win32::d3dcompiler::compile(source, &[], "main", target, 0).expect("compiles");
+            Some(Rc::new(Shader::parse(&code).expect("parses")))
+        };
+        let mut pipeline = Pipeline {
+            topology: 4,
+            render_targets: [Some(View { resource: 4, format: format::R8G8B8A8_UNORM, dimension: 4, ..View::default() }), None, None, None, None, None, None, None],
+            viewports: vec![[0.0, 0.0, 4.0, 4.0, 0.0, 1.0]],
+            blend_factor: [1.0; 4],
+            ..Pipeline::default()
+        };
+        pipeline.vs.shader = compile("float4 main(uint id : SV_VertexID) : SV_Position { return float4(id == 1 ? 3.0 : -1.0, id == 2 ? -3.0 : 1.0, 0.5, 1.0); }", "vs_4_0");
+        pipeline.ps.shader = compile("float4 main() : SV_Target { return float4(1.0, 0.0, 0.0, 1.0); }", "ps_4_0");
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.d3d11.pipelines.insert(5, pipeline);
+            shared.d3d11.resources.insert(4, Resource::new_texture(Texture::new(format::R8G8B8A8_UNORM, 4, 4, 1, 1, 1), 3));
+            shared.d3d11.resources.insert(9, Resource::new_buffer(vec![1, 2, 3], 0, 0));
+        }
+        run_draw(&ctx, 5, DrawCall::Vertices(3, 0, 1, 0));
+        assert_eq!(crate::win32::slow::take_released(), [true], "drawn without the lock");
+        assert!(crate::kernel::lock::holding(), "and the lock is back for the rest of the call");
+        let shared = ctx.shared.borrow();
+        assert!(!shared.d3d11.drawing);
+        let mut ids: Vec<u32> = shared.d3d11.resources.keys().copied().collect();
+        ids.sort();
+        assert_eq!(ids, [4, 9], "the resources are back");
+        let target = shared.d3d11.resources[&4].texture().unwrap();
+        assert_eq!(target.data[0][..4], [255, 0, 0, 255], "drawn into");
+        // A pipeline that is not there draws nothing, and takes nothing out.
+        drop(shared);
+        run_draw(&ctx, 6, DrawCall::Vertices(3, 0, 1, 0));
+        assert!(crate::win32::slow::take_released().is_empty());
+        assert_eq!(ctx.shared.borrow().d3d11.resources.len(), 2);
     }
 }
