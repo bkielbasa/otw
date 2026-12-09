@@ -167,6 +167,8 @@ pub struct Parser<'a> {
     types: Vec<String>,
     /// `row_major`/`column_major` among the modifiers just read.
     pending_major: Option<bool>,
+    /// `#pragma pack_matrix` lines: (line, by rows), in order.
+    packing: Vec<(u32, bool)>,
 }
 
 fn is_builtin_type(name: &str) -> bool {
@@ -201,7 +203,7 @@ fn is_builtin_type(name: &str) -> bool {
 
 impl<'a> Parser<'a> {
     pub fn new(tokens: &'a [Token]) -> Self {
-        Parser { tokens, at: 0, types: Vec::new(), pending_major: None }
+        Parser { tokens, at: 0, types: Vec::new(), pending_major: None, packing: Vec::new() }
     }
 
     fn peek(&self) -> Option<&Tok> {
@@ -336,6 +338,9 @@ impl<'a> Parser<'a> {
         } else {
             major
         };
+        // Neither written: the `#pragma pack_matrix` before it, if any.
+        let line = self.line();
+        let major = major.or_else(|| self.packing.iter().rev().find(|p| p.0 < line).map(|p| p.1));
         let name = self.ident()?;
         let mut ty = TypeName { name, args: Vec::new(), row_major: major };
         if self.is("<") && self.is_type_name(&ty.name) {
@@ -971,4 +976,11 @@ impl<'a> Parser<'a> {
 
 pub fn parse(tokens: &[Token]) -> R<Vec<External>> {
     Parser::new(tokens).translation_unit()
+}
+
+/// `parse`, with the source's `#pragma pack_matrix` lines (line, by rows).
+pub fn parse_packed(tokens: &[Token], packing: &[(u32, bool)]) -> R<Vec<External>> {
+    let mut p = Parser::new(tokens);
+    p.packing = packing.to_vec();
+    p.translation_unit()
 }

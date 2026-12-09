@@ -70,9 +70,8 @@ pub fn compile(source: &str, defines: &[(String, String)], entry: &str, target: 
     }
     let defines: Vec<(&str, &str)> = defines.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
     let pre = lex::preprocess(&without_quoted_directives(source), &defines)?;
-    let tree = parse::parse(&pre.tokens)?;
+    let tree = parse::parse_packed(&pre.tokens, &pack_matrix_lines(source))?;
     let mut g = gen::Gen::new(stage, major);
-    g.row_major_default = pack_matrix_row_major(source);
     g.program(&tree, entry)?;
     g.finish()
 }
@@ -96,12 +95,24 @@ fn without_quoted_directives(source: &str) -> String {
     out
 }
 
-/// Whether `#pragma pack_matrix(row_major)` is in the source.
-fn pack_matrix_row_major(source: &str) -> bool {
-    source.lines().any(|l| {
+/// Each `#pragma pack_matrix(...)` line of the source and whether it
+/// packs matrices by rows. A pragma holds for the declarations after it,
+/// up to the next one: ANGLE turns `row_major` on for its row-major
+/// copies of each struct and back off after them, so the uniforms after
+/// those structs are by columns again (#234).
+fn pack_matrix_lines(source: &str) -> Vec<(u32, bool)> {
+    let mut out = Vec::new();
+    for (index, l) in source.split('\n').enumerate() {
         let t: String = l.chars().filter(|c| !c.is_whitespace()).collect();
-        t.starts_with("#pragmapack_matrix(row_major)")
-    })
+        if let Some(rest) = t.strip_prefix("#pragmapack_matrix(") {
+            if rest.starts_with("row_major") {
+                out.push((index as u32 + 1, true));
+            } else if rest.starts_with("column_major") {
+                out.push((index as u32 + 1, false));
+            }
+        }
+    }
+    out
 }
 
 /// The source with its directives done.

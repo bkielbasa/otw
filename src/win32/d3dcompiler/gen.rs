@@ -181,8 +181,6 @@ pub(super) struct Gen {
     pub writes_depth: bool,
     /// Static globals with their initializers, in order.
     statics: Vec<(Val, Option<Expr>)>,
-    /// `#pragma pack_matrix(row_major)`.
-    pub row_major_default: bool,
     depth: u32,
 }
 
@@ -228,7 +226,6 @@ impl Gen {
             outputs: Vec::new(),
             writes_depth: false,
             statics: Vec::new(),
-            row_major_default: false,
             depth: 0,
         }
     }
@@ -1090,7 +1087,7 @@ impl Gen {
                             ty,
                             semantic: f.semantic.clone(),
                             interpolation: interpolation(&f.modifiers),
-                            row_major: f.ty.row_major.unwrap_or(self.row_major_default),
+                            row_major: f.ty.row_major.unwrap_or(false),
                         });
                     }
                     self.structs.insert(name.clone(), Rc::new(StructDef { name: name.clone(), fields: defs }));
@@ -1115,7 +1112,7 @@ impl Gen {
                     for d in vars {
                         let base = self.resolve(&d.ty)?;
                         let ty = self.with_arrays(base, &d.arrays)?;
-                        let row_major = d.ty.row_major.unwrap_or(self.row_major_default);
+                        let row_major = d.ty.row_major.unwrap_or(false);
                         at = match d.binding.packoffset {
                             Some((reg, comp)) => reg * 16 + comp * 4,
                             None => cb_place(at, &ty, row_major),
@@ -1202,7 +1199,7 @@ impl Gen {
             let mut at = 0u32;
             let mut end = 0u32;
             for (d, ty) in &globals_cb {
-                let row_major = d.ty.row_major.unwrap_or(self.row_major_default);
+                let row_major = d.ty.row_major.unwrap_or(false);
                 at = match d.binding.register {
                     Some(('c', n)) => n * 16,
                     _ => match d.binding.packoffset {

@@ -260,6 +260,48 @@ fn matrices_multiply_as_hlsl_says() {
     near(got, expect);
 }
 
+/// `#pragma pack_matrix` holds from its line to the next one. ANGLE's
+/// shaders turn `row_major` on for their row-major copies of each struct
+/// and back to `column_major` after them, and then declare the uniforms
+/// (WebRender's text shader: `uTransform` after such structs). Read as a
+/// whole-file switch, the uniform was taken by rows: every glyph's
+/// position came out transposed, with w < 0, and no text was drawn (#234).
+#[test]
+fn pack_matrix_holds_until_the_next_pragma() {
+    let run = |source: &str| {
+        let code = compile(source, &[], "main", "ps_5_0", 0).unwrap_or_else(|e| panic!("{e}\n{source}"));
+        let shader = Shader::parse(&code).unwrap();
+        let mut inv = Invocation::new(&shader);
+        let v = [1.0f32, 2.0, 3.0, 4.0];
+        inv.inputs[0] = v.map(f32::to_bits);
+        // Register i holds 4i..4i+3.
+        let regs: Vec<[u32; 4]> = (0..4).map(|i| core::array::from_fn(|k| ((i * 4 + k) as f32).to_bits())).collect();
+        let bindings = Fake { constants: vec![regs], sampled: Cell::new(0) };
+        execute(&shader, &mut inv, &bindings).unwrap();
+        (inv.outputs[0].map(f32::from_bits), v)
+    };
+    let main = "float4 main(float4 v : TEXCOORD0) : SV_Target { return mul(m, v); }\n";
+    // By columns: register c is column c, m[r][c] = 4c + r.
+    let by_columns = |v: [f32; 4]| -> [f32; 4] { core::array::from_fn(|r| (0..4).map(|c| (4 * c + r) as f32 * v[c]).sum()) };
+    // By rows: register r is row r, m[r][c] = 4r + c.
+    let by_rows = |v: [f32; 4]| -> [f32; 4] { core::array::from_fn(|r| (0..4).map(|c| (4 * r + c) as f32 * v[c]).sum()) };
+
+    let angle = format!(
+        "#pragma pack_matrix(row_major)\nstruct rm_S {{ float2 a; }};\n#pragma pack_matrix(column_major)\nstruct S {{ float2 a; }};\nuniform float4x4 m : register(c0);\n{main}"
+    );
+    let (got, v) = run(&angle);
+    near(got, by_columns(v));
+
+    let rows = format!("#pragma pack_matrix(column_major)\nstruct S {{ float2 a; }};\n#pragma pack_matrix(row_major)\nuniform float4x4 m : register(c0);\n{main}");
+    let (got, v) = run(&rows);
+    near(got, by_rows(v));
+
+    // Written on the declaration, the keyword wins over the pragma.
+    let written = format!("#pragma pack_matrix(row_major)\nuniform column_major float4x4 m : register(c0);\n{main}");
+    let (got, v) = run(&written);
+    near(got, by_columns(v));
+}
+
 #[test]
 fn intrinsics_match_their_definitions() {
     let x = [0.3f32, -0.7, 2.5, 0.9];
