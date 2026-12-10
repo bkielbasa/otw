@@ -1550,6 +1550,71 @@ mod tests {
         duplicate(&mut memory, thread);
     }
 
+    /// An ADVAPI32 call, as a 32-bit program makes it.
+    fn advapi(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+        let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), false);
+        SystemCalls::call(ctx, memory, "ADVAPI32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value
+    }
+
+    #[test]
+    fn duplicate_handle_of_a_registry_key_or_token_is_a_handle_of_its_own_and_a_search_has_none() {
+        // #329: these came back as the source's own number, so closing
+        // the "copy" closed the original.
+        const HKCU: u32 = 0x8000_0001;
+        const NAME: u32 = 0x1400;
+        const DATA: u32 = 0x1500;
+        const SIZE: u32 = 0x1600;
+        let (ctx, mut memory) = parent(|_, _| 0);
+        let duplicate = |memory: &mut Sparse, handle: u32, options: u32| {
+            assert_eq!(call(&ctx, memory, "DuplicateHandle", &[u32::MAX, handle, u32::MAX, OUT, 0, 0, options]), 1, "{handle:#x}");
+            let copy = memory.read_u32(OUT).unwrap();
+            assert!(copy != handle && copy != 0, "{handle:#x}: a new handle");
+            copy
+        };
+        // A registry key: the copy names the same key.
+        let _ = memory.write_bytes(NAME, b"Software\\OTW Duplicate\0");
+        assert_eq!(advapi(&ctx, &mut memory, "RegCreateKeyA", &[HKCU, NAME, OUT]), 0);
+        let key = memory.read_u32(OUT).unwrap();
+        let copy = duplicate(&mut memory, key, 2);
+        let _ = memory.write_bytes(NAME, b"Value\0");
+        let _ = memory.write_bytes(DATA, b"seven\0");
+        assert_eq!(advapi(&ctx, &mut memory, "RegSetValueExA", &[copy, NAME, 0, 1, DATA, 6]), 0);
+        let query = |memory: &mut Sparse, key: u32| {
+            let _ = memory.write_bytes(DATA, &[0; 8]);
+            let _ = memory.write_u32(SIZE, 8);
+            let status = advapi(&ctx, memory, "RegQueryValueExA", &[key, NAME, 0, 0, DATA, SIZE]);
+            (status, memory.read_bytes(DATA, 5).unwrap())
+        };
+        assert_eq!(query(&mut memory, key), (0, b"seven".to_vec()), "written through the copy, read through the source");
+        // Closing the copy (CloseHandle closes a key, as RegCloseKey does)
+        // leaves the source open.
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        assert_eq!(query(&mut memory, key).0, 0);
+        assert_ne!(query(&mut memory, copy).0, 0, "the copy is closed");
+        // And the other way round, with DUPLICATE_CLOSE_SOURCE.
+        let copy = duplicate(&mut memory, key, 3);
+        assert_eq!(query(&mut memory, copy), (0, b"seven".to_vec()));
+        assert_ne!(query(&mut memory, key).0, 0, "the source is closed");
+        assert_eq!(advapi(&ctx, &mut memory, "RegCloseKey", &[copy]), 0);
+        // A token (OpenProcessToken): a handle of its own to the same token.
+        // (A Windows NT program's: Windows 95 had no tokens.)
+        ctx.shared.borrow_mut().needs_nt = true;
+        assert_eq!(advapi(&ctx, &mut memory, "OpenProcessToken", &[u32::MAX, 0x8, OUT]), 1);
+        let token = memory.read_u32(OUT).unwrap();
+        let copy = duplicate(&mut memory, token, 2);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        // TokenUser through the source still works.
+        assert_eq!(advapi(&ctx, &mut memory, "GetTokenInformation", &[token, 1, BUFFER, 0x100, SIZE]), 1);
+        // A FindFirstFile search is no kernel object: it has no duplicate,
+        // and the search goes on.
+        let _ = memory.write_bytes(NAME, b"C:\\*\0");
+        let search = call(&ctx, &mut memory, "FindFirstFileA", &[NAME, BUFFER]);
+        assert_ne!(search, u32::MAX);
+        assert_eq!(call(&ctx, &mut memory, "DuplicateHandle", &[u32::MAX, search, u32::MAX, OUT, 0, 0, 2]), 0);
+        assert_eq!(call(&ctx, &mut memory, "GetLastError", &[]), 6, "ERROR_INVALID_HANDLE");
+        assert_eq!(call(&ctx, &mut memory, "FindClose", &[search]), 1);
+    }
+
     #[test]
     fn terminating_a_running_child_ends_it_with_the_code_given() {
         static PIPE_WRITE: AtomicU32 = AtomicU32::new(0);

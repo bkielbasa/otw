@@ -996,6 +996,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             crate::win32::locks::with(|locks| locks.release(pid, Some(args[0])));
             crate::win32::shares::with(|shares| shares.release(pid, Some(args[0])));
             crate::win32::registry::transaction_closed(pid, args[0]);
+            if name == "CloseHandle" && crate::win32::registry::close_key(args[0]) {
+                // An open registry key (a copy DuplicateHandle made, #329).
+                return ok(1);
+            }
             {
                 let mut shared = ctx.shared.borrow_mut();
                 shared.file_paths.remove(&args[0]);
@@ -1199,6 +1203,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 crate::win32::sync::new_thread_handle(ctx, thread)
             } else if let Some(handle) = crate::win32::sync::duplicate_own(ctx, args[1]) {
                 handle
+            } else if let Some(key) = crate::win32::registry::duplicate_key(args[1]) {
+                // An open registry key: the same key opened again (#329).
+                key
+            } else if ctx.shared.borrow().finds.contains_key(&args[1]) {
+                // A FindFirstFile search is no kernel object on Windows
+                // (its handle points at the search's own data): it cannot
+                // be duplicated (#329).
+                set_error(ctx, 6); // ERROR_INVALID_HANDLE
+                return ok(0);
             } else {
                 let mut shared = ctx.shared.borrow_mut();
                 let clone = shared.files.get(&args[1]).and_then(|f| f.try_clone().ok());

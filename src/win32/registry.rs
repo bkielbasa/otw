@@ -216,6 +216,44 @@ fn merge(real: &mut Key, base: Option<&Key>, work: &Key, path: &mut Vec<String>,
     }
 }
 
+/// Whether `handle` may be an open key's (they are numbered from
+/// 0x0C000010; the predefined keys, HKEY_LOCAL_MACHINE and the rest, are
+/// not handles). A cheap test before the registry is looked at.
+fn may_be_key(handle: u32) -> bool {
+    (0x0C00_0010..0x8000_0000).contains(&handle) && handle & 3 == 0
+}
+
+/// DuplicateHandle of an open key: a handle of its own to the same key
+/// (in the same transaction, if any), which RegCloseKey or CloseHandle
+/// closes leaving the source open (#329). None if `handle` is no open key.
+pub fn duplicate_key(handle: u32) -> Option<u32> {
+    if !may_be_key(handle) {
+        return None;
+    }
+    with(|r| {
+        let path = r.handles.get(&handle)?.clone();
+        let copy = r.open(path);
+        if let Some(&transaction) = r.transactions.keys.get(&handle) {
+            r.transactions.keys.insert(copy, transaction);
+        }
+        Some(copy)
+    })
+}
+
+/// CloseHandle of an open key (as RegCloseKey). Whether it was one.
+pub fn close_key(handle: u32) -> bool {
+    if !may_be_key(handle) {
+        return false;
+    }
+    with(|r| {
+        if r.handles.remove(&handle).is_none() {
+            return false;
+        }
+        r.transactions.keys.remove(&handle);
+        true
+    })
+}
+
 /// CreateTransaction: process `pid`'s new transaction `handle`.
 pub fn create_transaction(pid: u32, handle: u32) {
     TRANSACTIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
