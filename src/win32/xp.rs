@@ -94,7 +94,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "UnhandledExceptionFilter" => ok(1), // EXCEPTION_EXECUTE_HANDLER: terminate
         "SetUnhandledExceptionFilter" => {
             let mut shared = ctx.shared.borrow_mut();
-            ok(std::mem::replace(&mut shared.unhandled_filter, args[0]))
+            ok(std::mem::replace(&mut shared.unhandled_filter, u64::from(args[0])) as u32)
         }
         "TerminateProcess" => {
             if args[0] == u32::MAX {

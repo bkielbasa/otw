@@ -71,7 +71,7 @@ fn trace() -> bool {
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "OTW_DispatchException64" | "RtlRestoreContext" => 2,
-        "RtlCaptureContext" | "RtlRaiseException" => 1,
+        "RtlCaptureContext" | "RtlRaiseException" | "SetUnhandledExceptionFilter" => 1,
         "RtlLookupFunctionEntry" => 3,
         "RtlVirtualUnwind" => 8,
         "RtlUnwindEx" => 6,
@@ -360,7 +360,7 @@ pub fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option
     // Tables the program looks up itself (the .NET runtime's JIT code):
     // its callback gives the entry, relative to the table's base.
     if let Some(table) = crate::win32::nt6::clr::table_callback(ctx, pc) {
-        let entry = memory.call_guest_wide(table.callback as u32, &[pc, table.context]).unwrap_or(0);
+        let entry = memory.call_guest_at(table.callback, &[pc, table.context]).unwrap_or(0);
         if entry != 0 {
             return Some((table.base, entry));
         }
@@ -750,7 +750,7 @@ fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context
         let _ = memory.write_u64(pointers, record as u64);
         let _ = memory.write_u64(pointers + 8, context as u64);
         for (_, handler) in vectored {
-            let result = memory.call_guest_wide(handler as u32, &[pointers as u64]);
+            let result = memory.call_guest_at(handler, &[pointers as u64]);
             if memory.resume_pending() || memory.stopping() {
                 return Outcome::Handled;
             }
@@ -784,7 +784,7 @@ fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context
             }
             ctx_write(memory, work, &regs, unwound);
             fill_dispatcher_context(memory, dc, &regs, &step, 0, work);
-            let result = memory.call_guest_wide(step.handler as u32, &[record as u64, step.frame, context as u64, dc as u64]);
+            let result = memory.call_guest_at(step.handler, &[record as u64, step.frame, context as u64, dc as u64]);
             if memory.resume_pending() || memory.stopping() || result.is_none() {
                 outcome = Outcome::Handled;
                 break;
@@ -837,7 +837,7 @@ fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u
                 let pointers = alloc(ctx, 16);
                 let _ = memory.write_u64(pointers, record as u64);
                 let _ = memory.write_u64(pointers + 8, context as u64);
-                let verdict = memory.call_guest_wide(filter, &[pointers as u64]).map(|r| r as u32 as i32);
+                let verdict = memory.call_guest_at(filter, &[pointers as u64]).map(|r| r as u32 as i32);
                 release(ctx, pointers);
                 if memory.resume_pending() || memory.stopping() {
                     return ApiOutcome::new(0, count);
@@ -965,7 +965,7 @@ fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: FullRegiste
         if trace() {
             eprintln!("[eh64] consolidate: callback {callback:#x}");
         }
-        let result = memory.call_guest_wide(callback as u32, &[record as u64]);
+        let result = memory.call_guest_at(callback, &[record as u64]);
         {
             let mut shared = ctx.shared.borrow_mut();
             if let Some(index) = shared.seh.boundaries.iter().rposition(|(a, _)| *a == at) {
@@ -1053,7 +1053,7 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, tar
             }
             ctx_write(memory, work, &regs, unwound);
             fill_dispatcher_context(memory, dc, &regs, &step, target_ip, work);
-            memory.call_guest_wide(step.handler as u32, &[record as u64, step.frame, work as u64, dc as u64]);
+            memory.call_guest_at(step.handler, &[record as u64, step.frame, work as u64, dc as u64]);
             if memory.resume_pending() || memory.stopping() {
                 release(ctx, work);
                 release(ctx, dc);
@@ -1105,6 +1105,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     match name {
         "OTW_DispatchException64" => Some(dispatch_and_finish(ctx, memory, arg(0) as u32, arg(1) as u32, count)),
+        // The whole address: a filter above 4 GiB is called there (#271).
+        "SetUnhandledExceptionFilter" => ok(std::mem::replace(&mut ctx.shared.borrow_mut().unhandled_filter, arg(0))),
         "RaiseException" => {
             // (code, flags, count, arguments): ULONG_PTR arguments.
             let arm64 = memory.is_arm64();
@@ -1225,7 +1227,7 @@ fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u3
                 continue; // an __except block
             }
             let _ = memory.write_u32(dc + 0x48, index as u32 + 1);
-            memory.call_guest_wide((base + scope.handler as u64) as u32, &[1, funclet_frame]);
+            memory.call_guest_at(base + scope.handler as u64, &[1, funclet_frame]);
         }
         return CONTINUE_SEARCH;
     }
@@ -1239,7 +1241,7 @@ fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u3
             let pointers = alloc(ctx, 16);
             let _ = memory.write_u64(pointers, record as u64);
             let _ = memory.write_u64(pointers + 8, context as u64);
-            let verdict = memory.call_guest_wide((base + scope.handler as u64) as u32, &[pointers as u64, funclet_frame]).unwrap_or(0) as i32;
+            let verdict = memory.call_guest_at(base + scope.handler as u64, &[pointers as u64, funclet_frame]).unwrap_or(0) as i32;
             release(ctx, pointers);
             match verdict {
                 -1 => return CONTINUE_EXECUTION,
@@ -1317,7 +1319,7 @@ mod tests {
     #[derive(Default)]
     struct Recorded {
         bytes: std::collections::BTreeMap<u32, u8>,
-        calls: Vec<(u32, Vec<u64>)>,
+        calls: Vec<(u64, Vec<u64>)>,
         verdict: u64,
     }
 
@@ -1337,13 +1339,17 @@ mod tests {
         fn ptr_size(&self) -> u32 {
             8
         }
-        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
             self.calls.push((func, args.to_vec()));
             Some(self.verdict)
         }
     }
 
     const BASE: u64 = 0x40_0000;
+    /// Code above 4 GiB: JIT code, a DLL placed high in a 64-bit process
+    /// (#271). Its low half is code of its own (0x2345_6780), so a call
+    /// cut to it goes somewhere else.
+    const HIGH: u64 = 0x1_2345_6780;
     const RECORD: u32 = 0x1000;
     const DC: u32 = 0x2000;
     const TABLE: u32 = 0x3000;
@@ -1368,7 +1374,7 @@ mod tests {
         let mut memory = Recorded::default();
         setup(&mut memory, 0x110, CScope { begin: 0x100, end: 0x200, handler: 0x500, jump: 0 }, EH_UNWINDING);
         assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0, DC), 1);
-        assert_eq!(memory.calls, vec![((BASE + 0x500) as u32, vec![1, 0x7000])]);
+        assert_eq!(memory.calls, vec![(BASE + 0x500, vec![1, 0x7000])]);
         assert_eq!(memory.read_u32(DC + 0x48), Some(1), "the scope is done");
         // Outside the range: nothing runs.
         let mut memory = Recorded::default();
@@ -1385,7 +1391,7 @@ mod tests {
         setup(&mut memory, 0x110, CScope { begin: 0x100, end: 0x200, handler: 0x600, jump: 0x180 }, 0);
         assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC), 1);
         assert_eq!(memory.calls.len(), 1);
-        assert_eq!(memory.calls[0].0, (BASE + 0x600) as u32);
+        assert_eq!(memory.calls[0].0, BASE + 0x600);
         assert_eq!(memory.calls[0].1[1], 0x7000, "the frame goes second");
         // EXCEPTION_CONTINUE_EXECUTION (-1): resume where it happened.
         let mut memory = Recorded { verdict: u32::MAX as u64, ..Recorded::default() };
@@ -1541,7 +1547,7 @@ mod tests {
         let calls = dispatched(true);
         assert_eq!(calls.len(), 1, "the module's handler: {calls:x?}");
         let (handler, args) = &calls[0];
-        assert_eq!(*handler, BASE as u32 + 0x1800);
+        assert_eq!(*handler, BASE + 0x1800);
         assert_eq!(args[0], RECORD as u64);
         assert_eq!(args[1], SP + 8, "the function's frame: its stack pointer, past the return address");
         assert_eq!(args[2], CONTEXT as u64);
@@ -1590,6 +1596,60 @@ mod tests {
         assert_eq!(filter, 0x8800);
         assert_eq!(memory.read_u64(args[0] as u32), Some(RECORD as u64), "EXCEPTION_POINTERS");
         assert_eq!(memory.read_u64(args[0] as u32 + 8), Some(0x4000));
+    }
+
+    #[test]
+    fn handlers_and_filters_above_4_gib_are_called_at_their_whole_address() {
+        // #271: each was called at the low 32 bits of its address.
+        // A __finally and a filter of a module above 4 GiB (base + RVA).
+        let ctx = ApiContext::default();
+        let high_base = HIGH & !0xFFFF;
+        for (flags, scope) in [
+            (EH_UNWINDING, CScope { begin: 0x100, end: 0x200, handler: 0x500, jump: 0 }),
+            (0, CScope { begin: 0x100, end: 0x200, handler: 0x600, jump: 0x180 }),
+        ] {
+            let mut memory = Recorded::default();
+            setup(&mut memory, 0x110, scope, flags);
+            memory.write_u64(DC, high_base + 0x110).unwrap();
+            memory.write_u64(DC + 8, high_base).unwrap();
+            c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC);
+            assert_eq!(memory.calls.len(), 1);
+            assert_eq!(memory.calls[0].0, high_base + scope.handler as u64);
+        }
+
+        // A vectored handler, then the top-level filter.
+        let ctx = ApiContext::default();
+        let mut memory = Recorded::default();
+        crate::win32::nt::call(&ctx, &mut memory, "AddVectoredExceptionHandler", &[1, HIGH]);
+        let set = call(&ctx, &mut memory, "SetUnhandledExceptionFilter", &[HIGH + 0x40]).unwrap();
+        assert_eq!(set.wide, Some(0), "no filter before");
+        assert_eq!(arg_count("SetUnhandledExceptionFilter"), Some(1));
+        memory.write_u32(RECORD, 0xE043_4352).unwrap();
+        dispatch_and_finish(&ctx, &mut memory, RECORD, 0x4000, 4);
+        let called: Vec<u64> = memory.calls.iter().map(|(f, _)| *f).collect();
+        assert_eq!(called, vec![HIGH, HIGH + 0x40]);
+        // The previous filter comes back whole.
+        let again = call(&ctx, &mut memory, "SetUnhandledExceptionFilter", &[0]).unwrap();
+        assert_eq!(again.wide, Some(HIGH + 0x40));
+
+        // The callback that finds a function entry in generated code.
+        let ctx = ApiContext::default();
+        let mut memory = Recorded { verdict: 0x9000, ..Recorded::default() };
+        crate::win32::nt6::call(&ctx, &mut memory, "RtlInstallFunctionTableCallback", &[0x7_0003, 0x7_0000, 0x1_0000, HIGH, 0x42, 0]);
+        assert_eq!(lookup(&ctx, &mut memory, 0x7_1234), Some((0x7_0000, 0x9000)));
+        assert_eq!(memory.calls, vec![(HIGH, vec![0x7_1234, 0x42])]);
+    }
+
+    #[test]
+    fn a_32_bit_programs_top_level_filter_is_kept_as_before() {
+        let ctx = ApiContext::default();
+        let mut memory = Recorded::default();
+        let set = |memory: &mut Recorded, filter: u32| {
+            crate::win32::xp::dispatch(&ctx, memory, "SetUnhandledExceptionFilter", &[filter]).unwrap().value
+        };
+        assert_eq!(set(&mut memory, 0x40_1000), 0);
+        assert_eq!(set(&mut memory, 0x40_2000), 0x40_1000);
+        assert_eq!(ctx.shared.borrow().unhandled_filter, 0x40_2000);
     }
 
     #[derive(Default)]

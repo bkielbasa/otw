@@ -1171,7 +1171,7 @@ pub struct SharedState {
     /// UTF-16 strings handed out once per process (GetCommandLineW).
     pub wide_strings: HashMap<String, u32>,
     /// The program's SetUnhandledExceptionFilter function.
-    pub unhandled_filter: u32,
+    pub unhandled_filter: u64,
     /// The program's own guest path (GetModuleFileName), when known.
     pub program_path: Vec<u8>,
     /// File mapping objects: handle to (file handle or 0, size).
