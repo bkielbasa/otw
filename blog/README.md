@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Two numbering spaces: an inherited event the child had but never saw, and what makes a child a helper](2026-12-10-two-numbering-spaces.md) (#296)
 - [Three runs for one pixel: slicing a pixel shader down to its derivatives](2026-12-10-three-runs-for-one-pixel.md) (#260, #251)
 - [One name, one object: named and duplicated mutexes, events and semaphores shared across processes, and a mutex that was never abandoned](2026-12-10-one-name-one-object.md) (#290, #291)
 - [A panel sized before anyone was told: Firefox's black popup, a compositor window of 1x1, and a frame under the popup's own paint](2026-12-10-a-panel-sized-before-anyone-was-told.md) (#266)
