@@ -905,11 +905,22 @@ pub fn decode_floats(bytes: &[u8], width: u32, rows: u32, stride: u32, format: u
         0x1402 | 0x1403 | 0x140B => 2,
         _ => 4,
     };
+    // A packed type: the whole texel in one element, its fields as
+    // `packing` lays them out.
+    let packed = super::packing::packed(kind);
+    let texel = packed.map_or(components * size, |p| p.bytes);
     let mut out = Vec::with_capacity((width * rows) as usize);
     for row in 0..rows {
         for column in 0..width {
-            let base = (row * stride + column * components * size) as usize;
+            let base = (row * stride + column * texel) as usize;
+            let fields = packed.map(|p| {
+                let b = |k: usize| if k < p.bytes as usize { bytes.get(base + k).copied().unwrap_or(0) } else { 0 };
+                p.unpack(u32::from_le_bytes([b(0), b(1), b(2), b(3)]))
+            });
             let c = |i: usize| -> f32 {
+                if let Some(fields) = fields {
+                    return fields[i.min(3)];
+                }
                 if i >= components as usize {
                     return 0.0;
                 }

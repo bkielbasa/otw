@@ -36,6 +36,7 @@ pub mod framebuffer;
 pub mod glsl;
 pub mod modern;
 pub mod objects;
+pub mod packing;
 pub mod pixels;
 pub mod proxy;
 pub mod select;
@@ -71,6 +72,8 @@ mod tests_clip;
 mod tests_getters;
 #[cfg(test)]
 mod tests_multisample;
+#[cfg(test)]
+mod tests_packing;
 #[cfg(test)]
 mod tests_select;
 #[cfg(test)]

@@ -239,7 +239,7 @@ pub fn compressed_image_size(internal: u32, width: u32, height: u32, depth: u32)
 
 /// Red, green, blue, alpha, luminance, intensity, depth and stencil
 /// bits of an internal format.
-fn component_sizes(internal: u32) -> [u8; 8] {
+pub fn component_sizes(internal: u32) -> [u8; 8] {
     const fn rgba(r: u8, g: u8, b: u8, a: u8) -> [u8; 8] {
         [r, g, b, a, 0, 0, 0, 0]
     }
