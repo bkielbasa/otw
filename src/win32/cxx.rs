@@ -396,13 +396,15 @@ pub fn except_handler3<M: GuestMemory + ?Sized>(
     result
 }
 
-/// `_XcptFilter(code, pointers)`: the CRT's last-chance filter. Report the
-/// exception and let the startup code's handler terminate the process.
-pub fn xcpt_filter<M: GuestMemory + ?Sized>(memory: &mut M, code: u32, pointers: u32) -> u32 {
+/// `_XcptFilter(code, pointers)`: the CRT's last-chance filter round
+/// `main`. As MSVCRT's with no signal handler for the exception, it is
+/// UnhandledExceptionFilter's answer: the program's top-level filter (its
+/// crash reporter) first, else a report and EXCEPTION_EXECUTE_HANDLER, the
+/// startup code's handler ending the process (#310).
+pub fn xcpt_filter<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, code: u32, pointers: u32) -> u32 {
     let record = rd(memory, pointers);
-    match cxx_type_name(memory, record) {
-        Some(name) => eprintln!("[eh] unhandled C++ exception of type {name}; terminating"),
-        None => eprintln!("[eh] unhandled exception {code:#010x}; terminating"),
+    if let Some(name) = cxx_type_name(memory, record) {
+        eprintln!("[eh] unhandled C++ exception of type {name} ({code:#010x})");
     }
-    1 // EXCEPTION_EXECUTE_HANDLER
+    crate::win32::xp::unhandled_exception_filter(ctx, memory, u64::from(pointers)) as u32
 }

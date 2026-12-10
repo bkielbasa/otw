@@ -230,6 +230,9 @@ pub struct Vectored {
 /// the exception's context.
 pub const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
 
+/// What one returns to leave the exception to the next.
+pub const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+
 /// NTDLL's `RtlpCallVectoredHandlers`: each of `handlers` in turn with
 /// `&EXCEPTION_POINTERS` (stdcall in a 32-bit process) until one returns
 /// EXCEPTION_CONTINUE_EXECUTION. `Some(true)` if one did, `Some(false)` if

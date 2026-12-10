@@ -49,6 +49,69 @@ fn language_group_valid(group: u32, flags: u32) -> bool {
     }
 }
 
+/// SetErrorMode's SEM_NOGPFAULTERRORBOX: no report of a crash.
+pub const SEM_NOGPFAULTERRORBOX: u32 = 0x0002;
+
+/// What a filter answers to run the `__except` block (and so end the
+/// process, in the C runtime's frame round a thread's start).
+pub const EXCEPTION_EXECUTE_HANDLER: i32 = 1;
+
+/// Whether a debugger is attached to the process. OTW has none (as
+/// IsDebuggerPresent says).
+pub fn debugger_present(_ctx: &ApiContext) -> bool {
+    false
+}
+
+/// Whether UnhandledExceptionFilter reports a crash no filter took: not
+/// with SEM_NOGPFAULTERRORBOX in the error mode (SetErrorMode).
+pub fn reports_crash(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow().error_mode & SEM_NOGPFAULTERRORBOX == 0
+}
+
+/// `UnhandledExceptionFilter(pointers)`, as KERNELBASE's: what the C
+/// runtime's `__except` round `main` (and each thread's start) asks
+/// through `_XcptFilter`/`__scrt_unhandled_exception_filter` (#310).
+/// With a debugger attached, EXCEPTION_CONTINUE_SEARCH: the debugger gets
+/// the second chance. Otherwise the program's top-level filter
+/// (SetUnhandledExceptionFilter), called at its whole address with the
+/// same pointers, has the say: whatever it answers but
+/// EXCEPTION_CONTINUE_SEARCH is the answer (EXCEPTION_CONTINUE_EXECUTION
+/// goes on at the context as it left it; EXCEPTION_EXECUTE_HANDLER ends
+/// the process with no report, the crash reporter having done that). With
+/// no filter, or one that searches on, the crash is reported (Windows'
+/// error reporting; OTW's log line, the one its dispatcher writes)
+/// unless the error mode has SEM_NOGPFAULTERRORBOX, and the answer is
+/// EXCEPTION_EXECUTE_HANDLER: the process ends with the exception's code.
+pub fn unhandled_exception_filter<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, pointers: u64) -> i32 {
+    if debugger_present(ctx) {
+        return eh::EXCEPTION_CONTINUE_SEARCH;
+    }
+    let filter = ctx.shared.borrow().unhandled_filter;
+    if filter != 0 {
+        let verdict = memory.call_guest_at(filter, &[pointers]).map(|value| value as u32 as i32);
+        if memory.resume_pending() || memory.stopping() {
+            // The filter went elsewhere (a longjmp, ExitProcess).
+            return eh::EXCEPTION_CONTINUE_SEARCH;
+        }
+        match verdict {
+            Some(eh::EXCEPTION_CONTINUE_SEARCH) | None => {}
+            Some(verdict) => return verdict,
+        }
+    }
+    if reports_crash(ctx) {
+        let wide = memory.ptr_size() == 8;
+        let read = |memory: &mut M, va: u64| -> u64 {
+            let bytes = memory.read_bytes_at(va, if wide { 8 } else { 4 }).or_else(|| memory.read_bytes(va as u32, if wide { 8 } else { 4 }));
+            bytes.map(|b| b.iter().rev().fold(0u64, |value, &byte| value << 8 | u64::from(byte))).unwrap_or(0)
+        };
+        let record = read(memory, pointers);
+        let code = read(memory, record) as u32;
+        let at = read(memory, record + if wide { 0x10 } else { 0x0C });
+        eprintln!("[eh] unhandled exception {code:#010x} at {at:#x}; this program has performed an illegal operation and will be shut down");
+    }
+    EXCEPTION_EXECUTE_HANDLER
+}
+
 /// FILETIME (100 ns since 1601) of a Unix time.
 /// What IsProcessorFeaturePresent answers. The features every x86-64
 /// processor has (and the emulated one of the test runner): installers
@@ -89,9 +152,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             write_u64(memory, args[0], 1_000_000);
             ok(1)
         }
-        "IsDebuggerPresent" => ok(0),
+        "IsDebuggerPresent" => ok(debugger_present(ctx) as u32),
         "IsProcessorFeaturePresent" => ok(processor_feature(args[0]) as u32),
-        "UnhandledExceptionFilter" => ok(1), // EXCEPTION_EXECUTE_HANDLER: terminate
+        "UnhandledExceptionFilter" => ok(unhandled_exception_filter(ctx, memory, u64::from(args[0])) as u32),
         "SetUnhandledExceptionFilter" => {
             let mut shared = ctx.shared.borrow_mut();
             ok(std::mem::replace(&mut shared.unhandled_filter, u64::from(args[0])) as u32)

@@ -71,7 +71,7 @@ fn trace() -> bool {
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "OTW_DispatchException64" | "RtlRestoreContext" => 2,
-        "RtlCaptureContext" | "RtlRaiseException" | "SetUnhandledExceptionFilter" => 1,
+        "RtlCaptureContext" | "RtlRaiseException" | "SetUnhandledExceptionFilter" | "UnhandledExceptionFilter" => 1,
         "RtlLookupFunctionEntry" => 3,
         "RtlVirtualUnwind" => 8,
         "RtlUnwindEx" => 6,
@@ -1197,6 +1197,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "OTW_DispatchException64" => Some(dispatch_and_finish(ctx, memory, arg(0) as u32, arg(1) as u32, count)),
         // The whole address: a filter above 4 GiB is called there (#271).
         "SetUnhandledExceptionFilter" => ok(std::mem::replace(&mut ctx.shared.borrow_mut().unhandled_filter, arg(0))),
+        // The C runtime's frame asks it with the whole pointers (#310).
+        "UnhandledExceptionFilter" => ok(super::xp::unhandled_exception_filter(ctx, memory, arg(0)) as u32 as u64),
         "RaiseException" => {
             // (code, flags, count, arguments): ULONG_PTR arguments.
             let arm64 = memory.is_arm64();
@@ -1730,6 +1732,74 @@ mod tests {
         crate::win32::nt6::call(&ctx, &mut memory, "RtlInstallFunctionTableCallback", &[0x7_0003, 0x7_0000, 0x1_0000, HIGH, 0x42, 0]);
         assert_eq!(lookup(&ctx, &mut memory, 0x7_1234), Some((0x7_0000, 0x9000)));
         assert_eq!(memory.calls, vec![(HIGH, vec![0x7_1234, 0x42])]);
+    }
+
+    #[test]
+    fn unhandled_exception_filter_asks_the_top_level_filter_and_gives_its_answer() {
+        // #310: the C runtime's `__except` round `main` asks
+        // UnhandledExceptionFilter, which calls the program's filter (its
+        // crash reporter) with the same pointers, at its whole address.
+        const POINTERS: u64 = 0x1800;
+        let uef = |ctx: &ApiContext, memory: &mut Recorded| {
+            let outcome = call(ctx, memory, "UnhandledExceptionFilter", &[POINTERS]).unwrap();
+            assert_eq!(outcome.arg_count, 1);
+            outcome.wide.unwrap() as u32 as i32
+        };
+        let ctx = ApiContext::default();
+        let mut memory = Recorded::default();
+        memory.write_u64(POINTERS as u32, RECORD as u64).unwrap();
+        memory.write_u32(RECORD, 0xC000_0005).unwrap();
+        // No filter: EXCEPTION_EXECUTE_HANDLER, the process ends.
+        assert_eq!(uef(&ctx, &mut memory), 1);
+        assert!(memory.calls.is_empty());
+        // A filter that continues: EXCEPTION_CONTINUE_EXECUTION.
+        call(&ctx, &mut memory, "SetUnhandledExceptionFilter", &[HIGH]).unwrap();
+        memory.continuing = vec![HIGH];
+        assert_eq!(uef(&ctx, &mut memory), eh::EXCEPTION_CONTINUE_EXECUTION);
+        assert_eq!(memory.calls, vec![(HIGH, vec![POINTERS])]);
+        // One that runs the handler: that answer.
+        memory.continuing.clear();
+        memory.verdict = 1;
+        assert_eq!(uef(&ctx, &mut memory), 1);
+        // One that searches on: no debugger to take it, so the handler
+        // runs (the crash reported first).
+        memory.verdict = 0;
+        assert_eq!(uef(&ctx, &mut memory), 1);
+        assert_eq!(memory.calls.len(), 3);
+    }
+
+    #[test]
+    fn a_32_bit_programs_unhandled_exception_filter_calls_its_filter_too() {
+        let ctx = ApiContext::default();
+        let mut memory = Recorded { continuing: vec![0x40_1000], ..Recorded::default() };
+        let uef = |memory: &mut Recorded| crate::win32::xp::dispatch(&ctx, memory, "UnhandledExceptionFilter", &[0x1800]).unwrap();
+        assert_eq!(uef(&mut memory).value, 1, "no filter: EXCEPTION_EXECUTE_HANDLER");
+        crate::win32::xp::dispatch(&ctx, &mut memory, "SetUnhandledExceptionFilter", &[0x40_1000]).unwrap();
+        let outcome = uef(&mut memory);
+        assert_eq!((outcome.value, outcome.arg_count), (0xFFFF_FFFF, 1), "EXCEPTION_CONTINUE_EXECUTION, stdcall of one");
+        assert_eq!(memory.calls, vec![(0x40_1000, vec![0x1800])]);
+        // MSVCRT's _XcptFilter, round `main`, gives the same answer.
+        assert_eq!(crate::win32::cxx::xcpt_filter(&ctx, &mut memory, 0xC000_0094, 0x1800), 0xFFFF_FFFF);
+        assert_eq!(memory.calls.len(), 2);
+    }
+
+    #[test]
+    fn the_error_mode_is_kept_and_decides_the_crash_report() {
+        // SEM_NOGPFAULTERRORBOX: UnhandledExceptionFilter reports nothing.
+        let ctx = ApiContext::default();
+        let mut memory = Recorded::default();
+        assert!(crate::win32::xp::reports_crash(&ctx));
+        let set = |memory: &mut Recorded, mode: u32| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("SetErrorMode".into()), &[mode], 0).unwrap().value
+        };
+        assert_eq!(set(&mut memory, 0x8003), 0);
+        assert!(!crate::win32::xp::reports_crash(&ctx));
+        let mode = crate::win32::nt6::call(&ctx, &mut memory, "GetErrorMode", &[]).map(|o| o.wide.unwrap_or(o.value as u64));
+        assert_eq!(mode, Some(0x8003));
+        assert_eq!(set(&mut memory, 0x0001), 0x8003);
+        assert!(crate::win32::xp::reports_crash(&ctx));
+        // No debugger, so the filter is asked.
+        assert_eq!(crate::win32::xp::dispatch(&ctx, &mut memory, "IsDebuggerPresent", &[]).unwrap().value, 0);
     }
 
     #[test]

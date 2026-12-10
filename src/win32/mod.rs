@@ -1186,6 +1186,9 @@ pub struct SharedState {
     pub wide_strings: HashMap<String, u32>,
     /// The program's SetUnhandledExceptionFilter function.
     pub unhandled_filter: u64,
+    /// The process's error mode (SetErrorMode): SEM_NOGPFAULTERRORBOX
+    /// keeps UnhandledExceptionFilter from reporting a crash (#310).
+    pub error_mode: u32,
     /// The program's own guest path (GetModuleFileName), when known.
     pub program_path: Vec<u8>,
     /// File mapping objects: handle to (file handle or 0, size).
@@ -1336,6 +1339,7 @@ impl Default for SharedState {
             dynamic_index: HashMap::new(),
             wide_strings: HashMap::new(),
             unhandled_filter: 0,
+            error_mode: 0,
             current_dir: b"C:\\".to_vec(),
             shell_links: HashMap::new(),
             shell_folders: HashMap::new(),
@@ -3218,7 +3222,7 @@ mod msvcrt20 {
             "_except_handler3" => {
                 ApiOutcome::cdecl(cxx::except_handler3(ctx, memory, args[0], args[1], args[2]))
             }
-            "_XcptFilter" => ApiOutcome::cdecl(cxx::xcpt_filter(memory, args[0], args[1])),
+            "_XcptFilter" => ApiOutcome::cdecl(cxx::xcpt_filter(ctx, memory, args[0], args[1])),
             "_CxxThrowException" => cxx::throw(ctx, memory, args[0], args[1]),
             _ => return crate::win32::crt::dispatch(ctx, memory, name, args),
         };
@@ -3610,7 +3614,8 @@ mod kernel32_base {
                     ApiOutcome::new(0, count)
                 }
             }
-            "SetErrorMode" => ApiOutcome::new(0, count),
+            // The new mode; the old one back (GetErrorMode reads it).
+            "SetErrorMode" => ApiOutcome::new(std::mem::replace(&mut ctx.shared.borrow_mut().error_mode, args[0]), count),
             "GetCurrentThreadId" => ApiOutcome::new(memory.current_thread(), count),
             "CloseHandle" | "WaitForSingleObject" => ApiOutcome::new(0, count),
             "CreateEventA" => {

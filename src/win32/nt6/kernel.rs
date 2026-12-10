@@ -48,8 +48,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "GetActiveProcessorGroupCount" => 1,
         // Threads are not fibres here (ConvertThreadToFiber makes none).
         "IsThreadAFiber" => 0,
-        // As SetErrorMode keeps none: the default mode.
-        "GetErrorMode" => 0,
+        // What SetErrorMode last set.
+        "GetErrorMode" => u64::from(ctx.shared.borrow().error_mode),
         // Directories added to the DLL search: a cookie, not yet searched.
         "AddDllDirectory" => {
             if p(0) == 0 {
