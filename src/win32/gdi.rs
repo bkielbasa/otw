@@ -20,7 +20,7 @@ use crate::{
         self, colorref_to_rgb, rgb_to_colorref, BlitParams, Fill, FontFace, MonoColors,
         PatternPixel, Rect, Region, Rgb, Stroke, Surface, Target,
     },
-    win32::{name_of, read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, SharedState},
+    win32::{gdipen, name_of, read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, SharedState},
 };
 
 /// Handles of the stock objects returned by `GetStockObject(index)`.
@@ -34,6 +34,11 @@ pub const DEFAULT_BITMAP: u32 = STOCK_BASE + 0x80;
 
 const WHITE_BRUSH: u32 = 0;
 const BLACK_PEN: u32 = 7;
+const NULL_PEN: u32 = STOCK_BASE + 8 * 4;
+/// `GetStockObject(DC_BRUSH)` and `(DC_PEN)`: drawn in the DC's own
+/// colours (SetDCBrushColor, SetDCPenColor, #303).
+pub const DC_BRUSH: u32 = STOCK_BASE + 18 * 4;
+pub const DC_PEN: u32 = STOCK_BASE + 19 * 4;
 const SYSTEM_FONT: u32 = 13;
 const DEFAULT_PALETTE: u32 = 15;
 
@@ -144,9 +149,35 @@ fn nearest_index(palette: &[Rgb], color: Rgb) -> usize {
 
 #[derive(Clone, Debug)]
 pub struct Pen {
+    /// The whole style: PS_* with, for an extended pen, its end cap,
+    /// join and type (PS_GEOMETRIC).
     pub style: u32,
     pub width: i32,
     pub color: u32,
+    /// What ExtCreatePen adds (an OBJ_EXTPEN; GetObject gives its
+    /// EXTLOGPEN).
+    pub ext: Option<Box<ExtPen>>,
+}
+
+impl Pen {
+    /// A pen as CreatePen makes it.
+    pub fn plain(style: u32, width: i32, color: u32) -> Pen {
+        Pen { style, width, color, ext: None }
+    }
+}
+
+/// An extended pen's brush and dashes (#304).
+#[derive(Clone, Debug)]
+pub struct ExtPen {
+    /// elpBrushStyle: BS_SOLID, BS_HATCHED, BS_PATTERN or BS_DIBPATTERNPT.
+    pub brush_style: u32,
+    /// elpHatch, as the program gave it (a hatch style, a bitmap or a
+    /// packed DIB).
+    pub hatch: u32,
+    /// The brush it paints with.
+    pub brush: Brush,
+    /// PS_USERSTYLE's dashes and gaps.
+    pub entries: Vec<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -286,6 +317,11 @@ pub struct DcAttrs {
     /// The world transform (XFORM: eM11, eM12, eM21, eM22, eDx, eDy),
     /// logical to page space; SetWorldTransform, in GM_ADVANCED.
     pub world: [f32; 6],
+    /// SetDCBrushColor, SetDCPenColor: what DC_BRUSH and DC_PEN draw in.
+    pub dc_brush_color: u32,
+    pub dc_pen_color: u32,
+    /// SetMiterLimit.
+    pub miter_limit: f32,
 }
 
 impl Default for DcAttrs {
@@ -316,6 +352,9 @@ impl Default for DcAttrs {
             arc_direction: 1,
             advanced: false,
             world: IDENTITY,
+            dc_brush_color: 0xFFFFFF,
+            dc_pen_color: 0,
+            miter_limit: 10.0,
         }
     }
 }
@@ -599,37 +638,16 @@ fn blit_surface(frame: &mut Surface, surface: &Surface, x: i32, y: i32, region: 
 impl Default for GdiState {
     fn default() -> Self {
         let mut objects = HashMap::new();
-        let stock: [(u32, GdiObject); 17] = [
+        let stock: [(u32, GdiObject); 19] = [
             (0, GdiObject::Brush(Brush::Solid(0xFFFFFF))),
             (1, GdiObject::Brush(Brush::Solid(0xC0C0C0))),
             (2, GdiObject::Brush(Brush::Solid(0x808080))),
             (3, GdiObject::Brush(Brush::Solid(0x404040))),
             (4, GdiObject::Brush(Brush::Solid(0x000000))),
             (5, GdiObject::Brush(Brush::Null)),
-            (
-                6,
-                GdiObject::Pen(Pen {
-                    style: 0,
-                    width: 1,
-                    color: 0xFFFFFF,
-                }),
-            ),
-            (
-                7,
-                GdiObject::Pen(Pen {
-                    style: 0,
-                    width: 1,
-                    color: 0x000000,
-                }),
-            ),
-            (
-                8,
-                GdiObject::Pen(Pen {
-                    style: 5,
-                    width: 1,
-                    color: 0,
-                }),
-            ),
+            (6, GdiObject::Pen(Pen::plain(0, 1, 0xFFFFFF))),
+            (7, GdiObject::Pen(Pen::plain(0, 1, 0x000000))),
+            (8, GdiObject::Pen(Pen::plain(5, 1, 0))),
             (10, GdiObject::Font(LogFont::named(b"Terminal", 12, 400))),
             (11, GdiObject::Font(LogFont::named(b"Courier", 13, 400))),
             (
@@ -644,6 +662,9 @@ impl Default for GdiState {
                 17,
                 GdiObject::Font(LogFont::named(b"MS Sans Serif", -11, 400)),
             ),
+            // DC_BRUSH and DC_PEN: drawn in the DC's colours.
+            (18, GdiObject::Brush(Brush::Solid(0xFFFFFF))),
+            (19, GdiObject::Pen(Pen::plain(0, 1, 0))),
         ];
         for (index, object) in stock {
             objects.insert(STOCK_BASE + index * 4, object);
@@ -759,32 +780,82 @@ impl GdiState {
         }
     }
 
-    fn stroke(&self, dc: &DcAttrs) -> Stroke {
+    /// The DC's pen: what it draws with, its device width, and its colour
+    /// (DC_PEN's is the DC's).
+    fn pen_of(&self, dc: &DcAttrs) -> (Pen, i32, u32) {
         let pen = match self.objects.get(&dc.pen) {
             Some(GdiObject::Pen(pen)) => pen.clone(),
-            _ => Pen {
-                style: 0,
-                width: 1,
-                color: 0,
-            },
+            _ => Pen::plain(0, 1, 0),
         };
+        let color = if dc.pen == DC_PEN { dc.dc_pen_color } else { pen.color };
+        // An extended cosmetic pen is always one pixel wide.
+        let cosmetic_ext = pen.ext.is_some() && pen.style & gdipen::PS_TYPE_MASK != gdipen::PS_GEOMETRIC;
+        let width = if cosmetic_ext { 1 } else { dc.scale_x(pen.width.max(1)).max(1) };
+        (pen, width, color)
+    }
+
+    fn stroke(&self, dc: &DcAttrs) -> Stroke {
+        let (pen, width, color) = self.pen_of(dc);
         Stroke {
-            color: self.color(dc, pen.color),
-            width: dc.scale_x(pen.width.max(1)).max(1),
+            color: self.color(dc, color),
+            width,
             style: pen.style & 0xF,
             mode: dc.rop2,
         }
     }
 
+    /// The DC's pen as it is drawn (#304), with the DC's brush origin
+    /// at `origin` on the surface.
+    pub fn pen_draw(&self, dc: &DcAttrs, origin: (i32, i32)) -> gdipen::PenDraw {
+        let (pen, width, color) = self.pen_of(dc);
+        let ext = pen.ext.as_deref();
+        let style = pen.style;
+        let geometric = ext.is_some() && style & gdipen::PS_TYPE_MASK == gdipen::PS_GEOMETRIC;
+        let fill = match ext.map(|e| &e.brush) {
+            Some(brush @ (Brush::Hatch(..) | Brush::Pattern(_))) => self.brush_fill(dc, brush),
+            _ => Fill::Solid(self.color(dc, color)),
+        };
+        let dashes = gdipen::PenDraw::dash_pattern(style, width, ext.is_some(), ext.map_or(&[][..], |e| &e.entries));
+        let region = geometric || width > 1;
+        let gap = (ext.is_none() && !region && !dashes.is_empty() && dc.bk_mode == 2).then(|| self.color(dc, dc.bk_color));
+        gdipen::PenDraw {
+            null: style & gdipen::PS_STYLE_MASK == gdipen::PS_NULL,
+            width,
+            style: style & gdipen::PS_STYLE_MASK,
+            endcap: style & gdipen::PS_ENDCAP_MASK,
+            join: style & gdipen::PS_JOIN_MASK,
+            region,
+            fill,
+            mode: dc.rop2,
+            gap,
+            dashes,
+            origin: (dc.brush_org.0 + origin.0, dc.brush_org.1 + origin.1),
+            mono: self.mono_colors(dc),
+            miter: dc.miter_limit,
+        }
+    }
+
     pub fn fill_of(&self, dc: &DcAttrs, brush: u32) -> Fill {
+        // DC_BRUSH: the DC's colour.
+        if brush == DC_BRUSH {
+            return Fill::Solid(self.color(dc, dc.dc_brush_color));
+        }
         match self.objects.get(&brush) {
-            Some(GdiObject::Brush(Brush::Solid(color))) => Fill::Solid(self.color(dc, *color)),
-            Some(GdiObject::Brush(Brush::Hatch(style, color))) => Fill::hatch(
+            Some(GdiObject::Brush(brush)) => self.brush_fill(dc, brush),
+            _ => Fill::Null,
+        }
+    }
+
+    fn brush_fill(&self, dc: &DcAttrs, brush: &Brush) -> Fill {
+        match brush {
+            Brush::Null => Fill::Null,
+            Brush::Solid(color) => Fill::Solid(self.color(dc, *color)),
+            Brush::Hatch(style, color) => Fill::hatch(
                 *style,
                 self.color(dc, *color),
                 Some(self.color(dc, dc.bk_color)),
             ),
-            Some(GdiObject::Brush(Brush::Pattern(surface))) => {
+            Brush::Pattern(surface) => {
                 let mono = surface.is_mono();
                 Fill::Pattern {
                     width: surface.width,
@@ -802,7 +873,6 @@ impl GdiState {
                         .collect(),
                 }
             }
-            _ => Fill::Null,
         }
     }
 
@@ -828,6 +898,8 @@ pub struct DrawCtx {
     /// Device origin of the DC within its surface.
     pub origin: (i32, i32),
     pub stroke: Stroke,
+    /// The pen as lines are drawn with it (#304).
+    pub pen: gdipen::PenDraw,
     pub fill: Fill,
     pub mono: MonoColors,
     pub face: &'static FontFace,
@@ -1159,6 +1231,7 @@ fn resolve(shared: &SharedState, hdc: u32) -> Option<Resolved> {
     let font = gdi.font(dc.attrs.font);
     let ctx = DrawCtx {
         stroke: gdi.stroke(&dc.attrs),
+        pen: gdi.pen_draw(&dc.attrs, origin),
         fill: gdi.fill_of(&dc.attrs, dc.attrs.brush),
         mono: gdi.mono_colors(&dc.attrs),
         face: font.face(),
@@ -2111,31 +2184,50 @@ fn write_point<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, point: (i32, i3
     }
 }
 
-/// Stroke a polyline of surface points with the DC pen.
-fn stroke_polyline(target: &mut Target<'_>, ctx: &DrawCtx, points: &[(i32, i32)], closed: bool) {
-    if ctx.stroke.is_null() || points.is_empty() {
+/// Stroke a polyline of surface points with the DC pen: its width,
+/// dashes, caps, joins and brush (`gdipen`).
+pub fn stroke_polyline(target: &mut Target<'_>, ctx: &DrawCtx, points: &[(i32, i32)], closed: bool) {
+    gdipen::stroke(target, &ctx.pen, points, closed);
+}
+
+/// Rectangle with a pen drawn through a region (geometric or wide), as
+/// Windows does (Wine's dibdrv_Rectangle): the outline is the four
+/// sides joined as the pen joins them (a wide plain pen's corners are
+/// round), going round the way SetArcDirection says, and the brush
+/// fills what is inside it and not under the pen.
+fn draw_rect_region(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
+    let pen = &ctx.pen;
+    let mut rect = rect.normalized();
+    if rect.is_empty() {
         return;
     }
-    if points.len() == 1 {
-        return;
+    if pen.style == gdipen::PS_INSIDEFRAME {
+        rect.left += pen.width / 2;
+        rect.top += pen.width / 2;
+        rect.right -= (pen.width - 1) / 2;
+        rect.bottom -= (pen.width - 1) / 2;
     }
-    for pair in points.windows(2) {
-        gfx::stroke_line(target, &ctx.stroke, pair[0], pair[1], false);
+    rect.right -= 1;
+    rect.bottom -= 1;
+    let (l, t, r, b) = (rect.left, rect.top, rect.right, rect.bottom);
+    // AD_CLOCKWISE from the bottom right, else anticlockwise from the
+    // top right.
+    let points = if ctx.attrs.arc_direction == 2 { [(r, b), (l, b), (l, t), (r, t)] } else { [(r, t), (l, t), (l, b), (r, b)] };
+    let mut outline = gdipen::Coverage::default();
+    gdipen::outline(pen, &points, true, &mut outline);
+    if !ctx.fill.is_null() {
+        let inside = outline.outside_in(Rect::new(l, t, r, b));
+        target.fill_spans(&inside, &ctx.fill, ctx.attrs.rop2, ctx.brush_origin(), ctx.mono);
     }
-    if closed {
-        gfx::stroke_line(
-            target,
-            &ctx.stroke,
-            *points.last().unwrap(),
-            points[0],
-            false,
-        );
-    }
+    gdipen::paint(target, pen, &outline);
 }
 
 fn draw_rect_shape(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
-    let mut rect = rect.normalized();
-    let inside = ctx.stroke.style == 6;
+    if ctx.pen.region && !ctx.pen.null {
+        draw_rect_region(target, ctx, rect);
+        return;
+    }
+    let rect = rect.normalized();
     let w = if ctx.stroke.is_null() {
         0
     } else {
@@ -2166,31 +2258,11 @@ fn draw_rect_shape(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
     if w == 0 {
         return;
     }
-    if inside && w > 1 {
-        rect = rect.inflate(-(w / 2), -(w / 2));
-    }
+    // A one-pixel cosmetic pen (wider ones are drawn through a region):
+    // round the way SetArcDirection says, as its dashes show.
     let (l, t, r, b) = (rect.left, rect.top, rect.right - 1, rect.bottom - 1);
-    if w == 1 {
-        let points = [(l, t), (r, t), (r, b), (l, b)];
-        stroke_polyline(target, ctx, &points, true);
-    } else {
-        let mut stroke = ctx.stroke;
-        stroke.style = 0;
-        // Wide frames are filled bands so corners stay square.
-        let half = w / 2;
-        let outer = Rect::new(l - half, t - half, r + w - half, b + w - half);
-        let inner = Rect::new(l + w - half, t + w - half, r - half, b - half);
-        let band = Region::from_rect(outer).subtract_rect(&inner);
-        for piece in band.rects {
-            target.fill_rect(
-                piece,
-                &Fill::Solid(stroke.color),
-                stroke.mode,
-                (0, 0),
-                ctx.mono,
-            );
-        }
-    }
+    let points = if ctx.attrs.arc_direction == 2 { [(r, b), (l, b), (l, t), (r, t)] } else { [(r, t), (l, t), (l, b), (r, b)] };
+    stroke_polyline(target, ctx, &points, true);
 }
 
 fn draw_ellipse(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
@@ -2252,10 +2324,14 @@ fn draw_ellipse(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
             .into_iter()
             .flat_map(|(y, x0, x1)| (x0..x1).map(move |x| (x, y)))
             .collect();
+        // In the pen's brush (an extended pen's can be a pattern).
+        let pen = &ctx.pen;
         for (y, x0, x1) in outer {
             for x in x0..x1 {
                 if !inner.contains(&(x, y)) {
-                    target.plot(x, y, ctx.stroke.color, ctx.stroke.mode);
+                    if let Some(color) = pen.fill.sample(x, y, pen.origin, pen.mono) {
+                        target.plot(x, y, color, ctx.stroke.mode);
+                    }
                 }
             }
         }
@@ -2613,7 +2689,13 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetDCOrgEx"
         | "GetRgnBox"
         | "GetCurrentObject"
-        | "CreateDIBPatternBrushPt" => 2,
+        | "CreateDIBPatternBrushPt"
+        | "SetDCBrushColor"
+        | "SetDCPenColor"
+        | "GetMiterLimit" => 2,
+        "GetDCBrushColor" | "GetDCPenColor" => 1,
+        "SetMiterLimit" => 3,
+        "PolyPolyline" => 4,
         "CreateCompatibleBitmap"
         | "CreatePen"
         | "CreatePolygonRgn"
@@ -2699,6 +2781,156 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
+/// A packed DIB (a BITMAPINFO and its bits after it, as
+/// CreateDIBPatternBrushPt takes it) as a surface.
+fn packed_dib_surface<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, usage: u32) -> Option<Surface> {
+    let info = read_dib_info(memory, va, usage, &default_palette())?;
+    let table = if info.bpp <= 8 { info.color_count as u32 * if usage == 1 { 2 } else { 4 } } else { 0 };
+    let bits = memory.read_bytes(info.table_va + table, info.image_size()).unwrap_or_default();
+    let mut surface = Surface::new(info.width.abs(), info.height.abs(), 24);
+    decode_dib(&info, &bits, &mut surface, 0, info.height.unsigned_abs() as usize);
+    Some(surface)
+}
+
+/// CreatePen and CreatePenIndirect. PS_NULL is the stock NULL_PEN; a
+/// style past PS_INSIDEFRAME is a solid pen (Wine's pen.c,
+/// test_logpen, from Windows); the width is its size.
+fn create_pen(ctx: &ApiContext, style: u32, width: i32, color: u32) -> u32 {
+    let kind = style & gdipen::PS_STYLE_MASK;
+    if kind == gdipen::PS_NULL {
+        return NULL_PEN;
+    }
+    let kind = if kind > gdipen::PS_INSIDEFRAME { gdipen::PS_SOLID } else { kind };
+    ctx.shared.borrow_mut().gdi.insert(GdiObject::Pen(Pen::plain(kind, width.saturating_abs(), color)))
+}
+
+/// ExtCreatePen(style, width, &LOGBRUSH, count, entries) (#304): the
+/// whole style kept, with the brush and the user style, and the checks
+/// Windows makes (Wine's pen.c: test_logpen, test_brush_pens,
+/// test_ps_userstyle; its win32u NtGdiExtCreatePen).
+fn ext_create_pen<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32]) -> u32 {
+    use gdipen::*;
+    let (style, width, lb, count, entries_va) = (args[0], args[1], args[2], args[3], args[4]);
+    let invalid = || {
+        ctx.shared.borrow_mut().last_error = 87;
+        0
+    };
+    let brush_style = memory.read_u32(lb).unwrap_or(0);
+    let color = memory.read_u32(lb + 4).unwrap_or(0);
+    // lbHatch is pointer-sized; OTW's addresses fit its low half.
+    let hatch = memory.read_u32(lb + 8).unwrap_or(0);
+    let geometric = style & PS_TYPE_MASK == PS_GEOMETRIC;
+    let kind = style & PS_STYLE_MASK;
+    if (count != 0 || entries_va != 0) && kind != PS_USERSTYLE {
+        return invalid();
+    }
+    let mut entries = Vec::new();
+    match kind {
+        PS_NULL => return NULL_PEN,
+        0..=4 => {}
+        PS_USERSTYLE => {
+            // A count of none (or a negative one) fails without an error.
+            if count as i32 <= 0 {
+                return 0;
+            }
+            if count > 16 || entries_va == 0 {
+                return invalid();
+            }
+            entries = (0..count).map(|i| memory.read_u32(entries_va + 4 * i).unwrap_or(0)).collect();
+            if geometric && (entries.iter().all(|&e| e == 0) || entries.iter().any(|&e| (e as i32) < 0)) {
+                return invalid();
+            }
+        }
+        // Geometric pens only.
+        PS_INSIDEFRAME if geometric => {}
+        // Cosmetic pens only.
+        PS_ALTERNATE if !geometric => {}
+        _ => return invalid(),
+    }
+    if geometric {
+        if brush_style == 1 {
+            return NULL_PEN;
+        }
+    } else if width != 1 || brush_style != 0 {
+        return invalid();
+    }
+    let (brush_style, color, brush) = match brush_style {
+        0 => (0, color, Brush::Solid(color)),
+        // A hatch past HS_DIAGCROSS (up to HS_API_MAX) is solid.
+        2 if hatch <= 5 => (2, color, Brush::Hatch(hatch, color)),
+        2 if hatch < 12 => (0, color, Brush::Solid(color)),
+        // BS_PATTERN, BS_PATTERN8X8: the bitmap's copy.
+        3 | 7 => match ctx.shared.borrow().gdi.bitmap_surface(hatch) {
+            Some(surface) => (3, 0, Brush::Pattern(surface.clone())),
+            None => return invalid(),
+        },
+        // BS_DIBPATTERN (a global handle: in OTW its address), and
+        // BS_DIBPATTERNPT: a packed DIB; GetObject says BS_DIBPATTERNPT.
+        5 | 6 => match packed_dib_surface(memory, hatch, color) {
+            Some(surface) => (6, 0, Brush::Pattern(surface)),
+            None => return invalid(),
+        },
+        _ => return invalid(),
+    };
+    let pen = Pen { style, width: (width as i32).saturating_abs(), color, ext: Some(Box::new(ExtPen { brush_style, hatch, brush, entries })) };
+    ctx.shared.borrow_mut().gdi.insert(GdiObject::Pen(pen))
+}
+
+/// GetObject of a pen (Wine's win32u PEN_GetObject; pen.c's
+/// test_logpen): a LOGPEN (16 bytes), or an extended pen's EXTLOGPEN
+/// (with its pointer-sized elpHatch) and style entries. Too small a
+/// buffer gets nothing.
+fn pen_object_bytes(pen: &Pen, size: usize, x64: bool) -> Option<Vec<u8>> {
+    let words = |v: &[u32]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+    // EXTLOGPEN's size (with its one style entry), and where the entries
+    // start.
+    let (extlogpen, entries_at) = if x64 { (32, 28) } else { (28, 24) };
+    let Some(ext) = &pen.ext else {
+        if size < 16 {
+            return None;
+        }
+        // An EXTLOGPEN's size for the null pen gets one (width 0).
+        if pen.style & 0xF == gdipen::PS_NULL && size == extlogpen {
+            let mut b = words(&[pen.style, 0, 0, pen.color]);
+            if x64 {
+                b.extend([0; 4]);
+                b.extend(0u64.to_le_bytes());
+            } else {
+                b.extend(0u32.to_le_bytes());
+            }
+            b.extend(words(&[0]));
+            b.resize(extlogpen, 0);
+            return Some(b);
+        }
+        return Some(words(&[pen.style, pen.width as u32, 0, pen.color]));
+    };
+    let mut b = words(&[pen.style, pen.width as u32, ext.brush_style, pen.color]);
+    if x64 {
+        b.extend((ext.hatch as u64).to_le_bytes());
+    } else {
+        b.extend(ext.hatch.to_le_bytes());
+    }
+    b.extend(words(&[ext.entries.len() as u32]));
+    debug_assert_eq!(b.len(), entries_at);
+    b.extend(words(&ext.entries));
+    (size >= b.len()).then_some(b)
+}
+
+/// SetMiterLimit's limit (its bits) and the pointer for the old one: on
+/// the stack in a 32-bit program, else the float is in a vector
+/// register (XMM1 on x64, as the second parameter; S0 on ARM64, the
+/// first float) and the pointer in the next integer one.
+pub fn miter_args<M: GuestMemory + ?Sized>(memory: &mut M, args: &[u32]) -> (u32, u32) {
+    let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    if memory.ptr_size() != 8 {
+        (arg(1), arg(2))
+    } else if memory.is_arm64() {
+        (memory.xmm(0) as u32, arg(1))
+    } else {
+        (memory.xmm(1) as u32, arg(2))
+    }
+}
+
 /// `GetObjectType` values.
 fn object_type(shared: &SharedState, handle: u32) -> u32 {
     // OBJ_ENHMETADC.
@@ -2713,6 +2945,8 @@ fn object_type(shared: &SharedState, handle: u32) -> u32 {
         };
     }
     match shared.gdi.objects.get(&handle) {
+        // OBJ_EXTPEN.
+        Some(GdiObject::Pen(Pen { ext: Some(_), .. })) => 11,
         Some(GdiObject::Pen(_)) => 1,
         Some(GdiObject::Brush(_)) => 2,
         Some(GdiObject::Palette(_)) => 5,
@@ -2893,42 +3127,22 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         // ── Objects ──
         "GetStockObject" => {
             let index = args[0];
-            if index <= 17 && index != 9 {
+            // 18 and 19: DC_BRUSH and DC_PEN.
+            if index <= 19 && index != 9 {
                 ok(STOCK_BASE + index * 4)
             } else {
                 ok(0)
             }
         }
-        "CreatePen" => {
-            let pen = Pen {
-                style: args[0],
-                width: a(1),
-                color: args[2],
+        "CreatePen" | "CreatePenIndirect" => {
+            let (style, width, color) = if name == "CreatePen" {
+                (args[0], a(1), args[2])
+            } else {
+                (memory.read_u32(args[0]).unwrap_or(0), memory.read_u32(args[0] + 4).unwrap_or(1) as i32, memory.read_u32(args[0] + 12).unwrap_or(0))
             };
-            let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Pen(pen));
-            ok(handle)
+            ok(create_pen(ctx, style, width, color))
         }
-        "CreatePenIndirect" => {
-            let style = memory.read_u32(args[0]).unwrap_or(0);
-            let width = memory.read_u32(args[0] + 4).unwrap_or(1) as i32;
-            let color = memory.read_u32(args[0] + 12).unwrap_or(0);
-            let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Pen(Pen {
-                style,
-                width,
-                color,
-            }));
-            ok(handle)
-        }
-        "ExtCreatePen" => {
-            let color = memory.read_u32(args[2] + 4).unwrap_or(0);
-            let pen = Pen {
-                style: args[0] & 0xF,
-                width: a(1),
-                color,
-            };
-            let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Pen(pen));
-            ok(handle)
-        }
+        "ExtCreatePen" => ok(ext_create_pen(ctx, memory, args)),
         "CreateSolidBrush" => {
             let handle = ctx
                 .shared
@@ -2975,27 +3189,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
         }
         "CreateDIBPatternBrushPt" => {
-            let palette = default_palette();
-            let Some(info) = read_dib_info(memory, args[0], args[1], &palette) else {
+            let Some(surface) = packed_dib_surface(memory, args[0], args[1]) else {
                 return ok(0);
             };
-            let table = if info.bpp <= 8 {
-                info.color_count as u32 * if args[1] == 1 { 2 } else { 4 }
-            } else {
-                0
-            };
-            let bits_va = info.table_va + table;
-            let bits = memory
-                .read_bytes(bits_va, info.image_size())
-                .unwrap_or_default();
-            let mut surface = Surface::new(info.width.abs(), info.height.abs(), 24);
-            decode_dib(
-                &info,
-                &bits,
-                &mut surface,
-                0,
-                info.height.unsigned_abs() as usize,
-            );
             let handle = ctx
                 .shared
                 .borrow_mut()
@@ -3554,11 +3750,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let object = ctx.shared.borrow().gdi.objects.get(&handle).cloned();
             let bytes: Vec<u8> = match object {
                 Some(GdiObject::Pen(pen)) => {
-                    let mut b = Vec::new();
-                    for v in [pen.style, pen.width as u32, 0, pen.color] {
-                        b.extend_from_slice(&v.to_le_bytes());
+                    let x64 = memory.ptr_size() == 8;
+                    if out == 0 {
+                        // The size: what a big enough buffer gets.
+                        return ok(pen_object_bytes(&pen, usize::MAX, x64).map_or(0, |b| b.len()) as u32);
                     }
-                    b
+                    let Some(bytes) = pen_object_bytes(&pen, size, x64) else { return ok(0) };
+                    let _ = memory.write_bytes(out, &bytes);
+                    return ok(bytes.len() as u32);
                 }
                 Some(GdiObject::Brush(brush)) => {
                     let (style, color, hatch) = match brush {
@@ -3731,6 +3930,42 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 "GetTextAlign" => dc.attrs.text_align,
                 _ => dc.attrs.map_mode,
             })
+        }
+        // The colours DC_BRUSH and DC_PEN draw in (#303): the old one
+        // back, CLR_INVALID for no DC.
+        "SetDCBrushColor" | "SetDCPenColor" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(dc) = shared.gdi.dcs.get_mut(&args[0]) else { return ok(u32::MAX) };
+            let slot = if name == "SetDCBrushColor" { &mut dc.attrs.dc_brush_color } else { &mut dc.attrs.dc_pen_color };
+            ok(std::mem::replace(slot, args[1]))
+        }
+        "GetDCBrushColor" | "GetDCPenColor" => {
+            let shared = ctx.shared.borrow();
+            let Some(dc) = shared.gdi.dcs.get(&args[0]) else { return ok(u32::MAX) };
+            ok(if name == "GetDCBrushColor" { dc.attrs.dc_brush_color } else { dc.attrs.dc_pen_color })
+        }
+        // SetMiterLimit(hdc, FLOAT limit, PFLOAT old): the float comes in
+        // XMM1 on x64 and S0 on ARM64, where the pointer moves up a
+        // register.
+        "SetMiterLimit" => {
+            let (limit, old) = miter_args(memory, args);
+            let limit = f32::from_bits(limit);
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(dc) = shared.gdi.dcs.get_mut(&args[0]) else { return ok(0) };
+            let previous = std::mem::replace(&mut dc.attrs.miter_limit, limit);
+            drop(shared);
+            if old != 0 {
+                let _ = memory.write_u32(old, previous.to_bits());
+            }
+            ok(1)
+        }
+        "GetMiterLimit" => {
+            let limit = ctx.shared.borrow().gdi.dcs.get(&args[0]).map(|dc| dc.attrs.miter_limit);
+            let Some(limit) = limit else { return ok(0) };
+            if args[1] != 0 {
+                let _ = memory.write_u32(args[1], limit.to_bits());
+            }
+            ok(1)
         }
         "SetMapperFlags" => ok(0),
         "SetColorAdjustment" => ok(1),
@@ -4050,9 +4285,31 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             with_dc(ctx, memory, args[0], |target, dctx| {
                 let from = dctx.pt(dctx.attrs.pos.0, dctx.attrs.pos.1);
                 let to = dctx.pt(x, y);
-                gfx::stroke_line(target, &dctx.stroke, from, to, false);
+                stroke_polyline(target, dctx, &[from, to], false);
             });
             update_pos(ctx, args[0], (x, y));
+            ok(1)
+        }
+        "PolyPolyline" => {
+            // Each polyline on its own (its own caps and dashes); a count
+            // under two fails the call, as Wine's test_emf_PolyPolyline
+            // shows Windows does.
+            let counts: Vec<u32> = memory.read_bytes(args[2], args[3].min(1 << 16) as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            if counts.is_empty() || counts.iter().any(|&c| c < 2) {
+                ctx.shared.borrow_mut().last_error = 87;
+                return ok(0);
+            }
+            let total = counts.iter().fold(0u32, |a, &c| a.saturating_add(c));
+            let points = read_points(memory, args[1], total);
+            with_dc(ctx, memory, args[0], |target, dctx| {
+                let mut at = 0usize;
+                for &count in &counts {
+                    let end = (at + count as usize).min(points.len());
+                    let device: Vec<(i32, i32)> = points[at.min(end)..end].iter().map(|p| dctx.pt(p.0, p.1)).collect();
+                    stroke_polyline(target, dctx, &device, false);
+                    at = end;
+                }
+            });
             ok(1)
         }
         "Polyline" | "PolylineTo" | "PolyBezier" | "PolyBezierTo" | "PolyDraw" => {
@@ -4084,7 +4341,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     }
                     stroke_polyline(target, dctx, &flat, false);
                     if let Some(end) = flat.last() {
-                        if flat.len() >= 2 {
+                        if flat.len() >= 2 && !dctx.pen.region {
                             gfx::stroke_line(target, &dctx.stroke, *end, *end, true);
                         }
                     }
@@ -4219,11 +4476,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                         stroke_polyline(target, dctx, &polygon, true);
                     }
                     "ArcTo" => {
-                        let from = dctx.pt(dctx.attrs.pos.0, dctx.attrs.pos.1);
-                        if let Some(first) = points.first() {
-                            gfx::stroke_line(target, &dctx.stroke, from, *first, false);
-                        }
-                        stroke_polyline(target, dctx, &points, false);
+                        // The line to the arc and the arc: one figure.
+                        let mut line = vec![dctx.pt(dctx.attrs.pos.0, dctx.attrs.pos.1)];
+                        line.extend_from_slice(&points);
+                        stroke_polyline(target, dctx, &line, false);
                     }
                     _ => stroke_polyline(target, dctx, &points, false),
                 }

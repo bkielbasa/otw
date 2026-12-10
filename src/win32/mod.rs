@@ -73,6 +73,7 @@ pub mod cursor;
 pub mod cxx;
 pub mod gdi;
 pub mod gdipath;
+pub mod gdipen;
 pub mod emf;
 pub mod emfdc;
 pub mod ttfont;

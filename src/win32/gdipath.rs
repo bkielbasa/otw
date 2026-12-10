@@ -25,7 +25,7 @@ use crate::{
     win32::{
         dwrite::{outline_figures, Segment},
         gdi::{self, DcAttrs, GdiObject, IDENTITY},
-        gfx::{self, Region},
+        gfx::Region,
         ApiContext, ApiOutcome, GuestMemory,
     },
 };
@@ -329,17 +329,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     let spans = spans(&shifted, dctx.attrs.poly_fill == 2);
                     target.fill_spans(&spans, &dctx.fill, dctx.attrs.rop2, dctx.brush_origin(), dctx.mono);
                 }
-                if stroke && !dctx.stroke.is_null() {
+                if stroke && !dctx.pen.null {
                     for (polygon, closed) in &polygons {
                         let points: Vec<(i32, i32)> = polygon.iter().map(|&(x, y)| ((x + ox).round() as i32, (y + oy).round() as i32)).collect();
-                        for pair in points.windows(2) {
-                            gfx::stroke_line(target, &dctx.stroke, pair[0], pair[1], false);
-                        }
                         // A filled figure is closed; a stroked one only if
-                        // CloseFigure closed it.
-                        if (*closed || fill) && points.len() > 2 {
-                            gfx::stroke_line(target, &dctx.stroke, *points.last().unwrap(), points[0], false);
-                        }
+                        // CloseFigure closed it. Each figure is a polyline
+                        // of the pen's, joined and capped (#304).
+                        gdi::stroke_polyline(target, dctx, &points, (*closed || fill) && points.len() > 2);
                     }
                 }
             });
@@ -684,7 +680,7 @@ mod tests {
         let region = gdi(&ctx, &mut memory, "PathToRegion", &[hdc]);
         let shared = ctx.shared.borrow();
         let Some(GdiObject::Region(region)) = shared.gdi.objects.get(&region) else { panic!("no region") };
-        assert_eq!(region.bounds(), gfx::Rect::new(2, 3, 12, 8));
+        assert_eq!(region.bounds(), crate::win32::gfx::Rect::new(2, 3, 12, 8));
         // The path is used up.
         assert!(!shared.gdipath.paths.contains_key(&hdc));
     }

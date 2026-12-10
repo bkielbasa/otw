@@ -1331,7 +1331,9 @@ fn native<M: GuestMemory + ?Sized>(
         "GetObjectW" => {
             // Fonts return a LOGFONTW; other objects are the same in A and W.
             let size = call_a(ctx, memory, dll, "GetObjectA", &[args[0], 0, 0], caller);
-            if size == 60 {
+            // (An extended pen with nine style entries is 60 bytes too.)
+            let font = matches!(ctx.shared.borrow().gdi.objects.get(&args[0]), Some(crate::win32::gdi::GdiObject::Font(_)));
+            if size == 60 && font {
                 if args[2] == 0 {
                     92
                 } else {

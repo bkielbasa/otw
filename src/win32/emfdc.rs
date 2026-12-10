@@ -50,7 +50,17 @@ pub struct Recorder {
     path: bool,
     path_bounds: Option<RectL>,
     palette: Vec<u32>,
+    /// Whether the solid brush and pen SetDCBrushColor and SetDCPenColor
+    /// made, while DC_BRUSH or DC_PEN was selected, are in the handle
+    /// table (under `DC_BRUSH_OBJECT` and `DC_PEN_OBJECT`, #303).
+    dc_brush: bool,
+    dc_pen: bool,
 }
+
+/// The handle table's entries for the DC brush's and DC pen's colours
+/// (no GDI handle is this small).
+const DC_BRUSH_OBJECT: u32 = 1;
+const DC_PEN_OBJECT: u32 = 2;
 
 impl Recorder {
     fn new(device: (i32, i32), millimeters: (i32, i32), frame: Option<RectL>, description: Vec<u16>) -> Recorder {
@@ -121,7 +131,28 @@ impl Recorder {
     }
 
     /// The file: header, records, EOF.
+    /// SetDCBrushColor (or SetDCPenColor) with DC_BRUSH (DC_PEN)
+    /// selected: the colour as a new solid brush (pen) selected in its
+    /// place, the last one deleted first (Wine's EMF_DCBRUSH_BITS, from
+    /// Windows).
+    fn dc_color(&mut self, pen: bool, color: u32) {
+        let object = if pen { DC_PEN_OBJECT } else { DC_BRUSH_OBJECT };
+        if std::mem::replace(if pen { &mut self.dc_pen } else { &mut self.dc_brush }, true) {
+            self.delete(object);
+        }
+        let index = self.add(object);
+        self.push(&if pen { Record::CreatePen { handle: index, style: 0, width: (0, 0), color } } else { Record::CreateBrush { handle: index, style: 0, color, hatch: 0 } });
+        self.push(&Record::Value { kind: emr::SELECTOBJECT, value: index });
+    }
+
     fn finish(mut self) -> Vec<u8> {
+        // The DC brush and pen go as the metafile is closed.
+        if self.dc_brush {
+            self.delete(DC_BRUSH_OBJECT);
+        }
+        if self.dc_pen {
+            self.delete(DC_PEN_OBJECT);
+        }
         self.push(&Record::Eof { palette: self.palette.clone() });
         let h = &mut self.header;
         h.bounds = self.bounds.unwrap_or(emf::EMPTY);
@@ -341,7 +372,24 @@ fn surface_dib(surface: &Surface, mono: bool) -> Dib {
 /// The record that creates a GDI object in the metafile, at `index`.
 fn create_record(object: &GdiObject, index: u32) -> Option<Record> {
     Some(match object {
-        GdiObject::Pen(p) => Record::CreatePen { handle: index, style: p.style, width: (p.width, 0), color: p.color },
+        GdiObject::Pen(p) => match &p.ext {
+            None => Record::CreatePen { handle: index, style: p.style, width: (p.width, 0), color: p.color },
+            // An extended pen: its whole EXTLOGPEN (#304), as Wine's
+            // test_emf_ExtCreatePen dump shows Windows writes it; a
+            // pattern brush's bitmap after it (a monochrome one as
+            // BS_PATTERN with no colour table, drawn in the DC's text and
+            // background colours, any other as BS_DIBPATTERNPT).
+            Some(ext) => {
+                let (brush_style, hatch, dib) = match &ext.brush {
+                    Brush::Pattern(surface) => {
+                        let mono = surface.is_mono();
+                        (if mono { 3 } else { 6 }, 0, Some(surface_dib(surface, mono)))
+                    }
+                    _ => (ext.brush_style, ext.hatch, None),
+                };
+                Record::ExtCreatePen { handle: index, style: p.style, width: p.width as u32, brush_style, color: p.color, hatch, entries: ext.entries.clone(), dib }
+            }
+        },
         GdiObject::Brush(Brush::Solid(c)) => Record::CreateBrush { handle: index, style: 0, color: *c, hatch: 0 },
         GdiObject::Brush(Brush::Null) => Record::CreateBrush { handle: index, style: 1, color: 0, hatch: 0 },
         GdiObject::Brush(Brush::Hatch(style, color)) => Record::CreateBrush { handle: index, style: 2, color: *color, hatch: *style },
@@ -756,7 +804,18 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll:
         "SetMapperFlags" => value(emr::SETMAPPERFLAGS, args[1]),
         "SetICMMode" => value(emr::SETICMMODE, args[1]),
         "SetLayout" => value(emr::SETLAYOUT, args[1]),
-        "SetMiterLimit" => value(emr::SETMITERLIMIT, args[1]),
+        "SetMiterLimit" => value(emr::SETMITERLIMIT, gdi::miter_args(memory, args).0),
+        "SetDCBrushColor" | "SetDCPenColor" => {
+            let pen = name == "SetDCPenColor";
+            let color = *args.get(1)?;
+            with_rec(ctx, hdc, |r, attrs| {
+                // Only while DC_BRUSH (DC_PEN) is the one selected.
+                if (pen && attrs.pen == gdi::DC_PEN) || (!pen && attrs.brush == gdi::DC_BRUSH) {
+                    r.dc_color(pen, color);
+                }
+            });
+            None
+        }
         "RestoreDC" => value(emr::RESTOREDC, args[1]),
         "SelectClipPath" => {
             with_rec(ctx, hdc, |r, _| {
@@ -1699,7 +1758,11 @@ fn play_record<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &mu
                 SETLAYOUT => "SetLayout",
                 SELECTCLIPPATH => "SelectClipPath",
                 SETMITERLIMIT => {
-                    let _ = try_call(ctx, memory, "GDI32.dll", "SetMiterLimit", &[hdc, *value, 0]);
+                    // Set on the DC itself: SetMiterLimit's float would come
+                    // from a register in a 64-bit program.
+                    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+                        dc.attrs.miter_limit = f32::from_bits(*value);
+                    }
                     ""
                 }
                 SELECTOBJECT => {
@@ -1868,9 +1931,27 @@ fn play_record<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &mu
             let h = c(memory, "CreateBrushIndirect", &[va]);
             table_put(ctx, memory, p, *handle, h);
         }
-        Record::ExtCreatePen { handle, style, width, brush_style, color, hatch, entries, .. } => {
-            let (lb, st) = (s.put(ctx, memory, &words(&[*brush_style, *color, *hatch])), s.put(ctx, memory, &words(entries)));
+        Record::ExtCreatePen { handle, style, width, brush_style, color, hatch, entries, dib } => {
+            // A pattern pen's bitmap: a monochrome BS_PATTERN one as a
+            // bitmap, else a packed DIB.
+            let mut bitmap = 0;
+            let hatch = match dib {
+                Some(dib) if *brush_style == 3 => {
+                    bitmap = mono_bitmap(ctx, memory, dib);
+                    bitmap
+                }
+                Some(dib) => {
+                    let mut packed = dib.bmi.clone();
+                    packed.extend(&dib.bits);
+                    s.put(ctx, memory, &packed)
+                }
+                None => *hatch,
+            };
+            let (lb, st) = (s.put(ctx, memory, &words(&[*brush_style, *color, hatch])), s.put(ctx, memory, &words(entries)));
             let h = c(memory, "ExtCreatePen", &[*style, *width, lb, entries.len() as u32, if entries.is_empty() { 0 } else { st }]);
+            if bitmap != 0 {
+                c(memory, "DeleteObject", &[bitmap]);
+            }
             table_put(ctx, memory, p, *handle, h);
         }
         Record::PatternBrush { kind, handle, usage, dib } => {

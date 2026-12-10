@@ -542,3 +542,104 @@ fn a_frame_rounded_from_the_bounds_plays_at_one_to_one() {
     let p = Playback::new(&ctx, &mut memory, 0, Some(&header), Some([20, 40, 2018, 1038]), 0, 1);
     assert!((p.init[0] - 2.0).abs() < 1e-3 && (p.init[3] - 2.0).abs() < 1e-3);
 }
+
+#[test]
+fn dc_brush_and_pen_colours_are_recorded_as_new_solid_objects() {
+    // Wine's test_emf_DCBrush, against its dump from Windows: selecting
+    // DC_BRUSH and DC_PEN records the stock objects; a colour set while
+    // they are selected is a new solid brush (pen) selected in their
+    // place, the last one deleted first, and both deleted at the end.
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileA", &[0, 0, 0, 0]);
+    let (brush, pen) = (gdi(&ctx, &mut memory, "GetStockObject", &[18]), gdi(&ctx, &mut memory, "GetStockObject", &[19]));
+    assert_ne!(gdi(&ctx, &mut memory, "SelectObject", &[hdc, brush]), 0);
+    assert_ne!(gdi(&ctx, &mut memory, "SelectObject", &[hdc, pen]), 0);
+    assert_eq!(gdi(&ctx, &mut memory, "SetDCBrushColor", &[hdc, 0x0055_5555]), 0xFF_FFFF);
+    assert_eq!(gdi(&ctx, &mut memory, "SetDCPenColor", &[hdc, 0x0055_4433]), 0);
+    gdi(&ctx, &mut memory, "Rectangle", &[hdc, 10, 10, 20, 20]);
+    assert_eq!(gdi(&ctx, &mut memory, "SetDCBrushColor", &[hdc, 0x0056_3412]), 0x0055_5555);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    compare(&bits_of(&ctx, &mut memory, hemf), wine::EMF_DCBRUSH_BITS, "DC brush");
+}
+
+#[test]
+fn an_extended_pen_is_recorded_whole() {
+    // Wine's test_emf_ExtCreatePen, against its dump: EXTCREATEPEN with
+    // the hatch the program gave and the user style's entries (and the
+    // spare entry Windows writes).
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileA", &[0, 0, 0, 0]);
+    put_words(&mut memory, 0x6000, &[0, 0x0089_6745, 4]);
+    let pen = gdi(&ctx, &mut memory, "ExtCreatePen", &[0, 1, 0x6000, 0, 0]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectW", &[pen, 0, 0]), 24);
+    let black = gdi(&ctx, &mut memory, "GetStockObject", &[7]);
+    assert_eq!(gdi(&ctx, &mut memory, "SelectObject", &[hdc, pen]), black);
+    put_words(&mut memory, 0x6000, &[0, 0x0056_3412, 4]);
+    put_words(&mut memory, 0x6100, &[0xABC, 0xDEF, 0x888]);
+    let pen2 = gdi(&ctx, &mut memory, "ExtCreatePen", &[7, 1, 0x6000, 3, 0x6100]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectW", &[pen2, 0, 0]), 24 + 12);
+    assert_eq!(gdi(&ctx, &mut memory, "SelectObject", &[hdc, pen2]), pen);
+    assert_eq!(gdi(&ctx, &mut memory, "SelectObject", &[hdc, black]), pen2);
+    gdi(&ctx, &mut memory, "DeleteObject", &[pen2]);
+    gdi(&ctx, &mut memory, "DeleteObject", &[pen]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    compare(&bits_of(&ctx, &mut memory, hemf), wine::EMF_EXTPEN_BITS, "ExtCreatePen");
+}
+
+#[test]
+fn geometric_pens_and_dc_colours_play_back_as_drawn() {
+    // A mitred pattern pen, a dashed geometric one under a mitre limit,
+    // DC_PEN and DC_BRUSH: drawn directly and through a metafile.
+    let draw = |ctx: &ApiContext, memory: &mut Sparse, hdc: u32| {
+        put_words(memory, 0x7000, &[0x000F_000F; 4]);
+        let bitmap = gdi(ctx, memory, "CreateBitmap", &[8, 8, 1, 1, 0x7000]);
+        put_words(memory, 0x6000, &[3, 0, bitmap]);
+        // PS_GEOMETRIC | PS_JOIN_MITER | PS_ENDCAP_FLAT, solid.
+        let pattern = gdi(ctx, memory, "ExtCreatePen", &[0x1_2200, 5, 0x6000, 0, 0]);
+        gdi(ctx, memory, "DeleteObject", &[bitmap]);
+        gdi(ctx, memory, "SetTextColor", &[hdc, 0x0000_00FF]);
+        gdi(ctx, memory, "SetBkColor", &[hdc, 0x00FF_0000]);
+        gdi(ctx, memory, "SelectObject", &[hdc, pattern]);
+        put_points(memory, POINTS, &[(4, 4), (30, 6), (20, 20)]);
+        gdi(ctx, memory, "Polyline", &[hdc, POINTS, 3]);
+        // PS_GEOMETRIC | PS_JOIN_BEVEL | PS_ENDCAP_SQUARE, PS_DASH.
+        put_words(memory, 0x6000, &[0, 0x0000_8000, 0]);
+        let dashed = gdi(ctx, memory, "ExtCreatePen", &[0x1_1101, 3, 0x6000, 0, 0]);
+        gdi(ctx, memory, "SelectObject", &[hdc, dashed]);
+        gdi(ctx, memory, "SetMiterLimit", &[hdc, 1.5f32.to_bits(), 0]);
+        put_points(memory, POINTS, &[(4, 30), (36, 30), (36, 36)]);
+        gdi(ctx, memory, "Polyline", &[hdc, POINTS, 3]);
+        let (brush, pen) = (gdi(ctx, memory, "GetStockObject", &[18]), gdi(ctx, memory, "GetStockObject", &[19]));
+        gdi(ctx, memory, "SelectObject", &[hdc, brush]);
+        gdi(ctx, memory, "SelectObject", &[hdc, pen]);
+        gdi(ctx, memory, "SetDCBrushColor", &[hdc, 0x0000_FFFF]);
+        gdi(ctx, memory, "SetDCPenColor", &[hdc, 0x00FF_00FF]);
+        gdi(ctx, memory, "Rectangle", &[hdc, 26, 12, 38, 24]);
+        gdi(ctx, memory, "DeleteObject", &[pattern]);
+        gdi(ctx, memory, "DeleteObject", &[dashed]);
+    };
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let direct = canvas(&ctx, &mut memory);
+    draw(&ctx, &mut memory, direct);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    draw(&ctx, &mut memory, hdc);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    let Some(Record::ExtCreatePen { brush_style: 3, dib: Some(dib), .. }) = records.iter().find(|r| matches!(r, Record::ExtCreatePen { .. })) else { panic!("{records:?}") };
+    assert_eq!((dib.width(), u16::from_le_bytes([dib.bmi[14], dib.bmi[15]])), (8, 1), "a monochrome pattern");
+    let played = canvas(&ctx, &mut memory);
+    // The DC's colours are the metafile's to set.
+    gdi(&ctx, &mut memory, "SetTextColor", &[played, 0x0000_00FF]);
+    gdi(&ctx, &mut memory, "SetBkColor", &[played, 0x00FF_0000]);
+    let rect = frame_rect(&ctx, &mut memory, hemf).map(|v| v as u32);
+    put_words(&mut memory, 0x6100, &rect);
+    assert_eq!(gdi(&ctx, &mut memory, "PlayEnhMetaFile", &[played, hemf, 0x6100]), 1);
+    let (want, got) = (pixels(&ctx, &mut memory, direct), pixels(&ctx, &mut memory, played));
+    assert!(want.iter().filter(|&&p| p == 0x00FF_00FF).count() > 10, "the DC pen drew");
+    for (i, (w, g)) in want.iter().zip(&got).enumerate() {
+        assert_eq!(g, w, "pixel ({}, {})", i % 40, i / 40);
+    }
+}

@@ -30,7 +30,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "wvsprintfW" => 3,
         "ShowCursor" | "GetWindowContextHelpId" | "TrackMouseEvent" | "CloseWindow"
         | "GetMetaFileW" | "SHGetMalloc" | "SHGetDesktopFolder" | "ShellExecuteExW"
-        | "ShellExecuteExA" | "SHFileOperationW" | "SHFileOperationA" | "GetDCBrushColor" => 1,
+        | "ShellExecuteExA" | "SHFileOperationW" | "SHFileOperationA" => 1,
         "UnregisterHotKey" | "SetWindowContextHelpId" | "GetComboBoxInfo" | "CreateAcceleratorTableW"
         | "CreateAcceleratorTableA" | "CharLowerBuffW" | "CharUpperBuffW" | "GetTextMetricsW" | "ResetDCW"
         | "StartDocW" | "MapVirtualKeyA" | "MapVirtualKeyW" => 2,
@@ -765,7 +765,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(1)
         }
         // ── GDI ──
-        "GetDCBrushColor" => ok(0xFF_FFFF),
         "ResetDCW" => ok(args[0]),
         "StartDocW" => ok(0), // printing is not available
         "GetSystemPaletteEntries" => {
