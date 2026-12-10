@@ -201,6 +201,14 @@ fn to_screen(setup: &Setup, p: [f32; 4]) -> Screen {
     }
 }
 
+/// A clip-space position's window x and y, as `to_screen` has them.
+fn to_screen_xy(viewport: &Viewport, p: [f32; 4]) -> (f32, f32) {
+    let inv_w = if p[3] != 0.0 { 1.0 / p[3] } else { 0.0 };
+    let (nx, ny) = (p[0] * inv_w, p[1] * inv_w);
+    let vp = viewport;
+    (vp.x + (nx + 1.0) * 0.5 * vp.width, vp.y + (1.0 - ny) * 0.5 * vp.height)
+}
+
 /// The clip planes, as distances (inside when >= 0).
 /// Where a clip-space position lands: x and y in pixels from the top
 /// left, as triangles are rasterized; None outside the clip volume
@@ -838,9 +846,21 @@ impl<'a> Plane<'a> {
     pub fn new(viewport: &Viewport, vertices: [&'a Vertex; 3]) -> Option<Plane<'a>> {
         let vp = viewport;
         let (vx, vy, vw, vh) = (f64::from(vp.x), f64::from(vp.y), f64::from(vp.width), f64::from(vp.height));
+        // In front of the eye, the corners where the rasterizer has them:
+        // on its grid of 1/256 pixel (#293). Its pixels' values come from
+        // those, and a derivative takes the difference of a pixel's value
+        // and a neighbour's from here: the same triangle, or the two
+        // pixels of a quad's row disagree by the snap.
+        let snapped = vertices.iter().all(|v| v.position[3] > 0.0);
         let rows = vertices.map(|v| {
             let [x, y, _, w] = v.position.map(f64::from);
-            [vx * w + (x + w) * 0.5 * vw, vy * w + (w - y) * 0.5 * vh, w]
+            if snapped {
+                let s = to_screen_xy(viewport, v.position);
+                let snap = |c: f32| f64::from((c * SUB).round()) / f64::from(SUB);
+                [snap(s.0) * w, snap(s.1) * w, w]
+            } else {
+                [vx * w + (x + w) * 0.5 * vw, vy * w + (w - y) * 0.5 * vh, w]
+            }
         });
         Some(Plane { inverse: invert3(rows)?, w: vertices.map(|v| f64::from(v.position[3])), values: vertices.map(|v| v.values.as_slice()) })
     }
