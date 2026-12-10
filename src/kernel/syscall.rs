@@ -42,6 +42,13 @@ pub trait SystemCalls {
         self.arg_count(dll, name)
     }
 
+    /// What a 32-bit process's exception dispatcher calls besides its
+    /// frame handlers: its vectored exception and continue handlers and
+    /// its top-level filter (`eh::dispatcher_with`, #284).
+    fn exception_handlers(&self) -> super::eh::Vectored {
+        super::eh::Vectored::default()
+    }
+
     /// How to name an import in diagnostics.
     fn describe(&self, dll: &str, name: &ImportName) -> String {
         format!("{dll}!{}", name.display())

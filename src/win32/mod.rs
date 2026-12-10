@@ -1780,6 +1780,10 @@ impl SystemCalls for ApiContext {
         kobj::exit_code(pid).filter(|_| kobj::terminated(pid))
     }
 
+    fn exception_handlers(&self) -> crate::kernel::eh::Vectored {
+        nt::exception_handlers(self)
+    }
+
     fn service_thunk(&self, service: u32) -> Option<u64> {
         nt::service_thunk(self, service).map(u64::from)
     }

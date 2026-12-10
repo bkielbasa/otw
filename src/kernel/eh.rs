@@ -214,38 +214,124 @@ fn resume_from_context<M: GuestMemory + ?Sized>(memory: &mut M, context: u32) ->
     }
 }
 
-/// The user-mode exception dispatcher, entered with a record and context
-/// on the stack (by a CPU fault or [`raise`]). Either a handler takes over,
-/// the context is resumed (possibly as changed by a filter), or the process
-/// terminates with the exception code.
+/// What a process's exception dispatch calls besides its frame handlers:
+/// NTDLL's lists (AddVectoredExceptionHandler's and
+/// AddVectoredContinueHandler's, each first to call first) and the
+/// top-level filter (SetUnhandledExceptionFilter, 0 for none). The
+/// subsystem keeps them (`SystemCalls::exception_handlers`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Vectored {
+    pub exception: Vec<u64>,
+    pub continue_: Vec<u64>,
+    pub filter: u64,
+}
+
+/// What a vectored handler or the top-level filter returns to go on at
+/// the exception's context.
+pub const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
+
+/// NTDLL's `RtlpCallVectoredHandlers`: each of `handlers` in turn with
+/// `&EXCEPTION_POINTERS` (stdcall in a 32-bit process) until one returns
+/// EXCEPTION_CONTINUE_EXECUTION. `Some(true)` if one did, `Some(false)` if
+/// none did, `None` if one took over (resumed elsewhere, or the process is
+/// ending). The same for both lists and for both widths of process.
+pub fn call_vectored<M: GuestMemory + ?Sized>(memory: &mut M, handlers: &[u64], pointers: u64) -> Option<bool> {
+    for &handler in handlers {
+        let result = memory.call_guest_at(handler, &[pointers]);
+        if trace() {
+            eprintln!("[eh] vectored handler {handler:#x}: {result:x?}");
+        }
+        if memory.resume_pending() || memory.stopping() {
+            return None;
+        }
+        if result.map(|r| r as u32 as i32) == Some(EXCEPTION_CONTINUE_EXECUTION) {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+/// [`dispatcher_with`] for a process with no vectored handlers and no
+/// top-level filter.
 pub fn dispatcher<M: GuestMemory + ?Sized>(
     memory: &mut M,
     record: u32,
     context: u32,
 ) -> ApiOutcome {
+    dispatcher_with(memory, record, context, &Vectored::default())
+}
+
+/// The user-mode exception dispatcher (NTDLL's `KiUserExceptionDispatcher`
+/// and `RtlDispatchException`), entered with a record and context on the
+/// stack (by a CPU fault or [`raise`]). As on Windows: the vectored
+/// exception handlers first, then the `FS:[0]` frame handlers, then the
+/// top-level filter (on Windows the `__except` around each thread's start
+/// calls it). When a vectored handler, a frame handler or the filter goes
+/// on at the context, the vectored continue handlers see it before it
+/// resumes. Either a handler takes over, the context is resumed (possibly
+/// as changed by a handler), or the process terminates with the exception
+/// code (#284).
+pub fn dispatcher_with<M: GuestMemory + ?Sized>(
+    memory: &mut M,
+    record: u32,
+    context: u32,
+    handlers: &Vectored,
+) -> ApiOutcome {
     let code = rd(memory, record);
     let flags = rd(memory, record + 4);
-    let mut outcome = dispatch(memory, record, context);
+    // EXCEPTION_POINTERS for the vectored handlers and the filter: below
+    // the stack pointer, under the dispatcher's own registration record
+    // (`call_handler`) and above the frames of the handlers it calls.
+    let pointers = memory.registers().map(|registers| {
+        let at = (registers.esp.wrapping_sub(0x18)) & !3;
+        wr(memory, at, record);
+        wr(memory, at + 4, context);
+        u64::from(at)
+    });
+    let vectored = match pointers {
+        Some(pointers) if !handlers.exception.is_empty() => call_vectored(memory, &handlers.exception, pointers),
+        _ => Some(false),
+    };
+    let mut outcome = match vectored {
+        None => Dispatch::Handled,
+        // (Windows does not hold a vectored handler's continue against
+        // EXCEPTION_NONCONTINUABLE.)
+        Some(true) => Dispatch::ContinueExecution,
+        Some(false) => match dispatch(memory, record, context) {
+            Dispatch::ContinueExecution if flags & EH_NONCONTINUABLE != 0 => {
+                eprintln!(
+                    "[eh] a handler continued a noncontinuable exception {code:#010x}; terminating"
+                );
+                return terminate(STATUS_NONCONTINUABLE_EXCEPTION);
+            }
+            other => other,
+        },
+    };
     // A handler that neither resumed nor ended the process (a callback
     // that could not run) would return to the faulting instruction.
     if matches!(outcome, Dispatch::Handled) && !memory.resume_pending() && !memory.stopping() {
         outcome = Dispatch::Unhandled;
     }
-    let terminate = |code: u32| ApiOutcome {
-        wide: None,
-        value: 0,
-        arg_count: 2,
-        exit_code: Some(code),
-    };
+    // No frame took it: the top-level filter has its say.
+    if let (Dispatch::Unhandled, Some(pointers)) = (&outcome, pointers.filter(|_| handlers.filter != 0)) {
+        if trace() {
+            eprintln!("[eh] top-level filter {:#010x}", handlers.filter);
+        }
+        let verdict = memory.call_guest_at(handlers.filter, &[pointers]);
+        if memory.resume_pending() || memory.stopping() {
+            outcome = Dispatch::Handled;
+        } else if verdict.map(|r| r as u32 as i32) == Some(EXCEPTION_CONTINUE_EXECUTION) {
+            outcome = Dispatch::ContinueExecution;
+        }
+    }
     match outcome {
         Dispatch::Handled => ApiOutcome::new(0, 2),
-        Dispatch::ContinueExecution if flags & EH_NONCONTINUABLE != 0 => {
-            eprintln!(
-                "[eh] a handler continued a noncontinuable exception {code:#010x}; terminating"
-            );
-            terminate(STATUS_NONCONTINUABLE_EXCEPTION)
-        }
         Dispatch::ContinueExecution => {
+            if let Some(pointers) = pointers.filter(|_| !handlers.continue_.is_empty()) {
+                if call_vectored(memory, &handlers.continue_, pointers).is_none() {
+                    return ApiOutcome::new(0, 2);
+                }
+            }
             let resume = resume_from_context(memory, context);
             if trace() {
                 eprintln!("[eh] continue at {:#010x}", resume.eip);
@@ -260,6 +346,16 @@ pub fn dispatcher<M: GuestMemory + ?Sized>(
             );
             terminate(code)
         }
+    }
+}
+
+/// The dispatcher's outcome when the process ends with `code`.
+fn terminate(code: u32) -> ApiOutcome {
+    ApiOutcome {
+        wide: None,
+        value: 0,
+        arg_count: 2,
+        exit_code: Some(code),
     }
 }
 
@@ -359,6 +455,20 @@ mod tests {
     /// and one that raises another exception while handling the first
     /// (a `_set_se_translator` translator throwing a C++ exception).
     const RAISES: u32 = 0x0040_3000;
+    /// A frame handler that goes on at the context (ExceptionContinueExecution).
+    const CONTINUES: u32 = 0x0040_4000;
+
+    /// Vectored handlers and top-level filters: two that look and search on,
+    const LOOKS: u32 = 0x0041_0000;
+    const LOOKS_TOO: u32 = 0x0041_1000;
+    /// one that mends the context and continues there,
+    const FIXES: u32 = 0x0041_2000;
+    /// one that continues as it is,
+    const STOPS: u32 = 0x0041_3000;
+    /// and a filter that has the process end (EXCEPTION_EXECUTE_HANDLER).
+    const EXECUTES: u32 = 0x0041_4000;
+    /// Where [`FIXES`] sends the thread on.
+    const FIXED_EIP: u32 = 0x0040_9000;
 
     const RECORD: u32 = 0x0018_0000;
     const NESTED_RECORD: u32 = 0x0018_1000;
@@ -435,6 +545,22 @@ mod tests {
             self.resume = Some(resume);
         }
         fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            if let [pointers] = *args {
+                // A vectored handler or the top-level filter: handler(&EXCEPTION_POINTERS).
+                let (record, context) = (rd(self, pointers), rd(self, pointers + 4));
+                assert_eq!((record, context), (RECORD, CONTEXT), "EXCEPTION_POINTERS of the exception");
+                let flags = rd(self, record + 4);
+                self.calls.push((func, 0, flags));
+                return Some(match func {
+                    FIXES => {
+                        wr(self, context + CTX_EIP, FIXED_EIP);
+                        EXCEPTION_CONTINUE_EXECUTION as u32
+                    }
+                    STOPS => EXCEPTION_CONTINUE_EXECUTION as u32,
+                    EXECUTES => 1,
+                    _ => 0,
+                });
+            }
             let (record, frame, context) = (args[0], args[1], args[2]);
             let flags = rd(self, record + 4);
             self.calls.push((func, frame, flags));
@@ -454,6 +580,9 @@ mod tests {
             self.esp = esp;
             if self.resume.is_some() {
                 return None;
+            }
+            if func == CONTINUES && !unwinding {
+                return Some(CONTINUE_EXECUTION);
             }
             Some(CONTINUE_SEARCH)
         }
@@ -521,5 +650,99 @@ mod tests {
         assert!(thread.calls.contains(&(RAISES, translator, EH_UNWINDING)), "the raising frame is unwound");
         assert_eq!(thread.head(), catcher);
         assert_eq!(rd(&mut thread, catcher), outer);
+    }
+
+    /// The handlers called (vectored and filter ones show frame 0), in order.
+    fn called(thread: &Thread) -> Vec<(u32, u32)> {
+        thread.calls.iter().map(|&(handler, frame, _)| (handler, frame)).collect()
+    }
+
+    fn handlers(exception: &[u32], continue_: &[u32], filter: u32) -> Vectored {
+        Vectored {
+            exception: exception.iter().map(|&h| h.into()).collect(),
+            continue_: continue_.iter().map(|&h| h.into()).collect(),
+            filter: filter.into(),
+        }
+    }
+
+    #[test]
+    fn the_vectored_handlers_see_an_exception_before_the_frames_in_their_order() {
+        let (frame, catcher) = (0x001F_8000, 0x001F_9000);
+        let mut thread = Thread::new(&[(frame, PASSES), (catcher, CATCHES)]);
+        wr(&mut thread, RECORD, STATUS_ACCESS_VIOLATION);
+        dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[LOOKS, LOOKS_TOO], &[STOPS], 0));
+        assert_eq!(called(&thread)[..4], [(LOOKS, 0), (LOOKS_TOO, 0), (PASSES, frame), (CATCHES, catcher)]);
+        // A catch unwinds and jumps: nothing goes on at the context, so no
+        // continue handler is called.
+        assert!(!thread.calls.iter().any(|c| c.0 == STOPS));
+        assert_eq!(thread.resume.map(|r| r.eip), Some(0x0040_5000));
+    }
+
+    #[test]
+    fn a_vectored_handler_that_continues_ends_the_search_and_the_continue_handlers_follow() {
+        let frame = 0x001F_8000;
+        let mut thread = Thread::new(&[(frame, CATCHES)]);
+        wr(&mut thread, RECORD, STATUS_ACCESS_VIOLATION);
+        let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[LOOKS, FIXES, LOOKS_TOO], &[LOOKS, STOPS, LOOKS_TOO], 0));
+        // The handlers after the one that continued, and the frames, are not called;
+        // the continue handlers are, until one of them continues.
+        assert_eq!(called(&thread), [(LOOKS, 0), (FIXES, 0), (LOOKS, 0), (STOPS, 0)]);
+        assert_eq!(outcome.exit_code, None);
+        assert_eq!(thread.resume.map(|r| r.eip), Some(FIXED_EIP), "at the context as the handler left it");
+    }
+
+    #[test]
+    fn a_frame_handler_that_continues_has_the_continue_handlers_called() {
+        let frame = 0x001F_8000;
+        let mut thread = Thread::new(&[(frame, CONTINUES)]);
+        wr(&mut thread, RECORD, STATUS_ACCESS_VIOLATION);
+        wr(&mut thread, CONTEXT + CTX_EIP, 0x0040_7000);
+        dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[LOOKS], &[LOOKS_TOO], 0));
+        assert_eq!(called(&thread), [(LOOKS, 0), (CONTINUES, frame), (LOOKS_TOO, 0)]);
+        assert_eq!(thread.resume.map(|r| r.eip), Some(0x0040_7000));
+    }
+
+    #[test]
+    fn a_noncontinuable_exception_a_frame_continues_ends_the_process_but_a_vectored_one_resumes() {
+        let frame = 0x001F_8000;
+        let mut thread = Thread::new(&[(frame, CONTINUES)]);
+        wr(&mut thread, RECORD, 0xE000_0001);
+        wr(&mut thread, RECORD + 4, EH_NONCONTINUABLE);
+        let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[], &[LOOKS], 0));
+        assert_eq!(outcome.exit_code, Some(STATUS_NONCONTINUABLE_EXCEPTION));
+        assert!(!thread.calls.iter().any(|c| c.0 == LOOKS), "no continue handler for it");
+        let mut thread = Thread::new(&[(frame, CONTINUES)]);
+        wr(&mut thread, RECORD, 0xE000_0001);
+        wr(&mut thread, RECORD + 4, EH_NONCONTINUABLE);
+        let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[FIXES], &[], 0));
+        assert_eq!(outcome.exit_code, None);
+        assert_eq!(thread.resume.map(|r| r.eip), Some(FIXED_EIP));
+    }
+
+    #[test]
+    fn the_top_level_filter_has_the_last_say() {
+        let frame = 0x001F_8000;
+        // It continues: the continue handlers see it, and the thread goes on.
+        let mut thread = Thread::new(&[(frame, PASSES)]);
+        wr(&mut thread, RECORD, STATUS_ACCESS_VIOLATION);
+        let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[LOOKS], &[LOOKS_TOO], FIXES));
+        assert_eq!(called(&thread), [(LOOKS, 0), (PASSES, frame), (FIXES, 0), (LOOKS_TOO, 0)]);
+        assert_eq!((outcome.exit_code, thread.resume.map(|r| r.eip)), (None, Some(FIXED_EIP)));
+        // It has the handler run: the process ends with the exception's code.
+        let mut thread = Thread::new(&[(frame, PASSES)]);
+        wr(&mut thread, RECORD, STATUS_ACCESS_VIOLATION);
+        let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[], &[LOOKS_TOO], EXECUTES));
+        assert_eq!(called(&thread), [(PASSES, frame), (EXECUTES, 0)]);
+        assert_eq!(outcome.exit_code, Some(STATUS_ACCESS_VIOLATION));
+    }
+
+    #[test]
+    fn with_none_of_them_the_frames_alone_decide() {
+        let frame = 0x001F_8000;
+        let mut thread = Thread::new(&[(frame, PASSES)]);
+        wr(&mut thread, RECORD, STATUS_INTEGER_DIVIDE_BY_ZERO);
+        let outcome = dispatcher(&mut thread, RECORD, CONTEXT);
+        assert_eq!(called(&thread), [(PASSES, frame)]);
+        assert_eq!(outcome.exit_code, Some(STATUS_INTEGER_DIVIDE_BY_ZERO));
     }
 }

@@ -1141,7 +1141,9 @@ impl Runner {
                 let name = ImportName::ByName(String::from("OTW_DispatchException64"));
                 self.syscalls.call(&mut memory, "KERNEL32.dll", &name, &Args::new(args, true), return_address as u32)
             } else if kernel_entry {
-                Some(eh::dispatcher(&mut memory, args[0] as u32, args[1] as u32))
+                // With the process's vectored handlers and top-level filter.
+                let handlers = self.syscalls.exception_handlers();
+                Some(eh::dispatcher_with(&mut memory, args[0] as u32, args[1] as u32, &handlers))
             } else {
                 self.syscalls.call(&mut memory, &entry.dll, &entry.name, &Args::new(args, x64), return_address as u32)
             }

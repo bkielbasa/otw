@@ -40,6 +40,9 @@ pub struct State {
     pub ports: HashMap<u32, VecDeque<(u32, u64, u64, std::time::Instant)>>,
     /// Vectored exception handlers, first to call first.
     pub vectored: Vec<(u32, u64)>,
+    /// Vectored continue handlers (AddVectoredContinueHandler), first to
+    /// call first: called when a handler goes on at the context (#284).
+    pub continue_handlers: Vec<(u32, u64)>,
     /// Their count, for a call made without the lock (`lockless`).
     pub vectored_count: std::sync::Arc<crate::win32::lockless::VectoredHandlers>,
     next_vectored: u32,
@@ -407,6 +410,18 @@ fn alloc(ctx: &ApiContext, size: u32) -> u32 {
 
 /// OutputDebugStringA's exception: (length with its NUL, ANSI string).
 pub const DBG_PRINTEXCEPTION_C: u32 = 0x4001_0006;
+
+/// The process's vectored exception and continue handlers and its
+/// top-level filter, for an exception dispatch (`eh::dispatcher_with`).
+pub fn exception_handlers(ctx: &ApiContext) -> crate::kernel::eh::Vectored {
+    let shared = ctx.shared.borrow();
+    crate::kernel::eh::Vectored {
+        exception: shared.nt.vectored.iter().map(|&(_, handler)| handler).collect(),
+        continue_: shared.nt.continue_handlers.iter().map(|&(_, handler)| handler).collect(),
+        filter: shared.unhandled_filter,
+    }
+}
+
 /// OutputDebugStringW's, since Windows 10: (length with its NUL in UTF-16
 /// units, wide string, length with its NUL, the string in the ANSI code
 /// page).
@@ -1211,21 +1226,27 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let mut shared = ctx.shared.borrow_mut();
             shared.nt.next_vectored += 1;
             let handle = 0x7EC0_0000 + shared.nt.next_vectored;
-            if name == "AddVectoredExceptionHandler" {
-                if arg(0) != 0 {
-                    shared.nt.vectored.insert(0, (handle, arg(1)));
-                } else {
-                    shared.nt.vectored.push((handle, arg(1)));
-                }
-                shared.nt.vectored_count.set(shared.nt.vectored.len());
+            // (First, handler): the front of the list or its end.
+            let nt = &mut shared.nt;
+            let list = if name == "AddVectoredExceptionHandler" { &mut nt.vectored } else { &mut nt.continue_handlers };
+            if arg(0) != 0 {
+                list.insert(0, (handle, arg(1)));
+            } else {
+                list.push((handle, arg(1)));
             }
+            nt.vectored_count.set(nt.vectored.len());
             ok(handle as u64)
         }
         "RemoveVectoredExceptionHandler" | "RemoveVectoredContinueHandler" => {
+            // Each from its own list; nonzero if it was there.
             let mut shared = ctx.shared.borrow_mut();
-            shared.nt.vectored.retain(|(h, _)| *h != p(0));
-            shared.nt.vectored_count.set(shared.nt.vectored.len());
-            ok(1)
+            let nt = &mut shared.nt;
+            let list = if name == "RemoveVectoredExceptionHandler" { &mut nt.vectored } else { &mut nt.continue_handlers };
+            let before = list.len();
+            list.retain(|(h, _)| *h != p(0));
+            let removed = list.len() != before;
+            nt.vectored_count.set(nt.vectored.len());
+            ok(removed as u64)
         }
         "RtlAddFunctionTable" => {
             // (table, entry count, base)
@@ -3511,5 +3532,36 @@ mod tests {
         memory.seen.clear();
         nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]);
         assert_eq!(memory.seen.len(), 2);
+    }
+
+    #[test]
+    fn continue_handlers_are_a_list_of_their_own_called_after_a_continue() {
+        for wide in [true, false] {
+            let (ctx, mut memory) = handlers(wide);
+            // A continue handler alone: OutputDebugString's own `__except`
+            // takes the exception, nothing continues, nothing is called
+            // (and the call stays on the path without the lock).
+            let first = nt(&ctx, &mut memory, "AddVectoredContinueHandler", &[0, 0x8000]);
+            nt(&ctx, &mut memory, "AddVectoredContinueHandler", &[1, 0x8100]);
+            assert!(!ctx.shared.borrow().nt.vectored_count.any());
+            nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]);
+            assert!(memory.seen.is_empty(), "{wide}");
+            // A vectored handler that searches on: no continue.
+            nt(&ctx, &mut memory, "AddVectoredExceptionHandler", &[0, 0x5000]);
+            nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]);
+            assert_eq!(memory.seen.iter().map(|seen| seen.0).collect::<Vec<_>>(), [0x5000]);
+            // One that continues: the continue handlers follow, the First
+            // one first, with the same exception.
+            memory.seen.clear();
+            memory.verdicts = vec![CONTINUE_EXECUTION];
+            nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]);
+            let calls: Vec<(u32, u32)> = memory.seen.iter().map(|seen| (seen.0, seen.1)).collect();
+            assert_eq!(calls, [(0x5000, 0x4001_0006), (0x8100, 0x4001_0006), (0x8000, 0x4001_0006)], "{wide}");
+            // Each Remove from its own list; 0 for a handle not there.
+            assert_eq!(nt(&ctx, &mut memory, "RemoveVectoredExceptionHandler", &[first]), 0);
+            assert_eq!(nt(&ctx, &mut memory, "RemoveVectoredContinueHandler", &[first]), 1);
+            assert_eq!(nt(&ctx, &mut memory, "RemoveVectoredContinueHandler", &[first]), 0);
+            assert_eq!(super::exception_handlers(&ctx).continue_, [0x8100]);
+        }
     }
 }

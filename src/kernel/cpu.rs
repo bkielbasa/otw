@@ -2728,7 +2728,7 @@ fn install_hooks<'a>(
                     thunk_calls.call(&mut memory, "KERNEL32.dll", &name, &call_args, return_address)
                 } else if kernel_entry {
                     // The exception dispatcher: (record, context) on the stack.
-                    Some(super::eh::dispatcher(&mut memory, args[0], args[1]))
+                    Some(super::eh::dispatcher_with(&mut memory, args[0], args[1], &thunk_calls.exception_handlers()))
                 } else {
                     let call_args = super::syscall::Args::new(wide_args.clone(), x64);
                     thunk_calls.call(&mut memory, &entry.dll, &entry.name, &call_args, return_address)

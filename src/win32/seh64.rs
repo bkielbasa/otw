@@ -26,7 +26,7 @@ use std::rc::Rc;
 
 use crate::{
     kernel::{
-        context64, context_arm64,
+        context64, context_arm64, eh,
         layout::SENTINEL_BASE,
         memory::FullRegisters,
         unwind_arm64,
@@ -747,8 +747,8 @@ fn settle(
 /// For a 32-bit process too: its EXCEPTION_RECORD and i386 CONTEXT, its
 /// handlers called as stdcall.
 pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, params: &[u64]) -> bool {
-    let handlers = ctx.shared.borrow().nt.vectored.clone();
-    if handlers.is_empty() {
+    let handlers = super::nt::exception_handlers(ctx);
+    if handlers.exception.is_empty() {
         return false;
     }
     let wide = memory.ptr_size() == 8;
@@ -763,7 +763,6 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u
         let _ = memory.write_u64(pointers + 8, context as u64);
         (record, context, pointers)
     } else {
-        use crate::kernel::eh;
         let registers = memory.registers().unwrap_or_default();
         let return_address = memory.read_u32(registers.esp).unwrap_or(0);
         let (record, context, pointers) = (alloc(ctx, eh::RECORD_SIZE), alloc(ctx, eh::CONTEXT_SIZE), alloc(ctx, 8));
@@ -798,20 +797,15 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u
         (record, context, pointers)
     };
     if trace() {
-        eprintln!("[eh] {code:#010x} to {} vectored handler(s) {params:x?}", handlers.len());
+        eprintln!("[eh] {code:#010x} to {} vectored handler(s) {params:x?}", handlers.exception.len());
     }
-    let mut continued = false;
-    for (_, handler) in handlers {
-        let result = memory.call_guest_at(handler as u64, &[pointers as u64]);
-        if memory.resume_pending() || memory.stopping() {
-            // (A handler that jumped elsewhere: the blocks stay.)
-            return true;
-        }
-        if result.map(|r| r as u32 as i32) == Some(-1) {
-            continued = true;
-            break;
-        }
-    }
+    // A handler that continues: the continue handlers see it too (#284).
+    let continued = match eh::call_vectored(memory, &handlers.exception, pointers as u64) {
+        Some(true) => eh::call_vectored(memory, &handlers.continue_, pointers as u64).map(|_| true),
+        other => other,
+    };
+    // (A handler that jumped elsewhere: the blocks stay.)
+    let Some(continued) = continued else { return true };
     for block in [record, context, pointers] {
         release(ctx, block);
     }
@@ -820,28 +814,20 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u
 
 enum Outcome {
     Handled,
+    /// A frame handler went on at the context.
     Continue,
+    /// A vectored handler or the top-level filter did (Windows does not
+    /// hold that against EXCEPTION_NONCONTINUABLE).
+    Resume,
     Unhandled,
 }
 
-fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context: u32) -> Outcome {
+fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context: u32, handlers: &eh::Vectored, pointers: u32) -> Outcome {
     // Vectored handlers first: handler(&EXCEPTION_POINTERS).
-    let vectored = ctx.shared.borrow().nt.vectored.clone();
-    if !vectored.is_empty() {
-        let pointers = alloc(ctx, 16);
-        let _ = memory.write_u64(pointers, record as u64);
-        let _ = memory.write_u64(pointers + 8, context as u64);
-        for (_, handler) in vectored {
-            let result = memory.call_guest_at(handler, &[pointers as u64]);
-            if memory.resume_pending() || memory.stopping() {
-                return Outcome::Handled;
-            }
-            if result.map(|r| r as u32 as i32) == Some(-1) {
-                release(ctx, pointers);
-                return Outcome::Continue;
-            }
-        }
-        release(ctx, pointers);
+    match eh::call_vectored(memory, &handlers.exception, pointers as u64) {
+        None => return Outcome::Handled,
+        Some(true) => return Outcome::Resume,
+        Some(false) => {}
     }
     let arm64 = memory.is_arm64();
     let mut regs = ctx_read(memory, context);
@@ -899,38 +885,60 @@ fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u
         eprintln!("[eh64] dispatch {code:#010x} at {:#x}", memory.read_u64(record + 0x10).unwrap_or(0));
     }
     let terminate = |code: u32| ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) };
-    match dispatch(ctx, memory, record, context) {
-        Outcome::Handled if memory.resume_pending() || memory.stopping() => ApiOutcome::new(0, count),
+    // The vectored handlers', the continue handlers' and the top-level
+    // filter's EXCEPTION_POINTERS, for a process that has any of them.
+    let handlers = super::nt::exception_handlers(ctx);
+    let pointers = if handlers == eh::Vectored::default() {
+        0
+    } else {
+        let pointers = alloc(ctx, 16);
+        let _ = memory.write_u64(pointers, record as u64);
+        let _ = memory.write_u64(pointers + 8, context as u64);
+        pointers
+    };
+    let taken_over = |memory: &mut dyn GuestMemory| memory.resume_pending() || memory.stopping();
+    let mut outcome = dispatch(ctx, memory, record, context, &handlers, pointers);
+    if let Outcome::Handled = outcome {
+        // (A handler that took over keeps the block: it may still look.)
+        if taken_over(memory) {
+            return ApiOutcome::new(0, count);
+        }
+        outcome = Outcome::Unhandled;
+    }
+    if let Outcome::Unhandled = outcome {
+        // The top-level filter (SetUnhandledExceptionFilter) has its
+        // say, as UnhandledExceptionFilter gives it on Windows: the
+        // .NET runtime reports the exception there.
+        if handlers.filter != 0 {
+            let verdict = memory.call_guest_at(handlers.filter, &[pointers as u64]).map(|r| r as u32 as i32);
+            if taken_over(memory) {
+                release(ctx, pointers);
+                return ApiOutcome::new(0, count);
+            }
+            // EXCEPTION_CONTINUE_EXECUTION: go on with the context.
+            if verdict == Some(eh::EXCEPTION_CONTINUE_EXECUTION) {
+                outcome = Outcome::Resume;
+            }
+        }
+    }
+    match outcome {
         Outcome::Continue if flags & EH_NONCONTINUABLE != 0 => {
             eprintln!("[eh] a handler continued a noncontinuable exception {code:#010x}; terminating");
+            release(ctx, pointers);
             terminate(STATUS_NONCONTINUABLE_EXCEPTION)
         }
-        Outcome::Continue => {
+        Outcome::Continue | Outcome::Resume => {
+            // The vectored continue handlers see it first (#284).
+            if eh::call_vectored(memory, &handlers.continue_, pointers as u64).is_none() {
+                return ApiOutcome::new(0, count);
+            }
+            release(ctx, pointers);
             let regs = ctx_read(memory, context);
             memory.request_resume_full(regs);
             ApiOutcome::new(0, count)
         }
         _ => {
-            // The top-level filter (SetUnhandledExceptionFilter) has its
-            // say, as UnhandledExceptionFilter gives it on Windows: the
-            // .NET runtime reports the exception there.
-            let filter = ctx.shared.borrow().unhandled_filter;
-            if filter != 0 && !memory.resume_pending() && !memory.stopping() {
-                let pointers = alloc(ctx, 16);
-                let _ = memory.write_u64(pointers, record as u64);
-                let _ = memory.write_u64(pointers + 8, context as u64);
-                let verdict = memory.call_guest_at(filter, &[pointers as u64]).map(|r| r as u32 as i32);
-                release(ctx, pointers);
-                if memory.resume_pending() || memory.stopping() {
-                    return ApiOutcome::new(0, count);
-                }
-                // EXCEPTION_CONTINUE_EXECUTION: go on with the context.
-                if verdict == Some(-1) {
-                    let regs = ctx_read(memory, context);
-                    memory.request_resume_full(regs);
-                    return ApiOutcome::new(0, count);
-                }
-            }
+            release(ctx, pointers);
             let at = memory.read_u64(record + 0x10).unwrap_or(0);
             eprintln!(
                 "[eh] unhandled exception {code:#010x} at {at:#x}{}; this program has performed an illegal operation and will be shut down",
@@ -1403,6 +1411,8 @@ mod tests {
         bytes: std::collections::BTreeMap<u32, u8>,
         calls: Vec<(u64, Vec<u64>)>,
         verdict: u64,
+        /// Functions that return EXCEPTION_CONTINUE_EXECUTION instead.
+        continuing: Vec<u64>,
     }
 
     impl GuestMemory for Recorded {
@@ -1423,7 +1433,7 @@ mod tests {
         }
         fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
             self.calls.push((func, args.to_vec()));
-            Some(self.verdict)
+            Some(if self.continuing.contains(&func) { 0xFFFF_FFFF } else { self.verdict })
         }
     }
 
@@ -1623,7 +1633,7 @@ mod tests {
             regs.rip = AT + 3;
             regs.gpr[4] = SP;
             crate::kernel::context64::write(&mut memory, CONTEXT, &regs);
-            dispatch(&ctx, &mut memory, RECORD, CONTEXT);
+            dispatch(&ctx, &mut memory, RECORD, CONTEXT, &eh::Vectored::default(), 0);
             memory.calls
         };
         let calls = dispatched(true);
@@ -1732,6 +1742,40 @@ mod tests {
         assert_eq!(set(&mut memory, 0x40_1000), 0);
         assert_eq!(set(&mut memory, 0x40_2000), 0x40_1000);
         assert_eq!(ctx.shared.borrow().unhandled_filter, 0x40_2000);
+    }
+
+    #[test]
+    fn the_continue_handlers_follow_a_vectored_handler_or_the_filter_that_continues() {
+        let ctx = ApiContext::default();
+        let calls = |memory: &Recorded| memory.calls.iter().map(|call| call.0).collect::<Vec<_>>();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.nt.vectored = vec![(1, 0x5000), (2, 0x5100)];
+            shared.nt.continue_handlers = vec![(3, 0x6000), (4, 0x6100), (5, 0x6200)];
+            shared.unhandled_filter = 0x8800;
+        }
+        // A vectored handler continues: the rest, the frames and the filter
+        // are skipped; the continue handlers run until one continues.
+        let mut memory = Recorded { continuing: vec![0x5000, 0x6100], ..Default::default() };
+        memory.write_u32(RECORD, 0xC000_0005).unwrap();
+        let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD, 0x4000, 4);
+        assert_eq!(outcome.exit_code, None);
+        assert_eq!(calls(&memory), [0x5000, 0x6000, 0x6100]);
+        // No frame takes it, the filter continues: the continue handlers too.
+        let mut memory = Recorded { continuing: vec![0x8800], ..Default::default() };
+        memory.write_u32(RECORD, 0xC000_0005).unwrap();
+        let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD, 0x4000, 4);
+        assert_eq!(outcome.exit_code, None);
+        assert_eq!(calls(&memory), [0x5000, 0x5100, 0x8800, 0x6000, 0x6100, 0x6200]);
+        // Each saw the same EXCEPTION_POINTERS.
+        let pointers = memory.calls[0].1[0];
+        assert!(memory.calls.iter().all(|call| call.1 == [pointers]));
+        // The filter has the process end: no continue handler.
+        let mut memory = Recorded::default();
+        memory.write_u32(RECORD, 0xC000_0005).unwrap();
+        let outcome = dispatch_and_finish(&ctx, &mut memory, RECORD, 0x4000, 4);
+        assert_eq!(outcome.exit_code, Some(0xC000_0005));
+        assert_eq!(calls(&memory), [0x5000, 0x5100, 0x8800]);
     }
 
     #[derive(Default)]
