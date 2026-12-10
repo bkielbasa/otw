@@ -167,14 +167,23 @@ picks the form from the destination (a DIB section's own depth and masks,
 else 8 bits a channel), and puts the pixels into the surface; MSIMG32's
 `GradientFill` calls it.
 
-The tests check dib.c's two pictures against Windows' hashes for 32 bits
-with alpha, 32 bits with bitfields and 24 bits, through the whole GDI path
-(a DIB section in guest memory, `GdiGradientFill`, the bits read back);
-and the 16-bit picture against Windows' hash from the arithmetic alone.
-Through GDI the 16-bit one cannot match yet, and the reason is not the
-gradient: a 16-bit `BI_RGB` pixel's unused top bit is set in `0xCC`
-filled bits, Windows keeps it in the pixels it does not draw, and OTW's
-section round trip drops it (#294, the 16-bit twin of #264's alpha byte).
+The tests check dib.c's two pictures against Windows' hashes through the
+whole GDI path (a DIB section in guest memory, `GdiGradientFill`, the bits
+read back) for 32 bits with alpha, with bitfields, as a8b8g8r8 and as
+r10g10b10, for 24 bits and for 16-bit r5g5b5. The 16-bit one needed #269,
+which landed the same day: a 16-bit `BI_RGB` pixel's unused top bit is set
+in `0xCC` bytes, Windows leaves it alone in pixels it does not draw, and
+OTW's section round trip used to drop it.
+
+Two formats show the limit of that round trip. In r6g6b6 (32 bits) and
+r4g4b4 (16 bits) the rectangles match through GDI and the triangles do
+not, while the same arithmetic written straight into a buffer gives
+Windows' hash for both. With 6 or 4 bits a channel, some triangle pixels
+land on exactly the colour the `0xCC` bytes already decode to; OTW's round
+trip takes "same colour as before" to mean "not drawn" and keeps the old
+bits outside the masks, where Windows writes the pixel whole (#321). The
+hash notices even a few such pixels in a quarter of a million.
+
 GDIBLT, the GDI test program, checks the same rules from a real 32- and
 64-bit program.
 
