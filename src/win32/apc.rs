@@ -14,13 +14,18 @@
 //! As on Windows, a call not yet made is not queued again: a periodic
 //! timer whose thread did not wait alertably for several periods calls its
 //! routine once, then goes on from the next period.
+//!
+//! `QueueUserAPC(routine, thread, data)` queues a call of its own to a
+//! thread, `routine(data)`, made the same way: on the thread's next
+//! alertable wait, in the order they were queued, before the timers' due
+//! calls (#309).
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use crate::win32::{ApiContext, GuestMemory};
 
@@ -62,15 +67,38 @@ pub struct TimerApc {
 pub struct Due {
     pub routine: u64,
     pub argument: u64,
+    /// Queued by QueueUserAPC: `routine(argument)`, a PAPCFUNC (a timer's
+    /// routine also gets the time).
+    pub queued: bool,
 }
 
-/// The timers of a process that have completion routines.
+/// A call QueueUserAPC queued to a thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Queued {
+    thread: u32,
+    routine: u64,
+    argument: u64,
+}
+
+/// The timers of a process that have completion routines, and the calls
+/// queued to its threads.
 #[derive(Debug, Default)]
 pub struct Apcs {
     timers: HashMap<TimerKey, TimerApc>,
+    queued: VecDeque<Queued>,
 }
 
 impl Apcs {
+    /// QueueUserAPC: `routine(argument)` on `thread`'s next alertable wait.
+    pub fn queue(&mut self, thread: u32, routine: u64, argument: u64) {
+        self.queued.push_back(Queued { thread, routine, argument });
+    }
+
+    /// The thread ended: the calls queued to it are never made.
+    pub fn forget_thread(&mut self, thread: u32) {
+        self.queued.retain(|call| call.thread != thread);
+    }
+
     /// `SetWaitableTimer` with a routine (by `thread`, due in `delay` ms
     /// from `now`), or without one (`routine` 0: no more calls); a shared
     /// timer's `setting` after this set (0 for one of the process's own).
@@ -112,13 +140,18 @@ impl Apcs {
     /// The next call `thread` has to make, if it is due at `now`, taken
     /// (the timer's next one set, if periodic). The earliest due first.
     pub fn take_due(&mut self, thread: u32, now: u64) -> Option<Due> {
+        // Queued calls first, in the order they were queued.
+        if let Some(index) = self.queued.iter().position(|call| call.thread == thread) {
+            let call = self.queued.remove(index)?;
+            return Some(Due { routine: call.routine, argument: call.argument, queued: true });
+        }
         let (&timer, _) = self
             .timers
             .iter()
             .filter(|(_, apc)| apc.thread == thread && apc.next <= now)
             .min_by_key(|(timer, apc)| (apc.next, **timer))?;
         let apc = self.timers.get_mut(&timer)?;
-        let due = Due { routine: apc.routine, argument: apc.argument };
+        let due = Due { routine: apc.routine, argument: apc.argument, queued: false };
         if apc.period == 0 {
             self.timers.remove(&timer);
         } else {
@@ -129,8 +162,11 @@ impl Apcs {
         Some(due)
     }
 
-    /// When `thread`'s next call is due.
+    /// When `thread`'s next call is due (a queued call: at once).
     pub fn next_due(&self, thread: u32) -> Option<u64> {
+        if self.queued.iter().any(|call| call.thread == thread) {
+            return Some(0);
+        }
         self.timers.values().filter(|apc| apc.thread == thread).map(|apc| apc.next).min()
     }
 
@@ -169,7 +205,14 @@ pub fn run_due<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
             eprintln!("[apc] thread {thread} calls {:#x}({:#x})", due.routine, due.argument);
         }
-        if memory.ptr_size() == 8 {
+        if due.queued {
+            // A PAPCFUNC: its one argument, whole in a 64-bit process.
+            if memory.ptr_size() == 8 {
+                let _ = memory.call_guest_at(due.routine, &[due.argument]);
+            } else {
+                let _ = memory.call_guest(due.routine as u32, &[due.argument as u32]);
+            }
+        } else if memory.ptr_size() == 8 {
             let _ = memory.call_guest_at(due.routine, &[due.argument, time & 0xFFFF_FFFF, time >> 32]);
         } else {
             let _ = memory.call_guest(due.routine as u32, &[due.argument as u32, time as u32, (time >> 32) as u32]);
@@ -196,7 +239,7 @@ mod tests {
         assert_eq!(apcs.take_due(2, 300), None);
         assert_eq!(apcs.next_due(1), Some(300));
         assert!(apcs.pending(1, 300));
-        assert_eq!(apcs.take_due(1, 300), Some(Due { routine: 0x1000, argument: 7 }));
+        assert_eq!(apcs.take_due(1, 300), Some(Due { routine: 0x1000, argument: 7, queued: false }));
         // A one-shot timer calls once.
         assert_eq!(apcs.take_due(1, 10_000), None);
         assert_eq!(apcs.next_due(1), None);

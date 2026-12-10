@@ -1249,6 +1249,11 @@ fn native<M: GuestMemory + ?Sized>(
                 .window(args[0])
                 .and_then(|w| shared.gui.classes.iter().find(|c| c.name.eq_ignore_ascii_case(&w.class)));
             match class {
+                // A LONG of the class's extra bytes (#308).
+                Some(_) if args[1] as i32 >= 0 => {
+                    drop(shared);
+                    crate::win32::user::class_extra(ctx, args[0], args[1], 4, None).unwrap_or(0) as u32
+                }
                 Some(class) => match args[1] as i32 {
                     -8 => class.menu_name,
                     -10 => class.background,

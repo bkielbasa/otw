@@ -501,6 +501,17 @@ pub fn give_back(ctx: &ApiContext, value: u64) -> u32 {
     low
 }
 
+/// The result of a window procedure the subsystem just called, for the low
+/// half its function returned: whole if the procedure gave it back whole
+/// (`give_back`), else the low half as an LRESULT (sign-extended).
+pub fn result_whole(ctx: &ApiContext, low: u32) -> u64 {
+    let given = ctx.shared.borrow_mut().wide_data.result.take();
+    match given {
+        Some((narrow, value)) if narrow == low => value,
+        _ => widen(low),
+    }
+}
+
 /// A message's wParam and lParam as the 64-bit program gave them: the call
 /// in progress relays it (its arguments hold the message, wParam and
 /// lParam side by side), or it is in flight; WM_INITDIALOG's lParam is the
@@ -533,13 +544,35 @@ pub fn message_params(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam
     narrow
 }
 
+/// A message the subsystem made up for a 64-bit program with a value that
+/// does not fit (a WM_TIMER whose id is a pointer, #307): in flight, as if
+/// posted, so that the program retrieves and dispatches it whole. Noted
+/// once however often it is looked at before it is taken.
+pub fn in_flight(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u64, lparam: u64) {
+    if fits(wparam) && fits(lparam) {
+        return;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let in_flight = &mut shared.wide_data.in_flight;
+    let entry = (hwnd, msg, wparam, lparam);
+    if in_flight.contains(&entry) {
+        return;
+    }
+    if in_flight.len() >= IN_FLIGHT {
+        in_flight.pop_front();
+    }
+    in_flight.push_back(entry);
+}
+
 /// The functions that post or send a message (hwnd, message, wParam,
 /// lParam first), and whether they post it (it stays in flight).
 fn sends_message(name: &str) -> Option<bool> {
     match name {
         "PostMessageA" | "PostMessageW" | "PostThreadMessageA" | "PostThreadMessageW" | "SendNotifyMessageA"
-        | "SendNotifyMessageW" | "SendMessageCallbackA" | "SendMessageCallbackW" => Some(true),
-        "SendMessageA" | "SendMessageW" | "SendMessageTimeoutA" | "SendMessageTimeoutW" => Some(false),
+        | "SendNotifyMessageW" => Some(true),
+        // (A 64-bit program's SendMessageCallback is delivered in the call.)
+        "SendMessageA" | "SendMessageW" | "SendMessageTimeoutA" | "SendMessageTimeoutW" | "SendMessageCallbackA"
+        | "SendMessageCallbackW" => Some(false),
         _ => None,
     }
 }
@@ -895,6 +928,12 @@ fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "GetWindowLongPtrA" | "GetWindowLongPtrW" | "SetWindowLongPtrA" | "SetWindowLongPtrW" => {
             window_long_ptr(ctx, memory, name, args)?
+        }
+        // The class's extra bytes: 8 at a non-negative index, kept whole
+        // (#308). The GCLP_* indices are the 32-bit functions'.
+        "GetClassLongPtrA" | "GetClassLongPtrW" | "SetClassLongPtrA" | "SetClassLongPtrW" if args[1] as i32 >= 0 => {
+            let new = name.starts_with("Set").then(|| args.get(2).copied().unwrap_or(0));
+            crate::win32::user::class_extra(ctx, args[0] as u32, args[1] as u32, 8, new).unwrap_or(0)
         }
         _ => return None,
     })
@@ -1656,6 +1695,98 @@ mod tests {
         }
 
         #[test]
+        fn send_message_callback_passes_the_message_its_data_and_the_result_whole() {
+            // #309, with #283's values.
+            let (ctx, mut memory) = memory();
+            window(&ctx, HWND, "Plain", 0);
+            memory.result = DATA;
+            const CALLBACK: u32 = 0x0040_6000;
+            const CALLBACK_DATA: u64 = 0x3_0000_0033;
+            let args = [u64::from(HWND), WM_USER, WPARAM, LPARAM, u64::from(CALLBACK), CALLBACK_DATA];
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SendMessageCallbackW", &args), 1);
+            assert_eq!(called_with(&memory, PROC, WM_USER), [u64::from(HWND), WM_USER, WPARAM, LPARAM]);
+            assert_eq!(memory.calls.last().cloned(), Some((u64::from(CALLBACK), vec![u64::from(HWND), WM_USER, CALLBACK_DATA, DATA])));
+            assert!(ctx.shared.borrow().wide_data.in_flight.is_empty(), "delivered");
+            // A callback above 4 GiB is called there.
+            let args = [u64::from(HWND), WM_USER, 1, 2, HIGH, 5];
+            memory.result = 3;
+            call(&ctx, &mut memory, "USER32.dll", "SendMessageCallbackA", &args);
+            let (called, args) = memory.calls.last().cloned().unwrap();
+            assert_eq!(code_target(&ctx, called as u32), HIGH);
+            assert_eq!(args, [u64::from(HWND), WM_USER, 5, 3]);
+        }
+
+        /// The next message GetMessageW retrieves into `msg`, made due now
+        /// if it is the last timer's.
+        fn timer_message(ctx: &ApiContext, memory: &mut Calls, msg: u32) {
+            ctx.shared.borrow_mut().gui.timers.last_mut().unwrap().due = 0;
+            assert_ne!(call(ctx, memory, "USER32.dll", "GetMessageW", &[u64::from(msg), 0, 0, 0]), 0);
+        }
+
+        #[test]
+        fn a_timer_id_above_4_gib_comes_back_whole_in_wm_timer_and_kill_timer_finds_it() {
+            // #307: the id, a UINT_PTR, was kept as its low half.
+            let (ctx, mut memory) = memory();
+            window(&ctx, HWND, "Plain", 0);
+            const WM_TIMER: u64 = 0x113;
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SetTimer", &[u64::from(HWND), DATA, 10, 0]), DATA);
+            assert_eq!(ctx.shared.borrow().gui.timers.last().unwrap().id, DATA);
+            let msg: u32 = 0x8000;
+            timer_message(&ctx, &mut memory, msg);
+            let view = View::new(&memory, &MSG, msg);
+            assert_eq!((view.get(&mut memory, 1), view.get(&mut memory, 2)), (WM_TIMER, DATA), "WM_TIMER's wParam whole");
+            call(&ctx, &mut memory, "USER32.dll", "DispatchMessageW", &[u64::from(msg)]);
+            assert_eq!(called_with(&memory, PROC, WM_TIMER), [u64::from(HWND), WM_TIMER, DATA, 0]);
+            // With a TimerProc: called with the whole id.
+            const TIMER_PROC: u32 = 0x0040_7000;
+            call(&ctx, &mut memory, "USER32.dll", "SetTimer", &[u64::from(HWND), DATA, 10, u64::from(TIMER_PROC)]);
+            assert_eq!(ctx.shared.borrow().gui.timers.len(), 1, "the same timer, replaced");
+            timer_message(&ctx, &mut memory, msg);
+            call(&ctx, &mut memory, "USER32.dll", "DispatchMessageW", &[u64::from(msg)]);
+            assert_eq!(called_with(&memory, TIMER_PROC, WM_TIMER)[..3], [u64::from(HWND), WM_TIMER, DATA]);
+            assert!(ctx.shared.borrow().wide_data.in_flight.is_empty(), "retrieved");
+            // KillTimer finds it by its whole id, not by its low half.
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "KillTimer", &[u64::from(HWND), 0x42]), 0);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "KillTimer", &[u64::from(HWND), DATA]), 1);
+            assert!(ctx.shared.borrow().gui.timers.is_empty());
+        }
+
+        #[test]
+        fn class_extra_bytes_are_kept_and_pointer_sized_in_a_64_bit_process() {
+            // #308: cbClsExtra was recorded, its bytes not kept at all.
+            let (ctx, mut memory) = memory();
+            let class = 0x5000;
+            memory.write_bytes(0x2_0000, &wide("Extra")).unwrap();
+            // style, procedure, cbClsExtra 16.
+            write_struct(&mut memory, &WNDCLASSEX, class, &[0, PROC, 16]);
+            View::new(&memory, &WNDCLASSEX, class).set_wide(&mut memory, 10, 0x2_0000);
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "RegisterClassExW", &[u64::from(class)]), 0);
+            let info: u32 = 0x6000;
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "GetClassInfoExW", &[0, 0x2_0000, u64::from(info)]), 0);
+            assert_eq!(View::new(&memory, &WNDCLASSEX, info).get(&mut memory, 3), 16, "cbClsExtra");
+            window(&ctx, HWND, "Extra", 0);
+            const GCL_CBCLSEXTRA: u64 = (-20i64) as u64;
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetClassLongPtrW", &[u64::from(HWND), GCL_CBCLSEXTRA]), 16);
+            for index in [0, 8] {
+                assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetClassLongPtrW", &[u64::from(HWND), index]), 0, "zeroed");
+                assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SetClassLongPtrW", &[u64::from(HWND), index, DATA]), 0);
+                assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetClassLongPtrA", &[u64::from(HWND), index]), DATA, "{index}");
+                assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SetClassLongPtrA", &[u64::from(HWND), index, DATA]), DATA, "the previous one");
+            }
+            // SetClassLongW (a LONG) writes 4 bytes; GetClassLongW reads 4.
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SetClassLongW", &[u64::from(HWND), 8, 0x99]), 0x42);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetClassLongPtrW", &[u64::from(HWND), 8]), 0x1_0000_0099);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetClassLongW", &[u64::from(HWND), 12]), 1);
+            // Past the extra bytes: nothing, and ERROR_INVALID_INDEX.
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SetClassLongPtrW", &[u64::from(HWND), 12, DATA]), 0);
+            assert_eq!(ctx.shared.borrow().last_error, 1413);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetClassLongW", &[u64::from(HWND), 12]), 1, "untouched");
+            // The class's bytes, shared by its windows.
+            window(&ctx, HWND + 4, "Extra", 0);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetClassLongPtrW", &[u64::from(HWND + 4), 0]), DATA);
+        }
+
+        #[test]
         fn a_32_bit_program_keeps_its_values_as_they_are() {
             let (ctx, sparse) = x86();
             let mut memory = Calls::new(sparse);
@@ -1673,6 +1804,15 @@ mod tests {
             call32(&mut memory, "SetWindowLongA", &[HWND, 4, 0x1234_5678]);
             assert_eq!(call32(&mut memory, "GetWindowLongA", &[HWND, 4]), Some(0x1234_5678));
             assert_eq!(&ctx.shared.borrow().gui.window(HWND).unwrap().extra[4..8], &0x1234_5678u32.to_le_bytes());
+            // A class's extra bytes, 4 at a time (#308).
+            ctx.shared.borrow_mut().gui.classes.push(crate::win32::GuestClass { name: "Plain".into(), extra: vec![0; 8], ..Default::default() });
+            assert_eq!(call32(&mut memory, "SetClassLongA", &[HWND, 4, 0xFFFF_FFF0]), Some(0));
+            assert_eq!(call32(&mut memory, "GetClassLongA", &[HWND, 4]), Some(0xFFFF_FFF0));
+            assert_eq!(call32(&mut memory, "GetClassLongW", &[HWND, 6]), Some(0), "past the end");
+            // A timer id is 32 bits (#307).
+            assert_eq!(call32(&mut memory, "SetTimer", &[HWND, 0xFFFF_FFF0, 10, 0]), Some(0xFFFF_FFF0));
+            assert_eq!(ctx.shared.borrow().gui.timers.last().map(|t| t.id), Some(0xFFFF_FFF0));
+            assert_eq!(call32(&mut memory, "KillTimer", &[HWND, 0xFFFF_FFF0]), Some(1));
             let shared = ctx.shared.borrow();
             let data = &shared.wide_data;
             assert!(data.args.is_empty() && data.in_flight.is_empty() && data.result.is_none());

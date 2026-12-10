@@ -44,6 +44,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetOpenFileNameW" | "GetSaveFileNameW" | "ChooseFontW" | "PrintDlgW" => 1,
         "InsertMenuW" | "ModifyMenuW" | "DialogBoxParamW" | "CreateDialogParamW" | "SHGetDataFromIDListW"
         | "SHGetFileInfoW" | "SHGetFileInfoA" => 5,
+        "SendMessageCallbackW" | "SendMessageCallbackA" => 6,
         _ => return None,
     })
 }
@@ -613,6 +614,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         // ── Window classes ──
         "SetClassLongW" | "SetClassLongA" => {
+            if args[1] as i32 >= 0 {
+                // A LONG of the class's extra bytes (#308).
+                return ok(crate::win32::user::class_extra(ctx, args[0], args[1], 4, Some(u64::from(args[2]))).unwrap_or(0) as u32);
+            }
             let mut shared = ctx.shared.borrow_mut();
             let shared = &mut *shared;
             let Some(class_name) = shared.gui.window(args[0]).map(|w| w.class.clone()) else { return ok(0) };
@@ -740,6 +745,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let target = if name.ends_with('W') { "SendMessageW" } else { "SendMessageA" };
             call(ctx, memory, "USER32.dll", target, &args[..4]);
             ok(1)
+        }
+        "SendMessageCallbackW" | "SendMessageCallbackA" => {
+            ok(crate::win32::user::send_message_callback(ctx, memory, name.ends_with('W'), &args[..6]))
         }
         "CloseWindow" => ok(u32::from(call(ctx, memory, "USER32.dll", "ShowWindow", &[args[0], 6]) != u32::MAX)),
         "GetComboBoxInfo" => {

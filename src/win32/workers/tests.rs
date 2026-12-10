@@ -1,0 +1,240 @@
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+use crate::win32::nt6::testing::{x64, x86, Calls, HIGH};
+use crate::win32::own_code::testing::Noting;
+use crate::win32::sync::Object;
+
+/// A pointer above 4 GiB whose low half, 0x42, is a value of its own.
+const DATA: u64 = 0x1_0000_0042;
+/// Where the timers' threads start (`OTW_TimerQueueTimer`).
+const ENTRY: u32 = 0x7000_0400;
+/// The return address a timer's thread starts with: where it ends.
+const END: u64 = 0x7000_0010;
+const SP: u32 = 0x6ad0_ff38;
+const INVALID_HANDLE_VALUE: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+
+fn api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> u64 {
+    crate::win32::nt::call(ctx, memory, name, args).unwrap_or_else(|| panic!("{name} not handled")).wide.unwrap_or(0)
+}
+
+fn sleep_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, alertable: u32) -> u32 {
+    crate::win32::sync::dispatch(ctx, memory, "SleepEx", &[0, alertable]).unwrap().value
+}
+
+// ── QueueUserAPC ──
+
+#[test]
+fn a_queued_apc_runs_on_the_threads_next_alertable_wait_with_its_data_whole() {
+    let (ctx, sparse) = x64();
+    let mut memory = Calls::new(sparse);
+    // GetCurrentThread(), sign-extended as a 64-bit program passes it.
+    assert_eq!(api(&ctx, &mut memory, "QueueUserAPC", &[HIGH, 0xFFFF_FFFF_FFFF_FFFE, DATA]), 1);
+    assert_eq!(api(&ctx, &mut memory, "QueueUserAPC", &[0x0040_1000, 0xFFFF_FFFF_FFFF_FFFE, 7]), 1);
+    // A wait that is not alertable makes no call.
+    assert_eq!(sleep_ex(&ctx, &mut memory, 0), 0);
+    assert!(memory.calls.is_empty());
+    // An alertable one makes both, in order, and ends for them.
+    assert_eq!(sleep_ex(&ctx, &mut memory, 1), crate::win32::apc::WAIT_IO_COMPLETION);
+    assert_eq!(memory.calls, [(HIGH, vec![DATA]), (0x0040_1000, vec![7])]);
+    // Made once.
+    assert_eq!(sleep_ex(&ctx, &mut memory, 1), 0);
+    assert_eq!(memory.calls.len(), 2);
+}
+
+#[test]
+fn a_queued_apc_is_another_threads_and_ends_with_it() {
+    let (ctx, sparse) = x86();
+    let mut memory = Calls::new(sparse);
+    let (thread, ended) = (0x5000_0008, 0x5000_000C);
+    ctx.shared.borrow_mut().sync.objects.insert(thread, Object::Thread { id: 9, exit: None });
+    ctx.shared.borrow_mut().sync.objects.insert(ended, Object::Thread { id: 10, exit: Some(0) });
+    assert_eq!(api(&ctx, &mut memory, "QueueUserAPC", &[0x0040_1000, u64::from(thread), 0xFFFF_FFF0]), 1);
+    assert!(ctx.shared.borrow().sync.apcs.pending(9, 0));
+    // Not this thread's (1).
+    assert_eq!(sleep_ex(&ctx, &mut memory, 1), 0);
+    assert!(memory.calls.is_empty());
+    // A thread that ended, or no thread: refused.
+    assert_eq!(api(&ctx, &mut memory, "QueueUserAPC", &[0x0040_1000, u64::from(ended), 0]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, ERROR_GEN_FAILURE);
+    assert_eq!(api(&ctx, &mut memory, "QueueUserAPC", &[0x0040_1000, 0x1234, 0]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, ERROR_INVALID_HANDLE);
+    // Thread 9 ends: its call is never made.
+    crate::win32::sync::thread_exited(&ctx, 9, 0);
+    assert!(!ctx.shared.borrow().sync.apcs.pending(9, 0));
+}
+
+#[test]
+fn a_32_bit_apc_gets_its_one_argument() {
+    let (ctx, sparse) = x86();
+    let mut memory = Calls::new(sparse);
+    assert_eq!(api(&ctx, &mut memory, "QueueUserAPC", &[0x0040_1000, 0xFFFF_FFFE, 0xFFFF_FFF0]), 1);
+    assert_eq!(sleep_ex(&ctx, &mut memory, 1), crate::win32::apc::WAIT_IO_COMPLETION);
+    assert_eq!(memory.calls, [(0x0040_1000, vec![0xFFFF_FFF0])]);
+}
+
+// ── QueueUserWorkItem ──
+
+#[test]
+fn a_work_item_is_a_thread_that_starts_in_its_function_with_its_context_whole() {
+    let (ctx, sparse) = x64();
+    let mut memory = Calls::new(sparse);
+    assert_eq!(api(&ctx, &mut memory, "QueueUserWorkItem", &[HIGH, DATA, 0]), 1);
+    let (start, parameter) = ctx.shared.borrow().sync.starts.values().copied().next().expect("a thread");
+    assert_eq!(crate::win32::x64::code_target(&ctx, start), HIGH, "its function, through a thunk");
+    assert_eq!(parameter, DATA);
+    assert_eq!(memory.threads.len(), 1);
+    // A 32-bit program's.
+    let (ctx, sparse) = x86();
+    let mut memory = Calls::new(sparse);
+    assert_eq!(api(&ctx, &mut memory, "QueueUserWorkItem", &[0x0040_1000, 0xFFFF_FFF0, 0]), 1);
+    assert_eq!(ctx.shared.borrow().sync.starts.values().copied().next(), Some((0x0040_1000, 0xFFFF_FFF0)));
+}
+
+// ── Timer queues ──
+
+fn timer_ctx(wide: bool) -> (ApiContext, Noting) {
+    let (ctx, _) = if wide { x64() } else { x86() };
+    let ctx = ApiContext { builtin: std::rc::Rc::new([(TIMER_THREAD.to_string(), ENTRY)].into_iter().collect()), ..ctx };
+    (ctx, Noting::new(wide))
+}
+
+/// CreateTimerQueueTimer into `queue`: the timer, its thread started at
+/// [`ENTRY`] with the timer as its argument.
+fn create(ctx: &ApiContext, memory: &mut Noting, queue: u64, callback: u64, parameter: u64, due: u64, period: u64, flags: u64) -> u32 {
+    let at: u32 = 0x9000;
+    assert_eq!(api(ctx, memory, "CreateTimerQueueTimer", &[u64::from(at), queue, callback, parameter, due, period, flags]), 1);
+    let timer = memory.read_ptr(at).unwrap() as u32;
+    assert_eq!(memory.threads.last().copied(), Some((ENTRY, timer)));
+    timer
+}
+
+/// The timer's thread runs (at its start, or back from its callback).
+fn run(ctx: &ApiContext, memory: &mut Noting, timer: u32) {
+    if own_code::running(ctx, memory.thread).is_none() {
+        memory.at_entry(SP, END);
+    } else {
+        memory.returned(0);
+    }
+    memory.resumed = None;
+    memory.resumed_full = None;
+    api(ctx, memory, TIMER_THREAD, &[u64::from(timer)]);
+}
+
+/// Where a 64-bit timer thread went on: (rip, rcx, rdx).
+fn went_to(memory: &Noting) -> (u64, u64, u64) {
+    let full = memory.resumed_full.clone().expect("the thread goes on");
+    (full.rip, full.gpr[1], full.gpr[2])
+}
+
+fn signaled(ctx: &ApiContext, event: u32) -> bool {
+    matches!(ctx.shared.borrow().sync.objects.get(&event), Some(Object::Event { signaled: true, .. }))
+}
+
+#[test]
+fn a_timer_goes_on_in_its_callback_as_its_threads_own_code_with_the_parameter_whole() {
+    let (ctx, mut memory) = timer_ctx(true);
+    let timer = create(&ctx, &mut memory, 0, HIGH, DATA, 0, 0, 0);
+    run(&ctx, &mut memory, timer);
+    // WAITORTIMERCALLBACK(parameter, TRUE), returning into the entry.
+    assert_eq!(went_to(&memory), (HIGH, DATA, 1));
+    let rsp = memory.resumed_full.clone().unwrap().gpr[4];
+    assert_eq!(memory.read_u64(rsp as u32), Some(u64::from(ENTRY)));
+    assert!(memory.calls.is_empty(), "nothing called from inside OTW");
+    // Back from it: a one-shot timer's thread ends.
+    run(&ctx, &mut memory, 0);
+    assert_eq!(went_to(&memory).0, END);
+    assert_eq!(own_code::running(&ctx, memory.thread), None);
+    // Deleting it now still works, and ChangeTimerQueueTimer does not set
+    // it again.
+    assert_eq!(api(&ctx, &mut memory, "ChangeTimerQueueTimer", &[0, u64::from(timer), 0, 10]), 1);
+    assert_eq!(memory.read_u64(timer + DUE_AT), Some(NEVER));
+    assert_eq!(api(&ctx, &mut memory, "DeleteTimerQueueTimer", &[0, u64::from(timer), 0]), 1);
+    assert_eq!(api(&ctx, &mut memory, "DeleteTimerQueueTimer", &[0, u64::from(timer), 0]), 0, "gone");
+}
+
+#[test]
+fn a_periodic_timer_calls_back_each_period_until_deleted_and_then_sets_the_completion_event() {
+    let (ctx, mut memory) = timer_ctx(true);
+    let timer = create(&ctx, &mut memory, 0, 0x0040_1000, 5, 0, 10, 0);
+    for _ in 0..3 {
+        run(&ctx, &mut memory, timer);
+        assert_eq!(went_to(&memory), (0x0040_1000, 5, 1));
+    }
+    // Deleted with an event (from another thread): the timer's thread sets
+    // it on its way out, once its callback returned.
+    let event = crate::win32::sync::dispatch(&ctx, &mut memory, "CreateEventW", &[0, 1, 0, 0]).unwrap().value;
+    memory.thread = 8;
+    assert_eq!(api(&ctx, &mut memory, "DeleteTimerQueueTimer", &[0, u64::from(timer), u64::from(event)]), 1);
+    assert!(!signaled(&ctx, event), "a callback may still be under way");
+    memory.thread = 7;
+    run(&ctx, &mut memory, timer);
+    assert_eq!(went_to(&memory).0, END, "stopped, though due");
+    assert!(signaled(&ctx, event));
+}
+
+#[test]
+fn execute_only_once_calls_once_whatever_the_period() {
+    let (ctx, mut memory) = timer_ctx(true);
+    let timer = create(&ctx, &mut memory, 0, 0x0040_1000, 5, 0, 10, 8);
+    run(&ctx, &mut memory, timer);
+    assert_eq!(went_to(&memory).0, 0x0040_1000);
+    run(&ctx, &mut memory, timer);
+    assert_eq!(went_to(&memory).0, END);
+}
+
+#[test]
+fn a_changed_timer_comes_due_at_its_new_time() {
+    let (ctx, mut memory) = timer_ctx(true);
+    // Due in an hour.
+    let timer = create(&ctx, &mut memory, 0, 0x0040_1000, 5, 3_600_000, 0, 0);
+    assert_eq!(api(&ctx, &mut memory, "ChangeTimerQueueTimer", &[0, u64::from(timer), 0, 0]), 1);
+    let began = std::time::Instant::now();
+    run(&ctx, &mut memory, timer);
+    assert!(began.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(went_to(&memory).0, 0x0040_1000);
+    assert_eq!(api(&ctx, &mut memory, "ChangeTimerQueueTimer", &[0, 0x1234, 0, 0]), 0, "no such timer");
+}
+
+#[test]
+fn a_32_bit_timer_callback_finds_its_arguments_on_the_stack() {
+    let (ctx, mut memory) = timer_ctx(false);
+    let timer = create(&ctx, &mut memory, 0, 0x0040_1000, 0xFFFF_FFF0, 0, 0, 0);
+    run(&ctx, &mut memory, timer);
+    let resume = memory.resumed.expect("the thread goes on");
+    assert_eq!(resume.eip, 0x0040_1000);
+    assert_eq!(memory.read_u32(resume.esp), Some(ENTRY), "returns into the entry");
+    assert_eq!((memory.read_u32(resume.esp + 4), memory.read_u32(resume.esp + 8)), (Some(0xFFFF_FFF0), Some(1)));
+}
+
+#[test]
+fn a_timer_queue_deletes_its_timers() {
+    let (ctx, mut memory) = timer_ctx(true);
+    let queue = api(&ctx, &mut memory, "CreateTimerQueue", &[]);
+    assert_ne!(queue, 0);
+    let first = create(&ctx, &mut memory, queue, 0x0040_1000, 1, 3_600_000, 0, 0);
+    let second = create(&ctx, &mut memory, queue, 0x0040_2000, 2, 3_600_000, 0, 0);
+    let other = create(&ctx, &mut memory, 0, 0x0040_3000, 3, 3_600_000, 0, 0);
+    assert_eq!(api(&ctx, &mut memory, "CreateTimerQueueTimer", &[0x9000, 0x1234, 0x0040_1000, 0, 0, 0, 0]), 0, "no such queue");
+    // From the timers' own thread: nothing to wait for.
+    assert_eq!(api(&ctx, &mut memory, "DeleteTimerQueueEx", &[queue, INVALID_HANDLE_VALUE]), 1);
+    for timer in [first, second] {
+        assert!(!is_timer(&ctx, timer));
+        assert!(signaled(&ctx, memory.read_u64(timer + STOP).unwrap() as u32), "told to stop");
+    }
+    assert!(is_timer(&ctx, other), "another queue's");
+    assert_eq!(api(&ctx, &mut memory, "DeleteTimerQueue", &[queue]), 0, "gone");
+    assert_eq!(api(&ctx, &mut memory, "CreateTimerQueueTimer", &[0x9000, queue, 0x0040_1000, 0, 0, 0, 0]), 0);
+}
+
+#[test]
+fn bad_arguments_are_refused() {
+    let (ctx, mut memory) = timer_ctx(true);
+    assert_eq!(api(&ctx, &mut memory, "CreateTimerQueueTimer", &[0, 0, 0x0040_1000, 0, 0, 0, 0]), 0);
+    assert_eq!(api(&ctx, &mut memory, "CreateTimerQueueTimer", &[0x9000, 0, 0, 0, 0, 0, 0]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, ERROR_INVALID_PARAMETER);
+    assert!(memory.threads.is_empty());
+}

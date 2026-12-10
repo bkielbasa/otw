@@ -1390,7 +1390,7 @@ pub fn send_across_threads<M: GuestMemory + ?Sized>(
             let sent = &mut shared.gui.sent;
             // The call is made again after the thread came off the CPU: its
             // message is already on its way.
-            match sent.iter().position(|s| s.from == me && s.hwnd == hwnd && s.message == message) {
+            match sent.iter().position(|s| s.from == me && s.hwnd == hwnd && s.message == message && s.callback.is_none()) {
                 Some(index) => {
                     let entry = sent[index];
                     if let Some(result) = entry.result {
@@ -1416,6 +1416,7 @@ pub fn send_across_threads<M: GuestMemory + ?Sized>(
                         result: None,
                         since: now,
                         remote: 0,
+                        callback: None,
                     });
                     drop(shared);
                     crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
@@ -1491,11 +1492,102 @@ pub fn deliver_sent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -
         } else {
             0
         };
-        if let Some(slot) = ctx.shared.borrow_mut().gui.sent.iter_mut().find(|s| s.from == entry.from && s.taken && s.result.is_none()) {
+        if let Some(slot) = ctx.shared.borrow_mut().gui.sent.iter_mut().find(|s| **s == entry) {
             slot.result = Some(result);
         }
         crate::win32::sync::wake(ctx, sent_wake_key(entry.from), true);
+        if entry.callback.is_some() {
+            // The sender is called back when it next looks for messages.
+            crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+        }
         delivered = true;
+    }
+}
+
+/// HWND_BROADCAST.
+const HWND_BROADCAST: u32 = 0xFFFF;
+
+/// SendMessageCallback(hwnd, msg, wParam, lParam, callback, data) (#309):
+/// the message is sent without waiting for it, and `callback(hwnd, msg,
+/// data, result)` is called with its result. As on Windows, a window of the
+/// caller's own thread gets it at once and the callback follows at once; a
+/// window of another thread gets it when that thread next looks for
+/// messages, and the caller is called back when it next does
+/// (GetMessage, PeekMessage). HWND_BROADCAST: each top-level window, a
+/// call back for each.
+pub fn send_message_callback<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wide: bool, args: &[u32]) -> u32 {
+    let (hwnd, message, wparam, lparam, callback) = (args[0], args[1], args[2], args[3], args[4]);
+    // A 64-bit program's data, whole (#283).
+    let data = crate::win32::x64::whole(ctx, args[5]);
+    let targets: Vec<u32> = if hwnd == HWND_BROADCAST {
+        let shared = ctx.shared.borrow();
+        shared.gui.windows.iter().filter(|w| w.parent == 0 || w.style & WS_CHILD == 0).map(|w| w.hwnd).collect()
+    } else if is_window(ctx, hwnd) {
+        vec![hwnd]
+    } else {
+        ctx.shared.borrow_mut().last_error = 1400; // ERROR_INVALID_WINDOW_HANDLE
+        return 0;
+    };
+    let me = memory.current_thread();
+    for target in targets {
+        let owner = {
+            let shared = ctx.shared.borrow();
+            // (A 64-bit program's messages to other threads' windows are
+            // delivered by the sender, as SendMessage's are.)
+            if shared.x64 { 0 } else { shared.gui.window(target).map_or(0, |w| w.thread) }
+        };
+        if owner != 0 && owner != me && !crate::win32::sync::thread_ended(ctx, owner) {
+            let mut shared = ctx.shared.borrow_mut();
+            let since = shared.ticks();
+            shared.gui.sent.push(crate::win32::SentMessage {
+                from: me,
+                hwnd: target,
+                message,
+                wparam,
+                lparam,
+                wide,
+                taken: false,
+                result: None,
+                since,
+                remote: 0,
+                callback: Some((callback, data)),
+            });
+            drop(shared);
+            crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+            continue;
+        }
+        let name = if wide { "SendMessageW" } else { "SendMessageA" };
+        let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), &[target, message, wparam, lparam], 0)
+            .map_or(0, |o| o.value);
+        let result = crate::win32::x64::result_whole(ctx, result);
+        call_send_callback(memory, callback, target, message, data, result);
+    }
+    1
+}
+
+/// A SENDASYNCPROC: `(hwnd, msg, data, result)`.
+fn call_send_callback<M: GuestMemory + ?Sized>(memory: &mut M, callback: u32, hwnd: u32, message: u32, data: u64, result: u64) {
+    if callback != 0 {
+        let _ = memory.call_guest_wide(callback, &[u64::from(hwnd), u64::from(message), data, result]);
+    }
+}
+
+/// Call back for the messages this thread sent with SendMessageCallback
+/// that other threads have answered. Returns whether any was called.
+pub fn send_callbacks<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
+    let me = memory.current_thread();
+    let mut called = false;
+    loop {
+        let answered = {
+            let mut shared = ctx.shared.borrow_mut();
+            let sent = &mut shared.gui.sent;
+            let index = sent.iter().position(|s| s.from == me && s.callback.is_some() && s.result.is_some());
+            index.map(|index| sent.remove(index))
+        };
+        let Some(entry) = answered else { return called };
+        let (callback, data) = entry.callback.unwrap_or_default();
+        call_send_callback(memory, callback, entry.hwnd, entry.message, data, u64::from(entry.result.unwrap_or(0)));
+        called = true;
     }
 }
 
@@ -1510,6 +1602,34 @@ fn get_message_hooks<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 }
 
 const WH_GETMESSAGE: i32 = 3;
+
+/// The most extra bytes OTW keeps for a window class.
+const MAX_CLASS_EXTRA: u32 = 0x1000;
+
+/// Read, and with `new` replace, `width` bytes (4 or 8) of the extra bytes
+/// of `hwnd`'s class at byte offset `index` (#308): the previous value. None
+/// for no such window (ERROR_INVALID_WINDOW_HANDLE) or bytes past the
+/// class's `cbClsExtra` (ERROR_INVALID_INDEX), as Windows fails then.
+pub fn class_extra(ctx: &ApiContext, hwnd: u32, index: u32, width: usize, new: Option<u64>) -> Option<u64> {
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    let Some(name) = shared.gui.window(hwnd).map(|w| w.class.clone()) else {
+        shared.last_error = 1400;
+        return None;
+    };
+    let at = index as usize;
+    let slot = shared.gui.classes.iter_mut().find(|c| c.name.eq_ignore_ascii_case(&name)).and_then(|c| c.extra.get_mut(at..at + width));
+    let Some(slot) = slot else {
+        shared.last_error = 1413;
+        return None;
+    };
+    let mut bytes = [0u8; 8];
+    bytes[..width].copy_from_slice(slot);
+    if let Some(new) = new {
+        slot.copy_from_slice(&new.to_le_bytes()[..width]);
+    }
+    Some(u64::from_le_bytes(bytes))
+}
 
 /// Call the hook chain of `kind` starting after `after` (0 = from the top).
 fn call_hooks<M: GuestMemory + ?Sized>(
@@ -3999,6 +4119,7 @@ pub fn messages_for(gui: &GuiState, now: u64, thread: u32) -> bool {
     gui.posted.iter().chain(&gui.queue).any(|m| owned_by(gui, m.hwnd, thread))
         || gui.thread_posted.iter().any(|(t, _)| *t == thread)
         || gui.sent.iter().any(|s| !s.taken && gui.window(s.hwnd).is_some_and(|w| w.thread == thread))
+        || gui.sent.iter().any(|s| s.from == thread && s.callback.is_some() && s.result.is_some())
         || input_waits_for(gui, thread)
         || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
         || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread))
@@ -4042,6 +4163,9 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
         advance_timed_script(ctx, memory);
         // Messages other threads sent to this thread's windows come first.
         deliver_sent(ctx, memory);
+        // Then the callbacks of messages this one sent with
+        // SendMessageCallback that were answered.
+        send_callbacks(ctx, memory);
         // Sound played meanwhile (MM_WOM_DONE to a window).
         crate::win32::audio::poll(ctx, memory);
         if memory.stopping() {
@@ -4164,10 +4288,15 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
                 if remove {
                     shared.gui.timers[index].due = now + timer.interval.max(10) as u64;
                 }
+                drop(shared);
+                // An id that does not fit (a 64-bit program's pointer) goes
+                // to the program whole, as a posted message's wParam does
+                // (#307).
+                crate::win32::x64::in_flight(ctx, timer.hwnd, WM_TIMER, timer.id, u64::from(timer.proc_va));
                 return Some(GuestMessage {
                     hwnd: timer.hwnd,
                     message: WM_TIMER,
-                    wparam: timer.id,
+                    wparam: timer.id as u32,
                     lparam: timer.proc_va,
                 });
             }
@@ -4502,12 +4631,14 @@ pub fn dispatch_message<M: GuestMemory + ?Sized>(
     }
     if message.message == WM_TIMER && message.lparam != 0 {
         let now = ctx.shared.borrow().ticks() as u32;
+        // A 64-bit program's id whole (#307).
+        let (id, _) = crate::win32::x64::message_params(ctx, message.hwnd, WM_TIMER, message.wparam, message.lparam);
         return memory
-            .call_guest(
+            .call_guest_wide(
                 message.lparam,
-                &[message.hwnd, WM_TIMER, message.wparam, now],
+                &[u64::from(message.hwnd), u64::from(WM_TIMER), id, u64::from(now)],
             )
-            .unwrap_or(0);
+            .unwrap_or(0) as u32;
     }
     if message.hwnd == 0 {
         return 0;
@@ -5741,6 +5872,9 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                 background,
                 menu_name,
                 atom,
+                // (Windows refuses more than a few hundred; a bogus count
+                // does not make a huge class.)
+                extra: vec![0; cls_extra.min(MAX_CLASS_EXTRA) as usize],
             });
             ok(atom)
         }
@@ -6938,12 +7072,14 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
             ok(result)
         }
         "SetTimer" => {
+            // A UINT_PTR: a 64-bit program's id whole (#307).
+            let id = crate::win32::x64::whole(ctx, args[1]);
             let mut shared = ctx.shared.borrow_mut();
             let now = shared.ticks();
             let id = if args[0] == 0 {
-                0x7000 + shared.gui.timers.len() as u32
+                0x7000 + shared.gui.timers.len() as u64
             } else {
-                args[1]
+                id
             };
             shared
                 .gui
@@ -6957,15 +7093,17 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                 proc_va: args[3],
                 due: now + args[2].max(10) as u64,
             });
-            ok(id)
+            drop(shared);
+            ok(crate::win32::x64::give_back(ctx, id))
         }
         "KillTimer" => {
+            let id = crate::win32::x64::whole(ctx, args[1]);
             let mut shared = ctx.shared.borrow_mut();
             let before = shared.gui.timers.len();
             shared
                 .gui
                 .timers
-                .retain(|t| !(t.hwnd == args[0] && t.id == args[1]));
+                .retain(|t| !(t.hwnd == args[0] && t.id == id));
             ok((before != shared.gui.timers.len()) as u32)
         }
 
@@ -8158,8 +8296,77 @@ mod tests {
         ctx
     }
 
+    /// Thread `.1`'s memory, noting the calls into the program.
+    struct Calling(Sparse, Vec<(u32, Vec<u32>)>);
+    impl Calling {
+        fn new(thread: u32) -> Self {
+            Self(Sparse(Default::default(), thread), Vec::new())
+        }
+    }
+    impl GuestMemory for Calling {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn current_thread(&self) -> u32 {
+            self.0.1
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            self.1.push((func, args.to_vec()));
+            Some(0)
+        }
+    }
+
+    const SEND_CALLBACK: u32 = 0x0040_6000;
+
+    #[test]
+    fn send_message_callback_to_a_window_of_the_callers_thread_calls_back_at_once() {
+        let hwnd = 0x2000;
+        let ctx = with_progress_bar(hwnd, 1);
+        let mut memory = Calling::new(1);
+        assert_eq!(send_message_callback(&ctx, &mut memory, false, &[hwnd, PBM_SETPOS, 40, 0, SEND_CALLBACK, 0x77]), 1);
+        // (hwnd, message, data, result): PBM_SETPOS answers the old position.
+        assert_eq!(memory.1, [(SEND_CALLBACK, vec![hwnd, PBM_SETPOS, 0x77, 0])]);
+        send_message_callback(&ctx, &mut memory, true, &[hwnd, PBM_GETPOS, 0, 0, SEND_CALLBACK, 0x78]);
+        assert_eq!(memory.1[1], (SEND_CALLBACK, vec![hwnd, PBM_GETPOS, 0x78, 40]));
+        assert!(ctx.shared.borrow().gui.sent.is_empty(), "nothing left to deliver");
+        // No such window: nothing sent, nothing called.
+        assert_eq!(send_message_callback(&ctx, &mut memory, false, &[0x5000, PBM_GETPOS, 0, 0, SEND_CALLBACK, 0]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 1400);
+        assert_eq!(memory.1.len(), 2);
+    }
+
+    #[test]
+    fn send_message_callback_to_another_threads_window_calls_back_on_the_senders_next_message_retrieval() {
+        // #309: SendMessageCallback was a stub; its callback never ran.
+        let hwnd = 0x2000;
+        let ctx = with_progress_bar(hwnd, 2);
+        let mut sender = Calling::new(1);
+        // Not waited for: the call returns before the window has it.
+        assert_eq!(send_message_callback(&ctx, &mut sender, false, &[hwnd, PBM_SETPOS, 40, 0, SEND_CALLBACK, 0x77]), 1);
+        assert_eq!(send_message_callback(&ctx, &mut sender, false, &[hwnd, PBM_GETPOS, 0, 0, SEND_CALLBACK, 0x78]), 1);
+        assert!(sender.1.is_empty());
+        assert!(!send_callbacks(&ctx, &mut sender), "not answered yet");
+        assert!(messages_for(&ctx.shared.borrow().gui, 0, 2), "the window's thread has messages");
+        // The window's thread delivers them, in order, and calls nothing.
+        let mut receiver = Calling::new(2);
+        assert!(deliver_sent(&ctx, &mut receiver));
+        assert!(receiver.1.is_empty());
+        assert!(messages_for(&ctx.shared.borrow().gui, 0, 1), "the sender is woken for its callbacks");
+        // The sender's next look for messages calls back with the results.
+        assert!(send_callbacks(&ctx, &mut sender));
+        assert_eq!(sender.1, [(SEND_CALLBACK, vec![hwnd, PBM_SETPOS, 0x77, 0]), (SEND_CALLBACK, vec![hwnd, PBM_GETPOS, 0x78, 40])]);
+        assert!(ctx.shared.borrow().gui.sent.is_empty());
+        assert!(!messages_for(&ctx.shared.borrow().gui, 0, 1));
+    }
+
     fn sent(from: u32, hwnd: u32, message: u32, wparam: u32) -> SentMessage {
-        SentMessage { from, hwnd, message, wparam, lparam: 0, wide: false, taken: false, result: None, since: 0, remote: 0 }
+        SentMessage { from, hwnd, message, wparam, lparam: 0, wide: false, taken: false, result: None, since: 0, remote: 0, callback: None }
     }
 
     /// Two processes: one with a progress bar made by its thread 2, in

@@ -1235,6 +1235,9 @@ pub const KEY_WAKE: u64 = 4 << 40;
 pub const KEY_MESSAGES: u64 = 5 << 40;
 /// Changes of the objects processes share (pipes, processes).
 pub const KEY_SHARED: u64 = 6 << 40;
+/// A call queued to a thread (QueueUserAPC), by thread id: its alertable
+/// wait ends to make it.
+pub const KEY_APC: u64 = 7 << 40;
 
 #[derive(Default)]
 pub struct Parker {

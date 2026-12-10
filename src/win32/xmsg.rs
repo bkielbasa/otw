@@ -277,6 +277,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                         result: None,
                         since: now,
                         remote: message.id,
+                        callback: None,
                     });
                 }
             }

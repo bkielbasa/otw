@@ -121,28 +121,28 @@ pub const STUB32: [u8; 70] = [
 ];
 
 /// The block's layout. The handles waited on: the stop event first.
-const STOP: u32 = 0x00;
+pub(crate) const STOP: u32 = 0x00;
 /// The object (the second).
-const OBJECT: u32 = 0x08;
+pub(crate) const OBJECT: u32 = 0x08;
 /// The object in a 32-bit process's block, right after the stop event
 /// (whose upper half is free there): an array of 4-byte handles.
 const OBJECT32: u32 = 0x04;
-const CALLBACK: u32 = 0x10;
-const CONTEXT: u32 = 0x18;
+pub(crate) const CALLBACK: u32 = 0x10;
+pub(crate) const CONTEXT: u32 = 0x18;
 const TIMEOUT: u32 = 0x20;
 const FLAGS: u32 = 0x24;
 const WAIT: u32 = 0x28;
 /// The thread's handle (for UnregisterWaitEx to wait for it).
-const THREAD: u32 = 0x30;
+pub(crate) const THREAD: u32 = 0x30;
 /// UnregisterWaitEx's completion event (32 bits), for the thread to set on
 /// its way out; [`EXITED`] once the thread is on its way out.
-const COMPLETION: u32 = 0x38;
+pub(crate) const COMPLETION: u32 = 0x38;
 /// SetEvent's thunk.
 const SET_EVENT: u32 = 0x40;
-const BLOCK_SIZE: u32 = 0x48;
+pub(crate) const BLOCK_SIZE: u32 = 0x48;
 
 /// What the thread leaves in `COMPLETION` on its way out (not a handle).
-const EXITED: u32 = 1;
+pub(crate) const EXITED: u32 = 1;
 
 fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)

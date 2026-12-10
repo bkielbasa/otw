@@ -136,6 +136,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     if let Some(count) = crate::win32::ntfile::arg_count(name)
         .or_else(|| crate::win32::ntnative::arg_count(name))
         .or_else(|| crate::win32::keyed::arg_count(name))
+        .or_else(|| crate::win32::workers::arg_count(name))
     {
         return Some(count);
     }
@@ -560,6 +561,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     if crate::win32::keyed::arg_count(name).is_some() {
         return crate::win32::keyed::call(ctx, memory, name, a);
+    }
+    if crate::win32::workers::arg_count(name).is_some() {
+        return crate::win32::workers::call(ctx, memory, name, a);
     }
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);

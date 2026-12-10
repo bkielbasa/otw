@@ -1329,6 +1329,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         if let Some(exit) = shared.sync.threads.get_mut(&thread) {
             *exit = Some(code);
         }
+        shared.sync.apcs.forget_thread(thread);
         for object in shared.sync.objects.values_mut() {
             match object {
                 Object::Thread { id, exit } if *id == thread => *exit = Some(code),
@@ -2244,6 +2245,9 @@ fn wait_holding<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut w
         }
         if wait.messages {
             keys.push(KEY_MESSAGES);
+        }
+        if wait.alertable {
+            keys.push(KEY_APC | u64::from(thread));
         }
         // Data from another process (pipes), or another process's end.
         let shared_objects = crate::win32::ipc::has_pending(ctx)

@@ -46,6 +46,7 @@ pub mod own_code;
 pub mod keyed;
 pub mod ktm;
 pub mod waits;
+pub mod workers;
 pub mod modern;
 pub mod native;
 pub mod x64;
@@ -595,6 +596,10 @@ pub struct SentMessage {
     pub since: u64,
     /// Sent by another process: its id there (see `xmsg`), 0 otherwise.
     pub remote: u64,
+    /// Sent with SendMessageCallback: the callback (as the subsystem keeps
+    /// code) and its data, whole. The sender does not wait; it is called
+    /// back with the result on its next message retrieval (#309).
+    pub callback: Option<(u32, u64)>,
 }
 
 /// An icon in the taskbar notification area (`NOTIFYICONDATA`).
@@ -644,6 +649,9 @@ pub struct GuestClass {
     pub background: u32,
     pub menu_name: u32,
     pub atom: u32,
+    /// The class's extra bytes (`cbClsExtra` of them, zeroed), read and
+    /// written by Get/SetClassLong(Ptr) at a non-negative index (#308).
+    pub extra: Vec<u8>,
 }
 
 /// One raw host input event, in desktop (screen) coordinates. USER converts
@@ -695,7 +703,8 @@ pub struct GuestTimer {
     pub hwnd: u32,
     /// The thread that set it (0: any).
     pub thread: u32,
-    pub id: u32,
+    /// Its id, a UINT_PTR: a 64-bit program's whole (#307).
+    pub id: u64,
     pub interval: u32,
     pub proc_va: u32,
     pub due: u64,
@@ -1279,6 +1288,8 @@ pub struct SharedState {
     /// waits for the thread of (a call made again after the caller came
     /// off the CPU goes on waiting: #124).
     pub waits_stopping: std::collections::HashSet<u32>,
+    /// Timer queues and their timers (`workers`, #309).
+    pub timer_queues: workers::Queues,
     /// Pipes, sections and completion ports of this process.
     pub ipc: ipc::State,
     /// What confines this process (jobs, desktop, mitigations), as last
@@ -1379,6 +1390,7 @@ impl Default for SharedState {
             wide_data: Default::default(),
             waits: Default::default(),
             waits_stopping: Default::default(),
+            timer_queues: Default::default(),
             ipc: ipc::State::default(),
             sandbox: sandbox::Local::default(),
             procs: procs::Local::default(),
@@ -1748,6 +1760,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.push(("KERNEL32.dll".to_owned(), "OTW_WaveCallbacks".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_IpChangeCallbacks".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_CtrlRoutine".to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), workers::TIMER_THREAD.to_owned()));
     entries.extend(
         (0..kernel32::DYNAMIC_SLOTS).map(|slot| (DYNAMIC_DLL.to_owned(), format!("slot{slot}"))),
     );

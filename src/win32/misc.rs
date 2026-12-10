@@ -113,7 +113,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "VkKeyScanA" | "VkKeyScanW" | "MessageBoxIndirectA" | "MessageBoxIndirectW" => 1,
         "SleepEx" | "FlushViewOfFile" | "GetComputerNameA" | "CallMsgFilterW" | "CharToOemW"
         | "OemToCharW" | "SetMenuContextHelpId" | "CryptReleaseContext" => 2,
-        "ExpandEnvironmentStringsA" | "ExpandEnvironmentStringsW" | "QueueUserAPC"
+        "ExpandEnvironmentStringsA" | "ExpandEnvironmentStringsW"
         | "FileTimeToDosDateTime" | "GetClipboardFormatNameW" | "GetMenuDefaultItem"
         | "GetTextFaceW" => 3,
         "EnumFontFamiliesW" | "CryptSetProvParam" | "CreateIconFromResource" => 4,
@@ -515,7 +515,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             0
         }
         "WaitForMultipleObjectsEx" => 0,
-        "QueueUserAPC" | "DeviceIoControl" => 0,
+        "DeviceIoControl" => 0,
         "FileTimeToDosDateTime" => {
             // (FILETIME*, &date, &time)
             let low = memory.read_u32(args[0]).unwrap_or(0) as u64;
