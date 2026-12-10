@@ -198,6 +198,11 @@ fn is_console(handle: u32) -> bool {
 pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: LaunchOptions, helper: bool) -> Child {
     // A service's process is nobody's child (`services`).
     let parent_pid = if options.service { 0 } else { parent.shared.borrow().pid };
+    // The events, mutexes and semaphores in the list of handles it gets
+    // are shared from now on (#291).
+    for &handle in options.handles.iter().flatten().filter(|_| options.inherit) {
+        crate::win32::sync::share(parent, handle);
+    }
     let pid = kobj::with(|k| {
         let pid = k.new_pid(parent_pid, options.suspended);
         if options.inherit {

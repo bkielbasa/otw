@@ -456,10 +456,10 @@ fn signal_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, 
         // By the object's kind (SetEvent answers TRUE for any handle that
         // is not an event: tried first, it left mutexes and semaphores
         // as they were).
-        let kind = ctx.shared.borrow().sync.objects.get(&signal).cloned();
-        let signalled = match kind {
-            Some(sync::Object::Mutex { .. }) => win32(ctx, memory, "ReleaseMutex", &[signal]),
-            Some(sync::Object::Semaphore { .. }) => win32(ctx, memory, "ReleaseSemaphore", &[signal, 1, 0]),
+        // (One shared with other processes too, #291.)
+        let signalled = match sync::object_kind(ctx, signal) {
+            Some(sync::ObjectKind::Mutex) => win32(ctx, memory, "ReleaseMutex", &[signal]),
+            Some(sync::ObjectKind::Semaphore) => win32(ctx, memory, "ReleaseSemaphore", &[signal, 1, 0]),
             _ => kernel(ctx, memory, "SetEvent", &[signal]),
         } != 0;
         if !signalled {
@@ -624,11 +624,11 @@ mod tests {
         let (mutex, event) = (0x5000_0004, 0x5000_0008);
         {
             let mut shared = ctx.shared.borrow_mut();
-            shared.sync.objects.insert(mutex, Object::Mutex { owner: 2, count: 1 });
+            shared.sync.objects.insert(mutex, Object::Mutex { owner: 2, count: 1, abandoned: false });
             shared.sync.objects.insert(event, Object::Event { manual: true, signaled: true });
         }
         assert_eq!(signal_and_wait(&ctx, &mut memory, mutex, event, 0), 0);
-        assert!(matches!(ctx.shared.borrow().sync.objects.get(&mutex), Some(Object::Mutex { owner: 0, count: 0 })));
+        assert!(matches!(ctx.shared.borrow().sync.objects.get(&mutex), Some(Object::Mutex { owner: 0, count: 0, .. })));
         // Not its owner any more: WAIT_FAILED, ERROR_NOT_OWNER.
         assert_eq!(signal_and_wait(&ctx, &mut memory, mutex, event, 0), u32::MAX);
         assert_eq!(ctx.shared.borrow().last_error, 288);

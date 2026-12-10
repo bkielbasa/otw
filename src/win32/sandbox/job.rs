@@ -273,7 +273,7 @@ fn read_name(memory: &mut dyn GuestMemory, at: u32, wide: bool) -> Option<String
     } else {
         String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
     };
-    (!name.is_empty()).then(|| name.to_lowercase())
+    (!name.is_empty()).then(|| crate::win32::kobj::object_name(&name))
 }
 
 /// The process a process handle of this process names.

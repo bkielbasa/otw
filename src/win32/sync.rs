@@ -20,6 +20,8 @@ use crate::win32::{ApiContext, ApiOutcome, GuestMemory, ThreadRun};
 
 const WAIT_OBJECT_0: u32 = 0;
 const WAIT_TIMEOUT: u32 = 0x102;
+const WAIT_ABANDONED_0: u32 = 0x80;
+const ERROR_ALREADY_EXISTS: u32 = 183;
 const INFINITE: u32 = u32::MAX;
 const STILL_ACTIVE: u32 = 0x103;
 const CREATE_SUSPENDED: u32 = 0x4;
@@ -28,7 +30,9 @@ const CREATE_SUSPENDED: u32 = 0x4;
 #[derive(Clone, Debug)]
 pub enum Object {
     Event { manual: bool, signaled: bool },
-    Mutex { owner: u32, count: u32 },
+    /// `abandoned`: its owner ended holding it, and no wait has taken it
+    /// since (that one gets WAIT_ABANDONED).
+    Mutex { owner: u32, count: u32, abandoned: bool },
     Semaphore { count: u32, max: u32 },
     Thread { id: u32, exit: Option<u32> },
     /// A thread of another process (OpenThread): signalled once it ended.
@@ -108,8 +112,6 @@ pub struct SyncState {
     pub address_waiters: std::sync::Arc<crate::win32::lockless::AddressWaiters>,
     /// The time waits are checked at (VM ticks), for timers.
     now: u64,
-    /// Named objects (`CreateEvent(..., "name")`), by lower-case name.
-    names: HashMap<String, u32>,
     /// Waits of threads that are off the CPU.
     waits: HashMap<u32, Wait>,
     /// The waits of threads put back on the CPU, while they run: the call
@@ -148,8 +150,11 @@ pub struct SyncState {
     /// The number of threads waiting in the subsystem for each slim
     /// reader/writer lock (while any do, the lock's waiters bit is set).
     srw_waiters: HashMap<u32, u32>,
-    /// Events shared with other processes (their state in `kobj`): each
-    /// handle with this process's id.
+    /// Events, mutexes and semaphores shared with other processes (their
+    /// state in `kobj`): named ones, ones given to another process
+    /// (DuplicateHandle) and ones another gave this one. Each handle with
+    /// this process's id. The others stay here: a wait on them takes no
+    /// lock but the process's.
     shared: HashMap<u32, u32>,
     /// Waitable timers' completion routines.
     pub apcs: crate::win32::apc::Apcs,
@@ -236,12 +241,13 @@ fn name_arg<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Opt
     if va == 0 {
         return None;
     }
-    let bytes = if wide {
-        crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, va))
+    let name = if wide {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
     } else {
-        crate::win32::read_cstr(memory, va)
+        String::from_utf8_lossy(&crate::win32::read_cstr(memory, va)).into_owned()
     };
-    Some(String::from_utf8_lossy(&bytes).to_ascii_lowercase())
+    // (An empty name is no name.)
+    (!name.is_empty()).then_some(name)
 }
 
 /// Take the running thread off the CPU until a message comes for it, if
@@ -307,7 +313,15 @@ pub enum ObjectKind {
     Other,
 }
 
+fn object_kind_shared(pid: u32, handle: u32) -> Option<ObjectKind> {
+    crate::win32::kobj::with(|k| k.sync_kind(pid, handle))
+}
+
 pub fn object_kind(ctx: &ApiContext, handle: u32) -> Option<ObjectKind> {
+    let shared_with = ctx.shared.borrow().sync.shared.get(&handle).copied();
+    if let Some(pid) = shared_with {
+        return crate::win32::kobj::with(|k| k.sync_kind(pid, handle));
+    }
     Some(match ctx.shared.borrow().sync.objects.get(&handle)? {
         Object::Event { .. } => ObjectKind::Event,
         Object::Mutex { .. } => ObjectKind::Mutex,
@@ -346,57 +360,101 @@ pub fn remote_thread_process(ctx: &ApiContext, handle: u32) -> Option<u32> {
     }
 }
 
-/// A new object, or the existing one of that name.
+/// A new object. One with a name is the session's, in the kernel objects
+/// every process sees (`kobj`): the one of that name if there is one
+/// (ERROR_ALREADY_EXISTS), which may be another process's (#290).
 fn create(ctx: &ApiContext, name: Option<String>, object: Object) -> u32 {
-    let mut shared = ctx.shared.borrow_mut();
-    if let Some(name) = &name {
-        if let Some(&handle) = shared.sync.names.get(name) {
-            shared.last_error = 183; // ERROR_ALREADY_EXISTS
+    if let Some(name) = name {
+        if let Some(handle) = create_named(ctx, &name, &object) {
             return handle;
         }
     }
+    let mut shared = ctx.shared.borrow_mut();
     let handle = shared.alloc_handle();
     if matches!(object, Object::Process { exit: None, .. }) {
         shared.sync.processes.push(handle);
     }
     shared.sync.objects.insert(handle, object);
-    if let Some(name) = name {
-        shared.sync.names.insert(name, handle);
-    }
     shared.last_error = 0;
     handle
 }
 
-fn open(ctx: &ApiContext, name: Option<String>) -> u32 {
+/// The kernel object (`kobj`) process `pid`'s event, mutex or semaphore
+/// becomes when other processes share it.
+fn kernel_object(pid: u32, object: &Object) -> Option<crate::win32::kobj::Object> {
+    use crate::win32::kobj::Object as Kernel;
+    Some(match *object {
+        Object::Event { manual, signaled } => Kernel::Event { manual, signaled },
+        Object::Mutex { owner, count, abandoned } => Kernel::Mutex { owner, owner_pid: if owner != 0 { pid } else { 0 }, count, abandoned },
+        Object::Semaphore { count, max } => Kernel::Semaphore { count, max },
+        _ => return None,
+    })
+}
+
+/// CreateEvent, CreateMutex or CreateSemaphore with a name: a handle to
+/// the session's object of that name (0 when another kind of object has
+/// it, ERROR_INVALID_HANDLE). None for objects that have no names here.
+fn create_named(ctx: &ApiContext, name: &str, object: &Object) -> Option<u32> {
+    let pid = ctx.shared.borrow().pid;
+    let kernel = kernel_object(pid, object)?;
+    let made = crate::win32::kobj::with(|k| k.create_sync(pid, &crate::win32::kobj::object_name(name), kernel));
     let mut shared = ctx.shared.borrow_mut();
-    match name.and_then(|n| shared.sync.names.get(&n).copied()) {
-        Some(handle) => handle,
-        None => {
-            shared.last_error = 2;
+    Some(match made {
+        Ok((handle, existed)) => {
+            shared.sync.shared.insert(handle, pid);
+            shared.last_error = if existed { ERROR_ALREADY_EXISTS } else { 0 };
+            handle
+        }
+        Err(code) => {
+            shared.last_error = code;
+            0
+        }
+    })
+}
+
+/// OpenEvent, OpenMutex, OpenSemaphore: a handle to the session's object
+/// of that name, if it is of `kind` (else 0: ERROR_FILE_NOT_FOUND, or
+/// ERROR_INVALID_HANDLE for another kind's name).
+fn open(ctx: &ApiContext, name: Option<String>, kind: ObjectKind) -> u32 {
+    let pid = ctx.shared.borrow().pid;
+    let opened = match name {
+        Some(name) => crate::win32::kobj::with(|k| k.open_sync(pid, &crate::win32::kobj::object_name(&name), kind)),
+        None => Err(87), // ERROR_INVALID_PARAMETER
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    match opened {
+        Ok(handle) => {
+            shared.sync.shared.insert(handle, pid);
+            handle
+        }
+        Err(code) => {
+            shared.last_error = code;
             0
         }
     }
 }
 
-/// Share this process's event `handle` with other processes (before
-/// `DuplicateHandle` gives one of them a handle to it): its state moves to
-/// `kobj`. Whether it is an event.
-pub fn share_event(ctx: &ApiContext, handle: u32) -> bool {
+/// Share this process's event, mutex or semaphore `handle` with other
+/// processes (before `DuplicateHandle` gives one of them a handle to it):
+/// its state moves to `kobj`, where every process's waits, sets and
+/// releases see it (#291). Whether it is one of these.
+pub fn share(ctx: &ApiContext, handle: u32) -> bool {
     let mut shared = ctx.shared.borrow_mut();
     let pid = shared.pid;
     if shared.sync.shared.contains_key(&handle) {
         return true;
     }
-    let Some(Object::Event { manual, signaled }) = shared.sync.objects.get(&handle).cloned() else {
+    let Some(kernel) = shared.sync.objects.get(&handle).and_then(|object| kernel_object(pid, object)) else {
         return false;
     };
-    crate::win32::kobj::with(|k| k.share_event(pid, handle, manual, signaled));
+    crate::win32::kobj::with(|k| k.share(pid, handle, kernel));
+    shared.sync.objects.remove(&handle);
     shared.sync.shared.insert(handle, pid);
     true
 }
 
-/// Take in a handle to an event another process shared with this one
-/// (when it is first used).
+/// Take in a handle to an event, mutex or semaphore another process
+/// shared with this one (when it is first used).
 fn adopt(ctx: &ApiContext, handle: u32) {
     let pid = {
         let shared = ctx.shared.borrow();
@@ -405,7 +463,7 @@ fn adopt(ctx: &ApiContext, handle: u32) {
         }
         shared.pid
     };
-    if crate::win32::kobj::with(|k| k.is_event(pid, handle)) {
+    if crate::win32::kobj::with(|k| k.sync_kind(pid, handle).is_some()) {
         ctx.shared.borrow_mut().sync.shared.insert(handle, pid);
     }
 }
@@ -414,8 +472,13 @@ fn adopt(ctx: &ApiContext, handle: u32) {
 /// synchronisation objects (files, processes) count as signalled.
 fn signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
     if let Some(&pid) = sync.shared.get(&handle) {
-        return crate::win32::kobj::with(|k| k.event_signaled(pid, handle, false)).unwrap_or(true);
+        return crate::win32::kobj::with(|k| k.sync_signaled(pid, handle, thread)).unwrap_or(true);
     }
+    local_signaled(sync, handle, thread)
+}
+
+/// Whether this process's own object `handle` is signalled for `thread`.
+fn local_signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
     match sync.objects.get(&handle) {
         Some(Object::Event { signaled, .. }) => *signaled,
         Some(Object::Mutex { owner, .. }) => *owner == 0 || *owner == thread,
@@ -437,17 +500,18 @@ fn signaled_in(sync: &SyncState, wait: &Wait, handle: u32, thread: u32) -> bool 
 }
 
 /// Take what a satisfied wait takes (an auto-reset event, a mutex, a
-/// semaphore count).
-fn acquire(sync: &mut SyncState, handle: u32, thread: u32) {
-    if let Some(&pid) = sync.shared.get(&handle) {
-        crate::win32::kobj::with(|k| k.event_signaled(pid, handle, true));
-        return;
+/// semaphore count); a shared object in `kernel`, which the caller holds
+/// locked. Whether it was a mutex its owner had abandoned.
+fn acquire(sync: &mut SyncState, kernel: Option<&mut crate::win32::kobj::Kernel>, handle: u32, thread: u32) -> bool {
+    if let (Some(&pid), Some(kernel)) = (sync.shared.get(&handle), kernel) {
+        return kernel.sync_take(pid, handle, thread);
     }
     match sync.objects.get_mut(&handle) {
         Some(Object::Event { manual: false, signaled }) => *signaled = false,
-        Some(Object::Mutex { owner, count }) => {
+        Some(Object::Mutex { owner, count, abandoned }) => {
             *owner = thread;
             *count += 1;
+            return std::mem::replace(abandoned, false);
         }
         Some(Object::Semaphore { count, .. }) => *count -= 1,
         Some(Object::Timer { manual: false, due, period }) => {
@@ -455,8 +519,8 @@ fn acquire(sync: &mut SyncState, handle: u32, thread: u32) {
         }
         _ => {}
     }
+    false
 }
-
 /// CreateWaitableTimer: a timer not yet set.
 pub fn create_timer(ctx: &ApiContext, manual: bool) -> u32 {
     create(ctx, None, Object::Timer { manual, due: None, period: 0 })
@@ -488,25 +552,52 @@ pub fn cancel_timer(ctx: &ApiContext, handle: u32) -> bool {
 }
 
 /// The index of the handle that ends the wait (any; or 0 when all are
-/// signalled for a wait on all), taking it.
-fn try_wait(sync: &mut SyncState, wait: &Wait, thread: u32) -> Option<u32> {
+/// signalled for a wait on all), taking it; with whether a mutex it took
+/// had been abandoned (WAIT_ABANDONED).
+fn try_wait(sync: &mut SyncState, wait: &Wait, thread: u32) -> Option<(u32, bool)> {
     if wait.handles.is_empty() {
         return None;
     }
-    if wait.all {
-        if wait.handles.iter().all(|&h| signaled_in(sync, wait, h, thread)) {
-            for &handle in &wait.handles {
-                acquire(sync, handle, thread);
-            }
-            return Some(0);
-        }
-        return None;
+    // Consoles' input is looked at first (not under the kernel objects'
+    // lock).
+    let inputs: Vec<(u32, bool)> = wait.inputs.iter().map(|&(h, console)| (h, crate::win32::console::input_waiting(console))).collect();
+    if wait.handles.iter().any(|h| sync.shared.contains_key(h)) {
+        // Objects shared with other processes are looked at and taken
+        // under one lock: another process cannot take one in between.
+        crate::win32::kobj::with(|k| take_if_set(sync, Some(k), wait, &inputs, thread))
+    } else {
+        // This process's own: no lock but its own (VLC's threads wait
+        // here thousands of times a second).
+        take_if_set(sync, None, wait, &inputs, thread)
     }
-    let index = wait.handles.iter().position(|&h| signaled_in(sync, wait, h, thread))?;
-    acquire(sync, wait.handles[index], thread);
-    Some(index as u32)
 }
 
+fn take_if_set(sync: &mut SyncState, mut kernel: Option<&mut crate::win32::kobj::Kernel>, wait: &Wait, inputs: &[(u32, bool)], thread: u32) -> Option<(u32, bool)> {
+    let set = |sync: &SyncState, kernel: Option<&crate::win32::kobj::Kernel>, handle: u32| {
+        if let Some(&(_, waiting)) = inputs.iter().find(|(h, _)| *h == handle) {
+            return waiting;
+        }
+        match (sync.shared.get(&handle), kernel) {
+            (Some(&pid), Some(kernel)) => kernel.sync_signaled(pid, handle, thread).unwrap_or(true),
+            _ => local_signaled(sync, handle, thread),
+        }
+    };
+    if wait.all {
+        if !wait.handles.iter().all(|&h| set(sync, kernel.as_deref(), h)) {
+            return None;
+        }
+        let mut abandoned = None;
+        for (index, &handle) in wait.handles.iter().enumerate() {
+            if acquire(sync, kernel.as_deref_mut(), handle, thread) && abandoned.is_none() {
+                abandoned = Some(index as u32);
+            }
+        }
+        return Some(abandoned.map_or((0, false), |index| (index, true)));
+    }
+    let index = wait.handles.iter().position(|&h| set(sync, kernel.as_deref(), h))?;
+    let abandoned = acquire(sync, kernel, wait.handles[index], thread);
+    Some((index as u32, abandoned))
+}
 /// Take a slim reader/writer lock if it is free. The lock's word is
 /// shared with the program's own code for it (native.rs): bit 0 an
 /// exclusive owner, bit 1 waiters here, readers from bit 2.
@@ -649,7 +740,7 @@ pub fn nap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: u32, 
     let wake_count = ctx.shared.borrow().sync.wakes.get(&key).map(|w| w.all).unwrap_or(0);
     let spec = Wait { wake_key: key, wake_count, ..Wait::default() };
     match wait(ctx, memory, spec, timeout) {
-        Outcome::Signaled(_) | Outcome::Alerted => Nap::Woken,
+        Outcome::Signaled(_) | Outcome::Abandoned(_) | Outcome::Alerted => Nap::Woken,
         Outcome::Timeout => Nap::Timeout,
         Outcome::Suspended => Nap::OffCpu,
     }
@@ -962,10 +1053,12 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         for object in shared.sync.objects.values_mut() {
             match object {
                 Object::Thread { id, exit } if *id == thread => *exit = Some(code),
-                // A mutex its owner left behind is abandoned (free).
-                Object::Mutex { owner, count } if *owner == thread => {
+                // A mutex its owner left behind is abandoned: free, and
+                // the next wait to take it is told (WAIT_ABANDONED).
+                Object::Mutex { owner, count, abandoned } if *owner == thread => {
                     *owner = 0;
                     *count = 0;
+                    *abandoned = true;
                 }
                 _ => {}
             }
@@ -988,6 +1081,9 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     for handle in handles {
         wake_handle(ctx, handle);
     }
+    // So are the ones other processes share that it held (their waiters,
+    // in every process, are woken).
+    crate::win32::kobj::with(|k| k.abandon(|owner, _| owner == thread));
 }
 
 /// Whether a thread was created suspended and is not yet resumed.
@@ -1124,6 +1220,11 @@ pub fn signal(ctx: &ApiContext, handle: u32) {
 /// Signal an event (another part of the subsystem finished something a
 /// thread may wait for).
 pub fn set_event(sync: &mut SyncState, handle: u32) {
+    if let Some(&pid) = sync.shared.get(&handle) {
+        // (Its waiters in every process are woken.)
+        crate::win32::kobj::with(|k| k.set_event(pid, handle, Some(true)));
+        return;
+    }
     if let Some(Object::Event { signaled, .. }) = sync.objects.get_mut(&handle) {
         *signaled = true;
     }
@@ -1603,6 +1704,9 @@ fn set_from_outside(ctx: &ApiContext, wait: &Wait) -> bool {
 enum Outcome {
     /// The object at this index (or a message, one past the last).
     Signaled(u32),
+    /// The mutex at this index, which its owner ended holding: now the
+    /// waiter's (WAIT_ABANDONED_0 + index).
+    Abandoned(u32),
     Timeout,
     /// The thread came off the CPU; the call is made again later.
     Suspended,
@@ -1698,6 +1802,7 @@ fn describe_wait(ctx: &ApiContext, wait: &Wait) -> String {
         .handles
         .iter()
         .map(|h| match shared.sync.objects.get(h) {
+            None if shared.sync.shared.contains_key(h) => format!("{:?} {h:#x} shared with other processes", object_kind_shared(shared.pid, *h)),
             Some(Object::Event { manual, .. }) => format!("event {h:#x}{}", if *manual { " (manual)" } else { "" }),
             Some(Object::Mutex { .. }) => format!("mutex {h:#x}"),
             Some(Object::Semaphore { .. }) => format!("semaphore {h:#x}"),
@@ -1863,8 +1968,8 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
         {
             let mut shared = ctx.shared.borrow_mut();
             shared.sync.now = shared.ticks();
-            if let Some(index) = try_wait(&mut shared.sync, &wait, thread) {
-                return Outcome::Signaled(index);
+            if let Some((index, abandoned)) = try_wait(&mut shared.sync, &wait, thread) {
+                return if abandoned { Outcome::Abandoned(index) } else { Outcome::Signaled(index) };
             }
         }
         if wait.section != 0 && section_free(memory, wait.section, thread) {
@@ -1996,6 +2101,7 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
 fn result_of(outcome: Outcome) -> u32 {
     match outcome {
         Outcome::Signaled(index) => WAIT_OBJECT_0 + index,
+        Outcome::Abandoned(index) => WAIT_ABANDONED_0 + index,
         Outcome::Timeout => WAIT_TIMEOUT,
         Outcome::Suspended => 0,
         Outcome::Alerted => crate::win32::apc::WAIT_IO_COMPLETION,
@@ -2049,7 +2155,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(create(
                 ctx,
                 name,
-                Object::Mutex { owner: if owned { thread } else { 0 }, count: u32::from(owned) },
+                Object::Mutex { owner: if owned { thread } else { 0 }, count: u32::from(owned), abandoned: false },
             ))
         }
         "CreateSemaphoreA" | "CreateSemaphoreW" => {
@@ -2064,8 +2170,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(handle)
         }
         "OpenEventA" | "OpenEventW" | "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA" | "OpenSemaphoreW" => {
-            let name = name_arg(memory, args[2], wide);
-            ok(open(ctx, name))
+            // (access, inherit, name)
+            let object = name_arg(memory, args[2], wide);
+            let kind = match name {
+                "OpenEventA" | "OpenEventW" => ObjectKind::Event,
+                "OpenMutexA" | "OpenMutexW" => ObjectKind::Mutex,
+                _ => ObjectKind::Semaphore,
+            };
+            ok(open(ctx, object, kind))
         }
         "SetEvent" | "ResetEvent" | "PulseEvent" => {
             adopt(ctx, args[0]);
@@ -2108,9 +2220,22 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
         }
         "ReleaseMutex" => {
+            adopt(ctx, args[0]);
+            let shared_with = ctx.shared.borrow().sync.shared.get(&args[0]).copied();
+            if let Some(pid) = shared_with {
+                // Shared with another process: freed, it wakes the
+                // waiters there too.
+                return match crate::win32::kobj::with(|k| k.release_mutex(pid, args[0], thread)) {
+                    Some(false) => {
+                        ctx.shared.borrow_mut().last_error = 288; // ERROR_NOT_OWNER
+                        ok(0)
+                    }
+                    _ => ok(1),
+                };
+            }
             let mut shared = ctx.shared.borrow_mut();
             match shared.sync.objects.get_mut(&args[0]) {
-                Some(Object::Mutex { owner, count }) if *owner == thread => {
+                Some(Object::Mutex { owner, count, .. }) if *owner == thread => {
                     *count = count.saturating_sub(1);
                     if *count == 0 {
                         *owner = 0;
@@ -2128,7 +2253,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "ReleaseSemaphore" => {
             // (semaphore, release count, &previous)
-            let previous = {
+            adopt(ctx, args[0]);
+            let shared_with = ctx.shared.borrow().sync.shared.get(&args[0]).copied();
+            let released = shared_with.and_then(|pid| crate::win32::kobj::with(|k| k.release_semaphore(pid, args[0], args[1])));
+            let previous = if let Some(released) = released {
+                // Shared with another process (its waiters there are woken).
+                let Ok(previous) = released else {
+                    ctx.shared.borrow_mut().last_error = 298; // ERROR_TOO_MANY_POSTS
+                    return ok(0);
+                };
+                previous
+            } else {
                 let mut shared = ctx.shared.borrow_mut();
                 match shared.sync.objects.get_mut(&args[0]) {
                     Some(Object::Semaphore { count, max }) => {
@@ -4136,7 +4271,7 @@ mod tests {
         let ((a, _), (b, _, _)) = two_processes(alice());
         let (a_pid, b_pid) = (a.shared.borrow().pid, b.shared.borrow().pid);
         let event = create(&a, None, Object::Event { manual: false, signaled: false });
-        assert!(share_event(&a, event));
+        assert!(share(&a, event));
         let theirs = crate::win32::kobj::with(|k| k.duplicate(a_pid, event, b_pid, None)).unwrap();
         waits_for_what_comes_from_outside(&b, vec![theirs], move || {
             crate::win32::kobj::with(|k| k.set_event(a_pid, event, Some(true)));
@@ -4194,5 +4329,256 @@ mod tests {
         let unset = create_timer(&ctx, false);
         let mut memory = nested(Vec::new());
         assert!(matches!(wait(&ctx, &mut memory, Wait { handles: vec![unset], ..Wait::default() }, INFINITE), Outcome::Signaled(0)));
+    }
+
+    // ── Named and duplicated objects: one per name for every process (#290, #291) ──
+
+    /// Process `ctx`'s thread `thread` calls `name` with `args`; `text`
+    /// (UTF-16) is at 0x100. Its result (DuplicateHandle: the handle it
+    /// wrote at 0x200), with the thread's last error.
+    fn call_with(ctx: &ApiContext, thread: u32, name: &str, args: &[u32], text: &str) -> (u32, u32) {
+        let mut memory = Flat(vec![0; 0x400], thread, 0);
+        let wide: Vec<u8> = text.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
+        memory.write_bytes(0x100, &wide).unwrap();
+        ctx.shared.borrow_mut().last_error = 0;
+        let value = match dispatch(ctx, &mut memory, name, args) {
+            Some(outcome) => outcome.value,
+            None => {
+                let wide_args: Vec<u64> = args.iter().map(|&a| a as u64).collect();
+                let outcome = crate::win32::ipc::call(ctx, &mut memory, name, &wide_args).expect(name);
+                outcome.wide.unwrap_or(outcome.value as u64) as u32
+            }
+        };
+        if name == "DuplicateHandle" {
+            return (memory.read_u32(0x200).unwrap(), ctx.shared.borrow().last_error);
+        }
+        (value, ctx.shared.borrow().last_error)
+    }
+
+    /// WaitForSingleObject(handle, 0) by `thread` of `ctx`.
+    fn poll(ctx: &ApiContext, thread: u32, handle: u32) -> u32 {
+        call_with(ctx, thread, "WaitForSingleObject", &[handle, 0], "").0
+    }
+
+    const WAIT_ABANDONED: u32 = 0x80;
+
+    #[test]
+    fn a_named_event_is_one_object_for_every_process() {
+        // #290: process B opening the name got an event of its own, which
+        // A's SetEvent never set.
+        let ((a, a_main), (b, b_main, _)) = two_processes(alice());
+        let name = "otw-290-ready";
+        let (ours, error) = call_with(&a, a_main, "CreateEventW", &[0, 0, 0, 0x100], name);
+        assert!(ours != 0 && error == 0);
+        let (theirs, error) = call_with(&b, b_main, "CreateEventW", &[0, 1, 1, 0x100], name);
+        assert_ne!(theirs, 0);
+        assert_eq!(error, ERROR_ALREADY_EXISTS, "the second CreateEvent of the name");
+        // (As the first made it: auto-reset, not set.)
+        assert_eq!(poll(&b, b_main, theirs), WAIT_TIMEOUT);
+        let (opened, _) = call_with(&b, b_main, "OpenEventW", &[0x1F_0003, 0, 0x100], &format!("Local\\{name}"));
+        assert_ne!(opened, 0, "Local\\ is the session's namespace, as no prefix");
+        call_with(&a, a_main, "SetEvent", &[ours], "");
+        assert_eq!(poll(&b, b_main, opened), WAIT_OBJECT_0);
+        assert_eq!(poll(&b, b_main, theirs), WAIT_TIMEOUT, "auto-reset: the wait in B took it");
+        // A lone thread of A waits for B to set it, and is woken.
+        let setter = b.shared.clone();
+        let mut memory = alone_with(std::time::Duration::from_millis(50), move || {
+            let b = ApiContext { shared: setter.clone(), ..ApiContext::default() };
+            call_with(&b, b_main, "SetEvent", &[theirs], "");
+        });
+        let start = std::time::Instant::now();
+        let outcome = wait(&a, &mut memory, Wait { handles: vec![ours], ..Wait::default() }, INFINITE);
+        assert!(matches!(outcome, Outcome::Signaled(0)));
+        assert!(start.elapsed() >= std::time::Duration::from_millis(50) && start.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn object_names_are_case_sensitive_with_global_a_namespace_of_its_own() {
+        let ((a, a_main), (b, b_main, _)) = two_processes(alice());
+        let name = "otw-290-Names";
+        let (event, _) = call_with(&a, a_main, "CreateEventW", &[0, 1, 0, 0x100], name);
+        assert_ne!(event, 0);
+        for other in ["OTW-290-NAMES", "Global\\otw-290-Names"] {
+            assert_eq!(call_with(&b, b_main, "OpenEventW", &[0x1F_0003, 0, 0x100], other), (0, 2), "{other}");
+        }
+        // (The prefix itself in any case.)
+        assert_ne!(call_with(&b, b_main, "OpenEventW", &[0x1F_0003, 0, 0x100], &format!("LOCAL\\{name}")).0, 0);
+        let (global, error) = call_with(&b, b_main, "CreateEventW", &[0, 1, 0, 0x100], &format!("Global\\{name}"));
+        assert!(global != 0 && error == 0, "a new object in the global namespace");
+        assert_ne!(call_with(&a, a_main, "OpenEventW", &[0x1F_0003, 0, 0x100], &format!("global\\{name}")).0, 0);
+    }
+
+    #[test]
+    fn a_name_another_kind_of_object_has_gives_invalid_handle() {
+        let ((a, a_main), (b, b_main, _)) = two_processes(alice());
+        let name = "otw-290-kinds";
+        assert_ne!(call_with(&a, a_main, "CreateEventW", &[0, 1, 0, 0x100], name).0, 0);
+        assert_eq!(call_with(&b, b_main, "CreateMutexW", &[0, 0, 0x100], name), (0, 6));
+        assert_eq!(call_with(&b, b_main, "CreateSemaphoreW", &[0, 1, 1, 0x100], name), (0, 6));
+        assert_eq!(call_with(&b, b_main, "OpenMutexW", &[0x1F_0001, 0, 0x100], name), (0, 6));
+        assert_eq!(call_with(&b, b_main, "OpenSemaphoreW", &[0x1F_0003, 0, 0x100], name), (0, 6));
+        assert_eq!(call_with(&b, b_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "otw-290-nothing"), (0, 2));
+    }
+
+    #[test]
+    fn a_named_mutex_guards_a_single_instance_across_processes() {
+        // "Is the program already running?": the second instance's
+        // CreateMutex of the name says it exists, and does not own it.
+        let ((a, a_main), (b, b_main, _)) = two_processes(alice());
+        let name = "otw-290-single-instance";
+        let (first, error) = call_with(&a, a_main, "CreateMutexW", &[0, 1, 0x100], name);
+        assert!(first != 0 && error == 0);
+        let (second, error) = call_with(&b, b_main, "CreateMutexW", &[0, 1, 0x100], name);
+        assert!(second != 0 && error == ERROR_ALREADY_EXISTS);
+        assert_eq!(poll(&b, b_main, second), WAIT_TIMEOUT, "A owns it");
+        assert_eq!(call_with(&b, b_main, "ReleaseMutex", &[second], ""), (0, 288), "not B's to release");
+        assert_eq!(poll(&a, a_main, first), WAIT_OBJECT_0, "A takes it again (recursively)");
+        call_with(&a, a_main, "ReleaseMutex", &[first], "");
+        assert_eq!(poll(&b, b_main, second), WAIT_TIMEOUT, "A still holds it once");
+        call_with(&a, a_main, "ReleaseMutex", &[first], "");
+        assert_eq!(poll(&b, b_main, second), WAIT_OBJECT_0, "free: now B's");
+        assert_eq!(poll(&a, a_main, first), WAIT_TIMEOUT);
+        assert_eq!(call_with(&b, b_main, "ReleaseMutex", &[second], "").0, 1);
+        // It lives while a process has a handle to it; then the name is
+        // free, and the next instance is the first again.
+        let (third, _) = call_with(&b, b_main, "OpenMutexW", &[0x1F_0001, 0, 0x100], name);
+        assert_ne!(third, 0);
+        for (ctx, thread, handle) in [(&a, a_main, first), (&b, b_main, second)] {
+            call_with(ctx, thread, "CloseHandle", &[handle], "");
+        }
+        assert_eq!(call_with(&a, a_main, "CreateMutexW", &[0, 1, 0x100], name).1, ERROR_ALREADY_EXISTS, "B still has a handle");
+        call_with(&b, b_main, "CloseHandle", &[third], "");
+        crate::win32::kobj::with(|k| k.close_all(a.shared.borrow().pid));
+        assert_eq!(call_with(&b, b_main, "CreateMutexW", &[0, 1, 0x100], name).1, 0, "a new one");
+    }
+
+    #[test]
+    fn a_shared_mutex_its_owners_process_ends_holding_is_abandoned() {
+        let ((a, a_main), (b, _, _)) = two_processes(alice());
+        let name = "otw-290-abandoned-by-process";
+        let (ours, _) = call_with(&a, a_main, "CreateMutexW", &[0, 1, 0x100], name);
+        let (theirs, _) = call_with(&b, b_main_of(&b), "OpenMutexW", &[0x1F_0001, 0, 0x100], name);
+        assert!(ours != 0 && theirs != 0);
+        let a_pid = a.shared.borrow().pid;
+        // B's lone thread waits for good; A ends holding it.
+        let mut memory = alone_with(std::time::Duration::from_millis(50), move || {
+            crate::win32::kobj::with(|k| k.close_all(a_pid));
+        });
+        let outcome = wait(&b, &mut memory, Wait { handles: vec![theirs], ..Wait::default() }, INFINITE);
+        assert!(matches!(outcome, Outcome::Abandoned(0)), "WAIT_ABANDONED_0");
+        // The waiting thread owns it now, plainly.
+        assert_eq!(poll(&b, memory.current_thread(), theirs), WAIT_OBJECT_0);
+    }
+
+    fn b_main_of(ctx: &ApiContext) -> u32 {
+        ctx.shared.borrow().main_thread
+    }
+
+    #[test]
+    fn a_shared_mutex_its_owning_thread_ends_holding_is_abandoned_once() {
+        let ((a, a_main), (b, b_main, b_worker)) = two_processes(alice());
+        let name = "otw-290-abandoned-by-thread";
+        let (theirs, _) = call_with(&b, b_worker, "CreateMutexW", &[0, 1, 0x100], name);
+        let (ours, _) = call_with(&a, a_main, "OpenMutexW", &[0x1F_0001, 0, 0x100], name);
+        assert_eq!(poll(&a, a_main, ours), WAIT_TIMEOUT);
+        assert_eq!(poll(&b, b_main, theirs), WAIT_TIMEOUT, "the worker's, not any thread's of its process");
+        thread_exited(&b, b_worker, 0);
+        assert_eq!(poll(&a, a_main, ours), WAIT_ABANDONED);
+        call_with(&a, a_main, "ReleaseMutex", &[ours], "");
+        assert_eq!(poll(&b, b_main, theirs), WAIT_OBJECT_0, "told only once");
+    }
+
+    #[test]
+    fn a_mutex_its_owning_thread_ends_holding_is_abandoned_in_its_own_process_too() {
+        let (_, (b, b_main, b_worker)) = two_processes(alice());
+        let (mutex, _) = call_with(&b, b_worker, "CreateMutexW", &[0, 1, 0], "");
+        assert!(b.shared.borrow().sync.objects.contains_key(&mutex), "an unnamed mutex stays the process's own");
+        thread_exited(&b, b_worker, 0);
+        assert_eq!(poll(&b, b_main, mutex), WAIT_ABANDONED);
+        assert_eq!(poll(&b, b_main, mutex), WAIT_OBJECT_0);
+    }
+
+    #[test]
+    fn a_wait_on_all_with_an_abandoned_mutex_among_them_says_which() {
+        let ((a, a_main), (b, _, b_worker)) = two_processes(alice());
+        let (event, _) = call_with(&a, a_main, "CreateEventW", &[0, 1, 1, 0x100], "otw-290-all-event");
+        let (mutex, _) = call_with(&b, b_worker, "CreateMutexW", &[0, 1, 0x100], "otw-290-all-mutex");
+        let (theirs, _) = call_with(&a, a_main, "OpenMutexW", &[0x1F_0001, 0, 0x100], "otw-290-all-mutex");
+        assert!(event != 0 && mutex != 0 && theirs != 0);
+        thread_exited(&b, b_worker, 0);
+        let mut memory = Flat(vec![0; 0x400], a_main, 0);
+        for (i, h) in [event, theirs].iter().enumerate() {
+            memory.write_u32(0x300 + 8 * i as u32, *h).unwrap();
+        }
+        assert_eq!(dispatch(&a, &mut memory, "WaitForMultipleObjects", &[2, 0x300, 1, 0]).unwrap().value, WAIT_ABANDONED + 1);
+    }
+
+    #[test]
+    fn a_mutex_given_to_another_process_signals_there_when_released() {
+        // #291: DuplicateHandle of a mutex gave the other process an
+        // event nothing ever set (a sandbox broker's "alive" mutex).
+        let ((a, a_main), (b, b_main, _)) = two_processes(alice());
+        let b_pid = b.shared.borrow().pid;
+        let (mutex, _) = call_with(&a, a_main, "CreateMutexW", &[0, 1, 0], "");
+        let process = open_process(&a, b_pid);
+        let (theirs, _) = call_with(&a, a_main, "DuplicateHandle", &[u32::MAX, mutex, process, 0x200, 0, 0, 2], "");
+        assert_ne!(theirs, 0);
+        assert_eq!(object_kind(&a, mutex), Some(ObjectKind::Mutex));
+        assert_eq!(poll(&b, b_main, theirs), WAIT_TIMEOUT, "A owns it");
+        let releaser = a.shared.clone();
+        let mut memory = alone_with(std::time::Duration::from_millis(50), move || {
+            let a = ApiContext { shared: releaser.clone(), ..ApiContext::default() };
+            call_with(&a, a_main, "ReleaseMutex", &[mutex], "");
+        });
+        let start = std::time::Instant::now();
+        let outcome = wait(&b, &mut memory, Wait { handles: vec![theirs], ..Wait::default() }, INFINITE);
+        assert!(matches!(outcome, Outcome::Signaled(0)));
+        assert!(start.elapsed() >= std::time::Duration::from_millis(50), "it succeeded at once, owned by A");
+        assert_eq!(poll(&a, a_main, mutex), WAIT_TIMEOUT, "B's now");
+    }
+
+    #[test]
+    fn a_mutex_given_to_another_process_is_abandoned_there_when_its_owner_ends() {
+        let ((a, a_main), (b, _, _)) = two_processes(alice());
+        let (a_pid, b_pid) = (a.shared.borrow().pid, b.shared.borrow().pid);
+        let (alive, _) = call_with(&a, a_main, "CreateMutexW", &[0, 1, 0], "");
+        let process = open_process(&a, b_pid);
+        let (theirs, _) = call_with(&a, a_main, "DuplicateHandle", &[u32::MAX, alive, process, 0x200, 0, 0, 2], "");
+        assert_ne!(theirs, 0);
+        let mut memory = alone_with(std::time::Duration::from_millis(50), move || {
+            crate::win32::kobj::with(|k| k.close_all(a_pid));
+        });
+        let outcome = wait(&b, &mut memory, Wait { handles: vec![theirs], ..Wait::default() }, INFINITE);
+        assert!(matches!(outcome, Outcome::Abandoned(0)));
+    }
+
+    #[test]
+    fn a_semaphore_given_to_another_process_counts_the_same_in_both() {
+        // #291: DuplicateHandle of a semaphore failed ("not shareable").
+        let ((a, a_main), (b, b_main, _)) = two_processes(alice());
+        let b_pid = b.shared.borrow().pid;
+        let (semaphore, _) = call_with(&a, a_main, "CreateSemaphoreW", &[0, 0, 2, 0], "");
+        let process = open_process(&a, b_pid);
+        let (theirs, error) = call_with(&a, a_main, "DuplicateHandle", &[u32::MAX, semaphore, process, 0x200, 0, 0, 2], "");
+        assert!(theirs != 0 && error == 0);
+        let mut memory = Flat(vec![0; 0x400], b_main, 0);
+        assert_eq!(dispatch(&b, &mut memory, "ReleaseSemaphore", &[theirs, 2, 0x300]).unwrap().value, 1);
+        assert_eq!(memory.read_u32(0x300), Some(0), "its count before");
+        assert_eq!(call_with(&b, b_main, "ReleaseSemaphore", &[theirs, 1, 0], ""), (0, 298), "past its maximum");
+        assert_eq!(poll(&a, a_main, semaphore), WAIT_OBJECT_0);
+        assert_eq!(poll(&b, b_main, theirs), WAIT_OBJECT_0);
+        assert_eq!(poll(&a, a_main, semaphore), WAIT_TIMEOUT, "both counts taken, one in each process");
+    }
+
+    #[test]
+    fn unnamed_objects_stay_the_processs_own() {
+        // Waits on them take no lock but the process's (VLC waits on its
+        // own thousands of times a second).
+        let ctx = ApiContext::default();
+        let mut memory = Flat(vec![0; 0x400], 1, 0);
+        for (name, args) in [("CreateEventW", vec![0, 0, 0, 0]), ("CreateMutexW", vec![0, 0, 0]), ("CreateSemaphoreW", vec![0, 0, 1, 0])] {
+            let handle = dispatch(&ctx, &mut memory, name, &args).unwrap().value;
+            assert!(ctx.shared.borrow().sync.objects.contains_key(&handle) && !ctx.shared.borrow().sync.shared.contains_key(&handle), "{name}");
+        }
     }
 }

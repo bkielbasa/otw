@@ -47,9 +47,17 @@ pub enum Object {
     File { file: Arc<std::fs::File>, path: Vec<u8> },
     /// A job object: processes grouped to be watched and ended together.
     Job { job: u64 },
-    /// An event a process gave another a handle to (DuplicateHandle): its
-    /// state lives here, for both.
+    /// An event processes share: named (CreateEvent with a name, any
+    /// process opening the name), or one a process gave another a handle
+    /// to (DuplicateHandle). Its state lives here, for all of them.
     Event { manual: bool, signaled: bool },
+    /// A mutex processes share, as an event: owned by a thread (ids are
+    /// system-wide) of process `owner_pid`, `count` times; `abandoned` from
+    /// when its owner ended holding it until a wait takes it
+    /// (WAIT_ABANDONED).
+    Mutex { owner: u32, owner_pid: u32, count: u32, abandoned: bool },
+    /// A semaphore processes share, as an event.
+    Semaphore { count: u32, max: u32 },
     /// An access token of its own (CreateRestrictedToken, DuplicateToken,
     /// OpenThreadToken): any process with a handle sees the same token.
     Token { token: Box<crate::win32::security::Token> },
@@ -68,6 +76,8 @@ impl std::fmt::Debug for Object {
             Object::File { path, .. } => write!(f, "File({})", String::from_utf8_lossy(path)),
             Object::Job { job } => write!(f, "Job({job})"),
             Object::Event { manual, signaled } => write!(f, "Event(manual {manual}, signaled {signaled})"),
+            Object::Mutex { owner, owner_pid, count, abandoned } => write!(f, "Mutex(owner {owner} of {owner_pid}, count {count}, abandoned {abandoned})"),
+            Object::Semaphore { count, max } => write!(f, "Semaphore({count} of {max})"),
             Object::Token { token } => write!(f, "Token({})", token.user.name),
             Object::ProcessToken { pid } => write!(f, "ProcessToken({pid})"),
         }
@@ -183,7 +193,8 @@ pub struct Kernel {
     next_handle: u32,
     pub pipes: HashMap<u64, Pipe>,
     pub processes: HashMap<u32, Process>,
-    /// Named sections, by lower-case name.
+    /// Named objects (sections, jobs, events, mutexes, semaphores: one
+    /// namespace), by [`object_name`].
     names: HashMap<String, u64>,
     pub jobs: HashMap<u64, Job>,
     /// Threads to wake once the lock is let go: (process, park key).
@@ -337,11 +348,23 @@ impl Kernel {
             }
         }
         if !self.handles.values().any(|&other| other == id) {
-            if let Some(Object::Job { job }) = self.objects.remove(&id) {
-                // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE ends its processes.
-                if let Some(job) = self.jobs.remove(&job) {
-                    crate::win32::sandbox::job::closed(self, job);
+            match self.objects.get(&id) {
+                Some(&Object::Job { job }) => {
+                    self.objects.remove(&id);
+                    // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE ends its processes.
+                    if let Some(job) = self.jobs.remove(&job) {
+                        crate::win32::sandbox::job::closed(self, job);
+                    }
                 }
+                // An event, mutex or semaphore lives while a process has a
+                // handle to it; then its name is free again (the next
+                // CreateMutex of a single-instance guard's name makes a
+                // new one, without ERROR_ALREADY_EXISTS).
+                Some(Object::Event { .. } | Object::Mutex { .. } | Object::Semaphore { .. }) => {
+                    self.objects.remove(&id);
+                    self.names.retain(|_, named| *named != id);
+                }
+                _ => {}
             }
         }
         true
@@ -395,8 +418,9 @@ impl Kernel {
     }
 
     /// Close every handle of a process that ended (its file locks go
-    /// too).
+    /// too; the mutexes its threads held are abandoned first).
     pub fn close_all(&mut self, pid: u32) {
+        self.abandon(|_, owner_pid| owner_pid == pid);
         let handles: Vec<u32> = self.handles.keys().filter(|(p, _)| *p == pid).map(|&(_, h)| h).collect();
         for handle in handles {
             self.close(pid, handle);
@@ -758,21 +782,109 @@ impl Kernel {
         }
     }
 
-    /// Share `pid`'s event `handle` (its own handle, kept by number) with
-    /// other processes: its state moves here.
-    pub fn share_event(&mut self, pid: u32, handle: u32, manual: bool, signaled: bool) {
+    /// Share `pid`'s event, mutex or semaphore `handle` (its own handle,
+    /// kept by number) with other processes: its state (`object`) moves
+    /// here.
+    pub fn share(&mut self, pid: u32, handle: u32, object: Object) {
         if self.handles.contains_key(&(pid, handle)) {
             return;
         }
         self.next_object += 1;
         let id = self.next_object;
-        self.objects.insert(id, Object::Event { manual, signaled });
+        self.objects.insert(id, object);
         self.handles.insert((pid, handle), id);
+    }
+
+    /// Share `pid`'s event `handle` with other processes ([`Kernel::share`]).
+    pub fn share_event(&mut self, pid: u32, handle: u32, manual: bool, signaled: bool) {
+        self.share(pid, handle, Object::Event { manual, signaled });
     }
 
     /// Whether `pid`'s handle is to a shared event.
     pub fn is_event(&self, pid: u32, handle: u32) -> bool {
         matches!(self.get(pid, handle), Some(Object::Event { .. }))
+    }
+
+    /// What kind of shared synchronisation object `pid`'s handle is to,
+    /// if it is one.
+    pub fn sync_kind(&self, pid: u32, handle: u32) -> Option<crate::win32::sync::ObjectKind> {
+        use crate::win32::sync::ObjectKind;
+        match self.get(pid, handle)? {
+            Object::Event { .. } => Some(ObjectKind::Event),
+            Object::Mutex { .. } => Some(ObjectKind::Mutex),
+            Object::Semaphore { .. } => Some(ObjectKind::Semaphore),
+            _ => None,
+        }
+    }
+
+    /// CreateEvent, CreateMutex or CreateSemaphore with a name (as
+    /// [`object_name`] gives it) in process `pid`: a handle to the object
+    /// of that name, made as `object` if there is none, with whether it
+    /// was there already (ERROR_ALREADY_EXISTS; a mutex that was is not
+    /// taken, whatever the call asked). A name another kind of object
+    /// has: Err(ERROR_INVALID_HANDLE), as on Windows.
+    pub fn create_sync(&mut self, pid: u32, name: &str, object: Object) -> Result<(u32, bool), u32> {
+        if let Some(&id) = self.names.get(name) {
+            match self.objects.get(&id) {
+                Some(there) if std::mem::discriminant(there) == std::mem::discriminant(&object) => {
+                    let handle = self.new_handle();
+                    self.handles.insert((pid, handle), id);
+                    return Ok((handle, true));
+                }
+                Some(_) => return Err(ERROR_INVALID_HANDLE),
+                None => {
+                    self.names.remove(name);
+                }
+            }
+        }
+        let handle = self.create(pid, object);
+        self.name(pid, handle, name);
+        Ok((handle, false))
+    }
+
+    /// OpenEvent, OpenMutex or OpenSemaphore: a handle in `pid` to the
+    /// object named `name` ([`object_name`]), if it is of `kind`. Else the
+    /// error: ERROR_FILE_NOT_FOUND (no such name) or ERROR_INVALID_HANDLE
+    /// (another kind of object has it).
+    pub fn open_sync(&mut self, pid: u32, name: &str, kind: crate::win32::sync::ObjectKind) -> Result<u32, u32> {
+        let Some(handle) = self.named(pid, name) else {
+            return Err(ERROR_FILE_NOT_FOUND);
+        };
+        if self.sync_kind(pid, handle) != Some(kind) {
+            self.close(pid, handle);
+            return Err(ERROR_INVALID_HANDLE);
+        }
+        Ok(handle)
+    }
+
+    /// Whether `pid`'s shared synchronisation object `handle` is
+    /// signalled for `thread` (a mutex: free, or that thread's).
+    pub fn sync_signaled(&self, pid: u32, handle: u32, thread: u32) -> Option<bool> {
+        Some(match self.get(pid, handle)? {
+            Object::Event { signaled, .. } => *signaled,
+            Object::Mutex { owner, .. } => *owner == 0 || *owner == thread,
+            Object::Semaphore { count, .. } => *count > 0,
+            _ => return None,
+        })
+    }
+
+    /// A wait of `thread` of process `pid` that `handle` (signalled)
+    /// ended takes it: an auto-reset event is reset, a mutex owned, a
+    /// semaphore's count taken. Whether it was a mutex its owner had
+    /// abandoned (WAIT_ABANDONED).
+    pub fn sync_take(&mut self, pid: u32, handle: u32, thread: u32) -> bool {
+        match self.get_mut(pid, handle) {
+            Some(Object::Event { manual: false, signaled }) => *signaled = false,
+            Some(Object::Mutex { owner, owner_pid, count, abandoned }) => {
+                *owner = thread;
+                *owner_pid = pid;
+                *count += 1;
+                return std::mem::replace(abandoned, false);
+            }
+            Some(Object::Semaphore { count, .. }) => *count = count.saturating_sub(1),
+            _ => {}
+        }
+        false
     }
 
     /// Whether `pid`'s shared event is signalled; `take` resets an
@@ -791,6 +903,13 @@ impl Kernel {
         }
     }
 
+    /// Wake the threads of every process that wait on a handle to object
+    /// `id` (once the lock is let go).
+    fn wake_waiters(&mut self, id: u64) {
+        let waiters: Vec<(u32, u64)> = self.handles.iter().filter(|(_, &o)| o == id).map(|(&(p, h), _)| (p, KEY_HANDLE | h as u64)).collect();
+        self.woken.extend(waiters);
+    }
+
     /// SetEvent (`Some(true)`), ResetEvent (`Some(false)`) or PulseEvent
     /// (`None`: set, its waiters woken, then reset by them or here) on
     /// `pid`'s shared event; the threads of every process with a handle
@@ -804,10 +923,92 @@ impl Kernel {
         };
         *signaled = state.unwrap_or(true);
         if *signaled || state.is_none() {
-            let waiters: Vec<(u32, u64)> = self.handles.iter().filter(|(_, &o)| o == id).map(|(&(p, h), _)| (p, KEY_HANDLE | h as u64)).collect();
-            self.woken.extend(waiters);
+            self.wake_waiters(id);
         }
         true
+    }
+
+    /// ReleaseMutex by `thread` on `pid`'s shared mutex: `Some(false)` if
+    /// the thread does not own it (ERROR_NOT_OWNER). Its last release
+    /// frees it and wakes the waiters of every process. None: not a
+    /// shared mutex.
+    pub fn release_mutex(&mut self, pid: u32, handle: u32, thread: u32) -> Option<bool> {
+        let id = *self.handles.get(&(pid, handle))?;
+        let Some(Object::Mutex { owner, owner_pid, count, .. }) = self.objects.get_mut(&id) else {
+            return None;
+        };
+        if *owner != thread || *count == 0 {
+            return Some(false);
+        }
+        *count -= 1;
+        if *count == 0 {
+            *owner = 0;
+            *owner_pid = 0;
+            self.wake_waiters(id);
+        }
+        Some(true)
+    }
+
+    /// ReleaseSemaphore on `pid`'s shared semaphore: its count before, or
+    /// Err past its maximum (ERROR_TOO_MANY_POSTS; nothing changes). None:
+    /// not a shared semaphore.
+    pub fn release_semaphore(&mut self, pid: u32, handle: u32, release: u32) -> Option<Result<u32, ()>> {
+        let id = *self.handles.get(&(pid, handle))?;
+        let Some(Object::Semaphore { count, max }) = self.objects.get_mut(&id) else {
+            return None;
+        };
+        let previous = *count;
+        if previous.checked_add(release).is_none_or(|after| after > *max) {
+            return Some(Err(()));
+        }
+        *count += release;
+        if release > 0 {
+            self.wake_waiters(id);
+        }
+        Some(Ok(previous))
+    }
+
+    /// The shared mutexes held by threads that ended (`ended(owner,
+    /// owner_pid)`) are abandoned: free, and the next wait to take one is
+    /// told so (WAIT_ABANDONED). Their waiters, in every process, are
+    /// woken.
+    pub fn abandon(&mut self, ended: impl Fn(u32, u32) -> bool) {
+        let mut freed = Vec::new();
+        for (&id, object) in self.objects.iter_mut() {
+            if let Object::Mutex { owner, owner_pid, count, abandoned } = object {
+                if *owner != 0 && ended(*owner, *owner_pid) {
+                    *owner = 0;
+                    *owner_pid = 0;
+                    *count = 0;
+                    *abandoned = true;
+                    freed.push(id);
+                }
+            }
+        }
+        for id in freed {
+            self.wake_waiters(id);
+        }
+    }
+}
+
+/// ERROR_FILE_NOT_FOUND: no object of that name.
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+/// ERROR_INVALID_HANDLE: the name is another kind of object's.
+const ERROR_INVALID_HANDLE: u32 = 6;
+
+/// The key of a named object (CreateEvent, CreateMutex, CreateSemaphore,
+/// CreateFileMapping, CreateJobObject: one namespace for all of them):
+/// the session's namespace for a name with no prefix or with `Local\`,
+/// the system's for `Global\` (the prefixes in any case). The name itself
+/// is compared case-sensitively, as on Windows.
+pub fn object_name(name: &str) -> String {
+    let prefix = |p: &str| name.get(..p.len()).is_some_and(|start| start.eq_ignore_ascii_case(p));
+    if prefix("Global\\") {
+        format!("Global\\{}", &name[7..])
+    } else if prefix("Local\\") {
+        name[6..].to_string()
+    } else {
+        name.to_string()
     }
 }
 
@@ -1163,6 +1364,53 @@ mod tests {
         k.set_event(1, 0x300, Some(false));
         assert_eq!(k.event_signaled(1, 0x300, false), Some(false));
         assert!(!k.set_event(1, 0x999, Some(true)));
+    }
+
+    #[test]
+    fn object_names_take_the_namespace_from_their_prefix() {
+        assert_eq!(object_name("Local\\Foo"), "Foo");
+        assert_eq!(object_name("local\\Foo"), "Foo");
+        assert_eq!(object_name("Foo"), "Foo");
+        assert_eq!(object_name("GLOBAL\\Foo"), "Global\\Foo");
+        assert_ne!(object_name("Foo"), object_name("foo"));
+        assert_ne!(object_name("Global\\Foo"), object_name("Foo"));
+        assert_eq!(object_name("Glob"), "Glob");
+    }
+
+    #[test]
+    fn a_shared_semaphore_counts_for_every_process_and_wakes_them_all() {
+        use crate::win32::sync::ObjectKind;
+        let mut k = Kernel::default();
+        let (parent, child) = (1, k.new_pid(1, false));
+        let (ours, existed) = k.create_sync(parent, "otw-kobj-semaphore", Object::Semaphore { count: 0, max: 3 }).unwrap();
+        assert!(!existed);
+        let theirs = k.open_sync(child, "otw-kobj-semaphore", ObjectKind::Semaphore).unwrap();
+        assert_eq!(k.open_sync(child, "otw-kobj-semaphore", ObjectKind::Event), Err(6));
+        assert_eq!(k.release_semaphore(child, theirs, 2), Some(Ok(0)));
+        let woken = k.take_woken();
+        assert!(woken.contains(&(parent, KEY_HANDLE | ours as u64)) && woken.contains(&(child, KEY_HANDLE | theirs as u64)));
+        assert_eq!(k.release_semaphore(parent, ours, 2), Some(Err(())));
+        assert_eq!(k.sync_signaled(parent, ours, 1), Some(true));
+        assert!(!k.sync_take(parent, ours, 1));
+        assert!(!k.sync_take(child, theirs, 2));
+        assert_eq!(k.sync_signaled(child, theirs, 2), Some(false));
+    }
+
+    #[test]
+    fn a_shared_mutex_and_its_name_go_with_the_last_handle() {
+        let mut k = Kernel::default();
+        let (parent, child) = (1, k.new_pid(1, false));
+        let mutex = Object::Mutex { owner: 0, owner_pid: 0, count: 0, abandoned: false };
+        let (ours, _) = k.create_sync(parent, "otw-kobj-mutex", mutex.clone()).unwrap();
+        let (theirs, existed) = k.create_sync(child, "otw-kobj-mutex", mutex.clone()).unwrap();
+        assert!(existed);
+        assert!(!k.sync_take(child, theirs, 0x1004));
+        assert_eq!(k.release_mutex(parent, ours, 0x1008), Some(false), "not its owner");
+        k.close_all(child);
+        assert!(k.sync_take(parent, ours, 0x1008), "abandoned when its owner's process ended");
+        assert_eq!(k.release_mutex(parent, ours, 0x1008), Some(true));
+        k.close(parent, ours);
+        assert_eq!(k.create_sync(parent, "otw-kobj-mutex", mutex), Ok((ours + 8, false)), "a new one");
     }
 
     #[test]

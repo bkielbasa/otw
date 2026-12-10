@@ -399,6 +399,8 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
         Some(Object::File { .. }) => Some("File"),
         Some(Object::Job { .. }) => Some("Job"),
         Some(Object::Event { .. }) => Some("Event"),
+        Some(Object::Mutex { .. }) => Some("Mutant"),
+        Some(Object::Semaphore { .. }) => Some("Semaphore"),
         Some(Object::Token { .. } | Object::ProcessToken { .. }) => Some("Token"),
         None => None,
     });
@@ -771,9 +773,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 } else {
                     String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(5)))
                 };
-                text.to_ascii_lowercase()
+                kobj::object_name(&text)
             });
             if let Some(existing) = section_name.as_deref().and_then(|n| kobj::with(|k| k.named(me, n))) {
+                // (A name an event, mutex or job has: no section.)
+                let section = kobj::with(|k| {
+                    let section = matches!(k.get(me, existing), Some(Object::Section { .. } | Object::ReservedSection { .. }));
+                    if !section {
+                        k.close(me, existing);
+                    }
+                    section
+                });
+                if !section {
+                    return fail(ERROR_INVALID_HANDLE, 0);
+                }
                 set_error(ctx, ERROR_ALREADY_EXISTS);
                 return ok(existing as u64);
             }
@@ -805,7 +818,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "OpenFileMappingW" => {
             // (access, inherit, name)
-            let section_name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(2))).to_ascii_lowercase();
+            let section_name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(2)));
+            let section_name = kobj::object_name(&section_name);
             match kobj::with(|k| k.named(me, &section_name)) {
                 Some(handle) => ok(handle as u64),
                 None => None,
@@ -898,7 +912,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "SetHandleInformation" => {
-            // (handle, mask, flags): HANDLE_FLAG_INHERIT is 1.
+            // (handle, mask, flags): HANDLE_FLAG_INHERIT is 1. (An event,
+            // mutex or semaphore made inheritable is shared from now on.)
+            if p(1) & p(2) & 1 != 0 {
+                sync::share(ctx, p(0));
+            }
             if !ours(p(0)) {
                 return None;
             }
@@ -955,30 +973,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 return ok(1);
             }
-            if source == me && sync::share_event(ctx, p(1)) {
-                // An event of this process: both share its state from now on.
-                let new = kobj::with(|k| k.duplicate(me, p(1), target, None));
+            if source == me && sync::share(ctx, p(1)) {
+                // An event, mutex or semaphore of this process: its state
+                // moves to the kernel objects, and both processes share it
+                // from now on (a sandbox broker's "alive" mutex ends the
+                // target's wait on it once the broker ends: abandoned).
+                let kind = sync::object_kind(ctx, p(1));
+                let new = kobj::with(|k| {
+                    let new = k.duplicate(me, p(1), target, None);
+                    if let Some(new) = new.filter(|_| p(5) != 0) {
+                        k.set_inheritable(target, new, true);
+                    }
+                    if close_source {
+                        k.close(me, p(1));
+                    }
+                    new
+                });
                 if trace(ctx) {
-                    eprintln!("[ipc {me}] DuplicateHandle event {:#x} into {target} = {new:x?}", p(1));
+                    eprintln!("[ipc {me}] DuplicateHandle {kind:?} {:#x} into {target} = {new:x?}", p(1));
                 }
                 if p(3) != 0 {
                     let _ = memory.write_ptr(p(3), new.unwrap_or(0) as u64);
                 }
                 return ok(u64::from(new.is_some()));
-            }
-            let mutex = source == me && matches!(ctx.shared.borrow().sync.objects.get(&p(1)), Some(sync::Object::Mutex { .. }));
-            if mutex {
-                // A mutex of this process another waits on to learn whether
-                // this one is alive (a sandbox's broker's): to the other an
-                // object that is never signalled while this process runs.
-                let new = kobj::with(|k| {
-                    let handle = k.create(target, Object::Event { manual: true, signaled: false });
-                    Some(handle)
-                });
-                if p(3) != 0 {
-                    let _ = memory.write_ptr(p(3), new.unwrap_or(0) as u64);
-                }
-                return ok(1);
             }
             if source == me {
                 // A file of this process: the other gets the same open file.
