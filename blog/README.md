@@ -20,6 +20,7 @@ the templates in `_layouts/` and `_includes/`.
 - [The alpha byte GDI never meant to keep: raster operations on all 32 bits, and a bitmap that keeps what it was given](2026-12-09-the-alpha-byte-gdi-never-meant-to-keep.md) (#264, #265)
 - [The shape a window takes over: AlphaBlend's premultiplied arithmetic, a region's one way to be written, and SetWindowRgn](2026-12-09-the-shape-a-window-hands-over.md) (#257, #258, #259)
 - [Process 1 is every test: a script one test gave back, and another took up](2026-12-09-process-one-is-every-test.md) (#272)
+- [Looking without the lock: what the desktop asked VLC 550 times a second, and how little of it needed the lock](2026-12-09-looking-without-the-lock.md) (#270)
 - [The wake-up that was not lost: Firefox's GPU process, an idle main thread, and a compositor waiting on its render thread](2026-12-09-the-wake-up-that-was-not-lost.md) (#255, #233)
 - [Microsoft's qsort, comparison by comparison, and the leaf rule: an exception in strlen that never reached __except](2026-12-09-qsort-in-place-and-leaves-that-unwind.md) (#261, #262)
 - [A callback without the lock: bsearch as machine code that calls the program, with unwind data of its own](2026-12-09-a-callback-without-the-lock.md) (#256)
