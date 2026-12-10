@@ -78,6 +78,7 @@ pub mod emf;
 pub mod emfdc;
 pub mod ttfont;
 pub mod gfx;
+pub mod gradient;
 pub mod icon;
 pub mod jpeg;
 pub mod png;

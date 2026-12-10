@@ -42,6 +42,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ReadDirectoryChangesW" | "BeginBufferedAnimation" => 8,
         "CompareStringEx" | "LCMapStringEx" | "DrawThemeTextEx" => 9,
         "AlphaBlend" | "TransparentBlt" => 11,
+        "GradientFill" => 6,
         "ReportEventW" | "ReportEventA" => 9,
         "DeregisterEventSource" => 1,
         // Layered windows (Qt 5 will not start without them: VLC).
@@ -617,6 +618,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "AlphaBlend" => ok(call(ctx, memory, "GDI32.dll", "GdiAlphaBlend", &args[..11])),
         // MSIMG32's TransparentBlt is GDI32's GdiTransparentBlt.
         "TransparentBlt" => ok(call(ctx, memory, "GDI32.dll", "GdiTransparentBlt", &args[..11])),
+        // MSIMG32's GradientFill is GDI32's GdiGradientFill.
+        "GradientFill" => ok(call(ctx, memory, "GDI32.dll", "GdiGradientFill", &args[..6])),
         // ── ADVAPI32 / crypto: no providers ──
         "RegGetValueW" => {
             // RegGetValue(key, subkey, value, flags, &type, data, &size)
