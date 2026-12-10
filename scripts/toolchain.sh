@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Shared host-toolchain helpers for macOS (Darwin) and Linux:
+# Shared host-toolchain helpers for macOS (Darwin), Linux and Git Bash on
+# Windows:
 #   ensure_llvm_mingw   locates or downloads mstorsjo/llvm-mingw into
 #                       $OTW_TOOLCHAIN_DIR and exports MINGW and PATH.
 #   ensure_cmake_ninja  locates or downloads portable CMake and Ninja into
@@ -50,6 +51,13 @@ llvm_mingw_asset_suffix() {
     Linux:x86_64)
       printf '%s\n' "ucrt-ubuntu-22.04-x86_64.tar.xz"
       ;;
+    MINGW*:aarch64 | MSYS*:aarch64 | CYGWIN*:aarch64 | MINGW*:arm64 | MSYS*:arm64)
+      # Git Bash on Windows: llvm-mingw's Windows builds come as zips.
+      printf '%s\n' "ucrt-aarch64.zip"
+      ;;
+    MINGW*:* | MSYS*:* | CYGWIN*:*)
+      printf '%s\n' "ucrt-x86_64.zip"
+      ;;
     *)
       echo "unsupported host $os/$arch for llvm-mingw auto-fetch" >&2
       return 2
@@ -79,7 +87,14 @@ ensure_llvm_mingw() {
     fi
     mkdir -p "$OTW_TOOLCHAIN_DIR"
     echo "==> fetching $url" >&2
-    curl -fL "$url" | tar -xJ -C "$OTW_TOOLCHAIN_DIR"
+    if [[ "$url" == *.zip ]]; then
+      local zip="$OTW_TOOLCHAIN_DIR/llvm-mingw.zip"
+      curl -fL -o "$zip" "$url"
+      unzip -q -o "$zip" -d "$OTW_TOOLCHAIN_DIR"
+      rm -f "$zip"
+    else
+      curl -fL "$url" | tar -xJ -C "$OTW_TOOLCHAIN_DIR"
+    fi
     MINGW="$(find_llvm_mingw)"
   fi
   if [[ -z "$MINGW" || ! -d "$MINGW/bin" ]]; then
