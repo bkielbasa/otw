@@ -28,6 +28,7 @@ pub mod api;
 pub mod attrib;
 pub mod borders;
 pub mod clip;
+pub mod compress;
 pub mod context;
 pub mod eval;
 pub mod fixed;
@@ -78,6 +79,10 @@ mod tests_multisample;
 mod tests_packing;
 #[cfg(test)]
 mod tests_unpack;
+#[cfg(test)]
+mod tests_depth_pixels;
+#[cfg(test)]
+mod tests_compressed;
 #[cfg(test)]
 mod tests_select;
 #[cfg(test)]

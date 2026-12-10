@@ -12,6 +12,16 @@ use crate::platform::prelude::*;
 use super::context::*;
 use crate::win32::raster;
 
+/// glCopyPixels' types (its GL_DEPTH_STENCIL is GL 3.0's format of that
+/// name).
+pub const GL_COLOR: u32 = 0x1800;
+pub const GL_DEPTH: u32 = 0x1801;
+pub const GL_STENCIL: u32 = 0x1802;
+
+/// A pixel rectangle's depth (after the transfer) and stencil index
+/// (before it), each there or not.
+type DepthStencil = (Option<f32>, Option<i64>);
+
 /// A glBitmap: its size, the origin and advance, and its bits (rows
 /// bottom first, `(width + 7) / 8` bytes each, the most significant bit
 /// leftmost).
@@ -46,6 +56,8 @@ pub const GL_MAP_COLOR: u32 = 0x0D10;
 pub const GL_MAP_STENCIL: u32 = 0x0D11;
 pub const GL_INDEX_SHIFT: u32 = 0x0D12;
 pub const GL_INDEX_OFFSET: u32 = 0x0D13;
+pub const GL_DEPTH_SCALE: u32 = 0x0D1E;
+pub const GL_DEPTH_BIAS: u32 = 0x0D1F;
 pub const GL_COLOR_INDEX: u32 = 0x1900;
 pub const GL_STENCIL_INDEX: u32 = 0x1901;
 
@@ -59,6 +71,11 @@ pub struct PixelMaps {
     pub map_stencil: bool,
     pub index_shift: i32,
     pub index_offset: i32,
+    /// GL_DEPTH_SCALE and GL_DEPTH_BIAS: what depth components are
+    /// multiplied by and then given (section 3.6.5, "Arithmetic on
+    /// Components").
+    pub depth_scale: f32,
+    pub depth_bias: f32,
     /// The ten maps from GL_PIXEL_MAP_I_TO_I, each one entry at least
     /// (colour maps' entries clamped to [0, 1]).
     pub maps: [Vec<f32>; 10],
@@ -66,7 +83,7 @@ pub struct PixelMaps {
 
 impl Default for PixelMaps {
     fn default() -> Self {
-        PixelMaps { map_color: false, map_stencil: false, index_shift: 0, index_offset: 0, maps: core::array::from_fn(|_| vec![0.0]) }
+        PixelMaps { map_color: false, map_stencil: false, index_shift: 0, index_offset: 0, depth_scale: 1.0, depth_bias: 0.0, maps: core::array::from_fn(|_| vec![0.0]) }
     }
 }
 
@@ -126,6 +143,17 @@ impl PixelMaps {
             self.indexed(GL_PIXEL_MAP_S_TO_S, i).round() as i64
         } else {
             i
+        }
+    }
+
+    /// A depth component through the pixel transfer: scaled, biased
+    /// and clamped to [0, 1] (section 3.6.5's final conversion; NaN as 0).
+    pub fn depth(&self, d: f32) -> f32 {
+        let v = d * self.depth_scale + self.depth_bias;
+        if v.is_nan() {
+            0.0
+        } else {
+            v.clamp(0.0, 1.0)
         }
     }
 
@@ -232,6 +260,8 @@ impl Context {
             GL_MAP_STENCIL => m.map_stencil = value != 0.0,
             GL_INDEX_SHIFT => m.index_shift = value as i32,
             GL_INDEX_OFFSET => m.index_offset = value as i32,
+            GL_DEPTH_SCALE => m.depth_scale = value,
+            GL_DEPTH_BIAS => m.depth_bias = value,
             _ => return false,
         }
         true
@@ -249,37 +279,85 @@ impl Context {
             let colors: Vec<[f32; 4]> = indices.iter().map(|&i| self.pixel_maps.index_to_rgba(i)).collect();
             return self.put_zoomed(x, y, width, height, &colors);
         }
-        self.ensure_stencil();
+        // Section 4.3.1: no stencil buffer, GL_INVALID_OPERATION.
+        if !self.has_stencil {
+            return self.set_error(GL_INVALID_OPERATION);
+        }
+        let values: Vec<Option<DepthStencil>> = indices.iter().map(|&i| Some((None, Some(i)))).collect();
+        self.for_each_sample(|c| c.write_depth_stencil(x, y, width, height, &values));
+    }
+
+    /// glDrawPixels of GL_DEPTH_COMPONENT (`stencil` None) or
+    /// GL_DEPTH_STENCIL: `depths` (and the stencil indices) bottom row
+    /// first, each depth through GL_DEPTH_SCALE and GL_DEPTH_BIAS.
+    ///
+    /// The two are not alike (OpenGL 3.0 sections 3.7.5 and 4.3.1). Depth
+    /// alone makes fragments: the raster colour with the given depth,
+    /// through every per-fragment operation, the depth test among them,
+    /// so the depth buffer changes only with the test on. Depth with
+    /// stencil makes no fragments: like GL_STENCIL_INDEX, each pair is
+    /// written where it falls (the scissor and the pixel ownership
+    /// apply, nothing else), the stencil through the stencil write mask
+    /// and the depth under glDepthMask whether or not the test is on.
+    pub fn draw_depth(&mut self, width: u32, height: u32, depths: &[f32], stencil: Option<&[i64]>) {
+        if stencil.is_some() && !self.has_stencil {
+            return self.set_error(GL_INVALID_OPERATION);
+        }
+        if self.picking() {
+            return self.pixel_feedback(super::select::GL_DRAW_PIXEL_TOKEN);
+        }
+        let Some(([x, y, _], _)) = self.raster_pos else { return };
+        let depths: Vec<f32> = depths.iter().map(|&d| self.pixel_maps.depth(d)).collect();
+        let Some(stencil) = stencil else {
+            let cells: Vec<(i32, i32, f32)> = self.zoomed_cells(x, y, width, height).into_iter().filter_map(|(px, py, at)| Some((px, py, *depths.get(at)?))).collect();
+            return self.raster_fragments(&cells);
+        };
+        let values: Vec<Option<DepthStencil>> = depths.iter().zip(stencil).map(|(&d, &s)| Some((Some(d), Some(s)))).collect();
+        self.for_each_sample(|c| c.write_depth_stencil(x, y, width, height, &values));
+    }
+
+    /// Fragments at window pixels (x, y from the bottom) with their own
+    /// depth, in the raster colour and texture coordinates
+    /// (`pixel_fragments`).
+    fn raster_fragments(&mut self, cells: &[(i32, i32, f32)]) {
+        let Some((_, color)) = self.raster_pos else { return };
+        let texcoord = self.raster_extra.0;
+        self.pixel_fragments(cells, color, texcoord);
+    }
+
+    /// Write depth and stencil pairs (`width` x `height`, bottom row
+    /// first; None leaves a pixel as it is) with the lower left at
+    /// window (x, y), under glPixelZoom, into the buffers there are now
+    /// (one sample's, `for_each_sample`): within the framebuffer and the
+    /// scissor, each stencil index through the index shift and offset
+    /// and S_TO_S and then the front stencil write mask, each depth (as
+    /// it is) unless glDepthMask(GL_FALSE).
+    fn write_depth_stencil(&mut self, x: f32, y: f32, width: u32, height: u32, values: &[Option<DepthStencil>]) {
+        let rect = self.clip_rect();
         let mask = (self.stencil_state.write_mask[0] & 0xFF) as u8;
-        let cells: Vec<(i32, i32, u8)> = self
-            .zoomed_cells(x, y, width, height)
-            .into_iter()
-            .filter_map(|(px, py, at)| Some((px, py, (self.pixel_maps.stencil(*indices.get(at)?) & 0xFF) as u8)))
-            .collect();
-        // Every sample of a multisample framebuffer.
-        self.for_each_sample(|c| {
-            for &(px, py, value) in &cells {
-                if let Some(slot) = c.stencil_at(px, py) {
+        let depth_mask = self.depth_mask;
+        if values.iter().flatten().any(|v| v.1.is_some()) {
+            self.ensure_stencil();
+        }
+        for (px, py, i) in self.zoomed_cells(x, y, width, height) {
+            let Some(Some((depth, index))) = values.get(i).copied() else { continue };
+            let row = self.height as i32 - 1 - py;
+            if px < rect.x0 || px >= rect.x1 || row < rect.y0 || row >= rect.y1 {
+                continue;
+            }
+            let at = (row as u32 * self.width + px as u32) as usize;
+            if let Some(index) = index {
+                let value = (self.pixel_maps.stencil(index) & 0xFF) as u8;
+                if let Some(slot) = self.stencil.get_mut(at) {
                     *slot = (*slot & !mask) | (value & mask);
                 }
             }
-        });
-    }
-
-    /// The stencil value at window (x, y) from the bottom, within the
-    /// framebuffer and the scissor.
-    fn stencil_at(&mut self, x: i32, y: i32) -> Option<&mut u8> {
-        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
-            return None;
-        }
-        if self.is_enabled(GL_SCISSOR_TEST) {
-            let [sx, sy, sw, sh] = self.scissor;
-            if x < sx || y < sy || x >= sx + sw || y >= sy + sh {
-                return None;
+            if let Some(d) = depth.filter(|_| depth_mask) {
+                if let Some(slot) = self.depth.get_mut(at) {
+                    *slot = d;
+                }
             }
         }
-        let at = ((self.height as i32 - 1 - y) as u32 * self.width + x as u32) as usize;
-        self.stencil.get_mut(at)
     }
 
     /// The window pixels a `width` x `height` rectangle at (x, y) covers
@@ -340,17 +418,53 @@ impl Context {
         }
     }
 
-    /// glCopyPixels: the read framebuffer's rectangle at (x, y) drawn at
-    /// the raster position (colour; depth and stencil copied as they are).
+    /// glCopyPixels (OpenGL 2.1 section 4.3.3): the rectangle at (x, y)
+    /// drawn at the raster position as glDrawPixels draws its kind of
+    /// data. GL_COLOR from the read framebuffer, through the pixel
+    /// transfer. GL_DEPTH as GL_DEPTH_COMPONENT: fragments of those
+    /// depths, through GL_DEPTH_SCALE and GL_DEPTH_BIAS. GL_STENCIL as
+    /// GL_STENCIL_INDEX, and GL 3.0's GL_DEPTH_STENCIL as that format:
+    /// each sample of a multisample framebuffer copies its own. Depth
+    /// and stencil come from the framebuffer drawn into.
     pub fn copy_pixels(&mut self, x: i32, y: i32, width: u32, height: u32, kind: u32) {
+        if !matches!(kind, GL_COLOR | GL_DEPTH | GL_STENCIL | super::packing::GL_DEPTH_STENCIL) {
+            return self.set_error(GL_INVALID_ENUM);
+        }
+        // No stencil buffer to copy (section 4.3.3).
+        if matches!(kind, GL_STENCIL | super::packing::GL_DEPTH_STENCIL) && !self.has_stencil {
+            return self.set_error(GL_INVALID_OPERATION);
+        }
         if self.picking() {
             return self.pixel_feedback(super::select::GL_COPY_PIXEL_TOKEN);
         }
         let Some(([rx, ry, _], _)) = self.raster_pos else { return };
         match kind {
-            // GL_DEPTH, GL_STENCIL: each sample's own of a multisample
-            // framebuffer.
-            0x1801 | 0x1802 => self.for_each_sample(|c| c.copy_depth_stencil(x, y, width, height, (rx, ry), kind)),
+            GL_DEPTH => {
+                let depths: Vec<Option<f32>> = self.source_rect(x, y, width, height).iter().map(|at| at.and_then(|at| self.depth.get(at).copied())).collect();
+                let cells: Vec<(i32, i32, f32)> = self
+                    .zoomed_cells(rx, ry, width, height)
+                    .into_iter()
+                    .filter_map(|(px, py, at)| Some((px, py, self.pixel_maps.depth((*depths.get(at)?)?))))
+                    .collect();
+                self.raster_fragments(&cells);
+            }
+            GL_STENCIL | super::packing::GL_DEPTH_STENCIL => {
+                let both = kind == super::packing::GL_DEPTH_STENCIL;
+                self.for_each_sample(|c| {
+                    c.ensure_stencil();
+                    let values: Vec<Option<DepthStencil>> = c
+                        .source_rect(x, y, width, height)
+                        .iter()
+                        .map(|at| {
+                            let at = (*at)?;
+                            let s = i64::from(*c.stencil.get(at)?);
+                            let d = if both { Some(c.pixel_maps.depth(*c.depth.get(at)?)) } else { None };
+                            Some((d, Some(s)))
+                        })
+                        .collect();
+                    c.write_depth_stencil(rx, ry, width, height, &values);
+                });
+            }
             _ => {
                 let mut colors = Vec::with_capacity((width * height) as usize);
                 for row in 0..height as i32 {
@@ -364,41 +478,19 @@ impl Context {
         }
     }
 
-    /// glCopyPixels of GL_DEPTH or GL_STENCIL (`kind`): within the
-    /// framebuffer drawn into, to the raster position `to`.
-    fn copy_depth_stencil(&mut self, x: i32, y: i32, width: u32, height: u32, to: (f32, f32), kind: u32) {
-        let (rx, ry) = to;
-        let mut values = Vec::new();
+    /// Where each pixel of the `width` x `height` rectangle at window
+    /// (x, y) is in the buffers drawn into (bottom row first; None
+    /// outside them).
+    fn source_rect(&self, x: i32, y: i32, width: u32, height: u32) -> Vec<Option<usize>> {
+        let mut out = Vec::with_capacity((width * height) as usize);
         for row in 0..height as i32 {
             for column in 0..width as i32 {
                 let (sx, sy) = (x + column, y + row);
                 let inside = sx >= 0 && sy >= 0 && sx < self.width as i32 && sy < self.height as i32;
-                let at = inside.then(|| ((self.height as i32 - 1 - sy) as u32 * self.width + sx as u32) as usize);
-                values.push(at);
+                out.push(inside.then(|| ((self.height as i32 - 1 - sy) as u32 * self.width + sx as u32) as usize));
             }
         }
-        let source: Vec<Option<(f32, u8)>> = values.iter().map(|a| a.map(|at| (self.depth.get(at).copied().unwrap_or(1.0), self.stencil.get(at).copied().unwrap_or(0)))).collect();
-        let (x0, y0) = (rx.floor() as i32, ry.floor() as i32);
-        for row in 0..height as i32 {
-            for column in 0..width as i32 {
-                let Some(Some((d, s))) = source.get((row * width as i32 + column) as usize).copied() else { continue };
-                let (px, py) = (x0 + column, y0 + row);
-                if px < 0 || py < 0 || px >= self.width as i32 || py >= self.height as i32 {
-                    continue;
-                }
-                let at = ((self.height as i32 - 1 - py) as u32 * self.width + px as u32) as usize;
-                if kind == 0x1801 {
-                    if let Some(slot) = self.depth.get_mut(at) {
-                        *slot = d;
-                    }
-                } else {
-                    let s = (self.pixel_maps.stencil(i64::from(s)) & 0xFF) as u8;
-                    if let Some(slot) = self.stencil.get_mut(at) {
-                        *slot = s;
-                    }
-                }
-            }
-        }
+        out
     }
 
     /// glAccum: the accumulation buffer (the window's size) against the

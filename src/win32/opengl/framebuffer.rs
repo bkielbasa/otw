@@ -705,14 +705,33 @@ impl Context {
             Some(_) => texture.level_floats(level as usize).is_some(),
             None => super::textures::is_float_format(internal),
         };
+        // A depth (and stencil) texture takes the depth buffer's values
+        // (and the stencil buffer's) as they are, not colours (OpenGL 2.1
+        // section 3.8.2, ARB_depth_texture, EXT_packed_depth_stencil).
+        let depth = super::packing::is_depth(internal);
+        let mut stencil = (depth && super::objects::has_stencil(internal)).then(Vec::new);
+        if stencil.is_some() {
+            self.ensure_stencil();
+        }
         let mut floats = Vec::with_capacity((width * height) as usize);
         for row in 0..height as i32 {
             for column in 0..width as i32 {
-                floats.push(self.read_framebuffer_pixel(x + column, y + row).unwrap_or([0.0; 4]));
+                let (px, py) = (x + column, y + row);
+                if !depth {
+                    floats.push(self.read_framebuffer_pixel(px, py).unwrap_or([0.0; 4]));
+                    continue;
+                }
+                let d = self.read_depth(px, py).unwrap_or(0.0);
+                floats.push([d, d, d, 1.0]);
+                if let Some(s) = stencil.as_mut() {
+                    let inside = px >= 0 && py >= 0 && px < self.width as i32 && py < self.height as i32;
+                    let at = inside.then(|| ((self.height as i32 - 1 - py) as u32 * self.width + px as u32) as usize);
+                    s.push(at.and_then(|at| self.stencil.get(at).copied()).unwrap_or(0));
+                }
             }
         }
         let texels = floats.iter().map(|&c| crate::win32::raster::pack_argb(c)).collect();
-        let up = super::textures::TexUpload { target, level, internal, size: [width, height, 1], offset, texels, floats: floats_kept.then_some(floats), border, stencil: None };
+        let up = super::textures::TexUpload { target, level, internal, size: [width, height, 1], offset, texels, floats: (floats_kept || depth).then_some(floats), border, stencil };
         self.command(Cmd::TexUpload(Box::new(up)));
     }
 

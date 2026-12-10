@@ -109,6 +109,7 @@ fn own_signature(name: &str) -> Option<&'static str> {
         "glGetMultisamplefv" => "iii",
         "glCompressedTexImage3D" => "iiiiiiiii",
         "glCompressedTexImage1D" => "iiiiiii",
+        "glGetCompressedTexImage" | "glGetCompressedTexImageARB" => "iii",
         "glCopyTexSubImage3D" => "iiiiiiiii",
         "glGetSamplerParameteriv" | "glGetSamplerParameterfv" => "iii",
         "glFogCoordd" => "d",
@@ -192,6 +193,7 @@ pub const EXTENSIONS: &[&str] = &[
     "GL_ARB_explicit_attrib_location",
     "GL_ARB_map_buffer_range",
     "GL_ARB_pixel_buffer_object",
+    "GL_EXT_packed_depth_stencil",
     "GL_ARB_half_float_vertex",
     "GL_EXT_bgra",
     "GL_EXT_blend_color",
@@ -1668,8 +1670,15 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 };
                 let texels = floats.iter().map(|f| crate::win32::raster::pack_argb(*f)).collect();
                 let up = super::textures::TexUpload { target, level, internal, size, offset, texels, floats: None, border: 0, stencil: None };
+                // The blocks as given, for glGetCompressedTexImage (#328).
+                let before = offset.and_then(|o| c.blocks_before(target, level, o));
                 c.command(Cmd::TexUpload(Box::new(up)));
+                c.keep_compressed(target, level, internal, size, offset, &raw, before);
             });
+            0
+        }
+        "glGetCompressedTexImage" | "glGetCompressedTexImageARB" => {
+            super::api::get_compressed_tex_image(ctx, memory, thread, a.u(0), a.i(1), a.u(2));
             0
         }
         "glTexImage2DMultisample" | "glTexStorage2DMultisample" | "glTexImage3DMultisample" | "glTexStorage3DMultisample" => {

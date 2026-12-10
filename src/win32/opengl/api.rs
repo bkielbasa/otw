@@ -1382,6 +1382,8 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0D11 => b(context.pixel_maps.map_stencil),                   // GL_MAP_STENCIL
         0x0D12 => vec![context.pixel_maps.index_shift as f64],         // GL_INDEX_SHIFT
         0x0D13 => vec![context.pixel_maps.index_offset as f64],        // GL_INDEX_OFFSET
+        0x0D1E => vec![context.pixel_maps.depth_scale as f64],         // GL_DEPTH_SCALE
+        0x0D1F => vec![context.pixel_maps.depth_bias as f64],          // GL_DEPTH_BIAS
         0x0D14 | 0x0D18 | 0x0D1A | 0x0D1C => vec![context.pixel_scale[[0x0D14, 0x0D18, 0x0D1A, 0x0D1C].iter().position(|&p| p == pname)?] as f64],
         0x0D15 | 0x0D19 | 0x0D1B | 0x0D1D => vec![context.pixel_bias[[0x0D15, 0x0D19, 0x0D1B, 0x0D1D].iter().position(|&p| p == pname)?] as f64],
         0x0D70 => vec![context.picking.names.len() as f64],            // GL_NAME_STACK_DEPTH
@@ -2359,7 +2361,7 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
                 c.pixel_maps.stencil(i64::from(s))
             };
             let values = if plain == packing::GL_DEPTH_STENCIL {
-                ReadValues::DepthStencil(positions().map(|(px, py)| (c.read_depth(px, py).unwrap_or(0.0), stencil(c, px, py))).collect())
+                ReadValues::DepthStencil(positions().map(|(px, py)| (c.pixel_maps.depth(c.read_depth(px, py).unwrap_or(0.0)), stencil(c, px, py))).collect())
             } else {
                 ReadValues::Indices(positions().map(|(px, py)| stencil(c, px, py)).collect())
             };
@@ -2371,7 +2373,8 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
         let groups = positions()
             .map(|(px, py)| {
                 let rgba = if plain == packing::GL_DEPTH_COMPONENT {
-                    let d = c.read_depth(px, py).unwrap_or(0.0);
+                    // Through GL_DEPTH_SCALE and GL_DEPTH_BIAS.
+                    let d = c.pixel_maps.depth(c.read_depth(px, py).unwrap_or(0.0));
                     [d, d, d, d]
                 } else {
                     let p = c.read(px, py).unwrap_or([0.0; 4]);
@@ -2396,6 +2399,53 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
         ReadValues::Indices(indices) => pack.indices(bytes, indices.into_iter()),
         ReadValues::DepthStencil(pairs) => pack.depth_stencil(bytes, pairs.into_iter()),
     });
+}
+
+/// glGetCompressedTexImage (OpenGL 2.1 section 6.1.4, #328): level
+/// `level` of the texture bound to `target` (a cube map's face by its
+/// own; a 3D texture's or an array's layers one after another) as the
+/// blocks of its compressed internal format, GL_TEXTURE_COMPRESSED_IMAGE_SIZE
+/// bytes of them, into client memory or the pixel pack buffer at offset
+/// `out` (no alignment rule: they are bytes). The blocks it was given
+/// come back as they were; a level not given so is encoded (`compress`).
+/// GL_INVALID_OPERATION for a level that is not compressed or has no
+/// image.
+pub(super) fn get_compressed_tex_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, target: u32, level: i32, out: u32) {
+    let blocks = with_current(ctx, thread, |c, _| {
+        let face = target.wrapping_sub(super::textures::GL_TEXTURE_CUBE_MAP_POSITIVE_X);
+        // GL_TEXTURE_1D, 2D, 3D, RECTANGLE, 1D_ARRAY, 2D_ARRAY, a cube map face.
+        if !matches!(target, 0x0DE0 | 0x0DE1 | 0x806F | 0x84F5 | 0x8C18 | 0x8C1A) && face >= 6 {
+            c.set_error(gl::GL_INVALID_ENUM);
+            return None;
+        }
+        let Ok(level) = u32::try_from(level) else {
+            c.set_error(gl::GL_INVALID_VALUE);
+            return None;
+        };
+        let name = c.bound_to(super::textures::binding_target(target));
+        let texture = c.textures.get(&name);
+        let internal = texture.and_then(|t| t.level_image(level as usize)).map(|i| i.internal).filter(|&i| super::proxy::compressed_block_bytes(i).is_some());
+        let (Some(t), Some(internal)) = (texture, internal) else {
+            c.set_error(gl::GL_INVALID_OPERATION);
+            return None;
+        };
+        let layers: Vec<u32> = if face < 6 { vec![face] } else { (0..t.layers_of(level as usize)).collect() };
+        let mut data = Vec::new();
+        for layer in layers {
+            data.extend(t.layer_blocks(level, layer, internal)?);
+        }
+        let buffer = pixel_buffer(c, false);
+        if buffer != 0 {
+            if let Err(error) = check_pixel_buffer(c, buffer, out, data.len(), None) {
+                c.set_error(error);
+                return None;
+            }
+        }
+        Some((buffer, data))
+    })
+    .flatten();
+    let Some((buffer, data)) = blocks else { return };
+    write_packed(ctx, memory, thread, out, buffer, data.len(), |bytes| bytes.copy_from_slice(&data));
 }
 
 /// Whether integer internal format `internal` is a signed one (GL_R8I,
@@ -2748,7 +2798,12 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                 .collect();
             Cmd::PixelMap(map, values)
         }
-        "glCopyPixels" => Cmd::CopyPixels(a.i(0), a.i(1), a.u(2).min(8192), a.u(3).min(8192), a.u(4)),
+        "glCopyPixels" => {
+            if a.i(2) < 0 || a.i(3) < 0 {
+                return Some(Cmd::Error(gl::GL_INVALID_VALUE));
+            }
+            Cmd::CopyPixels(a.i(0), a.i(1), a.u(2).min(8192), a.u(3).min(8192), a.u(4))
+        }
         "glDrawBuffer" => Cmd::DrawBuffers(vec![a.u(0)]),
         "glReadBuffer" => Cmd::ReadBuffer(a.u(0)),
         "glLightf" | "glLighti" => Cmd::Light(a.u(0), a.u(1), [a.f(2), 0.0, 0.0, 0.0]),
@@ -2796,9 +2851,33 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         }
         "glActiveTexture" | "glActiveTextureARB" => Cmd::ActiveTexture(a.u(0)),
         "glDrawPixels" => {
+            use super::packing::{self, GL_DEPTH_COMPONENT, GL_DEPTH_STENCIL};
+            if a.i(0) < 0 || a.i(1) < 0 {
+                return Some(Cmd::Error(gl::GL_INVALID_VALUE));
+            }
             let (width, height, format, kind, pixels) = (a.u(0).min(8192), a.u(1).min(8192), a.u(2), a.u(3), a.u(4));
+            if let Err(error) = packing::check(format, kind) {
+                return Some(Cmd::Error(error));
+            }
             let store = unpack_store(ctx, thread);
-            let unpack = super::packing::Unpack { store: &store, size: [width, height, 1], format, kind, three_d: false };
+            let unpack = packing::Unpack { store: &store, size: [width, height, 1], format, kind, three_d: false };
+            // Depth, and GL 3.0's depth with stencil (#327): the values
+            // themselves, not grey colours.
+            let (plain, _) = packing::plain(format);
+            if matches!(plain, GL_DEPTH_COMPONENT | GL_DEPTH_STENCIL) {
+                let bytes = match unpack_bytes(ctx, memory, thread, &unpack, pixels) {
+                    Ok(Some(bytes)) => bytes,
+                    Ok(None) => return Some(Cmd::Nop),
+                    Err(error) => return Some(Cmd::Error(error)),
+                };
+                if plain == GL_DEPTH_STENCIL {
+                    let pairs = unpack.depth_stencil(&bytes);
+                    let depths = pairs.iter().map(|p| p.0).collect();
+                    return Some(Cmd::DrawDepth(width, height, depths, Some(pairs.iter().map(|p| i64::from(p.1)).collect())));
+                }
+                let depths = super::textures::decode_floats(&bytes, &unpack.layout(), [width, height, 1], format, kind, false).into_iter().map(|f| f[0]).collect();
+                return Some(Cmd::DrawDepth(width, height, depths, None));
+            }
             if matches!(format, super::pixels::GL_COLOR_INDEX | super::pixels::GL_STENCIL_INDEX) {
                 let indices = match unpack_bytes(ctx, memory, thread, &unpack, pixels) {
                     Ok(bytes) => unpack.indices(bytes.as_deref().unwrap_or(&[])),
@@ -2848,7 +2927,9 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                 // A bordered image, or a part of a bordered level, goes
                 // where its border is kept (`borders`).
                 let bordered = copy_border != 0 || (!whole && c.textures.get(&c.bound_texture).is_some_and(|t| t.border_of(level as usize) > 0));
-                if target == gl::GL_TEXTURE_2D && !bordered {
+                // A depth texture's copy is of depth (`copy_to_target`).
+                let depth = if whole { super::packing::is_depth(a.u(2)) } else { c.textures.get(&c.bound_texture).is_some_and(|t| super::packing::is_depth(t.internal)) };
+                if target == gl::GL_TEXTURE_2D && !bordered && !depth {
                     c.copy_to_texture(level, x0, y0, x, y, w.min(8192), h.min(8192), whole)
                 } else {
                     // A cube map's face, a rectangle, a 1D array's layers.

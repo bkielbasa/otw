@@ -1,0 +1,408 @@
+//! Compressed texture images read back (glGetCompressedTexImage, OpenGL
+//! 2.1 section 6.1.4, #328). A level OTW was given as blocks
+//! (glCompressedTexImage) is kept as decoded texels, which is what it
+//! samples; the blocks are kept beside it and given back as they came,
+//! byte for byte, while the level still holds what they decode to. A
+//! level that was not given as blocks, or has changed since
+//! (glTexImage of a compressed internal format, glTexSubImage,
+//! glCopyTexImage, rendering into it, mipmap generation), is encoded
+//! again from its texels here: S3TC (BC1-BC3), RGTC (BC4, BC5) and BPTC
+//! (BC7, in its mode 6), sRGB forms included.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::context::{Context, Texture};
+use crate::win32::d3d11::bc::*;
+use crate::win32::raster;
+
+/// A layer of a level's blocks as they were given, with what tells
+/// whether the level still holds them: its internal format and size and
+/// a hash of its texels then.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeptBlocks {
+    pub level: u32,
+    pub layer: u32,
+    pub internal: u32,
+    pub hash: u64,
+    pub data: Vec<u8>,
+}
+
+/// A hash (FNV-1a, 64 bits) of a layer's texels and its size.
+pub fn texels_hash(width: u32, height: u32, texels: &[u32]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut eat = |v: u32| {
+        for b in v.to_le_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01B3);
+        }
+    };
+    eat(width);
+    eat(height);
+    for &t in texels {
+        eat(t);
+    }
+    h
+}
+
+impl Texture {
+    /// Level `level`'s layer `layer`: its width, height and texels
+    /// (None when it has no such layer).
+    pub fn layer_texels(&self, level: usize, layer: u32) -> Option<(u32, u32, &[u32])> {
+        let (w, h, texels) = self.level(level);
+        let n = (w * h) as usize;
+        if n == 0 {
+            return None;
+        }
+        Some((w, h, texels.get(layer as usize * n..(layer as usize + 1) * n)?))
+    }
+
+    /// Keep `data`, the blocks a layer of a level was just given as (a
+    /// whole layer's, of internal format `internal`), against what the
+    /// layer holds now.
+    pub fn keep_blocks(&mut self, level: u32, layer: u32, internal: u32, data: Vec<u8>) {
+        let Some((w, h, texels)) = self.layer_texels(level as usize, layer) else { return };
+        let hash = texels_hash(w, h, texels);
+        self.compressed_blocks.retain(|k| (k.level, k.layer) != (level, layer));
+        self.compressed_blocks.push(KeptBlocks { level, layer, internal, hash, data });
+    }
+
+    /// A layer of a level as blocks of `internal`: those it was given
+    /// when it still holds them, else its texels encoded.
+    pub fn layer_blocks(&self, level: u32, layer: u32, internal: u32) -> Option<Vec<u8>> {
+        let (w, h, texels) = self.layer_texels(level as usize, layer)?;
+        let hash = texels_hash(w, h, texels);
+        let kept = self.compressed_blocks.iter().find(|k| (k.level, k.layer) == (level, layer) && k.internal == internal && k.hash == hash);
+        match kept {
+            Some(k) => Some(k.data.clone()),
+            None => encode(internal, texels, w, h),
+        }
+    }
+}
+
+/// The layer a compressed upload to `target` goes to when it is one
+/// (a cube map's face), and the texture bound to it.
+fn upload_texture(c: &Context, target: u32) -> (u32, Option<u32>) {
+    let face = target.wrapping_sub(super::textures::GL_TEXTURE_CUBE_MAP_POSITIVE_X);
+    (c.bound_to(super::textures::binding_target(target)), (face < 6).then_some(face))
+}
+
+impl Context {
+    /// Before glCompressedTexSubImage of `target`'s level `level`: the
+    /// blocks of the layer it changes (`Texture::layer_blocks`), for
+    /// `keep_compressed` to patch.
+    pub fn blocks_before(&self, target: u32, level: u32, offset: [i32; 3]) -> Option<Vec<u8>> {
+        let (name, face) = upload_texture(self, target);
+        let t = self.textures.get(&name)?;
+        let internal = t.level_image(level as usize)?.internal;
+        t.layer_blocks(level, face.unwrap_or(offset[2].max(0) as u32), internal)
+    }
+
+    /// After glCompressedTexImage (`offset` None) or glCompressedTexSubImage
+    /// of `raw`, blocks of `internal` for a `size` image: keep them with
+    /// the level, each layer's apart (a sub-image's patched into
+    /// `before`, the layer's blocks before it, when it starts on a block).
+    #[allow(clippy::too_many_arguments)]
+    pub fn keep_compressed(&mut self, target: u32, level: u32, internal: u32, size: [u32; 3], offset: Option<[i32; 3]>, raw: &[u8], before: Option<Vec<u8>>) {
+        let Some(block) = super::proxy::compressed_block_bytes(internal) else { return };
+        let block = block as usize;
+        let (name, face) = upload_texture(self, target);
+        let Some(t) = self.textures.get_mut(&name) else { return };
+        let layer_bytes = (size[0].div_ceil(4) * size[1].div_ceil(4)) as usize * block;
+        let Some([x, y, z]) = offset else {
+            let layers = if face.is_some() { 1 } else { size[2].max(1) };
+            for i in 0..layers {
+                let Some(data) = raw.get(i as usize * layer_bytes..(i as usize + 1) * layer_bytes) else { return };
+                t.keep_blocks(level, face.unwrap_or(i), internal, data.to_vec());
+            }
+            return;
+        };
+        let layer = face.unwrap_or(z.max(0) as u32);
+        let (Some(mut blocks), true) = (before, x >= 0 && y >= 0 && x % 4 == 0 && y % 4 == 0) else { return };
+        let Some((lw, _, _)) = t.layer_texels(level as usize, layer) else { return };
+        let per_row = lw.div_ceil(4) as usize;
+        let (rw, rh) = (size[0].div_ceil(4) as usize, size[1].div_ceil(4) as usize);
+        let (bx, by) = (x as usize / 4, y as usize / 4);
+        for row in 0..rh {
+            for column in 0..rw {
+                let to = ((by + row) * per_row + bx + column) * block;
+                let from = (row * rw + column) * block;
+                if bx + column >= per_row {
+                    continue;
+                }
+                if let (Some(dst), Some(src)) = (blocks.get_mut(to..to + block), raw.get(from..from + block)) {
+                    dst.copy_from_slice(src);
+                }
+            }
+        }
+        t.keep_blocks(level, layer, internal, blocks);
+    }
+}
+
+/// Encode a `width` x `height` image of 0xAARRGGBB texels (rows in
+/// OpenGL's order) as blocks of compressed internal format `internal`,
+/// rows of blocks in the same order (`decode_compressed`'s inverse, up
+/// to the format's loss). None: not a format OTW encodes.
+pub fn encode(internal: u32, texels: &[u32], width: u32, height: u32) -> Option<Vec<u8>> {
+    let (format, opaque) = super::textures::compressed_format(internal)?;
+    let srgb = matches!(format, BC1_UNORM_SRGB | BC2_UNORM_SRGB | BC3_UNORM_SRGB | BC7_UNORM_SRGB);
+    let (w, h) = (width.max(1) as usize, height.max(1) as usize);
+    let mut out = Vec::new();
+    for by in 0..h.div_ceil(4) {
+        for bx in 0..w.div_ceil(4) {
+            // Past the image's edge: its last row and column again.
+            let block: [[f32; 4]; 16] = core::array::from_fn(|i| {
+                let (x, y) = ((bx * 4 + i % 4).min(w - 1), (by * 4 + i / 4).min(h - 1));
+                let mut c = raster::unpack_argb(texels.get(y * w + x).copied().unwrap_or(0));
+                if srgb {
+                    for v in &mut c[..3] {
+                        *v = linear_to_srgb(*v);
+                    }
+                }
+                c
+            });
+            match format {
+                BC1_UNORM | BC1_UNORM_SRGB => out.extend_from_slice(&bc1(&block, !opaque)),
+                BC2_UNORM | BC2_UNORM_SRGB => {
+                    let mut alpha = 0u64;
+                    for (i, t) in block.iter().enumerate() {
+                        alpha |= ((t[3].clamp(0.0, 1.0) * 15.0).round() as u64) << (4 * i);
+                    }
+                    out.extend_from_slice(&alpha.to_le_bytes());
+                    out.extend_from_slice(&colour(&block));
+                }
+                BC3_UNORM | BC3_UNORM_SRGB => {
+                    out.extend_from_slice(&channel(&block.map(|t| t[3]), false));
+                    out.extend_from_slice(&colour(&block));
+                }
+                BC4_UNORM | BC4_SNORM => out.extend_from_slice(&channel(&block.map(|t| t[0]), format == BC4_SNORM)),
+                BC5_UNORM | BC5_SNORM => {
+                    out.extend_from_slice(&channel(&block.map(|t| t[0]), format == BC5_SNORM));
+                    out.extend_from_slice(&channel(&block.map(|t| t[1]), format == BC5_SNORM));
+                }
+                _ => out.extend_from_slice(&bc7_mode6(&block)),
+            }
+        }
+    }
+    Some(out)
+}
+
+fn linear_to_srgb(c: f32) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// The two ends of a block's colours (`n` channels of each texel) along
+/// the axis they spread most along (the principal axis, by power
+/// iteration on their covariance): the texels' projections' extremes.
+fn ends(block: &[[f32; 4]; 16], n: usize) -> ([f32; 4], [f32; 4]) {
+    let mut mean = [0.0f32; 4];
+    for t in block {
+        for c in 0..n {
+            mean[c] += t[c] / 16.0;
+        }
+    }
+    let mut cov = [[0.0f32; 4]; 4];
+    for t in block {
+        for i in 0..n {
+            for j in 0..n {
+                cov[i][j] += (t[i] - mean[i]) * (t[j] - mean[j]);
+            }
+        }
+    }
+    let mut axis = [1.0f32; 4];
+    for _ in 0..8 {
+        let mut next = [0.0f32; 4];
+        for i in 0..n {
+            for j in 0..n {
+                next[i] += cov[i][j] * axis[j];
+            }
+        }
+        let len = next[..n].iter().map(|v| v * v).sum::<f32>().sqrt();
+        if len < 1e-12 {
+            break;
+        }
+        axis = next.map(|v| v / len);
+    }
+    let project = |t: &[f32; 4]| (0..n).map(|c| (t[c] - mean[c]) * axis[c]).sum::<f32>();
+    let (mut lo, mut hi) = (block[0], block[0]);
+    let (mut lo_p, mut hi_p) = (project(&block[0]), project(&block[0]));
+    for t in block {
+        let p = project(t);
+        if p < lo_p {
+            (lo, lo_p) = (*t, p);
+        }
+        if p > hi_p {
+            (hi, hi_p) = (*t, p);
+        }
+    }
+    (hi, lo)
+}
+
+fn distance(a: &[f32; 4], b: &[f32; 4], n: usize) -> f32 {
+    (0..n).map(|c| (a[c] - b[c]) * (a[c] - b[c])).sum()
+}
+
+fn to565(c: &[f32; 4]) -> u16 {
+    let q = |v: f32, max: f32| (v.clamp(0.0, 1.0) * max).round() as u16;
+    (q(c[0], 31.0) << 11) | (q(c[1], 63.0) << 5) | q(c[2], 31.0)
+}
+
+fn from565(v: u16) -> [f32; 4] {
+    [f32::from((v >> 11) & 31) / 31.0, f32::from((v >> 5) & 63) / 63.0, f32::from(v & 31) / 31.0, 1.0]
+}
+
+/// A BC1 block: four colours, or with `alpha` and a texel under half
+/// alpha, three and transparent black (c0 <= c1).
+fn bc1(block: &[[f32; 4]; 16], alpha: bool) -> [u8; 8] {
+    if alpha && block.iter().any(|t| t[3] < 0.5) {
+        let opaque: Vec<[f32; 4]> = block.iter().copied().filter(|t| t[3] >= 0.5).collect();
+        let (a, b) = if opaque.is_empty() {
+            ([0.0; 4], [0.0; 4])
+        } else {
+            let mut padded = [opaque[0]; 16];
+            padded[..opaque.len()].copy_from_slice(&opaque);
+            ends(&padded, 3)
+        };
+        let (mut c0, mut c1) = (to565(&a), to565(&b));
+        if c0 > c1 {
+            core::mem::swap(&mut c0, &mut c1);
+        }
+        let (e0, e1) = (from565(c0), from565(c1));
+        let mid: [f32; 4] = core::array::from_fn(|i| (e0[i] + e1[i]) / 2.0);
+        let palette = [e0, e1, mid];
+        let mut indices = 0u32;
+        for (i, t) in block.iter().enumerate() {
+            let index = if t[3] < 0.5 { 3 } else { nearest(&palette, t, 3) };
+            indices |= index << (2 * i);
+        }
+        return colour_bytes(c0, c1, indices);
+    }
+    colour(block)
+}
+
+/// The colour half of BC1/2/3 in its four-colour mode (c0 > c1; equal
+/// ends are one colour, index 0).
+fn colour(block: &[[f32; 4]; 16]) -> [u8; 8] {
+    let (a, b) = ends(block, 3);
+    let (mut c0, mut c1) = (to565(&a), to565(&b));
+    if c0 < c1 {
+        core::mem::swap(&mut c0, &mut c1);
+    }
+    if c0 == c1 {
+        return colour_bytes(c0, c1, 0);
+    }
+    let (e0, e1) = (from565(c0), from565(c1));
+    let palette = [e0, e1, core::array::from_fn(|i| (2.0 * e0[i] + e1[i]) / 3.0), core::array::from_fn(|i| (e0[i] + 2.0 * e1[i]) / 3.0)];
+    let mut indices = 0u32;
+    for (i, t) in block.iter().enumerate() {
+        indices |= nearest(&palette, t, 3) << (2 * i);
+    }
+    colour_bytes(c0, c1, indices)
+}
+
+fn colour_bytes(c0: u16, c1: u16, indices: u32) -> [u8; 8] {
+    let mut out = [0u8; 8];
+    out[..2].copy_from_slice(&c0.to_le_bytes());
+    out[2..4].copy_from_slice(&c1.to_le_bytes());
+    out[4..].copy_from_slice(&indices.to_le_bytes());
+    out
+}
+
+fn nearest(palette: &[[f32; 4]], t: &[f32; 4], n: usize) -> u32 {
+    let mut best = (f32::MAX, 0);
+    for (i, p) in palette.iter().enumerate() {
+        let d = distance(p, t, n);
+        if d < best.0 {
+            best = (d, i as u32);
+        }
+    }
+    best.1
+}
+
+/// A BC4 block (BC3's alpha, each half of BC5): one channel in its
+/// eight-value mode (e0 > e1), or one value (e0 == e1, index 0).
+/// `signed`: SNORM, the ends as signed bytes of 127ths.
+fn channel(values: &[f32; 16], signed: bool) -> [u8; 8] {
+    let quantize = |v: f32| -> i32 {
+        if signed {
+            (v.clamp(-1.0, 1.0) * 127.0).round() as i32
+        } else {
+            (v.clamp(0.0, 1.0) * 255.0).round() as i32
+        }
+    };
+    let q: [i32; 16] = values.map(quantize);
+    let (e0, e1) = (*q.iter().max().unwrap_or(&0), *q.iter().min().unwrap_or(&0));
+    let byte = |e: i32| if signed { e as i8 as u8 } else { e as u8 };
+    let mut out = [byte(e0), byte(e1), 0, 0, 0, 0, 0, 0];
+    if e0 == e1 {
+        return out;
+    }
+    // Palette entry i (1..7): ((7 - i) e0 + i e1) / 7; index 0 is e0, 1
+    // e1, 2..7 the inner ones.
+    let mut bits = 0u64;
+    for (k, &v) in q.iter().enumerate() {
+        let step = (e0 - v) as f32 * 7.0 / (e0 - e1) as f32;
+        let i = step.round() as u64;
+        let index = match i {
+            0 => 0,
+            7 => 1,
+            i => i + 1,
+        };
+        bits |= index << (3 * k);
+    }
+    out[2..].copy_from_slice(&bits.to_le_bytes()[..6]);
+    out
+}
+
+const WEIGHTS4: [u32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
+
+/// A BC7 block in mode 6: one subset, RGBA ends of seven bits and a
+/// P-bit each, four-bit indices (the first texel's three: its top bit
+/// is zero, so the ends are swapped when it would be one).
+fn bc7_mode6(block: &[[f32; 4]; 16]) -> [u8; 16] {
+    let (a, b) = ends(block, 4);
+    // Each end as seven bits and a P-bit: the P-bit the most common low
+    // bit of its channels, the seven bits the nearest with that bit.
+    let quantize = |e: [f32; 4]| -> ([u32; 4], u32) {
+        let bytes = e.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u32);
+        let p = u32::from(bytes.iter().filter(|&&v| v & 1 == 1).count() >= 2);
+        (bytes.map(|v| ((v as i32 - p as i32 + 1) / 2).clamp(0, 127) as u32), p)
+    };
+    let (mut q0, mut p0) = quantize(a);
+    let (mut q1, mut p1) = quantize(b);
+    let widen = |q: [u32; 4], p: u32| q.map(|v| (v << 1) | p);
+    let palette = |e0: [u32; 4], e1: [u32; 4]| -> Vec<[f32; 4]> {
+        WEIGHTS4.iter().map(|&w| core::array::from_fn(|c| (((64 - w) * e0[c] + w * e1[c] + 32) >> 6) as f32 / 255.0)).collect()
+    };
+    let colours = palette(widen(q0, p0), widen(q1, p1));
+    let mut indices: [u32; 16] = core::array::from_fn(|i| nearest(&colours, &block[i], 4));
+    if indices[0] >= 8 {
+        core::mem::swap(&mut q0, &mut q1);
+        core::mem::swap(&mut p0, &mut p1);
+        indices = indices.map(|i| 15 - i);
+    }
+    let mut bits = 0u128;
+    let mut at = 0u32;
+    let mut put = |value: u32, count: u32| {
+        bits |= u128::from(value & ((1 << count) - 1)) << at;
+        at += count;
+    };
+    put(1 << 6, 7);
+    for c in 0..4 {
+        put(q0[c], 7);
+        put(q1[c], 7);
+    }
+    put(p0, 1);
+    put(p1, 1);
+    for (i, &index) in indices.iter().enumerate() {
+        put(index, if i == 0 { 3 } else { 4 });
+    }
+    bits.to_le_bytes()
+}

@@ -277,6 +277,10 @@ pub enum Cmd {
     /// glDrawPixels of GL_STENCIL_INDEX (true) or GL_COLOR_INDEX: width,
     /// height, the indices bottom row first.
     DrawIndices(bool, u32, u32, Vec<i64>),
+    /// glDrawPixels of GL_DEPTH_COMPONENT (no stencil) or GL_DEPTH_STENCIL:
+    /// width, height, the depths (before GL_DEPTH_SCALE and GL_DEPTH_BIAS)
+    /// and the stencil indices, bottom row first.
+    DrawDepth(u32, u32, Vec<f32>, Option<Vec<i64>>),
     /// glPushAttrib / glPopAttrib (compiled into display lists, #252).
     PushAttrib(u32),
     PopAttrib,
@@ -354,6 +358,9 @@ pub struct Texture {
     /// given), one a texel in `texels`' order: what GL_DEPTH_STENCIL
     /// data gave it and glGetTexImage reads back (#320).
     pub stencil_levels: Vec<Option<Vec<u8>>>,
+    /// The blocks glCompressedTexImage gave its levels' layers, for
+    /// glGetCompressedTexImage to give back (`compress`, #328).
+    pub compressed_blocks: Vec<super::compress::KeptBlocks>,
 }
 
 impl Default for Texture {
@@ -391,6 +398,7 @@ impl Default for Texture {
             level_formats: Vec::new(),
             level_borders: Vec::new(),
             stencil_levels: Vec::new(),
+            compressed_blocks: Vec::new(),
         }
     }
 }
@@ -1490,8 +1498,8 @@ impl Context {
                 } else if let Some(i) = biases.iter().position(|p| *p == pname) {
                     self.pixel_bias[i] = value;
                 } else {
-                    // Others (depth scale and bias, the imaging subset's)
-                    // are accepted without effect.
+                    // Others (the imaging subset's) are accepted
+                    // without effect.
                     self.pixel_transfer(pname, value);
                 }
             }
@@ -1511,6 +1519,7 @@ impl Context {
                 }
             }
             Cmd::DrawIndices(stencil, width, height, indices) => self.draw_indices(stencil, width, height, &indices),
+            Cmd::DrawDepth(width, height, depths, stencil) => self.draw_depth(width, height, &depths, stencil.as_deref()),
             Cmd::Map(target, map) => match map {
                 Ok(m) => {
                     self.maps.insert(target, m);
@@ -2423,6 +2432,34 @@ impl Pass {
         let width = (x1.min(w) - x0.max(0.0)).max(0.0);
         let height = (y1.min(h) - y0.max(0.0)).max(0.0);
         (width * height) as u64
+    }
+}
+
+impl Context {
+    /// The fragments of a pixel rectangle of depth (glDrawPixels of
+    /// GL_DEPTH_COMPONENT, glCopyPixels of GL_DEPTH; OpenGL 2.1 sections
+    /// 3.6.4 and 4.3.3): one at each window pixel (x, y from the bottom)
+    /// with its own depth `z`, the raster position's colour and texture
+    /// coordinates, through the per-fragment operations a fixed-function
+    /// draw takes (scissor, texturing, alpha, stencil and depth tests,
+    /// blending, the draw buffers, every sample). The depth is written
+    /// only as the depth test writes it: with the test on and
+    /// glDepthMask(GL_TRUE).
+    pub(super) fn pixel_fragments(&mut self, cells: &[(i32, i32, f32)], color: [f32; 4], texcoord: [f32; 4]) {
+        let size = (self.width, self.height);
+        let rect = self.clip_rect();
+        let setup = self.setup();
+        let mut target = Target::new(self, None, &setup);
+        let values: Vec<f32> = color.iter().chain(&texcoord).copied().collect();
+        for &(x, y, z) in cells {
+            let row = size.1 as i32 - 1 - y;
+            if x < rect.x0 || x >= rect.x1 || row < rect.y0 || row >= rect.y1 {
+                continue;
+            }
+            let f = raster::Fragment { x, y: row, z, inv_w: 1.0, front: true, values: &values, mask: raster::ALL_SAMPLES, dz: [0.0; 2] };
+            target.fragment(&f);
+        }
+        target.finish(self, size);
     }
 }
 
