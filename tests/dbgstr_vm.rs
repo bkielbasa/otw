@@ -6,7 +6,10 @@
 //! OutputDebugStringW at the wide one, and the last error kept; then a
 //! division by zero going round the vectored exception handlers, the
 //! top-level filter and the vectored continue handlers in Windows' order
-//! (#284). They end
+//! (#284); NTDLL's Rtl names of the handler functions on the same lists
+//! (#311); UnhandledExceptionFilter calling the top-level filter, directly
+//! and from an `__except` as the C runtime's start-up frame has it (#310).
+//! They end
 //! with 0 when every check passed, else 100 times the first failed check
 //! plus the number failed (#263).
 

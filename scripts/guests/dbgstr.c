@@ -17,6 +17,11 @@
  * filter; whichever continues, the vectored continue handlers after it,
  * in their own order, until one of them continues; the thread goes on at
  * the context as the handler mended it.
+ * NTDLL's Rtl names of the vectored handler functions on the same lists
+ * as KERNEL32's (#311). UnhandledExceptionFilter as the C runtime's
+ * start-up frame asks it (#310): the top-level filter's answer, called
+ * with the same pointers; EXCEPTION_EXECUTE_HANDLER when it searches on
+ * or there is none (no debugger); SetErrorMode's mode kept.
  * It ends with 0 when every check passed, else
  * 100 * (the first failed check) + the number failed (tests/dbgstr_vm.rs). */
 #include "win.h"
@@ -47,6 +52,20 @@ IMPORT void WINAPI ExitProcess(UINT);
 IMPORT void *WINAPI AddVectoredContinueHandler(UINT, VECTORED_HANDLER);
 IMPORT UINT WINAPI RemoveVectoredContinueHandler(void *);
 IMPORT VECTORED_HANDLER WINAPI SetUnhandledExceptionFilter(VECTORED_HANDLER);
+IMPORT LONG WINAPI UnhandledExceptionFilter(EXCEPTION_POINTERS *);
+IMPORT UINT WINAPI SetErrorMode(UINT);
+IMPORT UINT WINAPI GetErrorMode(void);
+/* NTDLL */
+IMPORT void *WINAPI RtlAddVectoredExceptionHandler(DWORD, VECTORED_HANDLER);
+IMPORT DWORD WINAPI RtlRemoveVectoredExceptionHandler(void *);
+IMPORT void *WINAPI RtlAddVectoredContinueHandler(DWORD, VECTORED_HANDLER);
+IMPORT DWORD WINAPI RtlRemoveVectoredContinueHandler(void *);
+
+/* The pointers of the exception an __except filter runs for. */
+void *_exception_info(void);
+#define GetExceptionInformation() ((EXCEPTION_POINTERS *)_exception_info())
+#define SEM_NOGPFAULTERRORBOX 0x0002
+#define EXCEPTION_EXECUTE_HANDLER 1
 
 #define DBG_PRINTEXCEPTION_C 0x40010006
 #define DBG_PRINTEXCEPTION_WIDE_C 0x4001000A
@@ -122,11 +141,15 @@ static unsigned output(int wide, LONG answer) {
 #define STATUS_INTEGER_DIVIDE_BY_ZERO 0xC0000094
 
 /* `n / d` by the CPU's own division (a fault when `d` is 0). */
-static unsigned divide(unsigned n, unsigned d) {
+static unsigned divide_now(unsigned n, unsigned d) {
     unsigned q;
     __asm__ volatile("xorl %%edx, %%edx\n\tdivl %%ecx" : "=a"(q) : "a"(n), "c"(d) : "edx");
     return q;
 }
+
+/* Called through a pointer the compiler cannot see through, so that a
+ * call of it in a __try may raise (the __except covers it). */
+static unsigned (*volatile divide)(unsigned, unsigned) = divide_now;
 
 /* The fault's handlers: each notes its letter; the one named in `mender`
  * sets the divisor (ECX, RCX, in the CONTEXT) to 1 and continues. */
@@ -154,6 +177,17 @@ static LONG WINAPI handler_b(EXCEPTION_POINTERS *p) { return note(p, 'b'); }
 static LONG WINAPI continue_c(EXCEPTION_POINTERS *p) { return note(p, 'c'); }
 static LONG WINAPI continue_d(EXCEPTION_POINTERS *p) { return note(p, 'd'); }
 static LONG WINAPI filter_f(EXCEPTION_POINTERS *p) { return note(p, 'f'); }
+static LONG WINAPI handler_r(EXCEPTION_POINTERS *p) { return note(p, 'r'); }
+static LONG WINAPI continue_s(EXCEPTION_POINTERS *p) { return note(p, 's'); }
+
+/* A top-level filter that notes the pointers it was given and answers
+ * `answer`. */
+static EXCEPTION_POINTERS *filter_saw;
+static LONG answer;
+static LONG WINAPI filter_g(EXCEPTION_POINTERS *p) {
+    filter_saw = p;
+    return answer;
+}
 
 /* 42 / 0 with `by` mending it: whether the handlers called were `want`,
  * in that order, and the division came out 42. */
@@ -164,6 +198,21 @@ static int fault(char by, const char *want) {
     unsigned q = divide(42, zero);
     called[count_called] = 0;
     return q == 42 && same(called, want);
+}
+
+/* As the C runtime's start-up code round `main`: an __except whose filter
+ * is UnhandledExceptionFilter. 1 when the division went on (the filter
+ * continued it), 2 when the __except block ran; either only with the
+ * handlers called `want`. */
+static int crt_frame(char by, const char *want) {
+    volatile int result = 0;
+    __try {
+        result = fault(by, want);
+    } __except (UnhandledExceptionFilter(GetExceptionInformation())) {
+        called[count_called] = 0;
+        result = same(called, want) ? 2 : 0;
+    }
+    return result;
 }
 
 void start(void) {
@@ -201,6 +250,47 @@ void start(void) {
     check(RemoveVectoredContinueHandler(d) != 0);
     check(RemoveVectoredExceptionHandler(b) != 0);
     check(fault('a', "ac"));
+
+    // NTDLL's names, on KERNEL32's lists (#311): r (First) before a, the
+    // continue handler s (First) before c.
+    void *r = RtlAddVectoredExceptionHandler(1, handler_r);
+    void *s = RtlAddVectoredContinueHandler(1, continue_s);
+    check(r && s);
+    check(fault('r', "rsc"));
+    check(RemoveVectoredExceptionHandler(r) != 0);
+    check(RtlRemoveVectoredExceptionHandler(a) != 0);
+    check(RtlRemoveVectoredExceptionHandler(s) == 0);
+    check(RtlRemoveVectoredContinueHandler(s) != 0);
+    check(fault('f', "fc"));
+    check(RtlRemoveVectoredContinueHandler(c) != 0);
+    check(RtlRemoveVectoredContinueHandler(c) == 0);
+
+    // UnhandledExceptionFilter (#310), as a crash reporter's caller sees
+    // it: the top-level filter's answer, with the same pointers.
+    static EXCEPTION_RECORD record = {0xE0000001};
+    static UINT_PTR context[160];
+    EXCEPTION_POINTERS pointers = {&record, context};
+    UINT mode = SetErrorMode(SEM_NOGPFAULTERRORBOX);
+    check(GetErrorMode() == SEM_NOGPFAULTERRORBOX);
+    SetUnhandledExceptionFilter(filter_g);
+    answer = EXCEPTION_CONTINUE_EXECUTION;
+    check(UnhandledExceptionFilter(&pointers) == EXCEPTION_CONTINUE_EXECUTION && filter_saw == &pointers);
+    answer = EXCEPTION_EXECUTE_HANDLER;
+    check(UnhandledExceptionFilter(&pointers) == EXCEPTION_EXECUTE_HANDLER);
+    // Searching on, with no debugger to take it: the handler runs.
+    answer = EXCEPTION_CONTINUE_SEARCH;
+    filter_saw = 0;
+    check(UnhandledExceptionFilter(&pointers) == EXCEPTION_EXECUTE_HANDLER && filter_saw == &pointers);
+    // No filter: the same.
+    SetUnhandledExceptionFilter(0);
+    check(UnhandledExceptionFilter(&pointers) == EXCEPTION_EXECUTE_HANDLER);
+    check(SetErrorMode(mode) == SEM_NOGPFAULTERRORBOX);
+    // A fault the C runtime's frame takes: the filter mends it and the
+    // division goes on; one that searches on, and the __except block runs
+    // (a crash reported, the process would end).
+    SetUnhandledExceptionFilter(filter_f);
+    check(crt_frame('f', "f") == 1);
+    check(crt_frame('x', "f") == 2);
     check(fault_ok);
     ExitProcess(failed ? first_failed * 100 + (failed > 99 ? 99 : failed) : 0);
 }
