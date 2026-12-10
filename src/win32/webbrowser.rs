@@ -289,12 +289,12 @@ fn unknown_call<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, slot: u32)
     }
     let size = memory.ptr_size();
     let vtable = memory.read_ptr(object).unwrap_or(0) as u32;
-    let method = memory.read_ptr(vtable + slot * size).unwrap_or(0) as u32;
+    let method = memory.read_ptr(vtable + slot * size).unwrap_or(0);
     if vtable != 0 && method != 0 {
         if size == 8 {
-            let _ = memory.call_guest_wide(method, &[u64::from(object)]);
+            let _ = memory.call_guest_at(method, &[u64::from(object)]);
         } else {
-            let _ = memory.call_guest(method, &[object]);
+            let _ = memory.call_guest(method as u32, &[object]);
         }
     }
 }
@@ -377,16 +377,16 @@ fn show_note<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, window: 
 fn guest_method<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, index: u32, args: &[u32]) -> Option<u32> {
     let size = memory.ptr_size();
     let vtable = memory.read_ptr(object)? as u32;
-    let function = memory.read_ptr(vtable + index * size)? as u32;
+    let function = memory.read_ptr(vtable + index * size)?;
     if vtable == 0 || function == 0 {
         return None;
     }
     if size == 8 {
         let all: Vec<u64> = std::iter::once(object).chain(args.iter().copied()).map(u64::from).collect();
-        memory.call_guest_wide(function, &all).map(|v| v as u32)
+        memory.call_guest_at(function, &all).map(|v| v as u32)
     } else {
         let all: Vec<u32> = std::iter::once(object).chain(args.iter().copied()).collect();
-        memory.call_guest(function, &all)
+        memory.call_guest(function as u32, &all)
     }
 }
 
@@ -973,5 +973,27 @@ mod tests {
         assert_eq!(WEB_BROWSER2[52].0, "WebBrowser2_Navigate2");
         assert_eq!(WEB_BROWSER2[60].0, "WebBrowser2_put_Silent");
         assert_eq!(WEB_BROWSER2.len(), 71);
+    }
+
+    #[test]
+    fn a_64_bit_programs_methods_above_4_gib_are_called_at_their_whole_address() {
+        // #271: the methods of the program's objects (its site, IUnknown)
+        // were called at the low 32 bits of their addresses.
+        use crate::win32::nt6::testing::{Calls, HIGH};
+        let mut memory = Calls::new(Sparse::new(8));
+        let (object, vtable) = (0x100u32, 0x200u32);
+        memory.write_u64(object, u64::from(vtable)).unwrap();
+        for slot in 0..4 {
+            memory.write_u64(vtable + slot * 8, HIGH + u64::from(slot) * 0x10).unwrap();
+        }
+        unknown_call(&mut memory, object, 2);
+        assert_eq!(guest_method(&mut memory, object, 3, &[7]), Some(0));
+        assert_eq!(memory.calls, vec![(HIGH + 0x20, vec![0x100]), (HIGH + 0x30, vec![0x100, 7])]);
+        // A 32-bit program's, as before.
+        let mut memory = Calls::new(Sparse::new(4));
+        memory.write_u32(object, vtable).unwrap();
+        memory.write_u32(vtable + 8, 0x40_1000).unwrap();
+        unknown_call(&mut memory, object, 2);
+        assert_eq!(memory.calls, vec![(0x40_1000, vec![0x100])]);
     }
 }

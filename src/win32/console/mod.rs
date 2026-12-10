@@ -820,7 +820,7 @@ fn ctrl_routine<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event
     loop {
         match ctrl_step(ctx, event, called, returned) {
             CtrlStep::Call { function, argument, called: next } => {
-                returned = Some(memory.call_guest_wide(function as u32, &[u64::from(argument)]).unwrap_or(0));
+                returned = Some(memory.call_guest_at(function, &[u64::from(argument)]).unwrap_or(0));
                 if memory.stopping() {
                     return None;
                 }

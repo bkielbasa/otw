@@ -169,32 +169,33 @@ fn stub<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Option<u32
 /// thunks, then the context, the timeout and the flags. Each field in an
 /// 8-byte slot; in a 32-bit process the object is also right after the
 /// stop event, where the stub's WaitForMultipleObjects reads it.
-fn block_bytes(ptr_size: u32, [stop, object, callback, wait, set_event]: [u32; 5], context: u64, timeout: u32, flags: u32) -> Vec<u8> {
+fn block_bytes(ptr_size: u32, [stop, object, callback, wait, set_event]: [u64; 5], context: u64, timeout: u32, flags: u32) -> Vec<u8> {
     let mut bytes = vec![0u8; BLOCK_SIZE as usize];
     let mut put = |at: u32, value: u64| bytes[at as usize..at as usize + 8].copy_from_slice(&value.to_le_bytes());
-    put(STOP, u64::from(stop));
-    put(OBJECT, u64::from(object));
-    put(CALLBACK, u64::from(callback));
+    put(STOP, stop);
+    put(OBJECT, object);
+    // The whole address: the 64-bit stub calls through all 8 bytes (#271).
+    put(CALLBACK, callback);
     put(CONTEXT, context);
-    put(WAIT, u64::from(wait));
-    put(SET_EVENT, u64::from(set_event));
+    put(WAIT, wait);
+    put(SET_EVENT, set_event);
     bytes[TIMEOUT as usize..TIMEOUT as usize + 4].copy_from_slice(&timeout.to_le_bytes());
     bytes[FLAGS as usize..FLAGS as usize + 4].copy_from_slice(&flags.to_le_bytes());
     if ptr_size == 4 {
-        bytes[OBJECT32 as usize..OBJECT32 as usize + 4].copy_from_slice(&object.to_le_bytes());
+        bytes[OBJECT32 as usize..OBJECT32 as usize + 4].copy_from_slice(&(object as u32).to_le_bytes());
     }
     bytes
 }
 
 /// RegisterWaitForSingleObject(&wait, object, callback, context,
 /// timeout, flags): the wait's handle (its block), or `None`.
-pub fn register<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, callback: u32, context: u64, timeout: u32, flags: u32) -> Option<u32> {
+pub fn register<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, callback: u64, context: u64, timeout: u32, flags: u32) -> Option<u32> {
     let code = stub(ctx, memory)?;
     let wait = crate::win32::kernel32::import_thunk(ctx, "KERNEL32.dll", "WaitForMultipleObjects")?;
     let set_event = crate::win32::kernel32::import_thunk(ctx, "KERNEL32.dll", "SetEvent")?;
     let block = ctx.shared.borrow_mut().heap.alloc(BLOCK_SIZE)?;
     let stop = call(ctx, memory, "CreateEventW", &[0, 1, 0, 0]);
-    let bytes = block_bytes(memory.ptr_size(), [stop, object, callback, wait, set_event], context, timeout, flags);
+    let bytes = block_bytes(memory.ptr_size(), [u64::from(stop), u64::from(object), callback, u64::from(wait), u64::from(set_event)], context, timeout, flags);
     memory.write_bytes(block, &bytes)?;
     let thread = call(ctx, memory, "CreateThread", &[0, 0x1_0000, code, block, 0, 0]);
     if thread == 0 {
@@ -426,7 +427,7 @@ mod tests {
         uc.mem_write(CALLBACK_FN, &[0xC2, 0x08, 0x00]).unwrap();
         uc.mem_write(SET_EVENT_FN, &[0xC2, 0x04, 0x00]).unwrap();
         uc.mem_write(RETURN, &[0xF4]).unwrap();
-        let mut block = block_bytes(4, [0x111, 0x222, CALLBACK_FN as u32, WAIT_FN as u32, SET_EVENT_FN as u32], 0xC0FFEE, 500, flags);
+        let mut block = block_bytes(4, [0x111, 0x222, CALLBACK_FN, WAIT_FN, SET_EVENT_FN], 0xC0FFEE, 500, flags);
         // UnregisterWaitEx's event, handed to the thread.
         block[COMPLETION as usize..COMPLETION as usize + 4].copy_from_slice(&completion.to_le_bytes());
         uc.mem_write(BLOCK, &block).unwrap();
@@ -499,6 +500,53 @@ mod tests {
         assert_eq!(calls, [("wait", vec![2, 0x20000, 0, 500]), ("callback", vec![0xC0FFEE, 0])], "no completion event to set");
     }
 
+    #[cfg(feature = "emulator")]
+    #[test]
+    fn a_64_bit_wait_calls_a_callback_above_4_gib_at_its_whole_address() {
+        // #271: RegisterWaitForSingleObject kept the low 32 bits of the
+        // callback; the stub calls through all 8 bytes of the block's slot.
+        use core::cell::RefCell;
+        use alloc::rc::Rc;
+        use unicorn_engine::{unicorn_const::{Arch, Mode}, Prot, RegisterX86 as Reg, Unicorn};
+        const CODE: u64 = 0x10000;
+        const WAIT_FN: u64 = 0x11000;
+        const SET_EVENT_FN: u64 = 0x11200;
+        const RETURN: u64 = 0x11300;
+        const BLOCK: u64 = 0x20000;
+        const STACK: u64 = 0x40000;
+        const HIGH: u64 = 0x1_2345_6000;
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        // The low half of HIGH is mapped too, with code of its own: a call
+        // cut to it would run there.
+        for (base, size) in [(CODE, 0x10000), (BLOCK, 0x1000), (STACK, 0x1000), (HIGH, 0x1000), (HIGH & 0xFFFF_FFFF, 0x1000)] {
+            uc.mem_map(base, size, Prot::ALL).unwrap();
+        }
+        uc.mem_write(CODE, &STUB).unwrap();
+        for at in [WAIT_FN, SET_EVENT_FN, HIGH, HIGH & 0xFFFF_FFFF] {
+            uc.mem_write(at, &[0xC3]).unwrap(); // ret
+        }
+        uc.mem_write(RETURN, &[0xF4]).unwrap();
+        let block = block_bytes(8, [0x111, 0x222, HIGH, WAIT_FN, SET_EVENT_FN], 0x1_0000_0042, 500, EXECUTE_ONLY_ONCE);
+        uc.mem_write(BLOCK, &block).unwrap();
+        let calls: Rc<RefCell<Vec<(u64, u64, u64)>>> = Rc::default();
+        for at in [HIGH, HIGH & 0xFFFF_FFFF] {
+            let calls = calls.clone();
+            uc.add_code_hook(at, at, move |uc, address, _| {
+                let (rcx, rdx) = (uc.reg_read(Reg::RCX).unwrap(), uc.reg_read(Reg::RDX).unwrap());
+                calls.borrow_mut().push((address, rcx, rdx));
+            })
+            .unwrap();
+        }
+        // WaitForMultipleObjects: the object (1) is signalled.
+        uc.add_code_hook(WAIT_FN, WAIT_FN, |uc, _, _| uc.reg_write(Reg::RAX, 1).unwrap()).unwrap();
+        let sp = STACK + 0x800;
+        uc.mem_write(sp, &RETURN.to_le_bytes()).unwrap();
+        uc.reg_write(Reg::RSP, sp).unwrap();
+        uc.reg_write(Reg::RCX, BLOCK).unwrap();
+        uc.emu_start(CODE, RETURN, 0, 10_000).unwrap();
+        assert_eq!(*calls.borrow(), [(HIGH, 0x1_0000_0042, 0)], "the callback, whole, with its context and fired = FALSE");
+    }
+
     #[test]
     fn a_32_bit_wait_hands_its_completion_event_to_its_thread() {
         // Firefox's launcher: UnregisterWaitEx(wait, event) on its wait on
@@ -534,7 +582,7 @@ mod tests {
             shared.sync.objects.insert(thread, Object::Thread { id: 7, exit: None });
             shared.waits.insert(wait);
         }
-        let block = block_bytes(4, [stop, 0x222, 0x1234, 0x7000_0010, 0x7000_0014], 0, u32::MAX, 0);
+        let block = block_bytes(4, [u64::from(stop), 0x222, 0x1234, 0x7000_0010, 0x7000_0014], 0, u32::MAX, 0);
         memory.write_bytes(wait, &block).unwrap();
         memory.write_u32(wait + THREAD, thread).unwrap();
         let done = 0x5000_000C;

@@ -919,7 +919,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Begin::OffCpu => return ok(STATUS_SUCCESS),
                 _ => return ok(0xC000_0001),
             }
-            let result = memory.call_guest_wide(p(1), &[arg(0), arg(2), arg(3)]).unwrap_or(0) as u32;
+            let result = memory.call_guest_at(arg(1), &[arg(0), arg(2), arg(3)]).unwrap_or(0) as u32;
             let context = if result != 0 && p(3) != 0 { memory.read_ptr(p(3)).unwrap_or(0) & !3 } else { 0 };
             let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
             let _ = crate::win32::once::complete(ctx, memory, p(0), flags, context);
@@ -1082,7 +1082,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (&wait, object, callback, context, timeout, flags): a thread of
         // its own waits and calls back (`waits`), in 32-bit processes too
         // (#237).
-        "RegisterWaitForSingleObject" => match crate::win32::waits::register(ctx, memory, p(1), p(2), arg(3), p(4), p(5)) {
+        "RegisterWaitForSingleObject" => match crate::win32::waits::register(ctx, memory, p(1), arg(2), arg(3), p(4), p(5)) {
             Some(wait) => {
                 let _ = memory.write_ptr(p(0), u64::from(wait));
                 ok(1)
@@ -3288,5 +3288,17 @@ mod tests {
         memory.1 = 8;
         super::bind_ntdll_imports(&ctx, &mut memory);
         assert_eq!(memory.read_u32(base + 0x2200), Some(0x1111_0000));
+    }
+
+    #[test]
+    fn a_run_once_function_above_4_gib_is_called_at_its_whole_address() {
+        // #271: RtlRunOnceExecuteOnce called the low 32 bits of it.
+        use crate::win32::nt6::testing::{Calls, HIGH};
+        let (ctx, sparse) = x64();
+        let mut memory = Calls::new(sparse);
+        memory.result = 1;
+        let outcome = super::call(&ctx, &mut memory, "RtlRunOnceExecuteOnce", &[0x600, HIGH, 0x1_0000_0042, 0]).unwrap();
+        assert_eq!(outcome.value, 0, "STATUS_SUCCESS");
+        assert_eq!(memory.calls, vec![(HIGH, vec![0x600, 0x1_0000_0042, 0])]);
     }
 }

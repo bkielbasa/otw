@@ -795,11 +795,11 @@ fn feed_sink(ctx: &ApiContext, memory: &mut dyn GuestMemory, sink: u32, figures:
         return;
     }
     let call = |memory: &mut dyn GuestMemory, slot: u32, args: &[u64]| {
-        let method = memory.read_ptr(table + slot * size).unwrap_or(0) as u32;
+        let method = memory.read_ptr(table + slot * size).unwrap_or(0);
         if method != 0 {
             let mut with_this = vec![sink as u64];
             with_this.extend_from_slice(args);
-            memory.call_guest_wide(method, &with_this);
+            memory.call_guest_at(method, &with_this);
         }
     };
     call(memory, SET_FILL_MODE, &[1]); // D2D1_FILL_MODE_WINDING
@@ -856,7 +856,7 @@ fn analysis_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u32, po
     const GET_TEXT_AT_POSITION: u32 = 3;
     let size = memory.ptr_size();
     let table = if source == 0 { 0 } else { memory.read_ptr(source).unwrap_or(0) as u32 };
-    let method = if table == 0 { 0 } else { memory.read_ptr(table + GET_TEXT_AT_POSITION * size).unwrap_or(0) as u32 };
+    let method = if table == 0 { 0 } else { memory.read_ptr(table + GET_TEXT_AT_POSITION * size).unwrap_or(0) };
     if method == 0 {
         return Vec::new();
     }
@@ -869,7 +869,7 @@ fn analysis_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u32, po
     while (text.len() as u32) < length {
         let at = position + text.len() as u32;
         let _ = memory.write_bytes(out, &[0; 16]);
-        memory.call_guest_wide(method, &[source as u64, at as u64, out as u64, out as u64 + 8]);
+        memory.call_guest_at(method, &[source as u64, at as u64, out as u64, out as u64 + 8]);
         let (va, count) = (memory.read_ptr(out).unwrap_or(0) as u32, memory.read_u32(out + 8).unwrap_or(0));
         let count = count.min(length - text.len() as u32);
         if va == 0 || count == 0 {
@@ -2282,5 +2282,27 @@ mod tests {
         let slots: Vec<u32> = sink.calls.iter().map(|c| c.0).collect();
         assert_eq!(slots, [3, 5, 6, 8]);
         assert_eq!(sink.calls[1].1, [0x100, u64::from(1.5f32.to_bits()), u64::from(2.5f32.to_bits()), 0], "x and y, one slot each");
+    }
+
+    #[test]
+    fn a_64_bit_programs_sink_and_source_above_4_gib_are_called_at_their_whole_address() {
+        // #271: their methods were called at the low 32 bits of their
+        // addresses.
+        use crate::win32::nt6::testing::{x64, Calls, HIGH};
+        let (ctx, sparse) = x64();
+        let mut memory = Calls::new(sparse);
+        let (object, table) = (0x100u32, 0x200u32);
+        memory.write_u64(object, u64::from(table)).unwrap();
+        for slot in 0..9 {
+            memory.write_u64(table + slot * 8, HIGH + u64::from(slot) * 0x10).unwrap();
+        }
+        // SetFillMode (3) of a sink given no figures.
+        feed_sink(&ctx, &mut memory, object, &[]);
+        assert_eq!(memory.calls, vec![(HIGH + 0x30, vec![0x100, 1])]);
+        // GetTextAtPosition (3) of a source: no text.
+        memory.calls.clear();
+        assert!(analysis_text(&ctx, &mut memory, object, 0, 10).is_empty());
+        assert_eq!(memory.calls.len(), 1);
+        assert_eq!(memory.calls[0].0, HIGH + 0x30);
     }
 }

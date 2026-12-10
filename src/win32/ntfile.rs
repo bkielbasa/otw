@@ -542,7 +542,7 @@ pub fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         0,
         0,
     ];
-    let status = memory.call_guest_wide(stub, &args).unwrap_or(u64::from(STATUS_ACCESS_DENIED)) as u32;
+    let status = memory.call_guest_at(u64::from(stub), &args).unwrap_or(u64::from(STATUS_ACCESS_DENIED)) as u32;
     let opened = memory.read_u64(handle).unwrap_or(0) as u32;
     free(ctx, block);
     if std::env::var_os("OTW_TRACE_ACCESS").is_some() {

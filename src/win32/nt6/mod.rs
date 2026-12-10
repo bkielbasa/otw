@@ -251,6 +251,50 @@ pub(crate) mod testing {
         }
     }
 
+    /// Code above 4 GiB (JIT code, a DLL placed high): its low half is an
+    /// address of its own, so a call cut to it would land elsewhere (#271).
+    pub const HIGH: u64 = 0x1_2345_6780;
+
+    /// [`Sparse`] memory that records the guest calls made, with the whole
+    /// address called, each returning `result`.
+    pub struct Calls {
+        pub memory: Sparse,
+        pub calls: Vec<(u64, Vec<u64>)>,
+        pub result: u64,
+    }
+
+    impl Calls {
+        pub fn new(memory: Sparse) -> Self {
+            Self { memory, calls: Vec::new(), result: 0 }
+        }
+    }
+
+    impl GuestMemory for Calls {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            self.calls.push((func, args.to_vec()));
+            Some(self.result)
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            self.call_guest_at(func.into(), args)
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            self.call_guest_at(func.into(), &wide).map(|value| value as u32)
+        }
+    }
+
     /// A 64-bit process's context and memory.
     pub fn x64() -> (ApiContext, Sparse) {
         let ctx = ApiContext::default();

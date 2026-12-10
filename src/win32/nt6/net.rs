@@ -411,7 +411,7 @@ fn address_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, query: &str, 
 /// no row, MibInitialNotification), unless it was cancelled meanwhile.
 fn initial_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
     let Some((callback, context)) = ctx.shared.borrow().nt6.ip_changes.get(&handle).copied() else { return };
-    let _ = memory.call_guest_wide(callback as u32, &[context, 0, INITIAL_NOTIFICATION as u64]);
+    let _ = memory.call_guest_at(callback, &[context, 0, INITIAL_NOTIFICATION as u64]);
 }
 
 fn free_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, first: u32) {
@@ -711,5 +711,15 @@ mod tests {
         assert_eq!(memory.read_bytes(second + 24, 4).unwrap(), [5, 6, 7, 8]);
         let name = memory.read_u32(first + 4).unwrap();
         assert_eq!(super::super::testing::read_wide(&mut memory, name), "host");
+    }
+
+    #[test]
+    fn a_change_callback_above_4_gib_is_called_at_its_whole_address() {
+        // #271: the initial notification called the low 32 bits of it.
+        use super::super::testing::{Calls, HIGH};
+        let (ctx, sparse) = x64();
+        let mut memory = Calls::new(sparse);
+        assert_eq!(super::call(&ctx, &mut memory, "NotifyIpInterfaceChange", &[0, HIGH, 0x1_0000_0042, 1, 0x500]), Some(NO_ERROR));
+        assert_eq!(memory.calls, vec![(HIGH, vec![0x1_0000_0042, 0, INITIAL_NOTIFICATION as u64])]);
     }
 }

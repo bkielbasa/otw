@@ -165,7 +165,7 @@ pub fn deliver<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
                 let _ = api(ctx, memory, "USER32.dll", "PostThreadMessageA", &[thread, message, wparam as u32, lparam as u32]);
             }
             Notice::Function { function, args } => {
-                let _ = memory.call_guest_wide(function as u32, &args);
+                let _ = memory.call_guest_at(function, &args);
             }
         }
     }

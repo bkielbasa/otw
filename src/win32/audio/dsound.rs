@@ -475,7 +475,7 @@ fn enumerate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, callback
     let module = string(ctx, memory, "", wide);
     for (guid_at, text) in [(0, primary), (device, name)] {
         let description = string(ctx, memory, text, wide);
-        let more = memory.call_guest_wide(callback as u32, &[u64::from(guid_at), u64::from(description), u64::from(module), context]);
+        let more = memory.call_guest_at(callback, &[u64::from(guid_at), u64::from(description), u64::from(module), context]);
         ctx.shared.borrow_mut().heap.free(description);
         if more.is_some_and(|v| v as u32 == 0) {
             break;
@@ -1413,5 +1413,17 @@ mod tests {
         }
         assert_eq!(arg_count("DSOUND_Buffer_Lock"), Some(8));
         assert_eq!(dll_arg_count("DirectSoundCreate8"), Some(3));
+    }
+
+    #[test]
+    fn a_64_bit_enumeration_callback_above_4_gib_is_called_at_its_whole_address() {
+        // #271: it was called at the low 32 bits of its address.
+        use crate::win32::nt6::testing::{Calls, HIGH};
+        let ctx = ApiContext::default();
+        let mut memory = Calls::new(Sparse::new(8));
+        memory.result = 1;
+        enumerate(&ctx, &mut memory, HIGH, 0x1_0000_0042, false, true);
+        assert_eq!(memory.calls.len(), 2, "the primary driver, then the device");
+        assert!(memory.calls.iter().all(|(function, args)| *function == HIGH && args[3] == 0x1_0000_0042));
     }
 }

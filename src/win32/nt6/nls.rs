@@ -246,7 +246,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(fail(ctx, 1004));
             };
             let va = guest_text(ctx, memory, &text);
-            memory.call_guest_wide(p(0), &[va as u64, CAL_GREGORIAN as u64, 0, a[5]]);
+            memory.call_guest_at(a[0], &[va as u64, CAL_GREGORIAN as u64, 0, a[5]]);
             ctx.shared.borrow_mut().heap.free(va);
             1
         }
@@ -255,7 +255,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // for the short format.
             let format = if p(2) & 2 != 0 { "h:mm tt" } else { "h:mm:ss tt" };
             let va = guest_text(ctx, memory, format);
-            memory.call_guest_wide(p(0), &[va as u64, a[3]]);
+            memory.call_guest_at(a[0], &[va as u64, a[3]]);
             ctx.shared.borrow_mut().heap.free(va);
             1
         }
@@ -388,5 +388,17 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "NormalizeString", &[1, 0x300, u32::MAX as u64, 0, 0]), 5);
         assert_eq!(call(&ctx, &mut m, "NormalizeString", &[1, 0x300, u32::MAX as u64, 0x400, 5]), 5);
         assert_eq!(read_wide(&mut m, 0x400), "café");
+    }
+
+    #[test]
+    fn an_enumeration_callback_above_4_gib_is_called_at_its_whole_address() {
+        // #271: it was called at the low 32 bits of its address.
+        use super::super::testing::{Calls, HIGH};
+        let (ctx, sparse) = x64();
+        let mut memory = Calls::new(sparse);
+        assert_eq!(super::call(&ctx, &mut memory, "EnumTimeFormatsEx", &[HIGH, 0, 2, 0x1_0000_0042]), Some(1));
+        assert_eq!(memory.calls.len(), 1);
+        assert_eq!(memory.calls[0].0, HIGH);
+        assert_eq!(memory.calls[0].1[1], 0x1_0000_0042);
     }
 }

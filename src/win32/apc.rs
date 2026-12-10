@@ -136,7 +136,7 @@ pub fn run_due<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread
             eprintln!("[apc] thread {thread} calls {:#x}({:#x})", due.routine, due.argument);
         }
         if memory.ptr_size() == 8 {
-            let _ = memory.call_guest_wide(due.routine as u32, &[due.argument, time & 0xFFFF_FFFF, time >> 32]);
+            let _ = memory.call_guest_at(due.routine, &[due.argument, time & 0xFFFF_FFFF, time >> 32]);
         } else {
             let _ = memory.call_guest(due.routine as u32, &[due.argument as u32, time as u32, (time >> 32) as u32]);
         }
@@ -207,6 +207,8 @@ mod tests {
     struct Recording {
         bytes: std::collections::BTreeMap<u32, u8>,
         calls: Vec<(u32, Vec<u32>)>,
+        /// A 64-bit thread's: its calls with whole addresses.
+        wide: Option<Vec<(u64, Vec<u64>)>>,
     }
     impl GuestMemory for Recording {
         fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
@@ -223,6 +225,13 @@ mod tests {
         }
         fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
             self.calls.push((func, args.to_vec()));
+            Some(0)
+        }
+        fn ptr_size(&self) -> u32 {
+            if self.wide.is_some() { 8 } else { 4 }
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            self.wide.as_mut()?.push((func, args.to_vec()));
             Some(0)
         }
         fn current_thread(&self) -> u32 {
@@ -302,6 +311,28 @@ mod tests {
         assert_eq!(wait(&ctx, &mut m, "SleepEx", &[5_000, 1]), WAIT_IO_COMPLETION);
         assert!(began.elapsed() < std::time::Duration::from_secs(2), "{:?}", began.elapsed());
         assert_eq!(m.calls.len(), 1);
+    }
+
+    #[test]
+    fn a_64_bit_routine_above_4_gib_is_called_at_its_whole_address() {
+        // #271: it was called at the low 32 bits of its address.
+        const HIGH: u64 = 0x1_2345_6780;
+        let ctx = ApiContext::default();
+        let mut m = Recording { wide: Some(Vec::new()), ..Recording::default() };
+        let timer = crate::win32::nt::call(&ctx, &mut m, "CreateWaitableTimerW", &[0, 0, 0]).unwrap().value;
+        let _ = m.write_bytes(DUE, &(-1i64).to_le_bytes());
+        let set = crate::win32::nt::call(&ctx, &mut m, "SetWaitableTimer", &[u64::from(timer), u64::from(DUE), 0, HIGH, 0x1_0000_090C, 0]);
+        assert_eq!(set.unwrap().value, 1);
+        let began = std::time::Instant::now();
+        while !run_due(&ctx, &mut m, 1) {
+            assert!(began.elapsed() < std::time::Duration::from_secs(5), "the routine never came due");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let calls = m.wide.unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, HIGH);
+        assert_eq!(calls[0].1[0], 0x1_0000_090C, "the argument whole too");
+        assert!(m.calls.is_empty());
     }
 
     #[test]

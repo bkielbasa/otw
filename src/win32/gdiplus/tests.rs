@@ -1510,3 +1510,23 @@ fn jpeg_saves_follow_their_encoder_parameters() {
     // Without a transformation it is written anew.
     assert!(layout(&image::encode(&read, &image::CLSID_JPEG, &image::Params::default()).unwrap()).subsample);
 }
+
+#[test]
+fn a_64_bit_streams_methods_above_4_gib_are_called_at_their_whole_address() {
+    // #271: Read, Seek and Write of a program's IStream were called at
+    // the low 32 bits of their addresses.
+    use crate::win32::nt6::testing::{Calls, HIGH};
+    let (ctx, sparse) = x64();
+    let mut memory = Calls::new(sparse);
+    let (stream, vtable) = (0x100, 0x200);
+    memory.write_u64(stream, vtable as u64).unwrap();
+    for (slot, method) in [(3, HIGH), (4, HIGH + 0x10), (5, HIGH + 0x20)] {
+        memory.write_u64(vtable + slot * 8, method).unwrap();
+    }
+    assert_eq!(read_stream(&ctx, &mut memory, stream), Some(Vec::new()));
+    assert!(seek_stream(&ctx, &mut memory, stream, 0, 0).is_some());
+    assert!(write_stream(&ctx, &mut memory, stream, b"abc"));
+    let called: Vec<u64> = memory.calls.iter().map(|(function, _)| *function).collect();
+    assert_eq!(called, vec![HIGH, HIGH + 0x20, HIGH + 0x10]);
+    assert!(memory.calls.iter().all(|(_, args)| args[0] == stream as u64), "the stream first");
+}

@@ -167,7 +167,7 @@ pub fn callback_thread<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
             if back != 0 && own_code::enter(memory, start, function, &args, back) {
                 return 0;
             }
-            let _ = memory.call_guest_wide(function as u32, &args);
+            let _ = memory.call_guest_at(function, &args);
             continue;
         }
         if !open {
@@ -196,7 +196,7 @@ fn callback_loop<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, toke
             (thread.function, thread.queue.drain(..).collect::<Vec<_>>(), thread.open)
         };
         for args in calls {
-            let _ = memory.call_guest_wide(function as u32, &args);
+            let _ = memory.call_guest_at(function, &args);
         }
         if !open {
             ctx.shared.borrow_mut().audio.callbacks.remove(&token);
@@ -1453,5 +1453,24 @@ mod tests {
         // PlaySound(NULL) stops it.
         assert_eq!(call(&ctx, &mut memory, "PlaySoundA", &[0, 0, 0]), 1);
         assert!(ctx.shared.borrow().audio.play_sound.is_none());
+    }
+
+    #[test]
+    fn a_64_bit_wave_callback_above_4_gib_is_called_at_its_whole_address() {
+        // #271: it was called at the low 32 bits of its address, both as a
+        // notice and from the device's callback thread.
+        use crate::win32::nt6::testing::{Calls, HIGH};
+        let ctx = ApiContext::default();
+        let mut memory = Calls::new(Sparse::new(8));
+        ctx.shared.borrow_mut().audio.notices.push(Notice::Function { function: HIGH, args: [0x10, WOM_OPEN as u64, 0x1_0000_0077, 0, 0] });
+        crate::win32::audio::deliver(&ctx, &mut memory);
+        assert_eq!(memory.calls, vec![(HIGH, vec![0x10, WOM_OPEN as u64, 0x1_0000_0077, 0, 0])]);
+
+        let mut memory = Calls::new(Sparse::new(8));
+        let mut queue = VecDeque::new();
+        queue.push_back([0x10, WOM_CLOSE as u64, 0x77, 0, 0]);
+        ctx.shared.borrow_mut().audio.callbacks.insert(7, Callbacks { function: HIGH + 0x40, queue, open: false });
+        callback_thread(&ctx, &mut memory, 7);
+        assert_eq!(memory.calls, vec![(HIGH + 0x40, vec![0x10, WOM_CLOSE as u64, 0x77, 0, 0])]);
     }
 }

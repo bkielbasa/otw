@@ -845,3 +845,25 @@ fn the_ctrl_thread_calls_the_handlers_itself_where_the_runner_cannot_say_where_i
     process_ended(pid);
 }
 
+#[test]
+fn a_64_bit_ctrl_handler_above_4_gib_is_called_at_its_whole_address() {
+    // #271: it was called at the low 32 bits of its address.
+    use crate::win32::nt6::testing::{x64, Calls, HIGH};
+    let (ctx, sparse) = x64();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, true));
+    ctx.shared.borrow_mut().pid = pid;
+    with(|s| {
+        let id = s.create("test64-high");
+        s.attach(pid, id);
+    });
+    let mut memory = Calls::new(sparse);
+    assert_eq!(super::call(&ctx, &mut memory, "SetConsoleCtrlHandler", &[HIGH, 1]).unwrap().value, 1);
+    // The handler thread goes on in it at its whole address (#245's own code)...
+    assert_eq!(ctrl_step(&ctx, CTRL_C_EVENT, 0, None), CtrlStep::Call { function: HIGH, argument: CTRL_C_EVENT, called: 1 });
+    // ...and where the runner cannot say where the thread is, OTW calls it
+    // there. TRUE: handled, no more handlers and no exit.
+    memory.result = 1;
+    assert_eq!(ctrl_routine(&ctx, &mut memory, CTRL_C_EVENT, 0, None), None);
+    assert_eq!(memory.calls, vec![(HIGH, vec![u64::from(CTRL_C_EVENT)])]);
+    process_ended(pid);
+}

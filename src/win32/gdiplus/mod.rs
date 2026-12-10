@@ -501,15 +501,15 @@ pub fn gdi<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str,
 pub fn read_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, stream: u32) -> Option<Vec<u8>> {
     let size = memory.ptr_size();
     let vtable = memory.read_ptr(stream)? as u32;
-    let read = memory.read_ptr(vtable + 3 * size)? as u32;
+    let read = memory.read_ptr(vtable + 3 * size)?;
     let buffer = ctx.shared.borrow_mut().heap.alloc(0x1_0004)?;
     let mut data = Vec::new();
     loop {
         let _ = memory.write_u32(buffer + 0x1_0000, 0);
         let status = if size == 8 {
-            memory.call_guest_wide(read, &[stream as u64, buffer as u64, 0x1_0000, (buffer + 0x1_0000) as u64]).map(|s| s as u32)
+            memory.call_guest_at(read, &[stream as u64, buffer as u64, 0x1_0000, (buffer + 0x1_0000) as u64]).map(|s| s as u32)
         } else {
-            memory.call_guest(read, &[stream, buffer, 0x1_0000, buffer + 0x1_0000])
+            memory.call_guest(read as u32, &[stream, buffer, 0x1_0000, buffer + 0x1_0000])
         };
         let got = memory.read_u32(buffer + 0x1_0000).unwrap_or(0).min(0x1_0000);
         data.extend(memory.read_bytes(buffer, got as usize).unwrap_or_default());
@@ -526,13 +526,13 @@ pub fn read_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, st
 pub fn seek_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, stream: u32, offset: i64, origin: u32) -> Option<u64> {
     let size = memory.ptr_size();
     let vtable = memory.read_ptr(stream)? as u32;
-    let seek = memory.read_ptr(vtable + 5 * size)? as u32;
+    let seek = memory.read_ptr(vtable + 5 * size)?;
     let out = ctx.shared.borrow_mut().heap.alloc(8)?;
     let _ = memory.write_bytes(out, &[0; 8]);
     let status = if size == 8 {
-        memory.call_guest_wide(seek, &[stream as u64, offset as u64, origin as u64, out as u64]).map(|s| s as u32)
+        memory.call_guest_at(seek, &[stream as u64, offset as u64, origin as u64, out as u64]).map(|s| s as u32)
     } else {
-        memory.call_guest(seek, &[stream, offset as u32, (offset >> 32) as u32, origin, out])
+        memory.call_guest(seek as u32, &[stream, offset as u32, (offset >> 32) as u32, origin, out])
     };
     let at = memory.read_bytes(out, 8).map(|b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])));
     ctx.shared.borrow_mut().heap.free(out);
@@ -543,14 +543,14 @@ pub fn seek_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, st
 pub fn write_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, stream: u32, bytes: &[u8]) -> bool {
     let size = memory.ptr_size();
     let Some(vtable) = memory.read_ptr(stream).map(|v| v as u32) else { return false };
-    let Some(write) = memory.read_ptr(vtable + 4 * size).map(|v| v as u32) else { return false };
+    let Some(write) = memory.read_ptr(vtable + 4 * size) else { return false };
     let Some(buffer) = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32 + 8) else { return false };
     let _ = memory.write_bytes(buffer, bytes);
     let written = buffer + bytes.len() as u32;
     let status = if size == 8 {
-        memory.call_guest_wide(write, &[stream as u64, buffer as u64, bytes.len() as u64, written as u64]).map(|s| s as u32)
+        memory.call_guest_at(write, &[stream as u64, buffer as u64, bytes.len() as u64, written as u64]).map(|s| s as u32)
     } else {
-        memory.call_guest(write, &[stream, buffer, bytes.len() as u32, written])
+        memory.call_guest(write as u32, &[stream, buffer, bytes.len() as u32, written])
     };
     ctx.shared.borrow_mut().heap.free(buffer);
     status.is_some_and(|s| s & 0x8000_0000 == 0)
