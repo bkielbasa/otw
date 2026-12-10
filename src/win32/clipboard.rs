@@ -309,8 +309,10 @@ pub fn dib_to_surface(bytes: &[u8]) -> Option<Surface> {
     let mut offset = header_size as usize;
     let mut masks = None;
     if compression == 3 && (bpp == 16 || bpp == 32) {
-        masks = Some((u32_at(offset)?, u32_at(offset + 4)?, u32_at(offset + 8)?));
-        offset += 12;
+        // At a BITMAPINFO's colours even in a CF_DIBV5's header, which
+        // has them as its own fields (#269).
+        masks = Some((u32_at(40)?, u32_at(44)?, u32_at(48)?));
+        offset = offset.max(52);
     }
     let count = if bpp <= 8 {
         if clr_used == 0 {

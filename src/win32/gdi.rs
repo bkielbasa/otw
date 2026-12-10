@@ -1275,12 +1275,20 @@ pub fn read_dib_info<M: GuestMemory + ?Sized>(
     }
     let mut masks = None;
     let mut table_va = table_va;
-    if compression == 3 && (bpp == 16 || bpp == 32) {
-        let r = memory.read_u32(table_va)?;
-        let g = memory.read_u32(table_va + 4)?;
-        let b = memory.read_u32(table_va + 8)?;
+    if compression == 3 {
+        // BI_BITFIELDS is for 16 and 32 bits a pixel only (Wine's tests
+        // of every depth and compression: Windows fails the others).
+        if bpp != 16 && bpp != 32 {
+            return None;
+        }
+        // The masks are where a BITMAPINFO's colours start, even in a
+        // BITMAPV4/V5 header (its bV4RedMask..bV4BlueMask are there);
+        // what follows them starts after the larger of the two (#269).
+        let r = memory.read_u32(va + 40)?;
+        let g = memory.read_u32(va + 44)?;
+        let b = memory.read_u32(va + 48)?;
         masks = Some((r, g, b));
-        table_va += 12;
+        table_va = va + header_size.max(52);
     }
     let color_count = if bpp <= 8 {
         if clr_used == 0 || clr_used > (1 << bpp) {
@@ -1335,8 +1343,7 @@ pub fn surface_from_dib<M: GuestMemory + ?Sized>(
     } else {
         0
     };
-    let mask_bytes = if info.masks.is_some() { 12 } else { 0 };
-    let bits_va = bits_va.unwrap_or(va + info.header_size + mask_bytes + table);
+    let bits_va = bits_va.unwrap_or(info.table_va + table);
     let size = if info.compression == 1 || info.compression == 2 {
         info.size_image as usize
     } else {
@@ -1396,26 +1403,93 @@ pub fn scaled_surface(surface: &Surface, width: i32, height: i32) -> Surface {
     out
 }
 
-fn mask_shift(mask: u32) -> (u32, u32) {
-    if mask == 0 {
-        return (0, 0);
+/// A BI_BITFIELDS colour mask as GDI reads it: where its lowest run of
+/// set bits starts and how long the run is (a mask of 0: an empty field).
+/// GDI takes any mask (#269): 565, 555, 888, 10-10-10, or bits that do
+/// not even look like a colour; only CreateDIBSection and SetDIBits
+/// refuse a mask of 0.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Field {
+    shift: u32,
+    len: u32,
+}
+
+impl Field {
+    pub fn of(mask: u32) -> Field {
+        if mask == 0 {
+            return Field { shift: 0, len: 0 };
+        }
+        let shift = mask.trailing_zeros();
+        Field { shift, len: (mask >> shift).trailing_ones() }
     }
-    let shift = mask.trailing_zeros();
-    let bits = (mask >> shift).count_ones();
-    (shift, bits)
+
+    /// The top bits of an 8-bit channel the field keeps (all 8 when it
+    /// is longer, the rest of it 0).
+    fn top(self) -> u32 {
+        match self.len {
+            0 => 0,
+            1..=7 => (0xFF00 >> self.len) & 0xFF,
+            _ => 0xFF,
+        }
+    }
+
+    /// The 8-bit channel in `pixel`: the field's top 8 bits, a shorter
+    /// field's bits repeated into the low ones (Wine's dibdrv get_field,
+    /// what Windows' tests of it pin down).
+    pub fn get(self, pixel: u32) -> u32 {
+        if self.len == 0 {
+            return 0;
+        }
+        let shift = self.shift as i32 + self.len as i32 - 8;
+        let value = (if shift < 0 { pixel << -shift } else { pixel >> shift }) & self.top();
+        if self.len < 8 { value | value >> self.len } else { value }
+    }
+
+    /// An 8-bit channel put into the field: its top bits, a longer
+    /// field's low bits 0 (Wine's put_field).
+    pub fn put(self, channel: u32) -> u32 {
+        if self.len == 0 {
+            return 0;
+        }
+        let shift = self.shift as i32 + self.len as i32 - 8;
+        let value = channel & self.top();
+        if shift < 0 { value >> -shift } else { value << shift }
+    }
+}
+
+/// The three fields of a 16- or 32-bit pixel.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Fields([Field; 3]);
+
+impl Fields {
+    pub fn of((red, green, blue): (u32, u32, u32)) -> Fields {
+        Fields([Field::of(red), Field::of(green), Field::of(blue)])
+    }
+
+    /// A pixel as 0x00RRGGBB.
+    pub fn rgb(self, pixel: u32) -> u32 {
+        let [r, g, b] = self.0;
+        r.get(pixel) << 16 | g.get(pixel) << 8 | b.get(pixel)
+    }
+
+    /// 0x00RRGGBB as a pixel.
+    pub fn pixel(self, rgb: u32) -> u32 {
+        let [r, g, b] = self.0;
+        r.put((rgb >> 16) & 0xFF) | g.put((rgb >> 8) & 0xFF) | b.put(rgb & 0xFF)
+    }
+}
+
+/// The masks of a 16-bit BI_RGB pixel (5-5-5).
+pub const MASKS_555: (u32, u32, u32) = (0x7C00, 0x03E0, 0x001F);
+
+/// The masks a DIB of `bpp` bits with `masks` lays its pixels out by:
+/// its own for BI_BITFIELDS, BI_RGB's (555, 888) otherwise.
+fn masks_of(bpp: u16, masks: Option<(u32, u32, u32)>) -> (u32, u32, u32) {
+    masks.unwrap_or(if bpp == 16 { MASKS_555 } else { STANDARD_MASKS })
 }
 
 fn expand(value: u32, mask: u32) -> u32 {
-    let (shift, bits) = mask_shift(mask);
-    if bits == 0 {
-        return 0;
-    }
-    let v = (value & mask) >> shift;
-    if bits >= 8 {
-        v >> (bits - 8)
-    } else {
-        (v << (8 - bits)) | (v >> (2 * bits).saturating_sub(8).min(7))
-    }
+    Field::of(mask).get(value)
 }
 
 /// Decode DIB rows `start..start+lines` (bottom-up numbering for positive
@@ -1432,6 +1506,8 @@ pub fn decode_dib(info: &DibInfo, bits: &[u8], surface: &mut Surface, start: usi
     let plain_rows = !surface.is_mono() && (info.bpp == 24 || (info.bpp == 32 && info.masks.is_none_or(|masks| masks == STANDARD_MASKS)));
     // A 32-bit pixel's alpha byte, into a surface that keeps it (#264).
     let keep = surface.keep();
+    // Where a 16- or 32-bit pixel's colours are (#269).
+    let fields = Fields::of(masks_of(info.bpp, info.masks));
     for line in start..(start + lines).min(height) {
         let row_offset = (line - start) * stride;
         let y = if bottom_up { height - 1 - line } else { line };
@@ -1473,11 +1549,7 @@ pub fn decode_dib(info: &DibInfo, bits: &[u8], surface: &mut Surface, start: usi
                     info.colors.get(index as usize).copied().unwrap_or(0)
                 }
                 8 => info.colors.get(row[x] as usize).copied().unwrap_or(0),
-                16 => {
-                    let value = u16::from_le_bytes([row[x * 2], row[x * 2 + 1]]) as u32;
-                    let (rm, gm, bm) = info.masks.unwrap_or((0x7C00, 0x03E0, 0x001F));
-                    expand(value, rm) << 16 | expand(value, gm) << 8 | expand(value, bm)
-                }
+                16 => fields.rgb(u16::from_le_bytes([row[x * 2], row[x * 2 + 1]]) as u32),
                 24 => {
                     (row[x * 3 + 2] as u32) << 16 | (row[x * 3 + 1] as u32) << 8 | row[x * 3] as u32
                 }
@@ -1488,12 +1560,7 @@ pub fn decode_dib(info: &DibInfo, bits: &[u8], surface: &mut Surface, start: usi
                         row[x * 4 + 2],
                         row[x * 4 + 3],
                     ]);
-                    match info.masks {
-                        Some((rm, gm, bm)) => {
-                            expand(value, rm) << 16 | expand(value, gm) << 8 | expand(value, bm)
-                        }
-                        None => value & 0xFF_FFFF,
-                    }
+                    fields.rgb(value)
                 }
                 _ => 0,
             };
@@ -1579,7 +1646,10 @@ pub fn encode_dib(info: &DibInfo, surface: &Surface, start: usize, lines: usize)
     let mut cache: HashMap<Rgb, u8> = HashMap::new();
     // A surface's alpha bytes go into 32-bit pixels that have them
     // (BI_RGB, the standard masks); else they are 0 (#264).
-    let keep = if info.masks.is_none_or(|masks| masks == STANDARD_MASKS) { surface.keep() } else { 0xFF_FFFF };
+    let standard = info.masks.is_none_or(|masks| masks == STANDARD_MASKS);
+    let keep = surface.keep();
+    // Where a 16- or 32-bit pixel's colours go (#269).
+    let fields = Fields::of(masks_of(info.bpp, info.masks));
     for line in start..start + lines {
         let y = if bottom_up { height - 1 - line } else { line };
         let row = &mut out[(line - start) * stride..(line - start + 1) * stride];
@@ -1614,12 +1684,7 @@ pub fn encode_dib(info: &DibInfo, surface: &Surface, start: usize, lines: usize)
                         .or_insert_with(|| nearest_index(&info.colors, color) as u8);
                 }
                 16 => {
-                    let (r, g, b) = (
-                        (color >> 19) & 0x1F,
-                        (color >> 11) & 0x1F,
-                        (color >> 3) & 0x1F,
-                    );
-                    let value = (r << 10 | g << 5 | b) as u16;
+                    let value = fields.pixel(color) as u16;
                     row[x * 2..x * 2 + 2].copy_from_slice(&value.to_le_bytes());
                 }
                 24 => {
@@ -1628,7 +1693,10 @@ pub fn encode_dib(info: &DibInfo, surface: &Surface, start: usize, lines: usize)
                     row[x * 3 + 2] = (color >> 16) as u8;
                 }
                 32 => {
-                    row[x * 4..x * 4 + 4].copy_from_slice(&(color & keep).to_le_bytes());
+                    // BI_RGB's layout (most 32-bit DIBs, VLC's) as it is;
+                    // other masks a field at a time (#269).
+                    let value = if standard { color & keep } else { fields.pixel(color) };
+                    row[x * 4..x * 4 + 4].copy_from_slice(&value.to_le_bytes());
                 }
                 _ => {}
             }
@@ -1788,8 +1856,37 @@ fn sync_out<M: GuestMemory + ?Sized>(memory: &mut M, shared: &SharedState, handl
         if let Some(section) = &bitmap.dib {
             let info = dib_section_info(section);
             let lines = info.height.unsigned_abs() as usize;
-            let bits = encode_dib(&info, &bitmap.surface, 0, lines);
+            let mut bits = encode_dib(&info, &bitmap.surface, 0, lines);
+            if let Some(fields) = lossy_fields(section) {
+                if let Some(old) = memory.read_bytes(section.bits, bits.len()) {
+                    keep_untouched(fields, section.bpp, &old, &mut bits);
+                }
+            }
             let _ = memory.write_bytes(section.bits, &bits);
+        }
+    }
+}
+
+/// The fields of a section whose pixels do not all survive a trip through
+/// 8 bits a channel: 16-bit ones (the bit 555 leaves over) and 32-bit ones
+/// with masks other than 888 (fields longer than 8 bits, bits no field
+/// has). Not BI_RGB's 32 bits, which go as they are.
+fn lossy_fields(section: &DibSection) -> Option<Fields> {
+    let standard = section.masks.is_none_or(|masks| masks == STANDARD_MASKS);
+    (section.bpp == 16 || (section.bpp == 32 && !standard)).then(|| Fields::of(masks_of(section.bpp, section.masks)))
+}
+
+/// Each `bpp`-bit pixel of `new` (a section's bits encoded from its
+/// surface) whose colour is the one its `old` pixel already has goes back
+/// to the old pixel: GDI on Windows leaves the pixels it does not draw as
+/// they are, the low bits of a 10-bit field and bits outside the masks
+/// with them (#269).
+fn keep_untouched(fields: Fields, bpp: u16, old: &[u8], new: &mut [u8]) {
+    let size = bpp as usize / 8;
+    for (new, old) in new.chunks_exact_mut(size).zip(old.chunks_exact(size)) {
+        let pixel = |bytes: &[u8]| bytes.iter().rev().fold(0u32, |value, &byte| value << 8 | byte as u32);
+        if pixel(new) != pixel(old) && fields.rgb(pixel(new)) == fields.rgb(pixel(old)) {
+            new.copy_from_slice(old);
         }
     }
 }
@@ -3004,9 +3101,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "CreateDIBSection" => {
             let palette = default_palette();
-            let Some(info) = read_dib_info(memory, args[1], args[2], &palette) else {
+            let Some(mut info) = read_dib_info(memory, args[1], args[2], &palette) else {
                 return ok(0);
             };
+            // BI_BITFIELDS: no DIB_PAL_COLORS, no mask of 0 (any other
+            // mask goes); a 16-bit BI_RGB section is a 5-5-5 BI_BITFIELDS
+            // one, as GetObject shows (Wine's tests, #269).
+            match info.masks {
+                Some(_) if args[2] != 0 => return ok(0),
+                Some((r, g, b)) if r == 0 || g == 0 || b == 0 => return ok(0),
+                None if info.bpp == 16 => info.masks = Some(MASKS_555),
+                _ => {}
+            }
             let size = info.image_size() as u32;
             // (A 64-bit process's heap grows when full, as for HeapAlloc:
             // VLC's Qt calls qFatal when this fails.)
@@ -4368,6 +4474,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let Some(info) = read_dib_info(memory, info_va, usage, &palette) else {
                 return ok(0);
             };
+            // SetDIBits refuses a BI_BITFIELDS mask of 0, unlike
+            // StretchDIBits and SetDIBitsToDevice (Wine's tests, #269).
+            if info.masks.is_some_and(|(r, g, b)| r == 0 || g == 0 || b == 0) {
+                ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+                return ok(0);
+            }
             let size = if info.compression == 1 || info.compression == 2 {
                 info.size_image as usize
             } else {
@@ -4399,16 +4511,24 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 let mut shared = ctx.shared.borrow_mut();
                 sync_in(memory, &mut shared, hbm);
             }
-            let surface = match ctx.shared.borrow().gdi.objects.get(&hbm) {
-                Some(GdiObject::Bitmap(bitmap)) => bitmap.surface.clone(),
+            // The bitmap's pixels, its bits per pixel and their masks (a
+            // DIB section's own; a DDB's BI_RGB ones).
+            let (surface, source_bpp, source_masks) = match ctx.shared.borrow().gdi.objects.get(&hbm) {
+                Some(GdiObject::Bitmap(bitmap)) => match &bitmap.dib {
+                    Some(section) => (bitmap.surface.clone(), section.bpp, section.masks),
+                    None => (bitmap.surface.clone(), ddb_bpp(&bitmap.surface), None),
+                },
                 _ => return ok(0),
             };
             let _ = hdc;
             let header_size = memory.read_u32(info_va).unwrap_or(40);
             let requested_bpp = read_u16(memory, info_va + 14);
             if bits_va == 0 && requested_bpp == 0 {
-                // Fill in the header describing the bitmap.
-                let bpp = ddb_bpp(&surface);
+                // Fill in the header describing the bitmap: BI_BITFIELDS
+                // for 16 and 32 bits, the masks not yet (Wine's tests).
+                // (A section of 8 bits or fewer still reads as a DDB:
+                // GetDIBits does not give back its own colour table.)
+                let bpp = if matches!(source_bpp, 16 | 32) { source_bpp } else { ddb_bpp(&surface) };
                 let stride = ((surface.width as u32 * bpp as u32 + 31) / 32) * 4;
                 let mut header = Vec::with_capacity(40);
                 for v in [header_size, surface.width as u32, surface.height as u32] {
@@ -4416,7 +4536,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 }
                 header.extend_from_slice(&1u16.to_le_bytes());
                 header.extend_from_slice(&bpp.to_le_bytes());
-                for v in [0u32, stride * surface.height as u32, 0, 0, 0, 0] {
+                let compression = if bpp == 16 || bpp == 32 { 3u32 } else { 0 };
+                for v in [compression, stride * surface.height as u32, 0, 0, 0, 0] {
                     header.extend_from_slice(&v.to_le_bytes());
                 }
                 let _ = memory.write_bytes(info_va, &header[..(header_size as usize).min(40)]);
@@ -4430,6 +4551,28 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let width = read_i32(memory, info_va + 4);
             let height = read_i32(memory, info_va + 8);
             let compression = memory.read_u32(info_va + 16).unwrap_or(0);
+            if compression == 3 && bpp != 16 && bpp != 32 {
+                return ok(0);
+            }
+            // The masks GetDIBits writes where the colours start: the
+            // bitmap's own (555 or 888 for BI_RGB) when it is as deep as
+            // asked, whatever compression was asked for; with BI_BITFIELDS
+            // and another depth the caller's masks, BI_RGB's if one is 0.
+            // The pixels are laid out by them only for BI_BITFIELDS (#269).
+            let masks = if usage == 0 && bpp == source_bpp && matches!(bpp, 16 | 32) {
+                Some(masks_of(source_bpp, source_masks))
+            } else if compression == 3 {
+                let mut read = |at: u32| memory.read_u32(info_va + at).unwrap_or(0);
+                let caller = (read(40), read(44), read(48));
+                Some(if caller.0 != 0 && caller.1 != 0 && caller.2 != 0 { caller } else { masks_of(bpp, None) })
+            } else {
+                None
+            };
+            if let Some((r, g, b)) = masks.filter(|_| header_size >= 40) {
+                for (at, mask) in [(40, r), (44, g), (48, b)] {
+                    let _ = memory.write_u32(info_va + at, mask);
+                }
+            }
             let colors = match bpp {
                 1 => {
                     if surface.is_mono() {
@@ -4470,7 +4613,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 header_size,
                 colors: colors.clone(),
                 color_count: colors.len(),
-                masks: None,
+                masks: if compression == 3 { masks } else { None },
                 table_va,
             };
             // Update biSizeImage / biClrUsed.
@@ -6088,6 +6231,190 @@ mod tests {
         memory.write_bytes(0x2100, &le_words(&[0x4012_3456]));
         gdi(&ctx, &mut memory, "StretchDIBits", &[dst, 0, 0, 1, 1, 0, 0, 1, 1, 0x2100, 0x2000, 0, 0x00CC_0020]);
         assert_eq!(words(&mut memory, bits, 2), [0x4012_3456, 0xCCCC_CCCC]);
+    }
+
+    /// A BITMAPINFOHEADER (`size` bytes, the rest of a V4/V5 header 0) of
+    /// a `w` by `h` (top-down) DIB with `bpp` bits and `masks`
+    /// (BI_BITFIELDS, at offset 40 whatever the header's size).
+    fn bitfields_header(size: u32, w: u32, h: u32, bpp: u16, masks: Option<(u32, u32, u32)>) -> Vec<u8> {
+        let compression = if masks.is_some() { 3u32 } else { 0 };
+        let mut header: Vec<u8> = [size, w, (-(h as i32)) as u32].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, bpp].iter().flat_map(|v| v.to_le_bytes())).chain(compression.to_le_bytes()).chain([0u8; 20]).collect();
+        if let Some((r, g, b)) = masks {
+            header.extend(le_words(&[r, g, b]));
+        }
+        header.resize(header.len().max(size as usize), 0);
+        header
+    }
+
+    /// A DIB section made from `header` at `at`, selected into a new DC:
+    /// (DC, section, bits).
+    fn bitfields_section(ctx: &ApiContext, memory: &mut Reads, header: &[u8], at: u32) -> (u32, u32, u32) {
+        memory.write_bytes(at, header);
+        let dc = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
+        let section = gdi(ctx, memory, "CreateDIBSection", &[dc, at, 0, at + 0x100, 0, 0]);
+        assert_ne!(section, 0, "CreateDIBSection");
+        let bits = words(memory, at + 0x100, 1)[0];
+        gdi(ctx, memory, "SelectObject", &[dc, section]);
+        (dc, section, bits)
+    }
+
+    fn halfwords(memory: &mut Reads, at: u32, n: usize) -> Vec<u16> {
+        memory.read_bytes(at, n * 2).unwrap().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect()
+    }
+
+    #[test]
+    fn a_field_reads_its_top_8_bits_repeating_short_ones_and_writes_its_top_bits() {
+        // 565: red 5 bits, green 6.
+        let (red, green) = (Field::of(0xF800), Field::of(0x07E0));
+        assert_eq!((red.put(0xFF), green.put(0xFF), red.put(0x84)), (0xF800, 0x07E0, 0x8000));
+        assert_eq!((red.get(0xF800), green.get(0x07E0), red.get(0x0800), green.get(0x0020)), (0xFF, 0xFF, 0x08, 0x04));
+        // 10 bits: the top 8 read, written with the low 2 bits 0.
+        let wide = Field::of(0x3FF0_0000);
+        assert_eq!((wide.put(0xFF), wide.put(0x80), wide.get(0x3FF0_0000), wide.get(0x2030_0000)), (0x3FC0_0000, 0x2000_0000, 0xFF, 0x80));
+        // A mask of 0, and one of all 32 bits (its top byte).
+        assert_eq!((Field::of(0).put(0xFF), Field::of(0).get(!0)), (0, 0));
+        assert_eq!((Field::of(!0).put(0xAB), Field::of(!0).get(0xAB00_0000)), (0xAB00_0000, 0xAB));
+        // Only the lowest run of a broken mask counts.
+        assert_eq!(Field::of(0xF0F0), Field::of(0x00F0));
+    }
+
+    #[test]
+    fn a_565_section_gets_565_pixels_and_keeps_the_ones_it_does_not_draw() {
+        let (ctx, mut memory) = setup();
+        let header = bitfields_header(40, 4, 1, 16, Some((0xF800, 0x07E0, 0x001F)));
+        let (dc, section, bits) = bitfields_section(&ctx, &mut memory, &header, 0x1000);
+        memory.write_bytes(bits, &[0x34, 0x12, 0x34, 0x12, 0x34, 0x12, 0xFF, 0xFF]);
+        gdi(&ctx, &mut memory, "SetPixelV", &[dc, 0, 0, RED]);
+        gdi(&ctx, &mut memory, "SetPixelV", &[dc, 1, 0, 0x00_FF00]);
+        gdi(&ctx, &mut memory, "SetPixelV", &[dc, 2, 0, BLUE]);
+        assert_eq!(halfwords(&mut memory, bits, 4), [0xF800, 0x07E0, 0x001F, 0xFFFF]);
+        // GetPixel reads 565: 0x1234 is (2, 17, 20), (0x10, 0x45, 0xA5).
+        memory.write_bytes(bits, &[0x34, 0x12]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 0, 0]), 0xA5_4510);
+        // GetObject: a DIBSECTION with BI_BITFIELDS and the masks.
+        assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[section, 84, 0x3000]), 84);
+        assert_eq!(words(&mut memory, 0x3000 + 24 + 16, 1), [3]);
+        assert_eq!(words(&mut memory, 0x3000 + 64, 3), [0xF800, 0x07E0, 0x001F]);
+    }
+
+    #[test]
+    fn a_16_bit_bi_rgb_section_is_555_and_keeps_its_top_bit() {
+        let (ctx, mut memory) = setup();
+        let header = bitfields_header(40, 2, 1, 16, None);
+        let (dc, section, bits) = bitfields_section(&ctx, &mut memory, &header, 0x1000);
+        memory.write_bytes(bits, &[0xFF, 0xFF, 0xFF, 0xFF]);
+        gdi(&ctx, &mut memory, "SetPixelV", &[dc, 0, 0, RED]);
+        assert_eq!(halfwords(&mut memory, bits, 2), [0x7C00, 0xFFFF]);
+        // As on Windows its DIBSECTION says BI_BITFIELDS, 555.
+        gdi(&ctx, &mut memory, "GetObjectA", &[section, 84, 0x3000]);
+        assert_eq!(words(&mut memory, 0x3000 + 40, 1), [3]);
+        assert_eq!(words(&mut memory, 0x3000 + 64, 3), [0x7C00, 0x03E0, 0x001F]);
+    }
+
+    #[test]
+    fn a_10_10_10_section_gets_its_fields_and_keeps_the_pixels_it_does_not_draw() {
+        let (ctx, mut memory) = setup();
+        let header = bitfields_header(40, 3, 1, 32, Some((0x3FF0_0000, 0x000F_FC00, 0x0000_03FF)));
+        let (dc, _, bits) = bitfields_section(&ctx, &mut memory, &header, 0x1000);
+        memory.write_bytes(bits, &le_words(&[0, 0xFFFF_FFFF, 0x200F_F004]));
+        gdi(&ctx, &mut memory, "SetPixelV", &[dc, 0, 0, WHITE]);
+        assert_eq!(words(&mut memory, bits, 3), [0x3FCF_F3FC, 0xFFFF_FFFF, 0x200F_F004]);
+        // Not 0x00RRGGBB: GetPixel reads the fields (0x200, 0x3FC, 0x004).
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 2, 0]), 0x01_FF80);
+    }
+
+    #[test]
+    fn a_v5_headers_masks_are_its_own_fields() {
+        // A BITMAPV5HEADER (124 bytes) with BI_BITFIELDS: bV5RedMask.. at
+        // offset 40, no masks after the header.
+        let (ctx, mut memory) = setup();
+        let header = bitfields_header(124, 1, 1, 16, Some((0xF800, 0x07E0, 0x001F)));
+        assert_eq!(header.len(), 124);
+        let (dc, section, bits) = bitfields_section(&ctx, &mut memory, &header, 0x1000);
+        gdi(&ctx, &mut memory, "SetPixelV", &[dc, 0, 0, 0x00_FF00]);
+        assert_eq!(halfwords(&mut memory, bits, 1), [0x07E0]);
+        gdi(&ctx, &mut memory, "GetObjectA", &[section, 84, 0x3000]);
+        assert_eq!(words(&mut memory, 0x3000 + 64, 3), [0xF800, 0x07E0, 0x001F]);
+        // StretchDIBits of a V5 565 DIB: its pixels after the 124 bytes.
+        let (dst, dst_bits) = cc_section(&ctx, &mut memory, 1, 1, 0x4000);
+        memory.write_bytes(0x5000, &header);
+        memory.write_bytes(0x5100, &[0x1F, 0x00]);
+        gdi(&ctx, &mut memory, "StretchDIBits", &[dst, 0, 0, 1, 1, 0, 0, 1, 1, 0x5100, 0x5000, 0, 0x00CC_0020]);
+        assert_eq!(words(&mut memory, dst_bits, 1)[0] & 0xFF_FFFF, 0xFF);
+    }
+
+    #[test]
+    fn bitfields_windows_refuses() {
+        let (ctx, mut memory) = setup();
+        let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let mut create = |header: Vec<u8>, usage: u32| {
+            memory.write_bytes(0x1000, &header);
+            gdi(&ctx, &mut memory, "CreateDIBSection", &[dc, 0x1000, usage, 0x1800, 0, 0])
+        };
+        // A mask of 0; BI_BITFIELDS at 24 bits; with DIB_PAL_COLORS.
+        assert_eq!(create(bitfields_header(40, 2, 2, 16, Some((0, 0, 0))), 0), 0);
+        assert_eq!(create(bitfields_header(40, 2, 2, 16, Some((3, 0, 7))), 0), 0);
+        assert_eq!(create(bitfields_header(40, 2, 2, 24, Some((0xFF_0000, 0xFF00, 0xFF))), 0), 0);
+        assert_eq!(create(bitfields_header(40, 2, 2, 16, Some((0xF800, 0x07E0, 0x001F))), 1), 0);
+        // Garbage is fine.
+        assert_ne!(create(bitfields_header(40, 2, 2, 16, Some((0x55, 0x44, 0x33))), 0), 0);
+        // SetDIBits refuses a 0 mask too; StretchDIBits does not.
+        let bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[0, 2, 2]);
+        memory.write_bytes(0x2000, &bitfields_header(40, 2, 2, 16, Some((0, 0, 0))));
+        assert_eq!(gdi(&ctx, &mut memory, "SetDIBits", &[dc, bitmap, 0, 1, 0x3000, 0x2000, 0]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 87);
+        assert_ne!(gdi(&ctx, &mut memory, "StretchDIBits", &[dc, 0, 0, 1, 1, 0, 0, 1, 1, 0x3000, 0x2000, 0, 0x00CC_0020]), 0);
+    }
+
+    #[test]
+    fn get_dibits_writes_the_sections_masks_and_lays_pixels_out_by_them() {
+        let (ctx, mut memory) = setup();
+        let header = bitfields_header(40, 2, 1, 16, Some((0xF800, 0x07E0, 0x001F)));
+        let (dc, section, bits) = bitfields_section(&ctx, &mut memory, &header, 0x1000);
+        memory.write_bytes(bits, &[0x00, 0xF8, 0x1F, 0x00]);
+        // The query: 16 bits, BI_BITFIELDS, the masks not yet.
+        memory.write_bytes(0x2000, &[0u8; 52]);
+        memory.write_bytes(0x2000, &40u32.to_le_bytes());
+        assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 0, 0, 0x2000, 0]), 1);
+        assert_eq!(halfwords(&mut memory, 0x2000 + 14, 1), [16]);
+        assert_eq!(words(&mut memory, 0x2000 + 16, 1), [3]);
+        assert_eq!(words(&mut memory, 0x2000 + 40, 3), [0, 0, 0]);
+        // With bits: the section's masks, its pixels as they are.
+        assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 1, 0x3000, 0x2000, 0]), 1);
+        assert_eq!(words(&mut memory, 0x2000 + 40, 3), [0xF800, 0x07E0, 0x001F]);
+        assert_eq!(halfwords(&mut memory, 0x3000, 2), [0xF800, 0x001F]);
+        // Asked for BI_RGB: 555 pixels (the masks still written).
+        memory.write_bytes(0x2000 + 16, &0u32.to_le_bytes());
+        gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 1, 0x3000, 0x2000, 0]);
+        assert_eq!(halfwords(&mut memory, 0x3000, 2), [0x7C00, 0x001F]);
+        // 32-bit BI_BITFIELDS with the caller's masks, red and blue swapped.
+        memory.write_bytes(0x4000, &bitfields_header(40, 2, 1, 32, Some((0xFF, 0xFF00, 0xFF_0000))));
+        gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 1, 0x5000, 0x4000, 0]);
+        assert_eq!(words(&mut memory, 0x4000 + 40, 3), [0xFF, 0xFF00, 0xFF_0000]);
+        assert_eq!(words(&mut memory, 0x5000, 2), [0xFF, 0xFF_0000]);
+        // BI_BITFIELDS at 24 bits fails.
+        memory.write_bytes(0x4000, &bitfields_header(40, 2, 1, 24, Some((0xFF, 0xFF00, 0xFF_0000))));
+        assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 1, 0x5000, 0x4000, 0]), 0);
+    }
+
+    #[test]
+    fn set_dibits_and_a_dib_file_decode_by_the_masks() {
+        let (ctx, mut memory) = setup();
+        let (dc, _, bits) = bitfields_section(&ctx, &mut memory, &bitfields_header(40, 2, 1, 32, None), 0x1000);
+        let bitmap = gdi(&ctx, &mut memory, "GetCurrentObject", &[dc, 7]);
+        // A 565 DIB into a 32-bit section.
+        memory.write_bytes(0x2000, &bitfields_header(40, 2, 1, 16, Some((0xF800, 0x07E0, 0x001F))));
+        memory.write_bytes(0x3000, &[0xE0, 0x07, 0x00, 0xF8]);
+        assert_eq!(gdi(&ctx, &mut memory, "SetDIBits", &[dc, bitmap, 0, 1, 0x3000, 0x2000, 0]), 1);
+        assert_eq!(words(&mut memory, bits, 2), [0x00_FF00, 0xFF_0000]);
+        // A packed 10-10-10 DIB (a .bmp's), its pixels after the masks.
+        let mut file = bitfields_header(40, 1, 1, 32, Some((0x3FF0_0000, 0x000F_FC00, 0x0000_03FF)));
+        file.extend(le_words(&[0x3FF0_0000]));
+        let mut bmp = b"BM".to_vec();
+        bmp.extend(le_words(&[14 + file.len() as u32, 0, 0]));
+        bmp.extend(&file);
+        let surface = surface_from_bmp_file(&bmp).unwrap();
+        assert_eq!(surface.get(0, 0), Some(0xFF_0000));
     }
 
     #[test]
