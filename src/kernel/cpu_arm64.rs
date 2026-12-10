@@ -1071,6 +1071,15 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         self.run.map(|run| run.borrow().threads.iter().map(|t| t.id).collect()).unwrap_or_default()
     }
 
+    fn threads_beneath(&self) -> Vec<u32> {
+        self.run
+            .map(|run| {
+                let state = run.borrow();
+                state.running.split_last().map(|(_, beneath)| beneath.to_vec()).unwrap_or_default()
+            })
+            .unwrap_or_default()
+    }
+
     fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
         let run = self.run?;
         let slot = {

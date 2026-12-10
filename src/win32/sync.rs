@@ -859,6 +859,17 @@ fn ready<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32,
     }
 }
 
+/// Whether the running thread is the only one of its process that could
+/// still do anything: none is off the CPU waiting to run, none runs on a
+/// CPU of its own, and none is under it on the host stack. A thread run
+/// nested inside another's call (`run_ready_threads` in its Sleep, say)
+/// is not among the waiting ones, yet the one under it goes on once it
+/// returns, and may set what it waits for: counted as alone, its wait
+/// "succeeded" with nothing set (#274).
+pub fn alone<M: GuestMemory + ?Sized>(memory: &M) -> bool {
+    memory.waiting_threads().is_empty() && !memory.others_running() && memory.threads_beneath().is_empty()
+}
+
 /// Give the CPU in turn to the threads that can go on. Returns whether any
 /// ran.
 pub fn run_ready_threads<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
@@ -1743,6 +1754,8 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
     };
     let began = std::time::Instant::now();
     let mut reported = false;
+    // Whether it said it cannot end (#274).
+    let mut stuck_told = false;
     // What wakes this wait (registered before each look at the state).
     let keys = {
         use crate::win32::kobj::*;
@@ -1887,13 +1900,29 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
             continue;
         }
         let apcs_to_come = wait.alertable && ctx.shared.borrow().sync.apcs.next_due(thread).is_some();
-        if memory.waiting_threads().is_empty() && wait.deadline.is_none() && !wait.messages && !apcs_to_come && !memory.others_running() && !crate::win32::audio::busy(ctx) {
+        let endless = wait.deadline.is_none() && !wait.messages && !apcs_to_come && !crate::win32::audio::busy(ctx);
+        if endless && alone(memory) {
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                 eprintln!("[thread] {thread} wait on {:?}: nothing else can run; it succeeds", wait.handles);
             }
             // With no other thread, nothing could ever signal it: do as the
             // single-threaded VM always did and let the wait succeed.
             return Outcome::Signaled(0);
+        }
+        if endless && !stuck_told && memory.waiting_threads().is_empty() && !memory.others_running() {
+            // Threads under this one on the host stack could set it, but
+            // go on only once this one returns, and it cannot come off the
+            // CPU here (inside a callback). Nothing to let run, and success
+            // would be a lie (#274): it waits on, as the stall dump shows,
+            // in case another process or the sound sets it after all.
+            stuck_told = true;
+            eprintln!(
+                "[thread] {} waits on {:?} for good: threads {:?} under it on the host stack may set it, but go on only once it returns, and it cannot come off the CPU (levels {:?}) (#274)",
+                thread_label(thread),
+                wait.handles,
+                memory.threads_beneath(),
+                memory.callback_levels()
+            );
         }
         if memory.stopping() {
             return Outcome::Timeout;
@@ -3940,5 +3969,110 @@ mod tests {
         waker.join().unwrap();
         assert!(matches!(outcome, Outcome::Timeout));
         assert!(thread.1.get() > unwoken_looks(300), "woken: looked {} times in 300 ms", thread.1.get());
+    }
+
+    /// Thread 2 run nested inside a call of thread 1 (its Sleep, say), at
+    /// a callback level: it cannot come off the CPU, nothing else is off
+    /// it, and thread 1, under it on the host stack, goes on only once it
+    /// returns. The process stops after `stop_after` (so a wait that never
+    /// ends returns).
+    struct Nested {
+        memory: Flat,
+        beneath: Vec<u32>,
+        stop_after: std::time::Instant,
+        /// Done at each look (something outside the process).
+        meanwhile: Option<Box<dyn Fn()>>,
+    }
+    impl GuestMemory for Nested {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn current_thread(&self) -> u32 {
+            self.memory.1
+        }
+        fn threads_beneath(&self) -> Vec<u32> {
+            self.beneath.clone()
+        }
+        fn suspend_thread(&mut self) -> bool {
+            false
+        }
+        fn callback_levels(&self) -> Vec<u32> {
+            vec![0x1003_ff54]
+        }
+        fn stopping(&self) -> bool {
+            if let Some(meanwhile) = &self.meanwhile {
+                meanwhile();
+            }
+            std::time::Instant::now() >= self.stop_after
+        }
+    }
+
+    fn nested(beneath: Vec<u32>) -> Nested {
+        let stop_after = std::time::Instant::now() + std::time::Duration::from_millis(200);
+        Nested { memory: Flat(vec![0; 0x100], 2, 0), beneath, stop_after, meanwhile: None }
+    }
+
+    #[test]
+    fn a_thread_with_threads_beneath_it_is_not_alone() {
+        assert!(alone(&nested(Vec::new())));
+        assert!(!alone(&nested(vec![1])));
+    }
+
+    #[test]
+    fn an_endless_wait_with_its_setter_beneath_on_the_host_stack_does_not_succeed() {
+        // #274 (CTRLC.EXE mode 4 before #245): the console handler thread,
+        // nested inside the main thread's Sleep at a callback level, waits
+        // for an event the main thread sets after the Sleep. It cannot
+        // come off the CPU, nothing is off it: "nothing else can run", and
+        // the wait returned WAIT_OBJECT_0 at once with the event unset.
+        // The main thread, under it, still could set it: no success.
+        let ctx = ApiContext::default();
+        let event = create(&ctx, None, Object::Event { manual: false, signaled: false });
+        let mut memory = nested(vec![1]);
+        let start = std::time::Instant::now();
+        let outcome = wait(&ctx, &mut memory, Wait { handles: vec![event], ..Wait::default() }, INFINITE);
+        assert!(!matches!(outcome, Outcome::Signaled(_)), "it succeeded with nothing set");
+        assert!(start.elapsed() >= std::time::Duration::from_millis(200), "it waited on until the process stopped");
+    }
+
+    #[test]
+    fn an_endless_wait_with_its_setter_beneath_ends_when_something_else_sets_it() {
+        // Waiting on, it still looks: an event set meanwhile (by another
+        // process, or the sound) ends it.
+        let ctx = ApiContext::default();
+        let event = create(&ctx, None, Object::Event { manual: false, signaled: false });
+        let mut memory = nested(vec![1]);
+        memory.stop_after += std::time::Duration::from_secs(10);
+        let shared = ctx.shared.clone();
+        let set_at = std::time::Instant::now() + std::time::Duration::from_millis(50);
+        memory.meanwhile = Some(Box::new(move || {
+            if std::time::Instant::now() >= set_at {
+                if let Some(Object::Event { signaled, .. }) = shared.borrow_mut().sync.objects.get_mut(&event) {
+                    *signaled = true;
+                }
+            }
+        }));
+        let start = std::time::Instant::now();
+        let outcome = wait(&ctx, &mut memory, Wait { handles: vec![event], ..Wait::default() }, INFINITE);
+        assert!(matches!(outcome, Outcome::Signaled(0)));
+        assert!(start.elapsed() >= std::time::Duration::from_millis(50), "not before it was set");
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn an_endless_wait_of_a_thread_truly_alone_still_succeeds() {
+        // As the single-threaded VM always did (IE5's setup and others
+        // wait for good on what nothing in OTW sets): kept.
+        let ctx = ApiContext::default();
+        let event = create(&ctx, None, Object::Event { manual: false, signaled: false });
+        let mut memory = nested(Vec::new());
+        let outcome = wait(&ctx, &mut memory, Wait { handles: vec![event], ..Wait::default() }, INFINITE);
+        assert!(matches!(outcome, Outcome::Signaled(0)));
     }
 }

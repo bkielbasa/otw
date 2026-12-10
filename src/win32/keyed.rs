@@ -132,8 +132,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             return done(STATUS_SUCCESS);
                         }
                         // No other thread could release it: the wait ends,
-                        // as the subsystem's waits do then.
-                        if !memory.others_running() && memory.waiting_threads().is_empty() {
+                        // as the subsystem's waits do then. (A thread under
+                        // this one on the host stack still could, once it
+                        // returns: #274.)
+                        if crate::win32::sync::alone(memory) {
                             return done(STATUS_SUCCESS);
                         }
                     }
@@ -267,6 +269,49 @@ mod tests {
         threads.thread = 2;
         assert_eq!(super::call(&ctx, &mut threads, "NtWaitForKeyedEvent", &[event, 0x7000, 0, 0]).unwrap().wide, Some(0));
         assert!(ctx.shared.borrow().keyed.released.is_empty());
+    }
+
+    /// Thread 2 run nested inside a call of thread 1, at a callback level
+    /// (it cannot come off the CPU); the process stops after a while.
+    struct Nested {
+        memory: Sparse,
+        stop_after: std::time::Instant,
+    }
+    impl GuestMemory for Nested {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            2
+        }
+        fn threads_beneath(&self) -> Vec<u32> {
+            vec![1]
+        }
+        fn stopping(&self) -> bool {
+            std::time::Instant::now() >= self.stop_after
+        }
+    }
+
+    #[test]
+    fn a_wait_whose_releaser_is_beneath_on_the_host_stack_does_not_succeed() {
+        // #274: thread 1, under thread 2 on the host stack, may still
+        // release the key once thread 2 returns: thread 2's endless wait
+        // must not end in success with nothing released.
+        let (ctx, mut memory) = x64();
+        let event = create(&ctx, &mut memory);
+        let stop_after = std::time::Instant::now() + std::time::Duration::from_millis(200);
+        let mut nested = Nested { memory, stop_after };
+        let status = super::call(&ctx, &mut nested, "NtWaitForKeyedEvent", &[event, 0x5000, 0, 0]).unwrap().wide;
+        assert_ne!(status, Some(u64::from(STATUS_SUCCESS)), "it succeeded with nothing released");
     }
 
     #[test]

@@ -1658,6 +1658,16 @@ impl GuestMemory for NativeMemory<'_> {
         self.runner.waiting.borrow().iter().map(|t| t.id).collect()
     }
 
+    fn threads_beneath(&self) -> Vec<u32> {
+        // (A thread on a CPU of its own has nothing beneath it: the
+        // nesting is the first CPU's.)
+        if self.runner.is_worker() {
+            return Vec::new();
+        }
+        let running = self.runner.running.borrow();
+        running.split_last().map(|(_, beneath)| beneath.iter().map(|&(id, _)| id).collect()).unwrap_or_default()
+    }
+
     fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
         self.runner.run_thread(id)
     }
