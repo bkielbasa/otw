@@ -5605,6 +5605,46 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     args: &[u32],
     caller: u32,
 ) -> Option<ApiOutcome> {
+    let outcome = dispatch_call(ctx, memory, name, args, caller);
+    // Another process may ask for this one's windows' sizes at any time
+    // (Firefox's GPU process sizes a popup's drawing by the popup, #266):
+    // a window made, moved, sized, shown or hidden is told at once, not
+    // the next time this process looks for messages.
+    if outcome.is_some() && name_of(name).is_some_and(changes_geometry) {
+        crate::win32::embed::publish(ctx);
+    }
+    outcome
+}
+
+/// Whether a USER32 call can change where a window is, its size or
+/// whether it shows.
+fn changes_geometry(name: &str) -> bool {
+    matches!(
+        name,
+        "CreateWindowExA"
+            | "CreateWindowExW"
+            | "DestroyWindow"
+            | "ShowWindow"
+            | "ShowWindowAsync"
+            | "SetWindowPos"
+            | "MoveWindow"
+            | "EndDeferWindowPos"
+            | "SetWindowPlacement"
+            | "SetWindowLongA"
+            | "SetWindowLongW"
+            | "SetWindowLongPtrA"
+            | "SetWindowLongPtrW"
+            | "SetParent"
+    )
+}
+
+fn dispatch_call<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    name: &ImportName,
+    args: &[u32],
+    caller: u32,
+) -> Option<ApiOutcome> {
     let name = name_of(name)?;
     let count = arg_count(name)?;
     if args.len() < count {
@@ -6156,7 +6196,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "GetClientRect" => {
             // Another process's window (Firefox's GPU process sizes its
             // drawing by the browser window, #206).
-            if let Some(geometry) = foreign_geometry(ctx, args[0]) {
+            let foreign = foreign_geometry(ctx, args[0]);
+            if std::env::var_os("OTW_TRACE_EMBED").is_some() && crate::win32::xmsg::other_process(ctx, args[0]).is_some() {
+                eprintln!("[embed] process {:#x}: GetClientRect of another process's window {:#x}: {foreign:?}", ctx.shared.borrow().pid, args[0]);
+            }
+            if let Some(geometry) = foreign {
                 let _ = write_rect(memory, args[1], Rect::new(0, 0, geometry.client.0, geometry.client.1));
                 return ok(1);
             }
@@ -8204,23 +8248,110 @@ mod tests {
         // The browser process takes the compositor window in.
         assert_ne!(call(&browser, &mut browser_memory, "SetParent", &[compositor, browser_hwnd]), 0);
         assert_eq!(crate::win32::embed::route(&gpu, compositor), Some((browser_pid, browser_hwnd, 0, 0)));
-        // A frame drawn for it lands in the browser window's surface once
-        // the browser process looks for messages.
-        let frame = crate::win32::embed::Frame { target: browser_hwnd, x: 2, y: 3, width: 2, height: 1, pixels: vec![0x123456, 0x654321] };
+        // A frame drawn for it shows over the browser window once the
+        // browser process looks for messages.
+        let frame = crate::win32::embed::Frame { target: browser_hwnd, source: compositor, x: 2, y: 3, width: 2, height: 1, pixels: vec![0x123456, 0x654321] };
         crate::win32::embed::post(browser_pid, frame);
         browser.shared.borrow_mut().gui.take_dirty();
         crate::win32::xmsg::take(&browser);
-        {
-            let shared = browser.shared.borrow();
-            let surface = shared.gdi.surfaces.get(&browser_hwnd).unwrap();
-            assert_eq!(surface.pixels[3 * 10 + 2] & 0xFF_FFFF, 0x123456);
-            assert_eq!(surface.pixels[3 * 10 + 3] & 0xFF_FFFF, 0x654321);
-            assert!(shared.gui.is_dirty(), "the desktop draws it");
-        }
-        // Given back (SetParent to the desktop): it draws for itself again.
+        assert!(browser.shared.borrow().gui.is_dirty(), "the desktop draws it");
+        let shown = shown_on_screen(&browser, browser_hwnd);
+        assert_eq!(shown[3 * 10 + 2], 0x123456);
+        assert_eq!(shown[3 * 10 + 3], 0x654321);
+        // Given back (SetParent to the desktop): it draws for itself
+        // again, and its last frame goes from the browser window.
         call(&browser, &mut browser_memory, "SetParent", &[compositor, 0]);
         assert_eq!(crate::win32::embed::route(&gpu, compositor), None);
+        crate::win32::xmsg::take(&browser);
+        assert!(browser.shared.borrow().gdi.layers.is_empty());
+        assert_eq!(shown_on_screen(&browser, browser_hwnd)[3 * 10 + 2], 0);
         end_process(&gpu);
+        end_process(&browser);
+    }
+
+    /// Top-level window `top` as the desktop shows it: its surface with
+    /// its layer over it, 0RGB.
+    fn shown_on_screen(ctx: &ApiContext, top: u32) -> Vec<u32> {
+        let shared = ctx.shared.borrow();
+        let size = shared.gdi.surfaces.get(&top).map(|s| (s.width, s.height)).unwrap();
+        let mut screen = crate::win32::gfx::Surface::new(size.0, size.1, 32);
+        if let Some(shot) = crate::win32::gdi::compose_window(&shared, top, &mut screen, 0, 0, true) {
+            shot.draw_on(&mut screen, 0, 0, &crate::win32::gfx::Region::empty());
+        }
+        screen.pixels.iter().map(|p| p & 0xFF_FFFF).collect()
+    }
+
+    #[test]
+    fn another_process_sees_a_popup_sized_and_shown_before_its_owner_looks_for_messages() {
+        // Issue #266: Firefox's browser process makes a popup panel, sizes
+        // and shows it, and the GPU process draws its first frame at once,
+        // sizing its compositor window by the popup's client area
+        // (GetClientRect of the browser's window). OTW told other
+        // processes about a window only when its own process next looked
+        // for messages: GetClientRect failed, the compositor window stayed
+        // 1x1, the panel's only frame was composed into it, and the panel
+        // stayed black.
+        let (browser, popup) = process_with_window("OTW_Panel_266", WS_POPUP, 0, "");
+        let browser_pid = browser.shared.borrow().pid;
+        let mut browser_memory = Sparse(Default::default(), crate::win32::tid::first_thread(browser_pid));
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        let gpu = another_process();
+        let mut gpu_memory = Sparse(Default::default(), crate::win32::tid::first_thread(gpu.shared.borrow().pid));
+        // SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW
+        call(&browser, &mut browser_memory, "SetWindowPos", &[popup, 0, 916, 80, 373, 133, 0x0054]);
+        assert_eq!(call(&gpu, &mut gpu_memory, "GetClientRect", &[popup, 0x5000]), 1);
+        assert_eq!(read_rect(&mut gpu_memory, 0x5000), Some(Rect::new(0, 0, 373, 133)));
+        assert_eq!(call(&gpu, &mut gpu_memory, "IsWindowVisible", &[popup]), 1);
+        // Hidden again: told at once too.
+        call(&browser, &mut browser_memory, "ShowWindow", &[popup, 0]);
+        assert_eq!(call(&gpu, &mut gpu_memory, "IsWindowVisible", &[popup]), 0);
+        end_process(&gpu);
+        end_process(&browser);
+    }
+
+    #[test]
+    fn a_frame_from_another_process_stays_over_a_popup_that_paints_itself_black() {
+        // Issue #266: Firefox's GPU process draws each popup panel in a
+        // compositor window that the browser makes a child of the popup.
+        // The popup's WM_PAINT fills its client area black (on Windows,
+        // a transparent window's black is see-through, and the child's
+        // DirectComposition content is above it anyway). OTW copied the
+        // GPU process's frame into the popup's surface, so that fill drew
+        // over it; the panel is static and no frame came again: a black
+        // panel for good. A frame that came before the popup was shown
+        // was clipped away, too.
+        let (browser, popup) = process_with_window("OTW_Popup_266", WS_POPUP, 0, "");
+        let (gpu, compositor) = process_with_window("OTW_Compositor_266", WS_POPUP, 0, "");
+        let browser_pid = browser.shared.borrow().pid;
+        let mut browser_memory = Sparse(Default::default(), crate::win32::tid::first_thread(browser_pid));
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        assert_ne!(call(&browser, &mut browser_memory, "SetParent", &[compositor, popup]), 0);
+        // The panel's frame comes while the popup is still hidden.
+        let frame = crate::win32::embed::Frame { target: popup, source: compositor, x: 0, y: 0, width: 10, height: 10, pixels: vec![0xFF_FFFF; 100] };
+        crate::win32::embed::post(browser_pid, frame);
+        crate::win32::xmsg::take(&browser);
+        // Then it shows, and paints itself black.
+        call(&browser, &mut browser_memory, "ShowWindow", &[popup, 4]);
+        let hdc = call(&browser, &mut browser_memory, "GetDC", &[popup]);
+        let _ = browser_memory.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        // (COLOR_WINDOWTEXT + 1: black.)
+        call(&browser, &mut browser_memory, "FillRect", &[hdc, 0x6000, 9]);
+        assert_eq!(browser.shared.borrow().gdi.surfaces[&popup].pixels[0] & 0xFF_FFFF, 0, "drawn on the popup");
+        call(&browser, &mut browser_memory, "ReleaseDC", &[popup, hdc]);
+        crate::win32::xmsg::take(&browser);
+        let shown = shown_on_screen(&browser, popup);
+        assert_eq!(shown[0], 0xFF_FFFF, "the panel, not the black under it");
+        assert_eq!(shown[99], 0xFF_FFFF);
+        // A shaped popup (SetWindowRgn, #259): the panel stops at the
+        // region like anything else the popup shows.
+        browser.shared.borrow_mut().gui.window_mut(popup).unwrap().region = Some(crate::win32::gfx::Region::from_rect(Rect::new(0, 0, 5, 10)));
+        let shown = shown_on_screen(&browser, popup);
+        assert_eq!(shown[4], 0xFF_FFFF, "inside the region");
+        assert_eq!(shown[5], 0, "outside it");
+        // The GPU process ends: its window goes, and the panel with it.
+        end_process(&gpu);
+        crate::win32::xmsg::take(&browser);
+        assert!(browser.shared.borrow().gdi.layers.is_empty());
         end_process(&browser);
     }
 

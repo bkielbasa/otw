@@ -463,10 +463,18 @@ pub struct GdiState {
 /// screenshots draw `front` over the surface; a call that reads the
 /// window's pixels, or draws on the GL window itself, puts it into the
 /// surface first (`flatten_layer`).
+///
+/// A frame another process drew for a window of this one (Firefox's GPU
+/// process for its compositor window, a child of a browser window, #206)
+/// is a layer too (`hosted`, #266): the child is above its parent, so
+/// what the parent draws stays under it, as on Windows.
 #[derive(Debug, Default)]
 pub struct GlLayer {
-    /// The window whose DC it was drawn through.
+    /// The window whose DC it was drawn through (for a hosted frame: the
+    /// window of ours the other process's window is a child of).
     pub window: u32,
+    /// Another process's window whose frame this is (0: drawn here).
+    pub hosted: u32,
     /// Where it is on the top-level window's surface, and where it shows.
     pub x: i32,
     pub y: i32,
@@ -952,7 +960,7 @@ pub fn present_layer<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M,
     // (Unless the desktop is drawing it just now: the next frame then
     // makes a buffer of its own.)
     layer.back = std::sync::Arc::try_unwrap(shown).ok();
-    (layer.window, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, x, y, width, height, clip);
+    (layer.window, layer.hosted, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, 0, x, y, width, height, clip);
     shared.gui.mark_dirty();
     Some(true)
 }
@@ -1005,9 +1013,31 @@ fn flatten_for_dc(shared: &mut SharedState, hdc: u32, reads: bool) {
     }
     let Some(window) = window_of_dc(shared, hdc) else { return };
     let Some((top, _, _)) = crate::win32::user::origin_in_top(&shared.gui, window) else { return };
-    if shared.gdi.layers.get(&top).is_some_and(|layer| reads || layer.window == window) {
+    // A hosted frame's window is another process's, above the one the DC
+    // draws on: only reading the pixels puts it into the surface.
+    if shared.gdi.layers.get(&top).is_some_and(|layer| reads || (layer.window == window && layer.hosted == 0)) {
         flatten_layer(shared, top);
     }
+}
+
+/// Show a frame another process drew for its window `hosted`, a child of
+/// our window `window` (top-level `top`), as `top`'s layer: at (`x`,
+/// `y`) of `top`'s surface, inside `clip`. It stays above what this
+/// process draws on `window` until the next frame (#266).
+#[allow(clippy::too_many_arguments)]
+pub fn show_hosted(shared: &mut SharedState, top: u32, window: u32, hosted: u32, x: i32, y: i32, clip: Region, width: i32, height: i32, pixels: &[u32]) {
+    let count = (width.max(0) as usize) * (height.max(0) as usize);
+    if pixels.len() < count {
+        return;
+    }
+    let layer = shared.gdi.layers.entry(top).or_default();
+    let mut back = layer.back.take().unwrap_or_default();
+    back.resize(count, 0);
+    copy_pixels(&mut back, &pixels[..count]);
+    let shown = core::mem::replace(&mut layer.front, std::sync::Arc::new(back));
+    layer.back = std::sync::Arc::try_unwrap(shown).ok();
+    (layer.window, layer.hosted, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, hosted, x, y, width, height, clip);
+    shared.gui.mark_dirty();
 }
 
 /// Copy a `width` x `height` frame of 0RGB pixels (the top byte is

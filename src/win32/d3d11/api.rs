@@ -2921,7 +2921,7 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32) -> u64 {
 /// frame for that process (`embed`, #206).
 fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, width: i32, height: i32, picture: &[u32]) {
     if let Some((pid, target, x, y)) = crate::win32::embed::route(ctx, hwnd) {
-        let frame = crate::win32::embed::Frame { target, x, y, width, height, pixels: picture.to_vec() };
+        let frame = crate::win32::embed::Frame { target, source: hwnd, x, y, width, height, pixels: picture.to_vec() };
         crate::win32::embed::post(pid, frame);
         return;
     }

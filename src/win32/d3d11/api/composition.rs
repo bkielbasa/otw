@@ -290,6 +290,44 @@ pub(super) fn presented(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: u
     }
 }
 
+/// OTW_TRACE_EMBED: a visual tree, each visual with its offset,
+/// transform, clip and what it shows.
+fn describe_tree(state: &State, root: u32) -> Vec<String> {
+    let mut tree = Vec::new();
+    let mut stack = vec![root];
+    while let Some(va) = stack.pop() {
+        if tree.len() > 32 {
+            break;
+        }
+        let Some((Object::DcompVisual(v), _)) = state.objects.get(&va) else {
+            tree.push(format!("{va:#x} not a visual"));
+            continue;
+        };
+        let clip = match v.clip {
+            Clip::Object(o) => match state.objects.get(&o) {
+                Some((Object::DcompClip(r), _)) => format!("{r:?}"),
+                _ => "gone".into(),
+            },
+            other => format!("{other:?}"),
+        };
+        let shows = match state.objects.get(&v.content) {
+            Some((Object::SwapChain(c), _)) => {
+                let texture = match state.objects.get(&c.buffer) {
+                    Some((Object::Resource { id, .. }, _)) => state.resources.get(id).and_then(Resource::texture).map(|t| (t.width, t.height)),
+                    _ => None,
+                };
+                format!("chain {}x{} alpha {} presents {} texture {texture:?}", c.width, c.height, c.alpha, c.presents)
+            }
+            Some(_) => "not a swap chain".into(),
+            None if v.content == 0 => "nothing".into(),
+            None => format!("gone {:#x}", v.content),
+        };
+        tree.push(format!("{va:#x} at {:?} m {:?} clip {clip} {shows} children {:x?}", v.offset, v.transform, v.children));
+        stack.extend(v.children.iter().rev());
+    }
+    tree
+}
+
 /// Compose a target's visual tree into its window.
 fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
     let Some(Object::DcompTarget { hwnd, root, .. }) = object(ctx, target) else { return };
@@ -314,7 +352,12 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
             let texture = state.resources.get(id).and_then(Resource::texture)?;
             Some((texture.width, texture.height, pipeline::picture_argb(texture), chain.alpha == ALPHA_PREMULTIPLIED))
         };
-        dcomp::layers(root, &visual, &clip_of, &content)
+        let layers = dcomp::layers(root, &visual, &clip_of, &content);
+        if std::env::var_os("OTW_TRACE_EMBED").is_some() {
+            let list: Vec<String> = layers.iter().map(|l| format!("{}x{} at {:?} clip {:?} blend {} first {:#x}", l.width, l.height, &l.to_target[4..], l.clip, l.blend, l.pixels.first().copied().unwrap_or(0))).collect();
+            eprintln!("[dcomp] target {target:#x} window {hwnd:#x} {width}x{height}: {list:?} tree {:?}", describe_tree(state, root));
+        }
+        layers
     };
     if layers.is_empty() {
         return;

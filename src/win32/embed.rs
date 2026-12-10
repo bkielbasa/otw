@@ -41,10 +41,12 @@ pub struct Geometry {
 }
 
 /// A picture for a window of another process: `width` x `height` 0RGB
-/// pixels at (`x`, `y`) of `target`'s client area.
+/// pixels at (`x`, `y`) of `target`'s client area, drawn for `source`
+/// (the other process's window, a child of `target`, or `target` itself).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub target: u32,
+    pub source: u32,
     pub x: i32,
     pub y: i32,
     pub width: i32,
@@ -218,25 +220,72 @@ pub fn post(pid: u32, frame: Frame) {
 /// Returns whether there were any.
 pub fn take(ctx: &ApiContext) -> bool {
     publish(ctx);
+    let gone = forget_unhosted(ctx);
     if FRAMES.load(Ordering::SeqCst) == 0 {
-        return false;
+        return gone;
     }
     let me = ctx.shared.borrow().pid;
     let frames = kobj::with(|k| k.embed.take(me));
     if frames.is_empty() {
         return false;
     }
+    let trace = std::env::var_os("OTW_TRACE_EMBED").is_some();
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
     for frame in frames {
         if frame.pixels.len() < (frame.width.max(0) * frame.height.max(0)) as usize {
             continue;
         }
-        let Some((top, ox, oy, clip)) = crate::win32::user::dc_geometry(&shared.gui, frame.target, true) else { continue };
-        let Some(surface) = shared.gdi.surfaces.get_mut(&top) else { continue };
-        crate::win32::gdi::copy_frame(surface, &clip, ox + frame.x, oy + frame.y, frame.width, frame.height, &frame.pixels);
+        let Some((top, ox, oy, mut clip)) = crate::win32::user::dc_geometry(&shared.gui, frame.target, true) else { continue };
+        crate::win32::user::ensure_surface(shared, top);
+        if trace {
+            let visible = crate::win32::user::is_visible_chain(&shared.gui, frame.target);
+            eprintln!(
+                "[embed] process {me:#x}: frame {}x{} of {:#x} at {},{} of {:#x} (visible {visible}), first pixel {:#x}",
+                frame.width, frame.height, frame.source, frame.x, frame.y, frame.target, frame.pixels.first().copied().unwrap_or(0)
+            );
+        }
+        if frame.source == frame.target {
+            // Another process drew our window itself (a swap chain for
+            // it): its picture is the window's own.
+            let Some(surface) = shared.gdi.surfaces.get_mut(&top) else { continue };
+            crate::win32::gdi::copy_frame(surface, &clip, ox + frame.x, oy + frame.y, frame.width, frame.height, &frame.pixels);
+        } else {
+            // A child window of another process: above what this process
+            // draws on `target`, and kept while `target` is hidden, for
+            // when it shows (a frame that came while a popup was not yet
+            // shown, or that the popup's own WM_PAINT drew over, was lost
+            // before: Firefox's panels stayed black, #266).
+            if clip.is_empty() {
+                if let Some(window) = shared.gui.window(frame.target) {
+                    let (w, h) = crate::win32::user::client_size(window);
+                    clip = crate::win32::gfx::Region::from_rect(crate::win32::gfx::Rect::sized(ox, oy, w, h));
+                }
+            }
+            crate::win32::gdi::show_hosted(shared, top, frame.target, frame.source, ox + frame.x, oy + frame.y, clip, frame.width, frame.height, &frame.pixels);
+        }
         shared.gui.mark_dirty();
     }
+    true
+}
+
+/// Drop the layers of frames other processes drew for windows that are
+/// no longer children of ours (given back, destroyed, their process
+/// ended). Returns whether any went.
+fn forget_unhosted(ctx: &ApiContext) -> bool {
+    let hosted: Vec<(u32, u32, u32)> = ctx.shared.borrow().gdi.layers.iter().filter(|(_, l)| l.hosted != 0).map(|(&top, l)| (top, l.hosted, l.window)).collect();
+    if hosted.is_empty() {
+        return false;
+    }
+    let gone: Vec<u32> = kobj::with(|k| hosted.iter().filter(|(_, child, parent)| k.embed.host_of(*child) != Some(*parent) || k.window_process(*child).is_none()).map(|(top, _, _)| *top).collect());
+    if gone.is_empty() {
+        return false;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    for top in gone {
+        shared.gdi.layers.remove(&top);
+    }
+    shared.gui.mark_dirty();
     true
 }
 
@@ -245,7 +294,7 @@ mod tests {
     use super::*;
 
     fn frame(target: u32, x: i32, value: u32) -> Frame {
-        Frame { target, x, y: 0, width: 1, height: 1, pixels: vec![value] }
+        Frame { target, source: target, x, y: 0, width: 1, height: 1, pixels: vec![value] }
     }
 
     #[test]
