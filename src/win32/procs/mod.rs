@@ -457,11 +457,10 @@ pub fn describe<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> In
     let peak = *peak;
     let pid = shared.pid;
     let mut threads = vec![shared.main_thread];
-    for object in shared.sync.objects.values() {
-        if let crate::win32::sync::Object::Thread { id, exit: None } = object {
-            if !threads.contains(id) {
-                threads.push(*id);
-            }
+    // (Also those whose handles were closed, #305.)
+    for id in crate::win32::sync::live_threads(&shared.sync) {
+        if !threads.contains(&id) {
+            threads.push(id);
         }
     }
     threads.sort_unstable();

@@ -396,6 +396,7 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
         Some(Object::Event { .. }) => Some("Event"),
         Some(Object::Mutex { .. }) => Some("Mutant"),
         Some(Object::Semaphore { .. }) => Some("Semaphore"),
+        Some(Object::Timer { .. }) => Some("Timer"),
         Some(Object::Token { .. } | Object::ProcessToken { .. }) => Some("Token"),
         None => None,
     });
@@ -882,6 +883,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !ours(p(0)) {
                 return None;
             }
+            // An event, mutex, semaphore or timer shared with other
+            // processes: closed now, or once this process's waits on it
+            // end (#305).
+            if sync::close(ctx, p(0)) {
+                if trace(ctx) {
+                    eprintln!("[ipc {me}] CloseHandle {:#x}", p(0));
+                }
+                return ok(1);
+            }
             cancel(ctx, memory, p(0), None);
             {
                 let mut shared = ctx.shared.borrow_mut();
@@ -948,7 +958,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return None;
             };
             let close_source = p(6) & 1 != 0;
+            if source == me && sync::was_closed(ctx, p(1)) {
+                // A handle the program closed (#305).
+                return fail(ERROR_INVALID_HANDLE, 0);
+            }
+            // (This process's handle to a shared event, mutex, semaphore or
+            // timer is closed through `sync`, which knows it.)
+            let own_sync = |handle: u32| source == me && kobj::with(|k| k.sync_kind(me, handle).is_some());
             if kobj::with(|k| k.owns(source, p(1))) {
+                let close_here = close_source && !own_sync(p(1));
                 let new = kobj::with(|k| {
                     let new = k.duplicate(source, p(1), target, None);
                     if let Some(new) = new {
@@ -956,11 +974,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             k.set_inheritable(target, new, true);
                         }
                     }
-                    if close_source {
+                    if close_here {
                         k.close(source, p(1));
                     }
                     new
                 });
+                if close_source && !close_here {
+                    sync::close(ctx, p(1));
+                }
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle {:#x} of {source} into {target} = {new:x?}", p(1));
                 }
@@ -974,7 +995,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // child inherits is, #296), and the copy is a handle of its
             // own to the same object, which closing leaves the source as
             // it was (#300).
-            let sync_object = matches!(sync::object_kind(ctx, p(1)), Some(sync::ObjectKind::Event | sync::ObjectKind::Mutex | sync::ObjectKind::Semaphore));
+            let sync_object = matches!(sync::object_kind(ctx, p(1)), Some(sync::ObjectKind::Event | sync::ObjectKind::Mutex | sync::ObjectKind::Semaphore | sync::ObjectKind::Timer));
             if source == me && target == me && !sync_object {
                 return None;
             }
@@ -997,11 +1018,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     if let Some(new) = new.filter(|_| p(5) != 0) {
                         k.set_inheritable(target, new, true);
                     }
-                    if close_source {
-                        k.close(me, p(1));
-                    }
                     new
                 });
+                if close_source {
+                    sync::close(ctx, p(1));
+                }
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle {kind:?} {:#x} into {target} = {new:x?}", p(1));
                 }

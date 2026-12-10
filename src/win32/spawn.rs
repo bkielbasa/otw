@@ -1431,6 +1431,66 @@ mod tests {
         assert_eq!(SEEN[5].load(Ordering::SeqCst), 5);
     }
 
+    /// SetWaitableTimer(timer, now): due at once (a relative due time of
+    /// 100 ns), no period, no routine.
+    fn set_timer_now(ctx: &ApiContext, memory: &mut Sparse, timer: u32) -> u32 {
+        let _ = memory.write_bytes(BUFFER + 0x100, &(-1i64).to_le_bytes());
+        call(ctx, memory, "SetWaitableTimer", &[timer, BUFFER + 0x100, 0, 0, 0, 0])
+    }
+
+    #[test]
+    fn a_child_inherits_its_parents_inheritable_waitable_timers_by_number() {
+        // #306: a timer made inheritable (CreateWaitableTimer's
+        // SECURITY_ATTRIBUTES, which was not read, SetHandleInformation,
+        // an inheritable DuplicateHandle) never reached the child: `kobj`
+        // had no timers, and `handed_down` knew processes and threads only.
+        static HANDLES: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+        static OWNED: AtomicU32 = AtomicU32::new(0);
+        static SET: AtomicU32 = AtomicU32::new(0);
+        fn child(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+            let pid = ctx.shared.borrow().pid;
+            for (index, handle) in HANDLES.iter().enumerate() {
+                let handle = handle.load(Ordering::SeqCst);
+                if kobj::with(|k| k.owns(pid, handle)) {
+                    OWNED.fetch_or(1 << index, Ordering::SeqCst);
+                }
+                // The child sets each it has; its parent sees it.
+                if set_timer_now(ctx, memory, handle) == 1 {
+                    SET.fetch_or(1 << index, Ordering::SeqCst);
+                }
+            }
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        let sa = attributes(&mut memory, true);
+        // 0: inheritable in its Create call.
+        let made = call(&ctx, &mut memory, "CreateWaitableTimerA", &[sa, 1, 0]);
+        // 1: made inheritable afterwards.
+        let later = call(&ctx, &mut memory, "CreateWaitableTimerA", &[0, 1, 0]);
+        assert_eq!(call(&ctx, &mut memory, "SetHandleInformation", &[later, 1, 1]), 1);
+        // 2: an inheritable copy of one that is not.
+        let original = call(&ctx, &mut memory, "CreateWaitableTimerA", &[0, 1, 0]);
+        assert_eq!(call(&ctx, &mut memory, "DuplicateHandle", &[u32::MAX, original, u32::MAX, OUT, 0, 1, 2]), 1);
+        let copy = memory.read_u32(OUT).unwrap();
+        // 3: not inheritable.
+        let kept = call(&ctx, &mut memory, "CreateWaitableTimerA", &[0, 1, 0]);
+        let handles = [made, later, copy, kept];
+        assert!(handles.iter().all(|&h| h != 0) && copy != original);
+        for (index, &handle) in handles.iter().enumerate() {
+            HANDLES[index].store(handle, Ordering::SeqCst);
+            assert_eq!(call(&ctx, &mut memory, "GetHandleInformation", &[handle, OUT]), 1);
+            assert_eq!(memory.read_u32(OUT), Some(u32::from(index != 3)), "handle {index} in the parent");
+        }
+        let (process, _) = create_process(&ctx, &mut memory, true, 0, None);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+        assert_eq!(OWNED.load(Ordering::SeqCst), 0b0111, "the inheritable ones, by their numbers");
+        assert_eq!(SET.load(Ordering::SeqCst), 0b0111, "the child sets the ones it has");
+        for handle in [made, later, copy, original] {
+            assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[handle, 0]), 0, "{handle:#x}: set by the child");
+        }
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[kept, 0]), WAIT_TIMEOUT);
+    }
+
     #[test]
     fn duplicate_handle_in_its_own_process_gives_a_handle_of_its_own_for_every_kind() {
         // #300: a duplicate of an event, mutex or semaphore (or a process
@@ -1469,6 +1529,17 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "ReleaseMutex", &[mutex]), 1, "the owner releases it by either handle");
         assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
         assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[mutex, 0]), 0);
+        // A waitable timer (#306): the copy was the source's own number.
+        let timer = call(&ctx, &mut memory, "CreateWaitableTimerA", &[0, 1, 0]);
+        let copy = duplicate(&mut memory, timer);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[timer, 0]), WAIT_TIMEOUT, "not set");
+        assert_eq!(set_timer_now(&ctx, &mut memory, copy), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[timer, 0]), 0, "set through the copy");
+        assert_eq!(call(&ctx, &mut memory, "CancelWaitableTimer", &[timer]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[copy, 0]), WAIT_TIMEOUT, "cancelled through the source");
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        assert_eq!(set_timer_now(&ctx, &mut memory, timer), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[timer, INFINITE]), 0, "the source fires with its copy closed");
         // A process's handle: the same process.
         let (process, thread) = create_process(&ctx, &mut memory, false, 0, None);
         let copy = duplicate(&mut memory, process);

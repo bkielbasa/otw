@@ -58,6 +58,10 @@ pub enum Object {
     Mutex { owner: u32, owner_pid: u32, count: u32, abandoned: bool },
     /// A semaphore processes share, as an event.
     Semaphore { count: u32, max: u32 },
+    /// A waitable timer: signalled from its due time (`clock::uptime_ms`,
+    /// the same for every process); an auto-reset one is taken by a wait
+    /// and, if periodic, set again (#306).
+    Timer { manual: bool, due: Option<u64>, period: u64 },
     /// An access token of its own (CreateRestrictedToken, DuplicateToken,
     /// OpenThreadToken): any process with a handle sees the same token.
     Token { token: Box<crate::win32::security::Token> },
@@ -78,6 +82,7 @@ impl std::fmt::Debug for Object {
             Object::Event { manual, signaled } => write!(f, "Event(manual {manual}, signaled {signaled})"),
             Object::Mutex { owner, owner_pid, count, abandoned } => write!(f, "Mutex(owner {owner} of {owner_pid}, count {count}, abandoned {abandoned})"),
             Object::Semaphore { count, max } => write!(f, "Semaphore({count} of {max})"),
+            Object::Timer { manual, due, period } => write!(f, "Timer(manual {manual}, due {due:?}, period {period})"),
             Object::Token { token } => write!(f, "Token({})", token.user.name),
             Object::ProcessToken { pid } => write!(f, "ProcessToken({pid})"),
         }
@@ -360,7 +365,7 @@ impl Kernel {
                 // handle to it; then its name is free again (the next
                 // CreateMutex of a single-instance guard's name makes a
                 // new one, without ERROR_ALREADY_EXISTS).
-                Some(Object::Event { .. } | Object::Mutex { .. } | Object::Semaphore { .. }) => {
+                Some(Object::Event { .. } | Object::Mutex { .. } | Object::Semaphore { .. } | Object::Timer { .. }) => {
                     self.objects.remove(&id);
                     self.names.retain(|_, named| *named != id);
                 }
@@ -813,6 +818,31 @@ impl Kernel {
             Object::Event { .. } => Some(ObjectKind::Event),
             Object::Mutex { .. } => Some(ObjectKind::Mutex),
             Object::Semaphore { .. } => Some(ObjectKind::Semaphore),
+            Object::Timer { .. } => Some(ObjectKind::Timer),
+            _ => None,
+        }
+    }
+
+    /// SetWaitableTimer (`due` in `clock::uptime_ms`, then every `period`
+    /// ms) or CancelWaitableTimer (`due` None) on `pid`'s shared timer;
+    /// its waiters in every process look again. Whether it is one.
+    pub fn set_timer(&mut self, pid: u32, handle: u32, due: Option<u64>, period: u64) -> bool {
+        let Some(&id) = self.handles.get(&(pid, handle)) else {
+            return false;
+        };
+        let Some(Object::Timer { due: at, period: every, .. }) = self.objects.get_mut(&id) else {
+            return false;
+        };
+        *at = due;
+        *every = period;
+        self.wake_waiters(id);
+        true
+    }
+
+    /// When `pid`'s shared timer `handle` is due, if it is one that is set.
+    pub fn timer_due(&self, pid: u32, handle: u32) -> Option<u64> {
+        match self.get(pid, handle)? {
+            Object::Timer { due, .. } => *due,
             _ => None,
         }
     }
@@ -864,6 +894,7 @@ impl Kernel {
             Object::Event { signaled, .. } => *signaled,
             Object::Mutex { owner, .. } => *owner == 0 || *owner == thread,
             Object::Semaphore { count, .. } => *count > 0,
+            Object::Timer { due, .. } => due.is_some_and(|due| due <= crate::win32::clock::uptime_ms()),
             _ => return None,
         })
     }
@@ -882,6 +913,9 @@ impl Kernel {
                 return std::mem::replace(abandoned, false);
             }
             Some(Object::Semaphore { count, .. }) => *count = count.saturating_sub(1),
+            Some(Object::Timer { manual: false, due, period }) => {
+                *due = (*period > 0).then(|| due.unwrap_or(0) + *period);
+            }
             _ => {}
         }
         false

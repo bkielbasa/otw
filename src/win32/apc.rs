@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(crate::win32::nt::call(&ctx, &mut m, "CancelWaitableTimer", &[u64::from(timer)]).unwrap().value, 1);
         assert_eq!(wait(&ctx, &mut m, "SleepEx", &[0, 1]), 0);
         let timer = timer_with_routine(&ctx, &mut m, 1, 0);
-        ctx.shared.borrow_mut().sync.objects.remove(&timer);
+        assert!(crate::win32::sync::close(&ctx, timer));
         assert_eq!(wait(&ctx, &mut m, "SleepEx", &[0, 1]), 0);
         assert!(m.calls.is_empty());
     }

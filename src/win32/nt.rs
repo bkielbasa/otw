@@ -236,7 +236,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SHGetPropertyStoreFromParsingName" => 5,
         "SHStrDupW" | "SHStrDupA" => 2,
         "GetComputerNameExA" | "GetComputerNameExW" => 3,
-        "CreateWaitableTimerW" | "CreateWaitableTimerA" => 3,
+        "CreateWaitableTimerW" | "CreateWaitableTimerA" | "OpenWaitableTimerW" | "OpenWaitableTimerA" => 3,
         "CancelWaitableTimer" => 1,
         "RtlAddGrowableFunctionTable" => 6,
         "RtlGrowFunctionTable" => 2,
@@ -777,7 +777,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let mut handles: Vec<u32> = crate::win32::kobj::with(|k| k.handles_of(me));
             {
                 let shared = ctx.shared.borrow();
-                handles.extend(shared.sync.objects.keys().copied());
+                // (Not the closed ones a wait still holds, #305.)
+                handles.extend(shared.sync.objects.keys().copied().filter(|h| !crate::win32::sync::closed_in(&shared.sync, *h)));
                 handles.extend(shared.files.keys().copied());
             }
             handles.sort_unstable();
@@ -810,8 +811,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(STATUS_SUCCESS)
         }
         "NtClose" => {
-            win32(ctx, memory, "KERNEL32.dll", "CloseHandle", &[p(0)]);
-            ok(STATUS_SUCCESS)
+            // (A handle closed before: STATUS_INVALID_HANDLE, #305.)
+            let closed = win32(ctx, memory, "KERNEL32.dll", "CloseHandle", &[p(0)]) != 0;
+            ok(if closed { STATUS_SUCCESS } else { 0xC000_0008 }) // STATUS_INVALID_HANDLE
         }
         "NtDuplicateObject" | "NtMapViewOfSection" | "NtUnmapViewOfSection" | "NtOpenFile" | "NtQueryObject" => {
             ok(STATUS_NOT_IMPLEMENTED)
@@ -1065,8 +1067,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(win32(ctx, memory, "KERNEL32.dll", "CreateSemaphoreW", &[p(0), p(1), p(2), p(3)]) as u64)
         }
         // (security, name, flags: 1 manual reset, access)
-        "CreateWaitableTimerExW" | "CreateWaitableTimerExA" => ok(crate::win32::sync::create_timer(ctx, p(2) & 1 != 0) as u64),
-        "CreateWaitableTimerW" | "CreateWaitableTimerA" => ok(crate::win32::sync::create_timer(ctx, p(1) != 0) as u64),
+        // A name makes it the session's; SECURITY_ATTRIBUTES' bInheritHandle
+        // hands it to a child (#306).
+        "CreateWaitableTimerExW" | "CreateWaitableTimerExA" => {
+            let timer = crate::win32::sync::timer_name(memory, p(1), name.ends_with('W'));
+            let inherit = crate::win32::sync::inherits(memory, p(0));
+            ok(crate::win32::sync::create_timer(ctx, p(2) & 1 != 0, timer, inherit) as u64)
+        }
+        "CreateWaitableTimerW" | "CreateWaitableTimerA" => {
+            let timer = crate::win32::sync::timer_name(memory, p(2), name.ends_with('W'));
+            let inherit = crate::win32::sync::inherits(memory, p(0));
+            ok(crate::win32::sync::create_timer(ctx, p(1) != 0, timer, inherit) as u64)
+        }
+        // (access, inherit, name)
+        "OpenWaitableTimerW" | "OpenWaitableTimerA" => {
+            let timer = crate::win32::sync::timer_name(memory, p(2), name.ends_with('W'));
+            ok(crate::win32::sync::open_timer(ctx, timer, p(1) != 0) as u64)
+        }
         "CancelWaitableTimer" => {
             ctx.shared.borrow_mut().sync.apcs.cancel(p(0));
             ok(u64::from(crate::win32::sync::cancel_timer(ctx, p(0))))

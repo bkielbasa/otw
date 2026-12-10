@@ -315,7 +315,7 @@ fn create_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, launch: &Launc
 /// A process handle closed: its object goes (the CRT closes it after
 /// `_cwait`, `_P_WAIT` and `_P_DETACH`).
 fn close_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
-    ctx.shared.borrow_mut().sync.objects.remove(&handle);
+    // (CloseHandle closes it since #305.)
     kernel(ctx, memory, "CloseHandle", &[handle]);
 }
 

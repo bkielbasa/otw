@@ -8824,7 +8824,8 @@ mod tests {
     #[test]
     fn messages_to_windows_of_ended_threads_are_delivered_at_once() {
         let ctx = with_progress_bar(0x300, 2);
-        ctx.shared.borrow_mut().sync.objects.insert(0x500, crate::win32::sync::Object::Thread { id: 2, exit: Some(0) });
+        crate::win32::sync::new_thread_handle(&ctx, 2);
+        crate::win32::sync::thread_exited(&ctx, 2, 0);
         let mut memory = Sparse(Default::default(), 3);
         assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 5, 0]), None);
     }

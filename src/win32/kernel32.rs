@@ -986,6 +986,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "CloseHandle" | "_lclose" => {
             trace_io(ctx, args[0], format_args!("closed"));
+            // An event, mutex, semaphore, timer, thread or process handle
+            // of this process's (#305).
+            if name == "CloseHandle" && crate::win32::sync::close(ctx, args[0]) {
+                ctx.shared.borrow_mut().own_inheritable.remove(&args[0]);
+                return ok(1);
+            }
             let pid = ctx.shared.borrow().pid;
             crate::win32::locks::with(|locks| locks.release(pid, Some(args[0])));
             crate::win32::shares::with(|shares| shares.release(pid, Some(args[0])));
@@ -996,6 +1002,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 shared.own_inheritable.remove(&args[0]);
             }
             let closed = crt::close_file(ctx, args[0]);
+            if !closed && name == "CloseHandle" && crate::win32::sync::was_closed(ctx, args[0]) {
+                // Closed before (#305).
+                set_error(ctx, 6); // ERROR_INVALID_HANDLE
+                return ok(0);
+            }
             ok(if name == "_lclose" {
                 if closed {
                     0
@@ -1175,6 +1186,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // (handle source process, source, target process, &new, access,
             // inherit, options)
             let me = ctx.shared.borrow().pid;
+            if crate::win32::sync::was_closed(ctx, args[1]) {
+                // A handle the program closed (#305).
+                set_error(ctx, 6); // ERROR_INVALID_HANDLE
+                return ok(0);
+            }
             let duplicate = if args[1] == 0xFFFF_FFFE {
                 crate::win32::sync::new_thread_handle(ctx, memory.current_thread())
             } else if args[1] == u32::MAX {
@@ -1204,9 +1220,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 // Inheritable as bInheritHandle says (WiX's Burn hands
                 // its copy an inheritable duplicate of its file, #298).
                 crate::win32::spawn::set_own_inheritable(ctx, duplicate, args[5] != 0);
-                // DUPLICATE_CLOSE_SOURCE: a file's is closed (a process's
-                // or thread's handle holds nothing open).
-                if args[6] & 1 != 0 && ctx.shared.borrow().files.contains_key(&args[1]) {
+                // DUPLICATE_CLOSE_SOURCE: the source is closed (a file,
+                // or since #305 a process's or thread's handle).
+                if args[6] & 1 != 0 && args[1] < 0xFFFF_FFFE {
                     let _ = dispatch(ctx, memory, "CloseHandle", &[args[1]]);
                 }
             }
