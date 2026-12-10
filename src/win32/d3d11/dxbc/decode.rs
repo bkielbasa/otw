@@ -344,6 +344,11 @@ pub struct Program {
     pub samplers: Vec<u32>,
     pub writes_depth: bool,
     pub uses_discard: bool,
+    /// A pixel shader's `[earlydepthstencil]`: dcl_globalFlags with
+    /// forceEarlyDepthStencil (D3D11_SB_GLOBAL_FLAG_FORCE_EARLY_DEPTH_STENCIL,
+    /// bit 13 of the token). The depth and stencil tests (and writes) run
+    /// before the shader, whatever it does.
+    pub early_depth_stencil: bool,
     /// deriv_rt*, or a sample with an implicit level of detail.
     pub uses_derivatives: bool,
     /// A geometry shader's declarations: input primitive, output topology,
@@ -749,7 +754,8 @@ impl Program {
                 let tables = (0..counts & 0xFFFF).map(|_| cursor.next()).collect::<Result<Vec<u32>, String>>()?;
                 self.interfaces.push(Interface { slot, array: (counts >> 16).max(1), tables });
             }
-            op::DCL_CONSTANT_BUFFER | op::DCL_GLOBAL_FLAGS | 91 | 107 | 112 | op::DCL_STREAM => {}
+            op::DCL_GLOBAL_FLAGS => self.early_depth_stencil = token & (1 << 13) != 0,
+            op::DCL_CONSTANT_BUFFER | 91 | 107 | 112 | op::DCL_STREAM => {}
             _ => return Ok(false),
         }
         Ok(true)

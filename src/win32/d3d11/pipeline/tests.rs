@@ -569,6 +569,84 @@ fn a_pixel_shader_with_derivatives_counts_each_pixel_once_in_a_uav() {
     }
 }
 
+/// Two 32 x 32 squares, the front one (z 0.2) drawn before the back one
+/// (z 0.8), depth LESS, with a pixel shader that counts its runs with an
+/// atomic add on a raw UAV it declares (u1); `flags` is its
+/// dcl_globalFlags token's (bit 13 forceEarlyDepthStencil), `discard`
+/// whether it may discard. The count, and the pixels whose depth is not
+/// the front square's.
+fn counted_behind(flags: Option<u32>, discard: bool, quads: bool) -> (u32, usize) {
+    let mut v = Vec::new();
+    for (z, red) in [(0.2, 1.0), (0.8, 0.0)] {
+        for (x, y) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)] {
+            vertex(&mut v, [x, y, z], [red, 1.0, 0.0, 1.0], [0.0, 0.0]);
+        }
+    }
+    let (mut resources, mut pipeline) = setup(v, &[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    resources.insert(4, texture(Texture::new(format::R32G32B32A32_FLOAT, 32, 32, 1, 1, 1)));
+    let mut depth = Texture::new(format::D32_FLOAT, 32, 32, 1, 1, 1);
+    for chunk in depth.data[0].chunks_exact_mut(4) {
+        format::write_depth(format::D32_FLOAT, 1.0, chunk);
+    }
+    resources.insert(5, texture(depth));
+    resources.insert(7, buffer(vec![0; 4]));
+    pipeline.render_targets[0] = Some(View { resource: 4, format: format::R32G32B32A32_FLOAT, dimension: 4, ..View::default() });
+    pipeline.depth_stencil = Some(View { resource: 5, format: format::D32_FLOAT, dimension: 4, ..View::default() });
+    pipeline.depth_state.depth = true;
+    pipeline.depth_state.depth_write = true;
+    pipeline.depth_state.depth_func = 2; // LESS
+    pipeline.viewports = vec![[0.0, 0.0, 32.0, 32.0, 0.0, 1.0]];
+    pipeline.rasterizer.cull = 1;
+    pipeline.ps_uavs = vec![None, Some(View { resource: 7, dimension: 1, elements: 1, flags: 1, ..View::default() })];
+    let mut tokens = Vec::new();
+    if let Some(flags) = flags {
+        tokens.extend([0x0100_006A | flags]); // dcl_globalFlags
+    }
+    tokens.extend([
+        0x0300_009D, 0x0011_E000, 1, // dcl_uav_raw u1
+        0x0300_0062 | 2 << 11, 0x0010_1032, 1, // dcl_input_ps linear v1.xy
+        0x0300_0065, 0x0010_20F2, 0, // dcl_output o0.xyzw
+        0x0700_00AD, 0x0011_E0F2, 1, 0x0000_4001, 0, 0x0000_4001, 1, // atomic_iadd u1, l(0), l(1)
+    ]);
+    if discard {
+        // discard_nz l(0): never taken, but the program may discard.
+        tokens.extend([0x0300_000D | 1 << 18, 0x0000_4001, 0]);
+    }
+    // mov o0, l(0.25, 0.25, 0.25, 0.25); ret
+    tokens.extend([0x0800_0036, 0x0010_20F2, 0, 0x0000_4002, 0x3E80_0000, 0x3E80_0000, 0x3E80_0000, 0x3E80_0000, 0x0100_003E]);
+    let mut ps = Shader::parse(&with_program(PS_DERIV, &tokens)).unwrap();
+    assert!(ps.has_uavs());
+    assert_eq!(ps.forces_early_depth(), flags.is_some_and(|f| f & 1 << 13 != 0));
+    assert_eq!(ps.uses_discard(), discard);
+    ps.quad = quads;
+    pipeline.ps.shader = Some(Arc::new(ps));
+    draw(&mut resources, &pipeline, DrawCall::Indexed(12, 0, 0, 1, 0)).unwrap();
+    let d = &resources[&5].texture().unwrap().data[0];
+    let behind = (0..32 * 32).filter(|i| format::read_depth(format::D32_FLOAT, &d[i * 4..i * 4 + 4]) >= 0.5).count();
+    (words(&resources, 7)[0], behind)
+}
+
+#[test]
+fn a_pixel_shader_with_uavs_runs_for_hidden_pixels_unless_it_declares_earlydepthstencil() {
+    // #333: D3D11 tests depth before a pixel shader with UAVs only when
+    // it declares [earlydepthstencil]; otherwise the shader runs (and
+    // counts) for every pixel of the back square too, and the test after
+    // it rejects them.
+    for quads in [true, false] {
+        for discard in [false, true] {
+            let (count, behind) = counted_behind(None, discard, quads);
+            assert_eq!((count, behind), (2 * 32 * 32, 0), "no flags, discard {discard}, quads {quads}");
+            // Other global flags (refactoringAllowed) change nothing.
+            let (count, _) = counted_behind(Some(1 << 11), discard, quads);
+            assert_eq!(count, 2 * 32 * 32, "refactoringAllowed, discard {discard}, quads {quads}");
+            // [earlydepthstencil]: the back square fails before it runs,
+            // even with a discard in the program.
+            let (count, behind) = counted_behind(Some(1 << 11 | 1 << 13), discard, quads);
+            assert_eq!((count, behind), (32 * 32, 0), "earlydepthstencil, discard {discard}, quads {quads}");
+        }
+    }
+}
+
 #[test]
 fn a_neighbours_values_come_from_the_triangles_plane() {
     // A triangle with a perspective-divided attribute: the plane's value

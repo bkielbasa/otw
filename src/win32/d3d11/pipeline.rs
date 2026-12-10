@@ -1766,7 +1766,10 @@ fn shade_band(
     setup.clip = setup.clip.intersect(&clip);
     let ds_state = pipeline.depth_state;
     let reference = pipeline.stencil_ref as u8;
-    let early_depth = ps.is_none_or(|ps| !ps.writes_depth() && !ps.uses_discard());
+    // The depth and stencil tests before the pixel shader or after it
+    // (#333): a shader with UAVs runs, and writes them, for pixels that
+    // then fail, unless it declares [earlydepthstencil].
+    let early_depth = ps.is_none_or(|ps| ps.early_depth());
     let mut ps_invocation = ps.map(Invocation::new);
     let ps_binds = Binds::new(stage.resources, &pipeline.ps, uavs);
     // A pixel shader taking derivatives runs for the pixel's

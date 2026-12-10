@@ -253,6 +253,27 @@ impl Shader {
         self.program.uses_discard
     }
 
+    /// Whether a pixel shader declares `[earlydepthstencil]`
+    /// (forceEarlyDepthStencil in dcl_globalFlags).
+    pub fn forces_early_depth(&self) -> bool {
+        self.program.early_depth_stencil
+    }
+
+    /// Whether the program declares a UAV (u#): it may have effects
+    /// outside its outputs.
+    pub fn has_uavs(&self) -> bool {
+        !self.program.uavs.is_empty()
+    }
+
+    /// Whether a pixel shader's depth and stencil tests run before it
+    /// (D3D11's rule): always with `[earlydepthstencil]`; otherwise only
+    /// when running it first could make no difference, that is when it
+    /// writes no depth, never discards and has no UAVs (a UAV write or
+    /// atomic happens even for a pixel that then fails the test).
+    pub fn early_depth(&self) -> bool {
+        self.forces_early_depth() || (!self.writes_depth() && !self.uses_discard() && !self.has_uavs())
+    }
+
     /// Whether the program takes screen-space derivatives (deriv_rt*, or
     /// a sample with an implicit level of detail).
     pub fn uses_derivatives(&self) -> bool {
