@@ -9,7 +9,15 @@
  *                       the A one with that ANSI copy, unless a handler
  *                       returned EXCEPTION_CONTINUE_EXECUTION
  * Either way the call returns and the last error is as it was; a handler
- * removed sees no more. It ends with 0 when every check passed, else
+ * removed sees no more.
+ * Then a CPU fault (a division by zero) as Windows' RtlDispatchException
+ * hands it round (#284): the vectored exception handlers first, those
+ * added First first, until one returns EXCEPTION_CONTINUE_EXECUTION; with
+ * none doing so (and no frame handler of the program's) the top-level
+ * filter; whichever continues, the vectored continue handlers after it,
+ * in their own order, until one of them continues; the thread goes on at
+ * the context as the handler mended it.
+ * It ends with 0 when every check passed, else
  * 100 * (the first failed check) + the number failed (tests/dbgstr_vm.rs). */
 #include "win.h"
 
@@ -36,6 +44,9 @@ IMPORT void WINAPI OutputDebugStringW(const WCHAR *);
 IMPORT void WINAPI SetLastError(DWORD);
 IMPORT DWORD WINAPI GetLastError(void);
 IMPORT void WINAPI ExitProcess(UINT);
+IMPORT void *WINAPI AddVectoredContinueHandler(UINT, VECTORED_HANDLER);
+IMPORT UINT WINAPI RemoveVectoredContinueHandler(void *);
+IMPORT VECTORED_HANDLER WINAPI SetUnhandledExceptionFilter(VECTORED_HANDLER);
 
 #define DBG_PRINTEXCEPTION_C 0x40010006
 #define DBG_PRINTEXCEPTION_WIDE_C 0x4001000A
@@ -108,6 +119,53 @@ static unsigned output(int wide, LONG answer) {
     return order;
 }
 
+#define STATUS_INTEGER_DIVIDE_BY_ZERO 0xC0000094
+
+/* `n / d` by the CPU's own division (a fault when `d` is 0). */
+static unsigned divide(unsigned n, unsigned d) {
+    unsigned q;
+    __asm__ volatile("xorl %%edx, %%edx\n\tdivl %%ecx" : "=a"(q) : "a"(n), "c"(d) : "edx");
+    return q;
+}
+
+/* The fault's handlers: each notes its letter; the one named in `mender`
+ * sets the divisor (ECX, RCX, in the CONTEXT) to 1 and continues. */
+static char called[16];
+static int count_called, fault_ok = 1;
+static char mender;
+
+static LONG note(EXCEPTION_POINTERS *pointers, char letter) {
+    if (pointers->ExceptionRecord->ExceptionCode != STATUS_INTEGER_DIVIDE_BY_ZERO) {
+        fault_ok = 0;
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (count_called < 15) called[count_called++] = letter;
+    if (letter != mender) return EXCEPTION_CONTINUE_SEARCH;
+#ifdef _WIN64
+    *(unsigned long long *)((char *)pointers->ContextRecord + 0x80) = 1; /* Rcx */
+#else
+    *(DWORD *)((char *)pointers->ContextRecord + 0xAC) = 1; /* Ecx */
+#endif
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static LONG WINAPI handler_a(EXCEPTION_POINTERS *p) { return note(p, 'a'); }
+static LONG WINAPI handler_b(EXCEPTION_POINTERS *p) { return note(p, 'b'); }
+static LONG WINAPI continue_c(EXCEPTION_POINTERS *p) { return note(p, 'c'); }
+static LONG WINAPI continue_d(EXCEPTION_POINTERS *p) { return note(p, 'd'); }
+static LONG WINAPI filter_f(EXCEPTION_POINTERS *p) { return note(p, 'f'); }
+
+/* 42 / 0 with `by` mending it: whether the handlers called were `want`,
+ * in that order, and the division came out 42. */
+static int fault(char by, const char *want) {
+    static volatile unsigned zero;
+    count_called = 0;
+    mender = by;
+    unsigned q = divide(42, zero);
+    called[count_called] = 0;
+    return q == 42 && same(called, want);
+}
+
 void start(void) {
     // No vectored handler: nothing to see, the call returns.
     OutputDebugStringA("before\n");
@@ -123,5 +181,26 @@ void start(void) {
     check(RemoveVectoredExceptionHandler(added) != 0);
     check(output(0, EXCEPTION_CONTINUE_SEARCH) == 0);
     check(output(1, EXCEPTION_CONTINUE_SEARCH) == 0);
+
+    // A fault: b (added First) before a; the continue handlers d (First)
+    // before c; none after the one that continues, in either list.
+    void *a = AddVectoredExceptionHandler(0, handler_a);
+    void *b = AddVectoredExceptionHandler(1, handler_b);
+    void *c = AddVectoredContinueHandler(0, continue_c);
+    void *d = AddVectoredContinueHandler(1, continue_d);
+    check(a && b && c && d);
+    check(fault('b', "bdc"));
+    check(fault('a', "badc"));
+    // None of them mends it: the top-level filter does, then the continue
+    // handlers see it.
+    SetUnhandledExceptionFilter(filter_f);
+    check(fault('f', "bafdc"));
+    // Each removed from its own list only.
+    check(RemoveVectoredContinueHandler(a) == 0);
+    check(RemoveVectoredExceptionHandler(d) == 0);
+    check(RemoveVectoredContinueHandler(d) != 0);
+    check(RemoveVectoredExceptionHandler(b) != 0);
+    check(fault('a', "ac"));
+    check(fault_ok);
     ExitProcess(failed ? first_failed * 100 + (failed > 99 ? 99 : failed) : 0);
 }

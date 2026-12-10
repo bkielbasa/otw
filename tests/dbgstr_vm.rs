@@ -3,7 +3,10 @@
 //! scripts/guests/dbgstr.c by scripts/build-dbgstr-guests.sh) register a
 //! handler and check DBG_PRINTEXCEPTION_C, DBG_PRINTEXCEPTION_WIDE_C and
 //! their parameters, their order, EXCEPTION_CONTINUE_EXECUTION ending
-//! OutputDebugStringW at the wide one, and the last error kept; they end
+//! OutputDebugStringW at the wide one, and the last error kept; then a
+//! division by zero going round the vectored exception handlers, the
+//! top-level filter and the vectored continue handlers in Windows' order
+//! (#284). They end
 //! with 0 when every check passed, else 100 times the first failed check
 //! plus the number failed (#263).
 

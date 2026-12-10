@@ -18,7 +18,8 @@ trap 'rm -rf "$work"' EXIT
 
 # name@bytes of arguments (32-bit stdcall).
 def_kernel32="AddVectoredExceptionHandler@8 RemoveVectoredExceptionHandler@4 OutputDebugStringA@4
-  OutputDebugStringW@4 SetLastError@4 GetLastError@0 ExitProcess@4"
+  OutputDebugStringW@4 SetLastError@4 GetLastError@0 ExitProcess@4
+  AddVectoredContinueHandler@8 RemoveVectoredContinueHandler@4 SetUnhandledExceptionFilter@4"
 
 # The import library for machine $1 (i386 or i386:x86-64) into $2.
 import_lib() {
