@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The handle that means "me": what a child inherits, and a copy that was its original](2026-12-10-the-handle-that-means-me.md) (#298, #299, #300)
 - [Drawn in the colour it had: telling a drawn pixel from an untouched one by asking, not by comparing](2026-12-10-drawn-in-the-colour-it-had.md) (#321)
 - [Reading pixels back out: OpenGL's pack path, a luminance that is a sum, and a packed type read backwards](2026-12-10-reading-pixels-back-out.md) (#286)
 - [A wide pen is a region: round corners nobody asked for, gaps in the background colour, and dashes three pixels long](2026-12-10-a-wide-pen-is-a-region.md) (#303, #304)
