@@ -1130,6 +1130,10 @@ pub(crate) fn copy_frame(surface: &mut Surface, clip: &Region, dx: i32, dy: i32,
     let stride = surface.width as usize;
     for band in &region.rects {
         let n = (band.right - band.left) as usize;
+        for y in band.top..band.bottom {
+            let at = y as usize * stride + band.left as usize;
+            surface.mark_drawn(at..at + n);
+        }
         let copy_row = |y: i32, row: &mut [u32]| {
             let from = ((y - dy) * width + (band.left - dx)) as usize;
             let to = band.left as usize;
@@ -1963,19 +1967,34 @@ pub fn insert_bitmap(ctx: &ApiContext, surface: Surface) -> u32 {
     ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(Bitmap { surface, dib: None }))
 }
 
-/// Write a DIB section's host surface back to its guest bits.
-fn sync_out<M: GuestMemory + ?Sized>(memory: &mut M, shared: &SharedState, handle: u32) {
-    if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get(&handle) {
+/// Write a DIB section's host surface back to its guest bits. A section
+/// whose pixels do not all survive a trip through 8 bits a channel keeps
+/// the bits of the pixels not drawn ([`keep_undrawn`]).
+fn sync_out<M: GuestMemory + ?Sized>(memory: &mut M, shared: &mut SharedState, handle: u32) {
+    if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) {
+        let drawn = bitmap.surface.drawn.take();
         if let Some(section) = &bitmap.dib {
+            let drawn = drawn.filter(|_| bitmap.surface.width == section.width.abs() && bitmap.surface.height == section.height.abs());
             let info = dib_section_info(section);
             let lines = info.height.unsigned_abs() as usize;
             let mut bits = encode_dib(&info, &bitmap.surface, 0, lines);
             if let Some(fields) = lossy_fields(section) {
                 if let Some(old) = memory.read_bytes(section.bits, bits.len()) {
-                    keep_untouched(fields, section.bpp, &old, &mut bits);
+                    keep_undrawn(fields, (section.bpp, section.width, section.height), drawn.as_deref(), &old, &mut bits);
                 }
             }
             let _ = memory.write_bytes(section.bits, &bits);
+        }
+    }
+}
+
+/// Start noting which pixels of a DIB section's surface a drawing call
+/// writes, if it is one whose pixels do not all survive a trip through 8
+/// bits a channel ([`sync_out`] writes it back by them).
+fn track_drawing(shared: &mut SharedState, handle: u32) {
+    if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) {
+        if bitmap.dib.as_ref().is_some_and(|section| lossy_fields(section).is_some()) {
+            bitmap.surface.track_drawing();
         }
     }
 }
@@ -1990,16 +2009,33 @@ fn lossy_fields(section: &DibSection) -> Option<Fields> {
 }
 
 /// Each `bpp`-bit pixel of `new` (a section's bits encoded from its
-/// surface) whose colour is the one its `old` pixel already has goes back
-/// to the old pixel: GDI on Windows leaves the pixels it does not draw as
-/// they are, the low bits of a 10-bit field and bits outside the masks
-/// with them (#269).
-fn keep_untouched(fields: Fields, bpp: u16, old: &[u8], new: &mut [u8]) {
+/// surface) that was not drawn goes back to its `old` pixel: GDI on
+/// Windows leaves the pixels it does not draw as they are, the low bits of
+/// a 10-bit field and bits outside the masks with them (#269), and writes
+/// a drawn one whole, the fields and 0 elsewhere, even in the colour it
+/// already had (#321). `drawn` has a bit a pixel, set for the drawn ones;
+/// without it (a surface changed in a way not tracked) a pixel whose
+/// colour is its old pixel's counts as not drawn.
+fn keep_undrawn(fields: Fields, (bpp, width, height): (u16, i32, i32), drawn: Option<&[u64]>, old: &[u8], new: &mut [u8]) {
     let size = bpp as usize / 8;
-    for (new, old) in new.chunks_exact_mut(size).zip(old.chunks_exact(size)) {
-        let pixel = |bytes: &[u8]| bytes.iter().rev().fold(0u32, |value, &byte| value << 8 | byte as u32);
-        if pixel(new) != pixel(old) && fields.rgb(pixel(new)) == fields.rgb(pixel(old)) {
-            new.copy_from_slice(old);
+    let width = width.unsigned_abs() as usize;
+    let lines = height.unsigned_abs() as usize;
+    let stride = (width * bpp as usize).div_ceil(32) * 4;
+    let pixel = |bytes: &[u8]| bytes.iter().rev().fold(0u32, |value, &byte| value << 8 | byte as u32);
+    for (line, (new, old)) in new.chunks_exact_mut(stride).zip(old.chunks_exact(stride)).enumerate().take(lines) {
+        // (The surface's rows go top-down, a bottom-up section's lines up.)
+        let y = if height > 0 { lines - 1 - line } else { line };
+        // (A row's padding is no pixel's: it stays as it was.)
+        new[width * size..].copy_from_slice(&old[width * size..]);
+        for (x, (new, old)) in new.chunks_exact_mut(size).zip(old.chunks_exact(size)).take(width).enumerate() {
+            let index = y * width + x;
+            let undrawn = match drawn {
+                Some(drawn) => drawn.get(index / 64).is_some_and(|word| word & (1 << (index % 64)) == 0),
+                None => pixel(new) != pixel(old) && fields.rgb(pixel(new)) == fields.rgb(pixel(old)),
+            };
+            if undrawn {
+                new.copy_from_slice(old);
+            }
         }
     }
 }
@@ -2121,6 +2157,7 @@ pub fn with_dc<M: GuestMemory + ?Sized, R>(
     let resolved = resolve(shared, hdc)?;
     if let Some(handle) = resolved.dib {
         sync_in(memory, shared, handle);
+        track_drawing(shared, handle);
     }
     let mut surface = take_surface(shared, resolved.key)?;
     let result = {
@@ -4794,7 +4831,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let mut shared = ctx.shared.borrow_mut();
             let shared = &mut *shared;
             sync_in(memory, shared, hbm);
+            track_drawing(shared, hbm);
             if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&hbm) {
+                // The lines given are written whole (run-length encoded
+                // bits: the pixels they set, not tracked).
+                let (height, width) = (info.height.unsigned_abs() as usize, bitmap.surface.width.max(0) as usize);
+                let rle = info.compression == 1 || info.compression == 2;
+                for line in (start as usize)..(start as usize + lines as usize).min(if rle { 0 } else { height }) {
+                    let y = if info.height > 0 { height - 1 - line } else { line };
+                    bitmap.surface.mark_drawn(y * width..(y + 1) * width);
+                }
                 decode_dib(
                     &info,
                     &bits,
@@ -5310,6 +5356,7 @@ fn set_bitmap_bits<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ha
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
     sync_in(memory, shared, handle);
+    track_drawing(shared, handle);
     let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) else { return 0 };
     let (info, stride) = bitmap_bits_layout(bitmap);
     let count = (count.unsigned_abs() as usize).min(stride * bitmap.surface.height.max(0) as usize);
@@ -5329,6 +5376,7 @@ fn set_bitmap_bits<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ha
     // The whole pixels the bytes cover.
     let pixels = ((count / stride.max(1)) * width + ((count % stride.max(1)) * 8 / info.bpp.max(1) as usize).min(width)).min(decoded.pixels.len());
     bitmap.surface.pixels[..pixels].copy_from_slice(&decoded.pixels[..pixels]);
+    bitmap.surface.mark_drawn(0..pixels);
     sync_out(memory, shared, handle);
     count as i32
 }
@@ -5670,6 +5718,7 @@ fn with_two_surfaces<M: GuestMemory + ?Sized>(
     }
     if let Some(handle) = dst.dib {
         sync_in(memory, shared, handle);
+        track_drawing(shared, handle);
     }
     // Of a source that is another surface than the destination's, only
     // the rows the blit reads.
@@ -6720,6 +6769,54 @@ mod tests {
     }
 
     #[test]
+    fn a_pixel_drawn_in_the_colour_it_had_is_written_whole() {
+        // A bottom-up 3x2 555 section (rows of 8 bytes, 2 of them padding),
+        // all 0xFF: each pixel white with the unused top bit set. Windows
+        // writes a drawn pixel whole, white as 0x7FFF, though it was white
+        // already; the others keep their top bit (#321).
+        let (ctx, mut memory) = setup();
+        let mut header = bitfields_header(40, 3, 2, 16, None);
+        header[8..12].copy_from_slice(&2i32.to_le_bytes());
+        let (dc, _, bits) = bitfields_section(&ctx, &mut memory, &header, 0x1000);
+        memory.write_bytes(bits, &[0xFF; 16]);
+        // (1, 0): the top row, the section's second line.
+        gdi(&ctx, &mut memory, "SetPixelV", &[dc, 1, 0, WHITE]);
+        assert_eq!(halfwords(&mut memory, bits, 8), [0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x7FFF, 0xFFFF, 0xFFFF]);
+        // WHITENESS over the first two pixels of the bottom row.
+        gdi(&ctx, &mut memory, "PatBlt", &[dc, 0, 1, 2, 1, 0x00FF_0062]);
+        assert_eq!(halfwords(&mut memory, bits, 8), [0x7FFF, 0x7FFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x7FFF, 0xFFFF, 0xFFFF]);
+        // A copy from a white bitmap (the rows' fast path) onto (2, 0).
+        let white = colour_dc(&ctx, &mut memory, 1, 1, WHITE);
+        gdi(&ctx, &mut memory, "BitBlt", &[dc, 2, 0, 1, 1, white, 0, 0, 0x00CC_0020]);
+        assert_eq!(halfwords(&mut memory, bits, 8), [0x7FFF, 0x7FFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x7FFF, 0x7FFF, 0xFFFF]);
+        // SetDIBits writes the lines it is given whole: line 0 (the bottom row).
+        let mut info = bitfields_header(40, 3, 2, 16, None);
+        info[8..12].copy_from_slice(&2i32.to_le_bytes());
+        memory.write_bytes(0x2000, &info);
+        memory.write_bytes(0x2100, &[0xFF, 0x7F, 0xFF, 0x7F, 0xFF, 0x7F, 0, 0]);
+        let section = gdi(&ctx, &mut memory, "GetCurrentObject", &[dc, 7]);
+        let other = gdi(&ctx, &mut memory, "CreateBitmap", &[1, 1, 1, 1, 0]);
+        gdi(&ctx, &mut memory, "SelectObject", &[dc, other]);
+        memory.write_bytes(bits, &[0xFF; 16]);
+        assert_eq!(gdi(&ctx, &mut memory, "SetDIBits", &[0, section, 0, 1, 0x2100, 0x2000, 0]), 1);
+        assert_eq!(halfwords(&mut memory, bits, 8), [0x7FFF, 0x7FFF, 0x7FFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF]);
+    }
+
+    #[test]
+    fn without_knowing_what_was_drawn_a_pixel_of_the_colour_it_had_keeps_its_bits() {
+        // 555 pixels, the second line's: 0xFFFF and 0x7FFF are both white.
+        let fields = Fields::of(masks_of(16, None));
+        let old = [0xFF, 0xFF, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00];
+        let mut new = [0xFF, 0x7F, 0x1F, 0x00, 0xFF, 0x7F, 0x00, 0x00];
+        keep_undrawn(fields, (16, 2, -2), None, &old, &mut new);
+        assert_eq!(new, [0xFF, 0xFF, 0x1F, 0x00, 0xFF, 0xFF, 0x00, 0x00]);
+        // Knowing it: the pixel drawn (bit 2, the second line's first) whole.
+        let mut new = [0xFF, 0x7F, 0x1F, 0x00, 0xFF, 0x7F, 0x00, 0x00];
+        keep_undrawn(fields, (16, 2, -2), Some(&[0b100]), &old, &mut new);
+        assert_eq!(new, [0xFF, 0xFF, 0x00, 0x00, 0xFF, 0x7F, 0x00, 0x00]);
+    }
+
+    #[test]
     fn a_10_10_10_section_gets_its_fields_and_keeps_the_pixels_it_does_not_draw() {
         let (ctx, mut memory) = setup();
         let header = bitfields_header(40, 3, 1, 32, Some((0x3FF0_0000, 0x000F_FC00, 0x0000_03FF)));
@@ -7150,15 +7247,13 @@ mod tests {
         assert_eq!(dib_c_gradients(&ctx, &mut memory, 32, Some([0xFF, 0xFF00, 0xFF_0000])), gradient_tests::WINDOWS_A8B8G8R8);
         let (ctx, mut memory) = setup();
         assert_eq!(dib_c_gradients(&ctx, &mut memory, 32, Some([0x3FF0_0000, 0xF_FC00, 0x3FF])), gradient_tests::WINDOWS_R10G10B10);
-        // Fields under 8 bits: the rectangles are Windows'. In the
-        // triangles some pixels drawn in the colour the 0xCC bytes already
-        // had keep those bytes' bits outside the masks, where Windows
-        // writes 0 (#269's section round trip counts them as not drawn, #321;
-        // the arithmetic alone gives Windows' hash, in gradient's tests).
+        // Fields under 8 bits: many triangle pixels come out in the colour
+        // the 0xCC bytes already had, and are written whole all the same,
+        // 0 outside the masks (#321).
         let (ctx, mut memory) = setup();
-        assert_eq!(dib_c_gradients(&ctx, &mut memory, 32, Some([0x3_F000, 0xFC0, 0x3F]))[0], gradient_tests::WINDOWS_R6G6B6[0]);
+        assert_eq!(dib_c_gradients(&ctx, &mut memory, 32, Some([0x3_F000, 0xFC0, 0x3F])), gradient_tests::WINDOWS_R6G6B6);
         let (ctx, mut memory) = setup();
-        assert_eq!(dib_c_gradients(&ctx, &mut memory, 16, Some([0xF00, 0xF0, 0xF]))[0], gradient_tests::WINDOWS_R4G4B4[0]);
+        assert_eq!(dib_c_gradients(&ctx, &mut memory, 16, Some([0xF00, 0xF0, 0xF])), gradient_tests::WINDOWS_R4G4B4);
     }
 
     #[test]

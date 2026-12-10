@@ -435,6 +435,13 @@ pub struct Surface {
     /// Elsewhere (windows, the screen, 24-bit bitmaps) the top byte is
     /// always 0: [`Surface::put`] and the blits drop it.
     pub alpha: bool,
+    /// While a drawing call runs on a DIB section whose pixels do not all
+    /// survive a trip through 8 bits a channel: one bit a pixel, set for
+    /// each pixel the call wrote ([`Surface::track_drawing`]). The section
+    /// is written back by it: a drawn pixel whole, as Windows writes it,
+    /// whatever colour it had before; the others keep their bits (#269,
+    /// #321). None otherwise.
+    pub drawn: Option<Vec<u64>>,
 }
 
 impl Surface {
@@ -452,6 +459,25 @@ impl Surface {
             bits_per_pixel,
             pixels: vec![fill; (width as usize) * (height as usize)],
             alpha: false,
+            drawn: None,
+        }
+    }
+
+    /// Start noting which pixels are written (each one's bit in
+    /// [`Surface::drawn`], all clear to start).
+    pub fn track_drawing(&mut self) {
+        self.drawn = Some(vec![0; self.pixels.len().div_ceil(64)]);
+    }
+
+    /// Note pixels `range` (indices into `pixels`) as written.
+    #[inline]
+    pub fn mark_drawn(&mut self, range: std::ops::Range<usize>) {
+        if let Some(drawn) = &mut self.drawn {
+            for index in range {
+                if let Some(word) = drawn.get_mut(index / 64) {
+                    *word |= 1 << (index % 64);
+                }
+            }
         }
     }
 
@@ -498,7 +524,11 @@ impl Surface {
         } else {
             value & self.keep()
         };
-        self.pixels[(y * self.width + x) as usize] = value;
+        let index = (y * self.width + x) as usize;
+        self.pixels[index] = value;
+        if let Some(drawn) = &mut self.drawn {
+            drawn[index / 64] |= 1 << (index % 64);
+        }
     }
 
     /// Resize, keeping the overlapping top-left content.
@@ -517,6 +547,8 @@ impl Surface {
         self.width = width;
         self.height = height;
         self.pixels = pixels;
+        // (Its pixels moved: no longer known which were drawn.)
+        self.drawn = None;
     }
 }
 
@@ -1309,6 +1341,7 @@ pub fn blit_select(
                 for (to, from) in dest_surface.pixels[d..d + n].iter_mut().zip(&src.pixels[s..s + n]) {
                     *to = from & keep;
                 }
+                dest_surface.mark_drawn(d..d + n);
             }
         }
         return;
