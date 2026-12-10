@@ -4,6 +4,9 @@
 //! what OTW writes is clean to ntfsfix and reads back the same through
 //! ntfs-3g. Skipped without ntfs-3g (ntfsprogs) and FUSE.
 
+// ntfs-3g and FUSE are Unix tools; this test also makes Unix symlinks.
+#![cfg(unix)]
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
