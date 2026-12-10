@@ -2987,7 +2987,7 @@ fn scrollbar_proc<M: GuestMemory + ?Sized>(
 /// The rich edit control (RICHED32's `RICHEDIT` class) as a plain edit
 /// control: text streamed in (plain or RTF) shows as plain text, and
 /// formatting requests are accepted without effect.
-fn rich_edit_proc<M: GuestMemory + ?Sized>(
+pub(crate) fn rich_edit_proc<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
     memory: &mut M,
     hwnd: u32,
@@ -3000,15 +3000,23 @@ fn rich_edit_proc<M: GuestMemory + ?Sized>(
     const EM_SETBKGNDCOLOR: u32 = 0x443;
     match msg {
         EM_STREAMIN => {
-            // EDITSTREAM { cookie, error, callback(cookie, buffer, size, &read) }
-            let cookie = memory.read_u32(lparam).unwrap_or(0);
-            let callback = memory.read_u32(lparam + 8).unwrap_or(0);
+            // EDITSTREAM { cookie, error, callback(cookie, buffer, size,
+            // &read) }, in the process's layout: a 64-bit program's cookie
+            // and callback are whole (#280).
+            let view = crate::win32::x64::View::new(memory, &crate::win32::x64::EDITSTREAM, lparam);
+            let cookie = view.get(memory, 0);
+            let callback = view.get(memory, 2);
+            let x64 = memory.ptr_size() == 8;
             let buffer = ctx.shared.borrow_mut().heap.alloc(4096 + 4).unwrap_or(0);
             let read_va = buffer + 4096;
             let mut data = Vec::new();
             for _ in 0..4096 {
                 let _ = memory.write_u32(read_va, 0);
-                let status = memory.call_guest(callback, &[cookie, buffer, 4096, read_va]).unwrap_or(1);
+                let status = if x64 {
+                    memory.call_guest_at(callback, &[cookie, u64::from(buffer), 4096, u64::from(read_va)]).map_or(1, |status| status as u32)
+                } else {
+                    memory.call_guest(callback as u32, &[cookie as u32, buffer, 4096, read_va]).unwrap_or(1)
+                };
                 let read = memory.read_u32(read_va).unwrap_or(0).min(4096);
                 if status != 0 || read == 0 {
                     break;

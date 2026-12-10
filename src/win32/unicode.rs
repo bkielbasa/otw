@@ -1133,7 +1133,8 @@ fn native<M: GuestMemory + ?Sized>(
             let class = memory.read_bytes(args[0], size).unwrap_or_else(|| vec![0; size]);
             let copy = temps.bytes(ctx, memory, &class);
             let view = crate::win32::x64::View::new(memory, &layout, copy);
-            mark_unicode(ctx, view.get32(memory, first + 1));
+            let procedure = view.get_code(ctx, memory, first + 1);
+            mark_unicode(ctx, procedure);
             for index in [first + 8, first + 9] {
                 let va = view.get32(memory, index);
                 let converted = ansi_arg(ctx, memory, &mut temps, va);

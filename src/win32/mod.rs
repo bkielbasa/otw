@@ -1241,6 +1241,9 @@ pub struct SharedState {
     /// The wait threads' code (RegisterWaitForSingleObject, `waits`), and
     /// the waits registered.
     pub wait_stub: Option<u32>,
+    /// Low jumps to a 64-bit program's code above 4 GiB, which the 32-bit
+    /// subsystem keeps and calls in their place (`x64::code`, #280).
+    pub code_thunks: x64::Thunks,
     pub waits: std::collections::HashSet<u32>,
     /// Waits UnregisterWaitEx(INVALID_HANDLE_VALUE) has stopped and still
     /// waits for the thread of (a call made again after the caller came
@@ -1340,6 +1343,7 @@ impl Default for SharedState {
             main_thread: 1,
             stubbed: Default::default(),
             wait_stub: None,
+            code_thunks: Default::default(),
             waits: Default::default(),
             waits_stopping: Default::default(),
             ipc: ipc::State::default(),

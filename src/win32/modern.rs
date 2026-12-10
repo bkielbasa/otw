@@ -126,6 +126,58 @@ fn lower(unit: u16) -> u16 {
     char::from_u32(unit as u32).map(|c| c.to_lowercase().next().unwrap_or(c) as u32 as u16).unwrap_or(unit)
 }
 
+/// One-time initialisation and thread-pool work of a 64-bit program: the
+/// function and its context kept and passed whole, wherever they lie
+/// (#280). The work object holds them in two 8-byte slots.
+pub fn call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
+    let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    Some(match name {
+        "InitOnceExecuteOnce" => {
+            // (once, function, parameter, &context)
+            use crate::win32::once::Begin;
+            let (once, context_at) = (arg(0) as u32, arg(3) as u32);
+            match crate::win32::once::begin(ctx, memory, once, 0) {
+                Begin::Done(context) => {
+                    if context_at != 0 {
+                        let _ = memory.write_ptr(context_at, context);
+                    }
+                    return Some(1);
+                }
+                Begin::Pending => {}
+                _ => return Some(0),
+            }
+            let result = memory.call_guest_at(arg(1), &[arg(0), arg(2), arg(3)]).unwrap_or(0) as u32;
+            let context = if result != 0 && context_at != 0 { memory.read_ptr(context_at).unwrap_or(0) & !3 } else { 0 };
+            let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
+            let _ = crate::win32::once::complete(ctx, memory, once, flags, context);
+            u64::from(result)
+        }
+        // (callback, context, environment)
+        "CreateThreadpoolWork" => {
+            let work = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
+            let _ = memory.write_u64(work, arg(0));
+            let _ = memory.write_u64(work + 8, arg(1));
+            u64::from(work)
+        }
+        "SubmitThreadpoolWork" => {
+            let work = arg(0) as u32;
+            let callback = memory.read_u64(work).unwrap_or(0);
+            let context = memory.read_u64(work + 8).unwrap_or(0);
+            if callback != 0 {
+                memory.call_guest_at(callback, &[0, context, arg(0)]);
+            }
+            0
+        }
+        "TrySubmitThreadpoolCallback" => {
+            if arg(0) != 0 {
+                memory.call_guest_at(arg(0), &[0, arg(1)]);
+            }
+            1
+        }
+        _ => return None,
+    })
+}
+
 pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {

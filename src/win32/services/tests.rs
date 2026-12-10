@@ -950,3 +950,29 @@ fn services_exe_is_built_in() {
     assert!(crate::win32::spawn::builtin_program("services.exe").is_some());
     assert_eq!(boot::PROGRAM, "C:\\WINDOWS\\SYSTEM\\services.exe");
 }
+
+#[test]
+fn a_64_bit_handler_above_4_gib_is_kept_whole() {
+    // #280: RegisterServiceCtrlHandlerEx kept the low 32 bits of it.
+    use crate::win32::nt6::testing::{Calls, HIGH};
+    let _drive = drive("highhandler");
+    create(&service("HighSvc")).unwrap();
+    let (ctx, sparse) = process(local_system(), 8);
+    let mut m = Calls::new(sparse);
+    let pid = ctx.shared.borrow().pid;
+    let Begin::Start(_) = begin_start("HighSvc", (1, 1), &[]).unwrap() else { panic!() };
+    started("HighSvc", pid);
+    connect(pid).unwrap();
+    let name = 0x1000;
+    let bytes: Vec<u8> = "HighSvc".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    m.write_bytes(name, &bytes).unwrap();
+    let args = crate::kernel::syscall::Args::new(vec![u64::from(name), HIGH, 0x42], true);
+    let import = ImportName::ByName("RegisterServiceCtrlHandlerExW".into());
+    let outcome = crate::win32::x64::call(&ctx, &mut m, "ADVAPI32.dll", &import, &args, 0).expect("handled");
+    assert_ne!(outcome.value, 0, "error {}", error(&ctx));
+    send_control("HighSvc", SERVICE_CONTROL_INTERROGATE).unwrap();
+    let (_, handler, control, _) = take_control(pid).expect("a control for the handler");
+    assert_eq!(control, SERVICE_CONTROL_INTERROGATE);
+    assert_eq!(crate::win32::x64::code_target(&ctx, handler.function), HIGH);
+    assert_ne!(u64::from(handler.function), HIGH & 0xFFFF_FFFF, "not the low half");
+}

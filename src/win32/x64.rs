@@ -19,6 +19,8 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use std::collections::BTreeMap;
+
 use crate::{
     kernel::{pe::ImportName, syscall::widen},
     win32::{ApiContext, ApiOutcome, GuestMemory},
@@ -226,6 +228,7 @@ pub const NMTOOLBAR: Layout = Layout::new(&[P, P, D, D, AlignP, D, D, B, B, P, P
 pub const TVITEM: Layout = Layout::new(&[D, P, D, D, P, D, D, D, D, P]);
 pub const PSHNOTIFY: Layout = Layout::new(&[P, P, D, P]);
 pub const CBT_CREATEWND: Layout = Layout::new(&[P, P]);
+pub const EDITSTREAM: Layout = Layout::new(&[P, D, P]);
 
 /// Arguments passed by value as 64-bit quantities (two 32-bit arguments in
 /// the subsystem's signature), by x64 argument index.
@@ -241,6 +244,185 @@ fn split_args(name: &str) -> &'static [usize] {
         // IAudioClient::Initialize's buffer duration and period.
         "WASAPI_Client_Initialize" => &[3, 4],
         _ => &[],
+    }
+}
+
+// ── Code above 4 GiB ─────────────────────────────────────────────────────
+//
+// The subsystem keeps a callback as a 32-bit value: a window class's
+// procedure, a hook, a thread's start, a timer's procedure. A 64-bit
+// program's function can lie above 4 GiB (an EXE linked there, JIT code in
+// a high reservation), and its low half is then another address. Such an
+// address is handed to the subsystem as a low *thunk* that jumps to the
+// whole address: the subsystem keeps, compares and calls the thunk like
+// any 32-bit code address, and the call lands where the program meant
+// (#280). One thunk per address, made the first time it is seen; asked
+// for again, a thunk gives back the address it stands for.
+
+/// The size of one thunk.
+const THUNK: u32 = 16;
+/// The thunks of one page.
+const THUNK_PAGE: u32 = 0x1000;
+
+/// A process's thunks.
+#[derive(Debug, Default)]
+pub struct Thunks {
+    by_target: BTreeMap<u64, u32>,
+    by_thunk: BTreeMap<u32, u64>,
+    /// The page being filled and the next free offset in it.
+    page: u32,
+    used: u32,
+}
+
+/// Whether a value is a user-mode address above 4 GiB (not a sign-extended
+/// small negative value, such as a handle or a special window procedure).
+pub fn is_high_code(address: u64) -> bool {
+    address > u64::from(u32::MAX) && address < 0x0000_8000_0000_0000
+}
+
+/// A jump to `target` for an x64 or an ARM64 process: 16 bytes.
+fn thunk_code(arm64: bool, target: u64) -> [u8; THUNK as usize] {
+    let mut code = [0xCCu8; THUNK as usize];
+    if arm64 {
+        // ldr x16, #8; br x16; .quad target
+        code[..4].copy_from_slice(&0x5800_0050u32.to_le_bytes());
+        code[4..8].copy_from_slice(&0xD61F_0200u32.to_le_bytes());
+        code[8..].copy_from_slice(&target.to_le_bytes());
+    } else {
+        // jmp [rip + 0]; .quad target
+        code[..6].copy_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]);
+        code[6..14].copy_from_slice(&target.to_le_bytes());
+    }
+    code
+}
+
+/// A 64-bit program's code address as the subsystem keeps it: the address
+/// itself below 4 GiB, a thunk that jumps to it above. A 32-bit process's
+/// addresses always fit.
+pub fn code<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u64) -> u32 {
+    if !is_high_code(address) {
+        return address as u32;
+    }
+    if let Some(&thunk) = ctx.shared.borrow().code_thunks.by_target.get(&address) {
+        return thunk;
+    }
+    let (page, used) = {
+        let shared = ctx.shared.borrow();
+        (shared.code_thunks.page, shared.code_thunks.used)
+    };
+    let (page, used) = if page != 0 && used + THUNK <= THUNK_PAGE {
+        (page, used)
+    } else {
+        // MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READ: the code is OTW's.
+        match crate::win32::vmem::alloc(ctx, memory, 0, THUNK_PAGE, 0x3000, 0x20) {
+            Ok(page) if page != 0 => (page, 0),
+            _ => {
+                eprintln!("[x64] no memory for a thunk to {address:#x}: called at its low half");
+                return address as u32;
+            }
+        }
+    };
+    let thunk = page + used;
+    let bytes = thunk_code(memory.is_arm64(), address);
+    if memory.write_bytes(thunk, &bytes).is_none() {
+        return address as u32;
+    }
+    memory.flush_instruction_cache(u64::from(thunk), u64::from(THUNK));
+    let mut shared = ctx.shared.borrow_mut();
+    let thunks = &mut shared.code_thunks;
+    thunks.page = page;
+    thunks.used = used + THUNK;
+    thunks.by_target.insert(address, thunk);
+    thunks.by_thunk.insert(thunk, address);
+    if trace() {
+        eprintln!("[x64] code {address:#x} is called through {thunk:#x}");
+    }
+    thunk
+}
+
+/// The code address a value the subsystem kept stands for: the whole
+/// address for a thunk, the value itself otherwise.
+pub fn code_target(ctx: &ApiContext, value: u32) -> u64 {
+    let shared = ctx.shared.borrow();
+    match shared.code_thunks.by_thunk.get(&value) {
+        Some(&target) => target,
+        None => u64::from(value),
+    }
+}
+
+/// A code address in a pointer-sized field at `va` (a structure the
+/// program filled in), as the subsystem keeps it.
+pub fn read_code<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> u32 {
+    let address = memory.read_ptr(va).unwrap_or(0);
+    code(ctx, memory, address)
+}
+
+impl View {
+    /// A code-address field ([`code`]).
+    pub fn get_code<M: GuestMemory + ?Sized>(&self, ctx: &ApiContext, memory: &mut M, index: usize) -> u32 {
+        let address = self.get(memory, index);
+        code(ctx, memory, address)
+    }
+
+    /// Set a code-address field to what a kept value stands for
+    /// ([`code_target`]).
+    pub fn set_code<M: GuestMemory + ?Sized>(&self, ctx: &ApiContext, memory: &mut M, index: usize, value: u32) {
+        self.set_wide(memory, index, code_target(ctx, value));
+    }
+}
+
+/// The arguments (by x64 index) of a function of the subsystem's that are
+/// code addresses it keeps or calls: a high one becomes a thunk. Looked up
+/// only for a call with an argument above 4 GiB.
+fn code_args(name: &str, args: &[u64]) -> &'static [usize] {
+    let index = |i: usize| args.get(i).map_or(0, |&value| value as i32);
+    match name {
+        // ── Window procedures, hooks, timers, enumerations ──
+        "CallWindowProcA" | "CallWindowProcW" | "EnumWindows" => &[0],
+        "SetWindowsHookExA" | "SetWindowsHookExW" | "SetWindowsHookA" | "SetWindowsHookW" | "EnumChildWindows"
+        | "EnumThreadWindows" | "EnumDesktopWindows" | "EnumPropsA" | "EnumPropsW" | "EnumPropsExA" | "EnumPropsExW"
+        | "SetWindowSubclass" | "RemoveWindowSubclass" | "GetWindowSubclass" => &[1],
+        "EnumDisplayMonitors" | "GrayStringA" | "GrayStringW" | "DrawStateA" | "DrawStateW" => &[2],
+        "DialogBoxParamA" | "DialogBoxParamW" | "CreateDialogParamA" | "CreateDialogParamW" | "DialogBoxIndirectParamA"
+        | "DialogBoxIndirectParamW" | "CreateDialogIndirectParamA" | "CreateDialogIndirectParamW" | "SetTimer"
+        | "SetCoalescableTimer" => &[3],
+        "SendMessageCallbackA" | "SendMessageCallbackW" => &[4],
+        // GWLP_WNDPROC, GCLP_WNDPROC.
+        "SetWindowLongPtrA" | "SetWindowLongPtrW" if index(1) == -4 => &[2],
+        "SetClassLongPtrA" | "SetClassLongPtrW" if index(1) == -24 => &[2],
+        // ── GDI enumerations ──
+        "EnumFontFamiliesExA" | "EnumFontFamiliesExW" | "EnumFontFamiliesA" | "EnumFontFamiliesW" | "EnumFontsA"
+        | "EnumFontsW" | "EnumObjects" | "EnumEnhMetaFile" | "EnumMetaFile" => &[2],
+        "LineDDA" => &[4],
+        // ── Threads, the thread pool, APCs, completion routines ──
+        "CreateThread" | "CreateTimerQueueTimer" => &[2],
+        "CreateRemoteThread" | "CreateRemoteThreadEx" => &[3],
+        // (InitOnceExecuteOnce and thread-pool work have 64-bit forms.)
+        "QueueUserAPC" | "QueueUserWorkItem" | "CreateThreadpoolTimer" | "CreateThreadpoolWait"
+        | "CreateThreadpoolIo" | "FlsAlloc" | "RegisterApplicationRecoveryCallback" => &[0],
+        "ReadFileEx" | "WriteFileEx" => &[4],
+        // ── Resources and locales ──
+        "EnumResourceNamesA" | "EnumResourceNamesW" | "EnumResourceNamesExA" | "EnumResourceNamesExW" => &[2],
+        "EnumResourceTypesA" | "EnumResourceTypesW" | "EnumResourceTypesExA" | "EnumResourceTypesExW" => &[1],
+        "EnumResourceLanguagesA" | "EnumResourceLanguagesW" | "EnumResourceLanguagesExA" | "EnumResourceLanguagesExW" => &[3],
+        "EnumSystemLocalesA" | "EnumSystemLocalesW" | "EnumSystemCodePagesA" | "EnumSystemCodePagesW" | "EnumUILanguagesA"
+        | "EnumUILanguagesW" | "EnumDateFormatsA" | "EnumDateFormatsW" | "EnumTimeFormatsA" | "EnumTimeFormatsW"
+        | "EnumCalendarInfoA" | "EnumCalendarInfoW" => &[0],
+        // ── Services ──
+        "RegisterServiceCtrlHandlerA" | "RegisterServiceCtrlHandlerW" | "RegisterServiceCtrlHandlerExA"
+        | "RegisterServiceCtrlHandlerExW" => &[1],
+        _ => &[],
+    }
+}
+
+/// Whether a function's result is a code address the subsystem kept
+/// (a window's or a class's procedure), to be given back whole.
+fn returns_code(name: &str, args: &[u64]) -> bool {
+    let index = args.get(1).map_or(0, |&value| value as i32);
+    match name {
+        "GetWindowLongPtrA" | "GetWindowLongPtrW" | "SetWindowLongPtrA" | "SetWindowLongPtrW" => index == -4,
+        "GetClassLongPtrA" | "GetClassLongPtrW" | "SetClassLongPtrA" | "SetClassLongPtrW" => index == -24,
+        _ => false,
     }
 }
 
@@ -418,6 +600,11 @@ pub fn call(
             return Some(ApiOutcome::wide(value, count));
         }
     }
+    let x64_name = text.as_deref().unwrap_or("");
+    // Code above 4 GiB: thunks (most calls have no argument up there, and
+    // skip the lookup).
+    let code_args = if args.iter().any(|&value| is_high_code(value)) { code_args(x64_name, args) } else { &[] };
+    let returns_code = returns_code(x64_name, args);
     let text = text.as_deref().map(alias);
     let name = match text {
         Some(text) => ImportName::ByName(text.to_owned()),
@@ -427,7 +614,7 @@ pub fn call(
     let splits = text.map(split_args).unwrap_or(&[]);
     let mut narrow_args: Vec<u32> = Vec::with_capacity(args.len() + splits.len());
     for (index, &value) in args.iter().enumerate() {
-        narrow_args.push(value as u32);
+        narrow_args.push(if code_args.contains(&index) { code(ctx, memory, value) } else { value as u32 });
         if splits.contains(&index) {
             narrow_args.push((value >> 32) as u32);
         }
@@ -437,7 +624,11 @@ pub fn call(
     }
     let outcome: Option<ApiOutcome> = crate::win32::dispatch_with_memory(ctx, memory, dll, &name, &narrow_args, caller);
     let outcome = outcome?;
-    let value = outcome.wide.unwrap_or_else(|| widen(outcome.value));
+    let value = match outcome.wide {
+        Some(value) => value,
+        None if returns_code && code_target(ctx, outcome.value) != u64::from(outcome.value) => code_target(ctx, outcome.value),
+        None => widen(outcome.value),
+    };
     if trace() {
         eprintln!("[x64]   = {value:#x}");
     }
@@ -467,6 +658,9 @@ fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let base = module_base(ctx, args[0] as u32);
             let _ = memory.write_bytes(args[1] as u32, &(base as u64).to_le_bytes());
             base as u64
+        }
+        "InitOnceExecuteOnce" | "CreateThreadpoolWork" | "SubmitThreadpoolWork" | "TrySubmitThreadpoolCallback" => {
+            crate::win32::modern::call64(ctx, memory, name, args)?
         }
         _ => return None,
     })
@@ -582,6 +776,326 @@ mod tests {
             } else {
                 assert_eq!(&memory.0[20..24], &0x0201u32.to_le_bytes());
             }
+        }
+    }
+
+    // ── Code above 4 GiB (#280) ──
+
+    mod high_code {
+        #[allow(unused_imports)]
+        use crate::platform as std;
+        #[allow(unused_imports)]
+        use crate::platform::prelude::*;
+        use super::super::*;
+        use crate::win32::nt6::testing::{wide, x64, x86, Calls, HIGH};
+        use crate::win32::GuestWindow;
+
+        /// Another function above 4 GiB, also with a low half of its own.
+        const HIGH2: u64 = 0x1_3456_7890;
+        const HWND: u32 = 0x10;
+
+        fn memory() -> (ApiContext, Calls) {
+            let (ctx, sparse) = x64();
+            (ctx, Calls::new(sparse))
+        }
+
+        /// A 64-bit program's call, as its import makes it.
+        fn call(ctx: &ApiContext, memory: &mut Calls, dll: &str, name: &str, args: &[u64]) -> u64 {
+            let args = crate::kernel::syscall::Args::new(args.to_vec(), true);
+            let outcome = super::super::call(ctx, memory, dll, &ImportName::ByName(name.into()), &args, 0);
+            let outcome = outcome.unwrap_or_else(|| panic!("{name} not handled"));
+            outcome.wide.unwrap_or(u64::from(outcome.value))
+        }
+
+        /// The whole address that code the subsystem kept or called (`at`)
+        /// reaches: a low thunk that jumps there.
+        fn reaches(ctx: &ApiContext, memory: &mut Calls, at: u64) -> u64 {
+            let at = u32::try_from(at).unwrap_or_else(|_| panic!("{at:#x}: the subsystem keeps 32-bit code addresses"));
+            let target = code_target(ctx, at);
+            assert_ne!(target, u64::from(at), "{at:#x} is a thunk");
+            assert_eq!(memory.read_bytes(at, THUNK as usize).unwrap(), thunk_code(memory.arm64, target), "the thunk at {at:#x}");
+            target
+        }
+
+        fn window(ctx: &ApiContext, wndproc: u32) {
+            ctx.shared.borrow_mut().gui.windows.push(GuestWindow {
+                hwnd: HWND,
+                class: "Thunked".into(),
+                wndproc,
+                visible: true,
+                width: 100,
+                height: 100,
+                ..Default::default()
+            });
+        }
+
+        #[test]
+        fn a_high_address_is_kept_as_one_low_thunk_that_jumps_to_it() {
+            for arm64 in [false, true] {
+                let (ctx, mut memory) = memory();
+                memory.arm64 = arm64;
+                let thunk = code(&ctx, &mut memory, HIGH);
+                assert!(thunk != HIGH as u32 && thunk != 0, "{thunk:#x}: not the low half");
+                assert_eq!(reaches(&ctx, &mut memory, thunk.into()), HIGH);
+                assert_eq!(code(&ctx, &mut memory, HIGH), thunk, "one thunk per address");
+                let other = code(&ctx, &mut memory, HIGH2);
+                assert_eq!(other, thunk + THUNK, "the next one beside it");
+                assert_eq!(reaches(&ctx, &mut memory, other.into()), HIGH2);
+                // Low code, and sign-extended values (handles, special
+                // procedures), stay as they are.
+                assert_eq!(code(&ctx, &mut memory, 0x1_4000), 0x1_4000);
+                assert_eq!(code(&ctx, &mut memory, u64::MAX), u32::MAX);
+                assert_eq!(code(&ctx, &mut memory, 0xFFFF_FFFF_FFFF_0123), 0xFFFF_0123);
+                assert_eq!(code_target(&ctx, 0x1_4000), 0x1_4000);
+            }
+            assert_eq!(&thunk_code(false, HIGH)[..14], &[0xFF, 0x25, 0, 0, 0, 0, 0x80, 0x67, 0x45, 0x23, 1, 0, 0, 0], "jmp [rip]; .quad HIGH");
+        }
+
+        #[test]
+        fn thunk_pages_fill_before_another_is_mapped() {
+            let (ctx, mut memory) = memory();
+            let first = code(&ctx, &mut memory, HIGH);
+            for n in 1..THUNK_PAGE / THUNK {
+                assert_eq!(code(&ctx, &mut memory, HIGH + 0x100 * u64::from(n)), first + n * THUNK);
+            }
+            let next = code(&ctx, &mut memory, HIGH2);
+            assert_ne!(next & !(THUNK_PAGE - 1), first & !(THUNK_PAGE - 1), "a page of its own");
+            assert_eq!(reaches(&ctx, &mut memory, next.into()), HIGH2);
+        }
+
+        #[cfg(feature = "emulator")]
+        #[test]
+        fn an_x64_thunk_runs_the_whole_address() {
+            use core::cell::RefCell;
+            use alloc::rc::Rc;
+            use unicorn_engine::{unicorn_const::{Arch, Mode}, Prot, RegisterX86 as Reg, Unicorn};
+            const THUNK_AT: u64 = 0x10000;
+            const RETURN: u64 = 0x11000;
+            const STACK: u64 = 0x40000;
+            let page = HIGH & !0xFFF;
+            let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+            for base in [THUNK_AT, RETURN, STACK, page, page & 0xFFFF_FFFF] {
+                uc.mem_map(base, 0x1000, Prot::ALL).unwrap();
+            }
+            uc.mem_write(THUNK_AT, &thunk_code(false, HIGH)).unwrap();
+            for at in [HIGH, HIGH & 0xFFFF_FFFF] {
+                uc.mem_write(at, &[0xC3]).unwrap(); // ret
+            }
+            uc.mem_write(RETURN, &[0xF4]).unwrap();
+            let hits: Rc<RefCell<Vec<(u64, u64)>>> = Rc::default();
+            for at in [HIGH, HIGH & 0xFFFF_FFFF] {
+                let hits = hits.clone();
+                uc.add_code_hook(at, at, move |uc, address, _| hits.borrow_mut().push((address, uc.reg_read(Reg::RCX).unwrap()))).unwrap();
+            }
+            let sp = STACK + 0x800;
+            uc.mem_write(sp, &RETURN.to_le_bytes()).unwrap();
+            uc.reg_write(Reg::RSP, sp).unwrap();
+            uc.reg_write(Reg::RCX, 0x1_0000_0042).unwrap();
+            uc.emu_start(THUNK_AT, RETURN, 0, 1000).unwrap();
+            assert_eq!(*hits.borrow(), [(HIGH, 0x1_0000_0042)], "the whole address, its arguments untouched");
+            assert_eq!(uc.reg_read(Reg::RSP).unwrap(), sp + 8, "a jump: no frame of its own");
+        }
+
+        #[cfg(feature = "emulator")]
+        #[test]
+        fn an_arm64_thunk_runs_the_whole_address() {
+            use core::cell::RefCell;
+            use alloc::rc::Rc;
+            use unicorn_engine::{unicorn_const::{Arch, Mode}, Prot, RegisterARM64 as Reg, Unicorn};
+            const THUNK_AT: u64 = 0x10000;
+            const RETURN: u64 = 0x11000;
+            let page = HIGH & !0xFFF;
+            let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
+            for base in [THUNK_AT, RETURN, page, page & 0xFFFF_FFFF] {
+                uc.mem_map(base, 0x1000, Prot::ALL).unwrap();
+            }
+            uc.mem_write(THUNK_AT, &thunk_code(true, HIGH)).unwrap();
+            for at in [HIGH, HIGH & 0xFFFF_FFFF] {
+                uc.mem_write(at, &0xD65F_03C0u32.to_le_bytes()).unwrap(); // ret
+            }
+            let hits: Rc<RefCell<Vec<(u64, u64)>>> = Rc::default();
+            for at in [HIGH, HIGH & 0xFFFF_FFFF] {
+                let hits = hits.clone();
+                uc.add_code_hook(at, at, move |uc, address, _| hits.borrow_mut().push((address, uc.reg_read(Reg::X0).unwrap()))).unwrap();
+            }
+            uc.reg_write(Reg::LR, RETURN).unwrap();
+            uc.reg_write(Reg::X0, 0x1_0000_0042).unwrap();
+            uc.emu_start(THUNK_AT, RETURN, 0, 1000).unwrap();
+            assert_eq!(*hits.borrow(), [(HIGH, 0x1_0000_0042)], "the whole address, its arguments untouched");
+        }
+
+        #[test]
+        fn a_window_class_procedure_above_4_gib_is_called_whole_and_given_back_whole() {
+            let (ctx, mut memory) = memory();
+            let class = 0x5000;
+            memory.write_bytes(0x2_0000, &wide("Thunked")).unwrap();
+            write_struct(&mut memory, &WNDCLASSEX, class, &[0x3]);
+            let view = View::new(&memory, &WNDCLASSEX, class);
+            view.set_wide(&mut memory, 2, HIGH);
+            view.set_wide(&mut memory, 10, 0x2_0000);
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "RegisterClassExW", &[u64::from(class)]), 0);
+            let kept = ctx.shared.borrow().gui.classes.iter().find(|c| c.name == "Thunked").map(|c| c.wndproc).unwrap();
+            assert_eq!(reaches(&ctx, &mut memory, kept.into()), HIGH);
+            // GetClassInfoExW gives the procedure back as the program set it.
+            let info: u32 = 0x6000;
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "GetClassInfoExW", &[0, 0x2_0000, u64::from(info)]), 0);
+            assert_eq!(View::new(&memory, &WNDCLASSEX, info).get(&mut memory, 2), HIGH);
+            // Its windows' messages go to the thunk.
+            window(&ctx, 0);
+            call(&ctx, &mut memory, "USER32.dll", "SendMessageW", &[u64::from(HWND), 0x400, 1, 2]);
+            let (called, args) = memory.calls.last().cloned().expect("the procedure is called");
+            assert_eq!(args, [u64::from(HWND), 0x400, 1, 2]);
+            assert_eq!(reaches(&ctx, &mut memory, called), HIGH);
+        }
+
+        #[test]
+        fn a_subclass_procedure_above_4_gib_is_kept_given_back_and_called_whole() {
+            let (ctx, mut memory) = memory();
+            window(&ctx, 0x0040_1000);
+            const GWLP_WNDPROC: u64 = (-4i64) as u64;
+            let previous = call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrW", &[u64::from(HWND), GWLP_WNDPROC, HIGH]);
+            assert_eq!(previous, 0x0040_1000);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetWindowLongPtrW", &[u64::from(HWND), GWLP_WNDPROC]), HIGH);
+            assert_eq!(
+                call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrW", &[u64::from(HWND), GWLP_WNDPROC, HIGH2]),
+                HIGH,
+                "the previous one, whole"
+            );
+            call(&ctx, &mut memory, "USER32.dll", "SendMessageW", &[u64::from(HWND), 0x401, 0, 0]);
+            let called = memory.calls.last().unwrap().0;
+            assert_eq!(reaches(&ctx, &mut memory, called), HIGH2);
+            // The subclass hands a message on to the procedure it replaced.
+            call(&ctx, &mut memory, "USER32.dll", "CallWindowProcW", &[HIGH, u64::from(HWND), 0x402, 3, 4]);
+            let (called, args) = memory.calls.last().cloned().unwrap();
+            assert_eq!(args, [u64::from(HWND), 0x402, 3, 4]);
+            assert_eq!(reaches(&ctx, &mut memory, called), HIGH);
+            // Other values set that way are data, kept as before.
+            const GWLP_USERDATA: u64 = (-21i64) as u64;
+            call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrW", &[u64::from(HWND), GWLP_USERDATA, 0x1234]);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetWindowLongPtrW", &[u64::from(HWND), GWLP_USERDATA]), 0x1234);
+        }
+
+        #[test]
+        fn a_hook_above_4_gib_is_kept_whole() {
+            let (ctx, mut memory) = memory();
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "SetWindowsHookExW", &[3, HIGH, 0, 0]), 0);
+            let kept = ctx.shared.borrow().gui.hooks.last().unwrap().proc_va;
+            assert_eq!(reaches(&ctx, &mut memory, kept.into()), HIGH);
+        }
+
+        #[test]
+        fn a_timer_procedure_above_4_gib_is_called_whole() {
+            let (ctx, mut memory) = memory();
+            window(&ctx, 0x0040_1000);
+            call(&ctx, &mut memory, "USER32.dll", "SetTimer", &[u64::from(HWND), 7, 10, HIGH]);
+            let kept = ctx.shared.borrow().gui.timers.last().unwrap().proc_va;
+            assert_eq!(reaches(&ctx, &mut memory, kept.into()), HIGH);
+            let message = crate::win32::GuestMessage { hwnd: HWND, message: 0x113, wparam: 7, lparam: kept };
+            crate::win32::user::dispatch_message(&ctx, &mut memory, message);
+            let called = memory.calls.last().unwrap().0;
+            assert_eq!(reaches(&ctx, &mut memory, called), HIGH);
+        }
+
+        #[test]
+        fn an_enumeration_callback_above_4_gib_is_called_whole() {
+            let (ctx, mut memory) = memory();
+            window(&ctx, 0x0040_1000);
+            memory.result = 1;
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "EnumWindows", &[HIGH, 0x42]), 1);
+            let (called, args) = memory
+                .calls
+                .iter()
+                .find(|(_, args)| args.first() == Some(&u64::from(HWND)))
+                .cloned()
+                .expect("called for the window");
+            assert_eq!(args, [u64::from(HWND), 0x42]);
+            assert_eq!(reaches(&ctx, &mut memory, called), HIGH);
+        }
+
+        #[test]
+        fn a_thread_start_above_4_gib_is_kept_whole() {
+            let (ctx, mut memory) = memory();
+            assert_ne!(call(&ctx, &mut memory, "KERNEL32.dll", "CreateThread", &[0, 0, HIGH, 0x99, 0, 0]), 0);
+            // The thread's start and parameter, by its parameter.
+            let start_of = |parameter: u32| ctx.shared.borrow().sync.starts.values().find(|s| s.1 == parameter).expect("a start").0;
+            let start = start_of(0x99);
+            assert_eq!(reaches(&ctx, &mut memory, start.into()), HIGH);
+            // The C runtime's _beginthreadex too.
+            assert_ne!(call(&ctx, &mut memory, "ucrtbase.dll", "_beginthreadex", &[0, 0, HIGH2, 0x98, 0, 0]), 0);
+            let start = start_of(0x98);
+            assert_eq!(reaches(&ctx, &mut memory, start.into()), HIGH2);
+        }
+
+        #[test]
+        fn run_once_and_thread_pool_callbacks_above_4_gib_get_their_whole_address_and_context() {
+            let (ctx, mut memory) = memory();
+            memory.result = 1;
+            const CONTEXT: u64 = 0x1_0000_0042;
+            // InitOnceExecuteOnce(once, function, parameter, &context)
+            assert_eq!(call(&ctx, &mut memory, "KERNEL32.dll", "InitOnceExecuteOnce", &[0x600, HIGH, CONTEXT, 0]), 1);
+            assert_eq!(memory.calls, [(HIGH, vec![0x600, CONTEXT, 0])]);
+            assert_eq!(call(&ctx, &mut memory, "KERNEL32.dll", "InitOnceExecuteOnce", &[0x600, HIGH, CONTEXT, 0]), 1, "done");
+            assert_eq!(memory.calls.len(), 1, "once");
+            memory.calls.clear();
+            assert_eq!(call(&ctx, &mut memory, "KERNEL32.dll", "TrySubmitThreadpoolCallback", &[HIGH, CONTEXT, 0]), 1);
+            assert_eq!(memory.calls, [(HIGH, vec![0, CONTEXT])]);
+            memory.calls.clear();
+            let work = call(&ctx, &mut memory, "KERNEL32.dll", "CreateThreadpoolWork", &[HIGH2, CONTEXT, 0]);
+            assert_ne!(work, 0);
+            call(&ctx, &mut memory, "KERNEL32.dll", "SubmitThreadpoolWork", &[work]);
+            assert_eq!(memory.calls, [(HIGH2, vec![0, CONTEXT, work])]);
+        }
+
+        #[test]
+        fn a_rich_edit_stream_callback_above_4_gib_is_called_whole_with_its_cookie() {
+            // EDITSTREAM { DWORD_PTR cookie; DWORD error; callback }: the
+            // callback at offset 16 in a 64-bit process.
+            let (ctx, mut memory) = memory();
+            let stream = 0x7000;
+            memory.write_bytes(stream, &0x1_0000_0042u64.to_le_bytes()).unwrap();
+            memory.write_bytes(stream + 16, &HIGH.to_le_bytes()).unwrap();
+            memory.result = 1; // an error: nothing read
+            crate::win32::controls::rich_edit_proc(&ctx, &mut memory, HWND, 0x449, 1, stream);
+            let (called, args) = memory.calls.first().cloned().expect("the callback is called");
+            assert_eq!(called, HIGH);
+            assert_eq!((args[0], args[2]), (0x1_0000_0042, 4096));
+        }
+
+        #[test]
+        fn code_arguments_are_arguments_the_functions_have() {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = true;
+            let names = [
+                "CallWindowProcW", "SetWindowsHookExW", "DialogBoxParamW", "CreateDialogParamW", "SetTimer", "EnumWindows",
+                "EnumChildWindows", "EnumThreadWindows", "EnumFontFamiliesExW", "EnumResourceNamesW", "CreateThread",
+                "QueueUserAPC", "RegisterServiceCtrlHandlerExW", "RegisterServiceCtrlHandlerW", "EnumDisplayMonitors",
+                "SetWindowSubclass", "GrayStringW",
+            ];
+            for name in names {
+                let indices = code_args(name, &[0; 8]);
+                assert!(!indices.is_empty(), "{name}");
+                let import = ImportName::ByName(name.into());
+                let count = ["USER32.dll", "KERNEL32.dll", "GDI32.dll", "ADVAPI32.dll", "COMCTL32.dll"]
+                    .into_iter()
+                    .find_map(|dll| arg_count(&ctx, dll, &import))
+                    .unwrap_or_else(|| panic!("{name} is not implemented"));
+                assert!(indices.iter().all(|&index| index < count), "{name}: {indices:?} of {count}");
+            }
+        }
+
+        #[test]
+        fn a_32_bit_program_keeps_its_addresses_as_they_are() {
+            let (ctx, sparse) = x86();
+            let mut memory = Calls::new(sparse);
+            memory.write_bytes(0x2_0000, b"Narrow\0").unwrap();
+            // WNDCLASSA: style, procedure, ..., class name (field 9).
+            write_struct(&mut memory, &WNDCLASS, 0x5000, &[0, 0x0040_1000, 0, 0, 0, 0, 0, 0, 0, 0x2_0000]);
+            let import = ImportName::ByName("RegisterClassA".into());
+            let args = crate::kernel::syscall::Args::narrow(&[0x5000]);
+            assert!(crate::kernel::syscall::SystemCalls::call(&ctx, &mut memory, "USER32.dll", &import, &args, 0).is_some());
+            let kept = ctx.shared.borrow().gui.classes.iter().find(|c| c.name == "Narrow").map(|c| c.wndproc);
+            assert_eq!(kept, Some(0x0040_1000));
+            assert!(ctx.shared.borrow().code_thunks.by_target.is_empty());
         }
     }
 }

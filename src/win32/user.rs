@@ -5689,7 +5689,9 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
             let view = crate::win32::x64::View::new(memory, &layout, args[0]);
             let field = |memory: &mut M, index: usize| view.get32(memory, first + index);
             let style = field(memory, 0);
-            let wndproc = field(memory, 1);
+            // A 64-bit program's procedure above 4 GiB is kept as a thunk
+            // (#280).
+            let wndproc = view.get_code(ctx, memory, first + 1);
             let cls_extra = field(memory, 2);
             let wnd_extra = field(memory, 3);
             let instance = field(memory, 4);
@@ -5775,6 +5777,8 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                     for (index, value) in values.iter().enumerate() {
                         view.set(memory, first + index, *value);
                     }
+                    // The procedure as the program gave it (#280).
+                    view.set_code(ctx, memory, first + 1, class.wndproc);
                     ok(1)
                 }
                 None => {

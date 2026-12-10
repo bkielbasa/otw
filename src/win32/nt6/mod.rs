@@ -261,11 +261,16 @@ pub(crate) mod testing {
         pub memory: Sparse,
         pub calls: Vec<(u64, Vec<u64>)>,
         pub result: u64,
+        /// The threads created: start and parameter.
+        pub threads: Vec<(u32, u32)>,
+        /// Where the next region is mapped (`map_region`).
+        pub next_region: u32,
+        pub arm64: bool,
     }
 
     impl Calls {
         pub fn new(memory: Sparse) -> Self {
-            Self { memory, calls: Vec::new(), result: 0 }
+            Self { memory, calls: Vec::new(), result: 0, threads: Vec::new(), next_region: 0x3000_0000, arm64: false }
         }
     }
 
@@ -292,6 +297,18 @@ pub(crate) mod testing {
         fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             self.call_guest_at(func.into(), &wide).map(|value| value as u32)
+        }
+        fn map_region(&mut self, _preferred: u32, size: u32) -> Option<u32> {
+            let at = self.next_region;
+            self.next_region += (size + 0xFFFF) & !0xFFFF;
+            Some(at)
+        }
+        fn create_thread(&mut self, entry: u32, param: u32, _stack_size: u32) -> Option<u32> {
+            self.threads.push((entry, param));
+            Some(0x700 + self.threads.len() as u32)
+        }
+        fn is_arm64(&self) -> bool {
+            self.arm64
         }
     }
 

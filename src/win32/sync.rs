@@ -129,7 +129,7 @@ pub struct SyncState {
     /// Thread-local storage of threads other than the first, by (thread, slot).
     tls: HashMap<(u32, u32), u32>,
     /// Start routines of new threads, by start token.
-    starts: HashMap<u32, (u32, u32)>,
+    pub(crate) starts: HashMap<u32, (u32, u32)>,
     next_start: u32,
     /// Modules that asked for no thread notifications.
     pub quiet_modules: HashSet<u32>,

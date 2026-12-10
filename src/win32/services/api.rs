@@ -732,7 +732,8 @@ fn dispatcher<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &
         let mut table = Vec::new();
         for i in 0..32 {
             let at = args[0] + i * 2 * ptr;
-            let main = memory.read_ptr(at + ptr).unwrap_or(0) as u32;
+            // A 64-bit ServiceMain above 4 GiB runs through a thunk (#280).
+            let main = crate::win32::x64::read_code(ctx, memory, at + ptr);
             if main == 0 {
                 break;
             }

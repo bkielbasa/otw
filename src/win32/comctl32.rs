@@ -181,7 +181,8 @@ fn load_page<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, psp: u32
         let (va, _) = user::find_resource_any(ctx, memory, instance, &ResName::Id(5), &resource)?;
         (va, if name < 0x10000 { name } else { 0 })
     };
-    let dlg_proc = rd(memory, copy + psp_field(ctx, 6));
+    // Code above 4 GiB is kept as a thunk (#280).
+    let dlg_proc = crate::win32::x64::read_code(ctx, memory, copy + psp_field(ctx, 6));
     if wide {
         unicode::mark_unicode(ctx, dlg_proc);
     }
@@ -249,7 +250,7 @@ fn property_sheet<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hea
     let count = rd(memory, header + psh_field(ctx, 6)).min(64);
     let start = rd(memory, header + psh_field(ctx, 7));
     let pages_va = rd(memory, header + psh_field(ctx, 8));
-    let callback = if flags & PSH_USECALLBACK != 0 { rd(memory, header + psh_field(ctx, 9)) } else { 0 };
+    let callback = if flags & PSH_USECALLBACK != 0 { crate::win32::x64::read_code(ctx, memory, header + psh_field(ctx, 9)) } else { 0 };
     let wizard = flags & (PSH_WIZARD | PSH_WIZARD97 | PSH_WIZARD_LITE | PSH_AEROWIZARD) != 0;
 
     let mut pages = Vec::new();
@@ -482,7 +483,7 @@ fn create_page<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_
     let flags = rd(memory, page.psp + psp_field(ctx, 1));
     if flags & PSP_USECALLBACK != 0 {
         // PSPCB_CREATE: MFC hooks the page's window creation here.
-        let callback = rd(memory, page.psp + psp_field(ctx, 8));
+        let callback = crate::win32::x64::read_code(ctx, memory, page.psp + psp_field(ctx, 8));
         if callback != 0 && memory.call_guest(callback, &[0, 2, page.psp]) == Some(0) {
             return 0;
         }
