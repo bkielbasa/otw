@@ -17,6 +17,8 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [OutputDebugString is an exception: the debug string a vectored handler sees, twice for a wide one](2026-12-10-outputdebugstring-is-an-exception.md) (#263, #256)
+- [Masks GDI takes at their word: 565 pixels written as 555, a V5 header's masks read from past its end, and the pixels a draw never touched](2026-12-10-masks-gdi-takes-at-their-word.md) (#269)
 - [A callback called at the low half of its address, and the mirror that hid it](2026-12-10-callbacks-at-the-low-half.md) (#271)
 - [The alpha byte GDI never meant to keep: raster operations on all 32 bits, and a bitmap that keeps what it was given](2026-12-09-the-alpha-byte-gdi-never-meant-to-keep.md) (#264, #265)
 - [The shape a window takes over: AlphaBlend's premultiplied arithmetic, a region's one way to be written, and SetWindowRgn](2026-12-09-the-shape-a-window-hands-over.md) (#257, #258, #259)
