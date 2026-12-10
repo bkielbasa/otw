@@ -46,7 +46,12 @@ shared host memory, and so that hooks can run guest code:
   way round, so a guest's `lock cmpxchg` lost increments on Windows hosts.
 - `qemu/accel/tcg/cpu-exec.c`: on MSVC, a translation block's jump slot is
   claimed with a pointer-sized compare-and-swap against NULL (it was 32 bits
-  with the operands reversed).
+  with the operands reversed), and `qemu/accel/tcg/translate-all.c` marks and
+  clears that slot with 64-bit `_InterlockedOr64`/`_InterlockedAnd64`: MSVC's
+  `atomic_or_fetch`/`atomic_and` were 32 bits wide, harmless only while the
+  reversed compare-and-swap never filled the slot; once it did, unlinking a
+  block read a truncated pointer and `g_assert` aborted the process
+  (0xC0000409 in `another_threads_stop_ends_a_busy_loop`).
 - `uc.c`, `include/uc_priv.h`, `qemu/accel/tcg/translate-all.c`,
   `qemu/include/tcg/tcg-op.h`: code and block hook callbacks may run guest
   code nested (`uc_emu_start` from a hook: OTW's API calls run callbacks and

@@ -1431,7 +1431,12 @@ static inline void tb_remove_from_jmp_list(TranslationBlock *orig, int n_orig)
     int n;
 
     /* mark the LSB of jmp_dest[] so that no further jumps can be inserted */
+#ifdef _MSC_VER
+    /* OTW: the whole pointer (MSVC's atomic_or_fetch is 32 bits wide). */
+    ptr = (uintptr_t)_InterlockedOr64((volatile __int64 *)&orig->jmp_dest[n_orig], 1) | 1;
+#else
     ptr = atomic_or_fetch(&orig->jmp_dest[n_orig], 1);
+#endif
     dest = (TranslationBlock *)(ptr & ~1);
     if (dest == NULL) {
         return;
@@ -1480,7 +1485,8 @@ static inline void tb_jmp_unlink(TranslationBlock *dest)
     TB_FOR_EACH_JMP(dest, tb, n) {
         tb_reset_jump(tb, n);
 #ifdef _MSC_VER
-        atomic_and((long *)&tb->jmp_dest[n], (uintptr_t)NULL | 1);
+        /* OTW: the whole pointer, not its low 32 bits. */
+        _InterlockedAnd64((volatile __int64 *)&tb->jmp_dest[n], (__int64)((uintptr_t)NULL | 1));
 #else
         atomic_and(&tb->jmp_dest[n], (uintptr_t)NULL | 1);
 #endif
