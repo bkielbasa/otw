@@ -3664,6 +3664,31 @@ mod tests {
         uc
     }
 
+    /// #284: each divide error reaches the interrupt hook as interrupt 0.
+    /// Unicorn's hook stood in for QEMU's delivery of the exception without
+    /// resetting what that resets (`old_exception`), so a program whose
+    /// handler mended one division by zero had its next one come as a
+    /// double fault (8) and the one after as a triple fault, the CPU halted.
+    #[test]
+    fn every_divide_error_is_interrupt_0() {
+        let mut uc = engine32(false);
+        // Three times: xor edx, edx; div ecx (ECX 0: a fault); xor ecx, ecx.
+        let code = [0x31, 0xD2, 0xF7, 0xF1, 0x31, 0xC9].repeat(3);
+        uc.mem_write(0x1000, &code).unwrap();
+        uc.reg_write(Reg::EAX, 42).unwrap();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let noted = seen.clone();
+        uc.add_intr_hook(move |uc, intno| {
+            noted.borrow_mut().push(intno);
+            // The handler mends the divisor; the division runs again.
+            let _ = uc.reg_write(Reg::ECX, 1);
+        })
+        .unwrap();
+        uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0).unwrap();
+        assert_eq!(*seen.borrow(), [0, 0, 0]);
+        assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 42);
+    }
+
     /// #147: a program's stores to a page that holds no code take the fast
     /// path after the first. Unicorn kept every such store on its slow path
     /// (a helper call, a region lookup, a page lock) once any memory hook

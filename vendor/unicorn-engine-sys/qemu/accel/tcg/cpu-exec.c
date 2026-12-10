@@ -407,6 +407,14 @@ static inline bool cpu_handle_exception(CPUState *cpu, int *ret)
         // uc_emu_start inside an SVC/interrupt hook does not re-fire it.
         int intno = cpu->exception_index;
         cpu->exception_index = -1;
+#if defined(TARGET_I386)
+        // OTW: the hooks take the exception as delivered, as
+        // do_interrupt_all would have: otherwise check_exception still
+        // sees it in flight, and the next divide error (or #GP) becomes a
+        // double fault (interrupt 8), the one after that a triple fault
+        // that stops the CPU (#284).
+        X86_CPU(uc->cpu)->env.old_exception = -1;
+#endif
         catched = false;
         HOOK_FOREACH_VAR_DECLARE;
         HOOK_FOREACH(uc, hook, UC_HOOK_INTR) {

@@ -27,6 +27,12 @@ shared host memory, and so that hooks can run guest code:
   `jit_write_protect(executable)` in `JIT_CALLBACK_GUARD`, so AArch64 `svc`
   hooks can call guest callbacks (`call_guest_wide`) and flush TBs nested
   without Apple Silicon `MAP_JIT` APRR state drifting (`SIGBUS`).
+- `qemu/accel/tcg/cpu-exec.c` (#284): on x86, `env->old_exception` is reset
+  before the `UC_HOOK_INTR` callbacks, as QEMU's `do_interrupt_all` resets it
+  after delivering an exception. Unicorn's hooks stand in for the delivery,
+  so the reset never happened: a program's second divide error (whose first
+  one a handler had mended) came as a double fault, interrupt 8, and its
+  third as a triple fault that halted the CPU.
 
 - `qemu/accel/tcg/atomic_template.h`: the exchange helpers (`xchg`, and so
   every `xchg` with memory) and the min/max read-modify-write helpers use host
