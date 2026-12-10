@@ -164,6 +164,14 @@ pub struct SyncState {
 }
 
 impl SyncState {
+    /// Process `pid` inherited a handle to a shared event, mutex or
+    /// semaphore (`spawn::prepare`), by its parent's number for it: its
+    /// state is in `kobj`. (`adopt` takes in only `kobj`'s own numbers,
+    /// and the parent's are its own, #296.)
+    pub fn inherited(&mut self, pid: u32, handle: u32) {
+        self.shared.insert(handle, pid);
+    }
+
     /// A thread's last error.
     pub fn last_error_of(&self, thread: u32) -> u32 {
         self.last_errors.get(&thread).copied().unwrap_or(0)
@@ -451,6 +459,26 @@ pub fn share(ctx: &ApiContext, handle: u32) -> bool {
     shared.sync.objects.remove(&handle);
     shared.sync.shared.insert(handle, pid);
     true
+}
+
+/// SECURITY_ATTRIBUTES.bInheritHandle of `attributes` (none: FALSE).
+pub fn inherits<M: GuestMemory + ?Sized>(memory: &mut M, attributes: u32) -> bool {
+    let at = if memory.ptr_size() == 8 { 16 } else { 8 };
+    attributes != 0 && memory.read_u32(attributes + at).unwrap_or(0) != 0
+}
+
+/// A handle CreateEvent/Mutex/Semaphore or OpenEvent/Mutex/Semaphore
+/// gave, inheritable when `inherit` says (SECURITY_ATTRIBUTES'
+/// bInheritHandle, the Open calls' bInheritHandle): the object is shared
+/// (`share`) and the handle marked in `kobj`, as SetHandleInformation's
+/// HANDLE_FLAG_INHERIT does, so a child started with bInheritHandles has
+/// it at the same number (#296).
+fn inheritable(ctx: &ApiContext, handle: u32, inherit: bool) -> u32 {
+    if handle != 0 && inherit && share(ctx, handle) {
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::kobj::with(|k| k.set_inheritable(pid, handle, true));
+    }
+    handle
 }
 
 /// Take in a handle to an event, mutex or semaphore another process
@@ -2146,23 +2174,26 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "CreateEventA" | "CreateEventW" => {
             // (security, manual reset, initially signalled, name)
             let name = name_arg(memory, args[3], wide);
-            ok(create(ctx, name, Object::Event { manual: args[1] != 0, signaled: args[2] != 0 }))
+            let handle = create(ctx, name, Object::Event { manual: args[1] != 0, signaled: args[2] != 0 });
+            ok(inheritable(ctx, handle, inherits(memory, args[0])))
         }
         "CreateMutexA" | "CreateMutexW" => {
             // (security, initially owned, name)
             let name = name_arg(memory, args[2], wide);
             let owned = args[1] != 0;
-            ok(create(
+            let handle = create(
                 ctx,
                 name,
                 Object::Mutex { owner: if owned { thread } else { 0 }, count: u32::from(owned), abandoned: false },
-            ))
+            );
+            ok(inheritable(ctx, handle, inherits(memory, args[0])))
         }
         "CreateSemaphoreA" | "CreateSemaphoreW" => {
             // (security, initial count, maximum, name)
             let name = name_arg(memory, args[3], wide);
             let label = format!("{name:?}");
             let handle = create(ctx, name, Object::Semaphore { count: args[1], max: args[2].max(1) });
+            let handle = inheritable(ctx, handle, inherits(memory, args[0]));
             if trace_semaphores() {
                 let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
                 eprintln!("[sem] thread {} creates {handle:#x} {label} count {} max {}: {stack}", thread_label(thread), args[1], args[2]);
@@ -2177,7 +2208,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 "OpenMutexA" | "OpenMutexW" => ObjectKind::Mutex,
                 _ => ObjectKind::Semaphore,
             };
-            ok(open(ctx, object, kind))
+            let handle = open(ctx, object, kind);
+            ok(inheritable(ctx, handle, args[1] != 0))
         }
         "SetEvent" | "ResetEvent" | "PulseEvent" => {
             adopt(ctx, args[0]);

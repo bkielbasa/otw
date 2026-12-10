@@ -17,7 +17,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::win32::{
     kobj::{self, Object},
-    sync, ApiContext, ApiOutcome, GuestMemory,
+    sync::{self, inherits},
+    ApiContext, ApiOutcome, GuestMemory,
 };
 
 const ERROR_FILE_NOT_FOUND: u32 = 2;
@@ -113,12 +114,6 @@ fn pipe_name_in(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<Str
     };
     let lower = name.to_ascii_lowercase();
     (lower.starts_with("\\\\.\\pipe\\") || lower.starts_with("\\\\?\\pipe\\")).then_some(lower)
-}
-
-/// SECURITY_ATTRIBUTES.bInheritHandle.
-fn inherits(memory: &mut dyn GuestMemory, attributes: u32) -> bool {
-    let at = if memory.ptr_size() == 8 { 16 } else { 8 };
-    attributes != 0 && memory.read_u32(attributes + at).unwrap_or(0) != 0
 }
 
 /// The OVERLAPPED fields: Internal, InternalHigh, hEvent.
@@ -962,7 +957,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 return ok(u64::from(new.is_some()));
             }
-            if source == me && target == me {
+            // A duplicate in this process is KERNEL32's, unless it is an
+            // inheritable one of an event, mutex or semaphore: that is
+            // shared, as one a child inherits is (#296).
+            let inheritable_sync = p(5) != 0 && matches!(sync::object_kind(ctx, p(1)), Some(sync::ObjectKind::Event | sync::ObjectKind::Mutex | sync::ObjectKind::Semaphore));
+            if source == me && target == me && !inheritable_sync {
                 return None;
             }
             if source == me && p(1) == u32::MAX {

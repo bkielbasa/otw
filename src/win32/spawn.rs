@@ -93,6 +93,11 @@ pub struct Child {
     /// `-burn.filehandle.*`), and the parent's next handle number.
     files: Vec<(u32, std::fs::File, Vec<u8>)>,
     next_handle: u32,
+    /// The events, mutexes and semaphores it inherited: by the numbers
+    /// they have in its parent, which are below `kobj::FIRST_HANDLE` (the
+    /// parent made them its own first, #296), so the child knows them as
+    /// shared from the start.
+    sync_handles: Vec<u32>,
 }
 
 /// Whether the program at `path` (on drive C:) is a 64-bit one; an error
@@ -176,14 +181,21 @@ pub fn headers_are_64bit(bytes: &[u8]) -> Option<bool> {
 /// Whether a 64-bit program `parent` starts is its helper: a 64-bit child
 /// it shares handles with (a browser's content processes talk to theirs
 /// through pipes while both run). Others are programs in their own right.
+///
+/// What counts is a channel: a pipe, a section, a file. An event, mutex or
+/// semaphore it inherits is a signal ("cancel", "I am still running"),
+/// which a program in its own right is handed as well; and since #291/#296
+/// every inheritable one is a `kobj` handle, which before was a channel
+/// only, so counting them would make helpers of children that never were.
 pub fn is_helper(parent: &ApiContext, child64: bool, options: &LaunchOptions) -> bool {
     if options.standalone || !child64 || !parent.shared.borrow().x64 || !options.inherit {
         return false;
     }
     let parent_pid = parent.shared.borrow().pid;
+    let channel = |k: &kobj::Kernel, h: u32| k.sync_kind(parent_pid, h).is_none();
     match &options.handles {
-        Some(handles) => handles.iter().any(|&h| kobj::with(|k| k.owns(parent_pid, h))),
-        None => kobj::with(|k| !k.inheritable(parent_pid).is_empty()),
+        Some(handles) => kobj::with(|k| handles.iter().any(|&h| k.owns(parent_pid, h) && channel(k, h))),
+        None => kobj::with(|k| k.inheritable(parent_pid).into_iter().any(|h| channel(k, h))),
     }
 }
 
@@ -203,8 +215,9 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     for &handle in options.handles.iter().flatten().filter(|_| options.inherit) {
         crate::win32::sync::share(parent, handle);
     }
-    let pid = kobj::with(|k| {
+    let (pid, sync_handles) = kobj::with(|k| {
         let pid = k.new_pid(parent_pid, options.suspended);
+        let mut sync_handles = Vec::new();
         if options.inherit {
             let handles = options.handles.clone().unwrap_or_else(|| k.inheritable(parent_pid));
             for handle in handles {
@@ -214,10 +227,13 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
                     if k.inheritable(parent_pid).contains(&handle) {
                         k.set_inheritable(pid, handle, true);
                     }
+                    if k.sync_kind(pid, handle).is_some() {
+                        sync_handles.push(handle);
+                    }
                 }
             }
         }
-        pid
+        (pid, sync_handles)
     });
     // Its standard handles: the ones STARTUPINFO names, or else its
     // parent's (when that has its own and the child inherits).
@@ -282,6 +298,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         std_handles,
         files,
         next_handle,
+        sync_handles,
     }
 }
 
@@ -341,6 +358,9 @@ impl Child {
                 state.file_paths.insert(handle, path);
             }
             state.next_handle = state.next_handle.max(self.next_handle);
+            for &handle in &self.sync_handles {
+                state.sync.inherited(self.pid, handle);
+            }
             if let Some(block) = &self.environment {
                 crate::win32::env::set_all(&mut state.env, block);
             }
@@ -1056,6 +1076,140 @@ mod tests {
         assert_eq!(write(&ctx, &mut memory, inheritable, b"x"), 1);
         assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[inheritable]), 1);
         assert_eq!(read_all(&ctx, &mut memory, kept), b"x");
+    }
+
+    /// Write SECURITY_ATTRIBUTES (32-bit) with `inherit` at OUT + 8: its
+    /// address.
+    fn attributes(memory: &mut Sparse, inherit: bool) -> u32 {
+        let _ = memory.write_bytes(OUT + 8, &[12, 0, 0, 0, 0, 0, 0, 0, u8::from(inherit), 0, 0, 0]);
+        OUT + 8
+    }
+
+    #[test]
+    fn a_child_inherits_its_parents_inheritable_events_mutexes_and_semaphores_by_number() {
+        // #296: an event, mutex or semaphore made inheritable in its
+        // Create call (SECURITY_ATTRIBUTES.bInheritHandle), in an Open
+        // call or by DuplicateHandle in its own process stayed the
+        // parent's own: the child had nothing at its number. One made
+        // inheritable with SetHandleInformation (#291) was shared, but the
+        // child, seeing a number below kobj's, took it for none.
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        const WAIT_ABANDONED: u32 = 0x80;
+        static HANDLES: [AtomicU32; 7] = [const { AtomicU32::new(0) }; 7];
+        static OWNED: AtomicU32 = AtomicU32::new(0);
+        static INHERITABLE: AtomicU32 = AtomicU32::new(0);
+        static TAKEN: AtomicU32 = AtomicU32::new(u32::MAX);
+        static FAILED: AtomicU32 = AtomicU32::new(0);
+        fn child(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+            let pid = ctx.shared.borrow().pid;
+            let handle = |index: usize| HANDLES[index].load(Ordering::SeqCst);
+            // Bit n: it has handle n; and has it inheritable in turn.
+            // (What fails is noted, not asserted here: a panic on this
+            // thread would leave the parent waiting for good.)
+            let fails = |bit: u32| FAILED.fetch_or(1 << bit, Ordering::SeqCst);
+            for index in 0..HANDLES.len() {
+                if kobj::with(|k| k.owns(pid, handle(index))) {
+                    OWNED.fetch_or(1 << index, Ordering::SeqCst);
+                    if call(ctx, memory, "GetHandleInformation", &[handle(index), OUT]) != 1 {
+                        fails(index as u32);
+                    }
+                    if memory.read_u32(OUT) == Some(1) {
+                        INHERITABLE.fetch_or(1 << index, Ordering::SeqCst);
+                    }
+                }
+            }
+            // What it does with them its parent sees.
+            for index in [0, 3, 5] {
+                if call(ctx, memory, "SetEvent", &[handle(index)]) != 1 {
+                    fails(8 + index as u32);
+                }
+            }
+            if call(ctx, memory, "ReleaseSemaphore", &[handle(2), 1, 0]) != 1 {
+                fails(16);
+            }
+            // It takes the mutex and ends holding it: abandoned.
+            TAKEN.store(call(ctx, memory, "WaitForSingleObject", &[handle(1), 0]), Ordering::SeqCst);
+            // The named one is free: taken and given back.
+            if call(ctx, memory, "WaitForSingleObject", &[handle(4), 0]) != 0 || call(ctx, memory, "ReleaseMutex", &[handle(4)]) != 1 {
+                fails(17);
+            }
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        let _ = memory.write_bytes(BUFFER, b"otw-296-named\0");
+        let sa = attributes(&mut memory, true);
+        let made = [
+            // 0..2: inheritable in their Create calls.
+            call(&ctx, &mut memory, "CreateEventA", &[sa, 1, 0, 0]),
+            call(&ctx, &mut memory, "CreateMutexA", &[sa, 0, 0]),
+            call(&ctx, &mut memory, "CreateSemaphoreA", &[sa, 0, 2, 0]),
+        ];
+        // 3: made inheritable afterwards.
+        let later = call(&ctx, &mut memory, "CreateEventA", &[0, 1, 0, 0]);
+        assert_eq!(call(&ctx, &mut memory, "SetHandleInformation", &[later, 1, 1]), 1);
+        // 4: a named mutex, opened inheritable.
+        let named = call(&ctx, &mut memory, "CreateMutexA", &[0, 0, BUFFER]);
+        let opened = call(&ctx, &mut memory, "OpenMutexA", &[SYNCHRONIZE, 1, BUFFER]);
+        // 5: an inheritable duplicate (in its own process) of an event
+        // that is not.
+        let original = call(&ctx, &mut memory, "CreateEventA", &[0, 1, 0, 0]);
+        assert_eq!(call(&ctx, &mut memory, "DuplicateHandle", &[u32::MAX, original, u32::MAX, OUT, 0, 1, 2]), 1);
+        let duplicate = memory.read_u32(OUT).unwrap();
+        assert_ne!(duplicate, original);
+        // 6: not inheritable at all (SECURITY_ATTRIBUTES saying FALSE).
+        let sa = attributes(&mut memory, false);
+        let kept = call(&ctx, &mut memory, "CreateEventA", &[sa, 1, 0, 0]);
+        let handles = [made[0], made[1], made[2], later, opened, duplicate, kept];
+        assert!(handles.iter().all(|&h| h != 0) && named != 0);
+        for (index, &handle) in handles.iter().enumerate() {
+            HANDLES[index].store(handle, Ordering::SeqCst);
+            if index != 6 {
+                assert_eq!(call(&ctx, &mut memory, "GetHandleInformation", &[handle, OUT]), 1);
+                assert_eq!(memory.read_u32(OUT), Some(1), "handle {index} in the parent");
+            }
+        }
+        let (process, _) = create_process(&ctx, &mut memory, true, 0, None);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+        assert_eq!(OWNED.load(Ordering::SeqCst), 0b011_1111, "all but the one not inheritable, by their numbers");
+        assert_eq!(INHERITABLE.load(Ordering::SeqCst), 0b011_1111, "inheritable in the child too");
+        assert_eq!(FAILED.load(Ordering::SeqCst), 0, "the child's calls on them");
+        assert_eq!(TAKEN.load(Ordering::SeqCst), 0, "the child took the mutex");
+        for handle in [made[0], later, duplicate, original] {
+            assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[handle, 0]), 0, "{handle:#x}: set by the child");
+        }
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[made[2], 0]), 0, "released by the child");
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[made[2], 0]), WAIT_TIMEOUT, "once");
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[made[1], 0]), WAIT_ABANDONED, "the child ended holding it");
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[kept, 0]), WAIT_TIMEOUT);
+    }
+
+    #[test]
+    fn a_64_bit_child_that_inherits_only_events_mutexes_and_semaphores_is_no_helper() {
+        // #296: every inheritable event, mutex or semaphore is a kobj
+        // handle now; `is_helper` counts channels (a pipe, a section),
+        // not signals, as before.
+        fn child(_: &ApiContext, _: &mut Sparse) -> u32 {
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        let pid = ctx.shared.borrow().pid;
+        let sa = attributes(&mut memory, true);
+        let event = call(&ctx, &mut memory, "CreateEventA", &[sa, 1, 0, 0]);
+        let mutex = call(&ctx, &mut memory, "CreateMutexA", &[sa, 0, 0]);
+        assert_eq!(kobj::with(|k| k.inheritable(pid).len()), 2);
+        ctx.shared.borrow_mut().x64 = true;
+        let inherit_all = LaunchOptions { inherit: true, ..LaunchOptions::default() };
+        let listed = LaunchOptions { inherit: true, handles: Some(vec![event, mutex]), ..LaunchOptions::default() };
+        assert!(!is_helper(&ctx, true, &inherit_all));
+        assert!(!is_helper(&ctx, true, &listed));
+        // A pipe it inherits makes it one (a browser's content process).
+        ctx.shared.borrow_mut().x64 = false;
+        let (read, _) = pipe(&ctx, &mut memory);
+        ctx.shared.borrow_mut().x64 = true;
+        assert!(is_helper(&ctx, true, &inherit_all));
+        let listed = LaunchOptions { inherit: true, handles: Some(vec![event, read]), ..LaunchOptions::default() };
+        assert!(is_helper(&ctx, true, &listed));
+        assert!(!is_helper(&ctx, false, &inherit_all), "a 32-bit child never is");
     }
 
     #[test]
