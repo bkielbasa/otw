@@ -1376,9 +1376,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     bytes.extend_from_slice(&0u32.to_le_bytes());
                 }
                 18 => {
-                    #[cfg(feature = "std")]
+                    #[cfg(all(feature = "std", unix))]
                     let inode = std::os::unix::fs::MetadataExt::ino(&metadata);
-                    #[cfg(not(feature = "std"))]
+                    #[cfg(not(all(feature = "std", unix)))]
                     let inode = metadata.len() ^ 0x5A5A;
                     bytes.extend_from_slice(&0x4F54_5700u64.to_le_bytes());
                     bytes.extend_from_slice(&inode.to_le_bytes());

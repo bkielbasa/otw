@@ -223,6 +223,7 @@ fn fits(label: &str, space: &plan::Space, grown: Option<(u64, u64)>, smallest_gr
 }
 
 /// An error if a program (QEMU) holds a lock on the image.
+#[cfg(unix)]
 fn in_use(image: &str) -> Result<(), String> {
     use std::os::fd::AsRawFd;
     let file = OpenOptions::new().read(true).write(true).open(image).map_err(|e| format!("{image}: {e}"))?;
@@ -231,6 +232,12 @@ fn in_use(image: &str) -> Result<(), String> {
         return Err(format!("{image} is in use (a VM is running on it): stop it first"));
     }
     Ok(())
+}
+
+/// No lockf on a Windows host: only that the image can be opened for writing.
+#[cfg(not(unix))]
+fn in_use(image: &str) -> Result<(), String> {
+    OpenOptions::new().read(true).write(true).open(image).map(|_| ()).map_err(|e| format!("{image}: {e}"))
 }
 
 fn megabytes(text: &str) -> Result<u64, String> {

@@ -328,7 +328,7 @@ pub struct SharedMemory {
 unsafe impl Send for SharedMemory {}
 unsafe impl Sync for SharedMemory {}
 
-#[cfg(feature = "std")]
+#[cfg(all(feature = "std", unix))]
 fn host_page_size() -> usize {
     static PAGE_SIZE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *PAGE_SIZE.get_or_init(|| {
@@ -347,7 +347,8 @@ impl SharedMemory {
     /// host lazily: untouched pages cost nothing).
     pub fn new(size: usize) -> Option<std::sync::Arc<Self>> {
         let size = (size.max(1) + 0xFFF) & !0xFFF;
-        #[cfg(not(feature = "std"))]
+        // Without mmap (bare metal, or a Windows host): a zeroed allocation.
+        #[cfg(not(all(feature = "std", unix)))]
         {
             let layout = core::alloc::Layout::from_size_align(size, 0x1000).ok()?;
             // SAFETY: a fresh zeroed allocation, owned by this value.
@@ -356,10 +357,10 @@ impl SharedMemory {
         }
         #[cfg(all(feature = "std", target_os = "linux"))]
         let flags = libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_NORESERVE;
-        #[cfg(all(feature = "std", not(target_os = "linux")))]
+        #[cfg(all(feature = "std", unix, not(target_os = "linux")))]
         let flags = libc::MAP_PRIVATE | libc::MAP_ANON;
         // SAFETY: an anonymous private mapping, owned by this value.
-        #[cfg(feature = "std")]
+        #[cfg(all(feature = "std", unix))]
         let pointer = unsafe {
             libc::mmap(
                 std::ptr::null_mut(),
@@ -370,7 +371,7 @@ impl SharedMemory {
                 0,
             )
         };
-        #[cfg(feature = "std")]
+        #[cfg(all(feature = "std", unix))]
         return (pointer != libc::MAP_FAILED).then(|| std::sync::Arc::new(Self { pointer: pointer as *mut u8, size }));
     }
 
@@ -401,18 +402,18 @@ impl SharedMemory {
     pub fn zero(&self, offset: usize, len: usize) {
         let end = offset.saturating_add(len).min(self.size);
         let start = offset.min(end);
-        #[cfg(feature = "std")]
+        #[cfg(all(feature = "std", unix))]
         let mask = host_page_size() - 1;
-        #[cfg(feature = "std")]
+        #[cfg(all(feature = "std", unix))]
         let page_start = (start + mask) & !mask;
-        #[cfg(feature = "std")]
+        #[cfg(all(feature = "std", unix))]
         let page_end = end & !mask;
         // SAFETY: inside the allocation; `page_start..page_end` is aligned
         // to the host page size because `mmap` returns a host-page-aligned base.
         unsafe {
-            #[cfg(not(feature = "std"))]
+            #[cfg(not(all(feature = "std", unix)))]
             std::ptr::write_bytes(self.pointer.add(start), 0, end - start);
-            #[cfg(feature = "std")]
+            #[cfg(all(feature = "std", unix))]
             if page_end > page_start {
                 std::ptr::write_bytes(self.pointer.add(start), 0, page_start - start);
                 #[cfg(target_os = "linux")]
@@ -445,11 +446,11 @@ impl SharedMemory {
 impl Drop for SharedMemory {
     fn drop(&mut self) {
         // SAFETY: mapped (allocated) in `new` with this size.
-        #[cfg(feature = "std")]
+        #[cfg(all(feature = "std", unix))]
         unsafe {
             libc::munmap(self.pointer as *mut libc::c_void, self.size)
         };
-        #[cfg(not(feature = "std"))]
+        #[cfg(not(all(feature = "std", unix)))]
         unsafe {
             alloc::alloc::dealloc(self.pointer, core::alloc::Layout::from_size_align_unchecked(self.size, 0x1000))
         };

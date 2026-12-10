@@ -95,9 +95,9 @@ jobs:
         shell: pwsh
         run: |
           $v = '21.1.8'
-          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$v/LLVM-$v-woa64.exe" -OutFile llvm-woa64.exe
-          Start-Process -Wait -FilePath .\llvm-woa64.exe -ArgumentList '/S', '/D=C:\LLVM-woa64'
-          Remove-Item llvm-woa64.exe
+          $installer = Join-Path $env:RUNNER_TEMP 'llvm-woa64.exe'
+          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$v/LLVM-$v-woa64.exe" -OutFile $installer
+          Start-Process -Wait -FilePath $installer -ArgumentList '/S', '/D=C:\LLVM-woa64'
           Get-Item C:\LLVM-woa64\bin\libclang.dll
           "LIBCLANG_PATH=C:\LLVM-woa64\bin" >> $env:GITHUB_ENV
 
