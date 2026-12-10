@@ -281,6 +281,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return done(status);
             }
             let _ = memory.write_ptr(p(0), u64::from(handle));
+            // OBJ_INHERIT (2) in OBJECT_ATTRIBUTES.Attributes: inheritable
+            // (#298).
+            let attributes_at = if memory.ptr_size() == 8 { 0x18 } else { 0xC };
+            if memory.read_u32(p(2) + attributes_at).unwrap_or(0) & 2 != 0 {
+                if crate::win32::spawn::is_own(ctx, handle) {
+                    crate::win32::spawn::set_own_inheritable(ctx, handle, true);
+                } else {
+                    let me = ctx.shared.borrow().pid;
+                    crate::win32::kobj::with(|k| k.set_inheritable(me, handle, true));
+                }
+            }
             // FILE_OPENED 1, FILE_CREATED 2, FILE_OVERWRITTEN 3.
             let existed = ctx.shared.borrow().last_error == 183;
             let information = match (creation, existed) {

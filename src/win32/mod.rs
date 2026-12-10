@@ -1123,6 +1123,12 @@ pub struct SharedState {
     pub gdi: crate::win32::gdi::GdiState,
     /// Host files opened by CreateFileA/_lopen/fopen, keyed by guest handle.
     pub files: HashMap<u32, std::fs::File>,
+    /// This process's own handles (files, processes, threads: not `kobj`'s,
+    /// whose marks `kobj` keeps) marked inheritable: by SECURITY_ATTRIBUTES,
+    /// an Open call's or DuplicateHandle's bInheritHandle, or
+    /// SetHandleInformation. A child started with bInheritHandles gets
+    /// these, at their numbers, and no others of its own (#298, #299).
+    pub own_inheritable: std::collections::HashSet<u32>,
     /// Process start (GetProcessTimes' creation time).
     pub started: std::time::Instant,
     pub crt_tables: crate::win32::crt::CrtTables,
@@ -1296,6 +1302,7 @@ impl Default for SharedState {
             heap: GuestHeap::default(),
             gdi: crate::win32::gdi::GdiState::default(),
             files: HashMap::new(),
+            own_inheritable: std::collections::HashSet::new(),
             started: std::time::Instant::now(),
             crt_tables: crate::win32::crt::CrtTables::default(),
             ucrt: ucrt::State::default(),

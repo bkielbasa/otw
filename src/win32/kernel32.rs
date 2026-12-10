@@ -952,6 +952,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                         }
                     }
                     ctx.shared.borrow_mut().file_paths.insert(handle, path);
+                    // Inheritable when its SECURITY_ATTRIBUTES says (#298).
+                    crate::win32::spawn::set_own_inheritable(ctx, handle, crate::win32::sync::inherits(memory, args[3]));
                     trace_io(ctx, handle, format_args!("opened (access {access:#x}, share {share:#x}, disposition {disposition}, size {:?})", crt::file_size(ctx, handle)));
                     set_error(ctx, 0);
                     ok(handle)
@@ -988,7 +990,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             crate::win32::locks::with(|locks| locks.release(pid, Some(args[0])));
             crate::win32::shares::with(|shares| shares.release(pid, Some(args[0])));
             crate::win32::registry::transaction_closed(pid, args[0]);
-            ctx.shared.borrow_mut().file_paths.remove(&args[0]);
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.file_paths.remove(&args[0]);
+                shared.own_inheritable.remove(&args[0]);
+            }
             let closed = crt::close_file(ctx, args[0]);
             ok(if name == "_lclose" {
                 if closed {
@@ -1160,32 +1166,50 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // thread's data once its handle is signalled (#137); the pseudo
             // handle itself named no object, which every wait took as
             // signalled at once.
-            let thread = if args[1] == 0xFFFF_FFFE {
-                Some(memory.current_thread())
+            //
+            // Every copy is a handle of its own (#300): a process's or
+            // thread's names the same one, a file's the same open file;
+            // closing it leaves the source as it was. GetCurrentProcess's
+            // pseudo handle gives a real handle to this process (how a
+            // parent hands a child a handle to wait on it, #299).
+            // (handle source process, source, target process, &new, access,
+            // inherit, options)
+            let me = ctx.shared.borrow().pid;
+            let duplicate = if args[1] == 0xFFFF_FFFE {
+                crate::win32::sync::new_thread_handle(ctx, memory.current_thread())
+            } else if args[1] == u32::MAX {
+                crate::win32::sync::open_process(ctx, me)
+            } else if let Some(thread) = crate::win32::sync::thread_of_handle(ctx, args[1]) {
+                crate::win32::sync::new_thread_handle(ctx, thread)
+            } else if let Some(handle) = crate::win32::sync::duplicate_own(ctx, args[1]) {
+                handle
             } else {
-                crate::win32::sync::thread_of_handle(ctx, args[1])
-            };
-            if let Some(thread) = thread {
-                let handle = crate::win32::sync::new_thread_handle(ctx, thread);
-                if args[3] != 0 {
-                    let _ = memory.write_ptr(args[3], crate::kernel::syscall::widen(handle));
-                }
-                return ok(1);
-            }
-            let duplicate = {
                 let mut shared = ctx.shared.borrow_mut();
                 let clone = shared.files.get(&args[1]).and_then(|f| f.try_clone().ok());
                 match clone {
                     Some(file) => {
                         let handle = shared.alloc_handle() | 0x0070_0000;
                         shared.files.insert(handle, file);
-                        let pid = shared.pid;
-                        crate::win32::shares::with(|shares| shares.duplicate((pid, args[1]), (pid, handle)));
+                        if let Some(path) = shared.file_paths.get(&args[1]).cloned() {
+                            shared.file_paths.insert(handle, path);
+                        }
+                        crate::win32::shares::with(|shares| shares.duplicate((me, args[1]), (me, handle)));
                         handle
                     }
+                    // (Objects of other kinds: the same handle, as before.)
                     None => args[1],
                 }
             };
+            if duplicate != args[1] {
+                // Inheritable as bInheritHandle says (WiX's Burn hands
+                // its copy an inheritable duplicate of its file, #298).
+                crate::win32::spawn::set_own_inheritable(ctx, duplicate, args[5] != 0);
+                // DUPLICATE_CLOSE_SOURCE: a file's is closed (a process's
+                // or thread's handle holds nothing open).
+                if args[6] & 1 != 0 && ctx.shared.borrow().files.contains_key(&args[1]) {
+                    let _ = dispatch(ctx, memory, "CloseHandle", &[args[1]]);
+                }
+            }
             if args[3] != 0 {
                 let _ = memory.write_ptr(args[3], crate::kernel::syscall::widen(duplicate));
             }

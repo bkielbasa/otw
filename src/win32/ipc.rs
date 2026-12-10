@@ -895,6 +895,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let file = {
                 let mut shared = ctx.shared.borrow_mut();
                 shared.file_paths.remove(&p(0));
+                shared.own_inheritable.remove(&p(0));
                 shared.files.remove(&p(0))
             };
             // Written back without the process's lock (`slow`).
@@ -913,7 +914,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 sync::share(ctx, p(0));
             }
             if !ours(p(0)) {
-                return None;
+                // A file, process or thread of this process's own (#298,
+                // #299).
+                if !crate::win32::spawn::is_own(ctx, p(0)) {
+                    return None;
+                }
+                if p(1) & 1 != 0 {
+                    crate::win32::spawn::set_own_inheritable(ctx, p(0), p(2) & 1 != 0);
+                }
+                return ok(1);
             }
             if p(1) & 1 != 0 {
                 kobj::with(|k| k.set_inheritable(me, p(0), p(2) & 1 != 0));
@@ -921,10 +930,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "GetHandleInformation" => {
-            if !ours(p(0)) {
+            let inherit = if ours(p(0)) {
+                kobj::with(|k| k.inheritable(me).contains(&p(0)))
+            } else if crate::win32::spawn::is_own(ctx, p(0)) {
+                ctx.shared.borrow().own_inheritable.contains(&p(0))
+            } else {
                 return None;
-            }
-            let inherit = kobj::with(|k| k.inheritable(me).contains(&p(0)));
+            };
             let _ = memory.write_u32(p(1), u32::from(inherit));
             ok(1)
         }
@@ -957,11 +969,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 return ok(u64::from(new.is_some()));
             }
-            // A duplicate in this process is KERNEL32's, unless it is an
-            // inheritable one of an event, mutex or semaphore: that is
-            // shared, as one a child inherits is (#296).
-            let inheritable_sync = p(5) != 0 && matches!(sync::object_kind(ctx, p(1)), Some(sync::ObjectKind::Event | sync::ObjectKind::Mutex | sync::ObjectKind::Semaphore));
-            if source == me && target == me && !inheritable_sync {
+            // A duplicate in this process is KERNEL32's, unless it is one
+            // of an event, mutex or semaphore: that is shared (as one a
+            // child inherits is, #296), and the copy is a handle of its
+            // own to the same object, which closing leaves the source as
+            // it was (#300).
+            let sync_object = matches!(sync::object_kind(ctx, p(1)), Some(sync::ObjectKind::Event | sync::ObjectKind::Mutex | sync::ObjectKind::Semaphore));
+            if source == me && target == me && !sync_object {
                 return None;
             }
             if source == me && p(1) == u32::MAX {
@@ -1033,13 +1047,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "OpenProcess" => {
             // (access, inherit, id)
             let wanted = p(2);
-            if wanted == me {
+            if wanted == me && p(1) == 0 {
                 return None;
             }
-            if wanted != 1 && !kobj::known_process(wanted) {
+            if wanted != 1 && wanted != me && !kobj::known_process(wanted) {
                 return fail(87, 0);
             }
-            ok(sync::open_process(ctx, wanted) as u64)
+            // (One that is inheritable is a child's way to watch this
+            // process, even when it is this process itself, #299.)
+            let handle = sync::open_process(ctx, wanted);
+            crate::win32::spawn::set_own_inheritable(ctx, handle, p(1) != 0);
+            ok(handle as u64)
         }
         "GetProcessId" => ok(process_of(ctx, p(0)).unwrap_or(0) as u64),
         "NtQuerySection" => {

@@ -97,7 +97,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(std::mem::replace(&mut shared.unhandled_filter, u64::from(args[0])) as u32)
         }
         "TerminateProcess" => {
-            if args[0] == u32::MAX {
+            // This process: by its pseudo handle, or a handle to itself
+            // (DuplicateHandle of the pseudo handle, #299).
+            let me = ctx.shared.borrow().pid;
+            if args[0] == u32::MAX || crate::win32::sync::process_id(ctx, args[0]) == Some(me) {
                 Some(ApiOutcome { wide: None, value: 1, arg_count: count, exit_code: Some(args[1]) })
             } else {
                 ok(0)

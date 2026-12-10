@@ -1177,8 +1177,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Files ──
         "CreateFile2" => {
             // (name, access, share, disposition, parameters)
+            // (CREATEFILE2_EXTENDED_PARAMETERS: size, attributes, flags,
+            // QoS flags, SECURITY_ATTRIBUTES*, template.)
             let attributes = if p(4) != 0 { memory.read_u32(p(4) + 4).unwrap_or(0x80) } else { 0x80 };
-            let handle = win32(ctx, memory, "KERNEL32.dll", "CreateFileW", &[p(0), p(1), p(2), 0, p(3), attributes, 0]);
+            let security = if p(4) != 0 { memory.read_u32(p(4) + 16).unwrap_or(0) } else { 0 };
+            let handle = win32(ctx, memory, "KERNEL32.dll", "CreateFileW", &[p(0), p(1), p(2), security, p(3), attributes, 0]);
             ok(crate::kernel::syscall::widen(handle))
         }
         "CopyFile2" => {

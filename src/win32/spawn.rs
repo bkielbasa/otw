@@ -88,8 +88,9 @@ pub struct Child {
     screen: (i32, i32),
     script: Option<Script>,
     std_handles: [u32; 3],
-    /// Its parent's open files, kept by number (inherited handles: WiX's
-    /// Burn passes its own file to the copy of itself it starts as
+    /// Its parent's open files it inherits (those marked inheritable, or
+    /// listed), kept by number (WiX's Burn passes its own file, opened
+    /// inheritable, to the copy of itself it starts as
     /// `-burn.filehandle.*`), and the parent's next handle number.
     files: Vec<(u32, std::fs::File, Vec<u8>)>,
     next_handle: u32,
@@ -98,6 +99,11 @@ pub struct Child {
     /// parent made them its own first, #296), so the child knows them as
     /// shared from the start.
     sync_handles: Vec<u32>,
+    /// The process and thread handles it inherited, by their numbers in
+    /// its parent, as it sees them (#299).
+    objects: Vec<(u32, crate::win32::sync::Object)>,
+    /// Its own handles that stay inheritable (to its children in turn).
+    own_inheritable: Vec<u32>,
 }
 
 /// Whether the program at `path` (on drive C:) is a 64-bit one; an error
@@ -199,6 +205,24 @@ pub fn is_helper(parent: &ApiContext, child64: bool, options: &LaunchOptions) ->
     }
 }
 
+/// Whether `handle` is one of this process's own (not a `kobj` handle):
+/// a file, or a process, thread or other object of `sync`.
+pub fn is_own(ctx: &ApiContext, handle: u32) -> bool {
+    let shared = ctx.shared.borrow();
+    shared.files.contains_key(&handle) || shared.file_paths.contains_key(&handle) || shared.sync.objects.contains_key(&handle)
+}
+
+/// Mark (or unmark) a handle of this process's own inheritable: a child
+/// started with bInheritHandles gets it at its number (#298, #299).
+pub fn set_own_inheritable(ctx: &ApiContext, handle: u32, inherit: bool) {
+    let mut shared = ctx.shared.borrow_mut();
+    if inherit {
+        shared.own_inheritable.insert(handle);
+    } else {
+        shared.own_inheritable.remove(&handle);
+    }
+}
+
 /// A standard handle value that means the console (none of its own).
 fn is_console(handle: u32) -> bool {
     handle == 0 || (-12..=-10).contains(&(handle as i32))
@@ -251,13 +275,30 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         // What a program it started before gave back comes first.
         reclaim_script(parent);
     }
+    // The parent's own handles it gets: those marked inheritable, or
+    // those listed (PROC_THREAD_ATTRIBUTE_HANDLE_LIST), when it lets the
+    // child inherit handles. A file opened without an inheritable
+    // SECURITY_ATTRIBUTES stays the parent's alone (#298).
+    let own: Vec<u32> = if options.inherit {
+        match &options.handles {
+            Some(handles) => handles.clone(),
+            None => parent.shared.borrow().own_inheritable.iter().copied().collect(),
+        }
+    } else {
+        Vec::new()
+    };
+    // Its parent's process and thread handles (#299).
+    let objects: Vec<(u32, crate::win32::sync::Object)> =
+        own.iter().filter_map(|&handle| Some((handle, crate::win32::sync::handed_down(parent, handle)?))).collect();
     let mut state = parent.shared.borrow_mut();
-    // The parent's files, when it lets the child inherit handles (the two
-    // share each file's position, as inherited handles do).
+    // The parent's files (the two share each file's position, as
+    // inherited handles do): its own, and those another process passed
+    // it (`ipc::adopt_files`) that the child now has in `kobj` too.
     let files = if options.inherit {
         state
             .files
             .iter()
+            .filter(|&(handle, _)| own.contains(handle) || kobj::with(|k| k.owns(pid, *handle)))
             .filter_map(|(&handle, file)| {
                 let path = state.file_paths.get(&handle).cloned().unwrap_or_default();
                 file.try_clone().ok().map(|file| (handle, file, path))
@@ -266,6 +307,8 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     } else {
         Vec::new()
     };
+    // What stays inheritable in the child, as in its parent.
+    let own_inheritable = own.iter().copied().filter(|handle| state.own_inheritable.contains(handle)).collect();
     let next_handle = state.next_handle;
     // It runs as its parent (or elevated, as the user agreed).
     let token = state.pending_token.take().unwrap_or_else(|| state.token.clone());
@@ -299,6 +342,8 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         files,
         next_handle,
         sync_handles,
+        objects,
+        own_inheritable,
     }
 }
 
@@ -361,6 +406,10 @@ impl Child {
             for &handle in &self.sync_handles {
                 state.sync.inherited(self.pid, handle);
             }
+            for (handle, object) in self.objects.drain(..) {
+                state.sync.inherit_object(handle, object);
+            }
+            state.own_inheritable.extend(self.own_inheritable.drain(..));
             if let Some(block) = &self.environment {
                 crate::win32::env::set_all(&mut state.env, block);
             }
@@ -897,6 +946,9 @@ mod tests {
             let mut shared = parent.shared.borrow_mut();
             shared.files.insert(0x234, std::fs::File::open(&path).unwrap());
             shared.file_paths.insert(0x234, b"C:\\BUNDLE.EXE".to_vec());
+            shared.own_inheritable.insert(0x234);
+            // One not marked inheritable stays the parent's (#298).
+            shared.files.insert(0x238, std::fs::File::open(&path).unwrap());
             shared.next_handle = 0x240;
         }
         for inherit in [true, false] {
@@ -905,12 +957,19 @@ mod tests {
             let state = child.state();
             let state = state.borrow();
             assert_eq!(state.files.contains_key(&0x234), inherit, "inherit: {inherit}");
+            assert!(!state.files.contains_key(&0x238), "not inheritable");
             if inherit {
                 assert_eq!(state.file_paths[&0x234], b"C:\\BUNDLE.EXE");
+                assert!(state.own_inheritable.contains(&0x234), "inheritable in the child too");
                 // Its own next files do not take the inherited numbers.
                 assert!(state.next_handle >= 0x240);
             }
         }
+        // Listed (PROC_THREAD_ATTRIBUTE_HANDLE_LIST): only those listed.
+        let options = LaunchOptions { inherit: true, handles: Some(vec![0x238]), ..Default::default() };
+        let mut child = prepare(&parent, b"C:\\CHILD.EXE", b"CHILD.EXE", b"", options, true);
+        let state = child.state();
+        assert!(state.borrow().files.contains_key(&0x238) && !state.borrow().files.contains_key(&0x234));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1210,6 +1269,214 @@ mod tests {
         let listed = LaunchOptions { inherit: true, handles: Some(vec![event, read]), ..LaunchOptions::default() };
         assert!(is_helper(&ctx, true, &listed));
         assert!(!is_helper(&ctx, false, &inherit_all), "a 32-bit child never is");
+    }
+
+    #[test]
+    fn a_child_inherits_only_the_files_its_parent_marked_inheritable() {
+        // #298: a child started with bInheritHandles got every file its
+        // parent had open, whatever the file's inheritance, and
+        // GetHandleInformation said nothing true of a file. On Windows
+        // only those marked (SECURITY_ATTRIBUTES, SetHandleInformation,
+        // DuplicateHandle's bInheritHandle) reach it.
+        static FILES: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
+        static OWNED: AtomicU32 = AtomicU32::new(0);
+        static INHERITABLE: AtomicU32 = AtomicU32::new(0);
+        static READ: AtomicU32 = AtomicU32::new(0);
+        fn child(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+            for (index, file) in FILES.iter().enumerate() {
+                let handle = file.load(Ordering::SeqCst);
+                if ctx.shared.borrow().files.contains_key(&handle) {
+                    OWNED.fetch_or(1 << index, Ordering::SeqCst);
+                    if call(ctx, memory, "GetHandleInformation", &[handle, OUT]) == 1 && memory.read_u32(OUT) == Some(1) {
+                        INHERITABLE.fetch_or(1 << index, Ordering::SeqCst);
+                    }
+                }
+            }
+            // It reads the file it inherited.
+            if call(ctx, memory, "ReadFile", &[FILES[0].load(Ordering::SeqCst), BUFFER, 5, OUT, 0]) == 1 {
+                READ.store(memory.read_u32(OUT).unwrap_or(0), Ordering::SeqCst);
+            }
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        std::fs::write(crate::win32::crt::drive_root().join("DATA.TXT"), b"hello").unwrap();
+        let _ = memory.write_bytes(COMMAND + 0x40, b"C:\\DATA.TXT\0");
+        let open = |memory: &mut Sparse, security: u32| {
+            // CreateFileA(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, security, OPEN_EXISTING, 0, 0)
+            let handle = call(&ctx, memory, "CreateFileA", &[COMMAND + 0x40, 0x8000_0000, 3, security, 3, 0, 0]);
+            assert_ne!(handle, u32::MAX);
+            handle
+        };
+        let yes = attributes(&mut memory, true);
+        let inheritable = open(&mut memory, yes);
+        let plain = open(&mut memory, 0);
+        let no = attributes(&mut memory, false);
+        let said_no = open(&mut memory, no);
+        let later = open(&mut memory, 0);
+        assert_eq!(call(&ctx, &mut memory, "SetHandleInformation", &[later, 1, 1]), 1);
+        // An inheritable duplicate of one that is not.
+        assert_eq!(call(&ctx, &mut memory, "DuplicateHandle", &[u32::MAX, plain, u32::MAX, OUT, 0, 1, 2]), 1);
+        let duplicate = memory.read_u32(OUT).unwrap();
+        assert_ne!(duplicate, plain);
+        let yes = attributes(&mut memory, true);
+        let taken_back = open(&mut memory, yes);
+        assert_eq!(call(&ctx, &mut memory, "SetHandleInformation", &[taken_back, 1, 0]), 1);
+        let files = [inheritable, plain, said_no, later, duplicate, taken_back];
+        for (index, (file, inherits)) in files.iter().zip([1, 0, 0, 1, 1, 0]).enumerate() {
+            FILES[index].store(*file, Ordering::SeqCst);
+            assert_eq!(call(&ctx, &mut memory, "GetHandleInformation", &[*file, OUT]), 1);
+            assert_eq!(memory.read_u32(OUT), Some(inherits), "file {index} in the parent");
+        }
+        // Without bInheritHandles: none.
+        let (process, _) = create_process(&ctx, &mut memory, false, 0, None);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+        assert_eq!(OWNED.load(Ordering::SeqCst), 0);
+        let (process, _) = create_process(&ctx, &mut memory, true, 0, None);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
+        assert_eq!(OWNED.load(Ordering::SeqCst), 0b01_1001, "the inheritable ones, by their numbers");
+        assert_eq!(INHERITABLE.load(Ordering::SeqCst), 0b01_1001, "and inheritable in the child too");
+        assert_eq!(READ.load(Ordering::SeqCst), 5);
+        // The duplicate is a handle of its own: closing it leaves the
+        // file it was made from open (#300).
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[duplicate]), 1);
+        assert_eq!(call(&ctx, &mut memory, "ReadFile", &[plain, BUFFER, 5, OUT, 0]), 1);
+        assert_eq!(memory.read_bytes(BUFFER, 5).unwrap(), b"hello");
+        // DUPLICATE_CLOSE_SOURCE closes a file's source.
+        assert_eq!(call(&ctx, &mut memory, "DuplicateHandle", &[u32::MAX, said_no, u32::MAX, OUT, 0, 0, 3]), 1);
+        assert!(!ctx.shared.borrow().files.contains_key(&said_no));
+        assert!(ctx.shared.borrow().files.contains_key(&memory.read_u32(OUT).unwrap()));
+    }
+
+    #[test]
+    fn a_child_inherits_its_parents_inheritable_process_and_thread_handles_by_number() {
+        // #299: process and thread handles were never inherited. The
+        // parent hands one child a handle to itself (DuplicateHandle of
+        // GetCurrentProcess, inheritable), to one of its threads
+        // (OpenThread, inheritable) and to its other child (made
+        // inheritable with SetHandleInformation); the child waits for its
+        // sibling to end through that one.
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        static SLEEPER: AtomicU32 = AtomicU32::new(0);
+        static GO: AtomicBool = AtomicBool::new(false);
+        static HANDLES: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
+        static OWNED: AtomicU32 = AtomicU32::new(0);
+        static INHERITABLE: AtomicU32 = AtomicU32::new(0);
+        static SEEN: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
+        fn child(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+            let pid = ctx.shared.borrow().pid;
+            while SLEEPER.load(Ordering::SeqCst) == 0 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            if pid == SLEEPER.load(Ordering::SeqCst) {
+                while !GO.load(Ordering::SeqCst) {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                return 5;
+            }
+            let handle = |index: usize| HANDLES[index].load(Ordering::SeqCst);
+            for index in 0..HANDLES.len() {
+                if ctx.shared.borrow().sync.objects.contains_key(&handle(index)) {
+                    OWNED.fetch_or(1 << index, Ordering::SeqCst);
+                    if call(ctx, memory, "GetHandleInformation", &[handle(index), OUT]) == 1 && memory.read_u32(OUT) == Some(1) {
+                        INHERITABLE.fetch_or(1 << index, Ordering::SeqCst);
+                    }
+                }
+            }
+            SEEN[0].store(call(ctx, memory, "GetProcessId", &[handle(0)]), Ordering::SeqCst);
+            SEEN[1].store(crate::win32::sync::thread_id_of(ctx, memory, handle(1)).unwrap_or(0), Ordering::SeqCst);
+            SEEN[2].store(call(ctx, memory, "WaitForSingleObject", &[handle(0), 0]), Ordering::SeqCst);
+            SEEN[3].store(call(ctx, memory, "WaitForSingleObject", &[handle(1), 0]), Ordering::SeqCst);
+            // Its sibling's end, through the handle it inherited.
+            SEEN[4].store(call(ctx, memory, "WaitForSingleObject", &[handle(2), INFINITE]), Ordering::SeqCst);
+            if call(ctx, memory, "GetExitCodeProcess", &[handle(2), OUT]) == 1 {
+                SEEN[5].store(memory.read_u32(OUT).unwrap_or(0), Ordering::SeqCst);
+            }
+            0
+        }
+        let (ctx, mut memory) = parent(child);
+        let me = ctx.shared.borrow().pid;
+        let (sleeper, _) = create_process(&ctx, &mut memory, false, 0, None);
+        let sleeper_pid = memory.read_u32(INFO + 8).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "SetHandleInformation", &[sleeper, 1, 1]), 1);
+        let duplicate = |memory: &mut Sparse, inherit: u32| {
+            assert_eq!(call(&ctx, memory, "DuplicateHandle", &[u32::MAX, u32::MAX, u32::MAX, OUT, 0, inherit, 2]), 1);
+            memory.read_u32(OUT).unwrap()
+        };
+        let myself = duplicate(&mut memory, 1);
+        let private = duplicate(&mut memory, 0);
+        assert!(myself != u32::MAX && private != myself, "handles of their own, not the pseudo handle");
+        let thread_id = crate::win32::tid::new_thread(me);
+        let thread = call(&ctx, &mut memory, "OpenThread", &[SYNCHRONIZE, 1, thread_id]);
+        let opened = call(&ctx, &mut memory, "OpenProcess", &[SYNCHRONIZE, 0, sleeper_pid]);
+        let handles = [myself, thread, sleeper, private, opened];
+        for (index, (&handle, inherits)) in handles.iter().zip([1, 1, 1, 0, 0]).enumerate() {
+            assert_ne!(handle, 0);
+            HANDLES[index].store(handle, Ordering::SeqCst);
+            assert_eq!(call(&ctx, &mut memory, "GetHandleInformation", &[handle, OUT]), 1);
+            assert_eq!(memory.read_u32(OUT), Some(inherits), "handle {index} in the parent");
+        }
+        let (watcher, _) = create_process(&ctx, &mut memory, true, 0, None);
+        SLEEPER.store(sleeper_pid, Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        GO.store(true, Ordering::SeqCst);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[watcher, INFINITE]), 0);
+        crate::win32::tid::thread_ended(thread_id);
+        assert_eq!(OWNED.load(Ordering::SeqCst), 0b111, "the inheritable ones, by their numbers");
+        assert_eq!(INHERITABLE.load(Ordering::SeqCst), 0b111, "and inheritable in the child too");
+        assert_eq!(SEEN[0].load(Ordering::SeqCst), me, "its parent");
+        assert_eq!(SEEN[1].load(Ordering::SeqCst), thread_id, "its parent's thread");
+        assert_eq!(SEEN[2].load(Ordering::SeqCst), WAIT_TIMEOUT, "its parent runs");
+        assert_eq!(SEEN[3].load(Ordering::SeqCst), WAIT_TIMEOUT, "so does the thread");
+        assert_eq!(SEEN[4].load(Ordering::SeqCst), 0, "its sibling ended");
+        assert_eq!(SEEN[5].load(Ordering::SeqCst), 5);
+    }
+
+    #[test]
+    fn duplicate_handle_in_its_own_process_gives_a_handle_of_its_own_for_every_kind() {
+        // #300: a duplicate of an event, mutex or semaphore (or a process
+        // handle) of the process's own was the source's number itself.
+        let (ctx, mut memory) = parent(|_, _| 0);
+        let duplicate = |memory: &mut Sparse, handle: u32| {
+            assert_eq!(call(&ctx, memory, "DuplicateHandle", &[u32::MAX, handle, u32::MAX, OUT, 0, 0, 2]), 1);
+            let copy = memory.read_u32(OUT).unwrap();
+            assert!(copy != handle && copy != 0, "{handle:#x}: a new handle");
+            copy
+        };
+        let event = call(&ctx, &mut memory, "CreateEventA", &[0, 1, 0, 0]);
+        let copy = duplicate(&mut memory, event);
+        // The same object: what one sets, the other sees.
+        assert_eq!(call(&ctx, &mut memory, "SetEvent", &[copy]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[event, 0]), 0);
+        assert_eq!(call(&ctx, &mut memory, "ResetEvent", &[event]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[copy, 0]), WAIT_TIMEOUT);
+        // Closing the copy leaves the source as it was.
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        assert_eq!(call(&ctx, &mut memory, "SetEvent", &[event]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[event, 0]), 0);
+        // And the other way round.
+        let copy = duplicate(&mut memory, event);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[event]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[copy, 0]), 0);
+        let semaphore = call(&ctx, &mut memory, "CreateSemaphoreA", &[0, 0, 2, 0]);
+        let copy = duplicate(&mut memory, semaphore);
+        assert_eq!(call(&ctx, &mut memory, "ReleaseSemaphore", &[copy, 1, 0]), 1);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[semaphore, 0]), 0);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[semaphore, 0]), WAIT_TIMEOUT);
+        let mutex = call(&ctx, &mut memory, "CreateMutexA", &[0, 0, 0]);
+        let copy = duplicate(&mut memory, mutex);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[copy, 0]), 0);
+        assert_eq!(call(&ctx, &mut memory, "ReleaseMutex", &[mutex]), 1, "the owner releases it by either handle");
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[mutex, 0]), 0);
+        // A process's handle: the same process.
+        let (process, thread) = create_process(&ctx, &mut memory, false, 0, None);
+        let copy = duplicate(&mut memory, process);
+        assert_eq!(call(&ctx, &mut memory, "GetProcessId", &[copy]), call(&ctx, &mut memory, "GetProcessId", &[process]));
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[copy, INFINITE]), 0);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, 0]), 0);
+        duplicate(&mut memory, thread);
     }
 
     #[test]

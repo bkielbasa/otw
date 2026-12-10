@@ -173,6 +173,15 @@ impl SyncState {
         self.shared.insert(handle, pid);
     }
 
+    /// A process or thread handle the process inherited (`spawn::prepare`),
+    /// at its parent's number for it, as `handed_down` made it (#299).
+    pub fn inherit_object(&mut self, handle: u32, object: Object) {
+        if matches!(object, Object::Process { exit: None, .. }) {
+            self.processes.push(handle);
+        }
+        self.objects.insert(handle, object);
+    }
+
     /// A thread's last error.
     pub fn last_error_of(&self, thread: u32) -> u32 {
         self.last_errors.get(&thread).copied().unwrap_or(0)
@@ -1269,6 +1278,32 @@ pub fn process_id(ctx: &ApiContext, handle: u32) -> Option<u32> {
         Some(crate::win32::kobj::Object::Process { pid }) => Some(*pid),
         _ => None,
     })
+}
+
+/// How a child sees this process's own process or thread handle
+/// `handle` when it inherits it (#299): the same process, the same thread
+/// (of this process, to the child another's). None for what is no
+/// process or thread handle (events, mutexes and semaphores are inherited
+/// through `kobj`, #296).
+pub fn handed_down(ctx: &ApiContext, handle: u32) -> Option<Object> {
+    let shared = ctx.shared.borrow();
+    Some(match *shared.sync.objects.get(&handle)? {
+        Object::Process { pid, exit } => Object::Process { pid, exit },
+        Object::Thread { id, .. } => Object::RemoteThread { id, pid: shared.pid },
+        Object::RemoteThread { id, pid } => Object::RemoteThread { id, pid },
+        _ => return None,
+    })
+}
+
+/// DuplicateHandle of this process's own process or thread handle within
+/// the process: a new handle to the same process or thread, whose close
+/// leaves the source as it was (#300). None for other objects.
+pub fn duplicate_own(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    let object = match ctx.shared.borrow().sync.objects.get(&handle)? {
+        object @ (Object::Process { .. } | Object::Thread { .. } | Object::RemoteThread { .. }) => object.clone(),
+        _ => return None,
+    };
+    Some(create(ctx, None, object))
 }
 
 /// A handle to another process (OpenProcess).
@@ -2652,6 +2687,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     let exit = explorer.is_some().then_some(0);
                     let process = create(ctx, None, Object::Process { pid, exit });
                     let main_thread = create(ctx, None, Object::Process { pid, exit });
+                    // Inheritable as lpProcessAttributes and
+                    // lpThreadAttributes say (#299).
+                    crate::win32::spawn::set_own_inheritable(ctx, process, inherits(memory, args[2]));
+                    crate::win32::spawn::set_own_inheritable(ctx, main_thread, inherits(memory, args[3]));
                     refresh_processes(ctx);
                     if args[9] != 0 {
                         crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, pid]);
@@ -2695,8 +2734,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let (access, id) = (args[0], args[2]);
             let me = ctx.shared.borrow().pid;
             let owner = crate::win32::tid::process_of(id);
+            // (Inheritable as bInheritHandle says, #299.)
+            let inheritable = |handle: u32| {
+                crate::win32::spawn::set_own_inheritable(ctx, handle, args[1] != 0);
+                ok(handle)
+            };
             if thread_exists(ctx, id) || owner == Some(me) {
-                return ok(create(ctx, None, Object::Thread { id, exit: None }));
+                return inheritable(create(ctx, None, Object::Thread { id, exit: None }));
             }
             let Some(owner) = owner else {
                 ctx.shared.borrow_mut().last_error = 87;
@@ -2708,7 +2752,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
                 return ok(0);
             }
-            ok(create(ctx, None, Object::RemoteThread { id, pid: owner }))
+            inheritable(create(ctx, None, Object::RemoteThread { id, pid: owner }))
         }
         "ResumeThread" | "SuspendThread" => {
             let id = match ctx.shared.borrow().sync.objects.get(&args[0]) {
