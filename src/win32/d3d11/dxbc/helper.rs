@@ -10,20 +10,23 @@
 //! values no derivative point reads, so each pixel ran the whole program
 //! three times for one result.
 //!
-//! The helper program keeps the derivative points, all flow (so the same
-//! points are reached in the same order: discard and ret end a run early
-//! there too), and every instruction that writes a register a kept
+//! The helper program keeps the derivative points, ret, retc and discard,
+//! every block of flow with something kept inside (so the same points are
+//! reached in the same order, and a run ends early where it did), and
+//! every instruction that writes a register a kept
 //! instruction may read later on some path (liveness over the program's
 //! flow, to a fixed point). Everything else is dropped, and a sample whose
 //! result nothing kept reads only records its coordinate. The kept
 //! instructions read the same values as in the whole program, so a
 //! neighbour's run records the same values.
 //!
-//! Registers keep their values between runs, so a program that may read a
-//! register before writing it would see different leftovers after a
-//! helper run than after a whole one; such a program has no helper (and
-//! neither has one with subroutines, interfaces, UAVs or anything else
-//! whose effects reach beyond its registers).
+//! Registers keep their values between runs, and a program may read a
+//! register before writing it (as far as the analysis can tell: ANGLE
+//! fills its arrays in loops that write x#[r#.x]). Such leftovers count as
+//! live where a run ends, so the helper also keeps what writes them and
+//! leaves them as a whole run would. A program with subroutines,
+//! interfaces, UAVs or anything else whose effects reach beyond its
+//! registers has no helper.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -81,20 +84,48 @@ fn is_derivative_point(opcode: u16) -> bool {
     )
 }
 
-/// Sets of register components: four bits per temporary (r#) and output
-/// (o#), one per indexable temporary (x#, as a whole).
+/// Sets of register components: four bits per temporary (r#), output
+/// (o#) and element of an indexable temporary (x#[n]).
 #[derive(Clone, PartialEq, Eq)]
 struct Set(Vec<u64>);
 
 struct Layout {
     temps: usize,
     outputs: usize,
-    indexable: usize,
+    /// Each x#'s first bit and its size in elements.
+    indexable: Vec<(usize, usize)>,
 }
 
 impl Layout {
+    fn new(program: &Program) -> Layout {
+        let (temps, outputs) = (program.temp_count as usize, program.output_count.max(1) as usize + 8);
+        let mut at = 4 * (temps + outputs);
+        let indexable = program
+            .indexable
+            .iter()
+            .map(|&size| {
+                let first = at;
+                at += 4 * size as usize;
+                (first, size as usize)
+            })
+            .collect();
+        Layout { temps, outputs, indexable }
+    }
+
     fn bits(&self) -> usize {
-        4 * self.temps + 4 * self.outputs + self.indexable
+        self.indexable.last().map_or(4 * (self.temps + self.outputs), |(first, size)| first + 4 * size)
+    }
+
+    /// The bits of element `element` of x`array`, component `c`.
+    fn element(&self, array: u32, element: u32, c: usize) -> Option<usize> {
+        let &(first, size) = self.indexable.get(array as usize)?;
+        ((element as usize) < size).then_some(first + 4 * element as usize + c)
+    }
+
+    /// Every bit of x`array`.
+    fn array(&self, array: u32) -> impl Iterator<Item = usize> {
+        let (first, size) = self.indexable.get(array as usize).copied().unwrap_or((0, 0));
+        first..first + 4 * size
     }
 
     fn empty(&self) -> Set {
@@ -142,7 +173,6 @@ fn bit(layout: &Layout, f: u8, r: u32, c: usize) -> Option<usize> {
     match f {
         file::TEMP if r < layout.temps => Some(4 * r + c),
         file::OUTPUT if r < layout.outputs => Some(4 * layout.temps + 4 * r + c),
-        file::INDEXABLE_TEMP if r < layout.indexable => Some(4 * layout.temps + 4 * layout.outputs + r),
         _ => None,
     }
 }
@@ -151,7 +181,7 @@ fn bit(layout: &Layout, f: u8, r: u32, c: usize) -> Option<usize> {
 fn relative_reads(layout: &Layout, o: &Operand, reads: &mut Vec<usize>) {
     for rel in o.relative.iter().flatten() {
         match rel.file {
-            file::INDEXABLE_TEMP => reads.extend(bit(layout, rel.file, rel.index[0], 0)),
+            file::INDEXABLE_TEMP => reads.extend(layout.element(rel.index[0], rel.index[1], rel.component as usize & 3)),
             f => reads.extend(bit(layout, f, rel.index[0], rel.component as usize & 3)),
         }
     }
@@ -161,7 +191,9 @@ fn relative_reads(layout: &Layout, o: &Operand, reads: &mut Vec<usize>) {
 fn source_reads(layout: &Layout, o: &Operand, components: impl Iterator<Item = usize>, reads: &mut Vec<usize>) {
     relative_reads(layout, o, reads);
     match o.file {
-        file::INDEXABLE_TEMP => reads.extend(bit(layout, o.file, o.index[0], 0)),
+        // x#[n], or any element through a relative index.
+        file::INDEXABLE_TEMP if o.relative[1].is_some() => reads.extend(layout.array(o.index[0])),
+        file::INDEXABLE_TEMP => reads.extend(components.filter_map(|c| layout.element(o.index[0], o.index[1], o.swizzle[c] as usize & 3))),
         file::TEMP | file::OUTPUT => {
             if o.relative[0].is_some() {
                 // Any register of the file.
@@ -181,7 +213,15 @@ fn source_reads(layout: &Layout, o: &Operand, components: impl Iterator<Item = u
 fn destination(layout: &Layout, o: &Operand, e: &mut Effects) {
     relative_reads(layout, o, &mut e.reads);
     match o.file {
-        file::INDEXABLE_TEMP => e.writes.extend(bit(layout, o.file, o.index[0], 0)),
+        file::INDEXABLE_TEMP if o.relative[1].is_some() => e.writes.extend(layout.array(o.index[0])),
+        file::INDEXABLE_TEMP => {
+            for c in (0..4).filter(|c| o.mask & (1 << c) != 0) {
+                if let Some(b) = layout.element(o.index[0], o.index[1], c) {
+                    e.writes.push(b);
+                    e.kills.push(b);
+                }
+            }
+        }
         file::OUTPUT if o.relative[0].is_some() => {
             for r in 0..layout.outputs as u32 {
                 e.writes.extend((0..4).filter_map(|c| bit(layout, o.file, r, c)));
@@ -258,17 +298,15 @@ fn successors(program: &Program, at: usize) -> Vec<Option<usize>> {
 }
 
 /// Liveness before each instruction of `program`, where only the `kept`
-/// instructions read and overwrite registers.
-fn liveness(program: &Program, layout: &Layout, effects: &[Effects], kept: &[bool], succ: &[Vec<Option<usize>>]) -> Vec<Set> {
+/// instructions read and overwrite registers, and `exit` is live where a
+/// run ends.
+fn liveness(program: &Program, layout: &Layout, effects: &[Effects], kept: &[bool], succ: &[Vec<Option<usize>>], exit: &Set) -> Vec<Set> {
     let n = program.instructions.len();
     let mut live_in: Vec<Set> = (0..n).map(|_| layout.empty()).collect();
     loop {
         let mut changed = false;
         for at in (0..n).rev() {
-            let mut live = layout.empty();
-            for s in succ[at].iter().flatten() {
-                live.union(&live_in[*s]);
-            }
+            let mut live = live_out(layout, &live_in, &succ[at], exit);
             if kept[at] {
                 for &b in &effects[at].kills {
                     live.remove(b);
@@ -288,19 +326,26 @@ fn liveness(program: &Program, layout: &Layout, effects: &[Effects], kept: &[boo
     }
 }
 
-/// The live registers after instruction `at`.
-fn live_out(layout: &Layout, live_in: &[Set], succ: &[Option<usize>]) -> Set {
+/// The live registers after an instruction with successors `succ`.
+fn live_out(layout: &Layout, live_in: &[Set], succ: &[Option<usize>], exit: &Set) -> Set {
     let mut live = layout.empty();
-    for s in succ.iter().flatten() {
-        live.union(&live_in[*s]);
+    for s in succ {
+        live.union(match s {
+            Some(s) => &live_in[*s],
+            None => exit,
+        });
     }
     live
 }
 
-/// Whether a run may read a temporary before writing it (outputs are
-/// zeroed when a run starts).
-fn reads_leftovers(layout: &Layout, entry: &Set) -> bool {
-    (0..4 * layout.temps).chain(4 * (layout.temps + layout.outputs)..layout.bits()).any(|b| entry.has(b))
+/// What a run may read before writing it: the temporaries live at its
+/// entry (outputs are zeroed when a run starts).
+fn leftovers(layout: &Layout, entry: &Set) -> Set {
+    let mut left = layout.empty();
+    for b in (0..4 * layout.temps).chain(4 * (layout.temps + layout.outputs)..layout.bits()).filter(|&b| entry.has(b)) {
+        left.add(b);
+    }
+    left
 }
 
 /// A block of flow: its instructions (if, else, endif; loop, its breaks
@@ -346,7 +391,7 @@ pub(crate) fn helper(program: &Program) -> Option<Program> {
     if !program.uses_derivatives || program.instructions.is_empty() {
         return None;
     }
-    let layout = Layout { temps: program.temp_count as usize, outputs: program.output_count.max(1) as usize + 8, indexable: program.indexable.len() };
+    let layout = Layout::new(program);
     let ops = |ins: &Instruction| &program.operands[ins.first as usize..ins.first as usize + ins.count as usize];
     let mut kinds = Vec::with_capacity(program.instructions.len());
     for ins in &program.instructions {
@@ -356,12 +401,12 @@ pub(crate) fn helper(program: &Program) -> Option<Program> {
             let declared = match o.file {
                 file::TEMP => o.index[0] < program.temp_count,
                 file::OUTPUT => (o.index[0] as usize) < layout.outputs,
-                file::INDEXABLE_TEMP => (o.index[0] as usize) < layout.indexable,
+                file::INDEXABLE_TEMP => (o.index[0] as usize) < layout.indexable.len(),
                 _ => true,
             };
             let relative_declared = o.relative.iter().flatten().all(|r| match r.file {
                 file::TEMP => r.index[0] < program.temp_count,
-                file::INDEXABLE_TEMP => (r.index[0] as usize) < layout.indexable,
+                file::INDEXABLE_TEMP => (r.index[0] as usize) < layout.indexable.len(),
                 file::OUTPUT => false,
                 _ => true,
             });
@@ -374,12 +419,13 @@ pub(crate) fn helper(program: &Program) -> Option<Program> {
     let effects: Vec<Effects> = program.instructions.iter().zip(&kinds).map(|(ins, &k)| effects(&layout, k, ops(ins))).collect();
     let succ: Vec<Vec<Option<usize>>> = (0..program.instructions.len()).map(|at| successors(program, at)).collect();
 
-    // The whole program must not read leftovers either: after a helper
-    // run they would differ.
+    // Registers keep their values from one run to the next, so a run may
+    // read what the last one left (ANGLE's arrays, filled in a loop the
+    // analysis cannot see through, look like that). Those leftovers are
+    // live where a run ends: the helper keeps what writes them, and
+    // leaves them as a whole run would.
     let all = vec![true; program.instructions.len()];
-    if reads_leftovers(&layout, &liveness(program, &layout, &effects, &all, &succ)[0]) {
-        return None;
-    }
+    let exit = leftovers(&layout, &liveness(program, &layout, &effects, &all, &succ, &layout.empty())[0]);
 
     // Kept from the start: the derivative points, and what ends a run
     // early. A block of flow (if, loop, switch, with its else, case,
@@ -387,13 +433,13 @@ pub(crate) fn helper(program: &Program) -> Option<Program> {
     let regions = regions(program)?;
     let mut kept: Vec<bool> = program.instructions.iter().map(|ins| is_derivative_point(ins.opcode) || matches!(ins.opcode, op::RET | op::RETC | op::DISCARD)).collect();
     let live_in = loop {
-        let live_in = liveness(program, &layout, &effects, &kept, &succ);
+        let live_in = liveness(program, &layout, &effects, &kept, &succ, &exit);
         let mut changed = false;
         for at in 0..program.instructions.len() {
             if kept[at] || kinds[at] == Kind::Flow {
                 continue;
             }
-            let live = live_out(&layout, &live_in, &succ[at]);
+            let live = live_out(&layout, &live_in, &succ[at], &exit);
             if effects[at].writes.iter().any(|&b| live.has(b)) {
                 kept[at] = true;
                 changed = true;
@@ -414,7 +460,10 @@ pub(crate) fn helper(program: &Program) -> Option<Program> {
             break live_in;
         }
     };
-    if reads_leftovers(&layout, &live_in[0]) {
+    // The helper reads no other leftovers than the whole program.
+    let mut extra = leftovers(&layout, &live_in[0]);
+    extra.0.iter_mut().zip(&exit.0).for_each(|(a, b)| *a &= !b);
+    if extra.0.iter().any(|&w| w != 0) {
         return None;
     }
 
@@ -426,7 +475,7 @@ pub(crate) fn helper(program: &Program) -> Option<Program> {
             continue;
         }
         let mut ins = *ins;
-        let dead = !effects[at].writes.iter().any(|&b| live_out(&layout, &live_in, &succ[at]).has(b));
+        let dead = !effects[at].writes.iter().any(|&b| live_out(&layout, &live_in, &succ[at], &exit).has(b));
         if matches!(ins.opcode, op::SAMPLE | op::SAMPLE_B | op::SAMPLE_C) && dead {
             // deriv_rtx null, coord: records the coordinate, as the
             // sample would, and writes nothing.

@@ -968,7 +968,9 @@ fn a_helper_run_records_what_the_whole_program_does() {
     }
     let image = webrender(include_str!("../pipeline/testdata/webrender_image_ps.hlsl"));
     let shadow = webrender(include_str!("../pipeline/testdata/webrender_shadow_ps.hlsl"));
-    for (name, shader) in [("brush_image", &image), ("box_shadow", &shadow)] {
+    // Loops, a switch, and arrays (x#) written and read by index.
+    let gradient = webrender(include_str!("../pipeline/testdata/webrender_gradient_ps.hlsl"));
+    for (name, shader) in [("brush_image", &image), ("box_shadow", &shadow), ("gradient", &gradient)] {
         let helper = shader.helper.as_ref().unwrap_or_else(|| panic!("{name} has a helper program"));
         println!("{name}: helper {} of {} instructions", helper.instructions.len(), shader.program.instructions.len());
         assert!(helper.instructions.len() < shader.program.instructions.len(), "{name}");
@@ -977,25 +979,19 @@ fn a_helper_run_records_what_the_whole_program_does() {
 }
 
 #[test]
-fn a_program_that_may_read_a_register_before_writing_it_has_no_helper() {
-    // add r0.x, r0.x, v1.x; deriv_rtx o0, r0.xxxx: after a helper run,
-    // r0 would hold another leftover than after a whole one.
+fn a_helper_leaves_what_the_next_run_reads_before_writing_as_a_whole_run_does() {
+    // mov o0.y, r1.x reads what the last run left in r1; add r1.x only
+    // feeds that, not the derivative, but a helper run must still do it.
     let shader = Shader::parse(&pixel_program(&[
-        0x0200_0068, 1, // dcl_temps 1
-        0x0700_0000, 0x0010_0012, 0, 0x0010_000A, 0, 0x0010_100A, 1, // add r0.x, r0.x, v1.x
-        0x0500_000B, O0, 0, 0x0010_0006, 0, // deriv_rtx o0, r0.xxxx
+        0x0200_0068, 2, // dcl_temps 2
+        0x0500_0036, 0x0010_2022, 0, 0x0010_000A, 1, // mov o0.y, r1.x
+        0x0700_0000, 0x0010_0012, 1, 0x0010_100A, 1, 0x0010_101A, 1, // add r1.x, v1.x, v1.y
+        0x0500_000B, 0x0010_2012, 0, 0x0010_1006, 1, // deriv_rtx o0.x, v1.xxxx
         0x0100_003E, // ret
     ]))
     .unwrap();
-    assert!(shader.uses_derivatives());
-    assert!(shader.helper.is_none());
-    // Written first: it has one.
-    let shader = Shader::parse(&pixel_program(&[
-        0x0200_0068, 1, // dcl_temps 1
-        0x0700_0000, 0x0010_0012, 0, 0x0010_100A, 1, 0x0010_100A, 1, // add r0.x, v1.x, v1.x
-        0x0500_000B, O0, 0, 0x0010_0006, 0, // deriv_rtx o0, r0.xxxx
-        0x0100_003E, // ret
-    ]))
-    .unwrap();
-    assert!(shader.helper.is_some());
+    let helper = shader.helper.as_ref().expect("a helper program");
+    let opcodes: Vec<u16> = helper.instructions.iter().map(|i| i.opcode).collect();
+    assert_eq!(opcodes, [0, 0x0B, 0x3E], "add, deriv_rtx, ret: not the mov");
+    helper_records_the_same(&shader, "leftovers");
 }
