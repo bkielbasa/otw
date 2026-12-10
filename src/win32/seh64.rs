@@ -1449,7 +1449,7 @@ mod tests {
     const TABLE: u32 = 0x3000;
 
     /// A dispatcher context at `pc` (an RVA) over one scope.
-    fn setup(memory: &mut Recorded, pc: u32, scope: CScope, flags: u32) {
+    fn setup<M: GuestMemory>(memory: &mut M, pc: u32, scope: CScope, flags: u32) {
         memory.write_u32(RECORD + 4, flags).unwrap();
         memory.write_u64(DC, BASE + pc as u64).unwrap();
         memory.write_u64(DC + 8, BASE).unwrap();
@@ -1732,6 +1732,135 @@ mod tests {
         crate::win32::nt6::call(&ctx, &mut memory, "RtlInstallFunctionTableCallback", &[0x7_0003, 0x7_0000, 0x1_0000, HIGH, 0x42, 0]);
         assert_eq!(lookup(&ctx, &mut memory, 0x7_1234), Some((0x7_0000, 0x9000)));
         assert_eq!(memory.calls, vec![(HIGH, vec![0x7_1234, 0x42])]);
+    }
+
+    /// A program whose `__except` filter (the funclet at `funclet`) is
+    /// `UnhandledExceptionFilter(GetExceptionInformation())`, as the C
+    /// runtime's start-up frame has it (#310); its top-level filter
+    /// answers `answer`.
+    struct CrtFrame<'a> {
+        ctx: &'a ApiContext,
+        bytes: std::collections::BTreeMap<u32, u8>,
+        width: u32,
+        funclet: u64,
+        answer: u32,
+        /// The top-level filter's calls: (function, pointers).
+        calls: Vec<(u64, u64)>,
+        /// What UnhandledExceptionFilter answered the funclet.
+        answers: Vec<i32>,
+    }
+
+    impl<'a> CrtFrame<'a> {
+        fn new(ctx: &'a ApiContext, width: u32, funclet: u64, answer: u32) -> Self {
+            CrtFrame { ctx, bytes: Default::default(), width, funclet, answer, calls: Vec::new(), answers: Vec::new() }
+        }
+
+        fn call(&mut self, func: u64, pointers: u64) -> Option<u64> {
+            if func == self.funclet {
+                let ctx = self.ctx;
+                let verdict = crate::win32::xp::unhandled_exception_filter(ctx, self, pointers);
+                self.answers.push(verdict);
+                return Some(verdict as u32 as u64);
+            }
+            self.calls.push((func, pointers));
+            Some(self.answer as u64)
+        }
+    }
+
+    impl GuestMemory for CrtFrame<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            self.width
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            self.call(func, args.first().copied().unwrap_or(0))
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            // A 32-bit funclet reads GetExceptionInformation() at [ebp-0x14].
+            let pointers = match ebp {
+                Some(ebp) => self.read_u32(ebp - 0x14)? as u64,
+                None => args.first().copied().unwrap_or(0) as u64,
+            };
+            self.call(func as u64, pointers).map(|value| value as u32)
+        }
+    }
+
+    #[test]
+    fn the_c_runtimes_64_bit_frame_reaches_the_top_level_filter() {
+        // DBGSTR.EXE's crt_frame (#310): __C_specific_handler asks the
+        // __except filter, which asks UnhandledExceptionFilter, which asks
+        // the program's filter (above 4 GiB) with the same pointers.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().unhandled_filter = HIGH;
+        let scope = CScope { begin: 0x100, end: 0x200, handler: 0x600, jump: 0x180 };
+        // It mends the fault: EXCEPTION_CONTINUE_EXECUTION all the way
+        // down, ExceptionContinueExecution (0) to the dispatcher.
+        let mut memory = CrtFrame::new(&ctx, 8, BASE + 0x600, u32::MAX);
+        setup(&mut memory, 0x110, scope, 0);
+        assert_eq!(c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC), 0);
+        assert_eq!(memory.answers, [eh::EXCEPTION_CONTINUE_EXECUTION]);
+        assert_eq!(memory.calls.len(), 1);
+        assert_eq!(memory.calls[0].0, HIGH);
+        let pointers = memory.calls[0].1;
+        assert_eq!((memory.read_u64(pointers as u32), memory.read_u64(pointers as u32 + 8)), (Some(RECORD as u64), Some(0x5000)));
+        // It searches on: no debugger, so EXCEPTION_EXECUTE_HANDLER (the
+        // __except block runs and the process would end).
+        let mut memory = CrtFrame::new(&ctx, 8, BASE + 0x600, 0);
+        setup(&mut memory, 0x110, scope, 0);
+        c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC);
+        assert_eq!((memory.answers.as_slice(), memory.calls.len()), ([1].as_slice(), 1));
+        // None set: the same, nothing called.
+        ctx.shared.borrow_mut().unhandled_filter = 0;
+        let mut memory = CrtFrame::new(&ctx, 8, BASE + 0x600, u32::MAX);
+        setup(&mut memory, 0x110, scope, 0);
+        c_specific_handler(&ctx, &mut memory, RECORD, 0x7000, 0x5000, DC);
+        assert_eq!((memory.answers.as_slice(), memory.calls.len()), ([1].as_slice(), 0));
+    }
+
+    #[test]
+    fn the_c_runtimes_32_bit_frame_reaches_the_top_level_filter() {
+        // DBGSTR32.EXE's crt_frame (#310): _except_handler3 asks the scope's
+        // filter, which asks UnhandledExceptionFilter, which asks the
+        // program's filter with the pointers the frame handler made.
+        const FRAME: u32 = 0x3000;
+        const SCOPES: u32 = 0x3100;
+        const FILTER: u32 = 0x40_1500;
+        fn run(ctx: &ApiContext, answer: u32) -> (u32, CrtFrame<'_>) {
+            let mut memory = CrtFrame::new(ctx, 4, FILTER as u64, answer);
+            memory.write_u32(FRAME + 8, SCOPES).unwrap();
+            memory.write_u32(FRAME + 12, 0).unwrap(); // the try level
+            for (i, value) in [u32::MAX, FILTER, 0x40_1600].into_iter().enumerate() {
+                memory.write_u32(SCOPES + i as u32 * 4, value).unwrap();
+            }
+            memory.write_u32(RECORD, 0xC000_0094).unwrap();
+            let disposition = crate::win32::cxx::except_handler3(ctx, &mut memory, RECORD, FRAME, 0x5000);
+            (disposition, memory)
+        }
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().unhandled_filter = 0x40_1000;
+        // It mends the fault: ExceptionContinueExecution.
+        let (disposition, memory) = run(&ctx, u32::MAX);
+        assert_eq!(disposition, 0);
+        assert_eq!(memory.answers, [eh::EXCEPTION_CONTINUE_EXECUTION]);
+        assert_eq!(memory.calls.len(), 1);
+        let (filter, pointers) = memory.calls[0];
+        let mut memory = memory;
+        assert_eq!(filter, 0x40_1000);
+        assert_eq!((memory.read_u32(pointers as u32), memory.read_u32(pointers as u32 + 4)), (Some(RECORD), Some(0x5000)));
+        // It searches on: EXCEPTION_EXECUTE_HANDLER, the __except block.
+        let (_, memory) = run(&ctx, 0);
+        assert_eq!((memory.answers.as_slice(), memory.calls.len()), ([1].as_slice(), 1));
     }
 
     #[test]
