@@ -240,8 +240,9 @@ fn each_mip_level_has_its_own_border() {
     close(at(&t, 0.0, 0.0), [0.5, 0.5, 0.0]);
     // Level 1: half its own (yellow) border.
     close(at(&t, 1.0, 0.0), [1.0, 0.5, 0.0]);
-    // Level 2 has none: GL_CLAMP reaches the border colour.
-    close(at(&t, 2.0, 0.0), [0.5, 0.0, 0.5]);
+    // Level 2 has none: GL_CLAMP of a border-less level clamps to its
+    // edge texel (as drivers do, #287), no border texel nor colour.
+    close(at(&t, 2.0, 0.0), [1.0, 0.0, 0.0]);
 }
 
 #[test]

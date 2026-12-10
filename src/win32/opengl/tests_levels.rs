@@ -213,7 +213,9 @@ fn an_image_past_the_largest_size_is_invalid_value_and_nothing_is_uploaded() {
     assert_eq!(gl.error(), GL_INVALID_VALUE);
     gl.tex_image_2d(GL_TEXTURE_2D, 0, GL_RGBA8, MAX_TEXTURE_SIZE as i32 + 2, 3, 1);
     assert_eq!(gl.error(), 0);
-    assert_eq!(gl.stored(), (MAX_TEXTURE_SIZE + 2, 3));
+    // The level keeps the inner image, its border apart (#279).
+    assert_eq!(gl.stored(), (MAX_TEXTURE_SIZE, 1));
+    assert_eq!(gl.level(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH), MAX_TEXTURE_SIZE + 2);
     gl.tex_image_2d(GL_TEXTURE_2D, 0, GL_RGBA8, MAX_TEXTURE_SIZE as i32, 1, 0);
     assert_eq!(gl.error(), 0);
     assert_eq!(gl.stored(), (MAX_TEXTURE_SIZE, 1));
