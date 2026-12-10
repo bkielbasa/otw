@@ -27,6 +27,10 @@
  *                   copy them from another 32-bit section (#264); a
  *                   32-bit CreateBitmap keeps them: GetObject,
  *                   Get/SetBitmapBits and AlphaBlend's AC_SRC_ALPHA (#265)
+ *   BI_BITFIELDS    565 and 10-10-10 sections (each colour in its mask's
+ *                   field, undrawn pixels kept), a BITMAPV5HEADER's masks,
+ *                   GetDIBits' masks, SetDIBits and StretchDIBits by them,
+ *                   and the masks Windows refuses (#269)
  * on memory DCs and on a window's DC. It ends with 0 when every check
  * passed, else 100 * (the first failed check) + the number failed
  * (tests/gdiblt_vm.rs). */
@@ -98,6 +102,9 @@ IMPORT int WINAPI GetObjectA(HGDIOBJ, int, void *);
 IMPORT BOOL WINAPI TextOutA(HDC, int, int, const char *, int);
 IMPORT int WINAPI SetBkMode(HDC, int);
 IMPORT COLORREF WINAPI SetTextColor(HDC, COLORREF);
+IMPORT int WINAPI GetDIBits(HDC, HBITMAP, UINT, UINT, void *, void *, UINT);
+IMPORT int WINAPI SetDIBits(HDC, HBITMAP, UINT, UINT, const void *, const void *, UINT);
+IMPORT int WINAPI StretchDIBits(HDC, int, int, int, int, int, int, int, int, const void *, const void *, UINT, DWORD);
 typedef struct {
     LONG bmType, bmWidth, bmHeight, bmWidthBytes;
     WORD bmPlanes, bmBitsPixel;
@@ -573,6 +580,126 @@ static void on_a_window(void) {
     DeleteObject(mask);
 }
 
+/* A BITMAPV5HEADER's room (124 bytes) or a BITMAPINFOHEADER's and its
+ * three BI_BITFIELDS masks: the masks at offset 40 either way. */
+typedef struct {
+    BITMAPINFOHEADER header;
+    DWORD masks[3];
+    BYTE v5_rest[124 - 40 - 12];
+} BITFIELDS_INFO;
+
+/* A w by 1 BI_BITFIELDS (or BI_RGB with masks 0) DIB header of `size`
+ * bytes. */
+static void bitfields_info(BITFIELDS_INFO *info, DWORD size, int w, WORD bpp, DWORD r, DWORD g, DWORD b) {
+    memset(info, 0, sizeof *info);
+    info->header.biSize = size;
+    info->header.biWidth = w;
+    info->header.biHeight = -1;
+    info->header.biPlanes = 1;
+    info->header.biBitCount = bpp;
+    info->header.biCompression = r || g || b ? 3 /* BI_BITFIELDS */ : 0;
+    info->masks[0] = r;
+    info->masks[1] = g;
+    info->masks[2] = b;
+}
+
+/* BI_BITFIELDS DIBs (#269): GDI writes each colour into its mask's field
+ * (565, 10-10-10) and leaves the pixels it does not draw as they are; the
+ * masks of a BITMAPV5HEADER are its own fields; GetDIBits gives back a
+ * section's masks; what Windows refuses (Wine's tests of it). */
+static void bitfields(void) {
+    BITFIELDS_INFO info;
+    // A 565 section: SetPixel, GetPixel, and a pixel not drawn kept.
+    bitfields_info(&info, 40, 4, 16, 0xF800, 0x07E0, 0x001F);
+    WORD *words;
+    HBITMAP s565 = CreateDIBSection(0, &info.header, 0, (void **)&words, 0, 0);
+    check(s565 != 0);
+    HDC dc = CreateCompatibleDC(0);
+    SelectObject(dc, s565);
+    words[3] = 0xFFFF;
+    SetPixel(dc, 0, 0, RED);
+    SetPixel(dc, 1, 0, GREEN);
+    SetPixel(dc, 2, 0, BLUE);
+    check(words[0] == 0xF800 && words[1] == 0x07E0 && words[2] == 0x001F && words[3] == 0xFFFF);
+    words[0] = 0x1234;
+    check(GetPixel(dc, 0, 0) == 0xA54510);
+    // GetDIBits: the section's masks, its pixels as they are (32-bit BI_RGB
+    // from it as 0x00RRGGBB).
+    BITFIELDS_INFO query;
+    memset(&query, 0, sizeof query);
+    query.header.biSize = 40;
+    check(GetDIBits(dc, s565, 0, 0, 0, &query, 0) == 1);
+    check(query.header.biBitCount == 16 && query.header.biCompression == 3 && query.masks[0] == 0);
+    WORD back[4];
+    query.header.biHeight = -1;
+    check(GetDIBits(dc, s565, 0, 1, back, &query, 0) == 1);
+    check(query.masks[0] == 0xF800 && query.masks[1] == 0x07E0 && query.masks[2] == 0x001F);
+    check(back[0] == 0x1234 && back[1] == 0x07E0 && back[3] == 0xFFFF);
+    DWORD rgb[4];
+    bitfields_info(&query, 40, 4, 32, 0, 0, 0);
+    check(GetDIBits(dc, s565, 0, 1, rgb, &query, 0) == 1);
+    check(rgb[1] == 0x0000FF00 && rgb[2] == 0x000000FF);
+    // A 10-10-10 section: white as 0x3FCFF3FC; a pixel not drawn kept.
+    bitfields_info(&info, 40, 2, 32, 0x3FF00000, 0x000FFC00, 0x000003FF);
+    DWORD *wide;
+    HBITMAP s1010 = CreateDIBSection(0, &info.header, 0, (void **)&wide, 0, 0);
+    check(s1010 != 0);
+    HDC dc10 = CreateCompatibleDC(0);
+    SelectObject(dc10, s1010);
+    wide[1] = 0xFFFFFFFF;
+    SetPixel(dc10, 0, 0, WHITE);
+    check(wide[0] == 0x3FCFF3FC && wide[1] == 0xFFFFFFFF);
+    wide[0] = 0x200FF004;
+    check(GetPixel(dc10, 0, 0) == 0x01FF80);
+    // A BITMAPV5HEADER: its own bV5RedMask.. at offset 40.
+    bitfields_info(&info, 124, 1, 16, 0xF800, 0x07E0, 0x001F);
+    WORD *v5bits;
+    HBITMAP v5 = CreateDIBSection(0, &info.header, 0, (void **)&v5bits, 0, 0);
+    check(v5 != 0);
+    HDC dc5 = CreateCompatibleDC(0);
+    SelectObject(dc5, v5);
+    SetPixel(dc5, 0, 0, GREEN);
+    check(v5bits[0] == 0x07E0);
+    // SetDIBits of a 565 DIB into a 32-bit section; StretchDIBits of a V5
+    // 565 DIB.
+    DWORD cc[2] = {0xCCCCCCCC, 0xCCCCCCCC};
+    DWORD *bits32;
+    HDC dc32 = section_dc(2, 1, cc, &bits32);
+    // (SetDIBits wants its bitmap out of any DC: another one in for now.)
+    HBITMAP s32 = CreateBitmap(1, 1, 1, 32, 0);
+    HBITMAP target = (HBITMAP)SelectObject(dc32, s32);
+    bitfields_info(&info, 40, 2, 16, 0xF800, 0x07E0, 0x001F);
+    WORD pair[2] = {0x07E0, 0xF800};
+    check(SetDIBits(dc32, target, 0, 1, pair, &info, 0) == 1);
+    check(bits32[0] == 0x0000FF00 && bits32[1] == 0x00FF0000);
+    SelectObject(dc32, target);
+    bitfields_info(&info, 124, 1, 16, 0xF800, 0x07E0, 0x001F);
+    WORD one = 0x001F;
+    check(StretchDIBits(dc32, 0, 0, 1, 1, 0, 0, 1, 1, &one, &info, 0, SRCCOPY) == 1);
+    check((bits32[0] & 0xFFFFFF) == 0x0000FF);
+    // What Windows refuses: a mask of 0 (CreateDIBSection, SetDIBits),
+    // BI_BITFIELDS at 24 bits, BI_BITFIELDS with DIB_PAL_COLORS; garbage
+    // masks are fine.
+    bitfields_info(&info, 40, 2, 16, 3, 0, 7);
+    check(CreateDIBSection(0, &info.header, 0, 0, 0, 0) == 0);
+    check(SetDIBits(dc32, s32, 0, 1, pair, &info, 0) == 0);
+    bitfields_info(&info, 40, 2, 24, 0xFF0000, 0xFF00, 0xFF);
+    check(CreateDIBSection(0, &info.header, 0, 0, 0, 0) == 0);
+    bitfields_info(&info, 40, 2, 16, 0xF800, 0x07E0, 0x001F);
+    check(CreateDIBSection(0, &info.header, 1 /* DIB_PAL_COLORS */, 0, 0, 0) == 0);
+    bitfields_info(&info, 40, 2, 16, 0x55, 0x44, 0x33);
+    HBITMAP garbage = CreateDIBSection(0, &info.header, 0, 0, 0, 0);
+    check(garbage != 0);
+    DeleteObject(garbage);
+    DeleteDC(dc);
+    DeleteDC(dc10);
+    DeleteDC(dc5);
+    DeleteObject(s565);
+    DeleteObject(s1010);
+    DeleteObject(v5);
+    DeleteObject(s32);
+}
+
 void start(void) {
     mask_blt();
     plg_blt();
@@ -583,5 +710,6 @@ void start(void) {
     alpha_bytes();
     region_data();
     window_region();
+    bitfields();
     ExitProcess(failed ? first_failed * 100 + (failed > 99 ? 99 : failed) : 0);
 }
