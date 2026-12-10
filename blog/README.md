@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Reading pixels back out: OpenGL's pack path, a luminance that is a sum, and a packed type read backwards](2026-12-10-reading-pixels-back-out.md) (#286)
 - [A wide pen is a region: round corners nobody asked for, gaps in the background colour, and dashes three pixels long](2026-12-10-a-wide-pen-is-a-region.md) (#303, #304)
 - [The second division by zero: vectored handlers for 32-bit programs, and a double fault QEMU kept from the first](2026-12-10-the-second-division-by-zero.md) (#284)
 - [The texels around the texture: OpenGL 2.1's texture borders, and why GL_CLAMP_TO_EDGE had to be invented](2026-12-10-the-texels-around-the-texture.md) (#279)
