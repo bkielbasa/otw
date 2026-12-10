@@ -31,6 +31,9 @@
  *                   field, undrawn pixels kept), a BITMAPV5HEADER's masks,
  *                   GetDIBits' masks, SetDIBits and StretchDIBits by them,
  *                   and the masks Windows refuses (#269)
+ *   GradientFill    (MSIMG32) and GdiGradientFill: rectangles and a
+ *                   triangle, the alpha into a 32-bit section, the
+ *                   viewport origin, what it refuses (#267)
  * on memory DCs and on a window's DC. It ends with 0 when every check
  * passed, else 100 * (the first failed check) + the number failed
  * (tests/gdiblt_vm.rs). */
@@ -110,6 +113,20 @@ typedef struct {
     WORD bmPlanes, bmBitsPixel;
     void *bmBits;
 } BITMAP;
+
+/* #267 */
+typedef struct {
+    LONG x, y;
+    WORD Red, Green, Blue, Alpha;
+} TRIVERTEX;
+IMPORT BOOL WINAPI GradientFill(HDC, TRIVERTEX *, DWORD, void *, DWORD, DWORD);
+IMPORT BOOL WINAPI GdiGradientFill(HDC, TRIVERTEX *, DWORD, void *, DWORD, DWORD);
+IMPORT DWORD WINAPI GetLastError(void);
+IMPORT void WINAPI SetLastError(DWORD);
+IMPORT BOOL WINAPI SetViewportOrgEx(HDC, int, int, POINT *);
+#define GRADIENT_FILL_RECT_H 0
+#define GRADIENT_FILL_RECT_V 1
+#define GRADIENT_FILL_TRIANGLE 2
 
 #define RED 0x0000FF
 #define GREEN 0x00FF00
@@ -469,6 +486,71 @@ static void alpha_bytes(void) {
     check(GetPixel(white2, 0, 0) == WHITE);
 }
 
+static TRIVERTEX trivertex(LONG x, LONG y, WORD r, WORD g, WORD b, WORD a) {
+    TRIVERTEX v;
+    v.x = x;
+    v.y = y;
+    v.Red = r;
+    v.Green = g;
+    v.Blue = b;
+    v.Alpha = a;
+    return v;
+}
+
+/* GradientFill (MSIMG32) and GdiGradientFill (#267), as Wine's dibdrv
+ * (checked against Windows by dlls/gdi32/tests/dib.c) computes them: each
+ * channel (c0 * (len - pos) + c1 * pos) / len / 256, truncated, up to
+ * but not including the far vertex; triangles by barycentric weights;
+ * the alpha too into a 32-bit BI_RGB section; errors as bitmap.c's
+ * test_GdiGradientFill. */
+static void gradients(void) {
+    /* Into a 32-bit section: alpha 0x80 then 0xBF, the third pixel (the
+     * right vertex's column) untouched. */
+    DWORD cc[3] = {0xCCCCCCCC, 0xCCCCCCCC, 0xCCCCCCCC};
+    DWORD *bits;
+    HDC dc = section_dc(3, 1, cc, &bits);
+    TRIVERTEX pair[2];
+    pair[0] = trivertex(0, 0, 0xFF00, 0, 0, 0x8000);
+    pair[1] = trivertex(2, 1, 0, 0, 0xFF00, 0xFF00);
+    DWORD rect[4] = {0, 1, 0, 0};
+    check(GradientFill(dc, pair, 2, rect, 1, GRADIENT_FILL_RECT_H));
+    check(bits[0] == 0x80FF0000 && bits[1] == 0xBF7F007F && bits[2] == 0xCCCCCCCC);
+    /* Vertical, moved a row down by the viewport origin: rows 1 to 4
+     * from green down to (not including) black. */
+    HDC tall = colour_dc(1, 6, WHITE);
+    SetViewportOrgEx(tall, 0, 1, 0);
+    TRIVERTEX down[2];
+    down[0] = trivertex(0, 0, 0, 0xFF00, 0, 0);
+    down[1] = trivertex(1, 4, 0, 0, 0, 0);
+    check(GdiGradientFill(tall, down, 2, rect, 1, GRADIENT_FILL_RECT_V));
+    SetViewportOrgEx(tall, 0, 0, 0);
+    check(GetPixel(tall, 0, 0) == WHITE && GetPixel(tall, 0, 1) == GREEN && GetPixel(tall, 0, 2) == 0x00BF00);
+    check(GetPixel(tall, 0, 4) == 0x003F00 && GetPixel(tall, 0, 5) == WHITE);
+    /* A triangle: red (0, 0), green (4, 0), blue (0, 4); at (1, 1) the
+     * weights 8, 4, 4 of 16. Rows of 4, 3, 2, 1 pixels. */
+    HDC square = colour_dc(5, 5, WHITE);
+    TRIVERTEX tri[3];
+    tri[0] = trivertex(0, 0, 0xFF00, 0, 0, 0);
+    tri[1] = trivertex(4, 0, 0, 0xFF00, 0, 0);
+    tri[2] = trivertex(0, 4, 0, 0, 0xFF00, 0);
+    DWORD corners[3] = {2, 0, 1};
+    check(GdiGradientFill(square, tri, 3, corners, 1, GRADIENT_FILL_TRIANGLE));
+    check(GetPixel(square, 0, 0) == RED && GetPixel(square, 1, 1) == 0x3F3F7F);
+    check(GetPixel(square, 3, 0) == 0x00BF3F && GetPixel(square, 4, 0) == WHITE);
+    check(GetPixel(square, 2, 2) == WHITE && GetPixel(square, 0, 3) == 0xBF003F && GetPixel(square, 1, 3) == WHITE);
+    /* Refused: not a DC, a mode past triangles (ERROR_INVALID_PARAMETER);
+     * an index past the vertices, a triangle without area (no error). */
+    SetLastError(0xDEADBEEF);
+    check(!GdiGradientFill((HDC)0xDEAD, pair, 2, rect, 1, GRADIENT_FILL_RECT_H) && GetLastError() == 87);
+    SetLastError(0xDEADBEEF);
+    check(!GdiGradientFill(dc, pair, 2, rect, 1, 3) && GetLastError() == 87);
+    DWORD past[2] = {0, 2};
+    SetLastError(0xDEADBEEF);
+    check(!GdiGradientFill(dc, pair, 2, past, 1, GRADIENT_FILL_RECT_H) && GetLastError() == 0xDEADBEEF);
+    DWORD flat[3] = {1, 2, 2}; /* (4, 0) to (0, 4): rows, no area */
+    check(!GdiGradientFill(square, tri, 3, flat, 1, GRADIENT_FILL_TRIANGLE) && GetLastError() == 0xDEADBEEF);
+}
+
 static void region_data(void) {
     /* Two overlapping squares: three bands, top to bottom. */
     HRGN rgn = CreateRectRgn(5, 5, 15, 15);
@@ -708,6 +790,7 @@ void start(void) {
     on_a_window();
     alpha_blend();
     alpha_bytes();
+    gradients();
     region_data();
     window_region();
     bitfields();
