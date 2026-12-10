@@ -1,0 +1,544 @@
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::wine;
+use super::*;
+use crate::win32::nt6::testing::Sparse;
+
+fn gdi(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0)
+        .unwrap_or_else(|| panic!("{name} not handled"))
+        .value
+}
+
+fn user(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0)
+        .unwrap_or_else(|| panic!("{name} not handled"))
+        .value
+}
+
+fn put_words(memory: &mut Sparse, va: u32, values: &[u32]) {
+    memory.write_bytes(va, &words(values));
+}
+
+fn put_points(memory: &mut Sparse, va: u32, points: &[Point]) {
+    memory.write_bytes(va, &points_bytes(points));
+}
+
+/// A metafile's file (GetEnhMetaFileBits).
+fn bits_of(ctx: &ApiContext, memory: &mut Sparse, hemf: u32) -> Vec<u8> {
+    let size = gdi(ctx, memory, "GetEnhMetaFileBits", &[hemf, 0, 0]);
+    assert!(size > 0, "no metafile");
+    let va = 0x0080_0000;
+    assert_eq!(gdi(ctx, memory, "GetEnhMetaFileBits", &[hemf, size, va]), size);
+    memory.read_bytes(va, size as usize).unwrap()
+}
+
+/// What Wine's compare_emf_bits checks: the header's size, bounds,
+/// signature, byte and record counts, then every record byte for byte
+/// (a text record's scale and a Bézier's bounds left out).
+fn compare(actual: &[u8], expected: &[u8], desc: &str) {
+    let h = |b: &[u8]| (emf::u32_at(b, 0), emf::u32_at(b, 4), [8, 12, 16, 20].map(|i| emf::i32_at(b, i)), emf::u32_at(b, 40), emf::u32_at(b, 48), emf::u32_at(b, 52));
+    assert_eq!(h(actual), h(expected), "{desc}: header (type, size, bounds, signature, bytes, records)");
+    assert_eq!(actual.len(), expected.len(), "{desc}: file size");
+    let (mut a, mut e) = (emf::u32_at(actual, 4) as usize, emf::u32_at(expected, 4) as usize);
+    let mut index = 1;
+    while e < expected.len() {
+        let (ek, es) = (emf::u32_at(expected, e), emf::u32_at(expected, e + 4) as usize);
+        let (ak, asz) = (emf::u32_at(actual, a), emf::u32_at(actual, a + 4) as usize);
+        assert_eq!((ak, asz), (ek, es), "{desc}: record {index} (type, size)");
+        let (mut ar, mut er) = (actual[a..a + asz].to_vec(), expected[e..e + es].to_vec());
+        match ek {
+            emr::GDICOMMENT => {
+                ar.clear();
+                er.clear();
+            }
+            emr::EXTTEXTOUTW | emr::EXTTEXTOUTA => {
+                ar[28..36].fill(0);
+                er[28..36].fill(0);
+            }
+            emr::POLYBEZIER16 | emr::POLYBEZIERTO16 | emr::POLYBEZIER | emr::POLYBEZIERTO => {
+                ar[8..24].fill(0);
+                er[8..24].fill(0);
+            }
+            _ => {}
+        }
+        assert_eq!(hex(&ar), hex(&er), "{desc}: record {index} (type {ek}) differs");
+        a += asz;
+        e += es;
+        index += 1;
+    }
+}
+
+fn hex(b: &[u8]) -> String {
+    b.chunks(16).map(|c| c.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
+}
+
+/// A BITMAPINFOHEADER (and colour table) at `va`.
+#[allow(clippy::too_many_arguments)]
+fn put_bmi(memory: &mut Sparse, va: u32, width: i32, height: i32, bpp: u16, compression: u32, size_image: u32, used: u32, colors: &[u32]) {
+    let mut b = words(&[40, width as u32, height as u32]);
+    b.extend(1u16.to_le_bytes());
+    b.extend(bpp.to_le_bytes());
+    b.extend(words(&[compression, size_image, 0, 0, used, 0]));
+    b.extend(words(colors));
+    memory.write_bytes(va, &b);
+}
+
+const SRCCOPY: u32 = 0x00CC_0020;
+const BMI: u32 = 0x1000;
+const BITS: u32 = 0x3000;
+const POINTS: u32 = 0x5000;
+
+#[test]
+fn blits_from_a_dib_section_record_as_windows_records_them() {
+    // Wine's test_emf_BitBlt: a 4x4 DIB section under a world transform
+    // of x/2, blitted onto a metafile DC.
+    let cases: [(u16, u32, u32, &[u32], &[u8]); 7] = [
+        (1, 0, 1, &[0xFF_FFFF], wine::EMF_BITBLT_1BIT_4X4),
+        (8, 0, 1, &[0xFF_FFFF], wine::EMF_BITBLT_8BIT_4X4),
+        (16, 0, 0, &[], wine::EMF_BITBLT_16BIT_555_4X4),
+        (24, 0, 0, &[], wine::EMF_BITBLT_24BIT_4X4),
+        (32, 0, 0, &[], wine::EMF_BITBLT_32BIT_888_4X4),
+        (16, 3, 0, &[0xF800, 0x07E0, 0x001F], wine::EMF_BITBLT_16BIT_4X4),
+        (32, 3, 0, &[0xFF_0000, 0x00FF_E0, 0xFF], wine::EMF_BITBLT_32BIT_4X4),
+    ];
+    for (bpp, compression, used, colors, expected) in cases {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        put_bmi(&mut memory, BMI, 4, 4, bpp, compression, 0, used, colors);
+        let section = gdi(&ctx, &mut memory, "CreateDIBSection", &[0, BMI, 0, 0x2000, 0, 0]);
+        assert_ne!(section, 0);
+        let hdc_bitmap = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        gdi(&ctx, &mut memory, "SelectObject", &[hdc_bitmap, section]);
+        gdi(&ctx, &mut memory, "SetBkColor", &[hdc_bitmap, 0xFF_FFFF]);
+        gdi(&ctx, &mut memory, "SetGraphicsMode", &[hdc_bitmap, 2]);
+        memory.write_bytes(0x4000, &[0.5f32, 0.0, 0.0, 1.0, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+        gdi(&ctx, &mut memory, "SetWorldTransform", &[hdc_bitmap, 0x4000]);
+        let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+        assert_ne!(hdc, 0);
+        assert_eq!(gdi(&ctx, &mut memory, "BitBlt", &[hdc, 0, 0, 4, 4, hdc_bitmap, 0, 0, SRCCOPY]), 1);
+        let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+        let bits = bits_of(&ctx, &mut memory, hemf);
+        compare(&bits, expected, &format!("BitBlt {bpp} bpp, compression {compression}"));
+    }
+}
+
+#[test]
+fn a_stretched_blit_records_its_source_size() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    put_bmi(&mut memory, BMI, 4, 4, 24, 0, 0, 0, &[]);
+    let section = gdi(&ctx, &mut memory, "CreateDIBSection", &[0, BMI, 0, 0x2000, 0, 0]);
+    let hdc_bitmap = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    gdi(&ctx, &mut memory, "SelectObject", &[hdc_bitmap, section]);
+    gdi(&ctx, &mut memory, "SetGraphicsMode", &[hdc_bitmap, 2]);
+    memory.write_bytes(0x4000, &[0.5f32, 0.0, 0.0, 1.0, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+    gdi(&ctx, &mut memory, "SetWorldTransform", &[hdc_bitmap, 0x4000]);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    // The source cannot be a metafile.
+    let other = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    assert_eq!(gdi(&ctx, &mut memory, "StretchBlt", &[hdc, 0, 0, 1, 1, other, 0, 0, 1, 1, SRCCOPY]), 0);
+    let closed = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[other]);
+    gdi(&ctx, &mut memory, "DeleteEnhMetaFile", &[closed]);
+    assert_eq!(gdi(&ctx, &mut memory, "StretchBlt", &[hdc, 0, 0, 4, 4, hdc_bitmap, 0, 0, 3, 3, SRCCOPY]), 1);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    compare(&bits_of(&ctx, &mut memory, hemf), wine::EMF_STRETCHBLT_24BIT_3X3, "StretchBlt 24 bpp");
+}
+
+#[test]
+fn dib_records_keep_the_programs_bitmap_info() {
+    // Wine's test_emf_StretchDIBits and test_emf_SetDIBitsToDevice.
+    let mut table = vec![0xFF_FFFFu32];
+    table.resize(256, 0);
+    let stretch: [(u16, i32, u32, bool, u32, &[u32], &[u8]); 4] = [
+        (1, 3, 0, false, 1, &[0xFF_FFFF], wine::EMF_STRETCHDIBITS_1BIT_3X3_NOSIZE),
+        (8, 3, 0, true, 0, &table, wine::EMF_STRETCHDIBITS_8BIT_3X3_ZERO_USED_COLOUR),
+        (24, 4, 0, true, 0, &[], wine::EMF_STRETCHDIBITS_24BIT_4X4_SIZED),
+        (32, 4, 3, false, 0, &[0xFF_0000, 0x00FF_E0, 0xFF], wine::EMF_STRETCHDIBITS_32BIT_4X4_NOSIZE),
+    ];
+    for (bpp, src, compression, sized, used, colors, expected) in stretch {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let size = if sized { ((4 * bpp as u32).div_ceil(32) * 4) * 4 } else { 0 };
+        put_bmi(&mut memory, BMI, 4, 4, bpp, compression, size, used, colors);
+        let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+        let lines = gdi(&ctx, &mut memory, "StretchDIBits", &[hdc, 0, 0, 4, 4, 0, 0, src as u32, src as u32, BITS, BMI, 0, SRCCOPY]);
+        assert_eq!(lines, 4);
+        let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+        compare(&bits_of(&ctx, &mut memory, hemf), expected, &format!("StretchDIBits {bpp} bpp"));
+    }
+    let to_device: [(u16, &[u32], u32, &[u8]); 2] = [(8, &[0xFF_FFFF], 1, wine::EMF_SETDIBITSTODEVICE_8BIT_3X3_NOSIZE), (24, &[], 0, wine::EMF_SETDIBITSTODEVICE_24BIT_3X3_NOSIZE)];
+    for (bpp, colors, used, expected) in to_device {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        put_bmi(&mut memory, BMI, 4, 4, bpp, 0, 0, used, colors);
+        let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+        gdi(&ctx, &mut memory, "SetDIBitsToDevice", &[hdc, 0, 0, 3, 3, 0, 0, 0, 4, BITS, BMI, 0]);
+        let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+        compare(&bits_of(&ctx, &mut memory, hemf), expected, &format!("SetDIBitsToDevice {bpp} bpp"));
+    }
+}
+
+#[test]
+fn poly_polylines_record_even_when_they_fail() {
+    // Wine's test_emf_PolyPolyline: 16-bit points while they fit, bounds
+    // only for a valid call.
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    put_points(&mut memory, POINTS, &[(10, 20), (100, 200), (0x9000, 300), (400, 500)]);
+    let counts = 0x6000;
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileA", &[0, 0, 0, 0]);
+    assert_eq!(gdi(&ctx, &mut memory, "PolyPolyline", &[hdc, 0, 0, 0]), 0);
+    for (c, ok) in [([0, 1], 0), ([1, 1], 0), ([2, 1], 0), ([2, 2], 1)] {
+        put_words(&mut memory, counts, &c);
+        assert_eq!(gdi(&ctx, &mut memory, "PolyPolyline", &[hdc, POINTS, counts, 2]), ok);
+    }
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    compare(&bits_of(&ctx, &mut memory, hemf), wine::EMF_POLYPOLYLINE_BITS, "PolyPolyline");
+}
+
+#[test]
+fn beziers_take_16_bit_points_while_they_fit() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileA", &[0, 0, 0, 0]);
+    put_points(&mut memory, POINTS, &[(10, 10), (20, 20), (15, 15), (25, 25)]);
+    gdi(&ctx, &mut memory, "PolyBezierTo", &[hdc, POINTS, 3]);
+    gdi(&ctx, &mut memory, "PolyBezier", &[hdc, POINTS, 4]);
+    put_points(&mut memory, POINTS, &[(32769, 32769)]);
+    gdi(&ctx, &mut memory, "PolyBezier", &[hdc, POINTS, 4]);
+    gdi(&ctx, &mut memory, "PolyBezierTo", &[hdc, POINTS, 3]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    compare(&bits_of(&ctx, &mut memory, hemf), wine::EMF_BEZIER_BITS, "PolyBezier");
+}
+
+#[test]
+fn a_path_records_its_figures_and_its_fill_covers_them() {
+    // Wine's test_emf_paths.
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    put_points(&mut memory, POINTS, &[(10, 10), (20, 10), (10, 20), (20, 20), (30, 30), (40, 20), (20, 30), (20, 20), (20, 10)]);
+    put_words(&mut memory, 0x6000, &[2, 2]);
+    memory.write_bytes(0x6100, &[6, 2, 4, 4, 4, 2, 3, 6, 2]);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileA", &[0, 0, 0, 0]);
+    gdi(&ctx, &mut memory, "BeginPath", &[hdc]);
+    gdi(&ctx, &mut memory, "MoveToEx", &[hdc, 50, 50, 0]);
+    for (x, y) in [(50, 150), (150, 150), (150, 50), (50, 50)] {
+        gdi(&ctx, &mut memory, "LineTo", &[hdc, x, y]);
+    }
+    gdi(&ctx, &mut memory, "Rectangle", &[hdc, 10, 10, 20, 20]);
+    gdi(&ctx, &mut memory, "Arc", &[hdc, 21, 21, 39, 29, 39, 29, 21, 21]);
+    gdi(&ctx, &mut memory, "ArcTo", &[hdc, 23, 23, 37, 27, 37, 27, 23, 23]);
+    gdi(&ctx, &mut memory, "Chord", &[hdc, 21, 21, 39, 29, 39, 29, 21, 21]);
+    gdi(&ctx, &mut memory, "Pie", &[hdc, 21, 21, 39, 29, 39, 29, 21, 21]);
+    gdi(&ctx, &mut memory, "Ellipse", &[hdc, 10, 10, 20, 20]);
+    gdi(&ctx, &mut memory, "RoundRect", &[hdc, 10, 10, 20, 20, 3, 5]);
+    gdi(&ctx, &mut memory, "Polyline", &[hdc, POINTS, 4]);
+    gdi(&ctx, &mut memory, "PolylineTo", &[hdc, POINTS, 4]);
+    gdi(&ctx, &mut memory, "PolyPolyline", &[hdc, POINTS, 0x6000, 2]);
+    gdi(&ctx, &mut memory, "PolyDraw", &[hdc, POINTS, 0x6100, 9]);
+    gdi(&ctx, &mut memory, "AngleArc", &[hdc, 37, 36, 23, 90f32.to_bits(), 180f32.to_bits()]);
+    gdi(&ctx, &mut memory, "EndPath", &[hdc]);
+    gdi(&ctx, &mut memory, "EndPath", &[hdc]);
+    gdi(&ctx, &mut memory, "StrokeAndFillPath", &[hdc]);
+    gdi(&ctx, &mut memory, "StrokeAndFillPath", &[hdc]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    compare(&bits_of(&ctx, &mut memory, hemf), wine::EMF_PATH_BITS, "paths");
+
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileA", &[0, 0, 0, 0]);
+    for call in ["BeginPath", "CloseFigure", "BeginPath", "EndPath", "EndPath", "CloseFigure", "BeginPath", "AbortPath", "AbortPath"] {
+        gdi(&ctx, &mut memory, call, &[hdc]);
+    }
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    compare(&bits_of(&ctx, &mut memory, hemf), wine::EMF_EMPTY_PATH_BITS, "empty path");
+}
+
+#[test]
+fn the_header_has_the_bounds_and_a_frame_worked_out_from_them() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    ctx.shared.borrow_mut().gui.screen = (1920, 1080);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectType", &[hdc]), 12);
+    gdi(&ctx, &mut memory, "Rectangle", &[hdc, 10, 20, 110, 70]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectType", &[hemf]), 13);
+    // The DC is gone.
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectType", &[hdc]), 0);
+    assert_eq!(gdi(&ctx, &mut memory, "GetEnhMetaFileHeader", &[hemf, 0, 0]), 108);
+    assert_eq!(gdi(&ctx, &mut memory, "GetEnhMetaFileHeader", &[hemf, 108, 0x7000]), 108);
+    let h = emf::Header::parse(&memory.read_bytes(0x7000, 108).unwrap()).unwrap();
+    // Inclusive device pixels; the frame in 0.01 mm, rounded.
+    assert_eq!(h.bounds, [10, 20, 109, 69]);
+    assert_eq!(h.device, (1920, 1080));
+    assert_eq!(h.millimeters, (508, 285));
+    let mm = |v: i32, mm: i32, px: i32| (v as f64 * mm as f64 * 100.0 / px as f64).round() as i32;
+    assert_eq!(h.frame, [mm(10, 508, 1920), mm(20, 285, 1080), mm(109, 508, 1920), mm(69, 285, 1080)]);
+    assert_eq!(h.records, 3);
+    assert_eq!(h.handles, 1);
+
+    // A frame given is kept, a description too.
+    put_words(&mut memory, 0x7100, &[0, 0, 1000, 500]);
+    let desc: Vec<u8> = "App\0Pic\0\0".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+    memory.write_bytes(0x7200, &desc);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0x7100, 0x7200]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let bits = bits_of(&ctx, &mut memory, hemf);
+    let h = emf::Header::parse(&bits).unwrap();
+    assert_eq!(h.frame, [0, 0, 1000, 500]);
+    assert_eq!(h.bounds, emf::EMPTY);
+    assert_eq!(h.description, "App\0Pic\0\0".encode_utf16().collect::<Vec<_>>());
+    assert_eq!(gdi(&ctx, &mut memory, "GetEnhMetaFileDescriptionW", &[hemf, 0, 0]), 9);
+    assert_eq!(gdi(&ctx, &mut memory, "GetEnhMetaFileDescriptionA", &[hemf, 20, 0x7300]), 9);
+    assert_eq!(memory.read_bytes(0x7300, 9).unwrap(), b"App\0Pic\0\0");
+}
+
+#[test]
+fn objects_are_created_selected_and_deleted_in_the_metafile() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    let brush = gdi(&ctx, &mut memory, "CreateSolidBrush", &[0x0000_00FF]);
+    let pen = gdi(&ctx, &mut memory, "CreatePen", &[0, 3, 0x00FF_0000]);
+    gdi(&ctx, &mut memory, "SelectObject", &[hdc, brush]);
+    gdi(&ctx, &mut memory, "SelectObject", &[hdc, pen]);
+    // Selected again: no new object.
+    gdi(&ctx, &mut memory, "SelectObject", &[hdc, brush]);
+    let white = gdi(&ctx, &mut memory, "GetStockObject", &[0]);
+    gdi(&ctx, &mut memory, "SelectObject", &[hdc, white]);
+    gdi(&ctx, &mut memory, "DeleteObject", &[brush]);
+    // Its index is free for the next.
+    let second = gdi(&ctx, &mut memory, "CreateHatchBrush", &[2, 0x00_8000]);
+    gdi(&ctx, &mut memory, "SelectObject", &[hdc, second]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    let expected = vec![
+        Record::CreateBrush { handle: 1, style: 0, color: 0xFF, hatch: 0 },
+        Record::Value { kind: emr::SELECTOBJECT, value: 1 },
+        Record::CreatePen { handle: 2, style: 0, width: (3, 0), color: 0xFF_0000 },
+        Record::Value { kind: emr::SELECTOBJECT, value: 2 },
+        Record::Value { kind: emr::SELECTOBJECT, value: 1 },
+        Record::Value { kind: emr::SELECTOBJECT, value: emf::STOCK },
+        Record::Value { kind: emr::DELETEOBJECT, value: 1 },
+        Record::CreateBrush { handle: 1, style: 2, color: 0x8000, hatch: 2 },
+        Record::Value { kind: emr::SELECTOBJECT, value: 1 },
+        Record::Eof { palette: vec![] },
+    ];
+    assert_eq!(records[1..], expected[..]);
+    let header = emf::Header::parse(&bits_of(&ctx, &mut memory, hemf)).unwrap();
+    // The table: the metafile and the two objects at once.
+    assert_eq!(header.handles, 3);
+}
+
+#[test]
+fn text_records_its_advances_and_bounds() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    memory.write_bytes(0x7000, b"Hi");
+    assert_eq!(gdi(&ctx, &mut memory, "TextOutA", &[hdc, 5, 6, 0x7000, 2]), 1);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    let Record::Text(t) = &records[1] else { panic!("{:?}", records[1]) };
+    assert!(t.wide);
+    assert_eq!(t.chars, "Hi".encode_utf16().collect::<Vec<_>>());
+    assert_eq!(t.reference, (5, 6));
+    assert_eq!(t.rect, emf::EMPTY);
+    // What GetTextExtentPoint32 says of each character, on a plain DC.
+    let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    let mut widths = Vec::new();
+    for (i, c) in [b'H', b'i'].into_iter().enumerate() {
+        memory.write_bytes(0x7100, &[c]);
+        gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[dc, 0x7100, 1, 0x7200 + 8 * i as u32]);
+        widths.push(memory.read_u32(0x7200 + 8 * i as u32).unwrap() as i32);
+    }
+    let height = memory.read_u32(0x7204).unwrap() as i32;
+    assert_eq!(t.dx, widths);
+    assert_eq!(t.bounds, [5, 6, 5 + widths[0] + widths[1] + 1, 6 + height + 1]);
+    // GM_COMPATIBLE: the scale is the 0.01 mm a logical unit is.
+    assert!(t.scale.0 > 0.0 && t.graphics_mode == 1);
+}
+
+/// A 40x40 memory DC in colour (a 32-bit DIB section), white.
+fn canvas(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+    let dc = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
+    put_bmi(memory, 0x00F0_0000, 40, -40i32, 32, 0, 0, 0, &[]);
+    let bitmap = gdi(ctx, memory, "CreateDIBSection", &[dc, 0x00F0_0000, 0, 0x00F0_0100, 0, 0]);
+    gdi(ctx, memory, "SelectObject", &[dc, bitmap]);
+    gdi(ctx, memory, "PatBlt", &[dc, 0, 0, 40, 40, 0x00FF_0062]);
+    dc
+}
+
+fn pixels(ctx: &ApiContext, memory: &mut Sparse, dc: u32) -> Vec<u32> {
+    (0..40 * 40).map(|i| gdi(ctx, memory, "GetPixel", &[dc, i % 40, i / 40])).collect()
+}
+
+/// Some drawing of each kind.
+fn scene(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) {
+    let brush = gdi(ctx, memory, "CreateSolidBrush", &[0x0000_00FF]);
+    let pen = gdi(ctx, memory, "CreatePen", &[0, 1, 0x00FF_0000]);
+    let old_brush = gdi(ctx, memory, "SelectObject", &[hdc, brush]);
+    let old_pen = gdi(ctx, memory, "SelectObject", &[hdc, pen]);
+    gdi(ctx, memory, "Rectangle", &[hdc, 2, 2, 12, 12]);
+    gdi(ctx, memory, "Ellipse", &[hdc, 14, 2, 30, 18]);
+    gdi(ctx, memory, "MoveToEx", &[hdc, 2, 20, 0]);
+    gdi(ctx, memory, "LineTo", &[hdc, 30, 28]);
+    put_points(memory, POINTS, &[(20, 30), (36, 34), (24, 38)]);
+    gdi(ctx, memory, "Polygon", &[hdc, POINTS, 3]);
+    gdi(ctx, memory, "SetPixelV", &[hdc, 5, 30, 0x0000_FF00]);
+    gdi(ctx, memory, "PatBlt", &[hdc, 32, 2, 6, 6, 0x0055_0009]);
+    // A 2x2 DIB, stretched to 4x4.
+    put_bmi(memory, BMI, 2, 2, 24, 0, 0, 0, &[]);
+    memory.write_bytes(BITS, &[0, 0, 0xFF, 0, 0xFF, 0, 0, 0, 0xFF, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0]);
+    gdi(ctx, memory, "StretchDIBits", &[hdc, 32, 10, 4, 4, 0, 0, 2, 2, BITS, BMI, 0, SRCCOPY]);
+    let rgn = gdi(ctx, memory, "CreateRectRgn", &[4, 32, 10, 38]);
+    let fill = gdi(ctx, memory, "CreateSolidBrush", &[0x0080_8000]);
+    gdi(ctx, memory, "FillRgn", &[hdc, rgn, fill]);
+    put_words(memory, 0x6000, &[30, 20, 38, 26]);
+    user(ctx, memory, "FillRect", &[hdc, 0x6000, fill]);
+    gdi(ctx, memory, "SelectObject", &[hdc, old_brush]);
+    gdi(ctx, memory, "SelectObject", &[hdc, old_pen]);
+    gdi(ctx, memory, "DeleteObject", &[brush]);
+    gdi(ctx, memory, "DeleteObject", &[pen]);
+    gdi(ctx, memory, "DeleteObject", &[fill]);
+    gdi(ctx, memory, "DeleteObject", &[rgn]);
+}
+
+/// The rectangle a metafile's frame is at 1:1 (PlayEnhMetaFile's).
+fn frame_rect(ctx: &ApiContext, memory: &mut Sparse, hemf: u32) -> [i32; 4] {
+    let h = emf::Header::parse(&bits_of(ctx, memory, hemf)).unwrap();
+    let px = |v: i32, mm: i32, dev: i32| (v as f64 * dev as f64 / (mm as f64 * 100.0)).round() as i32;
+    [px(h.frame[0], h.millimeters.0, h.device.0), px(h.frame[1], h.millimeters.1, h.device.1), px(h.frame[2], h.millimeters.0, h.device.0), px(h.frame[3], h.millimeters.1, h.device.1)]
+}
+
+#[test]
+fn a_played_metafile_draws_what_was_recorded() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let direct = canvas(&ctx, &mut memory);
+    scene(&ctx, &mut memory, direct);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    scene(&ctx, &mut memory, hdc);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let header = emf::Header::parse(&bits_of(&ctx, &mut memory, hemf)).unwrap();
+    assert_eq!(header.bounds, [2, 2, 37, 38]);
+    let played = canvas(&ctx, &mut memory);
+    let rect = frame_rect(&ctx, &mut memory, hemf).map(|v| v as u32);
+    put_words(&mut memory, 0x6100, &rect);
+    assert_eq!(gdi(&ctx, &mut memory, "PlayEnhMetaFile", &[played, hemf, 0x6100]), 1);
+    let (want, got) = (pixels(&ctx, &mut memory, direct), pixels(&ctx, &mut memory, played));
+    for (i, (w, g)) in want.iter().zip(&got).enumerate() {
+        assert_eq!(g, w, "pixel ({}, {})", i % 40, i / 40);
+    }
+    // The DC is as it was: its objects, mode and transform.
+    assert_eq!(gdi(&ctx, &mut memory, "GetGraphicsMode", &[played]), 1);
+    assert_eq!(ctx.shared.borrow().gdi.dcs[&played].attrs.world, crate::win32::gdi::IDENTITY);
+}
+
+#[test]
+fn a_metafile_played_into_a_bigger_rectangle_is_stretched() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    let black = gdi(&ctx, &mut memory, "GetStockObject", &[4]);
+    gdi(&ctx, &mut memory, "SelectObject", &[hdc, black]);
+    gdi(&ctx, &mut memory, "Rectangle", &[hdc, 0, 0, 10, 10]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let played = canvas(&ctx, &mut memory);
+    // 10 pixels (0..9) onto 20 (5..24), at (5, 5).
+    let [l, t, r, b] = frame_rect(&ctx, &mut memory, hemf);
+    assert_eq!([l, t, r, b], [0, 0, 9, 9]);
+    put_words(&mut memory, 0x6100, &[5, 5, 23, 23]);
+    gdi(&ctx, &mut memory, "PlayEnhMetaFile", &[played, hemf, 0x6100]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[played, 4, 10]), 0xFF_FFFF);
+    assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[played, 5, 10]), 0);
+    assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[played, 20, 20]), 0);
+    assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[played, 26, 20]), 0xFF_FFFF);
+}
+
+#[test]
+fn bits_copies_and_files_hold_the_same_metafile() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    gdi(&ctx, &mut memory, "Rectangle", &[hdc, 1, 1, 5, 5]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let bits = bits_of(&ctx, &mut memory, hemf);
+    // Too small a buffer takes what fits.
+    assert_eq!(gdi(&ctx, &mut memory, "GetEnhMetaFileBits", &[hemf, 10, 0x9000]), 10);
+    memory.write_bytes(0x9000, &bits);
+    let again = gdi(&ctx, &mut memory, "SetEnhMetaFileBits", &[bits.len() as u32, 0x9000]);
+    assert_ne!(again, 0);
+    assert_eq!(bits_of(&ctx, &mut memory, again), bits);
+    // Not a metafile.
+    memory.write_bytes(0x9000, &[1, 2, 3, 4]);
+    assert_eq!(gdi(&ctx, &mut memory, "SetEnhMetaFileBits", &[4, 0x9000]), 0);
+    let copy = gdi(&ctx, &mut memory, "CopyEnhMetaFileW", &[hemf, 0]);
+    assert_eq!(bits_of(&ctx, &mut memory, copy), bits);
+    assert_eq!(gdi(&ctx, &mut memory, "DeleteEnhMetaFile", &[hemf]), 1);
+    assert_eq!(gdi(&ctx, &mut memory, "DeleteEnhMetaFile", &[hemf]), 0);
+    assert_eq!(gdi(&ctx, &mut memory, "GetEnhMetaFileBits", &[hemf, 0, 0]), 0);
+    assert_eq!(bits_of(&ctx, &mut memory, copy), bits);
+}
+
+#[test]
+fn a_played_record_draws_through_the_handle_table() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let dc = canvas(&ctx, &mut memory);
+    let table = 0xA000;
+    put_words(&mut memory, table, &[0, 0, 0]);
+    let records = [
+        Record::CreateBrush { handle: 1, style: 0, color: 0xFF, hatch: 0 },
+        Record::Value { kind: emr::SELECTOBJECT, value: 1 },
+        Record::Rect { kind: emr::RECTANGLE, rect: [2, 2, 5, 5] },
+    ];
+    for rec in &records {
+        let bytes = rec.bytes();
+        memory.write_bytes(0xB000, &bytes);
+        assert_eq!(gdi(&ctx, &mut memory, "PlayEnhMetaFileRecord", &[dc, table, 0xB000, 3]), 1);
+    }
+    // The brush made is in the table.
+    let brush = memory.read_u32(table + 4).unwrap();
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectType", &[brush]), 2);
+    assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 3, 3]), 0xFF);
+    assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 5, 5]), 0);
+    assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 6, 6]), 0xFF_FFFF);
+}
+
+#[test]
+fn a_metafile_goes_through_the_clipboard() {
+    use crate::win32::clipboard::{get_data, set_data, CF_ENHMETAFILE};
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    gdi(&ctx, &mut memory, "Ellipse", &[hdc, 1, 1, 9, 7]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let bits = bits_of(&ctx, &mut memory, hemf);
+    assert!(set_data(&ctx, &mut memory, CF_ENHMETAFILE, hemf));
+    let pasted = get_data(&ctx, &mut memory, CF_ENHMETAFILE);
+    assert_ne!(pasted, 0);
+    assert_eq!(bits_of(&ctx, &mut memory, pasted), bits);
+}
+
+#[test]
+fn a_frame_rounded_from_the_bounds_plays_at_one_to_one() {
+    // The frame of bounds (10,20)-(1009,519) on a 1441x839 pixel,
+    // 508x296 mm screen, rounded as Windows rounds it.
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let (device, mm) = ((1441, 839), (508, 296));
+    let mut r = Recorder::new(device, mm, None, Vec::new());
+    r.bounds = Some([10, 20, 1009, 519]);
+    let header = emf::Header::parse(&r.finish()).unwrap();
+    assert_eq!(header.frame[..2], [353, 706]);
+    let rect = [10, 20, 1009, 519];
+    let p = Playback::new(&ctx, &mut memory, 0, Some(&header), Some(rect), 0, 1);
+    assert_eq!(p.init, emf::IDENTITY);
+    // Twice the size is twice the size.
+    let p = Playback::new(&ctx, &mut memory, 0, Some(&header), Some([20, 40, 2018, 1038]), 0, 1);
+    assert!((p.init[0] - 2.0).abs() < 1e-3 && (p.init[3] - 2.0).abs() < 1e-3);
+}

@@ -100,7 +100,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "WNetGetLastErrorA" => 5,
         "VerFindFileA" => 8,
         "GetQueueStatus" | "WindowFromDC" | "CoFileTimeNow" => 1,
-        "GetExitCodeThread" | "ValidateRgn" | "SetEnhMetaFileBits" | "SetMetaFileBitsEx" => 2,
+        "GetExitCodeThread" | "ValidateRgn" | "SetMetaFileBitsEx" => 2,
         "OpenFileMappingA" | "OpenFileMappingW" | "OpenFile"
         | "CoMarshalInterThreadInterfaceInStream" => 3,
         "EnumFontsW" | "EnumObjects" | "GetCharABCWidthsA" | "GetCharABCWidthsW" => 4,
@@ -843,7 +843,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "SetObjectOwner" => 1,
         "CreateDiscardableBitmap" => call(ctx, memory, "GDI32.dll", "CreateCompatibleBitmap", &args[..3]),
         "CreateScalableFontResourceA" => 0,
-        "SetEnhMetaFileBits" | "SetMetaFileBitsEx" | "EnumObjects" => 0,
+        "SetMetaFileBitsEx" | "EnumObjects" => 0,
         "EnumFontsW" => {
             let filter = (args[1] != 0).then(|| unicode::wide_to_ansi(&unicode::read_wstr(memory, args[1])));
             crate::win32::gdi::enum_font_families(ctx, memory, filter, args[2], args[3], true)

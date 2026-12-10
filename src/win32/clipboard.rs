@@ -25,6 +25,7 @@ pub const CF_BITMAP: u32 = 2;
 pub const CF_OEMTEXT: u32 = 7;
 pub const CF_DIB: u32 = 8;
 pub const CF_UNICODETEXT: u32 = 13;
+pub const CF_ENHMETAFILE: u32 = 14;
 
 const TYMED_HGLOBAL: u32 = 1;
 const TYMED_GDI: u32 = 16;
@@ -411,7 +412,7 @@ pub fn empty<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
 
 fn free_handle(ctx: &ApiContext, cf: u32, handle: u32) {
     let mut shared = ctx.shared.borrow_mut();
-    if cf == CF_BITMAP {
+    if cf == CF_BITMAP || cf == CF_ENHMETAFILE {
         shared.gdi.objects.remove(&handle);
     } else {
         shared.heap.free(handle);
@@ -431,6 +432,11 @@ pub fn set_data<M: GuestMemory + ?Sized>(
     let (format, bytes) = match cf {
         CF_BITMAP => match bitmap_surface(ctx, handle) {
             Some(surface) => (ClipFormat::Standard(CF_DIB), surface_to_dib(&surface)),
+            None => return false,
+        },
+        // The metafile's file is kept.
+        CF_ENHMETAFILE => match crate::win32::emfdc::clipboard_bytes(ctx, handle) {
+            Some(bytes) => (ClipFormat::Standard(CF_ENHMETAFILE), bytes),
             None => return false,
         },
         CF_TEXT | CF_OEMTEXT => match global_bytes(ctx, memory, handle) {
@@ -534,6 +540,10 @@ pub fn render<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, cf: u32
                     .gdi
                     .insert(GdiObject::Bitmap(Bitmap { surface, dib: None })),
             )
+        }
+        CF_ENHMETAFILE => {
+            let bytes = stored(ctx, &ClipFormat::Standard(CF_ENHMETAFILE))?;
+            crate::win32::emfdc::clipboard_handle(ctx, &bytes)
         }
         CF_TEXT | CF_OEMTEXT | CF_UNICODETEXT => {
             let bytes: Vec<u8> = if cf == CF_UNICODETEXT {

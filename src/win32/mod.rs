@@ -73,6 +73,8 @@ pub mod cursor;
 pub mod cxx;
 pub mod gdi;
 pub mod gdipath;
+pub mod emf;
+pub mod emfdc;
 pub mod ttfont;
 pub mod gfx;
 pub mod icon;
@@ -2740,6 +2742,15 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         }
         if dll.eq_ignore_ascii_case("advapi32.dll") && registry::arg_count(text).is_some() {
             return registry::dispatch(ctx, memory, text, args);
+        }
+        if dll.eq_ignore_ascii_case("gdi32.dll") || dll.eq_ignore_ascii_case("user32.dll") {
+            // Drawing on a metafile DC is recorded.
+            if let Some(outcome) = emfdc::intercept(ctx, memory, dll, text, args) {
+                return Some(outcome);
+            }
+        }
+        if dll.eq_ignore_ascii_case("gdi32.dll") && emfdc::arg_count(text).is_some() {
+            return emfdc::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("gdi32.dll") {
             // Drawing into an open path, and text by glyph index.

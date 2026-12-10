@@ -233,6 +233,8 @@ pub enum GdiObject {
     Region(Region),
     Palette(Vec<Rgb>),
     MetaFile,
+    /// An enhanced metafile: its EMF file (see `emfdc`).
+    EnhMetaFile(Vec<u8>),
 }
 
 /// Where a DC's drawing lands.
@@ -452,6 +454,11 @@ pub struct GdiState {
     /// Big OpenGL frames over top-level windows' surfaces, by HWND
     /// (`present_layer`): what the desktop shows above the surface.
     pub layers: HashMap<u32, GlLayer>,
+    /// Metafile DCs' recordings, by HDC (`emfdc`).
+    pub emf: HashMap<u32, crate::win32::emfdc::Recorder>,
+    /// Metafiles being played, by the guest address of their handle
+    /// table (`emfdc`).
+    pub emf_play: HashMap<u32, crate::win32::emfdc::Playback>,
 }
 
 /// A window's last OpenGL frame, kept beside its top-level window's
@@ -663,6 +670,8 @@ impl Default for GdiState {
             surfaces: HashMap::new(),
             screen: Surface::new(1, 1, 24),
             layers: HashMap::new(),
+            emf: HashMap::new(),
+            emf_play: HashMap::new(),
         }
     }
 }
@@ -2536,7 +2545,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "AbortDoc"
         | "CloseMetaFile"
-        | "CloseEnhMetaFile"
         | "CreateCompatibleDC"
         | "CreateFontIndirectA"
         | "CreateHalftonePalette"
@@ -2651,7 +2659,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "SetViewportOrgEx"
         | "SetWindowExtEx"
         | "SetWindowOrgEx"
-        | "CreateEnhMetaFileA"
         | "CreateEllipticRgn"
         | "PolyPolygon" => 4,
         "CreateBitmap"
@@ -2692,6 +2699,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 /// `GetObjectType` values.
 fn object_type(shared: &SharedState, handle: u32) -> u32 {
+    // OBJ_ENHMETADC.
+    if shared.gdi.emf.contains_key(&handle) {
+        return 12;
+    }
     if let Some(dc) = shared.gdi.dcs.get(&handle) {
         return if matches!(dc.target, DcTarget::Memory) {
             10
@@ -2707,6 +2718,7 @@ fn object_type(shared: &SharedState, handle: u32) -> u32 {
         Some(GdiObject::Bitmap(_)) => 7,
         Some(GdiObject::Region(_)) => 8,
         Some(GdiObject::MetaFile) => 9,
+        Some(GdiObject::EnhMetaFile(_)) => 13,
         None => 0,
     }
 }
@@ -3439,13 +3451,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "RealizePalette" => ok(0),
         "UnrealizeObject" => ok(1),
-        "CreateMetaFileA" | "CreateEnhMetaFileA" => {
+        "CreateMetaFileA" => {
             // Metafile recording is accepted as an information DC; OLE uses it
             // only to build presentation caches.
             let handle = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Info);
             ok(handle)
         }
-        "CloseMetaFile" | "CloseEnhMetaFile" => {
+        "CloseMetaFile" => {
             let mut shared = ctx.shared.borrow_mut();
             shared.gdi.dcs.remove(&args[0]);
             let handle = shared.gdi.insert(GdiObject::MetaFile);

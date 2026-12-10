@@ -27,6 +27,7 @@ use super::paint::{Brush, Linear, PathGradient};
 use super::region::{self, Region};
 use super::text::{self, StringFormat};
 use super::{Canvas, FontObj, Graphics, Pen, Render, Target, UNIT_WORLD};
+use crate::win32::emf::{self, f32_at, i32_at, u16_at, u32_at};
 use crate::win32::gdi::LogFont;
 use crate::win32::{fonts, gfx, ttfont};
 
@@ -35,7 +36,6 @@ pub const TYPE_EMF: u32 = 3;
 pub const TYPE_EMF_PLUS_ONLY: u32 = 4;
 pub const TYPE_EMF_PLUS_DUAL: u32 = 5;
 
-const EMF_SIGNATURE: u32 = 0x464D_4520;
 const EMF_PLUS: u32 = 0x2B46_4D45;
 const PLUS_VERSION: u32 = 0xDBC0_1002;
 
@@ -77,22 +77,6 @@ pub struct Metafile {
     pub recording: Option<Recording>,
 }
 
-fn u16_at(b: &[u8], at: usize) -> u16 {
-    b.get(at..at + 2).map_or(0, |s| u16::from_le_bytes([s[0], s[1]]))
-}
-
-fn u32_at(b: &[u8], at: usize) -> u32 {
-    b.get(at..at + 4).map_or(0, |s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-}
-
-fn i32_at(b: &[u8], at: usize) -> i32 {
-    u32_at(b, at) as i32
-}
-
-fn f32_at(b: &[u8], at: usize) -> f32 {
-    f32::from_bits(u32_at(b, at))
-}
-
 fn matrix_at(b: &[u8], at: usize) -> Matrix {
     Matrix([0, 1, 2, 3, 4, 5].map(|i| f32_at(b, at + 4 * i)))
 }
@@ -102,26 +86,10 @@ fn colorref(c: u32) -> u32 {
 }
 
 pub fn is_emf(data: &[u8]) -> bool {
-    u32_at(data, 0) == 1 && u32_at(data, 40) == EMF_SIGNATURE
+    emf::is_emf(data)
 }
 
-/// The EMF records: (type, record bytes).
-fn records(file: &[u8]) -> Vec<(u32, &[u8])> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at + 8 <= file.len() {
-        let (kind, size) = (u32_at(file, at), u32_at(file, at + 4) as usize);
-        if size < 8 || at + size > file.len() {
-            break;
-        }
-        out.push((kind, &file[at..at + size]));
-        if kind == 14 {
-            break;
-        }
-        at += size;
-    }
-    out
-}
+use emf::records;
 
 /// The EMF+ records in a GDI comment: (type, flags, data).
 fn plus_records(comment: &[u8]) -> Vec<(u16, u16, &[u8])> {
@@ -1382,15 +1350,15 @@ struct Gdi {
     path: Option<Path>,
 }
 
-/// A record's LOGFONTW at `at`.
-fn logfont_at(r: &[u8], at: usize) -> LogFont {
-    let face: Vec<u16> = (0..32).map(|i| u16_at(r, at + 28 + 2 * i)).take_while(|&c| c != 0).collect();
-    let byte = |i: usize| r.get(at + i).copied().unwrap_or(0);
+/// A font record's LOGFONTW as a LogFont.
+pub(crate) fn logfont_of(lf: &[u8]) -> LogFont {
+    let face: Vec<u16> = (0..32).map(|i| u16_at(lf, 28 + 2 * i)).take_while(|&c| c != 0).collect();
+    let byte = |i: usize| lf.get(i).copied().unwrap_or(0);
     LogFont {
-        height: i32_at(r, at),
-        width: i32_at(r, at + 4),
-        escapement: i32_at(r, at + 8),
-        weight: i32_at(r, at + 16),
+        height: i32_at(lf, 0),
+        width: i32_at(lf, 4),
+        escapement: i32_at(lf, 8),
+        weight: i32_at(lf, 16),
         italic: byte(20) != 0,
         underline: byte(21) != 0,
         strike: byte(22) != 0,
@@ -1401,34 +1369,30 @@ fn logfont_at(r: &[u8], at: usize) -> LogFont {
     }
 }
 
-/// A DIB in a record (its BITMAPINFO and bits) as a bitmap, top row
-/// first.
-fn dib_at(r: &[u8], bmi_at: usize, bmi_size: usize, bits_at: usize, bits_size: usize) -> Option<Bitmap> {
-    let bmi = r.get(bmi_at..bmi_at.checked_add(bmi_size)?)?;
-    let bits = r.get(bits_at..bits_at.checked_add(bits_size)?)?;
+/// A record's DIB (its BITMAPINFO and bits) as a bitmap, top row first.
+fn dib_image(d: &emf::Dib) -> Option<Bitmap> {
     let mut file = b"BM".to_vec();
-    file.extend_from_slice(&((14 + bmi_size + bits_size) as u32).to_le_bytes());
+    file.extend_from_slice(&((14 + d.bmi.len() + d.bits.len()) as u32).to_le_bytes());
     file.extend_from_slice(&[0; 4]);
-    file.extend_from_slice(&((14 + bmi_size) as u32).to_le_bytes());
-    file.extend_from_slice(bmi);
-    file.extend_from_slice(bits);
+    file.extend_from_slice(&((14 + d.bmi.len()) as u32).to_le_bytes());
+    file.extend_from_slice(&d.bmi);
+    file.extend_from_slice(&d.bits);
     image::decode(&file)
 }
 
-/// A 1-bit-a-pixel DIB's bits (its BITMAPINFO at `bmi_at`, bits at
-/// `bits_at`), whatever its palette says: masks and monochrome patterns
-/// are bits, not colours.
-fn mono_at(r: &[u8], bmi_at: usize, bits_at: usize) -> Option<Mono> {
-    if u16_at(r, bmi_at + 14) != 1 {
+/// A 1-bit-a-pixel DIB's bits, whatever its palette says: masks and
+/// monochrome patterns are bits, not colours.
+fn mono_of(d: &emf::Dib) -> Option<Mono> {
+    if d.bpp() != 1 {
         return None;
     }
-    let (w, h) = (i32_at(r, bmi_at + 4), i32_at(r, bmi_at + 8));
+    let (w, h) = (d.width(), d.height());
     if w <= 0 || h == 0 || w > 1 << 14 || h.unsigned_abs() > 1 << 14 {
         return None;
     }
     let (width, height) = (w as usize, h.unsigned_abs() as usize);
     let stride = width.div_ceil(32) * 4;
-    let bits = r.get(bits_at..bits_at + stride * height)?;
+    let bits = d.bits.get(..stride * height)?;
     let mut out = Vec::with_capacity(width * height);
     for row in 0..height {
         // Bottom-up unless the height is negative.
@@ -1438,13 +1402,11 @@ fn mono_at(r: &[u8], bmi_at: usize, bits_at: usize) -> Option<Mono> {
     Some(Mono { width: width as u32, height: height as u32, bits: out })
 }
 
-/// A record's RGNDATA at `at` (header, then rectangles) as a region.
-fn rgn_at(r: &[u8], at: usize) -> Region {
-    let count = (u32_at(r, at + 8) as usize).min(1 << 16);
+/// A record's RGNDATA as a region.
+fn rgn_of(data: &emf::RgnData) -> Region {
     let mut rgn = Region::Empty;
-    for i in 0..count {
-        let p = at + 32 + 16 * i;
-        let (l, t, rr, b) = (i32_at(r, p) as f32, i32_at(r, p + 4) as f32, i32_at(r, p + 8) as f32, i32_at(r, p + 12) as f32);
+    for r in data.rects.iter().take(1 << 16) {
+        let [l, t, rr, b] = r.map(|v| v as f32);
         rgn = rgn.combine(region::UNION, Region::Rect(RectF::new(l, t, rr - l, b - t))).unwrap_or(Region::Empty);
     }
     rgn
@@ -1778,11 +1740,10 @@ impl Gdi {
         }
     }
 
-    /// The bitmap of a BitBlt-like record (BITMAPINFO and bits at the
-    /// offsets at `at`), its alpha dropped unless `alpha` says how to
-    /// keep it (an AlphaBlend's BLENDFUNCTION).
-    fn record_dib(r: &[u8], at: usize, alpha: Option<u32>) -> Option<Bitmap> {
-        let mut img = dib_at(r, u32_at(r, at) as usize, u32_at(r, at + 4) as usize, u32_at(r, at + 8) as usize, u32_at(r, at + 12) as usize)?;
+    /// The bitmap of a BitBlt-like record, its alpha dropped unless
+    /// `alpha` says how to keep it (an AlphaBlend's BLENDFUNCTION).
+    fn record_dib(dib: Option<&emf::Dib>, alpha: Option<u32>) -> Option<Bitmap> {
+        let mut img = dib_image(dib?)?;
         match alpha {
             // AC_SRC_ALPHA: premultiplied; then the constant alpha.
             Some(blend) => {
@@ -1798,13 +1759,9 @@ impl Gdi {
         Some(img)
     }
 
-    /// The mask of a MaskBlt or PlgBlt record (offsets at `at`), if it
-    /// has one.
-    fn record_mask(r: &[u8], at: usize) -> Option<Mono> {
-        if u32_at(r, at + 4) == 0 {
-            return None;
-        }
-        mono_at(r, u32_at(r, at) as usize, u32_at(r, at + 8) as usize)
+    /// The mask of a MaskBlt or PlgBlt record, if it has one.
+    fn record_mask(b: &emf::Blt) -> Option<Mono> {
+        mono_of(&b.mask.as_ref()?.2)
     }
 
     /// A source pixel (0xRRGGBB) at (x, y), clamped to the bitmap.
@@ -1820,17 +1777,17 @@ impl Gdi {
     /// baseline, advanced by the record's spacing (or the font's), aligned
     /// as the text alignment says, upright whatever way the mapping
     /// mode's y axis points.
-    fn text_out(&mut self, player: &Player, canvas: &mut dyn Canvas, r: &[u8], wide: bool) {
-        let reference = (i32_at(r, 36) as f32, i32_at(r, 40) as f32);
-        let n = (u32_at(r, 44) as usize).min(8192);
-        let (text_at, options, dx_at) = (u32_at(r, 48) as usize, u32_at(r, 52), u32_at(r, 72) as usize);
-        let (l, t, rr, b) = (i32_at(r, 56) as f32, i32_at(r, 60) as f32, i32_at(r, 64) as f32, i32_at(r, 68) as f32);
-        let rect = RectF::new(l, t, rr - l, b - t);
+    fn text_out(&mut self, player: &Player, canvas: &mut dyn Canvas, t: &emf::Text) {
+        let reference = (t.reference.0 as f32, t.reference.1 as f32);
+        let n = t.chars.len().min(8192);
+        let options = t.options;
+        let [l, tp, rr, b] = t.rect.map(|v| v as f32);
+        let rect = RectF::new(l, tp, rr - l, b - tp);
         // ETO_OPAQUE: the rectangle in the background colour.
         if options & 2 != 0 {
             self.fill_rect(player, canvas, rect, colorref(self.dc.bk_color));
         }
-        let units: Vec<u32> = (0..n).map(|i| if wide { u16_at(r, text_at + 2 * i) as u32 } else { r.get(text_at + i).copied().unwrap_or(0) as u32 }).collect();
+        let units: Vec<u32> = t.chars.iter().take(n).map(|&c| c as u32).collect();
         let lf = self.dc.font.clone().unwrap_or(LogFont {
             height: -16,
             width: 0,
@@ -1857,14 +1814,17 @@ impl Gdi {
         let embolden = lf.weight >= 600 && base.face.weight < 600;
         let font = text::TextFont { base, lf: lf.clone(), em, style, embolden };
         // ETO_PDY: (dx, dy) pairs.
-        let step = if options & 0x2000 != 0 { 8 } else { 4 };
+        let step = if options & 0x2000 != 0 { 2 } else { 1 };
         let mut glyphs = Vec::with_capacity(n);
         let mut x = 0.0;
         for (i, &u) in units.iter().enumerate() {
             // ETO_GLYPH_INDEX: glyphs, not characters.
             let glyph = if options & 0x10 != 0 { u as u16 } else { font.base.glyph(u) };
             glyphs.push(text::Placed { font: 0, glyph, x, y: 0.0 });
-            x += if dx_at != 0 { i32_at(r, dx_at + step * i) as f32 } else { font.base.data.horizontal(glyph).0 as f32 * scale };
+            x += match t.dx.get(step * i) {
+                Some(&d) => d as f32,
+                None => font.base.data.horizontal(glyph).0 as f32 * scale,
+            };
         }
         let width = x;
         let align = self.dc.text_align;
@@ -1951,178 +1911,109 @@ impl Gdi {
     }
 
     fn play(&mut self, player: &mut Player, canvas: &mut dyn Canvas, all: &[(u32, &[u8])]) {
-        for &(kind, r) in all {
-            let points16 = |at: usize, n: usize| -> Vec<Pt> { (0..n.min(1 << 16)).map(|i| (u16_at(r, at + 4 * i) as i16 as f32, u16_at(r, at + 4 * i + 2) as i16 as f32)).collect() };
-            let points32 = |at: usize, n: usize| -> Vec<Pt> { (0..n.min(1 << 16)).map(|i| (i32_at(r, at + 8 * i) as f32, i32_at(r, at + 8 * i + 4) as f32)).collect() };
-            let rect = || {
-                let (l, t, rr, b) = (i32_at(r, 8) as f32, i32_at(r, 12) as f32, i32_at(r, 16) as f32, i32_at(r, 20) as f32);
-                (RectF::new(l, t, rr - l, b - t), RectF::new(l, t, rr - l - 1.0, b - t - 1.0))
-            };
-            match kind {
-                9 => self.dc.window.1 = (i32_at(r, 8) as f32, i32_at(r, 12) as f32),
-                10 => self.dc.window.0 = (i32_at(r, 8) as f32, i32_at(r, 12) as f32),
-                11 => self.dc.viewport.1 = (i32_at(r, 8) as f32, i32_at(r, 12) as f32),
-                12 => self.dc.viewport.0 = (i32_at(r, 8) as f32, i32_at(r, 12) as f32),
-                17 => self.dc.map_mode = u32_at(r, 8),
-                19 => self.dc.winding = u32_at(r, 8) == 2,
-                27 => self.dc.position = (i32_at(r, 8) as f32, i32_at(r, 12) as f32),
-                33 => self.saved.push((self.dc.clone(), player.clip.clone())),
-                34 => {
-                    let back = i32_at(r, 8);
+        use emf::emr::*;
+        use emf::Record as R;
+        let pts = |p: &[emf::Point]| -> Vec<Pt> { p.iter().take(1 << 16).map(|&(x, y)| (x as f32, y as f32)).collect() };
+        let pt = |p: emf::Point| -> Pt { (p.0 as f32, p.1 as f32) };
+        // A box's fill and outline rectangles.
+        let boxes = |r: emf::Rect| {
+            let [l, t, rr, b] = r.map(|v| v as f32);
+            (RectF::new(l, t, rr - l, b - t), RectF::new(l, t, rr - l - 1.0, b - t - 1.0))
+        };
+        for &(_, bytes) in all {
+            match R::parse(bytes) {
+                R::Point { kind: SETWINDOWEXTEX, point } => self.dc.window.1 = pt(point),
+                R::Point { kind: SETWINDOWORGEX, point } => self.dc.window.0 = pt(point),
+                R::Point { kind: SETVIEWPORTEXTEX, point } => self.dc.viewport.1 = pt(point),
+                R::Point { kind: SETVIEWPORTORGEX, point } => self.dc.viewport.0 = pt(point),
+                R::Point { kind: MOVETOEX, point } => self.dc.position = pt(point),
+                R::Value { kind: SETMAPMODE, value } => self.dc.map_mode = value,
+                R::Value { kind: SETPOLYFILLMODE, value } => self.dc.winding = value == 2,
+                R::Empty { kind: SAVEDC } => self.saved.push((self.dc.clone(), player.clip.clone())),
+                R::Value { kind: RESTOREDC, value } => {
+                    let back = value as i32;
                     let keep = if back < 0 { self.saved.len() as i32 + back } else { back - 1 };
                     if keep >= 0 && (keep as usize) < self.saved.len() {
                         (self.dc, player.clip) = self.saved[keep as usize].clone();
                         self.saved.truncate(keep as usize);
                     }
                 }
-                18 => self.dc.bk_mode = u32_at(r, 8),
-                20 => self.dc.rop2 = u32_at(r, 8).clamp(1, 16),
-                21 => self.dc.stretch_mode = u32_at(r, 8),
-                22 => self.dc.text_align = u32_at(r, 8),
-                24 => self.dc.text_color = u32_at(r, 8),
-                25 => self.dc.bk_color = u32_at(r, 8),
-                57 => self.dc.arc_clockwise = u32_at(r, 8) == 2,
+                R::Value { kind: SETBKMODE, value } => self.dc.bk_mode = value,
+                R::Value { kind: SETROP2, value } => self.dc.rop2 = value.clamp(1, 16),
+                R::Value { kind: SETSTRETCHBLTMODE, value } => self.dc.stretch_mode = value,
+                R::Value { kind: SETTEXTALIGN, value } => self.dc.text_align = value,
+                R::Value { kind: SETTEXTCOLOR, value } => self.dc.text_color = value,
+                R::Value { kind: SETBKCOLOR, value } => self.dc.bk_color = value,
+                R::Value { kind: SETARCDIRECTION, value } => self.dc.arc_clockwise = value == 2,
                 // SETMITERLIMIT: MS-EMF says an integer; Windows writes a
                 // FLOAT.
-                58 => {
-                    let f = f32_at(r, 8);
-                    self.dc.miter_limit = if f.is_finite() && (1.0..1e6).contains(&f) { f } else { (u32_at(r, 8) as f32).max(1.0) };
+                R::Value { kind: SETMITERLIMIT, value } => {
+                    let f = f32::from_bits(value);
+                    self.dc.miter_limit = if f.is_finite() && (1.0..1e6).contains(&f) { f } else { (value as f32).max(1.0) };
                 }
-                // EXTCREATEFONTINDIRECTW: (handle, LOGFONTW, ...).
-                82 => {
-                    let h = u32_at(r, 8) as usize;
-                    if let Some(slot) = self.objects.get_mut(h) {
-                        *slot = Some(GdiObj::Font(logfont_at(r, 12)));
+                R::CreateFont { handle, logfont } => {
+                    if let Some(slot) = self.objects.get_mut(handle as usize) {
+                        *slot = Some(GdiObj::Font(logfont_of(&logfont)));
                     }
                 }
-                83 | 84 => self.text_out(player, canvas, r, kind == 84),
+                R::Text(t) => self.text_out(player, canvas, &t),
                 // Clips: INTERSECTCLIPRECT, EXCLUDECLIPRECT (logical
                 // units), EXTSELECTCLIPRGN (device units), SELECTCLIPPATH.
-                29 | 30 => {
-                    let (fill, _) = rect();
-                    player.set_clip(Region::Rect(fill), &self.to_device(), if kind == 30 { region::INTERSECT } else { region::EXCLUDE });
+                R::Rect { kind: kind @ (EXCLUDECLIPRECT | INTERSECTCLIPRECT), rect } => {
+                    let (fill, _) = boxes(rect);
+                    player.set_clip(Region::Rect(fill), &self.to_device(), if kind == INTERSECTCLIPRECT { region::INTERSECT } else { region::EXCLUDE });
                 }
-                75 => {
-                    let (size, mode) = (u32_at(r, 8) as usize, u32_at(r, 12));
-                    if size < 32 {
+                R::ClipRgn { mode, rgn } => match rgn {
+                    None => {
                         if mode == 5 {
                             player.clip = player.base_clip.clone();
                         }
-                        continue;
                     }
-                    player.set_clip(rgn_at(r, 16), &IDENTITY, rgn_mode(mode));
-                }
-                67 => {
+                    Some(rgn) => player.set_clip(rgn_of(&rgn), &IDENTITY, rgn_mode(mode)),
+                },
+                R::Value { kind: SELECTCLIPPATH, value } => {
                     if let Some(mut path) = self.path.take() {
                         path.close_all();
                         path.winding = self.dc.winding;
-                        player.set_clip(Region::Path(path), &self.to_device(), rgn_mode(u32_at(r, 8)));
+                        player.set_clip(Region::Path(path), &self.to_device(), rgn_mode(value));
                     }
                 }
-                // Regions (logical units): FILLRGN (bounds, size, brush,
-                // RGNDATA), FRAMERGN (... brush, width, height, RGNDATA),
-                // INVERTRGN and PAINTRGN (bounds, size, RGNDATA).
-                71 | 72 => {
-                    let Some(brush) = self.brush_object(u32_at(r, 28)) else { continue };
-                    let rgn = if kind == 71 { rgn_at(r, 32) } else { frame_of(&rgn_at(r, 40), i32_at(r, 32) as f32, i32_at(r, 36) as f32) };
+                // Regions (logical units): FILLRGN, FRAMERGN, INVERTRGN,
+                // PAINTRGN.
+                R::Region { kind: kind @ (FILLRGN | FRAMERGN), brush, stroke, rgn, .. } => {
+                    let Some(brush) = self.brush_object(brush) else { continue };
+                    let rgn = if kind == FILLRGN { rgn_of(&rgn) } else { frame_of(&rgn_of(&rgn), stroke.0 as f32, stroke.1 as f32) };
                     self.paint_region(player, canvas, &rgn, &brush, None);
                 }
-                73 => self.paint_region(player, canvas, &rgn_at(r, 28), &Brush::Solid(0xFF00_0000), Some(6)),
-                74 => {
+                R::Region { kind: INVERTRGN, rgn, .. } => self.paint_region(player, canvas, &rgn_of(&rgn), &Brush::Solid(0xFF00_0000), Some(6)),
+                R::Region { kind: PAINTRGN, rgn, .. } => {
                     if let Some(brush) = self.brush() {
-                        self.paint_region(player, canvas, &rgn_at(r, 28), &brush, Some(self.dc.rop2));
+                        self.paint_region(player, canvas, &rgn_of(&rgn), &brush, Some(self.dc.rop2));
                     }
                 }
-                // BITBLT, STRETCHBLT, ALPHABLEND: (bounds, dst x, y, cx,
-                // cy, rop or blend, src x, y, transform, colour, usage,
-                // bitmap offsets[, src cx, cy]).
-                76 | 77 | 114 => {
-                    let dst = RectF::new(i32_at(r, 24) as f32, i32_at(r, 28) as f32, i32_at(r, 32) as f32, i32_at(r, 36) as f32);
-                    let rop = u32_at(r, 40);
-                    let img = if u32_at(r, 88) == 0 { None } else { Gdi::record_dib(r, 84, (kind == 114).then_some(rop)) };
-                    let (sx, sy) = (i32_at(r, 44), i32_at(r, 48));
-                    let (sw, sh) = if kind == 76 { (dst.w, dst.h) } else { (i32_at(r, 100) as f32, i32_at(r, 104) as f32) };
-                    let code = (rop >> 16) as u8;
-                    match img {
-                        // A copy (or a blend): drawn as an image.
-                        Some(img) if kind == 114 || code == 0xCC => self.blit(player, canvas, &img, dst, RectF::new(sx as f32, sy as f32, sw, sh)),
-                        // Anything else, pixel by pixel through the ROP.
-                        img => {
-                            if code == 0xAA || kind == 114 {
-                                continue;
-                            }
-                            let (cols, rows) = if img.is_some() { (sw, sh) } else { (dst.w, dst.h) };
-                            let corners = [(dst.x, dst.y), (dst.right(), dst.y), (dst.x, dst.bottom())];
-                            self.raster_op(player, canvas, corners, cols, rows, |c, row, p, d| Some(gfx::rop3(code, p, img.as_ref().map_or(0, |i| Gdi::source(i, sx + c, sy + row)), d)));
-                        }
-                    }
-                }
-                // MASKBLT: (bounds, dst x, y, cx, cy, ROP4, src x, y,
-                // transform, colour, usage, bitmap offsets, mask x, y,
-                // usage, mask offsets): the ROP4's foreground operation
-                // where the mask is 1, its background one where it is 0.
-                78 => {
-                    let dst = RectF::new(i32_at(r, 24) as f32, i32_at(r, 28) as f32, i32_at(r, 32) as f32, i32_at(r, 36) as f32);
-                    let rop4 = u32_at(r, 40);
-                    let (fore, back) = ((rop4 >> 16) as u8, (rop4 >> 24) as u8);
-                    let img = if u32_at(r, 88) == 0 { None } else { Gdi::record_dib(r, 84, None) };
-                    let mask = Gdi::record_mask(r, 112);
-                    let (sx, sy, mx, my) = (i32_at(r, 44), i32_at(r, 48), i32_at(r, 100), i32_at(r, 104));
-                    let corners = [(dst.x, dst.y), (dst.right(), dst.y), (dst.x, dst.bottom())];
-                    self.raster_op(player, canvas, corners, dst.w, dst.h, |c, row, p, d| {
-                        let code = if mask.as_ref().is_none_or(|m| m.get(mx + c, my + row)) { fore } else { back };
-                        let s = img.as_ref().map_or(0, |i| Gdi::source(i, sx + c, sy + row));
-                        (code != 0xAA).then(|| gfx::rop3(code, p, s, d))
-                    });
-                }
-                // PLGBLT: (bounds, three corners, src x, y, cx, cy,
-                // transform, colour, usage, bitmap offsets, mask x, y,
-                // usage, mask offsets): the source onto a parallelogram,
-                // where the mask (if any) is 1.
-                79 => {
-                    let Some(img) = (u32_at(r, 100) != 0).then(|| Gdi::record_dib(r, 96, None)).flatten() else { continue };
-                    let corners = points32(24, 3);
-                    let (sx, sy, sw, sh) = (i32_at(r, 48), i32_at(r, 52), i32_at(r, 56) as f32, i32_at(r, 60) as f32);
-                    let mask = Gdi::record_mask(r, 124);
-                    let (mx, my) = (i32_at(r, 112), i32_at(r, 116));
-                    self.raster_op(player, canvas, [corners[0], corners[1], corners[2]], sw, sh, |c, row, _, _| {
-                        mask.as_ref().is_none_or(|m| m.get(mx + c, my + row)).then(|| Gdi::source(&img, sx + c, sy + row))
-                    });
-                }
-                // TRANSPARENTBLT: as STRETCHBLT, with the colour left out
-                // where the ROP is.
-                116 => {
-                    let Some(img) = (u32_at(r, 88) != 0).then(|| Gdi::record_dib(r, 84, None)).flatten() else { continue };
-                    let dst = RectF::new(i32_at(r, 24) as f32, i32_at(r, 28) as f32, i32_at(r, 32) as f32, i32_at(r, 36) as f32);
-                    let key = colorref(u32_at(r, 40)) & 0xFF_FFFF;
-                    let (sx, sy, sw, sh) = (i32_at(r, 44), i32_at(r, 48), i32_at(r, 100) as f32, i32_at(r, 104) as f32);
-                    let corners = [(dst.x, dst.y), (dst.right(), dst.y), (dst.x, dst.bottom())];
-                    self.raster_op(player, canvas, corners, sw, sh, |c, row, _, _| Some(Gdi::source(&img, sx + c, sy + row)).filter(|&s| s != key));
-                }
-                // STRETCHDIBITS, SETDIBITSTODEVICE: (bounds, dst x, y, src
-                // x, y, cx, cy, bitmap offsets, usage, ...): source rows
-                // counted from the bottom of a bottom-up DIB.
-                80 | 81 => {
-                    let Some(img) = Gdi::record_dib(r, 48, None) else { continue };
-                    let (sx, sy, sw, sh) = (i32_at(r, 32) as f32, i32_at(r, 36) as f32, i32_at(r, 40) as f32, i32_at(r, 44) as f32);
-                    let bottom_up = i32_at(r, u32_at(r, 48) as usize + 8) > 0;
+                R::Blt(b) => self.play_blt(player, canvas, &b),
+                // STRETCHDIBITS, SETDIBITSTODEVICE: source rows counted
+                // from the bottom of a bottom-up DIB.
+                R::DiBits(d) => {
+                    let Some(img) = Gdi::record_dib(d.dib.as_ref(), None) else { continue };
+                    let (sx, sy, sw, sh) = (d.src.0 as f32, d.src.1 as f32, d.src_size.0 as f32, d.src_size.1 as f32);
+                    let bottom_up = d.dib.as_ref().is_some_and(|dib| dib.height() > 0);
                     let sy = if bottom_up { img.height as f32 - sy - sh } else { sy };
-                    let (dw, dh) = if kind == 81 { (i32_at(r, 72) as f32, i32_at(r, 76) as f32) } else { (sw, sh) };
-                    self.blit(player, canvas, &img, RectF::new(i32_at(r, 24) as f32, i32_at(r, 28) as f32, dw, dh), RectF::new(sx, sy, sw, sh));
+                    let (dw, dh) = (d.dst_size.0 as f32, d.dst_size.1 as f32);
+                    self.blit(player, canvas, &img, RectF::new(d.dst.0 as f32, d.dst.1 as f32, dw, dh), RectF::new(sx, sy, sw, sh));
                 }
-                35 => self.dc.world = matrix_at(r, 8),
-                36 => {
-                    let m = matrix_at(r, 8);
-                    self.dc.world = match u32_at(r, 32) {
+                R::Transform { kind: SETWORLDTRANSFORM, xform, .. } => self.dc.world = Matrix(xform),
+                R::Transform { xform, mode, .. } => {
+                    let m = Matrix(xform);
+                    self.dc.world = match mode {
                         1 => IDENTITY,
                         2 => m.then(&self.dc.world),
                         3 => self.dc.world.then(&m),
                         _ => m,
                     };
                 }
-                37 => {
-                    let h = u32_at(r, 8);
-                    let obj = if h & 0x8000_0000 != 0 { Some(stock(h & 0x7FFF_FFFF)) } else { self.objects.get(h as usize).cloned().flatten() };
+                R::Value { kind: SELECTOBJECT, value: h } => {
+                    let obj = if h & emf::STOCK != 0 { Some(stock(h & !emf::STOCK)) } else { self.objects.get(h as usize).cloned().flatten() };
                     match obj {
                         Some(GdiObj::Pen(p)) => self.dc.pen = p,
                         Some(GdiObj::Brush(b)) => self.dc.brush = b,
@@ -2130,66 +2021,54 @@ impl Gdi {
                         None => {}
                     }
                 }
-                38 => {
-                    let h = u32_at(r, 8) as usize;
-                    let pen = GdiPen::of(gdi_pen(i32_at(r, 16) as f32, u32_at(r, 24), u32_at(r, 12)));
-                    if let Some(slot) = self.objects.get_mut(h) {
+                R::CreatePen { handle, style, width, color } => {
+                    let pen = GdiPen::of(gdi_pen(width.0 as f32, color, style));
+                    if let Some(slot) = self.objects.get_mut(handle as usize) {
                         *slot = Some(GdiObj::Pen(pen));
                     }
                 }
-                39 => {
-                    let h = u32_at(r, 8) as usize;
-                    let (style, color, hatch) = (u32_at(r, 12), u32_at(r, 16), u32_at(r, 20));
+                R::CreateBrush { handle, style, color, hatch } => {
                     let brush = match style {
                         0 => Some(GdiBrush::Plain(Brush::Solid(colorref(color)))),
                         2 => Some(GdiBrush::Hatch { style: hatch.min(5), fore: colorref(color) }),
                         _ => None,
                     };
-                    if let Some(slot) = self.objects.get_mut(h) {
+                    if let Some(slot) = self.objects.get_mut(handle as usize) {
                         *slot = Some(GdiObj::Brush(brush));
                     }
                 }
-                40 => {
-                    if let Some(slot) = self.objects.get_mut(u32_at(r, 8) as usize) {
+                R::Value { kind: DELETEOBJECT, value } => {
+                    if let Some(slot) = self.objects.get_mut(value as usize) {
                         *slot = None;
                     }
                 }
-                // CREATEMONOBRUSH, CREATEDIBPATTERNBRUSHPT: (handle, usage,
-                // bitmap offsets).
-                93 | 94 => {
-                    let h = u32_at(r, 8) as usize;
-                    let (bmi, bits) = (u32_at(r, 16) as usize, u32_at(r, 24) as usize);
-                    let brush = match (kind, mono_at(r, bmi, bits)) {
-                        (93, Some(m)) => Some(GdiBrush::Mono(m)),
-                        _ => dib_at(r, bmi, u32_at(r, 20) as usize, bits, u32_at(r, 28) as usize).map(|mut img| {
+                R::PatternBrush { kind, handle, dib, .. } => {
+                    let brush = match (kind, mono_of(&dib)) {
+                        (CREATEMONOBRUSH, Some(m)) => Some(GdiBrush::Mono(m)),
+                        _ => dib_image(&dib).map(|mut img| {
                             img.make_opaque();
                             GdiBrush::Pattern(img)
                         }),
                     };
-                    if let Some(slot) = self.objects.get_mut(h) {
+                    if let Some(slot) = self.objects.get_mut(handle as usize) {
                         *slot = Some(GdiObj::Brush(brush));
                     }
                 }
-                // EXTCREATEPEN: (handle, bitmap offsets, LOGPENEX: style,
-                // width, brush style, colour, hatch, style entries).
-                95 => {
-                    let h = u32_at(r, 8) as usize;
-                    let (style, width, brush_style, color, hatch) = (u32_at(r, 28), u32_at(r, 32) as f32, u32_at(r, 36), u32_at(r, 40), u32_at(r, 44));
+                R::ExtCreatePen { handle, style, width, brush_style, color, hatch, entries, dib } => {
+                    let width = width as f32;
                     let mut pen = if brush_style == 1 { None } else { gdi_pen(width, color, style) };
                     if let Some(p) = &mut pen {
                         // PS_USERSTYLE: dashes and gaps in logical units.
-                        let entries = (u32_at(r, 48) as usize).min(16);
-                        if style & 0xF == 7 && entries > 0 {
+                        if style & 0xF == 7 && !entries.is_empty() {
                             p.stroke.dash_style = geom::DASH_CUSTOM;
-                            p.stroke.dashes = (0..entries).map(|i| u32_at(r, 52 + 4 * i).max(1) as f32 / width.max(1.0)).collect();
+                            p.stroke.dashes = entries.iter().take(16).map(|&e| e.max(1) as f32 / width.max(1.0)).collect();
                         }
                     }
-                    let (bmi, bits) = (u32_at(r, 12) as usize, u32_at(r, 20) as usize);
-                    let brush = match brush_style {
-                        2 => GdiBrush::Hatch { style: hatch.min(5), fore: colorref(color) },
-                        3 | 5 | 6 if u32_at(r, 16) != 0 => match mono_at(r, bmi, bits).filter(|_| brush_style == 3) {
+                    let brush = match (brush_style, &dib) {
+                        (2, _) => GdiBrush::Hatch { style: hatch.min(5), fore: colorref(color) },
+                        (3 | 5 | 6, Some(dib)) => match mono_of(dib).filter(|_| brush_style == 3) {
                             Some(m) => GdiBrush::Mono(m),
-                            None => match dib_at(r, bmi, u32_at(r, 16) as usize, bits, u32_at(r, 24) as usize) {
+                            None => match dib_image(dib) {
                                 Some(mut img) => {
                                     img.make_opaque();
                                     GdiBrush::Pattern(img)
@@ -2199,14 +2078,14 @@ impl Gdi {
                         },
                         _ => GdiBrush::Plain(Brush::Solid(colorref(color))),
                     };
-                    if let Some(slot) = self.objects.get_mut(h) {
+                    if let Some(slot) = self.objects.get_mut(handle as usize) {
                         *slot = Some(GdiObj::Pen(pen.map(|pen| GdiPen { pen, brush })));
                     }
                 }
-                42 | 43 => {
-                    let (fill_rect, outline_rect) = rect();
+                R::Rect { kind: kind @ (ELLIPSE | RECTANGLE), rect } => {
+                    let (fill_rect, outline_rect) = boxes(rect);
                     let (mut fill, mut outline) = (Path::new(false), Path::new(false));
-                    if kind == 43 {
+                    if kind == RECTANGLE {
                         fill.add_rectangle(fill_rect);
                         outline.add_rectangle(outline_rect);
                     } else {
@@ -2215,22 +2094,19 @@ impl Gdi {
                     }
                     self.shape(player, canvas, fill, outline);
                 }
-                // ROUNDRECT: (box, corner ellipse width, height).
-                44 => {
-                    let (fill_rect, outline_rect) = rect();
-                    let (ew, eh) = (i32_at(r, 24) as f32, i32_at(r, 28) as f32);
+                R::RoundRect { rect, corner } => {
+                    let (fill_rect, outline_rect) = boxes(rect);
+                    let (ew, eh) = (corner.0 as f32, corner.1 as f32);
                     self.shape(player, canvas, round_rect(fill_rect, ew, eh), round_rect(outline_rect, ew - 1.0, eh - 1.0));
                 }
-                // ARC, CHORD, PIE, ARCTO: (box, start, end).
-                45..=47 | 55 => {
-                    let (fill_rect, outline_rect) = rect();
-                    let (start, end) = ((i32_at(r, 24) as f32, i32_at(r, 28) as f32), (i32_at(r, 32) as f32, i32_at(r, 36) as f32));
-                    let (a, sweep) = self.arc_angles(outline_rect, start, end);
+                R::Arc { kind, rect, start, end } => {
+                    let (fill_rect, outline_rect) = boxes(rect);
+                    let (a, sweep) = self.arc_angles(outline_rect, pt(start), pt(end));
                     let mut outline = Path::new(false);
                     match kind {
-                        46 | 47 => {
+                        CHORD | PIE => {
                             let mut fill = Path::new(false);
-                            if kind == 47 {
+                            if kind == PIE {
                                 fill.add_pie(fill_rect, a, sweep);
                                 outline.add_pie(outline_rect, a, sweep);
                             } else {
@@ -2242,7 +2118,7 @@ impl Gdi {
                             }
                             self.shape(player, canvas, fill, outline);
                         }
-                        55 => {
+                        ARCTO => {
                             outline.add_lines(&[self.dc.position]);
                             outline.add_arc(outline_rect, a, sweep);
                             self.dc.position = Gdi::end_of(&outline, self.dc.position);
@@ -2254,24 +2130,21 @@ impl Gdi {
                         }
                     }
                 }
-                // ANGLEARC: (centre, radius, start angle, sweep): a line
-                // from the current position, then the arc.
-                41 => {
-                    let (cx, cy, radius) = (i32_at(r, 8) as f32, i32_at(r, 12) as f32, u32_at(r, 16) as f32);
-                    let (a, sweep) = self.device_angles(f32_at(r, 20), f32_at(r, 24));
+                // ANGLEARC: a line from the current position, then the arc.
+                R::AngleArc { center, radius, start, sweep } => {
+                    let (cx, cy, radius) = (center.0 as f32, center.1 as f32, radius as f32);
+                    let (a, sweep) = self.device_angles(start, sweep);
                     let mut path = Path::new(false);
                     path.add_lines(&[self.dc.position]);
                     path.add_arc(RectF::new(cx - radius, cy - radius, 2.0 * radius, 2.0 * radius), a, sweep.clamp(-360.0, 360.0));
                     self.dc.position = Gdi::end_of(&path, self.dc.position);
                     self.line(player, canvas, path);
                 }
-                // POLYDRAW, POLYDRAW16: (bounds, count, points, types):
-                // moves, lines and Béziers from the current position,
-                // figures closed where a type says.
-                56 | 92 => {
-                    let n = (u32_at(r, 24) as usize).min(1 << 16);
-                    let (pts, types_at) = if kind == 56 { (points32(28, n), 28 + 8 * n) } else { (points16(28, n), 28 + 4 * n) };
-                    let Some(types) = r.get(types_at..types_at + n) else { continue };
+                // POLYDRAW: moves, lines and Béziers from the current
+                // position, figures closed where a type says.
+                R::PolyDraw { points, types, .. } => {
+                    let pts = pts(&points);
+                    let n = pts.len().min(types.len());
                     let mut path = Path::new(false);
                     // A figure starts at the point lines and curves go on
                     // from: a move only moves.
@@ -2302,88 +2175,83 @@ impl Gdi {
                     self.dc.position = at;
                     self.line(player, canvas, path);
                 }
-                54 => {
-                    let to = (i32_at(r, 8) as f32, i32_at(r, 12) as f32);
+                R::Point { kind: LINETO, point } => {
+                    let to = pt(point);
                     let mut path = Path::new(false);
                     path.add_lines(&[self.dc.position, to]);
                     self.dc.position = to;
                     self.line(player, canvas, path);
                 }
-                2..=6 | 85..=89 => {
-                    let n = u32_at(r, 24) as usize;
-                    let pts = if kind <= 6 { points32(28, n) } else { points16(28, n) };
-                    if pts.is_empty() {
-                        continue;
-                    }
+                R::Poly { kind, points, .. } => {
+                    let pts = pts(&points);
+                    let Some(&last) = pts.last() else { continue };
                     let mut path = Path::new(false);
-                    match kind {
-                        3 | 86 => {
+                    match emf::wide_kind(kind) {
+                        POLYGON => {
                             path.add_polygon(&pts);
                             self.shape(player, canvas, path.clone(), path);
                         }
-                        2 | 85 => {
+                        POLYBEZIER => {
                             path.add_beziers(&pts);
                             self.line(player, canvas, path);
                         }
-                        4 | 87 => {
+                        POLYLINE => {
                             path.add_lines(&pts);
                             self.line(player, canvas, path);
                         }
-                        5 | 88 => {
+                        POLYBEZIERTO => {
                             let mut all = vec![self.dc.position];
                             all.extend(&pts);
                             path.add_beziers(&all);
-                            self.dc.position = *pts.last().unwrap();
+                            self.dc.position = last;
                             self.line(player, canvas, path);
                         }
                         _ => {
                             let mut all = vec![self.dc.position];
                             all.extend(&pts);
                             path.add_lines(&all);
-                            self.dc.position = *pts.last().unwrap();
+                            self.dc.position = last;
                             self.line(player, canvas, path);
                         }
                     }
                 }
-                // PolyPolyline, PolyPolygon (32- and 16-bit points).
-                7 | 8 | 90 | 91 => {
-                    let polys = u32_at(r, 24) as usize;
-                    let counts: Vec<usize> = (0..polys.min(4096)).map(|i| u32_at(r, 32 + 4 * i) as usize).collect();
-                    let mut at = 32 + 4 * counts.len();
+                // PolyPolyline, PolyPolygon.
+                R::PolyPoly { kind, counts, points, .. } => {
+                    let polygon = emf::wide_kind(kind) == POLYPOLYGON;
+                    let all = pts(&points);
+                    let mut at = 0;
                     let mut path = Path::new(false);
-                    let wide = kind < 90;
-                    for n in counts {
-                        let pts = if wide { points32(at, n) } else { points16(at, n) };
-                        at += if wide { 8 * n } else { 4 * n };
-                        if kind == 91 || kind == 8 {
-                            path.add_polygon(&pts);
+                    for &n in counts.iter().take(4096) {
+                        let Some(poly) = all.get(at..at + n as usize) else { break };
+                        at += n as usize;
+                        if polygon {
+                            path.add_polygon(poly);
                         } else {
                             path.new_figure = true;
-                            path.add_lines(&pts);
+                            path.add_lines(poly);
                         }
                     }
-                    if kind == 91 || kind == 8 {
+                    if polygon {
                         self.shape(player, canvas, path.clone(), path);
                     } else {
                         self.line(player, canvas, path);
                     }
                 }
-                59 => {
+                R::Empty { kind: BEGINPATH } => {
                     let mut p = Path::new(self.dc.winding);
                     p.new_figure = true;
                     self.path = Some(p);
                 }
-                60 => {}
-                61 => {
+                R::Empty { kind: CLOSEFIGURE } => {
                     if let Some(p) = &mut self.path {
                         p.close_figure();
                     }
                 }
-                62..=64 => {
+                R::Rect { kind: kind @ (FILLPATH | STROKEANDFILLPATH | STROKEPATH), .. } => {
                     let Some(path) = self.path.take() else { continue };
                     let (brush, pen, winding) = (self.brush(), self.pen(), self.dc.winding);
                     self.mixed(player, canvas, |r, canvas| {
-                        if kind != 64 {
+                        if kind != STROKEPATH {
                             if let Some(b) = &brush {
                                 let mut fill = path.clone();
                                 fill.close_all();
@@ -2391,7 +2259,7 @@ impl Gdi {
                                 r.fill_path(canvas, &fill, b, r.smooth, None);
                             }
                         }
-                        if kind != 62 {
+                        if kind != FILLPATH {
                             if let Some(p) = &pen {
                                 r.draw_path(canvas, &path, p);
                             }
@@ -2399,6 +2267,62 @@ impl Gdi {
                     });
                 }
                 _ => {}
+            }
+        }
+    }
+
+    /// BITBLT, STRETCHBLT, ALPHABLEND, MASKBLT, PLGBLT, TRANSPARENTBLT.
+    fn play_blt(&mut self, player: &mut Player, canvas: &mut dyn Canvas, b: &emf::Blt) {
+        use emf::emr::*;
+        let dst = RectF::new(b.dst[0] as f32, b.dst[1] as f32, b.dst[2] as f32, b.dst[3] as f32);
+        let corners = [(dst.x, dst.y), (dst.right(), dst.y), (dst.x, dst.bottom())];
+        let (sx, sy) = b.src;
+        let (sw, sh) = (b.src_size.0 as f32, b.src_size.1 as f32);
+        match b.kind {
+            BITBLT | STRETCHBLT | ALPHABLEND => {
+                let img = Gdi::record_dib(b.dib.as_ref(), (b.kind == ALPHABLEND).then_some(b.rop));
+                let code = (b.rop >> 16) as u8;
+                match img {
+                    // A copy (or a blend): drawn as an image.
+                    Some(img) if b.kind == ALPHABLEND || code == 0xCC => self.blit(player, canvas, &img, dst, RectF::new(sx as f32, sy as f32, sw, sh)),
+                    // Anything else, pixel by pixel through the ROP.
+                    img => {
+                        if code == 0xAA || b.kind == ALPHABLEND {
+                            return;
+                        }
+                        let (cols, rows) = if img.is_some() { (sw, sh) } else { (dst.w, dst.h) };
+                        self.raster_op(player, canvas, corners, cols, rows, |c, row, p, d| Some(gfx::rop3(code, p, img.as_ref().map_or(0, |i| Gdi::source(i, sx + c, sy + row)), d)));
+                    }
+                }
+            }
+            // MASKBLT: the ROP4's foreground operation where the mask is
+            // 1, its background one where it is 0.
+            MASKBLT => {
+                let (fore, back) = ((b.rop >> 16) as u8, (b.rop >> 24) as u8);
+                let img = Gdi::record_dib(b.dib.as_ref(), None);
+                let mask = Gdi::record_mask(b);
+                let (mx, my) = b.mask.as_ref().map_or((0, 0), |m| m.0);
+                self.raster_op(player, canvas, corners, dst.w, dst.h, |c, row, p, d| {
+                    let code = if mask.as_ref().is_none_or(|m| m.get(mx + c, my + row)) { fore } else { back };
+                    let s = img.as_ref().map_or(0, |i| Gdi::source(i, sx + c, sy + row));
+                    (code != 0xAA).then(|| gfx::rop3(code, p, s, d))
+                });
+            }
+            // PLGBLT: the source onto a parallelogram, where the mask (if
+            // any) is 1.
+            PLGBLT => {
+                let Some(img) = Gdi::record_dib(b.dib.as_ref(), None) else { return };
+                let corners = b.plg.map(|(x, y)| (x as f32, y as f32));
+                let mask = Gdi::record_mask(b);
+                let (mx, my) = b.mask.as_ref().map_or((0, 0), |m| m.0);
+                self.raster_op(player, canvas, corners, sw, sh, |c, row, _, _| mask.as_ref().is_none_or(|m| m.get(mx + c, my + row)).then(|| Gdi::source(&img, sx + c, sy + row)));
+            }
+            // TRANSPARENTBLT: as STRETCHBLT, with the colour left out
+            // where the ROP is.
+            _ => {
+                let Some(img) = Gdi::record_dib(b.dib.as_ref(), None) else { return };
+                let key = colorref(b.rop) & 0xFF_FFFF;
+                self.raster_op(player, canvas, corners, sw, sh, |c, row, _, _| Some(Gdi::source(&img, sx + c, sy + row)).filter(|&s| s != key));
             }
         }
     }
@@ -2567,12 +2491,12 @@ impl Recording {
         let Some(rc) = within else { return self.fill(g, path, brush) };
         if self.kind == TYPE_EMF {
             self.gdi_prepare(g);
-            self.gdi_record(33, &[]);
+            self.gdi_put(emf::Record::Empty { kind: emf::emr::SAVEDC });
             let mut r = Region::Rect(rc);
             r.transform(&g.device());
             self.gdi_clip_region(&r, 1);
             self.fill(g, path, brush);
-            self.gdi_record(34, &(-1i32).to_le_bytes());
+            self.gdi_value(emf::emr::RESTOREDC, -1i32 as u32);
             return;
         }
         self.prepare(g);
@@ -2600,24 +2524,19 @@ impl Recording {
 
     // ── EMF-only: GDI records ──
 
-    fn gdi_record(&mut self, kind: u32, data: &[u8]) {
-        let mut r = kind.to_le_bytes().to_vec();
-        r.extend_from_slice(&((8 + data.len()) as u32).to_le_bytes());
-        r.extend_from_slice(data);
-        while r.len() % 4 != 0 {
-            r.push(0);
-        }
-        let size = r.len() as u32;
-        r[4..8].copy_from_slice(&size.to_le_bytes());
-        self.gdi.push(r);
+    fn gdi_put(&mut self, rec: emf::Record) {
+        self.gdi.push(rec.bytes());
+    }
+
+    fn gdi_value(&mut self, kind: u32, value: u32) {
+        self.gdi_put(emf::Record::Value { kind, value });
     }
 
     /// The world transform the GDI records are under: a sixteenth of a
     /// pixel a unit, so whole-number coordinates keep fractions of
     /// pixels.
     fn gdi_world(&mut self) {
-        let data: Vec<u8> = [1.0 / GDI_SCALE, 0.0, 0.0, 1.0 / GDI_SCALE, 0.0, 0.0].iter().flat_map(|v: &f32| v.to_le_bytes()).collect();
-        self.gdi_record(35, &data);
+        self.gdi_put(emf::Record::Transform { kind: emf::emr::SETWORLDTRANSFORM, xform: [1.0 / GDI_SCALE, 0.0, 0.0, 1.0 / GDI_SCALE, 0.0, 0.0], mode: 0 });
     }
 
     /// The transform, the null pen and HALFTONE stretching (pictures
@@ -2625,8 +2544,8 @@ impl Recording {
     fn gdi_start(&mut self) {
         if self.gdi.is_empty() {
             self.gdi_world();
-            self.gdi_record(37, &0x8000_0008u32.to_le_bytes());
-            self.gdi_record(21, &4u32.to_le_bytes());
+            self.gdi_value(emf::emr::SELECTOBJECT, emf::STOCK | 8);
+            self.gdi_value(emf::emr::SETSTRETCHBLTMODE, 4);
         }
     }
 
@@ -2644,22 +2563,12 @@ impl Recording {
     /// combined by `mode` (RGN_AND 1, RGN_COPY 5); none resets the clip.
     fn gdi_clip_region(&mut self, region: &Region, mode: u32) {
         if region.is_infinite() {
-            self.gdi_record(75, &[0, 0, 0, 0, 5, 0, 0, 0]);
-            return;
+            return self.gdi_put(emf::Record::ClipRgn { mode: 5, rgn: None });
         }
         let rects = region.scans(&IDENTITY);
         let b = rects.iter().fold(None, |acc: Option<(i32, i32, i32, i32)>, r| Some(acc.map_or(*r, |a| (a.0.min(r.0), a.1.min(r.1), a.2.max(r.2), a.3.max(r.3))))).unwrap_or_default();
-        let mut data = Vec::new();
-        let size = 32 + 16 * rects.len() as u32;
-        for v in [size, mode, 32, 1, rects.len() as u32, 16 * rects.len() as u32] {
-            data.extend_from_slice(&v.to_le_bytes());
-        }
-        for (l, t, r, bt) in core::iter::once(b).chain(rects) {
-            for v in [l, t, r, bt] {
-                data.extend_from_slice(&v.to_le_bytes());
-            }
-        }
-        self.gdi_record(75, &data);
+        let rgn = emf::RgnData { bounds: [b.0, b.1, b.2, b.3], rects: rects.iter().map(|r| [r.0, r.1, r.2, r.3]).collect() };
+        self.gdi_put(emf::Record::ClipRgn { mode, rgn: Some(rgn) });
     }
 
     /// Fill polygons (device pixels) through a brush: an opaque colour as
@@ -2695,6 +2604,7 @@ impl Recording {
     /// An opaque colour's fill: brush, PolyPolygon (in sixteenths), and
     /// the brush deleted.
     fn gdi_solid(&mut self, polys: Vec<Vec<Pt>>, winding: bool, color: u32) {
+        use emf::emr::*;
         let polys: Vec<Vec<Pt>> = polys.into_iter().filter(|p| p.len() >= 3).collect();
         if polys.is_empty() {
             return;
@@ -2702,32 +2612,19 @@ impl Recording {
         let bounds = RectF::bounding(polys.iter().flatten().copied());
         self.grow(bounds);
         if self.gdi_winding != Some(winding) {
-            self.gdi_record(19, &(if winding { 2u32 } else { 1 }).to_le_bytes());
+            self.gdi_value(SETPOLYFILLMODE, if winding { 2 } else { 1 });
             self.gdi_winding = Some(winding);
         }
         let colorref = (color >> 16 & 0xFF) | (color & 0xFF00) | (color & 0xFF) << 16;
-        let words = |v: &[u32]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
-        self.gdi_record(39, &words(&[1, 0, colorref, 0]));
-        self.gdi_record(37, &words(&[1]));
-        let mut data = Vec::new();
+        self.gdi_put(emf::Record::CreateBrush { handle: 1, style: 0, color: colorref, hatch: 0 });
+        self.gdi_value(SELECTOBJECT, 1);
         let (l, t, r, b) = region::rect_bounds(bounds);
-        for v in [l, t, r - 1, b - 1] {
-            data.extend_from_slice(&v.to_le_bytes());
-        }
-        let count: usize = polys.iter().map(Vec::len).sum();
-        data.extend_from_slice(&(polys.len() as u32).to_le_bytes());
-        data.extend_from_slice(&(count as u32).to_le_bytes());
-        for p in &polys {
-            data.extend_from_slice(&(p.len() as u32).to_le_bytes());
-        }
-        for &(x, y) in polys.iter().flatten() {
-            data.extend_from_slice(&((x * GDI_SCALE).round() as i32).to_le_bytes());
-            data.extend_from_slice(&((y * GDI_SCALE).round() as i32).to_le_bytes());
-        }
-        self.gdi_record(8, &data);
+        let counts = polys.iter().map(|p| p.len() as u32).collect();
+        let points = polys.iter().flatten().map(|&(x, y)| ((x * GDI_SCALE).round() as i32, (y * GDI_SCALE).round() as i32)).collect();
+        self.gdi_put(emf::Record::PolyPoly { kind: POLYPOLYGON, bounds: [l, t, r - 1, b - 1], counts, points });
         // The white stock brush back in, then ours deleted.
-        self.gdi_record(37, &words(&[0x8000_0000]));
-        self.gdi_record(40, &words(&[1]));
+        self.gdi_value(SELECTOBJECT, emf::STOCK);
+        self.gdi_value(DELETEOBJECT, 1);
     }
 
     /// A bitmap's `src` onto a rectangle of device pixels (x, y, w, h):
@@ -2749,32 +2646,13 @@ impl Recording {
         let s = GDI_SCALE as i32;
         let (dx, dy, dw, dh) = (dst.0 * s, dst.1 * s, dst.2 * s, dst.3 * s);
         let (sx, sy, sw, sh) = (src.x.round() as i32, src.y.round() as i32, src.w.round() as i32, src.h.round() as i32);
-        let mut data = Vec::new();
-        for v in [dst.0, dst.1, dst.0 + dst.2 - 1, dst.1 + dst.3 - 1] {
-            data.extend_from_slice(&v.to_le_bytes());
-        }
-        let put = |data: &mut Vec<u8>, v: i32| data.extend_from_slice(&v.to_le_bytes());
+        let bounds = [dst.0, dst.1, dst.0 + dst.2 - 1, dst.1 + dst.3 - 1];
+        let dib = Some(emf::Dib { bmi, bits });
         if opaque {
-            // (dst x, y, src x, y, cx, cy, offsets, usage, rop, dst cx, cy)
-            for v in [dx, dy, sx, sy, sw, sh, 80, 40, 120, bits.len() as i32, 0, 0x00CC_0020, dw, dh] {
-                put(&mut data, v);
-            }
+            self.gdi_put(emf::Record::DiBits(Box::new(emf::DiBits { kind: emf::emr::STRETCHDIBITS, bounds, dst: (dx, dy), src: (sx, sy), src_size: (sw, sh), usage: 0, rop: 0x00CC_0020, dst_size: (dw, dh), start_scan: 0, scans: 0, dib })));
         } else {
-            // (dst x, y, cx, cy, blend, src x, y, transform, colour,
-            // usage, offsets, src cx, cy)
-            for v in [dx, dy, dw, dh, 0x01FF_0000, sx, sy] {
-                put(&mut data, v);
-            }
-            for v in [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0] {
-                data.extend_from_slice(&v.to_le_bytes());
-            }
-            for v in [0, 0, 108, 40, 148, bits.len() as i32, sw, sh] {
-                put(&mut data, v);
-            }
+            self.gdi_put(emf::Record::Blt(Box::new(emf::Blt { kind: emf::emr::ALPHABLEND, bounds, dst: [dx, dy, dw, dh], rop: 0x01FF_0000, src: (sx, sy), src_size: (sw, sh), xform: emf::IDENTITY, bk_color: 0, usage: 0, dib, mask: None, plg: [(0, 0); 3] })));
         }
-        data.extend(bmi);
-        data.extend(bits);
-        self.gdi_record(if opaque { 81 } else { 114 }, &data);
     }
 
     /// An image onto a parallelogram (device pixels): drawn under a world
@@ -2785,8 +2663,8 @@ impl Recording {
         let (p0, p1, p2) = (dst[0], dst[1], dst[2]);
         let m = [(p1.0 - p0.0) / sw, (p1.1 - p0.1) / sw, (p2.0 - p0.0) / sh, (p2.1 - p0.1) / sh, p0.0, p0.1];
         // Its unit a sixteenth of a source pixel, as everywhere else.
-        let data: Vec<u8> = m.iter().map(|v| v / GDI_SCALE).enumerate().map(|(i, v)| if i >= 4 { v * GDI_SCALE } else { v }).flat_map(|v| v.to_le_bytes()).collect();
-        self.gdi_record(35, &data);
+        let xform: emf::Xform = core::array::from_fn(|i| if i >= 4 { m[i] } else { m[i] / GDI_SCALE });
+        self.gdi_put(emf::Record::Transform { kind: emf::emr::SETWORLDTRANSFORM, xform, mode: 0 });
         let mut opaque = bitmap.clone();
         if bitmap.metafile.is_some() {
             opaque.metafile = None;
@@ -2862,29 +2740,24 @@ impl Recording {
         let (device, micrometres) = ((1920i32, 1080i32), (508_000u32, 285_750u32));
         let to_hmm = |v: f32| (v * 2540.0 / dpi).round() as i32;
         let total: usize = 108 + records_out.iter().map(Vec::len).sum::<usize>();
-        let mut head = Vec::with_capacity(108);
-        for v in [1u32, 108] {
-            head.extend_from_slice(&v.to_le_bytes());
-        }
         let r = |v: f32| v.round() as i32;
-        for v in [r(frame.x), r(frame.y), r(frame.right()) - 1, r(frame.bottom()) - 1, to_hmm(frame.x), to_hmm(frame.y), to_hmm(frame.right()), to_hmm(frame.bottom())] {
-            head.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in [EMF_SIGNATURE, 0x10000, total as u32, records_out.len() as u32 + 1] {
-            head.extend_from_slice(&v.to_le_bytes());
-        }
-        // Handles: the reserved one, and the brush.
-        head.extend_from_slice(&2u16.to_le_bytes());
-        head.extend_from_slice(&0u16.to_le_bytes());
-        for v in [0u32, 0, 0] {
-            head.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in [device.0, device.1, (micrometres.0 / 1000) as i32, (micrometres.1 / 1000) as i32] {
-            head.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in [0u32, 0, 0, micrometres.0, micrometres.1] {
-            head.extend_from_slice(&v.to_le_bytes());
-        }
+        let header = emf::Header {
+            bounds: [r(frame.x), r(frame.y), r(frame.right()) - 1, r(frame.bottom()) - 1],
+            frame: [to_hmm(frame.x), to_hmm(frame.y), to_hmm(frame.right()), to_hmm(frame.bottom())],
+            version: 0x10000,
+            bytes: total as u32,
+            records: records_out.len() as u32 + 1,
+            // Handles: the reserved one, and the brush.
+            handles: 2,
+            description: Vec::new(),
+            palette_entries: 0,
+            device,
+            millimeters: ((micrometres.0 / 1000) as i32, (micrometres.1 / 1000) as i32),
+            pixel_format: (0, 0),
+            opengl: 0,
+            micrometers: micrometres,
+        };
+        let head = header.bytes();
         let mut file = head;
         for rec in records_out {
             file.extend(rec);
@@ -3007,7 +2880,7 @@ mod tests {
         for v in [0i32, 0, 19, 19, 0, 0, 529, 529] {
             file.extend_from_slice(&v.to_le_bytes());
         }
-        for v in [EMF_SIGNATURE, 0x10000, 0, 0] {
+        for v in [emf::SIGNATURE, 0x10000, 0, 0] {
             file.extend_from_slice(&v.to_le_bytes());
         }
         file.extend_from_slice(&[0; 16]);
@@ -3035,7 +2908,7 @@ mod tests {
         for v in [0, 0, w - 1, h - 1, 0, 0, hmm(w), hmm(h)] {
             file.extend_from_slice(&v.to_le_bytes());
         }
-        for v in [EMF_SIGNATURE, 0x10000, 0, 0] {
+        for v in [emf::SIGNATURE, 0x10000, 0, 0] {
             file.extend_from_slice(&v.to_le_bytes());
         }
         file.extend_from_slice(&[0; 16]);

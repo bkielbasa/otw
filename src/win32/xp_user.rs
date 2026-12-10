@@ -28,17 +28,17 @@ pub fn arg_count(name: &str) -> Option<usize> {
         // cdecl: the caller pops; the count bounds the arguments read.
         "wsprintfW" => 8,
         "wvsprintfW" => 3,
-        "ShowCursor" | "GetWindowContextHelpId" | "TrackMouseEvent" | "CloseWindow" | "GetEnhMetaFileW"
-        | "GetMetaFileW" | "DeleteEnhMetaFile" | "SHGetMalloc" | "SHGetDesktopFolder" | "ShellExecuteExW"
+        "ShowCursor" | "GetWindowContextHelpId" | "TrackMouseEvent" | "CloseWindow"
+        | "GetMetaFileW" | "SHGetMalloc" | "SHGetDesktopFolder" | "ShellExecuteExW"
         | "ShellExecuteExA" | "SHFileOperationW" | "SHFileOperationA" | "GetDCBrushColor" => 1,
         "UnregisterHotKey" | "SetWindowContextHelpId" | "GetComboBoxInfo" | "CreateAcceleratorTableW"
         | "CreateAcceleratorTableA" | "CharLowerBuffW" | "CharUpperBuffW" | "GetTextMetricsW" | "ResetDCW"
         | "StartDocW" | "MapVirtualKeyA" | "MapVirtualKeyW" => 2,
         "MapVirtualKeyExW" | "MapVirtualKeyExA" | "GetKeyNameTextW" | "GetKeyNameTextA" | "AttachThreadInput"
-        | "GetMetaFileBitsEx" | "GetEnhMetaFileHeader" | "GetEnhMetaFilePaletteEntries" | "PlayEnhMetaFile"
+        | "GetMetaFileBitsEx"
         | "SetClassLongW" | "SetClassLongA" | "ExtractIconW" | "ExtractIconA" | "IsTextUnicode" | "SHGetStockIconInfo" => 3,
         "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo"
-        | "DrawFrameControl" | "AppendMenuW" | "GetSystemPaletteEntries" | "CreateEnhMetaFileW"
+        | "DrawFrameControl" | "AppendMenuW" | "GetSystemPaletteEntries"
         | "SetWinMetaFileBits" | "GetMenuItemInfoW" | "GetMenuItemInfoA" | "DragQueryFileW" | "DragQueryFileA"
         | "InsertMenuItemA" | "InsertMenuItemW" | "SetMenuItemInfoA" => 4,
         "GetOpenFileNameW" | "GetSaveFileNameW" | "ChooseFontW" | "PrintDlgW" => 1,
@@ -796,10 +796,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let _ = memory.write_bytes(args[1], &w);
             ok(result)
         }
-        // Metafiles are not supported: creating and reading them fails.
-        "CreateEnhMetaFileW" | "GetEnhMetaFileW" | "GetMetaFileW" | "GetMetaFileBitsEx" | "SetWinMetaFileBits"
-        | "GetEnhMetaFileHeader" | "GetEnhMetaFilePaletteEntries" | "PlayEnhMetaFile" => ok(0),
-        "DeleteEnhMetaFile" => ok(1),
+        // Windows metafiles are not supported: creating and reading them fails.
+        "GetMetaFileW" | "GetMetaFileBitsEx" | "SetWinMetaFileBits" => ok(0),
         // ── SHELL32 ──
         "SHGetMalloc" => ok(call(ctx, memory, "OLE32.dll", "CoGetMalloc", &[1, args[0]])),
         "SHGetDesktopFolder" => {
