@@ -709,6 +709,30 @@ impl Desktop {
                 // Not responding: washed out, and its caption says so
                 // (its layer with it, under the lock).
                 let hung = shared.procs.heartbeat.hung(window.thread, now);
+                if otw_vm::win32::gdi::see_through(shared, window.hwnd) {
+                    // A window that shows what is behind it (Firefox's
+                    // popups: their corners and shadow, #288) is blended
+                    // over the frame, so what is behind it goes in first:
+                    // the layers so far, and the background where no
+                    // window is yet. (Rare and small: a popup; the
+                    // layers of the windows below are drawn with this
+                    // program's lock held.)
+                    for (layer, x, y, after) in layers.drain(..) {
+                        layer.draw_on(frame, x, y, &Region { rects: drawn[after..].to_vec() });
+                    }
+                    let behind = Region { rects: place.clone() }.subtract(&Region { rects: drawn.iter().chain(&ghosted).copied().collect() });
+                    for rect in behind.rects {
+                        let rect = rect.intersect(&frame.bounds());
+                        if rect.is_empty() {
+                            continue;
+                        }
+                        for y in rect.top..rect.bottom {
+                            let row = (y * frame.width) as usize;
+                            frame.pixels[row + rect.left as usize..row + rect.right as usize]
+                                .copy_from_slice(&background.pixels[row + rect.left as usize..row + rect.right as usize]);
+                        }
+                    }
+                }
                 let layer = otw_vm::win32::gdi::compose_window(shared, window.hwnd, frame, window.x, window.y, !hung);
                 drawn.extend(place);
                 if let Some(layer) = layer {

@@ -2865,19 +2865,20 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32) -> u64 {
         let Some(texture) = shared.d3d11.resources.get(&id).and_then(Resource::texture) else { return E_FAIL };
         pipeline::picture(texture)
     };
-    show(ctx, memory, chain.hwnd, chain.width as i32, chain.height as i32, &picture);
+    show(ctx, memory, chain.hwnd, chain.width as i32, chain.height as i32, &picture, false);
     if let Some((Object::SwapChain(chain), _)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&this) {
         chain.presents += 1;
     }
     S_OK
 }
 
-/// Draw a picture (0RGB) into `hwnd`'s client area: through a DC on it,
-/// or, for a window that shows in another process's (or is one), as a
-/// frame for that process (`embed`, #206).
-fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, width: i32, height: i32, picture: &[u32]) {
+/// Draw a picture (0RGB; with `alpha`, premultiplied 0xAARRGGBB: a
+/// DirectComposition target's, #288) into `hwnd`'s client area: through
+/// a DC on it, or, for a window that shows in another process's (or is
+/// one), as a frame for that process (`embed`, #206).
+fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, width: i32, height: i32, picture: &[u32], alpha: bool) {
     if let Some((pid, target, x, y)) = crate::win32::embed::route(ctx, hwnd) {
-        let frame = crate::win32::embed::Frame { target, source: hwnd, x, y, width, height, pixels: picture.to_vec() };
+        let frame = crate::win32::embed::Frame { target, source: hwnd, x, y, width, height, pixels: picture.to_vec(), alpha };
         crate::win32::embed::post(pid, frame);
         return;
     }
@@ -2886,7 +2887,7 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, width: i32, h
     };
     let hdc = user(memory, "GetDC", &[hwnd]);
     if hdc != 0 {
-        crate::win32::gdi::draw_frame(ctx, memory, hdc, width, height, picture);
+        crate::win32::gdi::draw_frame_alpha(ctx, memory, hdc, width, height, picture, alpha);
         user(memory, "ReleaseDC", &[hwnd, hdc]);
     }
 }

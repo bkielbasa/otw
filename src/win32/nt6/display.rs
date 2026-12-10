@@ -319,8 +319,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "GdiFlush" => 1,
         // ── DWMAPI ──
         // (window, MARGINS): the DWM composes 64-bit programs' windows
-        // (DwmIsCompositionEnabled); OTW draws no glass, so the frame
-        // extends into a client area the program paints itself.
+        // (DwmIsCompositionEnabled). Negative margins make the client
+        // area a sheet of glass: composed with its pixels' alpha, so
+        // what GDI paints black there shows what is behind (Firefox's
+        // popups, #288). Margins of their own size draw no glass on OTW:
+        // the frame extends into a client area the program paints.
         "DwmExtendFrameIntoClientArea" => {
             if !ctx.shared.borrow().x64 {
                 return Some(DWM_E_COMPOSITIONDISABLED);
@@ -330,6 +333,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             if !is_window(ctx, memory, p(0)) {
                 return Some(E_INVALID_WINDOW);
+            }
+            let margins: Vec<i32> = (0..4).map(|i| memory.read_u32(p(1) + 4 * i).unwrap_or(0) as i32).collect();
+            if std::env::var_os("OTW_TRACE_EMBED").is_some() {
+                let w = ctx.shared.borrow().gui.window(p(0)).map(|w| (w.class.clone(), w.style, w.ex_style, w.width, w.height));
+                eprintln!("[layered] DwmExtendFrameIntoClientArea {:#x} margins {margins:?} window {w:x?}", p(0));
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let shared = &mut *shared;
+            if let Some(window) = shared.gui.window_mut(p(0)) {
+                let glass = margins.iter().any(|&m| m < 0);
+                if window.glass != glass {
+                    window.glass = glass;
+                    crate::win32::user::sync_surface_alpha(shared, p(0));
+                    shared.gui.mark_dirty();
+                }
             }
             S_OK
         }

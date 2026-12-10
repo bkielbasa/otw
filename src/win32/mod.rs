@@ -78,6 +78,7 @@ pub mod emf;
 pub mod emfdc;
 pub mod ttfont;
 pub mod gfx;
+pub mod see_through;
 pub mod gradient;
 pub mod icon;
 pub mod jpeg;
@@ -534,6 +535,12 @@ pub struct GuestWindow {
     /// top-left corner (not the client area's): outside it the window
     /// neither shows nor takes the mouse. None: the whole rectangle.
     pub region: Option<crate::win32::gfx::Region>,
+    /// What SetLayeredWindowAttributes or UpdateLayeredWindow last asked:
+    /// in effect while the window is WS_EX_LAYERED (#288).
+    pub layering: Option<see_through::Layering>,
+    /// DwmExtendFrameIntoClientArea with negative margins: its client
+    /// area is a sheet of glass, composed with its pixels' alpha (#288).
+    pub glass: bool,
 }
 
 /// State kept by the built-in control classes.

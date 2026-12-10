@@ -1,0 +1,419 @@
+//! Windows that show what is behind them (#288).
+//!
+//! On Windows the DWM composes every top-level window over the ones behind
+//! it, and a window can ask to be partly see-through in three ways:
+//!
+//! - `WS_EX_LAYERED` with `SetLayeredWindowAttributes`: the whole window at
+//!   one alpha (`LWA_ALPHA`), and/or one colour not shown (`LWA_COLORKEY`);
+//! - `WS_EX_LAYERED` with `UpdateLayeredWindow`: a picture with an alpha per
+//!   pixel, premultiplied (`ULW_ALPHA` with `AC_SRC_ALPHA`), times a constant
+//!   alpha, and/or a colour key (`ULW_COLORKEY`);
+//! - `DwmExtendFrameIntoClientArea` with negative margins, a "sheet of glass"
+//!   over the whole client area: its pixels are composed premultiplied with
+//!   the alpha they have. GDI writes alpha 0, so what GDI paints black is
+//!   see-through, and a DirectComposition child (Firefox's GPU process's
+//!   compositor window, a premultiplied swap chain) is composed over it with
+//!   its own alpha. Firefox's popups (menus, panels) are such windows: black
+//!   under a WebRender picture whose rounded corners and shadow margin have
+//!   alpha 0.
+//!
+//! OTW composes opaque windows by copying them (`gdi::compose_window`); only
+//! windows that ask for it are blended here, over what the desktop (or a
+//! screenshot) already drew behind them. Their surfaces keep an alpha byte
+//! (`Surface::alpha`) where it matters: a glass window's, and a layered
+//! window's whose picture has an alpha per pixel.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32::gfx::{Rect, Region, Surface};
+use crate::win32::GuestWindow;
+
+/// WS_EX_LAYERED.
+pub const WS_EX_LAYERED: u32 = 0x0008_0000;
+/// SetLayeredWindowAttributes' flags.
+pub const LWA_COLORKEY: u32 = 1;
+pub const LWA_ALPHA: u32 = 2;
+/// UpdateLayeredWindow's flags.
+pub const ULW_COLORKEY: u32 = 1;
+pub const ULW_ALPHA: u32 = 2;
+pub const ULW_OPAQUE: u32 = 4;
+/// BLENDFUNCTION's AlphaFormat: the source has an alpha per pixel.
+pub const AC_SRC_ALPHA: u8 = 1;
+
+/// What SetLayeredWindowAttributes or UpdateLayeredWindow last asked of a
+/// layered window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layering {
+    /// The whole window's alpha (LWA_ALPHA's, or ULW_ALPHA's
+    /// SourceConstantAlpha): 255 opaque.
+    pub alpha: u8,
+    /// A colour (0xRRGGBB) not shown: LWA_COLORKEY / ULW_COLORKEY.
+    pub key: Option<u32>,
+    /// The picture has an alpha per pixel, premultiplied (ULW_ALPHA with
+    /// AC_SRC_ALPHA): kept in the window surface's alpha byte.
+    pub per_pixel: bool,
+    /// The flags as given (for GetLayeredWindowAttributes: LWA_*; 0 for
+    /// UpdateLayeredWindow).
+    pub flags: u32,
+}
+
+impl Layering {
+    /// SetLayeredWindowAttributes(key as a COLORREF, alpha, LWA_* flags).
+    pub fn attributes(key: u32, alpha: u8, flags: u32) -> Self {
+        Self {
+            alpha: if flags & LWA_ALPHA != 0 { alpha } else { 255 },
+            key: (flags & LWA_COLORKEY != 0).then(|| crate::win32::gfx::colorref_to_rgb(key & 0xFF_FFFF)),
+            per_pixel: false,
+            flags,
+        }
+    }
+
+    /// UpdateLayeredWindow(key as a COLORREF, BLENDFUNCTION's
+    /// SourceConstantAlpha and AlphaFormat, ULW_* flags).
+    pub fn picture(key: u32, constant: u8, format: u8, flags: u32) -> Self {
+        if flags & ULW_OPAQUE != 0 {
+            return Self { alpha: 255, key: None, per_pixel: false, flags: 0 };
+        }
+        let alpha = flags & ULW_ALPHA != 0;
+        Self {
+            alpha: if alpha { constant } else { 255 },
+            key: (flags & ULW_COLORKEY != 0).then(|| crate::win32::gfx::colorref_to_rgb(key & 0xFF_FFFF)),
+            per_pixel: alpha && format & AC_SRC_ALPHA != 0,
+            flags: 0,
+        }
+    }
+
+    /// Whether it changes anything (else the window is shown opaque).
+    fn shows_through(&self) -> bool {
+        self.alpha != 255 || self.key.is_some() || self.per_pixel
+    }
+}
+
+/// How a top-level window is composed over what is behind it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// Copied: nothing behind it shows (most windows).
+    Opaque,
+    /// A layered window (`WS_EX_LAYERED`) as its `Layering` says.
+    Layered(Layering),
+    /// A sheet of DWM glass over the client area (`client`, in the
+    /// window's coordinates): its pixels premultiplied with their own
+    /// alpha (0 where GDI drew); the frame around it opaque.
+    Glass { client: Rect },
+}
+
+impl Look {
+    pub fn is_opaque(&self) -> bool {
+        matches!(self, Look::Opaque)
+    }
+}
+
+/// How `window` is composed.
+pub fn look(window: &GuestWindow) -> Look {
+    if window.ex_style & WS_EX_LAYERED != 0 {
+        if let Some(layering) = window.layering.filter(Layering::shows_through) {
+            return Look::Layered(layering);
+        }
+    }
+    if window.glass {
+        let (l, t, r, b) = crate::win32::user::nc_insets(window);
+        return Look::Glass { client: Rect::new(l, t, (window.width - r).max(l), (window.height - b).max(t)) };
+    }
+    Look::Opaque
+}
+
+/// Whether `window`'s surface keeps an alpha byte: a glass window's, or a
+/// layered window's whose picture has an alpha per pixel.
+pub fn wants_alpha(window: &GuestWindow) -> bool {
+    match look(window) {
+        Look::Glass { .. } => true,
+        Look::Layered(layering) => layering.per_pixel,
+        Look::Opaque => false,
+    }
+}
+
+/// Make `surface` keep an alpha byte (`alpha`) or not; a surface that
+/// stops keeping it has its pixels' top byte cleared, as window surfaces
+/// have it. Returns whether it changed.
+pub fn set_surface_alpha(surface: &mut Surface, alpha: bool) -> bool {
+    if surface.alpha == alpha || surface.is_mono() {
+        return false;
+    }
+    surface.alpha = alpha;
+    if !alpha {
+        for p in &mut surface.pixels {
+            *p &= 0xFF_FFFF;
+        }
+    }
+    true
+}
+
+/// `(s * a + d * (255 - a)) / 255` a channel, rounded: a pixel `src` at
+/// constant alpha `a` over `dst` (LWA_ALPHA).
+#[inline]
+pub fn mix(dst: u32, src: u32, a: u32) -> u32 {
+    let channel = |shift: u32| {
+        let s = (src >> shift) & 0xFF;
+        let d = (dst >> shift) & 0xFF;
+        ((s * a + d * (255 - a) + 127) / 255) << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
+/// A premultiplied pixel `src` (0xAARRGGBB) over `dst` (0RGB), its colour
+/// and alpha first scaled by `constant` (a layered window's
+/// SourceConstantAlpha): `s + d * (255 - a) / 255` a channel, at most 255
+/// (a pixel whose colour is above its alpha, as GDI's on glass: alpha 0,
+/// so added to what is behind).
+#[inline]
+pub fn over(dst: u32, src: u32, constant: u32) -> u32 {
+    let scale = |v: u32| if constant == 255 { v } else { (v * constant + 127) / 255 };
+    let a = scale(src >> 24);
+    let channel = |shift: u32| {
+        let s = scale((src >> shift) & 0xFF);
+        let d = (dst >> shift) & 0xFF;
+        (s + (d * (255 - a) + 127) / 255).min(255) << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
+/// One pixel of a window that `look` says is see-through, at (`x`, `y`) of
+/// the window, over `dst`.
+#[inline]
+fn pixel(look: &Look, dst: u32, src: u32, x: i32, y: i32) -> u32 {
+    match look {
+        Look::Opaque => src & 0xFF_FFFF,
+        Look::Layered(l) => {
+            if l.key == Some(src & 0xFF_FFFF) {
+                return dst;
+            }
+            if l.per_pixel {
+                over(dst, src, u32::from(l.alpha))
+            } else {
+                mix(dst, src, u32::from(l.alpha))
+            }
+        }
+        Look::Glass { client } => {
+            if x >= client.left && x < client.right && y >= client.top && y < client.bottom {
+                over(dst, src, 255)
+            } else {
+                src & 0xFF_FFFF
+            }
+        }
+    }
+}
+
+/// Compose `region` (in its coordinates) of a see-through window's
+/// `surface` at (`x`, `y`) of `frame`, over what `frame` has there.
+pub fn blend_surface(frame: &mut Surface, surface: &Surface, x: i32, y: i32, region: &Region, look: &Look) {
+    let screen = frame.bounds();
+    for rect in &region.rects {
+        let to = rect.offset(x, y).intersect(&screen);
+        if to.is_empty() {
+            continue;
+        }
+        for dy in to.top..to.bottom {
+            let sy = dy - y;
+            let source = (sy * surface.width) as usize;
+            let target = (dy * frame.width) as usize;
+            for dx in to.left..to.right {
+                let sx = dx - x;
+                let at = target + dx as usize;
+                frame.pixels[at] = pixel(look, frame.pixels[at], surface.pixels[source + sx as usize], sx, sy);
+            }
+        }
+    }
+}
+
+/// Compose a frame drawn over a see-through window (its GL or
+/// DirectComposition layer): `pixels`, `width` x `height`, at (`x`, `y`) of
+/// `frame`, inside `clip` (in `frame`'s coordinates). With `alpha` its
+/// pixels are premultiplied with their own alpha; else opaque (a layered
+/// window's constant alpha and key still apply).
+#[allow(clippy::too_many_arguments)]
+pub fn blend_frame(frame: &mut Surface, clip: &Region, x: i32, y: i32, width: i32, height: i32, pixels: &[u32], alpha: bool, look: &Look) {
+    if pixels.len() < (width.max(0) as usize) * (height.max(0) as usize) {
+        return;
+    }
+    let region = clip.intersect_rect(&Rect::new(x, y, x + width, y + height).intersect(&frame.bounds()));
+    let constant = match look {
+        Look::Layered(l) => u32::from(l.alpha),
+        _ => 255,
+    };
+    let key = match look {
+        Look::Layered(l) => l.key,
+        _ => None,
+    };
+    for rect in &region.rects {
+        for dy in rect.top..rect.bottom {
+            let from = ((dy - y) * width) as usize;
+            let target = (dy * frame.width) as usize;
+            for dx in rect.left..rect.right {
+                let src = pixels[from + (dx - x) as usize];
+                let at = target + dx as usize;
+                let dst = frame.pixels[at];
+                frame.pixels[at] = if key == Some(src & 0xFF_FFFF) {
+                    dst
+                } else if alpha {
+                    over(dst, src, constant)
+                } else if constant != 255 {
+                    mix(dst, src, constant)
+                } else {
+                    src & 0xFF_FFFF
+                };
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window(ex_style: u32) -> GuestWindow {
+        // A WS_POPUP window: no frame, the client area is all of it.
+        GuestWindow { hwnd: 0x10, style: 0x8000_0000, ex_style, width: 4, height: 2, visible: true, ..Default::default() }
+    }
+
+    #[test]
+    fn mixing_at_a_constant_alpha_is_rounded_per_channel() {
+        // White at alpha 128 over black: 128.5 rounds to 128.
+        assert_eq!(mix(0x000000, 0xFFFFFF, 128), 0x808080);
+        assert_eq!(mix(0x102030, 0xFFFFFF, 0), 0x102030, "alpha 0: what is behind");
+        assert_eq!(mix(0x102030, 0x405060, 255), 0x405060, "alpha 255: the window");
+        // (0x40 * 64 + 0x10 * 191 + 127) / 255 = 28 = 0x1C
+        assert_eq!(mix(0x100000, 0x400000, 64), 0x1C0000);
+    }
+
+    #[test]
+    fn a_premultiplied_pixel_goes_over_what_is_behind() {
+        // Transparent: what is behind.
+        assert_eq!(over(0x336699, 0x0000_0000, 255), 0x336699);
+        // Opaque: the pixel.
+        assert_eq!(over(0x336699, 0xFF12_3456, 255), 0x123456);
+        // Half-transparent red (premultiplied 0x80 red, alpha 0x80) over
+        // white: 0x80 + 255 * 127 / 255 = 0xFF red, 127 = 0x7F green/blue.
+        assert_eq!(over(0xFFFFFF, 0x8080_0000, 255), 0xFF7F7F);
+        // GDI's colour on glass has alpha 0: added, at most 255.
+        assert_eq!(over(0x102030, 0x0001_0203, 255), 0x112233);
+        assert_eq!(over(0xF0F0F0, 0x0020_2020, 255), 0xFFFFFF);
+        // A constant alpha of 128 halves an opaque premultiplied pixel:
+        // 0xFF -> 128 of colour, and behind at (255 - 128) / 255.
+        assert_eq!(over(0x000000, 0xFFFF_FFFF, 128), 0x808080);
+        assert_eq!(over(0xFE0000, 0xFF00_0000, 128), 0x7F0000);
+    }
+
+    #[test]
+    fn a_window_shows_through_only_when_asked() {
+        let mut w = window(0);
+        assert_eq!(look(&w), Look::Opaque);
+        // Attributes without WS_EX_LAYERED: not in effect.
+        w.layering = Some(Layering::attributes(0, 128, LWA_ALPHA));
+        assert_eq!(look(&w), Look::Opaque);
+        w.ex_style = WS_EX_LAYERED;
+        assert_eq!(look(&w), Look::Layered(Layering { alpha: 128, key: None, per_pixel: false, flags: LWA_ALPHA }));
+        assert!(!wants_alpha(&w), "a constant alpha needs no alpha byte");
+        // An alpha of 255 and no key: opaque after all.
+        w.layering = Some(Layering::attributes(0x00FF00FF, 7, 0));
+        assert_eq!(look(&w), Look::Opaque);
+        // A colour key, as a COLORREF (0x00BBGGRR): magenta.
+        w.layering = Some(Layering::attributes(0x00FF00FF, 7, LWA_COLORKEY));
+        assert_eq!(look(&w), Look::Layered(Layering { alpha: 255, key: Some(0xFF00FF), per_pixel: false, flags: LWA_COLORKEY }));
+        // UpdateLayeredWindow with a per-pixel alpha.
+        w.layering = Some(Layering::picture(0, 255, AC_SRC_ALPHA, ULW_ALPHA));
+        assert!(wants_alpha(&w));
+        // ULW_OPAQUE: opaque.
+        w.layering = Some(Layering::picture(0, 10, AC_SRC_ALPHA, ULW_OPAQUE));
+        assert_eq!(look(&w), Look::Opaque);
+        // Glass: its client area (all of a popup).
+        let mut g = window(0);
+        g.glass = true;
+        assert_eq!(look(&g), Look::Glass { client: Rect::new(0, 0, 4, 2) });
+        assert!(wants_alpha(&g));
+    }
+
+    #[test]
+    fn glass_lets_black_gdi_pixels_through_and_keeps_the_frame_opaque() {
+        // A captioned window of 4x2 whose client area is the right 2x1
+        // (insets as if): glass there only.
+        let look = Look::Glass { client: Rect::new(2, 1, 4, 2) };
+        let mut surface = Surface::with_alpha(4, 2);
+        // GDI drew black (alpha 0) everywhere, but a red at (3, 1), and a
+        // premultiplied half-transparent blue at (2, 1).
+        surface.pixels.fill(0);
+        surface.pixels[7] = 0x0040_0000;
+        surface.pixels[6] = 0x8000_0080;
+        let mut frame = Surface::new(6, 3, 24);
+        frame.pixels.fill(0x00_20_20_20);
+        blend_surface(&mut frame, &surface, 1, 1, &Region::from_rect(surface.bounds()), &look);
+        let row = |y: usize| frame.pixels[y * 6..y * 6 + 6].to_vec();
+        assert_eq!(row(0), [0x202020; 6], "outside the window");
+        // The frame part (row 0 of the window, and the left half of row 1)
+        // is opaque black.
+        assert_eq!(row(1), [0x202020, 0, 0, 0, 0, 0x202020]);
+        // (2, 1): 0x80 blue + 0x20 * 127 / 255 = 0x10 a channel; (3, 1):
+        // 0x40 red added to 0x20.
+        assert_eq!(row(2), [0x202020, 0, 0, 0x101090, 0x602020, 0x202020]);
+    }
+
+    #[test]
+    fn a_layered_window_mixes_at_its_alpha_and_hides_its_key() {
+        let look = Look::Layered(Layering::attributes(0x00FF00FF, 0x80, LWA_ALPHA | LWA_COLORKEY));
+        let mut surface = Surface::new(2, 1, 24);
+        surface.pixels = vec![0xFF00FF, 0xFFFFFF];
+        let mut frame = Surface::new(2, 1, 24);
+        frame.pixels = vec![0x000010, 0x000000];
+        blend_surface(&mut frame, &surface, 0, 0, &Region::from_rect(surface.bounds()), &look);
+        assert_eq!(frame.pixels, [0x000010, 0x808080], "the key not shown, white at half");
+    }
+
+    #[test]
+    fn a_layered_picture_with_alpha_per_pixel_is_premultiplied() {
+        // UpdateLayeredWindow(ULW_ALPHA, AC_SRC_ALPHA, constant 255): an
+        // opaque green, a transparent pixel, and a quarter-opaque white.
+        let look = Look::Layered(Layering::picture(0, 255, AC_SRC_ALPHA, ULW_ALPHA));
+        let mut surface = Surface::with_alpha(3, 1);
+        surface.pixels = vec![0xFF00_FF00, 0x0000_0000, 0x4040_4040];
+        let mut frame = Surface::new(3, 1, 24);
+        frame.pixels = vec![0x800000, 0x800000, 0x800000];
+        blend_surface(&mut frame, &surface, 0, 0, &Region::from_rect(surface.bounds()), &look);
+        // 0x40 + 0x80 * 191 / 255 = 0x40 + 96 = 0xA0 red; 0x40 green/blue.
+        assert_eq!(frame.pixels, [0x00FF00, 0x800000, 0xA04040]);
+    }
+
+    #[test]
+    fn a_premultiplied_layer_goes_over_its_glass_window() {
+        // Firefox's popup: the window black (alpha 0), a 3x1 WebRender
+        // frame over it with a transparent corner, a shadow at 1/4 and
+        // the menu's opaque grey.
+        let look = Look::Glass { client: Rect::new(0, 0, 3, 1) };
+        let mut frame = Surface::new(3, 1, 24);
+        frame.pixels = vec![0x2060A0; 3];
+        let mut surface = Surface::with_alpha(3, 1);
+        surface.pixels.fill(0);
+        blend_surface(&mut frame, &surface, 0, 0, &Region::from_rect(surface.bounds()), &look);
+        assert_eq!(frame.pixels, [0x2060A0; 3], "black glass: what is behind");
+        let layer = [0x0000_0000, 0x4000_0000, 0xFFF0_F0F0];
+        blend_frame(&mut frame, &Region::from_rect(Rect::new(0, 0, 3, 1)), 0, 0, 3, 1, &layer, true, &look);
+        // The shadow: 0x20/0x60/0xA0 at 191/255: 0x18, 0x48, 0x78.
+        assert_eq!(frame.pixels, [0x2060A0, 0x184878, 0xF0F0F0]);
+        // An opaque layer (no alpha) on a window at half alpha: mixed.
+        let mut frame = Surface::new(1, 1, 24);
+        let half = Look::Layered(Layering::attributes(0, 128, LWA_ALPHA));
+        blend_frame(&mut frame, &Region::from_rect(Rect::new(0, 0, 1, 1)), 0, 0, 1, 1, &[0x00FF_FFFF], false, &half);
+        assert_eq!(frame.pixels, [0x808080]);
+    }
+
+    #[test]
+    fn a_surface_that_stops_keeping_alpha_drops_it() {
+        let mut surface = Surface::new(2, 1, 24);
+        assert!(set_surface_alpha(&mut surface, true));
+        surface.pixels = vec![0x8012_3456, 0xFF00_0000];
+        assert!(!set_surface_alpha(&mut surface, true), "no change");
+        assert!(set_surface_alpha(&mut surface, false));
+        assert_eq!(surface.pixels, [0x12_3456, 0]);
+    }
+}

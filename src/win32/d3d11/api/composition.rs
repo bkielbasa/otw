@@ -362,8 +362,11 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
     if layers.is_empty() {
         return;
     }
-    let picture: Vec<u32> = dcomp::compose(width, height, &layers).into_iter().map(|p| p & 0xFF_FFFF).collect();
-    show(ctx, memory, hwnd, width as i32, height as i32, &picture);
+    // Premultiplied, with its alpha: 0 where no visual shows, as a
+    // popup's rounded corners and shadow (#288). A window that shows
+    // what is behind it keeps it; others drop it.
+    let picture = dcomp::compose(width, height, &layers);
+    show(ctx, memory, hwnd, width as i32, height as i32, &picture, true);
 }
 
 #[cfg(test)]

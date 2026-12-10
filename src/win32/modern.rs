@@ -513,7 +513,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         // ── USER32 ──
         "GetCaretBlinkTime" => ok(530),
-        "ChangeWindowMessageFilterEx" | "ChangeWindowMessageFilter" | "SetLayeredWindowAttributes"
+        // (window, colour key, alpha, LWA_* flags): the window shows
+        // what is behind it at that alpha, or where it has that colour
+        // (#288).
+        "SetLayeredWindowAttributes" => {
+            if std::env::var_os("OTW_TRACE_EMBED").is_some() {
+                eprintln!("[layered] SetLayeredWindowAttributes {:#x} key {:#x} alpha {} flags {:#x}", args[0], args[1], args[2], args[3]);
+            }
+            let layering = crate::win32::see_through::Layering::attributes(args[1], args[2] as u8, args[3]);
+            ok(set_layering(ctx, memory, args[0], layering))
+        }
+        "ChangeWindowMessageFilterEx" | "ChangeWindowMessageFilter"
         | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" => ok(1),
         "NotifyWinEvent" | "mouse_event" | "GetScrollBarInfo" => ok(0),
         // (window, screen DC, &position, &size, source DC, &source point,
@@ -524,6 +534,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             size: args[3],
             source: args[4],
             source_point: args[5],
+            key: args[6],
+            blend: args[7],
+            flags: args[8],
         })),
         // (window, &UPDATELAYEREDWINDOWINFO)
         "UpdateLayeredWindowIndirect" => {
@@ -537,17 +550,20 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 }
             }
         }
-        // (window, &colour key, &alpha, &flags): no attributes were kept
-        // (SetLayeredWindowAttributes draws the window opaque).
+        // (window, &colour key, &alpha, &flags): what
+        // SetLayeredWindowAttributes set (none: no key, opaque).
         "GetLayeredWindowAttributes" => {
-            for at in [args[1], args[3]] {
-                if at != 0 {
-                    let _ = memory.write_u32(at, 0);
-                }
+            let layering = ctx.shared.borrow().gui.window(args[0]).and_then(|w| w.layering).filter(|l| l.flags != 0);
+            let (key, alpha, flags) = layering.map_or((0, 255, 0), |l| (l.key.map_or(0, crate::win32::gfx::rgb_to_colorref), l.alpha, l.flags));
+            if args[1] != 0 {
+                let _ = memory.write_u32(args[1], key);
+            }
+            if args[3] != 0 {
+                let _ = memory.write_u32(args[3], flags);
             }
             // (The alpha is a BYTE.)
             if args[2] != 0 {
-                let _ = memory.write_bytes(args[2], &[255]);
+                let _ = memory.write_bytes(args[2], &[alpha]);
             }
             ok(1)
         }
@@ -1073,8 +1089,10 @@ pub fn get_locale_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
 }
 
 /// What UpdateLayeredWindow is asked: the window, where it goes and how
-/// big it is (pointers to a POINT and a SIZE, 0 to keep them), and the DC
-/// and point its new picture is taken from (0: no new picture).
+/// big it is (pointers to a POINT and a SIZE, 0 to keep them), the DC
+/// and point its new picture is taken from (0: no new picture), and how
+/// it is composed: a colour key (COLORREF), a pointer to a BLENDFUNCTION
+/// and ULW_* flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Layered {
     window: u32,
@@ -1082,6 +1100,9 @@ struct Layered {
     size: u32,
     source: u32,
     source_point: u32,
+    key: u32,
+    blend: u32,
+    flags: u32,
 }
 
 impl Layered {
@@ -1098,7 +1119,7 @@ impl Layered {
         if cb != size && cb != size - word as u32 {
             return None;
         }
-        Some(Self { window, position: at(2), size: at(3), source: at(4), source_point: at(5) })
+        Some(Self { window, position: at(2), size: at(3), source: at(4), source_point: at(5), key: at(6), blend: at(7), flags: at(8) })
     }
 
     /// SetWindowPos's flags: SWP_NOZORDER | SWP_NOACTIVATE, and
@@ -1108,15 +1129,40 @@ impl Layered {
     }
 }
 
-/// UpdateLayeredWindow: move and size the window as asked, then copy the
-/// picture from the source DC into it. OTW composes windows opaque, so the
-/// blend and colour key are not applied: a layered window looks as it
-/// would with an opaque picture (Qt's translucent popups).
+/// Keep how layered window `hwnd` is composed (#288): its surface keeps
+/// an alpha byte if its picture has an alpha per pixel.
+fn set_layering<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, layering: crate::win32::see_through::Layering) -> u32 {
+    if call(ctx, memory, "USER32.dll", "IsWindow", &[hwnd]) == 0 {
+        set_error(ctx, 1400); // ERROR_INVALID_WINDOW_HANDLE
+        return 0;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    let Some(window) = shared.gui.window_mut(hwnd) else { return 1 };
+    window.layering = Some(layering);
+    crate::win32::user::sync_surface_alpha(shared, hwnd);
+    shared.gui.mark_dirty();
+    1
+}
+
+/// UpdateLayeredWindow: move and size the window as asked, keep how it is
+/// composed (its BLENDFUNCTION and colour key, #288), then copy the
+/// picture from the source DC into it: with its alpha per pixel when the
+/// blend says the source has one (a 32-bit DIB section's), into a surface
+/// that keeps it.
 fn update_layered<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, layered: &Layered) -> u32 {
+    if std::env::var_os("OTW_TRACE_EMBED").is_some() {
+        eprintln!("[layered] UpdateLayeredWindow {layered:x?}");
+    }
     if call(ctx, memory, "USER32.dll", "IsWindow", &[layered.window]) == 0 {
         set_error(ctx, 1400); // ERROR_INVALID_WINDOW_HANDLE
         return 0;
     }
+    // BLENDFUNCTION: BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat.
+    let blend = if layered.blend != 0 { memory.read_bytes(layered.blend, 4).unwrap_or_default() } else { Vec::new() };
+    let (constant, format) = (blend.get(2).copied().unwrap_or(255), blend.get(3).copied().unwrap_or(0));
+    let layering = crate::win32::see_through::Layering::picture(layered.key, constant, format, layered.flags);
+    set_layering(ctx, memory, layered.window, layering);
     let pair = |memory: &mut M, at: u32| (memory.read_u32(at).unwrap_or(0), memory.read_u32(at + 4).unwrap_or(0));
     let (x, y) = if layered.position != 0 { pair(memory, layered.position) } else { (0, 0) };
     let (width, height) = if layered.size != 0 { pair(memory, layered.size) } else { (0, 0) };
@@ -1205,7 +1251,7 @@ mod tests {
             info[at..at + 4].copy_from_slice(&value.to_le_bytes());
         }
         let layered = Layered::from_info(7, &info, true).unwrap();
-        assert_eq!(layered, Layered { window: 7, position: 0x100, size: 0x108, source: 0x5_0000, source_point: 0x110 });
+        assert_eq!(layered, Layered { window: 7, position: 0x100, size: 0x108, source: 0x5_0000, source_point: 0x110, ..Default::default() });
         assert_eq!(layered.position_flags(), 0x14, "moved and sized");
         // 32-bit: 40 bytes, 4-byte fields.
         let mut info = vec![0u8; 40];

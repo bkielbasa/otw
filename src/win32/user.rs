@@ -863,6 +863,22 @@ pub fn ensure_surface(shared: &mut SharedState, top: u32) {
             shared.gui.mark_dirty();
         }
     }
+    sync_surface_alpha(shared, top);
+}
+
+/// Make top-level window `top`'s surface keep an alpha byte when the
+/// window is composed with it (a sheet of glass, a layered window's
+/// picture with an alpha per pixel: `see_through`, #288), and drop it
+/// when no longer.
+pub fn sync_surface_alpha(shared: &mut SharedState, top: u32) {
+    let Some(want) = shared.gui.window(top).map(crate::win32::see_through::wants_alpha) else {
+        return;
+    };
+    if let Some(surface) = shared.gdi.surfaces.get_mut(&top) {
+        if crate::win32::see_through::set_surface_alpha(surface, want) {
+            shared.gui.mark_dirty();
+        }
+    }
 }
 
 /// Draw the non-client area: frame, caption, menu bar, edges and scroll bars.
@@ -4438,10 +4454,14 @@ pub fn write_screenshot(ctx: &ApiContext, path: &str) {
     write_screenshot_of(&ctx.shared.borrow(), path);
 }
 
-/// [`write_screenshot`] of a program's state.
-pub fn write_screenshot_of(shared: &SharedState, path: &str) {
+/// All visible top-level windows of a program composed on a teal
+/// desktop, as the desktop does: each with its OpenGL or DirectComposition
+/// layer (#214, #266), inside its window region (#259), and those that
+/// show what is behind them blended over it (#288).
+pub fn screen_of(shared: &SharedState) -> Surface {
     let (w, h) = shared.gui.screen;
-    let mut pixels = vec![0x008080u32; (w * h) as usize];
+    let mut screen = Surface::new(w, h, 24);
+    screen.pixels.fill(0x008080);
     for window in &shared.gui.windows {
         if !(window.parent == 0 || window.style & WS_CHILD == 0)
             || !window.visible
@@ -4449,33 +4469,17 @@ pub fn write_screenshot_of(shared: &SharedState, path: &str) {
         {
             continue;
         }
-        let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) else {
-            continue;
-        };
-        // With its OpenGL layer on it (#214).
-        let layered;
-        let surface = match crate::win32::gdi::shown_layer(shared, window.hwnd) {
-            Some(layer) => {
-                let mut copy = surface.clone();
-                let bounds = copy.bounds();
-                layer.draw_on(&mut copy, 0, 0, bounds);
-                layered = copy;
-                &layered
-            }
-            None => surface,
-        };
-        // Only inside its window region, if it has one.
-        for rect in shown_rects(window, surface.width, surface.height) {
-            for sy in rect.top.max(0)..rect.bottom.min(h) {
-                for sx in rect.left.max(0)..rect.right.min(w) {
-                    let (x, y) = (sx - window.x, sy - window.y);
-                    pixels[(sy * w + sx) as usize] = surface.pixels[(y * surface.width + x) as usize];
-                }
-            }
-        }
+        crate::win32::gdi::compose_window(shared, window.hwnd, &mut screen, window.x, window.y, false);
     }
+    screen
+}
+
+/// [`write_screenshot`] of a program's state.
+pub fn write_screenshot_of(shared: &SharedState, path: &str) {
+    let screen = screen_of(shared);
+    let (w, h) = (screen.width, screen.height);
     let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
-    for pixel in pixels {
+    for pixel in screen.pixels {
         out.extend_from_slice(&[(pixel >> 16) as u8, (pixel >> 8) as u8, pixel as u8]);
     }
     let _ = std::fs::write(path, out);
@@ -8279,7 +8283,7 @@ mod tests {
         assert_eq!(crate::win32::embed::route(&gpu, compositor), Some((browser_pid, browser_hwnd, 0, 0)));
         // A frame drawn for it shows over the browser window once the
         // browser process looks for messages.
-        let frame = crate::win32::embed::Frame { target: browser_hwnd, source: compositor, x: 2, y: 3, width: 2, height: 1, pixels: vec![0x123456, 0x654321] };
+        let frame = crate::win32::embed::Frame { target: browser_hwnd, source: compositor, x: 2, y: 3, width: 2, height: 1, pixels: vec![0x123456, 0x654321], alpha: false };
         crate::win32::embed::post(browser_pid, frame);
         browser.shared.borrow_mut().gui.take_dirty();
         crate::win32::xmsg::take(&browser);
@@ -8356,7 +8360,7 @@ mod tests {
         let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
         assert_ne!(call(&browser, &mut browser_memory, "SetParent", &[compositor, popup]), 0);
         // The panel's frame comes while the popup is still hidden.
-        let frame = crate::win32::embed::Frame { target: popup, source: compositor, x: 0, y: 0, width: 10, height: 10, pixels: vec![0xFF_FFFF; 100] };
+        let frame = crate::win32::embed::Frame { target: popup, source: compositor, x: 0, y: 0, width: 10, height: 10, pixels: vec![0xFF_FFFF; 100], alpha: false };
         crate::win32::embed::post(browser_pid, frame);
         crate::win32::xmsg::take(&browser);
         // Then it shows, and paints itself black.
@@ -8382,6 +8386,124 @@ mod tests {
         crate::win32::xmsg::take(&browser);
         assert!(browser.shared.borrow().gdi.layers.is_empty());
         end_process(&browser);
+    }
+
+    /// Top-level window `top` composed at (0, 0) of a screen of its size
+    /// filled with `behind`, as the desktop does (its layer drawn too).
+    fn composed_over(ctx: &ApiContext, top: u32, behind: u32) -> Vec<u32> {
+        let shared = ctx.shared.borrow();
+        let size = shared.gdi.surfaces.get(&top).map(|s| (s.width, s.height)).unwrap();
+        let mut screen = crate::win32::gfx::Surface::new(size.0, size.1, 24);
+        screen.pixels.fill(behind);
+        if let Some(shot) = crate::win32::gdi::compose_window(&shared, top, &mut screen, 0, 0, true) {
+            shot.draw_on(&mut screen, 0, 0, &crate::win32::gfx::Region::empty());
+        }
+        screen.pixels
+    }
+
+    #[test]
+    fn a_glass_popup_shows_what_is_behind_its_transparent_corners() {
+        // Issue #288: Firefox's popups (the app menu, panels) extend the
+        // DWM frame over their whole client area (margins -1, a sheet of
+        // glass), paint it black, and the GPU process composes the
+        // panel into a premultiplied DirectComposition swap chain on a
+        // child compositor window. Its rounded corners and shadow margin
+        // have alpha 0 (or a little): on Windows they show what is behind
+        // the popup; OTW showed them black.
+        let (browser, popup) = process_with_window("OTW_Popup_288", WS_POPUP, 0, "");
+        let (gpu, compositor) = process_with_window("OTW_Compositor_288", WS_POPUP, 0, "");
+        browser.shared.borrow_mut().x64 = true;
+        let browser_pid = browser.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(browser_pid));
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        let dwm = |m: &mut Sparse, margin: i32| {
+            let _ = m.write_bytes(0x6100, &[margin.to_le_bytes(); 4].concat());
+            crate::win32::nt6::display::call(&browser, m, "DwmExtendFrameIntoClientArea", &[u64::from(popup), 0x6100]).unwrap()
+        };
+        assert_eq!(dwm(&mut m, -1), 0, "S_OK");
+        assert!(crate::win32::gdi::see_through(&browser.shared.borrow(), popup));
+        assert!(browser.shared.borrow().gdi.surfaces[&popup].alpha, "its surface keeps alpha, as the DWM's redirection surface");
+        assert_ne!(call(&browser, &mut m, "SetParent", &[compositor, popup]), 0);
+        call(&browser, &mut m, "ShowWindow", &[popup, 4]);
+        // WM_PAINT: black (COLOR_WINDOWTEXT + 1), alpha 0 as GDI draws.
+        let hdc = call(&browser, &mut m, "GetDC", &[popup]);
+        let _ = m.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        call(&browser, &mut m, "FillRect", &[hdc, 0x6000, 9]);
+        call(&browser, &mut m, "ReleaseDC", &[popup, hdc]);
+        // The panel: the top row transparent (a corner), the second a
+        // shadow at alpha 0x40, the rest an opaque light grey.
+        let mut pixels = vec![0xFFF0_F0F0u32; 100];
+        pixels[..10].fill(0);
+        pixels[10..20].fill(0x4000_0000);
+        let frame = crate::win32::embed::Frame { target: popup, source: compositor, x: 0, y: 0, width: 10, height: 10, pixels, alpha: true };
+        crate::win32::embed::post(browser_pid, frame);
+        crate::win32::xmsg::take(&browser);
+        // Over a blue-grey page (0x20, 0x60, 0xA0).
+        let shown = composed_over(&browser, popup, 0x2060A0);
+        assert_eq!(shown[0], 0x2060A0, "the corner: what is behind");
+        // The shadow: behind at (255 - 0x40) / 255: 0x18, 0x48, 0x78.
+        assert_eq!(shown[10], 0x184878);
+        assert_eq!(shown[99], 0xF0F0F0, "the panel");
+        // No glass (margins 0): an opaque window again, its corner black.
+        assert_eq!(dwm(&mut m, 0), 0);
+        assert!(!browser.shared.borrow().gdi.surfaces[&popup].alpha);
+        let shown = composed_over(&browser, popup, 0x2060A0);
+        assert_eq!((shown[0], shown[99]), (0, 0xF0F0F0));
+        end_process(&gpu);
+        end_process(&browser);
+    }
+
+    #[test]
+    fn layered_windows_blend_at_their_alpha_key_and_per_pixel_alpha() {
+        // Issue #288: WS_EX_LAYERED windows. SetLayeredWindowAttributes:
+        // the whole window at one alpha, one colour not shown at all.
+        // UpdateLayeredWindow: a picture from a 32-bit DIB section with
+        // an alpha per pixel (premultiplied, AC_SRC_ALPHA).
+        let (ctx, hwnd) = process_with_window("OTW_Layered_288", WS_POPUP, 0, "");
+        let pid = ctx.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let api = |m: &mut Sparse, dll: &str, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, m, dll, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        api(&mut m, "USER32.dll", "SetWindowLongW", &[hwnd, (-20i32) as u32, crate::win32::see_through::WS_EX_LAYERED]);
+        api(&mut m, "USER32.dll", "ShowWindow", &[hwnd, 4]);
+        // White, with one magenta pixel at (0, 0).
+        let hdc = api(&mut m, "USER32.dll", "GetDC", &[hwnd]);
+        let _ = m.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        let white = api(&mut m, "GDI32.dll", "GetStockObject", &[0]);
+        api(&mut m, "USER32.dll", "FillRect", &[hdc, 0x6000, white]);
+        api(&mut m, "GDI32.dll", "SetPixel", &[hdc, 0, 0, 0x00FF_00FF]);
+        api(&mut m, "USER32.dll", "ReleaseDC", &[hwnd, hdc]);
+        assert_eq!(composed_over(&ctx, hwnd, 0)[..2], [0xFF00FF, 0xFFFFFF], "opaque until it asks");
+        // LWA_ALPHA | LWA_COLORKEY: half, magenta not shown.
+        assert_eq!(api(&mut m, "USER32.dll", "SetLayeredWindowAttributes", &[hwnd, 0x00FF_00FF, 128, 3]), 1);
+        assert_eq!(api(&mut m, "USER32.dll", "GetLayeredWindowAttributes", &[hwnd, 0x6100, 0x6104, 0x6108]), 1);
+        assert_eq!((m.read_u32(0x6100), m.read_bytes(0x6104, 1).unwrap()[0], m.read_u32(0x6108)), (Some(0x00FF_00FF), 128, Some(3)));
+        assert_eq!(composed_over(&ctx, hwnd, 0x000010)[..2], [0x000010, 0x808088]);
+        // UpdateLayeredWindow from a top-down 10x10 32-bit DIB section:
+        // (0, 0) half-transparent red, (1, 0) opaque green, the rest
+        // transparent.
+        let header: Vec<u8> = [40u32, 10, (-10i32) as u32].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        let _ = m.write_bytes(0x7000, &header);
+        let source = api(&mut m, "GDI32.dll", "CreateCompatibleDC", &[0]);
+        let section = api(&mut m, "GDI32.dll", "CreateDIBSection", &[source, 0x7000, 0, 0x7100, 0, 0]);
+        assert_ne!(section, 0);
+        let bits = m.read_u32(0x7100).unwrap();
+        let mut picture = vec![0u32; 100];
+        picture[0] = 0x8080_0000;
+        picture[1] = 0xFF00_FF00;
+        let _ = m.write_bytes(bits, &picture.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<u8>>());
+        api(&mut m, "GDI32.dll", "SelectObject", &[source, section]);
+        // SIZE 10x10, source point (0, 0), BLENDFUNCTION {AC_SRC_OVER, 0,
+        // 255, AC_SRC_ALPHA}, ULW_ALPHA.
+        let _ = m.write_bytes(0x7200, &[10, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 1]);
+        assert_eq!(api(&mut m, "USER32.dll", "UpdateLayeredWindow", &[hwnd, 0, 0, 0x7200, source, 0x7208, 0, 0x7210, 2]), 1);
+        let shown = composed_over(&ctx, hwnd, 0x0000FF);
+        // Red 0x80, and blue behind at 127/255.
+        assert_eq!(shown[..3], [0x80007F, 0x00FF00, 0x0000FF]);
+        // ULW_OPAQUE: the picture as it is.
+        let _ = m.write_bytes(0x7210, &[0, 0, 255, 0]);
+        api(&mut m, "USER32.dll", "UpdateLayeredWindow", &[hwnd, 0, 0, 0, 0, 0, 0, 0x7210, 4]);
+        assert_eq!(composed_over(&ctx, hwnd, 0x0000FF)[..3], [0x800000, 0x00FF00, 0]);
+        end_process(&ctx);
     }
 
     #[test]

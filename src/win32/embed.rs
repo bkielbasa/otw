@@ -52,6 +52,10 @@ pub struct Frame {
     pub width: i32,
     pub height: i32,
     pub pixels: Vec<u32>,
+    /// The top byte of `pixels` is their alpha, premultiplied (a
+    /// DirectComposition picture): a see-through window shows what is
+    /// behind it through them (#288).
+    pub alpha: bool,
 }
 
 /// The system-wide part (in [`kobj::Kernel`]).
@@ -249,7 +253,7 @@ pub fn take(ctx: &ApiContext) -> bool {
             // Another process drew our window itself (a swap chain for
             // it): its picture is the window's own.
             let Some(surface) = shared.gdi.surfaces.get_mut(&top) else { continue };
-            crate::win32::gdi::copy_frame(surface, &clip, ox + frame.x, oy + frame.y, frame.width, frame.height, &frame.pixels);
+            crate::win32::gdi::copy_frame(surface, &clip, ox + frame.x, oy + frame.y, frame.width, frame.height, &frame.pixels, frame.alpha);
         } else {
             // A child window of another process: above what this process
             // draws on `target`, and kept while `target` is hidden, for
@@ -262,7 +266,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                     clip = crate::win32::gfx::Region::from_rect(crate::win32::gfx::Rect::sized(ox, oy, w, h));
                 }
             }
-            crate::win32::gdi::show_hosted(shared, top, frame.target, frame.source, ox + frame.x, oy + frame.y, clip, frame.width, frame.height, &frame.pixels);
+            crate::win32::gdi::show_hosted(shared, top, frame.target, frame.source, ox + frame.x, oy + frame.y, clip, frame.width, frame.height, &frame.pixels, frame.alpha);
         }
         shared.gui.mark_dirty();
     }
@@ -294,7 +298,7 @@ mod tests {
     use super::*;
 
     fn frame(target: u32, x: i32, value: u32) -> Frame {
-        Frame { target, source: target, x, y: 0, width: 1, height: 1, pixels: vec![value] }
+        Frame { target, source: target, x, y: 0, width: 1, height: 1, pixels: vec![value], alpha: false }
     }
 
     #[test]

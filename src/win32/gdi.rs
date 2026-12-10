@@ -528,10 +528,14 @@ pub struct GlLayer {
     pub width: i32,
     pub height: i32,
     pub clip: Region,
-    /// 0x00RRGGBB, top row first. Shared: the desktop keeps the frame it
-    /// shows (`shot`) while it draws it, without the process's lock (#219).
+    /// 0x00RRGGBB, top row first (0xAARRGGBB, premultiplied, with
+    /// `alpha`). Shared: the desktop keeps the frame it shows (`shot`)
+    /// while it draws it, without the process's lock (#219).
     pub front: std::sync::Arc<Vec<u32>>,
     back: Option<Vec<u32>>,
+    /// The frame's top byte is its alpha (a DirectComposition picture of
+    /// another process): a see-through window is composed with it (#288).
+    pub alpha: bool,
 }
 
 impl GlLayer {
@@ -553,6 +557,7 @@ impl GlLayer {
             width: self.width,
             height: self.height,
             region: self.clip.intersect_rect(&dest.intersect(&within)),
+            alpha: self.alpha,
         }
     }
 }
@@ -569,6 +574,8 @@ pub struct LayerShot {
     height: i32,
     /// Where it shows, on its top-level window's surface.
     pub region: Region,
+    /// Its top byte is its alpha, premultiplied.
+    alpha: bool,
 }
 
 impl LayerShot {
@@ -582,7 +589,15 @@ impl LayerShot {
         let mut clip = self.region.clone();
         clip.offset(ox, oy);
         let clip = clip.subtract(hidden);
-        copy_frame(surface, &clip, self.x + ox, self.y + oy, self.width, self.height, &self.pixels);
+        copy_frame(surface, &clip, self.x + ox, self.y + oy, self.width, self.height, &self.pixels, self.alpha);
+    }
+
+    /// Compose it at `(ox, oy)` of `frame` (the window's place) over what
+    /// is there, as a see-through window's (`look`, #288) layer.
+    pub fn blend_on(&self, frame: &mut Surface, ox: i32, oy: i32, look: &crate::win32::see_through::Look) {
+        let mut clip = self.region.clone();
+        clip.offset(ox, oy);
+        crate::win32::see_through::blend_frame(frame, &clip, self.x + ox, self.y + oy, self.width, self.height, &self.pixels, self.alpha, look);
     }
 }
 
@@ -595,6 +610,11 @@ impl LayerShot {
 ///
 /// A window region (`SetWindowRgn`, #259) clips both: the surface is
 /// copied, and the layer shows, only inside it.
+///
+/// A window that shows what is behind it (layered, or a sheet of DWM
+/// glass: [`see_through`](crate::win32::see_through), #288) is blended over
+/// what `frame` has there, its layer with it: what is behind it must be
+/// in `frame` already ([`see_through()`] tells the desktop so).
 pub fn compose_window(shared: &SharedState, top: u32, frame: &mut Surface, x: i32, y: i32, with_layer: bool) -> Option<LayerShot> {
     let surface = shared.gdi.surfaces.get(&top)?;
     let shape = shared.gui.window(top).and_then(|window| window.region.as_ref());
@@ -602,6 +622,18 @@ pub fn compose_window(shared: &SharedState, top: u32, frame: &mut Surface, x: i3
         Some(region) => region.intersect_rect(&surface.bounds()),
         None => Region::from_rect(surface.bounds()),
     };
+    let look = shared.gui.window(top).map_or(crate::win32::see_through::Look::Opaque, crate::win32::see_through::look);
+    if !look.is_opaque() {
+        crate::win32::see_through::blend_surface(frame, surface, x, y, &whole, &look);
+        if let Some(layer) = shown_layer(shared, top) {
+            let mut shot = layer.shot(surface.bounds());
+            if let Some(region) = shape {
+                shot.region = shot.region.intersect(region);
+            }
+            shot.blend_on(frame, x, y, &look);
+        }
+        return None;
+    }
     let Some(layer) = shown_layer(shared, top) else {
         blit_surface(frame, surface, x, y, &whole);
         return None;
@@ -619,6 +651,13 @@ pub fn compose_window(shared: &SharedState, top: u32, frame: &mut Surface, x: i3
     Some(shot)
 }
 
+/// Whether top-level window `top` shows what is behind it (#288): the
+/// desktop then has what is behind it in the frame before
+/// [`compose_window`] blends it over.
+pub fn see_through(shared: &SharedState, top: u32) -> bool {
+    shared.gui.window(top).is_some_and(|window| !crate::win32::see_through::look(window).is_opaque())
+}
+
 /// Copy `region` (in its coordinates) of `surface` to `(x, y)` of `frame`.
 fn blit_surface(frame: &mut Surface, surface: &Surface, x: i32, y: i32, region: &Region) {
     let screen = frame.bounds();
@@ -631,7 +670,15 @@ fn blit_surface(frame: &mut Surface, surface: &Surface, x: i32, y: i32, region: 
         for dy in to.top..to.bottom {
             let source = ((dy - y) * surface.width + (to.left - x)) as usize;
             let target = (dy * frame.width + to.left) as usize;
-            frame.pixels[target..target + n].copy_from_slice(&surface.pixels[source..source + n]);
+            let (to, from) = (&mut frame.pixels[target..target + n], &surface.pixels[source..source + n]);
+            if surface.alpha {
+                // (A surface with an alpha byte shown opaque.)
+                for (d, s) in to.iter_mut().zip(from) {
+                    *d = s & 0xFF_FFFF;
+                }
+            } else {
+                to.copy_from_slice(from);
+            }
         }
     }
 }
@@ -956,6 +1003,13 @@ pub fn window_of_dc(shared: &SharedState, hdc: u32) -> Option<u32> {
 /// at the DC's origin, as SetDIBitsToDevice would: how OpenGL's
 /// SwapBuffers and DXGI's Present show a frame.
 pub fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, width: i32, height: i32, pixels: &[u32]) -> bool {
+    draw_frame_alpha(ctx, memory, hdc, width, height, pixels, false)
+}
+
+/// [`draw_frame`] of a picture whose top byte is its alpha when `alpha`
+/// (premultiplied: a DirectComposition target's): kept in a window
+/// surface that keeps alpha (a glass window's, #288).
+pub fn draw_frame_alpha<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, width: i32, height: i32, pixels: &[u32], alpha: bool) -> bool {
     if pixels.len() < (width.max(0) as usize) * (height.max(0) as usize) {
         return false;
     }
@@ -967,7 +1021,7 @@ pub fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc
             return false;
         }
         let (dx, dy) = dctx.pt(0, 0);
-        copy_frame(target.surface, target.clip, dx, dy, width, height, pixels);
+        copy_frame(target.surface, target.clip, dx, dy, width, height, pixels, alpha);
         true
     });
     match copied {
@@ -1029,7 +1083,7 @@ pub fn present_layer<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M,
     };
     crate::win32::slow::rendering(ctx, || {
         back.resize(count, 0);
-        copy_pixels(&mut back, &pixels[..count]);
+        copy_pixels(&mut back, &pixels[..count], 0xFF_FFFF);
     });
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
@@ -1043,6 +1097,7 @@ pub fn present_layer<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M,
     // makes a buffer of its own.)
     layer.back = std::sync::Arc::try_unwrap(shown).ok();
     (layer.window, layer.hosted, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, 0, x, y, width, height, clip);
+    layer.alpha = false;
     shared.gui.mark_dirty();
     Some(true)
 }
@@ -1054,13 +1109,13 @@ pub fn shown_layer(shared: &SharedState, top: u32) -> Option<&GlLayer> {
     shared.gui.window(layer.window).is_some_and(|w| w.visible).then_some(layer)
 }
 
-/// Copy 0RGB pixels, the top byte cleared, in bands on the processors
-/// for a big frame.
-fn copy_pixels(to: &mut [u32], from: &[u32]) {
+/// Copy pixels, only the bits `keep` (0xFF_FFFF: 0RGB, the top byte
+/// cleared), in bands on the processors for a big frame.
+fn copy_pixels(to: &mut [u32], from: &[u32], keep: u32) {
     let threads = crate::platform::parallel::threads();
     if threads <= 1 || to.len() < FRAME_PARALLEL_PIXELS {
         for (d, s) in to.iter_mut().zip(from) {
-            *d = s & 0xFF_FFFF;
+            *d = s & keep;
         }
         return;
     }
@@ -1070,7 +1125,7 @@ fn copy_pixels(to: &mut [u32], from: &[u32]) {
         let Some(part) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
         let _doing = std::doing("gdi frame copy");
         for (d, s) in part.iter_mut().zip(&from[i * per..]) {
-            *d = s & 0xFF_FFFF;
+            *d = s & keep;
         }
     });
 }
@@ -1107,7 +1162,10 @@ fn flatten_for_dc(shared: &mut SharedState, hdc: u32, reads: bool) {
 /// `y`) of `top`'s surface, inside `clip`. It stays above what this
 /// process draws on `window` until the next frame (#266).
 #[allow(clippy::too_many_arguments)]
-pub fn show_hosted(shared: &mut SharedState, top: u32, window: u32, hosted: u32, x: i32, y: i32, clip: Region, width: i32, height: i32, pixels: &[u32]) {
+///
+/// With `alpha` the frame's top byte is its alpha (premultiplied): a
+/// see-through window is composed with it (#288).
+pub fn show_hosted(shared: &mut SharedState, top: u32, window: u32, hosted: u32, x: i32, y: i32, clip: Region, width: i32, height: i32, pixels: &[u32], alpha: bool) {
     let count = (width.max(0) as usize) * (height.max(0) as usize);
     if pixels.len() < count {
         return;
@@ -1115,16 +1173,22 @@ pub fn show_hosted(shared: &mut SharedState, top: u32, window: u32, hosted: u32,
     let layer = shared.gdi.layers.entry(top).or_default();
     let mut back = layer.back.take().unwrap_or_default();
     back.resize(count, 0);
-    copy_pixels(&mut back, &pixels[..count]);
+    copy_pixels(&mut back, &pixels[..count], if alpha { u32::MAX } else { 0xFF_FFFF });
     let shown = core::mem::replace(&mut layer.front, std::sync::Arc::new(back));
     layer.back = std::sync::Arc::try_unwrap(shown).ok();
     (layer.window, layer.hosted, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, hosted, x, y, width, height, clip);
+    layer.alpha = alpha;
     shared.gui.mark_dirty();
 }
 
 /// Copy a `width` x `height` frame of 0RGB pixels (the top byte is
-/// ignored) to (`dx`, `dy`) of a colour `surface`, inside `clip`.
-pub(crate) fn copy_frame(surface: &mut Surface, clip: &Region, dx: i32, dy: i32, width: i32, height: i32, pixels: &[u32]) {
+/// ignored) to (`dx`, `dy`) of a colour `surface`, inside `clip`. With
+/// `alpha` the top byte is the frame's alpha (premultiplied, a
+/// DirectComposition picture's): kept by a surface with an alpha byte (a
+/// glass window's, #288), dropped by others.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn copy_frame(surface: &mut Surface, clip: &Region, dx: i32, dy: i32, width: i32, height: i32, pixels: &[u32], alpha: bool) {
+    let keep = if alpha { surface.keep() } else { 0xFF_FFFF };
     let dest = Rect::new(dx, dy, dx + width, dy + height);
     let region = clip.intersect_rect(&dest.intersect(&surface.bounds()));
     let stride = surface.width as usize;
@@ -1138,7 +1202,7 @@ pub(crate) fn copy_frame(surface: &mut Surface, clip: &Region, dx: i32, dy: i32,
             let from = ((y - dy) * width + (band.left - dx)) as usize;
             let to = band.left as usize;
             for (d, s) in row[to..to + n].iter_mut().zip(&pixels[from..from + n]) {
-                *d = s & 0xFF_FFFF;
+                *d = s & keep;
             }
         };
         let rows = (band.bottom - band.top).max(0) as usize;
@@ -5786,7 +5850,7 @@ mod tests {
         let frame: Vec<u32> = (0..fw * fh).map(|i| 0xFF00_0000 | i as u32).collect();
         let mut surface = Surface::new(800, 600, 32);
         let clip = Region::from_rect(Rect::new(0, 0, 800, 590)).subtract_rect(&Rect::new(100, 100, 120, 105));
-        copy_frame(&mut surface, &clip, 30, 20, fw, fh, &frame);
+        copy_frame(&mut surface, &clip, 30, 20, fw, fh, &frame, false);
         for y in 0..600 {
             for x in 0..800 {
                 let inside = (30..30 + fw).contains(&x) && (20..20 + fh).contains(&y) && y < 590 && !((100..120).contains(&x) && (100..105).contains(&y));
@@ -5804,7 +5868,7 @@ mod tests {
         surface.pixels.iter_mut().for_each(|p| *p = 0x0012_3456);
         let frame: Vec<u32> = (0..12).map(|i| 0xFF00_0000 | i).collect();
         let clip = Region::from_rect(Rect::new(0, 0, 4, 5)).subtract_rect(&Rect::new(2, 2, 3, 3));
-        copy_frame(&mut surface, &clip, 1, 1, 4, 3, &frame);
+        copy_frame(&mut surface, &clip, 1, 1, 4, 3, &frame, false);
         let at = |x: i32, y: i32| surface.pixels[(y * 6 + x) as usize];
         assert_eq!((at(1, 1), at(2, 1), at(3, 1)), (0, 1, 2), "the top row, alpha dropped");
         assert_eq!(at(4, 1), 0x0012_3456, "outside the clip");
