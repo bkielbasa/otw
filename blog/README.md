@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The filter behind the C runtime: why a crash reporter never ran, and a function the unwinder could not see](2026-12-10-the-filter-behind-the-c-runtime.md) (#310, #311)
 - [A compare-and-swap the wrong way round: Unicorn's atomics under MSVC](2026-12-11-a-compare-and-swap-the-wrong-way-round.md) (#295, #331)
 - [Helpers leave no trace: a pixel counter that counted three times, and OpenGL's fragments in quads](2026-12-10-helpers-leave-no-trace.md) (#322, #323)
 - [A wait holds what it waits on: CloseHandle that closed nothing, and a timer that could not be copied](2026-12-10-a-wait-holds-what-it-waits-on.md) (#305, #306)
