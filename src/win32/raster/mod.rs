@@ -17,6 +17,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod quads;
 pub mod texture;
 
 /// How clip space maps to depth: OpenGL's `-w <= z <= w`, Direct3D's

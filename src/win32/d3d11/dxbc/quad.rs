@@ -65,6 +65,9 @@ pub struct Quad {
     /// The last run took a derivative with a lane off or discarded (the
     /// value D3D leaves undefined; tests compare only the other runs).
     pub(crate) divergent: bool,
+    /// d/dy is taken upwards (OpenGL's window y, against the rows of
+    /// lanes 0 1 above 2 3): its sign flips.
+    pub y_up: bool,
     temps: Vec<Lanes>,
     indexable: Vec<Vec<Lanes>>,
     frames: Vec<Frame>,
@@ -84,6 +87,7 @@ impl Quad {
             depth: [None; 4],
             discarded: 0,
             divergent: false,
+            y_up: false,
             temps: vec![[[0; 4]; 4]; p.temp_count as usize],
             indexable: p.indexable.iter().map(|&size| vec![[[0; 4]; 4]; size as usize]).collect(),
             frames: Vec::with_capacity(8),
@@ -202,12 +206,12 @@ fn map1(x: Lanes, g: impl Fn(u32) -> u32) -> Lanes {
 /// The derivatives (d/dx, d/dy) of `v` for lane `l`: its row's and its
 /// column's differences (`coarse`: the top row's and the left column's).
 /// As the pixel-at-a-time runs computed them: (neighbour - own) times 1
-/// for an even x (y), -1 for an odd one.
-pub(crate) fn gradient(v: &[[f32; 4]; 4], l: usize, coarse: bool) -> ([f32; 4], [f32; 4]) {
+/// for an even x (y), -1 for an odd one (`y_up`: y the other way).
+pub(crate) fn gradient(v: &[[f32; 4]; 4], l: usize, coarse: bool, y_up: bool) -> ([f32; 4], [f32; 4]) {
     let l = if coarse { 0 } else { l };
     let d = |own: usize, other: usize, sign: f32| -> [f32; 4] { core::array::from_fn(|c| (v[other][c] - v[own][c]) * sign) };
     let sx = if l & 1 == 0 { 1.0 } else { -1.0 };
-    let sy = if l & 2 == 0 { 1.0 } else { -1.0 };
+    let sy = if (l & 2 == 0) != y_up { 1.0 } else { -1.0 };
     (d(l, l ^ 1, sx), d(l, l ^ 2, sy))
 }
 
@@ -501,7 +505,7 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
                     if !m.derivatives {
                         return [0; 4];
                     }
-                    let (dx, dy) = gradient(&value, l, coarse);
+                    let (dx, dy) = gradient(&value, l, coarse, m.q.y_up);
                     if along_x { dx } else { dy }.map(b)
                 });
                 m.write(&ops[0], v, sat);
@@ -752,7 +756,7 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
                         continue;
                     }
                     let implicit = |bias: f32| {
-                        let (ddx, ddy) = if m.derivatives { gradient(&coord, l, false) } else { ([0.0; 4], [0.0; 4]) };
+                        let (ddx, ddy) = if m.derivatives { gradient(&coord, l, false, m.q.y_up) } else { ([0.0; 4], [0.0; 4]) };
                         Lod::Gradient { ddx, ddy, bias }
                     };
                     let (lod, compare) = match opcode {

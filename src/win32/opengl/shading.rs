@@ -80,8 +80,12 @@ pub(super) struct FragmentProgram {
     /// The program as affine forms, when it is one (`dxbc::affine`).
     affine: Option<Affine>,
     scratch: Vec<f32>,
-    /// Its samples need derivatives: the quad's neighbours run first.
+    /// Its samples need derivatives: the quad's neighbours run first (a
+    /// fragment at a time) or as helper lanes (a quad at a time).
     derivatives: bool,
+    /// Its fragments of triangles run a 2x2 quad at a time (#323), here:
+    /// an interpreted program `dxbc::quad` takes.
+    pub(super) quad: Option<dxbc::Quad>,
     /// Its textures are all plain 2D ones, sampled by their own
     /// parameters (what `fill_rect` reads).
     pub(super) plain: bool,
@@ -92,6 +96,23 @@ pub(super) struct FragmentProgram {
 fn fast_path() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     !*OFF.get_or_init(|| std::env::var_os("OTW_GL_INTERPRET").is_some_and(|v| v != "0"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: shade a fragment at a time, as before #323 (to compare).
+    pub(super) static FRAGMENT_AT_A_TIME: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    /// Tests: the quads shaded, and their helper lanes.
+    pub(super) static QUADS: core::cell::Cell<(u32, u32)> = const { core::cell::Cell::new((0, 0)) };
+}
+
+/// Whether interpreted programs run a quad at a time.
+fn quads_on() -> bool {
+    #[cfg(test)]
+    if FRAGMENT_AT_A_TIME.with(core::cell::Cell::get) {
+        return false;
+    }
+    true
 }
 
 /// The value of a fragment shader input register's component.
@@ -507,8 +528,14 @@ impl Context {
             if !plain {
                 affine = None;
             }
+            let quad = (affine.is_none() && fs.shader.runs_quads() && quads_on()).then(|| {
+                let mut quad = dxbc::Quad::new(&fs.shader);
+                quad.y_up = true;
+                quad
+            });
             FragmentProgram {
                 derivatives,
+                quad,
                 plain,
                 invocation: Invocation::new(&fs.shader),
                 inputs,
@@ -652,6 +679,61 @@ impl FragmentProgram {
         }
         let color = floats(invocation.outputs.first().copied().unwrap_or([0; 4]));
         Some((color, invocation.depth))
+    }
+
+    /// Shade a quad of a triangle's fragments (`lanes`: their places in
+    /// `pending`, u32::MAX where the quad's pixel is not one) in lockstep
+    /// (#323): its other pixels run as helpers where `plane` puts them
+    /// when the program takes derivatives. The lanes shaded and kept (not
+    /// discarded); `lane` gives each one's results.
+    pub(super) fn shade_quad(&mut self, pending: &raster::quads::Quads, lanes: [u32; 4], plane: Option<&raster::Plane>, flat: &[bool], scratch: &mut Vec<f32>) -> u8 {
+        let FragmentProgram { linked, quad, inputs, constants, sampler_units, units, textures, height, derivatives, .. } = self;
+        let (Some(fs), Some(quad)) = (linked.fragment.as_ref(), quad.as_mut()) else { return 0 };
+        let Some(&first) = lanes.iter().find(|&&i| i != u32::MAX) else { return 0 };
+        let first = pending.whole(first);
+        let (x0, y0) = (first.x & !1, first.y & !1);
+        let helpers = plane.filter(|_| *derivatives);
+        let mut pixels = 0u8;
+        for l in 0..4 {
+            let lane = &mut quad.inputs[l];
+            let mut fill = |f: &raster::Fragment| {
+                for (reg, source) in inputs.iter() {
+                    if let Some(input) = lane.get_mut(*reg) {
+                        *input = core::array::from_fn(|c| input_value(*source, f, *height, c));
+                    }
+                }
+            };
+            if lanes[l] != u32::MAX {
+                pixels |= 1 << l;
+                fill(&pending.whole(lanes[l]));
+            } else if let Some(plane) = helpers {
+                // A helper: the quad's pixel outside the triangle, its
+                // values where the triangle's plane puts them.
+                let (x, y) = (x0 + (l as i32 & 1), y0 + (l as i32 >> 1));
+                plane.values_at(x, y, flat, &[], first.values, scratch);
+                fill(&raster::Fragment { x, y, values: scratch, ..first });
+            }
+        }
+        #[cfg(test)]
+        QUADS.with(|n| {
+            let (quads, helper_lanes) = n.get();
+            n.set((quads + 1, helper_lanes + if helpers.is_some() { 4 - pixels.count_ones() } else { 0 }));
+        });
+        let bound = Bound { constants, textures, units, sampler_units };
+        if dxbc::execute_quad(&fs.shader, quad, &bound, dxbc::Lanes4 { pixels, derivatives: helpers.is_some() }).is_err() {
+            return 0;
+        }
+        pixels & !quad.discarded
+    }
+
+    /// Lane `l`'s results of the last `shade_quad`: its colour and depth
+    /// (and its outputs for `output`).
+    pub(super) fn lane(&mut self, l: usize) -> ([f32; 4], Option<f32>) {
+        let Some(quad) = self.quad.as_ref() else { return ([0.0; 4], None) };
+        for (o, v) in self.invocation.outputs.iter_mut().zip(&quad.outputs[l]) {
+            *o = *v;
+        }
+        (floats(quad.outputs[l].first().copied().unwrap_or([0; 4])), quad.depth[l])
     }
 
     /// Shade a fragment: its colour and depth, or None (discarded).

@@ -2231,6 +2231,9 @@ impl Pass {
         if let Some(extra) = target.extra.as_mut() {
             extra.triangles = true;
         }
+        // A program that runs a quad at a time gets its fragments of a
+        // triangle by 2x2 quad (#323).
+        let mut pending = target.program.as_ref().is_some_and(|p| p.quad.is_some()).then(|| raster::quads::Quads::new(setup.clip));
         for &(a, b, c, provoking) in triangles.iter() {
             // A quad's first triangle leaves out its provoking (last)
             // vertex: its third corner takes that vertex's flat values.
@@ -2245,7 +2248,21 @@ impl Pass {
             let corners = [&transformed[a], &transformed[b], third];
             // A neighbour pixel's values, for derivatives (mip levels).
             let plane = raster::Plane::new(&setup.viewport, corners);
-            raster::triangle(setup, corners, index, &mut |f| target.fragment_at(f, plane.as_ref()));
+            match pending.as_mut() {
+                Some(pending) => {
+                    raster::triangle(setup, corners, index, &mut |f| {
+                        if !target.admits(f) {
+                            return;
+                        }
+                        if !pending.takes(f) {
+                            target.shade_quads(pending, plane.as_ref());
+                        }
+                        pending.push(f);
+                    });
+                    target.shade_quads(pending, plane.as_ref());
+                }
+                None => raster::triangle(setup, corners, index, &mut |f| target.fragment_at(f, plane.as_ref())),
+            }
         }
     }
 
@@ -2512,31 +2529,70 @@ impl Target {
     /// A fragment of a triangle whose values `plane` gives anywhere (for
     /// derivatives: mip levels), or of a line or point (None).
     fn fragment_at(&mut self, f: &raster::Fragment, plane: Option<&raster::Plane>) {
+        if !self.admits(f) {
+            return;
+        }
+        let shaded = match &mut self.program {
+            Some(program) => match program.shade_at(f, plane, &self.flat, &mut self.scratch) {
+                Some(shaded) => Some(shaded),
+                None => return,
+            },
+            None => None,
+        };
+        self.complete(f, shaded, plane);
+    }
+
+    /// Whether a fragment is shaded: its pixel is the context's, and, for
+    /// a program that leaves depth alone and keeps every fragment, it
+    /// passes the depth test (done first, so hidden fragments are not
+    /// shaded).
+    fn admits(&self, f: &raster::Fragment) -> bool {
+        let window_y = self.height as i32 - 1 - f.y;
+        if self.extra.as_ref().is_some_and(|extra| !extra.owns(f.x, window_y)) {
+            return false;
+        }
+        // Stencil (and so the depth test's stencil update) needs the
+        // whole test after shading.
+        let stencil = self.extra.as_ref().is_some_and(|e| e.stencil.is_some());
+        if let (Some(program), Some(func)) = (&self.program, self.depth_test) {
+            if program.early_depth && !stencil && self.samples.is_none() {
+                let at = (f.y as u32 * self.width + f.x as u32) as usize;
+                let z = f.z + self.depth_offset;
+                return func.test(z.clamp(0.0, 1.0), self.depth[at]);
+            }
+        }
+        true
+    }
+
+    /// Shade the quads gathered in `pending` (a triangle's, whose values
+    /// `plane` gives anywhere) and put each fragment kept through the
+    /// rest of the stage; `pending` is emptied.
+    fn shade_quads(&mut self, pending: &mut raster::quads::Quads, plane: Option<&raster::Plane>) {
+        for k in 0..pending.quads.len() {
+            let lanes = pending.quads[k].1;
+            let Some(program) = self.program.as_mut() else { break };
+            let kept = program.shade_quad(pending, lanes, plane, &self.flat, &mut self.scratch);
+            for (l, &index) in lanes.iter().enumerate() {
+                if kept & (1 << l) != 0 {
+                    let shaded = self.program.as_mut().map(|p| p.lane(l));
+                    self.complete(&pending.whole(index), shaded, plane);
+                }
+            }
+        }
+        pending.clear();
+    }
+
+    /// The rest of the stage for a fragment admitted (`admits`) and
+    /// shaded (`shaded`: the program's colour and depth; None: no
+    /// program): texturing (by `plane`'s derivatives), fog, the alpha
+    /// test, and the merge.
+    fn complete(&mut self, f: &raster::Fragment, shaded: Option<([f32; 4], Option<f32>)>, plane: Option<&raster::Plane>) {
         let at = (f.y as u32 * self.width + f.x as u32) as usize;
         let value = |i: usize| f.values.get(i).copied().unwrap_or(1.0);
         let mut color = [value(0), value(1), value(2), value(3)];
         let mut raw = color;
         let mut z = f.z + self.depth_offset;
-        let window_y = self.height as i32 - 1 - f.y;
-        if let Some(extra) = &self.extra {
-            if !extra.owns(f.x, window_y) {
-                return;
-            }
-        }
-        // Stencil (and so the depth test's stencil update) needs the
-        // whole test after shading.
-        let stencil = self.extra.as_ref().is_some_and(|e| e.stencil.is_some());
-        if let Some(program) = &mut self.program {
-            // A shader that leaves depth alone and keeps every fragment is
-            // depth-tested first, so hidden fragments are not shaded.
-            if program.early_depth && !stencil && self.samples.is_none() {
-                if let Some(func) = self.depth_test {
-                    if !func.test(z.clamp(0.0, 1.0), self.depth[at]) {
-                        return;
-                    }
-                }
-            }
-            let Some((shaded, depth)) = program.shade_at(f, plane, &self.flat, &mut self.scratch) else { return };
+        if let Some((shaded, depth)) = shaded {
             raw = shaded;
             color = shaded.map(|c| c.clamp(0.0, 1.0));
             if let Some(d) = depth {

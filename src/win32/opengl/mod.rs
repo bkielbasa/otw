@@ -53,6 +53,8 @@ mod tests_modern;
 #[cfg(test)]
 mod tests_provoking;
 #[cfg(test)]
+mod tests_quads;
+#[cfg(test)]
 mod tests_attrib;
 #[cfg(test)]
 mod tests_lists;
