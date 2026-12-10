@@ -23,6 +23,7 @@ the templates in `_layouts/` and `_includes/`.
 - [Four pixels in lockstep: a software pixel shader that runs 2 × 2 quads, and the neighbours that were never where the rasterizer put them](2026-12-10-four-pixels-in-lockstep.md) (#293, #292)
 - [The handle that means "me": what a child inherits, and a copy that was its original](2026-12-10-the-handle-that-means-me.md) (#298, #299, #300)
 - [Drawn in the colour it had: telling a drawn pixel from an untouched one by asking, not by comparing](2026-12-10-drawn-in-the-colour-it-had.md) (#321)
+- [Offsets that look like pointers: OpenGL's unpack path as the mirror of pack, pixel buffer objects, and 24 bits of depth in a float](2026-12-10-offsets-that-look-like-pointers.md) (#318, #319, #320)
 - [Reading pixels back out: OpenGL's pack path, a luminance that is a sum, and a packed type read backwards](2026-12-10-reading-pixels-back-out.md) (#286)
 - [A pixel is in by its corner: Windows' polygon regions, ellipses drawn as polylines, and the outline WidenPath leaves](2026-12-10-a-pixel-is-in-by-its-corner.md) (#315, #316, #317)
 - [A wide pen is a region: round corners nobody asked for, gaps in the background colour, and dashes three pixels long](2026-12-10-a-wide-pen-is-a-region.md) (#303, #304)
