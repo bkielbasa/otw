@@ -497,7 +497,7 @@ fn denied_target(pc: u64, denied_page: u64) -> Option<u64> {
 fn emulate(
     uc: &mut Unicorn<'_, ()>,
     state: &Rc<RefCell<RunState<'_>>>,
-    begin: u32,
+    begin: u64,
     until: u32,
     timeout: u64,
     count: usize,
@@ -623,7 +623,7 @@ fn emulate(
         lock.reacquire(depth);
         result
     };
-    let mut result = run(uc, begin as u64);
+    let mut result = run(uc, begin);
     while result.is_err() && deliver_fault(uc, state) {
         let next_pc = uc.reg_read(Reg::PC).unwrap_or(0);
         result = run(uc, next_pc);
@@ -752,7 +752,7 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
             .or_else(|| scan(0x1000_0000, LIMIT))
     }
 
-    fn call_guest_full(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+    fn call_guest_full(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         let run = self.run?;
         if func == 0 {
             return None;
@@ -883,10 +883,14 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         _ecx: Option<u32>,
     ) -> Option<u32> {
         let wide: Vec<u64> = args.iter().map(|&value| value as u64).collect();
-        self.call_guest_full(func, &wide).map(|value| value as u32)
+        self.call_guest_full(func.into(), &wide).map(|value| value as u32)
     }
 
     fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+        self.call_guest_full(func.into(), args)
+    }
+
+    fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         self.call_guest_full(func, args)
     }
 
@@ -1106,7 +1110,8 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         let _ = self.uc.reg_write(Reg::X18, tib as u64);
         let begin = slot
             .retry_pc
-            .unwrap_or_else(|| self.uc.reg_read(Reg::PC).unwrap_or(0) as u32);
+            .map(u64::from)
+            .unwrap_or_else(|| self.uc.reg_read(Reg::PC).unwrap_or(0));
         let result = emulate(self.uc, run, begin, THREAD_STOP, 0, 0);
         let signal = run.borrow_mut().thread_signal.take();
         let outcome = match signal {
@@ -1424,7 +1429,7 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
         let result = if process.ending.load(Ordering::SeqCst) {
             Ok(())
         } else {
-            emulate(&mut uc, &state, entry, THREAD_STOP, 0, 0)
+            emulate(&mut uc, &state, entry.into(), THREAD_STOP, 0, 0)
         };
         let signal = state.borrow_mut().thread_signal.take();
         let (exit_code, error) = {
@@ -1915,15 +1920,15 @@ impl<'a> Process<'a> {
             }
         }
         let begin = if self.started {
-            let pc = self.uc.reg_read(Reg::PC).unwrap_or(0) as u32;
-            if pc == YIELD_ADDRESS {
-                self.state.borrow().yield_pc
+            let pc = self.uc.reg_read(Reg::PC).unwrap_or(0);
+            if pc == u64::from(YIELD_ADDRESS) {
+                u64::from(self.state.borrow().yield_pc)
             } else {
                 pc
             }
         } else {
             self.started = true;
-            self.entry
+            u64::from(self.entry)
         };
         self.state.borrow_mut().yielded = false;
         let state = self.state.clone();
@@ -1952,7 +1957,7 @@ impl<'a> Process<'a> {
             emulation = emulate(
                 uc,
                 &state,
-                resume.eip,
+                resume.eip.into(),
                 YIELD_ADDRESS,
                 TIMEOUT_SECONDS * SECOND_SCALE,
                 MAX_INSTRUCTIONS,
@@ -2197,7 +2202,7 @@ fn build<'a>(
         if let Err(error) = emulate(
             &mut uc,
             &state,
-            module.image.entry_va(),
+            module.image.entry_va().into(),
             SENTINEL_BASE,
             TIMEOUT_SECONDS * SECOND_SCALE,
             MAX_INSTRUCTIONS,

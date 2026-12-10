@@ -838,7 +838,10 @@ pub trait GuestMemory {
     }
 
     /// Call guest code with full 64-bit arguments, returning all of RAX (EAX
-    /// in a 32-bit process).
+    /// in a 32-bit process). Only for code known to be below 4 GiB (OTW's
+    /// own stubs, a DLL OTW placed): a function the program hands over
+    /// goes through [`call_guest_at`](Self::call_guest_at), which keeps a
+    /// 64-bit program's address whole (#271).
     fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
         let narrow: Vec<u32> = args.iter().map(|&value| value as u32).collect();
         self.call_guest(func, &narrow).map(u64::from)
