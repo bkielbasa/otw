@@ -487,6 +487,9 @@ pub(crate) struct Runner {
     /// The threads waiting for a wake-up on an address (what a wake-up
     /// made without the lock looks at: `win32::lockless::AddressWaiters`).
     address_waiters: alloc::sync::Arc<otw_vm::win32::lockless::AddressWaiters>,
+    /// The process's count of vectored exception handlers, that
+    /// OutputDebugString without the lock looks at (#263).
+    vectored_handlers: alloc::sync::Arc<otw_vm::win32::lockless::VectoredHandlers>,
     /// The process's heap, with its own lock: the C runtime's `malloc` and
     /// `free` made without the process's lock use it (#203).
     heap: otw_vm::win32::GuestHeap,
@@ -935,6 +938,8 @@ impl Runner {
                 LOCKLESS_WAKES[usize::from(value.is_none())].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             }
             value
+        } else if name.starts_with("OutputDebugString") {
+            otw_vm::win32::lockless::debug_string(name, args, &self.vectored_handlers, &mut memory)
         } else if otw_vm::win32::lockless::heap_function(name) {
             otw_vm::win32::lockless::heap_call(name, args, &self.heap, thread, &mut memory)
         } else {
@@ -1939,6 +1944,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         entries: vm.iat().entries.clone(),
         lockless: vm.iat().entries.iter().map(|_| core::sync::atomic::AtomicU8::new(otw_vm::win32::lockless::UNKNOWN)).collect(),
         address_waiters: shared.borrow().sync.address_waiters.clone(),
+        vectored_handlers: shared.borrow().nt.vectored_count.clone(),
         heap: shared.borrow().heap.same(),
         name: path.rsplit('\\').next().unwrap_or(path).into(),
         tags: RefCell::new(alloc::vec![0; vm.iat().entries.len()]),

@@ -40,6 +40,8 @@ pub struct State {
     pub ports: HashMap<u32, VecDeque<(u32, u64, u64, std::time::Instant)>>,
     /// Vectored exception handlers, first to call first.
     pub vectored: Vec<(u32, u64)>,
+    /// Their count, for a call made without the lock (`lockless`).
+    pub vectored_count: std::sync::Arc<crate::win32::lockless::VectoredHandlers>,
     next_vectored: u32,
     /// Function tables added for generated code: (base, table, count).
     pub function_tables: Vec<(u64, u64, u32)>,
@@ -1215,11 +1217,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 } else {
                     shared.nt.vectored.push((handle, arg(1)));
                 }
+                shared.nt.vectored_count.set(shared.nt.vectored.len());
             }
             ok(handle as u64)
         }
         "RemoveVectoredExceptionHandler" | "RemoveVectoredContinueHandler" => {
-            ctx.shared.borrow_mut().nt.vectored.retain(|(h, _)| *h != p(0));
+            let mut shared = ctx.shared.borrow_mut();
+            shared.nt.vectored.retain(|(h, _)| *h != p(0));
+            shared.nt.vectored_count.set(shared.nt.vectored.len());
             ok(1)
         }
         "RtlAddFunctionTable" => {

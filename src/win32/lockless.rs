@@ -384,12 +384,34 @@ fn multi_byte_to_wide_char(args: &[u64], memory: &mut dyn Memory) -> Option<u64>
     Some(units.len() as u64)
 }
 
-/// `OutputDebugStringA`/`W(text)`: with no debugger (OTW has none), the
-/// string goes nowhere, unless OTW prints debug strings
-/// (OTW_DEBUG_STRINGS): then to the log, as the call with the lock prints
-/// it (`[debug] ` and the ANSI text; a W string in the ANSI code page).
-/// VLC: ~2,000 calls in 5 s, each ~12 us of vlc.exe's lock (#256).
-fn output_debug_string(name: &str, args: &[u64], memory: &mut dyn Memory) -> Option<u64> {
+/// How many vectored exception handlers the process has: what
+/// `OutputDebugString` without the lock looks at (`debug_string`). The
+/// subsystem keeps it with its list (`nt`, `AddVectoredExceptionHandler`).
+#[derive(Debug, Default)]
+pub struct VectoredHandlers(std::sync::atomic::AtomicU32);
+
+impl VectoredHandlers {
+    /// The process has `count` of them now.
+    pub fn set(&self, count: usize) {
+        self.0.store(count as u32, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn any(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire) != 0
+    }
+}
+
+/// `OutputDebugStringA`/`W(text)` without the lock: with no debugger (OTW
+/// has none) and no vectored exception handler, the string goes nowhere,
+/// unless OTW prints debug strings (OTW_DEBUG_STRINGS): then to the log,
+/// as the call with the lock prints it (`[debug] ` and the ANSI text; a W
+/// string in the ANSI code page). VLC: ~2,000 calls in 5 s, each ~12 us of
+/// vlc.exe's lock (#256). A process with a vectored handler goes the
+/// usual way: its handlers see the call's DBG_PRINTEXCEPTION_C (#263).
+pub fn debug_string(name: &str, args: &[u64], handlers: &VectoredHandlers, memory: &mut dyn Memory) -> Option<u64> {
+    if !matches!(name, "OutputDebugStringA" | "OutputDebugStringW") || handlers.any() {
+        return None;
+    }
     if std::env::var_os("OTW_DEBUG_STRINGS").is_none() {
         return Some(0);
     }
@@ -433,7 +455,6 @@ pub fn call(name: &str, args: &[u64], memory: &mut dyn Memory) -> Option<u64> {
             Some(1)
         }
         "MultiByteToWideChar" => multi_byte_to_wide_char(args, memory),
-        "OutputDebugStringA" | "OutputDebugStringW" => output_debug_string(name, args, memory),
         "ProcessPrng" => {
             let (buffer, length) = (arg(0)?, arg(1)? as usize);
             if length > RANDOM_MAX {
@@ -661,8 +682,18 @@ mod tests {
         assert!(handles("KERNEL32.dll", "OutputDebugStringW") && handles("KERNEL32.dll", "OutputDebugStringA"));
         assert!(std::env::var_os("OTW_DEBUG_STRINGS").is_none());
         let mut program = Program { bytes: BTreeMap::new(), absent: 0..0x10_0000 };
-        assert_eq!(call("OutputDebugStringW", &[0x9000], &mut program), Some(0));
-        assert_eq!(call("OutputDebugStringA", &[0], &mut program), Some(0));
+        let none = VectoredHandlers::default();
+        assert_eq!(debug_string("OutputDebugStringW", &[0x9000], &none, &mut program), Some(0));
+        assert_eq!(debug_string("OutputDebugStringA", &[0], &none, &mut program), Some(0));
+        // A process with a vectored handler: the usual way, where the
+        // handler sees the exception (#263); nothing was done.
+        let one = VectoredHandlers::default();
+        one.set(1);
+        assert_eq!(debug_string("OutputDebugStringA", &[0], &one, &mut program), None);
+        assert_eq!(debug_string("OutputDebugStringW", &[0x9000], &one, &mut program), None);
+        one.set(0);
+        assert_eq!(debug_string("OutputDebugStringA", &[0], &one, &mut program), Some(0));
+        assert_eq!(call("OutputDebugStringA", &[0], &mut program), None, "not one of call's");
         // With them printed: the string, where it is there already.
         let mut program = Program { bytes: BTreeMap::new(), absent: 0xB000..0xC000 };
         program.write_present(0x9000, &[b'h', 0, b'i', 0, 0xAC, 0x20, b'\n', 0, 0, 0]).unwrap();
