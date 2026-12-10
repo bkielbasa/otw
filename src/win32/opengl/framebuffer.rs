@@ -692,9 +692,10 @@ impl Context {
     /// rectangle at (x, y) into the bound texture of `target` (a cube
     /// map's face by its own target, a 3D texture's slice or an array's
     /// layer by the offset's z): a whole level of `internal`
-    /// (`offset` None), or a part of one.
+    /// (`offset` None) with a border of `border` (the rectangle counts
+    /// it on both sides), or a part of one.
     #[allow(clippy::too_many_arguments)]
-    pub fn copy_to_target(&mut self, target: u32, level: u32, internal: Option<u32>, offset: Option<[i32; 3]>, x: i32, y: i32, width: u32, height: u32) {
+    pub fn copy_to_target(&mut self, target: u32, level: u32, internal: Option<u32>, offset: Option<[i32; 3]>, x: i32, y: i32, width: u32, height: u32, border: u32) {
         let name = self.bound_to(super::textures::binding_target(target));
         let Some(texture) = self.textures.get(&name).filter(|_| name != 0) else {
             return self.set_error(GL_INVALID_OPERATION);
@@ -711,7 +712,7 @@ impl Context {
             }
         }
         let texels = floats.iter().map(|&c| crate::win32::raster::pack_argb(c)).collect();
-        let up = super::textures::TexUpload { target, level, internal, size: [width, height, 1], offset, texels, floats: floats_kept.then_some(floats) };
+        let up = super::textures::TexUpload { target, level, internal, size: [width, height, 1], offset, texels, floats: floats_kept.then_some(floats), border };
         self.command(Cmd::TexUpload(Box::new(up)));
     }
 

@@ -26,6 +26,7 @@ use crate::platform::prelude::*;
 
 pub mod api;
 pub mod attrib;
+pub mod borders;
 pub mod clip;
 pub mod context;
 pub mod eval;
@@ -60,6 +61,8 @@ mod tests_eval;
 mod tests_proxy;
 #[cfg(test)]
 mod tests_levels;
+#[cfg(test)]
+mod tests_borders;
 #[cfg(test)]
 mod tests_fixed;
 #[cfg(test)]

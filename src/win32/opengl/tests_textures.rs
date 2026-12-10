@@ -57,7 +57,7 @@ fn use_program(c: &mut Context, vs: &str, fs: &str) {
 }
 
 fn upload(c: &mut Context, target: u32, internal: u32, size: [u32; 3], texels: Vec<u32>, floats: Option<Vec<[f32; 4]>>) {
-    c.command(Cmd::TexUpload(Box::new(TexUpload { target, level: 0, internal, size, offset: None, texels, floats })));
+    c.command(Cmd::TexUpload(Box::new(TexUpload { target, level: 0, internal, size, offset: None, texels, floats, border: 0 })));
 }
 
 fn nearest(c: &mut Context, target: u32) {
@@ -373,11 +373,11 @@ fn sub_images_land_in_layers_and_faces() {
     let mut c = context(2, 2);
     c.command(Cmd::BindTextureTo(0x806F, 4));
     upload(&mut c, 0x806F, 0x8058, [2, 1, 2], vec![0; 4], None);
-    let up = TexUpload { target: 0x806F, level: 0, internal: 0, size: [1, 1, 1], offset: Some([1, 0, 1]), texels: vec![GREEN], floats: None };
+    let up = TexUpload { target: 0x806F, level: 0, internal: 0, size: [1, 1, 1], offset: Some([1, 0, 1]), texels: vec![GREEN], floats: None, border: 0 };
     c.command(Cmd::TexUpload(Box::new(up)));
     assert_eq!(c.textures[&4].texels, vec![0, 0, 0, GREEN]);
     // Out of range: GL_INVALID_VALUE.
-    let up = TexUpload { target: 0x806F, level: 0, internal: 0, size: [1, 1, 1], offset: Some([0, 0, 2]), texels: vec![GREEN], floats: None };
+    let up = TexUpload { target: 0x806F, level: 0, internal: 0, size: [1, 1, 1], offset: Some([0, 0, 2]), texels: vec![GREEN], floats: None, border: 0 };
     c.command(Cmd::TexUpload(Box::new(up)));
     assert_eq!(c.error, GL_INVALID_VALUE);
 }
@@ -561,7 +561,7 @@ fn copy_tex_sub_image_3d_copies_into_a_slice_or_a_layer() {
     c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT));
     // A 3D texture's slice 1, at texel (1, 0), 2 x 1 of the window.
     layered(&mut c, 0x806F, 4, 4, 2, 3);
-    c.copy_to_target(0x806F, 0, None, Some([1, 0, 1]), 0, 0, 2, 1);
+    c.copy_to_target(0x806F, 0, None, Some([1, 0, 1]), 0, 0, 2, 1, 0);
     let t = &c.textures[&4];
     let slice = |layer: usize| t.texels[layer * 8..layer * 8 + 8].to_vec();
     assert_eq!(slice(0), vec![BLUE; 8]);
@@ -569,15 +569,15 @@ fn copy_tex_sub_image_3d_copies_into_a_slice_or_a_layer() {
     assert_eq!(slice(2), vec![BLUE; 8]);
     // A 2D array's layer 2.
     layered(&mut c, 0x8C1A, 5, 2, 2, 3);
-    c.copy_to_target(0x8C1A, 0, None, Some([0, 0, 2]), 0, 0, 2, 2);
+    c.copy_to_target(0x8C1A, 0, None, Some([0, 0, 2]), 0, 0, 2, 2, 0);
     assert_eq!(c.textures[&5].texels[8..], [RED; 4]);
     assert_eq!(c.textures[&5].texels[..8], [BLUE; 8]);
     // Past its layers: GL_INVALID_VALUE.
-    c.copy_to_target(0x8C1A, 0, None, Some([0, 0, 3]), 0, 0, 2, 2);
+    c.copy_to_target(0x8C1A, 0, None, Some([0, 0, 3]), 0, 0, 2, 2, 0);
     assert_eq!(c.take_error(), GL_INVALID_VALUE);
     // No texture bound: GL_INVALID_OPERATION.
     c.command(Cmd::BindTextureTo(0x806F, 0));
-    c.copy_to_target(0x806F, 0, None, Some([0, 0, 0]), 0, 0, 1, 1);
+    c.copy_to_target(0x806F, 0, None, Some([0, 0, 0]), 0, 0, 1, 1, 0);
     assert_eq!(c.take_error(), GL_INVALID_OPERATION);
 }
 
@@ -591,8 +591,8 @@ fn copy_tex_image_2d_fills_a_cube_maps_face() {
         upload(&mut c, 0x8515 + face, 0x1908, [2, 2, 1], vec![BLUE; 4], None);
     }
     // glCopyTexSubImage2D of -Y (face 3), and glCopyTexImage2D of +Z.
-    c.copy_to_target(0x8518, 0, None, Some([0, 0, 0]), 0, 0, 2, 2);
-    c.copy_to_target(0x8519, 0, Some(0x1908), None, 0, 0, 2, 2);
+    c.copy_to_target(0x8518, 0, None, Some([0, 0, 0]), 0, 0, 2, 2, 0);
+    c.copy_to_target(0x8519, 0, Some(0x1908), None, 0, 0, 2, 2, 0);
     let t = &c.textures[&3];
     assert_eq!(t.slice(0, 3).2, [GREEN; 4]);
     assert_eq!(t.slice(0, 4).2, [GREEN; 4]);

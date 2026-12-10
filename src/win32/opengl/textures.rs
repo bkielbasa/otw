@@ -77,9 +77,10 @@ pub fn multisample_upload(texture: &mut Texture, target: u32, samples: u32, inte
     let samples = storage_samples(samples);
     let layers = if target == GL_TEXTURE_2D_MULTISAMPLE_ARRAY { size[2].max(1) } else { 1 };
     let n = (size[0] * size[1] * layers) as usize;
-    let up = TexUpload { target, level: 0, internal, size: [size[0], size[1], layers], offset: None, texels: vec![0; n], floats: None };
+    let up = TexUpload { target, level: 0, internal, size: [size[0], size[1], layers], offset: None, texels: vec![0; n], floats: None, border: 0 };
     texture.levels.clear();
     texture.float_levels.clear();
+    texture.level_borders.clear();
     texture.upload(up);
     texture.samples = samples;
     texture.fixed_samples = fixed;
@@ -361,6 +362,10 @@ pub struct TexUpload {
     pub texels: Vec<u32>,
     /// The same as floats, for float and integer formats.
     pub floats: Option<Vec<[f32; 4]>>,
+    /// A whole image's border (`size` counts it on both sides): kept
+    /// apart from the image (`borders`). A sub-image's offset counts
+    /// from the border (-b).
+    pub border: u32,
 }
 
 impl Texture {
@@ -437,7 +442,10 @@ impl Texture {
         let base = self.level_formats.first().copied().flatten().map_or(self.internal, |(internal, _)| internal);
         let (internal, border) = given.unwrap_or((base, 0));
         let layers = if width == 0 || height == 0 { 1 } else { (texels.len() as u32 / (width * height)).max(1) };
-        Some(LevelImage { width, height, layers, internal, border })
+        // A bordered level keeps its inner image (`borders`): its sizes
+        // count the border on both sides (table 6.20: w_s = w_t + 2b).
+        let [bx, by, bz] = self.border_widths(level).map(|b| 2 * b as u32);
+        Some(LevelImage { width: width + bx, height: height + by, layers: layers + bz, internal, border })
     }
 
     /// A level's float texels, when its format keeps them.
@@ -511,6 +519,9 @@ impl Texture {
         let (w, h, texels) = self.level(level);
         if w == 0 || h == 0 {
             return [0.0, 0.0, 0.0, 1.0];
+        }
+        if self.border_of(level) > 0 {
+            return self.sample_bordered(p, level, linear, coord, compare, offset);
         }
         let layers = self.layers_of(level);
         let floats = self.level_floats(level);
@@ -646,13 +657,19 @@ impl Texture {
     /// Store an upload (its target already found to be this texture's).
     /// False when a sub-image does not fit.
     pub fn upload(&mut self, up: TexUpload) -> bool {
-        let [w, h, d] = up.size;
         let face = up.target.wrapping_sub(GL_TEXTURE_CUBE_MAP_POSITIVE_X);
         let face = (face < 6).then_some(face);
         let level = up.level as usize;
         if let Some(offset) = up.offset {
             return self.sub_image(level, face, offset, up.size, &up.texels, up.floats.as_deref());
         }
+        // A bordered image: its border apart, the inner image stored as
+        // any (a border-less one forgets the level's border).
+        if up.border == 0 {
+            self.forget_border(level);
+        }
+        let Some(up) = self.split_border(up) else { return false };
+        let [w, h, d] = up.size;
         let keeps_floats = up.floats.is_some() || is_float_format(up.internal) || is_integer_format(up.internal);
         // Its format, without a border (glTexImage's own record follows).
         self.set_level_format(up.level, up.internal, 0);
@@ -728,10 +745,13 @@ impl Texture {
         let (tw, th, _) = self.level(level);
         let layers = self.layers_of(level) as i32;
         let [x, y, z] = offset;
+        // Offsets count from the border: -b is its first texel.
+        let [bx, by, bz] = self.border_widths(level);
+        let bz = if face.is_some() { 0 } else { bz };
         let z = face.map_or(z, |f| f as i32);
         let [w, h, d] = size;
         let d = if face.is_some() { 1 } else { d.max(1) };
-        if x < 0 || y < 0 || z < 0 || x as u32 + w > tw || y as u32 + h > th || z + d as i32 > layers {
+        if x < -bx || y < -by || z < -bz || x + w as i32 > tw as i32 + bx || y + h as i32 > th as i32 + by || z + d as i32 > layers + bz {
             return false;
         }
         let floats_kept = self.level_floats(level).is_some();
@@ -740,9 +760,20 @@ impl Texture {
             for row in 0..h {
                 for column in 0..w {
                     let from = ((layer * h + row) * w + column) as usize;
-                    let to = (z as u32 + layer) as usize * plane + ((y as u32 + row) * tw + x as u32 + column) as usize;
                     let texel = texels.get(from).copied().unwrap_or(0);
                     let float = floats.and_then(|f| f.get(from).copied()).unwrap_or_else(|| raster::unpack_argb(texel));
+                    let (tx, ty, tz) = (x + column as i32, y + row as i32, z + layer as i32);
+                    if tx < 0 || ty < 0 || tz < 0 || tx as u32 >= tw || ty as u32 >= th || tz >= layers {
+                        // A border texel: a cube map's face is its layer.
+                        let (face_of, slice) = match face {
+                            Some(f) => (f, 0),
+                            None => (0, tz),
+                        };
+                        let value = if floats_kept { float } else { raster::unpack_argb(texel) };
+                        self.write_border_texel(level, face_of, tx, ty, slice, value);
+                        continue;
+                    }
+                    let to = tz as usize * plane + (ty as u32 * tw + tx as u32) as usize;
                     let (stored, stored_floats) = self.level_slots(level);
                     if let Some(t) = stored.get_mut(to) {
                         *t = texel;
@@ -782,6 +813,7 @@ impl Texture {
         let floats = self.floats.is_some();
         self.levels.truncate(base);
         self.float_levels.truncate(base);
+        self.level_borders.truncate(base + 1);
         if w == 0 || h == 0 {
             return;
         }
@@ -813,6 +845,8 @@ impl Texture {
             self.float_levels.push(floats.then(|| next.clone()));
             (w, h, layers, current) = (nw, nh, nl, next);
         }
+        // A bordered base level: each level made has its border.
+        self.derive_borders(base);
     }
 
     /// One layer (a cube map's face) of a level: its size and texels.

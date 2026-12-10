@@ -1621,6 +1621,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             } else {
                 let size = [a.u(3), a.u(4), a.u(5)];
                 let cmd = super::api::tex_upload(ctx, memory, thread, target, level, internal, size, None, a.u(7), a.u(8), a.u(9));
+                let cmd = super::api::with_border(cmd, border as u32);
                 cur(ctx, thread, |c, _| {
                     c.command(cmd);
                     c.command(Cmd::TexLevelFormat(target, level, internal, border as u32));
@@ -1654,7 +1655,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                     return set_error(c, gl::GL_INVALID_ENUM);
                 };
                 let texels = floats.iter().map(|f| crate::win32::raster::pack_argb(*f)).collect();
-                let up = super::textures::TexUpload { target, level, internal, size, offset, texels, floats: None };
+                let up = super::textures::TexUpload { target, level, internal, size, offset, texels, floats: None, border: 0 };
                 c.command(Cmd::TexUpload(Box::new(up)));
             });
             0
@@ -1693,7 +1694,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 if !matches!(target, super::textures::GL_TEXTURE_3D | super::textures::GL_TEXTURE_2D_ARRAY) {
                     return set_error(c, gl::GL_INVALID_ENUM);
                 }
-                c.copy_to_target(target, level, None, Some(offset), x, y, w, h);
+                c.copy_to_target(target, level, None, Some(offset), x, y, w, h, 0);
             });
             0
         }

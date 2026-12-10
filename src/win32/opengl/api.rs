@@ -2004,6 +2004,10 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             read_pixels(ctx, memory, thread, a);
             0
         }
+        "glGetTexImage" => {
+            get_tex_image(ctx, memory, thread, a);
+            0
+        }
         // Compiled into display lists (#252), unlike the client pair.
         "glPushAttrib" => {
             with_current(ctx, thread, |c, _| c.command(Cmd::PushAttrib(a.u(0))));
@@ -2278,6 +2282,39 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
     }) else {
         return;
     };
+    let bytes = encode_pixels(&pixels, w, h, format, kind, alignment);
+    let _ = memory.write_bytes(out, &bytes);
+}
+
+/// glGetTexImage: level `level` of the texture bound to `target` (a
+/// cube map's face by its own), its whole image with its border
+/// (OpenGL 2.1 section 6.1.4), layers after each other.
+fn get_tex_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &Args) {
+    let (target, level, format, kind, out) = (a.u(0), a.i(1), a.u(2), a.u(3), a.u(4));
+    let image = with_current(ctx, thread, |c, client| {
+        let Ok(level) = usize::try_from(level) else {
+            c.set_error(gl::GL_INVALID_VALUE);
+            return None;
+        };
+        let t = c.textures.get(&c.bound_to(super::textures::binding_target(target)))?;
+        // A level it has no image of: nothing written.
+        if level > 0 && t.levels.get(level - 1).is_none_or(|l| l.0 == 0 || l.1 == 0) {
+            return None;
+        }
+        let face = target.wrapping_sub(super::textures::GL_TEXTURE_CUBE_MAP_POSITIVE_X);
+        let (size, texels) = t.image_with_border(level, (face < 6).then_some(face));
+        Some((size, texels, client.pack_alignment.max(1)))
+    })
+    .flatten();
+    let Some(([w, h, layers], texels, alignment)) = image else { return };
+    let bytes = encode_pixels(&texels, w, h * layers, format, kind, alignment);
+    let _ = memory.write_bytes(out, &bytes);
+}
+
+/// `w` x `h` RGBA pixels as glReadPixels and glGetTexImage write them
+/// in `format` and `kind` (unsigned bytes or floats), rows padded to
+/// `alignment`.
+fn encode_pixels(pixels: &[[f32; 4]], w: u32, h: u32, format: u32, kind: u32, alignment: u32) -> Vec<u8> {
     let components: u32 = match format {
         0x1907 | 0x80E0 => 3,
         0x1908 | 0x80E1 => 4,
@@ -2288,7 +2325,7 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
     let mut bytes = vec![0u8; (stride * h) as usize];
     for row in 0..h {
         for column in 0..w {
-            let c = pixels[(row * w + column) as usize];
+            let c = pixels.get((row * w + column) as usize).copied().unwrap_or([0.0; 4]);
             let ordered: Vec<f32> = match format {
                 0x1907 => vec![c[0], c[1], c[2]],
                 0x80E0 => vec![c[2], c[1], c[0]],
@@ -2309,7 +2346,7 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
             }
         }
     }
-    let _ = memory.write_bytes(out, &bytes);
+    bytes
 }
 
 /// The command a call makes, reading what it points to.
@@ -2433,13 +2470,14 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             if let Some(error) = super::proxy::tex_image_error(if two { 2 } else { 1 }, target, level as i32, [width as i32, height as i32, 1], border) {
                 return Some(Cmd::Error(error));
             }
-            let plain = target == gl::GL_TEXTURE_2D && !super::textures::is_float_format(internal) && !super::textures::is_integer_format(internal);
+            // A bordered image keeps its border apart (`borders`).
+            let plain = target == gl::GL_TEXTURE_2D && border == 0 && !super::textures::is_float_format(internal) && !super::textures::is_integer_format(internal);
             let image = if plain {
                 let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
                 let texels = read_texels(memory, pixels, width, height, format, kind, internal, alignment, row_length);
                 Cmd::TexImage(level, width, height, texels)
             } else {
-                tex_upload(ctx, memory, thread, target, level, internal, [width, height, 1], None, format, kind, pixels)
+                with_border(tex_upload(ctx, memory, thread, target, level, internal, [width, height, 1], None, format, kind, pixels), border as u32)
             };
             // The image, then its internal format and border.
             with_current(ctx, thread, |c, _| c.command(image));
@@ -2613,13 +2651,17 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                     return Some(Cmd::Error(error));
                 }
             }
+            let copy_border = if whole { border as u32 } else { 0 };
             with_current(ctx, thread, |c, _| {
-                if target == gl::GL_TEXTURE_2D {
+                // A bordered image, or a part of a bordered level, goes
+                // where its border is kept (`borders`).
+                let bordered = copy_border != 0 || (!whole && c.textures.get(&c.bound_texture).is_some_and(|t| t.border_of(level as usize) > 0));
+                if target == gl::GL_TEXTURE_2D && !bordered {
                     c.copy_to_texture(level, x0, y0, x, y, w.min(8192), h.min(8192), whole)
                 } else {
                     // A cube map's face, a rectangle, a 1D array's layers.
                     let (internal, offset) = if whole { (Some(a.u(2)), None) } else { (None, Some([x0, y0, 0])) };
-                    c.copy_to_target(target, level, internal, offset, x, y, w.min(8192), h.min(8192))
+                    c.copy_to_target(target, level, internal, offset, x, y, w.min(8192), h.min(8192), copy_border)
                 }
             });
             // The image, then its internal format and border.
@@ -2628,6 +2670,24 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             } else {
                 Cmd::Nop
             }
+        }
+        "glCopyTexImage1D" | "glCopyTexSubImage1D" => {
+            // (target, level, internal, x, y, width, border) and
+            // (target, level, xoffset, x, y, width): a row of the read
+            // framebuffer.
+            let (target, level) = (a.u(0), a.u(1));
+            let (internal, offset, x, y, w, border) = if name == "glCopyTexImage1D" {
+                (Some(a.u(2)), None, a.i(3), a.i(4), a.u(5), a.u(6))
+            } else {
+                (None, Some([a.i(2), 0, 0]), a.i(3), a.i(4), a.u(5), 0)
+            };
+            with_current(ctx, thread, |c, _| {
+                if target != super::textures::GL_TEXTURE_1D {
+                    return c.set_error(gl::GL_INVALID_ENUM);
+                }
+                c.copy_to_target(target, level, internal, offset, x, y, w.min(8192), 1, border)
+            });
+            Cmd::Nop
         }
         "glInitNames" => Cmd::InitNames,
         "glPushName" => Cmd::PushName(a.u(0)),
@@ -2649,8 +2709,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glEvalPoint2" => Cmd::EvalPoint(a.i(0), Some(a.i(1))),
         "glHint"
         | "glIndexMask" | "glClearIndex"
-        | "glPrioritizeTextures"
-        | "glCopyTexImage1D" | "glCopyTexSubImage1D" => {
+        | "glPrioritizeTextures" => {
             if trace() {
                 eprintln!("[gl] {name}: no effect");
             }
@@ -2750,7 +2809,15 @@ pub(super) fn tex_upload(
         let bytes = if pixels == 0 { Vec::new() } else { memory.read_bytes(pixels, (stride * rows) as usize).unwrap_or_default() };
         super::textures::decode_floats(&bytes, width, rows, stride, format, kind, integer)
     });
-    Cmd::TexUpload(Box::new(super::textures::TexUpload { target, level, internal, size: [width, height, depth.max(1)], offset, texels, floats }))
+    Cmd::TexUpload(Box::new(super::textures::TexUpload { target, level, internal, size: [width, height, depth.max(1)], offset, texels, floats, border: 0 }))
+}
+
+/// A whole image's upload (`tex_upload`) with a border of `border`.
+pub(super) fn with_border(mut cmd: Cmd, border: u32) -> Cmd {
+    if let Cmd::TexUpload(up) = &mut cmd {
+        up.border = border;
+    }
+    cmd
 }
 
 /// A parameter vector (glLightfv...); integer colours are normalized.

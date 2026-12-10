@@ -347,6 +347,9 @@ pub struct Texture {
     /// Each level's internal format and border as glTexImage gave them
     /// (by level; None: not given, a level made some other way).
     pub level_formats: Vec<Option<(u32, u32)>>,
+    /// Each level's border, by level (None: none), with the whole image
+    /// it was given (`borders`).
+    pub level_borders: Vec<Option<super::borders::Border>>,
 }
 
 impl Default for Texture {
@@ -382,6 +385,7 @@ impl Default for Texture {
             sample_floats: None,
             sample_depth: Vec::new(),
             level_formats: Vec::new(),
+            level_borders: Vec::new(),
         }
     }
 }
@@ -1298,6 +1302,8 @@ impl Context {
             Cmd::TexImage(level, width, height, texels) => {
                 let texture = self.textures.entry(self.bound_texture).or_default();
                 texture.forget_level_format(level);
+                // An image without a border (a bordered one is a TexUpload).
+                texture.forget_border(level as usize);
                 if level == 0 {
                     texture.width = width;
                     texture.height = height;
@@ -1320,6 +1326,15 @@ impl Context {
             }
             Cmd::TexSubImage(level, x, y, width, height, texels) => {
                 let texture = self.textures.entry(self.bound_texture).or_default();
+                // A bordered level: its offsets count from the border.
+                if texture.border_of(level as usize) > 0 {
+                    let internal = texture.internal;
+                    let up = super::textures::TexUpload { target: super::textures::GL_TEXTURE_2D, level, internal, size: [width, height, 1], offset: Some([x, y, 0]), texels, floats: None, border: 0 };
+                    if !texture.upload(up) {
+                        self.set_error(GL_INVALID_VALUE);
+                    }
+                    return;
+                }
                 let (tw, th, target) = match level {
                     0 => (texture.width, texture.height, &mut texture.texels),
                     l => match texture.levels.get_mut(l as usize - 1) {
