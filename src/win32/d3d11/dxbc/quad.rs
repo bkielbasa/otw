@@ -23,9 +23,15 @@
 //! for coarse). The unqualified `deriv_rtx`/`deriv_rty` of shader model 4
 //! and an implicit level of detail may be either: they are fine.
 //!
-//! Programs with subroutines, interfaces, UAVs, doubles or other opcodes
-//! this does not take (see [`supported`]) run a pixel at a time through
-//! `exec` as before.
+//! UAVs (#322): loads run in every lane that runs; stores and atomics
+//! only in the lanes that are pixels and not discarded, one lane after
+//! another in lane order. Helper lanes write nothing ("helper pixels ...
+//! have no side effects", D3D11), and a helper's `imm_atomic_*` result is
+//! undefined: 0 here.
+//!
+//! Programs with subroutines, interfaces, doubles, group-shared memory or
+//! other opcodes this does not take (see [`supported`]) run a pixel at a
+//! time through `exec` as before.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -34,7 +40,7 @@ use crate::platform::prelude::*;
 
 use super::{
     decode::{file, op, Operand, Program},
-    exec::{b, bfi, bit_extract, dot, f, f16_to_f32, f32_to_f16, float1, float2, int1, int2, saturate, STEP_LIMIT},
+    exec::{access, atomic_op, b, bfi, bit_extract, byte_address, dot, f, f16_to_f32, f32_to_f16, float1, float2, int1, int2, saturate, STEP_LIMIT},
     Bindings, Lod, Shader,
 };
 
@@ -104,6 +110,9 @@ pub fn supported(program: &Program) -> bool {
                 | op::SAMPLE | op::SAMPLE_L | op::SAMPLE_B | op::SAMPLE_D | op::SAMPLE_C | op::SAMPLE_C_LZ
                 | op::GATHER4 | op::GATHER4_C | op::GATHER4_PO | op::GATHER4_PO_C | op::LD | op::LD_MS | op::RESINFO | op::BUFINFO
                 | op::SAMPLE_INFO | op::LOD | op::EVAL_SNAPPED | op::EVAL_SAMPLE_INDEX | op::EVAL_CENTROID
+                | op::LD_UAV_TYPED | op::STORE_UAV_TYPED | op::LD_RAW | op::LD_STRUCTURED | op::STORE_RAW | op::STORE_STRUCTURED
+                | op::ATOMIC_AND..=op::ATOMIC_UMIN | op::IMM_ATOMIC_ALLOC | op::IMM_ATOMIC_CONSUME | op::IMM_ATOMIC_IADD..=op::IMM_ATOMIC_UMIN
+                | op::SYNC
         )
     };
     let file_ok = |o: &Operand| {
@@ -118,6 +127,7 @@ pub fn supported(program: &Program) -> bool {
                 | file::RESOURCE
                 | file::CONSTANT_BUFFER
                 | file::IMMEDIATE_CONSTANT_BUFFER
+                | file::UNORDERED_ACCESS_VIEW
                 | file::NULL
                 | file::OUTPUT_DEPTH
                 | file::OUTPUT_DEPTH_GREATER_EQUAL
@@ -163,6 +173,8 @@ struct Machine<'a> {
     /// The lanes the current instruction runs for.
     mask: u8,
     derivatives: bool,
+    /// The lanes whose results are wanted (`Lanes4::pixels`).
+    pixels: u8,
 }
 
 fn lane_bits(mut g: impl FnMut(usize) -> bool) -> u8 {
@@ -343,6 +355,32 @@ impl Machine<'_> {
         core::array::from_fn(|i| v[resource.swizzle[i] as usize & 3])
     }
 
+    /// The lanes that may write memory (UAVs) now: on, pixels, not
+    /// discarded.
+    fn writers(&self) -> u8 {
+        self.mask & self.pixels & !self.q.discarded
+    }
+
+    /// A dword of a raw or structured buffer: UAV u# or resource t#.
+    fn read_word(&self, o: &Operand, byte: u32) -> u32 {
+        self.bindings.word(o.file == file::UNORDERED_ACCESS_VIEW, o.index[0], byte)
+    }
+
+    /// An atomic operation on a UAV location for lane `l`: `change` maps
+    /// its value to the new one; the old one is returned.
+    fn atomic(&self, target: &Operand, address: [u32; 4], change: impl FnOnce(u32) -> u32) -> u32 {
+        let access = access(self.program, target);
+        if access == super::decode::Access::Typed {
+            let old = self.bindings.uav_load(target.index[0], address)[0];
+            self.bindings.uav_store(target.index[0], address, [change(old), 0, 0, 0]);
+            return old;
+        }
+        let byte = byte_address(access, address);
+        let old = self.read_word(target, byte);
+        self.bindings.set_word(target.index[0], byte, change(old));
+        old
+    }
+
     /// A derivative is taken: is any lane off, or discarded?
     fn note_derivative(&mut self) {
         if self.derivatives && (self.mask != ALL || self.q.discarded != 0) {
@@ -404,7 +442,7 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
     if pixels == 0 {
         return Ok(());
     }
-    let mut m = Machine { program, q: quad, bindings, mask: start, derivatives: lanes.derivatives };
+    let mut m = Machine { program, q: quad, bindings, mask: start, derivatives: lanes.derivatives, pixels };
     let mut pc = 0usize;
     let mut steps = 0u32;
     // Jump to where waiting lanes go on when the mask is empty; stop when
@@ -776,7 +814,11 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
                 let mut out = [[0u32; 4]; 4];
                 for l in 0..4 {
                     if m.mask & (1 << l) != 0 {
-                        let info = m.bindings.resinfo(resource.index[0], mip[l][0]);
+                        let info = if resource.file == file::UNORDERED_ACCESS_VIEW {
+                            m.bindings.uav_info(resource.index[0], mip[l][0])
+                        } else {
+                            m.bindings.resinfo(resource.index[0], mip[l][0])
+                        };
                         let v = match ins.return_type {
                             1 => [b(1.0 / info[0]), b(1.0 / info[1]), b(1.0 / info[2]), b(info[3])],
                             2 => info.map(|x| x as u32),
@@ -788,10 +830,110 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
                 m.write(&ops[0], out, sat);
             }
             op::BUFINFO => {
-                let info = m.bindings.resinfo(ops[1].index[0], 0);
+                let info = if ops[1].file == file::UNORDERED_ACCESS_VIEW {
+                    m.bindings.uav_info(ops[1].index[0], 0)
+                } else {
+                    m.bindings.resinfo(ops[1].index[0], 0)
+                };
                 m.write(&ops[0], [[info[0] as u32; 4]; 4], false);
             }
             op::SAMPLE_INFO | op::LOD => m.write(&ops[0], [[0; 4]; 4], false),
+            // ── UAVs (#322) ───────────────────────────────────────────
+            op::LD_UAV_TYPED => {
+                let address = m.src(&ops[1], true);
+                let mut out = [[0u32; 4]; 4];
+                for l in 0..4 {
+                    if m.mask & (1 << l) != 0 {
+                        out[l] = Machine::texel(&ops[2], m.bindings.uav_load(ops[2].index[0], address[l]));
+                    }
+                }
+                m.write(&ops[0], out, false);
+            }
+            op::STORE_UAV_TYPED => {
+                let (address, value) = (m.src(&ops[1], true), m.src(&ops[2], false));
+                let writers = m.writers();
+                for l in 0..4 {
+                    if writers & (1 << l) != 0 {
+                        m.bindings.uav_store(ops[0].index[0], address[l], value[l]);
+                    }
+                }
+            }
+            op::LD_RAW | op::LD_STRUCTURED => {
+                let (index, member, source) = if opcode == op::LD_RAW {
+                    (m.src(&ops[1], true), [[0; 4]; 4], &ops[2])
+                } else {
+                    (m.src(&ops[1], true), m.src(&ops[2], true), &ops[3])
+                };
+                let kind = access(program, source);
+                let mut out = [[0u32; 4]; 4];
+                for l in 0..4 {
+                    if m.mask & (1 << l) != 0 {
+                        let byte = byte_address(kind, [index[l][0], member[l][0], 0, 0]);
+                        let words: [u32; 4] = core::array::from_fn(|i| m.read_word(source, byte.wrapping_add(4 * i as u32)));
+                        out[l] = Machine::texel(source, words);
+                    }
+                }
+                m.write(&ops[0], out, false);
+            }
+            op::STORE_RAW | op::STORE_STRUCTURED => {
+                let (index, member, value) = if opcode == op::STORE_RAW {
+                    (m.src(&ops[1], true), [[0; 4]; 4], m.src(&ops[2], false))
+                } else {
+                    (m.src(&ops[1], true), m.src(&ops[2], true), m.src(&ops[3], false))
+                };
+                let target = &ops[0];
+                let kind = access(program, target);
+                let writers = m.writers();
+                for l in 0..4 {
+                    if writers & (1 << l) != 0 {
+                        let byte = byte_address(kind, [index[l][0], member[l][0], 0, 0]);
+                        for (c, v) in value[l].iter().enumerate() {
+                            if target.mask & (1 << c) != 0 {
+                                m.bindings.set_word(target.index[0], byte.wrapping_add(4 * c as u32), *v);
+                            }
+                        }
+                    }
+                }
+            }
+            op::ATOMIC_AND..=op::ATOMIC_UMIN => {
+                let target = &ops[0];
+                let address = m.src(&ops[1], true);
+                let x = m.src(&ops[2], true);
+                let y = ops.get(3).map(|o| m.src(o, true)).unwrap_or_default();
+                let writers = m.writers();
+                for l in 0..4 {
+                    if writers & (1 << l) != 0 {
+                        m.atomic(target, address[l], |old| atomic_op(opcode, old, x[l][0], y[l][0]));
+                    }
+                }
+            }
+            op::IMM_ATOMIC_ALLOC | op::IMM_ATOMIC_CONSUME => {
+                let writers = m.writers();
+                let mut out = [[0u32; 4]; 4];
+                for l in 0..4 {
+                    if writers & (1 << l) != 0 {
+                        out[l] = [m.bindings.counter(ops[1].index[0], opcode == op::IMM_ATOMIC_ALLOC); 4];
+                    }
+                }
+                m.write(&ops[0], out, false);
+            }
+            op::IMM_ATOMIC_IADD..=op::IMM_ATOMIC_UMIN => {
+                let target = &ops[1];
+                let address = m.src(&ops[2], true);
+                let x = m.src(&ops[3], true);
+                let y = ops.get(4).map(|o| m.src(o, true)).unwrap_or_default();
+                let writers = m.writers();
+                let mut out = [[0u32; 4]; 4];
+                for l in 0..4 {
+                    if writers & (1 << l) != 0 {
+                        out[l] = [m.atomic(target, address[l], |old| atomic_op(opcode, old, x[l][0], y[l][0])); 4];
+                    }
+                }
+                m.write(&ops[0], out, false);
+            }
+            // A pixel shader's barrier is a memory fence: lanes run in
+            // order already.
+            op::SYNC => {}
             other => return Err(format!("DXBC: opcode {other} does not run a quad at a time (at {here})")),
         }
     }

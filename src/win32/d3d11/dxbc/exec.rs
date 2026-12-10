@@ -358,28 +358,13 @@ impl Machine<'_> {
         core::array::from_fn(|i| v[resource.swizzle[i] as usize & 3])
     }
 
-    /// How a UAV (u#), shader resource (t#) or group-shared memory (g#)
-    /// operand is addressed.
     fn access(&self, o: &Operand) -> Access {
-        let reg = o.index[0];
-        match o.file {
-            file::UNORDERED_ACCESS_VIEW => self.program.uavs.iter().find(|u| u.0 == reg).map_or(Access::Raw, |u| u.1),
-            file::THREAD_GROUP_SHARED_MEMORY => self.program.shared.iter().find(|s| s.0 == reg).map_or(Access::Raw, |s| s.1),
-            _ => match self.program.structured.iter().find(|s| s.0 == reg) {
-                Some(&(_, 0)) => Access::Raw,
-                Some(&(_, stride)) => Access::Structured(stride),
-                None => Access::Typed,
-            },
-        }
+        access(self.program, o)
     }
 
-    /// A raw or structured access's byte address: x bytes, or structure x
-    /// and byte y of it.
-    fn byte_address(access: Access, address: [u32; 4]) -> u32 {
-        match access {
-            Access::Structured(stride) => address[0].wrapping_mul(stride).wrapping_add(address[1]),
-            _ => address[0],
-        }
+    /// A neighbour's run, recording its derivative points: a helper.
+    fn helper(&self) -> bool {
+        matches!(self.inv.derivatives, Derivatives::Record(_))
     }
 
     /// The g# operand's memory.
@@ -438,16 +423,40 @@ impl Machine<'_> {
             self.bindings.uav_store(target.index[0], address, [change(old), 0, 0, 0]);
             return old;
         }
-        let byte = Machine::byte_address(access, address);
+        let byte = byte_address(access, address);
         let old = self.read_word(target, byte);
         self.write_word(target, byte, change(old));
         old
     }
 }
 
+/// How a UAV (u#), shader resource (t#) or group-shared memory (g#)
+/// operand is addressed.
+pub(super) fn access(program: &Program, o: &Operand) -> Access {
+    let reg = o.index[0];
+    match o.file {
+        file::UNORDERED_ACCESS_VIEW => program.uavs.iter().find(|u| u.0 == reg).map_or(Access::Raw, |u| u.1),
+        file::THREAD_GROUP_SHARED_MEMORY => program.shared.iter().find(|s| s.0 == reg).map_or(Access::Raw, |s| s.1),
+        _ => match program.structured.iter().find(|s| s.0 == reg) {
+            Some(&(_, 0)) => Access::Raw,
+            Some(&(_, stride)) => Access::Structured(stride),
+            None => Access::Typed,
+        },
+    }
+}
+
+/// A raw or structured access's byte address: x bytes, or structure x
+/// and byte y of it.
+pub(super) fn byte_address(access: Access, address: [u32; 4]) -> u32 {
+    match access {
+        Access::Structured(stride) => address[0].wrapping_mul(stride).wrapping_add(address[1]),
+        _ => address[0],
+    }
+}
+
 /// An atomic instruction's operation on a location's value `old`, with
 /// its operand `x` (and `y`: a compare-exchange's value).
-fn atomic_op(opcode: u16, old: u32, x: u32, y: u32) -> u32 {
+pub(super) fn atomic_op(opcode: u16, old: u32, x: u32, y: u32) -> u32 {
     match opcode {
         op::ATOMIC_AND | op::IMM_ATOMIC_AND => old & x,
         op::ATOMIC_OR | op::IMM_ATOMIC_OR => old | x,
@@ -984,9 +993,14 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
                 let v = m.bindings.uav_load(ops[2].index[0], address);
                 m.write(&ops[0], Machine::texel(&ops[2], v), false);
             }
+            // A neighbour's run (a helper, recording its derivative
+            // points) writes no UAV: D3D11's helper invocations have no
+            // side effects (#322).
             op::STORE_UAV_TYPED => {
-                let (address, value) = (m.src(&ops[1], true), m.src(&ops[2], false));
-                m.bindings.uav_store(ops[0].index[0], address, value);
+                if !m.helper() {
+                    let (address, value) = (m.src(&ops[1], true), m.src(&ops[2], false));
+                    m.bindings.uav_store(ops[0].index[0], address, value);
+                }
             }
             op::LD_RAW | op::LD_STRUCTURED => {
                 let (address, source) = if opcode == op::LD_RAW {
@@ -994,7 +1008,7 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
                 } else {
                     ([m.src(&ops[1], true)[0], m.src(&ops[2], true)[0], 0, 0], &ops[3])
                 };
-                let byte = Machine::byte_address(m.access(source), address);
+                let byte = byte_address(m.access(source), address);
                 let v = m.load_words(source, byte);
                 m.write(&ops[0], v, false);
             }
@@ -1005,18 +1019,22 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
                     ([m.src(&ops[1], true)[0], m.src(&ops[2], true)[0], 0, 0], m.src(&ops[3], false))
                 };
                 let target = ops[0];
-                let byte = Machine::byte_address(m.access(&target), address);
-                m.store_words(&target, byte, value);
+                if !(m.helper() && target.file == file::UNORDERED_ACCESS_VIEW) {
+                    let byte = byte_address(m.access(&target), address);
+                    m.store_words(&target, byte, value);
+                }
             }
             op::ATOMIC_AND..=op::ATOMIC_UMIN => {
                 let target = ops[0];
                 let address = m.src(&ops[1], true);
                 let x = m.src(&ops[2], true)[0];
                 let y = ops.get(3).map_or(0, |o| m.src(o, true)[0]);
-                m.atomic(&target, address, |old| atomic_op(opcode, old, x, y));
+                if !(m.helper() && target.file == file::UNORDERED_ACCESS_VIEW) {
+                    m.atomic(&target, address, |old| atomic_op(opcode, old, x, y));
+                }
             }
             op::IMM_ATOMIC_ALLOC | op::IMM_ATOMIC_CONSUME => {
-                let v = m.bindings.counter(ops[1].index[0], opcode == op::IMM_ATOMIC_ALLOC);
+                let v = if m.helper() { 0 } else { m.bindings.counter(ops[1].index[0], opcode == op::IMM_ATOMIC_ALLOC) };
                 m.write(&ops[0], [v; 4], false);
             }
             op::IMM_ATOMIC_IADD..=op::IMM_ATOMIC_UMIN => {
@@ -1024,7 +1042,12 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
                 let address = m.src(&ops[2], true);
                 let x = m.src(&ops[3], true)[0];
                 let y = ops.get(4).map_or(0, |o| m.src(o, true)[0]);
-                let old = m.atomic(&target, address, |old| atomic_op(opcode, old, x, y));
+                // A helper's result is undefined: 0.
+                let old = if m.helper() && target.file == file::UNORDERED_ACCESS_VIEW {
+                    0
+                } else {
+                    m.atomic(&target, address, |old| atomic_op(opcode, old, x, y))
+                };
                 m.write(&ops[0], [old; 4], false);
             }
             op::SYNC => {

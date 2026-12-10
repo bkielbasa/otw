@@ -1296,3 +1296,171 @@ fn programs_with_subroutines_run_a_pixel_at_a_time() {
     assert!(!shader.runs_quads());
     assert!(quad_flow_shader().runs_quads());
 }
+
+// ── UAVs a quad at a time (#322) ───────────────────────────────────────
+
+/// Bindings with UAV memory: raw dwords by (u#, byte), typed elements by
+/// (u#, x), and a count of every write.
+#[derive(Default)]
+struct UavBindings {
+    words: std::cell::RefCell<std::collections::BTreeMap<(u32, u32), u32>>,
+    typed: std::cell::RefCell<std::collections::BTreeMap<(u32, u32), [u32; 4]>>,
+    writes: Cell<u32>,
+}
+
+impl Bindings for UavBindings {
+    fn constant(&self, _slot: u32, _index: u32) -> [u32; 4] {
+        [0; 4]
+    }
+    fn sample(&self, _texture: u32, _sampler: u32, _coord: [f32; 4], _lod: Lod, _compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
+        [0.0; 4]
+    }
+    fn load(&self, _texture: u32, _coord: [i32; 4], _offset: [i32; 3]) -> [u32; 4] {
+        [0; 4]
+    }
+    fn resinfo(&self, _texture: u32, _mip: u32) -> [f32; 4] {
+        [0.0; 4]
+    }
+    fn uav_load(&self, uav: u32, coord: [u32; 4]) -> [u32; 4] {
+        self.typed.borrow().get(&(uav, coord[0])).copied().unwrap_or_default()
+    }
+    fn uav_store(&self, uav: u32, coord: [u32; 4], value: [u32; 4]) {
+        self.writes.set(self.writes.get() + 1);
+        self.typed.borrow_mut().insert((uav, coord[0]), value);
+    }
+    fn word(&self, _uav: bool, slot: u32, byte: u32) -> u32 {
+        self.words.borrow().get(&(slot, byte)).copied().unwrap_or(0)
+    }
+    fn set_word(&self, uav: u32, byte: u32, value: u32) {
+        self.writes.set(self.writes.get() + 1);
+        self.words.borrow_mut().insert((uav, byte), value);
+    }
+    fn counter(&self, uav: u32, up: bool) -> u32 {
+        self.writes.set(self.writes.get() + 1);
+        let mut words = self.words.borrow_mut();
+        let n = words.entry((uav, u32::MAX)).or_insert(0);
+        if up {
+            *n += 1;
+            *n - 1
+        } else {
+            *n = n.wrapping_sub(1);
+            *n
+        }
+    }
+}
+
+/// deriv_rtx r0.x, v1.x; discard_nz v1.y; atomic_iadd u1, l(0), l(1);
+/// imm_atomic_iadd r1.x, u1, l(4), l(1); store_raw u2.x, v1.z, r0.x;
+/// store_uav_typed u3.xyzw, v1.zzzz, r1.xxxx; imm_atomic_alloc r1.y, u4;
+/// mov o0, r1; ret. v1.z: each pixel's own address.
+fn uav_program() -> Shader {
+    Shader::parse(&pixel_program(&[
+        0x0300_005F, 0x0010_1072, 1, // dcl_input v1.xyz
+        0x0300_0065, 0x0010_20F2, 0, // dcl_output o0.xyzw
+        0x0200_0068, 2, // dcl_temps 2
+        0x0500_000B, 0x0010_0012, 0, 0x0010_100A, 1, // deriv_rtx r0.x, v1.x
+        0x0304_000D, 0x0010_101A, 1, // discard_nz v1.y
+        0x0700_00AD, 0x0011_E0F2, 1, 0x0000_4001, 0, 0x0000_4001, 1, // atomic_iadd u1, l(0), l(1)
+        0x0900_00B4, 0x0010_0012, 1, 0x0011_E0F2, 1, 0x0000_4001, 4, 0x0000_4001, 1, // imm_atomic_iadd r1.x, u1, l(4), l(1)
+        0x0700_00A6, 0x0011_E012, 2, 0x0010_102A, 1, 0x0010_000A, 0, // store_raw u2.x, v1.z, r0.x
+        0x0700_00A4, 0x0011_E0F2, 3, 0x0010_1AA6, 1, 0x0010_0006, 1, // store_uav_typed u3, v1.zzzz, r1.xxxx
+        0x0500_00B2, 0x0010_0022, 1, 0x0011_E0F2, 4, // imm_atomic_alloc r1.y, u4
+        0x0500_0036, 0x0010_20F2, 0, 0x0010_0E46, 1, // mov o0, r1
+        0x0100_003E,
+    ]))
+    .unwrap()
+}
+
+fn uav_quad(shader: &Shader, x: [f32; 4], discard: [u32; 4]) -> Quad {
+    let mut quad = Quad::new(shader);
+    for l in 0..4 {
+        quad.inputs[l] = vec![[0; 4], [x[l].to_bits(), discard[l], 16 * l as u32, 0]];
+    }
+    quad
+}
+
+#[test]
+fn only_a_quads_pixels_write_uavs_and_do_atomics_its_helpers_do_not() {
+    let shader = uav_program();
+    assert!(shader.runs_quads(), "UAVs run a quad at a time");
+    // Lane 3 is a helper (outside the triangle), lane 1 a pixel that is
+    // discarded: two pixels write.
+    let binds = UavBindings::default();
+    let mut quad = uav_quad(&shader, [1.0, 5.0, 2.0, 3.0], [0, 1, 0, 0]);
+    execute_quad(&shader, &mut quad, &binds, Lanes4 { pixels: 0b0111, derivatives: true }).unwrap();
+    assert_eq!(quad.discarded, 0b0010);
+    let words = binds.words.borrow().clone();
+    assert_eq!(words.get(&(1, 0)), Some(&2), "the counter: two pixels");
+    assert_eq!(words.get(&(1, 4)), Some(&2));
+    // Raw stores at the pixels' own addresses, the derivative taken from
+    // the discarded lane (it went on as a helper).
+    assert_eq!(words.get(&(2, 0)), Some(&4.0f32.to_bits()));
+    assert_eq!(words.get(&(2, 32)), Some(&1.0f32.to_bits()));
+    assert!(!words.contains_key(&(2, 16)) && !words.contains_key(&(2, 48)), "no store from the discarded pixel or the helper");
+    let typed = binds.typed.borrow().clone();
+    assert_eq!(typed.keys().copied().collect::<Vec<_>>(), [(3, 0), (3, 32)]);
+    // In lane order: lane 0 got the counters' 0, lane 2 their 1; the
+    // helper 0 (undefined in D3D); u4's hidden counter counts two.
+    assert_eq!(quad.outputs[0][0][..2], [0, 0]);
+    assert_eq!(quad.outputs[2][0][..2], [1, 1]);
+    assert_eq!(quad.outputs[3][0][..2], [0, 0]);
+    assert_eq!(words.get(&(4, u32::MAX)), Some(&2));
+    // 2 atomics, 2 more, 2 raw stores, 2 typed ones, 2 counters.
+    assert_eq!(binds.writes.get(), 10);
+}
+
+#[test]
+fn a_neighbours_run_a_pixel_at_a_time_writes_no_uav() {
+    // The fallback (a program `quad` does not take): the neighbours' runs
+    // that record derivative points are helpers too.
+    let shader = uav_program();
+    let binds = UavBindings::default();
+    let mut inv = Invocation::new(&shader);
+    let lanes = uav_quad(&shader, [1.0, 5.0, 2.0, 3.0], [0; 4]).inputs;
+    let record = |inputs: &Vec<[u32; 4]>, inv: &mut Invocation| {
+        inv.inputs.clone_from(inputs);
+        inv.record_derivatives();
+        super::execute_helper(&shader, inv, &binds).unwrap();
+        inv.take_recorded()
+    };
+    let x = record(&lanes[1], &mut inv);
+    let y = record(&lanes[2], &mut inv);
+    assert_eq!(binds.writes.get(), 0, "the neighbours wrote nothing");
+    inv.inputs.clone_from(&lanes[0]);
+    inv.use_derivatives(x, y, [1.0, 1.0]);
+    execute(&shader, &mut inv, &binds).unwrap();
+    assert_eq!(binds.words.borrow().get(&(1, 0)), Some(&1));
+    assert_eq!(binds.words.borrow().get(&(2, 0)), Some(&4.0f32.to_bits()));
+    assert_eq!(binds.writes.get(), 5);
+}
+
+#[test]
+fn a_quads_uav_writes_are_its_pixels_runs_in_lane_order() {
+    // Random pixels and discards, no derivatives: memory and outputs as
+    // the pixels' own runs leave them one after another, bit for bit.
+    let shader = uav_program();
+    let mut seed = 0x5EED_0322u32;
+    for round in 0..200 {
+        let pixels = (noise(&mut seed) % 15 + 1) as u8;
+        let x: [f32; 4] = core::array::from_fn(|_| f32::from_bits(noise(&mut seed)));
+        let discard: [u32; 4] = core::array::from_fn(|_| noise(&mut seed) % 3 / 2);
+        let (quads, alone) = (UavBindings::default(), UavBindings::default());
+        let mut quad = uav_quad(&shader, x, discard);
+        execute_quad(&shader, &mut quad, &quads, Lanes4 { pixels, derivatives: false }).unwrap();
+        let mut written = 0;
+        for l in (0..4).filter(|l| pixels & (1 << l) != 0) {
+            let mut inv = Invocation::new(&shader);
+            inv.inputs.clone_from(&quad.inputs[l]);
+            inv.no_derivatives();
+            execute(&shader, &mut inv, &alone).unwrap();
+            assert_eq!(inv.discarded, quad.discarded & (1 << l) != 0, "round {round} lane {l}");
+            if !inv.discarded {
+                written += 5;
+                assert_eq!(inv.outputs, quad.outputs[l], "round {round} lane {l}");
+            }
+        }
+        assert_eq!(*quads.words.borrow(), *alone.words.borrow(), "round {round}");
+        assert_eq!(*quads.typed.borrow(), *alone.typed.borrow(), "round {round}");
+        assert_eq!(quads.writes.get(), written, "round {round}: only pixels not discarded write");
+    }
+}

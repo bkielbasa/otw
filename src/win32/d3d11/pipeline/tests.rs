@@ -481,6 +481,94 @@ fn a_quads_two_pixels_in_a_row_share_their_x_derivative_and_in_a_column_their_y_
     }
 }
 
+/// `shader`'s DXBC container with its program replaced by `program` (a
+/// pixel shader's tokens after the version and length): the signatures
+/// stay.
+fn with_program(shader: &[u8], program: &[u32]) -> Vec<u8> {
+    let u32_at = |at: usize| u32::from_le_bytes(shader[at..at + 4].try_into().unwrap()) as usize;
+    let mut chunks: Vec<([u8; 4], Vec<u8>)> = (0..u32_at(28))
+        .map(|i| {
+            let at = u32_at(32 + 4 * i);
+            (shader[at..at + 4].try_into().unwrap(), shader[at + 8..at + 8 + u32_at(at + 4)].to_vec())
+        })
+        .filter(|(tag, _)| tag != b"SHDR" && tag != b"SHEX")
+        .collect();
+    let tokens = [&[0x50, program.len() as u32 + 2][..], program].concat();
+    chunks.push((*b"SHEX", tokens.iter().flat_map(|t| t.to_le_bytes()).collect()));
+    let header = 32 + 4 * chunks.len();
+    let total = header + chunks.iter().map(|c| 8 + c.1.len()).sum::<usize>();
+    let mut out = b"DXBC".to_vec();
+    out.extend([0u8; 16]);
+    for v in [1, total as u32, chunks.len() as u32] {
+        out.extend(v.to_le_bytes());
+    }
+    let mut at = header;
+    for c in &chunks {
+        out.extend((at as u32).to_le_bytes());
+        at += 8 + c.1.len();
+    }
+    for (tag, data) in &chunks {
+        out.extend(tag);
+        out.extend((data.len() as u32).to_le_bytes());
+        out.extend(data);
+    }
+    out
+}
+
+/// The uneven triangle into a 32 x 32 float target with a pixel shader
+/// that takes ddx(u) and counts its runs with an atomic add on a raw UAV
+/// (u1): the pixels drawn and the count.
+fn counted_pixels(quads: bool) -> (usize, u32) {
+    let mut v = Vec::new();
+    vertex(&mut v, [-0.93, 0.87, 0.5], [1.0; 4], [0.13, 0.71]);
+    vertex(&mut v, [0.81, 0.97, 0.5], [1.0; 4], [0.97, 0.29]);
+    vertex(&mut v, [0.07, -0.91, 0.5], [1.0; 4], [0.41, 0.03]);
+    let (mut resources, mut pipeline) = setup(v, &[0, 1, 2]);
+    let mut target = Texture::new(format::R32G32B32A32_FLOAT, 32, 32, 1, 1, 1);
+    for chunk in target.data[0].chunks_exact_mut(4) {
+        chunk.copy_from_slice(&f32::NAN.to_le_bytes());
+    }
+    resources.insert(4, texture(target));
+    resources.insert(7, buffer(vec![0; 4]));
+    pipeline.render_targets[0] = Some(View { resource: 4, format: format::R32G32B32A32_FLOAT, dimension: 4, ..View::default() });
+    pipeline.depth_stencil = None;
+    pipeline.viewports = vec![[0.0, 0.0, 32.0, 32.0, 0.0, 1.0]];
+    pipeline.rasterizer.cull = 1;
+    pipeline.ps_uavs = vec![None, Some(View { resource: 7, dimension: 1, elements: 1, flags: 1, ..View::default() })];
+    let program = with_program(
+        PS_DERIV,
+        &[
+            0x0300_0062 | 2 << 11, 0x0010_1032, 1, // dcl_input_ps linear v1.xy
+            0x0300_0065, 0x0010_20F2, 0, // dcl_output o0.xyzw
+            0x0200_0068, 1, // dcl_temps 1
+            0x0500_000B, 0x0010_0012, 0, 0x0010_100A, 1, // deriv_rtx r0.x, v1.x
+            0x0700_00AD, 0x0011_E0F2, 1, 0x0000_4001, 0, 0x0000_4001, 1, // atomic_iadd u1, l(0), l(1)
+            0x0500_0036, 0x0010_20F2, 0, 0x0010_0006, 0, // mov o0, r0.xxxx
+            0x0100_003E,
+        ],
+    );
+    let mut ps = Shader::parse(&program).unwrap();
+    assert!(ps.runs_quads() && ps.uses_derivatives());
+    ps.quad = quads;
+    pipeline.ps.shader = Some(Arc::new(ps));
+    draw(&mut resources, &pipeline, DrawCall::Indexed(3, 0, 0, 1, 0)).unwrap();
+    let t = resources[&4].texture().unwrap();
+    let drawn = (0..32 * 32).filter(|i| !format::read_f32(format::R32G32B32A32_FLOAT, &t.data[0][i * 16..i * 16 + 16])[0].is_nan()).count();
+    (drawn, words(&resources, 7)[0])
+}
+
+#[test]
+fn a_pixel_shader_with_derivatives_counts_each_pixel_once_in_a_uav() {
+    // Helpers write no UAV (#322): before, every pixel's neighbours ran
+    // the whole program for its derivatives, and the count came out
+    // three times the pixels.
+    for quads in [true, false] {
+        let (drawn, count) = counted_pixels(quads);
+        assert!(drawn > 100, "{drawn}");
+        assert_eq!(count as usize, drawn, "quads: {quads}");
+    }
+}
+
 #[test]
 fn a_neighbours_values_come_from_the_triangles_plane() {
     // A triangle with a perspective-divided attribute: the plane's value
