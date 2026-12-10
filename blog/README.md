@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Pixels that are not colours: depth rectangles that make fragments, depth-and-stencil ones that do not, and compressed blocks given back as they came](2026-12-11-pixels-that-are-not-colours.md) (#327, #328)
 - [The depth test that waits: a pixel shader with UAVs runs for hidden pixels, and lines and points in quads](2026-12-11-the-depth-test-that-waits.md) (#333, #334)
 - [The point Windows rounds once: arcs in a path, a circle that keeps its last pixel, and fills that follow the polygon rule](2026-12-11-the-point-windows-rounds-once.md) (#324, #325, #326)
 - [The filter behind the C runtime: why a crash reporter never ran, and a function the unwinder could not see](2026-12-10-the-filter-behind-the-c-runtime.md) (#310, #311)
