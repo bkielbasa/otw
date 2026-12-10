@@ -406,6 +406,29 @@ fn a_wait_on_the_console_input_ends_when_input_waits_and_takes_nothing() {
 }
 
 #[test]
+fn a_lone_threads_endless_wait_on_the_console_input_waits_for_a_key() {
+    // #281: a console program's only thread waits for good on an event of
+    // its own or its input (WaitForMultipleObjects; WaitForSingleObject
+    // on the input alone has a loop of its own). Nothing else of the
+    // process can run, but the user may still type: it got WAIT_OBJECT_0
+    // at once, "the event", set by no one.
+    let (ctx, mut memory, console) = process();
+    let event = call(&ctx, &mut memory, "CreateEventA", &[0, 1, 0, 0]);
+    let _ = memory.write_u32(BUFFER, event);
+    let _ = memory.write_u32(BUFFER + 4, STD_INPUT);
+    let typist = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        type_text(console, "k");
+    });
+    let start = std::time::Instant::now();
+    assert_eq!(call(&ctx, &mut memory, "WaitForMultipleObjects", &[2, BUFFER, 0, u32::MAX]), 1, "the input, not the event");
+    assert!(start.elapsed() >= std::time::Duration::from_millis(50), "it succeeded at once, with no input");
+    typist.join().unwrap();
+    assert_eq!(call(&ctx, &mut memory, "GetNumberOfConsoleInputEvents", &[STD_INPUT, OUT]), 1);
+    assert_eq!(memory.read_u32(OUT), Some(2), "the key is there to read");
+}
+
+#[test]
 fn a_console_without_a_launcher_keeps_its_output_for_the_standard_output() {
     // No program can start the console's window here (no launcher): the
     // console has no host, so its text still goes to OTW's output.

@@ -1380,6 +1380,76 @@ mod tests {
         assert!(call(&server, &mut sm, "CloseHandle", &[pipe as u64]).is_some());
     }
 
+    /// The memory of a process whose only thread waits: `meanwhile` is
+    /// done at each look (another process, outside it).
+    struct Lone {
+        memory: crate::win32::nt6::testing::Sparse,
+        meanwhile: Box<dyn Fn()>,
+    }
+    impl GuestMemory for Lone {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn stopping(&self) -> bool {
+            (self.meanwhile)();
+            false
+        }
+    }
+
+    #[test]
+    fn a_lone_threads_endless_wait_on_an_overlapped_read_waits_for_the_other_end() {
+        // #281: a process's only thread reads a pipe from another process
+        // overlapped, then waits for good on the read's event. Nothing
+        // else of the process can run, but the other end may still write:
+        // the wait got WAIT_OBJECT_0 at once, the read not done.
+        const SERVER: u32 = 0x7A28;
+        const CLIENT: u32 = 0x7A2C;
+        let (server, mut sm) = crate::win32::nt6::testing::x64();
+        server.shared.borrow_mut().pid = SERVER;
+        let (client, mut cm) = crate::win32::nt6::testing::x64();
+        client.shared.borrow_mut().pid = CLIENT;
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        let name: Vec<u8> = "\\\\.\\pipe\\otw-test-281\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        sm.write_bytes(0x100, &name).unwrap();
+        let open_mode = 3 | 0x8_0000 | 0x4000_0000;
+        let pipe = wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, open_mode, 0, 1, 65536, 65536, 0, 0])) as u32;
+        let end = wide(call(&server, &mut sm, "CreateFileW", &[0x100, 0xC000_0000, 0, 0, 3, 0x4000_0000, 0])) as u32;
+        let process = crate::win32::sync::open_process(&server, CLIENT);
+        assert_eq!(wide(call(&server, &mut sm, "DuplicateHandle", &[u64::MAX, end as u64, process as u64, 0x200, 0, 0, 2])), 1);
+        let passed = sm.read_u32(0x200).unwrap();
+        // The client's read, with an event in its OVERLAPPED, waits.
+        let event = crate::win32::sync::dispatch(&client, &mut cm, "CreateEventW", &[0, 1, 0, 0]).unwrap().value as u32;
+        let overlapped = 0x300;
+        cm.write_u64(overlapped + 24, event as u64).unwrap();
+        assert_eq!(wide(call(&client, &mut cm, "ReadFile", &[passed as u64, 0x400, 64, 0, overlapped as u64])), 0);
+        assert_eq!(client.shared.borrow().last_error, ERROR_IO_PENDING);
+        // The server writes 50 ms later.
+        let at = std::time::Instant::now() + std::time::Duration::from_millis(50);
+        let server_memory = core::cell::RefCell::new(sm);
+        let meanwhile = move || {
+            if std::time::Instant::now() >= at && server_memory.borrow_mut().read_u32(0x510) != Some(5) {
+                let mut sm = server_memory.borrow_mut();
+                sm.write_bytes(0x500, b"hello").unwrap();
+                assert_eq!(wide(call(&server, &mut *sm, "WriteFile", &[pipe as u64, 0x500, 5, 0x510, 0x600])), 1);
+            }
+        };
+        let mut lone = Lone { memory: cm, meanwhile: Box::new(meanwhile) };
+        let start = std::time::Instant::now();
+        assert_eq!(crate::win32::sync::dispatch(&client, &mut lone, "WaitForSingleObject", &[event, u32::MAX]).unwrap().value, 0);
+        assert!(start.elapsed() >= std::time::Duration::from_millis(50), "it succeeded at once, the read not done");
+        assert_eq!(lone.memory.read_u64(overlapped), Some(STATUS_SUCCESS));
+        assert_eq!(lone.memory.read_bytes(0x400, 5).unwrap(), b"hello");
+    }
+
     #[test]
     fn waiting_for_a_pipe_by_its_ansi_name() {
         // Firefox's background tasks (firefox.exe --backgroundtask, run by

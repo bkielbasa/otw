@@ -1577,6 +1577,28 @@ fn next_timer(ctx: &ApiContext, wait: &Wait) -> Option<u64> {
         .min()
 }
 
+/// Whether something outside this process's threads may still set what
+/// `wait` is on, so that a thread alone in its process must wait for it
+/// rather than "succeed" at once (#281): an event shared with another
+/// process (which may set it), a completion port (other processes' pipe
+/// ends and the jobs it hears from post to it), an overlapped pipe
+/// operation under way (another process's end finishes it and sets its
+/// event), another process's thread (its end), a waitable timer that is
+/// set (its due time), the console's input (the user types). Started
+/// programs' ends are waited for before (`on_programs`); the sound, the
+/// completion routines and the messages make a wait not `endless`.
+fn set_from_outside(ctx: &ApiContext, wait: &Wait) -> bool {
+    if !wait.inputs.is_empty() || crate::win32::ipc::has_pending(ctx) {
+        return true;
+    }
+    let shared = ctx.shared.borrow();
+    wait.handles.iter().any(|h| {
+        shared.sync.shared.contains_key(h)
+            || shared.nt.ports.contains_key(h)
+            || matches!(shared.sync.objects.get(h), Some(Object::RemoteThread { .. } | Object::Timer { due: Some(_), .. }))
+    })
+}
+
 /// How a wait ended.
 enum Outcome {
     /// The object at this index (or a message, one past the last).
@@ -1901,15 +1923,16 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait:
         }
         let apcs_to_come = wait.alertable && ctx.shared.borrow().sync.apcs.next_due(thread).is_some();
         let endless = wait.deadline.is_none() && !wait.messages && !apcs_to_come && !crate::win32::audio::busy(ctx);
-        if endless && alone(memory) {
+        if endless && alone(memory) && !set_from_outside(ctx, &wait) {
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                 eprintln!("[thread] {thread} wait on {:?}: nothing else can run; it succeeds", wait.handles);
             }
-            // With no other thread, nothing could ever signal it: do as the
+            // With no other thread, and nothing outside the process that
+            // could set it, nothing could ever signal it: do as the
             // single-threaded VM always did and let the wait succeed.
             return Outcome::Signaled(0);
         }
-        if endless && !stuck_told && memory.waiting_threads().is_empty() && !memory.others_running() {
+        if endless && !stuck_told && !memory.threads_beneath().is_empty() && memory.waiting_threads().is_empty() && !memory.others_running() {
             // Threads under this one on the host stack could set it, but
             // go on only once this one returns, and it cannot come off the
             // CPU here (inside a callback). Nothing to let run, and success
@@ -4074,5 +4097,102 @@ mod tests {
         let mut memory = nested(Vec::new());
         let outcome = wait(&ctx, &mut memory, Wait { handles: vec![event], ..Wait::default() }, INFINITE);
         assert!(matches!(outcome, Outcome::Signaled(0)));
+    }
+
+    /// A thread alone in its process (nothing off the CPU, nothing under
+    /// it), whose process stops after 10 s; `meanwhile` is done at each
+    /// look once `after` has passed.
+    fn alone_with(after: std::time::Duration, meanwhile: impl Fn() + 'static) -> Nested {
+        let mut memory = nested(Vec::new());
+        memory.stop_after += std::time::Duration::from_secs(10);
+        let at = std::time::Instant::now() + after;
+        memory.meanwhile = Some(Box::new(move || {
+            if std::time::Instant::now() >= at {
+                meanwhile();
+            }
+        }));
+        assert!(alone(&memory));
+        memory
+    }
+
+    /// An endless wait of a thread alone in its process on `handles`,
+    /// which `outside` sets after 50 ms: it waits for it (#281).
+    fn waits_for_what_comes_from_outside(ctx: &ApiContext, handles: Vec<u32>, outside: impl Fn() + 'static) {
+        let after = std::time::Duration::from_millis(50);
+        let mut memory = alone_with(after, outside);
+        let start = std::time::Instant::now();
+        let outcome = wait(ctx, &mut memory, Wait { handles, ..Wait::default() }, INFINITE);
+        assert!(matches!(outcome, Outcome::Signaled(0)));
+        assert!(start.elapsed() >= after, "it succeeded at once, with nothing set");
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "it was not woken");
+    }
+
+    #[test]
+    fn a_lone_threads_endless_wait_on_an_event_another_process_shares_waits_for_it() {
+        // #281: process B's only thread waits for good on an event process
+        // A shared with it (DuplicateHandle, as the NSIS UAC plug-in's two
+        // installers do). "Nothing else can run" in B, but A may still set
+        // it: it got WAIT_OBJECT_0 at once, with the event unset.
+        let ((a, _), (b, _, _)) = two_processes(alice());
+        let (a_pid, b_pid) = (a.shared.borrow().pid, b.shared.borrow().pid);
+        let event = create(&a, None, Object::Event { manual: false, signaled: false });
+        assert!(share_event(&a, event));
+        let theirs = crate::win32::kobj::with(|k| k.duplicate(a_pid, event, b_pid, None)).unwrap();
+        waits_for_what_comes_from_outside(&b, vec![theirs], move || {
+            crate::win32::kobj::with(|k| k.set_event(a_pid, event, Some(true)));
+        });
+        // The wait took the auto-reset event.
+        assert_eq!(crate::win32::kobj::with(|k| k.event_signaled(a_pid, event, false)), Some(false));
+    }
+
+    #[test]
+    fn a_lone_threads_endless_wait_on_a_completion_port_waits_for_its_job() {
+        // A process waits on its job's completion port (as
+        // GetQueuedCompletionStatus does) for the process it started to
+        // end: the packet comes from outside, when the other ends.
+        let ((a, _), (b, _, _)) = two_processes(alice());
+        let (a_pid, b_pid) = (a.shared.borrow().pid, b.shared.borrow().pid);
+        let port = create(&a, None, Object::Event { manual: true, signaled: false });
+        a.shared.borrow_mut().nt.ports.insert(port, Default::default());
+        crate::win32::kobj::with(|k| {
+            let job = k.new_job(a_pid);
+            k.job(a_pid, job).unwrap().port = Some((a_pid, port, 7));
+            k.assign(a_pid, job, b_pid);
+        });
+        // (JOB_MSG_NEW_PROCESS: taken.)
+        assert_eq!(crate::win32::kobj::take_packets(a_pid).len(), 1);
+        waits_for_what_comes_from_outside(&a, vec![port], move || {
+            crate::win32::kobj::end(b_pid, 0);
+        });
+        let messages: Vec<u32> = a.shared.borrow().nt.ports[&port].iter().map(|p| p.0).collect();
+        assert_eq!(messages, vec![crate::win32::kobj::JOB_MSG_EXIT_PROCESS, crate::win32::kobj::JOB_MSG_ACTIVE_PROCESS_ZERO]);
+    }
+
+    #[test]
+    fn a_lone_threads_endless_wait_on_another_processs_thread_waits_for_its_end() {
+        // CreateRemoteThread, then WaitForSingleObject(INFINITE) on it: the
+        // thread runs in the other process.
+        let ((a, _), (_b, _, b_worker)) = two_processes(alice());
+        let b_pid = crate::win32::tid::process_of(b_worker).unwrap();
+        let handle = create(&a, None, Object::RemoteThread { id: b_worker, pid: b_pid });
+        waits_for_what_comes_from_outside(&a, vec![handle], move || crate::win32::tid::thread_ended(b_worker));
+    }
+
+    #[test]
+    fn a_lone_threads_endless_wait_on_a_set_timer_waits_until_it_is_due() {
+        // Nothing sets a waitable timer that is set but time: it ended at
+        // once, long before its due time.
+        let ctx = ApiContext::default();
+        let timer = create_timer(&ctx, false);
+        assert!(set_timer(&ctx, timer, 100, 0));
+        let mut memory = alone_with(std::time::Duration::ZERO, || {});
+        let start = std::time::Instant::now();
+        let outcome = wait(&ctx, &mut memory, Wait { handles: vec![timer], ..Wait::default() }, INFINITE);
+        assert!(matches!(outcome, Outcome::Signaled(0)));
+        assert!(start.elapsed() >= std::time::Duration::from_millis(90), "ended after {:?}", start.elapsed());
+        // (A timer never set: nothing can set it, the wait succeeds as before.)
+        let unset = create_timer(&ctx, false);
+        let mut memory = nested(Vec::new());
+        assert!(matches!(wait(&ctx, &mut memory, Wait { handles: vec![unset], ..Wait::default() }, INFINITE), Outcome::Signaled(0)));
     }
 }
