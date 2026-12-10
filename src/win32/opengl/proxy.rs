@@ -218,6 +218,25 @@ pub fn component_size(internal: u32, pname: u32) -> Option<u32> {
     Some(u32::from(component_sizes(internal)[slot as usize]))
 }
 
+/// Bytes of one 4x4 block of a compressed internal format OTW takes
+/// (S3TC/DXT, its sRGB forms, RGTC, BPTC); None: not compressed (the
+/// generic GL_COMPRESSED_* formats among them: OTW keeps those as they
+/// come, uncompressed).
+pub fn compressed_block_bytes(internal: u32) -> Option<u32> {
+    let (format, _) = super::textures::compressed_format(internal)?;
+    use crate::win32::d3d11::bc::*;
+    Some(if matches!(format, BC1_UNORM | BC1_UNORM_SRGB | BC4_UNORM | BC4_SNORM) { 8 } else { 16 })
+}
+
+/// glGetTexLevelParameter's GL_TEXTURE_COMPRESSED_IMAGE_SIZE of a
+/// `width` x `height` x `depth` image of compressed format `internal`:
+/// its blocks' bytes (a partial block counts whole). None: the format is
+/// not compressed (GL_INVALID_OPERATION).
+pub fn compressed_image_size(internal: u32, width: u32, height: u32, depth: u32) -> Option<u32> {
+    let block = compressed_block_bytes(internal)?;
+    Some(width.div_ceil(4) * height.div_ceil(4) * depth.max(1) * block)
+}
+
 /// Red, green, blue, alpha, luminance, intensity, depth and stencil
 /// bits of an internal format.
 fn component_sizes(internal: u32) -> [u8; 8] {
@@ -389,7 +408,12 @@ impl Context {
             0x1005 => state.border,        // GL_TEXTURE_BORDER
             0x9106 => state.samples,       // GL_TEXTURE_SAMPLES
             0x9107 => u32::from(state.fixed_samples), // GL_TEXTURE_FIXED_SAMPLE_LOCATIONS
-            0x86A1 => 0,                   // GL_TEXTURE_COMPRESSED
+            0x86A1 => u32::from(has_image && compressed_block_bytes(state.internal).is_some()), // GL_TEXTURE_COMPRESSED
+            // GL_TEXTURE_COMPRESSED_IMAGE_SIZE: no proxy has one (section 6.1.3).
+            0x86A0 => {
+                self.set_error(GL_INVALID_OPERATION);
+                return None;
+            }
             _ => match component_size(state.internal, pname) {
                 Some(bits) => bits * u32::from(has_image),
                 None => {

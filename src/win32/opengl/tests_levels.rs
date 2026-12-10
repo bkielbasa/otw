@@ -279,6 +279,66 @@ fn a_new_image_of_another_kind_takes_the_place_of_the_old_format() {
     assert_eq!(gl.stored(), (4, 4));
 }
 
+const GL_TEXTURE_COMPRESSED_IMAGE_SIZE: u32 = 0x86A0;
+const GL_TEXTURE_COMPRESSED: u32 = 0x86A1;
+const GL_COMPRESSED_RGB_S3TC_DXT1: u32 = 0x83F0;
+const GL_COMPRESSED_RGBA_S3TC_DXT5: u32 = 0x83F3;
+const GL_COMPRESSED_RGBA: u32 = 0x84EE;
+
+#[test]
+fn a_compressed_level_reads_compressed_with_its_size_in_bytes() {
+    let mut gl = Gl::new();
+    let data = 0x0060_2000u32;
+    gl.memory.write_bytes(data, &[0; 64]).unwrap();
+    // DXT1 8 x 8: four blocks of 8 bytes.
+    gl.call("glCompressedTexImage2D", &[GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB_S3TC_DXT1, 8, 8, 0, 32, data].map(u64::from));
+    assert_eq!(gl.error(), 0);
+    assert_eq!(gl.level(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT), GL_COMPRESSED_RGB_S3TC_DXT1);
+    assert_eq!(gl.level(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED), 1);
+    assert_eq!(gl.level(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE), 32);
+    // DXT5 5 x 5: a partial block counts whole, 2 x 2 blocks of 16 bytes.
+    gl.call("glCompressedTexImage2D", &[GL_TEXTURE_2D, 1, GL_COMPRESSED_RGBA_S3TC_DXT5, 5, 5, 0, 64, data].map(u64::from));
+    assert_eq!(gl.error(), 0);
+    assert_eq!(gl.level(GL_TEXTURE_2D, 1, GL_TEXTURE_COMPRESSED_IMAGE_SIZE), 64);
+    // glTexImage2D asking for a specific compressed format compresses.
+    gl.tex_image_2d(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5, 12, 4, 0);
+    assert_eq!(gl.level(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED), 1);
+    assert_eq!(gl.level(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE), 48);
+    assert_eq!(gl.error(), 0);
+    assert_eq!(compressed_image_size(GL_COMPRESSED_RGB_S3TC_DXT1, 1, 1, 6), Some(48));
+}
+
+#[test]
+fn an_uncompressed_level_reads_not_compressed_and_has_no_compressed_size() {
+    let mut gl = Gl::new();
+    // A generic compressed format OTW keeps uncompressed, a plain one,
+    // and a level with no image.
+    for (level, internal) in [(0, GL_COMPRESSED_RGBA), (1, GL_RGBA8)] {
+        gl.tex_image_2d(GL_TEXTURE_2D, level, internal, 4, 4, 0);
+        assert_eq!(gl.level(GL_TEXTURE_2D, level, GL_TEXTURE_COMPRESSED), 0);
+        assert_eq!(gl.level(GL_TEXTURE_2D, level, GL_TEXTURE_COMPRESSED_IMAGE_SIZE), 0xDEAD_BEEF);
+        assert_eq!(gl.error(), GL_INVALID_OPERATION);
+    }
+    assert_eq!(gl.level(GL_TEXTURE_2D, 5, GL_TEXTURE_COMPRESSED), 0);
+    assert_eq!(gl.level(GL_TEXTURE_2D, 5, GL_TEXTURE_COMPRESSED_IMAGE_SIZE), 0xDEAD_BEEF);
+    assert_eq!(gl.error(), GL_INVALID_OPERATION);
+}
+
+#[test]
+fn a_proxy_reads_compressed_by_its_format_but_never_has_a_compressed_size() {
+    let mut gl = Gl::new();
+    gl.tex_image_2d(GL_PROXY_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5, 16, 16, 0);
+    assert_eq!(gl.level(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED), 1);
+    assert_eq!(gl.level(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE), 0xDEAD_BEEF);
+    assert_eq!(gl.error(), GL_INVALID_OPERATION);
+    gl.tex_image_2d(GL_PROXY_TEXTURE_2D, 0, GL_RGBA8, 16, 16, 0);
+    assert_eq!(gl.level(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED), 0);
+    // An image that doesn't fit is not compressed either.
+    gl.tex_image_2d(GL_PROXY_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5, 9000, 16, 0);
+    assert_eq!(gl.level(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED), 0);
+    assert_eq!(gl.error(), 0);
+}
+
 #[test]
 fn a_proxy_level_reads_its_component_sizes_by_format_too() {
     let mut gl = Gl::new();

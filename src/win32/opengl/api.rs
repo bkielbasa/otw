@@ -2088,7 +2088,17 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                     0x1005 => image.map_or(0, |i| i.border), // GL_TEXTURE_BORDER
                     0x9106 => samples,                       // GL_TEXTURE_SAMPLES
                     0x9107 => u32::from(fixed),              // GL_TEXTURE_FIXED_SAMPLE_LOCATIONS
-                    0x86A1 => 0,                             // GL_TEXTURE_COMPRESSED
+                    // GL_TEXTURE_COMPRESSED, and GL_TEXTURE_COMPRESSED_IMAGE_SIZE
+                    // (GL_INVALID_OPERATION for an image not compressed).
+                    0x86A1 => u32::from(image.is_some_and(|i| super::proxy::compressed_block_bytes(i.internal).is_some())),
+                    0x86A0 => {
+                        let size = image.and_then(|i| super::proxy::compressed_image_size(i.internal, i.width, i.height, if face { 1 } else { i.layers }));
+                        let Some(size) = size else {
+                            c.set_error(super::context::GL_INVALID_OPERATION);
+                            return None;
+                        };
+                        size
+                    }
                     _ => match super::proxy::component_size(image.map_or(0, |i| i.internal), pname) {
                         Some(bits) => bits * u32::from(image.is_some_and(|i| i.width != 0 && i.height != 0)),
                         None => {

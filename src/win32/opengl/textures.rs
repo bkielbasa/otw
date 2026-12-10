@@ -654,7 +654,8 @@ impl Texture {
             return self.sub_image(level, face, offset, up.size, &up.texels, up.floats.as_deref());
         }
         let keeps_floats = up.floats.is_some() || is_float_format(up.internal) || is_integer_format(up.internal);
-        self.forget_level_format(up.level);
+        // Its format, without a border (glTexImage's own record follows).
+        self.set_level_format(up.level, up.internal, 0);
         if level == 0 {
             self.internal = up.internal;
             self.depth = None;
