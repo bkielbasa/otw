@@ -87,6 +87,20 @@ jobs:
           echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
           echo "BINDGEN_EXTRA_CLANG_ARGS=-I$(cygpath -m "$GITHUB_WORKSPACE")/.cargo/clang-include" >> "$GITHUB_ENV"
 
+      - name: LLVM for ARM64 (Windows)
+        # Chocolatey's LLVM is the x86-64 build, whose libclang.dll an ARM64
+        # build script cannot load ("invalid DLL (x86-64)"): LLVM's own
+        # Windows-on-ARM installer, in a folder of its own.
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        shell: pwsh
+        run: |
+          $v = '21.1.8'
+          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$v/LLVM-$v-woa64.exe" -OutFile llvm-woa64.exe
+          Start-Process -Wait -FilePath .\llvm-woa64.exe -ArgumentList '/S', '/D=C:\LLVM-woa64'
+          Remove-Item llvm-woa64.exe
+          Get-Item C:\LLVM-woa64\bin\libclang.dll
+          "LIBCLANG_PATH=C:\LLVM-woa64\bin" >> $env:GITHUB_ENV
+
       - name: Rust
         run: |
           rustup toolchain install stable --profile minimal

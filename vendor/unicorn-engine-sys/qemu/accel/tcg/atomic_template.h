@@ -18,6 +18,8 @@
  * License along with this library; if not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "qemu/otw-atomic.h"
+
 #if DATA_SIZE == 16
 # define SUFFIX     o
 # define DATA_TYPE  Int128
@@ -118,7 +120,7 @@ ABI_TYPE ATOMIC_NAME(xchg)(CPUArchState *env, target_ulong addr,
     DATA_TYPE ret;
 
     /* OTW: atomically (Unicorn had a plain load and store here). */
-    ret = __atomic_exchange_n(haddr, (DATA_TYPE)val, __ATOMIC_SEQ_CST);
+    ret = (DATA_TYPE)glue(otw_xchg, DATA_SIZE)(haddr, (DATA_TYPE)val);
     ATOMIC_MMU_CLEANUP;
 
     return ret;
@@ -174,13 +176,16 @@ ABI_TYPE ATOMIC_NAME(X)(CPUArchState *env, target_ulong addr,       \
 {                                                                   \
     ATOMIC_MMU_DECLS;                                               \
     XDATA_TYPE *haddr = ATOMIC_MMU_LOOKUP;                          \
-    XDATA_TYPE cmp, old, new, val = xval;                           \
+    XDATA_TYPE cmp, seen, old, new, val = xval;                     \
     /* OTW: compare-and-swap (Unicorn had a plain load and store). */\
-    cmp = __atomic_load_n(haddr, __ATOMIC_RELAXED);                 \
-    do {                                                            \
+    cmp = (XDATA_TYPE)glue(otw_load, DATA_SIZE)(haddr);             \
+    for (;;) {                                                      \
         old = cmp; new = FN(old, val);                              \
-    } while (!__atomic_compare_exchange_n(haddr, &cmp, new, false,  \
-                 __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));              \
+        seen = (XDATA_TYPE)glue(otw_cas, DATA_SIZE)(haddr,          \
+                   (DATA_TYPE)cmp, (DATA_TYPE)new);                 \
+        if (seen == cmp) break;                                     \
+        cmp = seen;                                                 \
+    }                                                               \
     ATOMIC_MMU_CLEANUP;                                             \
     return RET;                                                     \
 }
@@ -260,7 +265,7 @@ ABI_TYPE ATOMIC_NAME(xchg)(CPUArchState *env, target_ulong addr,
     DATA_TYPE *haddr = ATOMIC_MMU_LOOKUP;
     ABI_TYPE ret;
     /* OTW: atomically (Unicorn had a plain load and store here). */
-    ret = __atomic_exchange_n(haddr, (DATA_TYPE)BSWAP(val), __ATOMIC_SEQ_CST);
+    ret = (DATA_TYPE)glue(otw_xchg, DATA_SIZE)(haddr, (DATA_TYPE)BSWAP(val));
     ATOMIC_MMU_CLEANUP;
     return BSWAP(ret);
 }
@@ -315,11 +320,13 @@ ABI_TYPE ATOMIC_NAME(X)(CPUArchState *env, target_ulong addr,       \
     XDATA_TYPE *haddr = ATOMIC_MMU_LOOKUP;                          \
     XDATA_TYPE ldo, ldn, old, new, val = xval;                      \
     /* OTW: compare-and-swap (Unicorn had a plain load and store). */\
-    ldn = __atomic_load_n(haddr, __ATOMIC_RELAXED);                 \
-    do {                                                            \
+    ldn = (XDATA_TYPE)glue(otw_load, DATA_SIZE)(haddr);             \
+    for (;;) {                                                      \
         ldo = ldn; old = BSWAP(ldo); new = FN(old, val);            \
-    } while (!__atomic_compare_exchange_n(haddr, &ldn, BSWAP(new),  \
-                 false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));       \
+        ldn = (XDATA_TYPE)glue(otw_cas, DATA_SIZE)(haddr,           \
+                  (DATA_TYPE)ldo, (DATA_TYPE)BSWAP(new));           \
+        if (ldn == ldo) break;                                      \
+    }                                                               \
     ATOMIC_MMU_CLEANUP;                                             \
     return RET;                                                     \
 }
