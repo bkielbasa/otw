@@ -145,13 +145,15 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetThreadId" | "QueryUnbiasedInterruptTime" | "QueryUnbiasedInterruptTimePrecise" | "RtlCaptureContext2"
         | "CloseThreadpoolTimer" | "CloseThreadpoolWait"
         | "DeleteProcThreadAttributeList" | "InterlockedFlushSList" | "InterlockedPopEntrySList" | "QueryDepthSList"
-        | "RemoveVectoredExceptionHandler" | "OutputDebugStringA" | "OutputDebugStringW" | "NtClose" | "RtlSetLastWin32Error" | "RtlNtStatusToDosError" | "UnregisterWait"
+        | "RemoveVectoredExceptionHandler" | "RtlRemoveVectoredExceptionHandler" | "RtlRemoveVectoredContinueHandler"
+        | "OutputDebugStringA" | "OutputDebugStringW" | "NtClose" | "RtlSetLastWin32Error" | "RtlNtStatusToDosError" | "UnregisterWait"
         | "RtlQueryPerformanceCounter" | "RtlFreeUnicodeString" | "RtlFreeAnsiString" | "RtlAcquireSRWLockExclusive"
         | "RtlAcquireSRWLockShared" | "RtlReleaseSRWLockExclusive" | "RtlReleaseSRWLockShared" | "RtlInitializeSRWLock"
         | "RtlWakeAllConditionVariable" | "RtlWakeConditionVariable" | "RtlRunOnceInitialize" | "AttachConsole"
         | "WindowsDeleteString" | "SetDefaultDllDirectories"
         | "WakeByAddressAll" | "WakeByAddressSingle" | "RtlInitializeConditionVariable" => 1,
         "AddVectoredExceptionHandler" | "RemoveVectoredContinueHandler" | "AddVectoredContinueHandler"
+        | "RtlAddVectoredExceptionHandler" | "RtlAddVectoredContinueHandler"
         | "InterlockedPushEntrySList" | "RtlInitUnicodeString" | "RtlInitAnsiString" | "GetProcessHandleCount"
         | "GetProcessHeaps" | "IsWow64Process" | "SetThreadAffinityMask" | "GetCurrentApplicationUserModelId"
         | "GetCurrentPackageFullName" | "GetUserDefaultLocaleName"
@@ -1242,13 +1244,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         // ── Exceptions ──
-        "AddVectoredExceptionHandler" | "AddVectoredContinueHandler" => {
+        // NTDLL's Rtl names are the same functions (KERNEL32's forward to
+        // them on Windows), on the same lists (#311).
+        "AddVectoredExceptionHandler" | "AddVectoredContinueHandler" | "RtlAddVectoredExceptionHandler"
+        | "RtlAddVectoredContinueHandler" => {
             let mut shared = ctx.shared.borrow_mut();
             shared.nt.next_vectored += 1;
             let handle = 0x7EC0_0000 + shared.nt.next_vectored;
             // (First, handler): the front of the list or its end.
             let nt = &mut shared.nt;
-            let list = if name == "AddVectoredExceptionHandler" { &mut nt.vectored } else { &mut nt.continue_handlers };
+            let list = if name.ends_with("AddVectoredExceptionHandler") { &mut nt.vectored } else { &mut nt.continue_handlers };
             if arg(0) != 0 {
                 list.insert(0, (handle, arg(1)));
             } else {
@@ -1257,11 +1262,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             nt.vectored_count.set(nt.vectored.len());
             ok(handle as u64)
         }
-        "RemoveVectoredExceptionHandler" | "RemoveVectoredContinueHandler" => {
+        "RemoveVectoredExceptionHandler" | "RemoveVectoredContinueHandler" | "RtlRemoveVectoredExceptionHandler"
+        | "RtlRemoveVectoredContinueHandler" => {
             // Each from its own list; nonzero if it was there.
             let mut shared = ctx.shared.borrow_mut();
             let nt = &mut shared.nt;
-            let list = if name == "RemoveVectoredExceptionHandler" { &mut nt.vectored } else { &mut nt.continue_handlers };
+            let list = if name.ends_with("RemoveVectoredExceptionHandler") { &mut nt.vectored } else { &mut nt.continue_handlers };
             let before = list.len();
             list.retain(|(h, _)| *h != p(0));
             let removed = list.len() != before;
@@ -2024,6 +2030,9 @@ const NTDLL_EXPORTS: &[&str] = &[
     "RtlReleaseSRWLockExclusive", "RtlReleaseSRWLockShared", "RtlRunOnceExecuteOnce", "RtlRunOnceInitialize",
     "RtlSetLastWin32Error", "RtlSleepConditionVariableSRW", "RtlUnwindEx", "RtlVirtualUnwind",
     "RtlWakeAllConditionVariable", "RtlWakeConditionVariable",
+    // KERNEL32's vectored handler functions forward here (#311).
+    "RtlAddVectoredExceptionHandler", "RtlRemoveVectoredExceptionHandler", "RtlAddVectoredContinueHandler",
+    "RtlRemoveVectoredContinueHandler",
 ];
 
 /// The size of each export's stub in NTDLL's image.
@@ -3582,6 +3591,48 @@ mod tests {
             assert_eq!(nt(&ctx, &mut memory, "RemoveVectoredContinueHandler", &[first]), 1);
             assert_eq!(nt(&ctx, &mut memory, "RemoveVectoredContinueHandler", &[first]), 0);
             assert_eq!(super::exception_handlers(&ctx).continue_, [0x8100]);
+        }
+    }
+
+    #[test]
+    fn ntdlls_rtl_names_share_kernel32s_lists() {
+        // #311: RtlAddVectoredExceptionHandler and the rest are the same
+        // functions as KERNEL32's, on the same lists: a handle from one
+        // name is removed by the other.
+        let (ctx, mut memory) = handlers(true);
+        let rtl = nt(&ctx, &mut memory, "RtlAddVectoredExceptionHandler", &[0, 0x5000]);
+        nt(&ctx, &mut memory, "AddVectoredExceptionHandler", &[1, 0x6000]);
+        let rtl_continue = nt(&ctx, &mut memory, "RtlAddVectoredContinueHandler", &[1, 0x8000]);
+        let continue_ = nt(&ctx, &mut memory, "AddVectoredContinueHandler", &[0, 0x8100]);
+        let lists = super::exception_handlers(&ctx);
+        assert_eq!((lists.exception, lists.continue_), (vec![0x6000, 0x5000], vec![0x8000, 0x8100]));
+        assert!(ctx.shared.borrow().nt.vectored_count.any());
+        // Each name removes from its own list only.
+        assert_eq!(nt(&ctx, &mut memory, "RtlRemoveVectoredContinueHandler", &[rtl]), 0);
+        assert_eq!(nt(&ctx, &mut memory, "RemoveVectoredExceptionHandler", &[rtl]), 1);
+        assert_eq!(nt(&ctx, &mut memory, "RtlRemoveVectoredExceptionHandler", &[rtl_continue]), 0);
+        assert_eq!(nt(&ctx, &mut memory, "RtlRemoveVectoredContinueHandler", &[continue_]), 1);
+        assert_eq!(nt(&ctx, &mut memory, "RemoveVectoredContinueHandler", &[rtl_continue]), 1);
+        let lists = super::exception_handlers(&ctx);
+        assert_eq!((lists.exception, lists.continue_), (vec![0x6000], vec![]));
+        // They raise OutputDebugString's exception as KERNEL32's do.
+        nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]);
+        assert_eq!(memory.seen.iter().map(|seen| seen.0).collect::<Vec<_>>(), [0x6000]);
+    }
+
+    #[test]
+    fn ntdlls_rtl_vectored_names_are_exported_for_both_widths() {
+        for (name, count) in [
+            ("RtlAddVectoredExceptionHandler", 2),
+            ("RtlRemoveVectoredExceptionHandler", 1),
+            ("RtlAddVectoredContinueHandler", 2),
+            ("RtlRemoveVectoredContinueHandler", 1),
+        ] {
+            assert_eq!(super::arg_count(name), Some(count), "{name}");
+            // In NTDLL's export table (programs that read it themselves).
+            assert!(super::NTDLL_EXPORTS.contains(&name), "{name}");
+            // And to 32-bit callers through the stdcall path (`x86`).
+            assert_eq!(crate::win32::x86::arg_count("ntdll.dll", name), Some(count), "{name}");
         }
     }
 }
