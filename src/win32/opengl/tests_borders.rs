@@ -43,7 +43,7 @@ fn image(size: [u32; 3], axes: [bool; 3], inner: &dyn Fn(u32, u32, u32) -> u32) 
 
 fn texture(target: u32, size: [u32; 3], texels: Vec<u32>, border: u32) -> Texture {
     let mut t = Texture { target: binding_target(target), border: BLUE, ..Texture::default() };
-    let up = TexUpload { target, level: 0, internal: 0x8058, size, offset: None, texels, floats: None, border };
+    let up = TexUpload { target, level: 0, internal: 0x8058, size, offset: None, texels, floats: None, border, stencil: None };
     assert!(t.upload(up));
     t
 }
@@ -210,6 +210,7 @@ fn a_cube_map_face_has_its_own_border() {
             texels: image([4, 4, 1], [true, true, false], &|_, _, _| I),
             floats: None,
             border: 1,
+            stencil: None,
         };
         assert!(t.upload(up));
     }
@@ -227,9 +228,9 @@ fn each_mip_level_has_its_own_border() {
     // Level 1: 2 x 2 inside, its border yellow.
     let yellow = 0xFFFF_FF00;
     let level1: Vec<u32> = image([4, 4, 1], [true, true, false], &|_, _, _| I).into_iter().map(|c| if c == B { yellow } else { c }).collect();
-    assert!(t.upload(TexUpload { target: GL_TEXTURE_2D, level: 1, internal: 0x8058, size: [4, 4, 1], offset: None, texels: level1, floats: None, border: 1 }));
+    assert!(t.upload(TexUpload { target: GL_TEXTURE_2D, level: 1, internal: 0x8058, size: [4, 4, 1], offset: None, texels: level1, floats: None, border: 1, stencil: None }));
     // Level 2: 1 x 1, no border.
-    assert!(t.upload(TexUpload { target: GL_TEXTURE_2D, level: 2, internal: 0x8058, size: [1, 1, 1], offset: None, texels: vec![I], floats: None, border: 0 }));
+    assert!(t.upload(TexUpload { target: GL_TEXTURE_2D, level: 2, internal: 0x8058, size: [1, 1, 1], offset: None, texels: vec![I], floats: None, border: 0, stencil: None }));
     assert_eq!(t.level(1).0, 2);
     assert_eq!((t.border_of(0), t.border_of(1), t.border_of(2)), (1, 1, 0));
     set(&mut t, GL_CLAMP, GL_LINEAR_MIPMAP_NEAREST);
@@ -264,33 +265,33 @@ fn a_sub_image_counts_its_offset_from_the_border() {
     let mut t = square();
     let white = 0xFFFF_FFFF;
     // The border's corner texel (-1, -1).
-    let up = TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0, size: [1, 1, 1], offset: Some([-1, -1, 0]), texels: vec![white], floats: None, border: 0 };
+    let up = TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0, size: [1, 1, 1], offset: Some([-1, -1, 0]), texels: vec![white], floats: None, border: 0, stencil: None };
     assert!(t.upload(up));
     assert_eq!(t.texels, vec![I; 4]);
     // The corner: a quarter inner, a half green border, a quarter white.
     close(sample(&mut t, GL_CLAMP, GL_LINEAR, [0.0, 0.0, 0.0]), [0.5, 0.75, 0.25]);
     // The whole image again, border in: from (-1, -1), 4 x 4.
     let blue = 0xFF00_00FF;
-    let up = TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0, size: [4, 4, 1], offset: Some([-1, -1, 0]), texels: vec![blue; 16], floats: None, border: 0 };
+    let up = TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0, size: [4, 4, 1], offset: Some([-1, -1, 0]), texels: vec![blue; 16], floats: None, border: 0, stencil: None };
     assert!(t.upload(up));
     assert_eq!(t.texels, vec![blue; 4]);
     close(sample(&mut t, GL_CLAMP, GL_LINEAR, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
     // Past the border: GL_INVALID_VALUE, nothing written.
-    let up = TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0, size: [1, 1, 1], offset: Some([-2, 0, 0]), texels: vec![white], floats: None, border: 0 };
+    let up = TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0, size: [1, 1, 1], offset: Some([-2, 0, 0]), texels: vec![white], floats: None, border: 0, stencil: None };
     assert!(!t.upload(up));
-    let up = TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0, size: [2, 1, 1], offset: Some([2, 0, 0]), texels: vec![white; 2], floats: None, border: 0 };
+    let up = TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0, size: [2, 1, 1], offset: Some([2, 0, 0]), texels: vec![white; 2], floats: None, border: 0, stencil: None };
     assert!(!t.upload(up));
 }
 
 #[test]
 fn an_image_without_a_border_forgets_the_level_s_border() {
     let mut t = square();
-    assert!(t.upload(TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0x8058, size: [2, 2, 1], offset: None, texels: vec![I; 4], floats: None, border: 0 }));
+    assert!(t.upload(TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0x8058, size: [2, 2, 1], offset: None, texels: vec![I; 4], floats: None, border: 0, stencil: None }));
     assert_eq!(t.border_of(0), 0);
     // GL_CLAMP of a border-less image: the edge texel (as drivers do).
     close(sample(&mut t, GL_CLAMP, GL_LINEAR, [0.0, 0.5, 0.0]), [1.0, 0.0, 0.0]);
     // An image smaller than its two borders: refused.
-    assert!(!t.upload(TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0x8058, size: [1, 1, 1], offset: None, texels: vec![I], floats: None, border: 1 }));
+    assert!(!t.upload(TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0x8058, size: [1, 1, 1], offset: None, texels: vec![I], floats: None, border: 1, stencil: None }));
 }
 
 #[test]
@@ -298,7 +299,7 @@ fn a_float_texture_keeps_its_border_texels_unclamped() {
     let floats: Vec<[f32; 4]> = image([4, 4, 1], [true, true, false], &|_, _, _| I).iter().map(|&c| if c == B { [0.0, 4.0, 0.0, 1.0] } else { [2.0, 0.0, 0.0, 1.0] }).collect();
     let texels = floats.iter().map(|&c| crate::win32::raster::pack_argb(c)).collect();
     let mut t = Texture { target: GL_TEXTURE_2D, border: BLUE, ..Texture::default() };
-    assert!(t.upload(TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0x8814, size: [4, 4, 1], offset: None, texels, floats: Some(floats), border: 1 }));
+    assert!(t.upload(TexUpload { target: GL_TEXTURE_2D, level: 0, internal: 0x8814, size: [4, 4, 1], offset: None, texels, floats: Some(floats), border: 1, stencil: None }));
     assert_eq!(t.floats.as_deref(), Some(&[[2.0, 0.0, 0.0, 1.0]; 4][..]));
     close(sample(&mut t, GL_CLAMP, GL_LINEAR, [0.0, 0.5, 0.0]), [1.0, 2.0, 0.0]);
 }

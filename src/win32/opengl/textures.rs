@@ -77,7 +77,7 @@ pub fn multisample_upload(texture: &mut Texture, target: u32, samples: u32, inte
     let samples = storage_samples(samples);
     let layers = if target == GL_TEXTURE_2D_MULTISAMPLE_ARRAY { size[2].max(1) } else { 1 };
     let n = (size[0] * size[1] * layers) as usize;
-    let up = TexUpload { target, level: 0, internal, size: [size[0], size[1], layers], offset: None, texels: vec![0; n], floats: None, border: 0 };
+    let up = TexUpload { target, level: 0, internal, size: [size[0], size[1], layers], offset: None, texels: vec![0; n], floats: None, border: 0, stencil: None };
     texture.levels.clear();
     texture.float_levels.clear();
     texture.level_borders.clear();
@@ -366,6 +366,8 @@ pub struct TexUpload {
     /// apart from the image (`borders`). A sub-image's offset counts
     /// from the border (-b).
     pub border: u32,
+    /// GL_DEPTH_STENCIL data's stencil indices, one a texel (#320).
+    pub stencil: Option<Vec<u8>>,
 }
 
 impl Texture {
@@ -661,6 +663,9 @@ impl Texture {
         let face = (face < 6).then_some(face);
         let level = up.level as usize;
         if let Some(offset) = up.offset {
+            if let Some(stencil) = &up.stencil {
+                self.sub_stencil(level, face, offset, up.size, stencil);
+            }
             return self.sub_image(level, face, offset, up.size, &up.texels, up.floats.as_deref());
         }
         // A bordered image: its border apart, the inner image stored as
@@ -668,8 +673,20 @@ impl Texture {
         if up.border == 0 {
             self.forget_border(level);
         }
-        let Some(up) = self.split_border(up) else { return false };
+        let Some(mut up) = self.split_border(up) else { return false };
         let [w, h, d] = up.size;
+        // Its stencil, when it is depth and stencil data of the size it
+        // is (a cube map's face: its sixth of the level).
+        let stencil = up.stencil.take().filter(|s| s.len() == (w * h * d.max(1)) as usize);
+        match (face, stencil) {
+            (Some(face), Some(s)) => {
+                let plane = (w * h) as usize;
+                let mut all = self.stencil_of(level).filter(|all| all.len() == plane * 6).map(<[u8]>::to_vec).unwrap_or_else(|| vec![0; plane * 6]);
+                all[face as usize * plane..(face as usize + 1) * plane].copy_from_slice(&s);
+                self.set_stencil(level, Some(all));
+            }
+            (_, stencil) => self.set_stencil(level, stencil),
+        }
         let keeps_floats = up.floats.is_some() || is_float_format(up.internal) || is_integer_format(up.internal);
         // Its format, without a border (glTexImage's own record follows).
         self.set_level_format(up.level, up.internal, 0);
@@ -738,6 +755,45 @@ impl Texture {
         entry.0 = w;
         entry.1 = h;
         (&mut entry.2, &mut self.float_levels[index])
+    }
+
+    /// Level `level`'s stencil indices (`stencil_levels`).
+    pub fn stencil_of(&self, level: usize) -> Option<&[u8]> {
+        self.stencil_levels.get(level)?.as_deref()
+    }
+
+    /// Give level `level` its stencil indices, or forget them.
+    pub fn set_stencil(&mut self, level: usize, stencil: Option<Vec<u8>>) {
+        if self.stencil_levels.len() <= level {
+            if stencil.is_none() {
+                return;
+            }
+            self.stencil_levels.resize(level + 1, None);
+        }
+        self.stencil_levels[level] = stencil;
+    }
+
+    /// A sub-image's stencil indices into the level's (made zero first
+    /// when it has none), the texels inside the level only.
+    fn sub_stencil(&mut self, level: usize, face: Option<u32>, offset: [i32; 3], size: [u32; 3], stencil: &[u8]) {
+        let (tw, th, _) = self.level(level);
+        let layers = self.layers_of(level) as i32;
+        let plane = (tw * th) as usize;
+        let mut all = self.stencil_of(level).filter(|s| s.len() == plane * layers as usize).map(<[u8]>::to_vec).unwrap_or_else(|| vec![0; plane * layers as usize]);
+        let [x, y, z] = offset;
+        let z = face.map_or(z, |f| f as i32);
+        let [w, h, d] = size;
+        let d = if face.is_some() { 1 } else { d.max(1) };
+        for (i, (column, row, layer)) in super::packing::positions([w, h, d]).enumerate() {
+            let (tx, ty, tz) = (x + column as i32, y + row as i32, z + layer as i32);
+            if tx < 0 || ty < 0 || tz < 0 || tx as u32 >= tw || ty as u32 >= th || tz >= layers {
+                continue;
+            }
+            if let Some(slot) = all.get_mut(tz as usize * plane + (ty as u32 * tw + tx as u32) as usize) {
+                *slot = stencil.get(i).copied().unwrap_or(0);
+            }
+        }
+        self.set_stencil(level, Some(all));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -888,11 +944,11 @@ impl Texture {
     }
 }
 
-/// Texels of `format` and `kind` at `bytes` (`width` x `rows`, rows
-/// `stride` bytes apart) as floats, unclamped: what a float or integer
-/// internal format keeps (integers as their bits when `integer`).
-#[allow(clippy::too_many_arguments)]
-pub fn decode_floats(bytes: &[u8], width: u32, rows: u32, stride: u32, format: u32, kind: u32, integer: bool) -> Vec<[f32; 4]> {
+/// Texels of `format` and `kind` in `bytes` (a `size` block, each group
+/// where `layout` puts it: the unpack modes, `packing::layout`) as
+/// floats, unclamped: what a float or integer internal format keeps
+/// (integers as their bits when `integer`).
+pub fn decode_floats(bytes: &[u8], layout: &super::packing::Layout, size: [u32; 3], format: u32, kind: u32, integer: bool) -> Vec<[f32; 4]> {
     let format = plain_format(format);
     let components = match format {
         0x1907 | 0x80E0 => 3,
@@ -900,7 +956,7 @@ pub fn decode_floats(bytes: &[u8], width: u32, rows: u32, stride: u32, format: u
         0x190A | 0x8227 => 2,
         _ => 1,
     };
-    let size = match kind {
+    let element = match kind {
         0x1400 | 0x1401 => 1,
         0x1402 | 0x1403 | 0x140B => 2,
         _ => 4,
@@ -908,73 +964,71 @@ pub fn decode_floats(bytes: &[u8], width: u32, rows: u32, stride: u32, format: u
     // A packed type: the whole texel in one element, its fields as
     // `packing` lays them out.
     let packed = super::packing::packed(kind);
-    let texel = packed.map_or(components * size, |p| p.bytes);
-    let mut out = Vec::with_capacity((width * rows) as usize);
-    for row in 0..rows {
-        for column in 0..width {
-            let base = (row * stride + column * texel) as usize;
-            let fields = packed.map(|p| {
-                let b = |k: usize| if k < p.bytes as usize { bytes.get(base + k).copied().unwrap_or(0) } else { 0 };
-                p.unpack(u32::from_le_bytes([b(0), b(1), b(2), b(3)]))
-            });
-            let c = |i: usize| -> f32 {
-                if let Some(fields) = fields {
-                    return fields[i.min(3)];
+    let [width, rows, depth] = size;
+    let mut out = Vec::with_capacity((width * rows * depth) as usize);
+    for (column, row, z) in super::packing::positions(size) {
+        let base = layout.offset(column, row, z) as usize;
+        let fields = packed.map(|p| {
+            let b = |k: usize| if k < p.bytes as usize { bytes.get(base + k).copied().unwrap_or(0) } else { 0 };
+            p.unpack(u32::from_le_bytes([b(0), b(1), b(2), b(3)]))
+        });
+        let c = |i: usize| -> f32 {
+            if let Some(fields) = fields {
+                return fields[i.min(3)];
+            }
+            if i >= components as usize {
+                return 0.0;
+            }
+            let at = base + i * element as usize;
+            let b = |k: usize| bytes.get(at + k).copied().unwrap_or(0);
+            let (value, int): (f32, i64) = match kind {
+                0x1400 => (b(0) as i8 as f32 / 127.0, b(0) as i8 as i64),
+                0x1401 => (b(0) as f32 / 255.0, b(0) as i64),
+                0x1402 => {
+                    let v = i16::from_le_bytes([b(0), b(1)]);
+                    (v as f32 / 32767.0, v as i64)
                 }
-                if i >= components as usize {
-                    return 0.0;
+                0x1403 => {
+                    let v = u16::from_le_bytes([b(0), b(1)]);
+                    (v as f32 / 65535.0, v as i64)
                 }
-                let at = base + i * size as usize;
-                let b = |k: usize| bytes.get(at + k).copied().unwrap_or(0);
-                let (value, int): (f32, i64) = match kind {
-                    0x1400 => (b(0) as i8 as f32 / 127.0, b(0) as i8 as i64),
-                    0x1401 => (b(0) as f32 / 255.0, b(0) as i64),
-                    0x1402 => {
-                        let v = i16::from_le_bytes([b(0), b(1)]);
-                        (v as f32 / 32767.0, v as i64)
-                    }
-                    0x1403 => {
-                        let v = u16::from_le_bytes([b(0), b(1)]);
-                        (v as f32 / 65535.0, v as i64)
-                    }
-                    0x1404 => {
-                        let v = i32::from_le_bytes([b(0), b(1), b(2), b(3)]);
-                        (v as f32 / 2_147_483_647.0, v as i64)
-                    }
-                    0x1405 => {
-                        let v = u32::from_le_bytes([b(0), b(1), b(2), b(3)]);
-                        (v as f32 / 4_294_967_295.0, v as i64)
-                    }
-                    0x140B => {
-                        let v = super::objects::half(u16::from_le_bytes([b(0), b(1)]));
-                        (v, v as i64)
-                    }
-                    _ => {
-                        let v = f32::from_le_bytes([b(0), b(1), b(2), b(3)]);
-                        (v, v as i64)
-                    }
-                };
-                if integer {
-                    f32::from_bits(int as u32)
-                } else {
-                    value
+                0x1404 => {
+                    let v = i32::from_le_bytes([b(0), b(1), b(2), b(3)]);
+                    ((f64::from(v) / 2_147_483_647.0) as f32, v as i64)
+                }
+                0x1405 => {
+                    let v = u32::from_le_bytes([b(0), b(1), b(2), b(3)]);
+                    ((f64::from(v) / 4_294_967_295.0) as f32, v as i64)
+                }
+                0x140B => {
+                    let v = super::objects::half(u16::from_le_bytes([b(0), b(1)]));
+                    (v, v as i64)
+                }
+                _ => {
+                    let v = f32::from_le_bytes([b(0), b(1), b(2), b(3)]);
+                    (v, v as i64)
                 }
             };
-            let (one, zero) = if integer { (f32::from_bits(1), 0.0) } else { (1.0, 0.0) };
-            out.push(match format {
-                0x1907 => [c(0), c(1), c(2), one],
-                0x80E0 => [c(2), c(1), c(0), one],
-                0x1908 => [c(0), c(1), c(2), c(3)],
-                0x80E1 => [c(2), c(1), c(0), c(3)],
-                0x190A => [c(0), c(0), c(0), c(1)],
-                0x8227 => [c(0), c(1), zero, one],
-                0x1906 => [zero, zero, zero, c(0)],
-                0x1903 | 0x1902 => [c(0), zero, zero, one],
-                0x1904 => [zero, c(0), zero, one],
-                0x1905 => [zero, zero, c(0), one],
-                _ => [c(0), c(0), c(0), one],
-            });
-        }
+            if integer {
+                f32::from_bits(int as u32)
+            } else {
+                value
+            }
+        };
+        let (one, zero) = if integer { (f32::from_bits(1), 0.0) } else { (1.0, 0.0) };
+        out.push(match format {
+            0x1907 => [c(0), c(1), c(2), one],
+            0x80E0 => [c(2), c(1), c(0), one],
+            0x1908 => [c(0), c(1), c(2), c(3)],
+            0x80E1 => [c(2), c(1), c(0), c(3)],
+            0x190A => [c(0), c(0), c(0), c(1)],
+            0x8227 => [c(0), c(1), zero, one],
+            0x1906 => [zero, zero, zero, c(0)],
+            0x1903 | 0x1902 => [c(0), zero, zero, one],
+            0x1904 => [zero, c(0), zero, one],
+            0x1905 => [zero, zero, c(0), one],
+            _ => [c(0), c(0), c(0), one],
+        });
     }
     out
 }

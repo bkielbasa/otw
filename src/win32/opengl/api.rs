@@ -361,10 +361,9 @@ pub(super) struct Client {
     /// unit (0-7).
     pub(super) multi: [Array; 7],
     pub(super) client_active: u32,
-    pub(super) unpack_alignment: u32,
-    /// glPixelStore's pack modes (`packing`).
+    /// glPixelStore's unpack and pack modes (`packing`).
+    pub(super) unpack: super::packing::PixelStore,
     pub(super) pack: super::packing::PixelStore,
-    pub(super) unpack_row_length: u32,
     next_list: u32,
     next_texture: u32,
     /// glPushClientAttrib's stack: its mask, the arrays and pixel storage,
@@ -398,9 +397,8 @@ impl Client {
             edge: self.edge,
             multi: self.multi,
             client_active: self.client_active,
-            unpack_alignment: self.unpack_alignment,
+            unpack: self.unpack,
             pack: self.pack,
-            unpack_row_length: self.unpack_row_length,
             ..Client::default()
         }
     }
@@ -1163,7 +1161,6 @@ fn create_context(ctx: &ApiContext, hdc: u32) -> u32 {
     state.next_context += 1;
     let handle = 0x0001_0000 + state.next_context;
     let client = Client {
-        unpack_alignment: 4,
         next_list: 1,
         next_texture: 1,
         single_buffered: format == 2,
@@ -1366,9 +1363,11 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
         0x0B70 => vec![context.depth_range.0 as f64, context.depth_range.1 as f64], // GL_DEPTH_RANGE
         0x0B00 => context.current.color.iter().map(|&v| v as f64).collect(), // GL_CURRENT_COLOR
         0x8069 => vec![context.bound_texture as f64],                  // GL_TEXTURE_BINDING_2D
-        0x0CF5 => vec![client.unpack_alignment as f64],                // GL_UNPACK_ALIGNMENT
-        0x0D00..=0x0D05 | 0x806B | 0x806C => vec![client.pack.get_pack(pname)?], // GL_PACK_*
-        0x0CF2 => vec![client.unpack_row_length as f64],               // GL_UNPACK_ROW_LENGTH
+        0x0CF0..=0x0CF5 | 0x0D00..=0x0D05 | 0x806B..=0x806E => {
+            // GL_UNPACK_* and GL_PACK_*.
+            let (unpack, name) = super::packing::store_mode(pname)?;
+            vec![if unpack { client.unpack } else { client.pack }.get_pack(name)?]
+        }
         0x0B11 => vec![context.point_size as f64],                     // GL_POINT_SIZE
         0x0B45 => vec![context.cull_mode as f64],                      // GL_CULL_FACE_MODE
         0x0B46 => vec![context.front_face as f64],                     // GL_FRONT_FACE
@@ -1446,99 +1445,150 @@ fn param_count(pname: u32) -> usize {
     }
 }
 
-/// How texels of `format` and `kind` lie in memory: components a texel,
-/// bytes a texel, bytes a row, and bytes `width` x `height` of them take.
-fn texel_layout(width: u32, height: u32, format: u32, kind: u32, alignment: u32, row_length: u32) -> (u32, u32, u32, usize) {
-    // An integer format (GL_RGBA_INTEGER...) has its plain one's components.
-    let components = match super::textures::plain_format(format) {
-        0x1907 | 0x80E0 => 3,                  // GL_RGB, GL_BGR
-        0x1908 | 0x80E1 => 4,                  // GL_RGBA, GL_BGRA
-        0x190A | 0x8227 => 2,                  // GL_LUMINANCE_ALPHA, GL_RG
-        _ => 1,                                // GL_LUMINANCE, GL_ALPHA, GL_RED...
-    };
-    // A packed type (GL_UNSIGNED_SHORT_5_6_5...): the whole texel in one
-    // element (`packing`'s table, the one glReadPixels packs with).
-    let texel_size = super::packing::packed(kind).map_or(components * type_size(kind), |p| p.bytes);
-    let row_texels = if row_length > 0 { row_length } else { width };
-    let alignment = alignment.max(1);
-    let stride = (row_texels * texel_size).div_ceil(alignment) * alignment;
-    (components, texel_size, stride, (stride * height.saturating_sub(1) + width * texel_size) as usize)
+const GL_PIXEL_PACK_BUFFER: u32 = 0x88EB;
+const GL_PIXEL_UNPACK_BUFFER: u32 = 0x88EC;
+
+/// The buffer object bound to GL_PIXEL_UNPACK_BUFFER (`unpack`) or
+/// GL_PIXEL_PACK_BUFFER; 0: none, pixels are in client memory.
+pub(super) fn pixel_buffer(c: &Context, unpack: bool) -> u32 {
+    c.other_buffers.get(&if unpack { GL_PIXEL_UNPACK_BUFFER } else { GL_PIXEL_PACK_BUFFER }).copied().unwrap_or(0)
 }
 
-/// Texels in OpenGL's order as 0xAARRGGBB.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn read_texels(
-    memory: &mut dyn GuestMemory,
-    at: u32,
-    width: u32,
-    height: u32,
-    format: u32,
-    kind: u32,
-    internal: u32,
-    alignment: u32,
-    row_length: u32,
-) -> Vec<u32> {
-    let (_, _, _, length) = texel_layout(width, height, format, kind, alignment, row_length);
-    let bytes = (at != 0).then(|| memory.read_bytes(at, length)).flatten();
-    texels_of(bytes.as_deref(), width, height, format, kind, internal, alignment, row_length)
+/// Whether `span` bytes at `offset` of pixel buffer `buffer` may be
+/// read or written (OpenGL 2.1 sections 3.6.1 and 4.3.2, the errors of
+/// ARB_pixel_buffer_object): GL_INVALID_OPERATION while it is mapped
+/// (section 2.9; Mesa's "PBO is mapped"), when the span passes the end
+/// of its data, or when the offset is not a multiple of `unit`, the
+/// type's size in table 3.5 (None: data in bytes, glBitmap's,
+/// glPolygonStipple's and compressed images', which have no such rule).
+pub(super) fn check_pixel_buffer(c: &Context, buffer: u32, offset: u32, span: usize, unit: Option<usize>) -> Result<(), u32> {
+    let Some(b) = c.objects.buffers.get(&buffer) else { return Err(gl::GL_INVALID_OPERATION) };
+    let misaligned = unit.is_some_and(|u| u > 1 && offset as usize % u != 0);
+    if b.mapped.is_some() || misaligned || offset as usize + span > b.data.len() {
+        return Err(gl::GL_INVALID_OPERATION);
+    }
+    Ok(())
+}
+
+/// The size table 3.5 gives `kind` for a pixel buffer's offset rule
+/// (None: GL_BITMAP, in bytes).
+pub(super) fn pixel_unit(kind: u32) -> Option<usize> {
+    super::packing::element_size(kind).filter(|&s| s > 0).map(|s| s as usize)
+}
+
+/// `len` bytes an unpack reads at `at`: from the bound
+/// GL_PIXEL_UNPACK_BUFFER, `at` an offset into it (section 3.6.1: a
+/// null pointer is offset 0 there), else from memory (None: a null
+/// pointer or memory that cannot be read, no data). Err: the pixel
+/// buffer's error (`check_pixel_buffer`); the call then does nothing.
+pub(super) fn unpack_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, at: u32, len: usize, unit: Option<usize>) -> Result<Option<Vec<u8>>, u32> {
+    let from_buffer = with_current(ctx, thread, |c, _| -> Result<Option<Vec<u8>>, u32> {
+        let b = pixel_buffer(c, true);
+        if b == 0 {
+            return Ok(None);
+        }
+        check_pixel_buffer(c, b, at, len, unit)?;
+        Ok(c.objects.buffers.get(&b).map(|buffer| buffer.data[at as usize..at as usize + len].to_vec()))
+    })
+    .unwrap_or(Ok(None))?;
+    if from_buffer.is_some() {
+        return Ok(from_buffer);
+    }
+    if at == 0 {
+        return Ok(None);
+    }
+    Ok(if len == 0 { Some(Vec::new()) } else { memory.read_bytes(at, len) })
+}
+
+/// The bytes `unpack` reads at `pixels` (`unpack_raw` of its span), in
+/// the machine's byte order (GL_UNPACK_SWAP_BYTES).
+pub(super) fn unpack_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, unpack: &super::packing::Unpack, pixels: u32) -> Result<Option<Vec<u8>>, u32> {
+    let mut bytes = unpack_raw(ctx, memory, thread, pixels, unpack.span(), pixel_unit(unpack.kind))?;
+    if let Some(bytes) = bytes.as_mut() {
+        unpack.prepare(bytes);
+    }
+    Ok(bytes)
+}
+
+/// The unpack modes of the thread's context (the defaults without one).
+pub(super) fn unpack_store(ctx: &ApiContext, thread: u32) -> super::packing::PixelStore {
+    with_current(ctx, thread, |_, client| client.unpack).unwrap_or_default()
+}
+
+/// Texels of `unpack` in client memory at `at` (never a pixel buffer:
+/// GLU's own reads), in OpenGL's order as 0xAARRGGBB.
+pub(super) fn read_texels(memory: &mut dyn GuestMemory, at: u32, unpack: &super::packing::Unpack, internal: u32) -> Vec<u32> {
+    let mut bytes = (at != 0).then(|| memory.read_bytes(at, unpack.span())).flatten();
+    if let Some(bytes) = bytes.as_mut() {
+        unpack.prepare(bytes);
+    }
+    texels_of(bytes.as_deref(), unpack, internal)
 }
 
 /// Uploads of at least this many bytes are read and converted without the
-/// process's lock (`read_texels_unlocked`); for less, giving the lock up
-/// and taking it back costs more than it saves.
+/// process's lock (`unpack_texels`); for less, giving the lock up and
+/// taking it back costs more than it saves.
 const UNLOCKED_UPLOAD_BYTES: usize = 64 * 1024;
 
-/// [`read_texels`], the reading and converting done without the process's
-/// lock where the memory can be read so (`GuestMemory::read_bytes_unlocked`):
-/// a video's frame is three planes of a 1080p picture, 1.5 ms of
-/// vlc.exe's lock each, every 33 ms, while its decoder threads waited for
-/// the lock to allocate their next picture (#202). The program's pixels
-/// are its own memory: another of its threads changing them meanwhile is
-/// a race in the program, as on Windows.
+/// The texels an upload (glTexImage, glTexSubImage, glDrawPixels) reads
+/// at `pixels` under the unpack modes, from a pixel buffer when one is
+/// bound. `unlocked`: a large one from memory is read and converted
+/// without the process's lock where the memory can be read so
+/// (`GuestMemory::read_bytes_unlocked`): a video's frame is three planes
+/// of a 1080p picture, 1.5 ms of vlc.exe's lock each, every 33 ms, while
+/// its decoder threads waited for the lock to allocate their next picture
+/// (#202). The program's pixels are its own memory: another of its
+/// threads changing them meanwhile is a race in the program, as on
+/// Windows.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn read_texels_unlocked(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    at: u32,
-    width: u32,
-    height: u32,
-    format: u32,
-    kind: u32,
-    internal: u32,
-    alignment: u32,
-    row_length: u32,
-) -> Vec<u32> {
-    let (_, _, _, length) = texel_layout(width, height, format, kind, alignment, row_length);
-    if at != 0 && length >= UNLOCKED_UPLOAD_BYTES {
+pub(super) fn unpack_texels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, pixels: u32, unpack: &super::packing::Unpack, internal: u32, unlocked: bool) -> Result<Vec<u32>, u32> {
+    let span = unpack.span();
+    let buffer = with_current(ctx, thread, |c, _| pixel_buffer(c, true)).unwrap_or(0);
+    if unlocked && buffer == 0 && pixels != 0 && span >= UNLOCKED_UPLOAD_BYTES {
         let converted = crate::win32::slow::rendering(ctx, || {
-            let bytes = memory.read_bytes_unlocked(at, length)?;
-            Some(texels_of(Some(&bytes), width, height, format, kind, internal, alignment, row_length))
+            let mut bytes = memory.read_bytes_unlocked(pixels, span)?;
+            unpack.prepare(&mut bytes);
+            Some(texels_of(Some(&bytes), unpack, internal))
         });
         if let Some(texels) = converted {
-            return texels;
+            return Ok(texels);
         }
     }
-    read_texels(memory, at, width, height, format, kind, internal, alignment, row_length)
+    let bytes = unpack_bytes(ctx, memory, thread, unpack, pixels)?;
+    Ok(texels_of(bytes.as_deref(), unpack, internal))
 }
 
-/// [`read_texels`] of bytes already read (None: none could be).
-#[allow(clippy::too_many_arguments)]
-fn texels_of(bytes: Option<&[u8]>, width: u32, height: u32, format: u32, kind: u32, internal: u32, alignment: u32, row_length: u32) -> Vec<u32> {
-    let (components, texel_size, stride, _) = texel_layout(width, height, format, kind, alignment, row_length);
-    let format = super::textures::plain_format(format);
+/// Texels of `unpack` in `bytes` (its span from the pointer, already
+/// swapped; None: no data, white) as 0xAARRGGBB, x fastest, then rows,
+/// then images; each group where `packing::Layout::offset` puts it, so
+/// every unpack mode counts (section 3.6.4, the mirror of the pack path).
+pub(super) fn texels_of(bytes: Option<&[u8]>, unpack: &super::packing::Unpack, internal: u32) -> Vec<u32> {
+    let [width, height, depth] = unpack.size;
+    let count = (width * height * depth) as usize;
+    let kind = unpack.kind;
+    let layout = unpack.layout();
+    let components = super::packing::components(unpack.format).unwrap_or(1);
+    let format = super::textures::plain_format(unpack.format);
     let packed = super::packing::packed(kind);
-    let mut out = Vec::with_capacity((width * height) as usize);
+    let texel_size = layout.group;
     let Some(bytes) = bytes else {
-        return vec![0xFFFF_FFFF; (width * height) as usize];
+        return vec![0xFFFF_FFFF; count];
     };
+    // Depth and stencil: depth as grey (what a depth texture samples).
+    if super::packing::is_depth_stencil_type(kind) {
+        return unpack.depth_stencil(bytes).into_iter().map(|(d, _)| crate::win32::raster::pack_argb([d, d, d, 1.0])).collect();
+    }
+    let mut out = Vec::with_capacity(count);
     let component = |offset: usize| -> f32 {
         let b = |i: usize| bytes.get(offset + i).copied().unwrap_or(0);
         match kind {
             GL_FLOAT => f32::from_le_bytes([b(0), b(1), b(2), b(3)]),
             0x140B => super::objects::half(u16::from_le_bytes([b(0), b(1)])), // GL_HALF_FLOAT
-            0x1404 => i32::from_le_bytes([b(0), b(1), b(2), b(3)]) as f32 / 255.0, // GL_INT (integer texels as bytes)
-            0x1405 => u32::from_le_bytes([b(0), b(1), b(2), b(3)]) as f32 / 255.0,
-            0x1402 => i16::from_le_bytes([b(0), b(1)]) as f32 / 32767.0,
+            // Table 2.9: c / (2^31 - 1) and c / (2^32 - 1), as the
+            // other integer types.
+            GL_INT => (f64::from(i32::from_le_bytes([b(0), b(1), b(2), b(3)])) / 2_147_483_647.0) as f32,
+            GL_UNSIGNED_INT => (f64::from(u32::from_le_bytes([b(0), b(1), b(2), b(3)])) / 4_294_967_295.0) as f32,
+            GL_SHORT => i16::from_le_bytes([b(0), b(1)]) as f32 / 32767.0,
             GL_UNSIGNED_SHORT => u16::from_le_bytes([b(0), b(1)]) as f32 / 65535.0,
             GL_BYTE => (b(0) as i8 as f32 / 127.0).max(0.0),
             _ => b(0) as f32 / 255.0,
@@ -1553,82 +1603,45 @@ fn texels_of(bytes: Option<&[u8]>, width: u32, height: u32, format: u32, kind: u
     if kind == GL_UNSIGNED_BYTE {
         // Luminance (each plane of a YUV frame): a byte a texel.
         let luminance = format == 0x1909;
-        for row in 0..height {
-            if luminance {
-                let start = (row * stride) as usize;
-                let Some(line) = bytes.get(start..start + width as usize) else {
-                    out.resize((width * height) as usize, 0xFFFF_FFFF);
-                    break;
+        for z in 0..depth {
+            for row in 0..height {
+                let start = layout.offset(0, row, z) as usize;
+                let Some(line) = bytes.get(start..start + (width * texel_size) as usize) else {
+                    out.resize(count, 0xFFFF_FFFF);
+                    return out;
                 };
-                out.extend(line.iter().map(|&l| 0xFF00_0000 | u32::from(l) * 0x01_01_01));
-                continue;
+                if luminance {
+                    out.extend(line.iter().map(|&l| 0xFF00_0000 | u32::from(l) * 0x01_01_01));
+                    continue;
+                }
+                out.extend(line.chunks_exact(texel_size as usize).map(|c| {
+                    let [r, g, b, a] = arrange(format, |i| c.get(i).copied().unwrap_or(0), 0xFF, 0);
+                    u32::from_be_bytes([if opaque { 0xFF } else { a }, r, g, b])
+                }));
             }
-            let start = (row * stride) as usize;
-            let Some(line) = bytes.get(start..start + (width * texel_size) as usize) else {
-                out.resize((width * height) as usize, 0xFFFF_FFFF);
-                break;
-            };
-            out.extend(line.chunks_exact(texel_size as usize).map(|c| {
-                let [r, g, b, a] = arrange(format, |i| c.get(i).copied().unwrap_or(0), 0xFF, 0);
-                u32::from_be_bytes([if opaque { 0xFF } else { a }, r, g, b])
-            }));
         }
         return out;
     }
-    for row in 0..height {
-        for column in 0..width {
-            let base = (row * stride + column * texel_size) as usize;
-            // A packed texel's components, first one first (tables 3.9-3.11).
-            let fields = packed.map(|p| {
-                let b = |i: usize| if i < p.bytes as usize { bytes.get(base + i).copied().unwrap_or(0) } else { 0 };
-                p.unpack(u32::from_le_bytes([b(0), b(1), b(2), b(3)]))
-            });
-            let c = |i: usize| {
-                if let Some(fields) = fields {
-                    fields[i.min(3)]
-                } else if i < components as usize {
-                    component(base + (i as u32 * type_size(kind)) as usize)
-                } else {
-                    0.0
-                }
-            };
-            let rgba = arrange(format, c, 1.0, 0.0);
-            let rgba = if opaque { [rgba[0], rgba[1], rgba[2], 1.0] } else { rgba };
-            out.push(crate::win32::raster::pack_argb(rgba));
-        }
-    }
-    out
-}
-
-/// Colour or stencil indices of `kind` (one component each) at `at`,
-/// `width` x `height`, bottom row first; GL_BITMAP's a bit each, the
-/// most significant first.
-pub(super) fn read_indices(memory: &mut dyn GuestMemory, at: u32, width: u32, height: u32, kind: u32, alignment: u32, row_length: u32) -> Vec<i64> {
-    const GL_BITMAP: u32 = 0x1A00;
-    let row_values = if row_length > 0 { row_length } else { width };
-    let alignment = alignment.max(1);
-    let size = if kind == GL_BITMAP { 0 } else { type_size(kind) };
-    let row_bytes = if kind == GL_BITMAP { row_values.div_ceil(8) } else { row_values * size };
-    let stride = row_bytes.div_ceil(alignment) * alignment;
-    let bytes = if at == 0 { Vec::new() } else { memory.read_bytes(at, (stride * height) as usize).unwrap_or_default() };
-    let mut out = Vec::with_capacity((width * height) as usize);
-    for row in 0..height {
-        for column in 0..width {
-            let base = (row * stride) as usize;
-            let b = |i: usize| bytes.get(base + i).copied().unwrap_or(0);
-            let at = (column * size) as usize;
-            let v: i64 = match kind {
-                GL_BITMAP => i64::from(b((column / 8) as usize) & (0x80 >> (column % 8)) != 0),
-                GL_BYTE => i64::from(b(at) as i8),
-                0x1402 => i64::from(i16::from_le_bytes([b(at), b(at + 1)])),
-                GL_UNSIGNED_SHORT => i64::from(u16::from_le_bytes([b(at), b(at + 1)])),
-                0x1404 => i64::from(i32::from_le_bytes([b(at), b(at + 1), b(at + 2), b(at + 3)])),
-                0x1405 => i64::from(u32::from_le_bytes([b(at), b(at + 1), b(at + 2), b(at + 3)])),
-                GL_FLOAT => f32::from_le_bytes([b(at), b(at + 1), b(at + 2), b(at + 3)]) as i64,
-                _ => i64::from(b(at)),
-            };
-            out.push(v);
-        }
+    let size = super::packing::element_size(kind).unwrap_or(1);
+    for (x, y, z) in super::packing::positions(unpack.size) {
+        let base = layout.offset(x, y, z) as usize;
+        // A packed texel's components, first one first (tables 3.9-3.11).
+        let fields = packed.map(|p| {
+            let b = |i: usize| if i < p.bytes as usize { bytes.get(base + i).copied().unwrap_or(0) } else { 0 };
+            p.unpack(u32::from_le_bytes([b(0), b(1), b(2), b(3)]))
+        });
+        let c = |i: usize| {
+            if let Some(fields) = fields {
+                fields[i.min(3)]
+            } else if i < components as usize {
+                component(base + i * size as usize)
+            } else {
+                0.0
+            }
+        };
+        let rgba = arrange(format, c, 1.0, 0.0);
+        let rgba = if opaque { [rgba[0], rgba[1], rgba[2], 1.0] } else { rgba };
+        out.push(crate::win32::raster::pack_argb(rgba));
     }
     out
 }
@@ -1958,9 +1971,27 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             0
         }
         "glGetPolygonStipple" => {
+            // Packed as glReadPixels of a 32 x 32 GL_COLOR_INDEX
+            // GL_BITMAP (section 6.1.5): the pack modes, and the pixel
+            // pack buffer (no alignment rule for bitmaps).
+            use super::packing::{Pack, GL_BITMAP, GL_COLOR_INDEX};
             let out = a.u(0);
-            if let Some(bytes) = with_current(ctx, thread, |c, _| c.polygon_stipple_bytes()) {
-                let _ = memory.write_bytes(out, &bytes);
+            let got = with_current(ctx, thread, |c, client| {
+                let store = client.pack;
+                let span = Pack { store: &store, size: [32, 32, 1], format: GL_COLOR_INDEX, kind: GL_BITMAP, three_d: false }.span();
+                match pack_buffer(c, out, span, GL_BITMAP) {
+                    Ok(buffer) => Some((c.polygon_stipple_bytes(), store, buffer, span)),
+                    Err(error) => {
+                        c.set_error(error);
+                        None
+                    }
+                }
+            })
+            .flatten();
+            if let Some((rows, store, buffer, span)) = got {
+                let bits = (0..32 * 32).map(|i| i64::from(rows[i / 8] & (0x80 >> (i % 8)) != 0));
+                let pack = Pack { store: &store, size: [32, 32, 1], format: GL_COLOR_INDEX, kind: GL_BITMAP, three_d: false };
+                write_packed(ctx, memory, thread, out, buffer, span, |bytes| pack.indices(bytes, bits));
             }
             0
         }
@@ -1999,19 +2030,16 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
         }
         "glPixelStorei" | "glPixelStoref" => {
             let (pname, value) = (a.u(0), a.d(1));
-            with_current(ctx, thread, |c, client| match client.pack.set_pack(pname, value) {
-                Err(error) => c.set_error(error),
-                Ok(true) => {}
-                Ok(false) => match pname {
-                    // The unpack modes OTW reads; the others it takes
-                    // and does not use yet.
-                    0x0CF5 if !matches!(value as u32, 1 | 2 | 4 | 8) || value < 0.0 => c.set_error(gl::GL_INVALID_VALUE),
-                    0x0CF5 => client.unpack_alignment = value as u32,
-                    0x0CF0..=0x0CF4 | 0x806D | 0x806E if value < 0.0 => c.set_error(gl::GL_INVALID_VALUE),
-                    0x0CF2 => client.unpack_row_length = value as u32,
-                    0x0CF0 | 0x0CF1 | 0x0CF3 | 0x0CF4 | 0x806D | 0x806E => {}
-                    _ => c.set_error(gl::GL_INVALID_ENUM),
-                },
+            // Each unpack mode is its pack twin on the other side
+            // (tables 3.1 and 4.5).
+            with_current(ctx, thread, |c, client| match super::packing::store_mode(pname) {
+                None => c.set_error(gl::GL_INVALID_ENUM),
+                Some((unpack, name)) => {
+                    let store = if unpack { &mut client.unpack } else { &mut client.pack };
+                    if let Err(error) = store.set_pack(name, value) {
+                        c.set_error(error);
+                    }
+                }
             });
             0
         }
@@ -2057,9 +2085,8 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                         c.array_buffer = array_buffer;
                     }
                     if mask & super::attrib::GL_CLIENT_PIXEL_STORE_BIT != 0 {
-                        client.unpack_alignment = saved.unpack_alignment;
+                        client.unpack = saved.unpack;
                         client.pack = saved.pack;
-                        client.unpack_row_length = saved.unpack_row_length;
                     }
                 }
                 None => c.set_error(gl::GL_STACK_UNDERFLOW),
@@ -2145,7 +2172,21 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             })
             .flatten();
             let color = super::pixels::is_color_map(map);
-            if let (Some(values), true) = (values, out != 0) {
+            // Into the pixel pack buffer when one is bound, `out` an
+            // offset (the pixel storage modes do not apply).
+            let width = if name == "glGetPixelMapusv" { 2 } else { 4 };
+            let buffer = match values.as_ref() {
+                Some(v) => with_current(ctx, thread, |c, _| match pack_buffer(c, out, v.len() * width, if width == 2 { GL_UNSIGNED_SHORT } else { GL_FLOAT }) {
+                    Ok(buffer) => Some(buffer),
+                    Err(error) => {
+                        c.set_error(error);
+                        None
+                    }
+                })
+                .flatten(),
+                None => None,
+            };
+            if let (Some(values), Some(buffer)) = (values, buffer) {
                 let bytes: Vec<u8> = values
                     .iter()
                     .flat_map(|&v| match name {
@@ -2160,7 +2201,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                         }
                     })
                     .collect();
-                let _ = memory.write_bytes(out, &bytes);
+                write_packed(ctx, memory, thread, out, buffer, bytes.len(), |slot| slot.copy_from_slice(&bytes));
             }
             0
         }
@@ -2229,13 +2270,35 @@ fn interleaved(ctx: &ApiContext, thread: u32, format: u32, stride: u32, pointer:
     });
 }
 
-/// Pack into guest memory at `out` as `pack` lays groups out: the span
-/// the block reaches is read, `fill` writes the groups into it, and it
-/// is written back (what lies between groups, the skipped pixels and
-/// rows and the alignment's padding, stays as it was).
-fn write_packed(memory: &mut dyn GuestMemory, out: u32, pack: &super::packing::Pack, fill: impl FnOnce(&mut [u8])) {
-    let span = pack.span();
-    if out == 0 || span == 0 {
+/// Where a pack of `span` bytes of `kind` at `out` goes (OpenGL 2.1
+/// section 4.3.2): the bound GL_PIXEL_PACK_BUFFER, `out` an offset into
+/// it, checked as `check_pixel_buffer` says; 0: client memory.
+fn pack_buffer(c: &Context, out: u32, span: usize, kind: u32) -> Result<u32, u32> {
+    let buffer = pixel_buffer(c, false);
+    if buffer != 0 {
+        check_pixel_buffer(c, buffer, out, span, pixel_unit(kind))?;
+    }
+    Ok(buffer)
+}
+
+/// Pack at `out` as `pack` lays groups out, into pixel buffer `buffer`
+/// at offset `out` (`pack_buffer`) or client memory: the span the block
+/// reaches is read, `fill` writes the groups into it, and it is written
+/// back (what lies between groups, the skipped pixels and rows and the
+/// alignment's padding, stays as it was).
+fn write_packed(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, out: u32, buffer: u32, span: usize, fill: impl FnOnce(&mut [u8])) {
+    if span == 0 {
+        return;
+    }
+    if buffer != 0 {
+        with_current(ctx, thread, |c, _| {
+            if let Some(slot) = c.objects.buffers.get_mut(&buffer).and_then(|b| b.data.get_mut(out as usize..out as usize + span)) {
+                fill(slot);
+            }
+        });
+        return;
+    }
+    if out == 0 {
         return;
     }
     let mut bytes = memory.read_bytes(out, span).unwrap_or_else(|| vec![0; span]);
@@ -2243,10 +2306,19 @@ fn write_packed(memory: &mut dyn GuestMemory, out: u32, pack: &super::packing::P
     let _ = memory.write_bytes(out, &bytes);
 }
 
+/// What glReadPixels packs: colour (or depth) groups, indices, or
+/// depth and stencil pairs.
+enum ReadValues {
+    Colors(Vec<[super::packing::Value; 4]>),
+    Indices(Vec<i64>),
+    DepthStencil(Vec<(f32, i64)>),
+}
+
 /// glReadPixels (OpenGL 2.1 section 4.3.2): the pixels of the read
-/// buffer (or depth, or stencil) through the pixel transfer, converted
-/// to `format` (luminance the sum R + G + B) and packed as `kind` under
-/// the GL_PACK_* modes (`packing`).
+/// buffer (or depth, or stencil, or with GL 3.0's GL_DEPTH_STENCIL both)
+/// through the pixel transfer, converted to `format` (luminance the sum
+/// R + G + B) and packed as `kind` under the GL_PACK_* modes
+/// (`packing`), into client memory or the pixel pack buffer.
 fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &Args) {
     use super::packing::{self, Pack, Value};
     let (x, y, w, h, format, kind, out) = (a.i(0), a.i(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6));
@@ -2267,29 +2339,37 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
             return None;
         }
         let (w, h) = (w as u32, h as u32);
-        let at = |row: u32, column: u32| (x + column as i32, y + row as i32);
-        if plain == packing::GL_STENCIL_INDEX {
-            // Through the index shift and offset and, with
-            // GL_MAP_STENCIL, S_TO_S.
-            c.ensure_stencil();
-            let mut values = Vec::with_capacity((w * h) as usize);
-            for row in 0..h {
-                for column in 0..w {
-                    let (px, py) = at(row, column);
-                    let inside = px >= 0 && py >= 0 && px < c.width as i32 && py < c.height as i32;
-                    let s = if inside { c.stencil.get(((c.height as i32 - 1 - py) as u32 * c.width + px as u32) as usize).copied().unwrap_or(0) } else { 0 };
-                    values.push(c.pixel_maps.stencil(i64::from(s)));
-                }
+        let span = Pack { store: &client.pack, size: [w, h, 1], format, kind, three_d: false }.span();
+        let buffer = match pack_buffer(c, out, span, kind) {
+            Ok(buffer) => buffer,
+            Err(error) => {
+                c.set_error(error);
+                return None;
             }
-            return Some((client.pack, Err(values)));
+        };
+        let at = |row: u32, column: u32| (x + column as i32, y + row as i32);
+        let positions = || (0..h).flat_map(move |row| (0..w).map(move |column| at(row, column)));
+        if matches!(plain, packing::GL_STENCIL_INDEX | packing::GL_DEPTH_STENCIL) {
+            // Through the index shift and offset and, with
+            // GL_MAP_STENCIL, S_TO_S (as Mesa does for both).
+            c.ensure_stencil();
+            let stencil = |c: &Context, px: i32, py: i32| {
+                let inside = px >= 0 && py >= 0 && px < c.width as i32 && py < c.height as i32;
+                let s = if inside { c.stencil.get(((c.height as i32 - 1 - py) as u32 * c.width + px as u32) as usize).copied().unwrap_or(0) } else { 0 };
+                c.pixel_maps.stencil(i64::from(s))
+            };
+            let values = if plain == packing::GL_DEPTH_STENCIL {
+                ReadValues::DepthStencil(positions().map(|(px, py)| (c.read_depth(px, py).unwrap_or(0.0), stencil(c, px, py))).collect())
+            } else {
+                ReadValues::Indices(positions().map(|(px, py)| stencil(c, px, py)).collect())
+            };
+            return Some((client.pack, buffer, span, values));
         }
-        let mut groups = Vec::with_capacity((w * h) as usize);
         // The pixel transfer (scale, bias, colour maps) when it changes
         // anything.
         let transfer = !c.transfer_is_identity();
-        for row in 0..h {
-            for column in 0..w {
-                let (px, py) = at(row, column);
+        let groups = positions()
+            .map(|(px, py)| {
                 let rgba = if plain == packing::GL_DEPTH_COMPONENT {
                     let d = c.read_depth(px, py).unwrap_or(0.0);
                     [d, d, d, d]
@@ -2303,17 +2383,18 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
                 };
                 // Section 4.3.2's "Conversion to L": L = R + G + B.
                 let (values, _) = packing::select(format, rgba, true);
-                groups.push(values.map(Value::Norm));
-            }
-        }
-        Some((client.pack, Ok(groups)))
+                values.map(Value::Norm)
+            })
+            .collect();
+        Some((client.pack, buffer, span, ReadValues::Colors(groups)))
     })
     .flatten();
-    let Some((store, values)) = read else { return };
+    let Some((store, buffer, span, values)) = read else { return };
     let pack = Pack { store: &store, size: [w as u32, h as u32, 1], format, kind, three_d: false };
-    write_packed(memory, out, &pack, |bytes| match values {
-        Ok(groups) => pack.colors(bytes, groups.into_iter(), true),
-        Err(indices) => pack.indices(bytes, indices.into_iter()),
+    write_packed(ctx, memory, thread, out, buffer, span, |bytes| match values {
+        ReadValues::Colors(groups) => pack.colors(bytes, groups.into_iter(), true),
+        ReadValues::Indices(indices) => pack.indices(bytes, indices.into_iter()),
+        ReadValues::DepthStencil(pairs) => pack.depth_stencil(bytes, pairs.into_iter()),
     });
 }
 
@@ -2328,7 +2409,9 @@ fn signed_integer_format(internal: u32) -> bool {
 /// image with its border, its texels assigned to R, G, B and A as table
 /// 6.1 says (a luminance texture's L in R) and packed like glReadPixels'
 /// pixels, without the pixel transfer; a 3D image's slices (an array's
-/// layers) with GL_PACK_IMAGE_HEIGHT and GL_PACK_SKIP_IMAGES too.
+/// layers) with GL_PACK_IMAGE_HEIGHT and GL_PACK_SKIP_IMAGES too; a
+/// depth-stencil texture's depth and stencil as GL_DEPTH_STENCIL (GL 3.0);
+/// into client memory or the pixel pack buffer.
 fn get_tex_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &Args) {
     use super::packing::{self, Pack, Value};
     use super::textures::{is_float_format, is_integer_format, Kind};
@@ -2357,17 +2440,41 @@ fn get_tex_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a:
         // A level it has no image of: nothing written.
         let internal = c.textures.get(&name)?.level_image(level)?.internal;
         let depth = packing::is_depth(internal);
+        let has_stencil = super::proxy::component_sizes(internal)[7] > 0;
         let integer_texture = is_integer_format(internal);
         // A colour format of a depth texture or the other way round, an
         // integer format of a texture that is not one or the other way
-        // round.
-        if depth != (plain == packing::GL_DEPTH_COMPONENT) || integer != integer_texture {
+        // round; GL_DEPTH_STENCIL of a texture without stencil (GL 3.0
+        // section 6.1.4).
+        let depth_format = matches!(plain, packing::GL_DEPTH_COMPONENT | packing::GL_DEPTH_STENCIL);
+        if depth != depth_format || integer != integer_texture || (plain == packing::GL_DEPTH_STENCIL && !has_stencil) {
             c.set_error(gl::GL_INVALID_OPERATION);
             return None;
         }
         let t = c.textures.get(&name)?;
         let ([w, h, d], texels) = t.image_with_border(level, (face < 6).then_some(face));
         let three_d = matches!(t.kind(), Kind::D3 | Kind::Array2);
+        let span = Pack { store: &client.pack, size: [w, h, d], format, kind, three_d }.span();
+        let buffer = match pack_buffer(c, out, span, kind) {
+            Ok(buffer) => buffer,
+            Err(error) => {
+                c.set_error(error);
+                return None;
+            }
+        };
+        if plain == packing::GL_DEPTH_STENCIL {
+            // The stencil kept with the level (zero where none was given
+            // or around a border).
+            let n = (w * h * d) as usize;
+            let plane = n.max(1);
+            let stencil: Vec<u8> = match t.stencil_of(level) {
+                Some(s) if t.border_of(level) == 0 && face < 6 => s.get(face as usize * plane..(face as usize + 1) * plane).map(<[u8]>::to_vec).unwrap_or_default(),
+                Some(s) if t.border_of(level) == 0 => s.to_vec(),
+                _ => Vec::new(),
+            };
+            let pairs = texels.iter().enumerate().map(|(i, t)| (t[0], i64::from(stencil.get(i).copied().unwrap_or(0)))).collect();
+            return Some(([w, h, d], ReadValues::DepthStencil(pairs), true, three_d, client.pack, buffer, span));
+        }
         let one = if integer_texture { f32::from_bits(1) } else { 1.0 };
         let signed = signed_integer_format(internal);
         let groups: Vec<[Value; 4]> = texels
@@ -2387,12 +2494,16 @@ fn get_tex_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a:
         // they stay as they are, as a normalized type they clamp to its
         // range ([-1, 1] for a signed one).
         let clamp = !is_float_format(internal);
-        Some(([w, h, d], groups, clamp, three_d, client.pack))
+        Some(([w, h, d], ReadValues::Colors(groups), clamp, three_d, client.pack, buffer, span))
     })
     .flatten();
-    let Some((size, groups, clamp, three_d, store)) = image else { return };
+    let Some((size, values, clamp, three_d, store, buffer, span)) = image else { return };
     let pack = Pack { store: &store, size, format, kind, three_d };
-    write_packed(memory, out, &pack, |bytes| pack.colors(bytes, groups.into_iter(), clamp));
+    write_packed(ctx, memory, thread, out, buffer, span, |bytes| match values {
+        ReadValues::Colors(groups) => pack.colors(bytes, groups.into_iter(), clamp),
+        ReadValues::Indices(indices) => pack.indices(bytes, indices.into_iter()),
+        ReadValues::DepthStencil(pairs) => pack.depth_stencil(bytes, pairs.into_iter()),
+    });
 }
 
 /// The command a call makes, reading what it points to.
@@ -2516,20 +2627,32 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             if let Some(error) = super::proxy::tex_image_error(if two { 2 } else { 1 }, target, level as i32, [width as i32, height as i32, 1], border) {
                 return Some(Cmd::Error(error));
             }
-            // A bordered image keeps its border apart (`borders`).
-            let plain = target == gl::GL_TEXTURE_2D && border == 0 && !super::textures::is_float_format(internal) && !super::textures::is_integer_format(internal);
+            // A bordered image keeps its border apart (`borders`); a
+            // depth one keeps its depth as floats.
+            let plain = target == gl::GL_TEXTURE_2D
+                && border == 0
+                && !super::textures::is_float_format(internal)
+                && !super::textures::is_integer_format(internal)
+                && !super::packing::is_depth(internal)
+                && !matches!(format, super::packing::GL_DEPTH_COMPONENT | super::packing::GL_DEPTH_STENCIL);
             let image = if plain {
-                let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
-                let texels = read_texels(memory, pixels, width, height, format, kind, internal, alignment, row_length);
-                Cmd::TexImage(level, width, height, texels)
+                let store = unpack_store(ctx, thread);
+                let unpack = super::packing::Unpack { store: &store, size: [width, height, 1], format, kind, three_d: false };
+                match unpack_texels(ctx, memory, thread, pixels, &unpack, internal, false) {
+                    Ok(texels) => Cmd::TexImage(level, width, height, texels),
+                    Err(error) => return Some(Cmd::Error(error)),
+                }
             } else {
-                with_border(tex_upload(ctx, memory, thread, target, level, internal, [width, height, 1], None, format, kind, pixels), border as u32)
+                match tex_upload(ctx, memory, thread, target, level, internal, [width, height, 1], None, format, kind, pixels) {
+                    Cmd::Error(error) => return Some(Cmd::Error(error)),
+                    cmd => with_border(cmd, border as u32),
+                }
             };
             // The image, then its internal format and border.
             with_current(ctx, thread, |c, _| c.command(image));
             Cmd::TexLevelFormat(target, level, internal, border as u32)
         }
-        "glTexSubImage2D" if a.u(0) != gl::GL_TEXTURE_2D || bound_keeps_floats(ctx, thread) => {
+        "glTexSubImage2D" if a.u(0) != gl::GL_TEXTURE_2D || bound_keeps_floats(ctx, thread) || matches!(a.u(6), super::packing::GL_DEPTH_COMPONENT | super::packing::GL_DEPTH_STENCIL) => {
             let (target, level, x, y, width, height, format, kind, pixels) = (a.u(0), a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.u(8));
             tex_upload(ctx, memory, thread, target, level, 0, [width.min(8192), height.min(8192), 1], Some([x, y, 0]), format, kind, pixels)
         }
@@ -2540,9 +2663,13 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         }
         "glTexSubImage2D" => {
             let (level, x, y, width, height, format, kind, pixels) = (a.u(1), a.i(2), a.i(3), a.u(4), a.u(5), a.u(6), a.u(7), a.u(8));
-            let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
-            let texels = read_texels_unlocked(ctx, memory, pixels, width.min(8192), height.min(8192), format, kind, 0x1908, alignment, row_length);
-            Cmd::TexSubImage(level, x, y, width, height, texels)
+            let store = unpack_store(ctx, thread);
+            let (width, height) = (width.min(8192), height.min(8192));
+            let unpack = super::packing::Unpack { store: &store, size: [width, height, 1], format, kind, three_d: false };
+            match unpack_texels(ctx, memory, thread, pixels, &unpack, 0x1908, true) {
+                Ok(texels) => Cmd::TexSubImage(level, x, y, width, height, texels),
+                Err(error) => Cmd::Error(error),
+            }
         }
         "glFogf" | "glFogi" => Cmd::Fog(a.u(0), [a.f(1), 0.0, 0.0, 0.0]),
         "glFogfv" | "glFogiv" => Cmd::Fog(a.u(0), vector(memory, a.u(1), a.u(0), name.ends_with("fv"))),
@@ -2565,10 +2692,19 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glLogicOp" => Cmd::LogicOp(a.u(0)),
         "glLineStipple" => Cmd::LineStipple(a.u(0), a.u(1) as u16),
         "glPolygonStipple" => {
-            // 32 rows of 32 bits, bottom first, the leftmost pixel the
-            // most significant bit of each row's first byte.
-            let bytes = memory.read_bytes(a.u(0), 128).unwrap_or_default();
-            let rows = (0..32).map(|r| u32::from_be_bytes(core::array::from_fn(|i| bytes.get(r * 4 + i).copied().unwrap_or(0xFF)))).collect();
+            // Unpacked as glDrawPixels of a 32 x 32 GL_COLOR_INDEX
+            // GL_BITMAP (section 3.5.6), so under the unpack modes and
+            // from a pixel buffer: 32 rows of 32 bits, bottom first, the
+            // leftmost pixel the most significant bit of each row's
+            // first byte once unpacked.
+            let store = unpack_store(ctx, thread);
+            let unpack = super::packing::Unpack { store: &store, size: [32, 32, 1], format: super::packing::GL_COLOR_INDEX, kind: super::packing::GL_BITMAP, three_d: false };
+            let bytes = match unpack_raw(ctx, memory, thread, a.u(0), unpack.span(), None) {
+                Ok(bytes) => bytes.unwrap_or_default(),
+                Err(error) => return Some(Cmd::Error(error)),
+            };
+            let bits = if bytes.is_empty() { vec![0xFF; 128] } else { unpack.bitmap_rows(&bytes) };
+            let rows = (0..32).map(|r| u32::from_be_bytes(core::array::from_fn(|i| bits[r * 4 + i]))).collect();
             Cmd::PolygonStipple(rows)
         }
         "glMap1d" | "glMap1f" | "glMap2d" | "glMap2f" => {
@@ -2590,7 +2726,12 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             let n = size.clamp(0, super::pixels::MAX_PIXEL_MAP as i32 + 1) as usize;
             let color = super::pixels::is_color_map(map);
             let width = if name == "glPixelMapusv" { 2 } else { 4 };
-            let bytes = if at == 0 { Vec::new() } else { memory.read_bytes(at, n * width).unwrap_or_default() };
+            // From the pixel unpack buffer when one is bound, `at` an
+            // offset (the pixel storage modes do not apply).
+            let bytes = match unpack_raw(ctx, memory, thread, at, n * width, Some(width)) {
+                Ok(bytes) => bytes.unwrap_or_default(),
+                Err(error) => return Some(Cmd::Error(error)),
+            };
             let values: Vec<f32> = bytes
                 .chunks_exact(width)
                 .map(|b| match name {
@@ -2656,27 +2797,32 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
         "glActiveTexture" | "glActiveTextureARB" => Cmd::ActiveTexture(a.u(0)),
         "glDrawPixels" => {
             let (width, height, format, kind, pixels) = (a.u(0).min(8192), a.u(1).min(8192), a.u(2), a.u(3), a.u(4));
-            let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
+            let store = unpack_store(ctx, thread);
+            let unpack = super::packing::Unpack { store: &store, size: [width, height, 1], format, kind, three_d: false };
             if matches!(format, super::pixels::GL_COLOR_INDEX | super::pixels::GL_STENCIL_INDEX) {
-                let indices = read_indices(memory, pixels, width, height, kind, alignment, row_length);
+                let indices = match unpack_bytes(ctx, memory, thread, &unpack, pixels) {
+                    Ok(bytes) => unpack.indices(bytes.as_deref().unwrap_or(&[])),
+                    Err(error) => return Some(Cmd::Error(error)),
+                };
                 return Some(Cmd::DrawIndices(format == super::pixels::GL_STENCIL_INDEX, width, height, indices));
             }
-            let texels = read_texels(memory, pixels, width, height, format, kind, 0x1908, alignment, row_length);
-            Cmd::DrawPixels(width, height, texels)
+            match unpack_texels(ctx, memory, thread, pixels, &unpack, 0x1908, false) {
+                Ok(texels) => Cmd::DrawPixels(width, height, texels),
+                Err(error) => Cmd::Error(error),
+            }
         }
         "glBitmap" => {
             let (width, height, pointer) = (a.u(0).min(4096), a.u(1).min(4096), a.u(6));
-            let alignment = with_current(ctx, thread, |_, client| client.unpack_alignment).unwrap_or(4).max(1);
-            let stride = width.div_ceil(8);
-            let pitch = stride.div_ceil(alignment) * alignment;
-            let mut bits = Vec::with_capacity((stride * height) as usize);
-            if pointer != 0 {
-                let bytes = memory.read_bytes(pointer, (pitch * height) as usize).unwrap_or_default();
-                for row in 0..height {
-                    let at = (row * pitch) as usize;
-                    bits.extend((0..stride as usize).map(|i| bytes.get(at + i).copied().unwrap_or(0)));
-                }
-            }
+            // Unpacked as glDrawPixels of GL_COLOR_INDEX GL_BITMAP
+            // (section 3.7): every unpack mode, GL_UNPACK_LSB_FIRST
+            // too, and a pixel buffer's offset.
+            let store = unpack_store(ctx, thread);
+            let unpack = super::packing::Unpack { store: &store, size: [width, height, 1], format: super::packing::GL_COLOR_INDEX, kind: super::packing::GL_BITMAP, three_d: false };
+            let bits = match unpack_raw(ctx, memory, thread, pointer, unpack.span(), None) {
+                Ok(Some(bytes)) => unpack.bitmap_rows(&bytes),
+                Ok(None) => Vec::new(),
+                Err(error) => return Some(Cmd::Error(error)),
+            };
             Cmd::Bitmap(super::pixels::Bitmap { width, height, origin: (a.f(2), a.f(3)), advance: (a.f(4), a.f(5)), bits })
         }
         "glPolygonOffset" => Cmd::PolygonOffset(a.f(0), a.f(1)),
@@ -2816,7 +2962,9 @@ fn bound_keeps_floats(ctx: &ApiContext, thread: u32) -> bool {
 
 /// A texture upload of any target and format (`textures::TexUpload`):
 /// `size` texels (width, height, depth) of `format` and `kind` at
-/// `pixels`, bottom row first, layers after each other.
+/// `pixels` under the unpack modes (a 3D or array image's with
+/// GL_UNPACK_IMAGE_HEIGHT and GL_UNPACK_SKIP_IMAGES), bottom row first,
+/// layers after each other; or the error it is (`Cmd::Error`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn tex_upload(
     ctx: &ApiContext,
@@ -2831,22 +2979,57 @@ pub(super) fn tex_upload(
     kind: u32,
     pixels: u32,
 ) -> Cmd {
+    use super::packing::{self, Unpack};
     let [width, height, depth] = size;
-    let (alignment, row_length, internal) = with_current(ctx, thread, |c, client| {
+    let size = [width, height, depth.max(1)];
+    let (store, internal) = with_current(ctx, thread, |c, client| {
         // A sub-image is in the texture's own format.
         let internal = if offset.is_some() { c.textures.get(&c.bound_to(target)).map_or(internal, |t| t.internal) } else { internal };
-        (client.unpack_alignment, client.unpack_row_length, internal)
+        (client.unpack, internal)
     })
-    .unwrap_or((4, 0, internal));
-    let rows = height * depth.max(1);
-    let texels = read_texels(memory, pixels, width, rows, format, kind, internal, alignment, row_length);
+    .unwrap_or((packing::PixelStore::default(), internal));
+    // GL 3.0 section 3.8.1: depth (or depth and stencil) data for a
+    // depth texture, and only for one.
+    let depth_data = matches!(packing::plain(format).0, packing::GL_DEPTH_COMPONENT | packing::GL_DEPTH_STENCIL);
+    let depth_texture = packing::is_depth(internal);
+    let known = super::proxy::component_sizes(internal).iter().any(|&b| b > 0);
+    if known && depth_data != depth_texture {
+        return Cmd::Error(gl::GL_INVALID_OPERATION);
+    }
+    // GL_TEXTURE_3D and GL_TEXTURE_2D_ARRAY (and their proxies): the
+    // image modes count.
+    let three_d = matches!(target, 0x806F | 0x8070 | 0x8C1A | 0x8C1B);
+    let unpack = Unpack { store: &store, size, format, kind, three_d };
+    let bytes = match unpack_bytes(ctx, memory, thread, &unpack, pixels) {
+        Ok(bytes) => bytes,
+        Err(error) => return Cmd::Error(error),
+    };
+    let texels = texels_of(bytes.as_deref(), &unpack, internal);
     let integer = super::textures::is_integer_format(internal);
-    let floats = (super::textures::is_float_format(internal) || integer).then(|| {
-        let (_, _, stride, _) = texel_layout(width, rows, format, kind, alignment, row_length);
-        let bytes = if pixels == 0 { Vec::new() } else { memory.read_bytes(pixels, (stride * rows) as usize).unwrap_or_default() };
-        super::textures::decode_floats(&bytes, width, rows, stride, format, kind, integer)
-    });
-    Cmd::TexUpload(Box::new(super::textures::TexUpload { target, level, internal, size: [width, height, depth.max(1)], offset, texels, floats, border: 0 }))
+    let raw = bytes.as_deref().unwrap_or(&[]);
+    let layout = unpack.layout();
+    let mut stencil = None;
+    let floats = if depth_texture {
+        // Depth at full precision, as grey (what sampling it without a
+        // comparison gives), clamped to [0, 1]; GL_DEPTH_STENCIL data's
+        // stencil kept beside it.
+        let depths: Vec<f32> = if bytes.is_none() {
+            // No data: as far as the texels (white), depth 1.
+            vec![1.0; texels.len()]
+        } else if packing::is_depth_stencil_type(kind) {
+            let groups = unpack.depth_stencil(raw);
+            stencil = Some(groups.iter().map(|g| g.1).collect::<Vec<u8>>());
+            groups.into_iter().map(|g| g.0).collect()
+        } else {
+            super::textures::decode_floats(raw, &layout, size, format, kind, false).into_iter().map(|f| f[0]).collect()
+        };
+        Some(depths.into_iter().map(|d| if d.is_nan() { 0.0 } else { d.clamp(0.0, 1.0) }).map(|d| [d, d, d, 1.0]).collect())
+    } else if super::textures::is_float_format(internal) || integer {
+        Some(super::textures::decode_floats(raw, &layout, size, format, kind, integer))
+    } else {
+        None
+    };
+    Cmd::TexUpload(Box::new(super::textures::TexUpload { target, level, internal, size, offset, texels, floats, border: 0, stencil }))
 }
 
 /// A whole image's upload (`tex_upload`) with a border of `border`.

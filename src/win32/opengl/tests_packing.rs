@@ -137,22 +137,22 @@ fn table_6_1_reads_luminance_and_intensity_as_red() {
 
 // Through opengl32's call path.
 
-const OUT: u32 = 0x0060_8000;
-const PIXELS: u32 = 0x0060_2000;
-const GL_TEXTURE_2D: u32 = 0x0DE1;
-const GL_TEXTURE_3D: u32 = 0x806F;
-const GL_RGBA8: u32 = 0x8058;
-const GL_RGBA32F: u32 = 0x8814;
-const GL_RGBA32I: u32 = 0x8D82;
-const GL_RGBA_INTEGER: u32 = 0x8D99;
+pub(super) const OUT: u32 = 0x0060_8000;
+pub(super) const PIXELS: u32 = 0x0060_2000;
+pub(super) const GL_TEXTURE_2D: u32 = 0x0DE1;
+pub(super) const GL_TEXTURE_3D: u32 = 0x806F;
+pub(super) const GL_RGBA8: u32 = 0x8058;
+pub(super) const GL_RGBA32F: u32 = 0x8814;
+pub(super) const GL_RGBA32I: u32 = 0x8D82;
+pub(super) const GL_RGBA_INTEGER: u32 = 0x8D99;
 
-struct Gl {
-    ctx: crate::win32::ApiContext,
-    memory: crate::win32::nt6::testing::Sparse,
+pub(super) struct Gl {
+    pub(super) ctx: crate::win32::ApiContext,
+    pub(super) memory: crate::win32::nt6::testing::Sparse,
 }
 
 impl Gl {
-    fn new() -> Gl {
+    pub(super) fn new() -> Gl {
         let (ctx, memory) = crate::win32::nt6::testing::x64();
         let thread = memory.current_thread();
         super::api::make_current(&ctx, thread, Context::new(8, 8));
@@ -161,21 +161,21 @@ impl Gl {
         gl
     }
 
-    fn call(&mut self, name: &str, args: &[u64]) -> u64 {
+    pub(super) fn call(&mut self, name: &str, args: &[u64]) -> u64 {
         super::api::call(&self.ctx, &mut self.memory, name, args, false).map_or(0, |o| u64::from(o.value))
     }
 
-    fn error(&mut self) -> u32 {
+    pub(super) fn error(&mut self) -> u32 {
         self.call("glGetError", &[]) as u32
     }
 
-    fn store(&mut self, pname: u32, value: u32) {
+    pub(super) fn store(&mut self, pname: u32, value: u32) {
         self.call("glPixelStorei", &[u64::from(pname), u64::from(value)]);
         assert_eq!(self.error(), 0, "glPixelStorei({pname:#x}, {value})");
     }
 
     /// The framebuffer cleared to `rgba`.
-    fn clear(&mut self, rgba: [f32; 4]) {
+    pub(super) fn clear(&mut self, rgba: [f32; 4]) {
         let args = rgba.map(|v| u64::from(v.to_bits()));
         self.call("glClearColor", &args);
         self.call("glClear", &[0x4000]);
@@ -183,27 +183,27 @@ impl Gl {
 
     /// glReadPixels of `w` x `h` at (0, 0) into OUT (first filled with
     /// 0xAB): `n` bytes from it.
-    fn read(&mut self, w: u32, h: u32, format: u32, kind: u32, n: usize) -> Vec<u8> {
+    pub(super) fn read(&mut self, w: u32, h: u32, format: u32, kind: u32, n: usize) -> Vec<u8> {
         self.memory.write_bytes(OUT, &vec![0xAB; n + 16]).unwrap();
         self.call("glReadPixels", &[0, 0, u64::from(w), u64::from(h), u64::from(format), u64::from(kind), u64::from(OUT)]);
         self.memory.read_bytes(OUT, n).unwrap()
     }
 
     /// glGetTexImage of `target`'s level 0 into OUT (filled with 0xAB): `n` bytes.
-    fn get(&mut self, target: u32, format: u32, kind: u32, n: usize) -> Vec<u8> {
+    pub(super) fn get(&mut self, target: u32, format: u32, kind: u32, n: usize) -> Vec<u8> {
         self.memory.write_bytes(OUT, &vec![0xAB; n + 16]).unwrap();
         self.call("glGetTexImage", &[u64::from(target), 0, u64::from(format), u64::from(kind), u64::from(OUT)]);
         self.memory.read_bytes(OUT, n).unwrap()
     }
 
     /// glTexImage2D of `bytes` at PIXELS.
-    fn tex_image(&mut self, internal: u32, w: u32, h: u32, format: u32, kind: u32, bytes: &[u8]) {
+    pub(super) fn tex_image(&mut self, internal: u32, w: u32, h: u32, format: u32, kind: u32, bytes: &[u8]) {
         self.memory.write_bytes(PIXELS, bytes).unwrap();
         self.call("glTexImage2D", &[GL_TEXTURE_2D, 0, internal, w, h, 0, format, kind, PIXELS].map(u64::from));
         assert_eq!(self.error(), 0);
     }
 
-    fn int(&mut self, pname: u32) -> u32 {
+    pub(super) fn int(&mut self, pname: u32) -> u32 {
         self.call("glGetIntegerv", &[u64::from(pname), u64::from(OUT)]);
         self.memory.read_u32(OUT).unwrap()
     }

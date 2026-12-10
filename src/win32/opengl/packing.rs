@@ -63,7 +63,33 @@ pub const GL_PACK_ALIGNMENT: u32 = 0x0D05;
 pub const GL_PACK_SKIP_IMAGES: u32 = 0x806B;
 pub const GL_PACK_IMAGE_HEIGHT: u32 = 0x806C;
 
-/// One direction's pixel storage modes (table 4.5 for packing).
+/// The unpack modes' names (table 3.1), each the mirror of a pack one.
+pub const GL_UNPACK_SWAP_BYTES: u32 = 0x0CF0;
+pub const GL_UNPACK_LSB_FIRST: u32 = 0x0CF1;
+pub const GL_UNPACK_ROW_LENGTH: u32 = 0x0CF2;
+pub const GL_UNPACK_SKIP_ROWS: u32 = 0x0CF3;
+pub const GL_UNPACK_SKIP_PIXELS: u32 = 0x0CF4;
+pub const GL_UNPACK_ALIGNMENT: u32 = 0x0CF5;
+pub const GL_UNPACK_SKIP_IMAGES: u32 = 0x806D;
+pub const GL_UNPACK_IMAGE_HEIGHT: u32 = 0x806E;
+
+/// glPixelStore's `pname` as (whether it names an unpack mode, the pack
+/// mode of the same meaning); None: not a pixel storage mode.
+pub fn store_mode(pname: u32) -> Option<(bool, u32)> {
+    Some(match pname {
+        0x0D00..=0x0D05 | GL_PACK_SKIP_IMAGES | GL_PACK_IMAGE_HEIGHT => (false, pname),
+        0x0CF0..=0x0CF5 => (true, pname + 0x10),
+        GL_UNPACK_SKIP_IMAGES | GL_UNPACK_IMAGE_HEIGHT => (true, pname - 2),
+        _ => return None,
+    })
+}
+
+pub const GL_DEPTH_STENCIL: u32 = 0x84F9;
+pub const GL_UNSIGNED_INT_24_8: u32 = 0x84FA;
+pub const GL_FLOAT_32_UNSIGNED_INT_24_8_REV: u32 = 0x8DAD;
+
+/// One direction's pixel storage modes (table 3.1 for unpacking, 4.5
+/// for packing: the same eight modes each side).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PixelStore {
     pub swap_bytes: bool,
@@ -83,7 +109,8 @@ impl Default for PixelStore {
 }
 
 impl PixelStore {
-    /// glPixelStore of a pack mode: Ok(false) when `pname` is not one,
+    /// glPixelStore of a mode by its pack name (`store_mode` gives it
+    /// for an unpack one): Ok(false) when `pname` is not one,
     /// Err with the error a bad value raises (section 4.3.1: negative
     /// sizes, an alignment other than 1, 2, 4 or 8).
     pub fn set_pack(&mut self, pname: u32, value: f64) -> Result<bool, u32> {
@@ -108,7 +135,7 @@ impl PixelStore {
         Ok(true)
     }
 
-    /// glGet of a pack mode.
+    /// glGet of a mode by its pack name.
     pub fn get_pack(&self, pname: u32) -> Option<f64> {
         Some(match pname {
             GL_PACK_SWAP_BYTES => f64::from(u8::from(self.swap_bytes)),
@@ -136,7 +163,7 @@ pub fn components(format: u32) -> Option<u32> {
     Some(match plain(format).0 {
         GL_RGB | GL_BGR => 3,
         GL_RGBA | GL_BGRA => 4,
-        GL_LUMINANCE_ALPHA | GL_RG => 2,
+        GL_LUMINANCE_ALPHA | GL_RG | GL_DEPTH_STENCIL => 2,
         GL_COLOR_INDEX | GL_STENCIL_INDEX | GL_DEPTH_COMPONENT | GL_RED | GL_GREEN | GL_BLUE | GL_ALPHA | GL_LUMINANCE => 1,
         _ => return None,
     })
@@ -215,6 +242,10 @@ pub fn element_size(kind: u32) -> Option<u32> {
         GL_SHORT | GL_UNSIGNED_SHORT | GL_HALF_FLOAT => 2,
         GL_INT | GL_UNSIGNED_INT | GL_FLOAT => 4,
         GL_BITMAP => 0,
+        // A group in one element (GL 3.0 table 3.5): the 32-bit word,
+        // or the float and the word after it.
+        GL_UNSIGNED_INT_24_8 => 4,
+        GL_FLOAT_32_UNSIGNED_INT_24_8_REV => 8,
         _ => return packed(kind).map(|p| p.bytes),
     })
 }
@@ -230,6 +261,16 @@ pub fn check(format: u32, kind: u32) -> Result<(), u32> {
     if kind == GL_BITMAP && !matches!(plain, GL_COLOR_INDEX | GL_STENCIL_INDEX) {
         return Err(GL_INVALID_ENUM);
     }
+    // GL 3.0 section 3.7.4 (EXT_packed_depth_stencil): GL_DEPTH_STENCIL
+    // takes only its two types (else GL_INVALID_ENUM, as Mesa), and
+    // they only it (a packed type of other components).
+    let depth_stencil_type = matches!(kind, GL_UNSIGNED_INT_24_8 | GL_FLOAT_32_UNSIGNED_INT_24_8_REV);
+    if plain == GL_DEPTH_STENCIL {
+        return if depth_stencil_type { Ok(()) } else { Err(GL_INVALID_ENUM) };
+    }
+    if depth_stencil_type {
+        return Err(GL_INVALID_OPERATION);
+    }
     if let Some(p) = packed(kind) {
         let fits = match p.bits.len() {
             3 => plain == GL_RGB,
@@ -240,6 +281,64 @@ pub fn check(format: u32, kind: u32) -> Result<(), u32> {
         }
     }
     Ok(())
+}
+
+/// Whether `kind` is one of GL_DEPTH_STENCIL's two types.
+pub fn is_depth_stencil_type(kind: u32) -> bool {
+    matches!(kind, GL_UNSIGNED_INT_24_8 | GL_FLOAT_32_UNSIGNED_INT_24_8_REV)
+}
+
+/// The bytes GL_*_SWAP_BYTES reverses together (table 3.7): a packed
+/// type's whole element, the float and the word of
+/// GL_FLOAT_32_UNSIGNED_INT_24_8_REV each, else the type's element (1:
+/// bytes and bitmaps, nothing to swap).
+pub fn swap_unit(kind: u32) -> usize {
+    match kind {
+        GL_FLOAT_32_UNSIGNED_INT_24_8_REV => 4,
+        _ => element_size(kind).unwrap_or(1).max(1) as usize,
+    }
+}
+
+/// `bytes`, a block's span from its pointer, with each element's bytes
+/// reversed. Every element starts a whole number of elements from the
+/// pointer (rows are a group's multiple or padded to an alignment of at
+/// least the element; the skips count groups, rows and images), so the
+/// span is swapped unit by unit from its start.
+pub fn swap_elements(bytes: &mut [u8], kind: u32) {
+    let unit = swap_unit(kind);
+    if unit > 1 {
+        for chunk in bytes.chunks_exact_mut(unit) {
+            chunk.reverse();
+        }
+    }
+}
+
+/// A GL_DEPTH_STENCIL group of `kind` (GL 3.0 table 3.11 and section
+/// 4.3.2): GL_UNSIGNED_INT_24_8 depth in the high 24 bits and stencil in
+/// the low 8; GL_FLOAT_32_UNSIGNED_INT_24_8_REV a float depth, then a
+/// word whose low 8 bits are the stencil (the other 24 zero, as Mesa
+/// writes them). Depth is clamped to [0, 1].
+pub fn depth_stencil_bytes(kind: u32, depth: f32, stencil: i64) -> Vec<u8> {
+    let d = if depth.is_nan() { 0.0 } else { depth.clamp(0.0, 1.0) };
+    let s = (stencil & 0xFF) as u32;
+    if kind == GL_FLOAT_32_UNSIGNED_INT_24_8_REV {
+        let mut out = d.to_le_bytes().to_vec();
+        out.extend_from_slice(&s.to_le_bytes());
+        return out;
+    }
+    let depth = (f64::from(d) * f64::from(0xFF_FFFFu32)).round() as u32;
+    ((depth << 8) | s).to_le_bytes().to_vec()
+}
+
+/// A GL_DEPTH_STENCIL group read back: depth (24 bits over 2^24 - 1, or
+/// the float as it is) and stencil.
+pub fn depth_stencil_of(kind: u32, bytes: &[u8]) -> (f32, u8) {
+    let word = |at: usize| u32::from_le_bytes(core::array::from_fn(|i| bytes.get(at + i).copied().unwrap_or(0)));
+    if kind == GL_FLOAT_32_UNSIGNED_INT_24_8_REV {
+        return (f32::from_bits(word(0)), word(4) as u8);
+    }
+    let w = word(0);
+    (((f64::from(w >> 8)) / f64::from(0xFF_FFFFu32)) as f32, w as u8)
 }
 
 /// Where groups lie: bytes a group takes, from one row to the next,
@@ -273,6 +372,7 @@ pub fn layout(store: &PixelStore, size: [u32; 3], format: u32, kind: u32, three_
     }
     let group = match packed(kind) {
         Some(p) => p.bytes,
+        None if is_depth_stencil_type(kind) => element_size(kind).unwrap_or(4),
         None => element_size(kind).unwrap_or(1) * n,
     };
     // Equation 3.13 with s and a powers of two: the row's bytes rounded
@@ -497,9 +597,116 @@ impl Pack<'_> {
         }
     }
 
+    /// Pack GL_DEPTH_STENCIL groups (depth, stencil) as `kind` says.
+    pub fn depth_stencil(&self, out: &mut [u8], values: impl Iterator<Item = (f32, i64)>) {
+        let layout = self.layout();
+        for ((x, y, z), (d, s)) in positions(self.size).zip(values) {
+            let mut bytes = depth_stencil_bytes(self.kind, d, s);
+            if self.store.swap_bytes {
+                swap_elements(&mut bytes, self.kind);
+            }
+            put(out, layout.offset(x, y, z) as usize, &bytes);
+        }
+    }
+
     fn positions(&self) -> impl Iterator<Item = (u32, u32, u32)> {
-        let [w, h, d] = self.size;
-        (0..d).flat_map(move |z| (0..h).flat_map(move |y| (0..w).map(move |x| (x, y, z))))
+        positions(self.size)
+    }
+}
+
+/// A block's groups in order: x fastest, then rows, then images.
+pub fn positions(size: [u32; 3]) -> impl Iterator<Item = (u32, u32, u32)> {
+    let [w, h, d] = size;
+    (0..d).flat_map(move |z| (0..h).flat_map(move |y| (0..w).map(move |x| (x, y, z))))
+}
+
+/// Where unpacking reads (section 3.6.4): the mirror of [`Pack`], under
+/// the GL_UNPACK_* modes. The span from the pointer is read first
+/// ([`Unpack::span`]) and, with GL_UNPACK_SWAP_BYTES, swapped
+/// ([`Unpack::prepare`]); then each group is at [`Layout::offset`].
+pub struct Unpack<'a> {
+    pub store: &'a PixelStore,
+    pub size: [u32; 3],
+    pub format: u32,
+    pub kind: u32,
+    pub three_d: bool,
+}
+
+impl Unpack<'_> {
+    pub fn layout(&self) -> Layout {
+        layout(self.store, self.size, self.format, self.kind, self.three_d)
+    }
+
+    /// Bytes from the pointer the block reaches.
+    pub fn span(&self) -> usize {
+        self.layout().span(self.size)
+    }
+
+    /// The span as read, its elements' bytes in the machine's order
+    /// (GL_UNPACK_SWAP_BYTES, table 3.7; bitmaps and bytes have none).
+    pub fn prepare(&self, bytes: &mut [u8]) {
+        if self.store.swap_bytes && self.kind != GL_BITMAP {
+            swap_elements(bytes, self.kind);
+        }
+    }
+
+    /// Indices (colour, stencil) of the block in order: each type's
+    /// value as it is (section 3.6.4; floats truncated, as OTW's index
+    /// path takes them), GL_BITMAP a bit each, the most significant
+    /// first unless GL_UNPACK_LSB_FIRST.
+    pub fn indices(&self, bytes: &[u8]) -> Vec<i64> {
+        let layout = self.layout();
+        let b = |at: usize| bytes.get(at).copied().unwrap_or(0);
+        positions(self.size)
+            .map(|(x, y, z)| {
+                let at = layout.offset(x, y, z);
+                if self.kind == GL_BITMAP {
+                    let (byte, bit) = ((at / 8) as usize, (at % 8) as u32);
+                    let mask = if self.store.lsb_first { 1u8 << bit } else { 0x80 >> bit };
+                    return i64::from(b(byte) & mask != 0);
+                }
+                let at = at as usize;
+                let word = || u32::from_le_bytes([b(at), b(at + 1), b(at + 2), b(at + 3)]);
+                match self.kind {
+                    GL_BYTE => i64::from(b(at) as i8),
+                    GL_SHORT => i64::from(i16::from_le_bytes([b(at), b(at + 1)])),
+                    GL_UNSIGNED_SHORT => i64::from(u16::from_le_bytes([b(at), b(at + 1)])),
+                    GL_INT => i64::from(word() as i32),
+                    GL_UNSIGNED_INT => i64::from(word()),
+                    GL_FLOAT => f32::from_bits(word()) as i64,
+                    GL_HALF_FLOAT => super::objects::half(u16::from_le_bytes([b(at), b(at + 1)])) as i64,
+                    _ => i64::from(b(at)),
+                }
+            })
+            .collect()
+    }
+
+    /// A GL_BITMAP block as tight rows (`width` bits rounded up to bytes,
+    /// the leftmost pixel the most significant bit): what glBitmap and
+    /// glPolygonStipple keep.
+    pub fn bitmap_rows(&self, bytes: &[u8]) -> Vec<u8> {
+        let [w, h, _] = self.size;
+        let stride = w.div_ceil(8) as usize;
+        let mut out = vec![0u8; stride * h as usize];
+        for (i, bit) in self.indices(bytes).into_iter().enumerate() {
+            let (x, y) = (i % w as usize, i / w as usize);
+            if bit != 0 {
+                out[y * stride + x / 8] |= 0x80 >> (x % 8);
+            }
+        }
+        out
+    }
+
+    /// GL_DEPTH_STENCIL groups of the block in order.
+    pub fn depth_stencil(&self, bytes: &[u8]) -> Vec<(f32, u8)> {
+        let layout = self.layout();
+        let size = element_size(self.kind).unwrap_or(4) as usize;
+        positions(self.size)
+            .map(|(x, y, z)| {
+                let at = layout.offset(x, y, z) as usize;
+                depth_stencil_of(self.kind, bytes.get(at..at + size).unwrap_or(&[]))
+            })
+            .collect()
     }
 }
 

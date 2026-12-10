@@ -77,6 +77,8 @@ mod tests_multisample;
 #[cfg(test)]
 mod tests_packing;
 #[cfg(test)]
+mod tests_unpack;
+#[cfg(test)]
 mod tests_select;
 #[cfg(test)]
 mod tests_textures;

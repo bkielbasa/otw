@@ -57,7 +57,7 @@ fn use_program(c: &mut Context, vs: &str, fs: &str) {
 }
 
 fn upload(c: &mut Context, target: u32, internal: u32, size: [u32; 3], texels: Vec<u32>, floats: Option<Vec<[f32; 4]>>) {
-    c.command(Cmd::TexUpload(Box::new(TexUpload { target, level: 0, internal, size, offset: None, texels, floats, border: 0 })));
+    c.command(Cmd::TexUpload(Box::new(TexUpload { target, level: 0, internal, size, offset: None, texels, floats, border: 0, stencil: None })));
 }
 
 fn nearest(c: &mut Context, target: u32) {
@@ -140,15 +140,15 @@ fn integer_textures_are_fetched_as_integers() {
 fn uploads_decode_float_and_integer_pixel_data() {
     // GL_RED_INTEGER of GL_INT 7, -2.
     let bytes: Vec<u8> = [7i32, -2].iter().flat_map(|v| v.to_le_bytes()).collect();
-    let texels = decode_floats(&bytes, 2, 1, 8, 0x8D94, 0x1404, true);
+    let texels = decode_floats(&bytes, &tight([2, 1, 1], 0x8D94, 0x1404), [2, 1, 1], 0x8D94, 0x1404, true);
     assert_eq!(texels[0][0].to_bits(), 7);
     assert_eq!(texels[1][0].to_bits() as i32, -2);
     // GL_RGBA of GL_HALF_FLOAT: 2.0 = 0x4000.
     let bytes: Vec<u8> = [0x4000u16, 0x3C00, 0, 0x3C00].iter().flat_map(|v| v.to_le_bytes()).collect();
-    assert_eq!(decode_floats(&bytes, 1, 1, 8, 0x1908, 0x140B, false), vec![[2.0, 1.0, 0.0, 1.0]]);
+    assert_eq!(decode_floats(&bytes, &tight([1, 1, 1], 0x1908, 0x140B), [1, 1, 1], 0x1908, 0x140B, false), vec![[2.0, 1.0, 0.0, 1.0]]);
     // GL_RG of GL_FLOAT.
     let bytes: Vec<u8> = [0.25f32, 3.0].iter().flat_map(|v| v.to_le_bytes()).collect();
-    assert_eq!(decode_floats(&bytes, 1, 1, 8, 0x8227, 0x1406, false), vec![[0.25, 3.0, 0.0, 1.0]]);
+    assert_eq!(decode_floats(&bytes, &tight([1, 1, 1], 0x8227, 0x1406), [1, 1, 1], 0x8227, 0x1406, false), vec![[0.25, 3.0, 0.0, 1.0]]);
 }
 
 #[test]
@@ -373,11 +373,11 @@ fn sub_images_land_in_layers_and_faces() {
     let mut c = context(2, 2);
     c.command(Cmd::BindTextureTo(0x806F, 4));
     upload(&mut c, 0x806F, 0x8058, [2, 1, 2], vec![0; 4], None);
-    let up = TexUpload { target: 0x806F, level: 0, internal: 0, size: [1, 1, 1], offset: Some([1, 0, 1]), texels: vec![GREEN], floats: None, border: 0 };
+    let up = TexUpload { target: 0x806F, level: 0, internal: 0, size: [1, 1, 1], offset: Some([1, 0, 1]), texels: vec![GREEN], floats: None, border: 0, stencil: None };
     c.command(Cmd::TexUpload(Box::new(up)));
     assert_eq!(c.textures[&4].texels, vec![0, 0, 0, GREEN]);
     // Out of range: GL_INVALID_VALUE.
-    let up = TexUpload { target: 0x806F, level: 0, internal: 0, size: [1, 1, 1], offset: Some([0, 0, 2]), texels: vec![GREEN], floats: None, border: 0 };
+    let up = TexUpload { target: 0x806F, level: 0, internal: 0, size: [1, 1, 1], offset: Some([0, 0, 2]), texels: vec![GREEN], floats: None, border: 0, stencil: None };
     c.command(Cmd::TexUpload(Box::new(up)));
     assert_eq!(c.error, GL_INVALID_VALUE);
 }
@@ -727,4 +727,10 @@ fn generated_mipmaps_start_at_the_base_level() {
     assert_eq!(t.level(1), (2, 2, &[GREEN; 4][..]));
     assert_eq!(t.level(2), (1, 1, &[GREEN][..]), "from the base level's green");
     assert_eq!(t.level_count(), 2);
+}
+
+/// Where the groups of a `size` block of `format` and `kind` lie under
+/// the default unpack modes.
+fn tight(size: [u32; 3], format: u32, kind: u32) -> super::packing::Layout {
+    super::packing::layout(&super::packing::PixelStore::default(), size, format, kind, false)
 }

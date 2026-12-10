@@ -712,7 +712,7 @@ impl Context {
             }
         }
         let texels = floats.iter().map(|&c| crate::win32::raster::pack_argb(c)).collect();
-        let up = super::textures::TexUpload { target, level, internal, size: [width, height, 1], offset, texels, floats: floats_kept.then_some(floats), border };
+        let up = super::textures::TexUpload { target, level, internal, size: [width, height, 1], offset, texels, floats: floats_kept.then_some(floats), border, stencil: None };
         self.command(Cmd::TexUpload(Box::new(up)));
     }
 

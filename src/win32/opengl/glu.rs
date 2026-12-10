@@ -219,8 +219,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[f64
             if width == 0 || height == 0 || width > 8192 || height > 8192 {
                 return 100901; // GLU_INVALID_VALUE
             }
-            let (alignment, row_length) = with_current(ctx, thread, |_, client| (client.unpack_alignment, client.unpack_row_length)).unwrap_or((4, 0));
-            let texels = read_texels(memory, data, width, height, format, kind, internal, alignment, row_length);
+            // GLU reads the program's memory under the unpack modes
+            // (GLU 1.3 section 3.1), as Mesa's GLU fetches them.
+            let store = super::api::unpack_store(ctx, thread);
+            let unpack = super::packing::Unpack { store: &store, size: [width, height, 1], format, kind, three_d: false };
+            let texels = read_texels(memory, data, &unpack, internal);
             with_current(ctx, thread, |c, _| c.command(Cmd::TexImage(0, width, height, texels)));
             return 0;
         }

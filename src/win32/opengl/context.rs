@@ -350,6 +350,10 @@ pub struct Texture {
     /// Each level's border, by level (None: none), with the whole image
     /// it was given (`borders`).
     pub level_borders: Vec<Option<super::borders::Border>>,
+    /// A depth-stencil texture's stencil indices by level (None: none
+    /// given), one a texel in `texels`' order: what GL_DEPTH_STENCIL
+    /// data gave it and glGetTexImage reads back (#320).
+    pub stencil_levels: Vec<Option<Vec<u8>>>,
 }
 
 impl Default for Texture {
@@ -386,6 +390,7 @@ impl Default for Texture {
             sample_depth: Vec::new(),
             level_formats: Vec::new(),
             level_borders: Vec::new(),
+            stencil_levels: Vec::new(),
         }
     }
 }
@@ -1302,6 +1307,7 @@ impl Context {
             Cmd::TexImage(level, width, height, texels) => {
                 let texture = self.textures.entry(self.bound_texture).or_default();
                 texture.forget_level_format(level);
+                texture.set_stencil(level as usize, None);
                 // An image without a border (a bordered one is a TexUpload).
                 texture.forget_border(level as usize);
                 if level == 0 {
@@ -1329,7 +1335,7 @@ impl Context {
                 // A bordered level: its offsets count from the border.
                 if texture.border_of(level as usize) > 0 {
                     let internal = texture.internal;
-                    let up = super::textures::TexUpload { target: super::textures::GL_TEXTURE_2D, level, internal, size: [width, height, 1], offset: Some([x, y, 0]), texels, floats: None, border: 0 };
+                    let up = super::textures::TexUpload { target: super::textures::GL_TEXTURE_2D, level, internal, size: [width, height, 1], offset: Some([x, y, 0]), texels, floats: None, border: 0, stencil: None };
                     if !texture.upload(up) {
                         self.set_error(GL_INVALID_VALUE);
                     }

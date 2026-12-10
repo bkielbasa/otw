@@ -489,7 +489,8 @@ fn byte_texels_upload_as_they_are() {
     let at = 0x0050_0000u32;
     let read = |memory: &mut crate::win32::nt6::testing::Sparse, bytes: &[u8], w, h, format, internal, alignment| {
         memory.write_bytes(at, bytes).unwrap();
-        super::api::read_texels(memory, at, w, h, format, 0x1401, internal, alignment, 0)
+        let store = super::packing::PixelStore { alignment, ..Default::default() };
+        super::api::read_texels(memory, at, &super::packing::Unpack { store: &store, size: [w, h, 1], format, kind: 0x1401, three_d: false }, internal)
     };
     // 3x2 luminance, rows of 4 bytes (alignment 4).
     let y = read(&mut memory, &[10, 20, 30, 0, 40, 50, 60, 0], 3, 2, 0x1909, 0x1909, 4);
@@ -503,7 +504,9 @@ fn byte_texels_upload_as_they_are() {
     // Floats still go the long way.
     let half: Vec<u8> = [0.5f32, 1.0, 0.0, 1.0].iter().flat_map(|v| v.to_le_bytes()).collect();
     memory.write_bytes(at, &half).unwrap();
-    assert_eq!(super::api::read_texels(&mut memory, at, 1, 1, 0x1908, 0x1406, 0x1908, 4, 0), [0xFF80_FF00]);
+    let store = super::packing::PixelStore::default();
+    let unpack = super::packing::Unpack { store: &store, size: [1, 1, 1], format: 0x1908, kind: 0x1406, three_d: false };
+    assert_eq!(super::api::read_texels(&mut memory, at, &unpack, 0x1908), [0xFF80_FF00]);
 }
 
 #[test]

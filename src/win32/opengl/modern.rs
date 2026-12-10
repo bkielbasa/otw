@@ -191,6 +191,7 @@ pub const EXTENSIONS: &[&str] = &[
     "GL_ARB_draw_instanced",
     "GL_ARB_explicit_attrib_location",
     "GL_ARB_map_buffer_range",
+    "GL_ARB_pixel_buffer_object",
     "GL_ARB_half_float_vertex",
     "GL_EXT_bgra",
     "GL_EXT_blend_color",
@@ -1621,10 +1622,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             } else {
                 let size = [a.u(3), a.u(4), a.u(5)];
                 let cmd = super::api::tex_upload(ctx, memory, thread, target, level, internal, size, None, a.u(7), a.u(8), a.u(9));
+                let failed = matches!(cmd, Cmd::Error(_));
                 let cmd = super::api::with_border(cmd, border as u32);
                 cur(ctx, thread, |c, _| {
                     c.command(cmd);
-                    c.command(Cmd::TexLevelFormat(target, level, internal, border as u32));
+                    if !failed {
+                        c.command(Cmd::TexLevelFormat(target, level, internal, border as u32));
+                    }
                 });
             }
             0
@@ -1649,13 +1653,21 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 _ => (a.u(2), [a.u(3), a.u(4), 1], None, a.u(6), a.u(7)),
             };
             let size = size.map(|v| v.min(8192));
-            let raw = memory.read_bytes(data, bytes.min(64 << 20) as usize).unwrap_or_default();
+            // From a pixel unpack buffer when one is bound: `data` an
+            // offset, `imageSize` bytes of it (no alignment rule).
+            let raw = match super::api::unpack_raw(ctx, memory, thread, data, bytes.min(64 << 20) as usize, None) {
+                Ok(raw) => raw.unwrap_or_default(),
+                Err(error) => {
+                    cur(ctx, thread, |c, _| set_error(c, error));
+                    return Some(0);
+                }
+            };
             cur(ctx, thread, |c, _| {
                 let Some(floats) = super::textures::decode_compressed(internal, &raw, size[0], size[1], size[2]) else {
                     return set_error(c, gl::GL_INVALID_ENUM);
                 };
                 let texels = floats.iter().map(|f| crate::win32::raster::pack_argb(*f)).collect();
-                let up = super::textures::TexUpload { target, level, internal, size, offset, texels, floats: None, border: 0 };
+                let up = super::textures::TexUpload { target, level, internal, size, offset, texels, floats: None, border: 0, stencil: None };
                 c.command(Cmd::TexUpload(Box::new(up)));
             });
             0
@@ -2059,6 +2071,8 @@ pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
         0x8CA7 => one(c.renderbuffer),             // GL_RENDERBUFFER_BINDING
         0x84E0 => one(0x84C0 + c.active_texture),  // GL_ACTIVE_TEXTURE
         0x8A28 => one(c.other_buffers.get(&GL_UNIFORM_BUFFER).copied().unwrap_or(0)),
+        0x88ED => one(c.other_buffers.get(&0x88EB).copied().unwrap_or(0)), // GL_PIXEL_PACK_BUFFER_BINDING
+        0x88EF => one(c.other_buffers.get(&0x88EC).copied().unwrap_or(0)), // GL_PIXEL_UNPACK_BUFFER_BINDING
         0x8869 => one(MAX_ATTRIBS as u32),         // GL_MAX_VERTEX_ATTRIBS
         0x8872 | 0x8B4D | 0x8B4C => one(16),       // texture image units
         0x84E2 => one(super::fixed::UNITS as u32),  // GL_MAX_TEXTURE_UNITS (the fixed function's)
