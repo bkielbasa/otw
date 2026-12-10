@@ -66,8 +66,8 @@ void cpu_exit(CPUState *cpu)
      * the CPU thread could see the -1, clear it in cpu_handle_interrupt,
      * read exit_request still 0, and chained blocks ran on for ever.
      */
-    __atomic_thread_fence(__ATOMIC_RELEASE);
-    __atomic_store_n(&cpu->icount_decr_ptr->u16.high, (uint16_t)-1, __ATOMIC_RELAXED);
+    otw_smp_wmb();
+    cpu->icount_decr_ptr->u16.high = -1;
 }
 
 static void cpu_common_noop(CPUState *cpu)

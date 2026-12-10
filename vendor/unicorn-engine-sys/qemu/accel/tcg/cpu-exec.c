@@ -476,8 +476,8 @@ static inline bool cpu_handle_interrupt(CPUState *cpu,
      * cpu->interrupt_request (see also smp_wmb in cpu_exit())
      */
     // OTW (#163): QEMU's atomic_mb_set (Unicorn's barriers are empty).
-    __atomic_store_n(&cpu_neg(cpu)->icount_decr.u16.high, 0, __ATOMIC_RELAXED);
-    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    cpu_neg(cpu)->icount_decr.u16.high = 0;
+    otw_smp_mb();
 
     if (unlikely(cpu->interrupt_request)) {
         int interrupt_request;
@@ -531,9 +531,10 @@ static inline bool cpu_handle_interrupt(CPUState *cpu,
     }
 
     /* Finally, check if we need to exit to the main loop.  */
-    if (unlikely(__atomic_load_n(&cpu->exit_request, __ATOMIC_ACQUIRE))) {
+    if (unlikely(cpu->exit_request)) {
         // The stores before cpu_exit (uc_emu_stop's stop_request) are
-        // seen from here on (the release fence in cpu_exit).
+        // seen from here on (the barrier in cpu_exit).
+        otw_smp_rmb();
         cpu->exit_request = 0;
         if (cpu->exception_index == -1) {
             cpu->exception_index = EXCP_INTERRUPT;

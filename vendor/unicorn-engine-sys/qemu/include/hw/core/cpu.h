@@ -516,6 +516,29 @@ void cpu_reset_interrupt(CPUState *cpu, int mask);
  */
 void cpu_exit(CPUState *cpu);
 
+/*
+ * OTW (#163): real memory barriers for cpu_exit and cpu_handle_interrupt
+ * (Unicorn's smp_wmb/smp_mb/smp_rmb are empty). Each is also a compiler
+ * barrier.
+ */
+#if defined(_MSC_VER)
+#include <intrin.h>
+#if defined(_M_ARM64)
+#define otw_smp_wmb() __dmb(_ARM64_BARRIER_ISHST)
+#define otw_smp_mb() __dmb(_ARM64_BARRIER_ISH)
+#define otw_smp_rmb() __dmb(_ARM64_BARRIER_ISH)
+#else
+/* x86-64: stores are not reordered with stores, nor loads with loads. */
+#define otw_smp_wmb() _ReadWriteBarrier()
+#define otw_smp_mb() _mm_mfence()
+#define otw_smp_rmb() _ReadWriteBarrier()
+#endif
+#else
+#define otw_smp_wmb() __atomic_thread_fence(__ATOMIC_RELEASE)
+#define otw_smp_mb() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#define otw_smp_rmb() __atomic_thread_fence(__ATOMIC_ACQUIRE)
+#endif
+
 /**
  * cpu_resume:
  * @cpu: The CPU to resume.
