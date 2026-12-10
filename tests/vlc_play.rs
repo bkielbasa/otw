@@ -77,14 +77,29 @@ fn install(drive: &Path, setup: &Path) -> PathBuf {
 /// Run vlc.exe with `file` (a path on C:) in the headless runner for the
 /// script `input`: whether it ended through the script, and its log.
 fn play(drive: &Path, install: &Path, file: &str, name: &str, input: &str) -> (bool, String) {
-    let (ended, log, _) = play_with(drive, install, file, name, input, &[], Duration::from_secs(600));
+    play_through(drive, install, "", file, name, input)
+}
+
+/// `play` with VLC's `options` (`--aout=waveout`, say) before the file.
+fn play_through(drive: &Path, install: &Path, options: &str, file: &str, name: &str, input: &str) -> (bool, String) {
+    let (ended, log, _) = play_with(drive, install, options, file, name, input, &[], Duration::from_secs(600));
     (ended, log)
 }
 
 /// `play`, with more variables in the runner's environment; also when
 /// (from its start) the log first said a frame was shown (with
 /// OTW_TRACE_GL_FRAMES).
-fn play_with(drive: &Path, install: &Path, file: &str, name: &str, input: &str, env: &[(&str, &str)], limit: Duration) -> (bool, String, Option<Duration>) {
+#[allow(clippy::too_many_arguments)]
+fn play_with(
+    drive: &Path,
+    install: &Path,
+    options: &str,
+    file: &str,
+    name: &str,
+    input: &str,
+    env: &[(&str, &str)],
+    limit: Duration,
+) -> (bool, String, Option<Duration>) {
     // A crash of an earlier run leaves a dump, and VLC would then start
     // with its "VLC media player just crashed" question.
     let _ = fs::remove_dir_all(drive.join("Users/admin/AppData/Roaming/vlc/crashdump"));
@@ -94,7 +109,7 @@ fn play_with(drive: &Path, install: &Path, file: &str, name: &str, input: &str, 
         .arg(install.join("vlc.exe"))
         .arg("--args")
         // Verbose (`-vv`): the log says what VLC played with.
-        .arg(format!("-vv \"{file}\""))
+        .arg(format!("-vv {options} \"{file}\""))
         .env("OTW_DRIVE_C", drive)
         .env("OTW_HOST_CLIPBOARD", "0")
         .env("OTW_USER", "admin")
@@ -151,6 +166,18 @@ fn vlc_plays_a_short_clip_and_reports_a_broken_one() {
 
     let shot = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_play.ppm");
     let (ended, trace) = play(&drive, &install, "C:\\Users\\admin\\clip.mp4", "vlc_play", &format!("t 90; s {}; q", shot.display()));
+    // The same clip through winmm's waveOut (#276): VLC opens the device
+    // with CALLBACK_FUNCTION, so its buffers come back through the wave
+    // callback thread (OTW_WaveCallbacks, #245).
+    let wave_shot = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_play_waveout.ppm");
+    let (wave_ended, wave_trace) = play_through(
+        &drive,
+        &install,
+        "--aout=waveout",
+        "C:\\Users\\admin\\clip.mp4",
+        "vlc_play_waveout",
+        &format!("t 90; s {}; q", wave_shot.display()),
+    );
     let short_shot = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_play_short.ppm");
     let (short_ended, short_trace) =
         play(&drive, &install, "C:\\Users\\admin\\short.mp4", "vlc_play_short", &format!("t 90; s {}; q", short_shot.display()));
@@ -170,6 +197,12 @@ fn vlc_plays_a_short_clip_and_reports_a_broken_one() {
     // E_POINTER to every 64-bit program).
     assert!(trace.contains("using audio output module \"mmdevice\""), "no audio output; see {}", log("vlc_play"));
     assert!(!trace.contains("cannot initialize audio client"), "WASAPI refused the stream; see {}", log("vlc_play"));
+    // Through waveOut (#276): no real-program test reached winmm's wave
+    // output and its callback thread before.
+    assert!(!wave_trace.contains("unhandled exception"), "vlc.exe crashed playing through waveOut; see {}", log("vlc_play_waveout"));
+    assert!(wave_trace.contains("using audio output module \"waveout\""), "waveOut was not used; see {}", log("vlc_play_waveout"));
+    assert!(wave_trace.contains("EOF reached"), "the clip did not play to its end through waveOut; see {}", log("vlc_play_waveout"));
+    assert!(wave_ended, "otw-vm did not end through the script (waveOut); see {}", log("vlc_play_waveout"));
     // Cut short: VLC's own error (libvlccore's vlc_strerror_c indexes
     // msvcrt's `_sys_errlist`, which faulted when OTW did not export it).
     assert!(!short_trace.contains("unhandled exception"), "vlc.exe crashed on the file cut short; see {}", log("vlc_play_short"));
@@ -232,6 +265,7 @@ fn vlc_plays_a_1080p_clip() {
     let (ended, trace, first_frame) = play_with(
         &drive,
         &install,
+        "",
         "C:\\Users\\admin\\clip1080.mp4",
         "vlc_1080",
         &format!("t {seconds}; s {}; q", shot.display()),
