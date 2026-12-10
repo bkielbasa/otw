@@ -7135,9 +7135,30 @@ mod tests {
     }
 
     #[test]
-    fn gradient_fill_draws_windows_pictures_into_24_bit_sections() {
+    fn gradient_fill_draws_windows_pictures_into_24_and_16_bit_sections() {
         let (ctx, mut memory) = setup();
         assert_eq!(dib_c_gradients(&ctx, &mut memory, 24, None), gradient_tests::WINDOWS_24);
+        // Dithered, and the unused top bit of the 0xCCCC pixels not drawn
+        // kept (#269).
+        let (ctx, mut memory) = setup();
+        assert_eq!(dib_c_gradients(&ctx, &mut memory, 16, None), gradient_tests::WINDOWS_R5G5B5);
+    }
+
+    #[test]
+    fn gradient_fill_draws_windows_pictures_into_sections_with_other_masks() {
+        let (ctx, mut memory) = setup();
+        assert_eq!(dib_c_gradients(&ctx, &mut memory, 32, Some([0xFF, 0xFF00, 0xFF_0000])), gradient_tests::WINDOWS_A8B8G8R8);
+        let (ctx, mut memory) = setup();
+        assert_eq!(dib_c_gradients(&ctx, &mut memory, 32, Some([0x3FF0_0000, 0xF_FC00, 0x3FF])), gradient_tests::WINDOWS_R10G10B10);
+        // Fields under 8 bits: the rectangles are Windows'. In the
+        // triangles some pixels drawn in the colour the 0xCC bytes already
+        // had keep those bytes' bits outside the masks, where Windows
+        // writes 0 (#269's section round trip counts them as not drawn, #321;
+        // the arithmetic alone gives Windows' hash, in gradient's tests).
+        let (ctx, mut memory) = setup();
+        assert_eq!(dib_c_gradients(&ctx, &mut memory, 32, Some([0x3_F000, 0xFC0, 0x3F]))[0], gradient_tests::WINDOWS_R6G6B6[0]);
+        let (ctx, mut memory) = setup();
+        assert_eq!(dib_c_gradients(&ctx, &mut memory, 16, Some([0xF00, 0xF0, 0xF]))[0], gradient_tests::WINDOWS_R4G4B4[0]);
     }
 
     #[test]

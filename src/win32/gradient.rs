@@ -517,6 +517,12 @@ pub(crate) mod tests {
     /// bottom-up DIB of `bpp` bits a pixel (32 with or without alpha, 24
     /// or 16) that starts as 0xCC bytes: the SHA-1 of each, in hex.
     fn dib_c_hashes(bpp: usize, alpha: bool) -> [String; 2] {
+        dib_c_hashes_packed(bpp, alpha, |value| value)
+    }
+
+    /// The same with each pixel's value (0xAARRGGBB, or 5-5-5 at 16 bits)
+    /// made the DIB's pixel by `pack`.
+    fn dib_c_hashes_packed(bpp: usize, alpha: bool, pack: impl Fn(u32) -> u32) -> [String; 2] {
         let format = if bpp == 16 { Format::Rgb555 } else { Format::Argb };
         let (stride, size) = (512 * bpp / 8, bpp / 8);
         let area = Region::from_rect(Rect::new(0, 0, 512, 512));
@@ -530,7 +536,7 @@ pub(crate) mod tests {
                 }
                 fill(&v, mode, bounds, &area, format, |x, y, value| {
                     let at = (511 - y) as usize * stride + x as usize * size;
-                    bits[at..at + size].copy_from_slice(&value.to_le_bytes()[..size]);
+                    bits[at..at + size].copy_from_slice(&pack(value).to_le_bytes()[..size]);
                 });
             };
             if picture == 0 {
@@ -586,5 +592,28 @@ pub(crate) mod tests {
     #[test]
     fn dithered_16_bit_rectangles_and_triangles_are_windows_bit_for_bit() {
         assert_eq!(dib_c_hashes(16, true), WINDOWS_R5G5B5);
+    }
+
+    /// sha1_graphics_a8b8g8r8[57] and [58] (masks 0xFF, 0xFF00, 0xFF0000).
+    pub(crate) const WINDOWS_A8B8G8R8: [&str; 2] = ["87f57a31253a38dbf3dc3070473328fa04b68a48", "db64cc4d830fc35ed170b53943e722b2342954d4"];
+    /// sha1_graphics_r10g10b10[57] and [58].
+    pub(crate) const WINDOWS_R10G10B10: [&str; 2] = ["8ea5d7e4bebc40a1d91b04b12e1c11a42c188095", "317521e576801acaea62c76fe16813cdfe20f4ad"];
+    /// sha1_graphics_r6g6b6[57] and [58] (masks 0x3F000, 0xFC0, 0x3F).
+    pub(crate) const WINDOWS_R6G6B6: [&str; 2] = ["aecb242c31f31a90f071b6455ea7d808d4ea22e3", "77ea86e51a94b11a8081b29696cb4115687843e3"];
+    /// sha1_graphics_r4g4b4[56] and [57] (16 bits, masks 0xF00, 0xF0, 0xF).
+    pub(crate) const WINDOWS_R4G4B4: [&str; 2] = ["7587a9c87cab1eca827807f351bb67ca184d1ac5", "b53ef0b5c674822e784903a9dbdd3b386d9f2350"];
+
+    #[test]
+    fn colours_put_into_narrower_fields_by_their_top_bits_are_windows_bit_for_bit() {
+        // Wine's put_field: each 8-bit channel's top bits, into its mask.
+        // 32-bit masks of 6 bits take the 8-bit gradient; 16-bit ones the
+        // dithered 5-5-5 one, widened to 8 bits a channel first.
+        let six = |argb: u32| (argb >> 18 & 0x3F) << 12 | (argb >> 10 & 0x3F) << 6 | (argb >> 2 & 0x3F);
+        assert_eq!(dib_c_hashes_packed(32, false, six), WINDOWS_R6G6B6);
+        let four = |rgb555: u32| {
+            let rgb = expand_555(rgb555);
+            (rgb >> 20 & 0xF) << 8 | (rgb >> 12 & 0xF) << 4 | (rgb >> 4 & 0xF)
+        };
+        assert_eq!(dib_c_hashes_packed(16, true, four), WINDOWS_R4G4B4);
     }
 }
