@@ -31,6 +31,7 @@ the templates in `_layouts/` and `_includes/`.
 - [Masks GDI takes at their word: 565 pixels written as 555, a V5 header's masks read from past its end, and the pixels a draw never touched](2026-12-10-masks-gdi-takes-at-their-word.md) (#269)
 - [A low jump to a high callback: keeping 64-bit window procedures and thread starts whole in a 32-bit subsystem](2026-12-10-a-low-jump-to-a-high-callback.md) (#280)
 - [A callback called at the low half of its address, and the mirror that hid it](2026-12-10-callbacks-at-the-low-half.md) (#271)
+- [Short of the far vertex: GradientFill's arithmetic, read back from Windows' own hashes](2026-12-10-short-of-the-far-vertex.md) (#267)
 - [The alpha byte GDI never meant to keep: raster operations on all 32 bits, and a bitmap that keeps what it was given](2026-12-09-the-alpha-byte-gdi-never-meant-to-keep.md) (#264, #265)
 - [The shape a window takes over: AlphaBlend's premultiplied arithmetic, a region's one way to be written, and SetWindowRgn](2026-12-09-the-shape-a-window-hands-over.md) (#257, #258, #259)
 - [Process 1 is every test: a script one test gave back, and another took up](2026-12-09-process-one-is-every-test.md) (#272)
