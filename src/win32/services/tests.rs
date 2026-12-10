@@ -966,7 +966,8 @@ fn a_64_bit_handler_above_4_gib_is_kept_whole() {
     let name = 0x1000;
     let bytes: Vec<u8> = "HighSvc".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
     m.write_bytes(name, &bytes).unwrap();
-    let args = crate::kernel::syscall::Args::new(vec![u64::from(name), HIGH, 0x42], true);
+    // #283: and its context, a pointer above 4 GiB too.
+    let args = crate::kernel::syscall::Args::new(vec![u64::from(name), HIGH, 0x1_0000_0042], true);
     let import = ImportName::ByName("RegisterServiceCtrlHandlerExW".into());
     let outcome = crate::win32::x64::call(&ctx, &mut m, "ADVAPI32.dll", &import, &args, 0).expect("handled");
     assert_ne!(outcome.value, 0, "error {}", error(&ctx));
@@ -975,4 +976,5 @@ fn a_64_bit_handler_above_4_gib_is_kept_whole() {
     assert_eq!(control, SERVICE_CONTROL_INTERROGATE);
     assert_eq!(crate::win32::x64::code_target(&ctx, handler.function), HIGH);
     assert_ne!(u64::from(handler.function), HIGH & 0xFFFF_FFFF, "not the low half");
+    assert_eq!(handler.context, 0x1_0000_0042, "the context whole");
 }

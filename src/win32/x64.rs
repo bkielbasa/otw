@@ -19,7 +19,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::{
     kernel::{pe::ImportName, syscall::widen},
@@ -426,6 +426,214 @@ fn returns_code(name: &str, args: &[u64]) -> bool {
     }
 }
 
+// ── Data above 4 GiB ─────────────────────────────────────────────────────
+//
+// Code a 64-bit program hands over becomes a thunk; its data cannot. A
+// pointer the program passes only to have it passed back (a thread's
+// parameter, an enumeration's lParam, a subclass's reference data, a
+// window's user data or extra bytes, a message's wParam and lParam) is
+// cut to its low half by the narrowing below, and above 4 GiB that half is
+// another address (#283). The subsystem stays 32-bit; what it needs to
+// give such a value back whole it keeps as a `u64`, and gets it here:
+//
+// - `whole`: an argument of the program's call in progress, from the
+//   call's own arguments (kept only for a call with one that does not fit);
+// - `message_params`: a message's wParam and lParam, from the call that
+//   relays it (SendMessage, CallWindowProc, DispatchMessage, ...) or from
+//   the messages in flight (posted, or sent to another thread);
+// - `give_back`: a value the subsystem returns whole (a window procedure's
+//   LRESULT, a property), through the narrow result of its function.
+//
+// A 32-bit process never has any of these, and a 64-bit one only when a
+// value does not fit: the message path checks two empty lists.
+
+/// How many messages with a wide parameter may wait in a process (the
+/// oldest is forgotten beyond: a message never retrieved).
+const IN_FLIGHT: usize = 64;
+
+/// A 64-bit program's data values that did not fit 32 bits, on their way
+/// through the subsystem.
+#[derive(Debug, Default)]
+pub struct WideData {
+    /// The whole arguments of the program's call in progress, when one of
+    /// them does not fit (else empty).
+    args: Vec<u64>,
+    /// Messages posted or sent with such a parameter, not yet delivered:
+    /// (window, message, wParam, lParam).
+    in_flight: VecDeque<(u32, u32, u64, u64)>,
+    /// A whole value the subsystem returns, with the low half its function
+    /// returns in its place.
+    result: Option<(u32, u64)>,
+}
+
+fn fits(value: u64) -> bool {
+    value <= u64::from(u32::MAX)
+}
+
+/// A pointer-sized argument of the 64-bit program's call in progress,
+/// whole: the argument whose low half is `narrow`, if one did not fit 32
+/// bits (a sign-extended value included), else `narrow`.
+pub fn whole(ctx: &ApiContext, narrow: u32) -> u64 {
+    let shared = ctx.shared.borrow();
+    shared.wide_data.args.iter().copied().find(|&value| !fits(value) && value as u32 == narrow).unwrap_or(u64::from(narrow))
+}
+
+/// Run `f` as part of a call whose arguments include `values` (a 64-bit
+/// function of OTW's that hands its arguments on to the subsystem).
+pub fn with_whole<R>(ctx: &ApiContext, values: &[u64], f: impl FnOnce() -> R) -> R {
+    if values.iter().all(|&value| fits(value)) {
+        return f();
+    }
+    let saved = std::mem::replace(&mut ctx.shared.borrow_mut().wide_data.args, values.to_vec());
+    let result = f();
+    ctx.shared.borrow_mut().wide_data.args = saved;
+    result
+}
+
+/// A value the subsystem returns whole: its low half, which the 64-bit
+/// call in progress widens back. A value that fits (or that the usual
+/// sign extension gives back) is only narrowed.
+pub fn give_back(ctx: &ApiContext, value: u64) -> u32 {
+    let low = value as u32;
+    if !fits(value) && value != widen(low) {
+        ctx.shared.borrow_mut().wide_data.result = Some((low, value));
+    }
+    low
+}
+
+/// A message's wParam and lParam as the 64-bit program gave them: the call
+/// in progress relays it (its arguments hold the message, wParam and
+/// lParam side by side), or it is in flight; WM_INITDIALOG's lParam is the
+/// dialog function's parameter. Otherwise they are the subsystem's own.
+pub fn message_params(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> (u64, u64) {
+    let narrow = (u64::from(wparam), u64::from(lparam));
+    {
+        let shared = ctx.shared.borrow();
+        let data = &shared.wide_data;
+        if data.args.is_empty() && data.in_flight.is_empty() {
+            return narrow;
+        }
+        let relayed = data.args.windows(3).find(|w| w[0] == u64::from(msg) && w[1] as u32 == wparam && w[2] as u32 == lparam);
+        if let Some(w) = relayed {
+            return (w[1], w[2]);
+        }
+    }
+    let found = {
+        let mut shared = ctx.shared.borrow_mut();
+        let in_flight = &mut shared.wide_data.in_flight;
+        let index = in_flight.iter().position(|&(h, m, w, l)| h == hwnd && m == msg && w as u32 == wparam && l as u32 == lparam);
+        index.and_then(|index| in_flight.remove(index))
+    };
+    if let Some((_, _, w, l)) = found {
+        return (w, l);
+    }
+    if msg == crate::win32::user::WM_INITDIALOG {
+        return (narrow.0, whole(ctx, lparam));
+    }
+    narrow
+}
+
+/// The functions that post or send a message (hwnd, message, wParam,
+/// lParam first), and whether they post it (it stays in flight).
+fn sends_message(name: &str) -> Option<bool> {
+    match name {
+        "PostMessageA" | "PostMessageW" | "PostThreadMessageA" | "PostThreadMessageW" | "SendNotifyMessageA"
+        | "SendNotifyMessageW" | "SendMessageCallbackA" | "SendMessageCallbackW" => Some(true),
+        "SendMessageA" | "SendMessageW" | "SendMessageTimeoutA" | "SendMessageTimeoutW" => Some(false),
+        _ => None,
+    }
+}
+
+/// The MSG a function reads a message from (its argument index).
+fn reads_msg(name: &str) -> Option<usize> {
+    match name {
+        "DispatchMessageA" | "DispatchMessageW" => Some(0),
+        "IsDialogMessageA" | "IsDialogMessageW" => Some(1),
+        _ => None,
+    }
+}
+
+/// The MSG a function retrieves a message into, and whether it removes it.
+fn retrieves_msg(name: &str, args: &[u64]) -> Option<bool> {
+    match name {
+        "GetMessageA" | "GetMessageW" => Some(true),
+        // PM_REMOVE
+        "PeekMessageA" | "PeekMessageW" => Some(args.get(4).is_some_and(|&flags| flags & 1 != 0)),
+        _ => None,
+    }
+}
+
+/// The whole arguments a call of the subsystem keeps for `whole` and
+/// `message_params`: the call's own when one does not fit 32 bits, a
+/// message's when the call delivers one from a MSG (DispatchMessage). A
+/// message posted or sent with a wide parameter is noted in flight.
+fn wide_args(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Vec<u64> {
+    if let Some(index) = reads_msg(name) {
+        let msg = args.get(index).copied().unwrap_or(0) as u32;
+        if msg != 0 {
+            let view = View::new(memory, &MSG, msg);
+            let (wparam, lparam) = (view.get(memory, 2), view.get(memory, 3));
+            if !fits(wparam) || !fits(lparam) {
+                return vec![view.get(memory, 0), view.get(memory, 1), wparam, lparam];
+            }
+        }
+        return Vec::new();
+    }
+    if args.iter().all(|&value| fits(value)) {
+        return Vec::new();
+    }
+    if sends_message(name).is_some() && args.len() >= 4 && (!fits(args[2]) || !fits(args[3])) {
+        // A thread's message has no window.
+        let hwnd = if name.starts_with("PostThread") { 0 } else { args[0] as u32 };
+        let mut shared = ctx.shared.borrow_mut();
+        let in_flight = &mut shared.wide_data.in_flight;
+        if in_flight.len() >= IN_FLIGHT {
+            in_flight.pop_front();
+        }
+        in_flight.push_back((hwnd, args[1] as u32, args[2], args[3]));
+    }
+    args.to_vec()
+}
+
+/// A MSG the subsystem filled for the program: a message that was posted
+/// with a wide parameter gets it back whole.
+fn widen_retrieved(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32, removed: bool) {
+    if msg == 0 || ctx.shared.borrow().wide_data.in_flight.is_empty() {
+        return;
+    }
+    let view = View::new(memory, &MSG, msg);
+    let (hwnd, message) = (view.get32(memory, 0), view.get32(memory, 1));
+    let (wparam, lparam) = (view.get32(memory, 2), view.get32(memory, 3));
+    let found = {
+        let mut shared = ctx.shared.borrow_mut();
+        let in_flight = &mut shared.wide_data.in_flight;
+        let index = in_flight.iter().position(|&(h, m, w, l)| h == hwnd && m == message && w as u32 == wparam && l as u32 == lparam);
+        match index {
+            Some(index) if removed => in_flight.remove(index),
+            Some(index) => in_flight.get(index).copied(),
+            None => None,
+        }
+    };
+    if let Some((_, _, wparam, lparam)) = found {
+        view.set_wide(memory, 2, wparam);
+        view.set_wide(memory, 3, lparam);
+    }
+}
+
+/// A message sent with a wide parameter that the call delivered (or gave
+/// up on) is no longer in flight.
+fn delivered(ctx: &ApiContext, name: &str, args: &[u64]) {
+    if sends_message(name) != Some(false) || args.len() < 4 || (fits(args[2]) && fits(args[3])) {
+        return;
+    }
+    let message = (args[0] as u32, args[1] as u32, args[2], args[3]);
+    let mut shared = ctx.shared.borrow_mut();
+    let in_flight = &mut shared.wide_data.in_flight;
+    if let Some(index) = in_flight.iter().position(|&entry| entry == message) {
+        in_flight.remove(index);
+    }
+}
+
 // ── Calls from 64-bit code ───────────────────────────────────────────────
 
 /// What a function is called, under its x64 name.
@@ -622,12 +830,35 @@ pub fn call(
     if trace() {
         eprintln!("[x64] {dll}!{} {:x?} -> {:x?}", name.display(), args, narrow_args);
     }
+    // Data above 4 GiB: the call's whole arguments, for the subsystem to
+    // give back (#283).
+    let wide = wide_args(ctx, memory, x64_name, args);
+    let saved = {
+        let mut shared = ctx.shared.borrow_mut();
+        let data = &mut shared.wide_data;
+        data.result = None;
+        (!wide.is_empty() || !data.args.is_empty()).then(|| std::mem::replace(&mut data.args, wide))
+    };
     let outcome: Option<ApiOutcome> = crate::win32::dispatch_with_memory(ctx, memory, dll, &name, &narrow_args, caller);
+    if let Some(saved) = saved {
+        ctx.shared.borrow_mut().wide_data.args = saved;
+    }
+    delivered(ctx, x64_name, args);
     let outcome = outcome?;
+    if outcome.value != 0 {
+        if let Some(removed) = retrieves_msg(x64_name, args) {
+            widen_retrieved(ctx, memory, args[0] as u32, removed);
+        }
+    }
+    let given = ctx.shared.borrow_mut().wide_data.result.take();
     let value = match outcome.wide {
         Some(value) => value,
         None if returns_code && code_target(ctx, outcome.value) != u64::from(outcome.value) => code_target(ctx, outcome.value),
-        None => widen(outcome.value),
+        // A value the subsystem gave back whole.
+        None => match given {
+            Some((low, whole)) if low == outcome.value => whole,
+            _ => widen(outcome.value),
+        },
     };
     if trace() {
         eprintln!("[x64]   = {value:#x}");
@@ -662,8 +893,66 @@ fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "InitOnceExecuteOnce" | "CreateThreadpoolWork" | "SubmitThreadpoolWork" | "TrySubmitThreadpoolCallback" => {
             crate::win32::modern::call64(ctx, memory, name, args)?
         }
+        "GetWindowLongPtrA" | "GetWindowLongPtrW" | "SetWindowLongPtrA" | "SetWindowLongPtrW" => {
+            window_long_ptr(ctx, memory, name, args)?
+        }
         _ => return None,
     })
+}
+
+/// GWLP_USERDATA.
+const GWLP_USERDATA: i32 = -21;
+/// A dialog's procedure in its extra bytes, in a 64-bit process (4 in a
+/// 32-bit one): DWLP_MSGRESULT 0, DWLP_DLGPROC 8, DWLP_USER 16.
+const DWLP_DLGPROC: i32 = 8;
+
+/// Get/SetWindowLongPtr of a window's pointer-sized data: GWLP_USERDATA and
+/// its extra bytes (cbWndExtra, a dialog's DWLP_* slots), 8 bytes each and
+/// kept whole (#282, #283). None for the other indices (and windows of
+/// other processes), which the 32-bit functions answer.
+fn window_long_ptr(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
+    let (hwnd, index) = (args[0] as u32, args[1] as i32);
+    if index < 0 && index != GWLP_USERDATA {
+        return None;
+    }
+    let set = name.starts_with("Set");
+    let value = args.get(2).copied().unwrap_or(0);
+    let dialog = ctx.shared.borrow().gui.window(hwnd)?.class == "#32770";
+    if index == DWLP_DLGPROC && dialog {
+        // A code address: kept as the subsystem keeps code, given back as
+        // the program set it.
+        let kept = if set { Some(code(ctx, memory, value)) } else { None };
+        if let Some(kept) = kept.filter(|_| name.ends_with('W')) {
+            crate::win32::unicode::mark_unicode(ctx, kept);
+        }
+        let mut shared = ctx.shared.borrow_mut();
+        let window = shared.gui.window_mut(hwnd)?;
+        let previous = match kept {
+            Some(kept) => std::mem::replace(&mut window.dlg_proc, kept),
+            None => window.dlg_proc,
+        };
+        drop(shared);
+        return Some(code_target(ctx, previous));
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let window = shared.gui.window_mut(hwnd)?;
+    if index == GWLP_USERDATA {
+        let previous = window.user_data;
+        if set {
+            window.user_data = value;
+        }
+        return Some(previous);
+    }
+    let at = index as usize;
+    let Some(slot) = window.extra.get_mut(at..at + 8) else {
+        shared.last_error = 1413; // ERROR_INVALID_INDEX
+        return Some(0);
+    };
+    let previous = u64::from_le_bytes(slot.try_into().unwrap_or_default());
+    if set {
+        slot.copy_from_slice(&value.to_le_bytes());
+    }
+    Some(previous)
 }
 
 fn module_base(ctx: &ApiContext, address: u32) -> u32 {
@@ -678,9 +967,10 @@ fn module_base(ctx: &ApiContext, address: u32) -> u32 {
 // ── Calls into 64-bit code ───────────────────────────────────────────────
 
 /// Call a 64-bit window procedure with a message from the subsystem (its
-/// structures are already in the process's layout).
+/// structures are already in the process's layout): its wParam and lParam
+/// whole as the program gave them, and its LRESULT given back whole (#283).
 pub fn call_proc<M: GuestMemory + ?Sized>(
-    _ctx: &ApiContext,
+    ctx: &ApiContext,
     memory: &mut M,
     proc_va: u32,
     hwnd: u32,
@@ -688,13 +978,15 @@ pub fn call_proc<M: GuestMemory + ?Sized>(
     wparam: u32,
     lparam: u32,
 ) -> Option<u32> {
-    memory.call_guest(proc_va, &[hwnd, msg, wparam, lparam])
+    let (wparam, lparam) = message_params(ctx, hwnd, msg, wparam, lparam);
+    let result = memory.call_guest_wide(proc_va, &[u64::from(hwnd), u64::from(msg), wparam, lparam])?;
+    Some(give_back(ctx, result))
 }
 
 /// Call a 64-bit hook procedure: CBT window creation passes a structure
 /// pointing to a CREATESTRUCT; window-procedure hooks pass the message.
 pub fn call_hook<M: GuestMemory + ?Sized>(
-    _ctx: &ApiContext,
+    ctx: &ApiContext,
     memory: &mut M,
     proc_va: u32,
     _kind: i32,
@@ -702,7 +994,17 @@ pub fn call_hook<M: GuestMemory + ?Sized>(
     wparam: u32,
     lparam: u32,
 ) -> Option<u32> {
-    memory.call_guest(proc_va, &[code, wparam, lparam])
+    // CallNextHookEx(hook, code, wParam, lParam) hands on the program's
+    // values whole (#283).
+    let (wparam, lparam) = {
+        let shared = ctx.shared.borrow();
+        let args = &shared.wide_data.args;
+        args.windows(3)
+            .find(|w| w[0] as u32 == code && w[1] as u32 == wparam && w[2] as u32 == lparam)
+            .map_or((u64::from(wparam), u64::from(lparam)), |w| (w[1], w[2]))
+    };
+    let result = memory.call_guest_wide(proc_va, &[u64::from(code), wparam, lparam])?;
+    Some(give_back(ctx, result))
 }
 
 #[cfg(test)]
@@ -1017,7 +1319,7 @@ mod tests {
             let (ctx, mut memory) = memory();
             assert_ne!(call(&ctx, &mut memory, "KERNEL32.dll", "CreateThread", &[0, 0, HIGH, 0x99, 0, 0]), 0);
             // The thread's start and parameter, by its parameter.
-            let start_of = |parameter: u32| ctx.shared.borrow().sync.starts.values().find(|s| s.1 == parameter).expect("a start").0;
+            let start_of = |parameter: u64| ctx.shared.borrow().sync.starts.values().find(|s| s.1 == parameter).expect("a start").0;
             let start = start_of(0x99);
             assert_eq!(reaches(&ctx, &mut memory, start.into()), HIGH);
             // The C runtime's _beginthreadex too.
@@ -1096,6 +1398,284 @@ mod tests {
             let kept = ctx.shared.borrow().gui.classes.iter().find(|c| c.name == "Narrow").map(|c| c.wndproc);
             assert_eq!(kept, Some(0x0040_1000));
             assert!(ctx.shared.borrow().code_thunks.by_target.is_empty());
+        }
+    }
+    // ── Data above 4 GiB (#282, #283) ──
+
+    mod high_data {
+        #[allow(unused_imports)]
+        use crate::platform as std;
+        #[allow(unused_imports)]
+        use crate::platform::prelude::*;
+        use super::super::*;
+        use crate::win32::nt6::testing::{wide, x64, x86, Calls, HIGH};
+        use crate::win32::GuestWindow;
+
+        /// A pointer above 4 GiB whose low half, 0x42, is a value of its own.
+        const DATA: u64 = 0x1_0000_0042;
+        /// Two more: a wParam and an lParam.
+        const WPARAM: u64 = 0x1_0000_0011;
+        const LPARAM: u64 = 0x2_0000_0022;
+        const HWND: u32 = 0x10;
+        const PROC: u32 = 0x0040_1000;
+        const WM_USER: u64 = 0x400;
+
+        fn memory() -> (ApiContext, Calls) {
+            let (ctx, sparse) = x64();
+            (ctx, Calls::new(sparse))
+        }
+
+        /// The subsystem's procedures of subclassed windows and dialogs.
+        fn with_builtin(ctx: ApiContext) -> ApiContext {
+            let procs = [(0x7000, "OTW_SubclassProc"), (0x7100, "DefDlgProcA")];
+            ApiContext {
+                builtin: alloc::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+                procs: alloc::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+                ..ctx
+            }
+        }
+
+        fn call(ctx: &ApiContext, memory: &mut Calls, dll: &str, name: &str, args: &[u64]) -> u64 {
+            let args = crate::kernel::syscall::Args::new(args.to_vec(), true);
+            let outcome = super::super::call(ctx, memory, dll, &ImportName::ByName(name.into()), &args, 0);
+            let outcome = outcome.unwrap_or_else(|| panic!("{name} not handled"));
+            outcome.wide.unwrap_or(u64::from(outcome.value))
+        }
+
+        fn window(ctx: &ApiContext, hwnd: u32, class: &str, extra: usize) {
+            ctx.shared.borrow_mut().gui.windows.push(GuestWindow {
+                hwnd,
+                class: class.into(),
+                wndproc: PROC,
+                visible: true,
+                width: 100,
+                height: 100,
+                extra: vec![0; extra],
+                ..Default::default()
+            });
+        }
+
+        /// The arguments of the last call of `proc_va` with message `msg`.
+        fn called_with(memory: &Calls, proc_va: u32, msg: u64) -> Vec<u64> {
+            memory
+                .calls
+                .iter()
+                .rev()
+                .find(|(at, args)| *at == u64::from(proc_va) && args.get(1) == Some(&msg))
+                .map(|(_, args)| args.clone())
+                .unwrap_or_else(|| panic!("{proc_va:#x} is called with {msg:#x}: {:x?}", memory.calls))
+        }
+
+        #[test]
+        fn window_extra_bytes_and_user_data_are_pointer_sized_in_a_64_bit_process() {
+            let (ctx, mut memory) = memory();
+            window(&ctx, HWND, "Extra", 16);
+            const GWLP_USERDATA: u64 = (-21i64) as u64;
+            for index in [0, 8, GWLP_USERDATA] {
+                assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrW", &[u64::from(HWND), index, DATA]), 0);
+                assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetWindowLongPtrW", &[u64::from(HWND), index]), DATA, "{index:#x}");
+                assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrA", &[u64::from(HWND), index, 7]), DATA, "the previous one");
+                call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrW", &[u64::from(HWND), index, DATA]);
+            }
+            // All 8 bytes of the slot; SetWindowLong (a LONG) still 4.
+            let extra = ctx.shared.borrow().gui.window(HWND).unwrap().extra.clone();
+            assert_eq!(&extra[8..16], &DATA.to_le_bytes());
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetWindowLongW", &[u64::from(HWND), 8]), 0x42);
+            call(&ctx, &mut memory, "USER32.dll", "SetWindowLongW", &[u64::from(HWND), 8, 0x99]);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetWindowLongPtrW", &[u64::from(HWND), 8]), 0x1_0000_0099);
+            // Past the extra bytes: nothing.
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrW", &[u64::from(HWND), 12, DATA]), 0);
+            assert_eq!(&ctx.shared.borrow().gui.window(HWND).unwrap().extra[12..16], &1u32.to_le_bytes(), "untouched");
+        }
+
+        #[test]
+        fn a_64_bit_dialog_procedure_is_dwlp_dlgproc_8_and_its_user_slot_16() {
+            let (ctx, mut memory) = memory();
+            window(&ctx, HWND, "#32770", 48);
+            ctx.shared.borrow_mut().gui.window_mut(HWND).unwrap().dlg_proc = 0x0040_2000;
+            const DWLP_MSGRESULT: u64 = 0;
+            const DWLP_DLGPROC: u64 = 8;
+            const DWLP_USER: u64 = 16;
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetWindowLongPtrW", &[u64::from(HWND), DWLP_DLGPROC]), 0x0040_2000);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrW", &[u64::from(HWND), DWLP_DLGPROC, HIGH]), 0x0040_2000);
+            let kept = ctx.shared.borrow().gui.window(HWND).unwrap().dlg_proc;
+            assert_eq!(code_target(&ctx, kept), HIGH, "the procedure, through a thunk");
+            assert!(crate::win32::unicode::is_unicode_proc(&ctx, kept), "a W procedure");
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetWindowLongPtrW", &[u64::from(HWND), DWLP_DLGPROC]), HIGH);
+            // DWLP_USER is data.
+            call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrW", &[u64::from(HWND), DWLP_USER, DATA]);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetWindowLongPtrW", &[u64::from(HWND), DWLP_USER]), DATA);
+            assert_eq!(code_target(&ctx, ctx.shared.borrow().gui.window(HWND).unwrap().dlg_proc), HIGH, "still the procedure");
+            // A LONG at 4 is no procedure in a 64-bit process.
+            call(&ctx, &mut memory, "USER32.dll", "SetWindowLongW", &[u64::from(HWND), 4, 0x0040_3000]);
+            assert_eq!(ctx.shared.borrow().gui.window(HWND).unwrap().dlg_proc, kept);
+            // DWLP_MSGRESULT: an LRESULT, read whole.
+            call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrW", &[u64::from(HWND), DWLP_MSGRESULT, DATA]);
+            assert_eq!(crate::win32::controls::msg_result(&ctx, HWND), 0x42);
+            assert_eq!(ctx.shared.borrow().wide_data.result, Some((0x42, DATA)), "given back whole");
+            crate::win32::controls::set_msg_result(&ctx, HWND, u32::MAX);
+            assert_eq!(&ctx.shared.borrow().gui.window(HWND).unwrap().extra[..8], &u64::MAX.to_le_bytes(), "-1, all 8 bytes");
+        }
+
+        #[test]
+        fn a_message_sent_with_wide_parameters_reaches_the_procedure_whole_and_its_result_comes_back_whole() {
+            let (ctx, mut memory) = memory();
+            window(&ctx, HWND, "Plain", 0);
+            memory.result = DATA;
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SendMessageW", &[u64::from(HWND), WM_USER, WPARAM, LPARAM]), DATA);
+            assert_eq!(called_with(&memory, PROC, WM_USER), [u64::from(HWND), WM_USER, WPARAM, LPARAM]);
+            // Handed on by a subclass to the procedure it replaced.
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "CallWindowProcW", &[u64::from(PROC), u64::from(HWND), WM_USER + 1, WPARAM, LPARAM]), DATA);
+            assert_eq!(called_with(&memory, PROC, WM_USER + 1), [u64::from(HWND), WM_USER + 1, WPARAM, LPARAM]);
+            assert!(ctx.shared.borrow().wide_data.in_flight.is_empty(), "delivered");
+            // A result that fits stays as it was, -1 included.
+            memory.result = u64::MAX;
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SendMessageW", &[u64::from(HWND), WM_USER, 1, 2]), u64::MAX);
+            memory.result = 5;
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SendMessageW", &[u64::from(HWND), WM_USER, 1, 2]), 5);
+            assert_eq!(called_with(&memory, PROC, WM_USER), [u64::from(HWND), WM_USER, 1, 2]);
+        }
+
+        #[test]
+        fn a_posted_message_with_wide_parameters_is_retrieved_and_dispatched_whole() {
+            let (ctx, mut memory) = memory();
+            window(&ctx, HWND, "Plain", 0);
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "PostMessageW", &[u64::from(HWND), WM_USER, WPARAM, LPARAM]), 0);
+            let msg: u32 = 0x8000;
+            // PeekMessage without PM_REMOVE sees it whole and leaves it.
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "PeekMessageW", &[u64::from(msg), 0, 0, 0, 0]), 0);
+            let view = View::new(&memory, &MSG, msg);
+            assert_eq!((view.get(&mut memory, 2), view.get(&mut memory, 3)), (WPARAM, LPARAM));
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "GetMessageW", &[u64::from(msg), 0, 0, 0]), 0);
+            assert_eq!(view.get(&mut memory, 1), WM_USER);
+            assert_eq!((view.get(&mut memory, 2), view.get(&mut memory, 3)), (WPARAM, LPARAM));
+            assert!(ctx.shared.borrow().wide_data.in_flight.is_empty(), "retrieved");
+            call(&ctx, &mut memory, "USER32.dll", "DispatchMessageW", &[u64::from(msg)]);
+            assert_eq!(called_with(&memory, PROC, WM_USER), [u64::from(HWND), WM_USER, WPARAM, LPARAM]);
+        }
+
+        #[test]
+        fn enumeration_lparams_reach_their_callbacks_whole() {
+            let (ctx, mut memory) = memory();
+            window(&ctx, HWND, "Plain", 0);
+            memory.result = 1;
+            const CALLBACK: u64 = 0x0040_5000;
+            call(&ctx, &mut memory, "USER32.dll", "EnumWindows", &[CALLBACK, DATA]);
+            assert_eq!(memory.calls.last().cloned(), Some((CALLBACK, vec![u64::from(HWND), DATA])));
+            memory.calls.clear();
+            call(&ctx, &mut memory, "USER32.dll", "EnumDisplayMonitors", &[0, 0, CALLBACK, DATA]);
+            assert_eq!(memory.calls.last().map(|(at, args)| (*at, args[3])), Some((CALLBACK, DATA)));
+            memory.calls.clear();
+            // EnumFontFamiliesExW(dc, LOGFONTW, callback, lParam, flags)
+            call(&ctx, &mut memory, "GDI32.dll", "EnumFontFamiliesExW", &[0, 0, CALLBACK, DATA, 0]);
+            assert!(!memory.calls.is_empty(), "families enumerated");
+            assert!(memory.calls.iter().all(|(at, args)| *at == CALLBACK && args[3] == DATA), "{:x?}", memory.calls);
+        }
+
+        #[test]
+        fn a_thread_parameter_above_4_gib_is_kept_whole() {
+            let (ctx, mut memory) = memory();
+            let parameter_of = |start: u32| ctx.shared.borrow().sync.starts.values().find(|s| s.0 == start).expect("a start").1;
+            assert_ne!(call(&ctx, &mut memory, "KERNEL32.dll", "CreateThread", &[0, 0, 0x0040_6000, DATA, 0, 0]), 0);
+            assert_eq!(parameter_of(0x0040_6000), DATA);
+            assert_ne!(call(&ctx, &mut memory, "ucrtbase.dll", "_beginthreadex", &[0, 0, 0x0040_7000, DATA + 1, 0, 0]), 0);
+            assert_eq!(parameter_of(0x0040_7000), DATA + 1);
+        }
+
+        #[test]
+        fn a_subclass_keeps_its_id_and_reference_data_whole_and_gets_its_messages_whole() {
+            let (ctx, mut memory) = memory();
+            // The subsystem's procedure of subclassed windows.
+            let ctx = with_builtin(ctx);
+            window(&ctx, HWND, "Plain", 0);
+            const SUBCLASS: u32 = 0x0040_8000;
+            const ID: u64 = 0x1_0000_0007;
+            assert_eq!(call(&ctx, &mut memory, "COMCTL32.dll", "SetWindowSubclass", &[u64::from(HWND), u64::from(SUBCLASS), ID, DATA]), 1);
+            call(&ctx, &mut memory, "USER32.dll", "SendMessageW", &[u64::from(HWND), WM_USER, WPARAM, LPARAM]);
+            assert_eq!(called_with(&memory, SUBCLASS, WM_USER), [u64::from(HWND), WM_USER, WPARAM, LPARAM, ID, DATA]);
+            let out: u32 = 0x9000;
+            memory.write_bytes(out, &[0xAA; 8]).unwrap();
+            assert_eq!(call(&ctx, &mut memory, "COMCTL32.dll", "GetWindowSubclass", &[u64::from(HWND), u64::from(SUBCLASS), ID, u64::from(out)]), 1);
+            assert_eq!(memory.read_u64(out), Some(DATA));
+            // Its id is the whole one: the low half is another subclass.
+            assert_eq!(call(&ctx, &mut memory, "COMCTL32.dll", "RemoveWindowSubclass", &[u64::from(HWND), u64::from(SUBCLASS), 7]), 0);
+            assert_eq!(call(&ctx, &mut memory, "COMCTL32.dll", "RemoveWindowSubclass", &[u64::from(HWND), u64::from(SUBCLASS), ID]), 1);
+        }
+
+        #[test]
+        fn window_properties_are_given_back_whole() {
+            let (ctx, mut memory) = memory();
+            window(&ctx, HWND, "Plain", 0);
+            let key: u32 = 0x2_0000;
+            memory.write_bytes(key, &wide("Mine")).unwrap();
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "SetPropW", &[u64::from(HWND), u64::from(key), DATA]), 1);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetPropW", &[u64::from(HWND), u64::from(key)]), DATA);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "RemovePropW", &[u64::from(HWND), u64::from(key)]), DATA);
+            assert_eq!(call(&ctx, &mut memory, "USER32.dll", "GetPropW", &[u64::from(HWND), u64::from(key)]), 0);
+            assert!(ctx.shared.borrow().gui.window(HWND).unwrap().wide_props.is_empty());
+        }
+
+        #[test]
+        fn create_window_and_dialog_parameters_reach_wm_create_and_wm_initdialog_whole() {
+            let (ctx, mut memory) = memory();
+            let ctx = with_builtin(ctx);
+            let class: u32 = 0x5000;
+            memory.write_bytes(0x2_0000, &wide("Created")).unwrap();
+            write_struct(&mut memory, &WNDCLASSEX, class, &[0x3]);
+            let view = View::new(&memory, &WNDCLASSEX, class);
+            view.set_wide(&mut memory, 2, u64::from(PROC));
+            view.set_wide(&mut memory, 10, 0x2_0000);
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "RegisterClassExW", &[u64::from(class)]), 0);
+            // WM_NCCREATE: go on.
+            memory.result = 1;
+            let hwnd = call(&ctx, &mut memory, "USER32.dll", "CreateWindowExW", &[0, 0x2_0000, 0, 0, 0, 0, 50, 50, 0, 0, 0, DATA]);
+            assert_ne!(hwnd, 0);
+            const WM_CREATE: u64 = 1;
+            let cs = called_with(&memory, PROC, WM_CREATE)[3] as u32;
+            assert_eq!(View::new(&memory, &CREATESTRUCT, cs).get(&mut memory, 0), DATA, "lpCreateParams");
+            // CreateDialogIndirectParamW(instance, template, owner, procedure, parameter):
+            // a template of no items.
+            let template: u32 = 0x6000;
+            memory.write_bytes(template, &[0u8; 32]).unwrap();
+            const DIALOG: u32 = 0x0040_9000;
+            memory.calls.clear();
+            call(&ctx, &mut memory, "USER32.dll", "CreateDialogIndirectParamW", &[0, u64::from(template), 0, u64::from(DIALOG), DATA]);
+            const WM_INITDIALOG: u64 = 0x110;
+            assert_eq!(called_with(&memory, DIALOG, WM_INITDIALOG)[3], DATA);
+        }
+
+        #[test]
+        fn a_hook_handed_on_gets_the_parameters_whole() {
+            let (ctx, mut memory) = memory();
+            const WH_CALLWNDPROC: u64 = 4;
+            let lower = call(&ctx, &mut memory, "USER32.dll", "SetWindowsHookExW", &[WH_CALLWNDPROC, 0x0040_A000, 0, 0]);
+            let upper = call(&ctx, &mut memory, "USER32.dll", "SetWindowsHookExW", &[WH_CALLWNDPROC, 0x0040_B000, 0, 0]);
+            assert!(lower != 0 && upper != 0);
+            call(&ctx, &mut memory, "USER32.dll", "CallNextHookEx", &[upper, 0, WPARAM, LPARAM]);
+            assert_eq!(memory.calls.last().cloned(), Some((0x0040_A000, vec![0, WPARAM, LPARAM])));
+        }
+
+        #[test]
+        fn a_32_bit_program_keeps_its_values_as_they_are() {
+            let (ctx, sparse) = x86();
+            let mut memory = Calls::new(sparse);
+            window(&ctx, HWND, "Plain", 8);
+            memory.result = 1;
+            let call32 = |memory: &mut Calls, name: &str, args: &[u32]| {
+                let import = ImportName::ByName(name.into());
+                let args = crate::kernel::syscall::Args::narrow(args);
+                crate::kernel::syscall::SystemCalls::call(&ctx, memory, "USER32.dll", &import, &args, 0).map(|o| o.value)
+            };
+            call32(&mut memory, "EnumWindows", &[0x0040_5000, 0xFFFF_FFF0]);
+            assert_eq!(memory.calls.last().cloned(), Some((0x0040_5000, vec![u64::from(HWND), 0xFFFF_FFF0])));
+            call32(&mut memory, "SendMessageA", &[HWND, 0x400, 0xFFFF_FFFF, 0x42]);
+            assert_eq!(memory.calls.last().cloned(), Some((u64::from(PROC), vec![u64::from(HWND), 0x400, 0xFFFF_FFFF, 0x42])));
+            call32(&mut memory, "SetWindowLongA", &[HWND, 4, 0x1234_5678]);
+            assert_eq!(call32(&mut memory, "GetWindowLongA", &[HWND, 4]), Some(0x1234_5678));
+            assert_eq!(&ctx.shared.borrow().gui.window(HWND).unwrap().extra[4..8], &0x1234_5678u32.to_le_bytes());
+            let shared = ctx.shared.borrow();
+            let data = &shared.wide_data;
+            assert!(data.args.is_empty() && data.in_flight.is_empty() && data.result.is_none());
         }
     }
 }

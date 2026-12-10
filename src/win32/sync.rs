@@ -128,8 +128,9 @@ pub struct SyncState {
     wakes: HashMap<u32, Wakes>,
     /// Thread-local storage of threads other than the first, by (thread, slot).
     tls: HashMap<(u32, u32), u32>,
-    /// Start routines of new threads, by start token.
-    pub(crate) starts: HashMap<u32, (u32, u32)>,
+    /// Start routines of new threads and their parameters (pointer-sized:
+    /// a 64-bit program's whole, #283), by start token.
+    pub(crate) starts: HashMap<u32, (u32, u64)>,
     next_start: u32,
     /// Modules that asked for no thread notifications.
     pub quiet_modules: HashSet<u32>,
@@ -2384,11 +2385,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "CreateThread" => {
             // (security, stack size, start, parameter, flags, &thread id)
+            let parameter = crate::win32::x64::whole(ctx, args[3]);
             let token = {
                 let mut shared = ctx.shared.borrow_mut();
                 shared.sync.next_start += 1;
                 let token = shared.sync.next_start;
-                shared.sync.starts.insert(token, (args[2], args[3]));
+                shared.sync.starts.insert(token, (args[2], parameter));
                 token
             };
             let start = ctx.builtin_proc("OTW_ThreadStart");
@@ -2405,7 +2407,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 let _ = memory.write_u32(args[5], id);
             }
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
-                eprintln!("[thread] {id} created: start {:#x}({:#x})", args[2], args[3]);
+                eprintln!("[thread] {id} created: start {:#x}({parameter:#x})", args[2]);
             }
             ok(handle)
         }
@@ -2451,7 +2453,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     full.arm64_pc = thunk as u64;
                     full.arm64_x[0] = 0; // not the initial thread
                     full.arm64_x[1] = start as u64;
-                    full.arm64_x[2] = parameter as u64;
+                    full.arm64_x[2] = parameter;
                     full.arm64_x[29] = 0;
                     memory.request_resume_full(full);
                 } else if memory.ptr_size() == 8 {
@@ -2461,11 +2463,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     full.gpr[5] = 0; // rbp
                     full.gpr[1] = 0; // rcx: not the initial thread
                     full.gpr[2] = start as u64; // rdx
-                    full.gpr[8] = parameter as u64; // r8
+                    full.gpr[8] = parameter; // r8
                     memory.request_resume_full(full);
                 } else {
                     // __fastcall: ECX, EDX, the parameter on the stack.
-                    let _ = memory.write_u32(registers.esp + 4, parameter);
+                    let _ = memory.write_u32(registers.esp + 4, parameter as u32);
                     memory.request_resume(crate::win32::Resume {
                         esp: registers.esp,
                         ebp: 0,
@@ -2476,6 +2478,24 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 return ok(0);
             }
             // The parameter: on the stack (stdcall), in X0 (ARM64), or in RCX (x64).
+            if parameter > u64::from(u32::MAX) {
+                // A 64-bit program's parameter that does not fit the
+                // 32-bit registers of a resume: all registers.
+                let mut full = memory.full_registers()?;
+                if memory.is_arm64() {
+                    full.arm64_pc = u64::from(start);
+                    full.arm64_x[0] = parameter;
+                    full.arm64_x[29] = 0;
+                } else {
+                    full.rip = u64::from(start);
+                    full.gpr[4] = u64::from(registers.esp);
+                    full.gpr[5] = 0;
+                    full.gpr[1] = parameter;
+                }
+                memory.request_resume_full(full);
+                return ok(0);
+            }
+            let parameter = parameter as u32;
             let regs = if memory.is_arm64() {
                 Some([parameter, 0, 0, 0, 0, 0])
             } else if memory.ptr_size() == 8 {

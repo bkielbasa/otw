@@ -1095,7 +1095,7 @@ fn native<M: GuestMemory + ?Sized>(
         }
         "SetWindowLongW" => {
             // GWL_WNDPROC (and DWL_DLGPROC on dialogs) set a Unicode procedure.
-            if args[1] as i32 == -4 || args[1] == 4 {
+            if args[1] as i32 == -4 || (args[1] == 4 && !ctx.shared.borrow().x64) {
                 mark_unicode(ctx, args[2]);
             }
             call_a(ctx, memory, dll, "SetWindowLongA", args, caller)

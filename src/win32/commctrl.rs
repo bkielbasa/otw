@@ -155,8 +155,9 @@ fn grey(colour: Rgb) -> Rgb {
 #[derive(Clone, Debug, Default)]
 pub struct Subclasses {
     original: u32,
-    /// (procedure, id, reference data), the most recent last.
-    chain: Vec<(u32, u32, u32)>,
+    /// (procedure, id, reference data), the most recent last; the id and
+    /// the data are pointer-sized (a 64-bit program's whole, #283).
+    chain: Vec<(u32, u64, u64)>,
     /// Chain positions of the calls in progress, innermost last.
     active: Vec<usize>,
 }
@@ -185,12 +186,16 @@ fn call_level<M: GuestMemory + ?Sized>(
     }
     // Subclass procedures of Unicode windows receive Unicode messages.
     let wide = unicode::is_unicode_proc(ctx, original);
+    let call = |memory: &mut M, wparam: u32, lparam: u32| {
+        // A 64-bit program's wParam and lParam whole (#283).
+        let (wparam, lparam) = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam);
+        let result = memory.call_guest_wide(proc_va, &[u64::from(hwnd), u64::from(msg), wparam, lparam, id, data]).unwrap_or(0);
+        crate::win32::x64::give_back(ctx, result)
+    };
     let result = if wide {
-        unicode::convert_message(ctx, memory, true, hwnd, msg, wparam, lparam, |memory, wparam, lparam| {
-            memory.call_guest(proc_va, &[hwnd, msg, wparam, lparam, id, data]).unwrap_or(0)
-        })
+        unicode::convert_message(ctx, memory, true, hwnd, msg, wparam, lparam, call)
     } else {
-        memory.call_guest(proc_va, &[hwnd, msg, wparam, lparam, id, data]).unwrap_or(0)
+        call(memory, wparam, lparam)
     };
     if let Some(subclasses) = ctx.shared.borrow_mut().gui.subclasses.get_mut(&hwnd) {
         subclasses.active.pop();
@@ -227,7 +232,7 @@ fn def_subclass_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
     }
 }
 
-fn set_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u32, data: u32) -> u32 {
+fn set_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64, data: u64) -> u32 {
     let thunk = ctx.builtin_proc("OTW_SubclassProc");
     let mut shared = ctx.shared.borrow_mut();
     let Some(current) = shared.gui.window(hwnd).map(|w| w.wndproc) else {
@@ -244,7 +249,7 @@ fn set_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u32, data: u32) -
     1
 }
 
-fn remove_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u32) -> u32 {
+fn remove_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
     let Some(subclasses) = shared.gui.subclasses.get_mut(&hwnd) else {
         return 0;
@@ -1239,18 +1244,24 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "OTW_SubclassProc" => ok(subclass_proc(ctx, memory, args[0], args[1], args[2], args[3])),
         "OTW_ToolbarProc" => ok(toolbar_proc(ctx, memory, args[0], args[1], args[2], args[3])),
         "OTW_StatusProc" => ok(status_proc(ctx, memory, args[0], args[1], args[2], args[3])),
-        "SetWindowSubclass" => ok(set_subclass(ctx, args[0], args[1], args[2], args[3])),
-        "RemoveWindowSubclass" => ok(remove_subclass(ctx, args[0], args[1], args[2])),
+        // (hwnd, procedure, id, reference data): the id and the data
+        // pointer-sized.
+        "SetWindowSubclass" => {
+            let (id, data) = (crate::win32::x64::whole(ctx, args[2]), crate::win32::x64::whole(ctx, args[3]));
+            ok(set_subclass(ctx, args[0], args[1], id, data))
+        }
+        "RemoveWindowSubclass" => ok(remove_subclass(ctx, args[0], args[1], crate::win32::x64::whole(ctx, args[2]))),
         "GetWindowSubclass" => {
+            let id = crate::win32::x64::whole(ctx, args[2]);
             let data = ctx
                 .shared
                 .borrow()
                 .gui
                 .subclasses
                 .get(&args[0])
-                .and_then(|s| s.chain.iter().find(|(p, i, _)| *p == args[1] && *i == args[2]).map(|e| e.2));
+                .and_then(|s| s.chain.iter().find(|(p, i, _)| *p == args[1] && *i == id).map(|e| e.2));
             if args[3] != 0 {
-                let _ = memory.write_u32(args[3], data.unwrap_or(0));
+                let _ = memory.write_ptr(args[3], data.unwrap_or(0));
             }
             ok(u32::from(data.is_some()))
         }

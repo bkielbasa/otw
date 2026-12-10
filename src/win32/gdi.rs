@@ -2017,8 +2017,10 @@ pub fn enum_font_families<M: GuestMemory + ?Sized>(
         };
         let _ = memory.write_bytes(buffer, &elf);
         let _ = memory.write_bytes(buffer + tm_offset, &tm);
-        match memory.call_guest(callback, &[buffer, buffer + tm_offset, kind, lparam]) {
+        let lparam = crate::win32::x64::whole(ctx, lparam);
+        match memory.call_guest_wide(callback, &[u64::from(buffer), u64::from(buffer + tm_offset), u64::from(kind), lparam]) {
             Some(value) => {
+                let value = value as u32;
                 result = value;
                 if value == 0 {
                     break;

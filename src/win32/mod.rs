@@ -498,7 +498,8 @@ pub struct GuestWindow {
     /// Menu bar for top-level windows.
     pub menu: u32,
     pub instance: u32,
-    pub user_data: u32,
+    /// GWLP_USERDATA: pointer-sized (#283).
+    pub user_data: u64,
     /// `cbWndExtra` bytes reachable through Get/SetWindowLongA.
     pub extra: Vec<u8>,
     pub disabled: bool,
@@ -513,6 +514,9 @@ pub struct GuestWindow {
     /// its own title bar (Firefox) makes its client area cover the caption.
     pub nc_override: Option<(i32, i32, i32, i32)>,
     pub props: Vec<(String, u32)>,
+    /// The whole values of the properties a 64-bit program set that do not
+    /// fit 32 bits (#283).
+    pub wide_props: Vec<(String, u64)>,
     /// Horizontal and vertical scroll bar state: (min, max, pos, page).
     pub scroll: [(i32, i32, i32, u32); 2],
     pub font: u32,
@@ -1246,6 +1250,9 @@ pub struct SharedState {
     /// Low jumps to a 64-bit program's code above 4 GiB, which the 32-bit
     /// subsystem keeps and calls in their place (`x64::code`, #280).
     pub code_thunks: x64::Thunks,
+    /// The upper halves of a 64-bit program's data values on their way
+    /// through the subsystem (`x64::whole`, #283).
+    pub wide_data: x64::WideData,
     pub waits: std::collections::HashSet<u32>,
     /// Waits UnregisterWaitEx(INVALID_HANDLE_VALUE) has stopped and still
     /// waits for the thread of (a call made again after the caller came
@@ -1346,6 +1353,7 @@ impl Default for SharedState {
             stubbed: Default::default(),
             wait_stub: None,
             code_thunks: Default::default(),
+            wide_data: Default::default(),
             waits: Default::default(),
             waits_stopping: Default::default(),
             ipc: ipc::State::default(),

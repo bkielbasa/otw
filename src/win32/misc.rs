@@ -280,7 +280,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let bytes: Vec<u8> = [0, 0, width, height].iter().flat_map(|v| (*v as u32).to_le_bytes()).collect();
             let _ = memory.write_bytes(rect, &bytes);
             if args[2] != 0 {
-                memory.call_guest(args[2], &[0x0001_0001, args[0], rect, args[3]]);
+                let data = crate::win32::x64::whole(ctx, args[3]);
+                memory.call_guest_wide(args[2], &[0x0001_0001, u64::from(args[0]), u64::from(rect), data]);
             }
             ctx.shared.borrow_mut().heap.free(rect);
             1

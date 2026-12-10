@@ -3206,22 +3206,37 @@ pub fn control_proc<M: GuestMemory + ?Sized>(
 
 const DWL_MSGRESULT: usize = 0;
 
+/// DWLP_MSGRESULT is an LRESULT: 8 bytes in a 64-bit process (#282).
+fn msg_result_size(ctx: &ApiContext) -> usize {
+    if ctx.shared.borrow().x64 { 8 } else { 4 }
+}
+
 pub fn set_msg_result(ctx: &ApiContext, hwnd: u32, value: u32) {
+    let size = msg_result_size(ctx);
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-        if w.extra.len() >= 4 {
-            w.extra[DWL_MSGRESULT..DWL_MSGRESULT + 4].copy_from_slice(&value.to_le_bytes());
+        if w.extra.len() >= size {
+            let value = crate::kernel::syscall::widen(value).to_le_bytes();
+            w.extra[DWL_MSGRESULT..DWL_MSGRESULT + size].copy_from_slice(&value[..size]);
         }
     }
 }
 
 pub fn msg_result(ctx: &ApiContext, hwnd: u32) -> u32 {
-    ctx.shared
+    let size = msg_result_size(ctx);
+    let value = ctx
+        .shared
         .borrow()
         .gui
         .window(hwnd)
-        .filter(|w| w.extra.len() >= 4)
-        .map(|w| u32::from_le_bytes([w.extra[0], w.extra[1], w.extra[2], w.extra[3]]))
-        .unwrap_or(0)
+        .filter(|w| w.extra.len() >= size)
+        .map(|w| {
+            let mut bytes = [0u8; 8];
+            bytes[..size].copy_from_slice(&w.extra[DWL_MSGRESULT..DWL_MSGRESULT + size]);
+            u64::from_le_bytes(bytes)
+        })
+        .unwrap_or(0);
+    // A 64-bit program's result whole.
+    crate::win32::x64::give_back(ctx, value)
 }
 
 fn tab_controls(ctx: &ApiContext, dialog: u32) -> Vec<u32> {
@@ -3705,13 +3720,20 @@ pub fn create_dialog_from<M: GuestMemory + ?Sized>(
     }
     {
         let mut shared = ctx.shared.borrow_mut();
+        let x64 = shared.x64;
         if let Some(w) = shared.gui.window_mut(hwnd) {
             w.dlg_proc = dlg_proc;
             w.dlg_lparam = param;
-            if w.extra.len() < 12 {
-                w.extra.resize(12, 0);
+            // DLGWINDOWEXTRA: DWLP_MSGRESULT, DWLP_DLGPROC and DWLP_USER, a
+            // pointer apart (a 64-bit process's DWLP_DLGPROC is read from
+            // `dlg_proc`, `x64::window_long_ptr`).
+            let size = if x64 { 48 } else { 12 };
+            if w.extra.len() < size {
+                w.extra.resize(size, 0);
             }
-            w.extra[4..8].copy_from_slice(&dlg_proc.to_le_bytes());
+            if !x64 {
+                w.extra[4..8].copy_from_slice(&dlg_proc.to_le_bytes());
+            }
             w.font = font;
         }
     }

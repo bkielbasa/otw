@@ -3202,7 +3202,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // _beginthreadex(security, stack, start, argument, flags, &id)
             // A start above 4 GiB runs through a thunk (#280).
             let start = crate::win32::x64::code(ctx, memory, arg(2));
-            let handle = win32(ctx, memory, "KERNEL32.dll", "CreateThread", &[p(0), p(1), start, p(3), p(4), p(5)]);
+            // Its argument whole (#283).
+            let handle = crate::win32::x64::with_whole(ctx, &[arg(3)], || {
+                win32(ctx, memory, "KERNEL32.dll", "CreateThread", &[p(0), p(1), start, p(3), p(4), p(5)])
+            });
             ok(handle as u64)
         }
         "_endthreadex" => {

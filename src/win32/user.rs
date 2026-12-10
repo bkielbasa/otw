@@ -2166,6 +2166,8 @@ pub fn create_window<M: GuestMemory + ?Sized>(
     for (index, value) in fields.iter().enumerate() {
         cs_view.set(memory, index, *value);
     }
+    // lpCreateParams: a 64-bit program's pointer whole (#283).
+    cs_view.set_wide(memory, 0, crate::win32::x64::whole(ctx, params.param));
 
     // WH_CBT HCBT_CREATEWND lets MFC subclass the window before WM_NCCREATE.
     let cbt = cs + crate::win32::x64::CREATESTRUCT.size(memory.ptr_size() == 8);
@@ -6045,8 +6047,10 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                     ),
                 }
             };
+            // A 64-bit program's lParam whole (#283).
+            let lparam = crate::win32::x64::whole(ctx, lparam);
             for hwnd in list {
-                if memory.call_guest(proc_va, &[hwnd, lparam]).unwrap_or(0) == 0 {
+                if memory.call_guest_wide(proc_va, &[u64::from(hwnd), lparam]).unwrap_or(0) as u32 == 0 {
                     break;
                 }
             }
@@ -6092,7 +6096,7 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                         | if window.minimized { WS_MINIMIZE } else { 0 }
                 }
                 -20 => window.ex_style,
-                -21 => window.user_data,
+                -21 => window.user_data as u32,
                 i if i >= 0 => {
                     let i = i as usize;
                     if i + 4 <= window.extra.len() {
@@ -6113,6 +6117,7 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
             let index = a(1);
             let value = args[2];
             let mut shared = ctx.shared.borrow_mut();
+            let x64 = shared.x64;
             let Some(window) = shared.gui.window_mut(args[0]) else {
                 return ok(0);
             };
@@ -6138,7 +6143,7 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                     window.nc_dirty = true;
                     std::mem::replace(&mut window.ex_style, value)
                 }
-                -21 => std::mem::replace(&mut window.user_data, value),
+                -21 => std::mem::replace(&mut window.user_data, u64::from(value)) as u32,
                 i if i >= 0 => {
                     let i = i as usize;
                     if i + 4 <= window.extra.len() {
@@ -6149,7 +6154,9 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                             window.extra[i + 3],
                         ]);
                         window.extra[i..i + 4].copy_from_slice(&value.to_le_bytes());
-                        if i == 4 && window.class == "#32770" {
+                        // DWL_DLGPROC: 4 in a 32-bit process (a 64-bit
+                        // one's DWLP_DLGPROC is 8, `x64::set_window_long_ptr`).
+                        if i == 4 && window.class == "#32770" && !x64 {
                             window.dlg_proc = value;
                         }
                         previous
@@ -6173,10 +6180,17 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                 .find(|(k, _)| *k == key)
                 .map(|(_, v)| *v)
                 .unwrap_or(0);
+            // A 64-bit program's value that does not fit 32 bits, whole.
+            let whole = window.wide_props.iter().find(|(k, v)| *k == key && *v as u32 == value).map(|(_, v)| *v);
             if name == "RemovePropA" {
                 window.props.retain(|(k, _)| *k != key);
+                window.wide_props.retain(|(k, _)| *k != key);
             }
-            ok(value)
+            drop(shared);
+            ok(match whole {
+                Some(whole) => crate::win32::x64::give_back(ctx, whole),
+                None => value,
+            })
         }
         "SetPropA" => {
             let key = prop_key(ctx, memory, args[1]);
@@ -6185,6 +6199,16 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                 return ok(0);
             };
             window.props.retain(|(k, _)| *k != key);
+            window.wide_props.retain(|(k, _)| *k != key);
+            drop(shared);
+            let whole = crate::win32::x64::whole(ctx, args[2]);
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            if whole != u64::from(args[2]) {
+                window.wide_props.push((key.clone(), whole));
+            }
             window.props.push((key, args[2]));
             ok(1)
         }
@@ -7228,9 +7252,10 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
             let (hdc, output_proc, data, length, x, y) =
                 (args[0], args[2], args[3], a(4), a(5), a(6));
             if output_proc != 0 {
+                let data = crate::win32::x64::whole(ctx, data);
                 let result = memory
-                    .call_guest(output_proc, &[hdc, data, length.max(0) as u32])
-                    .unwrap_or(0);
+                    .call_guest_wide(output_proc, &[u64::from(hdc), data, u64::from(length.max(0) as u32)])
+                    .unwrap_or(0) as u32;
                 return ok(result);
             }
             let text = if length <= 0 {

@@ -666,6 +666,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let module = if args[0] == 0 { ctx.image_base } else { args[0] };
             let names = resource_names(ctx, memory, module, args[1], wide);
             let mut temps = Vec::new();
+            // A 64-bit program's type name and lParam whole (#283).
+            let (kind, lparam) = (crate::win32::x64::whole(ctx, args[1]), crate::win32::x64::whole(ctx, args[3]));
             for entry in names {
                 let name_arg = match entry {
                     Ok(id) => id,
@@ -681,7 +683,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                         va
                     }
                 };
-                let more = memory.call_guest(args[2], &[module, args[1], name_arg, args[3]]).unwrap_or(0);
+                let more = memory.call_guest_wide(args[2], &[u64::from(module), kind, u64::from(name_arg), lparam]).unwrap_or(0) as u32;
                 if more == 0 {
                     break;
                 }
