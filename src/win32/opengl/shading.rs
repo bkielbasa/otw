@@ -634,7 +634,7 @@ impl FragmentProgram {
                 *input = core::array::from_fn(|c| input_value(*source, &neighbour, *height, c));
             }
             invocation.record_derivatives();
-            let _ = dxbc::execute(&fs.shader, invocation, &bound);
+            let _ = dxbc::execute_helper(&fs.shader, invocation, &bound);
             *slot = invocation.take_recorded();
         }
         let [x, y] = recorded;

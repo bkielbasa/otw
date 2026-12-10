@@ -441,6 +441,11 @@ struct Binds<'a> {
     /// The UAVs (u#), their resources taken out of `resources` while the
     /// shaders write them (see `Uavs`).
     uavs: &'a core::cell::RefCell<Uavs>,
+    /// The bound constant buffers' bytes from their first constant on,
+    /// and the shader resource views with their resources, looked up
+    /// once per draw (a pixel shader reads them for every pixel).
+    constants: [Option<&'a [u8]>; 14],
+    views: Vec<Option<(&'a View, &'a Resource)>>,
 }
 
 /// UAVs by slot: the view and its resource.
@@ -555,12 +560,17 @@ pub fn mip_levels(sampler: &Sampler, lod: f32, mips: u32) -> (u32, u32, f32, boo
 
 impl<'a> Binds<'a> {
     fn new(resources: &'a HashMap<u32, Resource>, stage: &'a Stage, uavs: &'a core::cell::RefCell<Uavs>) -> Self {
-        Binds { resources, stage, decoded: core::cell::RefCell::new(HashMap::new()), uavs }
+        let constants = stage.constants.map(|cb| {
+            let cb = cb?;
+            let buffer = resources.get(&cb.resource).and_then(Resource::buffer)?;
+            Some(buffer.get((cb.first as usize).saturating_mul(16)..).unwrap_or(&[]))
+        });
+        let views = stage.resources.iter().map(|v| v.as_ref().and_then(|v| Some((v, resources.get(&v.resource)?)))).collect();
+        Binds { resources, stage, decoded: core::cell::RefCell::new(HashMap::new()), uavs, constants, views }
     }
 
     fn view(&self, slot: u32) -> Option<(&View, &Resource)> {
-        let view = self.stage.resources.get(slot as usize)?.as_ref()?;
-        Some((view, self.resources.get(&view.resource)?))
+        *self.views.get(slot as usize)?
     }
 
     /// A block-compressed subresource as RGBA texels (decoded once per draw).
@@ -645,9 +655,11 @@ impl<'a> Binds<'a> {
 
 impl Bindings for Binds<'_> {
     fn constant(&self, slot: u32, index: u32) -> [u32; 4] {
-        let Some(Some(cb)) = self.stage.constants.get(slot as usize) else { return [0; 4] };
-        let Some(buffer) = self.resources.get(&cb.resource).and_then(Resource::buffer) else { return [0; 4] };
-        let at = (cb.first as usize + index as usize) * 16;
+        let Some(Some(buffer)) = self.constants.get(slot as usize) else { return [0; 4] };
+        let at = index as usize * 16;
+        if let Some(bytes) = buffer.get(at..at + 16) {
+            return core::array::from_fn(|i| u32::from_le_bytes([bytes[4 * i], bytes[4 * i + 1], bytes[4 * i + 2], bytes[4 * i + 3]]));
+        }
         let mut out = [0u32; 4];
         for (i, slot) in out.iter_mut().enumerate() {
             if let Some(bytes) = buffer.get(at + i * 4..at + i * 4 + 4) {
@@ -1723,6 +1735,10 @@ fn shade_band(
         passed
     };
 
+    // The pixel shader's colour outputs (SV_Target): register and index.
+    let colour_outputs: Vec<(usize, usize)> = ps
+        .map(|ps| ps.outputs.iter().filter(|o| o.system_value == 64 || is(&o.name, "SV_Target")).map(|o| (o.register as usize, o.semantic_index as usize)).collect())
+        .unwrap_or_default();
     let mut shade = |f: &raster::Fragment, primitive: u32, plane: Option<&Plane>, targets: &mut [Rows], depth: &mut Option<Rows>| {
         if error.borrow().is_some() {
             return;
@@ -1740,7 +1756,7 @@ fn shade_band(
                     plane.values_at(x, y, &setup.flat, &setup.linear, f.values, &mut neighbour);
                     fill_ps_inputs(invocation, links, &neighbour, x, y, f.z, f.inv_w, f.front, primitive);
                     invocation.record_derivatives();
-                    let _ = dxbc::execute(ps, invocation, &ps_binds);
+                    let _ = dxbc::execute_helper(ps, invocation, &ps_binds);
                     *slot = invocation.take_recorded();
                 }
                 let [x, y] = recorded;
@@ -1767,16 +1783,11 @@ fn shade_band(
         // target 0's blend, not a colour for target 1.
         let dual = pipeline.blend.targets[0].dual_source();
         let src1 = if dual { second_source(ps, &invocation.outputs) } else { [0.0; 4] };
-        for output in &ps.outputs {
-            let is_target = output.system_value == 64 || is(&output.name, "SV_Target");
-            if !is_target {
-                continue;
-            }
-            let index = output.semantic_index as usize;
+        for &(register, index) in &colour_outputs {
             if dual && index != 0 {
                 continue;
             }
-            let Some(value) = invocation.outputs.get(output.register as usize).copied() else { continue };
+            let Some(value) = invocation.outputs.get(register).copied() else { continue };
             let Some(target) = targets.iter_mut().find(|t| t.index == index) else { continue };
             let format = target.format;
             let blend = if pipeline.blend.independent { pipeline.blend.targets[index] } else { pipeline.blend.targets[0] };
@@ -2214,3 +2225,5 @@ pub fn picture_argb(texture: &Texture) -> Vec<u32> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod webrender;

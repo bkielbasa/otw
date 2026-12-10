@@ -1,0 +1,229 @@
+//! WebRender's pixel shaders, as Firefox's ANGLE hands them to D3DCompile,
+//! drawn over a whole target (#260): their output pinned bit for bit, and
+//! a benchmark of the pixel stage (`cargo test --profile profiling
+//! webrender_bench -- --ignored --nocapture`).
+
+use super::*;
+
+const IMAGE_PS: &str = include_str!("testdata/webrender_image_ps.hlsl");
+const SHADOW_PS: &str = include_str!("testdata/webrender_shadow_ps.hlsl");
+
+/// A vertex shader for any of them: each TEXCOORDn is flat[n] plus
+/// slope[n] times the vertex's local position (xyxy); TEXCOORD2 is the
+/// flags, as integers.
+const VS: &str = r#"
+cbuffer Params : register(b0)
+{
+    float4 flat[14];
+    float4 slope[14];
+    int4 flags;
+};
+struct VS_OUTPUT
+{
+    float4 pos : SV_Position;
+    float4 t0 : TEXCOORD0;
+    float4 t1 : TEXCOORD1;
+    nointerpolation int4 t2 : TEXCOORD2;
+    float4 t3 : TEXCOORD3;
+    float4 t4 : TEXCOORD4;
+    float4 t5 : TEXCOORD5;
+    float4 t6 : TEXCOORD6;
+    float4 t7 : TEXCOORD7;
+    float4 t8 : TEXCOORD8;
+    float4 t9 : TEXCOORD9;
+    float4 t10 : TEXCOORD10;
+    float4 t11 : TEXCOORD11;
+    float4 t12 : TEXCOORD12;
+    float4 t13 : TEXCOORD13;
+};
+VS_OUTPUT main(float4 p : POSITION)
+{
+    VS_OUTPUT o;
+    float4 l = float4(p.z, p.w, p.z, p.w);
+    o.pos = float4(p.x, p.y, 0.5, 1.0);
+    o.t0 = flat[0] + slope[0] * l;
+    o.t1 = flat[1] + slope[1] * l;
+    o.t2 = flags;
+    o.t3 = flat[3] + slope[3] * l;
+    o.t4 = flat[4] + slope[4] * l;
+    o.t5 = flat[5] + slope[5] * l;
+    o.t6 = flat[6] + slope[6] * l;
+    o.t7 = flat[7] + slope[7] * l;
+    o.t8 = flat[8] + slope[8] * l;
+    o.t9 = flat[9] + slope[9] * l;
+    o.t10 = flat[10] + slope[10] * l;
+    o.t11 = flat[11] + slope[11] * l;
+    o.t12 = flat[12] + slope[12] * l;
+    o.t13 = flat[13] + slope[13] * l;
+    return o;
+}
+"#;
+
+fn compile(source: &str, target: &str) -> Arc<Shader> {
+    let defines = [("ANGLE_ENABLE_LOOP_FLATTEN".to_string(), "1".to_string())];
+    let code = crate::win32::d3dcompiler::compile(source, &defines, "main", target, 0).unwrap_or_else(|e| panic!("{target}: {e}"));
+    Arc::new(Shader::parse(&code).unwrap())
+}
+
+/// One of the shaders with its varyings: (flat, slope) per TEXCOORDn
+/// (in local pixels of a 512 x 512 picture), and the flags.
+struct Case {
+    name: &'static str,
+    ps: &'static str,
+    flat: [[f32; 4]; 14],
+    slope: [[f32; 4]; 14],
+    flags: [i32; 4],
+}
+
+fn cases() -> Vec<Case> {
+    let z = [0.0; 4];
+    let local = [1.0, 1.0, 1.0, 1.0];
+    let uv = [1.0 / 512.0; 4];
+    let mut image = Case { name: "brush_image", ps: IMAGE_PS, flat: [z; 14], slope: [z; 14], flags: [1, 0, 0, 1] };
+    image.flat[0] = [4.0, 4.0, 500.0, 500.0];
+    image.flat[1] = [1.0, 0.8, 0.6, 1.0];
+    image.flat[3] = [0.01, 0.01, 0.99, 0.99];
+    image.slope[4] = local;
+    image.slope[5] = uv;
+    let mut shadow = Case { name: "box_shadow", ps: SHADOW_PS, flat: [z; 14], slope: [z; 14], flags: [0, 0, 0, 1] };
+    shadow.flat[0] = [4.0, 4.0, 500.0, 500.0];
+    shadow.flat[1] = [0.2, 0.2, 0.2, 0.8];
+    shadow.slope[3] = [1.0 / 512.0, 1.0 / 512.0, 1.0, 1.0];
+    shadow.flat[4] = [1.0, 1.0, 0.0, 0.0];
+    shadow.flat[5] = [0.25, 0.25, 0.75, 0.75];
+    shadow.flat[6] = [0.0, 0.0, 1.0, 1.0];
+    shadow.flat[7] = [0.0, 0.0, 1.0, 1.0];
+    shadow.flat[8] = [40.0, 40.0, 32.0, 32.0];
+    shadow.flat[9] = [472.0, 40.0, 32.0, 32.0];
+    shadow.flat[10] = [472.0, 472.0, 32.0, 32.0];
+    shadow.flat[11] = [40.0, 472.0, 32.0, 32.0];
+    shadow.slope[12] = local;
+    vec![image, shadow]
+}
+
+/// Resources: 1 the quad's vertices, 2 the constants, 3 a 64 x 64
+/// texture, 4 the `size` x `size` target.
+fn setup(case: &Case, size: u32) -> (HashMap<u32, Resource>, Pipeline) {
+    let mut resources = HashMap::new();
+    let mut vertices = Vec::new();
+    // Clip-space corners and the local position (0..512) at each.
+    for (x, y) in [(-1.0f32, 1.0f32), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+        let local = [(x + 1.0) * 256.0, (1.0 - y) * 256.0];
+        for v in [x, y, local[0], local[1]] {
+            vertices.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    resources.insert(1, Resource::new_buffer(vertices, 0, 0));
+    let mut constants = Vec::new();
+    for v in case.flat.iter().chain(&case.slope) {
+        for c in v {
+            constants.extend_from_slice(&c.to_le_bytes());
+        }
+    }
+    for c in case.flags {
+        constants.extend_from_slice(&c.to_le_bytes());
+    }
+    resources.insert(2, Resource::new_buffer(constants, 0, 0));
+    let mut texture = Texture::new(format::R8G8B8A8_UNORM, 64, 64, 1, 1, 1);
+    for (i, texel) in texture.data[0].chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i % 64) as u8, (i / 64) as u8);
+        texel.copy_from_slice(&[x * 4, y * 4, (x ^ y) * 4, 255 - x]);
+    }
+    resources.insert(3, Resource::new_texture(texture, 3));
+    resources.insert(4, Resource::new_texture(Texture::new(format::R8G8B8A8_UNORM, size, size, 1, 1, 1), 3));
+    resources.insert(6, Resource::new_buffer([0u16, 1, 2, 0, 2, 3].iter().flat_map(|i| i.to_le_bytes()).collect(), 0, 0));
+    let mut pipeline = Pipeline {
+        topology: 4,
+        layout: Some(Arc::new(vec![InputElement {
+            name: "POSITION".into(),
+            index: 0,
+            format: format::R32G32B32A32_FLOAT,
+            slot: 0,
+            offset: 0,
+            per_instance: false,
+            step_rate: 0,
+        }])),
+        index_buffer: Some((6, format::R16_UINT, 0)),
+        render_targets: [Some(View { resource: 4, format: format::R8G8B8A8_UNORM, dimension: 4, ..View::default() }), None, None, None, None, None, None, None],
+        viewports: vec![[0.0, 0.0, size as f32, size as f32, 0.0, 1.0]],
+        rasterizer: RasterizerState { cull: 1, ..RasterizerState::default() },
+        blend_factor: [1.0; 4],
+        ..Pipeline::default()
+    };
+    // WebRender's premultiplied alpha: One, InvSrcAlpha.
+    pipeline.blend.targets[0] = raster::Blend {
+        enabled: true,
+        src_rgb: blend_factor(2),
+        dst_rgb: blend_factor(6),
+        op_rgb: blend_op(1),
+        src_alpha: blend_factor(2),
+        dst_alpha: blend_factor(6),
+        op_alpha: blend_op(1),
+        ..pipeline.blend.targets[0]
+    };
+    pipeline.vertex_buffers[0] = Some(VertexBuffer { resource: 1, stride: 16, offset: 0 });
+    pipeline.vs.shader = Some(compile(VS, "vs_5_0"));
+    pipeline.vs.constants[0] = Some(ConstantBuffer { resource: 2, first: 0 });
+    pipeline.ps.shader = Some(compile(case.ps, "ps_5_0"));
+    pipeline.ps.resources = vec![Some(View { resource: 3, format: format::R8G8B8A8_UNORM, dimension: 4, mips: 1, slices: 1, ..View::default() })];
+    pipeline.ps.samplers[0] = Some(Sampler::default());
+    (resources, pipeline)
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+}
+
+/// Draw `case` into a `size` x `size` target on `threads` processors:
+/// the target's hash and how long the draw took.
+fn run(case: &Case, size: u32, threads: usize) -> (u64, core::time::Duration) {
+    let (mut resources, pipeline) = setup(case, size);
+    // Something under the quad for the blend to read.
+    for (i, b) in resources.get_mut(&4).unwrap().texture_mut().unwrap().data[0].iter_mut().enumerate() {
+        *b = (i * 7 % 251) as u8;
+    }
+    let start = std::time::Instant::now();
+    draw_on(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 0, 1, 0), threads).unwrap();
+    let took = start.elapsed();
+    (fnv(&resources[&4].texture().unwrap().data[0]), took)
+}
+
+/// The targets' hashes as the interpreter drew them before the helper
+/// programs and the other changes of #260: they must not change.
+const PINNED: [(&str, u64); 2] = [("brush_image", 0xda8c_b120_0cd1_8770), ("box_shadow", 0xdcc0_d906_6773_e982)];
+
+#[test]
+fn webrender_shaders_draw_the_same_pixels() {
+    for case in cases() {
+        let (one, _) = run(&case, 72, 1);
+        let (bands, _) = run(&case, 72, 4);
+        let pinned = PINNED.iter().find(|p| p.0 == case.name).unwrap().1;
+        assert_eq!(one, pinned, "{}: {one:#018x}", case.name);
+        assert_eq!(bands, pinned, "{} in bands", case.name);
+    }
+}
+
+#[test]
+#[ignore = "a benchmark: `cargo test --profile profiling webrender_bench -- --ignored --nocapture`"]
+fn webrender_bench() {
+    let threads = crate::platform::parallel::threads();
+    for case in cases() {
+        let size = 512;
+        let pixels = f64::from(size * size);
+        let mut best = f64::MAX;
+        let mut hash = 0;
+        for _ in 0..3 {
+            let (h, took) = run(&case, size, 1);
+            hash = h;
+            best = best.min(took.as_secs_f64());
+        }
+        let (_, parallel) = run(&case, size, threads);
+        println!(
+            "[bench] {}: {size}x{size} one processor {:.1} ms ({:.3} us a pixel), {threads} processors {:.1} ms, hash {hash:#018x}",
+            case.name,
+            best * 1e3,
+            best * 1e6 / pixels,
+            parallel.as_secs_f64() * 1e3,
+        );
+    }
+}

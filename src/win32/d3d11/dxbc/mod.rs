@@ -41,11 +41,12 @@ use crate::platform::prelude::*;
 pub mod affine;
 mod decode;
 mod exec;
+mod helper;
 #[cfg(test)]
 mod tests;
 
 pub use decode::{Access, Phase};
-pub use exec::{execute, resume, Run};
+pub use exec::{execute, execute_helper, resume, Run};
 /// The decoded form, for front ends that build programs themselves (the
 /// GLSL compiler of `opengl::glsl`).
 pub(crate) use decode::{file, op, Instruction, Operand, Program, Relative};
@@ -94,6 +95,9 @@ pub struct Shader {
     /// (IFCE).
     pub classes: Classes,
     pub(crate) program: decode::Program,
+    /// A pixel shader's helper program, for the runs that only record its
+    /// derivative points (see `helper`).
+    pub(crate) helper: Option<decode::Program>,
 }
 
 /// A program's classes (the IFCE chunk): the class types, the class
@@ -181,7 +185,8 @@ impl Shader {
     /// sized by the program's counts; there are no signatures.
     pub(crate) fn assemble(stage: Stage, mut program: Program) -> Result<Shader, String> {
         program.link()?;
-        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), patch: Vec::new(), classes: Classes::default(), program })
+        let helper = if stage == Stage::Pixel { helper::helper(&program) } else { None };
+        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), patch: Vec::new(), classes: Classes::default(), program, helper })
     }
 
     /// Decode a DXBC container: its signatures (ISGN/ISG1, OSGN/OSG5/OSG1)
@@ -221,7 +226,8 @@ impl Shader {
         };
         let length = (*tokens.get(1).ok_or("DXBC: no program length")? as usize).min(tokens.len());
         let program = decode::Program::decode(&tokens[2.min(length)..length])?;
-        Ok(Shader { stage, version: (((version >> 4) & 0xF) as u8, (version & 0xF) as u8), inputs, outputs, patch, classes, program })
+        let helper = if stage == Stage::Pixel { helper::helper(&program) } else { None };
+        Ok(Shader { stage, version: (((version >> 4) & 0xF) as u8, (version & 0xF) as u8), inputs, outputs, patch, classes, program, helper })
     }
 
     /// The decoded program's declarations (thread group, UAVs, the
@@ -405,6 +411,8 @@ pub struct Invocation {
     pub group_thread: [u32; 3],
     pub group_index: u32,
     pub(crate) derivatives: Derivatives,
+    /// Emptied lists of derivative values, for reuse.
+    spare: Vec<Vec<[f32; 4]>>,
     pub(crate) temps: Vec<[u32; 4]>,
     pub(crate) indexable: Vec<Vec<[u32; 4]>>,
     pub(crate) calls: Vec<usize>,
@@ -448,6 +456,7 @@ impl Invocation {
             group_thread: [0; 3],
             group_index: 0,
             derivatives: Derivatives::Off,
+            spare: Vec::new(),
             temps: vec![[0; 4]; p.temp_count as usize],
             indexable: p.indexable.iter().map(|&size| vec![[0; 4]; size as usize]).collect(),
             calls: Vec::with_capacity(8),
@@ -495,7 +504,9 @@ impl Invocation {
     /// The next run is a neighbour's: its derivative points are recorded
     /// (and its own derivatives are 0).
     pub fn record_derivatives(&mut self) {
-        self.derivatives = Derivatives::Record(Vec::new());
+        self.recycle();
+        let values = self.spare.pop().unwrap_or_default();
+        self.derivatives = Derivatives::Record(values);
     }
 
     /// What a neighbour's run recorded.
@@ -510,12 +521,33 @@ impl Invocation {
     /// neighbour's (`x`, at +1 or -1 pixels: `signs[0]`) and the vertical
     /// one's.
     pub fn use_derivatives(&mut self, x: Vec<[f32; 4]>, y: Vec<[f32; 4]>, signs: [f32; 2]) {
+        self.recycle();
         self.derivatives = Derivatives::Use { x, y, signs, at: 0 };
     }
 
     /// Derivatives are 0 (a pixel run alone, or another stage).
     pub fn no_derivatives(&mut self) {
+        self.recycle();
         self.derivatives = Derivatives::Off;
+    }
+
+    /// The lists the last derivatives used, kept for the next ones (a
+    /// pixel's three runs allocate nothing).
+    fn recycle(&mut self) {
+        let mut keep = |mut v: Vec<[f32; 4]>| {
+            if v.capacity() != 0 && self.spare.len() < 4 {
+                v.clear();
+                self.spare.push(v);
+            }
+        };
+        match core::mem::take(&mut self.derivatives) {
+            Derivatives::Off => {}
+            Derivatives::Record(v) => keep(v),
+            Derivatives::Use { x, y, .. } => {
+                keep(x);
+                keep(y);
+            }
+        }
     }
 }
 

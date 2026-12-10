@@ -911,3 +911,91 @@ fn class_types_instances_and_slots_are_read_from_ifce() {
     assert_eq!(c.table(1, "Grn"), None);
     assert_eq!(c.table(0, "Blue"), None);
 }
+
+// ── Helper programs (#260) ─────────────────────────────────────────────
+
+/// One of the pipeline's WebRender pixel shaders, compiled by OTW's HLSL
+/// compiler.
+fn webrender(source: &str) -> Shader {
+    let defines = [("ANGLE_ENABLE_LOOP_FLATTEN".to_string(), "1".to_string())];
+    Shader::parse(&crate::win32::d3dcompiler::compile(source, &defines, "main", "ps_5_0", 0).unwrap()).unwrap()
+}
+
+/// A pseudo-random input component from `seed`: mostly small floats,
+/// now and then 0, 1 or 2 (WebRender's flags).
+fn noise(seed: &mut u32) -> u32 {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 17;
+    *seed ^= *seed << 5;
+    match *seed % 8 {
+        0 => *seed % 3,
+        1 => 0,
+        _ => (((*seed >> 8) % 2048) as f32 / 64.0 - 8.0).to_bits(),
+    }
+}
+
+/// The derivative points a neighbour's run records, through the whole
+/// program and through its helper: the same, bit for bit, input for
+/// input; and the pixel's own run after them gives the same outputs.
+fn helper_records_the_same(shader: &Shader, name: &str) {
+    let mut seed = 0x1234_5678u32;
+    let (mut whole, mut helper) = (Invocation::new(shader), Invocation::new(shader));
+    let bits = |v: &[[f32; 4]]| v.iter().map(|v| v.map(f32::to_bits)).collect::<Vec<_>>();
+    for round in 0..300 {
+        let inputs: Vec<[u32; 4]> = (0..whole.inputs.len()).map(|_| core::array::from_fn(|_| noise(&mut seed))).collect();
+        whole.inputs.clone_from(&inputs);
+        helper.inputs.clone_from(&inputs);
+        whole.record_derivatives();
+        helper.record_derivatives();
+        let a = execute(shader, &mut whole, &Fake::default());
+        let b = super::execute_helper(shader, &mut helper, &Fake::default());
+        assert_eq!(a.is_ok(), b.is_ok(), "{name} round {round}");
+        let (x, y) = (whole.take_recorded(), helper.take_recorded());
+        assert_eq!(bits(&x), bits(&y), "{name} round {round}");
+        whole.use_derivatives(x.clone(), x, [1.0, -1.0]);
+        helper.use_derivatives(y.clone(), y, [1.0, -1.0]);
+        let _ = execute(shader, &mut whole, &Fake::default());
+        let _ = execute(shader, &mut helper, &Fake::default());
+        assert_eq!(whole.outputs, helper.outputs, "{name} round {round}");
+        assert_eq!(whole.discarded, helper.discarded, "{name} round {round}");
+    }
+}
+
+#[test]
+fn a_helper_run_records_what_the_whole_program_does() {
+    for (name, bytes) in [("ps_deriv", PS_DERIV), ("ps_mip", PS_MIP), ("ps_texture", PS_TEXTURE), ("ps_flow", PS_FLOW), ("ps_math", PS_MATH)] {
+        helper_records_the_same(&Shader::parse(bytes).unwrap(), name);
+    }
+    let image = webrender(include_str!("../pipeline/testdata/webrender_image_ps.hlsl"));
+    let shadow = webrender(include_str!("../pipeline/testdata/webrender_shadow_ps.hlsl"));
+    for (name, shader) in [("brush_image", &image), ("box_shadow", &shadow)] {
+        let helper = shader.helper.as_ref().unwrap_or_else(|| panic!("{name} has a helper program"));
+        println!("{name}: helper {} of {} instructions", helper.instructions.len(), shader.program.instructions.len());
+        assert!(helper.instructions.len() < shader.program.instructions.len(), "{name}");
+        helper_records_the_same(shader, name);
+    }
+}
+
+#[test]
+fn a_program_that_may_read_a_register_before_writing_it_has_no_helper() {
+    // add r0.x, r0.x, v1.x; deriv_rtx o0, r0.xxxx: after a helper run,
+    // r0 would hold another leftover than after a whole one.
+    let shader = Shader::parse(&pixel_program(&[
+        0x0200_0068, 1, // dcl_temps 1
+        0x0700_0000, 0x0010_0012, 0, 0x0010_000A, 0, 0x0010_100A, 1, // add r0.x, r0.x, v1.x
+        0x0500_000B, O0, 0, 0x0010_0006, 0, // deriv_rtx o0, r0.xxxx
+        0x0100_003E, // ret
+    ]))
+    .unwrap();
+    assert!(shader.uses_derivatives());
+    assert!(shader.helper.is_none());
+    // Written first: it has one.
+    let shader = Shader::parse(&pixel_program(&[
+        0x0200_0068, 1, // dcl_temps 1
+        0x0700_0000, 0x0010_0012, 0, 0x0010_100A, 1, 0x0010_100A, 1, // add r0.x, v1.x, v1.x
+        0x0500_000B, O0, 0, 0x0010_0006, 0, // deriv_rtx o0, r0.xxxx
+        0x0100_003E, // ret
+    ]))
+    .unwrap();
+    assert!(shader.helper.is_some());
+}

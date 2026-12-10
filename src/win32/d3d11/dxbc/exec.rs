@@ -445,7 +445,7 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
     let mut pc = 0;
     let mut fresh = true;
     loop {
-        match run(shader, invocation, bindings, pc, fresh, &mut [])? {
+        match run(shader, &shader.program, invocation, bindings, pc, fresh, &mut [])? {
             Run::Done => return Ok(()),
             Run::Barrier(at) => {
                 pc = at;
@@ -461,11 +461,19 @@ pub fn execute(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bind
 /// phase. `shared` is a compute shader's group-shared memory, one list
 /// of dwords per `Program::shared` declaration.
 pub fn resume(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bindings, from: usize, fresh: bool, shared: &mut [Vec<u32>]) -> Result<Run, String> {
-    run(shader, invocation, bindings, from, fresh, shared)
+    run(shader, &shader.program, invocation, bindings, from, fresh, shared)
 }
 
-fn run(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bindings, from: usize, fresh: bool, shared: &mut [Vec<u32>]) -> Result<Run, String> {
-    let program = &shader.program;
+/// Run a pixel shader for a neighbour of the pixel, whose run only
+/// records its derivative points (`Invocation::record_derivatives`):
+/// through its helper program (see `helper`) when it has one. The values
+/// recorded are the same as the whole program's.
+pub fn execute_helper(shader: &Shader, invocation: &mut Invocation, bindings: &dyn Bindings) -> Result<(), String> {
+    let program = shader.helper.as_ref().unwrap_or(&shader.program);
+    run(shader, program, invocation, bindings, 0, true, &mut []).map(|_| ())
+}
+
+fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings: &dyn Bindings, from: usize, fresh: bool, shared: &mut [Vec<u32>]) -> Result<Run, String> {
     if fresh {
         invocation.discarded = false;
         invocation.depth = None;
