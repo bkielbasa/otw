@@ -62,4 +62,23 @@ OTW_ATOMIC_SIZE(8, uint64_t)
 
 #endif
 
+/* The operation and result of each read-modify-write helper, for the
+   compare-and-swap loops atomic_template.h builds them from on MSVC. */
+#define OTW_OP_fetch_add(a, b) ((a) + (b))
+#define OTW_OP_fetch_and(a, b) ((a) & (b))
+#define OTW_OP_fetch_or(a, b)  ((a) | (b))
+#define OTW_OP_fetch_xor(a, b) ((a) ^ (b))
+#define OTW_OP_add_fetch(a, b) ((a) + (b))
+#define OTW_OP_and_fetch(a, b) ((a) & (b))
+#define OTW_OP_or_fetch(a, b)  ((a) | (b))
+#define OTW_OP_xor_fetch(a, b) ((a) ^ (b))
+#define OTW_RET_fetch_add(old, new) (old)
+#define OTW_RET_fetch_and(old, new) (old)
+#define OTW_RET_fetch_or(old, new)  (old)
+#define OTW_RET_fetch_xor(old, new) (old)
+#define OTW_RET_add_fetch(old, new) (new)
+#define OTW_RET_and_fetch(old, new) (new)
+#define OTW_RET_or_fetch(old, new)  (new)
+#define OTW_RET_xor_fetch(old, new) (new)
+
 #endif /* OTW_ATOMIC_H */

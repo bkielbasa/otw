@@ -22,6 +22,22 @@ use otw_vm::{
 
 const WM_CLOSE: u32 = 0x0010;
 
+/// The shell the build scripts run in. On Windows a bare `bash` is found in
+/// System32 first, and that one is WSL's (which has no Linux installed on
+/// the CI runners): Git's bash is the one the scripts are written for.
+fn bash() -> Command {
+    if let Some(bash) = std::env::var_os("OTW_BASH") {
+        return Command::new(bash);
+    }
+    if cfg!(windows) {
+        let git = Path::new(r"C:\Program Files\Git\bin\bash.exe");
+        if git.is_file() {
+            return Command::new(git);
+        }
+    }
+    Command::new("bash")
+}
+
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -48,7 +64,7 @@ fn ensure_arm64_guests() -> PathBuf {
         if built && needed.iter().all(|name| out.join(name).is_file()) {
             return;
         }
-        let status = Command::new("bash")
+        let status = bash()
             .arg(root.join("scripts/build-arm64-guests.sh"))
             .arg(&out)
             .status()
@@ -93,7 +109,7 @@ fn ensure_arm64_app_center() -> PathBuf {
         if dir.join("app-center.exe").is_file() && dir.join("libunwind.dll").is_file() {
             return;
         }
-        let status = Command::new("bash")
+        let status = bash()
             .arg(root.join("scripts/build-app-center.sh"))
             .env("ARCH", "aarch64")
             .status()

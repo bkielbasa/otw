@@ -79,11 +79,9 @@ ABI_TYPE ATOMIC_NAME(cmpxchg)(CPUArchState *env, target_ulong addr,
 #if DATA_SIZE == 16
     ret = atomic16_cmpxchg(haddr, cmpv, newv);
 #else
-#ifdef _MSC_VER
-    ret = atomic_cmpxchg__nocheck((long *)haddr, cmpv, newv);
-#else
-    ret = atomic_cmpxchg__nocheck(haddr, cmpv, newv);
-#endif
+    /* OTW: one compare-and-swap of the element's own size (MSVC's
+       atomic_cmpxchg was a 32-bit swap with its operands reversed). */
+    ret = (DATA_TYPE)glue(otw_cas, DATA_SIZE)(haddr, (DATA_TYPE)cmpv, (DATA_TYPE)newv);
 #endif
     ATOMIC_MMU_CLEANUP;
     return ret;
@@ -134,7 +132,17 @@ ABI_TYPE ATOMIC_NAME(X)(CPUArchState *env, target_ulong addr,       \
     ATOMIC_MMU_DECLS;                                               \
     DATA_TYPE *haddr = ATOMIC_MMU_LOOKUP;                           \
     DATA_TYPE ret;                                                  \
-    ret = atomic_##X((long *)haddr, val);                           \
+    DATA_TYPE cmp, seen, new;                                       \
+    /* OTW: a compare-and-swap loop of the element's own size (MSVC's \
+       Interlocked calls here worked on 32 bits whatever the size). */\
+    cmp = (DATA_TYPE)glue(otw_load, DATA_SIZE)(haddr);              \
+    for (;;) {                                                      \
+        new = (DATA_TYPE)glue(OTW_OP_, X)(cmp, (DATA_TYPE)val);     \
+        seen = (DATA_TYPE)glue(otw_cas, DATA_SIZE)(haddr, cmp, new);\
+        if (seen == cmp) break;                                     \
+        cmp = seen;                                                 \
+    }                                                               \
+    ret = glue(OTW_RET_, X)(cmp, new);                              \
     ATOMIC_MMU_CLEANUP;                                             \
     return ret;                                                     \
 }
@@ -224,11 +232,8 @@ ABI_TYPE ATOMIC_NAME(cmpxchg)(CPUArchState *env, target_ulong addr,
 #if DATA_SIZE == 16
     ret = atomic16_cmpxchg(haddr, BSWAP(cmpv), BSWAP(newv));
 #else
-#ifdef _MSC_VER
-    ret = atomic_cmpxchg__nocheck((long *)haddr, BSWAP(cmpv), BSWAP(newv));
-#else
-    ret = atomic_cmpxchg__nocheck(haddr, BSWAP(cmpv), BSWAP(newv));
-#endif
+    /* OTW: as above, of the element's own size. */
+    ret = (DATA_TYPE)glue(otw_cas, DATA_SIZE)(haddr, (DATA_TYPE)BSWAP(cmpv), (DATA_TYPE)BSWAP(newv));
 #endif
     ATOMIC_MMU_CLEANUP;
     return BSWAP(ret);
@@ -278,7 +283,16 @@ ABI_TYPE ATOMIC_NAME(X)(CPUArchState *env, target_ulong addr,       \
     ATOMIC_MMU_DECLS;                                               \
     DATA_TYPE *haddr = ATOMIC_MMU_LOOKUP;                           \
     DATA_TYPE ret;                                                  \
-    ret = atomic_##X((long *)haddr, BSWAP(val));                    \
+    DATA_TYPE cmp, seen, new;                                       \
+    /* OTW: as above; and, or and xor need no byte swap of their own. */\
+    cmp = (DATA_TYPE)glue(otw_load, DATA_SIZE)(haddr);              \
+    for (;;) {                                                      \
+        new = (DATA_TYPE)glue(OTW_OP_, X)(cmp, (DATA_TYPE)BSWAP(val));\
+        seen = (DATA_TYPE)glue(otw_cas, DATA_SIZE)(haddr, cmp, new);\
+        if (seen == cmp) break;                                     \
+        cmp = seen;                                                 \
+    }                                                               \
+    ret = glue(OTW_RET_, X)(cmp, new);                              \
     ATOMIC_MMU_CLEANUP;                                             \
     return BSWAP(ret);                                              \
 }

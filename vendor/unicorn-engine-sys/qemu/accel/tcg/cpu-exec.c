@@ -223,7 +223,10 @@ static inline void tb_add_jump(TranslationBlock *tb, int n,
     }
     /* Atomically claim the jump destination slot only if it was NULL */
 #ifdef _MSC_VER
-    old = atomic_cmpxchg((long *)&tb->jmp_dest[n], (uintptr_t)NULL, (uintptr_t)tb_next);
+    /* OTW: the whole pointer, compared with NULL (atomic_cmpxchg on MSVC
+       swapped 32 bits of it with its operands reversed). */
+    old = (uintptr_t)_InterlockedCompareExchangePointer(
+        (void *volatile *)&tb->jmp_dest[n], (void *)tb_next, NULL);
 #else
     old = atomic_cmpxchg(&tb->jmp_dest[n], (uintptr_t)NULL, (uintptr_t)tb_next);
 #endif

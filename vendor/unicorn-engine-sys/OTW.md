@@ -38,6 +38,15 @@ shared host memory, and so that hooks can run guest code:
   every `xchg` with memory) and the min/max read-modify-write helpers use host
   atomics; Unicorn had a plain load and store, so two CPUs could both take a
   lock built on `xchg`, or one CPU's store could be lost under another's.
+  They go through `qemu/include/qemu/otw-atomic.h` (GCC/Clang `__atomic`
+  builtins, MSVC `_Interlocked*` intrinsics). With MSVC, `cmpxchg` and the
+  add/and/or/xor helpers are compare-and-swap loops of the element's own size
+  too: Unicorn's MSVC branch called 32-bit `Interlocked*` functions for every
+  size, and its `atomic_cmpxchg` passed the new and expected values the wrong
+  way round, so a guest's `lock cmpxchg` lost increments on Windows hosts.
+- `qemu/accel/tcg/cpu-exec.c`: on MSVC, a translation block's jump slot is
+  claimed with a pointer-sized compare-and-swap against NULL (it was 32 bits
+  with the operands reversed).
 - `uc.c`, `include/uc_priv.h`, `qemu/accel/tcg/translate-all.c`,
   `qemu/include/tcg/tcg-op.h`: code and block hook callbacks may run guest
   code nested (`uc_emu_start` from a hook: OTW's API calls run callbacks and
