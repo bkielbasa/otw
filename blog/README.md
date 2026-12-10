@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The texels around the texture: OpenGL 2.1's texture borders, and why GL_CLAMP_TO_EDGE had to be invented](2026-12-10-the-texels-around-the-texture.md) (#279)
 - [Data that only passes through: a 64-bit program's pointers in a 32-bit subsystem, and the dialog procedure that moved to offset 8](2026-12-10-data-that-only-passes-through.md) (#282, #283)
 - [What a metafile DC writes down: inclusive boxes, a failed call recorded anyway, and a frame that rounds](2026-12-10-what-a-metafile-dc-writes-down.md) (#201)
 - [Two numbering spaces: an inherited event the child had but never saw, and what makes a child a helper](2026-12-10-two-numbering-spaces.md) (#296)
