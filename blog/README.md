@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A wait holds what it waits on: CloseHandle that closed nothing, and a timer that could not be copied](2026-12-10-a-wait-holds-what-it-waits-on.md) (#305, #306)
 - [Four pixels in lockstep: a software pixel shader that runs 2 × 2 quads, and the neighbours that were never where the rasterizer put them](2026-12-10-four-pixels-in-lockstep.md) (#293, #292)
 - [The handle that means "me": what a child inherits, and a copy that was its original](2026-12-10-the-handle-that-means-me.md) (#298, #299, #300)
 - [Drawn in the colour it had: telling a drawn pixel from an untouched one by asking, not by comparing](2026-12-10-drawn-in-the-colour-it-had.md) (#321)
