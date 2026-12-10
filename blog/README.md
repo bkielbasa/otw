@@ -22,6 +22,7 @@ the templates in `_layouts/` and `_includes/`.
 - [The handle that means "me": what a child inherits, and a copy that was its original](2026-12-10-the-handle-that-means-me.md) (#298, #299, #300)
 - [Drawn in the colour it had: telling a drawn pixel from an untouched one by asking, not by comparing](2026-12-10-drawn-in-the-colour-it-had.md) (#321)
 - [Reading pixels back out: OpenGL's pack path, a luminance that is a sum, and a packed type read backwards](2026-12-10-reading-pixels-back-out.md) (#286)
+- [A pixel is in by its corner: Windows' polygon regions, ellipses drawn as polylines, and the outline WidenPath leaves](2026-12-10-a-pixel-is-in-by-its-corner.md) (#315, #316, #317)
 - [A wide pen is a region: round corners nobody asked for, gaps in the background colour, and dashes three pixels long](2026-12-10-a-wide-pen-is-a-region.md) (#303, #304)
 - [The second division by zero: vectored handlers for 32-bit programs, and a double fault QEMU kept from the first](2026-12-10-the-second-division-by-zero.md) (#284)
 - [The texels around the texture: OpenGL 2.1's texture borders, and why GL_CLAMP_TO_EDGE had to be invented](2026-12-10-the-texels-around-the-texture.md) (#279)
