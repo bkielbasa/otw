@@ -11,23 +11,23 @@ use super::{
 };
 
 /// Instructions one run may take before it is taken for a runaway loop.
-const STEP_LIMIT: u32 = 4_000_000;
+pub(super) const STEP_LIMIT: u32 = 4_000_000;
 
-const TRUE: u32 = 0xFFFF_FFFF;
+pub(super) const TRUE: u32 = 0xFFFF_FFFF;
 
-fn f(bits: u32) -> f32 {
+pub(super) fn f(bits: u32) -> f32 {
     f32::from_bits(bits)
 }
 
-fn b(value: f32) -> u32 {
+pub(super) fn b(value: f32) -> u32 {
     value.to_bits()
 }
 
-fn flag(test: bool) -> u32 {
+pub(super) fn flag(test: bool) -> u32 {
     if test { TRUE } else { 0 }
 }
 
-fn saturate(bits: u32) -> u32 {
+pub(super) fn saturate(bits: u32) -> u32 {
     let v = f(bits);
     // NaN becomes 0.
     b(if v > 0.0 { if v < 1.0 { v } else { 1.0 } } else { 0.0 })
@@ -87,7 +87,7 @@ pub(crate) fn f16_to_f32(half: u32) -> f32 {
     f32::from_bits(bits)
 }
 
-fn bit_extract(width: u32, offset: u32, value: u32, signed: bool) -> u32 {
+pub(super) fn bit_extract(width: u32, offset: u32, value: u32, signed: bool) -> u32 {
     let (width, offset) = (width & 31, offset & 31);
     if width == 0 {
         return 0;
@@ -100,6 +100,93 @@ fn bit_extract(width: u32, offset: u32, value: u32, signed: bool) -> u32 {
     } else {
         value >> offset
     }
+}
+
+/// The float instructions of two sources (add to ge), on one component.
+#[inline(always)]
+pub(super) fn float2(opcode: u16, x: u32, y: u32) -> u32 {
+    let (x, y) = (f(x), f(y));
+    match opcode {
+        op::ADD => b(x + y),
+        op::MUL => b(x * y),
+        op::DIV => b(x / y),
+        op::MIN => b(x.min(y)),
+        op::MAX => b(x.max(y)),
+        op::EQ => flag(x == y),
+        op::NE => flag(x != y),
+        op::LT => flag(x < y),
+        _ => flag(x >= y),
+    }
+}
+
+/// The float instructions of one source (frc to round_z), on one
+/// component.
+#[inline(always)]
+pub(super) fn float1(opcode: u16, x: u32) -> u32 {
+    let x = f(x);
+    b(match opcode {
+        op::FRC => x - x.floor(),
+        op::EXP => x.exp2(),
+        op::LOG => x.log2(),
+        op::RSQ => 1.0 / x.sqrt(),
+        op::SQRT => x.sqrt(),
+        op::RCP => 1.0 / x,
+        op::ROUND_NE => x.round_ties_even(),
+        op::ROUND_NI => x.floor(),
+        op::ROUND_PI => x.ceil(),
+        _ => x.trunc(),
+    })
+}
+
+/// The integer and bit instructions of two sources (iadd to uge), on
+/// one component.
+#[inline(always)]
+pub(super) fn int2(opcode: u16, x: u32, y: u32) -> u32 {
+    match opcode {
+        op::IADD => x.wrapping_add(y),
+        op::AND => x & y,
+        op::OR => x | y,
+        op::XOR => x ^ y,
+        op::ISHL => x << (y & 31),
+        op::ISHR => ((x as i32) >> (y & 31)) as u32,
+        op::USHR => x >> (y & 31),
+        op::IMIN => (x as i32).min(y as i32) as u32,
+        op::IMAX => (x as i32).max(y as i32) as u32,
+        op::UMIN => x.min(y),
+        op::UMAX => x.max(y),
+        op::IEQ => flag(x == y),
+        op::INE => flag(x != y),
+        op::ILT => flag((x as i32) < y as i32),
+        op::IGE => flag(x as i32 >= y as i32),
+        op::ULT => flag(x < y),
+        _ => flag(x >= y),
+    }
+}
+
+/// The integer and bit instructions of one source (ineg to bfrev), on
+/// one component.
+#[inline(always)]
+pub(super) fn int1(opcode: u16, x: u32) -> u32 {
+    match opcode {
+        op::INEG => x.wrapping_neg(),
+        op::NOT => !x,
+        op::COUNTBITS => x.count_ones(),
+        op::FIRSTBIT_HI => if x == 0 { TRUE } else { x.leading_zeros() },
+        op::FIRSTBIT_LO => if x == 0 { TRUE } else { x.trailing_zeros() },
+        op::FIRSTBIT_SHI => {
+            let y = if (x as i32) < 0 { !x } else { x };
+            if y == 0 { TRUE } else { y.leading_zeros() }
+        }
+        _ => x.reverse_bits(),
+    }
+}
+
+/// bfi on one component: `width` bits of `x` at `offset` into `base`.
+#[inline(always)]
+pub(super) fn bfi(width: u32, offset: u32, x: u32, base: u32) -> u32 {
+    let (width, offset) = (width & 31, offset & 31);
+    let mask = (((1u64 << width) - 1) << offset) as u32;
+    ((x << offset) & mask) | (base & !mask)
 }
 
 struct Machine<'a> {
@@ -421,7 +508,7 @@ fn spread(mask: u8, v: [u32; 2]) -> [u32; 4] {
     out
 }
 
-fn dot(a: [f32; 4], c: [f32; 4], n: usize) -> u32 {
+pub(super) fn dot(a: [f32; 4], c: [f32; 4], n: usize) -> u32 {
     let mut sum = 0.0f32;
     for i in 0..n {
         sum += a[i] * c[i];
@@ -513,20 +600,7 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
             }
             op::ADD | op::MUL | op::DIV | op::MIN | op::MAX | op::EQ | op::NE | op::LT | op::GE => {
                 let (x, y) = (m.src(&ops[1], false), m.src(&ops[2], false));
-                let v = map2(x, y, |x, y| {
-                    let (x, y) = (f(x), f(y));
-                    match opcode {
-                        op::ADD => b(x + y),
-                        op::MUL => b(x * y),
-                        op::DIV => b(x / y),
-                        op::MIN => b(x.min(y)),
-                        op::MAX => b(x.max(y)),
-                        op::EQ => flag(x == y),
-                        op::NE => flag(x != y),
-                        op::LT => flag(x < y),
-                        _ => flag(x >= y),
-                    }
-                });
+                let v = map2(x, y, |x, y| float2(opcode, x, y));
                 m.write(&ops[0], v, sat);
             }
             op::MAD => {
@@ -540,21 +614,7 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
             }
             op::FRC | op::EXP | op::LOG | op::RSQ | op::SQRT | op::RCP | op::ROUND_NE | op::ROUND_NI | op::ROUND_PI
             | op::ROUND_Z => {
-                let v = map1(m.src(&ops[1], false), |x| {
-                    let x = f(x);
-                    b(match opcode {
-                        op::FRC => x - x.floor(),
-                        op::EXP => x.exp2(),
-                        op::LOG => x.log2(),
-                        op::RSQ => 1.0 / x.sqrt(),
-                        op::SQRT => x.sqrt(),
-                        op::RCP => 1.0 / x,
-                        op::ROUND_NE => x.round_ties_even(),
-                        op::ROUND_NI => x.floor(),
-                        op::ROUND_PI => x.ceil(),
-                        _ => x.trunc(),
-                    })
-                });
+                let v = map1(m.src(&ops[1], false), |x| float1(opcode, x));
                 m.write(&ops[0], v, sat);
             }
             // Differences with the neighbours' runs (coarse and fine
@@ -586,25 +646,7 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
             op::IADD | op::AND | op::OR | op::XOR | op::ISHL | op::ISHR | op::USHR | op::IMIN | op::IMAX | op::UMIN
             | op::UMAX | op::IEQ | op::INE | op::ILT | op::IGE | op::ULT | op::UGE => {
                 let (x, y) = (m.src(&ops[1], true), m.src(&ops[2], true));
-                let v = map2(x, y, |x, y| match opcode {
-                    op::IADD => x.wrapping_add(y),
-                    op::AND => x & y,
-                    op::OR => x | y,
-                    op::XOR => x ^ y,
-                    op::ISHL => x << (y & 31),
-                    op::ISHR => ((x as i32) >> (y & 31)) as u32,
-                    op::USHR => x >> (y & 31),
-                    op::IMIN => (x as i32).min(y as i32) as u32,
-                    op::IMAX => (x as i32).max(y as i32) as u32,
-                    op::UMIN => x.min(y),
-                    op::UMAX => x.max(y),
-                    op::IEQ => flag(x == y),
-                    op::INE => flag(x != y),
-                    op::ILT => flag((x as i32) < y as i32),
-                    op::IGE => flag(x as i32 >= y as i32),
-                    op::ULT => flag(x < y),
-                    _ => flag(x >= y),
-                });
+                let v = map2(x, y, |x, y| int2(opcode, x, y));
                 m.write(&ops[0], v, false);
             }
             op::IMAD | op::UMAD => {
@@ -643,18 +685,7 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
                 m.write(&ops[1], carry, false);
             }
             op::INEG | op::NOT | op::COUNTBITS | op::FIRSTBIT_HI | op::FIRSTBIT_LO | op::FIRSTBIT_SHI | op::BFREV => {
-                let v = map1(m.src(&ops[1], true), |x| match opcode {
-                    op::INEG => x.wrapping_neg(),
-                    op::NOT => !x,
-                    op::COUNTBITS => x.count_ones(),
-                    op::FIRSTBIT_HI => if x == 0 { TRUE } else { x.leading_zeros() },
-                    op::FIRSTBIT_LO => if x == 0 { TRUE } else { x.trailing_zeros() },
-                    op::FIRSTBIT_SHI => {
-                        let y = if (x as i32) < 0 { !x } else { x };
-                        if y == 0 { TRUE } else { y.leading_zeros() }
-                    }
-                    _ => x.reverse_bits(),
-                });
+                let v = map1(m.src(&ops[1], true), |x| int1(opcode, x));
                 m.write(&ops[0], v, false);
             }
             op::UBFE | op::IBFE => {
@@ -663,11 +694,7 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
             }
             op::BFI => {
                 let (w, o, x, base) = (m.src(&ops[1], true), m.src(&ops[2], true), m.src(&ops[3], true), m.src(&ops[4], true));
-                let v: [u32; 4] = core::array::from_fn(|i| {
-                    let (width, offset) = (w[i] & 31, o[i] & 31);
-                    let mask = (((1u64 << width) - 1) << offset) as u32;
-                    ((x[i] << offset) & mask) | (base[i] & !mask)
-                });
+                let v: [u32; 4] = core::array::from_fn(|i| bfi(w[i], o[i], x[i], base[i]));
                 m.write(&ops[0], v, false);
             }
             // ── Conversions ───────────────────────────────────────────

@@ -42,11 +42,13 @@ pub mod affine;
 mod decode;
 mod exec;
 mod helper;
+mod quad;
 #[cfg(test)]
 mod tests;
 
 pub use decode::{Access, Phase};
 pub use exec::{execute, execute_helper, resume, Run};
+pub use quad::{execute_quad, Lanes4, Quad};
 /// The decoded form, for front ends that build programs themselves (the
 /// GLSL compiler of `opengl::glsl`).
 pub(crate) use decode::{file, op, Instruction, Operand, Program, Relative};
@@ -98,6 +100,8 @@ pub struct Shader {
     /// A pixel shader's helper program, for the runs that only record its
     /// derivative points (see `helper`).
     pub(crate) helper: Option<decode::Program>,
+    /// A pixel shader that runs a 2x2 quad at a time (see `quad`).
+    pub(crate) quad: bool,
 }
 
 /// A program's classes (the IFCE chunk): the class types, the class
@@ -186,7 +190,8 @@ impl Shader {
     pub(crate) fn assemble(stage: Stage, mut program: Program) -> Result<Shader, String> {
         program.link()?;
         let helper = if stage == Stage::Pixel { helper::helper(&program) } else { None };
-        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), patch: Vec::new(), classes: Classes::default(), program, helper })
+        let quad = stage == Stage::Pixel && quad::supported(&program);
+        Ok(Shader { stage, version: (4, 0), inputs: Vec::new(), outputs: Vec::new(), patch: Vec::new(), classes: Classes::default(), program, helper, quad })
     }
 
     /// Decode a DXBC container: its signatures (ISGN/ISG1, OSGN/OSG5/OSG1)
@@ -227,7 +232,8 @@ impl Shader {
         let length = (*tokens.get(1).ok_or("DXBC: no program length")? as usize).min(tokens.len());
         let program = decode::Program::decode(&tokens[2.min(length)..length])?;
         let helper = if stage == Stage::Pixel { helper::helper(&program) } else { None };
-        Ok(Shader { stage, version: (((version >> 4) & 0xF) as u8, (version & 0xF) as u8), inputs, outputs, patch, classes, program, helper })
+        let quad = stage == Stage::Pixel && quad::supported(&program);
+        Ok(Shader { stage, version: (((version >> 4) & 0xF) as u8, (version & 0xF) as u8), inputs, outputs, patch, classes, program, helper, quad })
     }
 
     /// The decoded program's declarations (thread group, UAVs, the
@@ -251,6 +257,13 @@ impl Shader {
     /// a sample with an implicit level of detail).
     pub fn uses_derivatives(&self) -> bool {
         self.program.uses_derivatives
+    }
+
+    /// Whether a pixel shader runs a 2x2 quad at a time ([`execute_quad`]);
+    /// otherwise a pixel at a time ([`execute`], with helper runs for
+    /// derivatives).
+    pub fn runs_quads(&self) -> bool {
+        self.quad
     }
 
     /// A geometry shader's input primitive (D3D10_SB_PRIMITIVE: 1 point,

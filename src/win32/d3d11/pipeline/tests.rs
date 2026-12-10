@@ -405,6 +405,82 @@ fn derivatives_in_a_pixel_shader_are_the_change_per_pixel() {
     assert!((d[2] - (u1 * u1 - u0 * u0)).abs() < 1e-4, "{d:?}");
 }
 
+/// PS_DERIV over a triangle with uneven corners and coordinates into a
+/// 32 x 32 float target, a quad at a time or a pixel at a time: each
+/// pixel's (ddx(u), ddy(v), ddx(u * u), ddy(u)), None where nothing was
+/// drawn.
+fn uneven_derivatives(quads: bool) -> Vec<Option<[f32; 4]>> {
+    let mut v = Vec::new();
+    vertex(&mut v, [-0.93, 0.87, 0.5], [1.0; 4], [0.13, 0.71]);
+    vertex(&mut v, [0.81, 0.97, 0.5], [1.0; 4], [0.97, 0.29]);
+    vertex(&mut v, [0.07, -0.91, 0.5], [1.0; 4], [0.41, 0.03]);
+    let (mut resources, mut pipeline) = setup(v, &[0, 1, 2]);
+    let mut target = Texture::new(format::R32G32B32A32_FLOAT, 32, 32, 1, 1, 1);
+    for chunk in target.data[0].chunks_exact_mut(4) {
+        chunk.copy_from_slice(&f32::NAN.to_le_bytes());
+    }
+    resources.insert(4, texture(target));
+    pipeline.render_targets[0] = Some(View { resource: 4, format: format::R32G32B32A32_FLOAT, dimension: 4, ..View::default() });
+    pipeline.depth_stencil = None;
+    pipeline.viewports = vec![[0.0, 0.0, 32.0, 32.0, 0.0, 1.0]];
+    pipeline.rasterizer.cull = 1;
+    let mut ps = Shader::parse(PS_DERIV).unwrap();
+    assert!(ps.runs_quads());
+    ps.quad = quads;
+    pipeline.ps.shader = Some(Arc::new(ps));
+    draw(&mut resources, &pipeline, DrawCall::Indexed(3, 0, 0, 1, 0)).unwrap();
+    let t = resources[&4].texture().unwrap();
+    (0..32 * 32)
+        .map(|i| {
+            let d = format::read_f32(format::R32G32B32A32_FLOAT, &t.data[0][i * 16..i * 16 + 16]);
+            (!d[0].is_nan()).then_some(d)
+        })
+        .collect()
+}
+
+#[test]
+fn a_quads_two_pixels_in_a_row_share_their_x_derivative_and_in_a_column_their_y_one() {
+    // D3D11's fine derivatives: one difference per row of a quad, one per
+    // column. A pixel at a time, a pixel took its own (rasterized) value
+    // less its neighbour's from the triangle's plane: the two pixels of a
+    // row could differ in their last bits.
+    let quads = uneven_derivatives(true);
+    let pixels = uneven_derivatives(false);
+    let (mut pairs, mut differed) = (0, 0);
+    for y in 0..32 {
+        for x in (0..32).step_by(2) {
+            let (Some(a), Some(b)) = (quads[y * 32 + x], quads[y * 32 + x + 1]) else { continue };
+            pairs += 1;
+            assert_eq!(a[0].to_bits(), b[0].to_bits(), "ddx(u) at ({x}, {y})");
+            assert_eq!(a[2].to_bits(), b[2].to_bits(), "ddx(u * u) at ({x}, {y})");
+            if let (Some(c), Some(d)) = (pixels[y * 32 + x], pixels[y * 32 + x + 1]) {
+                differed += usize::from(c[0].to_bits() != d[0].to_bits() || c[2].to_bits() != d[2].to_bits());
+                // With the plane's corners snapped as the rasterizer's
+                // are, in their last bits only (before: by the snap, 1e-4
+                // of a value whose change a pixel is 0.03).
+                assert!((c[0] - d[0]).abs() < 1e-6 && (c[2] - d[2]).abs() < 1e-6, "a pixel at a time at ({x}, {y}): {c:?} {d:?}");
+            }
+        }
+    }
+    for y in (0..32).step_by(2) {
+        for x in 0..32 {
+            let (Some(a), Some(b)) = (quads[y * 32 + x], quads[(y + 1) * 32 + x]) else { continue };
+            assert_eq!(a[1].to_bits(), b[1].to_bits(), "ddy(v) at ({x}, {y})");
+            assert_eq!(a[3].to_bits(), b[3].to_bits(), "ddy(u) at ({x}, {y})");
+        }
+    }
+    println!("{pairs} pairs in a row; a pixel at a time, {differed} of them differed");
+    assert!(pairs > 100);
+    // Both ways, the derivatives are the change a pixel.
+    for (q, p) in quads.iter().zip(&pixels) {
+        if let (Some(q), Some(p)) = (q, p) {
+            for c in 0..4 {
+                assert!((q[c] - p[c]).abs() < 1e-6, "{q:?} {p:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_neighbours_values_come_from_the_triangles_plane() {
     // A triangle with a perspective-divided attribute: the plane's value

@@ -1112,34 +1112,34 @@ fn strip_primitives(topology: u32, strip: &[Vertex], id: u32, stream: u32, out: 
 
 /// Set a pixel shader's inputs for a pixel.
 #[allow(clippy::too_many_arguments)]
-fn fill_ps_inputs(invocation: &mut Invocation, links: &[PsInput], values: &[f32], x: i32, y: i32, z: f32, inv_w: f32, front: bool, primitive: u32) {
+fn fill_ps_inputs(inputs: &mut [[u32; 4]], links: &[PsInput], values: &[f32], x: i32, y: i32, z: f32, inv_w: f32, front: bool, primitive: u32) {
     for input in links {
         match *input {
             PsInput::Value { register, component, index } => {
-                if let Some(slot) = invocation.inputs.get_mut(register) {
+                if let Some(slot) = inputs.get_mut(register) {
                     slot[component] = values.get(index).copied().unwrap_or(0.0).to_bits();
                 }
             }
             PsInput::Position { register, mask } => {
                 let p = [x as f32 + 0.5, y as f32 + 0.5, z, inv_w];
-                if let Some(slot) = invocation.inputs.get_mut(register) {
+                if let Some(slot) = inputs.get_mut(register) {
                     for c in components(mask) {
                         slot[c] = p[c].to_bits();
                     }
                 }
             }
             PsInput::FrontFace { register } => {
-                if let Some(slot) = invocation.inputs.get_mut(register) {
+                if let Some(slot) = inputs.get_mut(register) {
                     slot[0] = if front { u32::MAX } else { 0 };
                 }
             }
             PsInput::PrimitiveId { register } => {
-                if let Some(slot) = invocation.inputs.get_mut(register) {
+                if let Some(slot) = inputs.get_mut(register) {
                     slot[0] = primitive;
                 }
             }
             PsInput::Zero { register, component } => {
-                if let Some(slot) = invocation.inputs.get_mut(register) {
+                if let Some(slot) = inputs.get_mut(register) {
                     slot[component] = 0;
                 }
             }
@@ -1749,6 +1749,108 @@ fn shade_pixels(
     }
 }
 
+/// A fragment waiting for its quad.
+#[derive(Clone, Copy, Debug)]
+struct Waiting {
+    index: u32,
+    z: f32,
+    inv_w: f32,
+    front: bool,
+}
+
+/// The fragments of a primitive in a pair of rows, by 2x2 quad (#293).
+struct Quads {
+    /// The pair of rows (y / 2).
+    pair: i32,
+    /// The first quad column `slots` has.
+    base: i32,
+    /// By quad column less `base`: the quad's place in `quads`, or
+    /// u32::MAX.
+    slots: Vec<u32>,
+    /// Each quad's column and its fragment per lane (u32::MAX: none), in
+    /// the order they came.
+    quads: Vec<(i32, [u32; 4])>,
+    fragments: Vec<Waiting>,
+    values: Vec<f32>,
+    stride: usize,
+}
+
+impl Quads {
+    fn new(clip: raster::Rect) -> Quads {
+        let base = clip.x0.div_euclid(2);
+        let columns = ((clip.x1 - clip.x0).max(0) / 2 + 2) as usize;
+        Quads { pair: 0, base, slots: vec![u32::MAX; columns], quads: Vec::new(), fragments: Vec::new(), values: Vec::new(), stride: 0 }
+    }
+
+    /// Whether `f` can join the waiting quads: the same pair of rows and
+    /// the same number of values, its lane still free.
+    fn takes(&self, f: &raster::Fragment) -> bool {
+        if self.quads.is_empty() {
+            return true;
+        }
+        if f.y.div_euclid(2) != self.pair || f.values.len() != self.stride {
+            return false;
+        }
+        let column = f.x.div_euclid(2) - self.base;
+        let lane = (f.x & 1) as usize + 2 * (f.y & 1) as usize;
+        match self.slots.get(column as usize).filter(|_| column >= 0) {
+            Some(&q) if q != u32::MAX => self.quads[q as usize].1[lane] == u32::MAX,
+            _ => true,
+        }
+    }
+
+    /// Add `f` (one `takes`).
+    fn push(&mut self, f: &raster::Fragment) {
+        if self.quads.is_empty() {
+            self.pair = f.y.div_euclid(2);
+            self.stride = f.values.len();
+        }
+        let qx = f.x.div_euclid(2);
+        let column = qx - self.base;
+        if column < 0 {
+            // Left of the clip rectangle: never rasterized; grow anyway.
+            let grow = (-column) as usize;
+            let (mut slots, base) = (vec![u32::MAX; grow], self.base + column);
+            slots.extend_from_slice(&self.slots);
+            self.slots = slots;
+            self.base = base;
+        }
+        let column = (qx - self.base) as usize;
+        if column >= self.slots.len() {
+            self.slots.resize(column + 1, u32::MAX);
+        }
+        if self.slots[column] == u32::MAX {
+            self.slots[column] = self.quads.len() as u32;
+            self.quads.push((qx, [u32::MAX; 4]));
+        }
+        let lane = (f.x & 1) as usize + 2 * (f.y & 1) as usize;
+        let index = self.fragments.len() as u32;
+        self.quads[self.slots[column] as usize].1[lane] = index;
+        self.fragments.push(Waiting { index, z: f.z, inv_w: f.inv_w, front: f.front });
+        self.values.extend_from_slice(f.values);
+    }
+
+    fn fragment(&self, index: u32) -> Waiting {
+        self.fragments[index as usize]
+    }
+
+    fn values(&self, index: u32) -> &[f32] {
+        let at = index as usize * self.stride;
+        &self.values[at..at + self.stride]
+    }
+
+    fn clear(&mut self) {
+        for &(qx, _) in &self.quads {
+            if let Some(slot) = self.slots.get_mut((qx - self.base) as usize) {
+                *slot = u32::MAX;
+            }
+        }
+        self.quads.clear();
+        self.fragments.clear();
+        self.values.clear();
+    }
+}
+
 /// Rasterize `primitives` within `clip` (a band of rows, or all of the
 /// draw's) into `targets` and `depth`.
 fn shade_band(
@@ -1809,6 +1911,38 @@ fn shade_band(
     let colour_outputs: Vec<(usize, usize)> = ps
         .map(|ps| ps.outputs.iter().filter(|o| o.system_value == 64 || is(&o.name, "SV_Target")).map(|o| (o.register as usize, o.semantic_index as usize)).collect())
         .unwrap_or_default();
+    // The late depth test and the blend of a shaded pixel's outputs.
+    let output = |outputs: &[[u32; 4]], z: f32, x: i32, y: i32, front: bool, targets: &mut [Rows], depth: &mut Option<Rows>| {
+        let Some(ps) = ps else { return };
+        if !early_depth && !test(depth, x, y, z, front, true) {
+            return;
+        }
+        // Dual-source blending: SV_Target1 is the second colour of
+        // target 0's blend, not a colour for target 1.
+        let dual = pipeline.blend.targets[0].dual_source();
+        let src1 = if dual { second_source(ps, outputs) } else { [0.0; 4] };
+        for &(register, index) in &colour_outputs {
+            if dual && index != 0 {
+                continue;
+            }
+            let Some(value) = outputs.get(register).copied() else { continue };
+            let Some(target) = targets.iter_mut().find(|t| t.index == index) else { continue };
+            let format = target.format;
+            let blend = if pipeline.blend.independent { pipeline.blend.targets[index] } else { pipeline.blend.targets[0] };
+            let factor = pipeline.blend_factor;
+            let Some(texel) = target.texel(x, y) else { continue };
+            if format::is_integer(format) {
+                format::write(format, value, texel);
+            } else {
+                let dst = format::read_f32(format, texel);
+                let src = value.map(f32::from_bits);
+                let out = blend.apply_dual(src, src1, dst, factor);
+                format::write_f32(format, out, texel);
+            }
+        }
+    };
+
+    // A pixel at a time (a program `dxbc::quad` does not run).
     let mut shade = |f: &raster::Fragment, primitive: u32, plane: Option<&Plane>, targets: &mut [Rows], depth: &mut Option<Rows>| {
         if error.borrow().is_some() {
             return;
@@ -1824,7 +1958,7 @@ fn shade_band(
                 let mut recorded = [Vec::new(), Vec::new()];
                 for (slot, (x, y)) in recorded.iter_mut().zip([(f.x ^ 1, f.y), (f.x, f.y ^ 1)]) {
                     plane.values_at(x, y, &setup.flat, &setup.linear, f.values, &mut neighbour);
-                    fill_ps_inputs(invocation, links, &neighbour, x, y, f.z, f.inv_w, f.front, primitive);
+                    fill_ps_inputs(&mut invocation.inputs, links, &neighbour, x, y, f.z, f.inv_w, f.front, primitive);
                     invocation.record_derivatives();
                     let _ = dxbc::execute_helper(ps, invocation, &ps_binds);
                     *slot = invocation.take_recorded();
@@ -1835,7 +1969,7 @@ fn shade_band(
             }
             None => invocation.no_derivatives(),
         }
-        fill_ps_inputs(invocation, links, f.values, f.x, f.y, f.z, f.inv_w, f.front, primitive);
+        fill_ps_inputs(&mut invocation.inputs, links, f.values, f.x, f.y, f.z, f.inv_w, f.front, primitive);
         invocation.discarded = false;
         invocation.depth = None;
         if let Err(e) = dxbc::execute(ps, invocation, &ps_binds) {
@@ -1845,37 +1979,93 @@ fn shade_band(
         if invocation.discarded {
             return;
         }
-        let z = invocation.depth.unwrap_or(f.z);
-        if !early_depth && !test(depth, f.x, f.y, z, f.front, true) {
-            return;
-        }
-        // Dual-source blending: SV_Target1 is the second colour of
-        // target 0's blend, not a colour for target 1.
-        let dual = pipeline.blend.targets[0].dual_source();
-        let src1 = if dual { second_source(ps, &invocation.outputs) } else { [0.0; 4] };
-        for &(register, index) in &colour_outputs {
-            if dual && index != 0 {
-                continue;
-            }
-            let Some(value) = invocation.outputs.get(register).copied() else { continue };
-            let Some(target) = targets.iter_mut().find(|t| t.index == index) else { continue };
-            let format = target.format;
-            let blend = if pipeline.blend.independent { pipeline.blend.targets[index] } else { pipeline.blend.targets[0] };
-            let factor = pipeline.blend_factor;
-            let Some(texel) = target.texel(f.x, f.y) else { continue };
-            if format::is_integer(format) {
-                format::write(format, value, texel);
-            } else {
-                let dst = format::read_f32(format, texel);
-                let src = value.map(f32::from_bits);
-                let out = blend.apply_dual(src, src1, dst, factor);
-                format::write_f32(format, out, texel);
-            }
-        }
+        output(&invocation.outputs, invocation.depth.unwrap_or(f.z), f.x, f.y, f.front, targets, depth);
     };
+
+    // A 2x2 quad at a time (#293): the fragments of a pair of rows are
+    // gathered by quad, then each quad runs its four lanes in lockstep;
+    // its pixels outside the primitive are helpers when the program takes
+    // derivatives, their inputs where the primitive's plane puts them.
+    let mut quad = ps.filter(|ps| ps.runs_quads()).map(dxbc::Quad::new);
+    let by_quads = quad.is_some();
+    let mut pending = Quads::new(setup.clip);
+    let mut helper_values: Vec<f32> = Vec::new();
+    let mut run_quads = |pending: &mut Quads, primitive: u32, plane: Option<&Plane>, targets: &mut [Rows], depth: &mut Option<Rows>| {
+        let (Some(ps), Some(quad)) = (ps, quad.as_mut()) else { return pending.clear() };
+        let with_helpers = derivatives && plane.is_some();
+        let y0 = pending.pair * 2;
+        for k in 0..pending.quads.len() {
+            if error.borrow().is_some() {
+                break;
+            }
+            let (qx, lanes) = pending.quads[k];
+            let x0 = qx * 2;
+            let pixels = (0..4).filter(|&l| lanes[l] != u32::MAX).fold(0u8, |bits, l| bits | 1 << l);
+            let Some(first) = lanes.iter().find(|&&i| i != u32::MAX).map(|&i| pending.fragment(i)) else { continue };
+            for l in 0..4 {
+                let (x, y) = (x0 + (l as i32 & 1), y0 + (l as i32 >> 1));
+                if lanes[l] != u32::MAX {
+                    let fr = pending.fragment(lanes[l]);
+                    fill_ps_inputs(&mut quad.inputs[l], links, pending.values(lanes[l]), x, y, fr.z, fr.inv_w, fr.front, primitive);
+                } else if let Some(plane) = plane.filter(|_| with_helpers) {
+                    plane.values_at(x, y, &setup.flat, &setup.linear, pending.values(first.index), &mut helper_values);
+                    fill_ps_inputs(&mut quad.inputs[l], links, &helper_values, x, y, first.z, first.inv_w, first.front, primitive);
+                }
+            }
+            if let Err(e) = dxbc::execute_quad(ps, quad, &ps_binds, dxbc::Lanes4 { pixels, derivatives: with_helpers }) {
+                *error.borrow_mut() = Some(e);
+                break;
+            }
+            for l in 0..4 {
+                if pixels & !quad.discarded & (1 << l) != 0 {
+                    let fr = pending.fragment(lanes[l]);
+                    let (x, y) = (x0 + (l as i32 & 1), y0 + (l as i32 >> 1));
+                    output(&quad.outputs[l], quad.depth[l].unwrap_or(fr.z), x, y, fr.front, targets, depth);
+                }
+            }
+        }
+        pending.clear();
+    };
+
 
     for (primitive, id) in primitives {
         let id = *id;
+        if by_quads {
+            // Each fragment passes the early depth test (if any) and waits
+            // for its quad; a primitive's quads all run before the next
+            // primitive's.
+            let mut gather = |f: &raster::Fragment, plane: Option<&Plane>, targets: &mut [Rows], depth: &mut Option<Rows>| {
+                if early_depth && !test(depth, f.x, f.y, f.z, f.front, true) {
+                    return;
+                }
+                if !pending.takes(f) {
+                    run_quads(&mut pending, id, plane, targets, depth);
+                }
+                pending.push(f);
+            };
+            match primitive {
+                Primitive::Triangle(t) => {
+                    let corners = [&t[0], &t[1], &t[2]];
+                    let plane = Plane::new(&setup.viewport, corners);
+                    raster::triangle(&setup, corners, 0, &mut |f| gather(f, plane.as_ref(), targets, depth));
+                    run_quads(&mut pending, id, plane.as_ref(), targets, depth);
+                }
+                Primitive::Line(l) => {
+                    let bias = flat_bias(&setup, &[&l[0], &l[1]]);
+                    raster::line(&setup, &l[0], &l[1], 0, &mut |f| gather(&raster::Fragment { z: f.z + bias, ..*f }, None, targets, depth));
+                    run_quads(&mut pending, id, None, targets, depth);
+                }
+                Primitive::Point(p) => {
+                    let bias = flat_bias(&setup, &[p]);
+                    raster::point(&setup, p, 1.0, &mut |f| gather(&raster::Fragment { z: f.z + bias, ..*f }, None, targets, depth));
+                    run_quads(&mut pending, id, None, targets, depth);
+                }
+            }
+            if error.borrow().is_some() {
+                break;
+            }
+            continue;
+        }
         match primitive {
             Primitive::Triangle(t) => {
                 let corners = [&t[0], &t[1], &t[2]];

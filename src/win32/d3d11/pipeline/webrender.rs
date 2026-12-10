@@ -7,6 +7,7 @@ use super::*;
 
 const IMAGE_PS: &str = include_str!("testdata/webrender_image_ps.hlsl");
 const SHADOW_PS: &str = include_str!("testdata/webrender_shadow_ps.hlsl");
+const GRADIENT_PS: &str = include_str!("testdata/webrender_gradient_ps.hlsl");
 
 /// A vertex shader for any of them: each TEXCOORDn is flat[n] plus
 /// slope[n] times the vertex's local position (xyxy); TEXCOORD2 is the
@@ -98,7 +99,20 @@ fn cases() -> Vec<Case> {
     shadow.flat[10] = [472.0, 472.0, 32.0, 32.0];
     shadow.flat[11] = [40.0, 472.0, 32.0, 32.0];
     shadow.slope[12] = local;
-    vec![image, shadow]
+    // A linear gradient (header: kind 0, four stops, clamped, colours from
+    // texel 0 of the texture as WebRender's GPU buffer), antialiased edges.
+    let int = |v: [i32; 4]| v.map(|i| f32::from_bits(i as u32));
+    let mut gradient = Case { name: "gradient", ps: GRADIENT_PS, flat: [z; 14], slope: [z; 14], flags: [0, 0, 0, 1] };
+    gradient.flat[0] = [4.0, 4.0, 500.0, 500.0];
+    gradient.flat[1] = [1.0, 1.0, 1.0, 1.0];
+    gradient.flat[3] = int([0, 4, 0, 0]);
+    gradient.slope[4] = [1.0, 1.0, 0.0, 0.0];
+    gradient.flat[5] = [1.0 / 512.0, 1.0 / 1024.0, 0.0, 0.0];
+    gradient.flat[6] = [0.1, 0.4, 0.7, 0.9];
+    gradient.flat[7] = [1.0, 0.0, 0.0, 1.0];
+    gradient.flat[8] = [0.0, 0.0, 1.0, 1.0];
+    gradient.slope[9] = local;
+    vec![image, shadow, gradient]
 }
 
 /// Resources: 1 the quad's vertices, 2 the constants, 3 a 64 x 64
@@ -174,10 +188,16 @@ fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
 }
 
-/// Draw `case` into a `size` x `size` target on `threads` processors:
-/// the target's hash and how long the draw took.
-fn run(case: &Case, size: u32, threads: usize) -> (u64, core::time::Duration) {
-    let (mut resources, pipeline) = setup(case, size);
+/// Draw `case` into a `size` x `size` target on `threads` processors, a
+/// quad at a time (`quads`, #293) or a pixel at a time: the target's hash
+/// and how long the draw took.
+fn run(case: &Case, size: u32, threads: usize, quads: bool) -> (u64, core::time::Duration) {
+    let (mut resources, mut pipeline) = setup(case, size);
+    if !quads {
+        let mut ps = Shader::clone(pipeline.ps.shader.as_deref().unwrap());
+        ps.quad = false;
+        pipeline.ps.shader = Some(Arc::new(ps));
+    }
     // Something under the quad for the blend to read.
     for (i, b) in resources.get_mut(&4).unwrap().texture_mut().unwrap().data[0].iter_mut().enumerate() {
         *b = (i * 7 % 251) as u8;
@@ -189,18 +209,36 @@ fn run(case: &Case, size: u32, threads: usize) -> (u64, core::time::Duration) {
 }
 
 /// The targets' hashes as the interpreter drew them before the helper
-/// programs and the other changes of #260: they must not change.
-const PINNED: [(&str, u64); 2] = [("brush_image", 0xda8c_b120_0cd1_8770), ("box_shadow", 0xdcc0_d906_6773_e982)];
+/// programs and the other changes of #260 (the gradient's: a pixel at a
+/// time, before #293): they must not change, a pixel at a time or a quad
+/// at a time.
+const PINNED: [(&str, u64); 3] =
+    [("brush_image", 0xda8c_b120_0cd1_8770), ("box_shadow", 0xdcc0_d906_6773_e982), ("gradient", 0x81db_f948_2545_cbd9)];
 
 #[test]
 fn webrender_shaders_draw_the_same_pixels() {
     for case in cases() {
-        let (one, _) = run(&case, 72, 1);
-        let (bands, _) = run(&case, 72, 4);
         let pinned = PINNED.iter().find(|p| p.0 == case.name).unwrap().1;
-        assert_eq!(one, pinned, "{}: {one:#018x}", case.name);
-        assert_eq!(bands, pinned, "{} in bands", case.name);
+        for quads in [false, true] {
+            let (one, _) = run(&case, 72, 1, quads);
+            let (bands, _) = run(&case, 72, 4, quads);
+            assert_eq!(one, pinned, "{} (quads {quads}): {one:#018x}", case.name);
+            assert_eq!(bands, pinned, "{} in bands (quads {quads})", case.name);
+        }
     }
+}
+
+#[test]
+fn the_gradient_case_draws_a_gradient() {
+    // Not one colour: the pinned hash covers stops, edges and the blend.
+    let case = cases().into_iter().find(|c| c.name == "gradient").unwrap();
+    let (mut resources, pipeline) = setup(&case, 72);
+    draw_on(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 0, 1, 0), 1).unwrap();
+    let data = &resources[&4].texture().unwrap().data[0];
+    let mut colours: Vec<&[u8]> = data.chunks_exact(4).collect();
+    colours.sort();
+    colours.dedup();
+    assert!(colours.len() >= 16, "{} colours", colours.len());
 }
 
 #[test]
@@ -210,20 +248,23 @@ fn webrender_bench() {
     for case in cases() {
         let size = 512;
         let pixels = f64::from(size * size);
-        let mut best = f64::MAX;
-        let mut hash = 0;
-        for _ in 0..3 {
-            let (h, took) = run(&case, size, 1);
-            hash = h;
-            best = best.min(took.as_secs_f64());
+        for quads in [false, true] {
+            let mut best = f64::MAX;
+            let mut hash = 0;
+            for _ in 0..3 {
+                let (h, took) = run(&case, size, 1, quads);
+                hash = h;
+                best = best.min(took.as_secs_f64());
+            }
+            let (_, parallel) = run(&case, size, threads, quads);
+            println!(
+                "[bench] {} ({}): {size}x{size} one processor {:.1} ms ({:.3} us a pixel), {threads} processors {:.1} ms, hash {hash:#018x}",
+                case.name,
+                if quads { "quads" } else { "pixels" },
+                best * 1e3,
+                best * 1e6 / pixels,
+                parallel.as_secs_f64() * 1e3,
+            );
         }
-        let (_, parallel) = run(&case, size, threads);
-        println!(
-            "[bench] {}: {size}x{size} one processor {:.1} ms ({:.3} us a pixel), {threads} processors {:.1} ms, hash {hash:#018x}",
-            case.name,
-            best * 1e3,
-            best * 1e6 / pixels,
-            parallel.as_secs_f64() * 1e3,
-        );
     }
 }
