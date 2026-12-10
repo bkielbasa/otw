@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A compare-and-swap the wrong way round: Unicorn's atomics under MSVC](2026-12-11-a-compare-and-swap-the-wrong-way-round.md) (#295, #331)
 - [Helpers leave no trace: a pixel counter that counted three times, and OpenGL's fragments in quads](2026-12-10-helpers-leave-no-trace.md) (#322, #323)
 - [A wait holds what it waits on: CloseHandle that closed nothing, and a timer that could not be copied](2026-12-10-a-wait-holds-what-it-waits-on.md) (#305, #306)
 - [Four pixels in lockstep: a software pixel shader that runs 2 × 2 quads, and the neighbours that were never where the rasterizer put them](2026-12-10-four-pixels-in-lockstep.md) (#293, #292)
