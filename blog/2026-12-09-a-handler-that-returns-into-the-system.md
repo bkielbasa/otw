@@ -1,7 +1,7 @@
 ---
 title: "A handler that returns into the system: callback chains as the thread's own code, and a wait that succeeded with nothing set"
 date: 2026-12-09
-issue: [245, 247, 274]
+issue: [245, 247, 274, 281]
 tags: [concurrency, scheduling, kernel32, ntdll, audio, emulation, unicorn, testing]
 description: "Console control handlers and waveOut callbacks were called from inside OTW's own code, where a thread cannot come off the CPU. Now each callback is entered as the thread's own code and returns into the OTW entry for the next one; the reproduction also showed the old code's wait did not hang but 'succeeded' with the event never set."
 ---
@@ -228,6 +228,44 @@ bug report; a wait that "succeeds" is a corrupted program that looks
 healthy. A thread that is truly alone keeps the old answer. Unit tests pin
 all three cases (nested and never set: no success; nested and set from
 outside: success; alone: success as before), and fail on the old check.
+
+### Alone is not "nobody can set it" (#281)
+
+The old answer for a truly alone thread was still too generous. "No
+other thread of this process can run" was taken to mean "nothing can ever
+signal this". That held in the single-threaded VM the shortcut was written
+for (IE5's setup, which waits for good on objects nothing in OTW sets),
+but not for every object a thread can wait on. Some are set from outside
+the process:
+
+| What the wait is on | Who sets it |
+|---|---|
+| An event another process shares (`DuplicateHandle`) | that process's `SetEvent` |
+| A completion port | another process's pipe end, or a job when a process in it ends |
+| The event of an overlapped pipe read under way | the other end's `WriteFile` |
+| A thread of another process (`CreateRemoteThread`) | its end |
+| A waitable timer that is set | the clock, at its due time |
+| The console's input | the user typing |
+
+```mermaid
+sequenceDiagram
+    participant B as Process B (one thread)
+    participant K as Kernel objects
+    participant A as Process A
+    B->>K: WaitForSingleObject(shared event, INFINITE)
+    Note over B: no other thread of B can run
+    K-->>B: before: WAIT_OBJECT_0 at once, event unset
+    A->>K: SetEvent (50 ms later)
+    K-->>B: now: woken, WAIT_OBJECT_0, auto-reset taken
+```
+
+For each of these the lone thread now parks and is woken (or looks
+again) when the outside sets it. The shortcut stays only for objects
+nothing but the process's own threads could set: its own events,
+mutexes and semaphores, its own threads, a timer never set. A unit test
+per row starts the wait in a process with one thread, sets the object
+50 ms later from "outside", and checks the wait ended no sooner; each
+failed on the old code with a wait that ended at once.
 
 ## NtQueryVirtualMemory and the wrong process (#247)
 

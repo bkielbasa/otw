@@ -24,7 +24,7 @@ the templates in `_layouts/` and `_includes/`.
 - [The wake-up that was not lost: Firefox's GPU process, an idle main thread, and a compositor waiting on its render thread](2026-12-09-the-wake-up-that-was-not-lost.md) (#255, #233)
 - [Microsoft's qsort, comparison by comparison, and the leaf rule: an exception in strlen that never reached __except](2026-12-09-qsort-in-place-and-leaves-that-unwind.md) (#261, #262)
 - [A callback without the lock: bsearch as machine code that calls the program, with unwind data of its own](2026-12-09-a-callback-without-the-lock.md) (#256)
-- [A handler that returns into the system: callback chains as the thread's own code, and a wait that succeeded with nothing set](2026-12-09-a-handler-that-returns-into-the-system.md) (#245, #247, #274)
+- [A handler that returns into the system: callback chains as the thread's own code, and a wait that succeeded with nothing set](2026-12-09-a-handler-that-returns-into-the-system.md) (#245, #247, #274, #281)
 - [One pixel short of the rectangle: MaskBlt's four-operand ROP, PlgBlt's parallelogram, and regions that leave out their right edge](2026-12-09-one-pixel-short-of-the-rectangle.md) (#200)
 - [Off the program's lock: the desktop draws the video frame on its own, and a free-range search that got slower with every thread](2026-12-09-the-desktop-and-the-thread-stacks.md) (#219, #220)
 - [Text behind the camera: a #pragma pack_matrix that held for the whole file, and every glyph with w < 0](2026-12-09-a-pragma-that-held-for-the-whole-file.md) (#234, #233)
