@@ -180,8 +180,54 @@ api KERNEL32.dll!OTW_WaveCallbacks esp=0x4564ff80 ret=0x00000000 args=[000002d7]
 api KERNEL32.dll!OTW_WaveCallbacks esp=0x4564ff80 ret=0x00000000 args=[000002d7] t=4152
 ```
 
-The false success itself is filed as #274: the "nothing else can run"
-check does not count threads below the waiter on the host stack.
+## The wait that lied (#274)
+
+The false success outlived the handler: any thread stuck at a callback
+level, with the thread that would set its object under it on the host
+stack, still got it. The branch is old. It came with the single-threaded
+VM that ran Internet Explorer 5's setup, where an endless wait on
+something no code in OTW would ever set (with one thread, nothing else
+*could* set it) was better answered "signalled" than left to hang. The
+check behind it, "no thread waits to run and no other CPU runs one", was
+right then. Cooperative threads added a third kind of thread it never
+learned about: one that is neither waiting nor running elsewhere, but
+*suspended inside its own call* (`Sleep`, here), with the waiter running
+nested on top of it.
+
+```mermaid
+flowchart TB
+    subgraph host["host stack of the one emulated CPU"]
+        direction TB
+        A["thread 4152: Sleep → run_ready_threads → run_thread(4156)"]
+        B["thread 4156: OTW_CtrlRoutine → handler (callback level)"]
+        C["thread 4156: WaitForSingleObject(event, INFINITE)"]
+        A --> B --> C
+    end
+    C -. "waiting_threads(): []<br/>others_running(): false" .-> Q{"alone?"}
+    Q -- "old: yes → WAIT_OBJECT_0" --> L["lie: event never set"]
+    Q -- "new: threads_beneath() = [4152] → no" --> W["wait on, say why once"]
+```
+
+The runners already knew: each keeps the list of threads it is running
+nested (`running`, `[4152, 4156]` in the trace above). `GuestMemory`
+now gives the ones under the running thread (`threads_beneath`), and the
+check (`sync::alone`, also used by `NtWaitForKeyedEvent`, which had its
+own copy) counts them. What should the waiter do instead? It cannot come
+off the CPU: the handler's frames sit above a host frame, and 4152 goes
+on only once `run_thread` returns. Unwinding the callback would throw away
+the program's own frames. So there is no right answer it can give, only an
+honest one: it waits on, printing once
+
+```
+[thread] 4156 waits on [513] for good: threads [4152] under it on the host stack may set it, but go on only once it returns, and it cannot come off the CPU (levels [268697584]) (#274)
+```
+
+and keeps looking, so that what *can* still set the object (another
+process, a sound buffer finishing) ends it. A hang that says why is a
+bug report; a wait that "succeeds" is a corrupted program that looks
+healthy. A thread that is truly alone keeps the old answer. Unit tests pin
+all three cases (nested and never set: no success; nested and set from
+outside: success; alone: success as before), and fail on the old check.
 
 ## NtQueryVirtualMemory and the wrong process (#247)
 
